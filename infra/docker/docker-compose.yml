@@ -88,7 +88,9 @@ services:
   # Runs to completion BEFORE any api replica starts, and exactly once no
   # matter how many replicas are requested. `prisma migrate deploy` applies
   # only pending migrations and exits 0 when there are none, so this job is
-  # idempotent and safe to re-run on every `up`.
+  # idempotent and safe to re-run on every `up`. The deployment entry also
+  # initializes missing application roles and permissions, without demo users
+  # or changes to existing access grants.
   #
   # This is why the API image ships no Prisma CLI: migrating is not the
   # application's job, and the split is enforced by the image rather than by

@@ -55,6 +55,7 @@ async function run(data) {
   const signupRecovery = [];
   const restoredSignupRecovery = [];
   const registrationRecovery = [];
+  const registrationJourneys = [];
   let signupPosts = 0;
   const mark = (name) => {
     phases.push(name);
@@ -485,21 +486,34 @@ async function run(data) {
       await Promise.all(nodes.map((node) => node.dispose()));
     }
   }
-  async function requestPhone(page, role, lang = 'en') {
+  async function submitLogin(page, button) {
+    // Real shared-IP throttling remains enabled. Respect its bounded retry
+    // delay when the six new accounts and existing role fixtures share a run.
+    let response;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const pendingResponse = responseTo(page, '/v1/auth/login');
+      await button.click();
+      response = await pendingResponse;
+      if (response.status() !== 429 || attempt === 2) return response;
+      const seconds = Math.min(Number(response.headers()['retry-after']) || 60, 65);
+      await page.waitForTimeout(seconds * 1000);
+    }
+    return response;
+  }
+  async function requestPhone(page, role, lang = 'en', phone = data.actors[role].phone) {
     const actor = data.actors[role];
     await page.goto(`${data.web}/login?${new URLSearchParams({ returnTo: actor.path })}`);
     await selectedPhone(page, role, lang);
-    await page.locator('input[type="tel"]').fill(actor.phone);
-    const challengeResponse = responseTo(page, '/v1/auth/login');
-    await page
-      .getByRole('button', {
+    await page.locator('input[type="tel"]').fill(phone);
+    const response = await submitLogin(
+      page,
+      page.getByRole('button', {
         name: lang === 'ar' ? 'إرسال رمز التحقق' : 'Send verification code',
         exact: true,
-      })
-      .click();
-    const response = await challengeResponse;
+      }),
+    );
     expect(response.status()).toBe(200);
-    expect(response.request().postDataJSON()).toEqual({ phoneNumber: actor.phone });
+    expect(response.request().postDataJSON()).toEqual({ phoneNumber: phone });
     const challenge = await response.json();
     expect(challenge).toMatchObject({
       otpRequired: true,
@@ -530,10 +544,103 @@ async function run(data) {
     expect(verified.status()).toBe(expected);
     return verified;
   }
-  async function recoverPendingRegistration(lang) {
+  async function assertCustomerDestination(page, role, phone) {
+    const destination = {
+      seeker: '/home',
+      provider: '/provider/activate',
+      admin: '/admin',
+    }[role];
+    await expect(page).toHaveURL(`${data.web}${destination}`);
+    const me = await probe(page, '/v1/auth/me');
+    expect(me.status).toBe(200);
+    expect(me.body.phoneNumber).toBe(phone);
+    expect(me.body.roles).toEqual(['customer']);
+    if (role === 'admin') {
+      await expect(page.getByTestId('admin-access-required-icon')).toBeVisible();
+      expect((await probe(page, '/v1/admin/users')).status).toBe(403);
+    } else if (role === 'provider') {
+      // Registration selects an experience, never provider work authority.
+      // The explicit activation screen is available, but no upgrade is clicked.
+      await expect(page.getByTestId('activation-screen')).toBeVisible();
+      await expect(page.getByTestId('activation-cta')).toBeEnabled();
+      await expect(page.getByTestId('provider-bottom-nav')).toHaveCount(0);
+      expect((await probe(page, '/v1/me/provider/profile')).status).toBe(403);
+      expect((await probe(page, '/v1/me/provider/onboarding/hub')).status).toBe(403);
+      const capabilities = await probe(page, '/v1/me/provider/capabilities');
+      expect(capabilities.status).toBe(200);
+      expect(capabilities.body).toMatchObject({
+        allowed: [],
+        primaryReason: 'NO_PROVIDER_PROFILE',
+      });
+    }
+    return destination;
+  }
+  async function completeCustomerJourney(page, role, lang, phone, deliveryCount, recoveryCount) {
+    const destination = await assertCustomerDestination(page, role, phone);
+    let registered;
+    await expect
+      .poll(async () => {
+        registered = await rpc('signupEvidence', { phone });
+        return registered.acceptedDeliveries;
+      })
+      .toBe(deliveryCount);
+    expect(registered).toMatchObject({
+      sameAccount: true,
+      status: 'ACTIVE',
+      phoneVerified: true,
+      roles: ['customer'],
+      providerProfiles: 0,
+      activeSessions: 1,
+      acceptedDeliveries: deliveryCount,
+      recoveries: recoveryCount,
+    });
+    await snapshot(page, `signup-${role}-${lang}-verified-destination`);
+    expect((await probe(page, '/v1/auth/logout', 'POST', {})).status).toBe(204);
+    expect((await probe(page, '/v1/auth/me')).status).toBe(401);
+    expect(await rpc('signupEvidence', { phone })).toMatchObject({ activeSessions: 0 });
+
+    const sentBeforeLogin = (await rpc('code', { phone })).count;
+    const loginChallenge = await requestPhone(page, role, lang, phone);
+    const loginCode = await deliveredCode(phone, sentBeforeLogin);
+    const verified = await verify(page, loginCode.code);
+    expect(verified.request().postDataJSON().challengeId).toBe(loginChallenge.challengeId);
+    expect(await assertCustomerDestination(page, role, phone)).toBe(destination);
+    const signedIn = await rpc('signupEvidence', { phone });
+    expect(signedIn).toMatchObject({
+      sameAccount: true,
+      roles: ['customer'],
+      providerProfiles: 0,
+      activeSessions: 1,
+      acceptedDeliveries: deliveryCount,
+    });
+    expect((await probe(page, '/v1/auth/logout', 'POST', {})).status).toBe(204);
+    expect((await probe(page, '/v1/auth/me')).status).toBe(401);
+    await page.reload();
+    await expect(page).toHaveURL(`${data.web}/login`);
+    expect(await rpc('signupEvidence', { phone })).toMatchObject({
+      sameAccount: true,
+      roles: ['customer'],
+      providerProfiles: 0,
+      activeSessions: 0,
+    });
+    registrationJourneys.push({
+      brand: role,
+      language: lang,
+      api: 'ACTUAL_REGISTER_VERIFY_LOGIN_AND_LOGOUT',
+      roles: ['customer'],
+      destination,
+      samePersistedAccount: signedIn.sameAccount,
+      providerProfilesCreated: 0,
+      privilegedAccess: role === 'seeker' ? 'NOT_REQUESTED' : 'REFUSED_BY_REAL_API',
+      sessionsBeforeOtpProof: 0,
+      sessionsAfterFinalLogout: 0,
+      externalDelivery: 'CAPTURED_TEST_ADAPTER_ONLY',
+    });
+  }
+  async function registerNewAccount(role, lang) {
     const { page } = await newPage(lang);
-    await page.clock.install();
-    const phone = data.signupPhones[lang];
+    if (role === 'seeker') await page.clock.install();
+    const phone = data.signupPhones[role][lang];
     const freshLabel = lang === 'ar' ? 'طلب رمز جديد' : 'Request a new code';
     const requests = [];
     page.on('request', (request) => {
@@ -545,7 +652,14 @@ async function run(data) {
       )
         requests.push(new URL(request.url()).pathname);
     });
-    await page.goto(`${data.web}/signup`);
+    await page.goto(
+      `${data.web}/login?${new URLSearchParams({ returnTo: data.actors[role].path })}`,
+    );
+    await selectedPhone(page, role, lang);
+    await page
+      .getByRole('button', { name: lang === 'ar' ? 'إنشاء حساب' : 'Sign Up', exact: true })
+      .click();
+    await expect(page).toHaveURL(`${data.web}/signup`);
     await expect(page.getByTestId('auth-channel-whatsapp')).toBeVisible();
     await page
       .getByLabel(lang === 'ar' ? 'الاسم الكامل' : 'Full Name', { exact: true })
@@ -565,6 +679,9 @@ async function run(data) {
       .click();
     const registered = await initialResponse;
     expect(registered.status()).toBe(202);
+    expect(registered.request().postDataJSON()).toMatchObject({ phoneNumber: phone });
+    expect(registered.request().postDataJSON()).not.toHaveProperty('role');
+    expect(registered.request().postDataJSON()).not.toHaveProperty('roles');
     const initial = await registered.json();
     expect(initial).toMatchObject({
       otpRequired: true,
@@ -578,9 +695,18 @@ async function run(data) {
       sameAccount: true,
       status: 'PENDING_VERIFICATION',
       phoneVerified: false,
+      roles: ['customer'],
+      providerProfiles: 0,
       sessions: 0,
       recoveries: 0,
     });
+    if (role !== 'seeker') {
+      const verified = await verify(page, first.code);
+      expect(verified.request().postDataJSON().challengeId).toBe(initial.challengeId);
+      expect(requests).toEqual(['/v1/auth/register']);
+      await completeCustomerJourney(page, role, lang, phone, 1, 0);
+      return;
+    }
     await rpc('expireRegistration', { phone, challengeId: initial.challengeId });
     await page.clock.fastForward(301_000);
     await expect(page.getByTestId('otp-countdown')).toContainText('00:00');
@@ -686,6 +812,7 @@ async function run(data) {
       staleChallengeRejected: true,
       loginOrResendRequests: 0,
     });
+    await completeCustomerJourney(page, role, lang, phone, 2, 1);
   }
   try {
     await mkdir(data.output, { recursive: true });
@@ -716,8 +843,12 @@ async function run(data) {
     }
     mark('signup-policy-recovery-and-restored-step-two');
     expect(signupPosts).toBe(0);
-    for (const lang of ['en', 'ar']) await recoverPendingRegistration(lang);
+    for (const lang of ['en', 'ar']) {
+      for (const role of ['seeker', 'provider', 'admin']) await registerNewAccount(role, lang);
+    }
     mark('pending-signup-expiry-and-password-proved-recovery');
+    expect(registrationJourneys).toHaveLength(6);
+    mark('all-app-new-signup-login-and-logout-with-customer-authority');
 
     const signedIn = {};
     for (const role of ['seeker', 'provider', 'admin']) {
@@ -798,9 +929,7 @@ async function run(data) {
     });
     await expect(requestNewCode).toBeEnabled();
     await snapshot(expiry.page, 'seeker-ar-expired');
-    const renewed = responseTo(expiry.page, '/v1/auth/login');
-    await requestNewCode.click();
-    const renewal = await renewed;
+    const renewal = await submitLogin(expiry.page, requestNewCode);
     expect(renewal.status()).toBe(200);
     expect(renewal.request().postDataJSON()).toEqual({ phoneNumber: data.actors.seeker.phone });
     expect((await renewal.json()).challengeId).not.toBe(old.challengeId);
@@ -865,7 +994,7 @@ async function run(data) {
     // OTP submission above uses keyboard Enter against the real code field.
     mark('accessibility-and-keyboard');
     expect(pageErrors).toEqual([]);
-    expect(signupPosts).toBe(4);
+    expect(signupPosts).toBe(8);
     await writeFile(
       path.join(data.output, 'acceptance.json'),
       JSON.stringify(
@@ -878,6 +1007,7 @@ async function run(data) {
           signupRecovery,
           restoredSignupRecovery,
           registrationRecovery,
+          registrationJourneys,
           signupPosts,
           phases,
           accessibility,

@@ -417,6 +417,74 @@ describe('server-selected authentication channel', () => {
     },
   );
 
+  for (const app of ['seeker', 'provider', 'admin'] as const)
+    it.each(['en', 'ar'] as const)(
+      `keeps ${app} signup editable after a service failure and enters OTP only after a successful retry in %s`,
+      async (lang) => {
+        localStorage.setItem('hsm.lang', lang);
+        mock
+          .onGet('/v1/auth/config')
+          .reply(200, { otpChannel: 'whatsapp', whatsappAvailable: true });
+        mock.onPost('/v1/auth/register').replyOnce(503, {
+          success: false,
+          error: { code: 'DEPENDENCY_UNAVAILABLE', message: 'private-database-detail' },
+        });
+        mock.onPost('/v1/auth/register').reply(202, challenge);
+        open('/signup', app);
+        await screen.findByTestId('auth-channel-whatsapp');
+        setInput('input[type="text"]', 'Noura Ahmad');
+        setInput('input[type="tel"]', '+966501234567');
+        const next = screen.getByRole('button', { name: lang === 'ar' ? 'التالي' : 'Next' });
+        await waitFor(() => expect(next).toBeEnabled());
+        fireEvent.click(next);
+        await waitFor(() =>
+          expect(document.querySelector('input[type="password"]')).not.toBeNull(),
+        );
+        setInput('input[type="password"]', 'Long-test-password-17');
+        fireEvent.click(await screen.findByRole('checkbox'));
+        const submit = screen.getByRole('button', {
+          name: lang === 'ar' ? 'إنشاء الحساب' : 'Create Account',
+          exact: true,
+        });
+        await waitFor(() => expect(submit).toBeEnabled());
+        fireEvent.click(submit);
+
+        expect(await screen.findByRole('alert')).toHaveTextContent(
+          lang === 'ar'
+            ? 'خدمة إنشاء الحساب غير متاحة مؤقتًا. يرجى إعادة المحاولة بعد قليل.'
+            : 'The registration service is temporarily unavailable. Please try again shortly.',
+        );
+        expect(screen.queryByText('private-database-detail')).toBeNull();
+        expect(screen.queryByTestId('otp-input')).toBeNull();
+        expect(screen.queryByTestId('otp-countdown')).toBeNull();
+        expect(document.querySelector('input[type="password"]')).toHaveValue(
+          'Long-test-password-17',
+        );
+        expect(screen.getByRole('checkbox')).toBeChecked();
+        expect(mock.history.post.map((request) => request.url)).toEqual(['/v1/auth/register']);
+        const firstPayload = JSON.parse(mock.history.post[0].data);
+        expect(firstPayload).toMatchObject({
+          phoneNumber: '+966501234567',
+          firstName: 'Noura',
+          lastName: 'Ahmad',
+        });
+        expect(firstPayload).not.toHaveProperty('role');
+        expect(firstPayload).not.toHaveProperty('roles');
+
+        await waitFor(() => expect(submit).toBeEnabled());
+        fireEvent.click(submit);
+        await screen.findByText(lang === 'ar' ? 'تحقق من واتساب' : 'Check WhatsApp');
+        expect(screen.queryByRole('alert')).toBeNull();
+        expect(screen.getByTestId('otp-input')).toBeInTheDocument();
+        expect(screen.getByTestId('otp-countdown')).toBeVisible();
+        expect(mock.history.post.map((request) => request.url)).toEqual([
+          '/v1/auth/register',
+          '/v1/auth/register',
+        ]);
+        expect(JSON.parse(mock.history.post[1].data)).toEqual(firstPayload);
+      },
+    );
+
   it.each(['seeker', 'provider', 'admin'] as const)(
     'registers in the %s experience without requiring email or accepting a role from the UI',
     async (app) => {
