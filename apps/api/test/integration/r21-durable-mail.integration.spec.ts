@@ -11,7 +11,7 @@
 //                                                and the Mailpit-only cases skip
 export {};
 import { randomUUID } from 'node:crypto';
-import { withAdvisoryLock } from '../support/db-isolation';
+import { createIsolatedDatabase, type IsolatedDatabase } from '../support/isolated-database';
 import { makeTestSecret } from '../support/test-secrets';
 import { currentLegalAcceptance, legalAcceptanceServiceFor } from '../support/legal-acceptance';
 import { emailAuthenticationServices } from '../support/auth-channel';
@@ -46,6 +46,7 @@ async function mailpitFor(address: string): Promise<MailpitMessage[]> {
 
 suite('R21 durable mail (real Postgres)', () => {
   let prisma: any;
+  let database: IsolatedDatabase | undefined;
   let s: any;
   const createdUserIds = new Set<string>();
   const pendingDispatches = new Set<Promise<void>>();
@@ -93,8 +94,17 @@ suite('R21 durable mail (real Postgres)', () => {
   beforeAll(async () => {
     const db =
       require('@homeservicemarketplace/database') as typeof import('@homeservicemarketplace/database');
-    prisma = db.prisma;
-    await withAdvisoryLock('seed', 'exclusive', () => db.seed());
+    // claimBatch consumes every due delivery, regardless of fixture namespace.
+    // A sibling suite's dispatcher has a different ephemeral cipher and would
+    // close our rows as undecryptable. Keep the real queue and its competing
+    // dispatchers together in a newly owned, migrated database.
+    database = await createIsolatedDatabase('r21_durable_mail');
+    prisma = database.prisma;
+    db.assertSeedProductionSafe();
+    await database.prisma.$transaction((tx) => db.seedWithTx(tx, 'access-only'), {
+      maxWait: 30_000,
+      timeout: 120_000,
+    });
 
     const { JwtService } = require('@nestjs/jwt');
     const { TransactionRunner } = require('../../src/infrastructure/prisma/transaction.runner');
@@ -239,7 +249,7 @@ suite('R21 durable mail (real Postgres)', () => {
     addresses.clear();
   });
   afterAll(async () => {
-    await prisma?.$disconnect();
+    await database?.dispose();
   });
 
   async function deliveriesFor(address: string) {
@@ -463,13 +473,7 @@ suite('R21 durable mail (real Postgres)', () => {
     const send = jest.spyOn(s.transport, 'send');
     await s.dispatcher().runOnce();
     [row] = await deliveriesFor(address);
-    if (row.status === 'ACCEPTED' && send.mock.calls.length === 0) {
-      // Another gated suite's dispatcher took it first; the property under
-      // test (delivered exactly once after recovery) still holds.
-      expect(row.attempts).toBe(2);
-    } else {
-      expect(send).toHaveBeenCalledTimes(1);
-    }
+    expect(send).toHaveBeenCalledTimes(1);
     expect(row).toMatchObject({ status: 'ACCEPTED', attempts: 2, envelope: null });
   });
 
@@ -505,7 +509,7 @@ suite('R21 durable mail (real Postgres)', () => {
     };
     await Promise.all([counting('B').runOnce(), counting('C').runOnce()]);
     const mine = seen.filter((x) => x.includes(ticket.deliveryId));
-    expect(mine.length).toBeLessThanOrEqual(1);
+    expect(mine).toHaveLength(1);
     const [row] = await deliveriesFor(address);
     expect(row.status).toBe('ACCEPTED');
     // The crashed worker's late write cannot overwrite the successor's outcome.
@@ -515,7 +519,7 @@ suite('R21 durable mail (real Postgres)', () => {
     expect((await deliveriesFor(address))[0].status).toBe('ACCEPTED');
   });
 
-  it('two dispatchers draining one backlog never send a row twice', async () => {
+  it('concurrent dispatchers draining one backlog send each row exactly once', async () => {
     const address = email();
     const ids: string[] = [];
     for (let i = 0; i < 12; i++) {
@@ -547,8 +551,10 @@ suite('R21 durable mail (real Postgres)', () => {
       );
     await Promise.all([make().runOnce(), make().runOnce(), make().runOnce()]);
     const mine = seen.filter((m) => ids.some((id) => m.includes(id)));
+    expect(mine).toHaveLength(ids.length);
     expect(new Set(mine).size).toBe(mine.length);
     const rows = await deliveriesFor(address);
+    expect(rows).toHaveLength(ids.length);
     expect(rows.every((r: any) => r.status === 'ACCEPTED')).toBe(true);
   });
 

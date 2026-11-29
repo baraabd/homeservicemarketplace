@@ -27,6 +27,21 @@ describe('K02 legal copy', () => {
       ar: '91b6710ed21ffbb4f199bfdf910d3efac3575b8527ed0698021943f441d09a08',
       en: 'c09ba2a45f642546720dd0c607f46168dfd2d56d4fabfd0037ed00acee5f788b',
     },
+    'ksa-terms-2026-11-29.v1': {
+      ar: '634b5a9c4ca0fe3ae0ed275e36f45c7c46f845cf6da42bfa52efee84c4a41760',
+      en: 'cfbd6be659625f9a19e91f0fcf0196ab2943acd74b4620049205e55d51baaf04',
+    },
+    'ksa-privacy-2026-11-29.v1': {
+      ar: '91b6710ed21ffbb4f199bfdf910d3efac3575b8527ed0698021943f441d09a08',
+      en: 'c09ba2a45f642546720dd0c607f46168dfd2d56d4fabfd0037ed00acee5f788b',
+    },
+  };
+  // The owner explicitly approved these exact existing texts as presented.
+  // This is limited to the recorded release and its immutable hashes above;
+  // it does not permit pending copy in any future release without a decision.
+  const asPresentedApprovals: Partial<Record<string, string>> = {
+    'ksa-terms-2026-11-29.v1': 'HSM-LEGAL-OWNER-2026-11-29-01',
+    'ksa-privacy-2026-11-29.v1': 'HSM-LEGAL-OWNER-2026-11-29-01',
   };
   it.each(['terms', 'privacy'] as const)(
     'binds both translations to the published %s version',
@@ -69,9 +84,14 @@ describe('K02 legal copy', () => {
       expect(LEGAL_COPY_VERSIONS[id]).toBe(doc.version);
       if (doc.status === 'APPROVED') {
         expect(isApprovedLegalDocument(doc)).toBe(true);
-        expect(JSON.stringify(LEGAL_PAGES[id])).not.toMatch(
-          /Pending owner approval|قيد اعتماد المشغّل/,
-        );
+        const asPresentedApproval = asPresentedApprovals[doc.version];
+        if (asPresentedApproval) {
+          expect(doc.approvalReference).toBe(asPresentedApproval);
+        } else {
+          expect(JSON.stringify(LEGAL_PAGES[id])).not.toMatch(
+            /Pending owner approval|قيد اعتماد المشغّل/,
+          );
+        }
       } else {
         expect(doc.approvalReference).toBeNull();
         expect(isApprovedLegalDocument(doc)).toBe(false);

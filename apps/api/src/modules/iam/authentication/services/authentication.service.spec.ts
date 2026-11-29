@@ -19,13 +19,24 @@ import type { UserRepository } from '../../../../infrastructure/persistence/iam/
 import type { TransactionRunner } from '../../../../infrastructure/prisma/transaction.runner';
 import type { SecurityEventsBus } from '../../../../shared/security-events/security-events.bus';
 import type { AuditService } from '../../audit/audit.service';
-import { CURRENT_LEGAL_DOCUMENTS } from '@homeservicemarketplace/contracts';
+import { CURRENT_LEGAL_DOCUMENTS, LEGAL_DOCUMENT_KINDS } from '@homeservicemarketplace/contracts';
 import { LegalAcceptanceService } from '../../legal/legal-acceptance.service';
 import { AuthenticationService } from './authentication.service';
 import type { LoginAttemptService } from './login-attempt.service';
 import type { PasswordService } from './password.service';
 import type { SessionService } from './session.service';
 import type { VerificationService } from './verification.service';
+
+// Negative approval scenarios must arrange their own draft documents rather
+// than depending on the deployment registry remaining unapproved forever.
+jest.mock('@homeservicemarketplace/contracts', () => {
+  const actual = jest.requireActual<typeof import('@homeservicemarketplace/contracts')>(
+    '@homeservicemarketplace/contracts',
+  );
+  return { ...actual, CURRENT_LEGAL_DOCUMENTS: { ...actual.CURRENT_LEGAL_DOCUMENTS } };
+});
+
+afterEach(() => jest.restoreAllMocks());
 
 function makeUser(overrides: Partial<User> = {}): User {
   return {
@@ -356,6 +367,19 @@ describe('AuthenticationService', () => {
     it.each([undefined, true, false])(
       'production refuses draft policies with rehearsal flag %s',
       async (flag) => {
+        for (const kind of LEGAL_DOCUMENT_KINDS) {
+          jest.replaceProperty(CURRENT_LEGAL_DOCUMENTS, kind, {
+            ...CURRENT_LEGAL_DOCUMENTS[kind],
+            version: `fixture-${kind.toLowerCase()}.draft-1`,
+            status: 'DRAFT',
+            approvalReference: null,
+          });
+        }
+        const draftAcceptance = {
+          termsVersion: CURRENT_LEGAL_DOCUMENTS.TERMS_OF_SERVICE.version,
+          privacyVersion: CURRENT_LEGAL_DOCUMENTS.PRIVACY_NOTICE.version,
+          locale: 'en' as const,
+        };
         const h = makeHarness();
         const prodConfig = {
           get: (key: string) => {
@@ -388,7 +412,7 @@ describe('AuthenticationService', () => {
               password: 'x'.repeat(12),
               firstName: 'A',
               lastName: 'B',
-              legalAcceptance,
+              legalAcceptance: draftAcceptance,
             },
             ctx,
           ),
