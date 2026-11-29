@@ -256,9 +256,28 @@ fi
 ok "the api runtime image ships no Prisma CLI"
 
 # ---------------------------------------------------------------------------
-step "Initialize signup access data on the disposable Compose database"
-"${DC[@]}" exec -T -e ALLOW_PROD_SEED=true api node node_modules/@homeservicemarketplace/database/dist/seed.js --access-only
-ok "system roles and permissions are ready for registration"
+step "Verify migration job initialized signup access without demo data"
+# Do not seed here: doing so hid the production failure where a healthy API
+# could not register anyone because schema deployment left Role empty.
+"${DC[@]}" exec -T postgres psql -U postgres -d homeservicemarketplace -v ON_ERROR_STOP=1 <<'SQL'
+DO $$
+BEGIN
+  IF (SELECT count(*) FROM "Role" WHERE "name" IN ('customer', 'provider', 'admin')
+      AND "isSystem" AND "deletedAt" IS NULL) <> 3 THEN
+    RAISE EXCEPTION 'Migration job did not initialize the application system roles';
+  END IF;
+  IF (SELECT count(*) FROM "RolePermission" rp JOIN "Role" r ON r.id = rp."roleId"
+      JOIN "Permission" p ON p.id = rp."permissionId"
+      WHERE r.name = 'customer' AND p.key IN ('user:read:self', 'user:write:self')) <> 2 THEN
+    RAISE EXCEPTION 'Customer self-access references are missing';
+  END IF;
+  IF EXISTS (SELECT 1 FROM "User") OR EXISTS (SELECT 1 FROM "UserRole")
+      OR EXISTS (SELECT 1 FROM "ProviderProfile") THEN
+    RAISE EXCEPTION 'Deployment initialization created account or provider fixtures';
+  END IF;
+END $$;
+SQL
+ok "migration job created signup references without accounts or fixtures"
 
 # This smoke journey specifically asserts SMTP delivery. Select that policy
 # only in the already guarded disposable database; leave the API environment

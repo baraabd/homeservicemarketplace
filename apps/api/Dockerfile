@@ -74,7 +74,9 @@ RUN pnpm --filter @homeservicemarketplace/api deploy --prod --legacy /out
 RUN pnpm --filter @homeservicemarketplace/database deploy --legacy /migrate \
  && test -x /migrate/node_modules/.bin/prisma \
  && test -d /migrate/prisma/migrations \
- && echo "migration bundle carries the prisma CLI and the migrations"
+ && test -f /migrate/dist/deploy.js \
+ && test -f /migrate/dist/access-reference-init.js \
+ && echo "migration bundle carries the prisma CLI, migrations and access initializer"
 
 # Fail the BUILD — not the first request — on the regressions this image
 # previously shipped:
@@ -102,7 +104,7 @@ RUN set -eux; \
     echo "deployed bundle carries no sources and no TypeScript toolchain"
 
 # ---------------------------------------------------------------------------
-# migrator — one-shot schema deployment job. Sprint 4.
+# migrator — one-shot schema and application-reference deployment job.
 #
 # Migrations must NOT run from the API's entrypoint. With more than one
 # replica, every replica would race the same `migrate deploy` against the same
@@ -115,24 +117,23 @@ RUN set -eux; \
 #
 # Idempotent by construction: `prisma migrate deploy` applies only the
 # migrations absent from the `_prisma_migrations` table and exits 0 when there
-# is nothing to do, so re-running the job — on every boot, on a retry, on a
-# redeploy of an unchanged image — is a no-op.
+# is nothing to do. The access initializer only creates missing roles and their
+# initial mappings, preserving existing roles/grants and never creating users.
 #
 # Built FROM builder because that stage already has the resolved workspace,
 # the Prisma CLI, and the engines. The runner image deliberately carries none
 # of those (no CLI, no npm), which is precisely why the API cannot migrate
 # itself even if someone tried.
 #
-# NOTE: `prisma migrate deploy` is invoked directly rather than through the
-# package's `migrate:deploy` script, because that script wraps the command in
-# `dotenv -e ../../.env` and there is no .env file in an image — DATABASE_URL
-# arrives from the container environment.
+# The compiled deployment entry invokes the pinned Prisma CLI, then initializes
+# access references. It does not read a .env file: DATABASE_URL arrives from the
+# container environment, and the development seed is never invoked.
 # ---------------------------------------------------------------------------
 # Built from a clean base rather than FROM builder. Inheriting the builder
 # gave a working but 2.59 GB job image carrying python3/make/g++, the pnpm
 # store, and every workspace package — a compiler toolchain shipped to
 # wherever migrations run, pulled on every deploy. The bundle below is the
-# schema, the migrations, and the Prisma CLI, and nothing else.
+# database package, generated client and Prisma CLI without the workspace.
 FROM node:${NODE_VERSION} AS migrator
 ARG SOURCE_SHA=unknown
 LABEL org.opencontainers.image.revision=${SOURCE_SHA}
@@ -145,11 +146,9 @@ COPY --from=builder --chown=migrate:migrate /migrate ./
 # Same non-root posture as the runtime image: a job holding database
 # credentials is exactly the wrong place to run as uid 0.
 USER migrate
-# No tini: a one-shot job with no children and no signal handling to get
-# wrong. It runs, exits with prisma's status, and Compose gates the API on
-# that status being 0. The CLI is invoked from the bundle's own .bin rather
-# than through pnpm, which is not installed here.
-CMD ["node_modules/.bin/prisma", "migrate", "deploy"]
+# Compose gates the API on successful schema AND reference initialization.
+# The entry resolves the bundled Prisma CLI without requiring pnpm.
+CMD ["node", "dist/deploy.js"]
 
 # ---------------------------------------------------------------------------
 # runner — non-root, production dependencies only, no sources, no toolchain.

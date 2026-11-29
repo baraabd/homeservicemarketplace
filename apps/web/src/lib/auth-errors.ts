@@ -1,4 +1,4 @@
-import type { AxiosError } from 'axios';
+import { isAxiosError, type AxiosError } from 'axios';
 
 // Centralized mapping from backend auth error codes to user-facing copy.
 //
@@ -49,7 +49,8 @@ const LOGIN_ERROR_COPY = {
     unverified: 'Please verify your email before signing in.',
     validation: 'Please check your email and password and try again.',
     rateLimited: 'Too many attempts. Please wait a moment and try again.',
-    unavailable: "We couldn't reach the server. Please try again.",
+    unavailable: 'The sign-in service is temporarily unavailable. Please try again shortly.',
+    network: "We couldn't reach the server. Please try again.",
     failed: "Couldn't sign in. Please try again.",
   },
   ar: {
@@ -60,7 +61,8 @@ const LOGIN_ERROR_COPY = {
     unverified: 'يرجى التحقق من بريدك الإلكتروني قبل تسجيل الدخول.',
     validation: 'تحقق من البريد الإلكتروني وكلمة المرور ثم حاول مجددًا.',
     rateLimited: 'محاولات كثيرة. انتظر قليلًا ثم حاول مجددًا.',
-    unavailable: 'تعذّر الاتصال بالخادم. حاول مجددًا.',
+    unavailable: 'خدمة تسجيل الدخول غير متاحة مؤقتًا. يرجى إعادة المحاولة بعد قليل.',
+    network: 'تعذّر الاتصال بالخادم. حاول مجددًا.',
     failed: 'تعذّر تسجيل الدخول. حاول مجددًا.',
   },
 } as const;
@@ -94,6 +96,9 @@ export function loginErrorMessage(
               ? 'تحقق من رقم واتساب لإكمال الدخول.'
               : 'Verify your WhatsApp number to continue.',
         };
+  // A received 5xx is a service failure, not evidence of bad credentials or
+  // an unreachable server. Transport failures have no HTTP response.
+  if (status !== null && status >= 500) return copy.unavailable;
   switch (code) {
     case 'AUTH_CHANNEL_CHANGED':
       return lang === 'ar'
@@ -116,7 +121,7 @@ export function loginErrorMessage(
   }
   if (status === 401 || status === 403) return copy.invalid;
   if (status === 429) return copy.rateLimited;
-  if (status && status >= 500) return copy.unavailable;
+  if (status === null && isAxiosError(err) && !err.response) return copy.network;
   return copy.failed;
 }
 
@@ -203,13 +208,32 @@ export function resetPasswordErrorMessage(err: unknown): string {
   return 'Something went wrong. Please try again.';
 }
 
+const REGISTRATION_ERROR_COPY = {
+  en: {
+    validation: 'Please check your account details and try again.',
+    rateLimited: 'Too many requests. Please wait before trying again.',
+    unavailable: 'The registration service is temporarily unavailable. Please try again shortly.',
+    network: LOGIN_ERROR_COPY.en.network,
+    failed: 'Registration could not be confirmed. Please try again.',
+  },
+  ar: {
+    validation: 'تحقق من بيانات الحساب ثم حاول مجددًا.',
+    rateLimited: 'طلبات كثيرة. انتظر قليلًا قبل المحاولة مجددًا.',
+    unavailable: 'خدمة إنشاء الحساب غير متاحة مؤقتًا. يرجى إعادة المحاولة بعد قليل.',
+    network: LOGIN_ERROR_COPY.ar.network,
+    failed: 'تعذّر تأكيد التسجيل. حاول مجددًا.',
+  },
+} as const;
+
 // Registration never renders raw driver/provider messages or exposes existence.
-export function registrationErrorMessage(err: unknown): string {
+export function registrationErrorMessage(err: unknown, lang: 'en' | 'ar' = 'en'): string {
   const { code, status } = extractAuthError(err);
-  if (code === 'VALIDATION_ERROR' || status === 400)
-    return 'Please check your account details and try again.';
-  if (status === 429) return 'Too many requests. Please wait before trying again.';
-  return 'Registration could not be confirmed. Please try again.';
+  const copy = REGISTRATION_ERROR_COPY[lang];
+  if (status !== null && status >= 500) return copy.unavailable;
+  if (code === 'VALIDATION_ERROR' || status === 400) return copy.validation;
+  if (code === 'RATE_LIMITED' || status === 429) return copy.rateLimited;
+  if (status === null && isAxiosError(err) && !err.response) return copy.network;
+  return copy.failed;
 }
 
 export function recoveryRequestErrorMessage(err: unknown): string {
