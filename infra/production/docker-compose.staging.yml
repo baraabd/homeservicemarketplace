@@ -35,14 +35,7 @@ services:
     secrets: [migration_env]
     networks: [runtime]
     restart: 'no'
-    command:
-      [
-        'node',
-        '--env-file=/run/secrets/migration_env',
-        'node_modules/prisma/build/index.js',
-        'migrate',
-        'deploy',
-      ]
+    command: ['node', '--env-file=/run/secrets/migration_env', 'dist/deploy.js']
 
   api:
     <<: *api

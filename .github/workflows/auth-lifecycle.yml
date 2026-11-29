@@ -89,6 +89,10 @@ jobs:
         env:
           RUN_DB_INTEGRATION: '1'
         run: pnpm --filter @homeservicemarketplace/api exec jest test/integration/auth-channel-policy.integration.spec.ts --runInBand
+      - name: Verify production signup references without development seeds
+        env:
+          RUN_DB_INTEGRATION: '1'
+        run: pnpm --filter @homeservicemarketplace/api exec jest test/integration/access-reference-bootstrap.integration.spec.ts --runInBand
       - name: Exercise real transaction, expiry, counter and revocation regressions
         env:
           RUN_DB_INTEGRATION: '1'

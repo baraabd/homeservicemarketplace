@@ -22,6 +22,8 @@
     "generate": "node scripts/generate-client.cjs",
     "migrate:dev": "dotenv -e ../../.env -- prisma migrate dev",
     "migrate:deploy": "dotenv -e ../../.env -- prisma migrate deploy",
+    "deploy:production": "node dist/deploy.js",
+    "access:init": "node dist/access-reference-init.js",
     "migrate:reset": "dotenv -e ../../.env -- prisma migrate reset --skip-seed",
     "studio": "dotenv -e ../../.env -- prisma studio",
     "lint": "echo \"No lint configured for database package yet\"",

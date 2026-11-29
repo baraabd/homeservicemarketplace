@@ -1,8 +1,10 @@
 import { describe, it, expect } from 'vitest';
+import { AxiosError } from 'axios';
 import {
   extractAuthError,
   loginErrorMessage,
   otpErrorMessage,
+  registrationErrorMessage,
   resetPasswordErrorMessage,
 } from './auth-errors';
 
@@ -90,12 +92,36 @@ describe('loginErrorMessage', () => {
     expect(loginErrorMessage(e)).toBe('Incorrect email or password.');
   });
 
-  it('5xx / network failure falls through to a neutral retry message', () => {
-    expect(loginErrorMessage(axiosErr(503))).toBe(
-      "We couldn't reach the server. Please try again.",
-    );
-    expect(loginErrorMessage(new Error('Network Error'))).toBe(
-      "Couldn't sign in. Please try again.",
+  it.each(['en', 'ar'] as const)(
+    'distinguishes a service refusal from a transport failure in %s for both channels',
+    (lang) => {
+      const serviceError = axiosErr(503, {
+        error: { code: 'DEPENDENCY_UNAVAILABLE', message: 'private-service-detail' },
+      });
+      const networkError = new AxiosError('private-network-detail', 'ERR_NETWORK');
+      for (const channel of ['email', 'whatsapp'] as const) {
+        expect(loginErrorMessage(serviceError, lang, channel)).toBe(
+          lang === 'ar'
+            ? 'خدمة تسجيل الدخول غير متاحة مؤقتًا. يرجى إعادة المحاولة بعد قليل.'
+            : 'The sign-in service is temporarily unavailable. Please try again shortly.',
+        );
+        expect(loginErrorMessage(networkError, lang, channel)).toBe(
+          lang === 'ar'
+            ? 'تعذّر الاتصال بالخادم. حاول مجددًا.'
+            : "We couldn't reach the server. Please try again.",
+        );
+        expect(loginErrorMessage(new Error('private-response-detail'), lang, channel)).toBe(
+          lang === 'ar'
+            ? 'تعذّر تسجيل الدخول. حاول مجددًا.'
+            : "Couldn't sign in. Please try again.",
+        );
+      }
+    },
+  );
+
+  it('does not blame credentials when a 5xx response carries a conflicting error code', () => {
+    expect(loginErrorMessage(axiosErr(500, { error: { code: 'AUTH_INVALID_CREDENTIALS' } }))).toBe(
+      'The sign-in service is temporarily unavailable. Please try again shortly.',
     );
   });
 
@@ -116,6 +142,45 @@ describe('loginErrorMessage', () => {
       expect(msg).not.toMatch(/Exception/);
     }
   });
+});
+
+describe('registrationErrorMessage', () => {
+  it.each(['en', 'ar'] as const)(
+    'localizes server, transport and validation failures without leaking details in %s',
+    (lang) => {
+      const serviceError = axiosErr(503, {
+        error: { code: 'DEPENDENCY_UNAVAILABLE', message: 'private-database-detail' },
+      });
+      const networkError = new AxiosError('private-network-detail', 'ERR_NETWORK');
+      expect(registrationErrorMessage(serviceError, lang)).toBe(
+        lang === 'ar'
+          ? 'خدمة إنشاء الحساب غير متاحة مؤقتًا. يرجى إعادة المحاولة بعد قليل.'
+          : 'The registration service is temporarily unavailable. Please try again shortly.',
+      );
+      expect(registrationErrorMessage(networkError, lang)).toBe(
+        lang === 'ar'
+          ? 'تعذّر الاتصال بالخادم. حاول مجددًا.'
+          : "We couldn't reach the server. Please try again.",
+      );
+      expect(
+        registrationErrorMessage(axiosErr(400, { error: { code: 'VALIDATION_ERROR' } }), lang),
+      ).toBe(
+        lang === 'ar'
+          ? 'تحقق من بيانات الحساب ثم حاول مجددًا.'
+          : 'Please check your account details and try again.',
+      );
+      expect(registrationErrorMessage(axiosErr(429), lang)).toBe(
+        lang === 'ar'
+          ? 'طلبات كثيرة. انتظر قليلًا قبل المحاولة مجددًا.'
+          : 'Too many requests. Please wait before trying again.',
+      );
+      expect(registrationErrorMessage(new Error('private-response-detail'), lang)).toBe(
+        lang === 'ar'
+          ? 'تعذّر تأكيد التسجيل. حاول مجددًا.'
+          : 'Registration could not be confirmed. Please try again.',
+      );
+    },
+  );
 });
 
 describe('otpErrorMessage', () => {

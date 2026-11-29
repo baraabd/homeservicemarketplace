@@ -25,8 +25,17 @@ const enabled = process.env.RUN_WHATSAPP_BROWSER === '1';
     admin: '+12025550103',
     signupEn: '+12025550104',
     signupAr: '+12025550105',
+    signupProviderEn: '+12025550106',
+    signupProviderAr: '+12025550107',
+    signupAdminEn: '+12025550108',
+    signupAdminAr: '+12025550109',
   };
-  const signupPhones = [phones.signupEn, phones.signupAr];
+  const signupByApp = {
+    seeker: { en: phones.signupEn, ar: phones.signupAr },
+    provider: { en: phones.signupProviderEn, ar: phones.signupProviderAr },
+    admin: { en: phones.signupAdminEn, ar: phones.signupAdminAr },
+  };
+  const signupPhones = Object.values(signupByApp).flatMap((languages) => Object.values(languages));
   const signupUsers = new Map<string, string>();
   let signupFixtureOwned = false;
   const progress: string[] = [];
@@ -52,7 +61,7 @@ const enabled = process.env.RUN_WHATSAPP_BROWSER === '1';
     if (h) {
       const db = h.fixture.db;
       try {
-        // These two synthetic phones are reserved by this disposable suite.
+        // These six synthetic phones are reserved by this disposable suite.
         // Include partially completed signup flows when a browser assertion fails.
         const created = signupFixtureOwned
           ? await db.user.findMany({
@@ -99,6 +108,9 @@ const enabled = process.env.RUN_WHATSAPP_BROWSER === '1';
       throw new Error('WhatsApp browser acceptance requires its disposable local database.');
     h = await disputeHttpApp({
       emailAuthentication: false,
+      // The six identities share the disposable loopback browser/IP. Match
+      // the existing CI fixture budget; production limits are unchanged.
+      env: { AUTH_REGISTER_THROTTLE_LIMIT: '40', AUTH_OTP_VERIFY_THROTTLE_LIMIT: '80' },
       whatsapp: {
         isConfigured: () => true,
         sendCode: async (destination, code) => {
@@ -152,7 +164,11 @@ const enabled = process.env.RUN_WHATSAPP_BROWSER === '1';
       ],
       {
         cwd: webRoot,
-        env: { ...process.env, VITE_API_URL: h.url },
+        env: {
+          ...process.env,
+          VITE_API_URL: h.url,
+          VITE_PROVIDER_ONBOARDING_V2: 'true',
+        },
         stdio: ['ignore', 'pipe', 'pipe'],
       },
     );
@@ -251,6 +267,18 @@ const enabled = process.env.RUN_WHATSAPP_BROWSER === '1';
                 status: user.status,
                 phoneVerified: user.phoneVerifiedAt !== null,
                 sessions: await db.session.count({ where: { userId: user.id } }),
+                activeSessions: await db.session.count({
+                  where: { userId: user.id, revokedAt: null },
+                }),
+                roles: (
+                  await db.userRole.findMany({
+                    where: { userId: user.id },
+                    select: { role: { select: { name: true } } },
+                  })
+                )
+                  .map((assignment) => assignment.role.name)
+                  .sort(),
+                providerProfiles: await db.providerProfile.count({ where: { userId: user.id } }),
                 acceptedDeliveries: await db.emailDelivery.count({
                   where: {
                     userId: user.id,
@@ -299,7 +327,7 @@ const enabled = process.env.RUN_WHATSAPP_BROWSER === '1';
           web,
           output,
           actors,
-          signupPhones: { en: phones.signupEn, ar: phones.signupAr },
+          signupPhones: signupByApp,
           email: `${users.seeker}@example.test`,
           password: h!.fixture.password,
         },
@@ -311,6 +339,7 @@ const enabled = process.env.RUN_WHATSAPP_BROWSER === '1';
         'responsive-selected-methods',
         'signup-policy-recovery-and-restored-step-two',
         'pending-signup-expiry-and-password-proved-recovery',
+        'all-app-new-signup-login-and-logout-with-customer-authority',
         'issued-challenge-survives-policy-refresh',
         'all-role-phone-only-sessions',
         'expiry-and-fresh-code',

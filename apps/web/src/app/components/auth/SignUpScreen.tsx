@@ -244,11 +244,7 @@ export function SignUpScreen({
           void legalQuery.refetch();
           setSignUpError(consentCopy.closed);
         } else {
-          setSignUpError(
-            lang === 'ar'
-              ? 'تعذر تأكيد التسجيل. تحقق من البيانات وحاول مجدداً.'
-              : registrationErrorMessage(err),
-          );
+          setSignUpError(registrationErrorMessage(err, lang));
         }
       } finally {
         requestFlight.current = false;
