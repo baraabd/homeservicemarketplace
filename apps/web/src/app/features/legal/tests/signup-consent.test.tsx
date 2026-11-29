@@ -125,6 +125,7 @@ describe('K02 signup consent', () => {
     expect(within(dialog).getByTestId('legal-version')).toHaveTextContent(
       CURRENT_LEGAL_DOCUMENTS.TERMS_OF_SERVICE.version,
     );
+    expect(within(dialog).queryByTestId('legal-draft-banner')).not.toBeInTheDocument();
     expect(consent.checked).toBe(false);
 
     await act(async () => fireEvent.keyDown(dialog, { key: 'Escape' }));
