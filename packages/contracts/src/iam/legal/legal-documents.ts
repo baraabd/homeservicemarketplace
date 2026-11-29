@@ -9,8 +9,9 @@
 // document can be shown and reviewed. Production requires an approved pair
 // with recorded references, regardless of the draft rehearsal flag.
 // Approval is a reviewed change to this file:
-// status → APPROVED, `approvalReference` set, and a NEW version id whenever
-// the text changes. Never edit the text of a version that users accepted.
+// status → APPROVED, `approvalReference` set, and a NEW non-draft version id
+// for the release. Text changes also require a new version. Never edit the
+// text of a version that users accepted.
 //
 // Provider onboarding consent (ProviderProfile.acceptedConsentVersion,
 // setting `provider_consent_policy_version`) is a different agreement with
@@ -45,16 +46,16 @@ export const CURRENT_LEGAL_DOCUMENTS: Readonly<Record<LegalDocumentKind, LegalDo
   Object.freeze({
     TERMS_OF_SERVICE: Object.freeze({
       kind: 'TERMS_OF_SERVICE',
-      version: 'ksa-terms-2026-11-03.draft-1',
-      status: 'DRAFT',
-      approvalReference: null,
+      version: 'ksa-terms-2026-11-29.v1',
+      status: 'APPROVED',
+      approvalReference: 'HSM-LEGAL-OWNER-2026-11-29-01',
       path: '/legal/terms',
     }),
     PRIVACY_NOTICE: Object.freeze({
       kind: 'PRIVACY_NOTICE',
-      version: 'ksa-privacy-2026-11-03.draft-1',
-      status: 'DRAFT',
-      approvalReference: null,
+      version: 'ksa-privacy-2026-11-29.v1',
+      status: 'APPROVED',
+      approvalReference: 'HSM-LEGAL-OWNER-2026-11-29-01',
       path: '/legal/privacy',
     }),
   });

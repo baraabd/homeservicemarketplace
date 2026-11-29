@@ -15,9 +15,10 @@ import { api, newJar, otpFor, REAL_API, type Jar } from './real-api';
 // the server persisted what the UI showed (the phase5-db-read precedent).
 //
 // Required env: E2E_REAL_API, E2E_BASE_URL, E2E_MAILPIT, E2E_DATABASE_URL.
-// The API must run with the dev seed (provider1@provider.com is an ACTIVE
-// Riyadh plumbing provider) and NODE_ENV != production so DRAFT policy text
-// can be accepted. See docs/production-readiness/ksa-launch/K02/EVIDENCE.md.
+// The API must run against isolated test data with the dev seed
+// (provider1@provider.com is an ACTIVE Riyadh plumbing provider). Terms and
+// Privacy use the current owner-approved versions; draft rehearsal is not
+// needed for their acceptance. See K02/EVIDENCE.md for the fixture setup.
 
 const DB = process.env.E2E_DATABASE_URL ?? '';
 const EVIDENCE = join(process.cwd(), 'test-results', 'k02-evidence');
@@ -144,7 +145,11 @@ test('V01 public selector, legal pages and consent dialog: 6 widths × EN/AR, no
       for (const id of ['terms', 'privacy', 'operator'] as const) {
         await page.goto(`/legal/${id}`);
         await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
-        await expect(page.getByTestId('legal-draft-banner')).toBeVisible();
+        if (id === 'operator') {
+          await expect(page.getByTestId('legal-draft-banner')).toBeVisible();
+        } else {
+          await expect(page.getByTestId('legal-draft-banner')).toHaveCount(0);
+        }
         await noHorizontalOverflow(page);
         if (id !== 'operator') {
           await expect(page.getByTestId('legal-version')).toHaveText(
