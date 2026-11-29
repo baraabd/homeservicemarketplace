@@ -62,6 +62,22 @@ function expectGate(target: LegalAcceptanceService, open: boolean) {
 afterEach(() => jest.restoreAllMocks());
 
 describe('legal acceptance gate', () => {
+  it('opens the actual owner-approved release in production and rejects its previous drafts', () => {
+    const target = service('production', 'prod', false);
+    expectGate(target, true);
+    for (const previous of [
+      { termsVersion: 'ksa-terms-2026-11-03.draft-1' },
+      { privacyVersion: 'ksa-privacy-2026-11-03.draft-1' },
+    ]) {
+      expect(() => target.assertAcceptable({ ...currentInput(), ...previous })).toThrow(
+        expect.objectContaining({
+          status: 409,
+          details: expect.objectContaining({ reason: 'LEGAL_VERSION_STALE' }),
+        }),
+      );
+    }
+  });
+
   it.each([
     ['production', 'prod', undefined, false],
     ['production', 'prod', true, false],

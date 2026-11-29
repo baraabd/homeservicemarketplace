@@ -2,13 +2,14 @@ import type { LegalDocumentKind } from '@homeservicemarketplace/contracts';
 
 // K02 — public Arabic/English policy pages.
 //
-// STATUS: DRAFT. Every document here is a working draft prepared by
-// engineering from what the product actually does. None is approved by the
-// operator or by legal counsel, none is in force, and the pages say so. The
-// accountable owner must supply the items marked "pending" (operator
-// identity, contact channel, prices, tax treatment, refund policy, retention
-// periods, hosting region) and approve the text — see
-// docs/production-readiness/ksa-launch/K02/OWNER_DECISIONS.md.
+// The owner approved the current Terms and Privacy text as presented on
+// 2026-11-29. Their bodies remain unchanged; the new release identifiers and
+// approval reference are recorded in the server registry. See
+// docs/production-readiness/ksa-launch/K02/approvals/HSM-LEGAL-OWNER-2026-11-29-01.md.
+// Operator, Contact and Subscriptions remain draft informational pages.
+// The approval does not fill the facts still labelled "pending", amend the
+// existing descriptions, or claim approval by legal counsel. Outstanding
+// owner inputs remain listed in K02/OWNER_DECISIONS.md.
 //
 // Versioning: `version` MUST equal the server registry
 // (packages/contracts/src/iam/legal/legal-documents.ts). legal-copy.test.ts
@@ -45,10 +46,10 @@ export const ACCEPTED_DOCUMENTS: Readonly<Record<'terms' | 'privacy', LegalDocum
   privacy: 'PRIVACY_NOTICE',
 };
 
-/** Draft versions shown on the page; must equal the server registry. */
+/** Published versions shown on the page; must equal the server registry. */
 export const LEGAL_COPY_VERSIONS = {
-  terms: 'ksa-terms-2026-11-03.draft-1',
-  privacy: 'ksa-privacy-2026-11-03.draft-1',
+  terms: 'ksa-terms-2026-11-29.v1',
+  privacy: 'ksa-privacy-2026-11-29.v1',
 } as const;
 
 export const LEGAL_CHROME: Record<
