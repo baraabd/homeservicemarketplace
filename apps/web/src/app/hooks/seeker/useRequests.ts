@@ -1,16 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
-  CreateServiceRequestRequest,
   ListServiceRequestsQuery,
   ServiceRequestDetail,
-  ServiceRequestSummary,
   ServiceRequestTimelineResponse,
   UpdateServiceRequestRequest,
 } from '@homeservicemarketplace/contracts';
 
 import {
   cancelServiceRequest,
-  createServiceRequest,
   getServiceRequest,
   getServiceRequestTimeline,
   listServiceRequests,
@@ -19,6 +16,10 @@ import {
 } from '../../../lib/seeker/requests-api';
 import { seekerQueryKeys } from '../../../lib/seeker/query-keys';
 import { useOwnedListPages } from './useOwnedListPages';
+
+// Preserve the public hook export without coupling create-only callers to
+// the request-history pagination implementation.
+export { useCreateServiceRequest } from './useCreateServiceRequest';
 
 // ─── Queries ─────────────────────────────────────────────────────────────────
 
@@ -64,18 +65,6 @@ export function useRequestTimeline(requestId: string | null | undefined) {
 function useRequestsInvalidator() {
   const qc = useQueryClient();
   return () => qc.invalidateQueries({ queryKey: seekerQueryKeys.requests.root });
-}
-
-export function useCreateServiceRequest() {
-  const qc = useQueryClient();
-  const invalidate = useRequestsInvalidator();
-  return useMutation<ServiceRequestSummary, Error, CreateServiceRequestRequest>({
-    mutationFn: createServiceRequest,
-    onSuccess: (created) => {
-      qc.setQueryData(seekerQueryKeys.requests.detail(created.id), created);
-      return invalidate();
-    },
-  });
 }
 
 export function useUpdateServiceRequest() {

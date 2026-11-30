@@ -36,7 +36,7 @@ import { TextField } from '../ds/TextField';
 import { useSwipe } from '../../hooks/useSwipe';
 import { useLang } from '../../i18n/LanguageContext';
 import { useAddresses } from '../../hooks/seeker/useAddresses';
-import { useCreateServiceRequest } from '../../hooks/seeker/useRequests';
+import { useCreateServiceRequest } from '../../hooks/seeker/useCreateServiceRequest';
 import { reverseGeocode } from '../../../lib/reverse-geocode';
 import { uploadAll } from '../../../lib/media-api';
 import { formatServiceAddressForDisplay } from '../../../lib/address-display';
@@ -218,10 +218,8 @@ function makeMediaItem(file: File): MediaItem {
 // ─── Props ────────────────────────────────────────────────────────────────────
 interface JobWizardModalProps {
   service: string;
-  // Backend ServiceCategory.id for the selected service. Optional so
-  // existing call sites that haven't been wired yet still compile —
-  // when null/undefined the wizard posts a free-form request using
-  // `service` as customServiceText.
+  // Backend ServiceCategory.id for a category-prefilled entry. Generic and
+  // search entries require the user to select an active listed service.
   categoryId?: string | null;
   isOpen: boolean;
   onClose: () => void;
