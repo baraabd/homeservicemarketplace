@@ -704,3 +704,33 @@ describe.each([
     },
   );
 });
+
+describe('initial registration proof in the anonymous login namespace', () => {
+  const delivery = { channel: 'whatsapp' as const, destination: '+966501234567' };
+
+  it('preserves registration purpose and one-time possession proof through a marked resend', async () => {
+    const { repo, rows } = makeRepo();
+    const svc = new OtpService(repo, cfg);
+    const prepared = await svc.prepare('LOGIN_OTP', delivery);
+    const initial = await svc.issue('u-initial', 'REGISTRATION_OTP', undefined, delivery, prepared);
+    expect(initial.challengeId).toMatch(/^wa_login_[A-Za-z0-9_-]{32}$/u);
+    await expect(
+      svc.verify(initial.challengeId, initial.rawCode, undefined, ['PASSWORD_RESET_OTP']),
+    ).rejects.toMatchObject({ response: { code: 'AUTH_OTP_INVALID' } });
+    expect(rows()[0]!.usedAt).toBeNull();
+    const fresh = await svc.resend(initial.challengeId);
+    expect(fresh).toMatchObject({
+      purpose: 'REGISTRATION_OTP',
+      ...delivery,
+    });
+    expect(rows()[0]!.purpose).toBe('REGISTRATION_OTP');
+    await expect(svc.verify(initial.challengeId, fresh.rawCode)).resolves.toMatchObject({
+      userId: 'u-initial',
+      purpose: 'REGISTRATION_OTP',
+      ...delivery,
+    });
+    await expect(svc.verify(initial.challengeId, fresh.rawCode)).rejects.toMatchObject({
+      response: { code: 'AUTH_OTP_INVALID' },
+    });
+  });
+});

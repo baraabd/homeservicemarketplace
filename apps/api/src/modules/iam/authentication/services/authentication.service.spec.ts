@@ -66,7 +66,7 @@ function makeUser(overrides: Partial<User> = {}): User {
 interface FakeTx {
   $queryRaw: jest.Mock;
   user: { update: jest.Mock; updateMany: jest.Mock };
-  userLegalAcceptance: { createMany: jest.Mock };
+  userLegalAcceptance: { createMany: jest.Mock; findMany: jest.Mock };
 }
 
 // K02 — the exact current policy versions a signup names.
@@ -150,7 +150,10 @@ function makeHarness(requireVerification = true) {
       update: jest.fn().mockResolvedValue(undefined),
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     },
-    userLegalAcceptance: { createMany: jest.fn().mockResolvedValue({ count: 2 }) },
+    userLegalAcceptance: {
+      createMany: jest.fn().mockResolvedValue({ count: 2 }),
+      findMany: jest.fn().mockResolvedValue([]),
+    },
   };
   const tx = {
     run: jest.fn(async <T>(fn: (t: unknown) => Promise<T>) => fn(fakeTx)),
@@ -1829,54 +1832,166 @@ describe('WhatsApp recovery and contact enrollment', () => {
   });
 });
 
-describe('unfinished registration recovery', () => {
-  it('does not turn an unfinished phone registration into a passwordless login', async () => {
-    const h = makeHarness();
-    h.channels.getChannel.mockResolvedValue('whatsapp');
-    const phoneNumber = '+966501234567';
-    h.users.findByPhoneNumber.mockResolvedValue(
-      makeUser({
-        email: null,
-        emailVerifiedAt: null,
-        phoneNumber,
-        phoneVerifiedAt: null,
-        status: 'PENDING_VERIFICATION',
-      }),
-    );
-    h.passwords.verify.mockResolvedValue(true);
-    jest.spyOn(h.delivery, 'dispatch').mockResolvedValue(undefined);
+describe('unfinished registration recovery from phone login', () => {
+  const phoneNumber = '+966501234567';
+  const challengeId = `wa_login_${'r'.repeat(32)}`;
 
-    await expect(
-      h.svc.login({ phoneNumber, password: 'current-password' }, ctx),
-    ).resolves.toMatchObject({ channel: 'whatsapp' });
-    expect(h.otp.issue).not.toHaveBeenCalled();
+  function pendingHarness() {
+    const h = makeHarness();
+    const user = makeUser({
+      email: null,
+      emailVerifiedAt: null,
+      phoneNumber,
+      phoneVerifiedAt: null,
+      status: 'PENDING_VERIFICATION',
+    });
+    h.channels.getChannel.mockResolvedValue('whatsapp');
+    h.users.findByPhoneNumber.mockResolvedValue(user);
+    h.users.findById.mockResolvedValue(user);
+    h.users.listRoles.mockResolvedValue([{ role: { name: 'customer', deletedAt: null } }] as never);
+    h.fakeTx.userLegalAcceptance.findMany.mockResolvedValue(
+      LEGAL_DOCUMENT_KINDS.map((documentKind) => ({ documentKind })),
+    );
+    h.preparedOtp.challengeId = challengeId;
+    h.otp.issue.mockResolvedValue({
+      ...h.preparedOtp,
+      expiresAt: new Date(Date.now() + 300_000),
+      expiresInSeconds: 300,
+    });
+    jest.spyOn(h.delivery, 'dispatch').mockResolvedValue(undefined);
+    return { ...h, user };
+  }
+
+  it('issues a registration proof through the neutral login namespace without the abandoned password', async () => {
+    const h = pendingHarness();
+    await expect(h.svc.login({ phoneNumber }, ctx)).resolves.toEqual({
+      challengeId,
+      channel: 'whatsapp',
+      maskedDestination: '+96••••567',
+      codeLength: 6,
+      expiresInSeconds: 300,
+    });
+    expect(h.otp.prepare).toHaveBeenCalledWith('LOGIN_OTP', {
+      channel: 'whatsapp',
+      destination: phoneNumber,
+    });
+    expect(h.otp.prepare.mock.invocationCallOrder[0]).toBeLessThan(
+      h.users.findByPhoneNumber.mock.invocationCallOrder[0]!,
+    );
+    expect(h.otp.issue).toHaveBeenCalledWith(
+      h.user.id,
+      'REGISTRATION_OTP',
+      h.fakeTx,
+      { channel: 'whatsapp', destination: phoneNumber },
+      h.preparedOtp,
+    );
+    expect(h.delivery.enqueue).toHaveBeenCalledWith(
+      expect.objectContaining({ purpose: 'REGISTRATION_OTP', userId: h.user.id }),
+      h.fakeTx,
+    );
+    expect(h.fakeTx.userLegalAcceptance.findMany).toHaveBeenCalledWith({
+      where: {
+        userId: h.user.id,
+        source: 'SIGNUP',
+        documentKind: { in: [...LEGAL_DOCUMENT_KINDS] },
+      },
+      select: { documentKind: true },
+      distinct: ['documentKind'],
+    });
     expect(h.passwords.verify).not.toHaveBeenCalled();
-    expect(h.delivery.enqueue).not.toHaveBeenCalled();
+    expect(h.users.create).not.toHaveBeenCalled();
+    expect(h.users.assignRole).not.toHaveBeenCalled();
     expect(h.fakeTx.user.update).not.toHaveBeenCalled();
     expect(h.fakeTx.user.updateMany).not.toHaveBeenCalled();
+    expect(h.fakeTx.userLegalAcceptance.createMany).not.toHaveBeenCalled();
     expect(h.sessions.createForLogin).not.toHaveBeenCalled();
   });
 
-  it('does not send a new registration challenge for a deactivated pending account', async () => {
-    const h = makeHarness();
-    h.channels.getChannel.mockResolvedValue('whatsapp');
-    h.users.findByPhoneNumber.mockResolvedValue(
-      makeUser({
-        email: null,
-        emailVerifiedAt: null,
-        phoneNumber: '+966501234567',
-        phoneVerifiedAt: null,
-        status: 'PENDING_VERIFICATION',
-        isActive: false,
-      }),
-    );
-    h.passwords.verify.mockResolvedValue(true);
-    await expect(
-      h.svc.login({ phoneNumber: '+966501234567', password: 'current-password' }, ctx),
-    ).resolves.toMatchObject({ channel: 'whatsapp', codeLength: 6, expiresInSeconds: 300 });
+  it.each([
+    ['inactive', { isActive: false }],
+    ['deleted', { deletedAt: new Date() }],
+    ['suspended', { status: 'SUSPENDED' }],
+    ['locked status', { status: 'LOCKED' }],
+    ['email identity', { email: 'existing@example.test' }],
+    ['verified email', { emailVerifiedAt: new Date() }],
+    ['verified phone with pending status', { phoneVerifiedAt: new Date() }],
+  ] as const)('does not recover a pending account with %s', async (_state, patch) => {
+    const h = pendingHarness();
+    h.users.findByPhoneNumber.mockResolvedValue({ ...h.user, ...patch });
+    await expect(h.svc.login({ phoneNumber }, ctx)).resolves.toMatchObject({
+      channel: 'whatsapp',
+      codeLength: 6,
+    });
+    expect(h.otp.issue).not.toHaveBeenCalled();
+    expect(h.delivery.enqueue).not.toHaveBeenCalled();
+    expect(h.sessions.createForLogin).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['no roles', []],
+    ['provider', [{ role: { name: 'provider', deletedAt: null } }]],
+    ['admin', [{ role: { name: 'admin', deletedAt: null } }]],
+    [
+      'additional role',
+      [
+        { role: { name: 'customer', deletedAt: null } },
+        { role: { name: 'admin', deletedAt: null } },
+      ],
+    ],
+    ['archived customer role', [{ role: { name: 'customer', deletedAt: new Date() } }]],
+  ])('keeps %s outside initial signup recovery', async (_state, roles) => {
+    const h = pendingHarness();
+    h.users.listRoles.mockResolvedValue(roles as never);
+    await h.svc.login({ phoneNumber }, ctx);
     expect(h.otp.issue).not.toHaveBeenCalled();
     expect(h.delivery.enqueue).not.toHaveBeenCalled();
   });
+
+  it.each([
+    { label: 'missing', accepted: [] },
+    { label: 'terms only', accepted: [{ documentKind: 'TERMS_OF_SERVICE' }] },
+    { label: 'privacy only', accepted: [{ documentKind: 'PRIVACY_NOTICE' }] },
+    {
+      label: 'duplicate terms',
+      accepted: [{ documentKind: 'TERMS_OF_SERVICE' }, { documentKind: 'TERMS_OF_SERVICE' }],
+    },
+  ])('requires original acceptance of both documents: $label', async ({ accepted }) => {
+    const h = pendingHarness();
+    h.fakeTx.userLegalAcceptance.findMany.mockResolvedValue(accepted);
+    await h.svc.login({ phoneNumber }, ctx);
+    expect(h.otp.issue).not.toHaveBeenCalled();
+    expect(h.fakeTx.userLegalAcceptance.createMany).not.toHaveBeenCalled();
+  });
+
+  it.each(['verify', 'resend'] as const)(
+    'rechecks role eligibility before %s can complete',
+    async (action) => {
+      const h = pendingHarness();
+      h.users.listRoles.mockResolvedValue([{ role: { name: 'admin', deletedAt: null } }] as never);
+      const proof = {
+        userId: h.user.id,
+        purpose: 'REGISTRATION_OTP' as const,
+        channel: 'whatsapp' as const,
+        destination: phoneNumber,
+      };
+      h.otp.verifyForLogin.mockResolvedValue({ consumed: proof });
+      h.otp.resend.mockResolvedValue({
+        ...proof,
+        rawCode: '123456',
+        expiresInSeconds: 300,
+      });
+      await expect(
+        action === 'verify'
+          ? h.svc.verifyOtp(challengeId, '123456', ctx)
+          : h.svc.resendOtp(challengeId, ctx),
+      ).rejects.toMatchObject({
+        response: { code: 'AUTH_OTP_INVALID' },
+      });
+      expect(h.fakeTx.user.updateMany).not.toHaveBeenCalled();
+      expect(h.sessions.createForLogin).not.toHaveBeenCalled();
+      expect(h.delivery.enqueue).not.toHaveBeenCalled();
+    },
+  );
 });
 
 describe('passwordless WhatsApp login boundaries', () => {

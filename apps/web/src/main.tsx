@@ -1,13 +1,23 @@
-// Keep this entry independent of the application module graph. Static imports
-// fail before any code in this file can run; a rejected dynamic import lets us
-// retain the HTML recovery screen instead of leaving an empty root.
-void import('./bootstrap')
-  .then(({ mountApp }) => mountApp())
-  .catch((error: unknown) => {
-    console.error('[startup] Application could not start', error);
-    document.getElementById('startup-loading')?.setAttribute('hidden', '');
-    document.getElementById('startup-error')?.removeAttribute('hidden');
-    document.getElementById('startup-retry')?.addEventListener('click', () => {
-      window.location.reload();
+import { canonicalProductionDestination } from './lib/canonical-web-origin';
+
+const canonicalDestination = canonicalProductionDestination(
+  window.location.href,
+  import.meta.env.PROD ? import.meta.env.VITE_CANONICAL_WEB_ORIGIN : '',
+);
+
+if (canonicalDestination) {
+  // Redirect before the application module graph or authentication requests load.
+  window.location.replace(canonicalDestination);
+} else {
+  // A rejected application import keeps the existing HTML recovery screen.
+  void import('./bootstrap')
+    .then(({ mountApp }) => mountApp())
+    .catch((error: unknown) => {
+      console.error('[startup] Application could not start', error);
+      document.getElementById('startup-loading')?.setAttribute('hidden', '');
+      document.getElementById('startup-error')?.removeAttribute('hidden');
+      document.getElementById('startup-retry')?.addEventListener('click', () => {
+        window.location.reload();
+      });
     });
-  });
+}

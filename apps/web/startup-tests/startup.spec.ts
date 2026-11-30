@@ -255,6 +255,21 @@ test.beforeAll(async () => {
     path.join(repoRoot, devDirectory, 'api-endpoint.cjs'),
     path.join(scratch, devDirectory, 'api-endpoint.cjs'),
   );
+  const deployDirectory = path.join('scripts', 'deploy');
+  await mkdir(path.join(scratch, deployDirectory), { recursive: true });
+  // The canonical-origin helper reuses the release validator, which loads the
+  // checked-in public-suffix policy. Keep the exact transitive source together.
+  for (const file of [
+    'production-web-origin.mjs',
+    'vercel-release.mjs',
+    'public-suffix.cjs',
+    'public-suffix-list.dat',
+  ]) {
+    await copyFile(
+      path.join(repoRoot, deployDirectory, file),
+      path.join(scratch, deployDirectory, file),
+    );
+  }
   for (const file of ['package.json', 'pnpm-workspace.yaml', 'tsconfig.base.json']) {
     await copyFile(path.join(repoRoot, file), path.join(scratch, file));
   }

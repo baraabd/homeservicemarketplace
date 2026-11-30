@@ -40,11 +40,17 @@ export function AuthConfigurationGate({
     setConfirmedAfterMount(true);
   }
   const confirmed = confirmedAfterMount ? query.data : undefined;
+  const retry = () => void query.refetch({ cancelRefetch: false });
   const configuration: AuthConfigurationState = confirmed
-    ? { status: 'ready' }
+    ? {
+        status: 'ready',
+        ...(query.isRefetchError && {
+          connectionError: { retry, retrying: query.isFetching },
+        }),
+      }
     : {
         status: query.isPending || query.isFetching ? 'pending' : 'error',
-        retry: () => void query.refetch(),
+        retry,
       };
   // Recovery navigation depends on the selected method, so it must never
   // redirect an email user based on the unconfirmed presentation default.

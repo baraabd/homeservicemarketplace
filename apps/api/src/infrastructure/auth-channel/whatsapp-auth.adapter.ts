@@ -3,7 +3,11 @@ import { Injectable } from '@nestjs/common';
 import { AppConfigService } from '../../config/app-config.service';
 import { GreenApiWhatsAppAuthTransport } from './green-api-whatsapp-auth.transport';
 import { MetaWhatsAppAuthTransport } from './meta-whatsapp-auth.transport';
-import { WhatsAppDeliveryError, type WhatsAppAuthTransport } from './whatsapp-auth.transport';
+import {
+  WhatsAppDeliveryError,
+  type WhatsAppAuthTransport,
+  type WhatsAppProviderAcceptance,
+} from './whatsapp-auth.transport';
 
 // Preserve the public error boundary used by the durable dispatcher and its callers.
 export { WhatsAppDeliveryError } from './whatsapp-auth.transport';
@@ -25,7 +29,7 @@ export class WhatsAppAuthAdapter {
     return this.transport?.isConfigured() ?? false;
   }
 
-  async sendCode(destination: string, code: string): Promise<void> {
+  async sendCode(destination: string, code: string): Promise<WhatsAppProviderAcceptance> {
     if (!this.transport || !this.isConfigured()) throw new WhatsAppDeliveryError('EAUTH');
     if (!/^\+[1-9][0-9]{6,14}$/.test(destination) || !/^[0-9]{6}$/.test(code))
       throw new WhatsAppDeliveryError('EENVELOPE');
@@ -33,6 +37,6 @@ export class WhatsAppAuthAdapter {
     // One budget covers the Green API state check, message request and response
     // bodies together, keeping dispatch within its existing lease.
     const signal = AbortSignal.timeout(this.config.get('WHATSAPP_REQUEST_TIMEOUT_MS'));
-    await this.transport.sendCode(destination, code, signal);
+    return this.transport.sendCode(destination, code, signal);
   }
 }

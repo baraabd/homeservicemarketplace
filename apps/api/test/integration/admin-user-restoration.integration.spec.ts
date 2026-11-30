@@ -39,6 +39,7 @@ const enabled = process.env.RUN_DB_INTEGRATION === '1';
             if (!ownedPhones.has(destination))
               throw new Error('Unexpected recipient outside admin restoration fixtures');
             sent.set(destination, [...(sent.get(destination) ?? []), code]);
+            return { provider: 'greenapi', messageId: `synthetic-restoration-${sent.size}` };
           },
         },
       });

@@ -190,6 +190,7 @@ RUN rm -rf \
 COPY --from=builder --chown=app:app /out ./
 # Staging uses the guarded command; normal CI boot remains a separate check.
 COPY --chown=app:app infra/production/check-runtime.cjs infra/production/start-api.cjs ./deploy/
+COPY --chown=app:app infra/production/whatsapp-diagnostic.cjs ./deploy/
 
 # Media upload root for STORAGE_DRIVER=local. Sprint 4.
 #

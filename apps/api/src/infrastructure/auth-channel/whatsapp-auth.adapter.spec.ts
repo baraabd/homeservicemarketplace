@@ -29,7 +29,10 @@ describe('WhatsApp authentication transport', () => {
       .mockResolvedValue(
         new Response(JSON.stringify({ messages: [{ id: 'wamid.test' }] }), { status: 200 }),
       );
-    await adapter().sendCode('+966500000001', '012345');
+    await expect(adapter().sendCode('+966500000001', '012345')).resolves.toEqual({
+      provider: 'meta',
+      messageId: 'wamid.test',
+    });
     expect(fetcher).toHaveBeenCalledTimes(1);
     const [url, init] = fetcher.mock.calls[0]!;
     expect(url).toBe('https://graph.facebook.com/v27.0/123456789/messages');
@@ -101,6 +104,17 @@ describe('WhatsApp authentication transport', () => {
     jest.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('{}', { status: 200 }));
     await expect(adapter().sendCode('+966500000001', '012345')).rejects.toMatchObject({
       code: 'ECONNECTION',
+    });
+  });
+
+  it('preserves an opaque base64 message receipt for operator correlation', async () => {
+    const messageId = 'wamid.synthetic+/opaque==';
+    jest
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(Response.json({ messages: [{ id: messageId }] }));
+    await expect(adapter().sendCode('+966500000001', '012345')).resolves.toEqual({
+      provider: 'meta',
+      messageId,
     });
   });
 

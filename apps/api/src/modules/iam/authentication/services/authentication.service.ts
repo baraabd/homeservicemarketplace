@@ -33,6 +33,7 @@ import { LegalAcceptanceService } from '../../legal/legal-acceptance.service';
 import { isInGoodStanding } from '../helpers/account-standing';
 import {
   isAnonymousWhatsAppChallenge,
+  isWhatsAppLoginChallenge,
   WHATSAPP_LOGIN_CHALLENGE_PREFIX,
   WHATSAPP_RECOVERY_CHALLENGE_PREFIX,
 } from '../helpers/otp-codec';
@@ -365,7 +366,7 @@ export class AuthenticationService {
     const contact = contactIdentity(input);
     if (contact.channel !== (await this.channels.getChannel()))
       throw new BadRequestException({ code: 'AUTH_CHANNEL_CHANGED' });
-    if (contact.channel === 'whatsapp') return this.loginByVerifiedPhone(contact, ctx);
+    if (contact.channel === 'whatsapp') return this.loginByPhone(contact, ctx);
     const password = input.password;
     if (typeof password !== 'string' || password.length < 1 || password.length > 128)
       throw new BadRequestException({ code: 'VALIDATION_ERROR' });
@@ -478,10 +479,11 @@ export class AuthenticationService {
     };
   }
 
-  /** Requesting a code is not proof of identity. Unknown and ineligible phone
-   * numbers receive the same opaque envelope without creating accounts, OTPs
-   * or sessions. Delivery latency never becomes an account-existence signal. */
-  private async loginByVerifiedPhone(
+  /** A pending initial phone signup can resume possession verification here.
+   * Its stored purpose remains REGISTRATION_OTP; neither requesting a code nor
+   * the public challenge namespace activates an account. Unknown/ineligible
+   * numbers keep the same opaque response and pre-lookup KDF cost. */
+  private async loginByPhone(
     contact: OtpDeliveryBinding,
     ctx: ClientContext,
   ): Promise<OtpChallengeIssuance> {
@@ -499,22 +501,26 @@ export class AuthenticationService {
         // delivery budget, including competing requests from different replicas.
         await lockAuthAccount(trx, accountId);
         user = await this.findByContact(contact, trx);
+        if (!user || user.id !== accountId || this.attempts.isLocked(user)) return null;
+        const recoveringRegistration = await this.canResumeInitialPhoneRegistration(
+          user,
+          contact,
+          trx,
+        );
         if (
-          !user ||
-          user.id !== accountId ||
-          !hasVerifiedContact(user, contact) ||
-          !isInGoodStanding(user) ||
-          this.attempts.isLocked(user)
+          !recoveringRegistration &&
+          (!hasVerifiedContact(user, contact) || !isInGoodStanding(user))
         )
           return null;
 
-        const challenge = await this.otp.issue(user.id, 'LOGIN_OTP', trx, contact, prepared);
+        const purpose = recoveringRegistration ? 'REGISTRATION_OTP' : 'LOGIN_OTP';
+        const challenge = await this.otp.issue(user.id, purpose, trx, contact, prepared);
         const ticket = await this.delivery.enqueue(
           {
             ...contact,
             userId: user.id,
             rawCode: challenge.rawCode,
-            purpose: 'LOGIN_OTP',
+            purpose,
             expiresAt: challenge.expiresAt,
           },
           trx,
@@ -529,7 +535,7 @@ export class AuthenticationService {
             ipAddress: ctx.device.ipAddress,
             userAgent: ctx.device.userAgent,
             requestId: ctx.requestId,
-            metadata: { reason: 'otp_challenge_issued', channel: 'whatsapp' },
+            metadata: { reason: 'otp_challenge_issued', channel: 'whatsapp', purpose },
           },
           trx,
         );
@@ -582,6 +588,11 @@ export class AuthenticationService {
       const contact = boundContact(consumed, user);
       if (!ownsContact(user, contact)) throw new BadRequestException({ code: 'AUTH_OTP_INVALID' });
       if (consumed.purpose === 'REGISTRATION_OTP') {
+        if (
+          isWhatsAppLoginChallenge(challengeId) &&
+          !(await this.canResumeInitialPhoneRegistration(user, contact, trx))
+        )
+          throw new BadRequestException({ code: 'AUTH_OTP_INVALID' });
         // The conditional write also fences suspension/deactivation between
         // the read above and activation. Verification never grants work access.
         const activated = await trx.user.updateMany({
@@ -674,6 +685,18 @@ export class AuthenticationService {
           trx,
         );
         const contact = boundContact(challenge, user);
+        if (isWhatsAppLoginChallenge(challengeId)) {
+          const eligible =
+            challenge.purpose === 'REGISTRATION_OTP'
+              ? await this.canResumeInitialPhoneRegistration(user, contact, trx)
+              : challenge.purpose === 'LOGIN_OTP' &&
+                hasVerifiedContact(user, contact) &&
+                isInGoodStanding(user) &&
+                !this.attempts.isLocked(user);
+          // OtpService holds the shared account lock. Throwing in this
+          // transaction also rolls back rotation when eligibility changed.
+          if (!eligible) throw new BadRequestException({ code: 'AUTH_OTP_INVALID' });
+        }
         if (
           !['PHONE_VERIFICATION_OTP', 'EMAIL_CONTACT_OTP'].includes(challenge.purpose) &&
           !ownsContact(user, contact)
@@ -1204,6 +1227,35 @@ export class AuthenticationService {
     void transport.dispatch(ticket).catch(() => {
       this.logger.error({ msg: `${scope}.delivery.failed`, requestId: ctx.requestId });
     });
+  }
+
+  private async canResumeInitialPhoneRegistration(
+    user: User,
+    contact: OtpDeliveryBinding,
+    trx: PrismaTx,
+  ): Promise<boolean> {
+    if (
+      contact.channel !== 'whatsapp' ||
+      !ownsContact(user, contact) ||
+      user.status !== 'PENDING_VERIFICATION' ||
+      user.phoneVerifiedAt ||
+      user.email !== null ||
+      user.emailVerifiedAt ||
+      !user.isActive ||
+      user.deletedAt ||
+      this.attempts.isLocked(user)
+    )
+      return false;
+    // Only public initial signup is recoverable here. Seeded, privileged,
+    // mixed-identity and archived-role accounts retain their enrollment path.
+    const roles = await this.users.listRoles(user.id, trx);
+    if (
+      roles.length !== 1 ||
+      roles[0]?.role.name !== 'customer' ||
+      roles[0].role.deletedAt !== null
+    )
+      return false;
+    return this.legal.hasSignupAcceptance(user.id, trx);
   }
 
   /** Contact enrollment can reassign email. Re-read after the account lock so
