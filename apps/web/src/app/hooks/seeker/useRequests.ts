@@ -3,7 +3,6 @@ import type {
   CreateServiceRequestRequest,
   ListServiceRequestsQuery,
   ServiceRequestDetail,
-  ServiceRequestListResponse,
   ServiceRequestSummary,
   ServiceRequestTimelineResponse,
   UpdateServiceRequestRequest,
@@ -19,15 +18,20 @@ import {
   updateServiceRequest,
 } from '../../../lib/seeker/requests-api';
 import { seekerQueryKeys } from '../../../lib/seeker/query-keys';
+import { useOwnedListPages } from './useOwnedListPages';
 
 // ─── Queries ─────────────────────────────────────────────────────────────────
 
 export function useRequests(query: ListServiceRequestsQuery = {}) {
-  return useQuery<ServiceRequestListResponse>({
-    queryKey: seekerQueryKeys.requests.list(query.status ? { status: query.status } : undefined),
-    queryFn: () => listServiceRequests(query),
-    staleTime: 30 * 1000,
-  });
+  return useOwnedListPages(
+    [
+      ...seekerQueryKeys.requests.list(query.status ? { status: query.status } : undefined),
+      'pages',
+      { limit: query.limit ?? 50, cursor: query.cursor ?? null },
+    ],
+    (cursor, signal) => listServiceRequests({ ...query, cursor }, signal),
+    query.cursor,
+  );
 }
 
 export function useRequestDetail(requestId: string | null | undefined) {

@@ -59,6 +59,8 @@ export const providerQueryKeys = {
     root: ['provider', 'available-requests'] as const,
     list: (filters: Pick<ProviderAvailableRequestsQuery, 'category' | 'near'> = {}) =>
       ['provider', 'available-requests', 'list', filters] as const,
+    pages: (filters: Pick<ProviderAvailableRequestsQuery, 'category' | 'near' | 'limit'> = {}) =>
+      ['provider', 'available-requests', 'pages', filters] as const,
     detail: (requestId: string) => ['provider', 'available-requests', 'detail', requestId] as const,
   },
   bids: {
@@ -96,6 +98,8 @@ export const providerQueryKeys = {
     summary: () => ['provider', 'wallet', 'summary'] as const,
     transactions: (filters: { cursor?: string | null; limit?: number | null } = {}) =>
       ['provider', 'wallet', 'transactions', filters] as const,
+    transactionPages: (filters: { limit?: number | null } = {}) =>
+      ['provider', 'wallet', 'transaction-pages', filters] as const,
     chart: (range: string) => ['provider', 'wallet', 'chart', range] as const,
   },
   notifications: {

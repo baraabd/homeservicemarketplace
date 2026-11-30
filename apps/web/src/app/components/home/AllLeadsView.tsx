@@ -15,6 +15,7 @@ import {
 import { LeadCardProps, LeadStatus } from './LeadCard';
 import { useLang } from '../../i18n/LanguageContext';
 import { useEcosystem } from '../../context/EcosystemContext';
+import { JobListPagination, type JobListPaginationProps } from './JobListPagination';
 
 // ─── Service helpers ──────────────────────────────────────────────────────────
 const SVC_COLOR: Record<string, { bg: string; icon: string }> = {
@@ -80,6 +81,10 @@ interface AllLeadsViewProps {
   onOpenBids: (lead: LeadCardProps) => void;
   onOpenDetail: (lead: LeadCardProps) => void;
   onPostNew: () => void;
+  pagination?: Omit<JobListPaginationProps, 'kind' | 'lang' | 'itemCount' | 'itemSelector'>;
+  loading?: boolean;
+  failed?: boolean;
+  onRetry?: () => void;
 }
 
 type FilterKey = 'all' | 'pending' | 'active' | 'completed';
@@ -92,6 +97,10 @@ export function AllLeadsView({
   onOpenBids,
   onOpenDetail,
   onPostNew,
+  pagination,
+  loading = false,
+  failed = false,
+  onRetry,
 }: AllLeadsViewProps) {
   const { lang, dir } = useLang();
   const { showHourlyRate } = useEcosystem();
@@ -116,6 +125,9 @@ export function AllLeadsView({
 
   return (
     <div
+      data-testid="all-requests"
+      aria-hidden={!isVisible}
+      {...(!isVisible ? { inert: '' } : {})}
       className="absolute inset-0 bg-slate-50 flex flex-col z-20 transition-transform duration-300 ease-[cubic-bezier(0.4,0,0.2,1)]"
       style={{
         transform: isVisible
@@ -144,7 +156,8 @@ export function AllLeadsView({
               {lang === 'ar' ? 'كل الطلبات' : 'All Requests'}
             </p>
             <p className="text-slate-400" style={{ fontSize: '11px' }}>
-              {leads.length} {lang === 'ar' ? 'طلب' : 'requests'}
+              {leads.length}
+              {pagination?.hasMore ? '+' : ''} {lang === 'ar' ? 'طلب' : 'requests'}
             </p>
           </div>
 
@@ -176,6 +189,7 @@ export function AllLeadsView({
                   style={{ fontSize: '9px', fontWeight: 700, color: active ? 'white' : '#64748b' }}
                 >
                   {count}
+                  {pagination?.hasMore ? '+' : ''}
                 </span>
               </button>
             );
@@ -185,13 +199,28 @@ export function AllLeadsView({
 
       {/* ── List ── */}
       <div className="flex-1 overflow-y-auto px-4 py-4" style={{ scrollbarWidth: 'none' }}>
-        {filtered.length === 0 ? (
+        {loading ? (
+          <p role="status">{lang === 'ar' ? 'جارٍ تحميل الطلبات…' : 'Loading requests…'}</p>
+        ) : failed ? (
+          <div role="alert" className="py-4 text-center">
+            <p>{lang === 'ar' ? 'تعذّر تحميل الطلبات.' : 'Could not load requests.'}</p>
+            <button type="button" className="min-h-11 underline" onClick={onRetry}>
+              {lang === 'ar' ? 'إعادة المحاولة' : 'Retry'}
+            </button>
+          </div>
+        ) : filtered.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-16 gap-3">
             <div className="w-16 h-16 rounded-2xl bg-slate-100 flex items-center justify-center">
               <Wrench size={28} className="text-slate-300" />
             </div>
             <p className="text-slate-400" style={{ fontSize: '14px' }}>
-              {lang === 'ar' ? 'لا توجد طلبات في هذه الفئة' : 'No requests in this category'}
+              {pagination?.hasMore
+                ? lang === 'ar'
+                  ? 'حمّل المزيد للبحث في الطلبات الأقدم.'
+                  : 'Load more to check older requests.'
+                : lang === 'ar'
+                  ? 'لا توجد طلبات في هذه الفئة'
+                  : 'No requests in this category'}
             </p>
           </div>
         ) : (
@@ -203,6 +232,7 @@ export function AllLeadsView({
               return (
                 <button
                   key={lead.id}
+                  data-testid={`request-row-${lead.id}`}
                   onClick={() => handleTap(lead)}
                   className="w-full bg-white rounded-3xl border border-slate-100 shadow-sm p-4 flex items-start gap-4 active:scale-[0.98] transition-all cursor-pointer text-start"
                 >
@@ -288,6 +318,16 @@ export function AllLeadsView({
               );
             })}
           </div>
+        )}
+
+        {pagination && (
+          <JobListPagination
+            kind="requests"
+            lang={lang}
+            itemCount={filtered.length}
+            itemSelector='[data-testid^="request-row-"]'
+            {...pagination}
+          />
         )}
 
         {/* Post New Job CTA */}

@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { useSwipe } from '../../hooks/useSwipe';
 import { useLang } from '../../i18n/LanguageContext';
+import { NotificationPagination } from './NotificationPagination';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 export type NotifType = 'bid' | 'tracking' | 'confirmed' | 'message' | 'payment' | 'promo';
@@ -82,6 +83,12 @@ interface NotificationDrawerProps {
   /** R17-B (B-9) — the server's unread count for this experience, which can
    *  exceed the rows loaded here. Falls back to the loaded rows when absent. */
   totalUnread?: number;
+  hasMore?: boolean;
+  loadingMore?: boolean;
+  moreFailed?: boolean;
+  onLoadMore?: () => void;
+  markAllPending?: boolean;
+  readFailed?: boolean;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -98,6 +105,12 @@ export function NotificationDrawer({
   status = 'ready',
   onRetry,
   totalUnread,
+  hasMore,
+  loadingMore,
+  moreFailed,
+  onLoadMore,
+  markAllPending,
+  readFailed,
 }: NotificationDrawerProps) {
   const { lang } = useLang();
   const T =
@@ -115,6 +128,7 @@ export function NotificationDrawer({
           close: 'إغلاق',
           hint: 'اسحب للأعلى أو اضغط خارجها للإغلاق',
           settings: 'الإعدادات',
+          readFailed: 'تعذّر تحديث حالة القراءة. أعد المحاولة.',
         }
       : {
           loading: 'Loading notifications…',
@@ -129,6 +143,7 @@ export function NotificationDrawer({
           close: 'Close',
           hint: 'Swipe up or tap outside to close',
           settings: 'Settings',
+          readFailed: 'Could not update read status. Try again.',
         };
   const [removingId, setRemovingId] = useState<string | null>(null);
 
@@ -207,9 +222,10 @@ export function NotificationDrawer({
             </span>
           </div>
           <div className="flex items-center gap-2">
-            {unreadCount > 0 && (
+            {unreadShown > 0 && (
               <button
                 onClick={onMarkAllRead}
+                disabled={markAllPending}
                 className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-amber-50 border border-amber-100 active:bg-amber-100 transition-all"
                 style={{ fontSize: '11px', fontWeight: 700, color: '#D97706' }}
               >
@@ -229,6 +245,11 @@ export function NotificationDrawer({
 
         {/* List */}
         <div className="flex-1 overflow-y-auto" style={{ scrollbarWidth: 'none' }}>
+          {readFailed ? (
+            <p role="alert" className="px-4 py-3 text-sm text-rose-700">
+              {T.readFailed}
+            </p>
+          ) : null}
           {status === 'error' && notifications.length > 0 && (
             <div
               role="status"
@@ -358,6 +379,16 @@ export function NotificationDrawer({
               )}
             </>
           )}
+          {onLoadMore ? (
+            <NotificationPagination
+              lang={lang}
+              count={notifications.length}
+              hasMore={hasMore}
+              loading={loadingMore}
+              failed={moreFailed}
+              onLoadMore={onLoadMore}
+            />
+          ) : null}
           <div className="h-4" />
         </div>
 

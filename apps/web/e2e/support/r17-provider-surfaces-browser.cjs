@@ -127,6 +127,19 @@ async function run(data) {
     await page.goto(`${data.web}/provider/jobs`);
     await page.getByTestId('pull-up-control').click({ force: true });
     const card = page.getByTestId(`job-card-${requestId}`);
+    await expect
+      .poll(
+        async () =>
+          (await card.count()) > 0 ||
+          (await page.getByTestId('provider-requests-load-more').count()) > 0,
+      )
+      .toBe(true);
+    for (let pageNumber = 0; pageNumber < 3 && (await card.count()) === 0; pageNumber++) {
+      const loaded = responseTo('/v1/provider/available-requests', 'GET');
+      await page.getByTestId('provider-requests-load-more').click();
+      expect((await loaded).status()).toBe(200);
+    }
+    await card.scrollIntoViewIfNeeded();
     await expect(card).toBeVisible();
     await card.click();
     await page.getByTestId('job-detail-place-bid').click();
@@ -172,7 +185,53 @@ async function run(data) {
   try {
     // 1 ── Real password/OTP provider session.
     await login();
-    check('real password/OTP provider session');
+    await page.goto(`${data.web}/provider/profile`);
+    const availabilitySaved = responseTo('/v1/me/provider/availability', 'PATCH');
+    await page.getByRole('button', { name: 'Unavailable', exact: true }).click();
+    expect((await availabilitySaved).status()).toBe(200);
+    await expect(
+      page.getByRole('button', { name: 'Available for work', exact: true }),
+    ).toBeVisible();
+    await page.getByTestId('provider-menu-edit-profile').click();
+    await page.getByLabel('Full Name', { exact: true }).fill('Provider Journey');
+    await page
+      .getByPlaceholder('Write a short bio…', { exact: true })
+      .fill('Verified provider journey profile');
+    const profileSaved = responseTo('/v1/me/profile', 'PATCH');
+    const providerSaved = responseTo('/v1/me/provider/profile', 'PATCH');
+    await page.getByRole('button', { name: 'Save Changes', exact: true }).click();
+    expect((await profileSaved).status()).toBe(200);
+    expect((await providerSaved).status()).toBe(200);
+    expect(await rpc('profileSnapshot')).toEqual({
+      firstName: 'Provider',
+      lastName: 'Journey',
+      bio: 'Verified provider journey profile',
+      availability: 'ONLINE',
+      serviceAreaCity: 'R17EB Town',
+    });
+    await page.reload();
+    await expect(
+      page.getByRole('button', { name: 'Available for work', exact: true }),
+    ).toBeVisible();
+    await page.getByTestId('provider-menu-edit-profile').click();
+    await expect(page.getByLabel('Full Name', { exact: true })).toHaveValue('Provider Journey');
+    await expect(page.getByPlaceholder('Write a short bio…', { exact: true })).toHaveValue(
+      'Verified provider journey profile',
+    );
+    await page.goto(`${data.web}/provider/profile`);
+    const signedOut = responseTo('/v1/auth/logout', 'POST');
+    await page.getByTestId('provider-sign-out').click();
+    expect((await signedOut).status()).toBe(204);
+    await expect(page).toHaveURL(/\/login(?:\?|$)/);
+    expect((await probe('/v1/me/provider/profile')).status).toBe(401);
+    await login();
+    await page.goto(`${data.web}/provider/profile`);
+    await expect(
+      page.getByRole('button', { name: 'Available for work', exact: true }),
+    ).toBeVisible();
+    check(
+      'provider profile and availability persist; sign-out revokes access; fresh password/OTP login succeeds',
+    );
 
     // 2 ── Feed authority: the matching request is listed; the foreign
     //      category is on no surface, even when named explicitly.
@@ -185,9 +244,42 @@ async function run(data) {
     await page.goto(`${data.web}/provider/jobs`);
     const feed = await (await feedLoaded).json();
     const ids = feed.items.map((i) => i.id);
-    expect(ids).toContain(data.requests.match);
+    expect(ids).toHaveLength(20);
+    expect(ids).not.toContain(data.requests.match);
     expect(ids).not.toContain(data.requests.foreign);
+    expect(feed.nextCursor).not.toBeNull();
     await page.getByTestId('pull-up-control').click({ force: true });
+    await expect(page.locator('[data-testid^="job-card-"]')).toHaveCount(20);
+    let cursor = feed.nextCursor;
+    const visited = new Set();
+    while (cursor !== null) {
+      expect(visited.has(cursor)).toBe(false);
+      expect(visited.size).toBeLessThan(5);
+      visited.add(cursor);
+      const pageLoaded = page.waitForResponse((r) => {
+        const url = new URL(r.url());
+        return (
+          url.pathname === '/v1/provider/available-requests' &&
+          url.searchParams.get('cursor') === cursor &&
+          r.request().method() === 'GET'
+        );
+      });
+      await page.getByTestId('provider-requests-load-more').click();
+      const response = await pageLoaded;
+      expect(response.status()).toBe(200);
+      const next = await response.json();
+      ids.push(...next.items.map((row) => row.id));
+      cursor = next.nextCursor;
+      await expect(page.locator('[data-testid^="job-card-"]')).toHaveCount(ids.length);
+    }
+    const expectedIds = [data.requests.match, ...data.pagedRequests].sort();
+    expect([...ids].sort()).toEqual(expectedIds);
+    expect(new Set(ids).size).toBe(ids.length);
+    await expect(page.getByTestId('provider-requests-end')).toHaveText(
+      'All available requests shown',
+    );
+    await expect(page.getByTestId('provider-requests-load-more')).toHaveCount(0);
+    await page.getByTestId(`job-card-${data.requests.match}`).scrollIntoViewIfNeeded();
     await expect(page.getByTestId(`job-card-${data.requests.match}`)).toBeVisible();
     await expect(page.getByTestId(`job-card-${data.requests.foreign}`)).toHaveCount(0);
     const named = await probe(`/v1/provider/available-requests?category=${data.foreignCategory}`);
@@ -203,7 +295,9 @@ async function run(data) {
       pricingType: 'HOURLY',
     });
     expect(foreignBid.status).toBe(404);
-    check('feed, detail and bid agree: matching request listed, foreign category on no surface');
+    check(
+      'feed traverses all 22 requests to terminal cursor; detail and bid exclude foreign category',
+    );
 
     // 3 ── Submit a bid through the real form; it survives a reload.
     const firstBid = await bidThroughForm(data.requests.match, 120);

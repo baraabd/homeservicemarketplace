@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, render } from '@testing-library/react';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider, type InfiniteData } from '@tanstack/react-query';
 import type { NotificationListResponse } from '@homeservicemarketplace/contracts';
 
 import {
@@ -66,7 +66,9 @@ afterEach(() => {
 // Mounts the watcher with the given user + initial notification list.
 // Returns a handle for pushing later polls into the same query key
 // so the subscriber sees the "newly arrived" transition.
-function setup(args: { userId: string | null; initial: NotificationListResponse }) {
+type NotificationFeed = NotificationListResponse | InfiniteData<NotificationListResponse>;
+
+function setup(args: { userId: string | null; initial: NotificationFeed }) {
   const qc = new QueryClient({
     defaultOptions: {
       queries: { retry: false, gcTime: 0 },
@@ -95,7 +97,7 @@ function setup(args: { userId: string | null; initial: NotificationListResponse 
       );
       void user;
     },
-    pushPoll(next: NotificationListResponse) {
+    pushPoll(next: NotificationFeed) {
       act(() => {
         qc.setQueryData(['seeker', 'notifications', 'list', {}], next);
       });
@@ -165,6 +167,44 @@ describe('NotificationArrivalWatcher — REGRESSION TARGET', () => {
     expect(toastDefault).toHaveBeenCalledTimes(3);
     handle.pushPoll({ items: rows, nextCursor: null });
     expect(toastDefault).toHaveBeenCalledTimes(3);
+    handle.unmount();
+  });
+
+  it('observes fresh head-page arrivals without replaying same-timestamp history pages', () => {
+    const head: NotificationListResponse = {
+      items: [
+        {
+          ...notif({ id: 'head', createdAt: '2026-05-30T12:00:00Z' }),
+          readAt: '2026-05-30T12:01:00Z',
+        },
+      ],
+      nextCursor: 'older',
+    };
+    const handle = setup({ userId: 'u-1', initial: { pages: [head], pageParams: [undefined] } });
+    const history: NotificationListResponse = {
+      items: [
+        notif({ id: 'historical-tie', resourceType: 'SYSTEM', createdAt: '2026-05-30T12:00:00Z' }),
+      ],
+      nextCursor: null,
+    };
+    handle.pushPoll({ pages: [head, history], pageParams: [undefined, 'older'] });
+    expect(toastDefault).not.toHaveBeenCalled();
+    expect(triggerSpy).not.toHaveBeenCalled();
+    handle.pushPoll({
+      pages: [
+        {
+          ...head,
+          items: [
+            notif({ id: 'fresh', resourceType: 'SYSTEM', createdAt: '2026-05-30T12:00:01Z' }),
+            ...head.items,
+          ],
+        },
+        history,
+      ],
+      pageParams: [undefined, 'older'],
+    });
+    expect(toastDefault).toHaveBeenCalledTimes(1);
+    expect(triggerSpy).toHaveBeenCalledTimes(1);
     handle.unmount();
   });
 

@@ -3,7 +3,16 @@ import { Client } from 'pg';
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 
 import { seedLanguage } from './fixtures';
-import { adminJar, api, newJar, otpFor, REAL_API, type Account, type Jar } from './real-api';
+import {
+  adminJar,
+  api,
+  newJar,
+  otpFor,
+  registerProvider,
+  REAL_API,
+  type Account,
+  type Jar,
+} from './real-api';
 import { LEGAL_ACCEPTANCE } from './legal-acceptance';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -308,6 +317,90 @@ test.describe('R13 durable help and support — real browser, API and PostgreSQL
     const rows = await ticketsOf(seeker.userId);
     expect(rows).toHaveLength(1);
     expect(await messagesOf(rows[0].id)).toHaveLength(1);
+  });
+
+  test('a provider denied new work can open support directly, receive a reply and finish a closed ticket', async ({
+    page,
+    context,
+  }) => {
+    const provider = await registerProvider();
+    const outsider = await registerSeeker('provider-outsider');
+    const me = await api<{ id: string }>(provider.jar, '/v1/auth/me');
+    expect(me.status).toBe(200);
+    // This genuine new provider has not completed onboarding. Support must
+    // remain reachable while the server correctly refuses marketplace work.
+    expect((await api(provider.jar, '/v1/provider/available-requests')).status).toBe(403);
+    await applySession(context, provider.jar);
+    await seedLanguage(page, 'en');
+    await page.goto(`${BASE_URL}/provider/support`);
+    const subject = `Provider onboarding help ${randomUUID().slice(0, 8)}`;
+    await expect(page.getByTestId('help-support-page')).toBeVisible();
+    await page.getByLabel(L.en.subject).fill(subject);
+    await page.getByLabel(L.en.describe).fill('Please explain the remaining verification task.');
+    const created = createPost(page);
+    await page.getByRole('button', { name: L.en.create }).click();
+    expect((await created).status()).toBe(201);
+    const [ticket] = await ticketsOf(me.body.id);
+    expect(ticket).toMatchObject({ subject, status: 'OPEN' });
+    const experience = await withDb(
+      async (db) =>
+        (
+          await db.query<{ experience: string }>(
+            'SELECT experience FROM "SupportTicket" WHERE id = $1',
+            [ticket.id],
+          )
+        ).rows[0].experience,
+    );
+    expect(experience).toBe('PROVIDER');
+    expect((await api(outsider.jar, `/v1/me/support/tickets/${ticket.id}`)).status).toBe(404);
+    expect((await api(provider.jar, '/v1/admin/support/tickets')).status).toBe(403);
+    const admin = await adminJar();
+    const reply =
+      'Support reviewed your question. Complete the remaining task in your provider profile.';
+    expect(
+      (
+        await api(admin, `/v1/admin/support/tickets/${ticket.id}/messages`, {
+          method: 'POST',
+          body: { body: reply, idempotencyKey: `providerreply${randomUUID().replace(/-/g, '')}` },
+        })
+      ).status,
+    ).toBe(201);
+
+    // The provider notification target is independently navigable; no
+    // previous component state or customer profile route is involved.
+    await page.goto(`${BASE_URL}/provider/support?ticket=${encodeURIComponent(ticket.id)}`);
+    const thread = page.getByRole('region', { name: subject });
+    await expect(thread.getByText(reply, { exact: true })).toBeVisible();
+    await page.getByLabel(L.en.describe).fill('Understood, thank you.');
+    const sent = page.waitForResponse(
+      (r) => r.url() === `${TICKETS_URL}/${ticket.id}/messages` && r.request().method() === 'POST',
+    );
+    await page.getByRole('button', { name: L.en.send, exact: true }).click();
+    expect((await sent).status()).toBe(201);
+    expect((await messagesOf(ticket.id)).map((row) => row.authorRole)).toEqual([
+      'REQUESTER',
+      'SUPPORT',
+      'REQUESTER',
+    ]);
+    expect(
+      (await api(admin, `/v1/admin/support/tickets/${ticket.id}/close`, { method: 'POST' })).status,
+    ).toBe(200);
+    await page.reload();
+    await expect(thread.getByText(L.en.closed, { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: L.en.send, exact: true })).toHaveCount(0);
+    expect((await ticketsOf(me.body.id))[0].status).toBe('CLOSED');
+    expect(
+      (
+        await api(provider.jar, `/v1/me/support/tickets/${ticket.id}/messages`, {
+          method: 'POST',
+          body: {
+            body: 'Cannot write after closure',
+            idempotencyKey: `closed${randomUUID().replace(/-/g, '')}`,
+          },
+        })
+      ).status,
+    ).toBe(409);
+    expect(await messagesOf(ticket.id)).toHaveLength(3);
   });
 
   test('Arabic, right-to-left, at 320 and 430, by keyboard alone', async ({ page, context }) => {

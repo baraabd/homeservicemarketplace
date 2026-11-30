@@ -70,7 +70,7 @@ function makeMocks(
     users: {
       findById: jest.fn().mockResolvedValue(over.user === undefined ? makeUser() : over.user),
       searchForAdmin: jest.fn().mockResolvedValue(over.rows ?? [makeUser()]),
-      update: jest.fn(async (_id, _input) => makeUser({ isActive: false })),
+      update: jest.fn(async (_id, input) => makeUser({ ...over.user, ...input })),
       listRoleNamesForUsers: jest
         .fn()
         .mockImplementation(async (ids: string[]) =>
@@ -271,6 +271,108 @@ describe('AdminUsersService', () => {
     expect(JSON.stringify(out)).not.toContain('mfaSecret');
   });
 
+  describe('restoring access preserves contact verification', () => {
+    it.each(['patch', 'legacy'] as const)(
+      '%s restores an unverified account to pending without inventing contact proof',
+      async (path) => {
+        const existing = makeUser({
+          email: null,
+          emailVerifiedAt: null,
+          phoneNumber: '+12025550124',
+          phoneVerifiedAt: null,
+          status: 'SUSPENDED',
+          isActive: false,
+        });
+        const m = makeMocks({ user: existing });
+        const update = jest.fn();
+        const transaction = {
+          $queryRaw: jest.fn().mockResolvedValue([]),
+          $executeRaw: jest.fn(),
+          user: { update },
+        };
+        const svc = new AdminUsersService(
+          m.users,
+          m.roles,
+          m.audit,
+          { run: (fn: (t: unknown) => Promise<unknown>) => fn(transaction) } as TransactionRunner,
+          m.sessions,
+          m.adminAccessRequests,
+          m.securityEvents,
+        );
+
+        const out =
+          path === 'patch'
+            ? await svc.setStatus('admin-1', existing.id, { status: 'ACTIVE' })
+            : await svc.restore('admin-1', existing.id);
+
+        expect(out.user).toMatchObject({
+          isActive: true,
+          status: 'PENDING_VERIFICATION',
+          emailVerifiedAt: null,
+          phoneVerifiedAt: null,
+        });
+        expect(m.users.update).toHaveBeenCalledWith(existing.id, { isActive: true }, transaction);
+        expect(update).toHaveBeenCalledWith({
+          where: { id: existing.id, deletedAt: null },
+          data: { status: 'PENDING_VERIFICATION' },
+        });
+        expect(m.audit.record).toHaveBeenCalledWith(
+          expect.objectContaining({
+            type: 'ADMIN_USER_RESTORED',
+            metadata: expect.objectContaining({
+              targetStatus: 'PENDING_VERIFICATION',
+              previousStatus: 'SUSPENDED',
+            }),
+          }),
+          transaction,
+        );
+        expect(m.sessions.revokeAllForUser).toHaveBeenCalledWith(existing.id, transaction);
+        expect(m.securityEvents.emitAllSessionsRevoked).toHaveBeenCalledWith({
+          userId: existing.id,
+          reason: 'account-suspended',
+        });
+      },
+    );
+
+    it.each(['patch', 'legacy'] as const)(
+      '%s keeps a phone-verified account active without requiring an email identity',
+      async (path) => {
+        const m = makeMocks({
+          user: makeUser({
+            email: null,
+            emailVerifiedAt: null,
+            phoneNumber: '+12025550124',
+            phoneVerifiedAt: new Date('2026-01-02T00:00:00Z'),
+            status: 'SUSPENDED',
+            isActive: false,
+          }),
+        });
+        const transaction = {
+          $queryRaw: jest.fn().mockResolvedValue([]),
+          $executeRaw: jest.fn(),
+          user: { update: jest.fn() },
+        };
+        const svc = new AdminUsersService(
+          m.users,
+          m.roles,
+          m.audit,
+          { run: (fn: (t: unknown) => Promise<unknown>) => fn(transaction) } as TransactionRunner,
+          m.sessions,
+          m.adminAccessRequests,
+          m.securityEvents,
+        );
+
+        const out =
+          path === 'patch'
+            ? await svc.setStatus('admin-1', 'u-1', { status: 'ACTIVE' })
+            : await svc.restore('admin-1', 'u-1');
+
+        expect(out.user).toMatchObject({ isActive: true, status: 'ACTIVE' });
+        expect(out.user.phoneVerifiedAt).toBe('2026-01-02T00:00:00.000Z');
+      },
+    );
+  });
+
   // â”€â”€ Sprint 6.1 â€” canonical PATCH path â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
   describe('setStatus (Sprint 6.1)', () => {
@@ -399,6 +501,31 @@ describe('AdminUsersService', () => {
       expect(m.users.update).not.toHaveBeenCalled();
       // Audit row still emitted so the operator's intent is captured.
       expect(m.audit.record).toHaveBeenCalled();
+    });
+
+    it('repairs the access flag even when the pending verification status is unchanged', async () => {
+      const m = makeMocks({
+        user: makeUser({
+          status: 'PENDING_VERIFICATION',
+          isActive: false,
+          emailVerifiedAt: null,
+          phoneVerifiedAt: null,
+        }),
+      });
+      const svc = new AdminUsersService(
+        m.users,
+        m.roles,
+        m.audit,
+        makeTxWithUserUpdate(),
+        m.sessions,
+        m.adminAccessRequests,
+        m.securityEvents,
+      );
+
+      const out = await svc.setStatus('admin-1', 'u-1', { status: 'ACTIVE' });
+
+      expect(out.user).toMatchObject({ status: 'PENDING_VERIFICATION', isActive: true });
+      expect(m.users.update).toHaveBeenCalledWith('u-1', { isActive: true }, expect.anything());
     });
   });
 
@@ -639,12 +766,33 @@ describe('AdminUsersService', () => {
       expect(m.audit.record).toHaveBeenCalled();
     });
 
-    it('a restore never takes the floor lock', async () => {
+    it('a verified restore takes the same lock order without reducing the admin set', async () => {
       const m = makeMocks({ user: makeUser({ status: 'SUSPENDED', isActive: false }) });
       const { runner, calls } = floorTx({ target: false, others: 0 });
       await service(m, runner).setStatus('admin-1', 'u-1', { status: 'ACTIVE' });
-      expect(calls).not.toContain('floor-lock');
+      expect(calls).toEqual(['floor-lock', 'row-lock']);
       expect(calls).not.toContain('floor-count');
     });
+
+    it.each(['patch', 'legacy'] as const)(
+      '%s cannot remove the last active admin when correcting missing contact verification',
+      async (path) => {
+        const m = makeMocks({
+          user: makeUser({ emailVerifiedAt: null, phoneVerifiedAt: null, status: 'ACTIVE' }),
+        });
+        const { runner, calls } = floorTx({ target: true, others: 0 });
+        const svc = service(m, runner);
+        await expect(
+          path === 'patch'
+            ? svc.setStatus('admin-1', 'u-1', { status: 'ACTIVE' })
+            : svc.restore('admin-1', 'u-1'),
+        ).rejects.toMatchObject({ status: 409, code: 'CONFLICT' });
+        expect(calls).toEqual(['floor-lock', 'row-lock', 'floor-count']);
+        expect(m.users.update).not.toHaveBeenCalled();
+        expect(m.sessions.revokeAllForUser).not.toHaveBeenCalled();
+        expect(m.audit.record).not.toHaveBeenCalled();
+        expect(m.securityEvents.emitAllSessionsRevoked).not.toHaveBeenCalled();
+      },
+    );
   });
 });

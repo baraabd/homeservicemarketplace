@@ -187,7 +187,7 @@ export function resolveNotificationTarget(
       return {
         kind: 'provider-conversation',
         conversationId: resourceId,
-        deepLink: supplied ?? `/provider/chat/${resourceId}`,
+        deepLink: supplied ?? `/provider/messages/${resourceId}`,
       };
     }
     return {

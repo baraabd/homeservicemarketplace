@@ -354,6 +354,42 @@ describe('ConversationsService', () => {
       const out = await makeService(m).list('user-1', ConversationParticipantRole.SEEKER);
       expect(out).toEqual({ items: [], nextCursor: null });
     });
+
+    it('continues only from an owned cursor on the requested participant side', async () => {
+      const m = makeMocks({
+        conversations: {
+          listForUser: jest
+            .fn()
+            .mockResolvedValue([makeConvWithRels({ id: 'c-2' }), makeConvWithRels({ id: 'c-3' })]),
+        },
+      });
+      const result = await makeService(m).list('user-1', ConversationParticipantRole.SEEKER, {
+        limit: 1,
+        cursor: 'conv-1',
+      });
+      expect(result.items.map((item) => item.id)).toEqual(['c-2']);
+      expect(result.nextCursor).toBe('c-2');
+      expect(m.conversations.listForUser).toHaveBeenCalledWith({
+        userId: 'user-1',
+        role: 'SEEKER',
+        take: 2,
+        cursor: 'conv-1',
+      });
+    });
+
+    it('refuses a missing, foreign or other-role cursor before listing', async () => {
+      for (const anchor of [null, makeConvWithRels()]) {
+        const m = makeMocks({
+          conversations: { findOwnedByUser: jest.fn().mockResolvedValue(anchor) },
+        });
+        await expect(
+          makeService(m).list('user-1', ConversationParticipantRole.PROVIDER, {
+            cursor: 'foreign-or-other-side',
+          }),
+        ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+        expect(m.conversations.listForUser).not.toHaveBeenCalled();
+      }
+    });
   });
 
   // ─── getOrCreateForBooking ─────────────────────────────────────────────
@@ -544,6 +580,21 @@ describe('ConversationsService', () => {
 
   // ─── listMessages ──────────────────────────────────────────────────────
   describe('listMessages', () => {
+    it('refuses a cursor outside the owned conversation before listing messages', async () => {
+      const m = makeMocks();
+      await expect(
+        makeService(m).listMessages(
+          'user-1',
+          'conv-1',
+          {
+            cursor: 'foreign-message',
+          },
+          ConversationParticipantRole.SEEKER,
+        ),
+      ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+      expect(m.messages.findInConversation).toHaveBeenCalledWith('conv-1', 'foreign-message');
+      expect(m.messages.listForConversation).not.toHaveBeenCalled();
+    });
     it('rejects with NOT_FOUND on a non-participant conversation (no message leak)', async () => {
       const m = makeMocks({
         participants: { findByConversationAndUser: jest.fn().mockResolvedValue(null) },

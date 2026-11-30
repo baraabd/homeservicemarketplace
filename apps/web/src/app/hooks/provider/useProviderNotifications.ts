@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { providerQueryKeys } from '../../../lib/provider/query-keys';
+import { useNotificationPages } from '../useNotificationPages';
 import {
   getProviderUnreadNotificationsCount,
   listProviderNotifications,
@@ -20,13 +21,11 @@ const LIST_REFETCH_MS = 20_000;
 const COUNT_REFETCH_MS = 15_000;
 
 export function useProviderNotifications(filters: { unread?: boolean } = {}) {
-  return useQuery({
-    queryKey: providerQueryKeys.notifications.list({ unread: filters.unread }),
-    queryFn: () => listProviderNotifications(filters),
-    refetchInterval: LIST_REFETCH_MS,
-    refetchOnWindowFocus: true,
-    staleTime: 5_000,
-  });
+  return useNotificationPages(
+    providerQueryKeys.notifications.list({ unread: filters.unread }),
+    (cursor, signal) => listProviderNotifications({ ...filters, cursor }, signal),
+    LIST_REFETCH_MS,
+  );
 }
 
 export function useProviderUnreadNotificationsCount() {
@@ -53,7 +52,7 @@ export function useMarkAllProviderNotificationsRead() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (ids: string[]) => markAllProviderNotificationsRead(ids),
-    onSuccess: () => {
+    onSettled: () => {
       qc.invalidateQueries({ queryKey: providerQueryKeys.notifications.root });
     },
   });

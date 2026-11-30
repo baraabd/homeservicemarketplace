@@ -1,5 +1,5 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import MockAdapter from 'axios-mock-adapter';
 import { MemoryRouter } from 'react-router';
 import type { QueryClient } from '@tanstack/react-query';
@@ -8,6 +8,7 @@ import { AuthProvider, createAuthQueryClient } from '../../../lib/auth-provider'
 import { LanguageProvider } from '../../i18n/LanguageContext';
 import { EcosystemProvider } from '../../context/EcosystemContext';
 import { HomeScreen } from './HomeScreen';
+import { CompletedPostsPage } from '../profile/CompletedPostsPage';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Slice 2.3 contract: the Bookings tab reads from /v1/me/bookings, not
@@ -177,4 +178,72 @@ describe('HomeScreen — Bookings tab (slice 2.3)', () => {
     expect(screen.queryByText(/PrismaClient/i)).toBeNull();
     expect(screen.queryByText(/column bookings/i)).toBeNull();
   });
+});
+
+it.each(['en', 'ar'])(
+  'reaches booking51 and preserves loaded bookings when a later page fails (%s)',
+  async (language) => {
+    localStorage.setItem('hsm.lang', language);
+    mock.onGet('/v1/auth/me').reply(200, MOCK_ME);
+    mock.onGet('/v1/me/requests').reply(200, { items: [], nextCursor: null });
+    let failed = true;
+    const rows = Array.from({ length: 50 }, (_, i) => ({ ...BOOKING_OMAR, id: `history-${i}` }));
+    mock
+      .onGet('/v1/me/bookings')
+      .reply(({ params }) =>
+        !params.cursor
+          ? [200, { items: rows, nextCursor: 'history-49' }]
+          : failed
+            ? [503, {}]
+            : [200, { items: [{ ...BOOKING_OMAR, id: 'history-50' }], nextCursor: null }],
+      );
+    renderHomeOnBookings();
+    await screen.findByTestId('booking-card-history-49');
+    fireEvent.click(screen.getByTestId('load-more-bookings'));
+    await screen.findByText(/Could not load more|تعذّر تحميل المزيد/);
+    expect(screen.getByTestId('booking-card-history-0')).toBeInTheDocument();
+    failed = false;
+    fireEvent.click(screen.getByTestId('load-more-bookings'));
+    await screen.findByTestId('booking-card-history-50');
+    expect(screen.getAllByTestId(/^booking-card-/)).toHaveLength(51);
+    expect(screen.getByTestId('booking-card-history-50')).toHaveFocus();
+    expect(screen.queryByTestId('load-more-bookings')).toBeNull();
+    localStorage.removeItem('hsm.lang');
+  },
+);
+
+it('Completed Posts can open an older completed booking after loading its page', async () => {
+  localStorage.setItem('hsm.lang', 'en');
+  mock.onGet('/v1/auth/me').reply(200, MOCK_ME);
+  const rows = Array.from({ length: 50 }, (_, i) => ({
+    ...BOOKING_OMAR,
+    id: `done-${i}`,
+    status: 'COMPLETED',
+  }));
+  mock
+    .onGet('/v1/me/bookings')
+    .reply(({ params }) =>
+      !params.cursor
+        ? [200, { items: rows, nextCursor: 'done-49' }]
+        : [
+            200,
+            { items: [{ ...BOOKING_OMAR, id: 'done-50', status: 'COMPLETED' }], nextCursor: null },
+          ],
+    );
+  const open = vi.fn();
+  render(
+    <AuthProvider client={qc}>
+      <LanguageProvider>
+        <CompletedPostsPage onBack={() => {}} onOpenBooking={open} />
+      </LanguageProvider>
+    </AuthProvider>,
+  );
+  await screen.findByTestId('completed-post-done-49');
+  fireEvent.click(screen.getByTestId('load-more-bookings'));
+  fireEvent.click(await screen.findByTestId('completed-post-done-50'));
+  expect(open).toHaveBeenCalledWith('done-50');
+  expect(
+    mock.history.get.filter((r) => r.url === '/v1/me/bookings').map((r) => r.params.status),
+  ).toEqual(['COMPLETED', 'COMPLETED']);
+  localStorage.removeItem('hsm.lang');
 });

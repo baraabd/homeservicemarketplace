@@ -1,0 +1,28 @@
+import type { NotificationSummary } from '@homeservicemarketplace/contracts';
+import { targetFromSummary } from '../../../lib/realtime/notification-target';
+import { resolveAdminRoute } from '../admin/admin-routes';
+
+const PROVIDER_ROUTE =
+  /^\/provider(?:\/(?:jobs|status|activate|profile|wallet|verification|support|my-plan|financial-history|bids(?:\/[A-Za-z0-9_-]{1,100})?|bookings(?:\/[A-Za-z0-9_-]{1,100})?|messages(?:\/[A-Za-z0-9_-]{1,100})?|manual-payments\/[A-Za-z0-9_-]{1,100}|onboarding(?:\/[A-Za-z0-9_-]{1,100})?))?$/;
+
+/** Navigation selects an existing route in this experience. It grants no
+ * authority: the normal route and API guards still resolve current access. */
+export function notificationDestination(
+  row: NotificationSummary,
+  experience: 'provider' | 'admin',
+): string | null {
+  const target = experience === 'provider' ? targetFromSummary(row, 'provider') : null;
+  const link = target?.deepLink ?? row.deepLink;
+  if (!link?.startsWith('/') || link.startsWith('//') || link.includes('\\')) return null;
+  const url = new URL(link, 'https://notifications.invalid');
+  if (url.origin !== 'https://notifications.invalid') return null;
+  if (!/^\/[A-Za-z0-9/_-]*$/.test(url.pathname)) return null;
+  const known =
+    experience === 'admin'
+      ? url.pathname === '/admin/financial-operations' ||
+        resolveAdminRoute(url.pathname).kind !== 'notFound'
+      : PROVIDER_ROUTE.test(url.pathname) ||
+        (target?.kind === 'dispute-detail' &&
+          /^\/disputes\/[A-Za-z0-9_-]{1,100}$/.test(url.pathname));
+  return known ? `${url.pathname}${url.search}${url.hash}` : null;
+}

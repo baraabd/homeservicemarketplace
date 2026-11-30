@@ -30,6 +30,7 @@ import { ProviderCapabilityGuard } from '../provider/guards/provider-capability.
 import { ConversationsService } from './conversations.service';
 
 import { CreateConversationDto } from './dto/create-conversation.dto';
+import { ListConversationsQueryDto } from './dto/list-conversations.query';
 import { ListMessagesQueryDto } from './dto/list-messages.query';
 import { MarkConversationReadDto } from './dto/mark-conversation-read.dto';
 import { SendMessageDto } from './dto/send-message.dto';
@@ -66,8 +67,11 @@ export class ProviderConversationsController {
 
   @Get()
   @HttpCode(HttpStatus.OK)
-  list(@CurrentUser() user: AuthenticatedUser): Promise<ConversationListResponse> {
-    return this.conversations.list(user.id, SIDE);
+  list(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query() query: ListConversationsQueryDto,
+  ): Promise<ConversationListResponse> {
+    return this.conversations.list(user.id, SIDE, query);
   }
 
   @UseGuards(CsrfGuard)

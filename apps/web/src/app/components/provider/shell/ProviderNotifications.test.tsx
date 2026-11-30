@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import MockAdapter from 'axios-mock-adapter';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MemoryRouter } from 'react-router';
 
 import { api } from '../../../../lib/api';
 import { LanguageProvider } from '../../../i18n/LanguageContext';
@@ -18,7 +19,9 @@ function renderWith(node: React.ReactNode) {
   });
   return render(
     <QueryClientProvider client={qc}>
-      <LanguageProvider>{node}</LanguageProvider>
+      <MemoryRouter>
+        <LanguageProvider>{node}</LanguageProvider>
+      </MemoryRouter>
     </QueryClientProvider>,
   );
 }

@@ -94,7 +94,7 @@ describe('notifications-api — markNotificationRead', () => {
 describe('notifications-api — markAllNotificationsRead', () => {
   it('POSTs /v1/me/notifications/read-all and returns the count', async () => {
     mock.onPost('/v1/me/notifications/read-all').reply(200, { updatedCount: 5 });
-    const out = await markAllNotificationsRead();
+    const out = await markAllNotificationsRead(['n-1', 'n-2', 'n-3', 'n-4', 'n-5']);
     expect(out).toEqual({ updatedCount: 5 });
   });
 });
