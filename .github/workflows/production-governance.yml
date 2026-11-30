@@ -37,7 +37,7 @@ jobs:
       - name: Test Vercel environment and release smoke controls
         run: node --test scripts/deploy/*.test.mjs
       - name: Test isolated staging release controls
-        run: node --test infra/production/check-runtime.test.cjs infra/production/staging.test.cjs
+        run: node --test infra/production/check-runtime.test.cjs infra/production/staging.test.cjs infra/production/whatsapp-diagnostic.test.cjs
       - name: Validate R28 checked platform and edge plans
         run: |
           node scripts/production/platform/validate-plan.cjs --check

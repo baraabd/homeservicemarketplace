@@ -46,9 +46,18 @@ export class EmailDeliveryRepository {
 
   /** Throttle window count. Counts every intent, sent or not, so a flood of
    *  requests cannot be laundered through failures. */
-  countRecent(recipientHash: string, template: string, since: Date, tx: PrismaTx): Promise<number> {
+  countRecent(
+    recipientHash: string,
+    template: string | readonly string[],
+    since: Date,
+    tx: PrismaTx,
+  ): Promise<number> {
     return tx.emailDelivery.count({
-      where: { recipientHash, template, createdAt: { gte: since } },
+      where: {
+        recipientHash,
+        template: typeof template === 'string' ? template : { in: [...template] },
+        createdAt: { gte: since },
+      },
     });
   }
 

@@ -41,7 +41,9 @@ describe('GREEN-API WhatsApp authentication transport', () => {
       .mockResolvedValueOnce(jsonResponse({ idMessage: 'message-accepted' }));
     const timeout = jest.spyOn(AbortSignal, 'timeout');
 
-    await adapter({ GREEN_API_URL: `${values.GREEN_API_URL}/` }).sendCode(destination, otp);
+    await expect(
+      adapter({ GREEN_API_URL: `${values.GREEN_API_URL}/` }).sendCode(destination, otp),
+    ).resolves.toEqual({ provider: 'greenapi', messageId: 'message-accepted' });
 
     expect(fetcher).toHaveBeenCalledTimes(2);
     const [stateUrl, stateInit] = fetcher.mock.calls[0]!;
@@ -224,7 +226,16 @@ describe('GREEN-API WhatsApp authentication transport', () => {
     },
   );
 
-  it.each([null, {}, { idMessage: '' }, { idMessage: '  ' }, { idMessage: 123 }])(
+  it.each([
+    null,
+    {},
+    { idMessage: '' },
+    { idMessage: '  ' },
+    { idMessage: 123 },
+    { idMessage: sensitiveFailure },
+    { idMessage: 'log\ninjection' },
+    { idMessage: 'a'.repeat(513) },
+  ])(
     'requires a nonempty provider message ID rather than accepting any 2xx response: %j',
     async (body) => {
       const fetcher = jest

@@ -8,6 +8,9 @@ import { buildWebCsp, injectWebCsp } from '../../scripts/production/security-app
 // Keep filesystem-backed development configuration in Node; Vite's bundled
 // ESM config must not inline this CommonJS helper's require calls.
 const { webApiEndpoint } = createRequire(import.meta.url)('../../scripts/dev/api-endpoint.cjs');
+const { productionWebOrigin } = createRequire(import.meta.url)(
+  '../../scripts/deploy/production-web-origin.mjs',
+);
 
 // The browser API origin is baked into production artifacts and must be
 // explicit there. Local development may follow the backend's configured PORT.
@@ -29,9 +32,14 @@ export default defineConfig(async ({ mode, command, isPreview }) => {
   return {
     // Derive only a missing development origin from the same PORT contract as
     // Nest. An explicit VITE_API_URL always wins; production still requires it.
-    ...(command === 'serve' && !isPreview && mode !== 'test' && endpoint.origin
-      ? { define: { 'import.meta.env.VITE_API_URL': JSON.stringify(endpoint.origin) } }
-      : {}),
+    define: {
+      'import.meta.env.VITE_CANONICAL_WEB_ORIGIN': JSON.stringify(
+        productionWebOrigin(env, command),
+      ),
+      ...(command === 'serve' && !isPreview && mode !== 'test' && endpoint.origin
+        ? { 'import.meta.env.VITE_API_URL': JSON.stringify(endpoint.origin) }
+        : {}),
+    },
     plugins: [
       // The React and Tailwind plugins are both required for Make, even if
       // Tailwind is not being actively used – do not remove them

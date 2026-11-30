@@ -2,9 +2,11 @@ import type { AppConfigService } from '../../config/app-config.service';
 import { isGreenApiOrigin } from '../../config/green-api.config';
 import {
   isJsonObject,
+  isProviderMessageId,
   requestWhatsAppJson,
   WhatsAppDeliveryError,
   type WhatsAppAuthTransport,
+  type WhatsAppProviderAcceptance,
 } from './whatsapp-auth.transport';
 
 // GREEN-API also returns 400 while starting or unauthorized. Preserve the
@@ -34,7 +36,11 @@ export class GreenApiWhatsAppAuthTransport implements WhatsAppAuthTransport {
     );
   }
 
-  async sendCode(destination: string, code: string, signal: AbortSignal): Promise<void> {
+  async sendCode(
+    destination: string,
+    code: string,
+    signal: AbortSignal,
+  ): Promise<WhatsAppProviderAcceptance> {
     // Recheck here before building a URL: never send a token to an arbitrary host,
     // including when a transport is constructed directly outside the Nest module.
     if (!this.isConfigured()) throw new WhatsAppDeliveryError('EAUTH');
@@ -76,8 +82,9 @@ export class GreenApiWhatsAppAuthTransport implements WhatsAppAuthTransport {
         GREEN_API_STATUS_CODES,
       );
       // This acknowledges the provider queue only; it is not a delivery receipt.
-      if (!isJsonObject(result) || typeof result.idMessage !== 'string' || !result.idMessage.trim())
+      if (!isJsonObject(result) || !isProviderMessageId(result.idMessage))
         throw new WhatsAppDeliveryError('ECONNECTION');
+      return { provider: 'greenapi', messageId: result.idMessage };
     } catch (error) {
       this.authorizedUntil = 0;
       throw error;

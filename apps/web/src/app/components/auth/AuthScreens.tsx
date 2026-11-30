@@ -9,7 +9,11 @@ import type { OtpChannel } from '../../../lib/auth-channel';
 import type { OtpResendResponse } from '../../../lib/auth-api';
 import { PhoneIdentityField } from './PhoneIdentityField';
 import { toE164Phone, isValidPhoneIdentity } from '../../../lib/phone-identity';
-import { AuthChannelNotice, type AuthConfigurationState } from './AuthChannelNotice';
+import {
+  AuthChannelNotice,
+  AuthConnectionNotice,
+  type AuthConfigurationState,
+} from './AuthChannelNotice';
 import { DeferredOtpPanel } from './DeferredOtpPanel';
 import type { LoginOtpChallenge } from './otp-types';
 export type { LoginOtpChallenge } from './otp-types';
@@ -368,40 +372,43 @@ export function LoginScreen({
         </p>
 
         {challenge ? (
-          <DeferredOtpPanel
-            email={challenge.maskedDestination ?? challengeIdentity}
-            channel={challenge.channel ?? selectedChannel}
-            codeLength={challenge.codeLength}
-            expiresAt={expiresAt}
-            codeRevision={codeRevision}
-            onVerify={handleOtpVerify}
-            onResend={handleOtpResend}
-            onRequestNewCode={
-              configurationReady &&
-              challenge.channel === 'whatsapp' &&
-              selectedChannel === 'whatsapp' &&
-              whatsappAvailable
-                ? handleRequestNewCode
-                : undefined
-            }
-            isVerifying={isVerifying}
-            isResending={isResending}
-            resendLimitReached={challenge.channel === 'whatsapp' && resendCount >= 3}
-            verifyError={otpError?.[lang]}
-            recovery={otpRecovery}
-            resendNotice={resendNotice?.[lang]}
-            experience={experience}
-            onRestart={() => {
-              setChallenge(null);
-              setExpiresAt(undefined);
-              setOtpRecovery(null);
-              setPassword('');
-              setLoginError(undefined);
-              credentialsRevision.current += 1;
-              setOtpError(undefined);
-              setResendNotice(undefined);
-            }}
-          />
+          <>
+            <AuthConnectionNotice configuration={configuration} tone={experience.id} />
+            <DeferredOtpPanel
+              email={challenge.maskedDestination ?? challengeIdentity}
+              channel={challenge.channel ?? selectedChannel}
+              codeLength={challenge.codeLength}
+              expiresAt={expiresAt}
+              codeRevision={codeRevision}
+              onVerify={handleOtpVerify}
+              onResend={handleOtpResend}
+              onRequestNewCode={
+                configurationReady &&
+                challenge.channel === 'whatsapp' &&
+                selectedChannel === 'whatsapp' &&
+                whatsappAvailable
+                  ? handleRequestNewCode
+                  : undefined
+              }
+              isVerifying={isVerifying}
+              isResending={isResending}
+              resendLimitReached={challenge.channel === 'whatsapp' && resendCount >= 3}
+              verifyError={otpError?.[lang]}
+              recovery={otpRecovery}
+              resendNotice={resendNotice?.[lang]}
+              experience={experience}
+              onRestart={() => {
+                setChallenge(null);
+                setExpiresAt(undefined);
+                setOtpRecovery(null);
+                setPassword('');
+                setLoginError(undefined);
+                credentialsRevision.current += 1;
+                setOtpError(undefined);
+                setResendNotice(undefined);
+              }}
+            />
+          </>
         ) : (
           <div className="flex flex-col gap-4">
             <AuthChannelNotice

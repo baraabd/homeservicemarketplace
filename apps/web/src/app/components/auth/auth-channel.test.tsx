@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import MockAdapter from 'axios-mock-adapter';
 import { MemoryRouter, Route, Routes } from 'react-router';
@@ -23,6 +23,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   mock.restore();
+  vi.restoreAllMocks();
 });
 function open(
   path: string,
@@ -577,6 +578,109 @@ describe('server-selected authentication channel', () => {
     ).toBeVisible();
     expect(mock.history.post).toHaveLength(1);
   });
+
+  for (const app of ['seeker', 'provider', 'admin'] as const)
+    it.each(['en', 'ar'] as const)(
+      `keeps the ${app} OTP draft and deadline through connection failures and coalesced retries in %s`,
+      async (lang) => {
+        localStorage.setItem('hsm.lang', lang);
+        const startedAt = Date.now();
+        const clock = vi.spyOn(Date, 'now').mockReturnValue(startedAt);
+        const client = createAuthQueryClient();
+        mock
+          .onGet('/v1/auth/config')
+          .replyOnce(200, { otpChannel: 'whatsapp', whatsappAvailable: true });
+        mock.onGet('/v1/auth/config').networkErrorOnce();
+        let resolveRetry!: (response: [number, unknown]) => void;
+        mock.onGet('/v1/auth/config').reply(
+          () =>
+            new Promise<[number, unknown]>((resolve) => {
+              resolveRetry = resolve;
+            }),
+        );
+        mock.onPost('/v1/auth/login').reply(202, challenge);
+        mock.onPost('/v1/auth/verify-otp').reply(400, { error: { code: 'AUTH_OTP_INVALID' } });
+        open('/login', app, client);
+        await screen.findByTestId('auth-channel-whatsapp');
+        setInput('input[type="tel"]', '+966501234567');
+        const send = screen.getByRole('button', {
+          name: lang === 'ar' ? 'إرسال رمز التحقق' : 'Send verification code',
+        });
+        await waitFor(() => expect(send).toBeEnabled());
+        fireEvent.click(send);
+        const codeInput = await screen.findByTestId('otp-input');
+        fireEvent.change(codeInput, { target: { value: '123' } });
+        act(() => codeInput.focus());
+        clock.mockReturnValue(startedAt + 30_000);
+        fireEvent(document, new Event('visibilitychange'));
+        const timer = screen.getByTestId('otp-countdown');
+        expect(timer).toHaveTextContent('04:30');
+
+        await act(async () => {
+          await client.refetchQueries({ queryKey: AUTH_CONFIG_QUERY_KEY });
+        });
+        const notice = await screen.findByRole('alert');
+        expect(notice).toHaveTextContent(
+          lang === 'ar'
+            ? 'تعذّر الاتصال بخدمة تسجيل الدخول. أعد محاولة الاتصال دون مغادرة هذه الصفحة.'
+            : 'Could not connect to the sign-in service. Retry the connection without leaving this page.',
+        );
+        expect(screen.getByTestId('otp-input')).toBe(codeInput);
+        expect(codeInput).toHaveValue('123');
+        expect(codeInput).toHaveFocus();
+        const retry = screen.getByRole('button', {
+          name: lang === 'ar' ? 'إعادة محاولة الاتصال' : 'Retry connection',
+        });
+        expect(retry).toHaveAttribute('data-tone', app);
+        act(() => {
+          fireEvent.click(retry);
+          fireEvent.click(retry);
+        });
+        await waitFor(() => expect(resolveRetry).toBeDefined());
+        expect(mock.history.get.filter((r) => r.url === '/v1/auth/config')).toHaveLength(3);
+        expect(
+          screen.getByRole('button', {
+            name: lang === 'ar' ? 'جارٍ إعادة الاتصال…' : 'Reconnecting…',
+          }),
+        ).toBeDisabled();
+        expect(notice).toBeVisible();
+        expect(codeInput).toHaveValue('123');
+        expect(codeInput).toHaveFocus();
+        expect(screen.getByTestId('otp-countdown')).toBe(timer);
+        expect(timer).toHaveTextContent('04:30');
+        expect(mock.history.post.map((r) => r.url)).toEqual(['/v1/auth/login']);
+
+        await act(async () => {
+          resolveRetry([503, {}]);
+        });
+        await waitFor(() => expect(retry).toBeEnabled());
+        expect(notice).toBeVisible();
+        fireEvent.click(retry);
+        await waitFor(() =>
+          expect(mock.history.get.filter((r) => r.url === '/v1/auth/config')).toHaveLength(4),
+        );
+        await act(async () => {
+          resolveRetry([200, { otpChannel: 'whatsapp', whatsappAvailable: true }]);
+        });
+        await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+        expect(screen.getByTestId('otp-input')).toBe(codeInput);
+        expect(codeInput).toHaveValue('123');
+        expect(codeInput).toHaveFocus();
+        expect(timer).toHaveTextContent('04:30');
+        fireEvent.change(codeInput, { target: { value: '123456' } });
+        fireEvent.click(screen.getByRole('button', { name: lang === 'ar' ? 'تأكيد' : 'Confirm' }));
+        await waitFor(() =>
+          expect(mock.history.post.map((r) => r.url)).toEqual([
+            '/v1/auth/login',
+            '/v1/auth/verify-otp',
+          ]),
+        );
+        expect(JSON.parse(mock.history.post[1].data)).toEqual({
+          challengeId: challenge.challengeId,
+          code: '123456',
+        });
+      },
+    );
 
   it('keeps an issued WhatsApp challenge and partial code during an admin policy change', async () => {
     const client = createAuthQueryClient();

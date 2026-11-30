@@ -5,8 +5,44 @@ import { useLang } from '../../i18n/LanguageContext';
 import { Button } from '../ds/Button';
 
 export type AuthConfigurationState =
-  | { status: 'ready' }
+  | { status: 'ready'; connectionError?: { retry: () => void; retrying: boolean } }
   | { status: 'pending' | 'error'; retry: () => void };
+
+/** A background policy failure must not erase an issued challenge or its draft. */
+export function AuthConnectionNotice({
+  configuration,
+  tone,
+}: {
+  configuration: AuthConfigurationState;
+  tone: AuthExperienceId;
+}) {
+  const { lang } = useLang();
+  const connection = configuration.status === 'ready' ? configuration.connectionError : undefined;
+  if (!connection) return null;
+  return (
+    <div className="mb-4 flex flex-col items-start gap-3 rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm leading-6 text-slate-800">
+      <p role="alert">
+        {lang === 'ar'
+          ? 'تعذّر الاتصال بخدمة تسجيل الدخول. أعد محاولة الاتصال دون مغادرة هذه الصفحة.'
+          : 'Could not connect to the sign-in service. Retry the connection without leaving this page.'}
+      </p>
+      <Button
+        contrast="strong"
+        tone={tone}
+        state={connection.retrying ? 'disabled' : 'default'}
+        onClick={connection.retry}
+      >
+        {connection.retrying
+          ? lang === 'ar'
+            ? 'جارٍ إعادة الاتصال…'
+            : 'Reconnecting…'
+          : lang === 'ar'
+            ? 'إعادة محاولة الاتصال'
+            : 'Retry connection'}
+      </Button>
+    </div>
+  );
+}
 
 export function AuthConfigurationFeedback({
   configuration,

@@ -129,8 +129,8 @@ suite('Passwordless WhatsApp login (isolated real PostgreSQL)', () => {
         { provide: MAIL_TRANSPORT, useClass: InMemoryMailAdapter },
         { provide: MAIL_ENVELOPE_CIPHER, useValue: MailEnvelopeCipher.ephemeral() },
         { provide: MAIL_PORT, useExisting: DurableMailService },
-        // The registration HTTP route is not used in this suite; its Redis
-        // registration limiter has a separate real-service acceptance suite.
+        // Redis registration throttling has its own real-service acceptance suite;
+        // this fixture exercises the real registration/authentication HTTP handlers.
         { provide: RegistrationThrottleService, useValue: { assertWithinBudget: jest.fn() } },
         AuthenticationService,
         AdminSettingsService,
@@ -453,6 +453,319 @@ suite('Passwordless WhatsApp login (isolated real PostgreSQL)', () => {
       expect(await module!.get(PasswordService).verify(updated.passwordHash!, newPassword)).toBe(
         true,
       );
+    });
+  });
+
+  describe('initial signup recovery from passwordless phone login', () => {
+    async function pendingSignup() {
+      const input = registrationInput(phoneNumber());
+      const original = await auth.register(input, ctx);
+      await deliveredCode(input.phoneNumber);
+      const user = await prisma.user.findUniqueOrThrow({
+        where: { phoneNumber: input.phoneNumber },
+      });
+      return { input, original, user };
+    }
+
+    it('completes signup, abandoned verification, login request, resend and OTP over real HTTP with exactly one session', async () => {
+      const input = registrationInput(phoneNumber());
+      const registered = await request(app!.getHttpServer()).post('/v1/auth/register').send(input);
+      expect(registered.status).toBe(202);
+      const originalCode = await deliveredCode(input.phoneNumber);
+      const before = await prisma.user.findUniqueOrThrow({
+        where: { phoneNumber: input.phoneNumber },
+      });
+      const roles = await prisma.userRole.findMany({ where: { userId: before.id } });
+      const consent = await prisma.userLegalAcceptance.findMany({
+        where: { userId: before.id },
+        orderBy: { documentKind: 'asc' },
+      });
+      await prisma.verificationToken.update({
+        where: { challengeId: registered.body.challengeId },
+        data: { expiresAt: new Date(Date.now() - 1_000) },
+      });
+      passwordChecks.mockClear();
+      const requested = await request(app!.getHttpServer())
+        .post('/v1/auth/login')
+        .send({ phoneNumber: input.phoneNumber });
+      expect(requested.status).toBe(200);
+      expect(requested.body.otpRequired).toBe(true);
+      expect(requested.headers['set-cookie']).toBeUndefined();
+      const { otpRequired: _otpRequired, ...challenge } = requested.body;
+      assertEnvelope(challenge);
+      expect(passwordChecks).not.toHaveBeenCalled();
+      await deliveredCode(input.phoneNumber);
+      await expect(
+        prisma.verificationToken.findUniqueOrThrow({
+          where: { challengeId: challenge.challengeId },
+        }),
+      ).resolves.toMatchObject({
+        userId: before.id,
+        purpose: 'REGISTRATION_OTP',
+        deliveryChannel: 'whatsapp',
+        deliveryTarget: input.phoneNumber,
+        usedAt: null,
+      });
+      const resent = await request(app!.getHttpServer())
+        .post('/v1/auth/resend-otp')
+        .send({ challengeId: challenge.challengeId });
+      expect(resent.status).toBe(202);
+      const code = await deliveredCode(input.phoneNumber);
+      const wrong = code === '000000' ? '111111' : '000000';
+      const invalid = await request(app!.getHttpServer())
+        .post('/v1/auth/verify-otp')
+        .send({ challengeId: challenge.challengeId, code: wrong });
+      expect(invalid.status).toBe(400);
+      expect(invalid.headers['set-cookie']).toBeUndefined();
+      expect(await prisma.user.findUniqueOrThrow({ where: { id: before.id } })).toEqual(before);
+      expect(await prisma.session.count({ where: { userId: before.id } })).toBe(0);
+      const old = await request(app!.getHttpServer())
+        .post('/v1/auth/verify-otp')
+        .send({ challengeId: registered.body.challengeId, code: originalCode });
+      expect(old.status).toBe(400);
+      const verified = await request(app!.getHttpServer())
+        .post('/v1/auth/verify-otp')
+        .send({ challengeId: challenge.challengeId, code });
+      expect(verified.status).toBe(200);
+      expect(verified.headers['set-cookie']).toBeDefined();
+      const after = await prisma.user.findUniqueOrThrow({ where: { id: before.id } });
+      expect(after).toMatchObject({
+        status: 'ACTIVE',
+        phoneVerifiedAt: expect.any(Date),
+        email: null,
+        emailVerifiedAt: null,
+        passwordHash: before.passwordHash,
+        firstName: before.firstName,
+        lastName: before.lastName,
+      });
+      expect(await prisma.userRole.findMany({ where: { userId: before.id } })).toEqual(roles);
+      expect(
+        await prisma.userLegalAcceptance.findMany({
+          where: { userId: before.id },
+          orderBy: { documentKind: 'asc' },
+        }),
+      ).toEqual(consent);
+      expect(await prisma.session.count({ where: { userId: before.id } })).toBe(1);
+      const replay = await request(app!.getHttpServer())
+        .post('/v1/auth/verify-otp')
+        .send({ challengeId: challenge.challengeId, code });
+      expect(replay.status).toBe(400);
+      expect(await prisma.session.count({ where: { userId: before.id } })).toBe(1);
+    });
+
+    it.each([
+      'no consent',
+      'terms only',
+      'duplicate terms',
+      'provider',
+      'admin',
+      'additional role',
+      'email identity',
+    ] as const)(
+      'leaves %s outside initial signup recovery without a delivery or activation',
+      async (state) => {
+        const user = await account(
+          {
+            email: null,
+            emailVerifiedAt: null,
+            phoneVerifiedAt: null,
+            status: 'PENDING_VERIFICATION',
+          },
+          state === 'provider' || state === 'admin' ? state : 'customer',
+        );
+        const legal = module!.get(LegalAcceptanceService);
+        if (!['no consent', 'terms only', 'duplicate terms'].includes(state)) {
+          await prisma.$transaction((trx) =>
+            legal.recordSignupAcceptance(
+              user.id,
+              registrationInput(user.phoneNumber!).legalAcceptance,
+              trx,
+            ),
+          );
+        } else if (state !== 'no consent') {
+          await prisma.userLegalAcceptance.createMany({
+            data: [
+              {
+                userId: user.id,
+                documentKind: 'TERMS_OF_SERVICE',
+                version: 'original-terms',
+                locale: 'en',
+                source: 'SIGNUP',
+              },
+              ...(state === 'duplicate terms'
+                ? [
+                    {
+                      userId: user.id,
+                      documentKind: 'TERMS_OF_SERVICE' as const,
+                      version: 'second-terms-version',
+                      locale: 'en' as const,
+                      source: 'SIGNUP' as const,
+                    },
+                  ]
+                : []),
+            ],
+          });
+        }
+        if (state === 'additional role')
+          await prisma.userRole.create({
+            data: {
+              userId: user.id,
+              roleId: (await prisma.role.findUniqueOrThrow({ where: { name: 'admin' } })).id,
+            },
+          });
+        if (state === 'email identity')
+          await prisma.user.update({
+            where: { id: user.id },
+            data: { email: `pending-${randomUUID()}@example.test` },
+          });
+        const before = await prisma.user.findUniqueOrThrow({ where: { id: user.id } });
+        const challenge = await auth.login({ phoneNumber: user.phoneNumber! }, ctx);
+        assertEnvelope(challenge);
+        expect(
+          await prisma.verificationToken.findUnique({
+            where: { challengeId: challenge.challengeId },
+          }),
+        ).toBeNull();
+        expect(await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).toEqual(before);
+        expect(await prisma.emailDelivery.count({ where: { userId: user.id } })).toBe(0);
+        expect(await prisma.session.count({ where: { userId: user.id } })).toBe(0);
+        expect(dispatched).not.toHaveBeenCalled();
+        expect(fetcher).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each(['verify', 'resend'] as const)(
+      'rolls back %s if a privileged role was assigned after issuance',
+      async (action) => {
+        const { input, user } = await pendingSignup();
+        const challenge = await auth.login({ phoneNumber: input.phoneNumber }, ctx);
+        const code = await deliveredCode(input.phoneNumber);
+        await prisma.userRole.create({
+          data: {
+            userId: user.id,
+            roleId: (await prisma.role.findUniqueOrThrow({ where: { name: 'admin' } })).id,
+          },
+        });
+        const token = await prisma.verificationToken.findUniqueOrThrow({
+          where: { challengeId: challenge.challengeId },
+        });
+        const deliveries = await prisma.emailDelivery.count({ where: { userId: user.id } });
+        const audits = await prisma.auditEvent.count({ where: { userId: user.id } });
+        await expect(
+          action === 'verify'
+            ? auth.verifyOtp(challenge.challengeId, code, ctx)
+            : auth.resendOtp(challenge.challengeId, ctx),
+        ).rejects.toMatchObject({ response: { code: 'AUTH_OTP_INVALID' } });
+        expect(
+          await prisma.verificationToken.findUniqueOrThrow({ where: { id: token.id } }),
+        ).toEqual(token);
+        expect(await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).toEqual(user);
+        expect(await prisma.emailDelivery.count({ where: { userId: user.id } })).toBe(deliveries);
+        expect(await prisma.auditEvent.count({ where: { userId: user.id } })).toBe(audits);
+        expect(await prisma.session.count({ where: { userId: user.id } })).toBe(0);
+      },
+    );
+
+    it('shares signup and login issuance/resend budget, and preserves the usable proof when competing requests are suppressed', async () => {
+      const { input, user } = await pendingSignup();
+      for (let count = 1; count < AUTH_THROTTLE.limit - 1; count++) {
+        await auth.register(input, ctx);
+        await deliveredCode(input.phoneNumber);
+      }
+      passwordChecks.mockClear();
+      const concurrent = await Promise.all(
+        Array.from({ length: 5 }, () => auth.login({ phoneNumber: input.phoneNumber }, ctx)),
+      );
+      concurrent.forEach(assertEnvelope);
+      await drainDispatches();
+      const rows = await prisma.verificationToken.findMany({
+        where: { userId: user.id, purpose: 'REGISTRATION_OTP' },
+      });
+      expect(rows).toHaveLength(AUTH_THROTTLE.limit);
+      const real = concurrent.filter((challenge) =>
+        rows.some((row) => row.challengeId === challenge.challengeId),
+      );
+      expect(real).toHaveLength(1);
+      expect(rows.filter((row) => row.usedAt === null)).toHaveLength(1);
+      const challenge = real[0]!;
+      const code = await deliveredCode(input.phoneNumber);
+      const wrong = code === '000000' ? '111111' : '000000';
+      await expect(auth.verifyOtp(challenge.challengeId, wrong, ctx)).rejects.toMatchObject({
+        response: { code: 'AUTH_OTP_INVALID' },
+      });
+      const token = await prisma.verificationToken.findUniqueOrThrow({
+        where: { challengeId: challenge.challengeId },
+      });
+      const ignored = await request(app!.getHttpServer())
+        .post('/v1/auth/resend-otp')
+        .send({ challengeId: challenge.challengeId });
+      expect(ignored.status).toBe(202);
+      expect(await prisma.verificationToken.findUniqueOrThrow({ where: { id: token.id } })).toEqual(
+        token,
+      );
+      expect(await prisma.emailDelivery.count({ where: { userId: user.id } })).toBe(
+        AUTH_THROTTLE.limit,
+      );
+      expect(sent.filter((message) => message.phone === input.phoneNumber)).toHaveLength(
+        AUTH_THROTTLE.limit,
+      );
+      expect(await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).toEqual(user);
+      await expect(auth.verifyOtp(challenge.challengeId, code, ctx)).resolves.toHaveProperty(
+        'issued.session.id',
+      );
+      expect(await prisma.session.count({ where: { userId: user.id } })).toBe(1);
+      expect(passwordChecks).not.toHaveBeenCalled();
+    });
+
+    it('rechecks suspension committed while login waits for its account lock', async () => {
+      const { input, original, user } = await pendingSignup();
+      let releaseSuspension!: () => void;
+      let suspensionLocked!: () => void;
+      let accountRead!: () => void;
+      const release = new Promise<void>((resolve) => {
+        releaseSuspension = resolve;
+      });
+      const locked = new Promise<void>((resolve) => {
+        suspensionLocked = resolve;
+      });
+      const read = new Promise<void>((resolve) => {
+        accountRead = resolve;
+      });
+      const users = module!.get(UserRepository);
+      const find = users.findByPhoneNumber.bind(users);
+      jest.spyOn(users, 'findByPhoneNumber').mockImplementationOnce(async (...args) => {
+        const current = await find(...args);
+        accountRead();
+        return current;
+      });
+      const suspension = prisma.$transaction(async (trx) => {
+        await trx.user.update({ where: { id: user.id }, data: { status: 'SUSPENDED' } });
+        suspensionLocked();
+        await release;
+      });
+      let login: Promise<OtpChallengeIssuance> | undefined;
+      try {
+        await locked;
+        login = auth.login({ phoneNumber: input.phoneNumber }, ctx);
+        await read;
+      } finally {
+        releaseSuspension();
+      }
+      await suspension;
+      const challenge = await login!;
+      expect(
+        await prisma.verificationToken.findUnique({
+          where: { challengeId: challenge.challengeId },
+        }),
+      ).toBeNull();
+      expect(
+        await prisma.verificationToken.findUniqueOrThrow({
+          where: { challengeId: original.challengeId },
+        }),
+      ).toMatchObject({ usedAt: null });
+      expect(await prisma.emailDelivery.count({ where: { userId: user.id } })).toBe(1);
+      expect(await prisma.session.count({ where: { userId: user.id } })).toBe(0);
+      expect(sent.filter((message) => message.phone === input.phoneNumber)).toHaveLength(1);
     });
   });
 

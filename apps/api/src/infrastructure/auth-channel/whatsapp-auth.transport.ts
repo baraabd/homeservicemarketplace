@@ -9,7 +9,22 @@ export class WhatsAppDeliveryError extends Error {
 
 export interface WhatsAppAuthTransport {
   isConfigured(): boolean;
-  sendCode(destination: string, code: string, signal: AbortSignal): Promise<void>;
+  sendCode(
+    destination: string,
+    code: string,
+    signal: AbortSignal,
+  ): Promise<WhatsAppProviderAcceptance>;
+}
+
+/** Provider queue acceptance; this is not a recipient delivery receipt. */
+export interface WhatsAppProviderAcceptance {
+  provider: 'greenapi' | 'meta';
+  messageId: string;
+}
+
+/** Only a bounded opaque ID may cross into structured operational logs. */
+export function isProviderMessageId(value: unknown): value is string {
+  return typeof value === 'string' && /^[A-Za-z0-9._=+/-]{1,512}$/u.test(value);
 }
 
 /** All fetch/body failures are replaced, never attached as an error cause:

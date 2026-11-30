@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import type { EmailDelivery, PrismaTx } from '@homeservicemarketplace/database';
 
 import { WhatsAppAuthAdapter, WhatsAppDeliveryError } from '../auth-channel/whatsapp-auth.adapter';
+import type { WhatsAppProviderAcceptance } from '../auth-channel/whatsapp-auth.transport';
 import { AppConfigService } from '../../config/app-config.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { nextAttemptAt, type RetryPolicy } from '../outbox/outbox.retry';
@@ -35,10 +36,13 @@ import {
  *  caller's public response is unchanged (no enumeration signal).
  *
  *  Email login codes still require a password. WhatsApp login is passwordless,
- *  so its initial codes and resends also consume this recipient budget. The
+ *  so its initial codes and resends also consume this recipient budget. Pending
+ *  phone registration shares the same budget, including the original signup,
+ *  so moving between signup and login cannot reset the recipient ceiling. The
  *  issuing transaction holds the account lock so count + insert is serialized.
  *  Registration and authenticated contact enrollment retain their own gates. */
 export const AUTH_THROTTLE = { limit: 6, windowMs: 15 * 60_000 } as const;
+const WHATSAPP_SIGN_IN_TEMPLATES = ['auth.login_otp', 'auth.registration_otp'] as const;
 const THROTTLED_TEMPLATES: ReadonlySet<string> = new Set([
   'auth.password_reset',
   'auth.password_reset_otp',
@@ -97,12 +101,17 @@ export class DurableMailService extends MailPort {
     const hash = recipientHash(intent.channel === 'whatsapp' ? `whatsapp:${intent.to}` : intent.to);
     const db = tx ?? (this.prisma.client as unknown as PrismaTx);
 
-    if (
-      THROTTLED_TEMPLATES.has(intent.template) ||
-      (intent.channel === 'whatsapp' && intent.template === 'auth.login_otp')
-    ) {
+    const phoneSignIn =
+      intent.channel === 'whatsapp' &&
+      WHATSAPP_SIGN_IN_TEMPLATES.some((template) => template === intent.template);
+    if (THROTTLED_TEMPLATES.has(intent.template) || phoneSignIn) {
       const since = new Date(Date.now() - AUTH_THROTTLE.windowMs);
-      const recent = await this.repo.countRecent(hash, intent.template, since, db);
+      const recent = await this.repo.countRecent(
+        hash,
+        phoneSignIn ? WHATSAPP_SIGN_IN_TEMPLATES : intent.template,
+        since,
+        db,
+      );
       if (recent >= AUTH_THROTTLE.limit) {
         this.metrics.attemptsTotal.inc({ category, outcome: 'throttled' });
         this.log.warn({ msg: 'mail.delivery.throttled', template: intent.template });
@@ -200,12 +209,13 @@ export class DurableMailService extends MailPort {
     const attempts = row.attempts + 1;
     try {
       let result: MailSendResult | void = undefined;
+      let whatsappAcceptance: WhatsAppProviderAcceptance | undefined;
       if (envelope.channel === 'whatsapp') {
         if (!this.whatsapp) throw new WhatsAppDeliveryError('EAUTH');
         if (!isOtpTemplate(row.template)) throw new WhatsAppDeliveryError('EENVELOPE');
         const vars = validateTemplateVars(row.template, envelope.vars);
         if (!('code' in vars)) throw new WhatsAppDeliveryError('EENVELOPE');
-        await this.whatsapp.sendCode(envelope.to, vars.code);
+        whatsappAcceptance = await this.whatsapp.sendCode(envelope.to, vars.code);
       } else {
         result = await this.transport.send(message);
       }
@@ -217,6 +227,12 @@ export class DurableMailService extends MailPort {
         deliveryId: row.id,
         template: row.template,
         attempts,
+        channel: envelope.channel ?? 'email',
+        ...(whatsappAcceptance && {
+          provider: whatsappAcceptance.provider,
+          providerMessageId: whatsappAcceptance.messageId,
+          deliveryConfirmed: false,
+        }),
       });
     } catch (err) {
       const { failureClass, smtpCode } = classifyMailFailure(err);

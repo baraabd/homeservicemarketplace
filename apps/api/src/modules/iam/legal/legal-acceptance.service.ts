@@ -92,6 +92,19 @@ export class LegalAcceptanceService {
     });
   }
 
+  /** Recovery preserves the original signup consent; it cannot invent
+   * acceptance for seeded accounts or accept newer documents on their behalf. */
+  async hasSignupAcceptance(userId: string, trx: Tx): Promise<boolean> {
+    const accepted = await trx.userLegalAcceptance.findMany({
+      where: { userId, source: 'SIGNUP', documentKind: { in: [...LEGAL_DOCUMENT_KINDS] } },
+      select: { documentKind: true },
+      distinct: ['documentKind'],
+    });
+    return LEGAL_DOCUMENT_KINDS.every((kind) =>
+      accepted.some((record) => record.documentKind === kind),
+    );
+  }
+
   private acceptanceOpen(): boolean {
     const nodeEnv = this.config.get('NODE_ENV');
     const appEnv = this.config.get('APP_ENV');
