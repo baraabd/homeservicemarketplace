@@ -84,6 +84,17 @@ export interface AdminGrantSummary extends GrantSummaryBase {
   kind: 'admin';
 }
 
+/** Phone selection is existing-account-only; it never creates or verifies an identity. */
+export interface PhoneAdminGrantInput {
+  phoneNumber: string;
+}
+
+export interface PhoneAdminGrantSummary extends Omit<GrantSummaryBase, 'email'> {
+  kind: 'admin';
+  selector: 'phone';
+  maskedPhoneNumber: string;
+}
+
 export interface ProviderGrantSummary extends GrantSummaryBase {
   kind: 'provider';
   providerProfileCreated: boolean;
@@ -175,6 +186,101 @@ export async function grantAdminWithTx(
   // No ProviderProfile work here, by design. Granting administration must not
   // create a marketplace seller.
   return summary;
+}
+
+/** Explicit bootstrap for a phone-only identity that has already completed WhatsApp verification. */
+export async function grantAdminAccessByPhone(
+  client: TxCapable,
+  input: PhoneAdminGrantInput,
+): Promise<PhoneAdminGrantSummary> {
+  const phoneNumber = validatedPhone(input.phoneNumber);
+  return client.$transaction((tx) => grantAdminByPhoneWithTx(tx, phoneNumber));
+}
+
+export async function grantAdminByPhoneWithTx(
+  tx: Prisma.TransactionClient,
+  inputPhone: string,
+): Promise<PhoneAdminGrantSummary> {
+  const phoneNumber = validatedPhone(inputPhone);
+  const target = await tx.user.findUnique({
+    where: { phoneNumber },
+    select: { id: true },
+  });
+  if (!target)
+    throw new Error('No existing account matches the phone selector. Nothing was granted.');
+
+  // The same User-row lock used by login, contact changes and session issuance.
+  // Re-read the ORIGINAL identity after waiting: a reassigned phone must not
+  // redirect the administrator grant to whichever account owns it next.
+  await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${target.id} FOR UPDATE`;
+  const user = await tx.user.findUnique({
+    where: { id: target.id },
+    select: {
+      id: true,
+      phoneNumber: true,
+      phoneVerifiedAt: true,
+      status: true,
+      isActive: true,
+      deletedAt: true,
+      lockedUntil: true,
+    },
+  });
+  if (
+    !user ||
+    user.phoneNumber !== phoneNumber ||
+    !user.phoneVerifiedAt ||
+    user.status !== 'ACTIVE' ||
+    !user.isActive ||
+    user.deletedAt !== null ||
+    (user.lockedUntil !== null && user.lockedUntil > new Date())
+  ) {
+    throw new Error(
+      'The selected phone account must still be active, verified and unlocked. Nothing was granted.',
+    );
+  }
+
+  const summary: PhoneAdminGrantSummary = {
+    kind: 'admin',
+    selector: 'phone',
+    maskedPhoneNumber: `+${'*'.repeat(phoneNumber.length - 4)}${phoneNumber.slice(-3)}`,
+    userId: user.id,
+    userExisted: true,
+    userCreated: false,
+    rolesAttached: [],
+    rolesAlreadyPresent: [],
+  };
+  await attachRoles(tx, user.id, ADMIN_ROLES, summary, 'grant-admin-access-by-phone');
+  if (summary.rolesAttached.includes('admin')) {
+    // Match the in-app admin grant: existing customer sessions must not gain
+    // administrator privileges through refresh. A fresh OTP is required.
+    await tx.session.updateMany({
+      where: { userId: user.id, revokedAt: null },
+      data: { revokedAt: new Date() },
+    });
+    await tx.auditEvent.create({
+      data: {
+        userId: user.id,
+        type: 'ROLE_ASSIGNED',
+        metadata: {
+          roleName: 'admin',
+          actorSystem: 'operator-cli:grant-admin',
+          userCreated: false,
+          targetSelector: 'phone',
+        },
+      },
+    });
+  }
+  // No User/Profile update, new account, proof stamp, password or OTP issuance.
+  return summary;
+}
+
+function validatedPhone(value: string): string {
+  if (typeof value !== 'string' || !/^\+[1-9][0-9]{6,14}$/.test(value)) {
+    throw new Error(
+      'Use one full --phone value with +country code and 7–15 digits, without spaces.',
+    );
+  }
+  return value;
 }
 
 // ─── provider ────────────────────────────────────────────────────────────────
@@ -308,7 +414,7 @@ async function attachRoles(
   tx: Prisma.TransactionClient,
   userId: string,
   roleNames: ReadonlyArray<string>,
-  summary: GrantSummaryBase,
+  summary: Pick<GrantSummaryBase, 'rolesAttached' | 'rolesAlreadyPresent'>,
   routine: string,
 ): Promise<void> {
   const roleRows = await tx.role.findMany({
@@ -370,6 +476,7 @@ function buildInitials(firstName: string | null, lastName: string | null, email:
 //
 // Run via:
 //   pnpm --filter @homeservicemarketplace/database grant:admin    <email> [--create-if-missing]
+//   pnpm --filter @homeservicemarketplace/database grant:admin    --phone +12025550123
 //   pnpm --filter @homeservicemarketplace/database grant:provider <email> [--create-if-missing] [--activate]
 //
 // Mirrors the seed.ts "library + CLI in one file, guarded by
@@ -404,11 +511,64 @@ export function resolveActivateFromArgv(argv: string[], env: NodeJS.ProcessEnv):
   return false;
 }
 
+/** Never let an invalid phone selector fall through to the legacy email/default account. */
+export function resolvePhoneAdminGrantFromArgv(
+  argv: string[],
+  env: NodeJS.ProcessEnv,
+): PhoneAdminGrantInput | null {
+  const mentionsPhone = argv.some((arg) => arg.toLowerCase().startsWith('--phone'));
+  if (!mentionsPhone) {
+    // A typo such as --phne, or a bare phone, must not select GRANT_EMAIL or
+    // the historical no-argument email default. Preserve only the documented
+    // legacy forms: one email plus known creation/provider/activation flags.
+    const known = new Set(['--create-if-missing', '--provider', '--activate']);
+    const used = new Set<string>();
+    let emailSeen = false;
+    for (const arg of argv) {
+      if (known.has(arg) && !used.has(arg)) {
+        used.add(arg);
+      } else if (!arg.startsWith('-') && arg.includes('@') && !emailSeen) {
+        emailSeen = true;
+      } else {
+        throw new Error('Unknown or ambiguous access-grant arguments. Use one email or --phone.');
+      }
+    }
+    return null;
+  }
+  const flags = argv.flatMap((arg, index) =>
+    arg === '--phone' || arg.startsWith('--phone=') ? [index] : [],
+  );
+  if (flags.length !== 1) throw new Error('Provide exactly one explicit --phone selector.');
+  const index = flags[0]!;
+  const argument = argv[index]!;
+  const inline = argument.startsWith('--phone=');
+  const phoneNumber = validatedPhone(inline ? argument.slice('--phone='.length) : argv[index + 1]!);
+  const remaining = argv.filter((_, at) => at !== index && (inline || at !== index + 1));
+  if (
+    remaining.length > 0 ||
+    Boolean(env.GRANT_EMAIL?.trim()) ||
+    resolveCreateIfMissingFromArgv([], env) ||
+    resolveActivateFromArgv([], env) ||
+    (env.GRANT_KIND !== undefined && env.GRANT_KIND !== 'admin')
+  ) {
+    throw new Error(
+      '--phone is admin-only and cannot be combined with email, creation, provider or activation options.',
+    );
+  }
+  return { phoneNumber };
+}
+
 // Which routine to run is taken from argv (`--provider`) or the script name, so
 // the two capabilities can never be invoked by accident from one command.
 async function cliMain(): Promise<void> {
   assertGrantNotProductionUnsafe();
   const argv = process.argv.slice(2);
+  const phone = resolvePhoneAdminGrantFromArgv(argv, process.env);
+  if (phone) {
+    const summary = await grantAdminAccessByPhone(prisma, phone);
+    console.log(JSON.stringify({ ok: true, ...summary }));
+    return;
+  }
   const email = resolveEmailFromArgv(argv, process.env);
   const createIfMissing = resolveCreateIfMissingFromArgv(argv, process.env);
   const wantsProvider = argv.includes('--provider') || process.env.GRANT_KIND === 'provider';

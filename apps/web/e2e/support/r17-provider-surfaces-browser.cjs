@@ -192,11 +192,20 @@ async function run(data) {
     await expect(
       page.getByRole('button', { name: 'Available for work', exact: true }),
     ).toBeVisible();
+    const initialProfile = await rpc('profileSnapshot');
     await page.getByTestId('provider-menu-edit-profile').click();
-    await page.getByLabel('Full Name', { exact: true }).fill('Provider Journey');
+    const fullName = page.getByLabel('Full Name', { exact: true });
+    // The edit form is available while its initial profile request is loading.
+    // This persistence case replaces the stored value, so wait for that value
+    // before fill's selection and insertion can straddle the initial seeding.
+    await expect(fullName).toHaveValue(
+      `${initialProfile.firstName} ${initialProfile.lastName}`.trim(),
+    );
+    await fullName.fill('Provider Journey');
     await page
       .getByPlaceholder('Write a short bio…', { exact: true })
       .fill('Verified provider journey profile');
+    await expect(fullName).toHaveValue('Provider Journey');
     const profileSaved = responseTo('/v1/me/profile', 'PATCH');
     const providerSaved = responseTo('/v1/me/provider/profile', 'PATCH');
     await page.getByRole('button', { name: 'Save Changes', exact: true }).click();

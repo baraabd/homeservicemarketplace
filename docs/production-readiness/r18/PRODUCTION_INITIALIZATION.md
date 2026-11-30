@@ -7,6 +7,48 @@ local rehearsal, not a hosted one. It used no shared or production database.
 
 For the current catalog, use the [audited service catalog operator and preview](../../deployment/SERVICE_CATALOG.md). The six flat categories in the table below describe the R18 rehearsal. Current production seeding skips the service catalog.
 
+## Current first-admin path for WhatsApp authentication
+
+The historical email bootstrap rehearsal below predates phone-only authentication.
+An email-only placeholder cannot sign in while WhatsApp is the selected login
+channel. Do not create a second identity or change the login policy to work around
+that mismatch.
+
+The operator can now select an **existing owner-approved WhatsApp account**:
+
+```bash
+NODE_ENV=production ALLOW_PROD_GRANT=true \
+  pnpm --filter @homeservicemarketplace/database grant:admin --phone '+COUNTRY_AND_NUMBER'
+```
+
+Replace the literal placeholder with the exact full phone number the owner has
+approved for administrator access. Run from the operator environment bound to the
+intended database; keep `ALLOW_PROD_GRANT` confined to that command. This command
+assigns privileges and is not a preview. Owner approval of the specific account
+must precede execution.
+
+The account must already have completed WhatsApp verification and be `ACTIVE`,
+enabled, undeleted and not temporarily locked. The command locks and rechecks the
+original User before assigning customer/admin roles. It cannot create an account,
+verify a contact, activate a provider, change a password or send an OTP. Missing,
+malformed, repeated or conflicting selectors fail before a database operation;
+phone mode also refuses email, create-if-missing, provider and activation options,
+including conflicting `GRANT_*` environment settings. Existing documented email
+commands remain available; always specify the intended identity explicitly.
+
+The role assignment, session revocation and `ROLE_ASSIGNED` audit commit together.
+Output masks the phone; audit records the target User and the operator CLI, not an
+invented human approver or an OTP. A repeated grant adds no duplicate audit and
+does not revoke sessions again. After a new grant, the owner signs in again using
+the normal WhatsApp OTP flow to obtain the administrator role in a fresh session.
+The command never opens or approves a provider profile.
+
+For current access-reference setup, `access:init` is a read-only preview and
+`access:init --apply` initializes missing canonical references without assigning
+users. It is distinct from the older broad seed rehearsal below. Subsequent
+administrator appointments use the reviewed AdminAccessRequest flow with a
+different authorized reviewer.
+
 ## What production needs before the first user
 
 | Item                          | Supported path                                                                                                     | Rehearsed                                                 |
