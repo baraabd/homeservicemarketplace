@@ -1027,6 +1027,80 @@ describe('ProviderApp — Sprint 7.0 new-job toast', () => {
   });
 });
 
+describe('ProviderApp — complete available request history', () => {
+  beforeEach(() => {
+    vi.mocked(toast.success).mockClear();
+  });
+
+  it.each(['en', 'ar'] as const)(
+    'loads the 21st request with retry, focus and terminal proof in %s',
+    async (lang) => {
+      localStorage.setItem('hsm.lang', lang);
+      mock.onGet('/v1/auth/me').reply(200, MOCK_ME);
+      mock.onGet('/v1/me/provider/profile').reply(200, { profile: MOCK_PROFILE });
+      const first = Array.from({ length: 20 }, (_, i) => ({
+        ...SAMPLE_AVAILABLE_REQUEST,
+        id: `paged-${i}`,
+      }));
+      let attempts = 0;
+      mock.onGet('/v1/provider/available-requests').reply(({ params }) => {
+        if (!params.cursor) return [200, { items: first, nextCursor: 'scan-20' }];
+        attempts += 1;
+        return attempts === 1
+          ? [503, {}]
+          : [200, { items: [{ ...SAMPLE_AVAILABLE_REQUEST, id: 'paged-20' }], nextCursor: null }];
+      });
+      renderProvider();
+      fireEvent.click(await screen.findByTestId('pull-up-control'));
+      await waitFor(() => expect(screen.getAllByTestId(/^job-card-paged-/)).toHaveLength(20));
+      expect(screen.getByTestId('provider-requests-count')).toHaveTextContent('20');
+      fireEvent.click(screen.getByTestId('provider-requests-load-more'));
+      await screen.findByRole('alert');
+      expect(screen.getAllByTestId(/^job-card-paged-/)).toHaveLength(20);
+      expect(screen.queryByTestId('provider-requests-end')).toBeNull();
+      const retry = screen.getByTestId('provider-requests-load-more');
+      expect(retry).toHaveTextContent(lang === 'ar' ? 'إعادة المحاولة' : 'Try again');
+      fireEvent.click(retry);
+      await waitFor(() => expect(screen.getAllByTestId(/^job-card-paged-/)).toHaveLength(21));
+      await waitFor(() => expect(screen.getByTestId('job-card-paged-20')).toHaveFocus());
+      expect(screen.getByTestId('provider-requests-end')).toHaveTextContent(
+        lang === 'ar' ? 'تم عرض كل الطلبات المتاحة' : 'All available requests shown',
+      );
+      expect(screen.queryByTestId('provider-requests-load-more')).toBeNull();
+      expect(screen.getByTestId('provider-requests-count')).toHaveTextContent('21');
+      expect(toast.success).not.toHaveBeenCalled();
+      expect(
+        mock.history.get
+          .filter((r) => r.url === '/v1/provider/available-requests')
+          .map((r) => r.params.cursor),
+      ).toEqual([undefined, 'scan-20', 'scan-20']);
+    },
+  );
+
+  it('keeps an empty scan page actionable until the server reaches the actual end', async () => {
+    mock.onGet('/v1/auth/me').reply(200, MOCK_ME);
+    mock.onGet('/v1/me/provider/profile').reply(200, { profile: MOCK_PROFILE });
+    mock
+      .onGet('/v1/provider/available-requests')
+      .reply(({ params }) =>
+        params.cursor
+          ? [200, { items: [SAMPLE_AVAILABLE_REQUEST], nextCursor: null }]
+          : [200, { items: [], nextCursor: 'scan-without-match' }],
+      );
+    renderProvider();
+    fireEvent.click(await screen.findByTestId('pull-up-control'));
+    await screen.findByText('No matching jobs in the loaded results. Load more to continue.');
+    expect(screen.queryByText('No jobs right now')).toBeNull();
+    expect(screen.queryByTestId('provider-requests-end')).toBeNull();
+    fireEvent.click(screen.getByTestId('provider-requests-load-more'));
+    await screen.findByTestId('job-card-r1');
+    expect(screen.getByTestId('provider-requests-end')).toHaveTextContent(
+      'All available requests shown',
+    );
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+});
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Sprint 7.14 — the provider notifications drawer must stay INSIDE the
 // provider app shell (430px phone frame), not escape to the full browser

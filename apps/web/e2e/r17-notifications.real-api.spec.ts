@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { io, type Socket } from 'socket.io-client';
+import { randomUUID } from 'node:crypto';
 
 import { replica, type Replica } from './api-replicas';
 import { seedLanguage } from './fixtures';
@@ -417,6 +418,138 @@ test.describe('R17-B notifications — real API, PostgreSQL, Redis and two repli
       await expect(page.getByText('No notifications yet.')).toBeVisible();
     } else {
       await expect(bell).toContainText(adminRows > 99 ? '99+' : String(adminRows));
+    }
+  });
+
+  test('all three drawers reach persisted history beyond 100 rows and retain bounded read actions', async ({
+    browser,
+  }) => {
+    const categoryId = await leafCategoryId();
+    const seeker = await registerSeeker('r17bp');
+    const provider = await workingProvider(categoryId, 'r17bp');
+    const administrator = await adminJar();
+    const adminMe = await apiAt<{ id: string }>(A.url, administrator, '/v1/auth/me');
+    expect(adminMe.status).toBe(200);
+    const prefix = `r17bp-${randomUUID().slice(0, 8)}`;
+    const actors = [
+      {
+        experience: 'seeker',
+        userId: seeker.userId,
+        jar: seeker.jar,
+        route: '/home',
+        destination: '/home/profile',
+      },
+      {
+        experience: 'provider',
+        userId: await userIdOf(provider.profileId),
+        jar: provider.jar,
+        route: '/provider/bids',
+        destination: '/provider/profile',
+      },
+      {
+        experience: 'admin',
+        userId: adminMe.body.id,
+        jar: administrator,
+        route: '/admin',
+        destination: '/admin/audit',
+      },
+    ] as const;
+    const owned: string[] = [];
+    try {
+      for (const actor of actors) {
+        const actorPrefix = `${prefix}-${actor.experience}`;
+        const ids = Array.from({ length: 105 }, (_, index) => `${actorPrefix}-${index}`);
+        owned.push(...ids);
+        // Historical pagination fixtures, not claims of business-event delivery.
+        // The preceding cases keep proving the real producers/outbox/socket path.
+        await withDb((db) =>
+          db.query(
+            `INSERT INTO "Notification" (id, "userId", type, title, body, "deepLink", "createdAt")
+           SELECT $1 || '-' || i, $2, 'SYSTEM'::"NotificationType", $3 || ' ' || i,
+             'Synthetic historical notification', $4, $5::timestamp - (i * interval '1 millisecond')
+           FROM generate_series(0,104) AS i`,
+            [
+              actorPrefix,
+              actor.userId,
+              `History ${actor.experience}`,
+              actor.destination,
+              new Date(Date.now() + 1000),
+            ],
+          ),
+        );
+        const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+        try {
+          await applySession(context, actor.jar);
+          const page = await context.newPage();
+          await seedLanguage(page, 'en');
+          const batches: string[][] = [];
+          page.on('request', (request) => {
+            if (
+              request.method() === 'POST' &&
+              new URL(request.url()).pathname === '/v1/me/notifications/read-all'
+            )
+              batches.push((request.postDataJSON() as { ids: string[] }).ids);
+          });
+          await page.goto(`${WEB_A}${actor.route}`);
+          if (actor.experience === 'seeker') await openSeekerBell(page);
+          else
+            await page
+              .getByRole('button', {
+                name: actor.experience === 'admin' ? /^Admin notifications/ : /^Open notifications/,
+              })
+              .click();
+          await expect(
+            page.getByText(`History ${actor.experience} 49`, { exact: true }),
+          ).toBeVisible();
+          await page.getByRole('button', { name: 'Load more notifications' }).click();
+          await expect(
+            page.getByText(`History ${actor.experience} 99`, { exact: true }),
+          ).toBeVisible();
+          await page.getByRole('button', { name: 'Load more notifications' }).click();
+          const oldest = page.getByText(`History ${actor.experience} 104`, { exact: true });
+          await expect(oldest).toBeVisible();
+          await expect(
+            page.getByText(`History ${actor.experience} 49`, { exact: true }),
+          ).toHaveCount(1);
+
+          if (actor.experience === 'admin') {
+            await page
+              .getByRole('listitem')
+              .filter({ has: oldest })
+              .getByRole('link', { name: 'View details' })
+              .click();
+            await expect(page).toHaveURL(`${WEB_A}/admin/audit`);
+            await expect
+              .poll(async () =>
+                Boolean(
+                  (await notificationsOf(actor.userId)).find((row) => row.id === ids[104])?.readAt,
+                ),
+              )
+              .toBe(true);
+          } else {
+            await page.getByRole('button', { name: 'Mark all read' }).click();
+            await expect
+              .poll(
+                async () =>
+                  (await notificationsOf(actor.userId)).filter(
+                    (row) => ids.includes(row.id) && row.readAt === null,
+                  ).length,
+              )
+              .toBe(0);
+            expect(batches.length).toBeGreaterThanOrEqual(2);
+            expect(batches.every((ids) => ids.length > 0 && ids.length <= 100)).toBe(true);
+            for (const id of ids) expect(batches.flat()).toContain(id);
+            // Both API replicas observe the same durable read state.
+            expect(await unreadOn(B, actor.jar, actor.experience)).toBe(
+              await unreadOn(A, actor.jar, actor.experience),
+            );
+          }
+        } finally {
+          await context.close();
+        }
+      }
+    } finally {
+      await withDb((db) => db.query('DELETE FROM "Notification" WHERE id = ANY($1)', [owned]));
     }
   });
 

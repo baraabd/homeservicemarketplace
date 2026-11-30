@@ -353,6 +353,91 @@ test.describe('R12 booking communication — two browsers, real API and PostgreS
     expect(await pressMessage(page, bookingId)).toBe(conversationId);
   });
 
+  test('both participants read beyond fifty messages and keep their place when loading history', async ({
+    page,
+    context,
+    browser,
+  }) => {
+    const categoryId = await leafCategoryId();
+    const seeker = await registerSeeker('r12pages');
+    const provider = await workingProvider(categoryId, 'r12pages');
+    const bookingId = await scheduledBooking(seeker, provider, categoryId);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await applySession(context, seeker.jar);
+    await seedLanguage(page, 'en');
+    await openBooking(page, bookingId);
+    const conversationId = await pressMessage(page, bookingId);
+
+    // Synthetic older history is arranged directly to cross the actual API's
+    // default page boundary. Every history read and subsequent send uses the UI.
+    await withDb((db) =>
+      db.query(
+        `INSERT INTO "Message" (id, "conversationId", "senderUserId", "senderRole", body, "createdAt")
+       SELECT $1 || '-history-' || n::text, $1, $2, 'SEEKER'::"ConversationParticipantRole",
+         'Earlier message ' || n::text,
+         CURRENT_TIMESTAMP - INTERVAL '1 day' + n * INTERVAL '1 second'
+       FROM generate_series(1, 55) AS n`,
+        [conversationId, seeker.userId],
+      ),
+    );
+    await openBooking(page, bookingId);
+    await pressMessage(page, bookingId);
+
+    const providerContext = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    try {
+      await applySession(providerContext, provider.jar);
+      const providerPage = await providerContext.newPage();
+      await seedLanguage(providerPage, 'en');
+      await providerPage.goto(`${BASE_URL}/provider/messages/${conversationId}`);
+
+      for (const participantPage of [page, providerPage]) {
+        await expect(participantPage.getByTestId('chat-message')).toHaveCount(50);
+        await expect(participantPage.getByText('Earlier message 1', { exact: true })).toHaveCount(
+          0,
+        );
+        const older = participantPage.getByTestId('chat-load-older');
+        await older.scrollIntoViewIfNeeded();
+        const anchor = participantPage.locator(`[data-message-id="${conversationId}-history-6"]`);
+        const before = await anchor.boundingBox();
+        expect(before).not.toBeNull();
+        const loaded = participantPage.waitForResponse((response) => {
+          const url = new URL(response.url());
+          return (
+            url.pathname.endsWith(`/${conversationId}/messages`) &&
+            url.searchParams.get('cursor') === `${conversationId}-history-6` &&
+            response.request().method() === 'GET'
+          );
+        });
+        await older.click();
+        expect((await loaded).status()).toBe(200);
+        await expect(participantPage.getByTestId('chat-message')).toHaveCount(55);
+        const after = await anchor.boundingBox();
+        expect(after).not.toBeNull();
+        expect(Math.abs(after!.y - before!.y)).toBeLessThanOrEqual(2);
+        expect(
+          await participantPage
+            .getByTestId('chat-message')
+            .evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-message-id'))),
+        ).toEqual(Array.from({ length: 55 }, (_, i) => `${conversationId}-history-${i + 1}`));
+        await expect(participantPage.getByTestId('chat-load-older')).toHaveCount(0);
+        await participantPage.getByTestId('chat-scroll').evaluate((element) => {
+          element.scrollTop = 0;
+        });
+        await expect(participantPage.getByText('Earlier message 1', { exact: true })).toBeVisible();
+      }
+
+      const reply = 'A new reply after loading older history';
+      await providerPage.getByLabel('Type a message…').fill(reply);
+      await providerPage.getByRole('button', { name: 'Send', exact: true }).click();
+      await expect(providerPage.getByTestId('chat-message')).toHaveCount(56);
+      await expect(page.getByTestId('chat-message')).toHaveCount(56, { timeout: 15_000 });
+      await expect(page.getByText(reply, { exact: true }).filter({ visible: true })).toHaveCount(1);
+      expect(await messagesIn(conversationId)).toHaveLength(56);
+    } finally {
+      await providerContext.close();
+    }
+  });
+
   test('an answer lost on the way back does not make a second conversation', async ({
     page,
     context,

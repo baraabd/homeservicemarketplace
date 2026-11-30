@@ -5,6 +5,7 @@ import type { BookingListItem } from '@homeservicemarketplace/contracts';
 
 import { useLang } from '../../i18n/LanguageContext';
 import { useBookings } from '../../hooks/seeker/useBookings';
+import { JobListPagination } from '../home/JobListPagination';
 
 // Sprint 7.12 — Completed Posts page (Seeker Profile → Completed Posts).
 //
@@ -58,8 +59,8 @@ export function CompletedPostsPage({ onBack, onOpenBooking }: CompletedPostsPage
   const { lang, dir } = useLang();
   const langKey: 'en' | 'ar' = lang === 'ar' ? 'ar' : 'en';
   // Server-side status filter — never relies on client-side filtering
-  // of a possibly-partial paginated list, so hard refresh always
-  // returns the complete set.
+  // of a possibly-partial mixed-status list. Follow its cursor to reach
+  // every completed job, including after a hard refresh.
   const bookingsQuery = useBookings({ status: 'COMPLETED' });
 
   const items = useMemo(() => bookingsQuery.data?.items ?? [], [bookingsQuery.data]);
@@ -211,6 +212,24 @@ export function CompletedPostsPage({ onBack, onOpenBooking }: CompletedPostsPage
             </motion.button>
           ))
         )}
+
+        <JobListPagination
+          kind="bookings"
+          lang={lang}
+          itemCount={items.length}
+          itemSelector='[data-testid^="completed-post-"]'
+          hasMore={Boolean(bookingsQuery.hasNextPage)}
+          loading={bookingsQuery.isFetching}
+          failed={
+            Boolean(bookingsQuery.data) && (bookingsQuery.isError || bookingsQuery.paginationError)
+          }
+          onLoad={() =>
+            void (bookingsQuery.paginationError ||
+            (bookingsQuery.isError && !bookingsQuery.isFetchNextPageError)
+              ? bookingsQuery.refetch()
+              : bookingsQuery.fetchNextPage({ cancelRefetch: false }))
+          }
+        />
 
         {/* Sentinel padding so the last card isn't flush with the bottom edge */}
         <div className="h-6" />

@@ -15,7 +15,10 @@ import { toast } from 'sonner';
 import { useLang } from '../../../i18n/LanguageContext';
 import type { ServiceRequest } from '../../../context/EcosystemContext';
 import { useProviderProfile } from '../../../hooks/provider/useProviderProfile';
-import { useAvailableRequests } from '../../../hooks/provider/useAvailableRequests';
+import {
+  flattenAvailableRequestPages,
+  useAvailableRequestPages,
+} from '../../../hooks/provider/useAvailableRequests';
 import { useSubmitBid } from '../../../hooks/provider/useMyBids';
 import { LAUNCH_CURRENCY, normalizeDigits } from '@homeservicemarketplace/contracts';
 import { bidPriceError } from '../../../../lib/money/bid-price';
@@ -726,14 +729,16 @@ export function LiveJobsScreen() {
   // Sprint 5.2 (canonical): live feed of OPEN_FOR_BIDS service
   // requests against /v1/provider/available-requests, polled every
   // 20s with refetchOnWindowFocus. The hook scopes to the provider's
-  // configured categories server-side (or to all categories if none
-  // configured) and hides every request the provider already has an
+  // approved categories server-side (empty when none are approved)
+  // and hides every request the provider already has an
   // active bid on.
-  const availableRequestsQuery = useAvailableRequests();
+  const availableRequestsQuery = useAvailableRequestPages();
   const apiRequests = useMemo(
-    () => (availableRequestsQuery.data?.items ?? []).map(mapAvailableJobToLegacy),
+    () =>
+      flattenAvailableRequestPages(availableRequestsQuery.data?.pages).map(mapAvailableJobToLegacy),
     [availableRequestsQuery.data],
   );
+  const feedError = availableRequestsQuery.isError || availableRequestsQuery.paginationError;
   // Server-side ProviderActiveGuard returns 403 when the provider's
   // status is not ACTIVE (DRAFT / PENDING_REVIEW / SUSPENDED /
   // REJECTED). Surface a "blocked" copy instead of an empty list so
@@ -777,9 +782,12 @@ export function LiveJobsScreen() {
   //      mid-poll (the effect cleanup + remount re-establishes the
   //      baseline cleanly).
   const seenRequestIdsRef = useRef<Set<string> | null>(null);
+  const latestRequests = availableRequestsQuery.data?.pages[0]?.items;
   useEffect(() => {
-    if (!availableRequestsQuery.data) return;
-    const ids = availableRequestsQuery.data.items.map((it) => it.id);
+    if (!latestRequests) return;
+    // Only the newest page can announce an arrival. Loading older requests
+    // must not tell the provider that those requests have just been created.
+    const ids = latestRequests.map((it) => it.id);
     const seen = seenRequestIdsRef.current;
     if (seen === null) {
       seenRequestIdsRef.current = new Set(ids);
@@ -790,7 +798,7 @@ export function LiveJobsScreen() {
       toast.success(lang === 'ar' ? 'طلب خدمة جديد بالقرب منك!' : 'New job nearby!');
     }
     seenRequestIdsRef.current = new Set(ids);
-  }, [availableRequestsQuery.data, lang]);
+  }, [latestRequests, lang]);
 
   // Map status pill: the provider's configured service area. With none
   // (or before the profile loads) it says so; it is not a presence claim.
@@ -817,6 +825,20 @@ export function LiveJobsScreen() {
   const activeReqs = apiRequests;
   const filteredReqs =
     filterStatus === 'all' ? activeReqs : activeReqs.filter((r) => r.status === filterStatus);
+  const firstNewIndex = useRef<number | null>(null);
+  const rowRefs = useRef(new Map<string, HTMLDivElement>());
+  useEffect(() => {
+    const index = firstNewIndex.current;
+    if (index === null || availableRequestsQuery.isFetchingNextPage) return;
+    firstNewIndex.current = null;
+    const next = filteredReqs[index];
+    if (next) rowRefs.current.get(next.id)?.focus();
+  }, [filteredReqs, availableRequestsQuery.isFetchingNextPage]);
+  const loadMore = () => {
+    if (!availableRequestsQuery.hasNextPage || availableRequestsQuery.isFetching) return;
+    firstNewIndex.current = filteredReqs.length;
+    void availableRequestsQuery.fetchNextPage({ cancelRefetch: false });
+  };
 
   // Only requests with real coordinates render as map pins. Rows with
   // null lat/lng still appear in the bottom-sheet list — they're valid
@@ -930,6 +952,16 @@ export function LiveJobsScreen() {
     km: lang === 'ar' ? 'كم' : 'km',
     nearby: lang === 'ar' ? 'طلبات قريبة منك' : 'Nearby requests',
     noJobs: lang === 'ar' ? 'لا توجد وظائف حالياً' : 'No jobs right now',
+    noLoadedMatches:
+      lang === 'ar'
+        ? 'لا توجد طلبات مطابقة ضمن النتائج المحمّلة. اعرض المزيد للمتابعة.'
+        : 'No matching jobs in the loaded results. Load more to continue.',
+    loadMore: lang === 'ar' ? 'عرض المزيد' : 'Load more',
+    loadingMore: lang === 'ar' ? 'جارٍ تحميل المزيد من الطلبات…' : 'Loading more requests…',
+    retry: lang === 'ar' ? 'إعادة المحاولة' : 'Try again',
+    allShown: lang === 'ar' ? 'تم عرض كل الطلبات المتاحة' : 'All available requests shown',
+    showing: (n: number) =>
+      lang === 'ar' ? `عدد الطلبات المحمّلة: ${n}` : `Showing ${n} loaded requests`,
     loading: lang === 'ar' ? 'جارٍ التحميل…' : 'Loading nearby jobs…',
     blocked:
       lang === 'ar'
@@ -1119,6 +1151,7 @@ export function LiveJobsScreen() {
                   the sheet contents whenever the filter wasn't 'all'.
                 */}
                 {filteredReqs.length}
+                {availableRequestsQuery.hasNextPage ? '+' : ''}
               </span>
             </div>
           </motion.button>
@@ -1147,7 +1180,11 @@ export function LiveJobsScreen() {
                   className="text-slate-900 dark:text-white"
                   style={{ fontSize: '16px', fontWeight: 800 }}
                 >
-                  {L.nearby} · <span className="text-blue-600">{activeReqs.length}</span>
+                  {L.nearby} ·{' '}
+                  <span className="text-blue-600">
+                    {activeReqs.length}
+                    {availableRequestsQuery.hasNextPage ? '+' : ''}
+                  </span>
                 </p>
                 <div className="flex gap-1">
                   {(['all', 'pending', 'bidding'] as const).map((f) => (
@@ -1184,15 +1221,21 @@ export function LiveJobsScreen() {
                       ? L.blocked
                       : availableRequestsQuery.isPending
                         ? L.loading
-                        : availableRequestsQuery.isError
+                        : feedError
                           ? L.failed
-                          : L.noJobs}
+                          : availableRequestsQuery.hasNextPage
+                            ? L.noLoadedMatches
+                            : L.noJobs}
                   </p>
                 </div>
               ) : (
                 filteredReqs.map((req) => (
                   <motion.div
                     key={req.id}
+                    ref={(node) => {
+                      if (node) rowRefs.current.set(req.id, node);
+                      else rowRefs.current.delete(req.id);
+                    }}
                     whileTap={{ scale: 0.98 }}
                     role="button"
                     tabIndex={0}
@@ -1308,6 +1351,46 @@ export function LiveJobsScreen() {
                   </motion.div>
                 ))
               )}
+              {feedError && filteredReqs.length > 0 && (
+                <p role="alert" className="mt-3 text-sm text-rose-700 dark:text-rose-300">
+                  {isBlockedByStatus ? L.blocked : L.failed}
+                </p>
+              )}
+              {!isBlockedByStatus && (availableRequestsQuery.hasNextPage || feedError) ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (
+                      availableRequestsQuery.paginationError ||
+                      (availableRequestsQuery.isError &&
+                        !availableRequestsQuery.isFetchNextPageError)
+                    )
+                      void availableRequestsQuery.refetch();
+                    else if (availableRequestsQuery.hasNextPage) loadMore();
+                    else void availableRequestsQuery.refetch();
+                  }}
+                  disabled={availableRequestsQuery.isFetching}
+                  aria-busy={availableRequestsQuery.isFetching}
+                  data-testid="provider-requests-load-more"
+                  className="mt-3 min-h-11 w-full rounded-xl border border-slate-400 bg-white px-4 py-3 text-sm font-semibold text-slate-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 disabled:opacity-60 dark:border-slate-500 dark:bg-slate-800 dark:text-slate-100"
+                >
+                  {availableRequestsQuery.isFetchingNextPage
+                    ? L.loadingMore
+                    : feedError
+                      ? L.retry
+                      : L.loadMore}
+                </button>
+              ) : !feedError && !availableRequestsQuery.isPending && activeReqs.length > 0 ? (
+                <p
+                  data-testid="provider-requests-end"
+                  className="mt-3 text-center text-sm text-slate-600 dark:text-slate-300"
+                >
+                  {L.allShown}
+                </p>
+              ) : null}
+              <p className="sr-only" aria-live="polite" data-testid="provider-requests-count">
+                {L.showing(activeReqs.length)}
+              </p>
             </div>
           </motion.div>
         )}

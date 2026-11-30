@@ -9,6 +9,7 @@
 // move.
 
 import { motion } from 'motion/react';
+import { useNavigate } from 'react-router';
 import { useLang } from '../../../i18n/LanguageContext';
 import {
   useMarkAllProviderNotificationsRead,
@@ -18,6 +19,9 @@ import {
 } from '../../../hooks/provider/useProviderNotifications';
 import { formatRelativeTime } from '../../../../lib/provider/available-jobs-adapter';
 import { X, Bell } from 'lucide-react';
+import { flattenNotificationPages } from '../../../../lib/notification-pages';
+import { NotificationPagination } from '../../notifications/NotificationPagination';
+import { notificationDestination } from '../../notifications/notification-destination';
 
 // ─── Notifications bell button (Sprint 5.5) ──────────────────────────────────
 // Reads the unread count from /v1/me/notifications/unread-count?
@@ -69,11 +73,12 @@ export function ProviderNotificationsBellButton({ onOpen }: { onOpen: () => void
 // passes ?experience=provider so the seeker badge stays untouched.
 export function ProviderNotificationsDrawer({ onClose }: { onClose: () => void }) {
   const { lang } = useLang();
+  const navigate = useNavigate();
   const listQuery = useProviderNotifications();
   const markRead = useMarkProviderNotificationRead();
   const markAllRead = useMarkAllProviderNotificationsRead();
 
-  const items = listQuery.data?.items ?? [];
+  const items = flattenNotificationPages(listQuery.data?.pages);
 
   const L = {
     title: lang === 'ar' ? 'الإشعارات' : 'Notifications',
@@ -81,6 +86,10 @@ export function ProviderNotificationsDrawer({ onClose }: { onClose: () => void }
     empty: lang === 'ar' ? 'لا توجد إشعارات بعد.' : 'No notifications yet.',
     loading: lang === 'ar' ? 'جارٍ التحميل…' : 'Loading…',
     failed: lang === 'ar' ? 'تعذّر تحميل الإشعارات.' : 'Could not load notifications.',
+    readFailed:
+      lang === 'ar'
+        ? 'تعذّر تحديث حالة القراءة. أعد المحاولة.'
+        : 'Could not update read status. Try again.',
   };
 
   const empty = items.length === 0;
@@ -131,7 +140,7 @@ export function ProviderNotificationsDrawer({ onClose }: { onClose: () => void }
             <button
               type="button"
               onClick={onClose}
-              aria-label="Close"
+              aria-label={lang === 'ar' ? 'إغلاق' : 'Close'}
               className="w-8 h-8 rounded-xl bg-slate-100 dark:bg-slate-700 flex items-center justify-center"
             >
               <X size={14} className="text-slate-500" />
@@ -139,6 +148,11 @@ export function ProviderNotificationsDrawer({ onClose }: { onClose: () => void }
           </div>
         </div>
         <div className="flex-1 overflow-y-auto" style={{ scrollbarWidth: 'none' }}>
+          {markRead.isError || markAllRead.isError ? (
+            <p role="alert" className="px-5 py-3 text-sm text-rose-700 dark:text-rose-300">
+              {L.readFailed}
+            </p>
+          ) : null}
           {empty ? (
             <div className="flex flex-col items-center justify-center py-16 gap-3">
               <div className="w-14 h-14 rounded-2xl bg-slate-100 dark:bg-slate-700 flex items-center justify-center">
@@ -151,12 +165,17 @@ export function ProviderNotificationsDrawer({ onClose }: { onClose: () => void }
           ) : (
             items.map((n) => {
               const isRead = n.readAt !== null;
+              const destination = notificationDestination(n, 'provider');
               return (
                 <button
                   type="button"
                   key={n.id}
                   onClick={() => {
                     if (!isRead) markRead.mutate(n.id);
+                    if (destination) {
+                      onClose();
+                      navigate(destination);
+                    }
                   }}
                   className={`w-full text-start px-5 py-4 border-b border-slate-50 dark:border-slate-700/50 active:bg-slate-50 dark:active:bg-slate-700/30 transition-colors ${
                     isRead ? '' : 'bg-blue-50/50 dark:bg-blue-900/10'
@@ -192,6 +211,22 @@ export function ProviderNotificationsDrawer({ onClose }: { onClose: () => void }
               );
             })
           )}
+          <NotificationPagination
+            lang={lang}
+            count={items.length}
+            hasMore={listQuery.hasNextPage}
+            loading={listQuery.isFetching}
+            failed={listQuery.isError || listQuery.paginationError}
+            onLoadMore={() => {
+              if (listQuery.isFetching) return;
+              if (
+                listQuery.paginationError ||
+                (listQuery.isError && !listQuery.isFetchNextPageError)
+              )
+                void listQuery.refetch();
+              else void listQuery.fetchNextPage({ cancelRefetch: false });
+            }}
+          />
         </div>
       </motion.div>
     </>

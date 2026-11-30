@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import MockAdapter from 'axios-mock-adapter';
 
@@ -210,6 +210,71 @@ describe('AdminDashboard — User Control (Sprint 6.1)', () => {
     const suspendBtn = await screen.findByRole('button', { name: /^Suspend|^تعليق/i });
     expect(suspendBtn).toBeDisabled();
     expect(screen.getByText(/cannot disable your own account|لا يمكنك تعطيل/i)).toBeInTheDocument();
+  });
+
+  it('keeps an enabled pending account verifiable instead of offering admin activation', async () => {
+    const pending = {
+      ...ADA,
+      email: null,
+      phoneNumber: '+12025550124',
+      emailVerifiedAt: null,
+      phoneVerifiedAt: null,
+      status: 'PENDING_VERIFICATION',
+    };
+    mock.onGet('/v1/auth/me').reply(200, ADMIN_ME);
+    mock.onGet('/v1/admin/roles').reply(200, ROLES);
+    mock.onGet('/v1/admin/users').reply(200, { items: [pending], nextCursor: null });
+    mock.onGet('/v1/admin/users/u-1').reply(200, pending);
+
+    renderAdmin();
+    openUsersTab();
+    fireEvent.click((await screen.findByText('Ada Lovelace')).closest('tr')!);
+
+    const dialog = within(await screen.findByRole('dialog'));
+    await dialog.findByRole('button', { name: /^Suspend|^تعليق/i });
+    expect(dialog.queryByRole('button', { name: /^Activate|^تفعيل/i })).not.toBeInTheDocument();
+    expect(
+      dialog.getByText(
+        /Contact verification is still required|لا يزال توثيق بيانات التواصل مطلوبًا/,
+      ),
+    ).toBeInTheDocument();
+    expect(mock.history.patch).toHaveLength(0);
+  });
+
+  it('shows verification is still required after restoring an unverified suspended user', async () => {
+    let user = {
+      ...ADA,
+      email: null,
+      phoneNumber: '+12025550124',
+      emailVerifiedAt: null,
+      phoneVerifiedAt: null,
+      status: 'SUSPENDED',
+      isActive: false,
+    };
+    mock.onGet('/v1/auth/me').reply(200, ADMIN_ME);
+    mock.onGet('/v1/admin/roles').reply(200, ROLES);
+    mock.onGet('/v1/admin/users').reply(() => [200, { items: [user], nextCursor: null }]);
+    mock.onGet('/v1/admin/users/u-1').reply(() => [200, user]);
+    mock.onPatch('/v1/admin/users/u-1/status').reply((config) => {
+      expect(JSON.parse(config.data as string)).toEqual({ status: 'ACTIVE' });
+      user = { ...user, status: 'PENDING_VERIFICATION', isActive: true };
+      return [200, { user }];
+    });
+
+    renderAdmin();
+    openUsersTab();
+    fireEvent.click((await screen.findByText('Ada Lovelace')).closest('tr')!);
+    const dialog = within(await screen.findByRole('dialog'));
+    fireEvent.click(await dialog.findByRole('button', { name: /^Activate|^تفعيل/i }));
+
+    await dialog.findByRole('button', { name: /^Suspend|^تعليق/i });
+    expect(dialog.queryByRole('button', { name: /^Activate|^تفعيل/i })).not.toBeInTheDocument();
+    expect(
+      dialog.getByText(
+        /Contact verification is still required|لا يزال توثيق بيانات التواصل مطلوبًا/,
+      ),
+    ).toBeInTheDocument();
+    expect(mock.history.patch).toHaveLength(1);
   });
 
   it('list response never carries passwordHash / mfaSecret', async () => {

@@ -342,6 +342,9 @@ function UserDetailDrawer({
     close: isAr ? 'إغلاق' : 'Close',
     suspend: isAr ? 'تعليق' : 'Suspend',
     activate: isAr ? 'تفعيل' : 'Activate',
+    verificationRequired: isAr
+      ? 'لا يزال توثيق بيانات التواصل مطلوبًا. إعادة تفعيل الوصول لا توثّق البريد الإلكتروني أو رقم واتساب.'
+      : 'Contact verification is still required. Restoring access does not verify an email address or WhatsApp number.',
     selfWarning: isAr ? 'لا يمكنك تعطيل حسابك الخاص.' : 'You cannot disable your own account.',
     loading: isAr ? 'جارٍ التحميل…' : 'Loading…',
     error: isAr ? 'تعذّر تحميل التفاصيل.' : 'Could not load user details.',
@@ -466,12 +469,18 @@ function UserDetailDrawer({
                 {isAr ? 'عرض ملف المهني المرتبط' : 'Find linked provider profile'}
               </Link>
               <div className="mt-2 flex flex-col gap-2">
+                {!user.emailVerifiedAt && !user.phoneVerifiedAt ? (
+                  <p className="text-slate-600 dark:text-slate-300 text-sm" role="status">
+                    {L.verificationRequired}
+                  </p>
+                ) : null}
                 {isSelf ? (
                   <p className="text-amber-600 text-sm" role="status">
                     {L.selfWarning}
                   </p>
                 ) : null}
-                {user.status === 'ACTIVE' ? (
+                {user.isActive &&
+                (user.status === 'ACTIVE' || user.status === 'PENDING_VERIFICATION') ? (
                   <button
                     type="button"
                     disabled={isSelf || setStatus.isPending}

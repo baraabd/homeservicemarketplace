@@ -48,15 +48,20 @@ export type { AccessReferenceInitSummary } from './access-reference-init';
 export {
   grantAdminAccess,
   grantAdminWithTx,
+  grantAdminAccessByPhone,
+  grantAdminByPhoneWithTx,
   grantProviderAccess,
   grantProviderWithTx,
   assertGrantNotProductionUnsafe,
+  resolvePhoneAdminGrantFromArgv,
 } from './admin-access-grant';
 export type {
   GrantInput,
   ProviderGrantInput,
   GrantSummaryBase,
   AdminGrantSummary,
+  PhoneAdminGrantInput,
+  PhoneAdminGrantSummary,
   ProviderGrantSummary,
 } from './admin-access-grant';
 

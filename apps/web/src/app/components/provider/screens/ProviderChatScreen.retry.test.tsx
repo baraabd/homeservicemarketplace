@@ -45,7 +45,7 @@ function renderThread() {
       <LanguageProvider>
         <MemoryRouter initialEntries={['/provider/messages/conv-9']}>
           <Routes>
-            <Route path="/provider/messages/:threadId" element={<ProviderChatScreen />} />
+            <Route path="/provider/messages/:threadId?" element={<ProviderChatScreen />} />
           </Routes>
         </MemoryRouter>
       </LanguageProvider>
@@ -59,6 +59,16 @@ const posted = () =>
     .map((r) => JSON.parse(r.data as string) as { body: string; idempotencyKey: string });
 
 describe('ProviderChatScreen — send recovery (R12)', () => {
+  it('returns from a direct thread link to the list without selecting the same conversation again', async () => {
+    mock.onGet(ROUTE).reply(200, { items: [], nextCursor: null });
+    renderThread();
+    await screen.findByText('Start the conversation by sending the first message.');
+    await screen.findByText('RF');
+    fireEvent.click(screen.getByRole('button', { name: 'Back to conversations' }));
+    await waitFor(() => expect(screen.queryByLabelText('Type a message…')).toBeNull());
+    expect(screen.getByText('Pick a conversation to open it.')).toBeInTheDocument();
+  });
+
   it('sending the failed draft again reuses its key; the next message gets a new one', async () => {
     const stored: Array<{ id: string; body: string; key: string }> = [];
     let loseReply = true;

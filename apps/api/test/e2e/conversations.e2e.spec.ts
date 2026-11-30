@@ -168,7 +168,24 @@ describe('ConversationsController (e2e)', () => {
       const res = await request(app.getHttpServer()).get('/v1/me/conversations');
       expect(res.status).toBe(200);
       expect(res.body).toEqual({ items: [], nextCursor: null });
-      expect(conversationsService.list).toHaveBeenCalledWith('user-1', 'SEEKER');
+      expect(conversationsService.list).toHaveBeenCalledWith('user-1', 'SEEKER', {});
+    });
+
+    it('validates and forwards a bounded conversation cursor page', async () => {
+      conversationsService.list.mockResolvedValue({ items: [], nextCursor: null });
+      const res = await request(app.getHttpServer()).get(
+        '/v1/me/conversations?limit=25&cursor=conv-anchor',
+      );
+      expect(res.status).toBe(200);
+      expect(conversationsService.list).toHaveBeenCalledWith('user-1', 'SEEKER', {
+        limit: 25,
+        cursor: 'conv-anchor',
+      });
+      for (const query of ['limit=0', 'limit=101', 'limit=abc', 'cursor=', 'userId=other']) {
+        expect(
+          (await request(app.getHttpServer()).get(`/v1/me/conversations?${query}`)).status,
+        ).toBe(400);
+      }
     });
   });
 

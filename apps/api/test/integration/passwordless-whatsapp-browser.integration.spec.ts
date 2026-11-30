@@ -117,6 +117,7 @@ const enabled = process.env.RUN_WHATSAPP_BROWSER === '1';
           if (!Object.values(phones).includes(destination))
             throw new Error('Unexpected recipient outside synthetic browser fixtures');
           sent.set(destination, [...(sent.get(destination) ?? []), code]);
+          return { provider: 'greenapi', messageId: `synthetic-browser-${sent.size}` };
         },
       },
     });

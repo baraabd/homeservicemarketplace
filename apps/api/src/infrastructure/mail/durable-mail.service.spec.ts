@@ -35,7 +35,9 @@ function harness() {
         MAIL_DISPATCH_LEASE_MS: 90_000,
       })[k],
   } as unknown as AppConfigService;
-  const whatsapp = { sendCode: jest.fn().mockResolvedValue(undefined) };
+  const whatsapp = {
+    sendCode: jest.fn().mockResolvedValue({ provider: 'greenapi', messageId: 'synthetic-receipt' }),
+  };
   const svc = new DurableMailService(
     transport,
     cipher,
@@ -75,6 +77,39 @@ function harness() {
 }
 
 describe('DurableMailService.process', () => {
+  it('records the provider receipt without claiming delivery or exposing the recipient and OTP', async () => {
+    const h = harness();
+    const log = jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+    const key = 'auth.registration_otp:receipt';
+    const row = h.row({
+      messageKey: key,
+      template: 'auth.registration_otp',
+      envelope: h.cipher.seal(key, {
+        to: '+966500000001',
+        vars: { code: '012345', minutes: 5 },
+        channel: 'whatsapp',
+      }),
+    });
+    try {
+      await h.svc.process(row, WORKER);
+      expect(log).toHaveBeenCalledWith({
+        msg: 'mail.delivery.accepted',
+        deliveryId: row.id,
+        template: row.template,
+        attempts: 1,
+        channel: 'whatsapp',
+        provider: 'greenapi',
+        providerMessageId: 'synthetic-receipt',
+        deliveryConfirmed: false,
+      });
+      const output = JSON.stringify(log.mock.calls);
+      expect(output).not.toContain('+966500000001');
+      expect(output).not.toContain('012345');
+    } finally {
+      log.mockRestore();
+    }
+  });
+
   it('keeps the sealed WhatsApp channel across retries and never routes it to SMTP', async () => {
     const h = harness();
     const key = 'auth.registration_otp:whatsapp';
@@ -392,15 +427,17 @@ describe('DurableMailService.enqueue throttle', () => {
   });
 
   it.each([
-    { recent: 5, permitted: true },
-    { recent: 6, permitted: false },
+    { template: 'auth.login_otp' as const, recent: 5, permitted: true },
+    { template: 'auth.login_otp' as const, recent: 6, permitted: false },
+    { template: 'auth.registration_otp' as const, recent: 5, permitted: true },
+    { template: 'auth.registration_otp' as const, recent: 6, permitted: false },
   ])(
-    'bounds passwordless WhatsApp login delivery when $recent were already queued',
-    async ({ recent, permitted }) => {
+    'bounds WhatsApp $template delivery when $recent sign-in messages were already queued',
+    async ({ template, recent, permitted }) => {
       const h = withCounts(recent);
       const ticket = await h.svc.enqueue(
         {
-          template: 'auth.login_otp',
+          template,
           channel: 'whatsapp',
           to: '+966501234567',
           vars: { code: '123456', minutes: 5 },
@@ -410,7 +447,7 @@ describe('DurableMailService.enqueue throttle', () => {
       );
       expect(h.repo.countRecent).toHaveBeenCalledWith(
         expect.any(String),
-        'auth.login_otp',
+        ['auth.login_otp', 'auth.registration_otp'],
         expect.any(Date),
         tx,
       );

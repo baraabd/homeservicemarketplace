@@ -25,12 +25,18 @@ import { AdminAuditService } from '../admin-audit.service';
 
 const DEFAULT_PAGE_SIZE = 50;
 
+function restoredAccountStatus(
+  user: Pick<User, 'emailVerifiedAt' | 'phoneVerifiedAt'>,
+): AccountStatus {
+  return user.emailVerifiedAt || user.phoneVerifiedAt ? 'ACTIVE' : 'PENDING_VERIFICATION';
+}
+
 // Sprint 6.1 — admin user control. List / search / suspend / restore.
 // Soft-delete is intentionally NOT exposed here (admin should not be
 // able to nuke a user account from the UI; that path is reserved for
 // the user themselves via the deactivate-my-account flow). Suspending
-// blocks login (isActive=false + status=SUSPENDED); restoring puts
-// the account back to ACTIVE.
+// blocks login (isActive=false + status=SUSPENDED); restoring enables access
+// while preserving any outstanding contact verification requirement.
 @Injectable()
 export class AdminUsersService {
   constructor(
@@ -107,22 +113,31 @@ export class AdminUsersService {
     targetUserId: string,
     body: UpdateUserStatusRequest,
   ): Promise<AdminUserMutationResponse> {
-    const nextStatus = body.status as AccountStatus;
-    if (adminUserId === targetUserId && nextStatus !== 'ACTIVE') {
+    const requestedStatus = body.status as AccountStatus;
+    if (adminUserId === targetUserId && requestedStatus !== 'ACTIVE') {
       throw new AppError('VALIDATION_ERROR', 'Admins cannot disable their own account.', 400);
     }
-    const isActive = nextStatus === 'ACTIVE';
+    const isActive = requestedStatus === 'ACTIVE';
     const updated = await this.tx.run(async (tx) => {
-      if (!isActive) await this.lockAdminFloor(tx);
+      // A legacy ACTIVE account without contact proof may become pending on
+      // restoration, so every status change takes the same floor → row locks.
+      await this.lockAdminFloor(tx);
       await this.lockUser(targetUserId, tx);
       const existing = await this.users.findById(targetUserId, tx);
       if (!existing) throw new AppError('NOT_FOUND', 'User not found.', 404);
-      if (!isActive) await this.assertNotLastActiveAdmin(targetUserId, tx);
+      // Restoring account access cannot prove possession of a contact. Leaving
+      // an unverified phone account ACTIVE also prevents expired registration
+      // recovery, which deliberately accepts PENDING_VERIFICATION accounts only.
+      const nextStatus = isActive ? restoredAccountStatus(existing) : requestedStatus;
+      if (adminUserId === targetUserId && nextStatus !== 'ACTIVE') {
+        throw new AppError('VALIDATION_ERROR', 'Admins cannot disable their own account.', 400);
+      }
+      if (nextStatus !== 'ACTIVE') await this.assertNotLastActiveAdmin(targetUserId, tx);
       // Idempotent: if the target already has the requested status,
       // skip the write but still emit an audit row so the operator's
       // intent is captured. This stops an accidental double-click
       // from creating two state-flip rows for one action.
-      if (existing.status !== nextStatus) {
+      if (existing.status !== nextStatus || existing.isActive !== isActive) {
         await this.users.update(targetUserId, { isActive }, tx);
         await tx?.user.update({
           where: { id: targetUserId, deletedAt: null },
@@ -139,19 +154,18 @@ export class AdminUsersService {
       // state (SUSPENDED / LOCKED), including a re-suspend, so stale
       // sessions from a prior partial state are cleaned up too.
       let revokedSessionCount: number | undefined;
-      if (nextStatus === 'SUSPENDED' || nextStatus === 'LOCKED') {
+      if (nextStatus !== 'ACTIVE') {
         const { count } = await this.sessions.revokeAllForUser(targetUserId, tx);
         revokedSessionCount = count;
       }
       // Reuse the existing audit types so dashboards / queries that
       // group by event type don't have to learn a new one. We pick
-      // RESTORED when flipping to ACTIVE and SUSPENDED otherwise; the
+      // RESTORED when enabling access and SUSPENDED otherwise; the
       // metadata.targetStatus carries the precise new status for the
       // less common LOCKED case.
-      const auditType: AuditEventType =
-        nextStatus === 'ACTIVE'
-          ? ('ADMIN_USER_RESTORED' as AuditEventType)
-          : ('ADMIN_USER_SUSPENDED' as AuditEventType);
+      const auditType: AuditEventType = isActive
+        ? ('ADMIN_USER_RESTORED' as AuditEventType)
+        : ('ADMIN_USER_SUSPENDED' as AuditEventType);
       await this.audit.record(
         {
           adminUserId,
@@ -177,7 +191,7 @@ export class AdminUsersService {
     // already-issued access token survives the suspension anywhere.
     // What still needs doing is evicting sockets that completed their
     // handshake before this ran.
-    if (nextStatus !== 'ACTIVE') {
+    if (updated.status !== 'ACTIVE') {
       this.securityEvents.emitAllSessionsRevoked({
         userId: targetUserId,
         reason: 'account-suspended',
@@ -231,31 +245,44 @@ export class AdminUsersService {
 
   async restore(adminUserId: string, targetUserId: string): Promise<AdminUserMutationResponse> {
     const updated = await this.tx.run(async (tx) => {
+      await this.lockAdminFloor(tx);
       await this.lockUser(targetUserId, tx);
       const existing = await this.users.findById(targetUserId, tx);
       if (!existing) throw new AppError('NOT_FOUND', 'User not found.', 404);
+      const nextStatus = restoredAccountStatus(existing);
+      if (adminUserId === targetUserId && nextStatus !== 'ACTIVE') {
+        throw new AppError('VALIDATION_ERROR', 'Admins cannot disable their own account.', 400);
+      }
+      if (nextStatus !== 'ACTIVE') await this.assertNotLastActiveAdmin(targetUserId, tx);
       const next = await this.users.update(targetUserId, { isActive: true }, tx);
       await tx?.user.update({
         where: { id: targetUserId, deletedAt: null },
-        data: { status: 'ACTIVE' as AccountStatus },
+        data: { status: nextStatus },
       });
+      if (nextStatus !== 'ACTIVE') await this.sessions.revokeAllForUser(targetUserId, tx);
       await this.audit.record(
         {
           adminUserId,
           type: 'ADMIN_USER_RESTORED' as AuditEventType,
           metadata: {
             targetUserId,
+            targetStatus: nextStatus,
             previousStatus: existing.status,
             previousIsActive: existing.isActive,
           },
         },
         tx,
       );
-      return { ...next, status: 'ACTIVE' as AccountStatus };
+      return { ...next, status: nextStatus };
     });
-    // Restore does NOT resurrect sessions: they were revoked when the account
-    // was suspended and stay revoked. The user signs in again, which is the
-    // correct outcome — nothing to publish here.
+    // Restore never resurrects sessions. An unverified account must complete
+    // verification before signing in, including on already-connected sockets.
+    if (updated.status !== 'ACTIVE') {
+      this.securityEvents.emitAllSessionsRevoked({
+        userId: targetUserId,
+        reason: 'account-suspended',
+      });
+    }
     return { user: await this.toSummary(updated) };
   }
 
@@ -273,7 +300,8 @@ export class AdminUsersService {
    * standing runs one at a time across the platform, so two admins suspending
    * each other cannot both see the other as the remaining admin. Taken before
    * the target row lock on every such path, so the lock order is always the
-   * same. Restores do not take it: they never reduce the admin set.
+   * same. A restore can correct a legacy unverified ACTIVE account to pending,
+   * so it takes the lock too and checks the floor for a non-ACTIVE result.
    */
   private async lockAdminFloor(tx: PrismaTx): Promise<void> {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('admin_users:active_admin_floor'))`;

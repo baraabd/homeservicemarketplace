@@ -96,7 +96,7 @@ import { JobWizardModal } from './JobWizardModal';
 //   • Legacy hardcoded "Mar 15, 2026" / "10:00 AM" strings never appear
 // ─────────────────────────────────────────────────────────────────────────────
 
-function renderWizard(opts?: { categoryId?: string | null }) {
+function renderWizard(opts?: { categoryId?: string | null; service?: string }) {
   const qc = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
@@ -104,8 +104,8 @@ function renderWizard(opts?: { categoryId?: string | null }) {
     <QueryClientProvider client={qc}>
       <LanguageProvider>
         <JobWizardModal
-          service="Plumbing"
-          categoryId={opts?.categoryId ?? null}
+          service={opts?.service ?? 'Plumbing'}
+          categoryId={opts?.categoryId === undefined ? 'cat-plumbing' : opts.categoryId}
           isOpen
           onClose={() => {}}
         />
@@ -129,12 +129,35 @@ const DEFAULT_ADDRESS = {
 };
 
 const COMPOSED_DEFAULT = '123 King Fahd Rd, Riyadh, Saudi Arabia';
+const CATALOG = [
+  {
+    id: 'cat-plumbing',
+    slug: 'plumbing',
+    labelEn: 'Plumbing',
+    labelAr: 'سباكة',
+    icon: 'wrench',
+    sortOrder: 1,
+    parentId: null,
+    isLeaf: true,
+  },
+  {
+    id: 'cat-heading',
+    slug: 'home-services',
+    labelEn: 'Home services',
+    labelAr: 'خدمات المنزل',
+    icon: 'home',
+    sortOrder: 0,
+    parentId: null,
+    isLeaf: false,
+  },
+];
 
 let mock: MockAdapter;
 let originalGeolocation: Geolocation | undefined;
 
 beforeEach(() => {
   mock = new MockAdapter(api);
+  mock.onGet('/v1/services').reply(200, { items: CATALOG });
   // Capture the env's pre-test geolocation so each test can install its
   // own mock and we restore cleanly afterwards. jsdom ships with no
   // geolocation by default, hence the optional type.
@@ -171,6 +194,84 @@ async function awaitDefaultAddressFilled() {
 }
 
 // ── ASAP path ────────────────────────────────────────────────────────────────
+
+describe('JobWizardModal — generic and search entry', () => {
+  for (const service of ['General', 'Fix the kitchen tap']) {
+    it(`requires an explicit leaf service for ${service} and publishes it for provider matching`, async () => {
+      mock.onGet('/v1/me/addresses').reply(200, { items: [DEFAULT_ADDRESS] });
+      let postedBody: Record<string, unknown> | undefined;
+      mock.onPost('/v1/me/requests').reply((config) => {
+        postedBody = JSON.parse(config.data as string) as Record<string, unknown>;
+        return [201, { id: 'req-matched', status: 'OPEN_FOR_BIDS' }];
+      });
+      renderWizard({ categoryId: null, service });
+      const picker = await screen.findByRole('combobox', { name: 'Choose a service' });
+      await screen.findByRole('option', { name: 'Plumbing' });
+      expect(picker).toHaveValue('');
+      expect(screen.queryByRole('option', { name: 'Home services' })).toBeNull();
+      expect(screen.getByRole('button', { name: /next step/i })).toBeDisabled();
+      fireEvent.click(screen.getByRole('button', { name: /next step/i }));
+      expect(postedBody).toBeUndefined();
+      expect(screen.queryByRole('button', { name: /confirm job/i })).toBeNull();
+
+      fireEvent.change(picker, { target: { value: 'cat-plumbing' } });
+      await advanceToStep2();
+      await awaitDefaultAddressFilled();
+      fireEvent.click(screen.getByRole('button', { name: /confirm job/i }));
+      await screen.findByRole('heading', { name: /job posted/i });
+      expect(postedBody).toMatchObject({
+        categoryId: 'cat-plumbing',
+        customServiceText: null,
+        description: service === 'General' ? null : service,
+      });
+      expect(screen.getByText('Posted & live')).toBeInTheDocument();
+      expect(screen.queryByText('Saved · not shown to providers yet')).toBeNull();
+    });
+  }
+
+  it('does not guess a category when the catalog is empty', async () => {
+    mock.onGet('/v1/me/addresses').reply(200, { items: [] });
+    mock.onGet('/v1/services').reply(200, { items: [] });
+    renderWizard({ categoryId: null, service: 'General' });
+    await screen.findByText(
+      'No services are available for posting right now. Please try again later.',
+    );
+    expect(screen.getByRole('button', { name: /next step/i })).toBeDisabled();
+    expect(mock.history.post).toHaveLength(0);
+  });
+
+  it('recovers a failed catalog load without sending an uncategorized request', async () => {
+    mock.onGet('/v1/me/addresses').reply(200, { items: [] });
+    mock.onGet('/v1/services').reply(503, {});
+    renderWizard({ categoryId: null, service: 'General' });
+    await screen.findByRole('alert');
+    expect(screen.getByRole('button', { name: /next step/i })).toBeDisabled();
+    mock.onGet('/v1/services').reply(200, { items: CATALOG });
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    const picker = screen.getByRole('combobox', { name: 'Choose a service' });
+    await waitFor(() => expect(picker).not.toBeDisabled());
+    fireEvent.change(picker, { target: { value: 'cat-plumbing' } });
+    expect(screen.getByRole('button', { name: /next step/i })).not.toBeDisabled();
+    expect(mock.history.post).toHaveLength(0);
+  });
+
+  it('serves Arabic category labels without changing the selected service identity', async () => {
+    localStorage.setItem('hsm.lang', 'ar');
+    mock.onGet('/v1/me/addresses').reply(200, { items: [] });
+    renderWizard({ categoryId: null, service: 'General' });
+    const picker = await screen.findByRole('combobox', { name: 'اختر نوع الخدمة' });
+    await screen.findByRole('option', { name: 'سباكة' });
+    fireEvent.change(picker, { target: { value: 'cat-plumbing' } });
+    expect(picker).toHaveValue('cat-plumbing');
+  });
+
+  it('keeps the provided catalogue selection without asking the customer to choose again', async () => {
+    mock.onGet('/v1/me/addresses').reply(200, { items: [] });
+    renderWizard({ categoryId: 'cat-plumbing' });
+    expect(screen.queryByRole('combobox')).toBeNull();
+    expect(screen.getByRole('button', { name: /next step/i })).not.toBeDisabled();
+  });
+});
 
 describe('JobWizardModal — ASAP', () => {
   it('sends scheduleType=ASAP and scheduledAt=null with the saved address id', async () => {
@@ -752,34 +853,19 @@ describe('JobWizardModal — backend response', () => {
     );
   });
 
-  // R18 (D-13) — the success step promises only what the platform does. A
-  // custom-text request (no category) reaches no provider feed or
-  // notification, so it must not be shown as live or promise offers.
-  for (const [name, categoryId] of [
-    ['a catalogue request', 'cat-plumbing'],
-    ['a custom-text request', null],
-  ] as const) {
-    it(`success copy for ${name} makes no invented promise`, async () => {
-      mock.onGet('/v1/me/addresses').reply(200, { items: [DEFAULT_ADDRESS] });
-      mock.onPost('/v1/me/requests').reply(201, { id: 'req-copy-1', status: 'PENDING' });
-      renderWizard({ categoryId });
-      await advanceToStep2();
-      await awaitDefaultAddressFilled();
-      fireEvent.click(screen.getByRole('button', { name: /confirm job/i }));
-      await screen.findByRole('heading', { name: /job posted/i });
-      const notice = screen.getByRole('status');
-      expect(document.body.textContent).not.toMatch(/15.30 minutes|under 1 hour/i);
-      if (categoryId) {
-        expect(screen.getByText('Posted & live')).toBeInTheDocument();
-        expect(notice).toHaveTextContent(/can now see your request/i);
-      } else {
-        expect(screen.queryByText('Posted & live')).toBeNull();
-        expect(screen.getByText('Saved · not shown to providers yet')).toBeInTheDocument();
-        expect(notice).toHaveTextContent(/won't receive offers/i);
-        expect(notice).not.toHaveTextContent(/can now see/i);
-      }
-    });
-  }
+  it('success copy for a catalogue request makes no invented delivery-time promise', async () => {
+    mock.onGet('/v1/me/addresses').reply(200, { items: [DEFAULT_ADDRESS] });
+    mock.onPost('/v1/me/requests').reply(201, { id: 'req-copy-1', status: 'PENDING' });
+    renderWizard({ categoryId: 'cat-plumbing' });
+    await advanceToStep2();
+    await awaitDefaultAddressFilled();
+    fireEvent.click(screen.getByRole('button', { name: /confirm job/i }));
+    await screen.findByRole('heading', { name: /job posted/i });
+    const notice = screen.getByRole('status');
+    expect(document.body.textContent).not.toMatch(/15.30 minutes|under 1 hour/i);
+    expect(screen.getByText('Posted & live')).toBeInTheDocument();
+    expect(notice).toHaveTextContent(/can now see your request/i);
+  });
 
   it('shows a safe error on 400 (no raw backend payload in DOM)', async () => {
     mock.onGet('/v1/me/addresses').reply(200, { items: [DEFAULT_ADDRESS] });

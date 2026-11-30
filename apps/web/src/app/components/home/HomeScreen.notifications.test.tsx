@@ -135,6 +135,50 @@ describe('HomeScreen — notification drawer (defect #3)', () => {
 
     await waitFor(() => expect(markedId).toBe('n-bid'));
   });
+
+  it('loads every notification page and marks only the 105 shown ids in bounded requests', async () => {
+    const rows = Array.from({ length: 105 }, (_, index) => ({
+      ...NOTIF_BID,
+      id: `notification-${index}`,
+      title: `Notification ${index}`,
+      body: `History ${index}`,
+    }));
+    mock.onGet('/v1/me/notifications/unread-count').reply(200, { count: 106 });
+    mock.onGet('/v1/me/notifications').reply(({ params }) => {
+      expect(params.experience).toBe('seeker');
+      const start =
+        params.cursor === 'notification-49' ? 50 : params.cursor === 'notification-99' ? 100 : 0;
+      return [
+        200,
+        {
+          items: rows.slice(start, start + 50),
+          nextCursor: start < 100 ? `notification-${start + 49}` : null,
+        },
+      ];
+    });
+    const selected: string[][] = [];
+    mock.onPost('/v1/me/notifications/read-all').reply(({ params, data }) => {
+      expect(params.experience).toBe('seeker');
+      const ids = (JSON.parse(data as string) as { ids: string[] }).ids;
+      selected.push(ids);
+      return [200, { updatedCount: ids.length }];
+    });
+
+    renderHome();
+    await screen.findByText('History 49');
+    fireEvent.click(screen.getByTestId('seeker-notifications-bell'));
+    fireEvent.click(screen.getByRole('button', { name: 'Load more notifications' }));
+    await screen.findByText('History 99');
+    fireEvent.click(screen.getByRole('button', { name: 'Load more notifications' }));
+    await screen.findByText('History 104');
+    expect(
+      screen.queryByRole('button', { name: 'Load more notifications' }),
+    ).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Mark all read' }));
+    await waitFor(() => expect(selected).toHaveLength(2));
+    expect(selected.map((ids) => ids.length)).toEqual([100, 5]);
+    expect(selected.flat()).toEqual(rows.map((row) => row.id));
+  });
 });
 
 // ─────────────────────────────────────────────────────────────────────────────

@@ -380,7 +380,8 @@ function deliveryBinding(row: VerificationToken): Partial<OtpDeliveryBinding> {
 function assertChallengeScope(challengeId: string, row: VerificationToken): void {
   if (
     (isWhatsAppLoginChallenge(challengeId) &&
-      (row.purpose !== 'LOGIN_OTP' || row.deliveryChannel !== 'whatsapp')) ||
+      (!['LOGIN_OTP', 'REGISTRATION_OTP'].includes(row.purpose) ||
+        row.deliveryChannel !== 'whatsapp')) ||
     (isWhatsAppRecoveryChallenge(challengeId) &&
       (row.purpose !== 'PASSWORD_RESET_OTP' || row.deliveryChannel !== 'whatsapp'))
   )

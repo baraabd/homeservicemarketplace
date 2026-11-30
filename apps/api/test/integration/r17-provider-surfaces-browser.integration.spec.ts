@@ -31,6 +31,7 @@ const enabled = process.env.RUN_PROVIDER_BROWSER === '1';
     b: { user: `${X}pb`, profile: `${X}pb-pp` },
   };
   const req = { match: `${X}req-match`, foreign: `${X}req-foreign` };
+  const pagedRequests = Array.from({ length: 21 }, (_, i) => `${X}req-page-${i}`);
   let seq = 0;
 
   async function clean() {
@@ -214,6 +215,9 @@ const enabled = process.env.RUN_PROVIDER_BROWSER === '1';
     }
     await openRequest(req.match, cat.a, 'R17E kitchen tap leaks under the sink');
     await openRequest(req.foreign, cat.foreign, 'R17E foreign category request');
+    // More than the live feed's default 20; the original request is now on
+    // the second page, so bidding it must traverse real API cursor history.
+    for (const id of pagedRequests) await openRequest(id, cat.a, `R17E paging ${id}`);
 
     // Parent-side real HTTP sessions (seeker accepts; provider B is the
     // foreign actor; provider A "elsewhere" is a second device).
@@ -282,7 +286,28 @@ const enabled = process.env.RUN_PROVIDER_BROWSER === '1';
             let data: unknown = true;
             const p = m.payload ?? {};
             if (m.kind === 'otp') data = h.otp(p.email!);
-            else if (m.kind === 'bidStatus')
+            else if (m.kind === 'profileSnapshot') {
+              const [user, profile] = await Promise.all([
+                db.user.findUniqueOrThrow({
+                  where: { id: prov.a.user },
+                  select: {
+                    firstName: true,
+                    lastName: true,
+                    userProfile: { select: { bio: true } },
+                  },
+                }),
+                db.providerProfile.findUniqueOrThrow({
+                  where: { id: prov.a.profile },
+                  select: { availability: true, serviceAreaCity: true },
+                }),
+              ]);
+              data = {
+                firstName: user.firstName,
+                lastName: user.lastName,
+                bio: user.userProfile?.bio ?? null,
+                ...profile,
+              };
+            } else if (m.kind === 'bidStatus')
               data = (await db.bid.findUniqueOrThrow({ where: { id: p.id! } })).status;
             else if (m.kind === 'bookingStatus')
               data = (await db.booking.findUniqueOrThrow({ where: { id: p.id! } })).status;
@@ -375,6 +400,7 @@ const enabled = process.env.RUN_PROVIDER_BROWSER === '1';
             output,
             provider: { email: `${prov.a.user}@example.test`, password: h.fixture.password },
             requests: req,
+            pagedRequests,
             foreignCategory: cat.foreign,
           },
         });

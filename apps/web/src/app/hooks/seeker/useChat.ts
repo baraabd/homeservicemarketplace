@@ -1,4 +1,9 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  useInfiniteQuery,
+  useMutation,
+  useQueryClient,
+  type InfiniteData,
+} from '@tanstack/react-query';
 import type {
   ConversationListResponse,
   CreateConversationResponse,
@@ -15,15 +20,24 @@ import {
   sendMessage,
 } from '../../../lib/seeker/chat-api';
 import { seekerQueryKeys } from '../../../lib/seeker/query-keys';
+import {
+  appendAcknowledgedMessage,
+  conversationsFromPages,
+  messagesFromPages,
+} from '../../../lib/chat/pages';
 
 // React Query hook for the conversations list. 30s stale matches the
 // requests / bookings feeds — the messages tab is inspected often
 // enough that we want sub-minute freshness, but not so often that we
 // poll on every render.
 export function useConversations() {
-  return useQuery<ConversationListResponse>({
+  return useInfiniteQuery({
     queryKey: seekerQueryKeys.conversations.list(),
-    queryFn: () => listConversations(),
+    queryFn: ({ pageParam, signal }) => listConversations({ cursor: pageParam }, signal),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (last: ConversationListResponse, _pages, _lastParam, params) =>
+      last.nextCursor && !params.includes(last.nextCursor) ? last.nextCursor : undefined,
+    select: conversationsFromPages,
     staleTime: 30 * 1000,
   });
 }
@@ -39,14 +53,19 @@ export function useMessages(
   conversationId: string | null | undefined,
   options: { live?: boolean } = {},
 ) {
-  return useQuery<MessageListResponse>({
+  return useInfiniteQuery({
     refetchInterval: (query) =>
       options.live && query.state.status !== 'error' ? LIVE_MESSAGES_REFETCH_MS : false,
     refetchIntervalInBackground: false,
     queryKey: conversationId
       ? seekerQueryKeys.conversations.messages(conversationId)
       : seekerQueryKeys.conversations.root,
-    queryFn: () => listMessages(conversationId as string),
+    queryFn: ({ pageParam, signal }) =>
+      listMessages(conversationId as string, { cursor: pageParam }, signal),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (last: MessageListResponse, _pages, _lastParam, params) =>
+      last.nextCursor && !params.includes(last.nextCursor) ? last.nextCursor : undefined,
+    select: messagesFromPages,
     enabled: typeof conversationId === 'string' && conversationId.length > 0,
     // Shorter stale time on messages so re-opening a conversation
     // picks up anything sent since last view.
@@ -88,12 +107,9 @@ export function useSendMessage(conversationId: string | null | undefined) {
       if (!conversationId) return;
       // R12 — the acknowledged message is the server's row; put it in place by
       // its id (a replayed send returns the row already there).
-      qc.setQueryData<MessageListResponse>(
+      qc.setQueryData<InfiniteData<MessageListResponse>>(
         seekerQueryKeys.conversations.messages(conversationId),
-        (current) =>
-          current && !current.items.some((m) => m.id === data.message.id)
-            ? { ...current, items: [...current.items, data.message] }
-            : current,
+        (current) => appendAcknowledgedMessage(current, data.message),
       );
       qc.invalidateQueries({ queryKey: seekerQueryKeys.conversations.messages(conversationId) });
       qc.invalidateQueries({ queryKey: seekerQueryKeys.conversations.list() });

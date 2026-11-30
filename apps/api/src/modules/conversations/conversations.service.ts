@@ -63,15 +63,27 @@ export class ConversationsService {
   ) {}
 
   // ─── list ──────────────────────────────────────────────────────────────────
-  async list(userId: string, side: ConversationSide): Promise<ConversationListResponse> {
+  async list(
+    userId: string,
+    side: ConversationSide,
+    args: { limit?: number; cursor?: string } = {},
+  ): Promise<ConversationListResponse> {
+    if (args.cursor) {
+      const anchor = await this.conversations.findOwnedByUser(args.cursor, userId);
+      if (!anchor?.participants.some((p) => p.userId === userId && p.role === side)) {
+        throw new AppError('NOT_FOUND', 'Conversation not found.', 404);
+      }
+    }
+    const take = Math.min(Math.max(args.limit ?? DEFAULT_PAGE_SIZE, 1), 100);
     const rows = await this.conversations.listForUser({
       userId,
       role: side,
-      take: DEFAULT_PAGE_SIZE + 1,
+      take: take + 1,
+      ...(args.cursor ? { cursor: args.cursor } : {}),
     });
-    const page = rows.slice(0, DEFAULT_PAGE_SIZE);
+    const page = rows.slice(0, take);
     const items = await Promise.all(page.map((row) => toSummary(row, userId, this.messages)));
-    const nextCursor = rows.length > DEFAULT_PAGE_SIZE ? items[items.length - 1].id : null;
+    const nextCursor = rows.length > take ? items[items.length - 1].id : null;
     return { items, nextCursor };
   }
 
@@ -244,6 +256,9 @@ export class ConversationsService {
     side: ConversationSide,
   ): Promise<MessageListResponse> {
     await this.assertParticipant(userId, conversationId, side);
+    if (args.cursor && !(await this.messages.findInConversation(conversationId, args.cursor))) {
+      throw new AppError('NOT_FOUND', 'Message not found.', 404);
+    }
     const take = Math.min(Math.max(args.limit ?? DEFAULT_PAGE_SIZE, 1), 100);
     const rows = await this.messages.listForConversation({
       conversationId,

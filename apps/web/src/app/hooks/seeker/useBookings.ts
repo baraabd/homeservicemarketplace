@@ -1,7 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
   BookingDetail,
-  BookingListResponse,
   BookingStatus,
   BookingTimelineResponse,
 } from '@homeservicemarketplace/contracts';
@@ -13,6 +12,7 @@ import {
   listBookings,
 } from '../../../lib/seeker/bookings-api';
 import { seekerQueryKeys } from '../../../lib/seeker/query-keys';
+import { useOwnedListPages } from './useOwnedListPages';
 
 // React Query hook for the Bookings tab list. Optionally filtered by
 // status; the empty-filter case returns every booking the seeker owns.
@@ -21,11 +21,9 @@ import { seekerQueryKeys } from '../../../lib/seeker/query-keys';
 // inspected often enough that we want sub-minute freshness, but not so
 // often that we need to refetch on every visit.
 export function useBookings(filter?: { status?: BookingStatus }) {
-  return useQuery<BookingListResponse>({
-    queryKey: seekerQueryKeys.bookings.list(filter),
-    queryFn: () => listBookings(filter ?? {}),
-    staleTime: 30 * 1000,
-  });
+  return useOwnedListPages([...seekerQueryKeys.bookings.list(filter), 'pages'], (cursor, signal) =>
+    listBookings({ ...filter, cursor }, signal),
+  );
 }
 
 export function useBookingDetail(bookingId: string | null | undefined) {

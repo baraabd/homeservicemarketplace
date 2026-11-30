@@ -2,7 +2,6 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
   MarkAllNotificationsReadResponse,
   MarkNotificationReadResponse,
-  NotificationListResponse,
   NotificationUnreadCountResponse,
 } from '@homeservicemarketplace/contracts';
 
@@ -14,6 +13,7 @@ import {
   markNotificationRead,
 } from '../../../lib/seeker/notifications-api';
 import { seekerQueryKeys } from '../../../lib/seeker/query-keys';
+import { useNotificationPages } from '../useNotificationPages';
 
 // React Query hook for the notification drawer feed.
 //
@@ -34,13 +34,11 @@ import { seekerQueryKeys } from '../../../lib/seeker/query-keys';
 //                                 inactivity always triggers a fresh
 //                                 fetch.
 export function useNotifications(filter?: { unread?: boolean }) {
-  return useQuery<NotificationListResponse>({
-    queryKey: seekerQueryKeys.notifications.list(filter),
-    queryFn: () => listNotifications(filter ?? {}),
-    staleTime: 5 * 1000,
-    refetchInterval: 20 * 1000,
-    refetchOnWindowFocus: true,
-  });
+  return useNotificationPages(
+    seekerQueryKeys.notifications.list(filter),
+    (cursor, signal) => listNotifications({ ...filter, cursor }, signal),
+    20_000,
+  );
 }
 
 // Lightweight count for the bell badge. Separate from the list so the
@@ -77,7 +75,7 @@ export function useMarkAllNotificationsRead() {
   const qc = useQueryClient();
   return useMutation<MarkAllNotificationsReadResponse, Error, string[]>({
     mutationFn: (ids: string[]) => markAllNotificationsRead(ids),
-    onSuccess: () => {
+    onSettled: () => {
       qc.invalidateQueries({ queryKey: seekerQueryKeys.notifications.root });
     },
   });
