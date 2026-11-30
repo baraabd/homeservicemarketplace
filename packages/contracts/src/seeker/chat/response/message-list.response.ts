@@ -4,7 +4,7 @@ import type { MessageSummary } from './message-summary';
 // chronological (oldest-first) order so the renderer can append new
 // messages at the bottom without re-sorting. The `nextCursor` carries
 // the id of the OLDEST message in the page; passing it back loads
-// older messages (infinite-scroll-up pattern in a future slice).
+// older messages. The caller prepends those pages in chronological order.
 export interface MessageListResponse {
   items: MessageSummary[];
   nextCursor: string | null;

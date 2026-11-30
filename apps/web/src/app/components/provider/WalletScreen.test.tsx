@@ -254,6 +254,59 @@ describe('WalletScreen — Sprint 5.6 (refined)', () => {
     expect(screen.queryByText(/\$/)).toBeNull();
   });
 
+  it.each(['en', 'ar'] as const)(
+    'reaches older transactions after page failure and retry (%s)',
+    async (lang) => {
+      localStorage.setItem('hsm.lang', lang);
+      mock.onGet('/v1/auth/me').reply(200, MOCK_ME);
+      mock.onGet('/v1/me/provider/profile').reply(200, { profile: MOCK_PROFILE });
+      mock.onGet('/v1/provider/earnings/summary').reply(200, SUMMARY);
+      mock.onGet('/v1/provider/earnings/chart').reply(200, CHART);
+      const firstPage = Array.from({ length: 30 }, (_, index) => ({
+        ...TX_FIXTURE,
+        id: `history-${index}`,
+        bookingId: `history-${index}`,
+      }));
+      const older = { ...TX_FIXTURE, id: 'history-30', bookingId: 'history-30' };
+      let failed = false;
+      const cursors: Array<string | undefined> = [];
+      mock.onGet('/v1/provider/earnings/transactions').reply(({ params }) => {
+        cursors.push(params.cursor);
+        if (!params.cursor) return [200, { items: firstPage, nextCursor: 'history-29' }];
+        if (!failed) {
+          failed = true;
+          return [503, { error: { code: 'DEPENDENCY_UNAVAILABLE' } }];
+        }
+        return [200, { items: [older], nextCursor: null }];
+      });
+
+      renderProvider();
+      await openWalletTab();
+      await waitFor(() =>
+        expect(screen.getAllByTestId(/^provider-earnings-row-/)).toHaveLength(30),
+      );
+      fireEvent.click(screen.getByTestId('provider-earnings-load-more'));
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        lang === 'ar' ? 'تعذّر تحميل المزيد من المعاملات.' : 'Could not load more transactions.',
+      );
+      expect(screen.getAllByTestId(/^provider-earnings-row-/)).toHaveLength(30);
+      expect(screen.queryByTestId('provider-earnings-end')).not.toBeInTheDocument();
+      const retry = screen.getByTestId('provider-earnings-load-more');
+      expect(retry).toHaveTextContent(lang === 'ar' ? 'إعادة المحاولة' : 'Try again');
+      fireEvent.click(retry);
+      await waitFor(() =>
+        expect(screen.getAllByTestId(/^provider-earnings-row-/)).toHaveLength(31),
+      );
+      expect(screen.getByTestId('provider-earnings-row-history-30')).toHaveFocus();
+      expect(screen.getByTestId('provider-earnings-end')).toHaveTextContent(
+        lang === 'ar' ? 'تم عرض كل المعاملات' : 'All transactions shown',
+      );
+      expect(screen.queryByTestId('provider-earnings-load-more')).not.toBeInTheDocument();
+      expect(cursors).toEqual([undefined, 'history-29', 'history-29']);
+      expect(screen.getByTestId('provider-earnings-count')).toHaveTextContent('31');
+    },
+  );
+
   it('keeps the withdraw CTA disabled (no fake success)', async () => {
     mock.onGet('/v1/auth/me').reply(200, MOCK_ME);
     mock.onGet('/v1/me/provider/profile').reply(200, { profile: MOCK_PROFILE });

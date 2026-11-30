@@ -8,18 +8,21 @@
 // is now its own module behind its own route; behaviour is unchanged by this
 // move.
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import { useLang } from '../../../i18n/LanguageContext';
 import {
   useProviderConversations,
   useProviderMessages,
   useSendProviderMessage,
+  useMarkProviderConversationRead,
 } from '../../../hooks/provider/useProviderChat';
 import { formatRelativeTime } from '../../../../lib/provider/available-jobs-adapter';
 import { formatPrivacyDisplayName } from '../../../../lib/privacy-name';
 import { ArrowLeft, MessageCircle, Send } from 'lucide-react';
 import { keyForSend, type SendAttempt } from '../../../../lib/chat/send-attempt';
+import { ChatPagination } from '../../chat/ChatPagination';
+import { useChatScroll } from '../../chat/useChatScroll';
 
 // ─── Provider chat screen (Sprint 5.5) ───────────────────────────────────────
 // Two-pane: left lists conversations, right shows the active thread
@@ -29,7 +32,7 @@ export function ProviderChatScreen() {
   const { lang } = useLang();
   const navigate = useNavigate();
   const conversationsQuery = useProviderConversations();
-  const items = conversationsQuery.data?.items ?? [];
+  const items = useMemo(() => conversationsQuery.data?.items ?? [], [conversationsQuery.data]);
 
   // The open thread is the URL, not component state (Mode B).
   //
@@ -50,6 +53,12 @@ export function ProviderChatScreen() {
   const autoSelectedRef = useRef(false);
   useEffect(() => {
     if (autoSelectedRef.current) return;
+    // A direct booking/message link already chose a thread. Back must expose
+    // the conversation list instead of automatically selecting that thread again.
+    if (threadId) {
+      autoSelectedRef.current = true;
+      return;
+    }
     if (!threadId && items.length > 0) {
       autoSelectedRef.current = true;
       navigate(`/provider/messages/${items[0].id}`, { replace: true });
@@ -143,6 +152,21 @@ export function ProviderChatScreen() {
               );
             })
           )}
+          <ChatPagination
+            kind="conversations"
+            hasMore={conversationsQuery.hasNextPage}
+            loading={conversationsQuery.isFetching}
+            failed={conversationsQuery.isError || Boolean(conversationsQuery.data?.paginationError)}
+            onLoad={() => {
+              if (
+                conversationsQuery.data?.paginationError ||
+                (conversationsQuery.isError && !conversationsQuery.isFetchNextPageError)
+              )
+                void conversationsQuery.refetch();
+              else void conversationsQuery.fetchNextPage({ cancelRefetch: false });
+            }}
+            lang={lang}
+          />
         </div>
       </aside>
       <section
@@ -152,6 +176,7 @@ export function ProviderChatScreen() {
       >
         {activeId ? (
           <ProviderChatThread
+            key={activeId}
             conversationId={activeId}
             onBack={() => navigate('/provider/messages')}
           />
@@ -182,19 +207,23 @@ function ProviderChatThread({
   const { lang } = useLang();
   const messagesQuery = useProviderMessages(conversationId);
   const sendMessage = useSendProviderMessage(conversationId);
+  const markRead = useMarkProviderConversationRead();
   const [draft, setDraft] = useState('');
   // R12 — the last send that has not been acknowledged, with its key. A failed
   // send keeps the draft; sending it unchanged reuses the key.
   const unacknowledged = useRef<SendAttempt | null>(null);
   const messages = messagesQuery.data?.items ?? [];
-  const scrollRef = useRef<HTMLDivElement | null>(null);
-
-  // Auto-scroll to the bottom on every render so the freshly polled
-  // tail is in view.
+  const newestShownId = messages.at(-1)?.id;
+  const { scrollRef, preservePosition } = useChatScroll(
+    newestShownId,
+    messages.length,
+    messagesQuery.isFetchingNextPage,
+  );
   useEffect(() => {
-    const el = scrollRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
-  }, [messages.length]);
+    if (newestShownId) markRead.mutate({ conversationId, upToMessageId: newestShownId });
+    // The mutation is keyed by the newest message displayed, including a full page replacement.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [conversationId, newestShownId]);
 
   const trimmed = draft.trim();
   const canSend = trimmed.length > 0 && trimmed.length <= 2000 && !sendMessage.isPending;
@@ -246,9 +275,28 @@ function ProviderChatThread({
       </div>
       <div
         ref={scrollRef}
+        data-testid="chat-scroll"
         className="flex-1 overflow-y-auto px-4 py-3 space-y-2"
         style={{ scrollbarWidth: 'none' }}
       >
+        <ChatPagination
+          kind="messages"
+          hasMore={messagesQuery.hasNextPage}
+          loading={messagesQuery.isFetching}
+          failed={messagesQuery.isError || Boolean(messagesQuery.data?.paginationError)}
+          onLoad={() => {
+            if (
+              messagesQuery.data?.paginationError ||
+              (messagesQuery.isError && !messagesQuery.isFetchNextPageError)
+            ) {
+              void messagesQuery.refetch();
+              return;
+            }
+            preservePosition();
+            void messagesQuery.fetchNextPage({ cancelRefetch: false });
+          }}
+          lang={lang}
+        />
         {messages.length === 0 ? (
           <p
             role="status"
@@ -261,7 +309,12 @@ function ProviderChatThread({
           messages.map((m) => {
             const mine = m.senderRole === 'PROVIDER';
             return (
-              <div key={m.id} className={`flex ${mine ? 'justify-end' : 'justify-start'}`}>
+              <div
+                key={m.id}
+                data-testid="chat-message"
+                data-message-id={m.id}
+                className={`flex ${mine ? 'justify-end' : 'justify-start'}`}
+              >
                 <div
                   className={`max-w-[78%] rounded-2xl px-3 py-2 ${
                     mine

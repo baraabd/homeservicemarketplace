@@ -1,5 +1,6 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ListAdminAuditLogsQuery } from '@homeservicemarketplace/contracts';
+import { useNotificationPages } from '../useNotificationPages';
 
 import {
   getAdminUnreadNotificationsCount,
@@ -36,13 +37,11 @@ export function useAdminAuditLogs(filters: Omit<ListAdminAuditLogsQuery, 'cursor
 }
 
 export function useAdminNotifications(filters: { unread?: boolean } = {}) {
-  return useQuery({
-    queryKey: adminNotificationsQueryKeys.list(filters),
-    queryFn: () => listAdminNotifications(filters),
-    refetchInterval: REFETCH_MS,
-    refetchOnWindowFocus: true,
-    staleTime: 5_000,
-  });
+  return useNotificationPages(
+    adminNotificationsQueryKeys.list(filters),
+    (cursor, signal) => listAdminNotifications({ ...filters, cursor }, signal),
+    REFETCH_MS,
+  );
 }
 
 export function useAdminUnreadNotificationsCount() {

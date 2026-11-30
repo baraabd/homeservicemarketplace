@@ -24,12 +24,14 @@ export async function listAdminAuditLogs(
 
 export async function listAdminNotifications(
   query: { unread?: boolean; limit?: number; cursor?: string } = {},
+  signal?: AbortSignal,
 ): Promise<NotificationListResponse> {
   const params: Record<string, string | number> = {};
   if (query.unread !== undefined) params.unread = String(query.unread);
   if (query.limit !== undefined) params.limit = query.limit;
   if (query.cursor) params.cursor = query.cursor;
   const { data } = await api.get<NotificationListResponse>('/v1/admin/notifications', {
+    signal,
     params,
   });
   return data;

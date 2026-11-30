@@ -10,6 +10,7 @@ import type {
 } from '@homeservicemarketplace/contracts';
 
 import { api } from '../api';
+import { assertChatPage } from '../chat/pages';
 
 // Thin typed wrappers around the /v1/me/conversations endpoints. All
 // requests carry credentials (api.ts sets `withCredentials: true`);
@@ -17,8 +18,15 @@ import { api } from '../api';
 // interceptor; the 401-refresh interceptor handles transparent
 // access-token refresh.
 
-export async function listConversations(): Promise<ConversationListResponse> {
-  const { data } = await api.get<ConversationListResponse>('/v1/me/conversations');
+export async function listConversations(
+  query: { limit?: number; cursor?: string } = {},
+  signal?: AbortSignal,
+): Promise<ConversationListResponse> {
+  const { data } = await api.get<ConversationListResponse>('/v1/me/conversations', {
+    params: query,
+    signal,
+  });
+  assertChatPage(data, query.cursor, false);
   return data;
 }
 
@@ -32,16 +40,19 @@ export async function getOrCreateConversation(
 export async function listMessages(
   conversationId: string,
   query: { limit?: number; cursor?: string } = {},
+  signal?: AbortSignal,
 ): Promise<MessageListResponse> {
   const { data } = await api.get<MessageListResponse>(
     `/v1/me/conversations/${conversationId}/messages`,
     {
+      signal,
       params: {
         ...(query.limit ? { limit: query.limit } : {}),
         ...(query.cursor ? { cursor: query.cursor } : {}),
       },
     },
   );
+  assertChatPage(data, query.cursor, true);
   return data;
 }
 

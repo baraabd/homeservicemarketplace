@@ -877,6 +877,38 @@ jobs:
             apps/web/test-results/r11-reviews-reputation-report/
           retention-days: 14
           if-no-files-found: warn
+      - name: Accept complete customer history beyond fifty rows
+        env:
+          E2E_REAL_API: http://127.0.0.1:4010
+          E2E_MAILPIT: http://127.0.0.1:8025
+          E2E_BASE_URL: http://127.0.0.1:4173
+          PLAYWRIGHT_JSON_OUTPUT_FILE: test-results/customer-history.json
+          SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          node scripts/runtime/reset-ci-browser-rate-limits.cjs
+          mkdir -p apps/web/test-results/customer-history-summary
+          set +e
+          pnpm --filter @homeservicemarketplace/web exec playwright test \
+            e2e/seeker-history-pagination.real-api.spec.ts \
+            --project=chromium-desktop --workers=1 --retries=0 \
+            --reporter=list,json --output=test-results/customer-history
+          run=$?
+          set -e
+          node scripts/ci/assert-playwright-run.cjs \
+            apps/web/test-results/customer-history.json 2 Customer-history \
+            apps/web/test-results/customer-history-summary/acceptance.json
+          test "$run" -eq 0
+      - name: Upload customer history real-service evidence
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: customer-history-real-evidence
+          path: |
+            apps/web/test-results/customer-history/
+            apps/web/test-results/customer-history-summary/
+            apps/web/test-results/customer-history.json
+          retention-days: 14
+          if-no-files-found: error
       - name: Accept R12 booking communication through the build-flagged bundle
         # Two browsers on one real booking: the seeker presses Message, the
         # provider opens the same server conversation from their booking,
@@ -923,6 +955,7 @@ jobs:
           E2E_MAILPIT: http://127.0.0.1:8025
           E2E_BASE_URL: http://127.0.0.1:4173
           PLAYWRIGHT_HTML_OUTPUT_DIR: test-results/r13-support-report
+          PLAYWRIGHT_JSON_OUTPUT_FILE: test-results/r13-support.json
         run: |
           # Independent suites share one loopback login IP in disposable CI.
           # Expire only rate counters between suites; keep limits and sessions.
@@ -930,7 +963,17 @@ jobs:
           pnpm --filter @homeservicemarketplace/web exec playwright test \
             e2e/r13-support.real-api.spec.ts \
             --project=chromium-desktop --workers=1 --retries=0 \
+            --reporter=list,json,html \
             --output=test-results/r13-support
+          node -e "
+            const r = require('./apps/web/test-results/r13-support.json');
+            const s = r.stats;
+            if (!s || s.expected !== 4 || s.unexpected || s.skipped || s.flaky) {
+              console.error('::error::R13 acceptance must run all 4 customer/provider support cases without skips or retries');
+              process.exit(1);
+            }
+            console.log('R13 support passed', s.expected, 'failed', s.unexpected, 'skipped', s.skipped);
+          "
       - name: Upload R13 support real-service evidence
         if: always()
         uses: actions/upload-artifact@v6
@@ -939,6 +982,7 @@ jobs:
           path: |
             apps/web/test-results/r13-support/
             apps/web/test-results/r13-support-report/
+            apps/web/test-results/r13-support.json
           retention-days: 14
           if-no-files-found: warn
       - name: Accept R14 budget authority through the build-flagged bundle
@@ -2091,6 +2135,7 @@ jobs:
           browser=$?
           pnpm --filter @homeservicemarketplace/api exec jest --runInBand --runTestsByPath \
             test/integration/r17-admin-operations.integration.spec.ts \
+            test/integration/admin-user-restoration.integration.spec.ts \
             --json --outputFile=r17d-admin-ci.json
           service=$?
           set -e
@@ -2099,7 +2144,8 @@ jobs:
             const runs = ['r17d-admin-browser-ci.json', 'r17d-admin-ci.json'].map((f) => require('./apps/api/' + f));
             const sum = (k) => runs.reduce((n, r) => n + r[k], 0);
             // K06 added three service cases (stale admin claim x2, self-decision).
-            const expected = 17;
+            // Two real HTTP/DB cases restore suspended unverified users through OTP.
+            const expected = 19;
             console.log('R17-D passed', sum('numPassedTests'), 'failed', sum('numFailedTests'), 'pending', sum('numPendingTests'), 'todo', sum('numTodoTests'));
             if (sum('numFailedTests') || sum('numPendingTests') || sum('numTodoTests') || sum('numPassedTests') !== expected) {
               console.error('::error::R17-D acceptance did not execute all ' + expected + ' cases');

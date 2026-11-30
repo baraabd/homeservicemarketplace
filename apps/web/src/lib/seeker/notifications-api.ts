@@ -8,6 +8,7 @@ import type {
 } from '@homeservicemarketplace/contracts';
 
 import { api } from '../api';
+import { markShownNotificationsRead } from '../notification-pages';
 
 // R17-B — the seeker app reads and marks only seeker-experience
 // notifications (deep links under /home/, plus dispute notices, which belong
@@ -23,8 +24,10 @@ const SEEKER_EXPERIENCE = 'seeker' as const;
 
 export async function listNotifications(
   query: ListNotificationsQuery = {},
+  signal?: AbortSignal,
 ): Promise<NotificationListResponse> {
   const { data } = await api.get<NotificationListResponse>('/v1/me/notifications', {
+    signal,
     params: {
       experience: SEEKER_EXPERIENCE,
       ...(query.unread !== undefined ? { unread: query.unread } : {}),
@@ -57,13 +60,15 @@ export async function markNotificationRead(
 export async function markAllNotificationsRead(
   ids: string[],
 ): Promise<MarkAllNotificationsReadResponse> {
-  const body: MarkAllNotificationsReadRequest = { ids };
-  const { data } = await api.post<MarkAllNotificationsReadResponse>(
-    '/v1/me/notifications/read-all',
-    body,
-    { params: { experience: SEEKER_EXPERIENCE } },
-  );
-  return data;
+  return markShownNotificationsRead(ids, async (batch) => {
+    const body: MarkAllNotificationsReadRequest = { ids: batch };
+    const { data } = await api.post<MarkAllNotificationsReadResponse>(
+      '/v1/me/notifications/read-all',
+      body,
+      { params: { experience: SEEKER_EXPERIENCE } },
+    );
+    return data;
+  });
 }
 
 export async function deleteNotification(notificationId: string): Promise<void> {

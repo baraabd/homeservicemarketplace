@@ -1,17 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
-  CreateServiceRequestRequest,
   ListServiceRequestsQuery,
   ServiceRequestDetail,
-  ServiceRequestListResponse,
-  ServiceRequestSummary,
   ServiceRequestTimelineResponse,
   UpdateServiceRequestRequest,
 } from '@homeservicemarketplace/contracts';
 
 import {
   cancelServiceRequest,
-  createServiceRequest,
   getServiceRequest,
   getServiceRequestTimeline,
   listServiceRequests,
@@ -19,15 +15,24 @@ import {
   updateServiceRequest,
 } from '../../../lib/seeker/requests-api';
 import { seekerQueryKeys } from '../../../lib/seeker/query-keys';
+import { useOwnedListPages } from './useOwnedListPages';
+
+// Preserve the public hook export without coupling create-only callers to
+// the request-history pagination implementation.
+export { useCreateServiceRequest } from './useCreateServiceRequest';
 
 // ─── Queries ─────────────────────────────────────────────────────────────────
 
 export function useRequests(query: ListServiceRequestsQuery = {}) {
-  return useQuery<ServiceRequestListResponse>({
-    queryKey: seekerQueryKeys.requests.list(query.status ? { status: query.status } : undefined),
-    queryFn: () => listServiceRequests(query),
-    staleTime: 30 * 1000,
-  });
+  return useOwnedListPages(
+    [
+      ...seekerQueryKeys.requests.list(query.status ? { status: query.status } : undefined),
+      'pages',
+      { limit: query.limit ?? 50, cursor: query.cursor ?? null },
+    ],
+    (cursor, signal) => listServiceRequests({ ...query, cursor }, signal),
+    query.cursor,
+  );
 }
 
 export function useRequestDetail(requestId: string | null | undefined) {
@@ -60,18 +65,6 @@ export function useRequestTimeline(requestId: string | null | undefined) {
 function useRequestsInvalidator() {
   const qc = useQueryClient();
   return () => qc.invalidateQueries({ queryKey: seekerQueryKeys.requests.root });
-}
-
-export function useCreateServiceRequest() {
-  const qc = useQueryClient();
-  const invalidate = useRequestsInvalidator();
-  return useMutation<ServiceRequestSummary, Error, CreateServiceRequestRequest>({
-    mutationFn: createServiceRequest,
-    onSuccess: (created) => {
-      qc.setQueryData(seekerQueryKeys.requests.detail(created.id), created);
-      return invalidate();
-    },
-  });
 }
 
 export function useUpdateServiceRequest() {

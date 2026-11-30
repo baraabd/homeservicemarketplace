@@ -515,6 +515,106 @@ d('R12 - booking conversations (real HTTP, real Postgres)', () => {
       expect(seekerList).not.toContain(providerConv.id);
       expect(providerList).toContain(providerConv.id);
       expect(providerList).not.toContain(customerConv.id);
+      expect((await request(http).get(SEEKER_BASE).query({ cursor: providerConv.id })).status).toBe(
+        404,
+      );
+      expect(
+        (await request(http).get(PROVIDER_BASE).query({ cursor: customerConv.id })).status,
+      ).toBe(404);
+    });
+  });
+
+  describe('bounded history across page boundaries', () => {
+    it('both routes reach conversations beyond fifty without crossing ownership', async () => {
+      const ids: string[] = [];
+      for (let index = 0; index < 55; index += 1) {
+        const id = await booking();
+        const opened = await open(SEEKER_BASE, id, SEEKER);
+        expect(opened.status).toBe(200);
+        const conversationId = opened.body.conversation.id;
+        ids.push(conversationId);
+        await prisma.conversation.update({
+          where: { id: conversationId },
+          data: { updatedAt: new Date(Date.UTC(2026, 0, 1, 0, index)) },
+        });
+      }
+      const foreignBooking = await booking('SCHEDULED', {
+        seeker: OTHER_SEEKER,
+        provider: OTHER_PROVIDER,
+      });
+      const foreign = (await open(SEEKER_BASE, foreignBooking, OTHER_SEEKER)).body.conversation.id;
+      for (const [base, user] of [
+        [SEEKER_BASE, SEEKER],
+        [PROVIDER_BASE, PROVIDER_USER],
+      ]) {
+        const first = await request(http).get(base).set('x-test-user', user);
+        expect(first.status).toBe(200);
+        expect(first.body.items).toHaveLength(50);
+        const second = await request(http)
+          .get(base)
+          .query({ cursor: first.body.nextCursor })
+          .set('x-test-user', user);
+        expect(second.status).toBe(200);
+        expect(second.body.items).toHaveLength(5);
+        expect(second.body.nextCursor).toBeNull();
+        expect(
+          [...first.body.items, ...second.body.items].map((item: { id: string }) => item.id),
+        ).toEqual([...ids].reverse());
+        expect(
+          (await request(http).get(base).query({ cursor: foreign }).set('x-test-user', user))
+            .status,
+        ).toBe(404);
+      }
+    });
+
+    it('both routes recover older messages once and reject another conversation’s cursor', async () => {
+      const bookingId = await booking();
+      const conversationId = (await open(SEEKER_BASE, bookingId)).body.conversation.id;
+      const rows = Array.from({ length: 55 }, (_, index) => ({
+        id: `${P}history-${String(index).padStart(3, '0')}`,
+        conversationId,
+        senderUserId: SEEKER,
+        senderRole: 'SEEKER',
+        body: `History ${index}`,
+        createdAt: new Date(Date.UTC(2026, 0, 1, 0, index)),
+      }));
+      await prisma.message.createMany({ data: rows });
+      const otherBooking = await booking();
+      const otherConversation = (await open(SEEKER_BASE, otherBooking)).body.conversation.id;
+      const foreignMessage = (await send(SEEKER_BASE, otherConversation, 'Different thread')).body
+        .message.id;
+
+      for (const [base, user] of [
+        [SEEKER_BASE, SEEKER],
+        [PROVIDER_BASE, PROVIDER_USER],
+      ]) {
+        const path = `${base}/${conversationId}/messages`;
+        const first = await request(http).get(path).set('x-test-user', user);
+        expect(first.status).toBe(200);
+        expect(first.body.items).toHaveLength(50);
+        const second = await request(http)
+          .get(path)
+          .query({ cursor: first.body.nextCursor })
+          .set('x-test-user', user);
+        expect(second.status).toBe(200);
+        expect(second.body.items).toHaveLength(5);
+        expect(second.body.nextCursor).toBeNull();
+        expect(
+          [...second.body.items, ...first.body.items].map((item: { id: string }) => item.id),
+        ).toEqual(rows.map((row) => row.id));
+        expect(
+          (await request(http).get(path).query({ cursor: foreignMessage }).set('x-test-user', user))
+            .status,
+        ).toBe(404);
+        expect(
+          (
+            await request(http)
+              .get(path)
+              .query({ cursor: first.body.nextCursor })
+              .set('x-test-user', OTHER_SEEKER)
+          ).status,
+        ).toBe(404);
+      }
     });
   });
 

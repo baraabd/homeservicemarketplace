@@ -192,6 +192,7 @@ describe('resolveNotificationTarget — REQUEST + CONVERSATION', () => {
       'provider',
     );
     expect(provider?.kind).toBe('provider-conversation');
+    expect(provider?.deepLink).toBe('/provider/messages/conv-1');
   });
 });
 

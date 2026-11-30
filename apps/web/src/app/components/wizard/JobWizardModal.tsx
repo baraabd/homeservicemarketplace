@@ -36,10 +36,12 @@ import { TextField } from '../ds/TextField';
 import { useSwipe } from '../../hooks/useSwipe';
 import { useLang } from '../../i18n/LanguageContext';
 import { useAddresses } from '../../hooks/seeker/useAddresses';
-import { useCreateServiceRequest } from '../../hooks/seeker/useRequests';
+import { useCreateServiceRequest } from '../../hooks/seeker/useCreateServiceRequest';
 import { reverseGeocode } from '../../../lib/reverse-geocode';
 import { uploadAll } from '../../../lib/media-api';
 import { formatServiceAddressForDisplay } from '../../../lib/address-display';
+import { useServiceCategories } from '../../../lib/use-service-categories';
+import { JobServicePicker } from './JobServicePicker';
 // Web-safe local constant — NOT imported from contracts. A runtime value
 // import from the CJS contracts package would force its dist into the
 // browser bundle and throw `exports is not defined`. The backend mirrors
@@ -216,10 +218,8 @@ function makeMediaItem(file: File): MediaItem {
 // ─── Props ────────────────────────────────────────────────────────────────────
 interface JobWizardModalProps {
   service: string;
-  // Backend ServiceCategory.id for the selected service. Optional so
-  // existing call sites that haven't been wired yet still compile —
-  // when null/undefined the wizard posts a free-form request using
-  // `service` as customServiceText.
+  // Backend ServiceCategory.id for a category-prefilled entry. Generic and
+  // search entries require the user to select an active listed service.
   categoryId?: string | null;
   isOpen: boolean;
   onClose: () => void;
@@ -232,6 +232,25 @@ export function JobWizardModal({ service, categoryId, isOpen, onClose }: JobWiza
 
   const [step, setStep] = useState(1);
   const [notes, setNotes] = useState('');
+  const [chosenCategoryId, setChosenCategoryId] = useState('');
+  const catalog = useServiceCategories();
+  const categories = (catalog.data ?? []).filter((category) => category.isLeaf);
+  const chosenCategory = categories.find((category) => category.id === chosenCategoryId);
+  const effectiveCategoryId = categoryId ?? chosenCategory?.id ?? null;
+  const categoryReady = Boolean(categoryId || (catalog.isSuccess && chosenCategory));
+  const serviceLabel = chosenCategory
+    ? lang === 'ar'
+      ? chosenCategory.labelAr || chosenCategory.labelEn
+      : chosenCategory.labelEn
+    : service;
+
+  // Search is a description, not authority to guess a matching category.
+  // Keep it when the seeker explicitly selects the listed service below.
+  useEffect(() => {
+    if (isOpen && !categoryId && service !== 'General') {
+      setNotes((current) => current || service);
+    }
+  }, [isOpen, categoryId, service]);
   // `address` is ALWAYS the full raw string (the geocoder's
   // formattedAddress or the user's typed text). It is what gets
   // submitted as line1 and what the geocoded-city retention check reads,
@@ -326,7 +345,7 @@ export function JobWizardModal({ service, categoryId, isOpen, onClose }: JobWiza
     threshold: 60,
   });
 
-  const cfg = SERVICE_CONFIG[service] ?? SERVICE_CONFIG.General;
+  const cfg = SERVICE_CONFIG[serviceLabel] ?? SERVICE_CONFIG.General;
 
   // Phase 3 — open the system file picker. The hidden <input> below
   // (in the JSX) carries `accept="image/*,video/*"` + `capture="environment"`
@@ -552,6 +571,13 @@ export function JobWizardModal({ service, categoryId, isOpen, onClose }: JobWiza
     // could still fire twice without this check.
     if (isUploading || createMut.isPending) return;
 
+    // A generic/search entry must resolve to an explicitly selected active
+    // leaf. Uncategorized requests never enter a provider's matching feed.
+    if (!categoryReady || !effectiveCategoryId) {
+      setStep(1);
+      return;
+    }
+
     setPostError(null);
     const trimmedAddress = address.trim();
     if (!trimmedAddress) {
@@ -659,8 +685,8 @@ export function JobWizardModal({ service, categoryId, isOpen, onClose }: JobWiza
     createMut.mutate(
       {
         idempotencyKey: createIdempotencyKeyRef.current,
-        categoryId: categoryId ?? null,
-        customServiceText: categoryId ? null : service,
+        categoryId: effectiveCategoryId,
+        customServiceText: null,
         description: notes.trim().length > 0 ? notes.trim() : null,
         // Empty array when the seeker attached nothing — explicit so
         // the backend's `?? []` fallback never matters.
@@ -708,6 +734,7 @@ export function JobWizardModal({ service, categoryId, isOpen, onClose }: JobWiza
     setAddress('');
     setGeocoded(null);
     setPostError(null);
+    setChosenCategoryId('');
     createIdempotencyKeyRef.current = null;
     onClose();
   };
@@ -797,7 +824,7 @@ export function JobWizardModal({ service, categoryId, isOpen, onClose }: JobWiza
                     {t('postJob')}
                   </p>
                   <p className="text-slate-400" style={{ fontSize: '12px' }}>
-                    {service}
+                    {serviceLabel}
                   </p>
                 </div>
               </div>
@@ -812,6 +839,17 @@ export function JobWizardModal({ service, categoryId, isOpen, onClose }: JobWiza
             <StepProgress current={1} total={3} labels={stepLabels} />
 
             <div className="flex-1 overflow-y-auto px-5" style={{ scrollbarWidth: 'none' }}>
+              {!categoryId && (
+                <JobServicePicker
+                  categories={categories}
+                  value={chosenCategoryId}
+                  onChange={setChosenCategoryId}
+                  loading={catalog.isPending}
+                  failed={catalog.isError}
+                  onRetry={() => void catalog.refetch()}
+                  lang={langKey}
+                />
+              )}
               {/* Phase 3 — hidden native file picker. `capture="environment"`
                   hints to mobile browsers that the rear camera is the
                   preferred source, but every modern mobile browser
@@ -942,6 +980,7 @@ export function JobWizardModal({ service, categoryId, isOpen, onClose }: JobWiza
               <Button
                 variant="primary"
                 fullWidth
+                state={categoryReady ? 'default' : 'disabled'}
                 onClick={() => setStep(2)}
                 leadingIcon={<ArrowRight size={16} />}
               >
@@ -1187,7 +1226,7 @@ export function JobWizardModal({ service, categoryId, isOpen, onClose }: JobWiza
               )}
               <Button
                 variant="primary"
-                state={isPosting ? 'loading' : 'default'}
+                state={isPosting ? 'loading' : categoryReady ? 'default' : 'disabled'}
                 fullWidth
                 onClick={handlePost}
               >
@@ -1229,7 +1268,7 @@ export function JobWizardModal({ service, categoryId, isOpen, onClose }: JobWiza
                 className="text-slate-400 mb-8 max-w-[260px]"
                 style={{ fontSize: '14px', lineHeight: '1.7' }}
               >
-                {t('jobPosted').replace('! 🎉', '')} · {service}
+                {t('jobPosted').replace('! 🎉', '')} · {serviceLabel}
               </p>
 
               {/* Summary */}
@@ -1246,7 +1285,7 @@ export function JobWizardModal({ service, categoryId, isOpen, onClose }: JobWiza
                   {t('jobSummary')}
                 </p>
                 {[
-                  { label: t('serviceLabel'), val: service },
+                  { label: t('serviceLabel'), val: serviceLabel },
                   {
                     label: t('locationLabel'),
                     // Compact, display-only confirmation of the entered
@@ -1264,9 +1303,7 @@ export function JobWizardModal({ service, categoryId, isOpen, onClose }: JobWiza
                   { label: t('scheduleLabel'), val: successScheduleLabel },
                   {
                     label: t('statusLabel'),
-                    // R18 (D-13) — a request without a catalogue category
-                    // reaches no provider feed or notification today.
-                    val: categoryId ? t('postedAndLive') : t('postedNotVisible'),
+                    val: t('postedAndLive'),
                   },
                 ].map((row) => (
                   <div
@@ -1298,7 +1335,7 @@ export function JobWizardModal({ service, categoryId, isOpen, onClose }: JobWiza
               >
                 <Clock size={14} className="text-amber-600 flex-shrink-0" aria-hidden="true" />
                 <p className="text-amber-700" style={{ fontSize: '12px', lineHeight: '1.4' }}>
-                  {categoryId ? t('bidsEta') : t('uncategorisedNotice')}
+                  {t('bidsEta')}
                 </p>
               </div>
             </div>

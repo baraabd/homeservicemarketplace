@@ -265,3 +265,43 @@ const BOOKING_DETAIL = {
     lng: null,
   },
 };
+
+it.each(['en', 'ar'])(
+  'reaches older requests through page failure and retry (%s)',
+  async (language) => {
+    localStorage.setItem('hsm.lang', language);
+    let failed = true;
+    const rows = Array.from({ length: 50 }, (_, i) =>
+      makeRequest({ id: `history-${i}`, slug: 'plumbing' }),
+    );
+    mock
+      .onGet('/v1/me/requests')
+      .reply(({ params }) =>
+        !params.cursor
+          ? [200, { items: rows, nextCursor: 'history-49' }]
+          : failed
+            ? [503, {}]
+            : [
+                200,
+                { items: [makeRequest({ id: 'history-50', slug: 'cleaning' })], nextCursor: null },
+              ],
+      );
+    renderHome();
+    await waitFor(() => expect(screen.getByTestId('request-row-history-49')).toBeInTheDocument());
+    fireEvent.click(screen.getByTestId('view-all-requests'));
+    const panel = screen.getByTestId('all-requests');
+    expect(panel).toHaveAttribute('aria-hidden', 'false');
+    fireEvent.click(within(panel).getByTestId('load-more-requests'));
+    await waitFor(() => expect(within(panel).getByRole('alert')).toBeInTheDocument());
+    expect(within(panel).getByTestId('request-row-history-0')).toBeInTheDocument();
+    failed = false;
+    fireEvent.click(within(panel).getByTestId('load-more-requests'));
+    await waitFor(() =>
+      expect(within(panel).getByTestId('request-row-history-50')).toBeInTheDocument(),
+    );
+    expect(within(panel).getAllByTestId(/^request-row-/)).toHaveLength(51);
+    expect(within(panel).getByTestId('request-row-history-50')).toHaveFocus();
+    expect(within(panel).queryByTestId('load-more-requests')).toBeNull();
+    localStorage.removeItem('hsm.lang');
+  },
+);

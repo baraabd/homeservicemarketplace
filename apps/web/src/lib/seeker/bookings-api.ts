@@ -13,8 +13,12 @@ import { api } from '../api';
 // interceptor; the 401-refresh interceptor handles transparent
 // access-token refresh.
 
-export async function listBookings(query: ListBookingsQuery = {}): Promise<BookingListResponse> {
+export async function listBookings(
+  query: ListBookingsQuery = {},
+  signal?: AbortSignal,
+): Promise<BookingListResponse> {
   const { data } = await api.get<BookingListResponse>('/v1/me/bookings', {
+    signal,
     params: {
       ...(query.status ? { status: query.status } : {}),
       ...(query.limit ? { limit: query.limit } : {}),

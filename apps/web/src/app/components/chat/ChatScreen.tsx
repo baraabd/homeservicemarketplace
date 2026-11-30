@@ -13,6 +13,8 @@ import type { MessageSummary } from '@homeservicemarketplace/contracts';
 import { useLang } from '../../i18n/LanguageContext';
 import { useMarkConversationRead, useMessages, useSendMessage } from '../../hooks/seeker/useChat';
 import { keyForSend, type SendAttempt } from '../../../lib/chat/send-attempt';
+import { ChatPagination } from './ChatPagination';
+import { useChatScroll } from './useChatScroll';
 
 // ─── Render shape ─────────────────────────────────────────────────────────────
 // Slice 3.3 wires ChatScreen to GET /v1/me/conversations/:id/messages.
@@ -46,7 +48,10 @@ function apiToRender(row: MessageSummary, lang: 'en' | 'ar'): RenderMessage {
     id: row.id,
     text: row.body,
     sender: row.sentByMe ? 'user' : 'pro',
-    time,
+    time:
+      time && date.toDateString() !== new Date().toDateString()
+        ? `${date.toLocaleDateString(lang === 'ar' ? 'ar-SA' : 'en-US')} · ${time}`
+        : time,
     // The contract doesn't expose a per-message read flag yet — it
     // ships at the conversation level via lastReadAt. We render
     // sender messages as "delivered" (single check) for now; a future
@@ -86,7 +91,6 @@ export function ChatScreen({ conversationId, contact, onBack, isVisible }: ChatS
   const [sendError, setSendError] = useState<string | null>(null);
   // R12 — the last send that has not been acknowledged, with its key.
   const unacknowledged = useRef<SendAttempt | null>(null);
-  const bottomRef = useRef<HTMLDivElement>(null);
 
   // Server messages → render shape. Pending optimistic rows are
   // appended after the server-confirmed list so they always appear at
@@ -102,13 +106,11 @@ export function ChatScreen({ conversationId, contact, onBack, isVisible }: ChatS
 
   const isInitialLoading = messagesQuery.isLoading && !messagesQuery.data;
   const isError = messagesQuery.isError && !messagesQuery.data;
-
-  // Scroll to bottom on new message
-  useEffect(() => {
-    if (isVisible) {
-      setTimeout(() => bottomRef.current?.scrollIntoView({ behavior: 'smooth' }), 100);
-    }
-  }, [messages, isVisible]);
+  const { scrollRef, preservePosition } = useChatScroll(
+    messages.at(-1)?.id,
+    messages.length,
+    messagesQuery.isFetchingNextPage,
+  );
 
   // Mark read whenever the newest server message on screen changes. R17: keyed
   // on that message's id, not the page length — once the newest page is full a
@@ -256,6 +258,8 @@ export function ChatScreen({ conversationId, contact, onBack, isVisible }: ChatS
 
       {/* ── Messages ── */}
       <div
+        ref={scrollRef}
+        data-testid="chat-scroll"
         className="flex-1 overflow-y-auto px-4 py-4"
         style={{
           scrollbarWidth: 'none',
@@ -304,18 +308,24 @@ export function ChatScreen({ conversationId, contact, onBack, isVisible }: ChatS
           </div>
         ) : (
           <>
-            {/* Date separator */}
-            <div className="flex items-center gap-3 mb-4">
-              <div className="flex-1 h-px bg-slate-200" />
-              <span
-                className="text-slate-400 bg-white px-3 py-1 rounded-full border border-slate-200"
-                style={{ fontSize: '11px', fontWeight: 500 }}
-              >
-                {t('today')}
-              </span>
-              <div className="flex-1 h-px bg-slate-200" />
-            </div>
-
+            <ChatPagination
+              kind="messages"
+              hasMore={messagesQuery.hasNextPage}
+              loading={messagesQuery.isFetching}
+              failed={messagesQuery.isError || Boolean(messagesQuery.data?.paginationError)}
+              onLoad={() => {
+                if (
+                  messagesQuery.data?.paginationError ||
+                  (messagesQuery.isError && !messagesQuery.isFetchNextPageError)
+                ) {
+                  void messagesQuery.refetch();
+                  return;
+                }
+                preservePosition();
+                void messagesQuery.fetchNextPage({ cancelRefetch: false });
+              }}
+              lang={langKey}
+            />
             {messages.map((msg, idx) => {
               const isUser = msg.sender === 'user';
               const showAvatar = !isUser && (idx === 0 || messages[idx - 1].sender !== 'pro');
@@ -323,6 +333,8 @@ export function ChatScreen({ conversationId, contact, onBack, isVisible }: ChatS
               return (
                 <div
                   key={msg.id}
+                  data-testid="chat-message"
+                  data-message-id={msg.id}
                   className={`flex items-end gap-2 mb-3 ${isUser ? 'justify-end' : 'justify-start'}`}
                 >
                   {/* Pro avatar */}
@@ -390,8 +402,6 @@ export function ChatScreen({ conversationId, contact, onBack, isVisible }: ChatS
             })}
           </>
         )}
-
-        <div ref={bottomRef} />
       </div>
 
       {/* ── Input Bar ── */}

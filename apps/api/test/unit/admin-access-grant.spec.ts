@@ -15,19 +15,26 @@
 
 import {
   assertGrantNotProductionUnsafe,
+  grantAdminAccessByPhone,
+  grantAdminByPhoneWithTx,
   grantAdminWithTx,
   grantProviderWithTx,
+  resolvePhoneAdminGrantFromArgv,
 } from '@homeservicemarketplace/database';
 
 interface FakeUser {
   id: string;
-  email: string;
+  email: string | null;
   firstName: string;
   lastName: string;
   status: string;
   emailVerifiedAt: Date | null;
   passwordHash: string | null;
   deletedAt: Date | null;
+  phoneNumber?: string | null;
+  phoneVerifiedAt?: Date | null;
+  isActive?: boolean;
+  lockedUntil?: Date | null;
 }
 
 interface FakeProviderProfile {
@@ -61,6 +68,14 @@ function makeFakeTx(
       findFirst: jest.fn(
         async (args: { where: { email: string; deletedAt: null } }) =>
           users.find((u) => u.email === args.where.email && u.deletedAt === null) ?? null,
+      ),
+      findUnique: jest.fn(
+        async (args: { where: { id?: string; phoneNumber?: string } }) =>
+          users.find((u) =>
+            args.where.id !== undefined
+              ? u.id === args.where.id
+              : u.phoneNumber === args.where.phoneNumber,
+          ) ?? null,
       ),
       create: jest.fn(async (args: { data: Partial<FakeUser> }) => {
         const u: FakeUser = {
@@ -101,6 +116,8 @@ function makeFakeTx(
     auditEvent: {
       create: jest.fn(async (args: { data: Record<string, unknown> }) => args.data),
     },
+    $queryRaw: jest.fn(async () => []),
+    session: { updateMany: jest.fn(async () => ({ count: 1 })) },
     providerProfile: {
       findUnique: jest.fn(
         async (args: { where: { userId: string } }) =>
@@ -153,6 +170,226 @@ const ACTIVE_USER: FakeUser = {
 };
 
 const withUser = () => makeFakeTx({ users: [{ ...ACTIVE_USER }], roles: SYSTEM_ROLES });
+
+const VERIFIED_PHONE_USER: FakeUser = {
+  ...ACTIVE_USER,
+  email: null,
+  emailVerifiedAt: null,
+  phoneNumber: '+12025550123',
+  phoneVerifiedAt: new Date('2026-01-01T00:00:00Z'),
+  isActive: true,
+  lockedUntil: null,
+};
+
+const withPhoneUser = (changes: Partial<FakeUser> = {}) =>
+  makeFakeTx({ users: [{ ...VERIFIED_PHONE_USER, ...changes }], roles: SYSTEM_ROLES });
+
+describe('explicit phone administrator bootstrap', () => {
+  it('grants only customer/admin on an existing verified WhatsApp-only identity without changing its proof or profile', async () => {
+    const tx = withPhoneUser();
+    const before = { ...tx._state.users[0] };
+    const summary = await grantAdminByPhoneWithTx(tx as never, VERIFIED_PHONE_USER.phoneNumber!);
+
+    expect(summary).toMatchObject({
+      kind: 'admin',
+      selector: 'phone',
+      userId: 'u-1',
+      userExisted: true,
+      userCreated: false,
+      rolesAttached: ['customer', 'admin'],
+      maskedPhoneNumber: '+********123',
+    });
+    expect(JSON.stringify(summary)).not.toContain(VERIFIED_PHONE_USER.phoneNumber);
+    expect(tx._state.users[0]).toEqual(before);
+    expect(tx.user.create).not.toHaveBeenCalled();
+    expect(tx.providerProfile.create).not.toHaveBeenCalled();
+    expect(tx.providerProfile.update).not.toHaveBeenCalled();
+    expect(tx._state.userRoles.map((row) => row.roleId)).toEqual(['role-customer', 'role-admin']);
+    expect(tx.$queryRaw).toHaveBeenCalledTimes(1);
+    expect(tx.user.findUnique).toHaveBeenNthCalledWith(1, {
+      where: { phoneNumber: VERIFIED_PHONE_USER.phoneNumber },
+      select: { id: true },
+    });
+    expect(tx.user.findUnique).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({ where: { id: 'u-1' } }),
+    );
+    expect(tx.session.updateMany).toHaveBeenCalledWith({
+      where: { userId: 'u-1', revokedAt: null },
+      data: { revokedAt: expect.any(Date) },
+    });
+    expect(tx.auditEvent.create).toHaveBeenCalledWith({
+      data: {
+        userId: 'u-1',
+        type: 'ROLE_ASSIGNED',
+        metadata: {
+          roleName: 'admin',
+          actorSystem: 'operator-cli:grant-admin',
+          userCreated: false,
+          targetSelector: 'phone',
+        },
+      },
+    });
+    expect(JSON.stringify(tx.auditEvent.create.mock.calls)).not.toContain(
+      VERIFIED_PHONE_USER.phoneNumber,
+    );
+  });
+
+  it('does not audit or revoke sessions again when the administrator role is already present', async () => {
+    const tx = withPhoneUser();
+    await grantAdminByPhoneWithTx(tx as never, VERIFIED_PHONE_USER.phoneNumber!);
+    const summary = await grantAdminByPhoneWithTx(tx as never, VERIFIED_PHONE_USER.phoneNumber!);
+    expect(summary.rolesAttached).toEqual([]);
+    expect(summary.rolesAlreadyPresent).toEqual(['customer', 'admin']);
+    expect(tx._state.userRoles).toHaveLength(2);
+    expect(tx.auditEvent.create).toHaveBeenCalledTimes(1);
+    expect(tx.session.updateMany).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['unverified', { phoneVerifiedAt: null }],
+    ['pending registration', { status: 'PENDING_VERIFICATION' }],
+    ['suspended', { status: 'SUSPENDED' }],
+    ['locked status', { status: 'LOCKED' }],
+    ['inactive', { isActive: false }],
+    ['soft deleted', { deletedAt: new Date() }],
+    ['temporarily locked', { lockedUntil: new Date('2999-01-01T00:00:00Z') }],
+  ] as const)(
+    'refuses a %s account without any privilege or identity writes',
+    async (_label, changes) => {
+      const tx = withPhoneUser(changes);
+      await expect(
+        grantAdminByPhoneWithTx(tx as never, VERIFIED_PHONE_USER.phoneNumber!),
+      ).rejects.toThrow(/active, verified and unlocked/);
+      expect(tx.userRole.upsert).not.toHaveBeenCalled();
+      expect(tx.user.create).not.toHaveBeenCalled();
+      expect(tx.session.updateMany).not.toHaveBeenCalled();
+      expect(tx.auditEvent.create).not.toHaveBeenCalled();
+    },
+  );
+
+  it('permits an expired temporary lock without changing the lock record', async () => {
+    const lockedUntil = new Date('2000-01-01T00:00:00Z');
+    const tx = withPhoneUser({ lockedUntil });
+    const summary = await grantAdminByPhoneWithTx(tx as never, VERIFIED_PHONE_USER.phoneNumber!);
+    expect(summary.rolesAttached).toContain('admin');
+    expect(tx._state.users[0].lockedUntil).toEqual(lockedUntil);
+  });
+
+  it('refuses an unknown phone and never creates a replacement identity', async () => {
+    const tx = makeFakeTx({ roles: SYSTEM_ROLES });
+    await expect(
+      grantAdminByPhoneWithTx(tx as never, VERIFIED_PHONE_USER.phoneNumber!),
+    ).rejects.toThrow(/No existing account/);
+    expect(tx.user.create).not.toHaveBeenCalled();
+    expect(tx.userRole.upsert).not.toHaveBeenCalled();
+    expect(tx.auditEvent.create).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['phone reassigned', { phoneNumber: '+12025550124' }],
+    ['proof removed', { phoneVerifiedAt: null }],
+    ['account suspended', { status: 'SUSPENDED' }],
+  ] as const)('refuses %s while waiting for the original account lock', async (_label, changes) => {
+    const tx = withPhoneUser();
+    tx.$queryRaw.mockImplementationOnce(async () => {
+      Object.assign(tx._state.users[0], changes);
+      return [];
+    });
+    await expect(
+      grantAdminByPhoneWithTx(tx as never, VERIFIED_PHONE_USER.phoneNumber!),
+    ).rejects.toThrow(/active, verified and unlocked/);
+    expect(tx.userRole.upsert).not.toHaveBeenCalled();
+    expect(tx.session.updateMany).not.toHaveBeenCalled();
+    expect(tx.auditEvent.create).not.toHaveBeenCalled();
+  });
+
+  it('refuses missing system roles before the first role assignment', async () => {
+    const tx = makeFakeTx({ users: [{ ...VERIFIED_PHONE_USER }], roles: [SYSTEM_ROLES[0]] });
+    await expect(
+      grantAdminByPhoneWithTx(tx as never, VERIFIED_PHONE_USER.phoneNumber!),
+    ).rejects.toThrow(/system role "admin" is not seeded/);
+    expect(tx.userRole.upsert).not.toHaveBeenCalled();
+    expect(tx.session.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('runs lookup, lock, grants, session revocation and audit inside one supplied transaction', async () => {
+    const tx = withPhoneUser();
+    const client = { $transaction: jest.fn(async (run: (value: unknown) => unknown) => run(tx)) };
+    await grantAdminAccessByPhone(client as never, {
+      phoneNumber: VERIFIED_PHONE_USER.phoneNumber!,
+    });
+    expect(client.$transaction).toHaveBeenCalledTimes(1);
+    expect(tx.userRole.upsert).toHaveBeenCalledTimes(2);
+    expect(tx.session.updateMany).toHaveBeenCalledTimes(1);
+    expect(tx.auditEvent.create).toHaveBeenCalledTimes(1);
+  });
+
+  it('validates a direct caller before opening a transaction', async () => {
+    const client = { $transaction: jest.fn() };
+    await expect(
+      grantAdminAccessByPhone(client as never, { phoneNumber: '12025550123' }),
+    ).rejects.toThrow(/full --phone/);
+    expect(client.$transaction).not.toHaveBeenCalled();
+  });
+});
+
+describe('phone CLI selector is explicit and cannot fall back to email', () => {
+  it.each([['--phone', '+12025550123'], ['--phone=+12025550123']])(
+    'accepts one canonical selector: %j',
+    (...argv) => {
+      expect(resolvePhoneAdminGrantFromArgv(argv, {})).toEqual({ phoneNumber: '+12025550123' });
+    },
+  );
+
+  it.each([
+    [],
+    ['operator@example.com'],
+    ['operator@example.com', '--create-if-missing'],
+    ['operator@example.com', '--provider', '--activate'],
+  ])('leaves the existing email CLI mode unchanged: %j', (...argv) => {
+    expect(resolvePhoneAdminGrantFromArgv(argv, {})).toBeNull();
+  });
+
+  it.each([
+    ['--phone'],
+    ['--phone='],
+    ['--phone', '12025550123'],
+    ['--phone', '+0123456789'],
+    ['--phone', '+1202 5550123'],
+    ['--phone', '+12345'],
+    ['--phone', '+1234567890123456'],
+    ['--phone', 'operator@example.com'],
+    ['--phone', '--create-if-missing'],
+    ['--phone', '+12025550123', '--phone', '+12025550124'],
+    ['--phone=+12025550123', '--phone=+12025550124'],
+    ['--phone', '+12025550123', 'operator@example.com'],
+    ['--phone', '+12025550123', '--create-if-missing'],
+    ['--phone', '+12025550123', '--provider'],
+    ['--phone', '+12025550123', '--activate'],
+    ['--phone', '+12025550123', '--unknown'],
+    ['--Phone', '+12025550123'],
+    ['--phone-number', '+12025550123'],
+    ['--phne=+12025550123'],
+    ['--phne', '+12025550123'],
+    ['+12025550123'],
+    ['operator@example.com', '--unknown'],
+    ['first@example.com', 'second@example.com'],
+  ])('rejects invalid or conflicting arguments: %j', (...argv) => {
+    expect(() => resolvePhoneAdminGrantFromArgv(argv, {})).toThrow();
+  });
+
+  it.each([
+    { GRANT_EMAIL: 'operator@example.com' },
+    { GRANT_CREATE_IF_MISSING: 'true' },
+    { GRANT_KIND: 'provider' },
+    { GRANT_ACTIVATE_PROVIDER: 'true' },
+  ])('rejects conflicting environment options: %j', (env) => {
+    expect(() => resolvePhoneAdminGrantFromArgv(['--phone', '+12025550123'], env)).toThrow(
+      /admin-only/,
+    );
+  });
+});
 
 describe('grantAdminWithTx — admin axis only', () => {
   it('attaches customer + admin and NEVER creates a ProviderProfile', async () => {

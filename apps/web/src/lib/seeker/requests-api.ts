@@ -17,8 +17,10 @@ import { api } from '../api';
 
 export async function listServiceRequests(
   query: ListServiceRequestsQuery = {},
+  signal?: AbortSignal,
 ): Promise<ServiceRequestListResponse> {
   const { data } = await api.get<ServiceRequestListResponse>('/v1/me/requests', {
+    signal,
     params: {
       ...(query.status ? { status: query.status } : {}),
       ...(query.limit ? { limit: query.limit } : {}),

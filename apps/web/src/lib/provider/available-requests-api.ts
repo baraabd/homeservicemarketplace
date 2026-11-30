@@ -12,6 +12,7 @@ import { api } from '../api';
 
 export async function listAvailableRequests(
   query: ProviderAvailableRequestsQuery = {},
+  signal?: AbortSignal,
 ): Promise<ProviderAvailableRequestListResponse> {
   const params: Record<string, string | number> = {};
   if (query.category) params.category = query.category;
@@ -20,8 +21,21 @@ export async function listAvailableRequests(
   if (query.cursor) params.cursor = query.cursor;
   const { data } = await api.get<ProviderAvailableRequestListResponse>(
     '/v1/provider/available-requests',
-    { params },
+    { params, signal },
   );
+  // K05's cursor is a scan continuation: an empty/short page can still
+  // continue, and the cursor need not be one of its visible request ids.
+  if (
+    !data ||
+    !Array.isArray(data.items) ||
+    data.items.some((item) => !item || typeof item.id !== 'string' || !item.id.trim()) ||
+    (data.nextCursor !== null &&
+      (typeof data.nextCursor !== 'string' ||
+        !data.nextCursor.trim() ||
+        data.nextCursor === query.cursor))
+  ) {
+    throw new Error('Invalid available requests response');
+  }
   return data;
 }
 

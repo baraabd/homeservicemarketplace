@@ -209,10 +209,12 @@ test.describe.serial('R18 cross-role lifecycle — real browsers, API and Postgr
     // POST makes delivery depend on when the outbox worker observes the grant.
     await approveForWork(provider, categoryId, 'Aleppo');
     await approveForWork(outsider, categoryId, 'Damascus');
-    await seekerPage
-      .getByTestId('service-categories-grid')
-      .getByRole('button', { name: category.labelEn, exact: true })
-      .click();
+    // The generic entry previously committed an uncategorized request that
+    // could never reach this provider. Require a deliberate catalogue choice
+    // and then prove the entire existing lifecycle with that same request.
+    await seekerPage.getByRole('button', { name: /post\s+new job/i }).click();
+    await expect(seekerPage.getByRole('button', { name: /next step/i })).toBeDisabled();
+    await seekerPage.getByTestId('job-service-category').selectOption(categoryId);
     await seekerPage.getByRole('button', { name: /next step/i }).click();
     const created = seekerPage.waitForResponse(isCall('POST', `${REAL_API}/v1/me/requests`));
     await seekerPage.getByRole('button', { name: /confirm job/i }).click();

@@ -32,7 +32,7 @@
 // notifications never leak into a fresh login's first poll.
 
 import { useEffect, useRef } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQueryClient, type InfiniteData } from '@tanstack/react-query';
 import type {
   NotificationListResponse,
   NotificationSummary,
@@ -40,6 +40,7 @@ import type {
 } from '@homeservicemarketplace/contracts';
 
 import { providerQueryKeys } from '../provider/query-keys';
+import { newestNotificationPage } from '../notification-pages';
 import { seekerQueryKeys } from '../seeker/query-keys';
 import { authRequestScope, isLocallySignedOut } from '../auth-session-boundary';
 import { dispatchInvalidations } from './use-realtime-socket';
@@ -180,7 +181,12 @@ export function useNotificationArrivalWatcher({
       ) {
         return;
       }
-      const data = event.query.state.data as NotificationListResponse | undefined;
+      const data = newestNotificationPage(
+        event.query.state.data as
+          | NotificationListResponse
+          | InfiniteData<NotificationListResponse>
+          | undefined,
+      );
       if (!data || !Array.isArray(data.items)) return;
       if (!getWatermark(currentUserId, experience).baselineSet) {
         seedBaselineFromCache(qc, currentUserId, experience, isCurrent);
@@ -247,7 +253,12 @@ function seedBaselineFromCache(
     ) {
       continue;
     }
-    const data = query.state.data as NotificationListResponse | undefined;
+    const data = newestNotificationPage(
+      query.state.data as
+        | NotificationListResponse
+        | InfiniteData<NotificationListResponse>
+        | undefined,
+    );
     if (!data?.items) continue;
     hasLoadedList = true;
     for (const n of data.items) {

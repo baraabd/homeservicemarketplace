@@ -29,8 +29,11 @@ import { LeadCard, LeadCardProps } from './LeadCard';
 import { BidsScreen } from './BidsScreen';
 import { JobDetailView, type JobDetailSource } from './JobDetailView';
 import { AllLeadsView } from './AllLeadsView';
+import { JobListPagination } from './JobListPagination';
 import { NotificationDrawer, AppNotification } from '../notifications/NotificationDrawer';
+import { flattenNotificationPages } from '../../../lib/notification-pages';
 import { ChatScreen } from '../chat/ChatScreen';
+import { ChatPagination } from '../chat/ChatPagination';
 import { Snackbar } from '../ds/Snackbar';
 import { ProfileTab } from '../profile/ProfileTab';
 import { TabSkeleton } from '../ui/SkeletonLoader';
@@ -317,7 +320,7 @@ export function HomeScreen({ isOffline, onServiceSelect }: HomeScreenProps) {
   const markReadMut = useMarkNotificationRead();
   const markAllReadMut = useMarkAllNotificationsRead();
   const notifications: AppNotification[] = useMemo(() => {
-    const items = notificationsQuery.data?.items ?? [];
+    const items = flattenNotificationPages(notificationsQuery.data?.pages);
     return items.map((n) => apiNotifToRender(n, lang === 'ar' ? 'ar' : 'en'));
   }, [notificationsQuery.data, lang]);
 
@@ -444,11 +447,12 @@ export function HomeScreen({ isOffline, onServiceSelect }: HomeScreenProps) {
   // experience, which can exceed the 50 rows loaded. When it cannot be read it
   // is unknown — not the loaded rows' count, and not zero.
   const unreadCount = unreadCountQuery.data?.count;
-  const notificationsStatus: 'loading' | 'error' | 'ready' = notificationsQuery.isError
-    ? 'error'
-    : notificationsQuery.isPending
-      ? 'loading'
-      : 'ready';
+  const notificationsStatus: 'loading' | 'error' | 'ready' =
+    notificationsQuery.isError && !notificationsQuery.isFetchNextPageError
+      ? 'error'
+      : notificationsQuery.isPending
+        ? 'loading'
+        : 'ready';
   const retryNotifications = () => {
     void notificationsQuery.refetch();
     void unreadCountQuery.refetch();
@@ -819,10 +823,12 @@ export function HomeScreen({ isOffline, onServiceSelect }: HomeScreenProps) {
                     style={{ fontSize: '10px', fontWeight: 800 }}
                   >
                     {activeLeads.length}
+                    {requestsQuery.hasNextPage ? '+' : ''}
                   </span>
                 </div>
                 <button
                   onClick={() => setShowAllLeads(true)}
+                  data-testid="view-all-requests"
                   className="flex items-center gap-1 text-amber-600 active:opacity-70"
                   style={{ fontSize: '13px', fontWeight: 600 }}
                 >
@@ -835,6 +841,23 @@ export function HomeScreen({ isOffline, onServiceSelect }: HomeScreenProps) {
                   {t('pendingTip')}
                 </p>
               </div>
+              {requestsQuery.isLoading && !requestsQuery.data && (
+                <p role="status" className="px-4 py-2 text-sm text-slate-500">
+                  {lang === 'ar' ? 'جارٍ تحميل الطلبات…' : 'Loading requests…'}
+                </p>
+              )}
+              {requestsQuery.isError && !requestsQuery.data && (
+                <div role="alert" className="px-4 py-2 text-sm">
+                  {lang === 'ar' ? 'تعذّر تحميل الطلبات.' : 'Could not load requests.'}{' '}
+                  <button
+                    type="button"
+                    className="min-h-11 underline"
+                    onClick={() => void requestsQuery.refetch()}
+                  >
+                    {lang === 'ar' ? 'إعادة المحاولة' : 'Retry'}
+                  </button>
+                </div>
+              )}
               {/* Sprint 7.12 — `touch-action: pan-x` overrides the
                   parent's `overflow-y-auto` default of pan-y so a
                   horizontal swipe on mobile actually scrolls the
@@ -1093,6 +1116,24 @@ export function HomeScreen({ isOffline, onServiceSelect }: HomeScreenProps) {
                 </motion.button>
               ))
             )}
+            <JobListPagination
+              kind="bookings"
+              lang={lang}
+              itemCount={bookings.length}
+              itemSelector='[data-testid^="booking-card-"]'
+              hasMore={Boolean(bookingsQuery.hasNextPage)}
+              loading={bookingsQuery.isFetching}
+              failed={
+                Boolean(bookingsQuery.data) &&
+                (bookingsQuery.isError || bookingsQuery.paginationError)
+              }
+              onLoad={() =>
+                void (bookingsQuery.paginationError ||
+                (bookingsQuery.isError && !bookingsQuery.isFetchNextPageError)
+                  ? bookingsQuery.refetch()
+                  : bookingsQuery.fetchNextPage({ cancelRefetch: false }))
+              }
+            />
           </motion.div>
         );
 
@@ -1222,6 +1263,23 @@ export function HomeScreen({ isOffline, onServiceSelect }: HomeScreenProps) {
                 );
               })
             )}
+            <ChatPagination
+              kind="conversations"
+              hasMore={conversationsQuery.hasNextPage}
+              loading={conversationsQuery.isFetching}
+              failed={
+                conversationsQuery.isError || Boolean(conversationsQuery.data?.paginationError)
+              }
+              onLoad={() => {
+                if (
+                  conversationsQuery.data?.paginationError ||
+                  (conversationsQuery.isError && !conversationsQuery.isFetchNextPageError)
+                )
+                  void conversationsQuery.refetch();
+                else void conversationsQuery.fetchNextPage({ cancelRefetch: false });
+              }}
+              lang={lang}
+            />
           </motion.div>
         );
 
@@ -1359,6 +1417,21 @@ export function HomeScreen({ isOffline, onServiceSelect }: HomeScreenProps) {
         <AllLeadsView
           leads={leads}
           isVisible={showAllLeads}
+          loading={requestsQuery.isLoading && !requestsQuery.data}
+          failed={requestsQuery.isError && !requestsQuery.data}
+          onRetry={() => void requestsQuery.refetch()}
+          pagination={{
+            hasMore: Boolean(requestsQuery.hasNextPage),
+            loading: requestsQuery.isFetching,
+            failed:
+              Boolean(requestsQuery.data) &&
+              (requestsQuery.isError || requestsQuery.paginationError),
+            onLoad: () =>
+              void (requestsQuery.paginationError ||
+              (requestsQuery.isError && !requestsQuery.isFetchNextPageError)
+                ? requestsQuery.refetch()
+                : requestsQuery.fetchNextPage({ cancelRefetch: false })),
+          }}
           onBack={() => setShowAllLeads(false)}
           onOpenBids={(lead) => {
             setShowAllLeads(false);
@@ -1418,6 +1491,7 @@ export function HomeScreen({ isOffline, onServiceSelect }: HomeScreenProps) {
         {/* Chat Screen */}
         {chatContact && (
           <ChatScreen
+            key={chatContact.conversationId}
             conversationId={chatContact.conversationId}
             contact={chatContact}
             onBack={() => setChatContact(null)}
@@ -1437,6 +1511,16 @@ export function HomeScreen({ isOffline, onServiceSelect }: HomeScreenProps) {
           status={notificationsStatus}
           onRetry={retryNotifications}
           totalUnread={unreadCount}
+          hasMore={notificationsQuery.hasNextPage}
+          loadingMore={notificationsQuery.isFetching}
+          moreFailed={notificationsQuery.isFetchNextPageError || notificationsQuery.paginationError}
+          onLoadMore={() => {
+            if (notificationsQuery.isFetching) return;
+            if (notificationsQuery.paginationError) void notificationsQuery.refetch();
+            else void notificationsQuery.fetchNextPage({ cancelRefetch: false });
+          }}
+          markAllPending={markAllReadMut.isPending}
+          readFailed={markReadMut.isError || markAllReadMut.isError}
         />
       </div>
 

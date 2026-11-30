@@ -20,14 +20,29 @@ export async function getProviderEarningsSummary(): Promise<EarningsSummary> {
 
 export async function listProviderEarningsTransactions(
   query: ListProviderEarningsTransactionsQuery = {},
+  signal?: AbortSignal,
 ): Promise<ListProviderEarningsTransactionsResponse> {
   const params: Record<string, string | number> = {};
   if (query.limit !== undefined) params.limit = query.limit;
   if (query.cursor) params.cursor = query.cursor;
   const { data } = await api.get<ListProviderEarningsTransactionsResponse>(
     '/v1/provider/earnings/transactions',
-    { params },
+    { params, signal },
   );
+  // A missing/cyclic cursor must not be presented as a complete history. The
+  // endpoint's continuation is the final returned booking id, or explicit null.
+  if (
+    !data ||
+    !Array.isArray(data.items) ||
+    data.items.some((item) => !item || typeof item.id !== 'string' || !item.id.trim()) ||
+    (data.nextCursor !== null &&
+      (typeof data.nextCursor !== 'string' ||
+        !data.nextCursor.trim() ||
+        data.nextCursor === query.cursor ||
+        data.nextCursor !== data.items.at(-1)?.id))
+  ) {
+    throw new Error('Invalid provider earnings history response');
+  }
   return data;
 }
 

@@ -1,7 +1,9 @@
-import { useQuery } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import type {
   EarningsChartRange,
+  EarningsTransaction,
   ListProviderEarningsTransactionsQuery,
+  ListProviderEarningsTransactionsResponse,
 } from '@homeservicemarketplace/contracts';
 
 import { providerQueryKeys } from '../../../lib/provider/query-keys';
@@ -47,6 +49,58 @@ export function useProviderEarningsTransactions(
     refetchOnWindowFocus: true,
     staleTime: STALE_MS,
   });
+}
+
+/** The complete booking-value history, following the server's cursor. Wallet
+ * invalidation re-walks loaded pages, so a newly completed booking cannot make
+ * an older row disappear at a stale page boundary. The signal prevents a late
+ * page from repopulating protected data after sign-out or a query change. */
+export function useProviderEarningsTransactionPages(
+  filters: Pick<ListProviderEarningsTransactionsQuery, 'limit'> = {},
+) {
+  const query = useInfiniteQuery({
+    queryKey: providerQueryKeys.wallet.transactionPages({ limit: filters.limit ?? null }),
+    initialPageParam: undefined as string | undefined,
+    queryFn: ({ pageParam, signal }) =>
+      listProviderEarningsTransactions({ limit: filters.limit, cursor: pageParam }, signal),
+    getNextPageParam: (last, _pages, _lastParam, params) =>
+      last.nextCursor && !params.includes(last.nextCursor) ? last.nextCursor : undefined,
+    refetchInterval: REFETCH_MS,
+    refetchOnWindowFocus: true,
+    staleTime: STALE_MS,
+  });
+  // A server cycle is an incomplete history, not the terminal page. Stop
+  // following it and offer a fresh traversal rather than an endless More loop.
+  const paginationError = Boolean(
+    query.data?.pages.some(
+      (page, index) =>
+        page.nextCursor !== null &&
+        query.data!.pageParams.slice(0, index + 1).includes(page.nextCursor),
+    ),
+  );
+  return { ...query, paginationError };
+}
+
+export function flattenEarningsPages(
+  pages: readonly ListProviderEarningsTransactionsResponse[] | undefined,
+): EarningsTransaction[] {
+  const items: EarningsTransaction[] = [];
+  const seen = new Set<string>();
+  let duplicates = 0;
+  for (const page of pages ?? []) {
+    for (const item of page.items) {
+      if (seen.has(item.id)) {
+        duplicates += 1;
+        continue;
+      }
+      seen.add(item.id);
+      items.push(item);
+    }
+  }
+  if (duplicates > 0) {
+    console.error('provider earnings: the server returned overlapping pages', { duplicates });
+  }
+  return items;
 }
 
 export function useProviderEarningsChart(range: EarningsChartRange = '30d') {

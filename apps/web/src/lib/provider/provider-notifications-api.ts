@@ -8,6 +8,7 @@ import type {
 } from '@homeservicemarketplace/contracts';
 
 import { api } from '../api';
+import { markShownNotificationsRead } from '../notification-pages';
 
 // Sprint 5.5 — provider-side wrappers around /v1/me/notifications.
 //
@@ -21,8 +22,10 @@ const PROVIDER_EXPERIENCE = 'provider' as const;
 
 export async function listProviderNotifications(
   query: Omit<ListNotificationsQuery, 'experience'> = {},
+  signal?: AbortSignal,
 ): Promise<NotificationListResponse> {
   const { data } = await api.get<NotificationListResponse>('/v1/me/notifications', {
+    signal,
     params: {
       experience: PROVIDER_EXPERIENCE,
       ...(query.unread !== undefined ? { unread: query.unread } : {}),
@@ -55,11 +58,13 @@ export async function markProviderNotificationRead(
 export async function markAllProviderNotificationsRead(
   ids: string[],
 ): Promise<MarkAllNotificationsReadResponse> {
-  const body: MarkAllNotificationsReadRequest = { ids };
-  const { data } = await api.post<MarkAllNotificationsReadResponse>(
-    '/v1/me/notifications/read-all',
-    body,
-    { params: { experience: PROVIDER_EXPERIENCE } },
-  );
-  return data;
+  return markShownNotificationsRead(ids, async (batch) => {
+    const body: MarkAllNotificationsReadRequest = { ids: batch };
+    const { data } = await api.post<MarkAllNotificationsReadResponse>(
+      '/v1/me/notifications/read-all',
+      body,
+      { params: { experience: PROVIDER_EXPERIENCE } },
+    );
+    return data;
+  });
 }

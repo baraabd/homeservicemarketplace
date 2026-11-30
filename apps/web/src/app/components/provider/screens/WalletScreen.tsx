@@ -8,13 +8,14 @@
 // is now its own module behind its own route; behaviour is unchanged by this
 // move.
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { useLang } from '../../../i18n/LanguageContext';
 import {
   useProviderEarningsChart,
   useProviderEarningsSummary,
-  useProviderEarningsTransactions,
+  flattenEarningsPages,
+  useProviderEarningsTransactionPages,
 } from '../../../hooks/provider/useProviderEarnings';
 import {
   LAUNCH_CURRENCY,
@@ -45,12 +46,28 @@ export function WalletScreen() {
   // Withdrawals are intentionally out of scope; the CTA stays disabled
   // until the payouts module ships.
   const summaryQuery = useProviderEarningsSummary();
-  const txQuery = useProviderEarningsTransactions({});
+  const txQuery = useProviderEarningsTransactionPages();
+  const historyError = txQuery.isError || txQuery.paginationError;
   const [chartRange, setChartRange] = useState<EarningsChartRange>('30d');
   const chartQuery = useProviderEarningsChart(chartRange);
 
   const summary = summaryQuery.data;
-  const transactions = txQuery.data?.items ?? [];
+  const transactions = useMemo(() => flattenEarningsPages(txQuery.data?.pages), [txQuery.data]);
+  const firstNewIndex = useRef<number | null>(null);
+  const rowRefs = useRef(new Map<string, HTMLDivElement>());
+  useEffect(() => {
+    const index = firstNewIndex.current;
+    if (index === null || txQuery.isFetchingNextPage) return;
+    firstNewIndex.current = null;
+    const next = transactions[index];
+    if (next) rowRefs.current.get(next.id)?.focus();
+  }, [transactions, txQuery.isFetchingNextPage]);
+
+  const loadMore = () => {
+    if (!txQuery.hasNextPage || txQuery.isFetching) return;
+    firstNewIndex.current = transactions.length;
+    void txQuery.fetchNextPage({ cancelRefetch: false });
+  };
   const moneyLang = lang === 'ar' ? 'ar' : 'en';
 
   // K02 — one figure per currency, never a sum across currencies. The
@@ -122,6 +139,14 @@ export function WalletScreen() {
       lang === 'ar'
         ? 'لا توجد معاملات بعد. أكمل أول حجز لتظهر هنا.'
         : 'No transactions yet. Complete your first booking to see them here.',
+    loadMore: lang === 'ar' ? 'عرض المزيد' : 'Load more',
+    loadingMore: lang === 'ar' ? 'جارٍ تحميل المزيد من المعاملات…' : 'Loading more transactions…',
+    moreFailed:
+      lang === 'ar' ? 'تعذّر تحميل المزيد من المعاملات.' : 'Could not load more transactions.',
+    retry: lang === 'ar' ? 'إعادة المحاولة' : 'Try again',
+    allShown: lang === 'ar' ? 'تم عرض كل المعاملات' : 'All transactions shown',
+    showing: (n: number) =>
+      lang === 'ar' ? `عدد المعاملات المعروضة: ${n}` : `Showing ${n} transactions`,
     rangeTitle: lang === 'ar' ? 'الأرباح اليومية' : 'Daily earnings',
     range7d: lang === 'ar' ? '٧ أيام' : '7d',
     range30d: lang === 'ar' ? '٣٠ يوم' : '30d',
@@ -367,13 +392,13 @@ export function WalletScreen() {
           {transactions.length === 0 ? (
             <div
               className="flex flex-col items-center justify-center py-10 px-4 gap-3 text-center"
-              role="status"
+              role={historyError ? 'alert' : 'status'}
             >
               <div className="w-14 h-14 rounded-2xl bg-slate-100 dark:bg-slate-700 flex items-center justify-center">
                 <Wallet size={24} className="text-slate-300" />
               </div>
               <p className="text-slate-400" style={{ fontSize: '13px' }}>
-                {txQuery.isError ? L.failed : txQuery.isPending ? L.loading : L.historyEmpty}
+                {historyError ? L.failed : txQuery.isPending ? L.loading : L.historyEmpty}
               </p>
             </div>
           ) : (
@@ -385,6 +410,12 @@ export function WalletScreen() {
               return (
                 <div
                   key={tx.id}
+                  ref={(node) => {
+                    if (node) rowRefs.current.set(tx.id, node);
+                    else rowRefs.current.delete(tx.id);
+                  }}
+                  tabIndex={-1}
+                  data-testid={`provider-earnings-row-${tx.id}`}
                   className={`flex items-center gap-3 px-4 py-3.5 ${i > 0 ? 'border-t border-slate-50 dark:border-slate-700' : ''}`}
                 >
                   <div className="w-9 h-9 rounded-2xl flex items-center justify-center flex-shrink-0 bg-green-100 dark:bg-green-900/30">
@@ -413,6 +444,38 @@ export function WalletScreen() {
             })
           )}
         </div>
+        {historyError && transactions.length > 0 && (
+          <p role="alert" className="mt-3 text-sm text-rose-700 dark:text-rose-300">
+            {txQuery.isFetchNextPageError ? L.moreFailed : L.failed}
+          </p>
+        )}
+        {txQuery.hasNextPage || historyError ? (
+          <button
+            type="button"
+            onClick={() => {
+              if (txQuery.paginationError || (txQuery.isError && !txQuery.isFetchNextPageError))
+                void txQuery.refetch();
+              else if (txQuery.hasNextPage) loadMore();
+              else void txQuery.refetch();
+            }}
+            disabled={txQuery.isFetching}
+            aria-busy={txQuery.isFetching}
+            data-testid="provider-earnings-load-more"
+            className="mt-3 min-h-11 w-full rounded-xl border border-slate-400 bg-white px-4 py-3 text-sm font-semibold text-slate-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 disabled:opacity-60 dark:border-slate-500 dark:bg-slate-800 dark:text-slate-100"
+          >
+            {txQuery.isFetchingNextPage ? L.loadingMore : historyError ? L.retry : L.loadMore}
+          </button>
+        ) : transactions.length > 0 ? (
+          <p
+            className="mt-3 text-center text-sm text-slate-600 dark:text-slate-300"
+            data-testid="provider-earnings-end"
+          >
+            {L.allShown}
+          </p>
+        ) : null}
+        <p className="sr-only" aria-live="polite" data-testid="provider-earnings-count">
+          {L.showing(transactions.length)}
+        </p>
       </div>
     </div>
   );

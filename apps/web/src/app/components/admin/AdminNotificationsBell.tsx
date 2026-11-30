@@ -1,5 +1,9 @@
 import { useState } from 'react';
 import { Bell, X } from 'lucide-react';
+import { Link } from 'react-router';
+import { flattenNotificationPages } from '../../../lib/notification-pages';
+import { NotificationPagination } from '../notifications/NotificationPagination';
+import { notificationDestination } from '../notifications/notification-destination';
 
 import {
   useAdminNotifications,
@@ -26,7 +30,7 @@ export function AdminNotificationsBell({ lang }: { lang: string }) {
   // As on the provider bell (R17-B B-5): a count that could not be read is
   // not "nothing unread", and the button says so.
   const unknown = unreadQuery.data === undefined && unreadQuery.isError;
-  const items = allQuery.data?.items ?? [];
+  const items = flattenNotificationPages(allQuery.data?.pages);
 
   const L = {
     title: isAr ? 'إشعارات الإدارة' : 'Admin notifications',
@@ -35,6 +39,10 @@ export function AdminNotificationsBell({ lang }: { lang: string }) {
     loading: isAr ? 'جارٍ التحميل…' : 'Loading…',
     failed: isAr ? 'تعذّر تحميل الإشعارات.' : 'Could not load notifications.',
     markRead: isAr ? 'تم القراءة' : 'Mark read',
+    open: isAr ? 'عرض التفاصيل' : 'View details',
+    readFailed: isAr
+      ? 'تعذّر تحديث حالة القراءة. أعد المحاولة.'
+      : 'Could not update read status. Try again.',
     button: unknown
       ? isAr
         ? 'إشعارات الإدارة، تعذّر تحميل عدد غير المقروء'
@@ -69,7 +77,12 @@ export function AdminNotificationsBell({ lang }: { lang: string }) {
       </button>
 
       {open ? (
-        <div className="fixed inset-0 z-50 flex" role="dialog" aria-modal="true">
+        <div
+          className="fixed inset-0 z-50 flex"
+          role="dialog"
+          aria-modal="true"
+          aria-label={L.title}
+        >
           <div
             className="absolute inset-0 bg-black/40"
             onClick={() => setOpen(false)}
@@ -96,7 +109,7 @@ export function AdminNotificationsBell({ lang }: { lang: string }) {
               <p className="text-slate-400" role="status" style={{ fontSize: '13px' }}>
                 {L.loading}
               </p>
-            ) : allQuery.isError ? (
+            ) : allQuery.isError && items.length === 0 ? (
               <p className="text-rose-600" role="status" style={{ fontSize: '13px' }}>
                 {L.failed}
               </p>
@@ -131,6 +144,18 @@ export function AdminNotificationsBell({ lang }: { lang: string }) {
                       <p className="text-slate-400 mt-0.5" style={{ fontSize: '10px' }}>
                         {new Date(n.createdAt).toLocaleString(isAr ? 'ar' : 'en')}
                       </p>
+                      {notificationDestination(n, 'admin') ? (
+                        <Link
+                          to={notificationDestination(n, 'admin')!}
+                          onClick={() => {
+                            if (!n.readAt) markRead.mutate(n.id);
+                            setOpen(false);
+                          }}
+                          className="inline-flex min-h-11 items-center text-sm font-semibold text-blue-700 dark:text-blue-300 underline"
+                        >
+                          {L.open}
+                        </Link>
+                      ) : null}
                     </div>
                     {!n.readAt ? (
                       <button
@@ -147,6 +172,27 @@ export function AdminNotificationsBell({ lang }: { lang: string }) {
                 ))}
               </ul>
             )}
+            {markRead.isError ? (
+              <p role="alert" className="text-sm text-rose-700 dark:text-rose-300">
+                {L.readFailed}
+              </p>
+            ) : null}
+            <NotificationPagination
+              lang={lang}
+              count={items.length}
+              hasMore={allQuery.hasNextPage}
+              loading={allQuery.isFetching}
+              failed={allQuery.isError || allQuery.paginationError}
+              onLoadMore={() => {
+                if (allQuery.isFetching) return;
+                if (
+                  allQuery.paginationError ||
+                  (allQuery.isError && !allQuery.isFetchNextPageError)
+                )
+                  void allQuery.refetch();
+                else void allQuery.fetchNextPage({ cancelRefetch: false });
+              }}
+            />
           </div>
         </div>
       ) : null}
