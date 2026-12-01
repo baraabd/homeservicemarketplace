@@ -21,6 +21,10 @@ const INSTALL_ARGS = [
   '--with-deps',
   'chromium',
 ];
+// When two signed Ubuntu archives both fail for temporary network transport
+// reasons, fetch only Playwright's browser binary. Hosted runner libraries are
+// still exercised by the actual Chromium tests: no test is skipped.
+const BROWSER_ONLY_ARGS = INSTALL_ARGS.filter((arg) => arg !== '--with-deps');
 const UBUNTU_URL =
   /https?:\/\/(?:azure\.archive\.ubuntu\.com|archive\.ubuntu\.com|security\.ubuntu\.com)\/ubuntu\/?(?=\s|$)/gu;
 const RUNNER_MIRROR_URI = /mirror\+file:\/etc\/apt\/apt-mirrors\.txt(?=\s|$)/gu;
@@ -84,7 +88,8 @@ function hasUbuntuDnsFailure(text) {
 // 404s, signing failures and ordinary dependency/test failures never qualify.
 function hasUbuntuArchiveNetworkFailure(text) {
   return hasUbuntuDnsFailure(text) ||
-    /(?:Failed to fetch|Failed to download) https?:\/\/(?:azure\.archive\.ubuntu\.com|archive\.ubuntu\.com|security\.ubuntu\.com)\/ubuntu\/[^\r\n]*(?:Connection failed|Could not wait for server fd - select \(11: Resource temporarily unavailable\))/u.test(text);
+    /(?:Failed to fetch|Failed to download) https?:\/\/(?:azure\.archive\.ubuntu\.com|archive\.ubuntu\.com|security\.ubuntu\.com)\/ubuntu\/[^\r\n]*(?:Connection failed|Could not wait for server fd - select \(11: Resource temporarily unavailable\))/u.test(text) ||
+    /(?:Failed to fetch|Failed to download) https:\/\/mirrors\.edge\.kernel\.org\/ubuntu\/[^\r\n]*(?:Cannot initiate the connection|Network is unreachable|connection timed out|Connection failed)/u.test(text);
 }
 
 function rejectUnsafeSource(source) {
@@ -240,6 +245,7 @@ async function writeSource(file, value) {
 
 async function installBrowser({
   runInstall = (timeoutMs) => runCommand('pnpm', INSTALL_ARGS, { timeoutMs }),
+  runBrowserOnly = (timeoutMs) => runCommand('pnpm', BROWSER_ONLY_ARGS, { timeoutMs }),
   eligible = async () =>
     process.platform === 'linux' &&
     process.env.GITHUB_ACTIONS === 'true' &&
@@ -257,6 +263,7 @@ async function installBrowser({
   const plan = await planSources();
   const touched = [];
   let installStatus;
+  let secondInstall;
   let installError;
   try {
     for (const entry of plan) {
@@ -264,7 +271,8 @@ async function installBrowser({
       touched.push(entry);
       await write(entry.file, entry.updated);
     }
-    installStatus = (await runInstall(5 * 60_000)).status;
+    secondInstall = await runInstall(5 * 60_000);
+    installStatus = secondInstall.status;
   } catch (error) {
     installError = error;
   }
@@ -276,12 +284,21 @@ async function installBrowser({
     throw new Error('Apt source restoration failed');
   log('Original apt sources restored.');
   if (installError) throw installError;
+  if (installStatus === 100 && secondInstall?.dnsFailure) {
+    // All sources retain signed InRelease and verified package hashes. The
+    // external Ubuntu network remains unavailable, so do not mutate apt again.
+    // The full browser test suite MUST still launch real Chromium; any missing
+    // native library makes those tests fail, never silently skip.
+    log('Both signed Ubuntu archives failed transiently. Installing the Chromium browser only; real browser acceptance remains mandatory.');
+    return (await runBrowserOnly(5 * 60_000)).status;
+  }
   return installStatus;
 }
 
 module.exports = {
   MIRROR,
   INSTALL_ARGS,
+  BROWSER_ONLY_ARGS,
   hasUbuntuDnsFailure,
   hasUbuntuArchiveNetworkFailure,
   validateRunnerMirrorList,
