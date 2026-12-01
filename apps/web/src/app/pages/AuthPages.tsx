@@ -117,11 +117,11 @@ export function LoginPage() {
           onRecoverVerification={(email) =>
             navigate('/check-email', { state: { app: experience.id, returnTo, email } })
           }
-          onSignUp={() =>
+          onSignUp={(phoneNumber) =>
             // Forward the resolved experience explicitly so the Sign-up
             // screen keeps the SAME theme — react-router state is otherwise
             // dropped through this navigation.
-            navigate('/signup', { state: { app: experience.id, returnTo } })
+            navigate('/signup', { state: { app: experience.id, returnTo, phoneNumber } })
           }
           onForgotPassword={() =>
             navigate('/forgot-password', { state: { app: experience.id, returnTo } })
@@ -146,6 +146,7 @@ export function SignUpPage() {
   const state = location.state as {
     app?: 'seeker' | 'provider' | 'admin';
     returnTo?: string;
+    phoneNumber?: string;
   } | null;
 
   const returnTo = sanitizeAuthReturnTo(state?.returnTo);
@@ -160,6 +161,7 @@ export function SignUpPage() {
             channel={channel}
             whatsappAvailable={whatsappAvailable}
             experience={experience}
+            initialPhoneNumber={state?.phoneNumber}
             onRecoverVerification={(email) =>
               navigate('/check-email', { state: { app: experience.id, returnTo, email } })
             }
