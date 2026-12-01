@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useEffect } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import MockAdapter from 'axios-mock-adapter';
@@ -50,6 +50,7 @@ const DRAFT_URL = '/v1/me/provider/onboarding/draft';
 const LOCATION_URL = '/v1/me/provider/onboarding/steps/LOCATION';
 const EN = SERVICE_AREA_COPY.en;
 const originalGeolocation = navigator.geolocation;
+const originalPermissions = navigator.permissions;
 const geocode = vi.mocked(reverseGeocodeViaNominatim);
 
 function initialDraft(): ProviderOnboardingDraftView {
@@ -148,6 +149,10 @@ afterEach(() => {
     configurable: true,
     value: originalGeolocation,
   });
+  Object.defineProperty(navigator, 'permissions', {
+    configurable: true,
+    value: originalPermissions,
+  });
 });
 
 function SaveProbe() {
@@ -195,6 +200,34 @@ function sent() {
 }
 
 describe('explicit GPS and manual location use the same persisted draft', () => {
+  it('auto-selects GPS only after permission was previously granted', async () => {
+    const query = vi.fn().mockResolvedValue({ state: 'granted' });
+    Object.defineProperty(navigator, 'permissions', {
+      configurable: true,
+      value: { query },
+    });
+    await mount();
+    await waitFor(() => expect(getCurrentPosition).toHaveBeenCalledTimes(1));
+    expect(query).toHaveBeenCalledWith({ name: 'geolocation' });
+    await position();
+    await flush();
+    expect(stored.data).toMatchObject({
+      serviceAreaLat: 33.51,
+      serviceAreaLng: 36.29,
+      serviceAreaCity: 'Damascus',
+    });
+  });
+
+  it('does not request GPS on a fresh permission prompt; manual controls remain active', async () => {
+    Object.defineProperty(navigator, 'permissions', {
+      configurable: true,
+      value: { query: vi.fn().mockResolvedValue({ state: 'prompt' }) },
+    });
+    await mount();
+    expect(getCurrentPosition).not.toHaveBeenCalled();
+    expect(screen.getByTestId('service-area-locate')).toBeEnabled();
+  });
+
   it('never requests GPS or city lookup merely by mounting or typing', async () => {
     await mount();
     fireEvent.change(screen.getByTestId('service-area-city'), { target: { value: 'Hama' } });
