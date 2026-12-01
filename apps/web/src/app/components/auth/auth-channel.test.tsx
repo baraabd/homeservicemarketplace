@@ -326,8 +326,6 @@ describe('server-selected authentication channel', () => {
       step: 2,
       name: 'Noura Ahmad',
       email: '',
-      countryCode: 'SY',
-      localNumber: '912345678',
     });
     mock.onGet('/v1/auth/config').replyOnce(503, {});
     mock.onGet('/v1/auth/config').reply(200, { otpChannel: 'email', whatsappAvailable: false });
