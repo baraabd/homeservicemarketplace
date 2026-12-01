@@ -406,11 +406,31 @@ async function run(data) {
       await page.reload();
       await expect.poll(restored.requestCount).toBeGreaterThan(0);
       await expect(page.getByRole('status').filter({ hasText: copy.pending })).toBeVisible();
-      // A phone number must never be restored from browser storage. The
-      // previous test expected the credential step to remain usable after a
-      // reload, which required saving the phone as clear text in sessionStorage.
-      // Instead, resume the saved name at the phone entry, and explicitly
-      // require the user to enter their number again before consent.
+      // While /auth/config is still unavailable we cannot know whether the
+      // saved credential step belongs to email or WhatsApp. Do not select a
+      // fallback based on the temporary channel: email must resume at step 2.
+      // In either case, a phone may never be read from browser storage.
+      await expect(password).toHaveValue('');
+      await expect(consent).not.toBeChecked();
+      await expect(create).toBeDisabled();
+      const safeDraft = await page.evaluate(() => sessionStorage.getItem('hsm.signup.draft.v1'));
+      expect(safeDraft).not.toContain(data.actors[role].phone);
+      expect(safeDraft).not.toContain('localNumber');
+      await snapshot(page, `signup-seeker-${lang}-restored-channel-pending`);
+
+      restored.release();
+      const unavailable = page.getByRole('alert').filter({ hasText: copy.unavailable });
+      await expect(unavailable).toBeVisible();
+      await expect(create).toBeDisabled();
+      for (const width of [320, 390]) {
+        await page.setViewportSize({ width, height: 844 });
+        await noOverflow(page);
+        await unavailable.scrollIntoViewIfNeeded();
+        await snapshot(page, `signup-seeker-${lang}-restored-channel-unavailable-${width}`);
+      }
+      await retryActualPolicy(page, lang, 'whatsapp', restored);
+      // The confirmed WhatsApp channel now requires the original contact to
+      // be entered again, while the user's name remains in memory.
       const restoredName = page.getByLabel(lang === 'ar' ? 'الاسم الكامل' : 'Full Name', {
         exact: true,
       });
@@ -423,22 +443,6 @@ async function run(data) {
       await expect(restoredPhone).toHaveValue('');
       await expect(restoredNext).toBeDisabled();
       await expect(password).toHaveCount(0);
-      const safeDraft = await page.evaluate(() => sessionStorage.getItem('hsm.signup.draft.v1'));
-      expect(safeDraft).not.toContain(data.actors[role].phone);
-      expect(safeDraft).not.toContain('localNumber');
-      await snapshot(page, `signup-seeker-${lang}-restored-phone-required-pending`);
-
-      restored.release();
-      const unavailable = page.getByRole('alert').filter({ hasText: copy.unavailable });
-      await expect(unavailable).toBeVisible();
-      await expect(restoredNext).toBeDisabled();
-      for (const width of [320, 390]) {
-        await page.setViewportSize({ width, height: 844 });
-        await noOverflow(page);
-        await unavailable.scrollIntoViewIfNeeded();
-        await snapshot(page, `signup-seeker-${lang}-restored-phone-required-unavailable-${width}`);
-      }
-      await retryActualPolicy(page, lang, 'whatsapp', restored);
       await expect(restoredName).toHaveValue(fullName);
       await restoredPhone.fill(data.actors[role].phone);
       await expect(restoredNext).toBeEnabled();
