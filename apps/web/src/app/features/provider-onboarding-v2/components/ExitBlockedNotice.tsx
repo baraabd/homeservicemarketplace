@@ -25,6 +25,7 @@ interface ExitBlockedNoticeProps {
   onDismiss: () => void;
   /** Leave without the failed upload. Sprint 09B.29 Phase 4. */
   onDiscard: () => void;
+  onLeaveWithoutSaving: () => void;
 }
 
 export function ExitBlockedNotice({
@@ -33,6 +34,7 @@ export function ExitBlockedNotice({
   onRetry,
   onDismiss,
   onDiscard,
+  onLeaveWithoutSaving,
 }: ExitBlockedNoticeProps) {
   const copy = EXIT_COPY[lang];
   if (state.kind !== 'blocked') return null;
@@ -136,6 +138,18 @@ export function ExitBlockedNotice({
             style={{ fontSize: '13px', fontWeight: 600, minHeight: '44px' }}
           >
             {copy.discardUpload}
+          </button>
+        ) : null}
+
+        {!uploadFailed ? (
+          <button
+            type="button"
+            onClick={onLeaveWithoutSaving}
+            data-testid="onboarding-exit-leave-unsaved"
+            className="rounded-xl border border-amber-700 px-3 text-amber-900 dark:text-amber-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
+            style={{ fontSize: '13px', fontWeight: 600, minHeight: '44px' }}
+          >
+            {copy.leaveWithoutSaving}
           </button>
         ) : null}
 
