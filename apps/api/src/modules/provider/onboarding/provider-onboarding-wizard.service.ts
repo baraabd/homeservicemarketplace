@@ -209,6 +209,29 @@ export class ProviderOnboardingWizardService {
     // suggest yet, and seeding only at creation left the headline blank for
     // ever. Every step is conditional and idempotent — see the service.
     await this.applyV2Defaults(ctx);
+    // A user who upgraded before phone-only login may have an old/blank provider
+    // contact. Reconcile it against the CURRENT verified account identity. The
+    // account is rechecked in the transaction so a concurrent phone change
+    // cannot write stale proof to the professional profile.
+    if (
+      ctx.verifiedAuthPhone &&
+      (ctx.profile.phoneNumber !== ctx.verifiedAuthPhone || !ctx.profile.phoneVerifiedAt)
+    ) {
+      await this.tx.run(async (trx) => {
+        const current = await this.users.findById(userId, trx);
+        if (
+          current?.phoneNumber !== ctx.verifiedAuthPhone ||
+          !current.phoneVerifiedAt
+        ) return;
+        await trx.providerProfile.updateMany({
+          where: { id: ctx.profile.id, userId },
+          data: {
+            phoneNumber: current.phoneNumber,
+            phoneVerifiedAt: current.phoneVerifiedAt,
+          },
+        });
+      });
+    }
     return this.view(userId);
   }
 
@@ -614,7 +637,25 @@ export class ProviderOnboardingWizardService {
           }
           profileData.profileImageUrl = image;
         }
-        if (body.phoneNumber !== undefined) {
+        // A WhatsApp-verified account already owns this number. Never allow a
+        // form PATCH (including a forged request) to silently replace it with
+        // an unverified contact. Phone changes belong to the separate OTP
+        // contact-enrolment flow.
+        if (ctx.verifiedAuthPhone && body.phoneNumber !== undefined) {
+          if (
+            !body.phoneNumber ||
+            !isPlausibleE164(body.phoneNumber) ||
+            normalisePhoneNumber(body.phoneNumber) !== ctx.verifiedAuthPhone
+          ) {
+            throw new AppError(
+              'VALIDATION_ERROR',
+              'Your verified WhatsApp number cannot be changed during onboarding.',
+              400,
+              { reason: 'VERIFIED_PHONE_IMMUTABLE' },
+            );
+          }
+        }
+        if (!ctx.verifiedAuthPhone && body.phoneNumber !== undefined) {
           const next = trimToNull(body.phoneNumber);
           // Sprint 9B.17 — a real format check, server-side.
           //
@@ -1521,8 +1562,8 @@ export class ProviderOnboardingWizardService {
       legalBusinessName: p.legalBusinessName ?? null,
       displayName: p.displayName ?? null,
       profileImageUrl: p.profileImageUrl ?? null,
-      phoneNumber: p.phoneNumber ?? null,
-      phoneVerified: p.phoneVerifiedAt != null,
+      phoneNumber: ctx.verifiedAuthPhone ?? p.phoneNumber ?? null,
+      phoneVerified: ctx.verifiedAuthPhone !== null || p.phoneVerifiedAt != null,
 
       serviceAreaCity: p.serviceAreaCity ?? null,
       serviceAreaCountry: p.serviceAreaCountry ?? null,
@@ -1616,7 +1657,7 @@ export class ProviderOnboardingWizardService {
       displayName: p.displayName,
       headline: p.headline,
       bio: p.bio,
-      phoneNumber: p.phoneNumber,
+      phoneNumber: ctx.verifiedAuthPhone ?? p.phoneNumber,
       serviceAreaCity: p.serviceAreaCity,
       // V2 chooses a registry code and does not write the legacy display name.
       // Read the same canonical answer that LOCATION and market eligibility
@@ -1730,6 +1771,8 @@ export class ProviderOnboardingWizardService {
         : null,
       emailVerified: Boolean(user?.email && user.emailVerifiedAt),
       contactVerified: hasVerifiedAuthenticationContact(user),
+      verifiedAuthPhone:
+        user?.phoneNumber && user.phoneVerifiedAt ? user.phoneNumber : null,
       // The shared profile include already narrows this to LIVE pending rows
       // (PENDING and not superseded), so there is nothing further to filter —
       // and re-filtering here on a projection that no longer carries `status`
@@ -2016,6 +2059,8 @@ interface OnboardingContext {
   market: Awaited<ReturnType<MarketRegistryService['findEnabled']>>;
   emailVerified: boolean;
   contactVerified: boolean;
+  /** Phone possession was proved by the signed-in account, not by the draft. */
+  verifiedAuthPhone: string | null;
   pendingApplicationCategoryIds: string[];
   /** Newest first. Only the wizard reads these — see buildContext. */
   rejectedApplications: {
