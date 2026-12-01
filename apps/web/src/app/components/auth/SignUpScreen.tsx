@@ -130,7 +130,12 @@ export function SignUpScreen({
   // visit to a full policy page; the in-place policy dialog keeps everything
   // in memory, so it needs no storage at all.
   const draft = useMemo(readSignupDraft, []);
-  const [step, setStep] = useState<number>(draft?.step ?? 1); // 1 = info, 2 = credentials, 3 = OTP
+  // A phone is not persisted across reloads for privacy. A restored WhatsApp
+  // draft without that contact must restart at the phone field, never render a
+  // disabled Create Account button with no explanation of what is missing.
+  const [step, setStep] = useState<number>(
+    channel === 'whatsapp' && draft?.step === 2 && !initialPhoneNumber ? 1 : (draft?.step ?? 1),
+  ); // 1 = info, 2 = credentials, 3 = OTP
   const [name, setName] = useState(draft?.name ?? '');
   // Phone is split into a dial code the user can override + the local number.
   const [countryCode, setCountryCode] = useState('');
