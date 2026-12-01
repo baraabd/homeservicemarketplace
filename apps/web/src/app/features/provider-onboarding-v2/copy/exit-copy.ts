@@ -37,6 +37,7 @@ export interface ExitCopy {
    *  costs — "Leave" alone would not say the photo is the thing being given
    *  up. */
   discardUpload: string;
+  leaveWithoutSaving: string;
 }
 
 const EN: ExitCopy = {
@@ -59,6 +60,7 @@ const EN: ExitCopy = {
   blockedUpload:
     'Your photo did not finish uploading, so we kept you on this page. Try the upload again, or leave without it.',
   discardUpload: 'Leave without the photo',
+  leaveWithoutSaving: 'Return to tasks without saving pending changes',
 };
 
 const AR: ExitCopy = {
@@ -75,6 +77,7 @@ const AR: ExitCopy = {
   stay: 'متابعة التحرير',
   blockedUpload: 'لم يكتمل رفع صورتك، لذلك أبقيناك في هذه الصفحة. أعد المحاولة، أو غادر بدونها.',
   discardUpload: 'المغادرة بدون الصورة',
+  leaveWithoutSaving: 'العودة إلى المهام دون حفظ التغييرات غير المحفوظة',
 };
 
 export const EXIT_COPY: Record<Lang, ExitCopy> = { en: EN, ar: AR };
