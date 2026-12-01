@@ -284,7 +284,15 @@ async function installBrowser({
     throw new Error('Apt source restoration failed');
   log('Original apt sources restored.');
   if (installError) throw installError;
-  if (installStatus === 100 && secondInstall?.dnsFailure) {
+  // Apt exits 100 for network transport failures, but pnpm wraps the failed
+  // Playwright install as exit 1. The proof is the captured *signed Ubuntu*
+  // transport error, not a particular npm wrapper exit code.
+  if (
+    installStatus !== 0 &&
+    installStatus !== 124 &&
+    secondInstall?.dnsFailure &&
+    !secondInstall.interrupted
+  ) {
     // All sources retain signed InRelease and verified package hashes. The
     // external Ubuntu network remains unavailable, so do not mutate apt again.
     // The full browser test suite MUST still launch real Chromium; any missing
