@@ -1,8 +1,9 @@
-import { lazy, useCallback, useMemo, useRef, useState } from 'react';
+import { lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Navigate, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { CheckCircle2, Eye, EyeOff, Lock, Mail, RefreshCcw } from 'lucide-react';
 import { useAuth } from '../../lib/auth-provider';
+import { clearSignupPhone, peekSignupPhone, prepareSignupPhone } from '../../lib/auth-phone-handoff';
 import * as authApi from '../../lib/auth-api';
 import { recoveryRequestErrorMessage, resetPasswordErrorMessage } from '../../lib/auth-errors';
 import { sanitizeAuthReturnTo, selectAuthReturnTo } from '../../lib/auth-return-to';
@@ -117,12 +118,12 @@ export function LoginPage() {
           onRecoverVerification={(email) =>
             navigate('/check-email', { state: { app: experience.id, returnTo, email } })
           }
-          onSignUp={(phoneNumber) =>
-            // Forward the resolved experience explicitly so the Sign-up
-            // screen keeps the SAME theme — react-router state is otherwise
-            // dropped through this navigation.
-            navigate('/signup', { state: { app: experience.id, returnTo, phoneNumber } })
-          }
+          onSignUp={(phoneNumber) => {
+            // A phone may be carried only in memory. React Router history.state
+            // can persist across reloads and must not hold sensitive contact.
+            prepareSignupPhone(phoneNumber);
+            navigate('/signup', { state: { app: experience.id, returnTo } });
+          }}
           onForgotPassword={() =>
             navigate('/forgot-password', { state: { app: experience.id, returnTo } })
           }
@@ -146,9 +147,10 @@ export function SignUpPage() {
   const state = location.state as {
     app?: 'seeker' | 'provider' | 'admin';
     returnTo?: string;
-    phoneNumber?: string;
   } | null;
 
+  const [signupPhone] = useState(peekSignupPhone);
+  useEffect(() => clearSignupPhone(), []);
   const returnTo = sanitizeAuthReturnTo(state?.returnTo);
   const experience = resolveAuthExperience({ explicit: state?.app, returnTo });
 
@@ -161,7 +163,7 @@ export function SignUpPage() {
             channel={channel}
             whatsappAvailable={whatsappAvailable}
             experience={experience}
-            initialPhoneNumber={state?.phoneNumber}
+            initialPhoneNumber={signupPhone}
             onRecoverVerification={(email) =>
               navigate('/check-email', { state: { app: experience.id, returnTo, email } })
             }
