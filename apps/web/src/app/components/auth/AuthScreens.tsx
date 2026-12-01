@@ -52,7 +52,7 @@ interface LoginProps {
   onOtpVerify: (challengeId: string, code: string) => Promise<void>;
   onOtpResend: (challengeId: string) => Promise<OtpResendResponse>;
   onChannelChanged?: () => Promise<void>;
-  onSignUp: () => void;
+  onSignUp: (prefilledPhone?: string) => void;
   onForgotPassword: () => void;
   onRecoverVerification?: (email: string) => void;
   banner?: string;
@@ -520,8 +520,14 @@ export function LoginScreen({
             <p className="text-center text-slate-500 pb-2" style={{ fontSize: '14px' }}>
               {t('noAccount')}{' '}
               <button
-                onClick={onSignUp}
-                className={`${experience.classes.accentText} active:underline`}
+                onClick={() =>
+                  onSignUp(
+                    selectedChannel === 'whatsapp' && isValidPhoneIdentity(countryCode, localNumber)
+                      ? identity
+                      : undefined,
+                  )
+                }
+                className={`${experience.classes.accentText} active:underline`
                 style={{ fontWeight: 700 }}
               >
                 {t('signUp')}
