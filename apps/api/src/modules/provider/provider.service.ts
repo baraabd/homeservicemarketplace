@@ -157,6 +157,10 @@ export class ProviderService {
           userId,
           displayName: deriveDisplayName(user),
           initials: deriveInitials(user),
+          // Provider contact is the number the account proved by OTP, not a
+          // separately typed and unverified onboarding value.
+          phoneNumber: user.phoneNumber && user.phoneVerifiedAt ? user.phoneNumber : null,
+          phoneVerifiedAt: user.phoneNumber && user.phoneVerifiedAt ? user.phoneVerifiedAt : null,
           status: UPGRADE_DEFAULT_STATUS,
         },
         tx,
