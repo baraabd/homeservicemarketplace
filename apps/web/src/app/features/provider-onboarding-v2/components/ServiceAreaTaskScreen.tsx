@@ -72,6 +72,8 @@ export function ServiceAreaTaskScreen({ view, lang, editable }: ServiceAreaTaskS
   const [locationMessage, setLocationMessage] = useState('');
   const request = useRef(0);
   const lookup = useRef<AbortController | null>(null);
+  const checkedGrantedLocation = useRef(false);
+  const locateRef = useRef<() => void>(() => undefined);
   const { trackExternalWork } = useOnboardingAutosave();
   const marketsQuery = useSupportedMarkets();
   // The envelope of the market the SERVER has on record for this provider.
@@ -186,6 +188,31 @@ export function ServiceAreaTaskScreen({ view, lang, editable }: ServiceAreaTaskS
       });
     trackExternalWork(work);
   };
+  locateRef.current = locate;
+
+  // Auto-fill the work-area pin only if the browser reports that permission
+  // has ALREADY been granted. Never trigger an unexpected native permission
+  // prompt on page load; a new user can still tap the location button, or use
+  // the map and city manually. Wait for the operator market list before
+  // checking the point against that market.
+  useEffect(() => {
+    if (!editable || point || !marketsQuery.data || checkedGrantedLocation.current) return;
+    if (!navigator.geolocation || !navigator.permissions?.query) return;
+    let cancelled = false;
+    void navigator.permissions
+      .query({ name: 'geolocation' })
+      .then((permission) => {
+        if (cancelled || checkedGrantedLocation.current) return;
+        checkedGrantedLocation.current = true;
+        if (permission.state === 'granted') locateRef.current();
+      })
+      .catch(() => {
+        // Unsupported permission APIs are not failures: explicit GPS remains.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [editable, point, marketsQuery.data]);
 
   /**
    * The radius in force, and where it comes from now.
