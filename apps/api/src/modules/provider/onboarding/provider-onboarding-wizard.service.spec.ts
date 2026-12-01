@@ -2312,17 +2312,17 @@ describe('wizard verified account contact', () => {
       accountContact: {
         email: null,
         emailVerifiedAt: null,
-        phoneNumber: '+46722248686',
+        phoneNumber: '+46701234567',
         phoneVerifiedAt,
       },
     });
     const view = await h.service.get('u-1');
-    expect(view.data.phoneNumber).toBe('+46722248686');
+    expect(view.data.phoneNumber).toBe('+46701234567');
     expect(view.data.phoneVerified).toBe(true);
     expect(h.trx.providerProfile.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({ userId: 'u-1' }),
-        data: { phoneNumber: '+46722248686', phoneVerifiedAt },
+        data: { phoneNumber: '+46701234567', phoneVerifiedAt },
       }),
     );
   });
@@ -2330,7 +2330,7 @@ describe('wizard verified account contact', () => {
   it('rejects spoofing or clearing a phone verified by WhatsApp OTP', async () => {
     const h = build({
       accountContact: {
-        phoneNumber: '+46722248686',
+        phoneNumber: '+46701234567',
         phoneVerifiedAt: new Date('2026-12-01T10:00:00Z'),
       },
     });
@@ -2347,7 +2347,7 @@ describe('wizard verified account contact', () => {
   it('allows unchanged verified WhatsApp phone without invalidating verification', async () => {
     const h = build({
       accountContact: {
-        phoneNumber: '+46722248686',
+        phoneNumber: '+46701234567',
         phoneVerifiedAt: new Date('2026-12-01T10:00:00Z'),
       },
     });
