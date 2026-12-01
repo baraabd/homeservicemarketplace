@@ -77,6 +77,19 @@ describe.each(['en', 'ar'] as const)('WhatsApp login OTP lifecycle (%s)', (lang)
     expect(screen.getByTestId('otp-countdown')).toHaveTextContent('00:12');
   }
 
+  it('offers the same lawful signup option for every WhatsApp challenge without revealing account existence', async () => {
+    await openOtp();
+    const signup = screen.getByTestId('otp-start-signup');
+    expect(signup).toBeEnabled();
+    expect(signup).toHaveTextContent(
+      lang === 'ar'
+        ? 'هل أنت مستخدم جديد؟ أنشئ حساباً بنفس الرقم'
+        : 'New here? Register with this phone number',
+    );
+    // No account-existence claim, login OTP challenge remains opaque.
+    expect(mock.history.post.filter((req) => req.url === '/v1/auth/login')).toHaveLength(1);
+  });
+
   it('expires using server TTL and starts a new phone-only login only when requested', async () => {
     await openOtp();
     fireEvent.change(screen.getByTestId('otp-input'), { target: { value: '123456' } });
