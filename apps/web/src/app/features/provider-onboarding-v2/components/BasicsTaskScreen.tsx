@@ -71,6 +71,9 @@ export function BasicsTaskScreen({ view, lang, editable }: BasicsTaskScreenProps
   const [displayName, setDisplayName] = useState(data.displayName ?? '');
   const [phone, setPhone] = useState(data.phoneNumber ?? '');
   const [phoneTouched, setPhoneTouched] = useState(false);
+  // The backend projects the verified User.phoneNumber, even for an older
+  // provider profile that has not yet been reconciled. It cannot be edited here.
+  const verifiedPhone = data.phoneVerified === true && Boolean(data.phoneNumber);
 
   const seed = useCallback(
     (next: unknown) => {
@@ -84,9 +87,9 @@ export function BasicsTaskScreen({ view, lang, editable }: BasicsTaskScreenProps
   const onAvatarSaved = useCallback((next: unknown) => seed(next), [seed]);
 
   const phoneError = useMemo(() => {
-    if (!phoneTouched || phone.trim() === '') return null;
+    if (verifiedPhone || !phoneTouched || phone.trim() === '') return null;
     return isPlausibleE164(phone) ? null : copy.phoneInvalid;
-  }, [copy.phoneInvalid, phone, phoneTouched]);
+  }, [copy.phoneInvalid, phone, phoneTouched, verifiedPhone]);
 
   // One step owns every field on this screen now that provider type has moved
   // server-side, so there is one status rather than a merge of two — and since
@@ -110,6 +113,7 @@ export function BasicsTaskScreen({ view, lang, editable }: BasicsTaskScreenProps
    * while an invalid number is on screen; the inline error speaks for that.
    */
   const commitPhone = (next: string) => {
+    if (verifiedPhone) return;
     setPhoneTouched(true);
     if (next.trim() === '' || isPlausibleE164(next)) {
       identityAutosave.save({ phoneNumber: next.trim() === '' ? null : next });
@@ -159,14 +163,14 @@ export function BasicsTaskScreen({ view, lang, editable }: BasicsTaskScreenProps
         // number is verified". As the hint it is wired to the input through
         // `aria-describedby`; as the paragraph it used to be, it was prose
         // sitting nearby that no screen reader ever connected to the field.
-        hint={copy.phoneNotVerified}
+        hint={verifiedPhone ? copy.phoneVerified : copy.phoneNotVerified}
         error={phoneError ?? undefined}
         data-testid="field-phoneNumber"
         data-review-field="phoneNumber"
         type="tel"
         inputMode="tel"
-        value={phone}
-        disabled={!editable}
+        value={verifiedPhone ? (data.phoneNumber ?? '') : phone}
+        disabled={!editable || verifiedPhone}
         autoComplete="tel"
         onChange={(event) => {
           setPhone(event.target.value);
