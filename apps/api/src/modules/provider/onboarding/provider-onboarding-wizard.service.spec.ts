@@ -2352,7 +2352,7 @@ describe('wizard verified account contact', () => {
       },
     });
     await expect(
-      h.service.patchStep('u-1', 'IDENTITY', { version: 3, phoneNumber: '+46 72 224 86 86' }),
+      h.service.patchStep('u-1', 'IDENTITY', { version: 3, phoneNumber: '+46 70 123 45 67' }),
     ).resolves.toBeDefined();
     const update = h.trx.providerProfile.update.mock.calls[0];
     if (update) expect(update[0].data.phoneVerifiedAt).toBeUndefined();
