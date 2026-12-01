@@ -311,8 +311,9 @@ test('a transient Ubuntu archive connection failure uses the same restoring retr
 test('after two transient signed-archive failures, browser-only is last resort and source is restored', async () => {
   assert.deepEqual(BROWSER_ONLY_ARGS.slice(-2), ['install', 'chromium']);
   const { options, events } = fixture([
-    { status: 100, dnsFailure: true },
-    { status: 100, dnsFailure: true },
+    // The apt subprocess returns 100 but pnpm propagates exit 1.
+    { status: 1, dnsFailure: true },
+    { status: 1, dnsFailure: true },
   ], {
     runBrowserOnly: async (timeout) => {
       events.push(['browser-only', timeout]);
@@ -329,12 +330,12 @@ test('after two transient signed-archive failures, browser-only is last resort a
   ]);
 
   const failed = fixture([
-    { status: 100, dnsFailure: true },
-    { status: 100, dnsFailure: false },
+    { status: 1, dnsFailure: true },
+    { status: 1, dnsFailure: false },
   ], {
     runBrowserOnly: async () => { throw new Error('must not bypass a non-network error'); },
   });
-  assert.equal(await installBrowser(failed.options), 100);
+  assert.equal(await installBrowser(failed.options), 1);
   assert.equal(failed.events.some(([kind]) => kind === 'browser-only'), false);
 });
 
