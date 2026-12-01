@@ -133,9 +133,18 @@ export function SignUpScreen({
   // A phone is not persisted across reloads for privacy. A restored WhatsApp
   // draft without that contact must restart at the phone field, never render a
   // disabled Create Account button with no explanation of what is missing.
-  const [step, setStep] = useState<number>(
-    channel === 'whatsapp' && draft?.step === 2 && !initialPhoneNumber ? 1 : (draft?.step ?? 1),
-  ); // 1 = info, 2 = credentials, 3 = OTP
+  const [step, setStep] = useState<number>(draft?.step ?? 1); // 1 = info, 2 = credentials, 3 = OTP
+  // The initial channel can be the fallback while /auth/config loads.
+  // Decide whether a resumed WhatsApp step needs phone re-entry only after
+  // the server-selected channel has been confirmed. Email drafts still resume
+  // their credentials step, even if the configuration request first failed.
+  const [restoredChannelResolved, setRestoredChannelResolved] = useState(false);
+  if (!restoredChannelResolved && configuration.status === 'ready') {
+    setRestoredChannelResolved(true);
+    if (channel === 'whatsapp' && draft?.step === 2 && !initialPhoneNumber) {
+      setStep(1);
+    }
+  }
   const [name, setName] = useState(draft?.name ?? '');
   // Phone is split into a dial code the user can override + the local number.
   const [countryCode, setCountryCode] = useState('');
