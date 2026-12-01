@@ -527,7 +527,7 @@ export function LoginScreen({
                       : undefined,
                   )
                 }
-                className={`${experience.classes.accentText} active:underline`
+                className={`${experience.classes.accentText} active:underline`}
                 style={{ fontWeight: 700 }}
               >
                 {t('signUp')}
