@@ -77,6 +77,16 @@ function hasUbuntuDnsFailure(text) {
   );
 }
 
+// GitHub's Ubuntu archives can fail *after DNS succeeds*: an authenticated
+// archive may refuse a temporary connection or exhaust a network socket. Only
+// a verified Ubuntu archive fetch error plus an explicit transient transport
+// diagnostic qualifies for the already-reviewed signed-mirror fallback.
+// 404s, signing failures and ordinary dependency/test failures never qualify.
+function hasUbuntuArchiveNetworkFailure(text) {
+  return hasUbuntuDnsFailure(text) ||
+    /(?:Failed to fetch|Failed to download) https?:\/\/(?:azure\.archive\.ubuntu\.com|archive\.ubuntu\.com|security\.ubuntu\.com)\/ubuntu\/[^\r\n]*(?:Connection failed|Could not wait for server fd - select \(11: Resource temporarily unavailable\))/u.test(text);
+}
+
 function rejectUnsafeSource(source) {
   if (
     /(?:trusted|allow-insecure|allow-weak|allow-downgrade-to-insecure)\s*(?:=|:)\s*(?:yes|true|1)\b/iu.test(
@@ -201,7 +211,7 @@ function runCommand(command, args, { input, quiet = false, timeoutMs = 0 } = {})
     const output = (stream) => (data) => {
       if (!quiet) stream.write(data);
       tail = (tail + data.toString('utf8')).slice(-4096);
-      dnsFailure ||= hasUbuntuDnsFailure(tail);
+      dnsFailure ||= hasUbuntuArchiveNetworkFailure(tail);
     };
     child.stdout.on('data', output(process.stdout));
     child.stderr.on('data', output(process.stderr));
@@ -242,7 +252,7 @@ async function installBrowser({
   if (first.status === 0 || first.interrupted || !first.dnsFailure || !(await eligible()))
     return first.status;
   log(
-    'Ubuntu archive DNS failed. Retrying the same complete browser install once with the signed kernel.org mirror.',
+    'Ubuntu archive network transport failed. Retrying the same complete browser install once with the signed kernel.org mirror.',
   );
   const plan = await planSources();
   const touched = [];
@@ -273,6 +283,7 @@ module.exports = {
   MIRROR,
   INSTALL_ARGS,
   hasUbuntuDnsFailure,
+  hasUbuntuArchiveNetworkFailure,
   validateRunnerMirrorList,
   rewriteSources,
   readRegularSource,
