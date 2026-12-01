@@ -399,6 +399,7 @@ export function OnboardingTaskScreen() {
           onRetry={exit.retry}
           onDismiss={exit.dismiss}
           onDiscard={exit.discard}
+          onLeaveWithoutSaving={exit.leaveWithoutSaving}
         />
 
         {/* A task reached by URL that the server says is not open gets the
