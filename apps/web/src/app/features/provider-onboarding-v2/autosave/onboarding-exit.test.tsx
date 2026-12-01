@@ -283,6 +283,23 @@ describe('leaving a task never loses the edit that was still resting', () => {
 });
 
 describe('a failed flush keeps the provider on the task', () => {
+  it('lets the provider explicitly go back after a permanent 500 without another PATCH', async () => {
+    mock.onPatch(PATCH).reply(500, { code: 'INTERNAL_ERROR' });
+    renderTask('WORKING_HOURS', 'ar');
+    await screen.findByTestId('task-screen-WORKING_HOURS');
+    fireEvent.click(await screen.findByTestId('day-toggle-1'));
+    fireEvent.click(screen.getByTestId('apply-to-selected'));
+    fireEvent.click(screen.getByTestId('onboarding-v2-close'));
+    await screen.findByTestId('onboarding-exit-blocked');
+    const before = patchesFor('AVAILABILITY').length;
+    expect(before).toBeGreaterThan(0);
+    const leave = screen.getByTestId('onboarding-exit-leave-unsaved');
+    expect(leave).toHaveTextContent(EXIT_COPY.ar.leaveWithoutSaving);
+    fireEvent.click(leave);
+    await waitFor(() => expect(onHub()).toBe(true));
+    expect(patchesFor('AVAILABILITY')).toHaveLength(before);
+  });
+
   it('stays put, explains why, and does NOT claim the data is saved', async () => {
     mock.onPatch(PATCH).reply(500, { code: 'INTERNAL_ERROR' });
     renderTask('BASICS_IDENTITY');
