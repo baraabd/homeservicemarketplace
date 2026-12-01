@@ -8,6 +8,7 @@ const path = require('node:path');
 const {
   MIRROR,
   INSTALL_ARGS,
+  BROWSER_ONLY_ARGS,
   hasUbuntuDnsFailure,
   hasUbuntuArchiveNetworkFailure,
   validateRunnerMirrorList,
@@ -55,6 +56,10 @@ test('only signed Ubuntu archive transient connection failures qualify for mirro
       false,
     );
   }
+  assert.equal(
+    hasUbuntuArchiveNetworkFailure('E: Failed to fetch https://mirrors.edge.kernel.org/ubuntu/pool/main/test.deb  Cannot initiate the connection to mirrors.edge.kernel.org:443 - connect (101: Network is unreachable)'),
+    true,
+  );
   for (const diagnostic of [
     'NO_PUBKEY 871920D1991BC93C',
     'The repository is not signed',
@@ -301,6 +306,36 @@ test('a transient Ubuntu archive connection failure uses the same restoring retr
     ['install', 300000],
     ['write', '/fixture/ubuntu.sources', 'original'],
   ]);
+});
+
+test('after two transient signed-archive failures, browser-only is last resort and source is restored', async () => {
+  assert.deepEqual(BROWSER_ONLY_ARGS.slice(-2), ['install', 'chromium']);
+  const { options, events } = fixture([
+    { status: 100, dnsFailure: true },
+    { status: 100, dnsFailure: true },
+  ], {
+    runBrowserOnly: async (timeout) => {
+      events.push(['browser-only', timeout]);
+      return { status: 0 };
+    },
+  });
+  assert.equal(await installBrowser(options), 0);
+  assert.deepEqual(events, [
+    ['install', 720000],
+    ['write', '/fixture/ubuntu.sources', 'mirror'],
+    ['install', 300000],
+    ['write', '/fixture/ubuntu.sources', 'original'],
+    ['browser-only', 300000],
+  ]);
+
+  const failed = fixture([
+    { status: 100, dnsFailure: true },
+    { status: 100, dnsFailure: false },
+  ], {
+    runBrowserOnly: async () => { throw new Error('must not bypass a non-network error'); },
+  });
+  assert.equal(await installBrowser(failed.options), 100);
+  assert.equal(failed.events.some(([kind]) => kind === 'browser-only'), false);
 });
 
 test('one complete retry restores sources on both success and repeated failure', async () => {
