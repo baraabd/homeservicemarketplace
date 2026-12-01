@@ -90,6 +90,8 @@ interface SignUpProps {
   configuration: AuthConfigurationState;
   channel?: OtpChannel;
   whatsappAvailable?: boolean;
+  /** Optional login-screen carry-over; never an assertion that the number is registered. */
+  initialPhoneNumber?: string;
   onBack: () => void;
   onRecoverVerification?: (email: string) => void;
   // Parent POSTs the credentials, receives the OTP challenge, and returns
@@ -113,6 +115,7 @@ export function SignUpScreen({
   configuration,
   channel = DEFAULT_AUTH_OTP_CHANNEL,
   whatsappAvailable = false,
+  initialPhoneNumber,
   onBack,
   onRecoverVerification,
   onCredentialsSubmit,
@@ -131,7 +134,7 @@ export function SignUpScreen({
   const [name, setName] = useState(draft?.name ?? '');
   // Phone is split into a dial code the user can override + the local number.
   const [countryCode, setCountryCode] = useState(draft?.countryCode ?? '');
-  const [localNumber, setLocalNumber] = useState(draft?.localNumber ?? '');
+  const [localNumber, setLocalNumber] = useState(draft?.localNumber ?? initialPhoneNumber ?? '');
   const [email, setEmail] = useState(draft?.email ?? '');
   const [password, setPassword] = useState('');
   const [recoveringPhone, setRecoveringPhone] = useState<string | null>(null);
