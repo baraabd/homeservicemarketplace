@@ -26,6 +26,7 @@ concurrency:
 env:
   R27_BASELINE_SHA: 21d79b4aa3eef60fe92dbba7b888f10153f35758
   R27_CANDIDATE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+  R27_DEPENDENCY_PR: ${{ github.event_name == 'pull_request' && github.event.pull_request.user.login == 'dependabot[bot]' }}
 
 jobs:
   measure:
@@ -64,7 +65,12 @@ jobs:
         working-directory: harness
         run: |
           set -euo pipefail
+          extra=()
+          if [[ "$R27_DEPENDENCY_PR" == true ]]; then
+            extra+=(--dependency-upgrade)
+          fi
           node .github/scripts/r27-dependency-controls.mjs \
+            "${extra[@]}" \
             --candidate "$R27_HARNESS_SHA" \
             --repair-base "$R27_REPAIR_BASELINE_SHA" \
             --baseline "$R27_BASELINE_SHA" \
@@ -91,7 +97,13 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$R27_REPAIR_BASELINE_SHA"
-          cmp --silent pnpm-lock.yaml ../harness/pnpm-lock.yaml
+          if [[ "$R27_DEPENDENCY_UPDATE" == true ]]; then
+            # The security update is the measured variable; a matching lock
+            # would incorrectly compare the candidate against itself.
+            ! cmp --silent pnpm-lock.yaml ../harness/pnpm-lock.yaml
+          else
+            cmp --silent pnpm-lock.yaml ../harness/pnpm-lock.yaml
+          fi
       - uses: pnpm/action-setup@v6
         with:
           package_json_file: subject/package.json
