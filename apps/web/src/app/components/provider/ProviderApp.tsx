@@ -354,7 +354,7 @@ function ProviderAppRoutes({ checksWorkspaceAccess }: { checksWorkspaceAccess: b
   // permissions before that handoff would race the still-customer token and
   // unmount the very screen that can recover it. Its destination is guarded.
   const onboardingV2 = isProviderOnboardingV2Enabled();
-  const { user } = useAuth();
+  const { user, isLoading: authLoading } = useAuth();
   // A new customer arrives at /provider/activate before the upgrade grants
   // the provider role. Requesting the guarded profile resource at that point
   // always returns 403 and adds noise to onboarding. Do not query it until
@@ -388,7 +388,9 @@ function ProviderAppRoutes({ checksWorkspaceAccess }: { checksWorkspaceAccess: b
   //
   // Gating on "have we ever had an answer?" cannot re-open, so a later
   // background refetch never tears down the mounted workspace.
-  if (canReadProviderProfile && !profileQuery.isFetched) {
+  // A loading identity must not be interpreted as a customer lacking the
+  // provider role. Redirects while restoring /auth/me caused a status-loop.
+  if ((onboardingV2 && authLoading) || (canReadProviderProfile && !profileQuery.isFetched)) {
     return <ShellSpinner testId="provider-shell-loading" />;
   }
 
