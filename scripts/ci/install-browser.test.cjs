@@ -9,6 +9,7 @@ const {
   MIRROR,
   INSTALL_ARGS,
   hasUbuntuDnsFailure,
+  hasUbuntuArchiveNetworkFailure,
   validateRunnerMirrorList,
   rewriteSources,
   readRegularSource,
@@ -33,6 +34,40 @@ test('only the observed exact Ubuntu DNS diagnostics qualify', () => {
     'exit code 100',
   ]) {
     assert.equal(hasUbuntuDnsFailure(text), false, text);
+  }
+});
+
+test('only signed Ubuntu archive transient connection failures qualify for mirror retry', () => {
+  for (const diagnostic of [
+    'Connection failed [IP: 91.189.92.22 443]',
+    'Could not wait for server fd - select (11: Resource temporarily unavailable) [IP: 185.125.190.83 443]',
+  ]) {
+    assert.equal(
+      hasUbuntuArchiveNetworkFailure(
+        `E: Failed to fetch https://security.ubuntu.com/ubuntu/pool/main/f/fonts-freefont/test.deb  ${diagnostic}`,
+      ),
+      true,
+    );
+    assert.equal(
+      hasUbuntuArchiveNetworkFailure(
+        `E: Failed to fetch https://example.test/ubuntu/pool/main/test.deb  ${diagnostic}`,
+      ),
+      false,
+    );
+  }
+  for (const diagnostic of [
+    'NO_PUBKEY 871920D1991BC93C',
+    'The repository is not signed',
+    '404 Not Found',
+    'Hash Sum mismatch',
+    'Permission denied',
+  ]) {
+    assert.equal(
+      hasUbuntuArchiveNetworkFailure(
+        `E: Failed to fetch https://security.ubuntu.com/ubuntu/pool/main/test.deb  ${diagnostic}`,
+      ),
+      false,
+    );
   }
 });
 
@@ -255,6 +290,17 @@ test('ordinary success, non-DNS failure, cancellation and non-CI hosts never cha
   });
   assert.equal(await installBrowser(options), 1);
   assert.deepEqual(events, [['install', 720000]]);
+});
+
+test('a transient Ubuntu archive connection failure uses the same restoring retry', async () => {
+  const { options, events } = fixture([{ status: 100, dnsFailure: true }, { status: 0 }]);
+  assert.equal(await installBrowser(options), 0);
+  assert.deepEqual(events, [
+    ['install', 720000],
+    ['write', '/fixture/ubuntu.sources', 'mirror'],
+    ['install', 300000],
+    ['write', '/fixture/ubuntu.sources', 'original'],
+  ]);
 });
 
 test('one complete retry restores sources on both success and repeated failure', async () => {
