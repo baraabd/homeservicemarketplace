@@ -53,6 +53,8 @@ export interface OnboardingExit {
   /** Re-attempt the flush and the navigation that failed. Offered for
    *  everything except a conflict, which retrying cannot fix. */
   retry: () => void;
+  /** User-authorized exit which clearly discards only unsaved changes. */
+  leaveWithoutSaving: () => void;
   /** Abandon the exit and stay, keeping the pending edit. */
   dismiss: () => void;
   /**
@@ -83,7 +85,7 @@ export function isUploadFailure(result: FlushResult | undefined): boolean {
 
 export function useOnboardingExit(): OnboardingExit {
   const navigate = useNavigate();
-  const { flushAll, hasPendingWork, discardFailedUploads } = useOnboardingAutosave();
+  const { flushAll, hasPendingWork, discardFailedUploads, discardPendingEdits } = useOnboardingAutosave();
 
   const [state, setState] = useState<ExitState>({ kind: 'idle' });
   /** Where the interrupted exit was headed, so Retry resumes it rather than
@@ -145,6 +147,16 @@ export function useOnboardingExit(): OnboardingExit {
     if (to) void run(to);
   }, [discardFailedUploads, run]);
 
+  // A persistent server 500 should not turn the onboarding task into a trap.
+  // This is a separate, plainly labelled user action, never an automatic
+  // fallback. Successful writes remain on the server; only queued edits go.
+  const leaveWithoutSaving = useCallback(() => {
+    const to = target.current;
+    if (!to || leaving.current || !discardPendingEdits()) return;
+    setState({ kind: 'idle' });
+    navigate(to);
+  }, [discardPendingEdits, navigate]);
+
   // ── Browser Back / Forward ────────────────────────────────────────────────
   //
   // A history POP runs no click handler, so `exit()` never sees it. The
@@ -181,5 +193,5 @@ export function useOnboardingExit(): OnboardingExit {
     };
   }, [blocker, flushAll]);
 
-  return { state, exit, retry, dismiss, discard, isLeaving: state.kind === 'leaving' };
+  return { state, exit, retry, dismiss, discard, leaveWithoutSaving, isLeaving: state.kind === 'leaving' };
 }
