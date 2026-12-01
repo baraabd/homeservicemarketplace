@@ -116,6 +116,11 @@ beforeEach(() => {
     configurable: true,
     value: { getCurrentPosition },
   });
+  // Deterministic ungranted device; separate tests override to granted.
+  Object.defineProperty(navigator, 'permissions', {
+    configurable: true,
+    value: { query: vi.fn().mockResolvedValue({ state: 'prompt' }) },
+  });
   client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity, gcTime: Infinity } },
   });
