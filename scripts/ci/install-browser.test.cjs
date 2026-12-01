@@ -344,7 +344,10 @@ test('one complete retry restores sources on both success and repeated failure',
   for (const status of [0, 1, 124]) {
     const { options, events } = fixture([
       { status: 1, dnsFailure: true },
-      { status, dnsFailure: true },
+      // A repeated *transport* failure is covered by the browser-only
+      // fallback regression above. Here a normal failure is final, while a
+      // timeout is never treated as another eligible network outage.
+      { status, dnsFailure: status !== 1 },
     ]);
     assert.equal(await installBrowser(options), status);
     assert.deepEqual(events, [
