@@ -257,7 +257,7 @@ describe('ProviderService', () => {
       const m = makeMocks({
         users: {
           findById: jest.fn().mockResolvedValue(
-            makeUser({ phoneNumber: '+46722248686', phoneVerifiedAt: verifiedAt }),
+            makeUser({ phoneNumber: '+46701234567', phoneVerifiedAt: verifiedAt }),
           ),
         },
         providers: {
@@ -268,7 +268,7 @@ describe('ProviderService', () => {
       await makeService(m).upgrade('user-1');
       expect(m.providers.createForUser).toHaveBeenCalledWith(
         expect.objectContaining({
-          phoneNumber: '+46722248686',
+          phoneNumber: '+46701234567',
           phoneVerifiedAt: verifiedAt,
         }),
         undefined,
