@@ -47,6 +47,10 @@ const DEPENDENCY_PR_PATHS = new Set([
   '.github/scripts/r27-dependency-controls.mjs',
   '.github/scripts/r27-dependency-controls.test.mjs',
   '.github/workflows/r27-performance.yml',
+  // Browser installation resilience is CI-only; it changes no application
+  // runtime or dependency budget and must remain covered by its unit tests.
+  'scripts/ci/install-browser.cjs',
+  'scripts/ci/install-browser.test.cjs',
 ]);
 const SHA = /^(?!0{40}$)[a-f0-9]{40}$/u;
 const DIGEST = /^[a-f0-9]{64}$/u;
