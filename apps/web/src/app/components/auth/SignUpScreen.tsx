@@ -133,8 +133,10 @@ export function SignUpScreen({
   const [step, setStep] = useState<number>(draft?.step ?? 1); // 1 = info, 2 = credentials, 3 = OTP
   const [name, setName] = useState(draft?.name ?? '');
   // Phone is split into a dial code the user can override + the local number.
-  const [countryCode, setCountryCode] = useState(draft?.countryCode ?? '');
-  const [localNumber, setLocalNumber] = useState(draft?.localNumber ?? initialPhoneNumber ?? '');
+  const [countryCode, setCountryCode] = useState('');
+  // The phone carries between login and signup only in in-memory router state.
+  // Never restore it from sessionStorage or any other persistent browser store.
+  const [localNumber, setLocalNumber] = useState(initialPhoneNumber ?? '');
   const [email, setEmail] = useState(draft?.email ?? '');
   const [password, setPassword] = useState('');
   const [recoveringPhone, setRecoveringPhone] = useState<string | null>(null);
@@ -167,8 +169,8 @@ export function SignUpScreen({
   const consentCopy = SIGNUP_CONSENT_COPY[lang === 'ar' ? 'ar' : 'en'];
 
   useEffect(() => {
-    if (step < 3) writeSignupDraft({ step, name, email, countryCode, localNumber });
-  }, [step, name, email, countryCode, localNumber]);
+    if (step < 3) writeSignupDraft({ step, name, email });
+  }, [step, name, email]);
   const [isLoading, setIsLoading] = useState(false);
   const [signUpError, setSignUpError] = useState<string | undefined>();
   const [challenge, setChallenge] = useState<LoginOtpChallenge | null>(null);
