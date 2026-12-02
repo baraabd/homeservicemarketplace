@@ -46,6 +46,9 @@ const DEPENDENCY_PR_PATHS = new Set([
   ...DEPENDENCY_PATHS,
   '.github/scripts/r27-dependency-controls.mjs',
   '.github/scripts/r27-dependency-controls.test.mjs',
+  '.github/scripts/r27-acceptance.mjs',
+  '.github/scripts/r27-acceptance.test.mjs',
+  'scripts/perf/post-r18/compare-reports.mjs',
   '.github/workflows/r27-performance.yml',
   // Browser installation resilience is CI-only; it changes no application
   // runtime or dependency budget and must remain covered by its unit tests.
