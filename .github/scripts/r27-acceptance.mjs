@@ -41,7 +41,7 @@ export function requireCompleteComparison(report, baseline, candidate, dependenc
       candidate,
     });
   } else {
-    assert.equal(report.dependencyUpdate, null, 'spurious dependency change claim');
+    assert.equal(report.dependencyUpdate ?? null, null, 'spurious dependency change claim');
   }
   assert.equal(report.browser?.status, 'OBSERVED_COMPLETE_MATRIX', 'browser matrix incomplete');
   assert.deepEqual(report.browser.missing, [], 'missing browser observations');
