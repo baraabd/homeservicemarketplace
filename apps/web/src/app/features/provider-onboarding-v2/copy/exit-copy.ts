@@ -47,37 +47,37 @@ const EN: ExitCopy = {
   // coordinator's queue — and the provider's next decision depends on
   // believing it.
   blockedError:
-    'We could not save your last change, so we kept you on this page. Your work is still here.',
+    'Changes could not be saved. They remain on this page; retry or leave without saving.',
   blockedOffline:
-    'You appear to be offline. Your work is still here and will save when the connection returns — keep this page open.',
+    'You are offline. Changes remain here until the connection returns. Keep this page open.',
   blockedConflict:
-    'This application was changed somewhere else — another tab or another device. Reload to see the current version before you continue.',
+    'Another tab or device changed this application. Reload to review the latest version.',
   blockedNotLoaded:
-    'We have not finished loading your application, so we could not save. Reload the page and try again.',
+    'The application has not loaded. Reload before saving or leaving.',
   retry: 'Try again',
   reload: 'Reload and review',
   stay: 'Keep editing',
   blockedUpload:
-    'Your photo did not finish uploading, so we kept you on this page. Try the upload again, or leave without it.',
+    'Your photo upload failed. Keep editing to retry, or leave without the photo.',
   discardUpload: 'Leave without the photo',
-  leaveWithoutSaving: 'Return to tasks without saving pending changes',
+  leaveWithoutSaving: 'Return to tasks without saving',
 };
 
 const AR: ExitCopy = {
   leaving: 'جارٍ الحفظ…',
   blockedTitle: 'لم يتم حفظ تغييراتك بعد',
-  blockedError: 'تعذّر حفظ آخر تغيير، لذلك أبقيناك في هذه الصفحة. عملك ما زال موجوداً.',
+  blockedError: 'تعذّر حفظ التغييرات. ما زالت هنا؛ حاول مجدداً أو عد دون حفظ.',
   blockedOffline:
-    'يبدو أنك غير متصل. عملك ما زال موجوداً وسيتم حفظه عند عودة الاتصال — أبقِ هذه الصفحة مفتوحة.',
+    'أنت غير متصل. تغييراتك باقية هنا. أبقِ الصفحة مفتوحة حتى يعود الاتصال.',
   blockedConflict:
-    'تم تغيير هذا الطلب في مكان آخر — تبويب آخر أو جهاز آخر. أعد التحميل لعرض النسخة الحالية قبل المتابعة.',
-  blockedNotLoaded: 'لم ننتهِ من تحميل طلبك، لذلك تعذّر الحفظ. أعد تحميل الصفحة وحاول مرة أخرى.',
+    'عُدّل الطلب من تبويب أو جهاز آخر. أعد التحميل لمراجعة أحدث نسخة.',
+  blockedNotLoaded: 'لم يكتمل تحميل طلبك. أعد تحميل الصفحة قبل الحفظ أو المغادرة.',
   retry: 'حاول مرة أخرى',
   reload: 'أعد التحميل والمراجعة',
   stay: 'متابعة التحرير',
-  blockedUpload: 'لم يكتمل رفع صورتك، لذلك أبقيناك في هذه الصفحة. أعد المحاولة، أو غادر بدونها.',
+  blockedUpload: 'فشل رفع الصورة. تابع التحرير لإعادة المحاولة أو غادر بدونها.',
   discardUpload: 'المغادرة بدون الصورة',
-  leaveWithoutSaving: 'العودة إلى المهام دون حفظ التغييرات غير المحفوظة',
+  leaveWithoutSaving: 'العودة للمهام دون حفظ التغييرات',
 };
 
 export const EXIT_COPY: Record<Lang, ExitCopy> = { en: EN, ar: AR };
