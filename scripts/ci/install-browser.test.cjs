@@ -8,7 +8,9 @@ const path = require('node:path');
 const {
   MIRROR,
   INSTALL_ARGS,
+  BROWSER_ONLY_ARGS,
   hasUbuntuDnsFailure,
+  hasUbuntuArchiveNetworkFailure,
   validateRunnerMirrorList,
   rewriteSources,
   readRegularSource,
@@ -33,6 +35,44 @@ test('only the observed exact Ubuntu DNS diagnostics qualify', () => {
     'exit code 100',
   ]) {
     assert.equal(hasUbuntuDnsFailure(text), false, text);
+  }
+});
+
+test('only signed Ubuntu archive transient connection failures qualify for mirror retry', () => {
+  for (const diagnostic of [
+    'Connection failed [IP: 91.189.92.22 443]',
+    'Could not wait for server fd - select (11: Resource temporarily unavailable) [IP: 185.125.190.83 443]',
+  ]) {
+    assert.equal(
+      hasUbuntuArchiveNetworkFailure(
+        `E: Failed to fetch https://security.ubuntu.com/ubuntu/pool/main/f/fonts-freefont/test.deb  ${diagnostic}`,
+      ),
+      true,
+    );
+    assert.equal(
+      hasUbuntuArchiveNetworkFailure(
+        `E: Failed to fetch https://example.test/ubuntu/pool/main/test.deb  ${diagnostic}`,
+      ),
+      false,
+    );
+  }
+  assert.equal(
+    hasUbuntuArchiveNetworkFailure('E: Failed to fetch https://mirrors.edge.kernel.org/ubuntu/pool/main/test.deb  Cannot initiate the connection to mirrors.edge.kernel.org:443 - connect (101: Network is unreachable)'),
+    true,
+  );
+  for (const diagnostic of [
+    'NO_PUBKEY 871920D1991BC93C',
+    'The repository is not signed',
+    '404 Not Found',
+    'Hash Sum mismatch',
+    'Permission denied',
+  ]) {
+    assert.equal(
+      hasUbuntuArchiveNetworkFailure(
+        `E: Failed to fetch https://security.ubuntu.com/ubuntu/pool/main/test.deb  ${diagnostic}`,
+      ),
+      false,
+    );
   }
 });
 
@@ -257,12 +297,57 @@ test('ordinary success, non-DNS failure, cancellation and non-CI hosts never cha
   assert.deepEqual(events, [['install', 720000]]);
 });
 
+test('a transient Ubuntu archive connection failure uses the same restoring retry', async () => {
+  const { options, events } = fixture([{ status: 100, dnsFailure: true }, { status: 0 }]);
+  assert.equal(await installBrowser(options), 0);
+  assert.deepEqual(events, [
+    ['install', 720000],
+    ['write', '/fixture/ubuntu.sources', 'mirror'],
+    ['install', 300000],
+    ['write', '/fixture/ubuntu.sources', 'original'],
+  ]);
+});
+
+test('after two transient signed-archive failures, browser-only is last resort and source is restored', async () => {
+  assert.deepEqual(BROWSER_ONLY_ARGS.slice(-2), ['install', 'chromium']);
+  const { options, events } = fixture([
+    // The apt subprocess returns 100 but pnpm propagates exit 1.
+    { status: 1, dnsFailure: true },
+    { status: 1, dnsFailure: true },
+  ], {
+    runBrowserOnly: async (timeout) => {
+      events.push(['browser-only', timeout]);
+      return { status: 0 };
+    },
+  });
+  assert.equal(await installBrowser(options), 0);
+  assert.deepEqual(events, [
+    ['install', 720000],
+    ['write', '/fixture/ubuntu.sources', 'mirror'],
+    ['install', 300000],
+    ['write', '/fixture/ubuntu.sources', 'original'],
+    ['browser-only', 300000],
+  ]);
+
+  const failed = fixture([
+    { status: 1, dnsFailure: true },
+    { status: 1, dnsFailure: false },
+  ], {
+    runBrowserOnly: async () => { throw new Error('must not bypass a non-network error'); },
+  });
+  assert.equal(await installBrowser(failed.options), 1);
+  assert.equal(failed.events.some(([kind]) => kind === 'browser-only'), false);
+});
+
 test('one complete retry restores sources on both success and repeated failure', async () => {
   assert.deepEqual(INSTALL_ARGS.slice(-3), ['install', '--with-deps', 'chromium']);
   for (const status of [0, 1, 124]) {
     const { options, events } = fixture([
       { status: 1, dnsFailure: true },
-      { status, dnsFailure: true },
+      // A repeated *transport* failure is covered by the browser-only
+      // fallback regression above. Here a normal failure is final, while a
+      // timeout is never treated as another eligible network outage.
+      { status, dnsFailure: status !== 1 },
     ]);
     assert.equal(await installBrowser(options), status);
     assert.deepEqual(events, [

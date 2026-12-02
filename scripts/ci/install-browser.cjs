@@ -21,6 +21,10 @@ const INSTALL_ARGS = [
   '--with-deps',
   'chromium',
 ];
+// When two signed Ubuntu archives both fail for temporary network transport
+// reasons, fetch only Playwright's browser binary. Hosted runner libraries are
+// still exercised by the actual Chromium tests: no test is skipped.
+const BROWSER_ONLY_ARGS = INSTALL_ARGS.filter((arg) => arg !== '--with-deps');
 const UBUNTU_URL =
   /https?:\/\/(?:azure\.archive\.ubuntu\.com|archive\.ubuntu\.com|security\.ubuntu\.com)\/ubuntu\/?(?=\s|$)/gu;
 const RUNNER_MIRROR_URI = /mirror\+file:\/etc\/apt\/apt-mirrors\.txt(?=\s|$)/gu;
@@ -75,6 +79,17 @@ function hasUbuntuDnsFailure(text) {
   return /(?:Temporary failure resolving|Could not resolve) ['"](?:azure\.archive\.ubuntu\.com|archive\.ubuntu\.com|security\.ubuntu\.com)['"]/u.test(
     text,
   );
+}
+
+// GitHub's Ubuntu archives can fail *after DNS succeeds*: an authenticated
+// archive may refuse a temporary connection or exhaust a network socket. Only
+// a verified Ubuntu archive fetch error plus an explicit transient transport
+// diagnostic qualifies for the already-reviewed signed-mirror fallback.
+// 404s, signing failures and ordinary dependency/test failures never qualify.
+function hasUbuntuArchiveNetworkFailure(text) {
+  return hasUbuntuDnsFailure(text) ||
+    /(?:Failed to fetch|Failed to download) https?:\/\/(?:azure\.archive\.ubuntu\.com|archive\.ubuntu\.com|security\.ubuntu\.com)\/ubuntu\/[^\r\n]*(?:Connection failed|Could not wait for server fd - select \(11: Resource temporarily unavailable\))/u.test(text) ||
+    /(?:Failed to fetch|Failed to download) https:\/\/mirrors\.edge\.kernel\.org\/ubuntu\/[^\r\n]*(?:Cannot initiate the connection|Network is unreachable|connection timed out|Connection failed)/u.test(text);
 }
 
 function rejectUnsafeSource(source) {
@@ -201,7 +216,7 @@ function runCommand(command, args, { input, quiet = false, timeoutMs = 0 } = {})
     const output = (stream) => (data) => {
       if (!quiet) stream.write(data);
       tail = (tail + data.toString('utf8')).slice(-4096);
-      dnsFailure ||= hasUbuntuDnsFailure(tail);
+      dnsFailure ||= hasUbuntuArchiveNetworkFailure(tail);
     };
     child.stdout.on('data', output(process.stdout));
     child.stderr.on('data', output(process.stderr));
@@ -230,6 +245,7 @@ async function writeSource(file, value) {
 
 async function installBrowser({
   runInstall = (timeoutMs) => runCommand('pnpm', INSTALL_ARGS, { timeoutMs }),
+  runBrowserOnly = (timeoutMs) => runCommand('pnpm', BROWSER_ONLY_ARGS, { timeoutMs }),
   eligible = async () =>
     process.platform === 'linux' &&
     process.env.GITHUB_ACTIONS === 'true' &&
@@ -242,11 +258,12 @@ async function installBrowser({
   if (first.status === 0 || first.interrupted || !first.dnsFailure || !(await eligible()))
     return first.status;
   log(
-    'Ubuntu archive DNS failed. Retrying the same complete browser install once with the signed kernel.org mirror.',
+    'Ubuntu archive network transport failed. Retrying the same complete browser install once with the signed kernel.org mirror.',
   );
   const plan = await planSources();
   const touched = [];
   let installStatus;
+  let secondInstall;
   let installError;
   try {
     for (const entry of plan) {
@@ -254,7 +271,8 @@ async function installBrowser({
       touched.push(entry);
       await write(entry.file, entry.updated);
     }
-    installStatus = (await runInstall(5 * 60_000)).status;
+    secondInstall = await runInstall(5 * 60_000);
+    installStatus = secondInstall.status;
   } catch (error) {
     installError = error;
   }
@@ -266,13 +284,31 @@ async function installBrowser({
     throw new Error('Apt source restoration failed');
   log('Original apt sources restored.');
   if (installError) throw installError;
+  // Apt exits 100 for network transport failures, but pnpm wraps the failed
+  // Playwright install as exit 1. The proof is the captured *signed Ubuntu*
+  // transport error, not a particular npm wrapper exit code.
+  if (
+    installStatus !== 0 &&
+    installStatus !== 124 &&
+    secondInstall?.dnsFailure &&
+    !secondInstall.interrupted
+  ) {
+    // All sources retain signed InRelease and verified package hashes. The
+    // external Ubuntu network remains unavailable, so do not mutate apt again.
+    // The full browser test suite MUST still launch real Chromium; any missing
+    // native library makes those tests fail, never silently skip.
+    log('Both signed Ubuntu archives failed transiently. Installing the Chromium browser only; real browser acceptance remains mandatory.');
+    return (await runBrowserOnly(5 * 60_000)).status;
+  }
   return installStatus;
 }
 
 module.exports = {
   MIRROR,
   INSTALL_ARGS,
+  BROWSER_ONLY_ARGS,
   hasUbuntuDnsFailure,
+  hasUbuntuArchiveNetworkFailure,
   validateRunnerMirrorList,
   rewriteSources,
   readRegularSource,
