@@ -93,8 +93,6 @@ const DRAFT = (version = 3) => ({
       policyVersion: null,
     },
     resolvedTimezone: { resolved: null, display: null, needsConfirmation: false },
-    availability: [],
-    timezone: null,
     equipment: [],
     transportModes: [],
     primaryServiceCategoryId: null,
@@ -167,7 +165,7 @@ function renderTask(taskId: string, lang: 'en' | 'ar' = 'en', hash = '') {
       },
       { path: '*', element: <LocationProbe /> },
     ],
-    { initialEntries: [`/provider/onboarding/${taskId}${hash}`] },
+    { initialEntries: ['/provider/onboarding', `/provider/onboarding/${taskId}${hash}`] },
   );
   render(
     <QueryClientProvider client={client}>
@@ -176,7 +174,7 @@ function renderTask(taskId: string, lang: 'en' | 'ar' = 'en', hash = '') {
       </LanguageProvider>
     </QueryClientProvider>,
   );
-  return { client };
+  return { client, router };
 }
 
 const patchesFor = (step: string) =>
@@ -283,6 +281,42 @@ describe('leaving a task never loses the edit that was still resting', () => {
 });
 
 describe('a failed flush keeps the provider on the task', () => {
+  it.each(['discard', 'retry'] as const)(
+    'recovers a failed Browser Back with %s and preserves the original history entry',
+    async (recovery) => {
+      let recovered = false;
+      mock
+        .onPatch(PATCH)
+        .reply(() => (recovered ? [200, DRAFT(4)] : [500, { code: 'INTERNAL_ERROR' }]));
+      const { router } = renderTask('BASICS_IDENTITY');
+      const input = await screen.findByTestId('field-displayName');
+      fireEvent.change(input, { target: { value: 'Pending before browser Back' } });
+      await act(async () => {
+        await router.navigate(-1);
+      });
+      await screen.findByTestId('onboarding-exit-blocked');
+      expect(onHub()).toBe(false);
+      const attempts = patchesFor('IDENTITY').length;
+
+      recovered = recovery === 'retry';
+      fireEvent.click(
+        screen.getByTestId(
+          recovery === 'discard' ? 'onboarding-exit-leave-unsaved' : 'onboarding-exit-retry',
+        ),
+      );
+      await waitFor(() => expect(onHub()).toBe(true));
+      expect(patchesFor('IDENTITY')).toHaveLength(attempts + (recovery === 'retry' ? 1 : 0));
+
+      // Completing Back must use the pending POP, not push a duplicate hub
+      // route: the task must still be the next Forward entry.
+      await act(async () => {
+        await router.navigate(1);
+      });
+      await screen.findByTestId('task-screen-BASICS_IDENTITY');
+      expect(router.state.location.pathname).toBe('/provider/onboarding/BASICS_IDENTITY');
+    },
+  );
+
   it('lets the provider explicitly go back after a permanent 500 without another PATCH', async () => {
     mock.onPatch(PATCH).reply(500, { code: 'INTERNAL_ERROR' });
     renderTask('WORKING_HOURS', 'ar');

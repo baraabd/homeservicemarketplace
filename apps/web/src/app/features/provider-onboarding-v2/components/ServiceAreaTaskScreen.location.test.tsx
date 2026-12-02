@@ -126,18 +126,22 @@ beforeEach(() => {
   });
   mock = new MockAdapter(api);
   mock.onGet(DRAFT_URL).reply(() => [200, stored]);
-  mock.onGet('/v1/me/provider/onboarding/markets').reply(200, {
-    selectedCountryCode: 'SY',
-    locationSuggestionAvailable: false,
-    markets: [
-      {
-        countryCode: 'SY',
-        displayNameKey: 'SY',
-        timezone: { kind: 'RESOLVED', id: 'Asia/Damascus' },
-        radius: { minKm: 1, maxKm: 50, defaultKm: 25 },
-      },
-    ],
-  });
+  mock.onGet('/v1/me/provider/onboarding/markets').reply(() => [
+    200,
+    {
+      selectedCountryCode: stored.data.serviceAreaCountryCode,
+      locationSuggestionAvailable: false,
+      markets: [
+        {
+          countryCode: 'SY',
+          displayNameKey: 'SY',
+          timezone: { kind: 'RESOLVED', id: 'Asia/Damascus' },
+          radius: { minKm: 1, maxKm: 50, defaultKm: 25 },
+          bounds: { south: 32, west: 35, north: 38, east: 43 },
+        },
+      ],
+    },
+  ]);
   mock.onPatch(LOCATION_URL).reply((config) => {
     const { version, ...patch } = JSON.parse(String(config.data));
     if (version !== stored.version)
@@ -205,6 +209,55 @@ function sent() {
 }
 
 describe('explicit GPS and manual location use the same persisted draft', () => {
+  it('waits for the selected market before automatic GPS and never queues an outside point', async () => {
+    stored.data.serviceAreaCountry = null;
+    stored.data.serviceAreaCountryCode = null;
+    const query = vi.fn().mockResolvedValue({ state: 'granted' });
+    Object.defineProperty(navigator, 'permissions', {
+      configurable: true,
+      value: { query },
+    });
+    await mount();
+    const market = await screen.findByTestId('market-select');
+    expect(query).not.toHaveBeenCalled();
+    expect(getCurrentPosition).not.toHaveBeenCalled();
+    expect(mock.history.patch).toHaveLength(0);
+
+    fireEvent.change(market, { target: { value: 'SY' } });
+    await waitFor(() => expect(getCurrentPosition).toHaveBeenCalledTimes(1), { timeout: 3000 });
+    expect(stored.data.serviceAreaCountryCode).toBe('SY');
+    await act(async () => {
+      positions[0]!.resolve({
+        coords: { latitude: 16.02, longitude: 7.03 },
+      } as GeolocationPosition);
+    });
+    await flush();
+    expect(sent()).toEqual([{ version: 5, serviceAreaCountryCode: 'SY' }]);
+    expect(stored.data.serviceAreaLat).toBeNull();
+    expect(stored.data.serviceAreaLng).toBeNull();
+    expect(geocode).not.toHaveBeenCalled();
+    expect(screen.getByTestId('service-area-location-feedback')).toHaveTextContent(
+      EN.pointOutsideMarket,
+    );
+  });
+
+  it('keeps a manual city entered while the automatic permission check is pending', async () => {
+    const permission = deferred<{ state: PermissionState }>();
+    const query = vi.fn().mockReturnValue(permission.promise);
+    Object.defineProperty(navigator, 'permissions', {
+      configurable: true,
+      value: { query },
+    });
+    await mount();
+    await waitFor(() => expect(query).toHaveBeenCalledTimes(1));
+    fireEvent.change(screen.getByTestId('service-area-city'), { target: { value: 'Hama' } });
+    await act(async () => permission.resolve({ state: 'granted' }));
+    expect(getCurrentPosition).not.toHaveBeenCalled();
+    await flush();
+    expect(stored.data.serviceAreaCity).toBe('Hama');
+    expect(geocode).not.toHaveBeenCalled();
+  });
+
   it('auto-selects GPS only after permission was previously granted', async () => {
     const query = vi.fn().mockResolvedValue({ state: 'granted' });
     Object.defineProperty(navigator, 'permissions', {
