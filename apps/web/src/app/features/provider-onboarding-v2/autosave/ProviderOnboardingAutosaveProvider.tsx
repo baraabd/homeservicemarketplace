@@ -151,6 +151,8 @@ interface CoordinatorValue {
    * cannot become the discard by accident.
    */
   discardFailedUploads: () => void;
+  /** Explicitly abandon unsaved text patches after a failed exit, never on a normal close. */
+  discardPendingEdits: () => boolean;
 }
 
 const CoordinatorContext = createContext<CoordinatorValue | null>(null);
@@ -597,6 +599,26 @@ export function ProviderOnboardingAutosaveProvider({ children }: { children: Rea
     syncBusy();
   }, [syncBusy]);
 
+  const discardPendingEdits = useCallback((): boolean => {
+    // This action appears ONLY after a terminal save failure. Never cancel a
+    // request that might still succeed: that would misrepresent its outcome.
+    if (inFlight.current || externalWork.current.size > 0) return false;
+    clearTimer();
+    pending.current.clear();
+    rejected.current.clear();
+    lastResult.current = OK;
+    setStatuses((prev) =>
+      Object.fromEntries(
+        Object.entries(prev).map(([step, status]) => [
+          step,
+          status.kind === 'saved' ? status : { kind: 'idle' as const },
+        ]),
+      ),
+    );
+    syncBusy();
+    return true;
+  }, [clearTimer, syncBusy]);
+
   const value = useMemo<CoordinatorValue>(
     () => ({
       statusOf: (step) => statuses[step] ?? { kind: 'idle' },
@@ -610,8 +632,9 @@ export function ProviderOnboardingAutosaveProvider({ children }: { children: Rea
       hasPendingWork: busy,
       trackExternalWork,
       discardFailedUploads,
+      discardPendingEdits,
     }),
-    [statuses, save, flushAll, busy, trackExternalWork, discardFailedUploads],
+    [statuses, save, flushAll, busy, trackExternalWork, discardFailedUploads, discardPendingEdits],
   );
 
   return <CoordinatorContext.Provider value={value}>{children}</CoordinatorContext.Provider>;

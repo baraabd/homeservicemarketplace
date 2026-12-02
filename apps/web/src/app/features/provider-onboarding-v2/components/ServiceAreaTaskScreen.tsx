@@ -72,12 +72,15 @@ export function ServiceAreaTaskScreen({ view, lang, editable }: ServiceAreaTaskS
   const [locationMessage, setLocationMessage] = useState('');
   const request = useRef(0);
   const lookup = useRef<AbortController | null>(null);
+  const checkedGrantedLocation = useRef(false);
+  const locateRef = useRef<() => void>(() => undefined);
   const { trackExternalWork } = useOnboardingAutosave();
   const marketsQuery = useSupportedMarkets();
   // The envelope of the market the SERVER has on record for this provider.
-  const marketBounds =
-    marketsQuery.data?.markets?.find((m) => m.countryCode === data.serviceAreaCountryCode)
-      ?.bounds ?? null;
+  const selectedMarket = Array.isArray(marketsQuery.data?.markets)
+    ? marketsQuery.data.markets.find((m) => m.countryCode === data.serviceAreaCountryCode)
+    : undefined;
+  const marketBounds = selectedMarket?.bounds ?? null;
 
   useEffect(() => {
     if (autosave.isDirty) return;
@@ -186,6 +189,44 @@ export function ServiceAreaTaskScreen({ view, lang, editable }: ServiceAreaTaskS
       });
     trackExternalWork(work);
   };
+  locateRef.current = locate;
+
+  // Auto-fill the work-area pin only if the browser reports that permission
+  // has ALREADY been granted. Never trigger an unexpected native permission
+  // prompt on page load; a new user can still tap the location button, or use
+  // the map and city manually. A list of markets is not a selected market:
+  // wait for its persisted code and bounds, so an outside device point can
+  // never be queued into the same PATCH as the provider's country choice.
+  useEffect(() => {
+    if (
+      !editable ||
+      point ||
+      !marketBounds ||
+      marketsQuery.isError ||
+      checkedGrantedLocation.current
+    )
+      return;
+    if (!navigator.geolocation || !navigator.permissions?.query) return;
+    let cancelled = false;
+    const requestAtCheck = request.current;
+    void navigator.permissions
+      .query({ name: 'geolocation' })
+      .then((permission) => {
+        if (cancelled || checkedGrantedLocation.current) return;
+        checkedGrantedLocation.current = true;
+        // Manual input or an explicit GPS request wins even when the browser
+        // was slow to answer the automatic permission check.
+        if (permission.state === 'granted' && request.current === requestAtCheck) {
+          locateRef.current();
+        }
+      })
+      .catch(() => {
+        // Unsupported permission APIs are not failures: explicit GPS remains.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [editable, point, marketBounds, marketsQuery.isError]);
 
   /**
    * The radius in force, and where it comes from now.

@@ -99,7 +99,12 @@ export function OnboardingHubScreen() {
 
   // The operator's note on a returned application. A shared query key — the
   // provider shell already holds this — so it costs no second request.
-  const profileQuery = useProviderProfile();
+  // The rejection reason is only needed on a returned application. Fetching
+  // the profile for a new seeker BEFORE the provider-role refresh produced a
+  // stray 403 on every hub visit and could not improve the normal draft UI.
+  const profileQuery = useProviderProfile({
+    enabled: view.state === 'ACTION_REQUIRED' && !query.data?.reviewFeedback?.items.length,
+  });
 
   const data = query.data;
   const screen = SCREEN_COPY[lang][view.state];

@@ -252,6 +252,29 @@ describe('ProviderService', () => {
       expect(out.profile.id).toBe('pp-1');
     });
 
+    it('copies the OTP-verified phone into a newly upgraded provider profile', async () => {
+      const verifiedAt = new Date('2026-12-01T10:00:00Z');
+      const m = makeMocks({
+        users: {
+          findById: jest.fn().mockResolvedValue(
+            makeUser({ phoneNumber: '+46701234567', phoneVerifiedAt: verifiedAt }),
+          ),
+        },
+        providers: {
+          findByUserIdWithCategories: jest.fn().mockResolvedValue(null),
+          createForUser: jest.fn().mockResolvedValue(makeProvider({ status: 'DRAFT' })),
+        },
+      });
+      await makeService(m).upgrade('user-1');
+      expect(m.providers.createForUser).toHaveBeenCalledWith(
+        expect.objectContaining({
+          phoneNumber: '+46701234567',
+          phoneVerifiedAt: verifiedAt,
+        }),
+        undefined,
+      );
+    });
+
     it('fails loudly with INTERNAL_ERROR if the provider role is not seeded', async () => {
       const m = makeMocks({
         roles: { findByName: jest.fn().mockResolvedValue(null) },

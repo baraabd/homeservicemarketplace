@@ -38,10 +38,11 @@ function isUpgradeNeeded(err: unknown): boolean {
   return status === 403 || status === 404;
 }
 
-export function useProviderProfile() {
+export function useProviderProfile(options: { enabled?: boolean } = {}) {
   return useQuery<GetProviderProfileResponse, AxiosError>({
     queryKey: providerQueryKeys.profile.get(),
     queryFn: getProviderProfile,
+    enabled: options.enabled ?? true,
     staleTime: 60 * 1000,
     retry: (failureCount, err) => !isUpgradeNeeded(err) && failureCount < 2,
   });

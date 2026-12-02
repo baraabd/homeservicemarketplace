@@ -128,6 +128,18 @@ describe('BasicsTaskScreen — what it must NOT ask', () => {
 });
 
 describe('BasicsTaskScreen — phone', () => {
+  it('displays the exact WhatsApp-verified login phone as immutable, without a PATCH', async () => {
+    renderScreen(DRAFT({ data: { phoneNumber: '+46701234567', phoneVerified: true } }));
+    const field = screen.getByTestId('field-phoneNumber');
+    expect(field).toHaveValue('+46701234567');
+    expect(field).toBeDisabled();
+    expect(screen.getByText(BASICS_COPY.en.phoneVerified)).toBeInTheDocument();
+    fireEvent.change(field, { target: { value: '+46709999999' } });
+    fireEvent.blur(field);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(mock.history.patch).toHaveLength(0);
+  });
+
   it('collects a number without demanding verification', () => {
     renderScreen();
     // Neither falsely passed nor unsatisfiably required: the note says the

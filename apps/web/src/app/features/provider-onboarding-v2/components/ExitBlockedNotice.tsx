@@ -3,6 +3,9 @@ import { AlertTriangle, CloudOff, RefreshCw } from 'lucide-react';
 import { EXIT_COPY, type Lang } from '../copy/exit-copy';
 import { isRetryable, isUploadFailure, type ExitState } from '../autosave/useOnboardingExit';
 
+// A shared, accessible 44px action target; avoid repeating style objects in every button.
+const ACTION_STYLE = { fontSize: '13px', fontWeight: 600, minHeight: '44px' } as const;
+
 // Sprint 9B.28 — why the provider is still on this screen.
 //
 // docs/sprint-09b28/PROVIDER_ONBOARDING_PERSISTENCE_MOBILE_FIRST.md
@@ -25,6 +28,7 @@ interface ExitBlockedNoticeProps {
   onDismiss: () => void;
   /** Leave without the failed upload. Sprint 09B.29 Phase 4. */
   onDiscard: () => void;
+  onLeaveWithoutSaving: () => void;
 }
 
 export function ExitBlockedNotice({
@@ -33,6 +37,7 @@ export function ExitBlockedNotice({
   onRetry,
   onDismiss,
   onDiscard,
+  onLeaveWithoutSaving,
 }: ExitBlockedNoticeProps) {
   const copy = EXIT_COPY[lang];
   if (state.kind !== 'blocked') return null;
@@ -41,6 +46,7 @@ export function ExitBlockedNotice({
   const conflict = result.reason === 'conflict';
   const offline = result.reason === 'offline';
   const uploadFailed = isUploadFailure(result);
+  const StatusIcon = offline ? CloudOff : AlertTriangle;
 
   const body = uploadFailed
     ? copy.blockedUpload
@@ -64,15 +70,7 @@ export function ExitBlockedNotice({
         {/* Icon AND text carry the state — colour alone fails a monochrome
             screenshot and a colour-blind reader, and this is the message that
             must not be missed. */}
-        {offline ? (
-          <CloudOff size={16} className="mt-0.5 flex-shrink-0 text-amber-700" aria-hidden="true" />
-        ) : (
-          <AlertTriangle
-            size={16}
-            className="mt-0.5 flex-shrink-0 text-amber-700"
-            aria-hidden="true"
-          />
-        )}
+        <StatusIcon size={16} className="mt-0.5 flex-shrink-0 text-amber-700" aria-hidden="true" />
         <div className="min-w-0">
           <p
             className="break-words text-amber-900 dark:text-amber-100"
@@ -98,7 +96,7 @@ export function ExitBlockedNotice({
             onClick={() => window.location.reload()}
             data-testid="onboarding-exit-reload"
             className="flex items-center gap-1 rounded-xl bg-amber-700 px-3 text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
-            style={{ fontSize: '13px', fontWeight: 600, minHeight: '44px' }}
+            style={ACTION_STYLE}
           >
             <RefreshCw size={14} aria-hidden="true" />
             {copy.reload}
@@ -111,7 +109,7 @@ export function ExitBlockedNotice({
             onClick={onRetry}
             data-testid="onboarding-exit-retry"
             className="rounded-xl bg-amber-700 px-3 text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
-            style={{ fontSize: '13px', fontWeight: 600, minHeight: '44px' }}
+            style={ACTION_STYLE}
           >
             {copy.retry}
           </button>
@@ -133,9 +131,21 @@ export function ExitBlockedNotice({
             onClick={onDiscard}
             data-testid="onboarding-exit-discard"
             className="rounded-xl bg-amber-700 px-3 text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
-            style={{ fontSize: '13px', fontWeight: 600, minHeight: '44px' }}
+            style={ACTION_STYLE}
           >
             {copy.discardUpload}
+          </button>
+        ) : null}
+
+        {!uploadFailed ? (
+          <button
+            type="button"
+            onClick={onLeaveWithoutSaving}
+            data-testid="onboarding-exit-leave-unsaved"
+            className="rounded-xl border border-amber-700 px-3 text-amber-900 dark:text-amber-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
+            style={ACTION_STYLE}
+          >
+            {copy.leaveWithoutSaving}
           </button>
         ) : null}
 
@@ -144,7 +154,7 @@ export function ExitBlockedNotice({
           onClick={onDismiss}
           data-testid="onboarding-exit-stay"
           className="rounded-xl px-3 text-amber-900 underline dark:text-amber-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
-          style={{ fontSize: '13px', fontWeight: 600, minHeight: '44px' }}
+          style={ACTION_STYLE}
         >
           {copy.stay}
         </button>

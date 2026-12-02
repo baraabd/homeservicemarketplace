@@ -195,6 +195,17 @@ describe('ProviderApp — canonical access survives navigation and authenticatio
     },
   );
 
+  it('does not request a forbidden provider profile before a new customer activates', async () => {
+    mock.onGet('/v1/auth/me').reply(200, { ...ME, roles: ['customer'] });
+    renderProvider('/provider');
+    expect(
+      await screen.findByRole('button', { name: 'Activate provider account' }),
+    ).toBeInTheDocument();
+    expect(screen.getByTestId('location')).toHaveTextContent('/provider/activate');
+    expect(mock.history.get.filter((request) => request.url === PROFILE)).toHaveLength(0);
+    expect(mock.history.get.filter((request) => request.url === CAPS)).toHaveLength(0);
+  });
+
   it.each([200, 403, 404])(
     'never reuses cached work capabilities when the profile is absent (HTTP %s)',
     async (status) => {

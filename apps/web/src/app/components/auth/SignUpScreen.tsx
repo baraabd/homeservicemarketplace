@@ -90,6 +90,8 @@ interface SignUpProps {
   configuration: AuthConfigurationState;
   channel?: OtpChannel;
   whatsappAvailable?: boolean;
+  /** Optional login-screen carry-over; never an assertion that the number is registered. */
+  initialPhoneNumber?: string;
   onBack: () => void;
   onRecoverVerification?: (email: string) => void;
   // Parent POSTs the credentials, receives the OTP challenge, and returns
@@ -113,6 +115,7 @@ export function SignUpScreen({
   configuration,
   channel = DEFAULT_AUTH_OTP_CHANNEL,
   whatsappAvailable = false,
+  initialPhoneNumber,
   onBack,
   onRecoverVerification,
   onCredentialsSubmit,
@@ -127,11 +130,27 @@ export function SignUpScreen({
   // visit to a full policy page; the in-place policy dialog keeps everything
   // in memory, so it needs no storage at all.
   const draft = useMemo(readSignupDraft, []);
+  // A phone is not persisted across reloads for privacy. A restored WhatsApp
+  // draft without that contact must restart at the phone field, never render a
+  // disabled Create Account button with no explanation of what is missing.
   const [step, setStep] = useState<number>(draft?.step ?? 1); // 1 = info, 2 = credentials, 3 = OTP
+  // The initial channel can be the fallback while /auth/config loads.
+  // Decide whether a resumed WhatsApp step needs phone re-entry only after
+  // the server-selected channel has been confirmed. Email drafts still resume
+  // their credentials step, even if the configuration request first failed.
+  const [restoredChannelResolved, setRestoredChannelResolved] = useState(false);
+  if (!restoredChannelResolved && configuration.status === 'ready') {
+    setRestoredChannelResolved(true);
+    if (channel === 'whatsapp' && draft?.step === 2 && !initialPhoneNumber) {
+      setStep(1);
+    }
+  }
   const [name, setName] = useState(draft?.name ?? '');
   // Phone is split into a dial code the user can override + the local number.
-  const [countryCode, setCountryCode] = useState(draft?.countryCode ?? '');
-  const [localNumber, setLocalNumber] = useState(draft?.localNumber ?? '');
+  const [countryCode, setCountryCode] = useState('');
+  // The phone carries between login and signup only in in-memory router state.
+  // Never restore it from sessionStorage or any other persistent browser store.
+  const [localNumber, setLocalNumber] = useState(initialPhoneNumber ?? '');
   const [email, setEmail] = useState(draft?.email ?? '');
   const [password, setPassword] = useState('');
   const [recoveringPhone, setRecoveringPhone] = useState<string | null>(null);
@@ -164,8 +183,8 @@ export function SignUpScreen({
   const consentCopy = SIGNUP_CONSENT_COPY[lang === 'ar' ? 'ar' : 'en'];
 
   useEffect(() => {
-    if (step < 3) writeSignupDraft({ step, name, email, countryCode, localNumber });
-  }, [step, name, email, countryCode, localNumber]);
+    if (step < 3) writeSignupDraft({ step, name, email });
+  }, [step, name, email]);
   const [isLoading, setIsLoading] = useState(false);
   const [signUpError, setSignUpError] = useState<string | undefined>();
   const [challenge, setChallenge] = useState<LoginOtpChallenge | null>(null);

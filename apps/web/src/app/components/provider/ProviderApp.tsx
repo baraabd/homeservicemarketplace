@@ -14,6 +14,7 @@ import { useProviderCapabilities } from '../../hooks/provider/useProviderCapabil
 import { useProviderAuthorityRefresh } from '../../hooks/provider/useProviderAuthorityRefresh';
 import { ProviderAccessUnavailable } from './ProviderAccessUnavailable';
 import { useAuthIdentity } from '../../../lib/use-auth-identity';
+import { useAuth } from '../../../lib/auth-provider';
 import { ProviderStatusState } from './ProviderStatusState';
 import { ProviderOnboardingWizard } from './onboarding/ProviderOnboardingWizard';
 import { ProviderActivationScreen } from '../../features/provider-onboarding-v2/components/ProviderActivationScreen';
@@ -352,12 +353,19 @@ function ProviderAppRoutes({ checksWorkspaceAccess }: { checksWorkspaceAccess: b
   // Activation owns its upgrade + verified session handoff. Querying provider
   // permissions before that handoff would race the still-customer token and
   // unmount the very screen that can recover it. Its destination is guarded.
-  const profileQuery = useProviderProfile();
+  const onboardingV2 = isProviderOnboardingV2Enabled();
+  const { user, isLoading: authLoading } = useAuth();
+  // A new customer arrives at /provider/activate before the upgrade grants
+  // the provider role. Requesting the guarded profile resource at that point
+  // always returns 403 and adds noise to onboarding. Do not query it until
+  // the verified session includes provider; preserve legacy V1 behaviour.
+  const canReadProviderProfile =
+    !onboardingV2 || Boolean(user?.roles.includes('provider'));
+  const profileQuery = useProviderProfile({ enabled: canReadProviderProfile });
   const capsQuery = useProviderCapabilities(
-    checksWorkspaceAccess && Boolean(profileQuery.data?.profile),
+    checksWorkspaceAccess && canReadProviderProfile && Boolean(profileQuery.data?.profile),
   );
   const authIdentity = useAuthIdentity();
-  const onboardingV2 = isProviderOnboardingV2Enabled();
   // R17-E (E-5) — re-ask on any provider 403 and drop reads a withdrawn
   // capability owned. Called before the early returns below (hook order).
   useProviderAuthorityRefresh(
@@ -380,9 +388,13 @@ function ProviderAppRoutes({ checksWorkspaceAccess }: { checksWorkspaceAccess: b
   //
   // Gating on "have we ever had an answer?" cannot re-open, so a later
   // background refetch never tears down the mounted workspace.
-  if (!profileQuery.isFetched) return <ShellSpinner testId="provider-shell-loading" />;
+  // A loading identity must not be interpreted as a customer lacking the
+  // provider role. Redirects while restoring /auth/me caused a status-loop.
+  if ((onboardingV2 && authLoading) || (canReadProviderProfile && !profileQuery.isFetched)) {
+    return <ShellSpinner testId="provider-shell-loading" />;
+  }
 
-  const profile = profileQuery.data?.profile ?? null;
+  const profile = canReadProviderProfile ? (profileQuery.data?.profile ?? null) : null;
   // Wait for this entry's server answer even when another screen left an
   // allowed result in cache. Later invalidations do not reopen the spinner,
   // but a denied/error result immediately removes workspace content.

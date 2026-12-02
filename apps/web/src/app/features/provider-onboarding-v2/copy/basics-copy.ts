@@ -35,6 +35,7 @@ export interface BasicsCopy {
    * leaving it as adjacent prose a screen reader never connects to the field.
    */
   phoneNotVerified: string;
+  phoneVerified: string;
   required: string;
   saving: string;
   saved: string;
@@ -64,6 +65,7 @@ export const BASICS_COPY: Record<Lang, BasicsCopy> = {
     phone: 'Phone number',
     phoneInvalid: 'Enter a phone number in international format, starting with +.',
     phoneNotVerified: 'SMS verification is not active yet and will not block submission.',
+    phoneVerified: 'Verified via WhatsApp. To change it, verify a new number in account settings.',
     required: 'Required',
     saving: 'Saving…',
     saved: 'Saved',
@@ -91,6 +93,7 @@ export const BASICS_COPY: Record<Lang, BasicsCopy> = {
     phone: 'رقم الهاتف',
     phoneInvalid: 'أدخل رقم هاتف بصيغة دولية تبدأ بعلامة +.',
     phoneNotVerified: 'التوثيق عبر الرسائل غير مفعّل حالياً ولن يمنع الإرسال.',
+    phoneVerified: 'رقمك موثّق عبر واتساب. لتغييره، وثّق رقماً جديداً من إعدادات الحساب.',
     required: 'مطلوب',
     saving: 'جارٍ الحفظ…',
     saved: 'تم الحفظ',

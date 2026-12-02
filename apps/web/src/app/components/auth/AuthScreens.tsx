@@ -52,7 +52,7 @@ interface LoginProps {
   onOtpVerify: (challengeId: string, code: string) => Promise<void>;
   onOtpResend: (challengeId: string) => Promise<OtpResendResponse>;
   onChannelChanged?: () => Promise<void>;
-  onSignUp: () => void;
+  onSignUp: (prefilledPhone?: string) => void;
   onForgotPassword: () => void;
   onRecoverVerification?: (email: string) => void;
   banner?: string;
@@ -408,6 +408,18 @@ export function LoginScreen({
                 setResendNotice(undefined);
               }}
             />
+            {selectedChannel === 'whatsapp' && (
+              <button
+                type="button"
+                onClick={() => onSignUp(challengeIdentity)}
+                className={`mt-3 min-h-11 w-full rounded-xl border border-slate-200 px-3 py-2 font-semibold ${experience.classes.accentText}`}
+                data-testid="otp-start-signup"
+              >
+                {lang === 'ar'
+                  ? 'هل أنت مستخدم جديد؟ أنشئ حساباً بنفس الرقم'
+                  : 'New here? Register with this phone number'}
+              </button>
+            )}
           </>
         ) : (
           <div className="flex flex-col gap-4">
@@ -520,7 +532,13 @@ export function LoginScreen({
             <p className="text-center text-slate-500 pb-2" style={{ fontSize: '14px' }}>
               {t('noAccount')}{' '}
               <button
-                onClick={onSignUp}
+                onClick={() =>
+                  onSignUp(
+                    selectedChannel === 'whatsapp' && isValidPhoneIdentity(countryCode, localNumber)
+                      ? identity
+                      : undefined,
+                  )
+                }
                 className={`${experience.classes.accentText} active:underline`}
                 style={{ fontWeight: 700 }}
               >

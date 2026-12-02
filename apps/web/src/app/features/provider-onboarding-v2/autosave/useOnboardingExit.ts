@@ -53,6 +53,8 @@ export interface OnboardingExit {
   /** Re-attempt the flush and the navigation that failed. Offered for
    *  everything except a conflict, which retrying cannot fix. */
   retry: () => void;
+  /** User-authorized exit which clearly discards only unsaved changes. */
+  leaveWithoutSaving: () => void;
   /** Abandon the exit and stay, keeping the pending edit. */
   dismiss: () => void;
   /**
@@ -81,18 +83,24 @@ export function isUploadFailure(result: FlushResult | undefined): boolean {
   return result?.reason === 'upload-failed';
 }
 
+interface ExitDestination {
+  proceed: () => void;
+  cancel?: () => void;
+}
+
 export function useOnboardingExit(): OnboardingExit {
   const navigate = useNavigate();
-  const { flushAll, hasPendingWork, discardFailedUploads } = useOnboardingAutosave();
+  const { flushAll, hasPendingWork, discardFailedUploads, discardPendingEdits } =
+    useOnboardingAutosave();
 
   const [state, setState] = useState<ExitState>({ kind: 'idle' });
   /** Where the interrupted exit was headed, so Retry resumes it rather than
    *  guessing the hub. */
-  const target = useRef<string | null>(null);
+  const target = useRef<ExitDestination | null>(null);
   const leaving = useRef(false);
 
   const run = useCallback(
-    async (to: string, retryRejected = false) => {
+    async (to: ExitDestination, retryRejected = false) => {
       // Guard on the REF, not on `state`: two taps in the same tick both read
       // the pre-render state and both would pass a state-based check.
       if (leaving.current) return;
@@ -105,22 +113,25 @@ export function useOnboardingExit(): OnboardingExit {
 
       leaving.current = false;
       if (result.ok) {
+        target.current = null;
         setState({ kind: 'idle' });
-        navigate(to);
+        to.proceed();
         return;
       }
       // Stay put. The edit is still in the coordinator's queue, so the
       // provider loses nothing by reading the message and deciding.
       setState({ kind: 'blocked', result });
     },
-    [flushAll, navigate],
+    [flushAll],
   );
 
   const exit = useCallback(
     (to: string) => {
-      void run(to);
+      if (leaving.current) return;
+      target.current?.cancel?.();
+      void run({ proceed: () => navigate(to) });
     },
-    [run],
+    [run, navigate],
   );
 
   const retry = useCallback(() => {
@@ -131,6 +142,8 @@ export function useOnboardingExit(): OnboardingExit {
   }, [run]);
 
   const dismiss = useCallback(() => {
+    target.current?.cancel?.();
+    target.current = null;
     setState({ kind: 'idle' });
   }, []);
 
@@ -144,6 +157,17 @@ export function useOnboardingExit(): OnboardingExit {
     setState({ kind: 'idle' });
     if (to) void run(to);
   }, [discardFailedUploads, run]);
+
+  // A persistent server 500 should not turn the onboarding task into a trap.
+  // This is a separate, plainly labelled user action, never an automatic
+  // fallback. Successful writes remain on the server; only queued edits go.
+  const leaveWithoutSaving = useCallback(() => {
+    const to = target.current;
+    if (!to || leaving.current || !discardPendingEdits()) return;
+    target.current = null;
+    setState({ kind: 'idle' });
+    to.proceed();
+  }, [discardPendingEdits]);
 
   // ── Browser Back / Forward ────────────────────────────────────────────────
   //
@@ -162,24 +186,41 @@ export function useOnboardingExit(): OnboardingExit {
   useEffect(() => {
     if (blocker.state !== 'blocked') return;
     let cancelled = false;
+    const destination: ExitDestination = {
+      proceed: () => blocker.proceed?.(),
+      cancel: () => blocker.reset?.(),
+    };
+    target.current = destination;
+    leaving.current = true;
     setState({ kind: 'leaving' });
     void flushAll().then((result) => {
       if (cancelled) return;
+      leaving.current = false;
       if (result.ok) {
+        target.current = null;
         setState({ kind: 'idle' });
         // Let the navigation the provider actually asked for continue.
-        blocker.proceed?.();
+        destination.proceed();
         return;
       }
-      // Cancel the POP so the task screen — and the message explaining why
-      // they are still on it — stays addressable.
+      // Keep the POP blocked until the provider chooses Retry, discard, or
+      // Keep editing. Resetting it here loses both the recovery destination
+      // and the original Back/Forward history operation.
       setState({ kind: 'blocked', result });
-      blocker.reset?.();
     });
     return () => {
       cancelled = true;
+      if (target.current === destination) target.current = null;
     };
   }, [blocker, flushAll]);
 
-  return { state, exit, retry, dismiss, discard, isLeaving: state.kind === 'leaving' };
+  return {
+    state,
+    exit,
+    retry,
+    dismiss,
+    discard,
+    leaveWithoutSaving,
+    isLeaving: state.kind === 'leaving',
+  };
 }

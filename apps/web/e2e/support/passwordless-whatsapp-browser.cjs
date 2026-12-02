@@ -406,29 +406,52 @@ async function run(data) {
       await page.reload();
       await expect.poll(restored.requestCount).toBeGreaterThan(0);
       await expect(page.getByRole('status').filter({ hasText: copy.pending })).toBeVisible();
+      // While /auth/config is still unavailable we cannot know whether the
+      // saved credential step belongs to email or WhatsApp. Do not select a
+      // fallback based on the temporary channel: email must resume at step 2.
+      // In either case, a phone may never be read from browser storage.
       await expect(password).toHaveValue('');
       await expect(consent).not.toBeChecked();
       await expect(create).toBeDisabled();
-      await password.fill(syntheticPassword);
-      await expect(consent).toBeEnabled();
-      await consent.check();
-      await expect(create).toBeDisabled();
-      await snapshot(page, `signup-seeker-${lang}-restored-step-two-pending`);
+      const safeDraft = await page.evaluate(() => sessionStorage.getItem('hsm.signup.draft.v1'));
+      expect(safeDraft).not.toContain(data.actors[role].phone);
+      expect(safeDraft).not.toContain('localNumber');
+      await snapshot(page, `signup-seeker-${lang}-restored-channel-pending`);
+
       restored.release();
       const unavailable = page.getByRole('alert').filter({ hasText: copy.unavailable });
       await expect(unavailable).toBeVisible();
-      await expect(password).toHaveValue(syntheticPassword);
-      await expect(consent).toBeChecked();
       await expect(create).toBeDisabled();
       for (const width of [320, 390]) {
         await page.setViewportSize({ width, height: 844 });
         await noOverflow(page);
         await unavailable.scrollIntoViewIfNeeded();
-        await snapshot(page, `signup-seeker-${lang}-restored-step-two-unavailable-${width}`);
+        await snapshot(page, `signup-seeker-${lang}-restored-channel-unavailable-${width}`);
       }
       await retryActualPolicy(page, lang, 'whatsapp', restored);
-      await expect(password).toHaveValue(syntheticPassword);
-      await expect(consent).toBeChecked();
+      // The confirmed WhatsApp channel now requires the original contact to
+      // be entered again, while the user's name remains in memory.
+      const restoredName = page.getByLabel(lang === 'ar' ? 'الاسم الكامل' : 'Full Name', {
+        exact: true,
+      });
+      const restoredPhone = page.locator('input[type="tel"]');
+      const restoredNext = page.getByRole('button', {
+        name: lang === 'ar' ? 'التالي' : 'Next',
+        exact: true,
+      });
+      await expect(restoredName).toHaveValue(fullName);
+      await expect(restoredPhone).toHaveValue('');
+      await expect(restoredNext).toBeDisabled();
+      await expect(password).toHaveCount(0);
+      await expect(restoredName).toHaveValue(fullName);
+      await restoredPhone.fill(data.actors[role].phone);
+      await expect(restoredNext).toBeEnabled();
+      await restoredNext.click();
+      await expect(password).toHaveValue('');
+      await expect(consent).not.toBeChecked();
+      await expect(create).toBeDisabled();
+      await password.fill(syntheticPassword);
+      await consent.check();
       await expect(create).toBeEnabled();
       await consent.uncheck();
       await expect(create).toBeDisabled();
@@ -438,12 +461,13 @@ async function run(data) {
       await password.fill(syntheticPassword);
       await expect(create).toBeEnabled();
       expect(restored.credentialPosts).toEqual([]);
-      await snapshot(page, `signup-seeker-${lang}-restored-step-two-recovered`);
+      await snapshot(page, `signup-seeker-${lang}-restored-phone-reentered`);
       restoredSignupRecovery.push({
         brand: role,
         language: lang,
-        restoredStep: 2,
+        restoredStep: 1,
         passwordAndConsentRestored: false,
+        phoneRestoredFromStorage: false,
         enteredDraftRetainedAfterRetry: true,
         signupPosts: 0,
       });

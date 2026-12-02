@@ -2305,6 +2305,59 @@ describe('C2 — a partial LOCATION write cannot bypass the market check', () =>
 });
 
 describe('wizard verified account contact', () => {
+  it('hydrates a legacy provider profile from the signed-in WhatsApp number', async () => {
+    const phoneVerifiedAt = new Date('2026-12-01T10:00:00Z');
+    const h = build({
+      profile: makeCompleteProfile({ phoneNumber: null, phoneVerifiedAt: null }),
+      accountContact: {
+        email: null,
+        emailVerifiedAt: null,
+        phoneNumber: '+46701234567',
+        phoneVerifiedAt,
+      },
+    });
+    const view = await h.service.get('u-1');
+    expect(view.data.phoneNumber).toBe('+46701234567');
+    expect(view.data.phoneVerified).toBe(true);
+    expect(h.trx.providerProfile.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ userId: 'u-1' }),
+        data: { phoneNumber: '+46701234567', phoneVerifiedAt },
+      }),
+    );
+  });
+
+  it('rejects spoofing or clearing a phone verified by WhatsApp OTP', async () => {
+    const h = build({
+      accountContact: {
+        phoneNumber: '+46701234567',
+        phoneVerifiedAt: new Date('2026-12-01T10:00:00Z'),
+      },
+    });
+    for (const phoneNumber of ['+46709999999', null]) {
+      await expect(
+        h.service.patchStep('u-1', 'IDENTITY', { version: 3, phoneNumber }),
+      ).rejects.toMatchObject({
+        status: 400,
+        details: expect.objectContaining({ reason: 'VERIFIED_PHONE_IMMUTABLE' }),
+      });
+    }
+  });
+
+  it('allows unchanged verified WhatsApp phone without invalidating verification', async () => {
+    const h = build({
+      accountContact: {
+        phoneNumber: '+46701234567',
+        phoneVerifiedAt: new Date('2026-12-01T10:00:00Z'),
+      },
+    });
+    await expect(
+      h.service.patchStep('u-1', 'IDENTITY', { version: 3, phoneNumber: '+46 70 123 45 67' }),
+    ).resolves.toBeDefined();
+    const update = h.trx.providerProfile.update.mock.calls[0];
+    if (update) expect(update[0].data.phoneVerifiedAt).toBeUndefined();
+  });
+
   it('allows a phone-only verified account to complete the identity and submission gates', async () => {
     const h = build({
       accountContact: {

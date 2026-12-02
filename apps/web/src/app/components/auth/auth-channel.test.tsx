@@ -8,7 +8,7 @@ import { AuthProvider, createAuthQueryClient } from '../../../lib/auth-provider'
 import { LanguageProvider } from '../../i18n/LanguageContext';
 import { LoginPage, SignUpPage, ForgotPasswordPage } from '../../pages/AuthPages';
 import { AUTH_CONFIG_QUERY_KEY } from '../../../lib/auth-policy-query';
-import { writeSignupDraft } from '../../features/legal/signup-consent';
+import { readSignupDraft, writeSignupDraft } from '../../features/legal/signup-consent';
 
 let mock: MockAdapter;
 beforeEach(() => {
@@ -321,13 +321,30 @@ describe('server-selected authentication channel', () => {
       },
     );
 
+  it('does not restore or persist phone data in the signup draft', () => {
+    sessionStorage.setItem(
+      'hsm.signup.draft.v1',
+      JSON.stringify({
+        step: 1,
+        name: 'Test Provider',
+        email: '',
+        countryCode: 'SE',
+        localNumber: '701234567',
+      }),
+    );
+    expect(readSignupDraft()).toEqual({ step: 1, name: 'Test Provider', email: '' });
+    writeSignupDraft({ step: 2, name: 'Test Provider', email: '' });
+    const saved = sessionStorage.getItem('hsm.signup.draft.v1');
+    expect(saved).not.toContain('701234567');
+    expect(saved).not.toContain('countryCode');
+    expect(saved).not.toContain('localNumber');
+  });
+
   it('offers inline retry for a restored signup credential step without enabling registration', async () => {
     writeSignupDraft({
       step: 2,
       name: 'Noura Ahmad',
       email: '',
-      countryCode: 'SY',
-      localNumber: '912345678',
     });
     mock.onGet('/v1/auth/config').replyOnce(503, {});
     mock.onGet('/v1/auth/config').reply(200, { otpChannel: 'email', whatsappAvailable: false });

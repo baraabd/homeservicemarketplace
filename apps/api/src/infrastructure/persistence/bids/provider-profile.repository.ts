@@ -61,6 +61,9 @@ export interface CreateProviderProfileInput {
   userId: string;
   displayName: string;
   initials: string;
+  /** Canonical WhatsApp identity is proved on User, never from onboarding form input. */
+  phoneNumber?: string | null;
+  phoneVerifiedAt?: Date | null;
   // Optional status override. Defaults to the column default (DRAFT) when
   // omitted. The /v1/me/provider/upgrade service explicitly passes
   // ACTIVE for the local/dev auto-approval flow; production will tighten
@@ -345,6 +348,8 @@ export class ProviderProfileRepository {
         userId: input.userId,
         displayName: input.displayName,
         initials: input.initials,
+        phoneNumber: input.phoneNumber ?? null,
+        phoneVerifiedAt: input.phoneVerifiedAt ?? null,
         // availability defaults to OFFLINE in the schema — be explicit
         // here so the row's intent is obvious from the application
         // layer too.
