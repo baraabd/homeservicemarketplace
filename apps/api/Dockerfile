@@ -29,9 +29,9 @@ FROM node:${NODE_VERSION} AS builder
 WORKDIR /workspace
 # python3/make/g++ back argon2's node-gyp-build fallback compile; openssl is
 # what Prisma probes to select its query-engine binary target on Alpine.
-# Require the Alpine fixes for musl (CVE-2026-107891) and zlib
-# (CVE-2026-85091) in each stage, even when the Node base image lags.
-RUN apk add --no-cache 'musl>=1.2.6-r3' 'musl-utils>=1.2.6-r3' 'zlib>=1.3.2-r1' python3 make g++ openssl
+# Require fixed BusyBox (CVE-2026-140044), musl (CVE-2026-107891), and
+# zlib (CVE-2026-85091) in all three stages, even when the Node base lags.
+RUN apk add --no-cache 'busybox>=1.37.0-r32' 'busybox-binsh>=1.37.0-r32' 'musl>=1.2.6-r3' 'musl-utils>=1.2.6-r3' 'zlib>=1.3.2-r1' python3 make g++ openssl
 RUN corepack enable && corepack prepare pnpm@10.32.1 --activate
 
 # Sources first. .dockerignore keeps node_modules / dist / .env out, so this
@@ -138,7 +138,7 @@ FROM node:${NODE_VERSION} AS migrator
 ARG SOURCE_SHA=unknown
 LABEL org.opencontainers.image.revision=${SOURCE_SHA}
 # openssl is what the Prisma engines link against on Alpine.
-RUN apk add --no-cache 'musl>=1.2.6-r3' 'musl-utils>=1.2.6-r3' 'zlib>=1.3.2-r1' openssl \
+RUN apk add --no-cache 'busybox>=1.37.0-r32' 'busybox-binsh>=1.37.0-r32' 'musl>=1.2.6-r3' 'musl-utils>=1.2.6-r3' 'zlib>=1.3.2-r1' openssl \
   && addgroup -S migrate \
   && adduser -S -G migrate migrate
 WORKDIR /migrate
@@ -162,7 +162,7 @@ ENV HSM_SOURCE_SHA=${SOURCE_SHA}     NODE_ENV=production \
     NODE_OPTIONS="--enable-source-maps"
 WORKDIR /app
 # openssl is a RUNTIME requirement of the Prisma query engine on Alpine.
-RUN apk add --no-cache 'musl>=1.2.6-r3' 'musl-utils>=1.2.6-r3' 'zlib>=1.3.2-r1' tini openssl \
+RUN apk add --no-cache 'busybox>=1.37.0-r32' 'busybox-binsh>=1.37.0-r32' 'musl>=1.2.6-r3' 'musl-utils>=1.2.6-r3' 'zlib>=1.3.2-r1' tini openssl \
   && addgroup -S app \
   && adduser -S -G app app
 
