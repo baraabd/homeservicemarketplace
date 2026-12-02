@@ -108,10 +108,9 @@ test('GPS, interactive red pin, applied hours and a short generated title surviv
   await page.goto('/provider/onboarding/WORK_AREA');
   const map = page.getByTestId('service-area-map');
   await expect(map.locator('.leaflet-container')).toBeVisible();
-  expect((await draftOf(account)).data.serviceAreaLat).toBeNull();
-  expect(vendorCalls, 'location is requested by the provider, not on mount').toBe(0);
-
-  await page.getByTestId('service-area-locate').click();
+  // Device permission was granted before navigation: this must automatically
+  // select real GPS, without requiring the explicit locate button. The button
+  // remains covered by tests for prompt/denied/unsupported permission.
   await expect(page.getByTestId('service-area-city')).toHaveValue('Aleppo');
   await expect
     .poll(async () => {
