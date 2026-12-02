@@ -281,34 +281,3 @@ test('the vendored dependency fork is dependency identity: unregistered edits ar
     git('switch', 'repair');
   }
 });
-
-test('verified dependency-only PR is measured against its actual base without hiding app changes', () => {
-  git('switch', '-c', 'dependabot-update', candidate);
-  try {
-    write('apps/web/package.json', 'web dependency update\n');
-    write('pnpm-lock.yaml', 'updated, reproducible lockfile\n');
-    write('package.json', 'security overrides\n');
-    const changed = commit('reviewed dependency-only candidate');
-    const value = {
-      ...input(),
-      proposedRepair: candidate,
-      candidate: changed,
-      dependencyUpgrade: true,
-    };
-    const accepted = selectDependencyControls(value);
-    assert.equal(accepted.selection, 'EXPLICIT_DEPENDENCY_UPDATE');
-    assert.equal(accepted.repairBaseline, candidate);
-    assert.throws(
-      () => selectDependencyControls({ ...value, dependencyUpgrade: false }),
-      /unregistered candidate dependency/u,
-    );
-    write('runtime.txt', 'hidden runtime behaviour change\n');
-    value.candidate = commit('unexpected runtime edit');
-    assert.throws(
-      () => selectDependencyControls(value),
-      /dependency-only PR modifies unauthorized paths/u,
-    );
-  } finally {
-    git('switch', 'repair');
-  }
-});

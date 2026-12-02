@@ -1,4 +1,13 @@
 import type { LegalDocumentKind } from '@homeservicemarketplace/contracts';
+import { LEGAL_PAGE_TITLES, type LegalLang, type LegalPageId } from './legal-navigation.copy';
+
+export {
+  LEGAL_PAGE_IDS,
+  isLegalPageId,
+  legalPath,
+  type LegalLang,
+  type LegalPageId,
+} from './legal-navigation.copy';
 
 // K02 — public Arabic/English policy pages.
 //
@@ -18,9 +27,6 @@ import type { LegalDocumentKind } from '@homeservicemarketplace/contracts';
 // Nothing here invents a fact. Where a fact is not decided, the text says it
 // is pending rather than guessing.
 
-export type LegalPageId = 'terms' | 'privacy' | 'operator' | 'contact' | 'subscriptions';
-export type LegalLang = 'en' | 'ar';
-
 export interface LegalSection {
   heading: string;
   paragraphs: string[];
@@ -31,14 +37,6 @@ export interface LegalPageCopy {
   summary: string;
   sections: LegalSection[];
 }
-
-export const LEGAL_PAGE_IDS: readonly LegalPageId[] = [
-  'terms',
-  'privacy',
-  'operator',
-  'contact',
-  'subscriptions',
-];
 
 /** Which pages are accepted at signup, and their server document kind. */
 export const ACCEPTED_DOCUMENTS: Readonly<Record<'terms' | 'privacy', LegalDocumentKind>> = {
@@ -95,7 +93,7 @@ const PENDING_AR = 'قيد اعتماد المشغّل.';
 export const LEGAL_PAGES: Record<LegalPageId, Record<LegalLang, LegalPageCopy>> = {
   terms: {
     en: {
-      title: 'Terms of Service',
+      title: LEGAL_PAGE_TITLES.terms.en,
       summary:
         'The rules for using the marketplace to request home services and to offer them as a provider in Saudi Arabia.',
       sections: [
@@ -144,7 +142,7 @@ export const LEGAL_PAGES: Record<LegalPageId, Record<LegalLang, LegalPageCopy>> 
       ],
     },
     ar: {
-      title: 'شروط الخدمة',
+      title: LEGAL_PAGE_TITLES.terms.ar,
       summary:
         'قواعد استخدام المنصة لطلب الخدمات المنزلية ولتقديمها كمزوّد خدمة في المملكة العربية السعودية.',
       sections: [
@@ -195,7 +193,7 @@ export const LEGAL_PAGES: Record<LegalPageId, Record<LegalLang, LegalPageCopy>> 
   },
   privacy: {
     en: {
-      title: 'Privacy Notice',
+      title: LEGAL_PAGE_TITLES.privacy.en,
       summary:
         'What personal data the platform processes, why, who can see it and how to exercise your rights under the Saudi Personal Data Protection Law (PDPL).',
       sections: [
@@ -250,7 +248,7 @@ export const LEGAL_PAGES: Record<LegalPageId, Record<LegalLang, LegalPageCopy>> 
       ],
     },
     ar: {
-      title: 'إشعار الخصوصية',
+      title: LEGAL_PAGE_TITLES.privacy.ar,
       summary:
         'ما البيانات الشخصية التي تعالجها المنصة، ولماذا، ومن يمكنه الاطلاع عليها، وكيف تمارس حقوقك وفق نظام حماية البيانات الشخصية في المملكة.',
       sections: [
@@ -303,7 +301,7 @@ export const LEGAL_PAGES: Record<LegalPageId, Record<LegalLang, LegalPageCopy>> 
   },
   operator: {
     en: {
-      title: 'Operator',
+      title: LEGAL_PAGE_TITLES.operator.en,
       summary: 'Who operates this platform.',
       sections: [
         {
@@ -316,7 +314,7 @@ export const LEGAL_PAGES: Record<LegalPageId, Record<LegalLang, LegalPageCopy>> 
       ],
     },
     ar: {
-      title: 'المشغّل',
+      title: LEGAL_PAGE_TITLES.operator.ar,
       summary: 'من يشغّل هذه المنصة.',
       sections: [
         {
@@ -331,7 +329,7 @@ export const LEGAL_PAGES: Record<LegalPageId, Record<LegalLang, LegalPageCopy>> 
   },
   contact: {
     en: {
-      title: 'Contact',
+      title: LEGAL_PAGE_TITLES.contact.en,
       summary: 'How to reach us.',
       sections: [
         {
@@ -347,7 +345,7 @@ export const LEGAL_PAGES: Record<LegalPageId, Record<LegalLang, LegalPageCopy>> 
       ],
     },
     ar: {
-      title: 'تواصل معنا',
+      title: LEGAL_PAGE_TITLES.contact.ar,
       summary: 'كيف تصل إلينا.',
       sections: [
         {
@@ -365,7 +363,7 @@ export const LEGAL_PAGES: Record<LegalPageId, Record<LegalLang, LegalPageCopy>> 
   },
   subscriptions: {
     en: {
-      title: 'Provider subscriptions',
+      title: LEGAL_PAGE_TITLES.subscriptions.en,
       summary: 'The commercial terms for provider subscription plans.',
       sections: [
         {
@@ -389,7 +387,7 @@ export const LEGAL_PAGES: Record<LegalPageId, Record<LegalLang, LegalPageCopy>> 
       ],
     },
     ar: {
-      title: 'اشتراكات المزوّدين',
+      title: LEGAL_PAGE_TITLES.subscriptions.ar,
       summary: 'الشروط التجارية لخطط اشتراك المزوّدين.',
       sections: [
         {
@@ -413,12 +411,3 @@ export const LEGAL_PAGES: Record<LegalPageId, Record<LegalLang, LegalPageCopy>> 
     },
   },
 };
-
-export function isLegalPageId(value: string | undefined): value is LegalPageId {
-  return value !== undefined && (LEGAL_PAGE_IDS as readonly string[]).includes(value);
-}
-
-/** Public route of a policy page; equals the server registry `path`. */
-export function legalPath(id: LegalPageId): string {
-  return `/legal/${id}`;
-}

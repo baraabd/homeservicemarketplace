@@ -39,35 +39,12 @@ export const DEPENDENCY_PATHS = [
   'vendor/picomatch-v4/posix.js',
 ];
 const RECORD = 'docs/performance/post-r18/r27-dependency-controls.json';
-// The performance harness is allowed to measure an independently authenticated
-// Dependabot dependency-only PR even though the dependency digest changes.
-// This does not bypass measurements or authorize runtime source changes.
-const DEPENDENCY_PR_PATHS = new Set([
-  ...DEPENDENCY_PATHS,
-  '.github/scripts/r27-dependency-controls.mjs',
-  '.github/scripts/r27-dependency-controls.test.mjs',
-  '.github/scripts/r27-acceptance.mjs',
-  '.github/scripts/r27-acceptance.test.mjs',
-  'scripts/perf/post-r18/compare-reports.mjs',
-  '.github/workflows/r27-performance.yml',
-  // Browser installation resilience is CI-only; it changes no application
-  // runtime or dependency budget and must remain covered by its unit tests.
-  'scripts/ci/install-browser.cjs',
-  'scripts/ci/install-browser.test.cjs',
-]);
 const SHA = /^(?!0{40}$)[a-f0-9]{40}$/u;
 const DIGEST = /^[a-f0-9]{64}$/u;
 const digest = (value) => createHash('sha256').update(value).digest('hex');
 
 /** Validate actual Git objects, never branch names or an assertion of comparability. */
-export function selectDependencyControls({
-  root,
-  record,
-  candidate,
-  proposedRepair,
-  baseline,
-  dependencyUpgrade = false,
-}) {
+export function selectDependencyControls({ root, record, candidate, proposedRepair, baseline }) {
   for (const value of [candidate, proposedRepair, baseline]) assert.match(value ?? '', SHA);
   assert.equal(record?.schemaVersion, 1, 'unsupported dependency-control record');
   for (const value of [record.priorBaseline, record.originalPrBase]) assert.match(value ?? '', SHA);
@@ -93,13 +70,11 @@ export function selectDependencyControls({
   );
   for (const path of DEPENDENCY_PATHS) {
     assert.match(record.dependencySha256[path] ?? '', DIGEST);
-    if (!dependencyUpgrade) {
-      assert.equal(
-        digest(bytes(candidate, path)),
-        record.dependencySha256[path],
-        `unregistered candidate dependency change: ${path}`,
-      );
-    }
+    assert.equal(
+      digest(bytes(candidate, path)),
+      record.dependencySha256[path],
+      `unregistered candidate dependency change: ${path}`,
+    );
   }
   const checkControl = (control, label) => {
     for (const key of ['commit', 'tree', 'parent'])
@@ -148,43 +123,6 @@ export function selectDependencyControls({
   assert.notEqual(record.baseline.commit, record.repair.commit, 'controls must be distinct');
   ancestor(record.originalPrBase, record.repair.parent);
 
-  if (dependencyUpgrade) {
-    // This lane is explicitly opt-in from the authenticated Dependabot PR
-    // event. The actual PR base is the only repair baseline: dependency
-    // changes are precisely what we are measuring against it.
-    const changed = git('diff', '--name-only', proposedRepair, candidate)
-      .split('\n').filter(Boolean);
-    assert.ok(
-      changed.includes('pnpm-lock.yaml') && changed.includes('apps/web/package.json'),
-      'dependency-only PR must change the web manifest and lockfile',
-    );
-    assert.ok(
-      changed.every((path) => DEPENDENCY_PR_PATHS.has(path)),
-      'dependency-only PR modifies unauthorized paths',
-    );
-    for (const path of DEPENDENCY_PATHS) {
-      if (!changed.includes(path)) {
-        assert.equal(
-          digest(bytes(candidate, path)),
-          digest(bytes(proposedRepair, path)),
-          `unchanged dependency drift: ${path}`,
-        );
-      }
-    }
-    return {
-      schemaVersion: 1,
-      kind: 'r27-dependency-control-selection',
-      candidate,
-      proposedRepair,
-      baseline,
-      repairBaseline: proposedRepair,
-      selection: 'EXPLICIT_DEPENDENCY_UPDATE',
-      dependencySha256: Object.fromEntries(
-        DEPENDENCY_PATHS.map((path) => [path, digest(bytes(candidate, path))]),
-      ),
-      controls: { baseline: record.baseline, repair: record.repair },
-    };
-  }
   const matches = DEPENDENCY_PATHS.every(
     (path) => digest(bytes(proposedRepair, path)) === record.dependencySha256[path],
   );
@@ -222,7 +160,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
         candidate: { type: 'string' },
         'repair-base': { type: 'string' },
         baseline: { type: 'string' },
-        'dependency-upgrade': { type: 'boolean' },
         'github-env': { type: 'string' },
         report: { type: 'string' },
       },
@@ -238,22 +175,15 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
       tracked,
       'control record has uncommitted changes',
     );
-    if (values['dependency-upgrade']) {
-      const event = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8'));
-      assert.equal(event.pull_request?.user?.login, 'dependabot[bot]', 'dependency update must be a Dependabot PR');
-      assert.equal(event.pull_request?.base?.sha, values['repair-base'], 'dependency update base must match GitHub PR event');
-      assert.equal(event.pull_request?.head?.sha, values.candidate, 'dependency update head must match GitHub PR event');
-    }
     const result = selectDependencyControls({
       root,
       record: JSON.parse(tracked),
       candidate: values.candidate,
       proposedRepair: values['repair-base'],
       baseline: values.baseline,
-      dependencyUpgrade: Boolean(values['dependency-upgrade']),
     });
     writeFileSync(values.report, `${JSON.stringify(result, null, 2)}\n`);
-    appendFileSync(values['github-env'], `R27_REPAIR_BASELINE_SHA=${result.repairBaseline}\nR27_DEPENDENCY_UPDATE=${result.selection === 'EXPLICIT_DEPENDENCY_UPDATE'}\n`);
+    appendFileSync(values['github-env'], `R27_REPAIR_BASELINE_SHA=${result.repairBaseline}\n`);
     console.log(`PASS immutable dependency controls (${result.selection})`);
   } catch (error) {
     console.error(`[r27-dependency-controls] ${error.message}`);

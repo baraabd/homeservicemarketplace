@@ -1,8 +1,6 @@
 // Compare retained R27 artifacts without turning incomplete evidence into acceptance.
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { createHash } from 'node:crypto';
-import { execFileSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -184,30 +182,11 @@ function browserComparison(a, b) {
   };
 }
 
-/** An explicit Dependabot dependency change is measured, not silently called a
- * same-lock control. Provenance is checked against immutable Git blobs. */
-export function compareReports(baselineReports, candidateReports, dependencyControls = null) {
+export function compareReports(baselineReports, candidateReports) {
   const a = validate(baselineReports),
     b = validate(candidateReports);
-  same(a.source.measurementHarnessCommit, b.source.measurementHarnessCommit, 'measurementHarnessCommit');
-  const differentLock = a.source.lockfileSha256 !== b.source.lockfileSha256;
-  if (differentLock) {
-    assert.equal(dependencyControls?.selection, 'EXPLICIT_DEPENDENCY_UPDATE', 'incomparable lockfileSha256');
-    same(dependencyControls.baseline, a.source.commit, 'dependency control baseline');
-    same(dependencyControls.candidate, b.source.commit, 'dependency control candidate');
-    // These are actual Git object bytes, not a JSON claim that a dependency
-    // change was approved. The control-creation step also verifies the PR
-    // author, exact GitHub base/head and its allowlisted changed files.
-    const fromGit = (sha) =>
-      createHash('sha256')
-        .update(execFileSync('git', ['show', `${sha}:pnpm-lock.yaml`]))
-        .digest('hex');
-    same(fromGit(a.source.commit), a.source.lockfileSha256, 'baseline lock Git blob');
-    same(fromGit(b.source.commit), b.source.lockfileSha256, 'candidate lock Git blob');
-    same(dependencyControls.dependencySha256['pnpm-lock.yaml'], b.source.lockfileSha256, 'audited dependency digest');
-  } else if (dependencyControls?.selection === 'EXPLICIT_DEPENDENCY_UPDATE') {
-    throw new Error('dependency control supplied but lock did not change');
-  }
+  for (const key of ['measurementHarnessCommit', 'lockfileSha256'])
+    same(a.source[key], b.source[key], key);
   for (const key of ['compression', 'toolchain', 'buildFlags', 'overlays'])
     same(a.bundle[key], b.bundle[key], `bundle ${key}`);
   for (const key of ['environment', 'dataset']) {
@@ -303,15 +282,12 @@ export function compareReports(baselineReports, candidateReports, dependencyCont
     kind: 'r27-comparison',
     status: 'MEASURED_NOT_RELEASE_ACCEPTED',
     source: { baseline: a.source, candidate: b.source },
-    dependencyUpdate: differentLock ? { kind: 'VERIFIED_LOCK_CHANGE', originalBaseline: a.source.commit, candidate: b.source.commit } : null,
-    comparabilityWarnings: [
-      ...(differentLock ? ['Explicit Dependabot lockfile change: figures are observed across different dependency versions; historical same-lock causal comparability does not apply.'] : []),
-      ...(new Set([...a.cpuModels, ...b.cpuModels]).size > 1
+    comparabilityWarnings:
+      new Set([...a.cpuModels, ...b.cpuModels]).size > 1
         ? [
             `CPU model mismatch among declared core/browser hosts (baseline: ${a.cpuModels.join(', ') || 'unreported'}; candidate: ${b.cpuModels.join(', ') || 'unreported'}). Source identities were validated separately. All boot, browser, query and workload timing deltas are hardware-confounded; do not interpret them as causal implementation effects.`,
           ]
-        : []),
-    ],
+        : [],
     provenanceWarnings: [a, b].flatMap((side, index) =>
       side.source.dirtyPaths?.some((path) => path.startsWith('cripts/perf/post-r18/'))
         ? [
@@ -350,7 +326,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
         baseline: { type: 'string' },
         candidate: { type: 'string' },
         'out-json': { type: 'string' },
-        'dependency-controls': { type: 'string' },
       },
     });
     assert.ok(
@@ -360,7 +335,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     const report = compareReports(
       readReports(resolve(values.baseline)),
       readReports(resolve(values.candidate)),
-      values['dependency-controls'] ? JSON.parse(readFileSync(resolve(values['dependency-controls']), 'utf8')) : null,
     );
     writeFileSync(resolve(values['out-json']), `${JSON.stringify(report, null, 2)}\n`);
     console.log(

@@ -20,13 +20,12 @@ concurrency:
 # Successor experiment with independently verified dependency-only controls.
 # G1 remains 40cdac5... in its immutable gate; its historical R27 comparison
 # has a different lock digest and must not be relabelled comparable.
-# The local-startup successor refreshes two full manifest blobs only. R27's
-# compiled-API/direct-Vite entry points do not invoke the new native-dev hooks.
-# See docs/production-readiness/r27/LOCAL_AUTH_STARTUP.md for control limitations.
+# This successor installs identical audited dependencies into both historical
+# runtime controls. Full source digests, browser evidence and budgets remain
+# mandatory. See docs/performance/post-r18/SECURITY_DEPENDENCIES_20261202.md.
 env:
-  R27_BASELINE_SHA: 21d79b4aa3eef60fe92dbba7b888f10153f35758
+  R27_BASELINE_SHA: 6c4fb08a59888cacfaba45884dd6f1d69db8ab11
   R27_CANDIDATE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-  R27_DEPENDENCY_PR: ${{ github.event_name == 'pull_request' && github.event.pull_request.user.login == 'dependabot[bot]' }}
 
 jobs:
   measure:
@@ -65,12 +64,7 @@ jobs:
         working-directory: harness
         run: |
           set -euo pipefail
-          extra=()
-          if [[ "$R27_DEPENDENCY_PR" == true ]]; then
-            extra+=(--dependency-upgrade)
-          fi
           node .github/scripts/r27-dependency-controls.mjs \
-            "${extra[@]}" \
             --candidate "$R27_HARNESS_SHA" \
             --repair-base "$R27_REPAIR_BASELINE_SHA" \
             --baseline "$R27_BASELINE_SHA" \
@@ -97,13 +91,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$R27_REPAIR_BASELINE_SHA"
-          if [[ "$R27_DEPENDENCY_UPDATE" == true ]]; then
-            # The security update is the measured variable; a matching lock
-            # would incorrectly compare the candidate against itself.
-            ! cmp --silent pnpm-lock.yaml ../harness/pnpm-lock.yaml
-          else
-            cmp --silent pnpm-lock.yaml ../harness/pnpm-lock.yaml
-          fi
+          cmp --silent pnpm-lock.yaml ../harness/pnpm-lock.yaml
       - uses: pnpm/action-setup@v6
         with:
           package_json_file: subject/package.json
@@ -204,23 +192,10 @@ jobs:
         with:
           ref: ${{ env.R27_CANDIDATE_SHA }}
           persist-credentials: false
-          fetch-depth: 0
       - uses: actions/setup-node@v5
         with:
           node-version: '24.21.0'
           package-manager-cache: false
-      - name: Authenticate immutable dependency difference for Dependabot only
-        if: env.R27_DEPENDENCY_PR == 'true'
-        run: |
-          set -euo pipefail
-          mkdir -p r27-acceptance
-          node .github/scripts/r27-dependency-controls.mjs \
-            --dependency-upgrade \
-            --candidate "$R27_CANDIDATE_SHA" \
-            --repair-base "${{ github.event.pull_request.base.sha }}" \
-            --baseline "$R27_BASELINE_SHA" \
-            --github-env "$RUNNER_TEMP/r27-acceptance.env" \
-            --report r27-acceptance/dependency-controls.json
       - name: Download this run's exact-head baseline
         uses: actions/download-artifact@v6
         with:
@@ -235,17 +210,13 @@ jobs:
         run: |
           set -euo pipefail
           node --test .github/scripts/r27-acceptance.test.mjs
-          extra=()
-          if [[ "$R27_DEPENDENCY_PR" == true ]]; then
-            extra+=(--dependency-controls r27-acceptance/dependency-controls.json)
-          fi
           node scripts/perf/post-r18/compare-reports.mjs \
             --baseline r27-acceptance/baseline \
             --candidate r27-acceptance/candidate \
-            --out-json r27-acceptance/comparison.json "${extra[@]}"
+            --out-json r27-acceptance/comparison.json
           node .github/scripts/r27-acceptance.mjs \
             --comparison r27-acceptance/comparison.json \
-            --baseline "$R27_BASELINE_SHA" --candidate "$R27_CANDIDATE_SHA" "${extra[@]}"
+            --baseline "$R27_BASELINE_SHA" --candidate "$R27_CANDIDATE_SHA"
       - name: Enforce the original candidate query and bundle ceilings
         run: |
           set -euo pipefail

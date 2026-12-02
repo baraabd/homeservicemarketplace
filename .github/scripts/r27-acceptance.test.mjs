@@ -73,37 +73,6 @@ for (const [label, change, message] of [
   });
 }
 
-test('explicit dependency PR can report unequal lockfiles only with complete verified controls', () => {
-  const report = complete();
-  report.source.baseline.lockfileSha256 = 'b'.repeat(64);
-  report.dependencyUpdate = {
-    kind: 'VERIFIED_LOCK_CHANGE',
-    originalBaseline: baseline,
-    candidate,
-  };
-  const controls = {
-    selection: 'EXPLICIT_DEPENDENCY_UPDATE',
-    baseline,
-    candidate,
-    dependencySha256: { 'pnpm-lock.yaml': 'a'.repeat(64) },
-  };
-  assert.equal(requireCompleteComparison(report, baseline, candidate, controls), true);
-  assert.throws(() => requireCompleteComparison(report, baseline, candidate), /incomparable/u);
-  assert.throws(
-    () => requireCompleteComparison(report, baseline, candidate, { ...controls, candidate: baseline }),
-    /candidate mismatch/u,
-  );
-  assert.throws(
-    () => requireCompleteComparison(report, baseline, candidate, {
-      ...controls,
-      dependencySha256: { 'pnpm-lock.yaml': 'c'.repeat(64) },
-    }),
-    /digest mismatch/u,
-  );
-  report.browser.missing.push('candidate/production/mobile-ar/seeker/cold-browser');
-  assert.throws(() => requireCompleteComparison(report, baseline, candidate, controls), /missing browser/u);
-});
-
 test('refuses abbreviated and self-comparison inputs', () => {
   assert.throws(
     () => requireCompleteComparison(complete(), '1234567', candidate),

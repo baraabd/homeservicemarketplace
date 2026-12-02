@@ -5,9 +5,9 @@ import { type IntendedApp, INTENDED_APP_PATHS, setIntendedApp } from '../../lib/
 import { LangToggle, useLang } from '../i18n/LanguageContext';
 import {
   LEGAL_PAGE_IDS,
-  LEGAL_PAGES,
+  LEGAL_PAGE_TITLES,
   legalPath,
-} from '../features/legal/copy/legal-documents.copy';
+} from '../features/legal/copy/legal-navigation.copy';
 
 // K02 — the public entry page. One brand (translations `appName`), Arabic
 // and English copy, a reachable language switch, and links to the public
@@ -266,7 +266,7 @@ export function AppSelector() {
                     className="inline-flex min-h-11 items-center px-2 text-slate-300 underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
                     style={{ fontSize: '14px' }}
                   >
-                    {LEGAL_PAGES[id][lang].title}
+                    {LEGAL_PAGE_TITLES[id][lang]}
                   </Link>
                 </li>
               ))}
