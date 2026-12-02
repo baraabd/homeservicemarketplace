@@ -204,10 +204,23 @@ jobs:
         with:
           ref: ${{ env.R27_CANDIDATE_SHA }}
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-node@v5
         with:
           node-version: '24.21.0'
           package-manager-cache: false
+      - name: Authenticate immutable dependency difference for Dependabot only
+        if: env.R27_DEPENDENCY_PR == 'true'
+        run: |
+          set -euo pipefail
+          mkdir -p r27-acceptance
+          node .github/scripts/r27-dependency-controls.mjs \
+            --dependency-upgrade \
+            --candidate "$R27_CANDIDATE_SHA" \
+            --repair-base "${{ github.event.pull_request.base.sha }}" \
+            --baseline "$R27_BASELINE_SHA" \
+            --github-env "$RUNNER_TEMP/r27-acceptance.env" \
+            --report r27-acceptance/dependency-controls.json
       - name: Download this run's exact-head baseline
         uses: actions/download-artifact@v6
         with:
@@ -222,13 +235,17 @@ jobs:
         run: |
           set -euo pipefail
           node --test .github/scripts/r27-acceptance.test.mjs
+          extra=()
+          if [[ "$R27_DEPENDENCY_PR" == true ]]; then
+            extra+=(--dependency-controls r27-acceptance/dependency-controls.json)
+          fi
           node scripts/perf/post-r18/compare-reports.mjs \
             --baseline r27-acceptance/baseline \
             --candidate r27-acceptance/candidate \
-            --out-json r27-acceptance/comparison.json
+            --out-json r27-acceptance/comparison.json "${extra[@]}"
           node .github/scripts/r27-acceptance.mjs \
             --comparison r27-acceptance/comparison.json \
-            --baseline "$R27_BASELINE_SHA" --candidate "$R27_CANDIDATE_SHA"
+            --baseline "$R27_BASELINE_SHA" --candidate "$R27_CANDIDATE_SHA" "${extra[@]}"
       - name: Enforce the original candidate query and bundle ceilings
         run: |
           set -euo pipefail
