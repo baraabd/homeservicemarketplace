@@ -79,6 +79,8 @@ export interface UpdateProviderProfileInput {
   bio?: string | null;
   headline?: string | null;
   phoneNumber?: string | null;
+  /** Derived by the service from account proof; never accepted from a PATCH body. */
+  phoneVerifiedAt?: Date | null;
   serviceAreaCity?: string | null;
   serviceAreaCountry?: string | null;
   serviceAreaLat?: number | null;
@@ -525,6 +527,7 @@ export class ProviderProfileRepository {
     if (input.bio !== undefined) data.bio = input.bio;
     if (input.headline !== undefined) data.headline = input.headline;
     if (input.phoneNumber !== undefined) data.phoneNumber = input.phoneNumber;
+    if (input.phoneVerifiedAt !== undefined) data.phoneVerifiedAt = input.phoneVerifiedAt;
     if (input.serviceAreaCity !== undefined) {
       data.serviceAreaCity = input.serviceAreaCity;
       // Sprint 6 — the normalised mirror is written by the same branch that

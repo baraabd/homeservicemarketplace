@@ -16,7 +16,16 @@ const state = vi.hoisted(() => ({
     isLoading: false,
     user: null as { id: string; roles: string[]; email: string } | null,
   },
-  imports: { admin: 0, denial: 0, home: 0, provider: 0, onboarding: 0, auth: 0, disputes: 0 },
+  imports: {
+    admin: 0,
+    denial: 0,
+    home: 0,
+    provider: 0,
+    onboarding: 0,
+    verification: 0,
+    auth: 0,
+    disputes: 0,
+  },
   coordinatorMounts: 0,
   coordinatorUnmounts: 0,
 }));
@@ -117,8 +126,11 @@ vi.mock('./pages/ProviderOnboardingPage', () => {
     ProviderOnboardingLayout: LayoutProbe,
     ProviderOnboardingHubPage: TaskProbe,
     ProviderOnboardingTaskPage: TaskProbe,
-    ProviderVerificationPage: () => <h1>Identity verification</h1>,
   };
+});
+vi.mock('./pages/ProviderVerificationPage', () => {
+  state.imports.verification++;
+  return { ProviderVerificationPage: () => <h1>Identity verification</h1> };
 });
 
 import { router as applicationRouter } from './routes';
@@ -162,6 +174,7 @@ describe('actual route table with deferred pages', () => {
       home: 0,
       provider: 0,
       onboarding: 0,
+      verification: 0,
       auth: 0,
       disputes: 0,
     });
@@ -180,6 +193,15 @@ describe('actual route table with deferred pages', () => {
     });
     expect(await screen.findByRole('heading', { name: 'Login /home' })).toBeVisible();
     expect(state.imports.home).toBe(0);
+
+    await act(async () => {
+      await router.navigate('/provider/verification');
+    });
+    expect(
+      await screen.findByRole('heading', { name: 'Login /provider/verification' }),
+    ).toBeVisible();
+    expect(state.imports.verification).toBe(0);
+    expect(state.imports.onboarding).toBe(0);
 
     state.auth.isLoading = true;
     await act(async () => {
@@ -234,6 +256,7 @@ describe('actual route table with deferred pages', () => {
 
   it('keeps the onboarding coordinator and pending edit above hub/task navigation, then resets on identity change', async () => {
     signIn('provider-a', ['provider']);
+    const verificationImports = state.imports.verification;
     const router = renderRoute('/provider/onboarding');
     expect(await screen.findByRole('heading', { name: 'Onboarding hub' })).toBeVisible();
     const draft = screen.getByRole('textbox', { name: 'Queued onboarding edit' });
@@ -268,5 +291,18 @@ describe('actual route table with deferred pages', () => {
     expect(await screen.findByRole('heading', { name: 'Provider workspace' })).toBeVisible();
     expect(state.imports.provider).toBe(1);
     expect(state.coordinatorUnmounts).toBe(2);
+    expect(state.imports.verification).toBe(verificationImports);
+  });
+
+  it('loads identity verification independently without mounting the onboarding coordinator', async () => {
+    signIn('provider-a', ['provider']);
+    const onboardingImports = state.imports.onboarding;
+    renderRoute('/provider/verification');
+
+    expect(await screen.findByRole('heading', { name: 'Identity verification' })).toBeVisible();
+    expect(state.imports.verification).toBe(1);
+    expect(state.imports.onboarding).toBe(onboardingImports);
+    expect(state.coordinatorMounts).toBe(0);
+    expect(screen.queryByRole('textbox', { name: 'Queued onboarding edit' })).toBeNull();
   });
 });

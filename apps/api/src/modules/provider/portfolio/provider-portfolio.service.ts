@@ -9,6 +9,7 @@ import type {
   ProviderPortfolioListResponse,
   UpdateProviderPortfolioItemRequest,
 } from '@homeservicemarketplace/contracts';
+import type { PrismaTx } from '@homeservicemarketplace/database';
 
 import { PrismaService } from '../../../infrastructure/prisma/prisma.service';
 import { PlatformSettingRepository } from '../../../infrastructure/persistence/settings/platform-setting.repository';
@@ -132,14 +133,7 @@ export class ProviderPortfolioService {
     // The idempotent replay, checked BEFORE the limit. A retry of a create
     // that already succeeded must not be refused for having filled the last
     // slot it itself occupies.
-    const existing = await this.prisma.client.providerPortfolioItem.findFirst({
-      where: {
-        providerProfileId: profileId,
-        deletedAt: null,
-        mediaAsset: { storageKey: input.storageKey },
-      },
-      select: ITEM_SELECT,
-    });
+    const existing = await this.findAttachedItem(this.prisma.client, profileId, input.storageKey);
     if (existing) return this.toItem(existing);
 
     // Existing uploads retain readable history. Every new attachment must
@@ -171,7 +165,13 @@ export class ProviderPortfolioService {
       where: reservation,
       select: { id: true },
     });
-    if (!reserved) throw uploadNotReserved();
+    if (!reserved) {
+      // Another attach can commit between the idempotency read above and the
+      // reservation read. Its now-claimed reservation is still a valid replay.
+      const replay = await this.findAttachedItem(this.prisma.client, profileId, input.storageKey);
+      if (replay) return this.toItem(replay);
+      throw uploadNotReserved();
+    }
 
     let detectedMimeType: string;
     try {
@@ -198,21 +198,18 @@ export class ProviderPortfolioService {
       );
     }
 
-    const count = await this.prisma.client.providerPortfolioItem.count({
-      where: { providerProfileId: profileId, deletedAt: null },
-    });
-    try {
-      assertHasRoom(count, limits.maxItems);
-    } catch (err) {
-      throw toAppError(err);
-    }
-
     const created = await this.tx
       .run(
         async (trx) => {
           const client = trx;
-          // Count under serializable isolation: two distinct uploads must not both
-          // take the final slot or receive the same append position.
+          await this.lockGallery(userId, profileId, client);
+          // A contender may have attached this key while this request decoded
+          // its bytes or waited for the owner lock. Replay before capacity.
+          const replay = await this.findAttachedItem(client, profileId, input.storageKey);
+          if (replay) return replay;
+          // All membership/order writers take the same owner lock before
+          // reading. The next statement sees the committed gallery after any
+          // wait, so two uploads cannot claim one slot or append position.
           const currentCount = await client.providerPortfolioItem.count({
             where: { providerProfileId: profileId, deletedAt: null },
           });
@@ -264,7 +261,7 @@ export class ProviderPortfolioService {
             select: ITEM_SELECT,
           });
         },
-        { isolationLevel: 'Serializable' },
+        { isolationLevel: 'ReadCommitted' },
       )
       .catch((error: unknown) => {
         if ((error as { code?: string })?.code === 'P2034') {
@@ -365,6 +362,7 @@ export class ProviderPortfolioService {
 
     const rows = await this.tx.run(async (trx) => {
       const client = trx;
+      await this.lockGallery(userId, profileId, client);
       const live = await client.providerPortfolioItem.findMany({
         where: { providerProfileId: profileId, deletedAt: null },
         orderBy: [{ position: 'asc' }, { createdAt: 'asc' }],
@@ -412,6 +410,7 @@ export class ProviderPortfolioService {
 
     await this.tx.run(async (trx) => {
       const client = trx;
+      await this.lockGallery(userId, profileId, client);
       const now = new Date();
 
       const item = await client.providerPortfolioItem.findFirst({
@@ -474,6 +473,31 @@ export class ProviderPortfolioService {
   }
 
   // ── internals ───────────────────────────────────────────────────────────
+
+  private findAttachedItem(client: PrismaTx, profileId: string, storageKey: string) {
+    return client.providerPortfolioItem.findFirst({
+      where: {
+        providerProfileId: profileId,
+        deletedAt: null,
+        mediaAsset: { storageKey },
+      },
+      select: ITEM_SELECT,
+    });
+  }
+
+  /** One gallery, one mutation at a time. Lock the owner before any child
+   * rows: opposite reorder requests and delete's renumbering otherwise lock
+   * items in opposite orders and deadlock. Image decoding stays outside this
+   * transaction. Caption/moderation writes affect one item and take no later
+   * owner lock, so they cannot reverse this lock order. */
+  private async lockGallery(userId: string, profileId: string, tx: PrismaTx): Promise<void> {
+    const profiles = await tx.$queryRaw<Array<{ id: string }>>`
+      SELECT "id" FROM "ProviderProfile"
+      WHERE "id" = ${profileId} AND "userId" = ${userId} AND "deletedAt" IS NULL
+      FOR UPDATE
+    `;
+    if (profiles.length !== 1) throw notFound();
+  }
 
   /** The opaque owner segment the presign step put in the key. Recomputed
    *  rather than stored: one function owns the derivation, so the two sides

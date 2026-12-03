@@ -256,9 +256,11 @@ describe('ProviderService', () => {
       const verifiedAt = new Date('2026-12-01T10:00:00Z');
       const m = makeMocks({
         users: {
-          findById: jest.fn().mockResolvedValue(
-            makeUser({ phoneNumber: '+46701234567', phoneVerifiedAt: verifiedAt }),
-          ),
+          findById: jest
+            .fn()
+            .mockResolvedValue(
+              makeUser({ phoneNumber: '+46701234567', phoneVerifiedAt: verifiedAt }),
+            ),
         },
         providers: {
           findByUserIdWithCategories: jest.fn().mockResolvedValue(null),
@@ -332,6 +334,97 @@ describe('ProviderService', () => {
 
   // ─── update ──────────────────────────────────────────────────────────────
   describe('update', () => {
+    it.each(['+46709999999', null])(
+      'refuses a profile PATCH replacing the verified account phone with %j',
+      async (phoneNumber) => {
+        const m = makeMocks({
+          users: {
+            findById: jest
+              .fn()
+              .mockResolvedValue(
+                makeUser({ phoneNumber: '+46701234567', phoneVerifiedAt: new Date() }),
+              ),
+          },
+        });
+        await expect(
+          makeService(m).update('user-1', { phoneNumber, bio: 'A legitimate edit' }),
+        ).rejects.toMatchObject({
+          status: 400,
+          details: { reason: 'VERIFIED_PHONE_IMMUTABLE' },
+        });
+        expect(m.providers.updateById).not.toHaveBeenCalled();
+      },
+    );
+
+    it('saves the canonical verified account phone and its proof for an unchanged number', async () => {
+      const verifiedAt = new Date('2026-12-03T08:00:00Z');
+      const m = makeMocks({
+        users: {
+          findById: jest
+            .fn()
+            .mockResolvedValue(
+              makeUser({ phoneNumber: '+46701234567', phoneVerifiedAt: verifiedAt }),
+            ),
+        },
+      });
+      await makeService(m).update('user-1', { phoneNumber: '+46 70 123 45 67' });
+      expect(m.providers.updateById).toHaveBeenCalledWith(
+        'pp-1',
+        expect.objectContaining({ phoneNumber: '+46701234567', phoneVerifiedAt: verifiedAt }),
+        undefined,
+      );
+    });
+
+    it('preserves contact editing for email accounts and removes proof of the previous number', async () => {
+      const m = makeMocks({
+        providers: {
+          findByUserIdWithCategories: jest.fn().mockResolvedValue(
+            makeProviderWithCategories({
+              phoneNumber: '+46701234567',
+              phoneVerifiedAt: new Date(),
+            }),
+          ),
+        },
+      });
+      await makeService(m).update('user-1', { phoneNumber: '+46709999999' });
+      expect(m.providers.updateById).toHaveBeenCalledWith(
+        'pp-1',
+        expect.objectContaining({ phoneNumber: '+46709999999', phoneVerifiedAt: null }),
+        undefined,
+      );
+    });
+
+    it('does not lock an unverified account phone or claim it was verified', async () => {
+      const m = makeMocks({
+        users: {
+          findById: jest
+            .fn()
+            .mockResolvedValue(makeUser({ phoneNumber: '+46701234567', phoneVerifiedAt: null })),
+        },
+      });
+      await makeService(m).update('user-1', { phoneNumber: '+46709999999' });
+      expect(m.providers.updateById).toHaveBeenCalledWith(
+        'pp-1',
+        expect.objectContaining({ phoneNumber: '+46709999999', phoneVerifiedAt: null }),
+        undefined,
+      );
+    });
+
+    it('does not invalidate proof when a legacy account keeps the same contact', async () => {
+      const m = makeMocks({
+        providers: {
+          findByUserIdWithCategories: jest.fn().mockResolvedValue(
+            makeProviderWithCategories({
+              phoneNumber: '+46701234567',
+              phoneVerifiedAt: new Date(),
+            }),
+          ),
+        },
+      });
+      await makeService(m).update('user-1', { phoneNumber: '+46701234567' });
+      expect(m.providers.updateById.mock.calls[0][1].phoneVerifiedAt).toBeUndefined();
+    });
+
     it('persists profile fields the caller actually sent', async () => {
       const m = makeMocks();
       await makeService(m).update('user-1', {

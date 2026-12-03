@@ -455,6 +455,96 @@ describe('consent', () => {
     expect(mock.history.patch).toHaveLength(0);
   });
 
+  it('accepts the displayed terms with the fresh draft token after another save', async () => {
+    const data = review({
+      terms: { ...review().terms, accepted: false, acceptedVersion: null, acceptedAt: null },
+    });
+    renderScreen({ part: 'terms', data });
+    await screen.findByTestId('terms-accept');
+    mock.onGet(REVIEW_URL).reply(200, { ...data, draftVersion: 8 });
+    mock.onPatch(CONSENT_STEP).reply((request) => {
+      const sent = JSON.parse(String(request.data));
+      return sent.version === 8 ? [200, DRAFT()] : [409, { message: 'stale' }];
+    });
+
+    fireEvent.click(screen.getByTestId('terms-accept'));
+
+    await waitFor(() => expect(mock.history.patch).toHaveLength(1));
+    expect(JSON.parse(String(mock.history.patch[0]!.data))).toEqual({
+      version: 8,
+      acceptedConsentVersion: 'v2',
+    });
+    await waitFor(() => expect(screen.getByTestId('terms-accept')).toBeEnabled());
+    expect(screen.queryByTestId('review-conflict')).toBeNull();
+  });
+
+  it('requires a new explicit tick if the terms changed during the readiness refresh', async () => {
+    const data = review({
+      terms: { ...review().terms, accepted: false, acceptedVersion: null, acceptedAt: null },
+    });
+    renderScreen({ part: 'terms', data });
+    await screen.findByTestId('terms-accept');
+    mock.onGet(REVIEW_URL).reply(200, {
+      ...data,
+      draftVersion: 8,
+      terms: { ...data.terms, version: 'v3' },
+    });
+
+    fireEvent.click(screen.getByTestId('terms-accept'));
+
+    expect(await screen.findByTestId('review-conflict')).toBeInTheDocument();
+    expect(screen.getByTestId('terms-body')).toHaveTextContent('Version v3');
+    expect(screen.getByTestId('terms-accept')).not.toBeChecked();
+    expect(mock.history.patch).toHaveLength(0);
+    fireEvent.click(screen.getByTestId('terms-accept'));
+    await waitFor(() => expect(mock.history.patch).toHaveLength(1));
+    expect(JSON.parse(String(mock.history.patch[0]!.data)).acceptedConsentVersion).toBe('v3');
+  });
+
+  it('recovers a consent conflict without repeating the stale token', async () => {
+    const data = review({
+      terms: { ...review().terms, accepted: false, acceptedVersion: null, acceptedAt: null },
+    });
+    renderScreen({ part: 'terms', data });
+    let attempts = 0;
+    mock.onPatch(CONSENT_STEP).reply(() => {
+      attempts += 1;
+      if (attempts === 1) {
+        mock.onGet(REVIEW_URL).reply(200, { ...data, draftVersion: 9 });
+        return [409, { message: 'stale' }];
+      }
+      return [200, DRAFT()];
+    });
+
+    fireEvent.click(await screen.findByTestId('terms-accept'));
+    await screen.findByTestId('review-conflict');
+    await waitFor(() => expect(screen.getByTestId('terms-accept')).toBeEnabled());
+    fireEvent.click(screen.getByTestId('terms-accept'));
+
+    await waitFor(() => expect(mock.history.patch).toHaveLength(2));
+    expect(JSON.parse(String(mock.history.patch[1]!.data)).version).toBe(9);
+  });
+
+  it('explains a failed consent write and keeps it available to retry', async () => {
+    renderScreen({
+      part: 'terms',
+      data: review({
+        terms: { ...review().terms, accepted: false, acceptedVersion: null, acceptedAt: null },
+      }),
+    });
+    mock.onPatch(CONSENT_STEP).reply(503);
+
+    fireEvent.click(await screen.findByTestId('terms-accept'));
+
+    expect(await screen.findByTestId('review-operation-error')).toHaveTextContent(EN.consentFailed);
+    await waitFor(() => expect(screen.getByTestId('terms-accept')).toBeEnabled());
+    expect(screen.getByTestId('terms-accept')).not.toBeChecked();
+    mock.onPatch(CONSENT_STEP).reply(200, DRAFT());
+    fireEvent.click(screen.getByTestId('terms-accept'));
+    await waitFor(() => expect(mock.history.patch).toHaveLength(2));
+    expect(screen.queryByTestId('review-operation-error')).toBeNull();
+  });
+
   it('says the terms CHANGED when an older version was accepted', async () => {
     renderScreen({
       part: 'terms',
@@ -561,6 +651,22 @@ describe('the submission the chrome draws', () => {
     await screen.findByTestId('review-load-failed');
     expect(mock.history.post).toHaveLength(0);
     await waitFor(() => expect(command()?.disabled).toBe(true));
+  });
+
+  it('explains a failed submit and permits a fresh retry without showing success', async () => {
+    const { command } = renderScreen({ part: 'terms', lang: 'ar' });
+    mock.onPost(/\/onboarding\/submit/).reply(503);
+    await waitFor(() => expect(command()?.disabled).toBe(false));
+
+    act(() => command()!.run());
+
+    expect(await screen.findByTestId('review-operation-error')).toHaveTextContent(AR.submitFailed);
+    expect(screen.queryByTestId('review-submitted')).toBeNull();
+    await waitFor(() => expect(command()?.disabled).toBe(false));
+    mock.onPost(/\/onboarding\/submit/).reply(200, DRAFT());
+    act(() => command()!.run());
+    await waitFor(() => expect(mock.history.post).toHaveLength(2));
+    expect(screen.queryByTestId('review-operation-error')).toBeNull();
   });
 
   it('refreshes a submit refusal into the server country blocker', async () => {

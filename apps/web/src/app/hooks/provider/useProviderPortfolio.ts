@@ -28,9 +28,10 @@ export const portfolioQueryKey = ['provider', 'portfolio'] as const;
  *  call site maps a CODE to localised copy rather than rendering a server
  *  sentence, which would arrive in one language whatever the UI is set to. */
 export function portfolioErrorCode(err: unknown): string | undefined {
-  const body = (err as AxiosError<{ error?: { details?: { reason?: string } } }> | undefined)
-    ?.response?.data;
-  return body?.error?.details?.reason;
+  const body = (
+    err as AxiosError<{ error?: { code?: string; details?: { reason?: string } } }> | undefined
+  )?.response?.data;
+  return body?.error?.details?.reason ?? body?.error?.code;
 }
 
 /** Sprint 9B.22 — a mutation changes BOTH the gallery and what a customer
@@ -40,9 +41,11 @@ export function portfolioErrorCode(err: unknown): string | undefined {
  *  The preview key is invalidated by PREFIX so both languages refresh: a
  *  provider who switches language after publishing must not be shown a
  *  cached preview from before it. */
-function invalidateGalleryAndPreview(qc: ReturnType<typeof useQueryClient>): void {
-  void qc.invalidateQueries({ queryKey: portfolioQueryKey });
-  void qc.invalidateQueries({ queryKey: ['provider', 'public-profile', 'preview'] });
+async function invalidateGalleryAndPreview(qc: ReturnType<typeof useQueryClient>): Promise<void> {
+  await Promise.all([
+    qc.invalidateQueries({ queryKey: portfolioQueryKey }),
+    qc.invalidateQueries({ queryKey: ['provider', 'public-profile', 'preview'] }),
+  ]);
 }
 
 export function useProviderPortfolio() {

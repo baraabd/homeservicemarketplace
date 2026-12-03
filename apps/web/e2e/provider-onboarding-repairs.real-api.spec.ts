@@ -1,5 +1,10 @@
 import { expect, test, type Page } from '@playwright/test';
-import type { ProviderOnboardingHubView } from '@homeservicemarketplace/contracts';
+import type {
+  ProviderOnboardingHubView,
+  ProviderOnboardingReview,
+  ProviderPortfolioItem,
+  ProviderPortfolioListResponse,
+} from '@homeservicemarketplace/contracts';
 
 import { seedLanguage } from './fixtures';
 import { readLeafletTileZoom } from '../src/test-support/read-leaflet-tile-zoom';
@@ -73,6 +78,143 @@ async function applyCustomWorkingHours(page: Page, account: Account) {
   await expect(page.getByTestId('availability-summary-day-2')).toContainText('10:30–18:45');
   expect((await draftOf(account)).data.availability).toMatchObject(expected);
 }
+
+test('Arabic: two consecutive portfolio uploads persist and a provider can submit while moderation is pending', async ({
+  page,
+  context,
+}, testInfo) => {
+  const account = await registerProvider();
+  await completeDraft(account);
+  const initialReview = await api<ProviderOnboardingReview>(
+    account.jar,
+    '/v1/me/provider/onboarding/review?locale=ar',
+  );
+  expect(initialReview.status, JSON.stringify(initialReview.body)).toBe(200);
+  await useProviderSession(context, account);
+  await seedLanguage(page, 'ar');
+  await page.goto('/provider/onboarding/PORTFOLIO#portfolio');
+  await expect(page.getByTestId('portfolio-section')).toBeVisible();
+
+  // Real PNG bytes pass through the browser's presign, PUT and create calls.
+  // Keep the same mounted screen for BOTH uploads: an API helper or a reload
+  // between files would miss a stale in-flight latch/cache in the second save.
+  const png = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==',
+    'base64',
+  );
+  const ids: string[] = [];
+  for (const name of ['first-completed-job.png', 'second-completed-job.png']) {
+    await expect(page.getByTestId('portfolio-add-photo')).toBeEnabled();
+    await page.getByTestId('portfolio-file-input').setInputFiles({
+      name,
+      mimeType: 'image/png',
+      buffer: png,
+    });
+    const consent = page.getByTestId('portfolio-consent');
+    await expect(consent).toBeVisible();
+    await consent.locator('input[type="checkbox"]').check();
+    const created = page.waitForResponse(
+      (response) =>
+        response.url() === `${REAL_API}/v1/me/provider/portfolio` &&
+        response.request().method() === 'POST',
+    );
+    await page.getByTestId('portfolio-consent-agree').click();
+    const response = await created;
+    expect(response.status(), await response.text()).toBe(200);
+    const photo = (await response.json()) as ProviderPortfolioItem;
+    expect(photo.id).toBeTruthy();
+    expect(photo.moderationState).toBe('PENDING');
+    // The browser leaves captions unset. Exercise the real null-bearing
+    // response instead of a fixture that silently supplies invented strings.
+    expect(photo.title).toBeNull();
+    expect(photo.description).toBeNull();
+    expect(ids).not.toContain(photo.id);
+    ids.push(photo.id);
+    await expect(page.getByTestId(`portfolio-item-${photo.id}`)).toBeVisible();
+    await expect(consent).toHaveCount(0);
+    await expect(page.getByTestId('portfolio-error')).toHaveCount(0);
+  }
+
+  const persisted = await api<ProviderPortfolioListResponse>(
+    account.jar,
+    '/v1/me/provider/portfolio',
+  );
+  expect(persisted.status).toBe(200);
+  expect(persisted.body.items.map((item) => item.id)).toEqual(ids);
+  expect(persisted.body.remainingSlots).toBe(persisted.body.maxItems - 2);
+
+  await page.reload();
+  for (const id of ids) {
+    await expect(page.getByTestId(`portfolio-item-${id}`)).toHaveAttribute(
+      'data-moderation',
+      'PENDING',
+    );
+  }
+  await expect(page.getByTestId('portfolio-moderation-notice')).toBeVisible();
+  await testInfo.attach('arabic-two-portfolio-images.png', {
+    body: await page.screenshot({ fullPage: true }),
+    contentType: 'image/png',
+  });
+  await page.getByTestId('portfolio-save-and-return').click();
+  await expect(page).toHaveURL(/\/provider\/onboarding$/);
+  await page.getByTestId('task-row-REVIEW_SUBMISSION').click();
+  await expect(page).toHaveURL(/\/provider\/onboarding\/REVIEW_SUBMISSION$/);
+  await expect(page.getByTestId('review-screen')).toBeVisible();
+  await expect(page.getByTestId('review-load-failed')).toHaveCount(0);
+
+  // The screenshot's state: own input is complete, specialties and optional
+  // photos await moderation. No admin helper approves either to unblock this.
+  const review = await api<ProviderOnboardingReview>(
+    account.jar,
+    '/v1/me/provider/onboarding/review?locale=ar',
+  );
+  expect(review.status, JSON.stringify(review.body)).toBe(200);
+  expect(review.body.terms).toMatchObject({ locale: 'ar', accepted: false, acceptedAt: null });
+  expect(review.body.groups.find((group) => group.kind === 'WAITING')?.items).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ code: 'SPECIALTY_REVIEW', taskId: null }),
+      expect.objectContaining({ code: 'PORTFOLIO_REVIEW', count: 2, taskId: null }),
+    ]),
+  );
+  await page.getByTestId('review-continue-to-consent').click();
+  await expect(page.getByTestId('terms-section')).toBeVisible();
+  await expect(page.getByTestId('review-submit')).toBeDisabled();
+  await page.getByTestId('terms-accept').click();
+  await expect(page.getByTestId('terms-accept')).toBeChecked();
+  await expect(page.getByTestId('review-submit')).toBeEnabled();
+
+  const submitted = page.waitForResponse(
+    (response) =>
+      response.url() === `${REAL_API}/v1/me/provider/onboarding/submit` &&
+      response.request().method() === 'POST',
+  );
+  await page.getByTestId('review-submit').click();
+  const submission = await submitted;
+  expect(submission.status(), await submission.text()).toBe(200);
+  await expect
+    .poll(async () => {
+      const hub = await api<ProviderOnboardingHubView>(
+        account.jar,
+        '/v1/me/provider/onboarding/hub',
+      );
+      expect(hub.status).toBe(200);
+      return hub.body.status;
+    })
+    .toBe('SUBMITTED');
+  await page.goto('/provider/onboarding');
+  await expect(page.getByTestId('hub-state-SUBMITTED')).toBeVisible();
+  await testInfo.attach('arabic-application-submitted.png', {
+    body: await page.screenshot({ fullPage: true }),
+    contentType: 'image/png',
+  });
+  const submittedPhotos = await api<ProviderPortfolioListResponse>(
+    account.jar,
+    '/v1/me/provider/portfolio',
+  );
+  expect(submittedPhotos.status).toBe(200);
+  expect(submittedPhotos.body.items.map((item) => item.id)).toEqual(ids);
+  expect(submittedPhotos.body.items.every((item) => item.moderationState === 'PENDING')).toBe(true);
+});
 
 test('GPS, interactive red pin, applied hours and a short generated title survive a fresh login', async ({
   page,

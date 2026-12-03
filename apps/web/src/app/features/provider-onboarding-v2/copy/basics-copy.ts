@@ -65,7 +65,8 @@ export const BASICS_COPY: Record<Lang, BasicsCopy> = {
     phone: 'Phone number',
     phoneInvalid: 'Enter a phone number in international format, starting with +.',
     phoneNotVerified: 'SMS verification is not active yet and will not block submission.',
-    phoneVerified: 'Verified via WhatsApp. To change it, verify a new number in account settings.',
+    phoneVerified:
+      'This is the verified phone number you used to sign in. It cannot be changed here.',
     required: 'Required',
     saving: 'Saving…',
     saved: 'Saved',
@@ -93,7 +94,7 @@ export const BASICS_COPY: Record<Lang, BasicsCopy> = {
     phone: 'رقم الهاتف',
     phoneInvalid: 'أدخل رقم هاتف بصيغة دولية تبدأ بعلامة +.',
     phoneNotVerified: 'التوثيق عبر الرسائل غير مفعّل حالياً ولن يمنع الإرسال.',
-    phoneVerified: 'رقمك موثّق عبر واتساب. لتغييره، وثّق رقماً جديداً من إعدادات الحساب.',
+    phoneVerified: 'هذا رقم الهاتف الموثّق الذي استخدمته للدخول. لا يمكن تعديله هنا.',
     required: 'مطلوب',
     saving: 'جارٍ الحفظ…',
     saved: 'تم الحفظ',

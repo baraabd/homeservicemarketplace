@@ -100,6 +100,7 @@ export function TextField({
   onChange,
   placeholder,
   disabled,
+  readOnly,
   type = 'text',
   maxLength,
   inputMode,
@@ -113,6 +114,7 @@ export function TextField({
   onChange: (value: string) => void;
   placeholder?: string;
   disabled?: boolean;
+  readOnly?: boolean;
   type?: 'text' | 'tel' | 'url' | 'number' | 'date';
   maxLength?: number;
   inputMode?: 'text' | 'tel' | 'numeric' | 'url';
@@ -127,6 +129,7 @@ export function TextField({
         inputMode={inputMode}
         placeholder={placeholder}
         disabled={disabled}
+        readOnly={readOnly}
         required={required}
         aria-invalid={error ? true : undefined}
         aria-describedby={

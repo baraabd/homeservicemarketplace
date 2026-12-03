@@ -31,6 +31,7 @@ import type {
 // response, so the order has one source instead of two that can disagree.
 
 import { useLang } from '../../../i18n/LanguageContext';
+import { useVerifiedLoginPhone } from '../../../hooks/provider/useVerifiedLoginPhone';
 import { useEquipmentCatalog, useServiceCategories } from '../../../../lib/use-service-categories';
 import {
   useOnboardingDraft,
@@ -639,6 +640,9 @@ function IdentityStep({ view, save, errorFor }: StepProps) {
   const [displayName, setDisplayName] = useLocalField(view.data.displayName ?? '');
   const [image, setImage] = useLocalField(view.data.profileImageUrl ?? '');
   const [phone, setPhone] = useLocalField(view.data.phoneNumber ?? '');
+  const loginPhone = useVerifiedLoginPhone();
+  const lockedPhone = loginPhone ?? (view.data.phoneVerified ? view.data.phoneNumber : null);
+  const phoneVerified = Boolean(lockedPhone);
 
   return (
     <>
@@ -671,11 +675,13 @@ function IdentityStep({ view, save, errorFor }: StepProps) {
         label={copy.phoneNumber}
         type="tel"
         inputMode="tel"
-        required
-        value={phone}
+        required={!phoneVerified}
+        readOnly={phoneVerified}
+        value={lockedPhone ?? phone}
         error={errorFor('phoneNumber')}
         maxLength={40}
         onChange={(next) => {
+          if (phoneVerified) return;
           setPhone(next);
           save({ phoneNumber: next });
         }}
@@ -685,18 +691,14 @@ function IdentityStep({ view, save, errorFor }: StepProps) {
           Changing the number clears it server-side; the badge follows. */}
       <p
         className={`-mt-2 mb-4 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full ${
-          view.data.phoneVerified
+          phoneVerified
             ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400'
             : 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-400'
         }`}
         style={{ fontSize: '11px', fontWeight: 700 }}
       >
-        {view.data.phoneVerified ? (
-          <Check size={12} aria-hidden />
-        ) : (
-          <AlertCircle size={12} aria-hidden />
-        )}
-        {view.data.phoneVerified ? copy.phoneVerified : copy.phoneUnverified}
+        {phoneVerified ? <Check size={12} aria-hidden /> : <AlertCircle size={12} aria-hidden />}
+        {phoneVerified ? copy.phoneVerified : copy.phoneUnverified}
       </p>
     </>
   );

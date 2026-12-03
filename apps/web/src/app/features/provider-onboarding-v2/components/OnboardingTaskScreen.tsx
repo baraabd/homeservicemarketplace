@@ -120,6 +120,7 @@ export function OnboardingTaskScreen() {
    * would be machinery for a single caller.
    */
   const [bodyCommand, setBodyCommand] = useState<TaskPrimaryCommand | null>(null);
+  const [reviewReady, setReviewReady] = useState(false);
 
   const local = TASK_COPY_BY_LANG[lang];
   const exitCopy = EXIT_COPY[lang];
@@ -283,7 +284,7 @@ export function OnboardingTaskScreen() {
     ? {
         label: chrome?.primary ?? '',
         testId: screenRoute.primaryTestId,
-        disabled: exit.isLeaving,
+        disabled: exit.isLeaving || (screenKey === 'review' && !reviewReady),
         run: goNext,
       }
     : bodyCommand;
@@ -453,6 +454,7 @@ export function OnboardingTaskScreen() {
                   : 'review') satisfies ReviewPart
             }
             onPrimaryCommand={setBodyCommand}
+            onReadyChange={setReviewReady}
           />
         ) : actionable ? (
           <p

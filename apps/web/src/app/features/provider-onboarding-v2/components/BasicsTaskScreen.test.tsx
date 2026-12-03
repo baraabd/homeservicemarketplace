@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import MockAdapter from 'axios-mock-adapter';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -75,6 +75,7 @@ function renderScreen(
   view: ReturnType<typeof DRAFT> = DRAFT(),
   lang: 'en' | 'ar' = 'en',
   editable = true,
+  account?: { phoneNumber: string | null; phoneVerifiedAt: string | null },
 ) {
   window.localStorage.setItem('hsm.lang', lang);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -84,7 +85,8 @@ function renderScreen(
   // fetches the draft into this slot; here the harness seeds it, because
   // without it every save correctly refuses to send an unversioned write.
   client.setQueryData(providerQueryKeys.onboarding.draft(), view);
-  return render(
+  if (account) client.setQueryData(['auth', 'me'], { id: 'u-1', ...account });
+  const result = render(
     <MemoryRouter>
       <QueryClientProvider client={client}>
         <LanguageProvider>
@@ -102,6 +104,7 @@ function renderScreen(
       </QueryClientProvider>
     </MemoryRouter>,
   );
+  return { ...result, client };
 }
 
 describe('BasicsTaskScreen — what it must NOT ask', () => {
@@ -132,12 +135,63 @@ describe('BasicsTaskScreen — phone', () => {
     renderScreen(DRAFT({ data: { phoneNumber: '+46701234567', phoneVerified: true } }));
     const field = screen.getByTestId('field-phoneNumber');
     expect(field).toHaveValue('+46701234567');
-    expect(field).toBeDisabled();
+    expect(field).toHaveAttribute('readonly');
     expect(screen.getByText(BASICS_COPY.en.phoneVerified)).toBeInTheDocument();
     fireEvent.change(field, { target: { value: '+46709999999' } });
     fireEvent.blur(field);
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(mock.history.patch).toHaveLength(0);
+  });
+
+  it.each(['en', 'ar'] as const)(
+    'prefills the authenticated phone over a stale draft contact and prevents edits in %s',
+    async (lang) => {
+      renderScreen(
+        DRAFT({ data: { phoneNumber: '+46709999999', phoneVerified: false } }),
+        lang,
+        true,
+        { phoneNumber: '+46701234567', phoneVerifiedAt: '2026-12-03T08:00:00Z' },
+      );
+      const field = screen.getByTestId('field-phoneNumber');
+      expect(field).toHaveValue('+46701234567');
+      expect(field).toHaveAttribute('readonly');
+      expect(field).not.toBeDisabled();
+      expect(screen.getByText(BASICS_COPY[lang].phoneVerified)).toBeInTheDocument();
+      fireEvent.change(field, { target: { value: '+46709999999' } });
+      fireEvent.blur(field);
+      expect(field).toHaveValue('+46701234567');
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(mock.history.patch).toHaveLength(0);
+    },
+  );
+
+  it('updates from account restoration without waiting for the draft to refetch', async () => {
+    const { client } = renderScreen(DRAFT({ data: { phoneNumber: null, phoneVerified: false } }));
+    expect(screen.getByTestId('field-phoneNumber')).toHaveValue('');
+    act(() => {
+      client.setQueryData(['auth', 'me'], {
+        id: 'u-1',
+        phoneNumber: '+46701234567',
+        phoneVerifiedAt: '2026-12-03T08:00:00Z',
+      });
+    });
+    expect(screen.getByTestId('field-phoneNumber')).toHaveValue('+46701234567');
+    expect(screen.getByTestId('field-phoneNumber')).toHaveAttribute('readonly');
+    expect(mock.history.patch).toHaveLength(0);
+  });
+
+  it('does not use an unverified account number as the locked login identity', async () => {
+    renderScreen(DRAFT(), 'en', true, {
+      phoneNumber: '+46701234567',
+      phoneVerifiedAt: null,
+    });
+    const field = screen.getByTestId('field-phoneNumber');
+    expect(field).toHaveValue('');
+    expect(field).not.toHaveAttribute('readonly');
+    fireEvent.change(field, { target: { value: '+963912345678' } });
+    fireEvent.blur(field);
+    await waitFor(() => expect(mock.history.patch).toHaveLength(1));
+    expect(JSON.parse(mock.history.patch[0].data).phoneNumber).toBe('+963912345678');
   });
 
   it('collects a number without demanding verification', () => {

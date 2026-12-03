@@ -367,6 +367,31 @@ describe('the portfolio', () => {
     { id: 'p3', moderationState: 'APPROVED', media: { url: 'https://cdn/3.jpg' }, title: 'three' },
   ];
 
+  it('keeps saved photos visible and refuses another selection when the server limit is reached', async () => {
+    withGallery(THREE);
+    mock.onGet(PORTFOLIO).reply(200, { items: THREE, remainingSlots: 0, maxItems: 3 });
+    renderScreen(DRAFT(), 'en', true, 'portfolio');
+
+    await screen.findByTestId('portfolio-item-p1');
+    expect(screen.getByTestId('portfolio-add-photo')).toBeDisabled();
+    expect(screen.getByTestId('portfolio-file-input')).toBeDisabled();
+    expect(screen.getByText('You have reached the maximum number of photos.')).toBeInTheDocument();
+    expect(screen.getByTestId('portfolio-item-p3')).toBeInTheDocument();
+  });
+
+  it('shows a retry when saved photos fail to load instead of presenting an empty gallery', async () => {
+    mock.reset();
+    mock.onGet(PORTFOLIO).replyOnce(503, { error: { code: 'DEPENDENCY_UNAVAILABLE' } });
+    mock.onGet(PORTFOLIO).reply(200, { items: THREE, remainingSlots: 7, maxItems: 10 });
+    renderScreen(DRAFT(), 'en', true, 'portfolio');
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('We could not load your photos.');
+    expect(screen.getByTestId('portfolio-add-photo')).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await screen.findByTestId('portfolio-item-p1');
+    expect(screen.getByTestId('portfolio-add-photo')).not.toBeDisabled();
+  });
+
   /** The order the server was asked to store, or null if it was never asked. */
   function reorderRequest(): string[] | null {
     const call = mock.history.post?.find((c) => c.url?.includes('/portfolio/reorder'));

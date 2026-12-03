@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { createMemoryRouter, Outlet, RouterProvider, useLocation } from 'react-router';
 import MockAdapter from 'axios-mock-adapter';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import type { ProviderPortfolioItem } from '@homeservicemarketplace/contracts';
 
 import { api } from '../../../../lib/api';
 import { providerQueryKeys } from '../../../../lib/provider/query-keys';
@@ -180,7 +181,7 @@ function renderTask() {
 
 /** Pick a file and confirm the publication acknowledgement, which is what
  *  arms the publish button. */
-async function startPortfolioUpload() {
+async function startPortfolioUpload(fileName = 'work.jpg') {
   // Sprint 09B.29 Phase 5A — the approved portfolio screen, whose upload
   // surface is one dashed box. The file input behind it is visually hidden and
   // keeps its accessible name, so it is still addressable; the consent gate
@@ -188,7 +189,7 @@ async function startPortfolioUpload() {
   // agreed to and a create without it would be recording agreement to text
   // nobody saw.
   const input = (await screen.findByLabelText('Choose a photo file')) as HTMLInputElement;
-  const file = new File([new Uint8Array([1, 2, 3])], 'work.jpg', { type: 'image/jpeg' });
+  const file = new File([new Uint8Array([1, 2, 3])], fileName, { type: 'image/jpeg' });
   fireEvent.change(input, { target: { files: [file] } });
 
   const consent = await screen.findByRole('checkbox');
@@ -279,6 +280,113 @@ describe('Phase 4 — a portfolio upload is unsaved work for the exit contract',
     // click reaches nothing, which once made this look like a product bug.
     fireEvent.click(screen.getByTestId('onboarding-exit-discard'));
 
+    await waitFor(() => expect(router.state.location.pathname).toBe('/provider/onboarding'));
+  });
+
+  it('saves two photos, retries the second attachment without duplicating it, and can continue', async () => {
+    let prepared = 0;
+    preparePortfolioUpload.mockImplementation(async () => {
+      prepared += 1;
+      return {
+        uploadUrl: `http://api.test/uploads/photo-${prepared}.jpg`,
+        storageKey: `portfolio-staging/ref/photo-${prepared}.jpg`,
+        expiresAt: new Date(Date.now() + 60_000).toISOString(),
+      };
+    });
+    uploadPortfolioFile.mockResolvedValue(undefined);
+    const saved: ProviderPortfolioItem[] = [];
+    mock
+      .onGet(/\/portfolio$/)
+      .reply(() => [200, { items: saved, remainingSlots: 8 - saved.length, maxItems: 8 }]);
+    let failedSecond = false;
+    mock.onPost(/\/portfolio$/).reply((request) => {
+      const { storageKey } = JSON.parse(request.data) as { storageKey: string };
+      const id = storageKey.endsWith('photo-1.jpg') ? 'first' : 'second';
+      const existing = saved.find((item) => item.id === id);
+      if (existing) return [200, existing];
+      const item: ProviderPortfolioItem = {
+        id,
+        title: null,
+        description: null,
+        serviceCategoryId: null,
+        position: saved.length,
+        moderationState: 'PENDING',
+        moderationReason: null,
+        createdAt: new Date().toISOString(),
+        media: { url: `/v1/me/provider/portfolio/${id}/media`, contentType: 'image/jpeg' },
+      };
+      saved.push(item);
+      if (id === 'second' && !failedSecond) {
+        // The server committed the photo, but the client lost the response.
+        // Retrying must use the SAME key and recover the original item.
+        failedSecond = true;
+        return [503, { error: { code: 'DEPENDENCY_UNAVAILABLE' } }];
+      }
+      return [200, item];
+    });
+
+    const router = renderTask();
+    await startPortfolioUpload('first.jpg');
+    await screen.findByTestId('portfolio-item-first');
+    await waitFor(() => expect(screen.queryByTestId('portfolio-consent')).toBeNull());
+    await startPortfolioUpload('second.jpg');
+    expect(await screen.findByTestId('portfolio-error')).toHaveTextContent(
+      'Photo storage is temporarily unavailable.',
+    );
+    expect(screen.getByTestId('portfolio-item-first')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('portfolio-consent-agree'));
+    await screen.findByTestId('portfolio-item-second');
+    await waitFor(() => expect(screen.queryByTestId('portfolio-consent')).toBeNull());
+    expect(preparePortfolioUpload).toHaveBeenCalledTimes(2);
+    expect(uploadPortfolioFile).toHaveBeenCalledTimes(2);
+    const creates = mock.history.post.filter((request) => request.url?.endsWith('/portfolio'));
+    expect(creates).toHaveLength(3);
+    expect(JSON.parse(creates[1].data).storageKey).toBe(JSON.parse(creates[2].data).storageKey);
+    expect(saved).toHaveLength(2);
+
+    fireEvent.click(screen.getByTestId('onboarding-v2-close'));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/provider/onboarding'));
+    expect(screen.queryByTestId('onboarding-exit-blocked')).toBeNull();
+  });
+
+  it('disables repeated submission, file replacement, and cancellation until PUT settles', async () => {
+    let releaseUpload!: () => void;
+    uploadPortfolioFile.mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          releaseUpload = resolve;
+        }),
+    );
+    renderTask();
+    await startPortfolioUpload();
+    await waitFor(() => expect(uploadPortfolioFile).toHaveBeenCalledTimes(1));
+
+    const submit = screen.getByTestId('portfolio-consent-agree');
+    expect(submit).toBeDisabled();
+    expect(submit).toHaveAttribute('aria-busy', 'true');
+    expect(screen.getByTestId('portfolio-add-photo')).toBeDisabled();
+    expect(screen.getByTestId('portfolio-file-input')).toBeDisabled();
+    expect(screen.getByTestId('portfolio-consent-cancel')).toBeDisabled();
+    fireEvent.click(submit);
+    expect(preparePortfolioUpload).toHaveBeenCalledTimes(1);
+
+    releaseUpload();
+    await waitFor(() => expect(screen.queryByTestId('portfolio-consent')).toBeNull());
+    expect(screen.getByTestId('portfolio-add-photo')).not.toBeDisabled();
+    expect(mock.history.post.filter((request) => request.url?.endsWith('/portfolio'))).toHaveLength(
+      1,
+    );
+  });
+
+  it('cancelling the failed photo explicitly releases its exit blocker', async () => {
+    uploadPortfolioFile.mockRejectedValue(new Error('network died'));
+    const router = renderTask();
+    await startPortfolioUpload();
+    await screen.findByTestId('portfolio-error');
+    fireEvent.click(screen.getByTestId('portfolio-consent-cancel'));
+    expect(screen.queryByTestId('portfolio-error')).toBeNull();
+    fireEvent.click(screen.getByTestId('onboarding-v2-close'));
     await waitFor(() => expect(router.state.location.pathname).toBe('/provider/onboarding'));
   });
 });

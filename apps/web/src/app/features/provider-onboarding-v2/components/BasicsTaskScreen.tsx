@@ -5,6 +5,7 @@ import type { ProviderOnboardingDraftView } from '@homeservicemarketplace/contra
 import { isPlausibleE164 } from '../../../../lib/provider/phone-format';
 import { providerQueryKeys } from '../../../../lib/provider/query-keys';
 import { useOnboardingDraft } from '../../../hooks/provider/useProviderOnboarding';
+import { useVerifiedLoginPhone } from '../../../hooks/provider/useVerifiedLoginPhone';
 import {
   useOnboardingAutosave,
   useOnboardingStepAutosave,
@@ -21,7 +22,7 @@ import { ProviderErrorState, ProviderSkeleton, ProviderTextInput } from '../../p
 //
 //   the photo     an upload surface — camera or gallery — FIRST
 //   the name      the name customers see
-//   the phone     with the note that SMS verification is not active yet
+//   the phone     the verified login number, read-only when one exists
 //
 // WHAT WAS REMOVED, AND ON WHOSE AUTHORITY
 //
@@ -43,8 +44,7 @@ import { ProviderErrorState, ProviderSkeleton, ProviderTextInput } from '../../p
 //   the address     Where a provider works is the WORK_AREA task, and it is a
 //                   city and a radius, not a street.
 //   an image URL    Replaced by a real presigned upload in Phase 4.
-//   phone proof     Collected and format-checked, never claimed as verified,
-//                   because no SMS channel exists to verify it with.
+//   phone proof     Supplied by the authenticated account, never by the form.
 //
 // BEHAVIOUR IS UNCHANGED BY THE MIGRATION: same step ownership, same version
 // handshake through the shared coordinator, same keystroke-commit contract,
@@ -66,14 +66,16 @@ export function BasicsTaskScreen({ view, lang, editable }: BasicsTaskScreenProps
   // AvatarUploader stays a component that does not care where it is mounted.
   const { trackExternalWork } = useOnboardingAutosave();
   const identityAutosave = useOnboardingStepAutosave('IDENTITY');
+  const loginPhone = useVerifiedLoginPhone();
 
   const data = view.data;
   const [displayName, setDisplayName] = useState(data.displayName ?? '');
   const [phone, setPhone] = useState(data.phoneNumber ?? '');
   const [phoneTouched, setPhoneTouched] = useState(false);
-  // The backend projects the verified User.phoneNumber, even for an older
-  // provider profile that has not yet been reconciled. It cannot be edited here.
-  const verifiedPhone = data.phoneVerified === true && Boolean(data.phoneNumber);
+  // /me is authoritative even while a cached draft still contains an older
+  // profile contact. The draft fallback also supports a session restoring /me.
+  const lockedPhone = loginPhone ?? (data.phoneVerified ? data.phoneNumber : null);
+  const verifiedPhone = Boolean(lockedPhone);
 
   const seed = useCallback(
     (next: unknown) => {
@@ -169,10 +171,13 @@ export function BasicsTaskScreen({ view, lang, editable }: BasicsTaskScreenProps
         data-review-field="phoneNumber"
         type="tel"
         inputMode="tel"
-        value={verifiedPhone ? (data.phoneNumber ?? '') : phone}
-        disabled={!editable || verifiedPhone}
+        value={lockedPhone ?? phone}
+        disabled={!editable}
+        readOnly={verifiedPhone}
+        dir="ltr"
         autoComplete="tel"
         onChange={(event) => {
+          if (verifiedPhone) return;
           setPhone(event.target.value);
           commitPhone(event.target.value);
         }}

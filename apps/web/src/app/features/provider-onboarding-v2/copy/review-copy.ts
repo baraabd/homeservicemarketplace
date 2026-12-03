@@ -103,6 +103,8 @@ export interface ReviewCopy {
   loadFailed: string;
   retry: string;
   conflict: string;
+  consentFailed: string;
+  submitFailed: string;
 }
 
 /** Localised digits, so Arabic gets Arabic-Indic numerals rather than a Latin
@@ -220,6 +222,10 @@ const EN: ReviewCopy = {
 
   loadFailed: 'We could not load your application. Please try again.',
   retry: 'Try again',
+  consentFailed:
+    'We could not confirm your agreement. Your application is saved. Tick the checkbox to try again.',
+  submitFailed:
+    'We could not confirm submission. Your application is saved. Please try submitting again.',
   conflict:
     'Your application changed somewhere else. We have reloaded it — please check and resubmit.',
 };
@@ -321,6 +327,8 @@ const AR: ReviewCopy = {
 
   loadFailed: 'تعذّر تحميل طلبك. حاول مرة أخرى.',
   retry: 'حاول مرة أخرى',
+  consentFailed: 'تعذّر تأكيد موافقتك. بيانات طلبك محفوظة. اضغط مربع الموافقة للمحاولة مجددًا.',
+  submitFailed: 'تعذّر تأكيد إرسال الطلب. بياناتك محفوظة. حاول الإرسال مرة أخرى.',
   conflict: 'تغيّر طلبك في مكان آخر. أعدنا تحميله — راجعه ثم أعد الإرسال.',
 };
 
