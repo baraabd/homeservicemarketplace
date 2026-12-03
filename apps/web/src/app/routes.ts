@@ -86,7 +86,7 @@ const ProviderSupportPage = lazyPage(() =>
   import('./pages/SupportPage').then((module) => ({ default: module.ProviderSupportPage })),
 );
 const ProviderVerificationPage = lazyPage(() =>
-  import('./pages/ProviderOnboardingPage').then((module) => ({
+  import('./pages/ProviderVerificationPage').then((module) => ({
     default: module.ProviderVerificationPage,
   })),
 );
