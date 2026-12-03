@@ -138,19 +138,18 @@ interface CoordinatorValue {
    *
    * Pass the promise; the coordinator counts it as pending until it settles,
    * so `flushAll()` waits for it and `beforeunload` warns about it. The
-   * promise's REJECTION is not the coordinator's business — the uploader owns
-   * its own error surface — so this never turns an upload failure into a flush
-   * failure.
+   * uploader owns the detailed error surface; a rejection blocks leaving
+   * until a successful retry of that operation or an explicit discard.
+   * Supply a stable operation key when that uploader supports retry.
    */
-  trackExternalWork: (work: Promise<unknown>) => void;
+  trackExternalWork: (work: Promise<unknown>, operationKey?: string) => void;
   /**
    * The provider has decided to leave WITHOUT the failed upload.
    *
-   * Explicit by construction: nothing clears this state except this call, so
-   * repeating the gesture the product just refused — clicking Close again —
-   * cannot become the discard by accident.
+   * A key discards only that uploader's failed attempt. A successful retry
+   * with the same key also resolves it; unrelated failed uploads remain.
    */
-  discardFailedUploads: () => void;
+  discardFailedUploads: (operationKey?: string) => void;
   /** Explicitly abandon unsaved text patches after a failed exit, never on a normal close. */
   discardPendingEdits: () => boolean;
 }
@@ -213,9 +212,9 @@ export function ProviderOnboardingAutosaveProvider({ children }: { children: Rea
   /** Long-running work outside the queue — binary uploads. See
    *  `trackExternalWork`. */
   const externalWork = useRef<Set<Promise<unknown>>>(new Set());
-  /** Uploads that REJECTED and have not yet been answered by an explicit
-   *  discard. Non-zero blocks the exit. */
-  const failedUploads = useRef(0);
+  /** Failed operations remain blocked until that operation succeeds or is
+   *  explicitly discarded. Unkeyed callers retain independent failures. */
+  const failedUploads = useRef(new Set<string | symbol>());
 
   const setStatus = useCallback((step: ProviderOnboardingStep, next: AutosaveStatusKind) => {
     setStatuses((prev) => (prev[step] === next ? prev : { ...prev, [step]: next }));
@@ -437,7 +436,7 @@ export function ProviderOnboardingAutosaveProvider({ children }: { children: Rea
       // Reported BEFORE the queue drain, so a failed photo is not masked by text
       // that saved perfectly well. The provider is told the photo failed and is
       // asked what to do about it.
-      if (failedUploads.current > 0) {
+      if (failedUploads.current.size > 0) {
         return { ok: false, reason: 'upload-failed' };
       }
 
@@ -569,7 +568,8 @@ export function ProviderOnboardingAutosaveProvider({ children }: { children: Rea
   }, []);
 
   const trackExternalWork = useCallback(
-    (work: Promise<unknown>) => {
+    (work: Promise<unknown>, operationKey?: string) => {
+      const failureKey = operationKey ?? Symbol('external-work');
       externalWork.current.add(work);
       syncBusy();
 
@@ -586,18 +586,28 @@ export function ProviderOnboardingAutosaveProvider({ children }: { children: Rea
       // time they pressed Close, so the drain saw an empty set, found nothing
       // wrong, and let them leave. Which is the whole defect, reintroduced one
       // layer down.
-      work.then(done, () => {
-        failedUploads.current += 1;
-        done();
-      });
+      work.then(
+        () => {
+          failedUploads.current.delete(failureKey);
+          done();
+        },
+        () => {
+          failedUploads.current.add(failureKey);
+          done();
+        },
+      );
     },
     [syncBusy],
   );
 
-  const discardFailedUploads = useCallback(() => {
-    failedUploads.current = 0;
-    syncBusy();
-  }, [syncBusy]);
+  const discardFailedUploads = useCallback(
+    (operationKey?: string) => {
+      if (operationKey === undefined) failedUploads.current.clear();
+      else failedUploads.current.delete(operationKey);
+      syncBusy();
+    },
+    [syncBusy],
+  );
 
   const discardPendingEdits = useCallback((): boolean => {
     // This action appears ONLY after a terminal save failure. Never cancel a

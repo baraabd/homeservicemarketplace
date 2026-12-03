@@ -23,6 +23,10 @@ export type PortfolioErrorCode =
   | 'NOT_A_PORTFOLIO_KEY'
   | 'PUBLICATION_RIGHT_NOT_ACKNOWLEDGED'
   | 'UPLOAD_FAILED'
+  | 'INVALID_IMAGE'
+  | 'UPLOAD_NOT_RESERVED'
+  | 'DEPENDENCY_UNAVAILABLE'
+  | 'CONFLICT'
   | 'UNKNOWN';
 
 export const PORTFOLIO_COPY: Record<Lang, Record<string, string>> = {
@@ -77,6 +81,10 @@ export const PORTFOLIO_COPY: Record<Lang, Record<string, string>> = {
     errNOT_A_PORTFOLIO_KEY: 'That file could not be published. Please pick it again.',
     errPUBLICATION_RIGHT_NOT_ACKNOWLEDGED: 'Confirm you may publish this photo first.',
     errUPLOAD_FAILED: 'The upload did not finish. Check your connection and try again.',
+    errINVALID_IMAGE: 'That photo could not be read. Choose a valid JPEG, PNG or WebP image.',
+    errUPLOAD_NOT_RESERVED: 'That upload expired. Try again to upload the photo again.',
+    errDEPENDENCY_UNAVAILABLE: 'Photo storage is temporarily unavailable. Please try again.',
+    errCONFLICT: 'Your photos changed during saving. Please try again.',
     errUNKNOWN: 'Something went wrong. Please try again.',
   },
   ar: {
@@ -130,6 +138,10 @@ export const PORTFOLIO_COPY: Record<Lang, Record<string, string>> = {
     errNOT_A_PORTFOLIO_KEY: 'تعذر نشر هذا الملف. الرجاء اختياره مرة أخرى.',
     errPUBLICATION_RIGHT_NOT_ACKNOWLEDGED: 'أكّد أولاً أنه يحق لك نشر هذه الصورة.',
     errUPLOAD_FAILED: 'لم يكتمل الرفع. تحقق من اتصالك وأعد المحاولة.',
+    errINVALID_IMAGE: 'تعذر قراءة الصورة. اختر صورة سليمة بصيغة JPEG أو PNG أو WebP.',
+    errUPLOAD_NOT_RESERVED: 'انتهت صلاحية الرفع. أعد المحاولة لرفع الصورة مجددًا.',
+    errDEPENDENCY_UNAVAILABLE: 'خدمة حفظ الصور غير متاحة مؤقتًا. أعد المحاولة.',
+    errCONFLICT: 'تغير معرض الصور أثناء الحفظ. أعد المحاولة.',
     errUNKNOWN: 'حدث خطأ ما. الرجاء المحاولة مرة أخرى.',
   },
 };

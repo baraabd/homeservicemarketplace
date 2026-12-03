@@ -673,6 +673,50 @@ describe('availability', () => {
 
 // ── accessibility ───────────────────────────────────────────────────────────
 
+describe('verified login phone', () => {
+  it('uses the verified session number despite a stale legacy draft and never PATCHes it', async () => {
+    mockCatalog();
+    mock.onGet('/v1/auth/me').reply(200, {
+      ...MOCK_ME,
+      phoneNumber: '+46701234567',
+      phoneVerifiedAt: '2026-12-03T08:00:00Z',
+    });
+    mock.onGet('/v1/me/provider/onboarding/draft').reply(
+      200,
+      completeView({
+        currentStep: 'IDENTITY',
+        data: { ...completeView().data, phoneNumber: '+46709999999', phoneVerified: false },
+      }),
+    );
+    renderWizard();
+    const phone = await screen.findByLabelText(/phone number/i);
+    await waitFor(() => expect(phone).toHaveValue('+46701234567'));
+    expect(phone).toHaveAttribute('readonly');
+    expect(phone).not.toBeRequired();
+    fireEvent.change(phone, { target: { value: '+46709999999' } });
+    fireEvent.blur(phone);
+    expect(phone).toHaveValue('+46701234567');
+    expect(mock.history.patch).toHaveLength(0);
+  });
+
+  it('also locks an already verified draft phone while /me is restored', async () => {
+    mockCatalog();
+    mock.onGet('/v1/me/provider/onboarding/draft').reply(
+      200,
+      completeView({
+        currentStep: 'IDENTITY',
+        data: { ...completeView().data, phoneNumber: '+46701234567', phoneVerified: true },
+      }),
+    );
+    renderWizard();
+    const phone = await screen.findByLabelText(/phone number/i);
+    expect(phone).toHaveValue('+46701234567');
+    expect(phone).toHaveAttribute('readonly');
+    fireEvent.change(phone, { target: { value: '' } });
+    expect(mock.history.patch).toHaveLength(0);
+  });
+});
+
 describe('accessibility', () => {
   it('gives every field a real label', async () => {
     mockCatalog();

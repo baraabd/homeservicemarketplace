@@ -1,5 +1,9 @@
 import { useCallback, useRef, useState } from 'react';
 import { PortfolioImage } from '../../../components/provider/portfolio/PortfolioImage';
+import {
+  PORTFOLIO_COPY,
+  portfolioErrorText,
+} from '../../../components/provider/portfolio/portfolio-copy';
 import { AlertTriangle, Clock, ImagePlus, Paintbrush } from 'lucide-react';
 import {
   PROVIDER_PORTFOLIO_CONTENT_TYPES,
@@ -22,6 +26,7 @@ import {
 import {
   preparePortfolioUpload,
   uploadPortfolioFile,
+  type PreparedPortfolioUpload,
 } from '../../../../lib/provider/provider-portfolio-api';
 import { currentPublicationAck } from '../../../../lib/provider/publication-ack';
 import { PUBLIC_PROFILE_COPY, type Lang } from '../copy/public-profile-copy';
@@ -88,6 +93,7 @@ export type PublicProfilePart = 'profile' | 'portfolio';
 
 /** Ties every tile's `aria-describedby` to the one instruction sentence. */
 const REORDER_HINT_ID = 'portfolio-reorder-hint';
+const PORTFOLIO_UPLOAD_WORK = 'portfolio-upload';
 
 export function PublicProfileTaskScreen({
   view,
@@ -97,7 +103,7 @@ export function PublicProfileTaskScreen({
 }: PublicProfileTaskScreenProps) {
   const copy = PUBLIC_PROFILE_COPY[lang];
   const autosave = useOnboardingStepAutosave('PROFILE');
-  const { trackExternalWork } = useOnboardingAutosave();
+  const { trackExternalWork, discardFailedUploads } = useOnboardingAutosave();
 
   const data = view.data;
   const [bio, setBio] = useState(data.bio ?? '');
@@ -157,10 +163,21 @@ export function PublicProfileTaskScreen({
 
   const [pendingFile, setPendingFile] = useState<File | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const uploadActive = useRef(false);
+  // The key is the server's idempotency token. Keep it when attachment fails
+  // after PUT so a lost response cannot create another copy on retry.
+  const uploadAttempt = useRef<{
+    file: File;
+    prepared: PreparedPortfolioUpload;
+    uploaded: boolean;
+  } | null>(null);
   const [consent, setConsent] = useState(false);
   const ack = currentPublicationAck(lang === 'ar' ? 'ar' : 'en');
 
   const items = gallery.data?.items ?? [];
+  const atLimit = gallery.data?.remainingSlots === 0;
+  const portfolioCopy = PORTFOLIO_COPY[lang];
 
   /**
    * Reordering the gallery — the second half of a promise this screen makes in
@@ -188,7 +205,7 @@ export function PublicProfileTaskScreen({
   const reorder = useReorderPortfolio();
 
   const moveItem = (from: number, to: number): void => {
-    if (!editable) return;
+    if (!editable || uploading || reorder.isPending) return;
     if (to < 0 || to >= items.length || from === to) return;
     const ids = items.map((i) => i.id);
     const [moved] = ids.splice(from, 1);
@@ -200,10 +217,18 @@ export function PublicProfileTaskScreen({
     async (file: File) => {
       setUploadError(null);
       try {
-        const prepared = await preparePortfolioUpload(file);
-        await uploadPortfolioFile(prepared.uploadUrl, file);
+        let attempt = uploadAttempt.current;
+        if (!attempt || attempt.file !== file) {
+          const prepared = await preparePortfolioUpload(file);
+          attempt = { file, prepared, uploaded: false };
+          uploadAttempt.current = attempt;
+        }
+        if (!attempt.uploaded) {
+          await uploadPortfolioFile(attempt.prepared.uploadUrl, file);
+          attempt.uploaded = true;
+        }
         await createItem.mutateAsync({
-          storageKey: prepared.storageKey,
+          storageKey: attempt.prepared.storageKey,
           contentType: file.type,
           sizeBytes: file.size,
           publicationRightAck: true,
@@ -213,8 +238,18 @@ export function PublicProfileTaskScreen({
         });
         setPendingFile(null);
         setConsent(false);
+        uploadAttempt.current = null;
       } catch (err) {
-        setUploadError(portfolioErrorCode(err) ?? 'UPLOAD_FAILED');
+        const code = portfolioErrorCode(err) ?? 'UPLOAD_FAILED';
+        setUploadError(code);
+        // Failed PUTs need a fresh write-once URL. A proven invalid/expired
+        // attachment also needs new bytes; transient attach failures do not.
+        if (
+          !uploadAttempt.current?.uploaded ||
+          ['INVALID_IMAGE', 'UPLOAD_NOT_RESERVED', 'MEDIA_MIGRATION_REQUIRED'].includes(code)
+        ) {
+          uploadAttempt.current = null;
+        }
         // Rethrown so the exit coordinator can tell a failed upload from a
         // finished one; `trackExternalWork` terminates the rejection.
         throw err;
@@ -223,10 +258,27 @@ export function PublicProfileTaskScreen({
     [ack.version, createItem],
   );
 
+  const startUpload = () => {
+    if (uploadActive.current || !editable || !pendingFile || !consent) return;
+    uploadActive.current = true;
+    setUploading(true);
+    trackExternalWork(
+      runUpload(pendingFile).finally(() => {
+        uploadActive.current = false;
+        setUploading(false);
+      }),
+      PORTFOLIO_UPLOAD_WORK,
+    );
+  };
+
   const onPick = (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     event.target.value = '';
-    if (file) setPendingFile(file);
+    if (!file || uploadActive.current || !editable) return;
+    uploadAttempt.current = null;
+    setPendingFile(file);
+    setConsent(false);
+    setUploadError(null);
   };
 
   /**
@@ -344,7 +396,7 @@ export function PublicProfileTaskScreen({
         type="button"
         data-testid="portfolio-add-photo"
         data-review-field="portfolio"
-        disabled={!editable}
+        disabled={!editable || uploading || gallery.isPending || gallery.isError || atLimit}
         onClick={() => fileInput.current?.click()}
         className="grid min-h-[128px] w-full place-items-center rounded-pv-card border-[1.5px] border-dashed border-pv-border-strong bg-pv-surface p-[18px] text-center text-pv-accent-hover disabled:opacity-60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pv-accent"
       >
@@ -365,8 +417,29 @@ export function PublicProfileTaskScreen({
         onChange={onPick}
         data-testid="portfolio-file-input"
         aria-label={copy.choosePhotoFile}
+        disabled={!editable || uploading || gallery.isPending || gallery.isError || atLimit}
         tabIndex={-1}
       />
+
+      {gallery.isError ? (
+        <div className="space-y-2">
+          <p role="alert" className="text-pv-label text-pv-danger">
+            {portfolioCopy.loadFailed}
+          </p>
+          <ProviderButton
+            tone="secondary"
+            shape="onboarding"
+            onClick={() => void gallery.refetch()}
+          >
+            {portfolioCopy.retry}
+          </ProviderButton>
+        </div>
+      ) : null}
+      {atLimit ? (
+        <p className="text-pv-help leading-pv-help text-pv-muted">
+          {portfolioCopy.limitReachedNotice}
+        </p>
+      ) : null}
 
       {/* `.hsm-photos`: three columns, 8px gutters, square tiles. */}
       {items.length > 0 ? (
@@ -403,7 +476,7 @@ export function PublicProfileTaskScreen({
                 data-testid={`portfolio-reorder-${item.id}`}
                 data-review-field="portfolio"
                 data-review-item={item.id}
-                disabled={!editable}
+                disabled={!editable || uploading || reorder.isPending}
                 aria-label={copy.photoPosition(index + 1, items.length)}
                 aria-describedby={REORDER_HINT_ID}
                 onKeyDown={(event) => {
@@ -504,6 +577,7 @@ export function PublicProfileTaskScreen({
               type="checkbox"
               className="ms-1 me-[3px] mt-0.5 h-5 w-5 flex-shrink-0 accent-pv-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pv-accent"
               checked={consent}
+              disabled={uploading}
               onChange={(event) => setConsent(event.target.checked)}
             />
             <span className="min-w-0 break-words">{ack.text}</span>
@@ -512,9 +586,13 @@ export function PublicProfileTaskScreen({
             <ProviderButton
               tone="secondary"
               shape="onboarding"
+              disabled={uploading}
               onClick={() => {
+                uploadAttempt.current = null;
                 setPendingFile(null);
                 setConsent(false);
+                setUploadError(null);
+                discardFailedUploads(PORTFOLIO_UPLOAD_WORK);
               }}
               data-testid="portfolio-consent-cancel"
             >
@@ -523,11 +601,16 @@ export function PublicProfileTaskScreen({
             <ProviderButton
               tone="primary"
               shape="onboarding"
-              disabled={!consent}
-              onClick={() => trackExternalWork(runUpload(pendingFile))}
+              disabled={!editable || !consent || uploading}
+              aria-busy={uploading}
+              onClick={startUpload}
               data-testid="portfolio-consent-agree"
             >
-              {copy.addPhoto}
+              {uploading
+                ? portfolioCopy.uploading
+                : uploadError
+                  ? portfolioCopy.uploadRetry
+                  : copy.addPhoto}
             </ProviderButton>
           </div>
         </ProviderCard>
@@ -539,7 +622,7 @@ export function PublicProfileTaskScreen({
           role="alert"
           data-testid="portfolio-error"
         >
-          {copy.uploadFailed}
+          {portfolioErrorText(lang, uploadError)}
         </p>
       ) : null}
 

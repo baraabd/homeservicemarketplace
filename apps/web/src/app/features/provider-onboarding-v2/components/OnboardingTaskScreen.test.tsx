@@ -88,6 +88,43 @@ function LocationProbe() {
   return <div data-testid="location">{location.pathname}</div>;
 }
 
+it('holds review continuation until a failed review request is successfully retried', async () => {
+  mock.onGet(HUB_URL).reply(200, {
+    ...HUB,
+    tasks: [{ id: 'REVIEW_SUBMISSION', group: 'PUBLIC_PROFILE', status: 'AVAILABLE' }],
+  });
+  mock.onGet(DRAFT_URL).reply(200, DRAFT);
+  const reviewUrl = '/v1/me/provider/onboarding/review';
+  mock.onGet(reviewUrl).reply(404);
+  renderTask('REVIEW_SUBMISSION');
+
+  await screen.findByTestId('review-load-failed');
+  expect(screen.getByTestId('review-continue-to-consent')).toBeDisabled();
+  expect(screen.getByTestId('task-back-to-tasks')).toBeEnabled();
+
+  mock.onGet(reviewUrl).reply(200, {
+    groups: [],
+    canSubmit: false,
+    blockedReason: null,
+    draftVersion: 3,
+    lifecycleState: 'DRAFT',
+    canWithdraw: false,
+    terms: {
+      version: 'v1',
+      locale: 'en',
+      accepted: false,
+      acceptedVersion: null,
+      acceptedAt: null,
+    },
+  });
+  fireEvent.click(screen.getByTestId('review-retry'));
+
+  await screen.findByTestId('review-summary');
+  await waitFor(() => expect(screen.getByTestId('review-continue-to-consent')).toBeEnabled());
+  fireEvent.click(screen.getByTestId('review-continue-to-consent'));
+  expect(await screen.findByTestId('terms-section')).toBeInTheDocument();
+});
+
 /**
  * Enter directly at the task URL — this is what a reload does.
  *

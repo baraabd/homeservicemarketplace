@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { ADMIN_SETTINGS_SCHEMA } from '@homeservicemarketplace/contracts';
+import { ADMIN_SETTINGS_SCHEMA, normalisePhoneNumber } from '@homeservicemarketplace/contracts';
 import type {
   GetProviderProfileResponse,
   UpdateProviderAvailabilityRequest,
@@ -222,6 +222,31 @@ export class ProviderService {
         );
       }
 
+      // This endpoint writes the same phone as the onboarding wizard. It must
+      // not provide a second route for replacing the verified login identity.
+      let phoneNumber = input.phoneNumber;
+      let phoneVerifiedAt: Date | null | undefined;
+      if (phoneNumber !== undefined) {
+        const account = await this.users.findById(userId, tx);
+        if (!account) throw new AppError('NOT_FOUND', 'User not found.', 404);
+        if (account.phoneNumber && account.phoneVerifiedAt) {
+          if (!phoneNumber || normalisePhoneNumber(phoneNumber) !== account.phoneNumber) {
+            throw new AppError(
+              'VALIDATION_ERROR',
+              'Your verified login number cannot be changed through your provider profile.',
+              400,
+              { reason: 'VERIFIED_PHONE_IMMUTABLE' },
+            );
+          }
+          phoneNumber = account.phoneNumber;
+          phoneVerifiedAt = account.phoneVerifiedAt;
+        } else if (phoneNumber !== profile.phoneNumber) {
+          // Legacy email accounts can still edit their contact. Proof for the
+          // previous number cannot be carried across to the replacement.
+          phoneVerifiedAt = null;
+        }
+      }
+
       // Validate AND authorize the requested skill change before anything is
       // written. The transaction would roll a refused write back anyway, but
       // "check first, then mutate" is the shape that makes the guarantee
@@ -332,7 +357,8 @@ export class ProviderService {
             displayName: input.displayName,
             bio: input.bio,
             headline: input.headline,
-            phoneNumber: input.phoneNumber,
+            phoneNumber,
+            phoneVerifiedAt,
             serviceAreaCity: input.serviceAreaCity,
             serviceAreaCountry: input.serviceAreaCountry,
             serviceAreaLat: resolvedLat,

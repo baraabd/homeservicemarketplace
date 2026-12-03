@@ -49,6 +49,26 @@ afterEach(() => {
 });
 
 describe('rejected onboarding writes', () => {
+  it('a successful keyed upload retry preserves unrelated failed uploads and text edits', async () => {
+    mock.onPatch(PATCH).reply(200, { version: 2 });
+    await act(async () => {
+      coordinator.trackExternalWork(Promise.reject(new Error('avatar failed')));
+      coordinator.trackExternalWork(Promise.reject(new Error('portfolio failed')), 'portfolio');
+      expect(await coordinator.flushAll()).toEqual({ ok: false, reason: 'upload-failed' });
+      coordinator.save('LOCATION', { serviceAreaCity: 'Test city' });
+      coordinator.trackExternalWork(Promise.resolve(), 'portfolio');
+      expect(await coordinator.flushAll()).toEqual({ ok: false, reason: 'upload-failed' });
+      coordinator.discardFailedUploads('portfolio');
+      expect(await coordinator.flushAll()).toEqual({ ok: false, reason: 'upload-failed' });
+      // Only a deliberate discard of the other failure allows the saved text
+      // to drain. Recovering a photo never drops the provider's other work.
+      coordinator.discardFailedUploads();
+      expect(await coordinator.flushAll()).toEqual({ ok: true });
+    });
+    expect(mock.history.patch).toHaveLength(1);
+    expect(JSON.parse(mock.history.patch[0].data).serviceAreaCity).toBe('Test city');
+  });
+
   it.each([400, 401, 403, 404, 422])(
     '%s stays pending without being resent by navigation, online events or identical edits',
     async (status) => {

@@ -49,6 +49,10 @@ describe('every server refusal code has copy', () => {
     'NOT_A_PORTFOLIO_KEY',
     'PUBLICATION_RIGHT_NOT_ACKNOWLEDGED',
     'UPLOAD_FAILED',
+    'INVALID_IMAGE',
+    'UPLOAD_NOT_RESERVED',
+    'DEPENDENCY_UNAVAILABLE',
+    'CONFLICT',
   ])('%s resolves in both languages', (code) => {
     for (const lang of LANGS) {
       const text = portfolioErrorText(lang, code);

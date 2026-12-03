@@ -95,27 +95,61 @@ interface ReviewTaskProps {
    *  disagree about which one they are drawing. */
   part: ReviewPart;
   onPrimaryCommand?: (command: TaskPrimaryCommand | null) => void;
+  onReadyChange?: (ready: boolean) => void;
 }
 
 // ─── Container ──────────────────────────────────────────────────────────────
 
-export function ReviewTask({ lang, part, onPrimaryCommand }: ReviewTaskProps) {
+export function ReviewTask({ lang, part, onPrimaryCommand, onReadyChange }: ReviewTaskProps) {
   const copy = REVIEW_COPY[lang];
   const navigate = useNavigate();
   const query = useOnboardingReview(lang);
   const accept = useAcceptTerms();
   const submit = useSubmitApplication();
   const [conflict, setConflict] = useState(false);
+  const [operationError, setOperationError] = useState<'consent' | 'submit' | null>(null);
+  const [acceptingTerms, setAcceptingTerms] = useState(false);
+  const accepting = useRef(false);
 
   const review = query.data;
 
-  const onAcceptTerms = () => {
-    if (!review) return;
+  const reviewReady = Boolean(review) && !query.isPending && !query.isError;
+  useEffect(() => {
+    onReadyChange?.(reviewReady);
+    return () => onReadyChange?.(false);
+  }, [onReadyChange, reviewReady]);
+
+  const onAcceptTerms = async () => {
+    if (!review || accepting.current) return;
+    accepting.current = true;
+    setAcceptingTerms(true);
     setConflict(false);
-    accept.mutate(
-      { draftVersion: review.draftVersion, termsVersion: review.terms.version },
-      { onError: (err) => setConflict(isConflict(err)) },
-    );
+    setOperationError(null);
+    const displayedVersion = review.terms.version;
+    try {
+      // Another save/tab may have advanced the draft. Re-read its token, but
+      // never accept a new terms document the provider has not seen yet.
+      const fresh = await query.refetch();
+      if (fresh.isError || !fresh.data) return;
+      if (fresh.data.terms.version !== displayedVersion) {
+        setConflict(true);
+        return;
+      }
+      if (fresh.data.terms.accepted) return;
+      await accept.mutateAsync({
+        draftVersion: fresh.data.draftVersion,
+        termsVersion: displayedVersion,
+      });
+    } catch (err) {
+      setConflict(isConflict(err));
+      if (!isConflict(err)) setOperationError('consent');
+      // A rejected/stale write must not leave the checkbox retrying the same
+      // version forever. The refreshed terms still require an explicit tick.
+      await query.refetch();
+    } finally {
+      accepting.current = false;
+      setAcceptingTerms(false);
+    }
   };
 
   /**
@@ -134,6 +168,7 @@ export function ReviewTask({ lang, part, onPrimaryCommand }: ReviewTaskProps) {
     if (submitting.current) return;
     submitting.current = true;
     setConflict(false);
+    setOperationError(null);
 
     // REFRESH READINESS FIRST, and submit against what comes back.
     //
@@ -173,12 +208,14 @@ export function ReviewTask({ lang, part, onPrimaryCommand }: ReviewTaskProps) {
           // Re-read the server blocker so another click cannot repeat the same
           // refusal without explaining which task now needs attention.
           try {
-            if ((err as { response?: { status?: number } }).response?.status === 422) {
+            const status = (err as { response?: { status?: number } }).response?.status;
+            if (status === 409 || status === 422) {
               await query.refetch();
             }
           } finally {
             release();
             setConflict(isConflict(err));
+            if (!isConflict(err)) setOperationError('submit');
           }
         },
         onSuccess: release,
@@ -207,7 +244,7 @@ export function ReviewTask({ lang, part, onPrimaryCommand }: ReviewTaskProps) {
     submitRef.current = onSubmit;
   });
 
-  const submitPending = submit.isPending || query.isRefetching;
+  const submitPending = submit.isPending || query.isRefetching || acceptingTerms;
   const canSubmit = review?.canSubmit === true;
   const submitLabel = submitPending ? copy.submitting : null;
   const publish = part === 'terms' && review !== undefined ? onPrimaryCommand : undefined;
@@ -240,10 +277,13 @@ export function ReviewTask({ lang, part, onPrimaryCommand }: ReviewTaskProps) {
   if (query.isError || !review) {
     return (
       <div className="flex flex-col items-start gap-3" data-testid="review-load-failed">
-        <p className="break-words text-pv-label text-pv-danger">{copy.loadFailed}</p>
+        <p className="break-words text-pv-label text-pv-danger" role="alert">
+          {copy.loadFailed}
+        </p>
         <button
           type="button"
           onClick={() => void query.refetch()}
+          disabled={query.isFetching}
           data-testid="review-retry"
           className="min-h-11 rounded-pv-action border border-pv-accent px-3 text-pv-label font-bold text-pv-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pv-accent"
         >
@@ -264,8 +304,9 @@ export function ReviewTask({ lang, part, onPrimaryCommand }: ReviewTaskProps) {
         copy={copy}
         editable={editable}
         conflict={conflict}
-        acceptPending={accept.isPending}
-        onAcceptTerms={onAcceptTerms}
+        operationError={operationError}
+        acceptPending={accept.isPending || acceptingTerms}
+        onAcceptTerms={() => void onAcceptTerms()}
         onCompleteNow={(taskId) => navigate(`/provider/onboarding/${taskId}`)}
       />
     );
@@ -489,6 +530,7 @@ function ConsentScreen({
   copy,
   editable,
   conflict,
+  operationError,
   acceptPending,
   onAcceptTerms,
   onCompleteNow,
@@ -497,6 +539,7 @@ function ConsentScreen({
   copy: ReviewCopy;
   editable: boolean;
   conflict: boolean;
+  operationError: 'consent' | 'submit' | null;
   acceptPending: boolean;
   onAcceptTerms: () => void;
   onCompleteNow: (taskId: string) => void;
@@ -620,6 +663,16 @@ function ConsentScreen({
           role="alert"
         >
           {copy.conflict}
+        </p>
+      ) : null}
+
+      {operationError ? (
+        <p
+          className="break-words text-pv-help text-pv-danger"
+          data-testid="review-operation-error"
+          role="alert"
+        >
+          {operationError === 'consent' ? copy.consentFailed : copy.submitFailed}
         </p>
       ) : null}
 
