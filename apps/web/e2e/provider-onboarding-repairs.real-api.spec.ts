@@ -82,7 +82,7 @@ async function applyCustomWorkingHours(page: Page, account: Account) {
 test('Arabic: two consecutive portfolio uploads persist and a provider can submit while moderation is pending', async ({
   page,
   context,
-}) => {
+}, testInfo) => {
   const account = await registerProvider();
   await completeDraft(account);
   const initialReview = await api<ProviderOnboardingReview>(
@@ -151,7 +151,13 @@ test('Arabic: two consecutive portfolio uploads persist and a provider can submi
     );
   }
   await expect(page.getByTestId('portfolio-moderation-notice')).toBeVisible();
-  await page.getByTestId('task-save-and-continue').click();
+  await testInfo.attach('arabic-two-portfolio-images.png', {
+    body: await page.screenshot({ fullPage: true }),
+    contentType: 'image/png',
+  });
+  await page.getByTestId('portfolio-save-and-return').click();
+  await expect(page).toHaveURL(/\/provider\/onboarding$/);
+  await page.getByTestId('task-row-REVIEW_SUBMISSION').click();
   await expect(page).toHaveURL(/\/provider\/onboarding\/REVIEW_SUBMISSION$/);
   await expect(page.getByTestId('review-screen')).toBeVisible();
   await expect(page.getByTestId('review-load-failed')).toHaveCount(0);
@@ -173,7 +179,8 @@ test('Arabic: two consecutive portfolio uploads persist and a provider can submi
   await page.getByTestId('review-continue-to-consent').click();
   await expect(page.getByTestId('terms-section')).toBeVisible();
   await expect(page.getByTestId('review-submit')).toBeDisabled();
-  await page.getByTestId('terms-accept').check();
+  await page.getByTestId('terms-accept').click();
+  await expect(page.getByTestId('terms-accept')).toBeChecked();
   await expect(page.getByTestId('review-submit')).toBeEnabled();
 
   const submitted = page.waitForResponse(
@@ -196,6 +203,10 @@ test('Arabic: two consecutive portfolio uploads persist and a provider can submi
     .toBe('SUBMITTED');
   await page.goto('/provider/onboarding');
   await expect(page.getByTestId('hub-state-SUBMITTED')).toBeVisible();
+  await testInfo.attach('arabic-application-submitted.png', {
+    body: await page.screenshot({ fullPage: true }),
+    contentType: 'image/png',
+  });
   const submittedPhotos = await api<ProviderPortfolioListResponse>(
     account.jar,
     '/v1/me/provider/portfolio',

@@ -11,6 +11,7 @@ import * as validation from '../../../infrastructure/storage/portfolio-image-val
 
 function fixture() {
   const client = {
+    $queryRaw: jest.fn(async () => [{ id: 'profile' }]),
     providerProfile: { findFirst: jest.fn(async () => ({ id: 'profile' })) },
     providerPortfolioItem: {
       findFirst: jest.fn(async () => null),

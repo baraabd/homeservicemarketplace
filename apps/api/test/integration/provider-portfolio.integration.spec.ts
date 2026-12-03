@@ -798,7 +798,26 @@ d('Provider portfolio (real guard, real Postgres)', () => {
       expect(replay.body.id).toBe(first.body.id);
     });
 
+    it('replays an attachment committed between the first lookup and reservation check', async () => {
+      const body = goodBody();
+      const created = await create(body);
+      // Reproduce the stale first read from a competing request, with the
+      // successful attachment and claimed reservation still in real Postgres.
+      const firstLookup = jest
+        .spyOn(prisma.providerPortfolioItem, 'findFirst')
+        .mockResolvedValueOnce(null);
+      try {
+        const replay = await request(http).post(base).send(body);
+        expect(replay.status).toBe(200);
+        expect(replay.body.id).toBe(created.body.id);
+        expect((await list()).body.items).toHaveLength(1);
+      } finally {
+        firstLookup.mockRestore();
+      }
+    });
+
     it('two concurrent creates of one key produce exactly one item', async () => {
+      await setLimits(1, 5 * 1024 * 1024);
       const body = goodBody();
       // ONE reservation, then two concurrent attaches — which is the real
       // shape of this race. A double-tap sends the second attach for a key the
@@ -813,10 +832,16 @@ d('Provider portfolio (real guard, real Postgres)', () => {
         request(http).post(base).send(body),
       ]);
 
-      // One may lose the conditional-claim race; neither may produce a second
-      // item, and at least one must succeed.
-      expect([a.status, b.status].filter((s) => s === 200).length).toBeGreaterThanOrEqual(1);
+      // A retry replays the item even when the first attachment filled the
+      // last slot. Both requests succeed without claiming another asset.
+      expect([a.status, b.status]).toEqual([200, 200]);
+      expect(a.body.id).toBe(b.body.id);
       expect((await list()).body.items).toHaveLength(1);
+      expect(
+        await prisma.mediaAsset.count({
+          where: { ownerUserId: OWNER, uploadCompletedAt: { not: null } },
+        }),
+      ).toBe(1);
     });
 
     it('does not oversubscribe the last gallery slot under concurrent distinct uploads', async () => {
@@ -825,7 +850,10 @@ d('Provider portfolio (real guard, real Postgres)', () => {
       await Promise.all(bodies.map((body) => reserveKey(body.storageKey)));
       const results = await Promise.all(bodies.map((body) => request(http).post(base).send(body)));
       expect(results.filter((result) => result.status === 200)).toHaveLength(1);
-      expect(results.every((result) => [200, 400, 409].includes(result.status))).toBe(true);
+      expect(results.map((result) => result.status).sort()).toEqual([200, 400]);
+      expect(results.find((result) => result.status === 400)?.body.error.details.reason).toBe(
+        'LIMIT_REACHED',
+      );
       expect((await list()).body.items).toHaveLength(1);
       expect(
         await prisma.mediaAsset.count({
@@ -886,7 +914,7 @@ d('Provider portfolio (real guard, real Postgres)', () => {
       const b = await create(goodBody());
       const [r1, r2] = await Promise.all([remove(a.body.id), remove(a.body.id)]);
 
-      expect([r1.status, r2.status].every((s) => s === 204 || s === 404)).toBe(true);
+      expect([r1.status, r2.status]).toEqual([204, 204]);
       const page = (await list()).body;
       expect(page.items.map((i: { id: string }) => i.id)).toEqual([b.body.id]);
       expect(page.items[0].position).toBe(0);
@@ -896,12 +924,47 @@ d('Provider portfolio (real guard, real Postgres)', () => {
       const ids = [];
       for (let i = 0; i < 4; i++) ids.push((await create(goodBody())).body.id);
 
-      await Promise.all([reorder([...ids].reverse()), reorder(ids)]);
+      const results = await Promise.all([reorder([...ids].reverse()), reorder(ids)]);
+      expect(results.map((result) => result.status)).toEqual([200, 200]);
 
       const items = (await list()).body.items;
       const positions = items.map((i: { position: number }) => i.position).sort();
       expect(positions).toEqual([0, 1, 2, 3]);
       expect(new Set(items.map((i: { id: string }) => i.id)).size).toBe(4);
+    });
+
+    it('reordering while different photos are deleted succeeds with a dense surviving gallery', async () => {
+      const ids: string[] = [];
+      for (let i = 0; i < 4; i++) ids.push((await create(goodBody())).body.id);
+
+      const results = await Promise.all([
+        reorder([...ids].reverse()),
+        remove(ids[1]),
+        remove(ids[3]),
+      ]);
+      expect(results.map((result) => result.status)).toEqual([200, 204, 204]);
+      const items = (await list()).body.items;
+      expect(items.map((item: { id: string }) => item.id).sort()).toEqual([ids[0], ids[2]].sort());
+      expect(items.map((item: { position: number }) => item.position)).toEqual([0, 1]);
+    });
+
+    it('appending a photo while another is deleted preserves both changes without position gaps', async () => {
+      const first = await create(goodBody());
+      const second = await create(goodBody());
+      const body = goodBody();
+      await reserveKey(body.storageKey);
+
+      const [removed, added] = await Promise.all([
+        remove(first.body.id),
+        request(http).post(base).send(body),
+      ]);
+      expect([removed.status, added.status]).toEqual([204, 200]);
+      const items = (await list()).body.items;
+      expect(items.map((item: { id: string }) => item.id)).toEqual([second.body.id, added.body.id]);
+      expect(items.map((item: { position: number }) => item.position)).toEqual([0, 1]);
+      expect(
+        items.every((item: { moderationState: string }) => item.moderationState === 'PENDING'),
+      ).toBe(true);
     });
 
     it('repeating one update is stable', async () => {
