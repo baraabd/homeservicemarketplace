@@ -169,6 +169,61 @@ test('REDIS_URL is explicitly reported as unused without exposing its credential
   assert.ok(!result.output.includes('ignored.example.test'));
 });
 
+test('private inputs stay out of public diagnostics while the selected password reaches Redis', async (t) => {
+  const root = await fixture(t);
+  const outputs = [];
+  for (const version of ['first', 'second']) {
+    for (const file of ['.env', '.env.local', 'apps/api/.env', 'apps/api/.env.local']) {
+      await write(root, file, {
+        REDIS_PASSWORD: `${PRIVATE}-${version}-${file}`,
+        REDIS_URL: `rediss://user:${PRIVATE}-${version}@ignored.example.test:6380`,
+        DATABASE_URL: `${PRIVATE}-${version}-database`,
+      });
+    }
+    const expectedPassword = `${PRIVATE}-${version}-process`;
+    const environment = Object.freeze({
+      REDIS_HOST: 'public.example.test',
+      REDIS_PORT: '6385',
+      REDIS_DB: '4',
+      REDIS_TLS: 'true',
+      REDIS_CONNECT_TIMEOUT_MS: '2500',
+      REDIS_PASSWORD: expectedPassword,
+      REDIS_URL: `rediss://user:${PRIVATE}-${version}@another-ignored.example.test:6380`,
+      JWT_ACCESS_SECRET: `${PRIVATE}-${version}-jwt`,
+      get UNRELATED_SECRET() {
+        return assert.fail('The diagnostic must not inspect unrelated private process settings');
+      },
+    });
+    let connection;
+    const result = await inspect(root, {
+      environment,
+      createClient: (options) => {
+        connection = options;
+        return client();
+      },
+    });
+    assert.equal(result.exitCode, 0);
+    assert.equal(connection.password, expectedPassword);
+    assert.equal(connection.host, 'public.example.test');
+    assert.equal(connection.port, 6385);
+    assert.equal(connection.db, 4);
+    assert.deepEqual(connection.tls, {});
+    assert.match(result.output, /REDIS_HOST: public.example.test; source: process environment/u);
+    assert.match(
+      result.output,
+      /REDIS_PASSWORD: configured \(hidden\); source: process environment/u,
+    );
+    assert.match(result.output, /REDIS_URL is configured \(process environment\)/u);
+    assert.ok(!result.output.includes('ignored.example.test'));
+    outputs.push(result.output);
+  }
+  assert.equal(
+    outputs[0],
+    outputs[1],
+    'Only public settings and secret-presence metadata may be reported',
+  );
+});
+
 test('an original DNS, TLS or authentication error survives the later generic connection close', async (t) => {
   const root = await fixture(t);
   const cases = [

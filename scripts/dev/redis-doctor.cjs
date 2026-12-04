@@ -10,37 +10,57 @@ const { API_ENV_PATHS } = require('./api-endpoint.cjs');
 const ROOT = path.resolve(__dirname, '../..');
 const USAGE = 'Usage: node scripts/dev/redis-doctor.cjs [--help]';
 const MAX_PROBE_MS = 10_000;
-const KEYS = [
-  'REDIS_HOST',
-  'REDIS_PORT',
-  'REDIS_PASSWORD',
-  'REDIS_DB',
-  'REDIS_TLS',
-  'REDIS_CONNECT_TIMEOUT_MS',
-  'REDIS_URL',
-];
 
 async function settings(root, environment) {
   const values = {};
   const sources = {};
+  const credentials = {};
+  let passwordConfigured = false;
+  let passwordInvalid = false;
+  let unusedUrlSource;
+  // Keep the public connection fields separate from secrets at the input
+  // boundary. A generic environment[key] copy can mix arbitrary secrets into
+  // the values later used for diagnostics, even if the current key list is safe.
+  const merge = (input, source) => {
+    if (input.REDIS_HOST !== undefined) {
+      values.REDIS_HOST = input.REDIS_HOST;
+      sources.REDIS_HOST = source;
+    }
+    if (input.REDIS_PORT !== undefined) {
+      values.REDIS_PORT = input.REDIS_PORT;
+      sources.REDIS_PORT = source;
+    }
+    if (input.REDIS_DB !== undefined) {
+      values.REDIS_DB = input.REDIS_DB;
+      sources.REDIS_DB = source;
+    }
+    if (input.REDIS_TLS !== undefined) {
+      values.REDIS_TLS = input.REDIS_TLS;
+      sources.REDIS_TLS = source;
+    }
+    if (input.REDIS_CONNECT_TIMEOUT_MS !== undefined) {
+      values.REDIS_CONNECT_TIMEOUT_MS = input.REDIS_CONNECT_TIMEOUT_MS;
+      sources.REDIS_CONNECT_TIMEOUT_MS = source;
+    }
+    if (input.REDIS_PASSWORD !== undefined) {
+      credentials.password = input.REDIS_PASSWORD || undefined;
+      passwordConfigured = credentials.password !== undefined;
+      passwordInvalid = passwordConfigured && typeof credentials.password !== 'string';
+      sources.REDIS_PASSWORD = source;
+    }
+    // The URL is unused by the API. Retain its presence/source, never its value.
+    if (input.REDIS_URL !== undefined) unusedUrlSource = source;
+  };
   for (const file of [...API_ENV_PATHS].reverse()) {
     try {
       const parsed = parseEnv(await fs.readFile(path.join(root, file), 'utf8'));
-      for (const key of KEYS) {
-        if (parsed[key] === undefined) continue;
-        values[key] = parsed[key];
-        sources[key] = file;
-      }
+      merge(parsed, file);
     } catch (error) {
       if (error.code !== 'ENOENT') throw new Error('api-env-unreadable', { cause: error });
     }
   }
-  for (const key of KEYS) {
-    if (environment[key] === undefined) continue;
-    values[key] = environment[key];
-    sources[key] = 'process environment';
-  }
-  return { values, sources };
+  merge(environment, 'process environment');
+  return { values, sources, credentials, passwordConfigured, passwordInvalid, unusedUrlSource };
 }
 
 function configuration(values) {
@@ -53,7 +73,6 @@ function configuration(values) {
     typeof values.REDIS_TLS === 'boolean'
       ? values.REDIS_TLS
       : ['1', 'true', 'yes', 'on'].includes(String(values.REDIS_TLS ?? 'false').toLowerCase());
-  const password = values.REDIS_PASSWORD || undefined;
   const issues = [];
   // A pasted redis:// URL may contain a password. Never echo an invalid host.
   if (typeof host !== 'string' || (!net.isIP(host) && !/^[A-Za-z0-9._-]{1,253}$/u.test(host))) {
@@ -67,9 +86,7 @@ function configuration(values) {
   if (!Number.isInteger(db) || db < 0) issues.push(['REDIS_DB', 'must be a nonnegative integer.']);
   if (!Number.isInteger(timeout) || timeout < 1)
     issues.push(['REDIS_CONNECT_TIMEOUT_MS', 'must be a positive integer.']);
-  if (password !== undefined && typeof password !== 'string')
-    issues.push(['REDIS_PASSWORD', 'must be a string.']);
-  return { host, port, db, tls, timeout, password, issues };
+  return { host, port, db, tls, timeout, issues };
 }
 
 const DIAGNOSTICS = {
@@ -141,7 +158,7 @@ function classify(error) {
   return { issue: 'connection', priority: 0 };
 }
 
-async function probe(config, createClient) {
+async function probe(config, credentials, createClient) {
   const timeoutMs = Math.min(config.timeout, MAX_PROBE_MS);
   let client;
   let timer;
@@ -154,7 +171,7 @@ async function probe(config, createClient) {
     client = createClient({
       host: config.host,
       port: config.port,
-      password: config.password,
+      password: credentials.password,
       db: config.db,
       tls: config.tls ? {} : undefined,
       connectTimeout: timeoutMs,
@@ -226,37 +243,41 @@ async function runDoctor({
     log(`FAIL ${USAGE}`);
     return { exitCode: 1, connectionChecked: false };
   }
-  let values;
-  let sources;
+  let resolved;
   try {
-    ({ values, sources } = await settings(root, environment));
+    resolved = await settings(root, environment);
   } catch {
     log('FAIL An API environment file could not be read. Check its permissions and format.');
     return { exitCode: 1, configured: false, connectionChecked: false };
   }
+  const { values, sources, credentials, passwordConfigured, passwordInvalid, unusedUrlSource } =
+    resolved;
   const source = (key) => sources[key] ?? 'default';
   const config = configuration(values);
+  if (passwordInvalid) config.issues.push(['REDIS_PASSWORD', 'must be a string.']);
   log(
     'INFO Precedence: process environment > apps/api/.env.local > apps/api/.env > .env.local > .env.',
   );
-  if (values.REDIS_URL !== undefined) {
+  if (unusedUrlSource !== undefined) {
     log(
-      `WARN REDIS_URL is configured (${source('REDIS_URL')}), but the API uses REDIS_HOST/PORT/PASSWORD/DB/TLS instead. Its value is not displayed.`,
+      `WARN REDIS_URL is configured (${unusedUrlSource}), but the API uses REDIS_HOST/PORT/PASSWORD/DB/TLS instead. Its value is not displayed.`,
     );
   }
   for (const [key, message] of config.issues) log(`FAIL ${key} ${message} Source: ${source(key)}.`);
   if (config.issues.length) return { exitCode: 1, configured: false, connectionChecked: false };
 
-  for (const [key, value] of [
-    ['REDIS_HOST', config.host],
-    ['REDIS_PORT', config.port],
-    ['REDIS_DB', config.db],
-    ['REDIS_TLS', config.tls],
-    ['REDIS_PASSWORD', config.password === undefined ? 'not configured' : 'configured (hidden)'],
-    ['REDIS_CONNECT_TIMEOUT_MS', config.timeout],
-  ]) {
-    log(`INFO ${key}: ${value}; source: ${source(key)}.`);
-  }
+  // Report only explicitly selected public fields and constant secret-presence
+  // labels. The credentials object is passed to the probe, never the reporter.
+  log(`INFO REDIS_HOST: ${config.host}; source: ${source('REDIS_HOST')}.`);
+  log(`INFO REDIS_PORT: ${config.port}; source: ${source('REDIS_PORT')}.`);
+  log(`INFO REDIS_DB: ${config.db}; source: ${source('REDIS_DB')}.`);
+  log(`INFO REDIS_TLS: ${config.tls}; source: ${source('REDIS_TLS')}.`);
+  log(
+    `INFO REDIS_PASSWORD: ${passwordConfigured ? 'configured (hidden)' : 'not configured'}; source: ${source('REDIS_PASSWORD')}.`,
+  );
+  log(
+    `INFO REDIS_CONNECT_TIMEOUT_MS: ${config.timeout}; source: ${source('REDIS_CONNECT_TIMEOUT_MS')}.`,
+  );
   log(
     `INFO Connection and PING share a ${Math.min(config.timeout, MAX_PROBE_MS)} ms deadline; no reconnection or fallback endpoint is used.`,
   );
@@ -280,7 +301,7 @@ async function runDoctor({
       return { exitCode: 1, configured: true, connectionChecked: false };
     }
   }
-  const result = await probe(config, factory);
+  const result = await probe(config, credentials, factory);
   if (!result.ok) {
     log(`FAIL ${DIAGNOSTICS[result.issue]}`);
     return { exitCode: 1, configured: true, connectionChecked: true, issue: result.issue };
