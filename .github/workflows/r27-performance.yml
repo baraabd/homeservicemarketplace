@@ -22,9 +22,10 @@ concurrency:
 # has a different lock digest and must not be relabelled comparable.
 # This successor installs identical audited dependencies into both historical
 # runtime controls. Full source digests, browser evidence and budgets remain
-# mandatory. See docs/performance/post-r18/SECURITY_DEPENDENCIES_20261202.md.
+# mandatory. Mongoose 8.24.10 is registered in the successor controls documented
+# in docs/performance/post-r18/SECURITY_DEPENDENCIES_20261204.md.
 env:
-  R27_BASELINE_SHA: 6c4fb08a59888cacfaba45884dd6f1d69db8ab11
+  R27_BASELINE_SHA: a161e2532888bbd4c71de7d2bb54de391c70d7d0
   R27_CANDIDATE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
 
 jobs:

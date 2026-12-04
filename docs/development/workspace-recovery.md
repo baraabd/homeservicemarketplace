@@ -114,6 +114,117 @@ the dependency metadata, generated schema and API typecheck. Native-module
 loading, database readiness and browser flows still require their own checks.
 A separate CI workflow exercises real Sharp encoding on Windows and Linux.
 
+## Compilation passes, then Redis reports `Connection is closed`
+
+`Found 0 errors` means compilation succeeded. A later
+`[Bootstrap] Fatal bootstrap error: Connection is closed` from ioredis is a
+runtime connection failure. It does not by itself identify an unavailable
+Redis server, incorrect authentication, TLS mismatch, or a rejected database
+index. Reinstalling packages or regenerating Prisma does not repair those
+connection settings.
+
+From the repository root, run the read-only Redis diagnostic in the **same
+terminal environment used to launch the API**:
+
+```powershell
+node scripts/dev/redis-doctor.cjs
+```
+
+The diagnostic reads the same API environment precedence:
+process variables, `apps/api/.env.local`, `apps/api/.env`, root `.env.local`,
+then root `.env`. It reports each selected Redis setting's source, the
+hostname, port, database index and TLS mode. Passwords are reported only as
+configured/not configured. It does not print private environment contents,
+connection URLs, server error text or exception stacks. `REDIS_URL` is not an
+API setting; if present, the diagnostic reports that it is unused without
+printing its value.
+
+It uses the API's installed ioredis driver, so no application build or database
+connection is required. The exact selected Redis endpoint must complete its
+connection and answer `PING` with `PONG` within one deadline,
+bounded by the configured `REDIS_CONNECT_TIMEOUT_MS` and at most ten seconds.
+The probe uses this explicit `PING` for readiness instead of ioredis's `INFO`
+polling, so Redis loading responses cannot leave retry timers running and
+permission errors cannot bypass the sanitized diagnostics. The client is
+disconnected after either outcome. It captures the original
+authentication, network or TLS error before ioredis can replace it with a
+generic connection-close rejection. A rejected `SELECT` is a failure even if
+the server subsequently answers `PING` on its default database.
+
+The command does not change files or Redis data, start containers, retry
+another endpoint, disable TLS verification or weaken required Redis/rate-limit
+protections. Exit code 0 establishes this Redis connection check only, not API
+readiness or a completed login. A healthy Docker container or a container-side
+`PONG` does not prove that the Windows Node process can reach the same server.
+
+### Check the local Compose service
+
+For the repository's local Redis service, these commands start only Redis and
+check both the container and published host port without deleting data:
+
+```powershell
+docker compose -f infra/docker/docker-compose.yml up -d redis
+if ($LASTEXITCODE -ne 0) { throw "Local Redis did not start." }
+
+docker compose -f infra/docker/docker-compose.yml ps redis
+docker compose -f infra/docker/docker-compose.yml exec -T redis redis-cli ping
+Test-NetConnection -ComputerName 127.0.0.1 -Port 6379
+```
+
+The repository's local Compose Redis uses plaintext port `6379`, database `0`
+and no password. A native Windows API normally reaches it using `127.0.0.1`
+or `localhost`; the Compose hostname `redis` is intended for containers on the
+Compose network. Railway `*.railway.internal` names require the appropriate
+private network and are not ordinary Windows-host connection addresses.
+
+When this local service is the intended target, compare the effective settings
+reported by the doctor with:
+
+```dotenv
+REDIS_HOST=127.0.0.1
+REDIS_PORT=6379
+REDIS_PASSWORD=
+REDIS_DB=0
+REDIS_TLS=false
+```
+
+Correct only the setting and source identified by the diagnostic. Preserve the
+other application settings and existing data. These values are for the local
+Compose Redis; a hosted Redis endpoint must retain its actual authentication,
+TLS and trusted certificates. A higher-priority API env file or process
+variable can override a correct root `.env`. Windows PowerShell may remove an
+environment variable when assigned an empty string, so this is not a reliable
+way to override a nonempty password in an env file; check the reported source.
+
+After the doctor passes, stop the related API watcher and start it again so it
+loads the corrected configuration:
+
+```powershell
+pnpm --filter @homeservicemarketplace/api dev
+```
+
+Then check the API's actual configured port in another terminal, for example:
+
+```powershell
+Invoke-RestMethod -Uri "http://localhost:4010/health/ready"
+```
+
+Use `4000` or another port if that is what the API is configured to use. If the
+doctor passes but bootstrap still fails, compare the API watcher's environment
+and latest startup diagnostics; a check from a different terminal does not
+inspect the already-running watcher's environment.
+
+The focused regression suite is:
+
+```sh
+node --test scripts/dev/redis-doctor.test.cjs
+```
+
+It checks configuration precedence, redaction, bounded failure/cleanup and the
+actual installed ioredis driver against local RESP fixtures for authentication,
+database selection and connection failure. Real Redis and complete API startup
+acceptance are separate checks.
+
 ## Login says that sign-in options could not be loaded
 
 The login and registration gates request `GET /v1/auth/config` before showing

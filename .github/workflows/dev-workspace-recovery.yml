@@ -55,6 +55,10 @@ jobs:
         run: pnpm dev:repair
       - name: Verify live auth diagnostics with the actual installed Vite environment loader
         run: node --test --test-reporter=spec scripts/dev/auth-connection-doctor.test.cjs
+      - name: Verify Redis diagnostics against real loopback connections
+        run: node --test --test-reporter=spec scripts/dev/redis-doctor.test.cjs
+      - name: Verify Redis startup recovery and connection cleanup
+        run: pnpm --filter @homeservicemarketplace/api exec jest --runInBand --testPathPatterns=redis.service
       - name: Guarded generation wrote a completion record that the read-only check accepts
         run: node scripts/dev/workspace-state.cjs && node -e "const r=require('./packages/database/generated/prisma/.hsm-generation.json'); if (r.state !== 'complete' || r.platform !== process.platform) process.exit(1); console.log('PASS completion record for', r.nativeEngine)"
       - name: Prepare a stale generated client automatically, then verify a fresh start is a no-op
