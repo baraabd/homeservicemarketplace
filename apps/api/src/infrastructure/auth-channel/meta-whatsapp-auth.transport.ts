@@ -60,6 +60,8 @@ export class MetaWhatsAppAuthTransport implements WhatsAppAuthTransport {
         }),
       },
       signal,
+      {},
+      { provider: 'meta', operation: 'messages' },
     );
     // 2xx is provider acceptance, not delivery. Require the documented message ID.
     const message =
@@ -69,7 +71,11 @@ export class MetaWhatsAppAuthTransport implements WhatsAppAuthTransport {
           )
         : undefined;
     if (!isJsonObject(message) || !isProviderMessageId(message.id))
-      throw new WhatsAppDeliveryError('ECONNECTION');
+      throw new WhatsAppDeliveryError('ECONNECTION', {
+        provider: 'meta',
+        operation: 'messages',
+        reason: 'invalid_response',
+      });
     return { provider: 'meta', messageId: message.id };
   }
 }

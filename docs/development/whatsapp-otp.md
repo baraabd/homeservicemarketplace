@@ -163,6 +163,62 @@ Invoke-RestMethod "http://localhost:4000/v1/auth/config"
 
 الرمز في التطبيق من ستة أرقام وصالح لخمس دقائق. حالة الإرسال `ACCEPTED` أو حصول الطلب على `idMessage` تعني قبول المزوّد للإرسال، ولا تثبت وصول الرسالة إلى الهاتف. قد تحتفظ GREEN-API برسائل في طابورها عند انقطاع التفويض؛ لهذا يفحص النقل حالة الحساب قبل الإرسال، وتظل صلاحية التحدي مفروضة من التطبيق حتى لو وصلت الرسالة متأخرة. الفحص المسبق لا يضمن استمرار الاتصال بعده.
 
+## تشخيص رد دخول 200 دون وصول OTP
+
+رد `POST /v1/auth/login` بالرمز `200` لا يثبت إرسال الرسالة. يحافظ مسار الدخول بالهاتف على رد محايد لحماية خصوصية الحسابات، ويبدأ الإرسال بعد التزام معاملة إصدار الرمز. خدمة `DurableMailService` تدير البريد وواتساب معًا؛ بادئة `mail.delivery` وحدها لا تعني أن الرسالة اتجهت إلى SMTP.
+
+عند ظهور `mail.delivery.retry_scheduled` أو `mail.delivery.closed`، اربط السجل بمعرّف `deliveryId` نفسه واقرأ الحقول التالية:
+
+- `channel`: قناة الرسالة المحفوظة في الظرف، وليست القناة الافتراضية الحالية.
+- `provider`: المزوّد الذي فشل طلبه، `greenapi` أو `meta`.
+- `providerOperation`: فحص الحالة `getStateInstance` أو الإرسال `sendMessage` / `sendTemplate` / `messages`.
+- `errorCode` و`providerReason`: رمز وتصنيف مضبوط، دون نص خطأ خام.
+- `providerHttpStatus`: رقم HTTP عند استلام رد من المزوّد.
+- `providerState`: حالة إرسال معروفة فقط، مثل `notAuthorized`؛ القيم غير المعروفة تسجل `unknown`.
+
+تظهر هذه التفاصيل أيضًا في سجل الإغلاق النهائي عندما تؤدي معالجة فشل المزوّد الحالي إلى استنفاد المحاولات أو تجاوز وقت المحاولة التالية لصلاحية الرمز. أما انتهاء الصلاحية قبل محاولة إرسال جديدة فلا يستعيد تفاصيل محاولة سابقة. تبقى إعادة المحاولة محدودة بصلاحية الرمز والميزانية الموجودة. لا تتضمن السجلات رقم المستلم أو الرمز أو مفتاح المزوّد أو رابط الطلب أو جسم رده.
+
+| الدليل التشخيصي                                        | الإجراء                                                                                                                                                           |
+| ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `provider_unauthorized` مع HTTP `401`                  | تحقق من مفتاح الـInstance نفسه ومن مصدر المتغير الفعلي؛ لا تضع مفتاح Meta في متغير GREEN-API أو العكس.                                                            |
+| `provider_forbidden` مع `getStateInstance` وHTTP `403` | تحقق من تطابق `apiUrl` و`idInstance` و`apiTokenInstance` ومن صلاحية الوصول في لوحة المزوّد.                                                                       |
+| `provider_forbidden` مع `sendTemplate` وHTTP `403`     | تحقق من أن الحساب WABA والقالب معتمد. الـInstance المرتبط بالأجهزة يستخدم `sendMessage` مع غياب `GREEN_API_AUTH_TEMPLATE_ID`؛ لا تحذف القالب من حساب WABA يحتاجه. |
+| `provider_limit` مع HTTP `466`                         | افحص حدّ خطة GREEN-API والمستلمين المسموحين. هذا الرمز ليس إثباتًا على كلمة مرور خاطئة.                                                                           |
+| `sender_unavailable` وحالة `notAuthorized`             | أعد اعتماد جلسة الـInstance في لوحة GREEN-API، ثم تحقق من `authorized`.                                                                                           |
+| الحالة `blocked` أو `suspended` أو `yellowCard`        | راجع حالة الحساب والقيود في لوحة المزوّد؛ تكرار طلب OTP لا يرفع القيد.                                                                                            |
+| `not_configured`                                       | أصلح المتغير الناقص في المصدر الذي يعرضه فحص واتساب، ثم أعد تشغيل API.                                                                                            |
+
+فحص الطرفية التالي يقرأ الإعدادات الفعلية ويعرض مصادرها وطريقة الإرسال المختارة، ثم يفحص حالة GREEN-API دون إرسال OTP:
+
+```powershell
+node scripts/dev/whatsapp-doctor.cjs --check-connection
+```
+
+تعرض أداة التشخيص وجود المفتاح ومعرّف الحساب والقالب ومصدرها فقط، وتخفي قيمها. حالة `authorized` تثبت نتيجة فحص الجلسة في تلك اللحظة؛ نجاح طلب الإرسال يحتاج سجل `mail.delivery.accepted`، ووصول الرمز يحتاج إثباتًا منفصلًا من الهاتف أو المزوّد.
+
+### إذا ظهر انقطاع PostgreSQL في السجل نفسه
+
+الأخطاء `Can't reach database server` أو `Timed out fetching a new connection from the connection pool` تعطل قراءة الحسابات وطوابير الرسائل حتى بعد بدء API بنجاح. وهي مستقلة عن رفض المزوّد: `errClass=config` مع `smtpCode=null` يعني `EAUTH` في مصنف الإرسال؛ أخطاء Prisma لا تتحول إلى هذا التصنيف.
+
+بعد استعادة اعتماديات المشروع والعميل المولد عبر `pnpm dev:repair`، افحص قاعدة البيانات من نافذة الخادم نفسها:
+
+```powershell
+node scripts/dev/postgres-doctor.cjs
+docker compose -f infra/docker/docker-compose.yml ps postgres
+```
+
+يفحص الأمر الأول اتصال Prisma الفعلي و`SELECT 1` بمهلة محدودة، ويعرض مصدر `DATABASE_URL` والمضيف والمنفذ دون الرابط أو بيانات الدخول أو اسم القاعدة. لا يغير الإعدادات أو البيانات أو الترحيلات أو عدد الاتصالات. نجاح اتصال مستقل لا يثبت خلو تجمع اتصالات عملية API أخرى من التشبع، ولا يثبت استقرار الشبكة لاحقًا.
+
+إذا كانت حاوية PostgreSQL المحلية المقصودة متوقفة، شغّلها دون إزالة وحدات التخزين:
+
+```powershell
+docker compose -f infra/docker/docker-compose.yml up -d postgres
+```
+
+لا ترفع `connection_limit` أو تعطل العمال بناءً على مهلة واحدة. افحص أولًا بقاء PostgreSQL متاحًا والهدف الفعلي في `DATABASE_URL`. استخدام `localhost` وحده لا يثبت أن المشكلة من IPv6؛ اختبار عنوان آخر يحتاج مقارنة ناجحة من الجهاز نفسه.
+
+تحذير `MAIL_INTENT_ENCRYPTION_KEY unset` يتعلق ببقاء الطوابير قابلة لفك التشفير عبر إعادة التشغيل. لا يفسر `EAUTH` أثناء العملية نفسها؛ فشل فك التشفير يسجل `undecryptable`. بعد معالجة الإعدادات، اطلب رمزًا جديدًا واحترم حدود إعادة الطلب.
+
 ## 7. استكمال تسجيل واتساب بعد انتهاء الرمز
 
 ظهور شاشة الرمز وحده لا يثبت إنشاء تحدٍّ قابل للتحقق أو إرسال رسالة؛ بعض الردود محايدة لحماية خصوصية الحسابات. إذا أُنشئ حساب العميل بالهاتف وبقي تسجيله الأولي غير مكتمل، يمكن استكمال إثبات حيازة الرقم من **شاشة الدخول**:
@@ -189,5 +245,7 @@ Invoke-RestMethod "http://localhost:4000/v1/auth/config"
 - [GREEN-API: حقول الوصول إلى الـInstance](https://green-api.com/en/docs/before-start/)
 - [GREEN-API: حالة التفويض](https://green-api.com/en/docs/api/account/GetStateInstance/)
 - [GREEN-API: إرسال الرسائل](https://green-api.com/en/docs/api/sending/SendMessage/)
+- [GREEN-API: خطأ حد الخطة 466](https://green-api.com/en/docs/api/466-error-example-body/)
+- [GREEN-API: قيود SendTemplate للحساب العادي](https://green-api.com/en/docs/api/sending/SendTemplate/)
 - [GREEN-API WABA: إرسال القوالب](https://green-api.com/en/waba/docs/api/sending/SendTemplate/)
 - [Meta: قوالب المصادقة](https://developers.facebook.com/docs/whatsapp/business-management-api/authentication-templates/)

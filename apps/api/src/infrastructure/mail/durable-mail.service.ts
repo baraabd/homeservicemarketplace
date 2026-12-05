@@ -3,7 +3,10 @@ import { randomUUID } from 'node:crypto';
 import type { EmailDelivery, PrismaTx } from '@homeservicemarketplace/database';
 
 import { WhatsAppAuthAdapter, WhatsAppDeliveryError } from '../auth-channel/whatsapp-auth.adapter';
-import type { WhatsAppProviderAcceptance } from '../auth-channel/whatsapp-auth.transport';
+import {
+  whatsAppFailureLogFields,
+  type WhatsAppProviderAcceptance,
+} from '../auth-channel/whatsapp-auth.transport';
 import { AppConfigService } from '../../config/app-config.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { nextAttemptAt, type RetryPolicy } from '../outbox/outbox.retry';
@@ -171,6 +174,9 @@ export class DurableMailService extends MailPort {
       cls: string,
       attempts: number,
       smtp: number | null = null,
+      details: ReturnType<typeof whatsAppFailureLogFields> & {
+        channel?: 'email' | 'whatsapp';
+      } = {},
     ) => {
       await this.repo.markClosed(row.id, workerId, status, attempts, cls, smtp);
       this.metrics.attemptsTotal.inc({ category, outcome: closedOutcome(status, cls) });
@@ -182,6 +188,7 @@ export class DurableMailService extends MailPort {
         status,
         errClass: cls,
         smtpCode: smtp,
+        ...details,
       });
     };
 
@@ -211,7 +218,11 @@ export class DurableMailService extends MailPort {
       let result: MailSendResult | void = undefined;
       let whatsappAcceptance: WhatsAppProviderAcceptance | undefined;
       if (envelope.channel === 'whatsapp') {
-        if (!this.whatsapp) throw new WhatsAppDeliveryError('EAUTH');
+        if (!this.whatsapp)
+          throw new WhatsAppDeliveryError('EAUTH', {
+            operation: 'configuration',
+            reason: 'not_configured',
+          });
         if (!isOtpTemplate(row.template)) throw new WhatsAppDeliveryError('EENVELOPE');
         const vars = validateTemplateVars(row.template, envelope.vars);
         if (!('code' in vars)) throw new WhatsAppDeliveryError('EENVELOPE');
@@ -236,7 +247,12 @@ export class DurableMailService extends MailPort {
       });
     } catch (err) {
       const { failureClass, smtpCode } = classifyMailFailure(err);
-      if (failureClass === 'permanent') return close('FAILED', 'permanent', attempts, smtpCode);
+      const details = {
+        channel: envelope.channel ?? 'email',
+        ...whatsAppFailureLogFields(err),
+      };
+      if (failureClass === 'permanent')
+        return close('FAILED', 'permanent', attempts, smtpCode, details);
       const when = nextAttemptAt(attempts, row.maxAttempts, new Date(), RETRY_POLICY);
       if (when === null)
         return close(
@@ -244,9 +260,10 @@ export class DurableMailService extends MailPort {
           failureClass === 'config' ? 'config' : 'transient',
           attempts,
           smtpCode,
+          details,
         );
       if (when.getTime() >= row.expiresAt.getTime())
-        return close('EXPIRED', 'expired', attempts, smtpCode);
+        return close('EXPIRED', 'expired', attempts, smtpCode, details);
       await this.repo.markRetry(row.id, workerId, attempts, when, failureClass, smtpCode);
       this.metrics.attemptsTotal.inc({ category, outcome: failureClass });
       const level = failureClass === 'config' ? 'error' : 'warn';
@@ -258,6 +275,7 @@ export class DurableMailService extends MailPort {
         errClass: failureClass,
         smtpCode,
         nextAttemptAt: when.toISOString(),
+        ...details,
       });
     }
   }
