@@ -3,6 +3,7 @@ import { isGreenApiOrigin } from '../../config/green-api.config';
 import {
   isJsonObject,
   isProviderMessageId,
+  greenApiSenderState,
   requestWhatsAppJson,
   WhatsAppDeliveryError,
   type WhatsAppAuthTransport,
@@ -43,7 +44,12 @@ export class GreenApiWhatsAppAuthTransport implements WhatsAppAuthTransport {
   ): Promise<WhatsAppProviderAcceptance> {
     // Recheck here before building a URL: never send a token to an arbitrary host,
     // including when a transport is constructed directly outside the Nest module.
-    if (!this.isConfigured()) throw new WhatsAppDeliveryError('EAUTH');
+    if (!this.isConfigured())
+      throw new WhatsAppDeliveryError('EAUTH', {
+        provider: 'greenapi',
+        operation: 'configuration',
+        reason: 'not_configured',
+      });
     const origin = new URL(this.config.get('GREEN_API_URL')!).origin;
     const instance = encodeURIComponent(this.config.get('GREEN_API_ID_INSTANCE')!);
     const token = encodeURIComponent(this.config.get('GREEN_API_TOKEN')!);
@@ -57,6 +63,7 @@ export class GreenApiWhatsAppAuthTransport implements WhatsAppAuthTransport {
 
     const chatId = `${destination.slice(1)}@c.us`;
     const templateId = this.config.get('GREEN_API_AUTH_TEMPLATE_ID');
+    const operation = templateId ? 'sendTemplate' : 'sendMessage';
     // WABA instances require a previously approved one-code authentication
     // template. Ordinary connected instances use the documented text method.
     const body = templateId
@@ -72,7 +79,7 @@ export class GreenApiWhatsAppAuthTransport implements WhatsAppAuthTransport {
         };
     try {
       const result = await requestWhatsAppJson(
-        endpoint(templateId ? 'sendTemplate' : 'sendMessage'),
+        endpoint(operation),
         {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
@@ -80,10 +87,15 @@ export class GreenApiWhatsAppAuthTransport implements WhatsAppAuthTransport {
         },
         signal,
         GREEN_API_STATUS_CODES,
+        { provider: 'greenapi', operation },
       );
       // This acknowledges the provider queue only; it is not a delivery receipt.
       if (!isJsonObject(result) || !isProviderMessageId(result.idMessage))
-        throw new WhatsAppDeliveryError('ECONNECTION');
+        throw new WhatsAppDeliveryError('ECONNECTION', {
+          provider: 'greenapi',
+          operation,
+          reason: 'invalid_response',
+        });
       return { provider: 'greenapi', messageId: result.idMessage };
     } catch (error) {
       this.authorizedUntil = 0;
@@ -109,14 +121,25 @@ export class GreenApiWhatsAppAuthTransport implements WhatsAppAuthTransport {
       { method: 'GET' },
       signal,
       GREEN_API_STATUS_CODES,
+      { provider: 'greenapi', operation: 'getStateInstance' },
     );
     if (!isJsonObject(state) || typeof state.stateInstance !== 'string')
-      throw new WhatsAppDeliveryError('ECONNECTION');
+      throw new WhatsAppDeliveryError('ECONNECTION', {
+        provider: 'greenapi',
+        operation: 'getStateInstance',
+        reason: 'invalid_response',
+      });
     if (state.stateInstance !== 'authorized')
       throw new WhatsAppDeliveryError(
         ['notAuthorized', 'blocked', 'suspended', 'yellowCard'].includes(state.stateInstance)
           ? 'EAUTH'
           : 'ECONNECTION',
+        {
+          provider: 'greenapi',
+          operation: 'getStateInstance',
+          reason: 'sender_unavailable',
+          senderState: greenApiSenderState(state.stateInstance),
+        },
       );
     this.authorizedUntil = Date.now() + AUTHORIZED_STATE_CACHE_MS;
   }

@@ -28,22 +28,32 @@ const STATES = new Set([
   'blocked',
   'starting',
   'suspended',
+  'yellowCard',
   'sleepMode',
 ]);
 
 async function settings(root, environment) {
   const values = {};
+  const sources = {};
+  const merge = (input, source) => {
+    for (const key of SETTINGS) {
+      if (input[key] !== undefined) {
+        values[key] = input[key];
+        sources[key] = source;
+      }
+    }
+  };
   for (const file of [...API_ENV_PATHS].reverse()) {
     try {
       const parsed = parseEnv(await fs.readFile(path.join(root, file), 'utf8'));
-      for (const key of SETTINGS) if (parsed[key] !== undefined) values[key] = parsed[key];
+      merge(parsed, file);
     } catch (error) {
       if (error.code !== 'ENOENT')
         throw new Error('An API environment file could not be read.', { cause: error });
     }
   }
-  for (const key of SETTINGS) if (environment[key] !== undefined) values[key] = environment[key];
-  return values;
+  merge(environment, 'process environment');
+  return { values, sources };
 }
 
 // Keep these narrow checks aligned with apps/api/src/config/green-api.config.ts
@@ -118,6 +128,72 @@ function configuration(values) {
   return { provider, issues, origin, timeout };
 }
 
+function describeConfiguration(values, sources, provider, log) {
+  // Print only fixed labels and presence flags. An invalid provider, credential
+  // or template value can itself contain a secret; none belongs in diagnostics.
+  const providerLabel =
+    provider === 'greenapi' ? 'greenapi' : provider === 'meta' ? 'meta' : 'invalid (value hidden)';
+  log(
+    `INFO WHATSAPP_PROVIDER: ${providerLabel} (source: ${sources.WHATSAPP_PROVIDER ?? 'default'}).`,
+  );
+  const keys =
+    provider === 'greenapi'
+      ? [...GREEN_KEYS, 'GREEN_API_AUTH_TEMPLATE_ID']
+      : provider === 'meta'
+        ? META_KEYS
+        : [];
+  for (const key of keys) {
+    const presence =
+      values[key] === undefined
+        ? 'missing'
+        : String(values[key]).trim()
+          ? 'present (value hidden)'
+          : 'blank';
+    log(`INFO ${key}: ${presence} (source: ${sources[key] ?? 'unset'}).`);
+  }
+  if (provider === 'greenapi') {
+    const method = String(values.GREEN_API_AUTH_TEMPLATE_ID ?? '').trim()
+      ? 'sendTemplate'
+      : 'sendMessage';
+    log(`INFO GREEN-API delivery method: ${method}.`);
+    log(
+      'INFO GREEN_API_AUTH_TEMPLATE_ID is for WABA instances only. Leave it unset for an ordinary linked/QR instance to use sendMessage. A state check does not verify template support or approval.',
+    );
+  }
+}
+
+function statusAdvice(status) {
+  if (status === 401)
+    return 'Authentication was rejected. Verify GREEN_API_TOKEN belongs to GREEN_API_ID_INSTANCE in the provider console.';
+  if (status === 403)
+    return 'Provider access was denied. Verify GREEN_API_URL and GREEN_API_ID_INSTANCE, then check instance access and subscription in the provider console.';
+  if (status === 466)
+    return 'A provider quota or plan limit was reached. Check the instance plan and recipient limits in the provider console.';
+  if (status === 429)
+    return 'The provider rate limit was reached. Wait before retrying and check concurrent requests to the instance.';
+  if (status === 400)
+    return 'The provider rejected the state request. Check instance authorization, readiness and subscription in the provider console.';
+  if (status === 404)
+    return 'The provider endpoint was not found. Verify GREEN_API_URL and GREEN_API_ID_INSTANCE in the provider console.';
+  if (status >= 500)
+    return 'The provider could not complete the request. Check provider service health and retry after it recovers.';
+  return 'Check instance credentials and provider access in the provider console.';
+}
+
+function stateAdvice(state) {
+  if (state === 'notAuthorized')
+    return 'Authorize the instance in the provider console and reconnect WhatsApp using its QR flow if requested.';
+  if (state === 'blocked')
+    return 'The linked account is blocked. Review the restriction with WhatsApp and the provider before retrying delivery.';
+  if (state === 'suspended' || state === 'yellowCard')
+    return 'The instance has a sending restriction. Review its status in the provider console and wait for the restriction to be resolved.';
+  if (state === 'starting')
+    return 'The instance is starting. Wait until it reports authorized, then retry the state check.';
+  if (state === 'sleepMode')
+    return 'The instance is asleep. Check the linked WhatsApp session and reconnect through the provider console if needed.';
+  return 'The provider returned an unrecognized state. Check instance status in the provider console.';
+}
+
 /** Read-only. No OTP, database query, setting write, or dependency installation. */
 async function runDoctor({
   root = ROOT,
@@ -138,8 +214,9 @@ async function runDoctor({
     return { exitCode: 1, connectionChecked: false };
   }
   let values;
+  let sources;
   try {
-    values = await settings(root, environment);
+    ({ values, sources } = await settings(root, environment));
   } catch {
     log('FAIL An API environment file could not be read. Check its permissions and format.');
     return { exitCode: 1, connectionChecked: false };
@@ -148,6 +225,7 @@ async function runDoctor({
   log(
     'INFO Precedence: process environment > apps/api/.env.local > apps/api/.env > .env.local > .env.',
   );
+  describeConfiguration(values, sources, provider, log);
   for (const issue of issues) log(`FAIL ${issue}`);
   if (issues.length) return { exitCode: 1, configured: false, connectionChecked: false };
   log(
@@ -176,13 +254,17 @@ async function runDoctor({
       signal: AbortSignal.timeout(timeout),
     });
     if (!response.ok) {
-      await response.body?.cancel();
       const status =
         Number.isInteger(response.status) && response.status >= 100 && response.status <= 599
-          ? `HTTP ${response.status}`
-          : 'HTTP error';
+          ? response.status
+          : undefined;
+      try {
+        await response.body?.cancel();
+      } catch {
+        // A cleanup error must not replace the known provider HTTP response.
+      }
       log(
-        `FAIL GREEN-API state check returned ${status}. Verify the instance credentials and provider access.`,
+        `FAIL GREEN-API state check returned ${status === undefined ? 'HTTP error' : `HTTP ${status}`}. ${statusAdvice(status)}`,
       );
       return { exitCode: 1, provider, configured: true, connectionChecked: true };
     }
@@ -192,7 +274,7 @@ async function runDoctor({
         ? result.stateInstance
         : 'unknown';
     if (state !== 'authorized') {
-      log(`FAIL GREEN-API instance state: ${state}. Check authorization in the provider console.`);
+      log(`FAIL GREEN-API instance state: ${state}. ${stateAdvice(state)}`);
       return { exitCode: 1, provider, configured: true, connectionChecked: true };
     }
     log(
