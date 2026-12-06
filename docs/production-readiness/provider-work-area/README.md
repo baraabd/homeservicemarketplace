@@ -44,6 +44,12 @@ subsequent country, city, point, radius or timezone changes.
   the current private session state. The fix is scoped to the current identity
   and does not sign out a new identity because an old request completed late.
   The screenshot alone does not establish the user's original cookie failure.
+- If that authenticated session expires during onboarding, the static recovery
+  screen remains available at `/provider/session-expired` after private state
+  is removed. Signing in preserves the sanitized onboarding step, query and
+  fragment. Initial anonymous visits and explicit logout keep their normal
+  login flow; non-authentication failures do not become session-expiry events.
+  The recovery page mounts no protected onboarding provider or draft queries.
 
 ## API and integrity
 
@@ -106,7 +112,19 @@ to the reviewer; they are not replaced with guessed city centroids.
 
 Local verification uses the repository-pinned Node 24.21.0 and pnpm 10.32.1.
 
-- PASS: full web unit/component suite, 3,566 tests across 272 files.
+The first PR security scan discovered two upstream advisories in the existing
+lockfile. The compatible patch updates `engine.io` 6.6.12 → 6.6.13
+([GHSA-c8pq-854x-25q2](https://github.com/advisories/GHSA-c8pq-854x-25q2)) and
+`minimatch` 11.0.8 → 11.0.10
+([GHSA-3924-r96c-gp9w](https://github.com/advisories/GHSA-3924-r96c-gp9w)).
+No other resolved dependency version or audit policy is changed. Full and
+production audits now report zero findings (1,238 and 555 dependencies).
+The frozen install, workspace lint, 130 API realtime tests, 162 web realtime
+tests, 62 security-policy tests, and actual local Socket.IO WebSocket/polling
+connection, acknowledgment and payload-limit checks passed after the update.
+
+- PASS: final full web unit/component suite, 3,593 tests across 274 files,
+  including the public recovery and private-cache/identity-boundary regressions.
 - PASS: full hermetic API suite, 6,256 tests across 330 suites. Its 116
   database/external suites retain their normal environment gates; the affected
   database suites were separately executed with real PostgreSQL below.
@@ -117,6 +135,13 @@ Local verification uses the repository-pinned Node 24.21.0 and pnpm 10.32.1.
   working-hours durability, onboarding defaults, capability routes and database
   constraints. All 81 migrations applied to the disposable test database.
 - PASS: API and web TypeScript checks; web production build; E2E TypeScript.
+- PASS: the full Phase 5 browser gate, 108 reference/visual/responsive cases.
+  The work-area revision asserts visible, enabled, saved country/city controls.
+  Both languages retain the frozen expired-session pixel/accessibility checks
+  while additionally proving private-state removal, public recovery after
+  reload and the preserved sign-in destination. Reference files are unchanged.
+  The ledger was independently re-derived from the fresh browser artifacts:
+  154 tests across six files passed.
 - PASS: six real Chromium geometry/interaction cases, Arabic and English at
   393×852, 768×1024 and 1440×900. Each measures center/containment/hit target,
   opens requests by pointer and keyboard, and reloads the same saved city.

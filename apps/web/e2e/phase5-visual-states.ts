@@ -263,8 +263,8 @@ export const PHASE5_STATES: readonly Phase5State[] = Object.freeze([
     readySelector: '[data-testid="work-area-task"]',
     primaryAction: 'task-save-and-continue',
     requiredCopy: {
-      en: ['City or neighborhood', 'After 3 excellent ratings, it expands to 25 km.'],
-      ar: ['المدينة أو الحي', 'بعد 3 تقييمات ممتازة يتوسع إلى 25 كم.'],
+      en: ['Country', 'City', 'After 3 excellent ratings, it expands to 25 km.'],
+      ar: ['الدولة', 'المدينة', 'بعد 3 تقييمات ممتازة يتوسع إلى 25 كم.'],
     },
     nav: 'hidden',
     scroll: 'top',

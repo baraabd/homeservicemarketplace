@@ -709,7 +709,9 @@ test.describe('R09 work area — permission, keyboard, touch and language', () =
       await chooseSyria(page);
 
       // Every control has a programmatic name.
-      await expect(page.getByLabel('City or neighborhood')).toBeVisible();
+      await expect(page.getByRole('combobox', { name: 'Country', exact: true })).toBeVisible();
+      await expect(page.getByRole('combobox', { name: 'Country', exact: true })).toBeEnabled();
+      await expect(page.getByRole('textbox', { name: 'City', exact: true })).toBeVisible();
       await expect(mapSurface(page)).toHaveAttribute('role', 'region');
       await expect(mapSurface(page)).toHaveAttribute('aria-label', /arrow keys/i);
 

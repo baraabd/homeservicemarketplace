@@ -145,6 +145,20 @@ export function revisionChecks(stateId: number, locale: Locale): readonly Revisi
   if (stateId === 6)
     return [
       {
+        key: 'work-country',
+        selector: '[data-testid="market-select"]',
+        count: 1,
+        minWidth: 280,
+        minHeight: 44,
+      },
+      {
+        key: 'work-city',
+        selector: '[data-testid="service-area-city"]',
+        count: 1,
+        minWidth: 280,
+        minHeight: 44,
+      },
+      {
         key: 'interactive-map',
         selector: '[data-testid="service-area-map"] .leaflet-container[tabindex="0"]',
         count: 1,

@@ -2,11 +2,18 @@
 // Keep this final boundary shared by GuestOnly and the post-OTP resolver.
 const LOCAL_ORIGIN = 'https://hsm.invalid';
 const AUTH_ENTRY_PATHS = new Set([
-  '/login', '/signup', '/forgot-password', '/check-email',
-  '/verify-email', '/reset-password',
+  '/login',
+  '/signup',
+  '/forgot-password',
+  '/check-email',
+  '/verify-email',
+  '/reset-password',
+  '/provider/session-expired',
 ]);
 function hasUnsafeCharacters(value: string): boolean {
-  return Array.from(value).some((char) => char === '\\' || char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127);
+  return Array.from(value).some(
+    (char) => char === '\\' || char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127,
+  );
 }
 
 export function sanitizeAuthReturnTo(raw: unknown): string | null {
@@ -29,7 +36,6 @@ export function sanitizeAuthReturnTo(raw: unknown): string | null {
     return null;
   }
 }
-
 
 /**
  * Resolve the post-auth deep link from the two supported transport channels.
