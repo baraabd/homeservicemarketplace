@@ -1886,9 +1886,9 @@ model City {
   operatingProviders ProviderProfile[] @relation("ProviderOperatingCity")
   workAreaChanges ProviderWorkAreaChange[]
 
+  @@unique([source, sourceId])
   @@index([countryCode, isActive, sortOrder])
   @@index([countryCode, cityKey])
-  @@unique([source, sourceId])
 }
 
 model District {
