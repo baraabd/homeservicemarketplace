@@ -26,16 +26,19 @@ describe('API upload capability', () => {
     const signed = createApiUploadGrant(metadata, secret, 'https://api.example.test');
     expect(new URL(signed.uploadUrl).origin).toBe('https://api.example.test');
     expect(signed.uploadUrl).not.toContain(secret);
-    expect(() => verifyApiUploadGrant(grant(), secret)).not.toThrow();
+    // Mutate one signed capability. Reissuing inside the loop can advance the
+    // clock by a second, making the allegedly changed expiry valid again.
+    const original = grant();
+    expect(() => verifyApiUploadGrant(original, secret)).not.toThrow();
     for (const change of [
       { key: 'avatars/other/photo.png' },
       { contentType: 'image/jpeg' },
       { sizeBytes: 4 },
-      { exp: grant().exp + 1 },
+      { exp: original.exp + 1 },
       { sig: '0'.repeat(64) },
       { sig: 'é'.repeat(64) },
     ])
-      expect(() => verifyApiUploadGrant({ ...grant(), ...change }, secret)).toThrow();
+      expect(() => verifyApiUploadGrant({ ...original, ...change }, secret)).toThrow();
   });
 
   it.each([

@@ -146,7 +146,7 @@ function planPath(subscriptionId: string | null): string {
   return `/provider/my-plan${subscriptionId ? `?subscriptionId=${encodeURIComponent(subscriptionId)}` : ''}`;
 }
 
-async function login(current: Session, account: Account): Promise<Response> {
+async function login(current: Session, account: Account, canReadSelf = true): Promise<Response> {
   const { page } = current;
   const previous = privateJson<Delivery>(account.otpFile).id;
   // Enter the protected route so the real returnTo and auth-boundary logic run.
@@ -168,7 +168,9 @@ async function login(current: Session, account: Account): Promise<Response> {
   const verification = page.waitForResponse((response) =>
     isApiResponse(response, '/v1/auth/verify-otp', 'POST'),
   );
-  const projection = planResponse(page);
+  const projection = canReadSelf
+    ? planResponse(page)
+    : page.waitForResponse((response) => isApiResponse(response, '/v1/money/access'));
   await page.getByRole('button', { name: 'Confirm', exact: true }).click();
   expect(
     (await verification).status(),
@@ -462,8 +464,21 @@ test.describe('R31 My Plan real API', () => {
 
     const ungranted = await session(browser);
     try {
-      expect((await login(ungranted, accounts.ungranted)).status()).toBe(403);
+      const protectedReads: string[] = [];
+      ungranted.page.on('request', (request) => {
+        const path = new URL(request.url()).pathname;
+        if (['/v1/money/my-plan', '/v1/money/plans', '/v1/money/subscriptions'].includes(path)) {
+          protectedReads.push(path);
+        }
+      });
+      const access = await login(ungranted, accounts.ungranted, false);
+      expect(access.status()).toBe(200);
+      expect(await access.json()).toEqual({ canReadSelf: false, canPurchaseSelf: false });
       await expect(ungranted.page.getByText(EN.denied, { exact: true })).toBeVisible();
+      expect(protectedReads).toEqual([]);
+      // The public access decision avoids pointless UI requests; it does not
+      // replace independent server enforcement of the protected read.
+      expect((await ungranted.page.request.get(`${apiUrl}/v1/money/my-plan`)).status()).toBe(403);
       await expect(ungranted.page.getByTestId('my-plan-status')).toHaveCount(0);
       await expect(
         ungranted.page.getByRole('heading', { name: EN.catalog, exact: true }),

@@ -40,6 +40,8 @@ export const FINANCIAL_OPERATIONS_COPY = {
     loading: 'Loading financial records…',
     loadFailed: 'Financial records could not be loaded.',
     forbidden: 'You do not have permission to read these financial records.',
+    accessLoading: 'Checking financial history access…',
+    accessFailed: 'We could not verify financial history access. Refresh to retry.',
     signIn: 'Sign in to view financial records.',
     retry: 'Try again',
     stale:
@@ -148,6 +150,8 @@ export const FINANCIAL_OPERATIONS_COPY = {
     loading: 'جارٍ تحميل السجلات المالية…',
     loadFailed: 'تعذّر تحميل السجلات المالية.',
     forbidden: 'لا تملك صلاحية الاطلاع على هذه السجلات المالية.',
+    accessLoading: 'جارٍ التحقق من صلاحية السجل المالي…',
+    accessFailed: 'تعذر التحقق من صلاحية السجل المالي. حدّث الصفحة للمحاولة مجددًا.',
     signIn: 'سجّل الدخول للاطلاع على السجلات المالية.',
     retry: 'إعادة المحاولة',
     stale: 'تعذّرت القراءة الأخيرة. القيم المعروضة من آخر قراءة ناجحة وقد تكون تغيّرت.',

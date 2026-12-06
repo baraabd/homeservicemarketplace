@@ -23,7 +23,8 @@ const enabled = process.env.RUN_PROVIDER_BROWSER === '1';
   let vite: ChildProcess | undefined;
   let directory: string;
   const X = 'it-r17eb-';
-  const CITY = 'R17EB Town';
+  const CITY = 'Aleppo';
+  const CITY_ID = 'geonames-170063';
   const KEY = normaliseCityKey(CITY)!;
   const cat = { a: `${X}cat-a`, foreign: `${X}cat-foreign` };
   const prov = {
@@ -91,6 +92,10 @@ const enabled = process.env.RUN_PROVIDER_BROWSER === '1';
         description,
         scheduleType: 'ASAP',
         status: 'OPEN_FOR_BIDS',
+        // Historical requests retain their explicit snapshot country and
+        // original SAR quote policy even though this provider now works in SY.
+        countryCode: null,
+        currency: null,
         addressSnapshot: {
           label: null,
           line1: '7 R17E Street',
@@ -196,8 +201,11 @@ const enabled = process.env.RUN_PROVIDER_BROWSER === '1';
           onboardingState: 'ACCEPTED',
           standingState: 'GOOD',
           verificationState: 'VERIFIED',
+          serviceAreaCountry: 'Syria',
+          serviceAreaCountryCode: 'SY',
           serviceAreaCity: CITY,
           serviceAreaCityKey: KEY,
+          serviceAreaCityId: CITY_ID,
           serviceCategories: { create: [{ serviceCategoryId: cat.a }] },
         },
       });
@@ -298,7 +306,13 @@ const enabled = process.env.RUN_PROVIDER_BROWSER === '1';
                 }),
                 db.providerProfile.findUniqueOrThrow({
                   where: { id: prov.a.profile },
-                  select: { availability: true, serviceAreaCity: true },
+                  select: {
+                    availability: true,
+                    serviceAreaCountry: true,
+                    serviceAreaCountryCode: true,
+                    serviceAreaCity: true,
+                    serviceAreaCityId: true,
+                  },
                 }),
               ]);
               data = {

@@ -103,7 +103,13 @@ d('K05/R09 — radius feed pagination reaches every eligible request (real Postg
   const PROFILE = `${P}profile`;
   const CATEGORY = `${P}category`;
   const OTHER_CATEGORY = `${P}other-category`;
-  const AREA = { lat: CENTRE.lat, lng: CENTRE.lng, radiusKm: RADIUS_KM, cityKey: CITY_KEY };
+  const AREA = {
+    countryCode: 'SA',
+    lat: CENTRE.lat,
+    lng: CENTRE.lng,
+    radiusKm: RADIUS_KM,
+    cityKey: CITY_KEY,
+  };
 
   const fixtures: Fixture[] = [];
   let seq = 0;
@@ -177,7 +183,7 @@ d('K05/R09 — radius feed pagination reaches every eligible request (real Postg
         addressSnapshot: {
           line1: '1 Synthetic Street',
           city: f.city,
-          country: 'SY',
+          country: 'SA',
           cityKey: f.city.toLowerCase(),
           lat: f.point?.lat ?? null,
           lng: f.point?.lng ?? null,
@@ -300,6 +306,8 @@ d('K05/R09 — radius feed pagination reaches every eligible request (real Postg
         status: 'ACTIVE',
         serviceAreaCity: CITY,
         serviceAreaCityKey: CITY_KEY,
+        serviceAreaCountryCode: 'SA',
+        serviceAreaCountry: 'Saudi Arabia',
         serviceAreaLat: CENTRE.lat,
         serviceAreaLng: CENTRE.lng,
         serviceAreaRadiusKm: RADIUS_KM,
@@ -383,6 +391,7 @@ d('K05/R09 — radius feed pagination reaches every eligible request (real Postg
       // status and ownership are applied elsewhere there; geography must agree.
       if (['valid', 'corner', 'city-same', 'city-other'].includes(f.kind)) {
         const geo = matchServiceArea(AREA, {
+          countryCode: 'SA',
           lat: f.point?.lat ?? null,
           lng: f.point?.lng ?? null,
           cityKey: f.city.toLowerCase(),

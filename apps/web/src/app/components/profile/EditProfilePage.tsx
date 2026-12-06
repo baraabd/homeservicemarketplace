@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'motion/react';
+import { Link } from 'react-router';
 import {
   ChevronLeft,
   ChevronRight,
@@ -8,11 +9,8 @@ import {
   Mail,
   MapPin,
   CheckCircle2,
-  Crosshair,
-  Loader2,
   Wrench,
 } from 'lucide-react';
-import { toast } from 'sonner';
 import { useLang } from '../../i18n/LanguageContext';
 import { TextField } from '../ds/TextField';
 import { Button } from '../ds/Button';
@@ -24,7 +22,7 @@ import {
   useUpdateProviderProfile,
 } from '../../hooks/provider/useProviderProfile';
 import { useServiceCategories } from '../../../lib/use-service-categories';
-import { getCurrentLocationAddress } from '../../../lib/reverse-geocode';
+import { countryName } from '../../features/provider-onboarding-v2/copy/market-copy';
 
 // The page is shared between the Seeker app (`/home` → ProfileTab) and
 // the Provider app (`/provider` → ProviderProfileScreen). Originally
@@ -89,7 +87,7 @@ export function EditProfilePage({ onBack, appContext }: EditProfilePageProps) {
   // is only read + their mutation is only fired when the page was
   // mounted from inside the Provider app.
   const isProviderContext = appContext === 'provider';
-  const providerProfileQuery = useProviderProfile();
+  const providerProfileQuery = useProviderProfile({ enabled: isProviderContext });
   const updateProviderMut = useUpdateProviderProfile();
   // Sprint 2 — adding a skill is an application, not a profile edit.
   const applyCategoryMut = useApplyForCategory();
@@ -140,15 +138,6 @@ export function EditProfilePage({ onBack, appContext }: EditProfilePageProps) {
   const editedBy = useRef<ProfileAccount | null>(null);
   // Bumped after a successful save so the form follows the server again.
   const [seedGeneration, setSeedGeneration] = useState(0);
-  // Provider service-area coordinates. Either both numbers or both
-  // null — partial state would confuse the backend's pin/distance
-  // logic. Seeded from the provider profile on mount; rewritten by
-  // the Detect-My-Location button; cleared when the user manually
-  // edits the city text (so a stale Aleppo pin can't ride along with
-  // a freshly typed "Damascus").
-  const [serviceAreaLat, setServiceAreaLat] = useState<number | null>(null);
-  const [serviceAreaLng, setServiceAreaLng] = useState<number | null>(null);
-  const [isDetectingLocation, setIsDetectingLocation] = useState(false);
   const [selectedCategoryIds, setSelectedCategoryIds] = useState<string[]>([]);
   const [saved, setSaved] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -158,6 +147,7 @@ export function EditProfilePage({ onBack, appContext }: EditProfilePageProps) {
   // if the dual-role user has one, the Seeker form must not seed from
   // it (city should track User.city, not ProviderProfile.serviceAreaCity).
   const providerProfile = isProviderContext ? (providerProfileQuery.data?.profile ?? null) : null;
+  const workAreaNeedsReview = providerProfile?.serviceAreaValidation === 'REVIEW_REQUIRED';
   const email = profile?.email ?? '';
   const initials = profile?.initials ?? '';
   // The seeker profile contract currently exposes avatarUrl as read-only.
@@ -177,12 +167,8 @@ export function EditProfilePage({ onBack, appContext }: EditProfilePageProps) {
   // updatedAt changes (i.e. after a save success when the cache
   // invalidates).
   //
-  // For provider users the provider profile is the SOURCE OF TRUTH
-  // for the city — User.city tracks where the seeker LIVES while
-  // ProviderProfile.serviceAreaCity tracks where the provider WORKS.
-  // For most users they're the same, but the provider value wins
-  // when both exist so the skills/city the user set inside the
-  // provider edit flow show up correctly here.
+  // Personal city belongs to the seeker profile. Approved work area is shown
+  // separately and can change only through the administrator review route.
   //
   // A FIELD THE PERSON HAS EDITED IS NOT RE-SEEDED.
   //
@@ -237,18 +223,7 @@ export function EditProfilePage({ onBack, appContext }: EditProfilePageProps) {
     if (!touched.name) setName(profile.displayName);
     if (!touched.phone) setPhone(profile.phoneNumber ?? '');
     if (!touched.bio) setBio(profile.bio ?? '');
-    if (!touched.city) {
-      setCity(providerProfile?.serviceAreaCity ?? profile.city ?? '');
-      // Service-area coordinates only exist on the provider side. When
-      // the user is in Seeker context we deliberately leave them null
-      // even if the dual-role user has provider lat/lng on file —
-      // the Seeker form has no UI for them. They travel with the city: a
-      // re-seed must not swap the pin under a city the person just typed.
-      if (isProviderContext && providerProfile) {
-        setServiceAreaLat(providerProfile.serviceAreaLat);
-        setServiceAreaLng(providerProfile.serviceAreaLng);
-      }
-    }
+    if (!touched.city) setCity(profile.city ?? '');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     profile?.userId,
@@ -292,80 +267,16 @@ export function EditProfilePage({ onBack, appContext }: EditProfilePageProps) {
     );
   };
 
-  // Manual city edits invalidate any captured GPS pin — otherwise a
-  // user who detects "Aleppo", then types "Damascus", would ship the
-  // Aleppo lat/lng along with a Damascus city string, breaking the
-  // provider feed's distance ranking. Re-clicking Detect-My-Location
-  // re-captures coords for the new city.
   const handleCityChange = (next: string): void => {
     edited.current.city = true;
     editedBy.current = sessionAccount;
     setCity(next);
-    if (serviceAreaLat !== null || serviceAreaLng !== null) {
-      setServiceAreaLat(null);
-      setServiceAreaLng(null);
-    }
-  };
-
-  // GPS-detect the provider's service area. Browser permission UX
-  // requires a user gesture (we don't auto-fire on mount — the
-  // provider must explicitly click) and a short busy state so the
-  // UA's permission prompt + GPS fix don't look like the page hung.
-  // Outcome shape:
-  //   - `ok`   — wire up city + lat + lng. Rare to land here without
-  //              a city when Nominatim resolves a populated address.
-  //   - `partial` — we have lat/lng but no city; still useful, surface
-  //              a soft warning so the operator types the city by hand.
-  //   - `error` — surface the error toast but don't clobber whatever
-  //              the operator already typed.
-  const handleDetectLocation = async (): Promise<void> => {
-    if (isDetectingLocation) return;
-    setIsDetectingLocation(true);
-    try {
-      const outcome = await getCurrentLocationAddress({
-        enableHighAccuracy: true,
-        timeoutMs: 10_000,
-        maximumAgeMs: 0,
-      });
-      if (outcome.status === 'error') {
-        toast.error(
-          lang === 'ar'
-            ? 'تعذّر تحديد موقعك. تحقق من إذن الموقع وحاول مجدداً.'
-            : 'Could not detect location. Please check your permissions.',
-        );
-        return;
-      }
-      // Both `ok` and `partial` carry real lat/lng — capture them so
-      // the backend pin is populated even when reverse-geocoding
-      // couldn't resolve a city name.
-      edited.current.city = true;
-      editedBy.current = sessionAccount;
-      setServiceAreaLat(outcome.lat);
-      setServiceAreaLng(outcome.lng);
-      if (outcome.status === 'ok' && outcome.city) {
-        setCity(outcome.city);
-        toast.success(
-          lang === 'ar'
-            ? `تم تحديد موقعك: ${outcome.city}`
-            : `Detected your location: ${outcome.city}`,
-        );
-      } else {
-        toast.warning(
-          lang === 'ar'
-            ? 'تم تحديد إحداثياتك، اكتب اسم المدينة يدوياً.'
-            : 'Captured your coordinates — please type the city name.',
-        );
-      }
-    } finally {
-      setIsDetectingLocation(false);
-    }
   };
 
   // Real PATCH flow. The legacy 1.4s setTimeout animation has been
   // replaced with the actual mutations:
   //   - PATCH /v1/me/profile      — name + phone + bio + city (User row)
-  //   - PATCH /v1/me/provider/profile — serviceAreaCity + categoryIds
-  //                                    (provider users only)
+  //   - PATCH /v1/me/provider/profile — held categoryIds (provider users only)
   // For provider users both endpoints are hit IN PARALLEL via
   // Promise.all so the user only waits for the slower of the two.
   // Success only flips to "Saved" after BOTH resolve. Empty strings
@@ -385,7 +296,7 @@ export function EditProfilePage({ onBack, appContext }: EditProfilePageProps) {
         firstName,
         lastName,
         phoneNumber: trimmedPhone === '' ? null : trimmedPhone,
-        city: trimmedCity === '' ? null : trimmedCity,
+        ...(!isProviderContext ? { city: trimmedCity === '' ? null : trimmedCity } : {}),
         bio: trimmedBio === '' ? null : trimmedBio,
       });
 
@@ -395,13 +306,10 @@ export function EditProfilePage({ onBack, appContext }: EditProfilePageProps) {
       // user, otherwise editing seeker fields would silently overwrite
       // the provider's service categories.
       //
-      // serviceAreaLat / serviceAreaLng ride along ONLY when both are
-      // populated — the DTO accepts each independently but partial
-      // state (one number + one null) would break the backend's
-      // pin/distance logic. Sending `undefined` lets PATCH semantics
-      // leave the existing value alone; sending an explicit `null`
-      // clears it. We chose "leave alone" so the user can save name
-      // / phone changes without unintentionally wiping their pin.
+      // Work country, city and coordinates never travel with this mutation.
+      // They belong to the separate request-and-review workflow, including
+      // when an older API would still accept a direct area write.
+      //
       // Sprint 2 — the two halves of a skill change go to different places.
       //
       // Removals are the provider's to make, so they ride along in the PATCH
@@ -419,13 +327,7 @@ export function EditProfilePage({ onBack, appContext }: EditProfilePageProps) {
       const providerSave =
         isProviderContext && providerProfile
           ? updateProviderMut.mutateAsync({
-              // Empty string explicitly clears the city; backend DTO
-              // accepts string | null.
-              serviceAreaCity: trimmedCity === '' ? null : trimmedCity,
               categoryIds: keptCategoryIds,
-              ...(serviceAreaLat !== null && serviceAreaLng !== null
-                ? { serviceAreaLat, serviceAreaLng }
-                : {}),
             })
           : Promise.resolve(null);
 
@@ -486,10 +388,21 @@ export function EditProfilePage({ onBack, appContext }: EditProfilePageProps) {
     phone: lang === 'ar' ? 'رقم الجوال' : 'Phone Number',
     email: lang === 'ar' ? 'البريد الإلكتروني' : 'Email Address',
     city: lang === 'ar' ? 'المدينة' : 'City',
-    cityHint:
+    workArea: lang === 'ar' ? 'منطقة العمل المعتمدة' : 'Approved work area',
+    workAreaReview:
+      lang === 'ar' ? 'منطقة العمل المحفوظة تحتاج مراجعة' : 'Saved work area needs review',
+    workAreaReviewHint:
       lang === 'ar'
-        ? 'مدينة عملك. تحدد الطلبات التي تظهر لك.'
-        : 'Your work city — controls which requests you see.',
+        ? 'دولة العمل أو المدينة المحفوظة غير متوافقة. اطلب تصحيح منطقة العمل لمراجعتها من الأدمن.'
+        : 'Your saved work country or city could not be verified together. Request a work area correction for administrator review.',
+    areaUnset: lang === 'ar' ? 'لم تُحدَّد منطقة العمل' : 'No work area set',
+    areaLoading: lang === 'ar' ? 'جارٍ تحميل منطقة العمل…' : 'Loading your work area…',
+    areaFailed: lang === 'ar' ? 'تعذر تحميل منطقة العمل.' : 'Could not load your work area.',
+    areaHint:
+      lang === 'ar'
+        ? 'تغيير دولة العمل أو مدينته يحتاج موافقة الأدمن. تبقى منطقتك الحالية فعالة إلى حين الموافقة.'
+        : 'Changing your work country or city needs administrator approval. Your current area stays active until approval.',
+    areaChange: lang === 'ar' ? 'طلب تغيير منطقة العمل' : 'Request a work area change',
     bio: lang === 'ar' ? 'نبذة عنك' : 'Bio',
     bioHint: lang === 'ar' ? 'اكتب نبذة قصيرة…' : 'Write a short bio…',
     skills: lang === 'ar' ? 'مهاراتي' : 'My Skills',
@@ -506,9 +419,6 @@ export function EditProfilePage({ onBack, appContext }: EditProfilePageProps) {
     saveBtn: lang === 'ar' ? 'حفظ التغييرات' : 'Save Changes',
     saved: lang === 'ar' ? 'تم الحفظ بنجاح ✓' : 'Saved successfully ✓',
     emailNote: lang === 'ar' ? 'لا يمكن تغيير البريد الإلكتروني' : 'Email cannot be changed',
-    detectLocation: lang === 'ar' ? 'تحديد موقعي' : 'Detect My Location',
-    detectingLocation: lang === 'ar' ? 'جاري التحديد…' : 'Detecting…',
-    locationCaptured: lang === 'ar' ? 'تم تسجيل الإحداثيات' : 'Coordinates captured',
   };
 
   const isLoadingProfile = profileQuery.isLoading && !profileQuery.data;
@@ -604,42 +514,52 @@ export function EditProfilePage({ onBack, appContext }: EditProfilePageProps) {
               </p>
             </div>
           </div>
-          <div className="flex flex-col gap-2">
+          {isProviderContext ? (
+            <section
+              className="grid gap-2 rounded-2xl border border-slate-200 p-4 dark:border-slate-700"
+              aria-label={workAreaNeedsReview ? L.workAreaReview : L.workArea}
+            >
+              <h2 className="font-semibold text-slate-700 dark:text-slate-200">
+                {workAreaNeedsReview ? L.workAreaReview : L.workArea}
+              </h2>
+              {providerProfileQuery.isError ? (
+                <p role="alert">{L.areaFailed}</p>
+              ) : providerProfileQuery.isPending ? (
+                <p role="status">{L.areaLoading}</p>
+              ) : workAreaNeedsReview ? (
+                <p role="status" data-testid="edit-profile-work-area-review">
+                  {L.workAreaReviewHint}
+                </p>
+              ) : (
+                <p data-testid="edit-profile-approved-work-area">
+                  <bdi>
+                    {[
+                      providerProfile?.serviceAreaCity,
+                      providerProfile?.serviceAreaCountryCode
+                        ? countryName(providerProfile.serviceAreaCountryCode, lang)
+                        : providerProfile?.serviceAreaCountry,
+                    ]
+                      .filter(Boolean)
+                      .join(lang === 'ar' ? '، ' : ', ') || L.areaUnset}
+                  </bdi>
+                </p>
+              )}
+              <p className="text-sm text-slate-500 dark:text-slate-400">{L.areaHint}</p>
+              <Link
+                to="/provider/profile/work-area"
+                className="inline-flex min-h-11 items-center rounded-xl font-semibold text-blue-700 underline dark:text-blue-300"
+              >
+                {L.areaChange}
+              </Link>
+            </section>
+          ) : (
             <TextField
               label={L.city}
               value={city}
               onChange={handleCityChange}
               leadingIcon={<MapPin size={16} />}
-              hint={isProviderContext ? L.cityHint : undefined}
             />
-            {isProviderContext && (
-              <button
-                type="button"
-                onClick={handleDetectLocation}
-                disabled={isDetectingLocation}
-                data-testid="detect-my-location-btn"
-                className="self-start inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100 disabled:opacity-60 disabled:cursor-not-allowed active:scale-95 transition-all"
-                style={{ fontSize: '12px', fontWeight: 600 }}
-                aria-busy={isDetectingLocation}
-              >
-                {isDetectingLocation ? (
-                  <Loader2 size={12} className="animate-spin" />
-                ) : (
-                  <Crosshair size={12} />
-                )}
-                {isDetectingLocation ? L.detectingLocation : L.detectLocation}
-                {serviceAreaLat !== null && serviceAreaLng !== null && !isDetectingLocation && (
-                  <span
-                    className="ms-1 inline-flex items-center gap-1 text-green-600"
-                    aria-label={L.locationCaptured}
-                    title={`${serviceAreaLat.toFixed(5)}, ${serviceAreaLng.toFixed(5)}`}
-                  >
-                    <CheckCircle2 size={11} />
-                  </span>
-                )}
-              </button>
-            )}
-          </div>
+          )}
 
           {/* Phase 6 Step 2 — provider-only skills picker. Toggleable
               pills mirror the existing visual rhythm of the wizard's

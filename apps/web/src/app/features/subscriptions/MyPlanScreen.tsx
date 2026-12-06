@@ -9,6 +9,7 @@ import type {
 } from '@homeservicemarketplace/contracts';
 import { useAuth } from '../../../lib/auth-provider';
 import { useLang } from '../../i18n/LanguageContext';
+import { isTerminalMoneyRead, useMoneyAccess } from '../../hooks/provider/useMoneyAccess';
 import { Button } from '../../components/ui/button';
 import { Card, CardContent, CardHeader } from '../../components/ui/card';
 import { Badge } from '../../components/ui/badge';
@@ -249,6 +250,7 @@ function PlanDetails({
  * cannot grant access; every mount, selection and reconnect reads the API. */
 export function MyPlanScreen() {
   const { user } = useAuth();
+  const access = useMoneyAccess();
   const { lang, dir, toggleLang, darkMode, toggleDarkMode } = useLang();
   const copy = SUBSCRIPTION_COPY[lang];
   const [search, setSearch] = useSearchParams();
@@ -278,16 +280,18 @@ export function MyPlanScreen() {
       window.removeEventListener('offline', disconnected);
     };
   }, []);
-  const enabled = Boolean(user);
+  const enabled = access.canReadSelf;
   const plan = useQuery({
     queryKey: subscriptionQueryKeys.myPlan(userId, subscriptionId),
     queryFn: ({ signal }) => getMyPlan(subscriptionId, signal),
     enabled,
     staleTime: 0,
     retry: false,
-    refetchOnMount: 'always',
-    refetchOnReconnect: 'always',
-    refetchInterval: 30_000,
+    retryOnMount: false,
+    refetchOnMount: (state) => !isTerminalMoneyRead(state.state.error),
+    refetchOnWindowFocus: (state) => !isTerminalMoneyRead(state.state.error),
+    refetchOnReconnect: (state) => !isTerminalMoneyRead(state.state.error),
+    refetchInterval: (state) => (isTerminalMoneyRead(state.state.error) ? false : 30_000),
   });
   const purchases = useInfiniteQuery({
     queryKey: subscriptionQueryKeys.purchases(userId),
@@ -297,8 +301,10 @@ export function MyPlanScreen() {
     enabled,
     staleTime: 0,
     retry: false,
-    refetchOnMount: 'always',
-    refetchOnReconnect: 'always',
+    retryOnMount: false,
+    refetchOnMount: (state) => !isTerminalMoneyRead(state.state.error),
+    refetchOnWindowFocus: (state) => !isTerminalMoneyRead(state.state.error),
+    refetchOnReconnect: (state) => !isTerminalMoneyRead(state.state.error),
   });
   const catalog = useInfiniteQuery({
     queryKey: subscriptionQueryKeys.plans(userId),
@@ -308,20 +314,26 @@ export function MyPlanScreen() {
     enabled,
     staleTime: 0,
     retry: false,
-    refetchOnMount: 'always',
-    refetchOnReconnect: 'always',
+    retryOnMount: false,
+    refetchOnMount: (state) => !isTerminalMoneyRead(state.state.error),
+    refetchOnWindowFocus: (state) => !isTerminalMoneyRead(state.state.error),
+    refetchOnReconnect: (state) => !isTerminalMoneyRead(state.state.error),
   });
   const denied =
     !user ||
+    (access.isSuccess && !access.canReadSelf) ||
     [plan.error, purchases.error, catalog.error].some((error) =>
       [401, 403, 404].includes(subscriptionErrorStatus(error) ?? 0),
     );
-  const data = denied ? undefined : plan.data;
+  const data = denied || !enabled ? undefined : plan.data;
   const purchased = purchases.data?.pages.flatMap((page) => page.items) ?? [];
   const plans = catalog.data?.pages.flatMap((page) => page.items) ?? [];
-  const refreshing = plan.isFetching || purchases.isFetching || catalog.isFetching;
-  const refresh = () => {
-    void Promise.all([plan.refetch(), purchases.refetch(), catalog.refetch()]);
+  const refreshing =
+    access.isFetching || plan.isFetching || purchases.isFetching || catalog.isFetching;
+  const refresh = async () => {
+    const currentAccess = await access.refetch();
+    if (currentAccess.isError || currentAccess.data?.canReadSelf !== true) return;
+    await Promise.all([plan.refetch(), purchases.refetch(), catalog.refetch()]);
   };
 
   return (
@@ -392,7 +404,13 @@ export function MyPlanScreen() {
               <AlertDescription>{copy.offline}</AlertDescription>
             </Alert>
           )}
-          {denied ? (
+          {access.isError ? (
+            <Alert variant="destructive">
+              <AlertDescription>{copy.accessFailed}</AlertDescription>
+            </Alert>
+          ) : user && !access.isFetchedAfterMount ? (
+            <p role="status">{copy.accessLoading}</p>
+          ) : denied ? (
             <Alert variant="destructive">
               <AlertDescription>{copy.denied}</AlertDescription>
             </Alert>
@@ -478,12 +496,18 @@ export function MyPlanScreen() {
                     {plans.map((item) => (
                       <li key={item.id} className="min-w-0 rounded-xl border border-border p-4">
                         <PlanVersion plan={item} copy={copy} />
-                        <StripePlanPurchase
-                          key={`${userId}:${item.id}`}
-                          plan={item}
-                          lang={lang}
-                          userId={userId}
-                        />
+                        {access.canPurchaseSelf ? (
+                          <StripePlanPurchase
+                            key={`${userId}:${item.id}`}
+                            plan={item}
+                            lang={lang}
+                            userId={userId}
+                          />
+                        ) : (
+                          <p className="mt-3 text-sm text-muted-foreground">
+                            {copy.purchaseDenied}
+                          </p>
+                        )}
                       </li>
                     ))}
                   </ul>

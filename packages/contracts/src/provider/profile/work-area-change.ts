@@ -3,6 +3,7 @@ export interface ProviderWorkArea {
   countryCode: string | null;
   country: string | null;
   city: string | null;
+  cityId?: string | null;
   lat: number | null;
   lng: number | null;
   radiusKm: number | null;
@@ -27,6 +28,8 @@ export interface ProviderWorkAreaChange {
 /** GET /v1/me/provider/work-area-change. A pending request never changes current. */
 export interface ProviderWorkAreaChangeView {
   current: ProviderWorkArea;
+  /** Read-only catalog validation. Missing metadata must not imply a verified area. */
+  currentValidation?: 'VERIFIED' | 'REVIEW_REQUIRED';
   revision: number;
   canRequestChange: boolean;
   pending: ProviderWorkAreaChange | null;
@@ -38,6 +41,7 @@ export interface CreateProviderWorkAreaChangeRequest {
   expectedRevision: number;
   countryCode: string;
   city: string;
+  cityId?: string;
   lat?: number | null;
   lng?: number | null;
   radiusKm: number;

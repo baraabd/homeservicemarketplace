@@ -11,6 +11,7 @@ import { CurrentUser } from '../../../iam/authentication/decorators/current-user
 import { JwtAuthGuard } from '../../../iam/authentication/guards/jwt-auth.guard';
 import type { AuthenticatedUser } from '../../../iam/authentication/types/authenticated-user';
 import { PermissionResolverService } from '../../../iam/authorization/services/permission-resolver.service';
+import { streamMediaResponse } from '../../../media/stream-media-response';
 import { EvidenceReadService } from './evidence-read.service';
 
 // Sprint 9B — THE only route that serves restricted identity evidence.
@@ -99,17 +100,22 @@ export class EvidenceReadController {
     // Set document headers only after the integrity-checked object opens.
     // A storage refusal must retain the normal JSON error response rather
     // than label it as a PDF download. Privacy headers apply to both paths.
-    res.setHeader('Content-Disposition', contentDisposition(grant.displayFilename));
-    res.setHeader('Content-Type', grant.detectedMimeType);
-
-    stream.on('error', (err) => {
-      // Headers are already sent by the time a stream error surfaces, so the
-      // only honest thing left is to destroy the response rather than emit a
-      // truncated file that looks complete.
-      this.log.error({ msg: 'evidence.read.stream_failed', documentId, err: err.message });
-      res.destroy();
-    });
-    stream.pipe(res);
+    try {
+      await streamMediaResponse(res, stream, {
+        'Content-Disposition': contentDisposition(grant.displayFilename),
+        'Content-Type': grant.detectedMimeType,
+      });
+    } catch (error) {
+      // The shared lifecycle consumes only browser disconnects. Preserve the
+      // restricted-read diagnostic and propagate genuine storage failures;
+      // the global filter will not write another body to a closed response.
+      this.log.error({
+        msg: 'evidence.read.stream_failed',
+        documentId,
+        err: error instanceof Error ? error.message : 'Stream failed.',
+      });
+      throw error;
+    }
   }
 }
 

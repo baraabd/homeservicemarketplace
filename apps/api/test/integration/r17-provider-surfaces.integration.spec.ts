@@ -24,9 +24,9 @@ const enabled = process.env.RUN_DB_INTEGRATION === '1';
   let p0: Session, p1: Session, p2: Session, p3: Session;
 
   const X = 'it-r17e-';
-  const CITY = 'R17E Town';
+  const CITY = 'Aleppo';
   const KEY = normaliseCityKey(CITY)!;
-  const ELSEWHERE = 'R17E Elsewhere';
+  const ELSEWHERE = 'Damascus';
   const cat = { a: `${X}cat-a`, b: `${X}cat-b`, c: `${X}cat-c` };
   // p0: no categories · p1: A · p2: A+B · p3: A (booking/race/restriction work)
   const prov = {
@@ -105,6 +105,9 @@ const enabled = process.env.RUN_DB_INTEGRATION === '1';
         description: `R17-E fixture ${id}`,
         scheduleType: 'ASAP',
         status: opts.status ?? 'OPEN_FOR_BIDS',
+        // Historical requests retain their original SAR quote policy even
+        // though the approved provider market now defaults to SYP.
+        currency: null,
         addressSnapshot: {
           city,
           country: 'SY',
@@ -221,6 +224,9 @@ const enabled = process.env.RUN_DB_INTEGRATION === '1';
           verificationState: 'VERIFIED',
           serviceAreaCity: CITY,
           serviceAreaCityKey: KEY,
+          serviceAreaCityId: 'geonames-170063',
+          serviceAreaCountryCode: 'SY',
+          serviceAreaCountry: 'Syria',
         },
       });
       for (const c of p.cats)

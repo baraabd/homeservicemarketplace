@@ -94,6 +94,14 @@ export class AllExceptionsFilter implements ExceptionFilter {
       });
     }
 
+    // Streaming errors still need the log above, but a committed/closed HTTP
+    // response cannot carry a second JSON envelope. Terminate an incomplete
+    // body instead of making it appear successful or throwing HEADERS_SENT.
+    if (res.destroyed || res.writableEnded) return;
+    if (res.headersSent) {
+      res.destroy();
+      return;
+    }
     res.status(status).json(body);
   }
 

@@ -58,6 +58,7 @@ import { PortfolioMediaService } from './portfolio-media.service';
 import { servePortfolioMedia } from './serve-portfolio-media';
 import { PublicMediaReadService } from './public-media-read.service';
 import { servePublicMedia } from './serve-public-media';
+import { streamMediaResponse } from './stream-media-response';
 import { assertPublishableContentType } from '../provider/portfolio/portfolio-policy';
 import { FinalizeRequestAttachmentsDto } from './dto/finalize-request-attachments.dto';
 import {
@@ -425,8 +426,9 @@ export class MediaController {
     // Stream the file. Cache-Control is conservative: media bytes are
     // immutable (object keys are random UUIDs) so we set a long max-age
     // + immutable so CDN / browser caches can hold them indefinitely.
-    res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
-    createReadStream(absPath).pipe(res);
+    await streamMediaResponse(res, createReadStream(absPath), {
+      'Cache-Control': 'public, max-age=31536000, immutable',
+    });
   }
 }
 

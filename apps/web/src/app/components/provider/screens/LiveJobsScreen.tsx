@@ -1,3 +1,4 @@
+import { Link } from 'react-router';
 // Extracted from ProviderApp.tsx (Mode B, workspace routing IA).
 //
 // The live jobs map, its bidding modal, markers and job detail overlay.
@@ -20,8 +21,14 @@ import {
   useAvailableRequestPages,
 } from '../../../hooks/provider/useAvailableRequests';
 import { useSubmitBid } from '../../../hooks/provider/useMyBids';
-import { LAUNCH_CURRENCY, normalizeDigits } from '@homeservicemarketplace/contracts';
+import {
+  APPROVED_CURRENCY_SCALES,
+  isApprovedCurrency,
+  normalizeDigits,
+} from '@homeservicemarketplace/contracts';
 import { bidPriceError } from '../../../../lib/money/bid-price';
+import { useSupportedMarkets } from '../../../hooks/provider/useSupportedMarkets';
+import { countryName } from '../../../features/provider-onboarding-v2/copy/market-copy';
 
 interface BidFormSubmission {
   amountDecimal: string;
@@ -87,6 +94,12 @@ function BiddingModal({
   const [done, setDone] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
+  const quoteCurrency = request.currency;
+  const pricingAvailable =
+    isApprovedCurrency(quoteCurrency) &&
+    request.amountScale === APPROVED_CURRENCY_SCALES[quoteCurrency];
+  const currencyLabel = quoteCurrency ?? '—';
+
   const TIME_CHIPS = ['30 min', '1 hour', '1–2 hours', '2–4 hours', 'Half day', 'Full day'];
   const TIME_CHIPS_AR = ['30 دقيقة', 'ساعة', 'ساعة–ساعتين', '2–4 ساعات', 'نصف يوم', 'يوم كامل'];
 
@@ -96,20 +109,27 @@ function BiddingModal({
     priceLabel:
       pricingType === 'HOURLY'
         ? lang === 'ar'
-          ? 'سعرك للساعة (ريال سعودي)'
-          : 'Your hourly rate (SAR)'
+          ? `سعرك للساعة (${currencyLabel})`
+          : `Your hourly rate (${currencyLabel})`
         : lang === 'ar'
-          ? 'سعرك الإجمالي للعمل (ريال سعودي)'
-          : 'Your total price for the job (SAR)',
+          ? `سعرك الإجمالي للعمل (${currencyLabel})`
+          : `Your total price for the job (${currencyLabel})`,
     pricePlh: lang === 'ar' ? 'مثال: 150.50' : 'e.g. 150.50',
     basisLabel: lang === 'ar' ? 'نوع السعر' : 'Price type',
     fixed: lang === 'ar' ? 'سعر ثابت للعمل' : 'Fixed price',
     hourly: lang === 'ar' ? 'سعر بالساعة' : 'Hourly rate',
-    priceUnit: pricingType === 'HOURLY' ? (lang === 'ar' ? 'ر.س/ساعة' : 'SAR/hr') : 'SAR',
+    priceUnit:
+      pricingType === 'HOURLY'
+        ? `${currencyLabel}/${lang === 'ar' ? 'ساعة' : 'hr'}`
+        : currencyLabel,
     priceInvalid:
       lang === 'ar'
-        ? 'أدخل مبلغاً بين 0.01 و1,000,000 ريال، بخانتين عشريتين على الأكثر.'
-        : 'Enter an amount from 0.01 to 1,000,000 SAR, with at most 2 decimal places.',
+        ? `أدخل مبلغاً بين 0.01 و1,000,000 ${currencyLabel}، بخانتين عشريتين على الأكثر.`
+        : `Enter an amount from 0.01 to 1,000,000 ${currencyLabel}, with at most 2 decimal places.`,
+    pricingUnavailable:
+      lang === 'ar'
+        ? 'عملة التسعير لهذا الطلب غير متاحة. حدّث الطلبات أو أعد تحميل الصفحة قبل تقديم عرض.'
+        : 'Quote currency is unavailable for this request. Refresh the requests or reload the page before submitting an offer.',
     timeLabel: lang === 'ar' ? 'وقت التنفيذ' : 'Execution Time',
     noteLabel: lang === 'ar' ? 'ملاحظة للعميل' : 'Note to Client',
     notePlh: lang === 'ar' ? 'أخبر العميل عن خبرتك…' : 'Tell the client about your experience…',
@@ -123,12 +143,19 @@ function BiddingModal({
   };
 
   // Exact validation with the same rule the server applies — no float.
-  const priceError = price.trim() === '' ? null : bidPriceError(price);
+  const priceError = price.trim() === '' ? null : bidPriceError(price, quoteCurrency ?? '');
   const showPriceError = priceTouched && priceError !== null;
 
   const handleSubmit = async () => {
     setPriceTouched(true);
-    if (!price || !time || sending || bidPriceError(price) !== null) return;
+    if (
+      !pricingAvailable ||
+      !price ||
+      !time ||
+      sending ||
+      bidPriceError(price, quoteCurrency ?? '') !== null
+    )
+      return;
     setSending(true);
     setSubmitError(null);
     try {
@@ -218,7 +245,12 @@ function BiddingModal({
           </motion.div>
         ) : (
           <div className="px-5 pb-6 flex flex-col gap-4">
-            {/* K02 — price type, then the price in SAR. */}
+            {!pricingAvailable && (
+              <p role="alert" className="rounded-xl bg-amber-50 p-3 text-sm text-amber-950">
+                {L.pricingUnavailable}
+              </p>
+            )}
+            {/* Price type and currency are explicit before an offer is sent. */}
             <fieldset>
               <legend
                 className="text-slate-600 dark:text-slate-300 mb-2"
@@ -261,6 +293,7 @@ function BiddingModal({
               >
                 <input
                   id="bid-price-input"
+                  disabled={!pricingAvailable}
                   type="text"
                   inputMode="decimal"
                   autoComplete="off"
@@ -341,7 +374,7 @@ function BiddingModal({
             {/* Submit */}
             <button
               onClick={handleSubmit}
-              disabled={!price || !time || sending}
+              disabled={!pricingAvailable || !price || !time || sending}
               className={`w-full flex items-center justify-center gap-2 py-4 rounded-2xl transition-all active:scale-95 ${
                 !price || !time
                   ? 'bg-slate-200 dark:bg-slate-700 text-slate-400 cursor-not-allowed'
@@ -511,6 +544,12 @@ function MapAutoFit({
   center: [number, number];
 }) {
   const map = useMap();
+  useEffect(() => {
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => map.invalidateSize({ pan: false }));
+    observer.observe(map.getContainer());
+    return () => observer.disconnect();
+  }, [map]);
   // Stable stringified key so the effect doesn't refire on identity
   // changes when the underlying lat/lng list is unchanged.
   const key = points.map((p) => `${p[0]},${p[1]}`).join('|');
@@ -730,6 +769,7 @@ export function LiveJobsScreen() {
   const { lang } = useLang();
   const profileQuery = useProviderProfile();
   const approvedProfile = profileQuery.data?.profile;
+  const marketsQuery = useSupportedMarkets();
   const workAreaKey = JSON.stringify([
     approvedProfile?.id,
     approvedProfile?.serviceAreaRevision,
@@ -739,6 +779,9 @@ export function LiveJobsScreen() {
     approvedProfile?.serviceAreaLat,
     approvedProfile?.serviceAreaLng,
     approvedProfile?.serviceAreaRadiusKm,
+    approvedProfile?.serviceAreaCityId,
+    approvedProfile?.serviceAreaValidation,
+    approvedProfile?.serviceAreaCityCenter,
   ]);
   // Sprint 5.2 (canonical): live feed of OPEN_FOR_BIDS service
   // requests against /v1/provider/available-requests, polled every
@@ -834,8 +877,12 @@ export function LiveJobsScreen() {
     const unset = lang === 'ar' ? 'لم تُحدَّد منطقة الخدمة' : 'No service area set';
     const profile = profileQuery.data?.profile;
     if (!profile) return profileQuery.isPending ? '…' : unset;
+    if (profile.serviceAreaValidation === 'REVIEW_REQUIRED')
+      return lang === 'ar' ? 'منطقة العمل تحتاج مراجعة' : 'Work area needs review';
     const city = profile.serviceAreaCity?.trim();
-    const country = profile.serviceAreaCountry?.trim();
+    const country = profile.serviceAreaCountryCode
+      ? countryName(profile.serviceAreaCountryCode, lang)
+      : profile.serviceAreaCountry?.trim();
     if (city && country) return `${city}, ${country}`;
     if (city) return city;
     if (country) return country;
@@ -885,98 +932,72 @@ export function LiveJobsScreen() {
     [geolocatedReqs],
   );
 
-  // Use only the approved profile. Legacy profiles without a saved point
-  // may resolve their saved city within the selected country. A failed lookup
-  // stays explicit rather than moving the map to an unrelated fallback city.
-  const [mapResolution, setMapResolution] = useState<{
-    key: string;
-    center: [number, number] | null;
-    loading: boolean;
-  } | null>(null);
-  const [mapAttempt, setMapAttempt] = useState(0);
-  const profileLoaded = Boolean(approvedProfile);
-  const approvedLat = approvedProfile?.serviceAreaLat;
-  const approvedLng = approvedProfile?.serviceAreaLng;
-  const approvedCity = approvedProfile?.serviceAreaCity?.trim() ?? '';
-  const approvedCountry = approvedProfile?.serviceAreaCountry?.trim() ?? '';
-  const approvedCountryCode = approvedProfile?.serviceAreaCountryCode?.trim().toLowerCase() ?? '';
-  const dynamicCenter = mapResolution?.key === workAreaKey ? mapResolution.center : null;
+  // Coordinates are meaningful only with a verified country/city pair. The
+  // server's catalog centre is display metadata; it never becomes a saved pin.
+  const market = Array.isArray(marketsQuery.data?.markets)
+    ? marketsQuery.data.markets.find(
+        (item) => item.countryCode === approvedProfile?.serviceAreaCountryCode,
+      )
+    : undefined;
+  const bounds = market?.bounds;
+  const validPoint = (lat: unknown, lng: unknown): lat is number =>
+    typeof lat === 'number' &&
+    Number.isFinite(lat) &&
+    Math.abs(lat) < 85.06 &&
+    typeof lng === 'number' &&
+    Number.isFinite(lng) &&
+    Math.abs(lng) <= 180;
+  const lat = approvedProfile?.serviceAreaLat;
+  const lng = approvedProfile?.serviceAreaLng;
+  const hasSavedPoint = lat != null || lng != null;
+  const savedPointValid =
+    validPoint(lat, lng) &&
+    bounds &&
+    lat >= bounds.south &&
+    lat <= bounds.north &&
+    lng! >= bounds.west &&
+    lng! <= bounds.east;
+  const cityCenter = approvedProfile?.serviceAreaCityCenter;
+  const areaVerified = approvedProfile?.serviceAreaValidation === 'VERIFIED';
+  const dynamicCenter: [number, number] | null = !areaVerified
+    ? null
+    : hasSavedPoint
+      ? savedPointValid
+        ? [lat!, lng!]
+        : null
+      : cityCenter && validPoint(cityCenter.lat, cityCenter.lng)
+        ? [cityCenter.lat, cityCenter.lng]
+        : null;
   const mapLoading =
-    profileQuery.isPending ||
-    (profileLoaded && (mapResolution?.key !== workAreaKey || mapResolution.loading));
-
-  useEffect(() => {
-    if (!profileLoaded) return;
-    const finish = (center: [number, number] | null) => {
-      setMapResolution({ key: workAreaKey, center, loading: false });
-    };
-    if (
-      typeof approvedLat === 'number' &&
-      Number.isFinite(approvedLat) &&
-      typeof approvedLng === 'number' &&
-      Number.isFinite(approvedLng) &&
-      Math.abs(approvedLat) <= 90 &&
-      Math.abs(approvedLng) <= 180
-    ) {
-      finish([approvedLat, approvedLng]);
-      return;
-    }
-    if (!approvedCity || (!approvedCountry && !approvedCountryCode)) {
-      finish(null);
-      return;
-    }
-
-    const controller = new AbortController();
-    let cancelled = false;
-    const timeout = setTimeout(() => controller.abort(), 8_000);
-    setMapResolution({ key: workAreaKey, center: null, loading: true });
-    void (async () => {
-      try {
-        const query = new URLSearchParams({
-          format: 'json',
-          limit: '1',
-          q: [approvedCity, approvedCountry].filter(Boolean).join(', '),
-        });
-        if (/^[a-z]{2}$/.test(approvedCountryCode)) query.set('countrycodes', approvedCountryCode);
-        const response = await fetch(`https://nominatim.openstreetmap.org/search?${query}`, {
-          signal: controller.signal,
-          headers: { 'Accept-Language': 'ar,en' },
-        });
-        if (!response.ok) throw new Error('Work-area lookup failed');
-        const body = (await response.json()) as Array<{ lat?: unknown; lon?: unknown }>;
-        if (cancelled) return;
-        const top = Array.isArray(body) ? body[0] : null;
-        const lat = typeof top?.lat === 'string' && top.lat.trim() ? Number(top.lat) : NaN;
-        const lng = typeof top?.lon === 'string' && top.lon.trim() ? Number(top.lon) : NaN;
-        finish(
-          Number.isFinite(lat) &&
-            Number.isFinite(lng) &&
-            Math.abs(lat) <= 90 &&
-            Math.abs(lng) <= 180
-            ? [lat, lng]
-            : null,
-        );
-      } catch {
-        if (!cancelled) finish(null);
-      } finally {
-        clearTimeout(timeout);
-      }
-    })();
-    return () => {
-      cancelled = true;
-      clearTimeout(timeout);
-      controller.abort();
-    };
-  }, [
-    profileLoaded,
-    workAreaKey,
-    approvedLat,
-    approvedLng,
-    approvedCity,
-    approvedCountry,
-    approvedCountryCode,
-    mapAttempt,
-  ]);
+    profileQuery.isPending || (areaVerified && hasSavedPoint && marketsQuery.isPending);
+  const mapNeedsReview =
+    approvedProfile?.serviceAreaValidation === 'REVIEW_REQUIRED' ||
+    (areaVerified && hasSavedPoint && Boolean(bounds) && !savedPointValid);
+  const [tileAttempt, setTileAttempt] = useState(0);
+  const [tileStatus, setTileStatus] = useState<{ key: string; loaded: boolean; failed: boolean }>({
+    key: '',
+    loaded: false,
+    failed: false,
+  });
+  const tileKey = workAreaKey + ':' + tileAttempt;
+  const tileFailed = tileStatus.key === tileKey && tileStatus.failed && !tileStatus.loaded;
+  const tileEvents = useMemo(
+    () => ({
+      tileload: () =>
+        setTileStatus((previous) => ({
+          key: tileKey,
+          loaded: true,
+          failed: previous.key === tileKey && previous.failed,
+        })),
+      tileerror: () =>
+        setTileStatus((previous) => ({
+          key: tileKey,
+          loaded: previous.key === tileKey && previous.loaded,
+          failed: true,
+        })),
+    }),
+    [tileKey],
+  );
 
   const L = {
     title: lang === 'ar' ? 'الوظائف النشطة' : 'Live Jobs',
@@ -1002,6 +1023,15 @@ export function LiveJobsScreen() {
     showing: (n: number) =>
       lang === 'ar' ? `عدد الطلبات المحمّلة: ${n}` : `Showing ${n} loaded requests`,
     loading: lang === 'ar' ? 'جارٍ التحميل…' : 'Loading nearby jobs…',
+    locationReview:
+      lang === 'ar'
+        ? 'دولة العمل أو المدينة أو النقطة المحفوظة تحتاج مراجعة. اطلب تصحيح منطقة العمل لتظهر الخريطة الصحيحة.'
+        : 'Your saved work country, city or point needs review. Request a work area correction to show the right map.',
+    reviewArea: lang === 'ar' ? 'مراجعة منطقة العمل' : 'Review work area',
+    tilesUnavailable:
+      lang === 'ar'
+        ? 'تعذر تحميل صور الخريطة. ما زالت قائمة الطلبات متاحة.'
+        : 'Map imagery could not be loaded. The request list is still available.',
     locationUnavailable:
       lang === 'ar'
         ? 'تعذّر عرض موقع منطقة عملك على الخريطة. يمكنك عرض الطلبات من الزر أدناه.'
@@ -1034,14 +1064,20 @@ export function LiveJobsScreen() {
   // caller's My Bids screen reflects the existing bid without
   // forcing a manual refetch.
   const handleBidSubmit = async (input: BidFormSubmission) => {
-    if (!biddingReq) return;
+    if (
+      !biddingReq ||
+      !isApprovedCurrency(biddingReq.currency) ||
+      biddingReq.amountScale !== APPROVED_CURRENCY_SCALES[biddingReq.currency]
+    ) {
+      throw new Error('The request quote currency is unavailable');
+    }
     try {
       // K02 — the decimal exactly as typed plus the currency the form showed;
       // the server converts it once and owns the stored unit.
       await submitBidMutation.mutateAsync({
         requestId: biddingReq.id,
         amountDecimal: input.amountDecimal,
-        currency: LAUNCH_CURRENCY,
+        currency: biddingReq.currency,
         pricingType: input.pricingType,
         note: input.note ? input.note : null,
         responseTimeMinutes: input.responseTimeMinutes,
@@ -1092,16 +1128,24 @@ export function LiveJobsScreen() {
               className="text-slate-600 dark:text-slate-300"
               style={{ fontSize: '13px', fontWeight: 600 }}
             >
-              {mapLoading ? L.loading : L.locationUnavailable}
+              {mapLoading ? L.loading : mapNeedsReview ? L.locationReview : L.locationUnavailable}
             </span>
-            {!mapLoading && approvedCity && (
+            {!mapLoading && (
               <button
                 type="button"
                 className="min-h-11 rounded-xl border border-slate-300 px-4 text-sm dark:text-white"
-                onClick={() => setMapAttempt((attempt) => attempt + 1)}
+                onClick={() => void Promise.all([profileQuery.refetch(), marketsQuery.refetch()])}
               >
                 {L.retry}
               </button>
+            )}
+            {!mapLoading && (
+              <Link
+                className="min-h-11 rounded-xl px-4 py-3 font-semibold text-blue-700 underline dark:text-blue-300"
+                to="/provider/profile/work-area"
+              >
+                {L.reviewArea}
+              </Link>
             )}
           </div>
         ) : (
@@ -1114,7 +1158,12 @@ export function LiveJobsScreen() {
             style={{ position: 'absolute', inset: 0, zIndex: 0 }}
             aria-label={lang === 'ar' ? 'خريطة الوظائف الحية' : 'Live jobs map'}
           >
-            <TileLayer attribution={OSM_ATTRIBUTION} url={OSM_TILE_URL} />
+            <TileLayer
+              key={tileKey}
+              attribution={OSM_ATTRIBUTION}
+              url={OSM_TILE_URL}
+              eventHandlers={tileEvents}
+            />
             <MapAutoFit points={markerPoints} center={dynamicCenter} />
             {geolocatedReqs.map((req) => (
               <JobMarker
@@ -1132,6 +1181,22 @@ export function LiveJobsScreen() {
               />
             ))}
           </MapContainer>
+        )}
+
+        {tileFailed && (
+          <div
+            role="status"
+            className="absolute bottom-28 start-4 end-4 z-[900] rounded-xl bg-white/95 p-3 text-center text-sm text-slate-800 shadow dark:bg-slate-800/95 dark:text-white"
+          >
+            <p>{L.tilesUnavailable}</p>
+            <button
+              type="button"
+              className="mt-2 min-h-11 rounded-xl border px-4 font-semibold"
+              onClick={() => setTileAttempt((attempt) => attempt + 1)}
+            >
+              {L.retry}
+            </button>
+          </div>
         )}
 
         {/* Top status bar */}

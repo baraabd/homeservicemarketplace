@@ -5,6 +5,10 @@ import MockAdapter from 'axios-mock-adapter';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 import { api } from '../../../../lib/api';
+import {
+  mockWorkAreaCities,
+  WORK_AREA_MARKETS_FIXTURE,
+} from '../../../../test-support/work-area-fixtures';
 import { providerQueryKeys } from '../../../../lib/provider/query-keys';
 import { LanguageProvider } from '../../../i18n/LanguageContext';
 import { OnboardingTaskScreen } from '../components/OnboardingTaskScreen';
@@ -80,7 +84,7 @@ const DRAFT = (version = 3) => ({
     yearsOfExperience: null,
     specialties: [],
     serviceCategoryIds: [],
-    serviceAreaCountryCode: null,
+    serviceAreaCountryCode: 'SY',
     radiusPolicy: { suggestedKm: 25, minKm: 1, maxKm: 100, basedOn: 'CAR' },
     serviceAreaExpansion: {
       show: false,
@@ -122,6 +126,12 @@ let mock: MockAdapter;
 
 beforeEach(() => {
   mock = new MockAdapter(api);
+  mockWorkAreaCities(mock);
+  mock.onGet('/v1/me/provider/onboarding/markets').reply(200, {
+    markets: WORK_AREA_MARKETS_FIXTURE,
+    selectedCountryCode: 'SY',
+    locationSuggestionAvailable: false,
+  });
   mock.onGet(HUB_URL).reply(200, HUB);
   mock.onGet(/\/onboarding\/draft$/).reply(200, DRAFT());
   mock.onGet(/\/onboarding\/review/).reply(200, { sections: [], blockers: [], canSubmit: false });
@@ -208,7 +218,8 @@ const TASKS = [
       // left to protect is the city — and it is the one with half-typed state,
       // which is exactly what the exit contract exists for.
       const city = await screen.findByTestId('service-area-city');
-      fireEvent.change(city, { target: { value: 'Aleppo, Al-Furqan' } });
+      await waitFor(() => expect(city).toBeEnabled());
+      fireEvent.change(city, { target: { value: 'sy-aleppo' } });
     },
   },
   {

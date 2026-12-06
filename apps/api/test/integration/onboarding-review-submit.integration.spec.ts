@@ -94,8 +94,10 @@ d('Onboarding review and submission (real Postgres)', () => {
         headline: 'Certified electrician',
         bio: 'A sufficiently long biography for the onboarding policy to consider this profile complete and useful.',
         phoneNumber: '+963900000444',
-        serviceAreaCity: 'ReviewTestCity',
-        serviceAreaCountry: 'SY',
+        serviceAreaCity: 'Aleppo',
+        serviceAreaCityId: 'geonames-170063',
+        serviceAreaCountryCode: 'SY',
+        serviceAreaCountry: 'Syria',
         serviceAreaRadiusKm: 20,
         // The policy asks for these too; a fixture that satisfies most of it
         // makes every 'complete' assertion below pass for the wrong reason.
@@ -442,53 +444,61 @@ d('Onboarding review and submission (real Postgres)', () => {
     // Writing a country the registry does not contain reaches the same state
     // by the same code path — the service asks "is this an enabled market?"
     // and the answer is no, whether it never was or no longer is.
-    it('refuses a complete application standing in a market we do not serve', async () => {
-      await makeComplete({ serviceAreaCountryCode: 'FR' });
-      await acceptCurrentTerms();
+    it.each([
+      { serviceAreaCountryCode: 'FR' },
+      { serviceAreaCountryCode: null, serviceAreaCountry: 'France' },
+    ])(
+      'refuses a complete application standing in a market we do not serve: %j',
+      async (country) => {
+        await makeComplete(country);
+        await acceptCurrentTerms();
 
-      const review = await getReview();
-      expect(review.status).toBe(200);
-      expect(review.body.canSubmit).toBe(false);
-      expect(review.body.blockedReason).toMatchObject({
-        field: 'serviceAreaCountry',
-        code: 'OUT_OF_RANGE',
-        step: 'LOCATION',
-        taskId: 'WORK_AREA',
-      });
-      const hub = await getHub();
-      expect(hub.status).toBe(200);
-      expect(hub.body.tasks).toEqual(
-        expect.arrayContaining([expect.objectContaining({ id: 'WORK_AREA', status: 'AVAILABLE' })]),
-      );
-      const draftView = await request(http).get('/v1/me/provider/onboarding/draft');
-      expect(draftView.status).toBe(200);
-      expect(draftView.body.complete).toBe(false);
-      expect(draftView.body.missing).toContainEqual({
-        field: 'serviceAreaCountry',
-        code: 'OUT_OF_RANGE',
-      });
+        const review = await getReview();
+        expect(review.status).toBe(200);
+        expect(review.body.canSubmit).toBe(false);
+        expect(review.body.blockedReason).toMatchObject({
+          field: 'serviceAreaCountry',
+          code: 'OUT_OF_RANGE',
+          step: 'LOCATION',
+          taskId: 'WORK_AREA',
+        });
+        const hub = await getHub();
+        expect(hub.status).toBe(200);
+        expect(hub.body.tasks).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({ id: 'WORK_AREA', status: 'AVAILABLE' }),
+          ]),
+        );
+        const draftView = await request(http).get('/v1/me/provider/onboarding/draft');
+        expect(draftView.status).toBe(200);
+        expect(draftView.body.complete).toBe(false);
+        expect(draftView.body.missing).toContainEqual({
+          field: 'serviceAreaCountry',
+          code: 'OUT_OF_RANGE',
+        });
 
-      const draft = await prisma.providerOnboardingDraft.findUnique({
-        where: { providerProfileId: PP },
-      });
-      const res = await postSubmit({ version: draft?.version ?? 1 });
+        const draft = await prisma.providerOnboardingDraft.findUnique({
+          where: { providerProfileId: PP },
+        });
+        const res = await postSubmit({ version: draft?.version ?? 1 });
 
-      expect(res.status).toBe(422);
-      expect(res.body?.error?.details?.reason).toBe('MARKET_NOT_SUPPORTED');
-      // Routed to the step that fixes it, using the same machinery the
-      // completeness refusal uses.
-      expect(res.body?.error?.details?.missing).toEqual([
-        { field: 'serviceAreaCountryCode', code: 'MARKET_NOT_SUPPORTED' },
-      ]);
+        expect(res.status).toBe(422);
+        expect(res.body?.error?.details?.reason).toBe('MARKET_NOT_SUPPORTED');
+        // Routed to the step that fixes it, using the same machinery the
+        // completeness refusal uses.
+        expect(res.body?.error?.details?.missing).toEqual([
+          { field: 'serviceAreaCountryCode', code: 'MARKET_NOT_SUPPORTED' },
+        ]);
 
-      // And nothing was claimed: no submission row, and the application is
-      // still editable rather than stranded in SUBMITTED.
-      expect(
-        await prisma.providerOnboardingSubmission.count({ where: { providerProfileId: PP } }),
-      ).toBe(0);
-      const after = await prisma.providerProfile.findUnique({ where: { id: PP } });
-      expect(after?.onboardingState).toBe('DRAFT');
-    });
+        // And nothing was claimed: no submission row, and the application is
+        // still editable rather than stranded in SUBMITTED.
+        expect(
+          await prisma.providerOnboardingSubmission.count({ where: { providerProfileId: PP } }),
+        ).toBe(0);
+        const after = await prisma.providerProfile.findUnique({ where: { id: PP } });
+        expect(after?.onboardingState).toBe('DRAFT');
+      },
+    );
 
     it('accepts the same application once it names an ENABLED market', async () => {
       // The control. Without it the refusal above could be caused by anything
@@ -505,6 +515,46 @@ d('Onboarding review and submission (real Postgres)', () => {
 
       expect(res.status).toBe(200);
     });
+
+    it.each([
+      { serviceAreaCity: 'Unknown legacy city', serviceAreaCityId: null },
+      { serviceAreaCity: 'Riyadh', serviceAreaCityId: 'geonames-108410' },
+    ])(
+      'routes a legacy invalid city to LOCATION before submission and preserves its data: %j',
+      async (invalidCity) => {
+        await makeComplete(invalidCity);
+        await acceptCurrentTerms();
+        const before = await prisma.providerProfile.findUniqueOrThrow({ where: { id: PP } });
+        const review = await getReview();
+        expect(review.status).toBe(200);
+        expect(review.body.canSubmit).toBe(false);
+        expect(review.body.blockedReason).toMatchObject({
+          field: 'serviceAreaCity',
+          code: 'REQUIRED',
+          step: 'LOCATION',
+          taskId: 'WORK_AREA',
+        });
+        const hub = await getHub();
+        expect(hub.status).toBe(200);
+        expect(hub.body.tasks).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({ id: 'WORK_AREA', status: 'AVAILABLE' }),
+          ]),
+        );
+        const refused = await postSubmit({ version: review.body.draftVersion });
+        expect(refused.status).toBe(422);
+        expect(refused.body.error.details).toMatchObject({
+          reason: 'CITY_SELECTION_REQUIRED',
+          missing: [{ field: 'serviceAreaCity', code: 'REQUIRED' }],
+        });
+        expect(await prisma.providerProfile.findUniqueOrThrow({ where: { id: PP } })).toEqual(
+          before,
+        );
+        expect(
+          await prisma.providerOnboardingSubmission.count({ where: { providerProfileId: PP } }),
+        ).toBe(0);
+      },
+    );
   });
 
   describe('terms consent is versioned', () => {

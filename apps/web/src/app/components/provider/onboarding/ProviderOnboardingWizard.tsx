@@ -32,6 +32,10 @@ import type {
 
 import { useLang } from '../../../i18n/LanguageContext';
 import { useVerifiedLoginPhone } from '../../../hooks/provider/useVerifiedLoginPhone';
+import { useSupportedMarkets } from '../../../hooks/provider/useSupportedMarkets';
+import { findWorkAreaCity, useWorkAreaCities } from '../../../hooks/provider/useWorkAreaCities';
+import { WorkAreaCityField } from '../../../features/provider-work-area/WorkAreaCityField';
+import { countryName } from '../../../features/provider-onboarding-v2/copy/market-copy';
 import { useEquipmentCatalog, useServiceCategories } from '../../../../lib/use-service-categories';
 import {
   useOnboardingDraft,
@@ -708,7 +712,17 @@ function LocationStep({ view, save, errorFor }: StepProps) {
   const { lang } = useLang();
   const copy = UI[lang];
   const [city, setCity] = useLocalField(view.data.serviceAreaCity ?? '');
-  const [country, setCountry] = useLocalField(view.data.serviceAreaCountry ?? '');
+  const [countryCode, setCountryCode] = useLocalField(view.data.serviceAreaCountryCode ?? '');
+  const [cityId, setCityId] = useLocalField(view.data.serviceAreaCityId ?? '');
+  const markets = useSupportedMarkets();
+  const countryChoices = Array.isArray(markets.data?.markets) ? markets.data.markets : [];
+  const cityQuery = useWorkAreaCities(countryCode || null);
+  const cities = Array.isArray(cityQuery.data?.cities) ? cityQuery.data.cities : [];
+  const selectedCity = findWorkAreaCity(cities, cityId, city);
+  const citiesUnavailable =
+    cityQuery.isError ||
+    (cityQuery.isSuccess &&
+      (!cityQuery.data.catalogAvailable || !Array.isArray(cityQuery.data.cities)));
   const [radius, setRadius] = useLocalField(
     view.data.serviceAreaRadiusKm === null ? '' : String(view.data.serviceAreaRadiusKm),
   );
@@ -742,30 +756,82 @@ function LocationStep({ view, save, errorFor }: StepProps) {
 
   return (
     <>
-      <TextField
-        id="service-city"
-        label={copy.city}
-        required
-        value={city}
-        error={errorFor('serviceAreaCity')}
-        maxLength={80}
-        onChange={(next) => {
-          setCity(next);
-          save({ serviceAreaCity: next });
-        }}
-      />
-      <TextField
-        id="service-country"
-        label={copy.country}
-        required
-        value={country}
-        error={errorFor('serviceAreaCountry')}
-        maxLength={80}
-        onChange={(next) => {
-          setCountry(next);
-          save({ serviceAreaCountry: next });
-        }}
-      />
+      <div className="mb-4 grid gap-2">
+        <label htmlFor="service-country" className="text-sm font-semibold">
+          {copy.country}
+        </label>
+        <select
+          id="service-country"
+          required
+          value={countryCode}
+          disabled={markets.isFetching || markets.isError}
+          className="min-h-12 rounded-xl border border-slate-300 bg-white px-3 text-slate-900 dark:border-slate-600 dark:bg-slate-800 dark:text-white"
+          onChange={(event) => {
+            const code = event.target.value;
+            if (!countryChoices.some((market) => market.countryCode === code)) return;
+            setCountryCode(code);
+            setCity('');
+            setCityId('');
+            save({
+              serviceAreaCountryCode: code,
+              serviceAreaCity: null,
+              serviceAreaCityId: null,
+              serviceAreaLat: null,
+              serviceAreaLng: null,
+            });
+          }}
+        >
+          <option value="" disabled>
+            {lang === 'ar' ? 'اختر الدولة' : 'Choose a country'}
+          </option>
+          {countryChoices.map((market) => (
+            <option key={market.countryCode} value={market.countryCode}>
+              {countryName(market.countryCode, lang)}
+            </option>
+          ))}
+        </select>
+        {markets.isError && (
+          <p role="alert">
+            {lang === 'ar'
+              ? 'تعذر تحميل الدول المتاحة.'
+              : 'Available countries could not be loaded.'}{' '}
+            <button
+              type="button"
+              className="min-h-11 underline"
+              onClick={() => void markets.refetch()}
+            >
+              {lang === 'ar' ? 'إعادة المحاولة' : 'Try again'}
+            </button>
+          </p>
+        )}
+        {errorFor('serviceAreaCountry') && <p role="alert">{errorFor('serviceAreaCountry')}</p>}
+      </div>
+      <div className="mb-4">
+        <WorkAreaCityField
+          lang={lang}
+          label={copy.city}
+          countryCode={countryCode || null}
+          cities={cities}
+          selectedId={selectedCity?.id ?? null}
+          savedName={city}
+          loading={cityQuery.isFetching}
+          unavailable={citiesUnavailable}
+          disabled={false}
+          className="min-h-12 rounded-xl border border-slate-300 bg-white px-3 text-slate-900 dark:border-slate-600 dark:bg-slate-800 dark:text-white"
+          onRetry={() => void cityQuery.refetch()}
+          onChange={(next) => {
+            setCity(next?.nameEn ?? '');
+            setCityId(next?.id ?? '');
+            save({
+              serviceAreaCityId: next?.id ?? null,
+              serviceAreaCity: next?.nameEn ?? null,
+              serviceAreaLat: null,
+              serviceAreaLng: null,
+            });
+          }}
+        />
+        {errorFor('serviceAreaCity') && <p role="alert">{errorFor('serviceAreaCity')}</p>}
+      </div>
       <TextField
         id="service-radius"
         label={copy.radius}

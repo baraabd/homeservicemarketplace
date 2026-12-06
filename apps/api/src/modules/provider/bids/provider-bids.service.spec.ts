@@ -16,6 +16,7 @@ import type { ServiceRequestEventRepository } from '../../../infrastructure/pers
 import type { TransactionRunner } from '../../../infrastructure/prisma/transaction.runner';
 import type { NotificationsService } from '../../notifications/notifications.service';
 import { ProviderBidsService } from './provider-bids.service';
+import { riyadhCity } from '../../../../test/support/provider-city-fixture';
 
 function makeTx(): TransactionRunner {
   return {
@@ -123,6 +124,7 @@ function makeMocks(
   const profileWithCategories = profile
     ? ({
         ...profile,
+        operatingCity: riyadhCity(),
         serviceCategories: [
           {
             providerProfileId: profile.id,
@@ -139,6 +141,7 @@ function makeMocks(
   const visibleRequest = over.visibleRequest === undefined ? defaultVisible : over.visibleRequest;
   return {
     providers: {
+      lockByUserId: jest.fn().mockResolvedValue(undefined),
       findByUserId: jest.fn().mockResolvedValue(profile),
       findByUserIdWithCategories: jest.fn().mockResolvedValue(profileWithCategories),
     } as unknown as ProviderProfileRepository,

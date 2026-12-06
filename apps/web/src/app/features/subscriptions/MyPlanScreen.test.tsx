@@ -1,6 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import {
+  focusManager,
+  onlineManager,
+  QueryClient,
+  QueryClientProvider,
+} from '@tanstack/react-query';
 import { MemoryRouter, useLocation } from 'react-router';
 import MockAdapter from 'axios-mock-adapter';
 import type {
@@ -112,6 +117,7 @@ beforeEach(() => {
   onlineManager.setOnline(true);
   localStorage.setItem('hsm.lang', 'en');
   mock = new MockAdapter(api);
+  mock.onGet('/v1/money/access').reply(200, { canReadSelf: true, canPurchaseSelf: true });
   mock.onGet(MY_PLAN).reply(200, view());
   mock.onGet(PURCHASES).reply(200, { items: [purchase('subscription-1')], nextCursor: null });
   mock.onGet(CATALOG).reply(200, { contractVersion: 'hsm.money.v1', items: [], nextCursor: null });
@@ -123,6 +129,8 @@ afterEach(() => {
   mock.restore();
   onlineManager.setOnline(true);
   vi.restoreAllMocks();
+  vi.useRealTimers();
+  focusManager.setFocused(undefined);
 });
 
 function LocationProbe() {
@@ -146,6 +154,59 @@ async function refresh() {
 }
 
 describe('server-authoritative My Plan', () => {
+  it('does not request billing data before fresh access approval and recovers when access is granted', async () => {
+    mock.onGet('/v1/money/access').reply(200, { canReadSelf: false, canPurchaseSelf: false });
+    render(tree());
+    await screen.findByText(SUBSCRIPTION_COPY.en.denied);
+    expect(mock.history.get.map((request) => request.url)).toEqual(['/v1/money/access']);
+    mock.onGet('/v1/money/access').reply(200, { canReadSelf: true, canPurchaseSelf: false });
+    await refresh();
+    await screen.findByTestId('my-plan-status');
+    expect(mock.history.get.some((request) => request.url === MY_PLAN)).toBe(true);
+  });
+
+  it('keeps an unavailable access check explicit without calling protected billing routes', async () => {
+    mock.onGet('/v1/money/access').reply(404, {});
+    render(tree());
+    await screen.findByText(SUBSCRIPTION_COPY.en.accessFailed);
+    await act(async () => {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+      onlineManager.setOnline(false);
+      onlineManager.setOnline(true);
+    });
+    expect(mock.history.get.map((request) => request.url)).toEqual(['/v1/money/access']);
+  });
+
+  it('hides loaded details immediately when a refreshed access decision revokes reading', async () => {
+    render(tree());
+    await screen.findByTestId('my-plan-status');
+    const reads = mock.history.get.filter((request) => request.url === MY_PLAN).length;
+    mock.onGet('/v1/money/access').reply(200, { canReadSelf: false, canPurchaseSelf: false });
+    await refresh();
+    await screen.findByText(SUBSCRIPTION_COPY.en.denied);
+    expect(screen.queryByTestId('my-plan-status')).toBeNull();
+    expect(mock.history.get.filter((request) => request.url === MY_PLAN)).toHaveLength(reads);
+  });
+
+  it('does not poll a denied plan even while the access decision is being refreshed', async () => {
+    vi.useFakeTimers();
+    mock.onGet(MY_PLAN).reply(403, {});
+    render(tree());
+    // Access resolves first; only the next render may start the private reads.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(100);
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(100);
+    });
+    expect(screen.getByText(SUBSCRIPTION_COPY.en.denied)).toBeInTheDocument();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(90_100);
+    });
+    expect(mock.history.get.filter((request) => request.url === MY_PLAN)).toHaveLength(1);
+  });
+
   it.each(Object.keys(SUBSCRIPTION_COPY.en.states) as MoneyMyPlanWireV1['status'][])(
     'renders %s exactly as returned by the server without inferring expiry from the browser clock',
     async (status) => {

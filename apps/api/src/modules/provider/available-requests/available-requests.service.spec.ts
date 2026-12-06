@@ -36,7 +36,10 @@ function makeProfile(
     id: 'pp-provider-1',
     userId: 'user-provider-1',
     serviceAreaCity: 'Riyadh',
+    serviceAreaCountry: 'Saudi Arabia',
+    serviceAreaCountryCode: 'SA',
     serviceAreaCityKey: null,
+    serviceAreaCityId: null,
     serviceAreaLat: null,
     serviceAreaLng: null,
     serviceAreaRadiusKm: 25,
@@ -289,6 +292,21 @@ describe('AvailableRequestsService.list', () => {
     expect(m.requests.listAvailableForProvider).not.toHaveBeenCalled();
   });
 
+  it('an unknown operating country stays empty even with a city, point and near override', async () => {
+    const profile = makeProfile([makeCategory()], {
+      serviceAreaCountryCode: null,
+      serviceAreaCountry: null,
+      serviceAreaLat: 24.7,
+      serviceAreaLng: 46.7,
+    });
+    const m = makeMocks({ profile });
+    expect(await makeService(m).list('user-provider-1', { near: 'Riyadh' })).toEqual({
+      items: [],
+      nextCursor: null,
+    });
+    expect(m.requests.listAvailableForProvider).not.toHaveBeenCalled();
+  });
+
   // Sprint 6 — the repository now takes a ServiceArea, not a bare city
   // string. The normalisation contract is unchanged and still asserted; only
   // the field it arrives in has moved.
@@ -310,7 +328,7 @@ describe('AvailableRequestsService.list', () => {
     await makeService(m).list('user-provider-1', { near: 'Mecca' });
     expect(m.requests.listAvailableForProvider).toHaveBeenCalledWith(
       expect.objectContaining({
-        serviceArea: expect.objectContaining({ cityKey: 'mecca' }),
+        serviceArea: expect.objectContaining({ cityKey: 'mecca', countryCode: 'SA' }),
       }),
     );
   });
@@ -337,6 +355,9 @@ describe('AvailableRequestsService.list', () => {
   it('passes the provider service-area centre and radius to the repository', async () => {
     const cat = makeCategory();
     const profile = makeProfile([cat], {
+      serviceAreaCountryCode: 'SY',
+      serviceAreaCountry: 'Syria',
+      serviceAreaCity: 'Aleppo',
       serviceAreaLat: 36.2021,
       serviceAreaLng: 37.1343,
       serviceAreaRadiusKm: 25,
@@ -349,18 +370,20 @@ describe('AvailableRequestsService.list', () => {
           lat: 36.2021,
           lng: 37.1343,
           radiusKm: 25,
+          countryCode: 'SY',
         }),
       }),
     );
   });
 
-  // A provider who dropped a map pin but never typed a city name is fully
-  // onboarded for matching. Under the pre-Sprint-6 city-only check they got
-  // an empty feed forever with no indication why.
+  // The geographic predicate can use a point and explicit country without a
+  // city key. Route guards independently enforce onboarding/capability rules.
   it('serves a feed to a provider with coordinates but no city', async () => {
     const cat = makeCategory();
     const profile = makeProfile([cat], {
       serviceAreaCity: null,
+      serviceAreaCountryCode: 'SY',
+      serviceAreaCountry: 'Syria',
       serviceAreaLat: 36.2021,
       serviceAreaLng: 37.1343,
       serviceAreaRadiusKm: 25,

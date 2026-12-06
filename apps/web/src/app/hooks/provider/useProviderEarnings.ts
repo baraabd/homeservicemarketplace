@@ -103,10 +103,15 @@ export function flattenEarningsPages(
   return items;
 }
 
-export function useProviderEarningsChart(range: EarningsChartRange = '30d') {
+export function useProviderEarningsChart(
+  range: EarningsChartRange = '30d',
+  currency?: string,
+  enabled = true,
+) {
   return useQuery({
-    queryKey: providerQueryKeys.wallet.chart(range),
-    queryFn: () => getProviderEarningsChart(range),
+    queryKey: providerQueryKeys.wallet.chart(range, currency),
+    queryFn: ({ signal }) => getProviderEarningsChart(range, currency, signal),
+    enabled,
     refetchInterval: REFETCH_MS,
     refetchOnWindowFocus: true,
     staleTime: STALE_MS,

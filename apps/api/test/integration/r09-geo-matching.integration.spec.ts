@@ -372,6 +372,9 @@ d('R09 — geographic matching is one rule on every path (real Postgres)', () =>
           status: 'ACTIVE',
           serviceAreaCity: p.city,
           serviceAreaCityKey: p.city.toLowerCase(),
+          serviceAreaCityId: p.city === 'Damascus' ? 'geonames-170654' : 'geonames-170063',
+          serviceAreaCountryCode: 'SY',
+          serviceAreaCountry: 'Syria',
           serviceAreaLat: p.lat,
           serviceAreaLng: p.lng,
           serviceAreaRadiusKm: p.radiusKm,
@@ -552,7 +555,7 @@ d('R09 — geographic matching is one rule on every path (real Postgres)', () =>
             .submit(p.user, {
               requestId,
               amountDecimal: '100.00',
-              currency: 'SAR',
+              currency: 'SYP',
               pricingType: 'FIXED',
             })
             .then(

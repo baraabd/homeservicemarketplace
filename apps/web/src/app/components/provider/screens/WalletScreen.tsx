@@ -11,6 +11,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { useLang } from '../../../i18n/LanguageContext';
+import { useMoneyAccess } from '../../../hooks/provider/useMoneyAccess';
+import { useProviderProfile } from '../../../hooks/provider/useProviderProfile';
 import {
   useProviderEarningsChart,
   useProviderEarningsSummary,
@@ -18,7 +20,6 @@ import {
   useProviderEarningsTransactionPages,
 } from '../../../hooks/provider/useProviderEarnings';
 import {
-  LAUNCH_CURRENCY,
   minorToDecimal,
   type CurrencyBookedValue,
   type EarningsChartRange,
@@ -41,6 +42,10 @@ const WEEKDAY_LABELS_AR = ['أحد', 'إثن', 'ثلا', 'أرب', 'خمي', 'ج
 
 export function WalletScreen() {
   const { lang } = useLang();
+  const moneyAccess = useMoneyAccess();
+  const profileQuery = useProviderProfile();
+  const pricing = profileQuery.data?.profile?.pricing;
+  const approvedPricing = pricing?.status === 'AVAILABLE' ? pricing : null;
 
   // Sprint 5.6 (refined): canonical /v1/provider/earnings/* read model.
   // Withdrawals are intentionally out of scope; the CTA stays disabled
@@ -49,7 +54,22 @@ export function WalletScreen() {
   const txQuery = useProviderEarningsTransactionPages();
   const historyError = txQuery.isError || txQuery.paginationError;
   const [chartRange, setChartRange] = useState<EarningsChartRange>('30d');
-  const chartQuery = useProviderEarningsChart(chartRange);
+  const [chosenCurrency, setChosenCurrency] = useState<string | null>(null);
+  const currencies = [
+    ...new Set([
+      ...(approvedPricing ? [approvedPricing.currency] : []),
+      ...(summaryQuery.data?.byCurrency.map((row) => row.currency) ?? []),
+    ]),
+  ];
+  const selectedChartCurrency =
+    chosenCurrency && currencies.includes(chosenCurrency)
+      ? chosenCurrency
+      : (approvedPricing?.currency ?? currencies[0]);
+  const chartQuery = useProviderEarningsChart(
+    chartRange,
+    selectedChartCurrency,
+    Boolean(selectedChartCurrency),
+  );
 
   const summary = summaryQuery.data;
   const transactions = useMemo(() => flattenEarningsPages(txQuery.data?.pages), [txQuery.data]);
@@ -71,19 +91,22 @@ export function WalletScreen() {
   const moneyLang = lang === 'ar' ? 'ar' : 'en';
 
   // K02 — one figure per currency, never a sum across currencies. The
-  // launch currency leads; any other currency is listed beneath it in its
-  // own unit. With no verified booking yet, the headline is SAR 0.00.
+  // approved market leads when present in history; other currencies keep their
+  // recorded units. Only an empty history uses the approved market's zero.
   const primary: CurrencyBookedValue | null = summary
-    ? (summary.byCurrency.find((c) => c.currency === LAUNCH_CURRENCY) ??
-      summary.byCurrency[0] ?? {
-        currency: LAUNCH_CURRENCY,
-        amountScale: 2,
-        completedValue: 0,
-        completedCount: 0,
-        currentMonthValue: 0,
-        inFlightValue: 0,
-        inFlightCount: 0,
-      })
+    ? (summary.byCurrency.find((c) => c.currency === approvedPricing?.currency) ??
+      summary.byCurrency[0] ??
+      (approvedPricing
+        ? {
+            currency: approvedPricing.currency,
+            amountScale: approvedPricing.amountScale,
+            completedValue: 0,
+            completedCount: 0,
+            currentMonthValue: 0,
+            inFlightValue: 0,
+            inFlightCount: 0,
+          }
+        : null))
     : null;
   const others = summary ? summary.byCurrency.filter((c) => c !== primary) : [];
   const legacyCount = summary
@@ -99,7 +122,7 @@ export function WalletScreen() {
   // A chart without a scale (older API) is NOT assumed to be halalas:
   // assuming 2 would re-introduce the "/ 100" defect K02 removed.
   const chartScale: number | null = chartQuery.data?.amountScale ?? null;
-  const chartCurrency = chartQuery.data?.currency ?? LAUNCH_CURRENCY;
+  const chartCurrency = chartQuery.data?.currency ?? selectedChartCurrency ?? '';
 
   // Build the AreaChart data from the canonical /chart buckets. Every
   // bucket has a stable ISO date and a gross amount; no client-side
@@ -148,6 +171,11 @@ export function WalletScreen() {
     showing: (n: number) =>
       lang === 'ar' ? `عدد المعاملات المعروضة: ${n}` : `Showing ${n} transactions`,
     rangeTitle: lang === 'ar' ? 'الأرباح اليومية' : 'Daily earnings',
+    currency: lang === 'ar' ? 'عملة الرسم البياني' : 'Chart currency',
+    pricingUnavailable:
+      lang === 'ar'
+        ? 'عملة منطقة العمل المعتمدة غير متاحة. راجع منطقة العمل؛ تظل المبالغ السابقة بعملاتها الأصلية.'
+        : 'The approved work-area currency is unavailable. Review your work area; past amounts keep their original currencies.',
     range7d: lang === 'ar' ? '٧ أيام' : '7d',
     range30d: lang === 'ar' ? '٣٠ يوم' : '30d',
     range90d: lang === 'ar' ? '٩٠ يوم' : '90d',
@@ -190,12 +218,14 @@ export function WalletScreen() {
       className="absolute inset-0 flex flex-col bg-slate-50 dark:bg-slate-900 overflow-y-auto"
       style={{ scrollbarWidth: 'none' }}
     >
-      <Link
-        to="/provider/financial-history"
-        className="mx-4 mt-4 shrink-0 inline-flex min-h-11 items-center justify-center rounded-xl border border-slate-300 px-4 py-2 text-sm font-medium text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 dark:border-slate-600 dark:text-slate-100"
-      >
-        {lang === 'ar' ? 'سجل مدفوعات الاشتراكات' : 'Subscription payment history'}
-      </Link>
+      {moneyAccess.canReadSelf && (
+        <Link
+          to="/provider/financial-history"
+          className="mx-4 mt-4 shrink-0 inline-flex min-h-11 items-center justify-center rounded-xl border border-slate-300 px-4 py-2 text-sm font-medium text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 dark:border-slate-600 dark:text-slate-100"
+        >
+          {lang === 'ar' ? 'سجل مدفوعات الاشتراكات' : 'Subscription payment history'}
+        </Link>
+      )}
       {/* Header card — the value of completed bookings is the headline. It is
          not a balance: nothing is held, deducted or paid out. */}
       {/* K02 — shrink-0: in this scrolling column an overflow-hidden card may
@@ -215,9 +245,21 @@ export function WalletScreen() {
             style={{ fontSize: '38px', fontWeight: 900, letterSpacing: '-0.02em' }}
           >
             <bdi>
-              {primary ? formatValue(primary, primary.completedValue) : summaryError ? '—' : '…'}
+              {primary
+                ? formatValue(primary, primary.completedValue)
+                : summary || summaryError
+                  ? '—'
+                  : '…'}
             </bdi>
           </p>
+          {summary && !approvedPricing && (
+            <p role="status" className="mt-2 text-sm text-white">
+              {L.pricingUnavailable}{' '}
+              <Link className="underline" to="/provider/profile/work-area">
+                {lang === 'ar' ? 'مراجعة المنطقة' : 'Review area'}
+              </Link>
+            </p>
+          )}
           {summary ? (
             <p className="text-white/80 mt-1" style={{ fontSize: '12px' }}>
               {L.valueNote}
@@ -257,7 +299,9 @@ export function WalletScreen() {
                 {L.pending}
               </p>
               <p className="text-white" style={{ fontSize: '14px', fontWeight: 700 }}>
-                <bdi>{primary ? formatValue(primary, primary.inFlightValue) : '…'}</bdi>
+                <bdi>
+                  {primary ? formatValue(primary, primary.inFlightValue) : summary ? '—' : '…'}
+                </bdi>
               </p>
             </div>
             <div className="bg-white/15 rounded-2xl px-3 py-2 flex-1 min-w-[80px]">
@@ -323,7 +367,27 @@ export function WalletScreen() {
             })}
           </div>
         </div>
-        {chartQuery.isPending ? (
+        {currencies.length > 0 && (
+          <label className="mb-3 grid gap-2 text-sm text-slate-700 dark:text-slate-200">
+            {L.currency}
+            <select
+              className="min-h-11 rounded-xl border bg-white px-3 dark:bg-slate-800"
+              value={selectedChartCurrency}
+              onChange={(event) => setChosenCurrency(event.target.value)}
+            >
+              {currencies.map((currency) => (
+                <option key={currency} value={currency}>
+                  {currency}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {!selectedChartCurrency ? (
+          <p role="status" className="py-4 text-sm text-slate-600 dark:text-slate-300">
+            {L.pricingUnavailable}
+          </p>
+        ) : chartQuery.isPending ? (
           <p className="text-slate-400 py-8 text-center" style={{ fontSize: '12px' }}>
             {L.loading}
           </p>

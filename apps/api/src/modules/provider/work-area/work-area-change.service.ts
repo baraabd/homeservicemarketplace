@@ -36,6 +36,8 @@ import {
   WORK_AREA_POINT_MESSAGE,
 } from '../onboarding/service-area/work-area-point.policy';
 import type { ListProviderWorkAreaChangesQueryDto } from './work-area-change.dto';
+import { resolveWorkAreaCity } from '../../../shared/geo/work-area-city';
+import { canonicalCountryName, providerCountry } from '../../../shared/geo/market-pricing';
 
 const profileInclude = {
   availabilityIntervals: { select: { timezone: true }, take: 1, orderBy: { id: 'asc' as const } },
@@ -54,6 +56,7 @@ const areaSchema = z.object({
   countryCode: z.string().nullable(),
   country: z.string().nullable(),
   city: z.string().nullable(),
+  cityId: z.string().nullable().optional(),
   lat: z.number().nullable(),
   lng: z.number().nullable(),
   radiusKm: z.number().nullable(),
@@ -88,8 +91,10 @@ export class ProviderWorkAreaChangeService {
             include: requestInclude,
           }),
         ]);
+        const current = await this.currentReadProjection(profile, db);
         return {
-          current: currentArea(profile),
+          current: current.area,
+          currentValidation: current.validation,
           revision: profile.serviceAreaRevision,
           canRequestChange: eligible(profile),
           pending: pending ? toChange(pending) : null,
@@ -110,7 +115,8 @@ export class ProviderWorkAreaChangeService {
       if (!eligible(profile)) throw conflict('WORK_AREA_CHANGE_UNAVAILABLE');
       if (profile.serviceAreaRevision !== input.expectedRevision)
         throw conflict('WORK_AREA_REVISION_CHANGED');
-      const requested = await this.validateArea(input, currentArea(profile), db);
+      const current = await this.currentReadProjection(profile, db);
+      const requested = await this.validateArea(input, current.area, db);
       const reason = requiredReason(input.reason);
       const existing = await db.providerWorkAreaChange.findFirst({
         where: { providerProfileId: profile.id, status: 'PENDING' },
@@ -125,7 +131,7 @@ export class ProviderWorkAreaChangeService {
           return;
         throw conflict('WORK_AREA_CHANGE_PENDING');
       }
-      if (sameArea(currentArea(profile), requested)) throw conflict('WORK_AREA_UNCHANGED');
+      if (sameArea(current.area, requested)) throw conflict('WORK_AREA_UNCHANGED');
       const request = await db.providerWorkAreaChange.create({
         data: {
           providerProfileId: profile.id,
@@ -133,6 +139,7 @@ export class ProviderWorkAreaChangeService {
           previousArea: currentArea(profile) as unknown as Prisma.InputJsonValue,
           countryCode: requested.countryCode!,
           city: requested.city!,
+          cityId: requested.cityId,
           lat: requested.lat,
           lng: requested.lng,
           radiusKm: requested.radiusKm!,
@@ -244,6 +251,7 @@ export class ProviderWorkAreaChangeService {
             expectedRevision: request.baseRevision,
             countryCode: request.countryCode,
             city: request.city,
+            cityId: request.cityId ?? undefined,
             lat: request.lat,
             lng: request.lng,
             radiusKm: request.radiusKm,
@@ -259,6 +267,7 @@ export class ProviderWorkAreaChangeService {
             serviceAreaCountryCode: target.countryCode,
             serviceAreaCountry: target.country,
             serviceAreaCity: target.city,
+            serviceAreaCityId: target.cityId,
             serviceAreaCityKey: normaliseCityKey(target.city),
             serviceAreaLat: target.lat,
             serviceAreaLng: target.lng,
@@ -337,6 +346,11 @@ export class ProviderWorkAreaChangeService {
       )
     )
       throw new AppError('VALIDATION_ERROR', 'Enter a valid operating city.', 400);
+    const catalogCity = await resolveWorkAreaCity(db, {
+      countryCode: market.countryCode,
+      cityId: input.cityId,
+      city,
+    });
     const lat = input.lat ?? null;
     const lng = input.lng ?? null;
     if (
@@ -389,7 +403,8 @@ export class ProviderWorkAreaChangeService {
       country:
         new Intl.DisplayNames(['en'], { type: 'region' }).of(market.countryCode) ??
         market.countryCode,
-      city,
+      city: catalogCity.labelEn,
+      cityId: catalogCity.id,
       lat: point.lat,
       lng: point.lng,
       radiusKm: input.radiusKm,
@@ -413,6 +428,30 @@ export class ProviderWorkAreaChangeService {
     });
     if (!profile) throw notFound();
     return profile;
+  }
+
+  private async currentReadProjection(
+    profile: WorkAreaProfile,
+    db: PrismaTx,
+  ): Promise<{
+    area: ProviderWorkArea;
+    validation: 'VERIFIED' | 'REVIEW_REQUIRED';
+  }> {
+    const area = currentArea(profile);
+    if (!area.countryCode || !area.city) return { area, validation: 'REVIEW_REQUIRED' };
+    try {
+      const city = await resolveWorkAreaCity(db, {
+        countryCode: area.countryCode,
+        cityId: area.cityId,
+        city: area.city,
+      });
+      return { area: { ...area, cityId: city.id }, validation: 'VERIFIED' };
+    } catch (error) {
+      if (!(error instanceof AppError)) throw error;
+      // Unknown historical labels remain readable, but cannot be represented
+      // as a verified operating area. No legacy row or audit snapshot changes.
+      return { area, validation: 'REVIEW_REQUIRED' };
+    }
   }
 
   private async lockOwned(userId: string, db: PrismaTx): Promise<void> {
@@ -461,9 +500,10 @@ function currentArea(profile: WorkAreaProfile): ProviderWorkArea {
       ? data.timezone
       : null;
   return {
-    countryCode: profile.serviceAreaCountryCode,
-    country: profile.serviceAreaCountry,
+    countryCode: providerCountry(profile),
+    country: canonicalCountryName(providerCountry(profile)) ?? profile.serviceAreaCountry,
     city: profile.serviceAreaCity,
+    cityId: profile.serviceAreaCityId ?? null,
     lat: profile.serviceAreaLat,
     lng: profile.serviceAreaLng,
     radiusKm: profile.serviceAreaRadiusKm,
@@ -481,6 +521,7 @@ function requestedArea(row: ChangeRow): ProviderWorkArea {
     country:
       new Intl.DisplayNames(['en'], { type: 'region' }).of(row.countryCode) ?? row.countryCode,
     city: row.city,
+    cityId: row.cityId ?? null,
     lat: row.lat,
     lng: row.lng,
     radiusKm: row.radiusKm,
@@ -514,7 +555,9 @@ function eligible(profile: WorkAreaProfile): boolean {
 function sameArea(a: ProviderWorkArea, b: ProviderWorkArea): boolean {
   return (
     a.countryCode === b.countryCode &&
-    normaliseCityKey(a.city) === normaliseCityKey(b.city) &&
+    (a.cityId && b.cityId
+      ? a.cityId === b.cityId
+      : normaliseCityKey(a.city) === normaliseCityKey(b.city)) &&
     a.lat === b.lat &&
     a.lng === b.lng &&
     a.radiusKm === b.radiusKm &&

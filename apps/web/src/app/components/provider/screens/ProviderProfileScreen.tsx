@@ -23,6 +23,7 @@ import { useAuth } from '../../../../lib/auth-provider';
 import { clearIntendedApp } from '../../../../lib/intended-app';
 import { EditProfilePage } from '../../profile/EditProfilePage';
 import type { ProviderAvailability } from '@homeservicemarketplace/contracts';
+import { useMoneyAccess } from '../../../hooks/provider/useMoneyAccess';
 import {
   User,
   ChevronRight,
@@ -79,6 +80,7 @@ export function ProviderProfileScreen() {
   const location = useLocation();
   const auth = useAuth();
   const profileQuery = useProviderProfile();
+  const moneyAccess = useMoneyAccess();
   const upgradeMut = useUpgradeToProvider();
   const availabilityMut = useUpdateProviderAvailability();
 
@@ -460,12 +462,16 @@ export function ProviderProfileScreen() {
               onClick: () => setView('editProfile'),
               testId: 'provider-menu-edit-profile',
             },
-            {
-              icon: <CreditCard size={16} />,
-              label: L.myPlan,
-              onClick: () => navigate('/provider/my-plan'),
-              testId: 'provider-menu-my-plan',
-            },
+            ...(moneyAccess.canReadSelf
+              ? [
+                  {
+                    icon: <CreditCard size={16} />,
+                    label: L.myPlan,
+                    onClick: () => navigate('/provider/my-plan'),
+                    testId: 'provider-menu-my-plan',
+                  },
+                ]
+              : []),
             {
               icon: <MapPin size={16} />,
               label: L.workArea,
@@ -480,7 +486,7 @@ export function ProviderProfileScreen() {
             },
           ].map(({ icon, label, onClick, testId }, i) => (
             <button
-              key={i}
+              key={testId}
               type="button"
               onClick={onClick}
               data-testid={testId}

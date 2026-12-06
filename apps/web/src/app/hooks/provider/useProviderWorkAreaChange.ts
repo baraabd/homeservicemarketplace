@@ -14,6 +14,11 @@ import { providerQueryKeys } from '../../../lib/provider/query-keys';
 
 export const providerWorkAreaKey = ['provider', 'work-area-change'] as const;
 
+function isTerminalReadError(error: AxiosError | null) {
+  const status = error?.response?.status;
+  return status !== undefined && status >= 400 && status < 500;
+}
+
 /** Observe a decision while a request is pending, including from the workspace shell. */
 export function useProviderWorkAreaChange(options: { enabled?: boolean } = {}) {
   const client = useQueryClient();
@@ -21,13 +26,15 @@ export function useProviderWorkAreaChange(options: { enabled?: boolean } = {}) {
   const query = useQuery<ProviderWorkAreaChangeView, AxiosError>({
     queryKey: providerWorkAreaKey,
     queryFn: ({ signal }) => getProviderWorkAreaChange(signal),
-    enabled: options.enabled ?? true,
+    // A missing route on an older API cannot recover by changing tabs. Keep
+    // the failure visible until an explicit retry succeeds, including when a
+    // second observer mounts on the settings route. Manual refetch still runs.
+    enabled: (state) => (options.enabled ?? true) && !isTerminalReadError(state.state.error),
     staleTime: 15_000,
-    refetchOnWindowFocus: true,
+    refetchOnWindowFocus: (state) => !isTerminalReadError(state.state.error),
+    refetchOnReconnect: (state) => !isTerminalReadError(state.state.error),
     refetchInterval: (state) => {
-      const status = state.state.error?.response?.status;
-      const terminal = status !== undefined && status >= 400 && status < 500;
-      return state.state.data?.pending && !terminal ? 15_000 : false;
+      return state.state.data?.pending && !isTerminalReadError(state.state.error) ? 15_000 : false;
     },
     retry: (count, error) => {
       const status = error.response?.status;
@@ -57,6 +64,7 @@ export function useProviderWorkAreaChange(options: { enabled?: boolean } = {}) {
     void client.invalidateQueries({ queryKey: providerQueryKeys.availableRequests.root });
     void client.invalidateQueries({ queryKey: providerQueryKeys.capabilities.get() });
     void client.invalidateQueries({ queryKey: providerQueryKeys.onboarding.root });
+    void client.invalidateQueries({ queryKey: providerQueryKeys.wallet.root });
   }, [client, query.data, query.isError, options.enabled]);
 
   return query;

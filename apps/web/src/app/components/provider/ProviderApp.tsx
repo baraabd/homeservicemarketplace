@@ -1,7 +1,16 @@
 import { lazy, Suspense, useMemo, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { Map, Briefcase, Wallet, User, MessageCircle, CalendarCheck } from 'lucide-react';
-import { Navigate, NavLink, Route, Routes, useLocation, useMatch, useNavigate } from 'react-router';
+import {
+  Link,
+  Navigate,
+  NavLink,
+  Route,
+  Routes,
+  useLocation,
+  useMatch,
+  useNavigate,
+} from 'react-router';
 import type {
   ProviderCapabilitiesResponse,
   ProviderProfileSummary,
@@ -17,7 +26,6 @@ import { ProviderAccessUnavailable } from './ProviderAccessUnavailable';
 import { useAuthIdentity } from '../../../lib/use-auth-identity';
 import { useAuth } from '../../../lib/auth-provider';
 import { ProviderStatusState } from './ProviderStatusState';
-import { ProviderOnboardingWizard } from './onboarding/ProviderOnboardingWizard';
 import { ProviderActivationScreen } from '../../features/provider-onboarding-v2/components/ProviderActivationScreen';
 import {
   ProviderNotificationsBellButton,
@@ -63,6 +71,13 @@ import {
 
 // Route-level code splitting. Jobs pulls leaflet and wallet pulls recharts;
 // neither belongs in the chunk a provider downloads to look at their profile.
+// The V1 rollback remains available, but its forms and country/city catalog
+// should load only when an applying provider opens that onboarding surface.
+const ProviderOnboardingWizard = lazy(() =>
+  import('./onboarding/ProviderOnboardingWizard').then((m) => ({
+    default: m.ProviderOnboardingWizard,
+  })),
+);
 const LiveJobsScreen = lazy(() =>
   import('./screens/LiveJobsScreen').then((m) => ({ default: m.LiveJobsScreen })),
 );
@@ -280,10 +295,12 @@ function ProviderBottomNav({ allowed }: { allowed: AllowedCapabilities }) {
 function WorkspaceChrome({
   identity,
   allowed,
+  workAreaUnavailable = false,
   children,
 }: {
   identity: { displayName: string; initials: string };
   allowed: AllowedCapabilities;
+  workAreaUnavailable?: boolean;
   children: React.ReactNode;
 }) {
   const { lang, dir, darkMode } = useLang();
@@ -308,6 +325,17 @@ function WorkspaceChrome({
         />
       )}
 
+      {workAreaUnavailable && location.pathname !== '/provider/profile/work-area' && (
+        <p role="alert" className="shrink-0 bg-amber-50 px-4 py-3 text-sm text-amber-950">
+          {lang === 'ar'
+            ? 'خدمة مراجعة منطقة العمل غير متاحة حالياً. لا يمكن تطبيق تغيير الدولة أو المدينة دون موافقة الأدمن.'
+            : 'Work area review is currently unavailable. Country and city changes still require administrator approval.'}{' '}
+          <Link className="font-semibold underline" to="/provider/profile/work-area">
+            {lang === 'ar' ? 'مراجعة الحالة وإعادة المحاولة' : 'Review status and retry'}
+          </Link>
+        </p>
+      )}
+
       <AnimatePresence>
         {notificationsOpen && (
           <ProviderNotificationsDrawer onClose={() => setNotificationsOpen(false)} />
@@ -315,20 +343,20 @@ function WorkspaceChrome({
       </AnimatePresence>
 
       <div className="flex-1 relative overflow-hidden">
-        <AnimatePresence mode="wait">
-          <motion.div
-            key={location.pathname}
-            className="absolute inset-0"
-            initial={reduceMotion ? false : { opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: reduceMotion ? 1 : 0 }}
-            transition={{ duration: reduceMotion ? 0 : 0.18 }}
-          >
-            <Suspense fallback={<ShellSpinner testId="provider-route-loading" />}>
-              {children}
-            </Suspense>
-          </motion.div>
-        </AnimatePresence>
+        {/* Unmount the previous route immediately. An exiting profile subtree
+            observes the new router location; nested edit-page exit animations
+            can otherwise leave a later navigation waiting on an invisible page. */}
+        <motion.div
+          key={location.pathname}
+          className="absolute inset-0"
+          initial={reduceMotion ? false : { opacity: 0 }}
+          animate={{ opacity: 1 }}
+          transition={{ duration: reduceMotion ? 0 : 0.18 }}
+        >
+          <Suspense fallback={<ShellSpinner testId="provider-route-loading" />}>
+            {children}
+          </Suspense>
+        </motion.div>
       </div>
 
       <ProviderBottomNav allowed={allowed} />
@@ -365,7 +393,7 @@ function ProviderAppRoutes({ checksWorkspaceAccess }: { checksWorkspaceAccess: b
   const capsQuery = useProviderCapabilities(
     checksWorkspaceAccess && canReadProviderProfile && Boolean(profileQuery.data?.profile),
   );
-  useProviderWorkAreaChange({
+  const workAreaQuery = useProviderWorkAreaChange({
     enabled:
       checksWorkspaceAccess &&
       canReadProviderProfile &&
@@ -454,7 +482,11 @@ function ProviderAppRoutes({ checksWorkspaceAccess }: { checksWorkspaceAccess: b
   // workspace navigation while React Router commits their redirect.
   const workspace = (to: string, screen: React.ReactNode) =>
     navigationAllowed(to, allowed) ? (
-      <WorkspaceChrome identity={identity} allowed={allowed}>
+      <WorkspaceChrome
+        identity={identity}
+        allowed={allowed}
+        workAreaUnavailable={workAreaQuery.isError && workAreaQuery.error.response?.status === 404}
+      >
         {screen}
       </WorkspaceChrome>
     ) : (
@@ -573,12 +605,16 @@ function ProviderAppRoutes({ checksWorkspaceAccess }: { checksWorkspaceAccess: b
             onboardingV2 ? (
               <Navigate to="/provider/onboarding" replace />
             ) : (
-              <ProviderOnboardingWizard />
+              <Suspense fallback={<ShellSpinner testId="provider-onboarding-loading" />}>
+                <ProviderOnboardingWizard />
+              </Suspense>
             )
           ) : hasMarketplace || allowed.includes('VIEW_EARNINGS') ? (
             workspace('/provider/profile', <ProviderProfileScreen />)
           ) : mayOnboard && !onboardingV2 ? (
-            <ProviderOnboardingWizard />
+            <Suspense fallback={<ShellSpinner testId="provider-onboarding-loading" />}>
+              <ProviderOnboardingWizard />
+            </Suspense>
           ) : (
             <Navigate to="/provider/status" replace />
           )

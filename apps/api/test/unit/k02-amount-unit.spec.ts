@@ -32,15 +32,46 @@ const code = (fn: () => unknown): string => {
 };
 
 describe('K02 amount-unit contract', () => {
-  it('approves exactly SAR at ISO 4217 exponent 2 for the Saudi launch', () => {
+  it('approves the four reviewed currencies at scale 2 and preserves the Saudi launch default', () => {
     expect(AMOUNT_UNIT_CONTRACT_VERSION).toBe('hsm.amount-unit.v1');
-    expect(APPROVED_CURRENCY_SCALES).toEqual({ SAR: 2 });
+    expect(APPROVED_CURRENCY_SCALES).toEqual({ SAR: 2, SYP: 2, SEK: 2, CAD: 2 });
     expect(LAUNCH_CURRENCY).toBe('SAR');
-    expect(isApprovedCurrency('SAR')).toBe(true);
-    for (const other of ['USD', 'sar', 'EUR', '', 'toString', '__proto__', 'constructor']) {
+    for (const currency of ['SAR', 'SYP', 'SEK', 'CAD'])
+      expect(isApprovedCurrency(currency)).toBe(true);
+    for (const other of [
+      'USD',
+      'sar',
+      'syp',
+      'sek',
+      'cad',
+      'EUR',
+      '',
+      'toString',
+      '__proto__',
+      'constructor',
+    ]) {
       expect(isApprovedCurrency(other)).toBe(false);
+      expect(code(() => parseApprovedBidAmount('100.25', other))).toBe('CURRENCY_NOT_APPROVED');
     }
   });
+
+  it.each(['SAR', 'SYP', 'SEK', 'CAD'])(
+    'parses exact Arabic decimal amounts in %s without changing the currency',
+    (currency) => {
+      expect(parseApprovedBidAmount('١٠٠٫٢٥', currency)).toEqual({
+        amount: 10025,
+        amountScale: 2,
+        currency,
+      });
+      expect(parseApprovedBidAmount('0.01', currency).amount).toBe(1);
+      expect(code(() => parseApprovedBidAmount('1.005', currency))).toBe(
+        'TOO_MANY_FRACTION_DIGITS',
+      );
+      expect(code(() => parseApprovedBidAmount('1000000.01', currency))).toBe(
+        'AMOUNT_OUT_OF_RANGE',
+      );
+    },
+  );
 
   it('acceptance example: 100.25 SAR → 10025 halalas → 100.25 SAR', () => {
     const parsed = parseApprovedBidAmount('100.25', 'SAR');
@@ -213,6 +244,22 @@ describe('K02 booked-value aggregation (summarizeBookedValue)', () => {
     const total = out.byCurrency.reduce((n, c) => n + c.completedValue, 0);
     expect(total).toBe(10025); // the USD 1000 is not in it
     expect(out.byCurrency.map((c) => c.currency)).toEqual(['SAR']);
+  });
+
+  it('keeps new Syrian and prior Saudi booked values separate after a market change', () => {
+    const out = summarizeBookedValue([
+      row({ currency: 'SAR', completedCount: 1, completedValue: 10025 }),
+      row({ currency: 'SYP', completedCount: 2, completedValue: 90000 }),
+      row({ currency: 'SYP', amountScale: null, completedCount: 1, completedValue: 500 }),
+    ]);
+    expect(out.byCurrency).toEqual([
+      expect.objectContaining({ currency: 'SAR', amountScale: 2, completedValue: 10025 }),
+      expect.objectContaining({ currency: 'SYP', amountScale: 2, completedValue: 90000 }),
+    ]);
+    expect(out.excluded).toEqual([
+      { currency: 'SYP', reason: 'LEGACY_UNVERIFIED', completedCount: 1, inFlightCount: 0 },
+    ]);
+    expect(out.completedCount).toBe(4);
   });
 
   it('refuses a lossy total instead of returning a wrong number', () => {

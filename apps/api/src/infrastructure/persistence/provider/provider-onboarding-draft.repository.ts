@@ -278,14 +278,29 @@ export class ProviderOnboardingDraftRepository {
   async findPlaces(
     ids: string[],
     tx?: PrismaTx,
+    countryCode?: string | null,
   ): Promise<{ cityIds: string[]; districtIds: string[]; neighborhoodIds: string[] }> {
     if (ids.length === 0) return { cityIds: [], districtIds: [], neighborhoodIds: [] };
     const db = this.db(tx);
     const [cities, districts, neighborhoods] = await Promise.all([
-      db.city.findMany({ where: { id: { in: ids }, isActive: true }, select: { id: true } }),
-      db.district.findMany({ where: { id: { in: ids }, isActive: true }, select: { id: true } }),
+      db.city.findMany({
+        where: { id: { in: ids }, isActive: true, countryCode: countryCode ?? '' },
+        select: { id: true },
+      }),
+      db.district.findMany({
+        where: {
+          id: { in: ids },
+          isActive: true,
+          city: { countryCode: countryCode ?? '', isActive: true },
+        },
+        select: { id: true },
+      }),
       db.neighborhood.findMany({
-        where: { id: { in: ids }, isActive: true },
+        where: {
+          id: { in: ids },
+          isActive: true,
+          district: { isActive: true, city: { countryCode: countryCode ?? '', isActive: true } },
+        },
         select: { id: true },
       }),
     ]);

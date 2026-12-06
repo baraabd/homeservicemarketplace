@@ -27,6 +27,12 @@ import { OutboxRepository } from '../../infrastructure/outbox/outbox.repository'
 import { OutboxEventType } from '../../infrastructure/outbox/outbox.tokens';
 import { RequestMediaService } from '../media/request-media.service';
 import { normaliseCityKey as normaliseGeoCityKey } from '../../shared/geo/service-area';
+import {
+  explicitAddressCountry,
+  marketPrice,
+  requestCurrency,
+} from '../../shared/geo/market-pricing';
+import { APPROVED_CURRENCY_SCALES } from '@homeservicemarketplace/contracts';
 
 // Default page size when the query carries no explicit limit. Matches
 // the upper bound on the addresses module for consistency.
@@ -108,6 +114,7 @@ export class RequestsService {
       created = await this.tx.run(async (tx) => {
         const categoryId = await this.resolveCategory(input.categoryId ?? null, tx);
         const { addressId, snapshot } = await this.resolveAddress(seekerUserId, input, tx);
+        const pricing = requestMarketPrice(snapshot.country);
 
         // R06 — resolve the attachments from MediaAsset rows the seeker owns.
         // Anything unknown, foreign, unfinished, expired or already attached
@@ -134,6 +141,8 @@ export class RequestsService {
             scheduledAt: input.scheduledAt ? new Date(input.scheduledAt) : null,
             addressId,
             addressSnapshot: snapshot as unknown as Prisma.InputJsonValue,
+            currency: pricing.currency,
+            countryCode: pricing.countryCode,
           },
           tx,
         );
@@ -290,6 +299,20 @@ export class RequestsService {
           tx,
         );
         data.addressId = resolution.addressId;
+        // A published request keeps its monetary terms when its address is edited.
+        // Existing bids/bookings are never re-labelled after a country move.
+        const originalCountry =
+          existing.countryCode ??
+          explicitAddressCountry((existing.addressSnapshot as unknown as AddressSnapshot).country);
+        if (requestMarketPrice(resolution.snapshot.country).countryCode !== originalCountry)
+          throw new AppError(
+            'CONFLICT',
+            'Create a new request to work in a different currency.',
+            409,
+            {
+              reason: 'REQUEST_CURRENCY_IMMUTABLE',
+            },
+          );
         data.addressSnapshot = resolution.snapshot;
         changedFields.push('address');
       }
@@ -639,6 +662,8 @@ function toSummary(row: ServiceRequestWithCategory): ServiceRequestSummary {
   const latestBooking = row.bookings && row.bookings.length > 0 ? row.bookings[0] : null;
   return {
     id: row.id,
+    currency: requestCurrency(row.currency),
+    amountScale: APPROVED_CURRENCY_SCALES[requestCurrency(row.currency)],
     status: row.status,
     category: row.category
       ? {
@@ -667,6 +692,15 @@ function toSummary(row: ServiceRequestWithCategory): ServiceRequestSummary {
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
+}
+
+function requestMarketPrice(country: string) {
+  const pricing = marketPrice(explicitAddressCountry(country));
+  if (!pricing)
+    throw new AppError('VALIDATION_ERROR', 'Choose a supported country for this request.', 400, {
+      reason: 'REQUEST_COUNTRY_REQUIRED',
+    });
+  return pricing;
 }
 
 // R07 — narrow P2002 classifier: never reinterpret an unrelated uniqueness

@@ -9,6 +9,7 @@ import {
 } from '@playwright/test';
 
 import { seedLanguage } from './fixtures';
+import { WORK_AREA_CITIES } from './work-area-city-fixtures';
 import {
   addPortfolioPhoto,
   api,
@@ -49,7 +50,8 @@ const HUB = '/v1/me/provider/onboarding/hub';
 const DISPLAY_NAME = 'ليلى منصور Layla';
 const PHONE_INPUT = '+963 944 123 456';
 const PHONE = '+963944123456';
-const CITY = 'حلب الجديدة';
+const CITY = WORK_AREA_CITIES.Aleppo.nameEn;
+const CITY_ID = WORK_AREA_CITIES.Aleppo.id;
 const BIO =
   'فنية كهرباء منزلية بخبرة طويلة في حلب. Licensed home electrician, careful and on time.';
 const YEARS = 4;
@@ -252,7 +254,7 @@ async function expectAllFieldsOnScreen(page: Page): Promise<void> {
   await expect(page.getByTestId('transport-ON_FOOT')).toHaveAttribute('data-checked', 'false');
 
   await openTask(page, 'WORK_AREA');
-  await expect(page.getByTestId('service-area-city')).toHaveValue(CITY);
+  await expect(page.getByTestId('service-area-city')).toHaveValue(CITY_ID);
   // The saved country remains visible beside the persisted city and point.
   await expect(page.getByTestId('market-select')).toBeVisible();
   await expect(page.getByTestId('market-select')).toHaveValue(shared.countryCode);
@@ -282,6 +284,7 @@ async function expectAllFieldsFromApi(account: Account): Promise<DraftView> {
     phoneNumber: PHONE,
     profileImageUrl: shared.avatarUrl,
     serviceAreaCity: CITY,
+    serviceAreaCityId: CITY_ID,
     serviceAreaCountryCode: shared.countryCode,
     serviceAreaLat: shared.lat,
     serviceAreaLng: shared.lng,
@@ -505,12 +508,12 @@ test.describe.serial('R08 Provider V2 all-field authority — real browser, API 
       page,
       'LOCATION',
       async () => {
-        await page.getByTestId('service-area-city').fill(CITY);
-        await page.getByTestId('service-area-city').blur();
+        await page.getByTestId('service-area-city').selectOption(CITY_ID);
       },
       (v) => v.data.serviceAreaCity === CITY,
     );
     expect(citied.data.serviceAreaCity).toBe(CITY);
+    expect(citied.data.serviceAreaCityId).toBe(CITY_ID);
 
     const surface = page.getByTestId('service-area-map').locator('.leaflet-container');
     await expect(surface).toBeVisible();
@@ -524,7 +527,7 @@ test.describe.serial('R08 Provider V2 all-field authority — real browser, API 
     );
     shared.lat = pinned.data.serviceAreaLat as number;
     shared.lng = pinned.data.serviceAreaLng as number;
-    // Choosing a point does not silently rewrite the city the provider typed.
+    // Choosing a point does not silently rewrite the selected catalog city.
     expect(pinned.data.serviceAreaCity).toBe(CITY);
 
     // The radius has no control on this screen: it is a server policy value.
@@ -536,9 +539,9 @@ test.describe.serial('R08 Provider V2 all-field authority — real browser, API 
     shared.timezone = String(settled.data.timezone ?? '');
 
     await leaveAndReturn(page, 'WORK_AREA');
-    await expect(page.getByTestId('service-area-city')).toHaveValue(CITY);
+    await expect(page.getByTestId('service-area-city')).toHaveValue(CITY_ID);
     await page.reload();
-    await expect(page.getByTestId('service-area-city')).toHaveValue(CITY);
+    await expect(page.getByTestId('service-area-city')).toHaveValue(CITY_ID);
     // Reload restores the visible saved choice without requiring a new write.
     await expect(page.getByTestId('market-select')).toBeVisible();
     await expect(page.getByTestId('market-select')).toHaveValue('SY');
@@ -548,6 +551,7 @@ test.describe.serial('R08 Provider V2 all-field authority — real browser, API 
     const row = await profileRow(shared.account.profileId);
     expect(row).toMatchObject({
       serviceAreaCity: CITY,
+      serviceAreaCityId: CITY_ID,
       // The match key is the documented normalisation: trimmed and lower-cased.
       serviceAreaCityKey: CITY.trim().toLowerCase(),
       serviceAreaCountryCode: 'SY',
@@ -692,6 +696,7 @@ test.describe.serial('R08 Provider V2 all-field authority — real browser, API 
       phoneNumber: PHONE,
       profileImageUrl: shared.avatarUrl,
       serviceAreaCity: CITY,
+      serviceAreaCityId: CITY_ID,
       serviceAreaCountryCode: shared.countryCode,
       serviceAreaLat: shared.lat,
       serviceAreaLng: shared.lng,
@@ -1122,23 +1127,51 @@ test.describe('R08 Provider V2 field authority under failure — real services',
         .toBe(versionBeforePhone);
       expect((await profileRow(account.profileId)).phoneNumber).toBeNull();
 
-      // The city keeps its spelling; the matching key is trimmed and lower-cased.
+      // The Arabic option displays its localized name while persisting the
+      // country-scoped catalog identity and canonical matching name.
       await openTask(page, 'WORK_AREA');
-      const typedCity = '  Rif Dimashq – ريف دمشق  ';
+      await acknowledged(
+        page,
+        'LOCATION',
+        () =>
+          page
+            .getByTestId('market-select')
+            .selectOption('SY')
+            .then(() => undefined),
+        (v) => v.data.serviceAreaCountryCode === 'SY',
+      );
+      const city = WORK_AREA_CITIES.Damascus;
       const citied = await acknowledged(
         page,
         'LOCATION',
-        async () => {
-          await page.getByTestId('service-area-city').fill(typedCity);
-          await page.getByTestId('service-area-city').blur();
-        },
-        (v) => v.data.serviceAreaCity === typedCity.trim(),
+        () =>
+          page
+            .getByTestId('service-area-city')
+            .selectOption(city.id)
+            .then(() => undefined),
+        (v) => v.data.serviceAreaCityId === city.id,
       );
-      expect(citied.data.serviceAreaCity).toBe(typedCity.trim());
-      expect(await profileRow(account.profileId)).toMatchObject({
-        serviceAreaCity: typedCity.trim(),
-        serviceAreaCityKey: typedCity.trim().toLowerCase(),
+      await expect(page.getByTestId('service-area-city').locator('option:checked')).toHaveText(
+        city.nameAr,
+      );
+      expect(citied.data).toMatchObject({
+        serviceAreaCity: city.nameEn,
+        serviceAreaCityId: city.id,
       });
+      expect(await profileRow(account.profileId)).toMatchObject({
+        serviceAreaCity: city.nameEn,
+        serviceAreaCityId: city.id,
+        serviceAreaCityKey: city.nameEn.toLowerCase(),
+      });
+      // A caller cannot restore the removed free-text city path by bypassing
+      // the select; rejection preserves the selected city and draft revision.
+      const invalidCity = await api(account.jar, '/v1/me/provider/onboarding/steps/LOCATION', {
+        method: 'PATCH',
+        body: { version: citied.version, serviceAreaCity: 'Unknown district, not a city' },
+      });
+      expect(invalidCity.status).toBe(400);
+      expect((await draftOf(account)).version).toBe(citied.version);
+      expect((await profileRow(account.profileId)).serviceAreaCityId).toBe(city.id);
 
       // A 2000-character bio, Arabic and English, a line break included.
       await openTask(page, 'PORTFOLIO');

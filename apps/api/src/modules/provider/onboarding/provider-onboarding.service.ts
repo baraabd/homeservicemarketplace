@@ -1,5 +1,7 @@
 import { hasVerifiedAuthenticationContact } from '../../../shared/identity/verified-contact';
 import { Injectable, Logger } from '@nestjs/common';
+import { resolveWorkAreaCity } from '../../../shared/geo/work-area-city';
+import { providerCountry } from '../../../shared/geo/market-pricing';
 import type {
   ProviderOnboardingStatus,
   SubmitProviderForReviewResponse,
@@ -133,6 +135,11 @@ export class ProviderOnboardingService {
       // two concurrent submissions produce exactly one winner and a profile an
       // admin has since suspended cannot be dragged into the queue by a stale
       // client.
+      await resolveWorkAreaCity(trx, {
+        countryCode: providerCountry(profile) ?? '',
+        cityId: profile.serviceAreaCityId,
+        city: profile.serviceAreaCity,
+      });
       const moved = await this.providers.submitForReviewIfDraft(profile.id, trx);
       if (moved === 0) {
         throw new AppError(

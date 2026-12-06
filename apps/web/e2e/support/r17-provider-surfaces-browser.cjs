@@ -143,7 +143,8 @@ async function run(data) {
     await expect(card).toBeVisible();
     await card.click();
     await page.getByTestId('job-detail-place-bid').click();
-    // K02 — the price is a labelled decimal SAR field (fixed price by default).
+    // K02 — this historical request retains SAR even though the approved
+    // Syrian work area defaults to SYP for new requests.
     await page.locator('#bid-price-input').fill(String(price));
     await page.getByRole('radio', { name: 'Hourly rate', exact: true }).click();
     await page.getByRole('button', { name: '30 min', exact: true }).click();
@@ -216,7 +217,10 @@ async function run(data) {
       lastName: 'Journey',
       bio: 'Verified provider journey profile',
       availability: 'ONLINE',
-      serviceAreaCity: 'R17EB Town',
+      serviceAreaCountry: 'Syria',
+      serviceAreaCountryCode: 'SY',
+      serviceAreaCity: 'Aleppo',
+      serviceAreaCityId: 'geonames-170063',
     });
     await page.reload();
     await expect(

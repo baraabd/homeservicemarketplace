@@ -8,13 +8,10 @@ import {
   useOnboardingStepAutosave,
 } from '../autosave/ProviderOnboardingAutosaveProvider';
 import { SERVICE_AREA_COPY, type Lang } from '../copy/service-area-copy';
-import {
-  ProviderButton,
-  ProviderErrorState,
-  ProviderSkeleton,
-  ProviderTextInput,
-} from '../../provider-ui';
+import { ProviderButton, ProviderErrorState, ProviderSkeleton } from '../../provider-ui';
 import { marketPrompt, useSupportedMarkets } from '../../../hooks/provider/useSupportedMarkets';
+import { findWorkAreaCity, useWorkAreaCities } from '../../../hooks/provider/useWorkAreaCities';
+import { WorkAreaCityField } from '../../provider-work-area/WorkAreaCityField';
 import { MarketPicker } from './MarketPicker';
 import { reverseGeocodeViaNominatim } from '../../../../lib/reverse-geocode';
 import type { ServiceAreaPoint } from './ServiceAreaMap';
@@ -63,6 +60,16 @@ export function ServiceAreaTaskScreen({ view, lang, editable }: ServiceAreaTaskS
   const expansion = data.serviceAreaExpansion;
 
   const [city, setCity] = useState(data.serviceAreaCity ?? '');
+  const [cityId, setCityId] = useState(data.serviceAreaCityId ?? null);
+  const [chosenCountry, setChosenCountry] = useState(data.serviceAreaCountryCode);
+  const countryPending = chosenCountry !== data.serviceAreaCountryCode;
+  const cityQuery = useWorkAreaCities(chosenCountry);
+  const cities = Array.isArray(cityQuery.data?.cities) ? cityQuery.data.cities : [];
+  const selectedCity = findWorkAreaCity(cities, cityId, city);
+  const citiesUnavailable =
+    cityQuery.isError ||
+    (cityQuery.isSuccess &&
+      (!cityQuery.data.catalogAvailable || !Array.isArray(cityQuery.data.cities)));
   const [point, setPoint] = useState<ServiceAreaPoint | null>(() =>
     data.serviceAreaLat != null && data.serviceAreaLng != null
       ? { lat: data.serviceAreaLat, lng: data.serviceAreaLng }
@@ -81,16 +88,24 @@ export function ServiceAreaTaskScreen({ view, lang, editable }: ServiceAreaTaskS
     ? marketsQuery.data.markets.find((m) => m.countryCode === data.serviceAreaCountryCode)
     : undefined;
   const marketBounds = selectedMarket?.bounds ?? null;
+  useEffect(() => setChosenCountry(data.serviceAreaCountryCode), [data.serviceAreaCountryCode]);
 
   useEffect(() => {
     if (autosave.isDirty) return;
     setCity(data.serviceAreaCity ?? '');
+    setCityId(data.serviceAreaCityId ?? null);
     setPoint(
       data.serviceAreaLat != null && data.serviceAreaLng != null
         ? { lat: data.serviceAreaLat, lng: data.serviceAreaLng }
         : null,
     );
-  }, [data.serviceAreaCity, data.serviceAreaLat, data.serviceAreaLng, autosave.isDirty]);
+  }, [
+    data.serviceAreaCity,
+    data.serviceAreaCityId,
+    data.serviceAreaLat,
+    data.serviceAreaLng,
+    autosave.isDirty,
+  ]);
   useEffect(
     () => () => {
       request.current += 1;
@@ -128,7 +143,7 @@ export function ServiceAreaTaskScreen({ view, lang, editable }: ServiceAreaTaskS
       next.lng > marketBounds.east);
 
   const selectPoint = (next: ServiceAreaPoint): boolean => {
-    if (!editable) return false;
+    if (!editable || countryPending) return false;
     cancelLookup();
     if (outsideMarket(next)) {
       setLocationMessage(copy.pointOutsideMarket);
@@ -174,9 +189,20 @@ export function ServiceAreaTaskScreen({ view, lang, editable }: ServiceAreaTaskS
           controller.signal,
         ).finally(() => window.clearTimeout(timeout));
         if (id !== request.current) return;
-        if (result.status === 'ok' && result.city.trim()) {
-          setCity(result.city);
-          autosave.save({ serviceAreaCity: result.city.trim() });
+        const matchedCity =
+          result.status === 'ok' ? findWorkAreaCity(cities, null, result.city) : undefined;
+        if (matchedCity) {
+          setCity(matchedCity.nameEn);
+          setCityId(matchedCity.id);
+          // An already-running drain may have saved the point before this
+          // lookup finished. Changing city clears its old point on the server,
+          // so keep the resolved city and this GPS fix in the same write.
+          autosave.save({
+            serviceAreaCity: matchedCity.nameEn,
+            serviceAreaCityId: matchedCity.id,
+            serviceAreaLat: next.lat,
+            serviceAreaLng: next.lng,
+          });
           setLocationMessage(copy.locationSelected);
         } else setLocationMessage(copy.cityLookupFailed);
       })
@@ -204,6 +230,8 @@ export function ServiceAreaTaskScreen({ view, lang, editable }: ServiceAreaTaskS
       point ||
       city.trim() !== '' ||
       !marketBounds ||
+      !cityQuery.isSuccess ||
+      !cityQuery.data.catalogAvailable ||
       marketsQuery.isError ||
       checkedGrantedLocation.current
     )
@@ -228,7 +256,15 @@ export function ServiceAreaTaskScreen({ view, lang, editable }: ServiceAreaTaskS
     return () => {
       cancelled = true;
     };
-  }, [editable, point, city, marketBounds, marketsQuery.isError]);
+  }, [
+    editable,
+    point,
+    city,
+    marketBounds,
+    marketsQuery.isError,
+    cityQuery.isSuccess,
+    cityQuery.data,
+  ]);
 
   /**
    * The radius in force, and where it comes from now.
@@ -297,13 +333,16 @@ export function ServiceAreaTaskScreen({ view, lang, editable }: ServiceAreaTaskS
       timezoneAutosave.save({ timezone: value });
       return;
     }
+    setChosenCountry(value);
     if (data.serviceAreaCountryCode && value !== data.serviceAreaCountryCode) {
       checkedGrantedLocation.current = true;
       setCity('');
+      setCityId(null);
       setPoint(null);
       autosave.save({
         serviceAreaCountryCode: value,
         serviceAreaCity: null,
+        serviceAreaCityId: null,
         serviceAreaLat: null,
         serviceAreaLng: null,
       });
@@ -351,22 +390,31 @@ export function ServiceAreaTaskScreen({ view, lang, editable }: ServiceAreaTaskS
           the place the question is actually asked. That is where it does its
           work: a provider decides how honestly to answer while reading the
           field, not while reading a panel above it. */}
-      <ProviderTextInput
+      <WorkAreaCityField
+        lang={lang}
         label={copy.cityLabel}
         hint={copy.areaHint}
-        data-testid="service-area-city"
-        data-review-field="serviceAreaCity"
-        value={city}
-        disabled={!editable}
-        autoComplete="address-level2"
-        onChange={(event) => {
+        testId="service-area-city"
+        countryCode={chosenCountry}
+        cities={cities}
+        selectedId={selectedCity?.id ?? null}
+        savedName={city}
+        loading={cityQuery.isFetching}
+        unavailable={citiesUnavailable}
+        disabled={!editable || countryPending}
+        onRetry={() => void cityQuery.refetch()}
+        onChange={(next) => {
           cancelLookup();
           checkedGrantedLocation.current = true;
-          setCity(event.target.value);
-          autosave.save({ serviceAreaCity: event.target.value.trim() || null });
-        }}
-        onBlur={() => {
-          autosave.save({ serviceAreaCity: city.trim() || null });
+          setCity(next?.nameEn ?? '');
+          setCityId(next?.id ?? null);
+          setPoint(null);
+          autosave.save({
+            serviceAreaCity: next?.nameEn ?? null,
+            serviceAreaCityId: next?.id ?? null,
+            serviceAreaLat: null,
+            serviceAreaLng: null,
+          });
         }}
       />
 
@@ -375,7 +423,14 @@ export function ServiceAreaTaskScreen({ view, lang, editable }: ServiceAreaTaskS
           tone="secondary"
           shape="onboarding"
           data-testid="service-area-locate"
-          disabled={!editable || locating}
+          disabled={
+            !editable ||
+            countryPending ||
+            locating ||
+            cityQuery.isFetching ||
+            citiesUnavailable ||
+            !selectedMarket
+          }
           onClick={locate}
         >
           <LocateFixed size={18} aria-hidden="true" />
@@ -398,7 +453,7 @@ export function ServiceAreaTaskScreen({ view, lang, editable }: ServiceAreaTaskS
             point={point}
             radiusKm={radiusKm}
             lang={lang}
-            editable={editable}
+            editable={editable && !countryPending}
             bounds={marketBounds}
             onSelect={selectPoint}
           />

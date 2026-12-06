@@ -11,6 +11,8 @@ import {
   useProviderWorkAreaChange,
 } from '../../hooks/provider/useProviderWorkAreaChange';
 import { useSupportedMarkets } from '../../hooks/provider/useSupportedMarkets';
+import { findWorkAreaCity, useWorkAreaCities } from '../../hooks/provider/useWorkAreaCities';
+import { WorkAreaCityField } from './WorkAreaCityField';
 import { countryName } from '../provider-onboarding-v2/copy/market-copy';
 import type { ServiceAreaPoint } from '../provider-onboarding-v2/components/ServiceAreaMap';
 import {
@@ -40,6 +42,13 @@ export function ProviderWorkAreaSettings({
   const query = useProviderWorkAreaChange();
   const cancel = useCancelProviderWorkAreaChange();
   const data = query.data;
+  const currentVerified = data?.currentValidation === 'VERIFIED';
+  const currentNeedsReview = data?.currentValidation === 'REVIEW_REQUIRED';
+  const currentTitle = currentVerified
+    ? copy.current
+    : currentNeedsReview
+      ? copy.areaNeedsReview
+      : copy.savedArea;
   const Back = lang === 'ar' ? ArrowRight : ArrowLeft;
   return (
     <section
@@ -75,15 +84,25 @@ export function ProviderWorkAreaSettings({
       ) : null}
       {data && !query.isError ? (
         <div className="grid gap-4">
-          <section className={cardClass} aria-label={copy.current}>
+          <section className={cardClass} aria-label={currentTitle}>
             <h2 className="mb-2 flex items-center gap-2 font-bold">
               <MapPin size={18} aria-hidden />
-              {copy.current}
+              {currentTitle}
             </h2>
-            <p data-testid="approved-work-area" className="text-lg font-semibold">
-              <bdi>{workAreaName(data.current, lang)}</bdi>
-            </p>
-            <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">{copy.currentHint}</p>
+            {currentVerified ? (
+              <>
+                <p data-testid="approved-work-area" className="text-lg font-semibold">
+                  <bdi>{workAreaName(data.current, lang)}</bdi>
+                </p>
+                <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">
+                  {copy.currentHint}
+                </p>
+              </>
+            ) : (
+              <p role="status" data-testid="saved-work-area-verification" className="text-sm">
+                {currentNeedsReview ? copy.areaReviewHint : copy.areaVerificationUnavailable}
+              </p>
+            )}
             <AreaPolicy area={data.current} lang={lang} />
           </section>
           {data.pending ? (
@@ -189,6 +208,14 @@ function WorkAreaRequestForm({
   const mutation = useCreateProviderWorkAreaChange();
   const [country, setCountry] = useState(view.current.countryCode ?? '');
   const [city, setCity] = useState(view.current.city ?? '');
+  const [cityId, setCityId] = useState(view.current.cityId ?? null);
+  const cityQuery = useWorkAreaCities(country || null);
+  const cities = Array.isArray(cityQuery.data?.cities) ? cityQuery.data.cities : [];
+  const selectedCity = findWorkAreaCity(cities, cityId, city);
+  const citiesUnavailable =
+    cityQuery.isError ||
+    (cityQuery.isSuccess &&
+      (!cityQuery.data.catalogAvailable || !Array.isArray(cityQuery.data.cities)));
   const [timezone, setTimezone] = useState(view.current.timezone ?? '');
   const [reason, setReason] = useState('');
   const [point, setPoint] = useState<ServiceAreaPoint | null>(
@@ -214,6 +241,7 @@ function WorkAreaRequestForm({
     : 0;
   const changed =
     country !== view.current.countryCode ||
+    (selectedCity?.id ?? null) !== (view.current.cityId ?? null) ||
     city.trim() !== view.current.city ||
     point?.lat !== (view.current.lat ?? undefined) ||
     point?.lng !== (view.current.lng ?? undefined) ||
@@ -223,7 +251,9 @@ function WorkAreaRequestForm({
     !busy &&
     !markets.isError &&
     !!selected &&
-    !!city.trim() &&
+    !!selectedCity &&
+    !citiesUnavailable &&
+    !cityQuery.isFetching &&
     reason.trim().length >= 3 &&
     Number.isInteger(radiusKm) &&
     radiusKm > 0 &&
@@ -241,7 +271,8 @@ function WorkAreaRequestForm({
         mutation.mutate({
           expectedRevision: view.revision,
           countryCode: country,
-          city: city.trim(),
+          cityId: selectedCity!.id,
+          city: selectedCity!.nameEn,
           lat: point?.lat ?? null,
           lng: point?.lng ?? null,
           radiusKm,
@@ -276,6 +307,7 @@ function WorkAreaRequestForm({
           required
           onChange={(event) => {
             setCountry(event.target.value);
+            setCityId(null);
             setCity('');
             setPoint(null);
             setTimezone('');
@@ -298,29 +330,26 @@ function WorkAreaRequestForm({
           ))}
         </select>
       </div>
-      <div className="grid gap-1.5">
-        <label htmlFor={`${id}-city`} className="font-semibold">
-          {copy.city}
-        </label>
-        <input
-          id={`${id}-city`}
-          className={inputClass}
-          autoComplete="address-level2"
-          value={city}
-          maxLength={120}
-          required
-          disabled={busy || !selected}
-          aria-describedby={`${id}-city-hint`}
-          onChange={(event) => {
-            setCity(event.target.value);
-            setPoint(null);
-            mutation.reset();
-          }}
-        />
-        <p id={`${id}-city-hint`} className="text-sm text-slate-500">
-          {copy.cityHint}
-        </p>
-      </div>
+      <WorkAreaCityField
+        lang={lang}
+        label={copy.city}
+        hint={copy.cityHint}
+        className={inputClass}
+        countryCode={country || null}
+        cities={cities}
+        selectedId={selectedCity?.id ?? null}
+        savedName={city}
+        loading={cityQuery.isFetching}
+        unavailable={citiesUnavailable}
+        disabled={busy || !selected}
+        onRetry={() => void cityQuery.refetch()}
+        onChange={(next) => {
+          setCity(next?.nameEn ?? '');
+          setCityId(next?.id ?? null);
+          setPoint(null);
+          mutation.reset();
+        }}
+      />
       {selected?.timezone.kind === 'ASK' ? (
         <div className="grid gap-1.5">
           <label htmlFor={`${id}-timezone`} className="font-semibold">

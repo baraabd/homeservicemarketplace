@@ -84,6 +84,8 @@ function makeBookingRow(
       description: 'Leaky kitchen sink',
       mediaUrls: [],
       idempotencyKey: null,
+      currency: null,
+      countryCode: null,
       // Sprint 6 — promoted location columns.
       locationCityKey: null,
       locationLat: null,

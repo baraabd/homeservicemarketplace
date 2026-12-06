@@ -11,6 +11,7 @@ import {
 import type { TaskScreenFile } from './phase5-evidence-ledger';
 
 import { seedLanguage } from './fixtures';
+import { WORK_AREA_CITIES } from './work-area-city-fixtures';
 import {
   addPortfolioPhoto,
   api,
@@ -61,6 +62,7 @@ const WATCHED = [
   '/me/provider/onboarding/hub',
   '/me/provider/onboarding/review',
   '/me/provider/onboarding/steps/',
+  '/me/provider/work-area-cities',
 ];
 
 test.describe('provider onboarding v2 — the edit survives', () => {
@@ -372,7 +374,7 @@ test.describe('provider onboarding v2 — the edit survives', () => {
 
   // ── Task 3 — Work area ───────────────────────────────────────────────────
 
-  test('WORK_AREA: a city typed and abandoned survives a reload and a fresh sign-in', async ({
+  test('WORK_AREA: a city selected and abandoned survives a reload and a fresh sign-in', async ({
     page,
     context,
     browser,
@@ -389,7 +391,8 @@ test.describe('provider onboarding v2 — the edit survives', () => {
     // So the editable answer on this screen is the CITY, and that is what a
     // persistence test for it has to be about. Asserting a control the
     // approved design removed would fail forever while proving nothing.
-    const CITY = `Aleppo ${Date.now()}`;
+    const CITY = WORK_AREA_CITIES.Aleppo.nameEn;
+    const CITY_ID = WORK_AREA_CITIES.Aleppo.id;
     const account = await readyProvider(['LOCATION']);
     const seen = watchTraffic(page);
     await prepare(page, context, account);
@@ -397,23 +400,36 @@ test.describe('provider onboarding v2 — the edit survives', () => {
     await page.goto('/provider/onboarding/WORK_AREA');
     const city = page.getByTestId('service-area-city');
     await expect(city).toBeVisible();
-    await city.fill(CITY);
+    const before = await draftFromApi(account);
+    await page.getByTestId('market-select').selectOption('SY');
+    await expect(city).toBeEnabled();
+    await city.selectOption(CITY_ID);
 
     await page.getByRole('button', { name: /back to tasks/i }).click();
     await expect(page.getByTestId('hub-task-list')).toBeVisible();
 
     await page.goto('/provider/onboarding/WORK_AREA');
-    await expect(page.getByTestId('service-area-city')).toHaveValue(CITY);
+    await expect(page.getByTestId('service-area-city')).toHaveValue(CITY_ID);
     await page.reload();
-    await expect(page.getByTestId('service-area-city')).toHaveValue(CITY);
+    await expect(page.getByTestId('service-area-city')).toHaveValue(CITY_ID);
 
-    expect((await draftFromApi(account)).serviceAreaCity).toBe(CITY);
+    expect(await draftFromApi(account)).toMatchObject({
+      serviceAreaCity: CITY,
+      serviceAreaCityId: CITY_ID,
+      serviceAreaCountryCode: 'SY',
+    });
 
     // Read from the control, not restated from the constant: the marker's
     // three observations are only worth cross-checking if they are three
     // separate reads. `inputValue()` runs after the assertion above, so a
     // wrong value fails there and is never written down as evidence.
-    const reloaded = { serviceAreaCity: await page.getByTestId('service-area-city').inputValue() };
+    const reloaded = {
+      serviceAreaCityId: await page.getByTestId('service-area-city').inputValue(),
+      serviceAreaCity: await page
+        .getByTestId('service-area-city')
+        .locator('option:checked')
+        .innerText(),
+    };
 
     const freshly = await proveSurvivesFreshSignIn(
       browser,
@@ -421,17 +437,24 @@ test.describe('provider onboarding v2 — the edit survives', () => {
       'WORK_AREA',
       async (freshPage) => {
         const field = freshPage.getByTestId('service-area-city');
-        await expect(field).toHaveValue(CITY);
-        return { serviceAreaCity: await field.inputValue() };
+        await expect(field).toHaveValue(CITY_ID);
+        return {
+          serviceAreaCityId: await field.inputValue(),
+          serviceAreaCity: await field.locator('option:checked').innerText(),
+        };
       },
     );
 
     await recordDurable('ServiceAreaTaskScreen.tsx', account, '/provider/onboarding/WORK_AREA', {
-      before: { serviceAreaCity: undefined },
-      after: { serviceAreaCity: CITY },
+      before: {
+        serviceAreaCity: before.serviceAreaCity,
+        serviceAreaCityId: before.serviceAreaCityId,
+      },
+      after: { serviceAreaCity: CITY, serviceAreaCityId: CITY_ID },
       observedAfterReload: reloaded,
       observedAfterFreshSignIn: freshly,
-      readDatabase: () => readProfileValues(account.profileId, ['serviceAreaCity']),
+      readDatabase: () =>
+        readProfileValues(account.profileId, ['serviceAreaCity', 'serviceAreaCityId']),
     });
 
     assertCleanTraffic(seen);

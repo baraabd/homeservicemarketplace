@@ -20,10 +20,16 @@ function mkHost(
     originalUrl: string;
     header: (k: string) => string | undefined;
   }> = {},
+  responseState: Partial<{
+    headersSent: boolean;
+    destroyed: boolean;
+    writableEnded: boolean;
+  }> = {},
 ) {
   const json = jest.fn();
   const status = jest.fn().mockReturnValue({ json });
-  const res = { status, json };
+  const destroy = jest.fn();
+  const res = { status, json, destroy, ...responseState };
   const request = {
     url: req.url ?? '/whatever',
     originalUrl: req.originalUrl,
@@ -37,7 +43,7 @@ function mkHost(
       getNext: () => undefined as never,
     }),
   } as unknown as ArgumentsHost;
-  return { host, status, json };
+  return { host, status, json, destroy };
 }
 
 function mkConfig(isProduction = false): AppConfigService {
@@ -45,6 +51,33 @@ function mkConfig(isProduction = false): AppConfigService {
 }
 
 describe('AllExceptionsFilter', () => {
+  describe('committed and disconnected responses', () => {
+    it.each([
+      [{ headersSent: true }, true],
+      [{ destroyed: true }, false],
+      [{ writableEnded: true }, false],
+      [{ headersSent: true, destroyed: true }, false],
+    ] as const)('logs the original failure without a second response: %j', (state, terminate) => {
+      const log = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+      try {
+        const { host, status, json, destroy } = mkHost({}, state);
+        const failure = new Error('Original storage failure');
+        expect(() => new AllExceptionsFilter(mkConfig(true)).catch(failure, host)).not.toThrow();
+        expect(log).toHaveBeenCalledTimes(1);
+        expect(log.mock.calls[0][0]).toMatchObject({
+          status: 500,
+          code: 'INTERNAL_ERROR',
+          err: expect.objectContaining({ message: 'Original storage failure' }),
+        });
+        expect(status).not.toHaveBeenCalled();
+        expect(json).not.toHaveBeenCalled();
+        expect(destroy).toHaveBeenCalledTimes(terminate ? 1 : 0);
+      } finally {
+        log.mockRestore();
+      }
+    });
+  });
+
   describe.each([
     ['debug', () => new BadRequestException('Invalid request'), 400],
     ['error', () => new Error('Synthetic failure'), 500],

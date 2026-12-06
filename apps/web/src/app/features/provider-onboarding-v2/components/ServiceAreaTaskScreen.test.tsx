@@ -6,6 +6,10 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useEffect } from 'react';
 
 import { api } from '../../../../lib/api';
+import {
+  mockWorkAreaCities,
+  WORK_AREA_MARKETS_FIXTURE,
+} from '../../../../test-support/work-area-fixtures';
 import { providerQueryKeys } from '../../../../lib/provider/query-keys';
 import { LanguageProvider } from '../../../i18n/LanguageContext';
 import { ServiceAreaTaskScreen } from './ServiceAreaTaskScreen';
@@ -60,8 +64,8 @@ const DRAFT = (over: Record<string, unknown> = {}) => {
     ...rest,
     data: {
       serviceAreaCity: null,
-      serviceAreaCountry: null,
-      serviceAreaCountryCode: null,
+      serviceAreaCountry: 'Syria',
+      serviceAreaCountryCode: 'SY',
       serviceAreaLat: null,
       serviceAreaLng: null,
       serviceAreaRadiusKm: null,
@@ -89,6 +93,12 @@ const originalGeolocation = navigator.geolocation;
 
 beforeEach(() => {
   mock = new MockAdapter(api);
+  mockWorkAreaCities(mock);
+  mock.onGet('/v1/me/provider/onboarding/markets').reply(200, {
+    markets: WORK_AREA_MARKETS_FIXTURE,
+    selectedCountryCode: 'SY',
+    locationSuggestionAvailable: false,
+  });
   mock.onPatch(PATCH).reply(200, DRAFT());
 });
 
@@ -191,20 +201,24 @@ describe('the work area editor', () => {
   it('saves the city to the LOCATION step', async () => {
     renderScreen();
 
+    await screen.findByRole('option', { name: 'Aleppo' });
     fireEvent.change(await screen.findByTestId('service-area-city'), {
-      target: { value: 'Aleppo, Al-Furqan' },
+      target: { value: 'sy-aleppo' },
     });
 
     await waitFor(() => expect(mock.history.patch.length).toBeGreaterThan(0));
-    const sent = mock.history.patch.find((r) => r.url?.includes('LOCATION'));
+    const sent = mock.history.patch.find(
+      (r) => r.url?.includes('LOCATION') && 'serviceAreaCityId' in JSON.parse(r.data),
+    );
     expect(sent, 'the write goes to the LOCATION step').toBeTruthy();
-    expect(JSON.parse(sent!.data).serviceAreaCity).toBe('Aleppo, Al-Furqan');
+    expect(JSON.parse(sent!.data).serviceAreaCity).toBe('Aleppo');
   });
 
   it('clears the persisted draft city with null instead of retaining a hidden older city', async () => {
     renderScreen(DRAFT({ data: { serviceAreaCity: 'Aleppo' } }));
 
-    fireEvent.change(await screen.findByTestId('service-area-city'), { target: { value: '  ' } });
+    await screen.findByRole('option', { name: 'Aleppo' });
+    fireEvent.change(await screen.findByTestId('service-area-city'), { target: { value: '' } });
     fireEvent.blur(screen.getByTestId('service-area-city'));
 
     fireEvent.click(screen.getByRole('button', { name: 'Flush location' }));
@@ -239,8 +253,9 @@ describe('the work area editor', () => {
       }),
     );
 
+    await screen.findByRole('option', { name: 'Aleppo' });
     fireEvent.change(await screen.findByTestId('service-area-city'), {
-      target: { value: 'Aleppo, Al-Furqan' },
+      target: { value: 'sy-aleppo' },
     });
     await waitFor(() => expect(mock.history.patch.length).toBeGreaterThan(0));
 
@@ -362,10 +377,10 @@ describe('Arabic', () => {
     renderScreen(DRAFT({ data: { serviceAreaRadiusKm: 15 } }), 'ar');
 
     expect(
-      await screen.findByRole('textbox', { name: SERVICE_AREA_COPY.ar.cityLabel }),
+      await screen.findByRole('combobox', { name: SERVICE_AREA_COPY.ar.cityLabel }),
     ).toBeInTheDocument();
     expect(screen.getByText(SERVICE_AREA_COPY.ar.areaHint)).toBeInTheDocument();
-    expect(screen.queryByRole('textbox', { name: EN.cityLabel })).toBeNull();
+    expect(screen.queryByRole('combobox', { name: EN.cityLabel })).toBeNull();
   });
 });
 

@@ -111,7 +111,10 @@ dbDescribe('Admin provider review workspace (real PostgreSQL and HTTP)', () => {
 
   beforeAll(async () => {
     locks = await acquireAdvisoryLocks([
-      { resource: 'providerLifecycle', mode: 'shared' },
+      // Renewal publishes a country-scoped policy for the real SY market.
+      // Keep other provider fixtures out until that policy is retired again;
+      // the old invented country could not affect their policy resolution.
+      { resource: 'providerLifecycle', mode: 'exclusive' },
       { resource: 'outbox', mode: 'shared' },
       { resource: 'seed', mode: 'shared' },
       { resource: 'workAccessGrants', mode: 'shared' },
@@ -276,7 +279,7 @@ dbDescribe('Admin provider review workspace (real PostgreSQL and HTTP)', () => {
     await prisma.verificationRequirementPolicy.create({
       data: {
         version: policy,
-        country: 'ZZ',
+        country: 'SY',
         providerType: 'INDIVIDUAL',
         requirements: { documents: ['INDIVIDUAL_IDENTITY'], verificationRequired: true },
         // Case tests use the exact stamped policy. Retirement keeps this fixture
@@ -342,9 +345,10 @@ dbDescribe('Admin provider review workspace (real PostgreSQL and HTTP)', () => {
         phoneNumber: '+963900000111',
         headline: 'Residential electrical maintenance',
         bio: 'Experienced residential electrician with detailed references and a complete service application.',
-        serviceAreaCountry: 'Test country',
-        serviceAreaCountryCode: 'ZZ',
-        serviceAreaCity: 'Review City',
+        serviceAreaCountry: 'Syria',
+        serviceAreaCountryCode: 'SY',
+        serviceAreaCity: 'Aleppo',
+        serviceAreaCityId: 'geonames-170063',
         serviceAreaRadiusKm: 20,
         primaryServiceCategoryId: categoryId,
         yearsOfExperience: 7,
@@ -372,14 +376,14 @@ dbDescribe('Admin provider review workspace (real PostgreSQL and HTTP)', () => {
         providerProfileId: profileId,
         policyVersion: policy,
         state: 'SUBMITTED',
-        country: 'ZZ',
+        country: 'SY',
         providerType: 'INDIVIDUAL',
         submittedAt: new Date(),
         requirementsSnapshot: {
           policyVersion: policy,
           verificationRequired: true,
           subjectScope: {
-            countryCode: 'ZZ',
+            countryCode: 'SY',
             providerType: 'INDIVIDUAL',
             categoryIds: [categoryId],
           },
@@ -444,7 +448,7 @@ dbDescribe('Admin provider review workspace (real PostgreSQL and HTTP)', () => {
       schemaVersion: 1,
       profile: { yearsOfExperience: 7, phoneVerifiedAt: null },
       services: { primarySpecialtyId: categoryId },
-      workArea: { countryCode: 'ZZ', radiusKm: 20 },
+      workArea: { countryCode: 'SY', city: 'Aleppo', radiusKm: 20 },
       availability: {
         intervals: [{ dayOfWeek: 1, startMinute: 540, endMinute: 1020, timezone: 'Asia/Damascus' }],
       },
@@ -703,9 +707,9 @@ dbDescribe('Admin provider review workspace (real PostgreSQL and HTTP)', () => {
     expect(grants[0].status).toBe('EXPIRED');
     expect(grants[0].revokedAt).toBeNull(); // Renewal expires access; it is not a revocation sanction.
     expect(notifications).toHaveLength(1);
-    // Publish only this isolated fixture scope to prove the normal provider
-    // create endpoint can now start a fresh pinned case. Other cases remain
-    // judged against their original immutable policy snapshots.
+    // The exclusive lifecycle lock isolates this temporary SY policy while
+    // the normal provider create endpoint starts a fresh pinned case. Other
+    // cases remain judged against their original immutable policy snapshots.
     await prisma.verificationRequirementPolicy.update({
       where: { version: policy },
       data: { retiredAt: null },

@@ -69,6 +69,12 @@ import { describeTimezone, resolveTimezone } from './service-area/timezone-resol
 // re-implemented: if the two ever disagree, a provider silently stops being
 // reachable by requests in their own city and nothing errors.
 import { normaliseCityKey } from '../../../shared/geo/service-area';
+import {
+  canonicalCountryName,
+  explicitAddressCountry,
+  providerCountry,
+} from '../../../shared/geo/market-pricing';
+import { resolveWorkAreaCity } from '../../../shared/geo/work-area-city';
 import { AuditService } from '../../iam/audit/audit.service';
 import {
   MAX_INTERVALS_PER_PROVIDER,
@@ -141,6 +147,7 @@ const STEP_WRITABLE_FIELDS: Record<ProviderOnboardingStep, readonly string[]> = 
   IDENTITY: ['displayName', 'profileImageUrl', 'phoneNumber'],
   LOCATION: [
     'serviceAreaCity',
+    'serviceAreaCityId',
     'serviceAreaCountry',
     'serviceAreaCountryCode',
     'serviceAreaLat',
@@ -433,6 +440,18 @@ export class ProviderOnboardingWizardService {
       }
 
       const candidate = this.toCandidate(ctx);
+      const cityIssue = await this.submissionCityIssue(ctx, trx);
+      if (cityIssue) {
+        throw new AppError(
+          'VALIDATION_ERROR',
+          'Choose a city listed for your operating country.',
+          422,
+          {
+            reason: 'CITY_SELECTION_REQUIRED',
+            missing: [cityIssue],
+          },
+        );
+      }
 
       // CLAIM THE TRANSITION FIRST, and conditionally.
       //
@@ -739,35 +758,79 @@ export class ProviderOnboardingWizardService {
           }
         }
 
-        if (body.serviceAreaCity !== undefined) {
-          profileData.serviceAreaCity = trimToNull(body.serviceAreaCity);
-          // Sprint 6's normalised match key is written by the SAME code path
-          // that writes the display value, which is what keeps the two from
-          // drifting. See ADR 0003.
-          profileData.serviceAreaCityKey = normaliseCityKey(body.serviceAreaCity);
-        }
-        if (body.serviceAreaCountry !== undefined) {
-          profileData.serviceAreaCountry = trimToNull(body.serviceAreaCountry);
+        const marketChanged =
+          body.serviceAreaCountryCode !== undefined &&
+          (body.serviceAreaCountryCode?.toUpperCase() ?? null) !==
+            (p.serviceAreaCountryCode ?? null);
+        if (
+          body.serviceAreaCountry &&
+          explicitAddressCountry(body.serviceAreaCountry) !== effectiveCountry
+        )
+          throw new AppError(
+            'VALIDATION_ERROR',
+            'Country label must match the selected country.',
+            400,
+            { reason: 'COUNTRY_NAME_MISMATCH' },
+          );
+        const clearingCity =
+          body.serviceAreaCityId === null ||
+          body.serviceAreaCity === null ||
+          body.serviceAreaCity === '';
+        const selectingCity =
+          !clearingCity &&
+          (body.serviceAreaCityId !== undefined || body.serviceAreaCity !== undefined);
+        let cityChanged = false;
+        if (selectingCity) {
+          if (!market)
+            throw new AppError(
+              'VALIDATION_ERROR',
+              'Select a country before choosing a city.',
+              400,
+              { reason: 'COUNTRY_REQUIRED' },
+            );
+          const city = await resolveWorkAreaCity(trx, {
+            countryCode: market.countryCode,
+            cityId: body.serviceAreaCityId,
+            city: body.serviceAreaCity,
+          });
+          profileData.serviceAreaCity = city.labelEn;
+          profileData.serviceAreaCityKey = normaliseCityKey(city.labelEn);
+          profileData.serviceAreaCityId = city.id;
+          cityChanged = city.id !== p.serviceAreaCityId;
+        } else if (clearingCity || marketChanged || clearingCountry) {
+          profileData.serviceAreaCity = null;
+          profileData.serviceAreaCityKey = null;
+          profileData.serviceAreaCityId = null;
+          cityChanged = p.serviceAreaCity != null;
         }
         if (body.serviceAreaCountryCode !== undefined) {
-          // Sprint 9B.19 — the machine-readable half. Written beside the
-          // display name rather than instead of it: the name is what the
-          // provider chose to call their country, in their language, and
-          // deriving one from the other by string matching is one spelling
-          // away from resolving to nothing.
           profileData.serviceAreaCountryCode = body.serviceAreaCountryCode
             ? body.serviceAreaCountryCode.toUpperCase()
             : null;
         }
+        profileData.serviceAreaCountry = canonicalCountryName(effectiveCountry);
         // R09 — the starting point, judged against the market this write
         // leaves the provider in. Refused BEFORE anything is committed, like
         // the market check above: `profileData` is only staged so far.
-        const marketChanged =
-          body.serviceAreaCountryCode !== undefined &&
-          (body.serviceAreaCountryCode ? body.serviceAreaCountryCode.toUpperCase() : null) !==
-            (p.serviceAreaCountryCode ?? null);
+        if (cityChanged || clearingCountry) {
+          profileData.serviceAreaLat = null;
+          profileData.serviceAreaLng = null;
+        }
+        if (!market && (body.serviceAreaLat != null || body.serviceAreaLng != null)) {
+          throw new AppError(
+            'VALIDATION_ERROR',
+            'Select a country before choosing a work point.',
+            400,
+            {
+              reason: 'COUNTRY_REQUIRED',
+            },
+          );
+        }
         const point = resolveWorkAreaPoint({
-          stored: { lat: p.serviceAreaLat ?? null, lng: p.serviceAreaLng ?? null },
+          stored:
+            cityChanged || clearingCountry
+              ? { lat: null, lng: null }
+              : { lat: p.serviceAreaLat ?? null, lng: p.serviceAreaLng ?? null },
           requested: { lat: body.serviceAreaLat, lng: body.serviceAreaLng },
           market,
           marketChanged,
@@ -867,7 +930,7 @@ export class ProviderOnboardingWizardService {
           profileData.workshopLng = body.workshopLng ?? lng;
         }
         if (body.serviceAreaIds !== undefined) {
-          await this.writeServiceAreas(ctx, body.serviceAreaIds, trx);
+          await this.writeServiceAreas(ctx, body.serviceAreaIds, trx, effectiveCountry);
         }
         break;
       }
@@ -1312,13 +1375,14 @@ export class ProviderOnboardingWizardService {
     ctx: OnboardingContext,
     ids: string[],
     trx: PrismaTx,
+    countryCode: string | null,
   ): Promise<void> {
     const max = await this.numberSetting(MAX_SERVICE_AREAS_KEY, trx);
     if (ids.length > max) {
       throw new AppError('VALIDATION_ERROR', `You can cover at most ${max} areas.`, 400);
     }
 
-    const places = await this.drafts.findPlaces(ids, trx);
+    const places = await this.drafts.findPlaces(ids, trx, countryCode);
     const known = new Set([...places.cityIds, ...places.districtIds, ...places.neighborhoodIds]);
     const unknown = ids.filter((id) => !known.has(id));
     if (unknown.length > 0) {
@@ -1477,12 +1541,38 @@ export class ProviderOnboardingWizardService {
     });
   }
 
-  /** Every projection uses the same completeness and live-market decisions. */
+  /** Every projection uses the same completeness, market and catalog decisions. */
   private async projectedIssues(ctx: OnboardingContext): Promise<ProviderOnboardingIssue[]> {
     const issues = evaluateOnboarding(this.toCandidate(ctx));
     const marketIssue = await this.submissionMarketIssue(ctx);
     if (marketIssue) issues.push(marketIssue);
+    if (!marketIssue && !issues.some((issue) => issue.field === 'serviceAreaCity')) {
+      const cityIssue = await this.submissionCityIssue(ctx);
+      if (cityIssue) issues.push(cityIssue);
+    }
     return issues;
+  }
+
+  /** Legacy labels and catalog withdrawals must block the read models exactly
+   * as they block the transactional submit, without changing saved answers. */
+  private async submissionCityIssue(
+    ctx: OnboardingContext,
+    trx?: PrismaTx,
+  ): Promise<ProviderOnboardingIssue | null> {
+    try {
+      await this.providers.resolveOperatingCity(
+        {
+          countryCode: providerCountry(ctx.profile) ?? '',
+          cityId: ctx.profile.serviceAreaCityId,
+          city: ctx.profile.serviceAreaCity,
+        },
+        trx,
+      );
+      return null;
+    } catch (error) {
+      if (!(error instanceof AppError)) throw error;
+      return { field: 'serviceAreaCity', code: 'REQUIRED' };
+    }
   }
 
   private reviewFeedback(ctx: OnboardingContext): ProviderOnboardingFeedback | null {
@@ -1499,8 +1589,13 @@ export class ProviderOnboardingWizardService {
     ctx: OnboardingContext,
     trx?: PrismaTx,
   ): Promise<ProviderOnboardingIssue | null> {
-    const country = ctx.profile.serviceAreaCountryCode ?? null;
-    if (country === null || (await this.markets.findEnabled(country, trx))) return null;
+    const country = providerCountry(ctx.profile);
+    const hasCountry = Boolean(
+      ctx.profile.serviceAreaCountryCode?.trim() || ctx.profile.serviceAreaCountry?.trim(),
+    );
+    if (!hasCountry || (country !== null && (await this.markets.findEnabled(country, trx)))) {
+      return null;
+    }
     return { field: 'serviceAreaCountry', code: 'OUT_OF_RANGE' };
   }
 
@@ -1564,7 +1659,9 @@ export class ProviderOnboardingWizardService {
       phoneVerified: ctx.verifiedAuthPhone !== null || p.phoneVerifiedAt != null,
 
       serviceAreaCity: p.serviceAreaCity ?? null,
-      serviceAreaCountry: p.serviceAreaCountry ?? null,
+      serviceAreaCityId: p.serviceAreaCityId ?? null,
+      serviceAreaCountry:
+        canonicalCountryName(p.serviceAreaCountryCode) ?? p.serviceAreaCountry ?? null,
       serviceAreaCountryCode: p.serviceAreaCountryCode ?? null,
       serviceAreaLat: p.serviceAreaLat ?? null,
       serviceAreaLng: p.serviceAreaLng ?? null,

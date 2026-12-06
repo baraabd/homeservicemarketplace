@@ -22,11 +22,11 @@ concurrency:
 # has a different lock digest and must not be relabelled comparable.
 # This successor installs identical audited dependencies into both historical
 # runtime controls. Full source digests, browser evidence and budgets remain
-# mandatory. Engine.IO 6.6.13 and minimatch 11.0.10 are registered in the
-# successor controls documented in
-# docs/performance/post-r18/SECURITY_DEPENDENCIES_20261206.md.
+# mandatory. Security dependency pins are preserved. The clean-start lifecycle
+# hook changes manifest identity only; its controls are documented in
+# docs/performance/post-r18/MARKET_STARTUP_CONTROLS_20261206.md.
 env:
-  R27_BASELINE_SHA: 2e75cdc4026ff4e9188928fbfe54dbc091acd48f
+  R27_BASELINE_SHA: 0cad30a1f6c72e4b9957eee0c1c6ed9d84ead19d
   R27_CANDIDATE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
 
 jobs:

@@ -19,6 +19,8 @@ export interface ServiceRequestCategoryRef {
 
 export interface ServiceRequestSummary {
   id: string;
+  currency?: string;
+  amountScale?: number;
   status: ServiceRequestStatus;
   category: ServiceRequestCategoryRef | null;
   customServiceText: string | null;

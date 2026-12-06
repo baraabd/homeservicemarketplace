@@ -35,6 +35,7 @@ function makeTx(): TransactionRunner {
 
 function makeProvider(overrides: Partial<ProviderProfile> = {}): ProviderProfile {
   return {
+    serviceAreaCityId: null,
     id: 'pp-1',
     userId: null,
     displayName: 'Omar Al-Khalid',
@@ -122,6 +123,8 @@ function makeBid(overrides: Partial<Bid> = {}, provider = makeProvider()): BidWi
 
 function makeRequest(overrides: Partial<ServiceRequest> = {}): ServiceRequestWithCategory {
   return {
+    currency: null,
+    countryCode: null,
     id: 'req-1',
     seekerUserId: 'user-1',
     categoryId: null,

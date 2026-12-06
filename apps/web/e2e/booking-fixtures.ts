@@ -1,3 +1,4 @@
+import { WORK_AREA_CITIES } from './work-area-city-fixtures';
 import type { BookingDetail, ProviderOnboardingDraftView } from '@homeservicemarketplace/contracts';
 import { randomUUID } from 'node:crypto';
 import { Client } from 'pg';
@@ -101,9 +102,12 @@ export async function workingProvider(categoryId: string, tag: string): Promise<
               "verificationState" = 'VERIFIED',
               verified = TRUE,
               "serviceAreaCity" = 'Aleppo',
-              "serviceAreaCityKey" = 'aleppo'
+              "serviceAreaCityKey" = 'aleppo',
+              "serviceAreaCityId" = $2,
+              "serviceAreaCountry" = 'Syria',
+              "serviceAreaCountryCode" = 'SY'
         WHERE id = $1`,
-      [account.profileId],
+      [account.profileId, WORK_AREA_CITIES.Aleppo.id],
     );
     await db.query('DELETE FROM "ProviderProfileServiceCategory" WHERE "providerProfileId" = $1', [
       account.profileId,
@@ -133,26 +137,34 @@ export async function scheduledBooking(
   provider: Account,
   categoryId: string,
 ): Promise<string> {
-  const request = await api<{ id: string }>(seeker.jar, '/v1/me/requests', {
-    method: 'POST',
-    body: {
-      categoryId,
-      customServiceText: null,
-      description: 'Booking communication acceptance job',
-      mediaAssetIds: [],
-      scheduleType: 'ASAP',
-      scheduledAt: null,
-      addressId: seeker.addressId,
-      manualAddress: null,
+  const request = await api<{ id: string; currency: string; amountScale: number }>(
+    seeker.jar,
+    '/v1/me/requests',
+    {
+      method: 'POST',
+      body: {
+        categoryId,
+        customServiceText: null,
+        description: 'Booking communication acceptance job',
+        mediaAssetIds: [],
+        scheduleType: 'ASAP',
+        scheduledAt: null,
+        addressId: seeker.addressId,
+        manualAddress: null,
+      },
     },
-  });
+  );
   expect(request.status, JSON.stringify(request.body)).toBe(201);
+  expect(request.body.currency, 'the request must carry its own quote currency').toMatch(
+    /^[A-Z]{3}$/,
+  );
+  expect(request.body.amountScale).toBe(2);
   const bid = await api<{ bid: { id: string } }>(provider.jar, '/v1/provider/bids', {
     method: 'POST',
     body: {
       requestId: request.body.id,
       amountDecimal: '120',
-      currency: 'SAR',
+      currency: request.body.currency,
       pricingType: 'FIXED',
     },
   });

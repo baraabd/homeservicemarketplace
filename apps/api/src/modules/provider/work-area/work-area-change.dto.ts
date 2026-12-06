@@ -36,6 +36,11 @@ export class CreateProviderWorkAreaChangeDto implements CreateProviderWorkAreaCh
   city!: string;
 
   @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  cityId?: string;
+
+  @IsOptional()
   @IsNumber({ allowNaN: false, allowInfinity: false })
   @Min(-90)
   @Max(90)

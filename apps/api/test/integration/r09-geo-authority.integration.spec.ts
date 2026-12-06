@@ -142,7 +142,9 @@ d('R09 - work-area geographic authority (real HTTP, real Postgres)', () => {
       where: { id: pp },
       data: {
         serviceAreaCity: 'Helsinki',
+        serviceAreaCityId: `${P}helsinki`,
         serviceAreaCityKey: 'helsinki',
+        serviceAreaCountry: null,
         serviceAreaCountryCode: BOUNDED,
         serviceAreaLat: null,
         serviceAreaLng: null,
@@ -170,6 +172,7 @@ d('R09 - work-area geographic authority (real HTTP, real Postgres)', () => {
       where: { providerProfileId: { startsWith: P } },
     });
     await prisma.providerProfile.deleteMany({ where: { id: { startsWith: P } } });
+    await prisma.city.deleteMany({ where: { id: { startsWith: P } } });
     await prisma.user.deleteMany({ where: { id: { startsWith: P } } });
   }
 
@@ -314,6 +317,19 @@ d('R09 - work-area geographic authority (real HTTP, real Postgres)', () => {
     seededRegistry = registry.value;
 
     await cleanupFixtures();
+    // These suite-owned catalog rows belong to the isolated FI test market.
+    // They exercise the real city validator without changing the shipped catalog.
+    await prisma.city.createMany({
+      data: ['Helsinki', 'Espoo', 'Turku', 'Tampere'].map((name) => ({
+        id: `${P}${name.toLowerCase()}`,
+        cityKey: name.toLowerCase(),
+        labelEn: name,
+        labelAr: '',
+        countryCode: BOUNDED,
+        source: 'INTEGRATION_TEST',
+        sourceId: `${P}${name.toLowerCase()}`,
+      })),
+    });
     for (const [user, pp, name] of [
       [USER, PP, 'Nour Haddad'],
       [OTHER_USER, OTHER_PP, 'Sami Darwish'],
@@ -393,7 +409,9 @@ d('R09 - work-area geographic authority (real HTTP, real Postgres)', () => {
       'serviceAreaLat',
       'serviceAreaLng',
       'serviceAreaCity',
+      'serviceAreaCityId',
       'serviceAreaCityKey',
+      'serviceAreaCountry',
       'serviceAreaCountryCode',
       'serviceAreaRadiusKm',
     ]) {
@@ -498,7 +516,12 @@ d('R09 - work-area geographic authority (real HTTP, real Postgres)', () => {
     ])('REFUSES a point %s, and writes nothing', async (_label, point) => {
       const before = await row();
       const v = await version();
-      const res = await patchLocation({ version: v, serviceAreaCity: 'Elsewhere', ...point });
+      const res = await patchLocation({
+        version: v,
+        serviceAreaCity: 'Espoo',
+        serviceAreaCityId: `${P}espoo`,
+        ...point,
+      });
       expect(res.status).toBe(400);
       expect(reason(res)).toBe('POINT_OUTSIDE_MARKET');
       // Not even the city that travelled in the same request.
@@ -526,16 +549,30 @@ d('R09 - work-area geographic authority (real HTTP, real Postgres)', () => {
     });
 
     it('cannot judge a point in a market the operator has not described, and says so by accepting it', async () => {
-      await reset({ serviceAreaCountryCode: UNDESCRIBED });
+      await reset({
+        serviceAreaCountryCode: UNDESCRIBED,
+        serviceAreaCity: null,
+        serviceAreaCityId: null,
+        serviceAreaCityKey: null,
+      });
       const res = await patchLocation({ version: await version(), ...FAR_AWAY });
       expect(res.status).toBe(200);
       expect(await row()).toMatchObject(FAR_AWAY);
     });
 
-    it('accepts a point before any market is chosen', async () => {
-      await reset({ serviceAreaCountryCode: null });
-      const res = await patchLocation({ version: await version(), ...FAR_AWAY });
-      expect(res.status).toBe(200);
+    it('REFUSES a point before any country is chosen, and writes nothing', async () => {
+      await reset({
+        serviceAreaCountryCode: null,
+        serviceAreaCity: null,
+        serviceAreaCityId: null,
+        serviceAreaCityKey: null,
+      });
+      const before = await row();
+      const v = await version();
+      const res = await patchLocation({ version: v, ...FAR_AWAY });
+      expect(res.status).toBe(400);
+      expect(reason(res)).toBe('COUNTRY_REQUIRED');
+      await expectNothingWritten(before, v);
     });
 
     it('serves the market envelope the picker and the map explain themselves with', async () => {
@@ -553,7 +590,7 @@ d('R09 - work-area geographic authority (real HTTP, real Postgres)', () => {
   });
 
   describe('changing market does not leave the old point in force', () => {
-    it('CLEARS a stored point that is not in the new market, and keeps the rest', async () => {
+    it('CLEARS the previous city and point when the country changes, preserving other profile fields', async () => {
       await reset(INSIDE_FI);
       const res = await patchLocation({
         version: await version(),
@@ -564,23 +601,36 @@ d('R09 - work-area geographic authority (real HTTP, real Postgres)', () => {
         serviceAreaCountryCode: BOUNDED_OTHER,
         serviceAreaLat: null,
         serviceAreaLng: null,
-        serviceAreaCity: 'Helsinki',
+        serviceAreaCity: null,
+        serviceAreaCityId: null,
       });
       expect(await row()).toMatchObject({
         serviceAreaCountryCode: BOUNDED_OTHER,
         serviceAreaLat: null,
         serviceAreaLng: null,
+        serviceAreaCity: null,
+        serviceAreaCityId: null,
+        serviceAreaCityKey: null,
+        headline: 'Certified electrician',
+        providerType: 'INDIVIDUAL',
       });
     });
 
-    it('keeps a stored point when the new market cannot judge it', async () => {
+    it('clears the previous city and point even when the new market has no bounds', async () => {
       await reset(INSIDE_FI);
       const res = await patchLocation({
         version: await version(),
         serviceAreaCountryCode: UNDESCRIBED,
       });
       expect(res.status).toBe(200);
-      expect(await row()).toMatchObject({ serviceAreaCountryCode: UNDESCRIBED, ...INSIDE_FI });
+      expect(await row()).toMatchObject({
+        serviceAreaCountryCode: UNDESCRIBED,
+        serviceAreaCity: null,
+        serviceAreaCityId: null,
+        serviceAreaCityKey: null,
+        serviceAreaLat: null,
+        serviceAreaLng: null,
+      });
     });
 
     it('keeps the point when the same market is sent again', async () => {
@@ -593,13 +643,19 @@ d('R09 - work-area geographic authority (real HTTP, real Postgres)', () => {
       expect(await row()).toMatchObject(INSIDE_FI);
     });
 
-    it('does not touch the point on a city edit', async () => {
+    it('clears the previous city point when a different catalog city is chosen', async () => {
       await reset(INSIDE_FI);
-      const res = await patchLocation({ version: await version(), serviceAreaCity: '  Espoo ' });
+      const res = await patchLocation({
+        version: await version(),
+        serviceAreaCity: '  Espoo ',
+        serviceAreaCityId: `${P}espoo`,
+      });
       expect(res.status).toBe(200);
       expect(await row()).toMatchObject({
-        ...INSIDE_FI,
+        serviceAreaLat: null,
+        serviceAreaLng: null,
         serviceAreaCity: 'Espoo',
+        serviceAreaCityId: `${P}espoo`,
         serviceAreaCityKey: 'espoo',
       });
     });
@@ -658,6 +714,7 @@ d('R09 - work-area geographic authority (real HTTP, real Postgres)', () => {
         serviceAreaLat: 61,
         serviceAreaLng: 25,
         serviceAreaCity: 'Tampere',
+        serviceAreaCityId: `${P}tampere`,
       });
       expect(second.status).toBe(409);
       expect(second.body.error.details).toMatchObject({
@@ -677,6 +734,7 @@ d('R09 - work-area geographic authority (real HTTP, real Postgres)', () => {
         // The other provider's version number is no key to this profile.
         version: await version(OTHER_PP),
         serviceAreaCity: 'Turku',
+        serviceAreaCityId: `${P}turku`,
         serviceAreaLat: 60.45,
         serviceAreaLng: 22.27,
         serviceAreaRadiusKm: 7,
@@ -685,6 +743,7 @@ d('R09 - work-area geographic authority (real HTTP, real Postgres)', () => {
       // The other provider's own draft carries their values, not mine.
       expect((await getDraft()).body.data).toMatchObject({
         serviceAreaCity: 'Turku',
+        serviceAreaCityId: `${P}turku`,
         serviceAreaLat: 60.45,
         serviceAreaLng: 22.27,
       });

@@ -1,4 +1,4 @@
-import { Readable } from 'node:stream';
+import { Readable, Writable } from 'node:stream';
 import type { Request, Response } from 'express';
 
 import type { RestrictedObjectStoragePort } from '../../../../infrastructure/storage/restricted-object-storage.port';
@@ -16,7 +16,7 @@ function fixture(error?: Error) {
   };
   const headers = new Map<string, string>();
   const stream = Readable.from(['fixture']);
-  const pipe = jest.spyOn(stream, 'pipe').mockReturnValue({} as NodeJS.WritableStream);
+  const chunks: Buffer[] = [];
   const openReadStream = jest.fn(async () => {
     expect(headers.has('Content-Type')).toBe(false);
     expect(headers.has('Content-Disposition')).toBe(false);
@@ -30,10 +30,15 @@ function fixture(error?: Error) {
     } as unknown as PermissionResolverService,
     { openReadStream } as unknown as RestrictedObjectStoragePort,
   );
-  const res = {
-    setHeader: (key: string, value: string) => headers.set(key, value),
-    destroy: jest.fn(),
-  };
+  const res = Object.assign(
+    new Writable({
+      write(chunk: Buffer, _encoding, callback) {
+        chunks.push(chunk);
+        callback();
+      },
+    }),
+    { setHeader: (key: string, value: string) => headers.set(key, value) },
+  );
   const invoke = () =>
     controller.content(
       { id: 'synthetic-owner' } as AuthenticatedUser,
@@ -41,7 +46,7 @@ function fixture(error?: Error) {
       { headers: {}, ip: '127.0.0.1' } as Request,
       res as unknown as Response,
     );
-  return { grant, headers, openReadStream, pipe, invoke };
+  return { grant, headers, openReadStream, chunks, stream, invoke };
 }
 
 describe('restricted read storage boundary (G1 / CR-R20-01)', () => {
@@ -52,7 +57,8 @@ describe('restricted read storage boundary (G1 / CR-R20-01)', () => {
     expect(f.headers.get('Content-Type')).toBe('application/pdf');
     expect(f.headers.get('Content-Disposition')).toContain('attachment');
     expect(f.headers.get('Cache-Control')).toContain('no-store');
-    expect(f.pipe).toHaveBeenCalledTimes(1);
+    expect(Buffer.concat(f.chunks).toString()).toBe('fixture');
+    expect(f.stream.closed).toBe(true);
   });
 
   it.each(['missing', 'unavailable', 'size-mismatch'])(
@@ -66,7 +72,7 @@ describe('restricted read storage boundary (G1 / CR-R20-01)', () => {
       expect(f.headers.has('Content-Type')).toBe(false);
       expect(f.headers.has('Content-Disposition')).toBe(false);
       expect(f.headers.get('Cache-Control')).toContain('no-store');
-      expect(f.pipe).not.toHaveBeenCalled();
+      expect(f.chunks).toHaveLength(0);
     },
   );
 });

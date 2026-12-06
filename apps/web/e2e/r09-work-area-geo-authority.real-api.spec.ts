@@ -16,6 +16,7 @@ import type {
 } from '@homeservicemarketplace/contracts';
 
 import { seedLanguage } from './fixtures';
+import { WORK_AREA_CITIES } from './work-area-city-fixtures';
 import { LEGAL_ACCEPTANCE } from './legal-acceptance';
 import {
   adminJar,
@@ -51,7 +52,8 @@ const LOCATION_STEP = '/v1/me/provider/onboarding/steps/LOCATION';
 const WORK_AREA_CHANGE = '/v1/me/provider/work-area-change';
 const KM_PER_DEGREE = (2 * Math.PI * 6371) / 360;
 
-const CITY = 'حلب';
+const CITY = WORK_AREA_CITIES.Aleppo.nameEn;
+const CITY_ID = WORK_AREA_CITIES.Aleppo.id;
 // Synthetic points. Inside the Syria envelope the development seed declares.
 const ALEPPO = { lat: 36.2, lng: 37.16 };
 // Far outside it.
@@ -86,6 +88,7 @@ async function withDb<T>(fn: (client: Client) => Promise<T>): Promise<T> {
 
 interface GeoRow {
   serviceAreaCity: string | null;
+  serviceAreaCityId: string | null;
   serviceAreaCityKey: string | null;
   serviceAreaCountryCode: string | null;
   serviceAreaLat: number | null;
@@ -96,7 +99,7 @@ interface GeoRow {
 async function geoRow(profileId: string): Promise<GeoRow> {
   return withDb(async (db) => {
     const result = await db.query(
-      `SELECT "serviceAreaCity", "serviceAreaCityKey", "serviceAreaCountryCode",
+      `SELECT "serviceAreaCity", "serviceAreaCityId", "serviceAreaCityKey", "serviceAreaCountryCode",
               "serviceAreaLat", "serviceAreaLng", "serviceAreaRadiusKm"
          FROM "ProviderProfile" WHERE id = $1`,
       [profileId],
@@ -374,8 +377,7 @@ test.describe.serial('R09 work area — real browser, API and Postgres', () => {
     await acknowledged(
       page,
       async () => {
-        await page.getByTestId('service-area-city').fill(CITY);
-        await page.getByTestId('service-area-city').blur();
+        await page.getByTestId('service-area-city').selectOption(CITY_ID);
       },
       (v) => v.data.serviceAreaCity === CITY,
     );
@@ -419,7 +421,8 @@ test.describe.serial('R09 work area — real browser, API and Postgres', () => {
 
     expect(await geoRow(account.profileId)).toEqual({
       serviceAreaCity: CITY,
-      serviceAreaCityKey: CITY,
+      serviceAreaCityId: CITY_ID,
+      serviceAreaCityKey: CITY.toLowerCase(),
       serviceAreaCountryCode: 'SY',
       serviceAreaLat: stored.lat,
       serviceAreaLng: stored.lng,
@@ -431,11 +434,11 @@ test.describe.serial('R09 work area — real browser, API and Postgres', () => {
     await page.getByTestId('onboarding-v2-close').click();
     await expect(page.getByTestId('hub-task-list')).toBeVisible({ timeout: 30_000 });
     await openWorkArea(page);
-    await expect(page.getByTestId('service-area-city')).toHaveValue(CITY);
+    await expect(page.getByTestId('service-area-city')).toHaveValue(CITY_ID);
     await expect(pin(page)).toBeVisible();
 
     await page.reload();
-    await expect(page.getByTestId('service-area-city')).toHaveValue(CITY);
+    await expect(page.getByTestId('service-area-city')).toHaveValue(CITY_ID);
     await expect(pin(page)).toBeVisible();
     await expect(page.getByTestId('service-area-point')).toContainText(stored.lat.toFixed(5));
     await expect(page.getByTestId('service-area-radius')).toContainText(String(radiusKm));
@@ -460,7 +463,7 @@ test.describe.serial('R09 work area — real browser, API and Postgres', () => {
       await expect(freshMarket).toBeVisible();
       await expect(freshMarket).toBeEnabled();
       await expect(freshMarket).toHaveValue('SY');
-      await expect(freshPage.getByTestId('service-area-city')).toHaveValue(CITY);
+      await expect(freshPage.getByTestId('service-area-city')).toHaveValue(CITY_ID);
       await expect(pin(freshPage)).toBeVisible();
       await expect(freshPage.getByTestId('service-area-point')).toContainText(
         stored.lat.toFixed(5),
@@ -547,11 +550,15 @@ test.describe.serial('R09 work area — real browser, API and Postgres', () => {
     // The Syrian point is not carried into the Swedish market.
     expect(moved.body.data).toMatchObject({
       serviceAreaCountryCode: 'SE',
+      serviceAreaCity: null,
+      serviceAreaCityId: null,
       serviceAreaLat: null,
       serviceAreaLng: null,
     });
     expect(await geoRow(account.profileId)).toMatchObject({
       serviceAreaCountryCode: 'SE',
+      serviceAreaCity: null,
+      serviceAreaCityId: null,
       serviceAreaLat: null,
       serviceAreaLng: null,
     });
@@ -579,8 +586,7 @@ test.describe('R09 work area — permission, keyboard, touch and language', () =
       await acknowledged(
         page,
         async () => {
-          await page.getByTestId('service-area-city').fill('Aleppo');
-          await page.getByTestId('service-area-city').blur();
+          await page.getByTestId('service-area-city').selectOption(CITY_ID);
         },
         (v) => v.data.serviceAreaCity === 'Aleppo',
       );
@@ -589,7 +595,7 @@ test.describe('R09 work area — permission, keyboard, touch and language', () =
       // Nothing asked for the device position until the provider does.
       await page.getByTestId('service-area-locate').click();
       await expect(feedback(page)).toContainText('Location permission was not granted');
-      await expect(page.getByTestId('service-area-city')).toHaveValue('Aleppo');
+      await expect(page.getByTestId('service-area-city')).toHaveValue(CITY_ID);
       await expect(pin(page)).toHaveCount(0);
       // No coordinate was invented.
       expect((await draftOf(account)).version).toBe(before.version);
@@ -696,8 +702,7 @@ test.describe('R09 work area — permission, keyboard, touch and language', () =
       await acknowledged(
         page,
         async () => {
-          await page.getByTestId('service-area-city').fill('Aleppo');
-          await page.getByTestId('service-area-city').blur();
+          await page.getByTestId('service-area-city').selectOption(CITY_ID);
         },
         (v) => v.data.serviceAreaCity === 'Aleppo',
       );
@@ -728,7 +733,7 @@ test.describe('R09 work area — permission, keyboard, touch and language', () =
       // Every control has a programmatic name.
       await expect(page.getByRole('combobox', { name: 'Country', exact: true })).toBeVisible();
       await expect(page.getByRole('combobox', { name: 'Country', exact: true })).toBeEnabled();
-      await expect(page.getByRole('textbox', { name: 'City', exact: true })).toBeVisible();
+      await expect(page.getByRole('combobox', { name: 'City', exact: true })).toBeVisible();
       await expect(mapSurface(page)).toHaveAttribute('role', 'region');
       await expect(mapSurface(page)).toHaveAttribute('aria-label', /arrow keys/i);
 
@@ -891,14 +896,14 @@ test.describe('R09 work area — stale tab, lost response, lost session, isolati
       );
 
       const refused = tabB.waitForResponse(isLocationWrite);
-      await tabB.getByTestId('service-area-city').fill('Written by the stale tab');
-      await tabB.getByTestId('service-area-city').blur();
+      await tabB.getByTestId('service-area-city').selectOption(WORK_AREA_CITIES.Damascus.id);
       expect((await refused).status()).toBe(409);
       await expect(saveStatus(tabB)).toHaveAttribute('data-status', 'conflict');
       await expect(saveStatus(tabB)).not.toContainText('Saved');
 
       const row = await geoRow(account.profileId);
-      expect(row.serviceAreaCity).not.toBe('Written by the stale tab');
+      expect(row.serviceAreaCityId).not.toBe(WORK_AREA_CITIES.Damascus.id);
+      expect(row.serviceAreaCity).not.toBe(WORK_AREA_CITIES.Damascus.nameEn);
       expect(row.serviceAreaLat).toBe(first.data.serviceAreaLat);
       expect((await draftOf(account)).version).toBe(first.version);
 
@@ -999,7 +1004,8 @@ test.describe('R09 work area — stale tab, lost response, lost session, isolati
     const other = await registerProvider();
     const mine = await patchLocation(owner, {
       serviceAreaCountryCode: 'SY',
-      serviceAreaCity: 'Owner City',
+      serviceAreaCity: CITY,
+      serviceAreaCityId: CITY_ID,
       serviceAreaLat: ALEPPO.lat,
       serviceAreaLng: ALEPPO.lng,
     });
@@ -1017,13 +1023,15 @@ test.describe('R09 work area — stale tab, lost response, lost session, isolati
     }
     const otherDraft = await draftOf(other);
     expect(otherDraft.data.serviceAreaLat ?? null).toBeNull();
-    expect(JSON.stringify(otherDraft)).not.toContain('Owner City');
+    expect(otherDraft.data.serviceAreaCity ?? null).toBeNull();
+    expect(otherDraft.data.serviceAreaCityId ?? null).toBeNull();
 
     // Whatever the other provider writes lands on their own profile only,
     // whichever of the two write routes they use.
     const theirs = await patchLocation(other, {
       serviceAreaCountryCode: 'SY',
-      serviceAreaCity: 'Other City',
+      serviceAreaCity: WORK_AREA_CITIES.Damascus.nameEn,
+      serviceAreaCityId: WORK_AREA_CITIES.Damascus.id,
       serviceAreaLat: 33.51,
       serviceAreaLng: 36.28,
     });
@@ -1061,9 +1069,8 @@ test.describe('R09 marketplace — the feed, the detail and the bid agree with t
       await acknowledged(
         page,
         async () => {
-          // A typed city that is NOT where the point is: the point decides.
-          await page.getByTestId('service-area-city').fill('Damascus');
-          await page.getByTestId('service-area-city').blur();
+          // A catalog city away from the map's country centre: the saved point decides.
+          await page.getByTestId('service-area-city').selectOption(WORK_AREA_CITIES.Damascus.id);
         },
         (v) => v.data.serviceAreaCity === 'Damascus',
       );
@@ -1122,7 +1129,7 @@ test.describe('R09 marketplace — the feed, the detail and the bid agree with t
     // The bid follows the same line, and a refusal discloses nothing.
     const refusedBid = await api(provider.jar, '/v1/provider/bids', {
       method: 'POST',
-      body: { requestId: north, amountDecimal: '100', currency: 'SAR', pricingType: 'FIXED' },
+      body: { requestId: north, amountDecimal: '100', currency: 'SYP', pricingType: 'FIXED' },
     });
     expect(refusedBid.status).toBe(404);
     expect(JSON.stringify(refusedBid.body)).not.toContain('R09 browser north');
@@ -1153,7 +1160,8 @@ test.describe('R09 marketplace — the feed, the detail and the bid agree with t
     const proposal: CreateProviderWorkAreaChangeRequest = {
       expectedRevision: currentArea.body.revision,
       countryCode: 'SY',
-      city: 'Damascus',
+      city: WORK_AREA_CITIES.Damascus.nameEn,
+      cityId: WORK_AREA_CITIES.Damascus.id,
       lat: next.lat,
       lng: next.lng,
       radiusKm,
@@ -1202,7 +1210,7 @@ test.describe('R09 marketplace — the feed, the detail and the bid agree with t
     expect(await reach(provider, north)).toMatchObject({ listed: false, detail: 404 });
     const pendingBid = await api(provider.jar, '/v1/provider/bids', {
       method: 'POST',
-      body: { requestId: north, amountDecimal: '100', currency: 'SAR', pricingType: 'FIXED' },
+      body: { requestId: north, amountDecimal: '100', currency: 'SYP', pricingType: 'FIXED' },
     });
     expect(pendingBid.status).toBe(404);
 
@@ -1256,12 +1264,12 @@ test.describe('R09 marketplace — the feed, the detail and the bid agree with t
 
     const acceptedBid = await api(provider.jar, '/v1/provider/bids', {
       method: 'POST',
-      body: { requestId: north, amountDecimal: '100', currency: 'SAR', pricingType: 'FIXED' },
+      body: { requestId: north, amountDecimal: '100', currency: 'SYP', pricingType: 'FIXED' },
     });
     expect(acceptedBid.status, JSON.stringify(acceptedBid.body)).toBe(201);
     const staleBid = await api(provider.jar, '/v1/provider/bids', {
       method: 'POST',
-      body: { requestId: south, amountDecimal: '100', currency: 'SAR', pricingType: 'FIXED' },
+      body: { requestId: south, amountDecimal: '100', currency: 'SYP', pricingType: 'FIXED' },
     });
     expect(staleBid.status).toBe(404);
 

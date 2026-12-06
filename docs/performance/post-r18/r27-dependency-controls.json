@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "experiment": "provider-work-area-security-20261206",
-  "priorBaseline": "a161e2532888bbd4c71de7d2bb54de391c70d7d0",
-  "originalPrBase": "c8bed043550c7ab5dc9912c6f1c6e004551ec5a7",
+  "experiment": "provider-market-media-startup-20261206",
+  "priorBaseline": "2e75cdc4026ff4e9188928fbfe54dbc091acd48f",
+  "originalPrBase": "7d1d4b4feb6061fdf20716f413573f128cbac3f5",
   "dependencySha256": {
-    "apps/api/package.json": "2de6f09f1c128707a20fd05d4e48c7ed5b857b531fd5d3be1b64ff6802539dc1",
+    "apps/api/package.json": "1e57dfa1b8897f2ad3cf3795e183ed1c8cf22873303d7d06ac64ec5cda98e3de",
     "apps/web/package.json": "edd40725eb6e8141e2671c978782c30be703fbb4b8aa564da7ec7d5a45ee9773",
     "package.json": "4b9acf3569069bfd92f76c200200b3ecbab0921684d6b108f03ca3111b6e37ac",
     "pnpm-lock.yaml": "01806d2d4694772f19f4094e9197676e1051f5d5b6ed2de04ae6c847296dbbee",
@@ -31,13 +31,13 @@
     "vendor/picomatch-v4/posix.js": "5695ff5dfcd5a338a40630bd506056f2950bcb08fe1cc068519cbbfe60add480"
   },
   "baseline": {
-    "commit": "2e75cdc4026ff4e9188928fbfe54dbc091acd48f",
-    "tree": "efa9e50f3182d8793449a8e01831862bf722c909",
-    "parent": "a161e2532888bbd4c71de7d2bb54de391c70d7d0"
+    "commit": "0cad30a1f6c72e4b9957eee0c1c6ed9d84ead19d",
+    "tree": "eee7835702769e0d503ffe182cc69cd701c30d8c",
+    "parent": "2e75cdc4026ff4e9188928fbfe54dbc091acd48f"
   },
   "repair": {
-    "commit": "d71d82169089fcb461f19df2d260bd7ecd5fb4ee",
-    "tree": "0038f2933b858bbea195ccee7c5db1110e7688cf",
-    "parent": "c8bed043550c7ab5dc9912c6f1c6e004551ec5a7"
+    "commit": "b0b44b0b4c316163f44558339de8993936ee631c",
+    "tree": "2b9b649de5d09de621517dcba416ee578627853b",
+    "parent": "7d1d4b4feb6061fdf20716f413573f128cbac3f5"
   }
 }

@@ -19,6 +19,7 @@
 // `filterByExactRadius` below and its caller.
 
 import type { Prisma } from '@homeservicemarketplace/database';
+import { matchingCityKeys } from './city-equivalence';
 
 import {
   boundingBox,
@@ -35,6 +36,24 @@ import {
  *  here would turn a half-onboarded provider's feed into the global feed,
  *  which is the exact leak the strict-filter rules were added to close. */
 export function serviceAreaWhere(area: ServiceArea): Prisma.ServiceRequestWhereInput | null {
+  if (!area.countryCode) return null;
+  const country: Prisma.ServiceRequestWhereInput = {
+    OR: [
+      { countryCode: area.countryCode },
+      // Older requests have no promoted country. Keep these as candidates,
+      // then apply the exact, trimmed country-label rule below. JSON equality
+      // cannot reliably express that normalization and would hide valid legacy
+      // rows before the authoritative predicate gets to see them.
+      { countryCode: null },
+    ],
+  };
+  const withCountry = (geo: Prisma.ServiceRequestWhereInput): Prisma.ServiceRequestWhereInput => ({
+    AND: [country, geo],
+  });
+  const cityKeys = matchingCityKeys(area.countryCode, area.cityKey, area.cityId);
+  const cityWhere: Prisma.ServiceRequestWhereInput | null = cityKeys.length
+    ? { locationCityKey: cityKeys.length === 1 ? cityKeys[0] : { in: [...cityKeys] } }
+    : null;
   if (usesRadiusMatching(area)) {
     const box = boundingBox({ lat: area.lat!, lng: area.lng! }, area.radiusKm!);
 
@@ -58,22 +77,22 @@ export function serviceAreaWhere(area: ServiceArea): Prisma.ServiceRequestWhereI
     // turning on radius matching would silently hide every request whose
     // address failed to geocode, which is a seeker-visible outage caused by a
     // provider-side setting.
-    const cityFallback: Prisma.ServiceRequestWhereInput | null = area.cityKey
-      ? { locationLat: null, locationCityKey: area.cityKey }
+    const cityFallback: Prisma.ServiceRequestWhereInput | null = cityWhere
+      ? { locationLat: null, ...cityWhere }
       : null;
 
-    return cityFallback ? { OR: [withinBox, cityFallback] } : withinBox;
+    return withCountry(cityFallback ? { OR: [withinBox, cityFallback] } : withinBox);
   }
 
   // No usable centre or radius → today's behaviour, unchanged: city equality.
-  if (area.cityKey) {
-    return { locationCityKey: area.cityKey };
+  if (cityWhere) {
+    return withCountry(cityWhere);
   }
 
   return null;
 }
 
-/** Drop the bounding box's corners.
+/** Enforce the exact country rule and drop the bounding box's corners.
  *
  *  The box is a square around a circle, so it over-selects by up to
  *  4/π − 1 ≈ 27% at the corners. This removes exactly those rows. Applying it
@@ -90,13 +109,20 @@ export function filterByExactRadius<T>(
   // carry the promoted column names (locationLat / locationLng), while the
   // pure predicate speaks in lat / lng. Passing the mapping in keeps the
   // geo module free of persistence naming.
-  project: (row: T) => { lat: number | null; lng: number | null },
+  project: (row: T) => {
+    lat: number | null;
+    lng: number | null;
+    countryCode?: string | null;
+  },
 ): T[] {
-  if (!usesRadiusMatching(area)) return rows;
-  const radius = clampRadiusKm(area.radiusKm!);
+  if (!area.countryCode) return [];
+  const radius = usesRadiusMatching(area) ? clampRadiusKm(area.radiusKm!) : null;
   return rows.filter((row) => {
+    const point = project(row);
+    if (point.countryCode !== area.countryCode) return false;
+    if (radius === null) return true;
     // The unrounded distance: the same value `matchServiceArea` decides on.
-    const distance = exactDistanceKm({ lat: area.lat, lng: area.lng }, project(row));
+    const distance = exactDistanceKm({ lat: area.lat, lng: area.lng }, point);
     // Ungeocoded row → it came in through the city-fallback arm. Keep it.
     if (distance == null) return true;
     return distance <= radius;

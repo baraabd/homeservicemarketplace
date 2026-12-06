@@ -73,6 +73,9 @@ export interface ProviderAvailableRequestSeekerPreview {
 
 export interface ProviderAvailableRequestSummary {
   id: string;
+  /** Server-snapshotted currency for new bids, independent of provider defaults. */
+  currency?: string;
+  amountScale?: number;
   category: ProviderAvailableRequestCategoryRef | null;
   customServiceText: string | null;
   description: string | null;

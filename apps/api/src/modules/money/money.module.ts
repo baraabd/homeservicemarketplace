@@ -14,6 +14,7 @@ import { AuditModule } from '../iam/audit/audit.module';
 import { AuthenticationModule } from '../iam/authentication/authentication.module';
 import { AuthorizationModule } from '../iam/authorization/authorization.module';
 import { MoneyController, MoneyReviewController } from './api/money.controller';
+import { MoneyAccessController } from './api/money-access.controller';
 import { MoneyCommandService } from './application/money-command.service';
 import { MoneyQueryService } from './application/money-query.service';
 import { LedgerModule } from './ledger/ledger.module';
@@ -58,6 +59,7 @@ import { REFUND_POLICY_SOURCE, RefundEligibilityPolicy } from './refunds/refund-
     SubscriptionsModule,
   ],
   controllers: [
+    MoneyAccessController,
     StripeSessionController,
     MoneyController,
     MoneyReviewController,

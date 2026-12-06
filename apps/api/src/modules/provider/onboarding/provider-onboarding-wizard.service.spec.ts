@@ -1,3 +1,8 @@
+import { cityDelegate } from '../../../../test/support/provider-city-fixture';
+import {
+  resolveWorkAreaCity,
+  type WorkAreaCitySelection,
+} from '../../../shared/geo/work-area-city';
 import type { AuthenticationContacts } from '../../../shared/identity/verified-contact';
 import { ValidationPipe } from '@nestjs/common';
 import type {
@@ -58,8 +63,9 @@ function makeCompleteProfile(
     bio: 'I handle residential and light commercial electrical work, including fault finding.',
     headline: 'Certified electrician, 10 years experience',
     phoneNumber: '+46701234567',
-    serviceAreaCity: 'Gothenburg',
-    serviceAreaCountry: 'Sweden',
+    serviceAreaCountryCode: 'SE',
+    serviceAreaCity: over.serviceAreaCountryCode === 'SY' ? 'Aleppo' : 'Gothenburg',
+    serviceAreaCountry: over.serviceAreaCountryCode === 'SY' ? 'Syria' : 'Sweden',
     serviceAreaCityKey: 'gothenburg',
     serviceAreaLat: null,
     serviceAreaLng: null,
@@ -118,7 +124,9 @@ function makeCompleteProfile(
 
 interface Harness {
   service: ProviderOnboardingWizardService;
-  providers: jest.Mocked<Pick<ProviderProfileRepository, 'findByUserIdWithCategories'>>;
+  providers: jest.Mocked<
+    Pick<ProviderProfileRepository, 'findByUserIdWithCategories' | 'resolveOperatingCity'>
+  >;
   drafts: Record<string, jest.Mock>;
   categories: Record<string, jest.Mock>;
   audit: { record: jest.Mock };
@@ -183,6 +191,7 @@ function build(
       : over.draft;
 
   const trx = {
+    city: cityDelegate(),
     providerProfile: {
       update: jest.fn().mockResolvedValue(profile),
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
@@ -227,7 +236,12 @@ function build(
 
   const providers = {
     findByUserIdWithCategories: jest.fn().mockResolvedValue(profile),
-  } as unknown as jest.Mocked<Pick<ProviderProfileRepository, 'findByUserIdWithCategories'>>;
+    resolveOperatingCity: jest.fn((selection: WorkAreaCitySelection) =>
+      resolveWorkAreaCity(trx as never, selection),
+    ),
+  } as unknown as jest.Mocked<
+    Pick<ProviderProfileRepository, 'findByUserIdWithCategories' | 'resolveOperatingCity'>
+  >;
 
   const drafts = {
     lockProfileForMutation: jest.fn().mockResolvedValue(undefined),
@@ -677,7 +691,7 @@ describe('review and submit — the enabled market must agree', () => {
     });
     const draft = await h.service.get('u-1');
     expect(draft.data.serviceAreaCountryCode).toBe('SY');
-    expect(draft.data.serviceAreaCountry).toBeNull();
+    expect(draft.data.serviceAreaCountry).toBe('Syria');
     expect(draft.steps.find((step) => step.step === 'LOCATION')?.complete).toBe(true);
     expect(draft.missing.some((issue) => issue.field === 'serviceAreaCountry')).toBe(false);
     expect((await h.service.hub('u-1')).tasks.find((task) => task.id === 'WORK_AREA')?.status).toBe(
@@ -1074,7 +1088,7 @@ describe('patchStep — LOCATION and the earned ceiling', () => {
   });
 
   it('records the decision on a LOCATION write', async () => {
-    const h = build();
+    const h = build({ profile: makeCompleteProfile({ serviceAreaCountryCode: 'SY' }) });
     await h.service.patchStep('u-1', 'LOCATION', { version: 3, serviceAreaCity: 'Damascus' });
     expect(h.expansion.record).toHaveBeenCalled();
   });
@@ -1353,7 +1367,10 @@ describe('patchStep — AVAILABILITY', () => {
   });
 
   it('refuses hours with no timezone to record them in', async () => {
-    const h = build({ intervals: [] });
+    const h = build({
+      intervals: [],
+      profile: makeCompleteProfile({ serviceAreaCountryCode: null }),
+    });
     await expect(
       h.service.patchStep('u-1', 'AVAILABILITY', {
         version: 3,
@@ -1365,7 +1382,7 @@ describe('patchStep — AVAILABILITY', () => {
   it('re-stamps the existing week when only the timezone changes', async () => {
     // Leaving old intervals on the old zone would silently split one schedule
     // across two, which nothing downstream expects.
-    const h = build();
+    const h = build({ profile: makeCompleteProfile({ serviceAreaCountryCode: null }) });
     await h.service.patchStep('u-1', 'AVAILABILITY', { version: 3, timezone: 'Asia/Damascus' });
 
     expect(h.drafts.replaceAvailability).toHaveBeenCalledWith(
@@ -1635,7 +1652,7 @@ describe('patchStep — against a real ValidationPipe instance', () => {
   });
 
   it('accepts a full week on the AVAILABILITY step', async () => {
-    const h = build();
+    const h = build({ profile: makeCompleteProfile({ serviceAreaCountryCode: null }) });
     const body = await asDto({
       version: 3,
       timezone: 'Asia/Damascus',
@@ -2109,12 +2126,19 @@ describe('patchStep — LOCATION only accepts markets the operator serves', () =
   it('leaves a cleared country alone rather than treating null as a market', async () => {
     // Clearing is not selecting. Whether a draft may be submitted without a
     // country is the completeness policy's decision, not this check's.
-    const h = build();
+    const h = build({
+      profile: makeCompleteProfile({ serviceAreaCountryCode: null, serviceAreaCountry: null }),
+    });
 
     await expect(
       h.service.patchStep('u-1', 'LOCATION', { version: 3, serviceAreaCountryCode: null }),
     ).resolves.toBeDefined();
     expect(h.markets.findEnabled).not.toHaveBeenCalled();
+    expect(h.trx.providerProfile.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ serviceAreaCountryCode: null, serviceAreaCountry: null }),
+      }),
+    );
   });
 });
 
@@ -2304,7 +2328,7 @@ describe('C2 — a partial LOCATION write cannot bypass the market check', () =>
     ).resolves.toBeDefined();
   });
 
-  it('allows a LOCATION edit when no market has been chosen yet', async () => {
+  it('requires a country before accepting a city selection', async () => {
     // A provider mid-onboarding has no country. That is not an unsupported
     // market — it is an unanswered question, and the completeness policy owns
     // whether it blocks submission.
@@ -2312,7 +2336,7 @@ describe('C2 — a partial LOCATION write cannot bypass the market check', () =>
 
     await expect(
       h.service.patchStep('u-1', 'LOCATION', { version: 3, serviceAreaCity: 'Damascus' }),
-    ).resolves.toBeDefined();
+    ).rejects.toMatchObject({ status: 400, details: { reason: 'COUNTRY_REQUIRED' } });
   });
 });
 

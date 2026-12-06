@@ -553,6 +553,8 @@ model ProviderProfile {
   headline                 String?
   phoneNumber              String?
   serviceAreaCity          String?
+  serviceAreaCityId        String?
+  operatingCity            City?                            @relation("ProviderOperatingCity", fields: [serviceAreaCityId], references: [id], onDelete: Restrict)
   serviceAreaCountry       String?
   /// Sprint 9B.19 — the ISO 3166-1 alpha-2 code for the same country.
   ///
@@ -722,6 +724,7 @@ model ProviderProfile {
 
   @@index([primaryServiceCategoryId])
   @@index([serviceAreaCountryCode])
+  @@index([serviceAreaCityId])
   @@index([availability])
   @@index([deletedAt])
   @@index([serviceAreaCity])
@@ -877,6 +880,9 @@ model ServiceRequest {
   categoryId        String?
   customServiceText String?
   description       String?
+  /// New requests snapshot their market currency. NULL preserves the pre-market SAR policy.
+  currency          String?               @db.Char(3)
+  countryCode       String?
   // R07 — optional client replay key. New clients send one stable key for the
   // lifetime of a single submit attempt; old clients may omit it. The composite
   // unique below makes concurrent/retried creates collapse per seeker while
@@ -919,6 +925,7 @@ model ServiceRequest {
   seeker            User                  @relation(fields: [seekerUserId], references: [id], onDelete: Cascade)
 
   @@unique([seekerUserId, idempotencyKey])
+  @@index([countryCode, status, locationCityKey])
   @@index([categoryId])
   @@index([createdAt])
   @@index([seekerUserId, deletedAt])
@@ -1860,10 +1867,15 @@ model City {
   id          String   @id @default(cuid())
   /// btrim+lower match key — the SAME normalisation as Sprint 6's
   /// locationCityKey, so the two join without a translation layer.
-  cityKey     String   @unique
+  cityKey     String
   labelEn     String
   labelAr     String
   countryCode String
+  aliases     String[] @default([])
+  latitude    Float?
+  longitude   Float?
+  source      String?
+  sourceId    String?
   isActive    Boolean  @default(true)
   sortOrder   Int      @default(0)
   createdAt   DateTime @default(now())
@@ -1871,8 +1883,12 @@ model City {
 
   districts     District[]
   providerAreas ProviderServiceArea[]
+  operatingProviders ProviderProfile[] @relation("ProviderOperatingCity")
+  workAreaChanges ProviderWorkAreaChange[]
 
+  @@unique([source, sourceId])
   @@index([countryCode, isActive, sortOrder])
+  @@index([countryCode, cityKey])
 }
 
 model District {
@@ -2058,6 +2074,8 @@ model ProviderWorkAreaChange {
   previousArea      Json
   countryCode       String
   city              String
+  cityId            String?
+  catalogCity       City?                         @relation(fields: [cityId], references: [id], onDelete: Restrict)
   lat               Float?
   lng               Float?
   radiusKm          Int

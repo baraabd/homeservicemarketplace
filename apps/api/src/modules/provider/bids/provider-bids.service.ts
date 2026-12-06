@@ -27,6 +27,8 @@ import {
   toServiceArea,
 } from '../available-requests/available-requests.service';
 import { feedCategoryScope } from '../available-requests/feed-category-scope';
+import { requestCurrency } from '../../../shared/geo/market-pricing';
+import { toProviderProfileSummary } from '../provider-profile.mapper';
 
 const DEFAULT_PAGE_SIZE = 20;
 
@@ -60,6 +62,11 @@ export class ProviderBidsService {
     // accepted, and the stored scale comes from the policy, not the client.
     const price = parseBidPrice(input.amountDecimal, input.currency);
     const result = await this.tx.run(async (tx) => {
+      // Match acceptance's request → provider order to avoid a lock cycle.
+      if (!(await this.requests.lockForLifecycle(input.requestId, tx)))
+        throw new AppError('NOT_FOUND', 'Request not found.', 404);
+      // Serializes the effective area with administrator approval.
+      await this.providers.lockByUserId(providerUserId, tx);
       const profile = await this.providers.findByUserIdWithCategories(providerUserId, tx);
       if (!profile) {
         throw new AppError('NOT_FOUND', 'Provider profile not found.', 404);
@@ -68,9 +75,6 @@ export class ProviderBidsService {
       // R07 — lock first, then authorize against the SAME category + service
       // area predicate as provider request detail. A guessed id cannot bypass
       // feed visibility, and cancel/accept cannot race the bid insert.
-      if (!(await this.requests.lockForLifecycle(input.requestId, tx))) {
-        throw new AppError('NOT_FOUND', 'Request not found.', 404);
-      }
       const categoryIds = feedCategoryScope(
         profile.serviceCategories.map((link) => link.serviceCategoryId),
         null,
@@ -85,6 +89,15 @@ export class ProviderBidsService {
         tx,
       );
       if (!request) throw new AppError('NOT_FOUND', 'Request not found.', 404);
+      if (toProviderProfileSummary(profile).pricing?.status !== 'AVAILABLE')
+        throw new AppError('CONFLICT', 'Your operating area needs review before quoting.', 409, {
+          reason: 'WORK_AREA_REVIEW_REQUIRED',
+        });
+      if (price.currency !== requestCurrency(request.currency))
+        throw new AppError('VALIDATION_ERROR', 'Use the currency shown on this request.', 400, {
+          reason: 'REQUEST_CURRENCY_MISMATCH',
+          currency: requestCurrency(request.currency),
+        });
 
       // One-active-bid invariant. Withdrawn bids do not count — the
       // provider may resubmit a fresh PENDING bid after withdrawing.

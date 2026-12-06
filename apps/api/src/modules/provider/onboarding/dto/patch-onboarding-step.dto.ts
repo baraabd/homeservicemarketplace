@@ -137,6 +137,12 @@ export class PatchOnboardingStepDto implements PatchOnboardingStepRequest {
   @IsOptional()
   @Transform(({ value }) => trimToNullable(value))
   @IsString()
+  @MaxLength(100)
+  serviceAreaCityId?: string | null;
+
+  @IsOptional()
+  @Transform(({ value }) => trimToNullable(value))
+  @IsString()
   @MaxLength(80)
   serviceAreaCountry?: string | null;
 
