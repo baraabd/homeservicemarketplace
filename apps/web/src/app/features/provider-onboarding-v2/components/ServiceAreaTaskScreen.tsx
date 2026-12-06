@@ -194,7 +194,15 @@ export function ServiceAreaTaskScreen({ view, lang, editable }: ServiceAreaTaskS
         if (matchedCity) {
           setCity(matchedCity.nameEn);
           setCityId(matchedCity.id);
-          autosave.save({ serviceAreaCity: matchedCity.nameEn, serviceAreaCityId: matchedCity.id });
+          // An already-running drain may have saved the point before this
+          // lookup finished. Changing city clears its old point on the server,
+          // so keep the resolved city and this GPS fix in the same write.
+          autosave.save({
+            serviceAreaCity: matchedCity.nameEn,
+            serviceAreaCityId: matchedCity.id,
+            serviceAreaLat: next.lat,
+            serviceAreaLng: next.lng,
+          });
           setLocationMessage(copy.locationSelected);
         } else setLocationMessage(copy.cityLookupFailed);
       })

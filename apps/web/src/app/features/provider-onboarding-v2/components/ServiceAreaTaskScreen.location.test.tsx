@@ -105,6 +105,27 @@ let flushAll: ReturnType<typeof useOnboardingAutosave>['flushAll'];
 let positions: { resolve: PositionCallback; reject: PositionErrorCallback | null }[];
 let getCurrentPosition: ReturnType<typeof vi.fn<Geolocation['getCurrentPosition']>>;
 
+function persistLocationPatch(data: unknown): [number, unknown] {
+  const { version, ...patch } = JSON.parse(String(data));
+  if (version !== stored.version)
+    return [409, { error: { details: { expectedVersion: stored.version } } }];
+  // Match LOCATION's city identity semantics: a new city clears the previous
+  // point unless the same write explicitly provides its replacement.
+  const cityChanged =
+    patch.serviceAreaCityId !== undefined &&
+    patch.serviceAreaCityId !== (stored.data.serviceAreaCityId ?? null);
+  stored = {
+    ...stored,
+    version: version + 1,
+    data: {
+      ...stored.data,
+      ...(cityChanged ? { serviceAreaLat: null, serviceAreaLng: null } : {}),
+      ...patch,
+    },
+  };
+  return [200, stored];
+}
+
 beforeEach(() => {
   stored = initialDraft();
   positions = [];
@@ -144,13 +165,7 @@ beforeEach(() => {
       ],
     },
   ]);
-  mock.onPatch(LOCATION_URL).reply((config) => {
-    const { version, ...patch } = JSON.parse(String(config.data));
-    if (version !== stored.version)
-      return [409, { error: { details: { expectedVersion: stored.version } } }];
-    stored = { ...stored, version: version + 1, data: { ...stored.data, ...patch } };
-    return [200, stored];
-  });
+  mock.onPatch(LOCATION_URL).reply((config) => persistLocationPatch(config.data));
 });
 
 afterEach(() => {
@@ -410,6 +425,83 @@ describe('explicit GPS and manual location use the same persisted draft', () => 
     expect(screen.getByTestId('location-map-fixture')).toHaveAttribute('data-radius', '15');
   });
 
+  it.each(['empty', 'different'] as const)(
+    'keeps the GPS point when a delayed city lookup replaces the %s prior city after an existing drain saves coordinates',
+    async (priorCity) => {
+      stored.data.serviceAreaCity = 'Hama';
+      stored.data.serviceAreaCityId = 'sy-hama';
+      const lookup = deferred<ReverseGeocodeResult>();
+      const firstPatchStarted = deferred<void>();
+      const deliverFirstPatch = deferred<void>();
+      geocode.mockReturnValueOnce(lookup.promise);
+      let writes = 0;
+      mock.onPatch(LOCATION_URL).reply(async (config) => {
+        const response = persistLocationPatch(config.data);
+        if (++writes === 1) {
+          firstPatchStarted.resolve();
+          await deliverFirstPatch.promise;
+        }
+        return response;
+      });
+      const mounted = await mount();
+      fireEvent.change(screen.getByTestId('service-area-city'), {
+        target: { value: priorCity === 'empty' ? '' : 'sy-aleppo' },
+      });
+      // Start the manual city save before GPS. A drain already in flight can
+      // save the queued coordinates while the later external lookup is pending;
+      // a fresh flush would wait for that lookup first.
+      let initialDrain!: ReturnType<typeof flushAll>;
+      act(() => {
+        initialDrain = flushAll();
+      });
+      await firstPatchStarted.promise;
+      expect(sent()).toEqual([
+        {
+          version: 5,
+          serviceAreaCity: priorCity === 'empty' ? null : 'Aleppo',
+          serviceAreaCityId: priorCity === 'empty' ? null : 'sy-aleppo',
+          serviceAreaLat: null,
+          serviceAreaLng: null,
+        },
+      ]);
+      locate();
+      await position();
+      await act(async () => {
+        deliverFirstPatch.resolve();
+        expect((await initialDrain).ok).toBe(true);
+      });
+      expect(stored.data).toMatchObject({
+        serviceAreaCity: priorCity === 'empty' ? null : 'Aleppo',
+        serviceAreaLat: 33.51,
+        serviceAreaLng: 36.29,
+      });
+      expect(sent()).toHaveLength(2);
+      expect(screen.getByTestId('location-pending')).toHaveTextContent('true');
+      await act(async () => lookup.resolve(geocodeResult()));
+      await flush();
+      expect(stored.data).toMatchObject({
+        serviceAreaCity: 'Damascus',
+        serviceAreaCityId: 'sy-damascus',
+        serviceAreaLat: 33.51,
+        serviceAreaLng: 36.29,
+        serviceAreaCountryCode: 'SY',
+        serviceAreaRadiusKm: 15,
+      });
+      expect(sent().at(-1)).toEqual({
+        version: 7,
+        serviceAreaCity: 'Damascus',
+        serviceAreaCityId: 'sy-damascus',
+        serviceAreaLat: 33.51,
+        serviceAreaLng: 36.29,
+      });
+      mounted.unmount();
+      client.clear();
+      await mount();
+      expect(screen.getByTestId('service-area-city')).toHaveValue('sy-damascus');
+      expect(screen.getByTestId('map-point')).toHaveTextContent('33.51,36.29');
+    },
+  );
+
   it('leaves manual city entry and pin selection usable after permission is denied', async () => {
     await mount();
     locate();
@@ -566,12 +658,12 @@ describe('late GPS or geocoder results cannot overwrite newer choices', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Select test map point' }));
       }
       expect(signal.aborted).toBe(true);
-      await act(async () => lookup.resolve(geocodeResult('Old GPS city')));
+      await act(async () => lookup.resolve(geocodeResult()));
       await flush();
       expect(stored.data.serviceAreaCity).toBe(choice === 'city' ? 'Hama' : 'Aleppo');
       expect(stored.data.serviceAreaLat).toBe(choice === 'city' ? null : 35.15);
       if (choice === 'city') expect(stored.data.serviceAreaLng).toBeNull();
-      expect(screen.getByTestId('service-area-city')).not.toHaveValue('Old GPS city');
+      expect(screen.getByTestId('service-area-city')).not.toHaveValue('sy-damascus');
     },
   );
 

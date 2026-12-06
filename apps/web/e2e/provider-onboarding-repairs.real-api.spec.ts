@@ -1,5 +1,6 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type APIResponse, type Page } from '@playwright/test';
 import type {
+  ProviderOnboardingDraftView,
   ProviderOnboardingHubView,
   ProviderOnboardingReview,
   ProviderPortfolioItem,
@@ -29,11 +30,20 @@ import {
   writeStep,
 } from './provider-onboarding-repairs-real-api';
 
-// Application endpoints are never intercepted. Only the independent external
-// geocoder is emulated where its response is the specific condition under test.
-// Real OTP, refresh, guards, optimistic writes and Postgres reads are mandatory.
+// Application responses are genuine. The delayed-lookup case gates delivery of
+// one real LOCATION response without changing its request or result. Only the
+// independent external geocoder's contents are simulated. Real OTP, refresh,
+// guards, optimistic writes and Postgres reads are mandatory.
 test.describe.configure({ timeout: 180_000 });
 test.use({ hasTouch: true });
+
+function responseGate() {
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return { pending, release };
+}
 
 // These edits share one genuine session and one logout/login below. This both
 // proves the same UI-entered values survive together and respects the real
@@ -395,6 +405,134 @@ test('GPS, interactive red pin, applied hours and a short generated title surviv
     ),
   });
 });
+
+for (const priorCity of ['empty', 'different'] as const) {
+  test(`delayed GPS city lookup preserves the saved point after an in-flight write with the ${priorCity} prior city`, async ({
+    page,
+    context,
+  }, testInfo) => {
+    const account = await registerProvider();
+    await writeStep(account, 'LOCATION', {
+      serviceAreaCountryCode: 'SY',
+      serviceAreaCity: 'Damascus',
+      serviceAreaCityId: WORK_AREA_CITIES.Damascus.id,
+      serviceAreaRadiusKm: 25,
+    });
+    await useProviderSession(context, account);
+    await seedLanguage(page, 'en');
+    const gps = {
+      latitude: WORK_AREA_CITIES.Damascus.lat,
+      longitude: WORK_AREA_CITIES.Damascus.lng,
+    };
+    await context.setGeolocation(gps);
+    // Permission is granted only after the manual city autosave starts, so the
+    // explicit GPS action joins a real drain already in flight.
+    await context.grantPermissions([]);
+    const deliverFirst = responseGate();
+    const finishLookup = responseGate();
+    const locationUrl = `${REAL_API}/v1/me/provider/onboarding/steps/LOCATION`;
+    let firstResponse: APIResponse | undefined;
+    let gated = false;
+    let lookupRequested = false;
+    await page.route(locationUrl, async (route) => {
+      if (gated || route.request().method() !== 'PATCH') {
+        await route.continue();
+        return;
+      }
+      gated = true;
+      // The server executes the original authenticated request. Delay only
+      // delivery of its unmodified response to enter the browser's drain race.
+      firstResponse = await route.fetch();
+      await deliverFirst.pending;
+      await route.fulfill({ response: firstResponse });
+    });
+    await page.route('https://nominatim.openstreetmap.org/reverse?*', async (route) => {
+      lookupRequested = true;
+      await finishLookup.pending;
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          display_name: 'Damascus, Syria',
+          address: { city: 'Damascus', country: 'Syria', country_code: 'sy' },
+        }),
+      });
+    });
+    try {
+      await page.goto('/provider/onboarding/WORK_AREA');
+      await page
+        .getByTestId('service-area-city')
+        .selectOption(priorCity === 'empty' ? '' : WORK_AREA_CITIES.Aleppo.id);
+      await expect
+        .poll(() => firstResponse?.status(), {
+          message: 'The manual city LOCATION write reaches and succeeds on the real API',
+          timeout: 10_000,
+        })
+        .toBe(200);
+      expect(firstResponse!.status(), await firstResponse!.text()).toBe(200);
+      const firstSaved = (await firstResponse!.json()) as ProviderOnboardingDraftView;
+      expect(firstSaved.data.serviceAreaRadiusKm).toBeGreaterThan(0);
+      expect(firstSaved.data.serviceAreaLat).toBeNull();
+      await context.grantPermissions(['geolocation']);
+      await page.getByTestId('service-area-locate').click();
+      await expect
+        .poll(() => lookupRequested, {
+          message: 'The explicit GPS selection starts the reverse city lookup',
+          timeout: 10_000,
+        })
+        .toBe(true);
+      const pointSaved = page.waitForResponse(
+        (response) =>
+          response.url() === locationUrl &&
+          response.request().method() === 'PATCH' &&
+          response.request().postDataJSON().serviceAreaLat === gps.latitude &&
+          response.request().postDataJSON().serviceAreaCityId === undefined,
+      );
+      deliverFirst.release();
+      const coordinates = await pointSaved;
+      expect(coordinates.status(), await coordinates.text()).toBe(200);
+      expect((await draftOf(account)).data).toMatchObject({
+        serviceAreaCityId: priorCity === 'empty' ? null : WORK_AREA_CITIES.Aleppo.id,
+        serviceAreaLat: gps.latitude,
+        serviceAreaLng: gps.longitude,
+      });
+      const citySaved = page.waitForResponse(
+        (response) =>
+          response.url() === locationUrl &&
+          response.request().method() === 'PATCH' &&
+          response.request().postDataJSON().serviceAreaCityId === WORK_AREA_CITIES.Damascus.id,
+      );
+      finishLookup.release();
+      const resolved = await citySaved;
+      expect(resolved.status(), await resolved.text()).toBe(200);
+      const expected = {
+        serviceAreaCity: 'Damascus',
+        serviceAreaCityId: WORK_AREA_CITIES.Damascus.id,
+        serviceAreaCountryCode: 'SY',
+        serviceAreaLat: gps.latitude,
+        serviceAreaLng: gps.longitude,
+        serviceAreaRadiusKm: firstSaved.data.serviceAreaRadiusKm,
+      };
+      expect(resolved.request().postDataJSON()).toMatchObject({
+        serviceAreaCityId: expected.serviceAreaCityId,
+        serviceAreaLat: expected.serviceAreaLat,
+        serviceAreaLng: expected.serviceAreaLng,
+      });
+      expect((await draftOf(account)).data).toMatchObject(expected);
+      await page.reload();
+      await expect(page.getByTestId('service-area-city')).toHaveValue(WORK_AREA_CITIES.Damascus.id);
+      await expect(page.getByTestId('service-area-point')).toBeVisible();
+      expect((await draftOf(account)).data).toMatchObject(expected);
+      await testInfo.attach('delayed-gps-city-and-point.json', {
+        contentType: 'application/json',
+        body: JSON.stringify({ priorCity, coordinateStatus: coordinates.status(), expected }),
+      });
+    } finally {
+      deliverFirst.release();
+      finishLookup.release();
+    }
+  });
+}
 
 test('denied location permission leaves manual city and touch map selection usable', async ({
   page,
