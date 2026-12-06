@@ -16,6 +16,12 @@ subsequent country, city, point, radius or timezone changes.
 - Registration always shows the supported-country picker. Reopening a saved
   service-area draft preserves its city and point without an automatic GPS
   overwrite. Explicitly changing the country clears the previous city/point.
+  Country labels use the canonical ISO code, so opaque registry keys such as
+  `market.SY` render as the localized country name in registration and settings.
+- The first pointer/touch contact on a partly visible onboarding map focuses
+  its surface without scrolling the surrounding form. Coordinates are therefore
+  calculated at the point actually touched. Controls and markers retain native
+  focus, and keyboard navigation, dragging and pinch zoom remain available.
 - The jobs map displays the approved profile's saved area. Legacy city-only
   profiles may resolve their saved city within the selected country. A failed
   lookup shows an unavailable-map message and leaves requests accessible;
@@ -129,9 +135,10 @@ unchanged. See [the successor control record](../../performance/post-r18/SECURIT
 The existing R09 real-API marketplace journey now submits a reviewed area
 change, verifies unchanged feed/detail/bid eligibility while pending, rejects
 provider self-approval, and uses a separate administrator's approval before
-checking the moved boundary. Its full execution is owned by final-head CI.
+checking the moved boundary. Local isolated execution passed; final-head hosted
+CI remains required for merge.
 
-- PASS: final full web unit/component suite, 3,593 tests across 274 files,
+- PASS: final full web unit/component suite, 3,595 tests across 274 files,
   including the public recovery and private-cache/identity-boundary regressions.
 - PASS: full hermetic API suite, 6,256 tests across 330 suites. Its 116
   database/external suites retain their normal environment gates; the affected
@@ -142,6 +149,17 @@ checking the moved boundary. Its full execution is owned by final-head CI.
 - PASS: 278 additional real-database regressions for geography authority,
   working-hours durability, onboarding defaults, capability routes and database
   constraints. All 81 migrations applied to the disposable test database.
+- PASS: 41 real-service browser cases against fresh, runner-owned PostgreSQL 16,
+  Redis 7, Mailpit, the real API and the built V2 application: nine onboarding
+  repair cases, 18 R09 geography/approval cases and 14 R08 field-authority cases.
+  These cover the first raw touch after denied GPS, drag/pinch, saved country
+  and city after reload/login, private-state removal on session expiry,
+  invalid/direct writes, pending-area isolation and separate-admin approval
+  followed by feed/detail/bid eligibility changes. Every run exited zero with
+  zero skipped cases, and its owned services were stopped. The local harness
+  and browser configuration remain outside the repository; hosted gates are
+  unchanged. Computed coordinate assertions retain ten decimal places to allow
+  the last floating-point serialization digit without relaxing area boundaries.
 - PASS: API and web TypeScript checks; web production build; E2E TypeScript.
 - PASS: the full Phase 5 browser gate, 108 reference/visual/responsive cases.
   The work-area revision asserts visible, enabled, saved country/city controls.
@@ -157,6 +175,11 @@ checking the moved boundary. Its full execution is owned by final-head CI.
   vendored Cairo/Inter fonts; they do not claim a live cloud or live OTP journey.
   The local browser is Chromium 152 because the Playwright CDN download was
   unavailable. CI retains its normal pinned Playwright browser configuration.
+- PASS: the first-touch regression at 1440×900, executed in all three browser
+  projects. It reproduces a partly clipped map inside the form's scrollport and
+  verifies an in-country coordinate write without a focus-induced scroll jump,
+  unchanged city, native control focus and keyboard map selection. Together
+  with the six map-button cases, the final targeted browser run passed 9/9.
 - The focused provider/admin/onboarding and authentication unit regressions
   cover pending-state separation, saved-location restoration, stale-cache
   recovery, mutation/GET races and terminal versus transient errors. Final

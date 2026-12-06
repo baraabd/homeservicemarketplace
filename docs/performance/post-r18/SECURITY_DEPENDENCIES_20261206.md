@@ -56,7 +56,7 @@ pnpm 10.32.1. Full and production audits report zero findings across 1,238 and
 555 dependencies. Existing security-policy tests passed 62/62; API realtime
 tests passed 130/130; web realtime tests passed 162/162. Local Socket.IO polling
 and WebSocket connections, acknowledgments and payload-limit rejection passed
-with the patched transport. The final web unit suite passed 3,593 tests.
+with the patched transport. The final web unit suite passed 3,595 tests.
 The unchanged R27 control/workflow/acceptance/comparator/runtime/provenance and
 browser-installer regression set passed 167/167 with zero skipped tests after
 the successor registration was updated.

@@ -253,9 +253,9 @@ async function expectAllFieldsOnScreen(page: Page): Promise<void> {
 
   await openTask(page, 'WORK_AREA');
   await expect(page.getByTestId('service-area-city')).toHaveValue(CITY);
-  // A settled country is not re-asked: the picker is drawn only while the
-  // server still needs an answer. Its absence IS the screen's account of it.
-  await expect(page.getByTestId('market-picker')).toHaveCount(0);
+  // The saved country remains visible beside the persisted city and point.
+  await expect(page.getByTestId('market-select')).toBeVisible();
+  await expect(page.getByTestId('market-select')).toHaveValue(shared.countryCode);
   await expect(page.locator('.pv-service-area-pin')).toBeVisible();
 
   await openTask(page, 'WORKING_HOURS');
@@ -539,9 +539,9 @@ test.describe.serial('R08 Provider V2 all-field authority — real browser, API 
     await expect(page.getByTestId('service-area-city')).toHaveValue(CITY);
     await page.reload();
     await expect(page.getByTestId('service-area-city')).toHaveValue(CITY);
-    // Settled, so not asked again; the value itself is read from the API and
-    // the row below.
-    await expect(page.getByTestId('market-picker')).toHaveCount(0);
+    // Reload restores the visible saved choice without requiring a new write.
+    await expect(page.getByTestId('market-select')).toBeVisible();
+    await expect(page.getByTestId('market-select')).toHaveValue('SY');
     expect((await draftOf(shared.account)).data.serviceAreaCountryCode).toBe('SY');
     await expect(page.locator('.pv-service-area-pin')).toBeVisible();
 
@@ -972,16 +972,29 @@ test.describe('R08 Provider V2 field authority under failure — real services',
       await context.clearCookies();
       const refused = page.waitForResponse(isStepWrite('IDENTITY'));
       await page.getByTestId('field-displayName').fill('After Session Loss');
-      expect([401, 403]).toContain((await refused).status());
+      expect((await refused).status()).toBe(401);
 
-      // The provider is sent to sign in; nothing was written.
-      await expect(page).toHaveURL(/\/login/, { timeout: 30_000 });
+      // Private state is removed before public recovery; the task survives
+      // the sign-in round trip, and the refused edit is never written.
+      const returnTo = '/provider/onboarding/BASICS_IDENTITY';
+      await expect(page).toHaveURL(
+        (url) =>
+          url.pathname === '/provider/session-expired' &&
+          url.searchParams.get('returnTo') === returnTo,
+        { timeout: 30_000 },
+      );
+      await expect(page.getByTestId('session-expired')).toBeVisible();
+      await expect(page.getByTestId('field-displayName')).toHaveCount(0);
       expect((await profileRow(account.profileId)).displayName).toBe('Before Session Loss');
       expect((await draftOf(account)).version).toBe(saved.version);
+      await page.getByTestId('session-expired-sign-in').click();
+      await expect(page).toHaveURL(
+        (url) => url.pathname === '/login' && url.searchParams.get('returnTo') === returnTo,
+      );
 
       // Signing in again shows the server's answer, not the refused edit.
       await loginViaUi(page, account);
-      await expect(page).not.toHaveURL(/\/login/, { timeout: 60_000 });
+      await expect(page).toHaveURL((url) => url.pathname === returnTo, { timeout: 60_000 });
       await openTask(page, 'BASICS_IDENTITY');
       await expect(page.getByTestId('field-displayName')).toHaveValue('Before Session Loss');
     } finally {

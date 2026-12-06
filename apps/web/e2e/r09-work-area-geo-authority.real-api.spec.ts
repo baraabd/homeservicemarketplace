@@ -439,8 +439,12 @@ test.describe.serial('R09 work area — real browser, API and Postgres', () => {
     await expect(pin(page)).toBeVisible();
     await expect(page.getByTestId('service-area-point')).toContainText(stored.lat.toFixed(5));
     await expect(page.getByTestId('service-area-radius')).toContainText(String(radiusKm));
-    // A settled market is not asked again.
-    await expect(page.getByTestId('market-picker')).toHaveCount(0);
+    // The country remains editable while onboarding and retains the saved
+    // selection, without asking the provider to choose it again.
+    const market = page.getByTestId('market-select');
+    await expect(market).toBeVisible();
+    await expect(market).toBeEnabled();
+    await expect(market).toHaveValue('SY');
 
     const before = await draftOf(account);
     const fresh = await browser.newContext();
@@ -452,6 +456,10 @@ test.describe.serial('R09 work area — real browser, API and Postgres', () => {
       await loginViaUi(freshPage, account);
       await expect(freshPage).toHaveURL(/\/provider\/onboarding\/WORK_AREA$/, { timeout: 60_000 });
       await expectBuildFlagOnly(freshPage);
+      const freshMarket = freshPage.getByTestId('market-select');
+      await expect(freshMarket).toBeVisible();
+      await expect(freshMarket).toBeEnabled();
+      await expect(freshMarket).toHaveValue('SY');
       await expect(freshPage.getByTestId('service-area-city')).toHaveValue(CITY);
       await expect(pin(freshPage)).toBeVisible();
       await expect(freshPage.getByTestId('service-area-point')).toContainText(
@@ -464,6 +472,7 @@ test.describe.serial('R09 work area — real browser, API and Postgres', () => {
     // Reading back wrote nothing.
     expect((await draftOf(account)).version).toBe(before.version);
     expect(await geoRow(account.profileId)).toMatchObject({
+      serviceAreaCountryCode: 'SY',
       serviceAreaLat: stored.lat,
       serviceAreaLng: stored.lng,
     });
@@ -959,8 +968,20 @@ test.describe('R09 work area — stale tab, lost response, lost session, isolati
       await context.clearCookies();
       const refused = page.waitForResponse(isLocationWrite);
       await clickMapCentre(page);
-      expect([401, 403]).toContain((await refused).status());
-      await expect(page).toHaveURL(/\/login/, { timeout: 30_000 });
+      expect((await refused).status()).toBe(401);
+      const returnTo = '/provider/onboarding/WORK_AREA';
+      await expect(page).toHaveURL(
+        (url) =>
+          url.pathname === '/provider/session-expired' &&
+          url.searchParams.get('returnTo') === returnTo,
+        { timeout: 30_000 },
+      );
+      await expect(page.getByTestId('session-expired')).toBeVisible();
+      await expect(page.getByTestId('work-area-task')).toHaveCount(0);
+      await page.getByTestId('session-expired-sign-in').click();
+      await expect(page).toHaveURL(
+        (url) => url.pathname === '/login' && url.searchParams.get('returnTo') === returnTo,
+      );
 
       expect(await geoRow(account.profileId)).toMatchObject({
         serviceAreaCountryCode: 'SY',
@@ -1166,8 +1187,12 @@ test.describe('R09 marketplace — the feed, the detail and the bid agree with t
     expect(submitted.body.pending).toMatchObject({
       providerProfileId: provider.profileId,
       status: 'PENDING',
-      requested: { countryCode: 'SY', city: 'Damascus', lat: next.lat, lng: next.lng, radiusKm },
+      requested: { countryCode: 'SY', city: 'Damascus', radiusKm },
     });
+    // PostgreSQL/Prisma can serialize the last floating-point digit
+    // differently; retain precision far below any geographic boundary here.
+    expect(submitted.body.pending!.requested.lat).toBeCloseTo(next.lat, 10);
+    expect(submitted.body.pending!.requested.lng).toBeCloseTo(next.lng, 10);
     expect(submitted.body.current).toEqual(currentArea.body.current);
     expect(submitted.body.revision).toBe(currentArea.body.revision);
     expect(await geoRow(provider.profileId)).toEqual(row);
@@ -1214,15 +1239,16 @@ test.describe('R09 marketplace — the feed, the detail and the bid agree with t
     expect(updatedArea.status, JSON.stringify(updatedArea.body)).toBe(200);
     expect(updatedArea.body).toMatchObject({
       revision: currentArea.body.revision + 1,
-      current: { countryCode: 'SY', city: 'Damascus', lat: next.lat, lng: next.lng, radiusKm },
+      current: { countryCode: 'SY', city: 'Damascus', radiusKm },
       pending: null,
       latest: { id: changeId, status: 'APPROVED' },
     });
-    expect(await geoRow(provider.profileId)).toMatchObject({
-      serviceAreaLat: next.lat,
-      serviceAreaLng: next.lng,
-      serviceAreaRadiusKm: radiusKm,
-    });
+    expect(updatedArea.body.current.lat).toBeCloseTo(next.lat, 10);
+    expect(updatedArea.body.current.lng).toBeCloseTo(next.lng, 10);
+    const approvedRow = await geoRow(provider.profileId);
+    expect(approvedRow.serviceAreaLat).toBeCloseTo(next.lat, 10);
+    expect(approvedRow.serviceAreaLng).toBeCloseTo(next.lng, 10);
+    expect(approvedRow.serviceAreaRadiusKm).toBe(radiusKm);
 
     // The line moved with the point: no stale geography on any route.
     expect(await reach(provider, south)).toMatchObject({ listed: false, detail: 404 });

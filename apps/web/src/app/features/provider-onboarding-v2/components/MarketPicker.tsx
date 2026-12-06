@@ -125,7 +125,7 @@ export function MarketPicker({
             </option>
             {markets.map((market) => (
               <option key={market.countryCode} value={market.countryCode}>
-                {countryName(market.displayNameKey, lang)}
+                {countryName(market.countryCode, lang)}
               </option>
             ))}
           </select>

@@ -38,19 +38,19 @@ const REQUEST: ProviderWorkAreaChange = {
 const MARKETS = [
   {
     countryCode: 'SA',
-    displayNameKey: 'SA',
+    displayNameKey: 'market.SA',
     radius: { minKm: 1, maxKm: 50, defaultKm: 15 },
     timezone: { kind: 'RESOLVED', id: 'Asia/Riyadh' },
   },
   {
     countryCode: 'SY',
-    displayNameKey: 'SY',
+    displayNameKey: 'market.SY',
     radius: { minKm: 1, maxKm: 50, defaultKm: 25 },
     timezone: { kind: 'RESOLVED', id: 'Asia/Damascus' },
   },
   {
     countryCode: 'CA',
-    displayNameKey: 'CA',
+    displayNameKey: 'market.CA',
     radius: { minKm: 1, maxKm: 50, defaultKm: 25 },
     timezone: { kind: 'ASK', allowedIds: ['America/Toronto', 'America/Vancouver'] },
   },
@@ -106,6 +106,20 @@ function deferredReply() {
 }
 
 describe('provider approved work area settings', () => {
+  it.each(['en', 'ar'] as const)(
+    'names the enabled countries from ISO codes in %s',
+    async (lang) => {
+      mount(lang);
+      expect(
+        await screen.findByRole('option', { name: lang === 'ar' ? 'سوريا' : 'Syria' }),
+      ).toHaveValue('SY');
+      expect(screen.getByRole('option', { name: lang === 'ar' ? 'كندا' : 'Canada' })).toHaveValue(
+        'CA',
+      );
+      expect(screen.getByRole('combobox')).not.toHaveTextContent('market.');
+    },
+  );
+
   it.each(['create', 'cancel'] as const)(
     'does not let an older status read overwrite a successful %s response',
     async (action) => {
