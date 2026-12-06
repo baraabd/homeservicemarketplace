@@ -299,6 +299,10 @@ export class ProviderProfileRepository {
     return this.findMarketplaceProfileByUserId(userId, tx);
   }
 
+  async lockByUserId(userId: string, tx: PrismaTx): Promise<void> {
+    await tx.$queryRaw`SELECT "id" FROM "ProviderProfile" WHERE "userId" = ${userId} AND "deletedAt" IS NULL FOR UPDATE`;
+  }
+
   findByUserIdWithCategories(
     userId: string,
     tx?: PrismaTx,

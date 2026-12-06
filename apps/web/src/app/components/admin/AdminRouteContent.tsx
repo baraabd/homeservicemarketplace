@@ -23,6 +23,11 @@ import { directoryReturn, type AdminRoute } from './admin-routes';
 const SettingsSection = lazy(() =>
   import('./SettingsSection').then((module) => ({ default: module.SettingsSection })),
 );
+const AdminWorkAreaChanges = lazy(() =>
+  import('../../features/provider-work-area/AdminWorkAreaChanges').then((module) => ({
+    default: module.AdminWorkAreaChanges,
+  })),
+);
 const DashboardOverview = lazy(() =>
   import('./DashboardOverview').then((module) => ({ default: module.DashboardOverview })),
 );
@@ -36,6 +41,12 @@ export function AdminRouteContent({ route }: { route: AdminRoute }) {
   const { lang } = useLang();
   const location = useLocation();
   const navigate = useNavigate();
+  if (route.kind === 'workAreaChanges')
+    return (
+      <AsyncBoundary>
+        <AdminWorkAreaChanges />
+      </AsyncBoundary>
+    );
   if (route.kind === 'manualPayments' || route.kind === 'manualPayment') {
     return (
       <AsyncBoundary>

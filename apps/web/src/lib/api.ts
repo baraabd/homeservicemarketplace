@@ -111,7 +111,16 @@ api.interceptors.response.use(
     requireCurrentScope(config);
     const url = config?.url ?? '';
 
-    if (error.response?.status !== 401 || !config || config._retry || NO_RETRY_PATHS.has(url)) {
+    if (error.response?.status !== 401 || !config || NO_RETRY_PATHS.has(url)) {
+      return Promise.reject(error);
+    }
+
+    // A refresh response alone does not prove that the browser now has usable
+    // session cookies. A protected request still refused after that one retry
+    // must clear the cached identity. requireCurrentScope above prevents a late
+    // refusal from an earlier account from ending a newer account's session.
+    if (config._retry) {
+      window.dispatchEvent(new Event('auth:session-expired'));
       return Promise.reject(error);
     }
 

@@ -68,6 +68,7 @@ model User {
   verificationDecisions      VerificationDecision[]         @relation("VerificationDecisionReviewer")
   /// Sprint 9B.20 — service-area ceilings this admin granted by hand.
   serviceAreaOverrides       ProviderServiceAreaExpansion[] @relation("ServiceAreaOverrideBy")
+  workAreaChangesReviewed    ProviderWorkAreaChange[]       @relation("WorkAreaChangeReviewer")
   supportTicketsRequested    SupportTicket[]                @relation("SupportTicketRequester")
   supportTicketsClosed       SupportTicket[]                @relation("SupportTicketCloser")
   supportMessages            SupportMessage[]
@@ -76,18 +77,18 @@ model User {
   legalAcceptances           UserLegalAcceptance[]
 
   // R19 — subscription money foundation (back-relations only; no column change).
-  moneyConfirmationsReviewed MoneyPaymentConfirmation[]     @relation("MoneyConfirmationReviewer")
-  moneyCommands              MoneyCommand[]                 @relation("MoneyCommandActor")
-  moneyRefundRequests        MoneyRefundRequest[]           @relation("MoneyRefundRequester")
-  moneyEventsReviewed        MoneyExternalEvent[]           @relation("MoneyExternalEventReviewer")
-  manualReviewDecisions      MoneyManualReviewDecision[]
-  manualSettlements          MoneyManualSettlement[]
-  manualInspections          MoneyManualReceiptInspection[]
-  manualRefundDispatches     MoneyManualRefundOperation[]   @relation("ManualRefundDispatcher")
-  manualRefundConfirmations  MoneyManualRefundOperation[]   @relation("ManualRefundConfirmer")
-  manualRefundEvents         MoneyManualRefundEvent[]
-  reconciliationDecisionsMade MoneyReconciliationDecision[] @relation("ReconciliationDecisionMaker")
-  reconciliationDecisionsChecked MoneyReconciliationDecision[] @relation("ReconciliationDecisionChecker")
+  moneyConfirmationsReviewed     MoneyPaymentConfirmation[]     @relation("MoneyConfirmationReviewer")
+  moneyCommands                  MoneyCommand[]                 @relation("MoneyCommandActor")
+  moneyRefundRequests            MoneyRefundRequest[]           @relation("MoneyRefundRequester")
+  moneyEventsReviewed            MoneyExternalEvent[]           @relation("MoneyExternalEventReviewer")
+  manualReviewDecisions          MoneyManualReviewDecision[]
+  manualSettlements              MoneyManualSettlement[]
+  manualInspections              MoneyManualReceiptInspection[]
+  manualRefundDispatches         MoneyManualRefundOperation[]   @relation("ManualRefundDispatcher")
+  manualRefundConfirmations      MoneyManualRefundOperation[]   @relation("ManualRefundConfirmer")
+  manualRefundEvents             MoneyManualRefundEvent[]
+  reconciliationDecisionsMade    MoneyReconciliationDecision[]  @relation("ReconciliationDecisionMaker")
+  reconciliationDecisionsChecked MoneyReconciliationDecision[]  @relation("ReconciliationDecisionChecker")
 
   @@index([deletedAt])
   @@index([status])
@@ -198,19 +199,19 @@ model AdminAccessRequest {
 }
 
 model VerificationToken {
-  id           String       @id @default(cuid())
-  userId       String
-  tokenHash    String       @unique
-  purpose      TokenPurpose
-  expiresAt    DateTime
-  usedAt       DateTime?
-  createdAt    DateTime     @default(now())
-  attemptCount Int          @default(0)
-  resendCount  Int          @default(0)
-  challengeId  String?      @unique
+  id              String       @id @default(cuid())
+  userId          String
+  tokenHash       String       @unique
+  purpose         TokenPurpose
+  expiresAt       DateTime
+  usedAt          DateTime?
+  createdAt       DateTime     @default(now())
+  attemptCount    Int          @default(0)
+  resendCount     Int          @default(0)
+  challengeId     String?      @unique
   deliveryChannel String?
   deliveryTarget  String?
-  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user            User         @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, purpose, usedAt])
   @@index([expiresAt])
@@ -414,10 +415,10 @@ enum BookingReviewState {
 /// R13 — durable help & support. Static FAQs are not stored here; only an
 /// authenticated support request becomes a ticket.
 model SupportTicket {
-  id              String              @id @default(cuid())
+  id              String                   @id @default(cuid())
   requesterUserId String
   subject         String
-  status          SupportTicketStatus @default(OPEN)
+  status          SupportTicketStatus      @default(OPEN)
   creationKey     String
   closedAt        DateTime?
   closedByUserId  String?
@@ -425,8 +426,8 @@ model SupportTicket {
   /// requester's own support notifications deep-link; it grants nothing. Null
   /// for tickets created before K06 and for clients that do not send it.
   experience      SupportTicketExperience?
-  createdAt       DateTime            @default(now())
-  updatedAt       DateTime            @updatedAt
+  createdAt       DateTime                 @default(now())
+  updatedAt       DateTime                 @updatedAt
 
   requester User             @relation("SupportTicketRequester", fields: [requesterUserId], references: [id], onDelete: Cascade)
   closedBy  User?            @relation("SupportTicketCloser", fields: [closedByUserId], references: [id], onDelete: SetNull)
@@ -564,6 +565,8 @@ model ProviderProfile {
   serviceAreaLat           Float?
   serviceAreaLng           Float?
   serviceAreaRadiusKm      Int?
+  /// Optimistic version of the approved operating area, not device position.
+  serviceAreaRevision      Int                              @default(0)
   availability             ProviderAvailability             @default(OFFLINE)
   status                   ProviderProfileStatus            @default(DRAFT)
   // Phase 4 — provider onboarding lifecycle timestamps.
@@ -709,6 +712,7 @@ model ProviderProfile {
   onboardingDraft       ProviderOnboardingDraft?
   /// Sprint 9B.20 — earned service-area ceiling and any manual override.
   serviceAreaExpansion  ProviderServiceAreaExpansion?
+  workAreaChanges       ProviderWorkAreaChange[]
 
   // R19 — subscription money foundation (back-relations only; no column change).
   moneyPaymentIntents    MoneyPaymentIntent[]
@@ -1171,6 +1175,10 @@ enum AuditEventType {
   PROVIDER_CATEGORY_APPLIED
   PROVIDER_CATEGORY_WITHDRAWN
   PROVIDER_CATEGORY_REMOVED
+  PROVIDER_WORK_AREA_CHANGE_REQUESTED
+  PROVIDER_WORK_AREA_CHANGE_CANCELLED
+  ADMIN_WORK_AREA_CHANGE_APPROVED
+  ADMIN_WORK_AREA_CHANGE_REJECTED
   ADMIN_CATEGORY_APPLICATION_APPROVED
   ADMIN_CATEGORY_APPLICATION_REJECTED
   /// Sprint 8 — catalogue administration. The category tree and the equipment
@@ -2032,6 +2040,43 @@ model ProviderServiceAreaExpansion {
   @@index([policyVersion])
   @@index([overrideByUserId])
   @@index([evaluatedAt])
+}
+
+enum ProviderWorkAreaChangeStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+/// A pending proposal never participates in matching. Only an admin decision
+/// copies the reviewed area into ProviderProfile, in the same transaction.
+model ProviderWorkAreaChange {
+  id                String                       @id @default(cuid())
+  providerProfileId String
+  baseRevision      Int
+  previousArea      Json
+  countryCode       String
+  city              String
+  lat               Float?
+  lng               Float?
+  radiusKm          Int
+  timezone          String
+  reason            String                       @db.Text
+  status            ProviderWorkAreaChangeStatus @default(PENDING)
+  decisionReason    String?                      @db.Text
+  reviewedByUserId  String?
+  reviewedAt        DateTime?
+  createdAt         DateTime                     @default(now())
+  updatedAt         DateTime                     @updatedAt
+
+  providerProfile ProviderProfile @relation(fields: [providerProfileId], references: [id], onDelete: Cascade)
+  reviewedBy      User?           @relation("WorkAreaChangeReviewer", fields: [reviewedByUserId], references: [id], onDelete: SetNull)
+
+  // One PENDING row per provider is additionally enforced by a partial SQL index.
+  @@index([providerProfileId, createdAt, id])
+  @@index([status, createdAt, id])
+  @@index([reviewedByUserId])
 }
 
 model ProviderOnboardingDraft {
@@ -2964,8 +3009,8 @@ model LedgerTransaction {
   // Target of LedgerEntry's (transactionId, currency) foreign key.
 
   // R19 — subscription money foundation (back-relations only; no column change).
-  moneyConfirmation       MoneyPaymentConfirmation?
-  moneyRefundCompensation MoneyRefund?
+  moneyConfirmation         MoneyPaymentConfirmation?
+  moneyRefundCompensation   MoneyRefund?
   reconciliationCorrections MoneyReconciliationDecision[]
 
   @@unique([id, currency])
@@ -3896,9 +3941,9 @@ model MoneyReconciliationDecision {
   correctionTransactionId String?                 @db.VarChar(64)
   createdAt               DateTime                @default(now())
   operation               MoneyReconciliationCase @relation(fields: [exceptionId], references: [exceptionId], onDelete: Restrict)
-  maker                   User @relation("ReconciliationDecisionMaker", fields: [makerUserId], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "g3_decision_maker_fk")
-  checker                 User? @relation("ReconciliationDecisionChecker", fields: [checkerUserId], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "g3_decision_checker_fk")
-  correctionTransaction   LedgerTransaction? @relation(fields: [correctionTransactionId], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "g3_decision_correction_fk")
+  maker                   User                    @relation("ReconciliationDecisionMaker", fields: [makerUserId], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "g3_decision_maker_fk")
+  checker                 User?                   @relation("ReconciliationDecisionChecker", fields: [checkerUserId], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "g3_decision_checker_fk")
+  correctionTransaction   LedgerTransaction?      @relation(fields: [correctionTransactionId], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "g3_decision_correction_fk")
 
   @@unique([exceptionId, revision])
 }

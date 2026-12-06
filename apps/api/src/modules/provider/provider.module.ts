@@ -45,6 +45,9 @@ import { ProviderEarningsController } from './wallet/provider-earnings.controlle
 import { ProviderEarningsService } from './wallet/provider-earnings.service';
 import { ProviderWalletController } from './wallet/provider-wallet.controller';
 import { ProviderWalletService } from './wallet/provider-wallet.service';
+import { ProviderWorkAreaChangeController } from './work-area/work-area-change.controller';
+import { AdminWorkAreaChangeController } from './work-area/admin-work-area-change.controller';
+import { ProviderWorkAreaChangeService } from './work-area/work-area-change.service';
 
 // Provider module. Hosts every provider-side surface so the
 // AuthenticationModule / AuthorizationModule / ProviderActiveGuard
@@ -97,6 +100,8 @@ import { ProviderWalletService } from './wallet/provider-wallet.service';
   ],
   controllers: [
     ProviderController,
+    ProviderWorkAreaChangeController,
+    AdminWorkAreaChangeController,
     // Sprint 9B.9 — the redacted preview. Read-only, and the only route in its
     // family; see the controller for why there is no mutation counterpart.
     MarketplacePreviewController,
@@ -134,6 +139,7 @@ import { ProviderWalletService } from './wallet/provider-wallet.service';
     ProviderPortfolioService,
     ProviderPublicProfileService,
     ProviderService,
+    ProviderWorkAreaChangeService,
     ProviderJobsService,
     AvailableRequestsService,
     ProviderBidsService,

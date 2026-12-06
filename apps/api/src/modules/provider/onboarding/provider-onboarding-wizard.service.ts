@@ -48,6 +48,7 @@ import {
   type AppliedDefaults,
 } from './market/onboarding-defaults.service';
 import { AppError } from '../../../shared/errors/app-error';
+import { hasApprovedWorkArea } from '../work-area/work-area-change.policy';
 import { buildHub } from './hub/onboarding-hub-resolver';
 import { buildReview } from './review/onboarding-review-resolver';
 import { readProviderReviewSnapshot } from './review/provider-review-snapshot';
@@ -219,10 +220,7 @@ export class ProviderOnboardingWizardService {
     ) {
       await this.tx.run(async (trx) => {
         const current = await this.users.findById(userId, trx);
-        if (
-          current?.phoneNumber !== ctx.verifiedAuthPhone ||
-          !current.phoneVerifiedAt
-        ) return;
+        if (current?.phoneNumber !== ctx.verifiedAuthPhone || !current.phoneVerifiedAt) return;
         await trx.providerProfile.updateMany({
           where: { id: ctx.profile.id, userId },
           data: {
@@ -1771,8 +1769,7 @@ export class ProviderOnboardingWizardService {
         : null,
       emailVerified: Boolean(user?.email && user.emailVerifiedAt),
       contactVerified: hasVerifiedAuthenticationContact(user),
-      verifiedAuthPhone:
-        user?.phoneNumber && user.phoneVerifiedAt ? user.phoneNumber : null,
+      verifiedAuthPhone: user?.phoneNumber && user.phoneVerifiedAt ? user.phoneNumber : null,
       // The shared profile include already narrows this to LIVE pending rows
       // (PENDING and not superseded), so there is nothing further to filter —
       // and re-filtering here on a projection that no longer carries `status`
@@ -1860,7 +1857,7 @@ export class ProviderOnboardingWizardService {
         409,
       );
     }
-    if (state === 'ACCEPTED') {
+    if (state === 'ACCEPTED' || hasApprovedWorkArea(ctx.profile)) {
       throw new AppError(
         'CONFLICT',
         'Your application has been approved. Edit your profile instead.',

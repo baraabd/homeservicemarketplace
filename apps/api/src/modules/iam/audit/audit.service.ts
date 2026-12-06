@@ -55,6 +55,7 @@ const ALLOWED_METADATA_KEYS = new Set<string>([
   // timeline, with nothing free-text that could carry a payload in.
   'applicationId',
   'providerProfileId',
+  'workAreaChangeId',
   'serviceCategoryId',
   'categorySlug',
   'removedCategoryIds',

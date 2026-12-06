@@ -129,6 +129,7 @@ interface Mocks {
   users: { findById: jest.Mock; assignRole: jest.Mock };
   roles: { findByName: jest.Mock };
   providers: {
+    lockByUserId: jest.Mock;
     findByUserId: jest.Mock;
     findByUserIdWithCategories: jest.Mock;
     findByIdWithCategories: jest.Mock;
@@ -157,6 +158,7 @@ function makeMocks(over: MocksOverride = {}): Mocks {
       ...(over.roles ?? {}),
     },
     providers: {
+      lockByUserId: jest.fn().mockResolvedValue(undefined),
       findByUserId: jest.fn().mockResolvedValue(makeProvider()),
       findByUserIdWithCategories: jest.fn().mockResolvedValue(makeProviderWithCategories()),
       findByIdWithCategories: jest.fn().mockResolvedValue(makeProviderWithCategories()),
@@ -178,6 +180,20 @@ function makeMocks(over: MocksOverride = {}): Mocks {
     markets: { findEnabled: jest.fn().mockResolvedValue(null), ...(over.markets ?? {}) },
     settings: { findByKey: jest.fn().mockResolvedValue(null), ...(over.settings ?? {}) },
   };
+}
+
+function makeDraftMocks(over: MocksOverride = {}): Mocks {
+  return makeMocks({
+    ...over,
+    providers: {
+      findByUserIdWithCategories: jest
+        .fn()
+        .mockResolvedValue(
+          makeProviderWithCategories({ status: 'DRAFT', onboardingState: 'DRAFT' }),
+        ),
+      ...over.providers,
+    },
+  });
 }
 
 function makeService(m: Mocks) {
@@ -425,8 +441,8 @@ describe('ProviderService', () => {
       expect(m.providers.updateById.mock.calls[0][1].phoneVerifiedAt).toBeUndefined();
     });
 
-    it('persists profile fields the caller actually sent', async () => {
-      const m = makeMocks();
+    it('persists draft profile fields the caller actually sent', async () => {
+      const m = makeDraftMocks();
       await makeService(m).update('user-1', {
         bio: 'Hello there.',
         serviceAreaCity: 'Riyadh',
@@ -653,7 +669,7 @@ describe('ProviderService', () => {
     // them from a city centroid table at write time keeps the map
     // honest without forcing the operator to look up coords.
     it('auto-fills serviceAreaLat/Lng from the city centroid when lat/lng are omitted', async () => {
-      const m = makeMocks();
+      const m = makeDraftMocks();
       await makeService(m).update('user-1', { serviceAreaCity: 'Aleppo' });
       expect(m.providers.updateById).toHaveBeenCalledWith(
         'pp-1',
@@ -667,7 +683,7 @@ describe('ProviderService', () => {
     });
 
     it('matches the city centroid case-insensitively (lowercase / mixed-case)', async () => {
-      const m = makeMocks();
+      const m = makeDraftMocks();
       await makeService(m).update('user-1', { serviceAreaCity: 'damascus' });
       expect(m.providers.updateById).toHaveBeenCalledWith(
         'pp-1',
@@ -680,7 +696,7 @@ describe('ProviderService', () => {
     });
 
     it('respects explicit lat/lng — never overrides them with the city centroid', async () => {
-      const m = makeMocks();
+      const m = makeDraftMocks();
       // Caller passed precise coords (e.g. they dragged the map pin to
       // their workshop, not the city centre). We MUST forward those
       // verbatim and never substitute the centroid.
@@ -708,6 +724,8 @@ describe('ProviderService', () => {
         providers: {
           findByUserIdWithCategories: jest.fn().mockResolvedValue(
             makeProviderWithCategories({
+              status: 'DRAFT',
+              onboardingState: 'DRAFT',
               serviceAreaLat: 36.215,
               serviceAreaLng: 37.155,
             }),
@@ -721,7 +739,7 @@ describe('ProviderService', () => {
     });
 
     it('leaves lat/lng untouched when the city is not in the centroid table', async () => {
-      const m = makeMocks();
+      const m = makeDraftMocks();
       await makeService(m).update('user-1', { serviceAreaCity: 'NotARealCity' });
       const call = m.providers.updateById.mock.calls[0][1];
       expect(call.serviceAreaLat).toBeUndefined();
@@ -779,6 +797,55 @@ describe('ProviderService', () => {
   // a point outside the provider's market and a radius past the operator's
   // ceiling, for an approved provider whose feed is computed from them.
   describe('update — work-area authority (R09)', () => {
+    it.each([
+      { status: 'ACTIVE', onboardingState: null },
+      { status: 'ACTIVE', onboardingState: 'DRAFT' },
+      { status: 'SUSPENDED', onboardingState: null },
+      { status: 'DRAFT', onboardingState: 'ACCEPTED' },
+    ] as const)(
+      'requires review for approved area changes with lifecycle %j',
+      async (lifecycle) => {
+        const m = makeMocks({
+          providers: {
+            findByUserIdWithCategories: jest
+              .fn()
+              .mockResolvedValue(makeProviderWithCategories(lifecycle)),
+          },
+        });
+        await expect(
+          makeService(m).update('user-1', { serviceAreaCity: 'Oslo' }),
+        ).rejects.toMatchObject({
+          status: 409,
+          details: { reason: 'WORK_AREA_CHANGE_REQUIRES_APPROVAL' },
+        });
+        expect(m.providers.updateById).not.toHaveBeenCalled();
+      },
+    );
+
+    it('allows ordinary profile editing with unchanged area fields without inventing a city centroid', async () => {
+      const m = makeMocks({
+        providers: {
+          findByUserIdWithCategories: jest.fn().mockResolvedValue(
+            makeProviderWithCategories({
+              serviceAreaCity: 'Riyadh',
+              status: 'ACTIVE',
+              serviceAreaLat: null,
+              serviceAreaLng: null,
+            }),
+          ),
+        },
+      });
+      await makeService(m).update('user-1', {
+        bio: 'A new introduction.',
+        serviceAreaCity: 'Riyadh',
+      });
+      const data = m.providers.updateById.mock.calls[0][1];
+      expect(data.bio).toBe('A new introduction.');
+      expect(data.serviceAreaCity).toBeUndefined();
+      expect(data.serviceAreaLat).toBeUndefined();
+      expect(data.serviceAreaLng).toBeUndefined();
+    });
+
     const SY = {
       countryCode: 'SY',
       bounds: { south: 32.3, west: 35.6, north: 37.4, east: 42.4 },
@@ -786,11 +853,14 @@ describe('ProviderService', () => {
     const inSyria = (over: Partial<ProviderProfile> = {}) =>
       makeMocks({
         providers: {
-          findByUserIdWithCategories: jest
-            .fn()
-            .mockResolvedValue(
-              makeProviderWithCategories({ serviceAreaCountryCode: 'SY', ...over } as never),
-            ),
+          findByUserIdWithCategories: jest.fn().mockResolvedValue(
+            makeProviderWithCategories({
+              status: 'DRAFT',
+              onboardingState: 'DRAFT',
+              serviceAreaCountryCode: 'SY',
+              ...over,
+            } as never),
+          ),
         },
         markets: { findEnabled: jest.fn().mockResolvedValue(SY) },
       });
@@ -834,7 +904,7 @@ describe('ProviderService', () => {
     });
 
     it('cannot judge a point when the market is undescribed, and accepts it', async () => {
-      const m = makeMocks({
+      const m = makeDraftMocks({
         markets: { findEnabled: jest.fn().mockResolvedValue({ countryCode: 'SY' }) },
       });
       await makeService(m).update('user-1', { serviceAreaLat: 16.02, serviceAreaLng: 7.03 });

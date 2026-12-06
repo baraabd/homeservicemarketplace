@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import MockAdapter from 'axios-mock-adapter';
 import { api, _NO_RETRY_PATHS } from './api';
+import { invalidateAuthRequests } from './auth-session-boundary';
 
 let mock: MockAdapter;
 
@@ -47,15 +48,22 @@ describe('401 refresh interceptor', () => {
   });
 
   it.each([..._NO_RETRY_PATHS])('does NOT refresh or retry a refusal from %s', async (path) => {
+    const expired = vi.fn();
+    window.addEventListener('auth:session-expired', expired);
     document.cookie = 'hsm_csrf=synthetic-csrf';
     mock.onAny(path).reply(401, { error: { code: 'AUTH_INVALID_CREDENTIALS' } });
     if (path !== '/v1/auth/refresh') mock.onPost('/v1/auth/refresh').reply(200, {});
 
-    await expect(api.post(path)).rejects.toMatchObject({ response: { status: 401 } });
-    // Assert each endpoint before its history is discarded, including a direct
-    // refresh request: only the original call may have reached the transport.
-    expect(mock.history.post).toHaveLength(1);
-    expect(mock.history.post[0]!.url).toBe(path);
+    try {
+      await expect(api.post(path)).rejects.toMatchObject({ response: { status: 401 } });
+      // Assert each endpoint before its history is discarded, including a direct
+      // refresh request: only the original call may have reached the transport.
+      expect(mock.history.post).toHaveLength(1);
+      expect(mock.history.post[0]!.url).toBe(path);
+      expect(expired).not.toHaveBeenCalled();
+    } finally {
+      window.removeEventListener('auth:session-expired', expired);
+    }
   });
 
   it('fires auth:session-expired event when refresh itself fails', async () => {
@@ -99,14 +107,83 @@ describe('401 refresh interceptor', () => {
     expect(refreshCount).toBe(1);
   });
 
-  it('does NOT retry the same request twice (no infinite loop)', async () => {
+  it('ends the session when the protected retry is still unauthorized, without another refresh', async () => {
+    const expired = vi.fn();
+    window.addEventListener('auth:session-expired', expired);
+    document.cookie = 'hsm_csrf=synthetic-csrf';
     mock.onGet('/v1/data').reply(401);
     mock.onPost('/v1/auth/refresh').reply(200, {});
 
-    await api.get('/v1/data').catch(() => {});
-    // 1st call → 401 → refresh → retry → 401 again → stops (no more retries)
-    const dataCalls = mock.history.get.filter((r) => r.url === '/v1/data');
-    expect(dataCalls).toHaveLength(2); // original + exactly one retry
+    try {
+      await expect(api.get('/v1/data')).rejects.toMatchObject({ response: { status: 401 } });
+      expect(mock.history.get).toHaveLength(2);
+      expect(mock.history.post.filter((r) => r.url === '/v1/auth/refresh')).toHaveLength(1);
+      expect(expired).toHaveBeenCalledTimes(1);
+    } finally {
+      window.removeEventListener('auth:session-expired', expired);
+    }
+  });
+
+  it.each([403, 429, 500, 503])(
+    'does not expire a session when the protected retry returns %s',
+    async (status) => {
+      const expired = vi.fn();
+      window.addEventListener('auth:session-expired', expired);
+      document.cookie = 'hsm_csrf=synthetic-csrf';
+      mock.onGet('/v1/data').replyOnce(401);
+      mock.onGet('/v1/data').reply(status);
+      mock.onPost('/v1/auth/refresh').reply(200, {});
+      try {
+        await expect(api.get('/v1/data')).rejects.toMatchObject({ response: { status } });
+        expect(mock.history.get).toHaveLength(2);
+        expect(mock.history.post).toHaveLength(1);
+        expect(expired).not.toHaveBeenCalled();
+      } finally {
+        window.removeEventListener('auth:session-expired', expired);
+      }
+    },
+  );
+
+  it('does not expire a session when the protected retry has a network failure', async () => {
+    const expired = vi.fn();
+    window.addEventListener('auth:session-expired', expired);
+    document.cookie = 'hsm_csrf=synthetic-csrf';
+    mock.onGet('/v1/data').replyOnce(401);
+    mock.onGet('/v1/data').networkError();
+    mock.onPost('/v1/auth/refresh').reply(200, {});
+    try {
+      await expect(api.get('/v1/data')).rejects.toThrow('Network Error');
+      expect(mock.history.get).toHaveLength(2);
+      expect(mock.history.post).toHaveLength(1);
+      expect(expired).not.toHaveBeenCalled();
+    } finally {
+      window.removeEventListener('auth:session-expired', expired);
+    }
+  });
+
+  it('a delayed retried 401 from an earlier identity cannot expire the current session', async () => {
+    const expired = vi.fn();
+    window.addEventListener('auth:session-expired', expired);
+    document.cookie = 'hsm_csrf=synthetic-csrf';
+    let resolve!: (response: [number, unknown]) => void;
+    const retryResponse = new Promise<[number, unknown]>((done) => {
+      resolve = done;
+    });
+    mock.onGet('/v1/data').replyOnce(401);
+    mock.onGet('/v1/data').reply(() => retryResponse);
+    mock.onPost('/v1/auth/refresh').reply(200, {});
+    try {
+      const request = api.get('/v1/data').catch((error: unknown) => error);
+      await vi.waitFor(() => expect(mock.history.get).toHaveLength(2));
+      invalidateAuthRequests();
+      resolve([401, {}]);
+
+      await expect(request).resolves.toMatchObject({ code: 'ERR_CANCELED' });
+      expect(mock.history.post).toHaveLength(1);
+      expect(expired).not.toHaveBeenCalled();
+    } finally {
+      window.removeEventListener('auth:session-expired', expired);
+    }
   });
 
   it('skips /refresh entirely when no hsm_csrf cookie is present (stale-session noise reduction)', async () => {

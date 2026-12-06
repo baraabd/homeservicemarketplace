@@ -191,16 +191,18 @@ export function ServiceAreaTaskScreen({ view, lang, editable }: ServiceAreaTaskS
   };
   locateRef.current = locate;
 
-  // Auto-fill the work-area pin only if the browser reports that permission
+  // Auto-fill an empty work area only if the browser reports that permission
   // has ALREADY been granted. Never trigger an unexpected native permission
   // prompt on page load; a new user can still tap the location button, or use
-  // the map and city manually. A list of markets is not a selected market:
+  // the map and city manually. Never replace an entered or saved city.
+  // A list of markets is not a selected market:
   // wait for its persisted code and bounds, so an outside device point can
   // never be queued into the same PATCH as the provider's country choice.
   useEffect(() => {
     if (
       !editable ||
       point ||
+      city.trim() !== '' ||
       !marketBounds ||
       marketsQuery.isError ||
       checkedGrantedLocation.current
@@ -226,7 +228,7 @@ export function ServiceAreaTaskScreen({ view, lang, editable }: ServiceAreaTaskS
     return () => {
       cancelled = true;
     };
-  }, [editable, point, marketBounds, marketsQuery.isError]);
+  }, [editable, point, city, marketBounds, marketsQuery.isError]);
 
   /**
    * The radius in force, and where it comes from now.
@@ -274,17 +276,8 @@ export function ServiceAreaTaskScreen({ view, lang, editable }: ServiceAreaTaskS
    * ceiling. When the server withholds any of them the sentence simply gets
    * shorter — it never guesses, and with `show: false` there is no card at all.
    */
-  // Sprint 09B.29 Phase 5B — G-01, the market a provider works in.
-  //
-  // `serviceAreaCountry` is REQUIRED for submission and the approved screen has
-  // nowhere to enter it, so a provider whose market was never recorded could
-  // complete every task and still be refused with no screen able to fix it.
-  //
-  // The question is asked only when the SERVER's answer makes it necessary —
-  // no market recorded, the operator has withdrawn from theirs, or the country
-  // does not pin a timezone. In the settled case this renders nothing and the
-  // approved screen is untouched, which is why the canonical cell for state 6
-  // is unchanged.
+  // A saved country remains visible so the provider can review both parts of
+  // their work area. The registry still decides timezone and withdrawn states.
   const prompt = marketsQuery.isError
     ? ({ kind: 'UNAVAILABLE' } as const)
     : marketPrompt(marketsQuery.data, view);
@@ -302,6 +295,18 @@ export function ServiceAreaTaskScreen({ view, lang, editable }: ServiceAreaTaskS
     cancelLookup();
     if (prompt?.kind === 'CONFIRM_TIMEZONE') {
       timezoneAutosave.save({ timezone: value });
+      return;
+    }
+    if (data.serviceAreaCountryCode && value !== data.serviceAreaCountryCode) {
+      checkedGrantedLocation.current = true;
+      setCity('');
+      setPoint(null);
+      autosave.save({
+        serviceAreaCountryCode: value,
+        serviceAreaCity: null,
+        serviceAreaLat: null,
+        serviceAreaLng: null,
+      });
       return;
     }
     autosave.save({ serviceAreaCountryCode: value });
@@ -325,11 +330,11 @@ export function ServiceAreaTaskScreen({ view, lang, editable }: ServiceAreaTaskS
 
   return (
     <div className="flex flex-col gap-[18px]" data-testid="work-area-task">
-      {/* ── The market, when there is a question about it ───────────────────
+      {/* ── Country of work ────────────────────────────────────────────────
           ABOVE the city field, because a city means something different in a
           different country and answering the second question first would be
           asking somebody to describe a place before saying where it is. */}
-      {prompt && prompt.kind !== 'SETTLED' ? (
+      {prompt ? (
         <MarketPicker
           prompt={prompt}
           lang={lang}
@@ -347,7 +352,7 @@ export function ServiceAreaTaskScreen({ view, lang, editable }: ServiceAreaTaskS
           work: a provider decides how honestly to answer while reading the
           field, not while reading a panel above it. */}
       <ProviderTextInput
-        label={copy.areaLabel}
+        label={copy.cityLabel}
         hint={copy.areaHint}
         data-testid="service-area-city"
         data-review-field="serviceAreaCity"
@@ -356,6 +361,7 @@ export function ServiceAreaTaskScreen({ view, lang, editable }: ServiceAreaTaskS
         autoComplete="address-level2"
         onChange={(event) => {
           cancelLookup();
+          checkedGrantedLocation.current = true;
           setCity(event.target.value);
           autosave.save({ serviceAreaCity: event.target.value.trim() || null });
         }}

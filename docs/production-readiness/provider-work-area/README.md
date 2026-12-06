@@ -1,0 +1,154 @@
+# Provider work-area review and map repair
+
+## Scope
+
+This change targets `develop`. The user authorized creating and merging a PR;
+production publication remains a separate release. It does not activate a
+deployment flag or accept any existing Railway environment patch.
+
+The provider's operating area is a persisted business setting. Device GPS is
+an optional input during setup, not an authority that changes the operating
+city after login. An accepted provider must request administrative review of
+subsequent country, city, point, radius or timezone changes.
+
+## Behavior
+
+- Registration always shows the supported-country picker. Reopening a saved
+  service-area draft preserves its city and point without an automatic GPS
+  overwrite. Explicitly changing the country clears the previous city/point.
+- The jobs map displays the approved profile's saved area. Legacy city-only
+  profiles may resolve their saved city within the selected country. A failed
+  lookup shows an unavailable-map message and leaves requests accessible;
+  there is no hardcoded Riyadh fallback.
+- The floating request button sits in a full-width centered flex container.
+  Its vertical motion does not overwrite the horizontal positioning, and RTL
+  does not change the center. Its hit target is at least 44 CSS pixels high.
+- Profile → Work area opens `/provider/profile/work-area`, including on a
+  direct link or reload. The provider can submit a reason, inspect the pending
+  proposal, or cancel it. Only one proposal can remain pending.
+- `/admin/work-area-changes` displays the review queue and decision history.
+  Authorized reviewers see the existing and proposed areas and must supply a
+  decision reason. Read-only administrators cannot make decisions; self-review
+  and revoked administrator membership/permissions are rejected by the API.
+- Pending, rejected and cancelled proposals do not change marketplace matching.
+  Approval atomically changes the approved area and revision, request status,
+  recurring-hours timezone, audit entry and provider notification. Existing
+  bookings and their scheduled timestamps remain unchanged; recurring local
+  clock hours are retained in the newly approved timezone.
+- A provider with a pending proposal observes the decision while in the
+  workspace. A changed revision refreshes profile/capabilities and starts a
+  fresh request scan; cards, cursors and open bidding/detail views from the old
+  area do not remain under the new city label. Transient polling failures can
+  recover; terminal authentication/authorization errors stop the retry loop.
+- A protected request that still returns 401 after a successful refresh clears
+  the current private session state. The fix is scoped to the current identity
+  and does not sign out a new identity because an old request completed late.
+  The screenshot alone does not establish the user's original cookie failure.
+
+## API and integrity
+
+| Method | Route after `/v1`                               | Purpose                                     |
+| ------ | ----------------------------------------------- | ------------------------------------------- |
+| GET    | `/me/provider/work-area-change`                 | Consistent approved/pending/latest snapshot |
+| POST   | `/me/provider/work-area-change`                 | Submit a revision-checked proposal          |
+| POST   | `/me/provider/work-area-change/:id/cancel`      | Owner-only cancellation                     |
+| GET    | `/admin/provider-work-area-changes`             | Status-filtered paginated queue/history     |
+| POST   | `/admin/provider-work-area-changes/:id/approve` | Authorized approval                         |
+| POST   | `/admin/provider-work-area-changes/:id/reject`  | Authorized rejection                        |
+
+Writes use provider-row locks and current server-side authorization. Approval
+revalidates market availability, coordinate pairs/ranges, configured market
+bounds, radius and timezone. Duplicate identical actions are idempotent;
+conflicting decisions and stale revisions return conflicts. The database
+enforces one pending request per provider independently of the UI.
+
+Legacy profile PATCH, onboarding LOCATION writes and automatic onboarding-radius
+defaults cannot mutate an approved area. Both legacy status and onboarding state
+are checked so inconsistent old records do not reopen an editing bypass.
+
+### Schema and rollout
+
+The additive migration is
+`20261206020000_provider_work_area_change_review`: it adds a profile revision,
+the proposal/history table, audit event values, indexes and database checks.
+Existing approved fields are retained and start at revision zero. Apply the
+migration before starting the new API, then ship the compatible web build.
+
+For a source-based local API, after pulling the merged branch and installing
+the pinned dependencies, run:
+
+```sh
+pnpm --filter @homeservicemarketplace/database generate
+pnpm --filter @homeservicemarketplace/database migrate:deploy
+```
+
+Use the local development database configuration and restart the API/web. For
+the existing Docker app profile, rebuild its images; the compose migration job
+must complete before the API starts:
+
+```sh
+docker compose -f infra/docker/docker-compose.yml --profile app up -d --build
+```
+
+No destructive reset, volume deletion, new production secret or external
+WhatsApp message is part of this change.
+
+### Geography limits
+
+Country choices come from the operator's enabled market registry. City names
+remain free text under the existing normalized city matching policy; this PR
+does not add a municipal-boundary catalog. A map pin is optional, and changing
+city without a new pin clears the old city's coordinates. Country-envelope
+validation applies where the market declares bounds. These limits are visible
+to the reviewer; they are not replaced with guessed city centroids.
+
+## Verification
+
+Local verification uses the repository-pinned Node 24.21.0 and pnpm 10.32.1.
+
+- PASS: full web unit/component suite, 3,566 tests across 272 files.
+- PASS: full hermetic API suite, 6,256 tests across 330 suites. Its 116
+  database/external suites retain their normal environment gates; the affected
+  database suites were separately executed with real PostgreSQL below.
+- PASS: new real PostgreSQL 16 HTTP/transaction suite, 29 cases, including
+  approval/rejection/cancellation, concurrent actions, DB uniqueness, stale
+  revision, authorization loss, audit/notification rollback and legacy bypasses.
+- PASS: 278 additional real-database regressions for geography authority,
+  working-hours durability, onboarding defaults, capability routes and database
+  constraints. All 81 migrations applied to the disposable test database.
+- PASS: API and web TypeScript checks; web production build; E2E TypeScript.
+- PASS: six real Chromium geometry/interaction cases, Arabic and English at
+  393×852, 768×1024 and 1440×900. Each measures center/containment/hit target,
+  opens requests by pointer and keyboard, and reloads the same saved city.
+  These browser cases stub API responses and map imagery and use the repository's
+  vendored Cairo/Inter fonts; they do not claim a live cloud or live OTP journey.
+  The local browser is Chromium 152 because the Playwright CDN download was
+  unavailable. CI retains its normal pinned Playwright browser configuration.
+- The focused provider/admin/onboarding and authentication unit regressions
+  cover pending-state separation, saved-location restoration, stale-cache
+  recovery, mutation/GET races and terminal versus transient errors. Final
+  full-suite counts and workflow links are recorded in the PR acceptance body.
+
+The existing required `integration-e2e` job runs the new
+`provider-work-area-change.integration.spec.ts` with `RUN_DB_INTEGRATION=1`.
+The final CI gate depends on that job. The browser spec runs in the default
+three-project Playwright matrix. No tests, checks or protection rules are disabled.
+Local checks are not a substitute for final-head CI/CodeQL acceptance.
+
+## Rollback
+
+Keep the additive migration and review history when rolling back a frontend
+regression; the new API continues enforcing approval. Prefer fixing forward
+for an API regression. An older API permits direct area edits, so a backend
+rollback requires an explicit plan to keep those writes closed; do not silently
+restore the old bypass. Do not drop the history table or reset the database as
+an application rollback.
+
+## Coordination
+
+One branch/PR contains this feature and its demonstrated map/session defects.
+Backend ownership covers contracts, schema/migration and API integrity;
+frontend ownership covers registration, settings, review queue and their tests;
+integration ownership covers the map, provider shell, feed cache, browser
+geometry and acceptance evidence. An independent review checked approval
+integrity, cache races and release-source bindings before PR submission.
