@@ -160,6 +160,15 @@ CI remains required for merge.
   and browser configuration remain outside the repository; hosted gates are
   unchanged. Computed coordinate assertions retain ten decimal places to allow
   the last floating-point serialization digit without relaxing area boundaries.
+- PASS: the full R10 working-hours real-service suite, 17/17 with zero skips,
+  bringing the separately executed repairs/R08/R09/R10 journeys to 58/58.
+  Its expired-session case requires the exact 401, removes the private hours
+  editor, preserves the WORKING_HOURS return target on public recovery and
+  sign-in, and proves the stored week and draft version remain unchanged.
+  Real OTP sign-in returns to that step and restores the saved week before
+  the existing reload check. The other 16 schedule, isolation, Arabic, touch
+  and keyboard cases are unchanged; no production code or gate was changed
+  for this test-contract correction.
 - PASS: API and web TypeScript checks; web production build; E2E TypeScript.
 - PASS: the full Phase 5 browser gate, 108 reference/visual/responsive cases.
   The work-area revision asserts visible, enabled, saved country/city controls.
