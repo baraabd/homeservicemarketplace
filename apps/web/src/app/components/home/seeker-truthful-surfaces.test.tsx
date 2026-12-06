@@ -282,11 +282,17 @@ describe('settings, launcher and admin bell', () => {
   });
 
   it('help: the payments answer points to no payment details that do not exist', () => {
-    mock.onGet('/v1/me/support/tickets').reply(200, { items: [] });
+    mock.onGet('/v1/me/support/tickets').reply(200, {
+      items: [],
+      nextCursor: null,
+      counts: { open: 0, inProgress: 0, pending: 0, resolved: 0, unclosed: 0 },
+    });
     render(
-      <LanguageProvider>
-        <HelpSupportPage onBack={() => {}} />
-      </LanguageProvider>,
+      <QueryClientProvider client={new QueryClient()}>
+        <LanguageProvider>
+          <HelpSupportPage onBack={() => {}} />
+        </LanguageProvider>
+      </QueryClientProvider>,
     );
     fireEvent.click(screen.getByText('How do payments work?'));
     expect(

@@ -110,6 +110,17 @@
           "composeFiles": [],
           "gates": []
         },
+        "support-service-desk-real-api": {
+          "owner": "Support service desk (R13 / K06)",
+          "location": "ubuntu-latest",
+          "executes": "GitHub-hosted: ubuntu-latest",
+          "requiredOnFinalSha": false,
+          "services": ["axllent/mailpit:latest", "postgres:16-alpine", "redis:7-alpine"],
+          "containers": [],
+          "composeFiles": [],
+          "gates": ["RUN_DB_INTEGRATION", "RUN_REDIS_INTEGRATION"],
+          "notes": "Required through r18-acceptance and CI gate; runs support HTTP/migration acceptance and real-browser service desk plus K06 notification/mobile journeys on isolated services."
+        },
         "admin-review-real-api": {
           "owner": "Admin provider review",
           "location": "ubuntu-latest",
@@ -682,6 +693,8 @@
         "apps/api/test/integration/seed-idempotency.spec.ts",
         "apps/api/test/integration/service-area-expansion.integration.spec.ts",
         "apps/api/test/integration/sprint02-constraints.integration.spec.ts",
+        "apps/api/test/integration/support-service-desk-migration.integration.spec.ts",
+        "apps/api/test/integration/support-service-desk.integration.spec.ts",
         "apps/api/test/integration/v1-pending-specialty.integration.spec.ts",
         "apps/api/test/integration/verification-case-workflow.integration.spec.ts",
         "apps/api/test/integration/verification-constraints.integration.spec.ts",
@@ -699,6 +712,7 @@
         "ci.yml#evidence-retention",
         "ci.yml#dispute-workspace",
         "ci.yml#r30-manual-payments",
+        "ci.yml#support-service-desk-real-api",
         "r26-security.yml#acceptance"
       ]
     },
@@ -754,7 +768,7 @@
         "apps/api/test/integration/r25-realtime-recovery.integration.spec.ts",
         "apps/api/test/integration/registration-throttle.integration.spec.ts"
       ],
-      "setBy": ["ci.yml#integration-e2e"]
+      "setBy": ["ci.yml#integration-e2e", "ci.yml#support-service-desk-real-api"]
     },
     "RUN_RETENTION_INTEGRATION": {
       "owner": "R20 evidence retention",

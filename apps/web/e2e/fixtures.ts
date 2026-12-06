@@ -1,4 +1,7 @@
-import type { AdminProviderSummary } from '@homeservicemarketplace/contracts';
+import type {
+  AdminProviderSummary,
+  AdminSupportSummaryResponse,
+} from '@homeservicemarketplace/contracts';
 import { CURRENT_LEGAL_DOCUMENTS } from '@homeservicemarketplace/contracts';
 import { expect, type Locator, type Page, type BrowserContext } from '@playwright/test';
 
@@ -36,6 +39,21 @@ const ADMIN_ME = {
   mfaEnabled: false,
   roles: ['customer', 'admin'],
 };
+
+// Every Admin route mounts the support badge. Keep its explicit fixture in
+// sync with the contract instead of falling through to a collection response.
+export const EMPTY_SUPPORT_SUMMARY = {
+  counts: { open: 0, inProgress: 0, pending: 0, resolved: 0, unclosed: 0 },
+  canRespond: true,
+  byAssignee: [],
+  myAvailability: {
+    available: false,
+    effectiveAvailable: false,
+    lastSeenAt: null,
+    activeTicketId: null,
+  },
+  estimatedServiceMinutes: 10,
+} satisfies AdminSupportSummaryResponse;
 
 // A row per axis-combination the dashboard must be able to render distinctly.
 // The point of the fixture is that account status, roles, and admin-access
@@ -266,6 +284,8 @@ export async function stubApi(page: Page, options: StubOptions = {}): Promise<vo
       });
     }
     if (url.includes('/admin/access-requests')) return json({ items: [], nextCursor: null });
+    if (new URL(url).pathname === '/v1/admin/support/tickets/summary')
+      return json(EMPTY_SUPPORT_SUMMARY);
     if (url.includes('/notifications/unread-count')) return json({ count: 0 });
 
     // The dashboard overview reads nested aggregates and would throw on a

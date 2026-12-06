@@ -9,6 +9,7 @@ import { RealtimeIdentityResolver } from './realtime-identity.resolver';
 import { RealtimeEventsController } from './realtime-events.controller';
 import { RealtimeEventsPublisher } from './realtime-events.publisher';
 import { RealtimeGateway } from './realtime.gateway';
+import { SupportParticipantGate } from './support-participant.gate';
 
 // @Global so service-layer modules (NotificationsService etc.)
 // can inject `RealtimeEventsPublisher` without each module importing
@@ -26,6 +27,7 @@ import { RealtimeGateway } from './realtime.gateway';
     RealtimeEventsPublisher,
     RealtimeGateway,
     ConversationParticipantGate,
+    SupportParticipantGate,
     // Current roles, grants and provider capabilities are resolved again at
     // sensitive delivery/subscription and periodic connection rechecks.
     RealtimeIdentityResolver,

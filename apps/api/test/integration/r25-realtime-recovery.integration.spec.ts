@@ -48,8 +48,13 @@ import {
 } from '../../src/modules/notifications/notifications.service';
 import { NotificationsController } from '../../src/modules/notifications/notifications.controller';
 import { NotificationCreatedHandler } from '../../src/modules/notifications/notification-created.handler';
+import {
+  SupportRealtimeOutbox,
+  SupportTicketUpdatedHandler,
+} from '../../src/modules/support/support-realtime.outbox';
 import { ConversationParticipantGate } from '../../src/modules/realtime/conversation-participant.gate';
 import { RealtimeIdentityResolver } from '../../src/modules/realtime/realtime-identity.resolver';
+import { SupportParticipantGate } from '../../src/modules/realtime/support-participant.gate';
 import {
   RealtimeGateway,
   MAX_PENDING_REALTIME_DELIVERIES,
@@ -180,11 +185,14 @@ d('R25 two API replicas, real PostgreSQL/Redis and authorized REST recovery', ()
         TransactionRunner,
         ConversationParticipantGate,
         RealtimeIdentityResolver,
+        SupportParticipantGate,
         RealtimeGateway,
         RealtimeEventsPublisher,
         ConversationsService,
         NotificationsService,
         NotificationCreatedHandler,
+        SupportRealtimeOutbox,
+        SupportTicketUpdatedHandler,
         { provide: PrismaService, useValue: { client: prisma, isReady: () => true } },
         { provide: AppConfigService, useValue: config },
       ],
@@ -261,6 +269,10 @@ d('R25 two API replicas, real PostgreSQL/Redis and authorized REST recovery', ()
         aggregateId: { in: notifications.map((row: any) => row.id) },
       },
     });
+    await prisma.outboxEvent.deleteMany({
+      where: { aggregateType: 'SupportTicket', aggregateId: { startsWith: P } },
+    });
+    await prisma.supportTicket.deleteMany({ where: { id: { startsWith: P } } });
     await prisma.conversation.deleteMany({ where: { bookingId: { startsWith: P } } });
     await prisma.booking.deleteMany({ where: { id: { startsWith: P } } });
     await prisma.bid.deleteMany({ where: { id: { startsWith: P } } });
@@ -469,6 +481,59 @@ d('R25 two API replicas, real PostgreSQL/Redis and authorized REST recovery', ()
     return row;
   }
 
+  async function createSupportTicket(assigned = false) {
+    const id = `${P}support-${randomUUID()}`;
+    const owner = actors.get('seeker')!;
+    return prisma.$transaction(async (tx: any) => {
+      const ticket = await tx.supportTicket.create({
+        data: {
+          id,
+          requesterUserId: owner.id,
+          subject: 'Private support subject',
+          creationKey: randomUUID(),
+          ...(assigned ? { status: 'IN_PROGRESS', assignedToUserId: actors.get('admin')!.id } : {}),
+        },
+      });
+      await tx.supportMessage.create({
+        data: {
+          ticketId: id,
+          authorUserId: owner.id,
+          authorRole: 'REQUESTER',
+          body: 'Private message must stay in authorized REST history',
+          idempotencyKey: randomUUID(),
+        },
+      });
+      await b.app.get(SupportRealtimeOutbox).enqueue(tx, {
+        ticketId: id,
+        requesterUserId: owner.id,
+        actorUserId: owner.id,
+        revision: ticket.revision,
+      });
+      return ticket;
+    });
+  }
+
+  async function publishSupportRevision(ticketId: string, revision: number) {
+    const event = await prisma.outboxEvent.findUnique({
+      where: { dedupeKey: `support.ticket.updated:${ticketId}:${revision}` },
+    });
+    // Same committed outbox handler the worker executes; no test-only event is
+    // broadcast. Queue processing crash/retry is covered by the outbox suite.
+    const effect = await prisma.$transaction((tx: any) =>
+      b.app.get(SupportTicketUpdatedHandler).handle(event, tx),
+    );
+    await effect?.afterCommit?.();
+  }
+
+  function supportCommand(connection: Connection, event: string, payload: object) {
+    return new Promise<any>((resolve, reject) => {
+      connection.socket.timeout(5_000).emit(event, payload, (error: Error | null, ack: unknown) => {
+        if (error) reject(error);
+        else resolve(ack);
+      });
+    });
+  }
+
   beforeAll(async () => {
     lock = await acquireAdvisoryLocks([
       { resource: 'providerLifecycle', mode: 'shared' },
@@ -566,6 +631,148 @@ d('R25 two API replicas, real PostgreSQL/Redis and authorized REST recovery', ()
       await prisma?.$disconnect();
     }
     expect(closed.filter((result) => result.status === 'rejected')).toEqual([]);
+  });
+
+  it('delivers committed support updates across replicas only to owner and currently authorized staff', async () => {
+    const owner = actors.get('seeker')!;
+    const admin = actors.get('admin')!;
+    const ownerSocket = await connect(a, owner);
+    const adminSocket = await connect(a, admin);
+    const foreign = await connect(b, actors.get('other')!);
+    expect(adminSocket.result.ack.joinedRooms).toContain('support:staff');
+    const ticket = await createSupportTicket();
+    await publishSupportRevision(ticket.id, 0);
+    await eventually(
+      () => ownerSocket.events.some((event) => event.payload?.ticketId === ticket.id),
+      'Support owner missed committed hint',
+    );
+    await eventually(
+      () => adminSocket.events.some((event) => event.payload?.ticketId === ticket.id),
+      'Support desk missed committed hint',
+    );
+    const wire = adminSocket.events.find((event) => event.payload?.ticketId === ticket.id);
+    expect(wire.payload).toEqual({ ticketId: ticket.id, revision: 0 });
+    expect(JSON.stringify(wire)).not.toContain('Private');
+    expect(foreign.events.some((event) => event.payload?.ticketId === ticket.id)).toBe(false);
+
+    await prisma.userRole.delete({
+      where: { userId_roleId: { userId: admin.id, roleId: adminRoleId } },
+    });
+    await prisma.$transaction(async (tx: any) => {
+      await tx.supportTicket.update({
+        where: { id: ticket.id },
+        data: { revision: { increment: 1 } },
+      });
+      await b.app.get(SupportRealtimeOutbox).enqueue(tx, {
+        ticketId: ticket.id,
+        requesterUserId: owner.id,
+        actorUserId: owner.id,
+        revision: 1,
+      });
+    });
+    await publishSupportRevision(ticket.id, 1);
+    await eventually(
+      () =>
+        ownerSocket.events.some(
+          (event) => event.payload?.ticketId === ticket.id && event.payload.revision === 1,
+        ),
+      'Owner did not recover later support revision',
+    );
+    await eventually(
+      () => (a.gateway as unknown as { activeDeliveries: number }).activeDeliveries === 0,
+      'Support authorization queue did not drain',
+    );
+    expect(
+      adminSocket.events.filter((event) => event.payload?.ticketId === ticket.id),
+    ).toHaveLength(1);
+    const reconnected = await connect(b, admin);
+    expect(reconnected.result.ack.joinedRooms).not.toContain('support:staff');
+    expect(await supportCommand(reconnected, 'subscribe:support', { ticketId: ticket.id })).toEqual(
+      { ok: false, code: 'FORBIDDEN' },
+    );
+  });
+
+  it('delivers bidirectional support typing and denies foreign ownership, role spoofing and revoked assignment', async () => {
+    const ticket = await createSupportTicket(true);
+    const owner = await connect(a, actors.get('seeker')!);
+    const admin = await connect(b, actors.get('admin')!);
+    const foreign = await connect(b, actors.get('other')!);
+    expect(await supportCommand(owner, 'subscribe:support', { ticketId: ticket.id })).toEqual({
+      ok: true,
+      room: `support:ticket:${ticket.id}`,
+    });
+    expect(await supportCommand(admin, 'subscribe:support', { ticketId: ticket.id })).toEqual({
+      ok: true,
+      room: `support:ticket:${ticket.id}`,
+    });
+    expect(await supportCommand(foreign, 'subscribe:support', { ticketId: ticket.id })).toEqual({
+      ok: false,
+      code: 'FORBIDDEN',
+    });
+    expect(
+      await supportCommand(owner, 'support:typing', {
+        ticketId: ticket.id,
+        authorRole: 'SUPPORT',
+        isTyping: true,
+      }),
+    ).toEqual({ ok: false, code: 'FORBIDDEN' });
+    expect(
+      await supportCommand(owner, 'support:typing', {
+        ticketId: ticket.id,
+        authorRole: 'REQUESTER',
+        isTyping: true,
+      }),
+    ).toEqual({ ok: true });
+    await eventually(
+      () =>
+        admin.events.some(
+          (event) => event.type === 'support.typing' && event.payload.authorRole === 'REQUESTER',
+        ),
+      'Support agent missed requester typing',
+    );
+    expect(
+      await supportCommand(admin, 'support:typing', {
+        ticketId: ticket.id,
+        authorRole: 'SUPPORT',
+        isTyping: true,
+      }),
+    ).toEqual({ ok: true });
+    await eventually(
+      () =>
+        owner.events.some(
+          (event) => event.type === 'support.typing' && event.payload.authorRole === 'SUPPORT',
+        ),
+      'Requester missed support typing',
+    );
+    expect(foreign.events).toEqual([]);
+    expect(admin.events.find((event) => event.type === 'support.typing').payload).toEqual({
+      ticketId: ticket.id,
+      authorRole: 'REQUESTER',
+      isTyping: true,
+      expiresAt: expect.any(String),
+    });
+    await prisma.supportTicket.update({
+      where: { id: ticket.id },
+      data: { status: 'OPEN', assignedToUserId: null },
+    });
+    expect(
+      await supportCommand(admin, 'support:typing', {
+        ticketId: ticket.id,
+        authorRole: 'SUPPORT',
+        isTyping: true,
+      }),
+    ).toEqual({ ok: false, code: 'FORBIDDEN' });
+    await prisma.supportTicket.update({
+      where: { id: ticket.id },
+      data: { status: 'CLOSED', closedAt: new Date() },
+    });
+    expect(
+      await supportCommand(owner, 'support:typing', {
+        ticketId: ticket.id,
+        authorRole: 'REQUESTER',
+        isTyping: true,
+      }),
+    ).toEqual({ ok: false, code: 'FORBIDDEN' });
   });
 
   it('delivers B to A over websocket and polling, preserves one history row and monotonic read state after reload', async () => {

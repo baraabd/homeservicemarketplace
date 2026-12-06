@@ -54,6 +54,18 @@ li[data-sonner-toast].hsm-toast {
   max-width: calc(430px - 24px);
   width: calc(100vw - 32px);
   margin-inline: auto;
+  padding-inline-end: 56px;
+}
+
+/* Keep the dismiss target inside the bounded toast and clear of its text.
+ * Sonner's default 20px control is too small for the mobile support flow. */
+li[data-sonner-toast].hsm-toast [data-close-button] {
+  inset-inline-start: auto;
+  inset-inline-end: 4px;
+  top: 4px;
+  width: 44px;
+  height: 44px;
+  transform: none;
 }
 
 /* ── Seeker variant (orange/amber) ──────────────────────────────── */

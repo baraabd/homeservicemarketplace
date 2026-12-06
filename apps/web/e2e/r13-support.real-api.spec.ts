@@ -3,6 +3,7 @@ import { Client } from 'pg';
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 
 import { seedLanguage } from './fixtures';
+import { serveVendoredAssets } from './prototype-assets';
 import {
   adminJar,
   api,
@@ -19,9 +20,9 @@ import { LEGAL_ACCEPTANCE } from './legal-acceptance';
 // R13 — durable help and support, through the real stack.
 //
 // A real browser, the real API with its real guards (JWT, CSRF, roles and
-// fresh support permissions), real PostgreSQL. Nothing is stubbed: the
-// "lost response" test lets the request reach the server and drops only the
-// answer on its way back.
+// fresh support permissions), real PostgreSQL. No API response is stubbed:
+// the "lost response" test lets the request reach the server and drops only
+// the answer on its way back. Fonts use the retained static assets.
 //
 // No trace and no video: both would record session cookies.
 // ─────────────────────────────────────────────────────────────────────────────
@@ -121,9 +122,9 @@ const L = {
     describe: 'Describe the problem or question',
     create: 'Create ticket',
     send: 'Send',
-    open: 'Open',
-    closed: 'Closed',
-    failed: 'Could not send. The message was not marked as saved.',
+    open: 'Waiting for an agent',
+    closed: 'Resolved and closed',
+    failed: 'The ticket could not be created. Your details are preserved so you can try again.',
   },
   ar: {
     entry: 'المساعدة والدعم',
@@ -131,15 +132,15 @@ const L = {
     describe: 'صف المشكلة أو السؤال',
     create: 'إرسال الطلب',
     send: 'إرسال',
-    open: 'مفتوح',
-    closed: 'مغلق',
-    failed: 'تعذر الإرسال. رسالتك لم تُسجل كناجحة.',
+    open: 'في انتظار الاستلام',
+    closed: 'تم الحل والإغلاق',
+    failed: 'تعذر إنشاء التذكرة. احتفظنا بالبيانات لتعيد المحاولة.',
   },
 } as const;
 
 async function openSupport(page: Page, lang: 'en' | 'ar' = 'en'): Promise<void> {
   const listed = page.waitForResponse(
-    (r) => r.url() === TICKETS_URL && r.request().method() === 'GET',
+    (r) => new URL(r.url()).pathname === '/v1/me/support/tickets' && r.request().method() === 'GET',
   );
   await page.goto(`${BASE_URL}/home/profile`);
   await page.getByRole('button', { name: L[lang].entry }).click();
@@ -151,7 +152,16 @@ const createPost = (page: Page) =>
 
 test.describe('R13 durable help and support — real browser, API and PostgreSQL', () => {
   test.skip(!REAL_API, 'E2E_REAL_API is required for R13 real-service acceptance.');
-  test.describe.configure({ timeout: 300_000 });
+  // These legacy journeys share the seeded operator. Each closes its active
+  // conversation before the next one begins; parallel operators are accepted
+  // independently by support-service-desk.real-api.spec.ts.
+  test.describe.configure({ mode: 'serial', timeout: 300_000 });
+  test.beforeEach(async ({ page }) => {
+    // Keep the real API and Socket.IO untouched; use retained static fonts
+    // when the external font CDN is unavailable to the browser harness.
+    await serveVendoredAssets(page);
+    page.setDefaultTimeout(15_000);
+  });
 
   test('a ticket and its conversation are stored, answered by support, and survive reload and closure', async ({
     page,
@@ -211,19 +221,26 @@ test.describe('R13 durable help and support — real browser, API and PostgreSQL
     // Support answers through the real admin surface.
     const adminPage = await context.browser()!.newPage();
     try {
+      await serveVendoredAssets(adminPage);
+      adminPage.setDefaultTimeout(15_000);
       await applySession(adminPage.context(), await adminJar());
       await seedLanguage(adminPage, 'en');
       await adminPage.setViewportSize({ width: 1280, height: 900 });
       await adminPage.goto(`${BASE_URL}/admin/support`);
       await adminPage.getByRole('button', { name: new RegExp(subject) }).click();
       await expect(adminPage.getByText(body, { exact: true })).toBeVisible();
+      const claimed = adminPage.waitForResponse(
+        (r) => r.url() === `${REAL_API}/v1/admin/support/tickets/${ticket.id}/claim`,
+      );
+      await adminPage.getByRole('button', { name: 'Claim ticket', exact: true }).click();
+      expect((await claimed).status()).toBe(200);
       await adminPage.getByLabel('Support reply').fill('Support here: try signing out and in.');
       const replied = adminPage.waitForResponse(
         (r) =>
           r.url() === `${REAL_API}/v1/admin/support/tickets/${ticket.id}/messages` &&
           r.request().method() === 'POST',
       );
-      await adminPage.getByRole('button', { name: 'Send reply' }).click();
+      await adminPage.getByRole('button', { name: 'Send', exact: true }).click();
       expect((await replied).status()).toBe(201);
     } finally {
       await adminPage.context().close();
@@ -268,6 +285,7 @@ test.describe('R13 durable help and support — real browser, API and PostgreSQL
     });
     expect(audit.map((row) => row.type)).toEqual([
       'SUPPORT_TICKET_CREATED',
+      'ADMIN_SUPPORT_ASSIGNED',
       'ADMIN_SUPPORT_REPLIED',
       'SUPPORT_MESSAGE_SENT',
       'ADMIN_SUPPORT_CLOSED',

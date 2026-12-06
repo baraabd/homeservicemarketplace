@@ -20,9 +20,10 @@ export function SupportPage({ experience }: { experience: SupportTicketExperienc
   return (
     // The provider app is full width; keep the conversation at a readable
     // measure. Inside the customer app's phone frame the cap has no effect.
-    <div className="min-h-svh bg-slate-50 dark:bg-slate-900">
-      <div className="relative mx-auto min-h-svh w-full max-w-3xl">
+    <div className="h-svh bg-slate-50 dark:bg-slate-900">
+      <div className="relative mx-auto h-full w-full max-w-3xl">
         <HelpSupportPage
+          key={`${experience}:${params.get('ticket') ?? 'inbox'}`}
           experience={experience}
           initialTicketId={params.get('ticket')}
           onBack={() => navigate(HOME[experience])}
