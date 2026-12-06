@@ -5,6 +5,8 @@ import type {
   ApproveAdminProviderReviewRequest,
   RequestAdminProviderReviewChangesRequest,
   ReviewCategoryApplicationRequest,
+  RequestVerificationSubmissionRequest,
+  RequestVerificationSubmissionResponse,
 } from '@homeservicemarketplace/contracts';
 import { api } from '../../../lib/api';
 import { adminProvidersQueryKeys } from '../../hooks/admin/useAdminProviders';
@@ -60,4 +62,15 @@ export async function reviewProviderCategory(
 }
 export function requestStatus(error: unknown): number | undefined {
   return (error as { response?: { status?: number } } | null)?.response?.status;
+}
+
+export async function requestIdentitySubmission(
+  caseId: string,
+  body: RequestVerificationSubmissionRequest,
+) {
+  const response = await api.post<RequestVerificationSubmissionResponse>(
+    `/v1/admin/verification/cases/${encodeURIComponent(caseId)}/request-submission`,
+    body,
+  );
+  return response.data;
 }

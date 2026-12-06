@@ -331,6 +331,21 @@
   font-size: 12px;
   margin-bottom: 7px;
 }
+.ad-axis-link {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  max-width: 100%;
+  border-radius: 0.4rem;
+  text-decoration: underline;
+  text-decoration-style: dotted;
+  text-underline-offset: 0.2em;
+}
+.ad-axis-link:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 4px;
+}
 .ad-axis-grid dd {
   display: flex;
   flex-direction: column;

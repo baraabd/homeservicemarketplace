@@ -59,6 +59,11 @@ const en = {
   distanceUnit: 'km',
   queueTitle: 'Work area change requests',
   queueHint: 'Review the current and requested work areas before applying a change.',
+  providerQueueHint:
+    'These are this provider’s current change requests, separate from the joining application snapshot above. Approving a request updates the saved country, city and timezone together.',
+  allRequests: 'All work area requests',
+  noDecision:
+    'No decision is available for this request to your account. Another authorised reviewer may be required.',
   queueEmpty: 'No requests with this status.',
   queueFailed: 'Work area requests could not be loaded.',
   status: 'Request status',
@@ -127,6 +132,10 @@ const ar: typeof en = {
   distanceUnit: 'كم',
   queueTitle: 'طلبات تغيير منطقة العمل',
   queueHint: 'راجع منطقة العمل الحالية والمطلوبة قبل اعتماد التغيير.',
+  providerQueueHint:
+    'هذه طلبات التغيير الحالية لهذا المهني، وهي مستقلة عن نسخة طلب الانضمام أعلاه. اعتماد الطلب يحدّث الدولة والمدينة والمنطقة الزمنية المحفوظة معًا.',
+  allRequests: 'جميع طلبات منطقة العمل',
+  noDecision: 'لا يتاح لحسابك تسجيل قرار لهذا الطلب. قد يلزم مراجع مخوّل آخر.',
   queueEmpty: 'لا توجد طلبات بهذه الحالة.',
   queueFailed: 'تعذر تحميل طلبات تغيير منطقة العمل.',
   status: 'حالة الطلب',

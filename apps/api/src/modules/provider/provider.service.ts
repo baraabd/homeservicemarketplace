@@ -37,6 +37,7 @@ import { AuditService } from '../iam/audit/audit.service';
 import { toProviderProfileSummary as toSummary } from './provider-profile.mapper';
 import { canonicalCountryName, explicitAddressCountry } from '../../shared/geo/market-pricing';
 import { resolveWorkAreaCity } from '../../shared/geo/work-area-city';
+import { assertProfileCorrectionWriteAllowed } from './profile-corrections/profile-correction.policy';
 
 const PROVIDER_ROLE_NAME = 'provider';
 
@@ -193,6 +194,8 @@ export class ProviderService {
           409,
         );
       }
+
+      await assertProfileCorrectionWriteAllowed(tx, profile.id, input, profile);
 
       const approvedArea = hasApprovedWorkArea(profile);
       if (

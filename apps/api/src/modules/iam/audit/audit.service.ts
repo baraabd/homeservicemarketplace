@@ -10,6 +10,7 @@ const ALLOWED_METADATA_KEYS = new Set<string>([
   // R11 — customer reviews. Identifiers only: which review, of which booking.
   // Deliberately NOT the rating or the comment.
   'reviewId',
+  'correctionId',
   'bookingId',
   // R15 — ledger postings. Identifiers and the internal caller's name only;
   // never an amount, account balance or external payload.

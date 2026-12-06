@@ -16,12 +16,14 @@ export function IdentityEvidenceViewer({
   lang,
   onClose,
   openerRef,
+  onRendered,
 }: {
   document: AdminVerificationDocument;
   allowed: boolean;
   lang: ReviewLanguage;
   onClose: () => void;
   openerRef: RefObject<HTMLButtonElement>;
+  onRendered?: () => void;
 }) {
   const t = IDENTITY_PREVIEW_COPY[lang];
   const common = REVIEW_COPY[lang];
@@ -30,6 +32,11 @@ export function IdentityEvidenceViewer({
   const [rotation, setRotation] = useState(0);
   const [renderFailed, setRenderFailed] = useState(false);
   const fail = useCallback(() => setRenderFailed(true), []);
+  const renderedRef = useRef(onRendered);
+  useEffect(() => {
+    renderedRef.current = onRendered;
+  }, [onRendered]);
+  const markRendered = useCallback(() => renderedRef.current?.(), []);
   const preview = useIdentityPreview(document.id, allowed && !renderFailed, attempt);
   const download = useEvidenceDownload();
   const viewportRef = useRef<HTMLDivElement>(null);
@@ -136,12 +143,13 @@ export function IdentityEvidenceViewer({
                 alt={t.image}
                 data-testid="identity-evidence-image"
                 draggable={false}
-                onLoad={(event) =>
+                onLoad={(event) => {
                   setNatural({
                     width: event.currentTarget.naturalWidth,
                     height: event.currentTarget.naturalHeight,
-                  })
-                }
+                  });
+                  markRendered();
+                }}
                 onError={fail}
                 style={{
                   width: natural.width * scale,
@@ -161,6 +169,7 @@ export function IdentityEvidenceViewer({
             height={viewport.height}
             lang={lang}
             onFailure={fail}
+            onRendered={markRendered}
           />
         ) : (
           <ReviewBanner tone="warning" role="alert">

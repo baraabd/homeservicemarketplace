@@ -8,6 +8,7 @@ import type {
 } from '@homeservicemarketplace/contracts';
 import { useLang } from '../../i18n/LanguageContext';
 import { adminProvidersQueryKeys } from '../../hooks/admin/useAdminProviders';
+import { reviewQueryKey } from '../admin-provider-review/api';
 import {
   decideProviderWorkAreaChange,
   listProviderWorkAreaChanges,
@@ -24,7 +25,15 @@ import '../admin-provider-review/admin-review.css';
 const queueKey = ['admin', 'provider-work-area-changes'] as const;
 const statuses: ProviderWorkAreaChangeStatus[] = ['PENDING', 'APPROVED', 'REJECTED', 'CANCELLED'];
 
-export function AdminWorkAreaChanges() {
+export function AdminWorkAreaChanges({
+  providerProfileId,
+  readOnly = false,
+  active = true,
+}: {
+  providerProfileId?: string;
+  readOnly?: boolean;
+  active?: boolean;
+} = {}) {
   const { lang, dir } = useLang();
   const copy = WORK_AREA_COPY[lang];
   const client = useQueryClient();
@@ -33,8 +42,9 @@ export function AdminWorkAreaChanges() {
   const [notice, setNotice] = useState('');
   const cursor = pages[pages.length - 1];
   const query = useQuery({
-    queryKey: [...queueKey, status, cursor],
-    queryFn: ({ signal }) => listProviderWorkAreaChanges(status, cursor, signal),
+    queryKey: [...queueKey, providerProfileId ?? 'all', status, cursor],
+    queryFn: ({ signal }) => listProviderWorkAreaChanges(status, cursor, signal, providerProfileId),
+    enabled: active,
     staleTime: 0,
     refetchOnWindowFocus: true,
     retry: false,
@@ -54,18 +64,31 @@ export function AdminWorkAreaChanges() {
       await Promise.all([
         client.invalidateQueries({ queryKey: queueKey }),
         client.invalidateQueries({ queryKey: adminProvidersQueryKeys.root }),
+        client.invalidateQueries({ queryKey: reviewQueryKey(response.request.providerProfileId) }),
       ]);
     },
     onError: () => void client.invalidateQueries({ queryKey: queueKey }),
   });
-  const data = query.isError ? undefined : query.data;
-  const busy = query.isFetching || mutation.isPending;
+  const unexpectedProvider =
+    !!providerProfileId &&
+    query.data?.items.some((request) => request.providerProfileId !== providerProfileId);
+  const data = query.isError || unexpectedProvider ? undefined : query.data;
+  const busy = readOnly || query.isFetching || mutation.isPending || !active;
 
   return (
-    <section className="admin-review ar-stack" dir={dir} lang={lang} aria-label={copy.queueTitle}>
+    <section
+      className={`${providerProfileId ? '' : 'admin-review '}ar-stack`}
+      dir={dir}
+      lang={lang}
+      aria-label={copy.queueTitle}
+      data-testid={providerProfileId ? 'review-work-area-requests' : 'admin-work-area-requests'}
+    >
       <header className="ar-subheader">
-        <Link className="ar-button" to="/admin/providers">
-          {copy.backToProviders}
+        <Link
+          className="ar-button"
+          to={providerProfileId ? '/admin/work-area-changes' : '/admin/providers'}
+        >
+          {providerProfileId ? copy.allRequests : copy.backToProviders}
         </Link>
         <button
           type="button"
@@ -76,14 +99,19 @@ export function AdminWorkAreaChanges() {
           {copy.refresh}
         </button>
       </header>
-      <h1 className="ar-title">{copy.queueTitle}</h1>
+      {providerProfileId ? (
+        <h3 className="ar-subheading">{copy.queueTitle}</h3>
+      ) : (
+        <h1 className="ar-title">{copy.queueTitle}</h1>
+      )}
       <p className="ar-muted">{copy.queueHint}</p>
+      {providerProfileId ? <p className="ar-muted">{copy.providerQueueHint}</p> : null}
       <label className="ar-stack">
         <span>{copy.status}</span>
         <select
           className="ar-input"
           value={status}
-          disabled={mutation.isPending}
+          disabled={busy}
           onChange={(event) => {
             const next = statuses.find((value) => value === event.target.value);
             if (next) {
@@ -107,9 +135,11 @@ export function AdminWorkAreaChanges() {
         </p>
       ) : null}
       {query.isPending ? <p role="status">{copy.loading}</p> : null}
-      {query.isError ? (
+      {query.isError || unexpectedProvider ? (
         <p role="alert" className="ar-banner ar-banner-danger">
-          {workAreaError(query.error, lang, copy.queueFailed)}
+          {unexpectedProvider
+            ? copy.queueFailed
+            : workAreaError(query.error, lang, copy.queueFailed)}
         </p>
       ) : null}
       {mutation.isError ? (
@@ -124,8 +154,15 @@ export function AdminWorkAreaChanges() {
           request={request}
           lang={lang}
           disabled={busy}
+          embedded={!!providerProfileId}
           canDecide={data.canDecide === true}
           onDecide={(action, reason) => {
+            if (
+              busy ||
+              !data.canDecide ||
+              !request.availableActions?.includes(action === 'approve' ? 'APPROVE' : 'REJECT')
+            )
+              return;
             setNotice('');
             mutation.mutate({ id: request.id, action, reason });
           }}
@@ -162,18 +199,21 @@ function WorkAreaReviewCard({
   request,
   lang,
   disabled,
+  embedded,
   canDecide,
   onDecide,
 }: {
   request: ProviderWorkAreaChange;
   lang: WorkAreaLanguage;
   disabled: boolean;
+  embedded: boolean;
   canDecide: boolean;
   onDecide: (action: 'approve' | 'reject', reason: string) => void;
 }) {
   const copy = WORK_AREA_COPY[lang];
   const id = useId();
   const [reason, setReason] = useState('');
+  const actions = canDecide && request.status === 'PENDING' ? (request.availableActions ?? []) : [];
   return (
     <article
       className="ar-card ar-stack"
@@ -183,12 +223,14 @@ function WorkAreaReviewCard({
         <h2>{request.providerDisplayName}</h2>
         <span>{WORK_AREA_STATUS[request.status][lang]}</span>
       </header>
-      <Link
-        className="ar-button"
-        to={`/admin/providers/${encodeURIComponent(request.providerProfileId)}?returnTo=${encodeURIComponent('/admin/work-area-changes')}`}
-      >
-        {copy.openProvider}
-      </Link>
+      {!embedded && (
+        <Link
+          className="ar-button"
+          to={`/admin/providers/${encodeURIComponent(request.providerProfileId)}?reviewTab=WORK_AREA&returnTo=${encodeURIComponent('/admin/work-area-changes')}`}
+        >
+          {copy.openProvider}
+        </Link>
+      )}
       <div className="grid gap-4 sm:grid-cols-2">
         <AreaSummary title={copy.current} area={request.previous} lang={lang} />
         <AreaSummary title={copy.requested} area={request.requested} lang={lang} />
@@ -202,7 +244,7 @@ function WorkAreaReviewCard({
           {copy.decisionReason}: {request.decisionReason}
         </p>
       ) : null}
-      {request.status === 'PENDING' && canDecide ? (
+      {actions.length ? (
         <div className="ar-stack">
           <label htmlFor={`${id}-reason`}>{copy.decisionLabel}</label>
           <textarea
@@ -220,24 +262,34 @@ function WorkAreaReviewCard({
             {copy.decisionRequired}
           </p>
           <div className="ar-subheader">
-            <button
-              type="button"
-              className="ar-button ar-button-primary"
-              disabled={disabled || reason.trim().length < 3}
-              onClick={() => onDecide('approve', reason.trim())}
-            >
-              {copy.approve}
-            </button>
-            <button
-              type="button"
-              className="ar-button ar-button-danger"
-              disabled={disabled || reason.trim().length < 3}
-              onClick={() => onDecide('reject', reason.trim())}
-            >
-              {copy.reject}
-            </button>
+            {actions.includes('APPROVE') && (
+              <button
+                type="button"
+                className="ar-button ar-button-primary"
+                disabled={disabled || reason.trim().length < 3}
+                onClick={() => {
+                  if (!disabled && reason.trim().length >= 3) onDecide('approve', reason.trim());
+                }}
+              >
+                {copy.approve}
+              </button>
+            )}
+            {actions.includes('REJECT') && (
+              <button
+                type="button"
+                className="ar-button ar-button-danger"
+                disabled={disabled || reason.trim().length < 3}
+                onClick={() => {
+                  if (!disabled && reason.trim().length >= 3) onDecide('reject', reason.trim());
+                }}
+              >
+                {copy.reject}
+              </button>
+            )}
           </div>
         </div>
+      ) : request.status === 'PENDING' ? (
+        <p className="ar-muted">{copy.noDecision}</p>
       ) : null}
     </article>
   );

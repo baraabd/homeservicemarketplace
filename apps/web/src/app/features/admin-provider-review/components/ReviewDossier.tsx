@@ -71,6 +71,8 @@ export function ReviewDossier({
   identity,
   categories,
   portfolio,
+  workArea,
+  corrections,
   submittedSource,
 }: {
   review: AdminProviderReview;
@@ -79,6 +81,8 @@ export function ReviewDossier({
   identity: ReactNode;
   categories: ReactNode;
   portfolio: ReactNode;
+  workArea?: ReactNode;
+  corrections?: Partial<Record<AdminProviderReviewTaskId, ReactNode>>;
   submittedSource: boolean;
 }) {
   const t = REVIEW_COPY[lang];
@@ -188,6 +192,7 @@ export function ReviewDossier({
               </ReviewField>
             )}
           </dl>
+          {corrections?.BASICS_IDENTITY}
           {identity}
         </div>,
       )}
@@ -245,65 +250,69 @@ export function ReviewDossier({
             </ReviewField>
           </dl>
           {categories}
+          {corrections?.SERVICES_EXPERIENCE}
         </div>,
       )}
       {section(
         'WORK_AREA',
         3,
-        <dl className="ar-fields">
-          <ReviewField label={t.country}>
-            {text(snapshot?.workArea.country)}
-            {snapshot?.workArea.countryCode && (
-              <small className="ar-muted"> ({snapshot.workArea.countryCode})</small>
-            )}
-          </ReviewField>
-          <ReviewField label={t.city}>{text(snapshot?.workArea.city)}</ReviewField>
-          <ReviewField label={t.radius}>
-            {snapshot?.workArea.radiusKm != null
-              ? `${new Intl.NumberFormat(lang).format(snapshot.workArea.radiusKm)} ${lang === 'ar' ? 'كم' : 'km'}`
-              : empty}
-          </ReviewField>
-          <ReviewField label={t.workshop}>
-            {text(snapshot?.workArea.workshopAddressLine)}
-          </ReviewField>
-          <ReviewField label={t.selectedAreas} wide>
-            {snapshot ? (
-              snapshot.workArea.areas.length ? (
-                <ul className="ar-list">
-                  {snapshot.workArea.areas.map((area, index) => (
-                    <li
-                      className="ar-list-row"
-                      key={`${area.neighborhoodId ?? area.districtId ?? area.cityId}-${index}`}
-                    >
-                      {(lang === 'ar' ? area.labelAr : area.labelEn) ||
-                        area.labelEn ||
-                        area.labelAr ||
-                        `${t.order} ${index + 1}`}
-                    </li>
-                  ))}
-                </ul>
+        <div className="ar-stack">
+          <dl className="ar-fields">
+            <ReviewField label={t.country}>
+              {text(snapshot?.workArea.country)}
+              {snapshot?.workArea.countryCode && (
+                <small className="ar-muted"> ({snapshot.workArea.countryCode})</small>
+              )}
+            </ReviewField>
+            <ReviewField label={t.city}>{text(snapshot?.workArea.city)}</ReviewField>
+            <ReviewField label={t.radius}>
+              {snapshot?.workArea.radiusKm != null
+                ? `${new Intl.NumberFormat(lang).format(snapshot.workArea.radiusKm)} ${lang === 'ar' ? 'كم' : 'km'}`
+                : empty}
+            </ReviewField>
+            <ReviewField label={t.workshop}>
+              {text(snapshot?.workArea.workshopAddressLine)}
+            </ReviewField>
+            <ReviewField label={t.selectedAreas} wide>
+              {snapshot ? (
+                snapshot.workArea.areas.length ? (
+                  <ul className="ar-list">
+                    {snapshot.workArea.areas.map((area, index) => (
+                      <li
+                        className="ar-list-row"
+                        key={`${area.neighborhoodId ?? area.districtId ?? area.cityId}-${index}`}
+                      >
+                        {(lang === 'ar' ? area.labelAr : area.labelEn) ||
+                          area.labelEn ||
+                          area.labelAr ||
+                          `${t.order} ${index + 1}`}
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  t.notProvided
+                )
               ) : (
-                t.notProvided
-              )
-            ) : (
-              empty
+                empty
+              )}
+            </ReviewField>
+            {snapshot?.workArea.lat != null && snapshot.workArea.lng != null && (
+              <ReviewField label={lang === 'ar' ? 'إحداثيات نطاق العمل' : 'Work area coordinates'}>
+                <span dir="ltr">
+                  {snapshot.workArea.lat}, {snapshot.workArea.lng}
+                </span>
+              </ReviewField>
             )}
-          </ReviewField>
-          {snapshot?.workArea.lat != null && snapshot.workArea.lng != null && (
-            <ReviewField label={lang === 'ar' ? 'إحداثيات نطاق العمل' : 'Work area coordinates'}>
-              <span dir="ltr">
-                {snapshot.workArea.lat}, {snapshot.workArea.lng}
-              </span>
-            </ReviewField>
-          )}
-          {snapshot?.workArea.workshopLat != null && snapshot.workArea.workshopLng != null && (
-            <ReviewField label={lang === 'ar' ? 'إحداثيات الورشة' : 'Workshop coordinates'}>
-              <span dir="ltr">
-                {snapshot.workArea.workshopLat}, {snapshot.workArea.workshopLng}
-              </span>
-            </ReviewField>
-          )}
-        </dl>,
+            {snapshot?.workArea.workshopLat != null && snapshot.workArea.workshopLng != null && (
+              <ReviewField label={lang === 'ar' ? 'إحداثيات الورشة' : 'Workshop coordinates'}>
+                <span dir="ltr">
+                  {snapshot.workArea.workshopLat}, {snapshot.workArea.workshopLng}
+                </span>
+              </ReviewField>
+            )}
+          </dl>
+          {workArea}
+        </div>,
       )}
       {section(
         'WORKING_HOURS',
@@ -373,6 +382,7 @@ export function ReviewDossier({
             </ReviewField>
           </dl>
           {portfolio}
+          {corrections?.PORTFOLIO}
           {submittedSource && (
             <details className="ar-evidence-history" data-testid="review-submitted-portfolio">
               <summary className="ar-disclosure">

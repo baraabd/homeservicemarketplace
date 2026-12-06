@@ -28,6 +28,8 @@ import { AdminServiceAreaPolicyService } from './service-area/admin-service-area
 import { VerificationSettingsService } from '../provider/verification/verification-settings.service';
 import { AdminVerificationService } from './verification/admin-verification.service';
 import { AdminVerificationCaseService } from './verification/admin-verification-case.service';
+import { AdminVerificationSubmissionRequestService } from './verification/admin-verification-submission-request.service';
+import { AdminVerificationSubmissionRequestController } from './verification/admin-verification-submission-request.controller';
 import { AdminAnalyticsController } from './analytics/admin-analytics.controller';
 import { AdminAnalyticsService } from './analytics/admin-analytics.service';
 import { AdminAnalyticsQueries } from './analytics/admin-analytics.queries';
@@ -97,6 +99,7 @@ import { PortfolioMediaModule } from '../media/portfolio-media.module';
     // above owns the PROVIDER STATUS axis; 9B.1 established that the two must
     // not be merged, and separate controllers make that structural.
     AdminVerificationCaseCommandsController,
+    AdminVerificationSubmissionRequestController,
     // Sprint 9B.2 — versioned requirement policies. Per-POLICY, so its own
     // controller rather than more routes under admin/providers/:id.
     AdminVerificationPolicyController,
@@ -127,6 +130,7 @@ import { PortfolioMediaModule } from '../media/portfolio-media.module';
     AdminUsersService,
     AdminVerificationService,
     AdminVerificationCaseService,
+    AdminVerificationSubmissionRequestService,
     AdminVerificationPolicyService,
     MarketRegistryService,
     AdminProviderReviewHistoryService,

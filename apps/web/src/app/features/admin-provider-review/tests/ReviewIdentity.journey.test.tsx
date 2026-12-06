@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it } from 'vitest';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import MockAdapter from 'axios-mock-adapter';
 import type {
@@ -79,6 +79,49 @@ function setup(lang: 'en' | 'ar', patch: Partial<AdminVerificationCase> = {}, ca
 }
 
 it.each(['en', 'ar'] as const)(
+  'requests provider submission of a draft without replacing its clean evidence in %s',
+  async (lang) => {
+    mock.onPost('/v1/admin/verification/cases/case-1/request-submission').reply((config) => {
+      expect(JSON.parse(config.data)).toEqual({
+        expectedState: 'DRAFT',
+        expectedSubmittedAt: null,
+      });
+      return [200, { caseId: 'case-1', state: 'DRAFT', sent: true, requestedAt: STAMP }];
+    });
+    setup(lang, { submissionRequest: { canRequest: true, requestedAt: null } });
+    expect(screen.getByTestId('review-evidence-document-1')).toBeEnabled();
+    fireEvent.click(screen.getByTestId('review-identity-request-submission'));
+    await waitFor(() =>
+      expect(screen.queryByTestId('review-identity-request-submission')).not.toBeInTheDocument(),
+    );
+    expect(screen.getByRole('status')).toHaveTextContent(
+      lang === 'ar' ? 'أُرسل إلى المهني' : 'The provider was asked',
+    );
+    expect(screen.queryByTestId('review-case-approve')).not.toBeInTheDocument();
+    expect(screen.getByTestId('review-evidence-document-1')).toBeEnabled();
+    expect(mock.history.post).toHaveLength(1);
+    expect(mock.history.post[0].url).not.toContain('reverify');
+  },
+);
+
+it('does not repeat a submission request already recorded for the current identity cycle', () => {
+  setup('en', { submissionRequest: { canRequest: false, requestedAt: STAMP } });
+  expect(screen.queryByTestId('review-identity-request-submission')).not.toBeInTheDocument();
+  expect(screen.getByRole('status')).toHaveTextContent('The provider was asked');
+  expect(mock.history.post).toHaveLength(0);
+});
+
+it('keeps a stale draft submission request blocked until a fresh review', async () => {
+  mock.onPost('/v1/admin/verification/cases/case-1/request-submission').reply(409, {});
+  setup('en', { submissionRequest: { canRequest: true, requestedAt: null } });
+  fireEvent.click(screen.getByTestId('review-identity-request-submission'));
+  expect(await screen.findByRole('alert')).toHaveTextContent('changed');
+  expect(screen.getByTestId('review-identity-request-submission')).toBeDisabled();
+  expect(screen.queryByText('The provider was asked')).not.toBeInTheDocument();
+  expect(mock.history.post).toHaveLength(1);
+});
+
+it.each(['en', 'ar'] as const)(
   'explains automatic scanning separately from human preview in %s',
   (lang) => {
     setup(lang, {
@@ -129,7 +172,7 @@ it.each(['SCAN_FAILED', 'QUARANTINED', 'REJECTED'] as const)(
   },
 );
 
-it('routes a clean submitted case toward the existing application decision rather than inventing an activation command', () => {
+it('routes a clean submitted case toward the identity decision in this section', () => {
   setup('en', {
     state: 'SUBMITTED',
     submittedAt: STAMP,
@@ -138,7 +181,7 @@ it('routes a clean submitted case toward the existing application decision rathe
   });
   const guidance = screen.getByTestId('review-identity-next-step');
   expect(guidance).toHaveAttribute('data-step', 'review');
-  expect(within(guidance).getByRole('link')).toHaveAttribute('href', '#review-decision-panel');
+  expect(within(guidance).getByRole('link')).toHaveAttribute('href', '#review-identity-actions');
   expect(mock.history.post).toHaveLength(0);
 });
 

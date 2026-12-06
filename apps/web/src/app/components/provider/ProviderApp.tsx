@@ -90,6 +90,11 @@ const WalletScreen = lazy(() =>
 const ProviderProfileScreen = lazy(() =>
   import('./screens/ProviderProfileScreen').then((m) => ({ default: m.ProviderProfileScreen })),
 );
+const ProviderProfileCorrections = lazy(() =>
+  import('../../features/provider-profile-corrections/ProviderProfileCorrections').then((m) => ({
+    default: m.ProviderProfileCorrections,
+  })),
+);
 const ProviderChatScreen = lazy(() =>
   import('./screens/ProviderChatScreen').then((m) => ({ default: m.ProviderChatScreen })),
 );
@@ -584,6 +589,16 @@ function ProviderAppRoutes({ checksWorkspaceAccess }: { checksWorkspaceAccess: b
         element={workspace('/provider/messages', <ProviderChatScreen />)}
       />
       <Route path="wallet" element={workspace('/provider/wallet', <WalletScreen />)} />
+      <Route
+        path="profile-corrections"
+        element={
+          profile ? (
+            workspace('/provider/profile', <ProviderProfileCorrections />)
+          ) : (
+            <Navigate to={home} replace />
+          )
+        }
+      />
 
       {/* Profile is the one workspace route a non-ACTIVE provider may open,
           because for them it is not the profile editor — it is the place the

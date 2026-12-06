@@ -1,9 +1,13 @@
 import { formatReviewDate } from '../format-review-date';
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router';
 import { ArrowLeft, ArrowRight, Mail, RefreshCw, ShieldCheck } from 'lucide-react';
-import type { AdminProviderReviewMutationResponse } from '@homeservicemarketplace/contracts';
+import type {
+  AdminProviderReviewMutationResponse,
+  AdminProviderReviewTaskId,
+  ProviderProfileCorrectionField,
+} from '@homeservicemarketplace/contracts';
 import { useLang } from '../../../i18n/LanguageContext';
 import { adminProvidersQueryKeys } from '../../../hooks/admin/useAdminProviders';
 import { getProviderReview, requestStatus, reviewQueryKey } from '../api';
@@ -19,7 +23,24 @@ import { ReviewCategories } from './ReviewCategories';
 import { ReviewPortfolio } from './ReviewPortfolio';
 import { ReviewDecisionPanel } from './ReviewDecisionPanel';
 import { ReviewAccountActions } from './ReviewAccountActions';
+import { ReviewProfileCorrections } from './ReviewProfileCorrections';
+import { ReviewEvidenceCorrection } from './ReviewEvidenceCorrection';
 import '../admin-review.css';
+
+const AdminWorkAreaChanges = lazy(() =>
+  import('../../provider-work-area/AdminWorkAreaChanges').then((module) => ({
+    default: module.AdminWorkAreaChanges,
+  })),
+);
+
+const CORRECTION_SECTIONS: Array<{
+  task: AdminProviderReviewTaskId;
+  fields: ProviderProfileCorrectionField[];
+}> = [
+  { task: 'BASICS_IDENTITY', fields: ['displayName'] },
+  { task: 'SERVICES_EXPERIENCE', fields: ['yearsOfExperience', 'professionSince'] },
+  { task: 'PORTFOLIO', fields: ['headline', 'bio'] },
+];
 
 /** Route-owned application review; server actions and capabilities are authoritative. */
 export function AdminProviderReviewWorkspace({
@@ -242,7 +263,12 @@ function ReviewWorkspace({
                 }
               >
                 {!review.submission
-                  ? t.noSubmission
+                  ? applicationStatusValue(
+                      review.provider.onboardingState,
+                      review.provider.providerStatus,
+                    ) === 'ACCEPTED'
+                    ? t.acceptedWithoutSnapshot
+                    : t.noSubmission
                   : selectedSource === 'current'
                     ? t.currentHint
                     : snapshot
@@ -261,6 +287,37 @@ function ReviewWorkspace({
                   review={review}
                   snapshot={snapshot}
                   lang={lang}
+                  corrections={
+                    applicationStatusValue(
+                      review.provider.onboardingState,
+                      review.provider.providerStatus,
+                    ) === 'ACCEPTED'
+                      ? Object.fromEntries(
+                          CORRECTION_SECTIONS.map(({ task, fields }) => [
+                            task,
+                            <ReviewProfileCorrections
+                              key={task}
+                              providerProfileId={providerProfileId}
+                              fields={fields}
+                              lang={lang}
+                              readOnly={readOnly}
+                              active={taskNavigation.task === task}
+                              onChanged={refresh}
+                            />,
+                          ]),
+                        )
+                      : {
+                          SERVICES_EXPERIENCE: (
+                            <ReviewEvidenceCorrection
+                              review={review}
+                              lang={lang}
+                              readOnly={readOnly}
+                              onChanged={refresh}
+                              kind="experience"
+                            />
+                          ),
+                        }
+                  }
                   identity={
                     <ReviewIdentity
                       review={review}
@@ -285,12 +342,23 @@ function ReviewWorkspace({
                       readOnly={readOnly}
                     />
                   }
+                  workArea={
+                    <Suspense fallback={<p role="status">{t.loading}</p>}>
+                      <AdminWorkAreaChanges
+                        key={providerProfileId}
+                        providerProfileId={providerProfileId}
+                        readOnly={readOnly}
+                        active={taskNavigation.task === 'WORK_AREA'}
+                      />
+                    </Suspense>
+                  }
                 />
               </ReviewTaskTabs>
               <ReviewAccountActions
                 providerProfileId={providerProfileId}
                 lang={lang}
                 onChanged={refresh}
+                readOnly={readOnly}
               />
             </div>
             <ReviewDecisionPanel

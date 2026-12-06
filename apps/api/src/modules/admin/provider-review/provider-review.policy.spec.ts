@@ -11,6 +11,18 @@ const codes = (data: ReturnType<typeof reviewFixture>, actor = 'admin-1', allowe
   reviewBlockers(data, actor, allowed, now).map((row) => row.code);
 
 describe('complete provider review policy', () => {
+  it('does not invent a missing specialty task for a legacy accepted profile without a submission', () => {
+    const data = reviewFixture();
+    data.profile.status = 'ACTIVE';
+    data.profile.onboardingState = 'ACCEPTED';
+    data.submission = null;
+    const blockers = reviewBlockers(data, 'admin-1', true, now);
+    expect(blockers.map((blocker) => blocker.code)).toContain('NOT_SUBMITTED');
+    expect(blockers.map((blocker) => blocker.code)).not.toContain('NO_APPROVED_SPECIALTY');
+    expect(canRequestChanges(blockers)).toBe(false);
+    data.profile.serviceCategories = [];
+    expect(codes(data)).toContain('NO_APPROVED_SPECIALTY');
+  });
   it.each(['ACCEPTED', 'RETURNED'] as const)(
     'does not call an already %s submission missing',
     (decision) => {

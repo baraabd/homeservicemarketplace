@@ -470,7 +470,9 @@ test.describe('real rendered Admin screens', () => {
           await page.setViewportSize({ width, height: 1000 });
           const { row, review } = await findSubmittedProvider(page, account, lang);
           await recordAdminEvidence(page, testInfo, `queue-${lang}-${theme}-${width}`, review);
-          await row.getByRole('link').click();
+          await row
+            .getByRole('link', { name: lang === 'ar' ? /^فتح الملف / : /^Open profile / })
+            .click();
           const dossier = page.getByTestId('admin-provider-review-workspace');
           await expect(dossier).toBeVisible();
           await expect(page.getByTestId('review-approve')).toBeVisible();

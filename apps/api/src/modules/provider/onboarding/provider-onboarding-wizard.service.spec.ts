@@ -140,6 +140,7 @@ interface Harness {
   /** Sprint 09B.29 Phase 5 (C1) — the onboarding defaults, a no-op double. */
   defaults: { apply: jest.Mock; recordExplicitRadius: jest.Mock };
   trx: {
+    providerProfileCorrection: { findFirst: jest.Mock };
     providerProfile: { update: jest.Mock; updateMany: jest.Mock; findFirst: jest.Mock };
     providerOnboardingSubmission: { create: jest.Mock };
     providerCategoryApplication: { create: jest.Mock };
@@ -192,6 +193,7 @@ function build(
 
   const trx = {
     city: cityDelegate(),
+    providerProfileCorrection: { findFirst: jest.fn().mockResolvedValue(null) },
     providerProfile: {
       update: jest.fn().mockResolvedValue(profile),
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
@@ -907,6 +909,22 @@ describe('submit — completeness and idempotency', () => {
   it('refuses to re-submit an ACCEPTED application', async () => {
     const h = build({ profile: makeCompleteProfile({ onboardingState: 'ACCEPTED' }) });
     await expect(h.service.submit('u-1', { version: 3 })).rejects.toMatchObject({ status: 409 });
+  });
+
+  it('keeps requested profile fields locked if a separate lifecycle action reopens onboarding', async () => {
+    const h = build({
+      profile: makeCompleteProfile({ status: 'REJECTED', onboardingState: 'RETURNED' }),
+    });
+    h.trx.providerProfileCorrection.findFirst.mockResolvedValue({ id: 'active-correction' });
+    await expect(
+      h.service.patchStep('u-1', 'PROFILE', { version: 3, bio: 'Bypassed correction' }),
+    ).rejects.toMatchObject({
+      status: 409,
+      details: { reason: 'PROFILE_CORRECTION_REQUIRES_APPROVAL' },
+    });
+    expect(h.drafts.lockProfileForMutation).toHaveBeenCalled();
+    expect(h.trx.providerProfile.update).not.toHaveBeenCalled();
+    expect(h.drafts.advanceIfVersion).not.toHaveBeenCalled();
   });
 
   it('refuses a submission raised against a stale version', async () => {

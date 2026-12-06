@@ -10,6 +10,7 @@ import { api } from '../../../../lib/api';
 import { LanguageProvider } from '../../../i18n/LanguageContext';
 import { ReviewIdentity } from '../components/ReviewIdentity';
 import { IDENTITY_PREVIEW_LIFETIME_MS } from '../evidence/useIdentityPreview';
+import { EVIDENCE_REVIEW_COPY } from '../evidence/evidence-review-copy';
 import { reviewFixture, STAMP } from './fixtures';
 import { REVIEW_COPY } from '../copy';
 
@@ -101,6 +102,122 @@ afterEach(() => {
 });
 
 describe('restricted identity preview', () => {
+  it.each(['en', 'ar'] as const)(
+    'allows server-authorized approval without inventing a document inspection for a no-document policy in %s',
+    async (lang) => {
+      const review = fixture();
+      review.verification!.documents = [];
+      review.verification!.availableActions = ['approve'];
+      mock.onPost('/v1/admin/verification/cases/case-1/approve').reply(200, {
+        caseId: 'case-1',
+        state: 'VERIFIED',
+        changed: true,
+        availableActions: [],
+      });
+      setup(review, lang);
+      expect(screen.getByTestId('review-case-approve')).toBeEnabled();
+      expect(screen.getByTestId('review-identity-next-step')).toHaveTextContent(
+        lang === 'ar'
+          ? 'لا تتطلب السياسة المثبتة عند الإرسال وثائق هوية'
+          : 'does not require identity documents',
+      );
+      expect(
+        screen.queryByText(EVIDENCE_REVIEW_COPY[lang].noCurrentDocuments),
+      ).not.toBeInTheDocument();
+      fireEvent.click(screen.getByTestId('review-case-approve'));
+      expect(screen.queryByTestId('review-identity-inspection-confirm')).not.toBeInTheDocument();
+      expect(
+        within(screen.getByRole('combobox')).queryByRole('option', {
+          name: lang === 'ar' ? 'الوثائق كاملة وواضحة' : 'Documents complete and legible',
+        }),
+      ).not.toBeInTheDocument();
+      fireEvent.click(screen.getByTestId('review-case-confirm'));
+      expect(mock.history.post).toHaveLength(0);
+      expect(await screen.findByRole('alert')).toHaveTextContent(REVIEW_COPY[lang].requiresReason);
+      fireEvent.change(screen.getByRole('combobox'), { target: { value: 'OTHER' } });
+      fireEvent.click(screen.getByTestId('review-case-confirm'));
+      await waitFor(() => expect(mock.history.post).toHaveLength(1));
+      expect(mock.history.post[0].url).toBe('/v1/admin/verification/cases/case-1/approve');
+      expect(JSON.parse(mock.history.post[0].data)).toEqual({
+        expectedState: 'SUBMITTED',
+        reasonCode: 'OTHER',
+      });
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+      expect(mock.history.get).toHaveLength(0);
+      expect(URL.createObjectURL).not.toHaveBeenCalled();
+    },
+  );
+
+  it('does not approve when required evidence is missing even if the response still lists approval', () => {
+    const review = fixture();
+    review.verification!.documents = [];
+    review.verification!.requirements = [
+      {
+        kind: 'INDIVIDUAL_IDENTITY',
+        serviceCategoryId: null,
+        serviceCategoryLabelEn: null,
+        serviceCategoryLabelAr: null,
+        satisfied: false,
+      },
+    ];
+    review.verification!.availableActions = ['approve'];
+    setup(review);
+    expect(screen.getByTestId('review-case-approve')).toBeDisabled();
+    fireEvent.click(screen.getByTestId('review-case-approve'));
+    expect(screen.queryByTestId('review-case-confirm')).not.toBeInTheDocument();
+    expect(mock.history.post).toHaveLength(0);
+  });
+
+  it('does not offer an empty-document approval unless the server authorizes it', () => {
+    const review = fixture();
+    review.verification!.documents = [];
+    setup(review);
+    expect(screen.queryByTestId('review-case-approve')).not.toBeInTheDocument();
+    expect(mock.history.post).toHaveLength(0);
+  });
+
+  it('requires a decoded preview and explicit inspection before identity approval, and resets on changed evidence', async () => {
+    const review = fixture();
+    review.verification!.requirements = [
+      {
+        kind: 'INDIVIDUAL_IDENTITY',
+        serviceCategoryId: null,
+        serviceCategoryLabelEn: null,
+        serviceCategoryLabelAr: null,
+        satisfied: true,
+      },
+    ];
+    review.verification!.availableActions = ['approve'];
+    const result = setup(review);
+    expect(screen.getByTestId('review-case-approve')).toBeDisabled();
+    await open();
+    expect(screen.getByTestId('review-case-approve')).toBeDisabled();
+    fireEvent.load(screen.getByTestId('identity-evidence-image'));
+    close();
+    expect(screen.getByTestId('review-case-approve')).toBeEnabled();
+    fireEvent.click(screen.getByTestId('review-case-approve'));
+    expect(screen.getByTestId('review-case-confirm')).toBeDisabled();
+    fireEvent.click(screen.getByTestId('review-identity-inspection-confirm'));
+    expect(screen.getByTestId('review-case-confirm')).toBeEnabled();
+    const changed = structuredClone(review);
+    changed.verification!.documents[0].uploadedAt = '2026-12-06T09:00:00.000Z';
+    result.update(changed);
+    expect(screen.getByTestId('review-case-confirm')).toBeDisabled();
+    expect(mock.history.post).toHaveLength(0);
+  });
+
+  it('never counts a failed image decode as an inspected identity document', async () => {
+    const review = fixture();
+    review.verification!.availableActions = ['approve'];
+    setup(review);
+    await open();
+    fireEvent.error(screen.getByTestId('identity-evidence-image'));
+    expect(await screen.findByRole('alert')).toHaveTextContent('cannot be previewed');
+    close();
+    expect(screen.getByTestId('review-case-approve')).toBeDisabled();
+    expect(mock.history.post).toHaveLength(0);
+  });
+
   it.each([
     ['en', 'EVIDENCE_OBJECT_UNAVAILABLE', 'request replacement identity evidence'],
     ['ar', 'EVIDENCE_OBJECT_UNAVAILABLE', 'وثيقة هوية بديلة'],
@@ -121,7 +238,12 @@ describe('restricted identity preview', () => {
         },
       });
       setup(review, lang);
+      await open();
+      fireEvent.load(screen.getByTestId('identity-evidence-image'));
+      fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
       fireEvent.click(screen.getByTestId('review-case-approve'));
+      fireEvent.click(screen.getByTestId('review-identity-inspection-confirm'));
       fireEvent.change(screen.getByRole('combobox'), {
         target: { value: 'DOCUMENTS_COMPLETE_AND_LEGIBLE' },
       });

@@ -6,10 +6,16 @@ import { finished, pipeline } from 'node:stream/promises';
 export async function streamMediaResponse(
   res: Response,
   source: Readable,
-  headers: Readonly<Record<string, string | number>>,
+  headers:
+    | Readonly<Record<string, string | number>>
+    | ((signal: AbortSignal) => Promise<Readonly<Record<string, string | number>>>),
   transforms: readonly Transform[] = [],
 ): Promise<void> {
   const inputs = [source, ...transforms];
+  // A restricted legacy object may need a bounded signature probe before its
+  // content headers are known. Keep that read under the same stream ownership
+  // as piping, including a browser leaving while the probe is still pending.
+  const preparationAbort = new AbortController();
   let upstreamError: Error | null = inputs.find((stream) => stream.errored)?.errored ?? null;
   let origin: 'response' | 'upstream' | undefined = upstreamError
     ? 'upstream'
@@ -24,10 +30,14 @@ export async function streamMediaResponse(
     if (!stream.readableEnded) origin ??= 'upstream';
   });
   const onResponseClose = () => {
-    if (!res.writableFinished) origin ??= 'response';
+    if (!res.writableFinished) {
+      origin ??= 'response';
+      preparationAbort.abort();
+    }
   };
   const onResponseError = () => {
     origin ??= 'response';
+    preparationAbort.abort();
   };
 
   res.on('close', onResponseClose);
@@ -43,8 +53,14 @@ export async function streamMediaResponse(
   let failure: unknown;
   try {
     if (origin !== 'response') {
-      for (const [name, value] of Object.entries(headers)) res.setHeader(name, value);
-      await pipeline([source, ...transforms, res]);
+      const prepared =
+        typeof headers === 'function' ? await headers(preparationAbort.signal) : headers;
+      // The response can close during asynchronous header preparation. Never
+      // attach download headers or hand a closed response to pipeline then.
+      if (!res.destroyed && !res.writableEnded) {
+        for (const [name, value] of Object.entries(prepared)) res.setHeader(name, value);
+        await pipeline([source, ...transforms, res]);
+      }
     }
   } catch (error) {
     failure = error;

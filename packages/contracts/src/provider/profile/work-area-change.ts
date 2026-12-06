@@ -23,6 +23,8 @@ export interface ProviderWorkAreaChange {
   decisionReason: string | null;
   createdAt: string;
   reviewedAt: string | null;
+  /** Administrator list only; fresh permissions and ownership determine each action. */
+  availableActions?: Array<'APPROVE' | 'REJECT'>;
 }
 
 /** GET /v1/me/provider/work-area-change. A pending request never changes current. */
@@ -53,6 +55,14 @@ export interface ListProviderWorkAreaChangesResponse {
   items: ProviderWorkAreaChange[];
   nextCursor: string | null;
   canDecide: boolean;
+}
+
+export interface ListProviderWorkAreaChangesQuery {
+  status?: ProviderWorkAreaChangeStatus;
+  take?: number;
+  cursor?: string;
+  /** Scope both pending decisions and their history to one provider dossier. */
+  providerProfileId?: string;
 }
 
 export interface DecideProviderWorkAreaChangeRequest {

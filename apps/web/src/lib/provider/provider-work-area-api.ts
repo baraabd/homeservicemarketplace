@@ -32,9 +32,15 @@ export async function listProviderWorkAreaChanges(
   status: ProviderWorkAreaChangeStatus,
   cursor?: string,
   signal?: AbortSignal,
+  providerProfileId?: string,
 ) {
   const { data } = await api.get<ListProviderWorkAreaChangesResponse>(adminPath, {
-    params: { status, take: 20, ...(cursor ? { cursor } : {}) },
+    params: {
+      status,
+      take: 20,
+      ...(cursor ? { cursor } : {}),
+      ...(providerProfileId ? { providerProfileId } : {}),
+    },
     signal,
   });
   return data;

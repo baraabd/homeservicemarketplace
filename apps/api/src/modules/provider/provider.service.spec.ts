@@ -18,7 +18,10 @@ import { AppError } from '../../shared/errors/app-error';
 import type { AuditService } from '../iam/audit/audit.service';
 import { ProviderService } from './provider.service';
 
-const cityTx = { city: cityDelegate() };
+const cityTx = {
+  city: cityDelegate(),
+  providerProfileCorrection: { findFirst: jest.fn().mockResolvedValue(null) },
+};
 
 function makeTx(): TransactionRunner {
   return {

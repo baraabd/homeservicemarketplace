@@ -50,6 +50,7 @@ import { AdminWorkAreaChangeController } from './work-area/admin-work-area-chang
 import { ProviderWorkAreaChangeService } from './work-area/work-area-change.service';
 import { ProviderWorkAreaCitiesService } from './work-area/work-area-cities.service';
 import { ProviderWorkAreaCitiesController } from './work-area/work-area-cities.controller';
+import { ProviderProfileCorrectionModule } from './profile-corrections/profile-correction.module';
 
 // Provider module. Hosts every provider-side surface so the
 // AuthenticationModule / AuthorizationModule / ProviderActiveGuard
@@ -99,6 +100,7 @@ import { ProviderWorkAreaCitiesController } from './work-area/work-area-cities.c
     // it depends on nothing but Prisma.
     PublicMediaLedgerModule,
     PortfolioMediaModule,
+    ProviderProfileCorrectionModule,
   ],
   controllers: [
     ProviderController,

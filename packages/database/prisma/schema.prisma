@@ -644,6 +644,7 @@ model ProviderProfile {
   lifecycleSyncedAt DateTime?
 
   onboardingSubmissions ProviderOnboardingSubmission[]
+  profileCorrections    ProviderProfileCorrection[]
   workAccessGrants      ProviderWorkAccessGrant[]
   verificationCases     VerificationCase[]
   portfolioItems        ProviderPortfolioItem[]
@@ -1186,6 +1187,12 @@ enum AuditEventType {
   PROVIDER_WORK_AREA_CHANGE_CANCELLED
   ADMIN_WORK_AREA_CHANGE_APPROVED
   ADMIN_WORK_AREA_CHANGE_REJECTED
+  ADMIN_PROFILE_CORRECTION_REQUESTED
+  PROVIDER_PROFILE_CORRECTION_SUBMITTED
+  ADMIN_PROFILE_CORRECTION_APPROVED
+  ADMIN_PROFILE_CORRECTION_REJECTED
+  ADMIN_PROFILE_CORRECTION_CANCELLED
+  VERIFICATION_CASE_SUBMISSION_REQUESTED
   ADMIN_CATEGORY_APPLICATION_APPROVED
   ADMIN_CATEGORY_APPLICATION_REJECTED
   /// Sprint 8 — catalogue administration. The category tree and the equipment
@@ -1690,6 +1697,51 @@ model ProviderOnboardingSubmission {
   @@index([providerProfileId, submittedAt])
   /// "Everything still awaiting a decision", oldest first.
   @@index([decidedAt, submittedAt])
+}
+
+enum ProviderProfileCorrectionStatus {
+  REQUESTED
+  SUBMITTED
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+/// A review of selected ordinary profile fields after onboarding was accepted.
+/// The request and response never change the approved profile or work access.
+/// Each response and final decision is written once; another attempt needs a new request.
+model ProviderProfileCorrection {
+  id                     String                          @id @default(cuid())
+  providerProfileId      String
+  status                 ProviderProfileCorrectionStatus @default(REQUESTED)
+  fields                 String[]
+  previousValues         Json
+  proposedValues         Json?
+  reasonCode             String
+  providerMessage        String                          @db.Text
+  requestedByUserId      String
+  requestIdempotencyKey  String
+  requestHash            String
+  responseMessage        String?                         @db.Text
+  submittedAt            DateTime?
+  submittedByUserId      String?
+  submitIdempotencyKey   String?
+  submitHash             String?
+  decidedAt              DateTime?
+  decidedByUserId        String?
+  decisionReasonCode     String?
+  decisionMessage        String?                         @db.Text
+  decisionIdempotencyKey String?
+  decisionHash           String?
+  createdAt              DateTime                        @default(now())
+  updatedAt              DateTime                        @updatedAt
+
+  providerProfile ProviderProfile @relation(fields: [providerProfileId], references: [id], onDelete: Cascade)
+  // The SQL migration adds a partial unique index for one active request per profile.
+
+  @@unique([providerProfileId, requestIdempotencyKey], map: "ProviderProfileCorrection_request_receipt_key")
+  @@index([providerProfileId, createdAt, id])
+  @@index([status, createdAt])
 }
 
 /// Axis 4 — a grant of work access, bounded in time.

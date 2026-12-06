@@ -39,6 +39,7 @@ const REQUEST: ProviderWorkAreaChange = {
   decisionReason: null,
   createdAt: '2026-12-06T09:00:00.000Z',
   reviewedAt: null,
+  availableActions: ['APPROVE', 'REJECT'],
 };
 
 let mock: MockAdapter;
@@ -62,12 +63,12 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function mount() {
+function mount(props: Parameters<typeof AdminWorkAreaChanges>[0] = {}) {
   return render(
     <MemoryRouter>
       <LanguageProvider>
         <QueryClientProvider client={client}>
-          <AdminWorkAreaChanges />
+          <AdminWorkAreaChanges {...props} />
         </QueryClientProvider>
       </LanguageProvider>
     </MemoryRouter>,
@@ -75,6 +76,47 @@ function mount() {
 }
 
 describe('administrator work area decisions', () => {
+  it('scopes a dossier to its provider on the server and opens global requests separately', async () => {
+    mount({ providerProfileId: 'provider-1' });
+    await screen.findByRole('article');
+    expect(mock.history.get[0].params).toEqual({
+      status: 'PENDING',
+      take: 20,
+      providerProfileId: 'provider-1',
+    });
+    expect(screen.getByRole('link', { name: 'All work area requests' })).toHaveAttribute(
+      'href',
+      '/admin/work-area-changes',
+    );
+    expect(screen.queryByRole('link', { name: 'Open provider profile' })).not.toBeInTheDocument();
+  });
+
+  it.each([undefined, []])(
+    'requires authoritative row actions even when the actor can decide other requests (%j)',
+    async (availableActions) => {
+      queue.items = [{ ...REQUEST, availableActions }];
+      mount();
+      await screen.findByRole('article');
+      expect(screen.queryByRole('button', { name: 'Approve work area' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Reject request' })).not.toBeInTheDocument();
+    },
+  );
+
+  it('does not expose another provider’s row if a scoped response is inconsistent', async () => {
+    mount({ providerProfileId: 'other-provider' });
+    expect(await screen.findByRole('alert')).toHaveTextContent('could not be loaded');
+    expect(screen.queryByRole('article')).not.toBeInTheDocument();
+    expect(mock.history.post).toHaveLength(0);
+  });
+
+  it('pauses embedded decision controls while the parent dossier is being refreshed', async () => {
+    mount({ providerProfileId: 'provider-1', readOnly: true });
+    await screen.findByRole('article');
+    expect(screen.getByRole('textbox')).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Approve work area' })).toBeDisabled();
+    expect(mock.history.post).toHaveLength(0);
+  });
+
   it.each(['approve', 'reject'] as const)(
     'shows both areas, requires a reason and applies %s only through the decision endpoint',
     async (action) => {

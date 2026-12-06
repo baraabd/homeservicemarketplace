@@ -13,6 +13,7 @@ import type { AuthenticatedUser } from '../../../iam/authentication/types/authen
 import { PermissionResolverService } from '../../../iam/authorization/services/permission-resolver.service';
 import { streamMediaResponse } from '../../../media/stream-media-response';
 import { EvidenceReadService } from './evidence-read.service';
+import { detectEvidenceStreamMime } from './evidence-stream-mime';
 
 // Sprint 9B — THE only route that serves restricted identity evidence.
 //
@@ -101,10 +102,20 @@ export class EvidenceReadController {
     // A storage refusal must retain the normal JSON error response rather
     // than label it as a PDF download. Privacy headers apply to both paths.
     try {
-      await streamMediaResponse(res, stream, {
+      const headers = {
         'Content-Disposition': contentDisposition(grant.displayFilename),
         'Content-Type': grant.detectedMimeType,
-      });
+      };
+      await streamMediaResponse(
+        res,
+        stream,
+        grant.detectedMimeType === 'application/octet-stream'
+          ? async (signal) => ({
+              ...headers,
+              'Content-Type': await detectEvidenceStreamMime(stream, signal),
+            })
+          : headers,
+      );
     } catch (error) {
       // The shared lifecycle consumes only browser disconnects. Preserve the
       // restricted-read diagnostic and propagate genuine storage failures;

@@ -8,6 +8,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
 import MockAdapter from 'axios-mock-adapter';
+import type { EarningsChart, EarningsSummary } from '@homeservicemarketplace/contracts';
 
 // LiveJobsScreen mounts a Leaflet map, which happy-dom cannot size. Same
 // stubs the sibling suite uses; the real Leaflet path is exercised in the
@@ -35,6 +36,7 @@ vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 import type { QueryClient } from '@tanstack/react-query';
 import { api } from '../../../lib/api';
 import { AuthProvider, createAuthQueryClient } from '../../../lib/auth-provider';
+import { providerQueryKeys } from '../../../lib/provider/query-keys';
 import { LanguageProvider } from '../../i18n/LanguageContext';
 import { EcosystemProvider } from '../../context/EcosystemContext';
 import { ProviderApp } from './ProviderApp';
@@ -152,6 +154,25 @@ const CONVERSATIONS = {
   nextCursor: null,
 };
 
+const EMPTY_EARNINGS_SUMMARY = {
+  byCurrency: [],
+  excluded: [],
+  completedBookingsCount: 0,
+  feeStatus: 'NOT_APPROVED',
+  platformFeeRateBps: null,
+  ratingAvg: 0,
+  reviewCount: 0,
+} satisfies EarningsSummary;
+
+const EMPTY_EARNINGS_CHART = {
+  range: '30d',
+  windowStart: '2026-04-01T00:00:00.000Z',
+  windowEnd: '2026-04-30T23:59:59.999Z',
+  currency: 'USD',
+  amountScale: 2,
+  buckets: [],
+} satisfies EarningsChart;
+
 let mock: MockAdapter;
 let qc: QueryClient;
 const ORIGINAL_FETCH = globalThis.fetch;
@@ -173,16 +194,9 @@ function mockWorkspace(status: string) {
   mock.onGet(/\/v1\/me\/notifications/).reply(200, { items: [], nextCursor: null, unreadCount: 0 });
   mock.onGet('/v1/provider/conversations').reply(200, CONVERSATIONS);
   mock.onGet(/\/v1\/provider\/conversations\/[^/]+\/messages/).reply(200, { items: [] });
-  mock.onGet('/v1/provider/earnings/summary').reply(200, {
-    availableCents: 0,
-    grossCents: 0,
-    feesCents: 0,
-    pendingCents: 0,
-    completedJobs: 0,
-    currency: 'USD',
-  });
+  mock.onGet('/v1/provider/earnings/summary').reply(200, EMPTY_EARNINGS_SUMMARY);
   mock.onGet('/v1/provider/earnings/transactions').reply(200, { items: [], nextCursor: null });
-  mock.onGet('/v1/provider/earnings/chart').reply(200, { points: [], range: '7d' });
+  mock.onGet('/v1/provider/earnings/chart').reply(200, EMPTY_EARNINGS_CHART);
   mock.onGet(/\/v1\/(me\/)?provider\/(available-requests|bids|bookings)/).reply(200, { items: [] });
   mock.onGet('/v1/me/provider/onboarding/draft').reply(404);
   mock.onGet('/v1/services').reply(200, { items: [] });
@@ -214,6 +228,11 @@ describe('provider workspace — every screen has an address', () => {
     mockWorkspace('ACTIVE');
     renderAt('/provider/wallet');
 
+    // The title exists while the summary is loading. Await the actual response
+    // before checking that the deep-linked wallet remains mounted.
+    await waitFor(() =>
+      expect(qc.getQueryData(providerQueryKeys.wallet.summary())).toEqual(EMPTY_EARNINGS_SUMMARY),
+    );
     expect(
       await screen.findByText(/Completed booking value/i, undefined, { timeout: 10_000 }),
     ).toBeInTheDocument();
