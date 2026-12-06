@@ -221,12 +221,21 @@ interface JobWizardModalProps {
   // Backend ServiceCategory.id for a category-prefilled entry. Generic and
   // search entries require the user to select an active listed service.
   categoryId?: string | null;
+  // Display context only. The API derives ownership from the authenticated
+  // session; this identity is never included in the publication payload.
+  requester: { displayName: string; isProvider: boolean };
   isOpen: boolean;
   onClose: () => void;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-export function JobWizardModal({ service, categoryId, isOpen, onClose }: JobWizardModalProps) {
+export function JobWizardModal({
+  service,
+  categoryId,
+  requester,
+  isOpen,
+  onClose,
+}: JobWizardModalProps) {
   const { t, dir, lang } = useLang();
   const langKey: 'en' | 'ar' = lang === 'ar' ? 'ar' : 'en';
 
@@ -1215,6 +1224,27 @@ export function JobWizardModal({ service, categoryId, isOpen, onClose }: JobWiza
             </div>
 
             <div className="flex-shrink-0 border-t border-slate-100 px-5 py-4 bg-white">
+              <div
+                className="mb-3 rounded-xl bg-slate-50 p-3 text-start text-xs leading-relaxed text-slate-600"
+                data-testid="request-publication-account"
+              >
+                <p>
+                  {lang === 'ar'
+                    ? 'تنشر هذا الطلب كعميل من حساب: '
+                    : 'Posting as a customer from: '}
+                  <bdi dir="auto" className="font-semibold text-slate-900">
+                    {requester.displayName ||
+                      (lang === 'ar' ? 'حسابك الحالي' : 'Your current account')}
+                  </bdi>
+                </p>
+                {requester.isProvider && (
+                  <p className="mt-1">
+                    {lang === 'ar'
+                      ? 'يمكن للمهنيين الآخرين المؤهلين رؤية طلبك. لن يظهر ضمن فرص العمل الخاصة بك في تطبيق المهني.'
+                      : 'Other eligible professionals can see your request. It will not appear among your own job opportunities in the provider app.'}
+                  </p>
+                )}
+              </div>
               {postError && (
                 <p
                   className="mb-3 text-red-600"

@@ -187,13 +187,15 @@ const enabled = process.env.RUN_DB_INTEGRATION === '1';
     await clean();
     const passwordHash = await hashPassword(h.fixture.password!);
     const providerRole = await db.role.findUniqueOrThrow({ where: { name: 'provider' } });
-    for (const [i, id] of Object.values(cat).entries())
+    for (const category of [
+      { id: cat.a, labelEn: 'Plumbing', labelAr: 'سباكة' },
+      { id: cat.b, labelEn: 'Electrical', labelAr: 'كهرباء' },
+      { id: cat.c, labelEn: 'Cleaning', labelAr: 'تنظيف' },
+    ])
       await db.serviceCategory.create({
         data: {
-          id,
-          slug: id,
-          labelEn: `R17-E ${i}`,
-          labelAr: `ر١٧ ${i}`,
+          ...category,
+          slug: category.id,
           icon: 'wrench',
           isLeaf: true,
         },
@@ -334,6 +336,117 @@ const enabled = process.env.RUN_DB_INTEGRATION === '1';
       expect((await p1.request(`/v1/provider/available-requests/${id}`)).status).toBe(404);
     expect((await p0.request(`/v1/provider/available-requests/${req.a}`)).status).toBe(404);
   });
+
+  it.each([
+    { categoryId: cat.a, service: 'Plumbing' },
+    { categoryId: cat.b, service: 'Electrical' },
+  ])(
+    'P32 $service published in Aleppo reaches a separate provider but never its own publisher',
+    async ({ categoryId, service }) => {
+      const { db } = h.fixture;
+      const createdIds: string[] = [];
+      const originalArea = await db.providerProfile.findUniqueOrThrow({
+        where: { id: prov.p2.profile },
+        select: {
+          serviceAreaLat: true,
+          serviceAreaLng: true,
+          serviceAreaRadiusKm: true,
+        },
+      });
+      await db.providerProfile.update({
+        where: { id: prov.p2.profile },
+        data: { serviceAreaLat: 36.2021, serviceAreaLng: 37.1343, serviceAreaRadiusKm: 20 },
+      });
+      const publish = async (session: Session, city = CITY) => {
+        const point = city === CITY ? { lat: 36.203, lng: 37.135 } : { lat: 33.5138, lng: 36.2765 };
+        const response = await session.request<{ id: string; status: string }>('/v1/me/requests', {
+          method: 'POST',
+          body: {
+            categoryId,
+            description: `P32 ${service} request from the current authenticated account`,
+            scheduleType: 'ASAP',
+            manualAddress: { line1: 'Synthetic service address', city, country: 'SY', ...point },
+          },
+        });
+        expect(response.status).toBe(201);
+        createdIds.push(response.body.id);
+        expect(response.body.status).toBe('OPEN_FOR_BIDS');
+        return response.body.id;
+      };
+      try {
+        const customerRequest = await publish(seeker);
+        // The same authenticated account may use both app surfaces. Publishing
+        // from the customer surface does not create a second account or make
+        // its own requests eligible work for its provider profile.
+        const ownRequest = await publish(p2);
+        const outsideRequest = await publish(seeker, ELSEWHERE);
+        expect(
+          await db.serviceRequest.findMany({
+            where: { id: { in: [customerRequest, ownRequest] } },
+            select: { id: true, seekerUserId: true, countryCode: true, currency: true },
+          }),
+        ).toEqual(
+          expect.arrayContaining([
+            {
+              id: customerRequest,
+              seekerUserId: h.fixture.users.seeker,
+              countryCode: 'SY',
+              currency: 'SYP',
+            },
+            { id: ownRequest, seekerUserId: prov.p2.user, countryCode: 'SY', currency: 'SYP' },
+          ]),
+        );
+        for (const feed of [legacy, canonical]) {
+          const response = await feed(p2);
+          expect(response.status).toBe(200);
+          const ids = feedIds(response.body);
+          expect(ids).toContain(customerRequest);
+          expect(ids).not.toContain(ownRequest);
+          expect(ids).not.toContain(outsideRequest);
+        }
+        expect((await p2.request(`/v1/me/requests/${ownRequest}`)).status).toBe(200);
+        expect((await seeker.request(`/v1/me/requests/${ownRequest}`)).status).toBe(404);
+        expect(
+          (await p2.request(`/v1/provider/available-requests/${customerRequest}`)).status,
+        ).toBe(200);
+        expect((await p2.request(`/v1/provider/available-requests/${ownRequest}`)).status).toBe(
+          404,
+        );
+        expect((await p2.request(`/v1/provider/available-requests/${outsideRequest}`)).status).toBe(
+          404,
+        );
+        expect(feedIds((await canonical(p1)).body).includes(customerRequest)).toBe(
+          categoryId === cat.a,
+        );
+        const refused = await p2.request('/v1/provider/bids', {
+          method: 'POST',
+          body: {
+            requestId: ownRequest,
+            amountDecimal: '100.00',
+            currency: 'SYP',
+            pricingType: 'FIXED',
+          },
+        });
+        expect(refused.status).toBe(404);
+        expect(await db.bid.count({ where: { requestId: ownRequest } })).toBe(0);
+      } finally {
+        // Only IDs returned by this test's real POST requests are removed.
+        // The AppModule's outbox worker is disabled by this existing harness.
+        const events = await db.outboxEvent.findMany({
+          where: { aggregateType: 'ServiceRequest', aggregateId: { in: createdIds } },
+          select: { id: true },
+        });
+        await db.outboxHandlerRun.deleteMany({
+          where: { eventId: { in: events.map((event) => event.id) } },
+        });
+        await db.outboxEvent.deleteMany({ where: { id: { in: events.map((event) => event.id) } } });
+        await db.bid.deleteMany({ where: { requestId: { in: createdIds } } });
+        await db.serviceRequestEvent.deleteMany({ where: { requestId: { in: createdIds } } });
+        await db.serviceRequest.deleteMany({ where: { id: { in: createdIds } } });
+        await db.providerProfile.update({ where: { id: prov.p2.profile }, data: originalArea });
+      }
+    },
+  );
 
   it('P25 one policy: whatever a feed lists, detail opens and bid accepts; nothing else', async () => {
     // Agreement across the three surfaces for every fixture request and every

@@ -96,7 +96,11 @@ import { JobWizardModal } from './JobWizardModal';
 //   • Legacy hardcoded "Mar 15, 2026" / "10:00 AM" strings never appear
 // ─────────────────────────────────────────────────────────────────────────────
 
-function renderWizard(opts?: { categoryId?: string | null; service?: string }) {
+function renderWizard(opts?: {
+  categoryId?: string | null;
+  service?: string;
+  requester?: { displayName: string; isProvider: boolean };
+}) {
   const qc = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
@@ -106,6 +110,7 @@ function renderWizard(opts?: { categoryId?: string | null; service?: string }) {
         <JobWizardModal
           service={opts?.service ?? 'Plumbing'}
           categoryId={opts?.categoryId === undefined ? 'cat-plumbing' : opts.categoryId}
+          requester={opts?.requester ?? { displayName: 'Customer One', isProvider: false }}
           isOpen
           onClose={() => {}}
         />
@@ -274,6 +279,36 @@ describe('JobWizardModal — generic and search entry', () => {
 });
 
 describe('JobWizardModal — ASAP', () => {
+  it('identifies the active provider as the customer without changing request ownership in the payload', async () => {
+    mock.onGet('/v1/me/addresses').reply(200, { items: [DEFAULT_ADDRESS] });
+    let postedBody: Record<string, unknown> | undefined;
+    mock.onPost('/v1/me/requests').reply((config) => {
+      postedBody = JSON.parse(config.data as string) as Record<string, unknown>;
+      return [200, { id: 'provider-owned-request', status: 'OPEN_FOR_BIDS' }];
+    });
+    renderWizard({ requester: { displayName: 'Provider1 Provider', isProvider: true } });
+    await advanceToStep2();
+    await awaitDefaultAddressFilled();
+    const account = screen.getByTestId('request-publication-account');
+    expect(account).toHaveTextContent('Provider1 Provider');
+    expect(account).toHaveTextContent('Other eligible professionals');
+    expect(account).toHaveTextContent('not appear among your own job opportunities');
+    fireEvent.click(screen.getByRole('button', { name: /confirm job/i }));
+    await waitFor(() => expect(postedBody).toBeDefined());
+    expect(postedBody).not.toHaveProperty('seekerUserId');
+    expect(postedBody).not.toHaveProperty('requester');
+    expect(postedBody).toMatchObject({ categoryId: 'cat-plumbing', addressId: DEFAULT_ADDRESS.id });
+  });
+
+  it('shows the customer account without a provider-only explanation', async () => {
+    mock.onGet('/v1/me/addresses').reply(200, { items: [DEFAULT_ADDRESS] });
+    renderWizard();
+    await advanceToStep2();
+    const account = screen.getByTestId('request-publication-account');
+    expect(account).toHaveTextContent('Customer One');
+    expect(account).not.toHaveTextContent('job opportunities');
+  });
+
   it('sends scheduleType=ASAP and scheduledAt=null with the saved address id', async () => {
     mock.onGet('/v1/me/addresses').reply(200, { items: [DEFAULT_ADDRESS] });
     let postedBody: Record<string, unknown> = {};

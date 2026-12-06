@@ -632,6 +632,39 @@ const SAMPLE_AVAILABLE_REQUEST = {
 };
 
 describe('ProviderApp — Phase 6 Live Jobs map', () => {
+  it.each([
+    { state: 'empty', items: [] },
+    { state: 'populated', items: [SAMPLE_AVAILABLE_REQUEST] },
+  ])(
+    'explains whose requests appear in a $state feed and links to the customer workspace',
+    async ({ items }) => {
+      localStorage.setItem('hsm.lang', 'en');
+      mock.onGet('/v1/auth/me').reply(200, MOCK_ME);
+      mock.onGet('/v1/me/provider/profile').reply(200, { profile: MOCK_PROFILE });
+      mock.onGet('/v1/provider/available-requests').reply(200, { items, nextCursor: null });
+
+      renderProvider('/provider/jobs');
+      fireEvent.click(await screen.findByTestId('pull-up-control'));
+
+      expect(
+        await screen.findByText(/other customers’ requests matching your approved services/i),
+      ).toHaveTextContent('Requests you post yourself are not your own job opportunities.');
+      expect(screen.getByRole('link', { name: 'View my requests as a customer' })).toHaveAttribute(
+        'href',
+        '/home',
+      );
+      if (items.length) {
+        await waitFor(() =>
+          expect(screen.getByTestId(`job-card-${SAMPLE_AVAILABLE_REQUEST.id}`)).toBeVisible(),
+        );
+        expect(screen.queryByText('No jobs right now')).toBeNull();
+      } else {
+        await waitFor(() => expect(screen.getByText('No jobs right now')).toBeVisible());
+        expect(screen.queryByTestId(/^job-card-/)).toBeNull();
+      }
+    },
+  );
+
   it('refuses a legacy point outside the verified country and links to administrator review', async () => {
     mock.onGet('/v1/auth/me').reply(200, MOCK_ME);
     mock.onGet('/v1/me/provider/profile').reply(200, {

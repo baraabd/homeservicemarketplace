@@ -1012,6 +1012,11 @@ export function LiveJobsScreen() {
     km: lang === 'ar' ? 'كم' : 'km',
     nearby: lang === 'ar' ? 'طلبات قريبة منك' : 'Nearby requests',
     noJobs: lang === 'ar' ? 'لا توجد وظائف حالياً' : 'No jobs right now',
+    feedScope:
+      lang === 'ar'
+        ? 'تظهر هنا طلبات العملاء الآخرين المطابقة لخدماتك المعتمدة ومنطقة عملك. طلباتك الشخصية لا تظهر ضمن فرص العمل الخاصة بك.'
+        : 'These are other customers’ requests matching your approved services and work area. Requests you post yourself are not your own job opportunities.',
+    ownRequests: lang === 'ar' ? 'عرض طلباتي كعميل' : 'View my requests as a customer',
     noLoadedMatches:
       lang === 'ar'
         ? 'لا توجد طلبات مطابقة ضمن النتائج المحمّلة. اعرض المزيد للمتابعة.'
@@ -1331,6 +1336,15 @@ export function LiveJobsScreen() {
 
             {/* Leads list */}
             <div className="flex-1 overflow-y-auto px-4 pb-4" style={{ scrollbarWidth: 'none' }}>
+              <div className="mb-3 rounded-xl bg-blue-50 p-3 text-xs leading-relaxed text-slate-600 dark:bg-slate-700 dark:text-slate-200">
+                <p>{L.feedScope}</p>
+                <Link
+                  to="/home"
+                  className="mt-2 inline-flex min-h-11 items-center font-semibold text-blue-700 underline dark:text-blue-300"
+                >
+                  {L.ownRequests}
+                </Link>
+              </div>
               {filteredReqs.length === 0 ? (
                 <div className="flex flex-col items-center py-10 gap-3">
                   <div className="w-14 h-14 rounded-2xl bg-slate-100 dark:bg-slate-700 flex items-center justify-center">
