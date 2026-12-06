@@ -26,7 +26,6 @@ import { ProviderAccessUnavailable } from './ProviderAccessUnavailable';
 import { useAuthIdentity } from '../../../lib/use-auth-identity';
 import { useAuth } from '../../../lib/auth-provider';
 import { ProviderStatusState } from './ProviderStatusState';
-import { ProviderOnboardingWizard } from './onboarding/ProviderOnboardingWizard';
 import { ProviderActivationScreen } from '../../features/provider-onboarding-v2/components/ProviderActivationScreen';
 import {
   ProviderNotificationsBellButton,
@@ -72,6 +71,13 @@ import {
 
 // Route-level code splitting. Jobs pulls leaflet and wallet pulls recharts;
 // neither belongs in the chunk a provider downloads to look at their profile.
+// The V1 rollback remains available, but its forms and country/city catalog
+// should load only when an applying provider opens that onboarding surface.
+const ProviderOnboardingWizard = lazy(() =>
+  import('./onboarding/ProviderOnboardingWizard').then((m) => ({
+    default: m.ProviderOnboardingWizard,
+  })),
+);
 const LiveJobsScreen = lazy(() =>
   import('./screens/LiveJobsScreen').then((m) => ({ default: m.LiveJobsScreen })),
 );
@@ -599,12 +605,16 @@ function ProviderAppRoutes({ checksWorkspaceAccess }: { checksWorkspaceAccess: b
             onboardingV2 ? (
               <Navigate to="/provider/onboarding" replace />
             ) : (
-              <ProviderOnboardingWizard />
+              <Suspense fallback={<ShellSpinner testId="provider-onboarding-loading" />}>
+                <ProviderOnboardingWizard />
+              </Suspense>
             )
           ) : hasMarketplace || allowed.includes('VIEW_EARNINGS') ? (
             workspace('/provider/profile', <ProviderProfileScreen />)
           ) : mayOnboard && !onboardingV2 ? (
-            <ProviderOnboardingWizard />
+            <Suspense fallback={<ShellSpinner testId="provider-onboarding-loading" />}>
+              <ProviderOnboardingWizard />
+            </Suspense>
           ) : (
             <Navigate to="/provider/status" replace />
           )
