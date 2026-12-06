@@ -1,6 +1,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
 
 import { verifyCanonicalCell } from './phase5-image-verify';
 import { PHASE5_STATES, PHASE5_VIEWPORTS, type Phase5State } from './phase5-visual-states';
@@ -823,9 +824,10 @@ export function persistenceEvidence(
   if (!db) problems.push('no independent database values');
 
   // The observations have to match what was saved, or the test disproved
-  // persistence rather than proving it.
+  // persistence rather than proving it. Independent object reads can record
+  // keys in a different order; values, types and array order must still match.
   const same = (a: Record<string, unknown> | undefined, b: Record<string, unknown> | undefined) =>
-    a && b && JSON.stringify(a) === JSON.stringify(b);
+    a && b && isDeepStrictEqual(a, b);
   if (after && reload && !same(after, reload))
     problems.push('reload disagrees with what was saved');
   if (after && fresh && !same(after, fresh)) problems.push('fresh sign-in disagrees');
