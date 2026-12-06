@@ -127,8 +127,16 @@ export function ReviewIdentity({
           requirement.serviceCategoryId === document.serviceCategoryId,
       ),
   );
+  const requiresDocumentInspection = requiredDocuments.length > 0;
+  // Only the server can authorize an approval under a pinned policy with no
+  // document requirements. Missing evidence for a required slot still fails
+  // the coverage check below.
+  const documentsNotRequired =
+    !!kase &&
+    !kase.requirements.length &&
+    !currentDocuments.length &&
+    kase.availableActions.includes('approve');
   const requiredReady =
-    requiredDocuments.length > 0 &&
     requiredDocuments.every(
       (document) =>
         document.scanState === 'CLEAN' &&
@@ -309,7 +317,7 @@ export function ReviewIdentity({
       error === 409
     )
       return;
-    if (chosen.action === 'approve' && !inspectionConfirmed) return;
+    if (chosen.action === 'approve' && requiresDocumentInspection && !inspectionConfirmed) return;
     if (chosen.action !== 'assign' && !reason) {
       setInvalid(true);
       return;
@@ -346,7 +354,11 @@ export function ReviewIdentity({
       <div data-testid="review-identity-next-step" data-step={nextStep}>
         <ReviewBanner tone={nextStep === 'verified' ? 'success' : 'neutral'}>
           <strong>{guidance.title}</strong>
-          <p>{guidance[nextStep]}</p>
+          <p>
+            {nextStep === 'review' && documentsNotRequired
+              ? guidance.reviewWithoutDocuments
+              : guidance[nextStep]}
+          </p>
           {nextStep === 'verified' && (
             <p>{review.canWork ? guidance.verifiedWorkAllowed : guidance.verifiedWorkPending}</p>
           )}
@@ -414,7 +426,11 @@ export function ReviewIdentity({
                 {currentDocuments.map((document) => documentRow(document))}
               </ul>
             ) : (
-              <ReviewBanner tone="warning">{evidenceCopy.noCurrentDocuments}</ReviewBanner>
+              <ReviewBanner tone={documentsNotRequired ? 'neutral' : 'warning'}>
+                {documentsNotRequired
+                  ? guidance.noDocumentsRequired
+                  : evidenceCopy.noCurrentDocuments}
+              </ReviewBanner>
             )}
             {!!previousDocuments.length && (
               <details className="ar-evidence-history">
@@ -577,7 +593,7 @@ export function ReviewIdentity({
         openerRef={openerRef}
       >
         <ReviewMutationNotice lang={lang} paused={readOnly} stale={!!chosen && !selectionCurrent} />
-        {chosen?.action === 'approve' && (
+        {chosen?.action === 'approve' && requiresDocumentInspection && (
           <label className="ar-label">
             <input
               type="checkbox"
@@ -600,7 +616,10 @@ export function ReviewIdentity({
               }}
             >
               <option value="">{t.reasonRequired}</option>
-              {(REASONS[chosen?.action ?? 'assign'] ?? []).map((code) => (
+              {(chosen?.action === 'approve' && documentsNotRequired
+                ? ['OTHER']
+                : (REASONS[chosen?.action ?? 'assign'] ?? [])
+              ).map((code) => (
                 <option key={code} value={code}>
                   {verificationReasonLabel(code, lang)}
                 </option>
@@ -663,7 +682,7 @@ export function ReviewIdentity({
                 mutation.isPending ||
                 !selectionCurrent ||
                 error === 403 ||
-                (chosen?.action === 'approve' && !inspectionConfirmed)
+                (chosen?.action === 'approve' && requiresDocumentInspection && !inspectionConfirmed)
               }
               onClick={() => void confirm()}
             >

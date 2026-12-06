@@ -89,6 +89,8 @@ type GuidanceCopy = Record<IdentityReviewStep, string> & {
   title: string;
   decision: string;
   identityDecision: string;
+  reviewWithoutDocuments: string;
+  noDocumentsRequired: string;
   inspectBeforeApproval: string;
   confirmInspection: string;
   requestSubmission: string;
@@ -124,6 +126,9 @@ export const IDENTITY_REVIEW_GUIDANCE: Record<'en' | 'ar', GuidanceCopy> = {
     review:
       'Open and inspect the current required documents, then record the identity decision in this section. If a document needs correction, request it from the provider. Identity, the joining application and work access are reviewed separately; approving identity does not resubmit or reopen an accepted application.',
     identityDecision: 'Go to identity review actions',
+    reviewWithoutDocuments:
+      'Review the case and record the identity decision below. The submitted policy does not require identity documents for this case.',
+    noDocumentsRequired: 'No identity documents are required by the submitted case policy.',
     inspectBeforeApproval:
       'Open each current required document and check that it displays correctly before confirming identity verification. A download alone does not confirm that the document was inspected.',
     confirmInspection:
@@ -166,6 +171,9 @@ export const IDENTITY_REVIEW_GUIDANCE: Record<'en' | 'ar', GuidanceCopy> = {
     review:
       'افتح الوثائق الحالية المطلوبة وافحصها، ثم سجّل قرار توثيق الهوية في هذا القسم. إذا احتاجت وثيقة إلى تصحيح، اطلبه من المهني. تُراجع الهوية وطلب الانضمام وصلاحية العمل بشكل مستقل؛ اعتماد الهوية لا يعيد إرسال طلب انضمام مقبول أو يفتحه من جديد.',
     identityDecision: 'الانتقال إلى إجراءات مراجعة الهوية',
+    reviewWithoutDocuments:
+      'راجع الملف وسجّل قرار توثيق الهوية أدناه. لا تتطلب السياسة المثبتة عند الإرسال وثائق هوية لهذا الملف.',
+    noDocumentsRequired: 'لا تتطلب السياسة المثبتة عند إرسال هذا الملف وثائق هوية.',
     inspectBeforeApproval:
       'افتح كل وثيقة حالية مطلوبة وتأكد من عرضها بشكل صحيح قبل تأكيد توثيق الهوية. تنزيل الملف وحده لا يؤكد فحص الوثيقة.',
     confirmInspection: 'فحصت الوثائق الحالية المطلوبة وتأكدت من مطابقتها لهذا المهني ووضوحها.',
