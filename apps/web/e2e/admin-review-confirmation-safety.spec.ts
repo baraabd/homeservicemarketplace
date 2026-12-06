@@ -1,7 +1,12 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 import { openReviewTask } from './admin-review-tabs';
-import { expectNoHorizontalPageOverflow, seedLanguage, signedInAdmin } from './fixtures';
+import {
+  EMPTY_SUPPORT_SUMMARY,
+  expectNoHorizontalPageOverflow,
+  seedLanguage,
+  signedInAdmin,
+} from './fixtures';
 import {
   actionableReview,
   portfolioItem,
@@ -35,6 +40,7 @@ for (const [lang, width] of [
           body: JSON.stringify(body),
         });
       if (path.endsWith('/auth/me')) return json(signedInAdmin());
+      if (path === '/v1/admin/support/tickets/summary') return json(EMPTY_SUPPORT_SUMMARY);
       if (path === `${ROOT}/review`) return json(actionableReview());
       if (path === ROOT) return json({}, 403); // independent account controls unavailable
       if (path === PORTFOLIO_PATH) return json({ items: [portfolioItem] }, portfolioStatus);

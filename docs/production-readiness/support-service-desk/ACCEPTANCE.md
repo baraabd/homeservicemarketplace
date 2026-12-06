@@ -74,6 +74,15 @@ behavior, capacity denial, new assignment/audit data and absence of false
 resolution records. CI's new required subjob is registered in the existing
 environment inventory; neither the inventory validator nor its gates is relaxed.
 
+The first remote CI run identified a stale Admin browser fixture: the newly
+mounted support counter received a generic collection instead of the summary
+contract. The shared stub and two custom Admin review harnesses now return an
+explicit `AdminSupportSummaryResponse` fixture checked by TypeScript. The exact
+failed startup case then passed locally across all eight public/Admin,
+English/Arabic and desktop/mobile render/reload combinations; E2E TypeScript,
+lint and formatting also passed. Production error handling and browser
+assertions were not weakened. Required browser gates rerun on the corrected head.
+
 The final feature browser run used the rebuilt web bundle with explicit Claim/Resume
 and passed both journeys in 42.3 seconds. It reported no unexpected application
 HTTP failures, console errors or page errors. Screenshots of the customer,
