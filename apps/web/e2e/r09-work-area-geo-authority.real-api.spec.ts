@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import './marketplace-session-identity.cases';
 import { Client } from 'pg';
 import {
   expect,
