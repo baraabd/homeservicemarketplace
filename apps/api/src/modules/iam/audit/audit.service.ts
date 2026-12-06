@@ -108,6 +108,22 @@ const ALLOWED_METADATA_KEYS = new Set<string>([
   'reviewerUserId',
 ]);
 
+// Support accountability adds only durable identifiers and the server-owned
+// availability flag, scoped to the decisions that use them. Ticket subjects,
+// message/solution content, feedback comments and scores remain private in
+// their source records and are never copied into this stream.
+const SUPPORT_ASSIGNMENT_KEYS = new Set(['previousAssigneeUserId', 'assignedToUserId']);
+const EVENT_METADATA_KEYS: Partial<Record<AuditEventType, ReadonlySet<string>>> = {
+  ADMIN_SUPPORT_ASSIGNED: SUPPORT_ASSIGNMENT_KEYS,
+  ADMIN_SUPPORT_RELEASED: SUPPORT_ASSIGNMENT_KEYS,
+  ADMIN_SUPPORT_PENDING: SUPPORT_ASSIGNMENT_KEYS,
+  ADMIN_SUPPORT_RESUMED: SUPPORT_ASSIGNMENT_KEYS,
+  ADMIN_SUPPORT_CLOSED: new Set([...SUPPORT_ASSIGNMENT_KEYS, 'supportResolutionId']),
+  ADMIN_SUPPORT_REOPENED: SUPPORT_ASSIGNMENT_KEYS,
+  ADMIN_SUPPORT_AVAILABILITY_CHANGED: new Set(['available']),
+  SUPPORT_FEEDBACK_SUBMITTED: new Set(['supportResolutionId']),
+};
+
 export interface AuditInput {
   type: AuditEventType;
   userId?: string | null;
@@ -128,7 +144,7 @@ export class AuditService {
   // Success events may be written fire-and-forget — failure still surfaces
   // through the logger so it is never silent.
   async record(input: AuditInput, tx?: PrismaTx): Promise<void> {
-    const metadata = sanitizeMetadata(input.metadata ?? {});
+    const metadata = sanitizeMetadata(input.metadata ?? {}, input.type);
     try {
       await this.repo.write(
         {
@@ -156,10 +172,13 @@ export class AuditService {
   }
 }
 
-function sanitizeMetadata(input: Record<string, unknown>): Record<string, unknown> {
+function sanitizeMetadata(
+  input: Record<string, unknown>,
+  type: AuditEventType,
+): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(input)) {
-    if (!ALLOWED_METADATA_KEYS.has(k)) continue;
+    if (!ALLOWED_METADATA_KEYS.has(k) && !EVENT_METADATA_KEYS[type]?.has(k)) continue;
     if (v === null || typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean') {
       out[k] = v;
     }

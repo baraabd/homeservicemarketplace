@@ -192,6 +192,89 @@ describe('AuditService', () => {
     });
   });
 
+  it.each([
+    'ADMIN_SUPPORT_ASSIGNED',
+    'ADMIN_SUPPORT_RELEASED',
+    'ADMIN_SUPPORT_PENDING',
+    'ADMIN_SUPPORT_RESUMED',
+    'ADMIN_SUPPORT_CLOSED',
+    'ADMIN_SUPPORT_REOPENED',
+  ] as const)(
+    'retains the assignment transition for %s without content or ratings',
+    async (type) => {
+      const h = makeHarness();
+      await h.svc.record({
+        type,
+        metadata: {
+          supportTicketId: 'ticket-1',
+          previousAssigneeUserId: 'previous-operator',
+          assignedToUserId: null,
+          reason: 'Operator shift ended',
+          supportResolutionId: 'resolution-1',
+          subject: 'Private subject',
+          body: 'Private message',
+          resolutionSummary: 'Private solution',
+          comment: 'Private feedback',
+          score: 5,
+          available: true,
+        },
+      });
+      expect(h.repo.write.mock.calls[0]![0].metadata).toEqual({
+        supportTicketId: 'ticket-1',
+        previousAssigneeUserId: 'previous-operator',
+        assignedToUserId: null,
+        reason: 'Operator shift ended',
+        ...(type === 'ADMIN_SUPPORT_CLOSED' ? { supportResolutionId: 'resolution-1' } : {}),
+      });
+    },
+  );
+
+  it('links feedback to its immutable resolution without duplicating rating data', async () => {
+    const h = makeHarness();
+    await h.svc.record({
+      type: 'SUPPORT_FEEDBACK_SUBMITTED',
+      metadata: {
+        supportTicketId: 'ticket-1',
+        supportResolutionId: 'resolution-1',
+        comment: 'Private feedback',
+        score: 4,
+        assignedToUserId: 'not-applicable',
+      },
+    });
+    expect(h.repo.write.mock.calls[0]![0].metadata).toEqual({
+      supportTicketId: 'ticket-1',
+      supportResolutionId: 'resolution-1',
+    });
+  });
+
+  it('scopes availability metadata to availability decisions and still drops structured data', async () => {
+    const h = makeHarness();
+    await h.svc.record({
+      type: 'ADMIN_SUPPORT_AVAILABILITY_CHANGED',
+      metadata: {
+        available: true,
+        assignedToUserId: 'not-applicable',
+        presence: { extra: 'private' },
+      },
+    });
+    expect(h.repo.write.mock.calls[0]![0].metadata).toEqual({ available: true });
+    await h.svc.record({
+      type: 'LOGIN_SUCCESS',
+      metadata: {
+        available: true,
+        assignedToUserId: 'not-applicable',
+        previousAssigneeUserId: 'old',
+        supportResolutionId: 'not-applicable',
+      },
+    });
+    expect(h.repo.write.mock.calls[1]![0].metadata).toEqual({});
+    await h.svc.record({
+      type: 'ADMIN_SUPPORT_RELEASED',
+      metadata: { previousAssigneeUserId: { nested: 'private' } },
+    });
+    expect(h.repo.write.mock.calls[2]![0].metadata).toEqual({});
+  });
+
   it('propagates repository errors — audit is not best-effort for critical events', async () => {
     const h = makeHarness();
     h.repo.write.mockRejectedValueOnce(new Error('db-down'));
