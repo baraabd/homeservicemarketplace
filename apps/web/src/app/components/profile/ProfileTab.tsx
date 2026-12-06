@@ -16,7 +16,6 @@ import {
 } from 'lucide-react';
 import { EditProfilePage } from './EditProfilePage';
 import { SavedAddressesPage } from './SavedAddressesPage';
-import { HelpSupportPage } from './HelpSupportPage';
 import { AsyncBoundary } from '../../AsyncBoundary';
 import { CompletedPostsPage } from './CompletedPostsPage';
 import { useLang } from '../../i18n/LanguageContext';
@@ -25,6 +24,9 @@ import { useAuthIdentity } from '../../../lib/use-auth-identity';
 
 const SettingsPage = lazy(() =>
   import('./SettingsPage').then((module) => ({ default: module.SettingsPage })),
+);
+const HelpSupportPage = lazy(() =>
+  import('./HelpSupportPage').then((module) => ({ default: module.HelpSupportPage })),
 );
 
 // ─── Notification types ───────────────────────────────────────────────────────
@@ -482,7 +484,9 @@ export function ProfileTab({
           />
         )}
         {view === 'helpSupport' && (
-          <HelpSupportPage key="help" experience="seeker" onBack={() => setView(null)} />
+          <AsyncBoundary key="help">
+            <HelpSupportPage experience="seeker" onBack={() => setView(null)} />
+          </AsyncBoundary>
         )}
         {view === 'settings' && (
           <AsyncBoundary key="settings">

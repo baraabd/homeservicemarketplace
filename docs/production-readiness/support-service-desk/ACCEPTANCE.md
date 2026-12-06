@@ -83,6 +83,14 @@ English/Arabic and desktop/mobile render/reload combinations; E2E TypeScript,
 lint and formatting also passed. Production error handling and browser
 assertions were not weakened. Required browser gates rerun on the corrected head.
 
+R27 also caught the full support UI entering the initial seeker-home graph via
+the profile's eager import. `HelpSupportPage` now loads only when selected, using
+the same lazy import and `AsyncBoundary` pattern as Settings. The unchanged
+production bundle measurement reduced seeker-home's Brotli increment from
+**64.9 KiB to 56.5 KiB**, below its existing **60 KiB** ceiling; all ten bundle
+checks passed without changing a budget. The focused profile/support/navigation
+tests passed **34/34**, together with full web TypeScript, lint and formatting.
+
 The final feature browser run used the rebuilt web bundle with explicit Claim/Resume
 and passed both journeys in 42.3 seconds. It reported no unexpected application
 HTTP failures, console errors or page errors. Screenshots of the customer,
