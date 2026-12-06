@@ -1,4 +1,6 @@
 import { Injectable } from '@nestjs/common';
+import { APPROVED_CURRENCY_SCALES } from '@homeservicemarketplace/contracts';
+import { providerCountry, requestCurrency } from '../../../shared/geo/market-pricing';
 import type {
   ProviderAvailableRequestDetail,
   ProviderAvailableRequestListResponse,
@@ -215,6 +217,8 @@ function toSummary(
 
   return {
     id: row.id,
+    currency: requestCurrency(row.currency),
+    amountScale: APPROVED_CURRENCY_SCALES[requestCurrency(row.currency)],
     category: row.category
       ? {
           id: row.category.id,
@@ -290,6 +294,8 @@ export function toServiceArea(
     serviceAreaRadiusKm: number | null;
     serviceAreaCity: string | null;
     serviceAreaCityKey?: string | null;
+    serviceAreaCountryCode?: string | null;
+    serviceAreaCountry?: string | null;
   },
   near: string | null,
 ): ServiceArea {
@@ -301,6 +307,7 @@ export function toServiceArea(
 
   return {
     lat: profile.serviceAreaLat,
+    countryCode: providerCountry(profile),
     lng: profile.serviceAreaLng,
     radiusKm: profile.serviceAreaRadiusKm,
     cityKey,
@@ -311,5 +318,5 @@ export function toServiceArea(
  *  requests". A false here must produce an EMPTY feed, never an unfiltered
  *  one — see the strict-mode comment at the call site. */
 export function constrainsAnything(area: ServiceArea): boolean {
-  return usesRadiusMatching(area) || area.cityKey != null;
+  return !!area.countryCode && (usesRadiusMatching(area) || area.cityKey != null);
 }

@@ -189,8 +189,10 @@ d('Phase 3 — submission-stamping semantic audit (real Postgres)', () => {
     await step('PROVIDER_TYPE', { providerType: 'INDIVIDUAL' });
     await step('IDENTITY', { displayName: 'Test Provider', phoneNumber: '+963900000010' });
     await step('LOCATION', {
-      serviceAreaCity: 'StampCity',
-      serviceAreaCountry: 'SY',
+      serviceAreaCity: 'Aleppo',
+      serviceAreaCityId: 'geonames-170063',
+      serviceAreaCountryCode: 'SY',
+      serviceAreaCountry: 'Syria',
       serviceAreaRadiusKm: 12,
     });
     await step('SPECIALTIES', { specialtyLeafIds: [LEAF], primarySpecialtyId: LEAF });

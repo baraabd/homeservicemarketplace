@@ -31,6 +31,8 @@ export interface Coordinates {
 
 /** A provider's matching configuration, as far as geography is concerned. */
 export interface ServiceArea {
+  /** Explicit approved country; absent/unknown never grants matching access. */
+  countryCode?: string | null;
   lat: number | null;
   lng: number | null;
   radiusKm: number | null;
@@ -40,6 +42,7 @@ export interface ServiceArea {
 
 /** A request's location, as far as geography is concerned. */
 export interface RequestLocation {
+  countryCode?: string | null;
   lat: number | null;
   lng: number | null;
   cityKey: string | null;
@@ -255,6 +258,8 @@ export function boundingBox(centre: Coordinates, radiusKm: number): BoundingBox 
  *  behaviour table in ADR 0003. Both must agree; `service-area.spec.ts`
  *  asserts they do against the same fixtures. */
 export function matchServiceArea(area: ServiceArea, location: RequestLocation): ServiceAreaMatch {
+  if (!area.countryCode || !location.countryCode || area.countryCode !== location.countryCode)
+    return { matches: false, strategy: 'unmatchable', distanceKm: null };
   const exactKm = exactDistanceKm(
     { lat: area.lat, lng: area.lng },
     { lat: location.lat, lng: location.lng },

@@ -1,3 +1,4 @@
+import { WORK_AREA_MARKETS_FIXTURE } from '../../../test-support/work-area-fixtures';
 import { WORKING_CAPABILITIES } from '../../../test-support/provider-capability-fixtures';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -152,6 +153,12 @@ let qc: QueryClient;
 const ORIGINAL_FETCH = globalThis.fetch;
 beforeEach(() => {
   mock = new MockAdapter(api);
+  mock.onGet('/v1/me/provider/onboarding/markets').reply(200, {
+    markets: WORK_AREA_MARKETS_FIXTURE,
+    selectedCountryCode: 'SA',
+    locationSuggestionAvailable: false,
+  });
+  mock.onGet('/v1/money/access').reply(200, { canReadSelf: true, canPurchaseSelf: false });
   mock.onGet('/v1/me/provider/capabilities').reply(200, WORKING_CAPABILITIES);
   mock.onGet('/v1/me/provider/work-area-change').reply(200, {
     current: {
@@ -164,6 +171,7 @@ beforeEach(() => {
       timezone: 'Asia/Riyadh',
     },
     revision: 0,
+    currentValidation: 'VERIFIED',
     canRequestChange: true,
     pending: null,
     latest: null,
@@ -220,6 +228,9 @@ const MOCK_PROFILE = {
   status: 'ACTIVE' as const,
   serviceAreaCity: 'Riyadh',
   serviceAreaCountry: 'Saudi Arabia',
+  serviceAreaCountryCode: 'SA',
+  serviceAreaValidation: 'VERIFIED',
+  pricing: { status: 'AVAILABLE', countryCode: 'SA', currency: 'SAR', amountScale: 2 },
   serviceAreaLat: 24.7136,
   serviceAreaLng: 46.6753,
   serviceAreaRadiusKm: 25,
@@ -602,6 +613,8 @@ describe('ProviderApp — Phase 5 profile actions', () => {
 
 const SAMPLE_AVAILABLE_REQUEST = {
   id: 'r1',
+  currency: 'SAR',
+  amountScale: 2,
   category: { id: 'c1', slug: 'plumbing', labelEn: 'Plumbing', labelAr: 'سباكة' },
   customServiceText: null,
   description: 'Pipe leak under kitchen sink',
@@ -619,6 +632,53 @@ const SAMPLE_AVAILABLE_REQUEST = {
 };
 
 describe('ProviderApp — Phase 6 Live Jobs map', () => {
+  it('refuses a legacy point outside the verified country and links to administrator review', async () => {
+    mock.onGet('/v1/auth/me').reply(200, MOCK_ME);
+    mock.onGet('/v1/me/provider/profile').reply(200, {
+      profile: {
+        ...MOCK_PROFILE,
+        serviceAreaCity: 'Aleppo',
+        serviceAreaCountryCode: 'SY',
+        serviceAreaCityCenter: { lat: 36.2, lng: 37.16 },
+        serviceAreaLat: 0,
+        serviceAreaLng: 0,
+      },
+    });
+    mock.onGet('/v1/provider/available-requests').reply(200, { items: [], nextCursor: null });
+    renderProvider();
+    await waitFor(() =>
+      expect(screen.getByTestId('provider-map-location-status')).toHaveTextContent('needs review'),
+    );
+    expect(screen.queryByTestId('leaflet-map')).toBeNull();
+    expect(screen.getByTestId('provider-map-work-area')).toHaveTextContent('Aleppo, Syria');
+    expect(screen.getByRole('link', { name: 'Review work area' })).toHaveAttribute(
+      'href',
+      '/provider/profile/work-area',
+    );
+  });
+
+  it('does not present a mismatched city/country as an approved map location', async () => {
+    mock.onGet('/v1/auth/me').reply(200, MOCK_ME);
+    mock.onGet('/v1/me/provider/profile').reply(200, {
+      profile: {
+        ...MOCK_PROFILE,
+        serviceAreaCity: 'Aleppo',
+        serviceAreaValidation: 'REVIEW_REQUIRED',
+        pricing: { status: 'UNAVAILABLE', reason: 'WORK_AREA_REVIEW_REQUIRED' },
+      },
+    });
+    mock.onGet('/v1/provider/available-requests').reply(200, { items: [], nextCursor: null });
+    renderProvider();
+    await screen.findByTestId('provider-map-location-status');
+    expect(screen.queryByTestId('leaflet-map')).toBeNull();
+    expect(screen.getByTestId('provider-map-work-area')).toHaveTextContent(
+      'Work area needs review',
+    );
+    expect(screen.getByTestId('provider-map-work-area')).not.toHaveTextContent(
+      'Aleppo, Saudi Arabia',
+    );
+  });
+
   it('mounts a Leaflet MapContainer + TileLayer on the default Live Jobs tab', async () => {
     mock.onGet('/v1/auth/me').reply(200, MOCK_ME);
     mock.onGet('/v1/me/provider/profile').reply(200, { profile: MOCK_PROFILE });
@@ -686,7 +746,7 @@ describe('ProviderApp — Phase 6 Live Jobs map', () => {
     });
   });
 
-  it('keeps the saved city and requests accessible when its map lookup fails', async () => {
+  it('keeps requests accessible when verified city coordinates are unavailable', async () => {
     mock.onGet('/v1/auth/me').reply(200, MOCK_ME);
     mock.onGet('/v1/me/provider/profile').reply(200, {
       profile: {
@@ -711,7 +771,7 @@ describe('ProviderApp — Phase 6 Live Jobs map', () => {
     expect(await screen.findByText(/no jobs right now|لا توجد وظائف حالياً/i)).toBeInTheDocument();
   });
 
-  it('resolves a legacy city within its saved country instead of the device location', async () => {
+  it('uses the verified catalog city centre without an external or device lookup', async () => {
     const lookup = vi.fn<typeof fetch>(
       async () =>
         new Response('[{"lat":"57.7089","lon":"11.9746"}]', {
@@ -725,6 +785,7 @@ describe('ProviderApp — Phase 6 Live Jobs map', () => {
       profile: {
         ...MOCK_PROFILE,
         serviceAreaCity: 'Gothenburg',
+        serviceAreaCityCenter: { lat: 57.7089, lng: 11.9746 },
         serviceAreaCountry: 'Sweden',
         serviceAreaCountryCode: 'SE',
         serviceAreaLat: null,
@@ -741,9 +802,7 @@ describe('ProviderApp — Phase 6 Live Jobs map', () => {
         JSON.stringify([57.7089, 11.9746]),
       ),
     );
-    const lookupUrl = new URL(String(lookup.mock.calls[0]?.[0]));
-    expect(lookupUrl.searchParams.get('q')).toBe('Gothenburg, Sweden');
-    expect(lookupUrl.searchParams.get('countrycodes')).toBe('se');
+    expect(lookup).not.toHaveBeenCalled();
     expect(screen.getByTestId('provider-map-work-area')).toHaveTextContent('Gothenburg');
   });
 
@@ -958,6 +1017,68 @@ describe('ProviderApp — Phase 6 Job Detail overlay', () => {
       nextCursor: null,
     });
   }
+
+  it.each(['SYP', 'SAR'])(
+    'quotes a Syrian request in its recorded %s currency independently of provider defaults',
+    async (currency) => {
+      mockBaseFlow();
+      mock.onGet('/v1/me/provider/profile').reply(200, {
+        profile: {
+          ...MOCK_PROFILE,
+          serviceAreaCity: 'Aleppo',
+          serviceAreaCountryCode: 'SY',
+          serviceAreaLat: 36.2,
+          serviceAreaLng: 37.16,
+          pricing: { status: 'AVAILABLE', countryCode: 'SY', currency: 'SYP', amountScale: 2 },
+        },
+      });
+      mock.onGet('/v1/provider/available-requests').reply(200, {
+        items: [{ ...SAMPLE_AVAILABLE_REQUEST, currency, amountScale: 2 }],
+        nextCursor: null,
+      });
+      mock.onPost('/v1/provider/bids').reply(201, { bid: { id: 'submitted-bid' } });
+      renderProvider();
+      fireEvent.click(await screen.findByTestId('pull-up-control'));
+      fireEvent.click(await screen.findByTestId('job-card-r1'));
+      fireEvent.click(await screen.findByTestId('job-detail-place-bid'));
+      const price = await screen.findByRole('textbox', {
+        name: `Your total price for the job (${currency})`,
+      });
+      fireEvent.change(price, { target: { value: '150.50' } });
+      fireEvent.click(screen.getByRole('button', { name: '30 min', exact: true }));
+      fireEvent.click(screen.getByRole('button', { name: 'Send Offer', exact: true }));
+      await waitFor(() =>
+        expect(
+          mock.history.post.filter((request) => request.url === '/v1/provider/bids'),
+        ).toHaveLength(1),
+      );
+      const sent = mock.history.post.find((request) => request.url === '/v1/provider/bids');
+      expect(JSON.parse(sent!.data)).toMatchObject({
+        amountDecimal: '150.50',
+        currency,
+        pricingType: 'FIXED',
+      });
+    },
+  );
+
+  it('does not silently price a request from an older API in SAR when quote metadata is absent', async () => {
+    mockBaseFlow();
+    mock.onGet('/v1/provider/available-requests').reply(200, {
+      items: [{ ...SAMPLE_AVAILABLE_REQUEST, currency: undefined, amountScale: undefined }],
+      nextCursor: null,
+    });
+    renderProvider();
+    fireEvent.click(await screen.findByTestId('pull-up-control'));
+    fireEvent.click(await screen.findByTestId('job-card-r1'));
+    fireEvent.click(await screen.findByTestId('job-detail-place-bid'));
+    expect(
+      await screen.findByText(/Quote currency is unavailable for this request/),
+    ).toHaveAttribute('role', 'alert');
+    expect(screen.getByRole('button', { name: 'Send Offer', exact: true })).toBeDisabled();
+    expect(mock.history.post.filter((request) => request.url === '/v1/provider/bids')).toHaveLength(
+      0,
+    );
+  });
 
   it('clicking a bottom-sheet card opens the JobDetailOverlay with the request copy', async () => {
     mockBaseFlow();

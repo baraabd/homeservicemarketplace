@@ -6,6 +6,7 @@ import MockAdapter from 'axios-mock-adapter';
 import type { ProviderOnboardingDraftView } from '@homeservicemarketplace/contracts';
 
 import { api } from '../../../../lib/api';
+import { mockWorkAreaCities } from '../../../../test-support/work-area-fixtures';
 import {
   reverseGeocodeViaNominatim,
   type ReverseGeocodeResult,
@@ -125,6 +126,7 @@ beforeEach(() => {
     defaultOptions: { queries: { retry: false, staleTime: Infinity, gcTime: Infinity } },
   });
   mock = new MockAdapter(api);
+  mockWorkAreaCities(mock);
   mock.onGet(DRAFT_URL).reply(() => [200, stored]);
   mock.onGet('/v1/me/provider/onboarding/markets').reply(() => [
     200,
@@ -183,6 +185,15 @@ async function mount() {
     </QueryClientProvider>,
   );
   await screen.findByTestId('location-map-fixture');
+  if (stored.editable && stored.data.serviceAreaCountryCode) {
+    await waitFor(() => expect(screen.getByTestId('service-area-city')).toBeEnabled());
+    await waitFor(() => {
+      expect(
+        !(screen.getByTestId('service-area-locate') as HTMLButtonElement).disabled ||
+          getCurrentPosition.mock.calls.length > 0,
+      ).toBe(true);
+    });
+  }
   return result;
 }
 
@@ -252,7 +263,7 @@ describe('explicit GPS and manual location use the same persisted draft', () => 
     });
     await mount();
     await waitFor(() => expect(query).toHaveBeenCalledTimes(1));
-    fireEvent.change(screen.getByTestId('service-area-city'), { target: { value: 'Hama' } });
+    fireEvent.change(screen.getByTestId('service-area-city'), { target: { value: 'sy-hama' } });
     await act(async () => permission.resolve({ state: 'granted' }));
     expect(getCurrentPosition).not.toHaveBeenCalled();
     await flush();
@@ -292,7 +303,7 @@ describe('explicit GPS and manual location use the same persisted draft', () => 
 
   it('never requests GPS or city lookup merely by mounting or typing', async () => {
     await mount();
-    fireEvent.change(screen.getByTestId('service-area-city'), { target: { value: 'Hama' } });
+    fireEvent.change(screen.getByTestId('service-area-city'), { target: { value: 'sy-hama' } });
     await flush();
     expect(getCurrentPosition).not.toHaveBeenCalled();
     expect(geocode).not.toHaveBeenCalled();
@@ -304,12 +315,12 @@ describe('explicit GPS and manual location use the same persisted draft', () => 
     Object.defineProperty(navigator, 'permissions', { configurable: true, value: { query } });
     const first = await mount();
     expect(await screen.findByTestId('market-select')).toHaveValue('SY');
-    expect(screen.getByTestId('service-area-city')).toHaveValue('Aleppo');
+    expect(screen.getByTestId('service-area-city')).toHaveValue('sy-aleppo');
     expect(query).not.toHaveBeenCalled();
     expect(getCurrentPosition).not.toHaveBeenCalled();
     first.unmount();
     await mount();
-    expect(screen.getByTestId('service-area-city')).toHaveValue('Aleppo');
+    expect(screen.getByTestId('service-area-city')).toHaveValue('sy-aleppo');
     expect(getCurrentPosition).not.toHaveBeenCalled();
     expect(mock.history.patch).toHaveLength(0);
   });
@@ -379,7 +390,7 @@ describe('explicit GPS and manual location use the same persisted draft', () => 
     expect(screen.getByTestId('service-area-location-feedback')).toHaveTextContent(
       EN.locationSelected,
     );
-    expect(screen.getByTestId('service-area-city')).toHaveValue('Damascus');
+    expect(screen.getByTestId('service-area-city')).toHaveValue('sy-damascus');
     expect(stored.data).toMatchObject({
       serviceAreaCity: 'Damascus',
       serviceAreaLat: 33.51,
@@ -388,7 +399,13 @@ describe('explicit GPS and manual location use the same persisted draft', () => 
       serviceAreaRadiusKm: 15,
     });
     expect(sent()).toEqual([
-      { version: 5, serviceAreaLat: 33.51, serviceAreaLng: 36.29, serviceAreaCity: 'Damascus' },
+      {
+        version: 5,
+        serviceAreaLat: 33.51,
+        serviceAreaLng: 36.29,
+        serviceAreaCity: 'Damascus',
+        serviceAreaCityId: 'sy-damascus',
+      },
     ]);
     expect(screen.getByTestId('location-map-fixture')).toHaveAttribute('data-radius', '15');
   });
@@ -403,7 +420,7 @@ describe('explicit GPS and manual location use the same persisted draft', () => 
       EN.permissionDenied,
     );
     expect(screen.getByTestId('service-area-locate')).toBeEnabled();
-    fireEvent.change(screen.getByTestId('service-area-city'), { target: { value: 'Hama' } });
+    fireEvent.change(screen.getByTestId('service-area-city'), { target: { value: 'sy-hama' } });
     fireEvent.click(screen.getByRole('button', { name: 'Select test map point' }));
     await flush();
     expect(geocode).not.toHaveBeenCalled();
@@ -438,20 +455,28 @@ describe('explicit GPS and manual location use the same persisted draft', () => 
     });
   });
 
-  it('clears the actual city with null and preserves country, radius and the selected point', async () => {
+  it('clears the city and its old point while preserving the explicit country and radius', async () => {
     stored.data.serviceAreaLat = 36.2;
     stored.data.serviceAreaLng = 37.16;
     await mount();
-    fireEvent.change(screen.getByTestId('service-area-city'), { target: { value: '  ' } });
+    fireEvent.change(screen.getByTestId('service-area-city'), { target: { value: '' } });
     fireEvent.blur(screen.getByTestId('service-area-city'));
     await flush();
-    expect(sent()).toEqual([{ version: 5, serviceAreaCity: null }]);
+    expect(sent()).toEqual([
+      {
+        version: 5,
+        serviceAreaCity: null,
+        serviceAreaCityId: null,
+        serviceAreaLat: null,
+        serviceAreaLng: null,
+      },
+    ]);
     expect(stored.data).toMatchObject({
       serviceAreaCity: null,
       serviceAreaCountryCode: 'SY',
       serviceAreaRadiusKm: 15,
-      serviceAreaLat: 36.2,
-      serviceAreaLng: 37.16,
+      serviceAreaLat: null,
+      serviceAreaLng: null,
     });
   });
 
@@ -463,7 +488,7 @@ describe('explicit GPS and manual location use the same persisted draft', () => 
     first.unmount();
     client.clear();
     await mount();
-    expect(screen.getByTestId('service-area-city')).toHaveValue('Damascus');
+    expect(screen.getByTestId('service-area-city')).toHaveValue('sy-damascus');
     expect(screen.getByTestId('map-point')).toHaveTextContent('33.51,36.29');
     expect(getCurrentPosition).toHaveBeenCalledTimes(1);
   });
@@ -485,7 +510,7 @@ describe('late GPS or geocoder results cannot overwrite newer choices', () => {
     await mount();
     locate();
     expect(screen.getByTestId('location-pending')).toHaveTextContent('true');
-    fireEvent.change(screen.getByTestId('service-area-city'), { target: { value: 'Hama' } });
+    fireEvent.change(screen.getByTestId('service-area-city'), { target: { value: 'sy-hama' } });
     // No success/error callback arrives from the browser. The manual choice
     // itself must settle the tracked operation so Save and continue can leave.
     await flush();
@@ -515,7 +540,7 @@ describe('late GPS or geocoder results cannot overwrite newer choices', () => {
   it('ignores a late GPS fix after the provider types a city', async () => {
     await mount();
     locate();
-    fireEvent.change(screen.getByTestId('service-area-city'), { target: { value: 'Hama' } });
+    fireEvent.change(screen.getByTestId('service-area-city'), { target: { value: 'sy-hama' } });
     await position();
     await flush();
     expect(geocode).not.toHaveBeenCalled();
@@ -536,7 +561,7 @@ describe('late GPS or geocoder results cannot overwrite newer choices', () => {
       await position();
       const signal = geocode.mock.calls[0]![3]!;
       if (choice === 'city') {
-        fireEvent.change(screen.getByTestId('service-area-city'), { target: { value: 'Hama' } });
+        fireEvent.change(screen.getByTestId('service-area-city'), { target: { value: 'sy-hama' } });
       } else {
         fireEvent.click(screen.getByRole('button', { name: 'Select test map point' }));
       }
@@ -544,7 +569,8 @@ describe('late GPS or geocoder results cannot overwrite newer choices', () => {
       await act(async () => lookup.resolve(geocodeResult('Old GPS city')));
       await flush();
       expect(stored.data.serviceAreaCity).toBe(choice === 'city' ? 'Hama' : 'Aleppo');
-      expect(stored.data.serviceAreaLat).toBe(choice === 'city' ? 33.51 : 35.15);
+      expect(stored.data.serviceAreaLat).toBe(choice === 'city' ? null : 35.15);
+      if (choice === 'city') expect(stored.data.serviceAreaLng).toBeNull();
       expect(screen.getByTestId('service-area-city')).not.toHaveValue('Old GPS city');
     },
   );

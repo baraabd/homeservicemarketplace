@@ -93,7 +93,9 @@ d('V1 legacy onboarding — pending specialty over real HTTP (real Postgres)', (
         headline: 'Certified electrician serving Damascus',
         bio: 'Eleven years of residential and light commercial electrical work, including rewiring and fault finding.',
         phoneNumber: '+963900000888',
-        serviceAreaCity: 'V1TestCity',
+        // A legacy row still resolves by its explicit country and catalog city;
+        // no modern city identifier is required for this V1 submission fixture.
+        serviceAreaCity: 'Damascus',
         serviceAreaCountry: 'SY',
         serviceAreaRadiusKm: 18,
         status: 'DRAFT',

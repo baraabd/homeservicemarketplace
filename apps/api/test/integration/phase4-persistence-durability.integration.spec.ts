@@ -612,8 +612,10 @@ d('Phase 4 — onboarding persistence is durable across sessions (real Postgres 
       await step('PROVIDER_TYPE', { providerType: 'INDIVIDUAL' });
       await step('IDENTITY', { displayName: 'Sub Mitter', phoneNumber: '+963900000444' });
       await step('LOCATION', {
-        serviceAreaCity: 'DurableCity',
-        serviceAreaCountry: 'SY',
+        serviceAreaCity: 'Aleppo',
+        serviceAreaCityId: 'geonames-170063',
+        serviceAreaCountryCode: 'SY',
+        serviceAreaCountry: 'Syria',
         serviceAreaRadiusKm: 15,
       });
       await step('SPECIALTIES', { specialtyLeafIds: [CAT_LEAF], primarySpecialtyId: CAT_LEAF });

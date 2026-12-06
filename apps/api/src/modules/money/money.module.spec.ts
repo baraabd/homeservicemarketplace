@@ -11,6 +11,7 @@ import { StripeSessionController } from './runtime/stripe-session.controller';
 import { MODULE_METADATA } from '@nestjs/common/constants';
 
 import { MoneyController, MoneyReviewController } from './api/money.controller';
+import { MoneyAccessController } from './api/money-access.controller';
 import { MoneyCommandService } from './application/money-command.service';
 import { MoneyQueryService } from './application/money-query.service';
 import { LedgerService } from './ledger/ledger.service';
@@ -74,6 +75,7 @@ describe('R24/R31 MoneyModule composition and unavailable external defaults', ()
     expect(providers).not.toContain(SubscriptionActivationService);
     expect(providers).toEqual(expect.arrayContaining([MoneyCommandService, MoneyQueryService]));
     expect(Reflect.getMetadata(MODULE_METADATA.CONTROLLERS, MoneyModule)).toEqual([
+      MoneyAccessController,
       StripeSessionController,
       MoneyController,
       MoneyReviewController,

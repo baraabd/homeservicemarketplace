@@ -23,6 +23,7 @@ import {
 } from '../../../shared/geo/service-area.sql';
 
 import { PrismaService } from '../../prisma/prisma.service';
+import { requestCountry } from '../../../shared/geo/market-pricing';
 
 // Sprint 7.4 — privacy-safe seeker projection eager-loaded for the
 // provider available-requests feed. ONLY first + last name are
@@ -46,6 +47,8 @@ export interface CreateServiceRequestInput {
   scheduledAt: Date | null;
   addressId: string | null;
   addressSnapshot: Prisma.InputJsonValue;
+  currency?: string;
+  countryCode?: string;
 }
 
 export interface UpdateServiceRequestInput {
@@ -295,10 +298,15 @@ export class ServiceRequestRepository {
         },
       }) as Promise<ServiceRequestForProvider[]>;
 
-    // City matching is exact in SQL: one query, one look-ahead row.
+    // Modern city rows are exact in SQL: retain one query and one look-ahead
+    // row. Legacy country labels still need the same normalized country check
+    // as detail and bids. If any candidate is refused, continue the bounded
+    // scan below rather than returning an incorrectly short terminal page.
+    let firstBatch: ServiceRequestForProvider[] | undefined;
     if (!usesRadiusMatching(args.serviceArea)) {
-      const rows = await fetchBatch(args.take + 1, args.cursor);
-      return pageOf(rows, args.take);
+      firstBatch = await fetchBatch(args.take + 1, args.cursor);
+      const rows = filterByExactRadius(args.serviceArea, firstBatch, toRequestPoint);
+      if (rows.length === firstBatch.length) return pageOf(rows, args.take);
     }
 
     // K05 — radius matching. The SQL selects the bounding box, a superset of
@@ -319,7 +327,8 @@ export class ServiceRequestRepository {
     const matched: ServiceRequestForProvider[] = [];
     let scanCursor = args.cursor;
     for (let round = 0; round < maxRounds; round += 1) {
-      const batch = await fetchBatch(batchSize, scanCursor);
+      const reusedFirstBatch = round === 0 && firstBatch !== undefined;
+      const batch = reusedFirstBatch ? firstBatch! : await fetchBatch(batchSize, scanCursor);
       for (const row of batch) {
         scanCursor = row.id;
         if (filterByExactRadius(args.serviceArea, [row], toRequestPoint).length === 1) {
@@ -328,7 +337,8 @@ export class ServiceRequestRepository {
         }
       }
       // A short batch means the candidates are exhausted: the end is real.
-      if (batch.length < batchSize) return { rows: matched, nextCursor: null };
+      const queriedTake = reusedFirstBatch ? args.take + 1 : batchSize;
+      if (batch.length < queriedTake) return { rows: matched, nextCursor: null };
     }
     // Budget spent with the page not full. More candidates may exist.
     return { rows: matched, nextCursor: scanCursor ?? null };
@@ -497,6 +507,8 @@ export class ServiceRequestRepository {
         categoryId: input.categoryId,
         customServiceText: input.customServiceText,
         description: input.description,
+        currency: input.currency,
+        countryCode: input.countryCode,
         idempotencyKey: input.idempotencyKey ?? null,
         // Empty array when the seeker attached nothing — same shape
         // the column's default produces, but explicit so a future
@@ -574,11 +586,17 @@ export class ServiceRequestRepository {
 // One place that knows the promoted columns are called locationLat/locationLng,
 // so shared/geo stays free of persistence naming and the two exact-radius call
 // sites (list and detail) cannot project differently.
-function toRequestPoint(row: { locationLat: number | null; locationLng: number | null }): {
+function toRequestPoint(row: {
+  locationLat: number | null;
+  locationLng: number | null;
+  countryCode: string | null;
+  addressSnapshot: Prisma.JsonValue;
+}): {
   lat: number | null;
   lng: number | null;
+  countryCode: string | null;
 } {
-  return { lat: row.locationLat, lng: row.locationLng };
+  return { lat: row.locationLat, lng: row.locationLng, countryCode: requestCountry(row) };
 }
 
 /** Snapshot JSON → the three promoted, indexable columns.

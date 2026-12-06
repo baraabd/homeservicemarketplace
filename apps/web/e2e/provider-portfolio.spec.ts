@@ -1,3 +1,4 @@
+import { verifiedWorkArea, WORK_AREA_CITIES } from './work-area-city-fixtures';
 import { expect, test, type Page } from '@playwright/test';
 
 import { WORKING_CAPABILITIES } from '../src/test-support/provider-capability-fixtures';
@@ -54,7 +55,7 @@ const PROFILE = {
     topPro: false,
     availability: 'OFFLINE',
     status: 'ACTIVE',
-    serviceAreaCity: 'Aleppo',
+    ...verifiedWorkArea(WORK_AREA_CITIES.Aleppo),
     serviceAreaCountry: 'SY',
     serviceAreaLat: null,
     serviceAreaLng: null,

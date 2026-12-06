@@ -81,6 +81,8 @@ function makeAddress(overrides: Partial<Address> = {}): Address {
 function makeRequest(overrides: Partial<ServiceRequest> = {}): ServiceRequestWithCategory {
   const baseDate = new Date('2026-04-28T00:00:00.000Z');
   return {
+    currency: null,
+    countryCode: null,
     id: 'req-1',
     seekerUserId: 'user-1',
     categoryId: 'cat-1',

@@ -1,86 +1,18 @@
 import { expect, test, type Page } from '@playwright/test';
-import { WORKING_CAPABILITIES } from '../src/test-support/provider-capability-fixtures';
-import { expectNoHorizontalPageOverflow, seedLanguage } from './fixtures';
-import { assertFontsReady, serveVendoredAssets } from './prototype-assets';
+import { expectNoHorizontalPageOverflow } from './fixtures';
+import { assertFontsReady } from './prototype-assets';
+import { installProviderMarketWorkspace } from './provider-market-fixtures';
 
-const APPROVED_PROFILE = {
-  id: 'provider-area-map',
-  displayName: 'Test Provider',
-  initials: 'TP',
-  avatarUrl: null,
-  bio: null,
-  headline: null,
-  phoneNumber: null,
-  ratingAvg: 0,
-  reviewCount: 0,
-  completedJobs: 0,
-  verified: true,
-  topPro: false,
-  availability: 'OFFLINE',
-  status: 'ACTIVE',
-  serviceAreaCountryCode: 'SA',
-  serviceAreaCountry: 'Saudi Arabia',
-  serviceAreaCity: 'Jeddah',
-  serviceAreaLat: 21.5433,
-  serviceAreaLng: 39.1728,
-  serviceAreaRadiusKm: 25,
-  serviceAreaRevision: 3,
-  serviceCategories: [],
-  createdAt: '2026-12-01T10:00:00.000Z',
-  updatedAt: '2026-12-06T10:00:00.000Z',
-};
+const areaName = (lang: 'en' | 'ar') =>
+  lang === 'ar' ? 'Jeddah, المملكة العربية السعودية' : 'Jeddah, Saudi Arabia';
 
 async function openSavedWorkArea(page: Page, lang: 'en' | 'ar') {
-  await seedLanguage(page, lang);
-  const { missing } = await serveVendoredAssets(page);
-  // Geometry uses the real Leaflet/CSS layout. Tile imagery and API responses
-  // are fixtures; database persistence/approval is verified in API integration.
-  await page.route('https://*.tile.openstreetmap.org/**', (route) => route.abort());
-  await page.route('**/v1/**', async (route) => {
-    const path = new URL(route.request().url()).pathname;
-    let response: unknown = { items: [], nextCursor: null };
-    if (path === '/v1/auth/me') {
-      response = {
-        id: 'provider-user',
-        email: 'provider@example.test',
-        firstName: 'Test',
-        lastName: 'Provider',
-        status: 'ACTIVE',
-        roles: ['customer', 'provider'],
-        emailVerifiedAt: '2026-12-01T10:00:00.000Z',
-        mfaEnabled: false,
-      };
-    } else if (path === '/v1/me/provider/profile') {
-      response = { profile: APPROVED_PROFILE };
-    } else if (path === '/v1/me/provider/capabilities') {
-      response = WORKING_CAPABILITIES;
-    } else if (path === '/v1/me/provider/work-area-change') {
-      response = {
-        current: {
-          countryCode: 'SA',
-          country: 'Saudi Arabia',
-          city: 'Jeddah',
-          lat: 21.5433,
-          lng: 39.1728,
-          radiusKm: 25,
-          timezone: 'Asia/Riyadh',
-        },
-        revision: 3,
-        canRequestChange: true,
-        pending: null,
-        latest: null,
-      };
-    }
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify(response),
-    });
-  });
+  const fixture = await installProviderMarketWorkspace(page, lang);
   await page.goto('/provider/jobs');
-  await expect(page.getByTestId('provider-map-work-area')).toHaveText('Jeddah, Saudi Arabia');
+  await expect(page.getByTestId('provider-map-work-area')).toHaveText(areaName(lang));
+  await expect(page.locator('.leaflet-tile-loaded').first()).toBeVisible();
   await assertFontsReady(page);
-  expect(missing).toEqual([]);
+  expect(fixture.missing).toEqual([]);
 }
 
 test.describe('Provider saved work area and request button', () => {
@@ -125,7 +57,7 @@ test.describe('Provider saved work area and request button', () => {
 
       // A new page load obtains the same approved city from the profile.
       await page.reload();
-      await expect(page.getByTestId('provider-map-work-area')).toHaveText('Jeddah, Saudi Arabia');
+      await expect(page.getByTestId('provider-map-work-area')).toHaveText(areaName(lang));
       await expect(page.getByTestId('pull-up-control')).toBeVisible();
       await page.getByTestId('pull-up-control').focus();
       await page.keyboard.press('Enter');

@@ -1,22 +1,9 @@
 import type { Response } from 'express';
 import { Transform } from 'node:stream';
-import { pipeline } from 'node:stream/promises';
 import type { PublicMediaStream } from './public-media-read.service';
+import { streamMediaResponse } from './stream-media-response';
 
 export async function servePublicMedia(res: Response, media: PublicMediaStream): Promise<void> {
-  if (res.destroyed) {
-    media.stream.destroy();
-    return;
-  }
-  // Retirement/deletion is checked on every read. A cached immutable response
-  // would bypass that decision long after the owning record was withdrawn.
-  res.setHeader('Cache-Control', 'private, no-store');
-  res.setHeader('Pragma', 'no-cache');
-  res.setHeader('X-Content-Type-Options', 'nosniff');
-  res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
-  res.setHeader('Content-Type', media.contentType);
-  res.setHeader('Content-Disposition', 'inline');
-  res.setHeader('Content-Length', media.sizeBytes);
   let count = 0;
   const bounded = new Transform({
     transform(chunk: Buffer, _encoding, callback) {
@@ -28,13 +15,20 @@ export async function servePublicMedia(res: Response, media: PublicMediaStream):
       callback(count === media.sizeBytes ? null : new Error('Media length mismatch.'));
     },
   });
-  try {
-    await pipeline(media.stream, bounded, res);
-  } catch {
-    // pipeline tears down storage on disconnect, and closes incomplete HTTP
-    // bodies on read failure. Do not send storage errors or a second response
-    // through Nest after the response has been destroyed/headers sent.
-    media.stream.destroy();
-    if (!res.destroyed) res.destroy();
-  }
+  // Retirement/deletion is checked on every read. A cached immutable response
+  // would bypass that decision long after the owning record was withdrawn.
+  await streamMediaResponse(
+    res,
+    media.stream,
+    {
+      'Cache-Control': 'private, no-store',
+      Pragma: 'no-cache',
+      'X-Content-Type-Options': 'nosniff',
+      'Content-Security-Policy': "default-src 'none'; sandbox",
+      'Content-Type': media.contentType,
+      'Content-Disposition': 'inline',
+      'Content-Length': media.sizeBytes,
+    },
+    [bounded],
+  );
 }

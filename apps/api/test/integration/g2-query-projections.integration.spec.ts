@@ -641,6 +641,8 @@ dbDescribe('G2 bounded query projections (real PostgreSQL)', () => {
         select: {
           id: true,
           userId: true,
+          serviceAreaCountry: true,
+          serviceAreaCountryCode: true,
           serviceAreaLat: true,
           serviceAreaLng: true,
           serviceAreaRadiusKm: true,
@@ -689,6 +691,8 @@ dbDescribe('G2 bounded query projections (real PostgreSQL)', () => {
           id: id('empty-provider'),
           userId: id('empty-user'),
           serviceCategories: [],
+          serviceAreaCountry: null,
+          serviceAreaCountryCode: null,
           serviceAreaCity: null,
           serviceAreaCityKey: null,
           serviceAreaLat: null,

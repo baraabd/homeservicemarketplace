@@ -36,6 +36,7 @@ export interface PatchOnboardingStepRequest {
 
   // ── LOCATION ────────────────────────────────────────────────────────────
   serviceAreaCity?: string | null;
+  serviceAreaCityId?: string | null;
   serviceAreaCountry?: string | null;
   /** Sprint 9B.19 — ISO 3166-1 alpha-2, beside the display name.
    *

@@ -1,3 +1,4 @@
+import { WORK_AREA_CITIES } from './work-area-city-fixtures';
 import { randomUUID } from 'node:crypto';
 import { Client } from 'pg';
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
@@ -118,9 +119,12 @@ async function workingProvider(categoryId: string): Promise<Account> {
               "verificationState" = 'VERIFIED',
               verified = TRUE,
               "serviceAreaCity" = 'Aleppo',
-              "serviceAreaCityKey" = 'aleppo'
+              "serviceAreaCityKey" = 'aleppo',
+              "serviceAreaCityId" = $2,
+              "serviceAreaCountry" = 'Syria',
+              "serviceAreaCountryCode" = 'SY'
         WHERE id = $1`,
-      [account.profileId],
+      [account.profileId, WORK_AREA_CITIES.Aleppo.id],
     );
     await db.query('DELETE FROM "ProviderProfileServiceCategory" WHERE "providerProfileId" = $1', [
       account.profileId,
@@ -150,26 +154,31 @@ async function scheduledBooking(
   provider: Account,
   categoryId: string,
 ): Promise<string> {
-  const request = await api<{ id: string }>(seeker.jar, '/v1/me/requests', {
-    method: 'POST',
-    body: {
-      categoryId,
-      customServiceText: null,
-      description: 'R11 review acceptance job',
-      mediaAssetIds: [],
-      scheduleType: 'ASAP',
-      scheduledAt: null,
-      addressId: seeker.addressId,
-      manualAddress: null,
+  const request = await api<{ id: string; currency: string; amountScale: number }>(
+    seeker.jar,
+    '/v1/me/requests',
+    {
+      method: 'POST',
+      body: {
+        categoryId,
+        customServiceText: null,
+        description: 'R11 review acceptance job',
+        mediaAssetIds: [],
+        scheduleType: 'ASAP',
+        scheduledAt: null,
+        addressId: seeker.addressId,
+        manualAddress: null,
+      },
     },
-  });
+  );
   expect(request.status, JSON.stringify(request.body)).toBe(201);
+  expect(request.body).toMatchObject({ currency: 'SYP', amountScale: 2 });
   const bid = await api<{ bid: { id: string } }>(provider.jar, '/v1/provider/bids', {
     method: 'POST',
     body: {
       requestId: request.body.id,
       amountDecimal: '120',
-      currency: 'SAR',
+      currency: request.body.currency,
       pricingType: 'FIXED',
     },
   });

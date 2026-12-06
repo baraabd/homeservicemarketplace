@@ -9,6 +9,7 @@ import type {
   FinancialReconciliationPageV1,
 } from '@homeservicemarketplace/contracts';
 import { api } from '../../../lib/api';
+import { isTerminalMoneyRead } from '../../hooks/provider/useMoneyAccess';
 
 export type FinancialAudience = 'admin' | 'provider';
 const pathFor = (audience: FinancialAudience) =>
@@ -23,8 +24,14 @@ const privateRead = {
   retry: false,
   gcTime: 0,
   staleTime: 15_000,
-  refetchInterval: 60_000,
-  refetchOnWindowFocus: true,
+  retryOnMount: false,
+  refetchInterval: (state: { state: { error: unknown } }) =>
+    isTerminalMoneyRead(state.state.error) ? false : 60_000,
+  refetchOnMount: (state: { state: { error: unknown } }) => !isTerminalMoneyRead(state.state.error),
+  refetchOnWindowFocus: (state: { state: { error: unknown } }) =>
+    !isTerminalMoneyRead(state.state.error),
+  refetchOnReconnect: (state: { state: { error: unknown } }) =>
+    !isTerminalMoneyRead(state.state.error),
 } as const;
 
 export function financialErrorStatus(error: unknown): number | undefined {
@@ -103,10 +110,11 @@ export function useFinancialRecords(
   audience: FinancialAudience,
   userId: string,
   query: FinancialRecordsQueryV1,
+  enabled = true,
 ) {
   return useQuery({
     ...privateRead,
-    enabled: Boolean(userId),
+    enabled: Boolean(userId) && enabled,
     queryKey: [...financialOperationsKeys.actor(audience, userId), 'records', query],
     queryFn: ({ signal }) => getFinancialRecords(audience, query, signal),
   });
@@ -115,10 +123,11 @@ export function useFinancialDetail(
   audience: FinancialAudience,
   userId: string,
   selected: { kind: FinancialRecordKind; id: string } | null,
+  enabled = true,
 ) {
   return useQuery({
     ...privateRead,
-    enabled: Boolean(userId && selected),
+    enabled: Boolean(userId && selected) && enabled,
     queryKey: [...financialOperationsKeys.actor(audience, userId), 'detail', selected],
     queryFn: ({ signal }) => {
       if (!selected) throw new Error('A financial record is required');

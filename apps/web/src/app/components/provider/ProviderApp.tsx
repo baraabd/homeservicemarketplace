@@ -1,7 +1,16 @@
 import { lazy, Suspense, useMemo, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { Map, Briefcase, Wallet, User, MessageCircle, CalendarCheck } from 'lucide-react';
-import { Navigate, NavLink, Route, Routes, useLocation, useMatch, useNavigate } from 'react-router';
+import {
+  Link,
+  Navigate,
+  NavLink,
+  Route,
+  Routes,
+  useLocation,
+  useMatch,
+  useNavigate,
+} from 'react-router';
 import type {
   ProviderCapabilitiesResponse,
   ProviderProfileSummary,
@@ -280,10 +289,12 @@ function ProviderBottomNav({ allowed }: { allowed: AllowedCapabilities }) {
 function WorkspaceChrome({
   identity,
   allowed,
+  workAreaUnavailable = false,
   children,
 }: {
   identity: { displayName: string; initials: string };
   allowed: AllowedCapabilities;
+  workAreaUnavailable?: boolean;
   children: React.ReactNode;
 }) {
   const { lang, dir, darkMode } = useLang();
@@ -306,6 +317,17 @@ function WorkspaceChrome({
           identity={identity}
           onOpenNotifications={() => setNotificationsOpen(true)}
         />
+      )}
+
+      {workAreaUnavailable && location.pathname !== '/provider/profile/work-area' && (
+        <p role="alert" className="shrink-0 bg-amber-50 px-4 py-3 text-sm text-amber-950">
+          {lang === 'ar'
+            ? 'خدمة مراجعة منطقة العمل غير متاحة حالياً. لا يمكن تطبيق تغيير الدولة أو المدينة دون موافقة الأدمن.'
+            : 'Work area review is currently unavailable. Country and city changes still require administrator approval.'}{' '}
+          <Link className="font-semibold underline" to="/provider/profile/work-area">
+            {lang === 'ar' ? 'مراجعة الحالة وإعادة المحاولة' : 'Review status and retry'}
+          </Link>
+        </p>
       )}
 
       <AnimatePresence>
@@ -365,7 +387,7 @@ function ProviderAppRoutes({ checksWorkspaceAccess }: { checksWorkspaceAccess: b
   const capsQuery = useProviderCapabilities(
     checksWorkspaceAccess && canReadProviderProfile && Boolean(profileQuery.data?.profile),
   );
-  useProviderWorkAreaChange({
+  const workAreaQuery = useProviderWorkAreaChange({
     enabled:
       checksWorkspaceAccess &&
       canReadProviderProfile &&
@@ -454,7 +476,11 @@ function ProviderAppRoutes({ checksWorkspaceAccess }: { checksWorkspaceAccess: b
   // workspace navigation while React Router commits their redirect.
   const workspace = (to: string, screen: React.ReactNode) =>
     navigationAllowed(to, allowed) ? (
-      <WorkspaceChrome identity={identity} allowed={allowed}>
+      <WorkspaceChrome
+        identity={identity}
+        allowed={allowed}
+        workAreaUnavailable={workAreaQuery.isError && workAreaQuery.error.response?.status === 404}
+      >
         {screen}
       </WorkspaceChrome>
     ) : (

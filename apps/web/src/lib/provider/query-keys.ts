@@ -100,7 +100,8 @@ export const providerQueryKeys = {
       ['provider', 'wallet', 'transactions', filters] as const,
     transactionPages: (filters: { limit?: number | null } = {}) =>
       ['provider', 'wallet', 'transaction-pages', filters] as const,
-    chart: (range: string) => ['provider', 'wallet', 'chart', range] as const,
+    chart: (range: string, currency?: string) =>
+      ['provider', 'wallet', 'chart', range, currency ?? null] as const,
   },
   notifications: {
     // Provider notifications drawer (Sprint 5.5). Mark-one /

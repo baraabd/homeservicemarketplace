@@ -9,6 +9,12 @@ export type WorkAreaLanguage = 'ar' | 'en';
 const en = {
   title: 'Work area settings',
   current: 'Approved work area',
+  savedArea: 'Saved work area',
+  areaNeedsReview: 'Saved work area needs review',
+  areaReviewHint:
+    'Your saved work country or city could not be verified together. Choose a country and city below and request administrator review.',
+  areaVerificationUnavailable:
+    'We could not verify your saved work area. Refresh its status, or contact support if the problem continues. Changes still need administrator approval.',
   requested: 'Requested work area',
   currentHint: 'Your approved city is used when you sign in and view available requests.',
   approvalHint: 'Your current work area stays active until an administrator approves this request.',
@@ -16,6 +22,8 @@ const en = {
   refresh: 'Refresh status',
   loading: 'Loading your work area…',
   failed: 'We could not load your work area. Please retry.',
+  unavailable:
+    'Work area review is temporarily unavailable. Changes still need administrator approval. Refresh this status and try again, or contact support if the problem continues.',
   saveFailed: 'The request could not be saved. Check your choices and retry.',
   conflict: 'This request or work area changed. Refresh its status before trying again.',
   forbidden: 'You do not have permission to make this change.',
@@ -23,7 +31,8 @@ const en = {
   country: 'Country of work',
   chooseCountry: 'Choose a country',
   city: 'City of work',
-  cityHint: 'Enter the city where you intend to work. Device location does not change it.',
+  cityHint:
+    'Choose a city in the selected country. Device location does not change your approved area.',
   timezone: 'Working hours timezone',
   chooseTimezone: 'Choose a timezone',
   timezoneHint:
@@ -69,6 +78,12 @@ const en = {
 const ar: typeof en = {
   title: 'إعدادات منطقة العمل',
   current: 'منطقة العمل المعتمدة',
+  savedArea: 'منطقة العمل المحفوظة',
+  areaNeedsReview: 'منطقة العمل المحفوظة تحتاج مراجعة',
+  areaReviewHint:
+    'تعذر التحقق من توافق دولة العمل والمدينة المحفوظتين. اختر الدولة والمدينة أدناه واطلب مراجعتهما من الأدمن.',
+  areaVerificationUnavailable:
+    'تعذر التحقق من منطقة العمل المحفوظة. حدّث حالتها أو تواصل مع الدعم إذا استمرت المشكلة. ما زالت التغييرات تتطلب موافقة الأدمن.',
   requested: 'منطقة العمل المطلوبة',
   currentHint: 'تظهر مدينتك المعتمدة عند تسجيل الدخول وعرض الطلبات المتاحة.',
   approvalHint: 'تبقى منطقة عملك الحالية فعالة حتى يوافق الأدمن على هذا الطلب.',
@@ -76,6 +91,8 @@ const ar: typeof en = {
   refresh: 'تحديث حالة الطلب',
   loading: 'جارٍ تحميل منطقة العمل…',
   failed: 'تعذر تحميل منطقة العمل. حاول مرة أخرى.',
+  unavailable:
+    'خدمة مراجعة منطقة العمل غير متاحة حالياً. ما زالت التغييرات تتطلب موافقة الأدمن. حدّث حالة الطلب وحاول مجدداً، أو تواصل مع الدعم إذا استمرت المشكلة.',
   saveFailed: 'تعذر حفظ الطلب. تحقق من الخيارات وحاول مرة أخرى.',
   conflict: 'تغير الطلب أو منطقة العمل. حدّث الحالة قبل المحاولة مجددًا.',
   forbidden: 'ليست لديك صلاحية تنفيذ هذا التغيير.',
@@ -83,7 +100,7 @@ const ar: typeof en = {
   country: 'دولة العمل',
   chooseCountry: 'اختر الدولة',
   city: 'مدينة العمل',
-  cityHint: 'أدخل المدينة التي ستعمل بها. موقع جهازك لا يغيرها.',
+  cityHint: 'اختر مدينة ضمن الدولة المحددة. موقع جهازك لا يغير منطقتك المعتمدة.',
   timezone: 'المنطقة الزمنية لساعات العمل',
   chooseTimezone: 'اختر المنطقة الزمنية',
   timezoneHint:
@@ -152,7 +169,9 @@ export function workAreaError(error: unknown, lang: WorkAreaLanguage, fallback: 
     ? copy.unauthorized
     : status === 403
       ? copy.forbidden
-      : status === 409
-        ? copy.conflict
-        : fallback;
+      : status === 404
+        ? copy.unavailable
+        : status === 409
+          ? copy.conflict
+          : fallback;
 }

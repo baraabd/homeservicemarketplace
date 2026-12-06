@@ -1,3 +1,4 @@
+import { WORK_AREA_CITIES } from './work-area-city-fixtures';
 import { expect, test, type Page } from '@playwright/test';
 
 import { APPLYING_CAPABILITIES } from '../src/test-support/provider-capability-fixtures';
@@ -190,8 +191,10 @@ function completeDraft(over: Record<string, unknown> = {}): Draft {
       providerType: 'INDIVIDUAL',
       phoneNumber: '+46701234567',
       phoneVerified: true,
-      serviceAreaCity: 'Gothenburg',
+      serviceAreaCity: WORK_AREA_CITIES.Gothenburg.nameEn,
+      serviceAreaCityId: WORK_AREA_CITIES.Gothenburg.id,
       serviceAreaCountry: 'Sweden',
+      serviceAreaCountryCode: 'SE',
       serviceAreaRadiusKm: 25,
       specialtyLeafIds: ['cat-leaf-1'],
       yearsOfExperience: 10,

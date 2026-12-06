@@ -4,6 +4,7 @@ import type { ProviderOnboardingDraftView } from '@homeservicemarketplace/contra
 import { installPrecondition, PRECONDITIONS } from './phase5-app-states';
 import { stateById } from './phase5-visual-states';
 import { assertFontsReady, serveVendoredAssets } from './prototype-assets';
+import { WORK_AREA_CITIES, workAreaCityCatalog } from './work-area-city-fixtures';
 
 // Reproduce the real-service failure at its actual viewport. This uses the
 // shipped Leaflet surface and real touch/keyboard input; API writes here are
@@ -51,6 +52,9 @@ test('a first tap on a partly visible work map keeps the intended coordinates an
       },
     }),
   );
+  await page.route('**/v1/me/provider/work-area-cities?*', (route) =>
+    route.fulfill({ json: workAreaCityCatalog('SY') }),
+  );
   await page.route('**/v1/me/provider/onboarding/steps/LOCATION', async (route) => {
     const { version, ...data } = route.request().postDataJSON();
     if (typeof data.serviceAreaLat === 'number' && typeof data.serviceAreaLng === 'number') {
@@ -70,9 +74,10 @@ test('a first tap on a partly visible work map keeps the intended coordinates an
   await expect(page.getByTestId('service-area-location-feedback')).toContainText(
     /permission|allow|denied/i,
   );
-  await page.getByTestId('service-area-city').fill('Aleppo');
+  await page.getByTestId('service-area-city').selectOption(WORK_AREA_CITIES.Aleppo.id);
   await page.getByTestId('service-area-city').blur();
   await expect.poll(() => draft.data.serviceAreaCity).toBe('Aleppo');
+  expect(draft.data.serviceAreaCityId).toBe(WORK_AREA_CITIES.Aleppo.id);
   expect(draft.data.serviceAreaLat).toBeNull();
 
   const map = page.getByTestId('service-area-map').locator('.leaflet-container');

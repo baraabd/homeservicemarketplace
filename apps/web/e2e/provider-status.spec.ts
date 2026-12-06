@@ -1,3 +1,4 @@
+import { verifiedWorkArea, WORK_AREA_CITIES } from './work-area-city-fixtures';
 import { expect, test, type Page } from '@playwright/test';
 import type { ProviderCapabilitiesResponse } from '@homeservicemarketplace/contracts';
 
@@ -73,7 +74,7 @@ function profileFor(status: ProviderStatus) {
       topPro: false,
       availability: 'OFFLINE',
       status,
-      serviceAreaCity: 'Gothenburg',
+      ...verifiedWorkArea(WORK_AREA_CITIES.Gothenburg),
       serviceAreaCountry: 'Sweden',
       serviceAreaLat: null,
       serviceAreaLng: null,

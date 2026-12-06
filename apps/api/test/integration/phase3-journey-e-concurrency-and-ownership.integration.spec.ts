@@ -149,7 +149,9 @@ d('Phase 3 Journey E — concurrency, ownership and input trust (real Postgres)'
     await step('IDENTITY', { displayName, phoneNumber: '+963900000654' });
     await step('LOCATION', {
       serviceAreaCity: city,
-      serviceAreaCountry: 'SY',
+      serviceAreaCityId: 'geonames-170063',
+      serviceAreaCountryCode: 'SY',
+      serviceAreaCountry: 'Syria',
       serviceAreaRadiusKm: 18,
     });
     await step('SPECIALTIES', { specialtyLeafIds: [LEAF], primarySpecialtyId: LEAF });
@@ -474,7 +476,7 @@ d('Phase 3 Journey E — concurrency, ownership and input trust (real Postgres)'
   describe('concurrent submissions of one application', () => {
     it('accepts them all without error', async () => {
       as(ALICE);
-      const v = await fillEverything('Alice Nasr', 'JourneyECity');
+      const v = await fillEverything('Alice Nasr', 'Aleppo');
       const results = await Promise.all(
         Array.from({ length: 5 }, () => postSubmit({ version: v }).then((r) => r.status)),
       );

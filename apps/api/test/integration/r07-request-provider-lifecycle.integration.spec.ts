@@ -338,7 +338,7 @@ d('R07 — request-to-provider lifecycle hardening (real Postgres)', () => {
     const accepted = await providerBids.submit(ELIGIBLE_USER, {
       requestId: created.id,
       amountDecimal: '125.00',
-      currency: 'SAR',
+      currency: 'SYP',
       pricingType: 'FIXED',
       note: 'Eligible provider bid',
     });
@@ -349,7 +349,7 @@ d('R07 — request-to-provider lifecycle hardening (real Postgres)', () => {
       providerBids.submit(INELIGIBLE_USER, {
         requestId: created.id,
         amountDecimal: '90.00',
-        currency: 'SAR',
+        currency: 'SYP',
         pricingType: 'FIXED',
       }),
     ).rejects.toMatchObject({ code: 'NOT_FOUND', status: 404 });
@@ -387,7 +387,7 @@ d('R07 — request-to-provider lifecycle hardening (real Postgres)', () => {
     const bidAttempt = providerBids.submit(ELIGIBLE_USER, {
       requestId: created.id,
       amountDecimal: '110.00',
-      currency: 'SAR',
+      currency: 'SYP',
       pricingType: 'FIXED',
     });
 

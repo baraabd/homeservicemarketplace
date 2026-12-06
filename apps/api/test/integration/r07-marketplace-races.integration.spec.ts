@@ -79,11 +79,11 @@ d('R07 — marketplace races and delivery recovery (real Postgres, real outbox w
     manualAddress: { line1: '1 Test Street', city: 'Aleppo', country: 'SY' },
     ...extra,
   });
-  // K02 — decimal SAR; the server stores halalas (100.00 → 10000).
+  // Decimal SYP follows these newly created Syrian requests (100.00 → 10000).
   const bid = (requestId: string, amountDecimal = '100.00') => ({
     requestId,
     amountDecimal,
-    currency: 'SAR',
+    currency: 'SYP',
     pricingType: 'FIXED',
   });
 
@@ -397,6 +397,9 @@ d('R07 — marketplace races and delivery recovery (real Postgres, real outbox w
           status: 'ACTIVE',
           serviceAreaCity: city,
           serviceAreaCityKey: city.toLowerCase(),
+          serviceAreaCityId: city === 'Damascus' ? 'geonames-170654' : 'geonames-170063',
+          serviceAreaCountryCode: 'SY',
+          serviceAreaCountry: 'Syria',
           serviceCategories: { create: [{ serviceCategoryId: category }] },
         },
       });

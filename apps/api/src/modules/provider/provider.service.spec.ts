@@ -1,3 +1,4 @@
+import { cityDelegate } from '../../../test/support/provider-city-fixture';
 import type {
   ProviderProfile,
   Role,
@@ -17,9 +18,11 @@ import { AppError } from '../../shared/errors/app-error';
 import type { AuditService } from '../iam/audit/audit.service';
 import { ProviderService } from './provider.service';
 
+const cityTx = { city: cityDelegate() };
+
 function makeTx(): TransactionRunner {
   return {
-    run: <T>(fn: (tx: undefined) => Promise<T>) => fn(undefined),
+    run: <T>(fn: (tx: typeof cityTx) => Promise<T>) => fn(cityTx),
   } as unknown as TransactionRunner;
 }
 
@@ -186,11 +189,13 @@ function makeDraftMocks(over: MocksOverride = {}): Mocks {
   return makeMocks({
     ...over,
     providers: {
-      findByUserIdWithCategories: jest
-        .fn()
-        .mockResolvedValue(
-          makeProviderWithCategories({ status: 'DRAFT', onboardingState: 'DRAFT' }),
-        ),
+      findByUserIdWithCategories: jest.fn().mockResolvedValue(
+        makeProviderWithCategories({
+          status: 'DRAFT',
+          onboardingState: 'DRAFT',
+          serviceAreaCountryCode: 'SY',
+        }),
+      ),
       ...over.providers,
     },
   });
@@ -224,7 +229,7 @@ describe('ProviderService', () => {
         },
       });
       const out = await makeService(m).upgrade('user-1');
-      expect(m.users.assignRole).toHaveBeenCalledWith('user-1', 'role-provider', undefined);
+      expect(m.users.assignRole).toHaveBeenCalledWith('user-1', 'role-provider', cityTx);
       expect(m.providers.createForUser).toHaveBeenCalledWith(
         expect.objectContaining({
           userId: 'user-1',
@@ -244,7 +249,7 @@ describe('ProviderService', () => {
           // enforces the completeness policy first.
           status: 'DRAFT',
         }),
-        undefined,
+        cityTx,
       );
       expect(out.profile.id).toBe('pp-1');
       expect(out.profile.availability).toBe('OFFLINE');
@@ -289,7 +294,7 @@ describe('ProviderService', () => {
           phoneNumber: '+46701234567',
           phoneVerifiedAt: verifiedAt,
         }),
-        undefined,
+        cityTx,
       );
     });
 
@@ -387,7 +392,7 @@ describe('ProviderService', () => {
       expect(m.providers.updateById).toHaveBeenCalledWith(
         'pp-1',
         expect.objectContaining({ phoneNumber: '+46701234567', phoneVerifiedAt: verifiedAt }),
-        undefined,
+        cityTx,
       );
     });
 
@@ -406,7 +411,7 @@ describe('ProviderService', () => {
       expect(m.providers.updateById).toHaveBeenCalledWith(
         'pp-1',
         expect.objectContaining({ phoneNumber: '+46709999999', phoneVerifiedAt: null }),
-        undefined,
+        cityTx,
       );
     });
 
@@ -422,7 +427,7 @@ describe('ProviderService', () => {
       expect(m.providers.updateById).toHaveBeenCalledWith(
         'pp-1',
         expect.objectContaining({ phoneNumber: '+46709999999', phoneVerifiedAt: null }),
-        undefined,
+        cityTx,
       );
     });
 
@@ -442,7 +447,15 @@ describe('ProviderService', () => {
     });
 
     it('persists draft profile fields the caller actually sent', async () => {
-      const m = makeDraftMocks();
+      const m = makeDraftMocks({
+        providers: {
+          findByUserIdWithCategories: jest
+            .fn()
+            .mockResolvedValue(
+              makeProviderWithCategories({ status: 'DRAFT', serviceAreaCountryCode: 'SA' }),
+            ),
+        },
+      });
       await makeService(m).update('user-1', {
         bio: 'Hello there.',
         serviceAreaCity: 'Riyadh',
@@ -461,7 +474,7 @@ describe('ProviderService', () => {
           serviceAreaLng: 46.6753,
           serviceAreaRadiusKm: 25,
         }),
-        undefined,
+        cityTx,
       );
       expect(m.providers.removeServiceCategories).not.toHaveBeenCalled();
     });
@@ -534,7 +547,7 @@ describe('ProviderService', () => {
       expect(m.providers.removeServiceCategories).toHaveBeenCalledWith(
         'pp-1',
         ['cat-plumbing'],
-        undefined,
+        cityTx,
       );
       expect(m.audit.record).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -542,7 +555,7 @@ describe('ProviderService', () => {
           userId: 'user-1',
           metadata: expect.objectContaining({ removedCategoryIds: ['cat-plumbing'] }),
         }),
-        undefined,
+        cityTx,
       );
     });
 
@@ -663,35 +676,33 @@ describe('ProviderService', () => {
       },
     );
 
-    // Sprint 7.x — city → coords auto-resolution. The provider feed +
-    // LiveJobs map default to Riyadh coordinates regardless of the
-    // provider's actual city when lat/lng aren't on the row. Filling
-    // them from a city centroid table at write time keeps the map
-    // honest without forcing the operator to look up coords.
-    it('auto-fills serviceAreaLat/Lng from the city centroid when lat/lng are omitted', async () => {
+    // Catalog centers are display metadata. Selecting a different draft city
+    // clears an obsolete working point; it never silently writes the center.
+    it('resolves a catalog city without inventing a provider work pin', async () => {
       const m = makeDraftMocks();
       await makeService(m).update('user-1', { serviceAreaCity: 'Aleppo' });
       expect(m.providers.updateById).toHaveBeenCalledWith(
         'pp-1',
         expect.objectContaining({
           serviceAreaCity: 'Aleppo',
-          serviceAreaLat: 36.2012,
-          serviceAreaLng: 37.1612,
+          serviceAreaCityId: 'geonames-170063',
+          serviceAreaLat: null,
+          serviceAreaLng: null,
         }),
-        undefined,
+        cityTx,
       );
     });
 
-    it('matches the city centroid case-insensitively (lowercase / mixed-case)', async () => {
+    it('resolves a catalog alias case-insensitively', async () => {
       const m = makeDraftMocks();
       await makeService(m).update('user-1', { serviceAreaCity: 'damascus' });
       expect(m.providers.updateById).toHaveBeenCalledWith(
         'pp-1',
         expect.objectContaining({
-          serviceAreaLat: 33.5138,
-          serviceAreaLng: 36.2765,
+          serviceAreaCity: 'Damascus',
+          serviceAreaCityId: 'geonames-170654',
         }),
-        undefined,
+        cityTx,
       );
     });
 
@@ -711,7 +722,7 @@ describe('ProviderService', () => {
           serviceAreaLat: 36.215,
           serviceAreaLng: 37.155,
         }),
-        undefined,
+        cityTx,
       );
     });
 
@@ -726,6 +737,8 @@ describe('ProviderService', () => {
             makeProviderWithCategories({
               status: 'DRAFT',
               onboardingState: 'DRAFT',
+              serviceAreaCountryCode: 'SY',
+              serviceAreaCity: 'Aleppo',
               serviceAreaLat: 36.215,
               serviceAreaLng: 37.155,
             }),
@@ -738,12 +751,41 @@ describe('ProviderService', () => {
       expect(call.serviceAreaLng).toBeUndefined();
     });
 
-    it('leaves lat/lng untouched when the city is not in the centroid table', async () => {
+    it('clears the previous draft pin when selecting a different catalog city', async () => {
+      const m = makeDraftMocks({
+        providers: {
+          findByUserIdWithCategories: jest.fn().mockResolvedValue(
+            makeProviderWithCategories({
+              status: 'DRAFT',
+              onboardingState: 'DRAFT',
+              serviceAreaCountryCode: 'SY',
+              serviceAreaCity: 'Aleppo',
+              serviceAreaCityId: 'geonames-170063',
+              serviceAreaLat: 36.215,
+              serviceAreaLng: 37.155,
+            }),
+          ),
+        },
+      });
+      await makeService(m).update('user-1', { serviceAreaCity: 'Damascus' });
+      expect(m.providers.updateById).toHaveBeenCalledWith(
+        'pp-1',
+        expect.objectContaining({
+          serviceAreaCity: 'Damascus',
+          serviceAreaCityId: 'geonames-170654',
+          serviceAreaLat: null,
+          serviceAreaLng: null,
+        }),
+        cityTx,
+      );
+    });
+
+    it('refuses an unlisted city without changing the saved area', async () => {
       const m = makeDraftMocks();
-      await makeService(m).update('user-1', { serviceAreaCity: 'NotARealCity' });
-      const call = m.providers.updateById.mock.calls[0][1];
-      expect(call.serviceAreaLat).toBeUndefined();
-      expect(call.serviceAreaLng).toBeUndefined();
+      await expect(
+        makeService(m).update('user-1', { serviceAreaCity: 'NotARealCity' }),
+      ).rejects.toMatchObject({ status: 400, details: { reason: 'CITY_NOT_IN_CATALOG' } });
+      expect(m.providers.updateById).not.toHaveBeenCalled();
     });
   });
 
@@ -752,7 +794,7 @@ describe('ProviderService', () => {
     it('persists the new availability and returns the fresh summary', async () => {
       const m = makeMocks();
       const out = await makeService(m).updateAvailability('user-1', { availability: 'ONLINE' });
-      expect(m.providers.updateAvailabilityById).toHaveBeenCalledWith('pp-1', 'ONLINE', undefined);
+      expect(m.providers.updateAvailabilityById).toHaveBeenCalledWith('pp-1', 'ONLINE', cityTx);
       expect(out.profile.id).toBe('pp-1');
     });
 
@@ -889,18 +931,17 @@ describe('ProviderService', () => {
       expect(m.providers.updateById).toHaveBeenCalledWith(
         'pp-1',
         expect.objectContaining({ serviceAreaLat: 36.2, serviceAreaLng: 37.16 }),
-        undefined,
+        cityTx,
       );
     });
 
-    it('does not invent a centroid that lies outside the provider market', async () => {
+    it('refuses a city that belongs to a different country', async () => {
       const m = inSyria();
       // Riyadh is in the centroid table and is not in Syria.
-      await makeService(m).update('user-1', { serviceAreaCity: 'Riyadh' });
-      const written = m.providers.updateById.mock.calls[0][1];
-      expect(written.serviceAreaCity).toBe('Riyadh');
-      expect(written.serviceAreaLat).toBeUndefined();
-      expect(written.serviceAreaLng).toBeUndefined();
+      await expect(
+        makeService(m).update('user-1', { serviceAreaCity: 'Riyadh' }),
+      ).rejects.toMatchObject({ status: 400, details: { reason: 'CITY_COUNTRY_MISMATCH' } });
+      expect(m.providers.updateById).not.toHaveBeenCalled();
     });
 
     it('cannot judge a point when the market is undescribed, and accepts it', async () => {
@@ -924,7 +965,7 @@ describe('ProviderService', () => {
         expect(m.providers.updateById).toHaveBeenCalledWith(
           'pp-1',
           expect.objectContaining({ serviceAreaRadiusKm: km }),
-          undefined,
+          cityTx,
         );
       } else {
         await expect(attempt).rejects.toEqual(refusal('ABOVE_MAX'));

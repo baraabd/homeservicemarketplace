@@ -369,6 +369,9 @@ d(
           initials: 'RP',
           serviceAreaCity: 'Aleppo',
           serviceAreaCityKey: 'aleppo',
+          serviceAreaCityId: 'geonames-170063',
+          serviceAreaCountryCode: 'SY',
+          serviceAreaCountry: 'Syria',
           serviceCategories: { create: [{ serviceCategoryId: CATEGORY }] },
         },
       });

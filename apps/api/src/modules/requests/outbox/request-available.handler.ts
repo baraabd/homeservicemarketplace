@@ -24,6 +24,7 @@ import {
   type EligibleRecipient,
 } from '../../../infrastructure/persistence/bids/provider-profile.repository';
 import { matchServiceArea, type RequestLocation } from '../../../shared/geo/service-area';
+import { providerCountry, requestCountry } from '../../../shared/geo/market-pricing';
 import { ProviderCapabilityService } from '../../provider/capability/provider-capability.service';
 import { RealtimeEventsPublisher } from '../../realtime/realtime-events.publisher';
 
@@ -119,6 +120,7 @@ export class RequestAvailableAudience {
             lng: provider.serviceAreaLng,
             radiusKm: provider.serviceAreaRadiusKm,
             cityKey: provider.serviceAreaCityKey,
+            countryCode: providerCountry(provider),
           },
           location,
         ).matches,
@@ -198,6 +200,7 @@ export class RequestAvailableDispatchHandler implements OutboxHandler {
       lat: payload.lat,
       lng: payload.lng,
       cityKey: payload.cityKey,
+      countryCode: requestCountry(live),
     };
 
     const batchSize = this.config.get('OUTBOX_FANOUT_BATCH_SIZE');
@@ -326,6 +329,7 @@ export class RequestAvailableBatchHandler implements OutboxHandler {
       lat: payload.lat,
       lng: payload.lng,
       cityKey: payload.cityKey,
+      countryCode: requestCountry(live),
     };
     const sliceIds = [...new Set(payload.recipientUserIds)];
     await this.capabilities.lockProvidersForShare(sliceIds, tx);

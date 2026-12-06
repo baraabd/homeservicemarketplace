@@ -1,5 +1,6 @@
 import type { ProviderAvailability } from '../enums/provider-availability';
 import type { ProviderProfileStatus } from '../enums/provider-profile-status';
+import type { ProviderPricingContext } from '../work-area-cities';
 
 // One service category as it appears on a Provider profile. The seeker
 // catalog ships a richer ServiceCategorySummary with localized labels;
@@ -37,6 +38,11 @@ export interface ProviderProfileSummary {
   // ProviderCapabilitiesResponse and backend guards enforce it per request.
   status: ProviderProfileStatus;
   serviceAreaCity: string | null;
+  serviceAreaCityId?: string | null;
+  /** Catalog centre for display only; never a replacement for the work pin. */
+  serviceAreaCityCenter?: { lat: number; lng: number } | null;
+  serviceAreaValidation?: 'VERIFIED' | 'REVIEW_REQUIRED';
+  pricing?: ProviderPricingContext;
   serviceAreaCountry: string | null;
   /** Approved operating country; absent only in an older API response. */
   serviceAreaCountryCode?: string | null;

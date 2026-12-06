@@ -41,6 +41,8 @@ interface ProviderProfileSpec {
   // filter silently returned an empty feed for every test run.
   serviceAreaCity: string;
   serviceAreaCountry: string;
+  serviceAreaCountryCode: string;
+  serviceAreaCityId: string;
   // ServiceCategory slugs (resolved to ids by upsertProviderProfiles
   // after the catalog upsert runs).
   categorySlugs: readonly string[];
@@ -64,6 +66,8 @@ const PROVIDER_PROFILES: ProviderProfileSpec[] = [
     topPro: true,
     serviceAreaCity: 'Riyadh',
     serviceAreaCountry: 'Saudi Arabia',
+    serviceAreaCountryCode: 'SA',
+    serviceAreaCityId: 'geonames-108410',
     categorySlugs: ['plumbing', 'ac-repair'],
   },
   {
@@ -74,6 +78,8 @@ const PROVIDER_PROFILES: ProviderProfileSpec[] = [
     topPro: false,
     serviceAreaCity: 'Riyadh',
     serviceAreaCountry: 'Saudi Arabia',
+    serviceAreaCountryCode: 'SA',
+    serviceAreaCityId: 'geonames-108410',
     categorySlugs: ['electrical', 'ac-repair'],
   },
   {
@@ -84,6 +90,8 @@ const PROVIDER_PROFILES: ProviderProfileSpec[] = [
     topPro: false,
     serviceAreaCity: 'Aleppo',
     serviceAreaCountry: 'Syria',
+    serviceAreaCountryCode: 'SY',
+    serviceAreaCityId: 'geonames-170063',
     categorySlugs: ['plumbing', 'carpentry'],
   },
   {
@@ -94,6 +102,8 @@ const PROVIDER_PROFILES: ProviderProfileSpec[] = [
     topPro: false,
     serviceAreaCity: 'Aleppo',
     serviceAreaCountry: 'Syria',
+    serviceAreaCountryCode: 'SY',
+    serviceAreaCityId: 'geonames-170063',
     categorySlugs: ['cleaning', 'painting'],
   },
   {
@@ -104,6 +114,8 @@ const PROVIDER_PROFILES: ProviderProfileSpec[] = [
     topPro: false,
     serviceAreaCity: 'Gothenburg',
     serviceAreaCountry: 'Sweden',
+    serviceAreaCountryCode: 'SE',
+    serviceAreaCityId: 'geonames-2711537',
     categorySlugs: ['electrical', 'painting'],
   },
 ];
@@ -204,6 +216,8 @@ async function upsertProviderProfiles(tx: Prisma.TransactionClient): Promise<voi
         // rather than a missing column.
         serviceAreaCityKey: normaliseCityKey(spec.serviceAreaCity),
         serviceAreaCountry: spec.serviceAreaCountry,
+        serviceAreaCountryCode: spec.serviceAreaCountryCode,
+        serviceAreaCityId: spec.serviceAreaCityId,
         status: 'ACTIVE',
         deletedAt: null,
       },
@@ -216,6 +230,8 @@ async function upsertProviderProfiles(tx: Prisma.TransactionClient): Promise<voi
         serviceAreaCity: spec.serviceAreaCity,
         serviceAreaCityKey: normaliseCityKey(spec.serviceAreaCity),
         serviceAreaCountry: spec.serviceAreaCountry,
+        serviceAreaCountryCode: spec.serviceAreaCountryCode,
+        serviceAreaCityId: spec.serviceAreaCityId,
         status: 'ACTIVE',
       },
     });
@@ -459,6 +475,8 @@ async function ensureProviderOnboarded(
         serviceAreaCity: 'Riyadh',
         serviceAreaCityKey: normaliseCityKey('Riyadh'),
         serviceAreaCountry: 'Saudi Arabia',
+        serviceAreaCountryCode: 'SA',
+        serviceAreaCityId: 'geonames-108410',
       },
     });
   }

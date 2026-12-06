@@ -11,6 +11,7 @@ import type {
   FinancialReconciliationStatusV1,
 } from '@homeservicemarketplace/contracts';
 import { useAuth } from '../../../lib/auth-provider';
+import { useMoneyAccess } from '../../hooks/provider/useMoneyAccess';
 import { useIdentityState } from '../../../lib/use-identity-state';
 import { useLang } from '../../i18n/LanguageContext';
 import { Button } from '../../components/ui/button';
@@ -95,6 +96,8 @@ export function FinancialOperationsView({ audience }: { audience: FinancialAudie
   const { lang, dir, toggleLang, darkMode, toggleDarkMode } = useLang();
   const t = FINANCIAL_OPERATIONS_COPY[lang];
   const admin = audience === 'admin';
+  const access = useMoneyAccess(!admin);
+  const canRead = admin || access.canReadSelf;
   const userId = user?.id ?? '';
   const identity = userId + ':' + audience;
   const [view, setView] = useIdentityState<ViewState>(identity, initialView);
@@ -119,17 +122,19 @@ export function FinancialOperationsView({ audience }: { audience: FinancialAudie
       : {}),
   };
   const summary = useFinancialSummary(audience, userId);
-  const records = useFinancialRecords(audience, userId, query);
-  const detail = useFinancialDetail(audience, userId, view.selected);
+  const records = useFinancialRecords(audience, userId, query, canRead);
+  const detail = useFinancialDetail(audience, userId, view.selected, canRead);
   const reconciliation = useFinancialReconciliation(
     userId,
     admin,
     view.exceptionCursors[view.exceptionCursors.length - 1],
   );
   const exception = useFinancialException(userId, view.exceptionId);
-  const forbidden = [summary.error, records.error, admin ? reconciliation.error : null].some(
-    (error) => [401, 403].includes(financialErrorStatus(error) ?? 0),
-  );
+  const forbidden =
+    (!admin && access.isSuccess && !access.canReadSelf) ||
+    [summary.error, records.error, admin ? reconciliation.error : null].some((error) =>
+      [401, 403].includes(financialErrorStatus(error) ?? 0),
+    );
   const busy = summary.isFetching || records.isFetching || (admin && reconciliation.isFetching);
   const currencies = [
     ...new Set([
@@ -145,7 +150,11 @@ export function FinancialOperationsView({ audience }: { audience: FinancialAudie
     (summary.isError && Boolean(summary.data)) || (records.isError && Boolean(records.data));
   const paused = records.isPaused || (admin && (summary.isPaused || reconciliation.isPaused));
 
-  function refresh() {
+  async function refresh() {
+    if (!admin) {
+      const currentAccess = await access.refetch();
+      if (currentAccess.isError || currentAccess.data?.canReadSelf !== true) return;
+    }
     setView((state) => ({
       ...state,
       cursors: [undefined],
@@ -241,8 +250,24 @@ export function FinancialOperationsView({ audience }: { audience: FinancialAudie
         </div>
         {!userId ? (
           <Notice>{t.signIn}</Notice>
+        ) : !admin && access.isError ? (
+          <div className="space-y-3">
+            <Notice alert>{t.accessFailed}</Notice>
+            <Button className={actionClass} onClick={refresh} disabled={access.isFetching}>
+              {t.refresh}
+            </Button>
+          </div>
+        ) : !admin && !access.isFetchedAfterMount ? (
+          <Notice>{t.accessLoading}</Notice>
         ) : forbidden ? (
-          <Notice alert>{t.forbidden}</Notice>
+          <div className="space-y-3">
+            <Notice alert>{t.forbidden}</Notice>
+            {!admin && (
+              <Button className={actionClass} onClick={refresh} disabled={access.isFetching}>
+                {t.refresh}
+              </Button>
+            )}
+          </div>
         ) : (
           <>
             <div className="flex flex-wrap items-center gap-3">
@@ -494,7 +519,7 @@ export function FinancialOperationsView({ audience }: { audience: FinancialAudie
           </>
         )}
       </main>
-      {!forbidden && userId && view.selected && (
+      {!forbidden && canRead && userId && view.selected && (
         <FinancialModal
           title={t.detailTitle}
           description={t.detailDescription}

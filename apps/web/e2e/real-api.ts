@@ -1,3 +1,4 @@
+import { WORK_AREA_CITIES } from './work-area-city-fixtures';
 import { readOtpFromMailbox } from './otp-mailbox';
 import type { Page } from '@playwright/test';
 import { expect } from '@playwright/test';
@@ -302,7 +303,8 @@ export async function completeDraft(
     phoneNumber: '+963900000444',
   });
   await step('LOCATION', {
-    serviceAreaCity: 'Damascus',
+    serviceAreaCity: WORK_AREA_CITIES.Damascus.nameEn,
+    serviceAreaCityId: WORK_AREA_CITIES.Damascus.id,
     serviceAreaCountry: 'Syria',
     serviceAreaCountryCode: 'SY',
     serviceAreaRadiusKm: 20,

@@ -21,10 +21,17 @@ const DAMASCUS = { lat: 33.5138, lng: 36.2765 };
 const ALEPPO_SUBURB = { lat: 36.2521, lng: 37.1343 }; // ~5.6 km due north
 
 function area(overrides: Partial<ServiceArea> = {}): ServiceArea {
-  return { lat: ALEPPO.lat, lng: ALEPPO.lng, radiusKm: 25, cityKey: 'aleppo', ...overrides };
+  return {
+    countryCode: 'SY',
+    lat: ALEPPO.lat,
+    lng: ALEPPO.lng,
+    radiusKm: 25,
+    cityKey: 'aleppo',
+    ...overrides,
+  };
 }
 function location(overrides: Partial<RequestLocation> = {}): RequestLocation {
-  return { lat: ALEPPO.lat, lng: ALEPPO.lng, cityKey: 'aleppo', ...overrides };
+  return { countryCode: 'SY', lat: ALEPPO.lat, lng: ALEPPO.lng, cityKey: 'aleppo', ...overrides };
 }
 
 describe('haversineKm', () => {
@@ -156,6 +163,26 @@ describe('boundingBox', () => {
 
 // The behaviour table in ADR 0003, asserted row by row.
 describe('matchServiceArea — the ADR 0003 behaviour table', () => {
+  it.each([null, undefined, 'SA'])(
+    'refuses request country %s before radius or city matching',
+    (countryCode) => {
+      for (const point of [ALEPPO, { lat: null, lng: null }]) {
+        expect(matchServiceArea(area(), location({ ...point, countryCode }))).toEqual({
+          matches: false,
+          strategy: 'unmatchable',
+          distanceKm: null,
+        });
+      }
+    },
+  );
+
+  it.each([null, undefined])(
+    'an unknown provider country %s cannot match a known request country',
+    (countryCode) => {
+      expect(matchServiceArea(area({ countryCode }), location()).matches).toBe(false);
+    },
+  );
+
   it('both geocoded, inside radius → radius match', () => {
     const m = matchServiceArea(area({ radiusKm: 25 }), location(ALEPPO_SUBURB));
     expect(m.strategy).toBe('radius');
@@ -250,18 +277,29 @@ describe('serviceAreaWhere — SQL fragment', () => {
   it('returns null when nothing constrains the feed', () => {
     // Must be null, not {}. An empty filter would turn a half-onboarded
     // provider's feed into the global feed.
-    expect(serviceAreaWhere({ lat: null, lng: null, radiusKm: null, cityKey: null })).toBeNull();
+    expect(
+      serviceAreaWhere(area({ lat: null, lng: null, radiusKm: null, cityKey: null })),
+    ).toBeNull();
   });
 
-  it('falls back to plain city equality without a usable radius', () => {
-    const where = serviceAreaWhere({ lat: null, lng: null, radiusKm: null, cityKey: 'aleppo' });
-    expect(where).toEqual({ locationCityKey: 'aleppo' });
+  it('an unknown operating country cannot produce a global or city-only filter', () => {
+    expect(serviceAreaWhere(area({ countryCode: null }))).toBeNull();
+    expect(serviceAreaWhere(area({ countryCode: undefined, lat: null, lng: null }))).toBeNull();
+  });
+
+  it('country-scopes the city fallback while admitting legacy candidates for exact post-filtering', () => {
+    const where = serviceAreaWhere(area({ lat: null, lng: null, radiusKm: null }));
+    expect(where).toEqual({
+      AND: [{ OR: [{ countryCode: 'SY' }, { countryCode: null }] }, { locationCityKey: 'aleppo' }],
+    });
   });
 
   it('emits a bounding box OR-ed with an ungeocoded same-city arm', () => {
     const where = serviceAreaWhere(area())!;
-    expect(where.OR).toHaveLength(2);
-    const [box, fallback] = where.OR as [Record<string, unknown>, Record<string, unknown>];
+    const [country, geography] = where.AND as Array<Record<string, unknown>>;
+    expect(country).toEqual({ OR: [{ countryCode: 'SY' }, { countryCode: null }] });
+    expect(geography.OR).toHaveLength(2);
+    const [box, fallback] = geography.OR as [Record<string, unknown>, Record<string, unknown>];
     expect(box.locationLat).toMatchObject({ gte: expect.any(Number), lte: expect.any(Number) });
     // The fallback arm must be restricted to rows with NO coordinates,
     // otherwise it would re-admit the geocoded rows the box just excluded.
@@ -269,12 +307,13 @@ describe('serviceAreaWhere — SQL fragment', () => {
   });
 
   it('omits the fallback arm when the provider has no city', () => {
-    // The remaining top-level OR is the LONGITUDE range list, which the box
+    // The remaining geographic OR is the LONGITUDE range list, which the box
     // always carries — not a city arm. Assert on its shape so this test
     // cannot pass just because some OR happens to exist.
     const where = serviceAreaWhere(area({ cityKey: null }))!;
-    expect(where.locationLat).toBeDefined();
-    const arms = (where.OR ?? []) as Array<Record<string, unknown>>;
+    const [, geography] = where.AND as Array<Record<string, unknown>>;
+    expect(geography.locationLat).toBeDefined();
+    const arms = (geography.OR ?? []) as Array<Record<string, unknown>>;
     for (const arm of arms) {
       expect(Object.keys(arm)).toEqual(['locationLng']);
     }
@@ -288,7 +327,7 @@ describe('filterByExactRadius — dropping the box corners', () => {
     const box = boundingBox({ lat: a.lat!, lng: a.lng! }, 25);
     // The box corner is sqrt(2)x further than the radius, so it is inside the
     // square and outside the circle — exactly what this filter is for.
-    const corner: RequestLocation = { lat: box.maxLat, lng: box.lngRanges[0].maxLng, cityKey: 'x' };
+    const corner = location({ lat: box.maxLat, lng: box.lngRanges[0].maxLng, cityKey: 'x' });
     expect(haversineKm(a as never, corner)!).toBeGreaterThan(25);
     expect(filterByExactRadius(a, [corner], (r) => r)).toHaveLength(0);
   });
@@ -300,13 +339,24 @@ describe('filterByExactRadius — dropping the box corners', () => {
   });
 
   it('keeps ungeocoded rows — they arrived via the city arm, not the box', () => {
-    const rows = [{ lat: null, lng: null, cityKey: 'aleppo' }];
+    const rows = [location({ lat: null, lng: null, cityKey: 'aleppo' })];
     expect(filterByExactRadius(area(), rows, (r) => r)).toHaveLength(1);
   });
 
-  it('is a no-op when the provider is not using radius matching', () => {
+  it('preserves same-country candidates when the provider is not using radius matching', () => {
     const rows = [location(DAMASCUS), location(ALEPPO_SUBURB)];
     expect(filterByExactRadius(area({ radiusKm: null }), rows, (r) => r)).toHaveLength(2);
+  });
+
+  it('filters foreign and unknown countries even on the city-only path', () => {
+    const local = location({ lat: null, lng: null });
+    const rows = [
+      local,
+      location({ ...local, countryCode: 'SA' }),
+      location({ ...local, countryCode: null }),
+    ];
+    expect(filterByExactRadius(area({ radiusKm: null }), rows, (row) => row)).toEqual([local]);
+    expect(filterByExactRadius(area({ countryCode: null }), rows, (row) => row)).toEqual([]);
   });
 });
 
@@ -320,9 +370,12 @@ describe('SQL and in-memory predicates agree', () => {
     location(ALEPPO), // dead centre
     location(ALEPPO_SUBURB), // inside
     location({ ...DAMASCUS, cityKey: 'damascus' }), // far outside
-    { lat: null, lng: null, cityKey: 'aleppo' }, // ungeocoded, same city
-    { lat: null, lng: null, cityKey: 'damascus' }, // ungeocoded, other city
-    { lat: null, lng: null, cityKey: null }, // unmatchable
+    location({ lat: null, lng: null, cityKey: 'aleppo' }), // ungeocoded, same city
+    location({ lat: null, lng: null, cityKey: 'damascus' }), // ungeocoded, other city
+    location({ lat: null, lng: null, cityKey: null }), // unmatchable
+    location({ countryCode: 'SA' }), // identical point and city, wrong country
+    location({ countryCode: null }), // unknown country, never broaden access
+    location({ lat: null, lng: null, countryCode: 'SA' }), // wrong country fallback
   ];
 
   it('produces the same verdict for every fixture', () => {
@@ -332,7 +385,11 @@ describe('SQL and in-memory predicates agree', () => {
       // Simulate what the database would do: apply the OR-ed where fragment,
       // then the exact-radius post-filter the repository applies.
       const where = serviceAreaWhere(a)!;
-      const arms = (where.OR ?? [where]) as Array<Record<string, unknown>>;
+      const [country, geography] = where.AND as Array<Record<string, unknown>>;
+      const selectedByCountry = (country.OR as Array<{ countryCode: string | null }>).some(
+        (arm) => (c.countryCode ?? null) === arm.countryCode,
+      );
+      const arms = (geography.OR ?? [geography]) as Array<Record<string, unknown>>;
       const selectedByBox = arms.some((arm) => {
         if ('locationCityKey' in arm && arm.locationLat === null) {
           return c.lat == null && c.cityKey === arm.locationCityKey;
@@ -346,7 +403,8 @@ describe('SQL and in-memory predicates agree', () => {
           lngArms.some((l) => c.lng! >= l.locationLng.gte && c.lng! <= l.locationLng.lte);
         return inLat && inLng;
       });
-      const viaSql = selectedByBox && filterByExactRadius(a, [c], (r) => r).length === 1;
+      const viaSql =
+        selectedByCountry && selectedByBox && filterByExactRadius(a, [c], (r) => r).length === 1;
 
       expect({ fixture: c, viaSql }).toEqual({ fixture: c, viaSql: inMemory });
     }
@@ -370,9 +428,13 @@ describe('usesRadiusMatching', () => {
 describe('the rounding band at the edge of the radius', () => {
   const centre = { lat: 36.2, lng: 37.16 };
   const kmPerDegree = (2 * Math.PI * 6371) / 360;
-  const north = (km: number) => ({ lat: centre.lat + km / kmPerDegree, lng: centre.lng });
-  const provider = { ...centre, radiusKm: 10, cityKey: 'aleppo' };
-  const sqlSelects = (point: { lat: number; lng: number }) => {
+  const north = (km: number) => ({
+    countryCode: 'SY',
+    lat: centre.lat + km / kmPerDegree,
+    lng: centre.lng,
+  });
+  const provider = { ...centre, countryCode: 'SY', radiusKm: 10, cityKey: 'aleppo' };
+  const sqlSelects = (point: { lat: number; lng: number; countryCode: string }) => {
     const box = boundingBox(centre, provider.radiusKm);
     const inBox =
       point.lat >= box.minLat &&

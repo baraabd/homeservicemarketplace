@@ -18,15 +18,15 @@ import { marketContainsPoint, type SupportedMarket } from '../market/supported-m
 //
 // WHY IT IS A PURE FUNCTION
 //
-// Two routes write these columns: the onboarding step and the profile edit an
-// approved provider uses afterwards. One decision, called by both, is what
-// stops them drifting again.
+// Draft onboarding, legacy draft edits and administrator-reviewed relocations
+// share this rule. An accepted provider cannot write an operating point directly.
 //
 // WHAT IT DOES NOT DO
 //
-// It does not compare the point to the CITY. A city here is free text with no
-// geometry, and ADR 0003 deliberately lets a provider serve across a municipal
-// boundary. The market envelope is the only geography the server holds.
+// It does not compare the point to a municipal boundary. The city catalog
+// supplies source-backed centres, not boundary polygons. ADR 0003 allows a
+// provider's chosen point and radius to cover neighbouring municipalities;
+// the configured market envelope remains the point validation boundary.
 
 export type WorkAreaPointRefusal = 'COORDINATES_INCOMPLETE' | 'POINT_OUTSIDE_MARKET';
 

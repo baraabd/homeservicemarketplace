@@ -565,13 +565,16 @@ d('Phase 5 C2 - enabled markets and radius provenance (real HTTP, real Postgres)
       expect(placed.status).toBe(200);
 
       await setMineEnabled(false);
+      const beforeRefusal = await profile();
+      // Changing the country without choosing its city clears the old city.
+      expect(beforeRefusal.serviceAreaCity).toBeNull();
 
       const res = await patchLocation({ version: await version(), serviceAreaCity: 'Trondheim' });
       expect(res.status).toBe(400);
       expect(res.body?.error?.details?.reason).toBe('MARKET_NOT_SUPPORTED');
       // And the city it carried is not persisted: the refusal happens before
       // any write, not after a partial one.
-      expect((await profile()).serviceAreaCity).toBe('Aleppo');
+      expect(await profile()).toEqual(beforeRefusal);
     });
 
     it('takes a withdrawal effective IMMEDIATELY, with no cached window', async () => {

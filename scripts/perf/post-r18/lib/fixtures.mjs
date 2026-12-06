@@ -14,10 +14,13 @@ const tag = () => `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
 // K02 — R27 measures a baseline build (develop before K02) and the
 // candidate with the SAME harness, so the API generation is detected, not
 // assumed: a K02 API publishes GET /v1/legal/documents (signup must name the
-// exact versions; bids are decimal SAR), a pre-K02 API answers 404 (signup
+// exact versions; bids are decimal amounts), a pre-K02 API answers 404 (signup
 // has no consent field; bids are the integer `amount`). Any other answer
 // fails loudly.
 let generation;
+// Currency belongs to the request. Older immutable runtimes did not publish
+// this field and used SAR; the candidate publishes its recorded market currency.
+const requestCurrencies = new Map();
 async function apiGeneration(jar) {
   if (generation) return generation;
   const result = await api(jar, '/v1/legal/documents');
@@ -110,11 +113,27 @@ export async function workingProvider(db, categoryId) {
   // The access token minted at verify-otp predates the role grant.
   await api(account.jar, '/v1/auth/refresh', { method: 'POST' });
   const profileId = upgraded.body.profile.id;
+  const draft = expectStatus(
+    await api(account.jar, '/v1/me/provider/onboarding/draft'),
+    200,
+    'provider onboarding draft',
+  ).body;
+  expectStatus(
+    await api(account.jar, '/v1/me/provider/onboarding/steps/LOCATION', {
+      method: 'PATCH',
+      body: {
+        version: draft.version,
+        serviceAreaCountryCode: 'SY',
+        serviceAreaCity: 'Aleppo',
+      },
+    }),
+    200,
+    'provider work area',
+  );
   await db.query(
     `UPDATE "ProviderProfile"
         SET status = 'ACTIVE', "onboardingState" = 'ACCEPTED', "standingState" = 'GOOD',
-            "verificationState" = 'VERIFIED', verified = TRUE,
-            "serviceAreaCity" = 'Aleppo', "serviceAreaCityKey" = 'aleppo'
+            "verificationState" = 'VERIFIED', verified = TRUE
       WHERE id = $1`,
     [profileId],
   );
@@ -154,17 +173,23 @@ export async function postRequest(seeker, categoryId) {
     201,
     'post request',
   );
+  const currency = created.body.currency === undefined ? 'SAR' : created.body.currency;
+  if (typeof currency !== 'string' || !/^[A-Z]{3}$/.test(currency))
+    throw new Error('post request: invalid recorded currency');
+  requestCurrencies.set(created.body.id, currency);
   return created.body.id;
 }
 
-// K02 — `amount` is a whole number of SAR; the API takes the decimal string
-// and stores halalas (e.g. 105 → "105" → 10500 at scale 2).
+// K02 — `amount` is a whole number in the request's currency; the API takes
+// the decimal string and stores minor units (105 → "105" → 10500 at scale 2).
 export async function submitBid(provider, requestId, amount) {
+  const currency = requestCurrencies.get(requestId);
+  if (!currency) throw new Error('submit bid: request fixture currency was not recorded');
   const bid = expectStatus(
     await api(provider.jar, '/v1/provider/bids', {
       method: 'POST',
       body: (await apiGeneration(provider.jar)).k02
-        ? { requestId, amountDecimal: String(amount), currency: 'SAR', pricingType: 'FIXED' }
+        ? { requestId, amountDecimal: String(amount), currency, pricingType: 'FIXED' }
         : { requestId, amount, pricingType: 'FIXED' },
     }),
     201,

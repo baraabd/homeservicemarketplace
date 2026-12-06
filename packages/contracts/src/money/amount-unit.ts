@@ -14,8 +14,8 @@
 //                      a total and never multiplied or divided.
 //
 // Which currencies a NEW record may use is server policy, not client input.
-// The Saudi launch approves exactly one: SAR at ISO 4217 exponent 2. Adding a
-// currency is a reviewed change to APPROVED_CURRENCY_SCALES plus the database
+// Each operating market has an explicitly reviewed currency and ISO 4217
+// exponent. Adding a currency changes APPROVED_CURRENCY_SCALES plus the database
 // CHECK constraint `*_amountScale_currency_check`; there is no FX conversion.
 //
 // Decimal input is converted to minor units ONCE, by string arithmetic, so
@@ -24,14 +24,14 @@
 export const AMOUNT_UNIT_CONTRACT_VERSION = 'hsm.amount-unit.v1' as const;
 
 /** Currencies a new bid/booking may be priced in, with their minor-unit scale. */
-export const APPROVED_CURRENCY_SCALES = Object.freeze({ SAR: 2 } as const);
+export const APPROVED_CURRENCY_SCALES = Object.freeze({ SAR: 2, SYP: 2, SEK: 2, CAD: 2 } as const);
 export type ApprovedCurrency = keyof typeof APPROVED_CURRENCY_SCALES;
 
 /** The currency the server assigns to every new Saudi launch record. */
 export const LAUNCH_CURRENCY: ApprovedCurrency = 'SAR';
 export const LAUNCH_CURRENCY_SCALE = APPROVED_CURRENCY_SCALES[LAUNCH_CURRENCY];
 
-/** Largest bid a provider may enter, in major units (1,000,000.00 SAR). */
+/** Largest bid a provider may enter, in major units of the request currency. */
 export const MAX_BID_MAJOR_UNITS = 1_000_000;
 
 export type AmountProvenance = 'MINOR_UNITS' | 'LEGACY_UNVERIFIED';

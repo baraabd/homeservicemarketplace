@@ -2,6 +2,7 @@ import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import type { ServiceCategoryListResponse } from '@homeservicemarketplace/contracts';
 
 import { seedLanguage } from './fixtures';
+import { WORK_AREA_CITIES } from './work-area-city-fixtures';
 import { api, loginViaUi, REAL_API, registerProvider, type Account } from './real-api';
 import { registerSeeker, withDb, type Seeker } from './booking-fixtures';
 
@@ -36,16 +37,22 @@ const isCall =
 
 /** Make an already-registered provider able to work in Aleppo in one category:
  *  the outcome an admin approval produces (see header). */
-async function approveForWork(account: Account, categoryId: string, city: string): Promise<void> {
+async function approveForWork(
+  account: Account,
+  categoryId: string,
+  city: 'Aleppo' | 'Damascus',
+): Promise<void> {
   const key = city.toLowerCase();
   await withDb(async (db) => {
     await db.query(
       `UPDATE "ProviderProfile"
           SET status = 'ACTIVE', "onboardingState" = 'ACCEPTED', "standingState" = 'GOOD',
               "verificationState" = 'VERIFIED', verified = TRUE,
-              "serviceAreaCity" = $2, "serviceAreaCityKey" = $3
+              "serviceAreaCity" = $2, "serviceAreaCityKey" = $3,
+              "serviceAreaCityId" = $4, "serviceAreaCountry" = 'Syria',
+              "serviceAreaCountryCode" = 'SY'
         WHERE id = $1`,
-      [account.profileId, city, key],
+      [account.profileId, city, key, WORK_AREA_CITIES[city].id],
     );
     await db.query('DELETE FROM "ProviderProfileServiceCategory" WHERE "providerProfileId" = $1', [
       account.profileId,
@@ -276,7 +283,7 @@ test.describe.serial('R18 cross-role lifecycle — real browsers, API and Postgr
         body: {
           requestId,
           amountDecimal: '150',
-          currency: 'SAR',
+          currency: 'SYP',
           pricingType: 'FIXED',
           note: 'R18 first offer',
         },
@@ -285,7 +292,7 @@ test.describe.serial('R18 cross-role lifecycle — real browsers, API and Postgr
     expect(first.status).toBe(201);
     const duplicate = await api(provider.jar, '/v1/provider/bids', {
       method: 'POST',
-      body: { requestId, amountDecimal: '151', currency: 'SAR', pricingType: 'FIXED' },
+      body: { requestId, amountDecimal: '151', currency: 'SYP', pricingType: 'FIXED' },
     });
     expect(duplicate.status).toBe(409);
     const withdrawn = await api<{ bid: { status: string } }>(

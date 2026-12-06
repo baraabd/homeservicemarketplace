@@ -3,6 +3,7 @@ import { Client } from 'pg';
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 
 import { seedLanguage } from './fixtures';
+import { WORK_AREA_CITIES } from './work-area-city-fixtures';
 import { LEGAL_ACCEPTANCE } from './legal-acceptance';
 import {
   api,
@@ -72,7 +73,7 @@ async function withDb<T>(fn: (client: Client) => Promise<T>): Promise<T> {
 async function makeWorkingProvider(
   account: Account,
   categoryId: string,
-  city: string,
+  city: 'Aleppo' | 'Damascus',
   cityKey: string,
 ): Promise<void> {
   await withDb(async (db) => {
@@ -84,9 +85,12 @@ async function makeWorkingProvider(
               "verificationState" = 'VERIFIED',
               verified = TRUE,
               "serviceAreaCity" = $2,
-              "serviceAreaCityKey" = $3
+              "serviceAreaCityKey" = $3,
+              "serviceAreaCityId" = $4,
+              "serviceAreaCountry" = 'Syria',
+              "serviceAreaCountryCode" = 'SY'
         WHERE id = $1`,
-      [account.profileId, city, cityKey],
+      [account.profileId, city, cityKey, WORK_AREA_CITIES[city].id],
     );
     await db.query('DELETE FROM "ProviderProfileServiceCategory" WHERE "providerProfileId" = $1', [
       account.profileId,
@@ -402,7 +406,7 @@ test.describe('R07 request-to-provider lifecycle — real browsers, API and Post
         body: {
           requestId,
           amountDecimal,
-          currency: 'SAR',
+          currency: 'SYP',
           pricingType: 'FIXED',
           note: 'K04 offer',
         },
@@ -495,10 +499,10 @@ test.describe('R07 request-to-provider lifecycle — real browsers, API and Post
     }>(first.jar, `/v1/provider/bookings/${bookingId}`);
     expect(seekerView.status).toBe(200);
     expect(providerView.status).toBe(200);
-    expect(seekerView.body).toMatchObject({ priceAmount: 12500, currency: 'SAR', amountScale: 2 });
+    expect(seekerView.body).toMatchObject({ priceAmount: 12500, currency: 'SYP', amountScale: 2 });
     expect(providerView.body).toMatchObject({
       priceAmount: 12500,
-      currency: 'SAR',
+      currency: 'SYP',
       amountScale: 2,
     });
     for (const key of ['status', 'priceAmount', 'currency', 'scheduledAt'] as const) {

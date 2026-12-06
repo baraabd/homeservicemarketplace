@@ -18,6 +18,9 @@ export interface Bid {
 
 export interface ServiceRequest {
   id: string;
+  /** Currency and scale the server assigned to bids on this request. */
+  currency?: string;
+  amountScale?: number;
   service: string;
   serviceAr: string;
   serviceIcon: string;

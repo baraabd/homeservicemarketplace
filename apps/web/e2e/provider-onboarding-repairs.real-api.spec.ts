@@ -6,6 +6,7 @@ import type {
   ProviderPortfolioListResponse,
 } from '@homeservicemarketplace/contracts';
 
+import { WORK_AREA_CITIES } from './work-area-city-fixtures';
 import { seedLanguage } from './fixtures';
 import { readLeafletTileZoom } from '../src/test-support/read-leaflet-tile-zoom';
 import {
@@ -253,13 +254,18 @@ test('GPS, interactive red pin, applied hours and a short generated title surviv
   // Device permission was granted before navigation: this must automatically
   // select real GPS, without requiring the explicit locate button. The button
   // remains covered by tests for prompt/denied/unsupported permission.
-  await expect(page.getByTestId('service-area-city')).toHaveValue('Aleppo');
+  await expect(page.getByTestId('service-area-city')).toHaveValue(WORK_AREA_CITIES.Aleppo.id);
   await expect
     .poll(async () => {
       const { data } = await draftOf(account);
-      return [data.serviceAreaLat, data.serviceAreaLng, data.serviceAreaCity];
+      return [
+        data.serviceAreaLat,
+        data.serviceAreaLng,
+        data.serviceAreaCity,
+        data.serviceAreaCityId,
+      ];
     })
-    .toEqual([ALEPPO.latitude, ALEPPO.longitude, 'Aleppo']);
+    .toEqual([ALEPPO.latitude, ALEPPO.longitude, 'Aleppo', WORK_AREA_CITIES.Aleppo.id]);
   expect(vendorCalls).toBe(1);
   const hub = await api<ProviderOnboardingHubView>(account.jar, '/v1/me/provider/onboarding/hub');
   expect(hub.body.tasks.find((task) => task.id === 'WORK_AREA')?.status).toBe('COMPLETE');
@@ -276,6 +282,7 @@ test('GPS, interactive red pin, applied hours and a short generated title surviv
     .not.toBe(ALEPPO.latitude);
   const tapped = (await draftOf(account)).data;
   expect(tapped.serviceAreaCity).toBe('Aleppo');
+  expect(tapped.serviceAreaCityId).toBe(WORK_AREA_CITIES.Aleppo.id);
   const pin = map.locator('.pv-service-area-pin');
   const pinBox = await pin.boundingBox();
   expect(pinBox).not.toBeNull();
@@ -349,9 +356,10 @@ test('GPS, interactive red pin, applied hours and a short generated title surviv
   });
   await session.detach();
   await page.reload();
-  await expect(page.getByTestId('service-area-city')).toHaveValue('Aleppo');
+  await expect(page.getByTestId('service-area-city')).toHaveValue(WORK_AREA_CITIES.Aleppo.id);
   await expect(page.getByTestId('service-area-point')).toBeVisible();
   expect((await draftOf(account)).data).toMatchObject({
+    serviceAreaCityId: WORK_AREA_CITIES.Aleppo.id,
     serviceAreaLat: dragged.serviceAreaLat,
     serviceAreaLng: dragged.serviceAreaLng,
   });
@@ -360,12 +368,13 @@ test('GPS, interactive red pin, applied hours and a short generated title surviv
     'I provide careful home repairs, explain the work clearly, arrive on time and leave the customer with a clean finished result.';
   await enterServiceAndBio(page, account, 'plumbing', 'Plumber', bio);
   await signOutAndBackIn(page, account, '/provider/onboarding/WORK_AREA');
-  await expect(page.getByTestId('service-area-city')).toHaveValue('Aleppo');
+  await expect(page.getByTestId('service-area-city')).toHaveValue(WORK_AREA_CITIES.Aleppo.id);
   expect((await draftOf(account)).data).toMatchObject({
+    serviceAreaCityId: WORK_AREA_CITIES.Aleppo.id,
     serviceAreaLat: dragged.serviceAreaLat,
     serviceAreaLng: dragged.serviceAreaLng,
     serviceAreaCountryCode: 'SY',
-    serviceAreaCountry: null,
+    serviceAreaCountry: 'Syria',
   });
   await page.goto('/provider/onboarding/WORKING_HOURS');
   await expect(page.getByTestId('bulk-start')).toHaveValue('10:30');
@@ -402,8 +411,7 @@ test('denied location permission leaves manual city and touch map selection usab
   await expect(page.getByTestId('service-area-location-feedback')).toContainText(
     /permission|allow|denied/i,
   );
-  await page.getByTestId('service-area-city').fill('Aleppo');
-  await page.getByTestId('service-area-city').blur();
+  await page.getByTestId('service-area-city').selectOption(WORK_AREA_CITIES.Aleppo.id);
   await expect.poll(async () => (await draftOf(account)).data.serviceAreaCity).toBe('Aleppo');
   expect((await draftOf(account)).data.serviceAreaLat).toBeNull();
   const map = page.getByTestId('service-area-map').locator('.leaflet-container');
@@ -426,10 +434,12 @@ test('denied location permission leaves manual city and touch map selection usab
   const selected = (await draftOf(account)).data;
   expect(selected.serviceAreaLng).not.toBeNull();
   expect(selected.serviceAreaCity).toBe('Aleppo');
+  expect(selected.serviceAreaCityId).toBe(WORK_AREA_CITIES.Aleppo.id);
   expect(selected.serviceAreaCountryCode).toBe('SY');
   await page.reload();
-  await expect(page.getByTestId('service-area-city')).toHaveValue('Aleppo');
+  await expect(page.getByTestId('service-area-city')).toHaveValue(WORK_AREA_CITIES.Aleppo.id);
   expect((await draftOf(account)).data).toMatchObject({
+    serviceAreaCityId: WORK_AREA_CITIES.Aleppo.id,
     serviceAreaLat: selected.serviceAreaLat,
     serviceAreaLng: selected.serviceAreaLng,
   });
@@ -551,7 +561,8 @@ for (const lang of ['en', 'ar'] as const) {
       const account = await registerProvider();
       await completeDraft(account);
       await writeStep(account, 'LOCATION', {
-        serviceAreaCity: lang === 'ar' ? 'حلب' : 'Aleppo',
+        serviceAreaCity: WORK_AREA_CITIES.Aleppo.nameEn,
+        serviceAreaCityId: WORK_AREA_CITIES.Aleppo.id,
         serviceAreaCountryCode: 'SY',
         serviceAreaLat: ALEPPO.latitude,
         serviceAreaLng: ALEPPO.longitude,

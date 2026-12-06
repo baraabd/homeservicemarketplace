@@ -1,3 +1,4 @@
+import { verifiedWorkArea, WORK_AREA_CITIES } from './work-area-city-fixtures';
 import { expect, test, type Page } from '@playwright/test';
 import type { ProviderCapabilitiesResponse } from '@homeservicemarketplace/contracts';
 
@@ -64,7 +65,7 @@ const PROFILE = (over: Record<string, unknown> = {}) => ({
     topPro: false,
     availability: 'OFFLINE',
     status: 'ACTIVE',
-    serviceAreaCity: 'Aleppo',
+    ...verifiedWorkArea(WORK_AREA_CITIES.Aleppo),
     serviceAreaCountry: 'SY',
     serviceAreaLat: null,
     serviceAreaLng: null,

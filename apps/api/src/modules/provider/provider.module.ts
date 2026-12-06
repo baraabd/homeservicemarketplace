@@ -48,6 +48,8 @@ import { ProviderWalletService } from './wallet/provider-wallet.service';
 import { ProviderWorkAreaChangeController } from './work-area/work-area-change.controller';
 import { AdminWorkAreaChangeController } from './work-area/admin-work-area-change.controller';
 import { ProviderWorkAreaChangeService } from './work-area/work-area-change.service';
+import { ProviderWorkAreaCitiesService } from './work-area/work-area-cities.service';
+import { ProviderWorkAreaCitiesController } from './work-area/work-area-cities.controller';
 
 // Provider module. Hosts every provider-side surface so the
 // AuthenticationModule / AuthorizationModule / ProviderActiveGuard
@@ -101,6 +103,7 @@ import { ProviderWorkAreaChangeService } from './work-area/work-area-change.serv
   controllers: [
     ProviderController,
     ProviderWorkAreaChangeController,
+    ProviderWorkAreaCitiesController,
     AdminWorkAreaChangeController,
     // Sprint 9B.9 — the redacted preview. Read-only, and the only route in its
     // family; see the controller for why there is no mutation counterpart.
@@ -135,6 +138,7 @@ import { ProviderWorkAreaChangeService } from './work-area/work-area-change.serv
     ProviderOnboardingWizardController,
   ],
   providers: [
+    ProviderWorkAreaCitiesService,
     MarketplacePreviewService,
     ProviderPortfolioService,
     ProviderPublicProfileService,

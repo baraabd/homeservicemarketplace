@@ -30,6 +30,7 @@ function makeTx(): TransactionRunner {
 
 function makeProvider(over: Partial<ProviderProfile> = {}): ProviderProfile {
   return {
+    serviceAreaCityId: null,
     id: 'pp-1',
     userId: null,
     displayName: 'Omar Al-Khalid',

@@ -48,9 +48,12 @@ export async function listProviderEarningsTransactions(
 
 export async function getProviderEarningsChart(
   range: EarningsChartRange = '30d',
+  currency?: string,
+  signal?: AbortSignal,
 ): Promise<EarningsChart> {
   const { data } = await api.get<EarningsChart>('/v1/provider/earnings/chart', {
-    params: { range },
+    params: { range, ...(currency ? { currency } : {}) },
+    signal,
   });
   return data;
 }

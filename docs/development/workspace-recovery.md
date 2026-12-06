@@ -7,7 +7,8 @@ local workspace-state problems, not evidence of a PostgreSQL connection failure.
 
 ## Normal startup after pulling a schema change
 
-`pnpm dev`, `pnpm --filter @homeservicemarketplace/api dev` and API `dev:fast`
+`pnpm dev`, `pnpm --filter @homeservicemarketplace/api dev`, API `dev:fast`
+and API `dev:clean`
 now prepare derived Prisma artifacts before their existing preflight. When the
 installed dependency pins are correct but generated artifacts are stale,
 missing or incomplete, preparation runs the existing guarded generator, checks
@@ -113,6 +114,52 @@ Use the configured port when it is not `4000`. Recovery success only certifies
 the dependency metadata, generated schema and API typecheck. Native-module
 loading, database readiness and browser flows still require their own checks.
 A separate CI workflow exercises real Sharp encoding on Windows and Linux.
+
+## The browser receives 404 for a newly added API route
+
+The checkout and the running API are separate states. A current Git revision
+does not prove an older watcher or container loaded the new code. Likewise,
+`dev:clean` recompiles source but still needs a current generated Prisma Client.
+All three native API dev entry points now run the same guarded preparation.
+
+Missing generated members such as `ProviderWorkAreaChange`, `serviceAreaRevision`
+or new audit enums indicate that the generated client must be refreshed before
+the new source can compile. Stop the repository's watcher, then use:
+
+```powershell
+pnpm --filter @homeservicemarketplace/database generate
+if ($LASTEXITCODE -ne 0) { throw "Prisma generation failed." }
+
+pnpm --filter @homeservicemarketplace/database migrate:deploy
+if ($LASTEXITCODE -ne 0) { throw "Migration failed. Do not start the API." }
+
+pnpm --filter @homeservicemarketplace/api dev:clean
+```
+
+`migrate:deploy` applies checked-in pending migrations to the database selected
+by your local configuration. Generation alone does not update that schema.
+Use the local database intended for this checkout; no reset or volume removal
+is needed. If dependency checks fail, use `dev:repair` first as described above.
+
+Once the API is listening, run this from a second terminal with the **web dev
+server's environment**:
+
+```powershell
+node scripts/dev/api-runtime-doctor.cjs
+```
+
+It resolves the same Vite API origin and checks liveness, readiness and the
+protected work-area, city-catalog and money-access routes. Their anonymous
+response must be `401` with the authentication error contract. A route `404`
+indicates that this API origin does not expose the expected route; a connection
+failure means no HTTP response was received. Redirects are not followed and
+response bodies are bounded. The command sends no credentials or writes and
+prints only selected status fields. A reported source SHA is informational;
+it does not attest that an uncommitted local tree is deployed.
+
+Passing these checks establishes runtime readiness and route registration.
+Authenticated approval, portfolio and financial-permission flows still require
+their own acceptance tests. It does not certify OTP delivery.
 
 ## Compilation passes, then Redis reports `Connection is closed`
 

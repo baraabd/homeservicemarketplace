@@ -6,6 +6,7 @@ import {
   WORKING_CAPABILITIES,
 } from '../src/test-support/provider-capability-fixtures';
 import { SUBMITTED_CAPABILITIES } from './provider-capabilities-fixtures';
+import { WORK_AREA_CITIES, verifiedWorkArea, workAreaCityCatalog } from './work-area-city-fixtures';
 
 import type { Locale } from './phase5-evidence-ledger';
 import type { Phase5State, ServerPrecondition } from './phase5-visual-states';
@@ -70,7 +71,7 @@ const profileAt = (status: string) => ({
     topPro: false,
     availability: 'OFFLINE',
     status,
-    serviceAreaCity: 'Aleppo',
+    ...verifiedWorkArea(WORK_AREA_CITIES.Aleppo),
     serviceAreaCountry: 'Syria',
     serviceAreaLat: null,
     serviceAreaLng: null,
@@ -166,10 +167,10 @@ const hub = (over: Record<string, unknown> = {}) => ({
 /**
  * The application, populated as the approved screens show it.
  *
- * The values are the prototype's own — Ahmad Fatal, 14 years, a car, Aleppo /
- * Al-Furqan, 15 km, Sunday–Thursday 09:00–17:00 — because the comparison is
- * against a picture that contains those strings. Using different content would
- * fail every cell on text the design never claimed to specify.
+ * Preserve the prototype's provider, experience, radius and weekly schedule.
+ * Work area now selects the canonical city Aleppo from the country catalog;
+ * the former free-text neighborhood is no longer an accepted city value.
+ * Frozen reference images and comparison thresholds remain unchanged.
  */
 const DRAFT_DATA = {
   providerType: 'INDIVIDUAL',
@@ -179,7 +180,8 @@ const DRAFT_DATA = {
   phoneNumber: '0936706600',
   phoneVerified: false,
 
-  serviceAreaCity: 'Aleppo, Al-Furqan', // replaced per locale — see localised()
+  serviceAreaCity: WORK_AREA_CITIES.Aleppo.nameEn,
+  serviceAreaCityId: WORK_AREA_CITIES.Aleppo.id,
   serviceAreaCountry: 'Syria',
   serviceAreaCountryCode: 'SY',
   serviceAreaLat: null,
@@ -270,12 +272,12 @@ const DRAFT_DATA = {
 };
 
 /**
- * The free text the PROVIDER wrote, in the language they wrote it in.
+ * The provider's biography is free text in the language they wrote it in.
  *
  * The approved reference is captured twice, and its Arabic screens show an
- * Arabic provider: an Arabic bio, an Arabic city. That is not a translation of
- * the English capture — the draft carries ONE bio, because a provider writes
- * one — it is a different provider's data, which is what the reference depicts.
+ * Arabic provider: an Arabic bio and a localized city option. The biography
+ * remains provider-authored; the city stores one canonical catalog name and ID
+ * while the select displays the catalog's Arabic label.
  *
  * Supplying English prose to the Arabic cell compared the right screen against
  * the wrong content: it happened to stay under the ratio on the shorter
@@ -297,11 +299,11 @@ const RETURN_REASON = {
 
 const LOCALISED = {
   en: {
-    serviceAreaCity: 'Aleppo, Al-Furqan',
+    serviceAreaCity: WORK_AREA_CITIES.Aleppo.nameEn,
     bio: 'Painting professional with 14 years of experience. I arrive on time and keep the work area clean.',
   },
   ar: {
-    serviceAreaCity: 'حلب، الفرقان',
+    serviceAreaCity: WORK_AREA_CITIES.Aleppo.nameEn,
     bio: 'فني دهانات بخبرة 14 عاماً. ألتزم بالمواعيد وأحافظ على نظافة المكان أثناء العمل.',
   },
 } as const;
@@ -714,6 +716,12 @@ export async function installPrecondition(
       return json(route, draftBody);
     }
 
+    if (url.includes('/me/provider/work-area-cities')) {
+      if (expired)
+        return json(route, { success: false, error: { code: 'AUTH_TOKEN_EXPIRED' } }, 401);
+      return json(route, workAreaCityCatalog(new URL(url).searchParams.get('countryCode')));
+    }
+
     if (url.includes('/me/provider/upgrade')) {
       upgradeRequested = true;
       return json(route, profileAt('DRAFT'));
@@ -869,13 +877,16 @@ export async function assertStateSemantics(
       name: locale === 'ar' ? 'الدولة' : 'Country',
       exact: true,
     });
-    const city = page.getByRole('textbox', {
+    const city = page.getByRole('combobox', {
       name: locale === 'ar' ? 'المدينة' : 'City',
       exact: true,
     });
     await expect(country).toHaveValue('SY');
     await expect(country).toBeEnabled();
-    await expect(city).toHaveValue(LOCALISED[locale].serviceAreaCity);
+    await expect(city).toHaveValue(WORK_AREA_CITIES.Aleppo.id);
+    await expect(city.locator('option:checked')).toHaveText(
+      locale === 'ar' ? WORK_AREA_CITIES.Aleppo.nameAr : WORK_AREA_CITIES.Aleppo.nameEn,
+    );
     await expect(city).toBeEnabled();
   }
   if (state.id !== 16) return;

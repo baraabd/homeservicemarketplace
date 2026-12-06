@@ -15,7 +15,8 @@ describe('Provider financial history route wrapper', () => {
     auth.user = { id: 'provider-one' };
     mock = new MockAdapter(api);
     client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    mock.onGet().reply(403, {});
+    mock.onGet('/v1/money/access').reply(200, { canReadSelf: true, canPurchaseSelf: false });
+    mock.onGet('/v1/money/history/records').reply(403, {});
   });
   afterEach(() => {
     cleanup();
@@ -36,8 +37,9 @@ describe('Provider financial history route wrapper', () => {
     expect(
       await screen.findByText('You do not have permission to read these financial records.'),
     ).toBeVisible();
-    await waitFor(() => expect(mock.history.get).toHaveLength(1));
+    await waitFor(() => expect(mock.history.get).toHaveLength(2));
     expect(mock.history.get.map((request) => request.url).sort()).toEqual([
+      '/v1/money/access',
       '/v1/money/history/records',
     ]);
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(
@@ -55,8 +57,15 @@ describe('Provider financial history route wrapper', () => {
     expect(screen.getByText('Sign in to view financial records.')).toBeVisible();
     expect(mock.history.get).toHaveLength(0);
   });
+  it('does not issue protected history reads when current billing access is denied', async () => {
+    mock.onGet('/v1/money/access').reply(200, { canReadSelf: false, canPurchaseSelf: false });
+    mount();
+    await screen.findByText('You do not have permission to read these financial records.');
+    expect(mock.history.get.map((request) => request.url)).toEqual(['/v1/money/access']);
+  });
   it('renders a successful history read without requesting an absent provider summary', async () => {
     mock.resetHandlers();
+    mock.onGet('/v1/money/access').reply(200, { canReadSelf: true, canPurchaseSelf: false });
     mock.onGet('/v1/money/history/records').reply(200, {
       contractVersion: 'hsm.money.v1',
       reportVersion: 'hsm.finance-operations.v1',
@@ -77,6 +86,9 @@ describe('Provider financial history route wrapper', () => {
       expect(timestamp).toHaveTextContent('UTC');
     expect(screen.queryByText('Loading financial records…')).toBeNull();
     expect(screen.queryByText('Financial records could not be loaded.')).toBeNull();
-    expect(mock.history.get.map((request) => request.url)).toEqual(['/v1/money/history/records']);
+    expect(mock.history.get.map((request) => request.url)).toEqual([
+      '/v1/money/access',
+      '/v1/money/history/records',
+    ]);
   });
 });

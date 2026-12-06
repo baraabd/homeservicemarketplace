@@ -40,9 +40,9 @@ const enabled = process.env.RUN_DB_INTEGRATION === '1';
   const X = 'it-r17x-';
   // Bookings providers live in their own town so the fan-out cases see only
   // the providers they were built for.
-  const BOOK_CITY = 'R17X Bookings';
-  const FAN_CITY = 'R17X Fanout';
-  const ELSEWHERE = 'R17X Elsewhere';
+  const BOOK_CITY = 'Damascus';
+  const FAN_CITY = 'Aleppo';
+  const ELSEWHERE = 'Homs';
   const cat = { a: `${X}cat-a`, b: `${X}cat-b` };
   const PAGE = 50; // the API's default page size (provider-bookings.service)
   const OWNED = 2 * PAGE + 5; // three pages, two boundaries
@@ -364,6 +364,8 @@ const enabled = process.env.RUN_DB_INTEGRATION === '1';
           verificationState: f.verification ?? 'VERIFIED',
           serviceAreaCity: f.city,
           serviceAreaCityKey: normaliseCityKey(f.city),
+          serviceAreaCountryCode: 'SY',
+          serviceAreaCountry: 'Syria',
         },
       });
       for (const c of f.cats)

@@ -155,8 +155,10 @@ d('Phase 3 Journey A — pending specialty permits submission (real Postgres)', 
     await step('PROVIDER_TYPE', { providerType: 'INDIVIDUAL' });
     await step('IDENTITY', { displayName: 'Nour Haddad', phoneNumber: '+963900000123' });
     await step('LOCATION', {
-      serviceAreaCity: 'JourneyACity',
-      serviceAreaCountry: 'SY',
+      serviceAreaCity: 'Aleppo',
+      serviceAreaCityId: 'geonames-170063',
+      serviceAreaCountryCode: 'SY',
+      serviceAreaCountry: 'Syria',
       serviceAreaRadiusKm: 20,
     });
     // THE OPERATION UNDER TEST: choosing a leaf the provider does not hold

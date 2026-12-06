@@ -442,6 +442,8 @@ async function harness() {
       expect(actual).toEqual({
         id: previous!.id,
         userId: previous!.userId,
+        serviceAreaCountry: previous!.serviceAreaCountry,
+        serviceAreaCountryCode: previous!.serviceAreaCountryCode,
         serviceAreaLat: previous!.serviceAreaLat,
         serviceAreaLng: previous!.serviceAreaLng,
         serviceAreaRadiusKm: previous!.serviceAreaRadiusKm,
