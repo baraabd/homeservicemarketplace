@@ -2,7 +2,12 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 
 import { captureReference, cellDir, diffImages, writeArtifact } from './phase5-capture';
-import { installPrecondition, reachState } from './phase5-app-states';
+import {
+  assertSessionRecoveryAction,
+  assertStateSemantics,
+  installPrecondition,
+  reachState,
+} from './phase5-app-states';
 import {
   CANONICAL_VIEWPORT,
   LOCALES,
@@ -148,6 +153,7 @@ test.describe('Phase 5A — approved states, EN and AR at 390x844', () => {
         await page.goto(state.route);
         await reachState(page, state);
         await settle(page, state);
+        await assertStateSemantics(page, state, locale);
 
         const revision = await captureRevision(page, state, locale);
         if (revision) writeArtifact(dir, 'revision.json', `${JSON.stringify(revision, null, 2)}\n`);
@@ -319,6 +325,7 @@ test.describe('Phase 5A — approved states, EN and AR at 390x844', () => {
         } else {
           expect(outcome.diffPixelRatio, 'diffPixelRatio').toBeLessThanOrEqual(0.005);
         }
+        await assertSessionRecoveryAction(page, state);
       });
     }
   }

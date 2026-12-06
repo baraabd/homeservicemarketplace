@@ -44,10 +44,6 @@ import { MapContainer, Marker, Popup, TileLayer, useMap } from 'react-leaflet';
 import 'leaflet/dist/leaflet.css';
 
 // ─── Map config ──────────────────────────────────────────────────────────────
-// Riyadh fallback used when the provider profile carries no service-area
-// coordinates AND there are no markers to fit bounds against. Same
-// ordering convention as Leaflet (lat, lng).
-const RIYADH_FALLBACK: [number, number] = [24.7136, 46.6753];
 const DEFAULT_MAP_ZOOM = 12;
 const FIT_BOUNDS_MAX_ZOOM = 14;
 const OSM_TILE_URL = 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png';
@@ -505,17 +501,24 @@ function JobMarker({
 
 // ─── Map auto-fit helper ──────────────────────────────────────────────────────
 // Mounted as a child of MapContainer so it can call useMap(). Whenever
-// the (memoised) list of marker coordinates changes, we fitBounds the
-// map to include them all. With 0 coords it leaves the map at the
-// default center (Riyadh / provider service-area), with 1 coord the
-// maxZoom cap prevents the single-point zoom-to-the-moon behaviour.
-function MapAutoFit({ points }: { points: Array<[number, number]> }) {
+// the approved area or marker coordinates change, update the existing map.
+// MapContainer's center prop only applies when the Leaflet instance mounts.
+function MapAutoFit({
+  points,
+  center,
+}: {
+  points: Array<[number, number]>;
+  center: [number, number];
+}) {
   const map = useMap();
   // Stable stringified key so the effect doesn't refire on identity
   // changes when the underlying lat/lng list is unchanged.
   const key = points.map((p) => `${p[0]},${p[1]}`).join('|');
   useEffect(() => {
-    if (points.length === 0) return;
+    if (points.length === 0) {
+      map.setView(center, DEFAULT_MAP_ZOOM, { animate: false });
+      return;
+    }
     const bounds = L.latLngBounds(points);
     map.fitBounds(bounds, {
       padding: [40, 40],
@@ -525,7 +528,7 @@ function MapAutoFit({ points }: { points: Array<[number, number]> }) {
     // points is a fresh array on every render — depend on the stable
     // key above; map is stable from useMap.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [map, key]);
+  }, [map, key, center[0], center[1]]);
   return null;
 }
 
@@ -726,13 +729,30 @@ function JobDetailOverlay({
 export function LiveJobsScreen() {
   const { lang } = useLang();
   const profileQuery = useProviderProfile();
+  const approvedProfile = profileQuery.data?.profile;
+  const workAreaKey = JSON.stringify([
+    approvedProfile?.id,
+    approvedProfile?.serviceAreaRevision,
+    approvedProfile?.serviceAreaCountryCode,
+    approvedProfile?.serviceAreaCountry,
+    approvedProfile?.serviceAreaCity,
+    approvedProfile?.serviceAreaLat,
+    approvedProfile?.serviceAreaLng,
+    approvedProfile?.serviceAreaRadiusKm,
+  ]);
   // Sprint 5.2 (canonical): live feed of OPEN_FOR_BIDS service
   // requests against /v1/provider/available-requests, polled every
   // 20s with refetchOnWindowFocus. The hook scopes to the provider's
   // approved categories server-side (empty when none are approved)
   // and hides every request the provider already has an
   // active bid on.
-  const availableRequestsQuery = useAvailableRequestPages();
+  const availableRequestsQuery = useAvailableRequestPages(
+    {},
+    {
+      workAreaKey,
+      enabled: Boolean(approvedProfile),
+    },
+  );
   const apiRequests = useMemo(
     () =>
       flattenAvailableRequestPages(availableRequestsQuery.data?.pages).map(mapAvailableJobToLegacy),
@@ -782,6 +802,14 @@ export function LiveJobsScreen() {
   //      mid-poll (the effect cleanup + remount re-establishes the
   //      baseline cleanly).
   const seenRequestIdsRef = useRef<Set<string> | null>(null);
+  useEffect(() => {
+    // A detail/offer selected in the previous area must not survive approval
+    // of a new one. Existing bookings live on their separate route.
+    setDetailReq(null);
+    setBiddingReq(null);
+    setSheetOpen(false);
+    seenRequestIdsRef.current = null;
+  }, [workAreaKey]);
   const latestRequests = availableRequestsQuery.data?.pages[0]?.items;
   useEffect(() => {
     if (!latestRequests) return;
@@ -857,87 +885,98 @@ export function LiveJobsScreen() {
     [geolocatedReqs],
   );
 
-  // Default center precedence:
-  //   1. Provider profile's configured service area (when both lat/lng
-  //      are set on /v1/me/provider/profile).
-  //   2. Forward-geocode `serviceAreaCity` via OpenStreetMap Nominatim
-  //      so seeded providers (Aleppo, Damascus, …) whose lat/lng are
-  //      still null get a city-relevant default instead of Riyadh.
-  //   3. Riyadh — the product's primary market today.
-  // The MapAutoFit child overrides this with fitBounds when there is at
-  // least one geolocated marker; the center matters mainly for the
-  // empty-feed and provider-not-yet-onboarded cases.
-  //
-  // `null` while we wait for the profile query / Nominatim — Leaflet's
-  // MapContainer throws if it mounts against a missing center, so the
-  // gate below the JSX defers the mount until we have a real value.
-  const [dynamicCenter, setDynamicCenter] = useState<[number, number] | null>(null);
+  // Use only the approved profile. Legacy profiles without a saved point
+  // may resolve their saved city within the selected country. A failed lookup
+  // stays explicit rather than moving the map to an unrelated fallback city.
+  const [mapResolution, setMapResolution] = useState<{
+    key: string;
+    center: [number, number] | null;
+    loading: boolean;
+  } | null>(null);
+  const [mapAttempt, setMapAttempt] = useState(0);
+  const profileLoaded = Boolean(approvedProfile);
+  const approvedLat = approvedProfile?.serviceAreaLat;
+  const approvedLng = approvedProfile?.serviceAreaLng;
+  const approvedCity = approvedProfile?.serviceAreaCity?.trim() ?? '';
+  const approvedCountry = approvedProfile?.serviceAreaCountry?.trim() ?? '';
+  const approvedCountryCode = approvedProfile?.serviceAreaCountryCode?.trim().toLowerCase() ?? '';
+  const dynamicCenter = mapResolution?.key === workAreaKey ? mapResolution.center : null;
+  const mapLoading =
+    profileQuery.isPending ||
+    (profileLoaded && (mapResolution?.key !== workAreaKey || mapResolution.loading));
 
   useEffect(() => {
-    const profile = profileQuery.data?.profile;
-    // Wait for the profile to load before deciding. We don't render the
-    // map either, so the user just sees the loading placeholder for a
-    // beat — strictly better than mounting against a wrong default and
-    // then jumping.
-    if (!profile) return;
-
-    // 1. Explicit coords — use immediately.
-    if (profile.serviceAreaLat != null && profile.serviceAreaLng != null) {
-      setDynamicCenter([profile.serviceAreaLat, profile.serviceAreaLng]);
+    if (!profileLoaded) return;
+    const finish = (center: [number, number] | null) => {
+      setMapResolution({ key: workAreaKey, center, loading: false });
+    };
+    if (
+      typeof approvedLat === 'number' &&
+      Number.isFinite(approvedLat) &&
+      typeof approvedLng === 'number' &&
+      Number.isFinite(approvedLng) &&
+      Math.abs(approvedLat) <= 90 &&
+      Math.abs(approvedLng) <= 180
+    ) {
+      finish([approvedLat, approvedLng]);
+      return;
+    }
+    if (!approvedCity || (!approvedCountry && !approvedCountryCode)) {
+      finish(null);
       return;
     }
 
-    // 2. Forward-geocode the city. Nominatim's usage policy
-    // (https://operations.osmfoundation.org/policies/nominatim/)
-    // accepts ≤1 req/sec/server; one request per profile is well
-    // within budget. We send `Accept-Language: ar,en` so Syrian/Saudi
-    // city names resolve in their native scripts. Production at scale
-    // should switch to a paid geocoder or self-host.
-    const city = profile.serviceAreaCity?.trim() ?? '';
-    if (city.length > 0) {
-      const controller = new AbortController();
-      let cancelled = false;
-      void (async () => {
-        try {
-          const res = await fetch(
-            `https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(city)}`,
-            { signal: controller.signal, headers: { 'Accept-Language': 'ar,en' } },
-          );
-          if (cancelled) return;
-          if (!res.ok) {
-            setDynamicCenter(RIYADH_FALLBACK);
-            return;
-          }
-          const body = (await res.json()) as Array<{ lat?: string; lon?: string }>;
-          if (cancelled) return;
-          const top = body[0];
-          if (top?.lat && top?.lon) {
-            const lat = Number.parseFloat(top.lat);
-            const lon = Number.parseFloat(top.lon);
-            if (Number.isFinite(lat) && Number.isFinite(lon)) {
-              setDynamicCenter([lat, lon]);
-              return;
-            }
-          }
-          // Empty result OR malformed coords → Riyadh.
-          setDynamicCenter(RIYADH_FALLBACK);
-        } catch {
-          // AbortError (cleanup) lands here too; the cancelled guard
-          // above already prevented a setState on unmount, so a
-          // blanket Riyadh fallback for "anything went wrong" is
-          // safe for the remaining (network / parse) failures.
-          if (!cancelled) setDynamicCenter(RIYADH_FALLBACK);
-        }
-      })();
-      return () => {
-        cancelled = true;
-        controller.abort();
-      };
-    }
-
-    // 3. No coords AND no city — Riyadh.
-    setDynamicCenter(RIYADH_FALLBACK);
-  }, [profileQuery.data?.profile]);
+    const controller = new AbortController();
+    let cancelled = false;
+    const timeout = setTimeout(() => controller.abort(), 8_000);
+    setMapResolution({ key: workAreaKey, center: null, loading: true });
+    void (async () => {
+      try {
+        const query = new URLSearchParams({
+          format: 'json',
+          limit: '1',
+          q: [approvedCity, approvedCountry].filter(Boolean).join(', '),
+        });
+        if (/^[a-z]{2}$/.test(approvedCountryCode)) query.set('countrycodes', approvedCountryCode);
+        const response = await fetch(`https://nominatim.openstreetmap.org/search?${query}`, {
+          signal: controller.signal,
+          headers: { 'Accept-Language': 'ar,en' },
+        });
+        if (!response.ok) throw new Error('Work-area lookup failed');
+        const body = (await response.json()) as Array<{ lat?: unknown; lon?: unknown }>;
+        if (cancelled) return;
+        const top = Array.isArray(body) ? body[0] : null;
+        const lat = typeof top?.lat === 'string' && top.lat.trim() ? Number(top.lat) : NaN;
+        const lng = typeof top?.lon === 'string' && top.lon.trim() ? Number(top.lon) : NaN;
+        finish(
+          Number.isFinite(lat) &&
+            Number.isFinite(lng) &&
+            Math.abs(lat) <= 90 &&
+            Math.abs(lng) <= 180
+            ? [lat, lng]
+            : null,
+        );
+      } catch {
+        if (!cancelled) finish(null);
+      } finally {
+        clearTimeout(timeout);
+      }
+    })();
+    return () => {
+      cancelled = true;
+      clearTimeout(timeout);
+      controller.abort();
+    };
+  }, [
+    profileLoaded,
+    workAreaKey,
+    approvedLat,
+    approvedLng,
+    approvedCity,
+    approvedCountry,
+    approvedCountryCode,
+    mapAttempt,
+  ]);
 
   const L = {
     title: lang === 'ar' ? 'الوظائف النشطة' : 'Live Jobs',
@@ -963,6 +1002,10 @@ export function LiveJobsScreen() {
     showing: (n: number) =>
       lang === 'ar' ? `عدد الطلبات المحمّلة: ${n}` : `Showing ${n} loaded requests`,
     loading: lang === 'ar' ? 'جارٍ التحميل…' : 'Loading nearby jobs…',
+    locationUnavailable:
+      lang === 'ar'
+        ? 'تعذّر عرض موقع منطقة عملك على الخريطة. يمكنك عرض الطلبات من الزر أدناه.'
+        : 'Your work-area location could not be shown on the map. You can still open the requests below.',
     blocked:
       lang === 'ar'
         ? 'حسابك ليس نشطًا. يمكن للمسؤول تفعيله من لوحة الإدارة.'
@@ -1024,7 +1067,7 @@ export function LiveJobsScreen() {
   return (
     <div className="absolute inset-0 flex flex-col overflow-hidden">
       {/* Map */}
-      <div className="flex-1 relative overflow-hidden">
+      <div className="flex-1 relative overflow-hidden" data-testid="provider-jobs-map-area">
         {/*
           Leaflet's MapContainer renders its own DOM tree (panes for
           tiles / markers / popups) with internal z-indices up to ~700.
@@ -1035,22 +1078,31 @@ export function LiveJobsScreen() {
           parent flex level, not inside Leaflet's pane stack.
         */}
         {/*
-          dynamicCenter is null until the profile query AND any
-          Nominatim forward-geocode have resolved. Mounting Leaflet
-          against a null center throws bounds errors; the gate keeps
-          the map unmounted until we have a real coordinate. The
-          loading copy below mirrors the empty-state visuals so the
-          screen never shows raw Leaflet chrome with no tile.
+          The map remains unmounted until the approved work area has a real
+          coordinate. Lookup errors are explicit, without selecting a city.
         */}
         {dynamicCenter === null ? (
           <div
-            className="absolute inset-0 flex items-center justify-center bg-slate-50"
+            className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-slate-50 px-8 text-center dark:bg-slate-900"
             role="status"
             aria-live="polite"
+            data-testid="provider-map-location-status"
           >
-            <span className="text-slate-400" style={{ fontSize: '13px', fontWeight: 600 }}>
-              {L.loading}
+            <span
+              className="text-slate-600 dark:text-slate-300"
+              style={{ fontSize: '13px', fontWeight: 600 }}
+            >
+              {mapLoading ? L.loading : L.locationUnavailable}
             </span>
+            {!mapLoading && approvedCity && (
+              <button
+                type="button"
+                className="min-h-11 rounded-xl border border-slate-300 px-4 text-sm dark:text-white"
+                onClick={() => setMapAttempt((attempt) => attempt + 1)}
+              >
+                {L.retry}
+              </button>
+            )}
           </div>
         ) : (
           <MapContainer
@@ -1063,7 +1115,7 @@ export function LiveJobsScreen() {
             aria-label={lang === 'ar' ? 'خريطة الوظائف الحية' : 'Live jobs map'}
           >
             <TileLayer attribution={OSM_ATTRIBUTION} url={OSM_TILE_URL} />
-            <MapAutoFit points={markerPoints} />
+            <MapAutoFit points={markerPoints} center={dynamicCenter} />
             {geolocatedReqs.map((req) => (
               <JobMarker
                 key={req.id}
@@ -1112,7 +1164,11 @@ export function LiveJobsScreen() {
           </div>
           <div className="flex items-center gap-2 bg-black/60 backdrop-blur-md rounded-2xl px-3 py-2 border border-white/10">
             <Navigation size={12} className="text-blue-400" />
-            <span className="text-white" style={{ fontSize: '12px' }}>
+            <span
+              className="text-white"
+              style={{ fontSize: '12px' }}
+              data-testid="provider-map-work-area"
+            >
               {serviceAreaLabel}
             </span>
           </div>
@@ -1126,35 +1182,38 @@ export function LiveJobsScreen() {
             the bottom sheet is open, the request-detail overlay is open,
             or the bidding modal is open. */}
         {!sheetOpen && !detailReq && !biddingReq && (
-          <motion.button
-            data-testid="pull-up-control"
-            className="absolute bottom-4 start-1/2 -translate-x-1/2 flex flex-col items-center gap-1 z-[1000]"
-            onClick={() => setSheetOpen(true)}
-            animate={{ y: [0, -6, 0] }}
-            transition={{ repeat: Infinity, duration: 1.8 }}
-          >
-            <div className="bg-white/90 backdrop-blur-md rounded-full px-4 py-2 shadow-lg border border-white/20 flex items-center gap-2">
-              <ChevronUp size={14} className="text-slate-500" />
-              <span className="text-slate-700" style={{ fontSize: '12px', fontWeight: 600 }}>
-                {L.drag}
-              </span>
-              <span
-                className="w-5 h-5 rounded-full bg-blue-600 text-white flex items-center justify-center"
-                style={{ fontSize: '10px', fontWeight: 800 }}
-                data-testid="job-count-badge"
-              >
-                {/*
+          <div className="pointer-events-none absolute inset-x-0 bottom-4 z-[1000] flex justify-center px-4">
+            <motion.button
+              type="button"
+              data-testid="pull-up-control"
+              className="pointer-events-auto flex min-h-11 max-w-full flex-col items-center justify-center gap-1"
+              onClick={() => setSheetOpen(true)}
+              animate={{ y: [0, -6, 0] }}
+              transition={{ repeat: Infinity, duration: 1.8 }}
+            >
+              <div className="bg-white/90 backdrop-blur-md rounded-full px-4 py-2 shadow-lg border border-white/20 flex items-center gap-2">
+                <ChevronUp size={14} className="text-slate-500" />
+                <span className="text-slate-700" style={{ fontSize: '12px', fontWeight: 600 }}>
+                  {L.drag}
+                </span>
+                <span
+                  className="w-5 h-5 rounded-full bg-blue-600 text-white flex items-center justify-center"
+                  style={{ fontSize: '10px', fontWeight: 800 }}
+                  data-testid="job-count-badge"
+                >
+                  {/*
                   Reflects the count of cards the operator will see when
                   they pull the bottom sheet up — i.e. activeReqs after
                   the all/pending/bidding filter is applied. The earlier
                   shape (pending count regardless of filter) drifted from
                   the sheet contents whenever the filter wasn't 'all'.
                 */}
-                {filteredReqs.length}
-                {availableRequestsQuery.hasNextPage ? '+' : ''}
-              </span>
-            </div>
-          </motion.button>
+                  {filteredReqs.length}
+                  {availableRequestsQuery.hasNextPage ? '+' : ''}
+                </span>
+              </div>
+            </motion.button>
+          </div>
         )}
       </div>
 

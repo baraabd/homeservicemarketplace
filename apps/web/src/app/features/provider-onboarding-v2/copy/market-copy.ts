@@ -7,15 +7,16 @@ export type Lang = 'en' | 'ar';
 //
 // COUNTRY NAMES ARE NOT TRANSLATED HERE, AND THAT IS DELIBERATE
 //
-// The server sends a `displayNameKey` per market rather than a name, precisely
-// so the client owns the wording. But a hard-coded table here would go stale
+// The server sends an ISO `countryCode` and a separate `displayNameKey` per
+// market. The ISO code is the input Intl accepts; an opaque key such as
+// `market.SY` is not a region code. A hard-coded table here would go stale
 // the moment an operator opens a market this bundle has never heard of, and a
 // provider would be offered a blank row or a raw key.
 //
-// So the key is resolved through `Intl.DisplayNames`, which knows every ISO
+// So the code is resolved through `Intl.DisplayNames`, which knows every ISO
 // country in both languages and is already in every browser this app supports.
 // A market the platform opens tomorrow is named correctly by a bundle shipped
-// today. The key is the fallback when Intl has no answer, which is visible and
+// today. The code is the fallback when Intl has no answer, which is visible and
 // debuggable rather than blank.
 
 export interface MarketCopy {
@@ -108,18 +109,18 @@ export const MARKET_COPY: Record<Lang, MarketCopy> = { en: EN, ar: AR };
 /**
  * A country's name in the reader's language.
  *
- * `displayNameKey` from the server is an ISO 3166-1 alpha-2 code. `Intl` knows
+ * `countryCode` from the server is an ISO 3166-1 alpha-2 code. `Intl` knows
  * them all, in both languages, and stays correct for markets opened after this
  * bundle shipped — which a hard-coded table cannot.
  *
- * Falls back to the key itself rather than to an empty string: a visible "SY"
+ * Falls back to the code itself rather than to an empty string: a visible "SY"
  * is debuggable, a blank row is not.
  */
-export function countryName(displayNameKey: string, lang: Lang): string {
+export function countryName(countryCode: string, lang: Lang): string {
   try {
     const names = new Intl.DisplayNames([lang === 'ar' ? 'ar' : 'en'], { type: 'region' });
-    return names.of(displayNameKey.toUpperCase()) ?? displayNameKey;
+    return names.of(countryCode.toUpperCase()) ?? countryCode;
   } catch {
-    return displayNameKey;
+    return countryCode;
   }
 }

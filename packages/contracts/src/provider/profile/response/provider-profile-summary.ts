@@ -38,6 +38,10 @@ export interface ProviderProfileSummary {
   status: ProviderProfileStatus;
   serviceAreaCity: string | null;
   serviceAreaCountry: string | null;
+  /** Approved operating country; absent only in an older API response. */
+  serviceAreaCountryCode?: string | null;
+  /** Changes only when an operating-area request is approved. */
+  serviceAreaRevision?: number;
   serviceAreaLat: number | null;
   serviceAreaLng: number | null;
   serviceAreaRadiusKm: number | null;

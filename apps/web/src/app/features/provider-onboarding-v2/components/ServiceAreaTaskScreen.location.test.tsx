@@ -210,6 +210,7 @@ function sent() {
 
 describe('explicit GPS and manual location use the same persisted draft', () => {
   it('waits for the selected market before automatic GPS and never queues an outside point', async () => {
+    stored.data.serviceAreaCity = null;
     stored.data.serviceAreaCountry = null;
     stored.data.serviceAreaCountryCode = null;
     const query = vi.fn().mockResolvedValue({ state: 'granted' });
@@ -242,6 +243,7 @@ describe('explicit GPS and manual location use the same persisted draft', () => 
   });
 
   it('keeps a manual city entered while the automatic permission check is pending', async () => {
+    stored.data.serviceAreaCity = null;
     const permission = deferred<{ state: PermissionState }>();
     const query = vi.fn().mockReturnValue(permission.promise);
     Object.defineProperty(navigator, 'permissions', {
@@ -259,6 +261,7 @@ describe('explicit GPS and manual location use the same persisted draft', () => 
   });
 
   it('auto-selects GPS only after permission was previously granted', async () => {
+    stored.data.serviceAreaCity = null;
     const query = vi.fn().mockResolvedValue({ state: 'granted' });
     Object.defineProperty(navigator, 'permissions', {
       configurable: true,
@@ -277,6 +280,7 @@ describe('explicit GPS and manual location use the same persisted draft', () => 
   });
 
   it('does not request GPS on a fresh permission prompt; manual controls remain active', async () => {
+    stored.data.serviceAreaCity = null;
     Object.defineProperty(navigator, 'permissions', {
       configurable: true,
       value: { query: vi.fn().mockResolvedValue({ state: 'prompt' }) },
@@ -293,6 +297,65 @@ describe('explicit GPS and manual location use the same persisted draft', () => 
     expect(getCurrentPosition).not.toHaveBeenCalled();
     expect(geocode).not.toHaveBeenCalled();
     expect(stored.data.serviceAreaCity).toBe('Hama');
+  });
+
+  it('keeps the saved country visible and never replaces a saved city with granted device location', async () => {
+    const query = vi.fn().mockResolvedValue({ state: 'granted' });
+    Object.defineProperty(navigator, 'permissions', { configurable: true, value: { query } });
+    const first = await mount();
+    expect(await screen.findByTestId('market-select')).toHaveValue('SY');
+    expect(screen.getByTestId('service-area-city')).toHaveValue('Aleppo');
+    expect(query).not.toHaveBeenCalled();
+    expect(getCurrentPosition).not.toHaveBeenCalled();
+    first.unmount();
+    await mount();
+    expect(screen.getByTestId('service-area-city')).toHaveValue('Aleppo');
+    expect(getCurrentPosition).not.toHaveBeenCalled();
+    expect(mock.history.patch).toHaveLength(0);
+  });
+
+  it('clears the old city and pin when the provider explicitly chooses another work country', async () => {
+    stored.data.serviceAreaLat = 36.2;
+    stored.data.serviceAreaLng = 37.16;
+    Object.defineProperty(navigator, 'permissions', {
+      configurable: true,
+      value: { query: vi.fn().mockResolvedValue({ state: 'granted' }) },
+    });
+    mock.onGet('/v1/me/provider/onboarding/markets').reply(() => [
+      200,
+      {
+        selectedCountryCode: stored.data.serviceAreaCountryCode,
+        locationSuggestionAvailable: false,
+        markets: [
+          {
+            countryCode: 'SY',
+            displayNameKey: 'SY',
+            timezone: { kind: 'RESOLVED', id: 'Asia/Damascus' },
+            radius: { minKm: 1, maxKm: 50, defaultKm: 25 },
+            bounds: { south: 32, west: 35, north: 38, east: 43 },
+          },
+          {
+            countryCode: 'SA',
+            displayNameKey: 'SA',
+            timezone: { kind: 'RESOLVED', id: 'Asia/Riyadh' },
+            radius: { minKm: 1, maxKm: 50, defaultKm: 25 },
+            bounds: { south: 16, west: 34, north: 32, east: 56 },
+          },
+        ],
+      },
+    ]);
+    await mount();
+    fireEvent.change(await screen.findByTestId('market-select'), { target: { value: 'SA' } });
+    expect(screen.getByTestId('service-area-city')).toHaveValue('');
+    await flush();
+    expect(stored.data).toMatchObject({
+      serviceAreaCountryCode: 'SA',
+      serviceAreaCity: null,
+      serviceAreaLat: null,
+      serviceAreaLng: null,
+    });
+    expect(getCurrentPosition).not.toHaveBeenCalled();
+    expect(geocode).not.toHaveBeenCalled();
   });
 
   it('requests location on explicit action, then persists city and coordinates without changing country or radius', async () => {

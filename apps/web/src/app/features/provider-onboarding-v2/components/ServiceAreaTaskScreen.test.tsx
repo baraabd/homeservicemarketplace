@@ -361,9 +361,11 @@ describe('Arabic', () => {
   it('renders the approved Arabic copy', async () => {
     renderScreen(DRAFT({ data: { serviceAreaRadiusKm: 15 } }), 'ar');
 
-    expect(await screen.findByText(SERVICE_AREA_COPY.ar.areaLabel)).toBeInTheDocument();
+    expect(
+      await screen.findByRole('textbox', { name: SERVICE_AREA_COPY.ar.cityLabel }),
+    ).toBeInTheDocument();
     expect(screen.getByText(SERVICE_AREA_COPY.ar.areaHint)).toBeInTheDocument();
-    expect(screen.queryByText(EN.areaLabel)).toBeNull();
+    expect(screen.queryByRole('textbox', { name: EN.cityLabel })).toBeNull();
   });
 });
 

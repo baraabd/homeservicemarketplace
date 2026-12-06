@@ -1,4 +1,4 @@
-import type { Page, Route } from '@playwright/test';
+import { expect, type Page, type Route } from '@playwright/test';
 import type { CurrentVerificationCaseResponse } from '@homeservicemarketplace/contracts';
 
 import {
@@ -30,6 +30,10 @@ import type { Phase5State, ServerPrecondition } from './phase5-visual-states';
 // responses through the same hooks it uses in production.
 
 const FLAG_KEY = 'hsm.ff.providerOnboardingV2';
+const expiryObservations = new WeakMap<
+  Page,
+  () => { expired: boolean; hubReads: number; refreshRequests: number; identityReads: number }
+>();
 
 const json = (route: Route, body: unknown, status = 200) =>
   route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
@@ -435,7 +439,7 @@ export interface PreconditionFixture {
   readonly review: Record<string, unknown>;
   /** Hold the session probe open, so a transient screen stays on display. */
   readonly stallSessionRefresh?: boolean;
-  /** Answer every onboarding read with 401, for the expired-session screen. */
+  /** Refuse the hub after boot and after one refresh, ending the local session. */
   readonly unauthorized?: boolean;
 }
 
@@ -635,20 +639,17 @@ export async function installPrecondition(
    * the state was unphotographable for the same reason it was unreachable.
    */
   let upgradeRequested = false;
+  let expired = false;
+  let refusedHubReads = 0;
+  let refreshRequests = 0;
+  let identityReads = 0;
 
   await page.addInitScript(
     ([flagKey, flagValue, langKey, langValue]) => {
       window.localStorage.setItem(flagKey as string, flagValue as string);
       window.localStorage.setItem(langKey as string, langValue as string);
-      // A CSRF cookie, because its ABSENCE is a different failure.
-      //
-      // The 401 interceptor short-circuits to a global sign-out when there is
-      // no CSRF token — correctly, because a refresh could not succeed. The
-      // approved expired screen is the OTHER 401: a session that refreshes
-      // cleanly and is still refused the resource, which is what leaves the
-      // provider on the onboarding route with a 401 to explain. Without this
-      // cookie the app routes to /login and the screen is unreachable rather
-      // than unbuilt.
+      // Exercise one refresh and protected retry. A second 401 must end the
+      // local authenticated session and reveal only public recovery content.
       document.cookie = 'hsm_csrf=phase5';
     },
     [FLAG_KEY, 'true', 'hsm.lang', locale],
@@ -658,12 +659,11 @@ export async function installPrecondition(
     const url = route.request().url();
 
     if (url.includes('/auth/me')) {
-      // NOT 401 here, even for the expired state, and the distinction is the
-      // screen itself. The approved surface is the ONBOARDING hub answering a
-      // 401 — a session that was usable when the app booted and has expired by
-      // the time the application is read. Failing the identity probe too would
-      // take the provider to /login before the hub ever rendered, which is a
-      // different (and correct) behaviour for a different moment.
+      identityReads += 1;
+      // Bootstrap succeeds before expiry; a later identity read is refused.
+      // An always-authenticated fixture would hide a broken recovery boundary.
+      if (expired)
+        return json(route, { success: false, error: { code: 'AUTH_TOKEN_EXPIRED' } }, 401);
       if (fixture.stallSessionRefresh && upgradeRequested) {
         // Held open, not answered — and only AFTER the upgrade. The
         // synchronization screen is a transient state; letting this probe
@@ -677,8 +677,20 @@ export async function installPrecondition(
         : json(route, { success: false, error: { code: 'AUTH_INVALID_CREDENTIALS' } }, 401);
     }
 
+    if (url.includes('/auth/refresh')) {
+      refreshRequests += 1;
+      if (expired)
+        return json(route, { success: false, error: { code: 'AUTH_TOKEN_EXPIRED' } }, 401);
+      return json(route, { success: true });
+    }
+
+    if (url.includes('/auth/config'))
+      return json(route, { otpChannel: 'email', whatsappAvailable: false });
+
     if (url.includes('/me/provider/onboarding/hub')) {
       if (fixture.unauthorized) {
+        refusedHubReads += 1;
+        if (refusedHubReads >= 2) expired = true;
         return json(route, { success: false, error: { code: 'AUTH_TOKEN_EXPIRED' } }, 401);
       }
       return json(route, hubBody);
@@ -689,14 +701,14 @@ export async function installPrecondition(
     // `terms` — which crashes it rather than showing a wrong number, and was
     // therefore the cheapest ordering bug in the file to leave in place.
     if (url.includes('/me/provider/onboarding/review')) {
-      if (fixture.unauthorized) {
+      if (expired) {
         return json(route, { success: false, error: { code: 'AUTH_TOKEN_EXPIRED' } }, 401);
       }
       return json(route, fixture.review);
     }
 
     if (url.includes('/me/provider/onboarding/draft')) {
-      if (fixture.unauthorized) {
+      if (expired) {
         return json(route, { success: false, error: { code: 'AUTH_TOKEN_EXPIRED' } }, 401);
       }
       return json(route, draftBody);
@@ -782,12 +794,8 @@ export async function installPrecondition(
 
     // The operator's market registry (C2), as the SETTLED case.
     //
-    // Every approved state depicts a provider whose market is known and still
-    // open, so the work-area screen asks nothing about it and its canonical
-    // cell is unchanged. Stubbed explicitly rather than left to the catch-all
-    // below, which would hand the screen an object with no `markets` array —
-    // the shape the client now degrades on rather than crashes on, but which
-    // would still render a retry where the reference has a city field.
+    // The chosen country remains visible next to the city under the owner's
+    // work-area repair. Its enabled registry is explicit, never a fallback.
     if (url.includes('/me/provider/onboarding/markets')) {
       return json(route, {
         markets: [
@@ -840,6 +848,70 @@ export async function installPrecondition(
     // rather than a 404 that would paint an error over the screen under test.
     return json(route, { items: [], nextCursor: null });
   });
+
+  if (fixture.unauthorized)
+    expiryObservations.set(page, () => ({
+      expired,
+      hubReads: refusedHubReads,
+      refreshRequests,
+      identityReads,
+    }));
+}
+
+/** Assert the requested work-area controls and the public expiry boundary. */
+export async function assertStateSemantics(
+  page: Page,
+  state: Phase5State,
+  locale: Locale,
+): Promise<void> {
+  if (state.id === 6) {
+    const country = page.getByRole('combobox', {
+      name: locale === 'ar' ? 'الدولة' : 'Country',
+      exact: true,
+    });
+    const city = page.getByRole('textbox', {
+      name: locale === 'ar' ? 'المدينة' : 'City',
+      exact: true,
+    });
+    await expect(country).toHaveValue('SY');
+    await expect(country).toBeEnabled();
+    await expect(city).toHaveValue(LOCALISED[locale].serviceAreaCity);
+    await expect(city).toBeEnabled();
+  }
+  if (state.id !== 16) return;
+  await expect(page).toHaveURL(
+    (url) =>
+      url.pathname === '/provider/session-expired' &&
+      url.searchParams.get('returnTo') === state.route,
+  );
+  expect(expiryObservations.get(page)?.()).toMatchObject({
+    expired: true,
+    hubReads: 2,
+    refreshRequests: 1,
+  });
+  await expect(page.getByTestId('hub-task-list')).toHaveCount(0);
+  await expect(page.getByTestId('work-area-task')).toHaveCount(0);
+  await expect(page.getByTestId('provider-sign-out')).toHaveCount(0);
+  await expect(page.locator('body')).not.toContainText('Ahmad Fatal');
+  expect(
+    await page.evaluate(() => JSON.parse(localStorage.getItem('hsm.auth.boundary.v1') ?? 'null')),
+  ).toMatchObject({ state: 'signed-out', unconfirmed: false });
+}
+
+/** After evidence capture, prove recovery survives reload and keeps its target. */
+export async function assertSessionRecoveryAction(page: Page, state: Phase5State): Promise<void> {
+  if (state.id !== 16) return;
+  const before = expiryObservations.get(page)?.();
+  await page.reload();
+  await page.getByTestId('session-expired').waitFor({ state: 'visible' });
+  expect(expiryObservations.get(page)?.()).toEqual(before);
+  await expect(page.getByTestId('hub-task-list')).toHaveCount(0);
+  await page.getByTestId('session-expired-sign-in').click();
+  await expect(page).toHaveURL(
+    (url) => url.pathname === '/login' && url.searchParams.get('returnTo') === state.route,
+  );
+  expect(await page.evaluate(() => history.state?.usr?.returnTo)).toBe(state.route);
+  await expect(page.getByTestId('session-expired')).toHaveCount(0);
 }
 
 /**

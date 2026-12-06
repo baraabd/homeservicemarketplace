@@ -31,6 +31,9 @@ vi.mock('../../features/manual-payments/ManualReviewScreen', () => ({
     <h2>{paymentIntentId ? `Manual payment ${paymentIntentId}` : 'Manual payment queue'}</h2>
   ),
 }));
+vi.mock('../../features/provider-work-area/AdminWorkAreaChanges', () => ({
+  AdminWorkAreaChanges: () => <h2>Work area change requests</h2>,
+}));
 
 function Harness() {
   const location = useLocation();
@@ -51,6 +54,20 @@ function open(path: string) {
   );
 }
 describe('Admin entry points and preserved review context', () => {
+  it('opens the work area review queue and accepts it as a provider dossier return destination', async () => {
+    expect(resolveAdminRoute('/admin/work-area-changes')).toEqual({
+      kind: 'workAreaChanges',
+      section: 'reviews',
+    });
+    expect(directoryReturn('?returnTo=%2Fadmin%2Fwork-area-changes')).toBe(
+      '/admin/work-area-changes',
+    );
+    open('/admin/work-area-changes');
+    expect(
+      await screen.findByRole('heading', { name: 'Work area change requests' }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText('Review requests')).not.toBeInTheDocument();
+  });
   it('resolves the manual review queue and exact obligation without a fallback panel', async () => {
     expect(resolveAdminRoute('/admin/manual-payments')).toEqual({
       kind: 'manualPayments',

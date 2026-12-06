@@ -33,6 +33,7 @@ import {
   WORK_AREA_POINT_MESSAGE,
 } from './onboarding/service-area/work-area-point.policy';
 import { AppError } from '../../shared/errors/app-error';
+import { hasApprovedWorkArea, WORK_AREA_PROFILE_FIELDS } from './work-area/work-area-change.policy';
 import { AuditService } from '../iam/audit/audit.service';
 import { toProviderProfileSummary as toSummary } from './provider-profile.mapper';
 
@@ -201,6 +202,9 @@ export class ProviderService {
     input: UpdateProviderProfileRequest,
   ): Promise<UpdateProviderProfileResponse> {
     const result = await this.tx.run(async (tx) => {
+      // Share the profile lock with work-area approval. A stale draft edit
+      // must not overwrite an area that was accepted while it was waiting.
+      await this.providers.lockByUserId(userId, tx);
       const profile = await this.providers.findByUserIdWithCategories(userId, tx);
       if (!profile) {
         throw new AppError('NOT_FOUND', 'Provider profile not found.', 404);
@@ -219,6 +223,21 @@ export class ProviderService {
           'CONFLICT',
           'Your application is being reviewed and cannot be edited. Withdraw it first if you need to make changes.',
           409,
+        );
+      }
+
+      const approvedArea = hasApprovedWorkArea(profile);
+      if (
+        approvedArea &&
+        WORK_AREA_PROFILE_FIELDS.some(
+          (field) => input[field] !== undefined && input[field] !== profile[field],
+        )
+      ) {
+        throw new AppError(
+          'CONFLICT',
+          'Changes to an approved work area require administrator review. Submit a work-area change request.',
+          409,
+          { reason: 'WORK_AREA_CHANGE_REQUIRES_APPROVAL' },
         );
       }
 
@@ -285,8 +304,8 @@ export class ProviderService {
         input.serviceAreaLat === undefined && input.serviceAreaLng === undefined;
       const profileMissingLatLng =
         profile.serviceAreaLat === null || profile.serviceAreaLng === null;
-      let resolvedLat: number | null | undefined = input.serviceAreaLat;
-      let resolvedLng: number | null | undefined = input.serviceAreaLng;
+      let resolvedLat: number | null | undefined = approvedArea ? undefined : input.serviceAreaLat;
+      let resolvedLng: number | null | undefined = approvedArea ? undefined : input.serviceAreaLng;
       // R09 — this route writes the same columns matching reads, so it obeys
       // the same rules as the onboarding step. Before R09 it applied none of
       // them: an approved provider editing their profile could store half a
@@ -299,7 +318,13 @@ export class ProviderService {
         ? await this.markets.findEnabled(profile.serviceAreaCountryCode, tx)
         : null;
 
-      if (incomingCity && incomingCity.length > 0 && omittedLatLng && profileMissingLatLng) {
+      if (
+        !approvedArea &&
+        incomingCity &&
+        incomingCity.length > 0 &&
+        omittedLatLng &&
+        profileMissingLatLng
+      ) {
         const centroid = lookupCityCentroid(incomingCity);
         // A convenience default must never place a provider outside their own
         // market. When it would, no point is invented at all.
@@ -329,7 +354,7 @@ export class ProviderService {
         resolvedLng = point.lng;
       }
 
-      if (typeof input.serviceAreaRadiusKm === 'number') {
+      if (!approvedArea && typeof input.serviceAreaRadiusKm === 'number') {
         // The operator's standard bounds. The earned ceiling the onboarding
         // step can add on top is not consulted here, so this route is never
         // the more permissive of the two.
@@ -359,11 +384,11 @@ export class ProviderService {
             headline: input.headline,
             phoneNumber,
             phoneVerifiedAt,
-            serviceAreaCity: input.serviceAreaCity,
-            serviceAreaCountry: input.serviceAreaCountry,
+            serviceAreaCity: approvedArea ? undefined : input.serviceAreaCity,
+            serviceAreaCountry: approvedArea ? undefined : input.serviceAreaCountry,
             serviceAreaLat: resolvedLat,
             serviceAreaLng: resolvedLng,
-            serviceAreaRadiusKm: input.serviceAreaRadiusKm,
+            serviceAreaRadiusKm: approvedArea ? undefined : input.serviceAreaRadiusKm,
           },
           tx,
         );

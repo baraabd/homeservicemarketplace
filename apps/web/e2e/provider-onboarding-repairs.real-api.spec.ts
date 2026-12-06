@@ -409,11 +409,24 @@ test('denied location permission leaves manual city and touch map selection usab
   const map = page.getByTestId('service-area-map').locator('.leaflet-container');
   const box = await map.boundingBox();
   expect(box).not.toBeNull();
+  // Keep the first real touch without pre-focusing or scrolling the map.
+  // Leaflet must not move this nested scrollport while converting the point.
+  const acknowledged = page.waitForResponse(
+    (response) =>
+      response.url() === `${REAL_API}/v1/me/provider/onboarding/steps/LOCATION` &&
+      response.request().method() === 'PATCH' &&
+      typeof response.request().postDataJSON().serviceAreaLat === 'number' &&
+      typeof response.request().postDataJSON().serviceAreaLng === 'number',
+  );
   await page.touchscreen.tap(box!.x + box!.width / 2, box!.y + box!.height / 2);
+  const saved = await acknowledged;
+  expect(saved.status(), await saved.text()).toBe(200);
   await expect.poll(async () => (await draftOf(account)).data.serviceAreaLat).not.toBeNull();
   await expect(page.getByTestId('service-area-point')).toBeVisible();
   const selected = (await draftOf(account)).data;
   expect(selected.serviceAreaLng).not.toBeNull();
+  expect(selected.serviceAreaCity).toBe('Aleppo');
+  expect(selected.serviceAreaCountryCode).toBe('SY');
   await page.reload();
   await expect(page.getByTestId('service-area-city')).toHaveValue('Aleppo');
   expect((await draftOf(account)).data).toMatchObject({

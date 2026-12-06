@@ -203,6 +203,35 @@ describe('expired access token → refresh → retry (already covered in api.tes
 });
 
 describe('refresh failure / revoked session → clear auth state safely', () => {
+  it('a protected 401 after refresh clears private caches and returns to login with the destination', async () => {
+    document.cookie = 'hsm_csrf=synthetic-csrf';
+    mock.onGet('/v1/auth/me').reply(200, MOCK_ME);
+    mock.onGet('/v1/me/provider/profile').reply(401);
+    mock.onPost('/v1/auth/refresh').reply(200);
+
+    renderApp(['/home/bookings?tab=upcoming#top']);
+    await screen.findByTestId('home');
+    qc.setQueryData(['provider', 'private'], { owner: MOCK_ME.id });
+
+    await act(async () => {
+      await api.get('/v1/me/provider/profile').catch(() => undefined);
+    });
+
+    await screen.findByTestId('login-page');
+    expect(screen.queryByTestId('home')).not.toBeInTheDocument();
+    expect(screen.getByTestId('location')).toHaveTextContent(
+      '/login|/home/bookings?tab=upcoming#top',
+    );
+    expect(qc.getQueryData(['provider', 'private'])).toBeUndefined();
+    expect(qc.getQueryData(['auth', 'me'])).toBeNull();
+    expect(
+      mock.history.get.filter((request) => request.url === '/v1/me/provider/profile'),
+    ).toHaveLength(2);
+    expect(mock.history.post.filter((request) => request.url === '/v1/auth/refresh')).toHaveLength(
+      1,
+    );
+  });
+
   it('session-expired event clears the query cache and flips user to null → lands on /login', async () => {
     mock.onGet('/v1/auth/me').reply(200, MOCK_ME);
     mock.onPost('/v1/auth/refresh').reply(401, {});

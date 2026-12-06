@@ -40,6 +40,8 @@ export function toProviderProfileSummary(
     status: row.status,
     serviceAreaCity: row.serviceAreaCity,
     serviceAreaCountry: row.serviceAreaCountry,
+    serviceAreaCountryCode: row.serviceAreaCountryCode ?? null,
+    serviceAreaRevision: row.serviceAreaRevision ?? 0,
     serviceAreaLat: row.serviceAreaLat,
     serviceAreaLng: row.serviceAreaLng,
     serviceAreaRadiusKm: row.serviceAreaRadiusKm,

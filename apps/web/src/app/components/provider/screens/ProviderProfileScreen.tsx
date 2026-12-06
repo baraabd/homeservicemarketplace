@@ -18,7 +18,7 @@ import {
   useUpdateProviderAvailability,
   useUpgradeToProvider,
 } from '../../../hooks/provider/useProviderProfile';
-import { useNavigate } from 'react-router';
+import { useLocation, useNavigate } from 'react-router';
 import { useAuth } from '../../../../lib/auth-provider';
 import { clearIntendedApp } from '../../../../lib/intended-app';
 import { EditProfilePage } from '../../profile/EditProfilePage';
@@ -33,7 +33,14 @@ import {
   LogOut,
   CreditCard,
   Settings,
+  MapPin,
 } from 'lucide-react';
+
+const ProviderWorkAreaSettings = lazy(() =>
+  import('../../../features/provider-work-area/ProviderWorkAreaSettings').then((module) => ({
+    default: module.ProviderWorkAreaSettings,
+  })),
+);
 
 const SettingsPage = lazy(() =>
   import('../../profile/SettingsPage').then((module) => ({ default: module.SettingsPage })),
@@ -69,6 +76,7 @@ function formatMemberSince(iso: string, lang: 'en' | 'ar'): string {
 export function ProviderProfileScreen() {
   const { lang } = useLang();
   const navigate = useNavigate();
+  const location = useLocation();
   const auth = useAuth();
   const profileQuery = useProviderProfile();
   const upgradeMut = useUpgradeToProvider();
@@ -115,6 +123,19 @@ export function ProviderProfileScreen() {
     }
   };
 
+  if (location.pathname.replace(/\/$/, '') === '/provider/profile/work-area') {
+    return (
+      <AsyncBoundary>
+        <ProviderWorkAreaSettings
+          lang={lang}
+          onBack={() => {
+            setView(null);
+            navigate('/provider/profile');
+          }}
+        />
+      </AsyncBoundary>
+    );
+  }
   if (view === 'editProfile') {
     return <EditProfilePage onBack={() => setView(null)} appContext="provider" />;
   }
@@ -151,6 +172,7 @@ export function ProviderProfileScreen() {
     editProfile: lang === 'ar' ? 'تعديل الملف' : 'Edit Profile',
     myPlan: lang === 'ar' ? 'خطتي واستخدامي' : 'My plan and usage',
     settings: lang === 'ar' ? 'الإعدادات' : 'Settings',
+    workArea: lang === 'ar' ? 'إعدادات منطقة العمل' : 'Work area settings',
     support: lang === 'ar' ? 'الدعم الفني' : 'Support',
     signOut: lang === 'ar' ? 'تسجيل الخروج' : 'Sign Out',
     level: lang === 'ar' ? 'محترف Pro' : 'Pro Professional',
@@ -443,6 +465,12 @@ export function ProviderProfileScreen() {
               label: L.myPlan,
               onClick: () => navigate('/provider/my-plan'),
               testId: 'provider-menu-my-plan',
+            },
+            {
+              icon: <MapPin size={16} />,
+              label: L.workArea,
+              onClick: () => navigate('/provider/profile/work-area'),
+              testId: 'provider-menu-work-area',
             },
             {
               icon: <Settings size={16} />,

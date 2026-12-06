@@ -66,10 +66,31 @@ function MapInteraction({ point, radiusKm, editable, lang, bounds, onSelect }: P
     const element = map.getContainer();
     element.setAttribute('role', 'region');
     element.setAttribute('aria-label', copy.mapInstructions);
+    // Leaflet focuses the map on mousedown and restores only window scroll.
+    // In the onboarding scrollport, that focus can move a partly visible map
+    // before click coordinates are converted, selecting a different place.
+    // Focus the surface first without scrolling; native controls and markers
+    // keep their own focus, and Leaflet still handles keyboard/drag/touch input.
+    const focusSurface = (event: MouseEvent) => {
+      const target = event.target;
+      if (
+        event.button !== 0 ||
+        !(target instanceof Element) ||
+        target.closest(
+          'a, button, input, select, textarea, [contenteditable], .leaflet-control, .leaflet-marker-icon',
+        )
+      )
+        return;
+      element.focus({ preventScroll: true });
+    };
+    element.addEventListener('mousedown', focusSurface, true);
     const observer = new ResizeObserver(() => map.invalidateSize());
     observer.observe(element);
     map.invalidateSize();
-    return () => observer.disconnect();
+    return () => {
+      element.removeEventListener('mousedown', focusSurface, true);
+      observer.disconnect();
+    };
   }, [map, copy.mapInstructions]);
   useEffect(() => {
     if (lat !== undefined && lng !== undefined)

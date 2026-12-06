@@ -95,6 +95,9 @@ export function ProviderDirectory({ reviewQueue = false }: { reviewQueue?: boole
           </div>
         </div>
         <div className="ad-header-actions">
+          <Link className="ar-button" to="/admin/work-area-changes">
+            {lang === 'ar' ? 'طلبات تغيير منطقة العمل' : 'Work area change requests'}
+          </Link>
           <button
             type="button"
             className="ar-button"

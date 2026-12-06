@@ -73,6 +73,8 @@ interface AuthContextValue {
   // True when /me last resolved with a non-auth error (network, 5xx). The
   // cached user (if any) is still rendered; UI can surface a degraded banner.
   isDegraded: boolean;
+  /** Ephemeral recovery reason after an authenticated session is refused. */
+  sessionExpired: boolean;
   // Login and register no longer produce a session directly — they return
   // an OTP challenge envelope and the UI must route to the OTP entry step.
   // The session is only issued by verifyOtp() below.
@@ -100,6 +102,7 @@ function AuthProviderInner({ children }: { children: ReactNode }) {
   const qc = useQueryClient();
   const logoutFlight = useRef<Promise<void> | null>(null);
   const authIntent = useRef(0);
+  const [sessionExpired, setSessionExpired] = useState(false);
   const [logoutState, setLogoutState] = useState<AuthContextValue['logoutState']>(() =>
     hasUnconfirmedLogout() ? 'unconfirmed' : 'idle',
   );
@@ -131,6 +134,10 @@ function AuthProviderInner({ children }: { children: ReactNode }) {
   // itself — along with its React subscription — so we can't use it here.)
   useEffect(() => {
     const handler = () => {
+      // Capture the reason before purging identity. Anonymous bootstrap and
+      // explicit logout must continue to use the ordinary sign-in flow.
+      if (qc.getQueryData<MeResponse | null>(['auth', 'me'])?.id && !logoutFlight.current)
+        setSessionExpired(true);
       authIntent.current += 1;
       // An anonymous /me result is not a failed user-requested logout. Keep
       // restoration blocked without inventing an unconfirmed sign-out banner.
@@ -142,6 +149,7 @@ function AuthProviderInner({ children }: { children: ReactNode }) {
       void clearAuthSession(qc).catch(() => undefined);
     };
     const resetHandler = () => {
+      setSessionExpired(false);
       authIntent.current += 1;
       setLogoutState('confirmed');
       clearIntendedApp();
@@ -158,6 +166,7 @@ function AuthProviderInner({ children }: { children: ReactNode }) {
   useEffect(() => {
     const onStorage = (event: StorageEvent) => {
       if (event.key !== AUTH_BOUNDARY_KEY) return;
+      setSessionExpired(false);
       authIntent.current += 1;
       setLogoutState(hasUnconfirmedLogout() ? 'unconfirmed' : 'idle');
       void (async () => {
@@ -249,12 +258,14 @@ function AuthProviderInner({ children }: { children: ReactNode }) {
       if (!qc.getQueryData<MeResponse | null>(['auth', 'me'])) {
         throw new Error('The session could not be confirmed. Please sign in again.');
       }
+      setSessionExpired(false);
     },
     [qc],
   );
 
   const doLogout = useCallback(async () => {
     if (logoutFlight.current) return logoutFlight.current;
+    setSessionExpired(false);
     const intent = ++authIntent.current;
     recordLocalLogout();
     clearIntendedApp();
@@ -288,6 +299,7 @@ function AuthProviderInner({ children }: { children: ReactNode }) {
         isLoading,
         isAuthenticated: !!user,
         isDegraded: isError && !!user,
+        sessionExpired,
         // Module exports are already stable. These requests return a challenge,
         // not session cookies; only verifyOtp coordinates session state below.
         login: authApi.login,

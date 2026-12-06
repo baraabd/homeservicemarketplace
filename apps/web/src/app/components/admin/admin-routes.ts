@@ -18,6 +18,8 @@ export type AdminSection = (typeof ADMIN_SECTIONS)[number];
 export function resolveAdminRoute(pathname: string) {
   const path = pathname.replace(/\/$/, '') || '/';
   if (path === '/admin/verification') return { kind: 'legacy' } as const;
+  if (path === '/admin/work-area-changes')
+    return { kind: 'workAreaChanges', section: 'reviews' } as const;
   if (path === '/admin/settings/verification-policies') {
     return { kind: 'policies', section: 'settings' } as const;
   }
@@ -64,7 +66,9 @@ export function directoryReturn(search: string) {
   const target = new URLSearchParams(search).get('returnTo');
   return target &&
     (target === '/admin' ||
-      /^\/admin\/(providers|reviews|users|identity-cases)(\?[^#]*)?$/.test(target))
+      /^\/admin\/(providers|reviews|users|identity-cases|work-area-changes)(\?[^#]*)?$/.test(
+        target,
+      ))
     ? target
     : '/admin/reviews';
 }

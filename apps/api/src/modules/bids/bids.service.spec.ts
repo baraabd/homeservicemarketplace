@@ -50,6 +50,7 @@ function makeProvider(overrides: Partial<ProviderProfile> = {}): ProviderProfile
     phoneNumber: null,
     serviceAreaCity: null,
     serviceAreaCityKey: null,
+    serviceAreaRevision: 0,
     // Sprint 7 — lifecycle axes; null until the backfill runs.
     onboardingState: null,
     verificationState: null,

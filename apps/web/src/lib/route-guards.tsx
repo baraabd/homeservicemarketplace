@@ -2,7 +2,7 @@ import { Navigate, Outlet, useLocation, useOutletContext } from 'react-router';
 import { useAuth } from './auth-provider';
 import { getIntendedApp } from './intended-app';
 import { resolvePostAuthDestination } from './auth-destination';
-import { selectAuthReturnTo } from './auth-return-to';
+import { sanitizeAuthReturnTo, selectAuthReturnTo } from './auth-return-to';
 import { lazyPage } from '../app/lazy-page';
 
 // The denial view is needed only after RequireAdmin has refused dashboard access.
@@ -51,12 +51,18 @@ function ForwardingOutlet() {
 //     UI can surface a banner without forcing a logout round-trip.
 //   - !isAuthenticated → redirect to /login preserving the intended URL.
 export function RequireAuth() {
-  const { isAuthenticated, isLoading, user } = useAuth();
+  const { isAuthenticated, isLoading, user, sessionExpired } = useAuth();
   const location = useLocation();
 
   if (isLoading) return <AuthLoadingScreen />;
   if (!isAuthenticated) {
     const returnTo = fullTarget(location.pathname, location.search, location.hash);
+    if (sessionExpired && /^\/provider\/onboarding(?:\/|$)/u.test(location.pathname)) {
+      const target = sanitizeAuthReturnTo(returnTo) ?? '/provider/onboarding';
+      return (
+        <Navigate to={`/provider/session-expired?returnTo=${encodeURIComponent(target)}`} replace />
+      );
+    }
     return <Navigate to="/login" state={{ returnTo }} replace />;
   }
   return <ForwardingOutlet key={user?.id} />;

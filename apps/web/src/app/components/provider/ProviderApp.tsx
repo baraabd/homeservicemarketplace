@@ -10,6 +10,7 @@ import type {
 import { useLang, LangToggle } from '../../i18n/LanguageContext';
 import { isProviderOnboardingV2Enabled } from '../../../lib/feature-flags';
 import { useProviderProfile } from '../../hooks/provider/useProviderProfile';
+import { useProviderWorkAreaChange } from '../../hooks/provider/useProviderWorkAreaChange';
 import { useProviderCapabilities } from '../../hooks/provider/useProviderCapabilities';
 import { useProviderAuthorityRefresh } from '../../hooks/provider/useProviderAuthorityRefresh';
 import { ProviderAccessUnavailable } from './ProviderAccessUnavailable';
@@ -359,12 +360,20 @@ function ProviderAppRoutes({ checksWorkspaceAccess }: { checksWorkspaceAccess: b
   // the provider role. Requesting the guarded profile resource at that point
   // always returns 403 and adds noise to onboarding. Do not query it until
   // the verified session includes provider; preserve legacy V1 behaviour.
-  const canReadProviderProfile =
-    !onboardingV2 || Boolean(user?.roles.includes('provider'));
+  const canReadProviderProfile = !onboardingV2 || Boolean(user?.roles.includes('provider'));
   const profileQuery = useProviderProfile({ enabled: canReadProviderProfile });
   const capsQuery = useProviderCapabilities(
     checksWorkspaceAccess && canReadProviderProfile && Boolean(profileQuery.data?.profile),
   );
+  useProviderWorkAreaChange({
+    enabled:
+      checksWorkspaceAccess &&
+      canReadProviderProfile &&
+      profileQuery.data?.profile?.status === 'ACTIVE' &&
+      capsQuery.isSuccess &&
+      capsQuery.isFetchedAfterMount &&
+      capsQuery.data.allowed.includes('VIEW_MARKETPLACE'),
+  });
   const authIdentity = useAuthIdentity();
   // R17-E (E-5) — re-ask on any provider 403 and drop reads a withdrawn
   // capability owned. Called before the early returns below (hook order).
@@ -552,7 +561,7 @@ function ProviderAppRoutes({ checksWorkspaceAccess }: { checksWorkspaceAccess: b
           submitting. With V2 on, the wizard is a route of its own, so this
           redirects rather than mounting a surface the flag turned off. */}
       <Route
-        path="profile"
+        path="profile/*"
         element={
           !profile && onboardingV2 ? (
             <Navigate to="/provider/activate" replace />

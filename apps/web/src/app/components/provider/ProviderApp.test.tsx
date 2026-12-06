@@ -1,8 +1,8 @@
 import { WORKING_CAPABILITIES } from '../../../test-support/provider-capability-fixtures';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
-import { MemoryRouter, Route, Routes } from 'react-router';
+import { Link, MemoryRouter, Route, Routes } from 'react-router';
 import MockAdapter from 'axios-mock-adapter';
 
 // Phase 6 (Provider) — LiveJobsScreen mounts a Leaflet MapContainer
@@ -80,6 +80,7 @@ vi.mock('sonner', () => ({
 import { toast } from 'sonner';
 import type { QueryClient } from '@tanstack/react-query';
 import { api } from '../../../lib/api';
+import { providerQueryKeys } from '../../../lib/provider/query-keys';
 import { AuthProvider, createAuthQueryClient } from '../../../lib/auth-provider';
 import { LanguageProvider } from '../../i18n/LanguageContext';
 import { EcosystemProvider } from '../../context/EcosystemContext';
@@ -107,6 +108,7 @@ await Promise.all([
   import('./screens/ProviderProfileScreen'),
   import('../profile/SettingsPage'),
   import('../profile/AccountSignInSettings'),
+  import('../../features/provider-work-area/ProviderWorkAreaSettings'),
 ]);
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -122,7 +124,7 @@ await Promise.all([
 //   • Backend errors never render the raw payload.
 // ─────────────────────────────────────────────────────────────────────────────
 
-function renderProvider(initialPath = '/provider') {
+function renderProvider(initialPath = '/provider', navigation?: ReactNode) {
   // Mode B — the workspace owns real routes now, so it has to be mounted the
   // way production mounts it: under `provider/*`. Rendering <ProviderApp />
   // bare resolves its inner <Routes> against "/" instead of "/provider", and
@@ -131,6 +133,7 @@ function renderProvider(initialPath = '/provider') {
   // lets a test start on any workspace screen by passing its URL.
   return render(
     <MemoryRouter initialEntries={[initialPath]}>
+      {navigation}
       <AuthProvider client={qc}>
         <LanguageProvider>
           <EcosystemProvider>
@@ -150,12 +153,27 @@ const ORIGINAL_FETCH = globalThis.fetch;
 beforeEach(() => {
   mock = new MockAdapter(api);
   mock.onGet('/v1/me/provider/capabilities').reply(200, WORKING_CAPABILITIES);
+  mock.onGet('/v1/me/provider/work-area-change').reply(200, {
+    current: {
+      countryCode: 'SA',
+      country: 'Saudi Arabia',
+      city: 'Riyadh',
+      lat: 24.7136,
+      lng: 46.6753,
+      radiusKm: 25,
+      timezone: 'Asia/Riyadh',
+    },
+    revision: 0,
+    canRequestChange: true,
+    pending: null,
+    latest: null,
+  });
   qc = createAuthQueryClient();
   // Sprint 7.x — LiveJobsScreen now forward-geocodes the provider's
   // serviceAreaCity through Nominatim when lat/lng are null. Stub
-  // global.fetch with an empty-result response so the screen falls
-  // back to the Riyadh default deterministically; tests that want to
-  // assert a non-default centre stub fetch themselves with their own
+  // global.fetch with an empty-result response so the screen shows
+  // an unavailable map deterministically; tests that want to
+  // assert a resolved centre stub fetch themselves with their own
   // payload. Without this default, Vitest workers would hit the real
   // OpenStreetMap servers and pick up whatever coords Nominatim
   // happens to return today (flaky + slow + offline-breaking).
@@ -481,6 +499,38 @@ describe('ProviderApp — shell top bar identity', () => {
 // ─────────────────────────────────────────────────────────────────────────────
 
 describe('ProviderApp — Phase 5 profile actions', () => {
+  it('opens a work-area notification from the mounted account settings view and returns to profile', async () => {
+    mock.onGet('/v1/auth/me').reply(200, MOCK_ME);
+    mock.onGet('/v1/me/provider/profile').reply(200, { profile: MOCK_PROFILE });
+    mock.onGet('/v1/auth/config').reply(200, { otpChannel: 'whatsapp', whatsappAvailable: true });
+    mock
+      .onGet('/v1/me/provider/onboarding/markets')
+      .reply(200, { markets: [], selectedCountryCode: 'SA', locationSuggestionAvailable: false });
+    renderProvider(
+      '/provider/profile',
+      <Link to="/provider/profile/work-area">Open work area notification</Link>,
+    );
+    fireEvent.click(await screen.findByTestId('provider-menu-settings'));
+    await screen.findByRole('heading', { name: 'Sign-in methods' });
+    fireEvent.click(screen.getByRole('link', { name: 'Open work area notification' }));
+    expect(await screen.findByTestId('approved-work-area')).toHaveTextContent('Riyadh');
+    expect(screen.queryByRole('heading', { name: 'Sign-in methods' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Back to profile' }));
+    expect(await screen.findByTestId('provider-menu-work-area')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Sign-in methods' })).toBeNull();
+  });
+
+  it('loads the persisted approved city at the work-area settings deep link', async () => {
+    mock.onGet('/v1/auth/me').reply(200, MOCK_ME);
+    mock.onGet('/v1/me/provider/profile').reply(200, { profile: MOCK_PROFILE });
+    mock
+      .onGet('/v1/me/provider/onboarding/markets')
+      .reply(200, { markets: [], selectedCountryCode: 'SA', locationSuggestionAvailable: false });
+    renderProvider('/provider/profile/work-area');
+    expect(await screen.findByTestId('approved-work-area')).toHaveTextContent('Riyadh');
+    expect(screen.queryByTestId('provider-sign-out')).toBeNull();
+  });
+
   it('opens the protected account sign-in methods from provider profile Settings', async () => {
     mock.onGet('/v1/auth/me').reply(200, MOCK_ME);
     mock.onGet('/v1/me/provider/profile').reply(200, { profile: MOCK_PROFILE });
@@ -543,9 +593,9 @@ describe('ProviderApp — Phase 5 profile actions', () => {
 // Replaces the static Unsplash photo with a Leaflet MapContainer that
 // renders one Marker per available-request that carries real lat/lng,
 // skipping rows whose location.{lat,lng} are null. The map's default
-// center comes from the provider's serviceArea coords when set, with
-// Riyadh [24.7136, 46.6753] as the hard-coded fallback for the empty
-// case. react-leaflet + leaflet are mocked at the top of this file
+// center comes from the approved serviceArea. A legacy city-only profile
+// is resolved within its saved country, with no unrelated fallback city.
+// react-leaflet + leaflet are mocked at the top of this file
 // because happy-dom doesn't size the viewport for real Leaflet to
 // measure.
 // ─────────────────────────────────────────────────────────────────────────────
@@ -636,19 +686,160 @@ describe('ProviderApp — Phase 6 Live Jobs map', () => {
     });
   });
 
-  it('falls back to Riyadh when the provider profile has no serviceArea coords', async () => {
+  it('keeps the saved city and requests accessible when its map lookup fails', async () => {
     mock.onGet('/v1/auth/me').reply(200, MOCK_ME);
     mock.onGet('/v1/me/provider/profile').reply(200, {
-      profile: { ...MOCK_PROFILE, serviceAreaLat: null, serviceAreaLng: null },
+      profile: {
+        ...MOCK_PROFILE,
+        serviceAreaCity: 'Jeddah',
+        serviceAreaLat: null,
+        serviceAreaLng: null,
+      },
     });
     mock.onGet('/v1/provider/available-requests').reply(200, { items: [], nextCursor: null });
 
     renderProvider();
 
     await waitFor(() => {
-      const map = screen.getByTestId('leaflet-map');
-      expect(map.getAttribute('data-center')).toBe(JSON.stringify([24.7136, 46.6753]));
+      expect(screen.getByTestId('provider-map-location-status')).toHaveTextContent(
+        /could not be shown|تعذّر عرض/,
+      );
     });
+    expect(screen.queryByTestId('leaflet-map')).toBeNull();
+    expect(screen.getByTestId('provider-map-work-area')).toHaveTextContent('Jeddah');
+    fireEvent.click(screen.getByTestId('pull-up-control'));
+    expect(await screen.findByText(/no jobs right now|لا توجد وظائف حالياً/i)).toBeInTheDocument();
+  });
+
+  it('resolves a legacy city within its saved country instead of the device location', async () => {
+    const lookup = vi.fn<typeof fetch>(
+      async () =>
+        new Response('[{"lat":"57.7089","lon":"11.9746"}]', {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+    );
+    globalThis.fetch = lookup as typeof fetch;
+    mock.onGet('/v1/auth/me').reply(200, MOCK_ME);
+    mock.onGet('/v1/me/provider/profile').reply(200, {
+      profile: {
+        ...MOCK_PROFILE,
+        serviceAreaCity: 'Gothenburg',
+        serviceAreaCountry: 'Sweden',
+        serviceAreaCountryCode: 'SE',
+        serviceAreaLat: null,
+        serviceAreaLng: null,
+      },
+    });
+    mock.onGet('/v1/provider/available-requests').reply(200, { items: [], nextCursor: null });
+
+    renderProvider();
+
+    await waitFor(() =>
+      expect(screen.getByTestId('leaflet-map')).toHaveAttribute(
+        'data-center',
+        JSON.stringify([57.7089, 11.9746]),
+      ),
+    );
+    const lookupUrl = new URL(String(lookup.mock.calls[0]?.[0]));
+    expect(lookupUrl.searchParams.get('q')).toBe('Gothenburg, Sweden');
+    expect(lookupUrl.searchParams.get('countrycodes')).toBe('se');
+    expect(screen.getByTestId('provider-map-work-area')).toHaveTextContent('Gothenburg');
+  });
+
+  it('starts a new feed and clears old request details when the approved city changes', async () => {
+    mock.onGet('/v1/auth/me').reply(200, MOCK_ME);
+    mock.onGet('/v1/me/provider/profile').reply(200, { profile: MOCK_PROFILE });
+    mock.onGet('/v1/provider/available-requests').replyOnce(200, {
+      items: [SAMPLE_AVAILABLE_REQUEST],
+      nextCursor: 'old-city-cursor',
+    });
+    mock.onGet('/v1/provider/available-requests').reply(200, { items: [], nextCursor: null });
+    renderProvider();
+    fireEvent.click(await screen.findByTestId('pull-up-control'));
+    fireEvent.click(await screen.findByTestId('job-card-r1'));
+    expect(await screen.findByTestId('job-detail-overlay')).toBeInTheDocument();
+
+    await act(async () => {
+      qc.setQueryData(providerQueryKeys.profile.get(), {
+        profile: {
+          ...MOCK_PROFILE,
+          serviceAreaRevision: 1,
+          serviceAreaCity: 'Jeddah',
+          serviceAreaLat: 21.5433,
+          serviceAreaLng: 39.1728,
+        },
+      });
+    });
+
+    await waitFor(() =>
+      expect(screen.getByTestId('leaflet-map')).toHaveAttribute(
+        'data-center',
+        JSON.stringify([21.5433, 39.1728]),
+      ),
+    );
+    await waitFor(() => expect(screen.queryByTestId('job-detail-overlay')).toBeNull());
+    expect(screen.getByTestId('provider-map-work-area')).toHaveTextContent('Jeddah');
+    await waitFor(() =>
+      expect(
+        mock.history.get.filter((request) => request.url === '/v1/provider/available-requests'),
+      ).toHaveLength(2),
+    );
+    const latestRequest = mock.history.get
+      .filter((request) => request.url === '/v1/provider/available-requests')
+      .at(-1);
+    expect(latestRequest?.params?.cursor).toBeUndefined();
+    fireEvent.click(screen.getByTestId('pull-up-control'));
+    expect(await screen.findByText(/no jobs right now|لا توجد وظائف حالياً/i)).toBeInTheDocument();
+    expect(screen.queryByTestId('job-card-r1')).toBeNull();
+  });
+
+  it('keeps the approved map while another city is awaiting approval', async () => {
+    mock.onGet('/v1/auth/me').reply(200, MOCK_ME);
+    mock.onGet('/v1/me/provider/profile').reply(200, { profile: MOCK_PROFILE });
+    mock.onGet('/v1/provider/available-requests').reply(200, { items: [], nextCursor: null });
+    mock.onGet('/v1/me/provider/work-area-change').reply(200, {
+      current: {
+        countryCode: 'SA',
+        country: 'Saudi Arabia',
+        city: 'Riyadh',
+        lat: 24.7136,
+        lng: 46.6753,
+        radiusKm: 25,
+        timezone: 'Asia/Riyadh',
+      },
+      revision: 0,
+      canRequestChange: false,
+      pending: {
+        id: 'area-change-1',
+        status: 'PENDING',
+        requested: {
+          countryCode: 'SA',
+          country: 'Saudi Arabia',
+          city: 'Jeddah',
+          lat: 21.5433,
+          lng: 39.1728,
+          radiusKm: 25,
+          timezone: 'Asia/Riyadh',
+        },
+      },
+      latest: null,
+    });
+
+    renderProvider();
+
+    await waitFor(() =>
+      expect(
+        mock.history.get.some((request) => request.url === '/v1/me/provider/work-area-change'),
+      ).toBe(true),
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId('leaflet-map')).toHaveAttribute(
+        'data-center',
+        JSON.stringify([24.7136, 46.6753]),
+      ),
+    );
+    expect(screen.getByTestId('provider-map-work-area')).toHaveTextContent('Riyadh');
   });
 });
 

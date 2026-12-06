@@ -1433,6 +1433,18 @@ describe('patchStep — CONSENT', () => {
 // THE EDIT LOCK AND THE WAY OUT OF IT
 // ─────────────────────────────────────────────────────────────────────────────
 describe('the edit lock', () => {
+  it.each(['ACTIVE', 'SUSPENDED'] as const)(
+    'does not reopen a legacy %s profile with a stale DRAFT onboarding axis',
+    async (status) => {
+      const h = build({ profile: makeCompleteProfile({ status, onboardingState: 'DRAFT' }) });
+      await expect(
+        h.service.patchStep('u-1', 'LOCATION', { version: 3, serviceAreaCity: 'Another city' }),
+      ).rejects.toMatchObject({ status: 409 });
+      expect(h.trx.providerProfile.update).not.toHaveBeenCalled();
+      expect(h.trx.providerProfile.updateMany).not.toHaveBeenCalled();
+    },
+  );
+
   it('blocks edits while the application is in the queue', async () => {
     // Silently reverting a queued application to DRAFT on any edit would make
     // it vanish from the queue without telling anyone, and let someone change
