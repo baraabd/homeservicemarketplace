@@ -4,7 +4,6 @@ import { AsyncBoundary } from '../../AsyncBoundary';
 import { useLang } from '../../i18n/LanguageContext';
 import { UsersSection } from '../../features/admin-directory/components/UsersSection';
 import { ProviderDirectory } from '../../features/admin-directory/components/ProviderDirectory';
-import { AdminProviderReviewWorkspace } from '../../features/admin-provider-review/components/AdminProviderReviewWorkspace';
 import { AdminIdentityCasesPage } from '../../features/admin-verification/components/AdminIdentityCasesPage';
 import { VerificationPolicyPanel } from '../../features/admin-verification/components/VerificationPolicyPanel';
 import { AdminDisputeInbox } from '../../features/disputes/workspace/AdminDisputeInbox';
@@ -27,6 +26,11 @@ const AdminWorkAreaChanges = lazy(() =>
   import('../../features/provider-work-area/AdminWorkAreaChanges').then((module) => ({
     default: module.AdminWorkAreaChanges,
   })),
+);
+const AdminProviderReviewWorkspace = lazy(() =>
+  import('../../features/admin-provider-review/components/AdminProviderReviewWorkspace').then(
+    (module) => ({ default: module.AdminProviderReviewWorkspace }),
+  ),
 );
 const DashboardOverview = lazy(() =>
   import('./DashboardOverview').then((module) => ({ default: module.DashboardOverview })),
@@ -71,10 +75,12 @@ export function AdminRouteContent({ route }: { route: AdminRoute }) {
     );
   if (route.kind === 'provider') {
     return (
-      <AdminProviderReviewWorkspace
-        providerProfileId={route.providerProfileId}
-        onBack={() => navigate(directoryReturn(location.search), { state: location.state })}
-      />
+      <AsyncBoundary>
+        <AdminProviderReviewWorkspace
+          providerProfileId={route.providerProfileId}
+          onBack={() => navigate(directoryReturn(location.search), { state: location.state })}
+        />
+      </AsyncBoundary>
     );
   }
   if (route.kind === 'policies') {
