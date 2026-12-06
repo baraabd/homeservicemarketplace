@@ -479,6 +479,12 @@ export function ProviderProfileScreen() {
               testId: 'provider-menu-work-area',
             },
             {
+              icon: <CheckCircle2 size={16} />,
+              label: lang === 'ar' ? 'طلبات تصحيح بياناتي' : 'My profile correction requests',
+              onClick: () => navigate('/provider/profile-corrections'),
+              testId: 'provider-menu-profile-corrections',
+            },
+            {
               icon: <Settings size={16} />,
               label: L.settings,
               onClick: () => setView('settings'),

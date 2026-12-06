@@ -46,9 +46,11 @@ function state() {
     source: undefined as fs.ReadStream | undefined,
     storageReached: false,
     hold: false,
+    holdPrefix: false,
     pause: false,
     gate: signal(),
     opening: signal(),
+    readingPrefix: signal(),
     created: signal(),
     closed: signal(),
     responseClosed: signal(),
@@ -80,26 +82,39 @@ describe('local public and restricted media route lifecycles', () => {
   const realCreateReadStream = fs.createReadStream;
   const realOpen = fsPromises.open;
   const bytes = Buffer.alloc(128 * 1024, 0x5a);
+  Buffer.from('%PDF-1.7').copy(bytes);
   const key = 'verification/synthetic-case/synthetic-document.pdf';
   const resolveFreshForUser = jest.fn(
     async () => new Set(reviewerPermission ? ['verification:evidence:view'] : []),
   );
-  const authorizeRead = jest.fn(async (input: { actorHasEvidenceViewPermission: boolean }) => {
-    if (!input.actorHasEvidenceViewPermission) {
-      throw new AppError('NOT_FOUND', 'Document not found.', 404);
-    }
-    return {
-      storageKey: key,
-      sizeBytes: bytes.length,
-      detectedMimeType: 'application/pdf',
-      displayFilename: 'synthetic.pdf',
-    };
-  });
+  const authorizeRead = jest.fn(
+    async (input: { actorHasEvidenceViewPermission: boolean; documentId: string }) => {
+      if (!input.actorHasEvidenceViewPermission) {
+        throw new AppError('NOT_FOUND', 'Document not found.', 404);
+      }
+      return {
+        storageKey: key,
+        sizeBytes: bytes.length,
+        detectedMimeType:
+          input.documentId === 'legacy-document' ? 'application/octet-stream' : 'application/pdf',
+        displayFilename: 'synthetic.pdf',
+      };
+    },
+  );
 
   function remember(source: Readable) {
     current.source = source as fs.ReadStream;
     source.once('close', current.closed.resolve);
-    if (current.pause) source.once('data', () => source.pause());
+    if (current.pause) {
+      const pauseAfterPrefix = () => {
+        // A legacy probe reads/unshifts eight bytes before the HTTP pipeline.
+        // Pause only the first chunk actually destined for that pipeline.
+        if (source.listenerCount('readable') > 0) return;
+        source.pause();
+        source.off('data', pauseAfterPrefix);
+      };
+      source.on('data', pauseAfterPrefix);
+    }
     current.created.resolve();
   }
 
@@ -214,7 +229,19 @@ describe('local public and restricted media route lifecycles', () => {
       const createReadStream = handle.createReadStream.bind(handle);
       // Keep chunks below HTTP's backpressure threshold: a drain must not
       // resume the intentionally paused first-chunk fixture before the fault.
-      handle.createReadStream = (options) => createReadStream({ ...options, highWaterMark: 1024 });
+      handle.createReadStream = (options) => {
+        const source = createReadStream({ ...options, highWaterMark: 1024 });
+        if (current.holdPrefix) {
+          const read = source._read.bind(source);
+          source._read = (size: number) => {
+            current.readingPrefix.resolve();
+            void current.gate.promise.then(() => {
+              if (!source.destroyed) read(size);
+            });
+          };
+        }
+        return source;
+      };
       return handle;
     });
     const fileExists = local.fileExists.bind(local);
@@ -260,6 +287,11 @@ describe('local public and restricted media route lifecycles', () => {
       '/v1/verification/documents/synthetic-document/content',
       'no-store, private, max-age=0, must-revalidate',
     ],
+    [
+      'restricted legacy',
+      '/v1/verification/documents/legacy-document/content',
+      'no-store, private, max-age=0, must-revalidate',
+    ],
   ] as const)('%s route', (kind, path, cacheControl) => {
     it('serves complete bytes with its original cache/authority policy', async () => {
       const exchange = connect(path);
@@ -269,7 +301,7 @@ describe('local public and restricted media route lifecycles', () => {
       expect(exchange.received.response?.complete).toBe(true);
       expect(Buffer.concat(exchange.received.chunks)).toEqual(bytes);
       expect(exchange.received.response?.headers['cache-control']).toBe(cacheControl);
-      if (kind === 'restricted') {
+      if (kind !== 'public') {
         expect(exchange.received.response?.headers).toMatchObject({
           'content-disposition': 'attachment; filename="synthetic.pdf"',
           'content-type': 'application/pdf',
@@ -288,7 +320,7 @@ describe('local public and restricted media route lifecycles', () => {
     it('closes storage when the client leaves before the authorized stream is handed off', async () => {
       current.hold = true;
       const exchange = connect(path);
-      await (kind === 'restricted' ? current.created.promise : current.opening.promise);
+      await (kind !== 'public' ? current.created.promise : current.opening.promise);
       exchange.client.destroy();
       await current.responseClosed.promise;
       current.gate.resolve();
@@ -321,16 +353,49 @@ describe('local public and restricted media route lifecycles', () => {
       expect(Buffer.concat(exchange.received.chunks).length).toBeLessThan(bytes.length);
       expect(Buffer.concat(exchange.received.chunks).toString()).not.toContain('Synthetic');
       expect(filterCatch).toHaveBeenCalledTimes(1);
-      expect(errors).toHaveBeenCalledTimes(kind === 'restricted' ? 2 : 1);
-      if (kind === 'restricted') {
+      expect(errors).toHaveBeenCalledTimes(kind !== 'public' ? 2 : 1);
+      if (kind !== 'public') {
         expect(errors).toHaveBeenCalledWith({
           msg: 'evidence.read.stream_failed',
-          documentId: 'synthetic-document',
+          documentId: kind === 'restricted legacy' ? 'legacy-document' : 'synthetic-document',
           err: 'Synthetic read fault',
         });
       }
       expect(JSON.stringify(errors.mock.calls)).not.toContain('ERR_HTTP_HEADERS_SENT');
     });
+  });
+
+  it('closes the actual file descriptor when cancelled during a legacy signature probe', async () => {
+    current.holdPrefix = true;
+    const exchange = connect('/v1/verification/documents/legacy-document/content');
+    await current.readingPrefix.promise;
+    expect(Reflect.get(current.source!, 'fd')).toBeGreaterThanOrEqual(0);
+    exchange.client.destroy();
+    await expectClosedSource();
+    current.gate.resolve();
+    expect(exchange.received.chunks).toHaveLength(0);
+    expect(filterCatch).not.toHaveBeenCalled();
+    expect(errors).not.toHaveBeenCalled();
+  });
+
+  it('returns ordinary private 404 JSON for unknown legacy bytes before download headers', async () => {
+    const invalid = Buffer.alloc(bytes.length, 0x20);
+    Buffer.from('<html>synthetic invalid object</html>').copy(invalid);
+    await writeFile(join(root, 'restricted', key), invalid);
+    try {
+      const response = await request(app.getHttpServer())
+        .get('/v1/verification/documents/legacy-document/content')
+        .expect(404);
+      await expectClosedSource();
+      expect(response.headers['cache-control']).toContain('no-store');
+      expect(response.headers['content-type']).toContain('application/json');
+      expect(response.headers['content-disposition']).toBeUndefined();
+      expect(response.body.error.code).toBe('NOT_FOUND');
+      expect(JSON.stringify(response.body)).not.toContain('synthetic invalid object');
+      expect(JSON.stringify(errors.mock.calls)).not.toContain('ERR_HTTP_HEADERS_SENT');
+    } finally {
+      await writeFile(join(root, 'restricted', key), bytes);
+    }
   });
 
   it('rechecks restricted authority and never opens bytes after a permission refusal', async () => {

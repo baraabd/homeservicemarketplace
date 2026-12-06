@@ -13,6 +13,7 @@ import { offerableCaseActions } from '../../provider/verification/policy/case-tr
 import { decideEvidenceRead } from '../../provider/verification/media/evidence-read.policy';
 import { evidenceSatisfiesRequirement } from '../../provider/verification/case/evidence-readiness';
 import { PermissionResolverService } from '../../iam/authorization/services/permission-resolver.service';
+import { verificationSubmissionRequestKey } from './verification-submission-request-key';
 
 // Sprint 9B — the reviewer's read of a verification case.
 //
@@ -277,6 +278,14 @@ export class AdminVerificationCaseService {
           : ('TERMINAL_STATE' as const)
         : null;
 
+    const awaitsSubmission = row.state === 'DRAFT' || row.state === 'ACTION_REQUIRED';
+    const submissionRequest = awaitsSubmission
+      ? await (transaction ?? this.prisma.client).notification.findUnique({
+          where: { dedupeKey: verificationSubmissionRequestKey(row) },
+          select: { createdAt: true },
+        })
+      : null;
+
     return {
       id: row.id,
       providerProfileId: row.providerProfileId,
@@ -301,6 +310,16 @@ export class AdminVerificationCaseService {
         decidedAt: x.decidedAt.toISOString(),
       })),
       availableActions: actions,
+      submissionRequest: {
+        canRequest: Boolean(
+          awaitsSubmission &&
+          profile.userId &&
+          !isSelfReview &&
+          granted.has('verification:decide') &&
+          !submissionRequest,
+        ),
+        requestedAt: submissionRequest?.createdAt.toISOString() ?? null,
+      },
       blockedReason,
       workAccess: toWorkAccess(row.providerProfile?.workAccessGrants?.[0] ?? null),
     };

@@ -88,6 +88,14 @@ export function identityReviewStep(review: AdminProviderReview): IdentityReviewS
 type GuidanceCopy = Record<IdentityReviewStep, string> & {
   title: string;
   decision: string;
+  identityDecision: string;
+  inspectBeforeApproval: string;
+  confirmInspection: string;
+  requestSubmission: string;
+  requestingSubmission: string;
+  submissionRequested: string;
+  submissionRequestHint: string;
+  submissionRequestRefresh: string;
   verifiedWorkAllowed: string;
   verifiedWorkPending: string;
 };
@@ -114,7 +122,19 @@ export const IDENTITY_REVIEW_GUIDANCE: Record<'en' | 'ar', GuidanceCopy> = {
     changes:
       'The provider must address the requested changes and choose “Send for review” again. Review the new submission once it arrives.',
     review:
-      'Review the available identity documents and the application data. If evidence needs correction, request changes before the provider can replace it. The application decision below lists the remaining prerequisites and offers final approval when allowed; that decision also verifies the identity and grants work access when all requirements are met.',
+      'Open and inspect the current required documents, then record the identity decision in this section. If a document needs correction, request it from the provider. Identity, the joining application and work access are reviewed separately; approving identity does not resubmit or reopen an accepted application.',
+    identityDecision: 'Go to identity review actions',
+    inspectBeforeApproval:
+      'Open each current required document and check that it displays correctly before confirming identity verification. A download alone does not confirm that the document was inspected.',
+    confirmInspection:
+      'I inspected the current required documents and confirmed that they match this provider and are legible.',
+    requestSubmission: 'Ask the provider to complete and submit identity verification',
+    requestingSubmission: 'Sending request…',
+    submissionRequested: 'The provider was asked to complete and submit identity verification.',
+    submissionRequestHint:
+      'This sends the provider a request to their Identity verification page. Current uploaded documents are kept. Approval becomes available only after the provider submits the case and the review requirements are met.',
+    submissionRequestRefresh:
+      'The request was recorded, but the case could not be refreshed. Refresh the page before taking another action.',
     verified: 'Identity verification is complete.',
     verifiedWorkAllowed: 'The server confirms that this provider can work.',
     verifiedWorkPending:
@@ -144,7 +164,18 @@ export const IDENTITY_REVIEW_GUIDANCE: Record<'en' | 'ar', GuidanceCopy> = {
     changes:
       'على المهني معالجة التعديلات المطلوبة ثم اختيار «إرسال للمراجعة» مجددًا. راجع الإرسال الجديد عند وصوله.',
     review:
-      'راجع وثائق الهوية المتاحة وبيانات الطلب. إذا احتاجت وثيقة إلى تصحيح، اطلب التعديل حتى يتمكن المهني من استبدالها. يعرض قسم قرار الطلب أدناه المتطلبات المتبقية ويتيح الموافقة النهائية عند السماح بها؛ ويُنجز هذا القرار أيضًا توثيق الهوية ومنح صلاحية العمل عند استيفاء جميع المتطلبات.',
+      'افتح الوثائق الحالية المطلوبة وافحصها، ثم سجّل قرار توثيق الهوية في هذا القسم. إذا احتاجت وثيقة إلى تصحيح، اطلبه من المهني. تُراجع الهوية وطلب الانضمام وصلاحية العمل بشكل مستقل؛ اعتماد الهوية لا يعيد إرسال طلب انضمام مقبول أو يفتحه من جديد.',
+    identityDecision: 'الانتقال إلى إجراءات مراجعة الهوية',
+    inspectBeforeApproval:
+      'افتح كل وثيقة حالية مطلوبة وتأكد من عرضها بشكل صحيح قبل تأكيد توثيق الهوية. تنزيل الملف وحده لا يؤكد فحص الوثيقة.',
+    confirmInspection: 'فحصت الوثائق الحالية المطلوبة وتأكدت من مطابقتها لهذا المهني ووضوحها.',
+    requestSubmission: 'طلب استكمال توثيق الهوية وإرساله من المهني',
+    requestingSubmission: 'جارٍ إرسال الطلب…',
+    submissionRequested: 'أُرسل إلى المهني طلب استكمال توثيق الهوية وإرساله للمراجعة.',
+    submissionRequestHint:
+      'يُرسل إلى المهني طلب يوجّهه إلى صفحة توثيق الهوية مع الاحتفاظ بالوثائق المرفوعة حاليًا. تتاح الموافقة بعد أن يرسل المهني الملف وتُستوفى متطلبات المراجعة.',
+    submissionRequestRefresh:
+      'تم تسجيل الطلب لكن تعذر تحديث ملف الهوية. حدّث الصفحة قبل اتخاذ إجراء آخر.',
     verified: 'اكتمل توثيق الهوية.',
     verifiedWorkAllowed: 'يؤكد النظام أن المهني يستطيع العمل.',
     verifiedWorkPending:

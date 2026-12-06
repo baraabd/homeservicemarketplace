@@ -1,6 +1,6 @@
 import { EvidenceRetentionNotice } from '../../case-ui/EvidenceRetentionNotice';
 import { formatReviewDate } from '../format-review-date';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import type {
   AdminProviderReview,
@@ -12,7 +12,7 @@ import { DOCUMENT_KIND_LABELS, UI } from '../../admin-verification/copy/verifica
 import { runCaseCommand } from '../../admin-verification/queue/verification-queue-api';
 import { Download, FileText, LockKeyhole, ScanSearch } from 'lucide-react';
 import { REVIEW_COPY, type ReviewLanguage } from '../copy';
-import { requestStatus } from '../api';
+import { requestIdentitySubmission, requestStatus } from '../api';
 import { ReviewBadge, ReviewBanner, StatusBadge } from './ReviewPrimitives';
 import { ReviewDialog } from './ReviewDialog';
 import { ReviewMutationNotice } from './ReviewMutationNotice';
@@ -44,6 +44,21 @@ const REASONS: Partial<Record<VerificationCaseActionCode, string[]>> = {
   revoke: ['TRUST_AND_SAFETY_ACTION', 'PROVIDER_REQUESTED', 'OTHER'],
 };
 
+function inspectionKey(caseId: string, document: AdminVerificationDocument) {
+  return JSON.stringify([
+    caseId,
+    document.id,
+    document.uploadedAt,
+    document.scanState,
+    document.viewable,
+    document.detectedMimeType,
+    document.sizeBytes,
+    document.retentionState,
+    document.evidenceDeletedAt,
+    document.supersededAt,
+  ]);
+}
+
 export function ReviewIdentity({
   review,
   lang,
@@ -58,11 +73,15 @@ export function ReviewIdentity({
   const t = REVIEW_COPY[lang];
   const evidenceCopy = EVIDENCE_REVIEW_COPY[lang];
   const actionLabel = (action: VerificationCaseActionCode) =>
-    action === 'reverify'
+    action === 'approve'
       ? lang === 'ar'
-        ? 'طلب ملف توثيق جديد'
-        : 'Request fresh verification'
-      : UI[lang][ACTION_LABEL[action]];
+        ? 'تأكيد توثيق الهوية'
+        : 'Confirm identity verification'
+      : action === 'reverify'
+        ? lang === 'ar'
+          ? 'طلب ملف توثيق جديد'
+          : 'Request fresh verification'
+        : UI[lang][ACTION_LABEL[action]];
   const kase = review.verification;
   const nextStep = identityReviewStep(review);
   const guidance = IDENTITY_REVIEW_GUIDANCE[lang];
@@ -75,15 +94,101 @@ export function ReviewIdentity({
     caseId: string;
     action: VerificationCaseActionCode;
     expectedState: string;
+    evidenceSignature: string;
   } | null>(null);
+  const [inspected, setInspected] = useState<ReadonlySet<string>>(new Set());
+  const [inspectionConfirmed, setInspectionConfirmed] = useState(false);
   const [reason, setReason] = useState('');
   const [note, setNote] = useState('');
   const [error, setError] = useState<number | null>(null);
   const [conflictReason, setConflictReason] = useState<EvidenceConflictReason | null>(null);
   const [invalid, setInvalid] = useState(false);
   const mutation = useMutation({ mutationFn: runCaseCommand });
+  const submissionRequest = useMutation({
+    mutationFn: requestIdentitySubmission.bind(null, kase?.id ?? ''),
+  });
+  const submissionCycle = JSON.stringify([kase?.id, kase?.state, kase?.submittedAt]);
+  const resetSubmissionRequest = submissionRequest.reset;
+  const [submissionRequestResult, setSubmissionRequestResult] = useState<{
+    cycle: string;
+    refreshFailed: boolean;
+  } | null>(null);
+  useEffect(() => {
+    resetSubmissionRequest();
+  }, [submissionCycle, resetSubmissionRequest]);
   const currentDocuments = kase?.documents.filter((document) => !document.supersededAt) ?? [];
   const previousDocuments = kase?.documents.filter((document) => !!document.supersededAt) ?? [];
+  const requiredDocuments = currentDocuments.filter(
+    (document) =>
+      !kase?.requirements.length ||
+      kase.requirements.some(
+        (requirement) =>
+          requirement.kind === document.kind &&
+          requirement.serviceCategoryId === document.serviceCategoryId,
+      ),
+  );
+  const requiredReady =
+    requiredDocuments.length > 0 &&
+    requiredDocuments.every(
+      (document) =>
+        document.scanState === 'CLEAN' &&
+        document.viewable &&
+        !document.evidenceDeletedAt &&
+        (!document.retentionState || document.retentionState === 'ACTIVE'),
+    ) &&
+    (kase?.requirements.every((requirement) =>
+      requiredDocuments.some(
+        (document) =>
+          document.kind === requirement.kind &&
+          document.serviceCategoryId === requirement.serviceCategoryId,
+      ),
+    ) ??
+      false);
+  const evidenceKeys = kase
+    ? requiredDocuments.map((document) => inspectionKey(kase.id, document)).sort()
+    : [];
+  const evidenceSignature = JSON.stringify(evidenceKeys);
+  const inspectedAll =
+    review.permissions.canViewEvidence &&
+    requiredReady &&
+    !!kase &&
+    ['SUBMITTED', 'IN_REVIEW'].includes(kase.state) &&
+    evidenceKeys.every((key) => inspected.has(key));
+  const [previousCanView, setPreviousCanView] = useState(review.permissions.canViewEvidence);
+  if (previousCanView !== review.permissions.canViewEvidence) {
+    setPreviousCanView(review.permissions.canViewEvidence);
+    if (!review.permissions.canViewEvidence) setInspected(new Set());
+  }
+  useEffect(() => {
+    const clear = () => setInspected(new Set());
+    window.addEventListener('auth:session-expired', clear);
+    return () => window.removeEventListener('auth:session-expired', clear);
+  }, []);
+  async function askForSubmission() {
+    if (
+      !kase ||
+      !kase.submissionRequest?.canRequest ||
+      readOnly ||
+      mutation.isPending ||
+      submissionRequest.isPending ||
+      (kase.state !== 'DRAFT' && kase.state !== 'ACTION_REQUIRED')
+    )
+      return;
+    try {
+      await submissionRequest.mutateAsync({
+        expectedState: kase.state,
+        expectedSubmittedAt: kase.submittedAt,
+      });
+    } catch {
+      return;
+    }
+    setSubmissionRequestResult({ cycle: submissionCycle, refreshFailed: false });
+    try {
+      await onChanged();
+    } catch {
+      setSubmissionRequestResult({ cycle: submissionCycle, refreshFailed: true });
+    }
+  }
   function documentRow(document: AdminVerificationDocument, previous = false) {
     const available = review.permissions.canViewEvidence && document.viewable;
     const scanTone =
@@ -190,24 +295,30 @@ export function ReviewIdentity({
     chosen.caseId === kase.id &&
     chosen.expectedState === kase.state &&
     review.permissions.canDecide &&
-    kase.availableActions.includes(chosen.action);
+    kase.availableActions.includes(chosen.action) &&
+    (chosen.action !== 'approve' ||
+      (inspectedAll && chosen.evidenceSignature === evidenceSignature));
   async function confirm() {
     if (
       !chosen ||
       readOnly ||
       mutation.isPending ||
+      submissionRequest.isPending ||
       !selectionCurrent ||
       error === 403 ||
       error === 409
     )
       return;
+    if (chosen.action === 'approve' && !inspectionConfirmed) return;
     if (chosen.action !== 'assign' && !reason) {
       setInvalid(true);
       return;
     }
     try {
       await mutation.mutateAsync({
-        ...chosen,
+        caseId: chosen.caseId,
+        action: chosen.action,
+        expectedState: chosen.expectedState,
         reasonCode: reason || undefined,
         note: note.trim() || undefined,
       });
@@ -239,7 +350,12 @@ export function ReviewIdentity({
           {nextStep === 'verified' && (
             <p>{review.canWork ? guidance.verifiedWorkAllowed : guidance.verifiedWorkPending}</p>
           )}
-          {(nextStep === 'review' || (nextStep === 'verified' && !review.canWork)) && (
+          {nextStep === 'review' && !!kase?.availableActions.length && (
+            <a className="ar-button" href="#review-identity-actions">
+              {guidance.identityDecision}
+            </a>
+          )}
+          {nextStep === 'verified' && !review.canWork && (
             <a className="ar-button" href="#review-decision-panel">
               {guidance.decision}
             </a>
@@ -318,9 +434,14 @@ export function ReviewIdentity({
             </ReviewBanner>
           )}
           {review.permissions.canDecide && !!kase.availableActions.length && (
-            <section className="ar-stack" aria-label={t.caseAction}>
+            <section className="ar-stack" id="review-identity-actions" aria-label={t.caseAction}>
               <h4 className="ar-subheading">{t.caseAction}</h4>
               <p className="ar-muted">{UI[lang].axisNote}</p>
+              {kase.availableActions.includes('approve') && !inspectedAll && (
+                <p className="ar-muted" id="review-identity-inspection-hint">
+                  {guidance.inspectBeforeApproval}
+                </p>
+              )}
               <div className="ar-actions">
                 {kase.availableActions.map((action) => (
                   <button
@@ -328,11 +449,33 @@ export function ReviewIdentity({
                     type="button"
                     className="ar-button"
                     data-testid={`review-case-${action}`}
-                    disabled={readOnly || mutation.isPending}
+                    disabled={
+                      readOnly ||
+                      mutation.isPending ||
+                      submissionRequest.isPending ||
+                      (action === 'approve' && !inspectedAll)
+                    }
+                    aria-describedby={
+                      action === 'approve' && !inspectedAll
+                        ? 'review-identity-inspection-hint'
+                        : undefined
+                    }
                     onClick={(event) => {
-                      if (readOnly || mutation.isPending) return;
+                      if (
+                        readOnly ||
+                        mutation.isPending ||
+                        submissionRequest.isPending ||
+                        (action === 'approve' && !inspectedAll)
+                      )
+                        return;
                       openerRef.current = event.currentTarget;
-                      setChosen({ caseId: kase.id, action, expectedState: kase.state });
+                      setChosen({
+                        caseId: kase.id,
+                        action,
+                        expectedState: kase.state,
+                        evidenceSignature,
+                      });
+                      setInspectionConfirmed(false);
                       setReason('');
                       setError(null);
                       setInvalid(false);
@@ -344,6 +487,51 @@ export function ReviewIdentity({
               </div>
             </section>
           )}
+          {kase.submissionRequest &&
+            (kase.state === 'DRAFT' || kase.state === 'ACTION_REQUIRED') && (
+              <section className="ar-stack" aria-label={guidance.requestSubmission}>
+                <p className="ar-muted">{guidance.submissionRequestHint}</p>
+                {(kase.submissionRequest.requestedAt ||
+                  submissionRequestResult?.cycle === submissionCycle) && (
+                  <ReviewBanner role="status" tone="success">
+                    {submissionRequestResult?.cycle === submissionCycle &&
+                    submissionRequestResult.refreshFailed
+                      ? guidance.submissionRequestRefresh
+                      : guidance.submissionRequested}
+                  </ReviewBanner>
+                )}
+                {submissionRequest.isError && (
+                  <ReviewBanner role="alert" tone="danger">
+                    {requestStatus(submissionRequest.error) === 409
+                      ? t.conflict
+                      : requestStatus(submissionRequest.error) === 403
+                        ? t.noActions
+                        : t.mutationFailed}
+                  </ReviewBanner>
+                )}
+                {kase.submissionRequest.canRequest &&
+                  !kase.submissionRequest.requestedAt &&
+                  submissionRequestResult?.cycle !== submissionCycle && (
+                    <button
+                      className="ar-button ar-button-primary"
+                      type="button"
+                      data-testid="review-identity-request-submission"
+                      disabled={
+                        readOnly ||
+                        mutation.isPending ||
+                        submissionRequest.isPending ||
+                        (submissionRequest.isError &&
+                          [401, 403, 409].includes(requestStatus(submissionRequest.error) ?? 0))
+                      }
+                      onClick={() => void askForSubmission()}
+                    >
+                      {submissionRequest.isPending
+                        ? guidance.requestingSubmission
+                        : guidance.requestSubmission}
+                    </button>
+                  )}
+              </section>
+            )}
           <details>
             <summary className="ar-disclosure">{t.verifiedEvidence}</summary>
             {kase.decisions.length ? (
@@ -367,12 +555,16 @@ export function ReviewIdentity({
       )}
       {previewDocument && (
         <IdentityEvidenceViewer
-          key={`${review.provider.id}:${previewDocument.id}`}
+          key={inspectionKey(kase!.id, previewDocument)}
           document={previewDocument}
           allowed={review.permissions.canViewEvidence && previewDocument.viewable}
           lang={lang}
           onClose={() => setPreviewId(null)}
           openerRef={previewOpenerRef}
+          onRendered={() => {
+            const key = inspectionKey(kase!.id, previewDocument);
+            setInspected((current) => (current.has(key) ? current : new Set([...current, key])));
+          }}
         />
       )}
       <ReviewDialog
@@ -385,6 +577,17 @@ export function ReviewIdentity({
         openerRef={openerRef}
       >
         <ReviewMutationNotice lang={lang} paused={readOnly} stale={!!chosen && !selectionCurrent} />
+        {chosen?.action === 'approve' && (
+          <label className="ar-label">
+            <input
+              type="checkbox"
+              checked={inspectionConfirmed}
+              onChange={(event) => setInspectionConfirmed(event.target.checked)}
+              data-testid="review-identity-inspection-confirm"
+            />
+            {guidance.confirmInspection}
+          </label>
+        )}
         {chosen?.action !== 'assign' && (
           <label className="ar-label">
             {t.caseReason}
@@ -455,7 +658,13 @@ export function ReviewIdentity({
               className="ar-button ar-button-primary"
               type="button"
               data-testid="review-case-confirm"
-              disabled={readOnly || mutation.isPending || !selectionCurrent || error === 403}
+              disabled={
+                readOnly ||
+                mutation.isPending ||
+                !selectionCurrent ||
+                error === 403 ||
+                (chosen?.action === 'approve' && !inspectionConfirmed)
+              }
               onClick={() => void confirm()}
             >
               {mutation.isPending ? t.saving : t.confirm}

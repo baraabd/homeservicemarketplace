@@ -51,6 +51,9 @@ const profileInclude = {
 } satisfies Prisma.ProviderProfileInclude;
 type WorkAreaProfile = Prisma.ProviderProfileGetPayload<{ include: typeof profileInclude }>;
 const requestInclude = { providerProfile: { select: { displayName: true } } } as const;
+const adminRequestInclude = {
+  providerProfile: { select: { displayName: true, userId: true } },
+} as const;
 type ChangeRow = Prisma.ProviderWorkAreaChangeGetPayload<{ include: typeof requestInclude }>;
 const areaSchema = z.object({
   countryCode: z.string().nullable(),
@@ -195,14 +198,23 @@ export class ProviderWorkAreaChangeService {
     const rows = await db.providerWorkAreaChange.findMany({
       where: {
         status: query.status ?? 'PENDING',
+        ...(query.providerProfileId ? { providerProfileId: query.providerProfileId } : {}),
         providerProfile: { deletedAt: null },
       },
-      include: requestInclude,
+      include: adminRequestInclude,
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: take + 1,
       ...(query.cursor ? { cursor: { id: query.cursor }, skip: 1 } : {}),
     });
-    const items = rows.slice(0, take).map(toChange);
+    const items = rows.slice(0, take).map<ProviderWorkAreaChange>((row) => ({
+      ...toChange(row),
+      availableActions:
+        row.status === 'PENDING' &&
+        row.providerProfile.userId !== adminId &&
+        granted.has('user:write:any')
+          ? ['APPROVE', 'REJECT']
+          : [],
+    }));
     return {
       items,
       nextCursor: rows.length > take ? items[items.length - 1]!.id : null,

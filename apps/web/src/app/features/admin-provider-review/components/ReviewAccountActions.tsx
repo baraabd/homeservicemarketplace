@@ -6,6 +6,7 @@ import {
 } from '../../../hooks/admin/useAdminProviders';
 import { ReviewBanner, ReviewSection } from './ReviewPrimitives';
 import { ReviewDialog } from './ReviewDialog';
+import { ReviewMutationNotice } from './ReviewMutationNotice';
 import type { ReviewLanguage } from '../copy';
 
 /** Account conduct controls remain distinct from submitted-application approval. */
@@ -13,10 +14,12 @@ export function ReviewAccountActions({
   providerProfileId,
   lang,
   onChanged,
+  readOnly = false,
 }: {
   providerProfileId: string;
   lang: ReviewLanguage;
   onChanged: () => Promise<unknown>;
+  readOnly?: boolean;
 }) {
   const isAr = lang === 'ar';
   const detail = useAdminProviderDetail(providerProfileId);
@@ -30,6 +33,7 @@ export function ReviewAccountActions({
   const opener = useRef<HTMLButtonElement | null>(null);
   const draft = editedNotes ?? detail.data?.reviewNotes ?? '';
   const actions = detail.isError ? [] : (detail.data?.availableActions ?? []);
+  const paused = readOnly || detail.isFetching || detail.isError || refreshFailed;
   const suspendLabel = isAr ? 'تعليق المهني' : 'Suspend provider';
   const reactivateLabel = isAr ? 'رفع تعليق المهني' : 'Reactivate provider';
   async function reload() {
@@ -39,7 +43,15 @@ export function ReviewAccountActions({
     setRefreshFailed(false);
   }
   async function confirm() {
-    if (!action || !actions.includes(action)) return;
+    if (
+      paused ||
+      decision.isPending ||
+      notes.isPending ||
+      !action ||
+      !actions.includes(action) ||
+      (action === 'suspend' && (!reason.trim() || reason.trim().length > 1024))
+    )
+      return;
     try {
       await decision.mutateAsync({ providerProfileId, action, reason: reason.trim() || null });
       setAction(null);
@@ -51,6 +63,7 @@ export function ReviewAccountActions({
     }
   }
   async function saveNotes() {
+    if (paused || decision.isPending || notes.isPending || !detail.data) return;
     const submitted = draft;
     try {
       await notes.mutateAsync({ providerProfileId, notes: submitted });
@@ -116,6 +129,7 @@ export function ReviewAccountActions({
                 rows={3}
                 maxLength={4000}
                 value={draft}
+                disabled={paused || notes.isPending || decision.isPending}
                 onChange={(event) => {
                   setEditedNotes(event.target.value);
                   setNotice(null);
@@ -125,7 +139,12 @@ export function ReviewAccountActions({
                 <button
                   type="button"
                   className="ar-button"
-                  disabled={notes.isPending || draft === (detail.data.reviewNotes ?? '')}
+                  disabled={
+                    paused ||
+                    notes.isPending ||
+                    decision.isPending ||
+                    draft === (detail.data.reviewNotes ?? '')
+                  }
                   onClick={() => void saveNotes()}
                 >
                   {notes.isPending
@@ -153,8 +172,9 @@ export function ReviewAccountActions({
                     key={value}
                     type="button"
                     className={`ar-button${value === 'suspend' ? ' ar-button-danger' : ''}`}
-                    disabled={decision.isPending || refreshFailed}
+                    disabled={paused || decision.isPending || notes.isPending}
                     onClick={(event) => {
+                      if (paused || decision.isPending || notes.isPending) return;
                       opener.current = event.currentTarget;
                       decision.reset();
                       setAction(value);
@@ -187,6 +207,11 @@ export function ReviewAccountActions({
         }
       >
         <div className="ar-stack">
+          <ReviewMutationNotice
+            lang={lang}
+            paused={paused}
+            stale={!!action && !actions.includes(action)}
+          />
           {action === 'suspend' && (
             <>
               <label htmlFor="account-decision-reason">
@@ -224,6 +249,8 @@ export function ReviewAccountActions({
               className="ar-button ar-button-primary"
               disabled={
                 decision.isPending ||
+                notes.isPending ||
+                paused ||
                 !action ||
                 !actions.includes(action) ||
                 (action === 'suspend' && !reason.trim())

@@ -133,6 +133,12 @@ export interface AdminVerificationCase {
    *  the whole point of D-3. Includes only what THIS reviewer may do, so a
    *  self-review is already absent rather than rendered-then-refused. */
   availableActions: VerificationCaseActionCode[];
+  /** A reminder preserves the provider's case and existing documents. It is
+   * separate from case transitions: only the provider may submit the case. */
+  submissionRequest?: {
+    canRequest: boolean;
+    requestedAt: string | null;
+  };
   /** Why an action a reviewer might expect is absent. Stable codes, no policy
    *  detail. */
   blockedReason: 'SELF_REVIEW' | 'TERMINAL_STATE' | 'NOT_SUBMITTED' | null;

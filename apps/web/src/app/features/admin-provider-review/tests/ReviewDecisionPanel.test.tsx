@@ -18,6 +18,35 @@ afterEach(() => mock.restore());
 
 describe('field-specific correction commands', () => {
   it.each(['en', 'ar'] as const)(
+    'does not ask an accepted legacy provider to submit a new joining application in %s',
+    (lang) => {
+      const review = reviewFixture();
+      review.provider.onboardingState = 'ACCEPTED';
+      review.provider.providerStatus = 'ACTIVE';
+      review.submission = null;
+      review.availableActions = [];
+      review.blockers = [];
+      render(
+        <QueryClientProvider client={new QueryClient()}>
+          <LanguageProvider>
+            <ReviewDecisionPanel
+              review={review}
+              lang={lang}
+              onChanged={vi.fn()}
+              onDecided={vi.fn()}
+            />
+          </LanguageProvider>
+        </QueryClientProvider>,
+      );
+      expect(screen.getByTestId('review-next-step')).toHaveTextContent(
+        REVIEW_COPY[lang].applicationAlreadyApproved,
+      );
+      expect(screen.queryByText(REVIEW_COPY[lang].nextFirstSubmission)).not.toBeInTheDocument();
+      expect(mock.history.post).toHaveLength(0);
+    },
+  );
+
+  it.each(['en', 'ar'] as const)(
     'identifies the provider resubmission step after identity approval in %s',
     (lang) => {
       const review = actionableReview();

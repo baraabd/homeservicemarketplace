@@ -18,6 +18,10 @@ const LABELS: Record<AdminProviderReviewHistoryKind, { en: string; ar: string }>
   CATEGORY_APPROVED: { en: 'Service approved', ar: 'تمت الموافقة على الخدمة' },
   CATEGORY_REJECTED: { en: 'Service rejected', ar: 'رُفضت الخدمة' },
   IDENTITY_SUBMITTED: { en: 'Identity submitted', ar: 'أُرسلت الهوية للمراجعة' },
+  IDENTITY_SUBMISSION_REQUESTED: {
+    en: 'Requested identity completion and submission',
+    ar: 'طُلب استكمال الهوية وإرسالها للمراجعة',
+  },
   IDENTITY_ASSIGNED: { en: 'Identity review assigned', ar: 'أُسندت مراجعة الهوية' },
   IDENTITY_CHANGES_REQUESTED: { en: 'Identity changes requested', ar: 'طُلب تصحيح وثائق الهوية' },
   IDENTITY_REJECTED: { en: 'Identity rejected', ar: 'رُفضت وثائق الهوية' },
@@ -28,6 +32,23 @@ const LABELS: Record<AdminProviderReviewHistoryKind, { en: string; ar: string }>
   PORTFOLIO_APPROVED: { en: 'Portfolio image approved', ar: 'تمت الموافقة على صورة العمل' },
   PORTFOLIO_REJECTED: { en: 'Portfolio image returned', ar: 'أُعيدت صورة العمل للتصحيح' },
   PORTFOLIO_UPDATED: { en: 'Portfolio image updated', ar: 'حُدّثت صورة العمل' },
+  PROFILE_CORRECTION_REQUESTED: {
+    en: 'Profile correction requested',
+    ar: 'طُلب تصحيح بيانات الملف',
+  },
+  PROFILE_CORRECTION_SUBMITTED: {
+    en: 'Profile correction submitted',
+    ar: 'أُرسل تصحيح بيانات الملف للمراجعة',
+  },
+  PROFILE_CORRECTION_APPROVED: {
+    en: 'Profile correction approved',
+    ar: 'تم اعتماد تصحيح بيانات الملف',
+  },
+  PROFILE_CORRECTION_REJECTED: { en: 'Profile correction rejected', ar: 'رُفض تصحيح بيانات الملف' },
+  PROFILE_CORRECTION_CANCELLED: {
+    en: 'Profile correction request cancelled',
+    ar: 'أُلغي طلب تصحيح بيانات الملف',
+  },
 };
 
 export function ReviewHistory({ providerId, lang }: { providerId: string; lang: ReviewLanguage }) {

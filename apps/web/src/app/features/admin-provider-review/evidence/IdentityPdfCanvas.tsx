@@ -13,6 +13,7 @@ export function IdentityPdfCanvas({
   height,
   lang,
   onFailure,
+  onRendered,
 }: {
   blob: Blob;
   zoom: number;
@@ -21,6 +22,7 @@ export function IdentityPdfCanvas({
   height: number;
   lang: ReviewLanguage;
   onFailure: () => void;
+  onRendered?: () => void;
 }) {
   const t = IDENTITY_PREVIEW_COPY[lang];
   const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null);
@@ -76,7 +78,10 @@ export function IdentityPdfCanvas({
         canvas.style.height = `${natural.height * fit * zoom}px`;
         task = documentPage.render({ canvas, viewport, annotationMode: 0 });
         await task.promise;
-        if (!cancelled) setRenderedKey(renderKey);
+        if (!cancelled) {
+          setRenderedKey(renderKey);
+          onRendered?.();
+        }
       })
       .catch(() => {
         if (!cancelled) onFailure();
@@ -94,7 +99,7 @@ export function IdentityPdfCanvas({
       canvas.width = 0;
       canvas.height = 0;
     };
-  }, [pdf, page, zoom, rotation, width, height, renderKey, onFailure]);
+  }, [pdf, page, zoom, rotation, width, height, renderKey, onFailure, onRendered]);
   return (
     <>
       {loading && <p role="status">{REVIEW_COPY[lang].loading}</p>}

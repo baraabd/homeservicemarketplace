@@ -60,6 +60,54 @@ function fixture(rights = ['user:read:any', 'verification:decide', 'portfolio:re
 }
 
 describe('provider review history', () => {
+  it('records an independent profile correction without inventing an onboarding submission', async () => {
+    const f = fixture();
+    f.db.auditEvent.findMany.mockResolvedValue([
+      f.event('correction-event', 'ADMIN_PROFILE_CORRECTION_REQUESTED', {
+        providerProfileId: 'provider-1',
+        correctionId: 'correction-1',
+        reasonCode: 'INCOMPLETE_PROFILE',
+        providerMessage: 'Never copy unprojected free text.',
+      }),
+    ]);
+    const history = await f.service.list('admin', 'provider-1', {});
+    expect(history.items[0]).toMatchObject({
+      kind: 'PROFILE_CORRECTION_REQUESTED',
+      submission: null,
+      subject: { id: 'correction-1', labelEn: null, labelAr: null },
+      reason: 'INCOMPLETE_PROFILE',
+    });
+    expect(JSON.stringify(history)).not.toContain('Never copy');
+    expect(f.db.providerOnboardingSubmission.findMany).not.toHaveBeenCalled();
+  });
+  it('records an identity completion reminder without inventing a submission or decision', async () => {
+    const f = fixture();
+    f.db.auditEvent.findMany.mockResolvedValue([
+      f.event('reminder-1', 'VERIFICATION_CASE_SUBMISSION_REQUESTED', {
+        caseId: 'draft-case',
+        providerProfileId: 'provider-1',
+        caseState: 'DRAFT',
+      }),
+    ]);
+    const history = await f.service.list('admin', 'provider-1', {});
+    expect(history.items[0]).toMatchObject({
+      kind: 'IDENTITY_SUBMISSION_REQUESTED',
+      submission: null,
+      reason: null,
+      privateNote: null,
+    });
+    expect(f.db.auditEvent.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          AND: expect.arrayContaining([
+            expect.objectContaining({
+              type: { in: expect.arrayContaining(['VERIFICATION_CASE_SUBMISSION_REQUESTED']) },
+            }),
+          ]),
+        }),
+      }),
+    );
+  });
   it('distinguishes lifting a suspension from approving an application', async () => {
     const f = fixture();
     f.db.auditEvent.findMany.mockResolvedValue([

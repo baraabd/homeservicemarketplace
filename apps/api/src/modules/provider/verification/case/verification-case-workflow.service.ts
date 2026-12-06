@@ -604,6 +604,11 @@ export class VerificationCaseWorkflowService {
         // untouched: losing a grant is not a disciplinary state.
         profileUpdate: { verificationState: 'EXPIRED', verified: false },
         ...(closure ? { grant: { close: closure } } : {}),
+        // A standalone request for fresh evidence must reach the owner. The
+        // combined application-review flow sends its own correction notice and
+        // suppresses this one; revocation keeps its separate existing semantics.
+        notifyProvider:
+          action === 'reverify' && !context?.suppressNotification ? 'REVERIFY_REQUIRED' : undefined,
       },
       context?.transaction,
     );
@@ -696,7 +701,12 @@ export class VerificationCaseWorkflowService {
       /** Open a work-access grant, or close the one that is open. */
       grant?: { open: GrantWindow } | { close: 'REVOKED' | 'EXPIRED' };
       /** Which notification the provider gets, if any. */
-      notifyProvider?: 'ACTION_REQUIRED' | 'REJECTED' | 'APPROVED' | 'EXPIRED';
+      notifyProvider?:
+        | 'ACTION_REQUIRED'
+        | 'REJECTED'
+        | 'APPROVED'
+        | 'EXPIRED'
+        | 'REVERIFY_REQUIRED';
     },
     transaction?: PrismaTx,
   ): Promise<CaseCommandResult> {
@@ -836,8 +846,11 @@ export class VerificationCaseWorkflowService {
 
       if (input.notifyProvider && kase.providerProfile.userId) {
         const kind = input.notifyProvider;
-        await client.notification.create({
+        const notification = await client.notification.create({
           data: {
+            ...(kind === 'REVERIFY_REQUIRED'
+              ? { dedupeKey: `verification.case.reverify:${kase.id}` }
+              : {}),
             userId: kase.providerProfile.userId,
             type:
               kind === 'APPROVED'
@@ -848,33 +861,53 @@ export class VerificationCaseWorkflowService {
                     ? 'VERIFICATION_EXPIRED'
                     : 'VERIFICATION_ACTION_REQUIRED',
             title:
-              kind === 'APPROVED'
-                ? 'Your verification is complete'
-                : kind === 'REJECTED'
-                  ? 'Your verification could not be completed'
-                  : kind === 'EXPIRED'
-                    ? 'Your verification needs renewing'
-                    : 'Your verification needs attention',
+              kind === 'REVERIFY_REQUIRED'
+                ? 'Fresh identity verification is required'
+                : kind === 'APPROVED'
+                  ? 'Your verification is complete'
+                  : kind === 'REJECTED'
+                    ? 'Your verification could not be completed'
+                    : kind === 'EXPIRED'
+                      ? 'Your verification needs renewing'
+                      : 'Your verification needs attention',
             // Deliberately generic, and carrying NO reason code. A notification
             // is listed, cached and pushed to a device; a rejection reason is a
             // judgement about a person and belongs behind the access-controlled
             // case, as does the reviewer's prose.
             body:
-              kind === 'APPROVED'
-                ? 'Your documents have been checked. Open your provider workspace to see your current access.'
-                : kind === 'REJECTED'
-                  ? 'A reviewer has closed your verification. Open your verification page for details.'
-                  : kind === 'EXPIRED'
-                    ? // Worded as a renewal, not a sanction. Nobody judged them
-                      // badly; the window they were given simply ran out, and a
-                      // provider told otherwise will read a punishment into it.
-                      'Your verification has reached the end of its validity. Submit fresh documents to keep taking work.'
-                    : 'A reviewer has asked for something before your application can continue.',
+              kind === 'REVERIFY_REQUIRED'
+                ? 'A reviewer has requested a new verification case. Open your verification page to provide and submit the required documents.'
+                : kind === 'APPROVED'
+                  ? 'Your documents have been checked. Open your provider workspace to see your current access.'
+                  : kind === 'REJECTED'
+                    ? 'A reviewer has closed your verification. Open your verification page for details.'
+                    : kind === 'EXPIRED'
+                      ? // Worded as a renewal, not a sanction. Nobody judged them
+                        // badly; the window they were given simply ran out, and a
+                        // provider told otherwise will read a punishment into it.
+                        'Your verification has reached the end of its validity. Submit fresh documents to keep taking work.'
+                      : 'A reviewer has asked for something before your application can continue.',
             resourceType: 'VERIFICATION_CASE',
             resourceId: kase.id,
             deepLink: '/provider/verification',
           },
         });
+        if (kind === 'REVERIFY_REQUIRED') {
+          await this.outbox.enqueue(
+            {
+              aggregateType: 'Notification',
+              aggregateId: notification.id,
+              eventType: OutboxEventType.NOTIFICATION_CREATED,
+              dedupeKey: `notification.created:${notification.id}`,
+              payload: {
+                schemaVersion: 1,
+                notificationId: notification.id,
+                actorUserId: input.actorUserId,
+              },
+            },
+            trx,
+          );
+        }
       }
 
       return true;

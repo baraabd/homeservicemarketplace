@@ -35,14 +35,19 @@ let mock: MockAdapter;
 let qc: QueryClient;
 let stored: AdminProviderSummary;
 const changed = vi.fn(async () => undefined);
-function setup() {
+function setup(readOnly = false) {
   qc = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
   return render(
     <QueryClientProvider client={qc}>
       <LanguageProvider>
-        <ReviewAccountActions providerProfileId="provider-1" lang="en" onChanged={changed} />
+        <ReviewAccountActions
+          providerProfileId="provider-1"
+          lang="en"
+          onChanged={changed}
+          readOnly={readOnly}
+        />
       </LanguageProvider>
     </QueryClientProvider>,
   );
@@ -65,6 +70,15 @@ afterEach(() => {
 });
 
 describe('provider account controls use actual API hooks', () => {
+  it('pauses status and note writes while the parent dossier is refreshing', async () => {
+    setup(true);
+    expect(await screen.findByRole('button', { name: 'Suspend provider' })).toBeDisabled();
+    expect(screen.getByRole('textbox', { name: 'Internal notes' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Save notes' })).toBeDisabled();
+    expect(mock.history.post).toHaveLength(0);
+    expect(mock.history.patch).toHaveLength(0);
+  });
+
   it('offers only actions returned by the server, with no transition table in the client', async () => {
     stored = profile({ availableActions: [] });
     setup();

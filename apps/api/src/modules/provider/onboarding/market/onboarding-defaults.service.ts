@@ -445,6 +445,18 @@ export class ProviderOnboardingDefaultsService {
     const filled = await db.providerProfile.updateMany({
       where: {
         id,
+        status: { in: ['DRAFT', 'REJECTED'] },
+        AND: [
+          {
+            OR: [
+              { onboardingState: null },
+              { onboardingState: { in: ['NOT_STARTED', 'DRAFT', 'RETURNED'] } },
+            ],
+          },
+        ],
+        profileCorrections: {
+          none: { status: { in: ['REQUESTED', 'SUBMITTED'] }, fields: { has: 'headline' } },
+        },
         OR: [{ headline: null }, { headline: '' }, { headline: { in: [' ', '  ', '   '] } }],
       },
       data: { headline: title },

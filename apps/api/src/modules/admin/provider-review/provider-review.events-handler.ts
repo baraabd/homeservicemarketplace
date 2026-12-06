@@ -6,12 +6,13 @@ import type {
 } from '../../../infrastructure/outbox/outbox.handler';
 import { RealtimeEventsPublisher } from '../../realtime/realtime-events.publisher';
 import { PROVIDER_REVIEW_DECIDED_EVENT } from './provider-review.service';
+import { PROFILE_CORRECTION_NOTIFICATION_EVENT } from '../../provider/profile-corrections/profile-correction.policy';
 
 /** The durable notification is committed with the decision; realtime only accelerates its delivery. */
 @Injectable()
 export class AdminProviderReviewEventsHandler implements OutboxHandler {
   readonly name = 'provider-review.notification';
-  readonly eventTypes = [PROVIDER_REVIEW_DECIDED_EVENT];
+  readonly eventTypes = [PROVIDER_REVIEW_DECIDED_EVENT, PROFILE_CORRECTION_NOTIFICATION_EVENT];
 
   constructor(private readonly realtime: RealtimeEventsPublisher) {}
 

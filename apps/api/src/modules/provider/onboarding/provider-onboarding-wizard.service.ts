@@ -1,5 +1,6 @@
 import { hasVerifiedAuthenticationContact } from '../../../shared/identity/verified-contact';
 import { Injectable, Logger } from '@nestjs/common';
+import { assertProfileCorrectionWriteAllowed } from '../profile-corrections/profile-correction.policy';
 import {
   ADMIN_SETTINGS_SCHEMA,
   PROVIDER_ONBOARDING_STEPS,
@@ -258,8 +259,10 @@ export class ProviderOnboardingWizardService {
     this.assertFieldsBelongToStep(step, body);
 
     await this.tx.run(async (trx) => {
+      // load() holds the same profile lock as post-acceptance correction review.
       const ctx = await this.load(userId, trx);
       this.assertEditable(ctx);
+      await assertProfileCorrectionWriteAllowed(trx, ctx.profile.id, body, ctx.profile);
 
       const draft = await this.drafts.ensure(
         ctx.profile.id,

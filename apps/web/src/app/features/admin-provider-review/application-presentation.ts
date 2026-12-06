@@ -40,10 +40,14 @@ export function noReviewActionMessage(review: AdminProviderReview, lang: ReviewL
   }
   if (blockers.has('ACCOUNT_INELIGIBLE')) return t.nextAccountRestriction;
   if (blockers.has('PROVIDER_RESTRICTED')) return t.nextProviderRestriction;
-  if (!review.submission || blockers.has('NOT_SUBMITTED')) return t.nextFirstSubmission;
   if (review.provider.onboardingState === 'RETURNED') return t.nextResubmission;
-  if (review.provider.onboardingState === 'ACCEPTED' || review.submission.decision === 'ACCEPTED')
+  if (
+    applicationStatusValue(review.provider.onboardingState, review.provider.providerStatus) ===
+      'ACCEPTED' ||
+    review.submission?.decision === 'ACCEPTED'
+  )
     return t.applicationAlreadyApproved;
+  if (!review.submission || blockers.has('NOT_SUBMITTED')) return t.nextFirstSubmission;
   if (review.provider.onboardingState === 'DRAFT' || blockers.has('REVIEW_NOT_PENDING'))
     return t.nextDraftSubmission;
   if (review.submission.decision === 'RETURNED') return t.nextResubmission;

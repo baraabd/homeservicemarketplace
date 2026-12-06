@@ -155,6 +155,7 @@ async function approveIdentityThroughBrowser(page: Page, review: AdminProviderRe
   await expect(opener).toBeFocused();
 
   await page.getByTestId('review-case-approve').click();
+  await page.getByTestId('review-identity-inspection-confirm').check();
   await page
     .getByRole('dialog')
     .getByRole('combobox')

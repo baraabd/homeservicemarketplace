@@ -14,6 +14,7 @@ import {
 import type {
   CreateProviderWorkAreaChangeRequest,
   DecideProviderWorkAreaChangeRequest,
+  ListProviderWorkAreaChangesQuery,
   ProviderWorkAreaChangeStatus,
 } from '@homeservicemarketplace/contracts';
 
@@ -76,7 +77,7 @@ export class DecideProviderWorkAreaChangeDto implements DecideProviderWorkAreaCh
   reason!: string;
 }
 
-export class ListProviderWorkAreaChangesQueryDto {
+export class ListProviderWorkAreaChangesQueryDto implements ListProviderWorkAreaChangesQuery {
   @IsOptional()
   @IsIn(['PENDING', 'APPROVED', 'REJECTED', 'CANCELLED'])
   status?: ProviderWorkAreaChangeStatus;
@@ -92,4 +93,10 @@ export class ListProviderWorkAreaChangesQueryDto {
   @IsString()
   @MaxLength(100)
   cursor?: string;
+
+  @IsOptional()
+  @Transform(trim)
+  @IsString()
+  @Length(1, 100)
+  providerProfileId?: string;
 }

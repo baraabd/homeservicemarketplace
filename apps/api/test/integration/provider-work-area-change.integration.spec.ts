@@ -916,7 +916,69 @@ d('provider work-area review (real HTTP and PostgreSQL)', () => {
     expect(list.status).toBe(200);
     expect(list.body.canDecide).toBe(false);
     expect(list.body.items.some((item: any) => item.id === view.pending!.id)).toBe(true);
+    expect(
+      list.body.items.find((item: any) => item.id === view.pending!.id).availableActions,
+    ).toEqual([]);
     expect((await review(view.pending!.id)).status).toBe(403);
+  });
+
+  it('scopes pending decisions and paginated history to the opened provider dossier', async () => {
+    const first = await service.request(OWNER, TARGET);
+    await service.decide(ADMIN, first.pending!.id, 'REJECTED', 'Please correct the city.');
+    const second = await service.request(OWNER, TARGET);
+    await service.decide(ADMIN, second.pending!.id, 'REJECTED', 'Please confirm your move date.');
+    const active = await service.request(OWNER, TARGET);
+    const unrelated = await service.request(OTHER, TARGET);
+    const scoped = (query: Record<string, unknown> = {}) =>
+      request(http)
+        .get(ADMIN_PATH)
+        .set('x-test-user', ADMIN)
+        .query({ providerProfileId: PROFILE, ...query });
+
+    const pending = await scoped();
+    expect(pending.status).toBe(200);
+    expect(pending.body.items.map((row: any) => row.id)).toEqual([active.pending!.id]);
+    expect(pending.body.items[0].availableActions).toEqual(['APPROVE', 'REJECT']);
+    expect(pending.body.items[0]).not.toHaveProperty('providerUserId');
+    const page1 = await scoped({ status: 'REJECTED', take: 1 });
+    expect(page1.status).toBe(200);
+    expect(page1.body.items).toHaveLength(1);
+    expect(page1.body.items[0].availableActions).toEqual([]);
+    expect(page1.body.nextCursor).toBeTruthy();
+    const page2 = await scoped({ status: 'REJECTED', take: 1, cursor: page1.body.nextCursor });
+    expect(page2.status).toBe(200);
+    expect(page2.body.items).toHaveLength(1);
+    expect(new Set([...page1.body.items, ...page2.body.items].map((row: any) => row.id))).toEqual(
+      new Set([first.pending!.id, second.pending!.id]),
+    );
+    expect(page2.body.nextCursor).toBeNull();
+    expect(
+      (await scoped({ providerProfileId: `${P}other-profile` })).body.items.map(
+        (row: any) => row.id,
+      ),
+    ).toEqual([unrelated.pending!.id]);
+    expect((await scoped({ providerProfileId: `${P}missing-profile` })).body.items).toEqual([]);
+    expect((await scoped({ providerProfileId: '' })).status).toBe(400);
+    expect((await scoped({ providerProfileId: 'x'.repeat(101) })).status).toBe(400);
+    expect(
+      (
+        await request(http)
+          .get(ADMIN_PATH)
+          .set('x-test-user', OTHER)
+          .query({ providerProfileId: PROFILE })
+      ).status,
+    ).toBe(403);
+  });
+
+  it('does not advertise a decision on an administrator’s own work-area request', async () => {
+    const own = await service.request(OWNER, TARGET);
+    await prisma.userRole.create({ data: { userId: OWNER, roleId: adminRole.id } });
+    const ownQueue = await service.list(OWNER, { providerProfileId: PROFILE });
+    expect(ownQueue.items.find((row) => row.id === own.pending!.id)?.availableActions).toEqual([]);
+    await expect(
+      service.decide(OWNER, own.pending!.id, 'APPROVED', 'Self review attempt.'),
+    ).rejects.toMatchObject({ status: 403 });
+    expect((await getProfile()).serviceAreaRevision).toBe(0);
   });
 
   it('blocks legacy profile edits and automatic radius defaults for accepted work areas', async () => {

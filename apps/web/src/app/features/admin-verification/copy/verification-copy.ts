@@ -286,6 +286,10 @@ export const UI: Record<Lang, Record<string, string>> = {
 
 const CASE_AUDIT_LABELS: Record<string, { en: string; ar: string }> = {
   VERIFICATION_CASE_SUBMITTED: { en: 'Identity submitted', ar: 'أُرسلت الهوية للمراجعة' },
+  VERIFICATION_CASE_SUBMISSION_REQUESTED: {
+    en: 'Requested identity completion and submission',
+    ar: 'طُلب استكمال الهوية وإرسالها للمراجعة',
+  },
   VERIFICATION_CASE_ASSIGNED: { en: 'Identity reviewer assigned', ar: 'أُسندت مراجعة الهوية' },
   VERIFICATION_CASE_ACTION_REQUESTED: {
     en: 'Document correction requested',

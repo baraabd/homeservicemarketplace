@@ -7,15 +7,18 @@ import type { PermissionResolverService } from '../../../iam/authorization/servi
 import { EvidenceReadController } from './evidence-read.controller';
 import type { EvidenceReadService } from './evidence-read.service';
 
-function fixture(error?: Error) {
+function fixture(
+  error?: Error,
+  options: { bytes?: Buffer; legacy?: boolean; stream?: Readable } = {},
+) {
   const grant = {
     storageKey: 'verification/synthetic-case/synthetic-document.pdf',
-    sizeBytes: 7,
-    detectedMimeType: 'application/pdf',
-    displayFilename: 'synthetic.pdf',
+    sizeBytes: options.bytes?.length ?? 7,
+    detectedMimeType: options.legacy ? 'application/octet-stream' : 'application/pdf',
+    displayFilename: options.legacy ? null : 'synthetic.pdf',
   };
   const headers = new Map<string, string>();
-  const stream = Readable.from(['fixture']);
+  const stream = options.stream ?? Readable.from([options.bytes ?? Buffer.from('fixture')]);
   const chunks: Buffer[] = [];
   const openReadStream = jest.fn(async () => {
     expect(headers.has('Content-Type')).toBe(false);
@@ -46,7 +49,7 @@ function fixture(error?: Error) {
       { headers: {}, ip: '127.0.0.1' } as Request,
       res as unknown as Response,
     );
-  return { grant, headers, openReadStream, chunks, stream, invoke };
+  return { grant, headers, openReadStream, chunks, stream, res, invoke };
 }
 
 describe('restricted read storage boundary (G1 / CR-R20-01)', () => {
@@ -75,4 +78,54 @@ describe('restricted read storage boundary (G1 / CR-R20-01)', () => {
       expect(f.chunks).toHaveLength(0);
     },
   );
+
+  it.each([
+    ['image/png', Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex')],
+    ['image/jpeg', Buffer.from('ffd8ffe000104a464946', 'hex')],
+    ['application/pdf', Buffer.from('%PDF-1.7\nSynthetic evidence')],
+  ])('detects %s from legacy bytes without a filename or recorded MIME', async (mime, bytes) => {
+    const f = fixture(undefined, { bytes: bytes as Buffer, legacy: true });
+    await f.invoke();
+    expect(f.headers.get('Content-Type')).toBe(mime);
+    expect(f.headers.get('Content-Disposition')).toBe('attachment');
+    expect(f.headers.get('X-Content-Type-Options')).toBe('nosniff');
+    expect(Buffer.concat(f.chunks)).toEqual(bytes);
+    expect(f.stream.closed).toBe(true);
+  });
+
+  it.each([
+    ['HTML disguised as a document', Buffer.from('<html>unsafe</html>')],
+    ['SVG', Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>')],
+    ['truncated PNG signature', Buffer.from('89504e470d0a', 'hex')],
+    ['empty object', Buffer.alloc(0)],
+  ])('refuses %s before attaching file headers or sending bytes', async (_label, bytes) => {
+    const f = fixture(undefined, { bytes: bytes as Buffer, legacy: true });
+    await expect(f.invoke()).rejects.toMatchObject({ status: 404, code: 'NOT_FOUND' });
+    expect(f.headers.has('Content-Type')).toBe(false);
+    expect(f.headers.has('Content-Disposition')).toBe(false);
+    expect(f.chunks).toHaveLength(0);
+    expect(f.stream.closed).toBe(true);
+    expect(f.res.destroyed).toBe(false);
+  });
+
+  it('cancels a pending legacy signature read when the browser leaves', async () => {
+    let readStarted!: () => void;
+    const started = new Promise<void>((resolve) => {
+      readStarted = resolve;
+    });
+    const stream = new Readable({
+      read() {
+        readStarted();
+      },
+    });
+    const f = fixture(undefined, { legacy: true, stream });
+    const running = f.invoke();
+    await started;
+    f.res.destroy();
+    await running;
+    expect(stream.closed).toBe(true);
+    expect(f.headers.has('Content-Type')).toBe(false);
+    expect(f.headers.has('Content-Disposition')).toBe(false);
+    expect(f.chunks).toHaveLength(0);
+  });
 });
