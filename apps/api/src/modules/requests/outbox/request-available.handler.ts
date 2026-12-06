@@ -51,6 +51,15 @@ export interface RequestAvailableBatchPayload extends RequestAvailablePayload {
   batchIndex: number;
 }
 
+function currentCity(snapshot: Prisma.JsonValue): string | null {
+  return snapshot &&
+    typeof snapshot === 'object' &&
+    'city' in snapshot &&
+    typeof snapshot.city === 'string'
+    ? snapshot.city
+    : null;
+}
+
 // `REQUEST_AVAILABLE` post-dates some generated clients; resolve it at runtime
 // so a stale client cannot break the build. (Carried over from the previous
 // in-request fan-out for the same reason.)
@@ -120,6 +129,7 @@ export class RequestAvailableAudience {
             lng: provider.serviceAreaLng,
             radiusKm: provider.serviceAreaRadiusKm,
             cityKey: provider.serviceAreaCityKey,
+            cityId: provider.serviceAreaCityId,
             countryCode: providerCountry(provider),
           },
           location,
@@ -197,9 +207,9 @@ export class RequestAvailableDispatchHandler implements OutboxHandler {
       return { stats: { scanned: 0, matched: 0, batches: 0 } };
     }
     const location: RequestLocation = {
-      lat: payload.lat,
-      lng: payload.lng,
-      cityKey: payload.cityKey,
+      lat: live.locationLat,
+      lng: live.locationLng,
+      cityKey: live.locationCityKey,
       countryCode: requestCountry(live),
     };
 
@@ -225,6 +235,10 @@ export class RequestAvailableDispatchHandler implements OutboxHandler {
           // TypeScript cannot prove that to InputJsonValue's recursive shape.
           payload: {
             ...payload,
+            city: currentCity(live.addressSnapshot),
+            cityKey: location.cityKey,
+            lat: location.lat,
+            lng: location.lng,
             recipientUserIds: slice,
             batchIndex: index,
           } as unknown as Prisma.InputJsonValue,
@@ -326,9 +340,9 @@ export class RequestAvailableBatchHandler implements OutboxHandler {
     // drop anyone who has already bid, whom the detail route answers 404.
     // A fixed number of statements per slice, whatever its size.
     const location: RequestLocation = {
-      lat: payload.lat,
-      lng: payload.lng,
-      cityKey: payload.cityKey,
+      lat: live.locationLat,
+      lng: live.locationLng,
+      cityKey: live.locationCityKey,
       countryCode: requestCountry(live),
     };
     const sliceIds = [...new Set(payload.recipientUserIds)];
@@ -362,7 +376,7 @@ export class RequestAvailableBatchHandler implements OutboxHandler {
     const metadata = {
       requestId: payload.requestId,
       categoryId: payload.categoryId,
-      city: payload.city,
+      city: currentCity(live.addressSnapshot),
     };
 
     const written = await this.notifications.createMany(

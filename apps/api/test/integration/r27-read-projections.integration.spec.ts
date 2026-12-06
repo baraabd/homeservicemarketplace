@@ -449,6 +449,7 @@ async function harness() {
         serviceAreaRadiusKm: previous!.serviceAreaRadiusKm,
         serviceAreaCity: previous!.serviceAreaCity,
         serviceAreaCityKey: previous!.serviceAreaCityKey,
+        serviceAreaCityId: previous!.serviceAreaCityId,
         serviceCategories: previous!.serviceCategories
           .map(({ serviceCategoryId }) => ({ serviceCategoryId }))
           .sort((a, b) => a.serviceCategoryId.localeCompare(b.serviceCategoryId)),

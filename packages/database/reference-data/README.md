@@ -28,6 +28,31 @@ readable and require an explicit reviewed correction. New selections and
 approvals resolve a country-scoped stable ID (or an exact, unambiguous alias).
 Duplicate names within a country are disambiguated by ID.
 
+## Matching equivalent city names
+
+The API ships a deterministic matching index derived from this snapshot. It
+allows an ungeocoded request recorded as `حلب` to match a provider who selected
+Aleppo, and the reverse, within the same explicit country. It does not rewrite
+either record. An alias owned by multiple source places in one country cannot
+match a city-only request. A provider's selected stable ID can use that city's
+unique aliases even if the provider's canonical city name is ambiguous.
+
+This index is release-versioned reference data. New selections and approvals
+still validate the live database catalog; matching equivalence never grants an
+approval or chooses a country. Catalog additions need a reviewed source update
+and migration, followed by regeneration from the repository root:
+
+```sh
+node packages/database/scripts/generate-city-equivalence.mjs
+node packages/database/scripts/generate-city-equivalence.mjs --check
+```
+
+The existing API Jest suite verifies exact parity with the source snapshot.
+Matching uses indexed city-key lists or the existing city-ID index, without
+additional per-request database reads. Unknown legacy names keep their prior
+exact-key behavior. Coordinate/radius matching keeps its existing authority;
+city-name equivalence does not define municipal boundaries.
+
 ## Market currencies
 
 The reviewed currencies are SAR, SYP, SEK and CAD, each with ISO 4217 minor-unit

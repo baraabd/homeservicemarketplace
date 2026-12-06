@@ -294,6 +294,7 @@ export function toServiceArea(
     serviceAreaRadiusKm: number | null;
     serviceAreaCity: string | null;
     serviceAreaCityKey?: string | null;
+    serviceAreaCityId?: string | null;
     serviceAreaCountryCode?: string | null;
     serviceAreaCountry?: string | null;
   },
@@ -311,6 +312,7 @@ export function toServiceArea(
     lng: profile.serviceAreaLng,
     radiusKm: profile.serviceAreaRadiusKm,
     cityKey,
+    cityId: near ? null : (profile.serviceAreaCityId ?? null),
   };
 }
 

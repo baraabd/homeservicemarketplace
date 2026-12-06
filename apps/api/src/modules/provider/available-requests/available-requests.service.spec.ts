@@ -39,6 +39,7 @@ function makeProfile(
     serviceAreaCountry: 'Saudi Arabia',
     serviceAreaCountryCode: 'SA',
     serviceAreaCityKey: null,
+    serviceAreaCityId: null,
     serviceAreaLat: null,
     serviceAreaLng: null,
     serviceAreaRadiusKm: 25,

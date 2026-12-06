@@ -28,8 +28,10 @@ neither control includes the new city/currency/media application behavior.
 R27's validator, sampling, thresholds, common harness overlay and acceptance
 checks remain unchanged. The shared fixture setup selects SY/Aleppo through
 the existing onboarding LOCATION API before fixture approval, and bids in
-the currency recorded in each request response. The older immutable runtimes
-do not publish request currency and retain their documented SAR default.
+the currency recorded in each request response. Older K02 runtimes omit that
+field and retain their documented SAR default. The pre-K02 runtime keeps its
+original integer payload without a currency field; that path does not use
+the SAR fallback.
 No new-schema-only SQL is applied to an old runtime. Both controls and the
 candidate receive this same fixture setup; measured routes, data volumes,
 query budgets and comparison thresholds are unchanged. Earlier control

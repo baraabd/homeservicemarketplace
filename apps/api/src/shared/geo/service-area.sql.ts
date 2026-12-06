@@ -19,6 +19,7 @@
 // `filterByExactRadius` below and its caller.
 
 import type { Prisma } from '@homeservicemarketplace/database';
+import { matchingCityKeys } from './city-equivalence';
 
 import {
   boundingBox,
@@ -49,6 +50,10 @@ export function serviceAreaWhere(area: ServiceArea): Prisma.ServiceRequestWhereI
   const withCountry = (geo: Prisma.ServiceRequestWhereInput): Prisma.ServiceRequestWhereInput => ({
     AND: [country, geo],
   });
+  const cityKeys = matchingCityKeys(area.countryCode, area.cityKey, area.cityId);
+  const cityWhere: Prisma.ServiceRequestWhereInput | null = cityKeys.length
+    ? { locationCityKey: cityKeys.length === 1 ? cityKeys[0] : { in: [...cityKeys] } }
+    : null;
   if (usesRadiusMatching(area)) {
     const box = boundingBox({ lat: area.lat!, lng: area.lng! }, area.radiusKm!);
 
@@ -72,16 +77,16 @@ export function serviceAreaWhere(area: ServiceArea): Prisma.ServiceRequestWhereI
     // turning on radius matching would silently hide every request whose
     // address failed to geocode, which is a seeker-visible outage caused by a
     // provider-side setting.
-    const cityFallback: Prisma.ServiceRequestWhereInput | null = area.cityKey
-      ? { locationLat: null, locationCityKey: area.cityKey }
+    const cityFallback: Prisma.ServiceRequestWhereInput | null = cityWhere
+      ? { locationLat: null, ...cityWhere }
       : null;
 
     return withCountry(cityFallback ? { OR: [withinBox, cityFallback] } : withinBox);
   }
 
   // No usable centre or radius → today's behaviour, unchanged: city equality.
-  if (area.cityKey) {
-    return withCountry({ locationCityKey: area.cityKey });
+  if (cityWhere) {
+    return withCountry(cityWhere);
   }
 
   return null;

@@ -47,6 +47,14 @@ Legacy explicit country labels are normalized read-only; an unknown country
 does not grant access. The existing city/radius rule still applies within that
 country.
 
+City-only matching recognizes exact, unambiguous catalog aliases within that
+country, including `Aleppo` and `حلب`. A selected provider city ID can retain
+its unique aliases when a display name is shared by two places. Ambiguous
+request text cannot identify either place. The same released equivalence data
+is used by feed, detail, bids and notification recipients without additional
+catalog queries or historical address rewrites. Notification dispatch and
+delivery recheck the current request location rather than an old queued city.
+
 The catalog's provenance, coverage and currency sources are in
 [the database reference-data notes](../../packages/database/reference-data/README.md).
 It is a reviewed subset of places, not every town worldwide. Missing places
@@ -76,6 +84,11 @@ A city center is display metadata, not a secretly saved work pin or municipal
 boundary. Contradictory saved data offers a review path. Tile-loading failure
 offers a retry while the request list stays available. Device GPS does not
 change an accepted operating country or city.
+
+Workspace navigation unmounts the previous route immediately and keeps the
+new route's fade-in. This prevents a second navigation from waiting forever
+on an invisible nested Edit Profile exit animation. Reduced-motion behavior
+and the notifications drawer's separate animation remain available.
 
 ## Access and media behavior
 

@@ -337,20 +337,20 @@ function WorkspaceChrome({
       </AnimatePresence>
 
       <div className="flex-1 relative overflow-hidden">
-        <AnimatePresence mode="wait">
-          <motion.div
-            key={location.pathname}
-            className="absolute inset-0"
-            initial={reduceMotion ? false : { opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: reduceMotion ? 1 : 0 }}
-            transition={{ duration: reduceMotion ? 0 : 0.18 }}
-          >
-            <Suspense fallback={<ShellSpinner testId="provider-route-loading" />}>
-              {children}
-            </Suspense>
-          </motion.div>
-        </AnimatePresence>
+        {/* Unmount the previous route immediately. An exiting profile subtree
+            observes the new router location; nested edit-page exit animations
+            can otherwise leave a later navigation waiting on an invisible page. */}
+        <motion.div
+          key={location.pathname}
+          className="absolute inset-0"
+          initial={reduceMotion ? false : { opacity: 0 }}
+          animate={{ opacity: 1 }}
+          transition={{ duration: reduceMotion ? 0 : 0.18 }}
+        >
+          <Suspense fallback={<ShellSpinner testId="provider-route-loading" />}>
+            {children}
+          </Suspense>
+        </motion.div>
       </div>
 
       <ProviderBottomNav allowed={allowed} />

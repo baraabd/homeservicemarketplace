@@ -18,6 +18,7 @@ import {
 } from '../../../shared/geo/work-area-city';
 import { AppError } from '../../../shared/errors/app-error';
 import { canonicalCountryName, providerCountry } from '../../../shared/geo/market-pricing';
+import { matchingCatalogCityId, matchingCityKeys } from '../../../shared/geo/city-equivalence';
 import {
   adminProviderInclude,
   adminProviderWhere,
@@ -42,6 +43,7 @@ export interface EligibleRecipient {
   serviceAreaLng: number | null;
   serviceAreaRadiusKm: number | null;
   serviceAreaCityKey: string | null;
+  serviceAreaCityId?: string | null;
   serviceAreaCountryCode?: string | null;
   serviceAreaCountry?: string | null;
 }
@@ -128,6 +130,7 @@ export type ProviderMarketplaceProfile = Pick<
   | 'serviceAreaRadiusKm'
   | 'serviceAreaCity'
   | 'serviceAreaCityKey'
+  | 'serviceAreaCityId'
   | 'serviceAreaCountryCode'
   | 'serviceAreaCountry'
 > & { serviceCategories: Pick<ProviderProfileServiceCategory, 'serviceCategoryId'>[] };
@@ -254,8 +257,15 @@ export class ProviderProfileRepository {
             }),
       });
     }
-    if (args.location.cityKey) {
-      geoCandidates.push({ serviceAreaCityKey: args.location.cityKey });
+    const cityKeys = matchingCityKeys(args.location.countryCode, args.location.cityKey);
+    if (cityKeys.length) {
+      const cityId = matchingCatalogCityId(args.location.countryCode, args.location.cityKey);
+      const cityKeyWhere = {
+        serviceAreaCityKey: cityKeys.length === 1 ? cityKeys[0] : { in: [...cityKeys] },
+      };
+      geoCandidates.push({
+        ...(cityId ? { OR: [cityKeyWhere, { serviceAreaCityId: cityId }] } : cityKeyWhere),
+      });
     }
     // Neither coordinates nor a city — nothing can match. Returning [] here
     // rather than an unfiltered query is the difference between "no
@@ -294,6 +304,7 @@ export class ProviderProfileRepository {
         serviceAreaLng: true,
         serviceAreaRadiusKm: true,
         serviceAreaCityKey: true,
+        serviceAreaCityId: true,
         serviceAreaCountryCode: true,
         serviceAreaCountry: true,
       },
@@ -351,7 +362,7 @@ export class ProviderProfileRepository {
     >(Prisma.sql`
       SELECT profile.id, profile."userId", profile."serviceAreaLat", profile."serviceAreaLng",
         profile."serviceAreaRadiusKm", profile."serviceAreaCity", profile."serviceAreaCityKey",
-        profile."serviceAreaCountryCode", profile."serviceAreaCountry",
+        profile."serviceAreaCountryCode", profile."serviceAreaCountry", profile."serviceAreaCityId",
         ARRAY(SELECT link."serviceCategoryId"
               FROM "ProviderProfileServiceCategory" link
               WHERE link."providerProfileId" = profile.id

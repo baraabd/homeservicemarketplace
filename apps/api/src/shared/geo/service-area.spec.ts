@@ -290,7 +290,10 @@ describe('serviceAreaWhere — SQL fragment', () => {
   it('country-scopes the city fallback while admitting legacy candidates for exact post-filtering', () => {
     const where = serviceAreaWhere(area({ lat: null, lng: null, radiusKm: null }));
     expect(where).toEqual({
-      AND: [{ OR: [{ countryCode: 'SY' }, { countryCode: null }] }, { locationCityKey: 'aleppo' }],
+      AND: [
+        { OR: [{ countryCode: 'SY' }, { countryCode: null }] },
+        { locationCityKey: { in: expect.arrayContaining(['aleppo', 'حلب']) } },
+      ],
     });
   });
 
@@ -303,7 +306,11 @@ describe('serviceAreaWhere — SQL fragment', () => {
     expect(box.locationLat).toMatchObject({ gte: expect.any(Number), lte: expect.any(Number) });
     // The fallback arm must be restricted to rows with NO coordinates,
     // otherwise it would re-admit the geocoded rows the box just excluded.
-    expect(fallback).toEqual({ locationLat: null, locationCityKey: 'aleppo' });
+    expect(fallback).toEqual({
+      locationLat: null,
+      locationCityKey: { in: expect.arrayContaining(['aleppo', 'حلب']) },
+    });
+    expect((fallback.locationCityKey as { in: string[] }).in).not.toContain('damascus');
   });
 
   it('omits the fallback arm when the provider has no city', () => {
@@ -371,6 +378,7 @@ describe('SQL and in-memory predicates agree', () => {
     location(ALEPPO_SUBURB), // inside
     location({ ...DAMASCUS, cityKey: 'damascus' }), // far outside
     location({ lat: null, lng: null, cityKey: 'aleppo' }), // ungeocoded, same city
+    location({ lat: null, lng: null, cityKey: 'حلب' }), // same catalog city, Arabic legacy key
     location({ lat: null, lng: null, cityKey: 'damascus' }), // ungeocoded, other city
     location({ lat: null, lng: null, cityKey: null }), // unmatchable
     location({ countryCode: 'SA' }), // identical point and city, wrong country
@@ -392,7 +400,11 @@ describe('SQL and in-memory predicates agree', () => {
       const arms = (geography.OR ?? [geography]) as Array<Record<string, unknown>>;
       const selectedByBox = arms.some((arm) => {
         if ('locationCityKey' in arm && arm.locationLat === null) {
-          return c.lat == null && c.cityKey === arm.locationCityKey;
+          const city = arm.locationCityKey as string | { in: string[] };
+          return (
+            c.lat == null &&
+            (typeof city === 'string' ? c.cityKey === city : city.in.includes(c.cityKey ?? ''))
+          );
         }
         const lat = arm.locationLat as { gte: number; lte: number } | undefined;
         if (!lat || c.lat == null || c.lng == null) return false;

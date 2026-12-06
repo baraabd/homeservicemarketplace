@@ -211,6 +211,32 @@ d('provider work-area review (real HTTP and PostgreSQL)', () => {
     });
   }
 
+  async function matchingRecipients(cityKey: string, countryCode = 'SY') {
+    const {
+      RequestAvailableAudience,
+    } = require('../../src/modules/requests/outbox/request-available.handler');
+    // Isolate only work-capability decisions. Both PostgreSQL candidate
+    // selection and the exact location decision are production implementations.
+    const audience = new RequestAvailableAudience(providers, {
+      marketplaceCandidateWhere: () => ({ status: 'ACTIVE' }),
+      holdersAmong: async (ids: string[]) => new Set(ids),
+    });
+    const location = { cityKey, countryCode, lat: null, lng: null };
+    return prisma.$transaction(async (tx: any) => {
+      const candidates = await audience.candidates(
+        {
+          categoryId: `${P}category`,
+          location,
+          excludeSeekerUserId: OTHER,
+          take: 100,
+          onlyUserIds: [OWNER],
+        },
+        tx,
+      );
+      return (await audience.decide(candidates, location, OTHER, tx)).map((row: any) => row.userId);
+    });
+  }
+
   async function completedBooking(suffix: string, currency: string, amount: number) {
     const row = await historicalRequest(`completed-${suffix}`, { status: 'COMPLETED' });
     const bid = await prisma.bid.create({
@@ -1362,6 +1388,74 @@ d('provider work-area review (real HTTP and PostgreSQL)', () => {
     expect((await quote(old.id, 'SAR')).status).toBe(201);
     expect((await detail(same.body.id)).status).toBe(200);
   });
+
+  it.each([false, true])(
+    'matches Arabic/English catalog-equivalent cities across feed, detail, bids and fan-out (legacy provider=%s)',
+    async (legacyProvider) => {
+      await operatingCity();
+      if (legacyProvider) {
+        await prisma.providerProfile.update({
+          where: { id: PROFILE },
+          data: {
+            serviceAreaCity: 'حلب',
+            serviceAreaCityKey: 'حلب',
+            serviceAreaCityId: null,
+            serviceAreaCountryCode: null,
+            serviceAreaCountry: ' SyRiA ',
+          },
+        });
+      }
+      const current = await prisma.providerProfile.findUniqueOrThrow({ where: { id: PROFILE } });
+      const good = legacyProvider
+        ? (await createRequest('SY', 'Aleppo')).body
+        : await historicalRequest('arabic-alias', {
+            addressSnapshot: { city: 'حلب', country: ' SyRiA ' },
+            locationCityKey: 'حلب',
+          });
+      const original = await prisma.serviceRequest.findUniqueOrThrow({ where: { id: good.id } });
+      const city = legacyProvider ? 'Aleppo' : 'حلب';
+      const foreign = await createRequest('SA', city);
+      expect(foreign.status).toBe(201);
+      expect((await feed()).body.items.map((row: any) => row.id)).toEqual([good.id]);
+      expect((await detail(good.id)).status).toBe(200);
+      expect((await detail(foreign.body.id)).status).toBe(404);
+      expect((await quote(foreign.body.id, 'SAR')).status).toBe(404);
+      expect(await matchingRecipients(city.toLowerCase())).toEqual([OWNER]);
+      expect(await matchingRecipients(city.toLowerCase(), 'SA')).toEqual([]);
+      expect((await quote(good.id, legacyProvider ? 'SYP' : 'SAR')).status).toBe(201);
+      expect(await prisma.providerProfile.findUniqueOrThrow({ where: { id: PROFILE } })).toEqual(
+        current,
+      );
+      const saved = await prisma.serviceRequest.findUniqueOrThrow({ where: { id: good.id } });
+      expect(saved.addressSnapshot).toEqual(original.addressSnapshot);
+      expect(saved.currency).toBe(original.currency);
+      expect(saved.locationCityKey).toBe(original.locationCityKey);
+    },
+  );
+
+  it.each([
+    ['geonames-110059', 'Umm ad Damar', 'العقيق'],
+    ['geonames-110060', 'العقيق', 'Umm ad Damar'],
+  ])(
+    'uses selected identity %s for unique aliases without joining ambiguous text or the other city',
+    async (cityId, ownAlias, otherAlias) => {
+      await operatingCity(cityId);
+      const same = await createRequest('SA', ownAlias);
+      const other = await createRequest('SA', otherAlias);
+      const ambiguous = await createRequest('SA', 'Al ‘Aqīq');
+      for (const result of [same, other, ambiguous]) expect(result.status).toBe(201);
+      expect((await feed()).body.items.map((row: any) => row.id)).toEqual([same.body.id]);
+      expect((await detail(same.body.id)).status).toBe(200);
+      for (const result of [other, ambiguous]) {
+        expect((await detail(result.body.id)).status).toBe(404);
+        expect((await quote(result.body.id, 'SAR')).status).toBe(404);
+      }
+      expect(await matchingRecipients(ownAlias.toLowerCase(), 'SA')).toEqual([OWNER]);
+      expect(await matchingRecipients(otherAlias.toLowerCase(), 'SA')).toEqual([]);
+      expect(await matchingRecipients('al ‘aqīq', 'SA')).toEqual([]);
+      expect((await quote(same.body.id, 'SAR')).status).toBe(201);
+    },
+  );
 
   it('keeps country enforcement for radius and near overrides while allowing a real same-country request', async () => {
     await operatingCity();

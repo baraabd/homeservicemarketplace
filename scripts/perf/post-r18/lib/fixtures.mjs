@@ -18,8 +18,9 @@ const tag = () => `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
 // has no consent field; bids are the integer `amount`). Any other answer
 // fails loudly.
 let generation;
-// Currency belongs to the request. Older immutable runtimes did not publish
-// this field and used SAR; the candidate publishes its recorded market currency.
+// Currency belongs to the request. Older K02 runtimes omitted this field and
+// used SAR; the candidate publishes its recorded market currency. Pre-K02
+// fixtures retain their currency-free integer payload and ignore this map.
 const requestCurrencies = new Map();
 async function apiGeneration(jar) {
   if (generation) return generation;

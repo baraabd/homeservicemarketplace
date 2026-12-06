@@ -263,8 +263,13 @@ test('contradictory legacy country/city or an outside-country pin cannot render 
   );
   await expect(page.getByTestId('approved-work-area')).toHaveCount(0);
   await expect(page.getByText('Aleppo, Saudi Arabia', { exact: true })).toHaveCount(0);
+  // Keep this immediate second navigation: the bottom navigation is usable
+  // during the route fade, and must not strand an exiting Edit Profile page.
   await page.getByRole('link', { name: 'Live Jobs', exact: true }).click();
+  await expect(page).toHaveURL(/\/provider\/jobs$/);
   await expect(page.getByTestId('provider-map-location-status')).toBeVisible();
+  await expect(page.getByTestId('edit-profile-work-area-review')).toHaveCount(0);
+  await expect(page.getByTestId('saved-work-area-verification')).toHaveCount(0);
   state.profile = { ...state.profile, ...SY_PROFILE, serviceAreaLat: 0, serviceAreaLng: 0 };
   await page.getByRole('button', { name: 'Try again', exact: true }).click();
   await expect(page.getByTestId('provider-map-work-area')).toHaveText('Aleppo, Syria');

@@ -648,6 +648,7 @@ dbDescribe('G2 bounded query projections (real PostgreSQL)', () => {
           serviceAreaRadiusKm: true,
           serviceAreaCity: true,
           serviceAreaCityKey: true,
+          serviceAreaCityId: true,
           serviceCategories: {
             select: { serviceCategoryId: true },
             orderBy: { serviceCategoryId: 'asc' },
@@ -695,6 +696,7 @@ dbDescribe('G2 bounded query projections (real PostgreSQL)', () => {
           serviceAreaCountryCode: null,
           serviceAreaCity: null,
           serviceAreaCityKey: null,
+          serviceAreaCityId: null,
           serviceAreaLat: null,
           serviceAreaLng: null,
           serviceAreaRadiusKm: null,

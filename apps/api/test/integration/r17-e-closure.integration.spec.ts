@@ -622,4 +622,42 @@ const enabled = process.env.RUN_DB_INTEGRATION === '1';
     for (const batch of await batchesOf(requestId)) await deliver(batch.id);
     expect(await notifiedFor(requestId)).toEqual(users('ok2'));
   });
+
+  it('C17 dispatch matches the current same-country city instead of its older queued location', async () => {
+    const requestId = await openRequest(prov.dual.user);
+    const eventId = await enqueueAvailable(requestId, prov.dual.user);
+    await h.fixture.db.serviceRequest.update({
+      where: { id: requestId },
+      data: {
+        addressSnapshot: { city: ELSEWHERE, country: 'SY' },
+        locationCityKey: normaliseCityKey(ELSEWHERE),
+      },
+    });
+    await deliver(eventId);
+    expect(await recipientsOf(requestId)).toEqual(users('outside'));
+    expect((await detail('outside', requestId)).status).toBe(200);
+    expect((await detail('ok', requestId)).status).toBe(404);
+    for (const batch of await batchesOf(requestId)) await deliver(batch.id);
+    expect(await notifiedFor(requestId)).toEqual(users('outside'));
+    const notice = await h.fixture.db.notification.findFirstOrThrow({
+      where: { resourceId: requestId, userId: prov.outside.user },
+    });
+    expect((notice.metadata as { city: string }).city).toBe(ELSEWHERE);
+  });
+
+  it('C18 a slice rechecks a city move and never notifies its old-city recipients', async () => {
+    const requestId = await openRequest(prov.dual.user);
+    await deliver(await enqueueAvailable(requestId, prov.dual.user));
+    expect(await recipientsOf(requestId)).toEqual(users('ok', 'ok2'));
+    await h.fixture.db.serviceRequest.update({
+      where: { id: requestId },
+      data: {
+        addressSnapshot: { city: ELSEWHERE, country: 'SY' },
+        locationCityKey: normaliseCityKey(ELSEWHERE),
+      },
+    });
+    expect((await detail('ok', requestId)).status).toBe(404);
+    for (const batch of await batchesOf(requestId)) await deliver(batch.id);
+    expect(await notifiedFor(requestId)).toEqual([]);
+  });
 });

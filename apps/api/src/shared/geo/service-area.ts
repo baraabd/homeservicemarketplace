@@ -14,6 +14,8 @@
 // See docs/adr/0003-service-area-geo-strategy.md for why bounded Haversine
 // rather than PostGIS.
 
+import { sameCatalogCity } from './city-equivalence';
+
 /** Mean Earth radius, km. The spherical approximation the ADR accepts. */
 export const EARTH_RADIUS_KM = 6371;
 
@@ -38,6 +40,8 @@ export interface ServiceArea {
   radiusKm: number | null;
   /** Normalised (btrim + lower) city key, or null when unset. */
   cityKey: string | null;
+  /** Approved stable city identity disambiguates a provider's catalog label. */
+  cityId?: string | null;
 }
 
 /** A request's location, as far as geography is concerned. */
@@ -292,7 +296,7 @@ export function matchServiceArea(area: ServiceArea, location: RequestLocation): 
   // request was never geocoded. Resolves toward INCLUDING the job: a false
   // positive costs a glance, a false negative costs a bid nobody knew about.
   return {
-    matches: area.cityKey != null && area.cityKey === location.cityKey,
+    matches: sameCatalogCity(area.countryCode, area.cityKey, location.cityKey, area.cityId),
     strategy: 'city-fallback',
     distanceKm,
   };
