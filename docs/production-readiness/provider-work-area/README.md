@@ -123,6 +123,14 @@ The frozen install, workspace lint, 130 API realtime tests, 162 web realtime
 tests, 62 security-policy tests, and actual local Socket.IO WebSocket/polling
 connection, acknowledgment and payload-limit checks passed after the update.
 
+The R27 performance comparison uses immutable dependency-only controls carrying
+those same patched blobs; its budgets, validator and measurement matrix remain
+unchanged. See [the successor control record](../../performance/post-r18/SECURITY_DEPENDENCIES_20261206.md).
+The existing R09 real-API marketplace journey now submits a reviewed area
+change, verifies unchanged feed/detail/bid eligibility while pending, rejects
+provider self-approval, and uses a separate administrator's approval before
+checking the moved boundary. Its full execution is owned by final-head CI.
+
 - PASS: final full web unit/component suite, 3,593 tests across 274 files,
   including the public recovery and private-cache/identity-boundary regressions.
 - PASS: full hermetic API suite, 6,256 tests across 330 suites. Its 116

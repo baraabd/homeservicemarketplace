@@ -8,10 +8,17 @@ import {
   type Page,
   type Response,
 } from '@playwright/test';
+import type {
+  CreateProviderWorkAreaChangeRequest,
+  DecideProviderWorkAreaChangeResponse,
+  ListProviderWorkAreaChangesResponse,
+  ProviderWorkAreaChangeView,
+} from '@homeservicemarketplace/contracts';
 
 import { seedLanguage } from './fixtures';
 import { LEGAL_ACCEPTANCE } from './legal-acceptance';
 import {
+  adminJar,
   api,
   loginViaUi,
   newJar,
@@ -41,6 +48,7 @@ const BASE_URL = process.env.E2E_BASE_URL ?? 'http://127.0.0.1:4173';
 const FLAG_OVERRIDE_KEY = 'hsm.ff.providerOnboardingV2';
 const DRAFT = '/v1/me/provider/onboarding/draft';
 const LOCATION_STEP = '/v1/me/provider/onboarding/steps/LOCATION';
+const WORK_AREA_CHANGE = '/v1/me/provider/work-area-change';
 const KM_PER_DEGREE = (2 * Math.PI * 6371) / 360;
 
 const CITY = 'حلب';
@@ -255,10 +263,10 @@ async function registerSeeker(): Promise<Account> {
 }
 
 /**
- * R09 is not an admin-review acceptance suite. The provider's WORK AREA is
- * written through the real screen and the real API and is never touched here;
- * only the already-certified review outcome (approved category, active
- * status, work access) is seeded, so the marketplace routes can be exercised.
+ * The provider's initial WORK AREA is written through the real screen and the
+ * real API and is never touched here; only the initial review outcome
+ * (approved category, active status, work access) is seeded, so the marketplace
+ * routes can be exercised. Later area changes use the real admin-review API.
  */
 async function grantWorkAccess(account: Account, categoryId: string): Promise<void> {
   await withDb(async (db) => {
@@ -1098,30 +1106,118 @@ test.describe('R09 marketplace — the feed, the detail and the bid agree with t
     expect(refusedBid.status).toBe(404);
     expect(JSON.stringify(refusedBid.body)).not.toContain('R09 browser north');
 
-    // The provider moves two kilometres north through the profile route an
-    // approved provider uses. It obeys the same rules as onboarding.
-    const outside = await api<{ error?: { details?: { reason?: string } } }>(
+    // An approved provider cannot move the operating point through the
+    // legacy profile route; a separate administrator must approve the move.
+    const next = northOf(point, 2);
+    const directMove = await api<{ error?: { details?: { reason?: string } } }>(
       provider.jar,
       '/v1/me/provider/profile',
-      { method: 'PATCH', body: { serviceAreaLat: ELSEWHERE.lat, serviceAreaLng: ELSEWHERE.lng } },
+      { method: 'PATCH', body: { serviceAreaLat: next.lat, serviceAreaLng: next.lng } },
+    );
+    expect(directMove.status).toBe(409);
+    expect(directMove.body.error?.details?.reason).toBe('WORK_AREA_CHANGE_REQUIRES_APPROVAL');
+    expect(await geoRow(provider.profileId)).toEqual(row);
+
+    const currentArea = await api<ProviderWorkAreaChangeView>(provider.jar, WORK_AREA_CHANGE);
+    expect(currentArea.status, JSON.stringify(currentArea.body)).toBe(200);
+    expect(currentArea.body.canRequestChange).toBe(true);
+    expect(currentArea.body.pending).toBeNull();
+    expect(currentArea.body.current).toMatchObject({
+      countryCode: 'SY',
+      city: 'Damascus',
+      lat: point.lat,
+      lng: point.lng,
+      radiusKm,
+    });
+    const proposal: CreateProviderWorkAreaChangeRequest = {
+      expectedRevision: currentArea.body.revision,
+      countryCode: 'SY',
+      city: 'Damascus',
+      lat: next.lat,
+      lng: next.lng,
+      radiusKm,
+      reason: 'Moving the operating point two kilometres north.',
+    };
+
+    // The reviewed-change route retains the same geographic validation as
+    // onboarding: neither an out-of-market point nor an incomplete pair is
+    // accepted as a proposal.
+    const outside = await api<{ error?: { details?: { reason?: string } } }>(
+      provider.jar,
+      WORK_AREA_CHANGE,
+      { method: 'POST', body: { ...proposal, lat: ELSEWHERE.lat, lng: ELSEWHERE.lng } },
     );
     expect(outside.status).toBe(400);
     expect(outside.body.error?.details?.reason).toBe('POINT_OUTSIDE_MARKET');
     const half = await api<{ error?: { details?: { reason?: string } } }>(
       provider.jar,
-      '/v1/me/provider/profile',
-      { method: 'PATCH', body: { serviceAreaLat: null } },
+      WORK_AREA_CHANGE,
+      { method: 'POST', body: { ...proposal, lat: null } },
     );
     expect(half.status).toBe(400);
     expect(half.body.error?.details?.reason).toBe('COORDINATES_INCOMPLETE');
     expect(await geoRow(provider.profileId)).toEqual(row);
 
-    const next = northOf(point, 2);
-    const movedProfile = await api(provider.jar, '/v1/me/provider/profile', {
-      method: 'PATCH',
-      body: { serviceAreaLat: next.lat, serviceAreaLng: next.lng },
+    const submitted = await api<ProviderWorkAreaChangeView>(provider.jar, WORK_AREA_CHANGE, {
+      method: 'POST',
+      body: proposal,
     });
-    expect(movedProfile.status, JSON.stringify(movedProfile.body)).toBe(200);
+    expect(submitted.status, JSON.stringify(submitted.body)).toBe(200);
+    expect(submitted.body.pending).toMatchObject({
+      providerProfileId: provider.profileId,
+      status: 'PENDING',
+      requested: { countryCode: 'SY', city: 'Damascus', lat: next.lat, lng: next.lng, radiusKm },
+    });
+    expect(submitted.body.current).toEqual(currentArea.body.current);
+    expect(submitted.body.revision).toBe(currentArea.body.revision);
+    expect(await geoRow(provider.profileId)).toEqual(row);
+
+    // A pending point cannot change feed visibility, detail access or bids.
+    expect(await reach(provider, south)).toMatchObject({ listed: true, detail: 200 });
+    expect(await reach(provider, north)).toMatchObject({ listed: false, detail: 404 });
+    const pendingBid = await api(provider.jar, '/v1/provider/bids', {
+      method: 'POST',
+      body: { requestId: north, amountDecimal: '100', currency: 'SAR', pricingType: 'FIXED' },
+    });
+    expect(pendingBid.status).toBe(404);
+
+    const changeId = submitted.body.pending!.id;
+    const approvalPath = `/v1/admin/provider-work-area-changes/${changeId}/approve`;
+    const selfApproval = await api(provider.jar, approvalPath, {
+      method: 'POST',
+      body: { reason: 'A provider cannot approve their own operating-area change.' },
+    });
+    expect(selfApproval.status).toBe(403);
+    expect(await geoRow(provider.profileId)).toEqual(row);
+
+    // A distinct, authenticated admin reviews the pending request through the
+    // real API. No fixture SQL applies the new work area.
+    const admin = await adminJar();
+    const queue = await api<ListProviderWorkAreaChangesResponse>(
+      admin,
+      '/v1/admin/provider-work-area-changes?status=PENDING&take=100',
+    );
+    expect(queue.status, JSON.stringify(queue.body)).toBe(200);
+    expect(queue.body.canDecide).toBe(true);
+    expect(queue.body.items).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: changeId, providerProfileId: provider.profileId }),
+      ]),
+    );
+    const approved = await api<DecideProviderWorkAreaChangeResponse>(admin, approvalPath, {
+      method: 'POST',
+      body: { reason: 'Reviewed and approved the requested operating point.' },
+    });
+    expect(approved.status, JSON.stringify(approved.body)).toBe(200);
+    expect(approved.body.request).toMatchObject({ id: changeId, status: 'APPROVED' });
+    const updatedArea = await api<ProviderWorkAreaChangeView>(provider.jar, WORK_AREA_CHANGE);
+    expect(updatedArea.status, JSON.stringify(updatedArea.body)).toBe(200);
+    expect(updatedArea.body).toMatchObject({
+      revision: currentArea.body.revision + 1,
+      current: { countryCode: 'SY', city: 'Damascus', lat: next.lat, lng: next.lng, radiusKm },
+      pending: null,
+      latest: { id: changeId, status: 'APPROVED' },
+    });
     expect(await geoRow(provider.profileId)).toMatchObject({
       serviceAreaLat: next.lat,
       serviceAreaLng: next.lng,
