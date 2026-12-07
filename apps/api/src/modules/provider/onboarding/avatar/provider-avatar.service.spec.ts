@@ -1,4 +1,5 @@
 import { AppError } from '../../../../shared/errors/app-error';
+import { StorageFaultError } from '../../../../infrastructure/storage/storage-diagnostics';
 import { AVATAR_KEY_PREFIX, avatarOwnerRef } from './avatar-policy';
 import type { OnboardingStepPersistenceEffect } from '../provider-onboarding-wizard.service';
 import {
@@ -164,6 +165,22 @@ describe('ProviderAvatarService.finalize — ownership', () => {
 });
 
 describe('ProviderAvatarService.finalize — what actually landed', () => {
+  it.each(['denied', 'misconfigured', 'unavailable'] as const)(
+    'keeps a %s storage failure retryable without changing the existing avatar',
+    async (outcome) => {
+      const h = build();
+      h.storage.readObjectHead.mockRejectedValueOnce(new StorageFaultError(outcome));
+      await expect(h.service.finalize(USER, { key: ownKey(), version: 3 })).rejects.toMatchObject({
+        status: 503,
+        code: 'DEPENDENCY_UNAVAILABLE',
+      });
+      expect(h.wizard.patchStep).not.toHaveBeenCalled();
+      expect(h.ledger.claim).not.toHaveBeenCalled();
+      expect(h.ledger.retire).not.toHaveBeenCalled();
+      await expect(h.service.finalize(USER, { key: ownKey(), version: 3 })).resolves.toBeDefined();
+    },
+  );
+
   it('REFUSES when nothing is there', async () => {
     // A dropped PUT must not leave a profile pointing at a 404.
     const { service, wizard } = build({ stored: null });

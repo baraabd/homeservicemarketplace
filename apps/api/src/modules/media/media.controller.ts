@@ -47,7 +47,10 @@ import { CurrentUser } from '../iam/authentication/decorators/current-user.decor
 import type { AuthenticatedUser } from '../iam/authentication/types/authenticated-user';
 import { Public } from '../iam/authentication/decorators/public.decorator';
 import { AppError } from '../../shared/errors/app-error';
-import { StorageFaultError } from '../../infrastructure/storage/storage-diagnostics';
+import {
+  StorageFaultError,
+  storageFaultEvent,
+} from '../../infrastructure/storage/storage-diagnostics';
 import { PresignUploadRequestDto } from './dto/presign-upload.dto';
 import { isRestrictedKey } from '../provider/verification/media/evidence-keys';
 import {
@@ -361,7 +364,7 @@ export class MediaController {
       ) {
         throw new AppError('VALIDATION_ERROR', 'Upload rejected.', 400);
       }
-      this.log.error({ msg: 'media.upload.failed', key, err: reason });
+      this.log.error(storageFaultEvent({ operation: 'write', namespace: 'public', key, err }));
       throw new AppError('INTERNAL_ERROR', 'Could not store upload.', 500);
     }
   }
@@ -417,10 +420,26 @@ export class MediaController {
     let absPath: string;
     try {
       absPath = this.local.absolutePathForKey(key);
-    } catch {
+    } catch (error) {
+      if (error instanceof StorageFaultError)
+        throw new AppError(
+          'DEPENDENCY_UNAVAILABLE',
+          'Media storage is temporarily unavailable. Please try again.',
+          503,
+        );
       throw new AppError('NOT_FOUND', 'File not found.', 404);
     }
-    const exists = await this.local.fileExists(key);
+    let exists: boolean;
+    try {
+      exists = await this.local.fileExists(key);
+    } catch (error) {
+      if (!(error instanceof StorageFaultError)) throw error;
+      throw new AppError(
+        'DEPENDENCY_UNAVAILABLE',
+        'Media storage is temporarily unavailable. Please try again.',
+        503,
+      );
+    }
     if (!exists) throw new AppError('NOT_FOUND', 'File not found.', 404);
 
     // Stream the file. Cache-Control is conservative: media bytes are

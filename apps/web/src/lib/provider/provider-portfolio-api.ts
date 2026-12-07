@@ -65,6 +65,55 @@ export interface PreparedPortfolioUpload {
   expiresAt: string;
 }
 
+export type PortfolioUploadErrorCode =
+  | 'DEPENDENCY_UNAVAILABLE'
+  | 'FILE_TOO_LARGE'
+  | 'DISALLOWED_FORMAT'
+  | 'INVALID_IMAGE'
+  | 'UPLOAD_EXPIRED'
+  | 'UPLOAD_REJECTED'
+  | 'UPLOAD_CONFLICT'
+  | 'UPLOAD_TIMEOUT'
+  | 'UPLOAD_CANCELLED'
+  | 'UPLOAD_FAILED';
+
+/** Only a status and a known code cross into UI state; no signed URL or server prose. */
+export class PortfolioUploadError extends Error {
+  constructor(
+    readonly code: PortfolioUploadErrorCode,
+    readonly status?: number,
+  ) {
+    super('Portfolio upload failed.');
+    this.name = 'PortfolioUploadError';
+  }
+}
+
+function uploadFailureCode(status: number, responseText: string): PortfolioUploadErrorCode {
+  // Storage failures are actionable differently from an interrupted connection,
+  // including when a proxy returned HTML instead of the API error envelope.
+  if (status >= 500) return 'DEPENDENCY_UNAVAILABLE';
+  if (status === 413) return 'FILE_TOO_LARGE';
+  if (status === 401) return 'UPLOAD_EXPIRED';
+  if (status === 409 || status === 412) return 'UPLOAD_CONFLICT';
+  if (responseText.length <= 8192) {
+    try {
+      const body = JSON.parse(responseText) as { error?: { code?: unknown } } | null;
+      const code = body?.error?.code;
+      if (
+        code === 'DEPENDENCY_UNAVAILABLE' ||
+        code === 'FILE_TOO_LARGE' ||
+        code === 'DISALLOWED_FORMAT' ||
+        code === 'INVALID_IMAGE'
+      ) {
+        return code;
+      }
+    } catch {
+      // S3 and proxies may answer XML/HTML. Their response is never UI copy.
+    }
+  }
+  return status >= 400 ? 'UPLOAD_REJECTED' : 'UPLOAD_FAILED';
+}
+
 /**
  * Step 1 of the upload: ask the existing media endpoint for a signed PUT.
  *
@@ -100,27 +149,61 @@ export function uploadPortfolioFile(
   uploadUrl: string,
   file: File,
   onProgress?: (percent: number) => void,
+  signal?: AbortSignal,
 ): Promise<void> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
-    xhr.open('PUT', uploadUrl, true);
-    xhr.setRequestHeader('Content-Type', file.type);
-    // Included in the S3 signature: uploaded portfolio bytes cannot be
-    // overwritten by replaying a still-valid signed PUT after moderation.
-    xhr.setRequestHeader('If-None-Match', '*');
-
-    xhr.upload.onprogress = (e) => {
-      if (e.lengthComputable && onProgress) {
-        onProgress(Math.round((e.loaded / e.total) * 100));
-      }
+    let settled = false;
+    const finish = (error?: PortfolioUploadError) => {
+      if (settled) return;
+      settled = true;
+      signal?.removeEventListener('abort', cancel);
+      xhr.onload = xhr.onerror = xhr.onabort = xhr.ontimeout = null;
+      xhr.upload.onprogress = null;
+      if (error) reject(error);
+      else resolve();
     };
-    xhr.onload = () =>
-      xhr.status >= 200 && xhr.status < 300
-        ? resolve()
-        : reject(new Error(`upload failed: ${xhr.status}`));
-    xhr.onerror = () => reject(new Error('upload failed'));
-    xhr.onabort = () => reject(new Error('upload aborted'));
-    xhr.send(file);
+    const cancel = () => {
+      xhr.abort();
+      // Aborting before send does not necessarily emit an abort event.
+      finish(new PortfolioUploadError('UPLOAD_CANCELLED'));
+    };
+    if (signal?.aborted) {
+      finish(new PortfolioUploadError('UPLOAD_CANCELLED'));
+      return;
+    }
+
+    try {
+      xhr.open('PUT', uploadUrl, true);
+      // A stalled PUT must release the onboarding work gate and offer a retry.
+      xhr.timeout = 120_000;
+      xhr.setRequestHeader('Content-Type', file.type);
+      // Included in the S3 signature: uploaded portfolio bytes cannot be
+      // overwritten by replaying a still-valid signed PUT after moderation.
+      xhr.setRequestHeader('If-None-Match', '*');
+      xhr.upload.onprogress = (e) => {
+        if (e.lengthComputable && onProgress) {
+          onProgress(Math.round((e.loaded / e.total) * 100));
+        }
+      };
+      xhr.onload = () =>
+        xhr.status >= 200 && xhr.status < 300
+          ? finish()
+          : finish(
+              new PortfolioUploadError(
+                uploadFailureCode(xhr.status, xhr.responseText ?? ''),
+                xhr.status,
+              ),
+            );
+      xhr.onerror = () => finish(new PortfolioUploadError('UPLOAD_FAILED'));
+      xhr.onabort = () => finish(new PortfolioUploadError('UPLOAD_CANCELLED'));
+      xhr.ontimeout = () => finish(new PortfolioUploadError('UPLOAD_TIMEOUT'));
+      signal?.addEventListener('abort', cancel, { once: true });
+      xhr.send(file);
+    } catch {
+      // Even native XHR errors can contain the signed URL.
+      finish(new PortfolioUploadError('UPLOAD_FAILED'));
+    }
   });
 }
 

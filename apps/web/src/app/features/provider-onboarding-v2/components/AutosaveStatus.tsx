@@ -9,7 +9,7 @@ import {
 } from 'lucide-react';
 
 import { AUTOSAVE_COPY, type Lang } from '../copy/autosave-copy';
-import type { AutosaveStatusKind } from '../autosave-status';
+import type { AutosaveStatusKind, ExternalUploadStatus } from '../autosave-status';
 
 // Sprint 9B.25 — one save-status renderer for every V2 task.
 // Sprint 09B.29 Phase 5A — moved into the approved sticky bar, and tokenised.
@@ -51,6 +51,8 @@ interface AutosaveStatusProps {
   /** The server's own `lastSavedAt`, ISO. Shown only while nothing is in
    *  flight; a live status always wins, because it is the newer fact. */
   lastSavedAt?: string | null;
+  /** A draft acknowledgement never implies that independent photo bytes were saved. */
+  uploadStatus?: ExternalUploadStatus;
 }
 
 /**
@@ -73,8 +75,37 @@ export function AutosaveStatus({
   lang,
   testIdPrefix,
   lastSavedAt = null,
+  uploadStatus = 'idle',
 }: AutosaveStatusProps) {
   const copy = AUTOSAVE_COPY[lang];
+
+  if (
+    uploadStatus !== 'idle' &&
+    status.kind !== 'error' &&
+    status.kind !== 'conflict' &&
+    status.kind !== 'offline'
+  ) {
+    return (
+      <div
+        role="status"
+        aria-live="polite"
+        data-testid={`${testIdPrefix}-save-status`}
+        data-status={uploadStatus === 'uploading' ? 'uploading' : 'upload-failed'}
+        className={`flex items-center justify-center gap-1 text-pv-caption ${uploadStatus === 'uploading' ? 'text-pv-muted' : 'text-pv-danger'}`}
+      >
+        {uploadStatus === 'uploading' ? (
+          <Loader2
+            size={12}
+            className="animate-spin motion-reduce:animate-none"
+            aria-hidden="true"
+          />
+        ) : (
+          <AlertTriangle size={12} aria-hidden="true" />
+        )}
+        {uploadStatus === 'uploading' ? copy.uploading : copy.uploadFailed}
+      </div>
+    );
+  }
 
   if (status.kind === 'idle') {
     // Nothing in flight and nothing ever written: there is genuinely nothing

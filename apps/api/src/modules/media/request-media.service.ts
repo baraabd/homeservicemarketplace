@@ -25,6 +25,7 @@ import {
 } from '../../infrastructure/storage/storage.port';
 import { AppError } from '../../shared/errors/app-error';
 import { RESERVATION_TTL_MS } from './public-media-ledger.service';
+import { StorageFaultError } from '../../infrastructure/storage/storage-diagnostics';
 
 // R06 — server-owned authority for service-request attachments.
 //
@@ -275,7 +276,17 @@ export class RequestMediaService {
     userId: string,
     row: { id: string; storageKey: string; declaredMimeType: string; sizeBytes: number },
   ): Promise<ContentType> {
-    const stored = await this.storage.readObjectHead(row.storageKey, MEDIA_SIGNATURE_PROBE_BYTES);
+    let stored;
+    try {
+      stored = await this.storage.readObjectHead(row.storageKey, MEDIA_SIGNATURE_PROBE_BYTES);
+    } catch (error) {
+      if (!(error instanceof StorageFaultError)) throw error;
+      throw new AppError(
+        'DEPENDENCY_UNAVAILABLE',
+        'Attachment storage is temporarily unavailable. Please try again.',
+        503,
+      );
+    }
     if (!stored) {
       this.log.warn({ msg: 'request.media.finalize.missing', userId, assetId: row.id });
       throw refuse('FILE_MISSING');

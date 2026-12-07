@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 
 import { expectNoHorizontalPageOverflow, htmlLangDir, seedLanguage, stubApi } from './fixtures';
+import { assertFontsReady, serveVendoredAssets } from './prototype-assets';
 
 // Sprint 9B.22 — V2 Task 5 in a real browser.
 //
@@ -99,9 +100,11 @@ async function openTask(
     lang?: 'en' | 'ar';
     draftOver?: Record<string, unknown>;
     previewOver?: Record<string, unknown>;
+    portfolioItems?: Array<Record<string, unknown>>;
   } = {},
 ): Promise<Recorded> {
   const recorded: Recorded = { patches: [] };
+  const assets = await serveVendoredAssets(page);
 
   await page.addInitScript(
     ([key, value]) => window.localStorage.setItem(key as string, value as string),
@@ -118,13 +121,23 @@ async function openTask(
     }),
   );
 
-  await page.route('**/v1/me/provider/portfolio**', (route) =>
-    route.fulfill({
+  await page.route('**/v1/me/provider/portfolio**', (route) => {
+    if (/\/portfolio\/[^/]+\/media$/.test(new URL(route.request().url()).pathname))
+      return route.fulfill({
+        status: 404,
+        contentType: 'application/json',
+        body: JSON.stringify({ error: { code: 'NOT_FOUND' } }),
+      });
+    return route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify({ items: [], remainingSlots: 10, maxItems: 10 }),
-    }),
-  );
+      body: JSON.stringify({
+        items: options.portfolioItems ?? [],
+        remainingSlots: 10,
+        maxItems: 10,
+      }),
+    });
+  });
 
   await page.route('**/v1/me/provider/onboarding/**', async (route) => {
     const url = route.request().url();
@@ -141,6 +154,7 @@ async function openTask(
 
   await page.goto('/provider/onboarding/PORTFOLIO');
   await expect(page.getByTestId('public-profile-task')).toBeVisible();
+  expect(assets.missing).toEqual([]);
   return recorded;
 }
 
@@ -208,6 +222,156 @@ test.describe('Task 5 — the profile a customer will see', () => {
 });
 
 test.describe('Task 5 — the portfolio', () => {
+  for (const lang of ['en', 'ar'] as const) {
+    test(`${lang}: the unavailable thumbnail stays readable above its cover label at 320px`, async ({
+      page,
+    }, testInfo) => {
+      await page.setViewportSize({ width: 320, height: 844 });
+      await openPortfolio(page, {
+        lang,
+        portfolioItems: [
+          {
+            id: 'missing',
+            media: { url: '/v1/me/provider/portfolio/missing/media', contentType: 'image/png' },
+            title: 'Kitchen',
+            description: null,
+            serviceCategoryId: null,
+            position: 0,
+            moderationState: 'APPROVED',
+            moderationReason: null,
+            createdAt: '2026-08-01T00:00:00.000Z',
+          },
+        ],
+      });
+      const tile = page.getByTestId('portfolio-item-missing');
+      const placeholder = tile.getByRole('img');
+      await expect(placeholder).toHaveText(lang === 'ar' ? 'غير متاحة' : 'Unavailable');
+      await expect(placeholder).toHaveAttribute(
+        'aria-label',
+        lang === 'ar'
+          ? 'Kitchen: الصورة غير متاحة. أعد تحميلها أو ارفع صورة بديلة.'
+          : 'Kitchen: Photo unavailable. Try loading it again or upload a replacement.',
+      );
+      await assertFontsReady(page);
+      await expectNoHorizontalPageOverflow(page);
+      await page.screenshot({
+        path: testInfo.outputPath(`onboarding-portfolio-missing-${lang}-320.png`),
+        fullPage: true,
+      });
+      const geometry = await placeholder.evaluate((node) => {
+        const tileRect = node.closest('li')!.getBoundingClientRect();
+        const labelRect = node
+          .closest('li')!
+          .querySelector('[data-testid="portfolio-cover-label"]')!
+          .getBoundingClientRect();
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        const lines = [...range.getClientRects()];
+        return {
+          clipped: lines.some(
+            (line) =>
+              line.top < tileRect.top - 1 ||
+              line.bottom > tileRect.bottom + 1 ||
+              line.left < tileRect.left - 1 ||
+              line.right > tileRect.right + 1,
+          ),
+          overlapsCover: lines.some(
+            (line) =>
+              line.right > labelRect.left + 1 &&
+              line.left < labelRect.right - 1 &&
+              line.bottom > labelRect.top + 1 &&
+              line.top < labelRect.bottom - 1,
+          ),
+        };
+      });
+      expect(geometry, 'all placeholder words must remain visible above the cover label').toEqual({
+        clipped: false,
+        overlapsCover: false,
+      });
+    });
+
+    test(`${lang}: a mocked storage failure cannot leave the footer claiming saved`, async ({
+      page,
+    }, testInfo) => {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await openPortfolio(page, {
+        lang,
+        draftOver: { lastSavedAt: '2026-12-07T08:30:00.000Z' },
+      });
+      const footer = page.getByTestId('task-save-status');
+      await expect(footer).toHaveAttribute('data-status', 'persisted');
+
+      await page.route('**/v1/media/presigned-url', (route) =>
+        route.fulfill({
+          contentType: 'application/json',
+          body: JSON.stringify({
+            items: [
+              {
+                uploadUrl: new URL(
+                  '/v1/media/uploads/portfolio-staging/test/footer.png',
+                  page.url(),
+                ).href,
+                fileUrl: new URL('/v1/media/files/portfolio-staging/test/footer.png', page.url())
+                  .href,
+                expiresAt: new Date(Date.now() + 300_000).toISOString(),
+              },
+            ],
+          }),
+        }),
+      );
+      let releaseUpload: (() => void) | undefined;
+      await page.route('**/v1/media/uploads/**', async (route) => {
+        await new Promise<void>((resolve) => {
+          releaseUpload = resolve;
+        });
+        await route.fulfill({
+          status: 503,
+          contentType: 'application/json',
+          body: JSON.stringify({ error: { code: 'DEPENDENCY_UNAVAILABLE' } }),
+        });
+      });
+      await page.getByTestId('portfolio-file-input').setInputFiles({
+        name: 'work.png',
+        mimeType: 'image/png',
+        buffer: Buffer.from(
+          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+          'base64',
+        ),
+      });
+      await page.getByTestId('portfolio-consent').getByRole('checkbox').check();
+      await page.getByTestId('portfolio-consent-agree').click();
+      await expect(footer).toHaveAttribute('data-status', 'uploading');
+      await expect.poll(() => Boolean(releaseUpload)).toBe(true);
+      releaseUpload!();
+
+      await expect(page.getByTestId('portfolio-error')).toHaveText(
+        lang === 'ar'
+          ? 'خدمة حفظ الصور غير متاحة مؤقتًا. أعد المحاولة.'
+          : 'Photo storage is temporarily unavailable. Please try again.',
+      );
+      await expect(footer).toHaveAttribute('data-status', 'upload-failed');
+      await expect(footer).toHaveText(
+        lang === 'ar'
+          ? 'لم تكتمل بعض التغييرات. راجع التنبيه في الصفحة.'
+          : 'Some changes did not finish. Review the error on this page.',
+      );
+      await expect(page.getByTestId('portfolio-consent-agree')).toBeEnabled();
+      await expectNoHorizontalPageOverflow(page);
+      await assertFontsReady(page);
+      // Real-browser geometry of mocked failures, including the original sticky footer.
+      await page.screenshot({
+        path: testInfo.outputPath(`onboarding-portfolio-upload-failed-${lang}-390.png`),
+        fullPage: true,
+      });
+
+      // Explicit cancellation releases the failed-work state without claiming the photo saved.
+      await page.getByTestId('portfolio-consent-cancel').focus();
+      await page.getByTestId('portfolio-consent-cancel').press('Enter');
+      await expect(page.getByTestId('portfolio-error')).toBeHidden();
+      await expect(footer).toHaveAttribute('data-status', 'persisted');
+    });
+  }
+
   test('draws the optional upload surface without claiming an empty gallery was uploaded', async ({
     page,
   }) => {

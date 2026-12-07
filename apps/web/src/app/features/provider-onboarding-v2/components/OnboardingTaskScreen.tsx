@@ -4,7 +4,10 @@ import { useLocation, useNavigate, useParams } from 'react-router';
 import { Button } from '../../../components/ds/Button';
 import { ProviderButton, ProviderStickyActionRow } from '../../provider-ui';
 import { AutosaveStatus } from './AutosaveStatus';
-import { useOnboardingStepAutosave } from '../autosave/ProviderOnboardingAutosaveProvider';
+import {
+  useOnboardingAutosave,
+  useOnboardingStepAutosave,
+} from '../autosave/ProviderOnboardingAutosaveProvider';
 import { mergeAutosaveStatus } from '../autosave-status';
 import { useOnboardingDraft } from '../../../hooks/provider/useProviderOnboarding';
 import { TASK_CHROME_COPY, TASK_SCREEN_ROUTES, taskScreenKeyFor } from '../copy/task-chrome-copy';
@@ -105,6 +108,7 @@ export function OnboardingTaskScreen() {
   // The save line the approved sticky bar carries. `REVIEW` collects nothing
   // of its own, so it is the harmless default for a screen with no step.
   const chromeAutosave = useOnboardingStepAutosave(screenRoute?.step ?? 'REVIEW');
+  const { uploadStatus } = useOnboardingAutosave();
   const timezoneAutosave = useOnboardingStepAutosave('AVAILABILITY');
   const chromeStatus =
     taskId === 'WORK_AREA'
@@ -334,6 +338,7 @@ export function OnboardingTaskScreen() {
         <div className="flex items-center justify-center">
           <AutosaveStatus
             status={chromeStatus}
+            uploadStatus={uploadStatus}
             lang={lang}
             testIdPrefix="task"
             lastSavedAt={draft.data?.lastSavedAt ?? null}

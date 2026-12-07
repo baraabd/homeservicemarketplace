@@ -1,11 +1,12 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 
 import type { AppConfigService } from '../../config/app-config.service';
 import { LocalDiskRestrictedStorageAdapter } from './local-disk-restricted-storage.adapter';
 import { LocalDiskStorageAdapter, signToken, validateKey } from './local-disk-storage.adapter';
 import { RestrictedObjectIntegrityError } from './restricted-object-storage.port';
+import { StorageFaultError } from './storage-diagnostics';
 import {
   STORAGE_ROOT_MARKER_KEY,
   StorageRootMismatchError,
@@ -32,11 +33,101 @@ describe('storage root identity (R20)', () => {
     await rm(root, { recursive: true, force: true });
   });
 
-  it('resolves a configured root verbatim and labels the cwd default as fragile', () => {
+  it('preserves explicit roots and uses cwd only outside a recognized workspace', () => {
     expect(resolveLocalRoot(root, '.x')).toEqual({ path: root, source: 'configured' });
-    expect(resolveLocalRoot(undefined, '.x')).toEqual({
-      path: join(process.cwd(), '.x'),
-      source: 'cwd-default',
+    const cwd = jest.spyOn(process, 'cwd').mockReturnValue(root);
+    try {
+      expect(resolveLocalRoot(undefined, '.x')).toEqual({
+        path: join(root, '.x'),
+        source: 'cwd-default',
+      });
+    } finally {
+      cwd.mockRestore();
+    }
+  });
+
+  describe('workspace default compatibility', () => {
+    let cwd: jest.SpyInstance;
+    let api: string;
+    beforeEach(async () => {
+      api = join(root, 'apps', 'api');
+      await mkdir(api, { recursive: true });
+      await writeFile(
+        join(root, 'package.json'),
+        JSON.stringify({ name: 'homeservicemarketplace' }),
+      );
+      await writeFile(join(root, 'pnpm-workspace.yaml'), 'packages:\n  - apps/*\n');
+      cwd = jest.spyOn(process, 'cwd').mockReturnValue(root);
+    });
+    afterEach(() => cwd.mockRestore());
+
+    it('uses the same new public root from the repository and API working directories', () => {
+      const fromRepository = resolveLocalRoot(undefined, '.media-uploads');
+      cwd.mockReturnValue(api);
+      const fromApi = resolveLocalRoot(undefined, '.media-uploads');
+      expect(fromApi.path).toBe(fromRepository.path);
+      expect(fromApi.path).toBe(join(root, '.media-uploads'));
+      expect(fromApi.source).toBe('workspace-default');
+    });
+
+    it('preserves a sole existing API-local root without moving its bytes', async () => {
+      const legacy = join(api, '.media-uploads');
+      await mkdir(legacy);
+      await writeFile(join(legacy, 'old-image.png'), 'existing-image');
+      const fromRepository = resolveLocalRoot(undefined, '.media-uploads');
+      cwd.mockReturnValue(api);
+      expect(resolveLocalRoot(undefined, '.media-uploads').path).toBe(legacy);
+      expect(fromRepository).toEqual({ path: legacy, source: 'legacy-workspace-default' });
+      expect(await readFile(join(legacy, 'old-image.png'), 'utf8')).toBe('existing-image');
+    });
+
+    it('refuses ambiguous defaults instead of making one set of old media disappear', async () => {
+      await mkdir(join(root, '.media-uploads'));
+      await mkdir(join(api, '.media-uploads'));
+      expect(() => resolveLocalRoot(undefined, '.media-uploads')).toThrow(StorageFaultError);
+      cwd.mockReturnValue(api);
+      expect(() => resolveLocalRoot(undefined, '.media-uploads')).toThrow(StorageFaultError);
+      expect(resolveLocalRoot(join(api, '.media-uploads'), '.media-uploads').path).toBe(
+        join(api, '.media-uploads'),
+      );
+    });
+
+    it('normalizes a configured trailing separator and keeps relative configuration explicit', () => {
+      expect(resolveLocalRoot(root + sep, '.media-uploads').path).toBe(root);
+      expect(resolveLocalRoot('configured-media', '.media-uploads')).toEqual({
+        path: join(root, 'configured-media'),
+        source: 'configured',
+      });
+    });
+
+    it('does not silently skip a broken default root that is a file', async () => {
+      await writeFile(join(root, '.media-uploads'), 'not-a-directory');
+      expect(() => resolveLocalRoot(undefined, '.media-uploads')).toThrow(StorageFaultError);
+    });
+
+    it('refuses a disconnected legacy root instead of silently creating a new store', async () => {
+      await symlink(join(root, 'disconnected-volume'), join(api, '.media-uploads'), 'junction');
+      expect(() => resolveLocalRoot(undefined, '.media-uploads')).toThrow(StorageFaultError);
+      cwd.mockReturnValue(api);
+      expect(() => resolveLocalRoot(undefined, '.media-uploads')).toThrow(StorageFaultError);
+    });
+
+    it('accepts two historical names only when they identify the same actual directory', async () => {
+      const canonical = join(root, '.media-uploads');
+      await mkdir(canonical);
+      await symlink(canonical, join(api, '.media-uploads'), 'junction');
+      expect(resolveLocalRoot(undefined, '.media-uploads')).toEqual({
+        path: canonical,
+        source: 'workspace-default',
+      });
+    });
+
+    it('keeps the restricted default separate from existing public media', async () => {
+      await mkdir(join(api, '.media-uploads'));
+      const publicRoot = resolveLocalRoot(undefined, '.media-uploads');
+      const restrictedRoot = resolveLocalRoot(undefined, '.restricted-uploads');
+      expect(publicRoot.path).toBe(join(api, '.media-uploads'));
+      expect(restrictedRoot.path).toBe(join(root, '.restricted-uploads'));
     });
   });
 
@@ -202,7 +293,7 @@ describe('storage root identity (R20)', () => {
       await ensureLocalRootMarker(root, 'restricted');
       await expect(
         adapter().acceptUpload(signed('requests/ref/1.png', Buffer.from('x'))),
-      ).rejects.toThrow(StorageRootMismatchError);
+      ).rejects.toMatchObject({ name: 'StorageFaultError', outcome: 'misconfigured' });
     });
 
     it('never serves the marker through the public file path', async () => {

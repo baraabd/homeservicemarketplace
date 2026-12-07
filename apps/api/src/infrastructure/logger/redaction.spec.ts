@@ -186,4 +186,36 @@ describe('request/response allowlists', () => {
     expect(pathOnly('/a/b#frag?x')).toBe('/a/b');
     expect(pathOnly(undefined)).toBe('');
   });
+
+  it.each([
+    [
+      '/v1/media/uploads/portfolio-staging/private-ref/image.png?sig=private-signature',
+      '/v1/media/uploads/[REDACTED]',
+    ],
+    ['/v1/media/uploads/avatars/private-ref/image.png', '/v1/media/uploads/[REDACTED]'],
+    [
+      '/v1/media/files/portfolio-staging/private-ref/image.png#fragment',
+      '/v1/media/files/portfolio-staging/[REDACTED]',
+    ],
+    [
+      '/v1/media/uploads%2fportfolio-staging%2fprivate-ref%2fimage.png',
+      '/v1/media/uploads/[REDACTED]',
+    ],
+  ])('does not log the private storage key in %s', (url, expected) => {
+    expect(pathOnly(url)).toBe(expected);
+    expect(serializeRequest({ id: 'request-1', method: 'PUT', url })).toMatchObject({
+      id: 'request-1',
+      method: 'PUT',
+      url: expected,
+    });
+  });
+
+  it('preserves ordinary route identifiers and published media paths', () => {
+    expect(pathOnly('/v1/me/provider/portfolio/item-1/media?x=1')).toBe(
+      '/v1/me/provider/portfolio/item-1/media',
+    );
+    expect(pathOnly('/v1/media/files/requests/ref/photo.png')).toBe(
+      '/v1/media/files/requests/ref/photo.png',
+    );
+  });
 });

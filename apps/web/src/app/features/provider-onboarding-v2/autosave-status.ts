@@ -7,6 +7,9 @@
 // it: a .tsx file exporting both a component and a helper breaks fast refresh,
 // and this half needs no React to be tested.
 
+/** Binary work has its own lifecycle; a saved draft cannot certify a photo upload. */
+export type ExternalUploadStatus = 'idle' | 'uploading' | 'failed';
+
 /** The shape the coordinator publishes. Declared here rather than imported
  *  from the provider so the renderer has no dependency on it. */
 export type AutosaveStatusKind =

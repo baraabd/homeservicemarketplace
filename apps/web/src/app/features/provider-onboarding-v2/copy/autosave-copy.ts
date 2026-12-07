@@ -28,6 +28,8 @@ export interface AutosaveCopy {
   dirty: string;
   /** In flight. */
   saving: string;
+  uploading: string;
+  uploadFailed: string;
   /** Written and acknowledged by the server. Never shown optimistically. */
   saved: string;
   /**
@@ -55,6 +57,8 @@ export interface AutosaveCopy {
 const EN: AutosaveCopy = {
   dirty: 'Not saved yet',
   saving: 'Saving…',
+  uploading: 'Finishing changes…',
+  uploadFailed: 'Some changes did not finish. Review the error on this page.',
   saved: 'Saved',
   persisted: 'Changes saved',
   savedProjectionStale: 'Saved — refreshing status',
@@ -73,6 +77,8 @@ const EN: AutosaveCopy = {
 const AR: AutosaveCopy = {
   dirty: 'لم يتم الحفظ بعد',
   saving: 'جارٍ الحفظ…',
+  uploading: 'جارٍ إكمال التغييرات…',
+  uploadFailed: 'لم تكتمل بعض التغييرات. راجع التنبيه في الصفحة.',
   saved: 'تم الحفظ',
   persisted: 'حُفظت التغييرات',
   savedProjectionStale: 'تم الحفظ — يتم تحديث الحالة',

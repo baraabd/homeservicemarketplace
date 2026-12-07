@@ -10,6 +10,7 @@
     "dev:prepare": "node scripts/dev/prepare-workspace.cjs",
     "dev:doctor": "node scripts/dev/preflight.cjs --check-only",
     "dev:repair": "node scripts/dev/repair.cjs",
+    "media:doctor": "dotenv --no-expand -e apps/api/.env.local -e apps/api/.env -e .env.local -e .env -- node scripts/production/storage/storage-doctor.cjs",
     "runtime:check": "node scripts/runtime/toolchain.cjs",
     "preinstall": "node scripts/runtime/toolchain.cjs",
     "build": "turbo run build",
