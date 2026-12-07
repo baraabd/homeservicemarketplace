@@ -42,6 +42,10 @@ import { uploadAll } from '../../../lib/media-api';
 import { formatServiceAddressForDisplay } from '../../../lib/address-display';
 import { useServiceCategories } from '../../../lib/use-service-categories';
 import { JobServicePicker } from './JobServicePicker';
+import { useRequestIntake } from '../../features/request-intake/useRequestIntake';
+import { RequestIntakePanel } from '../../features/request-intake/RequestIntakePanel';
+import { IntakeReviewCard } from '../../features/request-intake/IntakeReviewCard';
+import { useRequestDialogFocus } from '../../features/request-intake/useRequestDialogFocus';
 // Web-safe local constant — NOT imported from contracts. A runtime value
 // import from the CJS contracts package would force its dist into the
 // browser bundle and throw `exports is not defined`. The backend mirrors
@@ -247,6 +251,18 @@ export function JobWizardModal({
   const chosenCategory = categories.find((category) => category.id === chosenCategoryId);
   const effectiveCategoryId = categoryId ?? chosenCategory?.id ?? null;
   const categoryReady = Boolean(categoryId || (catalog.isSuccess && chosenCategory));
+  const activeCategory = categories.find((category) => category.id === effectiveCategoryId);
+  const intake = useRequestIntake({
+    categoryId: effectiveCategoryId,
+    categorySlug: activeCategory?.slug,
+    initialDescription: notes,
+    enabled: isOpen,
+  });
+  const [intakeReviewMode, setIntakeReviewMode] = useState(false);
+  const intakeCanAdvance = intake.resolved && (!intake.supported || intake.canReview);
+  useEffect(() => {
+    setIntakeReviewMode(false);
+  }, [effectiveCategoryId]);
   const serviceLabel = chosenCategory
     ? lang === 'ar'
       ? chosenCategory.labelAr || chosenCategory.labelEn
@@ -305,6 +321,9 @@ export function JobWizardModal({
   const fileInputRef = useRef<HTMLInputElement>(null);
   // R07 — one logical submit keeps one replay key across HTTP retries.
   const createIdempotencyKeyRef = useRef<string | null>(null);
+  const publicationInFlightRef = useRef(false);
+  const locationGenerationRef = useRef(0);
+  const [isPublishing, setIsPublishing] = useState(false);
   const [postError, setPostError] = useState<string | null>(null);
   // Phase 7 — covers the entire two-stage upload flow (presign +
   // parallel PUTs) so the submit button stays in the loading state
@@ -322,7 +341,7 @@ export function JobWizardModal({
   // The submit button's `state="loading"` is bound to this so the
   // user sees one continuous busy state rather than a flicker
   // between the two requests.
-  const isPosting = isUploading || createMut.isPending;
+  const isPosting = isPublishing || isUploading || createMut.isPending;
 
   // Default the address field to the user's saved default (or first
   // address) on open.
@@ -443,7 +462,9 @@ export function JobWizardModal({
   // failure path; the worst case is a formatted lat/lng string and a
   // toast asking the user to verify.
   const applyReverseGeocode = async (lat: number, lng: number) => {
+    const generation = locationGenerationRef.current;
     const result = await reverseGeocode(lat, lng);
+    if (publicationInFlightRef.current || generation !== locationGenerationRef.current) return;
     setAddress(result.formattedAddress);
     if (result.status === 'ok' && result.city.trim().length > 0) {
       // Authoritative city/country from the geocoder. Survives user
@@ -473,6 +494,7 @@ export function JobWizardModal({
   // we drop the captured city so the manualAddress payload reverts to
   // the comma-split heuristic instead of misrouting the request.
   const handleAddressChange = (next: string) => {
+    if (publicationInFlightRef.current) return;
     setAddress(next);
     if (geocoded && !next.toLowerCase().includes(geocoded.city.toLowerCase())) {
       setGeocoded(null);
@@ -480,6 +502,8 @@ export function JobWizardModal({
   };
 
   const handleRequestLocation = () => {
+    if (publicationInFlightRef.current) return;
+    const generation = locationGenerationRef.current;
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
       setGeo({ status: 'error', reason: 'unsupported' });
       toast.error(
@@ -501,12 +525,16 @@ export function JobWizardModal({
     try {
       navigator.geolocation.getCurrentPosition(
         async (pos) => {
+          if (publicationInFlightRef.current || generation !== locationGenerationRef.current)
+            return;
           const lat = pos.coords.latitude;
           const lng = pos.coords.longitude;
           setGeo({ status: 'success', lat, lng });
           await applyReverseGeocode(lat, lng);
         },
         (err) => {
+          if (publicationInFlightRef.current || generation !== locationGenerationRef.current)
+            return;
           // 1 = PERMISSION_DENIED, 2 = POSITION_UNAVAILABLE, 3 = TIMEOUT.
           // We collapse 2/3 into "failed" because they're indistinguishable
           // to the user and the recovery path is the same: type the
@@ -539,6 +567,7 @@ export function JobWizardModal({
   // the text input would only auto-update on initial geolocation;
   // subsequent pin drags would leave a stale street name.
   const handleMapCoordsChange = (next: { lat: number; lng: number }) => {
+    if (publicationInFlightRef.current) return;
     setGeo({ status: 'success', lat: next.lat, lng: next.lng });
     void applyReverseGeocode(next.lat, next.lng);
   };
@@ -578,11 +607,17 @@ export function JobWizardModal({
     // Re-entrancy guard: the submit button already disables in
     // loading state, but a tap during the brief presign→PUT gap
     // could still fire twice without this check.
-    if (isUploading || createMut.isPending) return;
+    if (publicationInFlightRef.current || isUploading || createMut.isPending) return;
 
     // A generic/search entry must resolve to an explicitly selected active
     // leaf. Uncategorized requests never enter a provider's matching feed.
     if (!categoryReady || !effectiveCategoryId) {
+      setStep(1);
+      return;
+    }
+
+    if (!intake.resolved || (intake.supported && !intake.reviewed)) {
+      setPostError(t('intakeDescriptionReviewNeeded'));
       setStep(1);
       return;
     }
@@ -622,6 +657,12 @@ export function JobWizardModal({
       scheduledAt = iso;
     }
 
+    // Freeze the confirmed revision and all mutable publication inputs through uploads and create.
+    publicationInFlightRef.current = true;
+    locationGenerationRef.current += 1;
+    setGeo((current) => (current.status === 'pending' ? { status: 'idle' } : current));
+    setIsPublishing(true);
+
     // Phase 7 (frontend wire) — upload binary media BEFORE creating
     // the request. Pipeline:
     //   1. POST /v1/media/presigned-url with one entry per File
@@ -639,6 +680,8 @@ export function JobWizardModal({
       try {
         mediaAssetIds = await uploadAll(uploads.map((m) => m.file));
       } catch (err) {
+        publicationInFlightRef.current = false;
+        setIsPublishing(false);
         const status =
           (err as { response?: { status?: number } } | undefined)?.response?.status ?? null;
         if (status === 400) setPostError(t('requestPostFailedValidation'));
@@ -696,7 +739,18 @@ export function JobWizardModal({
         idempotencyKey: createIdempotencyKeyRef.current,
         categoryId: effectiveCategoryId,
         customServiceText: null,
-        description: notes.trim().length > 0 ? notes.trim() : null,
+        description: intake.supported
+          ? intake.session?.description || null
+          : notes.trim().length > 0
+            ? notes.trim()
+            : null,
+        ...(intake.supported && intake.session
+          ? {
+              intakeId: intake.session.id,
+              intakeRevision: intake.session.revision,
+              intakeLocale: langKey,
+            }
+          : {}),
         // Empty array when the seeker attached nothing — explicit so
         // the backend's `?? []` fallback never matters.
         mediaAssetIds,
@@ -715,9 +769,13 @@ export function JobWizardModal({
       },
       {
         onSuccess: () => {
+          publicationInFlightRef.current = false;
+          setIsPublishing(false);
           setStep(3);
         },
         onError: (err) => {
+          publicationInFlightRef.current = false;
+          setIsPublishing(false);
           const status =
             (err as { response?: { status?: number } } | undefined)?.response?.status ?? null;
           if (status === 400) setPostError(t('requestPostFailedValidation'));
@@ -728,7 +786,8 @@ export function JobWizardModal({
     );
   };
 
-  const handleClose = () => {
+  const closeAndReset = () => {
+    locationGenerationRef.current += 1;
     setStep(1);
     setNotes('');
     // Phase 3 — revoke every object URL before clearing the list.
@@ -745,8 +804,41 @@ export function JobWizardModal({
     setPostError(null);
     setChosenCategoryId('');
     createIdempotencyKeyRef.current = null;
+    setIntakeReviewMode(false);
+    intake.reset();
     onClose();
   };
+
+  const handleClose = async () => {
+    if (publicationInFlightRef.current || isPosting || intake.busy) return;
+    if (intake.session && !(await intake.flush())) return;
+    closeAndReset();
+  };
+
+  const handleCloseWithoutSaving = () => {
+    if (publicationInFlightRef.current || isPosting || intake.busy) return;
+    closeAndReset();
+  };
+
+  const handleCategoryChange = async (id: string) => {
+    if (intake.busy || (intake.session && !(await intake.flush()))) return;
+    setChosenCategoryId(id);
+  };
+
+  const handleFirstNext = async () => {
+    if (!intakeCanAdvance) return;
+    if (!intake.supported) {
+      setStep(2);
+      return;
+    }
+    if (!intakeReviewMode) {
+      if (await intake.flush()) setIntakeReviewMode(true);
+      return;
+    }
+    if (await intake.review()) setStep(2);
+  };
+
+  const dialogRef = useRequestDialogFocus(isOpen, handleClose, step);
 
   const stepLabels = [t('mediaAndBrief'), t('locationAndTime'), t('confirm')];
 
@@ -773,6 +865,13 @@ export function JobWizardModal({
 
   return (
     <div
+      ref={dialogRef}
+      tabIndex={-1}
+      role="dialog"
+      aria-modal="true"
+      aria-hidden={!isOpen}
+      aria-label={t('postJob')}
+      dir={dir}
       className={`absolute inset-0 z-50 flex flex-col justify-end transition-all duration-300 ${
         isOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
       }`}
@@ -839,7 +938,8 @@ export function JobWizardModal({
               </div>
               <button
                 onClick={handleClose}
-                className="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center active:scale-90"
+                aria-label={t('cancel')}
+                className="min-w-11 min-h-11 rounded-full bg-slate-100 flex items-center justify-center active:scale-90 focus-visible:outline-2 focus-visible:outline-amber-700"
               >
                 <X size={16} className="text-slate-600" />
               </button>
@@ -852,11 +952,20 @@ export function JobWizardModal({
                 <JobServicePicker
                   categories={categories}
                   value={chosenCategoryId}
-                  onChange={setChosenCategoryId}
+                  onChange={(id) => void handleCategoryChange(id)}
                   loading={catalog.isPending}
                   failed={catalog.isError}
                   onRetry={() => void catalog.refetch()}
                   lang={langKey}
+                />
+              )}
+              {effectiveCategoryId && (
+                <RequestIntakePanel
+                  key={intake.session?.id ?? effectiveCategoryId}
+                  controller={intake}
+                  reviewMode={intakeReviewMode}
+                  onEdit={() => setIntakeReviewMode(false)}
+                  onCloseWithoutSaving={handleCloseWithoutSaving}
                 />
               )}
               {/* Phase 3 — hidden native file picker. `capture="environment"`
@@ -963,25 +1072,30 @@ export function JobWizardModal({
                 </div>
               )}
 
-              <div className="mb-4">
-                <p className="text-slate-700 mb-2.5" style={{ fontSize: '13px', fontWeight: 600 }}>
-                  {t('describeTheProblem')}
-                </p>
-                <TextField
-                  label={t('additionalNotes')}
-                  value={notes}
-                  onChange={setNotes}
-                  leadingIcon={<FileText size={16} />}
-                  hint={t('notesHint')}
-                  // Phase 1 Bug 2 — autosizing textarea so the seeker
-                  // can describe the issue without being constrained
-                  // to a single line. Starts at 3 visible rows and
-                  // grows up to 10 before the field internally scrolls.
-                  multiline
-                  minRows={3}
-                  maxRows={10}
-                />
-              </div>
+              {!intake.supported && intake.resolved && (
+                <div className="mb-4">
+                  <p
+                    className="text-slate-700 mb-2.5"
+                    style={{ fontSize: '13px', fontWeight: 600 }}
+                  >
+                    {t('describeTheProblem')}
+                  </p>
+                  <TextField
+                    label={t('additionalNotes')}
+                    value={notes}
+                    onChange={setNotes}
+                    leadingIcon={<FileText size={16} />}
+                    hint={t('notesHint')}
+                    // Phase 1 Bug 2 — autosizing textarea so the seeker
+                    // can describe the issue without being constrained
+                    // to a single line. Starts at 3 visible rows and
+                    // grows up to 10 before the field internally scrolls.
+                    multiline
+                    minRows={3}
+                    maxRows={10}
+                  />
+                </div>
+              )}
               <div className="h-2" />
             </div>
 
@@ -989,11 +1103,13 @@ export function JobWizardModal({
               <Button
                 variant="primary"
                 fullWidth
-                state={categoryReady ? 'default' : 'disabled'}
-                onClick={() => setStep(2)}
+                state={categoryReady && intakeCanAdvance ? 'default' : 'disabled'}
+                onClick={() => void handleFirstNext()}
                 leadingIcon={<ArrowRight size={16} />}
               >
-                {t('nextStep')}
+                {intake.supported
+                  ? t(intakeReviewMode ? 'intakeReviewConfirm' : 'intakeReview')
+                  : t('nextStep')}
               </Button>
             </div>
           </>
@@ -1004,8 +1120,15 @@ export function JobWizardModal({
           <>
             <div className="flex items-center justify-between px-5 pt-4 pb-3 flex-shrink-0">
               <button
-                onClick={() => setStep(1)}
-                className="w-9 h-9 rounded-xl bg-slate-50 border border-slate-100 flex items-center justify-center active:scale-90"
+                onClick={() => {
+                  if (!publicationInFlightRef.current) {
+                    setIntakeReviewMode(false);
+                    setStep(1);
+                  }
+                }}
+                disabled={isPosting}
+                aria-label={t('intakeEdit')}
+                className="min-w-11 min-h-11 rounded-xl bg-slate-50 border border-slate-100 flex items-center justify-center active:scale-90 focus-visible:outline-2 focus-visible:outline-amber-700 disabled:opacity-50"
               >
                 <BackChevron dir={dir} />
               </button>
@@ -1014,7 +1137,9 @@ export function JobWizardModal({
               </p>
               <button
                 onClick={handleClose}
-                className="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center active:scale-90"
+                disabled={isPosting}
+                aria-label={t('cancel')}
+                className="min-w-11 min-h-11 rounded-full bg-slate-100 flex items-center justify-center active:scale-90 focus-visible:outline-2 focus-visible:outline-amber-700 disabled:opacity-50"
               >
                 <X size={16} className="text-slate-600" />
               </button>
@@ -1023,10 +1148,18 @@ export function JobWizardModal({
             <StepProgress current={2} total={3} labels={stepLabels} />
 
             <div className="flex-1 overflow-y-auto px-5" style={{ scrollbarWidth: 'none' }}>
-              <p className="text-slate-700 mb-2.5" style={{ fontSize: '13px', fontWeight: 600 }}>
-                {t('serviceLocation')}
-              </p>
-              {/* Phase 4 Feature 4 (refined) — interactive map.
+              <fieldset
+                disabled={isPosting}
+                aria-label={t('locationAndTime')}
+                className="min-w-0 border-0 p-0"
+              >
+                {intake.supported && intake.session && (
+                  <IntakeReviewCard session={intake.session} compact />
+                )}
+                <p className="text-slate-700 mb-2.5" style={{ fontSize: '13px', fontWeight: 600 }}>
+                  {t('serviceLocation')}
+                </p>
+                {/* Phase 4 Feature 4 (refined) — interactive map.
                   The map now ALWAYS renders: real captured coords win,
                   otherwise the Aleppo fallback so the user can drop
                   a pin manually even when geolocation is denied. The
@@ -1038,189 +1171,195 @@ export function JobWizardModal({
                   The floating "Locate Me" button (LocateFixed icon,
                   z-[1000] over the Leaflet panes) is the in-map
                   shortcut for triggering geolocation. */}
-              <div className="relative">
-                <LocationMap
-                  lat={geo.status === 'success' ? geo.lat : null}
-                  lng={geo.status === 'success' ? geo.lng : null}
-                  onCoordsChange={handleMapCoordsChange}
-                  ariaLabel={t('serviceLocation')}
-                  placeholderLabel={
-                    geo.status === 'success' ? t('locationCaptured') : t('gpsDetected')
-                  }
-                  centerFallback={ALEPPO_FALLBACK}
-                  icon={categoryIcon}
-                  height={250}
-                />
-                <button
-                  type="button"
-                  onClick={handleRequestLocation}
-                  disabled={geo.status === 'pending'}
-                  aria-label={
-                    geo.status === 'success'
-                      ? t('locationCaptured')
-                      : geo.status === 'pending'
-                        ? t('detectingLocation')
-                        : t('useMyCurrentLocation')
-                  }
-                  data-testid="job-wizard-locate-me"
-                  className="absolute top-3 end-3 z-[1000] w-10 h-10 rounded-full bg-white shadow-lg border border-slate-200 flex items-center justify-center active:scale-90 transition-all disabled:opacity-60"
+                <div
+                  className={`relative ${isPosting ? 'pointer-events-none' : ''}`}
+                  ref={(element) => {
+                    if (element) element.inert = isPosting;
+                  }}
                 >
-                  {geo.status === 'pending' ? (
-                    <Loader2 size={16} className="animate-spin text-amber-600" />
-                  ) : (
-                    <LocateFixed
-                      size={16}
-                      className={geo.status === 'success' ? 'text-amber-600' : 'text-slate-600'}
-                    />
-                  )}
-                </button>
-              </div>
-
-              {geo.status === 'error' && (
-                <p
-                  className="mt-3 px-3 py-2 rounded-xl bg-red-50 border border-red-100 text-red-700"
-                  style={{ fontSize: '12px', fontWeight: 600 }}
-                  role="alert"
-                >
-                  {geo.reason === 'denied'
-                    ? t('locationDenied')
-                    : geo.reason === 'unsupported'
-                      ? t('locationUnsupported')
-                      : t('locationFailed')}
-                </p>
-              )}
-
-              <div className="mt-3 mb-4">
-                <TextField
-                  label={t('address')}
-                  // Compact display at rest — ONLY for geocoder-sourced
-                  // addresses (the verbose "…حلب, محافظة حلب, سوريا"
-                  // chains). Strips country/governorate/region/nahia/city
-                  // using the geocoder's authoritative city/country. The
-                  // raw `address` is revealed while editing so the user
-                  // edits the real string and the geocoded-city retention
-                  // check stays intact; the submitted value is always the
-                  // raw `address`. Saved/typed addresses (geocoded=null)
-                  // render verbatim.
-                  value={
-                    !addressFocused && geocoded
-                      ? formatServiceAddressForDisplay({
-                          line1: address,
-                          city: geocoded.city,
-                          country: geocoded.country,
-                        }) || address
-                      : address
-                  }
-                  onChange={handleAddressChange}
-                  onFocus={() => setAddressFocused(true)}
-                  onBlur={() => setAddressFocused(false)}
-                  leadingIcon={<MapPin size={16} />}
-                  hint={t('addressHint')}
-                />
-              </div>
-
-              <p className="text-slate-700 mb-2.5" style={{ fontSize: '13px', fontWeight: 600 }}>
-                {t('whenDoYouNeed')}
-              </p>
-              <div className="flex gap-2 mb-4">
-                {(['asap', 'later'] as const).map((opt) => (
+                  <LocationMap
+                    lat={geo.status === 'success' ? geo.lat : null}
+                    lng={geo.status === 'success' ? geo.lng : null}
+                    onCoordsChange={isPosting ? undefined : handleMapCoordsChange}
+                    ariaLabel={t('serviceLocation')}
+                    placeholderLabel={
+                      geo.status === 'success' ? t('locationCaptured') : t('gpsDetected')
+                    }
+                    centerFallback={ALEPPO_FALLBACK}
+                    icon={categoryIcon}
+                    height={250}
+                  />
                   <button
-                    key={opt}
-                    onClick={() => setSchedule(opt)}
-                    className={`flex-1 py-3 rounded-2xl border-2 flex items-center justify-center gap-2 transition-all active:scale-95 ${
-                      schedule === opt
-                        ? 'border-amber-500 bg-amber-50'
-                        : 'border-slate-200 bg-white'
-                    }`}
+                    type="button"
+                    onClick={handleRequestLocation}
+                    disabled={isPosting || geo.status === 'pending'}
+                    aria-label={
+                      geo.status === 'success'
+                        ? t('locationCaptured')
+                        : geo.status === 'pending'
+                          ? t('detectingLocation')
+                          : t('useMyCurrentLocation')
+                    }
+                    data-testid="job-wizard-locate-me"
+                    className="absolute top-3 end-3 z-[1000] w-10 h-10 rounded-full bg-white shadow-lg border border-slate-200 flex items-center justify-center active:scale-90 transition-all disabled:opacity-60"
                   >
-                    <div
-                      className={`w-4 h-4 rounded-full border-2 flex items-center justify-center ${schedule === opt ? 'border-amber-500' : 'border-slate-300'}`}
-                    >
-                      {schedule === opt && <div className="w-2 h-2 rounded-full bg-amber-500" />}
-                    </div>
-                    {opt === 'asap' ? (
-                      <Clock
-                        size={14}
-                        className={schedule === opt ? 'text-amber-600' : 'text-slate-400'}
-                      />
+                    {geo.status === 'pending' ? (
+                      <Loader2 size={16} className="animate-spin text-amber-600" />
                     ) : (
-                      <Calendar
-                        size={14}
-                        className={schedule === opt ? 'text-amber-600' : 'text-slate-400'}
+                      <LocateFixed
+                        size={16}
+                        className={geo.status === 'success' ? 'text-amber-600' : 'text-slate-600'}
                       />
                     )}
-                    <span
-                      style={{ fontSize: '13px', fontWeight: 700 }}
-                      className={schedule === opt ? 'text-amber-700' : 'text-slate-500'}
-                    >
-                      {opt === 'asap' ? t('asap') : t('scheduleLater')}
-                    </span>
                   </button>
-                ))}
-              </div>
+                </div>
 
-              {schedule === 'later' && (
-                <div className="bg-slate-50 rounded-2xl border border-slate-200 p-4 mb-4">
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <p
-                        className="text-slate-500 mb-2"
-                        style={{
-                          fontSize: '11px',
-                          fontWeight: 600,
-                          textTransform: 'uppercase',
-                          letterSpacing: '0.05em',
-                        }}
+                {geo.status === 'error' && (
+                  <p
+                    className="mt-3 px-3 py-2 rounded-xl bg-red-50 border border-red-100 text-red-700"
+                    style={{ fontSize: '12px', fontWeight: 600 }}
+                    role="alert"
+                  >
+                    {geo.reason === 'denied'
+                      ? t('locationDenied')
+                      : geo.reason === 'unsupported'
+                        ? t('locationUnsupported')
+                        : t('locationFailed')}
+                  </p>
+                )}
+
+                <div className="mt-3 mb-4">
+                  <TextField
+                    label={t('address')}
+                    // Compact display at rest — ONLY for geocoder-sourced
+                    // addresses (the verbose "…حلب, محافظة حلب, سوريا"
+                    // chains). Strips country/governorate/region/nahia/city
+                    // using the geocoder's authoritative city/country. The
+                    // raw `address` is revealed while editing so the user
+                    // edits the real string and the geocoded-city retention
+                    // check stays intact; the submitted value is always the
+                    // raw `address`. Saved/typed addresses (geocoded=null)
+                    // render verbatim.
+                    value={
+                      !addressFocused && geocoded
+                        ? formatServiceAddressForDisplay({
+                            line1: address,
+                            city: geocoded.city,
+                            country: geocoded.country,
+                          }) || address
+                        : address
+                    }
+                    onChange={handleAddressChange}
+                    onFocus={() => setAddressFocused(true)}
+                    onBlur={() => setAddressFocused(false)}
+                    leadingIcon={<MapPin size={16} />}
+                    hint={t('addressHint')}
+                  />
+                </div>
+
+                <p className="text-slate-700 mb-2.5" style={{ fontSize: '13px', fontWeight: 600 }}>
+                  {t('whenDoYouNeed')}
+                </p>
+                <div className="flex gap-2 mb-4">
+                  {(['asap', 'later'] as const).map((opt) => (
+                    <button
+                      key={opt}
+                      onClick={() => setSchedule(opt)}
+                      className={`flex-1 py-3 rounded-2xl border-2 flex items-center justify-center gap-2 transition-all active:scale-95 ${
+                        schedule === opt
+                          ? 'border-amber-500 bg-amber-50'
+                          : 'border-slate-200 bg-white'
+                      }`}
+                    >
+                      <div
+                        className={`w-4 h-4 rounded-full border-2 flex items-center justify-center ${schedule === opt ? 'border-amber-500' : 'border-slate-300'}`}
                       >
-                        {t('date')}
-                      </p>
-                      <label className="flex items-center gap-2 bg-white rounded-xl border border-slate-200 px-3 py-2.5 cursor-pointer">
-                        <Calendar size={14} className="text-amber-500 flex-shrink-0" />
-                        {/* Native HTML5 date picker. The visual frame is
-                            unchanged from the slice-2 placeholder card. */}
-                        <input
-                          type="date"
-                          value={scheduleDate}
-                          min={todayLocalDateString()}
-                          onChange={(e) => setScheduleDate(e.target.value)}
-                          className="bg-transparent outline-none text-slate-700 w-full"
-                          style={{ fontSize: '13px', fontWeight: 500 }}
-                          aria-label={t('date')}
+                        {schedule === opt && <div className="w-2 h-2 rounded-full bg-amber-500" />}
+                      </div>
+                      {opt === 'asap' ? (
+                        <Clock
+                          size={14}
+                          className={schedule === opt ? 'text-amber-600' : 'text-slate-400'}
                         />
-                      </label>
+                      ) : (
+                        <Calendar
+                          size={14}
+                          className={schedule === opt ? 'text-amber-600' : 'text-slate-400'}
+                        />
+                      )}
+                      <span
+                        style={{ fontSize: '13px', fontWeight: 700 }}
+                        className={schedule === opt ? 'text-amber-700' : 'text-slate-500'}
+                      >
+                        {opt === 'asap' ? t('asap') : t('scheduleLater')}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+
+                {schedule === 'later' && (
+                  <div className="bg-slate-50 rounded-2xl border border-slate-200 p-4 mb-4">
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <p
+                          className="text-slate-500 mb-2"
+                          style={{
+                            fontSize: '11px',
+                            fontWeight: 600,
+                            textTransform: 'uppercase',
+                            letterSpacing: '0.05em',
+                          }}
+                        >
+                          {t('date')}
+                        </p>
+                        <label className="flex items-center gap-2 bg-white rounded-xl border border-slate-200 px-3 py-2.5 cursor-pointer">
+                          <Calendar size={14} className="text-amber-500 flex-shrink-0" />
+                          {/* Native HTML5 date picker. The visual frame is
+                            unchanged from the slice-2 placeholder card. */}
+                          <input
+                            type="date"
+                            value={scheduleDate}
+                            min={todayLocalDateString()}
+                            onChange={(e) => setScheduleDate(e.target.value)}
+                            className="bg-transparent outline-none text-slate-700 w-full"
+                            style={{ fontSize: '13px', fontWeight: 500 }}
+                            aria-label={t('date')}
+                          />
+                        </label>
+                      </div>
                     </div>
-                  </div>
-                  {/* Phase 4 Feature 3 — accessible time picker.
+                    {/* Phase 4 Feature 3 — accessible time picker.
                       Native <input type="time"> was dropped: tap
                       target was tiny on Android and the platform UI
                       was inconsistent across iOS/Android/desktop.
                       The segmented picker (Morning/Afternoon/Evening
                       → 15-min pills) emits the same HH:MM string so
                       the rest of the post pipeline is unchanged. */}
-                  <div className="mt-3">
-                    <SegmentedTimePicker
-                      value={scheduleTime}
-                      onChange={setScheduleTime}
-                      labels={{
-                        timeOfDay: t('timeOfDay'),
-                        morning: t('morning'),
-                        afternoon: t('afternoon'),
-                        evening: t('evening'),
-                      }}
-                    />
+                    <div className="mt-3">
+                      <SegmentedTimePicker
+                        value={scheduleTime}
+                        onChange={setScheduleTime}
+                        labels={{
+                          timeOfDay: t('timeOfDay'),
+                          morning: t('morning'),
+                          afternoon: t('afternoon'),
+                          evening: t('evening'),
+                        }}
+                      />
+                    </div>
                   </div>
-                </div>
-              )}
+                )}
 
-              {schedule === 'asap' && (
-                <div className="flex items-start gap-2 bg-green-50 border border-green-200 rounded-2xl px-4 py-3 mb-4">
-                  <div className="w-1.5 h-1.5 rounded-full bg-green-500 mt-1.5 flex-shrink-0 animate-pulse" />
-                  <p className="text-green-700" style={{ fontSize: '12px', lineHeight: '1.5' }}>
-                    {t('asapContext')}
-                  </p>
-                </div>
-              )}
-              <div className="h-2" />
+                {schedule === 'asap' && (
+                  <div className="flex items-start gap-2 bg-green-50 border border-green-200 rounded-2xl px-4 py-3 mb-4">
+                    <div className="w-1.5 h-1.5 rounded-full bg-green-500 mt-1.5 flex-shrink-0 animate-pulse" />
+                    <p className="text-green-700" style={{ fontSize: '12px', lineHeight: '1.5' }}>
+                      {t('asapContext')}
+                    </p>
+                  </div>
+                )}
+                <div className="h-2" />
+              </fieldset>
             </div>
 
             <div className="flex-shrink-0 border-t border-slate-100 px-5 py-4 bg-white">
@@ -1256,7 +1395,13 @@ export function JobWizardModal({
               )}
               <Button
                 variant="primary"
-                state={isPosting ? 'loading' : categoryReady ? 'default' : 'disabled'}
+                state={
+                  isPosting
+                    ? 'loading'
+                    : categoryReady && intake.resolved && (!intake.supported || intake.reviewed)
+                      ? 'default'
+                      : 'disabled'
+                }
                 fullWidth
                 onClick={handlePost}
               >

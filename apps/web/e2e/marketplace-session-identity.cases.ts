@@ -16,6 +16,7 @@ import {
   type Account,
 } from './real-api';
 import { WORK_AREA_CITIES } from './work-area-city-fixtures';
+import { completeIntakeQuestions } from './request-intake-helpers';
 
 // Imported by the R09 real-service entrypoint, including its existing CI job.
 // Separate BrowserContexts model separate browser profiles. Two Pages in one
@@ -187,7 +188,10 @@ async function openRequestDraft(page: Page, service: Service, description: strin
     .getByTestId('service-categories-grid')
     .getByRole('button', { name: service, exact: true })
     .click();
-  await page.getByLabel('Additional notes…', { exact: true }).fill(description);
+  await page.getByLabel('What would you like done?', { exact: true }).selectOption('repair');
+  await page
+    .getByLabel('What have you noticed, or what would you like installed?', { exact: true })
+    .fill(description);
 }
 
 async function publishRequest(
@@ -197,7 +201,7 @@ async function publishRequest(
   accountName: 'Session Customer' | 'Pat Provider',
 ): Promise<string> {
   await openRequestDraft(page, service, description);
-  await page.getByRole('button', { name: /^Next Step/ }).click();
+  await completeIntakeQuestions(page);
   const accountNotice = page.getByTestId('request-publication-account');
   await expect(accountNotice).toContainText(accountName);
   if (accountName === 'Pat Provider') {
@@ -442,7 +446,11 @@ test.describe('R09 marketplace session identity — real browsers, API and Postg
       await switchingTab.getByRole('button', { name: 'Sign Out' }).last().click();
       expect((await logout).status()).toBe(204);
       await expect(seekerTab).toHaveURL(/\/login/, { timeout: 30_000 });
-      await expect(seekerTab.getByLabel('Additional notes…', { exact: true })).toHaveCount(0);
+      await expect(
+        seekerTab.getByLabel('What have you noticed, or what would you like installed?', {
+          exact: true,
+        }),
+      ).toHaveCount(0);
       await switchingTab.waitForURL(/\/(login|select)/);
       await switchingTab.goto(`${BASE_URL}/login`);
       await loginViaUi(switchingTab, provider);
@@ -455,7 +463,11 @@ test.describe('R09 marketplace session identity — real browsers, API and Postg
       expect(await browserIdentity(context)).toBe(providerId);
       await expect(seekerTab.getByTestId('lead-card')).toHaveCount(0);
       await openRequestDraft(seekerTab, 'Electrical', '');
-      await expect(seekerTab.getByLabel('Additional notes…', { exact: true })).toHaveValue('');
+      await expect(
+        seekerTab.getByLabel('What have you noticed, or what would you like installed?', {
+          exact: true,
+        }),
+      ).toHaveValue('');
       // Close the blank, newly mounted draft by leaving the page, then submit
       // as the account actually shown in the header.
       await seekerTab.goto(`${BASE_URL}/home`);

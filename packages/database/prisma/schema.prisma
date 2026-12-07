@@ -53,6 +53,7 @@ model User {
   providerProfile            ProviderProfile?
   serviceRequestEvents       ServiceRequestEvent[]
   serviceRequests            ServiceRequest[]
+  requestIntakes             RequestIntakeDraft[]
   sessions                   Session[]
   userProfile                UserProfile?
   userRoles                  UserRole[]
@@ -841,6 +842,7 @@ model ServiceCategory {
   isLeaf Boolean @default(true)
 
   serviceRequests       ServiceRequest[]
+  requestIntakes        RequestIntakeDraft[]
   providerProfiles      ProviderProfileServiceCategory[]
   categoryApplications  ProviderCategoryApplication[]
   /// Sprint 9B.18 — providers who lead with this category.
@@ -921,6 +923,7 @@ model ServiceRequest {
   conversations     Conversation[]
   events            ServiceRequestEvent[]
   mediaAssets       MediaAsset[]
+  intakeSnapshot    ServiceRequestIntakeSnapshot?
   address           Address?              @relation(fields: [addressId], references: [id])
   category          ServiceCategory?      @relation(fields: [categoryId], references: [id])
   seeker            User                  @relation(fields: [seekerUserId], references: [id], onDelete: Cascade)
@@ -1043,6 +1046,49 @@ model PlatformSetting {
   updatedByUser User?    @relation(fields: [updatedBy], references: [id])
 
   @@index([updatedBy])
+}
+
+enum RequestIntakeStatus {
+  DRAFT
+  REVIEWED
+  SUBMITTED
+  DISCARDED
+}
+
+/// Saved intake answers are mutable only through owner/revision checked commands.
+model RequestIntakeDraft {
+  id               String              @id @default(cuid())
+  userId           String
+  categoryId       String
+  specialty        String
+  workType         String
+  templateVersion  String
+  description      String              @default("")
+  answers          Json
+  revision         Int                 @default(1)
+  status           RequestIntakeStatus @default(DRAFT)
+  reviewedRevision Int?
+  reviewedAt       DateTime?
+  createdAt        DateTime            @default(now())
+  updatedAt        DateTime            @updatedAt
+  user             User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  category         ServiceCategory     @relation(fields: [categoryId], references: [id])
+  snapshot         ServiceRequestIntakeSnapshot?
+
+  @@index([userId, status, updatedAt])
+  @@index([categoryId])
+}
+
+/// Immutable, customer-confirmed scope, inserted with request/event/outbox.
+model ServiceRequestIntakeSnapshot {
+  requestId       String             @id
+  draftId         String             @unique
+  intakeRevision  Int
+  templateVersion String
+  snapshot        Json
+  createdAt       DateTime           @default(now())
+  request         ServiceRequest     @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  draft           RequestIntakeDraft @relation(fields: [draftId], references: [id], onDelete: Cascade)
 }
 
 model UserProfile {
