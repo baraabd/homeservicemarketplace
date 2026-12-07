@@ -1,8 +1,18 @@
 import { expect, test, type Page } from '@playwright/test';
 
-import type { ServiceCategorySummary } from '@homeservicemarketplace/contracts';
+import type {
+  IntakeCatalogResponse,
+  IntakeSessionView,
+  ServiceCategorySummary,
+} from '@homeservicemarketplace/contracts';
 import { launchCatalog } from '../src/test-support/launch-catalog';
+import {
+  INTAKE_TEST_CATALOG,
+  intakeTestView,
+} from '../src/app/features/request-intake/testFixtures';
 import { expectNoHorizontalPageOverflow, htmlLangDir, seedLanguage, stubApi } from './fixtures';
+import { completeIntakeQuestions } from './request-intake-helpers';
+import { serveVendoredAssets } from './prototype-assets';
 
 // Sprint 9B.18 — V2 Task 2 in a real browser.
 //
@@ -210,12 +220,122 @@ test.describe('task 2 — the picker at catalogue scale', () => {
   test('the Arabic launch catalog sends the same specialty ID from both applications', async ({
     page,
   }) => {
+    const assets = await serveVendoredAssets(page);
     const rec = await openTask(page, { lang: 'ar', categories: launchCatalog });
     const choices = page.getByTestId('specialty-choices');
     await expect(choices.getByRole('checkbox')).toHaveCount(6);
     await choices.getByTestId('specialty-choice-category-ac-repair').click();
     await expect.poll(() => rec.patches[0]?.body.specialtyLeafIds).toEqual(['category-ac-repair']);
 
+    // This test owns only the cross-application specialty identity. Its narrow
+    // server projections exercise the real customer question/review journey;
+    // real-service intake specs prove the full template and persistence policy.
+    const intakeRoot = '/v1/me/request-intakes';
+    const description = 'المكيف لا يبرد بشكل كاف، وأحتاج إلى معاينة.';
+    const initial = intakeTestView({
+      id: 'intake-ac-repair',
+      categoryId: 'category-ac-repair',
+      specialty: 'ac-repair',
+      description,
+      questions: [
+        {
+          id: 'asset',
+          group: 'scope',
+          kind: 'single_choice',
+          required: true,
+          allowUnknown: true,
+          label: { ar: 'ما نوع الجهاز؟', en: 'What type of equipment is it?' },
+          options: [{ value: 'split', label: { ar: 'مكيف سبليت', en: 'Split air conditioner' } }],
+        },
+      ],
+      evaluation: {
+        readiness: 'incomplete',
+        canPublish: false,
+        missingRequiredIds: ['asset'],
+        invalidAnswerIds: [],
+        unknownQuestionIds: [],
+        reasons: [],
+        answeredCount: 0,
+        totalRequired: 1,
+      },
+      review: {
+        title: { ar: 'معاينة عطل تكييف', en: 'Inspect an air-conditioning fault' },
+        summary: {
+          ar: 'أبلغ العميل عن ضعف التبريد. نوع الجهاز غير معروف ويحتاج إلى معاينة.',
+          en: 'The customer reports insufficient cooling. The equipment type is unknown and needs inspection.',
+        },
+        observations: [],
+        unknowns: [{ ar: 'نوع الجهاز', en: 'Equipment type' }],
+        requiresInspection: true,
+        disclaimer: {
+          ar: 'يؤكد المهني سبب العطل عند المعاينة.',
+          en: 'A professional confirms the fault during the visit.',
+        },
+      },
+    });
+    const answered: IntakeSessionView = {
+      ...initial,
+      revision: 2,
+      answers: { asset: 'unknown' },
+      evaluation: {
+        ...initial.evaluation,
+        readiness: 'inspection',
+        canPublish: true,
+        missingRequiredIds: [],
+        unknownQuestionIds: ['asset'],
+        answeredCount: 1,
+      },
+    };
+    const reviewed: IntakeSessionView = {
+      ...answered,
+      status: 'REVIEWED',
+      reviewedRevision: 2,
+      reviewedAt: '2026-12-06T10:01:00.000Z',
+    };
+    const intakeCatalog: IntakeCatalogResponse = {
+      templates: [
+        {
+          specialty: 'ac-repair',
+          version: initial.templateVersion,
+          label: { ar: 'صيانة تكييف', en: 'AC Repair' },
+          allowedWorkTypes: ['repair'],
+        },
+      ],
+      workTypeLabels: INTAKE_TEST_CATALOG.workTypeLabels,
+    };
+    const unexpectedIntakeRequests: string[] = [];
+    await page.route('**/v1/me/request-intakes**', async (route) => {
+      const request = route.request();
+      const path = new URL(request.url()).pathname;
+      const key = `${request.method()} ${path}`;
+      if (key === `GET ${intakeRoot}/templates`) return route.fulfill({ json: intakeCatalog });
+      if (key === `GET ${intakeRoot}`) return route.fulfill({ json: { items: [] } });
+      if (key === `POST ${intakeRoot}`) {
+        expect(request.postDataJSON()).toEqual({
+          categoryId: 'category-ac-repair',
+          workType: 'repair',
+          description,
+          answers: {},
+        });
+        return route.fulfill({ status: 201, json: initial });
+      }
+      if (key === `PATCH ${intakeRoot}/${initial.id}`) {
+        expect(request.postDataJSON()).toEqual({
+          expectedRevision: 1,
+          answers: { asset: 'unknown' },
+        });
+        return route.fulfill({ json: answered });
+      }
+      if (key === `POST ${intakeRoot}/${initial.id}/review`) {
+        expect(request.postDataJSON()).toEqual({ expectedRevision: 2 });
+        return route.fulfill({ json: reviewed });
+      }
+      unexpectedIntakeRequests.push(key);
+      return route.fulfill({
+        status: 500,
+        json: { error: { code: 'UNEXPECTED_INTAKE_FIXTURE_REQUEST' } },
+      });
+    });
     await page.route('**/v1/me/addresses', (route) =>
       route.fulfill({
         json: {
@@ -234,22 +354,48 @@ test.describe('task 2 — the picker at catalogue scale', () => {
     );
     await page.route('**/v1/me/requests', (route) =>
       route.request().method() === 'POST'
-        ? route.fulfill({ status: 201, json: { id: 'request-1' } })
+        ? route.fulfill({
+            status: 201,
+            json: { id: 'request-1', description: reviewed.review.summary.ar },
+          })
         : route.fallback(),
     );
     await page.goto('/home');
     const grid = page.getByTestId('service-categories-grid');
     await expect(grid.getByRole('button')).toHaveCount(6);
     await grid.getByRole('button', { name: 'صيانة تكييف', exact: true }).click();
-    await page.getByRole('button', { name: /الخطوة التالية/ }).click();
+    await page.getByLabel('ما العمل المطلوب؟', { exact: true }).selectOption('repair');
+    await page.getByLabel('ماذا لاحظت، أو ما الذي تريد تركيبه؟', { exact: true }).fill(description);
+    const confirmed = await completeIntakeQuestions(page, 'ar');
+    expect(confirmed).toMatchObject({
+      categoryId: 'category-ac-repair',
+      status: 'REVIEWED',
+      reviewedRevision: 2,
+    });
     const submitted = page.waitForRequest(
       (r) => r.method() === 'POST' && new URL(r.url()).pathname === '/v1/me/requests',
+    );
+    const published = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'POST' &&
+        new URL(response.url()).pathname === '/v1/me/requests',
     );
     await page.getByRole('button', { name: /تأكيد الطلب/ }).click();
     expect((await submitted).postDataJSON()).toMatchObject({
       categoryId: 'category-ac-repair',
       customServiceText: null,
+      intakeId: reviewed.id,
+      intakeRevision: reviewed.revision,
+      intakeLocale: 'ar',
     });
+    expect(await (await published).json()).toMatchObject({
+      description: reviewed.review.summary.ar,
+    });
+    await expect(
+      page.getByRole('heading', { name: 'تم نشر الطلب! 🎉', exact: true }),
+    ).toBeVisible();
+    expect(unexpectedIntakeRequests).toEqual([]);
+    expect(assets.missing).toEqual([]);
   });
 
   test('offers every selectable leaf, and nothing that is not one', async ({ page }) => {

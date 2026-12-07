@@ -147,6 +147,30 @@ Existing non-failing warnings remain: Vite's large-chunk notice, deprecated
 `ts-jest` isolatedModules configuration and the Leaflet Marker test stub's ref
 warning. Global test/build policies were not weakened to conceal them.
 
+### PR integration repairs
+
+The first PR run exposed repository integration requirements beyond the focused
+intake checks. The existing Arabic cross-application specialty test now supplies
+explicit intake projections and completes review while preserving its specialty
+identity assertions. Its mobile, tablet and desktop cases passed locally (3/3).
+
+R27 now registers the database-to-contracts workspace dependency through two
+immutable dependency-only controls. Its guarded inventory also includes the
+database manifest; the comparator and performance budgets are unchanged. See
+`docs/performance/post-r18/INTAKE_WORKSPACE_CONTROLS_20261207.md` for the exact
+control ancestry and validation.
+
+The secret scanner classified five source SHA-256 values as generic API keys.
+Each value was verified against its original Git blob. The current manifest uses
+separate path and digest fields; only those exact historical occurrences are
+recorded in the existing audited historical baseline. No scanner rule or source
+path is excluded.
+
+The existing support browser gate reproduced a failure already present on develop:
+a 44 CSS-pixel toast button was reported as 43.999998 pixels. Its assertion now
+normalizes to 0.001 CSS pixels and retains the 44-pixel minimum and non-null bounds.
+This changes test measurement precision, not the user interface or target size.
+
 ### Reproducible focused commands
 
 Use the repository's pinned package manager and configured disposable services.

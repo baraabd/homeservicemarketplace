@@ -1,47 +1,214 @@
 {
-  ".env.example": "efe9e722d8dd32e69a7f5c58a79c5a46bb56bce890c169d5a95527646ef69bfe",
-  ".github/workflows/ci.yml": "46d1b8899fd6b5bd92d3690a02b47f2d0bd6ffd3d326ac894607d97070569c81",
-  "apps/api/src/config/env.schema.ts": "1f0a4ec383c6c3a9021adaf5a1acc4a7ae13cbe68fcc472e8ee13c145860335f",
-  "apps/api/src/config/request-intake-config.spec.ts": "55bcf5e38664fb0efa06286dc7264b83fae7d1c4f5106ed5702cc2cc770e1500",
-  "apps/api/src/modules/request-intake/intake-policy.spec.ts": "1f2fd0c467a468a73c7d552f47612bb7e8879481d3e0572657b790f076082f5d",
-  "apps/api/src/modules/request-intake/intake-policy.ts": "7193818d8b32be991d2accd7e8df4d950aede45dbab8b707efb67244c7f5b31e",
-  "apps/api/src/modules/request-intake/intake-templates.ts": "883f685d336dd149812340f66425864c187536816816776abbc786d4092b49ed",
-  "apps/api/src/modules/request-intake/request-intake-ai.service.spec.ts": "7bd3974b111b8ea0ced27392496c646c9e0bd9fc552a2b8994dc57c50f96c5bd",
-  "apps/api/src/modules/request-intake/request-intake-ai.service.ts": "88693136bbd4417a1c3b0c0efba315ed04430aba13d2e8bdb535b6d7f0076942",
-  "apps/api/src/modules/request-intake/request-intake.controller.ts": "42981925bb56077a51a9649065118c35dd0f42d246a15ca100d16fb9192bcd6f",
-  "apps/api/src/modules/request-intake/request-intake.dto.ts": "6e85a1998c71db628405a5480975a8c18044644a2a12bf3a57be1f8caa0cdc96",
-  "apps/api/src/modules/request-intake/request-intake.module.ts": "929e1d14353367a4476cc73a0c3767a014770a65b943f0efdfcadb95417103f2",
-  "apps/api/src/modules/request-intake/request-intake.service.ts": "62be617151bf2d824601f01dbb8c127b73f9e41f7c423c2d8f4aa1b1436b2c65",
-  "apps/api/src/modules/requests/dto/create-service-request.dto.ts": "f9951d4d4900b231778ccd4e71b1487abcc3e408f1491f5cc07aecafc6d871ea",
-  "apps/api/src/modules/requests/requests.module.ts": "92ffaef1bbb00f4591a6d21f6974141d39857e45dd3b5e87ef6d5d8bc4a23753",
-  "apps/api/src/modules/requests/requests.service.ts": "4a81811aa816b60323d174edd1dd191e469cf04b225dd469b87bf847ec3293e8",
-  "apps/api/test/integration/request-intake.integration.spec.ts": "500315c068df1e53aead358f9f21ccad1f0605d625da203ed248b6c79c9f8b69",
-  "apps/web/e2e/marketplace-session-identity.cases.ts": "efffc41a7e8b8c4d291fcdd3ea7ea405302f4fa505e7a1d1f347d923434ef285",
-  "apps/web/e2e/r06-request-media.real-api.spec.ts": "c39ec162e3cf6d5691987f32f8635908737bcf1b500e0936a477a2b71018f9fa",
-  "apps/web/e2e/request-intake-helpers.ts": "c3d9b412b5d6458e0359f4055b3acc64c8401b126a734fd4731639434a4d6c3c",
-  "apps/web/e2e/request-intake.real-api.spec.ts": "6d101352d95776453c94fdbda7492d53f138f08ec4889327f2cc80e1d9374bba",
-  "apps/web/e2e/startup-performance.real-api.spec.ts": "d8ea7afa49f3cf2654c75d7265cd11502d3a27d9d82063ec489daa25842c78a5",
-  "apps/web/playwright.config.ts": "e668face1e1ce53b4cc2ef15c4818b4dc4973b9a5c46a8b1acb580465288a12b",
-  "apps/web/src/app/components/wizard/JobWizardModal.test.tsx": "d3c02d4d0621ce9d77b250d252703f5e667ec813cd6078ea416db156b6f5f621",
-  "apps/web/src/app/components/wizard/JobWizardModal.tsx": "0a2cc02c3c3bfe0137c968cadab7ab6f435ab2c0d40a802308e75793bb5e3b87",
-  "apps/web/src/app/features/request-intake/IntakeQuestionField.tsx": "f663cc7d5fb815d9475793047f2354a4804861c6fd6cc2ebf3846e01aa95289b",
-  "apps/web/src/app/features/request-intake/IntakeReviewCard.tsx": "a014cb31f7ff3a20b1ffd144d8a430056804ca51de3785c5bea77e26dcde6ba7",
-  "apps/web/src/app/features/request-intake/RequestIntakePanel.test.tsx": "e0a78637225270dd3d7f7f1b1e5f5e5a72c31da0f8d0f1d96f28e66dabfb6aa3",
-  "apps/web/src/app/features/request-intake/RequestIntakePanel.tsx": "0bb85c9e81d6a7445a4c16eac9f8260365c88d4f59a273899b9d16e1a78dac44",
-  "apps/web/src/app/features/request-intake/copy.ts": "a2111e887fabbf498c7e9b2592439877535ffcc20b4abdc7568bd00b57f2658f",
-  "apps/web/src/app/features/request-intake/testFixtures.ts": "bcc043370cfec022c8bb1f7d3455b79ae039df7bb8c4cc80c81db1d3280a6d83",
-  "apps/web/src/app/features/request-intake/useRequestDialogFocus.ts": "3f182d245862db69ff851b598705ccda119bc7281997b0fc27006057c6a94391",
-  "apps/web/src/app/features/request-intake/useRequestIntake.ts": "10510e76c7a6d7c698b2fc7fabca62b7a9de56f353b4ab2a11e1d4ec5aa1cc53",
-  "apps/web/src/app/i18n/translations.ts": "e09190b6f14322e40b3613cd37309481ca938c88ffa1ba47580be2a59b220d1d",
-  "apps/web/src/lib/seeker/query-keys.ts": "bf1fcd26f956fce6c5e1c167f869efc71c0f262c4ec40e184678ac895956cdbb",
-  "apps/web/src/lib/seeker/request-intake-api.ts": "ebdbe1d667362486448f1bcb20a39794c91dab45944105247d147a0d74a6bbe6",
-  "packages/contracts/src/index.ts": "5eaa380f9a75de47e7962d13e6a11ac1a99b445d1ff1b84a8707ff1205f92916",
-  "packages/contracts/src/request-intake.ts": "e1db543a64da61b99325b2dc8126d1ad1ce34dfbbce82894c3e9f34544600fe4",
-  "packages/contracts/src/seeker/requests/request/create-service-request.request.ts": "cbd4af62b139f7b3fa3be52d1d96bec8c4658bd0aaf3fe21a89374f73a908463",
-  "packages/contracts/src/service-catalog.ts": "0cbd13e510682029e1409fe63a51080403db020cab002caadd1d3d0e19bd2763",
-  "packages/database/package.json": "08f2855f1a019dfdd54e1f2a88fb8c0308c8ff68967d07e9124e392285281e69",
-  "packages/database/prisma/migrations/20261206194000_adaptive_request_intake/migration.sql": "49f3a45c53cffb3dbb2fe9b62453eb8285acfc30926988d298dbbfe985802e88",
-  "packages/database/prisma/schema.prisma": "8c45c0925bc4c6352864c34ce69d70529c70950bf8891b17062bb94162a1212e",
-  "packages/database/src/service-catalog-data.ts": "4dfffaaff424b50697afa263d4d0d85094f8eb2f47f12ee949e649711cb65ae2",
-  "pnpm-lock.yaml": "b3ee33379cac387704fe14f1f66f784ea9c76b51420d2e59774990dd03d0f7ef"
+  "schemaVersion": 1,
+  "algorithm": "sha256",
+  "files": [
+    {
+      "path": ".env.example",
+      "sha256": "efe9e722d8dd32e69a7f5c58a79c5a46bb56bce890c169d5a95527646ef69bfe"
+    },
+    {
+      "path": ".github/scripts/r27-dependency-controls.mjs",
+      "sha256": "085d663e4f09968c1a18331449f511b98a05b927c1be3df5ee183718674bd8ae"
+    },
+    {
+      "path": ".github/scripts/r27-dependency-controls.test.mjs",
+      "sha256": "5add672bf2e037c902a9dfd145ac15f7fbd775491b72fe0ac57a682bb9e0a8b9"
+    },
+    {
+      "path": ".github/workflows/ci.yml",
+      "sha256": "46d1b8899fd6b5bd92d3690a02b47f2d0bd6ffd3d326ac894607d97070569c81"
+    },
+    {
+      "path": ".github/workflows/r27-performance.yml",
+      "sha256": "6369cbeeb5a01cb8748db18d6b434739338e54afab9259edf27fb65e6b4866e1"
+    },
+    {
+      "path": ".gitleaksignore",
+      "sha256": "9dcddddc4c343d12b470d4a3e26ba53bbf7999e2237d1bf616ac5b6692940fd7"
+    },
+    {
+      "path": "apps/api/src/config/env.schema.ts",
+      "sha256": "1f0a4ec383c6c3a9021adaf5a1acc4a7ae13cbe68fcc472e8ee13c145860335f"
+    },
+    {
+      "path": "apps/api/src/config/request-intake-config.spec.ts",
+      "sha256": "55bcf5e38664fb0efa06286dc7264b83fae7d1c4f5106ed5702cc2cc770e1500"
+    },
+    {
+      "path": "apps/api/src/modules/request-intake/intake-policy.spec.ts",
+      "sha256": "1f2fd0c467a468a73c7d552f47612bb7e8879481d3e0572657b790f076082f5d"
+    },
+    {
+      "path": "apps/api/src/modules/request-intake/intake-policy.ts",
+      "sha256": "7193818d8b32be991d2accd7e8df4d950aede45dbab8b707efb67244c7f5b31e"
+    },
+    {
+      "path": "apps/api/src/modules/request-intake/intake-templates.ts",
+      "sha256": "883f685d336dd149812340f66425864c187536816816776abbc786d4092b49ed"
+    },
+    {
+      "path": "apps/api/src/modules/request-intake/request-intake-ai.service.spec.ts",
+      "sha256": "7bd3974b111b8ea0ced27392496c646c9e0bd9fc552a2b8994dc57c50f96c5bd"
+    },
+    {
+      "path": "apps/api/src/modules/request-intake/request-intake-ai.service.ts",
+      "sha256": "88693136bbd4417a1c3b0c0efba315ed04430aba13d2e8bdb535b6d7f0076942"
+    },
+    {
+      "path": "apps/api/src/modules/request-intake/request-intake.controller.ts",
+      "sha256": "42981925bb56077a51a9649065118c35dd0f42d246a15ca100d16fb9192bcd6f"
+    },
+    {
+      "path": "apps/api/src/modules/request-intake/request-intake.dto.ts",
+      "sha256": "6e85a1998c71db628405a5480975a8c18044644a2a12bf3a57be1f8caa0cdc96"
+    },
+    {
+      "path": "apps/api/src/modules/request-intake/request-intake.module.ts",
+      "sha256": "929e1d14353367a4476cc73a0c3767a014770a65b943f0efdfcadb95417103f2"
+    },
+    {
+      "path": "apps/api/src/modules/request-intake/request-intake.service.ts",
+      "sha256": "62be617151bf2d824601f01dbb8c127b73f9e41f7c423c2d8f4aa1b1436b2c65"
+    },
+    {
+      "path": "apps/api/src/modules/requests/dto/create-service-request.dto.ts",
+      "sha256": "f9951d4d4900b231778ccd4e71b1487abcc3e408f1491f5cc07aecafc6d871ea"
+    },
+    {
+      "path": "apps/api/src/modules/requests/requests.module.ts",
+      "sha256": "92ffaef1bbb00f4591a6d21f6974141d39857e45dd3b5e87ef6d5d8bc4a23753"
+    },
+    {
+      "path": "apps/api/src/modules/requests/requests.service.ts",
+      "sha256": "4a81811aa816b60323d174edd1dd191e469cf04b225dd469b87bf847ec3293e8"
+    },
+    {
+      "path": "apps/api/test/integration/request-intake.integration.spec.ts",
+      "sha256": "500315c068df1e53aead358f9f21ccad1f0605d625da203ed248b6c79c9f8b69"
+    },
+    {
+      "path": "apps/web/e2e/k06-support-operations.real-api.spec.ts",
+      "sha256": "c67fb8600caa00ba0e81f5b1e4b44413ca5a8038ce6b45265c35158c7856b16d"
+    },
+    {
+      "path": "apps/web/e2e/marketplace-session-identity.cases.ts",
+      "sha256": "efffc41a7e8b8c4d291fcdd3ea7ea405302f4fa505e7a1d1f347d923434ef285"
+    },
+    {
+      "path": "apps/web/e2e/provider-onboarding-v2-services.spec.ts",
+      "sha256": "206243b52b269d995bc0d4cb141481d89c7178d04cfaaa5c94367567fab8f6cf"
+    },
+    {
+      "path": "apps/web/e2e/r06-request-media.real-api.spec.ts",
+      "sha256": "c39ec162e3cf6d5691987f32f8635908737bcf1b500e0936a477a2b71018f9fa"
+    },
+    {
+      "path": "apps/web/e2e/request-intake-helpers.ts",
+      "sha256": "d9e19055b5934421cf3f51ece9dedd9029310761c9dd28a5be3ff1da653689af"
+    },
+    {
+      "path": "apps/web/e2e/request-intake.real-api.spec.ts",
+      "sha256": "6d101352d95776453c94fdbda7492d53f138f08ec4889327f2cc80e1d9374bba"
+    },
+    {
+      "path": "apps/web/e2e/startup-performance.real-api.spec.ts",
+      "sha256": "d8ea7afa49f3cf2654c75d7265cd11502d3a27d9d82063ec489daa25842c78a5"
+    },
+    {
+      "path": "apps/web/playwright.config.ts",
+      "sha256": "e668face1e1ce53b4cc2ef15c4818b4dc4973b9a5c46a8b1acb580465288a12b"
+    },
+    {
+      "path": "apps/web/src/app/components/wizard/JobWizardModal.test.tsx",
+      "sha256": "d3c02d4d0621ce9d77b250d252703f5e667ec813cd6078ea416db156b6f5f621"
+    },
+    {
+      "path": "apps/web/src/app/components/wizard/JobWizardModal.tsx",
+      "sha256": "0a2cc02c3c3bfe0137c968cadab7ab6f435ab2c0d40a802308e75793bb5e3b87"
+    },
+    {
+      "path": "apps/web/src/app/features/request-intake/IntakeQuestionField.tsx",
+      "sha256": "f663cc7d5fb815d9475793047f2354a4804861c6fd6cc2ebf3846e01aa95289b"
+    },
+    {
+      "path": "apps/web/src/app/features/request-intake/IntakeReviewCard.tsx",
+      "sha256": "a014cb31f7ff3a20b1ffd144d8a430056804ca51de3785c5bea77e26dcde6ba7"
+    },
+    {
+      "path": "apps/web/src/app/features/request-intake/RequestIntakePanel.test.tsx",
+      "sha256": "e0a78637225270dd3d7f7f1b1e5f5e5a72c31da0f8d0f1d96f28e66dabfb6aa3"
+    },
+    {
+      "path": "apps/web/src/app/features/request-intake/RequestIntakePanel.tsx",
+      "sha256": "0bb85c9e81d6a7445a4c16eac9f8260365c88d4f59a273899b9d16e1a78dac44"
+    },
+    {
+      "path": "apps/web/src/app/features/request-intake/copy.ts",
+      "sha256": "a2111e887fabbf498c7e9b2592439877535ffcc20b4abdc7568bd00b57f2658f"
+    },
+    {
+      "path": "apps/web/src/app/features/request-intake/testFixtures.ts",
+      "sha256": "bcc043370cfec022c8bb1f7d3455b79ae039df7bb8c4cc80c81db1d3280a6d83"
+    },
+    {
+      "path": "apps/web/src/app/features/request-intake/useRequestDialogFocus.ts",
+      "sha256": "3f182d245862db69ff851b598705ccda119bc7281997b0fc27006057c6a94391"
+    },
+    {
+      "path": "apps/web/src/app/features/request-intake/useRequestIntake.ts",
+      "sha256": "10510e76c7a6d7c698b2fc7fabca62b7a9de56f353b4ab2a11e1d4ec5aa1cc53"
+    },
+    {
+      "path": "apps/web/src/app/i18n/translations.ts",
+      "sha256": "e09190b6f14322e40b3613cd37309481ca938c88ffa1ba47580be2a59b220d1d"
+    },
+    {
+      "path": "apps/web/src/lib/seeker/query-keys.ts",
+      "sha256": "bf1fcd26f956fce6c5e1c167f869efc71c0f262c4ec40e184678ac895956cdbb"
+    },
+    {
+      "path": "apps/web/src/lib/seeker/request-intake-api.ts",
+      "sha256": "ebdbe1d667362486448f1bcb20a39794c91dab45944105247d147a0d74a6bbe6"
+    },
+    {
+      "path": "docs/performance/post-r18/r27-dependency-controls.json",
+      "sha256": "04923bc3f867334de42bf6ad91cd272c06531a7be732858ba263547a953f42db"
+    },
+    {
+      "path": "packages/contracts/src/index.ts",
+      "sha256": "5eaa380f9a75de47e7962d13e6a11ac1a99b445d1ff1b84a8707ff1205f92916"
+    },
+    {
+      "path": "packages/contracts/src/request-intake.ts",
+      "sha256": "e1db543a64da61b99325b2dc8126d1ad1ce34dfbbce82894c3e9f34544600fe4"
+    },
+    {
+      "path": "packages/contracts/src/seeker/requests/request/create-service-request.request.ts",
+      "sha256": "cbd4af62b139f7b3fa3be52d1d96bec8c4658bd0aaf3fe21a89374f73a908463"
+    },
+    {
+      "path": "packages/contracts/src/service-catalog.ts",
+      "sha256": "0cbd13e510682029e1409fe63a51080403db020cab002caadd1d3d0e19bd2763"
+    },
+    {
+      "path": "packages/database/package.json",
+      "sha256": "08f2855f1a019dfdd54e1f2a88fb8c0308c8ff68967d07e9124e392285281e69"
+    },
+    {
+      "path": "packages/database/prisma/migrations/20261206194000_adaptive_request_intake/migration.sql",
+      "sha256": "49f3a45c53cffb3dbb2fe9b62453eb8285acfc30926988d298dbbfe985802e88"
+    },
+    {
+      "path": "packages/database/prisma/schema.prisma",
+      "sha256": "8c45c0925bc4c6352864c34ce69d70529c70950bf8891b17062bb94162a1212e"
+    },
+    {
+      "path": "packages/database/src/service-catalog-data.ts",
+      "sha256": "4dfffaaff424b50697afa263d4d0d85094f8eb2f47f12ee949e649711cb65ae2"
+    },
+    {
+      "path": "pnpm-lock.yaml",
+      "sha256": "b3ee33379cac387704fe14f1f66f784ea9c76b51420d2e59774990dd03d0f7ef"
+    }
+  ]
 }
