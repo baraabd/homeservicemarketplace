@@ -103,6 +103,14 @@
       "sha256": "c39ec162e3cf6d5691987f32f8635908737bcf1b500e0936a477a2b71018f9fa"
     },
     {
+      "path": "apps/web/e2e/r07-request-provider-lifecycle.real-api.spec.ts",
+      "sha256": "5675e64bffd3deaa151aa4caaca278422fe8c7071b5d44a0d95668e646b38d0b"
+    },
+    {
+      "path": "apps/web/e2e/r18-functional-completion.real-api.spec.ts",
+      "sha256": "b889f59ea719beb1b0cab88e12e3604cd0b4ddc91db26e2ebb668cb660bd0e24"
+    },
+    {
       "path": "apps/web/e2e/request-intake-helpers.ts",
       "sha256": "d9e19055b5934421cf3f51ece9dedd9029310761c9dd28a5be3ff1da653689af"
     },
@@ -119,12 +127,32 @@
       "sha256": "e668face1e1ce53b4cc2ef15c4818b4dc4973b9a5c46a8b1acb580465288a12b"
     },
     {
+      "path": "apps/web/src/app/components/ds/LocationMap.tsx",
+      "sha256": "237c503661d1437440b621efa6fbb6e05249b8a6dd2aab5ad4c6680030a5fb97"
+    },
+    {
+      "path": "apps/web/src/app/components/provider/ProviderApp.routing.test.tsx",
+      "sha256": "1b8fc5155ad5ce94f81c28882707b78ead0c9d463bc4b87debe1795310248ae4"
+    },
+    {
+      "path": "apps/web/src/app/components/provider/ProviderApp.test.tsx",
+      "sha256": "3b4990b925750924f39c13165e560cf978d556e1e3f1f35f4e9d54c93116d0e7"
+    },
+    {
+      "path": "apps/web/src/app/components/provider/screens/LiveJobsScreen.tsx",
+      "sha256": "2124ff9613464170e7202c02aedc27f3d2e4bb24d8cbf86ce9d58c93d6d5a91d"
+    },
+    {
       "path": "apps/web/src/app/components/wizard/JobWizardModal.test.tsx",
-      "sha256": "d3c02d4d0621ce9d77b250d252703f5e667ec813cd6078ea416db156b6f5f621"
+      "sha256": "9350a4f56f9aa297cd9835c81803b3f0ed2490304fbaf1d82c013941c64b831b"
     },
     {
       "path": "apps/web/src/app/components/wizard/JobWizardModal.tsx",
-      "sha256": "0a2cc02c3c3bfe0137c968cadab7ab6f435ab2c0d40a802308e75793bb5e3b87"
+      "sha256": "e648091777423a35a38ad5d320047b9ee2764c20224fb6f9d682dab8b4980f51"
+    },
+    {
+      "path": "apps/web/src/app/features/provider-onboarding-v2/components/ServiceAreaMap.tsx",
+      "sha256": "c4d04ce46a2a2a4d7926dc6500832017e0656197882586c5b5be3a200fca6611"
     },
     {
       "path": "apps/web/src/app/features/request-intake/IntakeQuestionField.tsx",
@@ -171,6 +199,10 @@
       "sha256": "ebdbe1d667362486448f1bcb20a39794c91dab45944105247d147a0d74a6bbe6"
     },
     {
+      "path": "apps/web/vite.config.ts",
+      "sha256": "566eeddb1c0cd32163245df4e69de3dcda95a83fc79f14aabb19673faee7c6a1"
+    },
+    {
       "path": "docs/performance/post-r18/r27-dependency-controls.json",
       "sha256": "04923bc3f867334de42bf6ad91cd272c06531a7be732858ba263547a953f42db"
     },
@@ -180,7 +212,7 @@
     },
     {
       "path": "packages/contracts/src/request-intake.ts",
-      "sha256": "e1db543a64da61b99325b2dc8126d1ad1ce34dfbbce82894c3e9f34544600fe4"
+      "sha256": "8e2f20b1562faf274c6ed8219ff587e42acb4c1cffc9347de3176cdd523e30c2"
     },
     {
       "path": "packages/contracts/src/seeker/requests/request/create-service-request.request.ts",

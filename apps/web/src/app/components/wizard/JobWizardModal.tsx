@@ -27,7 +27,7 @@ import { toast } from 'sonner';
 import { combineLocalDateTimeToIso, todayLocalDateString } from '../../../lib/schedule-time';
 // Leaflet is consumed only for the divIcon factory below — the
 // MapContainer / Marker / TileLayer are mounted inside LocationMap.
-import L from 'leaflet';
+import { divIcon } from 'leaflet';
 import { Button } from '../ds/Button';
 import { LocationMap } from '../ds/LocationMap';
 import { iconForCategorySlug } from '../../../lib/provider/available-jobs-adapter';
@@ -590,7 +590,7 @@ export function JobWizardModal({
   }, [service]);
   const categoryIcon = useMemo(
     () =>
-      L.divIcon({
+      divIcon({
         className: 'job-wizard-pin',
         html: `
           <div class="relative w-10 h-10 rounded-2xl flex items-center justify-center shadow-xl border-2 border-white" style="background:#f59e0b;">

@@ -171,6 +171,52 @@ a 44 CSS-pixel toast button was reported as 43.999998 pixels. Its assertion now
 normalizes to 0.001 CSS pixels and retains the 44-pixel minimum and non-null bounds.
 This changes test measurement precision, not the user interface or target size.
 
+### Bundle acceptance and map regression checks
+
+Hosted R27 measurements on `d33af306e71685ce2584d6fb506aff512fd38c42`
+passed the three measurement lanes and comparison, then identified two bundle
+ceiling failures. The follow-up changes use the same installed Leaflet 1.9.4 ESM
+distribution with named imports, retain the original marker PNGs as separate
+assets, and mark the pure specialty-array derivation so unused catalog work can
+be removed from unrelated browser entry points.
+
+| Brotli JavaScript measurement      |        Before | Optimized local build | Existing ceiling |
+| ---------------------------------- | ------------: | --------------------: | ---------------: |
+| Auth increment                     |  20,534 bytes |          20,293 bytes |     20,480 bytes |
+| Job wizard increment               |  72,636 bytes |          66,390 bytes |     66,560 bytes |
+| Shell                              | 189,005 bytes |         189,280 bytes |    189,440 bytes |
+| Complete shell plus wizard closure | 261,641 bytes |         255,670 bytes |  Full accounting |
+
+The measurement uses the hosted build flags, compression settings and lockfile.
+Wizard CSS remains 5,723 Brotli bytes, and the wizard root still has no dynamic
+imports. Its complete intake implementation remains counted. Budget and
+measurement rules are unchanged; final hosted R27 must confirm the new head.
+
+All 122 focused component cases passed after the change. Six production-preview
+browser cases exercised intake/review/map/publication, saved-address markers at
+device-pixel ratios 1 and 2, provider maps in both languages, and service-area
+touch/keyboard/zoom interactions. The custom wizard requested no default-marker
+PNGs; default address markers loaded their regular/retina/shadow assets and saved
+changed coordinates. All emitted PNG bytes match the installed originals. These
+checks use deterministic API and tile fixtures and are separate from real-service
+publication acceptance. Application/E2E TypeScript, production build and scoped
+formatting/lint passed, with one pre-existing LiveJobs effect warning.
+
+The R07 and R18 real-service publication paths now complete and review the intake
+before continuing their existing cross-role lifecycle checks. All nine cases
+passed in 41.469 seconds with no retries, failures, skips or flaky outcomes. They
+assert the published intake revision and the persisted approved description,
+then retain provider eligibility, bidding, booking, messaging, completion,
+review, fresh-login persistence and foreign-resource isolation checks.
+
+This follow-up used the optimized production SPA with the compiled API, all 86
+migrations, Redis, Mailpit and enabled outbox/mail workers. Application API
+responses were not intercepted. An initial local attempt stopped at a blocked
+external font; the successful rerun used the existing pinned font/icon assets
+and UTC for both Node and PostgreSQL. The existing direct-HTTP legacy fixture
+remains covered. See `evidence/lifecycle-acceptance.json` and
+`evidence/bundle-acceptance.json`; current-head hosted checks remain authoritative.
+
 ### Reproducible focused commands
 
 Use the repository's pinned package manager and configured disposable services.

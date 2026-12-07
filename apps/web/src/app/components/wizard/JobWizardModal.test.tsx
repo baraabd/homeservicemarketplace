@@ -61,12 +61,10 @@ vi.mock('react-leaflet', () => ({
 vi.mock('leaflet', () => {
   const IconDefaultPrototype: { _getIconUrl?: unknown } = {};
   return {
-    default: {
-      divIcon: vi.fn((opts: unknown) => opts ?? {}),
-      latLngBounds: vi.fn(() => ({})),
-      Icon: {
-        Default: { prototype: IconDefaultPrototype, mergeOptions: vi.fn() },
-      },
+    divIcon: vi.fn((opts: unknown) => opts ?? {}),
+    latLngBounds: vi.fn(() => ({})),
+    Icon: {
+      Default: { prototype: IconDefaultPrototype, mergeOptions: vi.fn() },
     },
   };
 });

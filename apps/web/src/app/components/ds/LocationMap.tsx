@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react';
-import L from 'leaflet';
+import { Icon, type DivIcon, type Marker as LeafletMarker } from 'leaflet';
 import { MapContainer, Marker, TileLayer, useMap } from 'react-leaflet';
 import { MapPin } from 'lucide-react';
 
@@ -16,16 +16,19 @@ import 'leaflet/dist/leaflet.css';
 // the web root. The standard fix is to import the three images through Vite's
 // asset pipeline, then merge them into the Default-Icon options. Done once at
 // module scope so the cost is paid only on first import.
-import iconRetinaUrl from 'leaflet/dist/images/marker-icon-2x.png';
-import iconUrl from 'leaflet/dist/images/marker-icon.png';
-import shadowUrl from 'leaflet/dist/images/marker-shadow.png';
+// Keep these as image assets instead of embedding their bytes in JavaScript.
+// Custom divIcon maps (including the request wizard) never request them; the
+// default-marker address editor fetches the same PNGs when it displays a pin.
+import iconRetinaUrl from 'leaflet/dist/images/marker-icon-2x.png?no-inline';
+import iconUrl from 'leaflet/dist/images/marker-icon.png?no-inline';
+import shadowUrl from 'leaflet/dist/images/marker-shadow.png?no-inline';
 
 // `_getIconUrl` is the internal hook Leaflet uses to compute the URL — once
 // removed, `mergeOptions` becomes the source of truth and our Vite-resolved
 // URLs win. Cast through `unknown` because Leaflet's typings don't expose the
 // private method, but it's part of the de-facto Leaflet+Vite recipe.
-delete (L.Icon.Default.prototype as unknown as { _getIconUrl?: unknown })._getIconUrl;
-L.Icon.Default.mergeOptions({ iconRetinaUrl, iconUrl, shadowUrl });
+delete (Icon.Default.prototype as unknown as { _getIconUrl?: unknown })._getIconUrl;
+Icon.Default.mergeOptions({ iconRetinaUrl, iconUrl, shadowUrl });
 
 // Phase 4 Feature 4 (revised) — interactive map with a draggable marker.
 //
@@ -91,7 +94,7 @@ export interface LocationMapProps {
    * to render category-specific pins (e.g. an emoji that matches the
    * requested service slug).
    */
-  icon?: L.Icon | L.DivIcon;
+  icon?: Icon | DivIcon;
   /** Map height override (px). Defaults to 200. */
   height?: number;
 }
@@ -173,7 +176,7 @@ export function LocationMap({
   );
   const center = captured ?? centerFallback ?? null;
 
-  const markerRef = useRef<L.Marker | null>(null);
+  const markerRef = useRef<LeafletMarker | null>(null);
 
   // Leaflet's drag-end event fires on the Marker itself; the new position is
   // read off the marker via getLatLng() rather than off the event payload so

@@ -3,9 +3,10 @@ import { SERVICE_SPECIALTIES } from './service-catalog';
 /** Versioned, bilingual contracts for the server-owned service request intake. */
 export const INTAKE_TEMPLATE_VERSION = '2026-12-06.1' as const;
 export type IntakeSpecialty = (typeof SERVICE_SPECIALTIES)[number]['slug'];
-export const INTAKE_SPECIALTIES: readonly IntakeSpecialty[] = SERVICE_SPECIALTIES.map(
-  (specialty) => specialty.slug,
-);
+// Derivation has no side effects; browser consumers of other barrel exports
+// must not load this catalog just to execute an unused map operation.
+export const INTAKE_SPECIALTIES: readonly IntakeSpecialty[] =
+  /* @__PURE__ */ SERVICE_SPECIALTIES.map((specialty) => specialty.slug);
 export const INTAKE_WORK_TYPES = [
   'repair',
   'install',

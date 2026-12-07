@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import L from 'leaflet';
+import { divIcon, DomEvent, type LatLngTuple, type Marker as LeafletMarker } from 'leaflet';
 import { Circle, MapContainer, Marker, TileLayer, useMap, useMapEvents } from 'react-leaflet';
 import { Minus, Plus, Crosshair } from 'lucide-react';
 import 'leaflet/dist/leaflet.css';
@@ -41,8 +41,8 @@ interface Props {
 }
 
 // The world centre is only a viewport, never a suggested or persisted home.
-const WORLD: L.LatLngTuple = [20, 0];
-const pin = L.divIcon({
+const WORLD: LatLngTuple = [20, 0];
+const pin = divIcon({
   className: 'pv-service-area-pin',
   html: '<svg viewBox="0 0 32 40" aria-hidden="true"><path d="M16 39C13 33 1 22 1 16a15 15 0 1 1 30 0c0 6-12 17-15 23Z" fill="currentColor" stroke="white" stroke-width="2"/><circle cx="16" cy="16" r="5" fill="white"/></svg>',
   iconSize: [44, 48],
@@ -133,7 +133,7 @@ function MapInteraction({ point, radiusKm, editable, lang, bounds, onSelect }: P
             eventHandlers={{
               dragend: (event) => {
                 if (!editable) return;
-                const marker = event.target as L.Marker;
+                const marker = event.target as LeafletMarker;
                 const next = marker.getLatLng().wrap();
                 // A refused drop goes back to the point that is still stored.
                 if (!onSelect({ lat: next.lat, lng: next.lng })) {
@@ -147,7 +147,7 @@ function MapInteraction({ point, radiusKm, editable, lang, bounds, onSelect }: P
       <div
         className="pv-service-area-controls"
         ref={(node) => {
-          if (node) L.DomEvent.disableClickPropagation(node);
+          if (node) DomEvent.disableClickPropagation(node);
         }}
       >
         <ProviderButton tone="secondary" aria-label={copy.zoomIn} onClick={() => map.zoomIn()}>
@@ -161,7 +161,7 @@ function MapInteraction({ point, radiusKm, editable, lang, bounds, onSelect }: P
         <div
           className="pv-service-area-centre"
           ref={(node) => {
-            if (node) L.DomEvent.disableClickPropagation(node);
+            if (node) DomEvent.disableClickPropagation(node);
           }}
         >
           <ProviderButton
