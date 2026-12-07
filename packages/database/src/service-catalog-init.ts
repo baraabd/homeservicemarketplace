@@ -9,6 +9,16 @@ const proposal = [
 ];
 
 const actorSystem = 'operator-cli:service-catalog-init';
+// Only known defaults may be broadened automatically. Administrator wording,
+// archived rows and custom aliases remain explicit operator conflicts.
+const legacyLabels: Record<string, { labelEn: string; labelAr: string }> = {
+  plumbing: { labelEn: 'Plumbing', labelAr: 'سباكة' },
+  electrical: { labelEn: 'Electrical', labelAr: 'كهرباء' },
+  'ac-repair': { labelEn: 'AC Repair', labelAr: 'صيانة تكييف' },
+  cleaning: { labelEn: 'Cleaning', labelAr: 'تنظيف' },
+  carpentry: { labelEn: 'Carpentry', labelAr: 'نجارة' },
+  painting: { labelEn: 'Painting', labelAr: 'دهانات' },
+};
 
 async function initServiceCatalog(
   db: PrismaClient,
@@ -40,10 +50,17 @@ async function initServiceCatalog(
       const plan = proposal.map((spec) => {
         const { slug, parentSlug, labelAr, labelEn, isLeaf } = spec;
         const row = bySlug.get(slug);
+        const legacy = legacyLabels[slug];
+        const updateLegacyLabels =
+          !!row &&
+          !!legacy &&
+          row.labelEn === legacy.labelEn &&
+          row.labelAr === legacy.labelAr &&
+          (row.labelEn !== labelEn || row.labelAr !== labelAr);
         const describe = (
-          action: 'create' | 'keep' | 'adopt-flat' | 'conflict',
+          action: 'create' | 'keep' | 'adopt-flat' | 'update-labels' | 'conflict',
           reason?: string,
-        ) => ({ ...spec, isActive: true, action, reason });
+        ) => ({ ...spec, isActive: true, action, reason, updateLegacyLabels });
 
         const alias = rows.find(
           (r) =>
@@ -58,8 +75,7 @@ async function initServiceCatalog(
           row.deletedAt ||
           !row.isActive ||
           row.isLeaf !== isLeaf ||
-          row.labelEn !== labelEn ||
-          row.labelAr !== labelAr
+          (!updateLegacyLabels && (row.labelEn !== labelEn || row.labelAr !== labelAr))
         ) {
           return describe('conflict', 'Existing status, kind or bilingual labels differ');
         }
@@ -68,7 +84,7 @@ async function initServiceCatalog(
         }
         const expectedParentId = parentSlug === null ? null : bySlug.get(parentSlug)?.id;
         if (row.parentId === expectedParentId) {
-          return describe('keep');
+          return describe(updateLegacyLabels ? 'update-labels' : 'keep');
         }
         if (parentSlug && row.parentId === null) {
           return adoptFlat
@@ -82,28 +98,55 @@ async function initServiceCatalog(
       if (apply && !blocked) {
         const ids = new Map(rows.map((row) => [row.slug, row.id]));
         for (const item of plan) {
-          const { action, parentSlug, slug, labelEn, labelAr, icon, sortOrder, isLeaf, isActive } =
-            item;
+          const {
+            action,
+            parentSlug,
+            slug,
+            labelEn,
+            labelAr,
+            icon,
+            sortOrder,
+            isLeaf,
+            isActive,
+            updateLegacyLabels,
+          } = item;
           if (action === 'keep') continue;
           const parentId = parentSlug === null ? null : ids.get(parentSlug);
           if (parentId === undefined) throw new Error(`Missing group: ${parentSlug}`);
           const adopted = action === 'adopt-flat';
-          const row = adopted
-            ? await tx.serviceCategory.update({ where: { slug }, data: { parentId } })
+          const updated = adopted || action === 'update-labels';
+          const before = bySlug.get(slug);
+          const row = updated
+            ? await tx.serviceCategory.update({
+                where: { slug },
+                data: {
+                  ...(adopted ? { parentId } : {}),
+                  ...(updateLegacyLabels ? { labelEn, labelAr } : {}),
+                },
+              })
             : await tx.serviceCategory.create({
                 data: { slug, labelEn, labelAr, icon, sortOrder, isLeaf, isActive, parentId },
               });
           ids.set(row.slug, row.id);
           await tx.auditEvent.create({
             data: {
-              type: adopted ? 'ADMIN_CATEGORY_UPDATED' : 'ADMIN_CATEGORY_CREATED',
+              type: updated ? 'ADMIN_CATEGORY_UPDATED' : 'ADMIN_CATEGORY_CREATED',
               metadata: {
                 actorSystem,
                 categoryId: row.id,
                 slug: row.slug,
                 parentId,
                 isLeaf: row.isLeaf,
-                ...(adopted ? { before: { parentId: null }, after: { parentId } } : {}),
+                ...(updated
+                  ? {
+                      before: {
+                        parentId: before?.parentId,
+                        labelEn: before?.labelEn,
+                        labelAr: before?.labelAr,
+                      },
+                      after: { parentId: row.parentId, labelEn: row.labelEn, labelAr: row.labelAr },
+                    }
+                  : {}),
               },
             },
           });

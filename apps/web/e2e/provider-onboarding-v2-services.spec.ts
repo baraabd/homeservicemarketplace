@@ -223,7 +223,7 @@ test.describe('task 2 — the picker at catalogue scale', () => {
     const assets = await serveVendoredAssets(page);
     const rec = await openTask(page, { lang: 'ar', categories: launchCatalog });
     const choices = page.getByTestId('specialty-choices');
-    await expect(choices.getByRole('checkbox')).toHaveCount(6);
+    await expect(choices.getByRole('checkbox')).toHaveCount(24);
     await choices.getByTestId('specialty-choice-category-ac-repair').click();
     await expect.poll(() => rec.patches[0]?.body.specialtyLeafIds).toEqual(['category-ac-repair']);
 
@@ -362,10 +362,10 @@ test.describe('task 2 — the picker at catalogue scale', () => {
     );
     await page.goto('/home');
     const grid = page.getByTestId('service-categories-grid');
-    await expect(grid.getByRole('button')).toHaveCount(6);
-    await grid.getByRole('button', { name: 'صيانة تكييف', exact: true }).click();
+    await expect(grid.getByRole('button')).toHaveCount(24);
+    await grid.getByRole('button', { name: 'البرادات والمكيفات', exact: true }).click();
     await page.getByLabel('ما العمل المطلوب؟', { exact: true }).selectOption('repair');
-    await page.getByLabel('ماذا لاحظت، أو ما الذي تريد تركيبه؟', { exact: true }).fill(description);
+    await page.locator('#intake-description').fill(description);
     const confirmed = await completeIntakeQuestions(page, 'ar');
     expect(confirmed).toMatchObject({
       categoryId: 'category-ac-repair',

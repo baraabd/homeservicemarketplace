@@ -58,14 +58,17 @@ export function refreshCookieOptions(config: AppConfigService, expiresAt: Date):
   };
 }
 
-export function csrfCookieOptions(config: AppConfigService, ttlSeconds: number): CookieOptions {
+export function csrfCookieOptions(config: AppConfigService, refreshExpiresAt: Date): CookieOptions {
   return {
     // Readable by app JS so it can be echoed as X-CSRF-Token.
     httpOnly: false,
     secure: config.get('COOKIE_SECURE'),
     sameSite: 'strict',
     path: '/',
-    maxAge: ttlSeconds * 1000,
+    // Refresh requires this double-submit token after the short-lived access
+    // cookie has expired. Binding its lifetime to access would sign out an
+    // active customer mid-form even while their refresh session is valid.
+    maxAge: Math.max(0, refreshExpiresAt.getTime() - Date.now()),
     ...(config.get('COOKIE_DOMAIN') ? { domain: config.get('COOKIE_DOMAIN') } : {}),
   };
 }

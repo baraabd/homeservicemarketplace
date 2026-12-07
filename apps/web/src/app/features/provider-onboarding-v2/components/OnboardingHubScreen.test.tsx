@@ -449,7 +449,7 @@ describe('OnboardingHubScreen — states', () => {
     // the role set comes back WITHOUT `provider`, which is the "genuine
     // refusal" branch and leaves the forbidden screen on display.
     mock.onPost('/v1/auth/refresh').reply(200);
-    mock.onGet('/v1/auth/me').reply(200, {
+    mock.onGet('/v1/auth/session').reply(200, {
       id: 'u1',
       email: 'p@example.com',
       firstName: 'P',

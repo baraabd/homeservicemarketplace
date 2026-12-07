@@ -1,5 +1,11 @@
 import { bucketRef, classifyStorageFault, type StorageNamespace } from './storage-diagnostics';
-import { readLocalRootMarker, resolveLocalRoot, StorageRootMismatchError } from './storage-root';
+import {
+  readLocalRootMarker,
+  resolveLocalRoot,
+  StorageRootMismatchError,
+  StorageRootResolutionError,
+  type ResolvedLocalRoot,
+} from './storage-root';
 
 // R20 — a redacted, read-only description of the storage roots THIS process
 // resolves. Run it in every process that touches media (API replicas, the
@@ -20,12 +26,13 @@ export interface NamespaceDiagnosis {
   namespace: StorageNamespace;
   driver: 'local' | 's3';
   /** Local: how the root was resolved. S3: a bucket fingerprint. */
-  rootSource?: 'configured' | 'cwd-default';
+  rootSource?: ResolvedLocalRoot['source'];
   bucketRef?: string;
   marker: 'verified' | 'absent' | 'mismatch' | 'unverifiable';
   rootId: string | null;
   /** Only when unverifiable: missing | denied | misconfigured | unavailable. */
   outcome?: string;
+  resolution?: 'ambiguous' | 'configuration-required';
 }
 
 export interface StorageDiagnosis {
@@ -59,20 +66,28 @@ export async function diagnoseStorage(config: ConfigLike): Promise<StorageDiagno
 async function diagnoseLocal(config: ConfigLike): Promise<NamespaceDiagnosis[]> {
   const out: NamespaceDiagnosis[] = [];
   for (const root of LOCAL_ROOTS) {
-    const resolved = resolveLocalRoot(config.get(root.env) as string | undefined, root.dir);
     const base = {
       namespace: root.namespace,
       driver: 'local' as const,
-      rootSource: resolved.source,
     };
     try {
+      const resolved = resolveLocalRoot(config.get(root.env) as string | undefined, root.dir);
+      const source = { ...base, rootSource: resolved.source };
       const marker = await readLocalRootMarker(resolved.path);
-      if (!marker) out.push({ ...base, marker: 'absent', rootId: null });
+      if (!marker) out.push({ ...source, marker: 'absent', rootId: null });
       else if (marker.namespace !== root.namespace)
-        out.push({ ...base, marker: 'mismatch', rootId: null });
-      else out.push({ ...base, marker: 'verified', rootId: marker.rootId });
+        out.push({ ...source, marker: 'mismatch', rootId: null });
+      else out.push({ ...source, marker: 'verified', rootId: marker.rootId });
     } catch (err) {
-      if (err instanceof StorageRootMismatchError) {
+      if (err instanceof StorageRootResolutionError) {
+        out.push({
+          ...base,
+          marker: 'unverifiable',
+          rootId: null,
+          outcome: 'misconfigured',
+          resolution: err.reason,
+        });
+      } else if (err instanceof StorageRootMismatchError) {
         out.push({ ...base, marker: 'mismatch', rootId: null });
       } else {
         out.push({

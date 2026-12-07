@@ -74,6 +74,9 @@ export const PORTFOLIO_COPY: Record<Lang, Record<string, string>> = {
     loading: 'Loading your photos',
     loadFailed: 'We could not load your photos.',
     retry: 'Try again',
+    imageUnavailable: 'Image unavailable',
+    imageUnavailableHelp:
+      'Some saved photos cannot be opened. Try again after storage is restored, or remove the unavailable photo and upload it again.',
 
     errLIMIT_REACHED: 'You have reached the maximum number of photos.',
     errFILE_TOO_LARGE: 'That photo is too large. Try a smaller one.',
@@ -131,6 +134,9 @@ export const PORTFOLIO_COPY: Record<Lang, Record<string, string>> = {
     loading: 'جارٍ تحميل صورك',
     loadFailed: 'تعذر تحميل صورك.',
     retry: 'أعد المحاولة',
+    imageUnavailable: 'الصورة غير متاحة',
+    imageUnavailableHelp:
+      'تعذر فتح بعض الصور المحفوظة. أعد المحاولة بعد استعادة خدمة الصور، أو أزل الصورة غير المتاحة وارفعها مجددًا.',
 
     errLIMIT_REACHED: 'لقد وصلت إلى الحد الأقصى لعدد الصور.',
     errFILE_TOO_LARGE: 'هذه الصورة كبيرة جدًا. جرّب صورة أصغر.',

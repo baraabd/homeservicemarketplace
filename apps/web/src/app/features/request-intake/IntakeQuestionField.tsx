@@ -43,6 +43,9 @@ export function IntakeQuestionField({
           {question.help[lang]}
         </p>
       )}
+      {question.kind === 'multi_choice' && (
+        <p className="text-sm text-slate-600 dark:text-slate-300">{t('intakeMultiChoiceHint')}</p>
+      )}
       {(question.kind === 'single_choice' || question.kind === 'multi_choice') && (
         <div className="grid min-w-0 gap-2 sm:grid-cols-2">
           {knownOptions.map((option) => (

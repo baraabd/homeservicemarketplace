@@ -81,7 +81,7 @@ beforeEach(() => {
   mock = new MockAdapter(api);
   mock.onGet('/v1/auth/config').reply(200, { otpChannel: 'email', whatsappAvailable: false });
   qc = createAuthQueryClient();
-  mock.onGet('/v1/auth/me').reply(401, {});
+  mock.onGet('/v1/auth/session').reply(401, {});
   mock.onPost('/v1/auth/refresh').reply(401, {});
   mock.onGet('/v1/legal/documents').reply(200, DOCS);
 });

@@ -373,7 +373,24 @@ export function JobWizardModal({
     threshold: 60,
   });
 
-  const cfg = SERVICE_CONFIG[serviceLabel] ?? SERVICE_CONFIG.General;
+  const serviceStyleKey = activeCategory
+    ? (
+        {
+          plumbing: 'Plumbing',
+          electrical: 'Electrical',
+          'ac-repair': 'AC Repair',
+          cleaning: 'Cleaning',
+          carpentry: 'Carpentry',
+          painting: 'Painting',
+        } as Record<string, string>
+      )[activeCategory.slug]
+    : serviceLabel;
+  const cfg = serviceStyleKey
+    ? (SERVICE_CONFIG[serviceStyleKey] ?? SERVICE_CONFIG.General)
+    : {
+        ...SERVICE_CONFIG.General,
+        icon: <span aria-hidden="true">{iconForCategorySlug(activeCategory?.slug ?? null)}</span>,
+      };
 
   // Phase 3 — open the system file picker. The hidden <input> below
   // (in the JSX) carries `accept="image/*,video/*"` + `capture="environment"`
@@ -577,17 +594,11 @@ export function JobWizardModal({
   // operator can drop a pin manually instead of seeing a placeholder.
   const ALEPPO_FALLBACK: [number, number] = [36.2012, 37.1612];
 
-  // Category-specific divIcon. The wizard receives `service` as a
-  // human-readable label ("Plumbing", "AC Repair", …); we lower-case
-  // and dasherise it to derive a slug that the existing
-  // iconForCategorySlug helper can match. Unknown labels fall back
-  // to the generic 🛠️ glyph (handled inside the helper). The icon
-  // is memoised so Leaflet doesn't tear down + re-attach the marker
-  // DOM on every render.
+  // Resolve by the selected category identity; translated labels are not slugs.
+  // The trusted icon table keeps administrator-supplied text out of Leaflet HTML.
   const categoryEmoji = useMemo(() => {
-    const slug = (service ?? '').toLowerCase().trim().replace(/\s+/g, '-');
-    return iconForCategorySlug(slug);
-  }, [service]);
+    return iconForCategorySlug(activeCategory?.slug ?? null);
+  }, [activeCategory?.slug]);
   const categoryIcon = useMemo(
     () =>
       divIcon({

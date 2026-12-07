@@ -64,6 +64,7 @@ export function classifyStorageFault(err: unknown): StorageFaultOutcome {
 
   if (name && MISCONFIGURED_NAMES.has(name)) return 'misconfigured';
   if (e?.message === 'storage-root-namespace-mismatch') return 'misconfigured';
+  if (name === 'StorageRootResolutionError') return 'misconfigured';
   if (name && DENIED_NAMES.has(name)) return 'denied';
   if (name && MISSING_NAMES.has(name)) return 'missing';
 
@@ -116,7 +117,9 @@ export function storageFaultEvent(input: {
   const e = input.err as { name?: string; code?: string } | null;
   // NAME or errno code only: stable classifiers. The message is never logged,
   // because SDK messages name the bucket and sometimes the principal.
-  const kind = sanitizeKind(e?.name ?? e?.code ?? 'Unknown');
+  // Node filesystem errors all have name="Error"; the errno is what makes a
+  // Windows permission failure distinguishable from a full disk or I/O fault.
+  const kind = sanitizeKind(e?.code ?? e?.name ?? 'Unknown');
   return {
     msg: 'storage.fault',
     operation: input.operation,

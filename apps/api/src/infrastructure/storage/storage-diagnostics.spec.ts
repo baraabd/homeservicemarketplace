@@ -66,6 +66,16 @@ describe('storage fault classification (R20)', () => {
     expect(event.kind).toBe('Unknown');
   });
 
+  it('retains the filesystem errno without recording the path or error message', () => {
+    const event = storageFaultEvent({
+      operation: 'write',
+      namespace: 'public',
+      err: Object.assign(new Error('permission denied on a private path'), { code: 'EACCES' }),
+    });
+    expect(event).toMatchObject({ outcome: 'denied', kind: 'EACCES' });
+    expect(JSON.stringify(event)).not.toContain('private path');
+  });
+
   it('fingerprints deterministically and irreversibly', () => {
     expect(keyFingerprint('requests/a.jpg')).toBe(keyFingerprint('requests/a.jpg'));
     expect(keyFingerprint('requests/a.jpg')).not.toBe(keyFingerprint('requests/b.jpg'));

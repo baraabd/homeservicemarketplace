@@ -357,7 +357,7 @@ database('Adaptive request intake — real HTTP and PostgreSQL', () => {
   it('persists normalized answers, rejects stale writes and drops dependent branches', async () => {
     let draft = await create({ answers: { asset: 'faucet', symptom: 'leak', leakWhen: 'always' } });
     const original = draft;
-    draft = await patch(draft, { answers: { symptom: 'blocked' } });
+    draft = await patch(draft, { answers: { symptom: 'low_pressure' } });
     expect(draft.revision).toBe(original.revision + 1);
     expect(draft.answers.leakWhen).toBeUndefined();
     expect(draft.questions.some((question) => question.id === 'leakWhen')).toBe(false);
@@ -689,5 +689,163 @@ database('Adaptive request intake — real HTTP and PostgreSQL', () => {
       (await call('post', '/v1/me/requests', payload(ar, { intakeRevision: ar.revision + 1 })))
         .status,
     ).toBe(409);
+  });
+
+  const mixedWorkItems = () => [
+    {
+      id: 'repair-fan',
+      workType: 'repair',
+      answers: {
+        asset: 'fan',
+        assetType: 'ceiling',
+        quantity: 1,
+        workArea: ['bedroom'],
+        locationDetails: 'Main bedroom',
+        symptom: ['no_power', 'noise'],
+        symptomSince: 'days',
+        symptomFrequency: 'constant',
+        faultExtent: 'one_item',
+        materialsProvider: 'provider',
+      },
+    },
+    {
+      id: 'install-lights',
+      workType: 'install',
+      answers: {
+        asset: 'lighting',
+        assetType: 'spotlights',
+        quantity: 4,
+        workArea: ['living_room', 'entrance'],
+        existingConnections: 'ready',
+        materialsProvider: 'customer',
+      },
+    },
+  ];
+  const mixedInput = () => ({
+    categoryId: otherCategoryId,
+    workType: 'repair',
+    description: 'Repair the bedroom fan and install four lights.',
+    answers: { hazards: ['none'], propertyType: 'apartment', urgency: 'regular' },
+    workItems: mixedWorkItems(),
+  });
+
+  it('persists, resumes, reviews and publishes independent mixed actions with every provider-visible detail', async () => {
+    let draft = await create(mixedInput());
+    expect(draft.evaluation.canPublish).toBe(true);
+    expect(draft.workItems).toHaveLength(2);
+    const stored = await prisma.requestIntakeDraft.findUnique({ where: { id: draft.id } });
+    expect(stored.workItems).toEqual(mixedWorkItems());
+    expect((await call('get', `${ROOT}/${draft.id}`)).body.workItems).toEqual(draft.workItems);
+    expect((await call('get', `${ROOT}/${draft.id}`, undefined, OTHER)).status).toBe(404);
+    // Older clients may edit the overall narrative without deleting secondary work.
+    draft = await patch(draft, { description: 'Same two jobs with a revised narrative.' });
+    expect(draft.workItems).toHaveLength(2);
+    await call('post', `${ROOT}/${draft.id}/review`, { expectedRevision: draft.revision }).expect(
+      200,
+    );
+    const updatedItems = mixedWorkItems();
+    updatedItems[1]!.answers.quantity = 5;
+    draft = await patch(draft, { workItems: updatedItems });
+    expect(draft.status).toBe('DRAFT');
+    expect(draft.reviewedRevision).toBeNull();
+    expect((await call('post', '/v1/me/requests', payload(draft))).status).toBe(409);
+    await call('post', `${ROOT}/${draft.id}/review`, { expectedRevision: draft.revision }).expect(
+      200,
+    );
+    const published = await call('post', '/v1/me/requests', payload(draft)).expect(201);
+    expect(published.body.description).toBe(draft.review.summary.en);
+    expect(published.body.description).toContain('Item 1: Repair a fault');
+    expect(published.body.description).toContain('Item 2: New installation');
+    expect(published.body.description).toContain('Main bedroom');
+    expect(published.body.description).toContain('Living room');
+    const snapshot = await prisma.serviceRequestIntakeSnapshot.findUnique({
+      where: { requestId: published.body.id },
+    });
+    expect(snapshot.snapshot.workItems).toEqual(updatedItems);
+    expect(
+      snapshot.snapshot.review.workItems[0].observations.some(
+        (observation: any) => observation.questionId === 'symptom',
+      ),
+    ).toBe(true);
+    expect(
+      snapshot.snapshot.review.workItems[1].observations.some(
+        (observation: any) => observation.questionId === 'symptom',
+      ),
+    ).toBe(false);
+    expect(
+      (
+        await call('patch', `${ROOT}/${draft.id}`, {
+          expectedRevision: draft.revision,
+          workItems: [updatedItems[0]],
+        })
+      ).status,
+    ).toBe(409);
+  });
+
+  it('rejects invalid item collections through real nested DTO validation without mutating the draft', async () => {
+    const draft = await create(mixedInput());
+    const invalid = [
+      [],
+      [mixedWorkItems()[0], mixedWorkItems()[0]],
+      [{ ...mixedWorkItems()[0], id: '__proto__' }],
+      [{ ...mixedWorkItems()[0], evaluation: { canPublish: true } }],
+      [{ ...mixedWorkItems()[0], answers: { hazards: ['none'] } }],
+      Array.from({ length: 13 }, (_, index) => ({ ...mixedWorkItems()[0], id: `item-${index}` })),
+    ];
+    for (const workItems of invalid) {
+      const rejected = await call('patch', `${ROOT}/${draft.id}`, {
+        expectedRevision: draft.revision,
+        workItems,
+      });
+      expect(rejected.status).toBe(400);
+    }
+    const unchanged = (await call('get', `${ROOT}/${draft.id}`)).body;
+    expect(unchanged.revision).toBe(draft.revision);
+    expect(unchanged.workItems).toEqual(draft.workItems);
+  });
+
+  it('binds AI assistance to the selected item without inheriting another item observations', async () => {
+    const draft = await create(mixedInput());
+    const response = await call('post', `${ROOT}/${draft.id}/assist`, {
+      expectedRevision: draft.revision,
+      locale: 'en',
+      workItemId: 'install-lights',
+    }).expect(200);
+    expect(response.body.result.workItemId).toBe('install-lights');
+    expect(ai.suggest).toHaveBeenCalledWith(
+      expect.objectContaining({
+        workType: 'install',
+        answers: expect.objectContaining({ asset: 'lighting', quantity: 4 }),
+      }),
+    );
+    expect(ai.suggest.mock.calls[0][0].answers.symptom).toBeUndefined();
+    expect(
+      ai.suggest.mock.calls[0][0].questions.some((question: any) => question.id === 'symptom'),
+    ).toBe(false);
+    expect(
+      (
+        await call('post', `${ROOT}/${draft.id}/assist`, {
+          expectedRevision: draft.revision,
+          locale: 'en',
+          workItemId: 'absent-item',
+        })
+      ).status,
+    ).toBe(400);
+  });
+  it('resumes pre-migration single-item rows whose workItems default is empty', async () => {
+    const original = await ready();
+    await prisma.requestIntakeDraft.update({ where: { id: original.id }, data: { workItems: [] } });
+    const resumed = (await call('get', `${ROOT}/${original.id}`).expect(200))
+      .body as IntakeSessionView;
+    expect(resumed.answers).toEqual(original.answers);
+    expect(resumed.workItems).toHaveLength(1);
+    expect(resumed.workItems![0]!.id).toBe('primary');
+    expect(resumed.evaluation.canPublish).toBe(true);
+    const upgraded = await patch(resumed, {
+      description: 'The saved legacy scope remains available.',
+    });
+    const stored = await prisma.requestIntakeDraft.findUnique({ where: { id: upgraded.id } });
+    expect(stored.workItems).toHaveLength(1);
+    expect(upgraded.answers).toEqual(original.answers);
   });
 });

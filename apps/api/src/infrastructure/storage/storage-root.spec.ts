@@ -1,6 +1,6 @@
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve, sep } from 'node:path';
 
 import type { AppConfigService } from '../../config/app-config.service';
 import { LocalDiskRestrictedStorageAdapter } from './local-disk-restricted-storage.adapter';
@@ -13,6 +13,8 @@ import {
   parseStorageRootMarker,
   readLocalRootMarker,
   resolveLocalRoot,
+  resolveDefaultLocalRoot,
+  StorageRootResolutionError,
 } from './storage-root';
 
 // R20 — storage root identity. See storage-root.ts for the defect: a worker
@@ -32,12 +34,44 @@ describe('storage root identity (R20)', () => {
     await rm(root, { recursive: true, force: true });
   });
 
-  it('resolves a configured root verbatim and labels the cwd default as fragile', () => {
+  it('uses the API package default consistently from either supported launch directory', () => {
     expect(resolveLocalRoot(root, '.x')).toEqual({ path: root, source: 'configured' });
-    expect(resolveLocalRoot(undefined, '.x')).toEqual({
-      path: join(process.cwd(), '.x'),
-      source: 'cwd-default',
+    const fromApi = resolveLocalRoot(undefined, '.x');
+    const cwd = jest.spyOn(process, 'cwd').mockReturnValue(resolve(process.cwd(), '../..'));
+    try {
+      expect(resolveLocalRoot(undefined, '.x')).toEqual(fromApi);
+    } finally {
+      cwd.mockRestore();
+    }
+    expect(fromApi.source).toBe('package-default');
+    expect(fromApi.path).toContain(`${sep}apps${sep}api${sep}.x`);
+  });
+
+  it('normalizes configured relative roots and trailing separators for safe containment', () => {
+    expect(resolveLocalRoot(`${root}${sep}`, '.x')).toEqual({ path: root, source: 'configured' });
+    expect(resolveLocalRoot('./relative-media/', '.x')).toEqual({
+      path: resolve('relative-media'),
+      source: 'configured',
     });
+  });
+
+  it('retains the unique existing workspace store and refuses two independent populated stores', async () => {
+    const api = join(root, 'apps', 'api');
+    await mkdir(api, { recursive: true });
+    await writeFile(join(root, 'pnpm-workspace.yaml'), 'packages: [apps/*]');
+    const legacy = join(root, '.media-uploads');
+    await ensureLocalRootMarker(legacy, 'public');
+    expect(resolveDefaultLocalRoot(api, '.media-uploads')).toEqual({
+      path: legacy,
+      source: 'legacy-workspace-default',
+    });
+    await ensureLocalRootMarker(join(api, '.media-uploads'), 'public');
+    expect(() => resolveDefaultLocalRoot(api, '.media-uploads')).toThrow(
+      StorageRootResolutionError,
+    );
+    // Choosing an explicit store remains possible without changing either directory.
+    expect(resolveLocalRoot(legacy, '.media-uploads').path).toBe(legacy);
+    expect((await readLocalRootMarker(legacy))?.namespace).toBe('public');
   });
 
   it('parses strictly — garbage is a mismatch, never "absent"', () => {
@@ -202,7 +236,19 @@ describe('storage root identity (R20)', () => {
       await ensureLocalRootMarker(root, 'restricted');
       await expect(
         adapter().acceptUpload(signed('requests/ref/1.png', Buffer.from('x'))),
-      ).rejects.toThrow(StorageRootMismatchError);
+      ).rejects.toMatchObject({ name: 'StorageFaultError', outcome: 'misconfigured' });
+    });
+
+    it('refuses an unusable root before granting an upload URL', async () => {
+      await ensureLocalRootMarker(root, 'restricted');
+      await expect(
+        adapter().presignUpload({
+          key: 'requests/ref/1.png',
+          contentType: 'image/png',
+          sizeBytes: 1,
+        }),
+      ).rejects.toMatchObject({ name: 'StorageFaultError', outcome: 'misconfigured' });
+      expect((await readLocalRootMarker(root))?.namespace).toBe('restricted');
     });
 
     it('never serves the marker through the public file path', async () => {

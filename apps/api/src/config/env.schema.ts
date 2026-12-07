@@ -466,7 +466,8 @@ const baseEnvSchema = z.object({
 
   // --- Storage / Media uploads ---------------------------------------------
   // STORAGE_DRIVER=local (default) → LocalDiskStorageAdapter writes to
-  //   LOCAL_STORAGE_DIR (default: <repo>/.media-uploads, gitignored). The
+  //   LOCAL_STORAGE_DIR (default: <API package>/.media-uploads, gitignored;
+  //   a unique existing workspace-root store is retained). The
   //   API serves uploads via signed PUT + public GET routes the controller
   //   exposes — no external dependency, suitable for dev / CI.
   // STORAGE_DRIVER=s3                → S3StorageAdapter, browser PUTs go
@@ -479,7 +480,8 @@ const baseEnvSchema = z.object({
   // subdirectory of the public media root. ADR 0009 asks for the split to be
   // enforced twice, by configuration AND by code; a shared root would leave
   // only the code half, so a public route that lost its isRestrictedKey check
-  // could still resolve a passport. Defaults to <repo>/.restricted-uploads.
+  // could still resolve a passport. Defaults to <API package>/.restricted-uploads
+  // with the same historic-root resolution policy as public storage.
   RESTRICTED_STORAGE_DIR: z.string().optional(),
 
   // Used by the LocalDiskStorageAdapter to HMAC-sign upload tokens.

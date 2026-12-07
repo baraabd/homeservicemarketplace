@@ -22,14 +22,26 @@ const common: IntakeAnswers = {
   materialsProvider: 'provider',
   urgency: 'regular',
 };
-const scopes: Record<IntakeSpecialty, { workType: string; answers: IntakeAnswers }> = {
+const scopes = {
   plumbing: {
     workType: 'repair',
-    answers: { asset: 'faucet', quantity: 1, symptom: 'leak', leakWhen: 'during_use' },
+    answers: {
+      asset: 'faucet',
+      assetType: 'kitchen',
+      quantity: 1,
+      symptom: ['leak'],
+      leakWhen: 'during_use',
+    },
   },
   electrical: {
     workType: 'repair',
-    answers: { asset: 'outlet', quantity: 1, symptom: 'no_power', faultExtent: 'one_item' },
+    answers: {
+      asset: 'outlet',
+      assetType: 'wall_socket',
+      quantity: 1,
+      symptom: ['no_power'],
+      faultExtent: 'one_item',
+    },
   },
   'ac-repair': {
     workType: 'repair',
@@ -47,7 +59,7 @@ const scopes: Record<IntakeSpecialty, { workType: string; answers: IntakeAnswers
   },
   carpentry: {
     workType: 'repair',
-    answers: { asset: 'door', quantity: 1, symptom: 'not_closing' },
+    answers: { asset: 'door', assetType: 'interior', quantity: 1, symptom: ['not_closing'] },
   },
   painting: {
     workType: 'repair',
@@ -55,29 +67,36 @@ const scopes: Record<IntakeSpecialty, { workType: string; answers: IntakeAnswers
   },
 };
 function input(
-  specialty: IntakeSpecialty = 'plumbing',
+  specialty: keyof typeof scopes = 'plumbing',
 ): IntakePolicyInput & { answers: IntakeAnswers } {
   return {
     specialty,
     workType: scopes[specialty].workType,
     description: 'أحتاج خدمة لهذا العمل في المنزل.',
-    answers: { ...common, ...scopes[specialty].answers },
+    answers: {
+      ...common,
+      symptomSince: 'days',
+      symptomFrequency: 'constant',
+      ...scopes[specialty].answers,
+    },
   };
 }
 
 describe('server-authoritative request intake policy', () => {
-  it('uses the six existing canonical identities and bilingual, unique question IDs', () => {
+  it('uses the canonical specialty identities and bilingual, unique question IDs', () => {
     expect(listIntakeTemplates().map((template) => template.specialty)).toEqual([
       ...INTAKE_SPECIALTIES,
     ]);
-    expect(INTAKE_SPECIALTIES).toEqual([
-      'plumbing',
-      'electrical',
-      'ac-repair',
-      'cleaning',
-      'carpentry',
-      'painting',
-    ]);
+    expect(INTAKE_SPECIALTIES).toEqual(
+      expect.arrayContaining([
+        'plumbing',
+        'electrical',
+        'ac-repair',
+        'cleaning',
+        'carpentry',
+        'painting',
+      ]),
+    );
     for (const specialty of SERVICE_SPECIALTIES) {
       const template = getIntakeTemplate(specialty.slug)!;
       expect(template.label).toEqual({ ar: specialty.labelAr, en: specialty.labelEn });
@@ -95,22 +114,25 @@ describe('server-authoritative request intake policy', () => {
     }
   });
 
-  it.each([...INTAKE_SPECIALTIES])('accepts a complete observational scope for %s', (specialty) => {
-    const result = evaluateIntake(input(specialty));
-    expect(result.evaluation.readiness).toBe('quote');
-    expect(result.evaluation.canPublish).toBe(true);
-    expect(result.evaluation.invalidAnswerIds).toEqual([]);
-    expect(result.evaluation.missingRequiredIds).toEqual([]);
-    expect(result.evaluation.answeredCount).toBe(result.evaluation.totalRequired);
-    expect(
-      result.review.observations.some((observation) => observation.questionId === 'asset'),
-    ).toBe(true);
-    expect(result.review.summary.ar.length).toBeLessThanOrEqual(2000);
-    expect(result.review.summary.en.length).toBeLessThanOrEqual(2000);
-    expect(result.review.disclaimer.ar).toContain('ليس تشخيصًا نهائيًا');
-  });
+  it.each(Object.keys(scopes) as (keyof typeof scopes)[])(
+    'accepts a complete observational scope for %s',
+    (specialty) => {
+      const result = evaluateIntake(input(specialty));
+      expect(result.evaluation.readiness).toBe('quote');
+      expect(result.evaluation.canPublish).toBe(true);
+      expect(result.evaluation.invalidAnswerIds).toEqual([]);
+      expect(result.evaluation.missingRequiredIds).toEqual([]);
+      expect(result.evaluation.answeredCount).toBe(result.evaluation.totalRequired);
+      expect(
+        result.review.observations.some((observation) => observation.questionId === 'asset'),
+      ).toBe(true);
+      expect(result.review.summary.ar.length).toBeLessThanOrEqual(2000);
+      expect(result.review.summary.en.length).toBeLessThanOrEqual(2000);
+      expect(result.review.disclaimer.ar).toContain('ليس تشخيصًا نهائيًا');
+    },
+  );
 
-  it.each([...INTAKE_SPECIALTIES])(
+  it.each(Object.keys(scopes) as (keyof typeof scopes)[])(
     'keeps explicit unknown answers and routes %s to inspection',
     (specialty) => {
       const current = input(specialty);
@@ -130,11 +152,21 @@ describe('server-authoritative request intake policy', () => {
   it.each<{ specialty: IntakeSpecialty; answers: IntakeAnswers }>([
     {
       specialty: 'plumbing',
-      answers: { asset: 'sink_toilet', quantity: 1, existingConnections: 'ready' },
+      answers: {
+        asset: 'sink_toilet',
+        assetType: 'sink',
+        quantity: 1,
+        existingConnections: 'ready',
+      },
     },
     {
       specialty: 'electrical',
-      answers: { asset: 'outlet', quantity: 2, existingConnections: 'ready' },
+      answers: {
+        asset: 'outlet',
+        assetType: 'wall_socket',
+        quantity: 2,
+        existingConnections: 'ready',
+      },
     },
     {
       specialty: 'ac-repair',
@@ -200,13 +232,15 @@ describe('server-authoritative request intake policy', () => {
   it('drops a now-hidden leakage answer after the symptom changes', () => {
     const previous = input();
     const result = evaluateIntake(
-      { ...previous, answers: { ...previous.answers, symptom: 'blocked' } },
+      { ...previous, answers: { ...previous.answers, symptom: 'low_pressure' } },
       previous,
     );
     expect(result.answers.leakWhen).toBeUndefined();
     expect(result.invalidatedQuestionIds).toContain('leakWhen');
     expect(result.answers.quantity).toBe(1);
-    expect(result.evaluation.canPublish).toBe(true);
+    expect(result.evaluation.missingRequiredIds).toEqual(
+      expect.arrayContaining(['symptomSince', 'symptomFrequency']),
+    );
   });
 
   it('invalidates carried scope descendants when the asset changes', () => {
@@ -231,14 +265,17 @@ describe('server-authoritative request intake policy', () => {
         answers: {
           ...previous.answers,
           asset: 'water_heater',
+          assetType: 'electric',
           quantity: 2,
-          symptom: 'no_hot_water',
+          symptom: ['no_hot_water'],
+          symptomSince: 'today',
+          symptomFrequency: 'during_use',
         },
       },
       previous,
     );
     expect(result.answers.quantity).toBe(2);
-    expect(result.answers.symptom).toBe('no_hot_water');
+    expect(result.answers.symptom).toEqual(['no_hot_water']);
     expect(result.answers.leakWhen).toBeUndefined();
     expect(result.evaluation.canPublish).toBe(true);
   });
@@ -249,7 +286,12 @@ describe('server-authoritative request intake policy', () => {
     expect(installation.answers.symptom).toBeUndefined();
     expect(installation.answers.leakWhen).toBeUndefined();
     expect(installation.evaluation.missingRequiredIds).toContain('existingConnections');
-    const repaired = evaluateIntake({ ...installation, workType: 'repair' }, installation);
+    const installedInput = {
+      specialty: installation.specialty,
+      workType: installation.workType,
+      answers: installation.answers,
+    };
+    const repaired = evaluateIntake({ ...installedInput, workType: 'repair' }, installedInput);
     expect(repaired.answers.symptom).toBeUndefined();
     expect(repaired.evaluation.missingRequiredIds).toContain('symptom');
   });
@@ -408,8 +450,8 @@ describe('server-authoritative request intake policy', () => {
     expect(result.review.summary.en).toContain('Urgent, subject to professional availability');
     expect(result.review.summary.ar).toContain('يلزم تأكيد التفاصيل بمعاينة المهني');
     expect(result.review.summary.ar).toContain('المهني بعد موافقتي على التكلفة');
-    expect(result.review.summary.ar.length).toBeLessThanOrEqual(2000);
-    expect(result.review.summary.en.length).toBeLessThanOrEqual(2000);
+    expect(result.review.summary.ar).toContain('تفصيل '.repeat(330).trim());
+    expect(result.review.summary.en).toContain('تفصيل '.repeat(330).trim());
   });
 
   it('requires professional assessment for damp surfaces and custom manufacture', () => {

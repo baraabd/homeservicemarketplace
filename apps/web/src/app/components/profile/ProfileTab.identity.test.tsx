@@ -18,7 +18,7 @@ beforeEach(() => {
 });
 
 it('opens sign-in contact linking from the customer profile Settings entry', async () => {
-  mock.onGet('/v1/auth/me').reply(200, {
+  mock.onGet('/v1/auth/session').reply(200, {
     id: 'email-customer',
     email: 'layla@example.test',
     firstName: 'Layla',
@@ -55,7 +55,7 @@ afterEach(() => {
 });
 
 it('shows the authenticated phone number when the account has no email', async () => {
-  mock.onGet('/v1/auth/me').reply(200, {
+  mock.onGet('/v1/auth/session').reply(200, {
     id: 'phone-user',
     email: null,
     phoneNumber: '+963944123456',

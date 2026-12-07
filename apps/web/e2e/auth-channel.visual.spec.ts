@@ -71,6 +71,7 @@ for (const channel of CHANNELS)
             route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
           if (pathname === '/v1/auth/config')
             return response(200, { otpChannel: channel, whatsappAvailable: true });
+          if (pathname === '/v1/auth/session') return response(200, null);
           if (pathname === '/v1/auth/me' || pathname === '/v1/auth/refresh')
             return response(401, { error: { code: 'UNAUTHORIZED' } });
           if (pathname === '/v1/legal/documents')

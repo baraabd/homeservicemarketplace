@@ -1,19 +1,24 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import { mkdir, open, rm, stat, writeFile } from 'node:fs/promises';
-import { join, normalize, sep } from 'node:path';
+import { mkdir, open, rm, stat } from 'node:fs/promises';
+import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import type { Readable } from 'node:stream';
 
 import { AppConfigService } from '../../config/app-config.service';
 import { PresignUploadInput, PresignedUpload, StoragePort } from './storage.port';
-import { keyFingerprint, storageFaultEvent } from './storage-diagnostics';
-import { ensureLocalRootMarker, resolveLocalRoot } from './storage-root';
+import { keyFingerprint, storageFaultEvent, StorageFaultError } from './storage-diagnostics';
+import {
+  ensureLocalRootMarker,
+  resolveLocalRoot,
+  StorageRootResolutionError,
+} from './storage-root';
 
 // Local-disk dev backend. Used when STORAGE_DRIVER=local (the default).
 // Issues a tamper-resistant presigned PUT URL pointing at the API's own
 // /v1/media/uploads/:key route, which then validates the signature,
 // content-type, and size before writing the binary to a gitignored
-// .media-uploads/ directory under the repo root. The fileUrl points
+// .media-uploads/ directory anchored to the API package (or its existing
+// configured / legacy store). The fileUrl points
 // at /v1/media/files/:key — a public GET route the controller serves
 // from the same directory.
 //
@@ -42,6 +47,21 @@ export class LocalDiskStorageAdapter extends StoragePort {
   }
 
   async presignUpload(input: PresignUploadInput): Promise<PresignedUpload> {
+    validateKey(input.key);
+    // Detect a split/invalid root before handing the browser an unusable grant.
+    // This creates only the namespace marker; upload bytes remain write-once.
+    try {
+      await ensureLocalRootMarker(this.rootDir(), 'public');
+    } catch (error) {
+      const event = storageFaultEvent({
+        operation: 'prepare',
+        namespace: 'public',
+        key: input.key,
+        err: error,
+      });
+      this.log.error(event);
+      throw new StorageFaultError(event.outcome === 'missing' ? 'unavailable' : event.outcome);
+    }
     const exp = Math.floor(Date.now() / 1000) + PRESIGN_TTL_SECONDS;
     const sig = signToken({
       secret: this.signingSecret(),
@@ -70,7 +90,8 @@ export class LocalDiskStorageAdapter extends StoragePort {
     let path: string;
     try {
       path = this.absolutePathForKey(key);
-    } catch {
+    } catch (error) {
+      if (error instanceof StorageRootResolutionError) throw new StorageFaultError('misconfigured');
       return null;
     }
     let file: Awaited<ReturnType<typeof open>> | undefined;
@@ -134,12 +155,7 @@ export class LocalDiskStorageAdapter extends StoragePort {
     if (!timingSafeStringEquals(expected, args.sig)) {
       throw new Error('signature-mismatch');
     }
-    const abs = this.absolutePathForKey(args.key);
-    await mkdir(dirname(abs), { recursive: true });
-    // R20 — mark the root for the namespace it serves. Refuses a root already
-    // marked RESTRICTED (a copied RESTRICTED_STORAGE_DIR), so public uploads
-    // can never interleave with identity evidence.
-    await ensureLocalRootMarker(this.rootDir(), 'public');
+    validateKey(args.key);
     // A signed PUT is reusable until expiry. Exclusive creation prevents a
     // replay replacing bytes after they were attached or approved.
     // R06 made request attachments write-once, like portfolio media. R20
@@ -147,7 +163,34 @@ export class LocalDiskStorageAdapter extends StoragePort {
     // leading bytes, and a replay inside the signed window must not swap them
     // afterwards. Every server-minted key embeds a fresh UUID, so no
     // legitimate flow writes the same key twice.
-    await writeFile(abs, args.body, { flag: 'wx' });
+    let file: Awaited<ReturnType<typeof open>> | undefined;
+    let abs: string | undefined;
+    try {
+      abs = this.absolutePathForKey(args.key);
+      // Check the namespace before creating upload directories or bytes.
+      await ensureLocalRootMarker(this.rootDir(), 'public');
+      await mkdir(dirname(abs), { recursive: true });
+      file = await open(abs, 'wx');
+      await file.writeFile(args.body);
+      await file.close();
+      file = undefined;
+    } catch (error) {
+      // Only remove an incomplete object whose exclusive descriptor we own.
+      // Never delete an existing object after a replay's EEXIST refusal.
+      if (file) {
+        await file.close().catch(() => undefined);
+        if (abs) await rm(abs, { force: true }).catch(() => undefined);
+      }
+      if ((error as NodeJS.ErrnoException).code === 'EEXIST') throw error;
+      const event = storageFaultEvent({
+        operation: 'write',
+        namespace: 'public',
+        key: args.key,
+        err: error,
+      });
+      this.log.error(event);
+      throw new StorageFaultError(event.outcome === 'missing' ? 'unavailable' : event.outcome);
+    }
     this.log.log({
       msg: 'storage.local.write',
       keyFp: keyFingerprint(args.key),
@@ -161,8 +204,9 @@ export class LocalDiskStorageAdapter extends StoragePort {
   absolutePathForKey(key: string): string {
     validateKey(key);
     const root = this.rootDir();
-    const joined = normalize(join(root, key));
-    if (!joined.startsWith(root + sep) && joined !== root) {
+    const joined = resolve(root, key);
+    const pathFromRoot = relative(root, joined);
+    if (pathFromRoot === '..' || pathFromRoot.startsWith(`..${sep}`) || isAbsolute(pathFromRoot)) {
       throw new Error('path-escape');
     }
     return joined;
@@ -182,7 +226,8 @@ export class LocalDiskStorageAdapter extends StoragePort {
     let abs: string;
     try {
       abs = this.absolutePathForKey(key);
-    } catch {
+    } catch (error) {
+      if (error instanceof StorageRootResolutionError) throw new StorageFaultError('misconfigured');
       // An invalid or escaping key is "not there" as far as a caller is
       // concerned. Distinguishing the two would tell a prober which of their
       // guesses was structurally valid.
@@ -281,9 +326,8 @@ export class LocalDiskStorageAdapter extends StoragePort {
   }
 
   private rootDir(): string {
-    // Default: <cwd>/.media-uploads — gitignored, recreated on demand. It is
-    // cwd-relative, so processes started from different directories disagree;
-    // the R20 root marker is what makes that disagreement detectable.
+    // The package default and unique historic workspace store resolve identically
+    // for the API, workers and doctor regardless of the launch directory.
     return resolveLocalRoot(this.config.get('LOCAL_STORAGE_DIR'), '.media-uploads').path;
   }
 }
@@ -340,9 +384,4 @@ export function validateKey(key: string): void {
 
 function encodeKeyForUrl(key: string): string {
   return key.split('/').map(encodeURIComponent).join('/');
-}
-
-function dirname(p: string): string {
-  const i = Math.max(p.lastIndexOf('/'), p.lastIndexOf('\\'));
-  return i === -1 ? '.' : p.slice(0, i);
 }

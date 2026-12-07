@@ -1,12 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import type {
-  IntakeAiResult,
-  IntakeAnswerValue,
-  IntakeAnswers,
-  IntakeDraftUpdate,
-  IntakeSessionView,
-  IntakeWorkType,
+import {
+  INTAKE_MAX_WORK_ITEMS,
+  INTAKE_SHARED_QUESTION_IDS,
+  type IntakeWorkItemInput,
+  type IntakeWorkItemView,
+  type IntakeAiResult,
+  type IntakeAnswerValue,
+  type IntakeAnswers,
+  type IntakeDraftUpdate,
+  type IntakeSessionView,
+  type IntakeWorkType,
 } from '@homeservicemarketplace/contracts';
 import {
   assistIntakeDraft,
@@ -23,6 +27,59 @@ import { seekerQueryKeys } from '../../../lib/seeker/query-keys';
 type PendingPatch = Omit<IntakeDraftUpdate, 'expectedRevision' | 'categoryId'>;
 export type IntakeSaveState = 'idle' | 'dirty' | 'saving' | 'saved' | 'error' | 'conflict';
 export type IntakeError = 'save' | 'conflict' | 'auth' | 'missing' | null;
+
+const isSharedQuestion = (id: string) =>
+  (INTAKE_SHARED_QUESTION_IDS as readonly string[]).includes(id);
+
+function sessionItems(session: IntakeSessionView): IntakeWorkItemView[] {
+  return session.workItems?.length
+    ? session.workItems
+    : [
+        {
+          id: 'primary',
+          workType: session.workType,
+          answers: session.answers,
+          questions: session.questions,
+          evaluation: session.evaluation,
+          review: session.review,
+        },
+      ];
+}
+
+function itemInput(item: IntakeWorkItemInput): IntakeWorkItemInput {
+  return {
+    id: item.id,
+    workType: item.workType,
+    answers: Object.fromEntries(
+      Object.entries(item.answers).filter(([id]) => !isSharedQuestion(id)),
+    ),
+  };
+}
+
+/** Preserve only edits made while a save was in flight, not stale dependent answers. */
+function rebasePendingItems(
+  acknowledged: IntakeWorkItemInput[],
+  dispatched: IntakeWorkItemInput[],
+  pending: IntakeWorkItemInput[],
+): IntakeWorkItemInput[] {
+  return pending.map((local) => {
+    const sent = dispatched.find((item) => item.id === local.id);
+    const saved = acknowledged.find((item) => item.id === local.id);
+    if (!sent || !saved) return local;
+    const answers = { ...saved.answers };
+    for (const id of new Set([...Object.keys(sent.answers), ...Object.keys(local.answers)])) {
+      if (JSON.stringify(sent.answers[id]) !== JSON.stringify(local.answers[id])) {
+        if (local.answers[id] === undefined || local.answers[id] === null) delete answers[id];
+        else answers[id] = local.answers[id];
+      }
+    }
+    return {
+      id: local.id,
+      workType: local.workType !== sent.workType ? local.workType : saved.workType,
+      answers,
+    };
+  });
+}
 
 function mergePatches(previous: PendingPatch, next: PendingPatch): PendingPatch {
   return {
@@ -73,6 +130,8 @@ export function useRequestIntake({
   const [description, setDescription] = useState(initialDescription);
   const [workType, setWorkType] = useState<IntakeWorkType | ''>('');
   const [answers, setAnswers] = useState<IntakeAnswers>({});
+  const [workItems, setWorkItems] = useState<IntakeWorkItemInput[]>([]);
+  const [activeWorkItemId, setActiveWorkItemId] = useState<string | null>(null);
   const [saveState, setSaveState] = useState<IntakeSaveState>('idle');
   const [error, setError] = useState<IntakeError>(null);
   const [busy, setBusy] = useState<'create' | 'resume' | 'discard' | 'review' | 'assist' | null>(
@@ -87,6 +146,8 @@ export function useRequestIntake({
   const errorRef = useRef<IntakeError>(null);
   const generationRef = useRef(0);
   const initialDescriptionRef = useRef(initialDescription);
+  const workItemsRef = useRef<IntakeWorkItemInput[]>([]);
+  const activeWorkItemIdRef = useRef<string | null>(null);
   initialDescriptionRef.current = initialDescription;
 
   const setFailure = useCallback((failure: IntakeError) => {
@@ -99,9 +160,22 @@ export function useRequestIntake({
       sessionRef.current = next;
       setSession(next);
       const pending = pendingRef.current;
+      const items = (pending.workItems ?? sessionItems(next)).map(itemInput);
+      workItemsRef.current = items;
+      setWorkItems(items);
+      const activeId = items.some((item) => item.id === activeWorkItemIdRef.current)
+        ? activeWorkItemIdRef.current
+        : (items[0]?.id ?? null);
+      activeWorkItemIdRef.current = activeId;
+      setActiveWorkItemId(activeId);
+      const active = items.find((item) => item.id === activeId);
       setDescription(pending.description ?? next.description);
-      setWorkType(pending.workType ?? next.workType);
-      setAnswers({ ...next.answers, ...pending.answers });
+      setWorkType(pending.workType ?? active?.workType ?? next.workType);
+      setAnswers({
+        ...Object.fromEntries(Object.entries(next.answers).filter(([id]) => isSharedQuestion(id))),
+        ...(active?.answers ?? next.answers),
+        ...pending.answers,
+      });
       queryClient.setQueryData(seekerQueryKeys.intakes.detail(next.id), next);
     },
     [queryClient],
@@ -116,6 +190,10 @@ export function useRequestIntake({
     setDescription(initialDescriptionRef.current);
     setWorkType('');
     setAnswers({});
+    workItemsRef.current = [];
+    activeWorkItemIdRef.current = null;
+    setWorkItems([]);
+    setActiveWorkItemId(null);
     setSaveState('idle');
     setFailure(null);
     setBusy(null);
@@ -162,6 +240,13 @@ export function useRequestIntake({
             ...patch,
           });
           if (generation !== generationRef.current) return false;
+          if (pendingRef.current.workItems) {
+            pendingRef.current.workItems = rebasePendingItems(
+              sessionItems(next).map(itemInput),
+              patch.workItems ?? sessionItems(current).map(itemInput),
+              pendingRef.current.workItems,
+            );
+          }
           install(next);
         } catch (failure) {
           if (generation !== generationRef.current) return false;
@@ -212,11 +297,62 @@ export function useRequestIntake({
   };
   const changeWorkType = (value: IntakeWorkType | '') => {
     setWorkType(value);
-    if (value) queue({ workType: value });
+    if (!value) return;
+    if (sessionRef.current?.workItems?.length) {
+      const items = workItemsRef.current.map((item) =>
+        item.id === activeWorkItemIdRef.current ? { ...item, workType: value } : item,
+      );
+      workItemsRef.current = items;
+      setWorkItems(items);
+      queue({ workItems: items });
+    } else queue({ workType: value });
   };
   const answer = (id: string, value: IntakeAnswerValue) => {
     setAnswers((current) => ({ ...current, [id]: value }));
-    queue({ answers: { [id]: value } });
+    if (!isSharedQuestion(id) && sessionRef.current?.workItems?.length) {
+      const items = workItemsRef.current.map((item) =>
+        item.id === activeWorkItemIdRef.current
+          ? { ...item, answers: { ...item.answers, [id]: value } }
+          : item,
+      );
+      workItemsRef.current = items;
+      setWorkItems(items);
+      queue({ workItems: items });
+    } else queue({ answers: { [id]: value } });
+  };
+  const selectWorkItem = (id: string) => {
+    const item = workItemsRef.current.find((entry) => entry.id === id);
+    if (!item) return;
+    activeWorkItemIdRef.current = id;
+    setActiveWorkItemId(id);
+    setWorkType(item.workType);
+    setAnswers((current) => ({
+      ...Object.fromEntries(Object.entries(current).filter(([key]) => isSharedQuestion(key))),
+      ...item.answers,
+    }));
+    setAiResult(null);
+  };
+  const addWorkItem = () => {
+    if (!sessionRef.current || workItemsRef.current.length >= INTAKE_MAX_WORK_ITEMS) return;
+    const id = `item_${crypto.randomUUID().replace(/-/g, '')}`;
+    const item: IntakeWorkItemInput = {
+      id,
+      workType: workType || template?.allowedWorkTypes[0] || 'inspect',
+      answers: {},
+    };
+    const items = [...workItemsRef.current, item];
+    workItemsRef.current = items;
+    setWorkItems(items);
+    queue({ workItems: items });
+    selectWorkItem(id);
+  };
+  const removeWorkItem = (id: string) => {
+    if (workItemsRef.current.length <= 1) return;
+    const items = workItemsRef.current.filter((item) => item.id !== id);
+    workItemsRef.current = items;
+    setWorkItems(items);
+    queue({ workItems: items });
+    if (activeWorkItemIdRef.current === id) selectWorkItem(items[0]!.id);
   };
   const run = async <T>(
     kind: NonNullable<typeof busy>,
@@ -306,16 +442,34 @@ export function useRequestIntake({
       const current = sessionRef.current;
       if (!current) return null;
       const generation = generationRef.current;
-      const response = await assistIntakeDraft(current.id, current.revision, locale);
+      const targetId = activeWorkItemIdRef.current;
+      const response = await assistIntakeDraft(
+        current.id,
+        current.revision,
+        locale,
+        current.workItems?.length ? (targetId ?? undefined) : undefined,
+      );
       if (
         generation === generationRef.current &&
         response.revision === sessionRef.current?.revision &&
-        !Object.keys(pendingRef.current).length
+        !Object.keys(pendingRef.current).length &&
+        targetId === activeWorkItemIdRef.current
       )
         setAiResult(response.result);
       return response;
     });
   const saved = saveState === 'saved' && !error;
+  const activeWorkItem = session
+    ? sessionItems(session).find((item) => item.id === activeWorkItemId)
+    : undefined;
+  const activeQuestions = activeWorkItem?.questions ?? [];
+  const activeProjectionCurrent =
+    activeWorkItem?.workType === workType && activeWorkItem?.answers.asset === answers.asset;
+  const dependentQuestionsPending =
+    !activeProjectionCurrent ||
+    ['assetType', 'symptom'].some(
+      (id) => JSON.stringify(activeWorkItem?.answers[id]) !== JSON.stringify(answers[id]),
+    );
   return {
     catalog,
     drafts,
@@ -324,6 +478,12 @@ export function useRequestIntake({
     description,
     workType,
     answers,
+    workItems,
+    activeWorkItemId,
+    activeWorkItem,
+    questions: activeQuestions,
+    activeProjectionCurrent,
+    dependentQuestionsPending,
     saveState,
     error,
     busy,
@@ -335,6 +495,9 @@ export function useRequestIntake({
     changeDescription,
     changeWorkType,
     answer,
+    selectWorkItem,
+    addWorkItem,
+    removeWorkItem,
     start,
     resume,
     discard,

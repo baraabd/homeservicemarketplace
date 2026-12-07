@@ -333,7 +333,9 @@ export function HomeScreen({ isOffline, onServiceSelect }: HomeScreenProps) {
     const items = requestsQuery.data?.items ?? [];
     return items.map((r) => ({
       id: r.id,
-      service: mapServiceCategorySlug(r.category?.slug ?? null),
+      service:
+        (lang === 'ar' ? r.category?.labelAr : r.category?.labelEn) ??
+        mapServiceCategorySlug(r.category?.slug ?? null),
       // Sprint 7.x — booking-aware status. activeBookingStatus is
       // null until the seeker accepts a bid; once a booking exists it
       // overrides the parent request status for "completed" /
@@ -792,7 +794,16 @@ export function HomeScreen({ isOffline, onServiceSelect }: HomeScreenProps) {
               )}
               <div className="grid grid-cols-3 gap-3" data-testid="service-categories-grid">
                 {specialties.map((c) => {
-                  const visual = SERVICE_ICON_MAP[c.slug] ?? SERVICE_ICON_FALLBACK;
+                  const visual = SERVICE_ICON_MAP[c.slug] ?? {
+                    ...SERVICE_ICON_FALLBACK,
+                    icon: c.icon ? (
+                      <span className="text-[22px]" aria-hidden>
+                        {c.icon}
+                      </span>
+                    ) : (
+                      SERVICE_ICON_FALLBACK.icon
+                    ),
+                  };
                   const label = lang === 'ar' ? c.labelAr : c.labelEn;
                   return (
                     <ServiceCategoryCard

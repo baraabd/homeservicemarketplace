@@ -136,7 +136,7 @@ export async function installProviderMarketWorkspace(
       method === 'POST' || method === 'PATCH' ? (route.request().postDataJSON() ?? {}) : {};
     if (method === 'POST' || method === 'PATCH') state.writes.push({ path, body });
     const json = (response: unknown, status = 200) => route.fulfill({ status, json: response });
-    if (path === '/v1/auth/me')
+    if (path === '/v1/auth/me' || path === '/v1/auth/session')
       return json({
         id: 'provider-user',
         ...person,

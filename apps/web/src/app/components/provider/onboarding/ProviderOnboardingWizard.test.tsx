@@ -136,7 +136,7 @@ function renderWizard() {
 }
 
 function mockCatalog() {
-  mock.onGet('/v1/auth/me').reply(200, MOCK_ME);
+  mock.onGet('/v1/auth/session').reply(200, MOCK_ME);
   mock.onGet('/v1/services').reply(200, {
     items: [
       {
@@ -729,7 +729,7 @@ describe('availability', () => {
 describe('verified login phone', () => {
   it('uses the verified session number despite a stale legacy draft and never PATCHes it', async () => {
     mockCatalog();
-    mock.onGet('/v1/auth/me').reply(200, {
+    mock.onGet('/v1/auth/session').reply(200, {
       ...MOCK_ME,
       phoneNumber: '+46701234567',
       phoneVerifiedAt: '2026-12-03T08:00:00Z',

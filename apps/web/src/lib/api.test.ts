@@ -107,6 +107,35 @@ describe('401 refresh interceptor', () => {
     expect(refreshCount).toBe(1);
   });
 
+  it('replays a delayed draft 401 using the already refreshed session without rotating again', async () => {
+    document.cookie = 'hsm_csrf=before-refresh';
+    let resolveDraft!: (response: [number, unknown]) => void;
+    const delayedDraft = new Promise<[number, unknown]>((resolve) => {
+      resolveDraft = resolve;
+    });
+    const draftPath = '/v1/me/request-intakes/draft-123';
+    const draft = { expectedRevision: 4, answers: { quantity: 2 } };
+    mock.onPatch(draftPath).replyOnce(() => delayedDraft);
+    mock.onPatch(draftPath).reply(200, { revision: 5 });
+    mock.onGet('/v1/data').replyOnce(401);
+    mock.onGet('/v1/data').reply(200, { ok: true });
+    mock.onPost('/v1/auth/refresh').reply(() => {
+      document.cookie = 'hsm_csrf=after-refresh';
+      return [200, {}];
+    });
+
+    const save = api.patch(draftPath, draft);
+    await vi.waitFor(() => expect(mock.history.patch).toHaveLength(1));
+    await api.get('/v1/data');
+    resolveDraft([401, {}]);
+
+    await expect(save).resolves.toMatchObject({ data: { revision: 5 } });
+    expect(mock.history.post.filter((r) => r.url === '/v1/auth/refresh')).toHaveLength(1);
+    expect(mock.history.patch).toHaveLength(2);
+    expect(JSON.parse(mock.history.patch[1]!.data)).toEqual(draft);
+    expect(mock.history.patch[1]!.headers!['X-CSRF-Token']).toBe('after-refresh');
+  });
+
   it('ends the session when the protected retry is still unauthorized, without another refresh', async () => {
     const expired = vi.fn();
     window.addEventListener('auth:session-expired', expired);
@@ -190,7 +219,7 @@ describe('401 refresh interceptor', () => {
     // Stub document.cookie to '' for this test. happy-dom's cookie store
     // doesn't always honor expiry-based deletion across reruns, so the
     // safest way to model "no prior session" is to override the getter.
-    const cookieDescriptor = Object.getOwnPropertyDescriptor(Document.prototype, 'cookie');
+    const cookieDescriptor = Object.getOwnPropertyDescriptor(document, 'cookie');
     Object.defineProperty(document, 'cookie', {
       configurable: true,
       get: () => '',
@@ -223,7 +252,88 @@ describe('401 refresh interceptor', () => {
       // happy-dom semantics.
       if (cookieDescriptor) {
         Object.defineProperty(document, 'cookie', cookieDescriptor);
+      } else Reflect.deleteProperty(document, 'cookie');
+    }
+  });
+});
+
+describe('anonymous session discovery and refreshable access expiry', () => {
+  it('resolves a fresh guest without a failed me request or a pointless refresh', async () => {
+    const cookieRead = vi.spyOn(document, 'cookie', 'get').mockReturnValue('');
+    const expired = vi.fn();
+    window.addEventListener('auth:session-expired', expired);
+    mock.onGet('/v1/auth/session').reply(200, null);
+    try {
+      expect((await api.get('/v1/auth/session')).data).toBeNull();
+      expect(mock.history.get).toHaveLength(1);
+      expect(mock.history.post).toHaveLength(0);
+      expect(expired).not.toHaveBeenCalled();
+    } finally {
+      cookieRead.mockRestore();
+      window.removeEventListener('auth:session-expired', expired);
+    }
+  });
+
+  it('restores a session after the browser has removed an expired access cookie', async () => {
+    document.cookie = 'hsm_csrf=still-valid-refresh-session';
+    const expired = vi.fn();
+    window.addEventListener('auth:session-expired', expired);
+    mock.onGet('/v1/auth/session').replyOnce(200, null);
+    mock.onGet('/v1/auth/session').reply(200, { id: 'restored-user' });
+    mock.onPost('/v1/auth/refresh').reply(() => {
+      document.cookie = 'hsm_csrf=rotated-refresh-session';
+      return [200, {}];
+    });
+    try {
+      expect((await api.get('/v1/auth/session')).data).toEqual({ id: 'restored-user' });
+      expect(mock.history.get.map((request) => request.url)).toEqual([
+        '/v1/auth/session',
+        '/v1/auth/session',
+      ]);
+      expect(mock.history.post).toHaveLength(1);
+      expect(mock.history.post[0]!.headers!['X-CSRF-Token']).toBe('still-valid-refresh-session');
+      expect(expired).not.toHaveBeenCalled();
+    } finally {
+      window.removeEventListener('auth:session-expired', expired);
+    }
+  });
+
+  it.each([true, false])(
+    'does not trust a successful refresh when session is still anonymous (CSRF retained: %s)',
+    async (keepCsrf) => {
+      document.cookie = 'hsm_csrf=old-marker';
+      const expired = vi.fn();
+      window.addEventListener('auth:session-expired', expired);
+      mock.onGet('/v1/auth/session').reply(200, null);
+      mock.onPost('/v1/auth/refresh').reply(() => {
+        if (!keepCsrf) document.cookie = 'hsm_csrf=; Max-Age=0; path=/';
+        return [200, {}];
+      });
+      try {
+        expect((await api.get('/v1/auth/session')).data).toBeNull();
+        expect(mock.history.get).toHaveLength(2);
+        expect(mock.history.post).toHaveLength(1);
+        expect(expired).toHaveBeenCalledTimes(1);
+      } finally {
+        window.removeEventListener('auth:session-expired', expired);
       }
+    },
+  );
+
+  it('keeps transport failure distinct from an anonymous or revoked session', async () => {
+    document.cookie = 'hsm_csrf=still-valid';
+    const expired = vi.fn();
+    window.addEventListener('auth:session-expired', expired);
+    mock.onGet('/v1/auth/session').reply(200, null);
+    mock.onPost('/v1/auth/refresh').reply(503);
+    try {
+      await expect(api.get('/v1/auth/session')).rejects.toMatchObject({
+        response: { status: 503 },
+      });
+      expect(expired).not.toHaveBeenCalled();
+      expect(mock.history.get).toHaveLength(1);
+    } finally {
+      window.removeEventListener('auth:session-expired', expired);
     }
   });
 });

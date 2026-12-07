@@ -17,7 +17,12 @@ import { TransactionRunner } from '../../../infrastructure/prisma/transaction.ru
 import { AppError } from '../../../shared/errors/app-error';
 import { AppConfigService } from '../../../config/app-config.service';
 import { STORAGE_PORT, StoragePort } from '../../../infrastructure/storage/storage.port';
-import { isStagedPortfolioKey } from '../../../infrastructure/storage/portfolio-storage-policy';
+import {
+  isStagedPortfolioKey,
+  isPortfolioStorageKey,
+} from '../../../infrastructure/storage/portfolio-storage-policy';
+import { ALLOWED_IMAGE_TYPES } from '../../../infrastructure/storage/content-type';
+import { LIVE_PORTFOLIO_ASSET } from '../../media/portfolio-media.service';
 import {
   PortfolioImageDecoderUnavailableError,
   PortfolioImageStorageUnavailableError,
@@ -546,9 +551,45 @@ export class ProviderPortfolioService {
     }
   }
 
-  private page(rows: PortfolioRow[], limits: PortfolioLimits): ProviderPortfolioListResponse {
+  private async page(
+    rows: PortfolioRow[],
+    limits: PortfolioLimits,
+  ): Promise<ProviderPortfolioListResponse> {
+    // Keep unavailable items in the owner's gallery so they can be replaced or
+    // removed. Eligibility is exactly the same database predicate as the reader.
+    const live = rows.length
+      ? await this.prisma.client.providerPortfolioItem.findMany({
+          where: {
+            id: { in: rows.map((row) => row.id) },
+            deletedAt: null,
+            providerProfile: { deletedAt: null },
+            mediaAsset: LIVE_PORTFOLIO_ASSET,
+          },
+          select: { id: true },
+        })
+      : [];
+    const liveIds = new Set(live.map((row) => row.id));
+    const items = await Promise.all(
+      rows.map(async (row) => {
+        const item = this.toItem(row);
+        let available = false;
+        if (
+          liveIds.has(row.id) &&
+          isPortfolioStorageKey(row.mediaAsset.storageKey) &&
+          (ALLOWED_IMAGE_TYPES as readonly string[]).includes(row.mediaAsset.declaredMimeType)
+        ) {
+          try {
+            const head = await this.storage.readObjectHead(row.mediaAsset.storageKey, 1);
+            available = Boolean(head && head.sizeBytes > 0);
+          } catch {
+            /* The owner sees an explicit unavailable state and can retry. */
+          }
+        }
+        return { ...item, media: { ...item.media, available } };
+      }),
+    );
     return {
-      items: rows.map((r) => this.toItem(r)),
+      items,
       // Never negative: an operator who lowered the ceiling below what a
       // provider already has must see "no room", not a negative number the UI
       // renders as text.

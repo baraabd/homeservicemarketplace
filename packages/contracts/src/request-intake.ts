@@ -1,7 +1,7 @@
 import { SERVICE_SPECIALTIES } from './service-catalog';
 
 /** Versioned, bilingual contracts for the server-owned service request intake. */
-export const INTAKE_TEMPLATE_VERSION = '2026-12-06.1' as const;
+export const INTAKE_TEMPLATE_VERSION = '2026-12-07.2' as const;
 export type IntakeSpecialty = (typeof SERVICE_SPECIALTIES)[number]['slug'];
 // Derivation has no side effects; browser consumers of other barrel exports
 // must not load this catalog just to execute an unused map operation.
@@ -61,11 +61,20 @@ export interface IntakeTemplateSummary {
   label: IntakeLocalizedText;
   allowedWorkTypes: IntakeWorkType[];
 }
+/** Work item IDs are stable within a draft; each item keeps its own action and scope. */
+export const INTAKE_MAX_WORK_ITEMS = 12;
+export const INTAKE_SHARED_QUESTION_IDS = ['hazards', 'propertyType', 'urgency'] as const;
+export interface IntakeWorkItemInput {
+  id: string;
+  workType: IntakeWorkType;
+  answers: IntakeAnswers;
+}
 export interface IntakeDraftInput {
   categoryId: string;
   workType: IntakeWorkType;
   description: string;
   answers: IntakeAnswers;
+  workItems?: IntakeWorkItemInput[];
 }
 /** Answers are a merge patch: null removes an answer. Revision is mandatory. */
 export interface IntakeDraftUpdate {
@@ -74,6 +83,8 @@ export interface IntakeDraftUpdate {
   workType?: IntakeWorkType;
   description?: string;
   answers?: IntakeAnswers;
+  /** Full item replacement; omitted means retain existing items. */
+  workItems?: IntakeWorkItemInput[];
 }
 export interface IntakeRevisionInput {
   expectedRevision: number;
@@ -100,6 +111,15 @@ export interface IntakeReviewObservation {
   label: IntakeLocalizedText;
   value: IntakeLocalizedText;
 }
+export interface IntakeWorkItemReview {
+  id: string;
+  workType: IntakeWorkType;
+  title: IntakeLocalizedText;
+  summary: IntakeLocalizedText;
+  observations: IntakeReviewObservation[];
+  unknowns: IntakeLocalizedText[];
+  requiresInspection: boolean;
+}
 export interface IntakeReview {
   title: IntakeLocalizedText;
   summary: IntakeLocalizedText;
@@ -107,6 +127,7 @@ export interface IntakeReview {
   unknowns: IntakeLocalizedText[];
   requiresInspection: boolean;
   disclaimer: IntakeLocalizedText;
+  workItems?: IntakeWorkItemReview[];
 }
 /** Model output is a proposal. Explicit customer confirmation writes answers. */
 export interface IntakeAiSuggestion {
@@ -115,6 +136,8 @@ export interface IntakeAiSuggestion {
   evidence: string;
 }
 export interface IntakeAiResult {
+  /** Proposals apply only to this item and the returned draft revision. */
+  workItemId?: string;
   mode: 'ai' | 'guided';
   suggestions: IntakeAiSuggestion[];
   questionId: string | null;
@@ -127,6 +150,11 @@ export interface IntakeAiResult {
     | 'timeout'
     | 'invalid_response'
     | 'unavailable';
+}
+export interface IntakeWorkItemView extends IntakeWorkItemInput {
+  questions: IntakeQuestion[];
+  evaluation: IntakeEvaluation;
+  review: IntakeReview;
 }
 export interface IntakeSessionView {
   id: string;
@@ -141,6 +169,7 @@ export interface IntakeSessionView {
   description: string;
   answers: IntakeAnswers;
   questions: IntakeQuestion[];
+  workItems?: IntakeWorkItemView[];
   evaluation: IntakeEvaluation;
   review: IntakeReview;
   ai: IntakeAiResult;
@@ -164,6 +193,7 @@ export interface IntakePublishedSnapshot {
   workType: IntakeWorkType;
   description: string;
   answers: IntakeAnswers;
+  workItems?: IntakeWorkItemInput[];
   evaluation: IntakeEvaluation;
   review: IntakeReview;
 }

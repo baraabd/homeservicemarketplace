@@ -20,7 +20,6 @@ import {
 } from '@nestjs/common';
 import { APP_FILTER, Reflector } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
-import express from 'express';
 import { randomUUID } from 'node:crypto';
 import { mkdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -29,6 +28,8 @@ import request from 'supertest';
 
 import { AppConfigService } from '../../src/config/app-config.service';
 import { AllExceptionsFilter } from '../../src/infrastructure/http/all-exceptions.filter';
+import { buildRequestBodyParser } from '../../src/infrastructure/http/request-body';
+import { StorageFaultError } from '../../src/infrastructure/storage/storage-diagnostics';
 import { LocalDiskStorageAdapter } from '../../src/infrastructure/storage/local-disk-storage.adapter';
 import { S3StorageAdapter } from '../../src/infrastructure/storage/s3-storage.adapter';
 import { STORAGE_PORT, type StoragePort } from '../../src/infrastructure/storage/storage.port';
@@ -180,8 +181,7 @@ async function bootApp(): Promise<INestApplication> {
   // Order matters — registering raw FIRST means it short-circuits the
   // generic JSON parser for upload paths.
   const app = moduleRef.createNestApplication({ logger: false, bodyParser: false });
-  app.use('/v1/media/uploads', express.raw({ type: '*/*', limit: '10mb' }));
-  app.use(express.json());
+  app.use(buildRequestBodyParser());
   app.enableVersioning({ type: VersioningType.URI, defaultVersion: '1' });
   app.useGlobalPipes(
     new ValidationPipe({ whitelist: true, transform: true, forbidNonWhitelisted: true }),
@@ -469,6 +469,54 @@ describe('Media upload pipeline (e2e) — Sprint 7.x', () => {
   });
 
   describe('PUT /v1/media/uploads/* + GET /v1/media/files/*', () => {
+    it('stores a six-image PNG batch concurrently through the real request parser', async () => {
+      fakeAuthedUser = { id: 'batch-owner', sessionId: 's', jti: 'j', roles: ['customer'] };
+      const bytes = Buffer.alloc(47_104, 0x7f);
+      const presign = await request(app.getHttpServer())
+        .post('/v1/media/presigned-url')
+        .send({
+          items: Array.from({ length: 6 }, () => ({
+            contentType: 'image/png',
+            sizeBytes: bytes.length,
+          })),
+        });
+      expect(presign.status).toBe(200);
+      const uploads = await Promise.all(
+        presign.body.items.map((item: { uploadUrl: string }) =>
+          request(app.getHttpServer())
+            .put(new URL(item.uploadUrl).pathname + new URL(item.uploadUrl).search)
+            .set('Content-Type', 'image/png')
+            .set('If-None-Match', '*')
+            .send(bytes),
+        ),
+      );
+      expect(uploads.map((upload) => upload.status)).toEqual([204, 204, 204, 204, 204, 204]);
+    });
+
+    it('returns a retryable storage error for local write faults, never a successful upload or opaque 500', async () => {
+      fakeAuthedUser = { id: 'storage-owner', sessionId: 's', jti: 'j', roles: ['customer'] };
+      const presign = await request(app.getHttpServer())
+        .post('/v1/media/presigned-url')
+        .send({ items: [{ contentType: 'image/png', sizeBytes: 4 }] });
+      const url = new URL(presign.body.items[0].uploadUrl as string);
+      const adapter = app.get(LocalDiskStorageAdapter);
+      const accept = jest
+        .spyOn(adapter, 'acceptUpload')
+        .mockRejectedValueOnce(new StorageFaultError('misconfigured'));
+      try {
+        const response = await request(app.getHttpServer())
+          .put(url.pathname + url.search)
+          .set('Content-Type', 'image/png')
+          .send(Buffer.from('PNG!'));
+        expect(response.status).toBe(503);
+        expect(response.body.error.code).toBe('DEPENDENCY_UNAVAILABLE');
+        expect(response.body.error.details.reason).toBe('MEDIA_STORAGE_MISCONFIGURED');
+        expect(JSON.stringify(response.body)).not.toContain(ROOT);
+      } finally {
+        accept.mockRestore();
+      }
+    });
+
     it('round-trips a binary upload: presign → PUT → GET', async () => {
       fakeAuthedUser = { id: 'u-2', sessionId: 's', jti: 'j', roles: ['customer'] };
       const presign = await request(app.getHttpServer())

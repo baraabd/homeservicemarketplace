@@ -216,7 +216,7 @@ describe('WalletScreen — Sprint 5.6 (refined)', () => {
   it('refreshes empty totals and the default chart when a work area approval is observed without reloading', async () => {
     let profile = { ...MOCK_PROFILE, serviceAreaRevision: 0 };
     let revision = 0;
-    mock.onGet('/v1/auth/me').reply(200, MOCK_ME);
+    mock.onGet('/v1/auth/session').reply(200, MOCK_ME);
     mock.onGet('/v1/me/provider/profile').reply(() => [200, { profile }]);
     mock.onGet('/v1/me/provider/work-area-change').reply(() => [
       200,
@@ -280,7 +280,7 @@ describe('WalletScreen — Sprint 5.6 (refined)', () => {
   });
 
   it('uses the approved Syrian currency for an empty wallet and requests that chart currency', async () => {
-    mock.onGet('/v1/auth/me').reply(200, MOCK_ME);
+    mock.onGet('/v1/auth/session').reply(200, MOCK_ME);
     mock.onGet('/v1/me/provider/profile').reply(200, {
       profile: {
         ...MOCK_PROFILE,
@@ -313,7 +313,7 @@ describe('WalletScreen — Sprint 5.6 (refined)', () => {
   });
 
   it('preserves historical SAR amounts after approval of a Syrian work area', async () => {
-    mock.onGet('/v1/auth/me').reply(200, MOCK_ME);
+    mock.onGet('/v1/auth/session').reply(200, MOCK_ME);
     mock.onGet('/v1/me/provider/profile').reply(200, {
       profile: {
         ...MOCK_PROFILE,
@@ -346,7 +346,7 @@ describe('WalletScreen — Sprint 5.6 (refined)', () => {
   });
 
   it('renders the canonical summary fields from /v1/provider/earnings/summary', async () => {
-    mock.onGet('/v1/auth/me').reply(200, MOCK_ME);
+    mock.onGet('/v1/auth/session').reply(200, MOCK_ME);
     mock.onGet('/v1/me/provider/profile').reply(200, { profile: MOCK_PROFILE });
     mock.onGet('/v1/provider/earnings/summary').reply(200, SUMMARY);
     mock.onGet('/v1/provider/earnings/transactions').reply(200, { items: [], nextCursor: null });
@@ -370,7 +370,7 @@ describe('WalletScreen — Sprint 5.6 (refined)', () => {
   });
 
   it('renders the empty-transactions state when /transactions returns []', async () => {
-    mock.onGet('/v1/auth/me').reply(200, MOCK_ME);
+    mock.onGet('/v1/auth/session').reply(200, MOCK_ME);
     mock.onGet('/v1/me/provider/profile').reply(200, { profile: MOCK_PROFILE });
     mock.onGet('/v1/provider/earnings/summary').reply(200, {
       ...SUMMARY,
@@ -389,7 +389,7 @@ describe('WalletScreen — Sprint 5.6 (refined)', () => {
   });
 
   it('renders each transaction at its booking amount, with no fee deducted', async () => {
-    mock.onGet('/v1/auth/me').reply(200, MOCK_ME);
+    mock.onGet('/v1/auth/session').reply(200, MOCK_ME);
     mock.onGet('/v1/me/provider/profile').reply(200, { profile: MOCK_PROFILE });
     mock.onGet('/v1/provider/earnings/summary').reply(200, SUMMARY);
     mock.onGet('/v1/provider/earnings/transactions').reply(200, {
@@ -411,7 +411,7 @@ describe('WalletScreen — Sprint 5.6 (refined)', () => {
     'reaches older transactions after page failure and retry (%s)',
     async (lang) => {
       localStorage.setItem('hsm.lang', lang);
-      mock.onGet('/v1/auth/me').reply(200, MOCK_ME);
+      mock.onGet('/v1/auth/session').reply(200, MOCK_ME);
       mock.onGet('/v1/me/provider/profile').reply(200, { profile: MOCK_PROFILE });
       mock.onGet('/v1/provider/earnings/summary').reply(200, SUMMARY);
       mock.onGet('/v1/provider/earnings/chart').reply(200, CHART);
@@ -461,7 +461,7 @@ describe('WalletScreen — Sprint 5.6 (refined)', () => {
   );
 
   it('keeps the withdraw CTA disabled (no fake success)', async () => {
-    mock.onGet('/v1/auth/me').reply(200, MOCK_ME);
+    mock.onGet('/v1/auth/session').reply(200, MOCK_ME);
     mock.onGet('/v1/me/provider/profile').reply(200, { profile: MOCK_PROFILE });
     mock.onGet('/v1/provider/earnings/summary').reply(200, SUMMARY);
     mock.onGet('/v1/provider/earnings/transactions').reply(200, { items: [], nextCursor: null });
@@ -490,7 +490,7 @@ describe('WalletScreen — Sprint 5.6 (refined)', () => {
   });
 
   it('honours the chart range toggle and fires another /chart request', async () => {
-    mock.onGet('/v1/auth/me').reply(200, MOCK_ME);
+    mock.onGet('/v1/auth/session').reply(200, MOCK_ME);
     mock.onGet('/v1/me/provider/profile').reply(200, { profile: MOCK_PROFILE });
     mock.onGet('/v1/provider/earnings/summary').reply(200, SUMMARY);
     mock.onGet('/v1/provider/earnings/transactions').reply(200, { items: [], nextCursor: null });
@@ -512,7 +512,7 @@ describe('WalletScreen — Sprint 5.6 (refined)', () => {
   });
 
   it('surfaces a safe copy when /summary errors (no raw payload leak)', async () => {
-    mock.onGet('/v1/auth/me').reply(200, MOCK_ME);
+    mock.onGet('/v1/auth/session').reply(200, MOCK_ME);
     mock.onGet('/v1/me/provider/profile').reply(200, { profile: MOCK_PROFILE });
     mock.onGet('/v1/provider/earnings/summary').reply(500, {
       error: { code: 'INTERNAL_ERROR', message: 'PrismaClientKnownRequestError: boom' },
@@ -532,7 +532,7 @@ describe('WalletScreen — Sprint 5.6 (refined)', () => {
   });
 
   it('K02: shows each currency separately and counts — never sums — legacy and hourly bookings', async () => {
-    mock.onGet('/v1/auth/me').reply(200, MOCK_ME);
+    mock.onGet('/v1/auth/session').reply(200, MOCK_ME);
     mock.onGet('/v1/me/provider/profile').reply(200, { profile: MOCK_PROFILE });
     mock.onGet('/v1/provider/earnings/summary').reply(200, {
       ...SUMMARY,
@@ -590,7 +590,7 @@ describe('WalletScreen — Sprint 5.6 (refined)', () => {
     // Sanity: confirm the wallet panel is the ancestor of the summary
     // tiles so other tabs are excluded from queries. Guards against
     // future ProviderApp refactors that might change the routing.
-    mock.onGet('/v1/auth/me').reply(200, MOCK_ME);
+    mock.onGet('/v1/auth/session').reply(200, MOCK_ME);
     mock.onGet('/v1/me/provider/profile').reply(200, { profile: MOCK_PROFILE });
     mock.onGet('/v1/provider/earnings/summary').reply(200, SUMMARY);
     mock.onGet('/v1/provider/earnings/transactions').reply(200, { items: [], nextCursor: null });

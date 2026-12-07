@@ -13,7 +13,7 @@ import { INTAKE_TEST_CATALOG, intakeTestView } from './testFixtures';
 
 const ROOT = '/v1/me/request-intakes';
 const DESCRIPTION = 'Water is dripping beneath the kitchen sink.';
-const DESCRIPTION_LABEL = 'What have you noticed, or what would you like installed?';
+const DESCRIPTION_LABEL = 'What would you like repaired, and what have you noticed?';
 const readyEvaluation: IntakeSessionView['evaluation'] = {
   readiness: 'quote',
   canPublish: true,
@@ -111,6 +111,93 @@ afterEach(() => {
 });
 
 describe('RequestIntakePanel — server-owned scope and draft persistence', () => {
+  it('waits for dependent questions before allowing Next after changing a symptom', async () => {
+    const base = intakeTestView({ answers: { asset: 'fan', symptom: ['no_power'] } });
+    base.questions = [
+      {
+        id: 'symptom',
+        group: 'scope',
+        kind: 'multi_choice',
+        label: { en: 'What do you notice?', ar: 'ماذا تلاحظ؟' },
+        required: true,
+        allowUnknown: true,
+        options: [
+          { value: 'no_power', label: { en: 'Does not run', ar: 'لا يعمل' } },
+          { value: 'other', label: { en: 'Another symptom', ar: 'عرض آخر' } },
+        ],
+      },
+      {
+        id: 'quantity',
+        group: 'scope',
+        kind: 'number',
+        label: { en: 'How many fans?', ar: 'كم مروحة؟' },
+        required: true,
+        allowUnknown: true,
+        min: 1,
+        max: 100,
+      },
+    ];
+    const asItemView = (source: IntakeSessionView): IntakeSessionView => ({
+      ...source,
+      workItems: [
+        {
+          id: 'primary',
+          workType: source.workType,
+          answers: source.answers,
+          questions: source.questions,
+          evaluation: source.evaluation,
+          review: source.review,
+        },
+      ],
+    });
+    mock.onPost(ROOT).reply(201, asItemView(base));
+    let acknowledge!: (response: [number, IntakeSessionView]) => void;
+    mock.onPatch(`${ROOT}/intake-owned`).reply(
+      () =>
+        new Promise((resolve) => {
+          acknowledge = resolve;
+        }),
+    );
+    renderIntake();
+    fireEvent.change(await screen.findByLabelText('What would you like done?'), {
+      target: { value: 'repair' },
+    });
+    const startButton = screen.getByRole('button', { name: 'Start guided questions' });
+    await waitFor(() => expect(startButton).not.toBeDisabled());
+    fireEvent.click(startButton);
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Another symptom' }));
+    expect(screen.getByRole('button', { name: 'Next question' })).toBeDisabled();
+    expect(screen.getByRole('checkbox', { name: 'Another symptom' })).toBeChecked();
+    await waitFor(() => expect(mock.history.patch).toHaveLength(1));
+    await act(async () =>
+      acknowledge([
+        200,
+        asItemView({
+          ...base,
+          revision: 2,
+          answers: { asset: 'fan', symptom: ['no_power', 'other'] },
+          questions: [
+            base.questions[0],
+            {
+              id: 'symptomDetails',
+              group: 'scope',
+              kind: 'text',
+              label: { en: 'Describe the other symptom', ar: 'صف العرض الآخر' },
+              required: true,
+              allowUnknown: true,
+              maxLength: 200,
+            },
+            base.questions[1],
+          ],
+        }),
+      ]),
+    );
+    const next = screen.getByRole('button', { name: 'Next question' });
+    await waitFor(() => expect(next).not.toBeDisabled());
+    fireEvent.click(next);
+    expect(screen.getByRole('textbox', { name: 'Describe the other symptom' })).toBeVisible();
+  });
+
   it('creates a draft only after the customer explicitly selects a work type', async () => {
     renderIntake();
     await screen.findByLabelText('What would you like done?');
@@ -349,7 +436,9 @@ describe('RequestIntakePanel — server-owned scope and draft persistence', () =
     fireEvent.click(screen.getByRole('radio', { name: 'Under the sink' }));
     fireEvent.click(screen.getByRole('button', { name: 'Change language' }));
     expect(screen.getByTestId('request-intake')).toHaveAttribute('dir', 'rtl');
-    expect(screen.getByLabelText('ماذا لاحظت، أو ما الذي تريد تركيبه؟')).toHaveValue(DESCRIPTION);
+    expect(screen.getByLabelText('ما الذي تريد إصلاحه؟ وما الأعراض التي لاحظتها؟')).toHaveValue(
+      DESCRIPTION,
+    );
     expect(screen.getByRole('radio', { name: 'أسفل الحوض' })).toBeChecked();
     await waitFor(() =>
       expect(screen.getByTestId('intake-save-status')).toHaveTextContent('تم حفظ الإجابات'),
@@ -451,7 +540,9 @@ describe('RequestIntakePanel — server-owned scope and draft persistence', () =
       await screen.findByRole('group', { name: /أين ترى التسرب؟/ });
       expect(screen.getByRole('radio', { name: 'أسفل الحوض' })).toBeInTheDocument();
       expect(screen.queryByRole('group', { name: /Where do you see the leak/ })).toBeNull();
-      expect(screen.getByLabelText('ماذا لاحظت، أو ما الذي تريد تركيبه؟')).toHaveValue(DESCRIPTION);
+      expect(screen.getByLabelText('ما الذي تريد إصلاحه؟ وما الأعراض التي لاحظتها؟')).toHaveValue(
+        DESCRIPTION,
+      );
     },
   );
 

@@ -1,6 +1,7 @@
-import type {
-  AvailableJobSummary,
-  ProviderAvailableRequestSummary,
+import {
+  SERVICE_SPECIALTIES,
+  type AvailableJobSummary,
+  type ProviderAvailableRequestSummary,
 } from '@homeservicemarketplace/contracts';
 
 import type { ServiceRequest } from '../../app/context/EcosystemContext';
@@ -124,7 +125,11 @@ const ICON_BY_SLUG: Record<string, string> = {
 // keeps the two surfaces visually consistent.
 export function iconForCategorySlug(slug: string | null): string {
   if (!slug) return '🛠️';
-  return ICON_BY_SLUG[slug] ?? '🛠️';
+  return (
+    ICON_BY_SLUG[slug] ??
+    SERVICE_SPECIALTIES.find((specialty) => specialty.slug === slug)?.icon ??
+    '🛠️'
+  );
 }
 
 // Minutes → human-readable label used on the My Bids cards.

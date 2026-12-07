@@ -12,8 +12,9 @@ import {
 } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from './api';
+import * as authApi from './auth-api';
 import { AuthProvider, createAuthQueryClient, useAuth } from './auth-provider';
-import { AUTH_BOUNDARY_KEY, recordVerifiedLogin } from './auth-session-boundary';
+import { AUTH_BOUNDARY_KEY, authRequestScope, recordVerifiedLogin } from './auth-session-boundary';
 import { GuestOnly, RequireAuth } from './route-guards';
 
 vi.mock('./realtime/use-realtime-socket', () => ({ useRealtimeSocket: () => undefined }));
@@ -105,7 +106,7 @@ beforeEach(() => {
   mock = new MockAdapter(api);
   client = createAuthQueryClient();
   document.cookie = 'hsm_csrf=synthetic-expiry-test;path=/';
-  mock.onGet('/v1/auth/me').reply(200, PROVIDER);
+  mock.onGet('/v1/auth/session').reply(200, PROVIDER);
   mock.onPost('/v1/auth/refresh').reply(200);
   mock.onGet(HUB_PATH).reply(401, { error: { code: 'AUTH_TOKEN_EXPIRED' } });
 });
@@ -118,6 +119,57 @@ afterEach(() => {
 });
 
 describe('onboarding session recovery after the authenticated session ends', () => {
+  it('does not let an earlier anonymous result expire a newly established account', async () => {
+    renderApp();
+    await screen.findByTestId('private-onboarding');
+    let resolve!: (session: null) => void;
+    const pending = new Promise<null>((done) => {
+      resolve = done;
+    });
+    const read = vi.spyOn(authApi, 'getSession').mockReturnValueOnce(pending);
+    const refetch = client.refetchQueries({ queryKey: ['auth', 'me'], exact: true });
+    try {
+      await waitFor(() => expect(read).toHaveBeenCalledOnce());
+      const replacement = { ...PROVIDER, id: 'replacement-provider' };
+      await act(async () => {
+        recordVerifiedLogin();
+        client.setQueryData(['auth', 'me'], replacement);
+        client.setQueryData(PRIVATE_QUERY, { ownerId: replacement.id });
+        resolve(null);
+        await refetch;
+      });
+      expect(client.getQueryData(['auth', 'me'])).toEqual(replacement);
+      await waitFor(() => expect(screen.getByTestId('identity')).toHaveTextContent(replacement.id));
+      expect(screen.getByTestId('expired')).toHaveTextContent('false');
+      expect(client.getQueryData(PRIVATE_QUERY)).toEqual({ ownerId: replacement.id });
+      expect(screen.queryByTestId('public-recovery')).not.toBeInTheDocument();
+    } finally {
+      read.mockRestore();
+    }
+  });
+
+  it('purges private state when all session cookies disappear and discovery returns anonymous', async () => {
+    renderApp();
+    await screen.findByTestId('private-onboarding');
+    client.setQueryData(PRIVATE_QUERY, { ownerId: PROVIDER.id, privateNote: 'Do not retain' });
+    const before = authRequestScope();
+    const cookieRead = vi.spyOn(document, 'cookie', 'get').mockReturnValue('');
+    mock.onGet('/v1/auth/session').reply(200, null);
+    try {
+      await act(async () => {
+        await client.refetchQueries({ queryKey: ['auth', 'me'], exact: true });
+      });
+      await screen.findByTestId('public-recovery');
+      expect(screen.getByTestId('identity')).toHaveTextContent('guest');
+      expect(screen.getByTestId('expired')).toHaveTextContent('true');
+      expect(client.getQueryData(PRIVATE_QUERY)).toBeUndefined();
+      expect(authRequestScope()).not.toBe(before);
+      expect(mock.history.post).toHaveLength(0);
+    } finally {
+      cookieRead.mockRestore();
+    }
+  });
+
   it('purges private state after one refresh and retry, then preserves the full task destination', async () => {
     renderApp();
     await expireAuthenticatedOnboarding();
@@ -138,7 +190,7 @@ describe('onboarding session recovery after the authenticated session ends', () 
   });
 
   it('sends an initially anonymous visitor to ordinary login, even after a terminal retry401', async () => {
-    mock.onGet('/v1/auth/me').reply(401);
+    mock.onGet('/v1/auth/session').reply(401);
     renderApp();
 
     await screen.findByTestId('login');
@@ -221,7 +273,7 @@ describe('onboarding session recovery after the authenticated session ends', () 
     renderApp();
     await expireAuthenticatedOnboarding();
     const newProvider = { ...PROVIDER, id: 'different-provider', email: 'second@example.test' };
-    mock.onGet('/v1/auth/me').reply(200, newProvider);
+    mock.onGet('/v1/auth/session').reply(200, newProvider);
 
     await act(async () => {
       recordVerifiedLogin();

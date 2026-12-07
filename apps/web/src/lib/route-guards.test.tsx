@@ -76,7 +76,7 @@ afterEach(() => {
 
 describe('RequireAuth forwards outlet context', () => {
   it('authenticated child route receives the Root layout context intact', async () => {
-    mock.onGet('/v1/auth/me').reply(200, MOCK_ME);
+    mock.onGet('/v1/auth/session').reply(200, MOCK_ME);
 
     const ctx: TestCtx = { isOffline: true, marker: 'from-root' };
 
@@ -103,7 +103,7 @@ describe('RequireAuth forwards outlet context', () => {
   });
 
   it('propagates through multiple levels (Root → RequireAuth → nested layout → page)', async () => {
-    mock.onGet('/v1/auth/me').reply(200, MOCK_ME);
+    mock.onGet('/v1/auth/session').reply(200, MOCK_ME);
 
     const ctx: TestCtx = { isOffline: false, marker: 'deep' };
 
@@ -139,7 +139,7 @@ describe('RequireAuth forwards outlet context', () => {
 
 describe('GuestOnly forwards outlet context', () => {
   it('unauthenticated child route (e.g. /login) receives the Root layout context', async () => {
-    mock.onGet('/v1/auth/me').reply(401, {});
+    mock.onGet('/v1/auth/session').reply(401, {});
     mock.onPost('/v1/auth/refresh').reply(401, {});
 
     const ctx: TestCtx = { isOffline: false, marker: 'guest-branch' };
@@ -168,7 +168,7 @@ describe('GuestOnly forwards outlet context', () => {
     // before LoginPage's own post-OTP navigate() callback runs. The guard must
     // therefore honor the same sanitized query target instead of falling back
     // to /home.
-    mock.onGet('/v1/auth/me').reply(200, MOCK_ME);
+    mock.onGet('/v1/auth/session').reply(200, MOCK_ME);
 
     render(
       <AuthProvider client={qc}>
@@ -199,7 +199,7 @@ describe('Login → OTP → /home does not crash on context', () => {
     // Before the fix this render throws. We simulate the redirect by
     // starting at /home with /me already authenticated — the same code path
     // HomePage hits on mount.
-    mock.onGet('/v1/auth/me').reply(200, MOCK_ME);
+    mock.onGet('/v1/auth/session').reply(200, MOCK_ME);
 
     const ctx: TestCtx = { isOffline: false, marker: 'post-otp-landing' };
 
@@ -228,7 +228,7 @@ describe('Login → OTP → /home does not crash on context', () => {
 
 describe('Refresh on /home (cold mount under the full layout chain)', () => {
   it('direct navigation to /home (no prior history) still receives context', async () => {
-    mock.onGet('/v1/auth/me').reply(200, MOCK_ME);
+    mock.onGet('/v1/auth/session').reply(200, MOCK_ME);
 
     const ctx: TestCtx = { isOffline: false, marker: 'cold-mount' };
 
@@ -256,7 +256,7 @@ describe('Refresh on /home (cold mount under the full layout chain)', () => {
   it.each(['/home/bookings', '/home/messages', '/home/profile', '/provider'])(
     '%s also receives context (all tab/sibling protected routes)',
     async (path) => {
-      mock.onGet('/v1/auth/me').reply(200, MOCK_ME);
+      mock.onGet('/v1/auth/session').reply(200, MOCK_ME);
 
       const ctx: TestCtx = { isOffline: false, marker: `cold-${path}` };
 

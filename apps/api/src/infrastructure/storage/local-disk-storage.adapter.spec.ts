@@ -187,6 +187,94 @@ describe('LocalDiskStorageAdapter', () => {
     ).rejects.toThrow('signature-mismatch');
   });
 
+  it('accepts a configured directory with a trailing separator and reads the stored bytes', async () => {
+    const adapter = new LocalDiskStorageAdapter(makeConfig({ LOCAL_STORAGE_DIR: `${ROOT}/` }));
+    const key = 'requests/ref/trailing.png';
+    const grant = new URL(
+      (await adapter.presignUpload({ key, contentType: 'image/png', sizeBytes: 4 })).uploadUrl,
+    );
+    await adapter.acceptUpload({
+      key,
+      sig: grant.searchParams.get('sig')!,
+      exp: Number(grant.searchParams.get('exp')),
+      contentType: 'image/png',
+      sizeBytes: 4,
+      body: Buffer.from('PNG!'),
+      actualContentType: 'image/png',
+    });
+    expect(await readFile(join(ROOT, key))).toEqual(Buffer.from('PNG!'));
+  });
+
+  it.each(['EACCES', 'ENOSPC', 'EIO'])(
+    'classifies a local %s write failure without exposing the disk path',
+    async (code) => {
+      const adapter = new LocalDiskStorageAdapter(makeConfig({ LOCAL_STORAGE_DIR: ROOT }));
+      const key = 'requests/ref/storage-fault.png';
+      const grant = new URL(
+        (await adapter.presignUpload({ key, contentType: 'image/png', sizeBytes: 4 })).uploadUrl,
+      );
+      const failure = Object.assign(new Error(`cannot write ${ROOT}/private-file`), { code });
+      const open = jest.spyOn(fsPromises, 'open').mockRejectedValueOnce(failure);
+      try {
+        await expect(
+          adapter.acceptUpload({
+            key,
+            sig: grant.searchParams.get('sig')!,
+            exp: Number(grant.searchParams.get('exp')),
+            contentType: 'image/png',
+            sizeBytes: 4,
+            body: Buffer.from('PNG!'),
+            actualContentType: 'image/png',
+          }),
+        ).rejects.toMatchObject({
+          name: 'StorageFaultError',
+          message: code === 'EACCES' ? 'storage-denied' : 'storage-unavailable',
+        });
+      } finally {
+        open.mockRestore();
+      }
+      await expect(readFile(join(ROOT, key))).rejects.toMatchObject({ code: 'ENOENT' });
+    },
+  );
+
+  it('removes its own incomplete bytes after an interrupted write so a retry can succeed', async () => {
+    const adapter = new LocalDiskStorageAdapter(makeConfig({ LOCAL_STORAGE_DIR: ROOT }));
+    const key = 'requests/ref/interrupted.png';
+    const grant = new URL(
+      (await adapter.presignUpload({ key, contentType: 'image/png', sizeBytes: 4 })).uploadUrl,
+    );
+    const input = {
+      key,
+      sig: grant.searchParams.get('sig')!,
+      exp: Number(grant.searchParams.get('exp')),
+      contentType: 'image/png',
+      sizeBytes: 4,
+      body: Buffer.from('PNG!'),
+      actualContentType: 'image/png',
+    };
+    const handle = {
+      writeFile: jest.fn(async () => {
+        await writeFile(join(ROOT, key), 'P', { flag: 'wx' });
+        throw Object.assign(new Error('interrupted'), { code: 'EIO' });
+      }),
+      close: jest.fn(async () => undefined),
+    };
+    const open = jest
+      .spyOn(fsPromises, 'open')
+      .mockResolvedValueOnce(handle as unknown as Awaited<ReturnType<typeof fsPromises.open>>);
+    try {
+      await expect(adapter.acceptUpload(input)).rejects.toMatchObject({
+        name: 'StorageFaultError',
+      });
+    } finally {
+      open.mockRestore();
+    }
+    expect(handle.close).toHaveBeenCalled();
+    await expect(readFile(join(ROOT, key))).rejects.toMatchObject({ code: 'ENOENT' });
+    await adapter.acceptUpload(input);
+    expect(await readFile(join(ROOT, key))).toEqual(input.body);
+  });
+
   it('acceptUpload treats a non-string signature as a mismatch, never a comparison', async () => {
     const adapter = new LocalDiskStorageAdapter(makeConfig({ LOCAL_STORAGE_DIR: ROOT }));
     const key = 'r/array-sig.jpg';

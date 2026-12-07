@@ -89,7 +89,7 @@ function renderProvider() {
 
 function mockDraftProvider() {
   mock.onGet('/v1/me/provider/capabilities').reply(200, APPLYING_CAPABILITIES);
-  mock.onGet('/v1/auth/me').reply(200, MOCK_ME);
+  mock.onGet('/v1/auth/session').reply(200, MOCK_ME);
   mock.onGet('/v1/me/provider/profile').reply(200, { profile: DRAFT_PROFILE });
   mock.onGet(/\/v1\/(me\/)?provider\/(available-requests|jobs|bids|bookings|earnings)/).reply(403, {
     code: 'FORBIDDEN',

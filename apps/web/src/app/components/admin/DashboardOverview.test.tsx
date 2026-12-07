@@ -164,7 +164,7 @@ afterEach(() => {
 
 describe('AdminDashboard — DashboardOverview (Sprint 6.4)', () => {
   it('R17-D: shows each currency separately and never a cross-currency sum', async () => {
-    mock.onGet('/v1/auth/me').reply(200, ADMIN_ME);
+    mock.onGet('/v1/auth/session').reply(200, ADMIN_ME);
     mock.onGet('/v1/admin/analytics/overview').reply(200, MIXED);
     mock.onGet('/v1/admin/analytics/revenue').reply(200, REVENUE);
 
@@ -179,7 +179,7 @@ describe('AdminDashboard — DashboardOverview (Sprint 6.4)', () => {
   });
 
   it('R17-D: a failed analytics load shows a dash, never a zero', async () => {
-    mock.onGet('/v1/auth/me').reply(200, ADMIN_ME);
+    mock.onGet('/v1/auth/session').reply(200, ADMIN_ME);
     mock.onGet('/v1/admin/analytics/overview').reply(500, {});
     mock.onGet('/v1/admin/analytics/revenue').reply(500, {});
 
@@ -190,7 +190,7 @@ describe('AdminDashboard — DashboardOverview (Sprint 6.4)', () => {
   });
 
   it('renders KPI values from /v1/admin/analytics/overview', async () => {
-    mock.onGet('/v1/auth/me').reply(200, ADMIN_ME);
+    mock.onGet('/v1/auth/session').reply(200, ADMIN_ME);
     mock.onGet('/v1/admin/analytics/overview').reply(200, OVERVIEW);
     mock.onGet('/v1/admin/analytics/revenue').reply(200, REVENUE);
 
@@ -217,7 +217,7 @@ describe('AdminDashboard — DashboardOverview (Sprint 6.4)', () => {
   });
 
   it('range chip toggle triggers another /overview request with new from/to', async () => {
-    mock.onGet('/v1/auth/me').reply(200, ADMIN_ME);
+    mock.onGet('/v1/auth/session').reply(200, ADMIN_ME);
     const overviewParams: Array<{ from?: string; to?: string }> = [];
     mock.onGet('/v1/admin/analytics/overview').reply((config) => {
       const p = (config.params as { from?: string; to?: string } | undefined) ?? {};
@@ -238,7 +238,7 @@ describe('AdminDashboard — DashboardOverview (Sprint 6.4)', () => {
   });
 
   it('does not leak passwordHash / payment secrets in the rendered DOM', async () => {
-    mock.onGet('/v1/auth/me').reply(200, ADMIN_ME);
+    mock.onGet('/v1/auth/session').reply(200, ADMIN_ME);
     mock.onGet('/v1/admin/analytics/overview').reply(200, OVERVIEW);
     mock.onGet('/v1/admin/analytics/revenue').reply(200, REVENUE);
 
@@ -257,7 +257,7 @@ describe('AdminDashboard — DashboardOverview (Sprint 6.4)', () => {
 
 describe('AdminDashboard — K02 exclusions', () => {
   it('counts legacy-unit and hourly bookings instead of summing them', async () => {
-    mock.onGet('/v1/auth/me').reply(200, ADMIN_ME);
+    mock.onGet('/v1/auth/session').reply(200, ADMIN_ME);
     mock.onGet('/v1/admin/analytics/overview').reply(200, {
       ...OVERVIEW,
       excludedAmounts: [
@@ -278,7 +278,7 @@ describe('AdminDashboard — K02 exclusions', () => {
 
 describe('AdminDashboard — DashboardOverview resilience (R17-D)', () => {
   it('K02: a payload without amountScale renders as unverified instead of crashing', async () => {
-    mock.onGet('/v1/auth/me').reply(200, ADMIN_ME);
+    mock.onGet('/v1/auth/session').reply(200, ADMIN_ME);
     const legacyRows = OVERVIEW.revenueByCurrency.map(({ amountScale: _s, ...row }) => row);
     mock
       .onGet('/v1/admin/analytics/overview')
@@ -297,7 +297,7 @@ describe('AdminDashboard — DashboardOverview resilience (R17-D)', () => {
   });
 
   it('shows a dash, not a crash, when the per-currency breakdown is missing', async () => {
-    mock.onGet('/v1/auth/me').reply(200, ADMIN_ME);
+    mock.onGet('/v1/auth/session').reply(200, ADMIN_ME);
     const { revenueByCurrency: _omit, ...legacy } = OVERVIEW;
     void _omit;
     mock.onGet('/v1/admin/analytics/overview').reply(200, legacy);
