@@ -3,7 +3,7 @@ import {
   INTAKE_SHARED_QUESTION_IDS,
   type IntakeSessionView,
 } from '@homeservicemarketplace/contracts';
-import { useLang } from '../../i18n/LanguageContext';
+import { useIntakeLang } from './useIntakeLang';
 
 export function IntakeReviewCard({
   session,
@@ -14,7 +14,7 @@ export function IntakeReviewCard({
   compact?: boolean;
   focusHeading?: boolean;
 }) {
-  const { t, lang } = useLang();
+  const { t, lang } = useIntakeLang();
   const items = session.review.workItems;
   const multipleItems = Boolean(items && items.length > 1);
   const headingRef = useRef<HTMLHeadingElement>(null);

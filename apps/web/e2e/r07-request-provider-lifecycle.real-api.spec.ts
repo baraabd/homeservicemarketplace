@@ -178,7 +178,7 @@ test.describe('R07 request-to-provider lifecycle — real browsers, API and Post
     await page.goto(`${BASE_URL}/home`);
     await page
       .getByTestId('service-categories-grid')
-      .getByRole('button', { name: 'Plumbing', exact: true })
+      .getByRole('button', { name: 'Plumbing and sanitary installations', exact: true })
       .click();
     expect(seekerAssets.missing).toEqual([]);
     await page.getByLabel('What would you like done?', { exact: true }).selectOption('inspect');

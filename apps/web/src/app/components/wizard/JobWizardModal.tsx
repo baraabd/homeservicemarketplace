@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import {
   X,
   ChevronLeft,
@@ -25,16 +25,12 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { combineLocalDateTimeToIso, todayLocalDateString } from '../../../lib/schedule-time';
-// Leaflet is consumed only for the divIcon factory below — the
-// MapContainer / Marker / TileLayer are mounted inside LocationMap.
-import { divIcon } from 'leaflet';
 import { Button } from '../ds/Button';
-import { LocationMap } from '../ds/LocationMap';
 import { iconForCategorySlug } from '../../../lib/provider/available-jobs-adapter';
 import { SegmentedTimePicker } from '../ds/SegmentedTimePicker';
 import { TextField } from '../ds/TextField';
 import { useSwipe } from '../../hooks/useSwipe';
-import { useLang } from '../../i18n/LanguageContext';
+import { useIntakeLang } from '../../features/request-intake/useIntakeLang';
 import { useAddresses } from '../../hooks/seeker/useAddresses';
 import { useCreateServiceRequest } from '../../hooks/seeker/useCreateServiceRequest';
 import { reverseGeocode } from '../../../lib/reverse-geocode';
@@ -51,6 +47,10 @@ import { useRequestDialogFocus } from '../../features/request-intake/useRequestD
 // browser bundle and throw `exports is not defined`. The backend mirrors
 // this cap independently. See lib/request-media/constants.ts.
 import { MAX_REQUEST_MEDIA_ITEMS } from '../../../lib/request-media/constants';
+
+// The map is needed only after the customer reviews the detailed work scope.
+// Keep its renderer and Leaflet out of the initial question step.
+const JobLocationMap = lazy(() => import('./JobLocationMap'));
 
 // ─── Service config ───────────────────────────────────────────────────────────
 const SERVICE_CONFIG: Record<string, { icon: React.ReactNode; color: string; bg: string }> = {
@@ -240,7 +240,7 @@ export function JobWizardModal({
   isOpen,
   onClose,
 }: JobWizardModalProps) {
-  const { t, dir, lang } = useLang();
+  const { t, dir, lang } = useIntakeLang();
   const langKey: 'en' | 'ar' = lang === 'ar' ? 'ar' : 'en';
 
   const [step, setStep] = useState(1);
@@ -593,26 +593,6 @@ export function JobWizardModal({
   // and no coords have been captured. The map still renders so the
   // operator can drop a pin manually instead of seeing a placeholder.
   const ALEPPO_FALLBACK: [number, number] = [36.2012, 37.1612];
-
-  // Resolve by the selected category identity; translated labels are not slugs.
-  // The trusted icon table keeps administrator-supplied text out of Leaflet HTML.
-  const categoryEmoji = useMemo(() => {
-    return iconForCategorySlug(activeCategory?.slug ?? null);
-  }, [activeCategory?.slug]);
-  const categoryIcon = useMemo(
-    () =>
-      divIcon({
-        className: 'job-wizard-pin',
-        html: `
-          <div class="relative w-10 h-10 rounded-2xl flex items-center justify-center shadow-xl border-2 border-white" style="background:#f59e0b;">
-            <span style="font-size:18px;line-height:1;">${categoryEmoji}</span>
-          </div>
-        `,
-        iconSize: [40, 40],
-        iconAnchor: [20, 20],
-      }),
-    [categoryEmoji],
-  );
 
   const handlePost = async (): Promise<void> => {
     // Re-entrancy guard: the submit button already disables in
@@ -1188,18 +1168,29 @@ export function JobWizardModal({
                     if (element) element.inert = isPosting;
                   }}
                 >
-                  <LocationMap
-                    lat={geo.status === 'success' ? geo.lat : null}
-                    lng={geo.status === 'success' ? geo.lng : null}
-                    onCoordsChange={isPosting ? undefined : handleMapCoordsChange}
-                    ariaLabel={t('serviceLocation')}
-                    placeholderLabel={
-                      geo.status === 'success' ? t('locationCaptured') : t('gpsDetected')
+                  <Suspense
+                    fallback={
+                      <div
+                        role="status"
+                        className="flex h-[250px] items-center justify-center rounded-2xl bg-slate-100 text-sm text-slate-600"
+                      >
+                        {t('loading')}
+                      </div>
                     }
-                    centerFallback={ALEPPO_FALLBACK}
-                    icon={categoryIcon}
-                    height={250}
-                  />
+                  >
+                    <JobLocationMap
+                      categorySlug={activeCategory?.slug ?? null}
+                      lat={geo.status === 'success' ? geo.lat : null}
+                      lng={geo.status === 'success' ? geo.lng : null}
+                      onCoordsChange={isPosting ? undefined : handleMapCoordsChange}
+                      ariaLabel={t('serviceLocation')}
+                      placeholderLabel={
+                        geo.status === 'success' ? t('locationCaptured') : t('gpsDetected')
+                      }
+                      centerFallback={ALEPPO_FALLBACK}
+                      height={250}
+                    />
+                  </Suspense>
                   <button
                     type="button"
                     onClick={handleRequestLocation}

@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-require-imports -- adapters and the AWS SDK load only inside the R20 real-storage gate. */
 import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import type { S3Client } from '@aws-sdk/client-s3';
@@ -742,13 +742,17 @@ d('R20 storage adapters — real S3-compatible service', () => {
   describe('storage-root identity across processes', () => {
     const doctor = join(REPO, 'scripts/production/storage/storage-doctor.cjs');
 
-    function runDoctor(env: Record<string, string | undefined>) {
-      const res = spawnSync(process.execPath, [doctor], {
-        cwd: REPO,
-        env: { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, ...env },
-        encoding: 'utf8',
-        timeout: 60_000,
-      });
+    function runDoctor(env: Record<string, string | undefined>, cwd = REPO, apiDist?: string) {
+      const res = spawnSync(
+        process.execPath,
+        [doctor, ...(apiDist ? ['--api-dist', apiDist] : [])],
+        {
+          cwd,
+          env: { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, ...env },
+          encoding: 'utf8',
+          timeout: 60_000,
+        },
+      );
       return {
         status: res.status,
         report: res.stdout ? JSON.parse(res.stdout) : null,
@@ -801,9 +805,10 @@ d('R20 storage adapters — real S3-compatible service', () => {
       ).toBe('mismatch');
     });
 
-    it('local roots: same configured directory → same id; cwd-default elsewhere → absent, never searched', async () => {
+    it('local roots retain configured identities and the same package defaults across launch directories', async () => {
       const restrictedRoot = await mkdtemp(join(tmpdir(), 'hsm-r20-lr-'));
       const publicRoot = await mkdtemp(join(tmpdir(), 'hsm-r20-lp-'));
+      const workspace = await mkdtemp(join(tmpdir(), 'hsm-r20-package-'));
       try {
         const {
           ensureLocalRootMarker,
@@ -812,20 +817,73 @@ d('R20 storage adapters — real S3-compatible service', () => {
         await ensureLocalRootMarker(publicRoot, 'public');
         const env = { RESTRICTED_STORAGE_DIR: restrictedRoot, LOCAL_STORAGE_DIR: publicRoot };
         const a = runDoctor(env);
-        const b = runDoctor(env);
+        const b = runDoctor(env, join(REPO, 'apps/api'));
         expect(a.status).toBe(0);
+        expect(b.status).toBe(0);
         expect(a.report.namespaces).toEqual(b.report.namespaces);
         expect(JSON.stringify(a.report)).not.toContain(restrictedRoot);
-        const elsewhere = runDoctor({});
-        expect(elsewhere.status).toBe(3);
+
+        // Exercise the actual compiled resolver in an isolated API package.
+        // No real developer/CI store is created, modified or removed by this test.
+        const apiRoot = join(workspace, 'apps/api');
+        const apiDist = join(apiRoot, 'dist');
+        const storageDist = join(apiDist, 'infrastructure/storage');
+        await mkdir(storageDist, { recursive: true });
+        await writeFile(
+          join(apiRoot, 'package.json'),
+          JSON.stringify({ name: '@homeservicemarketplace/api' }),
+        );
+        await writeFile(join(workspace, 'pnpm-workspace.yaml'), 'packages:\n  - apps/*\n');
+        for (const file of ['storage-root.js', 'storage-diagnostics.js', 'storage-doctor.js']) {
+          await copyFile(
+            join(REPO, 'apps/api/dist/infrastructure/storage', file),
+            join(storageDist, file),
+          );
+        }
+
+        const emptyFromWorkspace = runDoctor({}, workspace, apiDist);
+        const emptyFromApi = runDoctor({}, apiRoot, apiDist);
+        expect(emptyFromWorkspace.status).toBe(3);
+        expect(emptyFromApi.report).toEqual(emptyFromWorkspace.report);
         expect(
-          elsewhere.report.namespaces.every(
-            (n: { rootSource: string }) => n.rootSource === 'cwd-default',
+          emptyFromWorkspace.report.namespaces.every(
+            (n: { rootSource: string; marker: string; rootId: string | null }) =>
+              n.rootSource === 'package-default' && n.marker === 'absent' && n.rootId === null,
           ),
         ).toBe(true);
+
+        const publicMarker = await ensureLocalRootMarker(join(apiRoot, '.media-uploads'), 'public');
+        const restrictedMarker = await ensureLocalRootMarker(
+          join(apiRoot, '.restricted-uploads'),
+          'restricted',
+        );
+        const fromWorkspace = runDoctor({}, workspace, apiDist);
+        const fromApi = runDoctor({}, apiRoot, apiDist);
+        expect(fromWorkspace.status).toBe(0);
+        expect(fromApi.status).toBe(0);
+        expect(fromApi.report).toEqual(fromWorkspace.report);
+        expect(fromWorkspace.report.namespaces).toEqual([
+          {
+            namespace: 'public',
+            driver: 'local',
+            rootSource: 'package-default',
+            marker: 'verified',
+            rootId: publicMarker.rootId,
+          },
+          {
+            namespace: 'restricted',
+            driver: 'local',
+            rootSource: 'package-default',
+            marker: 'verified',
+            rootId: restrictedMarker.rootId,
+          },
+        ]);
+        expect(fromWorkspace.report.namespaces).not.toEqual(a.report.namespaces);
+        expect(JSON.stringify(fromWorkspace.report)).not.toContain(workspace);
       } finally {
         await rm(restrictedRoot, { recursive: true, force: true });
         await rm(publicRoot, { recursive: true, force: true });
+        await rm(workspace, { recursive: true, force: true });
       }
     });
   });

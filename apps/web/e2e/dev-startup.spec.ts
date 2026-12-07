@@ -7,13 +7,17 @@ test.beforeEach(async ({ page }) => {
     const request = route.request();
     const publicPolicy =
       request.method() === 'GET' && new URL(request.url()).pathname === '/v1/auth/config';
+    const anonymousSession =
+      request.method() === 'GET' && new URL(request.url()).pathname === '/v1/auth/session';
     return route.fulfill({
-      status: publicPolicy ? 200 : 401,
+      status: publicPolicy || anonymousSession ? 200 : 401,
       contentType: 'application/json',
       body: JSON.stringify(
         publicPolicy
           ? { otpChannel: 'email', whatsappAvailable: false }
-          : { message: 'Unauthorized' },
+          : anonymousSession
+            ? null
+            : { message: 'Unauthorized' },
       ),
     });
   });

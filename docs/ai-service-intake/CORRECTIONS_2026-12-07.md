@@ -170,6 +170,34 @@ selection, the read-only storage doctor, recovery and diagnostic limits. Public
 and restricted storage remain separate; permissions and image validation remain
 in force.
 
+## Loading and regression gates
+
+The correction retains the existing performance limits. Detailed intake text is
+loaded with the request flow rather than the application shell. Leaflet and the
+service-specific map renderer load when the customer reaches the location step,
+after reviewing the work scope. The location controls, pin behavior and saved
+address remain unchanged; the pending map has a fixed-height loading state.
+
+The repository's production bundle measurement and unchanged budget checker
+passed **all 10 bundle checks**:
+
+| Brotli-compressed JavaScript | Initial correction | Final loading layout | Existing limit |
+| ---------------------------- | -----------------: | -------------------: | -------------: |
+| Application shell            |          185.6 KiB |        **182.6 KiB** |        185 KiB |
+| Opening the request wizard   |           67.8 KiB |         **32.3 KiB** |         65 KiB |
+
+These are the repository's Brotli-11 measurements, not observed network transfer
+times. The deferred address-map increment is 37.6 KiB; the map remains available
+at the step where it is used. No service, question or performance limit was
+removed to reach these results.
+
+Browser fixtures now model anonymous session discovery separately from the
+protected identity endpoint. Real-API selectors use the expanded canonical
+labels; internal slugs and scenario coordinates remain unchanged. The R20
+storage diagnostic regression also verifies actual compiled package-default
+resolution from both launch directories, rather than expecting the removed
+working-directory-dependent behavior.
+
 ## Additive database changes
 
 Apply both checked-in migrations before starting this API revision:

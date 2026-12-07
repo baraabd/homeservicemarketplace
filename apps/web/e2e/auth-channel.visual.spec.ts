@@ -234,12 +234,14 @@ test.describe('automatic country without coordinate lookup', () => {
       await page.route('**/v1/**', async (route) => {
         const path = new URL(route.request().url()).pathname;
         await route.fulfill({
-          status: path === '/v1/auth/config' ? 200 : 401,
+          status: path === '/v1/auth/config' || path === '/v1/auth/session' ? 200 : 401,
           contentType: 'application/json',
           body: JSON.stringify(
             path === '/v1/auth/config'
               ? { otpChannel: 'whatsapp', whatsappAvailable: true }
-              : { error: { code: 'UNAUTHORIZED' } },
+              : path === '/v1/auth/session'
+                ? null
+                : { error: { code: 'UNAUTHORIZED' } },
           ),
         });
       });

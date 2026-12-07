@@ -21,7 +21,7 @@ export const LANG_STORAGE_KEY = 'hsm.lang';
 // ─── API stubbing ────────────────────────────────────────────────────────────
 
 export interface StubOptions {
-  /** null → unauthenticated (the API answers 401 on /auth/me). */
+  /** null → anonymous /auth/session (200 null), with /auth/me still protected (401). */
   me?: Record<string, unknown> | null;
   users?: unknown[];
   providers?: unknown[];
@@ -231,6 +231,7 @@ export async function stubApi(page: Page, options: StubOptions = {}): Promise<vo
       return json({ documents: Object.values(CURRENT_LEGAL_DOCUMENTS), acceptanceOpen: true });
     }
 
+    if (new URL(url).pathname === '/v1/auth/session') return json(me);
     if (url.includes('/auth/me')) {
       return me
         ? json(me)

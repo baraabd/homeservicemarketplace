@@ -38,6 +38,10 @@ const POINTS = {
   },
 };
 type Service = keyof typeof POINTS;
+const SERVICE_LABELS: Record<Service, string> = {
+  Plumbing: 'Plumbing and sanitary installations',
+  Electrical: 'Electrical',
+};
 
 async function withDb<T>(run: (db: Client) => Promise<T>): Promise<T> {
   if (!process.env.DATABASE_URL) throw new Error('R09 session acceptance requires DATABASE_URL');
@@ -186,7 +190,7 @@ async function defaultAddress(account: Account, service: Service): Promise<strin
 async function openRequestDraft(page: Page, service: Service, description: string): Promise<void> {
   await page
     .getByTestId('service-categories-grid')
-    .getByRole('button', { name: service, exact: true })
+    .getByRole('button', { name: SERVICE_LABELS[service], exact: true })
     .click();
   await page.getByLabel('What would you like done?', { exact: true }).selectOption('repair');
   await page.locator('#intake-description').fill(description);

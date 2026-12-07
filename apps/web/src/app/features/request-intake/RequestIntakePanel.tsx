@@ -9,7 +9,7 @@ import {
   type IntakeWorkType,
 } from '@homeservicemarketplace/contracts';
 import { Button } from '../../components/ds/Button';
-import { useLang } from '../../i18n/LanguageContext';
+import { useIntakeLang } from './useIntakeLang';
 import { IntakeQuestionField } from './IntakeQuestionField';
 import { IntakeReviewCard } from './IntakeReviewCard';
 import type { RequestIntakeController } from './useRequestIntake';
@@ -41,7 +41,7 @@ export function RequestIntakePanel({
   onEdit: () => void;
   onCloseWithoutSaving?: () => void;
 }) {
-  const { lang, dir, t } = useLang();
+  const { lang, dir, t } = useIntakeLang();
   const [questionId, setQuestionId] = useState<string | null>(null);
   const [showAll, setShowAll] = useState(false);
   const [discardId, setDiscardId] = useState<string | null>(null);

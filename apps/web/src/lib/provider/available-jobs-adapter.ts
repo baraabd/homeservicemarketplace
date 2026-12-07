@@ -1,7 +1,6 @@
-import {
-  SERVICE_SPECIALTIES,
-  type AvailableJobSummary,
-  type ProviderAvailableRequestSummary,
+import type {
+  AvailableJobSummary,
+  ProviderAvailableRequestSummary,
 } from '@homeservicemarketplace/contracts';
 
 import type { ServiceRequest } from '../../app/context/EcosystemContext';
@@ -116,6 +115,23 @@ const ICON_BY_SLUG: Record<string, string> = {
   carpentry: '🔨',
   painting: '🎨',
   gardening: '🌿',
+  'solar-energy': '☀️',
+  upholstery: '🛋️',
+  masonry: '🧱',
+  'fit-out': '🏗️',
+  'appliance-repair': '🧺',
+  heaters: '♨️',
+  'electronics-medical': '🔌',
+  'smart-home': '📡',
+  flooring: '◻️',
+  'tile-polishing': '💎',
+  elevators: '🛗',
+  metalwork: '⚒️',
+  glass: '🪟',
+  aluminium: '▣',
+  satellite: '📺',
+  'services-other': '🛠️',
+  general: '🏠',
   moving: '📦',
   handyman: '🛠️',
 };
@@ -125,11 +141,9 @@ const ICON_BY_SLUG: Record<string, string> = {
 // keeps the two surfaces visually consistent.
 export function iconForCategorySlug(slug: string | null): string {
   if (!slug) return '🛠️';
-  return (
-    ICON_BY_SLUG[slug] ??
-    SERVICE_SPECIALTIES.find((specialty) => specialty.slug === slug)?.icon ??
-    '🛠️'
-  );
+  // Presentation-only lookup: do not eagerly load the bilingual catalog into
+  // every consumer of this small adapter, including the application shell.
+  return ICON_BY_SLUG[slug] ?? '🛠️';
 }
 
 // Minutes → human-readable label used on the My Bids cards.
