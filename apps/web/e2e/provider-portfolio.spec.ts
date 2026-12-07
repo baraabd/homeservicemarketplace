@@ -1,7 +1,8 @@
 import { verifiedWorkArea, WORK_AREA_CITIES } from './work-area-city-fixtures';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, type Route, type TestInfo } from '@playwright/test';
 
 import { WORKING_CAPABILITIES } from '../src/test-support/provider-capability-fixtures';
+import { assertFontsReady, serveVendoredAssets } from './prototype-assets';
 
 import {
   expectContainedInParent,
@@ -95,6 +96,12 @@ const COPY = {
     keep: 'Keep it',
     pending: 'Being checked',
     rejected: 'Not published',
+    unavailable: 'Photo unavailable. Try loading it again or upload a replacement.',
+    reload: 'Reload photos',
+    retry: 'Try again',
+    file: 'Choose a photo file',
+    storageError: 'Photo storage is temporarily unavailable. Please try again.',
+    networkError: 'The upload did not finish. Check your connection and try again.',
   },
   ar: {
     section: 'أعمالك',
@@ -107,6 +114,12 @@ const COPY = {
     keep: 'الاحتفاظ بها',
     pending: 'قيد المراجعة',
     rejected: 'غير منشورة',
+    unavailable: 'الصورة غير متاحة. أعد تحميلها أو ارفع صورة بديلة.',
+    reload: 'إعادة تحميل الصور',
+    retry: 'أعد المحاولة',
+    file: 'اختر ملف صورة',
+    storageError: 'خدمة حفظ الصور غير متاحة مؤقتًا. أعد المحاولة.',
+    networkError: 'لم يكتمل الرفع. تحقق من اتصالك وأعد المحاولة.',
   },
 } as const;
 
@@ -115,6 +128,7 @@ interface Options {
   remainingSlots?: number;
   onReorder?: (ids: string[]) => void;
   onDelete?: (id: string) => void;
+  onImageRead?: (route: Route) => Promise<void>;
 }
 
 async function openPortfolio(
@@ -123,6 +137,7 @@ async function openPortfolio(
   options: Options = {},
 ): Promise<void> {
   const items = options.items ?? [];
+  const assets = await serveVendoredAssets(page);
   await seedLanguage(page, lang);
   await page.route('**/v1/**', async (route) => {
     const url = route.request().url();
@@ -135,6 +150,13 @@ async function openPortfolio(
     if (url.includes('/me/provider/portfolio/reorder')) {
       options.onReorder?.(JSON.parse(route.request().postData() ?? '{}').itemIds ?? []);
       return json({ items, remainingSlots: options.remainingSlots ?? 11, maxItems: 12 });
+    }
+    if (/\/me\/provider\/portfolio\/[^/]+\/media$/.test(new URL(url).pathname)) {
+      if (options.onImageRead) return options.onImageRead(route);
+      return route.fulfill({
+        contentType: 'image/gif',
+        body: Buffer.from(PIXEL.split(',')[1], 'base64'),
+      });
     }
     if (url.includes('/me/provider/portfolio')) {
       if (route.request().method() === 'DELETE') {
@@ -153,6 +175,34 @@ async function openPortfolio(
   // does not silently start clicking some other control if the nav changes.
   await page.getByRole('link', { name: lang === 'ar' ? 'ملفي' : 'Profile' }).click();
   await expect(page.getByRole('region', { name: COPY[lang].section })).toBeVisible();
+  expect(assets.missing).toEqual([]);
+}
+
+/** Mocked UI evidence; real API/storage behavior has separate integration coverage. */
+async function capturePortfolioRecovery(
+  page: Page,
+  testInfo: TestInfo,
+  lang: 'en' | 'ar',
+  state: string,
+  widths: readonly number[],
+) {
+  await assertFontsReady(page);
+  for (const width of widths) {
+    await page.setViewportSize({ width, height: 844 });
+    await expectNoHorizontalPageOverflow(page);
+    await expect(page.getByRole('region', { name: COPY[lang].section })).toBeVisible();
+    // The provider shell scrolls inside the page; fullPage alone can capture
+    // the profile header while the gallery under review is below the fold.
+    const subject = page.getByTestId(
+      state.includes('error') ? 'portfolio-error' : 'portfolio-grid',
+    );
+    await subject.scrollIntoViewIfNeeded();
+    await expect(subject).toBeInViewport();
+    await page.screenshot({
+      path: testInfo.outputPath(`portfolio-${state}-${lang}-${width}.png`),
+      fullPage: true,
+    });
+  }
 }
 
 for (const lang of ['en', 'ar'] as const) {
@@ -181,6 +231,158 @@ for (const lang of ['en', 'ar'] as const) {
       await expect(page.getByText(c.pending)).toBeVisible();
       await expect(page.getByText(c.rejected)).toBeVisible();
       await expectNoHorizontalPageOverflow(page);
+    });
+
+    test('recovers a protected image after a visible 404 and explicit reload', async ({
+      page,
+    }, testInfo) => {
+      await page.setViewportSize({ width: 390, height: 844 });
+      let restored = false;
+      let reads = 0;
+      const item = portfolioItem('missing', 'Kitchen', 0);
+      item.media = { url: '/v1/me/provider/portfolio/missing/media', contentType: 'image/gif' };
+      await openPortfolio(page, lang, {
+        items: [item],
+        onImageRead: async (route) => {
+          reads += 1;
+          if (!restored) {
+            await route.fulfill({
+              status: 404,
+              contentType: 'application/json',
+              body: JSON.stringify({ error: { code: 'NOT_FOUND' } }),
+            });
+          } else {
+            await route.fulfill({
+              status: 200,
+              contentType: 'image/gif',
+              body: Buffer.from(PIXEL.split(',')[1], 'base64'),
+            });
+          }
+        },
+      });
+      await expect(page.getByText(c.unavailable)).toBeVisible();
+      await expect(page.getByRole('button', { name: c.reload })).toBeVisible();
+      await expectContainedInParent(
+        page.getByTestId('portfolio-grid'),
+        'unavailable portfolio grid',
+      );
+      await expectNoHorizontalPageOverflow(page);
+      await capturePortfolioRecovery(
+        page,
+        testInfo,
+        lang,
+        'missing',
+        [320, 390, 430, 768, 1024, 1440],
+      );
+      await page.setViewportSize({ width: 390, height: 844 });
+      const missingReads = reads;
+      restored = true;
+      await page.getByRole('button', { name: c.reload }).focus();
+      await page.getByRole('button', { name: c.reload }).press('Enter');
+      const photo = page.getByAltText('Kitchen', { exact: true });
+      await expect(photo).toBeVisible();
+      await expect
+        .poll(() => photo.evaluate((node) => (node as HTMLImageElement).naturalWidth))
+        .toBeGreaterThan(0);
+      expect(reads).toBe(missingReads + 1);
+      await expect(page.getByText(c.unavailable)).toBeHidden();
+      await capturePortfolioRecovery(page, testInfo, lang, 'restored', [390, 1440]);
+    });
+
+    test('distinguishes mocked storage and network PUT failures before a successful retry', async ({
+      page,
+    }, testInfo) => {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await openPortfolio(page, lang, { items: [], remainingSlots: 12 });
+      let reserved = 0;
+      let puts = 0;
+      const attached: ReturnType<typeof portfolioItem>[] = [];
+      const writePreconditions: Array<string | undefined> = [];
+      await page.route('**/v1/media/presigned-url', async (route) => {
+        reserved += 1;
+        const key = `portfolio-staging/test/photo-${reserved}.png`;
+        await route.fulfill({
+          contentType: 'application/json',
+          body: JSON.stringify({
+            items: [
+              {
+                uploadUrl: new URL(`/v1/media/uploads/${key}`, page.url()).href,
+                fileUrl: new URL(`/v1/media/files/${key}`, page.url()).href,
+                expiresAt: new Date(Date.now() + 300_000).toISOString(),
+              },
+            ],
+          }),
+        });
+      });
+      await page.route('**/v1/media/uploads/**', async (route) => {
+        puts += 1;
+        writePreconditions.push(route.request().headers()['if-none-match']);
+        if (puts === 1) {
+          await route.fulfill({
+            status: 503,
+            contentType: 'application/json',
+            body: JSON.stringify({ error: { code: 'DEPENDENCY_UNAVAILABLE' } }),
+          });
+        } else if (puts === 2) await route.abort('connectionfailed');
+        else await route.fulfill({ status: 204, body: '' });
+      });
+      await page.route('**/v1/me/provider/portfolio', async (route) => {
+        if (route.request().method() === 'POST') {
+          attached.push(portfolioItem('new-photo', 'New photo', 0, 'PENDING'));
+          await route.fulfill({
+            contentType: 'application/json',
+            body: JSON.stringify(attached[0]),
+          });
+        } else
+          await route.fulfill({
+            contentType: 'application/json',
+            body: JSON.stringify({
+              items: attached,
+              remainingSlots: 12 - attached.length,
+              maxItems: 12,
+            }),
+          });
+      });
+      await page.getByLabel(c.file, { exact: true }).setInputFiles({
+        name: 'work.png',
+        mimeType: 'image/png',
+        buffer: Buffer.from(
+          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+          'base64',
+        ),
+      });
+      await page.getByTestId('portfolio-consent').getByRole('checkbox').check();
+      await page
+        .getByTestId('portfolio-consent')
+        .getByRole('button', { name: c.add, exact: true })
+        .click();
+      await expect(page.getByTestId('portfolio-error')).toHaveText(c.storageError);
+      expect(attached).toHaveLength(0);
+      await capturePortfolioRecovery(
+        page,
+        testInfo,
+        lang,
+        'storage-error',
+        [320, 390, 430, 768, 1024, 1440],
+      );
+      await page.setViewportSize({ width: 390, height: 844 });
+      // The profile gallery retries through the same retained consent action.
+      const uploadAction = page
+        .getByTestId('portfolio-consent')
+        .getByRole('button', { name: c.add, exact: true });
+      await uploadAction.focus();
+      await uploadAction.press('Enter');
+      await expect(page.getByTestId('portfolio-error')).toHaveText(c.networkError);
+      expect(attached).toHaveLength(0);
+      await capturePortfolioRecovery(page, testInfo, lang, 'network-error', [390]);
+      await uploadAction.press('Enter');
+      await expect(page.getByTestId('portfolio-item')).toHaveCount(1);
+      await expect(page.getByTestId('portfolio-error')).toBeHidden();
+      await expect(page.getByTestId('portfolio-consent')).toBeHidden();
+      expect(attached).toHaveLength(1);
+      expect(puts).toBe(3);
+      expect(writePreconditions).toEqual(['*', '*', '*']);
+      await capturePortfolioRecovery(page, testInfo, lang, 'upload-recovered', [390, 1440]);
     });
 
     test('the document direction matches the language', async ({ page }) => {

@@ -10,6 +10,7 @@ import { LanguageProvider } from '../../../i18n/LanguageContext';
 import { PublicProfileTaskScreen } from './PublicProfileTaskScreen';
 import { PUBLIC_PROFILE_COPY } from '../copy/public-profile-copy';
 import { ProviderOnboardingAutosaveProvider } from '../autosave/ProviderOnboardingAutosaveProvider';
+import { PORTFOLIO_COPY } from '../../../components/provider/portfolio/portfolio-copy';
 
 // Sprint 9B.22 — V2 Task 5.
 //
@@ -112,6 +113,43 @@ function renderScreen(
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
+
+describe('portfolio image recovery', () => {
+  it.each(['en', 'ar'] as const)(
+    'offers a usable image retry outside reorder controls in %s',
+    async (lang) => {
+      const resource = '/v1/me/provider/portfolio/unavailable/media';
+      mock.resetHandlers();
+      mock.onGet('/v1/me/provider/portfolio').reply(200, {
+        items: [
+          {
+            id: 'unavailable',
+            title: 'Kitchen',
+            media: { url: resource, contentType: 'image/png' },
+            position: 0,
+            moderationState: 'APPROVED',
+          },
+        ],
+        remainingSlots: 9,
+        maxItems: 10,
+      });
+      mock.onGet(resource).reply(404);
+      const result = renderScreen(DRAFT(), lang, true, 'portfolio');
+      const unavailable = await screen.findByRole('img', {
+        name: `Kitchen: ${PORTFOLIO_COPY[lang].imageUnavailable}`,
+      });
+      expect(unavailable).toHaveTextContent(PORTFOLIO_COPY[lang].imageUnavailableShort);
+      expect(result.container.querySelector('button button')).toBeNull();
+      mock.onGet(resource).reply(503);
+      fireEvent.click(screen.getByRole('button', { name: PORTFOLIO_COPY[lang].retryImages }));
+      const failed = await screen.findByRole('img', {
+        name: `Kitchen: ${PORTFOLIO_COPY[lang].imageLoadFailed}`,
+      });
+      expect(failed).toHaveTextContent(PORTFOLIO_COPY[lang].imageLoadFailedShort);
+      expect(mock.history.get.filter((request) => request.url === resource)).toHaveLength(2);
+    },
+  );
+});
 
 // Sprint 09B.29 Phase 5A — Task 5 is TWO approved screens: `profile` (the bio
 // and a preview of what a customer reads) and `portfolio` (the uploader, the

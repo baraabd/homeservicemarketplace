@@ -466,8 +466,8 @@ const baseEnvSchema = z.object({
 
   // --- Storage / Media uploads ---------------------------------------------
   // STORAGE_DRIVER=local (default) → LocalDiskStorageAdapter writes to
-  //   LOCAL_STORAGE_DIR (default: <API package>/.media-uploads, gitignored;
-  //   a unique existing workspace-root store is retained). The
+  //   LOCAL_STORAGE_DIR (absolute preferred; defaults to a stable workspace
+  //   root while preserving a sole legacy apps/api/.media-uploads). The
   //   API serves uploads via signed PUT + public GET routes the controller
   //   exposes — no external dependency, suitable for dev / CI.
   // STORAGE_DRIVER=s3                → S3StorageAdapter, browser PUTs go

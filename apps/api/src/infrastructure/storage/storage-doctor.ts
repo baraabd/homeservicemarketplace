@@ -1,9 +1,11 @@
 import { bucketRef, classifyStorageFault, type StorageNamespace } from './storage-diagnostics';
+import { stat } from 'node:fs/promises';
+import { isAbsolute } from 'node:path';
 import {
+  LocalStorageRootConfigurationError,
   readLocalRootMarker,
   resolveLocalRoot,
   StorageRootMismatchError,
-  StorageRootResolutionError,
   type ResolvedLocalRoot,
 } from './storage-root';
 
@@ -27,6 +29,9 @@ export interface NamespaceDiagnosis {
   driver: 'local' | 's3';
   /** Local: how the root was resolved. S3: a bucket fingerprint. */
   rootSource?: ResolvedLocalRoot['source'];
+  /** Relative explicit configuration still depends on the launch directory. */
+  configuredRelative?: boolean;
+  reason?: LocalStorageRootConfigurationError['reason'];
   bucketRef?: string;
   marker: 'verified' | 'absent' | 'mismatch' | 'unverifiable';
   rootId: string | null;
@@ -66,13 +71,25 @@ export async function diagnoseStorage(config: ConfigLike): Promise<StorageDiagno
 async function diagnoseLocal(config: ConfigLike): Promise<NamespaceDiagnosis[]> {
   const out: NamespaceDiagnosis[] = [];
   for (const root of LOCAL_ROOTS) {
-    const base = {
+    const configured = config.get(root.env) as string | undefined;
+    const base: Pick<
+      NamespaceDiagnosis,
+      'namespace' | 'driver' | 'rootSource' | 'configuredRelative'
+    > = {
       namespace: root.namespace,
       driver: 'local' as const,
+      ...(configured ? { configuredRelative: !isAbsolute(configured) } : {}),
     };
     try {
-      const resolved = resolveLocalRoot(config.get(root.env) as string | undefined, root.dir);
-      const source = { ...base, rootSource: resolved.source };
+      const resolved = resolveLocalRoot(configured, root.dir);
+      base.rootSource = resolved.source;
+      try {
+        if (!(await stat(resolved.path)).isDirectory()) {
+          throw new LocalStorageRootConfigurationError('not-a-directory');
+        }
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+      }
       const marker = await readLocalRootMarker(resolved.path);
       if (!marker) out.push({ ...source, marker: 'absent', rootId: null });
       else if (marker.namespace !== root.namespace)
@@ -95,6 +112,7 @@ async function diagnoseLocal(config: ConfigLike): Promise<NamespaceDiagnosis[]> 
           marker: 'unverifiable',
           rootId: null,
           outcome: classifyStorageFault(err),
+          ...(err instanceof LocalStorageRootConfigurationError ? { reason: err.reason } : {}),
         });
       }
     }

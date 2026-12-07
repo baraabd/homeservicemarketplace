@@ -159,6 +159,9 @@ export function PublicProfileTaskScreen({
   const createItem = useCreatePortfolioItem();
   const removeItem = useDeletePortfolioItem();
   const [removeError, setRemoveError] = useState(false);
+  const [imageAttempt, setImageAttempt] = useState(0);
+  const [imageFailed, setImageFailed] = useState(false);
+  const reportImageFailure = useCallback(() => setImageFailed(true), []);
   const fileInput = useRef<HTMLInputElement>(null);
 
   const [pendingFile, setPendingFile] = useState<File | null>(null);
@@ -507,6 +510,11 @@ export function PublicProfileTaskScreen({
                     src={item.media.url}
                     available={item.media.available}
                     alt={item.title ?? ''}
+                    locale={lang}
+                    compact
+                    reserveCaption={index === 0}
+                    retryKey={imageAttempt}
+                    onReadError={reportImageFailure}
                     className="h-full w-full object-cover"
                   />
                 ) : (
@@ -525,6 +533,18 @@ export function PublicProfileTaskScreen({
             </li>
           ))}
         </ul>
+      ) : null}
+      {imageFailed && items.length > 0 ? (
+        <ProviderButton
+          tone="secondary"
+          shape="onboarding"
+          onClick={() => {
+            setImageFailed(false);
+            setImageAttempt((attempt) => attempt + 1);
+          }}
+        >
+          {portfolioCopy.retryImages}
+        </ProviderButton>
       ) : null}
 
       {items.map((item, index) =>

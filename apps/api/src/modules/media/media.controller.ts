@@ -51,7 +51,6 @@ import {
   StorageFaultError,
   storageFaultEvent,
 } from '../../infrastructure/storage/storage-diagnostics';
-import { StorageRootResolutionError } from '../../infrastructure/storage/storage-root';
 import { PresignUploadRequestDto } from './dto/presign-upload.dto';
 import { isRestrictedKey } from '../provider/verification/media/evidence-keys';
 import {
@@ -436,16 +435,25 @@ export class MediaController {
     try {
       absPath = this.local.absolutePathForKey(key);
     } catch (error) {
-      if (error instanceof StorageRootResolutionError)
+      if (error instanceof StorageFaultError)
         throw new AppError(
           'DEPENDENCY_UNAVAILABLE',
-          'Media storage needs configuration. Please contact support.',
+          'Media storage is temporarily unavailable. Please try again.',
           503,
-          { reason: 'MEDIA_STORAGE_MISCONFIGURED' },
         );
       throw new AppError('NOT_FOUND', 'File not found.', 404);
     }
-    const exists = await this.local.fileExists(key);
+    let exists: boolean;
+    try {
+      exists = await this.local.fileExists(key);
+    } catch (error) {
+      if (!(error instanceof StorageFaultError)) throw error;
+      throw new AppError(
+        'DEPENDENCY_UNAVAILABLE',
+        'Media storage is temporarily unavailable. Please try again.',
+        503,
+      );
+    }
     if (!exists) throw new AppError('NOT_FOUND', 'File not found.', 404);
 
     // Stream the file. Cache-Control is conservative: media bytes are

@@ -1,5 +1,6 @@
 import { RESERVATION_TTL_MS } from './public-media-ledger.service';
 import { RequestMediaService } from './request-media.service';
+import { StorageFaultError } from '../../infrastructure/storage/storage-diagnostics';
 
 // R06 — the request-attachment authority, one case per rule.
 //
@@ -172,6 +173,23 @@ describe('RequestMediaService — reserve', () => {
 });
 
 describe('RequestMediaService — finalize', () => {
+  it.each(['denied', 'misconfigured', 'unavailable'] as const)(
+    'keeps a %s storage failure retryable without finalizing or discarding the reservation',
+    async (outcome) => {
+      const r = row();
+      const h = harness([r], { [r.storageKey]: { sizeBytes: r.sizeBytes, head: JPEG_HEAD } });
+      h.storage.readObjectHead.mockRejectedValueOnce(new StorageFaultError(outcome));
+      await expect(h.service.finalize('seeker-a', [r.id], NOW)).rejects.toMatchObject({
+        status: 503,
+        code: 'DEPENDENCY_UNAVAILABLE',
+      });
+      expect(h.mediaAsset.updateMany).not.toHaveBeenCalled();
+      expect(r.uploadCompletedAt).toBeNull();
+      expect(r.deletedAt).toBeNull();
+      await expect(h.service.finalize('seeker-a', [r.id], NOW)).resolves.toHaveLength(1);
+    },
+  );
+
   it('verifies the stored object and records what it found', async () => {
     const r = row();
     const h = harness([r], { [r.storageKey]: { sizeBytes: 1024, head: JPEG_HEAD } });

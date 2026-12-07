@@ -11,6 +11,10 @@ describe('storage fault classification (R20)', () => {
     [{ name: 'NotFound', $metadata: { httpStatusCode: 404 } }, 'missing'],
     [{ $metadata: { httpStatusCode: 404 } }, 'missing'],
     [{ code: 'ENOENT' }, 'missing'],
+    [{ code: 'ENOTDIR' }, 'misconfigured'],
+    [{ code: 'EISDIR' }, 'misconfigured'],
+    [new StorageFaultError('misconfigured'), 'misconfigured'],
+    [new StorageFaultError('denied'), 'denied'],
     // A wrong bucket is ALSO a 404. Reading it as "missing" would make a
     // configuration error look like a provider who never uploaded.
     [{ name: 'NoSuchBucket', $metadata: { httpStatusCode: 404 } }, 'misconfigured'],
@@ -21,6 +25,8 @@ describe('storage fault classification (R20)', () => {
     [{ name: 'SignatureDoesNotMatch' }, 'denied'],
     [{ $metadata: { httpStatusCode: 403 } }, 'denied'],
     [{ code: 'EACCES' }, 'denied'],
+    [{ code: 'EPERM' }, 'denied'],
+    [{ code: 'EROFS' }, 'denied'],
     [{ code: 'ECONNREFUSED' }, 'unavailable'],
     [{ name: 'TimeoutError' }, 'unavailable'],
     [{ name: 'InternalError', $metadata: { httpStatusCode: 500 } }, 'unavailable'],
@@ -66,14 +72,14 @@ describe('storage fault classification (R20)', () => {
     expect(event.kind).toBe('Unknown');
   });
 
-  it('retains the filesystem errno without recording the path or error message', () => {
+  it('keeps the filesystem errno useful without logging its private path message', () => {
     const event = storageFaultEvent({
       operation: 'write',
       namespace: 'public',
-      err: Object.assign(new Error('permission denied on a private path'), { code: 'EACCES' }),
+      err: Object.assign(new Error('EPERM at C:/private/account/image.png'), { code: 'EPERM' }),
     });
-    expect(event).toMatchObject({ outcome: 'denied', kind: 'EACCES' });
-    expect(JSON.stringify(event)).not.toContain('private path');
+    expect(event).toMatchObject({ kind: 'EPERM', outcome: 'denied' });
+    expect(JSON.stringify(event)).not.toContain('private');
   });
 
   it('fingerprints deterministically and irreversibly', () => {

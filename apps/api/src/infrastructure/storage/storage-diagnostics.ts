@@ -51,6 +51,7 @@ const MISSING_NAMES = new Set(['NoSuchKey', 'NotFound', 'NoSuchVersion']);
  * name would look like a provider who never uploaded.
  */
 export function classifyStorageFault(err: unknown): StorageFaultOutcome {
+  if (err instanceof StorageFaultError) return err.outcome;
   const e = err as {
     name?: string;
     code?: string;
@@ -69,7 +70,8 @@ export function classifyStorageFault(err: unknown): StorageFaultOutcome {
   if (name && MISSING_NAMES.has(name)) return 'missing';
 
   // Node filesystem errors.
-  if (code === 'ENOENT' || code === 'ENOTDIR') return 'missing';
+  if (code === 'ENOENT') return 'missing';
+  if (code === 'ENOTDIR' || code === 'EISDIR') return 'misconfigured';
   if (code === 'EACCES' || code === 'EPERM' || code === 'EROFS') return 'denied';
 
   if (status === 403) return 'denied';
@@ -117,8 +119,6 @@ export function storageFaultEvent(input: {
   const e = input.err as { name?: string; code?: string } | null;
   // NAME or errno code only: stable classifiers. The message is never logged,
   // because SDK messages name the bucket and sometimes the principal.
-  // Node filesystem errors all have name="Error"; the errno is what makes a
-  // Windows permission failure distinguishable from a full disk or I/O fault.
   const kind = sanitizeKind(e?.code ?? e?.name ?? 'Unknown');
   return {
     msg: 'storage.fault',

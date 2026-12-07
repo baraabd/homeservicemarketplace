@@ -23,6 +23,11 @@ export type PortfolioErrorCode =
   | 'NOT_A_PORTFOLIO_KEY'
   | 'PUBLICATION_RIGHT_NOT_ACKNOWLEDGED'
   | 'UPLOAD_FAILED'
+  | 'UPLOAD_EXPIRED'
+  | 'UPLOAD_REJECTED'
+  | 'UPLOAD_CONFLICT'
+  | 'UPLOAD_TIMEOUT'
+  | 'UPLOAD_CANCELLED'
   | 'INVALID_IMAGE'
   | 'UPLOAD_NOT_RESERVED'
   | 'DEPENDENCY_UNAVAILABLE'
@@ -74,9 +79,13 @@ export const PORTFOLIO_COPY: Record<Lang, Record<string, string>> = {
     loading: 'Loading your photos',
     loadFailed: 'We could not load your photos.',
     retry: 'Try again',
-    imageUnavailable: 'Image unavailable',
-    imageUnavailableHelp:
-      'Some saved photos cannot be opened. Try again after storage is restored, or remove the unavailable photo and upload it again.',
+    imageLoading: 'Loading photo',
+    imageUnavailable: 'Photo unavailable. Try loading it again or upload a replacement.',
+    imageLoadFailed: 'We could not load this photo. Try again.',
+    imageLoadingShort: 'Loading…',
+    imageUnavailableShort: 'Unavailable',
+    imageLoadFailedShort: 'Load failed',
+    retryImages: 'Reload photos',
 
     errLIMIT_REACHED: 'You have reached the maximum number of photos.',
     errFILE_TOO_LARGE: 'That photo is too large. Try a smaller one.',
@@ -84,6 +93,11 @@ export const PORTFOLIO_COPY: Record<Lang, Record<string, string>> = {
     errNOT_A_PORTFOLIO_KEY: 'That file could not be published. Please pick it again.',
     errPUBLICATION_RIGHT_NOT_ACKNOWLEDGED: 'Confirm you may publish this photo first.',
     errUPLOAD_FAILED: 'The upload did not finish. Check your connection and try again.',
+    errUPLOAD_EXPIRED: 'That upload link expired. Try again to get a new link.',
+    errUPLOAD_REJECTED: 'The server could not accept this upload. Please try again.',
+    errUPLOAD_CONFLICT: 'That upload link has already been used. Try again to upload the photo.',
+    errUPLOAD_TIMEOUT: 'The upload took too long. Please try again.',
+    errUPLOAD_CANCELLED: 'The upload was cancelled. You can try again.',
     errINVALID_IMAGE: 'That photo could not be read. Choose a valid JPEG, PNG or WebP image.',
     errUPLOAD_NOT_RESERVED: 'That upload expired. Try again to upload the photo again.',
     errDEPENDENCY_UNAVAILABLE: 'Photo storage is temporarily unavailable. Please try again.',
@@ -134,9 +148,13 @@ export const PORTFOLIO_COPY: Record<Lang, Record<string, string>> = {
     loading: 'جارٍ تحميل صورك',
     loadFailed: 'تعذر تحميل صورك.',
     retry: 'أعد المحاولة',
-    imageUnavailable: 'الصورة غير متاحة',
-    imageUnavailableHelp:
-      'تعذر فتح بعض الصور المحفوظة. أعد المحاولة بعد استعادة خدمة الصور، أو أزل الصورة غير المتاحة وارفعها مجددًا.',
+    imageLoading: 'جارٍ تحميل الصورة',
+    imageUnavailable: 'الصورة غير متاحة. أعد تحميلها أو ارفع صورة بديلة.',
+    imageLoadFailed: 'تعذر تحميل هذه الصورة. أعد المحاولة.',
+    imageLoadingShort: 'جارٍ التحميل…',
+    imageUnavailableShort: 'غير متاحة',
+    imageLoadFailedShort: 'تعذر التحميل',
+    retryImages: 'إعادة تحميل الصور',
 
     errLIMIT_REACHED: 'لقد وصلت إلى الحد الأقصى لعدد الصور.',
     errFILE_TOO_LARGE: 'هذه الصورة كبيرة جدًا. جرّب صورة أصغر.',
@@ -144,6 +162,11 @@ export const PORTFOLIO_COPY: Record<Lang, Record<string, string>> = {
     errNOT_A_PORTFOLIO_KEY: 'تعذر نشر هذا الملف. الرجاء اختياره مرة أخرى.',
     errPUBLICATION_RIGHT_NOT_ACKNOWLEDGED: 'أكّد أولاً أنه يحق لك نشر هذه الصورة.',
     errUPLOAD_FAILED: 'لم يكتمل الرفع. تحقق من اتصالك وأعد المحاولة.',
+    errUPLOAD_EXPIRED: 'انتهت صلاحية رابط الرفع. أعد المحاولة للحصول على رابط جديد.',
+    errUPLOAD_REJECTED: 'تعذر على الخادم قبول هذا الرفع. أعد المحاولة.',
+    errUPLOAD_CONFLICT: 'استُخدم رابط الرفع سابقًا. أعد المحاولة لرفع الصورة.',
+    errUPLOAD_TIMEOUT: 'استغرق الرفع وقتًا طويلًا. أعد المحاولة.',
+    errUPLOAD_CANCELLED: 'أُلغي الرفع. يمكنك إعادة المحاولة.',
     errINVALID_IMAGE: 'تعذر قراءة الصورة. اختر صورة سليمة بصيغة JPEG أو PNG أو WebP.',
     errUPLOAD_NOT_RESERVED: 'انتهت صلاحية الرفع. أعد المحاولة لرفع الصورة مجددًا.',
     errDEPENDENCY_UNAVAILABLE: 'خدمة حفظ الصور غير متاحة مؤقتًا. أعد المحاولة.',

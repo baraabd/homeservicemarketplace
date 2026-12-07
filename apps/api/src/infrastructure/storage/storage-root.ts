@@ -1,9 +1,13 @@
 import { randomUUID } from 'node:crypto';
-import { existsSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
-import { link, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { lstatSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { mkdir, mkdtemp, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 
-import { type StorageNamespace } from './storage-diagnostics';
+import {
+  classifyStorageFault,
+  StorageFaultError,
+  type StorageNamespace,
+} from './storage-diagnostics';
 
 // R20 — storage ROOT identity.
 //
@@ -38,6 +42,10 @@ import { type StorageNamespace } from './storage-diagnostics';
 // segments, so no server-minted key and no public route can address it.
 
 export const STORAGE_ROOT_MARKER_KEY = '.hsm-storage-root.json';
+// Local roots use an atomically published non-empty directory. Unlike hard
+// links, directory renames work on Windows/cloud-synced development volumes.
+// Existing JSON markers remain authoritative and are never rewritten.
+export const LOCAL_STORAGE_ROOT_MARKER_DIRECTORY = '.hsm-storage-root';
 export const STORAGE_ROOT_MARKER_SCHEMA = 'hsm.storage-root/v1';
 
 export interface StorageRootMarker {
@@ -55,6 +63,14 @@ export class StorageRootMismatchError extends Error {
   constructor() {
     super('storage-root-namespace-mismatch');
     this.name = 'StorageRootMismatchError';
+  }
+}
+
+export class LocalStorageRootConfigurationError extends StorageFaultError {
+  constructor(
+    readonly reason: 'ambiguous-default-roots' | 'not-a-directory' | 'unavailable-default-root',
+  ) {
+    super('misconfigured');
   }
 }
 
@@ -106,16 +122,7 @@ export function assertMarkerNamespace(
 
 export interface ResolvedLocalRoot {
   path: string;
-  source: 'configured' | 'package-default' | 'legacy-workspace-default';
-}
-
-/** More than one historic root exists: an operator must select the real store.
- * Never merge, search per key, or delete through a fallback root. */
-export class StorageRootResolutionError extends Error {
-  constructor(readonly reason: 'ambiguous' | 'configuration-required') {
-    super(`storage-root-${reason}`);
-    this.name = 'StorageRootResolutionError';
-  }
+  source: 'configured' | 'workspace-default' | 'legacy-workspace-default' | 'cwd-default';
 }
 
 export function resolveLocalRoot(
@@ -123,82 +130,120 @@ export function resolveLocalRoot(
   defaultDirName: string,
 ): ResolvedLocalRoot {
   if (configured && configured.length > 0) {
-    // resolve also removes trailing separators. The old normalized `root/`
-    // became `root//` in the adapter's containment check and refused valid keys.
-    return { path: resolve(configured), source: 'configured' };
+    // Keep an explicitly relative path relative to the caller, but always
+    // return an absolute path without a trailing separator. Otherwise the
+    // adapter's containment check can reject valid keys on Windows/POSIX.
+    return { path: resolve(process.cwd(), configured), source: 'configured' };
   }
-  return resolveDefaultLocalRoot(apiPackageRoot(), defaultDirName);
-}
+  const workspace = localWorkspaceRoot(process.cwd());
+  if (!workspace) return { path: resolve(process.cwd(), defaultDirName), source: 'cwd-default' };
 
-/** The two supported historic startup layouts only, never an object-key fallback.
- * This decision is shared by the API, workers and doctor. A unique old workspace
- * store is retained intact; competing stores require an explicit absolute path. */
-export function resolveDefaultLocalRoot(
-  apiRoot: string,
-  defaultDirName: string,
-): ResolvedLocalRoot {
-  const canonical = resolve(apiRoot, defaultDirName);
-  const workspace = resolve(apiRoot, '../..');
-  const legacy = join(workspace, defaultDirName);
-  if (!existsSync(join(workspace, 'pnpm-workspace.yaml'))) {
-    return { path: canonical, source: 'package-default' };
+  // Only the two historical locations in THIS checkout are considered. No
+  // object lookup, cross-namespace fallback, copy, delete or directory scan.
+  // Preserve a sole old API-local root; fail closed if both contain roots so
+  // cleanup cannot certify absence from only half of the stored media.
+  const canonical = join(workspace, defaultDirName);
+  const legacy = join(workspace, 'apps', 'api', defaultDirName);
+  const canonicalIdentity = existingDirectoryIdentity(canonical);
+  const legacyIdentity = existingDirectoryIdentity(legacy);
+  if (canonicalIdentity && legacyIdentity && canonicalIdentity !== legacyIdentity) {
+    throw new LocalStorageRootConfigurationError('ambiguous-default-roots');
   }
-  const populated = (path: string) => {
-    try {
-      return readdirSync(path).length > 0;
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false;
-      throw error;
-    }
-  };
-  const canonicalPopulated = populated(canonical);
-  const legacyPopulated = populated(legacy);
-  if (canonicalPopulated && legacyPopulated) {
-    if (realpathSync(canonical) !== realpathSync(legacy))
-      throw new StorageRootResolutionError('ambiguous');
-  }
-  if (!canonicalPopulated && legacyPopulated) {
+  if (!canonicalIdentity && legacyIdentity) {
     return { path: legacy, source: 'legacy-workspace-default' };
   }
-  return { path: canonical, source: 'package-default' };
+  return { path: canonical, source: 'workspace-default' };
 }
 
-function apiPackageRoot(): string {
-  let directory = __dirname;
+function localWorkspaceRoot(start: string): string | null {
+  let directory = resolve(start);
   for (;;) {
-    const manifest = join(directory, 'package.json');
-    if (existsSync(manifest)) {
-      const pkg: unknown = JSON.parse(readFileSync(manifest, 'utf8'));
-      const name = (pkg as { name?: unknown } | null)?.name;
-      if (name === '@homeservicemarketplace/api') return directory;
-      // Isolated compiled builds may sit directly in the workspace.
-      if (name === 'homeservicemarketplace' && existsSync(join(directory, 'apps/api/package.json')))
-        return join(directory, 'apps/api');
+    try {
+      const pkg: unknown = JSON.parse(readFileSync(join(directory, 'package.json'), 'utf8'));
+      if (
+        (pkg as { name?: unknown } | null)?.name === 'homeservicemarketplace' &&
+        statSync(join(directory, 'pnpm-workspace.yaml')).isFile()
+      )
+        return directory;
+    } catch (error) {
+      if (!(error instanceof SyntaxError) && (error as NodeJS.ErrnoException).code !== 'ENOENT') {
+        throwLocalRootFault(error);
+      }
     }
     const parent = dirname(directory);
-    if (parent === directory) throw new StorageRootResolutionError('configuration-required');
+    if (parent === directory) return null;
     directory = parent;
   }
 }
 
+function existingDirectoryIdentity(path: string): string | null {
+  let entryExists = false;
+  try {
+    // A disconnected junction/symlink is an existing configured location, not
+    // permission to create a different empty store and strand its old media.
+    lstatSync(path);
+    entryExists = true;
+    if (!statSync(path).isDirectory())
+      throw new LocalStorageRootConfigurationError('not-a-directory');
+    return realpathSync(path);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+      if (entryExists) throw new LocalStorageRootConfigurationError('unavailable-default-root');
+      return null;
+    }
+    return throwLocalRootFault(error);
+  }
+}
+
+function throwLocalRootFault(error: unknown): never {
+  if (error instanceof StorageFaultError) throw error;
+  const outcome = classifyStorageFault(error);
+  throw new StorageFaultError(outcome === 'missing' ? 'misconfigured' : outcome);
+}
+
 /** The marker in a local root, or null when the root has none yet. */
 export async function readLocalRootMarker(root: string): Promise<StorageRootMarker | null> {
-  let text: string;
+  const legacy = await readMarker(join(root, STORAGE_ROOT_MARKER_KEY));
+  const directory = join(root, LOCAL_STORAGE_ROOT_MARKER_DIRECTORY);
+  let portable = await readMarker(join(directory, STORAGE_ROOT_MARKER_KEY));
+  if (!portable) {
+    // An existing but incomplete marker directory is corrupt, not a new root.
+    try {
+      await stat(directory);
+      // Another process may have atomically published the complete directory
+      // after our ENOENT read and before stat. Re-read before declaring damage.
+      portable = await readMarker(join(directory, STORAGE_ROOT_MARKER_KEY));
+      if (!portable) throw new StorageRootMismatchError();
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    }
+  }
+  if (
+    legacy &&
+    portable &&
+    (legacy.rootId !== portable.rootId || legacy.namespace !== portable.namespace)
+  ) {
+    throw new StorageRootMismatchError();
+  }
+  return legacy ?? portable;
+}
+
+async function readMarker(path: string): Promise<StorageRootMarker | null> {
   try {
-    text = await readFile(join(root, STORAGE_ROOT_MARKER_KEY), 'utf8');
+    return parseStorageRootMarker(await readFile(path, 'utf8'));
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null;
     throw err;
   }
-  return parseStorageRootMarker(text);
 }
 
 /**
  * Return this root's marker, creating it if the root has none.
  *
- * Creation is a hard link from a fully written temporary file, so a concurrent
- * reader never sees half a marker and two processes racing to create one end
- * up agreeing on the winner's root id rather than each keeping their own.
+ * Publish a fully written, non-empty directory with one atomic rename. A
+ * competing creator cannot replace a non-empty directory, so every caller
+ * reads the winner's marker. This needs neither hard-link support nor a lock
+ * that a crashed process could leave behind and block all future uploads.
  */
 export async function ensureLocalRootMarker(
   root: string,
@@ -208,15 +253,26 @@ export async function ensureLocalRootMarker(
   if (existing) return assertMarkerNamespace(existing, namespace);
 
   await mkdir(root, { recursive: true });
-  const target = join(root, STORAGE_ROOT_MARKER_KEY);
-  const temp = join(root, `.hsm-storage-root.${randomUUID()}.tmp`);
-  await writeFile(temp, JSON.stringify(buildStorageRootMarker(namespace)), { flag: 'wx' });
+  const target = join(root, LOCAL_STORAGE_ROOT_MARKER_DIRECTORY);
+  const temp = await mkdtemp(join(root, '.hsm-storage-root-stage-'));
   try {
-    await link(temp, target);
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
+    await writeFile(
+      join(temp, STORAGE_ROOT_MARKER_KEY),
+      JSON.stringify(buildStorageRootMarker(namespace)),
+      { flag: 'wx' },
+    );
+    try {
+      await rename(temp, target);
+    } catch (error) {
+      // POSIX returns ENOTEMPTY/EEXIST; Windows may return EPERM when the
+      // destination already exists. Only an actual complete winning marker
+      // makes a failed rename successful; permissions errors still propagate.
+      const winner = await readLocalRootMarker(root);
+      if (!winner) throw error;
+      return assertMarkerNamespace(winner, namespace);
+    }
   } finally {
-    await rm(temp, { force: true });
+    await rm(temp, { force: true, recursive: true });
   }
   const settled = await readLocalRootMarker(root);
   if (!settled) throw new StorageRootMismatchError();

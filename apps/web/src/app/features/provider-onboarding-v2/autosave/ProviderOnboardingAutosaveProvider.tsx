@@ -18,7 +18,7 @@ import type {
 
 import { patchOnboardingStep } from '../../../../lib/provider/provider-onboarding-api';
 import { providerQueryKeys } from '../../../../lib/provider/query-keys';
-import type { AutosaveStatusKind } from '../autosave-status';
+import type { AutosaveStatusKind, ExternalUploadStatus } from '../autosave-status';
 
 // Sprint 9B.28 — ONE writer for the provider onboarding draft.
 //
@@ -126,6 +126,8 @@ interface CoordinatorValue {
   isBusy: boolean;
   /** Anything unwritten — what `beforeunload` and the exit guards ask. */
   hasPendingWork: boolean;
+  /** Presentation only: does not alter the exit/retry/discard contract. */
+  uploadStatus: ExternalUploadStatus;
   /**
    * Register long-running work that is NOT part of the debounced queue.
    *
@@ -194,6 +196,7 @@ export function ProviderOnboardingAutosaveProvider({ children }: { children: Rea
   // render — the drain loop decides `saved` vs `dirty` from live queue state,
   // not from a snapshot React has not committed yet.
   const [busy, setBusy] = useState(false);
+  const [uploadStatus, setUploadStatus] = useState<ExternalUploadStatus>('idle');
 
   /** step → the edit waiting to be written. A Map because ITERATION ORDER is
    *  the queue order, and a ref because queueing must not re-render: the whole
@@ -221,6 +224,13 @@ export function ProviderOnboardingAutosaveProvider({ children }: { children: Rea
   }, []);
 
   const syncBusy = useCallback(() => {
+    setUploadStatus(
+      externalWork.current.size > 0
+        ? 'uploading'
+        : failedUploads.current.size > 0
+          ? 'failed'
+          : 'idle',
+    );
     setBusy(
       pending.current.size > 0 ||
         inFlight.current ||
@@ -640,11 +650,21 @@ export function ProviderOnboardingAutosaveProvider({ children }: { children: Rea
       flushAll,
       isBusy: busy,
       hasPendingWork: busy,
+      uploadStatus,
       trackExternalWork,
       discardFailedUploads,
       discardPendingEdits,
     }),
-    [statuses, save, flushAll, busy, trackExternalWork, discardFailedUploads, discardPendingEdits],
+    [
+      statuses,
+      save,
+      flushAll,
+      busy,
+      uploadStatus,
+      trackExternalWork,
+      discardFailedUploads,
+      discardPendingEdits,
+    ],
   );
 
   return <CoordinatorContext.Provider value={value}>{children}</CoordinatorContext.Provider>;
