@@ -33,6 +33,12 @@ export interface CreateServiceRequestRequest {
   /** R07 — stable replay key for one logical create attempt. Optional during
    *  rolling deploys; updated clients keep the same value across retries. */
   idempotencyKey?: string;
+  /** Present together for AI/guided intake. The server requires this exact
+   * reviewed revision and snapshots its authoritative scope during publish. */
+  intakeId?: string;
+  intakeRevision?: number;
+  /** Language of the public brief; the immutable snapshot retains both. Defaults to Arabic. */
+  intakeLocale?: 'ar' | 'en';
   /** R06 — attachments, by server-issued asset id.
    *
    *  Each id is the `assetId` returned by `POST /v1/media/presigned-url`
