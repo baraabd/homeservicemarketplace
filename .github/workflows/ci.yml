@@ -616,6 +616,28 @@ jobs:
             sleep 1
           done
           echo "::error::vite preview did not come up"; cat /tmp/preview.log; exit 1
+      - name: Accept guided intake, draft recovery and reviewed publication
+        env:
+          E2E_REAL_API: http://127.0.0.1:4010
+          E2E_MAILPIT: http://127.0.0.1:8025
+          E2E_BASE_URL: http://127.0.0.1:4173
+          PLAYWRIGHT_HTML_OUTPUT_DIR: test-results/request-intake-report
+        run: |
+          node scripts/runtime/reset-ci-browser-rate-limits.cjs
+          pnpm --filter @homeservicemarketplace/web exec playwright test \
+            e2e/request-intake.real-api.spec.ts \
+            --project=chromium-desktop --workers=1 --retries=0 \
+            --output=test-results/request-intake
+      - name: Preserve bilingual intake acceptance evidence
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: request-intake-browser-evidence
+          path: |
+            apps/web/test-results/request-intake/
+            apps/web/test-results/request-intake-report/
+          retention-days: 14
+          if-no-files-found: error
       - name: Drive the six task journeys and record the evidence
         env:
           E2E_REAL_API: http://127.0.0.1:4010

@@ -5,6 +5,8 @@ import { seedLanguage } from './fixtures';
 import { WORK_AREA_CITIES } from './work-area-city-fixtures';
 import { api, loginViaUi, REAL_API, registerProvider, type Account } from './real-api';
 import { registerSeeker, withDb, type Seeker } from './booking-fixtures';
+import { completeIntakeQuestions } from './request-intake-helpers';
+import { serveVendoredAssets } from './prototype-assets';
 
 // R18 — the primary cross-role journey, end to end in real browsers.
 //
@@ -19,7 +21,8 @@ import { registerSeeker, withDb, type Seeker } from './booking-fixtures';
 //   the provider's reputation counts it → reload and fresh login keep it.
 //
 // Every transition is checked in the browser, over HTTP and in the database.
-// No successful response is intercepted or substituted. The one database
+// No application API response is intercepted or substituted. Fonts and icons
+// use the existing pinned asset fixture. The one database
 // write is the provider's admin approval outcome (status, category, area and
 // work-access grant), which the admin review suites accept separately; the
 // approval itself is not under test here (as in R07, R11 and R12).
@@ -78,9 +81,11 @@ async function approveForWork(
 /** Signs in through the real login and OTP screens, then mirrors the session
  *  the app established into the account's HTTP jar for the API checks. */
 async function signIn(page: Page, account: Account): Promise<void> {
+  const assets = await serveVendoredAssets(page);
   await page.goto(`${BASE_URL}/login`);
   await loginViaUi(page, account);
   await expect(page.getByTestId('otp-input')).toHaveCount(0, { timeout: 30_000 });
+  expect(assets.missing).toEqual([]);
   account.jar.clear();
   for (const cookie of await page.context().cookies()) account.jar.set(cookie.name, cookie.value);
 }
@@ -209,8 +214,8 @@ test.describe.serial('R18 cross-role lifecycle — real browsers, API and Postgr
     const catalogHttp = await catalogLoaded;
     expect(catalogHttp.status()).toBe(200);
     const catalog = (await catalogHttp.json()) as ServiceCategoryListResponse;
-    const category = catalog.items.find((item) => item.isLeaf);
-    if (!category) throw new Error('The real service catalog has no selectable category');
+    const category = catalog.items.find((item) => item.isLeaf && item.slug === 'plumbing');
+    if (!category) throw new Error('The real service catalog has no selectable plumbing category');
     categoryId = category.id;
     // Establish the real fan-out audience before publication. Approving after
     // POST makes delivery depend on when the outbox worker observes the grant.
@@ -222,15 +227,39 @@ test.describe.serial('R18 cross-role lifecycle — real browsers, API and Postgr
     await seekerPage.getByRole('button', { name: /post\s+new job/i }).click();
     await expect(seekerPage.getByRole('button', { name: /next step/i })).toBeDisabled();
     await seekerPage.getByTestId('job-service-category').selectOption(categoryId);
-    await seekerPage.getByRole('button', { name: /next step/i }).click();
+    await expect(
+      seekerPage.getByRole('button', { name: 'Review request description', exact: true }),
+    ).toBeDisabled();
+    await seekerPage
+      .getByLabel('What would you like done?', { exact: true })
+      .selectOption('inspect');
+    await seekerPage
+      .getByLabel('What have you noticed, or what would you like installed?', { exact: true })
+      .fill('Please inspect a dripping kitchen tap and confirm the work required.');
+    const reviewed = await completeIntakeQuestions(seekerPage);
+    expect(reviewed).toMatchObject({
+      categoryId,
+      status: 'REVIEWED',
+      reviewedRevision: reviewed.revision,
+    });
     const created = seekerPage.waitForResponse(isCall('POST', `${REAL_API}/v1/me/requests`));
     await seekerPage.getByRole('button', { name: /confirm job/i }).click();
     const response = await created;
     expect(response.status(), await response.text()).toBe(201);
+    expect(response.request().postDataJSON()).toMatchObject({
+      intakeId: reviewed.id,
+      intakeRevision: reviewed.revision,
+      intakeLocale: 'en',
+    });
     requestId = ((await response.json()) as { id: string }).id;
     const row = await withDb(async (db) => {
-      const { rows } = await db.query<{ status: string; categoryId: string; seekerUserId: string }>(
-        `SELECT status, "categoryId", "seekerUserId" FROM "ServiceRequest" WHERE id = $1`,
+      const { rows } = await db.query<{
+        status: string;
+        categoryId: string;
+        seekerUserId: string;
+        description: string | null;
+      }>(
+        `SELECT status, "categoryId", "seekerUserId", description FROM "ServiceRequest" WHERE id = $1`,
         [requestId],
       );
       return rows;
@@ -240,6 +269,7 @@ test.describe.serial('R18 cross-role lifecycle — real browsers, API and Postgr
       status: 'OPEN_FOR_BIDS',
       seekerUserId: seeker.userId,
       categoryId,
+      description: reviewed.review.summary.en,
     });
     // Observe committed delivery before bidding: the live batch correctly
     // excludes a provider who already bid. This is bounded read polling, not

@@ -1,0 +1,33 @@
+{
+  "date": "2026-12-07",
+  "runtime": "optimized production SPA, compiled API, real PostgreSQL/Redis/Mailpit and outbox/mail workers",
+  "cases": {
+    "R07": 2,
+    "R18": 7
+  },
+  "passed": 9,
+  "failed": 0,
+  "skipped": 0,
+  "flaky": 0,
+  "retries": 0,
+  "durationSeconds": 41.469,
+  "applicationApiIntercepted": false,
+  "staticAssets": "existing repository-pinned fonts and icons",
+  "timezone": {
+    "node": "UTC",
+    "postgresql": "UTC"
+  },
+  "databaseMigrations": 86,
+  "liveExternalAiVerified": false,
+  "assertions": [
+    "explicit reviewed intake ID/revision/locale at publication",
+    "database description equals approved server summary",
+    "provider eligibility and bidding",
+    "booking and immutability",
+    "messaging and completion",
+    "review, reload and fresh-login persistence",
+    "foreign-resource isolation"
+  ],
+  "initialLocalAttempt": "stopped after a blocked external Google Font prevented bootstrap; resolved with pinned assets before the successful rerun",
+  "hostedCi": "tracked on the current PR head"
+}

@@ -174,6 +174,8 @@ export default defineConfig({
           // K06 — support operations: real accounts, mail catcher and admin UI.
           '**/k06-support-operations.real-api.spec.ts',
           '**/seeker-history-pagination.real-api.spec.ts',
+          // Reviewed request intake requires real login, drafts and publication.
+          '**/request-intake.real-api.spec.ts',
         ]),
   ],
   // Sprint 09B.29 — one stable snapshot location, shared by the spec that

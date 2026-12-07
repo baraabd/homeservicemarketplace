@@ -16,3 +16,11 @@ export { DISPUTE_ISSUE_CODES, DISPUTE_REQUESTED_OUTCOMES } from './disputes/inta
 export type * from './disputes/intake';
 export * from './disputes/workspace';
 export * from './market/launch-market';
+export {
+  INTAKE_TEMPLATE_VERSION,
+  INTAKE_SPECIALTIES,
+  INTAKE_WORK_TYPES,
+  INTAKE_WORK_TYPE_LABELS,
+} from './request-intake';
+export type * from './request-intake';
+export { SERVICE_GROUPS, SERVICE_SPECIALTIES } from './service-catalog';

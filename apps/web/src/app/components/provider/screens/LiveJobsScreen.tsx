@@ -46,7 +46,7 @@ import { ChevronUp, X, Star, CheckCircle2, MapPin, Navigation, Send } from 'luci
 // single heaviest dependency in the provider bundle, and it only earns its
 // weight on the jobs route. Importing it from the shell would pull it into
 // every route again and undo the split.
-import L from 'leaflet';
+import { divIcon, latLngBounds } from 'leaflet';
 import { MapContainer, Marker, Popup, TileLayer, useMap } from 'react-leaflet';
 import 'leaflet/dist/leaflet.css';
 
@@ -466,7 +466,7 @@ function JobMarker({
   // marker layer and cancel hover state.
   const icon = useMemo(
     () =>
-      L.divIcon({
+      divIcon({
         className: 'job-pin-icon',
         html: buildPinHtml(req),
         iconSize: [40, 40],
@@ -558,7 +558,7 @@ function MapAutoFit({
       map.setView(center, DEFAULT_MAP_ZOOM, { animate: false });
       return;
     }
-    const bounds = L.latLngBounds(points);
+    const bounds = latLngBounds(points);
     map.fitBounds(bounds, {
       padding: [40, 40],
       maxZoom: FIT_BOUNDS_MAX_ZOOM,

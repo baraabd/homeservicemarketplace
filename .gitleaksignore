@@ -96,3 +96,11 @@ d316a2f46270024b301c78bfa86d15e94e2350c9:.github/workflows/r13-validation.yml:ge
 2433b0fab1d5b3e826f5c28e278994702efe35dd:apps/api/test/integration/g3-financial-runtime.integration.spec.ts:generic-api-key:351
 2433b0fab1d5b3e826f5c28e278994702efe35dd:apps/api/test/integration/g3-financial-runtime.integration.spec.ts:generic-api-key:532
 2433b0fab1d5b3e826f5c28e278994702efe35dd:apps/api/test/integration/g3-financial-runtime.integration.spec.ts:generic-api-key:537
+
+# AI intake — five independently recomputed source SHA-256 values, reviewed
+# in docs/security/gitleaks-historical-baseline.md section 17. Historical only.
+dbbd807fe96f4299f75d5e8e3e65a0de89aa9e88:docs/ai-service-intake/evidence/source-sha256.json:generic-api-key:20
+dbbd807fe96f4299f75d5e8e3e65a0de89aa9e88:docs/ai-service-intake/evidence/source-sha256.json:generic-api-key:22
+dbbd807fe96f4299f75d5e8e3e65a0de89aa9e88:docs/ai-service-intake/evidence/source-sha256.json:generic-api-key:23
+dbbd807fe96f4299f75d5e8e3e65a0de89aa9e88:docs/ai-service-intake/evidence/source-sha256.json:generic-api-key:36
+dbbd807fe96f4299f75d5e8e3e65a0de89aa9e88:docs/ai-service-intake/evidence/source-sha256.json:generic-api-key:37

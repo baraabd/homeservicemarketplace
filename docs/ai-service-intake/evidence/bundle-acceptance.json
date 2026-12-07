@@ -1,0 +1,43 @@
+{
+  "date": "2026-12-07",
+  "hostedReferenceCommit": "d33af306e71685ce2584d6fb506aff512fd38c42",
+  "measurement": "local production build using the hosted R27 flags and unchanged byte ceilings",
+  "viteVersion": "6.4.5",
+  "leafletVersion": "1.9.4",
+  "publicBuildFlags": {
+    "VITE_API_URL": "http://127.0.0.1:4327"
+  },
+  "brotliBytes": {
+    "authIncrement": { "before": 20534, "after": 20293, "ceiling": 20480 },
+    "wizardIncrement": { "before": 72636, "after": 66390, "ceiling": 66560 },
+    "shell": { "before": 189005, "after": 189280, "ceiling": 189440 },
+    "completeShellAndWizard": { "before": 261641, "after": 255670 },
+    "wizardCss": { "before": 5723, "after": 5723 }
+  },
+  "wizardDynamicImports": [],
+  "requiredIntakeImplementationRemainsEagerAndCounted": true,
+  "dependencyVersionsChanged": false,
+  "budgetsOrMeasurementRulesChanged": false,
+  "focusedComponents": { "passed": 122, "failed": 0 },
+  "productionPreviewBrowser": {
+    "passed": 6,
+    "failed": 0,
+    "applicationApi": "deterministic fixtures",
+    "mapTiles": "deterministic fixtures",
+    "customWizardDefaultMarkerPngRequests": 0,
+    "defaultMarkersVerifiedAtDevicePixelRatios": [1, 2],
+    "regularAndRetinaNaturalWidths": [25, 50],
+    "shadowNaturalWidth": 41,
+    "markerBytesMatchInstalledOriginals": true,
+    "covered": [
+      "intake, review, custom map drag and zoom, back, review and publication",
+      "saved-address regular marker and changed coordinates",
+      "saved-address retina marker and changed coordinates",
+      "provider work map in English",
+      "provider work map in Arabic",
+      "service-area touch, keyboard pan, zoom and point saving"
+    ]
+  },
+  "applicationAndE2eTypes": "passed",
+  "finalHostedR27": "tracked on the current PR head; this local record does not replace it"
+}

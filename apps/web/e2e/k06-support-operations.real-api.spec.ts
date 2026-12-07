@@ -159,8 +159,11 @@ for (const lang of ['en', 'ar'] as const) {
     const dismissToast = page.getByRole('button', { name: 'Close toast', exact: true }).last();
     await expect(dismissToast).toBeVisible();
     const dismissBox = await dismissToast.boundingBox();
-    expect(dismissBox?.width).toBeGreaterThanOrEqual(44);
-    expect(dismissBox?.height).toBeGreaterThanOrEqual(44);
+    expect(dismissBox).not.toBeNull();
+    // Chromium can report a 44px target as 43.999998px. Normalize only
+    // floating-point noise to 0.001 CSS pixels; retain the 44px requirement.
+    expect(Number(dismissBox?.width.toFixed(3))).toBeGreaterThanOrEqual(44);
+    expect(Number(dismissBox?.height.toFixed(3))).toBeGreaterThanOrEqual(44);
     await page.screenshot({ path: test.info().outputPath(`support-arrival-toast-${lang}.png`) });
     await dismissToast.click();
     await expect(dismissToast).toBeHidden();

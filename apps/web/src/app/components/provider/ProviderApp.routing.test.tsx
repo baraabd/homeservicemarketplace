@@ -28,7 +28,8 @@ vi.mock('react-leaflet', () => ({
   }),
 }));
 vi.mock('leaflet', () => ({
-  default: { divIcon: vi.fn((o: unknown) => o ?? {}), latLngBounds: vi.fn(() => ({})) },
+  divIcon: vi.fn((o: unknown) => o ?? {}),
+  latLngBounds: vi.fn(() => ({})),
 }));
 vi.mock('leaflet/dist/leaflet.css', () => ({}));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));

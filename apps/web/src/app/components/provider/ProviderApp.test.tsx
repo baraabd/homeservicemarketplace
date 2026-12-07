@@ -54,10 +54,8 @@ vi.mock('react-leaflet', () => ({
 // render time. The real implementations need a DOM-attached element to
 // compute bounds; the no-op stubs are enough to satisfy the call sites.
 vi.mock('leaflet', () => ({
-  default: {
-    divIcon: vi.fn((opts: unknown) => opts ?? {}),
-    latLngBounds: vi.fn(() => ({})),
-  },
+  divIcon: vi.fn((opts: unknown) => opts ?? {}),
+  latLngBounds: vi.fn(() => ({})),
 }));
 
 // Importing the leaflet stylesheet has no DOM side-effect under

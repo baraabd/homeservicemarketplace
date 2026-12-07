@@ -1,0 +1,495 @@
+import { useEffect, useRef, useState } from 'react';
+import { CheckCircle2, Loader2, Sparkles } from 'lucide-react';
+import type {
+  IntakeAiSuggestion,
+  IntakeQuestion,
+  IntakeReadiness,
+  IntakeWorkType,
+} from '@homeservicemarketplace/contracts';
+import { Button } from '../../components/ds/Button';
+import { useLang } from '../../i18n/LanguageContext';
+import { IntakeQuestionField } from './IntakeQuestionField';
+import { IntakeReviewCard } from './IntakeReviewCard';
+import type { RequestIntakeController } from './useRequestIntake';
+
+function suggestionLabel(
+  suggestion: IntakeAiSuggestion,
+  question: IntakeQuestion,
+  lang: 'ar' | 'en',
+  unknown: string,
+): string {
+  if (suggestion.value === 'unknown') return unknown;
+  const values = Array.isArray(suggestion.value) ? suggestion.value : [suggestion.value];
+  return values
+    .map(
+      (value) =>
+        question.options?.find((option) => option.value === value)?.label[lang] ??
+        String(value ?? ''),
+    )
+    .join('، ');
+}
+export function RequestIntakePanel({
+  controller: intake,
+  reviewMode,
+  onEdit,
+  onCloseWithoutSaving,
+}: {
+  controller: RequestIntakeController;
+  reviewMode: boolean;
+  onEdit: () => void;
+  onCloseWithoutSaving?: () => void;
+}) {
+  const { lang, dir, t } = useLang();
+  const [questionId, setQuestionId] = useState<string | null>(null);
+  const [showAll, setShowAll] = useState(false);
+  const [discardId, setDiscardId] = useState<string | null>(null);
+  const questionFocus = useRef<HTMLDivElement>(null);
+  const errorFocus = useRef<HTMLDivElement>(null);
+  const safetyFocus = useRef<HTMLDivElement>(null);
+  const lastAttention = useRef<{
+    error: RequestIntakeController['error'];
+    readiness: IntakeReadiness | undefined;
+  }>({ error: null, readiness: undefined });
+  const session = intake.session;
+  const readiness = session?.evaluation.readiness;
+  const questions = session?.questions ?? [];
+  const selectedIndex = Math.max(
+    0,
+    questions.findIndex((question) => question.id === questionId),
+  );
+  const currentQuestion = questions[selectedIndex];
+  const disabled =
+    Boolean(intake.busy) ||
+    intake.error === 'conflict' ||
+    intake.error === 'auth' ||
+    intake.error === 'missing';
+  const errorKey =
+    intake.error === 'conflict'
+      ? 'intakeConflict'
+      : intake.error === 'auth'
+        ? 'intakeAuth'
+        : intake.error === 'missing'
+          ? 'intakeMissing'
+          : 'intakeSaveFailed';
+  const ai = intake.aiResult ?? session?.ai;
+  const stateKey =
+    intake.saveState === 'saved'
+      ? 'intakeSaved'
+      : intake.saveState === 'saving'
+        ? 'intakeSaving'
+        : 'intakeUnsaved';
+  useEffect(() => {
+    if (!reviewMode && session?.id) questionFocus.current?.focus();
+  }, [reviewMode, session?.id]);
+  useEffect(() => {
+    const newError = intake.error !== null && intake.error !== lastAttention.current.error;
+    const newSafetyHold =
+      readiness === 'safety_hold' && lastAttention.current.readiness !== 'safety_hold';
+    lastAttention.current = { error: intake.error, readiness };
+    const alert = newError
+      ? errorFocus.current
+      : newSafetyHold && !intake.error
+        ? safetyFocus.current
+        : null;
+    alert?.focus({ preventScroll: true });
+    alert?.scrollIntoView?.({ block: 'start', inline: 'nearest', behavior: 'auto' });
+  }, [intake.error, readiness]);
+  const moveQuestion = (index: number) => {
+    setQuestionId(questions[index]?.id ?? null);
+    questionFocus.current?.focus();
+  };
+  const requestAssistance = async () => {
+    const response = await intake.assist(lang);
+    const nextId = response?.result.questionId;
+    if (nextId && questions.some((question) => question.id === nextId)) {
+      setQuestionId(nextId);
+      if (!showAll) questionFocus.current?.focus();
+    }
+  };
+  if (intake.catalog.isPending)
+    return (
+      <p role="status" className="mb-4 text-sm text-slate-600">
+        {t('intakeLoading')}
+      </p>
+    );
+  if (intake.catalog.isError)
+    return (
+      <div
+        role="alert"
+        className="mb-4 space-y-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800"
+      >
+        <p>{t('intakeUnavailable')}</p>
+        <Button variant="secondary" contrast="strong" onClick={() => void intake.catalog.refetch()}>
+          {t('intakeRetry')}
+        </Button>
+      </div>
+    );
+  if (!intake.template) return null;
+  return (
+    <section
+      className="mb-5 min-w-0 space-y-4 text-start [&_button]:h-auto [&_button]:min-h-11 [&_button]:max-w-full [&_button]:py-2 [&_button:focus-visible]:outline-2 [&_button:focus-visible]:outline-offset-2 [&_button:focus-visible]:outline-amber-700"
+      dir={dir}
+      lang={lang}
+      data-testid="request-intake"
+    >
+      {intake.error && (
+        <div
+          ref={errorFocus}
+          tabIndex={-1}
+          data-testid="intake-error-alert"
+          role="alert"
+          className="space-y-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm leading-relaxed text-red-800 outline-none dark:border-red-800 dark:bg-red-950 dark:text-red-100"
+        >
+          <p>{t(errorKey)}</p>
+          {intake.error === 'conflict' && session && (
+            <Button
+              variant="secondary"
+              contrast="strong"
+              onClick={() => void intake.resume(session.id)}
+            >
+              {t('intakeReload')}
+            </Button>
+          )}
+          {intake.error === 'save' && (
+            <Button
+              variant="secondary"
+              contrast="strong"
+              onClick={() => void (session ? intake.flush() : intake.start())}
+            >
+              {t('intakeRetry')}
+            </Button>
+          )}
+          {intake.error === 'missing' && (
+            <Button variant="secondary" contrast="strong" onClick={intake.reset}>
+              {t('intakeAllDrafts')}
+            </Button>
+          )}
+          {onCloseWithoutSaving && (
+            <div className="space-y-2 border-t border-red-200 pt-3 dark:border-red-800">
+              <p>{t('intakeLeaveUnsavedWarning')}</p>
+              <Button variant="secondary" contrast="strong" onClick={onCloseWithoutSaving}>
+                {t('intakeLeaveUnsaved')}
+              </Button>
+            </div>
+          )}
+        </div>
+      )}
+      {session && (
+        <p
+          role="status"
+          aria-live="polite"
+          className="flex items-center gap-2 text-sm text-slate-600 dark:text-slate-300"
+          data-testid="intake-save-status"
+        >
+          {intake.saveState === 'saving' ? (
+            <Loader2 className="size-4 animate-spin" aria-hidden />
+          ) : intake.saved ? (
+            <CheckCircle2 className="size-4 text-green-700 dark:text-green-400" aria-hidden />
+          ) : null}
+          {intake.error ? t(errorKey) : t(stateKey)}
+        </p>
+      )}
+      {reviewMode && session ? (
+        <>
+          <IntakeReviewCard session={session} focusHeading />
+          <Button variant="secondary" contrast="strong" fullWidth onClick={onEdit}>
+            {t('intakeEdit')}
+          </Button>
+        </>
+      ) : (
+        <>
+          <div>
+            <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
+              {t('intakeTitle')}
+            </h2>
+            <p className="mt-1 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
+              {t('intakeIntro')}
+            </p>
+          </div>
+          {!session && intake.drafts.isPending && (
+            <p role="status" className="text-sm text-slate-600">
+              {t('intakeLoading')}
+            </p>
+          )}
+          {!session && intake.drafts.isError && (
+            <div role="alert" className="space-y-2 text-sm text-red-700">
+              <p>{t('intakeUnavailable')}</p>
+              <Button
+                variant="secondary"
+                contrast="strong"
+                onClick={() => void intake.drafts.refetch()}
+              >
+                {t('intakeRetry')}
+              </Button>
+            </div>
+          )}
+          {!session && intake.ownDrafts.length > 0 && (
+            <div className="space-y-3 rounded-2xl border border-slate-200 bg-slate-50 p-3 dark:border-slate-700 dark:bg-slate-900">
+              <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                {t('intakeDrafts')}
+              </h3>
+              {intake.ownDrafts.map((draft) => (
+                <article
+                  key={draft.id}
+                  className="space-y-2 border-t border-slate-200 pt-3 dark:border-slate-700"
+                >
+                  <p className="break-words text-sm text-slate-700 dark:text-slate-200">
+                    {draft.review.title[lang]}
+                  </p>
+                  <time
+                    className="block text-xs text-slate-600 dark:text-slate-300"
+                    dateTime={draft.updatedAt}
+                  >
+                    {new Date(draft.updatedAt).toLocaleString(lang)}
+                  </time>
+                  {discardId === draft.id ? (
+                    <div className="space-y-2">
+                      <p className="text-sm text-slate-900 dark:text-slate-100">
+                        {t('intakeDiscardConfirm')}
+                      </p>
+                      <div className="flex flex-wrap gap-2">
+                        <Button
+                          variant="secondary"
+                          contrast="strong"
+                          state={intake.busy ? 'disabled' : 'default'}
+                          onClick={() => void intake.discard(draft).then(() => setDiscardId(null))}
+                        >
+                          {t('intakeDiscard')}
+                        </Button>
+                        <Button variant="text" contrast="strong" onClick={() => setDiscardId(null)}>
+                          {t('intakeDiscardCancel')}
+                        </Button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex flex-wrap gap-2">
+                      <Button
+                        variant="secondary"
+                        contrast="strong"
+                        state={intake.busy ? 'disabled' : 'default'}
+                        onClick={() => void intake.resume(draft.id)}
+                      >
+                        {t('intakeResume')}
+                      </Button>
+                      <Button
+                        variant="text"
+                        contrast="strong"
+                        state={intake.busy ? 'disabled' : 'default'}
+                        onClick={() => setDiscardId(draft.id)}
+                      >
+                        {t('intakeDiscard')}
+                      </Button>
+                    </div>
+                  )}
+                </article>
+              ))}
+              <p className="text-sm text-slate-600 dark:text-slate-300">{t('intakeNewDraft')}</p>
+            </div>
+          )}
+          <div>
+            <label
+              htmlFor="intake-work-type"
+              className="mb-2 block text-sm font-semibold text-slate-800 dark:text-slate-100"
+            >
+              {t('intakeWorkType')}
+            </label>
+            <select
+              id="intake-work-type"
+              disabled={disabled}
+              value={intake.workType}
+              onChange={(event) => intake.changeWorkType(event.target.value as IntakeWorkType)}
+              className="min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-base text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-700 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100"
+            >
+              <option value="" disabled>
+                {t('intakeChooseWorkType')}
+              </option>
+              {intake.template.allowedWorkTypes.map((type) => (
+                <option key={type} value={type}>
+                  {intake.catalog.data?.workTypeLabels[type][lang]}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label
+              htmlFor="intake-description"
+              className="mb-2 block text-sm font-semibold text-slate-800 dark:text-slate-100"
+            >
+              {t('intakeDescription')}
+            </label>
+            <textarea
+              id="intake-description"
+              disabled={disabled}
+              rows={3}
+              maxLength={2000}
+              value={intake.description}
+              onChange={(event) => intake.changeDescription(event.target.value)}
+              aria-describedby="intake-description-help"
+              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-3 text-base text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-700 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100"
+            />
+            <p
+              id="intake-description-help"
+              className="mt-1 text-sm leading-relaxed text-slate-600 dark:text-slate-300"
+            >
+              {t('intakeDescriptionHint')}
+            </p>
+          </div>
+          {!session ? (
+            <Button
+              fullWidth
+              contrast="strong"
+              state={
+                intake.busy || !intake.workType || !intake.drafts.isSuccess ? 'disabled' : 'default'
+              }
+              onClick={() => void intake.start()}
+            >
+              {t('intakeStart')}
+            </Button>
+          ) : (
+            <>
+              <div className="space-y-3 rounded-2xl border border-amber-200 bg-amber-50/50 p-4 dark:border-amber-900 dark:bg-amber-950/30">
+                <p className="text-sm leading-relaxed text-slate-700 dark:text-slate-200">
+                  {t('intakeAiIntro')}
+                </p>
+                <Button
+                  variant="secondary"
+                  contrast="strong"
+                  fullWidth
+                  state={disabled || !intake.description.trim() ? 'disabled' : 'default'}
+                  leadingIcon={<Sparkles size={16} />}
+                  onClick={() => void requestAssistance()}
+                >
+                  {intake.busy === 'assist' ? t('intakeAssisting') : t('intakeAssist')}
+                </Button>
+                {ai && (
+                  <p
+                    role="status"
+                    className="text-sm leading-relaxed text-slate-700 dark:text-slate-200"
+                  >
+                    <strong>{t(ai.mode === 'ai' ? 'intakeAiUsed' : 'intakeGuided')}: </strong>
+                    {ai.message[lang]}
+                  </p>
+                )}
+                {ai?.mode === 'ai' && ai.suggestions.length > 0 && (
+                  <div className="space-y-3">
+                    <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                      {t('intakeAiSuggestions')}
+                    </h3>
+                    {ai.suggestions.map((suggestion) => {
+                      const question = questions.find((item) => item.id === suggestion.fieldId);
+                      if (!question) return null;
+                      return (
+                        <article
+                          key={suggestion.fieldId}
+                          className="space-y-2 rounded-xl border border-amber-200 bg-white p-3 dark:border-amber-900 dark:bg-slate-900"
+                        >
+                          <p className="text-sm text-slate-800 dark:text-slate-100">
+                            {question.label[lang]}{' '}
+                            <strong>
+                              {suggestionLabel(suggestion, question, lang, t('intakeUnknown'))}
+                            </strong>
+                          </p>
+                          <p className="break-words text-sm text-slate-600 dark:text-slate-300">
+                            {t('intakeSuggestionSource')} “{suggestion.evidence}”
+                          </p>
+                          <Button
+                            variant="secondary"
+                            contrast="strong"
+                            state={disabled ? 'disabled' : 'default'}
+                            onClick={() => intake.answer(suggestion.fieldId, suggestion.value)}
+                          >
+                            {t('intakeApplySuggestion')}
+                          </Button>
+                        </article>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+              <div
+                ref={safetyFocus}
+                tabIndex={session.evaluation.readiness === 'safety_hold' ? -1 : undefined}
+                data-testid={
+                  session.evaluation.readiness === 'safety_hold' ? 'intake-safety-alert' : undefined
+                }
+                role={session.evaluation.readiness === 'safety_hold' ? 'alert' : 'status'}
+                className={`rounded-xl border p-3 text-sm leading-relaxed outline-none ${session.evaluation.readiness === 'safety_hold' ? 'border-red-300 bg-red-50 text-red-900 dark:border-red-800 dark:bg-red-950 dark:text-red-100' : 'border-slate-200 bg-slate-50 text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200'}`}
+              >
+                {session.evaluation.readiness === 'safety_hold' ? (
+                  <>
+                    <p className="font-bold">{t('intakeSafetyHold')}</p>
+                    <p className="mt-1">
+                      {session.evaluation.safetyMessage?.[lang] ?? t('intakeSafetyPause')}
+                    </p>
+                  </>
+                ) : session.evaluation.canPublish ? (
+                  t(
+                    session.evaluation.readiness === 'inspection'
+                      ? 'intakeInspection'
+                      : 'intakeReady',
+                  )
+                ) : (
+                  t('intakeIncomplete')
+                )}
+                <p className="mt-1">
+                  {t('intakeProgress')}: {session.evaluation.answeredCount.toLocaleString(lang)} /{' '}
+                  {session.evaluation.totalRequired.toLocaleString(lang)}
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-sm text-slate-600 dark:text-slate-300">
+                  {t('intakeQuestionCount')} {(selectedIndex + 1).toLocaleString(lang)}{' '}
+                  {t('intakeOf')} {questions.length.toLocaleString(lang)}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setShowAll((value) => !value)}
+                  className="min-h-11 rounded-xl px-2 py-2 text-sm text-amber-800 underline focus-visible:outline-2 focus-visible:outline-amber-700 dark:text-amber-200"
+                >
+                  {t(showAll ? 'intakeShowOne' : 'intakeShowAll')}
+                </button>
+              </div>
+              <div ref={questionFocus} tabIndex={-1} className="space-y-6 focus:outline-none">
+                {(showAll ? questions : currentQuestion ? [currentQuestion] : []).map(
+                  (question) => (
+                    <IntakeQuestionField
+                      key={question.id}
+                      question={question}
+                      value={intake.answers[question.id]}
+                      disabled={disabled}
+                      invalid={session.evaluation.invalidAnswerIds.includes(question.id)}
+                      onChange={(value) => intake.answer(question.id, value)}
+                    />
+                  ),
+                )}
+              </div>
+              {!showAll && (
+                <div className="flex flex-wrap justify-between gap-2">
+                  <Button
+                    variant="secondary"
+                    contrast="strong"
+                    state={selectedIndex <= 0 ? 'disabled' : 'default'}
+                    onClick={() => moveQuestion(selectedIndex - 1)}
+                  >
+                    {t('intakePrevious')}
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    contrast="strong"
+                    state={selectedIndex >= questions.length - 1 ? 'disabled' : 'default'}
+                    onClick={() => moveQuestion(selectedIndex + 1)}
+                  >
+                    {t('intakeNext')}
+                  </Button>
+                </div>
+              )}
+              <p className="text-sm leading-relaxed text-slate-600 dark:text-slate-300">
+                {t('intakeDraftNote')}
+              </p>
+            </>
+          )}
+        </>
+      )}
+    </section>
+  );
+}

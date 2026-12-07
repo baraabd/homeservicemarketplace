@@ -22,11 +22,11 @@ concurrency:
 # has a different lock digest and must not be relabelled comparable.
 # This successor installs identical audited dependencies into both historical
 # runtime controls. Full source digests, browser evidence and budgets remain
-# mandatory. Security dependency pins are preserved. The clean-start lifecycle
-# hook changes manifest identity only; its controls are documented in
-# docs/performance/post-r18/MARKET_STARTUP_CONTROLS_20261206.md.
+# mandatory. Security dependency pins are preserved. The database-to-contracts
+# workspace link and build ordering are applied to both controls; see
+# docs/performance/post-r18/INTAKE_WORKSPACE_CONTROLS_20261207.md.
 env:
-  R27_BASELINE_SHA: 0cad30a1f6c72e4b9957eee0c1c6ed9d84ead19d
+  R27_BASELINE_SHA: a58bbf884f60c448c4a48462cb952c38189486f5
   R27_CANDIDATE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
 
 jobs:

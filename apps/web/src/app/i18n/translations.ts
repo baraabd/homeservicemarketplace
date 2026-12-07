@@ -1,7 +1,10 @@
+import { intakeCopy } from '../features/request-intake/copy';
+
 export type Lang = 'en' | 'ar';
 
 export const TRANSLATIONS: Record<Lang, Record<string, string>> = {
   en: {
+    ...intakeCopy.en,
     // ── App ─────────────────────────────────────────────────────────────────
     appName: 'FixNow',
     appTagline: 'Home Services Marketplace',
@@ -234,6 +237,7 @@ export const TRANSLATIONS: Record<Lang, Record<string, string>> = {
   },
 
   ar: {
+    ...intakeCopy.ar,
     // ── App ─────────────────────────────────────────────────────────────────
     appName: 'فيكس ناو',
     appTagline: 'سوق الخدمات المنزلية',

@@ -5,11 +5,16 @@ import {
   IsArray,
   IsDateString,
   IsEnum,
+  IsIn,
+  IsInt,
   IsObject,
   IsOptional,
   IsString,
   Length,
   Matches,
+  Max,
+  Min,
+  ValidateIf,
   ValidateNested,
 } from 'class-validator';
 import type { CreateServiceRequestRequest } from '@homeservicemarketplace/contracts';
@@ -26,6 +31,21 @@ import { ManualAddressDto } from './manual-address.dto';
 // level — class-validator's cross-field rules are awkward and the
 // service must check ownership of the address anyway.
 export class CreateServiceRequestDto implements CreateServiceRequestRequest {
+  @ValidateIf((_object, value: unknown) => value !== undefined)
+  @IsString()
+  @Length(1, 64)
+  intakeId?: string;
+
+  @ValidateIf((_object, value: unknown) => value !== undefined)
+  @IsInt()
+  @Min(1)
+  @Max(2_147_483_646)
+  intakeRevision?: number;
+
+  @ValidateIf((_object, value: unknown) => value !== undefined)
+  @IsIn(['ar', 'en'])
+  intakeLocale?: 'ar' | 'en';
+
   @IsOptional()
   @IsString()
   @Length(1, 64)

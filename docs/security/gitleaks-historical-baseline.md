@@ -593,3 +593,65 @@ findings (exit 2). With only the five reviewed historical fingerprints, the
 same range produced zero findings (exit 0). Fresh generated generic API and
 GitHub-token canaries were both detected with exit 2; values were never printed
 or committed. The temporary checkout and canary source were removed.
+
+## 17. AI intake source checksum matches (2026-12-07)
+
+[CI run 47737723392](https://github.com/baraabd/homeservicemarketplace/actions/runs/47737723392),
+[security job 146363368497](https://github.com/baraabd/homeservicemarketplace/actions/runs/47737723392/job/146363368497),
+reported five `generic-api-key` findings in both the history and tracked-tree
+scans of PR #259. All five occur in
+`docs/ai-service-intake/evidence/source-sha256.json` at published commit
+`dbbd807fe96f4299f75d5e8e3e65a0de89aa9e88`.
+
+| Reported line | Source file whose bytes produced the value          |
+| ------------- | --------------------------------------------------- |
+| 20            | `apps/web/e2e/r06-request-media.real-api.spec.ts`   |
+| 22            | `apps/web/e2e/request-intake.real-api.spec.ts`      |
+| 23            | `apps/web/e2e/startup-performance.real-api.spec.ts` |
+| 36            | `apps/web/src/lib/seeker/query-keys.ts`             |
+| 37            | `apps/web/src/lib/seeker/request-intake-api.ts`     |
+
+The delegated Codex reviewer read each complete source record at the reported
+commit, loaded the corresponding source blob with `git show`, and independently
+recomputed its SHA-256 over the exact blob bytes. All five digests match. The
+manifest was authored during this task to record source integrity. The matched
+values neither authenticate nor sign requests, and were not obtained from an
+account, environment or credential provider. This is an agent classification
+under the user's PR repair authorization, not independent human security
+approval or a credential-store audit. **Verdict: five non-secret source
+checksums; credential rotation does not apply.**
+
+The old JSON shape placed a filename containing API/key vocabulary directly
+before a high-entropy digest. The current manifest uses explicit `path` and
+`sha256` fields in a versioned `files` array. Each checksum still represents
+the corresponding current source bytes; the representation no longer resembles
+a credential assignment. No application behavior changes in this repair.
+
+Only the five exact historical `commit:path:rule:line` fingerprints above are
+added to `.gitleaksignore`; every earlier entry is preserved. There are no
+path patterns, directory exclusions, regex allowances, disabled rules,
+scan-range changes, tolerated failures or rewritten history. A finding at a
+new commit or line remains outside these historical fingerprints. Review and
+remove these entries under section 5 when the originating commit is no longer
+reachable, and at each release review.
+
+Verification uses the same Gitleaks 8.24.3 release as the tracked-tree CI gate.
+Its downloaded archive matched the workflow's pinned SHA-256 before execution.
+Final committed-tree scanning and current-head remote CI remain required;
+local checks do not establish a successful CI run.
+
+The original one-commit first-parent/non-merge range was scanned in an isolated
+checkout with its original ignore file. It reproduced exactly the five reported
+findings, scanning 75,578 bytes and exiting 2. Replacing only that checkout's
+ignore file with the reviewed fingerprints made the identical range return
+zero findings and exit 0. A full archive of the reported source tree, overlaid
+only with the three checksum-repair files, scanned 32,542,206 bytes with zero
+findings and exit 0. This overlay check is distinct from a final committed-tree
+scan.
+
+A separate temporary Git repository carrying the updated historical baseline
+received two freshly generated canaries. Gitleaks detected both `generic-api-key`
+and `github-pat`, returning exit 2 with exactly two findings. Canary values were
+never printed or committed to this repository; the temporary source was removed.
+All seven existing tracked-tree scanner policy tests also passed. The checksums
+in the new manifest were independently verified against the current source bytes.
