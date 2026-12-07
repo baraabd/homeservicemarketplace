@@ -50,14 +50,16 @@ async function inspect(root, options = {}) {
     log: (message) => messages.push(message),
   });
   const output = messages.join('\n');
-  assert.ok(
-    !output.includes(PRIVATE),
-    'diagnostics must not expose credentials or provider error text',
-  );
-  assert.ok(
-    !JSON.stringify(result).includes(PRIVATE),
-    'returned summary must not contain private values',
-  );
+  for (const secret of [PRIVATE, GREEN.GREEN_API_ID_INSTANCE, META.WHATSAPP_AUTH_TEMPLATE_NAME]) {
+    assert.ok(
+      !output.includes(secret),
+      'diagnostics must not expose credentials, identifiers, template values or provider error text',
+    );
+    assert.ok(
+      !JSON.stringify(result).includes(secret),
+      'returned summary must not contain private values',
+    );
+  }
   return { ...result, output };
 }
 
@@ -68,6 +70,7 @@ test('missing Meta fields are named without networking or changing files', async
   const result = await inspect(root);
   assert.equal(result.exitCode, 1);
   assert.equal(result.connectionChecked, false);
+  assert.match(result.output, /WHATSAPP_PROVIDER: meta \(source: default\)/u);
   assert.match(result.output, /WHATSAPP_ACCESS_TOKEN is missing/u);
   assert.match(result.output, /WHATSAPP_AUTH_TEMPLATE_APPROVED is missing/u);
   assert.equal(await fs.readFile(path.join(root, '.env'), 'utf8'), before);
@@ -80,25 +83,72 @@ test('complete Green API settings are only a local check by default', async (t) 
   assert.equal(result.configured, true);
   assert.equal(result.connectionChecked, false);
   assert.match(result.output, /does not verify credentials/u);
+  assert.match(result.output, /WHATSAPP_PROVIDER: greenapi \(source: process environment\)/u);
+  assert.match(
+    result.output,
+    /GREEN_API_ID_INSTANCE: present \(value hidden\) \(source: process environment\)/u,
+  );
 });
 
 test('API env precedence matches Nest and preserves process and local files', async (t) => {
   const root = await fixture(t);
   await write(root, '.env', GREEN);
-  assert.equal((await inspect(root)).exitCode, 0);
+  const base = await inspect(root);
+  assert.equal(base.exitCode, 0);
+  assert.match(base.output, /WHATSAPP_PROVIDER: greenapi \(source: \.env\)/u);
+  assert.match(base.output, /GREEN_API_TOKEN: present \(value hidden\) \(source: \.env\)/u);
   await write(root, '.env.local', { GREEN_API_TOKEN: '' });
-  assert.equal((await inspect(root)).exitCode, 1);
+  const shadowed = await inspect(root);
+  assert.equal(shadowed.exitCode, 1);
+  assert.match(shadowed.output, /GREEN_API_TOKEN: blank \(source: \.env\.local\)/u);
   await write(root, 'apps/api/.env', { GREEN_API_TOKEN: PRIVATE });
-  assert.equal((await inspect(root)).exitCode, 0);
+  const api = await inspect(root);
+  assert.equal(api.exitCode, 0);
+  assert.match(
+    api.output,
+    /GREEN_API_TOKEN: present \(value hidden\) \(source: apps\/api\/\.env\)/u,
+  );
   await write(root, 'apps/api/.env.local', { GREEN_API_TOKEN: '' });
-  assert.equal((await inspect(root)).exitCode, 1);
+  const apiShadowed = await inspect(root);
+  assert.equal(apiShadowed.exitCode, 1);
+  assert.match(apiShadowed.output, /GREEN_API_TOKEN: blank \(source: apps\/api\/\.env\.local\)/u);
   const environment = Object.freeze({ GREEN_API_TOKEN: ` ${PRIVATE} ` });
-  assert.equal((await inspect(root, { environment })).exitCode, 0);
+  const overridden = await inspect(root, { environment });
+  assert.equal(overridden.exitCode, 0);
+  assert.match(
+    overridden.output,
+    /GREEN_API_TOKEN: present \(value hidden\) \(source: process environment\)/u,
+  );
   assert.equal(environment.GREEN_API_TOKEN, ` ${PRIVATE} `);
   assert.equal(
     await fs.readFile(path.join(root, 'apps/api/.env.local'), 'utf8'),
     'GREEN_API_TOKEN=',
   );
+});
+
+test('template overrides explain the selected Green API method without revealing the template', async (t) => {
+  const root = await fixture(t);
+  await write(root, '.env', { ...GREEN, GREEN_API_AUTH_TEMPLATE_ID: PRIVATE });
+  const before = await fs.readFile(path.join(root, '.env'), 'utf8');
+  const template = await inspect(root);
+  assert.equal(template.exitCode, 0);
+  assert.match(template.output, /GREEN-API delivery method: sendTemplate/u);
+  assert.match(template.output, /GREEN_API_AUTH_TEMPLATE_ID is for WABA instances only/u);
+  assert.match(
+    template.output,
+    /GREEN_API_AUTH_TEMPLATE_ID: present \(value hidden\) \(source: \.env\)/u,
+  );
+  assert.match(template.output, /state check does not verify template support or approval/u);
+
+  await write(root, 'apps/api/.env.local', { GREEN_API_AUTH_TEMPLATE_ID: '   ' });
+  const ordinary = await inspect(root);
+  assert.equal(ordinary.exitCode, 0);
+  assert.match(ordinary.output, /GREEN-API delivery method: sendMessage/u);
+  assert.match(
+    ordinary.output,
+    /GREEN_API_AUTH_TEMPLATE_ID: blank \(source: apps\/api\/\.env\.local\)/u,
+  );
+  assert.equal(await fs.readFile(path.join(root, '.env'), 'utf8'), before);
 });
 
 test('browser environment files cannot configure the OTP provider', async (t) => {
@@ -112,6 +162,10 @@ test('Meta remains the transport default and requires actual approval configurat
   const ready = await inspect(root, { environment: META });
   assert.equal(ready.exitCode, 0);
   assert.equal(ready.provider, 'meta');
+  assert.match(
+    ready.output,
+    /WHATSAPP_AUTH_TEMPLATE_NAME: present \(value hidden\) \(source: process environment\)/u,
+  );
   assert.equal(
     (await inspect(root, { environment: { ...META, WHATSAPP_AUTH_TEMPLATE_APPROVED: 'false' } }))
       .exitCode,
@@ -207,15 +261,17 @@ test('explicit connection check is one GET with redirects refused, timeout and n
   assert.match(result.output, /No message was sent/u);
 });
 
-test('unauthorized and unexpected provider states never imply OTP delivery', async (t) => {
+test('recognized provider restrictions give bounded advice and unknown states stay redacted', async (t) => {
   const root = await fixture(t);
-  for (const stateInstance of [
-    'notAuthorized',
-    'blocked',
-    'starting',
-    'suspended',
-    PRIVATE,
-    null,
+  for (const [stateInstance, expected] of [
+    ['notAuthorized', /instance state: notAuthorized\. Authorize the instance/u],
+    ['blocked', /instance state: blocked\. The linked account is blocked/u],
+    ['starting', /instance state: starting\. The instance is starting/u],
+    ['suspended', /instance state: suspended\. The instance has a sending restriction/u],
+    ['yellowCard', /instance state: yellowCard\. The instance has a sending restriction/u],
+    ['sleepMode', /instance state: sleepMode\. The instance is asleep/u],
+    [PRIVATE, /instance state: unknown\./u],
+    [null, /instance state: unknown\./u],
   ]) {
     const result = await inspect(root, {
       environment: GREEN,
@@ -225,6 +281,42 @@ test('unauthorized and unexpected provider states never imply OTP delivery', asy
     assert.equal(result.exitCode, 1);
     assert.equal(result.connectionChecked, true);
     assert.ok(!result.output.includes('instance is authorized'));
+    assert.match(result.output, expected);
+  }
+});
+
+test('HTTP diagnostics survive body cleanup failures and distinguish auth, access and quotas', async (t) => {
+  const root = await fixture(t);
+  for (const [status, expected] of [
+    [401, /HTTP 401\. Authentication was rejected/u],
+    [403, /HTTP 403\. Provider access was denied/u],
+    [429, /HTTP 429\. The provider rate limit was reached/u],
+    [466, /HTTP 466\. A provider quota or plan limit was reached/u],
+    [503, /HTTP 503\. The provider could not complete the request/u],
+    [PRIVATE, /returned HTTP error\./u],
+  ]) {
+    let cancellations = 0;
+    const result = await inspect(root, {
+      environment: GREEN,
+      args: ['--check-connection'],
+      fetchImpl: async () => ({
+        ok: false,
+        status,
+        body: {
+          cancel: async () => {
+            cancellations += 1;
+            throw new Error(PRIVATE);
+          },
+        },
+        text: () => assert.fail('must not read provider body'),
+        json: () => assert.fail('must not read provider body'),
+      }),
+    });
+    assert.equal(result.exitCode, 1);
+    assert.equal(result.connectionChecked, true);
+    assert.equal(cancellations, 1);
+    assert.match(result.output, expected);
+    assert.doesNotMatch(result.output, /state check could not complete/u);
   }
 });
 

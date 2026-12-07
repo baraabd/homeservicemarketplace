@@ -1,7 +1,7 @@
 import { Logger } from '@nestjs/common';
 import type { EmailDelivery } from '@homeservicemarketplace/database';
 
-import type { WhatsAppAuthAdapter } from '../auth-channel/whatsapp-auth.adapter';
+import { WhatsAppAuthAdapter } from '../auth-channel/whatsapp-auth.adapter';
 import type { AppConfigService } from '../../config/app-config.service';
 import type { PrismaService } from '../prisma/prisma.service';
 import { MetricsService } from '../telemetry/metrics.service';
@@ -17,7 +17,7 @@ import { MailMetrics } from './mail.metrics';
 const TOKEN = 'reset-token-'.padEnd(43, 'q');
 const WORKER = 'w-1';
 
-function harness() {
+function harness(providerConfig?: Record<string, unknown>) {
   const cipher = MailEnvelopeCipher.ephemeral();
   const transport = new InMemoryMailAdapter();
   const metrics = new MailMetrics(new MetricsService());
@@ -33,6 +33,7 @@ function harness() {
         SMTP_FROM: 'Marketplace <no-reply@mail.example.test>',
         FRONTEND_URL: 'https://app.example.test',
         MAIL_DISPATCH_LEASE_MS: 90_000,
+        ...providerConfig,
       })[k],
   } as unknown as AppConfigService;
   const whatsapp = {
@@ -45,7 +46,7 @@ function harness() {
     {} as PrismaService,
     config,
     metrics,
-    whatsapp as unknown as WhatsAppAuthAdapter,
+    providerConfig ? new WhatsAppAuthAdapter(config) : (whatsapp as unknown as WhatsAppAuthAdapter),
   );
   const row = (over: Partial<EmailDelivery> = {}): EmailDelivery => {
     const messageKey = over.messageKey ?? 'auth.password_reset:k1';
@@ -335,6 +336,219 @@ describe('DurableMailService.process', () => {
     expect(all).not.toContain('ada@example.test');
     expect(all).not.toContain('smtp://');
     jest.restoreAllMocks();
+  });
+});
+
+describe('WhatsApp failures through the actual adapter and durable dispatcher', () => {
+  const phone = '+966500000001';
+  const code = '012345';
+  const token = 'private-test-provider-token';
+  const privateText = `${phone} ${code} https://7107.api.greenapi.com/waInstance7107000000/sendMessage/${token}`;
+  const config = {
+    WHATSAPP_PROVIDER: 'greenapi',
+    GREEN_API_URL: 'https://7107.api.greenapi.com',
+    GREEN_API_ID_INSTANCE: '7107000000',
+    GREEN_API_TOKEN: token,
+    WHATSAPP_REQUEST_TIMEOUT_MS: 1000,
+  };
+  const json = (body: unknown) => Response.json(body);
+  let lines: Record<string, unknown>[];
+
+  beforeEach(() => {
+    lines = [];
+    for (const level of ['log', 'warn', 'error'] as const)
+      jest.spyOn(Logger.prototype, level).mockImplementation((...args: unknown[]) => {
+        lines.push(args[0] as Record<string, unknown>);
+      });
+    jest.spyOn(globalThis, 'fetch').mockRejectedValue(new Error(privateText));
+  });
+  afterEach(() => jest.restoreAllMocks());
+
+  function otpRow(h: ReturnType<typeof harness>, overrides: Partial<EmailDelivery> = {}) {
+    const key = 'auth.login_otp:diagnostic';
+    return h.row({
+      messageKey: key,
+      template: 'auth.login_otp',
+      envelope: h.cipher.seal(key, {
+        to: phone,
+        vars: { code, minutes: 5 },
+        channel: 'whatsapp',
+      }),
+      ...overrides,
+    });
+  }
+
+  function expectPrivate() {
+    const output = JSON.stringify(lines);
+    for (const value of [phone, code, token, 'https://', privateText])
+      expect(output).not.toContain(value);
+  }
+
+  it.each([
+    { status: 401, reason: 'provider_unauthorized' },
+    { status: 403, reason: 'provider_forbidden' },
+    { status: 466, reason: 'provider_limit' },
+  ])(
+    'retains the state-check HTTP $status cause without provider text',
+    async ({ status, reason }) => {
+      jest.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(privateText, { status }));
+      const h = harness(config);
+      await h.svc.process(otpRow(h), WORKER);
+      expect(lines).toContainEqual(
+        expect.objectContaining({
+          msg: 'mail.delivery.retry_scheduled',
+          channel: 'whatsapp',
+          provider: 'greenapi',
+          providerOperation: 'getStateInstance',
+          providerReason: reason,
+          providerHttpStatus: status,
+          errorCode: 'EAUTH',
+          errClass: 'config',
+          smtpCode: null,
+        }),
+      );
+      expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+      expect(h.repo.markAccepted).not.toHaveBeenCalled();
+      expect(h.transport.outbox).toHaveLength(0);
+      expectPrivate();
+    },
+  );
+
+  it.each(['notAuthorized', 'blocked', 'suspended', 'yellowCard'])(
+    'identifies sender state %s rather than a bad token and retains it on final failure',
+    async (state) => {
+      jest
+        .spyOn(globalThis, 'fetch')
+        .mockImplementation(async () => json({ stateInstance: state, privateText }));
+      const h = harness(config);
+      const row = otpRow(h);
+      await h.svc.process(row, WORKER);
+      await h.svc.process({ ...row, attempts: 5 }, WORKER);
+      for (const msg of ['mail.delivery.retry_scheduled', 'mail.delivery.closed']) {
+        expect(lines).toContainEqual(
+          expect.objectContaining({
+            msg,
+            channel: 'whatsapp',
+            provider: 'greenapi',
+            providerOperation: 'getStateInstance',
+            providerReason: 'sender_unavailable',
+            providerState: state,
+            errorCode: 'EAUTH',
+            errClass: 'config',
+          }),
+        );
+      }
+      expect(h.repo.markClosed).toHaveBeenCalledWith(row.id, WORKER, 'FAILED', 6, 'config', null);
+      expect(h.repo.markAccepted).not.toHaveBeenCalled();
+      expectPrivate();
+    },
+  );
+
+  it.each([
+    { status: 403, template: false, reason: 'provider_forbidden' },
+    { status: 403, template: true, reason: 'provider_forbidden' },
+    { status: 466, template: false, reason: 'provider_limit' },
+  ])(
+    'identifies send HTTP $status with template=$template and preserves it on expiry',
+    async ({ status, template, reason }) => {
+      jest
+        .spyOn(globalThis, 'fetch')
+        .mockResolvedValueOnce(json({ stateInstance: 'authorized' }))
+        .mockResolvedValueOnce(new Response(privateText, { status }));
+      const h = harness({
+        ...config,
+        GREEN_API_AUTH_TEMPLATE_ID: template ? 'private-template' : undefined,
+      });
+      await h.svc.process(otpRow(h, { expiresAt: new Date(Date.now() + 2000) }), WORKER);
+      expect(lines).toContainEqual(
+        expect.objectContaining({
+          msg: 'mail.delivery.closed',
+          status: 'EXPIRED',
+          channel: 'whatsapp',
+          provider: 'greenapi',
+          providerOperation: template ? 'sendTemplate' : 'sendMessage',
+          providerReason: reason,
+          providerHttpStatus: status,
+          errorCode: 'EAUTH',
+        }),
+      );
+      expect(h.repo.markRetry).not.toHaveBeenCalled();
+      expect(h.repo.markAccepted).not.toHaveBeenCalled();
+      expectPrivate();
+      expect(JSON.stringify(lines)).not.toContain('private-template');
+    },
+  );
+
+  it('can retry successfully after sender reauthorization without claiming recipient delivery', async () => {
+    jest
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(json({ stateInstance: 'notAuthorized' }))
+      .mockResolvedValueOnce(json({ stateInstance: 'authorized' }))
+      .mockResolvedValueOnce(json({ idMessage: 'receipt-after-reauthorization' }));
+    const h = harness(config);
+    const row = otpRow(h);
+    await h.svc.process(row, WORKER);
+    expect(h.repo.markRetry).toHaveBeenCalledTimes(1);
+    await h.svc.process({ ...row, attempts: 1 }, WORKER);
+    expect(h.repo.markAccepted).toHaveBeenCalledWith(row.id, WORKER, 2, null);
+    expect(lines).toContainEqual(
+      expect.objectContaining({
+        msg: 'mail.delivery.accepted',
+        provider: 'greenapi',
+        providerMessageId: 'receipt-after-reauthorization',
+        deliveryConfirmed: false,
+      }),
+    );
+    expect(h.transport.outbox).toHaveLength(0);
+    expectPrivate();
+  });
+
+  it('does not expose an unknown sender-state string or a nested network error', async () => {
+    jest.spyOn(globalThis, 'fetch').mockResolvedValueOnce(json({ stateInstance: privateText }));
+    const h = harness(config);
+    const row = otpRow(h);
+    await h.svc.process(row, WORKER);
+    expect(lines).toContainEqual(
+      expect.objectContaining({
+        providerState: 'unknown',
+        providerReason: 'sender_unavailable',
+        errClass: 'transient',
+      }),
+    );
+    await h.svc.process({ ...row, attempts: 1 }, WORKER);
+    expect(lines).toContainEqual(
+      expect.objectContaining({
+        providerOperation: 'getStateInstance',
+        providerReason: 'request_failed',
+        errClass: 'transient',
+      }),
+    );
+    expectPrivate();
+  });
+
+  it('distinguishes an active Meta provider from Green API configuration failures', async () => {
+    jest.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(privateText, { status: 401 }));
+    const h = harness({
+      ...config,
+      WHATSAPP_PROVIDER: 'meta',
+      WHATSAPP_ACCESS_TOKEN: token,
+      WHATSAPP_PHONE_NUMBER_ID: '123456789',
+      WHATSAPP_GRAPH_API_VERSION: 'v27.0',
+      WHATSAPP_AUTH_TEMPLATE_NAME: 'account_code',
+      WHATSAPP_AUTH_TEMPLATE_LANGUAGE: 'ar',
+      WHATSAPP_AUTH_TEMPLATE_APPROVED: true,
+    });
+    await h.svc.process(otpRow(h), WORKER);
+    expect(lines).toContainEqual(
+      expect.objectContaining({
+        provider: 'meta',
+        providerOperation: 'messages',
+        providerHttpStatus: 401,
+        providerReason: 'provider_unauthorized',
+        errClass: 'config',
+      }),
+    );
+    expectPrivate();
   });
 });
 
