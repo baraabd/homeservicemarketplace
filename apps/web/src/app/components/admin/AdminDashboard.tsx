@@ -22,6 +22,7 @@ import {
 import { useLang, LangToggle } from '../../i18n/LanguageContext';
 import { useAuthIdentity } from '../../../lib/use-auth-identity';
 import { useAuth } from '../../../lib/auth-provider';
+import { useSupportStats } from '../../../lib/support/support-api';
 import { AdminRouteContent } from './AdminRouteContent';
 import { resolveAdminRoute, sectionPath } from './admin-routes';
 import '../../features/admin-provider-review/admin-review.css';
@@ -46,7 +47,8 @@ const NAV_ITEMS = [
 export function AdminDashboard() {
   const { lang, dir, darkMode, toggleDarkMode } = useLang();
   const { shellRef, headerRef } = useAdminHeaderOffset();
-  const { logout } = useAuth();
+  const { logout, user } = useAuth();
+  const supportStats = useSupportStats({ enabled: Boolean(user?.roles?.includes('admin')) });
   const identity = useAuthIdentity();
   const location = useLocation();
   const navigate = useNavigate();
@@ -125,6 +127,21 @@ export function AdminDashboard() {
         >
           <Icon aria-hidden="true" size={18} className="shrink-0" />
           <span>{isAr ? ar : en}</span>
+          {id === 'support' && !supportStats.isError && supportStats.data && (
+            <span
+              data-testid={
+                mobile ? 'mobile-support-unclosed-count' : 'admin-support-unclosed-count'
+              }
+              aria-label={
+                isAr
+                  ? `${supportStats.data.counts.unclosed} تذاكر غير مغلقة`
+                  : `${supportStats.data.counts.unclosed} unclosed tickets`
+              }
+              className="ms-auto rounded-full bg-white/15 px-2 py-0.5 text-xs font-bold"
+            >
+              {supportStats.data.counts.unclosed}
+            </span>
+          )}
         </button>
       ))}
     </nav>

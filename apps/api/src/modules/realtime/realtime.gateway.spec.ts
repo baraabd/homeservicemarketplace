@@ -1,4 +1,5 @@
 import { UnauthorizedException } from '@nestjs/common';
+import type { RealtimeEvent, SupportTypingPayload } from '@homeservicemarketplace/contracts';
 
 import type { AppConfigService } from '../../config/app-config.service';
 import { SecurityEventsBus } from '../../shared/security-events/security-events.bus';
@@ -9,9 +10,11 @@ import { RealtimeIdentityResolver } from './realtime-identity.resolver';
 import {
   MAX_CONVERSATION_ROOMS,
   MAX_PENDING_DELIVERIES_PER_SOCKET,
+  MAX_SUPPORT_ROOMS,
   RealtimeGateway,
 } from './realtime.gateway';
 import { REALTIME_TRANSPORT } from './realtime-socket.adapter';
+import type { SupportParticipantGate } from './support-participant.gate';
 
 describe('R25 current database identity resolution', () => {
   function identityFixture() {
@@ -191,6 +194,7 @@ interface Mocks {
   sessionValidation: { assertSessionActive: jest.Mock };
   identities: { resolve: jest.Mock };
   securityEvents: SecurityEventsBus;
+  supportGate: { mayRead: jest.Mock; mayType: jest.Mock };
 }
 
 const VALID_CLAIMS = {
@@ -233,6 +237,10 @@ function makeMocks(over: Partial<Mocks> = {}): Mocks {
       }),
     },
     securityEvents: new SecurityEventsBus(),
+    supportGate: {
+      mayRead: jest.fn().mockResolvedValue(false),
+      mayType: jest.fn().mockResolvedValue(false),
+    },
     ...over,
   } as Mocks;
 }
@@ -250,6 +258,7 @@ function makeGateway(m: Mocks): RealtimeGateway {
     m.sessionValidation as unknown as SessionValidationService,
     m.identities as unknown as RealtimeIdentityResolver,
     m.securityEvents,
+    m.supportGate as unknown as SupportParticipantGate,
   );
   gateway.server = makeServer().server as never;
   createdGateways.push(gateway);
@@ -257,6 +266,161 @@ function makeGateway(m: Mocks): RealtimeGateway {
 }
 
 const revoked = () => new UnauthorizedException({ code: 'AUTH_INVALID_CREDENTIALS' });
+
+describe('Support realtime subscriptions and typing', () => {
+  it('joins the support staff room from its own current permission rather than the unrelated admin directory grant', async () => {
+    const m = makeMocks();
+    m.identities.resolve.mockResolvedValue({
+      roles: ['admin'],
+      permissions: ['support:read'],
+      providerProfileId: null,
+      mayViewMarketplace: false,
+    });
+    const gateway = makeGateway(m);
+    const socket = makeSocket('jwt');
+    await gateway.handleConnection(socket as never);
+    expect(socket.rooms.has('support:staff')).toBe(true);
+    expect(socket.rooms.has('admin')).toBe(false);
+    m.identities.resolve.mockResolvedValue({
+      roles: ['admin'],
+      permissions: [],
+      providerProfileId: null,
+      mayViewMarketplace: false,
+    });
+    gateway.emitToRoom('support:staff', {
+      v: 1,
+      type: 'support.ticket.updated',
+      userId: null,
+      occurredAt: new Date().toISOString(),
+      payload: { ticketId: 'ticket', revision: 1 },
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(socket.emitted.some((entry) => entry.event === 'realtime.event')).toBe(false);
+    expect(socket.rooms.has('support:staff')).toBe(false);
+  });
+
+  it('refuses other owners and bounds ticket rooms; leaving releases a slot', async () => {
+    const m = makeMocks();
+    const gateway = makeGateway(m);
+    const socket = makeSocket('jwt');
+    await gateway.handleConnection(socket as never);
+    expect(
+      await gateway.handleSubscribeSupport(socket as never, { ticketId: 'private' }),
+    ).toMatchObject({ ok: false, code: 'FORBIDDEN' });
+    expect(socket.rooms.has('support:ticket:private')).toBe(false);
+    m.supportGate.mayRead.mockResolvedValue(true);
+    for (let index = 0; index < MAX_SUPPORT_ROOMS; index++) {
+      expect(
+        await gateway.handleSubscribeSupport(socket as never, { ticketId: `ticket-${index}` }),
+      ).toMatchObject({ ok: true });
+    }
+    expect(
+      await gateway.handleSubscribeSupport(socket as never, { ticketId: 'overflow' }),
+    ).toMatchObject({ ok: false, code: 'REALTIME_ROOM_LIMIT' });
+    await gateway.handleUnsubscribeSupport(socket as never, { ticketId: 'ticket-0' });
+    expect(
+      await gateway.handleSubscribeSupport(socket as never, { ticketId: 'replacement' }),
+    ).toMatchObject({ ok: true });
+  });
+
+  it('cancels a support join when navigation unsubscribes during its authorization', async () => {
+    const m = makeMocks();
+    const gateway = makeGateway(m);
+    const socket = makeSocket('jwt');
+    await gateway.handleConnection(socket as never);
+    let authorize!: (allowed: boolean) => void;
+    m.supportGate.mayRead.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          authorize = resolve;
+        }),
+    );
+    const pending = gateway.handleSubscribeSupport(socket as never, { ticketId: 'departed' });
+    await new Promise((resolve) => setImmediate(resolve));
+    await gateway.handleUnsubscribeSupport(socket as never, { ticketId: 'departed' });
+    authorize(true);
+    expect(await pending).toEqual({ ok: false, code: 'SUBSCRIPTION_CANCELLED' });
+    expect(socket.rooms.has('support:ticket:departed')).toBe(false);
+    m.supportGate.mayRead.mockResolvedValue(true);
+    expect(
+      await gateway.handleSubscribeSupport(socket as never, { ticketId: 'current' }),
+    ).toMatchObject({ ok: true });
+  });
+
+  it('sends only an authorized ephemeral hint with the authenticated sender and refuses role spoofing and flooding', async () => {
+    const m = makeMocks();
+    const gateway = makeGateway(m);
+    const socket = makeSocket('jwt');
+    await gateway.handleConnection(socket as never);
+    const body = { ticketId: 'ticket', authorRole: 'REQUESTER' as const, isTyping: true };
+    expect(await gateway.handleSupportTyping(socket as never, body)).toMatchObject({
+      ok: false,
+      code: 'FORBIDDEN',
+    });
+    m.supportGate.mayRead.mockResolvedValue(true);
+    await gateway.handleSubscribeSupport(socket as never, { ticketId: 'ticket' });
+    m.supportGate.mayType.mockImplementation(async (_id, _ticket, role) => role === 'REQUESTER');
+    const emit = jest.spyOn(gateway, 'emitToRoom').mockImplementation(() => {});
+    expect(
+      await gateway.handleSupportTyping(socket as never, { ...body, authorRole: 'SUPPORT' }),
+    ).toMatchObject({ ok: false, code: 'FORBIDDEN' });
+    expect(emit).not.toHaveBeenCalled();
+    expect(await gateway.handleSupportTyping(socket as never, body)).toEqual({ ok: true });
+    expect(emit).toHaveBeenLastCalledWith(
+      'support:ticket:ticket',
+      expect.objectContaining({
+        type: 'support.typing',
+        actorUserId: 'u-1',
+        userId: null,
+        payload: { ...body, expiresAt: expect.any(String) },
+      }),
+    );
+    const sent = emit.mock.calls[0]![1] as RealtimeEvent<SupportTypingPayload>;
+    expect(Object.keys(sent.payload).sort()).toEqual([
+      'authorRole',
+      'expiresAt',
+      'isTyping',
+      'ticketId',
+    ]);
+    expect(Date.parse(sent.payload.expiresAt) - Date.now()).toBeLessThanOrEqual(6_000);
+    for (let i = 0; i < 18; i++)
+      await gateway.handleSupportTyping(socket as never, { ...body, isTyping: i % 2 === 0 });
+    expect(await gateway.handleSupportTyping(socket as never, body)).toMatchObject({
+      ok: false,
+      code: 'REALTIME_RATE_LIMIT',
+    });
+    expect(emit).toHaveBeenCalledTimes(19);
+  });
+
+  it('rechecks the sender assignment and recipient authority at delivery, and drops expired typing', async () => {
+    const m = makeMocks();
+    const gateway = makeGateway(m);
+    const event: RealtimeEvent<SupportTypingPayload> = {
+      v: 1,
+      type: 'support.typing',
+      userId: null,
+      actorUserId: 'staff',
+      occurredAt: new Date().toISOString(),
+      payload: {
+        ticketId: 'ticket',
+        authorRole: 'SUPPORT',
+        isTyping: true,
+        expiresAt: new Date(Date.now() + 5_000).toISOString(),
+      },
+    };
+    m.supportGate.mayRead.mockResolvedValue(true);
+    m.supportGate.mayType.mockResolvedValue(true);
+    expect(await gateway.mayReceiveEvent('owner', 'support:ticket:ticket', event)).toBe(true);
+    m.supportGate.mayType.mockResolvedValue(false);
+    expect(await gateway.mayReceiveEvent('owner', 'support:ticket:ticket', event)).toBe(false);
+    m.supportGate.mayType.mockResolvedValue(true);
+    m.supportGate.mayRead.mockResolvedValue(false);
+    expect(await gateway.mayReceiveEvent('stranger', 'support:ticket:ticket', event)).toBe(false);
+    m.supportGate.mayRead.mockResolvedValue(true);
+    event.payload.expiresAt = new Date(Date.now() - 1).toISOString();
+    expect(await gateway.mayReceiveEvent('owner', 'support:ticket:ticket', event)).toBe(false);
+  });
+});
 
 describe('RealtimeGateway', () => {
   describe('handshake — transport', () => {

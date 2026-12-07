@@ -98,6 +98,24 @@ d('R13 - durable help and support (real HTTP, real Postgres)', () => {
 
   async function wipe() {
     await wipeNotifications();
+    const tickets = await prisma.supportTicket.findMany({
+      where: { requesterUserId: { in: USERS } },
+      select: { id: true },
+    });
+    const events = await prisma.outboxEvent.findMany({
+      where: {
+        aggregateType: 'SupportTicket',
+        aggregateId: { in: tickets.map((row: any) => row.id) },
+      },
+      select: { id: true },
+    });
+    await prisma.outboxHandlerRun.deleteMany({
+      where: { eventId: { in: events.map((row: any) => row.id) } },
+    });
+    await prisma.outboxEvent.deleteMany({
+      where: { id: { in: events.map((row: any) => row.id) } },
+    });
+    await prisma.supportAgentAvailability.deleteMany({ where: { userId: { in: USERS } } });
     await prisma.supportMessage.deleteMany({
       where: { ticket: { requesterUserId: { in: USERS } } },
     });
@@ -127,6 +145,7 @@ d('R13 - durable help and support (real HTTP, real Postgres)', () => {
       AuditEventRepository,
     } = require('../../src/infrastructure/persistence/iam/audit-event.repository');
     const { SupportService } = require('../../src/modules/support/support.service');
+    const { SupportRealtimeOutbox } = require('../../src/modules/support/support-realtime.outbox');
     const {
       NotificationsService,
     } = require('../../src/modules/notifications/notifications.service');
@@ -167,6 +186,7 @@ d('R13 - durable help and support (real HTTP, real Postgres)', () => {
       controllers: [SupportController, AdminSupportController],
       providers: [
         SupportService,
+        SupportRealtimeOutbox,
         SupportRepository,
         NotificationsService,
         NotificationRepository,
@@ -265,6 +285,23 @@ d('R13 - durable help and support (real HTTP, real Postgres)', () => {
 
   beforeEach(async () => {
     await wipeNotifications();
+    const tickets = await prisma.supportTicket.findMany({
+      where: { requesterUserId: { in: USERS } },
+      select: { id: true },
+    });
+    const events = await prisma.outboxEvent.findMany({
+      where: {
+        aggregateType: 'SupportTicket',
+        aggregateId: { in: tickets.map((row: any) => row.id) },
+      },
+      select: { id: true },
+    });
+    await prisma.outboxHandlerRun.deleteMany({
+      where: { eventId: { in: events.map((row: any) => row.id) } },
+    });
+    await prisma.outboxEvent.deleteMany({
+      where: { id: { in: events.map((row: any) => row.id) } },
+    });
     await prisma.supportMessage.deleteMany({
       where: { ticket: { requesterUserId: { in: USERS } } },
     });
@@ -315,7 +352,10 @@ d('R13 - durable help and support (real HTTP, real Postgres)', () => {
 
     const detail = await as(REQUESTER, 'get', `/v1/me/support/tickets/${ticketId}`);
     expect(detail.status).toBe(200);
-    expect(detail.body).toEqual(created.body.ticket);
+    expect(detail.body).toEqual({
+      ...created.body.ticket,
+      queue: { ...created.body.ticket.queue, calculatedAt: expect.any(String) },
+    });
 
     const audit = await prisma.auditEvent.findFirst({
       where: { userId: REQUESTER, type: 'SUPPORT_TICKET_CREATED' },

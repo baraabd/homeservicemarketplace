@@ -72,5 +72,13 @@ vi.mock('./lib/realtime/socket-client', () => ({
   })),
   closeRealtimeSocket: vi.fn(),
   getActiveSocket: vi.fn(() => null),
+  isRealtimeSocketReady: vi.fn(() => false),
+  subscribeRealtimeSocket: vi.fn((listener) => {
+    listener(null);
+    return () => {};
+  }),
   subscribeToConversation: vi.fn(async () => ({ ok: false })),
+  subscribeToSupportTicket: vi.fn(async () => ({ ok: false, code: 'NOT_CONNECTED' })),
+  unsubscribeFromSupportTicket: vi.fn(async () => ({ ok: false, code: 'NOT_CONNECTED' })),
+  sendSupportTyping: vi.fn(async () => ({ ok: false, code: 'NOT_CONNECTED' })),
 }));

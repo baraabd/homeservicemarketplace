@@ -15,6 +15,8 @@ import type { BookingSummary } from '../seeker/bookings/response/booking-summary
 
 export type RealtimeEventType =
   | 'notification.created'
+  | 'support.ticket.updated'
+  | 'support.typing'
   | 'message.created'
   | 'request.available'
   | 'bid.created'
@@ -152,6 +154,26 @@ export interface RealtimeRoom {
 
 export interface SubscribeToConversationPayload {
   conversationId: string;
+}
+
+/** These messages carry no text, documents, customer names or staff names. */
+export interface SupportTicketUpdatedPayload {
+  ticketId: string;
+  revision: number;
+}
+
+export interface SubscribeToSupportTicketPayload {
+  ticketId: string;
+}
+
+export interface SupportTypingRequest {
+  ticketId: string;
+  authorRole: 'REQUESTER' | 'SUPPORT';
+  isTyping: boolean;
+}
+
+export interface SupportTypingPayload extends SupportTypingRequest {
+  expiresAt: string;
 }
 
 // Tiny lifecycle ack so the client can paint a "connected" indicator

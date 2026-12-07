@@ -16,6 +16,9 @@ import type {
   RealtimeConnectionAck,
   RealtimeEvent,
   SubscribeToConversationPayload,
+  SubscribeToSupportTicketPayload,
+  SupportTypingRequest,
+  SupportTypingPayload,
 } from '@homeservicemarketplace/contracts';
 
 import { AppConfigService } from '../../config/app-config.service';
@@ -36,10 +39,18 @@ import {
   realtimeOriginAllowed,
   realtimeTransport,
 } from './realtime-socket.adapter';
+import {
+  SupportParticipantGate,
+  SUPPORT_STAFF_ROOM,
+  supportTicketRoom,
+  hasSupportRead,
+} from './support-participant.gate';
 
 export const MAX_CONVERSATION_ROOMS = 32;
 export const MAX_PENDING_REALTIME_DELIVERIES = 512;
 export const MAX_PENDING_DELIVERIES_PER_SOCKET = 16;
+export const MAX_SUPPORT_ROOMS = 8;
+export const SUPPORT_TYPING_TTL_MS = 6_000;
 const MAX_PENDING_DELIVERY_BYTES = 16 * 1024 * 1024;
 const DELIVERY_CONCURRENCY = 8;
 const SESSION_RECHECK_INTERVAL_MS = 10_000;
@@ -76,6 +87,10 @@ interface SocketData {
   subscriptionBusy: boolean;
   subscriptionWindowAt: number;
   subscriptionCount: number;
+  typingWindowAt: number;
+  typingCount: number;
+  typingBusy: boolean;
+  pendingSupportJoin?: { ticketId: string; cancelled: boolean };
 }
 
 interface Delivery {
@@ -123,6 +138,7 @@ export class RealtimeGateway
     private readonly sessionValidation: SessionValidationService,
     private readonly identities: RealtimeIdentityResolver,
     private readonly securityEvents: SecurityEventsBus,
+    private readonly supportGate: SupportParticipantGate,
   ) {}
 
   afterInit(server: Server): void {
@@ -276,6 +292,9 @@ export class RealtimeGateway
       subscriptionBusy: false,
       subscriptionWindowAt: Date.now(),
       subscriptionCount: 0,
+      typingWindowAt: Date.now(),
+      typingCount: 0,
+      typingBusy: false,
     };
     client.data = data;
     try {
@@ -293,6 +312,7 @@ export class RealtimeGateway
         await join(providerRoom(identity.providerProfileId));
       }
       if (hasAdminAccess(identity.roles, identity.permissions)) await join(ADMIN_ROOM);
+      if (hasSupportRead(identity.roles, identity.permissions)) await join(SUPPORT_STAFF_ROOM);
       this.clients.set(client.id, client);
       const timer = setTimeout(
         () => this.reject(client, 'AUTH_INVALID_CREDENTIALS'),
@@ -412,10 +432,168 @@ export class RealtimeGateway
     }
   }
 
+  @SubscribeMessage('subscribe:support')
+  async handleSubscribeSupport(
+    @ConnectedSocket() client: Socket,
+    @MessageBody() body: SubscribeToSupportTicketPayload,
+  ): Promise<{ ok: boolean; room?: string; code?: string }> {
+    const data = client.data as SocketData | undefined;
+    if (!data?.userId) return { ok: false, code: 'AUTH_INVALID_CREDENTIALS' };
+    if (!this.transportReady()) return { ok: false, code: 'REALTIME_UNAVAILABLE' };
+    if (!validSupportId(body?.ticketId)) return { ok: false, code: 'VALIDATION_ERROR' };
+    if (Date.now() - data.subscriptionWindowAt >= 60_000) {
+      data.subscriptionWindowAt = Date.now();
+      data.subscriptionCount = 0;
+    }
+    if (data.subscriptionBusy || data.subscriptionCount >= 60)
+      return { ok: false, code: 'REALTIME_RATE_LIMIT' };
+    const room = supportTicketRoom(body.ticketId);
+    if (
+      !client.rooms.has(room) &&
+      data.joinedRooms.filter((name) => name.startsWith('support:ticket:')).length >=
+        MAX_SUPPORT_ROOMS
+    )
+      return { ok: false, code: 'REALTIME_ROOM_LIMIT' };
+    data.subscriptionBusy = true;
+    data.subscriptionCount += 1;
+    const pendingJoin = { ticketId: body.ticketId, cancelled: false };
+    data.pendingSupportJoin = pendingJoin;
+    try {
+      await this.assertSocketSession(client);
+      if (!(await this.supportGate.mayRead(data.userId, body.ticketId)))
+        return { ok: false, code: 'FORBIDDEN' };
+      await this.assertSocketSession(client);
+      if (!client.connected || !this.transportReady())
+        return { ok: false, code: 'REALTIME_UNAVAILABLE' };
+      if (pendingJoin.cancelled) return { ok: false, code: 'SUBSCRIPTION_CANCELLED' };
+      await client.join(room);
+      if (pendingJoin.cancelled) {
+        await client.leave(room);
+        return { ok: false, code: 'SUBSCRIPTION_CANCELLED' };
+      }
+      if (!data.joinedRooms.includes(room)) data.joinedRooms.push(room);
+      return { ok: true, room };
+    } catch {
+      this.reject(client, 'AUTH_INVALID_CREDENTIALS');
+      return { ok: false, code: 'AUTH_INVALID_CREDENTIALS' };
+    } finally {
+      if (data.pendingSupportJoin === pendingJoin) data.pendingSupportJoin = undefined;
+      data.subscriptionBusy = false;
+    }
+  }
+
+  @SubscribeMessage('unsubscribe:support')
+  async handleUnsubscribeSupport(
+    @ConnectedSocket() client: Socket,
+    @MessageBody() body: SubscribeToSupportTicketPayload,
+  ): Promise<{ ok: boolean }> {
+    if (!validSupportId(body?.ticketId)) return { ok: false };
+    const room = supportTicketRoom(body.ticketId);
+    const data = client.data as Partial<SocketData>;
+    // A client may navigate away before authorization/ACK completes. Cancel
+    // that pending join as well as an already joined room, so a late DB result
+    // cannot consume a room slot after the client has released it.
+    if (data.pendingSupportJoin?.ticketId === body.ticketId)
+      data.pendingSupportJoin.cancelled = true;
+    await client.leave(room);
+    if (data.joinedRooms) data.joinedRooms = data.joinedRooms.filter((entry) => entry !== room);
+    return { ok: true };
+  }
+
+  @SubscribeMessage('support:typing')
+  async handleSupportTyping(
+    @ConnectedSocket() client: Socket,
+    @MessageBody() body: SupportTypingRequest,
+  ): Promise<{ ok: boolean; code?: string }> {
+    const data = client.data as SocketData | undefined;
+    if (!data?.userId) return { ok: false, code: 'AUTH_INVALID_CREDENTIALS' };
+    if (!this.transportReady()) return { ok: false, code: 'REALTIME_UNAVAILABLE' };
+    if (
+      !validSupportId(body?.ticketId) ||
+      typeof body.isTyping !== 'boolean' ||
+      !['REQUESTER', 'SUPPORT'].includes(body.authorRole)
+    )
+      return { ok: false, code: 'VALIDATION_ERROR' };
+    const room = supportTicketRoom(body.ticketId);
+    if (!client.rooms.has(room)) return { ok: false, code: 'FORBIDDEN' };
+    if (Date.now() - data.typingWindowAt >= 10_000) {
+      data.typingWindowAt = Date.now();
+      data.typingCount = 0;
+    }
+    if (data.typingBusy || data.typingCount >= 20)
+      return { ok: false, code: 'REALTIME_RATE_LIMIT' };
+    data.typingCount += 1;
+    data.typingBusy = true;
+    try {
+      await this.assertSocketSession(client);
+      if (!(await this.supportGate.mayType(data.userId, body.ticketId, body.authorRole)))
+        return { ok: false, code: 'FORBIDDEN' };
+      await this.assertSocketSession(client);
+      if (!client.connected || !this.transportReady())
+        return { ok: false, code: 'REALTIME_UNAVAILABLE' };
+      const event: RealtimeEvent<SupportTypingPayload> = {
+        v: 1,
+        type: 'support.typing',
+        userId: null,
+        actorUserId: data.userId,
+        occurredAt: new Date().toISOString(),
+        payload: {
+          ticketId: body.ticketId,
+          authorRole: body.authorRole,
+          isTyping: body.isTyping,
+          expiresAt: new Date(Date.now() + SUPPORT_TYPING_TTL_MS).toISOString(),
+        },
+      };
+      this.emitToRoom(room, event);
+      return { ok: true };
+    } catch {
+      this.reject(client, 'AUTH_INVALID_CREDENTIALS');
+      return { ok: false, code: 'AUTH_INVALID_CREDENTIALS' };
+    } finally {
+      data.typingBusy = false;
+    }
+  }
+
   /** Also used by the bounded SSE stream. Identity comes from its authenticated
    * request, never an event recipient or a client-supplied room. */
   async mayReceiveEvent(userId: string, room: string, event: RealtimeEvent): Promise<boolean> {
     if (event.userId !== null && event.userId !== userId) return false;
+    if (room === SUPPORT_STAFF_ROOM) {
+      const identity = await this.identities.resolve(userId);
+      return (
+        event.type === 'support.ticket.updated' &&
+        hasSupportRead(identity.roles, identity.permissions)
+      );
+    }
+    if (event.type === 'support.typing') {
+      const value = event.payload as Partial<SupportTypingPayload> | null;
+      if (
+        !value ||
+        !validSupportId(value.ticketId) ||
+        room !== supportTicketRoom(value.ticketId) ||
+        typeof value.isTyping !== 'boolean' ||
+        !['REQUESTER', 'SUPPORT'].includes(value.authorRole ?? '') ||
+        typeof event.actorUserId !== 'string' ||
+        typeof value.expiresAt !== 'string'
+      )
+        return false;
+      const expiresAt = Date.parse(value.expiresAt);
+      if (!(expiresAt > Date.now() && expiresAt <= Date.now() + SUPPORT_TYPING_TTL_MS))
+        return false;
+      return (
+        (await this.supportGate.mayRead(userId, value.ticketId)) &&
+        (await this.supportGate.mayType(event.actorUserId, value.ticketId, value.authorRole!))
+      );
+    }
+    if (event.type === 'support.ticket.updated') {
+      const ticketId = (event.payload as { ticketId?: unknown } | null)?.ticketId;
+      return (
+        room === userRoom(userId) &&
+        event.userId === userId &&
+        validSupportId(ticketId) &&
+        this.supportGate.mayRead(userId, ticketId)
+      );
+    }
     if (room.startsWith('conversation:')) {
       return (await this.conversationReceipt(userId, room.slice(13))).allowed;
     }
@@ -511,7 +689,10 @@ export class RealtimeGateway
       if (!client.connected || !this.transportReady() || !client.rooms.has(room)) return;
       const data = client.data as SocketData;
       if (!(await this.mayReceiveEvent(data.userId, room, event))) {
-        if (room !== userRoom(data.userId)) await client.leave(room);
+        // A typing packet can simply have expired, or its sender may have lost
+        // assignment. Do not evict an otherwise authorized recipient for it.
+        if (room !== userRoom(data.userId) && event.type !== 'support.typing')
+          await client.leave(room);
         return;
       }
       // Last asynchronous gate before the packet: current DB session against
@@ -545,6 +726,8 @@ export class RealtimeGateway
               const identity = await this.identities.resolve(data.userId);
               if (!hasAdminAccess(identity.roles, identity.permissions))
                 await client.leave(ADMIN_ROOM);
+              if (!hasSupportRead(identity.roles, identity.permissions))
+                await client.leave(SUPPORT_STAFF_ROOM);
               if (data.providerProfileId && !identity.mayViewMarketplace) {
                 await client.leave(providerRoom(data.providerProfileId));
               }
@@ -559,6 +742,10 @@ export class RealtimeGateway
       this.recheckRunning = false;
     }
   }
+}
+
+function validSupportId(value: unknown): value is string {
+  return typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value);
 }
 
 function validEnvelope(room: unknown, event: unknown): room is string {

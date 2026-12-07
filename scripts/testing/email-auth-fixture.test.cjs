@@ -22,7 +22,12 @@ function ci(overrides = {}) {
 }
 
 test('each SMTP browser lane must name its own disposable database and job', () => {
-  for (const job of ['phase5-real-api', 'admin-review-real-api', 'browser-auth-e2e'])
+  for (const job of [
+    'phase5-real-api',
+    'admin-review-real-api',
+    'browser-auth-e2e',
+    'support-service-desk-real-api',
+  ])
     assert.ok(approvedFixtureDatabase(ci({ GITHUB_JOB: job }), 'ci-browser'));
   for (const [scope, database, marker] of [
     ['r04', 'r04_auth_ci', 'R04_ACCEPTANCE_SCOPE'],

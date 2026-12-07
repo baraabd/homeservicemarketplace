@@ -1,4 +1,5 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import MockAdapter from 'axios-mock-adapter';
@@ -8,17 +9,44 @@ import { api } from '../../lib/api';
 import { LanguageProvider } from '../i18n/LanguageContext';
 import { SupportPage } from './SupportPage';
 
+vi.mock('../../lib/support/use-support-typing', () => ({
+  useSupportTyping: () => ({ typing: false, connected: false, setTyping: () => {} }),
+}));
+
 // K06 — support is a routed surface in both apps, so a notification can link
 // to one ticket and a provider whose workspace is denied can still reach it.
 
 const TICKET: SupportTicketDetailView = {
   id: 'ticket-1',
+  ticketNumber: 104,
+  revision: 1,
   subject: 'Work access question',
   status: 'OPEN',
   createdAt: '2026-11-03T08:00:00.000Z',
   updatedAt: '2026-11-03T08:05:00.000Z',
   closedAt: null,
   lastMessageAt: '2026-11-03T08:05:00.000Z',
+  assignedTo: { id: 'staff-1', displayName: 'Support Agent' },
+  queue: {
+    position: 1,
+    estimatedWaitMinutes: 10,
+    serviceMinutes: 10,
+    estimated: true,
+    availableAgents: 1,
+    calculatedAt: '2026-11-03T08:05:00.000Z',
+  },
+  currentResolution: null,
+  resolutions: [],
+  actions: {
+    canReply: true,
+    canClaim: false,
+    canRelease: false,
+    canSetPending: false,
+    canResume: false,
+    canClose: false,
+    canReopen: false,
+    canRate: false,
+  },
   messages: [
     {
       id: 'm-1',
@@ -38,7 +66,11 @@ const TICKET: SupportTicketDetailView = {
 let mock: MockAdapter;
 beforeEach(() => {
   mock = new MockAdapter(api);
-  mock.onGet('/v1/me/support/tickets').reply(200, { items: [], nextCursor: null });
+  mock.onGet('/v1/me/support/tickets').reply(200, {
+    items: [],
+    nextCursor: null,
+    counts: { open: 1, inProgress: 0, pending: 0, resolved: 0, unclosed: 1 },
+  });
 });
 afterEach(() => {
   mock.restore();
@@ -47,16 +79,20 @@ afterEach(() => {
 
 function renderAt(url: string) {
   return render(
-    <MemoryRouter initialEntries={[url]}>
-      <LanguageProvider>
-        <Routes>
-          <Route path="/provider/support" element={<SupportPage experience="provider" />} />
-          <Route path="/home/support" element={<SupportPage experience="seeker" />} />
-          <Route path="/provider" element={<h1>Provider workspace</h1>} />
-          <Route path="/home/profile" element={<h1>Customer profile</h1>} />
-        </Routes>
-      </LanguageProvider>
-    </MemoryRouter>,
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })}
+    >
+      <MemoryRouter initialEntries={[url]}>
+        <LanguageProvider>
+          <Routes>
+            <Route path="/provider/support" element={<SupportPage experience="provider" />} />
+            <Route path="/home/support" element={<SupportPage experience="seeker" />} />
+            <Route path="/provider" element={<h1>Provider workspace</h1>} />
+            <Route path="/home/profile" element={<h1>Customer profile</h1>} />
+          </Routes>
+        </LanguageProvider>
+      </MemoryRouter>
+    </QueryClientProvider>,
   );
 }
 
@@ -99,6 +135,7 @@ describe('SupportPage', () => {
     '%s records its experience on create and returns to its app',
     async (url, experience, home) => {
       let posted: Record<string, unknown> | null = null;
+      mock.onGet('/v1/me/support/tickets/ticket-1').reply(200, TICKET);
       mock.onPost('/v1/me/support/tickets').reply((config) => {
         posted = JSON.parse(config.data as string);
         return [201, { ticket: { ...TICKET, messages: [TICKET.messages[0]] }, replayed: false }];

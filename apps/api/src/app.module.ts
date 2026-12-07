@@ -62,6 +62,8 @@ import { WorkspaceEventsHandler } from './modules/disputes/workspace/workspace-e
 import { DisputePrivacyMiddleware } from './modules/disputes/dispute-privacy.middleware';
 import { ServicesModule } from './modules/services/services.module';
 import { SupportModule } from './modules/support/support.module';
+import { SupportOutboxModule } from './modules/support/support-outbox.module';
+import { SupportTicketUpdatedHandler } from './modules/support/support-realtime.outbox';
 
 // Infrastructure & data-foundation bootstrap. Seeker domain modules
 // are wired in incrementally — Sprint 1 shipped Services / Addresses /
@@ -98,6 +100,7 @@ import { SupportModule } from './modules/support/support.module';
         NotificationsModule,
         RefundsModule,
         SubscriptionsModule,
+        SupportOutboxModule,
       ],
       handlers: [
         RequestAvailableDispatchHandler,
@@ -113,6 +116,7 @@ import { SupportModule } from './modules/support/support.module';
         SubscriptionOutboxHandler,
         ProviderStatusEmailHandler,
         RefundOutboxConsumer,
+        SupportTicketUpdatedHandler,
       ],
     }),
     // Global, transport-agnostic post-commit security notifications

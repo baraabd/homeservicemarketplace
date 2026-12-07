@@ -7,7 +7,12 @@ const path = require('node:path');
 // override. Missing product settings continue to mean WhatsApp.
 const KEY = 'auth.otpChannel';
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
-const BROWSER_JOBS = new Set(['phase5-real-api', 'admin-review-real-api', 'browser-auth-e2e']);
+const BROWSER_JOBS = new Set([
+  'phase5-real-api',
+  'admin-review-real-api',
+  'browser-auth-e2e',
+  'support-service-desk-real-api',
+]);
 const SCOPES = {
   r04: ['r04_auth_ci', 'R04_ACCEPTANCE_SCOPE'],
   startup: ['hsm_startup_ci', 'HSM_STARTUP_PERFORMANCE'],

@@ -7,6 +7,9 @@ import { AdminDashboard } from './AdminDashboard';
 vi.mock('../../../lib/auth-provider', () => ({ useAuth: () => ({ logout: vi.fn() }) }));
 vi.mock('../../../lib/use-auth-identity', () => ({ useAuthIdentity: () => ({}) }));
 vi.mock('./AdminNotificationsBell', () => ({ AdminNotificationsBell: () => null }));
+vi.mock('../../../lib/support/support-api', () => ({
+  useSupportStats: () => ({ data: undefined }),
+}));
 vi.mock('./AdminRouteContent', () => ({
   AdminRouteContent: () => {
     const location = useLocation();

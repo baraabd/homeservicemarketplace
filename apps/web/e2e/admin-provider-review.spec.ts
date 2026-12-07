@@ -12,6 +12,7 @@ import type {
 } from '@homeservicemarketplace/contracts';
 import { openReviewTask } from './admin-review-tabs';
 import {
+  EMPTY_SUPPORT_SUMMARY,
   expectNoHorizontalPageOverflow,
   htmlLangDir,
   seedLanguage,
@@ -368,6 +369,7 @@ async function open(page: Page, lang: 'en' | 'ar', options: HarnessOptions = {})
     const json = (body: unknown, status = 200) =>
       route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
     if (path.endsWith('/auth/me')) return json(signedInAdmin());
+    if (path === '/v1/admin/support/tickets/summary') return json(EMPTY_SUPPORT_SUMMARY);
     if (path === `${ROOT}/review`)
       return options.denied ? json({ error: { code: 'FORBIDDEN' } }, 403) : json(review);
     if (path === ROOT) return json(summaryFixture(review));

@@ -17,6 +17,7 @@ import {
 import { closeRealtimeSocket, openRealtimeSocket } from './socket-client';
 import { providerQueryKeys } from '../provider/query-keys';
 import { seekerQueryKeys } from '../seeker/query-keys';
+import { supportQueryKeys } from '../support/query-keys';
 
 const socketIo = vi.hoisted(() => vi.fn());
 vi.mock('socket.io-client', () => ({ io: socketIo }));
@@ -48,6 +49,21 @@ function event<T>(type: RealtimeEvent['type'], payload: T = {} as T): RealtimeEv
 describe('dispatchInvalidations', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
+  });
+
+  it('support.ticket.updated refreshes requester threads and the complete admin queue/counts', () => {
+    const { qc, spy } = makeQc();
+    dispatchInvalidations(qc, event('support.ticket.updated', { ticketId: 'ticket', revision: 3 }));
+    expect(spy.mock.calls.map((call) => call[0]?.queryKey)).toEqual([
+      supportQueryKeys.mine,
+      supportQueryKeys.admin,
+    ]);
+  });
+
+  it('support.typing remains transient and never causes an authoritative HTTP read', () => {
+    const { qc, spy } = makeQc();
+    dispatchInvalidations(qc, event('support.typing', { ticketId: 'ticket', isTyping: true }));
+    expect(spy).not.toHaveBeenCalled();
   });
 
   it('notification.created → invalidates BOTH seeker + provider notifications roots', () => {
@@ -513,6 +529,59 @@ describe('R25 Socket.IO client transport contract', () => {
   afterEach(() => {
     vi.unstubAllEnvs();
     vi.useRealTimers();
+  });
+
+  it('exposes support subscriptions only after authorization and clears readiness on disconnection', async () => {
+    const client = await vi.importActual<typeof import('./socket-client')>('./socket-client');
+    const handlers = new Map<string, (...args: unknown[]) => void>();
+    const emit = vi.fn();
+    const socket = {
+      connected: true,
+      on: vi.fn((name: string, handler: (...args: unknown[]) => void) =>
+        handlers.set(name, handler),
+      ),
+      connect: vi.fn(),
+      removeAllListeners: vi.fn(),
+      disconnect: vi.fn(),
+      timeout: vi.fn(() => ({ emit })),
+    };
+    socketIo.mockReturnValue(socket);
+    const listener = vi.fn();
+    const unsubscribe = client.subscribeRealtimeSocket(listener);
+    client.openRealtimeSocket({ url: 'http://127.0.0.1:4325', getToken: () => null });
+    expect(
+      await client.sendSupportTyping({
+        ticketId: 'ticket',
+        authorRole: 'REQUESTER',
+        isTyping: true,
+      }),
+    ).toEqual({ ok: false, code: 'NOT_CONNECTED' });
+    expect(emit).not.toHaveBeenCalled();
+    handlers.get('connection.ack')!({ userId: 'u-1', joinedRooms: ['user:u-1'] });
+    expect(client.isRealtimeSocketReady()).toBe(true);
+    expect(listener).toHaveBeenLastCalledWith(socket);
+    expect(await client.subscribeToSupportTicket('support:staff')).toEqual({
+      ok: false,
+      code: 'INVALID_TICKET',
+    });
+    const pending = client.subscribeToSupportTicket('ticket');
+    expect(socket.timeout).toHaveBeenCalledWith(5_000);
+    expect(emit).toHaveBeenLastCalledWith(
+      'subscribe:support',
+      { ticketId: 'ticket' },
+      expect.any(Function),
+    );
+    emit.mock.calls.at(-1)![2](new Error('timeout'));
+    expect(await pending).toEqual({ ok: false, code: 'ACK_TIMEOUT' });
+    handlers.get('disconnect')!('transport close');
+    expect(client.isRealtimeSocketReady()).toBe(false);
+    expect(listener).toHaveBeenLastCalledWith(null);
+    expect(await client.unsubscribeFromSupportTicket('ticket')).toEqual({
+      ok: false,
+      code: 'NOT_CONNECTED',
+    });
+    unsubscribe();
+    client.closeRealtimeSocket();
   });
 
   it('holds application traffic until server authorization acknowledgement, and bounds a missing acknowledgement', async () => {
