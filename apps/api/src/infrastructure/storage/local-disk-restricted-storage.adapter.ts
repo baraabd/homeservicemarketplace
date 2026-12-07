@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { copyFile, link, mkdir, mkdtemp, open, rm, stat } from 'node:fs/promises';
-import { dirname, join, normalize, sep } from 'node:path';
+import { dirname, isAbsolute, join, normalize, relative, sep } from 'node:path';
 import type { Readable } from 'node:stream';
 
 import { AppConfigService } from '../../config/app-config.service';
@@ -165,7 +165,8 @@ export class LocalDiskRestrictedStorageAdapter extends RestrictedObjectStoragePo
     validateKey(key);
     const root = this.rootDir();
     const joined = normalize(join(root, key));
-    if (!joined.startsWith(root + sep) && joined !== root) {
+    const fromRoot = relative(root, joined);
+    if (fromRoot === '..' || fromRoot.startsWith(`..${sep}`) || isAbsolute(fromRoot)) {
       throw new Error('path-escape');
     }
     return joined;

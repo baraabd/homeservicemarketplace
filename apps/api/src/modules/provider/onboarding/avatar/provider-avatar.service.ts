@@ -8,6 +8,7 @@ import {
   verifyAvatarSignature,
 } from '../../../../infrastructure/storage/image-signature';
 import { STORAGE_PORT, StoragePort } from '../../../../infrastructure/storage/storage.port';
+import { StorageFaultError } from '../../../../infrastructure/storage/storage-diagnostics';
 import { AppError } from '../../../../shared/errors/app-error';
 import { PublicMediaLedgerService } from '../../../media/public-media-ledger.service';
 import { ProviderOnboardingWizardService } from '../provider-onboarding-wizard.service';
@@ -81,7 +82,17 @@ export class ProviderAvatarService {
       throw this.toHttp(err);
     }
 
-    const stored = await this.storage.readObjectHead(input.key, AVATAR_SIGNATURE_PROBE_BYTES);
+    let stored;
+    try {
+      stored = await this.storage.readObjectHead(input.key, AVATAR_SIGNATURE_PROBE_BYTES);
+    } catch (error) {
+      if (!(error instanceof StorageFaultError)) throw error;
+      throw new AppError(
+        'DEPENDENCY_UNAVAILABLE',
+        'Profile image storage is temporarily unavailable. Please try again.',
+        503,
+      );
+    }
     if (!stored) {
       this.log.warn({ msg: 'provider.avatar.finalize.missing', userId });
       throw new AppError(

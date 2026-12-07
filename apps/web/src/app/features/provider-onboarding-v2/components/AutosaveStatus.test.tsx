@@ -65,6 +65,35 @@ describe('the offline sentence does not over-promise', () => {
   });
 });
 
+describe('a saved draft does not certify external uploads', () => {
+  it.each(['en', 'ar'] as const)(
+    'reports pending and failed photo work truthfully in %s',
+    (lang) => {
+      const props = {
+        status: { kind: 'saved', at: 1 } as AutosaveStatusKind,
+        lang,
+        testIdPrefix: 't',
+        lastSavedAt: '2026-12-07T08:00:00.000Z',
+      };
+      const result = render(<AutosaveStatus {...props} uploadStatus="uploading" />);
+      expect(screen.getByTestId('t-save-status')).toHaveAttribute('data-status', 'uploading');
+      expect(screen.getByTestId('t-save-status')).toHaveTextContent(AUTOSAVE_COPY[lang].uploading);
+      result.rerender(<AutosaveStatus {...props} uploadStatus="failed" />);
+      expect(screen.getByTestId('t-save-status')).toHaveAttribute('data-status', 'upload-failed');
+      expect(screen.getByTestId('t-save-status')).toHaveTextContent(
+        AUTOSAVE_COPY[lang].uploadFailed,
+      );
+      expect(screen.queryByTestId('t-save-retry')).not.toBeInTheDocument();
+      result.rerender(
+        <AutosaveStatus {...props} status={{ kind: 'idle' }} uploadStatus="failed" />,
+      );
+      expect(screen.getByTestId('t-save-status')).toHaveAttribute('data-status', 'upload-failed');
+      result.rerender(<AutosaveStatus {...props} uploadStatus="idle" />);
+      expect(screen.getByTestId('t-save-status')).toHaveAttribute('data-status', 'saved');
+    },
+  );
+});
+
 describe('status is not carried by colour alone', () => {
   it.each([
     ['saving', { kind: 'saving' } as AutosaveStatusKind],

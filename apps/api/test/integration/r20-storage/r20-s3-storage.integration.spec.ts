@@ -742,9 +742,9 @@ d('R20 storage adapters — real S3-compatible service', () => {
   describe('storage-root identity across processes', () => {
     const doctor = join(REPO, 'scripts/production/storage/storage-doctor.cjs');
 
-    function runDoctor(env: Record<string, string | undefined>) {
+    function runDoctor(env: Record<string, string | undefined>, cwd = REPO) {
       const res = spawnSync(process.execPath, [doctor], {
-        cwd: REPO,
+        cwd,
         env: { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, ...env },
         encoding: 'utf8',
         timeout: 60_000,
@@ -804,6 +804,7 @@ d('R20 storage adapters — real S3-compatible service', () => {
     it('local roots: same configured directory → same id; cwd-default elsewhere → absent, never searched', async () => {
       const restrictedRoot = await mkdtemp(join(tmpdir(), 'hsm-r20-lr-'));
       const publicRoot = await mkdtemp(join(tmpdir(), 'hsm-r20-lp-'));
+      const outsideWorkspace = await mkdtemp(join(tmpdir(), 'hsm-r20-elsewhere-'));
       try {
         const {
           ensureLocalRootMarker,
@@ -812,20 +813,26 @@ d('R20 storage adapters — real S3-compatible service', () => {
         await ensureLocalRootMarker(publicRoot, 'public');
         const env = { RESTRICTED_STORAGE_DIR: restrictedRoot, LOCAL_STORAGE_DIR: publicRoot };
         const a = runDoctor(env);
-        const b = runDoctor(env);
+        const b = runDoctor(env, join(REPO, 'apps', 'api'));
         expect(a.status).toBe(0);
         expect(a.report.namespaces).toEqual(b.report.namespaces);
         expect(JSON.stringify(a.report)).not.toContain(restrictedRoot);
-        const elsewhere = runDoctor({});
+        // The repository and apps/api now deliberately share one default
+        // root. A cwd-default probe must actually run outside that workspace.
+        const elsewhere = runDoctor({}, outsideWorkspace);
         expect(elsewhere.status).toBe(3);
+        expect(elsewhere.report.healthy).toBe(false);
+        expect(elsewhere.report.namespaces).toHaveLength(2);
         expect(
           elsewhere.report.namespaces.every(
-            (n: { rootSource: string }) => n.rootSource === 'cwd-default',
+            (n: { rootSource: string; marker: string; rootId: string | null }) =>
+              n.rootSource === 'cwd-default' && n.marker === 'absent' && n.rootId === null,
           ),
         ).toBe(true);
       } finally {
         await rm(restrictedRoot, { recursive: true, force: true });
         await rm(publicRoot, { recursive: true, force: true });
+        await rm(outsideWorkspace, { recursive: true, force: true });
       }
     });
   });

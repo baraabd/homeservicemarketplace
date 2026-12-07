@@ -5,6 +5,12 @@ import { finished } from 'node:stream/promises';
 
 import type { AppConfigService } from '../../config/app-config.service';
 import { LocalDiskStorageAdapter, signToken, validateKey } from './local-disk-storage.adapter';
+import { StorageFaultError } from './storage-diagnostics';
+import {
+  LOCAL_STORAGE_ROOT_MARKER_DIRECTORY,
+  ensureLocalRootMarker,
+  readLocalRootMarker,
+} from './storage-root';
 import { makeTestSecret } from '../../../test/support/test-secrets';
 
 // Pure-function + filesystem-level coverage. The HTTP plumbing (PUT
@@ -278,11 +284,19 @@ describe('LocalDiskStorageAdapter', () => {
     await expect(adapter.readObjectStream('portfolio-staging/ref/missing.jpg')).resolves.toBeNull();
   });
 
-  it('returns no stream when a parent path is a file', async () => {
+  it('distinguishes a non-directory parent from a genuinely absent object', async () => {
     const adapter = new LocalDiskStorageAdapter(makeConfig({ LOCAL_STORAGE_DIR: ROOT }));
     await mkdir(ROOT, { recursive: true });
     await writeFile(join(ROOT, 'obstruction'), 'a file, not a directory');
-    await expect(adapter.readObjectStream('obstruction/photo.jpg')).resolves.toBeNull();
+    await expect(adapter.readObjectStream('obstruction/photo.jpg')).rejects.toMatchObject({
+      outcome: 'misconfigured',
+    });
+    await expect(adapter.readObjectHead('obstruction/photo.jpg', 8)).rejects.toMatchObject({
+      outcome: 'misconfigured',
+    });
+    await expect(adapter.fileExists('obstruction/photo.jpg')).rejects.toMatchObject({
+      outcome: 'misconfigured',
+    });
   });
 
   it.each(['../escape.jpg', '/outside.jpg', 'invalid\0key.jpg'])(
@@ -310,19 +324,24 @@ describe('LocalDiskStorageAdapter', () => {
     expect(handle.createReadStream).not.toHaveBeenCalled();
   });
 
-  it.each(['EACCES', 'EIO'])(
+  it.each([
+    ['EACCES', 'denied'],
+    ['EPERM', 'denied'],
+    ['EROFS', 'denied'],
+    ['EIO', 'unavailable'],
+  ])(
     'preserves %s as a dependency failure rather than claiming the image is missing',
-    async (code) => {
+    async (code, outcome) => {
       const adapter = new LocalDiskStorageAdapter(makeConfig({ LOCAL_STORAGE_DIR: ROOT }));
       const failure = Object.assign(new Error('storage cannot be read'), { code });
       jest.spyOn(fsPromises, 'open').mockRejectedValueOnce(failure);
-      await expect(adapter.readObjectStream('portfolio-staging/ref/photo.jpg')).rejects.toBe(
-        failure,
+      await expect(adapter.readObjectStream('portfolio-staging/ref/photo.jpg')).rejects.toEqual(
+        new StorageFaultError(outcome as 'denied' | 'unavailable'),
       );
     },
   );
 
-  it('closes the owned descriptor if inspecting it fails, preserving the original failure', async () => {
+  it('closes the owned descriptor if inspecting it fails, preserving the failure classification', async () => {
     const adapter = new LocalDiskStorageAdapter(makeConfig({ LOCAL_STORAGE_DIR: ROOT }));
     const failure = Object.assign(new Error('descriptor inspection failed'), { code: 'EIO' });
     const handle = {
@@ -335,7 +354,9 @@ describe('LocalDiskStorageAdapter', () => {
     jest
       .spyOn(fsPromises, 'open')
       .mockResolvedValueOnce(handle as unknown as Awaited<ReturnType<typeof fsPromises.open>>);
-    await expect(adapter.readObjectStream('portfolio-staging/ref/photo.jpg')).rejects.toBe(failure);
+    await expect(adapter.readObjectStream('portfolio-staging/ref/photo.jpg')).rejects.toEqual(
+      new StorageFaultError('unavailable'),
+    );
     expect(handle.close).toHaveBeenCalledTimes(1);
     expect(handle.createReadStream).not.toHaveBeenCalled();
   });
@@ -385,6 +406,69 @@ describe('LocalDiskStorageAdapter', () => {
     await expect(adapter.readObjectHead('avatars/ref/missing.png', 8)).resolves.toBeNull();
   });
 
+  it('keeps an unprovisioned root an ordinary absent upload when its ancestors are directories', async () => {
+    const adapter = new LocalDiskStorageAdapter(
+      makeConfig({ LOCAL_STORAGE_DIR: join(ROOT, 'not-provisioned') }),
+    );
+    await expect(adapter.readObjectHead('avatars/ref/missing.png', 8)).resolves.toBeNull();
+    await expect(adapter.readObjectStream('avatars/ref/missing.png')).resolves.toBeNull();
+    await expect(adapter.fileExists('avatars/ref/missing.png')).resolves.toBe(false);
+  });
+
+  it.each([
+    ['EACCES', 'denied'],
+    ['EPERM', 'denied'],
+    ['EROFS', 'denied'],
+    ['EIO', 'unavailable'],
+  ] as const)('does not turn a %s header read into FILE_MISSING', async (code, outcome) => {
+    const adapter = new LocalDiskStorageAdapter(makeConfig({ LOCAL_STORAGE_DIR: ROOT }));
+    jest
+      .spyOn(fsPromises, 'open')
+      .mockRejectedValueOnce(Object.assign(new Error(`private filesystem path ${ROOT}`), { code }));
+    await expect(adapter.readObjectHead('avatars/ref/photo.png', 8)).rejects.toEqual(
+      new StorageFaultError(outcome),
+    );
+  });
+
+  it('recognizes Windows ENOENT when an ancestor is a regular file', async () => {
+    const adapter = new LocalDiskStorageAdapter(makeConfig({ LOCAL_STORAGE_DIR: ROOT }));
+    await writeFile(join(ROOT, 'obstruction'), 'not a directory');
+    jest
+      .spyOn(fsPromises, 'open')
+      .mockRejectedValueOnce(
+        Object.assign(new Error('Windows reports ENOENT'), { code: 'ENOENT' }),
+      );
+    await expect(adapter.readObjectHead('obstruction/photo.png', 8)).rejects.toEqual(
+      new StorageFaultError('misconfigured'),
+    );
+  });
+
+  it('refuses public reads from a root marked for restricted evidence before opening bytes', async () => {
+    await ensureLocalRootMarker(ROOT, 'restricted');
+    const adapter = new LocalDiskStorageAdapter(makeConfig({ LOCAL_STORAGE_DIR: ROOT }));
+    const open = jest.spyOn(fsPromises, 'open');
+    for (const read of [
+      () => adapter.readObjectStream('portfolio-staging/ref/photo.png'),
+      () => adapter.readObjectHead('portfolio-staging/ref/photo.png', 8),
+      () => adapter.fileExists('portfolio-staging/ref/photo.png'),
+    ]) {
+      await expect(read()).rejects.toEqual(new StorageFaultError('misconfigured'));
+    }
+    expect(open).not.toHaveBeenCalled();
+  });
+
+  it('does not confuse a damaged marker path with a missing object', async () => {
+    await writeFile(join(ROOT, LOCAL_STORAGE_ROOT_MARKER_DIRECTORY), 'not a directory');
+    const adapter = new LocalDiskStorageAdapter(makeConfig({ LOCAL_STORAGE_DIR: ROOT }));
+    for (const read of [
+      () => adapter.readObjectStream('portfolio-staging/ref/photo.png'),
+      () => adapter.readObjectHead('portfolio-staging/ref/photo.png', 8),
+      () => adapter.fileExists('portfolio-staging/ref/photo.png'),
+    ]) {
+      await expect(read()).rejects.toEqual(new StorageFaultError('misconfigured'));
+    }
+  });
+
   it('returns null for a DIRECTORY, which opens happily on POSIX', async () => {
     // Only the fstat on the open handle says what it actually is.
     const adapter = new LocalDiskStorageAdapter(makeConfig({ LOCAL_STORAGE_DIR: ROOT }));
@@ -405,5 +489,61 @@ describe('LocalDiskStorageAdapter', () => {
     // throw shape is the same as the post-resolve guard so we don't
     // care which guard fires first — only that one always does.
     expect(() => adapter.absolutePathForKey('../escape')).toThrow();
+  });
+
+  it('refuses deletion receipts from a root reserved for identity evidence', async () => {
+    const key = 'portfolio-staging/ref/retained.png';
+    await mkdir(join(ROOT, 'portfolio-staging', 'ref'), { recursive: true });
+    await writeFile(join(ROOT, key), 'original public bytes');
+    const wrongRoot = join(ROOT, 'restricted');
+    await ensureLocalRootMarker(wrongRoot, 'restricted');
+    const adapter = new LocalDiskStorageAdapter(makeConfig({ LOCAL_STORAGE_DIR: wrongRoot }));
+    await expect(adapter.deleteObject(key)).rejects.toEqual(new StorageFaultError('misconfigured'));
+    expect(await readFile(join(ROOT, key), 'utf8')).toBe('original public bytes');
+  });
+
+  it('refuses to certify deletion under a missing root without provisioning it', async () => {
+    const root = join(ROOT, 'missing');
+    const adapter = new LocalDiskStorageAdapter(makeConfig({ LOCAL_STORAGE_DIR: root }));
+    await expect(adapter.deleteObject('portfolio-staging/ref/missing.png')).rejects.toEqual(
+      new StorageFaultError('misconfigured'),
+    );
+    await expect(fsPromises.stat(root)).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  it('keeps deletion of an absent object idempotent under an existing unmarked legacy root', async () => {
+    const adapter = new LocalDiskStorageAdapter(makeConfig({ LOCAL_STORAGE_DIR: ROOT }));
+    await expect(
+      adapter.deleteObject('portfolio-staging/ref/missing.png'),
+    ).resolves.toBeUndefined();
+    await expect(
+      adapter.deleteObject('portfolio-staging/ref/missing.png'),
+    ).resolves.toBeUndefined();
+    expect(await readLocalRootMarker(ROOT)).toBeNull();
+  });
+
+  it('deletes only the requested object under a verified public root and permits a retry', async () => {
+    await ensureLocalRootMarker(ROOT, 'public');
+    const key = 'portfolio-staging/ref/remove.png';
+    await mkdir(join(ROOT, 'portfolio-staging', 'ref'), { recursive: true });
+    await writeFile(join(ROOT, key), 'remove me');
+    await writeFile(join(ROOT, 'portfolio-staging/ref/keep.png'), 'keep me');
+    const adapter = new LocalDiskStorageAdapter(makeConfig({ LOCAL_STORAGE_DIR: ROOT }));
+    await expect(adapter.deleteObject(key)).resolves.toBeUndefined();
+    await expect(adapter.deleteObject(key)).resolves.toBeUndefined();
+    await expect(readFile(join(ROOT, key))).rejects.toMatchObject({ code: 'ENOENT' });
+    expect(await readFile(join(ROOT, 'portfolio-staging/ref/keep.png'), 'utf8')).toBe('keep me');
+  });
+
+  it('classifies a denied deletion without exposing its filesystem coordinates', async () => {
+    const adapter = new LocalDiskStorageAdapter(makeConfig({ LOCAL_STORAGE_DIR: ROOT }));
+    jest
+      .spyOn(fsPromises, 'rm')
+      .mockRejectedValueOnce(
+        Object.assign(new Error(`private filesystem location ${ROOT}`), { code: 'EACCES' }),
+      );
+    await expect(adapter.deleteObject('portfolio-staging/ref/photo.png')).rejects.toEqual(
+      new StorageFaultError('denied'),
+    );
   });
 });

@@ -11,6 +11,7 @@ import {
   deletePortfolioItem,
   fetchPublicProfilePreview,
   listPortfolio,
+  PortfolioUploadError,
   reorderPortfolio,
   updatePortfolioItem,
 } from '../../../lib/provider/provider-portfolio-api';
@@ -28,6 +29,7 @@ export const portfolioQueryKey = ['provider', 'portfolio'] as const;
  *  call site maps a CODE to localised copy rather than rendering a server
  *  sentence, which would arrive in one language whatever the UI is set to. */
 export function portfolioErrorCode(err: unknown): string | undefined {
+  if (err instanceof PortfolioUploadError) return err.code;
   const body = (
     err as AxiosError<{ error?: { code?: string; details?: { reason?: string } } }> | undefined
   )?.response?.data;

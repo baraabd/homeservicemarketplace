@@ -330,12 +330,18 @@ function pickHeaders(
   return out;
 }
 
-/** The URL path without query string or fragment. */
+/** Route context without query capabilities or private storage object keys. */
 export function pathOnly(url: unknown): string {
   if (typeof url !== 'string') return '';
   const cut = url.search(/[?#]/u);
   const path = cut === -1 ? url : url.slice(0, cut);
-  return scrubText(path.slice(0, 512));
+  const boundedPath = path
+    .slice(0, 512)
+    .replace(
+      /(\/v\d+\/media\/(?:uploads|files\/portfolio-staging))(?:\/|%2f).*/iu,
+      `$1/${REDACTED}`,
+    );
+  return scrubText(boundedPath);
 }
 
 export interface SerializedRequest {

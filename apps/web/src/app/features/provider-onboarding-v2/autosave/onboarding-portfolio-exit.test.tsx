@@ -144,10 +144,10 @@ function LocationProbe() {
   return <div data-testid="location">{location.pathname}</div>;
 }
 
-function renderTask() {
+function renderTask(lastSavedAt: string | null = null) {
   window.localStorage.setItem('hsm.lang', 'en');
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  client.setQueryData(providerQueryKeys.onboarding.draft(), DRAFT());
+  client.setQueryData(providerQueryKeys.onboarding.draft(), { ...DRAFT(), lastSavedAt });
   const router = createMemoryRouter(
     [
       {
@@ -199,6 +199,40 @@ async function startPortfolioUpload(fileName = 'work.jpg') {
 }
 
 describe('Phase 4 — a portfolio upload is unsaved work for the exit contract', () => {
+  it('replaces the saved footer while a photo uploads or fails, and clears failure on explicit cancellation', async () => {
+    const lastSavedAt = '2026-12-07T08:00:00.000Z';
+    mock.onGet(/\/onboarding\/draft$/).reply(200, { ...DRAFT(), lastSavedAt });
+    let failUpload!: (error: Error) => void;
+    uploadPortfolioFile.mockImplementation(
+      () =>
+        new Promise<void>((_resolve, reject) => {
+          failUpload = reject;
+        }),
+    );
+    const router = renderTask(lastSavedAt);
+    await screen.findByTestId('task-screen-PORTFOLIO');
+    await waitFor(() =>
+      expect(screen.getByTestId('task-save-status')).toHaveAttribute('data-status', 'persisted'),
+    );
+    await startPortfolioUpload();
+    await waitFor(() =>
+      expect(screen.getByTestId('task-save-status')).toHaveAttribute('data-status', 'uploading'),
+    );
+    failUpload(new Error('storage unavailable'));
+    await waitFor(() =>
+      expect(screen.getByTestId('task-save-status')).toHaveAttribute(
+        'data-status',
+        'upload-failed',
+      ),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() =>
+      expect(screen.getByTestId('task-save-status')).toHaveAttribute('data-status', 'persisted'),
+    );
+    fireEvent.click(screen.getByTestId('onboarding-v2-close'));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/provider/onboarding'));
+  });
+
   it('Close WAITS for an in-flight portfolio upload instead of navigating out from under it', async () => {
     let releaseUpload!: () => void;
     uploadPortfolioFile.mockImplementation(

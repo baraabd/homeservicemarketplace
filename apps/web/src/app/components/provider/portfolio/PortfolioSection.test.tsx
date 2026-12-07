@@ -113,6 +113,22 @@ describe('a populated gallery', () => {
     expect(within(grid).getByAltText('First')).toBeInTheDocument();
   });
 
+  it('lets the provider retry a missing authenticated image from the gallery', async () => {
+    const resource = '/v1/me/provider/portfolio/it-1/media';
+    mock.onGet(PORTFOLIO_URL).reply(200, {
+      items: [item({ media: { url: resource, contentType: 'image/png' } })],
+      remainingSlots: 11,
+      maxItems: 12,
+    });
+    mock.onGet(resource).reply(404);
+    renderSection();
+    await screen.findByText(PORTFOLIO_COPY.en.imageUnavailable);
+    mock.onGet(resource).reply(503);
+    fireEvent.click(screen.getByRole('button', { name: PORTFOLIO_COPY.en.retryImages }));
+    await screen.findByText(PORTFOLIO_COPY.en.imageLoadFailed);
+    expect(mock.history.get.filter((request) => request.url === resource)).toHaveLength(2);
+  });
+
   it('says how many slots remain', async () => {
     renderSection();
     expect(await screen.findByText(/10/)).toBeInTheDocument();

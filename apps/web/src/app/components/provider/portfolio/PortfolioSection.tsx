@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { PortfolioImage } from './PortfolioImage';
 import {
   PROVIDER_PORTFOLIO_CONTENT_TYPES,
@@ -91,6 +91,9 @@ export function PortfolioSection({ trackWork }: PortfolioSectionProps = {}) {
   const fileInput = useRef<HTMLInputElement>(null);
   const [progress, setProgress] = useState<number | null>(null);
   const [errorCode, setErrorCode] = useState<string | null>(null);
+  const [imageAttempt, setImageAttempt] = useState(0);
+  const [imageFailed, setImageFailed] = useState(false);
+  const reportImageFailure = useCallback(() => setImageFailed(true), []);
   // The exact sentence the provider is agreeing to, and the version that
   // will be recorded against it. One call so the two cannot diverge.
   const ack = currentPublicationAck(lang === 'ar' ? 'ar' : 'en');
@@ -228,6 +231,8 @@ export function PortfolioSection({ trackWork }: PortfolioSectionProps = {}) {
                 <PortfolioImage
                   src={item.media.url}
                   alt={item.title ?? t.sectionTitle}
+                  retryKey={imageAttempt}
+                  onReadError={reportImageFailure}
                   className="aspect-square w-full object-cover"
                   loading="lazy"
                 />
@@ -343,6 +348,18 @@ export function PortfolioSection({ trackWork }: PortfolioSectionProps = {}) {
               </li>
             ))}
           </ul>
+          {imageFailed ? (
+            <Button
+              variant="secondary"
+              tone="provider"
+              onClick={() => {
+                setImageFailed(false);
+                setImageAttempt((attempt) => attempt + 1);
+              }}
+            >
+              {t.retryImages}
+            </Button>
+          ) : null}
         </>
       )}
 
