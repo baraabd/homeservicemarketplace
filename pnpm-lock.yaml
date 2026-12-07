@@ -514,6 +514,9 @@ importers:
 
   packages/database:
     dependencies:
+      '@homeservicemarketplace/contracts':
+        specifier: workspace:*
+        version: link:../contracts
       '@prisma/client':
         specifier: 6.12.0
         version: 6.12.0(prisma@6.12.0(typescript@5.9.3))(typescript@5.9.3)
