@@ -65,6 +65,31 @@ afterEach(() => mock.restore());
 
 describe('ProviderDirectory', () => {
   it.each(['en', 'ar'] as const)(
+    'opens independent review actions from the corresponding summary in %s',
+    async (lang) => {
+      localStorage.setItem('hsm.lang', lang);
+      mock
+        .onGet('/v1/admin/providers')
+        .reply(200, { items: [provider('p1', 'Ada Provider')], nextCursor: null });
+      const entry = '/admin/providers?query=Ada&status=ACTIVE&cursor=older';
+      renderDirectory(entry);
+      const row = within(await screen.findByTestId('provider-row-p1'));
+      for (const [name, task] of [
+        [lang === 'ar' ? /مراجعة معرض الأعمال/ : /Review portfolio/, 'PORTFOLIO'],
+        [lang === 'ar' ? /مراجعة الهوية/ : /Review identity/, 'BASICS_IDENTITY'],
+        [lang === 'ar' ? /مراجعة طلبات منطقة العمل/ : /Review work area requests/, 'WORK_AREA'],
+      ] as const) {
+        const link = row.getByRole('link', { name });
+        const target = new URL(link.getAttribute('href')!, 'https://example.com');
+        expect(target.pathname).toBe('/admin/providers/p1');
+        expect(target.searchParams.get('reviewTab')).toBe(task);
+        expect(target.searchParams.get('returnTo')).toContain('query=Ada');
+        expect(target.searchParams.get('returnTo')).toContain('cursor=older');
+      }
+    },
+  );
+
+  it.each(['en', 'ar'] as const)(
     'shows returned status and explains a live grant that cannot yet enable work in %s',
     async (lang) => {
       window.localStorage.setItem('hsm.lang', lang);

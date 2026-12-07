@@ -6,11 +6,13 @@ import type { NotificationListResponse } from '@homeservicemarketplace/contracts
 import { adminNavigation, enterAdmin } from './admin-review-real-api';
 import { applySession, registerSeeker, withDb } from './booking-fixtures';
 import { seedLanguage } from './fixtures';
+import { serveVendoredAssets } from './prototype-assets';
 import { api, REAL_API, registerProvider, type Account } from './real-api';
 
 // K06 — support is reachable when a capability is denied, and support actions
-// reach the requester. Real browser, real API, real PostgreSQL; nothing is
-// intercepted or substituted.
+// reach the requester. Real browser, real API and real PostgreSQL. Retained
+// static fonts avoid dependence on an external CDN; application responses are
+// never intercepted or substituted.
 //
 //   a provider whose profile is suspended opens the status screen → "Contact
 //   support" → creates a ticket from the provider app → an administrator
@@ -26,6 +28,9 @@ import { api, REAL_API, registerProvider, type Account } from './real-api';
 
 test.use({ trace: 'off', video: 'off' });
 test.skip(!REAL_API, 'K06 support operations need E2E_REAL_API');
+// The notification journeys share the seeded operator. Each pauses its active
+// conversation after replying so the next customer can be helped.
+test.describe.configure({ mode: 'serial' });
 
 const BASE_URL = process.env.E2E_BASE_URL ?? 'http://127.0.0.1:4173';
 const SHOTS = process.env.K06_SCREENSHOT_DIR ?? join('test-results', 'k06-support');
@@ -81,9 +86,11 @@ for (const lang of ['en', 'ar'] as const) {
     await suspendProviderProfile(provider);
 
     const context = await browser.newContext({ baseURL: BASE_URL });
+    context.setDefaultTimeout(15_000);
     await seedLanguage(context, lang);
     await applySession(context, provider.jar);
     const page = await context.newPage();
+    await serveVendoredAssets(page);
     await page.setViewportSize({ width: 390, height: 844 });
 
     // ── denied state → support ──────────────────────────────────────────
@@ -125,21 +132,46 @@ for (const lang of ['en', 'ar'] as const) {
 
     // ── administrator replies in the real admin UI ──────────────────────
     const adminContext = await browser.newContext({ baseURL: BASE_URL });
+    adminContext.setDefaultTimeout(15_000);
     const admin = await adminContext.newPage();
+    await serveVendoredAssets(admin);
     await enterAdmin(admin);
     await adminNavigation(admin, 'support');
     await admin
       .getByRole('button', { name: new RegExp(subject.slice(0, 12)) })
       .first()
       .click();
+    const claimed = admin.waitForResponse(
+      (r) => r.url() === `${REAL_API}/v1/admin/support/tickets/${ticketId}/claim`,
+    );
+    await admin.getByRole('button', { name: 'Claim ticket', exact: true }).click();
+    expect((await claimed).status()).toBe(200);
     await admin.getByLabel('Support reply').fill('K06: we are reviewing your account.');
     const replied = admin.waitForResponse(
       (r) =>
         r.url() === `${REAL_API}/v1/admin/support/tickets/${ticketId}/messages` &&
         r.request().method() === 'POST',
     );
-    await admin.getByRole('button', { name: 'Send reply' }).click();
+    await admin.getByRole('button', { name: 'Send', exact: true }).click();
     expect((await replied).status()).toBe(201);
+    // Exercise the real arrival toast before it can expire between viewport
+    // captures: its dismiss control must be a usable mobile touch target.
+    const dismissToast = page.getByRole('button', { name: 'Close toast', exact: true }).last();
+    await expect(dismissToast).toBeVisible();
+    const dismissBox = await dismissToast.boundingBox();
+    expect(dismissBox).not.toBeNull();
+    // Chromium can report a 44px target as 43.999998px. Normalize only
+    // floating-point noise to 0.001 CSS pixels; retain the 44px requirement.
+    expect(Number(dismissBox?.width.toFixed(3))).toBeGreaterThanOrEqual(44);
+    expect(Number(dismissBox?.height.toFixed(3))).toBeGreaterThanOrEqual(44);
+    await page.screenshot({ path: test.info().outputPath(`support-arrival-toast-${lang}.png`) });
+    await dismissToast.click();
+    await expect(dismissToast).toBeHidden();
+    const pending = admin.waitForResponse(
+      (r) => r.url() === `${REAL_API}/v1/admin/support/tickets/${ticketId}/pending`,
+    );
+    await admin.getByRole('button', { name: 'Mark pending', exact: true }).click();
+    expect((await pending).status()).toBe(200);
     await adminContext.close();
 
     // ── the provider's own inbox, provider experience only ──────────────
@@ -197,9 +229,11 @@ test('K06: a customer ticket closed by an administrator links into the customer 
 }) => {
   const seeker = await registerSeeker('k06support');
   const context = await browser.newContext({ baseURL: BASE_URL });
+  context.setDefaultTimeout(15_000);
   await seedLanguage(context, 'en');
   await applySession(context, seeker.jar);
   const page = await context.newPage();
+  await serveVendoredAssets(page);
   await page.setViewportSize({ width: 390, height: 844 });
 
   await page.goto('/home/support');
@@ -218,17 +252,23 @@ test('K06: a customer ticket closed by an administrator links into the customer 
   const ticketId = (await response.json()).ticket.id as string;
 
   const adminContext = await browser.newContext({ baseURL: BASE_URL });
+  adminContext.setDefaultTimeout(15_000);
   const admin = await adminContext.newPage();
+  await serveVendoredAssets(admin);
   await enterAdmin(admin);
   await adminNavigation(admin, 'support');
   await admin
     .getByRole('button', { name: /K06 customer question/ })
     .first()
     .click();
+  await admin.getByRole('button', { name: 'Resolve and close', exact: true }).click();
+  await admin
+    .getByLabel('Resolution for the requester')
+    .fill('The customer question has been answered.');
   const closed = admin.waitForResponse(
     (r) => r.url() === `${REAL_API}/v1/admin/support/tickets/${ticketId}/close`,
   );
-  await admin.getByRole('button', { name: 'Close', exact: true }).click();
+  await admin.getByRole('button', { name: 'Confirm', exact: true }).click();
   expect((await closed).status()).toBe(200);
   await adminContext.close();
 
@@ -244,7 +284,7 @@ test('K06: a customer ticket closed by an administrator links into the customer 
 
   await page.goto(note!.deepLink!);
   await expect(page.getByRole('heading', { name: 'K06 customer question' })).toBeVisible();
-  await expect(page.getByText('Closed', { exact: true })).toBeVisible();
+  await expect(page.getByTestId('support-ticket-status')).toHaveText('Resolved and closed');
   // A closed ticket offers no composer: the server would refuse the message.
   await expect(page.getByRole('button', { name: 'Send' })).toHaveCount(0);
   await captureMatrix(page, 'customer-support-closed', 'en');

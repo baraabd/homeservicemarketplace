@@ -498,8 +498,13 @@ d('Phase 3 Journey B — pending moderation denies work access (real Postgres)',
         description: 'Kitchen circuit keeps tripping.',
         status: 'OPEN_FOR_BIDS',
         scheduleType: 'ASAP',
-        addressSnapshot: { label: 'Home', line1: '12 Baghdad St', country: 'SY' },
-        locationCityKey: 'journeybcity',
+        addressSnapshot: {
+          label: 'Home',
+          line1: '12 Baghdad St',
+          city: 'Aleppo',
+          country: 'SY',
+        },
+        locationCityKey: 'aleppo',
       },
     });
 
@@ -516,8 +521,10 @@ d('Phase 3 Journey B — pending moderation denies work access (real Postgres)',
     await step('PROVIDER_TYPE', { providerType: 'INDIVIDUAL' });
     await step('IDENTITY', { displayName: 'Samir Aziz', phoneNumber: '+963900000456' });
     await step('LOCATION', {
-      serviceAreaCity: 'JourneyBCity',
-      serviceAreaCountry: 'SY',
+      serviceAreaCity: 'Aleppo',
+      serviceAreaCityId: 'geonames-170063',
+      serviceAreaCountryCode: 'SY',
+      serviceAreaCountry: 'Syria',
       serviceAreaRadiusKm: 20,
     });
     await step('SPECIALTIES', { specialtyLeafIds: [LEAF], primarySpecialtyId: LEAF });

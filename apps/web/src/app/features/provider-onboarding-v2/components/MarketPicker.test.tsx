@@ -10,7 +10,7 @@ const ALLOWED_ZONES = ['America/Vancouver', 'America/Toronto'];
 function market(allowedIds: readonly string[] = ALLOWED_ZONES): SupportedMarketView {
   return {
     countryCode: 'CA',
-    displayNameKey: 'CA',
+    displayNameKey: 'market.CA',
     radius: { minKm: 1, maxKm: 100, defaultKm: 5 },
     timezone: { kind: 'ASK', allowedIds },
   };
@@ -33,6 +33,37 @@ function props(overrides: Partial<MarketPickerProps> = {}): MarketPickerProps {
 afterEach(() => vi.restoreAllMocks());
 
 describe('market timezone confirmation', () => {
+  it.each(['en', 'ar'] as const)(
+    'shows the saved country for review and allows an explicit change in %s',
+    (lang) => {
+      const canada = market();
+      const syria: SupportedMarketView = {
+        countryCode: 'SY',
+        displayNameKey: 'market.SY',
+        radius: { minKm: 1, maxKm: 50, defaultKm: 25 },
+        timezone: { kind: 'RESOLVED', id: 'Asia/Damascus' },
+      };
+      const options = props({
+        lang,
+        prompt: { kind: 'SETTLED', market: canada },
+        markets: [canada, syria],
+      });
+      render(<MarketPicker {...options} />);
+      const select = screen.getByRole('combobox', { name: MARKET_COPY[lang].chooseLabel });
+      expect(select).toHaveValue('CA');
+      expect(
+        within(select).getByRole('option', { name: lang === 'ar' ? 'كندا' : 'Canada' }),
+      ).toHaveValue('CA');
+      expect(
+        within(select).getByRole('option', { name: lang === 'ar' ? 'سوريا' : 'Syria' }),
+      ).toHaveValue('SY');
+      expect(select).not.toHaveTextContent('market.');
+      expect(options.onChoose).not.toHaveBeenCalled();
+      fireEvent.change(select, { target: { value: 'SY' } });
+      expect(options.onChoose).toHaveBeenCalledExactlyOnceWith('SY');
+    },
+  );
+
   it('offers only the server-permitted zones in server order, without choosing one', () => {
     vi.spyOn(Intl, 'supportedValuesOf').mockReturnValue([
       'Asia/Riyadh',

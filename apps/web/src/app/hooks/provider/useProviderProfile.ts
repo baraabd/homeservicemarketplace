@@ -32,10 +32,11 @@ import { getMe, refresh as refreshSession } from '../../../lib/auth-api';
 // 403 (no provider role) and a 404 (provider role but no profile row
 // — corner case after a manual data edit) are BOTH handled by the
 // caller as "needs upgrade", so we don't retry either; the upgrade
-// mutation is the deliberate next step.
-function isUpgradeNeeded(err: unknown): boolean {
+// mutation is the deliberate next step. A 401 is also terminal here: the
+// HTTP client already attempted session recovery before this hook sees it.
+function isTerminalProfileError(err: unknown): boolean {
   const status = (err as AxiosError | undefined)?.response?.status;
-  return status === 403 || status === 404;
+  return status === 401 || status === 403 || status === 404;
 }
 
 export function useProviderProfile(options: { enabled?: boolean } = {}) {
@@ -44,7 +45,7 @@ export function useProviderProfile(options: { enabled?: boolean } = {}) {
     queryFn: getProviderProfile,
     enabled: options.enabled ?? true,
     staleTime: 60 * 1000,
-    retry: (failureCount, err) => !isUpgradeNeeded(err) && failureCount < 2,
+    retry: (failureCount, err) => !isTerminalProfileError(err) && failureCount < 2,
   });
 }
 

@@ -267,9 +267,8 @@ test('real Seeker, Provider and Admin startup: five cold/warm pairs on desktop a
               type: 'click',
               selector: '[data-testid="service-categories-grid"] > button:first-child',
               acknowledge: {
-                // The shared Button wraps its exact label in a span. A
-                // button:text-is selector cannot match that descendant text.
-                selector: 'button:has(> span:text-is("Next Step · Location & Time"))',
+                // Supported services open the real guided request description before location.
+                selector: '[data-testid="request-intake"]',
                 state: 'visible',
               },
             },

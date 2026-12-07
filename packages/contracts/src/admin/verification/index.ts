@@ -27,6 +27,7 @@ export * from './request/list-admin-providers.query';
 export * from './request/admin-provider-decision.request';
 export * from './request/update-review-notes.request';
 export * from './request/list-provider-audit.query';
+export * from './request/request-verification-submission';
 export * from './response/admin-provider-summary';
 export * from './response/admin-verification-case';
 export * from './response/admin-verification-queue';

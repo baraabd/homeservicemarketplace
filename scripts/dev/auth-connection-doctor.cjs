@@ -312,7 +312,7 @@ async function runDoctor({
   };
 }
 
-module.exports = { runDoctor, loadWebEnvironment };
+module.exports = { runDoctor, loadWebEnvironment, readJson, discard };
 
 if (require.main === module) {
   runDoctor({ args: process.argv.slice(2) })

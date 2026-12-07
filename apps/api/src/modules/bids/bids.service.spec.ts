@@ -35,6 +35,7 @@ function makeTx(): TransactionRunner {
 
 function makeProvider(overrides: Partial<ProviderProfile> = {}): ProviderProfile {
   return {
+    serviceAreaCityId: null,
     id: 'pp-1',
     userId: null,
     displayName: 'Omar Al-Khalid',
@@ -50,6 +51,7 @@ function makeProvider(overrides: Partial<ProviderProfile> = {}): ProviderProfile
     phoneNumber: null,
     serviceAreaCity: null,
     serviceAreaCityKey: null,
+    serviceAreaRevision: 0,
     // Sprint 7 — lifecycle axes; null until the backfill runs.
     onboardingState: null,
     verificationState: null,
@@ -121,6 +123,8 @@ function makeBid(overrides: Partial<Bid> = {}, provider = makeProvider()): BidWi
 
 function makeRequest(overrides: Partial<ServiceRequest> = {}): ServiceRequestWithCategory {
   return {
+    currency: null,
+    countryCode: null,
     id: 'req-1',
     seekerUserId: 'user-1',
     categoryId: null,

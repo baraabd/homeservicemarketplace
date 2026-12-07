@@ -40,9 +40,9 @@ const enabled = process.env.RUN_DB_INTEGRATION === '1';
   const X = 'it-r17x-';
   // Bookings providers live in their own town so the fan-out cases see only
   // the providers they were built for.
-  const BOOK_CITY = 'R17X Bookings';
-  const FAN_CITY = 'R17X Fanout';
-  const ELSEWHERE = 'R17X Elsewhere';
+  const BOOK_CITY = 'Damascus';
+  const FAN_CITY = 'Aleppo';
+  const ELSEWHERE = 'Homs';
   const cat = { a: `${X}cat-a`, b: `${X}cat-b` };
   const PAGE = 50; // the API's default page size (provider-bookings.service)
   const OWNED = 2 * PAGE + 5; // three pages, two boundaries
@@ -364,6 +364,8 @@ const enabled = process.env.RUN_DB_INTEGRATION === '1';
           verificationState: f.verification ?? 'VERIFIED',
           serviceAreaCity: f.city,
           serviceAreaCityKey: normaliseCityKey(f.city),
+          serviceAreaCountryCode: 'SY',
+          serviceAreaCountry: 'Syria',
         },
       });
       for (const c of f.cats)
@@ -619,5 +621,43 @@ const enabled = process.env.RUN_DB_INTEGRATION === '1';
     expect((await detail('ok', requestId)).status).toBe(404);
     for (const batch of await batchesOf(requestId)) await deliver(batch.id);
     expect(await notifiedFor(requestId)).toEqual(users('ok2'));
+  });
+
+  it('C17 dispatch matches the current same-country city instead of its older queued location', async () => {
+    const requestId = await openRequest(prov.dual.user);
+    const eventId = await enqueueAvailable(requestId, prov.dual.user);
+    await h.fixture.db.serviceRequest.update({
+      where: { id: requestId },
+      data: {
+        addressSnapshot: { city: ELSEWHERE, country: 'SY' },
+        locationCityKey: normaliseCityKey(ELSEWHERE),
+      },
+    });
+    await deliver(eventId);
+    expect(await recipientsOf(requestId)).toEqual(users('outside'));
+    expect((await detail('outside', requestId)).status).toBe(200);
+    expect((await detail('ok', requestId)).status).toBe(404);
+    for (const batch of await batchesOf(requestId)) await deliver(batch.id);
+    expect(await notifiedFor(requestId)).toEqual(users('outside'));
+    const notice = await h.fixture.db.notification.findFirstOrThrow({
+      where: { resourceId: requestId, userId: prov.outside.user },
+    });
+    expect((notice.metadata as { city: string }).city).toBe(ELSEWHERE);
+  });
+
+  it('C18 a slice rechecks a city move and never notifies its old-city recipients', async () => {
+    const requestId = await openRequest(prov.dual.user);
+    await deliver(await enqueueAvailable(requestId, prov.dual.user));
+    expect(await recipientsOf(requestId)).toEqual(users('ok', 'ok2'));
+    await h.fixture.db.serviceRequest.update({
+      where: { id: requestId },
+      data: {
+        addressSnapshot: { city: ELSEWHERE, country: 'SY' },
+        locationCityKey: normaliseCityKey(ELSEWHERE),
+      },
+    });
+    expect((await detail('ok', requestId)).status).toBe(404);
+    for (const batch of await batchesOf(requestId)) await deliver(batch.id);
+    expect(await notifiedFor(requestId)).toEqual([]);
   });
 });

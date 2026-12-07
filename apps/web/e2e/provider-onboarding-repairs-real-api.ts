@@ -3,6 +3,7 @@ import { expect, type BrowserContext, type Page, type TestInfo } from '@playwrig
 import type { ProviderOnboardingDraftView } from '@homeservicemarketplace/contracts';
 
 import { expectNoHorizontalPageOverflow } from './fixtures';
+import { WORK_AREA_CITIES } from './work-area-city-fixtures';
 import { api, loginViaUi, REAL_API, type Account } from './real-api';
 
 export const DRAFT_PATH = '/v1/me/provider/onboarding/draft';
@@ -160,12 +161,25 @@ export async function recordRepairEvidence(
   const draft = await draftOf(account);
   const observed = mapScreen
     ? {
-        city: await page.getByTestId('service-area-city').inputValue(),
+        cityId: await page.getByTestId('service-area-city').inputValue(),
+        cityLabel: await page
+          .getByTestId('service-area-city')
+          .locator('option:checked')
+          .innerText(),
         point: await page.getByTestId('service-area-point').innerText(),
       }
     : { rows: await page.locator('[data-testid^="availability-summary-day-"]').allTextContents() };
-  if (mapScreen) expect(observed.city).toBe(draft.data.serviceAreaCity);
-  else expect(observed.rows).toHaveLength(7);
+  if (mapScreen) {
+    expect(observed.cityId).toBe(draft.data.serviceAreaCityId);
+    const city = Object.values(WORK_AREA_CITIES).find(
+      (candidate) => candidate.id === observed.cityId,
+    );
+    expect(city, 'the persisted city must have a matching catalog fixture').toBeDefined();
+    expect(draft.data.serviceAreaCity).toBe(city!.nameEn);
+    expect(observed.cityLabel).toBe(
+      details.lang === 'ar' ? (city!.nameAr ?? city!.nameEn) : city!.nameEn,
+    );
+  } else expect(observed.rows).toHaveLength(7);
   const path = testInfo.outputPath(`${name}.png`);
   await page.screenshot({ path, fullPage: true, animations: 'disabled' });
   await testInfo.attach(name, { path, contentType: 'image/png' });
@@ -191,6 +205,7 @@ export async function recordRepairEvidence(
         persisted: mapScreen
           ? {
               city: draft.data.serviceAreaCity,
+              cityId: draft.data.serviceAreaCityId,
               countryCode: draft.data.serviceAreaCountryCode,
               latitude: draft.data.serviceAreaLat,
               longitude: draft.data.serviceAreaLng,

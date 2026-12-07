@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import './marketplace-session-identity.cases';
 import { Client } from 'pg';
 import {
   expect,
@@ -8,10 +9,18 @@ import {
   type Page,
   type Response,
 } from '@playwright/test';
+import type {
+  CreateProviderWorkAreaChangeRequest,
+  DecideProviderWorkAreaChangeResponse,
+  ListProviderWorkAreaChangesResponse,
+  ProviderWorkAreaChangeView,
+} from '@homeservicemarketplace/contracts';
 
 import { seedLanguage } from './fixtures';
+import { WORK_AREA_CITIES } from './work-area-city-fixtures';
 import { LEGAL_ACCEPTANCE } from './legal-acceptance';
 import {
+  adminJar,
   api,
   loginViaUi,
   newJar,
@@ -41,9 +50,11 @@ const BASE_URL = process.env.E2E_BASE_URL ?? 'http://127.0.0.1:4173';
 const FLAG_OVERRIDE_KEY = 'hsm.ff.providerOnboardingV2';
 const DRAFT = '/v1/me/provider/onboarding/draft';
 const LOCATION_STEP = '/v1/me/provider/onboarding/steps/LOCATION';
+const WORK_AREA_CHANGE = '/v1/me/provider/work-area-change';
 const KM_PER_DEGREE = (2 * Math.PI * 6371) / 360;
 
-const CITY = 'حلب';
+const CITY = WORK_AREA_CITIES.Aleppo.nameEn;
+const CITY_ID = WORK_AREA_CITIES.Aleppo.id;
 // Synthetic points. Inside the Syria envelope the development seed declares.
 const ALEPPO = { lat: 36.2, lng: 37.16 };
 // Far outside it.
@@ -78,6 +89,7 @@ async function withDb<T>(fn: (client: Client) => Promise<T>): Promise<T> {
 
 interface GeoRow {
   serviceAreaCity: string | null;
+  serviceAreaCityId: string | null;
   serviceAreaCityKey: string | null;
   serviceAreaCountryCode: string | null;
   serviceAreaLat: number | null;
@@ -88,7 +100,7 @@ interface GeoRow {
 async function geoRow(profileId: string): Promise<GeoRow> {
   return withDb(async (db) => {
     const result = await db.query(
-      `SELECT "serviceAreaCity", "serviceAreaCityKey", "serviceAreaCountryCode",
+      `SELECT "serviceAreaCity", "serviceAreaCityId", "serviceAreaCityKey", "serviceAreaCountryCode",
               "serviceAreaLat", "serviceAreaLng", "serviceAreaRadiusKm"
          FROM "ProviderProfile" WHERE id = $1`,
       [profileId],
@@ -255,10 +267,10 @@ async function registerSeeker(): Promise<Account> {
 }
 
 /**
- * R09 is not an admin-review acceptance suite. The provider's WORK AREA is
- * written through the real screen and the real API and is never touched here;
- * only the already-certified review outcome (approved category, active
- * status, work access) is seeded, so the marketplace routes can be exercised.
+ * The provider's initial WORK AREA is written through the real screen and the
+ * real API and is never touched here; only the initial review outcome
+ * (approved category, active status, work access) is seeded, so the marketplace
+ * routes can be exercised. Later area changes use the real admin-review API.
  */
 async function grantWorkAccess(account: Account, categoryId: string): Promise<void> {
   await withDb(async (db) => {
@@ -366,8 +378,7 @@ test.describe.serial('R09 work area — real browser, API and Postgres', () => {
     await acknowledged(
       page,
       async () => {
-        await page.getByTestId('service-area-city').fill(CITY);
-        await page.getByTestId('service-area-city').blur();
+        await page.getByTestId('service-area-city').selectOption(CITY_ID);
       },
       (v) => v.data.serviceAreaCity === CITY,
     );
@@ -411,7 +422,8 @@ test.describe.serial('R09 work area — real browser, API and Postgres', () => {
 
     expect(await geoRow(account.profileId)).toEqual({
       serviceAreaCity: CITY,
-      serviceAreaCityKey: CITY,
+      serviceAreaCityId: CITY_ID,
+      serviceAreaCityKey: CITY.toLowerCase(),
       serviceAreaCountryCode: 'SY',
       serviceAreaLat: stored.lat,
       serviceAreaLng: stored.lng,
@@ -423,16 +435,20 @@ test.describe.serial('R09 work area — real browser, API and Postgres', () => {
     await page.getByTestId('onboarding-v2-close').click();
     await expect(page.getByTestId('hub-task-list')).toBeVisible({ timeout: 30_000 });
     await openWorkArea(page);
-    await expect(page.getByTestId('service-area-city')).toHaveValue(CITY);
+    await expect(page.getByTestId('service-area-city')).toHaveValue(CITY_ID);
     await expect(pin(page)).toBeVisible();
 
     await page.reload();
-    await expect(page.getByTestId('service-area-city')).toHaveValue(CITY);
+    await expect(page.getByTestId('service-area-city')).toHaveValue(CITY_ID);
     await expect(pin(page)).toBeVisible();
     await expect(page.getByTestId('service-area-point')).toContainText(stored.lat.toFixed(5));
     await expect(page.getByTestId('service-area-radius')).toContainText(String(radiusKm));
-    // A settled market is not asked again.
-    await expect(page.getByTestId('market-picker')).toHaveCount(0);
+    // The country remains editable while onboarding and retains the saved
+    // selection, without asking the provider to choose it again.
+    const market = page.getByTestId('market-select');
+    await expect(market).toBeVisible();
+    await expect(market).toBeEnabled();
+    await expect(market).toHaveValue('SY');
 
     const before = await draftOf(account);
     const fresh = await browser.newContext();
@@ -444,7 +460,11 @@ test.describe.serial('R09 work area — real browser, API and Postgres', () => {
       await loginViaUi(freshPage, account);
       await expect(freshPage).toHaveURL(/\/provider\/onboarding\/WORK_AREA$/, { timeout: 60_000 });
       await expectBuildFlagOnly(freshPage);
-      await expect(freshPage.getByTestId('service-area-city')).toHaveValue(CITY);
+      const freshMarket = freshPage.getByTestId('market-select');
+      await expect(freshMarket).toBeVisible();
+      await expect(freshMarket).toBeEnabled();
+      await expect(freshMarket).toHaveValue('SY');
+      await expect(freshPage.getByTestId('service-area-city')).toHaveValue(CITY_ID);
       await expect(pin(freshPage)).toBeVisible();
       await expect(freshPage.getByTestId('service-area-point')).toContainText(
         stored.lat.toFixed(5),
@@ -456,6 +476,7 @@ test.describe.serial('R09 work area — real browser, API and Postgres', () => {
     // Reading back wrote nothing.
     expect((await draftOf(account)).version).toBe(before.version);
     expect(await geoRow(account.profileId)).toMatchObject({
+      serviceAreaCountryCode: 'SY',
       serviceAreaLat: stored.lat,
       serviceAreaLng: stored.lng,
     });
@@ -530,11 +551,15 @@ test.describe.serial('R09 work area — real browser, API and Postgres', () => {
     // The Syrian point is not carried into the Swedish market.
     expect(moved.body.data).toMatchObject({
       serviceAreaCountryCode: 'SE',
+      serviceAreaCity: null,
+      serviceAreaCityId: null,
       serviceAreaLat: null,
       serviceAreaLng: null,
     });
     expect(await geoRow(account.profileId)).toMatchObject({
       serviceAreaCountryCode: 'SE',
+      serviceAreaCity: null,
+      serviceAreaCityId: null,
       serviceAreaLat: null,
       serviceAreaLng: null,
     });
@@ -562,8 +587,7 @@ test.describe('R09 work area — permission, keyboard, touch and language', () =
       await acknowledged(
         page,
         async () => {
-          await page.getByTestId('service-area-city').fill('Aleppo');
-          await page.getByTestId('service-area-city').blur();
+          await page.getByTestId('service-area-city').selectOption(CITY_ID);
         },
         (v) => v.data.serviceAreaCity === 'Aleppo',
       );
@@ -572,7 +596,7 @@ test.describe('R09 work area — permission, keyboard, touch and language', () =
       // Nothing asked for the device position until the provider does.
       await page.getByTestId('service-area-locate').click();
       await expect(feedback(page)).toContainText('Location permission was not granted');
-      await expect(page.getByTestId('service-area-city')).toHaveValue('Aleppo');
+      await expect(page.getByTestId('service-area-city')).toHaveValue(CITY_ID);
       await expect(pin(page)).toHaveCount(0);
       // No coordinate was invented.
       expect((await draftOf(account)).version).toBe(before.version);
@@ -679,8 +703,7 @@ test.describe('R09 work area — permission, keyboard, touch and language', () =
       await acknowledged(
         page,
         async () => {
-          await page.getByTestId('service-area-city').fill('Aleppo');
-          await page.getByTestId('service-area-city').blur();
+          await page.getByTestId('service-area-city').selectOption(CITY_ID);
         },
         (v) => v.data.serviceAreaCity === 'Aleppo',
       );
@@ -709,7 +732,9 @@ test.describe('R09 work area — permission, keyboard, touch and language', () =
       await chooseSyria(page);
 
       // Every control has a programmatic name.
-      await expect(page.getByLabel('City or neighborhood')).toBeVisible();
+      await expect(page.getByRole('combobox', { name: 'Country', exact: true })).toBeVisible();
+      await expect(page.getByRole('combobox', { name: 'Country', exact: true })).toBeEnabled();
+      await expect(page.getByRole('combobox', { name: 'City', exact: true })).toBeVisible();
       await expect(mapSurface(page)).toHaveAttribute('role', 'region');
       await expect(mapSurface(page)).toHaveAttribute('aria-label', /arrow keys/i);
 
@@ -872,14 +897,14 @@ test.describe('R09 work area — stale tab, lost response, lost session, isolati
       );
 
       const refused = tabB.waitForResponse(isLocationWrite);
-      await tabB.getByTestId('service-area-city').fill('Written by the stale tab');
-      await tabB.getByTestId('service-area-city').blur();
+      await tabB.getByTestId('service-area-city').selectOption(WORK_AREA_CITIES.Damascus.id);
       expect((await refused).status()).toBe(409);
       await expect(saveStatus(tabB)).toHaveAttribute('data-status', 'conflict');
       await expect(saveStatus(tabB)).not.toContainText('Saved');
 
       const row = await geoRow(account.profileId);
-      expect(row.serviceAreaCity).not.toBe('Written by the stale tab');
+      expect(row.serviceAreaCityId).not.toBe(WORK_AREA_CITIES.Damascus.id);
+      expect(row.serviceAreaCity).not.toBe(WORK_AREA_CITIES.Damascus.nameEn);
       expect(row.serviceAreaLat).toBe(first.data.serviceAreaLat);
       expect((await draftOf(account)).version).toBe(first.version);
 
@@ -949,8 +974,20 @@ test.describe('R09 work area — stale tab, lost response, lost session, isolati
       await context.clearCookies();
       const refused = page.waitForResponse(isLocationWrite);
       await clickMapCentre(page);
-      expect([401, 403]).toContain((await refused).status());
-      await expect(page).toHaveURL(/\/login/, { timeout: 30_000 });
+      expect((await refused).status()).toBe(401);
+      const returnTo = '/provider/onboarding/WORK_AREA';
+      await expect(page).toHaveURL(
+        (url) =>
+          url.pathname === '/provider/session-expired' &&
+          url.searchParams.get('returnTo') === returnTo,
+        { timeout: 30_000 },
+      );
+      await expect(page.getByTestId('session-expired')).toBeVisible();
+      await expect(page.getByTestId('work-area-task')).toHaveCount(0);
+      await page.getByTestId('session-expired-sign-in').click();
+      await expect(page).toHaveURL(
+        (url) => url.pathname === '/login' && url.searchParams.get('returnTo') === returnTo,
+      );
 
       expect(await geoRow(account.profileId)).toMatchObject({
         serviceAreaCountryCode: 'SY',
@@ -968,7 +1005,8 @@ test.describe('R09 work area — stale tab, lost response, lost session, isolati
     const other = await registerProvider();
     const mine = await patchLocation(owner, {
       serviceAreaCountryCode: 'SY',
-      serviceAreaCity: 'Owner City',
+      serviceAreaCity: CITY,
+      serviceAreaCityId: CITY_ID,
       serviceAreaLat: ALEPPO.lat,
       serviceAreaLng: ALEPPO.lng,
     });
@@ -986,13 +1024,15 @@ test.describe('R09 work area — stale tab, lost response, lost session, isolati
     }
     const otherDraft = await draftOf(other);
     expect(otherDraft.data.serviceAreaLat ?? null).toBeNull();
-    expect(JSON.stringify(otherDraft)).not.toContain('Owner City');
+    expect(otherDraft.data.serviceAreaCity ?? null).toBeNull();
+    expect(otherDraft.data.serviceAreaCityId ?? null).toBeNull();
 
     // Whatever the other provider writes lands on their own profile only,
     // whichever of the two write routes they use.
     const theirs = await patchLocation(other, {
       serviceAreaCountryCode: 'SY',
-      serviceAreaCity: 'Other City',
+      serviceAreaCity: WORK_AREA_CITIES.Damascus.nameEn,
+      serviceAreaCityId: WORK_AREA_CITIES.Damascus.id,
       serviceAreaLat: 33.51,
       serviceAreaLng: 36.28,
     });
@@ -1030,9 +1070,8 @@ test.describe('R09 marketplace — the feed, the detail and the bid agree with t
       await acknowledged(
         page,
         async () => {
-          // A typed city that is NOT where the point is: the point decides.
-          await page.getByTestId('service-area-city').fill('Damascus');
-          await page.getByTestId('service-area-city').blur();
+          // A catalog city away from the map's country centre: the saved point decides.
+          await page.getByTestId('service-area-city').selectOption(WORK_AREA_CITIES.Damascus.id);
         },
         (v) => v.data.serviceAreaCity === 'Damascus',
       );
@@ -1091,40 +1130,134 @@ test.describe('R09 marketplace — the feed, the detail and the bid agree with t
     // The bid follows the same line, and a refusal discloses nothing.
     const refusedBid = await api(provider.jar, '/v1/provider/bids', {
       method: 'POST',
-      body: { requestId: north, amountDecimal: '100', currency: 'SAR', pricingType: 'FIXED' },
+      body: { requestId: north, amountDecimal: '100', currency: 'SYP', pricingType: 'FIXED' },
     });
     expect(refusedBid.status).toBe(404);
     expect(JSON.stringify(refusedBid.body)).not.toContain('R09 browser north');
 
-    // The provider moves two kilometres north through the profile route an
-    // approved provider uses. It obeys the same rules as onboarding.
-    const outside = await api<{ error?: { details?: { reason?: string } } }>(
+    // An approved provider cannot move the operating point through the
+    // legacy profile route; a separate administrator must approve the move.
+    const next = northOf(point, 2);
+    const directMove = await api<{ error?: { details?: { reason?: string } } }>(
       provider.jar,
       '/v1/me/provider/profile',
-      { method: 'PATCH', body: { serviceAreaLat: ELSEWHERE.lat, serviceAreaLng: ELSEWHERE.lng } },
+      { method: 'PATCH', body: { serviceAreaLat: next.lat, serviceAreaLng: next.lng } },
+    );
+    expect(directMove.status).toBe(409);
+    expect(directMove.body.error?.details?.reason).toBe('WORK_AREA_CHANGE_REQUIRES_APPROVAL');
+    expect(await geoRow(provider.profileId)).toEqual(row);
+
+    const currentArea = await api<ProviderWorkAreaChangeView>(provider.jar, WORK_AREA_CHANGE);
+    expect(currentArea.status, JSON.stringify(currentArea.body)).toBe(200);
+    expect(currentArea.body.canRequestChange).toBe(true);
+    expect(currentArea.body.pending).toBeNull();
+    expect(currentArea.body.current).toMatchObject({
+      countryCode: 'SY',
+      city: 'Damascus',
+      lat: point.lat,
+      lng: point.lng,
+      radiusKm,
+    });
+    const proposal: CreateProviderWorkAreaChangeRequest = {
+      expectedRevision: currentArea.body.revision,
+      countryCode: 'SY',
+      city: WORK_AREA_CITIES.Damascus.nameEn,
+      cityId: WORK_AREA_CITIES.Damascus.id,
+      lat: next.lat,
+      lng: next.lng,
+      radiusKm,
+      reason: 'Moving the operating point two kilometres north.',
+    };
+
+    // The reviewed-change route retains the same geographic validation as
+    // onboarding: neither an out-of-market point nor an incomplete pair is
+    // accepted as a proposal.
+    const outside = await api<{ error?: { details?: { reason?: string } } }>(
+      provider.jar,
+      WORK_AREA_CHANGE,
+      { method: 'POST', body: { ...proposal, lat: ELSEWHERE.lat, lng: ELSEWHERE.lng } },
     );
     expect(outside.status).toBe(400);
     expect(outside.body.error?.details?.reason).toBe('POINT_OUTSIDE_MARKET');
     const half = await api<{ error?: { details?: { reason?: string } } }>(
       provider.jar,
-      '/v1/me/provider/profile',
-      { method: 'PATCH', body: { serviceAreaLat: null } },
+      WORK_AREA_CHANGE,
+      { method: 'POST', body: { ...proposal, lat: null } },
     );
     expect(half.status).toBe(400);
     expect(half.body.error?.details?.reason).toBe('COORDINATES_INCOMPLETE');
     expect(await geoRow(provider.profileId)).toEqual(row);
 
-    const next = northOf(point, 2);
-    const movedProfile = await api(provider.jar, '/v1/me/provider/profile', {
-      method: 'PATCH',
-      body: { serviceAreaLat: next.lat, serviceAreaLng: next.lng },
+    const submitted = await api<ProviderWorkAreaChangeView>(provider.jar, WORK_AREA_CHANGE, {
+      method: 'POST',
+      body: proposal,
     });
-    expect(movedProfile.status, JSON.stringify(movedProfile.body)).toBe(200);
-    expect(await geoRow(provider.profileId)).toMatchObject({
-      serviceAreaLat: next.lat,
-      serviceAreaLng: next.lng,
-      serviceAreaRadiusKm: radiusKm,
+    expect(submitted.status, JSON.stringify(submitted.body)).toBe(200);
+    expect(submitted.body.pending).toMatchObject({
+      providerProfileId: provider.profileId,
+      status: 'PENDING',
+      requested: { countryCode: 'SY', city: 'Damascus', radiusKm },
     });
+    // PostgreSQL/Prisma can serialize the last floating-point digit
+    // differently; retain precision far below any geographic boundary here.
+    expect(submitted.body.pending!.requested.lat).toBeCloseTo(next.lat, 10);
+    expect(submitted.body.pending!.requested.lng).toBeCloseTo(next.lng, 10);
+    expect(submitted.body.current).toEqual(currentArea.body.current);
+    expect(submitted.body.revision).toBe(currentArea.body.revision);
+    expect(await geoRow(provider.profileId)).toEqual(row);
+
+    // A pending point cannot change feed visibility, detail access or bids.
+    expect(await reach(provider, south)).toMatchObject({ listed: true, detail: 200 });
+    expect(await reach(provider, north)).toMatchObject({ listed: false, detail: 404 });
+    const pendingBid = await api(provider.jar, '/v1/provider/bids', {
+      method: 'POST',
+      body: { requestId: north, amountDecimal: '100', currency: 'SYP', pricingType: 'FIXED' },
+    });
+    expect(pendingBid.status).toBe(404);
+
+    const changeId = submitted.body.pending!.id;
+    const approvalPath = `/v1/admin/provider-work-area-changes/${changeId}/approve`;
+    const selfApproval = await api(provider.jar, approvalPath, {
+      method: 'POST',
+      body: { reason: 'A provider cannot approve their own operating-area change.' },
+    });
+    expect(selfApproval.status).toBe(403);
+    expect(await geoRow(provider.profileId)).toEqual(row);
+
+    // A distinct, authenticated admin reviews the pending request through the
+    // real API. No fixture SQL applies the new work area.
+    const admin = await adminJar();
+    const queue = await api<ListProviderWorkAreaChangesResponse>(
+      admin,
+      '/v1/admin/provider-work-area-changes?status=PENDING&take=100',
+    );
+    expect(queue.status, JSON.stringify(queue.body)).toBe(200);
+    expect(queue.body.canDecide).toBe(true);
+    expect(queue.body.items).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: changeId, providerProfileId: provider.profileId }),
+      ]),
+    );
+    const approved = await api<DecideProviderWorkAreaChangeResponse>(admin, approvalPath, {
+      method: 'POST',
+      body: { reason: 'Reviewed and approved the requested operating point.' },
+    });
+    expect(approved.status, JSON.stringify(approved.body)).toBe(200);
+    expect(approved.body.request).toMatchObject({ id: changeId, status: 'APPROVED' });
+    const updatedArea = await api<ProviderWorkAreaChangeView>(provider.jar, WORK_AREA_CHANGE);
+    expect(updatedArea.status, JSON.stringify(updatedArea.body)).toBe(200);
+    expect(updatedArea.body).toMatchObject({
+      revision: currentArea.body.revision + 1,
+      current: { countryCode: 'SY', city: 'Damascus', radiusKm },
+      pending: null,
+      latest: { id: changeId, status: 'APPROVED' },
+    });
+    expect(updatedArea.body.current.lat).toBeCloseTo(next.lat, 10);
+    expect(updatedArea.body.current.lng).toBeCloseTo(next.lng, 10);
+    const approvedRow = await geoRow(provider.profileId);
+    expect(approvedRow.serviceAreaLat).toBeCloseTo(next.lat, 10);
+    expect(approvedRow.serviceAreaLng).toBeCloseTo(next.lng, 10);
+    expect(approvedRow.serviceAreaRadiusKm).toBe(radiusKm);
 
     // The line moved with the point: no stale geography on any route.
     expect(await reach(provider, south)).toMatchObject({ listed: false, detail: 404 });
@@ -1132,12 +1265,12 @@ test.describe('R09 marketplace — the feed, the detail and the bid agree with t
 
     const acceptedBid = await api(provider.jar, '/v1/provider/bids', {
       method: 'POST',
-      body: { requestId: north, amountDecimal: '100', currency: 'SAR', pricingType: 'FIXED' },
+      body: { requestId: north, amountDecimal: '100', currency: 'SYP', pricingType: 'FIXED' },
     });
     expect(acceptedBid.status, JSON.stringify(acceptedBid.body)).toBe(201);
     const staleBid = await api(provider.jar, '/v1/provider/bids', {
       method: 'POST',
-      body: { requestId: south, amountDecimal: '100', currency: 'SAR', pricingType: 'FIXED' },
+      body: { requestId: south, amountDecimal: '100', currency: 'SYP', pricingType: 'FIXED' },
     });
     expect(staleBid.status).toBe(404);
 

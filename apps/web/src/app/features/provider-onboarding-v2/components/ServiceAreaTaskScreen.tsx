@@ -8,13 +8,10 @@ import {
   useOnboardingStepAutosave,
 } from '../autosave/ProviderOnboardingAutosaveProvider';
 import { SERVICE_AREA_COPY, type Lang } from '../copy/service-area-copy';
-import {
-  ProviderButton,
-  ProviderErrorState,
-  ProviderSkeleton,
-  ProviderTextInput,
-} from '../../provider-ui';
+import { ProviderButton, ProviderErrorState, ProviderSkeleton } from '../../provider-ui';
 import { marketPrompt, useSupportedMarkets } from '../../../hooks/provider/useSupportedMarkets';
+import { findWorkAreaCity, useWorkAreaCities } from '../../../hooks/provider/useWorkAreaCities';
+import { WorkAreaCityField } from '../../provider-work-area/WorkAreaCityField';
 import { MarketPicker } from './MarketPicker';
 import { reverseGeocodeViaNominatim } from '../../../../lib/reverse-geocode';
 import type { ServiceAreaPoint } from './ServiceAreaMap';
@@ -63,6 +60,16 @@ export function ServiceAreaTaskScreen({ view, lang, editable }: ServiceAreaTaskS
   const expansion = data.serviceAreaExpansion;
 
   const [city, setCity] = useState(data.serviceAreaCity ?? '');
+  const [cityId, setCityId] = useState(data.serviceAreaCityId ?? null);
+  const [chosenCountry, setChosenCountry] = useState(data.serviceAreaCountryCode);
+  const countryPending = chosenCountry !== data.serviceAreaCountryCode;
+  const cityQuery = useWorkAreaCities(chosenCountry);
+  const cities = Array.isArray(cityQuery.data?.cities) ? cityQuery.data.cities : [];
+  const selectedCity = findWorkAreaCity(cities, cityId, city);
+  const citiesUnavailable =
+    cityQuery.isError ||
+    (cityQuery.isSuccess &&
+      (!cityQuery.data.catalogAvailable || !Array.isArray(cityQuery.data.cities)));
   const [point, setPoint] = useState<ServiceAreaPoint | null>(() =>
     data.serviceAreaLat != null && data.serviceAreaLng != null
       ? { lat: data.serviceAreaLat, lng: data.serviceAreaLng }
@@ -81,16 +88,24 @@ export function ServiceAreaTaskScreen({ view, lang, editable }: ServiceAreaTaskS
     ? marketsQuery.data.markets.find((m) => m.countryCode === data.serviceAreaCountryCode)
     : undefined;
   const marketBounds = selectedMarket?.bounds ?? null;
+  useEffect(() => setChosenCountry(data.serviceAreaCountryCode), [data.serviceAreaCountryCode]);
 
   useEffect(() => {
     if (autosave.isDirty) return;
     setCity(data.serviceAreaCity ?? '');
+    setCityId(data.serviceAreaCityId ?? null);
     setPoint(
       data.serviceAreaLat != null && data.serviceAreaLng != null
         ? { lat: data.serviceAreaLat, lng: data.serviceAreaLng }
         : null,
     );
-  }, [data.serviceAreaCity, data.serviceAreaLat, data.serviceAreaLng, autosave.isDirty]);
+  }, [
+    data.serviceAreaCity,
+    data.serviceAreaCityId,
+    data.serviceAreaLat,
+    data.serviceAreaLng,
+    autosave.isDirty,
+  ]);
   useEffect(
     () => () => {
       request.current += 1;
@@ -128,7 +143,7 @@ export function ServiceAreaTaskScreen({ view, lang, editable }: ServiceAreaTaskS
       next.lng > marketBounds.east);
 
   const selectPoint = (next: ServiceAreaPoint): boolean => {
-    if (!editable) return false;
+    if (!editable || countryPending) return false;
     cancelLookup();
     if (outsideMarket(next)) {
       setLocationMessage(copy.pointOutsideMarket);
@@ -174,9 +189,20 @@ export function ServiceAreaTaskScreen({ view, lang, editable }: ServiceAreaTaskS
           controller.signal,
         ).finally(() => window.clearTimeout(timeout));
         if (id !== request.current) return;
-        if (result.status === 'ok' && result.city.trim()) {
-          setCity(result.city);
-          autosave.save({ serviceAreaCity: result.city.trim() });
+        const matchedCity =
+          result.status === 'ok' ? findWorkAreaCity(cities, null, result.city) : undefined;
+        if (matchedCity) {
+          setCity(matchedCity.nameEn);
+          setCityId(matchedCity.id);
+          // An already-running drain may have saved the point before this
+          // lookup finished. Changing city clears its old point on the server,
+          // so keep the resolved city and this GPS fix in the same write.
+          autosave.save({
+            serviceAreaCity: matchedCity.nameEn,
+            serviceAreaCityId: matchedCity.id,
+            serviceAreaLat: next.lat,
+            serviceAreaLng: next.lng,
+          });
           setLocationMessage(copy.locationSelected);
         } else setLocationMessage(copy.cityLookupFailed);
       })
@@ -191,17 +217,21 @@ export function ServiceAreaTaskScreen({ view, lang, editable }: ServiceAreaTaskS
   };
   locateRef.current = locate;
 
-  // Auto-fill the work-area pin only if the browser reports that permission
+  // Auto-fill an empty work area only if the browser reports that permission
   // has ALREADY been granted. Never trigger an unexpected native permission
   // prompt on page load; a new user can still tap the location button, or use
-  // the map and city manually. A list of markets is not a selected market:
+  // the map and city manually. Never replace an entered or saved city.
+  // A list of markets is not a selected market:
   // wait for its persisted code and bounds, so an outside device point can
   // never be queued into the same PATCH as the provider's country choice.
   useEffect(() => {
     if (
       !editable ||
       point ||
+      city.trim() !== '' ||
       !marketBounds ||
+      !cityQuery.isSuccess ||
+      !cityQuery.data.catalogAvailable ||
       marketsQuery.isError ||
       checkedGrantedLocation.current
     )
@@ -226,7 +256,15 @@ export function ServiceAreaTaskScreen({ view, lang, editable }: ServiceAreaTaskS
     return () => {
       cancelled = true;
     };
-  }, [editable, point, marketBounds, marketsQuery.isError]);
+  }, [
+    editable,
+    point,
+    city,
+    marketBounds,
+    marketsQuery.isError,
+    cityQuery.isSuccess,
+    cityQuery.data,
+  ]);
 
   /**
    * The radius in force, and where it comes from now.
@@ -274,17 +312,8 @@ export function ServiceAreaTaskScreen({ view, lang, editable }: ServiceAreaTaskS
    * ceiling. When the server withholds any of them the sentence simply gets
    * shorter — it never guesses, and with `show: false` there is no card at all.
    */
-  // Sprint 09B.29 Phase 5B — G-01, the market a provider works in.
-  //
-  // `serviceAreaCountry` is REQUIRED for submission and the approved screen has
-  // nowhere to enter it, so a provider whose market was never recorded could
-  // complete every task and still be refused with no screen able to fix it.
-  //
-  // The question is asked only when the SERVER's answer makes it necessary —
-  // no market recorded, the operator has withdrawn from theirs, or the country
-  // does not pin a timezone. In the settled case this renders nothing and the
-  // approved screen is untouched, which is why the canonical cell for state 6
-  // is unchanged.
+  // A saved country remains visible so the provider can review both parts of
+  // their work area. The registry still decides timezone and withdrawn states.
   const prompt = marketsQuery.isError
     ? ({ kind: 'UNAVAILABLE' } as const)
     : marketPrompt(marketsQuery.data, view);
@@ -302,6 +331,21 @@ export function ServiceAreaTaskScreen({ view, lang, editable }: ServiceAreaTaskS
     cancelLookup();
     if (prompt?.kind === 'CONFIRM_TIMEZONE') {
       timezoneAutosave.save({ timezone: value });
+      return;
+    }
+    setChosenCountry(value);
+    if (data.serviceAreaCountryCode && value !== data.serviceAreaCountryCode) {
+      checkedGrantedLocation.current = true;
+      setCity('');
+      setCityId(null);
+      setPoint(null);
+      autosave.save({
+        serviceAreaCountryCode: value,
+        serviceAreaCity: null,
+        serviceAreaCityId: null,
+        serviceAreaLat: null,
+        serviceAreaLng: null,
+      });
       return;
     }
     autosave.save({ serviceAreaCountryCode: value });
@@ -325,11 +369,11 @@ export function ServiceAreaTaskScreen({ view, lang, editable }: ServiceAreaTaskS
 
   return (
     <div className="flex flex-col gap-[18px]" data-testid="work-area-task">
-      {/* ── The market, when there is a question about it ───────────────────
+      {/* ── Country of work ────────────────────────────────────────────────
           ABOVE the city field, because a city means something different in a
           different country and answering the second question first would be
           asking somebody to describe a place before saying where it is. */}
-      {prompt && prompt.kind !== 'SETTLED' ? (
+      {prompt ? (
         <MarketPicker
           prompt={prompt}
           lang={lang}
@@ -346,21 +390,31 @@ export function ServiceAreaTaskScreen({ view, lang, editable }: ServiceAreaTaskS
           the place the question is actually asked. That is where it does its
           work: a provider decides how honestly to answer while reading the
           field, not while reading a panel above it. */}
-      <ProviderTextInput
-        label={copy.areaLabel}
+      <WorkAreaCityField
+        lang={lang}
+        label={copy.cityLabel}
         hint={copy.areaHint}
-        data-testid="service-area-city"
-        data-review-field="serviceAreaCity"
-        value={city}
-        disabled={!editable}
-        autoComplete="address-level2"
-        onChange={(event) => {
+        testId="service-area-city"
+        countryCode={chosenCountry}
+        cities={cities}
+        selectedId={selectedCity?.id ?? null}
+        savedName={city}
+        loading={cityQuery.isFetching}
+        unavailable={citiesUnavailable}
+        disabled={!editable || countryPending}
+        onRetry={() => void cityQuery.refetch()}
+        onChange={(next) => {
           cancelLookup();
-          setCity(event.target.value);
-          autosave.save({ serviceAreaCity: event.target.value.trim() || null });
-        }}
-        onBlur={() => {
-          autosave.save({ serviceAreaCity: city.trim() || null });
+          checkedGrantedLocation.current = true;
+          setCity(next?.nameEn ?? '');
+          setCityId(next?.id ?? null);
+          setPoint(null);
+          autosave.save({
+            serviceAreaCity: next?.nameEn ?? null,
+            serviceAreaCityId: next?.id ?? null,
+            serviceAreaLat: null,
+            serviceAreaLng: null,
+          });
         }}
       />
 
@@ -369,7 +423,14 @@ export function ServiceAreaTaskScreen({ view, lang, editable }: ServiceAreaTaskS
           tone="secondary"
           shape="onboarding"
           data-testid="service-area-locate"
-          disabled={!editable || locating}
+          disabled={
+            !editable ||
+            countryPending ||
+            locating ||
+            cityQuery.isFetching ||
+            citiesUnavailable ||
+            !selectedMarket
+          }
           onClick={locate}
         >
           <LocateFixed size={18} aria-hidden="true" />
@@ -392,7 +453,7 @@ export function ServiceAreaTaskScreen({ view, lang, editable }: ServiceAreaTaskS
             point={point}
             radiusKm={radiusKm}
             lang={lang}
-            editable={editable}
+            editable={editable && !countryPending}
             bounds={marketBounds}
             onSelect={selectPoint}
           />

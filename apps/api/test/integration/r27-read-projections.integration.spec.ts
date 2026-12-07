@@ -442,11 +442,14 @@ async function harness() {
       expect(actual).toEqual({
         id: previous!.id,
         userId: previous!.userId,
+        serviceAreaCountry: previous!.serviceAreaCountry,
+        serviceAreaCountryCode: previous!.serviceAreaCountryCode,
         serviceAreaLat: previous!.serviceAreaLat,
         serviceAreaLng: previous!.serviceAreaLng,
         serviceAreaRadiusKm: previous!.serviceAreaRadiusKm,
         serviceAreaCity: previous!.serviceAreaCity,
         serviceAreaCityKey: previous!.serviceAreaCityKey,
+        serviceAreaCityId: previous!.serviceAreaCityId,
         serviceCategories: previous!.serviceCategories
           .map(({ serviceCategoryId }) => ({ serviceCategoryId }))
           .sort((a, b) => a.serviceCategoryId.localeCompare(b.serviceCategoryId)),

@@ -39,9 +39,14 @@ export function useAvailableRequests(filters: ProviderAvailableRequestsQuery = {
  * cancellation prevents a late page entering another filter/session. */
 export function useAvailableRequestPages(
   filters: Omit<ProviderAvailableRequestsQuery, 'cursor'> = {},
+  options: { workAreaKey?: string; enabled?: boolean } = {},
 ) {
+  const pagesKey = providerQueryKeys.availableRequests.pages(filters);
   const query = useInfiniteQuery({
-    queryKey: providerQueryKeys.availableRequests.pages(filters),
+    // An approved area change starts with a fresh server scan. Pages/cursors
+    // from the previous area must not be presented under the new city label.
+    queryKey: options.workAreaKey ? [...pagesKey, options.workAreaKey] : pagesKey,
+    enabled: options.enabled ?? true,
     initialPageParam: undefined as string | undefined,
     queryFn: ({ pageParam, signal }) =>
       listAvailableRequests({ ...filters, cursor: pageParam }, signal),

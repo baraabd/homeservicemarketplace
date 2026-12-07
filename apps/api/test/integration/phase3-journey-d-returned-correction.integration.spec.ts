@@ -173,8 +173,10 @@ d('Phase 3 Journey D — a returned application is correctable (real Postgres)',
     await step('PROVIDER_TYPE', { providerType: 'INDIVIDUAL' });
     await step('IDENTITY', { displayName: 'Dana Khoury', phoneNumber: '+963900000321' });
     await step('LOCATION', {
-      serviceAreaCity: 'JourneyDCity',
-      serviceAreaCountry: 'SY',
+      serviceAreaCity: 'Aleppo',
+      serviceAreaCityId: 'geonames-170063',
+      serviceAreaCountryCode: 'SY',
+      serviceAreaCountry: 'Syria',
       serviceAreaRadiusKm: 15,
     });
     await step('SPECIALTIES', { specialtyLeafIds: [LEAF], primarySpecialtyId: LEAF });

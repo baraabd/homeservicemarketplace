@@ -3,7 +3,10 @@ import { Client } from 'pg';
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 
 import { seedLanguage } from './fixtures';
+import { WORK_AREA_CITIES } from './work-area-city-fixtures';
 import { LEGAL_ACCEPTANCE } from './legal-acceptance';
+import { completeIntakeQuestions } from './request-intake-helpers';
+import { serveVendoredAssets } from './prototype-assets';
 import {
   api,
   newJar,
@@ -72,7 +75,7 @@ async function withDb<T>(fn: (client: Client) => Promise<T>): Promise<T> {
 async function makeWorkingProvider(
   account: Account,
   categoryId: string,
-  city: string,
+  city: 'Aleppo' | 'Damascus',
   cityKey: string,
 ): Promise<void> {
   await withDb(async (db) => {
@@ -84,9 +87,12 @@ async function makeWorkingProvider(
               "verificationState" = 'VERIFIED',
               verified = TRUE,
               "serviceAreaCity" = $2,
-              "serviceAreaCityKey" = $3
+              "serviceAreaCityKey" = $3,
+              "serviceAreaCityId" = $4,
+              "serviceAreaCountry" = 'Syria',
+              "serviceAreaCountryCode" = 'SY'
         WHERE id = $1`,
-      [account.profileId, city, cityKey],
+      [account.profileId, city, cityKey, WORK_AREA_CITIES[city].id],
     );
     await db.query('DELETE FROM "ProviderProfileServiceCategory" WHERE "providerProfileId" = $1', [
       account.profileId,
@@ -168,9 +174,19 @@ test.describe('R07 request-to-provider lifecycle — real browsers, API and Post
 
     await applySession(context, seeker.jar);
     await seedLanguage(page, 'en');
+    const seekerAssets = await serveVendoredAssets(page);
     await page.goto(`${BASE_URL}/home`);
-    await page.getByTestId('service-categories-grid').getByRole('button').first().click();
-    await page.getByRole('button', { name: /next step/i }).click();
+    await page
+      .getByTestId('service-categories-grid')
+      .getByRole('button', { name: 'Plumbing', exact: true })
+      .click();
+    expect(seekerAssets.missing).toEqual([]);
+    await page.getByLabel('What would you like done?', { exact: true }).selectOption('inspect');
+    await page
+      .getByLabel('What have you noticed, or what would you like installed?', { exact: true })
+      .fill('Please inspect the dripping kitchen tap before quoting repairs.');
+    const reviewed = await completeIntakeQuestions(page);
+    expect(reviewed).toMatchObject({ status: 'REVIEWED', reviewedRevision: reviewed.revision });
     const confirm = page.getByRole('button', { name: /confirm job/i });
     await expect(confirm).toBeVisible();
 
@@ -182,13 +198,22 @@ test.describe('R07 request-to-provider lifecycle — real browsers, API and Post
     expect(createdHttp.status(), await createdHttp.text()).toBe(201);
 
     const sent = createdHttp.request().postDataJSON() as Record<string, unknown>;
+    expect(sent).toMatchObject({
+      intakeId: reviewed.id,
+      intakeRevision: reviewed.revision,
+      intakeLocale: 'en',
+    });
     expect(sent.idempotencyKey).toEqual(expect.any(String));
     expect((sent.idempotencyKey as string).length).toBeGreaterThanOrEqual(16);
 
     const created = (await createdHttp.json()) as { id: string };
     const requestRow = await withDb(async (db) => {
-      const result = await db.query<{ categoryId: string; cityKey: string | null }>(
-        `SELECT "categoryId", "locationCityKey" AS "cityKey"
+      const result = await db.query<{
+        categoryId: string;
+        cityKey: string | null;
+        description: string | null;
+      }>(
+        `SELECT "categoryId", "locationCityKey" AS "cityKey", description
            FROM "ServiceRequest"
           WHERE id = $1`,
         [created.id],
@@ -196,7 +221,9 @@ test.describe('R07 request-to-provider lifecycle — real browsers, API and Post
       return result.rows[0];
     });
     expect(requestRow?.categoryId).toBeTruthy();
+    expect(requestRow.categoryId).toBe(reviewed.categoryId);
     expect(requestRow?.cityKey).toBe('aleppo');
+    expect(requestRow.description).toBe(reviewed.review.summary.en);
 
     const eligible = await registerProvider();
     const ineligible = await registerProvider();
@@ -209,10 +236,12 @@ test.describe('R07 request-to-provider lifecycle — real browsers, API and Post
     try {
       await applySession(ineligibleContext, ineligible.jar);
       const ineligiblePage = await ineligibleContext.newPage();
+      const ineligibleAssets = await serveVendoredAssets(ineligiblePage);
       await seedLanguage(ineligiblePage, 'en');
       const hidden = await feedLoadedByApp(ineligiblePage, () =>
         ineligiblePage.goto(`${BASE_URL}/provider/jobs`),
       );
+      expect(ineligibleAssets.missing).toEqual([]);
       expect(hidden.items.some((item) => item.id === created.id)).toBe(false);
       await ineligiblePage.getByTestId('pull-up-control').click({ force: true });
       await expect(ineligiblePage.getByTestId(`job-card-${created.id}`)).toHaveCount(0);
@@ -227,11 +256,13 @@ test.describe('R07 request-to-provider lifecycle — real browsers, API and Post
     try {
       await applySession(providerContext, eligible.jar);
       const providerPage = await providerContext.newPage();
+      const providerAssets = await serveVendoredAssets(providerPage);
       await seedLanguage(providerPage, 'en');
 
       const firstFeed = await feedLoadedByApp(providerPage, () =>
         providerPage.goto(`${BASE_URL}/provider/jobs`),
       );
+      expect(providerAssets.missing).toEqual([]);
       expect(firstFeed.items.some((item) => item.id === created.id)).toBe(true);
 
       const reloadedFeed = await feedLoadedByApp(providerPage, () => providerPage.reload());
@@ -402,7 +433,7 @@ test.describe('R07 request-to-provider lifecycle — real browsers, API and Post
         body: {
           requestId,
           amountDecimal,
-          currency: 'SAR',
+          currency: 'SYP',
           pricingType: 'FIXED',
           note: 'K04 offer',
         },
@@ -495,10 +526,10 @@ test.describe('R07 request-to-provider lifecycle — real browsers, API and Post
     }>(first.jar, `/v1/provider/bookings/${bookingId}`);
     expect(seekerView.status).toBe(200);
     expect(providerView.status).toBe(200);
-    expect(seekerView.body).toMatchObject({ priceAmount: 12500, currency: 'SAR', amountScale: 2 });
+    expect(seekerView.body).toMatchObject({ priceAmount: 12500, currency: 'SYP', amountScale: 2 });
     expect(providerView.body).toMatchObject({
       priceAmount: 12500,
-      currency: 'SAR',
+      currency: 'SYP',
       amountScale: 2,
     });
     for (const key of ['status', 'priceAmount', 'currency', 'scheduledAt'] as const) {

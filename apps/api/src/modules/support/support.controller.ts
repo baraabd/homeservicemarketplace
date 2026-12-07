@@ -13,6 +13,7 @@ import { Throttle } from '@nestjs/throttler';
 import { Type } from 'class-transformer';
 import {
   IsIn,
+  IsBoolean,
   IsInt,
   IsOptional,
   IsString,
@@ -24,7 +25,11 @@ import {
 } from 'class-validator';
 import type {
   CreateSupportTicketRequest,
+  CloseSupportTicketRequest,
+  RateSupportTicketRequest,
   SendSupportMessageRequest,
+  SetSupportAvailabilityRequest,
+  SupportTicketActionRequest,
   SupportTicketExperience,
 } from '@homeservicemarketplace/contracts';
 import { SupportTicketStatus } from '@homeservicemarketplace/database';
@@ -92,8 +97,49 @@ class ListSupportDto {
 
 class ListAdminSupportDto extends ListSupportDto {
   @IsOptional()
-  @IsIn(['OPEN', 'CLOSED'])
+  @IsIn(['OPEN', 'IN_PROGRESS', 'PENDING', 'CLOSED'])
   status?: SupportTicketStatus;
+}
+
+class SupportTicketActionDto implements SupportTicketActionRequest {
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  expectedRevision?: number;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000)
+  reason?: string;
+}
+
+class CloseSupportTicketDto extends SupportTicketActionDto implements CloseSupportTicketRequest {
+  @IsOptional()
+  @IsString()
+  @MaxLength(4000)
+  resolutionSummary?: string;
+}
+
+class RateSupportTicketDto implements RateSupportTicketRequest {
+  @IsString()
+  @MinLength(1)
+  @MaxLength(128)
+  resolutionId!: string;
+
+  @IsInt()
+  @Min(1)
+  @Max(5)
+  score!: number;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  comment?: string;
+}
+
+class SetSupportAvailabilityDto implements SetSupportAvailabilityRequest {
+  @IsBoolean()
+  available!: boolean;
 }
 
 @UseGuards(JwtAuthGuard)
@@ -128,6 +174,18 @@ export class SupportController {
   ) {
     return this.support.sendMine(user.id, ticketId, body);
   }
+
+  @Post(':ticketId/rating')
+  @UseGuards(CsrfGuard)
+  @HttpCode(HttpStatus.OK)
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  rate(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('ticketId') ticketId: string,
+    @Body() body: RateSupportTicketDto,
+  ) {
+    return this.support.rateMine(user.id, ticketId, body);
+  }
 }
 
 @UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
@@ -142,6 +200,20 @@ export class AdminSupportController {
     return this.support.listAdmin(user.id, query.status, query.limit, query.cursor);
   }
 
+  @Get('summary')
+  summary(@CurrentUser() user: AuthenticatedUser) {
+    return this.support.summaryAdmin(user.id);
+  }
+
+  @Post('availability')
+  @UseGuards(CsrfGuard)
+  @Permissions('support:read', 'support:respond')
+  @HttpCode(HttpStatus.OK)
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  availability(@CurrentUser() user: AuthenticatedUser, @Body() body: SetSupportAvailabilityDto) {
+    return this.support.setAvailability(user.id, body.available);
+  }
+
   @Get(':ticketId')
   detail(@CurrentUser() user: AuthenticatedUser, @Param('ticketId') ticketId: string) {
     return this.support.detailAdmin(user.id, ticketId);
@@ -149,7 +221,7 @@ export class AdminSupportController {
 
   @Post(':ticketId/messages')
   @UseGuards(CsrfGuard)
-  @Permissions('support:respond')
+  @Permissions('support:read', 'support:respond')
   reply(
     @CurrentUser() user: AuthenticatedUser,
     @Param('ticketId') ticketId: string,
@@ -160,17 +232,73 @@ export class AdminSupportController {
 
   @Post(':ticketId/close')
   @UseGuards(CsrfGuard)
-  @Permissions('support:respond')
+  @Permissions('support:read', 'support:respond')
   @HttpCode(HttpStatus.OK)
-  close(@CurrentUser() user: AuthenticatedUser, @Param('ticketId') ticketId: string) {
-    return this.support.closeAdmin(user.id, ticketId);
+  close(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('ticketId') ticketId: string,
+    @Body() body: CloseSupportTicketDto,
+  ) {
+    return this.support.closeAdmin(user.id, ticketId, body);
   }
 
   @Post(':ticketId/reopen')
   @UseGuards(CsrfGuard)
-  @Permissions('support:respond')
+  @Permissions('support:read', 'support:respond')
   @HttpCode(HttpStatus.OK)
-  reopen(@CurrentUser() user: AuthenticatedUser, @Param('ticketId') ticketId: string) {
-    return this.support.reopenAdmin(user.id, ticketId);
+  reopen(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('ticketId') ticketId: string,
+    @Body() body: SupportTicketActionDto,
+  ) {
+    return this.support.reopenAdmin(user.id, ticketId, body);
+  }
+
+  @Post(':ticketId/claim')
+  @UseGuards(CsrfGuard)
+  @Permissions('support:read', 'support:respond')
+  @HttpCode(HttpStatus.OK)
+  claim(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('ticketId') ticketId: string,
+    @Body() body: SupportTicketActionDto,
+  ) {
+    return this.support.claimAdmin(user.id, ticketId, body);
+  }
+
+  @Post(':ticketId/release')
+  @UseGuards(CsrfGuard)
+  @Permissions('support:read', 'support:respond')
+  @HttpCode(HttpStatus.OK)
+  release(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('ticketId') ticketId: string,
+    @Body() body: SupportTicketActionDto,
+  ) {
+    return this.support.releaseAdmin(user.id, ticketId, body);
+  }
+
+  @Post(':ticketId/pending')
+  @UseGuards(CsrfGuard)
+  @Permissions('support:read', 'support:respond')
+  @HttpCode(HttpStatus.OK)
+  pending(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('ticketId') ticketId: string,
+    @Body() body: SupportTicketActionDto,
+  ) {
+    return this.support.pendingAdmin(user.id, ticketId, body);
+  }
+
+  @Post(':ticketId/resume')
+  @UseGuards(CsrfGuard)
+  @Permissions('support:read', 'support:respond')
+  @HttpCode(HttpStatus.OK)
+  resume(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('ticketId') ticketId: string,
+    @Body() body: SupportTicketActionDto,
+  ) {
+    return this.support.resumeAdmin(user.id, ticketId, body);
   }
 }

@@ -5,6 +5,7 @@ import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { seedLanguage } from './fixtures';
 import { api, loginViaUi, newJar, otpFor, REAL_API, type Account, type Jar } from './real-api';
 import { LEGAL_ACCEPTANCE } from './legal-acceptance';
+import { completeIntakeQuestions } from './request-intake-helpers';
 
 // R06 — request media authority, through the real browser, API, storage and
 // Postgres. Nothing here is stubbed: the wizard uploads real bytes to the real
@@ -207,7 +208,11 @@ test.describe('R06 request media authority — real browser, API, storage and Po
       mimeType: 'image/png',
       buffer: PNG,
     });
-    await page.getByRole('button', { name: /next step/i }).click();
+    await page.getByLabel('What would you like done?', { exact: true }).selectOption('inspect');
+    await page
+      .getByLabel('What have you noticed, or what would you like installed?', { exact: true })
+      .fill('Please inspect the fixture shown in the attached image.');
+    await completeIntakeQuestions(page);
     const confirm = page.getByRole('button', { name: /confirm job/i });
     await expect(confirm).toBeVisible();
     // The saved default address is loaded from the server into the form.

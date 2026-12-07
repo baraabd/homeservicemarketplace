@@ -4,6 +4,7 @@ import { AuthenticationModule } from '../iam/authentication/authentication.modul
 import { RequestsController } from './requests.controller';
 import { RequestsService } from './requests.service';
 import { RequestMediaModule } from '../media/request-media.module';
+import { RequestIntakeModule } from '../request-intake/request-intake.module';
 
 // Service-request module (Sprint 1, slice 3). The repositories are
 // provided globally by PersistenceModule and TransactionRunner by
@@ -16,7 +17,7 @@ import { RequestMediaModule } from '../media/request-media.module';
 // side lives in ./outbox (RequestOutboxModule), wired to the worker by
 // AppModule. OutboxRepository comes from the @Global OutboxModule.
 @Module({
-  imports: [AuthenticationModule, RequestMediaModule],
+  imports: [AuthenticationModule, RequestMediaModule, RequestIntakeModule],
   controllers: [RequestsController],
   providers: [RequestsService],
   exports: [RequestsService],

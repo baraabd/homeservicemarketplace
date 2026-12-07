@@ -54,7 +54,7 @@ jobs:
       - name: Recover a clean checkout using actual locked dependencies
         run: pnpm dev:repair
       - name: Verify live auth diagnostics with the actual installed Vite environment loader
-        run: node --test --test-reporter=spec scripts/dev/auth-connection-doctor.test.cjs
+        run: node --test --test-reporter=spec scripts/dev/auth-connection-doctor.test.cjs scripts/dev/api-runtime-doctor.test.cjs
       - name: Verify Redis diagnostics against real loopback connections
         run: node --test --test-reporter=spec scripts/dev/redis-doctor.test.cjs
       - name: Verify PostgreSQL diagnostics and bounded Prisma cleanup

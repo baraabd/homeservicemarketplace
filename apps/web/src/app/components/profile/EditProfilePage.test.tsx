@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter } from 'react-router';
 import MockAdapter from 'axios-mock-adapter';
 import type { QueryClient } from '@tanstack/react-query';
 import { api } from '../../../lib/api';
@@ -17,9 +18,11 @@ import { EditProfilePage } from './EditProfilePage';
 function renderEdit(appContext: 'seeker' | 'provider' = 'seeker') {
   return render(
     <AuthProvider client={qc}>
-      <LanguageProvider>
-        <EditProfilePage onBack={() => {}} appContext={appContext} />
-      </LanguageProvider>
+      <MemoryRouter>
+        <LanguageProvider>
+          <EditProfilePage onBack={() => {}} appContext={appContext} />
+        </LanguageProvider>
+      </MemoryRouter>
     </AuthProvider>,
   );
 }
@@ -529,7 +532,7 @@ describe('EditProfilePage — form state belongs to the person until a save is a
   });
 });
 
-describe('EditProfilePage — provider skills + serviceAreaCity', () => {
+describe('EditProfilePage — provider skills and approved work area', () => {
   const PROVIDER_ME = {
     id: 'u-prov-1',
     email: 'omar@example.com',
@@ -558,6 +561,7 @@ describe('EditProfilePage — provider skills + serviceAreaCity', () => {
       status: 'ACTIVE' as const,
       serviceAreaCity: 'Riyadh',
       serviceAreaCountry: 'Saudi Arabia',
+      serviceAreaCountryCode: 'SA',
       serviceAreaLat: null,
       serviceAreaLng: null,
       serviceAreaRadiusKm: null,
@@ -714,12 +718,9 @@ describe('EditProfilePage — provider skills + serviceAreaCity', () => {
 
     // ...and NOT in the profile PATCH, which carries only what the provider
     // already holds. Sending it there would be a 403 from the API.
-    expect(providerBody).toMatchObject({
-      serviceAreaCity: 'Riyadh',
-      categoryIds: ['cat-plumbing'],
-    });
+    expect(providerBody).toEqual({ categoryIds: ['cat-plumbing'] });
     expect((providerBody as { categoryIds: string[] }).categoryIds).not.toContain('cat-electrical');
-    expect(seekerBody).toMatchObject({ city: 'Riyadh' });
+    expect(seekerBody).not.toHaveProperty('city');
   });
 
   it('un-ticking a held skill removes it through the profile PATCH', async () => {
@@ -810,47 +811,77 @@ describe('EditProfilePage — provider skills + serviceAreaCity', () => {
 
   // ── I: the provider half of the form follows the same ownership rule ─────
 
-  it('a late provider refetch does not swap the city or the pin under a typed city', async () => {
-    mock.onGet('/v1/auth/me').reply(200, PROVIDER_ME);
-    mock.onGet('/v1/me/profile').reply(200, {
-      profile: { ...MOCK_PROFILE, displayName: 'Omar Al-Khalid', city: 'Riyadh' },
+  it('does not present a contradictory legacy work area as approved', async () => {
+    mockProviderRoute();
+    mock.onGet('/v1/me/provider/profile').reply(200, {
+      profile: {
+        ...PROVIDER_PROFILE_ROW.profile,
+        serviceAreaCity: 'Aleppo',
+        serviceAreaCountryCode: 'SA',
+        serviceAreaValidation: 'REVIEW_REQUIRED',
+      },
     });
+    renderEdit('provider');
+    expect(
+      await screen.findByRole('heading', { name: 'Saved work area needs review' }),
+    ).toBeInTheDocument();
+    expect(screen.getByTestId('edit-profile-work-area-review')).toHaveTextContent(
+      'could not be verified together',
+    );
+    expect(screen.queryByTestId('edit-profile-approved-work-area')).toBeNull();
+    expect(screen.queryByText('Aleppo, Saudi Arabia')).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Approved work area' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'Request a work area change' })).toHaveAttribute(
+      'href',
+      '/provider/profile/work-area',
+    );
+    expect(mock.history.patch).toHaveLength(0);
+  });
+
+  it('shows the approved area read-only and follows a reviewed change without sending location in a profile save', async () => {
+    mockProviderRoute();
     let providerRow = PROVIDER_PROFILE_ROW.profile;
     mock.onGet('/v1/me/provider/profile').reply(() => [200, { profile: providerRow }]);
-    mock.onGet('/v1/services').reply(200, { items: SERVICES });
-    mock.onPatch('/v1/me/profile').reply(200, { profile: MOCK_PROFILE });
+    let seekerBody: Record<string, unknown> | null = null;
+    mock.onPatch('/v1/me/profile').reply((cfg) => {
+      seekerBody = JSON.parse(cfg.data as string) as Record<string, unknown>;
+      return [200, { profile: MOCK_PROFILE }];
+    });
     let providerBody: Record<string, unknown> | null = null;
     mock.onPatch('/v1/me/provider/profile').reply((cfg) => {
       providerBody = JSON.parse(cfg.data as string) as Record<string, unknown>;
-      return [200, PROVIDER_PROFILE_ROW];
+      return [200, { profile: providerRow }];
     });
 
     renderEdit('provider');
-    await waitFor(() => expect(screen.getByDisplayValue('Riyadh')).toBeInTheDocument());
-    fireEvent.change(screen.getByDisplayValue('Riyadh'), { target: { value: 'Jeddah' } });
+    const area = await screen.findByTestId('edit-profile-approved-work-area');
+    expect(area).toHaveTextContent('Riyadh, Saudi Arabia');
+    expect(screen.queryByRole('textbox', { name: /^City$|^المدينة$/ })).toBeNull();
+    expect(screen.queryByTestId('detect-my-location-btn')).toBeNull();
+    expect(screen.getByRole('link', { name: 'Request a work area change' })).toHaveAttribute(
+      'href',
+      '/provider/profile/work-area',
+    );
+    expect(
+      screen.getByText(/Changing your work country or city needs administrator approval/),
+    ).toBeInTheDocument();
 
-    // The provider profile answers again: the stored city, and a stored pin.
+    // A reviewed response uses the canonical country code even when a legacy
+    // country display field has not been normalized by an older server.
     providerRow = {
       ...providerRow,
-      serviceAreaLat: 24.7 as unknown as null,
-      serviceAreaLng: 46.7 as unknown as null,
+      serviceAreaCity: 'Aleppo',
+      serviceAreaCountryCode: 'SY',
+      serviceAreaLat: 36.2 as unknown as null,
+      serviceAreaLng: 37.1 as unknown as null,
       updatedAt: '2026-05-01T00:00:00.000Z',
     };
     await qc.invalidateQueries();
-    await waitFor(() =>
-      expect(
-        mock.history.get.filter((r) => r.url === '/v1/me/provider/profile').length,
-      ).toBeGreaterThan(1),
-    );
-    await new Promise((resolve) => setTimeout(resolve, 30));
-    expect(screen.getByDisplayValue('Jeddah')).toBeInTheDocument();
-
+    await waitFor(() => expect(area).toHaveTextContent('Aleppo, Syria'));
     fireEvent.click(screen.getByRole('button', { name: /save changes|حفظ التغييرات/i }));
     await waitFor(() => expect(providerBody).not.toBeNull());
-    expect(providerBody).toMatchObject({ serviceAreaCity: 'Jeddah' });
-    // The Riyadh pin did not ride along with the typed Jeddah.
-    expect(providerBody).not.toHaveProperty('serviceAreaLat');
-    expect(providerBody).not.toHaveProperty('serviceAreaLng');
+    expect(providerBody).toEqual({ categoryIds: ['cat-plumbing'] });
+    expect(seekerBody).not.toHaveProperty('city');
   });
 
   it('does not report the form saved when the provider half fails, and keeps the edits', async () => {
@@ -866,15 +897,16 @@ describe('EditProfilePage — provider skills + serviceAreaCity', () => {
     mock.onPatch('/v1/me/provider/profile').reply(500, { error: { code: 'INTERNAL_ERROR' } });
 
     renderEdit('provider');
-    await waitFor(() => expect(screen.getByDisplayValue('Riyadh')).toBeInTheDocument());
-    fireEvent.change(screen.getByDisplayValue('Riyadh'), { target: { value: 'Jeddah' } });
+    await screen.findByTestId('skill-pill-plumbing');
+    fireEvent.click(screen.getByTestId('skill-pill-plumbing'));
     fireEvent.click(screen.getByRole('button', { name: /save changes|حفظ التغييرات/i }));
 
     await waitFor(() => expect(screen.getByRole('alert')).toBeInTheDocument());
     // One request succeeded and one failed: that is not "saved".
     expect(screen.queryByText(/Saved successfully|تم الحفظ بنجاح/)).toBeNull();
-    // The provider city is the one that failed; the edit is still on screen.
-    expect(screen.getByDisplayValue('Jeddah')).toBeInTheDocument();
+    // A failed provider category save must stay visible and remain unsaved.
+    expect(screen.getByTestId('skill-pill-plumbing')).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByTestId('edit-profile-approved-work-area')).toHaveTextContent('Riyadh');
   });
 });
 

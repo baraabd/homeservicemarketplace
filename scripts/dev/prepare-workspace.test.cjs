@@ -430,7 +430,7 @@ test('runtime mismatch and occupied API port stop before any generated changes',
   );
 });
 
-test('normal dev hooks prepare before read-only preflight; doctor remains read-only', async () => {
+test('all native dev hooks prepare before read-only preflight; doctor remains read-only', async () => {
   const root = JSON.parse(await fs.readFile(path.join(__dirname, '../../package.json'), 'utf8'));
   const api = JSON.parse(
     await fs.readFile(path.join(__dirname, '../../apps/api/package.json'), 'utf8'),
@@ -441,7 +441,7 @@ test('normal dev hooks prepare before read-only preflight; doctor remains read-o
   );
   assert.equal(root.scripts['dev:prepare'], 'node scripts/dev/prepare-workspace.cjs');
   assert.equal(root.scripts['dev:doctor'], 'node scripts/dev/preflight.cjs --check-only');
-  for (const hook of ['predev', 'predev:fast']) {
+  for (const hook of ['predev', 'predev:fast', 'predev:clean']) {
     assert.equal(
       api.scripts[hook],
       'node ../../scripts/dev/prepare-workspace.cjs && node ../../scripts/dev/preflight.cjs --api',

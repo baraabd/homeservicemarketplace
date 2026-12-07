@@ -738,6 +738,73 @@ describe('the ledger refuses forged ROUTE evidence', () => {
 });
 
 describe('the ledger refuses forged PERSISTENCE evidence', () => {
+  const saved = {
+    serviceAreaCity: 'Aleppo',
+    serviceAreaCityId: 'geonames-170063',
+    radiusKm: 25,
+    availability: [{ dayOfWeek: 1 }, { dayOfWeek: 3 }],
+  };
+
+  function writeObservedMarker(overrides: Record<string, unknown> = {}) {
+    const dir = join(root, 'persistence');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(
+      join(dir, 'ServiceAreaTaskScreen.json'),
+      JSON.stringify({
+        before: { serviceAreaCity: null, serviceAreaCityId: null },
+        after: saved,
+        observedAfterReload: saved,
+        observedAfterFreshSignIn: saved,
+        databaseValues: saved,
+        acknowledgedVersion: 8,
+        databaseSystemId: 'pg-ephemeral-1',
+        ...overrides,
+      }),
+    );
+  }
+
+  it('accepts equal independently observed values whose object keys were recorded in another order', () => {
+    writeObservedMarker({
+      observedAfterReload: {
+        serviceAreaCityId: saved.serviceAreaCityId,
+        availability: saved.availability,
+        serviceAreaCity: saved.serviceAreaCity,
+        radiusKm: saved.radiusKm,
+      },
+      observedAfterFreshSignIn: {
+        radiusKm: saved.radiusKm,
+        serviceAreaCityId: saved.serviceAreaCityId,
+        serviceAreaCity: saved.serviceAreaCity,
+        availability: saved.availability,
+      },
+    });
+    expect(persistenceEvidence(root, 'ServiceAreaTaskScreen.tsx')).toMatchObject({
+      verified: true,
+      problems: [],
+    });
+  });
+
+  for (const observation of ['observedAfterReload', 'observedAfterFreshSignIn', 'databaseValues']) {
+    it.each([
+      ['changed city', { ...saved, serviceAreaCity: 'Damascus' }],
+      ['changed city identity', { ...saved, serviceAreaCityId: 'geonames-170654' }],
+      [
+        'missing field',
+        {
+          serviceAreaCity: saved.serviceAreaCity,
+          radiusKm: saved.radiusKm,
+          availability: saved.availability,
+        },
+      ],
+      ['extra field', { ...saved, countryCode: 'SY' }],
+      ['changed scalar type', { ...saved, radiusKm: '25' }],
+      ['changed array order', { ...saved, availability: [...saved.availability].reverse() }],
+    ])(`rejects ${observation} with %s`, (_reason, observed) => {
+      writeObservedMarker({ [observation]: observed });
+      expect(persistenceEvidence(root, 'ServiceAreaTaskScreen.tsx').verified).toBe(false);
+    });
+  }
+
   it('rejects a file of hand-written true booleans', () => {
     const dir = join(root, 'persistence');
     mkdirSync(dir, { recursive: true });

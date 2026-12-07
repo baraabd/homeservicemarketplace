@@ -18,11 +18,12 @@ import {
   useUpdateProviderAvailability,
   useUpgradeToProvider,
 } from '../../../hooks/provider/useProviderProfile';
-import { useNavigate } from 'react-router';
+import { useLocation, useNavigate } from 'react-router';
 import { useAuth } from '../../../../lib/auth-provider';
 import { clearIntendedApp } from '../../../../lib/intended-app';
 import { EditProfilePage } from '../../profile/EditProfilePage';
 import type { ProviderAvailability } from '@homeservicemarketplace/contracts';
+import { useMoneyAccess } from '../../../hooks/provider/useMoneyAccess';
 import {
   User,
   ChevronRight,
@@ -33,7 +34,14 @@ import {
   LogOut,
   CreditCard,
   Settings,
+  MapPin,
 } from 'lucide-react';
+
+const ProviderWorkAreaSettings = lazy(() =>
+  import('../../../features/provider-work-area/ProviderWorkAreaSettings').then((module) => ({
+    default: module.ProviderWorkAreaSettings,
+  })),
+);
 
 const SettingsPage = lazy(() =>
   import('../../profile/SettingsPage').then((module) => ({ default: module.SettingsPage })),
@@ -69,8 +77,10 @@ function formatMemberSince(iso: string, lang: 'en' | 'ar'): string {
 export function ProviderProfileScreen() {
   const { lang } = useLang();
   const navigate = useNavigate();
+  const location = useLocation();
   const auth = useAuth();
   const profileQuery = useProviderProfile();
+  const moneyAccess = useMoneyAccess();
   const upgradeMut = useUpgradeToProvider();
   const availabilityMut = useUpdateProviderAvailability();
 
@@ -115,6 +125,19 @@ export function ProviderProfileScreen() {
     }
   };
 
+  if (location.pathname.replace(/\/$/, '') === '/provider/profile/work-area') {
+    return (
+      <AsyncBoundary>
+        <ProviderWorkAreaSettings
+          lang={lang}
+          onBack={() => {
+            setView(null);
+            navigate('/provider/profile');
+          }}
+        />
+      </AsyncBoundary>
+    );
+  }
   if (view === 'editProfile') {
     return <EditProfilePage onBack={() => setView(null)} appContext="provider" />;
   }
@@ -151,6 +174,7 @@ export function ProviderProfileScreen() {
     editProfile: lang === 'ar' ? 'تعديل الملف' : 'Edit Profile',
     myPlan: lang === 'ar' ? 'خطتي واستخدامي' : 'My plan and usage',
     settings: lang === 'ar' ? 'الإعدادات' : 'Settings',
+    workArea: lang === 'ar' ? 'إعدادات منطقة العمل' : 'Work area settings',
     support: lang === 'ar' ? 'الدعم الفني' : 'Support',
     signOut: lang === 'ar' ? 'تسجيل الخروج' : 'Sign Out',
     level: lang === 'ar' ? 'محترف Pro' : 'Pro Professional',
@@ -438,11 +462,27 @@ export function ProviderProfileScreen() {
               onClick: () => setView('editProfile'),
               testId: 'provider-menu-edit-profile',
             },
+            ...(moneyAccess.canReadSelf
+              ? [
+                  {
+                    icon: <CreditCard size={16} />,
+                    label: L.myPlan,
+                    onClick: () => navigate('/provider/my-plan'),
+                    testId: 'provider-menu-my-plan',
+                  },
+                ]
+              : []),
             {
-              icon: <CreditCard size={16} />,
-              label: L.myPlan,
-              onClick: () => navigate('/provider/my-plan'),
-              testId: 'provider-menu-my-plan',
+              icon: <MapPin size={16} />,
+              label: L.workArea,
+              onClick: () => navigate('/provider/profile/work-area'),
+              testId: 'provider-menu-work-area',
+            },
+            {
+              icon: <CheckCircle2 size={16} />,
+              label: lang === 'ar' ? 'طلبات تصحيح بياناتي' : 'My profile correction requests',
+              onClick: () => navigate('/provider/profile-corrections'),
+              testId: 'provider-menu-profile-corrections',
             },
             {
               icon: <Settings size={16} />,
@@ -452,7 +492,7 @@ export function ProviderProfileScreen() {
             },
           ].map(({ icon, label, onClick, testId }, i) => (
             <button
-              key={i}
+              key={testId}
               type="button"
               onClick={onClick}
               data-testid={testId}

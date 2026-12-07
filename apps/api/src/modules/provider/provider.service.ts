@@ -22,7 +22,6 @@ import { ProviderProfileRepository } from '../../infrastructure/persistence/bids
 import { PlatformSettingRepository } from '../../infrastructure/persistence/settings/platform-setting.repository';
 import { TransactionRunner } from '../../infrastructure/prisma/transaction.runner';
 import { MarketRegistryService } from './onboarding/market/market-registry.service';
-import { marketContainsPoint } from './onboarding/market/supported-market';
 import {
   checkRadius,
   RADIUS_MAX_SETTING,
@@ -33,43 +32,14 @@ import {
   WORK_AREA_POINT_MESSAGE,
 } from './onboarding/service-area/work-area-point.policy';
 import { AppError } from '../../shared/errors/app-error';
+import { hasApprovedWorkArea, WORK_AREA_PROFILE_FIELDS } from './work-area/work-area-change.policy';
 import { AuditService } from '../iam/audit/audit.service';
 import { toProviderProfileSummary as toSummary } from './provider-profile.mapper';
+import { canonicalCountryName, explicitAddressCountry } from '../../shared/geo/market-pricing';
+import { resolveWorkAreaCity } from '../../shared/geo/work-area-city';
+import { assertProfileCorrectionWriteAllowed } from './profile-corrections/profile-correction.policy';
 
 const PROVIDER_ROLE_NAME = 'provider';
-
-// Sprint 7.x — city centroid fallback table.
-//
-// When the provider sets `serviceAreaCity` without explicit lat/lng,
-// the provider feed and the LiveJobs map default to a globally-relevant
-// fallback (Riyadh) regardless of where the provider actually works.
-// That ships a wrong-feeling default to providers in cities the
-// platform serves heavily (Aleppo today, Damascus shortly).
-//
-// Solution: a small hand-curated map keyed by lowercased-trimmed city
-// name. When the update payload touches the city and we don't already
-// have coords (neither in the patch NOR on the existing row), we fill
-// them from this table so every market's UX defaults to its own
-// centroid. Coordinates are city-level (no district precision); the
-// `available-requests` filter still matches on `cityKey` exactly, so
-// these fallbacks affect map centering only — not the matching key.
-//
-// Lower-bound principle: only cities the seed / known operators
-// already use. Adding a city here is fine; over-listing risks pretending
-// we serve markets we don't yet, and the lookup is O(n) by design so
-// a wrong entry stays cheap to remove.
-const CITY_CENTROIDS: Readonly<Record<string, [number, number]>> = {
-  riyadh: [24.7136, 46.6753],
-  jeddah: [21.4858, 39.1925],
-  aleppo: [36.2012, 37.1612],
-  damascus: [33.5138, 36.2765],
-  gothenburg: [57.7089, 11.9746],
-};
-
-function lookupCityCentroid(city: string): [number, number] | null {
-  const key = city.trim().toLowerCase();
-  return CITY_CENTROIDS[key] ?? null;
-}
 
 // Phase 4 — the status /upgrade stamps onto a freshly created
 // ProviderProfile.
@@ -201,6 +171,9 @@ export class ProviderService {
     input: UpdateProviderProfileRequest,
   ): Promise<UpdateProviderProfileResponse> {
     const result = await this.tx.run(async (tx) => {
+      // Share the profile lock with work-area approval. A stale draft edit
+      // must not overwrite an area that was accepted while it was waiting.
+      await this.providers.lockByUserId(userId, tx);
       const profile = await this.providers.findByUserIdWithCategories(userId, tx);
       if (!profile) {
         throw new AppError('NOT_FOUND', 'Provider profile not found.', 404);
@@ -219,6 +192,23 @@ export class ProviderService {
           'CONFLICT',
           'Your application is being reviewed and cannot be edited. Withdraw it first if you need to make changes.',
           409,
+        );
+      }
+
+      await assertProfileCorrectionWriteAllowed(tx, profile.id, input, profile);
+
+      const approvedArea = hasApprovedWorkArea(profile);
+      if (
+        approvedArea &&
+        WORK_AREA_PROFILE_FIELDS.some(
+          (field) => input[field] !== undefined && input[field] !== profile[field],
+        )
+      ) {
+        throw new AppError(
+          'CONFLICT',
+          'Changes to an approved work area require administrator review. Submit a work-area change request.',
+          409,
+          { reason: 'WORK_AREA_CHANGE_REQUIRES_APPROVAL' },
         );
       }
 
@@ -272,21 +262,52 @@ export class ProviderService {
         input.serviceAreaLng !== undefined ||
         input.serviceAreaRadiusKm !== undefined;
 
-      // Sprint 7.x — auto-fill `serviceAreaLat/Lng` from a hand-curated
-      // city centroid table when the patch touches `serviceAreaCity`
-      // without explicit coords AND the row doesn't already carry coords
-      // (so we never overwrite a more-precise lat/lng a previous patch
-      // attached). Keeps the LiveJobs map and any future map-centric UI
-      // defaulting to a centroid in the provider's actual market instead
-      // of the platform-wide Riyadh fallback baked into the frontend.
-      const incomingCity =
-        typeof input.serviceAreaCity === 'string' ? input.serviceAreaCity.trim() : null;
-      const omittedLatLng =
-        input.serviceAreaLat === undefined && input.serviceAreaLng === undefined;
-      const profileMissingLatLng =
-        profile.serviceAreaLat === null || profile.serviceAreaLng === null;
-      let resolvedLat: number | null | undefined = input.serviceAreaLat;
-      let resolvedLng: number | null | undefined = input.serviceAreaLng;
+      // The legacy editor can edit an unapproved draft, but it uses the same
+      // country-scoped catalog as onboarding. It never guesses a work pin.
+      let resolvedCity: string | null | undefined;
+      let resolvedCityId: string | null | undefined;
+      if (!approvedArea && input.serviceAreaCity !== undefined) {
+        if (!input.serviceAreaCity?.trim()) {
+          resolvedCity = null;
+          resolvedCityId = null;
+        } else {
+          if (!profile.serviceAreaCountryCode)
+            throw new AppError(
+              'VALIDATION_ERROR',
+              'Select your operating country in onboarding first.',
+              400,
+              { reason: 'COUNTRY_REQUIRED' },
+            );
+          const city = await resolveWorkAreaCity(tx, {
+            countryCode: profile.serviceAreaCountryCode,
+            city: input.serviceAreaCity,
+          });
+          resolvedCity = city.labelEn;
+          resolvedCityId = city.id;
+        }
+      }
+      if (
+        !approvedArea &&
+        input.serviceAreaCountry !== undefined &&
+        explicitAddressCountry(input.serviceAreaCountry) !== profile.serviceAreaCountryCode
+      )
+        throw new AppError(
+          'VALIDATION_ERROR',
+          'Change the operating country through onboarding.',
+          400,
+          { reason: 'COUNTRY_NAME_MISMATCH' },
+        );
+      let resolvedLat: number | null | undefined = approvedArea ? undefined : input.serviceAreaLat;
+      let resolvedLng: number | null | undefined = approvedArea ? undefined : input.serviceAreaLng;
+      if (
+        resolvedCity !== undefined &&
+        resolvedCity?.toLowerCase() !== profile.serviceAreaCity?.trim().toLowerCase() &&
+        input.serviceAreaLat === undefined &&
+        input.serviceAreaLng === undefined
+      ) {
+        resolvedLat = null;
+        resolvedLng = null;
+      }
       // R09 — this route writes the same columns matching reads, so it obeys
       // the same rules as the onboarding step. Before R09 it applied none of
       // them: an approved provider editing their profile could store half a
@@ -298,20 +319,6 @@ export class ProviderService {
       const market = profile.serviceAreaCountryCode
         ? await this.markets.findEnabled(profile.serviceAreaCountryCode, tx)
         : null;
-
-      if (incomingCity && incomingCity.length > 0 && omittedLatLng && profileMissingLatLng) {
-        const centroid = lookupCityCentroid(incomingCity);
-        // A convenience default must never place a provider outside their own
-        // market. When it would, no point is invented at all.
-        const inMarket =
-          centroid === null ||
-          market === null ||
-          marketContainsPoint(market, { lat: centroid[0], lng: centroid[1] }) !== false;
-        if (centroid && inMarket) {
-          resolvedLat = centroid[0];
-          resolvedLng = centroid[1];
-        }
-      }
 
       const point = resolveWorkAreaPoint({
         stored: { lat: profile.serviceAreaLat ?? null, lng: profile.serviceAreaLng ?? null },
@@ -329,7 +336,7 @@ export class ProviderService {
         resolvedLng = point.lng;
       }
 
-      if (typeof input.serviceAreaRadiusKm === 'number') {
+      if (!approvedArea && typeof input.serviceAreaRadiusKm === 'number') {
         // The operator's standard bounds. The earned ceiling the onboarding
         // step can add on top is not consulted here, so this route is never
         // the more permissive of the two.
@@ -359,11 +366,16 @@ export class ProviderService {
             headline: input.headline,
             phoneNumber,
             phoneVerifiedAt,
-            serviceAreaCity: input.serviceAreaCity,
-            serviceAreaCountry: input.serviceAreaCountry,
+            serviceAreaCity: resolvedCity,
+            serviceAreaCityId: resolvedCityId,
+            serviceAreaCountry:
+              !approvedArea &&
+              (input.serviceAreaCountry !== undefined || resolvedCity !== undefined)
+                ? canonicalCountryName(profile.serviceAreaCountryCode)
+                : undefined,
             serviceAreaLat: resolvedLat,
             serviceAreaLng: resolvedLng,
-            serviceAreaRadiusKm: input.serviceAreaRadiusKm,
+            serviceAreaRadiusKm: approvedArea ? undefined : input.serviceAreaRadiusKm,
           },
           tx,
         );

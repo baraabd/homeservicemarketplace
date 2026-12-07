@@ -1,33 +1,49 @@
 import { Injectable } from '@nestjs/common';
 import type {
+  AdminSupportSummaryResponse,
   AdminSupportTicketDetailView,
   AdminSupportTicketSummaryView,
+  CloseSupportTicketRequest,
+  RateSupportTicketRequest,
   SendSupportMessageResponse,
+  SupportAgentAvailabilityView,
   SupportMessageView,
+  SupportQueueView,
+  SupportResolutionView,
+  SupportTicketActions,
+  SupportTicketActionRequest,
   SupportTicketDetailView,
   SupportTicketExperience,
   SupportTicketSummaryView,
 } from '@homeservicemarketplace/contracts';
-import { AuditEventType, SupportTicketStatus } from '@homeservicemarketplace/database';
+import { AuditEventType, Prisma, SupportTicketStatus } from '@homeservicemarketplace/database';
 import type { PrismaTx, SupportMessage, SupportTicket } from '@homeservicemarketplace/database';
 
 import {
   SupportRepository,
   isSupportUniqueViolation,
+  staffView,
   type AdminSupportTicket,
   type SupportTicketWithMessages,
+  type SupportResolutionRow,
+  type SupportQueueContext,
 } from '../../infrastructure/persistence/support/support.repository';
 import { TransactionRunner } from '../../infrastructure/prisma/transaction.runner';
 import { AppError } from '../../shared/errors/app-error';
 import { AuditService } from '../iam/audit/audit.service';
 import { PermissionResolverService } from '../iam/authorization/services/permission-resolver.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { SupportRealtimeOutbox } from './support-realtime.outbox';
 
 const SUPPORT_READ = 'support:read';
 const SUPPORT_RESPOND = 'support:respond';
 const SUBJECT_MAX = 160;
 const MESSAGE_MAX = 4000;
 const KEY_RE = /^[A-Za-z0-9_-]{16,128}$/;
+export const SUPPORT_SERVICE_MINUTES = 10;
+export const SUPPORT_HEARTBEAT_TTL_MS = 90_000;
+const SNAPSHOT = { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead };
+type DeskAction = 'claim' | 'release' | 'pending' | 'resume' | 'close' | 'reopen';
 
 @Injectable()
 export class SupportService {
@@ -36,9 +52,8 @@ export class SupportService {
     private readonly tx: TransactionRunner,
     private readonly audit: AuditService,
     private readonly permissions: PermissionResolverService,
-    // K06 — requester notifications are written inside the support action's own
-    // transaction, so a refused or rolled-back action never leaves one behind.
     private readonly notifications: NotificationsService,
+    private readonly realtime: SupportRealtimeOutbox,
   ) {}
 
   async createTicket(
@@ -53,12 +68,13 @@ export class SupportService {
     const subject = normalizeText(input.subject, SUBJECT_MAX, 'A support subject is required.');
     const body = normalizeText(input.message, MESSAGE_MAX, 'A support message is required.');
     const key = normalizeKey(input.idempotencyKey);
-
     try {
       return await this.tx.run(async (tx) => {
         const existing = await this.repo.findByCreationKey(requesterUserId, key, tx);
-        if (existing) return this.replayTicket(existing, subject, body);
-
+        if (existing) {
+          assertTicketReplay(existing, subject, body);
+          return { ticket: await this.ownerView(existing, tx), replayed: true };
+        }
         const ticket = await this.repo.createTicket(
           {
             requesterUserId,
@@ -86,32 +102,40 @@ export class SupportService {
           },
           tx,
         );
+        await this.announce(ticket, requesterUserId, tx);
         const detail = await this.repo.findOwnedDetail(ticket.id, requesterUserId, tx);
         if (!detail) throw new AppError('INTERNAL_ERROR', 'Failed to reload support ticket.', 500);
-        return { ticket: toDetail(detail), replayed: false };
+        return { ticket: await this.ownerView(detail, tx), replayed: false };
       });
     } catch (error) {
       if (!isSupportUniqueViolation(error, 'creationKey')) throw error;
       const existing = await this.repo.findByCreationKey(requesterUserId, key);
       if (!existing) throw error;
-      return this.replayTicket(existing, subject, body);
+      assertTicketReplay(existing, subject, body);
+      return { ticket: await this.detailMine(requesterUserId, existing.id), replayed: true };
     }
   }
 
-  async listMine(requesterUserId: string, limit = 25, cursor?: string) {
-    const take = Math.min(Math.max(limit, 1), 100);
-    const rows = await this.repo.listOwned(requesterUserId, take + 1, cursor);
-    const page = rows.slice(0, take);
-    return {
-      items: page.map(toSummary),
-      nextCursor: rows.length > take ? (page[page.length - 1]?.id ?? null) : null,
-    };
+  listMine(requesterUserId: string, limit = 25, cursor?: string) {
+    return this.tx.run(async (tx) => {
+      const take = boundedLimit(limit);
+      const rows = await this.repo.listOwned(requesterUserId, take + 1, cursor, tx);
+      const context = await this.queueContext(tx);
+      const page = rows.slice(0, take);
+      return {
+        items: await Promise.all(page.map((row) => this.summary(row, context, tx))),
+        nextCursor: rows.length > take ? (page[page.length - 1]?.id ?? null) : null,
+        counts: await this.repo.counts(tx, requesterUserId),
+      };
+    }, SNAPSHOT);
   }
 
-  async detailMine(requesterUserId: string, ticketId: string): Promise<SupportTicketDetailView> {
-    const row = await this.repo.findOwnedDetail(ticketId, requesterUserId);
-    if (!row) throw new AppError('NOT_FOUND', 'Support ticket not found.', 404);
-    return toDetail(row);
+  detailMine(requesterUserId: string, ticketId: string): Promise<SupportTicketDetailView> {
+    return this.tx.run(async (tx) => {
+      const row = await this.repo.findOwnedDetail(ticketId, requesterUserId, tx);
+      if (!row) throw notFound();
+      return this.ownerView(row, tx);
+    }, SNAPSHOT);
   }
 
   sendMine(
@@ -122,32 +146,75 @@ export class SupportService {
     return this.send(requesterUserId, ticketId, input, 'REQUESTER');
   }
 
-  async listAdmin(
+  listAdmin(
     actorUserId: string,
     status: SupportTicketStatus | undefined,
     limit = 25,
     cursor?: string,
   ) {
-    await this.requireSupport(actorUserId, SUPPORT_READ);
-    const take = Math.min(Math.max(limit, 1), 100);
-    const rows = await this.repo.listAdmin(status, take + 1, cursor);
-    const page = rows.slice(0, take);
-    return {
-      items: page.map(
-        (row): AdminSupportTicketSummaryView => ({
-          ...toSummary(row),
-          requester: row.requester,
-        }),
-      ),
-      nextCursor: rows.length > take ? (page[page.length - 1]?.id ?? null) : null,
-    };
+    return this.tx.run(async (tx) => {
+      await this.requireSupport(actorUserId, SUPPORT_READ, tx);
+      const take = boundedLimit(limit);
+      const rows = await this.repo.listAdmin(status, take + 1, cursor, tx);
+      const context = await this.queueContext(tx);
+      const page = rows.slice(0, take);
+      return {
+        items: await Promise.all(
+          page.map(
+            async (row): Promise<AdminSupportTicketSummaryView> => ({
+              ...(await this.summary(row, context, tx)),
+              requester: row.requester,
+            }),
+          ),
+        ),
+        nextCursor: rows.length > take ? (page[page.length - 1]?.id ?? null) : null,
+        counts: await this.repo.counts(tx),
+      };
+    }, SNAPSHOT);
   }
 
-  async detailAdmin(actorUserId: string, ticketId: string): Promise<AdminSupportTicketDetailView> {
-    await this.requireSupport(actorUserId, SUPPORT_READ);
-    const row = await this.repo.findAdminDetail(ticketId);
-    if (!row) throw new AppError('NOT_FOUND', 'Support ticket not found.', 404);
-    return toAdminDetail(row);
+  detailAdmin(actorUserId: string, ticketId: string): Promise<AdminSupportTicketDetailView> {
+    return this.tx.run(async (tx) => {
+      const rights = await this.requireSupport(actorUserId, SUPPORT_READ, tx);
+      const row = await this.repo.findAdminDetail(ticketId, tx);
+      if (!row) throw notFound();
+      return this.adminView(row, actorUserId, rights.has(SUPPORT_RESPOND), tx);
+    }, SNAPSHOT);
+  }
+
+  summaryAdmin(actorUserId: string): Promise<AdminSupportSummaryResponse> {
+    return this.tx.run(async (tx) => {
+      const rights = await this.requireSupport(actorUserId, SUPPORT_READ, tx);
+      return {
+        counts: await this.repo.counts(tx),
+        byAssignee: await this.repo.assigneeCounts(tx),
+        canRespond: rights.has(SUPPORT_RESPOND),
+        myAvailability: await this.availabilityView(actorUserId, rights.has(SUPPORT_RESPOND), tx),
+        estimatedServiceMinutes: SUPPORT_SERVICE_MINUTES,
+      };
+    }, SNAPSHOT);
+  }
+
+  setAvailability(actorUserId: string, available: boolean): Promise<SupportAgentAvailabilityView> {
+    if (typeof available !== 'boolean')
+      throw new AppError('VALIDATION_ERROR', 'Availability must be a boolean.', 400);
+    return this.tx.run(async (tx) => {
+      await this.repo.lockOperator(actorUserId, tx);
+      await this.requireSupport(actorUserId, SUPPORT_RESPOND, tx);
+      const previous = await this.repo.availability(actorUserId, tx);
+      await this.repo.setAvailability(actorUserId, available, tx);
+      if (previous?.available !== available) {
+        await this.audit.record(
+          {
+            type: AuditEventType.ADMIN_SUPPORT_AVAILABILITY_CHANGED,
+            userId: actorUserId,
+            metadata: { available },
+          },
+          tx,
+        );
+      }
+      return this.availabilityView(actorUserId, true, tx);
+    });
   }
 
   sendAdmin(
@@ -158,22 +225,68 @@ export class SupportService {
     return this.send(actorUserId, ticketId, input, 'SUPPORT');
   }
 
-  closeAdmin(actorUserId: string, ticketId: string): Promise<AdminSupportTicketDetailView> {
-    return this.changeStatus(
-      actorUserId,
-      ticketId,
-      SupportTicketStatus.OPEN,
-      SupportTicketStatus.CLOSED,
-    );
+  closeAdmin(actorUserId: string, ticketId: string, input: CloseSupportTicketRequest = {}) {
+    return this.changeState(actorUserId, ticketId, 'close', input);
+  }
+  reopenAdmin(actorUserId: string, ticketId: string, input: SupportTicketActionRequest = {}) {
+    return this.changeState(actorUserId, ticketId, 'reopen', input);
+  }
+  claimAdmin(actorUserId: string, ticketId: string, input: SupportTicketActionRequest = {}) {
+    return this.changeState(actorUserId, ticketId, 'claim', input);
+  }
+  releaseAdmin(actorUserId: string, ticketId: string, input: SupportTicketActionRequest = {}) {
+    return this.changeState(actorUserId, ticketId, 'release', input);
+  }
+  pendingAdmin(actorUserId: string, ticketId: string, input: SupportTicketActionRequest = {}) {
+    return this.changeState(actorUserId, ticketId, 'pending', input);
+  }
+  resumeAdmin(actorUserId: string, ticketId: string, input: SupportTicketActionRequest = {}) {
+    return this.changeState(actorUserId, ticketId, 'resume', input);
   }
 
-  reopenAdmin(actorUserId: string, ticketId: string): Promise<AdminSupportTicketDetailView> {
-    return this.changeStatus(
-      actorUserId,
-      ticketId,
-      SupportTicketStatus.CLOSED,
-      SupportTicketStatus.OPEN,
-    );
+  async rateMine(
+    requesterUserId: string,
+    ticketId: string,
+    input: RateSupportTicketRequest,
+  ): Promise<SupportTicketDetailView> {
+    if (!Number.isInteger(input.score) || input.score < 1 || input.score > 5)
+      throw new AppError('VALIDATION_ERROR', 'A rating from 1 to 5 is required.', 400);
+    const comment = optionalText(input.comment, 2000);
+    await this.tx.run(async (tx) => {
+      await this.repo.lock(ticketId, tx);
+      const ticket = await this.repo.findOwnedDetail(ticketId, requesterUserId, tx);
+      if (!ticket) throw notFound();
+      const resolution = ticket.resolutions[0];
+      if (ticket.status !== 'CLOSED' || !resolution || resolution.id !== input.resolutionId) {
+        throw conflict(
+          'Only the current closed resolution can be rated.',
+          'SUPPORT_STALE_RESOLUTION',
+        );
+      }
+      if (resolution.rating) {
+        if (resolution.rating.score !== input.score || resolution.rating.comment !== comment)
+          throw conflict(
+            'Feedback for this resolution has already been submitted.',
+            'SUPPORT_RATING_ALREADY_SUBMITTED',
+          );
+        return;
+      }
+      await this.repo.createRating(resolution.id, input.score, comment, tx);
+      const updated = await this.repo.update(ticket.id, {}, tx);
+      await this.audit.record(
+        {
+          type: AuditEventType.SUPPORT_FEEDBACK_SUBMITTED,
+          userId: requesterUserId,
+          metadata: {
+            supportTicketId: ticket.id,
+            supportResolutionId: resolution.id,
+          },
+        },
+        tx,
+      );
+      await this.announce(updated, requesterUserId, tx);
+    });
+    return this.detailMine(requesterUserId, ticketId);
   }
 
   private async send(
@@ -184,33 +297,55 @@ export class SupportService {
   ): Promise<SendSupportMessageResponse> {
     const body = normalizeText(input.body, MESSAGE_MAX, 'A support message is required.');
     const key = normalizeKey(input.idempotencyKey);
-
     try {
       return await this.tx.run(async (tx) => {
-        if (role === 'SUPPORT') await this.requireSupport(authorUserId, SUPPORT_RESPOND, tx);
+        if (role === 'SUPPORT') {
+          await this.repo.lockOperator(authorUserId, tx);
+        }
         await this.repo.lock(ticketId, tx);
+        if (role === 'SUPPORT') await this.requireSupport(authorUserId, SUPPORT_RESPOND, tx);
         const ticket =
           role === 'REQUESTER'
             ? await this.repo.findOwnedDetail(ticketId, authorUserId, tx)
             : await this.repo.findAdminDetail(ticketId, tx);
-        if (!ticket) throw new AppError('NOT_FOUND', 'Support ticket not found.', 404);
-
-        // A retry of a send that was stored before the ticket closed replays
-        // the stored message; only a genuinely new message is refused.
+        if (!ticket) throw notFound();
         const existing = await this.repo.findMessageByKey(ticketId, authorUserId, key, tx);
         if (existing) return replayMessage(existing, body);
-
-        if (ticket.status !== SupportTicketStatus.OPEN) {
-          throw new AppError('CONFLICT', 'This support ticket is closed.', 409, {
-            reason: 'SUPPORT_TICKET_CLOSED',
-          });
+        if (ticket.status === 'CLOSED')
+          throw conflict('This support ticket is closed.', 'SUPPORT_TICKET_CLOSED');
+        let assignment: Prisma.SupportTicketUncheckedUpdateInput = {};
+        if (role === 'SUPPORT') {
+          assertAssignedOrUnclaimed(ticket, authorUserId);
+          await this.requireFreeSlot(authorUserId, ticket.id, tx);
+          assignment = {
+            status: 'IN_PROGRESS',
+            assignedToUserId: authorUserId,
+            assignedAt: ticket.assignedToUserId ? (ticket.assignedAt ?? new Date()) : new Date(),
+          };
+          if (!ticket.assignedToUserId)
+            await this.audit.record(
+              {
+                type: AuditEventType.ADMIN_SUPPORT_ASSIGNED,
+                userId: authorUserId,
+                metadata: { supportTicketId: ticket.id, assignedToUserId: authorUserId },
+              },
+              tx,
+            );
+          else if (ticket.status === 'PENDING')
+            await this.audit.record(
+              {
+                type: AuditEventType.ADMIN_SUPPORT_RESUMED,
+                userId: authorUserId,
+                metadata: { supportTicketId: ticket.id },
+              },
+              tx,
+            );
         }
-
         const created = await this.repo.createMessage(
           { ticketId, authorUserId, authorRole: role, body, idempotencyKey: key },
           tx,
         );
-        await this.repo.touch(ticketId, tx);
+        const updated = await this.repo.update(ticketId, assignment, tx);
         await this.audit.record(
           {
             type:
@@ -222,9 +357,9 @@ export class SupportService {
           },
           tx,
         );
-        if (role === 'SUPPORT') {
+        if (role === 'SUPPORT')
           await this.notifyRequester(ticket, 'SUPPORT_REPLIED', authorUserId, tx, created.id);
-        }
+        await this.announce(updated, authorUserId, tx);
         return { message: toMessage(created), replayed: false };
       });
     } catch (error) {
@@ -235,54 +370,247 @@ export class SupportService {
     }
   }
 
-  private async changeStatus(
+  private async changeState(
     actorUserId: string,
     ticketId: string,
-    from: SupportTicketStatus,
-    to: SupportTicketStatus,
+    action: DeskAction,
+    input: CloseSupportTicketRequest,
   ): Promise<AdminSupportTicketDetailView> {
+    const resolutionSummary = optionalText(input.resolutionSummary, MESSAGE_MAX);
+    const reason = optionalText(input.reason, 1000);
     await this.tx.run(async (tx) => {
-      await this.requireSupport(actorUserId, SUPPORT_RESPOND, tx);
+      await this.repo.lockOperator(actorUserId, tx);
       await this.repo.lock(ticketId, tx);
+      await this.requireSupport(actorUserId, SUPPORT_RESPOND, tx);
       const ticket = await this.repo.findAdminDetail(ticketId, tx);
-      if (!ticket) throw new AppError('NOT_FOUND', 'Support ticket not found.', 404);
-      const changed = await this.repo.setStatus(ticketId, from, to, actorUserId, tx);
-      if (changed === 0) {
-        throw new AppError(
-          'CONFLICT',
-          to === SupportTicketStatus.CLOSED
-            ? 'This support ticket is already closed.'
-            : 'This support ticket is already open.',
-          409,
-        );
+      if (!ticket) throw notFound();
+      assertRevision(ticket, input.expectedRevision);
+      const data: Prisma.SupportTicketUncheckedUpdateInput = {};
+      let auditType: AuditEventType;
+      if (action === 'claim' || action === 'resume') {
+        // Deleting an operator leaves their ticket via FK SET NULL. Recover
+        // that conversation explicitly without manufacturing a close/reopen
+        // decision, even if its previous state was active or pending.
+        const allowed =
+          action === 'claim'
+            ? ticket.status !== 'CLOSED' && !ticket.assignedToUserId
+            : ticket.status === 'PENDING';
+        if (!allowed)
+          throw conflict(
+            'The ticket state changed. Reload before continuing.',
+            'SUPPORT_STATE_CHANGED',
+          );
+        assertAssignedOrUnclaimed(ticket, actorUserId);
+        if (action === 'resume' && ticket.assignedToUserId !== actorUserId)
+          throw conflict('Claim the ticket before resuming it.', 'SUPPORT_NOT_ASSIGNED');
+        await this.requireFreeSlot(actorUserId, ticket.id, tx);
+        Object.assign(data, {
+          status: 'IN_PROGRESS',
+          assignedToUserId: actorUserId,
+          assignedAt: action === 'claim' ? new Date() : (ticket.assignedAt ?? new Date()),
+        });
+        auditType =
+          action === 'claim'
+            ? AuditEventType.ADMIN_SUPPORT_ASSIGNED
+            : AuditEventType.ADMIN_SUPPORT_RESUMED;
+      } else if (action === 'release') {
+        if (ticket.status === 'CLOSED' || !ticket.assignedToUserId)
+          throw conflict('This ticket is not assigned.', 'SUPPORT_NOT_ASSIGNED');
+        if (ticket.assignedToUserId !== actorUserId && !reason)
+          throw new AppError(
+            'VALIDATION_ERROR',
+            'A reason is required to requeue another operator’s ticket.',
+            400,
+          );
+        Object.assign(data, {
+          status: 'OPEN',
+          assignedToUserId: null,
+          assignedAt: null,
+          queueEnteredAt: new Date(),
+        });
+        auditType = AuditEventType.ADMIN_SUPPORT_RELEASED;
+      } else if (action === 'pending') {
+        if (ticket.status !== 'IN_PROGRESS' || ticket.assignedToUserId !== actorUserId)
+          throw conflict('Only your active ticket can be paused.', 'SUPPORT_NOT_ASSIGNED');
+        Object.assign(data, { status: 'PENDING' });
+        auditType = AuditEventType.ADMIN_SUPPORT_PENDING;
+      } else if (action === 'close') {
+        if (ticket.status === 'CLOSED')
+          throw conflict('This support ticket is already closed.', 'SUPPORT_TICKET_CLOSED');
+        assertAssignedOrUnclaimed(ticket, actorUserId);
+        Object.assign(data, {
+          status: 'CLOSED',
+          closedAt: new Date(),
+          closedByUserId: actorUserId,
+          assignedToUserId: actorUserId,
+          assignedAt: ticket.assignedAt ?? new Date(),
+        });
+        auditType = AuditEventType.ADMIN_SUPPORT_CLOSED;
+      } else {
+        if (ticket.status !== 'CLOSED')
+          throw conflict('This support ticket is already open.', 'SUPPORT_TICKET_OPEN');
+        Object.assign(data, {
+          status: 'OPEN',
+          closedAt: null,
+          closedByUserId: null,
+          assignedToUserId: null,
+          assignedAt: null,
+          queueEnteredAt: new Date(),
+        });
+        auditType = AuditEventType.ADMIN_SUPPORT_REOPENED;
       }
+      const updated = await this.repo.update(ticket.id, data, tx);
+      const resolution =
+        action === 'close'
+          ? await this.repo.createResolution(updated, actorUserId, resolutionSummary, tx)
+          : null;
       await this.audit.record(
         {
-          type:
-            to === SupportTicketStatus.CLOSED
-              ? AuditEventType.ADMIN_SUPPORT_CLOSED
-              : AuditEventType.ADMIN_SUPPORT_REOPENED,
+          type: auditType,
           userId: actorUserId,
-          metadata: { supportTicketId: ticketId, previousStatus: from, newStatus: to },
+          metadata: {
+            supportTicketId: ticket.id,
+            previousStatus: ticket.status,
+            newStatus: updated.status,
+            previousAssigneeUserId: ticket.assignedToUserId,
+            assignedToUserId: updated.assignedToUserId,
+            ...(resolution ? { supportResolutionId: resolution.id } : {}),
+            ...(reason ? { reason } : {}),
+          },
         },
         tx,
       );
-      await this.notifyRequester(
-        ticket,
-        to === SupportTicketStatus.CLOSED ? 'SUPPORT_CLOSED' : 'SUPPORT_REOPENED',
-        actorUserId,
-        tx,
-      );
+      if (action === 'close' || action === 'reopen')
+        await this.notifyRequester(
+          ticket,
+          action === 'close' ? 'SUPPORT_CLOSED' : 'SUPPORT_REOPENED',
+          actorUserId,
+          tx,
+        );
+      await this.announce(updated, actorUserId, tx);
     });
     return this.detailAdmin(actorUserId, ticketId);
   }
 
-  /**
-   * K06 — tell the requester that support acted on their ticket. Carries ids and
-   * an event code only: the reply text stays inside the ticket, which the API
-   * serves solely to its owner. The link targets the app the ticket was opened
-   * from; tickets without one (pre-K06 or older clients) open the customer app.
-   */
+  private async requireFreeSlot(actorUserId: string, ticketId: string, tx: PrismaTx) {
+    const active = await this.repo.activeAssignment(actorUserId, tx);
+    if (active && active.id !== ticketId)
+      throw conflict(
+        'Finish or pause your active conversation before claiming another.',
+        'SUPPORT_OPERATOR_BUSY',
+      );
+  }
+
+  private queueContext(tx: PrismaTx) {
+    return this.repo.queueContext(new Date(), SUPPORT_HEARTBEAT_TTL_MS, tx);
+  }
+  private async summary(
+    row: SupportTicketWithMessages,
+    context: SupportQueueContext,
+    tx: PrismaTx,
+  ): Promise<SupportTicketSummaryView> {
+    const position = await this.repo.queuePosition(row, tx);
+    const queue: SupportQueueView = {
+      position,
+      estimatedWaitMinutes:
+        position !== null && context.availableAgents > 0
+          ? Math.max(0, Math.ceil((position - context.freeAgents) / context.availableAgents)) *
+            SUPPORT_SERVICE_MINUTES
+          : null,
+      serviceMinutes: SUPPORT_SERVICE_MINUTES,
+      estimated: true,
+      availableAgents: context.availableAgents,
+      calculatedAt: context.calculatedAt.toISOString(),
+    };
+    return {
+      id: row.id,
+      ticketNumber: row.ticketNumber,
+      revision: row.revision,
+      subject: row.subject,
+      status: row.status,
+      createdAt: row.createdAt.toISOString(),
+      updatedAt: row.updatedAt.toISOString(),
+      closedAt: row.closedAt?.toISOString() ?? null,
+      lastMessageAt: latestMessageAt(row.messages)?.toISOString() ?? null,
+      assignedTo: row.assignedTo ? staffView(row.assignedTo) : null,
+      queue,
+      currentResolution:
+        row.status === 'CLOSED' && row.resolutions[0] ? toResolution(row.resolutions[0]) : null,
+    };
+  }
+  private async ownerView(
+    row: SupportTicketWithMessages,
+    tx: PrismaTx,
+  ): Promise<SupportTicketDetailView> {
+    return {
+      ...(await this.summary(row, await this.queueContext(tx), tx)),
+      messages: row.messages.map(toMessage),
+      resolutions: row.resolutions.map(toResolution),
+      actions: {
+        ...noActions(),
+        canReply: row.status !== 'CLOSED',
+        canRate:
+          row.status === 'CLOSED' && Boolean(row.resolutions[0]) && !row.resolutions[0].rating,
+      },
+    };
+  }
+  private async adminView(
+    row: AdminSupportTicket,
+    actorUserId: string,
+    canRespond: boolean,
+    tx: PrismaTx,
+  ): Promise<AdminSupportTicketDetailView> {
+    const active = canRespond ? await this.repo.activeAssignment(actorUserId, tx) : null;
+    const free = !active || active.id === row.id;
+    const own = row.assignedToUserId === actorUserId;
+    const open = row.status !== 'CLOSED';
+    // FK SET NULL can leave any nonclosed ticket without its former operator.
+    // Expose the same explicit recovery claim as the guarded mutation path.
+    const unclaimed = !row.assignedToUserId;
+    return {
+      ...(await this.summary(row, await this.queueContext(tx), tx)),
+      requester: row.requester,
+      messages: row.messages.map(toMessage),
+      resolutions: row.resolutions.map(toResolution),
+      actions: {
+        canReply: canRespond && open && (own || unclaimed) && free,
+        canClaim: canRespond && open && unclaimed && free,
+        canRelease: canRespond && open && Boolean(row.assignedToUserId),
+        canSetPending: canRespond && own && row.status === 'IN_PROGRESS',
+        canResume: canRespond && own && row.status === 'PENDING' && free,
+        canClose: canRespond && open && (own || unclaimed),
+        canReopen: canRespond && !open,
+        canRate: false,
+      },
+    };
+  }
+  private async availabilityView(
+    actorUserId: string,
+    canRespond: boolean,
+    tx: PrismaTx,
+  ): Promise<SupportAgentAvailabilityView> {
+    const [row, active] = await Promise.all([
+      this.repo.availability(actorUserId, tx),
+      this.repo.activeAssignment(actorUserId, tx),
+    ]);
+    return {
+      available: row?.available ?? false,
+      effectiveAvailable:
+        canRespond &&
+        Boolean(row?.available) &&
+        Boolean(row && row.lastSeenAt.getTime() >= Date.now() - SUPPORT_HEARTBEAT_TTL_MS),
+      lastSeenAt: row?.lastSeenAt.toISOString() ?? null,
+      activeTicketId: active?.id ?? null,
+    };
+  }
+  private announce(ticket: SupportTicket, actorUserId: string, tx: PrismaTx) {
+    return this.realtime.enqueue(tx, {
+      ticketId: ticket.id,
+      requesterUserId: ticket.requesterUserId,
+      actorUserId,
+      revision: ticket.revision,
+    });
+  }
   private async notifyRequester(
     ticket: SupportTicket,
     event: SupportNotificationEvent,
@@ -306,38 +634,19 @@ export class SupportService {
       tx,
     );
   }
-
   private async requireSupport(actorUserId: string, permission: string, tx?: PrismaTx) {
     const rights = await this.permissions.resolveFreshForUser(actorUserId, tx);
-    if (!rights.has(permission)) {
+    if (!rights.has(SUPPORT_READ) || !rights.has(permission))
       throw new AppError(
         'FORBIDDEN',
         'You do not have permission to operate support tickets.',
         403,
       );
-    }
-  }
-
-  private replayTicket(
-    existing: SupportTicketWithMessages,
-    subject: string,
-    body: string,
-  ): { ticket: SupportTicketDetailView; replayed: boolean } {
-    const first = existing.messages[0];
-    if (existing.subject !== subject || !first || first.body !== body) {
-      throw new AppError(
-        'CONFLICT',
-        'This support submission key was already used for different content.',
-        409,
-        { reason: 'SUPPORT_IDEMPOTENCY_CONFLICT' },
-      );
-    }
-    return { ticket: toDetail(existing), replayed: true };
+    return rights;
   }
 }
 
 type SupportNotificationEvent = 'SUPPORT_REPLIED' | 'SUPPORT_CLOSED' | 'SUPPORT_REOPENED';
-
 const SUPPORT_NOTIFICATION_COPY: Record<SupportNotificationEvent, { title: string; body: string }> =
   {
     SUPPORT_REPLIED: {
@@ -346,51 +655,55 @@ const SUPPORT_NOTIFICATION_COPY: Record<SupportNotificationEvent, { title: strin
     },
     SUPPORT_CLOSED: {
       title: 'Your support request was closed',
-      body: 'Open your support ticket to review it. Start a new request if you still need help.',
+      body: 'Open your support ticket to review the solution and rate your support experience.',
     },
     SUPPORT_REOPENED: {
       title: 'Your support request was reopened',
       body: 'Support reopened your ticket. Open it to continue the conversation.',
     },
   };
-
 function toStoredExperience(
   experience: SupportTicketExperience | undefined,
 ): SupportTicket['experience'] {
-  if (experience === 'provider') return 'PROVIDER';
-  if (experience === 'seeker') return 'SEEKER';
-  return null;
+  return experience === 'provider' ? 'PROVIDER' : experience === 'seeker' ? 'SEEKER' : null;
 }
-
 function normalizeText(raw: unknown, max: number, emptyMessage: string): string {
   if (typeof raw !== 'string') throw new AppError('VALIDATION_ERROR', emptyMessage, 400);
   const value = raw.normalize('NFC').trim();
   if (!value) throw new AppError('VALIDATION_ERROR', emptyMessage, 400);
-  if ([...value].length > max) {
+  if ([...value].length > max)
     throw new AppError('VALIDATION_ERROR', `Text can be up to ${max} characters.`, 400);
-  }
   return value;
 }
-
+function optionalText(raw: unknown, max: number): string | null {
+  if (raw === undefined || raw === null || raw === '') return null;
+  if (typeof raw !== 'string') throw new AppError('VALIDATION_ERROR', 'Text is required.', 400);
+  const value = raw.normalize('NFC').trim();
+  if (!value) return null;
+  if ([...value].length > max)
+    throw new AppError('VALIDATION_ERROR', `Text can be up to ${max} characters.`, 400);
+  return value;
+}
 function normalizeKey(raw: unknown): string {
-  if (typeof raw !== 'string' || !KEY_RE.test(raw)) {
+  if (typeof raw !== 'string' || !KEY_RE.test(raw))
     throw new AppError('VALIDATION_ERROR', 'A valid support submission key is required.', 400);
-  }
   return raw;
 }
-
-function replayMessage(existing: SupportMessage, body: string): SendSupportMessageResponse {
-  if (existing.body !== body) {
-    throw new AppError(
-      'CONFLICT',
+function assertTicketReplay(existing: SupportTicketWithMessages, subject: string, body: string) {
+  if (existing.subject !== subject || existing.messages[0]?.body !== body)
+    throw conflict(
       'This support submission key was already used for different content.',
-      409,
-      { reason: 'SUPPORT_IDEMPOTENCY_CONFLICT' },
+      'SUPPORT_IDEMPOTENCY_CONFLICT',
     );
-  }
+}
+function replayMessage(existing: SupportMessage, body: string): SendSupportMessageResponse {
+  if (existing.body !== body)
+    throw conflict(
+      'This support submission key was already used for different content.',
+      'SUPPORT_IDEMPOTENCY_CONFLICT',
+    );
   return { message: toMessage(existing), replayed: true };
 }
-
 function toMessage(row: SupportMessage): SupportMessageView {
   return {
     id: row.id,
@@ -399,33 +712,58 @@ function toMessage(row: SupportMessage): SupportMessageView {
     createdAt: row.createdAt.toISOString(),
   };
 }
-
-function toSummary(row: SupportTicket & { messages?: SupportMessage[] }): SupportTicketSummaryView {
+function toResolution(row: SupportResolutionRow): SupportResolutionView {
   return {
     id: row.id,
-    subject: row.subject,
-    status: row.status,
-    createdAt: row.createdAt.toISOString(),
-    updatedAt: row.updatedAt.toISOString(),
-    closedAt: row.closedAt ? row.closedAt.toISOString() : null,
-    lastMessageAt: latestMessageAt(row.messages)?.toISOString() ?? null,
+    resolvedAt: row.resolvedAt.toISOString(),
+    resolvedBy: row.resolvedBy ? staffView(row.resolvedBy) : null,
+    summary: row.summary,
+    rating: row.rating
+      ? {
+          score: row.rating.score,
+          comment: row.rating.comment,
+          createdAt: row.rating.createdAt.toISOString(),
+        }
+      : null,
   };
 }
-
-// List rows carry only their newest message, detail rows every message in
-// ascending order; the latest timestamp is correct for both shapes.
-function latestMessageAt(messages: SupportMessage[] | undefined): Date | null {
-  let latest: Date | null = null;
-  for (const message of messages ?? []) {
-    if (!latest || message.createdAt > latest) latest = message.createdAt;
-  }
-  return latest;
+function latestMessageAt(messages: SupportMessage[]): Date | null {
+  return messages.reduce<Date | null>(
+    (latest, item) => (!latest || item.createdAt > latest ? item.createdAt : latest),
+    null,
+  );
 }
-
-function toDetail(row: SupportTicketWithMessages): SupportTicketDetailView {
-  return { ...toSummary(row), messages: row.messages.map(toMessage) };
+function noActions(): SupportTicketActions {
+  return {
+    canReply: false,
+    canClaim: false,
+    canRelease: false,
+    canSetPending: false,
+    canResume: false,
+    canClose: false,
+    canReopen: false,
+    canRate: false,
+  };
 }
-
-function toAdminDetail(row: AdminSupportTicket): AdminSupportTicketDetailView {
-  return { ...toDetail(row), requester: row.requester };
+function assertRevision(ticket: SupportTicket, expected: number | undefined) {
+  if (expected !== undefined && (!Number.isInteger(expected) || expected < 0))
+    throw new AppError('VALIDATION_ERROR', 'A nonnegative revision is required.', 400);
+  if (expected !== undefined && ticket.revision !== expected)
+    throw conflict('The ticket changed. Refresh before deciding.', 'SUPPORT_STALE_REVISION');
+}
+function assertAssignedOrUnclaimed(ticket: SupportTicket, actorUserId: string) {
+  if (ticket.assignedToUserId && ticket.assignedToUserId !== actorUserId)
+    throw conflict(
+      'Another support operator owns this ticket. Requeue it with a reason before claiming it.',
+      'SUPPORT_ASSIGNED_TO_ANOTHER',
+    );
+}
+function boundedLimit(limit: number) {
+  return Math.min(Math.max(limit, 1), 100);
+}
+function notFound() {
+  return new AppError('NOT_FOUND', 'Support ticket not found.', 404);
+}
+function conflict(message: string, reason: string) {
+  return new AppError('CONFLICT', message, 409, { reason });
 }

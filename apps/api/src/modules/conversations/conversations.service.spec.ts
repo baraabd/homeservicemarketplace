@@ -29,6 +29,7 @@ function makeTx(): TransactionRunner {
 
 function makeProvider(over: Partial<ProviderProfile> = {}): ProviderProfile {
   return {
+    serviceAreaCityId: null,
     id: 'pp-omar',
     userId: null,
     displayName: 'Omar Al-Khalid',
@@ -44,6 +45,7 @@ function makeProvider(over: Partial<ProviderProfile> = {}): ProviderProfile {
     phoneNumber: null,
     serviceAreaCity: null,
     serviceAreaCityKey: null,
+    serviceAreaRevision: 0,
     // Sprint 7 — lifecycle axes; null until the backfill runs.
     onboardingState: null,
     verificationState: null,

@@ -719,16 +719,30 @@ test.describe('R10 working hours — stale tab, lost reply, offline, lost sessio
       await page.getByTestId('bulk-end').fill('07:00');
       const refused = page.waitForResponse(isHoursWrite);
       await page.getByTestId('apply-to-selected').click();
-      expect([401, 403]).toContain((await refused).status());
-      await expect(page).toHaveURL(/\/login/, { timeout: 30_000 });
+      expect((await refused).status()).toBe(401);
+      const returnTo = '/provider/onboarding/WORKING_HOURS';
+      await expect(page).toHaveURL(
+        (url) =>
+          url.pathname === '/provider/session-expired' &&
+          url.searchParams.get('returnTo') === returnTo,
+        { timeout: 30_000 },
+      );
+      await expect(page.getByTestId('session-expired')).toBeVisible();
+      await expect(page.getByTestId('availability-task')).toHaveCount(0);
 
       expect(await storedWeek(account.profileId)).toEqual(
         rowsFor(account.profileId, 'Asia/Damascus', WEEK_A),
       );
       expect((await draftOf(account)).version).toBe(saved.version);
 
+      await page.getByTestId('session-expired-sign-in').click();
+      await expect(page).toHaveURL(
+        (url) => url.pathname === '/login' && url.searchParams.get('returnTo') === returnTo,
+      );
       await loginViaUi(page, account);
-      await expect(page).not.toHaveURL(/\/login/, { timeout: 60_000 });
+      await expect(page).toHaveURL((url) => url.pathname === returnTo, { timeout: 60_000 });
+      await expect(page.getByTestId('availability-task')).toBeVisible();
+      expect(await summaryOf(page)).toEqual(expectedSummary(WEEK_A));
       await openHours(page);
       expect(await summaryOf(page)).toEqual(expectedSummary(WEEK_A));
     } finally {

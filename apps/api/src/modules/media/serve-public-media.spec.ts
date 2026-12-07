@@ -38,20 +38,20 @@ describe('public media streaming', () => {
   });
 
   it.each([2, 4])(
-    'closes a length-mismatched stream without leaking another response (expected=%s)',
+    'closes a length-mismatched stream and retains the failure for logging (expected=%s)',
     async (sizeBytes) => {
       const f = response();
       const stream = Readable.from(Buffer.from('png'));
       await expect(
         servePublicMedia(f.res, { stream, contentType: 'image/png', sizeBytes }),
-      ).resolves.toBeUndefined();
+      ).rejects.toThrow('Media length mismatch.');
       expect(f.res.destroyed).toBe(true);
       expect(stream.destroyed).toBe(true);
       if (sizeBytes === 2) expect(f.chunks).toHaveLength(0);
     },
   );
 
-  it('closes storage and response after a mid-stream fault without throwing raw errors', async () => {
+  it('closes storage and response after a mid-stream fault without writing raw errors', async () => {
     const f = response();
     const stream = Readable.from(
       (async function* () {
@@ -61,7 +61,7 @@ describe('public media streaming', () => {
     );
     await expect(
       servePublicMedia(f.res, { stream, contentType: 'image/png', sizeBytes: 8 }),
-    ).resolves.toBeUndefined();
+    ).rejects.toThrow('secret bucket metadata');
     expect(f.res.destroyed).toBe(true);
     expect(stream.destroyed).toBe(true);
     expect(Buffer.concat(f.chunks).toString()).not.toContain('secret');

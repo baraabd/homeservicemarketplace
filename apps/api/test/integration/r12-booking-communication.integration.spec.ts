@@ -1018,6 +1018,7 @@ d('R12 - booking conversations (real HTTP, real Postgres)', () => {
           }),
         } as never,
         new SecurityEventsBus(),
+        { mayRead: async () => false, mayType: async () => false } as never,
       );
       gateway.server = {
         [REALTIME_TRANSPORT]: {

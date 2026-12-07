@@ -35,6 +35,8 @@ export const REVIEW_COPY = {
       'This older application does not contain a complete review snapshot. Its historical fields cannot be reconstructed. You can inspect the current profile separately.',
     noSubmission:
       'This provider has not submitted an application yet. Their current saved profile is available below.',
+    acceptedWithoutSnapshot:
+      'The joining application is accepted. No historical submission snapshot was saved for this profile. Review current identity, portfolio, profile corrections and work area requests in their sections below.',
     notCaptured: 'Not captured in this submission',
     notProvided: 'Not provided',
     empty: 'Nothing added yet',
@@ -232,6 +234,8 @@ export const REVIEW_COPY = {
     historicalMissing:
       'هذا الطلب القديم لا يحتوي على نسخة مراجعة كاملة. لا يمكن استعادة الحقول التي لم تُحفظ حينها. يمكنك الاطلاع على الملف الحالي بصورة منفصلة.',
     noSubmission: 'لم يُرسل هذا المهني طلبًا للمراجعة بعد. تظهر أدناه بياناته الحالية المحفوظة.',
+    acceptedWithoutSnapshot:
+      'طلب الانضمام مقبول. لم تُحفظ نسخة إرسال تاريخية لهذا الملف. راجع الهوية ومعرض الأعمال وتصحيحات الملف وطلبات منطقة العمل الحالية في أقسامها أدناه.',
     notCaptured: 'لم يُحفظ في هذا الطلب',
     notProvided: 'لم يُضف',
     empty: 'لا توجد بيانات بعد',

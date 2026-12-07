@@ -36,6 +36,24 @@ beforeEach(() => {
   mock.onGet(`${PATH}/history`).reply(200, { items: [], nextCursor: null });
   mock.onGet('/v1/services/equipment').reply(200, { items: [] });
   mock.onGet('/v1/admin/providers/provider-1/portfolio').reply(200, { items: [] });
+  mock.onGet('/v1/admin/providers/provider-1/profile-corrections').reply(200, {
+    providerProfileId: 'provider-1',
+    current: {
+      displayName: 'Current provider',
+      headline: null,
+      bio: null,
+      yearsOfExperience: null,
+      professionSince: null,
+    },
+    revision: 'r1',
+    canRequest: true,
+    unavailableReason: null,
+    requests: [],
+    historyTruncated: false,
+  });
+  mock
+    .onGet('/v1/admin/provider-work-area-changes')
+    .reply(200, { items: [], nextCursor: null, canDecide: true });
 });
 afterEach(() => {
   mock.restore();
@@ -43,6 +61,41 @@ afterEach(() => {
 });
 
 describe('Admin application dossier', () => {
+  it.each(['en', 'ar'] as const)(
+    'keeps accepted legacy profile review actionable without fabricating a submission in %s',
+    async (lang) => {
+      localStorage.setItem('hsm.lang', lang);
+      review.provider.onboardingState = 'ACCEPTED';
+      review.provider.providerStatus = 'ACTIVE';
+      review.submission = null;
+      review.availableActions = [];
+      review.blockers = [];
+      setup();
+      await screen.findByRole('heading', { name: 'Current provider' });
+      expect(screen.getByText(REVIEW_COPY[lang].acceptedWithoutSnapshot)).toBeInTheDocument();
+      expect(screen.queryByText(REVIEW_COPY[lang].noSubmission)).not.toBeInTheDocument();
+      expect(
+        await screen.findByRole('button', {
+          name: lang === 'ar' ? 'طلب تصحيح من المهني' : 'Request a correction from the provider',
+        }),
+      ).toBeEnabled();
+      fireEvent.mouseDown(screen.getByTestId('review-tab-WORK_AREA'), {
+        button: 0,
+        ctrlKey: false,
+      });
+      expect(await screen.findByTestId('review-work-area-requests')).toBeVisible();
+      await waitFor(() =>
+        expect(
+          mock.history.get.some(
+            (request) =>
+              request.url === '/v1/admin/provider-work-area-changes' &&
+              request.params.providerProfileId === 'provider-1',
+          ),
+        ).toBe(true),
+      );
+    },
+  );
+
   it.each(['en', 'ar'] as const)(
     'shows a returned application accurately after identity approval in %s',
     async (lang) => {

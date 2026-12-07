@@ -53,6 +53,7 @@ model User {
   providerProfile            ProviderProfile?
   serviceRequestEvents       ServiceRequestEvent[]
   serviceRequests            ServiceRequest[]
+  requestIntakes             RequestIntakeDraft[]
   sessions                   Session[]
   userProfile                UserProfile?
   userRoles                  UserRole[]
@@ -68,26 +69,30 @@ model User {
   verificationDecisions      VerificationDecision[]         @relation("VerificationDecisionReviewer")
   /// Sprint 9B.20 — service-area ceilings this admin granted by hand.
   serviceAreaOverrides       ProviderServiceAreaExpansion[] @relation("ServiceAreaOverrideBy")
+  workAreaChangesReviewed    ProviderWorkAreaChange[]       @relation("WorkAreaChangeReviewer")
   supportTicketsRequested    SupportTicket[]                @relation("SupportTicketRequester")
   supportTicketsClosed       SupportTicket[]                @relation("SupportTicketCloser")
+  supportTicketsAssigned     SupportTicket[]                @relation("SupportTicketAssignee")
+  supportResolutions         SupportTicketResolution[]      @relation("SupportResolutionActor")
+  supportAvailability        SupportAgentAvailability?
   supportMessages            SupportMessage[]
   ledgerAccounts             LedgerAccount[]                @relation("LedgerAccountOwner")
   /// K02 — exact public-policy versions this user accepted, append-only.
   legalAcceptances           UserLegalAcceptance[]
 
   // R19 — subscription money foundation (back-relations only; no column change).
-  moneyConfirmationsReviewed MoneyPaymentConfirmation[]     @relation("MoneyConfirmationReviewer")
-  moneyCommands              MoneyCommand[]                 @relation("MoneyCommandActor")
-  moneyRefundRequests        MoneyRefundRequest[]           @relation("MoneyRefundRequester")
-  moneyEventsReviewed        MoneyExternalEvent[]           @relation("MoneyExternalEventReviewer")
-  manualReviewDecisions      MoneyManualReviewDecision[]
-  manualSettlements          MoneyManualSettlement[]
-  manualInspections          MoneyManualReceiptInspection[]
-  manualRefundDispatches     MoneyManualRefundOperation[]   @relation("ManualRefundDispatcher")
-  manualRefundConfirmations  MoneyManualRefundOperation[]   @relation("ManualRefundConfirmer")
-  manualRefundEvents         MoneyManualRefundEvent[]
-  reconciliationDecisionsMade MoneyReconciliationDecision[] @relation("ReconciliationDecisionMaker")
-  reconciliationDecisionsChecked MoneyReconciliationDecision[] @relation("ReconciliationDecisionChecker")
+  moneyConfirmationsReviewed     MoneyPaymentConfirmation[]     @relation("MoneyConfirmationReviewer")
+  moneyCommands                  MoneyCommand[]                 @relation("MoneyCommandActor")
+  moneyRefundRequests            MoneyRefundRequest[]           @relation("MoneyRefundRequester")
+  moneyEventsReviewed            MoneyExternalEvent[]           @relation("MoneyExternalEventReviewer")
+  manualReviewDecisions          MoneyManualReviewDecision[]
+  manualSettlements              MoneyManualSettlement[]
+  manualInspections              MoneyManualReceiptInspection[]
+  manualRefundDispatches         MoneyManualRefundOperation[]   @relation("ManualRefundDispatcher")
+  manualRefundConfirmations      MoneyManualRefundOperation[]   @relation("ManualRefundConfirmer")
+  manualRefundEvents             MoneyManualRefundEvent[]
+  reconciliationDecisionsMade    MoneyReconciliationDecision[]  @relation("ReconciliationDecisionMaker")
+  reconciliationDecisionsChecked MoneyReconciliationDecision[]  @relation("ReconciliationDecisionChecker")
 
   @@index([deletedAt])
   @@index([status])
@@ -198,19 +203,19 @@ model AdminAccessRequest {
 }
 
 model VerificationToken {
-  id           String       @id @default(cuid())
-  userId       String
-  tokenHash    String       @unique
-  purpose      TokenPurpose
-  expiresAt    DateTime
-  usedAt       DateTime?
-  createdAt    DateTime     @default(now())
-  attemptCount Int          @default(0)
-  resendCount  Int          @default(0)
-  challengeId  String?      @unique
+  id              String       @id @default(cuid())
+  userId          String
+  tokenHash       String       @unique
+  purpose         TokenPurpose
+  expiresAt       DateTime
+  usedAt          DateTime?
+  createdAt       DateTime     @default(now())
+  attemptCount    Int          @default(0)
+  resendCount     Int          @default(0)
+  challengeId     String?      @unique
   deliveryChannel String?
   deliveryTarget  String?
-  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user            User         @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, purpose, usedAt])
   @@index([expiresAt])
@@ -414,27 +419,75 @@ enum BookingReviewState {
 /// R13 — durable help & support. Static FAQs are not stored here; only an
 /// authenticated support request becomes a ticket.
 model SupportTicket {
-  id              String              @id @default(cuid())
-  requesterUserId String
-  subject         String
-  status          SupportTicketStatus @default(OPEN)
-  creationKey     String
-  closedAt        DateTime?
-  closedByUserId  String?
+  id               String                   @id @default(cuid())
+  ticketNumber     Int                      @unique @default(autoincrement())
+  revision         Int                      @default(0)
+  requesterUserId  String
+  subject          String
+  status           SupportTicketStatus      @default(OPEN)
+  creationKey      String
+  closedAt         DateTime?
+  closedByUserId   String?
+  assignedToUserId String?
+  assignedAt       DateTime?
+  queueEnteredAt   DateTime                 @default(now())
   /// K06 — the app the requester opened the ticket from. Steers only where the
   /// requester's own support notifications deep-link; it grants nothing. Null
   /// for tickets created before K06 and for clients that do not send it.
-  experience      SupportTicketExperience?
-  createdAt       DateTime            @default(now())
-  updatedAt       DateTime            @updatedAt
+  experience       SupportTicketExperience?
+  createdAt        DateTime                 @default(now())
+  updatedAt        DateTime                 @updatedAt
 
-  requester User             @relation("SupportTicketRequester", fields: [requesterUserId], references: [id], onDelete: Cascade)
-  closedBy  User?            @relation("SupportTicketCloser", fields: [closedByUserId], references: [id], onDelete: SetNull)
-  messages  SupportMessage[]
+  requester   User                      @relation("SupportTicketRequester", fields: [requesterUserId], references: [id], onDelete: Cascade)
+  closedBy    User?                     @relation("SupportTicketCloser", fields: [closedByUserId], references: [id], onDelete: SetNull)
+  assignedTo  User?                     @relation("SupportTicketAssignee", fields: [assignedToUserId], references: [id], onDelete: SetNull)
+  messages    SupportMessage[]
+  resolutions SupportTicketResolution[]
 
   @@unique([requesterUserId, creationKey])
   @@index([requesterUserId, createdAt, id])
   @@index([status, createdAt, id])
+  @@index([status, queueEnteredAt, ticketNumber])
+  @@index([assignedToUserId, status])
+}
+
+/// Each close creates a new immutable decision. Reopening retains earlier
+/// decisions and their feedback instead of changing the meaning of a rating.
+model SupportTicketResolution {
+  id               String               @id @default(cuid())
+  ticketId         String
+  revision         Int
+  resolvedAt       DateTime             @default(now())
+  resolvedByUserId String?
+  summary          String?
+  ticket           SupportTicket        @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  resolvedBy       User?                @relation("SupportResolutionActor", fields: [resolvedByUserId], references: [id], onDelete: SetNull)
+  rating           SupportTicketRating?
+
+  @@unique([ticketId, revision])
+  @@index([ticketId, resolvedAt])
+  @@index([resolvedByUserId, resolvedAt])
+}
+
+model SupportTicketRating {
+  id           String                  @id @default(cuid())
+  resolutionId String                  @unique
+  score        Int
+  comment      String?
+  createdAt    DateTime                @default(now())
+  resolution   SupportTicketResolution @relation(fields: [resolutionId], references: [id], onDelete: Cascade)
+}
+
+/// A staff member opts in while the desk is open. An expired heartbeat never
+/// counts as an available operator when the queue estimate is calculated.
+model SupportAgentAvailability {
+  userId     String   @id
+  available  Boolean  @default(false)
+  lastSeenAt DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([available, lastSeenAt])
 }
 
 model SupportMessage {
@@ -552,6 +605,8 @@ model ProviderProfile {
   headline                 String?
   phoneNumber              String?
   serviceAreaCity          String?
+  serviceAreaCityId        String?
+  operatingCity            City?                            @relation("ProviderOperatingCity", fields: [serviceAreaCityId], references: [id], onDelete: Restrict)
   serviceAreaCountry       String?
   /// Sprint 9B.19 — the ISO 3166-1 alpha-2 code for the same country.
   ///
@@ -564,6 +619,8 @@ model ProviderProfile {
   serviceAreaLat           Float?
   serviceAreaLng           Float?
   serviceAreaRadiusKm      Int?
+  /// Optimistic version of the approved operating area, not device position.
+  serviceAreaRevision      Int                              @default(0)
   availability             ProviderAvailability             @default(OFFLINE)
   status                   ProviderProfileStatus            @default(DRAFT)
   // Phase 4 — provider onboarding lifecycle timestamps.
@@ -639,6 +696,7 @@ model ProviderProfile {
   lifecycleSyncedAt DateTime?
 
   onboardingSubmissions ProviderOnboardingSubmission[]
+  profileCorrections    ProviderProfileCorrection[]
   workAccessGrants      ProviderWorkAccessGrant[]
   verificationCases     VerificationCase[]
   portfolioItems        ProviderPortfolioItem[]
@@ -709,6 +767,7 @@ model ProviderProfile {
   onboardingDraft       ProviderOnboardingDraft?
   /// Sprint 9B.20 — earned service-area ceiling and any manual override.
   serviceAreaExpansion  ProviderServiceAreaExpansion?
+  workAreaChanges       ProviderWorkAreaChange[]
 
   // R19 — subscription money foundation (back-relations only; no column change).
   moneyPaymentIntents    MoneyPaymentIntent[]
@@ -718,6 +777,7 @@ model ProviderProfile {
 
   @@index([primaryServiceCategoryId])
   @@index([serviceAreaCountryCode])
+  @@index([serviceAreaCityId])
   @@index([availability])
   @@index([deletedAt])
   @@index([serviceAreaCity])
@@ -833,6 +893,7 @@ model ServiceCategory {
   isLeaf Boolean @default(true)
 
   serviceRequests       ServiceRequest[]
+  requestIntakes        RequestIntakeDraft[]
   providerProfiles      ProviderProfileServiceCategory[]
   categoryApplications  ProviderCategoryApplication[]
   /// Sprint 9B.18 — providers who lead with this category.
@@ -873,6 +934,9 @@ model ServiceRequest {
   categoryId        String?
   customServiceText String?
   description       String?
+  /// New requests snapshot their market currency. NULL preserves the pre-market SAR policy.
+  currency          String?               @db.Char(3)
+  countryCode       String?
   // R07 — optional client replay key. New clients send one stable key for the
   // lifetime of a single submit attempt; old clients may omit it. The composite
   // unique below makes concurrent/retried creates collapse per seeker while
@@ -910,11 +974,13 @@ model ServiceRequest {
   conversations     Conversation[]
   events            ServiceRequestEvent[]
   mediaAssets       MediaAsset[]
+  intakeSnapshot    ServiceRequestIntakeSnapshot?
   address           Address?              @relation(fields: [addressId], references: [id])
   category          ServiceCategory?      @relation(fields: [categoryId], references: [id])
   seeker            User                  @relation(fields: [seekerUserId], references: [id], onDelete: Cascade)
 
   @@unique([seekerUserId, idempotencyKey])
+  @@index([countryCode, status, locationCityKey])
   @@index([categoryId])
   @@index([createdAt])
   @@index([seekerUserId, deletedAt])
@@ -1031,6 +1097,49 @@ model PlatformSetting {
   updatedByUser User?    @relation(fields: [updatedBy], references: [id])
 
   @@index([updatedBy])
+}
+
+enum RequestIntakeStatus {
+  DRAFT
+  REVIEWED
+  SUBMITTED
+  DISCARDED
+}
+
+/// Saved intake answers are mutable only through owner/revision checked commands.
+model RequestIntakeDraft {
+  id               String              @id @default(cuid())
+  userId           String
+  categoryId       String
+  specialty        String
+  workType         String
+  templateVersion  String
+  description      String              @default("")
+  answers          Json
+  revision         Int                 @default(1)
+  status           RequestIntakeStatus @default(DRAFT)
+  reviewedRevision Int?
+  reviewedAt       DateTime?
+  createdAt        DateTime            @default(now())
+  updatedAt        DateTime            @updatedAt
+  user             User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  category         ServiceCategory     @relation(fields: [categoryId], references: [id])
+  snapshot         ServiceRequestIntakeSnapshot?
+
+  @@index([userId, status, updatedAt])
+  @@index([categoryId])
+}
+
+/// Immutable, customer-confirmed scope, inserted with request/event/outbox.
+model ServiceRequestIntakeSnapshot {
+  requestId       String             @id
+  draftId         String             @unique
+  intakeRevision  Int
+  templateVersion String
+  snapshot        Json
+  createdAt       DateTime           @default(now())
+  request         ServiceRequest     @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  draft           RequestIntakeDraft @relation(fields: [draftId], references: [id], onDelete: Cascade)
 }
 
 model UserProfile {
@@ -1155,6 +1264,12 @@ enum AuditEventType {
   ADMIN_SUPPORT_REPLIED
   ADMIN_SUPPORT_CLOSED
   ADMIN_SUPPORT_REOPENED
+  ADMIN_SUPPORT_ASSIGNED
+  ADMIN_SUPPORT_RELEASED
+  ADMIN_SUPPORT_PENDING
+  ADMIN_SUPPORT_RESUMED
+  ADMIN_SUPPORT_AVAILABILITY_CHANGED
+  SUPPORT_FEEDBACK_SUBMITTED
   // Phase 4 — admin access-request lifecycle. Every transition is audited so
   // "who granted this person admin, and when" is always answerable.
   ADMIN_ACCESS_REQUESTED
@@ -1171,6 +1286,16 @@ enum AuditEventType {
   PROVIDER_CATEGORY_APPLIED
   PROVIDER_CATEGORY_WITHDRAWN
   PROVIDER_CATEGORY_REMOVED
+  PROVIDER_WORK_AREA_CHANGE_REQUESTED
+  PROVIDER_WORK_AREA_CHANGE_CANCELLED
+  ADMIN_WORK_AREA_CHANGE_APPROVED
+  ADMIN_WORK_AREA_CHANGE_REJECTED
+  ADMIN_PROFILE_CORRECTION_REQUESTED
+  PROVIDER_PROFILE_CORRECTION_SUBMITTED
+  ADMIN_PROFILE_CORRECTION_APPROVED
+  ADMIN_PROFILE_CORRECTION_REJECTED
+  ADMIN_PROFILE_CORRECTION_CANCELLED
+  VERIFICATION_CASE_SUBMISSION_REQUESTED
   ADMIN_CATEGORY_APPLICATION_APPROVED
   ADMIN_CATEGORY_APPLICATION_REJECTED
   /// Sprint 8 — catalogue administration. The category tree and the equipment
@@ -1285,6 +1410,8 @@ enum BookingStatus {
 
 enum SupportTicketStatus {
   OPEN
+  IN_PROGRESS
+  PENDING
   CLOSED
 }
 
@@ -1677,6 +1804,51 @@ model ProviderOnboardingSubmission {
   @@index([decidedAt, submittedAt])
 }
 
+enum ProviderProfileCorrectionStatus {
+  REQUESTED
+  SUBMITTED
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+/// A review of selected ordinary profile fields after onboarding was accepted.
+/// The request and response never change the approved profile or work access.
+/// Each response and final decision is written once; another attempt needs a new request.
+model ProviderProfileCorrection {
+  id                     String                          @id @default(cuid())
+  providerProfileId      String
+  status                 ProviderProfileCorrectionStatus @default(REQUESTED)
+  fields                 String[]
+  previousValues         Json
+  proposedValues         Json?
+  reasonCode             String
+  providerMessage        String                          @db.Text
+  requestedByUserId      String
+  requestIdempotencyKey  String
+  requestHash            String
+  responseMessage        String?                         @db.Text
+  submittedAt            DateTime?
+  submittedByUserId      String?
+  submitIdempotencyKey   String?
+  submitHash             String?
+  decidedAt              DateTime?
+  decidedByUserId        String?
+  decisionReasonCode     String?
+  decisionMessage        String?                         @db.Text
+  decisionIdempotencyKey String?
+  decisionHash           String?
+  createdAt              DateTime                        @default(now())
+  updatedAt              DateTime                        @updatedAt
+
+  providerProfile ProviderProfile @relation(fields: [providerProfileId], references: [id], onDelete: Cascade)
+  // The SQL migration adds a partial unique index for one active request per profile.
+
+  @@unique([providerProfileId, requestIdempotencyKey], map: "ProviderProfileCorrection_request_receipt_key")
+  @@index([providerProfileId, createdAt, id])
+  @@index([status, createdAt])
+}
+
 /// Axis 4 — a grant of work access, bounded in time.
 ///
 /// Access is a GRANT rather than a status because the question is "may they
@@ -1852,19 +2024,28 @@ model City {
   id          String   @id @default(cuid())
   /// btrim+lower match key — the SAME normalisation as Sprint 6's
   /// locationCityKey, so the two join without a translation layer.
-  cityKey     String   @unique
+  cityKey     String
   labelEn     String
   labelAr     String
   countryCode String
+  aliases     String[] @default([])
+  latitude    Float?
+  longitude   Float?
+  source      String?
+  sourceId    String?
   isActive    Boolean  @default(true)
   sortOrder   Int      @default(0)
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-  districts     District[]
-  providerAreas ProviderServiceArea[]
+  districts          District[]
+  providerAreas      ProviderServiceArea[]
+  operatingProviders ProviderProfile[]        @relation("ProviderOperatingCity")
+  workAreaChanges    ProviderWorkAreaChange[]
 
+  @@unique([source, sourceId])
   @@index([countryCode, isActive, sortOrder])
+  @@index([countryCode, cityKey])
 }
 
 model District {
@@ -2032,6 +2213,45 @@ model ProviderServiceAreaExpansion {
   @@index([policyVersion])
   @@index([overrideByUserId])
   @@index([evaluatedAt])
+}
+
+enum ProviderWorkAreaChangeStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+/// A pending proposal never participates in matching. Only an admin decision
+/// copies the reviewed area into ProviderProfile, in the same transaction.
+model ProviderWorkAreaChange {
+  id                String                       @id @default(cuid())
+  providerProfileId String
+  baseRevision      Int
+  previousArea      Json
+  countryCode       String
+  city              String
+  cityId            String?
+  catalogCity       City?                        @relation(fields: [cityId], references: [id], onDelete: Restrict)
+  lat               Float?
+  lng               Float?
+  radiusKm          Int
+  timezone          String
+  reason            String                       @db.Text
+  status            ProviderWorkAreaChangeStatus @default(PENDING)
+  decisionReason    String?                      @db.Text
+  reviewedByUserId  String?
+  reviewedAt        DateTime?
+  createdAt         DateTime                     @default(now())
+  updatedAt         DateTime                     @updatedAt
+
+  providerProfile ProviderProfile @relation(fields: [providerProfileId], references: [id], onDelete: Cascade)
+  reviewedBy      User?           @relation("WorkAreaChangeReviewer", fields: [reviewedByUserId], references: [id], onDelete: SetNull)
+
+  // One PENDING row per provider is additionally enforced by a partial SQL index.
+  @@index([providerProfileId, createdAt, id])
+  @@index([status, createdAt, id])
+  @@index([reviewedByUserId])
 }
 
 model ProviderOnboardingDraft {
@@ -2964,8 +3184,8 @@ model LedgerTransaction {
   // Target of LedgerEntry's (transactionId, currency) foreign key.
 
   // R19 — subscription money foundation (back-relations only; no column change).
-  moneyConfirmation       MoneyPaymentConfirmation?
-  moneyRefundCompensation MoneyRefund?
+  moneyConfirmation         MoneyPaymentConfirmation?
+  moneyRefundCompensation   MoneyRefund?
   reconciliationCorrections MoneyReconciliationDecision[]
 
   @@unique([id, currency])
@@ -3896,9 +4116,9 @@ model MoneyReconciliationDecision {
   correctionTransactionId String?                 @db.VarChar(64)
   createdAt               DateTime                @default(now())
   operation               MoneyReconciliationCase @relation(fields: [exceptionId], references: [exceptionId], onDelete: Restrict)
-  maker                   User @relation("ReconciliationDecisionMaker", fields: [makerUserId], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "g3_decision_maker_fk")
-  checker                 User? @relation("ReconciliationDecisionChecker", fields: [checkerUserId], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "g3_decision_checker_fk")
-  correctionTransaction   LedgerTransaction? @relation(fields: [correctionTransactionId], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "g3_decision_correction_fk")
+  maker                   User                    @relation("ReconciliationDecisionMaker", fields: [makerUserId], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "g3_decision_maker_fk")
+  checker                 User?                   @relation("ReconciliationDecisionChecker", fields: [checkerUserId], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "g3_decision_checker_fk")
+  correctionTransaction   LedgerTransaction?      @relation(fields: [correctionTransactionId], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "g3_decision_correction_fk")
 
   @@unique([exceptionId, revision])
 }

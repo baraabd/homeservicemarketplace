@@ -4,6 +4,7 @@ import type { BookedValueGroupRow } from '../../../infrastructure/persistence/bo
 import type { BookingRepository } from '../../../infrastructure/persistence/bookings/booking.repository';
 import type { ProviderProfileRepository } from '../../../infrastructure/persistence/bids/provider-profile.repository';
 import { ProviderEarningsService } from './provider-earnings.service';
+import { riyadhCity } from '../../../../test/support/provider-city-fixture';
 
 // ProviderEarningsService unit tests. Pin (K02, hsm.amount-unit.v1):
 //  - summary is per currency; currencies are never added together
@@ -32,8 +33,8 @@ function makeProfile(over: Partial<ProviderProfile> = {}): ProviderProfile {
     bio: null,
     headline: null,
     phoneNumber: null,
-    serviceAreaCity: null,
-    serviceAreaCountry: null,
+    serviceAreaCity: 'Riyadh',
+    serviceAreaCountry: 'Saudi Arabia',
     serviceAreaLat: null,
     serviceAreaLng: null,
     serviceAreaRadiusKm: null,
@@ -77,6 +78,16 @@ function makeMocks(
   return {
     providers: {
       findByUserId: jest.fn().mockResolvedValue(profile),
+      findByUserIdWithCategories: jest.fn().mockResolvedValue(
+        profile
+          ? {
+              ...profile,
+              operatingCity: riyadhCity(),
+              serviceCategories: [],
+              categoryApplications: [],
+            }
+          : null,
+      ),
     } as unknown as ProviderProfileRepository,
     bookings: {
       bookedValueGroups: jest.fn().mockResolvedValue(over.groups ?? []),

@@ -1,5 +1,9 @@
 import { io, type Socket } from 'socket.io-client';
-import type { RealtimeConnectionAck, RealtimeEvent } from '@homeservicemarketplace/contracts';
+import type {
+  RealtimeConnectionAck,
+  RealtimeEvent,
+  SupportTypingRequest,
+} from '@homeservicemarketplace/contracts';
 
 // Sprint 7.0 (refined) — thin Socket.IO client wrapper.
 //
@@ -15,12 +19,32 @@ import type { RealtimeConnectionAck, RealtimeEvent } from '@homeservicemarketpla
 //   - on('realtime.event') is the single event the React hook listens
 //     to for query invalidation
 //
-// Mutations stay on REST. The socket is read-only from the client's
-// perspective — `subscribe:conversation` is the only outbound emit
-// and it is server-authorised.
+// Durable mutations stay on REST. The only client emits request an
+// authorized conversation/support subscription or publish a short-lived,
+// authorized support typing hint. They never carry message content.
 
 let activeSocket: Socket | null = null;
 let clearActiveHandshake: (() => void) | null = null;
+let activeReady = false;
+const readinessListeners = new Set<(socket: Socket | null) => void>();
+
+function publishReadiness(socket: Socket | null): void {
+  activeReady = socket !== null;
+  for (const listener of readinessListeners) listener(socket);
+}
+
+export function isRealtimeSocketReady(): boolean {
+  return activeReady && activeSocket?.connected === true;
+}
+
+/** Observes the single page-owned connection. No hook opens a second socket. */
+export function subscribeRealtimeSocket(listener: (socket: Socket | null) => void): () => void {
+  readinessListeners.add(listener);
+  listener(isRealtimeSocketReady() ? activeSocket : null);
+  return () => {
+    readinessListeners.delete(listener);
+  };
+}
 
 function resolveSocketUrl(): string {
   const fromEnv = import.meta.env.VITE_API_URL?.trim();
@@ -98,10 +122,12 @@ export function openRealtimeSocket(opts: OpenRealtimeSocketOptions): Socket {
     ready = true;
     clearTimeout(handshakeTimer);
     opts.onReady?.(ack as RealtimeConnectionAck);
+    if (activeSocket === sock && sock.connected) publishReadiness(sock);
   });
   sock.on('disconnect', (reason) => {
     ready = false;
     clearTimeout(handshakeTimer);
+    if (activeSocket === sock) publishReadiness(null);
     opts.onDisconnect?.(reason);
   });
   sock.on('connect_error', (error) => opts.onConnectError?.(error));
@@ -115,6 +141,7 @@ export function openRealtimeSocket(opts: OpenRealtimeSocketOptions): Socket {
 }
 
 export function closeRealtimeSocket(): void {
+  publishReadiness(null);
   clearActiveHandshake?.();
   clearActiveHandshake = null;
   if (activeSocket) {
@@ -158,5 +185,51 @@ export async function subscribeToConversation(
             error ? { ok: false, code: 'ACK_TIMEOUT' } : (ack ?? { ok: false, code: 'NO_ACK' }),
           ),
       );
+  });
+}
+
+export function subscribeToSupportTicket(
+  ticketId: string,
+  socket?: Socket,
+): Promise<SubscribeConversationAck> {
+  return supportCommand('subscribe:support', { ticketId }, socket);
+}
+
+export function unsubscribeFromSupportTicket(
+  ticketId: string,
+  socket?: Socket,
+): Promise<SubscribeConversationAck> {
+  return supportCommand('unsubscribe:support', { ticketId }, socket);
+}
+
+export function sendSupportTyping(input: SupportTypingRequest): Promise<SubscribeConversationAck> {
+  return supportCommand('support:typing', input);
+}
+
+function supportCommand(
+  event: string,
+  input: { ticketId: string },
+  expectedSocket?: Socket,
+): Promise<SubscribeConversationAck> {
+  const socket = expectedSocket ?? activeSocket;
+  // A lease always releases its original socket, never a new account's one.
+  // Leaving an old room grants nothing; joining/typing still requires the
+  // current page connection's completed authorization handshake.
+  if (
+    !socket?.connected ||
+    (!(event === 'unsubscribe:support' && expectedSocket) &&
+      (socket !== activeSocket || !isRealtimeSocketReady()))
+  )
+    return Promise.resolve({ ok: false, code: 'NOT_CONNECTED' });
+  if (!/^[A-Za-z0-9_-]{1,128}$/.test(input.ticketId))
+    return Promise.resolve({ ok: false, code: 'INVALID_TICKET' });
+  return new Promise((resolve) => {
+    socket
+      .timeout(5_000)
+      .emit(event, input, (error: Error | null, ack?: SubscribeConversationAck) => {
+        resolve(
+          error ? { ok: false, code: 'ACK_TIMEOUT' } : (ack ?? { ok: false, code: 'NO_ACK' }),
+        );
+      });
   });
 }

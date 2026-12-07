@@ -1,13 +1,14 @@
 {
   "schemaVersion": 1,
-  "experiment": "redis-startup-mongoose-security-20261204",
-  "priorBaseline": "6c4fb08a59888cacfaba45884dd6f1d69db8ab11",
-  "originalPrBase": "2929b2ef85304e5a15224b309b4593674301c784",
+  "experiment": "adaptive-intake-workspace-20261207",
+  "priorBaseline": "0cad30a1f6c72e4b9957eee0c1c6ed9d84ead19d",
+  "originalPrBase": "cf6bb83dbeef80ae4d20328a66b18fd2b851bc1a",
   "dependencySha256": {
-    "apps/api/package.json": "2de6f09f1c128707a20fd05d4e48c7ed5b857b531fd5d3be1b64ff6802539dc1",
+    "apps/api/package.json": "1e57dfa1b8897f2ad3cf3795e183ed1c8cf22873303d7d06ac64ec5cda98e3de",
     "apps/web/package.json": "edd40725eb6e8141e2671c978782c30be703fbb4b8aa564da7ec7d5a45ee9773",
-    "package.json": "94a52b52375b4278134f157b17622d4ac2df68126c3ad3af787bdf446b715844",
-    "pnpm-lock.yaml": "5aaa0f487b3a374008504c71f0d3bb7be43d8a83b84ac815a5073cd529c801a9",
+    "package.json": "4b9acf3569069bfd92f76c200200b3ecbab0921684d6b108f03ca3111b6e37ac",
+    "packages/database/package.json": "08f2855f1a019dfdd54e1f2a88fb8c0308c8ff68967d07e9124e392285281e69",
+    "pnpm-lock.yaml": "b3ee33379cac387704fe14f1f66f784ea9c76b51420d2e59774990dd03d0f7ef",
     "vendor/deepmerge/index.cjs": "8b51276b1720fd68734add9e48cf000d36c15de1775d116fbc03c8bc2110dcf3",
     "vendor/deepmerge/index.d.ts": "d9fe3cb82c11b576a7ea5886ae5de649c8242b20d0a1418fb8203b42453ffd41",
     "vendor/deepmerge/license.txt": "6cfc4687cb2f2d86f4a77e6b526290d3878e5e512f3fec2f4cb36a9cb36f798b",
@@ -31,13 +32,13 @@
     "vendor/picomatch-v4/posix.js": "5695ff5dfcd5a338a40630bd506056f2950bcb08fe1cc068519cbbfe60add480"
   },
   "baseline": {
-    "commit": "a161e2532888bbd4c71de7d2bb54de391c70d7d0",
-    "tree": "61bab6d382f5e9de569f100fb0e8e3c30227ceca",
-    "parent": "6c4fb08a59888cacfaba45884dd6f1d69db8ab11"
+    "commit": "a58bbf884f60c448c4a48462cb952c38189486f5",
+    "tree": "769381f689af8849ddcb77c2a9da00035138a378",
+    "parent": "0cad30a1f6c72e4b9957eee0c1c6ed9d84ead19d"
   },
   "repair": {
-    "commit": "fc04bc810f98393e5bd03d6ee4d510a46e5227a7",
-    "tree": "4a5f58c77f678c78bd18aeacb168a5a4ca632ae7",
-    "parent": "2929b2ef85304e5a15224b309b4593674301c784"
+    "commit": "583915607d52eacba36eb8a1ac446ed699d44a49",
+    "tree": "e36f75f521c8a6a26bdb239c030e10f4a3bf8408",
+    "parent": "cf6bb83dbeef80ae4d20328a66b18fd2b851bc1a"
   }
 }

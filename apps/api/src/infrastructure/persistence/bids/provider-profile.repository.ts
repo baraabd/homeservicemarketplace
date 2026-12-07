@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { Prisma } from '@homeservicemarketplace/database';
 import type {
   PrismaTx,
+  City,
   ProviderProfile,
   ProviderAvailability,
   ProviderOnboardingState,
@@ -11,6 +12,13 @@ import type {
 } from '@homeservicemarketplace/database';
 
 import { PrismaService } from '../../prisma/prisma.service';
+import {
+  resolveWorkAreaCity,
+  type WorkAreaCitySelection,
+} from '../../../shared/geo/work-area-city';
+import { AppError } from '../../../shared/errors/app-error';
+import { canonicalCountryName, providerCountry } from '../../../shared/geo/market-pricing';
+import { matchingCatalogCityId, matchingCityKeys } from '../../../shared/geo/city-equivalence';
 import {
   adminProviderInclude,
   adminProviderWhere,
@@ -35,6 +43,9 @@ export interface EligibleRecipient {
   serviceAreaLng: number | null;
   serviceAreaRadiusKm: number | null;
   serviceAreaCityKey: string | null;
+  serviceAreaCityId?: string | null;
+  serviceAreaCountryCode?: string | null;
+  serviceAreaCountry?: string | null;
 }
 
 export interface UpsertProviderProfileInput {
@@ -82,6 +93,7 @@ export interface UpdateProviderProfileInput {
   /** Derived by the service from account proof; never accepted from a PATCH body. */
   phoneVerifiedAt?: Date | null;
   serviceAreaCity?: string | null;
+  serviceAreaCityId?: string | null;
   serviceAreaCountry?: string | null;
   serviceAreaLat?: number | null;
   serviceAreaLng?: number | null;
@@ -91,6 +103,7 @@ export interface UpdateProviderProfileInput {
 // Returned by the read paths so the service layer can hand the controller
 // a single denormalised row + its category links without a second query.
 export type ProviderProfileWithCategories = ProviderProfile & {
+  operatingCity?: City | null;
   serviceCategories: (ProviderProfileServiceCategory & {
     serviceCategory: ServiceCategory;
   })[];
@@ -117,9 +130,13 @@ export type ProviderMarketplaceProfile = Pick<
   | 'serviceAreaRadiusKm'
   | 'serviceAreaCity'
   | 'serviceAreaCityKey'
+  | 'serviceAreaCityId'
+  | 'serviceAreaCountryCode'
+  | 'serviceAreaCountry'
 > & { serviceCategories: Pick<ProviderProfileServiceCategory, 'serviceCategoryId'>[] };
 
 const PROFILE_INCLUDE = {
+  operatingCity: true,
   serviceCategories: { include: { serviceCategory: true } },
   // "Live pending" is narrower than status=PENDING: a superseded row is still
   // PENDING (no admin ever decided it) but it lost its slot to an identical
@@ -139,6 +156,10 @@ export class ProviderProfileRepository {
 
   private db(tx?: PrismaTx) {
     return tx ?? this.prisma.client;
+  }
+
+  resolveOperatingCity(selection: WorkAreaCitySelection, tx?: PrismaTx) {
+    return resolveWorkAreaCity(this.db(tx), selection);
   }
 
   findById(id: string, tx?: PrismaTx): Promise<ProviderProfile | null> {
@@ -236,13 +257,20 @@ export class ProviderProfileRepository {
             }),
       });
     }
-    if (args.location.cityKey) {
-      geoCandidates.push({ serviceAreaCityKey: args.location.cityKey });
+    const cityKeys = matchingCityKeys(args.location.countryCode, args.location.cityKey);
+    if (cityKeys.length) {
+      const cityId = matchingCatalogCityId(args.location.countryCode, args.location.cityKey);
+      const cityKeyWhere = {
+        serviceAreaCityKey: cityKeys.length === 1 ? cityKeys[0] : { in: [...cityKeys] },
+      };
+      geoCandidates.push({
+        ...(cityId ? { OR: [cityKeyWhere, { serviceAreaCityId: cityId }] } : cityKeyWhere),
+      });
     }
     // Neither coordinates nor a city — nothing can match. Returning [] here
     // rather than an unfiltered query is the difference between "no
     // recipients" and "every provider on the platform".
-    if (geoCandidates.length === 0) return [];
+    if (geoCandidates.length === 0 || !args.location.countryCode) return [];
 
     return (await this.db(tx).providerProfile.findMany({
       where: {
@@ -256,6 +284,14 @@ export class ProviderProfileRepository {
             },
           },
           { OR: geoCandidates },
+          {
+            OR: [
+              { serviceAreaCountryCode: args.location.countryCode },
+              // Legacy labels are normalized by the exact audience predicate.
+              // This indexed, bounded selector must remain a safe superset.
+              { serviceAreaCountryCode: null },
+            ],
+          },
           ...(args.categoryId
             ? [{ serviceCategories: { some: { serviceCategoryId: args.categoryId } } }]
             : []),
@@ -268,6 +304,9 @@ export class ProviderProfileRepository {
         serviceAreaLng: true,
         serviceAreaRadiusKm: true,
         serviceAreaCityKey: true,
+        serviceAreaCityId: true,
+        serviceAreaCountryCode: true,
+        serviceAreaCountry: true,
       },
       // Keyset pagination on the primary key. `skip`-based paging would drift
       // as rows are inserted mid-fan-out and could deliver twice or skip a
@@ -299,14 +338,19 @@ export class ProviderProfileRepository {
     return this.findMarketplaceProfileByUserId(userId, tx);
   }
 
-  findByUserIdWithCategories(
+  async lockByUserId(userId: string, tx: PrismaTx): Promise<void> {
+    await tx.$queryRaw`SELECT "id" FROM "ProviderProfile" WHERE "userId" = ${userId} AND "deletedAt" IS NULL FOR UPDATE`;
+  }
+
+  async findByUserIdWithCategories(
     userId: string,
     tx?: PrismaTx,
   ): Promise<ProviderProfileWithCategories | null> {
-    return this.db(tx).providerProfile.findFirst({
+    const row = await this.db(tx).providerProfile.findFirst({
       where: { userId, deletedAt: null },
       include: PROFILE_INCLUDE,
-    }) as Promise<ProviderProfileWithCategories | null>;
+    });
+    return this.withCatalogCity(row, tx);
   }
 
   async findMarketplaceProfileByUserId(
@@ -318,6 +362,7 @@ export class ProviderProfileRepository {
     >(Prisma.sql`
       SELECT profile.id, profile."userId", profile."serviceAreaLat", profile."serviceAreaLng",
         profile."serviceAreaRadiusKm", profile."serviceAreaCity", profile."serviceAreaCityKey",
+        profile."serviceAreaCountryCode", profile."serviceAreaCountry", profile."serviceAreaCityId",
         ARRAY(SELECT link."serviceCategoryId"
               FROM "ProviderProfileServiceCategory" link
               WHERE link."providerProfileId" = profile.id
@@ -334,11 +379,32 @@ export class ProviderProfileRepository {
     };
   }
 
-  findByIdWithCategories(id: string, tx?: PrismaTx): Promise<ProviderProfileWithCategories | null> {
-    return this.db(tx).providerProfile.findFirst({
+  async findByIdWithCategories(
+    id: string,
+    tx?: PrismaTx,
+  ): Promise<ProviderProfileWithCategories | null> {
+    const row = await this.db(tx).providerProfile.findFirst({
       where: { id, deletedAt: null },
       include: PROFILE_INCLUDE,
-    }) as Promise<ProviderProfileWithCategories | null>;
+    });
+    return this.withCatalogCity(row, tx);
+  }
+
+  /** Verify a legacy exact alias without changing its approved stored area. */
+  private async withCatalogCity(row: ProviderProfileWithCategories | null, tx?: PrismaTx) {
+    if (!row || row.operatingCity || !row.serviceAreaCity) return row;
+    const country = providerCountry(row);
+    if (!country) return row;
+    try {
+      const city = await resolveWorkAreaCity(this.db(tx), {
+        countryCode: country,
+        city: row.serviceAreaCity,
+      });
+      return { ...row, operatingCity: city };
+    } catch (error) {
+      if (!(error instanceof AppError)) throw error;
+      return row;
+    }
   }
 
   // Used by /upgrade. The service layer guarantees no row exists for the
@@ -444,6 +510,37 @@ export class ProviderProfileRepository {
     },
     tx?: PrismaTx,
   ): Promise<number> {
+    let reviewedCity:
+      | {
+          serviceAreaCityId: string;
+          serviceAreaCountryCode: string;
+          serviceAreaCountry: string | null;
+        }
+      | undefined;
+    if (input.to === 'ACTIVE' && input.onboardingState === 'ACCEPTED') {
+      const profile = await this.db(tx).providerProfile.findFirst({
+        where: { id, status: { in: input.from }, deletedAt: null },
+      });
+      if (!profile) return 0;
+      const country = providerCountry(profile);
+      if (!country)
+        throw new AppError(
+          'CONFLICT',
+          'The operating country needs correction before approval.',
+          409,
+          { reason: 'COUNTRY_REQUIRED' },
+        );
+      const city = await resolveWorkAreaCity(this.db(tx), {
+        countryCode: country,
+        cityId: profile.serviceAreaCityId,
+        city: profile.serviceAreaCity,
+      });
+      reviewedCity = {
+        serviceAreaCityId: city.id,
+        serviceAreaCountryCode: country,
+        serviceAreaCountry: canonicalCountryName(country),
+      };
+    }
     const result = await this.db(tx).providerProfile.updateMany({
       where: { id, status: { in: input.from }, deletedAt: null },
       data: {
@@ -452,6 +549,7 @@ export class ProviderProfileRepository {
         reviewedByUserId: input.reviewedByUserId,
         rejectionReason: input.rejectionReason,
         ...(input.onboardingState ? { onboardingState: input.onboardingState } : {}),
+        ...reviewedCity,
       },
     });
     return result.count;
@@ -522,12 +620,13 @@ export class ProviderProfileRepository {
     input: UpdateProviderProfileInput,
     tx?: PrismaTx,
   ): Promise<ProviderProfile> {
-    const data: Prisma.ProviderProfileUpdateInput = {};
+    const data: Prisma.ProviderProfileUncheckedUpdateInput = {};
     if (input.displayName !== undefined) data.displayName = input.displayName;
     if (input.bio !== undefined) data.bio = input.bio;
     if (input.headline !== undefined) data.headline = input.headline;
     if (input.phoneNumber !== undefined) data.phoneNumber = input.phoneNumber;
     if (input.phoneVerifiedAt !== undefined) data.phoneVerifiedAt = input.phoneVerifiedAt;
+    if (input.serviceAreaCityId !== undefined) data.serviceAreaCityId = input.serviceAreaCityId;
     if (input.serviceAreaCity !== undefined) {
       data.serviceAreaCity = input.serviceAreaCity;
       // Sprint 6 — the normalised mirror is written by the same branch that

@@ -4,6 +4,7 @@ import type { MeResponse, RealtimeEvent } from '@homeservicemarketplace/contract
 
 import { providerQueryKeys } from '../provider/query-keys';
 import { seekerQueryKeys } from '../seeker/query-keys';
+import { supportQueryKeys } from '../support/query-keys';
 import { authRequestScope, isLocallySignedOut } from '../auth-session-boundary';
 import { dispatchRealtimeSideEffects } from './side-effects';
 import { notificationFingerprint } from './notification-baseline';
@@ -212,6 +213,8 @@ export function useRealtimeSocket({
                 requestRecovery();
                 return;
               }
+              // Typing is transient, not a durable cursor or a refetch hint.
+              if (event.type === 'support.typing') return;
               const disposition = replayWindow.observe(event);
               if (disposition === 'duplicate') return;
               dispatchInvalidations(qc, event);
@@ -445,6 +448,12 @@ export function createRealtimeEventWindow(capacity = 200) {
 // where the card visibly lies until the user reloads.
 export function dispatchInvalidations(qc: QueryClient, event: RealtimeEvent): void {
   switch (event.type) {
+    case 'support.ticket.updated':
+      qc.invalidateQueries({ queryKey: supportQueryKeys.mine });
+      qc.invalidateQueries({ queryKey: supportQueryKeys.admin });
+      break;
+    case 'support.typing':
+      break;
     case 'notification.created': {
       // Always-on: refresh the drawer + unread badge.
       qc.invalidateQueries({ queryKey: seekerQueryKeys.notifications.root });

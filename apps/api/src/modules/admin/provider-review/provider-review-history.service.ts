@@ -15,9 +15,15 @@ const KINDS = {
   ADMIN_PROVIDER_REJECTED: 'REJECTED',
   ADMIN_PROVIDER_SUSPENDED: 'SUSPENDED',
   ADMIN_PROVIDER_NOTES_UPDATED: 'NOTES_UPDATED',
+  ADMIN_PROFILE_CORRECTION_REQUESTED: 'PROFILE_CORRECTION_REQUESTED',
+  PROVIDER_PROFILE_CORRECTION_SUBMITTED: 'PROFILE_CORRECTION_SUBMITTED',
+  ADMIN_PROFILE_CORRECTION_APPROVED: 'PROFILE_CORRECTION_APPROVED',
+  ADMIN_PROFILE_CORRECTION_REJECTED: 'PROFILE_CORRECTION_REJECTED',
+  ADMIN_PROFILE_CORRECTION_CANCELLED: 'PROFILE_CORRECTION_CANCELLED',
   ADMIN_CATEGORY_APPLICATION_APPROVED: 'CATEGORY_APPROVED',
   ADMIN_CATEGORY_APPLICATION_REJECTED: 'CATEGORY_REJECTED',
   VERIFICATION_CASE_SUBMITTED: 'IDENTITY_SUBMITTED',
+  VERIFICATION_CASE_SUBMISSION_REQUESTED: 'IDENTITY_SUBMISSION_REQUESTED',
   VERIFICATION_CASE_ASSIGNED: 'IDENTITY_ASSIGNED',
   VERIFICATION_CASE_ACTION_REQUESTED: 'IDENTITY_CHANGES_REQUESTED',
   VERIFICATION_CASE_REJECTED: 'IDENTITY_REJECTED',
@@ -150,6 +156,8 @@ export class AdminProviderReviewHistoryService {
         if (row.type === 'PROVIDER_ONBOARDING_SUBMITTED' && meta.outcome === 'withdrawn')
           kind = 'WITHDRAWN';
         const portfolio = kind.startsWith('PORTFOLIO_');
+        const correction = kind.startsWith('PROFILE_CORRECTION_');
+        const correctionId = correction ? string(meta.correctionId) : null;
         return {
           id: row.id,
           kind,
@@ -175,10 +183,12 @@ export class AdminProviderReviewHistoryService {
             ? { id: category.id, labelEn: category.labelEn, labelAr: category.labelAr }
             : image
               ? { id: image.id, labelEn: image.title, labelAr: image.title }
-              : null,
+              : correctionId
+                ? { id: correctionId, labelEn: null, labelAr: null }
+                : null,
           contentRevision:
             portfolio && Number.isSafeInteger(meta.revision) ? (meta.revision as number) : null,
-          reason: portfolio ? string(meta.reason) : null,
+          reason: portfolio ? string(meta.reason) : correction ? string(meta.reasonCode) : null,
           privateNote:
             rights.has('verification:decide') && submission
               ? string(submission.decisionNote)

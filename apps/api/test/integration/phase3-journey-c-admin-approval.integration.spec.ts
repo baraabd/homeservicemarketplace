@@ -216,8 +216,10 @@ d('Phase 3 Journey C — legacy admin approval compatibility (real Postgres)', (
     await step('PROVIDER_TYPE', { providerType: 'INDIVIDUAL' });
     await step('IDENTITY', { displayName, phoneNumber: '+963900000789' });
     await step('LOCATION', {
-      serviceAreaCity: 'JourneyCCity',
-      serviceAreaCountry: 'SY',
+      serviceAreaCity: 'Aleppo',
+      serviceAreaCityId: 'geonames-170063',
+      serviceAreaCountryCode: 'SY',
+      serviceAreaCountry: 'Syria',
       serviceAreaRadiusKm: 20,
     });
     await step('SPECIALTIES', { specialtyLeafIds: [LEAF], primarySpecialtyId: LEAF });

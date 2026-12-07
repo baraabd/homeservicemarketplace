@@ -281,7 +281,17 @@ export class ProviderOnboardingDefaultsService {
     const written = await db.providerProfile.updateMany({
       // The expected current value is IN the predicate, so a concurrent
       // explicit edit between the read above and this write matches nothing.
-      where: { id, serviceAreaRadiusKm: current },
+      where: {
+        id,
+        serviceAreaRadiusKm: current,
+        // A stored area becomes reviewed authority at submission/acceptance.
+        // Reading an old wizard must never move its radius behind review.
+        status: { in: ['DRAFT', 'REJECTED'] },
+        OR: [
+          { onboardingState: null },
+          { onboardingState: { in: ['NOT_STARTED', 'DRAFT', 'RETURNED'] } },
+        ],
+      },
       data: { serviceAreaRadiusKm: radius.suggestedKm },
     });
     if (written.count === 0) return null;
@@ -435,6 +445,18 @@ export class ProviderOnboardingDefaultsService {
     const filled = await db.providerProfile.updateMany({
       where: {
         id,
+        status: { in: ['DRAFT', 'REJECTED'] },
+        AND: [
+          {
+            OR: [
+              { onboardingState: null },
+              { onboardingState: { in: ['NOT_STARTED', 'DRAFT', 'RETURNED'] } },
+            ],
+          },
+        ],
+        profileCorrections: {
+          none: { status: { in: ['REQUESTED', 'SUBMITTED'] }, fields: { has: 'headline' } },
+        },
         OR: [{ headline: null }, { headline: '' }, { headline: { in: [' ', '  ', '   '] } }],
       },
       data: { headline: title },

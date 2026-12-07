@@ -5,11 +5,11 @@ const reviewer = 'reviewer-1';
 const now = new Date('2026-09-15T12:00:00Z');
 const allPermissions = ['verification:decide', 'verification:evidence:view'];
 
-function caseRow() {
+function caseRow(state: 'SUBMITTED' | 'DRAFT' | 'ACTION_REQUIRED' = 'SUBMITTED') {
   return {
     id: 'case-1',
     providerProfileId: 'provider-1',
-    state: 'SUBMITTED' as const,
+    state,
     policyVersion: 'policy-v1',
     country: 'ZZ',
     providerType: 'INDIVIDUAL' as const,
@@ -60,6 +60,7 @@ function harness(row = caseRow(), permissionKeys = allPermissions) {
         providerProfile: { id: 'provider-1', userId: owner, deletedAt: null },
       }),
     },
+    notification: { findUnique: jest.fn().mockResolvedValue(null) },
   };
   const resolveFreshForUser = jest.fn().mockResolvedValue(new Set(permissionKeys));
   const service = new AdminVerificationCaseService(
@@ -111,6 +112,28 @@ describe('admin identity case projection', () => {
     expect(view?.availableActions).toEqual([]);
     expect(view?.blockedReason).toBe('SELF_REVIEW');
   });
+
+  it('offers an independent completion reminder for a draft without offering approval', async () => {
+    const h = harness(caseRow('DRAFT'));
+    const view = await h.service.forProvider('provider-1', reviewer);
+    expect(view?.submissionRequest).toEqual({ canRequest: true, requestedAt: null });
+    expect(view?.availableActions).not.toContain('approve');
+    h.client.notification.findUnique.mockResolvedValue({ createdAt: now });
+    const sent = await h.service.forProvider('provider-1', reviewer);
+    expect(sent?.submissionRequest).toEqual({ canRequest: false, requestedAt: now.toISOString() });
+  });
+
+  it.each(['self', 'read-only'] as const)(
+    'does not offer a completion reminder to a %s reviewer',
+    async (kind) => {
+      const h = harness(
+        caseRow('DRAFT'),
+        kind === 'read-only' ? ['verification:evidence:view'] : allPermissions,
+      );
+      const view = await h.service.forProvider('provider-1', kind === 'self' ? owner : reviewer);
+      expect(view?.submissionRequest?.canRequest).toBe(false);
+    },
+  );
 
   it.each(['PENDING', 'SCAN_FAILED', 'QUARANTINED', 'REJECTED'])(
     'withholds %s evidence and approval while still offering corrections',

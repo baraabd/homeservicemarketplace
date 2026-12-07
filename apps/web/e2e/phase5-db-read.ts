@@ -119,6 +119,7 @@ const READABLE_PROFILE_COLUMNS = new Set([
   'professionSince',
   'transportMode',
   'serviceAreaCity',
+  'serviceAreaCityId',
   'serviceAreaCityKey',
   'serviceAreaCountryCode',
   'serviceAreaRadiusKm',

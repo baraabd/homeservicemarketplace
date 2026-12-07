@@ -132,14 +132,21 @@ d('Service-area matching and fan-out (real Postgres)', () => {
   }
 
   function area(over: Record<string, unknown> = {}) {
-    return { lat: CENTRE.lat, lng: CENTRE.lng, radiusKm: 25, cityKey: 'aleppo', ...over };
+    return {
+      countryCode: 'SY',
+      lat: CENTRE.lat,
+      lng: CENTRE.lng,
+      radiusKm: 25,
+      cityKey: 'aleppo',
+      ...over,
+    };
   }
 
   async function listIds(serviceArea: Record<string, unknown>, take = 100): Promise<string[]> {
     const { rows } = await repo.listAvailableForProvider({
       excludeSeekerUserId: null,
       categoryIds: [categoryId],
-      serviceArea,
+      serviceArea: { countryCode: 'SY', ...serviceArea },
       take,
     });
     return rows.map((r: { id: string }) => r.id).sort();
@@ -362,6 +369,7 @@ d('Service-area matching and fan-out (real Postgres)', () => {
       });
       for (const row of all) {
         const expected = matchServiceArea(a, {
+          countryCode: 'SY',
           lat: row.locationLat,
           lng: row.locationLng,
           cityKey: row.locationCityKey,
@@ -427,6 +435,8 @@ d('Service-area matching and fan-out (real Postgres)', () => {
           serviceAreaRadiusKm: 25,
           serviceAreaCity: 'Aleppo',
           serviceAreaCityKey: 'aleppo',
+          serviceAreaCountryCode: 'SY',
+          serviceAreaCountry: 'Syria',
         });
       }
       await prisma.providerProfile.createMany({ data: rows });
@@ -448,7 +458,7 @@ d('Service-area matching and fan-out (real Postgres)', () => {
       for (;;) {
         const page = await providerRepo.listEligibleRecipientsPage({
           categoryId: null,
-          location: { lat: CENTRE.lat, lng: CENTRE.lng, cityKey: 'aleppo' },
+          location: { countryCode: 'SY', lat: CENTRE.lat, lng: CENTRE.lng, cityKey: 'aleppo' },
           excludeSeekerUserId: seekerUserId,
           // Geo superset under test; authority is decided by the caller (E-13).
           authority: { status: 'ACTIVE', deletedAt: null },
@@ -474,7 +484,7 @@ d('Service-area matching and fan-out (real Postgres)', () => {
       // Providers all have a 25 km radius and sit 0..198 km out, so only
       // those within 25 km of the centre should match. The SQL selects a
       // superset; this asserts the exact filter actually narrows it.
-      const location = { lat: CENTRE.lat, lng: CENTRE.lng, cityKey: null };
+      const location = { countryCode: 'SY', lat: CENTRE.lat, lng: CENTRE.lng, cityKey: null };
       let matched = 0;
       let scanned = 0;
       let cursorId: string | undefined;
@@ -495,6 +505,7 @@ d('Service-area matching and fan-out (real Postgres)', () => {
           if (
             matchServiceArea(
               {
+                countryCode: p.serviceAreaCountryCode,
                 lat: p.serviceAreaLat,
                 lng: p.serviceAreaLng,
                 radiusKm: p.serviceAreaRadiusKm,
@@ -522,7 +533,7 @@ d('Service-area matching and fan-out (real Postgres)', () => {
       for (;;) {
         const page = await providerRepo.listEligibleRecipientsPage({
           categoryId: null,
-          location: { lat: CENTRE.lat, lng: CENTRE.lng, cityKey: 'aleppo' },
+          location: { countryCode: 'SY', lat: CENTRE.lat, lng: CENTRE.lng, cityKey: 'aleppo' },
           excludeSeekerUserId: seekerUserId,
           // Geo superset under test; authority is decided by the caller (E-13).
           authority: { status: 'ACTIVE', deletedAt: null },

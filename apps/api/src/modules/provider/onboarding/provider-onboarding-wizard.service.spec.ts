@@ -1,3 +1,8 @@
+import { cityDelegate } from '../../../../test/support/provider-city-fixture';
+import {
+  resolveWorkAreaCity,
+  type WorkAreaCitySelection,
+} from '../../../shared/geo/work-area-city';
 import type { AuthenticationContacts } from '../../../shared/identity/verified-contact';
 import { ValidationPipe } from '@nestjs/common';
 import type {
@@ -58,8 +63,9 @@ function makeCompleteProfile(
     bio: 'I handle residential and light commercial electrical work, including fault finding.',
     headline: 'Certified electrician, 10 years experience',
     phoneNumber: '+46701234567',
-    serviceAreaCity: 'Gothenburg',
-    serviceAreaCountry: 'Sweden',
+    serviceAreaCountryCode: 'SE',
+    serviceAreaCity: over.serviceAreaCountryCode === 'SY' ? 'Aleppo' : 'Gothenburg',
+    serviceAreaCountry: over.serviceAreaCountryCode === 'SY' ? 'Syria' : 'Sweden',
     serviceAreaCityKey: 'gothenburg',
     serviceAreaLat: null,
     serviceAreaLng: null,
@@ -118,7 +124,9 @@ function makeCompleteProfile(
 
 interface Harness {
   service: ProviderOnboardingWizardService;
-  providers: jest.Mocked<Pick<ProviderProfileRepository, 'findByUserIdWithCategories'>>;
+  providers: jest.Mocked<
+    Pick<ProviderProfileRepository, 'findByUserIdWithCategories' | 'resolveOperatingCity'>
+  >;
   drafts: Record<string, jest.Mock>;
   categories: Record<string, jest.Mock>;
   audit: { record: jest.Mock };
@@ -132,6 +140,7 @@ interface Harness {
   /** Sprint 09B.29 Phase 5 (C1) — the onboarding defaults, a no-op double. */
   defaults: { apply: jest.Mock; recordExplicitRadius: jest.Mock };
   trx: {
+    providerProfileCorrection: { findFirst: jest.Mock };
     providerProfile: { update: jest.Mock; updateMany: jest.Mock; findFirst: jest.Mock };
     providerOnboardingSubmission: { create: jest.Mock };
     providerCategoryApplication: { create: jest.Mock };
@@ -183,6 +192,8 @@ function build(
       : over.draft;
 
   const trx = {
+    city: cityDelegate(),
+    providerProfileCorrection: { findFirst: jest.fn().mockResolvedValue(null) },
     providerProfile: {
       update: jest.fn().mockResolvedValue(profile),
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
@@ -227,7 +238,12 @@ function build(
 
   const providers = {
     findByUserIdWithCategories: jest.fn().mockResolvedValue(profile),
-  } as unknown as jest.Mocked<Pick<ProviderProfileRepository, 'findByUserIdWithCategories'>>;
+    resolveOperatingCity: jest.fn((selection: WorkAreaCitySelection) =>
+      resolveWorkAreaCity(trx as never, selection),
+    ),
+  } as unknown as jest.Mocked<
+    Pick<ProviderProfileRepository, 'findByUserIdWithCategories' | 'resolveOperatingCity'>
+  >;
 
   const drafts = {
     lockProfileForMutation: jest.fn().mockResolvedValue(undefined),
@@ -677,7 +693,7 @@ describe('review and submit — the enabled market must agree', () => {
     });
     const draft = await h.service.get('u-1');
     expect(draft.data.serviceAreaCountryCode).toBe('SY');
-    expect(draft.data.serviceAreaCountry).toBeNull();
+    expect(draft.data.serviceAreaCountry).toBe('Syria');
     expect(draft.steps.find((step) => step.step === 'LOCATION')?.complete).toBe(true);
     expect(draft.missing.some((issue) => issue.field === 'serviceAreaCountry')).toBe(false);
     expect((await h.service.hub('u-1')).tasks.find((task) => task.id === 'WORK_AREA')?.status).toBe(
@@ -895,6 +911,22 @@ describe('submit — completeness and idempotency', () => {
     await expect(h.service.submit('u-1', { version: 3 })).rejects.toMatchObject({ status: 409 });
   });
 
+  it('keeps requested profile fields locked if a separate lifecycle action reopens onboarding', async () => {
+    const h = build({
+      profile: makeCompleteProfile({ status: 'REJECTED', onboardingState: 'RETURNED' }),
+    });
+    h.trx.providerProfileCorrection.findFirst.mockResolvedValue({ id: 'active-correction' });
+    await expect(
+      h.service.patchStep('u-1', 'PROFILE', { version: 3, bio: 'Bypassed correction' }),
+    ).rejects.toMatchObject({
+      status: 409,
+      details: { reason: 'PROFILE_CORRECTION_REQUIRES_APPROVAL' },
+    });
+    expect(h.drafts.lockProfileForMutation).toHaveBeenCalled();
+    expect(h.trx.providerProfile.update).not.toHaveBeenCalled();
+    expect(h.drafts.advanceIfVersion).not.toHaveBeenCalled();
+  });
+
   it('refuses a submission raised against a stale version', async () => {
     const h = build();
     await expect(h.service.submit('u-1', { version: 1 })).rejects.toMatchObject({ status: 409 });
@@ -1074,7 +1106,7 @@ describe('patchStep — LOCATION and the earned ceiling', () => {
   });
 
   it('records the decision on a LOCATION write', async () => {
-    const h = build();
+    const h = build({ profile: makeCompleteProfile({ serviceAreaCountryCode: 'SY' }) });
     await h.service.patchStep('u-1', 'LOCATION', { version: 3, serviceAreaCity: 'Damascus' });
     expect(h.expansion.record).toHaveBeenCalled();
   });
@@ -1353,7 +1385,10 @@ describe('patchStep — AVAILABILITY', () => {
   });
 
   it('refuses hours with no timezone to record them in', async () => {
-    const h = build({ intervals: [] });
+    const h = build({
+      intervals: [],
+      profile: makeCompleteProfile({ serviceAreaCountryCode: null }),
+    });
     await expect(
       h.service.patchStep('u-1', 'AVAILABILITY', {
         version: 3,
@@ -1365,7 +1400,7 @@ describe('patchStep — AVAILABILITY', () => {
   it('re-stamps the existing week when only the timezone changes', async () => {
     // Leaving old intervals on the old zone would silently split one schedule
     // across two, which nothing downstream expects.
-    const h = build();
+    const h = build({ profile: makeCompleteProfile({ serviceAreaCountryCode: null }) });
     await h.service.patchStep('u-1', 'AVAILABILITY', { version: 3, timezone: 'Asia/Damascus' });
 
     expect(h.drafts.replaceAvailability).toHaveBeenCalledWith(
@@ -1433,6 +1468,18 @@ describe('patchStep — CONSENT', () => {
 // THE EDIT LOCK AND THE WAY OUT OF IT
 // ─────────────────────────────────────────────────────────────────────────────
 describe('the edit lock', () => {
+  it.each(['ACTIVE', 'SUSPENDED'] as const)(
+    'does not reopen a legacy %s profile with a stale DRAFT onboarding axis',
+    async (status) => {
+      const h = build({ profile: makeCompleteProfile({ status, onboardingState: 'DRAFT' }) });
+      await expect(
+        h.service.patchStep('u-1', 'LOCATION', { version: 3, serviceAreaCity: 'Another city' }),
+      ).rejects.toMatchObject({ status: 409 });
+      expect(h.trx.providerProfile.update).not.toHaveBeenCalled();
+      expect(h.trx.providerProfile.updateMany).not.toHaveBeenCalled();
+    },
+  );
+
   it('blocks edits while the application is in the queue', async () => {
     // Silently reverting a queued application to DRAFT on any edit would make
     // it vanish from the queue without telling anyone, and let someone change
@@ -1623,7 +1670,7 @@ describe('patchStep — against a real ValidationPipe instance', () => {
   });
 
   it('accepts a full week on the AVAILABILITY step', async () => {
-    const h = build();
+    const h = build({ profile: makeCompleteProfile({ serviceAreaCountryCode: null }) });
     const body = await asDto({
       version: 3,
       timezone: 'Asia/Damascus',
@@ -2097,12 +2144,19 @@ describe('patchStep — LOCATION only accepts markets the operator serves', () =
   it('leaves a cleared country alone rather than treating null as a market', async () => {
     // Clearing is not selecting. Whether a draft may be submitted without a
     // country is the completeness policy's decision, not this check's.
-    const h = build();
+    const h = build({
+      profile: makeCompleteProfile({ serviceAreaCountryCode: null, serviceAreaCountry: null }),
+    });
 
     await expect(
       h.service.patchStep('u-1', 'LOCATION', { version: 3, serviceAreaCountryCode: null }),
     ).resolves.toBeDefined();
     expect(h.markets.findEnabled).not.toHaveBeenCalled();
+    expect(h.trx.providerProfile.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ serviceAreaCountryCode: null, serviceAreaCountry: null }),
+      }),
+    );
   });
 });
 
@@ -2292,7 +2346,7 @@ describe('C2 — a partial LOCATION write cannot bypass the market check', () =>
     ).resolves.toBeDefined();
   });
 
-  it('allows a LOCATION edit when no market has been chosen yet', async () => {
+  it('requires a country before accepting a city selection', async () => {
     // A provider mid-onboarding has no country. That is not an unsupported
     // market — it is an unanswered question, and the completeness policy owns
     // whether it blocks submission.
@@ -2300,7 +2354,7 @@ describe('C2 — a partial LOCATION write cannot bypass the market check', () =>
 
     await expect(
       h.service.patchStep('u-1', 'LOCATION', { version: 3, serviceAreaCity: 'Damascus' }),
-    ).resolves.toBeDefined();
+    ).rejects.toMatchObject({ status: 400, details: { reason: 'COUNTRY_REQUIRED' } });
   });
 });
 

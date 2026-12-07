@@ -9,11 +9,7 @@ import type {
   ListProviderEarningsTransactionsResponse,
 } from '@homeservicemarketplace/contracts';
 
-import {
-  APPROVED_CURRENCY_SCALES,
-  isApprovedCurrency,
-  LAUNCH_CURRENCY,
-} from '@homeservicemarketplace/contracts';
+import { APPROVED_CURRENCY_SCALES, isApprovedCurrency } from '@homeservicemarketplace/contracts';
 
 import { summarizeBookedValue } from '../../../infrastructure/persistence/bookings/booked-value';
 import {
@@ -22,6 +18,7 @@ import {
 } from '../../../infrastructure/persistence/bookings/booking.repository';
 import { ProviderProfileRepository } from '../../../infrastructure/persistence/bids/provider-profile.repository';
 import { AppError } from '../../../shared/errors/app-error';
+import { toProviderProfileSummary } from '../provider-profile.mapper';
 
 const DEFAULT_PAGE_SIZE = 30;
 const RANGE_DAYS: Record<EarningsChartRange, number> = { '7d': 7, '30d': 30, '90d': 90 };
@@ -89,8 +86,24 @@ export class ProviderEarningsService {
   async chart(
     providerUserId: string,
     range: EarningsChartRange,
-    currency: string = LAUNCH_CURRENCY,
+    currency?: string,
   ): Promise<EarningsChart> {
+    if (currency === undefined) {
+      const profile = await this.providers.findByUserIdWithCategories(providerUserId);
+      if (!profile) throw new AppError('NOT_FOUND', 'Provider profile not found.', 404);
+      const pricing = toProviderProfileSummary(profile).pricing;
+      if (pricing?.status !== 'AVAILABLE')
+        throw new AppError(
+          'CONFLICT',
+          'Choose a recorded currency or review your operating area.',
+          409,
+          {
+            reason:
+              pricing?.status === 'UNAVAILABLE' ? pricing.reason : 'MARKET_PRICING_UNAVAILABLE',
+          },
+        );
+      currency = pricing.currency;
+    }
     if (!isApprovedCurrency(currency)) {
       throw new AppError('VALIDATION_ERROR', 'Currency is not approved.', 400, {
         reason: 'CURRENCY_NOT_APPROVED',

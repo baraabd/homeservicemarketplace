@@ -10,11 +10,13 @@ import { parseArgs } from 'node:util';
 // dependency identity too: the lockfile resolves deepmerge and both picomatch
 // major versions to repository-owned security forks. A control must contain
 // every installed source file. Keep this list sorted; documentation/tests
-// do not affect the installed runtime.
+// do not affect the installed runtime. The database workspace manifest is
+// included because its shared-contract dependency changes the install graph.
 export const DEPENDENCY_PATHS = [
   'apps/api/package.json',
   'apps/web/package.json',
   'package.json',
+  'packages/database/package.json',
   'pnpm-lock.yaml',
   'vendor/deepmerge/index.cjs',
   'vendor/deepmerge/index.d.ts',

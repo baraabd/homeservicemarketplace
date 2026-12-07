@@ -4,6 +4,11 @@ import type {
 } from '@homeservicemarketplace/contracts';
 
 import type { ProviderProfileWithCategories } from '../../infrastructure/persistence/bids/provider-profile.repository';
+import {
+  canonicalCountryName,
+  marketPrice,
+  providerCountry,
+} from '../../shared/geo/market-pricing';
 
 // Single wire mapper for a provider profile.
 //
@@ -16,6 +21,18 @@ import type { ProviderProfileWithCategories } from '../../infrastructure/persist
 export function toProviderProfileSummary(
   row: ProviderProfileWithCategories,
 ): ProviderProfileSummary {
+  const city = row.operatingCity;
+  const country = providerCountry(row);
+  const verified =
+    !!city?.isActive &&
+    city.countryCode === country &&
+    [
+      city.cityKey,
+      city.labelEn.toLowerCase(),
+      city.labelAr.toLowerCase(),
+      ...city.aliases,
+    ].includes(row.serviceAreaCity?.trim().toLowerCase() ?? '');
+  const price = marketPrice(country);
   const categories: ProviderServiceCategoryRef[] = row.serviceCategories.map((link) => ({
     id: link.serviceCategory.id,
     slug: link.serviceCategory.slug,
@@ -39,7 +56,22 @@ export function toProviderProfileSummary(
     availability: row.availability,
     status: row.status,
     serviceAreaCity: row.serviceAreaCity,
-    serviceAreaCountry: row.serviceAreaCountry,
+    serviceAreaCityId: verified ? city!.id : (row.serviceAreaCityId ?? null),
+    serviceAreaValidation: verified ? 'VERIFIED' : 'REVIEW_REQUIRED',
+    serviceAreaCityCenter:
+      verified && city?.latitude != null && city.longitude != null
+        ? { lat: city.latitude, lng: city.longitude }
+        : null,
+    pricing: !country
+      ? { status: 'UNAVAILABLE', reason: 'OPERATING_COUNTRY_REQUIRED' }
+      : !verified
+        ? { status: 'UNAVAILABLE', reason: 'WORK_AREA_REVIEW_REQUIRED' }
+        : price
+          ? { status: 'AVAILABLE', ...price }
+          : { status: 'UNAVAILABLE', reason: 'MARKET_PRICING_UNAVAILABLE' },
+    serviceAreaCountry: canonicalCountryName(country) ?? row.serviceAreaCountry,
+    serviceAreaCountryCode: country,
+    serviceAreaRevision: row.serviceAreaRevision ?? 0,
     serviceAreaLat: row.serviceAreaLat,
     serviceAreaLng: row.serviceAreaLng,
     serviceAreaRadiusKm: row.serviceAreaRadiusKm,

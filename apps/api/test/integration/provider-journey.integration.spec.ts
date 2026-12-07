@@ -63,10 +63,10 @@ d('Provider journey, flags ON (real AppModule, real Postgres, real Redis)', () =
   const REVIEWER_EMAIL = addr('reviewer');
   const PASSWORD = 'Journey!Passw0rd';
 
-  // XH: the live-policy-per-scope index is GLOBAL, and XA–XG are taken by the
-  // sibling suites. A country nobody else claims is what lets this suite own a
-  // policy without serialising against them.
-  const JOURNEY_COUNTRY = 'XH';
+  // Use a real supported market and catalog city through the same LOCATION
+  // route as a provider. The temporary SE policy is protected by the exclusive
+  // lifecycle lock below, so parallel providers cannot observe this policy.
+  const JOURNEY_COUNTRY = 'SE';
   const POLICY_VERSION = '2099.13-provider-journey-v1';
   const LEAF_CATEGORY_ID = 'it-provider-journey-leaf';
 
@@ -272,13 +272,30 @@ d('Provider journey, flags ON (real AppModule, real Postgres, real Redis)', () =
       select: { id: true },
     });
     const submissionIds = submissions.map((submission: { id: string }) => submission.id);
+    // Suspending this provider emits a notification with its own generated ID.
+    // Capture it before deletion so its outbox delivery cannot leak into a
+    // later suite that legitimately consumes the whole queue.
+    const notifications = await prisma.notification.findMany({
+      where: { userId },
+      select: { id: true },
+    });
+    const notificationIds = notifications.map((notification: { id: string }) => notification.id);
 
     await prisma.notification.deleteMany({ where: { userId } });
     await prisma.auditEvent.deleteMany({ where: { userId } });
     await prisma.verificationAccessLog.deleteMany({ where: { caseId: { in: caseIds } } });
     await prisma.outboxEvent.deleteMany({
       where: {
-        aggregateId: { in: [...caseIds, ...profileIds, ...assetIds, ...submissionIds, ...ids] },
+        aggregateId: {
+          in: [
+            ...caseIds,
+            ...profileIds,
+            ...assetIds,
+            ...submissionIds,
+            ...notificationIds,
+            ...ids,
+          ],
+        },
       },
     });
     await prisma.verificationDecision.deleteMany({ where: { caseId: { in: caseIds } } });
@@ -315,74 +332,16 @@ d('Provider journey, flags ON (real AppModule, real Postgres, real Redis)', () =
   }
 
   beforeAll(async () => {
-    // EXCLUSIVE on both, and this is not caution — it is what this suite is.
-    //
-    // A fixture namespace isolates rows a suite CREATES. It cannot isolate a
-    // sweep, and this journey drives two of them: `scanPending()` scans every
-    // PENDING asset in the database, and `runOnce()` expires every grant that
-    // is due. Both are global by design — that is correct in production, where
-    // there is one of each and it should reach everything.
-    //
-    // Held shared, the journey therefore reached into sibling suites mid-flight
-    // and the run was flaky in a way that pointed at innocent tests: three
-    // consecutive full runs produced two different failures, in
-    // `outbox.integration` ("reclaims an event orphaned by a worker that died
-    // mid-flight") and in `work-access-enforcement` ("two concurrent sweeps
-    // expire once"), and a clean third. Neither suite was broken; this one had
-    // expired their grants and enqueued rows their consumer then claimed.
-    //
-    // db-isolation.ts already names the case: a suite that intentionally
-    // mutates SHARED rows table-wide takes the lock EXCLUSIVE. Ordered
-    // lifecycle-then-outbox, the same order every other suite uses, so no two
-    // suites can deadlock on the pair.
-    // Sprint 09B.29 Phase 5B — taken as ONE SET, atomically.
-    //
-    // Acquiring these one after another is hold-and-wait: the second
-    // acquisition can queue for up to the whole budget while the first is
-    // already held, so every suite waiting on the first is blocked by a
-    // suite that is doing no work. That is what took CI down — see
-    // `acquireAdvisoryLocks` in test/support/db-isolation.ts.
-    //
-    // The set is sorted into the canonical order by the helper, so the
-    // order written here cannot be wrong.
+    // Acquire the whole lock set atomically. The temporary SE verification
+    // policy must not affect providers in parallel suites; the global outbox
+    // and media sweeps likewise require exclusive ownership of their tables.
+    // The shared grant lock also excludes the separate global expiry-sweep suite.
     locks = await acquireAdvisoryLocks([
-      // SHARED, not exclusive — corrected in Phase 5B after measuring.
-      //
-      // This lock was taken EXCLUSIVE before `workAccessGrants` (9B.21) and
-      // `mediaAssets` (Phase 5) existed, when it was the only thing standing
-      // between this journey and the two GLOBAL sweeps it drives. Those sweeps
-      // now have their own locks, held exclusively below, and they are what the
-      // original flakes were actually about — the failures named
-      // `outbox.integration` and `work-access-enforcement`, not anything
-      // lifecycle-wide.
-      //
-      // Nothing here reads or writes ProviderProfile table-wide: every access is
-      // scoped to this suite's own userIds or a findUnique. EXCLUSIVE therefore
-      // bought nothing and cost a great deal — it excluded the ~24 suites that
-      // hold this SHARED for their whole run, and the resulting starvation is
-      // what timed out in CI. Measured at --maxWorkers=4: worst acquisition
-      // 74.3s of a 120s budget as exclusive.
-      //
-      // SHARED still excludes `provider-lifecycle-backfill`, which is the one
-      // suite that genuinely rewrites the lifecycle axes table-wide and takes
-      // this EXCLUSIVE. That mutual exclusion is the invariant; owning the
-      // table was never part of it.
-      { resource: 'providerLifecycle' as const, mode: 'shared' as const },
+      { resource: 'providerLifecycle' as const, mode: 'exclusive' as const },
       { resource: 'outbox' as const, mode: 'exclusive' as const },
       { resource: 'workAccessGrants' as const, mode: 'shared' as const },
       { resource: 'mediaAssets' as const, mode: 'exclusive' as const },
     ]);
-    // Sprint 9B.21 — SHARED on the grant table, and acquired LAST.
-    //
-    // work-access-enforcement drives the expiry sweep, which scans every
-    // ACTIVE grant TABLE-WIDE and can expire one. Holding this shared keeps
-    // that suite out while this one has grants alive, while letting every
-    // suite here still run beside each other.
-    //
-    // Last, because the order providerLifecycle -> outbox -> workAccessGrants
-    // is the same in every suite. Two suites taking two locks in opposite
-    // orders is a deadlock, and a deadlocked CI job looks like a hang.
-    // LAST in the canonical order. EXCLUSIVE: this suite RUNS a global media sweep.
 
     const db =
       require('@homeservicemarketplace/database') as typeof import('@homeservicemarketplace/database');
@@ -526,6 +485,7 @@ d('Provider journey, flags ON (real AppModule, real Postgres, real Redis)', () =
 
   afterAll(async () => {
     await cleanupFixtures().catch(() => undefined);
+    await prisma?.verificationRequirementPolicy.deleteMany({ where: { version: POLICY_VERSION } });
     await app?.close();
     rmSync(storageRoot, { recursive: true, force: true });
     rmSync(restrictedRoot, { recursive: true, force: true });
@@ -608,8 +568,10 @@ d('Provider journey, flags ON (real AppModule, real Postgres, real Redis)', () =
     await patch('PROVIDER_TYPE', { providerType: 'INDIVIDUAL' });
     await patch('IDENTITY', { displayName: 'Jo the Fixer', phoneNumber: '+46701234567' });
     await patch('LOCATION', {
-      serviceAreaCity: 'Journeyville',
+      serviceAreaCity: 'Stockholm',
+      serviceAreaCityId: 'geonames-2673730',
       serviceAreaCountry: JOURNEY_COUNTRY,
+      serviceAreaCountryCode: JOURNEY_COUNTRY,
       serviceAreaRadiusKm: 25,
     });
     await patch('SPECIALTIES', { specialtyLeafIds: [LEAF_CATEGORY_ID] });

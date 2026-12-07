@@ -18,7 +18,7 @@ import { disputeHttpApp, httpSession, type DisputeHttpApp } from '../support/dis
 //       (scale 2) and read back as exactly 100.25 SAR on the bid, the
 //       booking, the provider wallet and Admin; the server owns the
 //       currency; legacy rows are quarantined, never converted or summed;
-//       the database refuses a verified non-SAR row.
+//       the database refuses a verified row in an unapproved currency.
 //   L — legal: signup persists the exact current Terms/Privacy versions with
 //       the SERVER's time; a stale version is refused identically for a new
 //       and an existing email; no acceptance is inferred for legacy users.
@@ -37,7 +37,7 @@ const enabled = process.env.RUN_DB_INTEGRATION === '1';
   let admin: Session;
 
   const X = 'it-k02-';
-  const CITY = 'K02 Riyadh Test';
+  const CITY = 'Riyadh';
   const KEY = normaliseCityKey(CITY)!;
   const CATEGORY = `${X}cat`;
   const P = { user: `${X}provider`, profile: `${X}provider-pp` };
@@ -127,7 +127,10 @@ const enabled = process.env.RUN_DB_INTEGRATION === '1';
         onboardingState: 'ACCEPTED',
         standingState: 'GOOD',
         verificationState: 'VERIFIED',
+        serviceAreaCountry: 'Saudi Arabia',
+        serviceAreaCountryCode: 'SA',
         serviceAreaCity: CITY,
+        serviceAreaCityId: 'geonames-108410',
         serviceAreaCityKey: KEY,
         serviceCategories: { create: [{ serviceCategoryId: CATEGORY }] },
       },
@@ -388,7 +391,7 @@ const enabled = process.env.RUN_DB_INTEGRATION === '1';
     );
   });
 
-  it('M04 the database refuses a verified non-SAR amount and a verified zero amount', async () => {
+  it('M04 the database refuses a verified amount in an unapproved currency and a verified zero amount', async () => {
     const { db } = h.fixture;
     const reqId = `${X}check-req`;
     await db.serviceRequest.create({
@@ -398,7 +401,7 @@ const enabled = process.env.RUN_DB_INTEGRATION === '1';
         categoryId: CATEGORY,
         scheduleType: 'ASAP',
         status: 'OPEN_FOR_BIDS',
-        addressSnapshot: { city: CITY },
+        addressSnapshot: { city: CITY, country: 'SA' },
         locationCityKey: KEY,
       },
     });

@@ -1,6 +1,6 @@
 import { useCallback } from 'react';
 import { useNavigate } from 'react-router';
-import { CircleCheck, Lock, LogIn, TriangleAlert } from 'lucide-react';
+import { CircleCheck, TriangleAlert } from 'lucide-react';
 import type {
   ProviderOnboardingHubGroup,
   ProviderOnboardingHubTask,
@@ -31,6 +31,7 @@ import {
 import { HubTaskRow } from './HubTaskRow';
 import { OnboardingAlert } from './OnboardingAlert';
 import { OnboardingShell } from './OnboardingShell';
+import { OnboardingSessionExpiredScreen } from './OnboardingSessionExpiredScreen';
 import { ReviewFeedback } from './ReviewFeedback';
 
 // Sprint 9B.16 — the resumable hub.
@@ -139,62 +140,11 @@ export function OnboardingHubScreen() {
   // branch is scoped to the one that really is a sign-in problem.
   if (view.state === 'UNAUTHORIZED') {
     return (
-      <OnboardingShell
-        title={lifecycle.expiredTitle}
-        // 0%, drawn rather than omitted: the reference keeps the rule on this
-        // screen, and an empty one is the honest picture of an application
-        // nobody can currently read.
-        progress={0}
+      <OnboardingSessionExpiredScreen
+        lang={lang}
         onClose={closeApplication}
-        padded={false}
-        footer={
-          <ProviderButton
-            tone="primary"
-            shape="onboarding"
-            size="block"
-            onClick={() => navigate('/login', { state: { returnTo: '/provider/onboarding' } })}
-            data-testid="session-expired-sign-in"
-          >
-            {lifecycle.expiredCta}
-          </ProviderButton>
-        }
-      >
-        <div
-          className="grid flex-1 text-center"
-          style={{ alignContent: 'center', gap: 16, padding: '28px 20px 31px' }}
-          data-testid="session-expired"
-          role="status"
-          aria-live="polite"
-        >
-          <span
-            className="flex items-center justify-center bg-pv-accent-subtle text-pv-accent-hover"
-            style={{ width: '72px', height: '72px', borderRadius: 24, margin: 'auto' }}
-            aria-hidden="true"
-          >
-            <LogIn size={16} strokeWidth={1.8} />
-          </span>
-          <h2
-            className="break-words text-pv-hero text-pv-text"
-            style={{ fontWeight: 500, lineHeight: 1.4 }}
-          >
-            {lifecycle.expiredHeading}
-          </h2>
-          <p className="break-words text-pv-body text-pv-muted" style={{ lineHeight: 1.8 }}>
-            {lifecycle.expiredLead}
-          </p>
-          {/* The sentence a provider in this moment actually wants. An expired
-              session is frightening in proportion to how much unsaved work they
-              imagine they had; saying what survived is the whole job of this
-              block. */}
-          <OnboardingAlert
-            tone="danger"
-            icon={Lock}
-            title={lifecycle.expiredSafeTitle}
-            body={lifecycle.expiredSafeBody}
-            data-testid="session-expired-safe"
-          />
-        </div>
-      </OnboardingShell>
+        onSignIn={() => navigate('/login', { state: { returnTo: '/provider/onboarding' } })}
+      />
     );
   }
 

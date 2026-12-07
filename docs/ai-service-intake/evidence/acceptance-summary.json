@@ -1,0 +1,36 @@
+{
+  "date": "2026-12-07",
+  "source": "freshly reconstructed and reverified source",
+  "originalBase": "209b7395cf3c8c3e58a68848580ffbb57957f3bb",
+  "integratedDevelop": "cf6bb83dbeef80ae4d20328a66b18fd2b851bc1a",
+  "focusedTests": {
+    "api": 198,
+    "postgresIntegration": 12,
+    "components": 58,
+    "browser": 3,
+    "total": 271
+  },
+  "browser": {
+    "testsPassed": 3,
+    "failed": 0,
+    "skipped": 0,
+    "flaky": 0,
+    "durationSeconds": 28.392,
+    "languages": ["ar", "en"],
+    "widthsCssPx": [320, 390, 430, 768, 1024, 1440],
+    "reflow200PercentEquivalent": {
+      "width": 720,
+      "height": 450
+    },
+    "applicationApiMocked": false,
+    "liveExternalModelVerified": false,
+    "staticAssets": "repository-pinned fonts and icons",
+    "localChromium": "152.0.7977.0",
+    "officialCiBrowser": "separate GitHub Actions acceptance"
+  },
+  "database": {
+    "appliedMigrations": 86,
+    "checksumsVerified": true
+  },
+  "remoteCi": "tracked on the current pull request head, not counted as a local result"
+}

@@ -58,17 +58,24 @@ export default defineConfig(async ({ mode, command, isPreview }) => {
         : []),
     ],
     resolve: {
-      alias: {
-        '@': path.resolve(__dirname, './src'),
+      alias: [
+        { find: '@', replacement: path.resolve(__dirname, './src') },
         // The shared contracts package is emitted as CommonJS for Nest, but
         // browser code must never execute that CommonJS barrel directly.
         // Resolve the web app to the TypeScript source barrel instead so Vite
         // handles it as native ESM in BOTH dev and production builds.
-        '@homeservicemarketplace/contracts': path.resolve(
-          __dirname,
-          '../../packages/contracts/src/index.ts',
-        ),
-      },
+        {
+          find: '@homeservicemarketplace/contracts',
+          replacement: path.resolve(__dirname, '../../packages/contracts/src/index.ts'),
+        },
+        // Leaflet 1.9 publishes ESM but its package main points at the full
+        // CommonJS distribution. Resolve only the bare import so Vite can
+        // remove unused map APIs; CSS/image subpaths retain their own assets.
+        {
+          find: /^leaflet$/,
+          replacement: path.resolve(__dirname, 'node_modules/leaflet/dist/leaflet-src.esm.js'),
+        },
+      ],
     },
     // Seed the dependencies observed by the real cold-start scanner directly.
     // Scanning index.html walked the entire eagerly imported app before React

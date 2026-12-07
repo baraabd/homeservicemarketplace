@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import MockAdapter from 'axios-mock-adapter';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -61,12 +61,10 @@ vi.mock('react-leaflet', () => ({
 vi.mock('leaflet', () => {
   const IconDefaultPrototype: { _getIconUrl?: unknown } = {};
   return {
-    default: {
-      divIcon: vi.fn((opts: unknown) => opts ?? {}),
-      latLngBounds: vi.fn(() => ({})),
-      Icon: {
-        Default: { prototype: IconDefaultPrototype, mergeOptions: vi.fn() },
-      },
+    divIcon: vi.fn((opts: unknown) => opts ?? {}),
+    latLngBounds: vi.fn(() => ({})),
+    Icon: {
+      Default: { prototype: IconDefaultPrototype, mergeOptions: vi.fn() },
     },
   };
 });
@@ -76,6 +74,7 @@ vi.mock('leaflet/dist/leaflet.css', () => ({}));
 import { api } from '../../../lib/api';
 import { LanguageProvider } from '../../i18n/LanguageContext';
 import { JobWizardModal } from './JobWizardModal';
+import { INTAKE_TEST_CATALOG, intakeTestView } from '../../features/request-intake/testFixtures';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Sprint 4 Slice 4.1 — Job Wizard Location + Date/Time runtime fix.
@@ -96,7 +95,12 @@ import { JobWizardModal } from './JobWizardModal';
 //   • Legacy hardcoded "Mar 15, 2026" / "10:00 AM" strings never appear
 // ─────────────────────────────────────────────────────────────────────────────
 
-function renderWizard(opts?: { categoryId?: string | null; service?: string }) {
+function renderWizard(opts?: {
+  categoryId?: string | null;
+  service?: string;
+  requester?: { displayName: string; isProvider: boolean };
+  onClose?: () => void;
+}) {
   const qc = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
@@ -106,8 +110,9 @@ function renderWizard(opts?: { categoryId?: string | null; service?: string }) {
         <JobWizardModal
           service={opts?.service ?? 'Plumbing'}
           categoryId={opts?.categoryId === undefined ? 'cat-plumbing' : opts.categoryId}
+          requester={opts?.requester ?? { displayName: 'Customer One', isProvider: false }}
           isOpen
-          onClose={() => {}}
+          onClose={opts?.onClose ?? (() => {})}
         />
       </LanguageProvider>
     </QueryClientProvider>,
@@ -158,6 +163,8 @@ let originalGeolocation: Geolocation | undefined;
 beforeEach(() => {
   mock = new MockAdapter(api);
   mock.onGet('/v1/services').reply(200, { items: CATALOG });
+  // These legacy location/media tests exercise a genuinely unsupported service template.
+  mock.onGet('/v1/me/request-intakes/templates').reply(200, { templates: [], workTypeLabels: {} });
   // Capture the env's pre-test geolocation so each test can install its
   // own mock and we restore cleanly afterwards. jsdom ships with no
   // geolocation by default, hence the optional type.
@@ -182,7 +189,9 @@ afterEach(() => {
 // Click "Next Step" on step 1 to land on step 2 (where location/time
 // inputs live).
 async function advanceToStep2() {
-  fireEvent.click(await screen.findByRole('button', { name: /next step/i }));
+  const next = await screen.findByRole('button', { name: /next step/i });
+  await waitFor(() => expect(next).not.toBeDisabled());
+  fireEvent.click(next);
   await screen.findByRole('button', { name: /confirm job/i });
 }
 
@@ -192,6 +201,166 @@ async function advanceToStep2() {
 async function awaitDefaultAddressFilled() {
   await waitFor(() => expect(screen.getByDisplayValue(COMPOSED_DEFAULT)).toBeInTheDocument());
 }
+
+describe('JobWizardModal — structured publication', () => {
+  const intakeRoot = '/v1/me/request-intakes';
+
+  it('pins the explicitly reviewed revision and locks editing through publication', async () => {
+    const onClose = vi.fn();
+    const ready = intakeTestView({
+      answers: { 'fixture.location': 'under_sink' },
+      evaluation: {
+        readiness: 'quote',
+        canPublish: true,
+        missingRequiredIds: [],
+        invalidAnswerIds: [],
+        unknownQuestionIds: [],
+        reasons: [],
+        answeredCount: 1,
+        totalRequired: 1,
+      },
+    });
+    let acknowledgeReview!: (response: [number, ReturnType<typeof intakeTestView>]) => void;
+    let acknowledgePublish!: (response: [number, { id: string; status: string }]) => void;
+    mock.onGet(`${intakeRoot}/templates`).reply(200, INTAKE_TEST_CATALOG);
+    mock.onGet(intakeRoot).reply(200, { items: [] });
+    mock.onPost(intakeRoot).reply(201, ready);
+    mock.onPost(`${intakeRoot}/intake-owned/review`).reply(
+      () =>
+        new Promise((resolve) => {
+          acknowledgeReview = resolve;
+        }),
+    );
+    mock.onGet('/v1/me/addresses').reply(200, { items: [DEFAULT_ADDRESS] });
+    mock.onPost('/v1/me/requests').reply(
+      () =>
+        new Promise((resolve) => {
+          acknowledgePublish = resolve;
+        }),
+    );
+    renderWizard({ onClose });
+    fireEvent.change(await screen.findByLabelText('What would you like done?'), {
+      target: { value: 'repair' },
+    });
+    const start = screen.getByRole('button', { name: 'Start guided questions' });
+    await waitFor(() => expect(start).not.toBeDisabled());
+    fireEvent.click(start);
+    const review = screen.getByRole('button', { name: 'Review request description' });
+    await waitFor(() => expect(review).not.toBeDisabled());
+    fireEvent.click(review);
+    await screen.findByRole('heading', {
+      name: 'Check the description professionals will receive',
+    });
+    expect(mock.history.post.filter((item) => item.url?.endsWith('/review'))).toHaveLength(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm description and continue' }));
+    await waitFor(() =>
+      expect(mock.history.post.filter((item) => item.url?.endsWith('/review'))).toHaveLength(1),
+    );
+    expect(screen.queryByRole('button', { name: /confirm job/i })).toBeNull();
+    await act(async () => {
+      acknowledgeReview([
+        200,
+        {
+          ...ready,
+          status: 'REVIEWED',
+          reviewedRevision: 1,
+          reviewedAt: '2026-12-06T10:01:00.000Z',
+        },
+      ]);
+    });
+    const confirmJob = await screen.findByRole('button', { name: /confirm job/i });
+    await awaitDefaultAddressFilled();
+    fireEvent.click(confirmJob);
+    await waitFor(() =>
+      expect(mock.history.post.filter((item) => item.url === '/v1/me/requests')).toHaveLength(1),
+    );
+    const back = screen.getByRole('button', { name: 'Back to questions' });
+    expect(back).toBeDisabled();
+    expect(screen.getByDisplayValue(COMPOSED_DEFAULT)).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Schedule Later' })).toBeDisabled();
+    expect(screen.getByTestId('job-wizard-locate-me')).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    fireEvent.click(back);
+    expect(screen.queryByLabelText('What would you like done?')).toBeNull();
+    expect(mock.history.patch).toHaveLength(0);
+    const payload = JSON.parse(
+      mock.history.post.find((item) => item.url === '/v1/me/requests')!.data as string,
+    );
+    expect(payload).toMatchObject({
+      intakeId: 'intake-owned',
+      intakeRevision: 1,
+      intakeLocale: 'en',
+      categoryId: 'cat-plumbing',
+    });
+    expect(payload).not.toHaveProperty('seekerUserId');
+    await act(async () => {
+      acknowledgePublish([201, { id: 'request-confirmed', status: 'OPEN_FOR_BIDS' }]);
+    });
+    await screen.findByRole('heading', { name: /job posted/i });
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+  });
+
+  it('does not expose legacy publication when the intake catalog is unavailable', async () => {
+    mock.onGet(`${intakeRoot}/templates`).reply(503, {});
+    mock.onGet('/v1/me/addresses').reply(200, { items: [DEFAULT_ADDRESS] });
+    renderWizard();
+    await screen.findByText(
+      'The request questions could not be loaded. Your description is still here. Please retry.',
+    );
+    expect(screen.getByRole('button', { name: /next step/i })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: /confirm job/i })).toBeNull();
+    expect(mock.history.post).toHaveLength(0);
+  });
+
+  it('offers an explicit warned exit after a 403 save failure while preserving the server draft', async () => {
+    const onClose = vi.fn();
+    mock.onGet(`${intakeRoot}/templates`).reply(200, INTAKE_TEST_CATALOG);
+    mock.onGet(intakeRoot).reply(200, { items: [] });
+    mock.onPost(intakeRoot).reply(201, intakeTestView());
+    mock.onPatch(`${intakeRoot}/intake-owned`).reply(403, { error: { code: 'FORBIDDEN' } });
+    mock.onGet('/v1/me/addresses').reply(200, { items: [] });
+    renderWizard({ onClose });
+    fireEvent.change(await screen.findByLabelText('What would you like done?'), {
+      target: { value: 'repair' },
+    });
+    const start = screen.getByRole('button', { name: 'Start guided questions' });
+    await waitFor(() => expect(start).not.toBeDisabled());
+    fireEvent.click(start);
+    fireEvent.click(await screen.findByRole('radio', { name: 'Under the sink' }));
+    const leave = await screen.findByRole('button', { name: 'Close without saving these changes' });
+    expect(
+      screen.getByText(
+        'If you close now, unsaved edits and local attachments will be lost. Your last saved draft remains in your account.',
+      ),
+    ).toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.click(leave);
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(mock.history.patch).toHaveLength(1);
+    expect(mock.history.post.some((item) => item.url?.endsWith('/discard'))).toBe(false);
+  });
+
+  it('allows geolocation to be retried after publication fails while a location callback was pending', async () => {
+    const getCurrentPosition = vi.fn();
+    Object.defineProperty(navigator, 'geolocation', {
+      configurable: true,
+      value: { getCurrentPosition },
+    });
+    mock.onGet('/v1/me/addresses').reply(200, { items: [DEFAULT_ADDRESS] });
+    mock.onPost('/v1/me/requests').reply(503, {});
+    renderWizard();
+    await advanceToStep2();
+    await awaitDefaultAddressFilled();
+    fireEvent.click(screen.getByTestId('job-wizard-locate-me'));
+    expect(screen.getByTestId('job-wizard-locate-me')).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: /confirm job/i }));
+    await screen.findByText("We couldn't post this request. Please try again.");
+    expect(screen.getByTestId('job-wizard-locate-me')).not.toBeDisabled();
+    fireEvent.click(screen.getByTestId('job-wizard-locate-me'));
+    expect(getCurrentPosition).toHaveBeenCalledTimes(2);
+  });
+});
 
 // ── ASAP path ────────────────────────────────────────────────────────────────
 
@@ -251,7 +420,9 @@ describe('JobWizardModal — generic and search entry', () => {
     const picker = screen.getByRole('combobox', { name: 'Choose a service' });
     await waitFor(() => expect(picker).not.toBeDisabled());
     fireEvent.change(picker, { target: { value: 'cat-plumbing' } });
-    expect(screen.getByRole('button', { name: /next step/i })).not.toBeDisabled();
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: /next step/i })).not.toBeDisabled(),
+    );
     expect(mock.history.post).toHaveLength(0);
   });
 
@@ -269,11 +440,43 @@ describe('JobWizardModal — generic and search entry', () => {
     mock.onGet('/v1/me/addresses').reply(200, { items: [] });
     renderWizard({ categoryId: 'cat-plumbing' });
     expect(screen.queryByRole('combobox')).toBeNull();
-    expect(screen.getByRole('button', { name: /next step/i })).not.toBeDisabled();
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: /next step/i })).not.toBeDisabled(),
+    );
   });
 });
 
 describe('JobWizardModal — ASAP', () => {
+  it('identifies the active provider as the customer without changing request ownership in the payload', async () => {
+    mock.onGet('/v1/me/addresses').reply(200, { items: [DEFAULT_ADDRESS] });
+    let postedBody: Record<string, unknown> | undefined;
+    mock.onPost('/v1/me/requests').reply((config) => {
+      postedBody = JSON.parse(config.data as string) as Record<string, unknown>;
+      return [200, { id: 'provider-owned-request', status: 'OPEN_FOR_BIDS' }];
+    });
+    renderWizard({ requester: { displayName: 'Provider1 Provider', isProvider: true } });
+    await advanceToStep2();
+    await awaitDefaultAddressFilled();
+    const account = screen.getByTestId('request-publication-account');
+    expect(account).toHaveTextContent('Provider1 Provider');
+    expect(account).toHaveTextContent('Other eligible professionals');
+    expect(account).toHaveTextContent('not appear among your own job opportunities');
+    fireEvent.click(screen.getByRole('button', { name: /confirm job/i }));
+    await waitFor(() => expect(postedBody).toBeDefined());
+    expect(postedBody).not.toHaveProperty('seekerUserId');
+    expect(postedBody).not.toHaveProperty('requester');
+    expect(postedBody).toMatchObject({ categoryId: 'cat-plumbing', addressId: DEFAULT_ADDRESS.id });
+  });
+
+  it('shows the customer account without a provider-only explanation', async () => {
+    mock.onGet('/v1/me/addresses').reply(200, { items: [DEFAULT_ADDRESS] });
+    renderWizard();
+    await advanceToStep2();
+    const account = screen.getByTestId('request-publication-account');
+    expect(account).toHaveTextContent('Customer One');
+    expect(account).not.toHaveTextContent('job opportunities');
+  });
+
   it('sends scheduleType=ASAP and scheduledAt=null with the saved address id', async () => {
     mock.onGet('/v1/me/addresses').reply(200, { items: [DEFAULT_ADDRESS] });
     let postedBody: Record<string, unknown> = {};

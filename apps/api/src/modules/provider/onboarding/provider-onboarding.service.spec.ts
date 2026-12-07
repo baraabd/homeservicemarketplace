@@ -1,3 +1,4 @@
+import { cityDelegate } from '../../../../test/support/provider-city-fixture';
 import type { AuthenticationContacts } from '../../../shared/identity/verified-contact';
 import type { ProviderProfileStatus } from '@homeservicemarketplace/database';
 
@@ -22,8 +23,9 @@ import { ProviderOnboardingService } from './provider-onboarding.service';
 //   - There was no completeness gate at all, so an application with no
 //     headline, no service area, and no categories was reviewable.
 
+const cityTx = { city: cityDelegate() };
 const tx: TransactionRunner = {
-  run: <T>(fn: (t: undefined) => Promise<T>) => fn(undefined),
+  run: <T>(fn: (t: typeof cityTx) => Promise<T>) => fn(cityTx),
 } as unknown as TransactionRunner;
 
 function makeProfile(over: Partial<ProviderProfileWithCategories> = {}) {
@@ -186,14 +188,14 @@ describe('ProviderOnboardingService', () => {
       const { service, providers, audit } = build();
       const res = await service.submitForReview('u-1');
 
-      expect(providers.submitForReviewIfDraft).toHaveBeenCalledWith('pp-1', undefined);
+      expect(providers.submitForReviewIfDraft).toHaveBeenCalledWith('pp-1', cityTx);
       expect(audit.record).toHaveBeenCalledWith(
         expect.objectContaining({
           type: 'PROVIDER_ONBOARDING_SUBMITTED',
           userId: 'u-1',
           metadata: { previousStatus: 'DRAFT', newStatus: 'PENDING_REVIEW' },
         }),
-        undefined,
+        cityTx,
       );
       expect(res.profile.status).toBe('PENDING_REVIEW');
     });
@@ -258,7 +260,7 @@ describe('ProviderOnboardingService', () => {
     it('returns a queued application to DRAFT', async () => {
       const { service, providers } = build({ profile: makeProfile({ status: 'PENDING_REVIEW' }) });
       await service.withdrawFromReview('u-1');
-      expect(providers.withdrawFromReviewIfPending).toHaveBeenCalledWith('pp-1', undefined);
+      expect(providers.withdrawFromReviewIfPending).toHaveBeenCalledWith('pp-1', cityTx);
     });
 
     it.each(['DRAFT', 'ACTIVE', 'SUSPENDED', 'REJECTED'] as ProviderProfileStatus[])(
@@ -397,7 +399,7 @@ describe('V1 — pending specialty moderation does not deadlock the legacy path'
         type: 'PROVIDER_ONBOARDING_SUBMITTED',
         metadata: { previousStatus: 'DRAFT', newStatus: 'PENDING_REVIEW' },
       }),
-      undefined,
+      cityTx,
     );
   });
 

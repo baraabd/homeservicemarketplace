@@ -51,13 +51,13 @@ describe('K02 formatAmount', () => {
 describe('K02 bid form validation mirrors the server rule', () => {
   it('accepts exact SAR decimals, including Arabic-Indic digits', () => {
     for (const ok of ['100.25', '0.01', '7', '1000000', '١٠٠٫٢٥'])
-      expect(bidPriceError(ok)).toBeNull();
+      expect(bidPriceError(ok, 'SAR')).toBeNull();
   });
   it('refuses lossy, ambiguous and out-of-range input', () => {
-    expect(bidPriceError('100.255')).toBe('TOO_MANY_FRACTION_DIGITS');
-    expect(bidPriceError('1,000')).toBe('INVALID_DECIMAL');
-    expect(bidPriceError('1e3')).toBe('INVALID_DECIMAL');
-    expect(bidPriceError('0')).toBe('AMOUNT_OUT_OF_RANGE');
-    expect(bidPriceError('1000000.01')).toBe('AMOUNT_OUT_OF_RANGE');
+    expect(bidPriceError('100.255', 'SAR')).toBe('TOO_MANY_FRACTION_DIGITS');
+    expect(bidPriceError('1,000', 'SAR')).toBe('INVALID_DECIMAL');
+    expect(bidPriceError('1e3', 'SAR')).toBe('INVALID_DECIMAL');
+    expect(bidPriceError('0', 'SAR')).toBe('AMOUNT_OUT_OF_RANGE');
+    expect(bidPriceError('1000000.01', 'SAR')).toBe('AMOUNT_OUT_OF_RANGE');
   });
 });

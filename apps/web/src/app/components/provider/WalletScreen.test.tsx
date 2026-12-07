@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import MockAdapter from 'axios-mock-adapter';
 
@@ -10,6 +10,7 @@ import { LanguageProvider } from '../../i18n/LanguageContext';
 import { EcosystemProvider } from '../../context/EcosystemContext';
 import { ProviderApp } from './ProviderApp';
 import { WORKING_CAPABILITIES } from '../../../test-support/provider-capability-fixtures';
+import { providerWorkAreaKey } from '../../hooks/provider/useProviderWorkAreaChange';
 
 // Sprint 09B.29 — resolve the code-split screen BEFORE any assertion window.
 //
@@ -69,8 +70,25 @@ let mock: MockAdapter;
 let qc: QueryClient;
 beforeEach(() => {
   mock = new MockAdapter(api);
+  mock.onGet('/v1/money/access').reply(200, { canReadSelf: true, canPurchaseSelf: false });
   qc = createAuthQueryClient();
   mock.onGet('/v1/me/provider/capabilities').reply(200, WORKING_CAPABILITIES);
+  mock.onGet('/v1/me/provider/work-area-change').reply(200, {
+    current: {
+      countryCode: 'SA',
+      country: 'Saudi Arabia',
+      city: 'Riyadh',
+      lat: 24.7,
+      lng: 46.7,
+      radiusKm: 25,
+      timezone: 'Asia/Riyadh',
+    },
+    revision: 0,
+    currentValidation: 'VERIFIED',
+    canRequestChange: true,
+    pending: null,
+    latest: null,
+  });
 });
 afterEach(() => {
   mock.restore();
@@ -108,6 +126,9 @@ const MOCK_PROFILE = {
   status: 'ACTIVE' as const,
   serviceAreaCity: 'Riyadh',
   serviceAreaCountry: 'Saudi Arabia',
+  serviceAreaCountryCode: 'SA',
+  serviceAreaValidation: 'VERIFIED',
+  pricing: { status: 'AVAILABLE', countryCode: 'SA', currency: 'SAR', amountScale: 2 },
   serviceAreaLat: 24.7136,
   serviceAreaLng: 46.6753,
   serviceAreaRadiusKm: 25,
@@ -192,6 +213,138 @@ async function openWalletTab() {
 }
 
 describe('WalletScreen — Sprint 5.6 (refined)', () => {
+  it('refreshes empty totals and the default chart when a work area approval is observed without reloading', async () => {
+    let profile = { ...MOCK_PROFILE, serviceAreaRevision: 0 };
+    let revision = 0;
+    mock.onGet('/v1/auth/me').reply(200, MOCK_ME);
+    mock.onGet('/v1/me/provider/profile').reply(() => [200, { profile }]);
+    mock.onGet('/v1/me/provider/work-area-change').reply(() => [
+      200,
+      {
+        current: {
+          countryCode: profile.serviceAreaCountryCode,
+          country: profile.serviceAreaCountry,
+          city: profile.serviceAreaCity,
+          lat: null,
+          lng: null,
+          radiusKm: 25,
+          timezone: 'Asia/Damascus',
+        },
+        revision,
+        currentValidation: 'VERIFIED',
+        canRequestChange: true,
+        pending: null,
+        latest: null,
+      },
+    ]);
+    mock
+      .onGet('/v1/provider/earnings/summary')
+      .reply(200, { ...SUMMARY, byCurrency: [], completedBookingsCount: 0 });
+    mock.onGet('/v1/provider/earnings/transactions').reply(200, { items: [], nextCursor: null });
+    mock
+      .onGet('/v1/provider/earnings/chart')
+      .reply((config) => [200, { ...CHART, currency: config.params.currency, buckets: [] }]);
+    renderProvider();
+    await openWalletTab();
+    await waitFor(() =>
+      expect(screen.getByTestId('wallet-headline-card')).toHaveTextContent('SAR'),
+    );
+    profile = {
+      ...profile,
+      serviceAreaCountryCode: 'SY',
+      serviceAreaCountry: 'Syria',
+      serviceAreaCity: 'Aleppo',
+      serviceAreaRevision: 1,
+      pricing: { status: 'AVAILABLE', countryCode: 'SY', currency: 'SYP', amountScale: 2 },
+    };
+    revision = 1;
+    await act(async () => {
+      await qc.invalidateQueries({ queryKey: providerWorkAreaKey });
+    });
+    await waitFor(() =>
+      expect(screen.getByTestId('wallet-headline-card')).toHaveTextContent('SYP'),
+    );
+    expect(screen.getByTestId('wallet-headline-card')).not.toHaveTextContent('SAR');
+    expect(screen.getByRole('combobox', { name: 'Chart currency' })).toHaveValue('SYP');
+    await waitFor(() =>
+      expect(
+        mock.history.get.some(
+          (request) =>
+            request.url === '/v1/provider/earnings/chart' && request.params.currency === 'SYP',
+        ),
+      ).toBe(true),
+    );
+    expect(
+      mock.history.get.filter((request) => request.url === '/v1/provider/earnings/summary').length,
+    ).toBeGreaterThan(1);
+  });
+
+  it('uses the approved Syrian currency for an empty wallet and requests that chart currency', async () => {
+    mock.onGet('/v1/auth/me').reply(200, MOCK_ME);
+    mock.onGet('/v1/me/provider/profile').reply(200, {
+      profile: {
+        ...MOCK_PROFILE,
+        serviceAreaCountryCode: 'SY',
+        serviceAreaCity: 'Aleppo',
+        pricing: { status: 'AVAILABLE', countryCode: 'SY', currency: 'SYP', amountScale: 2 },
+      },
+    });
+    mock
+      .onGet('/v1/provider/earnings/summary')
+      .reply(200, { ...SUMMARY, byCurrency: [], completedBookingsCount: 0 });
+    mock.onGet('/v1/provider/earnings/transactions').reply(200, { items: [], nextCursor: null });
+    mock
+      .onGet('/v1/provider/earnings/chart')
+      .reply(200, { ...CHART, currency: 'SYP', buckets: [] });
+    renderProvider();
+    await openWalletTab();
+    const card = screen.getByTestId('wallet-headline-card');
+    await waitFor(() => expect(card).toHaveTextContent('SYP'));
+    expect(card).not.toHaveTextContent('SAR');
+    expect(screen.getByRole('combobox', { name: 'Chart currency' })).toHaveValue('SYP');
+    await waitFor(() =>
+      expect(
+        mock.history.get.some(
+          (request) =>
+            request.url === '/v1/provider/earnings/chart' && request.params.currency === 'SYP',
+        ),
+      ).toBe(true),
+    );
+  });
+
+  it('preserves historical SAR amounts after approval of a Syrian work area', async () => {
+    mock.onGet('/v1/auth/me').reply(200, MOCK_ME);
+    mock.onGet('/v1/me/provider/profile').reply(200, {
+      profile: {
+        ...MOCK_PROFILE,
+        pricing: { status: 'AVAILABLE', countryCode: 'SY', currency: 'SYP', amountScale: 2 },
+      },
+    });
+    mock.onGet('/v1/provider/earnings/summary').reply(200, SUMMARY);
+    mock
+      .onGet('/v1/provider/earnings/transactions')
+      .reply(200, { items: [TX_FIXTURE], nextCursor: null });
+    mock
+      .onGet('/v1/provider/earnings/chart')
+      .reply((config) => [200, { ...CHART, currency: config.params.currency }]);
+    renderProvider();
+    await openWalletTab();
+    expect(await screen.findByText(money('SAR 12,000.00'))).toBeInTheDocument();
+    expect(await screen.findByText(money('SAR 4,500.00'))).toBeInTheDocument();
+    fireEvent.change(screen.getByRole('combobox', { name: 'Chart currency' }), {
+      target: { value: 'SAR' },
+    });
+    await waitFor(() =>
+      expect(
+        mock.history.get.some(
+          (request) =>
+            request.url === '/v1/provider/earnings/chart' && request.params.currency === 'SAR',
+        ),
+      ).toBe(true),
+    );
+    expect(screen.getByText(money('SAR 4,500.00'))).toBeInTheDocument();
+  });
+
   it('renders the canonical summary fields from /v1/provider/earnings/summary', async () => {
     mock.onGet('/v1/auth/me').reply(200, MOCK_ME);
     mock.onGet('/v1/me/provider/profile').reply(200, { profile: MOCK_PROFILE });

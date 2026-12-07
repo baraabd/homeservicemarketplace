@@ -12,6 +12,10 @@ import {
 } from '../../../../test-support/provider-onboarding-fixtures';
 
 import { api } from '../../../../lib/api';
+import {
+  mockWorkAreaCities,
+  WORK_AREA_MARKETS_FIXTURE,
+} from '../../../../test-support/work-area-fixtures';
 import { AuthProvider, createAuthQueryClient } from '../../../../lib/auth-provider';
 import { LanguageProvider } from '../../../i18n/LanguageContext';
 import { ProviderOnboardingWizard } from './ProviderOnboardingWizard';
@@ -510,6 +514,55 @@ describe('autosave', () => {
 // ── resume ──────────────────────────────────────────────────────────────────
 
 describe('resume', () => {
+  it('uses the same country-scoped canonical city selection in the legacy onboarding flow', async () => {
+    mockCatalog();
+    mockWorkAreaCities(mock);
+    mock.onGet('/v1/me/provider/onboarding/markets').reply(200, {
+      markets: WORK_AREA_MARKETS_FIXTURE,
+      selectedCountryCode: 'SA',
+      locationSuggestionAvailable: false,
+    });
+    let stored = completeView({ currentStep: 'LOCATION' });
+    stored = {
+      ...stored,
+      data: {
+        ...stored.data,
+        serviceAreaCountryCode: 'SA',
+        serviceAreaCountry: 'Saudi Arabia',
+        serviceAreaCity: 'Riyadh',
+        serviceAreaCityId: 'sa-riyadh',
+        serviceAreaLat: 24.7,
+        serviceAreaLng: 46.7,
+      },
+    };
+    mock.onGet('/v1/me/provider/onboarding/draft').reply(() => [200, stored]);
+    mock.onPatch('/v1/me/provider/onboarding/steps/LOCATION').reply((config) => {
+      const { version, ...data } = JSON.parse(config.data);
+      stored = { ...stored, version: version + 1, data: { ...stored.data, ...data } };
+      return [200, stored];
+    });
+    renderWizard();
+    const city = await screen.findByRole('combobox', { name: 'City', exact: true });
+    await waitFor(() => expect(city).toHaveValue('sa-riyadh'));
+    expect(within(city).queryByRole('option', { name: 'Aleppo' })).toBeNull();
+    fireEvent.change(screen.getByRole('combobox', { name: 'Country', exact: true }), {
+      target: { value: 'SY' },
+    });
+    await waitFor(() => expect(stored.data.serviceAreaCountryCode).toBe('SY'));
+    expect(stored.data.serviceAreaCity).toBeNull();
+    expect(stored.data.serviceAreaLat).toBeNull();
+    expect(stored.data.serviceAreaLng).toBeNull();
+    await waitFor(() =>
+      expect(within(city).getByRole('option', { name: 'Aleppo' })).toBeInTheDocument(),
+    );
+    expect(within(city).queryByRole('option', { name: 'Riyadh' })).toBeNull();
+    fireEvent.change(city, { target: { value: 'sy-aleppo' } });
+    await waitFor(() => expect(stored.data.serviceAreaCityId).toBe('sy-aleppo'));
+    expect(stored.data.serviceAreaCity).toBe('Aleppo');
+    expect(stored.data.serviceAreaCountryCode).toBe('SY');
+    expect(mock.history.patch).toHaveLength(2);
+  });
+
   it('opens at the first gap, not the furthest step reached', async () => {
     // A provider who skipped step 2 and filled step 5 is blocked by step 2, so
     // that is where a refresh has to take them.

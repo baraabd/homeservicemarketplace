@@ -4,6 +4,12 @@
 // site, can reference the same constants instead of stringly-typed
 // arrays scattered across the codebase.
 export const seekerQueryKeys = {
+  intakes: {
+    root: ['seeker', 'intakes'] as const,
+    templates: () => ['seeker', 'intakes', 'templates'] as const,
+    drafts: () => ['seeker', 'intakes', 'drafts'] as const,
+    detail: (id: string) => ['seeker', 'intakes', 'detail', id] as const,
+  },
   addresses: {
     // Root for *all* address queries — pass to invalidateQueries() to
     // refetch the list after a mutation.

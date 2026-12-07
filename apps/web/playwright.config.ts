@@ -135,6 +135,9 @@ export default defineConfig({
           // Admin navigation, decisions, policy settings and visual evidence
           // are accepted against the same running API, never the UI fixture job.
           '**/admin-review-workflow.real-api.spec.ts',
+          // Support acceptance needs the running outbox worker, Socket.IO,
+          // independent requester/staff sessions, PostgreSQL and Redis.
+          '**/support-service-desk.real-api.spec.ts',
           // Sprint 9B.28 — the persistence journey. Same rule and same reason:
           // it reads the draft back through an independent API client and a
           // second browser context, so a stubbed run could not prove anything
@@ -171,6 +174,8 @@ export default defineConfig({
           // K06 — support operations: real accounts, mail catcher and admin UI.
           '**/k06-support-operations.real-api.spec.ts',
           '**/seeker-history-pagination.real-api.spec.ts',
+          // Reviewed request intake requires real login, drafts and publication.
+          '**/request-intake.real-api.spec.ts',
         ]),
   ],
   // Sprint 09B.29 — one stable snapshot location, shared by the spec that

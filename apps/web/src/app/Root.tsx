@@ -9,6 +9,7 @@ import { Toaster } from './components/ui/sonner';
 import { LanguageProvider, useLang } from './i18n/LanguageContext';
 import { EcosystemProvider } from './context/EcosystemContext';
 import { useAuth } from '../lib/auth-provider';
+import { deriveDisplayName } from '../lib/use-auth-identity';
 import { useIdentityState } from '../lib/use-identity-state';
 import { AuthSessionNotice } from './components/auth/AuthSessionNotice';
 import { setRealtimeLang } from '../lib/realtime/realtime-i18n';
@@ -274,6 +275,10 @@ function RootInner() {
               <JobWizardModal
                 service={wizard.service}
                 categoryId={wizard.categoryId}
+                requester={{
+                  displayName: deriveDisplayName(user),
+                  isProvider: user.roles?.includes('provider') ?? false,
+                }}
                 isOpen={wizard.open}
                 onClose={closeWizard}
               />

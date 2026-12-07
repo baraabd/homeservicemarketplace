@@ -281,3 +281,17 @@ test('the vendored dependency fork is dependency identity: unregistered edits ar
     git('switch', 'repair');
   }
 });
+
+test('the database workspace manifest is dependency identity: unregistered edits are rejected', () => {
+  git('switch', '-c', 'database-manifest-edit', candidate);
+  try {
+    write('packages/database/package.json', 'an unreviewed workspace dependency change\n');
+    const edited = commit('database dependency edited without new controls');
+    assert.throws(
+      () => selectDependencyControls({ ...input(), candidate: edited }),
+      /unregistered candidate dependency change: packages\/database\/package\.json/u,
+    );
+  } finally {
+    git('switch', 'repair');
+  }
+});

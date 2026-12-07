@@ -616,6 +616,28 @@ jobs:
             sleep 1
           done
           echo "::error::vite preview did not come up"; cat /tmp/preview.log; exit 1
+      - name: Accept guided intake, draft recovery and reviewed publication
+        env:
+          E2E_REAL_API: http://127.0.0.1:4010
+          E2E_MAILPIT: http://127.0.0.1:8025
+          E2E_BASE_URL: http://127.0.0.1:4173
+          PLAYWRIGHT_HTML_OUTPUT_DIR: test-results/request-intake-report
+        run: |
+          node scripts/runtime/reset-ci-browser-rate-limits.cjs
+          pnpm --filter @homeservicemarketplace/web exec playwright test \
+            e2e/request-intake.real-api.spec.ts \
+            --project=chromium-desktop --workers=1 --retries=0 \
+            --output=test-results/request-intake
+      - name: Preserve bilingual intake acceptance evidence
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: request-intake-browser-evidence
+          path: |
+            apps/web/test-results/request-intake/
+            apps/web/test-results/request-intake-report/
+          retention-days: 14
+          if-no-files-found: error
       - name: Drive the six task journeys and record the evidence
         env:
           E2E_REAL_API: http://127.0.0.1:4010
@@ -1240,6 +1262,165 @@ jobs:
             /tmp/preview.log
           retention-days: 14
           if-no-files-found: warn
+
+  # Live support acceptance uses isolated services and the existing real
+  # authentication limits, transactional outbox and Socket.IO delivery.
+  support-service-desk-real-api:
+    name: Support service desk real messages and decisions
+    runs-on: ubuntu-latest
+    needs: verify
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: homeservicemarketplace
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s --health-timeout 5s --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s --health-timeout 5s --health-retries 10
+      mailpit:
+        image: axllent/mailpit:latest
+        ports: ['1025:1025', '8025:8025']
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/homeservicemarketplace
+      REDIS_HOST: localhost
+      REDIS_PORT: '6379'
+      JWT_ACCESS_SECRET: ci_only_dummy_secret_at_least_32_chars_long
+      JWT_ISSUER: hsm-api
+      JWT_AUDIENCE: hsm-clients
+      SMTP_HOST: localhost
+      SMTP_PORT: '1025'
+      COOKIE_SECURE: 'false'
+      COOKIE_SAMESITE: lax
+      AUTH_REGISTER_THROTTLE_LIMIT: '200'
+      AUTH_OTP_VERIFY_THROTTLE_LIMIT: '400'
+      GLOBAL_THROTTLE_LIMIT: '5000'
+      CORS_ORIGINS: http://127.0.0.1:4173,http://localhost:4173
+      REALTIME_SOCKET_IO: 'true'
+      OUTBOX_WORKER_ENABLED: 'true'
+      RUN_DB_INTEGRATION: '1'
+      RUN_REDIS_INTEGRATION: '1'
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v5
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'pnpm'
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @homeservicemarketplace/database generate
+      - run: pnpm --filter @homeservicemarketplace/database migrate:deploy
+      - run: pnpm --filter @homeservicemarketplace/database build
+      - run: pnpm --filter @homeservicemarketplace/database seed
+      - name: Select email only for this disposable browser database
+        run: NODE_ENV=test APP_ENV=test node scripts/testing/email-auth-fixture.cjs --scope ci-browser
+      - run: pnpm --filter @homeservicemarketplace/api build
+      - name: Accept assignment races, feedback authority and legacy migration
+        run: |
+          pnpm --filter @homeservicemarketplace/api exec jest --runInBand \
+            --runTestsByPath test/integration/support-service-desk.integration.spec.ts \
+            test/integration/support-service-desk-migration.integration.spec.ts \
+            --json --outputFile=support-service-desk-results.json
+          node -e "
+            const r = require('./apps/api/support-service-desk-results.json');
+            if (r.numTotalTests !== 14 || r.numPassedTests !== 14 || r.numFailedTests || r.numPendingTests || r.numTodoTests || !r.success) process.exit(1);
+            console.log('Support HTTP/database acceptance: 14/14 passed with no skipped cases.');
+          "
+      - name: Build the web app with the real support socket enabled
+        env:
+          VITE_API_URL: http://127.0.0.1:4010
+          VITE_REALTIME_SOCKET_IO: 'true'
+          VITE_PROVIDER_ONBOARDING_V2: 'true'
+        run: pnpm --filter @homeservicemarketplace/web build
+      - name: Install Chromium
+        run: node scripts/ci/install-browser.cjs
+      - name: Start the API and transactional outbox worker
+        env:
+          NODE_ENV: development
+          PORT: '4010'
+        run: |
+          node apps/api/dist/main.js > /tmp/support-api.log 2>&1 &
+          for i in $(seq 1 60); do
+            if curl -sf http://127.0.0.1:4010/health/live >/dev/null; then
+              echo 'Support API is ready'; exit 0
+            fi
+            sleep 1
+          done
+          echo '::error::Support API did not become ready'; cat /tmp/support-api.log; exit 1
+      - name: Serve the built SPA
+        run: |
+          pnpm --filter @homeservicemarketplace/web exec vite preview \
+            --host 127.0.0.1 --port 4173 --strictPort > /tmp/support-preview.log 2>&1 &
+          for i in $(seq 1 60); do
+            if curl -sf http://127.0.0.1:4173/ >/dev/null; then
+              echo 'Support SPA is ready'; exit 0
+            fi
+            sleep 1
+          done
+          echo '::error::Support SPA did not become ready'; cat /tmp/support-preview.log; exit 1
+      - name: Accept customer, provider and operator live support journeys
+        env:
+          E2E_REAL_API: http://127.0.0.1:4010
+          E2E_MAILPIT: http://127.0.0.1:8025
+          E2E_BASE_URL: http://127.0.0.1:4173
+          PLAYWRIGHT_HTML_OUTPUT_DIR: test-results/support-service-desk-report
+          PLAYWRIGHT_JSON_OUTPUT_FILE: test-results/support-service-desk.json
+        run: |
+          pnpm --filter @homeservicemarketplace/web exec playwright test \
+            e2e/support-service-desk.real-api.spec.ts --project=chromium-desktop \
+            --workers=1 --retries=0 --reporter=list,json,html --output=test-results/support-service-desk
+          node -e "
+            const r = require('./apps/web/test-results/support-service-desk.json');
+            if (r.stats.expected !== 2 || r.stats.unexpected || r.stats.flaky || r.stats.skipped) process.exit(1);
+            console.log('Support browser acceptance: 2/2 passed with real websocket evidence.');
+          "
+      - name: Accept existing support notifications and mobile touch targets
+        env:
+          E2E_REAL_API: http://127.0.0.1:4010
+          E2E_MAILPIT: http://127.0.0.1:8025
+          E2E_BASE_URL: http://127.0.0.1:4173
+          K06_SCREENSHOT_DIR: test-results/k06-support
+          PLAYWRIGHT_HTML_OUTPUT_DIR: test-results/k06-support-report
+          PLAYWRIGHT_JSON_OUTPUT_FILE: test-results/k06-support.json
+        run: |
+          # Both independent suites use one loopback IP. Let the unchanged
+          # five-ticket/minute budget expire naturally between suites.
+          sleep 60
+          pnpm --filter @homeservicemarketplace/web exec playwright test \
+            e2e/k06-support-operations.real-api.spec.ts --project=chromium-desktop \
+            --workers=1 --retries=0 --reporter=list,json,html --output=test-results/k06-support-run
+          node -e "
+            const r = require('./apps/web/test-results/k06-support.json');
+            if (r.stats.expected !== 3 || r.stats.unexpected || r.stats.flaky || r.stats.skipped) process.exit(1);
+            console.log('Support notification/mobile acceptance: 3/3 passed with no skipped cases.');
+          "
+      - name: Retain support service desk acceptance evidence
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: support-service-desk-real-api-evidence
+          path: |
+            apps/api/support-service-desk-results.json
+            apps/web/test-results/support-service-desk/
+            apps/web/test-results/support-service-desk-report/
+            apps/web/test-results/support-service-desk.json
+            apps/web/test-results/k06-support/
+            apps/web/test-results/k06-support-run/
+            apps/web/test-results/k06-support-report/
+            apps/web/test-results/k06-support.json
+            /tmp/support-api.log
+            /tmp/support-preview.log
+          retention-days: 14
+          if-no-files-found: error
 
   # Admin acceptance has its own disposable services. Sharing the Provider
   # job's Redis carried its completed login workload into the next suite and
@@ -2200,8 +2381,8 @@ jobs:
             const files = ['r17e-provider-browser-ci.json', 'r17e-provider-ci.json', 'r17e-closure-browser-ci.json', 'r17e-closure-ci.json'];
             const runs = files.map((f) => require('./apps/api/' + f));
             const sum = (k) => runs.reduce((n, r) => n + r[k], 0);
-            // 1 browser + 30 HTTP (R17-E), 1 browser + 12 HTTP (closure).
-            const expected = 44;
+            // 1 browser + 32 HTTP (R17-E, including separate-account Aleppo publishing), 1 browser + 14 HTTP (closure, including live-location rechecks).
+            const expected = 48;
             console.log('R17-E passed', sum('numPassedTests'), 'failed', sum('numFailedTests'), 'pending', sum('numPendingTests'), 'todo', sum('numTodoTests'));
             if (sum('numFailedTests') || sum('numPendingTests') || sum('numTodoTests') || sum('numPassedTests') !== expected) {
               console.error('::error::R17-E acceptance did not execute all ' + expected + ' cases');
@@ -2418,6 +2599,7 @@ jobs:
       - phase5-visual
       - phase5-real-api
       - admin-review-real-api
+      - support-service-desk-real-api
       - browser-auth-e2e
       - docker-image
       - compose-smoke
@@ -2473,6 +2655,8 @@ jobs:
       - phase5-real-api
       # Admin decisions and screens use a separate real service lifecycle.
       - admin-review-real-api
+      # Support acceptance proves real push delivery and persisted decisions.
+      - support-service-desk-real-api
       # The cookie/CSRF/refresh/logout contract is a merge blocker like any
       # other. A security check that is allowed to fail is not a check.
       - browser-auth-e2e

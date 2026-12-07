@@ -43,6 +43,11 @@ const ProviderFinancialHistory = lazyPage(
 const LoginPage = lazyPage(() =>
   import('./pages/AuthPages').then((module) => ({ default: module.LoginPage })),
 );
+const ProviderSessionExpiredPage = lazyPage(() =>
+  import('./pages/ProviderSessionExpiredPage').then((module) => ({
+    default: module.ProviderSessionExpiredPage,
+  })),
+);
 const SignUpPage = lazyPage(() =>
   import('./pages/AuthPages').then((module) => ({ default: module.SignUpPage })),
 );
@@ -143,6 +148,7 @@ export const router = createBrowserRouter([
         Component: GuestOnly,
         children: [
           { path: 'login', Component: LoginPage },
+          { path: 'provider/session-expired', Component: ProviderSessionExpiredPage },
           { path: 'signup', Component: SignUpPage },
           { path: 'forgot-password', Component: ForgotPasswordPage },
           { path: 'check-email', Component: CheckEmailPage },

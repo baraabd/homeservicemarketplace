@@ -19,3 +19,6 @@ export * from './response/provider-profile-summary';
 export * from './response/update-provider-availability.response';
 export * from './response/update-provider-profile.response';
 export * from './response/upgrade-to-provider.response';
+export * from './work-area-change';
+export * from './work-area-cities';
+export * from './corrections';

@@ -348,8 +348,10 @@ d('Phase 3 Journey C (reopened) — complete canonical activation (real Postgres
     await step('PROVIDER_TYPE', { providerType: 'INDIVIDUAL' });
     await step('IDENTITY', { displayName, phoneNumber: '+963900000999' });
     await step('LOCATION', {
-      serviceAreaCity: 'JourneyCACity',
-      serviceAreaCountry: 'SY',
+      serviceAreaCity: 'Aleppo',
+      serviceAreaCityId: 'geonames-170063',
+      serviceAreaCountryCode: 'SY',
+      serviceAreaCountry: 'Syria',
       serviceAreaRadiusKm: 20,
     });
     await step('SPECIALTIES', { specialtyLeafIds: [LEAF], primarySpecialtyId: LEAF });
@@ -802,8 +804,8 @@ d('Phase 3 Journey C (reopened) — complete canonical activation (real Postgres
         description: 'Kitchen circuit keeps tripping.',
         status: 'OPEN_FOR_BIDS',
         scheduleType: 'ASAP',
-        addressSnapshot: { label: 'Home', line1: '12 Baghdad St', country: 'SY' },
-        locationCityKey: 'journeycacity',
+        addressSnapshot: { label: 'Home', line1: '12 Baghdad St', city: 'Aleppo', country: 'SY' },
+        locationCityKey: 'aleppo',
       },
     });
 

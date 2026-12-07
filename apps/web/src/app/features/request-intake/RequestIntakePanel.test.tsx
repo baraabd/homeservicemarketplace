@@ -1,0 +1,568 @@
+import { useState, type ReactNode } from 'react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import MockAdapter from 'axios-mock-adapter';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import type { IntakeAiResult, IntakeSessionView } from '@homeservicemarketplace/contracts';
+import { api } from '../../../lib/api';
+import { LanguageProvider, useLang } from '../../i18n/LanguageContext';
+import { RequestIntakePanel } from './RequestIntakePanel';
+import { IntakeReviewCard } from './IntakeReviewCard';
+import { useRequestIntake } from './useRequestIntake';
+import { INTAKE_TEST_CATALOG, intakeTestView } from './testFixtures';
+
+const ROOT = '/v1/me/request-intakes';
+const DESCRIPTION = 'Water is dripping beneath the kitchen sink.';
+const DESCRIPTION_LABEL = 'What have you noticed, or what would you like installed?';
+const readyEvaluation: IntakeSessionView['evaluation'] = {
+  readiness: 'quote',
+  canPublish: true,
+  missingRequiredIds: [],
+  invalidAnswerIds: [],
+  unknownQuestionIds: [],
+  reasons: [],
+  answeredCount: 1,
+  totalRequired: 1,
+};
+
+function Wrapper({ children }: { children: ReactNode }) {
+  const [client] = useState(
+    () =>
+      new QueryClient({
+        defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+      }),
+  );
+  return (
+    <QueryClientProvider client={client}>
+      <LanguageProvider>{children}</LanguageProvider>
+    </QueryClientProvider>
+  );
+}
+function Harness() {
+  const { toggleLang } = useLang();
+  const intake = useRequestIntake({
+    categoryId: 'cat-plumbing',
+    categorySlug: 'plumbing',
+    enabled: true,
+    initialDescription: '',
+  });
+  const [review, setReview] = useState(false);
+  return (
+    <>
+      <button onClick={toggleLang}>Change language</button>
+      <RequestIntakePanel controller={intake} reviewMode={review} onEdit={() => setReview(false)} />
+      <button disabled={!intake.canReview} onClick={() => setReview(true)}>
+        Review scope
+      </button>
+      {review && <button onClick={() => void intake.review()}>Confirm scope</button>}
+      <output data-testid="reviewed">{String(intake.reviewed)}</output>
+    </>
+  );
+}
+function renderIntake() {
+  return render(<Harness />, { wrapper: Wrapper });
+}
+async function start() {
+  fireEvent.change(await screen.findByLabelText('What would you like done?'), {
+    target: { value: 'repair' },
+  });
+  fireEvent.change(screen.getByLabelText(DESCRIPTION_LABEL), { target: { value: DESCRIPTION } });
+  const button = screen.getByRole('button', { name: 'Start guided questions' });
+  await waitFor(() => expect(button).not.toBeDisabled());
+  fireEvent.click(button);
+  await screen.findByRole('radio', { name: 'Under the sink' });
+}
+function aiResult(overrides: Partial<IntakeAiResult> = {}): IntakeAiResult {
+  return {
+    mode: 'ai',
+    suggestions: [],
+    questionId: 'fixture.location',
+    questionText: 'Where do you see the leak?',
+    message: { en: 'Please confirm what you know.', ar: 'أكد ما تعرفه.' },
+    ...overrides,
+  };
+}
+function mockScroll() {
+  const descriptor = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollIntoView');
+  const scroll = vi.fn();
+  Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+    configurable: true,
+    value: scroll,
+  });
+  return {
+    scroll,
+    restore: () => {
+      if (descriptor) Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', descriptor);
+      else Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
+    },
+  };
+}
+
+let mock: MockAdapter;
+beforeEach(() => {
+  localStorage.clear();
+  mock = new MockAdapter(api);
+  mock.onGet(`${ROOT}/templates`).reply(200, INTAKE_TEST_CATALOG);
+  mock.onGet(ROOT).reply(200, { items: [] });
+  mock.onPost(ROOT).reply(201, intakeTestView());
+});
+afterEach(() => {
+  mock.restore();
+});
+
+describe('RequestIntakePanel — server-owned scope and draft persistence', () => {
+  it('creates a draft only after the customer explicitly selects a work type', async () => {
+    renderIntake();
+    await screen.findByLabelText('What would you like done?');
+    expect(screen.getByRole('button', { name: 'Start guided questions' })).toBeDisabled();
+    expect(mock.history.post).toHaveLength(0);
+    await start();
+    expect(JSON.parse(mock.history.post[0].data as string)).toEqual({
+      categoryId: 'cat-plumbing',
+      workType: 'repair',
+      description: DESCRIPTION,
+      answers: {},
+    });
+    expect(screen.getByRole('button', { name: 'Review scope' })).toBeDisabled();
+  });
+
+  it('marks saved only after acknowledgement and serializes edits against acknowledged revisions', async () => {
+    let acknowledgeFirst!: (response: [number, IntakeSessionView]) => void;
+    let acknowledgeSecond!: (response: [number, IntakeSessionView]) => void;
+    mock.onPatch(`${ROOT}/intake-owned`).replyOnce(
+      () =>
+        new Promise((resolve) => {
+          acknowledgeFirst = resolve;
+        }),
+    );
+    mock.onPatch(`${ROOT}/intake-owned`).replyOnce(
+      () =>
+        new Promise((resolve) => {
+          acknowledgeSecond = resolve;
+        }),
+    );
+    renderIntake();
+    await start();
+    fireEvent.click(screen.getByRole('radio', { name: 'Under the sink' }));
+    expect(screen.getByTestId('intake-save-status')).not.toHaveTextContent('Answers saved');
+    await waitFor(() => expect(mock.history.patch).toHaveLength(1));
+    fireEvent.change(screen.getByLabelText(DESCRIPTION_LABEL), {
+      target: { value: 'A newer description kept while saving.' },
+    });
+    await act(async () => {
+      acknowledgeFirst([
+        200,
+        intakeTestView({
+          revision: 2,
+          answers: { 'fixture.location': 'under_sink' },
+          evaluation: readyEvaluation,
+        }),
+      ]);
+    });
+    await waitFor(() => expect(mock.history.patch).toHaveLength(2));
+    expect(JSON.parse(mock.history.patch[1].data as string)).toMatchObject({
+      expectedRevision: 2,
+      description: 'A newer description kept while saving.',
+    });
+    expect(screen.getByLabelText(DESCRIPTION_LABEL)).toHaveValue(
+      'A newer description kept while saving.',
+    );
+    expect(screen.getByTestId('intake-save-status')).not.toHaveTextContent('Answers saved');
+    await act(async () => {
+      acknowledgeSecond([
+        200,
+        intakeTestView({
+          revision: 3,
+          description: 'A newer description kept while saving.',
+          answers: { 'fixture.location': 'under_sink' },
+          evaluation: readyEvaluation,
+        }),
+      ]);
+    });
+    await waitFor(() =>
+      expect(screen.getByTestId('intake-save-status')).toHaveTextContent('Answers saved'),
+    );
+    expect(screen.getByRole('button', { name: 'Review scope' })).not.toBeDisabled();
+  });
+
+  it('honors a server safety hold even when every required answer is present', async () => {
+    mock.onPatch(`${ROOT}/intake-owned`).reply(
+      200,
+      intakeTestView({
+        revision: 2,
+        answers: { 'fixture.location': 'under_sink' },
+        evaluation: {
+          ...readyEvaluation,
+          readiness: 'safety_hold',
+          canPublish: false,
+          safetyMessage: {
+            en: 'Leave the affected area and contact local emergency help.',
+            ar: 'ابتعد عن المكان واتصل بالطوارئ المحلية.',
+          },
+        },
+      }),
+    );
+    renderIntake();
+    await start();
+    fireEvent.click(screen.getByRole('radio', { name: 'Under the sink' }));
+    await screen.findByText('Leave the affected area and contact local emergency help.');
+    expect(screen.getByRole('button', { name: 'Review scope' })).toBeDisabled();
+  });
+
+  it('persists an explicit unknown and uses server inspection readiness', async () => {
+    mock.onPatch(`${ROOT}/intake-owned`).reply(
+      200,
+      intakeTestView({
+        revision: 2,
+        answers: { 'fixture.location': 'unknown' },
+        evaluation: {
+          ...readyEvaluation,
+          readiness: 'inspection',
+          unknownQuestionIds: ['fixture.location'],
+        },
+      }),
+    );
+    renderIntake();
+    await start();
+    fireEvent.click(screen.getByRole('button', { name: 'I don’t know' }));
+    await screen.findByText('This request needs an inspection before a final quote.');
+    expect(JSON.parse(mock.history.patch[0].data as string)).toMatchObject({
+      answers: { 'fixture.location': 'unknown' },
+      expectedRevision: 1,
+    });
+    expect(screen.getByRole('button', { name: 'Review scope' })).not.toBeDisabled();
+  });
+
+  it('never applies an AI proposal until the customer explicitly confirms it', async () => {
+    mock.onPost(`${ROOT}/intake-owned/assist`).reply(200, {
+      revision: 1,
+      result: aiResult({
+        suggestions: [
+          {
+            fieldId: 'fixture.location',
+            value: 'under_sink',
+            evidence: 'beneath the kitchen sink',
+          },
+        ],
+      }),
+    });
+    mock.onPatch(`${ROOT}/intake-owned`).reply(
+      200,
+      intakeTestView({
+        revision: 2,
+        answers: { 'fixture.location': 'under_sink' },
+        evaluation: readyEvaluation,
+      }),
+    );
+    renderIntake();
+    await start();
+    fireEvent.click(screen.getByRole('button', { name: 'Help me describe this with AI' }));
+    const confirm = await screen.findByRole('button', { name: 'Confirm this answer' });
+    expect(screen.getByRole('radio', { name: 'Under the sink' })).not.toBeChecked();
+    expect(mock.history.patch).toHaveLength(0);
+    fireEvent.click(confirm);
+    await waitFor(() => expect(mock.history.patch).toHaveLength(1));
+    expect(JSON.parse(mock.history.patch[0].data as string)).toMatchObject({
+      answers: { 'fixture.location': 'under_sink' },
+    });
+  });
+
+  it('shows honest guided mode when AI is not configured', async () => {
+    mock.onPost(`${ROOT}/intake-owned/assist`).reply(200, {
+      revision: 1,
+      result: {
+        ...intakeTestView().ai,
+        reason: 'not_configured',
+        message: {
+          en: 'AI is not configured. Continue with guided questions.',
+          ar: 'الذكاء الاصطناعي غير مهيأ. تابع بالأسئلة الموجهة.',
+        },
+      },
+    });
+    renderIntake();
+    await start();
+    fireEvent.click(screen.getByRole('button', { name: 'Help me describe this with AI' }));
+    await screen.findByText(/AI is not configured/);
+    expect(screen.queryByText('AI assisted suggestions:')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Confirm this answer' })).toBeNull();
+    expect(screen.getByRole('radio', { name: 'Under the sink' })).not.toBeDisabled();
+  });
+
+  it('lists saved drafts without silently resuming or replacing the current form', async () => {
+    mock.onGet(ROOT).reply(200, { items: [intakeTestView()] });
+    mock
+      .onGet(`${ROOT}/intake-owned`)
+      .reply(200, intakeTestView({ revision: 4, answers: { 'fixture.location': 'wall' } }));
+    renderIntake();
+    const resume = await screen.findByRole('button', { name: 'Resume draft' });
+    expect(screen.queryByRole('radio', { name: 'On the wall' })).toBeNull();
+    expect(mock.history.post).toHaveLength(0);
+    expect(mock.history.get.some((item) => item.url === `${ROOT}/intake-owned`)).toBe(false);
+    fireEvent.click(resume);
+    await waitFor(() => expect(screen.getByRole('radio', { name: 'On the wall' })).toBeChecked());
+    expect(screen.getByLabelText(DESCRIPTION_LABEL)).toHaveValue(DESCRIPTION);
+  });
+
+  it('preserves local edits on conflict until an explicit load-latest action', async () => {
+    mock.onPatch(`${ROOT}/intake-owned`).reply(409, {
+      error: {
+        code: 'CONFLICT',
+        details: { reason: 'INTAKE_REVISION_CONFLICT', currentRevision: 8 },
+      },
+    });
+    mock
+      .onGet(`${ROOT}/intake-owned`)
+      .reply(
+        200,
+        intakeTestView({ revision: 8, description: 'Description saved by the other session.' }),
+      );
+    renderIntake();
+    await start();
+    fireEvent.change(screen.getByLabelText(DESCRIPTION_LABEL), {
+      target: { value: 'My unsaved local edit.' },
+    });
+    const reload = await screen.findByRole('button', {
+      name: 'Load latest version (replaces unsaved edits)',
+    });
+    expect(screen.getByLabelText(DESCRIPTION_LABEL)).toHaveValue('My unsaved local edit.');
+    expect(screen.getByRole('button', { name: 'Review scope' })).toBeDisabled();
+    fireEvent.click(reload);
+    await waitFor(() =>
+      expect(screen.getByLabelText(DESCRIPTION_LABEL)).toHaveValue(
+        'Description saved by the other session.',
+      ),
+    );
+    expect(screen.getByTestId('intake-save-status')).toHaveTextContent('Answers saved');
+  });
+
+  it('keeps entered data and the pending save when switching Arabic and English', async () => {
+    mock.onPatch(`${ROOT}/intake-owned`).reply(
+      200,
+      intakeTestView({
+        revision: 2,
+        answers: { 'fixture.location': 'under_sink' },
+        evaluation: readyEvaluation,
+      }),
+    );
+    renderIntake();
+    await start();
+    fireEvent.click(screen.getByRole('radio', { name: 'Under the sink' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Change language' }));
+    expect(screen.getByTestId('request-intake')).toHaveAttribute('dir', 'rtl');
+    expect(screen.getByLabelText('ماذا لاحظت، أو ما الذي تريد تركيبه؟')).toHaveValue(DESCRIPTION);
+    expect(screen.getByRole('radio', { name: 'أسفل الحوض' })).toBeChecked();
+    await waitFor(() =>
+      expect(screen.getByTestId('intake-save-status')).toHaveTextContent('تم حفظ الإجابات'),
+    );
+  });
+
+  it('blocks progression when the server catalog fails rather than falling back to an unstructured request', async () => {
+    mock.onGet(`${ROOT}/templates`).reply(503, {});
+    renderIntake();
+    await screen.findByRole('alert');
+    expect(screen.getByRole('button', { name: 'Review scope' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Start guided questions' })).toBeNull();
+    expect(mock.history.post).toHaveLength(0);
+  });
+
+  it('retries a failed save with the same acknowledged revision and retains the answer', async () => {
+    mock.onPatch(`${ROOT}/intake-owned`).replyOnce(503, {});
+    mock.onPatch(`${ROOT}/intake-owned`).replyOnce(
+      200,
+      intakeTestView({
+        revision: 2,
+        answers: { 'fixture.location': 'under_sink' },
+        evaluation: readyEvaluation,
+      }),
+    );
+    renderIntake();
+    await start();
+    fireEvent.click(screen.getByRole('radio', { name: 'Under the sink' }));
+    const retry = await screen.findByRole('button', { name: 'Try again' });
+    expect(screen.getByRole('radio', { name: 'Under the sink' })).toBeChecked();
+    expect(screen.getByRole('button', { name: 'Review scope' })).toBeDisabled();
+    fireEvent.click(retry);
+    await waitFor(() =>
+      expect(screen.getByTestId('intake-save-status')).toHaveTextContent('Answers saved'),
+    );
+    expect(
+      mock.history.patch.map((item) => JSON.parse(item.data as string).expectedRevision),
+    ).toEqual([1, 1]);
+  });
+
+  it('keeps saved answers usable when AI assistance fails', async () => {
+    mock.onPost(`${ROOT}/intake-owned/assist`).reply(503, {});
+    renderIntake();
+    await start();
+    fireEvent.click(screen.getByRole('button', { name: 'Help me describe this with AI' }));
+    await screen.findByText(/The AI assistant could not be reached/);
+    expect(screen.getByRole('radio', { name: 'Under the sink' })).not.toBeDisabled();
+    expect(screen.getByTestId('intake-save-status')).toHaveTextContent('Answers saved');
+    expect(mock.history.patch).toHaveLength(0);
+  });
+
+  it('navigates to the server-approved question selected by AI without inventing fields', async () => {
+    const view = intakeTestView();
+    view.questions.push({
+      id: 'fixture.duration',
+      group: 'scope',
+      kind: 'single_choice',
+      label: { en: 'When did it start?', ar: 'متى بدأ؟' },
+      required: false,
+      allowUnknown: true,
+      options: [{ value: 'today', label: { en: 'Today', ar: 'اليوم' } }],
+    });
+    mock.onPost(ROOT).reply(201, view);
+    mock.onPost(`${ROOT}/intake-owned/assist`).reply(200, {
+      revision: 1,
+      result: aiResult({ questionId: 'fixture.duration', questionText: 'When did it start?' }),
+    });
+    renderIntake();
+    await start();
+    expect(screen.queryByRole('radio', { name: 'Today' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Help me describe this with AI' }));
+    await screen.findByRole('radio', { name: 'Today' });
+    expect(screen.queryByRole('radio', { name: 'Under the sink' })).toBeNull();
+  });
+
+  it.each(['before', 'after'] as const)(
+    'uses the current template language when the user switches %s an English AI response',
+    async (when) => {
+      let acknowledge!: (response: [number, { revision: number; result: IntakeAiResult }]) => void;
+      mock.onPost(`${ROOT}/intake-owned/assist`).reply(
+        () =>
+          new Promise((resolve) => {
+            acknowledge = resolve;
+          }),
+      );
+      renderIntake();
+      await start();
+      fireEvent.click(screen.getByRole('button', { name: 'Help me describe this with AI' }));
+      await waitFor(() =>
+        expect(mock.history.post.filter((item) => item.url?.endsWith('/assist'))).toHaveLength(1),
+      );
+      if (when === 'before')
+        fireEvent.click(screen.getByRole('button', { name: 'Change language' }));
+      await act(async () => {
+        acknowledge([200, { revision: 1, result: aiResult() }]);
+      });
+      if (when === 'after')
+        fireEvent.click(screen.getByRole('button', { name: 'Change language' }));
+      await screen.findByRole('group', { name: /أين ترى التسرب؟/ });
+      expect(screen.getByRole('radio', { name: 'أسفل الحوض' })).toBeInTheDocument();
+      expect(screen.queryByRole('group', { name: /Where do you see the leak/ })).toBeNull();
+      expect(screen.getByLabelText('ماذا لاحظت، أو ما الذي تريد تركيبه؟')).toHaveValue(DESCRIPTION);
+    },
+  );
+
+  it('opens the full review at its heading so the customer sees what they are approving', async () => {
+    const { scroll, restore } = mockScroll();
+    try {
+      mock.onPost(ROOT).reply(201, intakeTestView({ evaluation: readyEvaluation }));
+      renderIntake();
+      await start();
+      fireEvent.click(screen.getByRole('button', { name: 'Review scope' }));
+      const heading = await screen.findByRole('heading', {
+        name: 'Check the description professionals will receive',
+      });
+      expect(heading).toHaveFocus();
+      expect(scroll).toHaveBeenLastCalledWith({
+        block: 'start',
+        inline: 'nearest',
+        behavior: 'auto',
+      });
+      expect(scroll.mock.contexts.at(-1)).toBe(heading);
+    } finally {
+      restore();
+    }
+  });
+
+  it('does not steal focus when the compact confirmed description mounts', () => {
+    function CompactHarness() {
+      const [show, setShow] = useState(false);
+      return (
+        <>
+          <button onClick={() => setShow(true)}>Show confirmed</button>
+          {show && <IntakeReviewCard session={intakeTestView()} compact />}
+        </>
+      );
+    }
+    render(<CompactHarness />, { wrapper: Wrapper });
+    const trigger = screen.getByRole('button', { name: 'Show confirmed' });
+    trigger.focus();
+    fireEvent.click(trigger);
+    expect(screen.getByRole('heading', { name: 'Confirmed work description' })).toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+  });
+
+  it('focuses and scrolls a new safety hold once without disrupting subsequent answers', async () => {
+    const { scroll, restore } = mockScroll();
+    try {
+      const evaluation = {
+        ...readyEvaluation,
+        readiness: 'safety_hold' as const,
+        canPublish: false,
+        safetyMessage: {
+          en: 'Stop and seek local emergency help.',
+          ar: 'توقف واطلب مساعدة الطوارئ المحلية.',
+        },
+      };
+      mock.onPatch(`${ROOT}/intake-owned`).replyOnce(
+        200,
+        intakeTestView({
+          revision: 2,
+          evaluation,
+          answers: { 'fixture.location': 'under_sink' },
+        }),
+      );
+      mock
+        .onPatch(`${ROOT}/intake-owned`)
+        .replyOnce(
+          200,
+          intakeTestView({ revision: 3, evaluation, answers: { 'fixture.location': 'wall' } }),
+        );
+      renderIntake();
+      await start();
+      fireEvent.click(screen.getByRole('radio', { name: 'Under the sink' }));
+      const alert = await screen.findByTestId('intake-safety-alert');
+      expect(alert).toHaveFocus();
+      expect(scroll).toHaveBeenCalledTimes(1);
+      expect(scroll.mock.contexts[0]).toBe(alert);
+      const next = screen.getByRole('radio', { name: 'On the wall' });
+      next.focus();
+      fireEvent.click(next);
+      await waitFor(() => expect(mock.history.patch).toHaveLength(2));
+      await waitFor(() =>
+        expect(screen.getByTestId('intake-save-status')).toHaveTextContent('Answers saved'),
+      );
+      expect(next).toHaveFocus();
+      expect(scroll).toHaveBeenCalledTimes(1);
+    } finally {
+      restore();
+    }
+  });
+
+  it('focuses and scrolls conflict recovery once without re-focusing when language changes', async () => {
+    const { scroll, restore } = mockScroll();
+    try {
+      mock.onPatch(`${ROOT}/intake-owned`).reply(409, { error: { code: 'CONFLICT' } });
+      renderIntake();
+      await start();
+      fireEvent.click(screen.getByRole('radio', { name: 'Under the sink' }));
+      const alert = await screen.findByTestId('intake-error-alert');
+      expect(alert).toHaveFocus();
+      expect(scroll).toHaveBeenCalledTimes(1);
+      expect(scroll.mock.contexts[0]).toBe(alert);
+      expect(
+        screen.getByRole('button', { name: 'Load latest version (replaces unsaved edits)' }),
+      ).toBeInTheDocument();
+      const toggle = screen.getByRole('button', { name: 'Change language' });
+      toggle.focus();
+      fireEvent.click(toggle);
+      expect(toggle).toHaveFocus();
+      expect(scroll).toHaveBeenCalledTimes(1);
+    } finally {
+      restore();
+    }
+  });
+});

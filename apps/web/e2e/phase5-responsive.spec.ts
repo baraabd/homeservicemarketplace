@@ -1,11 +1,16 @@
 import { expect, test, type Page } from '@playwright/test';
 
-import { installPrecondition, reachState } from './phase5-app-states';
+import {
+  assertSessionRecoveryAction,
+  assertStateSemantics,
+  installPrecondition,
+  reachState,
+} from './phase5-app-states';
 import { RESPONSIVE_VIEWPORTS, LOCALES, PROVISIONAL_ROOT } from './phase5-evidence-ledger';
 import { PHASE5_STATES, type Phase5State } from './phase5-visual-states';
 import { writeArtifact } from './phase5-capture';
 import { phase5RunId } from './phase5-run-id';
-import { assertFontsReady, freezeMotion } from './prototype-assets';
+import { assertFontsReady, freezeMotion, serveVendoredAssets } from './prototype-assets';
 
 // Sprint 09B.29 Phase 5A — the eighteen states at every required width.
 //
@@ -208,6 +213,7 @@ test.describe('Phase 5A — the eighteen states at every required width', () => 
   for (const state of PHASE5_STATES) {
     for (const locale of LOCALES) {
       test(`state ${state.id} (${state.slug}) ${locale}`, async ({ page }) => {
+        const assets = await serveVendoredAssets(page);
         await installPrecondition(page, state, locale);
 
         // Boot at the canonical width so the app starts in the geometry the
@@ -218,6 +224,7 @@ test.describe('Phase 5A — the eighteen states at every required width', () => 
         await page.waitForSelector(state.readySelector, { timeout: 20_000 });
         await assertFontsReady(page);
         await freezeMotion(page);
+        await assertStateSemantics(page, state, locale);
 
         const findings: WidthFinding[] = [];
         for (const viewport of RESPONSIVE_VIEWPORTS) {
@@ -259,6 +266,8 @@ test.describe('Phase 5A — the eighteen states at every required width', () => 
           broken.map((f) => `${f.width}px: ${f.problems.join('; ')}`),
           'responsive contract',
         ).toEqual([]);
+        expect(assets.missing, 'unvendored capture assets').toEqual([]);
+        await assertSessionRecoveryAction(page, state);
       });
     }
   }

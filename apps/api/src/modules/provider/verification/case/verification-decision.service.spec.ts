@@ -433,6 +433,42 @@ describe('revoke', () => {
 });
 
 describe('reverify', () => {
+  it('sends a generic private notice and live event without exposing the reason or reviewer prose', async () => {
+    const h = harness({ row: caseRow({ state: 'DRAFT' }) });
+    await h.service.reverify(REVIEWER, {
+      caseId: CASE_ID,
+      reasonCode: 'SUSPECTED_FORGERY',
+      note: 'SENTINEL private review context',
+      expectedState: 'DRAFT',
+    });
+    expect(h.notifications).toHaveLength(1);
+    expect(h.notifications[0]).toMatchObject({
+      type: 'VERIFICATION_ACTION_REQUIRED',
+      deepLink: '/provider/verification',
+      resourceType: 'VERIFICATION_CASE',
+      resourceId: CASE_ID,
+      dedupeKey: `verification.case.reverify:${CASE_ID}`,
+    });
+    expect(JSON.stringify(h.notifications)).not.toMatch(/SENTINEL|SUSPECTED_FORGERY/);
+    expect(h.outbox.filter((event) => event.eventType === 'notification.created')).toHaveLength(1);
+  });
+
+  it('keeps notification suppression for an enclosing application correction transaction', async () => {
+    const h = harness({ row: caseRow({ state: 'VERIFIED' }) });
+    await h.service.reverify(
+      REVIEWER,
+      {
+        caseId: CASE_ID,
+        reasonCode: 'OTHER',
+        expectedState: 'VERIFIED',
+      },
+      { transaction: h.client as never, suppressNotification: true },
+    );
+    expect(h.decisions[0]).toMatchObject({ outcome: 'REVERIFY_REQUIRED' });
+    expect(h.notifications).toEqual([]);
+    expect(h.outbox.filter((event) => event.eventType === 'notification.created')).toEqual([]);
+  });
+
   it('requires the observed state even when called without HTTP validation', async () => {
     const h = harness({ row: caseRow({ state: 'VERIFIED' }) });
     await expect(

@@ -11,7 +11,10 @@ import { CanActivate, ExecutionContext, INestApplication, VersioningType } from 
 import request from 'supertest';
 
 import { acquireAdvisoryLocks, fixturePrefix, type HeldLock } from '../support/db-isolation';
-import { MemoryRestrictedEvidenceStorage } from '../support/memory-restricted-evidence';
+import {
+  MemoryRestrictedEvidenceStorage,
+  RESTRICTED_IDENTITY_PNG,
+} from '../support/memory-restricted-evidence';
 
 // Sprint 9B.5 — the case workflow over real HTTP against a real database.
 //
@@ -54,6 +57,7 @@ d('Verification case workflow (real Postgres, real routes)', () => {
   /** Captured so a test can make the LAST write in the decision transaction
    *  fail, and prove the rest is rolled back. */
   let outboxRepo: any;
+  let auditService: any;
   /* eslint-enable @typescript-eslint/no-explicit-any */
 
   const P = fixturePrefix('case-workflow');
@@ -122,6 +126,15 @@ d('Verification case workflow (real Postgres, real routes)', () => {
   /** Fixtures only — never the policy, which cases reference by foreign key. */
   async function cleanupFixtures(): Promise<void> {
     restrictedStorage.reset();
+    const noticeIds = (
+      await prisma.notification.findMany({
+        where: { userId: { startsWith: P } },
+        select: { id: true },
+      })
+    ).map((row: { id: string }) => row.id);
+    await prisma.outboxEvent.deleteMany({
+      where: { aggregateType: 'Notification', aggregateId: { in: noticeIds } },
+    });
     await prisma.notification.deleteMany({ where: { userId: { startsWith: P } } });
     await prisma.auditEvent.deleteMany({ where: { userId: { startsWith: P } } });
     await prisma.outboxEvent.deleteMany({ where: { aggregateId: { startsWith: P } } });
@@ -211,6 +224,24 @@ d('Verification case workflow (real Postgres, real routes)', () => {
     const {
       AdminVerificationCaseService,
     } = require('../../src/modules/admin/verification/admin-verification-case.service');
+    const {
+      AdminVerificationSubmissionRequestController,
+    } = require('../../src/modules/admin/verification/admin-verification-submission-request.controller');
+    const {
+      AdminVerificationSubmissionRequestService,
+    } = require('../../src/modules/admin/verification/admin-verification-submission-request.service');
+    const {
+      NotificationsService,
+    } = require('../../src/modules/notifications/notifications.service');
+    const {
+      NotificationRepository,
+    } = require('../../src/infrastructure/persistence/notifications/notification.repository');
+    const {
+      EvidenceReadController,
+    } = require('../../src/modules/provider/verification/media/evidence-read.controller');
+    const {
+      EvidenceReadService,
+    } = require('../../src/modules/provider/verification/media/evidence-read.service');
     const { AllExceptionsFilter } = require('../../src/infrastructure/http/all-exceptions.filter');
     const { JwtAuthGuard } = require('../../src/modules/iam/authentication/guards/jwt-auth.guard');
     const { CsrfGuard } = require('../../src/modules/iam/authentication/guards/csrf.guard');
@@ -224,13 +255,22 @@ d('Verification case workflow (real Postgres, real routes)', () => {
     const config = { get: () => undefined, isProduction: false };
 
     const moduleRef = await Test.createTestingModule({
-      controllers: [ProviderVerificationCaseController, AdminVerificationCaseCommandsController],
+      controllers: [
+        ProviderVerificationCaseController,
+        AdminVerificationCaseCommandsController,
+        AdminVerificationSubmissionRequestController,
+        EvidenceReadController,
+      ],
       providers: [
         VerificationCaseWorkflowService,
         EvidenceAvailabilityService,
         { provide: RESTRICTED_OBJECT_STORAGE, useValue: restrictedStorage },
         AdminVerificationQueueService,
         AdminVerificationCaseService,
+        AdminVerificationSubmissionRequestService,
+        NotificationsService,
+        NotificationRepository,
+        EvidenceReadService,
         VerificationSettingsService,
         PlatformSettingRepository,
         ProviderVerificationCaseService,
@@ -280,6 +320,7 @@ d('Verification case workflow (real Postgres, real routes)', () => {
     await app.init();
     http = app.getHttpServer();
     outboxRepo = app.get(OutboxRepository);
+    auditService = app.get(AuditService);
 
     await cleanupFixtures();
     await prisma.verificationRequirementPolicy.deleteMany({ where: { version: POLICY } });
@@ -348,6 +389,119 @@ d('Verification case workflow (real Postgres, real routes)', () => {
   });
 
   // ── the loop ────────────────────────────────────────────────────────────
+
+  it('completes the legacy draft loop: one reminder, owner submission, private preview, then reviewer approval', async () => {
+    await seedCase('DRAFT');
+    await prisma.providerProfile.update({
+      where: { id: PP },
+      data: { status: 'ACTIVE', onboardingState: 'ACCEPTED' },
+    });
+    await prisma.mediaAsset.update({
+      where: { id: `${P}asset` },
+      data: { detectedMimeType: null, originalFilename: null },
+    });
+    const before = await prisma.verificationCase.findUnique({
+      where: { id: CASE_ID },
+      include: { documents: true, grants: true },
+    });
+    currentUser = { id: REVIEWER };
+    permissions = new Set(['verification:decide', 'verification:evidence:view']);
+    const remind = () =>
+      request(http)
+        .post(`/v1/admin/verification/cases/${CASE_ID}/request-submission`)
+        .send({ expectedState: 'DRAFT', expectedSubmittedAt: null });
+    const attempts = await Promise.all([remind(), remind()]);
+    expect(attempts.map((result) => result.status)).toEqual([200, 200]);
+    expect(attempts.map((result) => result.body.sent).sort()).toEqual([false, true]);
+    expect(
+      await prisma.verificationCase.findUnique({
+        where: { id: CASE_ID },
+        include: { documents: true, grants: true },
+      }),
+    ).toEqual(before);
+    const notices = await prisma.notification.findMany({ where: { userId: OWNER } });
+    expect(notices).toHaveLength(1);
+    expect(notices[0]).toMatchObject({
+      resourceId: CASE_ID,
+      deepLink: '/provider/verification',
+      type: 'VERIFICATION_ACTION_REQUIRED',
+    });
+    expect(
+      await prisma.outboxEvent.count({
+        where: { aggregateId: notices[0].id, eventType: 'notification.created' },
+      }),
+    ).toBe(1);
+    expect(
+      await prisma.auditEvent.count({
+        where: { userId: REVIEWER, type: 'VERIFICATION_CASE_SUBMISSION_REQUESTED' },
+      }),
+    ).toBe(1);
+    const readAt = new Date();
+    await prisma.notification.update({
+      where: { id: notices[0].id },
+      data: { readAt, deletedAt: readAt },
+    });
+    expect((await remind()).body.sent).toBe(false);
+    expect(await prisma.notification.findUnique({ where: { id: notices[0].id } })).toMatchObject({
+      readAt,
+      deletedAt: readAt,
+    });
+    const projected = await request(http).get(`/v1/admin/verification/cases/${CASE_ID}`);
+    expect(projected.body.submissionRequest).toMatchObject({
+      canRequest: false,
+      requestedAt: expect.any(String),
+    });
+    expect(projected.body.availableActions).not.toContain('approve');
+
+    currentUser = { id: OWNER };
+    permissions = new Set();
+    expect((await submit({ expectedState: 'DRAFT' })).status).toBe(200);
+    currentUser = { id: REVIEWER };
+    permissions = new Set(['verification:decide', 'verification:evidence:view']);
+    const preview = await request(http).get(`/v1/verification/documents/${P}doc/content`);
+    expect(preview.status).toBe(200);
+    expect(preview.headers['content-type']).toBe('image/png');
+    expect(preview.headers['cache-control']).toContain('no-store');
+    expect(preview.body).toEqual(RESTRICTED_IDENTITY_PNG);
+    expect(
+      await prisma.verificationAccessLog.count({
+        where: { mediaAssetId: `${P}asset`, actorUserId: REVIEWER, outcome: 'GRANTED_REVIEWER' },
+      }),
+    ).toBe(1);
+    expect((await remind()).status).toBe(409);
+    const approved = await request(http)
+      .post(`/v1/admin/verification/cases/${CASE_ID}/approve`)
+      .send({ reasonCode: 'DOCUMENTS_COMPLETE_AND_LEGIBLE', expectedState: 'SUBMITTED' });
+    expect(approved.status).toBe(200);
+    expect(await stateOf()).toBe('VERIFIED');
+    expect(
+      await prisma.providerWorkAccessGrant.count({
+        where: { providerProfileId: PP, status: 'ACTIVE' },
+      }),
+    ).toBe(1);
+  });
+
+  it('rolls back the completion notification and its live outbox event when audit fails', async () => {
+    await seedCase('DRAFT');
+    currentUser = { id: REVIEWER };
+    permissions = new Set(['verification:decide']);
+    const record = jest
+      .spyOn(auditService, 'record')
+      .mockRejectedValueOnce(new Error('Synthetic audit outage'));
+    const response = await request(http)
+      .post(`/v1/admin/verification/cases/${CASE_ID}/request-submission`)
+      .send({ expectedState: 'DRAFT', expectedSubmittedAt: null });
+    record.mockRestore();
+    expect(response.status).toBe(500);
+    expect(await stateOf()).toBe('DRAFT');
+    expect(await prisma.notification.count({ where: { userId: OWNER } })).toBe(0);
+    expect(await prisma.auditEvent.count({ where: { userId: REVIEWER } })).toBe(0);
+    expect(
+      await prisma.outboxEvent.count({
+        where: { payload: { path: ['actorUserId'], equals: REVIEWER } },
+      }),
+    ).toBe(0);
+  });
 
   it('runs the whole loop: submit, return, resubmit', async () => {
     await seedCase('DRAFT');
@@ -771,11 +925,68 @@ d('Verification case workflow (real Postgres, real routes)', () => {
       expect(await stateOf()).toBe('DRAFT');
       const changed = await request(http)
         .post(`/v1/admin/verification/cases/${CASE_ID}/reverify`)
-        .send({ reasonCode: 'OTHER', expectedState: 'DRAFT' });
+        .send({
+          reasonCode: 'OTHER',
+          expectedState: 'DRAFT',
+          note: 'SENTINEL private case context',
+        });
       expect(changed.status).toBe(200);
       const after = await prisma.verificationCase.findUnique({ where: { id: CASE_ID } });
       expect(after.state).toBe('EXPIRED');
       expect(after.requirementsSnapshot).toEqual(before.requirementsSnapshot);
+      expect(await prisma.verificationDocument.count({ where: { caseId: CASE_ID } })).toBe(1);
+      const notice = await prisma.notification.findFirstOrThrow({ where: { userId: OWNER } });
+      expect(notice).toMatchObject({
+        type: 'VERIFICATION_ACTION_REQUIRED',
+        resourceId: CASE_ID,
+        deepLink: '/provider/verification',
+      });
+      expect(JSON.stringify(notice)).not.toContain('SENTINEL');
+      expect(
+        await prisma.outboxEvent.count({
+          where: { aggregateId: notice.id, eventType: 'notification.created' },
+        }),
+      ).toBe(1);
+      const replay = await request(http)
+        .post(`/v1/admin/verification/cases/${CASE_ID}/reverify`)
+        .send({ reasonCode: 'OTHER', expectedState: 'DRAFT' });
+      expect(replay.status).toBe(200);
+      expect(replay.body.changed).toBe(false);
+      expect(await prisma.notification.count({ where: { userId: OWNER } })).toBe(1);
+      permissions = new Set();
+      await request(http)
+        .post(`/v1/admin/verification/cases/${CASE_ID}/reverify`)
+        .send({ reasonCode: 'OTHER', expectedState: 'DRAFT' })
+        .expect(403);
+    });
+
+    it('rolls back a fresh-verification request if its notification event cannot be persisted', async () => {
+      await seedCase('DRAFT');
+      currentUser = { id: REVIEWER };
+      permissions = new Set(['verification:decide']);
+      const before = await prisma.providerProfile.findUnique({ where: { id: PP } });
+      const enqueue = outboxRepo.enqueue.bind(outboxRepo);
+      const failNotificationEvent = jest
+        .spyOn(outboxRepo, 'enqueue')
+        .mockImplementation(async (...args: unknown[]) => {
+          if ((args[0] as { eventType: string }).eventType === 'notification.created')
+            throw new Error('Synthetic notification outbox outage');
+          return enqueue(...args);
+        });
+      try {
+        await request(http)
+          .post(`/v1/admin/verification/cases/${CASE_ID}/reverify`)
+          .send({ reasonCode: 'OTHER', expectedState: 'DRAFT' })
+          .expect(500);
+      } finally {
+        failNotificationEvent.mockRestore();
+      }
+      expect(await stateOf()).toBe('DRAFT');
+      expect(await prisma.providerProfile.findUnique({ where: { id: PP } })).toEqual(before);
+      expect(await prisma.notification.count({ where: { userId: OWNER } })).toBe(0);
+      expect(await prisma.verificationDecision.count({ where: { caseId: CASE_ID } })).toBe(0);
+      expect(await prisma.auditEvent.count({ where: { userId: REVIEWER } })).toBe(0);
+      expect(await prisma.outboxEvent.count({ where: { aggregateId: CASE_ID } })).toBe(0);
       expect(await prisma.verificationDocument.count({ where: { caseId: CASE_ID } })).toBe(1);
     });
 

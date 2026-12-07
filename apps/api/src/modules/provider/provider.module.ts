@@ -45,6 +45,12 @@ import { ProviderEarningsController } from './wallet/provider-earnings.controlle
 import { ProviderEarningsService } from './wallet/provider-earnings.service';
 import { ProviderWalletController } from './wallet/provider-wallet.controller';
 import { ProviderWalletService } from './wallet/provider-wallet.service';
+import { ProviderWorkAreaChangeController } from './work-area/work-area-change.controller';
+import { AdminWorkAreaChangeController } from './work-area/admin-work-area-change.controller';
+import { ProviderWorkAreaChangeService } from './work-area/work-area-change.service';
+import { ProviderWorkAreaCitiesService } from './work-area/work-area-cities.service';
+import { ProviderWorkAreaCitiesController } from './work-area/work-area-cities.controller';
+import { ProviderProfileCorrectionModule } from './profile-corrections/profile-correction.module';
 
 // Provider module. Hosts every provider-side surface so the
 // AuthenticationModule / AuthorizationModule / ProviderActiveGuard
@@ -94,9 +100,13 @@ import { ProviderWalletService } from './wallet/provider-wallet.service';
     // it depends on nothing but Prisma.
     PublicMediaLedgerModule,
     PortfolioMediaModule,
+    ProviderProfileCorrectionModule,
   ],
   controllers: [
     ProviderController,
+    ProviderWorkAreaChangeController,
+    ProviderWorkAreaCitiesController,
+    AdminWorkAreaChangeController,
     // Sprint 9B.9 — the redacted preview. Read-only, and the only route in its
     // family; see the controller for why there is no mutation counterpart.
     MarketplacePreviewController,
@@ -130,10 +140,12 @@ import { ProviderWalletService } from './wallet/provider-wallet.service';
     ProviderOnboardingWizardController,
   ],
   providers: [
+    ProviderWorkAreaCitiesService,
     MarketplacePreviewService,
     ProviderPortfolioService,
     ProviderPublicProfileService,
     ProviderService,
+    ProviderWorkAreaChangeService,
     ProviderJobsService,
     AvailableRequestsService,
     ProviderBidsService,

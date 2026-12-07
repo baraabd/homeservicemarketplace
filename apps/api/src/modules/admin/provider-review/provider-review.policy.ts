@@ -162,7 +162,12 @@ export function reviewBlockers(
     }
   }
   const selectedIds = new Set(
-    snapshot?.services.specialties.filter((s) => s.state !== 'REJECTED').map((s) => s.id) ?? [],
+    // Legacy accepted profiles have no submitted snapshot. Their current
+    // approved specialties are still real: do not invent a missing-specialty
+    // task merely because an unrelated onboarding submission is absent.
+    (snapshot?.services.specialties ?? data.current.services.specialties)
+      .filter((s) => s.state !== 'REJECTED')
+      .map((s) => s.id),
   );
   if (
     profile.categoryApplications.some(

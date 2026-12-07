@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import type {
   AddressSnapshot,
   CreateServiceRequestRequest,
@@ -27,6 +27,13 @@ import { OutboxRepository } from '../../infrastructure/outbox/outbox.repository'
 import { OutboxEventType } from '../../infrastructure/outbox/outbox.tokens';
 import { RequestMediaService } from '../media/request-media.service';
 import { normaliseCityKey as normaliseGeoCityKey } from '../../shared/geo/service-area';
+import {
+  explicitAddressCountry,
+  marketPrice,
+  requestCurrency,
+} from '../../shared/geo/market-pricing';
+import { APPROVED_CURRENCY_SCALES } from '@homeservicemarketplace/contracts';
+import { RequestIntakeService } from '../request-intake/request-intake.service';
 
 // Default page size when the query carries no explicit limit. Matches
 // the upper bound on the addresses module for consistency.
@@ -51,6 +58,9 @@ export class RequestsService {
     // R06 — the attachment authority. Request creation claims assets through
     // it inside the same transaction that inserts the request.
     private readonly requestMedia: RequestMediaService,
+    // Optional only for existing isolated legacy constructors. RequestsModule
+    // always supplies this service; intake-bearing calls fail closed without it.
+    @Optional() private readonly intakes?: RequestIntakeService,
   ) {}
 
   // ─── list ──────────────────────────────────────────────────────────────────
@@ -88,6 +98,19 @@ export class RequestsService {
     seekerUserId: string,
     input: CreateServiceRequestRequest,
   ): Promise<ServiceRequestSummary> {
+    if (
+      !this.intakes &&
+      (input.intakeId !== undefined ||
+        input.intakeRevision !== undefined ||
+        input.intakeLocale !== undefined)
+    ) {
+      throw new AppError(
+        'DEPENDENCY_UNAVAILABLE',
+        'Guided request creation is temporarily unavailable.',
+        503,
+      );
+    }
+    this.intakes?.assertPublicationInput(input);
     this.assertHasService(input.categoryId, input.customServiceText);
     this.assertHasLocation(input.addressId, input.manualAddress);
     this.assertScheduledAtMatchesType(input.scheduleType, input.scheduledAt ?? null);
@@ -96,9 +119,23 @@ export class RequestsService {
     // transaction commits and the scheduled time may pass before the retry.
     // Resolve an existing idempotent write before time-dependent validation,
     // otherwise a successful request could be reported as failed on replay.
+    // Intake identity is a second, durable replay key, including retries made
+    // with a new transport idempotency key after a lost successful response.
+    const intakeReplayId =
+      input.intakeId && this.intakes
+        ? await this.intakes.submittedRequestId(seekerUserId, input)
+        : null;
     if (input.idempotencyKey) {
       const replay = await this.requests.findByIdempotencyKey(seekerUserId, input.idempotencyKey);
-      if (replay) return toSummary(replay);
+      if (replay) {
+        await this.intakes?.assertReplayBinding(replay.id, input.intakeId);
+        return toSummary(replay);
+      }
+    }
+    if (intakeReplayId) {
+      const replay = await this.requests.findOwned(intakeReplayId, seekerUserId);
+      if (!replay) throw new AppError('NOT_FOUND', 'Request not found.', 404);
+      return toSummary(replay);
     }
 
     this.assertNotInThePast(input.scheduledAt ?? null);
@@ -106,8 +143,18 @@ export class RequestsService {
     let created: ServiceRequestWithCategory;
     try {
       created = await this.tx.run(async (tx) => {
+        const intake =
+          input.intakeId && this.intakes
+            ? await this.intakes.claimPublication(tx, seekerUserId, input)
+            : null;
+        if (intake?.kind === 'replay') {
+          const replay = await this.requests.findOwned(intake.requestId, seekerUserId, tx);
+          if (!replay) throw new AppError('NOT_FOUND', 'Request not found.', 404);
+          return replay;
+        }
         const categoryId = await this.resolveCategory(input.categoryId ?? null, tx);
         const { addressId, snapshot } = await this.resolveAddress(seekerUserId, input, tx);
+        const pricing = requestMarketPrice(snapshot.country);
 
         // R06 — resolve the attachments from MediaAsset rows the seeker owns.
         // Anything unknown, foreign, unfinished, expired or already attached
@@ -123,8 +170,8 @@ export class RequestsService {
           {
             seekerUserId,
             categoryId,
-            customServiceText: input.customServiceText ?? null,
-            description: input.description ?? null,
+            customServiceText: intake ? null : (input.customServiceText ?? null),
+            description: intake?.description ?? input.description ?? null,
             idempotencyKey: input.idempotencyKey ?? null,
             // R06 — a server-derived projection of the claimed assets, kept so
             // every existing reader of `mediaUrls` is unchanged. No value here
@@ -134,6 +181,8 @@ export class RequestsService {
             scheduledAt: input.scheduledAt ? new Date(input.scheduledAt) : null,
             addressId,
             addressSnapshot: snapshot as unknown as Prisma.InputJsonValue,
+            currency: pricing.currency,
+            countryCode: pricing.countryCode,
           },
           tx,
         );
@@ -145,6 +194,7 @@ export class RequestsService {
           requestId: row.id,
           assetIds: mediaAssetIds,
         });
+        if (intake?.kind === 'new') await this.intakes!.attachSnapshot(tx, row.id, intake);
         await this.events.create(
           {
             requestId: row.id,
@@ -201,7 +251,10 @@ export class RequestsService {
       // transaction waits for the winner, then re-fetches it on P2002.
       if (input.idempotencyKey && isRequestIdempotencyConflict(error)) {
         const replay = await this.requests.findByIdempotencyKey(seekerUserId, input.idempotencyKey);
-        if (replay) return toSummary(replay);
+        if (replay) {
+          await this.intakes?.assertReplayBinding(replay.id, input.intakeId);
+          return toSummary(replay);
+        }
       }
       throw error;
     }
@@ -245,6 +298,13 @@ export class RequestsService {
       // write lands on: an acceptance or cancellation that commits between an
       // unlocked read and the write would otherwise be silently overwritten.
       const existing = await this.lockAndReadOwned(requestId, seekerUserId, tx);
+      if (
+        input.categoryId !== undefined ||
+        input.customServiceText !== undefined ||
+        input.description !== undefined
+      ) {
+        await this.intakes?.assertScopeEditable(tx, requestId);
+      }
       // Forbid editing terminal-state requests so the audit trail stays
       // honest. CANCELLED is recoverable via reopen — patching a
       // cancelled record would silently mutate the cancelled state.
@@ -290,6 +350,20 @@ export class RequestsService {
           tx,
         );
         data.addressId = resolution.addressId;
+        // A published request keeps its monetary terms when its address is edited.
+        // Existing bids/bookings are never re-labelled after a country move.
+        const originalCountry =
+          existing.countryCode ??
+          explicitAddressCountry((existing.addressSnapshot as unknown as AddressSnapshot).country);
+        if (requestMarketPrice(resolution.snapshot.country).countryCode !== originalCountry)
+          throw new AppError(
+            'CONFLICT',
+            'Create a new request to work in a different currency.',
+            409,
+            {
+              reason: 'REQUEST_CURRENCY_IMMUTABLE',
+            },
+          );
         data.addressSnapshot = resolution.snapshot;
         changedFields.push('address');
       }
@@ -639,6 +713,8 @@ function toSummary(row: ServiceRequestWithCategory): ServiceRequestSummary {
   const latestBooking = row.bookings && row.bookings.length > 0 ? row.bookings[0] : null;
   return {
     id: row.id,
+    currency: requestCurrency(row.currency),
+    amountScale: APPROVED_CURRENCY_SCALES[requestCurrency(row.currency)],
     status: row.status,
     category: row.category
       ? {
@@ -667,6 +743,15 @@ function toSummary(row: ServiceRequestWithCategory): ServiceRequestSummary {
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
+}
+
+function requestMarketPrice(country: string) {
+  const pricing = marketPrice(explicitAddressCountry(country));
+  if (!pricing)
+    throw new AppError('VALIDATION_ERROR', 'Choose a supported country for this request.', 400, {
+      reason: 'REQUEST_COUNTRY_REQUIRED',
+    });
+  return pricing;
 }
 
 // R07 — narrow P2002 classifier: never reinterpret an unrelated uniqueness

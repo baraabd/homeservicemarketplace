@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useEffect } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import MockAdapter from 'axios-mock-adapter';
 import type { ProviderOnboardingDraftView } from '@homeservicemarketplace/contracts';
 
 import { api } from '../../../../lib/api';
+import { mockWorkAreaCities } from '../../../../test-support/work-area-fixtures';
 import { reverseGeocodeViaNominatim } from '../../../../lib/reverse-geocode';
 import { providerQueryKeys } from '../../../../lib/provider/query-keys';
 import { ServiceAreaTask } from './ServiceAreaTaskScreen';
@@ -134,6 +135,7 @@ async function mount(market: Record<string, unknown>, lang: 'en' | 'ar' = 'en') 
     </QueryClientProvider>,
   );
   await screen.findByTestId('map-fixture');
+  await waitFor(() => expect(screen.getByTestId('service-area-city')).toBeEnabled());
 }
 
 async function flush() {
@@ -162,6 +164,7 @@ beforeEach(() => {
     defaultOptions: { queries: { retry: false, staleTime: Infinity, gcTime: Infinity } },
   });
   mock = new MockAdapter(api);
+  mockWorkAreaCities(mock);
   mock.onGet(DRAFT_URL).reply(() => [200, stored]);
   mock.onPatch(LOCATION_URL).reply((config) => {
     const { version, ...patch } = JSON.parse(String(config.data));
@@ -236,10 +239,18 @@ describe('a point outside the market is explained and never queued', () => {
     await mount({ bounds: SY_BOUNDS });
     await screen.findByText(JSON.stringify(SY_BOUNDS));
     fireEvent.click(screen.getByText('Select a point outside'));
-    fireEvent.change(screen.getByTestId('service-area-city'), { target: { value: 'Hama' } });
+    fireEvent.change(screen.getByTestId('service-area-city'), { target: { value: 'sy-hama' } });
     await flush();
     // The refused point is not carried along with the city.
-    expect(sent()).toEqual([{ version: 5, serviceAreaCity: 'Hama' }]);
+    expect(sent()).toEqual([
+      {
+        version: 5,
+        serviceAreaCity: 'Hama',
+        serviceAreaCityId: 'sy-hama',
+        serviceAreaLat: null,
+        serviceAreaLng: null,
+      },
+    ]);
   });
 
   it('refuses a device position outside the market without touching the city', async () => {
@@ -253,7 +264,7 @@ describe('a point outside the market is explained and never queued', () => {
     });
     expect(feedback()).toHaveTextContent(SERVICE_AREA_COPY.en.pointOutsideMarket);
     expect(reverseGeocodeViaNominatim).not.toHaveBeenCalled();
-    expect(screen.getByTestId('service-area-city')).toHaveValue('Aleppo');
+    expect(screen.getByTestId('service-area-city')).toHaveValue('sy-aleppo');
     await flush();
     expect(sent()).toEqual([]);
   });

@@ -133,6 +133,7 @@ export interface ProviderOnboardingData {
   serviceAreaCountry: string | null;
   /** ISO 3166-1 alpha-2. Null on rows written before Sprint 9B.19. */
   serviceAreaCountryCode: string | null;
+  serviceAreaCityId?: string | null;
   serviceAreaLat: number | null;
   serviceAreaLng: number | null;
   serviceAreaRadiusKm: number | null;
