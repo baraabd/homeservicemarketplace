@@ -69,7 +69,7 @@ discarding local changes, then run from the repository root:
 pnpm install --frozen-lockfile
 pnpm --filter @homeservicemarketplace/database generate
 pnpm --filter @homeservicemarketplace/api build
-pnpm media:doctor
+pnpm exec dotenv --no-expand -e apps/api/.env.local -e apps/api/.env -e .env.local -e .env -- node scripts/production/storage/storage-doctor.cjs
 ```
 
 The repository's pinned Node and pnpm versions are required. No new database
@@ -77,6 +77,10 @@ migration is introduced by this repair. The doctor reads the same four env
 files in API precedence order and honors existing process environment values.
 It prints no secrets, signed URLs, image keys or absolute filesystem paths.
 It is read-only and does not create root markers or change permissions.
+
+This uses the existing doctor entry point directly. The root package manifest
+remains byte-identical to the registered dependency controls used by the
+repository's performance acceptance gate.
 
 Read the `public` namespace result when investigating portfolio photos:
 
@@ -110,6 +114,15 @@ and upload the original image again. Changing an authorization predicate,
 marking an item approved, suppressing the 404, or recreating a directory does
 not restore those bytes. The repair preserves the old row and its ownership
 so that recovery remains possible.
+
+## Rollback
+
+Preserve all media directories and identity markers. Pin the intended absolute
+roots before changing the API/worker version; reverting code must not change
+which files those processes address. Older releases do not recognize the new
+portable marker directory. If this release has provisioned a new root, prefer
+a forward fix or a separately reviewed marker-compatibility procedure before
+downgrading. Never delete an identity marker to make a rollback appear healthy.
 
 ## Verification
 
