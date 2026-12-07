@@ -18,26 +18,31 @@
     "generated"
   ],
   "scripts": {
-    "build": "tsc -p tsconfig.build.json",
+    "build": "pnpm --filter @homeservicemarketplace/contracts build && tsc -p tsconfig.build.json",
     "generate": "node scripts/generate-client.cjs",
     "migrate:dev": "dotenv -e ../../.env -- prisma migrate dev",
     "migrate:deploy": "dotenv -e ../../.env -- prisma migrate deploy",
+    "deploy:production": "node dist/deploy.js",
+    "access:init": "node dist/access-reference-init.js",
     "migrate:reset": "dotenv -e ../../.env -- prisma migrate reset --skip-seed",
     "studio": "dotenv -e ../../.env -- prisma studio",
     "lint": "echo \"No lint configured for database package yet\"",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "pnpm --filter @homeservicemarketplace/contracts build && tsc --noEmit",
     "prisma:validate": "dotenv -e ../../.env -- prisma validate",
     "seed": "dotenv -e ../../.env -- node dist/seed.js",
     "grant:admin": "dotenv -e ../../.env -- node dist/admin-access-grant.js",
     "grant:provider": "dotenv -e ../../.env -- node dist/admin-access-grant.js --provider",
     "verify:migrations": "node scripts/verify-constraint-migrations.mjs",
     "backfill:provider-lifecycle": "dotenv -e ../../.env -- node scripts/backfill-provider-lifecycle.mjs",
+    "catalog:init": "node dist/service-catalog-init.js",
     "catalog:group": "dotenv -e ../../.env -- node scripts/group-flat-categories.mjs",
-    "work-access:readiness": "dotenv -e ../../.env -- node dist/work-access-readiness.js"
+    "work-access:readiness": "dotenv -e ../../.env -- node dist/work-access-readiness.js",
+    "market:init:ksa": "dotenv -e ../../.env -- node dist/market-init.js"
   },
   "dependencies": {
     "@prisma/client": "6.12.0",
-    "argon2": "^0.44.0"
+    "argon2": "^0.44.0",
+    "@homeservicemarketplace/contracts": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^20.19.43",
