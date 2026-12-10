@@ -4,7 +4,7 @@ Date: 10 December 2026
 
 Scope: reuse the existing HSM staging resources; preserve data volumes, secrets and pending work.
 
-Status: **PREPARED, NOT EXECUTED**. PR #261 repair and final-source CI were still in progress when this plan was prepared. See [the current register](README.md) for later candidate identities and check results. This plan does not certify a release candidate.
+Status: **PARTIALLY EXECUTED; HOSTED ACCEPTANCE BLOCKED**. The initial plan preceded final-source CI. Technical acceptance of #261 now passes; three scoped staging dependency redeploys were attempted. See [the recovery record](STAGING_RECOVERY_2026-12-10.md) for PostgreSQL/Redis retained-data startup, the unaccepted MinIO floating rebuild and native-backup refusal. The MinIO assumption below has been corrected from observed behavior. This plan does not certify a production release.
 
 ## 1. Exact target and existing capacity
 
@@ -19,7 +19,7 @@ Status: **PREPARED, NOT EXECUTED**. PR #261 repair and final-source CI were stil
 
 ### Restore operation versus purchase
 
-All six dependencies listed below have existing removed deployment builds with `canRedeploy=true`. Railway's supported `redeploy` operation can reuse a specified existing build on the existing service/environment. This does not require creating a project, service, database, volume, domain or paid custom Vercel environment.
+The initial inspection found existing removed deployments with `canRedeploy=true` for all six dependencies below. A specified deployment ID scopes the redeploy to the existing service/environment, but it does **not** by itself prove binary reuse: the MinIO attempt rebuilt its Dockerfile against floating upstream inputs. Verify actual image/build provenance and resolved versions before treating any redeploy as immutable restoration. No new project, service, volume, domain or paid custom Vercel environment was created.
 
 Ordinary compute/network usage resumes when services run. Account billing entitlement and remaining budget were not inspected, so this is not a promise of zero cost or guaranteed capacity.
 
@@ -29,7 +29,7 @@ Use `railway_redeploy` with the recorded deployment ID. `restart_service` restar
 
 These are exact inspection-derived IDs, not newly proposed resources.
 
-| Order          | Service                        | Service ID                             | Existing removed build to reuse        |
+| Order          | Service                        | Service ID                             | Historical deployment reference        |
 | -------------- | ------------------------------ | -------------------------------------- | -------------------------------------- |
 | A, independent | PostgreSQL                     | `7c573d29-b35b-401f-bc1e-3641690708ad` | `ebfe7319-8cb1-4b54-8ae0-c2a05e39b400` |
 | A, independent | Redis                          | `6dfda9f7-7499-4b07-93f8-ab6f0b8cdd14` | `8c52450e-7ce8-47e9-bec0-9954aa80546b` |
@@ -38,7 +38,7 @@ These are exact inspection-derived IDs, not newly proposed resources.
 | A, independent | TLS test-mail                  | `5db27914-da3a-4e65-9b79-2162069bf6db` | `f01c6ebb-df5e-4675-a8c7-8c806be2dea8` |
 | B, after MinIO | Storage TLS proxy staging-edge | `f18eb198-5d89-4fd2-830d-499dd6f1bd7c` | `e02a67ba-979f-4316-a3b0-af6571784f51` |
 
-For each call supply the project and environment above, the exact service ID, and the exact deployment ID. Inspect status and bounded logs after each dependency group. Reusing an old deployment build avoids silently following the floating image tags.
+For any further authorized call, supply the project and environment above and the exact service/deployment identity, then inspect terminal status and bounded logs. **Do not repeat the MinIO redeploy from this historical table.** Its Dockerfile uses `golang:latest` and `minio@latest`; an approved immutable artifact is required. PostgreSQL and Redis already have the new running deployment identities recorded in the recovery update. Preserve those successful startups while closing their remaining TLS, role and application checks.
 
 Retain these volumes at their existing paths:
 
@@ -83,7 +83,7 @@ After dependency startup, before new migrations:
 
 1. Verify the actual server versions, TLS certificate validation and application/migrator role separation.
 2. Read migration history, checksums and failed/pending status. Preserve existing rows and source identities.
-3. Produce a restorable backup or identify an existing verified external backup. Native Railway backup schedules were absent for the production DB/object store in the main audit; staging backup state must be checked before its release mutation. Do not claim a backup merely because a volume exists.
+3. Produce a restorable backup or identify an existing verified external backup. Native backup schedules were absent at inspection. The later staging manual-backup request was explicitly refused because the workspace is not Pro, with no backup created. Do not retry that unchanged entitlement failure or assume a plan upgrade; establish an authorized external backup mechanism or owner-selected entitlement. Do not claim a backup merely because a volume exists.
 4. Use the existing storage doctor with the exact API process configuration to read public/restricted/portfolio-staging root identities. It is read-only and does not create markers.
 5. Verify the CA chain, S3 namespace separation and scanner readiness. Confirm both roles can connect with their appropriate authority and runtime cannot write migration history or run DDL/TRUNCATE.
 6. Reconcile all configuration through the runtime schema and strict `--release` preflight. Existing setting names do not prove their values.
@@ -150,7 +150,7 @@ Build and serve the web artifact from the accepted source, with API origin `http
 | AI usage scope                | No live provider request was executed in this read-only audit                                                               | Establish the accepted test budget/model and run bounded Arabic/English acceptance; do not create an account or buy credits as an incidental action.                                                                                                                                                                           |
 | Staging reviewer/inbox access | Mailpit UI auth names and Vercel protection exist                                                                           | Use authorized operator access or an existing secret-store integration; do not paste credentials into chat or reports.                                                                                                                                                                                                         |
 | Backup/restore evidence       | No restore was executed                                                                                                     | Identify a restorable pre-migration backup and a safe isolated restore target. Existing local disposable infrastructure can serve a rehearsal if available; do not use the shared DB for a destructive rehearsal.                                                                                                              |
-| Accepted source               | PR repair and final-source CI were still in progress when this plan was prepared                                            | Final CI/security/governance and merge/push evidence must bind to the actual candidate, then reuse it for migrator/API/web.                                                                                                                                                                                                    |
+| Accepted source               | Final-head technical acceptance now passes; protection and normal integration remain blocked                                | Final CI/security/governance and merge/push evidence must bind to the actual candidate, then reuse it for migrator/API/web.                                                                                                                                                                                                    |
 
 Ordinary configuration preflight does not require a live AI provider, and absence of `REQUEST_INTAKE_AI_ENABLED` alone is not an error: its default is true. Do not weaken WhatsApp-only requirements by silently selecting email just to get a passing hosted journey.
 
@@ -158,7 +158,9 @@ Ordinary configuration preflight does not require a live AI provider, and absenc
 
 The governance capture for this audit reports `protected=false`, rulesets `[]`, and the protection administration endpoint returning 403. The exposed GitHub tool inventory at inspection has **no branch-protection/ruleset update action**. It also exposes no GitHub Actions environment-secret/variable administration or workflow-dispatch action; read and rerun tools are available.
 
-Account metadata showing admin permission is not proof the integration has administration scope. Required resolution is an authorized admin-capable connection or owner settings session, followed by effective-policy readback. Preserve the repository's existing R01 requirements: strict current-base checks, the exact required check names `CI gate`, `Analyze JavaScript/TypeScript` and `Production governance`, resolved conversations, administrator enforcement, no force/delete and no bypass. The release evidence collector additionally requires its browser/service workflows, and CD adds `R26 cookies, authorization and enforced CSP`; passing the three protection contexts alone is not the whole release gate. No self-review or fictitious reviewer may be manufactured.
+Account metadata showing admin permission is not proof the integration has administration scope. Required resolution is an authorized admin-capable connection or owner settings session, followed by effective-policy readback. Use the existing [K01 protection request](../ksa-launch/K01/evidence/develop-protection.request.json), which specifies **13 required check contexts**, rather than installing only the three checks from the older R01 baseline. That request includes the original CI/analysis/governance checks, Linux and Windows browser startup, R04, R26, real three-role startup, the staging boundary checks, and the separate official `CodeQL` security result. Its publisher bindings distinguish GitHub Actions (`15368`) from GitHub Advanced Security (`57789`).
+
+Preserve strict current-base checks, resolved conversations, administrator enforcement, no force/delete and no bypass. The single-owner request requires a PR with zero approving reviews; do not manufacture self-review or a fictitious reviewer. Preserve any stricter effective policy found during the administrative readback. Required checks, the technical evidence collector, and hosted release acceptance remain separate obligations.
 
 This is a concrete administration capability/access blocker, separate from the ability to prepare code and the existing staging restoration plan. This task did not alter protections or request a new credential.
 

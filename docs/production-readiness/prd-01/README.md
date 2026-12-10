@@ -7,11 +7,14 @@
 **Release decision:** **NO-GO — production acceptance remains blocked.**
 
 The requested PRD-01 audit has produced a source-backed sprint register, repaired
-PR #261, and inspected the actual hosting environments. Local verification of the
-repair passed. Its independent GitHub checks must be evaluated on the final head;
-this evidence package does not turn a pending workflow into acceptance. Both
-Railway environments were offline at inspection, and significant financial,
-recovery and final-release evidence remains outstanding.
+PR #261, and inspected the actual hosting environments. **Technical acceptance of
+final head `1860f09c6695930bacc7dae8370cc6998b4e9a39` passed:** all eleven latest
+workflow families succeeded, and the unchanged evidence validator returned no
+errors. Effective branch protection still blocks integration. Both Railway
+stacks were initially offline; later staging recovery brought PostgreSQL and
+Redis back on retained volumes. MinIO also came online, but its unexpected
+floating rebuild is explicitly unaccepted and needs a scoped stop and artifact
+correction. Significant hosted, financial, recovery and release work remains.
 
 This document is the coordinator's current record. The original source audit is
 an explicitly preserved pre-repair snapshot. Existing sprint histories and
@@ -26,6 +29,8 @@ operational outcome; it does not rewrite the historical snapshot's source identi
 
 | Record                                                                                                                                                                     | Purpose                                                                                           |
 | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| [Final #261 technical acceptance](PR261_ACCEPTANCE.md)                                                                                                                     | Exact-head CI, artifact provenance, CodeQL and the preserved infrastructure-only rerun            |
+| [Staging recovery update](STAGING_RECOVERY_2026-12-10.md)                                                                                                                  | Actual retained-data startups, unaccepted MinIO rebuild and native-backup entitlement refusal     |
 | [Sprint audit](SPRINT_AUDIT.md)                                                                                                                                            | Human-readable reconciliation of delivered source, historical acceptance and remaining work       |
 | [Sprint register](sprint-audit.json)                                                                                                                                       | All 73 named entries, source/test references, dependencies and 31 legacy archive groups           |
 | [PR #261 repair report](https://github.com/baraabd/homeservicemarketplace/blob/1860f09c6695930bacc7dae8370cc6998b4e9a39/docs/ai-service-intake/MERGE_REPAIR_2026-12-10.md) | Merged-source defects, dependency remediation, preserved behavior and actual validation           |
@@ -71,10 +76,13 @@ At the initial remote failure, the merged source had 22 API and 2 Web TypeScript
 diagnostics. The initial repair cleared those diagnostics. The dependency
 follow-up then cleared the actual remote dependency/container/security job, with
 both dependency audits reporting zero at every severity. The final candidate's
-R27 selector passed in all three lanes and began new measurements. Some required
-browser and service workflows were still executing when this package was prepared. The live
-[PR #261 checks](https://github.com/baraabd/homeservicemarketplace/pull/261/checks)
-and the final acceptance capture govern the later result, not this interim count.
+R27 selector and all three measurement lanes passed, including the unchanged
+budget comparison. All eleven newest workflow families then completed successfully.
+The [final acceptance record](PR261_ACCEPTANCE.md) binds the captured PR metadata,
+base/head/tree, official CodeQL result, jobs and artifact digests to that source.
+Main CI needed one unchanged-source failed-jobs rerun after an isolated runner
+package-provisioning failure; the successful rerun and original failure are both
+retained. The PR is still open, because effective protection is a separate gate.
 
 The two inspected branches have 137 develop-only and one main-only commit. The
 main-only release merge has the same tree as its develop parent. This explains
@@ -102,27 +110,35 @@ generated Prisma client and rebuilt database/contracts.
 | Actual compiled storage doctor                         | Five subprocess scenarios passed, including root identity and diagnostic redaction                                       |
 | Changed-source lint, formatting and diff checks        | Passed; normal commit hooks also passed                                                                                  |
 | Local affected Playwright execution                    | **BLOCKED**: pinned Chromium download returned HTTP 403; 105 cases discovered, zero executed                             |
-| Hosted user journeys                                   | **NOT RUN** against the offline hosted stack                                                                             |
+| Current-head remote workflow families                  | **11/11 SUCCESS**, 40 selected jobs, seven mandatory artifacts and 56 artifact manifests checked                         |
+| Real PostgreSQL/Redis CI integration                   | **8,782 passed / 457 suites**, 109 cases / 18 suites skipped; overlaps the default API run                               |
+| Current-head Web unit CI                               | **3,797 passed / 286 files**, zero failures or skips                                                                     |
+| Built-SPA browser contract CI                          | **950 passed**, 367 existing skips; all **105 affected portfolio/public-profile cases** passed                           |
+| Phase 5 real-browser/API CI                            | **146 successful executions across 19 invocations**, zero skips/failures; includes bounded repeats                       |
+| Official CodeQL security result                        | **SUCCESS, zero annotations**, GitHub Advanced Security publisher verified                                               |
+| Hosted user journeys                                   | **NOT RUN** against a restored, source-aligned hosted application                                                        |
 
 Focused totals overlap the full suites and must not be added as unique coverage.
 The default API suite does not prove PostgreSQL, Redis, S3, ClamAV, SMTP or external
-provider operation. Current-head CI and actual hosted evidence retain their own
-acceptance obligations.
+provider operation. Dedicated current-head real-service jobs establish their
+scoped CI evidence; the broad built-SPA browser job uses API fixtures. Neither
+kind certifies hosted WhatsApp receipt, live AI, external financial rails or a
+source-aligned production deployment.
 
 ## Unified status and remaining closure
 
-| Area                    | Evidence established                                                                             | Remaining closure                                                                                                                         |
-| ----------------------- | ------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| Sprint inventory        | S01–S10, R01–R38, G1–G4, K01–K10, three AI increments and eight corrective deliveries reconciled | Each implemented capability still needs the applicable current-candidate and hosted evidence                                              |
-| PR #261                 | Demonstrated compile/merge defects repaired and published; full local verification passed        | Complete unchanged current-head remote acceptance and effective repository enforcement before integration                                 |
-| G1 / G2                 | Historical accepted manifests and checked ancestry                                               | They do not certify new changes or a hosted deployment                                                                                    |
-| G3 / subscription money | R29 and G3 source already integrated; R30–R33 implementations present                            | Seven mandatory categories remain `NOT_RUN`; genuine Stripe sandbox and approved immutable refund/consequence evidence are absent         |
-| R16 payouts             | Decision/guard material exists                                                                   | Provider payout/withdrawal authority is unimplemented; subscription collection is a separate capability                                   |
-| R34–R38                 | Preflight, ownership and handoff records exist                                                   | All 58 reserved runtime paths are absent: reconciliation, joined certification, recovery, hosted load/security and release closure remain |
-| Terms / Privacy         | Current versions are `APPROVED`, approval `HSM-LEGAL-OWNER-2026-11-29-01`                        | Do not re-open the obsolete draft approval blocker; separate financial policy inputs remain                                               |
-| Hosted topology         | Existing Vercel/Railway resources and valid API DNS/TLS identified                               | Restore the existing offline stack and align migration/API/Web release identities                                                         |
-| Live AI / WhatsApp      | Adapter code and production WhatsApp setting names exist                                         | AI key/model absent in both APIs; staging WhatsApp configuration and authorized receipt tests are outstanding                             |
-| Operations              | Source observability/recovery foundations exist                                                  | Actual backup restoration, alert delivery, hosted load/security and rollback evidence are outstanding                                     |
+| Area                    | Evidence established                                                                                                   | Remaining closure                                                                                                                         |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| Sprint inventory        | S01–S10, R01–R38, G1–G4, K01–K10, three AI increments and eight corrective deliveries reconciled                       | Each implemented capability still needs the applicable current-candidate and hosted evidence                                              |
+| PR #261                 | Compile/merge and dependency defects repaired; local and exact-head remote technical acceptance passed                 | Establish effective repository enforcement and perform a fresh pre-merge readback before integration                                      |
+| G1 / G2                 | Historical accepted manifests and checked ancestry                                                                     | They do not certify new changes or a hosted deployment                                                                                    |
+| G3 / subscription money | R29 and G3 source already integrated; R30–R33 implementations present                                                  | Seven mandatory categories remain `NOT_RUN`; genuine Stripe sandbox and approved immutable refund/consequence evidence are absent         |
+| R16 payouts             | Decision/guard material exists                                                                                         | Provider payout/withdrawal authority is unimplemented; subscription collection is a separate capability                                   |
+| R34–R38                 | Preflight, ownership and handoff records exist                                                                         | All 58 reserved runtime paths are absent: reconciliation, joined certification, recovery, hosted load/security and release closure remain |
+| Terms / Privacy         | Current versions are `APPROVED`, approval `HSM-LEGAL-OWNER-2026-11-29-01`                                              | Do not re-open the obsolete draft approval blocker; separate financial policy inputs remain                                               |
+| Hosted topology         | Existing hosting identified; staging PostgreSQL/Redis recovered on retained data; MinIO rebuild recorded as unaccepted | Resolve the MinIO artifact, backups and remaining dependency health, then align migration/API/Web identities                              |
+| Live AI / WhatsApp      | Adapter code and production WhatsApp setting names exist                                                               | AI key/model absent in both APIs; staging WhatsApp configuration and authorized receipt tests are outstanding                             |
+| Operations              | Source observability/recovery foundations exist                                                                        | Actual backup restoration, alert delivery, hosted load/security and rollback evidence are outstanding                                     |
 
 The 73 entries are a coverage inventory, not 73 completed sprints. There is no
 supported overall readiness percentage. The missing original Sprint 12
@@ -137,15 +153,21 @@ supported overall readiness percentage. The missing original Sprint 12
    enforcement and no force/delete/bypass. A green local policy test cannot
    activate those settings. An authorized administrative mechanism and policy
    readback are still required.
-2. **No serving hosted API or dependencies.** Both Railway environments show
-   zero active deployments and all ten service records offline. Both public API
-   readiness routes return Railway's 404. The production web shell returning
-   200 is not an application success. The reason and actor behind the December 9
-   coordinated shutdown were not established.
-3. **Data/release restoration proof.** Existing volumes remain listed, but their
-   recovery was not tested. Before new migrations, establish backup/restore and
-   read the actual migration history. Historical staging migration logs prove
-   86 migrations were processed on December 9; the #261 candidate has 88.
+2. **No accepted hosted application.** Both API readiness routes returned
+   Railway's 404 at initial inspection. The later staging recovery has three
+   online dependencies and seven offline service records; PostgreSQL and Redis
+   recognized retained data, but the new MinIO deployment rebuilt floating
+   upstream dependencies and is not accepted. Stop only that new MinIO deployment
+   through authenticated operator access, preserve its volume, and establish an
+   immutable artifact. Production remains unchanged and offline. The old web
+   shell returning 200 is not application acceptance.
+3. **Data/release restoration proof.** PostgreSQL and Redis startup recognized
+   retained data, but no backup restore was tested. Railway refused the staging
+   PostgreSQL manual backup because the workspace is not Pro; no backup or plan
+   change occurred. Use an authorized existing external backup mechanism or an
+   owner-selected native entitlement before migrations. Historical staging logs
+   show 86 migrations processed; current table statistics also estimate 86 rows,
+   but exact names/checksums remain unread. The #261 candidate has 88 migrations.
 4. **External acceptance inputs.** Staging needs an approved WhatsApp sender and
    authorized recipient accounts. Both APIs lack `OPENAI_API_KEY` and
    `OPENAI_MODEL`. Store secrets through the platform's secret controls; never
@@ -158,20 +180,22 @@ supported overall readiness percentage. The missing original Sprint 12
 
 ## Ordered handoff into production acceptance
 
-| Order | Concrete action                                                    | Evidence that closes it                                                                                                                                                     |
-| ----- | ------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1     | Finish exact-head #261 checks and effective repository protection  | Fresh complete acceptance capture, official zero-annotation CodeQL, policy readback, current base and unresolved-thread check                                               |
-| 2     | Restore existing staging dependencies without replacing volumes    | Healthy PostgreSQL 18, Redis 8.2, MinIO, ClamAV, Mailpit and storage TLS edge; verified retained roles/namespaces                                                           |
-| 3     | Establish a recoverable baseline, then release one accepted source | Restorable backup, migration checksums, two new forward migrations, canonical access references, API readiness/source, then matching Web                                    |
-| 4     | Run customer/provider/admin and external-provider acceptance       | Persisted request-to-completion, onboarding/review, maps/work-area, private images, support queue/closure, OTP receipt, live Arabic/English AI and denial/recovery evidence |
-| 5     | Close G3 and implement the outstanding final capabilities          | Authentic financial evidence and approved policies, R34 reconciliation, R35 joined certification, R36 restore/rollback, R37 hosted load/security, R38 package               |
-| 6     | Produce one explicit release verdict                               | Same source/tree and migration/API/Web identities, applicable gates, approved flags/scope, rollout and post-release/rollback evidence                                       |
+| Order | Concrete action                                                               | Evidence that closes it                                                                                                                                                     |
+| ----- | ----------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1     | Read back effective protection and freshly recheck accepted #261 before merge | Fresh complete acceptance capture, official zero-annotation CodeQL, policy readback, current base and unresolved-thread check                                               |
+| 2     | Resolve MinIO artifact and finish staging dependency restoration              | Healthy PostgreSQL 18, Redis 8.2, MinIO, ClamAV, Mailpit and storage TLS edge; verified retained roles/namespaces                                                           |
+| 3     | Establish a recoverable baseline, then release one accepted source            | Restorable backup, migration checksums, two new forward migrations, canonical access references, API readiness/source, then matching Web                                    |
+| 4     | Run customer/provider/admin and external-provider acceptance                  | Persisted request-to-completion, onboarding/review, maps/work-area, private images, support queue/closure, OTP receipt, live Arabic/English AI and denial/recovery evidence |
+| 5     | Close G3 and implement the outstanding final capabilities                     | Authentic financial evidence and approved policies, R34 reconciliation, R35 joined certification, R36 restore/rollback, R37 hosted load/security, R38 package               |
+| 6     | Produce one explicit release verdict                                          | Same source/tree and migration/API/Web identities, applicable gates, approved flags/scope, rollout and post-release/rollback evidence                                       |
 
 The expected restored steady state is seven serving services. Bootstrap and
 migration jobs are one-shot services; acceptance does not require all ten to
 remain online. The existing production staged patch is preserved and must be
-reconciled before production changes. No production deployment or real provider
-request was performed by this audit.
+reconciled before production changes. Three staging dependency redeploys were
+attempted; no application or production deployment, new migration, plan upgrade,
+or live application-provider request was performed. The recovery update records
+which outcomes were accepted, rejected or blocked.
 
 ## Governance of this evidence package
 

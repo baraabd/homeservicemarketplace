@@ -3,7 +3,7 @@
   "program": "PRD-01",
   "observedOn": "2026-12-10",
   "timezone": "Europe/Stockholm",
-  "updatedAt": "2026-12-10 13:31:20 UTC",
+  "updatedAt": "2026-12-10T14:13:13.874400+00:00",
   "repository": "baraabd/homeservicemarketplace",
   "releaseDecision": "NO_GO",
   "source": {
@@ -18,10 +18,13 @@
     "repositoryAudit": "COMPLETE",
     "sprintRegister": "COMPLETE_73_ENTRIES",
     "repairPublication": "PUBLISHED",
-    "technicalAcceptance": "IN_PROGRESS",
+    "technicalAcceptance": "PASS",
     "effectiveProtection": "BLOCKED",
     "hostedAcceptance": "BLOCKED",
-    "productionAcceptance": "NO_GO"
+    "productionAcceptance": "NO_GO",
+    "extendedWorkflowAcceptance": "PASS",
+    "integration": "BLOCKED_EFFECTIVE_PROTECTION",
+    "stagingRecovery": "PARTIAL_WITH_UNACCEPTED_STORAGE_BUILD"
   },
   "localVerification": {
     "node": "24.21.0",
@@ -87,13 +90,18 @@
     },
     {
       "id": "HOSTED_RUNTIME",
-      "evidence": "HOSTED_READINESS_2026-12-10.md",
-      "observed": "Both Railway environments offline; API readiness404; old Vercel web remains reachable"
+      "evidence": "STAGING_RECOVERY_2026-12-10.md",
+      "observed": "Production remains offline. Staging PostgreSQL/Redis booted retained data; MinIO online after an unaccepted floating rebuild; seven service records including the staging API offline at14:06Z. Both APIs lack accepted runtime evidence."
+    },
+    {
+      "id": "MINIO_ARTIFACT",
+      "evidence": "STAGING_RECOVERY_2026-12-10.md",
+      "observed": "Specified-deployment redeploy unexpectedly rebuilt golang:latest/minio@latest and mounted the retained staging volume. Stop only the new deployment through authenticated operator access, then establish an immutable approved artifact and restorable backup."
     },
     {
       "id": "RECOVERY",
-      "evidence": "STAGING_ACCEPTANCE_PLAN.md",
-      "observed": "Current data readback, backup restoration and accepted-source migration/API/Web alignment outstanding"
+      "evidence": "STAGING_RECOVERY_2026-12-10.md",
+      "observed": "Native manual backup refused because workspace is not Pro; no backup created. Exact migration names/checksums and restore drill remain unverified; liveRows86 is only a statistics estimate."
     },
     {
       "id": "EXTERNAL_PROVIDERS",
@@ -121,13 +129,130 @@
     "aiConfiguration": "Requested existing approved secret-store configuration; no secret value requested",
     "shutdownAndExternalBackup": "Requested shutdown intent and external backup location"
   },
-  "noDeploymentPerformed": true,
+  "noDeploymentPerformed": false,
   "noProductionDataChanged": true,
   "records": {
     "initialAudit": "SPRINT_AUDIT.md",
     "registry": "sprint-audit.json",
     "coordinator": "README.md",
     "hosted": "HOSTED_READINESS_2026-12-10.md",
-    "stagingPlan": "STAGING_ACCEPTANCE_PLAN.md"
+    "stagingPlan": "STAGING_ACCEPTANCE_PLAN.md",
+    "technicalAcceptance": "PR261_ACCEPTANCE.md",
+    "stagingRecovery": "STAGING_RECOVERY_2026-12-10.md"
+  },
+  "remoteVerification": {
+    "headSha": "1860f09c6695930bacc7dae8370cc6998b4e9a39",
+    "headTree": "15a2730ece1ec6d60673e141970dd500c93a976f",
+    "capturedAt": "2026-12-10T14:07:27.922Z",
+    "validatedAt": "2026-12-10T14:09:44.655Z",
+    "technicalAcceptance": "PASS",
+    "unchangedValidator": true,
+    "workflowFamilies": 11,
+    "successfulSelectedJobs": 40,
+    "requiredArtifactCount": 7,
+    "artifactManifests": 56,
+    "officialCodeQL": {
+      "id": 149187211009,
+      "name": "CodeQL",
+      "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-12-10T13:27:53Z",
+      "completed_at": "2026-12-10T13:27:57Z",
+      "details_url": "https://github.com/baraabd/homeservicemarketplace/runs/149187211009",
+      "app": {
+        "id": 57789,
+        "slug": "github-advanced-security"
+      },
+      "output": {
+        "annotations_count": 0
+      },
+      "pull_requests": [
+        {
+          "number": 261
+        }
+      ]
+    },
+    "ciRun": 48556050941,
+    "ciAttempt": 2,
+    "infraOnlyReruns": 1,
+    "reexecutedJobs": 3,
+    "preservedSuccessfulJobs": 19,
+    "apiRealPostgresRedis": {
+      "passed": 8782,
+      "skipped": 109,
+      "suitesPassed": 457,
+      "suitesSkipped": 18,
+      "originalJobId": 149188743697
+    },
+    "webUnit": {
+      "passed": 3797,
+      "skipped": 0,
+      "suitesPassed": 286,
+      "originalJobId": 149186501757
+    },
+    "browserMockContract": {
+      "discovered": 1317,
+      "passed": 950,
+      "skipped": 367,
+      "failed": 0,
+      "workers": 2,
+      "retries": 0,
+      "durationMinutes": 13.3
+    },
+    "affectedPortfolioCasesPassed": 105,
+    "phase5RealApi": {
+      "successfulExecutions": 146,
+      "invocations": 19,
+      "skipped": 0,
+      "failed": 0,
+      "includesBoundedRepeats": true
+    },
+    "overlappingCountsNotAdditive": true,
+    "record": "current-remote-final-verdict.json",
+    "snapshot": "current-remote-final-snapshot.json"
+  },
+  "operationalRecovery": {
+    "observedAt": "2026-12-10T14:06:28Z",
+    "environment": "staging",
+    "onlineServices": 3,
+    "offlineServices": 7,
+    "applicationApiOnline": false,
+    "postgres": {
+      "version": "18.7",
+      "deployment": "12f196e6-c8eb-434e-a454-8fae1a61cf98",
+      "startup": "PASS_RETAINED_DATA",
+      "exactMigrationReadback": "NOT_VERIFIED"
+    },
+    "redis": {
+      "version": "8.2.13",
+      "deployment": "52271166-8356-4c78-9e97-4a9db3ce1e73",
+      "startup": "PASS_RETAINED_DATA",
+      "platformStats": "BLOCKED_SOCKET_CLOSED"
+    },
+    "minio": {
+      "deployment": "7b92f6bb-5f9a-44b3-8b32-53873fa6b58a",
+      "platformStatus": "SUCCESS",
+      "immutableRestoration": "NOT_ACCEPTED_FLOATING_REBUILD",
+      "retainedVolumeMounted": true,
+      "cancelled": false,
+      "stopAction": "BLOCKED_ADMINISTRATIVE_BROWSER_AUTHENTICATION"
+    },
+    "manualBackup": "REFUSED_WORKSPACE_NOT_PRO",
+    "backupCreated": false,
+    "restoreDrill": "NOT_RUN",
+    "record": "staging-recovery-2026-12-10.json"
+  },
+  "noApplicationDeploymentPerformed": true,
+  "noProductionDeploymentPerformed": true,
+  "noNewMigrationsPerformed": true,
+  "evidencePackageValidation": {
+    "jsonFilesParsed": 10,
+    "localMarkdownLinksChecked": 25,
+    "brokenLocalLinks": 0,
+    "snapshotBytesUnchanged": true,
+    "independentReview": "PASS",
+    "changedFileFormatting": "PASS",
+    "secretOrContactMarkers": 0
   }
 }

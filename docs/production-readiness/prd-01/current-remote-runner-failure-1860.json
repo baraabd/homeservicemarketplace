@@ -1,0 +1,53 @@
+{
+  "capturedAt": "2026-12-10T13:38:49.194Z",
+  "repository": "baraabd/homeservicemarketplace",
+  "pr": 261,
+  "headSha": "1860f09c6695930bacc7dae8370cc6998b4e9a39",
+  "runId": 48556050941,
+  "runAttempt": 1,
+  "jobId": 149190785382,
+  "job": "Phase 5 real-route and persistence evidence",
+  "url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050941/job/149190785382",
+  "conclusion": "failure",
+  "failedStep": "Install Chromium",
+  "command": "node scripts/ci/install-browser.cjs -> playwright install --with-deps chromium",
+  "failure": "apt exit100; Ubuntu font packages unavailable",
+  "missingPackages": [
+    "fonts-unifont",
+    "xfonts-cyrillic",
+    "xfonts-scalable",
+    "fonts-ipafont-gothic",
+    "fonts-wqy-zenhei",
+    "fonts-tlwg-loma-otf",
+    "fonts-freefont-ttf"
+  ],
+  "runner": {
+    "os": "Ubuntu26.04.1",
+    "image": "ubuntu-26.04",
+    "imageVersion": "20261207.23.1",
+    "cloud": "AWS",
+    "region": "us-east-1"
+  },
+  "observedSources": ["https://packages.microsoft.com/ubuntu/26.04/prod resolute"],
+  "applicationBuildPassed": true,
+  "browserJourneysExecuted": false,
+  "comparison": {
+    "jobId": 149188743762,
+    "name": "Phase5 visual responsive accessibility",
+    "url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050941/job/149188743762",
+    "conclusion": "success",
+    "sameImage": true,
+    "cloud": "Azure",
+    "region": "westus3",
+    "ubuntuSourcesObserved": true,
+    "signedArchive": "http://azure.archive.ubuntu.com/ubuntu",
+    "suites": ["resolute", "resolute-updates", "resolute-backports", "resolute-security"],
+    "missingPackagesInstalledSuccessfully": true,
+    "chromiumVersion": "151.0.7922.34",
+    "playwrightBuild": "v1234",
+    "browserPassed": 108
+  },
+  "classification": "Inference from paired same-image logs: missing or unusable Ubuntu apt-source configuration on one provisioned runner. Not an observed application failure; not evidence that Ubuntu26 cannot run this suite.",
+  "recommendedNextStep": "One unchanged rerun of the failed Phase5 job and dependent CI gate on a fresh runner. Do not weaken browser assertions, dependency installation policy, or skip artifacts.",
+  "mutationsPerformed": false
+}
