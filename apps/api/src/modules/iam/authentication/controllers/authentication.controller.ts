@@ -17,6 +17,7 @@ import type { Request, Response } from 'express';
 import type {
   AuthResponse,
   MeResponse,
+  SessionStatusResponse,
   OtpChallengeResponse,
   RoleName,
 } from '@homeservicemarketplace/contracts';
@@ -49,6 +50,7 @@ import { VerifyEmailDto } from '../dto/verify-email.dto';
 import { VerifyOtpDto } from '../dto/verify-otp.dto';
 import { CsrfGuard } from '../guards/csrf.guard';
 import { JwtAuthGuard } from '../guards/jwt-auth.guard';
+import { OptionalSessionAuthGuard } from '../guards/optional-session-auth.guard';
 import {
   authCookieNames,
   accessCookieOptions,
@@ -435,6 +437,20 @@ export class AuthenticationController {
   }
 
   // --- Me -----------------------------------------------------------------
+  @Public()
+  @UseGuards(OptionalSessionAuthGuard)
+  @Get('session')
+  async session(
+    @CurrentUser() user: AuthenticatedUser | undefined,
+    @Res() response: Response,
+  ): Promise<SessionStatusResponse> {
+    const body = user ? await this.me(user) : null;
+    // Nest's default adapter sends an empty body for null; keep the explicit
+    // JSON-null contract so the browser can distinguish a guest from bad data.
+    response.json(body);
+    return body;
+  }
+
   @UseGuards(JwtAuthGuard)
   @Get('me')
   async me(@CurrentUser() user: AuthenticatedUser): Promise<MeResponse> {
@@ -482,7 +498,7 @@ export class AuthenticationController {
       res.cookie(
         names.csrf,
         randomBytes(24).toString('base64url'),
-        csrfCookieOptions(this.config, result.issued.access.ttlSeconds),
+        csrfCookieOptions(this.config, result.issued.refresh.expiresAt),
       );
       return body;
     }

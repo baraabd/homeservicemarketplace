@@ -92,6 +92,6 @@ export class RequestIntakeController {
     @Param('id') id: string,
     @Body() input: AssistRequestIntakeDto,
   ) {
-    return this.intakes.assist(user.id, id, input.expectedRevision, input.locale);
+    return this.intakes.assist(user.id, id, input.expectedRevision, input.locale, input.workItemId);
   }
 }

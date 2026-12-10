@@ -1,5 +1,9 @@
 import {
   INTAKE_WORK_TYPE_LABELS,
+  INTAKE_MAX_WORK_ITEMS,
+  INTAKE_SHARED_QUESTION_IDS,
+  type IntakeWorkItemInput,
+  type IntakeWorkItemView,
   type IntakeAnswers,
   type IntakeAnswerValue,
   type IntakeEvaluation,
@@ -15,6 +19,7 @@ import {
   allIntakeQuestionIds,
   getIntakeTemplate,
   publicIntakeQuestion,
+  resolveIntakeQuestion,
   questionApplies,
   type IntakeQuestionRule,
 } from './intake-templates';
@@ -37,6 +42,7 @@ export interface IntakePolicyInput {
   workType: string;
   description?: unknown;
   answers?: unknown;
+  workItems?: unknown;
 }
 
 export interface IntakePolicyResult {
@@ -49,6 +55,7 @@ export interface IntakePolicyResult {
   evaluation: IntakeEvaluation;
   review: IntakeReview;
   invalidatedQuestionIds: string[];
+  workItems: IntakeWorkItemView[];
 }
 
 export const INTAKE_SAFETY_MESSAGE: IntakeLocalizedText = {
@@ -61,14 +68,19 @@ const unknownLabel: IntakeLocalizedText = {
   en: 'Unknown; the professional needs to confirm',
 };
 
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const prototype = Object.getPrototypeOf(value);
+  return (
+    prototype === null ||
+    (Object.getPrototypeOf(prototype) === null &&
+      Object.prototype.toString.call(value) === '[object Object]')
+  );
+}
+
 function parseAnswers(input: unknown): IntakeAnswers {
   if (input === undefined) return {};
-  if (
-    !input ||
-    typeof input !== 'object' ||
-    Array.isArray(input) ||
-    ![Object.prototype, null].includes(Object.getPrototypeOf(input))
-  ) {
+  if (!isPlainRecord(input)) {
     throw new IntakePolicyError('INVALID_INTAKE_ANSWERS', 'Answers must be a plain object.');
   }
   const entries = Object.entries(input);
@@ -132,6 +144,9 @@ export function normalizeIntakeAnswer(
       ? { valid: true, value: value.trim() }
       : { valid: false };
   }
+  // Older drafts used a scalar for places and symptoms. Normalize these
+  // observations into the multi-choice contract without dropping saved answers.
+  if (question.kind === 'multi_choice' && typeof value === 'string') value = [value];
   const options = question.options ?? [];
   const validValues = options.map((entry) => entry.value);
   if (question.kind === 'single_choice') {
@@ -252,11 +267,38 @@ function displayAnswer(question: IntakeQuestion, value: IntakeAnswerValue): Inta
   };
 }
 
+/** Publication retains the full confirmed scope and bounded customer narrative. */
+function scopeSummary(
+  locale: 'ar' | 'en',
+  title: IntakeLocalizedText,
+  inspection: boolean,
+  observations: IntakeReview['observations'],
+  description: string,
+): string {
+  const facts = [
+    title[locale],
+    ...(inspection
+      ? [
+          locale === 'ar'
+            ? 'يلزم تأكيد التفاصيل بمعاينة المهني قبل اعتماد التنفيذ أو السعر.'
+            : 'Professional assessment is needed before final work or pricing is agreed.',
+        ]
+      : []),
+    ...observations.map(
+      (observation) => `${observation.label[locale]} ${observation.value[locale]}`,
+    ),
+  ].join('\n');
+  const narrative = description
+    ? `${locale === 'ar' ? 'وصف العميل' : 'Customer description'}: ${description}`
+    : '';
+  return narrative ? `${facts}\n${narrative}` : facts;
+}
+
 /** Pure server policy: accepts no client readiness, diagnosis, or generated fields. */
-export function evaluateIntake(
+function evaluateSingleIntake(
   input: IntakePolicyInput,
   previous?: IntakePolicyInput,
-): IntakePolicyResult {
+): Omit<IntakePolicyResult, 'workItems'> {
   const template = getIntakeTemplate(input.specialty);
   if (!template)
     throw new IntakePolicyError('UNSUPPORTED_INTAKE_SPECIALTY', 'Unsupported intake specialty.');
@@ -280,7 +322,8 @@ export function evaluateIntake(
   const answers: IntakeAnswers = {};
   const activeRules: IntakeQuestionRule[] = [];
   const invalidAnswerIds: string[] = [];
-  for (const rule of template.questions) {
+  for (const definition of template.questions) {
+    const rule = resolveIntakeQuestion(definition, workType, answers);
     if (!questionApplies(rule, workType, answers)) {
       if (Object.hasOwn(rawAnswers, rule.id)) invalidated.add(rule.id);
       continue;
@@ -324,6 +367,7 @@ export function evaluateIntake(
     'gas_smell',
     'water_near_power',
     'unstable_structure',
+    'person_trapped',
   ]);
   const reportedHazards = Array.isArray(rawAnswers.hazards)
     ? rawAnswers.hazards
@@ -333,14 +377,24 @@ export function evaluateIntake(
     (value) => typeof value === 'string' && dangerValues.has(value),
   );
   const safetyHold =
-    observedDanger || descriptionReportsDanger(description) || answers.urgency === 'emergency';
+    observedDanger ||
+    descriptionReportsDanger(
+      [
+        description,
+        ...activeRules.filter((rule) => rule.kind === 'text').map((rule) => answers[rule.id] ?? ''),
+      ].join(' '),
+    ) ||
+    answers.urgency === 'emergency';
   if (safetyHold) reasons.push({ code: 'IMMEDIATE_DANGER', message: { ...INTAKE_SAFETY_MESSAGE } });
   const inspectionRules = activeRules.filter((rule) => {
     const value = answers[rule.id];
     return (
       (rule.inspectionWhenUnknown && isUnknown(value)) ||
-      (typeof value === 'string' &&
-        (rule.inspectionValues?.includes(value) || (rule.group === 'scope' && value === 'other')))
+      (Array.isArray(value) ? value : [value]).some(
+        (part) =>
+          typeof part === 'string' &&
+          (rule.inspectionValues?.includes(part) || (rule.group === 'scope' && part === 'other')),
+      )
     );
   });
   const scopeNeedsInspection =
@@ -391,28 +445,8 @@ export function evaluateIntake(
   const review: IntakeReview = {
     title,
     summary: {
-      ar: [
-        title.ar,
-        scopeNeedsInspection
-          ? 'يلزم تأكيد التفاصيل بمعاينة المهني قبل اعتماد التنفيذ أو السعر.'
-          : '',
-        ...observations.map((observation) => `${observation.label.ar} ${observation.value.ar}`),
-        description ? `وصف العميل: ${description}` : '',
-      ]
-        .filter(Boolean)
-        .join('\n')
-        .slice(0, 2000),
-      en: [
-        title.en,
-        scopeNeedsInspection
-          ? 'Professional assessment is needed before final work or pricing is agreed.'
-          : '',
-        ...observations.map((observation) => `${observation.label.en} ${observation.value.en}`),
-        description ? `Customer description: ${description}` : '',
-      ]
-        .filter(Boolean)
-        .join('\n')
-        .slice(0, 2000),
+      ar: scopeSummary('ar', title, scopeNeedsInspection, observations, description),
+      en: scopeSummary('en', title, scopeNeedsInspection, observations, description),
     },
     observations,
     unknowns: questions
@@ -434,5 +468,260 @@ export function evaluateIntake(
     evaluation,
     review,
     invalidatedQuestionIds: [...invalidated],
+  };
+}
+
+const sharedQuestionIds = new Set<string>(INTAKE_SHARED_QUESTION_IDS);
+export function intakeItemAnswers(answers: IntakeAnswers): IntakeAnswers {
+  return Object.fromEntries(Object.entries(answers).filter(([id]) => !sharedQuestionIds.has(id)));
+}
+
+/** Full replacement is bounded and identifies every item independently. */
+export function parseIntakeWorkItems(value: unknown): IntakeWorkItemInput[] {
+  if (!Array.isArray(value) || value.length < 1 || value.length > INTAKE_MAX_WORK_ITEMS) {
+    throw new IntakePolicyError(
+      'INVALID_INTAKE_WORK_ITEMS',
+      'Provide between one and twelve work items.',
+    );
+  }
+  const ids = new Set<string>();
+  const items = value.map((part): IntakeWorkItemInput => {
+    if (!isPlainRecord(part)) {
+      throw new IntakePolicyError('INVALID_INTAKE_WORK_ITEMS', 'A work item must be an object.');
+    }
+    const item = part as Record<string, unknown>;
+    if (
+      !['id', 'workType', 'answers'].every((key) => Object.hasOwn(item, key)) ||
+      Object.keys(item).some((key) => !['id', 'workType', 'answers'].includes(key)) ||
+      typeof item.id !== 'string' ||
+      !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,47}$/.test(item.id) ||
+      ids.has(item.id) ||
+      typeof item.workType !== 'string'
+    ) {
+      throw new IntakePolicyError(
+        'INVALID_INTAKE_WORK_ITEMS',
+        'A work item has an invalid or repeated identity.',
+      );
+    }
+    ids.add(item.id);
+    const answers = parseAnswers(item.answers);
+    // Shared danger/property/urgency confirmations cannot be overridden by an item.
+    if (Object.keys(answers).some((key) => sharedQuestionIds.has(key))) {
+      throw new IntakePolicyError(
+        'INVALID_INTAKE_WORK_ITEMS',
+        'Shared answers belong to the request.',
+      );
+    }
+    return { id: item.id, workType: item.workType as IntakeWorkType, answers };
+  });
+  if (JSON.stringify(items).length > 128_000) {
+    throw new IntakePolicyError('INVALID_INTAKE_WORK_ITEMS', 'Work item answers are too large.');
+  }
+  return items;
+}
+
+/** Each action, device, location and set of observations stays attached to its item. */
+export function evaluateIntake(
+  input: IntakePolicyInput,
+  previous?: IntakePolicyInput,
+): IntakePolicyResult {
+  const sharedAnswers = Object.fromEntries(
+    Object.entries(parseAnswers(input.answers)).filter(([id]) => sharedQuestionIds.has(id)),
+  );
+  const items =
+    input.workItems === undefined
+      ? [
+          {
+            id: 'primary',
+            workType: input.workType as IntakeWorkType,
+            answers: intakeItemAnswers(parseAnswers(input.answers)),
+          },
+        ]
+      : parseIntakeWorkItems(input.workItems);
+  const oldItems =
+    previous?.workItems === undefined
+      ? previous
+        ? [
+            {
+              id: 'primary',
+              workType: previous.workType as IntakeWorkType,
+              answers: intakeItemAnswers(parseAnswers(previous.answers)),
+            },
+          ]
+        : []
+      : parseIntakeWorkItems(previous.workItems);
+  const previousShared = previous
+    ? Object.fromEntries(
+        Object.entries(parseAnswers(previous.answers)).filter(([id]) => sharedQuestionIds.has(id)),
+      )
+    : {};
+  const results = items.map((item) => {
+    const prior = oldItems.find((old) => old.id === item.id);
+    return evaluateSingleIntake(
+      {
+        specialty: input.specialty,
+        workType: item.workType,
+        description: input.description,
+        answers: { ...item.answers, ...sharedAnswers },
+      },
+      previous && prior
+        ? {
+            specialty: previous.specialty,
+            workType: prior.workType,
+            description: previous.description,
+            answers: { ...prior.answers, ...previousShared },
+          }
+        : undefined,
+    );
+  });
+  const first = results[0]!;
+  const workItems: IntakeWorkItemView[] = results.map((result, index) => ({
+    id: items[index]!.id,
+    workType: result.workType,
+    answers: intakeItemAnswers(result.answers),
+    questions: result.questions,
+    evaluation: result.evaluation,
+    review: result.review,
+  }));
+  const itemReviews = workItems.map((item) => ({
+    id: item.id,
+    workType: item.workType,
+    title: item.review.title,
+    summary: item.review.summary,
+    observations: item.review.observations.filter(
+      (observation) => !sharedQuestionIds.has(observation.questionId),
+    ),
+    unknowns: item.questions
+      .filter(
+        (question) =>
+          !sharedQuestionIds.has(question.id) &&
+          item.evaluation.unknownQuestionIds.includes(question.id),
+      )
+      .map((question) => ({ ...question.label })),
+    requiresInspection: item.review.requiresInspection,
+  }));
+  if (results.length === 1)
+    return { ...first, workItems, review: { ...first.review, workItems: itemReviews } };
+  const prefixed = (index: number, id: string): string =>
+    sharedQuestionIds.has(id) ? id : `${items[index]!.id}.${id}`;
+  const collectIds = (field: 'missingRequiredIds' | 'invalidAnswerIds' | 'unknownQuestionIds') => [
+    ...new Set(
+      results.flatMap((result, index) => result.evaluation[field].map((id) => prefixed(index, id))),
+    ),
+  ];
+  const safetyHold = results.some((result) => result.evaluation.readiness === 'safety_hold');
+  const incomplete = results.some(
+    (result) =>
+      result.evaluation.missingRequiredIds.length || result.evaluation.invalidAnswerIds.length,
+  );
+  const inspection = results.some((result) => result.review.requiresInspection);
+  const uniqueRequired = results.flatMap((result, index) =>
+    result.questions
+      .filter(
+        (question) => question.required && (!sharedQuestionIds.has(question.id) || index === 0),
+      )
+      .map((question) => ({
+        question,
+        answer: result.answers[question.id],
+      })),
+  );
+  const evaluation: IntakeEvaluation = {
+    readiness: safetyHold
+      ? 'safety_hold'
+      : incomplete
+        ? 'incomplete'
+        : inspection
+          ? 'inspection'
+          : 'quote',
+    canPublish: !incomplete && !safetyHold,
+    missingRequiredIds: collectIds('missingRequiredIds'),
+    invalidAnswerIds: collectIds('invalidAnswerIds'),
+    unknownQuestionIds: collectIds('unknownQuestionIds'),
+    reasons: results.flatMap((result, index) =>
+      result.evaluation.reasons.map((reason) => ({
+        ...reason,
+        ...(reason.questionId ? { questionId: prefixed(index, reason.questionId) } : {}),
+      })),
+    ),
+    answeredCount: uniqueRequired.filter(({ answer }) => answer !== undefined).length,
+    totalRequired: uniqueRequired.length,
+    ...(safetyHold ? { safetyMessage: { ...INTAKE_SAFETY_MESSAGE } } : {}),
+  };
+  const template = getIntakeTemplate(input.specialty)!;
+  const title = {
+    ar: `${template.label.ar} — عدد الأعمال: ${items.length}`,
+    en: `${template.label.en} — ${items.length} work items`,
+  };
+  const sharedObservations = first.review.observations.filter((observation) =>
+    sharedQuestionIds.has(observation.questionId),
+  );
+  const observations = [
+    ...sharedObservations,
+    ...itemReviews.flatMap((item, index) =>
+      item.observations.map((observation) => ({
+        questionId: `${item.id}.${observation.questionId}`,
+        label: {
+          ar: `العمل ${index + 1} — ${observation.label.ar}`,
+          en: `Item ${index + 1} — ${observation.label.en}`,
+        },
+        value: observation.value,
+      })),
+    ),
+  ];
+  const summaryFor = (locale: 'ar' | 'en'): string =>
+    [
+      title[locale],
+      ...(inspection
+        ? [
+            locale === 'ar'
+              ? 'يلزم تأكيد التفاصيل بمعاينة المهني قبل اعتماد التنفيذ أو السعر.'
+              : 'Professional assessment is needed before final work or pricing is agreed.',
+          ]
+        : []),
+      ...sharedObservations.map(
+        (observation) => `${observation.label[locale]} ${observation.value[locale]}`,
+      ),
+      ...itemReviews.map((item, index) =>
+        [
+          `${locale === 'ar' ? 'العمل' : 'Item'} ${index + 1}: ${item.title[locale]}`,
+          ...item.observations.map(
+            (observation) => `${observation.label[locale]} ${observation.value[locale]}`,
+          ),
+        ].join('\n'),
+      ),
+      ...(first.description
+        ? [`${locale === 'ar' ? 'وصف العميل' : 'Customer description'}: ${first.description}`]
+        : []),
+    ].join('\n');
+  return {
+    ...first,
+    workItems,
+    evaluation,
+    invalidatedQuestionIds: results.flatMap((result, index) =>
+      result.invalidatedQuestionIds.map((id) => prefixed(index, id)),
+    ),
+    review: {
+      ...first.review,
+      title,
+      summary: { ar: summaryFor('ar'), en: summaryFor('en') },
+      observations,
+      workItems: itemReviews,
+      requiresInspection: inspection,
+      unknowns: [
+        ...first.questions
+          .filter(
+            (question) =>
+              sharedQuestionIds.has(question.id) &&
+              first.evaluation.unknownQuestionIds.includes(question.id),
+          )
+          .map((question) => ({ ...question.label })),
+        ...itemReviews.flatMap((item, index) =>
+          item.unknowns.map((label) => ({
+            ar: `العمل ${index + 1} — ${label.ar}`,
+            en: `Item ${index + 1} — ${label.en}`,
+          })),
+        ),
+      ],
+    },
   };
 }

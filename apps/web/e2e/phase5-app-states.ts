@@ -659,8 +659,9 @@ export async function installPrecondition(
 
   await page.route('**/v1/**', async (route) => {
     const url = route.request().url();
+    const path = new URL(url).pathname;
 
-    if (url.includes('/auth/me')) {
+    if (path === '/v1/auth/me' || path === '/v1/auth/session') {
       identityReads += 1;
       // Bootstrap succeeds before expiry; a later identity read is refused.
       // An always-authenticated fixture would hide a broken recovery boundary.
@@ -676,7 +677,9 @@ export async function installPrecondition(
       }
       return fixture.me
         ? json(route, fixture.me)
-        : json(route, { success: false, error: { code: 'AUTH_INVALID_CREDENTIALS' } }, 401);
+        : path === '/v1/auth/session'
+          ? json(route, null)
+          : json(route, { success: false, error: { code: 'AUTH_INVALID_CREDENTIALS' } }, 401);
     }
 
     if (url.includes('/auth/refresh')) {

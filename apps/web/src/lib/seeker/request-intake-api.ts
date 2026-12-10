@@ -51,11 +51,12 @@ export async function assistIntakeDraft(
   id: string,
   expectedRevision: number,
   locale: 'ar' | 'en',
+  workItemId?: string,
 ): Promise<{ revision: number; result: IntakeAiResult }> {
   return (
     await api.post<{ revision: number; result: IntakeAiResult }>(
       `${ROOT}/${encodeURIComponent(id)}/assist`,
-      { expectedRevision, locale },
+      { expectedRevision, locale, ...(workItemId ? { workItemId } : {}) },
       { timeout: 20_000 },
     )
   ).data;

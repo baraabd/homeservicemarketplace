@@ -7,13 +7,17 @@ test.beforeEach(async ({ page }) => {
     const request = route.request();
     const publicPolicy =
       request.method() === 'GET' && new URL(request.url()).pathname === '/v1/auth/config';
+    const anonymousSession =
+      request.method() === 'GET' && new URL(request.url()).pathname === '/v1/auth/session';
     return route.fulfill({
-      status: publicPolicy ? 200 : 401,
+      status: publicPolicy || anonymousSession ? 200 : 401,
       contentType: 'application/json',
       body: JSON.stringify(
         publicPolicy
           ? { otpChannel: 'email', whatsappAvailable: false }
-          : { message: 'Unauthorized' },
+          : anonymousSession
+            ? null
+            : { message: 'Unauthorized' },
       ),
     });
   });
@@ -30,7 +34,7 @@ test('cold entry renders and all three application choices reach their login', a
   page.on('response', (response) => {
     const pathname = new URL(response.url()).pathname;
     if (pathname === '/v1/auth/config') policyStatuses.push(response.status());
-    if (pathname === '/v1/auth/me') identityStatuses.push(response.status());
+    if (pathname === '/v1/auth/session') identityStatuses.push(response.status());
     if (response.request().resourceType() === 'script' && response.status() >= 400) {
       brokenModules.push(`${response.status()} ${response.url()}`);
     }
@@ -61,7 +65,7 @@ test('cold entry renders and all three application choices reach their login', a
   expect(policyStatuses.length).toBeGreaterThanOrEqual(3);
   expect(policyStatuses.every((status) => status === 200)).toBe(true);
   expect(identityStatuses.length).toBeGreaterThan(0);
-  expect(identityStatuses.every((status) => status === 401)).toBe(true);
+  expect(identityStatuses.every((status) => status === 200)).toBe(true);
 });
 
 test('module failure shows recovery and Retry loads the application', async ({ page }) => {

@@ -453,6 +453,14 @@ describe('Authentication controller (e2e)', () => {
       expect(joined).toMatch(/hsm_csrf=/);
       expect(joined).not.toMatch(/hsm_csrf=.*HttpOnly/i);
       expect(joined).toMatch(/hsm_csrf=.*SameSite=Strict/i);
+      const maxAge = (name: string) => {
+        const cookie = setCookie.find((value) => value.startsWith(`${name}=`));
+        return Number(cookie?.match(/Max-Age=(\d+)/i)?.[1]);
+      };
+      // The browser must retain CSRF after the access token expires so an
+      // in-progress request draft can refresh rather than forcing sign-in.
+      expect(maxAge('hsm_csrf')).toBeGreaterThan(maxAge('hsm_at'));
+      expect(Math.abs(maxAge('hsm_csrf') - maxAge('hsm_rt'))).toBeLessThanOrEqual(1);
     });
 
     it('MOBILE client: returns tokens in body and sets NO auth cookies', async () => {

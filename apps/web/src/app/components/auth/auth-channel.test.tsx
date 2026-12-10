@@ -15,7 +15,7 @@ beforeEach(() => {
   localStorage.clear();
   sessionStorage.clear();
   mock = new MockAdapter(api);
-  mock.onGet('/v1/auth/me').reply(401);
+  mock.onGet('/v1/auth/session').reply(401);
   mock
     .onGet('/v1/legal/documents')
     .reply(200, { acceptanceOpen: true, documents: Object.values(CURRENT_LEGAL_DOCUMENTS) });

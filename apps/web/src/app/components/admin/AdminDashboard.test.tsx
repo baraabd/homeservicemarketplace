@@ -61,7 +61,7 @@ afterEach(() => {
 
 describe('AdminDashboard — identity binding', () => {
   it("renders the authenticated admin's real displayName, email, and initials", async () => {
-    mock.onGet('/v1/auth/me').reply(200, ADMIN_ME);
+    mock.onGet('/v1/auth/session').reply(200, ADMIN_ME);
     renderAdmin();
 
     await waitFor(() =>
@@ -74,7 +74,7 @@ describe('AdminDashboard — identity binding', () => {
   });
 
   it('never renders the legacy hardcoded identity strings', async () => {
-    mock.onGet('/v1/auth/me').reply(200, ADMIN_ME);
+    mock.onGet('/v1/auth/session').reply(200, ADMIN_ME);
     renderAdmin();
 
     await waitFor(() => expect(screen.getByTestId('admin-sidebar-name')).toBeInTheDocument());
@@ -90,7 +90,7 @@ describe('AdminDashboard — identity binding', () => {
   });
 
   it('falls back to email local-part as displayName when first/last names are missing', async () => {
-    mock.onGet('/v1/auth/me').reply(200, {
+    mock.onGet('/v1/auth/session').reply(200, {
       ...ADMIN_ME,
       firstName: '',
       lastName: '',
@@ -105,7 +105,7 @@ describe('AdminDashboard — identity binding', () => {
 
   it('renders a safe empty fallback while /auth/me is loading (no fake identity flash)', async () => {
     // Never resolve /me — the auth provider stays in isLoading.
-    mock.onGet('/v1/auth/me').reply(() => new Promise(() => {}));
+    mock.onGet('/v1/auth/session').reply(() => new Promise(() => {}));
     renderAdmin();
 
     // Containers exist; their textual identity slots are empty (not the

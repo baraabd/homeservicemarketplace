@@ -48,7 +48,7 @@ beforeEach(() => {
   mock = new MockAdapter(api);
   account = { ...EMAIL_USER };
   available = true;
-  mock.onGet('/v1/auth/me').reply(() => [200, account]);
+  mock.onGet('/v1/auth/session').reply(() => [200, account]);
   mock
     .onGet('/v1/auth/config')
     .reply(() => [200, { otpChannel: 'whatsapp', whatsappAvailable: available }]);
@@ -89,10 +89,12 @@ async function requestPhone() {
 describe('ordinary account sign-in settings', () => {
   it('waits for fresh readiness before showing enrollment from a warm available-channel cache', async () => {
     let release: (value: [number, unknown]) => void = () => {};
+    let readinessRequested = false;
     mock.onGet('/v1/auth/config').reply(
       () =>
         new Promise<[number, unknown]>((resolve) => {
           release = resolve;
+          readinessRequested = true;
         }),
     );
     const client = createAuthQueryClient();
@@ -102,6 +104,7 @@ describe('ordinary account sign-in settings', () => {
     expect(screen.getByText('Checking available channels…')).toBeInTheDocument();
     expect(screen.queryByLabelText('Current password')).not.toBeInTheDocument();
     expect(mock.history.post).toHaveLength(0);
+    await waitFor(() => expect(readinessRequested).toBe(true));
     await act(async () => release([200, { otpChannel: 'email', whatsappAvailable: false }]));
     expect(await screen.findByRole('button', { name: 'Send code to WhatsApp' })).toBeDisabled();
   });
@@ -131,7 +134,9 @@ describe('ordinary account sign-in settings', () => {
         challengeId: 'phone-link-challenge',
         code: '012345',
       });
-      expect(mock.history.get.filter((request) => request.url === '/v1/auth/me')).toHaveLength(2);
+      expect(mock.history.get.filter((request) => request.url === '/v1/auth/session')).toHaveLength(
+        2,
+      );
       expect(mock.history.patch).toHaveLength(0);
       expect(mock.history.post.every((request) => request.url?.startsWith('/v1/auth/phone/'))).toBe(
         true,
@@ -205,7 +210,7 @@ describe('ordinary account sign-in settings', () => {
     let release: (value: [number, MeResponse]) => void = () => {};
     let waiting = false;
     mock.onPost('/v1/auth/phone/verify').reply(() => {
-      mock.onGet('/v1/auth/me').reply(
+      mock.onGet('/v1/auth/session').reply(
         () =>
           new Promise<[number, MeResponse]>((resolve) => {
             waiting = true;
@@ -233,7 +238,7 @@ describe('ordinary account sign-in settings', () => {
 
   it('keeps confirmed-code refresh retry available when auth/me becomes degraded', async () => {
     mock.onPost('/v1/auth/phone/verify').reply(() => {
-      mock.onGet('/v1/auth/me').reply(503, {});
+      mock.onGet('/v1/auth/session').reply(503, {});
       return [200, { success: true }];
     });
     show();
@@ -248,7 +253,7 @@ describe('ordinary account sign-in settings', () => {
     expect(screen.queryByTestId('account-verified-whatsapp')).not.toBeInTheDocument();
     expect(screen.getByLabelText('Verification code sent to WhatsApp')).toBeDisabled();
     account = { ...account, phoneNumber: PHONE, phoneVerifiedAt: '2026-11-18T01:00:00.000Z' };
-    mock.onGet('/v1/auth/me').reply(() => [200, account]);
+    mock.onGet('/v1/auth/session').reply(() => [200, account]);
     fireEvent.click(retry);
     expect(await screen.findByTestId('account-verified-whatsapp')).toHaveTextContent(PHONE);
     expect(

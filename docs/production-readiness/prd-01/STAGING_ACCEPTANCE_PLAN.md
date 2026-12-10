@@ -4,7 +4,9 @@ Date: 10 December 2026
 
 Scope: reuse the existing HSM staging resources; preserve data volumes, secrets and pending work.
 
-Status: **PARTIALLY EXECUTED; HOSTED ACCEPTANCE BLOCKED**. The initial plan preceded final-source CI. Technical acceptance of #261 now passes; three scoped staging dependency redeploys were attempted. See [the recovery record](STAGING_RECOVERY_2026-12-10.md) for PostgreSQL/Redis retained-data startup, the unaccepted MinIO floating rebuild and native-backup refusal. The MinIO assumption below has been corrected from observed behavior. This plan does not certify a production release.
+Status: **HOSTED ACCEPTANCE BLOCKED; ALL SERVICES CURRENTLY OFFLINE**. Latest state and the storage preservation requirements supersede the restart assumptions below: see [the refreshed continuation](HOSTED_CONTINUATION_2026-12-10_1542Z.md) and [MinIO preservation/security plan](storage-recovery/MINIO_RECOVERY_PLAN.md). #261 is now merged; deployment still requires its separate push acceptance and the data/storage gates. Do not start a storage server on the sole retained volume before the preservation and security decisions are resolved.
+
+Historical execution: **PARTIALLY EXECUTED**. The initial plan preceded final-source CI. Technical acceptance of #261 now passes; three scoped staging dependency redeploys were attempted. See [the recovery record](STAGING_RECOVERY_2026-12-10.md) for PostgreSQL/Redis retained-data startup, the unaccepted MinIO floating rebuild and native-backup refusal. The MinIO assumption below has been corrected from observed behavior. This plan does not certify a production release.
 
 ## 1. Exact target and existing capacity
 
@@ -23,7 +25,7 @@ The initial inspection found existing removed deployments with `canRedeploy=true
 
 Ordinary compute/network usage resumes when services run. Account billing entitlement and remaining budget were not inspected, so this is not a promise of zero cost or guaranteed capacity.
 
-Use `railway_redeploy` with the recorded deployment ID. `restart_service` restarts a running/crashed deployment in place; it is not the appropriate operation when no deployment is active. Do not call `create_deployment`: that tool creates a separate service.
+For a future specifically approved compatible artifact, `railway_redeploy` can scope the existing target by deployment ID; the historical IDs below are not blanket restart instructions. `restart_service` restarts a running/crashed deployment in place; it is not the appropriate operation when no deployment is active. Do not call `create_deployment`: that tool creates a separate service.
 
 ## 2. First restore the existing dependency plane
 
@@ -38,7 +40,7 @@ These are exact inspection-derived IDs, not newly proposed resources.
 | A, independent | TLS test-mail                  | `5db27914-da3a-4e65-9b79-2162069bf6db` | `f01c6ebb-df5e-4675-a8c7-8c806be2dea8` |
 | B, after MinIO | Storage TLS proxy staging-edge | `f18eb198-5d89-4fd2-830d-499dd6f1bd7c` | `e02a67ba-979f-4316-a3b0-af6571784f51` |
 
-For any further authorized call, supply the project and environment above and the exact service/deployment identity, then inspect terminal status and bounded logs. **Do not repeat the MinIO redeploy from this historical table.** Its Dockerfile uses `golang:latest` and `minio@latest`; an approved immutable artifact is required. PostgreSQL and Redis already have the new running deployment identities recorded in the recovery update. Preserve those successful startups while closing their remaining TLS, role and application checks.
+For any further authorized call, supply the project and environment above and the exact service/deployment identity, then inspect terminal status and bounded logs. **Do not repeat the MinIO redeploy from this historical table.** Its Dockerfile uses `golang:latest` and `minio@latest`; an approved immutable artifact is required. PostgreSQL and Redis previously started on retained data but are now REMOVED after the 15:15Z coordinated shutdown. Preserve that historical startup evidence and verify any new restoration separately. The MinIO stop objective is observed satisfied; artifact security, preservation and copy-restore remain open.
 
 Retain these volumes at their existing paths:
 
@@ -134,7 +136,7 @@ Do not reuse the old API build to claim PR #261 acceptance.
 
 Use the existing Vercel staging project, Preview/develop target and already verified custom domain. No paid Custom Environment is needed.
 
-Current CD uses **`HSM_STAGING_CD_ENABLED` and `HSM_PRODUCTION_CD_ENABLED`**, not merely the legacy `HSM_CD_ENABLED`. It also requires the environment-scoped `VERCEL_TOKEN` secret and `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`, `HSM_WEB_ORIGIN`, `HSM_API_ORIGIN` and `HSM_COOKIE_DOMAIN` variables. These GitHub Actions settings were not audited by this task.
+Current CD uses **`HSM_STAGING_CD_ENABLED` and `HSM_PRODUCTION_CD_ENABLED`**, not merely the legacy `HSM_CD_ENABLED`. It also requires the environment-scoped `VERCEL_TOKEN` secret and `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`, `HSM_WEB_ORIGIN`, `HSM_API_ORIGIN` and `HSM_COOKIE_DOMAIN` variables. The later authenticated Actions UI inspection displayed no repository/environment variables or secrets; both current CD enable flags were absent. See the release-controls section of the applied-protection record. No settings were added or enabled.
 
 The current workflow enforces same-source API readiness, exact current-branch evidence and explicit public build flags. Native Git deployment is intentionally disabled by `apps/web/vercel.json`; canceled native attempts are not by themselves a functional code failure.
 
@@ -150,19 +152,19 @@ Build and serve the web artifact from the accepted source, with API origin `http
 | AI usage scope                | No live provider request was executed in this read-only audit                                                               | Establish the accepted test budget/model and run bounded Arabic/English acceptance; do not create an account or buy credits as an incidental action.                                                                                                                                                                           |
 | Staging reviewer/inbox access | Mailpit UI auth names and Vercel protection exist                                                                           | Use authorized operator access or an existing secret-store integration; do not paste credentials into chat or reports.                                                                                                                                                                                                         |
 | Backup/restore evidence       | No restore was executed                                                                                                     | Identify a restorable pre-migration backup and a safe isolated restore target. Existing local disposable infrastructure can serve a rehearsal if available; do not use the shared DB for a destructive rehearsal.                                                                                                              |
-| Accepted source               | Final-head technical acceptance now passes; protection and normal integration remain blocked                                | Final CI/security/governance and merge/push evidence must bind to the actual candidate, then reuse it for migrator/API/web.                                                                                                                                                                                                    |
+| Accepted source               | Final-head technical acceptance passed; protection is active and #261 is merged at 1a06dd7d                                 | Separate push/release evidence and hosted prerequisites must pass for the merged candidate, then bind migrator/API/web to that accepted source.                                                                                                                                                                                |
 
 Ordinary configuration preflight does not require a live AI provider, and absence of `REQUEST_INTAKE_AI_ENABLED` alone is not an error: its default is true. Do not weaken WhatsApp-only requirements by silently selecting email just to get a passing hosted journey.
 
-## 7. Exact GitHub governance capability gap
+## 7. Governance closure and remaining connector boundary
 
-The governance capture for this audit reports `protected=false`, rulesets `[]`, and the protection administration endpoint returning 403. The exposed GitHub tool inventory at inspection has **no branch-protection/ruleset update action**. It also exposes no GitHub Actions environment-secret/variable administration or workflow-dispatch action; read and rerun tools are available.
+The initial [governance capture](governance-evidence.json) recorded an unprotected branch and administrative REST403. That historical state is superseded by [applied protection](protection-applied-2026-12-10.json) and the [normal merge receipt](pr261-merge-receipt.json).
 
-Account metadata showing admin permission is not proof the integration has administration scope. Required resolution is an authorized admin-capable connection or owner settings session, followed by effective-policy readback. Use the existing [K01 protection request](../ksa-launch/K01/evidence/develop-protection.request.json), which specifies **13 required check contexts**, rather than installing only the three checks from the older R01 baseline. That request includes the original CI/analysis/governance checks, Linux and Windows browser startup, R04, R26, real three-role startup, the staging boundary checks, and the separate official `CodeQL` security result. Its publisher bindings distinguish GitHub Actions (`15368`) from GitHub Advanced Security (`57789`).
+An authenticated owner settings session created classic rule 87688379 using the existing K01 thirteen-context request. Reopening the saved rule confirmed PR/strict-current-base/conversation requirements, stale-approval dismissal, administrator enforcement and blocked force-push/deletion. The branch API now independently confirms protection and all 13 publisher-bound checks: 12 GitHub Actions contexts (15368), and official CodeQL (57789). The single-owner review count is zero under the existing policy; no self-review or bypass was used.
 
-Preserve strict current-base checks, resolved conversations, administrator enforcement, no force/delete and no bypass. The single-owner request requires a PR with zero approving reviews; do not manufacture self-review or a fictitious reviewer. Preserve any stricter effective policy found during the administrative readback. Required checks, the technical evidence collector, and hosted release acceptance remain separate obligations.
+The GitHub connector still lacks administration-write capabilities and its protection-detail endpoint returns 403. That connector limitation is not a current claim that protection is absent. No synthetic administrative REST payload or REST-specific verifier PASS was produced. The owner UI and actual branch response are recorded separately.
 
-This is a concrete administration capability/access blocker, separate from the ability to prepare code and the existing staging restoration plan. This task did not alter protections or request a new credential.
+Normal integration completed 17:28:38Z at 1a06dd7d3a8c3870ed6bcfddad72160bc31e19e8 after fresh exact-head acceptance. GitHub Actions configuration was inspected in the UI and remains unconfigured for automatic Vercel release. Any future secret/variable setup or dispatch must use an authorized supported mechanism and preserve existing security. Technical push acceptance and hosted release acceptance remain separate gates.
 
 ## 8. Acceptance exit record
 

@@ -1,6 +1,9 @@
 import { useEffect, useRef } from 'react';
-import type { IntakeSessionView } from '@homeservicemarketplace/contracts';
-import { useLang } from '../../i18n/LanguageContext';
+import {
+  INTAKE_SHARED_QUESTION_IDS,
+  type IntakeSessionView,
+} from '@homeservicemarketplace/contracts';
+import { useIntakeLang } from './useIntakeLang';
 
 export function IntakeReviewCard({
   session,
@@ -11,7 +14,9 @@ export function IntakeReviewCard({
   compact?: boolean;
   focusHeading?: boolean;
 }) {
-  const { t, lang } = useLang();
+  const { t, lang } = useIntakeLang();
+  const items = session.review.workItems;
+  const multipleItems = Boolean(items && items.length > 1);
   const headingRef = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     if (compact || !focusHeading) return;
@@ -37,10 +42,68 @@ export function IntakeReviewCard({
       <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">
         {session.review.title[lang]}
       </h3>
-      <p className="whitespace-pre-wrap break-words text-base leading-relaxed text-slate-700 dark:text-slate-200">
-        {session.review.summary[lang]}
-      </p>
-      {!compact && (
+      {!multipleItems && (
+        <p className="whitespace-pre-wrap break-words text-base leading-relaxed text-slate-700 dark:text-slate-200">
+          {session.review.summary[lang]}
+        </p>
+      )}
+      {multipleItems && (
+        <dl className="space-y-3">
+          {session.review.observations
+            .filter((observation) =>
+              (INTAKE_SHARED_QUESTION_IDS as readonly string[]).includes(observation.questionId),
+            )
+            .map((observation) => (
+              <div key={observation.questionId}>
+                <dt className="text-sm text-slate-600 dark:text-slate-300">
+                  {observation.label[lang]}
+                </dt>
+                <dd className="mt-1 break-words text-base font-medium text-slate-900 dark:text-slate-100">
+                  {observation.value[lang]}
+                </dd>
+              </div>
+            ))}
+        </dl>
+      )}
+      {multipleItems && (
+        <ol className="space-y-4" aria-label={t('intakeItems')}>
+          {items?.map((item, index) => (
+            <li
+              key={item.id}
+              className="space-y-3 rounded-xl border border-slate-200 bg-white p-3 dark:border-slate-700 dark:bg-slate-950"
+              data-testid={`intake-review-item-${index + 1}`}
+            >
+              <h4 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+                {t('intakeItem')} {(index + 1).toLocaleString(lang)} · {item.title[lang]}
+              </h4>
+              {compact ? (
+                <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-slate-700 dark:text-slate-200">
+                  {item.summary[lang]}
+                </p>
+              ) : (
+                <dl className="space-y-3">
+                  {item.observations.map((observation) => (
+                    <div key={observation.questionId}>
+                      <dt className="text-sm text-slate-600 dark:text-slate-300">
+                        {observation.label[lang]}
+                      </dt>
+                      <dd className="mt-1 break-words text-base font-medium text-slate-900 dark:text-slate-100">
+                        {observation.value[lang]}
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+              )}
+            </li>
+          ))}
+        </ol>
+      )}
+      {multipleItems && session.description && (
+        <p className="whitespace-pre-wrap break-words text-base leading-relaxed text-slate-700 dark:text-slate-200">
+          {session.description}
+        </p>
+      )}
+      {!compact && !multipleItems && (
         <dl className="space-y-3">
           {session.review.observations.map((observation) => (
             <div

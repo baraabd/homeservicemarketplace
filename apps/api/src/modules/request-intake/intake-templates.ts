@@ -1,219 +1,33 @@
 import {
   INTAKE_TEMPLATE_VERSION,
-  SERVICE_SPECIALTIES,
   type IntakeAnswers,
-  type IntakeLocalizedText,
   type IntakeQuestion,
   type IntakeQuestionOption,
   type IntakeSpecialty,
   type IntakeTemplateSummary,
   type IntakeWorkType,
 } from '@homeservicemarketplace/contracts';
+import {
+  type IntakeTemplate,
+  type IntakeQuestionRule,
+  specialtyLabel,
+  text,
+  option,
+  choice,
+  commonStart,
+  commonEnd,
+  quantity,
+  brandModel,
+  connections,
+  area,
+  furnished,
+  repairWork,
+  installationWork,
+} from './intake-template-helpers';
+export type { IntakeTemplate, IntakeQuestionRule } from './intake-template-helpers';
+import { EXTENDED_INTAKE_TEMPLATES } from './intake-specialty-extensions';
 
-export interface IntakeQuestionRule extends IntakeQuestion {
-  workTypes?: readonly IntakeWorkType[];
-  when?: { questionId: string; values: readonly string[] };
-  dependsOn?: readonly string[];
-  inspectionWhenUnknown?: boolean;
-  inspectionValues?: readonly string[];
-}
-export interface IntakeTemplate extends IntakeTemplateSummary {
-  questions: readonly IntakeQuestionRule[];
-}
-const text = (ar: string, en: string): IntakeLocalizedText => ({ ar, en });
-const specialtyLabel = (slug: IntakeSpecialty): IntakeLocalizedText => {
-  const entry = SERVICE_SPECIALTIES.find((specialty) => specialty.slug === slug);
-  if (!entry) throw new Error('Unsupported intake specialty');
-  return text(entry.labelAr, entry.labelEn);
-};
-const option = (value: string, ar: string, en: string): IntakeQuestionOption => ({
-  value,
-  label: text(ar, en),
-});
-function choice(
-  id: string,
-  ar: string,
-  en: string,
-  options: IntakeQuestionOption[],
-  extra: Partial<IntakeQuestionRule> = {},
-): IntakeQuestionRule {
-  return {
-    id,
-    group: 'scope',
-    kind: 'single_choice',
-    label: text(ar, en),
-    required: true,
-    allowUnknown: true,
-    options: [...options, { ...option('unknown', 'لا أعرف', 'I do not know'), exclusive: true }],
-    inspectionWhenUnknown: true,
-    ...extra,
-  };
-}
-function number(
-  id: string,
-  ar: string,
-  en: string,
-  max: number,
-  extra: Partial<IntakeQuestionRule> = {},
-): IntakeQuestionRule {
-  return {
-    id,
-    group: 'scope',
-    kind: 'number',
-    label: text(ar, en),
-    required: true,
-    allowUnknown: true,
-    min: 1,
-    max,
-    inspectionWhenUnknown: true,
-    ...extra,
-  };
-}
-const repairWork: IntakeWorkType[] = ['repair', 'maintenance', 'inspect'];
-const installationWork: IntakeWorkType[] = ['install', 'replace', 'project'];
-const hazards: IntakeQuestionRule = choice(
-  'hazards',
-  'هل لاحظت بالفعل أي علامة خطر؟',
-  'Have you already noticed any danger signs?',
-  [
-    { ...option('none', 'لم ألاحظ علامات خطر', 'No danger signs noticed'), exclusive: true },
-    option('smoke_or_fire', 'دخان أو حريق', 'Smoke or fire'),
-    option('electric_shock', 'صعق أو شرر كهربائي', 'Electric shock or sparks'),
-    option('gas_smell', 'رائحة غاز', 'Gas smell'),
-    option('water_near_power', 'ماء قرب الكهرباء', 'Water near electricity'),
-    option('unstable_structure', 'جزء معرض للسقوط أو الانهيار', 'A part may fall or collapse'),
-  ],
-  {
-    kind: 'multi_choice',
-    group: 'safety',
-    help: text(
-      'أجب عما لاحظته فقط. لا تفتح الأجهزة ولا تختبر الأسلاك أو تتسلق للتأكد.',
-      'Report only what you have already noticed. Do not open equipment, test wires, or climb to check.',
-    ),
-  },
-);
-const commonStart: readonly IntakeQuestionRule[] = [
-  hazards,
-  choice(
-    'propertyType',
-    'ما نوع المكان؟',
-    'What type of property is this?',
-    [
-      option('apartment', 'شقة', 'Apartment'),
-      option('house', 'منزل أو فيلا', 'House or villa'),
-      option('office', 'مكتب', 'Office'),
-      option('shop', 'محل تجاري', 'Shop'),
-      option('building', 'مبنى كامل', 'Whole building'),
-      option('outdoor', 'مكان خارجي', 'Outdoor space'),
-      option('other', 'مكان آخر', 'Other property'),
-    ],
-    { group: 'property', inspectionWhenUnknown: false },
-  ),
-  choice(
-    'workArea',
-    'أين سيجري العمل داخل المكان؟',
-    'Where in the property is the work needed?',
-    [
-      option('kitchen', 'المطبخ', 'Kitchen'),
-      option('bathroom', 'الحمام', 'Bathroom'),
-      option('room', 'غرفة أو مساحة داخلية', 'Room or indoor space'),
-      option('roof', 'السطح', 'Roof'),
-      option('outdoor', 'مكان خارجي', 'Outdoor space'),
-      option('whole_property', 'عدة أماكن أو العقار كاملًا', 'Several areas or the whole property'),
-      option('other', 'مكان آخر', 'Another area'),
-    ],
-    { group: 'property', inspectionWhenUnknown: false },
-  ),
-];
-const commonEnd: readonly IntakeQuestionRule[] = [
-  choice(
-    'materialsProvider',
-    'من سيؤمن المواد أو القطع المطلوبة؟',
-    'Who will supply materials or replacement parts?',
-    [
-      option('customer', 'أنا أوفرها', 'I will supply them'),
-      option(
-        'provider',
-        'المهني بعد موافقتي على التكلفة',
-        'The professional, after I approve the cost',
-      ),
-    ],
-    {
-      group: 'supply',
-      inspectionWhenUnknown: false,
-      help: text(
-        'يشمل المواد والقطع فقط. أدوات العمل المهنية مسؤولية مقدم الخدمة؛ شراء القطع يحتاج موافقتك.',
-        'This covers materials and parts. The professional brings work tools; purchases require your approval.',
-      ),
-    },
-  ),
-  choice(
-    'urgency',
-    'متى تحتاج الخدمة؟',
-    'How urgent is the service?',
-    [
-      option('regular', 'خدمة عادية بموعد مناسب', 'Regular service at a suitable time'),
-      option('urgent', 'مستعجلة حسب توفر المهنيين', 'Urgent, subject to professional availability'),
-      option('emergency', 'خطر فوري أو طارئ لا يحتمل الانتظار', 'Immediate danger or an emergency'),
-    ],
-    { group: 'urgency', inspectionWhenUnknown: false },
-  ),
-];
-const quantity = number(
-  'quantity',
-  'كم عدد القطع أو النقاط تقريبًا؟',
-  'Approximately how many items or points?',
-  1000,
-  { integer: true, dependsOn: ['asset'] },
-);
-const brandModel: IntakeQuestionRule = {
-  id: 'brandModel',
-  group: 'scope',
-  kind: 'text',
-  label: text('العلامة والطراز إن كنت تعرفهما', 'Brand and model, if known'),
-  help: text(
-    'انسخ البيانات الظاهرة فقط؛ لا تفتح الجهاز للبحث عنها.',
-    'Use only visible information; do not open the equipment to find it.',
-  ),
-  required: false,
-  allowUnknown: true,
-  maxLength: 120,
-  dependsOn: ['asset'],
-};
-const connections = choice(
-  'existingConnections',
-  'هل توجد تجهيزات ظاهرة في مكان التركيب؟',
-  'Are connections visibly available at the installation location?',
-  [
-    option('ready', 'توجد تجهيزات مستخدمة سابقًا', 'Previously used connections are present'),
-    option('partial', 'توجد بعض التجهيزات', 'Some connections are present'),
-    option('none', 'لا توجد تجهيزات ظاهرة', 'No connections are visible'),
-  ],
-  { workTypes: installationWork, dependsOn: ['asset'], inspectionValues: ['partial', 'none'] },
-);
-const area = number(
-  'area',
-  'ما المساحة التقريبية إن كنت تعرفها؟',
-  'What is the approximate area, if known?',
-  100000,
-  {
-    unit: text('م² تقريبًا', 'approx. m²'),
-    dependsOn: ['asset'],
-  },
-);
-const furnished = choice(
-  'furnished',
-  'هل المكان مفروش أثناء العمل؟',
-  'Will the space be furnished during the work?',
-  [
-    option('yes', 'نعم', 'Yes'),
-    option('partial', 'جزئيًا', 'Partly'),
-    option('no', 'لا، المكان فارغ', 'No, the space is empty'),
-  ],
-  { inspectionWhenUnknown: false },
-);
-
-const templates: readonly IntakeTemplate[] = [
+const baseTemplates: readonly IntakeTemplate[] = [
   {
     specialty: 'plumbing',
     version: INTAKE_TEMPLATE_VERSION,
@@ -231,7 +45,11 @@ const templates: readonly IntakeTemplate[] = [
       ...commonStart,
       choice('asset', 'ما الجزء المطلوب العمل عليه؟', 'What needs work?', [
         option('faucet', 'حنفية أو خلاط', 'Tap or mixer'),
-        option('sink_toilet', 'حوض أو مرحاض', 'Sink or toilet'),
+        option('sink', 'حوض مغسلة أو مطبخ', 'Washbasin or kitchen sink'),
+        option('toilet', 'مرحاض أو صندوق طرد', 'Toilet or cistern'),
+        option('shower', 'دش أو بانيو', 'Shower or bathtub'),
+        option('tank', 'خزان ماء', 'Water tank'),
+        option('sink_toilet', 'حوض أو مرحاض (طلب سابق)', 'Sink or toilet (existing scope)'),
         option('drain', 'مصرف أو مجرى ماء', 'Drain'),
         option('water_heater', 'سخان ماء', 'Water heater'),
         option('pump', 'مضخة أو خزان', 'Pump or tank'),
@@ -252,7 +70,11 @@ const templates: readonly IntakeTemplate[] = [
           option('noise', 'صوت غير معتاد', 'Unusual noise'),
           option('other', 'ملاحظة أخرى', 'Another observation'),
         ],
-        { workTypes: [...repairWork, 'clean'], dependsOn: ['asset'] },
+        {
+          kind: 'multi_choice',
+          workTypes: [...repairWork, 'clean'],
+          dependsOn: ['asset', 'assetType'],
+        },
       ),
       choice(
         'leakWhen',
@@ -288,6 +110,8 @@ const templates: readonly IntakeTemplate[] = [
           option('panel', 'لوحة كهرباء', 'Electrical panel'),
           option('wiring', 'تمديدات', 'Wiring'),
           option('fan', 'مروحة', 'Fan'),
+          option('doorbell', 'جرس باب', 'Doorbell'),
+          option('exhaust_fan', 'شفاط هواء', 'Extractor fan'),
           option('other', 'جزء آخر', 'Another item'),
         ],
         { inspectionValues: ['panel', 'wiring'] },
@@ -304,7 +128,7 @@ const templates: readonly IntakeTemplate[] = [
           option('flickering', 'وميض في الإضاءة', 'Flickering lights'),
           option('other', 'عرض آخر', 'Another observation'),
         ],
-        { workTypes: repairWork, dependsOn: ['asset'] },
+        { kind: 'multi_choice', workTypes: repairWork, dependsOn: ['asset', 'assetType'] },
       ),
       choice(
         'faultExtent',
@@ -371,7 +195,7 @@ const templates: readonly IntakeTemplate[] = [
           option('error_code', 'رمز خطأ ظاهر', 'Visible error code'),
           option('other', 'عرض آخر', 'Another observation'),
         ],
-        { workTypes: repairWork, dependsOn: ['asset'] },
+        { kind: 'multi_choice', workTypes: repairWork, dependsOn: ['asset', 'assetType'] },
       ),
       {
         id: 'errorCode',
@@ -395,7 +219,12 @@ const templates: readonly IntakeTemplate[] = [
           option('large', 'مساحة كبيرة', 'Large space'),
           option('multiple', 'عدة غرف أو المكان كاملًا', 'Several rooms or the whole property'),
         ],
-        { workTypes: installationWork, dependsOn: ['asset'], inspectionValues: ['multiple'] },
+        {
+          workTypes: installationWork,
+          when: { questionId: 'asset', values: ['split', 'window', 'central', 'portable'] },
+          dependsOn: ['asset'],
+          inspectionValues: ['multiple'],
+        },
       ),
       choice(
         'outdoorAccess',
@@ -431,6 +260,10 @@ const templates: readonly IntakeTemplate[] = [
         option('upholstery', 'كنب أو مفروشات', 'Sofas or upholstery'),
         option('carpet', 'سجاد', 'Carpets'),
         option('windows', 'نوافذ', 'Windows'),
+        option('mattress', 'فرشة سرير', 'Mattress'),
+        option('curtains', 'ستائر', 'Curtains'),
+        option('kitchen', 'مطبخ وتجهيزاته', 'Kitchen and fittings'),
+        option('bathroom', 'حمام وتجهيزاته', 'Bathroom and fittings'),
         option('other', 'شيء آخر', 'Something else'),
       ]),
       choice(
@@ -446,8 +279,20 @@ const templates: readonly IntakeTemplate[] = [
         ],
         { dependsOn: ['asset'] },
       ),
-      { ...area, when: { questionId: 'asset', values: ['property', 'rooms', 'carpet'] } },
-      { ...quantity, when: { questionId: 'asset', values: ['upholstery', 'windows', 'other'] } },
+      {
+        ...area,
+        when: {
+          questionId: 'asset',
+          values: ['property', 'rooms', 'carpet', 'kitchen', 'bathroom'],
+        },
+      },
+      {
+        ...quantity,
+        when: {
+          questionId: 'asset',
+          values: ['upholstery', 'windows', 'mattress', 'curtains', 'other'],
+        },
+      },
       { ...furnished, when: { questionId: 'asset', values: ['property', 'rooms'] } },
       choice(
         'access',
@@ -478,6 +323,10 @@ const templates: readonly IntakeTemplate[] = [
         option('wardrobe', 'خزانة', 'Wardrobe'),
         option('shelves', 'رفوف', 'Shelves'),
         option('furniture', 'قطعة أثاث', 'Furniture'),
+        option('bed', 'سرير', 'Bed'),
+        option('table', 'طاولة أو مكتب', 'Table or desk'),
+        option('chair', 'كرسي', 'Chair'),
+        option('window', 'شباك خشبي', 'Wooden window'),
         option('kitchen', 'خزائن مطبخ', 'Kitchen cabinets'),
         option('other', 'قطعة أخرى', 'Another item'),
       ]),
@@ -494,7 +343,12 @@ const templates: readonly IntakeTemplate[] = [
           option('water_damage', 'تلف بسبب الماء', 'Water damage'),
           option('other', 'مشكلة أخرى', 'Another problem'),
         ],
-        { workTypes: repairWork, dependsOn: ['asset'], inspectionValues: ['water_damage'] },
+        {
+          kind: 'multi_choice',
+          workTypes: repairWork,
+          dependsOn: ['asset', 'assetType'],
+          inspectionValues: ['water_damage'],
+        },
       ),
       choice(
         'itemSource',
@@ -542,6 +396,8 @@ const templates: readonly IntakeTemplate[] = [
         option('woodwork', 'أبواب أو أسطح خشبية', 'Doors or wooden surfaces'),
         option('metalwork', 'أسطح معدنية', 'Metal surfaces'),
         option('wallpaper', 'ورق جدران', 'Wallpaper'),
+        option('gypsum', 'جبس وأسقف معلقة', 'Gypsum and suspended ceilings'),
+        option('facade', 'واجهة خارجية', 'Exterior facade'),
         option('other', 'سطح آخر', 'Another surface'),
       ]),
       area,
@@ -599,7 +455,9 @@ export function questionApplies(
   if (question.workTypes && !question.workTypes.includes(workType)) return false;
   if (!question.when) return true;
   const value = answers[question.when.questionId];
-  return typeof value === 'string' && question.when.values.includes(value);
+  return (Array.isArray(value) ? value : [value]).some(
+    (part) => typeof part === 'string' && question.when!.values.includes(part),
+  );
 }
 export function publicIntakeQuestion(rule: IntakeQuestionRule): IntakeQuestion {
   const {
@@ -608,6 +466,8 @@ export function publicIntakeQuestion(rule: IntakeQuestionRule): IntakeQuestion {
     dependsOn: _dependsOn,
     inspectionWhenUnknown: _inspectionWhenUnknown,
     inspectionValues: _inspectionValues,
+    optionsByAsset: _optionsByAsset,
+    labelsByWorkType: _labelsByWorkType,
     ...question
   } = rule;
   return {
@@ -623,3 +483,461 @@ export function publicIntakeQuestion(rule: IntakeQuestionRule): IntakeQuestion {
 export function isIntakeSpecialty(value: string): value is IntakeSpecialty {
   return getIntakeTemplate(value) !== null;
 }
+
+const assetActionLabels: Record<IntakeWorkType, { ar: string; en: string }> = {
+  repair: text('ما الذي تريد إصلاحه؟', 'What would you like repaired?'),
+  install: text('ما الذي تريد تركيبه؟', 'What would you like installed?'),
+  replace: text('ما الذي تريد استبداله؟', 'What would you like replaced?'),
+  maintenance: text('ما الذي يحتاج إلى صيانة؟', 'What needs maintenance?'),
+  clean: text('ما الذي تريد تنظيفه؟', 'What would you like cleaned?'),
+  inspect: text('ما الذي تريد فحصه أو معاينته؟', 'What would you like inspected?'),
+  project: text('ما الجزء المطلوب تنفيذه في المشروع؟', 'What part of the project needs work?'),
+};
+
+export function resolveIntakeQuestion(
+  rule: IntakeQuestionRule,
+  workType: IntakeWorkType,
+  answers: IntakeAnswers,
+): IntakeQuestionRule {
+  const deviceOptions =
+    typeof answers.asset === 'string' ? rule.optionsByAsset?.[answers.asset] : undefined;
+  const options = deviceOptions
+    ? [...deviceOptions, { ...option('unknown', 'لا أعرف', 'I do not know'), exclusive: true }]
+    : rule.options;
+  const applicableOptions =
+    rule.id === 'symptom' && workType === 'repair'
+      ? options?.filter((entry) => entry.value !== 'none')
+      : options;
+  return {
+    ...rule,
+    ...(rule.id === 'asset' ? { label: assetActionLabels[workType] } : {}),
+    ...(rule.labelsByWorkType?.[workType] ? { label: rule.labelsByWorkType[workType]! } : {}),
+    ...(applicableOptions ? { options: applicableOptions } : {}),
+  };
+}
+
+const electricalSymptoms: Record<string, IntakeQuestionOption[]> = {
+  fan: [
+    option('no_power', 'المروحة لا تعمل', 'Fan does not run'),
+    option('slow', 'الدوران بطيء', 'Slow rotation'),
+    option('noise', 'صوت أو اهتزاز غير معتاد', 'Unusual noise or vibration'),
+    option('intermittent', 'تتوقف وتعمل بشكل متقطع', 'Stops and starts intermittently'),
+    option('speed_control', 'مفتاح السرعات لا يعمل جيدًا', 'Speed control is not working properly'),
+    option('other', 'ملاحظة أخرى', 'Another observation'),
+  ],
+  exhaust_fan: [
+    option('no_power', 'الشفاط لا يعمل', 'Extractor does not run'),
+    option('weak_extraction', 'سحب الهواء ضعيف', 'Weak extraction'),
+    option('noise', 'صوت أو اهتزاز غير معتاد', 'Unusual noise or vibration'),
+    option('other', 'ملاحظة أخرى', 'Another observation'),
+  ],
+  lighting: [
+    option('no_power', 'الإنارة لا تعمل', 'Light does not turn on'),
+    option('flickering', 'وميض أو انطفاء متكرر', 'Flickering or repeated outages'),
+    option('dim', 'الإضاءة ضعيفة', 'Dim light'),
+    option('intermittent', 'تعمل بشكل متقطع', 'Intermittent operation'),
+    option('broken_fixture', 'تلف ظاهر بوحدة الإنارة', 'Visible fixture damage'),
+    option('other', 'ملاحظة أخرى', 'Another observation'),
+  ],
+  outlet: [
+    option('no_power', 'المقبس أو المفتاح لا يعمل', 'Socket or switch does not work'),
+    option('intermittent', 'يعمل بشكل متقطع', 'Intermittent operation'),
+    option('loose', 'المقبس أو المفتاح غير ثابت', 'Loose socket or switch'),
+    option('breaker_trips', 'يفصل القاطع عند الاستخدام المعتاد', 'Breaker trips during normal use'),
+    option('other', 'ملاحظة أخرى', 'Another observation'),
+  ],
+  breaker: [
+    option('breaker_trips', 'القاطع يفصل بشكل متكرر', 'Breaker trips repeatedly'),
+    option('no_power', 'انقطاع الكهرباء عن الدائرة', 'No power to the circuit'),
+    option('other', 'ملاحظة أخرى', 'Another observation'),
+  ],
+  doorbell: [
+    option('no_power', 'الجرس لا يصدر صوتًا', 'Doorbell makes no sound'),
+    option('intermittent', 'يعمل بشكل متقطع', 'Intermittent operation'),
+    option('low_volume', 'الصوت ضعيف', 'Low volume'),
+    option('other', 'ملاحظة أخرى', 'Another observation'),
+  ],
+};
+const plumbingSymptoms: Record<string, IntakeQuestionOption[]> = {
+  pump: [
+    option('no_water', 'المضخة لا تدفع الماء', 'Pump does not deliver water'),
+    option('low_pressure', 'ضغط الماء ضعيف', 'Low water pressure'),
+    option('leak', 'تسرب ماء ظاهر', 'Visible water leak'),
+    option('noise', 'صوت أو اهتزاز غير معتاد', 'Unusual noise or vibration'),
+    option('cycling', 'تعمل وتتوقف بشكل متكرر', 'Repeated starts and stops'),
+    option('other', 'ملاحظة أخرى', 'Another observation'),
+  ],
+  tank: [
+    option('leak', 'تسرب ماء من الخزان أو الوصلات', 'Tank or connection leak'),
+    option('overflow', 'فيضان أو عدم توقف التعبئة', 'Overflow or filling does not stop'),
+    option('no_water', 'الماء لا يصل للخزان أو منه', 'No water into or from the tank'),
+    option('dirty_water', 'شوائب ظاهرة في الماء', 'Visible particles in water'),
+    option('other', 'ملاحظة أخرى', 'Another observation'),
+  ],
+  shower: [
+    option('leak', 'تسرب ماء', 'Water leak'),
+    option('blocked', 'تصريف بطيء أو انسداد', 'Slow or blocked drainage'),
+    option('low_pressure', 'ضغط الدش ضعيف', 'Low shower pressure'),
+    option('temperature', 'حرارة الماء غير ثابتة', 'Unstable water temperature'),
+    option('other', 'ملاحظة أخرى', 'Another observation'),
+  ],
+  pipes: [
+    option('leak', 'تسرب ظاهر من الأنابيب', 'Visible pipe leak'),
+    option('low_pressure', 'ضعف تدفق الماء', 'Low water flow'),
+    option('no_water', 'انقطاع وصول الماء', 'No water supply'),
+    option('noise', 'صوت غير معتاد في الأنابيب', 'Unusual pipe noise'),
+    option('other', 'ملاحظة أخرى', 'Another observation'),
+  ],
+
+  faucet: [
+    option('leak', 'تسرب من الخلاط أو الوصلات', 'Tap or connection leak'),
+    option('low_pressure', 'تدفق الماء ضعيف', 'Weak water flow'),
+    option('no_water', 'لا يصل الماء', 'No water'),
+    option(
+      'stiff_handle',
+      'المقبض عالق أو لا يغلق جيدًا',
+      'Handle sticks or does not close properly',
+    ),
+    option('other', 'ملاحظة أخرى', 'Another observation'),
+  ],
+  sink: [
+    option('leak', 'تسرب أسفل الحوض', 'Leak underneath the sink'),
+    option('blocked', 'تصريف بطيء أو انسداد', 'Slow or blocked drainage'),
+    option('odor', 'رائحة غير معتادة', 'Unusual smell'),
+    option('other', 'ملاحظة أخرى', 'Another observation'),
+  ],
+  toilet: [
+    option('leak', 'تسرب ظاهر', 'Visible leak'),
+    option('blocked', 'انسداد أو تصريف بطيء', 'Blocked or slow drainage'),
+    option('keeps_running', 'استمرار نزول الماء إلى المرحاض', 'Water keeps running into the bowl'),
+    option('not_filling', 'صندوق الطرد لا يمتلئ', 'Cistern does not fill'),
+    option('weak_flush', 'دفع الماء ضعيف', 'Weak flush'),
+    option('other', 'ملاحظة أخرى', 'Another observation'),
+  ],
+  drain: [
+    option('blocked', 'انسداد أو تصريف بطيء', 'Blocked or slow drainage'),
+    option('backup', 'رجوع الماء من المصرف', 'Water backs up from the drain'),
+    option('odor', 'رائحة غير معتادة', 'Unusual smell'),
+    option('leak', 'تسرب ظاهر', 'Visible leak'),
+    option('other', 'ملاحظة أخرى', 'Another observation'),
+  ],
+  water_heater: [
+    option('no_hot_water', 'الماء لا يسخن', 'Water does not heat'),
+    option('leak', 'تسرب ماء ظاهر', 'Visible water leak'),
+    option('temperature', 'حرارة الماء غير ثابتة', 'Unstable water temperature'),
+    option('noise', 'صوت غير معتاد', 'Unusual noise'),
+    option('other', 'ملاحظة أخرى', 'Another observation'),
+  ],
+};
+const detailOptions: Partial<Record<IntakeSpecialty, Record<string, IntakeQuestionOption[]>>> = {
+  electrical: {
+    fan: [
+      option('ceiling', 'مروحة سقف', 'Ceiling fan'),
+      option('wall', 'مروحة حائط', 'Wall fan'),
+      option('standing', 'مروحة أرضية أو عمود', 'Floor or pedestal fan'),
+      option('desk', 'مروحة مكتبية', 'Desk fan'),
+    ],
+    lighting: [
+      option('bulbs', 'لمبات', 'Light bulbs'),
+      option('spotlights', 'سبوتات سقفية', 'Ceiling spotlights'),
+      option('chandelier', 'ثريا', 'Chandelier'),
+      option('ceiling_fixture', 'وحدة إنارة سقفية أو حائطية', 'Ceiling or wall light fixture'),
+      option('led_strip', 'شريط إنارة LED', 'LED strip'),
+      option('outdoor', 'كشاف أو إنارة خارجية', 'Outdoor floodlight or lighting'),
+    ],
+    outlet: [
+      option('wall_socket', 'مقبس كهرباء', 'Wall socket'),
+      option('switch', 'مفتاح إنارة', 'Light switch'),
+      option('dimmer', 'مفتاح تعتيم', 'Dimmer switch'),
+      option('combined', 'مجموعة مقابس ومفاتيح', 'Combined socket and switch plate'),
+    ],
+    exhaust_fan: [
+      option('bathroom', 'شفاط حمام', 'Bathroom extractor'),
+      option('kitchen', 'شفاط مطبخ', 'Kitchen extractor'),
+      option('window', 'شفاط شباك', 'Window extractor'),
+    ],
+    wiring: [
+      option('new_point', 'إضافة نقطة كهرباء', 'Additional electrical point'),
+      option('cable', 'تمديد أو تغيير كابل', 'Install or replace cable'),
+      option('circuit', 'دائرة كهربائية', 'Electrical circuit'),
+      option('full_network', 'شبكة كهرباء كاملة', 'Complete electrical network'),
+    ],
+  },
+  'ac-repair': {
+    fridge: [
+      option('single_door', 'براد بباب واحد', 'Single-door refrigerator'),
+      option('two_door', 'براد ببابين', 'Two-door refrigerator'),
+      option('side_by_side', 'براد بأبواب جانبية', 'Side-by-side refrigerator'),
+      option('built_in', 'براد مدمج', 'Built-in refrigerator'),
+      option('commercial', 'براد عرض أو تجاري', 'Display or commercial refrigerator'),
+    ],
+    freezer: [
+      option('chest', 'فريزر أفقي', 'Chest freezer'),
+      option('upright', 'فريزر عمودي', 'Upright freezer'),
+      option('commercial', 'فريزر تجاري', 'Commercial freezer'),
+    ],
+  },
+  plumbing: {
+    faucet: [
+      option('kitchen', 'خلاط مطبخ', 'Kitchen mixer'),
+      option('basin', 'خلاط مغسلة', 'Basin mixer'),
+      option('shower', 'خلاط دش', 'Shower mixer'),
+      option('outdoor', 'حنفية خارجية', 'Outdoor tap'),
+    ],
+    sink_toilet: [option('sink', 'حوض', 'Sink'), option('toilet', 'مرحاض', 'Toilet')],
+    water_heater: [
+      option('electric', 'سخان كهربائي', 'Electric water heater'),
+      option('gas', 'سخان غاز', 'Gas water heater'),
+      option('solar', 'خزان سخان شمسي', 'Solar water heater tank'),
+    ],
+    pump: [
+      option('pump', 'مضخة ماء', 'Water pump'),
+      option('tank', 'خزان ماء', 'Water tank'),
+      option('pressure_system', 'مجموعة ضغط ماء', 'Water pressure system'),
+    ],
+  },
+  cleaning: {
+    upholstery: [
+      option('sofa', 'كنبة أو طقم كنب', 'Sofa or sofa set'),
+      option('chairs', 'كراسي مبطنة', 'Upholstered chairs'),
+      option('majlis', 'جلسة أرضية', 'Floor seating'),
+    ],
+    windows: [
+      option('internal', 'زجاج داخلي سهل الوصول', 'Accessible interior glazing'),
+      option('external', 'زجاج خارجي', 'Exterior glazing'),
+      option('shopfront', 'واجهة محل', 'Shopfront glazing'),
+    ],
+  },
+  carpentry: {
+    furniture: [
+      option('flat_pack', 'أثاث جاهز للفك والتركيب', 'Flat-pack furniture'),
+      option('solid_wood', 'أثاث خشب', 'Wooden furniture'),
+      option('laminated', 'أثاث خشب صناعي', 'Engineered wood furniture'),
+    ],
+    door: [
+      option('interior', 'باب غرفة', 'Interior door'),
+      option('entrance', 'باب مدخل', 'Entrance door'),
+      option('sliding', 'باب سحب', 'Sliding door'),
+    ],
+  },
+  painting: {
+    gypsum: [
+      option('suspended_ceiling', 'سقف معلق', 'Suspended ceiling'),
+      option('partition', 'قاطع جبس', 'Gypsum partition'),
+      option('cornice', 'كرانيش أو زخارف', 'Cornices or decorative details'),
+    ],
+  },
+};
+
+function enrichBaseTemplate(template: IntakeTemplate): IntakeTemplate {
+  const subtypeOptions = detailOptions[template.specialty];
+  const questions = template.questions.flatMap((original): IntakeQuestionRule[] => {
+    const rule = { ...original };
+    if (rule.id === 'symptom') {
+      rule.kind = 'multi_choice';
+      rule.help = text(
+        'اختر كل الأعراض التي لاحظتها في هذا العمل. لا تختبر الجهاز للوصول إلى إجابة.',
+        'Select all symptoms you have noticed for this item. Do not test equipment to answer.',
+      );
+      if (template.specialty === 'electrical') rule.optionsByAsset = electricalSymptoms;
+      if (template.specialty === 'plumbing') rule.optionsByAsset = plumbingSymptoms;
+    }
+    if (rule.id === 'symptom' && template.specialty === 'ac-repair')
+      rule.optionsByAsset = {
+        fridge: [
+          option('not_cooling', 'التبريد ضعيف أو متوقف', 'Insufficient or no cooling'),
+          option('ice', 'تراكم ثلج غير معتاد', 'Unusual ice buildup'),
+          option('water_leak', 'تسرب ماء', 'Water leak'),
+          option('noise', 'صوت غير معتاد', 'Unusual noise'),
+          option('door_seal', 'الباب لا يغلق بإحكام', 'Door does not seal'),
+          option('no_power', 'لا يعمل', 'Does not turn on'),
+          option('error_code', 'رمز خطأ ظاهر', 'Visible error code'),
+          option('other', 'ملاحظة أخرى', 'Another observation'),
+        ],
+        freezer: [
+          option('not_cooling', 'لا يجمد كالمعتاد', 'Does not freeze as usual'),
+          option('ice', 'تراكم ثلج زائد', 'Excess ice buildup'),
+          option('water_leak', 'تسرب ماء', 'Water leak'),
+          option('noise', 'صوت غير معتاد', 'Unusual noise'),
+          option('door_seal', 'الباب لا يغلق بإحكام', 'Door does not seal'),
+          option('no_power', 'لا يعمل', 'Does not turn on'),
+          option('error_code', 'رمز خطأ ظاهر', 'Visible error code'),
+          option('other', 'ملاحظة أخرى', 'Another observation'),
+        ],
+      };
+    if (rule.id === 'asset')
+      return [
+        rule,
+        ...(subtypeOptions
+          ? [
+              choice(
+                'assetType',
+                'ما النوع التفصيلي للقطعة أو الخدمة؟',
+                'What is the detailed item or service type?',
+                [],
+                {
+                  when: { questionId: 'asset', values: Object.keys(subtypeOptions) },
+                  dependsOn: ['asset'],
+                  optionsByAsset: subtypeOptions,
+                },
+              ),
+            ]
+          : []),
+        {
+          id: 'assetDetails',
+          group: 'scope',
+          kind: 'text',
+          label: text('حدد القطعة أو الخدمة المطلوبة', 'Specify the item or service needed'),
+          required: true,
+          allowUnknown: true,
+          maxLength: 300,
+          when: { questionId: 'asset', values: ['other'] },
+          dependsOn: ['asset'],
+          inspectionWhenUnknown: true,
+        },
+      ];
+    if (rule.id === 'symptom')
+      return [
+        rule,
+        choice(
+          'symptomSince',
+          'منذ متى لاحظت هذه المشكلة؟',
+          'When did you first notice the problem?',
+          [
+            option('today', 'اليوم', 'Today'),
+            option('days', 'منذ عدة أيام', 'A few days ago'),
+            option('weeks', 'منذ أسابيع', 'Several weeks ago'),
+            option('longer', 'منذ فترة أطول', 'Longer ago'),
+            option(
+              'after_work',
+              'بعد تركيب أو صيانة سابقة',
+              'After previous installation or maintenance',
+            ),
+          ],
+          {
+            workTypes: ['repair'],
+            dependsOn: ['asset', 'assetType', 'symptom'],
+            inspectionWhenUnknown: false,
+          },
+        ),
+        choice(
+          'symptomFrequency',
+          'كيف تتكرر المشكلة بحسب ملاحظتك؟',
+          'How often have you noticed the problem?',
+          [
+            option('constant', 'موجودة طوال الوقت', 'Constantly'),
+            option('intermittent', 'تظهر وتختفي', 'Intermittently'),
+            option('during_use', 'عند الاستخدام فقط', 'Only during use'),
+            option('specific_condition', 'في ظرف محدد', 'Under a specific condition'),
+          ],
+          {
+            workTypes: ['repair'],
+            dependsOn: ['asset', 'assetType', 'symptom'],
+            inspectionWhenUnknown: false,
+          },
+        ),
+        {
+          id: 'symptomCondition',
+          group: 'scope',
+          kind: 'text',
+          label: text('في أي ظرف تظهر المشكلة؟', 'Under what condition does the problem occur?'),
+          required: true,
+          allowUnknown: true,
+          maxLength: 300,
+          when: { questionId: 'symptomFrequency', values: ['specific_condition'] },
+          dependsOn: ['symptomFrequency'],
+          inspectionWhenUnknown: false,
+        },
+        {
+          id: 'symptomDetails',
+          group: 'scope',
+          kind: 'text',
+          label: text(
+            'صف الملاحظة الأخرى كما تراها',
+            'Describe the other observation in your own words',
+          ),
+          required: true,
+          allowUnknown: true,
+          maxLength: 500,
+          when: { questionId: 'symptom', values: ['other'] },
+          dependsOn: ['asset', 'symptom'],
+          inspectionWhenUnknown: true,
+        },
+      ];
+    return [rule];
+  });
+  return { ...template, questions };
+}
+function enrichAdditionalTemplate(template: IntakeTemplate): IntakeTemplate {
+  const baseDetails = enrichBaseTemplate({ ...template, specialty: template.specialty }).questions;
+  // Reuse the observational follow-ups while retaining each extension's own subtype data.
+  const additions = new Set([
+    'assetDetails',
+    'symptomSince',
+    'symptomFrequency',
+    'symptomCondition',
+    'symptomDetails',
+  ]);
+  const byId = new Map(template.questions.map((question) => [question.id, question]));
+  return {
+    ...template,
+    questions: baseDetails
+      .filter((question) => byId.has(question.id) || additions.has(question.id))
+      .map((question) => byId.get(question.id) ?? question),
+  };
+}
+const specialtyActionPrompts: Partial<
+  Record<IntakeSpecialty, IntakeQuestionRule['labelsByWorkType']>
+> = {
+  gardening: {
+    install: text('ما الذي تريد زراعته أو تجهيزه؟', 'What would you like planted or set up?'),
+    project: text(
+      'ما المساحة التي تريد تنسيقها أو تجهيزها؟',
+      'Which area would you like landscaped or prepared?',
+    ),
+  },
+  masonry: {
+    install: text('ما الذي تريد بناؤه أو تنفيذه؟', 'What would you like built?'),
+    project: text('ما أعمال البناء المطلوبة؟', 'Which building works are needed?'),
+  },
+  painting: {
+    install: text(
+      'ما السطح الذي تريد دهانه أو تجهيزه؟',
+      'Which surface would you like painted or finished?',
+    ),
+    replace: text(
+      'ما التشطيب الذي تريد تجديده أو استبداله؟',
+      'Which finish would you like renewed or replaced?',
+    ),
+  },
+  'tile-polishing': {
+    clean: text(
+      'ما السطح الذي تريد تنظيفه أو تلميعه؟',
+      'Which surface would you like cleaned or polished?',
+    ),
+    maintenance: text(
+      'ما السطح الذي يحتاج إلى جلي أو تلميع؟',
+      'Which surface needs restoration or polishing?',
+    ),
+  },
+  upholstery: {
+    replace: text('ما القطعة التي تريد تغيير تنجيدها؟', 'Which item would you like reupholstered?'),
+  },
+};
+function withSpecialtyWording(template: IntakeTemplate): IntakeTemplate {
+  const labels = specialtyActionPrompts[template.specialty];
+  return labels
+    ? {
+        ...template,
+        questions: template.questions.map((question) =>
+          question.id === 'asset'
+            ? { ...question, labelsByWorkType: { ...question.labelsByWorkType, ...labels } }
+            : question,
+        ),
+      }
+    : template;
+}
+const templates: readonly IntakeTemplate[] = [
+  ...baseTemplates.map(enrichBaseTemplate),
+  ...EXTENDED_INTAKE_TEMPLATES.map(enrichAdditionalTemplate),
+].map(withSpecialtyWording);

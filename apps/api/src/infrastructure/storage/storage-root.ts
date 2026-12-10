@@ -15,7 +15,7 @@ import {
 //
 // Every process that touches media resolves its own root: the API, the
 // evidence-retention worker, the dispute worker, a second API replica. For the
-// local driver the default is `<cwd>/.restricted-uploads`, so an API started
+// local driver the default was `<cwd>/.restricted-uploads`, so an API started
 // from `apps/api` and a worker started from the repository root disagree about
 // where evidence lives. For S3 the equivalent is a worker given a different —
 // existing, empty — bucket name.
@@ -28,7 +28,9 @@ import {
 //
 // THE FIX
 //
-// Each root carries a small marker naming the namespace it was provisioned
+// Defaults are now anchored to the workspace root, retaining a unique existing
+// workspace store and refusing ambiguous roots. Each root also carries a
+// small marker naming the namespace it was provisioned
 // for and a random, non-secret root id. Two processes that print the same root
 // id are provably looking at the same storage; a write that finds a marker for
 // a DIFFERENT namespace refuses (restricted evidence can never land in the

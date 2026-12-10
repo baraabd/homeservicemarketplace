@@ -81,7 +81,7 @@ function openAuditTab() {
 
 describe('AdminDashboard — Audit Logs (Sprint 6.6)', () => {
   it('renders real audit rows from /v1/admin/audit-logs', async () => {
-    mock.onGet('/v1/auth/me').reply(200, ADMIN_ME);
+    mock.onGet('/v1/auth/session').reply(200, ADMIN_ME);
     mock.onGet('/v1/admin/audit-logs').reply(200, { items: [AUDIT_LOG], nextCursor: null });
     mock.onGet('/v1/admin/notifications').reply(200, { items: [], nextCursor: null });
 
@@ -95,7 +95,7 @@ describe('AdminDashboard — Audit Logs (Sprint 6.6)', () => {
   });
 
   it('action filter triggers a new /v1/admin/audit-logs request', async () => {
-    mock.onGet('/v1/auth/me').reply(200, ADMIN_ME);
+    mock.onGet('/v1/auth/session').reply(200, ADMIN_ME);
     mock.onGet('/v1/admin/notifications').reply(200, { items: [], nextCursor: null });
     const calls: string[] = [];
     mock.onGet('/v1/admin/audit-logs').reply((config) => {
@@ -114,7 +114,7 @@ describe('AdminDashboard — Audit Logs (Sprint 6.6)', () => {
   });
 
   it('actor search submits with the entered userId', async () => {
-    mock.onGet('/v1/auth/me').reply(200, ADMIN_ME);
+    mock.onGet('/v1/auth/session').reply(200, ADMIN_ME);
     mock.onGet('/v1/admin/notifications').reply(200, { items: [], nextCursor: null });
     const calls: string[] = [];
     mock.onGet('/v1/admin/audit-logs').reply((config) => {
@@ -134,7 +134,7 @@ describe('AdminDashboard — Audit Logs (Sprint 6.6)', () => {
   });
 
   it('audit DOM does not contain redacted secret strings (server redacts before send)', async () => {
-    mock.onGet('/v1/auth/me').reply(200, ADMIN_ME);
+    mock.onGet('/v1/auth/session').reply(200, ADMIN_ME);
     mock.onGet('/v1/admin/notifications').reply(200, { items: [], nextCursor: null });
     // The server will have redacted these to '<redacted>' but we
     // assert the literal secret values never appear in the DOM.
@@ -161,7 +161,7 @@ describe('AdminDashboard — Notifications bell (Sprint 6.6)', () => {
   // R17-B (B-9): the badge is the server's count for the admin experience —
   // more than a 50-row page could ever show — not the length of a list.
   it('renders the server unread count, beyond one page, capped only for display', async () => {
-    mock.onGet('/v1/auth/me').reply(200, ADMIN_ME);
+    mock.onGet('/v1/auth/session').reply(200, ADMIN_ME);
     mock.onGet('/v1/admin/audit-logs').reply(200, { items: [], nextCursor: null });
     mock.onGet('/v1/admin/notifications').reply(200, { items: [NOTIFICATION], nextCursor: null });
     let countParams: unknown;
@@ -177,7 +177,7 @@ describe('AdminDashboard — Notifications bell (Sprint 6.6)', () => {
   });
 
   it('mark-read button POSTs /v1/admin/notifications/:id/read', async () => {
-    mock.onGet('/v1/auth/me').reply(200, ADMIN_ME);
+    mock.onGet('/v1/auth/session').reply(200, ADMIN_ME);
     mock.onGet('/v1/admin/audit-logs').reply(200, { items: [], nextCursor: null });
     mock.onGet('/v1/admin/notifications').reply(200, { items: [NOTIFICATION], nextCursor: null });
     let posted: string | null = null;
@@ -203,7 +203,7 @@ describe('AdminDashboard — Notifications bell (Sprint 6.6)', () => {
 
 describe('AdminDashboard — Audit Logs paging (R17-D)', () => {
   it('pages past the first 50 events with the server cursor', async () => {
-    mock.onGet('/v1/auth/me').reply(200, ADMIN_ME);
+    mock.onGet('/v1/auth/session').reply(200, ADMIN_ME);
     mock.onGet('/v1/admin/notifications').reply(200, { items: [], nextCursor: null });
     mock.onGet('/v1/me/notifications/unread-count').reply(200, { count: 0 });
     const cursors: Array<string | undefined> = [];

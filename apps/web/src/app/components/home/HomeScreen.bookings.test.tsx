@@ -101,7 +101,7 @@ describe('HomeScreen — Bookings tab (slice 2.3)', () => {
     // Auth + requests are unrelated to bookings rendering but the
     // HomeScreen mounts both queries; mock them so they don't 404 the
     // tests with noisy console errors.
-    mock.onGet('/v1/auth/me').reply(200, MOCK_ME);
+    mock.onGet('/v1/auth/session').reply(200, MOCK_ME);
     mock.onGet('/v1/me/requests').reply(200, { items: [], nextCursor: null });
   });
 
@@ -184,7 +184,7 @@ it.each(['en', 'ar'])(
   'reaches booking51 and preserves loaded bookings when a later page fails (%s)',
   async (language) => {
     localStorage.setItem('hsm.lang', language);
-    mock.onGet('/v1/auth/me').reply(200, MOCK_ME);
+    mock.onGet('/v1/auth/session').reply(200, MOCK_ME);
     mock.onGet('/v1/me/requests').reply(200, { items: [], nextCursor: null });
     let failed = true;
     const rows = Array.from({ length: 50 }, (_, i) => ({ ...BOOKING_OMAR, id: `history-${i}` }));
@@ -214,7 +214,7 @@ it.each(['en', 'ar'])(
 
 it('Completed Posts can open an older completed booking after loading its page', async () => {
   localStorage.setItem('hsm.lang', 'en');
-  mock.onGet('/v1/auth/me').reply(200, MOCK_ME);
+  mock.onGet('/v1/auth/session').reply(200, MOCK_ME);
   const rows = Array.from({ length: 50 }, (_, i) => ({
     ...BOOKING_OMAR,
     id: `done-${i}`,

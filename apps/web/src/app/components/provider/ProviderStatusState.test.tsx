@@ -111,7 +111,7 @@ afterEach(() => {
 
 describe('ProviderStatusState — identity documents entry', () => {
   function renderStatus(canManageVerification?: boolean) {
-    mock.onGet('/v1/auth/me').reply(200, MOCK_ME);
+    mock.onGet('/v1/auth/session').reply(200, MOCK_ME);
     return render(
       <MemoryRouter initialEntries={['/provider/status']}>
         <AuthProvider client={qc}>
@@ -164,7 +164,7 @@ describe('ProviderStatusState — identity documents entry', () => {
 // so a suspended, rejected or work-access-denied provider can actually reach it.
 describe('ProviderStatusState — support entry', () => {
   function renderDenied(status: ProviderProfileStatus, workAccessDenied = false) {
-    mock.onGet('/v1/auth/me').reply(200, MOCK_ME);
+    mock.onGet('/v1/auth/session').reply(200, MOCK_ME);
     return render(
       <MemoryRouter initialEntries={['/provider/status']}>
         <AuthProvider client={qc}>
@@ -207,7 +207,7 @@ describe('ProviderStatusState — support entry', () => {
 describe('ProviderApp — status gate', () => {
   it('renders the live shell when status is ACTIVE', async () => {
     mock.onGet('/v1/me/provider/capabilities').reply(200, WORKING_CAPABILITIES);
-    mock.onGet('/v1/auth/me').reply(200, MOCK_ME);
+    mock.onGet('/v1/auth/session').reply(200, MOCK_ME);
     mock
       .onGet('/v1/me/provider/profile')
       .reply(200, { profile: { ...BASE_PROFILE, status: 'ACTIVE' } });
@@ -230,7 +230,7 @@ describe('ProviderApp — status gate', () => {
             ? SUBMITTED_CAPABILITIES
             : APPLYING_CAPABILITIES;
       mock.onGet('/v1/me/provider/capabilities').reply(200, capabilities);
-      mock.onGet('/v1/auth/me').reply(200, MOCK_ME);
+      mock.onGet('/v1/auth/session').reply(200, MOCK_ME);
       mock.onGet('/v1/me/provider/profile').reply(200, { profile: { ...BASE_PROFILE, status } });
 
       renderProvider();
@@ -245,7 +245,7 @@ describe('ProviderApp — status gate', () => {
 
   it('shows the pending-review copy for PENDING_REVIEW (no raw enum leak)', async () => {
     mock.onGet('/v1/me/provider/capabilities').reply(200, SUBMITTED_CAPABILITIES);
-    mock.onGet('/v1/auth/me').reply(200, MOCK_ME);
+    mock.onGet('/v1/auth/session').reply(200, MOCK_ME);
     mock
       .onGet('/v1/me/provider/profile')
       .reply(200, { profile: { ...BASE_PROFILE, status: 'PENDING_REVIEW' } });
@@ -259,7 +259,7 @@ describe('ProviderApp — status gate', () => {
 
   it('shows the suspended copy for SUSPENDED', async () => {
     mock.onGet('/v1/me/provider/capabilities').reply(200, SUSPENDED_CAPABILITIES);
-    mock.onGet('/v1/auth/me').reply(200, MOCK_ME);
+    mock.onGet('/v1/auth/session').reply(200, MOCK_ME);
     mock
       .onGet('/v1/me/provider/profile')
       .reply(200, { profile: { ...BASE_PROFILE, status: 'SUSPENDED' } });
@@ -273,7 +273,7 @@ describe('ProviderApp — status gate', () => {
   it('falls back to onboarding (not the status state) when no profile exists', async () => {
     // 403 → onboarding, NOT a status surface: there is no ProviderProfile to
     // have a status. The status gate must not engage here.
-    mock.onGet('/v1/auth/me').reply(200, MOCK_ME);
+    mock.onGet('/v1/auth/session').reply(200, MOCK_ME);
     mock.onGet('/v1/me/provider/profile').reply(403, { error: { code: 'FORBIDDEN' } });
 
     renderProvider();

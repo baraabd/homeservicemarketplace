@@ -1,0 +1,64 @@
+{
+  "schemaVersion": "hsm.prd01.evidence-restoration/v1",
+  "reconstructedAt": "2026-12-10 17:24:02 UTC",
+  "originalPacketRecordedAt": "2026-12-10T15:51:57Z",
+  "cause": "Executor and functions runtime reset; prior scratch files and stored values lost.",
+  "scope": "Recreate evidence and plan only; no runtime, credentials, source or documentation-worktree changes.",
+  "freshProviderReadPerformed": false,
+  "officialSourcesReverified": [
+    {
+      "url": "https://github.com/minio/minio/security/advisories/GHSA-9c4q-hq6p-c237",
+      "finding": "Maintainer advisory remains high severity; fixed product/release identified as AIStor RELEASE.2026-04-11T03-20-12Z."
+    },
+    {
+      "url": "https://github.com/advisories/GHSA-9c4q-hq6p-c237",
+      "finding": "Observed Nov9 and Dec10 module remains included in affected range; no patched OSS Go module listed."
+    },
+    {
+      "url": "https://docs.min.io/aistor/administration/upgrade-aistor-server/open-source-minio/linux/",
+      "finding": "OSS-to-AIStor upgrade remains documented as permanent and not reversible."
+    }
+  ],
+  "criticalClarification": "Nov9 and Dec10 have explicit module-resolution log evidence. Nov12 has a cached install layer and final OCI digest; its embedded module remains UNKNOWN.",
+  "files": [
+    {
+      "path": "MINIO_RECOVERY_PLAN.md",
+      "bytes": 18856,
+      "sha256": "84b72a7613e7b02212e02f2b14b9fcd58ba82c573b93b68b9b24fa6a0c234471",
+      "previousRecordedSha256": "fc29c7917b38e0db01ed3b578f6edf97325b3c55aac4d2cf6ca13c1acbc5a3d3",
+      "matchesPreviousRecordedDigest": false,
+      "provenance": "Reconstructed from retained conversation; see reconstruction notice.",
+      "reconstructedBytes": 16674,
+      "reconstructedSha256": "5bf41c7a0666e38042420d17ff7b88c0430a4eaf19b0cc876e9a1a1bc3dfb244"
+    },
+    {
+      "path": "minio-provenance-2026-12-10.json",
+      "bytes": 12541,
+      "sha256": "e0844e22e5b56d5f2306aa5e6588b80174a0847aae678688fde57b6e369c89a1",
+      "previousRecordedSha256": "98ec87fef5800cd5e77ba0548b08e04daaf5e98b0056a0a8cd612a2b1ee26eac",
+      "matchesPreviousRecordedDigest": false,
+      "provenance": "Reconstructed from retained conversation; see reconstruction notice.",
+      "reconstructedBytes": 12621,
+      "reconstructedSha256": "82cc79828d4164b52c4a2ad386f5cb7f34142c40bc34fc4adf60ed6b488987b4"
+    },
+    {
+      "path": "minio-recovery-inputs.example.json",
+      "bytes": 2545,
+      "sha256": "48d21fe7b744df11e1e0855bc1395081ece22f84213efdd85d8a9dfef80b36b6",
+      "previousRecordedSha256": "48d21fe7b744df11e1e0855bc1395081ece22f84213efdd85d8a9dfef80b36b6",
+      "matchesPreviousRecordedDigest": true,
+      "provenance": "Recreated bytes match the SHA-256 recorded before executor reset.",
+      "reconstructedBytes": 2545,
+      "reconstructedSha256": "48d21fe7b744df11e1e0855bc1395081ece22f84213efdd85d8a9dfef80b36b6"
+    }
+  ],
+  "lossBoundary": "Full original raw provider responses and omitted rows are not recovered. Retained relevant log rows are historical observations, not a new provider capture.",
+  "validation": {
+    "jsonParsed": true,
+    "exactTargetIdsChecked": true,
+    "localMarkdownLinksChecked": true,
+    "sensitivePublicationPatternsChecked": true,
+    "newRuntimeCodeOrValidatorWritten": false
+  },
+  "publicationNote": "Repository formatting applied after reconstruction; reconstructed and previous packet hashes retained separately from published bytes."
+}

@@ -106,7 +106,7 @@ afterEach(() => {
 
 describe('deep-link → login → returnTo', () => {
   it('redirects unauthenticated deep link to /login with returnTo preserved', async () => {
-    mock.onGet('/v1/auth/me').reply(401, { error: { code: 'AUTH_INVALID_CREDENTIALS' } });
+    mock.onGet('/v1/auth/session').reply(401, { error: { code: 'AUTH_INVALID_CREDENTIALS' } });
     // The 401 interceptor attempts a silent refresh; fail it fast so the
     // original /me rejection bubbles up to the queryFn.
     mock.onPost('/v1/auth/refresh').reply(401, {});
@@ -127,7 +127,7 @@ describe('deep-link → login → returnTo', () => {
 
   it('after login, navigates back to the original deep link (not /home)', async () => {
     let meCalls = 0;
-    mock.onGet('/v1/auth/me').reply(() => {
+    mock.onGet('/v1/auth/session').reply(() => {
       meCalls++;
       if (meCalls === 1) return [401, {}];
       return [200, MOCK_ME];
@@ -159,7 +159,7 @@ describe('deep-link → login → returnTo', () => {
 
 describe('/me restore on reload', () => {
   it('bootstraps user from cookies (GET /me → 200) and renders the protected route directly', async () => {
-    mock.onGet('/v1/auth/me').reply(200, MOCK_ME);
+    mock.onGet('/v1/auth/session').reply(200, MOCK_ME);
 
     renderApp(['/home']);
 
@@ -172,7 +172,7 @@ describe('transient /me failure does NOT flip to logged-out', () => {
   it('keeps the user rendered and surfaces isDegraded on a non-401 error', async () => {
     // 1st response: 200 (establishes session). 2nd+ responses: 503 (transient).
     let calls = 0;
-    mock.onGet('/v1/auth/me').reply(() => {
+    mock.onGet('/v1/auth/session').reply(() => {
       calls++;
       if (calls === 1) return [200, MOCK_ME];
       return [503, { error: { code: 'DEPENDENCY_UNAVAILABLE' } }];
@@ -183,7 +183,7 @@ describe('transient /me failure does NOT flip to logged-out', () => {
 
     // Force a re-fetch of /me (simulates window focus / manual refresh).
     await act(async () => {
-      await api.get('/v1/auth/me').catch(() => undefined);
+      await api.get('/v1/auth/session').catch(() => undefined);
     });
 
     // The protected route is still mounted — user was NOT logged out by the 503.
@@ -205,7 +205,7 @@ describe('expired access token → refresh → retry (already covered in api.tes
 describe('refresh failure / revoked session → clear auth state safely', () => {
   it('a protected 401 after refresh clears private caches and returns to login with the destination', async () => {
     document.cookie = 'hsm_csrf=synthetic-csrf';
-    mock.onGet('/v1/auth/me').reply(200, MOCK_ME);
+    mock.onGet('/v1/auth/session').reply(200, MOCK_ME);
     mock.onGet('/v1/me/provider/profile').reply(401);
     mock.onPost('/v1/auth/refresh').reply(200);
 
@@ -233,7 +233,7 @@ describe('refresh failure / revoked session → clear auth state safely', () => 
   });
 
   it('session-expired event clears the query cache and flips user to null → lands on /login', async () => {
-    mock.onGet('/v1/auth/me').reply(200, MOCK_ME);
+    mock.onGet('/v1/auth/session').reply(200, MOCK_ME);
     mock.onPost('/v1/auth/refresh').reply(401, {});
 
     renderApp(['/home']);
@@ -253,7 +253,7 @@ describe('refresh failure / revoked session → clear auth state safely', () => 
 
 describe('logout clears authenticated UI and query cache', () => {
   it('POST /logout succeeds → user is null → RequireAuth redirects to /login', async () => {
-    mock.onGet('/v1/auth/me').reply(200, MOCK_ME);
+    mock.onGet('/v1/auth/session').reply(200, MOCK_ME);
     mock.onPost('/v1/auth/logout').reply(204);
     mock.onPost('/v1/auth/refresh').reply(401, {});
 
@@ -270,7 +270,7 @@ describe('logout clears authenticated UI and query cache', () => {
   });
 
   it('is resilient if /logout itself fails (still clears local auth state)', async () => {
-    mock.onGet('/v1/auth/me').reply(200, MOCK_ME);
+    mock.onGet('/v1/auth/session').reply(200, MOCK_ME);
     mock.onPost('/v1/auth/logout').reply(503, { error: { code: 'DEPENDENCY_UNAVAILABLE' } });
     mock.onPost('/v1/auth/refresh').reply(401, {});
 
@@ -289,7 +289,7 @@ describe('logout clears authenticated UI and query cache', () => {
 
 describe('GuestOnly honors a pending returnTo', () => {
   it('an already-authed user hitting /login with returnTo lands on the protected target', async () => {
-    mock.onGet('/v1/auth/me').reply(200, MOCK_ME);
+    mock.onGet('/v1/auth/session').reply(200, MOCK_ME);
 
     renderApp([{ pathname: '/login', state: { returnTo: '/home/bookings' } }]);
 
@@ -297,7 +297,7 @@ describe('GuestOnly honors a pending returnTo', () => {
   });
 
   it('does not allow an external returnTo (open-redirect guard at GuestOnly level)', async () => {
-    mock.onGet('/v1/auth/me').reply(200, MOCK_ME);
+    mock.onGet('/v1/auth/session').reply(200, MOCK_ME);
 
     // GuestOnly unconditionally falls back to /home unless the returnTo is a
     // same-path in-app route; an explicit `/login` returnTo is short-circuited

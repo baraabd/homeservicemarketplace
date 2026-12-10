@@ -26,7 +26,7 @@ function renderSettings() {
 let mock: MockAdapter;
 beforeEach(() => {
   mock = new MockAdapter(api);
-  mock.onGet('/v1/auth/me').reply(401, {});
+  mock.onGet('/v1/auth/session').reply(401, {});
 });
 afterEach(() => mock.restore());
 

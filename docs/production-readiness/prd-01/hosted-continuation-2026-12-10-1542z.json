@@ -1,0 +1,1550 @@
+{
+  "schemaVersion": 1,
+  "recordedAt": "2026-12-10T17:25:37.682Z",
+  "reconstruction": {
+    "reconstructedAfterExecutorRestart": true,
+    "originalInspectionStartedAt": "2026-12-10T15:42:46Z",
+    "exactOriginalFileBytesRestored": false,
+    "basis": "Prior conversation/tool records plus fresh bounded read-only platform calls. Original scratch files and exec store were lost; this is a reconstructed and refreshed record.",
+    "freshStateReadAt": "2026-12-10T17:22:56.096Z"
+  },
+  "scope": "Read-only Railway continuation. No runtime, stop, redeployment, backup, resource, source/configuration, variable/secret, plan or paid-upgrade mutation.",
+  "decision": "Both Railway environments remain offline. The three staging recovery deployments remain REMOVED after coordinated signal-driven shutdowns around 15:15:30 UTC. Actor and reason remain unknown. No immutable MinIO restoration or backup acceptance is claimed.",
+  "observations": {
+    "stagingStatus": {
+      "recordedAt": "2026-12-10T17:22:56.096Z",
+      "data": {
+        "environment": {
+          "id": "621b44d1-dc9b-4946-8b5f-43096f41b74d",
+          "name": "staging"
+        },
+        "services": [
+          {
+            "serviceId": "5db27914-da3a-4e65-9b79-2162069bf6db",
+            "serviceName": "test-mail",
+            "state": "offline",
+            "statusText": "Offline",
+            "activeDeployments": [],
+            "replicaStatus": null,
+            "cronJob": null,
+            "issues": {
+              "warningCount": 0,
+              "criticalCount": 0
+            },
+            "recentFailures": 0,
+            "recentFailedDeployments": [],
+            "hasIssues": false,
+            "isCronJob": false,
+            "hasVolume": false
+          },
+          {
+            "serviceId": "f18eb198-5d89-4fd2-830d-499dd6f1bd7c",
+            "serviceName": "staging-edge",
+            "state": "offline",
+            "statusText": "Offline",
+            "activeDeployments": [],
+            "replicaStatus": null,
+            "cronJob": null,
+            "issues": {
+              "warningCount": 0,
+              "criticalCount": 0
+            },
+            "recentFailures": 0,
+            "recentFailedDeployments": [],
+            "hasIssues": false,
+            "isCronJob": false,
+            "hasVolume": false
+          },
+          {
+            "serviceId": "00a23e08-db24-4d4d-9fd2-4565d8d32fbc",
+            "serviceName": "storage-bootstrap",
+            "state": "offline",
+            "statusText": "Offline",
+            "activeDeployments": [],
+            "replicaStatus": null,
+            "cronJob": null,
+            "issues": {
+              "warningCount": 0,
+              "criticalCount": 0
+            },
+            "recentFailures": 0,
+            "recentFailedDeployments": [],
+            "hasIssues": false,
+            "isCronJob": false,
+            "hasVolume": false
+          },
+          {
+            "serviceId": "17f27114-1cda-4b78-acc6-beac2e4c4582",
+            "serviceName": "clamav",
+            "state": "offline",
+            "statusText": "Offline",
+            "activeDeployments": [],
+            "replicaStatus": null,
+            "cronJob": null,
+            "issues": {
+              "warningCount": 0,
+              "criticalCount": 0
+            },
+            "recentFailures": 0,
+            "recentFailedDeployments": [],
+            "hasIssues": false,
+            "isCronJob": false,
+            "hasVolume": true
+          },
+          {
+            "serviceId": "453ca69d-635b-4416-99d2-4fb7e0d1957a",
+            "serviceName": "db-bootstrap",
+            "state": "offline",
+            "statusText": "Offline",
+            "activeDeployments": [],
+            "replicaStatus": null,
+            "cronJob": null,
+            "issues": {
+              "warningCount": 0,
+              "criticalCount": 0
+            },
+            "recentFailures": 0,
+            "recentFailedDeployments": [],
+            "hasIssues": false,
+            "isCronJob": false,
+            "hasVolume": false
+          },
+          {
+            "serviceId": "134cd0ae-9a69-476b-a41a-2c809929989c",
+            "serviceName": "object-store",
+            "state": "offline",
+            "statusText": "Offline",
+            "activeDeployments": [],
+            "replicaStatus": null,
+            "cronJob": null,
+            "issues": {
+              "warningCount": 0,
+              "criticalCount": 0
+            },
+            "recentFailures": 0,
+            "recentFailedDeployments": [],
+            "hasIssues": false,
+            "isCronJob": false,
+            "hasVolume": true
+          },
+          {
+            "serviceId": "6dfda9f7-7499-4b07-93f8-ab6f0b8cdd14",
+            "serviceName": "Redis",
+            "state": "offline",
+            "statusText": "Offline",
+            "activeDeployments": [],
+            "replicaStatus": null,
+            "cronJob": null,
+            "issues": {
+              "warningCount": 0,
+              "criticalCount": 0
+            },
+            "recentFailures": 0,
+            "recentFailedDeployments": [],
+            "hasIssues": false,
+            "isCronJob": false,
+            "hasVolume": true
+          },
+          {
+            "serviceId": "9551b8a9-32b6-440c-8700-e9c6f2731f73",
+            "serviceName": "api",
+            "state": "offline",
+            "statusText": "Offline",
+            "activeDeployments": [],
+            "replicaStatus": null,
+            "cronJob": null,
+            "issues": {
+              "warningCount": 0,
+              "criticalCount": 0
+            },
+            "recentFailures": 0,
+            "recentFailedDeployments": [],
+            "hasIssues": false,
+            "isCronJob": false,
+            "hasVolume": false
+          },
+          {
+            "serviceId": "7c573d29-b35b-401f-bc1e-3641690708ad",
+            "serviceName": "Postgres",
+            "state": "offline",
+            "statusText": "Offline",
+            "activeDeployments": [],
+            "replicaStatus": null,
+            "cronJob": null,
+            "issues": {
+              "warningCount": 0,
+              "criticalCount": 0
+            },
+            "recentFailures": 0,
+            "recentFailedDeployments": [],
+            "hasIssues": false,
+            "isCronJob": false,
+            "hasVolume": true
+          },
+          {
+            "serviceId": "7488e1b5-7dc9-4ded-ab45-457fa2aed3be",
+            "serviceName": "migrate",
+            "state": "offline",
+            "statusText": "Offline",
+            "activeDeployments": [],
+            "replicaStatus": null,
+            "cronJob": null,
+            "issues": {
+              "warningCount": 0,
+              "criticalCount": 0
+            },
+            "recentFailures": 0,
+            "recentFailedDeployments": [],
+            "hasIssues": false,
+            "isCronJob": false,
+            "hasVolume": false
+          }
+        ],
+        "pendingWork": [],
+        "summary": {
+          "totalServices": 10,
+          "servicesWithIssues": 0,
+          "totalFailures": 0
+        }
+      }
+    },
+    "stagingInventory": {
+      "recordedAt": "2026-12-10T17:22:56.061Z",
+      "data": {
+        "project": {
+          "id": "df652344-efe8-4915-9156-411711e5d817",
+          "name": "hsm-staging",
+          "workspaceName": "My Projects"
+        },
+        "environment": {
+          "id": "621b44d1-dc9b-4946-8b5f-43096f41b74d",
+          "name": "staging",
+          "isEphemeral": false
+        },
+        "staged": null,
+        "region": null,
+        "services": [
+          {
+            "id": "17f27114-1cda-4b78-acc6-beac2e4c4582",
+            "name": "clamav",
+            "state": "live",
+            "source": {
+              "image": "clamav/clamav:stable",
+              "repo": null,
+              "branch": null
+            },
+            "regions": ["asia-southeast1-eqsg3a"],
+            "numReplicas": 1,
+            "cronSchedule": null,
+            "volumeMounts": [
+              {
+                "volumeId": "e71acff6-bc8a-441d-8a85-107aff5958da",
+                "volumeName": "hsm-staging-clamav-db",
+                "mountPath": "/var/lib/clamav"
+              }
+            ],
+            "latestDeployment": null,
+            "stagedChangeCount": 0
+          },
+          {
+            "id": "7488e1b5-7dc9-4ded-ab45-457fa2aed3be",
+            "name": "migrate",
+            "state": "live",
+            "source": {
+              "image": null,
+              "repo": "baraabd/homeservicemarketplace",
+              "branch": "develop"
+            },
+            "regions": ["asia-southeast1-eqsg3a"],
+            "numReplicas": 1,
+            "cronSchedule": null,
+            "volumeMounts": [],
+            "latestDeployment": null,
+            "stagedChangeCount": 0
+          },
+          {
+            "id": "6dfda9f7-7499-4b07-93f8-ab6f0b8cdd14",
+            "name": "Redis",
+            "state": "live",
+            "source": {
+              "image": "redis:8.2",
+              "repo": null,
+              "branch": null
+            },
+            "regions": ["asia-southeast1-eqsg3a"],
+            "numReplicas": 1,
+            "cronSchedule": null,
+            "volumeMounts": [
+              {
+                "volumeId": "d8328020-7923-42fb-8d1e-297d3c182536",
+                "volumeName": "redis-volume",
+                "mountPath": "/data"
+              }
+            ],
+            "latestDeployment": null,
+            "stagedChangeCount": 0
+          },
+          {
+            "id": "5db27914-da3a-4e65-9b79-2162069bf6db",
+            "name": "test-mail",
+            "state": "live",
+            "source": {
+              "image": "axllent/mailpit",
+              "repo": null,
+              "branch": null
+            },
+            "regions": ["asia-southeast1-eqsg3a"],
+            "numReplicas": 1,
+            "cronSchedule": null,
+            "volumeMounts": [],
+            "latestDeployment": null,
+            "stagedChangeCount": 0
+          },
+          {
+            "id": "00a23e08-db24-4d4d-9fd2-4565d8d32fbc",
+            "name": "storage-bootstrap",
+            "state": "live",
+            "source": {
+              "image": "alpine:3.23",
+              "repo": null,
+              "branch": null
+            },
+            "regions": ["asia-southeast1-eqsg3a"],
+            "numReplicas": 1,
+            "cronSchedule": null,
+            "volumeMounts": [],
+            "latestDeployment": {
+              "id": "87a55f59-220f-416a-8481-dcf92e7f0450",
+              "status": "FAILED",
+              "createdAt": "2026-11-09T20:40:48.046Z",
+              "url": null
+            },
+            "stagedChangeCount": 0
+          },
+          {
+            "id": "f18eb198-5d89-4fd2-830d-499dd6f1bd7c",
+            "name": "staging-edge",
+            "state": "live",
+            "source": {
+              "image": "nginx:stable-alpine",
+              "repo": null,
+              "branch": null
+            },
+            "regions": ["asia-southeast1-eqsg3a"],
+            "numReplicas": 1,
+            "cronSchedule": null,
+            "volumeMounts": [],
+            "latestDeployment": null,
+            "stagedChangeCount": 0
+          },
+          {
+            "id": "134cd0ae-9a69-476b-a41a-2c809929989c",
+            "name": "object-store",
+            "state": "live",
+            "source": {
+              "image": null,
+              "repo": "railwayapp-templates/minio",
+              "branch": "main"
+            },
+            "regions": ["asia-southeast1-eqsg3a"],
+            "numReplicas": 1,
+            "cronSchedule": null,
+            "volumeMounts": [
+              {
+                "volumeId": "63475326-bad5-4f9f-b413-bf5d38fb8555",
+                "volumeName": "hsm-staging-object-data",
+                "mountPath": "/data"
+              }
+            ],
+            "latestDeployment": null,
+            "stagedChangeCount": 0
+          },
+          {
+            "id": "9551b8a9-32b6-440c-8700-e9c6f2731f73",
+            "name": "api",
+            "state": "live",
+            "source": {
+              "image": null,
+              "repo": "baraabd/homeservicemarketplace",
+              "branch": "develop"
+            },
+            "regions": ["asia-southeast1-eqsg3a"],
+            "numReplicas": 1,
+            "cronSchedule": null,
+            "volumeMounts": [],
+            "latestDeployment": {
+              "id": "a714e62d-c3be-4b62-89b0-f35d02accb45",
+              "status": "FAILED",
+              "createdAt": "2026-11-12T10:04:45.566Z",
+              "url": null
+            },
+            "stagedChangeCount": 0
+          },
+          {
+            "id": "7c573d29-b35b-401f-bc1e-3641690708ad",
+            "name": "Postgres",
+            "state": "live",
+            "source": {
+              "image": "ghcr.io/railwayapp-templates/postgres-ssl:18",
+              "repo": null,
+              "branch": null
+            },
+            "regions": ["asia-southeast1-eqsg3a"],
+            "numReplicas": 1,
+            "cronSchedule": null,
+            "volumeMounts": [
+              {
+                "volumeId": "6a981a44-f9e8-4179-8ac0-24f05a2c71b4",
+                "volumeName": "postgres-volume",
+                "mountPath": "/var/lib/postgresql/data"
+              }
+            ],
+            "latestDeployment": null,
+            "stagedChangeCount": 0
+          },
+          {
+            "id": "453ca69d-635b-4416-99d2-4fb7e0d1957a",
+            "name": "db-bootstrap",
+            "state": "live",
+            "source": {
+              "image": "postgres:18-alpine",
+              "repo": null,
+              "branch": null
+            },
+            "regions": ["asia-southeast1-eqsg3a"],
+            "numReplicas": 1,
+            "cronSchedule": null,
+            "volumeMounts": [],
+            "latestDeployment": null,
+            "stagedChangeCount": 0
+          }
+        ],
+        "volumes": [
+          {
+            "id": "d8328020-7923-42fb-8d1e-297d3c182536",
+            "name": "redis-volume",
+            "state": "live",
+            "region": "asia-southeast1-eqsg3a",
+            "sizeMB": 5000,
+            "mountedOn": {
+              "serviceId": "6dfda9f7-7499-4b07-93f8-ab6f0b8cdd14",
+              "serviceName": "Redis",
+              "mountPath": "/data"
+            },
+            "stagedChangeCount": 0
+          },
+          {
+            "id": "6a981a44-f9e8-4179-8ac0-24f05a2c71b4",
+            "name": "postgres-volume",
+            "state": "live",
+            "region": "asia-southeast1-eqsg3a",
+            "sizeMB": 5000,
+            "mountedOn": {
+              "serviceId": "7c573d29-b35b-401f-bc1e-3641690708ad",
+              "serviceName": "Postgres",
+              "mountPath": "/var/lib/postgresql/data"
+            },
+            "stagedChangeCount": 0
+          },
+          {
+            "id": "e71acff6-bc8a-441d-8a85-107aff5958da",
+            "name": "hsm-staging-clamav-db",
+            "state": "live",
+            "region": "asia-southeast1-eqsg3a",
+            "sizeMB": 2048,
+            "mountedOn": {
+              "serviceId": "17f27114-1cda-4b78-acc6-beac2e4c4582",
+              "serviceName": "clamav",
+              "mountPath": "/var/lib/clamav"
+            },
+            "stagedChangeCount": 0
+          },
+          {
+            "id": "63475326-bad5-4f9f-b413-bf5d38fb8555",
+            "name": "hsm-staging-object-data",
+            "state": "live",
+            "region": "asia-southeast1-eqsg3a",
+            "sizeMB": 1024,
+            "mountedOn": {
+              "serviceId": "134cd0ae-9a69-476b-a41a-2c809929989c",
+              "serviceName": "object-store",
+              "mountPath": "/data"
+            },
+            "stagedChangeCount": 0
+          }
+        ],
+        "buckets": [],
+        "sharedVariableNames": ["HSM_CA_CERT"]
+      }
+    },
+    "productionStatus": {
+      "recordedAt": "2026-12-10T17:22:55.974Z",
+      "data": {
+        "environment": {
+          "id": "10e1f17c-b6ae-4e68-94c8-eb44a9a80d86",
+          "name": "production"
+        },
+        "services": [
+          {
+            "serviceId": "d528e3d7-8452-43ae-a7f9-ccdf55090d46",
+            "serviceName": "test-mail",
+            "state": "offline",
+            "statusText": "Offline",
+            "activeDeployments": [],
+            "replicaStatus": null,
+            "cronJob": null,
+            "issues": {
+              "warningCount": 0,
+              "criticalCount": 0
+            },
+            "recentFailures": 0,
+            "recentFailedDeployments": [],
+            "hasIssues": false,
+            "isCronJob": false,
+            "hasVolume": false
+          },
+          {
+            "serviceId": "2ff41516-a626-4bea-88fe-9b0d3324052f",
+            "serviceName": "clamav",
+            "state": "offline",
+            "statusText": "Offline",
+            "activeDeployments": [],
+            "replicaStatus": null,
+            "cronJob": null,
+            "issues": {
+              "warningCount": 0,
+              "criticalCount": 0
+            },
+            "recentFailures": 0,
+            "recentFailedDeployments": [],
+            "hasIssues": false,
+            "isCronJob": false,
+            "hasVolume": true
+          },
+          {
+            "serviceId": "315117a6-ec2f-4eac-a58a-9999dbed411a",
+            "serviceName": "Postgres",
+            "state": "offline",
+            "statusText": "Offline",
+            "activeDeployments": [],
+            "replicaStatus": null,
+            "cronJob": null,
+            "issues": {
+              "warningCount": 0,
+              "criticalCount": 0
+            },
+            "recentFailures": 0,
+            "recentFailedDeployments": [],
+            "hasIssues": false,
+            "isCronJob": false,
+            "hasVolume": true
+          },
+          {
+            "serviceId": "0d78dae2-5235-49c6-8fdd-f0ea62e30341",
+            "serviceName": "object-store",
+            "state": "offline",
+            "statusText": "Offline",
+            "activeDeployments": [],
+            "replicaStatus": null,
+            "cronJob": null,
+            "issues": {
+              "warningCount": 0,
+              "criticalCount": 0
+            },
+            "recentFailures": 0,
+            "recentFailedDeployments": [],
+            "hasIssues": false,
+            "isCronJob": false,
+            "hasVolume": true
+          },
+          {
+            "serviceId": "4d999de4-b5eb-4381-9082-45a9aa46e94d",
+            "serviceName": "db-bootstrap",
+            "state": "offline",
+            "statusText": "Offline",
+            "activeDeployments": [],
+            "replicaStatus": null,
+            "cronJob": null,
+            "issues": {
+              "warningCount": 0,
+              "criticalCount": 0
+            },
+            "recentFailures": 0,
+            "recentFailedDeployments": [],
+            "hasIssues": false,
+            "isCronJob": false,
+            "hasVolume": false
+          },
+          {
+            "serviceId": "41753803-99ba-42d9-815f-97bbb4543ab6",
+            "serviceName": "production-edge",
+            "state": "offline",
+            "statusText": "Offline",
+            "activeDeployments": [],
+            "replicaStatus": null,
+            "cronJob": null,
+            "issues": {
+              "warningCount": 0,
+              "criticalCount": 0
+            },
+            "recentFailures": 0,
+            "recentFailedDeployments": [],
+            "hasIssues": false,
+            "isCronJob": false,
+            "hasVolume": false
+          },
+          {
+            "serviceId": "746489f3-2007-4e5c-a779-368ee59dfaff",
+            "serviceName": "storage-bootstrap",
+            "state": "offline",
+            "statusText": "Offline",
+            "activeDeployments": [],
+            "replicaStatus": null,
+            "cronJob": null,
+            "issues": {
+              "warningCount": 0,
+              "criticalCount": 0
+            },
+            "recentFailures": 0,
+            "recentFailedDeployments": [],
+            "hasIssues": false,
+            "isCronJob": false,
+            "hasVolume": false
+          },
+          {
+            "serviceId": "9acd2fd9-3d54-4feb-a850-a4be54d702bd",
+            "serviceName": "Redis",
+            "state": "offline",
+            "statusText": "Offline",
+            "activeDeployments": [],
+            "replicaStatus": null,
+            "cronJob": null,
+            "issues": {
+              "warningCount": 0,
+              "criticalCount": 0
+            },
+            "recentFailures": 0,
+            "recentFailedDeployments": [],
+            "hasIssues": false,
+            "isCronJob": false,
+            "hasVolume": true
+          },
+          {
+            "serviceId": "08fd99fd-2c44-434f-935c-f9778324847c",
+            "serviceName": "migrate",
+            "state": "offline",
+            "statusText": "Offline",
+            "activeDeployments": [],
+            "replicaStatus": null,
+            "cronJob": null,
+            "issues": {
+              "warningCount": 0,
+              "criticalCount": 0
+            },
+            "recentFailures": 0,
+            "recentFailedDeployments": [],
+            "hasIssues": false,
+            "isCronJob": false,
+            "hasVolume": false
+          },
+          {
+            "serviceId": "84511c91-93f4-4976-a7b8-a67cfb124d8c",
+            "serviceName": "api",
+            "state": "offline",
+            "statusText": "Offline",
+            "activeDeployments": [],
+            "replicaStatus": null,
+            "cronJob": null,
+            "issues": {
+              "warningCount": 0,
+              "criticalCount": 0
+            },
+            "recentFailures": 0,
+            "recentFailedDeployments": [],
+            "hasIssues": false,
+            "isCronJob": false,
+            "hasVolume": false
+          }
+        ],
+        "pendingWork": [
+          {
+            "id": "patch:d58872c9-51ad-42d3-973d-da7402b1296a",
+            "kind": "EnvironmentPatch",
+            "status": "staged",
+            "changes": [
+              {
+                "kind": "resource.update",
+                "address": "service.84511c91-93f4-4976-a7b8-a67cfb124d8c",
+                "serviceId": "84511c91-93f4-4976-a7b8-a67cfb124d8c"
+              },
+              {
+                "kind": "variable.set",
+                "address": "service.84511c91-93f4-4976-a7b8-a67cfb124d8c",
+                "serviceId": "84511c91-93f4-4976-a7b8-a67cfb124d8c",
+                "variable": "SOURCE_SHA"
+              },
+              {
+                "kind": "variable.set",
+                "address": "service.84511c91-93f4-4976-a7b8-a67cfb124d8c",
+                "serviceId": "84511c91-93f4-4976-a7b8-a67cfb124d8c",
+                "variable": "HSM_SOURCE_SHA"
+              }
+            ],
+            "startedAt": "2026-11-30T16:35:45.741Z",
+            "workflowId": "commitChanges/10e1f17c-b6ae-4e68-94c8-eb44a9a80d86/d58872c9-51ad-42d3-973d-da7402b1296a"
+          }
+        ],
+        "summary": {
+          "totalServices": 10,
+          "servicesWithIssues": 0,
+          "totalFailures": 0
+        }
+      }
+    },
+    "productionInventory": {
+      "recordedAt": "2026-12-10T17:22:56.083Z",
+      "data": {
+        "project": {
+          "id": "f427bb19-ffcf-40db-9cb8-ec29113f9061",
+          "name": "hsm-production",
+          "workspaceName": "My Projects"
+        },
+        "environment": {
+          "id": "10e1f17c-b6ae-4e68-94c8-eb44a9a80d86",
+          "name": "production",
+          "isEphemeral": false
+        },
+        "staged": {
+          "patchId": "d58872c9-51ad-42d3-973d-da7402b1296a",
+          "status": "STAGED",
+          "changeCount": 3,
+          "message": null,
+          "createdAt": "2026-11-30T16:35:45.741Z",
+          "updatedAt": "2026-11-30T16:35:46.755Z"
+        },
+        "region": null,
+        "services": [
+          {
+            "id": "d528e3d7-8452-43ae-a7f9-ccdf55090d46",
+            "name": "test-mail",
+            "state": "live",
+            "source": {
+              "image": "axllent/mailpit",
+              "repo": null,
+              "branch": null
+            },
+            "regions": ["asia-southeast1-eqsg3a"],
+            "numReplicas": 1,
+            "cronSchedule": null,
+            "volumeMounts": [],
+            "latestDeployment": null,
+            "stagedChangeCount": 0
+          },
+          {
+            "id": "2ff41516-a626-4bea-88fe-9b0d3324052f",
+            "name": "clamav",
+            "state": "live",
+            "source": {
+              "image": "clamav/clamav:stable",
+              "repo": null,
+              "branch": null
+            },
+            "regions": ["asia-southeast1-eqsg3a"],
+            "numReplicas": 1,
+            "cronSchedule": null,
+            "volumeMounts": [
+              {
+                "volumeId": "7566b5bd-048c-4bf5-8cb0-3f07066d635d",
+                "volumeName": "hsm-production-clamav-db",
+                "mountPath": "/var/lib/clamav"
+              }
+            ],
+            "latestDeployment": null,
+            "stagedChangeCount": 0
+          },
+          {
+            "id": "0d78dae2-5235-49c6-8fdd-f0ea62e30341",
+            "name": "object-store",
+            "state": "live",
+            "source": {
+              "image": null,
+              "repo": "railwayapp-templates/minio",
+              "branch": "main"
+            },
+            "regions": ["asia-southeast1-eqsg3a"],
+            "numReplicas": 1,
+            "cronSchedule": null,
+            "volumeMounts": [
+              {
+                "volumeId": "dfec53e5-a45d-4de0-a380-898297caa61b",
+                "volumeName": "hsm-production-objects",
+                "mountPath": "/data"
+              }
+            ],
+            "latestDeployment": null,
+            "stagedChangeCount": 0
+          },
+          {
+            "id": "41753803-99ba-42d9-815f-97bbb4543ab6",
+            "name": "production-edge",
+            "state": "live",
+            "source": {
+              "image": "nginx:stable-alpine",
+              "repo": null,
+              "branch": null
+            },
+            "regions": ["asia-southeast1-eqsg3a"],
+            "numReplicas": 1,
+            "cronSchedule": null,
+            "volumeMounts": [],
+            "latestDeployment": null,
+            "stagedChangeCount": 0
+          },
+          {
+            "id": "315117a6-ec2f-4eac-a58a-9999dbed411a",
+            "name": "Postgres",
+            "state": "live",
+            "source": {
+              "image": "ghcr.io/railwayapp-templates/postgres-ssl:18",
+              "repo": null,
+              "branch": null
+            },
+            "regions": ["asia-southeast1-eqsg3a"],
+            "numReplicas": 1,
+            "cronSchedule": null,
+            "volumeMounts": [
+              {
+                "volumeId": "ada79f0c-fdce-4d79-aed7-8a7fe193d850",
+                "volumeName": "hsm-production-postgres",
+                "mountPath": "/var/lib/postgresql/data"
+              }
+            ],
+            "latestDeployment": null,
+            "stagedChangeCount": 0
+          },
+          {
+            "id": "9acd2fd9-3d54-4feb-a850-a4be54d702bd",
+            "name": "Redis",
+            "state": "live",
+            "source": {
+              "image": "redis:8.2",
+              "repo": null,
+              "branch": null
+            },
+            "regions": ["asia-southeast1-eqsg3a"],
+            "numReplicas": 1,
+            "cronSchedule": null,
+            "volumeMounts": [
+              {
+                "volumeId": "078f1ca1-dd61-4af5-aa57-3c6106425540",
+                "volumeName": "hsm-production-redis",
+                "mountPath": "/data"
+              }
+            ],
+            "latestDeployment": null,
+            "stagedChangeCount": 0
+          },
+          {
+            "id": "4d999de4-b5eb-4381-9082-45a9aa46e94d",
+            "name": "db-bootstrap",
+            "state": "live",
+            "source": {
+              "image": "postgres:18-alpine",
+              "repo": null,
+              "branch": null
+            },
+            "regions": ["asia-southeast1-eqsg3a"],
+            "numReplicas": 1,
+            "cronSchedule": null,
+            "volumeMounts": [],
+            "latestDeployment": null,
+            "stagedChangeCount": 0
+          },
+          {
+            "id": "84511c91-93f4-4976-a7b8-a67cfb124d8c",
+            "name": "api",
+            "state": "live-with-staged-changes",
+            "source": {
+              "image": null,
+              "repo": "baraabd/homeservicemarketplace",
+              "branch": "main"
+            },
+            "regions": ["asia-southeast1-eqsg3a"],
+            "numReplicas": 1,
+            "cronSchedule": null,
+            "volumeMounts": [],
+            "latestDeployment": {
+              "id": "4b755352-eff5-4476-beab-7ffe2991935f",
+              "status": "FAILED",
+              "createdAt": "2026-11-29T17:35:21.326Z",
+              "url": null
+            },
+            "stagedChangeCount": 3
+          },
+          {
+            "id": "08fd99fd-2c44-434f-935c-f9778324847c",
+            "name": "migrate",
+            "state": "live",
+            "source": {
+              "image": null,
+              "repo": "baraabd/homeservicemarketplace",
+              "branch": "main"
+            },
+            "regions": ["asia-southeast1-eqsg3a"],
+            "numReplicas": 1,
+            "cronSchedule": null,
+            "volumeMounts": [],
+            "latestDeployment": null,
+            "stagedChangeCount": 0
+          },
+          {
+            "id": "746489f3-2007-4e5c-a779-368ee59dfaff",
+            "name": "storage-bootstrap",
+            "state": "live",
+            "source": {
+              "image": "alpine:3.23",
+              "repo": null,
+              "branch": null
+            },
+            "regions": ["asia-southeast1-eqsg3a"],
+            "numReplicas": 1,
+            "cronSchedule": null,
+            "volumeMounts": [],
+            "latestDeployment": null,
+            "stagedChangeCount": 0
+          }
+        ],
+        "volumes": [
+          {
+            "id": "078f1ca1-dd61-4af5-aa57-3c6106425540",
+            "name": "hsm-production-redis",
+            "state": "live",
+            "region": "asia-southeast1-eqsg3a",
+            "sizeMB": 5000,
+            "mountedOn": {
+              "serviceId": "9acd2fd9-3d54-4feb-a850-a4be54d702bd",
+              "serviceName": "Redis",
+              "mountPath": "/data"
+            },
+            "stagedChangeCount": 0
+          },
+          {
+            "id": "7566b5bd-048c-4bf5-8cb0-3f07066d635d",
+            "name": "hsm-production-clamav-db",
+            "state": "live",
+            "region": "asia-southeast1-eqsg3a",
+            "sizeMB": 2048,
+            "mountedOn": {
+              "serviceId": "2ff41516-a626-4bea-88fe-9b0d3324052f",
+              "serviceName": "clamav",
+              "mountPath": "/var/lib/clamav"
+            },
+            "stagedChangeCount": 0
+          },
+          {
+            "id": "ada79f0c-fdce-4d79-aed7-8a7fe193d850",
+            "name": "hsm-production-postgres",
+            "state": "live",
+            "region": "asia-southeast1-eqsg3a",
+            "sizeMB": 5000,
+            "mountedOn": {
+              "serviceId": "315117a6-ec2f-4eac-a58a-9999dbed411a",
+              "serviceName": "Postgres",
+              "mountPath": "/var/lib/postgresql/data"
+            },
+            "stagedChangeCount": 0
+          },
+          {
+            "id": "dfec53e5-a45d-4de0-a380-898297caa61b",
+            "name": "hsm-production-objects",
+            "state": "live",
+            "region": "asia-southeast1-eqsg3a",
+            "sizeMB": 2048,
+            "mountedOn": {
+              "serviceId": "0d78dae2-5235-49c6-8fdd-f0ea62e30341",
+              "serviceName": "object-store",
+              "mountPath": "/data"
+            },
+            "stagedChangeCount": 0
+          }
+        ],
+        "buckets": [],
+        "sharedVariableNames": []
+      }
+    },
+    "productionPatch": {
+      "recordedAt": "2026-12-10T17:22:56.016Z",
+      "data": {
+        "project": {
+          "id": "f427bb19-ffcf-40db-9cb8-ec29113f9061",
+          "name": "hsm-production"
+        },
+        "environment": {
+          "id": "10e1f17c-b6ae-4e68-94c8-eb44a9a80d86",
+          "name": "production"
+        },
+        "staged": {
+          "patchId": "d58872c9-51ad-42d3-973d-da7402b1296a",
+          "status": "STAGED",
+          "changeCount": 3,
+          "message": null,
+          "createdAt": "2026-11-30T16:35:45.741Z",
+          "updatedAt": "2026-11-30T16:35:46.755Z"
+        },
+        "destructive": false,
+        "resources": [
+          {
+            "kind": "service",
+            "id": "84511c91-93f4-4976-a7b8-a67cfb124d8c",
+            "name": "api",
+            "action": "update",
+            "changes": [
+              {
+                "path": "services.84511c91-93f4-4976-a7b8-a67cfb124d8c.source.commitSha",
+                "displayName": "Commit Sha",
+                "type": "updated",
+                "from": "3a73ff52b7d19a67c6c30279ea31038c186abb27",
+                "to": "3a73ff52b7d19a67c6c30279ea31038c186abb27",
+                "destructive": false
+              },
+              {
+                "path": "services.84511c91-93f4-4976-a7b8-a67cfb124d8c.variables.HSM_SOURCE_SHA.encryptedValue",
+                "displayName": "HSM_SOURCE_SHA",
+                "type": "added",
+                "from": "",
+                "to": "<redacted>",
+                "destructive": false
+              },
+              {
+                "path": "services.84511c91-93f4-4976-a7b8-a67cfb124d8c.variables.SOURCE_SHA.encryptedValue",
+                "displayName": "SOURCE_SHA",
+                "type": "added",
+                "from": "",
+                "to": "<redacted>",
+                "destructive": false
+              }
+            ]
+          }
+        ],
+        "sharedVariables": [],
+        "privateNetworkDisabled": null,
+        "managedDatabaseEdits": []
+      }
+    },
+    "postgresHistory": {
+      "recordedAt": "2026-12-10T17:22:55.993Z",
+      "data": {
+        "deployments": [
+          {
+            "id": "12f196e6-c8eb-434e-a454-8fae1a61cf98",
+            "status": "REMOVED",
+            "createdAt": "2026-12-10T13:58:23.648Z",
+            "updatedAt": "2026-12-10T15:16:31.058Z",
+            "serviceId": "7c573d29-b35b-401f-bc1e-3641690708ad",
+            "environmentId": "621b44d1-dc9b-4946-8b5f-43096f41b74d",
+            "url": null,
+            "snapshotId": "9ad9de6f-6327-4c8e-96ac-4baebb0c00f1",
+            "canRollback": true,
+            "canRedeploy": true,
+            "regions": ["asia-southeast1-eqsg3a"],
+            "meta": {
+              "reason": "redeploy",
+              "image": "ghcr.io/railwayapp-templates/postgres-ssl:18"
+            },
+            "failure": null
+          },
+          {
+            "id": "ebfe7319-8cb1-4b54-8ae0-c2a05e39b400",
+            "status": "REMOVED",
+            "createdAt": "2026-11-12T10:06:02.003Z",
+            "updatedAt": "2026-12-09T07:04:48.133Z",
+            "serviceId": "7c573d29-b35b-401f-bc1e-3641690708ad",
+            "environmentId": "621b44d1-dc9b-4946-8b5f-43096f41b74d",
+            "url": null,
+            "snapshotId": "23283545-c731-49fc-bca9-88f68609b143",
+            "canRollback": true,
+            "canRedeploy": true,
+            "regions": ["asia-southeast1-eqsg3a"],
+            "meta": {
+              "reason": "redeploy",
+              "image": "ghcr.io/railwayapp-templates/postgres-ssl:18"
+            },
+            "failure": null
+          },
+          {
+            "id": "ab24c0d4-ac7f-4d2f-8657-5576737701d5",
+            "status": "REMOVED",
+            "createdAt": "2026-11-11T20:25:34.345Z",
+            "updatedAt": "2026-11-12T10:06:16.532Z",
+            "serviceId": "7c573d29-b35b-401f-bc1e-3641690708ad",
+            "environmentId": "621b44d1-dc9b-4946-8b5f-43096f41b74d",
+            "url": null,
+            "snapshotId": "0e81c34a-99f2-4b00-a3fd-5cd19b219462",
+            "canRollback": true,
+            "canRedeploy": true,
+            "regions": ["asia-southeast1-eqsg3a"],
+            "meta": {
+              "reason": "redeploy",
+              "image": "ghcr.io/railwayapp-templates/postgres-ssl:18"
+            },
+            "failure": null
+          }
+        ]
+      }
+    },
+    "redisHistory": {
+      "recordedAt": "2026-12-10T17:22:56.252Z",
+      "data": {
+        "deployments": [
+          {
+            "id": "52271166-8356-4c78-9e97-4a9db3ce1e73",
+            "status": "REMOVED",
+            "createdAt": "2026-12-10T13:59:25.761Z",
+            "updatedAt": "2026-12-10T15:15:31.875Z",
+            "serviceId": "6dfda9f7-7499-4b07-93f8-ab6f0b8cdd14",
+            "environmentId": "621b44d1-dc9b-4946-8b5f-43096f41b74d",
+            "url": null,
+            "snapshotId": "23577a1b-a23d-4366-a16c-c384d1888b94",
+            "canRollback": true,
+            "canRedeploy": true,
+            "regions": ["asia-southeast1-eqsg3a"],
+            "meta": {
+              "reason": "redeploy",
+              "image": "redis:8.2"
+            },
+            "failure": null
+          },
+          {
+            "id": "8c52450e-7ce8-47e9-bec0-9954aa80546b",
+            "status": "REMOVED",
+            "createdAt": "2026-11-12T10:06:01.889Z",
+            "updatedAt": "2026-12-09T07:03:32.720Z",
+            "serviceId": "6dfda9f7-7499-4b07-93f8-ab6f0b8cdd14",
+            "environmentId": "621b44d1-dc9b-4946-8b5f-43096f41b74d",
+            "url": null,
+            "snapshotId": "27861609-d91f-4b11-ae0d-56cd3f4036c7",
+            "canRollback": true,
+            "canRedeploy": true,
+            "regions": ["asia-southeast1-eqsg3a"],
+            "meta": {
+              "reason": "redeploy",
+              "image": "redis:8.2"
+            },
+            "failure": null
+          },
+          {
+            "id": "48aeba9b-e3d9-48b4-aa1f-8136924343d2",
+            "status": "REMOVED",
+            "createdAt": "2026-11-11T20:25:49.448Z",
+            "updatedAt": "2026-11-12T10:06:13.363Z",
+            "serviceId": "6dfda9f7-7499-4b07-93f8-ab6f0b8cdd14",
+            "environmentId": "621b44d1-dc9b-4946-8b5f-43096f41b74d",
+            "url": null,
+            "snapshotId": "37f7f5dc-6510-4e78-b94c-02041d75c107",
+            "canRollback": true,
+            "canRedeploy": true,
+            "regions": ["asia-southeast1-eqsg3a"],
+            "meta": {
+              "reason": "redeploy",
+              "image": "redis:8.2"
+            },
+            "failure": null
+          }
+        ]
+      }
+    },
+    "minioHistory": {
+      "recordedAt": "2026-12-10T17:22:56.095Z",
+      "data": {
+        "deployments": [
+          {
+            "id": "7b92f6bb-5f9a-44b3-8b32-53873fa6b58a",
+            "status": "REMOVED",
+            "createdAt": "2026-12-10T14:00:24.728Z",
+            "updatedAt": "2026-12-10T15:15:31.494Z",
+            "serviceId": "134cd0ae-9a69-476b-a41a-2c809929989c",
+            "environmentId": "621b44d1-dc9b-4946-8b5f-43096f41b74d",
+            "url": null,
+            "snapshotId": "584af333-07f8-4bb8-b604-762abe9a29b5",
+            "canRollback": true,
+            "canRedeploy": true,
+            "regions": ["asia-southeast1-eqsg3a"],
+            "meta": {
+              "reason": "redeploy",
+              "commitMessage": "deploy MinIO by installing it from source",
+              "commitHash": "4a260461496f2ecd60944a51e6df6dabc073720f",
+              "branch": "main"
+            },
+            "failure": null
+          },
+          {
+            "id": "3290b2ec-0777-4380-9b73-60a1988a123f",
+            "status": "REMOVED",
+            "createdAt": "2026-11-12T10:06:01.299Z",
+            "updatedAt": "2026-12-09T07:03:26.892Z",
+            "serviceId": "134cd0ae-9a69-476b-a41a-2c809929989c",
+            "environmentId": "621b44d1-dc9b-4946-8b5f-43096f41b74d",
+            "url": null,
+            "snapshotId": "41829c54-fca8-4b4d-b67c-e360faec400a",
+            "canRollback": true,
+            "canRedeploy": true,
+            "regions": ["asia-southeast1-eqsg3a"],
+            "meta": {
+              "reason": "redeploy",
+              "commitMessage": "deploy MinIO by installing it from source",
+              "commitHash": "4a260461496f2ecd60944a51e6df6dabc073720f",
+              "branch": "main"
+            },
+            "failure": null
+          },
+          {
+            "id": "a0350a07-9334-4780-9eba-0e128dc4af08",
+            "status": "REMOVED",
+            "createdAt": "2026-11-11T20:25:59.928Z",
+            "updatedAt": "2026-11-12T10:06:34.245Z",
+            "serviceId": "134cd0ae-9a69-476b-a41a-2c809929989c",
+            "environmentId": "621b44d1-dc9b-4946-8b5f-43096f41b74d",
+            "url": null,
+            "snapshotId": "35994230-2730-4979-9a3c-966b6f7c4a00",
+            "canRollback": false,
+            "canRedeploy": true,
+            "regions": ["asia-southeast1-eqsg3a"],
+            "meta": {
+              "reason": "redeploy",
+              "commitMessage": "deploy MinIO by installing it from source",
+              "commitHash": "4a260461496f2ecd60944a51e6df6dabc073720f",
+              "branch": "main"
+            },
+            "failure": null
+          }
+        ]
+      }
+    },
+    "postgresLogs": {
+      "recordedAt": "2026-12-10T17:23:25.017Z",
+      "data": {
+        "scope": "deployment",
+        "deploymentId": "12f196e6-c8eb-434e-a454-8fae1a61cf98",
+        "serviceId": "7c573d29-b35b-401f-bc1e-3641690708ad",
+        "environmentId": "621b44d1-dc9b-4946-8b5f-43096f41b74d",
+        "status": "REMOVED",
+        "deploy": [
+          {
+            "timestamp": "2026-12-10T15:15:30.992468793Z",
+            "severity": "info",
+            "message": "sending signal SIGTERM to container"
+          },
+          {
+            "timestamp": "2026-12-10T15:15:34.284886266Z",
+            "severity": "error",
+            "message": "2026-12-10 15:15:30.147 UTC [2] LOG:  received smart shutdown request"
+          },
+          {
+            "timestamp": "2026-12-10T15:15:34.284889725Z",
+            "severity": "error",
+            "message": "2026-12-10 15:15:30.154 UTC [2] LOG:  background worker \"logical replication launcher\" (PID 36) exited with exit code 1"
+          },
+          {
+            "timestamp": "2026-12-10T15:15:34.284893082Z",
+            "severity": "error",
+            "message": "2026-12-10 15:15:30.154 UTC [31] LOG:  shutting down"
+          },
+          {
+            "timestamp": "2026-12-10T15:15:34.284896602Z",
+            "severity": "error",
+            "message": "2026-12-10 15:15:30.159 UTC [31] LOG:  checkpoint starting: shutdown immediate"
+          },
+          {
+            "timestamp": "2026-12-10T15:15:34.284899871Z",
+            "severity": "error",
+            "message": "2026-12-10 15:15:30.167 UTC [31] LOG:  checkpoint complete: wrote 0 buffers (0.0%), wrote 0 SLRU buffers; 0 WAL file(s) added, 0 removed, 0 recycled; write=0.001 s, sync=0.001 s, total=0.013 s; sync files=0, longest=0.000 s, average=0.000 s; distance=0 kB, estimate=295 kB; lsn=0/28A1298, redo lsn=0/28A1298"
+          },
+          {
+            "timestamp": "2026-12-10T15:15:34.284902794Z",
+            "severity": "error",
+            "message": "2026-12-10 15:15:30.187 UTC [2] LOG:  database system is shut down"
+          }
+        ]
+      }
+    },
+    "redisLogs": {
+      "recordedAt": "2026-12-10T17:23:25.016Z",
+      "data": {
+        "scope": "deployment",
+        "deploymentId": "52271166-8356-4c78-9e97-4a9db3ce1e73",
+        "serviceId": "6dfda9f7-7499-4b07-93f8-ab6f0b8cdd14",
+        "environmentId": "621b44d1-dc9b-4946-8b5f-43096f41b74d",
+        "status": "REMOVED",
+        "deploy": [
+          {
+            "timestamp": "2026-12-10T15:15:31.786965718Z",
+            "severity": "info",
+            "message": "Stopping Container"
+          },
+          {
+            "timestamp": "2026-12-10T15:15:37.040102079Z",
+            "severity": "info",
+            "message": "1:signal-handler (1796915730) Received SIGTERM scheduling shutdown..."
+          },
+          {
+            "timestamp": "2026-12-10T15:15:37.040106349Z",
+            "severity": "info",
+            "message": "1:M 10 Dec 2026 15:15:30.426 * User requested shutdown..."
+          },
+          {
+            "timestamp": "2026-12-10T15:15:37.040110209Z",
+            "severity": "info",
+            "message": "1:M 10 Dec 2026 15:15:30.427 * Calling fsync() on the AOF file."
+          },
+          {
+            "timestamp": "2026-12-10T15:15:37.040113869Z",
+            "severity": "info",
+            "message": "1:M 10 Dec 2026 15:15:30.531 * Saving the final RDB snapshot before exiting."
+          },
+          {
+            "timestamp": "2026-12-10T15:15:37.040117819Z",
+            "severity": "info",
+            "message": "1:M 10 Dec 2026 15:15:30.602 * DB saved on disk"
+          },
+          {
+            "timestamp": "2026-12-10T15:15:37.040121419Z",
+            "severity": "info",
+            "message": "1:M 10 Dec 2026 15:15:30.648 # Redis is now ready to exit, bye bye..."
+          }
+        ]
+      }
+    },
+    "minioLogs": {
+      "recordedAt": "2026-12-10T17:23:24.925Z",
+      "data": {
+        "scope": "deployment",
+        "deploymentId": "7b92f6bb-5f9a-44b3-8b32-53873fa6b58a",
+        "serviceId": "134cd0ae-9a69-476b-a41a-2c809929989c",
+        "environmentId": "621b44d1-dc9b-4946-8b5f-43096f41b74d",
+        "status": "REMOVED",
+        "deploy": [
+          {
+            "timestamp": "2026-12-10T15:15:29.912045202Z",
+            "severity": "error",
+            "message": "INFO: Exiting on signal: TERMINATED"
+          },
+          {
+            "timestamp": "2026-12-10T15:15:31.330733759Z",
+            "severity": "info",
+            "message": "Stopping Container"
+          }
+        ]
+      }
+    },
+    "postgresBackups": {
+      "recordedAt": "2026-12-10T17:22:56.276Z",
+      "data": {
+        "serviceId": "7c573d29-b35b-401f-bc1e-3641690708ad",
+        "volumeInstanceId": "fcf83a0e-23e0-4450-aa1c-ee3ca64b9b51",
+        "backups": [],
+        "schedules": []
+      }
+    },
+    "minioBackups": {
+      "recordedAt": "2026-12-10T17:22:57.298Z",
+      "data": {
+        "serviceId": "134cd0ae-9a69-476b-a41a-2c809929989c",
+        "volumeInstanceId": "830c3c36-c449-47c2-9a49-ba2bb96925b3",
+        "backups": [],
+        "schedules": []
+      }
+    }
+  },
+  "comparison": {
+    "stagingVolumesMatchPriorRecordedIdentityMountCapacityState": true,
+    "productionVolumesMatchPriorRecordedIdentityMountCapacityState": true,
+    "stagingNoStagedWork": true,
+    "productionPatchMetadataMatchesPriorRecord": true,
+    "productionPatchChangesMatchPriorRecord": true
+  },
+  "sourceBindingReadback": {
+    "stagingApi": {
+      "recordedAt": "2026-12-10T17:24:08.957Z",
+      "service": {
+        "id": "9551b8a9-32b6-440c-8700-e9c6f2731f73",
+        "name": "api",
+        "state": "live"
+      },
+      "environment": {
+        "id": "621b44d1-dc9b-4946-8b5f-43096f41b74d",
+        "name": "staging"
+      },
+      "staged": null,
+      "source": {
+        "repo": "baraabd/homeservicemarketplace",
+        "branch": "develop",
+        "commitSha": "b95e6b9dff689bab5257183fccd3376a2de04245",
+        "rootDirectory": "/"
+      },
+      "build": {
+        "builder": "DOCKERFILE",
+        "dockerfilePath": "apps/api/Dockerfile"
+      },
+      "deploy": {
+        "healthcheckPath": "/health/ready",
+        "healthcheckTimeout": 180,
+        "restartPolicyMaxRetries": 3,
+        "useLegacyStacker": false,
+        "ipv6EgressEnabled": false,
+        "runtime": "V2",
+        "multiRegionConfig": {
+          "asia-southeast1-eqsg3a": {
+            "numReplicas": 1
+          }
+        }
+      },
+      "stagedChanges": [],
+      "latestDeployment": {
+        "id": "a714e62d-c3be-4b62-89b0-f35d02accb45",
+        "status": "FAILED",
+        "createdAt": "2026-11-12T10:04:45.566Z",
+        "url": null
+      }
+    },
+    "stagingMigrator": {
+      "recordedAt": "2026-12-10T17:24:36.274Z",
+      "service": {
+        "id": "7488e1b5-7dc9-4ded-ab45-457fa2aed3be",
+        "name": "migrate",
+        "state": "live"
+      },
+      "environment": {
+        "id": "621b44d1-dc9b-4946-8b5f-43096f41b74d",
+        "name": "staging"
+      },
+      "staged": null,
+      "source": {
+        "repo": "baraabd/homeservicemarketplace",
+        "branch": "develop",
+        "commitSha": "83c6ba5b195207751fb7033163858f06724a7014"
+      },
+      "stagedChanges": []
+    },
+    "interpretation": "Both HSM repository source bindings contain explicit commitSha pins. The Railway source-attachment contract says a commit pin follows that commit instead of the branch; this supports no automatic branch-source update on a develop merge. Independent automations were not inspected, so this is not a blanket claim about every possible trigger.",
+    "operationalCommandsOmitted": true,
+    "secretValuesOmitted": true
+  },
+  "timeline": [
+    {
+      "service": "MinIO",
+      "deploymentId": "7b92f6bb-5f9a-44b3-8b32-53873fa6b58a",
+      "runtimeShutdownObservedAt": "2026-12-10T15:15:29.912045202Z",
+      "runtimeEvidence": "Exiting on signal: TERMINATED",
+      "removedHistoryUpdatedAt": "2026-12-10T15:15:31.494Z"
+    },
+    {
+      "service": "Redis",
+      "deploymentId": "52271166-8356-4c78-9e97-4a9db3ce1e73",
+      "runtimeEmbeddedShutdownAt": "2026-12-10T15:15:30.426Z",
+      "runtimeFinalSaveAt": "2026-12-10T15:15:30.602Z",
+      "runtimeEvidence": "SIGTERM; AOF fsync; final RDB saved; ready to exit",
+      "removedHistoryUpdatedAt": "2026-12-10T15:15:31.875Z"
+    },
+    {
+      "service": "PostgreSQL",
+      "deploymentId": "12f196e6-c8eb-434e-a454-8fae1a61cf98",
+      "runtimeEmbeddedShutdownAt": "2026-12-10T15:15:30.147Z",
+      "runtimeShutdownCompletedAt": "2026-12-10T15:15:30.187Z",
+      "runtimeEvidence": "Smart shutdown request; completed shutdown checkpoint; database system is shut down",
+      "removedHistoryUpdatedAt": "2026-12-10T15:16:31.058Z"
+    }
+  ],
+  "interpretation": {
+    "coordinatedSignalDrivenStopSupported": true,
+    "crashOrDataCorruptionEstablished": false,
+    "removalActorKnown": false,
+    "removalReasonKnown": false,
+    "notes": [
+      "History updatedAt is the last update of the REMOVED record, not necessarily the exact engine stop instant.",
+      "History creator describes deployment creation, not removal. meta.reason=redeploy is the launch reason, not the stop reason.",
+      "Redis generic User requested shutdown wording is not an actor-identifying audit record.",
+      "PostgreSQL ordinary LOG lines use stream severity=error; this label alone does not establish a crash.",
+      "No stop mutation was performed by this continuation."
+    ]
+  },
+  "historicalRecoveryContext": {
+    "basis": "Prior captured tool results; not a new running-database query.",
+    "postgresRuntimeVersion": "18.7",
+    "postgresServerVersionNum": 180007,
+    "postgresRetainedInitializationSkipped": true,
+    "redisRuntimeVersion": "8.2.13",
+    "redisRetainedRdbAofLoaded": true,
+    "redisStatsReaderLimitation": "Socket closed unexpectedly; cause not established.",
+    "migrationTableStatistics": {
+      "table": "public._prisma_migrations",
+      "liveRows": 86,
+      "meaning": "Statistics estimate only; not exact COUNT, migration names, checksum or failed/pending status validation."
+    },
+    "minio": {
+      "requestedOriginalDeploymentId": "3290b2ec-0777-4380-9b73-60a1988a123f",
+      "newDeploymentId": "7b92f6bb-5f9a-44b3-8b32-53873fa6b58a",
+      "templateCommit": "4a260461496f2ecd60944a51e6df6dabc073720f",
+      "toolDescriptionClaim": "Reuses specified deployment's existing build",
+      "observedBuild": "golang:latest plus go install github.com/minio/minio@latest",
+      "resolvedModule": "v0.0.0-20260212201848-7aac2a2c5b7c",
+      "runtimeVersion": "DEVELOPMENT.GOGET (go1.27.5 linux/amd64)",
+      "volumeMountedAt": "2026-12-10T14:03:01.824656855Z",
+      "successAt": "2026-12-10T14:03:05.931Z",
+      "immutableRestorationAccepted": false
+    }
+  },
+  "immutableMinioAssessment": {
+    "approvedExistingArtifactFound": false,
+    "availableMechanism": "Stage an approved image or fixed-source build on only the existing staging service with staged:true and explicit environmentId. A live source attachment applies to every environment. A pinned repo commit still permits floating upstream inputs if its Dockerfile uses latest.",
+    "earlierRepositoryEvidence": [
+      {
+        "path": "apps/api/test/integration/r20-storage/fixture/Dockerfile.minio",
+        "scope": "Explicitly TEST SERVICE ONLY, not production recommendation",
+        "upstream": "RELEASE.2025-10-15T17-29-55Z",
+        "go": "go1.24.8"
+      },
+      {
+        "path": "docs/production-readiness/r20/ACCEPTANCE.md",
+        "image": "sha256:95bcf42b547f… (abbreviated historical fixture hash, not a deployable registry digest)"
+      },
+      {
+        "path": "scripts/ci/install-minio-fixture.sh",
+        "behavior": "Pins Go version, uses checksum-backed module resolution, verifies embedded module version."
+      }
+    ],
+    "requiredInputs": [
+      "Approved full immutable digest or independently verified fixed-source build with trusted provenance.",
+      "Recovery/compatibility evidence for the retained volume already mounted by the 2026 build; do not blindly substitute the older fixture.",
+      "Restorable backup before further application or migration actions."
+    ]
+  },
+  "backupAssessment": {
+    "freshNativeBackupsAndSchedulesEmpty": true,
+    "priorManualRequest": {
+      "outcome": "REFUSED",
+      "label": "PRD-01 pre-migration 2026-12-10",
+      "exactReason": "Manual backups and backup schedules are only available for Pro workspaces. Nothing was backed up or changed. This workspace is not on the Pro plan, and the answer is the same on every call until it is.",
+      "requestRepeatedDuringContinuation": false
+    },
+    "externalBackupConfiguredOrVerified": false,
+    "earlierRepositoryRecoveryEvidence": "infra/production/platform/README.md describes proposed base-backup/WAL recovery and isolated restoration; these are not evidence of configured backups. A logical dump alone does not meet the proposed PITR objective.",
+    "backupOrRestoreTestPerformed": false,
+    "newBackupMechanismFound": false,
+    "paidUpgradePerformed": false
+  },
+  "historicalSupportLookup": {
+    "atEarlierContinuation": true,
+    "attempt": "list_support_threads(limit=5)",
+    "outcome": "MCP -32603 Internal error",
+    "reasonOrActorEvidenceObtained": false,
+    "messageSent": false
+  },
+  "publicationSanitization": {
+    "secretValuesRequested": false,
+    "applicationRowsRead": false,
+    "creatorIdentityOmitted": true,
+    "logAttributesOmitted": true,
+    "operationalCommandsOmitted": true,
+    "variableValuesRedactedByProvider": true
+  }
+}

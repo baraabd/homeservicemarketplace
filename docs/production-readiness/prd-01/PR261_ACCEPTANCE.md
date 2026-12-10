@@ -1,6 +1,8 @@
 # PR #261 — final technical acceptance
 
-**Decision: PASS for technical PR evidence.** Effective branch protection and hosted production acceptance remain separate and unaccepted. PR #261 is open and has not been merged or deployed as an application release.
+**Decision: technically accepted and MERGED.** PR #261 was normally merged into protected `develop` at **2026-12-10T17:28:38Z**, merge commit `1a06dd7d3a8c3870ed6bcfddad72160bc31e19e8`. Its tree is identical to the accepted head. Hosted production acceptance remains **NO_GO**; this merge is not an application deployment.
+
+The [pre-merge snapshot](protected-refresh-20261210T172646Z-snapshot.json) was captured at 17:26:46.789Z; the coordinator independently ran the unchanged validator at 17:27:23Z before merging. All11 workflow families/40 selected jobs and the 13 required app-bound contexts passed. [The manifest](protected-refresh-20261210T172646Z-manifest.json), [root verdict](root-premerge-validation.json), [effective protection readback](protection-applied-2026-12-10.json) and [merge receipt](pr261-merge-receipt.json) establish the current integration result. The manifest's 17:28:55Z validation is a later offline revalidation of the frozen pre-merge capture. The detailed 14:07 capture below is preserved historical evidence.
 
 ## Exact source and capture
 
@@ -61,6 +63,6 @@ The coordinator requested **one** failed-jobs rerun. Attempt 2 completed success
 
 ## Separate integration and production boundaries
 
-The technical collector explicitly reports protection and hosted acceptance as `NOT_EVALUATED`. The PRD-01 [current status](STATUS.json) additionally records observed protection and hosting blockers. Current `develop` reports unprotected, rulesets are empty and administrative API access returns 403. Apply and verify the existing K01 thirteen-context policy through authorized administration access before normal integration.
+The technical collector explicitly reports protection and hosted acceptance as `NOT_EVALUATED`. The PRD-01 [current status](STATUS.json) additionally records protection outcomes and hosting blockers. The earlier unprotected state was resolved by classic rule 87688379. The reopened saved UI shows the full required policy; the branch API confirms `protected=true`, enforcement for everyone and all 13 exact publisher bindings. Administrative REST detail still returns 403, so no synthetic REST response or automated protection-validator PASS is claimed. Empty rulesets are consistent with a classic rule. The normal merge was accepted with these protections active.
 
 The [staging recovery update](STAGING_RECOVERY_2026-12-10.md), [sprint register](sprint-audit.json) and [acceptance plan](STAGING_ACCEPTANCE_PLAN.md) retain the operational, G3, R34–R38 and external-provider obligations. This technical PASS closes the demonstrated #261 repair/check failures; it does not close G4 or declare production ready.

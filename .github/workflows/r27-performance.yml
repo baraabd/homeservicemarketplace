@@ -25,8 +25,11 @@ concurrency:
 # mandatory. Security dependency pins are preserved. The database-to-contracts
 # workspace link and build ordering are applied to both controls; see
 # docs/performance/post-r18/INTAKE_WORKSPACE_CONTROLS_20261207.md.
+# The Mongo security successor preserves that baseline runtime and the actual
+# develop runtime with identical patched dependencies; see
+# docs/performance/post-r18/MONGO_SECURITY_CONTROLS_20261210.md.
 env:
-  R27_BASELINE_SHA: a58bbf884f60c448c4a48462cb952c38189486f5
+  R27_BASELINE_SHA: 707dcb4150828830a9bb6179a5d475423f15f279
   R27_CANDIDATE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
 
 jobs:

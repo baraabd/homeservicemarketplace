@@ -10,6 +10,8 @@ const CSRF_COOKIE_NAME = csrfCookieName(import.meta.env.VITE_AUTH_COOKIE_PREFIX)
 interface RetryableConfig extends InternalAxiosRequestConfig {
   _retry?: boolean;
   _authScope?: string;
+  _refreshGeneration?: number;
+  _csrfAtDispatch?: string;
 }
 function requireCurrentScope(config?: RetryableConfig): void {
   // This exact GET returns public delivery policy, never an account identity.
@@ -58,10 +60,17 @@ export function getCsrfToken(): string | undefined {
   return readCsrfCookie(document.cookie, CSRF_COOKIE_NAME);
 }
 
+let refreshGeneration = 0;
+
 api.interceptors.request.use((config: RetryableConfig) => {
   config._authScope ??= authRequestScope();
   requireCurrentScope(config);
-  if (isLocallySignedOut() && ['/v1/auth/me', '/v1/auth/refresh'].includes(config.url ?? '')) {
+  config._refreshGeneration = refreshGeneration;
+  config._csrfAtDispatch = getCsrfToken();
+  if (
+    isLocallySignedOut() &&
+    ['/v1/auth/me', '/v1/auth/session', '/v1/auth/refresh'].includes(config.url ?? '')
+  ) {
     throw new axios.CanceledError('Local logout requires an explicit sign-in');
   }
   const method = (config.method ?? 'get').toUpperCase();
@@ -101,9 +110,55 @@ const NO_RETRY_PATHS = new Set([
 
 let refreshFlight: { scope: string; promise: Promise<void> } | null = null;
 
+async function restoreSession(config: RetryableConfig): Promise<void> {
+  const scope = authRequestScope();
+  if (!refreshFlight || refreshFlight.scope !== scope) {
+    const promise = withAuthCookieLock(scope, () => {
+      // Another tab may have rotated cookies while we waited for the lock.
+      // Replaying is still server-verified; this marker grants no identity.
+      if (config._csrfAtDispatch !== getCsrfToken()) return Promise.resolve();
+      return api.post('/v1/auth/refresh', undefined, { timeout: 15_000 }).then(() => {
+        refreshGeneration += 1;
+      });
+    });
+    refreshFlight = { scope, promise };
+  }
+  const flight = refreshFlight;
+  try {
+    await flight.promise;
+    requireCurrentScope(config);
+  } catch (error) {
+    requireCurrentScope(config);
+    const status = (error as AxiosError).response?.status;
+    if (status === 401 || status === 403 || status === 400) {
+      window.dispatchEvent(new Event('auth:session-expired'));
+    }
+    // Network/5xx/429 is not evidence that an established session was revoked.
+    throw error;
+  } finally {
+    if (refreshFlight === flight) refreshFlight = null;
+  }
+}
+
 api.interceptors.response.use(
-  (response) => {
-    requireCurrentScope(response.config as RetryableConfig);
+  async (response) => {
+    const config = response.config as RetryableConfig;
+    requireCurrentScope(config);
+    if (config.url === '/v1/auth/session' && response.data === null) {
+      // Cookie expiry removes the access cookie before the server sees it.
+      // A surviving CSRF token is only a reason to try the refresh endpoint,
+      // never proof of identity. Fresh guests resolve null without any 401.
+      if (config._retry) {
+        window.dispatchEvent(new Event('auth:session-expired'));
+        return response;
+      }
+      if (!getCsrfToken()) return response;
+      if ((config._refreshGeneration ?? refreshGeneration) === refreshGeneration) {
+        await restoreSession(config);
+      }
+      config._retry = true;
+      return api(config);
+    }
     return response;
   },
   async (error: AxiosError) => {
@@ -140,31 +195,17 @@ api.interceptors.response.use(
       return Promise.reject(error);
     }
 
+    // A response can arrive after another request has already refreshed the
+    // same session. Replay with the current cookies once; rotating again can
+    // invalidate access cookies already being used by the first replay.
+    if ((config._refreshGeneration ?? refreshGeneration) < refreshGeneration) {
+      config._retry = true;
+      return api(config);
+    }
+
     // Coalesce only within this identity scope. Old refresh results must not
     // retry a previous account's mutation with a new account's cookies.
-    const scope = authRequestScope();
-    if (!refreshFlight || refreshFlight.scope !== scope) {
-      const promise = withAuthCookieLock(scope, () =>
-        api.post('/v1/auth/refresh', undefined, { timeout: 15_000 }).then(() => undefined),
-      );
-      refreshFlight = { scope, promise };
-    }
-    const flight = refreshFlight;
-    try {
-      await flight.promise;
-      requireCurrentScope(config);
-    } catch (refreshError) {
-      requireCurrentScope(config);
-      const status = (refreshError as AxiosError).response?.status;
-      if (status === 401 || status === 403 || status === 400) {
-        window.dispatchEvent(new Event('auth:session-expired'));
-      }
-      // Network/5xx/429 is not proof of revocation. Propagate that error, not
-      // the original 401, so /me preserves its last-known user as degraded.
-      return Promise.reject(refreshError);
-    } finally {
-      if (refreshFlight === flight) refreshFlight = null;
-    }
+    await restoreSession(config);
 
     config._retry = true;
     return api(config);

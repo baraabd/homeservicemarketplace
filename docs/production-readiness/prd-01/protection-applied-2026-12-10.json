@@ -1,0 +1,134 @@
+{
+  "schemaVersion": 1,
+  "recordType": "LIVE_UI_AND_BRANCH_API_READBACK",
+  "observedAtUtc": "2026-12-10 17:25:12 UTC",
+  "repository": "baraabd/homeservicemarketplace",
+  "branch": "develop",
+  "head": "9f9ed0acb5374312d31fd8d889475e198b605b53",
+  "decision": "EFFECTIVE_PROTECTION_VERIFIED",
+  "adminAction": {
+    "mechanism": "Authenticated owner GitHub UI",
+    "ruleId": 87688379,
+    "url": "https://github.com/baraabd/homeservicemarketplace/settings/branch_protection_rules/87688379",
+    "outcome": "Branch protection rule created; saved rule reopened and read back; applies to exactly develop"
+  },
+  "branchApi": {
+    "source": "https://api.github.com/repos/baraabd/homeservicemarketplace/branches/develop",
+    "protected": true,
+    "protection": {
+      "enabled": true,
+      "required_status_checks": {
+        "enforcement_level": "everyone",
+        "contexts": [
+          "Analyze JavaScript/TypeScript",
+          "CI gate",
+          "Dev browser startup (ubuntu-latest)",
+          "Dev browser startup (windows-latest)",
+          "Production governance",
+          "R04 real browser, SMTP and Postgres",
+          "R26 cookies, authorization and enforced CSP",
+          "Real Seeker Provider Admin startup",
+          "Staging boundary gate",
+          "Staging image boundaries",
+          "Staging release controls (ubuntu-latest)",
+          "Staging release controls (windows-latest)",
+          "CodeQL"
+        ],
+        "checks": [
+          {
+            "context": "Analyze JavaScript/TypeScript",
+            "app_id": 15368
+          },
+          {
+            "context": "CI gate",
+            "app_id": 15368
+          },
+          {
+            "context": "Dev browser startup (ubuntu-latest)",
+            "app_id": 15368
+          },
+          {
+            "context": "Dev browser startup (windows-latest)",
+            "app_id": 15368
+          },
+          {
+            "context": "Production governance",
+            "app_id": 15368
+          },
+          {
+            "context": "R04 real browser, SMTP and Postgres",
+            "app_id": 15368
+          },
+          {
+            "context": "R26 cookies, authorization and enforced CSP",
+            "app_id": 15368
+          },
+          {
+            "context": "Real Seeker Provider Admin startup",
+            "app_id": 15368
+          },
+          {
+            "context": "Staging boundary gate",
+            "app_id": 15368
+          },
+          {
+            "context": "Staging image boundaries",
+            "app_id": 15368
+          },
+          {
+            "context": "Staging release controls (ubuntu-latest)",
+            "app_id": 15368
+          },
+          {
+            "context": "Staging release controls (windows-latest)",
+            "app_id": 15368
+          },
+          {
+            "context": "CodeQL",
+            "app_id": 57789
+          }
+        ]
+      }
+    }
+  },
+  "savedUiReadback": {
+    "branchPattern": "develop",
+    "matchingBranches": 1,
+    "requirePullRequest": true,
+    "requiredApprovals": 0,
+    "dismissStaleApprovals": true,
+    "requireCodeOwnerReviews": false,
+    "requireLastPushApproval": false,
+    "requireStatusChecks": true,
+    "requireUpToDateBranch": true,
+    "requireConversationResolution": true,
+    "enforceIncludingAdministrators": true,
+    "allowForcePushes": false,
+    "allowDeletions": false,
+    "requireLinearHistory": false,
+    "lockBranch": false,
+    "requiredContextCount": 13,
+    "expectedPublishers": "12 GitHub Actions (app 15368); CodeQL GitHub Advanced Security (app 57789)"
+  },
+  "limitations": {
+    "administrativeRestEndpoint": "403 Resource not accessible by integration",
+    "restProtectionValidator": "NOT_RUN_NO_ADMINISTRATIVE_REST_RESPONSE",
+    "syntheticAdministrativePayloadCreated": false,
+    "interpretation": "The active branch API and independently reopened saved UI establish effective settings. No REST payload was fabricated and no automated protection-validator PASS is claimed."
+  },
+  "releaseControls": {
+    "observedUiUrls": [
+      "https://github.com/baraabd/homeservicemarketplace/settings/secrets/actions",
+      "https://github.com/baraabd/homeservicemarketplace/settings/variables/actions"
+    ],
+    "repositoryVariables": "NONE_DISPLAYED",
+    "environmentVariables": "NONE_DISPLAYED",
+    "repositorySecrets": "NONE_DISPLAYED",
+    "environmentSecrets": "NONE_DISPLAYED",
+    "hsmStagingCdEnabled": "NOT_PRESENT",
+    "hsmProductionCdEnabled": "NOT_PRESENT",
+    "inference": "The current Vercel CD select job requires the corresponding variable to equal true, so the inspected repository configuration does not enable automatic deployment.",
+    "settingsChanged": false
+  },
+  "prohibitedBypassesUsed": false
+}

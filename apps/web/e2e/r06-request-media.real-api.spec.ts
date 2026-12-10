@@ -210,7 +210,7 @@ test.describe('R06 request media authority — real browser, API, storage and Po
     });
     await page.getByLabel('What would you like done?', { exact: true }).selectOption('inspect');
     await page
-      .getByLabel('What have you noticed, or what would you like installed?', { exact: true })
+      .locator('#intake-description')
       .fill('Please inspect the fixture shown in the attached image.');
     await completeIntakeQuestions(page);
     const confirm = page.getByRole('button', { name: /confirm job/i });

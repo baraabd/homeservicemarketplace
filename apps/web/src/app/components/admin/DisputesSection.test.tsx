@@ -119,7 +119,7 @@ async function openDisputesTab() {
 
 describe('AdminDashboard — legacy dispute compatibility (Sprint 6.3)', () => {
   it('renders real disputes from /v1/admin/disputes (no mock)', async () => {
-    mock.onGet('/v1/auth/me').reply(200, ADMIN_ME);
+    mock.onGet('/v1/auth/session').reply(200, ADMIN_ME);
     mock.onGet('/v1/admin/disputes').reply(200, { items: [DISPUTE], nextCursor: null });
 
     renderAdmin();
@@ -132,7 +132,7 @@ describe('AdminDashboard — legacy dispute compatibility (Sprint 6.3)', () => {
   });
 
   it('renders empty-state copy when the list is empty', async () => {
-    mock.onGet('/v1/auth/me').reply(200, ADMIN_ME);
+    mock.onGet('/v1/auth/session').reply(200, ADMIN_ME);
     mock.onGet('/v1/admin/disputes').reply(200, { items: [], nextCursor: null });
 
     renderAdmin();
@@ -146,7 +146,7 @@ describe('AdminDashboard — legacy dispute compatibility (Sprint 6.3)', () => {
   });
 
   it('priority filter chip triggers a /v1/admin/disputes?priority=URGENT refetch', async () => {
-    mock.onGet('/v1/auth/me').reply(200, ADMIN_ME);
+    mock.onGet('/v1/auth/session').reply(200, ADMIN_ME);
     const calls: string[] = [];
     mock.onGet('/v1/admin/disputes').reply((config) => {
       const params = (config.params as { priority?: string } | undefined) ?? {};
@@ -163,7 +163,7 @@ describe('AdminDashboard — legacy dispute compatibility (Sprint 6.3)', () => {
   });
 
   it('opens the detail drawer with the events timeline', async () => {
-    mock.onGet('/v1/auth/me').reply(200, ADMIN_ME);
+    mock.onGet('/v1/auth/session').reply(200, ADMIN_ME);
     mock.onGet('/v1/admin/disputes').reply(200, { items: [DISPUTE], nextCursor: null });
     mock.onGet('/v1/admin/disputes/dp-1').reply(200, DISPUTE_DETAIL);
 
@@ -177,7 +177,7 @@ describe('AdminDashboard — legacy dispute compatibility (Sprint 6.3)', () => {
   });
 
   it('PATCHes /v1/admin/disputes/:id when Save is clicked', async () => {
-    mock.onGet('/v1/auth/me').reply(200, ADMIN_ME);
+    mock.onGet('/v1/auth/session').reply(200, ADMIN_ME);
     mock.onGet('/v1/admin/disputes').reply(200, { items: [DISPUTE], nextCursor: null });
     mock.onGet('/v1/admin/disputes/dp-1').reply(200, DISPUTE_DETAIL);
     let patchedBody: { priority?: string; status?: string } | null = null;
@@ -204,7 +204,7 @@ describe('AdminDashboard — legacy dispute compatibility (Sprint 6.3)', () => {
   });
 
   it('Resolve action POSTs /v1/admin/disputes/:id/resolve with the form values', async () => {
-    mock.onGet('/v1/auth/me').reply(200, ADMIN_ME);
+    mock.onGet('/v1/auth/session').reply(200, ADMIN_ME);
     mock.onGet('/v1/admin/disputes').reply(200, { items: [DISPUTE], nextCursor: null });
     mock.onGet('/v1/admin/disputes/dp-1').reply(200, DISPUTE_DETAIL);
     let resolveBody: { status?: string; resolution?: string } | null = null;
@@ -228,7 +228,7 @@ describe('AdminDashboard — legacy dispute compatibility (Sprint 6.3)', () => {
   });
 
   it('R17-C: labels decision outcomes as intent, never as an executed refund', async () => {
-    mock.onGet('/v1/auth/me').reply(200, ADMIN_ME);
+    mock.onGet('/v1/auth/session').reply(200, ADMIN_ME);
     mock.onGet('/v1/admin/disputes').reply(200, { items: [DISPUTE], nextCursor: null });
     mock.onGet('/v1/admin/disputes/dp-1').reply(200, DISPUTE_DETAIL);
 
@@ -252,7 +252,7 @@ describe('AdminDashboard — legacy dispute compatibility (Sprint 6.3)', () => {
   });
 
   it('R17-C: a 409 from a concurrent admin is shown as a conflict and the dispute is re-read', async () => {
-    mock.onGet('/v1/auth/me').reply(200, ADMIN_ME);
+    mock.onGet('/v1/auth/session').reply(200, ADMIN_ME);
     mock.onGet('/v1/admin/disputes').reply(200, { items: [DISPUTE], nextCursor: null });
     let detailReads = 0;
     mock.onGet('/v1/admin/disputes/dp-1').reply(() => {
@@ -284,7 +284,7 @@ describe('AdminDashboard — legacy dispute compatibility (Sprint 6.3)', () => {
   });
 
   it('shows terminal-state copy and hides the editors for resolved disputes', async () => {
-    mock.onGet('/v1/auth/me').reply(200, ADMIN_ME);
+    mock.onGet('/v1/auth/session').reply(200, ADMIN_ME);
     mock
       .onGet('/v1/admin/disputes')
       .reply(200, { items: [{ ...DISPUTE, status: 'RESOLVED_REFUND' }], nextCursor: null });
@@ -303,7 +303,7 @@ describe('AdminDashboard — legacy dispute compatibility (Sprint 6.3)', () => {
   });
 
   it('list response never carries Prisma / SQL / secrets in the DOM', async () => {
-    mock.onGet('/v1/auth/me').reply(200, ADMIN_ME);
+    mock.onGet('/v1/auth/session').reply(200, ADMIN_ME);
     mock.onGet('/v1/admin/disputes').reply(200, { items: [DISPUTE], nextCursor: null });
 
     renderAdmin();

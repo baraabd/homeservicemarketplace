@@ -110,7 +110,7 @@ function openSettingsTab() {
 
 describe('AdminDashboard — Settings (Sprint 6.5)', () => {
   it('renders editors from /v1/admin/settings (no setTimeout fake)', async () => {
-    mock.onGet('/v1/auth/me').reply(200, ADMIN_ME);
+    mock.onGet('/v1/auth/session').reply(200, ADMIN_ME);
     mock.onGet('/v1/admin/settings').reply(200, BULK);
 
     renderAdmin();
@@ -129,7 +129,7 @@ describe('AdminDashboard — Settings (Sprint 6.5)', () => {
   });
 
   it('PATCHes /v1/admin/settings with only the changed keys', async () => {
-    mock.onGet('/v1/auth/me').reply(200, ADMIN_ME);
+    mock.onGet('/v1/auth/session').reply(200, ADMIN_ME);
     mock.onGet('/v1/admin/settings').reply(200, BULK);
     let patched: { values?: Record<string, unknown> } | null = null;
     mock.onPatch('/v1/admin/settings').reply((config) => {
@@ -158,7 +158,7 @@ describe('AdminDashboard — Settings (Sprint 6.5)', () => {
   });
 
   it('shows a client-side validation error for an invalid value (no PATCH)', async () => {
-    mock.onGet('/v1/auth/me').reply(200, ADMIN_ME);
+    mock.onGet('/v1/auth/session').reply(200, ADMIN_ME);
     mock.onGet('/v1/admin/settings').reply(200, BULK);
     let patched = false;
     mock.onPatch('/v1/admin/settings').reply(() => {
@@ -182,7 +182,7 @@ describe('AdminDashboard — Settings (Sprint 6.5)', () => {
   });
 
   it('shows success copy after a successful save', async () => {
-    mock.onGet('/v1/auth/me').reply(200, ADMIN_ME);
+    mock.onGet('/v1/auth/session').reply(200, ADMIN_ME);
     mock.onGet('/v1/admin/settings').reply(200, BULK);
     mock.onPatch('/v1/admin/settings').reply(200, {
       values: { ...BULK.values, platform_fee_bps: 1500 },
@@ -207,7 +207,7 @@ describe('AdminDashboard — Settings (Sprint 6.5)', () => {
   });
 
   it('does not leak server env secrets in the DOM', async () => {
-    mock.onGet('/v1/auth/me').reply(200, ADMIN_ME);
+    mock.onGet('/v1/auth/session').reply(200, ADMIN_ME);
     mock.onGet('/v1/admin/settings').reply(200, BULK);
 
     renderAdmin();
@@ -248,7 +248,7 @@ describe('AdminDashboard — Settings honesty (R17-D)', () => {
   };
 
   it('shows a setting the platform does not read as read-only and never saves it', async () => {
-    mock.onGet('/v1/auth/me').reply(200, ADMIN_ME);
+    mock.onGet('/v1/auth/session').reply(200, ADMIN_ME);
     mock.onGet('/v1/admin/settings').reply(200, R17D_BULK);
     let patched: { values?: Record<string, unknown> } | null = null;
     mock.onPatch('/v1/admin/settings').reply((config) => {
@@ -274,7 +274,7 @@ describe('AdminDashboard — Settings honesty (R17-D)', () => {
   });
 
   it('explains a 403 instead of echoing the server text, and does not claim a save', async () => {
-    mock.onGet('/v1/auth/me').reply(200, ADMIN_ME);
+    mock.onGet('/v1/auth/session').reply(200, ADMIN_ME);
     mock.onGet('/v1/admin/settings').reply(200, R17D_BULK);
     mock.onPatch('/v1/admin/settings').reply(403, { error: { code: 'FORBIDDEN', message: 'raw' } });
 

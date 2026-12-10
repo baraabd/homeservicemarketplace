@@ -68,7 +68,7 @@ function firstInputOfType(type: string): HTMLInputElement {
 
 describe('ForgotPasswordPage — calls real backend', () => {
   it('does not redirect an email recovery visit based on default or cached WhatsApp policy', async () => {
-    mock.onGet('/v1/auth/me').reply(401, {});
+    mock.onGet('/v1/auth/session').reply(401, {});
     qc.setQueryData(AUTH_CONFIG_QUERY_KEY, { otpChannel: 'whatsapp', whatsappAvailable: true });
     let resolvePolicy!: (response: [number, unknown]) => void;
     mock.onGet('/v1/auth/config').reply(
@@ -95,7 +95,7 @@ describe('ForgotPasswordPage — calls real backend', () => {
   });
 
   it('POSTs /v1/auth/forgot-password with the trimmed email and shows the check-inbox state', async () => {
-    mock.onGet('/v1/auth/me').reply(401, {});
+    mock.onGet('/v1/auth/session').reply(401, {});
     mock.onPost('/v1/auth/forgot-password').reply(202, { success: true });
 
     renderAt('/forgot-password');
@@ -128,7 +128,7 @@ describe('ForgotPasswordPage — calls real backend', () => {
 
 describe('CheckEmailPage — resend verification', () => {
   it('calls POST /v1/auth/resend-verification with the email from router state', async () => {
-    mock.onGet('/v1/auth/me').reply(401, {});
+    mock.onGet('/v1/auth/session').reply(401, {});
     mock.onPost('/v1/auth/resend-verification').reply(202, { success: true });
 
     render(
@@ -162,7 +162,7 @@ describe('CheckEmailPage — resend verification', () => {
   });
 
   it('surfaces a generic error if resend fails at the server', async () => {
-    mock.onGet('/v1/auth/me').reply(401, {});
+    mock.onGet('/v1/auth/session').reply(401, {});
     mock.onPost('/v1/auth/resend-verification').reply(503, {});
 
     render(
@@ -193,7 +193,7 @@ describe('CheckEmailPage — resend verification', () => {
 describe('VerifyEmailPage — consumes token from URL', () => {
   it('waits for delayed guest bootstrap, renders Arabic success and never repeats verification on language changes', async () => {
     let finishBootstrap!: (response: [number, object]) => void;
-    mock.onGet('/v1/auth/me').reply(
+    mock.onGet('/v1/auth/session').reply(
       () =>
         new Promise<[number, object]>((resolve) => {
           finishBootstrap = resolve;
@@ -234,7 +234,7 @@ describe('VerifyEmailPage — consumes token from URL', () => {
     ['/verify-email', 'رمز التحقق غير موجود', 0],
     ['/verify-email?token=expired-arabic-token', 'الرابط غير صالح أو منتهي الصلاحية', 1],
   ] as const)('localizes the refused Arabic link at %s', async (route, heading, requests) => {
-    mock.onGet('/v1/auth/me').reply(401, {});
+    mock.onGet('/v1/auth/session').reply(401, {});
     mock
       .onPost('/v1/auth/verify-email')
       .reply(400, { error: { message: 'private-server-detail' } });
@@ -249,7 +249,7 @@ describe('VerifyEmailPage — consumes token from URL', () => {
   });
 
   it('localizes an Arabic server failure and retries verification only after the recovery action', async () => {
-    mock.onGet('/v1/auth/me').reply(401, {});
+    mock.onGet('/v1/auth/session').reply(401, {});
     mock
       .onPost('/v1/auth/verify-email')
       .replyOnce(503, { error: { message: 'private-server-detail' } });
@@ -266,7 +266,7 @@ describe('VerifyEmailPage — consumes token from URL', () => {
   });
 
   it('POSTs /v1/auth/verify-email on mount and shows success', async () => {
-    mock.onGet('/v1/auth/me').reply(401, {});
+    mock.onGet('/v1/auth/session').reply(401, {});
     mock.onPost('/v1/auth/verify-email').reply(200, { success: true });
 
     renderAt('/verify-email?token=raw-abc');
@@ -279,7 +279,7 @@ describe('VerifyEmailPage — consumes token from URL', () => {
   });
 
   it('renders the "invalid or expired" state on 400', async () => {
-    mock.onGet('/v1/auth/me').reply(401, {});
+    mock.onGet('/v1/auth/session').reply(401, {});
     mock.onPost('/v1/auth/verify-email').reply(400, {
       error: { code: 'AUTH_INVALID_CREDENTIALS' },
     });
@@ -290,7 +290,7 @@ describe('VerifyEmailPage — consumes token from URL', () => {
   });
 
   it('renders the "missing token" state when no ?token=… is present', async () => {
-    mock.onGet('/v1/auth/me').reply(401, {});
+    mock.onGet('/v1/auth/session').reply(401, {});
 
     renderAt('/verify-email');
 
@@ -300,7 +300,7 @@ describe('VerifyEmailPage — consumes token from URL', () => {
   });
 
   it('renders the generic error state on a non-400 failure', async () => {
-    mock.onGet('/v1/auth/me').reply(401, {});
+    mock.onGet('/v1/auth/session').reply(401, {});
     mock.onPost('/v1/auth/verify-email').reply(503, {});
 
     renderAt('/verify-email?token=boom');
@@ -310,7 +310,7 @@ describe('VerifyEmailPage — consumes token from URL', () => {
 
 describe('ResetPasswordPage', () => {
   it('POSTs /v1/auth/reset-password when token + password match and password is long enough', async () => {
-    mock.onGet('/v1/auth/me').reply(401, {});
+    mock.onGet('/v1/auth/session').reply(401, {});
     mock.onPost('/v1/auth/reset-password').reply(200, { success: true });
 
     renderAt('/reset-password?token=reset-xyz');
@@ -348,7 +348,7 @@ describe('ResetPasswordPage', () => {
   });
 
   it('reads the exact ?token= query param and sends it unchanged', async () => {
-    mock.onGet('/v1/auth/me').reply(401, {});
+    mock.onGet('/v1/auth/session').reply(401, {});
     mock.onPost('/v1/auth/reset-password').reply(200, { success: true });
 
     // A token with URL-safe base64 characters (-, _) must survive verbatim.
@@ -383,7 +383,7 @@ describe('ResetPasswordPage', () => {
   });
 
   it('shows the invalid/expired message on a backend 400 AUTH_INVALID_CREDENTIALS', async () => {
-    mock.onGet('/v1/auth/me').reply(401, {});
+    mock.onGet('/v1/auth/session').reply(401, {});
     mock.onPost('/v1/auth/reset-password').reply(400, {
       error: { code: 'AUTH_INVALID_CREDENTIALS' },
     });
@@ -413,7 +413,7 @@ describe('ResetPasswordPage', () => {
   });
 
   it('does not issue a duplicate reset request while one is in flight', async () => {
-    mock.onGet('/v1/auth/me').reply(401, {});
+    mock.onGet('/v1/auth/session').reply(401, {});
     // Hold the response open so the button stays in its loading state.
     let release: (v: unknown) => void = () => {};
     const pending = new Promise((resolve) => {
@@ -455,7 +455,7 @@ describe('ResetPasswordPage', () => {
   });
 
   it('rejects short passwords before hitting the backend', async () => {
-    mock.onGet('/v1/auth/me').reply(401, {});
+    mock.onGet('/v1/auth/session').reply(401, {});
 
     renderAt('/reset-password?token=reset-xyz');
     await waitFor(() => expect(screen.getByText(/Choose a new password/i)).toBeInTheDocument());

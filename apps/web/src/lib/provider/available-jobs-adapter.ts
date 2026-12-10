@@ -115,6 +115,23 @@ const ICON_BY_SLUG: Record<string, string> = {
   carpentry: '🔨',
   painting: '🎨',
   gardening: '🌿',
+  'solar-energy': '☀️',
+  upholstery: '🛋️',
+  masonry: '🧱',
+  'fit-out': '🏗️',
+  'appliance-repair': '🧺',
+  heaters: '♨️',
+  'electronics-medical': '🔌',
+  'smart-home': '📡',
+  flooring: '◻️',
+  'tile-polishing': '💎',
+  elevators: '🛗',
+  metalwork: '⚒️',
+  glass: '🪟',
+  aluminium: '▣',
+  satellite: '📺',
+  'services-other': '🛠️',
+  general: '🏠',
   moving: '📦',
   handyman: '🛠️',
 };
@@ -124,6 +141,8 @@ const ICON_BY_SLUG: Record<string, string> = {
 // keeps the two surfaces visually consistent.
 export function iconForCategorySlug(slug: string | null): string {
   if (!slug) return '🛠️';
+  // Presentation-only lookup: do not eagerly load the bilingual catalog into
+  // every consumer of this small adapter, including the application shell.
   return ICON_BY_SLUG[slug] ?? '🛠️';
 }
 

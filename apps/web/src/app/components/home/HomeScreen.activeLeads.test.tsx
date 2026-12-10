@@ -36,7 +36,7 @@ let qc: QueryClient;
 beforeEach(() => {
   mock = new MockAdapter(api);
   qc = createAuthQueryClient();
-  mock.onGet('/v1/auth/me').reply(200, MOCK_ME);
+  mock.onGet('/v1/auth/session').reply(200, MOCK_ME);
   mock.onGet('/v1/me/bookings').reply(200, { items: [], nextCursor: null });
   mock.onGet('/v1/me/notifications').reply(200, { items: [], nextCursor: null });
   mock.onGet('/v1/me/notifications/unread-count').reply(200, { count: 0 });

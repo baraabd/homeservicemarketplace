@@ -183,11 +183,11 @@ function renderScreen(
 // below on the design that replaced them.
 
 describe('the picker — finding a service at catalogue scale', () => {
-  it('shows the six Arabic launch specialties and submits the selected catalog ID', async () => {
+  it('shows all 24 Arabic service choices and submits the selected catalog ID', async () => {
     mock.onGet('/v1/services').reply(200, { items: launchCatalog });
     renderScreen(DRAFT(), 'ar');
     const choices = within(await screen.findByTestId('specialty-choices'));
-    await waitFor(() => expect(choices.getAllByRole('checkbox')).toHaveLength(6));
+    await waitFor(() => expect(choices.getAllByRole('checkbox')).toHaveLength(24));
     for (const item of launchCatalog) {
       if (item.isLeaf) {
         expect(choices.getByTestId('specialty-choice-' + item.id)).toHaveTextContent(item.labelAr);

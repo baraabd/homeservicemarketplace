@@ -508,6 +508,7 @@ export function PublicProfileTaskScreen({
                 {item.moderationState === 'APPROVED' && item.media?.url ? (
                   <PortfolioImage
                     src={item.media.url}
+                    available={item.media.available}
                     alt={item.title ?? ''}
                     locale={lang}
                     compact

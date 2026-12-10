@@ -1,0 +1,299 @@
+{
+  "schemaVersion": "hsm.prd01.minio-recovery-investigation/v2-reconstructed",
+  "originalRecordedAt": "2026-12-10T15:51:57Z",
+  "reconstructedAt": "2026-12-10 17:24:02 UTC",
+  "scope": "READ_ONLY_RECONSTRUCTION",
+  "reconstruction": {
+    "source": "Retained conversation tool outputs and prior agent-written report after executor and function-store reset",
+    "originalProviderResponseFilesAvailable": false,
+    "exactOriginalFileBytesRecovered": false,
+    "originalPacketSha256": "98ec87fef5800cd5e77ba0548b08e04daaf5e98b0056a0a8cd612a2b1ee26eac",
+    "currentRailwayStateRequeried": false,
+    "officialAdvisoriesRequeried": true,
+    "omittedData": "Full raw provider responses, original attributes, unretained log rows and any exact timestamp not retained in the conversation were not reconstructed.",
+    "interpretation": "Historical provider observations must not be presented as a fresh runtime inspection or a byte-identical recovery of the original evidence file."
+  },
+  "inspectedSourceSha": "1860f09c6695930bacc7dae8370cc6998b4e9a39",
+  "target": {
+    "projectId": "df652344-efe8-4915-9156-411711e5d817",
+    "environmentId": "621b44d1-dc9b-4946-8b5f-43096f41b74d",
+    "serviceId": "134cd0ae-9a69-476b-a41a-2c809929989c",
+    "volumeId": "63475326-bad5-4f9f-b413-bf5d38fb8555",
+    "volumeName": "hsm-staging-object-data",
+    "mountPath": "/data",
+    "volumeSizeMB": 1024,
+    "region": "asia-southeast1-eqsg3a"
+  },
+  "historicalServiceRead": {
+    "serviceName": "object-store",
+    "serviceState": "live",
+    "latestDeployment": null,
+    "staged": null,
+    "volumeState": "live",
+    "serviceDomainCount": 0,
+    "customDomainCount": 0,
+    "tcpProxyCount": 0,
+    "source": {
+      "repo": "railwayapp-templates/minio",
+      "branch": "main",
+      "commitSha": "4a260461496f2ecd60944a51e6df6dabc073720f"
+    },
+    "build": {
+      "builder": "RAILPACK",
+      "buildEnvironment": "V3"
+    },
+    "incidentDeploymentStatus": "REMOVED",
+    "incidentDeploymentUpdatedAt": "2026-12-10T15:15:31.494Z",
+    "interpretation": "REMOVED refers to the observed deployment. The existing service and retained volume remained present. This state was observed before the original 15:51:57Z packet was written."
+  },
+  "history": [
+    {
+      "id": "7b92f6bb-5f9a-44b3-8b32-53873fa6b58a",
+      "status": "REMOVED",
+      "createdAt": "2026-12-10T14:00:24.728Z",
+      "updatedAt": "2026-12-10T15:15:31.494Z",
+      "snapshotId": "584af333-07f8-4bb8-b604-762abe9a29b5",
+      "canRollback": true,
+      "canRedeploy": true
+    },
+    {
+      "id": "3290b2ec-0777-4380-9b73-60a1988a123f",
+      "status": "REMOVED",
+      "createdAt": "2026-11-12T10:06:01.299Z",
+      "updatedAt": "2026-12-09T07:03:26.892Z",
+      "snapshotId": "41829c54-fca8-4b4d-b67c-e360faec400a",
+      "canRollback": true,
+      "canRedeploy": true
+    },
+    {
+      "id": "a0350a07-9334-4780-9eba-0e128dc4af08",
+      "status": "REMOVED",
+      "createdAt": "2026-11-11T20:25:59.928Z",
+      "updatedAt": "2026-11-12T10:06:34.245Z",
+      "snapshotId": "35994230-2730-4979-9a3c-966b6f7c4a00",
+      "canRollback": false,
+      "canRedeploy": true
+    },
+    {
+      "id": "20cc96eb-f9b3-4528-b71e-cb39527a3e37",
+      "status": "REMOVED",
+      "createdAt": "2026-11-09T11:33:12.418Z",
+      "updatedAt": "2026-11-11T20:17:06.918Z",
+      "snapshotId": "2286bfa7-2228-446e-898e-993e70d1236f",
+      "canRollback": false,
+      "canRedeploy": true
+    }
+  ],
+  "buildEvidence": [
+    {
+      "label": "original-build-2026-11-09",
+      "query": {
+        "deploymentId": "20cc96eb-f9b3-4528-b71e-cb39527a3e37",
+        "startDate": "2026-11-09T11:33:00Z",
+        "endDate": "2026-11-09T11:43:00Z",
+        "limit": 500,
+        "types": ["build", "deploy"]
+      },
+      "totalBuildEntriesReturnedAtOriginalRead": 279,
+      "totalDeployEntriesReturnedAtOriginalRead": 0,
+      "retainedSelectedEntries": [
+        {
+          "timestamp": "2026-11-09T11:33:21.722891437Z",
+          "message": "[1/2] FROM docker.io/library/golang:latest@sha256:e519d3b0a5b285e5aa53ab9eef02bc6bbb9cb04608389b743a136a9ce75f0d1e"
+        },
+        {
+          "timestamp": "2026-11-09T11:33:35.649298859Z",
+          "message": "go: downloading github.com/minio/minio v0.0.0-20260212201848-7aac2a2c5b7c"
+        },
+        {
+          "timestamp": "2026-11-09T11:37:19.876414003Z",
+          "message": "containerimage.config.digest: sha256:d9390788a6b64ac940530e06873cc8ce8ef08d1729a1671181029764e6eaf4ef"
+        },
+        {
+          "timestamp": "2026-11-09T11:37:19.877590093Z",
+          "message": "containerimage.digest: sha256:72b07df2f5719fc23a065f561dd9eacc429d6774e61059cd6dcf100cff42c528"
+        },
+        {
+          "timestamp": "2026-11-09T11:37:56.911514349Z",
+          "message": "[1/1] Healthcheck succeeded!"
+        }
+      ]
+    },
+    {
+      "label": "last-pre-incident-build-2026-11-12",
+      "query": {
+        "deploymentId": "3290b2ec-0777-4380-9b73-60a1988a123f",
+        "startDate": "2026-11-12T10:06:00Z",
+        "endDate": "2026-11-12T10:16:00Z",
+        "limit": 80,
+        "types": ["build", "deploy"]
+      },
+      "totalDeployEntriesReturnedAtOriginalRead": 0,
+      "retainedSelectedEntries": [
+        {
+          "timestamp": "2026-11-12T10:06:09.507440945Z",
+          "message": "fetched snapshot sha256:a925d74cc656dbbf9b6af1f9316b5248cf6278bdac7f1201c708abb9bafc0d2a (457 B bytes)"
+        },
+        {
+          "timestamp": "2026-11-12T10:06:13.428619575Z",
+          "message": "[2/2] RUN go install github.com/minio/minio@latest"
+        },
+        {
+          "timestamp": "2026-11-12T10:06:13.428631613Z",
+          "message": "[1/2] FROM docker.io/library/golang:latest@sha256:ec47ea3725fea0cc88f6de94919aef19f40f12fc1ec0e2d1b3426dbf15ecca04"
+        },
+        {
+          "timestamp": "2026-11-12T10:06:13.448482527Z",
+          "message": "[2/2] RUN go install github.com/minio/minio@latest",
+          "cached": true
+        },
+        {
+          "timestamp": "2026-11-12T10:06:20.997093264Z",
+          "message": "containerimage.config.digest: sha256:a998a45f6aaa75c0b49e5ba6d5018b6603a9e51f8736205ac6f197d3356528a4"
+        },
+        {
+          "timestamp": "2026-11-12T10:06:20.997094846Z",
+          "message": "containerimage.digest: sha256:25d2ebbf4dec97d238fa906eef0cd08f1d798e7e81c397ee68d5a73bf4db786a"
+        },
+        {
+          "timestamp": "2026-11-12T10:06:30.694913625Z",
+          "message": "[1/1] Healthcheck succeeded!"
+        }
+      ]
+    },
+    {
+      "label": "incident-rebuild-2026-12-10",
+      "query": {
+        "deploymentId": "7b92f6bb-5f9a-44b3-8b32-53873fa6b58a",
+        "startDate": "2026-12-10T14:02:30Z",
+        "endDate": "2026-12-10T14:03:30Z",
+        "limit": 120,
+        "types": ["build"]
+      },
+      "totalBuildEntriesReturnedAtOriginalRead": 12,
+      "retainedSelectedEntries": [
+        {
+          "timestamp": "2026-12-10T14:02:36.386191271Z",
+          "message": "containerimage.config.digest: sha256:285ab3c6583f3e79611c7089c297dc13f6b7bd88f36f9ffb1480a2bd7f51fb38"
+        },
+        {
+          "timestamp": "2026-12-10T14:02:36.386197852Z",
+          "message": "containerimage.digest: sha256:3967d1dfa65be720cba17c26331fca592826a72623a2bc3d93871d324b664a28"
+        },
+        {
+          "timestamp": "2026-12-10T14:03:03.434182531Z",
+          "message": "[1/1] Healthcheck succeeded!"
+        }
+      ],
+      "retainedEarlierRecoveryEvidence": [
+        {
+          "timestamp": "2026-12-10T14:00:28.686803247Z",
+          "message": "fetched snapshot sha256:a925d74cc656dbbf9b6af1f9316b5248cf6278bdac7f1201c708abb9bafc0d2a (457 B bytes)"
+        },
+        {
+          "timestamp": "2026-12-10T14:00:31.522825515Z",
+          "message": "[2/2] RUN go install github.com/minio/minio@latest"
+        },
+        {
+          "timestamp": "2026-12-10T14:00:31.522829455Z",
+          "message": "[1/2] FROM docker.io/library/golang:latest@sha256:a9a48511c94092783cd3f8021dc1588e1a8c38c7a1a1365dc14014785c9da7bc"
+        },
+        {
+          "timestamp": "2026-12-10T14:00:40.474483462Z",
+          "message": "go: downloading github.com/minio/minio v0.0.0-20260212201848-7aac2a2c5b7c"
+        },
+        {
+          "timestamp": "2026-12-10T14:03:01.824656855Z",
+          "message": "Existing retained volume mounted; internal host path omitted"
+        },
+        {
+          "timestamp": "2026-12-10T14:03:02.595999145Z",
+          "message": "Version: DEVELOPMENT.GOGET (go1.27.5 linux/amd64)"
+        }
+      ]
+    }
+  ],
+  "artifactIdentity": {
+    "originalNov09": {
+      "deploymentId": "20cc96eb-f9b3-4528-b71e-cb39527a3e37",
+      "ociImageManifestDigest": "sha256:72b07df2f5719fc23a065f561dd9eacc429d6774e61059cd6dcf100cff42c528",
+      "imageConfigDigest": "sha256:d9390788a6b64ac940530e06873cc8ce8ef08d1729a1671181029764e6eaf4ef",
+      "buildLogResolvedModule": "v0.0.0-20260212201848-7aac2a2c5b7c",
+      "runtimeBinaryEmbeddedModuleVerified": false
+    },
+    "lastPreIncidentNov12": {
+      "deploymentId": "3290b2ec-0777-4380-9b73-60a1988a123f",
+      "ociImageManifestDigest": "sha256:25d2ebbf4dec97d238fa906eef0cd08f1d798e7e81c397ee68d5a73bf4db786a",
+      "imageConfigDigest": "sha256:a998a45f6aaa75c0b49e5ba6d5018b6603a9e51f8736205ac6f197d3356528a4",
+      "goInstallLayerCached": true,
+      "buildLogResolvedModule": null,
+      "runtimeBinaryEmbeddedModuleVerified": false,
+      "embeddedModuleVersion": "UNKNOWN",
+      "mustNotClaimSameModuleAsNov09OrDec10FromCacheAlone": true,
+      "pullableRepositoryReference": null,
+      "registryRetentionVerified": false,
+      "acceptedForRetainedVolumeRestart": false
+    },
+    "incidentDec10": {
+      "deploymentId": "7b92f6bb-5f9a-44b3-8b32-53873fa6b58a",
+      "ociImageManifestDigest": "sha256:3967d1dfa65be720cba17c26331fca592826a72623a2bc3d93871d324b664a28",
+      "imageConfigDigest": "sha256:285ab3c6583f3e79611c7089c297dc13f6b7bd88f36f9ffb1480a2bd7f51fb38",
+      "buildLogResolvedModule": "v0.0.0-20260212201848-7aac2a2c5b7c",
+      "runtimeVersion": "DEVELOPMENT.GOGET (go1.27.5 linux/amd64)",
+      "pullableRepositoryReference": null,
+      "accepted": false
+    },
+    "sameModuleResolutionObservedOnlyInNov09AndDec10": true,
+    "sourceSnapshotNotAnImageDigest": "sha256:a925d74cc656dbbf9b6af1f9316b5248cf6278bdac7f1201c708abb9bafc0d2a",
+    "incidentGoBaseNotTheFinalImageDigest": "sha256:a9a48511c94092783cd3f8021dc1588e1a8c38c7a1a1365dc14014785c9da7bc"
+  },
+  "security": {
+    "advisory": "GHSA-9c4q-hq6p-c237",
+    "cve": "CVE-2026-40344",
+    "severity": "HIGH",
+    "knownNov09AndDec10ModuleInPublishedAffectedRange": true,
+    "nov12EmbeddedModuleIndependentVerification": "NOT_DONE",
+    "openSourcePatchedVersionPublished": false,
+    "maintainerNamedPatchedProduct": "MinIO AIStor",
+    "maintainerNamedFirstFixedRelease": "RELEASE.2026-04-11T03-20-12Z",
+    "immutablePinAloneInsufficient": true,
+    "noExploitTestPerformed": true,
+    "noClaimThatDataWasCompromised": true,
+    "sourcesReverifiedAt": "2026-12-10 17:24:02 UTC",
+    "maintainerAdvisoryUrl": "https://github.com/minio/minio/security/advisories/GHSA-9c4q-hq6p-c237",
+    "moduleRangeUrl": "https://github.com/advisories/GHSA-9c4q-hq6p-c237",
+    "permanentMigrationWarningUrl": "https://docs.min.io/aistor/administration/upgrade-aistor-server/open-source-minio/linux/",
+    "maintainerTemporaryWorkaround": "Upstream describes rejecting unsigned-trailer requests at the reverse proxy. No such configuration was implemented or verified here; restricted write grants alone do not eliminate the finding.",
+    "upgradeExecuted": false
+  },
+  "limits": {
+    "noRuntimeMutations": true,
+    "noCredentialsRead": true,
+    "noBackupsCreated": true,
+    "noRestorePerformed": true,
+    "noSourceOrDocsWorktreeEdits": true,
+    "newAuditValidatorWritten": false,
+    "approvedMaintenanceImage": null,
+    "approvedExistingIndependentRestoreHost": null,
+    "approvedEncryptedExportDestination": null,
+    "historicalExecutorToolAvailabilityOnly": {
+      "docker": false,
+      "podman": false,
+      "railwayCli": false,
+      "pgDump": false,
+      "pgRestore": false,
+      "mc": false,
+      "skopeo": false,
+      "crane": false
+    },
+    "toolAvailabilityAfterResetRechecked": false
+  },
+  "publicationSanitization": {
+    "creatorContactsExcluded": true,
+    "variableValuesExcluded": true,
+    "serviceStartCommandsExcluded": true,
+    "privateAddressesExcluded": true,
+    "encodedDescriptorsOmitted": true,
+    "applicationRowsOrObjectKeysRead": false
+  }
+}

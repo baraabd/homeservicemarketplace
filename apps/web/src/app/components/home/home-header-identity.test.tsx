@@ -59,8 +59,8 @@ const MOCK_ME_ADA = {
 };
 
 describe('Home header — authenticated identity', () => {
-  it('renders real name + initials from /v1/auth/me, not the demo placeholder', async () => {
-    mock.onGet('/v1/auth/me').reply(200, MOCK_ME_ADA);
+  it('renders real name + initials from /v1/auth/session, not the demo placeholder', async () => {
+    mock.onGet('/v1/auth/session').reply(200, MOCK_ME_ADA);
 
     renderHome();
 
@@ -79,7 +79,7 @@ describe('Home header — authenticated identity', () => {
   it('session restore (cold mount on /home) still produces the real identity', async () => {
     // Simulates a page refresh while cookies are present: no prior render,
     // /me resolves immediately, header binds to the authenticated user.
-    mock.onGet('/v1/auth/me').reply(200, {
+    mock.onGet('/v1/auth/session').reply(200, {
       ...MOCK_ME_ADA,
       firstName: 'Baraa',
       lastName: 'Abdullatif',
@@ -97,7 +97,7 @@ describe('Home header — authenticated identity', () => {
   it('while auth is still loading, the header does NOT render a fake logged-in identity', () => {
     // /me is pending — no reply yet. The top bar must be neutral (empty
     // strings), NOT the old "AK / Ahmed Al-Khalid" placeholder block.
-    mock.onGet('/v1/auth/me').reply(() => new Promise(() => undefined));
+    mock.onGet('/v1/auth/session').reply(() => new Promise(() => undefined));
 
     renderHome();
 
@@ -108,14 +108,14 @@ describe('Home header — authenticated identity', () => {
   });
 
   it('unauthenticated (/me → 401) does not show a fake logged-in identity', async () => {
-    mock.onGet('/v1/auth/me').reply(401, {});
+    mock.onGet('/v1/auth/session').reply(401, {});
     mock.onPost('/v1/auth/refresh').reply(401, {});
 
     renderHome();
 
     // Let the query settle.
     await waitFor(() => {
-      expect(mock.history.get.some((r) => r.url === '/v1/auth/me')).toBe(true);
+      expect(mock.history.get.some((r) => r.url === '/v1/auth/session')).toBe(true);
     });
     expect(screen.queryByText(/Ahmed Al-Khalid/)).toBeNull();
     expect(screen.getByTestId('home-header-name').textContent).toBe('');
@@ -123,7 +123,7 @@ describe('Home header — authenticated identity', () => {
   });
 
   it('handles backend returning only a firstName — no fallback to demo copy', async () => {
-    mock.onGet('/v1/auth/me').reply(200, {
+    mock.onGet('/v1/auth/session').reply(200, {
       ...MOCK_ME_ADA,
       firstName: 'Ada',
       lastName: '',
