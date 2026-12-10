@@ -48,8 +48,10 @@ replace the repository acceptance collector.
 
 The initial twelve-file merge repair changed no workflow, dependency, lockfile,
 database schema, migration, feature flag, acceptance threshold or security policy.
-The subsequent security-gate remediation below updates only the affected Mongo
-dependency graph and adds direct schema compatibility coverage.
+The subsequent security-gate remediation below updates the affected Mongo
+dependency graph, adds direct schema compatibility coverage and registers matching
+immutable performance controls. Workflow changes are limited to that control pin
+and its explanatory comment; no gate or threshold is relaxed.
 
 ## Local verification
 
@@ -140,6 +142,18 @@ The resulting final head must still rerun all required remote checks. Previous
 successful checks on `6294edca` remain historical, rather than being attributed
 to the newer source. The Web source and its dependency resolutions were unchanged
 by this dependency follow-up.
+
+### Comparable performance controls after the security update
+
+R27 correctly rejected the changed dependency hashes before measurement.
+[The Mongo security control record](../performance/post-r18/MONGO_SECURITY_CONTROLS_20261210.md)
+documents two immutable dependency-only controls: the preceding historical
+baseline and actual develop runtime now use the same patched dependencies.
+Both separate worktrees passed frozen offline install, Prisma generation, API
+build and typecheck. All 26 guarded digests match; the ordinary repair-control
+merge preserves the candidate runtime. The control registry and workflow pin are
+updated together, with selector logic and performance budgets unchanged. The final
+source still requires a new complete three-source hosted R27 experiment.
 
 ## Required hosted acceptance and rollout boundary
 
