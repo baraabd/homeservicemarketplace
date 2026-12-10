@@ -1,0 +1,133 @@
+{
+  "schemaVersion": 1,
+  "program": "PRD-01",
+  "observedOn": "2026-12-10",
+  "timezone": "Europe/Stockholm",
+  "updatedAt": "2026-12-10 13:31:20 UTC",
+  "repository": "baraabd/homeservicemarketplace",
+  "releaseDecision": "NO_GO",
+  "source": {
+    "auditedBeforeRepair": "101fa590a13bf58afbdba077db61bbf740ca68f8",
+    "develop": "9f9ed0acb5374312d31fd8d889475e198b605b53",
+    "main": "3a73ff52b7d19a67c6c30279ea31038c186abb27",
+    "repairedPr": 261,
+    "repairedHead": "1860f09c6695930bacc7dae8370cc6998b4e9a39",
+    "repairedTree": "15a2730ece1ec6d60673e141970dd500c93a976f"
+  },
+  "outcomes": {
+    "repositoryAudit": "COMPLETE",
+    "sprintRegister": "COMPLETE_73_ENTRIES",
+    "repairPublication": "PUBLISHED",
+    "technicalAcceptance": "IN_PROGRESS",
+    "effectiveProtection": "BLOCKED",
+    "hostedAcceptance": "BLOCKED",
+    "productionAcceptance": "NO_GO"
+  },
+  "localVerification": {
+    "node": "24.21.0",
+    "pnpm": "10.32.1",
+    "frozenInstall": "PASS",
+    "apiFull": {
+      "passed": 6727,
+      "passedSuites": 353,
+      "skipped": 2164,
+      "skippedSuites": 122,
+      "failed": 0,
+      "source": "security follow-up; application/dependency bytes unchanged in final control registration"
+    },
+    "webFull": {
+      "passed": 3797,
+      "passedFiles": 286,
+      "failed": 0,
+      "skipped": 0,
+      "source": "initial media repair; Web source/dependency resolutions unchanged by follow-ups"
+    },
+    "governanceTests": {
+      "passed": 632,
+      "source": "initial merge repair"
+    },
+    "focusedMongo": {
+      "passed": 34,
+      "includedInApiTotal": true
+    },
+    "r27RegressionTests": {
+      "passed": 27
+    },
+    "dependencyAudits": {
+      "full": "ZERO_FINDINGS",
+      "production": "ZERO_FINDINGS",
+      "exceptionsAdded": false
+    },
+    "r27Controls": {
+      "baseline": "707dcb4150828830a9bb6179a5d475423f15f279",
+      "repair": "04b6ed9ecd3c611bec07746e0c0ed8a4d62bc76a",
+      "bothIndependentFrozenGenerateBuildTypecheck": "PASS",
+      "identicalDependencyPaths": 26,
+      "actualFinalSourceSelector": "PASS"
+    },
+    "typechecksAndBuilds": "PASS",
+    "localAffectedBrowser": {
+      "status": "BLOCKED",
+      "reason": "Pinned Chromium official download HTTP 403",
+      "discoveredCases": 105,
+      "executedCases": 0
+    }
+  },
+  "reviewBoundaries": {
+    "sourceInspectionIsNotExecution": true,
+    "historicalAcceptanceIsNotCurrentAcceptance": true,
+    "overlappingCountsNotAdditive": true,
+    "financialPayoutsSeparateFromSubscriptionCollections": true
+  },
+  "productionBlockers": [
+    {
+      "id": "PROTECTION",
+      "evidence": "governance-evidence.json",
+      "observed": "develop protected=false; repository rulesets=[]; administrative API403; browser is signed out"
+    },
+    {
+      "id": "HOSTED_RUNTIME",
+      "evidence": "HOSTED_READINESS_2026-12-10.md",
+      "observed": "Both Railway environments offline; API readiness404; old Vercel web remains reachable"
+    },
+    {
+      "id": "RECOVERY",
+      "evidence": "STAGING_ACCEPTANCE_PLAN.md",
+      "observed": "Current data readback, backup restoration and accepted-source migration/API/Web alignment outstanding"
+    },
+    {
+      "id": "EXTERNAL_PROVIDERS",
+      "evidence": "HOSTED_READINESS_2026-12-10.md",
+      "observed": "Both APIs lack OPENAI_API_KEY and OPENAI_MODEL names; staging WhatsApp inputs and actual authorized receipt evidence outstanding"
+    },
+    {
+      "id": "G3",
+      "evidence": "SPRINT_AUDIT.md",
+      "observed": "Integrated source but seven mandatory evidence categories NOT_RUN"
+    },
+    {
+      "id": "R34_R38",
+      "evidence": "sprint-audit.json",
+      "observed": "58 of58 reserved runtime paths absent; final runtime delivery and certification remain"
+    },
+    {
+      "id": "HOSTED_COMPATIBILITY",
+      "evidence": "STAGING_ACCEPTANCE_PLAN.md",
+      "observed": "Hosted PostgreSQL18/Redis8.2 vs CI PostgreSQL16/Redis7; compatible candidate proof required, no retained-volume downgrade"
+    }
+  ],
+  "authorizationOrInputQuestions": {
+    "otpRecipient": "Requested authorized test number; no message sent",
+    "aiConfiguration": "Requested existing approved secret-store configuration; no secret value requested",
+    "shutdownAndExternalBackup": "Requested shutdown intent and external backup location"
+  },
+  "noDeploymentPerformed": true,
+  "noProductionDataChanged": true,
+  "records": {
+    "initialAudit": "SPRINT_AUDIT.md",
+    "registry": "sprint-audit.json",
+    "coordinator": "README.md",
+    "hosted": "HOSTED_READINESS_2026-12-10.md",
+    "stagingPlan": "STAGING_ACCEPTANCE_PLAN.md"
+  }
+}

@@ -1,0 +1,2378 @@
+{
+  "schemaVersion": 1,
+  "auditDate": "2026-12-10",
+  "scope": "Read-only live platform metadata, bounded logs, DNS/TLS and public GET",
+  "mutationsPerformed": false,
+  "railwayStagingStatus": {
+    "environment": {
+      "id": "621b44d1-dc9b-4946-8b5f-43096f41b74d",
+      "name": "staging"
+    },
+    "services": [
+      {
+        "serviceId": "5db27914-da3a-4e65-9b79-2162069bf6db",
+        "serviceName": "test-mail",
+        "state": "offline",
+        "statusText": "Offline",
+        "activeDeployments": [],
+        "replicaStatus": null,
+        "cronJob": null,
+        "issues": {
+          "warningCount": 0,
+          "criticalCount": 0
+        },
+        "recentFailures": 0,
+        "recentFailedDeployments": [],
+        "hasIssues": false,
+        "isCronJob": false,
+        "hasVolume": false
+      },
+      {
+        "serviceId": "f18eb198-5d89-4fd2-830d-499dd6f1bd7c",
+        "serviceName": "staging-edge",
+        "state": "offline",
+        "statusText": "Offline",
+        "activeDeployments": [],
+        "replicaStatus": null,
+        "cronJob": null,
+        "issues": {
+          "warningCount": 0,
+          "criticalCount": 0
+        },
+        "recentFailures": 0,
+        "recentFailedDeployments": [],
+        "hasIssues": false,
+        "isCronJob": false,
+        "hasVolume": false
+      },
+      {
+        "serviceId": "00a23e08-db24-4d4d-9fd2-4565d8d32fbc",
+        "serviceName": "storage-bootstrap",
+        "state": "offline",
+        "statusText": "Offline",
+        "activeDeployments": [],
+        "replicaStatus": null,
+        "cronJob": null,
+        "issues": {
+          "warningCount": 0,
+          "criticalCount": 0
+        },
+        "recentFailures": 0,
+        "recentFailedDeployments": [],
+        "hasIssues": false,
+        "isCronJob": false,
+        "hasVolume": false
+      },
+      {
+        "serviceId": "17f27114-1cda-4b78-acc6-beac2e4c4582",
+        "serviceName": "clamav",
+        "state": "offline",
+        "statusText": "Offline",
+        "activeDeployments": [],
+        "replicaStatus": null,
+        "cronJob": null,
+        "issues": {
+          "warningCount": 0,
+          "criticalCount": 0
+        },
+        "recentFailures": 0,
+        "recentFailedDeployments": [],
+        "hasIssues": false,
+        "isCronJob": false,
+        "hasVolume": true
+      },
+      {
+        "serviceId": "453ca69d-635b-4416-99d2-4fb7e0d1957a",
+        "serviceName": "db-bootstrap",
+        "state": "offline",
+        "statusText": "Offline",
+        "activeDeployments": [],
+        "replicaStatus": null,
+        "cronJob": null,
+        "issues": {
+          "warningCount": 0,
+          "criticalCount": 0
+        },
+        "recentFailures": 0,
+        "recentFailedDeployments": [],
+        "hasIssues": false,
+        "isCronJob": false,
+        "hasVolume": false
+      },
+      {
+        "serviceId": "134cd0ae-9a69-476b-a41a-2c809929989c",
+        "serviceName": "object-store",
+        "state": "offline",
+        "statusText": "Offline",
+        "activeDeployments": [],
+        "replicaStatus": null,
+        "cronJob": null,
+        "issues": {
+          "warningCount": 0,
+          "criticalCount": 0
+        },
+        "recentFailures": 0,
+        "recentFailedDeployments": [],
+        "hasIssues": false,
+        "isCronJob": false,
+        "hasVolume": true
+      },
+      {
+        "serviceId": "6dfda9f7-7499-4b07-93f8-ab6f0b8cdd14",
+        "serviceName": "Redis",
+        "state": "offline",
+        "statusText": "Offline",
+        "activeDeployments": [],
+        "replicaStatus": null,
+        "cronJob": null,
+        "issues": {
+          "warningCount": 0,
+          "criticalCount": 0
+        },
+        "recentFailures": 0,
+        "recentFailedDeployments": [],
+        "hasIssues": false,
+        "isCronJob": false,
+        "hasVolume": true
+      },
+      {
+        "serviceId": "9551b8a9-32b6-440c-8700-e9c6f2731f73",
+        "serviceName": "api",
+        "state": "offline",
+        "statusText": "Offline",
+        "activeDeployments": [],
+        "replicaStatus": null,
+        "cronJob": null,
+        "issues": {
+          "warningCount": 0,
+          "criticalCount": 0
+        },
+        "recentFailures": 0,
+        "recentFailedDeployments": [],
+        "hasIssues": false,
+        "isCronJob": false,
+        "hasVolume": false
+      },
+      {
+        "serviceId": "7c573d29-b35b-401f-bc1e-3641690708ad",
+        "serviceName": "Postgres",
+        "state": "offline",
+        "statusText": "Offline",
+        "activeDeployments": [],
+        "replicaStatus": null,
+        "cronJob": null,
+        "issues": {
+          "warningCount": 0,
+          "criticalCount": 0
+        },
+        "recentFailures": 0,
+        "recentFailedDeployments": [],
+        "hasIssues": false,
+        "isCronJob": false,
+        "hasVolume": true
+      },
+      {
+        "serviceId": "7488e1b5-7dc9-4ded-ab45-457fa2aed3be",
+        "serviceName": "migrate",
+        "state": "offline",
+        "statusText": "Offline",
+        "activeDeployments": [],
+        "replicaStatus": null,
+        "cronJob": null,
+        "issues": {
+          "warningCount": 0,
+          "criticalCount": 0
+        },
+        "recentFailures": 0,
+        "recentFailedDeployments": [],
+        "hasIssues": false,
+        "isCronJob": false,
+        "hasVolume": false
+      }
+    ],
+    "pendingWork": [],
+    "summary": {
+      "totalServices": 10,
+      "servicesWithIssues": 0,
+      "totalFailures": 0
+    }
+  },
+  "railwayProductionStatus": {
+    "environment": {
+      "id": "10e1f17c-b6ae-4e68-94c8-eb44a9a80d86",
+      "name": "production"
+    },
+    "services": [
+      {
+        "serviceId": "d528e3d7-8452-43ae-a7f9-ccdf55090d46",
+        "serviceName": "test-mail",
+        "state": "offline",
+        "statusText": "Offline",
+        "activeDeployments": [],
+        "replicaStatus": null,
+        "cronJob": null,
+        "issues": {
+          "warningCount": 0,
+          "criticalCount": 0
+        },
+        "recentFailures": 0,
+        "recentFailedDeployments": [],
+        "hasIssues": false,
+        "isCronJob": false,
+        "hasVolume": false
+      },
+      {
+        "serviceId": "2ff41516-a626-4bea-88fe-9b0d3324052f",
+        "serviceName": "clamav",
+        "state": "offline",
+        "statusText": "Offline",
+        "activeDeployments": [],
+        "replicaStatus": null,
+        "cronJob": null,
+        "issues": {
+          "warningCount": 0,
+          "criticalCount": 0
+        },
+        "recentFailures": 0,
+        "recentFailedDeployments": [],
+        "hasIssues": false,
+        "isCronJob": false,
+        "hasVolume": true
+      },
+      {
+        "serviceId": "315117a6-ec2f-4eac-a58a-9999dbed411a",
+        "serviceName": "Postgres",
+        "state": "offline",
+        "statusText": "Offline",
+        "activeDeployments": [],
+        "replicaStatus": null,
+        "cronJob": null,
+        "issues": {
+          "warningCount": 0,
+          "criticalCount": 0
+        },
+        "recentFailures": 0,
+        "recentFailedDeployments": [],
+        "hasIssues": false,
+        "isCronJob": false,
+        "hasVolume": true
+      },
+      {
+        "serviceId": "0d78dae2-5235-49c6-8fdd-f0ea62e30341",
+        "serviceName": "object-store",
+        "state": "offline",
+        "statusText": "Offline",
+        "activeDeployments": [],
+        "replicaStatus": null,
+        "cronJob": null,
+        "issues": {
+          "warningCount": 0,
+          "criticalCount": 0
+        },
+        "recentFailures": 0,
+        "recentFailedDeployments": [],
+        "hasIssues": false,
+        "isCronJob": false,
+        "hasVolume": true
+      },
+      {
+        "serviceId": "4d999de4-b5eb-4381-9082-45a9aa46e94d",
+        "serviceName": "db-bootstrap",
+        "state": "offline",
+        "statusText": "Offline",
+        "activeDeployments": [],
+        "replicaStatus": null,
+        "cronJob": null,
+        "issues": {
+          "warningCount": 0,
+          "criticalCount": 0
+        },
+        "recentFailures": 0,
+        "recentFailedDeployments": [],
+        "hasIssues": false,
+        "isCronJob": false,
+        "hasVolume": false
+      },
+      {
+        "serviceId": "41753803-99ba-42d9-815f-97bbb4543ab6",
+        "serviceName": "production-edge",
+        "state": "offline",
+        "statusText": "Offline",
+        "activeDeployments": [],
+        "replicaStatus": null,
+        "cronJob": null,
+        "issues": {
+          "warningCount": 0,
+          "criticalCount": 0
+        },
+        "recentFailures": 0,
+        "recentFailedDeployments": [],
+        "hasIssues": false,
+        "isCronJob": false,
+        "hasVolume": false
+      },
+      {
+        "serviceId": "746489f3-2007-4e5c-a779-368ee59dfaff",
+        "serviceName": "storage-bootstrap",
+        "state": "offline",
+        "statusText": "Offline",
+        "activeDeployments": [],
+        "replicaStatus": null,
+        "cronJob": null,
+        "issues": {
+          "warningCount": 0,
+          "criticalCount": 0
+        },
+        "recentFailures": 0,
+        "recentFailedDeployments": [],
+        "hasIssues": false,
+        "isCronJob": false,
+        "hasVolume": false
+      },
+      {
+        "serviceId": "9acd2fd9-3d54-4feb-a850-a4be54d702bd",
+        "serviceName": "Redis",
+        "state": "offline",
+        "statusText": "Offline",
+        "activeDeployments": [],
+        "replicaStatus": null,
+        "cronJob": null,
+        "issues": {
+          "warningCount": 0,
+          "criticalCount": 0
+        },
+        "recentFailures": 0,
+        "recentFailedDeployments": [],
+        "hasIssues": false,
+        "isCronJob": false,
+        "hasVolume": true
+      },
+      {
+        "serviceId": "08fd99fd-2c44-434f-935c-f9778324847c",
+        "serviceName": "migrate",
+        "state": "offline",
+        "statusText": "Offline",
+        "activeDeployments": [],
+        "replicaStatus": null,
+        "cronJob": null,
+        "issues": {
+          "warningCount": 0,
+          "criticalCount": 0
+        },
+        "recentFailures": 0,
+        "recentFailedDeployments": [],
+        "hasIssues": false,
+        "isCronJob": false,
+        "hasVolume": false
+      },
+      {
+        "serviceId": "84511c91-93f4-4976-a7b8-a67cfb124d8c",
+        "serviceName": "api",
+        "state": "offline",
+        "statusText": "Offline",
+        "activeDeployments": [],
+        "replicaStatus": null,
+        "cronJob": null,
+        "issues": {
+          "warningCount": 0,
+          "criticalCount": 0
+        },
+        "recentFailures": 0,
+        "recentFailedDeployments": [],
+        "hasIssues": false,
+        "isCronJob": false,
+        "hasVolume": false
+      }
+    ],
+    "pendingWork": [
+      {
+        "id": "patch:d58872c9-51ad-42d3-973d-da7402b1296a",
+        "kind": "EnvironmentPatch",
+        "status": "staged",
+        "changes": [
+          {
+            "kind": "resource.update",
+            "address": "service.84511c91-93f4-4976-a7b8-a67cfb124d8c",
+            "serviceId": "84511c91-93f4-4976-a7b8-a67cfb124d8c"
+          },
+          {
+            "kind": "variable.set",
+            "address": "service.84511c91-93f4-4976-a7b8-a67cfb124d8c",
+            "serviceId": "84511c91-93f4-4976-a7b8-a67cfb124d8c",
+            "variable": "SOURCE_SHA"
+          },
+          {
+            "kind": "variable.set",
+            "address": "service.84511c91-93f4-4976-a7b8-a67cfb124d8c",
+            "serviceId": "84511c91-93f4-4976-a7b8-a67cfb124d8c",
+            "variable": "HSM_SOURCE_SHA"
+          }
+        ],
+        "startedAt": "2026-11-30T16:35:45.741Z",
+        "workflowId": "commitChanges/10e1f17c-b6ae-4e68-94c8-eb44a9a80d86/d58872c9-51ad-42d3-973d-da7402b1296a"
+      }
+    ],
+    "summary": {
+      "totalServices": 10,
+      "servicesWithIssues": 0,
+      "totalFailures": 0
+    }
+  },
+  "railwayStagingInventory": {
+    "project": {
+      "id": "df652344-efe8-4915-9156-411711e5d817",
+      "name": "hsm-staging",
+      "workspaceName": "My Projects"
+    },
+    "environment": {
+      "id": "621b44d1-dc9b-4946-8b5f-43096f41b74d",
+      "name": "staging",
+      "isEphemeral": false
+    },
+    "staged": null,
+    "region": null,
+    "services": [
+      {
+        "id": "00a23e08-db24-4d4d-9fd2-4565d8d32fbc",
+        "name": "storage-bootstrap",
+        "state": "live",
+        "source": {
+          "image": "alpine:3.23",
+          "repo": null,
+          "branch": null
+        },
+        "regions": ["asia-southeast1-eqsg3a"],
+        "numReplicas": 1,
+        "cronSchedule": null,
+        "volumeMounts": [],
+        "latestDeployment": {
+          "id": "87a55f59-220f-416a-8481-dcf92e7f0450",
+          "status": "FAILED",
+          "createdAt": "2026-11-09T20:40:48.046Z",
+          "url": null
+        },
+        "stagedChangeCount": 0
+      },
+      {
+        "id": "5db27914-da3a-4e65-9b79-2162069bf6db",
+        "name": "test-mail",
+        "state": "live",
+        "source": {
+          "image": "axllent/mailpit",
+          "repo": null,
+          "branch": null
+        },
+        "regions": ["asia-southeast1-eqsg3a"],
+        "numReplicas": 1,
+        "cronSchedule": null,
+        "volumeMounts": [],
+        "latestDeployment": null,
+        "stagedChangeCount": 0
+      },
+      {
+        "id": "453ca69d-635b-4416-99d2-4fb7e0d1957a",
+        "name": "db-bootstrap",
+        "state": "live",
+        "source": {
+          "image": "postgres:18-alpine",
+          "repo": null,
+          "branch": null
+        },
+        "regions": ["asia-southeast1-eqsg3a"],
+        "numReplicas": 1,
+        "cronSchedule": null,
+        "volumeMounts": [],
+        "latestDeployment": null,
+        "stagedChangeCount": 0
+      },
+      {
+        "id": "7488e1b5-7dc9-4ded-ab45-457fa2aed3be",
+        "name": "migrate",
+        "state": "live",
+        "source": {
+          "image": null,
+          "repo": "baraabd/homeservicemarketplace",
+          "branch": "develop"
+        },
+        "regions": ["asia-southeast1-eqsg3a"],
+        "numReplicas": 1,
+        "cronSchedule": null,
+        "volumeMounts": [],
+        "latestDeployment": null,
+        "stagedChangeCount": 0
+      },
+      {
+        "id": "9551b8a9-32b6-440c-8700-e9c6f2731f73",
+        "name": "api",
+        "state": "live",
+        "source": {
+          "image": null,
+          "repo": "baraabd/homeservicemarketplace",
+          "branch": "develop"
+        },
+        "regions": ["asia-southeast1-eqsg3a"],
+        "numReplicas": 1,
+        "cronSchedule": null,
+        "volumeMounts": [],
+        "latestDeployment": {
+          "id": "a714e62d-c3be-4b62-89b0-f35d02accb45",
+          "status": "FAILED",
+          "createdAt": "2026-11-12T10:04:45.566Z",
+          "url": null
+        },
+        "stagedChangeCount": 0
+      },
+      {
+        "id": "f18eb198-5d89-4fd2-830d-499dd6f1bd7c",
+        "name": "staging-edge",
+        "state": "live",
+        "source": {
+          "image": "nginx:stable-alpine",
+          "repo": null,
+          "branch": null
+        },
+        "regions": ["asia-southeast1-eqsg3a"],
+        "numReplicas": 1,
+        "cronSchedule": null,
+        "volumeMounts": [],
+        "latestDeployment": null,
+        "stagedChangeCount": 0
+      },
+      {
+        "id": "17f27114-1cda-4b78-acc6-beac2e4c4582",
+        "name": "clamav",
+        "state": "live",
+        "source": {
+          "image": "clamav/clamav:stable",
+          "repo": null,
+          "branch": null
+        },
+        "regions": ["asia-southeast1-eqsg3a"],
+        "numReplicas": 1,
+        "cronSchedule": null,
+        "volumeMounts": [
+          {
+            "volumeId": "e71acff6-bc8a-441d-8a85-107aff5958da",
+            "volumeName": "hsm-staging-clamav-db",
+            "mountPath": "/var/lib/clamav"
+          }
+        ],
+        "latestDeployment": null,
+        "stagedChangeCount": 0
+      },
+      {
+        "id": "134cd0ae-9a69-476b-a41a-2c809929989c",
+        "name": "object-store",
+        "state": "live",
+        "source": {
+          "image": null,
+          "repo": "railwayapp-templates/minio",
+          "branch": "main"
+        },
+        "regions": ["asia-southeast1-eqsg3a"],
+        "numReplicas": 1,
+        "cronSchedule": null,
+        "volumeMounts": [
+          {
+            "volumeId": "63475326-bad5-4f9f-b413-bf5d38fb8555",
+            "volumeName": "hsm-staging-object-data",
+            "mountPath": "/data"
+          }
+        ],
+        "latestDeployment": null,
+        "stagedChangeCount": 0
+      },
+      {
+        "id": "7c573d29-b35b-401f-bc1e-3641690708ad",
+        "name": "Postgres",
+        "state": "live",
+        "source": {
+          "image": "ghcr.io/railwayapp-templates/postgres-ssl:18",
+          "repo": null,
+          "branch": null
+        },
+        "regions": ["asia-southeast1-eqsg3a"],
+        "numReplicas": 1,
+        "cronSchedule": null,
+        "volumeMounts": [
+          {
+            "volumeId": "6a981a44-f9e8-4179-8ac0-24f05a2c71b4",
+            "volumeName": "postgres-volume",
+            "mountPath": "/var/lib/postgresql/data"
+          }
+        ],
+        "latestDeployment": null,
+        "stagedChangeCount": 0
+      },
+      {
+        "id": "6dfda9f7-7499-4b07-93f8-ab6f0b8cdd14",
+        "name": "Redis",
+        "state": "live",
+        "source": {
+          "image": "redis:8.2",
+          "repo": null,
+          "branch": null
+        },
+        "regions": ["asia-southeast1-eqsg3a"],
+        "numReplicas": 1,
+        "cronSchedule": null,
+        "volumeMounts": [
+          {
+            "volumeId": "d8328020-7923-42fb-8d1e-297d3c182536",
+            "volumeName": "redis-volume",
+            "mountPath": "/data"
+          }
+        ],
+        "latestDeployment": null,
+        "stagedChangeCount": 0
+      }
+    ],
+    "volumes": [
+      {
+        "id": "d8328020-7923-42fb-8d1e-297d3c182536",
+        "name": "redis-volume",
+        "state": "live",
+        "region": "asia-southeast1-eqsg3a",
+        "sizeMB": 5000,
+        "mountedOn": {
+          "serviceId": "6dfda9f7-7499-4b07-93f8-ab6f0b8cdd14",
+          "serviceName": "Redis",
+          "mountPath": "/data"
+        },
+        "stagedChangeCount": 0
+      },
+      {
+        "id": "6a981a44-f9e8-4179-8ac0-24f05a2c71b4",
+        "name": "postgres-volume",
+        "state": "live",
+        "region": "asia-southeast1-eqsg3a",
+        "sizeMB": 5000,
+        "mountedOn": {
+          "serviceId": "7c573d29-b35b-401f-bc1e-3641690708ad",
+          "serviceName": "Postgres",
+          "mountPath": "/var/lib/postgresql/data"
+        },
+        "stagedChangeCount": 0
+      },
+      {
+        "id": "e71acff6-bc8a-441d-8a85-107aff5958da",
+        "name": "hsm-staging-clamav-db",
+        "state": "live",
+        "region": "asia-southeast1-eqsg3a",
+        "sizeMB": 2048,
+        "mountedOn": {
+          "serviceId": "17f27114-1cda-4b78-acc6-beac2e4c4582",
+          "serviceName": "clamav",
+          "mountPath": "/var/lib/clamav"
+        },
+        "stagedChangeCount": 0
+      },
+      {
+        "id": "63475326-bad5-4f9f-b413-bf5d38fb8555",
+        "name": "hsm-staging-object-data",
+        "state": "live",
+        "region": "asia-southeast1-eqsg3a",
+        "sizeMB": 1024,
+        "mountedOn": {
+          "serviceId": "134cd0ae-9a69-476b-a41a-2c809929989c",
+          "serviceName": "object-store",
+          "mountPath": "/data"
+        },
+        "stagedChangeCount": 0
+      }
+    ],
+    "buckets": [],
+    "sharedVariableNames": ["HSM_CA_CERT"]
+  },
+  "railwayProductionInventory": {
+    "project": {
+      "id": "f427bb19-ffcf-40db-9cb8-ec29113f9061",
+      "name": "hsm-production",
+      "workspaceName": "My Projects"
+    },
+    "environment": {
+      "id": "10e1f17c-b6ae-4e68-94c8-eb44a9a80d86",
+      "name": "production",
+      "isEphemeral": false
+    },
+    "staged": {
+      "patchId": "d58872c9-51ad-42d3-973d-da7402b1296a",
+      "status": "STAGED",
+      "changeCount": 3,
+      "message": null,
+      "createdAt": "2026-11-30T16:35:45.741Z",
+      "updatedAt": "2026-11-30T16:35:46.755Z"
+    },
+    "region": null,
+    "services": [
+      {
+        "id": "41753803-99ba-42d9-815f-97bbb4543ab6",
+        "name": "production-edge",
+        "state": "live",
+        "source": {
+          "image": "nginx:stable-alpine",
+          "repo": null,
+          "branch": null
+        },
+        "regions": ["asia-southeast1-eqsg3a"],
+        "numReplicas": 1,
+        "cronSchedule": null,
+        "volumeMounts": [],
+        "latestDeployment": null,
+        "stagedChangeCount": 0
+      },
+      {
+        "id": "746489f3-2007-4e5c-a779-368ee59dfaff",
+        "name": "storage-bootstrap",
+        "state": "live",
+        "source": {
+          "image": "alpine:3.23",
+          "repo": null,
+          "branch": null
+        },
+        "regions": ["asia-southeast1-eqsg3a"],
+        "numReplicas": 1,
+        "cronSchedule": null,
+        "volumeMounts": [],
+        "latestDeployment": null,
+        "stagedChangeCount": 0
+      },
+      {
+        "id": "0d78dae2-5235-49c6-8fdd-f0ea62e30341",
+        "name": "object-store",
+        "state": "live",
+        "source": {
+          "image": null,
+          "repo": "railwayapp-templates/minio",
+          "branch": "main"
+        },
+        "regions": ["asia-southeast1-eqsg3a"],
+        "numReplicas": 1,
+        "cronSchedule": null,
+        "volumeMounts": [
+          {
+            "volumeId": "dfec53e5-a45d-4de0-a380-898297caa61b",
+            "volumeName": "hsm-production-objects",
+            "mountPath": "/data"
+          }
+        ],
+        "latestDeployment": null,
+        "stagedChangeCount": 0
+      },
+      {
+        "id": "4d999de4-b5eb-4381-9082-45a9aa46e94d",
+        "name": "db-bootstrap",
+        "state": "live",
+        "source": {
+          "image": "postgres:18-alpine",
+          "repo": null,
+          "branch": null
+        },
+        "regions": ["asia-southeast1-eqsg3a"],
+        "numReplicas": 1,
+        "cronSchedule": null,
+        "volumeMounts": [],
+        "latestDeployment": null,
+        "stagedChangeCount": 0
+      },
+      {
+        "id": "2ff41516-a626-4bea-88fe-9b0d3324052f",
+        "name": "clamav",
+        "state": "live",
+        "source": {
+          "image": "clamav/clamav:stable",
+          "repo": null,
+          "branch": null
+        },
+        "regions": ["asia-southeast1-eqsg3a"],
+        "numReplicas": 1,
+        "cronSchedule": null,
+        "volumeMounts": [
+          {
+            "volumeId": "7566b5bd-048c-4bf5-8cb0-3f07066d635d",
+            "volumeName": "hsm-production-clamav-db",
+            "mountPath": "/var/lib/clamav"
+          }
+        ],
+        "latestDeployment": null,
+        "stagedChangeCount": 0
+      },
+      {
+        "id": "315117a6-ec2f-4eac-a58a-9999dbed411a",
+        "name": "Postgres",
+        "state": "live",
+        "source": {
+          "image": "ghcr.io/railwayapp-templates/postgres-ssl:18",
+          "repo": null,
+          "branch": null
+        },
+        "regions": ["asia-southeast1-eqsg3a"],
+        "numReplicas": 1,
+        "cronSchedule": null,
+        "volumeMounts": [
+          {
+            "volumeId": "ada79f0c-fdce-4d79-aed7-8a7fe193d850",
+            "volumeName": "hsm-production-postgres",
+            "mountPath": "/var/lib/postgresql/data"
+          }
+        ],
+        "latestDeployment": null,
+        "stagedChangeCount": 0
+      },
+      {
+        "id": "9acd2fd9-3d54-4feb-a850-a4be54d702bd",
+        "name": "Redis",
+        "state": "live",
+        "source": {
+          "image": "redis:8.2",
+          "repo": null,
+          "branch": null
+        },
+        "regions": ["asia-southeast1-eqsg3a"],
+        "numReplicas": 1,
+        "cronSchedule": null,
+        "volumeMounts": [
+          {
+            "volumeId": "078f1ca1-dd61-4af5-aa57-3c6106425540",
+            "volumeName": "hsm-production-redis",
+            "mountPath": "/data"
+          }
+        ],
+        "latestDeployment": null,
+        "stagedChangeCount": 0
+      },
+      {
+        "id": "d528e3d7-8452-43ae-a7f9-ccdf55090d46",
+        "name": "test-mail",
+        "state": "live",
+        "source": {
+          "image": "axllent/mailpit",
+          "repo": null,
+          "branch": null
+        },
+        "regions": ["asia-southeast1-eqsg3a"],
+        "numReplicas": 1,
+        "cronSchedule": null,
+        "volumeMounts": [],
+        "latestDeployment": null,
+        "stagedChangeCount": 0
+      },
+      {
+        "id": "84511c91-93f4-4976-a7b8-a67cfb124d8c",
+        "name": "api",
+        "state": "live-with-staged-changes",
+        "source": {
+          "image": null,
+          "repo": "baraabd/homeservicemarketplace",
+          "branch": "main"
+        },
+        "regions": ["asia-southeast1-eqsg3a"],
+        "numReplicas": 1,
+        "cronSchedule": null,
+        "volumeMounts": [],
+        "latestDeployment": {
+          "id": "4b755352-eff5-4476-beab-7ffe2991935f",
+          "status": "FAILED",
+          "createdAt": "2026-11-29T17:35:21.326Z",
+          "url": null
+        },
+        "stagedChangeCount": 3
+      },
+      {
+        "id": "08fd99fd-2c44-434f-935c-f9778324847c",
+        "name": "migrate",
+        "state": "live",
+        "source": {
+          "image": null,
+          "repo": "baraabd/homeservicemarketplace",
+          "branch": "main"
+        },
+        "regions": ["asia-southeast1-eqsg3a"],
+        "numReplicas": 1,
+        "cronSchedule": null,
+        "volumeMounts": [],
+        "latestDeployment": null,
+        "stagedChangeCount": 0
+      }
+    ],
+    "volumes": [
+      {
+        "id": "078f1ca1-dd61-4af5-aa57-3c6106425540",
+        "name": "hsm-production-redis",
+        "state": "live",
+        "region": "asia-southeast1-eqsg3a",
+        "sizeMB": 5000,
+        "mountedOn": {
+          "serviceId": "9acd2fd9-3d54-4feb-a850-a4be54d702bd",
+          "serviceName": "Redis",
+          "mountPath": "/data"
+        },
+        "stagedChangeCount": 0
+      },
+      {
+        "id": "7566b5bd-048c-4bf5-8cb0-3f07066d635d",
+        "name": "hsm-production-clamav-db",
+        "state": "live",
+        "region": "asia-southeast1-eqsg3a",
+        "sizeMB": 2048,
+        "mountedOn": {
+          "serviceId": "2ff41516-a626-4bea-88fe-9b0d3324052f",
+          "serviceName": "clamav",
+          "mountPath": "/var/lib/clamav"
+        },
+        "stagedChangeCount": 0
+      },
+      {
+        "id": "ada79f0c-fdce-4d79-aed7-8a7fe193d850",
+        "name": "hsm-production-postgres",
+        "state": "live",
+        "region": "asia-southeast1-eqsg3a",
+        "sizeMB": 5000,
+        "mountedOn": {
+          "serviceId": "315117a6-ec2f-4eac-a58a-9999dbed411a",
+          "serviceName": "Postgres",
+          "mountPath": "/var/lib/postgresql/data"
+        },
+        "stagedChangeCount": 0
+      },
+      {
+        "id": "dfec53e5-a45d-4de0-a380-898297caa61b",
+        "name": "hsm-production-objects",
+        "state": "live",
+        "region": "asia-southeast1-eqsg3a",
+        "sizeMB": 2048,
+        "mountedOn": {
+          "serviceId": "0d78dae2-5235-49c6-8fdd-f0ea62e30341",
+          "serviceName": "object-store",
+          "mountPath": "/data"
+        },
+        "stagedChangeCount": 0
+      }
+    ],
+    "buckets": [],
+    "sharedVariableNames": []
+  },
+  "dns": [
+    {
+      "service": {
+        "id": "9551b8a9-32b6-440c-8700-e9c6f2731f73",
+        "name": "api"
+      },
+      "environment": {
+        "id": "621b44d1-dc9b-4946-8b5f-43096f41b74d",
+        "name": "staging"
+      },
+      "domain": {
+        "id": "ef5b0517-1742-419a-8d0f-74ddcf8a4a27",
+        "domain": "api.staging.findservice.site",
+        "kind": "custom",
+        "targetPort": 4000
+      },
+      "railwayManaged": false,
+      "verified": true,
+      "certificate": {
+        "status": "CERTIFICATE_STATUS_TYPE_VALID",
+        "errorMessage": null,
+        "retryable": null
+      },
+      "dnsRecords": [
+        {
+          "hostLabel": "api.staging",
+          "fqdn": "api.staging.findservice.site",
+          "recordType": "DNS_RECORD_TYPE_CNAME",
+          "purpose": "DNS_RECORD_PURPOSE_TRAFFIC_ROUTE",
+          "requiredValue": "tais7kgg.up.railway.app",
+          "currentValue": "tais7kgg.up.railway.app",
+          "status": "DNS_RECORD_STATUS_PROPAGATED"
+        }
+      ]
+    },
+    {
+      "service": {
+        "id": "84511c91-93f4-4976-a7b8-a67cfb124d8c",
+        "name": "api"
+      },
+      "environment": {
+        "id": "10e1f17c-b6ae-4e68-94c8-eb44a9a80d86",
+        "name": "production"
+      },
+      "domain": {
+        "id": "468123d1-874d-4751-bc16-257ef94f8f55",
+        "domain": "api.findservice.site",
+        "kind": "custom",
+        "targetPort": 4000
+      },
+      "railwayManaged": false,
+      "verified": true,
+      "certificate": {
+        "status": "CERTIFICATE_STATUS_TYPE_VALID",
+        "errorMessage": null,
+        "retryable": null
+      },
+      "dnsRecords": [
+        {
+          "hostLabel": "api",
+          "fqdn": "api.findservice.site",
+          "recordType": "DNS_RECORD_TYPE_CNAME",
+          "purpose": "DNS_RECORD_PURPOSE_TRAFFIC_ROUTE",
+          "requiredValue": "6rl8n18l.up.railway.app",
+          "currentValue": "6rl8n18l.up.railway.app",
+          "status": "DNS_RECORD_STATUS_PROPAGATED"
+        }
+      ]
+    }
+  ],
+  "publicHttp": [
+    {
+      "url": "https://findservice.site/",
+      "status": 200,
+      "contentType": "text/html; charset=utf-8",
+      "observation": "Static application HTML; CSP targets api.findservice.site. Browser journey not executed."
+    },
+    {
+      "url": "https://api.findservice.site/health/ready",
+      "status": 404,
+      "body": {
+        "status": "error",
+        "code": 404,
+        "message": "Application not found",
+        "request_id": "r8iJIxuRQ4OibN8aAXC71g"
+      }
+    },
+    {
+      "url": "https://api.staging.findservice.site/health/ready",
+      "status": 404,
+      "body": {
+        "status": "error",
+        "code": 404,
+        "message": "Application not found",
+        "request_id": "j5HSlkZgT1it2Bq4oB_USg"
+      }
+    }
+  ],
+  "observations": {
+    "railway_stage_deployments": {
+      "deployments": [
+        {
+          "id": "41959d66-1d43-45b8-ac98-68a36fe4ab4f",
+          "status": "REMOVED",
+          "createdAt": "2026-11-12T10:26:14.357Z",
+          "updatedAt": "2026-12-09T07:03:26.511Z",
+          "serviceId": "9551b8a9-32b6-440c-8700-e9c6f2731f73",
+          "environmentId": "621b44d1-dc9b-4946-8b5f-43096f41b74d",
+          "url": null,
+          "snapshotId": "9526c0ac-3610-43f1-95f8-9ed67235e8ee",
+          "canRollback": true,
+          "canRedeploy": true,
+          "regions": ["asia-southeast1-eqsg3a"],
+          "meta": {
+            "reason": "deploy",
+            "commitMessage": "fix(deploy): restore builds, isolate sessions and keep hosted media private (#228)",
+            "commitHash": "b95e6b9dff689bab5257183fccd3376a2de04245",
+            "branch": "develop"
+          },
+          "failure": null
+        },
+        {
+          "id": "3788dd55-6ef1-4a3d-af88-05bd22cef305",
+          "status": "REMOVED",
+          "createdAt": "2026-11-12T10:17:21.601Z",
+          "updatedAt": "2026-11-12T10:26:45.585Z",
+          "serviceId": "9551b8a9-32b6-440c-8700-e9c6f2731f73",
+          "environmentId": "621b44d1-dc9b-4946-8b5f-43096f41b74d",
+          "url": null,
+          "snapshotId": "653e2bab-e047-4617-baaa-fdfd7f959883",
+          "canRollback": false,
+          "canRedeploy": true,
+          "regions": ["asia-southeast1-eqsg3a"],
+          "meta": {
+            "reason": "deploy",
+            "commitMessage": "fix(deploy): restore builds, isolate sessions and keep hosted media private (#228)",
+            "commitHash": "b95e6b9dff689bab5257183fccd3376a2de04245",
+            "branch": "develop"
+          },
+          "failure": null
+        },
+        {
+          "id": "1e6a9645-d88c-4f7a-9354-25022ef8133c",
+          "status": "REMOVED",
+          "createdAt": "2026-11-12T10:16:13.946Z",
+          "updatedAt": "2026-11-12T10:17:57.227Z",
+          "serviceId": "9551b8a9-32b6-440c-8700-e9c6f2731f73",
+          "environmentId": "621b44d1-dc9b-4946-8b5f-43096f41b74d",
+          "url": null,
+          "snapshotId": "22a2c946-a853-4ca0-9703-99c37dce0f10",
+          "canRollback": false,
+          "canRedeploy": true,
+          "regions": ["asia-southeast1-eqsg3a"],
+          "meta": {
+            "reason": "redeploy",
+            "commitMessage": "fix(deploy): restore builds, isolate sessions and keep hosted media private (#228)",
+            "commitHash": "b95e6b9dff689bab5257183fccd3376a2de04245",
+            "branch": "develop"
+          },
+          "failure": null
+        },
+        {
+          "id": "a714e62d-c3be-4b62-89b0-f35d02accb45",
+          "status": "FAILED",
+          "createdAt": "2026-11-12T10:04:45.566Z",
+          "updatedAt": "2026-11-12T10:06:54.698Z",
+          "serviceId": "9551b8a9-32b6-440c-8700-e9c6f2731f73",
+          "environmentId": "621b44d1-dc9b-4946-8b5f-43096f41b74d",
+          "url": null,
+          "snapshotId": "e22a1776-f12b-430a-8551-b02d6f597769",
+          "canRollback": false,
+          "canRedeploy": true,
+          "regions": ["asia-southeast1-eqsg3a"],
+          "meta": {
+            "reason": "deploy",
+            "commitMessage": "fix(deploy): restore builds, isolate sessions and keep hosted media private (#228)",
+            "commitHash": "b95e6b9dff689bab5257183fccd3376a2de04245",
+            "branch": "develop"
+          },
+          "failure": {
+            "stage": "PRE_DEPLOY_COMMAND",
+            "reason": "Pre-deploy command failed",
+            "next": "Its output is in the deploy logs (get-logs, type \"deploy\")."
+          }
+        },
+        {
+          "id": "cf4737c0-ab80-4768-aab5-93a356ffa3e0",
+          "status": "FAILED",
+          "createdAt": "2026-11-09T11:33:12.385Z",
+          "updatedAt": "2026-11-09T11:41:10.943Z",
+          "serviceId": "9551b8a9-32b6-440c-8700-e9c6f2731f73",
+          "environmentId": "621b44d1-dc9b-4946-8b5f-43096f41b74d",
+          "url": null,
+          "snapshotId": "a46f0094-f5e1-4999-9dd8-17f40e10e765",
+          "canRollback": false,
+          "canRedeploy": true,
+          "regions": ["asia-southeast1-eqsg3a"],
+          "meta": {
+            "reason": "deploy",
+            "commitMessage": "Require complete legal releases for signup and integrate the launch service catalog (#220)",
+            "commitHash": "704c78491b110c697ff9ecd0b37149fe3a507d41",
+            "branch": "develop"
+          },
+          "failure": {
+            "stage": "HEALTHCHECK",
+            "reason": "Healthcheck failure",
+            "next": "Its healthcheck attempts are in the build logs (get-logs, type \"build\"): the path must answer 200 on the port the app listens on."
+          }
+        }
+      ]
+    },
+    "railway_prod_deployments": {
+      "deployments": [
+        {
+          "id": "0e12f989-183d-4068-9490-5cc2fe1e51dd",
+          "status": "REMOVED",
+          "createdAt": "2026-12-01T12:53:09.178Z",
+          "updatedAt": "2026-12-09T07:03:23.242Z",
+          "serviceId": "84511c91-93f4-4976-a7b8-a67cfb124d8c",
+          "environmentId": "10e1f17c-b6ae-4e68-94c8-eb44a9a80d86",
+          "url": null,
+          "snapshotId": "3313f0b9-046e-4e83-b690-734604294741",
+          "canRollback": true,
+          "canRedeploy": true,
+          "regions": ["asia-southeast1-eqsg3a"],
+          "meta": {
+            "reason": "deploy",
+            "commitMessage": "release: ship WhatsApp recovery and accepted application fixes (#248)",
+            "commitHash": "3a73ff52b7d19a67c6c30279ea31038c186abb27",
+            "branch": "main"
+          },
+          "failure": null
+        },
+        {
+          "id": "8412c023-2a78-4949-974f-be74b3a4bfc2",
+          "status": "REMOVED",
+          "createdAt": "2026-12-01T12:52:40.173Z",
+          "updatedAt": "2026-12-01T12:53:40.993Z",
+          "serviceId": "84511c91-93f4-4976-a7b8-a67cfb124d8c",
+          "environmentId": "10e1f17c-b6ae-4e68-94c8-eb44a9a80d86",
+          "url": null,
+          "snapshotId": "eeb89b04-a8c9-4c22-9e1c-8990ffd07272",
+          "canRollback": false,
+          "canRedeploy": true,
+          "regions": ["asia-southeast1-eqsg3a"],
+          "meta": {
+            "reason": "deploy",
+            "commitMessage": "fix(auth): restore WhatsApp delivery for pending signup and unify production origin (#247)",
+            "commitHash": "c23f5c3319c2f30f7773bba8652ef1db6a3dd54a",
+            "branch": "develop"
+          },
+          "failure": null
+        },
+        {
+          "id": "1a1c1cce-bf49-46e9-bea1-4e625f6f6ef9",
+          "status": "REMOVED",
+          "createdAt": "2026-12-01T12:48:31.628Z",
+          "updatedAt": "2026-12-01T12:53:34.762Z",
+          "serviceId": "84511c91-93f4-4976-a7b8-a67cfb124d8c",
+          "environmentId": "10e1f17c-b6ae-4e68-94c8-eb44a9a80d86",
+          "url": null,
+          "snapshotId": "a30b1816-c0e8-4d9b-80cd-9e5eef5934a4",
+          "canRollback": false,
+          "canRedeploy": true,
+          "regions": ["asia-southeast1-eqsg3a"],
+          "meta": {
+            "reason": "deploy",
+            "commitMessage": "release: ship WhatsApp recovery and accepted application fixes (#248)",
+            "commitHash": "3a73ff52b7d19a67c6c30279ea31038c186abb27",
+            "branch": "main"
+          },
+          "failure": null
+        },
+        {
+          "id": "5962c31c-192e-40bb-80b2-131cf499c999",
+          "status": "REMOVED",
+          "createdAt": "2026-11-29T18:40:53.387Z",
+          "updatedAt": "2026-12-01T12:50:33.393Z",
+          "serviceId": "84511c91-93f4-4976-a7b8-a67cfb124d8c",
+          "environmentId": "10e1f17c-b6ae-4e68-94c8-eb44a9a80d86",
+          "url": null,
+          "snapshotId": "f261ad75-9d46-4964-abf9-8365f610bd6c",
+          "canRollback": false,
+          "canRedeploy": true,
+          "regions": ["asia-southeast1-eqsg3a"],
+          "meta": {
+            "reason": "deploy",
+            "commitMessage": "release: restore production WhatsApp signup and verify authentication (#245)",
+            "commitHash": "c6353104258f575f5c758ea7d7ec689789fe8c63",
+            "branch": "main"
+          },
+          "failure": null
+        },
+        {
+          "id": "4adde97b-6e72-46c3-8c07-a6c3fa1adcdf",
+          "status": "REMOVED",
+          "createdAt": "2026-11-29T17:38:33.977Z",
+          "updatedAt": "2026-11-29T18:42:57.343Z",
+          "serviceId": "84511c91-93f4-4976-a7b8-a67cfb124d8c",
+          "environmentId": "10e1f17c-b6ae-4e68-94c8-eb44a9a80d86",
+          "url": null,
+          "snapshotId": "9407a893-84b4-489c-83a7-04a4be5c91ea",
+          "canRollback": false,
+          "canRedeploy": true,
+          "regions": ["asia-southeast1-eqsg3a"],
+          "meta": {
+            "reason": "deploy",
+            "commitMessage": "Merge pull request #243: release owner-approved Terms and Privacy\n\nRelease HSM-LEGAL-OWNER-2026-11-29-01 and the new approved Terms and Privacy versions. Exact-head PR acceptance passed with all applicable hosted checks; preserve consent history and production validation.",
+            "commitHash": "d9ba6c3f0920585e73d9314fa901fdf7afb25308",
+            "branch": "main"
+          },
+          "failure": null
+        }
+      ]
+    },
+    "vercel_prod_deployment": {
+      "deployment": {
+        "id": "dpl_8xWyu8EWxbxLT7yVLKDvUrgJQL1g",
+        "name": "homeservicemarketplace-web",
+        "url": "homeservicemarketplace-zieqf459g-baraa-abdullatifs-projects.vercel.app",
+        "type": "LAMBDAS",
+        "state": "READY",
+        "createdAt": 1796129631777,
+        "project": {
+          "id": "prj_YPWCvQrGCiVIweinDodgBXIPFxtH",
+          "name": "homeservicemarketplace-web",
+          "framework": "vite"
+        },
+        "meta": {
+          "githubCommitRef": "main",
+          "githubCommitSha": "3a73ff52b7d19a67c6c30279ea31038c186abb27",
+          "githubCommitMessage": "release: ship WhatsApp recovery and accepted application fixes (#248)",
+          "githubRepo": "homeservicemarketplace",
+          "githubOrg": "baraabd"
+        },
+        "alias": [],
+        "target": "production",
+        "regions": ["iad1"],
+        "buildingAt": 1796129633561,
+        "ready": 1796129748198,
+        "readyState": "READY",
+        "aliasError": null
+      }
+    },
+    "vercel_stage_deployments": {
+      "deployments": {
+        "pagination": {
+          "count": 6,
+          "next": 1796531473347,
+          "prev": 1796636672763
+        },
+        "deployments": [
+          {
+            "id": "dpl_EqiSyo5NFChzWxNxehGEAHxnsR22",
+            "name": "hsm-staging-web",
+            "url": "hsm-staging-me65t92hx-baraa-abdullatifs-projects.vercel.app",
+            "created": 1796636672763,
+            "state": "CANCELED",
+            "target": null,
+            "meta": {
+              "githubCommitRef": "fix/provider-portfolio-storage-20261207",
+              "githubCommitSha": "08ee69a58845cb0d4244337cd4e481a968ee1ffb",
+              "githubCommitMessage": "test(storage): probe fallback roots outside the monorepo",
+              "githubRepo": "homeservicemarketplace",
+              "githubOrg": "baraabd"
+            },
+            "inspectorUrl": "https://vercel.com/baraa-abdullatifs-projects/hsm-staging-web/EqiSyo5NFChzWxNxehGEAHxnsR22",
+            "isRollbackCandidate": false
+          },
+          {
+            "id": "dpl_Ge5bVnG9RXm8SzRdq1aJ46bVt5AE",
+            "name": "hsm-staging-web",
+            "url": "hsm-staging-myme1iv9c-baraa-abdullatifs-projects.vercel.app",
+            "created": 1796612034849,
+            "state": "CANCELED",
+            "target": null,
+            "meta": {
+              "githubCommitRef": "control/r27-intake-20261207-repair",
+              "githubCommitSha": "583915607d52eacba36eb8a1ac446ed699d44a49",
+              "githubCommitMessage": "chore(perf): register intake dependency-only repair control\n\nPreserve the inherited runtime. Match only the database workspace manifest and lockfile to the intake candidate for comparable R27 measurement.",
+              "githubRepo": "homeservicemarketplace",
+              "githubOrg": "baraabd"
+            },
+            "inspectorUrl": "https://vercel.com/baraa-abdullatifs-projects/hsm-staging-web/Ge5bVnG9RXm8SzRdq1aJ46bVt5AE",
+            "isRollbackCandidate": false
+          },
+          {
+            "id": "dpl_C2LSuzoLwVbCqDnxH377LPcy5j3w",
+            "name": "hsm-staging-web",
+            "url": "hsm-staging-80f0on2qh-baraa-abdullatifs-projects.vercel.app",
+            "created": 1796612032050,
+            "state": "CANCELED",
+            "target": null,
+            "meta": {
+              "githubCommitRef": "control/r27-intake-20261207-baseline",
+              "githubCommitSha": "a58bbf884f60c448c4a48462cb952c38189486f5",
+              "githubCommitMessage": "chore(perf): register intake dependency-only baseline control\n\nPreserve the inherited runtime. Match only the database workspace manifest and lockfile to the intake candidate for comparable R27 measurement.",
+              "githubRepo": "homeservicemarketplace",
+              "githubOrg": "baraabd"
+            },
+            "inspectorUrl": "https://vercel.com/baraa-abdullatifs-projects/hsm-staging-web/C2LSuzoLwVbCqDnxH377LPcy5j3w",
+            "isRollbackCandidate": false
+          },
+          {
+            "id": "dpl_GQ1YccNDVmwu473cWqTwJTmdPE1W",
+            "name": "hsm-staging-web",
+            "url": "hsm-staging-7550fvcsm-baraa-abdullatifs-projects.vercel.app",
+            "created": 1796534763651,
+            "state": "CANCELED",
+            "target": null,
+            "meta": {
+              "githubCommitRef": "fix/provider-market-media-consistency-20261206",
+              "githubCommitSha": "6ee8afe7264431f657f7fbedd0f35bcb67177d3c",
+              "githubCommitMessage": "fix(database): keep city attributes in Prisma generation order",
+              "githubRepo": "homeservicemarketplace",
+              "githubOrg": "baraabd"
+            },
+            "inspectorUrl": "https://vercel.com/baraa-abdullatifs-projects/hsm-staging-web/GQ1YccNDVmwu473cWqTwJTmdPE1W",
+            "isRollbackCandidate": false
+          },
+          {
+            "id": "dpl_A4mdSYwdET3XAfXtuMknrDL8ev7M",
+            "name": "hsm-staging-web",
+            "url": "hsm-staging-jmyaf695d-baraa-abdullatifs-projects.vercel.app",
+            "created": 1796531473913,
+            "state": "CANCELED",
+            "target": null,
+            "meta": {
+              "githubCommitRef": "control/r27-market-startup-20261206-repair",
+              "githubCommitSha": "b0b44b0b4c316163f44558339de8993936ee631c",
+              "githubCommitMessage": "chore(perf): preserve dependency identity for clean API startup repair control",
+              "githubRepo": "homeservicemarketplace",
+              "githubOrg": "baraabd"
+            },
+            "inspectorUrl": "https://vercel.com/baraa-abdullatifs-projects/hsm-staging-web/A4mdSYwdET3XAfXtuMknrDL8ev7M",
+            "isRollbackCandidate": false
+          },
+          {
+            "id": "dpl_CAMivHehgjLUqWE1yeDXMEwhUSRZ",
+            "name": "hsm-staging-web",
+            "url": "hsm-staging-o2bvzfoxv-baraa-abdullatifs-projects.vercel.app",
+            "created": 1796531473347,
+            "state": "CANCELED",
+            "target": null,
+            "meta": {
+              "githubCommitRef": "control/r27-market-startup-20261206-baseline",
+              "githubCommitSha": "0cad30a1f6c72e4b9957eee0c1c6ed9d84ead19d",
+              "githubCommitMessage": "chore(perf): preserve dependency identity for clean API startup baseline control",
+              "githubRepo": "homeservicemarketplace",
+              "githubOrg": "baraabd"
+            },
+            "inspectorUrl": "https://vercel.com/baraa-abdullatifs-projects/hsm-staging-web/CAMivHehgjLUqWE1yeDXMEwhUSRZ",
+            "isRollbackCandidate": false
+          }
+        ]
+      }
+    },
+    "vercel_prod_domains": {
+      "aliases": [
+        {
+          "alias": "homeservicemarketplace-6cbd08-routes-baraa-abdullatifs-projects.vercel.app",
+          "created": "2026-11-30T10:02:07.611Z",
+          "createdAt": 1796032927611,
+          "deletedAt": null,
+          "deployment": {
+            "id": "dpl_AstmEahXy6rav1LPqCnj2r3HaYLL",
+            "url": "homeservicemarketplace-c8cfqup42-baraa-abdullatifs-projects.vercel.app"
+          },
+          "deploymentId": "dpl_AstmEahXy6rav1LPqCnj2r3HaYLL",
+          "projectId": "prj_YPWCvQrGCiVIweinDodgBXIPFxtH",
+          "redirect": null,
+          "redirectStatusCode": null,
+          "updatedAt": 1796032927611
+        },
+        {
+          "alias": "homeservicemarketplace-web-baraa-abdullatifs-projects.vercel.app",
+          "created": "2026-11-04T16:04:29.761Z",
+          "createdAt": 1793808269761,
+          "deletedAt": null,
+          "deployment": {
+            "id": "dpl_8xWyu8EWxbxLT7yVLKDvUrgJQL1g",
+            "url": "homeservicemarketplace-zieqf459g-baraa-abdullatifs-projects.vercel.app"
+          },
+          "deploymentId": "dpl_8xWyu8EWxbxLT7yVLKDvUrgJQL1g",
+          "projectId": "prj_YPWCvQrGCiVIweinDodgBXIPFxtH",
+          "redirect": null,
+          "redirectStatusCode": null,
+          "updatedAt": 1796129775392
+        },
+        {
+          "alias": "homeservicemarketplace-we-git-1bbbd3-baraa-abdullatifs-projects.vercel.app",
+          "created": "2026-04-23T18:18:56.791Z",
+          "createdAt": 1776968336791,
+          "deletedAt": null,
+          "deployment": {
+            "id": "dpl_4Xccpu5RCiu6rZK41Cb7ctyTJc8P"
+          },
+          "deploymentId": "dpl_4Xccpu5RCiu6rZK41Cb7ctyTJc8P",
+          "projectId": "prj_YPWCvQrGCiVIweinDodgBXIPFxtH",
+          "redirect": null,
+          "redirectStatusCode": null,
+          "updatedAt": 1776968847332
+        },
+        {
+          "alias": "findservice.site",
+          "created": "2026-03-19T09:48:10.594Z",
+          "createdAt": 1773913690594,
+          "deletedAt": null,
+          "deployment": {
+            "id": "dpl_8xWyu8EWxbxLT7yVLKDvUrgJQL1g",
+            "url": "homeservicemarketplace-zieqf459g-baraa-abdullatifs-projects.vercel.app"
+          },
+          "deploymentId": "dpl_8xWyu8EWxbxLT7yVLKDvUrgJQL1g",
+          "projectId": "prj_YPWCvQrGCiVIweinDodgBXIPFxtH",
+          "redirect": null,
+          "redirectStatusCode": null,
+          "updatedAt": 1796129775393,
+          "protectionBypass": {}
+        },
+        {
+          "alias": "homeservicemarketplace-web-zzjd-baraa-abdullatifs-projects.vercel.app",
+          "created": "2026-03-19T09:27:11.986Z",
+          "createdAt": 1773912431986,
+          "deletedAt": null,
+          "deployment": {
+            "id": "dpl_4khzFRXySsEJkf4tVWkgawFMAixG",
+            "url": "homeservicemarketplace-web-zzjd-67vjzfnqr.vercel.app"
+          },
+          "deploymentId": "dpl_4khzFRXySsEJkf4tVWkgawFMAixG",
+          "projectId": "prj_YPWCvQrGCiVIweinDodgBXIPFxtH",
+          "redirect": null,
+          "redirectStatusCode": null,
+          "updatedAt": 1773953435655
+        },
+        {
+          "alias": "homeservicemarketplace-web-zzjd.vercel.app",
+          "created": "2026-03-19T09:27:11.985Z",
+          "createdAt": 1773912431985,
+          "deletedAt": null,
+          "deployment": {
+            "id": "dpl_8xWyu8EWxbxLT7yVLKDvUrgJQL1g",
+            "url": "homeservicemarketplace-zieqf459g-baraa-abdullatifs-projects.vercel.app"
+          },
+          "deploymentId": "dpl_8xWyu8EWxbxLT7yVLKDvUrgJQL1g",
+          "projectId": "prj_YPWCvQrGCiVIweinDodgBXIPFxtH",
+          "redirect": null,
+          "redirectStatusCode": null,
+          "updatedAt": 1796129775394
+        },
+        {
+          "alias": "homeservicemarketplace-we-git-2e2afc-baraa-abdullatifs-projects.vercel.app",
+          "created": "2026-03-19T09:26:26.808Z",
+          "createdAt": 1773912386808,
+          "deletedAt": null,
+          "deployment": {
+            "id": "dpl_4khzFRXySsEJkf4tVWkgawFMAixG",
+            "url": "homeservicemarketplace-web-zzjd-67vjzfnqr.vercel.app"
+          },
+          "deploymentId": "dpl_4khzFRXySsEJkf4tVWkgawFMAixG",
+          "projectId": "prj_YPWCvQrGCiVIweinDodgBXIPFxtH",
+          "redirect": null,
+          "redirectStatusCode": null,
+          "updatedAt": 1773953435655
+        }
+      ],
+      "pagination": {
+        "count": 7,
+        "next": null,
+        "prev": 1796032927611
+      }
+    },
+    "railway_stage_api": {
+      "service": {
+        "id": "9551b8a9-32b6-440c-8700-e9c6f2731f73",
+        "name": "api",
+        "state": "live"
+      },
+      "environment": {
+        "id": "621b44d1-dc9b-4946-8b5f-43096f41b74d",
+        "name": "staging"
+      },
+      "staged": null,
+      "config": {
+        "source": {
+          "repo": "baraabd/homeservicemarketplace",
+          "branch": "develop",
+          "commitSha": "b95e6b9dff689bab5257183fccd3376a2de04245",
+          "rootDirectory": "/"
+        },
+        "networking": {
+          "customDomains": {
+            "api.staging.findservice.site": {
+              "port": 4000
+            }
+          }
+        },
+        "build": {
+          "builder": "DOCKERFILE",
+          "buildEnvironment": "V3",
+          "dockerfilePath": "apps/api/Dockerfile"
+        },
+        "deploy": {
+          "startCommand": "[OMITTED: operational command; retained privately in read-only inspection]",
+          "preDeployCommand": "[OMITTED: operational command; retained privately in read-only inspection]",
+          "healthcheckPath": "/health/ready",
+          "healthcheckTimeout": 180,
+          "restartPolicyMaxRetries": 3,
+          "useLegacyStacker": false,
+          "ipv6EgressEnabled": false,
+          "runtime": "V2",
+          "multiRegionConfig": {
+            "asia-southeast1-eqsg3a": {
+              "numReplicas": 1
+            }
+          }
+        }
+      },
+      "stagedChanges": [],
+      "variableNames": [
+        "APP_ENV",
+        "AUTH_COOKIE_PREFIX",
+        "AUTH_REQUIRE_EMAIL_VERIFICATION",
+        "CLAMAV_HOST",
+        "CLAMAV_PORT",
+        "COOKIE_DOMAIN",
+        "COOKIE_SAMESITE",
+        "COOKIE_SECURE",
+        "CORS_ORIGINS",
+        "DATABASE_URL",
+        "EVIDENCE_SCANNER_DRIVER",
+        "EVIDENCE_SCAN_WORKER_ENABLED",
+        "FRONTEND_URL",
+        "HSM_CA_CERT",
+        "HSM_MAIL_CA_CERT",
+        "HSM_REDIS_CA_CERT",
+        "HSM_STORAGE_CA_CERT",
+        "JWT_ACCESS_SECRET",
+        "LEGAL_DRAFT_ACCEPTANCE_ALLOWED",
+        "MAIL_DISPATCHER_ENABLED",
+        "MAIL_INTENT_ENCRYPTION_KEY",
+        "NODE_ENV",
+        "OUTBOX_WORKER_ENABLED",
+        "PORT",
+        "PUBLIC_API_URL",
+        "RAILPACK_NODE_VERSION",
+        "REALTIME_SOCKET_IO",
+        "REDIS_DB",
+        "REDIS_HOST",
+        "REDIS_PASSWORD",
+        "REDIS_PORT",
+        "REDIS_TLS",
+        "S3_ACCESS_KEY_ID",
+        "S3_BUCKET",
+        "S3_ENDPOINT",
+        "S3_FORCE_PATH_STYLE",
+        "S3_PORTFOLIO_BUCKET",
+        "S3_PORTFOLIO_PRIVACY_MODE",
+        "S3_PUBLIC_BASE_URL",
+        "S3_REGION",
+        "S3_RESTRICTED_BUCKET",
+        "S3_SECRET_ACCESS_KEY",
+        "S3_UPLOAD_TRANSPORT",
+        "SMTP_FROM",
+        "SMTP_HOST",
+        "SMTP_PORT",
+        "SMTP_SECURE",
+        "SOURCE_SHA",
+        "STORAGE_DRIVER",
+        "THROTTLE_REDIS_REQUIRED"
+      ],
+      "volumes": [],
+      "domains": {
+        "serviceDomains": [],
+        "customDomains": [
+          {
+            "id": "ef5b0517-1742-419a-8d0f-74ddcf8a4a27",
+            "domain": "api.staging.findservice.site",
+            "targetPort": 4000
+          }
+        ]
+      },
+      "tcpProxies": [],
+      "latestDeployment": {
+        "id": "a714e62d-c3be-4b62-89b0-f35d02accb45",
+        "status": "FAILED",
+        "createdAt": "2026-11-12T10:04:45.566Z",
+        "url": null
+      },
+      "tracing": {
+        "tracingEnabled": false
+      }
+    },
+    "railway_prod_api": {
+      "service": {
+        "id": "84511c91-93f4-4976-a7b8-a67cfb124d8c",
+        "name": "api",
+        "state": "live-with-staged-changes"
+      },
+      "environment": {
+        "id": "10e1f17c-b6ae-4e68-94c8-eb44a9a80d86",
+        "name": "production"
+      },
+      "staged": {
+        "patchId": "d58872c9-51ad-42d3-973d-da7402b1296a",
+        "status": "STAGED",
+        "changeCount": 3,
+        "message": null,
+        "createdAt": "2026-11-30T16:35:45.741Z",
+        "updatedAt": "2026-11-30T16:35:46.755Z"
+      },
+      "config": {
+        "source": {
+          "repo": "baraabd/homeservicemarketplace",
+          "branch": "main",
+          "commitSha": "3a73ff52b7d19a67c6c30279ea31038c186abb27",
+          "rootDirectory": "/"
+        },
+        "networking": {
+          "serviceDomains": {
+            "api-production-371a4842.up.railway.app": {
+              "port": 4000
+            }
+          },
+          "customDomains": {
+            "api.findservice.site": {
+              "port": 4000
+            }
+          }
+        },
+        "build": {
+          "builder": "DOCKERFILE",
+          "buildEnvironment": "V3",
+          "dockerfilePath": "apps/api/Dockerfile"
+        },
+        "deploy": {
+          "startCommand": "[OMITTED: operational command; retained privately in read-only inspection]",
+          "preDeployCommand": "[OMITTED: operational command; retained privately in read-only inspection]",
+          "healthcheckPath": "/health/ready",
+          "healthcheckTimeout": 300,
+          "restartPolicyMaxRetries": 3,
+          "useLegacyStacker": false,
+          "ipv6EgressEnabled": false,
+          "runtime": "V2",
+          "multiRegionConfig": {
+            "asia-southeast1-eqsg3a": {
+              "numReplicas": 1
+            }
+          }
+        }
+      },
+      "stagedChanges": [
+        {
+          "path": "services.84511c91-93f4-4976-a7b8-a67cfb124d8c.source.commitSha",
+          "displayName": "Commit Sha",
+          "type": "updated",
+          "from": "3a73ff52b7d19a67c6c30279ea31038c186abb27",
+          "to": "3a73ff52b7d19a67c6c30279ea31038c186abb27",
+          "destructive": false
+        },
+        {
+          "path": "services.84511c91-93f4-4976-a7b8-a67cfb124d8c.variables.HSM_SOURCE_SHA.encryptedValue",
+          "displayName": "HSM_SOURCE_SHA",
+          "type": "added",
+          "from": "",
+          "to": "<redacted>",
+          "destructive": false
+        },
+        {
+          "path": "services.84511c91-93f4-4976-a7b8-a67cfb124d8c.variables.SOURCE_SHA.encryptedValue",
+          "displayName": "SOURCE_SHA",
+          "type": "added",
+          "from": "",
+          "to": "<redacted>",
+          "destructive": false
+        }
+      ],
+      "variableNames": [
+        "APP_ENV",
+        "AUTH_COOKIE_PREFIX",
+        "AUTH_REQUIRE_EMAIL_VERIFICATION",
+        "CLAMAV_HOST",
+        "CLAMAV_PORT",
+        "COOKIE_DOMAIN",
+        "COOKIE_SAMESITE",
+        "COOKIE_SECURE",
+        "CORS_ORIGINS",
+        "DATABASE_URL",
+        "EVIDENCE_SCANNER_DRIVER",
+        "EVIDENCE_SCAN_WORKER_ENABLED",
+        "FRONTEND_URL",
+        "GREEN_API_ID_INSTANCE",
+        "GREEN_API_TOKEN",
+        "GREEN_API_URL",
+        "HSM_CA_CERT",
+        "HSM_MAIL_CA_CERT",
+        "HSM_REDIS_CA_CERT",
+        "HSM_SOURCE_SHA",
+        "HSM_STORAGE_CA_CERT",
+        "JWT_ACCESS_SECRET",
+        "LEGAL_DRAFT_ACCEPTANCE_ALLOWED",
+        "MAIL_DISPATCHER_ENABLED",
+        "MAIL_INTENT_ENCRYPTION_KEY",
+        "MEDIA_SIGNING_SECRET",
+        "NODE_ENV",
+        "OUTBOX_WORKER_ENABLED",
+        "PORT",
+        "PUBLIC_API_URL",
+        "RAILPACK_NODE_VERSION",
+        "REALTIME_SOCKET_IO",
+        "REDIS_DB",
+        "REDIS_HOST",
+        "REDIS_PASSWORD",
+        "REDIS_PORT",
+        "REDIS_TLS",
+        "S3_ACCESS_KEY_ID",
+        "S3_BUCKET",
+        "S3_ENDPOINT",
+        "S3_FORCE_PATH_STYLE",
+        "S3_PORTFOLIO_BUCKET",
+        "S3_PORTFOLIO_PRIVACY_MODE",
+        "S3_PUBLIC_BASE_URL",
+        "S3_REGION",
+        "S3_RESTRICTED_BUCKET",
+        "S3_SECRET_ACCESS_KEY",
+        "S3_UPLOAD_TRANSPORT",
+        "SMTP_FROM",
+        "SMTP_HOST",
+        "SMTP_PORT",
+        "SMTP_SECURE",
+        "SOURCE_SHA",
+        "STORAGE_DRIVER",
+        "THROTTLE_REDIS_REQUIRED",
+        "TRUST_PROXY_HOPS",
+        "WHATSAPP_PROVIDER"
+      ],
+      "volumes": [],
+      "domains": {
+        "serviceDomains": [
+          {
+            "id": "d129ca7e-991d-4d70-803d-e45baa574ffb",
+            "domain": "api-production-371a4842.up.railway.app",
+            "targetPort": 4000
+          }
+        ],
+        "customDomains": [
+          {
+            "id": "468123d1-874d-4751-bc16-257ef94f8f55",
+            "domain": "api.findservice.site",
+            "targetPort": 4000
+          }
+        ]
+      },
+      "tcpProxies": [],
+      "latestDeployment": {
+        "id": "4b755352-eff5-4476-beab-7ffe2991935f",
+        "status": "FAILED",
+        "createdAt": "2026-11-29T17:35:21.326Z",
+        "url": null
+      },
+      "tracing": {
+        "tracingEnabled": false
+      }
+    },
+    "railway_prod_staged": {
+      "project": {
+        "id": "f427bb19-ffcf-40db-9cb8-ec29113f9061",
+        "name": "hsm-production"
+      },
+      "environment": {
+        "id": "10e1f17c-b6ae-4e68-94c8-eb44a9a80d86",
+        "name": "production"
+      },
+      "staged": {
+        "patchId": "d58872c9-51ad-42d3-973d-da7402b1296a",
+        "status": "STAGED",
+        "changeCount": 3,
+        "message": null,
+        "createdAt": "2026-11-30T16:35:45.741Z",
+        "updatedAt": "2026-11-30T16:35:46.755Z"
+      },
+      "destructive": false,
+      "resources": [
+        {
+          "kind": "service",
+          "id": "84511c91-93f4-4976-a7b8-a67cfb124d8c",
+          "name": "api",
+          "action": "update",
+          "changes": [
+            {
+              "path": "services.84511c91-93f4-4976-a7b8-a67cfb124d8c.source.commitSha",
+              "displayName": "Commit Sha",
+              "type": "updated",
+              "from": "3a73ff52b7d19a67c6c30279ea31038c186abb27",
+              "to": "3a73ff52b7d19a67c6c30279ea31038c186abb27",
+              "destructive": false
+            },
+            {
+              "path": "services.84511c91-93f4-4976-a7b8-a67cfb124d8c.variables.HSM_SOURCE_SHA.encryptedValue",
+              "displayName": "HSM_SOURCE_SHA",
+              "type": "added",
+              "from": "",
+              "to": "<redacted>",
+              "destructive": false
+            },
+            {
+              "path": "services.84511c91-93f4-4976-a7b8-a67cfb124d8c.variables.SOURCE_SHA.encryptedValue",
+              "displayName": "SOURCE_SHA",
+              "type": "added",
+              "from": "",
+              "to": "<redacted>",
+              "destructive": false
+            }
+          ]
+        }
+      ],
+      "sharedVariables": [],
+      "privateNetworkDisabled": null,
+      "managedDatabaseEdits": []
+    },
+    "vercel_stage_ready": {
+      "deployments": {
+        "pagination": {
+          "count": 1,
+          "prev": 1794478850310
+        },
+        "deployments": [
+          {
+            "id": "dpl_6mJ6j3SvenwyXFCzgXKcYzn2VPD5",
+            "name": "hsm-staging-web",
+            "url": "hsm-staging-1x7yq6w1g-baraa-abdullatifs-projects.vercel.app",
+            "created": 1794478850310,
+            "state": "READY",
+            "target": "staging",
+            "meta": {
+              "githubCommitRef": "develop",
+              "githubCommitSha": "b95e6b9dff689bab5257183fccd3376a2de04245",
+              "githubCommitMessage": "fix(deploy): restore builds, isolate sessions and keep hosted media private (#228)",
+              "githubRepo": "homeservicemarketplace",
+              "githubOrg": "baraabd"
+            },
+            "inspectorUrl": "https://vercel.com/baraa-abdullatifs-projects/hsm-staging-web/6mJ6j3SvenwyXFCzgXKcYzn2VPD5",
+            "isRollbackCandidate": false
+          }
+        ]
+      }
+    },
+    "vercel_findservice_domain": {
+      "name": "findservice.site",
+      "apexName": "findservice.site",
+      "projectId": "prj_YPWCvQrGCiVIweinDodgBXIPFxtH",
+      "redirect": null,
+      "redirectStatusCode": null,
+      "gitBranch": null,
+      "customEnvironmentId": null,
+      "updatedAt": 1773913690510,
+      "createdAt": 1773913690510,
+      "verified": true
+    },
+    "railway_prod_db_backups": {
+      "serviceId": "315117a6-ec2f-4eac-a58a-9999dbed411a",
+      "volumeInstanceId": "c2de5a32-8ac7-4961-91fc-3ddc5aea4d12",
+      "backups": [],
+      "schedules": []
+    },
+    "railway_prod_object_backups": {
+      "serviceId": "0d78dae2-5235-49c6-8fdd-f0ea62e30341",
+      "volumeInstanceId": "4ff46a17-91a3-495f-bea2-46e04148aad1",
+      "backups": [],
+      "schedules": []
+    },
+    "railway_stage_historic_failure_logs": {
+      "scope": "deployment",
+      "deploymentId": "a714e62d-c3be-4b62-89b0-f35d02accb45",
+      "serviceId": "9551b8a9-32b6-440c-8700-e9c6f2731f73",
+      "environmentId": "621b44d1-dc9b-4946-8b5f-43096f41b74d",
+      "status": "FAILED",
+      "deploy": []
+    },
+    "railway_prod_removed_logs": {
+      "scope": "deployment",
+      "deploymentId": "0e12f989-183d-4068-9490-5cc2fe1e51dd",
+      "serviceId": "84511c91-93f4-4976-a7b8-a67cfb124d8c",
+      "environmentId": "10e1f17c-b6ae-4e68-94c8-eb44a9a80d86",
+      "status": "REMOVED",
+      "deploy": [
+        {
+          "timestamp": "2026-12-09T06:56:07.928640302Z",
+          "severity": "info",
+          "message": "request completed"
+        },
+        {
+          "timestamp": "2026-12-09T06:56:07.928649342Z",
+          "severity": "info",
+          "message": "request completed"
+        },
+        {
+          "timestamp": "2026-12-09T07:03:23.878756727Z",
+          "severity": "info",
+          "message": "Stopping Container"
+        },
+        {
+          "timestamp": "2026-12-09T07:03:23.878758570Z",
+          "severity": "info",
+          "message": "Stopping Container"
+        },
+        {
+          "timestamp": "2026-12-09T07:03:29.788596893Z",
+          "severity": "info",
+          "message": "prisma:error Error in PostgreSQL connection: Error { kind: Db, cause: Some(DbError { severity: \"FATAL\", parsed_severity: Some(Fatal), code: SqlState(E57P01), message: \"terminating connection due to administrator command\", detail: None, hint: None, position: None, where_: None, schema: None, table: None, column: None, datatype: None, constraint: None, file: Some(\"postgres.c\"), line: Some(3358), routine: Some(\"ProcessInterrupts\") }) }"
+        },
+        {
+          "timestamp": "2026-12-09T07:03:29.788602833Z",
+          "severity": "info",
+          "message": "prisma:error Error in PostgreSQL connection: Error { kind: Db, cause: Some(DbError { severity: \"FATAL\", parsed_severity: Some(Fatal), code: SqlState(E57P01), message: \"terminating connection due to administrator command\", detail: None, hint: None, position: None, where_: None, schema: None, table: None, column: None, datatype: None, constraint: None, file: Some(\"postgres.c\"), line: Some(3358), routine: Some(\"ProcessInterrupts\") }) }"
+        },
+        {
+          "timestamp": "2026-12-09T07:03:29.788607103Z",
+          "severity": "info",
+          "message": "prisma:error Error in PostgreSQL connection: Error { kind: Db, cause: Some(DbError { severity: \"FATAL\", parsed_severity: Some(Fatal), code: SqlState(E57P01), message: \"terminating connection due to administrator command\", detail: None, hint: None, position: None, where_: None, schema: None, table: None, column: None, datatype: None, constraint: None, file: Some(\"postgres.c\"), line: Some(3358), routine: Some(\"ProcessInterrupts\") }) }"
+        },
+        {
+          "timestamp": "2026-12-09T07:03:29.788610373Z",
+          "severity": "info",
+          "message": "prisma:error Error in PostgreSQL connection: Error { kind: Db, cause: Some(DbError { severity: \"FATAL\", parsed_severity: Some(Fatal), code: SqlState(E57P01), message: \"terminating connection due to administrator command\", detail: None, hint: None, position: None, where_: None, schema: None, table: None, column: None, datatype: None, constraint: None, file: Some(\"postgres.c\"), line: Some(3358), routine: Some(\"ProcessInterrupts\") }) }"
+        },
+        {
+          "timestamp": "2026-12-09T07:03:29.788614873Z",
+          "severity": "info",
+          "message": "prisma:error Error in PostgreSQL connection: Error { kind: Db, cause: Some(DbError { severity: \"FATAL\", parsed_severity: Some(Fatal), code: SqlState(E57P01), message: \"terminating connection due to administrator command\", detail: None, hint: None, position: None, where_: None, schema: None, table: None, column: None, datatype: None, constraint: None, file: Some(\"postgres.c\"), line: Some(3358), routine: Some(\"ProcessInterrupts\") }) }"
+        },
+        {
+          "timestamp": "2026-12-09T07:03:29.788967478Z",
+          "severity": "info",
+          "message": "prisma:error Error in PostgreSQL connection: Error { kind: Db, cause: Some(DbError { severity: \"FATAL\", parsed_severity: Some(Fatal), code: SqlState(E57P01), message: \"terminating connection due to administrator command\", detail: None, hint: None, position: None, where_: None, schema: None, table: None, column: None, datatype: None, constraint: None, file: Some(\"postgres.c\"), line: Some(3358), routine: Some(\"ProcessInterrupts\") }) }"
+        },
+        {
+          "timestamp": "2026-12-09T07:03:29.788970188Z",
+          "severity": "info",
+          "message": "Redis error: getaddrinfo ENOTFOUND redis.railway.internal"
+        },
+        {
+          "timestamp": "2026-12-09T07:03:29.788973058Z",
+          "severity": "info",
+          "message": "Received SIGTERM, shutting down gracefully"
+        },
+        {
+          "timestamp": "2026-12-09T07:03:29.788976368Z",
+          "severity": "info",
+          "message": "prisma:error "
+        },
+        {
+          "timestamp": "2026-12-09T07:03:29.788979748Z",
+          "severity": "info",
+          "message": "Invalid `prisma.$executeRaw()` invocation:"
+        },
+        {
+          "timestamp": "2026-12-09T07:03:29.788984598Z",
+          "severity": "info",
+          "message": ""
+        },
+        {
+          "timestamp": "2026-12-09T07:03:29.788987538Z",
+          "severity": "info",
+          "message": ""
+        },
+        {
+          "timestamp": "2026-12-09T07:03:29.788989918Z",
+          "severity": "info",
+          "message": "Server has closed the connection."
+        },
+        {
+          "timestamp": "2026-12-09T07:03:29.788993248Z",
+          "severity": "info",
+          "message": "outbox.shutdown.release_failed"
+        },
+        {
+          "timestamp": "2026-12-09T07:03:29.788996478Z",
+          "severity": "info",
+          "message": "Received SIGTERM, shutting down gracefully"
+        },
+        {
+          "timestamp": "2026-12-09T07:03:29.788999168Z",
+          "severity": "info",
+          "message": "Received SIGTERM, shutting down gracefully"
+        }
+      ]
+    },
+    "railway_stage_monitors": {
+      "monitors": []
+    },
+    "railway_prod_monitors": {
+      "monitors": []
+    },
+    "vercel_prod_env_names": {
+      "envs": [
+        {
+          "type": "plain",
+          "target": ["production"],
+          "comment": "Production recovery Nov18: matching API release and isolated production cookies.",
+          "id": "NWSEXoXUCUKAuZeP",
+          "key": "DEPLOY_BRANCH",
+          "createdAt": 1794980945410,
+          "updatedAt": 1794980945410,
+          "decrypted": false,
+          "securityIssues": []
+        },
+        {
+          "type": "plain",
+          "target": ["production"],
+          "comment": "Production recovery Nov18: matching API release and isolated production cookies.",
+          "id": "miXywLD2T5kEmXgK",
+          "key": "VITE_AUTH_COOKIE_PREFIX",
+          "createdAt": 1794980945410,
+          "updatedAt": 1794980945410,
+          "decrypted": false,
+          "securityIssues": []
+        },
+        {
+          "type": "plain",
+          "target": ["production"],
+          "comment": "Production recovery Nov18: matching API release and isolated production cookies.",
+          "id": "WH6Sr1rEDSCp9vwL",
+          "key": "VITE_CSP_MEDIA_ORIGINS",
+          "createdAt": 1794980945410,
+          "updatedAt": 1794980945410,
+          "decrypted": false,
+          "securityIssues": []
+        },
+        {
+          "type": "plain",
+          "target": ["production"],
+          "comment": "Production recovery Nov18: matching API release and isolated production cookies.",
+          "id": "yvAw5extuLvpEEJR",
+          "key": "VITE_CSP_UPLOAD_ORIGINS",
+          "createdAt": 1794980945410,
+          "updatedAt": 1794980945410,
+          "decrypted": false,
+          "securityIssues": []
+        },
+        {
+          "type": "plain",
+          "target": ["production"],
+          "id": "rFWC4K1rs1tI7IFm",
+          "key": "DEPLOY_TARGET",
+          "createdAt": 1794414441232,
+          "updatedAt": 1794414441232,
+          "decrypted": false,
+          "securityIssues": []
+        },
+        {
+          "type": "plain",
+          "target": ["production"],
+          "id": "F1CcNEAZiwB6uaZ7",
+          "key": "HSM_WEB_ORIGIN",
+          "createdAt": 1794414441232,
+          "updatedAt": 1794414441232,
+          "decrypted": false,
+          "securityIssues": []
+        },
+        {
+          "type": "plain",
+          "target": ["production"],
+          "id": "hnOdRD6LzPsya6zK",
+          "key": "HSM_API_ORIGIN",
+          "createdAt": 1794414441232,
+          "updatedAt": 1794414441232,
+          "decrypted": false,
+          "securityIssues": []
+        },
+        {
+          "type": "plain",
+          "target": ["production"],
+          "id": "cdRrJA7akySu9zBr",
+          "key": "HSM_COOKIE_DOMAIN",
+          "createdAt": 1794414441232,
+          "updatedAt": 1794414441232,
+          "decrypted": false,
+          "securityIssues": []
+        },
+        {
+          "type": "plain",
+          "target": ["production"],
+          "id": "NoWQ2LAenhlvpkqv",
+          "key": "VITE_REALTIME_TRANSPORTS",
+          "createdAt": 1793805860005,
+          "updatedAt": 1793805860005,
+          "decrypted": false,
+          "securityIssues": []
+        },
+        {
+          "type": "plain",
+          "target": ["production"],
+          "comment": "Use repository-pinned Node for pnpm lifecycle and build commands.",
+          "id": "E7cjrgKK2X63er3q",
+          "key": "npm_config_use_node_version",
+          "createdAt": 1793805860004,
+          "updatedAt": 1793805860004,
+          "decrypted": false,
+          "securityIssues": []
+        },
+        {
+          "type": "plain",
+          "target": ["production"],
+          "id": "2Ueyy5wAR86xE2nL",
+          "key": "VITE_API_URL",
+          "createdAt": 1793805717366,
+          "updatedAt": 1793805717366,
+          "decrypted": false,
+          "securityIssues": []
+        },
+        {
+          "type": "plain",
+          "target": ["production"],
+          "id": "pS4uJpOlwaO2lJpO",
+          "key": "VITE_PROVIDER_ONBOARDING_V2",
+          "createdAt": 1793805717366,
+          "updatedAt": 1793805717366,
+          "decrypted": false,
+          "securityIssues": []
+        },
+        {
+          "type": "plain",
+          "target": ["production"],
+          "id": "qApApIFircunWWXZ",
+          "key": "VITE_REALTIME_SOCKET_IO",
+          "createdAt": 1793805717366,
+          "updatedAt": 1794980945410,
+          "comment": "Production recovery Nov18: matching API release and isolated production cookies.",
+          "decrypted": false,
+          "securityIssues": []
+        },
+        {
+          "type": "plain",
+          "target": ["production"],
+          "id": "P2UKIKDmxcwBCBHq",
+          "key": "VITE_STRIPE_SANDBOX_ENABLED",
+          "createdAt": 1793805717366,
+          "updatedAt": 1793805717366,
+          "decrypted": false,
+          "securityIssues": []
+        },
+        {
+          "type": "encrypted",
+          "target": ["production", "preview", "development"],
+          "id": "6oySUjpWBHYDNVHt",
+          "key": "RESEND_API_KEY",
+          "createdAt": 1778460338242,
+          "updatedAt": 1778460338242,
+          "decrypted": false,
+          "securityIssues": ["readable-secret"]
+        },
+        {
+          "type": "encrypted",
+          "key": "ENABLE_EXPERIMENTAL_COREPACK",
+          "target": ["production", "preview", "development"],
+          "createdAt": 1773912384153,
+          "updatedAt": 1773912384153,
+          "id": "5gjAfyi2VImbinL4",
+          "decrypted": false,
+          "securityIssues": []
+        }
+      ],
+      "hiddenProductionEnvCount": 0
+    },
+    "vercel_stage_env_names": {
+      "envs": [
+        {
+          "type": "plain",
+          "key": "npm_config_use_node_version",
+          "target": ["preview"],
+          "createdAt": 1794428738536,
+          "updatedAt": 1794428738536,
+          "id": "Chp0FK5zWLVlgQlU",
+          "decrypted": false,
+          "securityIssues": []
+        },
+        {
+          "type": "plain",
+          "key": "ENABLE_EXPERIMENTAL_COREPACK",
+          "target": ["preview"],
+          "createdAt": 1794428738536,
+          "updatedAt": 1794428738536,
+          "id": "NC6ciUj4HlfdhN4A",
+          "decrypted": false,
+          "securityIssues": []
+        },
+        {
+          "type": "plain",
+          "key": "DEPLOY_TARGET",
+          "target": ["preview"],
+          "createdAt": 1794428738536,
+          "updatedAt": 1794428738536,
+          "id": "zAxT5wZhW1BbNp6s",
+          "decrypted": false,
+          "securityIssues": []
+        },
+        {
+          "type": "plain",
+          "key": "HSM_WEB_ORIGIN",
+          "target": ["preview"],
+          "createdAt": 1794428738536,
+          "updatedAt": 1794428738536,
+          "id": "vgV9of0czCbGdRTd",
+          "decrypted": false,
+          "securityIssues": []
+        },
+        {
+          "type": "plain",
+          "key": "HSM_API_ORIGIN",
+          "target": ["preview"],
+          "createdAt": 1794428738536,
+          "updatedAt": 1794428738536,
+          "id": "H8dGGWGuC39YA2e9",
+          "decrypted": false,
+          "securityIssues": []
+        },
+        {
+          "type": "plain",
+          "key": "HSM_COOKIE_DOMAIN",
+          "target": ["preview"],
+          "createdAt": 1794428738536,
+          "updatedAt": 1794428738536,
+          "id": "yV2y6BUSlq6WmlZb",
+          "decrypted": false,
+          "securityIssues": []
+        },
+        {
+          "type": "plain",
+          "key": "VITE_API_URL",
+          "target": ["preview"],
+          "createdAt": 1794428738536,
+          "updatedAt": 1794428738536,
+          "id": "PwNUNji48oDboovI",
+          "decrypted": false,
+          "securityIssues": []
+        },
+        {
+          "type": "plain",
+          "key": "VITE_AUTH_COOKIE_PREFIX",
+          "target": ["preview"],
+          "createdAt": 1794428738536,
+          "updatedAt": 1794428738536,
+          "id": "EVN6lHcEsIOcpuIO",
+          "decrypted": false,
+          "securityIssues": []
+        },
+        {
+          "type": "plain",
+          "key": "VITE_PROVIDER_ONBOARDING_V2",
+          "target": ["preview"],
+          "createdAt": 1794428738536,
+          "updatedAt": 1794428738536,
+          "id": "m5epbOcF4KELe6ra",
+          "decrypted": false,
+          "securityIssues": []
+        },
+        {
+          "type": "plain",
+          "key": "VITE_REALTIME_SOCKET_IO",
+          "target": ["preview"],
+          "createdAt": 1794428738536,
+          "updatedAt": 1794428738536,
+          "id": "BMUPhh2qoNgfZhKD",
+          "decrypted": false,
+          "securityIssues": []
+        },
+        {
+          "type": "plain",
+          "key": "VITE_REALTIME_TRANSPORTS",
+          "target": ["preview"],
+          "createdAt": 1794428738536,
+          "updatedAt": 1794428738536,
+          "id": "Ut37NUiGZme6s5du",
+          "decrypted": false,
+          "securityIssues": []
+        },
+        {
+          "type": "plain",
+          "key": "VITE_STRIPE_SANDBOX_ENABLED",
+          "target": ["preview"],
+          "createdAt": 1794428738536,
+          "updatedAt": 1794428738536,
+          "id": "PBIA6XsN37Prtdua",
+          "decrypted": false,
+          "securityIssues": []
+        },
+        {
+          "type": "plain",
+          "key": "VITE_CSP_MEDIA_ORIGINS",
+          "target": ["preview"],
+          "createdAt": 1794428738536,
+          "updatedAt": 1794428738536,
+          "id": "emEzmsODs1n4JsMW",
+          "decrypted": false,
+          "securityIssues": []
+        },
+        {
+          "type": "plain",
+          "key": "VITE_CSP_UPLOAD_ORIGINS",
+          "target": ["preview"],
+          "createdAt": 1794428738536,
+          "updatedAt": 1794428738536,
+          "id": "DoOJomhglXftz3lT",
+          "decrypted": false,
+          "securityIssues": []
+        }
+      ],
+      "hiddenProductionEnvCount": 0
+    },
+    "vercel_stage_latest_build": {
+      "events": []
+    }
+  },
+  "publicationSanitization": {
+    "secretValuesRequested": false,
+    "operationalCommandsOmitted": [
+      ".observations.railway_stage_api.config.deploy.startCommand",
+      ".observations.railway_stage_api.config.deploy.preDeployCommand",
+      ".observations.railway_prod_api.config.deploy.startCommand",
+      ".observations.railway_prod_api.config.deploy.preDeployCommand"
+    ],
+    "purpose": "Persist only the metadata needed to assess readiness; do not reconstruct service configuration from this redacted record."
+  }
+}
