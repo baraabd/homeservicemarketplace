@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import { mkdir, open, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, open, rm, stat } from 'node:fs/promises';
 import { dirname, isAbsolute, join, normalize, relative, sep } from 'node:path';
 import type { Readable } from 'node:stream';
 
@@ -18,8 +18,9 @@ import {
 // Issues a tamper-resistant presigned PUT URL pointing at the API's own
 // /v1/media/uploads/:key route, which then validates the signature,
 // content-type, and size before writing the binary to a gitignored
-// .media-uploads/ directory anchored to the API package (or its existing
-// configured / legacy store). The fileUrl points
+// .media-uploads/ directory anchored to the workspace root, preserving a sole
+// legacy API-local store. An explicit configured directory stays authoritative.
+// The fileUrl points
 // at /v1/media/files/:key — a public GET route the controller serves
 // from the same directory.
 //
@@ -188,9 +189,20 @@ export class LocalDiskStorageAdapter extends StoragePort {
     // leading bytes, and a replay inside the signed window must not swap them
     // afterwards. Every server-minted key embeds a fresh UUID, so no
     // legitimate flow writes the same key twice.
+    let file: Awaited<ReturnType<typeof open>> | undefined;
     try {
-      await writeFile(abs, args.body, { flag: 'wx' });
+      file = await open(abs, 'wx');
+      await file.writeFile(args.body);
+      await file.close();
+      file = undefined;
     } catch (error) {
+      // Only a successful exclusive open establishes ownership of this attempt's
+      // bytes. Remove an interrupted write so retry can succeed; an EEXIST
+      // refusal never owns a descriptor and must leave the existing object intact.
+      if (file) {
+        await file.close().catch(() => undefined);
+        await rm(abs, { force: true }).catch(() => undefined);
+      }
       if ((error as NodeJS.ErrnoException).code === 'EEXIST') throw error;
       throw this.storageFailure('write', args.key, error);
     }

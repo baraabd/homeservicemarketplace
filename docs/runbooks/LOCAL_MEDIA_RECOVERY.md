@@ -2,23 +2,25 @@
 
 ## Behavior after the December 2026 repair
 
-Local storage now resolves its default directory from the API package, independently
+Local storage now resolves its default directory from the workspace root, independently
 of whether the server starts from the repository root or `apps/api`. This applies
 to both public media and restricted evidence, so the API and background workers
 use the same decision.
 
 - A configured `LOCAL_STORAGE_DIR` or `RESTRICTED_STORAGE_DIR` remains authoritative.
   Use absolute paths when several processes start from different directories.
-- The normal defaults are `apps/api/.media-uploads` and
-  `apps/api/.restricted-uploads`.
-- If a single populated historic store exists at the repository root, the resolver
+- The normal defaults are `.media-uploads` and `.restricted-uploads` at the
+  workspace root. Outside a recognized workspace, explicit absolute paths are
+  recommended; otherwise the fallback remains relative to the process directory.
+- If a single historic store exists under `apps/api`, the resolver
   retains it. It does not move or copy any files.
-- If both historic locations contain data, the resolver refuses to choose. Select
+- If both historic directories exist and identify different physical directories,
+  the resolver refuses to choose, even when either is empty. Select
   the intended directory explicitly after checking the existing files. The API
   never searches for each missing key in another root or certifies deletion from
   a different store.
 - Root mismatches, permissions and disk failures produce a dependency error. The
-  API log contains a fault class and filesystem errno, without a path, signing
+  API log contains a sanitized fault class, without a path, signing
   token or object key. Interrupted writes remove only the incomplete file owned
   by that upload, so retrying does not fail because of a partial object.
 - The owner gallery retains unavailable photos so the owner can manage them.
@@ -36,9 +38,12 @@ node node_modules/dotenv-cli/cli.js --no-expand -e apps/api/.env.local -e apps/a
 ```
 
 The report contains only namespace, root source, root identity and fault class.
-`resolution: "ambiguous"` means both supported historic locations contain data.
-`resolution: "configuration-required"` means the deployed package cannot be
-identified and needs explicit storage directories. An `absent` marker by itself
+`reason: "ambiguous-default-roots"` means both supported historic directories
+exist and identify different stores. `not-a-directory` and
+`unavailable-default-root` identify invalid or disconnected roots. A
+`rootSource: "cwd-default"` means the process is outside a recognized workspace;
+configure explicit absolute directories for processes with different launch paths.
+An `absent` marker by itself
 does not prove an upload is missing; a fresh installation has no marker before its
 first upload. Compare `rootId` across API and worker processes.
 

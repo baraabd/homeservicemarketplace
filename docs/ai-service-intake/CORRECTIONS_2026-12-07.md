@@ -194,7 +194,7 @@ removed to reach these results.
 Browser fixtures now model anonymous session discovery separately from the
 protected identity endpoint. Real-API selectors use the expanded canonical
 labels; internal slugs and scenario coordinates remain unchanged. The R20
-storage diagnostic regression also verifies actual compiled package-default
+storage diagnostic regression also verifies actual compiled workspace-default
 resolution from both launch directories, rather than expecting the removed
 working-directory-dependent behavior.
 

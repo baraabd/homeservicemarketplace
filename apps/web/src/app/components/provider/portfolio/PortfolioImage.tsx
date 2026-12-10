@@ -26,6 +26,8 @@ function rememberMissing(client: QueryClient, resource: string) {
 }
 
 interface PortfolioImageProps extends ImgHTMLAttributes<HTMLImageElement> {
+  /** A missing-object verdict from the portfolio response suppresses automatic reads. */
+  available?: boolean;
   /** A gallery-level retry lives outside the reorder button wrapping this image. */
   retryKey?: number;
   onReadError?: () => void;
@@ -39,6 +41,7 @@ interface PortfolioImageProps extends ImgHTMLAttributes<HTMLImageElement> {
 type Preview = {
   resource: string;
   attempt: number;
+  available?: boolean;
   url?: string;
   failedStatus?: number;
   failed?: boolean;
@@ -48,6 +51,7 @@ type Preview = {
 export function PortfolioImage({
   src,
   alt,
+  available,
   retryKey = 0,
   onReadError,
   locale,
@@ -72,7 +76,7 @@ export function PortfolioImage({
     previousAttempt.current = retryKey;
     const abort = new AbortController();
     let objectUrl: string | undefined;
-    const identity = { resource: src, attempt: retryKey };
+    const identity = { resource: src, attempt: retryKey, available };
     const missingKey = [...MISSING_IMAGES_KEY, src];
     const release = () => {
       abort.abort();
@@ -87,6 +91,10 @@ export function PortfolioImage({
     window.addEventListener('auth:credentials-reset', expire);
 
     async function readPreview(): Promise<Preview | null> {
+      // The listing already checked this object. Only an explicit retry can
+      // bypass its missing verdict, retaining recovery after bytes are restored.
+      if (available === false && !forceRetry)
+        return { ...identity, failed: true, failedStatus: 404 };
       const missingUntil = client.getQueryData<number>(missingKey) ?? 0;
       if (!forceRetry && missingUntil > Date.now())
         return { ...identity, failed: true, failedStatus: 404 };
@@ -98,7 +106,11 @@ export function PortfolioImage({
           timeout: 30_000,
         });
         if (abort.signal.aborted) return null;
-        if (!IMAGE_TYPES.has(data.type.split(';')[0].trim().toLowerCase()) || data.size === 0)
+        if (
+          !IMAGE_TYPES.has(data.type.split(';')[0].trim().toLowerCase()) ||
+          data.size === 0 ||
+          data.size > 20 * 1024 * 1024
+        )
           throw new Error('Unsupported image response');
         objectUrl = URL.createObjectURL(data);
         return { ...identity, url: objectUrl };
@@ -119,8 +131,13 @@ export function PortfolioImage({
       window.removeEventListener('auth:credentials-reset', expire);
       release();
     };
-  }, [client, protectedResource, src, retryKey, onReadError]);
-  const current = image && image.resource === src && image.attempt === retryKey ? image : null;
+  }, [client, protectedResource, src, available, retryKey, onReadError]);
+  const current =
+    image && image.resource === src && image.attempt === retryKey && image.available === available
+      ? image
+      : available === false
+        ? { resource: src ?? '', attempt: retryKey, available, failed: true, failedStatus: 404 }
+        : null;
   const url = current?.failed
     ? undefined
     : protectedResource
@@ -155,7 +172,7 @@ export function PortfolioImage({
       src={url}
       alt={alt ?? ''}
       onError={(event) => {
-        setImage({ resource: src ?? '', attempt: retryKey, failed: true });
+        setImage({ resource: src ?? '', attempt: retryKey, available, failed: true });
         onReadError?.();
         onError?.(event);
       }}

@@ -37,7 +37,6 @@ export interface NamespaceDiagnosis {
   rootId: string | null;
   /** Only when unverifiable: missing | denied | misconfigured | unavailable. */
   outcome?: string;
-  resolution?: 'ambiguous' | 'configuration-required';
 }
 
 export interface StorageDiagnosis {
@@ -91,20 +90,12 @@ async function diagnoseLocal(config: ConfigLike): Promise<NamespaceDiagnosis[]> 
         if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
       }
       const marker = await readLocalRootMarker(resolved.path);
-      if (!marker) out.push({ ...source, marker: 'absent', rootId: null });
+      if (!marker) out.push({ ...base, marker: 'absent', rootId: null });
       else if (marker.namespace !== root.namespace)
-        out.push({ ...source, marker: 'mismatch', rootId: null });
-      else out.push({ ...source, marker: 'verified', rootId: marker.rootId });
+        out.push({ ...base, marker: 'mismatch', rootId: null });
+      else out.push({ ...base, marker: 'verified', rootId: marker.rootId });
     } catch (err) {
-      if (err instanceof StorageRootResolutionError) {
-        out.push({
-          ...base,
-          marker: 'unverifiable',
-          rootId: null,
-          outcome: 'misconfigured',
-          resolution: err.reason,
-        });
-      } else if (err instanceof StorageRootMismatchError) {
+      if (err instanceof StorageRootMismatchError) {
         out.push({ ...base, marker: 'mismatch', rootId: null });
       } else {
         out.push({

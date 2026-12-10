@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-require-imports -- adapters and the AWS SDK load only inside the R20 real-storage gate. */
 import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { copyFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import type { S3Client } from '@aws-sdk/client-s3';
@@ -801,11 +801,19 @@ d('R20 storage adapters — real S3-compatible service', () => {
       ).toBe('mismatch');
     });
 
-    it('local roots retain configured identities and the same package defaults across launch directories', async () => {
+    it('local roots retain configured identities and the same workspace defaults across launch directories', async () => {
       const restrictedRoot = await mkdtemp(join(tmpdir(), 'hsm-r20-lr-'));
       const publicRoot = await mkdtemp(join(tmpdir(), 'hsm-r20-lp-'));
       const outsideWorkspace = await mkdtemp(join(tmpdir(), 'hsm-r20-elsewhere-'));
+      const workspace = await mkdtemp(join(tmpdir(), 'hsm-r20-workspace-'));
+      const apiRoot = join(workspace, 'apps', 'api');
       try {
+        await mkdir(apiRoot, { recursive: true });
+        await writeFile(
+          join(workspace, 'package.json'),
+          JSON.stringify({ name: 'homeservicemarketplace' }),
+        );
+        await writeFile(join(workspace, 'pnpm-workspace.yaml'), 'packages:\n  - apps/*\n');
         const {
           ensureLocalRootMarker,
         } = require('../../../src/infrastructure/storage/storage-root');
@@ -831,13 +839,16 @@ d('R20 storage adapters — real S3-compatible service', () => {
           ),
         ).toBe(true);
 
-        const publicMarker = await ensureLocalRootMarker(join(apiRoot, '.media-uploads'), 'public');
+        const publicMarker = await ensureLocalRootMarker(
+          join(workspace, '.media-uploads'),
+          'public',
+        );
         const restrictedMarker = await ensureLocalRootMarker(
-          join(apiRoot, '.restricted-uploads'),
+          join(workspace, '.restricted-uploads'),
           'restricted',
         );
-        const fromWorkspace = runDoctor({}, workspace, apiDist);
-        const fromApi = runDoctor({}, apiRoot, apiDist);
+        const fromWorkspace = runDoctor({}, workspace);
+        const fromApi = runDoctor({}, apiRoot);
         expect(fromWorkspace.status).toBe(0);
         expect(fromApi.status).toBe(0);
         expect(fromApi.report).toEqual(fromWorkspace.report);
@@ -845,14 +856,14 @@ d('R20 storage adapters — real S3-compatible service', () => {
           {
             namespace: 'public',
             driver: 'local',
-            rootSource: 'package-default',
+            rootSource: 'workspace-default',
             marker: 'verified',
             rootId: publicMarker.rootId,
           },
           {
             namespace: 'restricted',
             driver: 'local',
-            rootSource: 'package-default',
+            rootSource: 'workspace-default',
             marker: 'verified',
             rootId: restrictedMarker.rootId,
           },
@@ -863,6 +874,7 @@ d('R20 storage adapters — real S3-compatible service', () => {
         await rm(restrictedRoot, { recursive: true, force: true });
         await rm(publicRoot, { recursive: true, force: true });
         await rm(outsideWorkspace, { recursive: true, force: true });
+        await rm(workspace, { recursive: true, force: true });
       }
     });
   });

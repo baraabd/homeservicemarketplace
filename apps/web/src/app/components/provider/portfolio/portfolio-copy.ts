@@ -81,6 +81,8 @@ export const PORTFOLIO_COPY: Record<Lang, Record<string, string>> = {
     retry: 'Try again',
     imageLoading: 'Loading photo',
     imageUnavailable: 'Photo unavailable. Try loading it again or upload a replacement.',
+    imageUnavailableHelp:
+      'If a photo is still unavailable, restore the original file or upload a replacement.',
     imageLoadFailed: 'We could not load this photo. Try again.',
     imageLoadingShort: 'Loading…',
     imageUnavailableShort: 'Unavailable',
@@ -150,6 +152,7 @@ export const PORTFOLIO_COPY: Record<Lang, Record<string, string>> = {
     retry: 'أعد المحاولة',
     imageLoading: 'جارٍ تحميل الصورة',
     imageUnavailable: 'الصورة غير متاحة. أعد تحميلها أو ارفع صورة بديلة.',
+    imageUnavailableHelp: 'إذا بقيت الصورة غير متاحة، استعد الملف الأصلي أو ارفع صورة بديلة.',
     imageLoadFailed: 'تعذر تحميل هذه الصورة. أعد المحاولة.',
     imageLoadingShort: 'جارٍ التحميل…',
     imageUnavailableShort: 'غير متاحة',

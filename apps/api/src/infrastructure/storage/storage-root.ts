@@ -28,7 +28,7 @@ import {
 //
 // THE FIX
 //
-// Defaults are now anchored to the API package, retaining a unique existing
+// Defaults are now anchored to the workspace root, retaining a unique existing
 // workspace store and refusing ambiguous roots. Each root also carries a
 // small marker naming the namespace it was provisioned
 // for and a random, non-secret root id. Two processes that print the same root
