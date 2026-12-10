@@ -46,8 +46,10 @@ replace the repository acceptance collector.
 - Restore missing English/Arabic recovery text and correct the runbook's root
   names and diagnostic fields to match the merged implementation.
 
-No workflow, dependency, lockfile, database schema, migration, feature flag,
-acceptance threshold or security policy is changed by this repair.
+The initial twelve-file merge repair changed no workflow, dependency, lockfile,
+database schema, migration, feature flag, acceptance threshold or security policy.
+The subsequent security-gate remediation below updates only the affected Mongo
+dependency graph and adds direct schema compatibility coverage.
 
 ## Local verification
 
@@ -91,6 +93,53 @@ success is inferred from that lane. Counts overlap and are not additive.
 Independent review examined the twelve manually conflict-resolved files and
 the repair, including Blob/session cleanup, stale grants and storage ownership.
 Its two HTTP fixture findings were repaired before the passing 136-case run.
+
+## Additional dependency-gate remediation
+
+Fresh GitHub CI on the first repair, `6294edca05413aaccf1fb76e8f01f172a6724360`,
+cleared the API/Web compiler failures but found two production dependency
+advisories through `mongoose@8.24.10 -> mongodb@6.20.0`:
+
+- [GHSA-qmhq-mh7j-xr7c](https://github.com/mongodb/node-mongodb-native/security/advisories/GHSA-qmhq-mh7j-xr7c):
+  critical SRV target validation issue; the advisory requires driver 7.8.0 or later.
+- [GHSA-77w5-j825-v4qm](https://github.com/mongodb/node-mongodb-native/security/advisories/GHSA-77w5-j825-v4qm):
+  high-severity experimental timeout connection-pool issue. A 6.22-only update
+  would leave the critical advisory unresolved.
+
+The existing zero-finding security gate correctly refused this source. The
+[failing job](https://github.com/baraabd/homeservicemarketplace/actions/runs/48551160773/job/149171500354)
+is retained as historical evidence. This finding does not establish that the
+application was exploited or that either affected optional runtime path was enabled.
+
+The coordinated manifest/lockfile repair upgrades Mongoose to **9.13.4**, with
+its supported **MongoDB driver 7.9.1** resolution. It does not force driver 7
+under Mongoose 8. The repository's exact Node 24.21.0 satisfies the new packages'
+Node >=20.19.0 requirement. The declared Mongo capability remains optional and
+disabled by default; its schemas, collections, configuration and readiness
+semantics are unchanged. Unrelated Babel/testing-library resolution churn was
+removed, then a frozen install succeeded.
+
+Migration review found no use of removed pre-hook callbacks, pipeline updates,
+removed driver options, direct BSON construction or other affected APIs in the
+two-schema subsystem. A new real-ODM schema suite checks model compilation,
+collection/index declarations, defaults, strict projection, ObjectId preservation
+and invalid metadata/media. It creates no connection or database writes and does
+not claim persistence or unique-index enforcement.
+
+Primary compatibility references:
+[Mongoose 9 migration guide](https://mongoosejs.com/docs/migrating_to_9.html),
+[9.13.4 release](https://github.com/Automattic/mongoose/releases/tag/9.13.4),
+and [published package declaration](https://github.com/Automattic/mongoose/blob/9.13.4/package.json).
+
+The dependency follow-up passed a fresh frozen install, both unchanged full-tree
+and production zero-finding audits (all five severity counts zero), API
+typecheck/build, and **34 Mongo cases in three suites**. Its fresh full default
+API run passed **6,727 cases in 353 suites**, with the same **2,164 cases / 122
+suites** gated behind real services. The Mongo cases are included in that total.
+The resulting final head must still rerun all required remote checks. Previous
+successful checks on `6294edca` remain historical, rather than being attributed
+to the newer source. The Web source and its dependency resolutions were unchanged
+by this dependency follow-up.
 
 ## Required hosted acceptance and rollout boundary
 
