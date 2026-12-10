@@ -328,5 +328,14 @@
       "restoreDrill": "NOT_RUN",
       "record": "staging-recovery-2026-12-10.json"
     }
-  ]
+  ],
+  "documentationSecurityRepair": {
+    "finding": "NON_SECRET_RAILWAY_RESOURCE_UUID",
+    "originatingCommit": "979ea0c77361d673dc8f03ff31c5e1ad7ad38e9a",
+    "failedRun": 48607383049,
+    "failedJob": 149374175170,
+    "review": "../../security/gitleaks-historical-baseline.md#18-prd-01-railway-resource-identifier-2026-12-10",
+    "scope": "One historical fingerprint and clearer current label; scan coverage and rules unchanged",
+    "currentHeadCi": "REQUIRED_AFTER_CORRECTIVE_PUBLICATION"
+  }
 }

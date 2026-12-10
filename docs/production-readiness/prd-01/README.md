@@ -109,4 +109,6 @@ Expected steady state is seven serving services; three bootstrap/migration jobs 
 
 ## Package governance
 
-This delivery owns only `docs/production-readiness/prd-01/`. Its branch includes the accepted develop merge; its PR diff remains confined to this package. The documentation PR has its own final head and required checks; #261 evidence is not substituted for those checks. Reconstruction manifests distinguish recovered/reformatted records from original live snapshots. Repository policies, runtime code, gates, source manifests and historical sprint records are unchanged by this documentation delivery.
+The audit package is under `docs/production-readiness/prd-01/`. Its branch includes the accepted develop merge. A corrective follow-up also owns the single reviewed historical fingerprint in `.gitleaksignore` and its review in `docs/security/gitleaks-historical-baseline.md` section 18. The failed secret scan identified a Railway resource UUID, corroborated against provider observations. The current label is corrected; the exact historical occurrence is handled under the existing baseline policy. No rule, path coverage, scan range or blocking behavior is weakened, and history is preserved.
+
+The documentation PR has its own final head and required checks; #261 evidence is not substituted for those checks. Reconstruction manifests distinguish recovered/reformatted records from original live snapshots. Runtime code, acceptance gates, source manifests and historical sprint records are unchanged by this documentation delivery.

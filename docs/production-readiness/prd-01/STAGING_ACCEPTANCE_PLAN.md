@@ -117,7 +117,8 @@ Require successful completion, 88 migration identities/checksums matching the ac
 
 ### 5.2 Deploy the API from the same accepted source
 
-Existing API service: `9551b8a9-32b6-440c-8700-e9c6f2731f73`.
+Existing Railway resource UUID: `9551b8a9-32b6-440c-8700-e9c6f2731f73`.
+This identifies the existing application service; it is not a credential.
 
 Keep repository root build context and `apps/api/Dockerfile`. Keep the existing staging environment-ID assertion, CA setup and `node deploy/check-runtime.cjs /app --release` preflight. Bind build/runtime source metadata to the actual accepted artifact; do not claim identity solely by changing an environment variable.
 

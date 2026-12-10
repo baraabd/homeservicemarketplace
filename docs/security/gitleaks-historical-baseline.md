@@ -655,3 +655,45 @@ and `github-pat`, returning exit 2 with exactly two findings. Canary values were
 never printed or committed to this repository; the temporary source was removed.
 All seven existing tracked-tree scanner policy tests also passed. The checksums
 in the new manifest were independently verified against the current source bytes.
+
+## 18. PRD-01 Railway resource identifier (2026-12-10)
+
+[CI run 48607383049](https://github.com/baraabd/homeservicemarketplace/actions/runs/48607383049),
+[security job 149374175170](https://github.com/baraabd/homeservicemarketplace/actions/runs/48607383049/job/149374175170),
+reported one `generic-api-key` finding in the history and tracked-tree scans
+of PR #262. The originating occurrence is
+`docs/production-readiness/prd-01/STAGING_ACCEPTANCE_PLAN.md` at line 118 of
+commit `979ea0c77361d673dc8f03ff31c5e1ad7ad38e9a`; the current document had
+that occurrence at line 120.
+
+The coordinator and delegated reviewer inspected the complete occurrence and
+the corresponding provider records. The value is the UUID of an existing
+Railway service, used to identify a deployment target. The same UUID appears
+as `serviceId` with service name `api` in the preserved provider observations
+and in the source-binding readback at 17:24:08.957 UTC. It is not a token,
+password, signing input or service credential and cannot authenticate a
+request. This is an agent review under the user's repair instruction, not a
+credential-store audit or independent human security approval. Credential
+rotation does not apply to a resource identifier.
+
+The current wording identifies the value as a Railway resource UUID, keeping
+the target identity unchanged without resembling a credential assignment.
+Exactly one historical `commit:path:rule:line` fingerprint is added to
+`.gitleaksignore`. Existing entries, rules, scan ranges, tracked-tree coverage
+and blocking behavior are unchanged. No history is rewritten. A new match at
+another commit or line remains outside this exception. Review and remove the
+entry under section 5 when its originating commit is no longer reachable and
+at each release review.
+
+The delegated reviewer verified the Gitleaks 8.24.3 archive against the
+unchanged workflow SHA-256 pin. The exact original one-commit history range
+scanned 325,393 bytes, reproduced one finding and exited 2. Adding only the
+reviewed historical fingerprint to the isolated checkout made the identical
+range scan the same bytes with zero findings and exit 0. Both freshly
+generated generic API and GitHub-token canaries were detected in a separate
+temporary repository, with two findings and exit 2. Their values were never
+printed or committed here, and the temporary source was removed. All seven
+existing tracked-tree scanner policy tests passed with no failures or skips.
+
+Final committed-tree scanning and current-head CI remain required before
+integration. The original failed run is retained.
