@@ -32,6 +32,11 @@ The co-located guard must leave the storage process reachable only through a fil
 
 Every file has one writer. No schema, migration, commercial-policy, credential or account grant is implied. The work does not enable live payments, make provider verification decisions, invent recovery targets, or publish a production rollout. Required acceptance checks remain unchanged. Actual storage restoration and deployment still need their concrete artifact, backup and isolated-target evidence; code tests cannot replace them.
 
+After the storage writer froze its delivery, the coordinator took the serialized
+follow-up lease for `scripts/production/storage/minio-ingress.test.cjs` to resolve
+CodeQL alert #49 on the first published head. Only a fixed request-count marker is
+persisted; no request-controlled URL, header or payload is written to disk.
+
 ## Application authorization writer
 
 The delegated application reviewer owns these existing controller paths:

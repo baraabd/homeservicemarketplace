@@ -87,10 +87,10 @@ function fixtureMain() {
       }
       const body = Buffer.concat(bytes);
       const payload = createHash('sha256').update(body).digest('hex');
-      fs.appendFileSync(
-        path.join(directory, 'requests.jsonl'),
-        JSON.stringify({ method: request.method, url: request.url, payload }) + '\n',
-      );
+      // The boundary assertion needs only the number of upstream requests.
+      // Never persist request-controlled paths, headers or payloads, even in
+      // this disposable fixture. Signed-byte checks stay in memory below.
+      fs.appendFileSync(path.join(directory, 'requests.jsonl'), '{"received":true}\n');
       let accepted;
       try {
         accepted =

@@ -22,6 +22,29 @@ The visual-fixture pin helper also passed all seven network-free subprocess regr
 
 The actual-SDK storage suite passed six cases. It captures the installed serializer, checksum middleware and signer at an inert transport, independently verifies the SigV4 signature, checks exact MinIO upload bytes and the preserved default-provider trailer behavior, and confirms source-stream destruction when the transport refuses before consumption. It asserts an HTTPS target but performs no TLS handshake or real storage request.
 
+## First published-head feedback and correction
+
+The first candidate `7463b213070fe18447c34126294d0600826215f2` executed the actual
+Linux NGINX boundary successfully: five Node test entries (one parent and four
+subtests), zero failed/skipped/cancelled, using NGINX 1.28.3. The four subtests
+proved request rejection/forwarding, startup tamper refusal and removal of both
+services when either child dies. This is the real proxy/process fixture, not a
+guarded-image build or a live MinIO volume trial.
+
+That candidate was nevertheless **not accepted**: official CodeQL check
+`149410567123` reported one new medium annotation, alert
+[#49](https://github.com/baraabd/homeservicemarketplace/security/code-scanning/49),
+`js/http-to-file-access`, on the fixture's request-data journal. Its green check
+conclusion did not satisfy the unchanged zero-annotation acceptance rule.
+
+The correction removes unnecessary request data from disk. The journal now stores
+only a fixed literal observation marker, which preserves the assertion that denied
+requests never reach the backend. Request/signature/byte checks remain in memory.
+No alert is dismissed, no query is suppressed, and no assertion or acceptance
+threshold is relaxed. The corrected head must repeat applicable CI, including the
+real NGINX controls and the official zero-annotation result; first-head results do
+not substitute for final-head acceptance.
+
 ## Required final-source evidence
 
 - All latest applicable workflows/jobs, every required check and the official CodeQL app result must pass against the actual candidate, with a fresh stable snapshot and unchanged acceptance validator.
