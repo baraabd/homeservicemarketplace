@@ -5,11 +5,13 @@ staging is a launch requirement (`GO_NO_GO.md`).
 
 ## Application rollback
 
-1. Re-run the launcher with the previous release JSON (the recorded
-   rollback digests for API, migrator and web).
-2. Do not run the previous migrator: migrations are forward-only and each
-   release so far has been additive, so the previous application runs on the
-   newer schema.
+1. Stop: the current staging launcher always runs `api-migrate`. Do not use
+   an old release JSON with `--apply` as an application-only rollback.
+2. Use a reviewed migration-free rollback path for the prior accepted API/web
+   digests after the specific rollout is authorized. Prove compatibility against
+   the actual forward schema before cutover; retain migration history and the
+   migrator digest as lineage without running the previous migrator. This
+   runbook does not provide an implemented migration-free launcher switch.
 3. Wait for `/health/ready`; repeat the smoke.
 4. Record the time, digests and reason.
 

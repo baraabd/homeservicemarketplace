@@ -308,8 +308,8 @@ describe('AdminDisputes (e2e) — Sprint 6.3 refined', () => {
     });
   });
 
-  // K06 — a dispute decision with a token that still claims admin after the
-  // membership was removed is refused before the service is reached.
+  // Reads and decisions with a token that still claims admin after the
+  // membership was removed are refused before the service is reached.
   describe('stale admin claim', () => {
     beforeEach(() => {
       fakeAuthedUser = { id: 'admin-1', sessionId: 's', jti: 'j', roles: ['admin'] };
@@ -318,6 +318,16 @@ describe('AdminDisputes (e2e) — Sprint 6.3 refined', () => {
     afterEach(() => {
       liveAdmin = true;
     });
+    it.each(['/v1/admin/disputes', '/v1/admin/disputes/dp-1'])(
+      'GET %s refuses a stale admin claim before reading dispute records',
+      async (path) => {
+        const res = await request(app.getHttpServer()).get(path);
+        expect(res.status).toBe(403);
+        expect(res.body?.error?.code).toBe('FORBIDDEN');
+        expect(disputesService.list).not.toHaveBeenCalled();
+        expect(disputesService.detail).not.toHaveBeenCalled();
+      },
+    );
     it('resolve → 403 without calling the service', async () => {
       const res = await request(app.getHttpServer())
         .post('/v1/admin/disputes/dp-1/resolve')

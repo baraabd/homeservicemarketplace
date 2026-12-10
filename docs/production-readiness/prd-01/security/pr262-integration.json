@@ -1,0 +1,59 @@
+{
+  "schemaVersion": 1,
+  "repository": "baraabd/homeservicemarketplace",
+  "pr": 262,
+  "url": "https://github.com/baraabd/homeservicemarketplace/pull/262",
+  "merged": true,
+  "mergedAt": "2026-12-10T18:31:04Z",
+  "method": "merge",
+  "expectedHead": "40976f159a26eb610bef615c02e2a0eed2ad4852",
+  "base": "1a06dd7d3a8c3870ed6bcfddad72160bc31e19e8",
+  "mergeCommit": "84ee6861df8fa75a3cf05da1ed300e4e6635f65c",
+  "parents": [
+    "1a06dd7d3a8c3870ed6bcfddad72160bc31e19e8",
+    "40976f159a26eb610bef615c02e2a0eed2ad4852"
+  ],
+  "tree": "8054fff722893e1b1ce59103bf79778d706d7835",
+  "candidateAndMergeTreeEqual": true,
+  "premerge": {
+    "capturedAt": "2026-12-10T18:28:01.612Z",
+    "rootValidationClock": "2026-12-10T18:30:29Z",
+    "unchangedValidator": "PASS",
+    "workflowFamilies": 9,
+    "successfulJobs": 37,
+    "requiredCoreArtifacts": 7,
+    "validArtifactManifests": 55,
+    "requiredCheckBindings": 13,
+    "readyGovernanceRun": 48614330500,
+    "officialCodeqlCheck": 149385288332,
+    "officialCodeqlApp": 57789,
+    "officialCodeqlAnnotations": 0,
+    "reviewThreads": 0
+  },
+  "evidenceHashes": {
+    "snapshot": {
+      "bytes": 101066,
+      "sha256": "db2415103e94c2738ab75648dc065a86d7fd83cbccb17309bf948510b5662256"
+    },
+    "support": {
+      "bytes": 56917,
+      "sha256": "de534732980bc3dad8297b31020a3b11bfe1116f2bd2f149b59bc60c3327ded1"
+    },
+    "manifest": {
+      "bytes": 32131,
+      "sha256": "98dec97484b43d6350fa282bca18bfc1b003914aa25f34c111f119ae04c8998c"
+    },
+    "verdict": {
+      "bytes": 2052,
+      "sha256": "e6977bcb07422d3dcb2d83a577c71ebd73ac9b89f9544547d79c0d061d615508"
+    },
+    "root-verdict": {
+      "bytes": 714,
+      "sha256": "80236396fa0296c22580fa5419795d4846d40dc4c91e0371adb6eef786ff226b"
+    }
+  },
+  "protectionBoundary": "Saved protection UI and actual branch contexts are separate from unavailable administrative REST details. No policy response was invented; no bypass used.",
+  "productionAcceptance": "NO_GO",
+  "postmergePushAcceptance": "SEPARATE_REQUIRED",
+  "scope": "Summary derived from actual GitHub merge response/commit readback and preserved premerge evidence, not a raw API payload"
+}

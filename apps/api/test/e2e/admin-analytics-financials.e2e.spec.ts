@@ -22,6 +22,7 @@ import request from 'supertest';
 
 import { AppConfigService } from '../../src/config/app-config.service';
 import { AllExceptionsFilter } from '../../src/infrastructure/http/all-exceptions.filter';
+import { PrismaService } from '../../src/infrastructure/prisma/prisma.service';
 import { AdminAnalyticsController } from '../../src/modules/admin/analytics/admin-analytics.controller';
 import { AdminAnalyticsService } from '../../src/modules/admin/analytics/admin-analytics.service';
 import { AdminFinancialsController } from '../../src/modules/admin/financials/admin-financials.controller';
@@ -51,6 +52,7 @@ const financialsService = {
 };
 
 let fakeAuthedUser: { id: string; sessionId: string; jti: string; roles: string[] } | null = null;
+let liveAdmin = true;
 
 class FakeJwtAuthGuard {
   canActivate(ctx: ExecutionContext): boolean {
@@ -69,6 +71,14 @@ async function bootApp(): Promise<INestApplication> {
     controllers: [AdminAnalyticsController, AdminFinancialsController],
     providers: [
       Reflector,
+      {
+        provide: PrismaService,
+        useValue: {
+          client: {
+            userRole: { findFirst: async () => (liveAdmin ? { roleId: 'admin' } : null) },
+          },
+        },
+      },
       { provide: AdminAnalyticsService, useValue: analyticsService },
       { provide: AdminFinancialsService, useValue: financialsService },
       { provide: AppConfigService, useValue: config },
@@ -150,6 +160,7 @@ describe('Admin Analytics + Financials (e2e) — Sprint 6.4', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     fakeAuthedUser = null;
+    liveAdmin = true;
   });
 
   describe('auth gating', () => {
@@ -183,6 +194,23 @@ describe('Admin Analytics + Financials (e2e) — Sprint 6.4', () => {
       expect(res.status).toBe(403);
       expect(financialsService.summary).not.toHaveBeenCalled();
     });
+  });
+
+  it.each([
+    '/v1/admin/analytics/summary',
+    '/v1/admin/analytics/overview',
+    '/v1/admin/analytics/revenue',
+    '/v1/admin/financials/summary',
+    '/v1/admin/financials/bookings',
+    '/v1/admin/financials/provider-earnings',
+  ])('GET %s refuses a stale admin claim before reading records', async (path) => {
+    fakeAuthedUser = { id: 'admin-1', sessionId: 's', jti: 'j', roles: ['admin'] };
+    liveAdmin = false;
+    const res = await request(app.getHttpServer()).get(path);
+    expect(res.status).toBe(403);
+    expect(res.body?.error?.code).toBe('FORBIDDEN');
+    for (const read of [...Object.values(analyticsService), ...Object.values(financialsService)])
+      expect(read).not.toHaveBeenCalled();
   });
 
   describe('overview happy-path', () => {

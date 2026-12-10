@@ -81,7 +81,7 @@ function writeVerified(file, buf, source) {
         'URL. Review the change, then re-run with REVENDOR_ACCEPT_NEW_HASHES=1.',
     );
   }
-  if (!expected && !ACCEPT_NEW && pinned.size > 0) {
+  if (!expected && !ACCEPT_NEW) {
     throw new Error(
       `integrity: ${source} is not in the existing manifest.\n` +
         '  Re-run with REVENDOR_ACCEPT_NEW_HASHES=1 to pin it for the first time.',

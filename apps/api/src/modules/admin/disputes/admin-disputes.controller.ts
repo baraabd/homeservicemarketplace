@@ -31,7 +31,7 @@ import {
 } from './dto/admin-disputes.dto';
 import { AdminDisputesService } from './admin-disputes.service';
 
-@UseGuards(JwtAuthGuard, RolesGuard)
+@UseGuards(JwtAuthGuard, RolesGuard, CurrentAdminGuard)
 @Roles('admin')
 @Controller({ path: 'admin/disputes', version: '1' })
 export class AdminDisputesController {
@@ -49,9 +49,7 @@ export class AdminDisputesController {
     return this.disputes.detail(disputeId);
   }
 
-  // K06 — decisions require live admin membership. Reads stay within the R27
-  // statement budget; see ksa-launch/k06/BLOCKED_INPUTS.md B-11.
-  @UseGuards(CsrfGuard, CurrentAdminGuard)
+  @UseGuards(CsrfGuard)
   @Post()
   @HttpCode(HttpStatus.CREATED)
   open(
@@ -66,9 +64,7 @@ export class AdminDisputesController {
   // emits its own DisputeEvent row; the response carries the
   // refreshed recentEvents slice so the timeline reconciles in one
   // round-trip.
-  // K06 — decisions require live admin membership. Reads stay within the R27
-  // statement budget; see ksa-launch/k06/BLOCKED_INPUTS.md B-11.
-  @UseGuards(CsrfGuard, CurrentAdminGuard)
+  @UseGuards(CsrfGuard)
   @Patch(':disputeId')
   @HttpCode(HttpStatus.OK)
   update(
@@ -79,9 +75,7 @@ export class AdminDisputesController {
     return this.disputes.update(admin.id, disputeId, body);
   }
 
-  // K06 — decisions require live admin membership. Reads stay within the R27
-  // statement budget; see ksa-launch/k06/BLOCKED_INPUTS.md B-11.
-  @UseGuards(CsrfGuard, CurrentAdminGuard)
+  @UseGuards(CsrfGuard)
   @Post(':disputeId/resolve')
   @HttpCode(HttpStatus.OK)
   resolve(

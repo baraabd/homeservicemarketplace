@@ -11,6 +11,36 @@ const enabled = process.env.RUN_DB_INTEGRATION === '1';
   afterAll(async () => {
     await h?.dispose();
   });
+  it('returns only JSON notification preferences and rejects reflected markup without changing saved values', async () => {
+    const customer = await httpSession(h).login(h.fixture.users.seeker);
+    const path = '/v1/me/disputes/preferences/notifications';
+    const input = { enabled: false, language: 'ar' };
+    const saved = await customer.request(path, { method: 'POST', body: input });
+    expect(saved.status).toBe(200);
+    expect(saved.body).toEqual(input);
+    expect(saved.headers.get('content-type')).toMatch(/^application\/json\b/);
+    expect(saved.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(saved.headers.get('cache-control')).toContain('no-store');
+
+    for (const body of [
+      { enabled: '<script>alert(1)</script>', language: 'en' },
+      { enabled: true, language: '<svg onload=alert(1)>' },
+      { enabled: true, language: 'en', html: '<img src=x onerror=alert(1)>' },
+    ]) {
+      const denied = await customer.request(path, { method: 'POST', body });
+      expect(denied.status).toBe(400);
+      expect(JSON.stringify(denied.body)).not.toMatch(/<script|<svg|<img/);
+      expect(denied.headers.get('content-type')).toMatch(/^application\/json\b/);
+      expect((await customer.request(path)).body).toEqual(input);
+    }
+
+    const noCsrf = await customer.request(path, { method: 'POST', body: input, csrf: false });
+    expect(noCsrf.status).toBe(403);
+    expect((await httpSession(h).request(path, { method: 'POST', body: input })).status).toBe(401);
+    expect((await (await httpSession(h).login(h.fixture.users.seeker)).request(path)).body).toEqual(
+      input,
+    );
+  });
   it('uses normal password/OTP cookies, enforces CSRF and ownership, persists drafts and decisions', async () => {
     const { users, db } = h.fixture;
     const customer = await httpSession(h).login(users.seeker);

@@ -4,6 +4,12 @@
 
 Date: **10 December 2026**, Europe/Stockholm. [الملخص العربي](SUMMARY_AR.md).
 
+## Security continuation after the audit integration
+
+The audit package **#262** was normally merged at **18:31:04 UTC / 19:31:04 Stockholm** as `84ee6861df8fa75a3cf05da1ed300e4e6635f65c`, after nine successful workflow families, 37 successful jobs and all 13 required app-bound checks. Its tree is identical to the accepted candidate. The original secret-scan failure was an individually reviewed resource-UUID false positive; its narrow historical baseline correction and successful rescans are preserved. [Integration receipt](security/pr262-integration.json).
+
+The subsequent [security corrective delivery](security/README.md) repairs current-admin read authorization, preserves the session-query budget, hardens the notification response, prepares MinIO ingress containment and compatible SDK uploads, and closes the visual-asset missing-pin bypass. Its local preparation and pending final-source/hosted gates are recorded separately. **Prepared source is not production acceptance; the decision remains NO_GO.**
+
 PR #261 was normally merged into protected `develop` at **17:28:38 UTC / 18:28:38 Stockholm**. The merge commit is `1a06dd7d3a8c3870ed6bcfddad72160bc31e19e8`; its tree exactly matches the accepted head `1860f09c6695930bacc7dae8370cc6998b4e9a39`. Classic protection rule 87688379 is active with all 13 required checks, exact publisher bindings and administrator enforcement. No protection bypass was used.
 
 The repository audit and 73-entry sprint inventory are complete. This does not mean73 sprints are accepted. Both Railway stacks remain offline, and a newly established MinIO security issue, unverified recovery, external-provider inputs and G3/R34–R38 obligations prevent production acceptance.
@@ -36,7 +42,7 @@ The repository audit and 73-entry sprint inventory are complete. This does not m
 | Actual documentation branch-start base           | `9f9ed0acb5374312d31fd8d889475e198b605b53` |
 | Final accepted #261 head                         | `1860f09c6695930bacc7dae8370cc6998b4e9a39` |
 | Accepted head and merge tree                     | `15a2730ece1ec6d60673e141970dd500c93a976f` |
-| Current accepted integration on develop          | `1a06dd7d3a8c3870ed6bcfddad72160bc31e19e8` |
+| Accepted #261 integration (historical)           | `1a06dd7d3a8c3870ed6bcfddad72160bc31e19e8` |
 | Unchanged inspected main / production web source | `3a73ff52b7d19a67c6c30279ea31038c186abb27` |
 
 The initial repair removed22 API and2 Web TypeScript diagnostics and restored the storage-root, upload ownership/cleanup and portfolio recovery contracts. The security follow-up upgraded Mongoose to 9.13.4 and MongoDB driver to 7.9.1, with 34 focused cases including 17 new real-schema cases and zero dependency-audit findings. Independently built R27 controls use identical audited dependency bytes while preserving their application runtimes; performance selectors, budgets and samples were not weakened. Details remain in the [repair report](https://github.com/baraabd/homeservicemarketplace/blob/1860f09c6695930bacc7dae8370cc6998b4e9a39/docs/ai-service-intake/MERGE_REPAIR_2026-12-10.md).

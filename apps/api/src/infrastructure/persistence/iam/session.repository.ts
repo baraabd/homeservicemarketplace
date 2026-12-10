@@ -1,9 +1,10 @@
 import { Injectable } from '@nestjs/common';
-import type {
-  AccountStatus,
-  ClientKind,
-  PrismaTx,
-  Session,
+import {
+  Prisma,
+  type AccountStatus,
+  type ClientKind,
+  type PrismaTx,
+  type Session,
 } from '@homeservicemarketplace/database';
 
 import { PrismaService } from '../../prisma/prisma.service';
@@ -22,6 +23,13 @@ export interface SessionWithUserStanding {
     deletedAt: Date | null;
   } | null;
 }
+
+type SessionStandingRow = Omit<SessionWithUserStanding, 'user'> & {
+  standingUserId: string | null;
+  standingStatus: AccountStatus;
+  standingIsActive: boolean;
+  standingDeletedAt: Date | null;
+};
 
 export interface CreateSessionInput {
   userId: string;
@@ -57,27 +65,46 @@ export class SessionRepository {
 
   // D-2 — the authoritative per-request session check.
   //
-  // ONE query, keyed on the primary key, that returns everything
+  // ONE SQL statement, keyed on the primary key, that returns everything
   // SessionValidationService.assertSessionActive needs: the session row's
   // ownership / jti / revocation / expiry AND the owning user's standing.
-  // Pulling the user through the relation avoids a second round trip (and the
-  // N+1 that a naive "load session, then load user" would become).
+  // Prisma's default relation strategy issued separate Session and User
+  // statements for the former nested select. Use a parameterized join so
+  // current-membership guards can run without increasing the R27 read budget.
   //
   // The user selection is deliberately narrow — only the columns that decide
   // standing — so this hot path never drags passwordHash / mfaSecret into
   // memory on every authenticated request.
-  findByIdWithUserStanding(id: string, tx?: PrismaTx): Promise<SessionWithUserStanding | null> {
-    return this.db(tx).session.findUnique({
-      where: { id },
-      select: {
-        id: true,
-        userId: true,
-        currentJti: true,
-        revokedAt: true,
-        expiresAt: true,
-        user: { select: { id: true, status: true, isActive: true, deletedAt: true } },
-      },
-    });
+  async findByIdWithUserStanding(
+    id: string,
+    tx?: PrismaTx,
+  ): Promise<SessionWithUserStanding | null> {
+    const [row] = await this.db(tx).$queryRaw<SessionStandingRow[]>(Prisma.sql`
+      SELECT s."id", s."userId", s."currentJti", s."revokedAt", s."expiresAt",
+             u."id" AS "standingUserId", u."status" AS "standingStatus",
+             u."isActive" AS "standingIsActive", u."deletedAt" AS "standingDeletedAt"
+      FROM "Session" s
+      LEFT JOIN "User" u ON u."id" = s."userId"
+      WHERE s."id" = ${id}
+      LIMIT 1
+    `);
+    if (!row) return null;
+    return {
+      id: row.id,
+      userId: row.userId,
+      currentJti: row.currentJti,
+      revokedAt: row.revokedAt,
+      expiresAt: row.expiresAt,
+      user:
+        row.standingUserId === null
+          ? null
+          : {
+              id: row.standingUserId,
+              status: row.standingStatus,
+              isActive: row.standingIsActive,
+              deletedAt: row.standingDeletedAt,
+            },
+    };
   }
 
   listActiveByUser(userId: string, tx?: PrismaTx): Promise<Session[]> {

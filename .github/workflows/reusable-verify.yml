@@ -155,6 +155,8 @@ jobs:
         # shapes it asserts on indefinitely and only ever fail for a reason
         # that looks unrelated.
         run: pnpm --filter @homeservicemarketplace/web typecheck:e2e
+      - name: Verify visual fixture asset pins without a network
+        run: node --test apps/web/e2e/assets/vendor-prototype-assets.test.mjs
       - name: Test web
         # Emit a machine-readable report alongside the console output. Twice now
         # a web test has failed here and been diagnosable only by guesswork:

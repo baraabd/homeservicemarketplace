@@ -39,16 +39,26 @@ jobs:
         run: |
           set -euo pipefail
           node scripts/runtime/toolchain.cjs
-          node --test infra/production/check-runtime.test.cjs infra/production/staging.test.cjs scripts/production/platform/validate-plan.test.cjs scripts/production/security-app/web-build-identity.test.cjs | tee controls.tap
+          node --test infra/production/check-runtime.test.cjs infra/production/staging.test.cjs scripts/production/platform/validate-plan.test.cjs scripts/production/security-app/web-build-identity.test.cjs scripts/production/storage/minio-deployment.test.cjs | tee controls.tap
           node scripts/production/platform/validate-plan.cjs --check | tee platform-plan.json
           git rev-parse HEAD > source-sha.txt
+      - name: Verify the storage boundary with real NGINX processes
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends nginx
+          HSM_MINIO_TEST_NGINX=/usr/sbin/nginx node --test scripts/production/storage/minio-ingress.test.cjs | tee storage-guard.tap
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: staging-controls-${{ matrix.os }}
           path: |
             controls.tap
             platform-plan.json
             source-sha.txt
+            storage-guard.tap
           if-no-files-found: error
           retention-days: 7
 

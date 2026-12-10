@@ -261,6 +261,66 @@ const enabled = process.env.RUN_DB_INTEGRATION === '1';
     expect((await otherAdmin.request('/v1/admin/settings')).status).toBe(200);
   });
 
+  it('PRD-01 sensitive admin reads refuse a removed membership on the next request of the same session', async () => {
+    const { db, users } = h.fixture;
+    const adminRole = await db.role.findFirstOrThrow({ where: { name: 'admin', deletedAt: null } });
+    const membership = { userId_roleId: { userId: users.independent, roleId: adminRole.id } };
+    const bookingId = await h.fixture.booking();
+    const opened = await admin.request<{ dispute: { id: string } }>('/v1/admin/disputes', {
+      method: 'POST',
+      body: {
+        bookingId,
+        openedById: users.seeker,
+        reason: 'Synthetic admin read revocation fixture',
+      },
+    });
+    expect(opened.status).toBe(201);
+    const paths = [
+      '/v1/admin/analytics/summary',
+      '/v1/admin/analytics/overview',
+      '/v1/admin/analytics/revenue',
+      '/v1/admin/financials/summary',
+      '/v1/admin/financials/bookings',
+      '/v1/admin/financials/provider-earnings',
+      '/v1/admin/audit',
+      '/v1/admin/audit-logs',
+      '/v1/admin/category-applications',
+      '/v1/admin/disputes',
+      `/v1/admin/disputes/${opened.body.dispute.id}`,
+      '/v1/admin/roles',
+    ];
+    // Login and OTP happened in beforeAll. This same cookie session is used
+    // before, during and after revocation, with no token refresh or new login.
+    for (const path of paths) {
+      const response = await otherAdmin.request(path);
+      expect({ path, status: response.status }).toEqual({ path, status: 200 });
+    }
+    await db.userRole.delete({ where: membership });
+    try {
+      // Revoke only role membership: the account and session stay active.
+      expect((await otherAdmin.request('/v1/auth/me')).status).toBe(200);
+      for (const path of paths) {
+        const response = await otherAdmin.request<{ error: { code: string } }>(path);
+        expect({ path, status: response.status, code: response.body.error?.code }).toEqual({
+          path,
+          status: 403,
+          code: 'FORBIDDEN',
+        });
+      }
+    } finally {
+      await db.userRole.upsert({
+        where: membership,
+        create: { userId: users.independent, roleId: adminRole.id },
+        update: {},
+      });
+    }
+    // Restoring only the membership reopens every read for that same session.
+    for (const path of paths) {
+      const response = await otherAdmin.request(path);
+      expect({ path, status: response.status }).toEqual({ path, status: 200 });
+    }
+  });
+
   // K06 — "No administrator may approve their own provider application." The
   // review workspace refuses SELF_REVIEW, but the legacy provider actions did
   // not check the actor at all, and their approve is live while verification

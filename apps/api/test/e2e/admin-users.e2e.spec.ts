@@ -30,6 +30,7 @@ import request from 'supertest';
 
 import { AppConfigService } from '../../src/config/app-config.service';
 import { AllExceptionsFilter } from '../../src/infrastructure/http/all-exceptions.filter';
+import { PrismaService } from '../../src/infrastructure/prisma/prisma.service';
 import { AdminUsersService } from '../../src/modules/admin/users/admin-users.service';
 import {
   AdminRolesController,
@@ -63,6 +64,7 @@ const adminUsersService = {
 let canReadDirectory = true;
 // R17-D: status mutations need the user-write grant, resolved fresh.
 let canWriteUsers = true;
+let liveAdmin = true;
 
 let fakeAuthedUser: { id: string; sessionId: string; jti: string; roles: string[] } | null = null;
 
@@ -92,6 +94,14 @@ async function bootApp(): Promise<INestApplication> {
     controllers: [AdminUsersController, AdminRolesController],
     providers: [
       Reflector,
+      {
+        provide: PrismaService,
+        useValue: {
+          client: {
+            userRole: { findFirst: async () => (liveAdmin ? { roleId: 'admin' } : null) },
+          },
+        },
+      },
       {
         provide: PermissionResolverService,
         useValue: {
@@ -163,9 +173,19 @@ describe('AdminUsers + AdminRoles (e2e) — Sprint 6.1', () => {
     fakeAuthedUser = null;
     canReadDirectory = true;
     canWriteUsers = true;
+    liveAdmin = true;
   });
 
   describe('auth gating', () => {
+    it('GET /v1/admin/roles refuses a stale admin claim before reading roles', async () => {
+      fakeAuthedUser = { id: 'admin-1', sessionId: 's', jti: 'j', roles: ['admin'] };
+      liveAdmin = false;
+      const res = await request(app.getHttpServer()).get('/v1/admin/roles');
+      expect(res.status).toBe(403);
+      expect(res.body?.error?.code).toBe('FORBIDDEN');
+      expect(adminUsersService.listRoles).not.toHaveBeenCalled();
+    });
+
     it.each(['/v1/admin/users', '/v1/admin/users/u-1'])(
       'GET %s refuses an admin whose read permission was revoked',
       async (path) => {
