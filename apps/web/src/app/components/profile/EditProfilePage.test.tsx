@@ -67,7 +67,7 @@ const MOCK_PROFILE = {
 
 describe('EditProfilePage — loads from API', () => {
   it('renders the profile fields from /v1/me/profile (no hardcoded fallbacks)', async () => {
-    mock.onGet('/v1/auth/me').reply(200, MOCK_ME_ADA);
+    mock.onGet('/v1/auth/session').reply(200, MOCK_ME_ADA);
     mock.onGet('/v1/me/profile').reply(200, { profile: MOCK_PROFILE });
 
     renderEdit();
@@ -87,7 +87,7 @@ describe('EditProfilePage — loads from API', () => {
   });
 
   it('seeds phone / city / bio from the API response when they exist', async () => {
-    mock.onGet('/v1/auth/me').reply(200, MOCK_ME_ADA);
+    mock.onGet('/v1/auth/session').reply(200, MOCK_ME_ADA);
     mock.onGet('/v1/me/profile').reply(200, {
       profile: {
         ...MOCK_PROFILE,
@@ -107,7 +107,7 @@ describe('EditProfilePage — loads from API', () => {
   });
 
   it('renders the persisted avatar URL and exposes no fake Change Photo control', async () => {
-    mock.onGet('/v1/auth/me').reply(200, MOCK_ME_ADA);
+    mock.onGet('/v1/auth/session').reply(200, MOCK_ME_ADA);
     mock.onGet('/v1/me/profile').reply(200, {
       profile: { ...MOCK_PROFILE, avatarUrl: 'https://cdn.example.test/avatars/ada.png' },
     });
@@ -119,7 +119,7 @@ describe('EditProfilePage — loads from API', () => {
   });
 
   it('falls back to persisted initials when the profile has no avatar URL', async () => {
-    mock.onGet('/v1/auth/me').reply(200, MOCK_ME_ADA);
+    mock.onGet('/v1/auth/session').reply(200, MOCK_ME_ADA);
     mock.onGet('/v1/me/profile').reply(200, { profile: MOCK_PROFILE });
 
     renderEdit();
@@ -135,7 +135,7 @@ describe('EditProfilePage — loads from API', () => {
 
 describe('EditProfilePage — Save Changes persists', () => {
   it('Save button calls PATCH /v1/me/profile with the form values', async () => {
-    mock.onGet('/v1/auth/me').reply(200, MOCK_ME_ADA);
+    mock.onGet('/v1/auth/session').reply(200, MOCK_ME_ADA);
     mock.onGet('/v1/me/profile').reply(200, { profile: MOCK_PROFILE });
     let postedBody: Record<string, unknown> = {};
     mock.onPatch('/v1/me/profile').reply((config) => {
@@ -185,7 +185,7 @@ describe('EditProfilePage — Save Changes persists', () => {
   });
 
   it('shows the success state ONLY after the backend returns 200 (no fake setTimeout)', async () => {
-    mock.onGet('/v1/auth/me').reply(200, MOCK_ME_ADA);
+    mock.onGet('/v1/auth/session').reply(200, MOCK_ME_ADA);
     mock.onGet('/v1/me/profile').reply(200, { profile: MOCK_PROFILE });
     let resolveSave: ((v: [number, unknown]) => void) | null = null;
     const pending = new Promise<[number, unknown]>((r) => {
@@ -209,7 +209,7 @@ describe('EditProfilePage — Save Changes persists', () => {
   });
 
   it('shows a safe error on 400 (no raw backend payload in DOM)', async () => {
-    mock.onGet('/v1/auth/me').reply(200, MOCK_ME_ADA);
+    mock.onGet('/v1/auth/session').reply(200, MOCK_ME_ADA);
     mock.onGet('/v1/me/profile').reply(200, { profile: MOCK_PROFILE });
     mock.onPatch('/v1/me/profile').reply(400, {
       error: {
@@ -234,7 +234,7 @@ describe('EditProfilePage — Save Changes persists', () => {
   });
 
   it('email field stays read-only (legacy hardcoded address never appears)', async () => {
-    mock.onGet('/v1/auth/me').reply(200, MOCK_ME_ADA);
+    mock.onGet('/v1/auth/session').reply(200, MOCK_ME_ADA);
     mock.onGet('/v1/me/profile').reply(200, { profile: MOCK_PROFILE });
 
     renderEdit();
@@ -257,7 +257,7 @@ describe('EditProfilePage — Save Changes persists', () => {
 // this, about one run in five.
 describe('EditProfilePage — a late refetch does not overwrite edits', () => {
   it('keeps the typed name, phone and city, and saves them', async () => {
-    mock.onGet('/v1/auth/me').reply(200, MOCK_ME_ADA);
+    mock.onGet('/v1/auth/session').reply(200, MOCK_ME_ADA);
     let served = { ...MOCK_PROFILE, phoneNumber: '+1 555 0000', city: 'London' };
     mock.onGet('/v1/me/profile').reply(() => [200, { profile: served }]);
     let postedBody: Record<string, unknown> = {};
@@ -300,7 +300,7 @@ describe('EditProfilePage — a late refetch does not overwrite edits', () => {
   });
 
   it('still takes a newer server value for a field the person has not touched', async () => {
-    mock.onGet('/v1/auth/me').reply(200, MOCK_ME_ADA);
+    mock.onGet('/v1/auth/session').reply(200, MOCK_ME_ADA);
     let served = { ...MOCK_PROFILE, city: 'London' };
     mock.onGet('/v1/me/profile').reply(() => [200, { profile: served }]);
 
@@ -319,7 +319,7 @@ describe('EditProfilePage — a late refetch does not overwrite edits', () => {
   });
 
   it('follows the server again after a successful save', async () => {
-    mock.onGet('/v1/auth/me').reply(200, MOCK_ME_ADA);
+    mock.onGet('/v1/auth/session').reply(200, MOCK_ME_ADA);
     let served = { ...MOCK_PROFILE };
     mock.onGet('/v1/me/profile').reply(() => [200, { profile: served }]);
     mock.onPatch('/v1/me/profile').reply(() => {
@@ -372,7 +372,7 @@ describe('EditProfilePage — form state belongs to the person until a save is a
   const settle = () => new Promise((resolve) => setTimeout(resolve, 30));
 
   async function open(profile: typeof STORED = STORED) {
-    mock.onGet('/v1/auth/me').reply(200, MOCK_ME_ADA);
+    mock.onGet('/v1/auth/session').reply(200, MOCK_ME_ADA);
     renderEdit();
     await waitFor(() => expect(screen.getByDisplayValue(profile.displayName)).toBeInTheDocument());
   }
@@ -610,7 +610,7 @@ describe('EditProfilePage — provider skills and approved work area', () => {
   ];
 
   function mockProviderRoute(): void {
-    mock.onGet('/v1/auth/me').reply(200, PROVIDER_ME);
+    mock.onGet('/v1/auth/session').reply(200, PROVIDER_ME);
     mock.onGet('/v1/me/profile').reply(200, {
       profile: { ...MOCK_PROFILE, displayName: 'Omar Al-Khalid', city: 'Riyadh' },
     });
@@ -654,7 +654,7 @@ describe('EditProfilePage — provider skills and approved work area', () => {
   });
 
   it('does NOT render the skills picker in seeker context for users without a provider role', async () => {
-    mock.onGet('/v1/auth/me').reply(200, MOCK_ME_ADA);
+    mock.onGet('/v1/auth/session').reply(200, MOCK_ME_ADA);
     mock.onGet('/v1/me/profile').reply(200, { profile: MOCK_PROFILE });
     mock.onGet('/v1/me/provider/profile').reply(403, {
       error: { code: 'FORBIDDEN', message: 'forbidden' },
@@ -945,7 +945,7 @@ describe('EditProfilePage — edits made before the first profile answer', () =>
     );
 
   it('I — a name typed before the first answer is kept, and saved', async () => {
-    mock.onGet('/v1/auth/me').reply(200, MOCK_ME_ADA);
+    mock.onGet('/v1/auth/session').reply(200, MOCK_ME_ADA);
     const first = held<[number, unknown]>();
     mock.onGet('/v1/me/profile').replyOnce(() => first.promise);
     mock.onPatch('/v1/me/profile').reply((config) => [
@@ -982,7 +982,7 @@ describe('EditProfilePage — edits made before the first profile answer', () =>
   });
 
   it('J — a field cleared before the first answer stays cleared', async () => {
-    mock.onGet('/v1/auth/me').reply(200, MOCK_ME_ADA);
+    mock.onGet('/v1/auth/session').reply(200, MOCK_ME_ADA);
     const first = held<[number, unknown]>();
     mock.onGet('/v1/me/profile').replyOnce(() => first.promise);
     renderEdit();
@@ -1017,7 +1017,7 @@ describe('EditProfilePage — first answer versus a different account', () => {
 
   it('K — an edit made before the session is known is not kept', async () => {
     const me = held<[number, unknown]>();
-    mock.onGet('/v1/auth/me').replyOnce(() => me.promise);
+    mock.onGet('/v1/auth/session').replyOnce(() => me.promise);
     mock.onGet('/v1/me/profile').reply(200, { profile: STORED });
     renderEdit();
     // Nobody is known to be signed in yet.
@@ -1028,7 +1028,7 @@ describe('EditProfilePage — first answer versus a different account', () => {
   });
 
   it('L — edits made under one account are not kept when the first answer is another account’s', async () => {
-    mock.onGet('/v1/auth/me').reply(200, MOCK_ME_ADA);
+    mock.onGet('/v1/auth/session').reply(200, MOCK_ME_ADA);
     const first = held<[number, unknown]>();
     mock.onGet('/v1/me/profile').replyOnce(() => first.promise);
     renderEdit();
@@ -1046,7 +1046,7 @@ describe('EditProfilePage — first answer versus a different account', () => {
   });
 
   it('M — a former session’s late answer does not keep that session’s edits', async () => {
-    mock.onGet('/v1/auth/me').reply(200, MOCK_ME_ADA);
+    mock.onGet('/v1/auth/session').reply(200, MOCK_ME_ADA);
     const first = held<[number, unknown]>();
     mock.onGet('/v1/me/profile').replyOnce(() => first.promise);
     renderEdit();
@@ -1078,7 +1078,7 @@ describe('EditProfilePage — immutable phone account identity', () => {
   const nameField = () => screen.getByLabelText(/full name|الاسم الكامل/i) as HTMLInputElement;
 
   it('preserves a phone-only user’s early edit when their first profile arrives', async () => {
-    mock.onGet('/v1/auth/me').reply(200, PHONE_ME);
+    mock.onGet('/v1/auth/session').reply(200, PHONE_ME);
     let release!: (value: [number, unknown]) => void;
     mock.onGet('/v1/me/profile').replyOnce(
       () =>
@@ -1095,7 +1095,7 @@ describe('EditProfilePage — immutable phone account identity', () => {
   });
 
   it('preserves edits when the same account later attaches an email', async () => {
-    mock.onGet('/v1/auth/me').reply(200, PHONE_ME);
+    mock.onGet('/v1/auth/session').reply(200, PHONE_ME);
     mock.onGet('/v1/me/profile').reply(200, { profile: PHONE_PROFILE });
     renderEdit();
     await screen.findByDisplayValue('Ada Lovelace');
@@ -1112,7 +1112,7 @@ describe('EditProfilePage — immutable phone account identity', () => {
   });
 
   it('clears edits between phone-only accounts even if both profile timestamps match', async () => {
-    mock.onGet('/v1/auth/me').reply(200, PHONE_ME);
+    mock.onGet('/v1/auth/session').reply(200, PHONE_ME);
     mock.onGet('/v1/me/profile').reply(200, { profile: PHONE_PROFILE });
     renderEdit();
     await screen.findByDisplayValue('Ada Lovelace');

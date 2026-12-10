@@ -8,13 +8,14 @@ import {
   type ReactNode,
 } from 'react';
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { AxiosError } from 'axios';
+import { CanceledError, isCancel, type AxiosError } from 'axios';
 import type { MeResponse, OtpChallengeResponse } from '@homeservicemarketplace/contracts';
 import * as authApi from './auth-api';
 import { clearIntendedApp } from './intended-app';
 import { clearAuthSession } from './auth-session-reset';
 import {
   AUTH_BOUNDARY_KEY,
+  authRequestScope,
   hasUnconfirmedLogout,
   isLocallySignedOut,
   recordLocalLogout,
@@ -115,15 +116,26 @@ function AuthProviderInner({ children }: { children: ReactNode }) {
     queryKey: ['auth', 'me'],
     queryFn: async ({ signal }) => {
       if (isLocallySignedOut()) return null;
+      const scope = authRequestScope();
       try {
-        return await authApi.getMe(signal);
+        const session = await authApi.getSession(signal);
+        if (signal.aborted || scope !== authRequestScope()) {
+          throw new CanceledError('Authentication changed before session restoration finished');
+        }
+        if (session === null && qc.getQueryData<MeResponse | null>(['auth', 'me'])?.id) {
+          // A verified transition from a known user to anonymous must purge
+          // private caches just like a refused protected request. A fresh
+          // guest has no cached identity and never emits an expiry event.
+          window.dispatchEvent(new Event('auth:session-expired'));
+        }
+        return session;
       } catch (err) {
         if (isUnauthorized(err)) return null;
         throw err;
       }
     },
     // Retry non-401 failures a couple of times with backoff; 401 is final.
-    retry: (failureCount, err) => !isUnauthorized(err) && failureCount < 2,
+    retry: (failureCount, err) => !isCancel(err) && !isUnauthorized(err) && failureCount < 2,
     retryDelay: (attempt) => Math.min(1000 * 2 ** attempt, 5000),
   });
 

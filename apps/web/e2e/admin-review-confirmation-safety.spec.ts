@@ -39,7 +39,7 @@ for (const [lang, width] of [
           contentType: 'application/json',
           body: JSON.stringify(body),
         });
-      if (path.endsWith('/auth/me')) return json(signedInAdmin());
+      if (path === '/v1/auth/me' || path === '/v1/auth/session') return json(signedInAdmin());
       if (path === '/v1/admin/support/tickets/summary') return json(EMPTY_SUPPORT_SUMMARY);
       if (path === `${ROOT}/review`) return json(actionableReview());
       if (path === ROOT) return json({}, 403); // independent account controls unavailable

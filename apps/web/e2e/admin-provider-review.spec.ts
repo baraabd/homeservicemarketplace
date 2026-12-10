@@ -368,7 +368,7 @@ async function open(page: Page, lang: 'en' | 'ar', options: HarnessOptions = {})
     const path = url.pathname;
     const json = (body: unknown, status = 200) =>
       route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
-    if (path.endsWith('/auth/me')) return json(signedInAdmin());
+    if (path === '/v1/auth/me' || path === '/v1/auth/session') return json(signedInAdmin());
     if (path === '/v1/admin/support/tickets/summary') return json(EMPTY_SUPPORT_SUMMARY);
     if (path === `${ROOT}/review`)
       return options.denied ? json({ error: { code: 'FORBIDDEN' } }, 403) : json(review);

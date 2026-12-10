@@ -111,7 +111,7 @@ describe('Login → OTP → authenticated', () => {
     'submits %s digits as six ASCII digits with a leading zero',
     async (_label, digits, typed) => {
       localStorage.setItem('hsm.lang', 'ar');
-      mock.onGet('/v1/auth/me').reply(401, {});
+      mock.onGet('/v1/auth/session').reply(401, {});
       mock.onPost('/v1/auth/login').reply(200, OTP_CHALLENGE);
       mock.onPost('/v1/auth/verify-otp').reply(400, { error: { code: 'AUTH_OTP_INVALID' } });
       renderAuth('/login');
@@ -142,7 +142,7 @@ describe('Login → OTP → authenticated', () => {
   );
 
   it('valid credentials reveal the OTP panel; no session before OTP success', async () => {
-    mock.onGet('/v1/auth/me').reply(401, {});
+    mock.onGet('/v1/auth/session').reply(401, {});
     mock.onPost('/v1/auth/refresh').reply(401, {});
     mock.onPost('/v1/auth/login').reply(200, OTP_CHALLENGE);
 
@@ -161,7 +161,7 @@ describe('Login → OTP → authenticated', () => {
     // click handler and the real <input> was sr-only. Users could not tap
     // the boxes to bring up the numeric keyboard on mobile. The fix wires
     // an onClick on the boxes' container that calls input.focus().
-    mock.onGet('/v1/auth/me').reply(401, {});
+    mock.onGet('/v1/auth/session').reply(401, {});
     mock.onPost('/v1/auth/refresh').reply(401, {});
     mock.onPost('/v1/auth/login').reply(200, OTP_CHALLENGE);
 
@@ -194,7 +194,7 @@ describe('Login → OTP → authenticated', () => {
 
   it('correct OTP → POST /verify-otp → /me resolves → home rendered', async () => {
     let meCalls = 0;
-    mock.onGet('/v1/auth/me').reply(() => {
+    mock.onGet('/v1/auth/session').reply(() => {
       meCalls++;
       if (meCalls === 1) return [401, {}];
       return [
@@ -229,7 +229,7 @@ describe('Login → OTP → authenticated', () => {
   });
 
   it('wrong OTP → renders "Incorrect code" without revealing the home page', async () => {
-    mock.onGet('/v1/auth/me').reply(401, {});
+    mock.onGet('/v1/auth/session').reply(401, {});
     mock.onPost('/v1/auth/refresh').reply(401, {});
     mock.onPost('/v1/auth/login').reply(200, OTP_CHALLENGE);
     mock.onPost('/v1/auth/verify-otp').reply(400, {
@@ -250,7 +250,7 @@ describe('Login → OTP → authenticated', () => {
     // IAM threw with only `{ code }`. Users saw "Unauthorized Exception" on
     // the login form. The UI now maps from the stable code and ignores
     // response.data.error.message entirely.
-    mock.onGet('/v1/auth/me').reply(401, {});
+    mock.onGet('/v1/auth/session').reply(401, {});
     mock.onPost('/v1/auth/refresh').reply(401, {});
     mock.onPost('/v1/auth/login').reply(401, {
       success: false,
@@ -269,7 +269,7 @@ describe('Login → OTP → authenticated', () => {
   });
 
   it('login 401 AUTH_ACCOUNT_LOCKED — UI prompts the user to wait or reset (covers post-lockout path)', async () => {
-    mock.onGet('/v1/auth/me').reply(401, {});
+    mock.onGet('/v1/auth/session').reply(401, {});
     mock.onPost('/v1/auth/refresh').reply(401, {});
     mock.onPost('/v1/auth/login').reply(401, {
       success: false,
@@ -284,7 +284,7 @@ describe('Login → OTP → authenticated', () => {
   });
 
   it('resend triggers POST /resend-otp and surfaces a notice', async () => {
-    mock.onGet('/v1/auth/me').reply(401, {});
+    mock.onGet('/v1/auth/session').reply(401, {});
     mock.onPost('/v1/auth/refresh').reply(401, {});
     mock.onPost('/v1/auth/login').reply(200, OTP_CHALLENGE);
     mock.onPost('/v1/auth/resend-otp').reply(202, { success: true, expiresInSeconds: 300 });
@@ -319,7 +319,7 @@ describe.each(['en', 'ar'] as const)('Login verification recovery (%s)', (lang) 
 
   beforeEach(() => {
     localStorage.setItem('hsm.lang', lang);
-    mock.onGet('/v1/auth/me').reply(401, {});
+    mock.onGet('/v1/auth/session').reply(401, {});
   });
 
   it.each(['seeker', 'provider', 'admin'] as const)(
@@ -513,7 +513,7 @@ describe.each(['en', 'ar'] as const)('Login verification recovery (%s)', (lang) 
 });
 
 it('switches the verification action language without losing the entered credentials', async () => {
-  mock.onGet('/v1/auth/me').reply(401, {});
+  mock.onGet('/v1/auth/session').reply(401, {});
   mock.onPost('/v1/auth/login').reply(403, { error: { code: 'AUTH_ACCOUNT_UNVERIFIED' } });
   renderAuth('/login');
   await submitLoginCredentials();
@@ -536,7 +536,7 @@ it('switches the verification action language without losing the entered credent
 it.each(['seeker', 'provider', 'admin'] as const)(
   '%s sends the same credential request exactly once and does not refresh a login refusal',
   async (app) => {
-    mock.onGet('/v1/auth/me').reply(401, {});
+    mock.onGet('/v1/auth/session').reply(401, {});
     mock.onPost('/v1/auth/login').reply(401, { error: { code: 'AUTH_INVALID_CREDENTIALS' } });
     mock.onPost('/v1/auth/refresh').reply(200, {});
     renderAuth('/login', app);
@@ -563,7 +563,7 @@ it.each(['seeker', 'provider', 'admin'] as const)(
 describe('Register → OTP → authenticated', () => {
   it('submits credentials, receives challenge, verifies OTP, lands on /home', async () => {
     let meCalls = 0;
-    mock.onGet('/v1/auth/me').reply(() => {
+    mock.onGet('/v1/auth/session').reply(() => {
       meCalls++;
       if (meCalls === 1) return [401, {}];
       return [
@@ -663,7 +663,7 @@ describe.each(['en', 'ar'] as const)('OTP challenge recovery (%s)', (lang) => {
 
   async function openOtp(path: '/login' | '/signup' = '/login') {
     localStorage.setItem('hsm.lang', lang);
-    mock.onGet('/v1/auth/me').reply(401, {});
+    mock.onGet('/v1/auth/session').reply(401, {});
     mock.onPost('/v1/auth/refresh').reply(401, {});
     mock.onPost('/v1/auth/login').reply(200, OTP_CHALLENGE);
     mock.onPost('/v1/auth/register').reply(202, OTP_CHALLENGE);

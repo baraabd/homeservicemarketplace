@@ -21,6 +21,8 @@ export {
   INTAKE_SPECIALTIES,
   INTAKE_WORK_TYPES,
   INTAKE_WORK_TYPE_LABELS,
+  INTAKE_SHARED_QUESTION_IDS,
+  INTAKE_MAX_WORK_ITEMS,
 } from './request-intake';
 export type * from './request-intake';
 export { SERVICE_GROUPS, SERVICE_SPECIALTIES } from './service-catalog';

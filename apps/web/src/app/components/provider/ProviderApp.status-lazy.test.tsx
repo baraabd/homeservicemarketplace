@@ -40,7 +40,7 @@ beforeEach(() => {
   localStorage.setItem(PROVIDER_ONBOARDING_V2_OVERRIDE_KEY, 'true');
   mock = new MockAdapter(api);
   qc = createAuthQueryClient();
-  mock.onGet('/v1/auth/me').reply(200, {
+  mock.onGet('/v1/auth/session').reply(200, {
     id: 'provider-user',
     email: 'provider@example.test',
     firstName: 'Ada',
@@ -108,7 +108,7 @@ it('loads the status route on demand and preserves its local state and shared se
     expect(screen.getByRole('button', { name: 'Status draft 1' })).toBeInTheDocument(),
   );
   expect(screen.getByRole('heading', { name: 'Status for Ada' })).toBeInTheDocument();
-  expect(mock.history.get.filter((request) => request.url === '/v1/auth/me')).toHaveLength(1);
+  expect(mock.history.get.filter((request) => request.url === '/v1/auth/session')).toHaveLength(1);
   expect(mock.history.get.some((request) => request.url === '/v1/me/provider/verification')).toBe(
     false,
   );

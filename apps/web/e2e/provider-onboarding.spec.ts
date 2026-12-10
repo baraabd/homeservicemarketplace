@@ -277,7 +277,8 @@ async function openWizard(
     const json = (body: unknown, status = 200) =>
       route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
 
-    if (url.includes('/auth/me')) return json(PROVIDER_ME);
+    if (['/v1/auth/me', '/v1/auth/session'].includes(new URL(url).pathname))
+      return json(PROVIDER_ME);
     if (url.includes('/me/provider/capabilities')) return json(APPLYING_CAPABILITIES);
     if (url.includes('/me/provider/profile')) return json(DRAFT_PROFILE);
     if (url.includes('/services/equipment')) return json(EQUIPMENT);
@@ -575,7 +576,8 @@ test.describe('Provider onboarding wizard — offline and errors', () => {
       const json = (body: unknown, status = 200) =>
         route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
 
-      if (url.includes('/auth/me')) return json(PROVIDER_ME);
+      if (['/v1/auth/me', '/v1/auth/session'].includes(new URL(url).pathname))
+        return json(PROVIDER_ME);
       if (url.includes('/me/provider/capabilities')) return json(APPLYING_CAPABILITIES);
       if (url.includes('/me/provider/profile')) return json(DRAFT_PROFILE);
       if (url.includes('/services/equipment')) return json(EQUIPMENT);
@@ -604,7 +606,8 @@ test.describe('Provider onboarding wizard — offline and errors', () => {
       const json = (body: unknown) =>
         route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
 
-      if (url.includes('/auth/me')) return json(PROVIDER_ME);
+      if (['/v1/auth/me', '/v1/auth/session'].includes(new URL(url).pathname))
+        return json(PROVIDER_ME);
       if (url.includes('/me/provider/capabilities')) return json(APPLYING_CAPABILITIES);
       if (url.includes('/me/provider/profile')) return json(DRAFT_PROFILE);
       if (url.includes('/services/equipment')) return json({ items: [] });

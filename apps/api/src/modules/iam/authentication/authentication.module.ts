@@ -19,6 +19,7 @@ import { TokenService } from './services/token.service';
 import { VerificationService } from './services/verification.service';
 import { CsrfGuard } from './guards/csrf.guard';
 import { JwtAuthGuard } from './guards/jwt-auth.guard';
+import { OptionalSessionAuthGuard } from './guards/optional-session-auth.guard';
 import { JwtStrategy } from './strategies/jwt.strategy';
 
 @Module({
@@ -57,6 +58,7 @@ import { JwtStrategy } from './strategies/jwt.strategy';
     SessionValidationService,
     JwtStrategy,
     JwtAuthGuard,
+    OptionalSessionAuthGuard,
     CsrfGuard,
   ],
   exports: [

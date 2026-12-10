@@ -105,7 +105,7 @@ function openVerificationTab() {
 
 describe('Retained VerificationSection — lifecycle compatibility', () => {
   it('renders real providers from /v1/admin/providers (no mock)', async () => {
-    mock.onGet('/v1/auth/me').reply(200, ADMIN_ME);
+    mock.onGet('/v1/auth/session').reply(200, ADMIN_ME);
     mock.onGet('/v1/admin/providers').reply(200, { items: [PROVIDER], nextCursor: null });
 
     renderAdmin();
@@ -117,7 +117,7 @@ describe('Retained VerificationSection — lifecycle compatibility', () => {
   });
 
   it('renders the empty-state copy when the list is empty', async () => {
-    mock.onGet('/v1/auth/me').reply(200, ADMIN_ME);
+    mock.onGet('/v1/auth/session').reply(200, ADMIN_ME);
     mock.onGet('/v1/admin/providers').reply(200, { items: [], nextCursor: null });
 
     renderAdmin();
@@ -131,7 +131,7 @@ describe('Retained VerificationSection — lifecycle compatibility', () => {
   });
 
   it('status filter chip triggers a /v1/admin/providers?status=ACTIVE refetch', async () => {
-    mock.onGet('/v1/auth/me').reply(200, ADMIN_ME);
+    mock.onGet('/v1/auth/session').reply(200, ADMIN_ME);
     const calls: string[] = [];
     mock.onGet('/v1/admin/providers').reply((config) => {
       const params = (config.params as { status?: string } | undefined) ?? {};
@@ -148,7 +148,7 @@ describe('Retained VerificationSection — lifecycle compatibility', () => {
   });
 
   it('opens the detail drawer with audit history + saves review notes', async () => {
-    mock.onGet('/v1/auth/me').reply(200, ADMIN_ME);
+    mock.onGet('/v1/auth/session').reply(200, ADMIN_ME);
     mock.onGet('/v1/admin/providers').reply(200, { items: [PROVIDER], nextCursor: null });
     mock.onGet('/v1/admin/providers/pp-1').reply(200, PROVIDER);
     mock.onGet('/v1/admin/providers/pp-1/audit').reply(200, AUDIT_ROWS);
@@ -176,7 +176,7 @@ describe('Retained VerificationSection — lifecycle compatibility', () => {
   });
 
   it('Approve button POSTs /v1/admin/providers/:id/approve when status is PENDING_REVIEW', async () => {
-    mock.onGet('/v1/auth/me').reply(200, ADMIN_ME);
+    mock.onGet('/v1/auth/session').reply(200, ADMIN_ME);
     mock.onGet('/v1/admin/providers').reply(200, { items: [PROVIDER], nextCursor: null });
     mock.onGet('/v1/admin/providers/pp-1').reply(200, PROVIDER);
     mock.onGet('/v1/admin/providers/pp-1/audit').reply(200, AUDIT_ROWS);
@@ -205,7 +205,7 @@ describe('Retained VerificationSection — lifecycle compatibility', () => {
       status: 'ACTIVE' as const,
       availableActions: ['reject', 'suspend'] as const,
     };
-    mock.onGet('/v1/auth/me').reply(200, ADMIN_ME);
+    mock.onGet('/v1/auth/session').reply(200, ADMIN_ME);
     mock.onGet('/v1/admin/providers').reply(200, { items: [ACTIVE], nextCursor: null });
     mock.onGet('/v1/admin/providers/pp-1').reply(200, ACTIVE);
     mock.onGet('/v1/admin/providers/pp-1/audit').reply(200, AUDIT_ROWS);
@@ -223,7 +223,7 @@ describe('Retained VerificationSection — lifecycle compatibility', () => {
   });
 
   it('list response never carries passwordHash / mfaSecret', async () => {
-    mock.onGet('/v1/auth/me').reply(200, ADMIN_ME);
+    mock.onGet('/v1/auth/session').reply(200, ADMIN_ME);
     mock.onGet('/v1/admin/providers').reply(200, { items: [PROVIDER], nextCursor: null });
 
     renderAdmin();

@@ -138,7 +138,7 @@ function openFinancialsTab() {
 
 describe('AdminDashboard — Financials (Sprint 6.4)', () => {
   it('renders summary tiles + bookings table + provider-earnings table from API', async () => {
-    mock.onGet('/v1/auth/me').reply(200, ADMIN_ME);
+    mock.onGet('/v1/auth/session').reply(200, ADMIN_ME);
     mock.onGet('/v1/admin/analytics/overview').reply(200, {
       // Provided so the dashboard tab on first paint doesn't break.
       range: { from: '2026-04-01', to: '2026-04-30' },
@@ -199,7 +199,7 @@ describe('AdminDashboard — Financials (Sprint 6.4)', () => {
   });
 
   it('renders empty-state copy when bookings + provider-earnings are empty', async () => {
-    mock.onGet('/v1/auth/me').reply(200, ADMIN_ME);
+    mock.onGet('/v1/auth/session').reply(200, ADMIN_ME);
     mock.onGet('/v1/admin/analytics/overview').reply(200, {
       range: { from: '2026-04-01', to: '2026-04-30' },
       counts: {
@@ -248,7 +248,7 @@ describe('AdminDashboard — Financials (Sprint 6.4)', () => {
   });
 
   it('K02: legacy and hourly bookings are counted, never summed; a provider gets one row per currency', async () => {
-    mock.onGet('/v1/auth/me').reply(200, ADMIN_ME);
+    mock.onGet('/v1/auth/session').reply(200, ADMIN_ME);
     mock.onGet('/v1/admin/analytics/overview').reply(500, {});
     mock.onGet('/v1/admin/analytics/revenue').reply(500, {});
     mock.onGet('/v1/admin/financials/summary').reply(200, {
@@ -294,7 +294,7 @@ describe('AdminDashboard — Financials (Sprint 6.4)', () => {
   });
 
   it('does not leak passwordHash / payment secrets in the DOM', async () => {
-    mock.onGet('/v1/auth/me').reply(200, ADMIN_ME);
+    mock.onGet('/v1/auth/session').reply(200, ADMIN_ME);
     mock.onGet('/v1/admin/analytics/overview').reply(200, {
       range: { from: '2026-04-01', to: '2026-04-30' },
       counts: {

@@ -139,7 +139,12 @@ describe('ProviderActivationScreen — screen 1, role synchronization', () => {
     // Hold the real cookie-write lock only during this assertion. An unresolved
     // mock never honours Axios timeout and would strand later tests' lock queue.
     let finish!: (reply: [number, unknown]) => void;
-    mock.onPost(REFRESH_URL).reply(() => new Promise<[number, unknown]>((resolve) => { finish = resolve; }));
+    mock.onPost(REFRESH_URL).reply(
+      () =>
+        new Promise<[number, unknown]>((resolve) => {
+          finish = resolve;
+        }),
+    );
     mock.onGet(ME_URL).reply(200, me(['seeker', 'provider']));
     renderActivation();
 
@@ -156,7 +161,9 @@ describe('ProviderActivationScreen — screen 1, role synchronization', () => {
     );
     await waitFor(() => expect(finish).toBeDefined());
     finish([200, {}]);
-    await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/provider/onboarding'));
+    await waitFor(() =>
+      expect(screen.getByTestId('location').textContent).toBe('/provider/onboarding'),
+    );
   });
 
   it('navigates ONLY after the authoritative session reports the provider role', async () => {
@@ -253,7 +260,12 @@ describe('ProviderActivationScreen — screen 1, role synchronization', () => {
   it('announces the synchronization politely for assistive technology', async () => {
     mock.onPost(UPGRADE_URL).reply(200, PROFILE);
     let finish!: (reply: [number, unknown]) => void;
-    mock.onPost(REFRESH_URL).reply(() => new Promise<[number, unknown]>((resolve) => { finish = resolve; }));
+    mock.onPost(REFRESH_URL).reply(
+      () =>
+        new Promise<[number, unknown]>((resolve) => {
+          finish = resolve;
+        }),
+    );
     mock.onGet(ME_URL).reply(200, me(['seeker', 'provider']));
     renderActivation();
 
@@ -264,6 +276,8 @@ describe('ProviderActivationScreen — screen 1, role synchronization', () => {
     expect(live?.textContent).toBe(ACTIVATION_COPY.en.syncLiveStatus);
     await waitFor(() => expect(finish).toBeDefined());
     finish([200, {}]);
-    await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/provider/onboarding'));
+    await waitFor(() =>
+      expect(screen.getByTestId('location').textContent).toBe('/provider/onboarding'),
+    );
   });
 });

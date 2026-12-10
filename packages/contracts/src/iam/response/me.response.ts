@@ -13,3 +13,6 @@ export interface MeResponse {
   mfaEnabled: boolean;
   roles: RoleName[];
 }
+
+/** Public session discovery returns no identity when credentials are absent. */
+export type SessionStatusResponse = MeResponse | null;

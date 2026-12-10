@@ -109,7 +109,7 @@ beforeEach(() => {
   mock = new MockAdapter(api);
   qc = createAuthQueryClient();
   window.localStorage.removeItem('hsm.lang');
-  mock.onGet('/v1/auth/me').reply(200, ME);
+  mock.onGet('/v1/auth/session').reply(200, ME);
   mock.onGet('/v1/me/requests').reply(200, { items: [], nextCursor: null });
   mock.onGet('/v1/me/bookings').reply(200, { items: [], nextCursor: null });
 });
@@ -136,7 +136,7 @@ describe('seeker surfaces show only what the server holds', () => {
     const select = vi.fn();
     renderHome('/home', select);
     const grid = within(await screen.findByTestId('service-categories-grid'));
-    await waitFor(() => expect(grid.getAllByRole('button')).toHaveLength(6));
+    await waitFor(() => expect(grid.getAllByRole('button')).toHaveLength(24));
     for (const item of launchCatalog) {
       const label = lang === 'ar' ? item.labelAr : item.labelEn;
       if (item.isLeaf) {
@@ -238,7 +238,7 @@ describe('bid comparison is in the bid’s own currency and basis', () => {
 
 describe('settings, launcher and admin bell', () => {
   it('settings: no privacy switches that store nothing, no literal version, no dead rows', () => {
-    mock.onGet('/v1/auth/me').reply(401, {});
+    mock.onGet('/v1/auth/session').reply(401, {});
     render(
       <AuthProvider client={createAuthQueryClient()}>
         <LanguageProvider>

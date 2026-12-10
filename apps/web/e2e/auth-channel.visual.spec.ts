@@ -71,6 +71,7 @@ for (const channel of CHANNELS)
             route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
           if (pathname === '/v1/auth/config')
             return response(200, { otpChannel: channel, whatsappAvailable: true });
+          if (pathname === '/v1/auth/session') return response(200, null);
           if (pathname === '/v1/auth/me' || pathname === '/v1/auth/refresh')
             return response(401, { error: { code: 'UNAUTHORIZED' } });
           if (pathname === '/v1/legal/documents')
@@ -233,12 +234,14 @@ test.describe('automatic country without coordinate lookup', () => {
       await page.route('**/v1/**', async (route) => {
         const path = new URL(route.request().url()).pathname;
         await route.fulfill({
-          status: path === '/v1/auth/config' ? 200 : 401,
+          status: path === '/v1/auth/config' || path === '/v1/auth/session' ? 200 : 401,
           contentType: 'application/json',
           body: JSON.stringify(
             path === '/v1/auth/config'
               ? { otpChannel: 'whatsapp', whatsappAvailable: true }
-              : { error: { code: 'UNAUTHORIZED' } },
+              : path === '/v1/auth/session'
+                ? null
+                : { error: { code: 'UNAUTHORIZED' } },
           ),
         });
       });

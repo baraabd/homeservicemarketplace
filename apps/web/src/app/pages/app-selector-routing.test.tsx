@@ -134,7 +134,7 @@ describe('Public entry hierarchy — Seeker + Provider primary, Admin secondary'
   });
 
   it('Admin remains accessible — its launcher still routes to Admin', async () => {
-    mock.onGet('/v1/auth/me').reply(401, {});
+    mock.onGet('/v1/auth/session').reply(401, {});
     mock.onPost('/v1/auth/refresh').reply(401, {});
 
     renderRouter();
@@ -166,7 +166,7 @@ describe('Public entry hierarchy — Seeker + Provider primary, Admin secondary'
 
 describe('AppSelector — each launcher card opens its own app', () => {
   it('Admin → /admin (no auth required)', async () => {
-    mock.onGet('/v1/auth/me').reply(401, {});
+    mock.onGet('/v1/auth/session').reply(401, {});
     mock.onPost('/v1/auth/refresh').reply(401, {});
 
     renderRouter();
@@ -180,11 +180,13 @@ describe('AppSelector — each launcher card opens its own app', () => {
   });
 
   it('Provider (already-authenticated user) → /provider, never the seeker app', async () => {
-    mock.onGet('/v1/auth/me').reply(200, MOCK_ME);
+    mock.onGet('/v1/auth/session').reply(200, MOCK_ME);
 
     renderRouter();
     // Wait for /me to settle so RequireAuth lets the user through.
-    await waitFor(() => expect(mock.history.get.some((r) => r.url === '/v1/auth/me')).toBe(true));
+    await waitFor(() =>
+      expect(mock.history.get.some((r) => r.url === '/v1/auth/session')).toBe(true),
+    );
 
     await act(async () => {
       screen.getByTestId('app-card-provider').click();
@@ -196,10 +198,12 @@ describe('AppSelector — each launcher card opens its own app', () => {
   });
 
   it('Seeker (already-authenticated user) → /home', async () => {
-    mock.onGet('/v1/auth/me').reply(200, MOCK_ME);
+    mock.onGet('/v1/auth/session').reply(200, MOCK_ME);
 
     renderRouter();
-    await waitFor(() => expect(mock.history.get.some((r) => r.url === '/v1/auth/me')).toBe(true));
+    await waitFor(() =>
+      expect(mock.history.get.some((r) => r.url === '/v1/auth/session')).toBe(true),
+    );
 
     await act(async () => {
       screen.getByTestId('app-card-seeker').click();
@@ -222,12 +226,12 @@ describe('Provider intent survives the entire auth flow', () => {
     async () => {
       // Auth state is gated on an explicit OTP-verified flag rather than
       // a call counter. A counter-based shape was order-dependent: any
-      // phantom /v1/auth/me leaking from the shared module-level
+      // phantom /v1/auth/session leaking from the shared module-level
       // queryClient (left over by a sibling test file) bumped the
       // counter past 1 before the test even started, flipping the first
       // real auth check to 200 and breaking the post-OTP redirect.
       let otpVerified = false;
-      mock.onGet('/v1/auth/me').reply(() => (otpVerified ? [200, MOCK_ME] : [401, {}]));
+      mock.onGet('/v1/auth/session').reply(() => (otpVerified ? [200, MOCK_ME] : [401, {}]));
       mock.onGet('/v1/legal/documents').reply(200, {
         documents: Object.values(CURRENT_LEGAL_DOCUMENTS),
         acceptanceOpen: true,
@@ -309,7 +313,7 @@ describe('Provider intent survives the entire auth flow', () => {
       // counter). The counter-based shape was order-dependent — see the
       // sibling test in this describe for the same rationale.
       let otpVerified = false;
-      mock.onGet('/v1/auth/me').reply(() => (otpVerified ? [200, MOCK_ME] : [401, {}]));
+      mock.onGet('/v1/auth/session').reply(() => (otpVerified ? [200, MOCK_ME] : [401, {}]));
       mock.onGet('/v1/legal/documents').reply(200, {
         documents: Object.values(CURRENT_LEGAL_DOCUMENTS),
         acceptanceOpen: true,
@@ -428,7 +432,7 @@ describe('Provider intent survives the entire auth flow', () => {
     // typing it), and /login's GuestOnly redirects them. Without intent,
     // it would default to /home. With intent, Provider users go to
     // /provider.
-    mock.onGet('/v1/auth/me').reply(200, MOCK_ME);
+    mock.onGet('/v1/auth/session').reply(200, MOCK_ME);
 
     renderRouter();
     // Pick Provider first to set the intent.
@@ -450,7 +454,7 @@ describe('Provider intent survives the entire auth flow', () => {
 // ─────────────────────────────────────────────────────────────────────────────
 describe('Auth theme follows the selected experience', () => {
   it('Seeker click → /login renders the Seeker (amber) hero', async () => {
-    mock.onGet('/v1/auth/me').reply(401, {});
+    mock.onGet('/v1/auth/session').reply(401, {});
     mock.onPost('/v1/auth/refresh').reply(401, {});
 
     renderRouter();
@@ -471,7 +475,7 @@ describe('Auth theme follows the selected experience', () => {
   });
 
   it('Provider click → /login renders the Provider (blue/indigo/purple) hero — never amber', async () => {
-    mock.onGet('/v1/auth/me').reply(401, {});
+    mock.onGet('/v1/auth/session').reply(401, {});
     mock.onPost('/v1/auth/refresh').reply(401, {});
 
     renderRouter();
@@ -490,7 +494,7 @@ describe('Auth theme follows the selected experience', () => {
   });
 
   it('Admin click → /login renders the Admin (slate) hero', async () => {
-    mock.onGet('/v1/auth/me').reply(401, {});
+    mock.onGet('/v1/auth/session').reply(401, {});
     mock.onPost('/v1/auth/refresh').reply(401, {});
 
     renderRouter(); // Admin is open without RequireAuth in this harness, so to
@@ -524,7 +528,7 @@ describe('Auth theme follows the selected experience', () => {
 // ─────────────────────────────────────────────────────────────────────────────
 describe('Multi-role post-auth routing', () => {
   function authedAs(roles: ('customer' | 'provider' | 'admin')[]) {
-    mock.onGet('/v1/auth/me').reply(200, { ...MOCK_ME, roles });
+    mock.onGet('/v1/auth/session').reply(200, { ...MOCK_ME, roles });
   }
 
   it('selected app wins over role inference (Provider intent + multi-role user → /provider)', async () => {
@@ -635,7 +639,7 @@ function renderRouterWithAdminGuard(initialPath = '/select') {
 
 describe('Admin route is gated (patch 2)', () => {
   it('unauthenticated /admin → /login with admin theme + returnTo=/admin', async () => {
-    mock.onGet('/v1/auth/me').reply(401, {});
+    mock.onGet('/v1/auth/session').reply(401, {});
     mock.onPost('/v1/auth/refresh').reply(401, {});
 
     renderRouterWithAdminGuard('/admin');
@@ -648,7 +652,7 @@ describe('Admin route is gated (patch 2)', () => {
   });
 
   it('authenticated customer-only /admin → AdminAccessRequired (NOT /home, NOT dashboard)', async () => {
-    mock.onGet('/v1/auth/me').reply(200, { ...MOCK_ME, roles: ['customer' as const] });
+    mock.onGet('/v1/auth/session').reply(200, { ...MOCK_ME, roles: ['customer' as const] });
 
     renderRouterWithAdminGuard('/admin');
 
@@ -659,7 +663,7 @@ describe('Admin route is gated (patch 2)', () => {
 
   it('authenticated admin /admin → dashboard', async () => {
     mock
-      .onGet('/v1/auth/me')
+      .onGet('/v1/auth/session')
       .reply(200, { ...MOCK_ME, roles: ['customer' as const, 'admin' as const] });
 
     renderRouterWithAdminGuard('/admin');
@@ -669,7 +673,7 @@ describe('Admin route is gated (patch 2)', () => {
   });
 
   it('Admin card click while unauthenticated routes through /login (not direct dashboard)', async () => {
-    mock.onGet('/v1/auth/me').reply(401, {});
+    mock.onGet('/v1/auth/session').reply(401, {});
     mock.onPost('/v1/auth/refresh').reply(401, {});
 
     renderRouterWithAdminGuard();
@@ -695,7 +699,7 @@ describe('Admin route is gated (patch 2)', () => {
 // ─────────────────────────────────────────────────────────────────────────────
 describe('Auth primary buttons follow the resolved experience', () => {
   it('Provider login button carries data-tone=provider with blue classes (NOT amber)', async () => {
-    mock.onGet('/v1/auth/me').reply(401, {});
+    mock.onGet('/v1/auth/session').reply(401, {});
     mock.onPost('/v1/auth/refresh').reply(401, {});
 
     renderRouter();
@@ -713,7 +717,7 @@ describe('Auth primary buttons follow the resolved experience', () => {
   });
 
   it('Seeker login button carries data-tone=seeker with amber classes', async () => {
-    mock.onGet('/v1/auth/me').reply(401, {});
+    mock.onGet('/v1/auth/session').reply(401, {});
     mock.onPost('/v1/auth/refresh').reply(401, {});
 
     renderRouter();
@@ -731,7 +735,7 @@ describe('Auth primary buttons follow the resolved experience', () => {
   });
 
   it('Admin login button (resolved via state.app on direct /login) carries data-tone=admin', async () => {
-    mock.onGet('/v1/auth/me').reply(401, {});
+    mock.onGet('/v1/auth/session').reply(401, {});
     mock.onPost('/v1/auth/refresh').reply(401, {});
     setIntendedApp('admin');
 

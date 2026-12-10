@@ -234,7 +234,7 @@ test.describe.serial('R18 cross-role lifecycle — real browsers, API and Postgr
       .getByLabel('What would you like done?', { exact: true })
       .selectOption('inspect');
     await seekerPage
-      .getByLabel('What have you noticed, or what would you like installed?', { exact: true })
+      .locator('#intake-description')
       .fill('Please inspect a dripping kitchen tap and confirm the work required.');
     const reviewed = await completeIntakeQuestions(seekerPage);
     expect(reviewed).toMatchObject({

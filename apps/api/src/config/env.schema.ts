@@ -480,7 +480,8 @@ const baseEnvSchema = z.object({
   // subdirectory of the public media root. ADR 0009 asks for the split to be
   // enforced twice, by configuration AND by code; a shared root would leave
   // only the code half, so a public route that lost its isRestrictedKey check
-  // could still resolve a passport. Defaults to <repo>/.restricted-uploads.
+  // could still resolve a passport. Defaults to <API package>/.restricted-uploads
+  // with the same historic-root resolution policy as public storage.
   RESTRICTED_STORAGE_DIR: z.string().optional(),
 
   // Used by the LocalDiskStorageAdapter to HMAC-sign upload tokens.

@@ -1116,6 +1116,7 @@ model RequestIntakeDraft {
   templateVersion  String
   description      String              @default("")
   answers          Json
+  workItems        Json                @default("[]")
   revision         Int                 @default(1)
   status           RequestIntakeStatus @default(DRAFT)
   reviewedRevision Int?

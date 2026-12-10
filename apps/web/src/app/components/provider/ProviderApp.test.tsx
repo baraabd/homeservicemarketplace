@@ -255,7 +255,7 @@ const ACTIVATE_CTA = /activate provider account|تفعيل حساب المحتر
 
 // Click the onboarding CTA and keep clicking until the effect actually lands.
 //
-// The CTA is mounted inside a subtree React REPLACES when the `/v1/auth/me`
+// The CTA is mounted inside a subtree React REPLACES when the `/v1/auth/session`
 // query settles. An element captured by `findByRole` can therefore already be
 // detached by the time the test clicks it — and clicking a detached node
 // dispatches nothing at all: no handler runs, no request leaves. Verified
@@ -304,7 +304,7 @@ async function clickActivateUntil(assertLanded: () => void) {
 
 describe('ProviderApp — provider with profile', () => {
   it('renders the real provider identity (no "Omar Al-Khalid" hardcoded)', async () => {
-    mock.onGet('/v1/auth/me').reply(200, MOCK_ME);
+    mock.onGet('/v1/auth/session').reply(200, MOCK_ME);
     mock.onGet('/v1/me/provider/profile').reply(200, { profile: MOCK_PROFILE });
 
     renderProvider();
@@ -323,7 +323,7 @@ describe('ProviderApp — provider with profile', () => {
   });
 
   it('renders skills from the backend categories (not the hardcoded array)', async () => {
-    mock.onGet('/v1/auth/me').reply(200, MOCK_ME);
+    mock.onGet('/v1/auth/session').reply(200, MOCK_ME);
     mock.onGet('/v1/me/provider/profile').reply(200, { profile: MOCK_PROFILE });
 
     renderProvider();
@@ -338,7 +338,7 @@ describe('ProviderApp — provider with profile', () => {
   });
 
   it('availability toggle calls PATCH /v1/me/provider/availability', async () => {
-    mock.onGet('/v1/auth/me').reply(200, MOCK_ME);
+    mock.onGet('/v1/auth/session').reply(200, MOCK_ME);
     mock.onGet('/v1/me/provider/profile').reply(200, { profile: MOCK_PROFILE });
     let postedBody: Record<string, unknown> = {};
     mock.onPatch('/v1/me/provider/availability').reply((config) => {
@@ -360,7 +360,7 @@ describe('ProviderApp — provider with profile', () => {
   });
 
   it('shows safe error copy when availability PATCH fails (no raw payload in DOM)', async () => {
-    mock.onGet('/v1/auth/me').reply(200, MOCK_ME);
+    mock.onGet('/v1/auth/session').reply(200, MOCK_ME);
     mock.onGet('/v1/me/provider/profile').reply(200, { profile: MOCK_PROFILE });
     mock.onPatch('/v1/me/provider/availability').reply(500, {
       error: { code: 'INTERNAL_ERROR', message: 'PrismaClientKnownRequestError: boom' },
@@ -383,7 +383,7 @@ describe('ProviderApp — provider with profile', () => {
 
 describe('ProviderApp — non-provider onboarding', () => {
   it('shows the Activate Provider Account state when the API returns 403', async () => {
-    mock.onGet('/v1/auth/me').reply(200, { ...MOCK_ME, roles: ['customer' as const] });
+    mock.onGet('/v1/auth/session').reply(200, { ...MOCK_ME, roles: ['customer' as const] });
     mock.onGet('/v1/me/provider/profile').reply(403, {
       error: { code: 'FORBIDDEN', message: 'Forbidden' },
     });
@@ -402,7 +402,7 @@ describe('ProviderApp — non-provider onboarding', () => {
   });
 
   it('Activate button calls POST /v1/me/provider/upgrade with no body and seeds the cache', async () => {
-    mock.onGet('/v1/auth/me').reply(200, { ...MOCK_ME, roles: ['customer' as const] });
+    mock.onGet('/v1/auth/session').reply(200, { ...MOCK_ME, roles: ['customer' as const] });
     mock.onGet('/v1/me/provider/profile').reply(403, { error: { code: 'FORBIDDEN' } });
     let upgradeCalls = 0;
     let upgradeBody: string | null = null;
@@ -437,7 +437,7 @@ describe('ProviderApp — non-provider onboarding', () => {
   });
 
   it('shows the safe upgrade error when POST /upgrade fails (no raw payload)', async () => {
-    mock.onGet('/v1/auth/me').reply(200, { ...MOCK_ME, roles: ['customer' as const] });
+    mock.onGet('/v1/auth/session').reply(200, { ...MOCK_ME, roles: ['customer' as const] });
     mock.onGet('/v1/me/provider/profile').reply(403);
     mock.onPost('/v1/me/provider/upgrade').reply(500, {
       error: {
@@ -468,7 +468,7 @@ describe('ProviderApp — non-provider onboarding', () => {
 
 describe('ProviderApp — shell top bar identity', () => {
   it('uses the auth identity when no provider profile is loaded yet', async () => {
-    mock.onGet('/v1/auth/me').reply(200, { ...MOCK_ME, roles: ['customer' as const] });
+    mock.onGet('/v1/auth/session').reply(200, { ...MOCK_ME, roles: ['customer' as const] });
     mock.onGet('/v1/me/provider/profile').reply(403);
 
     renderProvider();
@@ -488,7 +488,7 @@ describe('ProviderApp — shell top bar identity', () => {
       displayName: 'Trade Name LLC',
       initials: 'TN',
     };
-    mock.onGet('/v1/auth/me').reply(200, MOCK_ME);
+    mock.onGet('/v1/auth/session').reply(200, MOCK_ME);
     mock.onGet('/v1/me/provider/profile').reply(200, { profile: profileWithDifferentIdentity });
 
     renderProvider();
@@ -509,7 +509,7 @@ describe('ProviderApp — shell top bar identity', () => {
 
 describe('ProviderApp — Phase 5 profile actions', () => {
   it('opens a work-area notification from the mounted account settings view and returns to profile', async () => {
-    mock.onGet('/v1/auth/me').reply(200, MOCK_ME);
+    mock.onGet('/v1/auth/session').reply(200, MOCK_ME);
     mock.onGet('/v1/me/provider/profile').reply(200, { profile: MOCK_PROFILE });
     mock.onGet('/v1/auth/config').reply(200, { otpChannel: 'whatsapp', whatsappAvailable: true });
     mock
@@ -530,7 +530,7 @@ describe('ProviderApp — Phase 5 profile actions', () => {
   });
 
   it('loads the persisted approved city at the work-area settings deep link', async () => {
-    mock.onGet('/v1/auth/me').reply(200, MOCK_ME);
+    mock.onGet('/v1/auth/session').reply(200, MOCK_ME);
     mock.onGet('/v1/me/provider/profile').reply(200, { profile: MOCK_PROFILE });
     mock
       .onGet('/v1/me/provider/onboarding/markets')
@@ -541,7 +541,7 @@ describe('ProviderApp — Phase 5 profile actions', () => {
   });
 
   it('opens the protected account sign-in methods from provider profile Settings', async () => {
-    mock.onGet('/v1/auth/me').reply(200, MOCK_ME);
+    mock.onGet('/v1/auth/session').reply(200, MOCK_ME);
     mock.onGet('/v1/me/provider/profile').reply(200, { profile: MOCK_PROFILE });
     mock.onGet('/v1/auth/config').reply(200, { otpChannel: 'whatsapp', whatsappAvailable: true });
     renderProvider('/provider/profile');
@@ -552,7 +552,7 @@ describe('ProviderApp — Phase 5 profile actions', () => {
   });
 
   it('Sign Out calls /v1/auth/logout and the button reflects an in-flight state', async () => {
-    mock.onGet('/v1/auth/me').reply(200, MOCK_ME);
+    mock.onGet('/v1/auth/session').reply(200, MOCK_ME);
     mock.onGet('/v1/me/provider/profile').reply(200, { profile: MOCK_PROFILE });
     let logoutHits = 0;
     mock.onPost('/v1/auth/logout').reply(() => {
@@ -570,7 +570,7 @@ describe('ProviderApp — Phase 5 profile actions', () => {
   });
 
   it('Edit Profile button swaps to the EditProfilePage in place', async () => {
-    mock.onGet('/v1/auth/me').reply(200, MOCK_ME);
+    mock.onGet('/v1/auth/session').reply(200, MOCK_ME);
     mock.onGet('/v1/me/provider/profile').reply(200, { profile: MOCK_PROFILE });
     // EditProfilePage hits /v1/me/profile on mount; mock that too so
     // the swapped surface doesn't sit stuck on a loading state.
@@ -637,7 +637,7 @@ describe('ProviderApp — Phase 6 Live Jobs map', () => {
     'explains whose requests appear in a $state feed and links to the customer workspace',
     async ({ items }) => {
       localStorage.setItem('hsm.lang', 'en');
-      mock.onGet('/v1/auth/me').reply(200, MOCK_ME);
+      mock.onGet('/v1/auth/session').reply(200, MOCK_ME);
       mock.onGet('/v1/me/provider/profile').reply(200, { profile: MOCK_PROFILE });
       mock.onGet('/v1/provider/available-requests').reply(200, { items, nextCursor: null });
 
@@ -664,7 +664,7 @@ describe('ProviderApp — Phase 6 Live Jobs map', () => {
   );
 
   it('refuses a legacy point outside the verified country and links to administrator review', async () => {
-    mock.onGet('/v1/auth/me').reply(200, MOCK_ME);
+    mock.onGet('/v1/auth/session').reply(200, MOCK_ME);
     mock.onGet('/v1/me/provider/profile').reply(200, {
       profile: {
         ...MOCK_PROFILE,
@@ -689,7 +689,7 @@ describe('ProviderApp — Phase 6 Live Jobs map', () => {
   });
 
   it('does not present a mismatched city/country as an approved map location', async () => {
-    mock.onGet('/v1/auth/me').reply(200, MOCK_ME);
+    mock.onGet('/v1/auth/session').reply(200, MOCK_ME);
     mock.onGet('/v1/me/provider/profile').reply(200, {
       profile: {
         ...MOCK_PROFILE,
@@ -711,7 +711,7 @@ describe('ProviderApp — Phase 6 Live Jobs map', () => {
   });
 
   it('mounts a Leaflet MapContainer + TileLayer on the default Live Jobs tab', async () => {
-    mock.onGet('/v1/auth/me').reply(200, MOCK_ME);
+    mock.onGet('/v1/auth/session').reply(200, MOCK_ME);
     mock.onGet('/v1/me/provider/profile').reply(200, { profile: MOCK_PROFILE });
     mock.onGet('/v1/provider/available-requests').reply(200, { items: [], nextCursor: null });
 
@@ -727,7 +727,7 @@ describe('ProviderApp — Phase 6 Live Jobs map', () => {
   });
 
   it('renders one Marker per request with real coords and skips null-coord rows', async () => {
-    mock.onGet('/v1/auth/me').reply(200, MOCK_ME);
+    mock.onGet('/v1/auth/session').reply(200, MOCK_ME);
     mock.onGet('/v1/me/provider/profile').reply(200, { profile: MOCK_PROFILE });
     // Three rows: two carry real lat/lng, the third has null coords and
     // must NOT render a marker (the LiveJobsScreen does not synthesise
@@ -760,7 +760,7 @@ describe('ProviderApp — Phase 6 Live Jobs map', () => {
   });
 
   it('uses the provider serviceArea coords as the map center when present', async () => {
-    mock.onGet('/v1/auth/me').reply(200, MOCK_ME);
+    mock.onGet('/v1/auth/session').reply(200, MOCK_ME);
     // MOCK_PROFILE carries Riyadh's coords on serviceAreaLat/Lng — use
     // a different city to prove the wire field, not the fallback,
     // is what the map reads.
@@ -778,7 +778,7 @@ describe('ProviderApp — Phase 6 Live Jobs map', () => {
   });
 
   it('keeps requests accessible when verified city coordinates are unavailable', async () => {
-    mock.onGet('/v1/auth/me').reply(200, MOCK_ME);
+    mock.onGet('/v1/auth/session').reply(200, MOCK_ME);
     mock.onGet('/v1/me/provider/profile').reply(200, {
       profile: {
         ...MOCK_PROFILE,
@@ -811,7 +811,7 @@ describe('ProviderApp — Phase 6 Live Jobs map', () => {
         }),
     );
     globalThis.fetch = lookup as typeof fetch;
-    mock.onGet('/v1/auth/me').reply(200, MOCK_ME);
+    mock.onGet('/v1/auth/session').reply(200, MOCK_ME);
     mock.onGet('/v1/me/provider/profile').reply(200, {
       profile: {
         ...MOCK_PROFILE,
@@ -838,7 +838,7 @@ describe('ProviderApp — Phase 6 Live Jobs map', () => {
   });
 
   it('starts a new feed and clears old request details when the approved city changes', async () => {
-    mock.onGet('/v1/auth/me').reply(200, MOCK_ME);
+    mock.onGet('/v1/auth/session').reply(200, MOCK_ME);
     mock.onGet('/v1/me/provider/profile').reply(200, { profile: MOCK_PROFILE });
     mock.onGet('/v1/provider/available-requests').replyOnce(200, {
       items: [SAMPLE_AVAILABLE_REQUEST],
@@ -885,7 +885,7 @@ describe('ProviderApp — Phase 6 Live Jobs map', () => {
   });
 
   it('keeps the approved map while another city is awaiting approval', async () => {
-    mock.onGet('/v1/auth/me').reply(200, MOCK_ME);
+    mock.onGet('/v1/auth/session').reply(200, MOCK_ME);
     mock.onGet('/v1/me/provider/profile').reply(200, { profile: MOCK_PROFILE });
     mock.onGet('/v1/provider/available-requests').reply(200, { items: [], nextCursor: null });
     mock.onGet('/v1/me/provider/work-area-change').reply(200, {
@@ -952,7 +952,7 @@ const MOCK_PENDING_CATEGORY = {
 
 describe('ProviderApp — pending skills (admin approval queue)', () => {
   it('renders a dashed-border pill with a Clock icon and "Pending Admin Approval" title', async () => {
-    mock.onGet('/v1/auth/me').reply(200, MOCK_ME);
+    mock.onGet('/v1/auth/session').reply(200, MOCK_ME);
     mock.onGet('/v1/me/provider/profile').reply(200, {
       profile: { ...MOCK_PROFILE, pendingCategories: [MOCK_PENDING_CATEGORY] },
     });
@@ -973,7 +973,7 @@ describe('ProviderApp — pending skills (admin approval queue)', () => {
   });
 
   it('renders approved categories alongside pending ones (single flex row, both visible)', async () => {
-    mock.onGet('/v1/auth/me').reply(200, MOCK_ME);
+    mock.onGet('/v1/auth/session').reply(200, MOCK_ME);
     mock.onGet('/v1/me/provider/profile').reply(200, {
       profile: { ...MOCK_PROFILE, pendingCategories: [MOCK_PENDING_CATEGORY] },
     });
@@ -992,7 +992,7 @@ describe('ProviderApp — pending skills (admin approval queue)', () => {
   });
 
   it('uses the Arabic copy for the pending tooltip when lang is ar', async () => {
-    mock.onGet('/v1/auth/me').reply(200, MOCK_ME);
+    mock.onGet('/v1/auth/session').reply(200, MOCK_ME);
     mock.onGet('/v1/me/provider/profile').reply(200, {
       profile: { ...MOCK_PROFILE, pendingCategories: [MOCK_PENDING_CATEGORY] },
     });
@@ -1014,7 +1014,7 @@ describe('ProviderApp — pending skills (admin approval queue)', () => {
     // Backend slices that pre-date the approval queue do not emit
     // `pendingCategories`. The frontend must render the same as if the
     // field were an empty array (no pending pills, approved list intact).
-    mock.onGet('/v1/auth/me').reply(200, MOCK_ME);
+    mock.onGet('/v1/auth/session').reply(200, MOCK_ME);
     mock.onGet('/v1/me/provider/profile').reply(200, { profile: MOCK_PROFILE });
 
     renderProvider();
@@ -1041,7 +1041,7 @@ describe('ProviderApp — pending skills (admin approval queue)', () => {
 
 describe('ProviderApp — Phase 6 Job Detail overlay', () => {
   function mockBaseFlow() {
-    mock.onGet('/v1/auth/me').reply(200, MOCK_ME);
+    mock.onGet('/v1/auth/session').reply(200, MOCK_ME);
     mock.onGet('/v1/me/provider/profile').reply(200, { profile: MOCK_PROFILE });
     mock.onGet('/v1/provider/available-requests').reply(200, {
       items: [SAMPLE_AVAILABLE_REQUEST],
@@ -1218,7 +1218,7 @@ describe('ProviderApp — Phase 6 Job Detail overlay', () => {
 
 describe('ProviderApp — Sprint 7.0 floating job-count badge', () => {
   it('badge reflects filteredReqs.length, not activeReqs pending count', async () => {
-    mock.onGet('/v1/auth/me').reply(200, MOCK_ME);
+    mock.onGet('/v1/auth/session').reply(200, MOCK_ME);
     mock.onGet('/v1/me/provider/profile').reply(200, { profile: MOCK_PROFILE });
     // Two pending, one bidding — under filter='all' the badge must
     // show 3 (the bottom-sheet card count), NOT 2 (the pending count).
@@ -1251,7 +1251,7 @@ describe('ProviderApp — Sprint 7.0 floating job-count badge', () => {
 
 describe('ProviderApp — Sprint 7.13 pull-up control does not cover Place Bid', () => {
   function mockBaseFlow() {
-    mock.onGet('/v1/auth/me').reply(200, MOCK_ME);
+    mock.onGet('/v1/auth/session').reply(200, MOCK_ME);
     mock.onGet('/v1/me/provider/profile').reply(200, { profile: MOCK_PROFILE });
     mock.onGet('/v1/provider/available-requests').reply(200, {
       items: [SAMPLE_AVAILABLE_REQUEST],
@@ -1312,7 +1312,7 @@ describe('ProviderApp — Sprint 7.0 new-job toast', () => {
   });
 
   it('does NOT toast on the initial available-requests fetch', async () => {
-    mock.onGet('/v1/auth/me').reply(200, MOCK_ME);
+    mock.onGet('/v1/auth/session').reply(200, MOCK_ME);
     mock.onGet('/v1/me/provider/profile').reply(200, { profile: MOCK_PROFILE });
     mock.onGet('/v1/provider/available-requests').reply(200, {
       items: [SAMPLE_AVAILABLE_REQUEST],
@@ -1327,7 +1327,7 @@ describe('ProviderApp — Sprint 7.0 new-job toast', () => {
   });
 
   it('toasts when a refetch lands a new request id', async () => {
-    mock.onGet('/v1/auth/me').reply(200, MOCK_ME);
+    mock.onGet('/v1/auth/session').reply(200, MOCK_ME);
     mock.onGet('/v1/me/provider/profile').reply(200, { profile: MOCK_PROFILE });
     // First fetch: r1 only. Second fetch (same endpoint, different
     // payload): r1 + r2. The second response is what
@@ -1379,7 +1379,7 @@ describe('ProviderApp — complete available request history', () => {
     'loads the 21st request with retry, focus and terminal proof in %s',
     async (lang) => {
       localStorage.setItem('hsm.lang', lang);
-      mock.onGet('/v1/auth/me').reply(200, MOCK_ME);
+      mock.onGet('/v1/auth/session').reply(200, MOCK_ME);
       mock.onGet('/v1/me/provider/profile').reply(200, { profile: MOCK_PROFILE });
       const first = Array.from({ length: 20 }, (_, i) => ({
         ...SAMPLE_AVAILABLE_REQUEST,
@@ -1421,7 +1421,7 @@ describe('ProviderApp — complete available request history', () => {
   );
 
   it('keeps an empty scan page actionable until the server reaches the actual end', async () => {
-    mock.onGet('/v1/auth/me').reply(200, MOCK_ME);
+    mock.onGet('/v1/auth/session').reply(200, MOCK_ME);
     mock.onGet('/v1/me/provider/profile').reply(200, { profile: MOCK_PROFILE });
     mock
       .onGet('/v1/provider/available-requests')
@@ -1452,7 +1452,7 @@ describe('ProviderApp — complete available request history', () => {
 // ─────────────────────────────────────────────────────────────────────────────
 describe('ProviderApp — Sprint 7.14 notifications drawer bounds', () => {
   function mockBase() {
-    mock.onGet('/v1/auth/me').reply(200, MOCK_ME);
+    mock.onGet('/v1/auth/session').reply(200, MOCK_ME);
     mock.onGet('/v1/me/provider/profile').reply(200, { profile: MOCK_PROFILE });
     mock.onGet('/v1/me/notifications').reply(200, { items: [], nextCursor: null });
     mock.onGet('/v1/me/notifications/unread-count').reply(200, { count: 0 });

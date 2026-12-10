@@ -99,6 +99,9 @@ describe('local media storage faults over HTTP', () => {
 
   it('rejects a root reserved for identity evidence without creating portfolio directories', async () => {
     const path = await uploadPath();
+    // Presigning provisions the public root. Replace this disposable fixture
+    // afterward to exercise a stale grant against a changed storage namespace.
+    await rm(root, { recursive: true, force: true });
     await ensureLocalRootMarker(root, 'restricted');
     const response = await put(path);
     expect(response.status).toBe(503);
@@ -110,6 +113,8 @@ describe('local media storage faults over HTTP', () => {
 
   it('reports a non-directory root as unavailable and recovers after the root is repaired', async () => {
     const path = await uploadPath();
+    // Change only the test-owned root after issuing the grant, before the PUT.
+    await rm(root, { recursive: true, force: true });
     await writeFile(root, 'not a storage directory');
     const response = await put(path);
     expect(response.status).toBe(503);
@@ -127,7 +132,7 @@ describe('local media storage faults over HTTP', () => {
       await ensureLocalRootMarker(root, 'public');
       const log = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
       const write = jest
-        .spyOn(fsPromises, 'writeFile')
+        .spyOn(fsPromises, 'open')
         .mockRejectedValueOnce(
           Object.assign(new Error(`private filesystem path ${root}/${key}`), { code }),
         );
@@ -146,7 +151,7 @@ describe('local media storage faults over HTTP', () => {
 
   it('preserves invalid-signature, invalid-size and invalid-type rejection before filesystem writes', async () => {
     const path = await uploadPath();
-    const write = jest.spyOn(fsPromises, 'writeFile');
+    const write = jest.spyOn(fsPromises, 'open');
     expect(await put(path.replace(/sig=[a-f0-9]+/, `sig=${'0'.repeat(64)}`))).toHaveProperty(
       'status',
       401,

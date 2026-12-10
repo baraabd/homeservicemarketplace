@@ -65,6 +65,7 @@ export function classifyStorageFault(err: unknown): StorageFaultOutcome {
 
   if (name && MISCONFIGURED_NAMES.has(name)) return 'misconfigured';
   if (e?.message === 'storage-root-namespace-mismatch') return 'misconfigured';
+  if (name === 'StorageRootResolutionError') return 'misconfigured';
   if (name && DENIED_NAMES.has(name)) return 'denied';
   if (name && MISSING_NAMES.has(name)) return 'missing';
 

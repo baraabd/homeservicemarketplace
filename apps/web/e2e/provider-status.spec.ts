@@ -105,7 +105,8 @@ async function openProvider(
     const json = (body: unknown, s = 200) =>
       route.fulfill({ status: s, contentType: 'application/json', body: JSON.stringify(body) });
 
-    if (url.includes('/auth/me')) return json(PROVIDER_ME);
+    if (['/v1/auth/me', '/v1/auth/session'].includes(new URL(url).pathname))
+      return json(PROVIDER_ME);
     if (url.includes('/me/provider/capabilities')) return json(CAPABILITIES_BY_SCENARIO[status]);
     if (url.includes('/me/provider/profile')) {
       if (delayProfileMs > 0) await new Promise((r) => setTimeout(r, delayProfileMs));

@@ -96,7 +96,7 @@ function openUsersTab() {
 
 describe('AdminDashboard — User Control (Sprint 6.1)', () => {
   it('renders the real users table from /v1/admin/users (no Coming Soon)', async () => {
-    mock.onGet('/v1/auth/me').reply(200, ADMIN_ME);
+    mock.onGet('/v1/auth/session').reply(200, ADMIN_ME);
     mock.onGet('/v1/admin/roles').reply(200, ROLES);
     mock.onGet('/v1/admin/users').reply(200, { items: [ADA], nextCursor: null });
 
@@ -112,7 +112,7 @@ describe('AdminDashboard — User Control (Sprint 6.1)', () => {
   });
 
   it('renders an empty state when the API returns no items', async () => {
-    mock.onGet('/v1/auth/me').reply(200, ADMIN_ME);
+    mock.onGet('/v1/auth/session').reply(200, ADMIN_ME);
     mock.onGet('/v1/admin/roles').reply(200, ROLES);
     mock.onGet('/v1/admin/users').reply(200, { items: [], nextCursor: null });
 
@@ -127,7 +127,7 @@ describe('AdminDashboard — User Control (Sprint 6.1)', () => {
   });
 
   it('search submits a /v1/admin/users?query=… request', async () => {
-    mock.onGet('/v1/auth/me').reply(200, ADMIN_ME);
+    mock.onGet('/v1/auth/session').reply(200, ADMIN_ME);
     mock.onGet('/v1/admin/roles').reply(200, ROLES);
     const calls: string[] = [];
     mock.onGet('/v1/admin/users').reply((config) => {
@@ -148,7 +148,7 @@ describe('AdminDashboard — User Control (Sprint 6.1)', () => {
   });
 
   it('status filter triggers another /v1/admin/users?status=… request', async () => {
-    mock.onGet('/v1/auth/me').reply(200, ADMIN_ME);
+    mock.onGet('/v1/auth/session').reply(200, ADMIN_ME);
     mock.onGet('/v1/admin/roles').reply(200, ROLES);
     const statuses: string[] = [];
     mock.onGet('/v1/admin/users').reply((config) => {
@@ -168,7 +168,7 @@ describe('AdminDashboard — User Control (Sprint 6.1)', () => {
   });
 
   it('opens the detail drawer and PATCHes status when Suspend is clicked', async () => {
-    mock.onGet('/v1/auth/me').reply(200, ADMIN_ME);
+    mock.onGet('/v1/auth/session').reply(200, ADMIN_ME);
     mock.onGet('/v1/admin/roles').reply(200, ROLES);
     mock.onGet('/v1/admin/users').reply(200, { items: [ADA], nextCursor: null });
     mock.onGet('/v1/admin/users/u-1').reply(200, ADA);
@@ -193,7 +193,7 @@ describe('AdminDashboard — User Control (Sprint 6.1)', () => {
   });
 
   it('disables the Suspend button when the target IS the admin themselves', async () => {
-    mock.onGet('/v1/auth/me').reply(200, ADMIN_ME);
+    mock.onGet('/v1/auth/session').reply(200, ADMIN_ME);
     mock.onGet('/v1/admin/roles').reply(200, ROLES);
     mock.onGet('/v1/admin/users').reply(200, { items: [SELF], nextCursor: null });
     mock.onGet(`/v1/admin/users/${ADMIN_ME.id}`).reply(200, SELF);
@@ -221,7 +221,7 @@ describe('AdminDashboard — User Control (Sprint 6.1)', () => {
       phoneVerifiedAt: null,
       status: 'PENDING_VERIFICATION',
     };
-    mock.onGet('/v1/auth/me').reply(200, ADMIN_ME);
+    mock.onGet('/v1/auth/session').reply(200, ADMIN_ME);
     mock.onGet('/v1/admin/roles').reply(200, ROLES);
     mock.onGet('/v1/admin/users').reply(200, { items: [pending], nextCursor: null });
     mock.onGet('/v1/admin/users/u-1').reply(200, pending);
@@ -251,7 +251,7 @@ describe('AdminDashboard — User Control (Sprint 6.1)', () => {
       status: 'SUSPENDED',
       isActive: false,
     };
-    mock.onGet('/v1/auth/me').reply(200, ADMIN_ME);
+    mock.onGet('/v1/auth/session').reply(200, ADMIN_ME);
     mock.onGet('/v1/admin/roles').reply(200, ROLES);
     mock.onGet('/v1/admin/users').reply(() => [200, { items: [user], nextCursor: null }]);
     mock.onGet('/v1/admin/users/u-1').reply(() => [200, user]);
@@ -278,7 +278,7 @@ describe('AdminDashboard — User Control (Sprint 6.1)', () => {
   });
 
   it('list response never carries passwordHash / mfaSecret', async () => {
-    mock.onGet('/v1/auth/me').reply(200, ADMIN_ME);
+    mock.onGet('/v1/auth/session').reply(200, ADMIN_ME);
     mock.onGet('/v1/admin/roles').reply(200, ROLES);
     mock.onGet('/v1/admin/users').reply(200, { items: [ADA], nextCursor: null });
 
@@ -294,7 +294,7 @@ describe('AdminDashboard — User Control (Sprint 6.1)', () => {
 
 describe('Admin user directory pagination', () => {
   it('reaches accounts after the first 50 and resets the cursor when filters change', async () => {
-    mock.onGet('/v1/auth/me').reply(200, ADMIN_ME);
+    mock.onGet('/v1/auth/session').reply(200, ADMIN_ME);
     mock.onGet('/v1/admin/roles').reply(200, ROLES);
     mock.onGet('/v1/admin/users').reply(({ params }) => [
       200,

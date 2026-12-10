@@ -36,7 +36,7 @@ let client: QueryClient;
 beforeEach(() => {
   mock = new MockAdapter(api);
   client = createAuthQueryClient();
-  mock.onGet('/v1/auth/me').reply(200, {
+  mock.onGet('/v1/auth/session').reply(200, {
     id: 'pagination-user',
     email: 'pagination@example.test',
     firstName: 'Pagination',

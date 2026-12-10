@@ -82,14 +82,17 @@ describe('storage root identity (R20)', () => {
     });
 
     it('refuses ambiguous defaults instead of making one set of old media disappear', async () => {
-      await mkdir(join(root, '.media-uploads'));
-      await mkdir(join(api, '.media-uploads'));
+      const canonical = join(root, '.media-uploads');
+      const legacy = join(api, '.media-uploads');
+      const canonicalMarker = await ensureLocalRootMarker(canonical, 'public');
+      const legacyMarker = await ensureLocalRootMarker(legacy, 'public');
       expect(() => resolveLocalRoot(undefined, '.media-uploads')).toThrow(StorageFaultError);
       cwd.mockReturnValue(api);
       expect(() => resolveLocalRoot(undefined, '.media-uploads')).toThrow(StorageFaultError);
-      expect(resolveLocalRoot(join(api, '.media-uploads'), '.media-uploads').path).toBe(
-        join(api, '.media-uploads'),
-      );
+      // An explicit choice must leave both existing identities intact.
+      expect(resolveLocalRoot(legacy, '.media-uploads').path).toBe(legacy);
+      expect(await readLocalRootMarker(canonical)).toEqual(canonicalMarker);
+      expect(await readLocalRootMarker(legacy)).toEqual(legacyMarker);
     });
 
     it('normalizes a configured trailing separator and keeps relative configuration explicit', () => {

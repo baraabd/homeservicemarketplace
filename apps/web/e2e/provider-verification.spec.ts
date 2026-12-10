@@ -175,7 +175,8 @@ async function openVerification(
     const json = (body: unknown, s = 200) =>
       route.fulfill({ status: s, contentType: 'application/json', body: JSON.stringify(body) });
 
-    if (url.includes('/auth/me')) return json(PROVIDER_ME);
+    if (['/v1/auth/me', '/v1/auth/session'].includes(new URL(url).pathname))
+      return json(PROVIDER_ME);
     if (url.includes('/me/provider/capabilities')) {
       return json(options.capabilities ?? VERIFICATION_REQUIRED_CAPABILITIES);
     }

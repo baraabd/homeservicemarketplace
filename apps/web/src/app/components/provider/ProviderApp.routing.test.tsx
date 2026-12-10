@@ -190,7 +190,7 @@ function mockWorkspace(status: string) {
           ? SUSPENDED_CAPABILITIES
           : WORKING_CAPABILITIES,
     );
-  mock.onGet('/v1/auth/me').reply(200, MOCK_ME);
+  mock.onGet('/v1/auth/session').reply(200, MOCK_ME);
   mock.onGet('/v1/me/provider/profile').reply(200, { profile: { ...BASE_PROFILE, status } });
   mock.onGet(/\/v1\/me\/notifications/).reply(200, { items: [], nextCursor: null, unreadCount: 0 });
   mock.onGet('/v1/provider/conversations').reply(200, CONVERSATIONS);

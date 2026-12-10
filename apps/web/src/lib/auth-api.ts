@@ -2,6 +2,7 @@ import type {
   LegalAcceptanceInput,
   LegalDocumentsResponse,
   MeResponse,
+  SessionStatusResponse,
   OtpChallengeResponse,
 } from '@homeservicemarketplace/contracts';
 import { api } from './api';
@@ -97,6 +98,11 @@ export async function resendOtp(challengeId: string): Promise<OtpResendResponse>
 
 export async function getMe(signal?: AbortSignal): Promise<MeResponse> {
   const { data } = await api.get<MeResponse>('/v1/auth/me', { signal });
+  return data;
+}
+
+export async function getSession(signal?: AbortSignal): Promise<SessionStatusResponse> {
+  const { data } = await api.get<SessionStatusResponse>('/v1/auth/session', { signal });
   return data;
 }
 

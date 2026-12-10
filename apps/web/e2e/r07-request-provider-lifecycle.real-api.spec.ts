@@ -178,12 +178,12 @@ test.describe('R07 request-to-provider lifecycle — real browsers, API and Post
     await page.goto(`${BASE_URL}/home`);
     await page
       .getByTestId('service-categories-grid')
-      .getByRole('button', { name: 'Plumbing', exact: true })
+      .getByRole('button', { name: 'Plumbing and sanitary installations', exact: true })
       .click();
     expect(seekerAssets.missing).toEqual([]);
     await page.getByLabel('What would you like done?', { exact: true }).selectOption('inspect');
     await page
-      .getByLabel('What have you noticed, or what would you like installed?', { exact: true })
+      .locator('#intake-description')
       .fill('Please inspect the dripping kitchen tap before quoting repairs.');
     const reviewed = await completeIntakeQuestions(page);
     expect(reviewed).toMatchObject({ status: 'REVIEWED', reviewedRevision: reviewed.revision });

@@ -24,6 +24,10 @@ export interface ProviderPortfolioMedia {
   /** Authenticated owner/reviewer resource; public projections expose approved items only. */
   url: string;
   contentType: string;
+  /** Owner gallery availability, checked without granting public access.
+   * False keeps an unavailable item editable/removable without issuing broken image reads.
+   * Optional for older API responses and newly finalized upload responses. */
+  available?: boolean;
 }
 
 export type ProviderPortfolioModerationState = 'PENDING' | 'APPROVED' | 'REJECTED';

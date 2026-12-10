@@ -1,5 +1,5 @@
 import type { IntakeAnswerValue, IntakeQuestion } from '@homeservicemarketplace/contracts';
-import { useLang } from '../../i18n/LanguageContext';
+import { useIntakeLang } from './useIntakeLang';
 
 const control =
   'min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-base text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-700 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100';
@@ -17,7 +17,7 @@ export function IntakeQuestionField({
   invalid: boolean;
   onChange: (value: IntakeAnswerValue) => void;
 }) {
-  const { t, lang } = useLang();
+  const { t, lang } = useIntakeLang();
   const helpId = `intake-${question.id}-help`;
   const errorId = `intake-${question.id}-error`;
   const options = question.options ?? [];
@@ -42,6 +42,9 @@ export function IntakeQuestionField({
         <p id={helpId} className="text-sm leading-relaxed text-slate-600 dark:text-slate-300">
           {question.help[lang]}
         </p>
+      )}
+      {question.kind === 'multi_choice' && (
+        <p className="text-sm text-slate-600 dark:text-slate-300">{t('intakeMultiChoiceHint')}</p>
       )}
       {(question.kind === 'single_choice' || question.kind === 'multi_choice') && (
         <div className="grid min-w-0 gap-2 sm:grid-cols-2">

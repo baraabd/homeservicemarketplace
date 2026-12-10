@@ -15,7 +15,7 @@ let client: QueryClient;
 let createUrl: ReturnType<typeof vi.fn>;
 let revokeUrl: ReturnType<typeof vi.fn>;
 
-function Gallery({ locale = 'en' }: { locale?: Lang }) {
+function Gallery({ locale = 'en', available }: { locale?: Lang; available?: boolean }) {
   const [attempt, setAttempt] = useState(0);
   const [failed, setFailed] = useState(false);
   const reportFailure = useCallback(() => setFailed(true), []);
@@ -26,6 +26,7 @@ function Gallery({ locale = 'en' }: { locale?: Lang }) {
           src={resource}
           alt="Kitchen"
           locale={locale}
+          available={available}
           retryKey={attempt}
           onReadError={reportFailure}
         />
@@ -75,6 +76,68 @@ afterEach(() => {
 });
 
 describe('portfolio image recovery', () => {
+  it.each(['en', 'ar'] as const)(
+    'honors a server-reported missing photo in %s without fetching, and allows explicit recovery',
+    async (locale) => {
+      mock.onGet(resource).reply(200, photo);
+      render(
+        <QueryClientProvider client={client}>
+          <Gallery locale={locale} available={false} />
+        </QueryClientProvider>,
+      );
+      await screen.findByText(PORTFOLIO_COPY[locale].imageUnavailable);
+      const retry = await screen.findByRole('button', {
+        name: PORTFOLIO_COPY[locale].retryImages,
+      });
+      expect(mock.history.get).toHaveLength(0);
+      expect(createUrl).not.toHaveBeenCalled();
+      fireEvent.click(retry);
+      expect(await screen.findByAltText('Kitchen')).toHaveAttribute(
+        'src',
+        'blob:portfolio-preview',
+      );
+      expect(mock.history.get).toHaveLength(1);
+      expect(screen.getByAltText('Kitchen')).not.toHaveAttribute('available');
+    },
+  );
+
+  it('rechecks when refreshed metadata reports a previously missing photo as available', async () => {
+    mock.onGet(resource).reply(200, photo);
+    const tile = (available: boolean) => (
+      <QueryClientProvider client={client}>
+        <PortfolioImage src={resource} alt="Kitchen" available={available} />
+      </QueryClientProvider>
+    );
+    const view = render(tile(false));
+    await screen.findByText(PORTFOLIO_COPY.en.imageUnavailable);
+    expect(mock.history.get).toHaveLength(0);
+    view.rerender(tile(true));
+    await screen.findByAltText('Kitchen');
+    expect(mock.history.get).toHaveLength(1);
+    view.rerender(tile(false));
+    await screen.findByText(PORTFOLIO_COPY.en.imageUnavailable);
+    expect(screen.queryByAltText('Kitchen')).not.toBeInTheDocument();
+    expect(revokeUrl).toHaveBeenCalledWith('blob:portfolio-preview');
+    expect(mock.history.get).toHaveLength(1);
+  });
+
+  it('does not treat a retained retry counter as permission to fetch a server-reported missing photo on remount', async () => {
+    mock.onGet(resource).reply(200, photo);
+    const tile = (retryKey: number) => (
+      <QueryClientProvider client={client}>
+        <PortfolioImage src={resource} alt="Kitchen" available={false} retryKey={retryKey} />
+      </QueryClientProvider>
+    );
+    const first = render(tile(0));
+    await screen.findByText(PORTFOLIO_COPY.en.imageUnavailable);
+    first.rerender(tile(1));
+    await screen.findByAltText('Kitchen');
+    first.unmount();
+    render(tile(1));
+    await screen.findByText(PORTFOLIO_COPY.en.imageUnavailable);
+    expect(mock.history.get).toHaveLength(1);
+  });
+
   it.each(['en', 'ar'] as const)(
     'keeps compact %s failure copy accessible and reserves cover space only on placeholders',
     async (locale) => {

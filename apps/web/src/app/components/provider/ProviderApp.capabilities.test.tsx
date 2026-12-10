@@ -107,7 +107,7 @@ beforeEach(() => {
   mock = new MockAdapter(api);
   qc = createAuthQueryClient();
   window.localStorage.setItem(PROVIDER_ONBOARDING_V2_OVERRIDE_KEY, 'true');
-  mock.onGet('/v1/auth/me').reply(200, ME);
+  mock.onGet('/v1/auth/session').reply(200, ME);
   mock.onGet(PROFILE).reply(200, { profile: ACTIVE_PROFILE });
   mock.onGet(/\/v1\/me\/notifications/).reply(200, { items: [], nextCursor: null, unreadCount: 0 });
 });
@@ -196,7 +196,7 @@ describe('ProviderApp — canonical access survives navigation and authenticatio
   );
 
   it('does not request a forbidden provider profile before a new customer activates', async () => {
-    mock.onGet('/v1/auth/me').reply(200, { ...ME, roles: ['customer'] });
+    mock.onGet('/v1/auth/session').reply(200, { ...ME, roles: ['customer'] });
     renderProvider('/provider');
     expect(
       await screen.findByRole('button', { name: 'Activate provider account' }),
@@ -225,7 +225,7 @@ describe('ProviderApp — canonical access survives navigation and authenticatio
     'keeps %s mounted while the committed upgrade waits for verified session rotation',
     async (path) => {
       mock.onGet(PROFILE).reply(403);
-      mock.onGet('/v1/auth/me').reply(200, { ...ME, roles: ['customer'] });
+      mock.onGet('/v1/auth/session').reply(200, { ...ME, roles: ['customer'] });
       mock.onPost('/v1/me/provider/upgrade').reply(() => {
         mock.onGet(PROFILE).reply(200, { profile: { ...ACTIVE_PROFILE, status: 'DRAFT' } });
         return [200, { profile: { ...ACTIVE_PROFILE, status: 'DRAFT' } }];
@@ -235,6 +235,9 @@ describe('ProviderApp — canonical access survives navigation and authenticatio
         () =>
           new Promise((resolve) => {
             finishRotation = () => {
+              mock.onGet('/v1/auth/session').reply(200, ME);
+              // Role synchronization deliberately verifies the protected
+              // identity endpoint after rotation; bootstrap uses /session.
               mock.onGet('/v1/auth/me').reply(200, ME);
               resolve([200, {}]);
             };

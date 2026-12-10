@@ -216,11 +216,19 @@ export class MediaController {
             contentType: item.contentType,
             sizeBytes: item.sizeBytes,
           });
-          return this.storage.presignUpload({
-            key: avatarKey,
-            contentType: item.contentType as ContentType,
-            sizeBytes: item.sizeBytes,
-          });
+          try {
+            return await this.storage.presignUpload({
+              key: avatarKey,
+              contentType: item.contentType as ContentType,
+              sizeBytes: item.sizeBytes,
+            });
+          } catch {
+            throw new AppError(
+              'DEPENDENCY_UNAVAILABLE',
+              'Photo upload storage is not available. Please try again later.',
+              503,
+            );
+          }
         }
         // R06 — request attachments are reserved like every other public
         // upload. The response carries the asset id; request creation
@@ -346,6 +354,12 @@ export class MediaController {
           'DEPENDENCY_UNAVAILABLE',
           'Upload storage is temporarily unavailable.',
           503,
+          {
+            reason:
+              err.outcome === 'misconfigured'
+                ? 'MEDIA_STORAGE_MISCONFIGURED'
+                : 'MEDIA_STORAGE_UNAVAILABLE',
+          },
         );
       const reason = (err as Error).message;
       // Map adapter signals to safe HTTP shapes. Internals never reach

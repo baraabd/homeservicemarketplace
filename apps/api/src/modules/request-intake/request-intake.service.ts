@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import {
   INTAKE_WORK_TYPE_LABELS,
+  INTAKE_SHARED_QUESTION_IDS,
   type CreateServiceRequestRequest,
   type IntakeAiResult,
   type IntakeAnswers,
@@ -12,6 +13,7 @@ import {
   type IntakeSessionView,
   type IntakeSpecialty,
   type IntakeWorkType,
+  type IntakeWorkItemInput,
 } from '@homeservicemarketplace/contracts';
 import { Prisma, type PrismaTx } from '@homeservicemarketplace/database';
 
@@ -21,6 +23,7 @@ import { RateLimitStore } from '../../infrastructure/throttle/rate-limit.store';
 import { AppError } from '../../shared/errors/app-error';
 import {
   evaluateIntake,
+  intakeItemAnswers,
   getIntakeTemplate,
   IntakePolicyError,
   listIntakeTemplates,
@@ -69,7 +72,11 @@ export class RequestIntakeService {
 
   async create(userId: string, input: IntakeDraftInput): Promise<IntakeSessionView> {
     const specialty = await this.resolveSpecialty(input.categoryId);
-    const evaluated = this.evaluate({ ...input, specialty });
+    const evaluated = this.evaluate({
+      ...input,
+      specialty,
+      workItems: input.workItems === undefined ? undefined : structuredClone(input.workItems),
+    });
     this.assertValidAnswers(evaluated);
     const row = await this.prisma.client.requestIntakeDraft.create({
       data: {
@@ -80,6 +87,7 @@ export class RequestIntakeService {
         templateVersion: evaluated.templateVersion,
         description: evaluated.description,
         answers: evaluated.answers as Prisma.InputJsonValue,
+        workItems: this.storedItems(evaluated),
       },
       include: { snapshot: true },
     });
@@ -95,12 +103,26 @@ export class RequestIntakeService {
       const specialty = await this.resolveSpecialty(categoryId, tx);
       this.assertAnswerEnvelope(input.answers === undefined ? {} : input.answers);
       const previous = this.policyInput(current);
+      // Legacy clients patch the first item; they never erase additional work.
+      const workItems =
+        input.workItems === undefined
+          ? previous.workItems?.map((item, index) =>
+              index === 0
+                ? {
+                    ...item,
+                    workType: input.workType ?? item.workType,
+                    answers: { ...item.answers, ...intakeItemAnswers(input.answers ?? {}) },
+                  }
+                : item,
+            )
+          : structuredClone(input.workItems);
       const evaluated = this.evaluate(
         {
           specialty,
           workType: input.workType ?? previous.workType,
           description: input.description ?? current.description,
           answers: { ...previous.answers, ...input.answers },
+          workItems,
         },
         previous,
       );
@@ -118,6 +140,7 @@ export class RequestIntakeService {
           workType: evaluated.workType,
           description: evaluated.description,
           answers: evaluated.answers as Prisma.InputJsonValue,
+          workItems: this.storedItems(evaluated),
           templateVersion: evaluated.templateVersion,
           revision: { increment: 1 },
           status: 'DRAFT',
@@ -174,16 +197,26 @@ export class RequestIntakeService {
     id: string,
     expectedRevision: number,
     locale: 'ar' | 'en',
+    workItemId?: string,
   ): Promise<{ revision: number; result: IntakeAiResult }> {
     this.assertRevision(expectedRevision);
     const row = await this.owned(userId, id);
     this.assertWritable(row, expectedRevision);
     const evaluated = this.evaluate(this.policyInput(row));
+    const item =
+      workItemId === undefined
+        ? evaluated.workItems[0]
+        : evaluated.workItems.find((entry) => entry.id === workItemId);
+    if (!item)
+      throw new AppError('VALIDATION_ERROR', 'The selected work item does not exist.', 400, {
+        reason: 'INTAKE_WORK_ITEM_MISSING',
+      });
     if (evaluated.evaluation.readiness === 'safety_hold') {
       return {
         revision: row.revision,
         result: {
           mode: 'guided',
+          workItemId: item.id,
           suggestions: [],
           questionId: null,
           questionText: null,
@@ -219,15 +252,22 @@ export class RequestIntakeService {
     const result = await this.ai.suggest({
       description: evaluated.description,
       specialty: evaluated.specialty,
-      workType: evaluated.workType,
-      answers: evaluated.answers,
-      questions: evaluated.questions,
+      workType: item.workType,
+      answers: {
+        ...Object.fromEntries(
+          Object.entries(evaluated.answers).filter(([id]) =>
+            (INTAKE_SHARED_QUESTION_IDS as readonly string[]).includes(id),
+          ),
+        ),
+        ...item.answers,
+      },
+      questions: item.questions,
       locale,
     });
     // A model reply is only valid for the answers it saw. Never write proposals,
     // and reject replies that crossed an edit, publication or discard.
     this.assertWritable(await this.owned(userId, id), expectedRevision);
-    return { revision: expectedRevision, result };
+    return { revision: expectedRevision, result: { ...result, workItemId: item.id } };
   }
 
   assertPublicationInput(input: CreateServiceRequestRequest): void {
@@ -332,6 +372,11 @@ export class RequestIntakeService {
       workType: evaluated.workType,
       description: evaluated.description,
       answers: evaluated.answers,
+      workItems: evaluated.workItems.map(({ id, workType, answers }) => ({
+        id,
+        workType,
+        answers,
+      })),
       evaluation: evaluated.evaluation,
       review: evaluated.review,
     };
@@ -412,7 +457,19 @@ export class RequestIntakeService {
       workType: row.workType as IntakeWorkType,
       description: row.description,
       answers: row.answers as IntakeAnswers,
+      workItems:
+        Array.isArray(row.workItems) && row.workItems.length
+          ? (row.workItems as unknown as IntakeWorkItemInput[])
+          : undefined,
     };
+  }
+
+  private storedItems(evaluated: Evaluated): Prisma.InputJsonValue {
+    return evaluated.workItems.map(({ id, workType, answers }) => ({
+      id,
+      workType,
+      answers,
+    })) as Prisma.InputJsonValue;
   }
 
   private evaluate(
@@ -530,6 +587,7 @@ export class RequestIntakeService {
       description: evaluated.description,
       answers: evaluated.answers,
       questions: evaluated.questions,
+      workItems: evaluated.workItems,
       evaluation: evaluated.evaluation,
       review: evaluated.review,
       ai: this.ai.availability().result,

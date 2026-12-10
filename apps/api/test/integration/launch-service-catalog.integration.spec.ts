@@ -1,7 +1,9 @@
 import { execFile } from 'node:child_process';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import { readFile } from 'node:fs/promises';
 import { Test } from '@nestjs/testing';
+import { SERVICE_GROUPS, SERVICE_SPECIALTIES } from '@homeservicemarketplace/contracts';
 import type { PrismaClient } from '@homeservicemarketplace/database';
 import { createIsolatedDatabase, type IsolatedDatabase } from '../support/isolated-database';
 
@@ -35,6 +37,7 @@ import { ServicesController } from '../../src/modules/services/services.controll
 const suite = process.env.RUN_DB_INTEGRATION === '1' ? describe : describe.skip;
 const cli = path.resolve(__dirname, '../../../../packages/database/dist/service-catalog-init.js');
 const exec = promisify(execFile);
+const catalogSize = SERVICE_GROUPS.length + SERVICE_SPECIALTIES.length;
 jest.setTimeout(90_000);
 
 suite('launch catalog operator and marketplace consumers (PostgreSQL)', () => {
@@ -75,20 +78,23 @@ suite('launch catalog operator and marketplace consumers (PostgreSQL)', () => {
     const settingsBefore = await db.platformSetting.findMany({ orderBy: { key: 'asc' } });
     const preview = await run();
     expect(preview.mode).toBe('preview');
-    expect(preview.plan.filter((p) => p.action === 'create')).toHaveLength(9);
+    expect(SERVICE_SPECIALTIES).toHaveLength(24);
+    expect(preview.plan.filter((p) => p.action === 'create')).toHaveLength(catalogSize);
     expect(await db.serviceCategory.count()).toBe(0);
     expect(await db.auditEvent.count()).toBe(0);
     await expect(
       run(['--apply'], { NODE_ENV: 'production', ALLOW_HOSTED_CATALOG_INIT: '' }),
     ).rejects.toThrow(/ALLOW_HOSTED_CATALOG_INIT/);
     const applied = await Promise.all([run(['--apply']), run(['--apply'])]);
-    expect(applied.map((r) => r.plan.filter((p) => p.action === 'create').length).sort()).toEqual([
-      0, 9,
-    ]);
+    expect(
+      applied.map((r) => r.plan.filter((p) => p.action === 'create').length).sort((a, b) => a - b),
+    ).toEqual([0, catalogSize]);
     const before = await db.serviceCategory.findMany({ orderBy: { slug: 'asc' } });
     expect((await run(['--apply'])).plan.every((p) => p.action === 'keep')).toBe(true);
     expect(await db.serviceCategory.findMany({ orderBy: { slug: 'asc' } })).toEqual(before);
-    expect(await db.auditEvent.count({ where: { type: 'ADMIN_CATEGORY_CREATED' } })).toBe(9);
+    expect(await db.auditEvent.count({ where: { type: 'ADMIN_CATEGORY_CREATED' } })).toBe(
+      catalogSize,
+    );
     expect(await db.user.count()).toBe(0);
     expect(await db.providerProfile.count()).toBe(0);
     expect(await db.providerCategoryApplication.count()).toBe(0);
@@ -136,6 +142,8 @@ suite('launch catalog operator and marketplace consumers (PostgreSQL)', () => {
       category: { parentId: group.id, isLeaf: true, icon: 'custom', sortOrder: 18 },
     });
     expect(await db.auditEvent.count({ where: { type: 'ADMIN_CATEGORY_UPDATED' } })).toBe(1);
+    const updatedLeaf = await db.serviceCategory.findUniqueOrThrow({ where: { id: leaf.id } });
+    expect(updatedLeaf.labelAr).toBe('التمديدات الصحية');
     expect((await run(['--apply'])).plan.every((item) => item.action === 'keep')).toBe(true);
   });
 
@@ -169,6 +177,92 @@ suite('launch catalog operator and marketplace consumers (PostgreSQL)', () => {
     await expect(run(['--apply'])).rejects.toMatchObject({ code: 1 });
     expect(await db.serviceCategory.count()).toBe(0);
     expect(await db.auditEvent.count()).toBe(0);
+  });
+
+  it('expands an existing catalog once and preserves request links, custom labels and retired entries', async () => {
+    const plumbing = await db.serviceCategory.create({
+      data: {
+        slug: 'plumbing',
+        labelEn: 'Plumbing',
+        labelAr: 'سباكة',
+        icon: 'custom-icon',
+        sortOrder: 91,
+      },
+    });
+    const custom = await db.serviceCategory.create({
+      data: {
+        slug: 'electrical',
+        labelEn: 'Custom electrical',
+        labelAr: 'كهرباء مخصصة',
+        icon: 'custom',
+        sortOrder: 92,
+      },
+    });
+    const inactive = await db.serviceCategory.create({
+      data: {
+        slug: 'cleaning',
+        labelEn: 'Cleaning',
+        labelAr: 'تنظيف',
+        icon: 'retired',
+        isActive: false,
+      },
+    });
+    const archived = await db.serviceCategory.create({
+      data: {
+        slug: 'ac-repair',
+        labelEn: 'AC Repair',
+        labelAr: 'صيانة تكييف',
+        icon: 'archived',
+        deletedAt: new Date(),
+      },
+    });
+    const user = await db.user.create({
+      data: {
+        firstName: 'Catalog',
+        lastName: 'Migration',
+        email: 'catalog-migration@example.test',
+      },
+    });
+    const job = await db.serviceRequest.create({
+      data: {
+        seekerUserId: user.id,
+        categoryId: plumbing.id,
+        scheduleType: 'ASAP',
+        addressSnapshot: {},
+      },
+    });
+    const migration = await readFile(
+      path.resolve(
+        __dirname,
+        '../../../../packages/database/prisma/migrations/20261207114000_expand_service_catalog/migration.sql',
+      ),
+      'utf8',
+    );
+    await db.$executeRawUnsafe(migration);
+
+    expect(await db.serviceCategory.count({ where: { isLeaf: true } })).toBe(24);
+    expect(
+      await db.serviceCategory.findUniqueOrThrow({ where: { id: plumbing.id } }),
+    ).toMatchObject({
+      labelAr: 'التمديدات الصحية',
+      labelEn: 'Plumbing and sanitary installations',
+      icon: 'custom-icon',
+      sortOrder: 91,
+      parentId: plumbing.parentId,
+    });
+    expect(await db.serviceRequest.findUniqueOrThrow({ where: { id: job.id } })).toMatchObject({
+      categoryId: plumbing.id,
+    });
+    for (const before of [custom, inactive, archived]) {
+      expect(await db.serviceCategory.findUniqueOrThrow({ where: { id: before.id } })).toEqual(
+        before,
+      );
+    }
+    const beforeReplay = await db.serviceCategory.findMany({ orderBy: { slug: 'asc' } });
+    const auditCount = await db.auditEvent.count();
+    await db.$executeRawUnsafe(migration);
+    expect(await db.serviceCategory.findMany({ orderBy: { slug: 'asc' } })).toEqual(beforeReplay);
+    expect(await db.auditEvent.count()).toBe(auditCount);
   });
 
   it('serves the admin tree and public DTOs, saves a pending specialty and persists the seeker request link', async () => {
@@ -206,13 +300,16 @@ suite('launch catalog operator and marketplace consumers (PostgreSQL)', () => {
     try {
       const catalog = app.get(ServicesController);
       const { roots } = await app.get(AdminCatalogService).categoryTree();
-      expect(roots.map((r) => [r.slug, r.children.map((c) => c.slug)])).toEqual([
-        ['home-maintenance', ['plumbing', 'electrical', 'ac-repair']],
-        ['home-care', ['cleaning']],
-        ['interior-finishes', ['carpentry', 'painting']],
-      ]);
+      expect(roots.map((r) => [r.slug, r.children.map((c) => c.slug)])).toEqual(
+        SERVICE_GROUPS.map((group) => [
+          group.slug,
+          SERVICE_SPECIALTIES.filter((leaf) => leaf.parentSlug === group.slug).map(
+            (leaf) => leaf.slug,
+          ),
+        ]),
+      );
       const { items } = await catalog.list();
-      expect(items).toHaveLength(9);
+      expect(items).toHaveLength(catalogSize);
       for (const root of roots) {
         expect(root).toMatchObject({ isLeaf: false, isActive: true, parentId: null });
         for (const child of root.children) {

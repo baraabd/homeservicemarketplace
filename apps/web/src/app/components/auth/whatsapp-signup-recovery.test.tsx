@@ -30,7 +30,7 @@ beforeEach(() => {
   now = Date.UTC(2026, 0, 1);
   vi.spyOn(Date, 'now').mockImplementation(() => now);
   mock = new MockAdapter(api);
-  mock.onGet('/v1/auth/me').reply(401);
+  mock.onGet('/v1/auth/session').reply(401);
   mock.onPost('/v1/auth/refresh').reply(401);
   mock.onGet('/v1/auth/config').reply(200, { otpChannel: 'whatsapp', whatsappAvailable: true });
   mock.onGet('/v1/legal/documents').reply(200, {

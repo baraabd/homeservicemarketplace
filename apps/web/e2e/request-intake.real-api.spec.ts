@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import AxeBuilder from '@axe-core/playwright';
+import { PNG } from 'pngjs';
+import { SERVICE_SPECIALTIES, type IntakeAnswerValue } from '@homeservicemarketplace/contracts';
 import { expect, test, type BrowserContext, type Page, type TestInfo } from '@playwright/test';
 import type {
   CreateServiceRequestRequest,
@@ -17,13 +19,13 @@ type Lang = 'en' | 'ar';
 const ROOT = '/v1/me/request-intakes';
 const copy = {
   en: {
-    service: 'Plumbing',
+    service: 'Plumbing and sanitary installations',
     dialog: 'Post Job',
     title: 'Describe your request',
     start: 'Start guided questions',
     resume: 'Resume draft',
     workType: 'What would you like done?',
-    description: 'What have you noticed, or what would you like installed?',
+    description: 'What would you like repaired, and what have you noticed?',
     showAll: 'Show all questions',
     unknown: 'I don’t know',
     saved: 'Answers saved',
@@ -36,13 +38,13 @@ const copy = {
     cancel: 'Cancel',
   },
   ar: {
-    service: 'سباكة',
+    service: 'التمديدات الصحية',
     dialog: 'نشر طلب',
     title: 'وصف طلبك',
     start: 'ابدأ الأسئلة الموجهة',
     resume: 'استكمال المسودة',
     workType: 'ما العمل المطلوب؟',
-    description: 'ماذا لاحظت، أو ما الذي تريد تركيبه؟',
+    description: 'ما الذي تريد إصلاحه؟ وما الأعراض التي لاحظتها؟',
     showAll: 'إظهار جميع الأسئلة',
     unknown: 'لا أعرف',
     saved: 'تم حفظ الإجابات',
@@ -56,8 +58,9 @@ const copy = {
   },
 } as const;
 
-// Run only with the real-service harness. No API interception, fake route,
-// direct database fixture writes, or credentials in browser traces.
+// Run only with the real-service harness. Fonts and map tiles are deterministic
+// presentation fixtures; authentication, draft, request and media API responses
+// are never substituted. No direct database writes or credentials in traces.
 test.use({ trace: 'off', video: 'off' });
 test.setTimeout(120_000);
 
@@ -107,6 +110,15 @@ async function customer(
   );
   await seedLanguage(context, lang);
   const assets = await serveVendoredAssets(page);
+  // External tile availability is outside this application's acceptance gate.
+  // Keep the real Leaflet/address flow while isolating its decorative imagery.
+  await page.route(/^https:\/\/[abc]\.tile\.openstreetmap\.org\/\d+\/\d+\/\d+\.png$/, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'image/png',
+      body: PNG.sync.write(new PNG({ width: 1, height: 1 })),
+    }),
+  );
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/home');
   expect(assets.missing, 'Pinned presentation assets must be present').toEqual([]);
@@ -135,7 +147,7 @@ async function start(
 ): Promise<IntakeSessionView> {
   await page.getByLabel(copy[lang].workType, { exact: true }).selectOption(workType);
   await page
-    .getByLabel(copy[lang].description, { exact: true })
+    .locator('#intake-description')
     .fill(
       lang === 'ar'
         ? 'أحتاج معاينة تسرب أسفل حوض المطبخ. لا أعرف القطعة المطلوبة.'
@@ -231,11 +243,11 @@ async function responsiveEvidence(page: Page, lang: Lang, info: TestInfo) {
   // layout reflow equivalence; it does not claim to emulate OS magnification.
   await page.setViewportSize({ width: 720, height: 450 });
   await expectNoHorizontalPageOverflow(page);
-  await page.getByLabel(copy[lang].description, { exact: true }).scrollIntoViewIfNeeded();
+  await page.locator('#intake-description').scrollIntoViewIfNeeded();
   await page.screenshot({ path: info.outputPath(`intake-${lang}-zoom200-equivalent.png`) });
   await page.setViewportSize({ width: 390, height: 844 });
   const workType = page.getByLabel(copy[lang].workType, { exact: true });
-  const description = page.getByLabel(copy[lang].description, { exact: true });
+  const description = page.locator('#intake-description');
   await workType.focus();
   await page.keyboard.press('Tab');
   await expect(description).toBeFocused();
@@ -390,22 +402,18 @@ test('a stale tab preserves unsaved text and a real danger answer blocks publica
   await other.getByRole('button', { name: copy.en.resume, exact: true }).click();
   expect((await restoring).status()).toBe(200);
   const editing = reply(page, `${ROOT}/${draft.id}`, 'PATCH');
-  await page
-    .getByLabel(copy.en.description, { exact: true })
-    .fill('Updated observation from the first browser tab.');
+  await page.locator('#intake-description').fill('Updated observation from the first browser tab.');
   const updated = await editing;
   expect(updated.status()).toBe(200);
   draft = (await updated.json()) as IntakeSessionView;
   const conflicting = reply(other, `${ROOT}/${draft.id}`, 'PATCH');
-  await other
-    .getByLabel(copy.en.description, { exact: true })
-    .fill('Unsaved text from the stale browser tab.');
+  await other.locator('#intake-description').fill('Unsaved text from the stale browser tab.');
   expect((await conflicting).status()).toBe(409);
   await expect(other.getByTestId('intake-error-alert')).toContainText(
     'This draft changed in another session.',
   );
   await expect(other.getByTestId('intake-error-alert')).toBeInViewport();
-  await expect(other.getByLabel(copy.en.description, { exact: true })).toHaveValue(
+  await expect(other.locator('#intake-description')).toHaveValue(
     'Unsaved text from the stale browser tab.',
   );
   await expect(other.getByRole('button', { name: copy.en.review, exact: true })).toBeDisabled();
@@ -415,9 +423,7 @@ test('a stale tab preserves unsaved text and a real danger answer blocks publica
     .getByRole('button', { name: 'Load latest version (replaces unsaved edits)', exact: true })
     .click();
   expect((await reloading).status()).toBe(200);
-  await expect(other.getByLabel(copy.en.description, { exact: true })).toHaveValue(
-    draft.description,
-  );
+  await expect(other.locator('#intake-description')).toHaveValue(draft.description);
   let requestCreations = 0;
   other.on('request', (pending) => {
     if (new URL(pending.url()).pathname === '/v1/me/requests' && pending.method() === 'POST')
@@ -444,4 +450,199 @@ test('a stale tab preserves unsaved text and a real danger answer blocks publica
   expect(persisted.body.evaluation.readiness).toBe('safety_hold');
   await other.screenshot({ path: info.outputPath('intake-en-safety-hold.png') });
   await other.close();
+});
+
+test('all services are available and a mixed electrical request keeps its detailed work items and uploads through publication without console errors', async ({
+  context,
+  page,
+}, info) => {
+  test.setTimeout(180_000);
+  const errors: string[] = [];
+  const failedApi: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  page.on('console', (message) => {
+    if (message.type() === 'error') {
+      const source = message.location().url;
+      errors.push(`${message.text()}${source ? ` (${source.split('?')[0]})` : ''}`);
+    }
+  });
+  page.on('response', (response) => {
+    const url = new URL(response.url());
+    if (url.origin === new URL(REAL_API).origin && response.status() >= 400)
+      failedApi.push(`${response.status()} ${url.pathname}`);
+  });
+  const account = await customer(context, page, 'ar');
+  const grid = page.getByTestId('service-categories-grid');
+  for (const specialty of SERVICE_SPECIALTIES) {
+    await expect(grid.getByRole('button', { name: specialty.labelAr, exact: true })).toBeVisible();
+  }
+  await grid.getByRole('button', { name: 'الكهرباء', exact: true }).click();
+  await page.getByLabel(copy.ar.workType, { exact: true }).selectOption('repair');
+  await expect(
+    page.getByLabel('ما الذي تريد إصلاحه؟ وما الأعراض التي لاحظتها؟', { exact: true }),
+  ).toBeVisible();
+  await page
+    .locator('#intake-description')
+    .fill(
+      'أريد إصلاح مروحة سقف واحدة في غرفة النوم لا تعمل وتصدر صوتًا، وتركيب أربع لمبات في غرفة المعيشة والمدخل.',
+    );
+  const creating = reply(page, ROOT, 'POST');
+  await page.getByRole('button', { name: copy.ar.start, exact: true }).click();
+  const creation = await creating;
+  expect(creation.status()).toBe(201);
+  let current = (await creation.json()) as IntakeSessionView;
+  await page.getByRole('button', { name: copy.ar.showAll, exact: true }).click();
+
+  async function setAnswer(itemId: string, id: string, value: IntakeAnswerValue) {
+    const item = current.workItems!.find((candidate) => candidate.id === itemId)!;
+    const question = item.questions.find((candidate) => candidate.id === id)!;
+    expect(question, `active question ${id}`).toBeDefined();
+    const values = Array.isArray(value) ? value : [value];
+    for (const part of values) {
+      const field = page.locator(`fieldset[data-question-id="${id}"]`);
+      const pending = reply(page, `${ROOT}/${current.id}`, 'PATCH');
+      if (part === 'unknown')
+        await field.getByRole('button', { name: copy.ar.unknown, exact: true }).click();
+      else if (question.kind === 'number') await field.getByRole('spinbutton').fill(String(part));
+      else if (question.kind === 'text') await field.getByRole('textbox').fill(String(part));
+      else
+        await field
+          .getByLabel(question.options!.find((option) => option.value === part)!.label.ar, {
+            exact: true,
+          })
+          .check();
+      const response = await pending;
+      expect(response.status(), await response.text()).toBe(200);
+      current = (await response.json()) as IntakeSessionView;
+      await expect(page.getByTestId('intake-save-status')).toHaveText(copy.ar.saved);
+    }
+  }
+  const firstId = current.workItems![0]!.id;
+  await setAnswer(firstId, 'hazards', ['none']);
+  await setAnswer(firstId, 'propertyType', 'apartment');
+  await setAnswer(firstId, 'asset', 'fan');
+  await setAnswer(firstId, 'assetType', 'ceiling');
+  await setAnswer(firstId, 'quantity', 1);
+  await setAnswer(firstId, 'workArea', ['bedroom']);
+  await setAnswer(firstId, 'symptom', ['no_power', 'noise']);
+  await expect(page.locator('fieldset[data-question-id="symptom"]')).not.toContainText('وميض');
+  await setAnswer(firstId, 'symptomSince', 'days');
+  await setAnswer(firstId, 'symptomFrequency', 'constant');
+  await setAnswer(firstId, 'faultExtent', 'one_item');
+  await setAnswer(firstId, 'materialsProvider', 'provider');
+  await setAnswer(firstId, 'urgency', 'regular');
+  expect(current.evaluation.canPublish).toBe(true);
+
+  const adding = reply(page, `${ROOT}/${current.id}`, 'PATCH');
+  await page.getByRole('button', { name: 'إضافة عمل أو مكان آخر', exact: true }).click();
+  current = (await (await adding).json()) as IntakeSessionView;
+  const secondId = current.workItems![1]!.id;
+  const changing = reply(page, `${ROOT}/${current.id}`, 'PATCH');
+  await page.getByLabel(copy.ar.workType, { exact: true }).selectOption('install');
+  current = (await (await changing).json()) as IntakeSessionView;
+  await expect(page.locator('fieldset[data-question-id="asset"]')).toContainText(
+    'ما الذي تريد تركيبه؟',
+  );
+  await setAnswer(secondId, 'asset', 'lighting');
+  await setAnswer(secondId, 'assetType', 'bulbs');
+  await setAnswer(secondId, 'quantity', 4);
+  await setAnswer(secondId, 'workArea', ['living_room', 'entrance']);
+  await setAnswer(secondId, 'existingConnections', 'ready');
+  await setAnswer(secondId, 'materialsProvider', 'customer');
+  expect(current.evaluation.canPublish).toBe(true);
+  expect(current.workItems).toHaveLength(2);
+  expect(current.workItems![0]).toMatchObject({
+    workType: 'repair',
+    answers: {
+      asset: 'fan',
+      assetType: 'ceiling',
+      quantity: 1,
+      workArea: ['bedroom'],
+      symptom: ['no_power', 'noise'],
+    },
+  });
+  expect(current.workItems![1]).toMatchObject({
+    workType: 'install',
+    answers: {
+      asset: 'lighting',
+      assetType: 'bulbs',
+      quantity: 4,
+      workArea: ['living_room', 'entrance'],
+    },
+  });
+
+  await page.reload();
+  await page
+    .getByTestId('service-categories-grid')
+    .getByRole('button', { name: 'الكهرباء', exact: true })
+    .click();
+  const restoring = reply(page, `${ROOT}/${current.id}`, 'GET');
+  await page.getByRole('button', { name: copy.ar.resume, exact: true }).click();
+  const restored = (await (await restoring).json()) as IntakeSessionView;
+  expect(restored.workItems).toEqual(current.workItems);
+  await expect(page.getByTestId('intake-item-1')).toContainText('إصلاح');
+  await expect(page.getByTestId('intake-item-2')).toContainText('تركيب');
+  const imageFixture = (red: number) => {
+    const png = new PNG({ width: 16, height: 16 });
+    for (let index = 0; index < png.data.length; index += 4) {
+      png.data[index] = red;
+      png.data[index + 1] = 80;
+      png.data[index + 2] = 120;
+      png.data[index + 3] = 255;
+    }
+    return PNG.sync.write(png);
+  };
+  await page.getByTestId('job-wizard-media-input').setInputFiles([
+    { name: 'fan.png', mimeType: 'image/png', buffer: imageFixture(180) },
+    { name: 'lights.png', mimeType: 'image/png', buffer: imageFixture(60) },
+  ]);
+  await page.getByRole('button', { name: copy.ar.review, exact: true }).click();
+  await expect(page.getByTestId('intake-review-item-1')).toContainText('مروحة سقف');
+  await expect(page.getByTestId('intake-review-item-1')).toContainText('غرفة نوم');
+  await expect(page.getByTestId('intake-review-item-2')).toContainText('لمبات');
+  await expect(page.getByTestId('intake-review-item-2')).toContainText('غرفة المعيشة');
+  await expectNoHorizontalPageOverflow(page);
+  await page.screenshot({ path: info.outputPath('multi-item-ar-review.png') });
+  const confirming = reply(page, `${ROOT}/${current.id}/review`, 'POST');
+  await page.getByRole('button', { name: copy.ar.confirm, exact: true }).click();
+  const confirmed = (await (await confirming).json()) as IntakeSessionView;
+  const posting = reply(page, '/v1/me/requests', 'POST');
+  await page.getByRole('button', { name: copy.ar.publish, exact: true }).click();
+  const response = await posting;
+  expect(response.status(), await response.text()).toBe(201);
+  const submitted = response.request().postDataJSON() as CreateServiceRequestRequest;
+  expect(submitted.mediaAssetIds).toHaveLength(2);
+  expect(submitted.addressId).toBe(account.addressId);
+  const published = (await response.json()) as ServiceRequestSummary;
+  expect(published.description).toBe(confirmed.review.summary.ar);
+  expect(published.mediaUrls).toHaveLength(2);
+  for (const media of published.mediaUrls) {
+    const decoded = await page.evaluate(async (url) => {
+      const response = await fetch(url, { credentials: 'omit' });
+      if (!response.ok) return { status: response.status };
+      const bitmap = await createImageBitmap(await response.blob());
+      return { status: response.status, width: bitmap.width, height: bitmap.height };
+    }, media);
+    expect(decoded).toEqual({ status: 200, width: 16, height: 16 });
+  }
+  await expect(page.getByText(copy.ar.success, { exact: true })).toBeVisible();
+  expect(failedApi).toEqual([]);
+  expect(errors).toEqual([]);
+  await info.attach('multi-item-media-acceptance', {
+    contentType: 'application/json',
+    body: Buffer.from(
+      JSON.stringify({
+        canonicalServices: SERVICE_SPECIALTIES.length,
+        items:
+          published.description?.includes('مروحة سقف') && published.description?.includes('لمبات')
+            ? 2
+            : 0,
+        uploadedImages: published.mediaUrls.length,
+        presentationFixtures: ['pinned fonts', 'map tiles'],
+        apiErrors: failedApi,
+        consoleErrors: errors,
+        requestId: published.id,
+      }),
+    ),
+  });
 });

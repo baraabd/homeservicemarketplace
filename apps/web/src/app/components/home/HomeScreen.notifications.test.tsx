@@ -70,7 +70,7 @@ const NOTIF_BID = {
 
 describe('HomeScreen — notification drawer (defect #3)', () => {
   beforeEach(() => {
-    mock.onGet('/v1/auth/me').reply(200, MOCK_ME);
+    mock.onGet('/v1/auth/session').reply(200, MOCK_ME);
     mock.onGet('/v1/me/requests').reply(200, { items: [], nextCursor: null });
     mock.onGet('/v1/me/bookings').reply(200, { items: [], nextCursor: null });
     mock.onGet('/v1/me/conversations').reply(200, { items: [], nextCursor: null });
@@ -192,7 +192,7 @@ describe('HomeScreen — notification drawer (defect #3)', () => {
 // ─────────────────────────────────────────────────────────────────────────────
 describe('HomeScreen — notification tap deep-links by resourceType', () => {
   beforeEach(() => {
-    mock.onGet('/v1/auth/me').reply(200, MOCK_ME);
+    mock.onGet('/v1/auth/session').reply(200, MOCK_ME);
     mock.onGet('/v1/me/requests').reply(200, { items: [], nextCursor: null });
     mock.onGet('/v1/me/bookings').reply(200, { items: [], nextCursor: null });
     mock.onGet('/v1/me/conversations').reply(200, { items: [], nextCursor: null });
@@ -354,7 +354,7 @@ describe('HomeScreen — notification tap deep-links by resourceType', () => {
 // ─────────────────────────────────────────────────────────────────────────────
 describe('HomeScreen — R17-B notification authority', () => {
   beforeEach(() => {
-    mock.onGet('/v1/auth/me').reply(200, MOCK_ME);
+    mock.onGet('/v1/auth/session').reply(200, MOCK_ME);
     mock.onGet('/v1/me/requests').reply(200, { items: [], nextCursor: null });
     mock.onGet('/v1/me/bookings').reply(200, { items: [], nextCursor: null });
     mock.onGet('/v1/me/conversations').reply(200, { items: [], nextCursor: null });

@@ -1,11 +1,40 @@
-import { IsIn, IsInt, IsObject, IsString, Length, Max, Min, ValidateIf } from 'class-validator';
+import {
+  ArrayMaxSize,
+  ArrayMinSize,
+  IsArray,
+  IsIn,
+  IsInt,
+  IsObject,
+  IsString,
+  Length,
+  Matches,
+  Max,
+  Min,
+  ValidateIf,
+  ValidateNested,
+} from 'class-validator';
+import { Type } from 'class-transformer';
 import {
   INTAKE_WORK_TYPES,
+  INTAKE_MAX_WORK_ITEMS,
+  type IntakeWorkItemInput,
   type IntakeAnswers,
   type IntakeDraftInput,
   type IntakeDraftUpdate,
   type IntakeWorkType,
 } from '@homeservicemarketplace/contracts';
+
+export class IntakeWorkItemDto implements IntakeWorkItemInput {
+  @IsString()
+  @Matches(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,47}$/)
+  id!: string;
+
+  @IsIn([...INTAKE_WORK_TYPES])
+  workType!: IntakeWorkType;
+
+  @IsObject()
+  answers!: IntakeAnswers;
+}
 
 export class CreateRequestIntakeDto implements IntakeDraftInput {
   @IsString()
@@ -21,6 +50,14 @@ export class CreateRequestIntakeDto implements IntakeDraftInput {
 
   @IsObject()
   answers!: IntakeAnswers;
+
+  @ValidateIf((_object, value: unknown) => value !== undefined)
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(INTAKE_MAX_WORK_ITEMS)
+  @ValidateNested({ each: true })
+  @Type(() => IntakeWorkItemDto)
+  workItems?: IntakeWorkItemDto[];
 }
 
 export class IntakeRevisionDto {
@@ -48,9 +85,22 @@ export class UpdateRequestIntakeDto extends IntakeRevisionDto implements IntakeD
   @ValidateIf((_object, value: unknown) => value !== undefined)
   @IsObject()
   answers?: IntakeAnswers;
+
+  @ValidateIf((_object, value: unknown) => value !== undefined)
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(INTAKE_MAX_WORK_ITEMS)
+  @ValidateNested({ each: true })
+  @Type(() => IntakeWorkItemDto)
+  workItems?: IntakeWorkItemDto[];
 }
 
 export class AssistRequestIntakeDto extends IntakeRevisionDto {
   @IsIn(['ar', 'en'])
   locale!: 'ar' | 'en';
+
+  @ValidateIf((_object, value: unknown) => value !== undefined)
+  @IsString()
+  @Matches(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,47}$/)
+  workItemId?: string;
 }

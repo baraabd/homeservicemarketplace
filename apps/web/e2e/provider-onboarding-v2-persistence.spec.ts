@@ -57,6 +57,7 @@ const FLAG_KEY = 'hsm.ff.providerOnboardingV2';
 /** Requests that must never fail unexpectedly during a persistence journey. */
 const WATCHED = [
   '/v1/auth/me',
+  '/v1/auth/session',
   '/v1/auth/refresh',
   '/me/provider/onboarding/draft',
   '/me/provider/onboarding/hub',

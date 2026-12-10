@@ -38,6 +38,10 @@ const POINTS = {
   },
 };
 type Service = keyof typeof POINTS;
+const SERVICE_LABELS: Record<Service, string> = {
+  Plumbing: 'Plumbing and sanitary installations',
+  Electrical: 'Electrical',
+};
 
 async function withDb<T>(run: (db: Client) => Promise<T>): Promise<T> {
   if (!process.env.DATABASE_URL) throw new Error('R09 session acceptance requires DATABASE_URL');
@@ -186,12 +190,10 @@ async function defaultAddress(account: Account, service: Service): Promise<strin
 async function openRequestDraft(page: Page, service: Service, description: string): Promise<void> {
   await page
     .getByTestId('service-categories-grid')
-    .getByRole('button', { name: service, exact: true })
+    .getByRole('button', { name: SERVICE_LABELS[service], exact: true })
     .click();
   await page.getByLabel('What would you like done?', { exact: true }).selectOption('repair');
-  await page
-    .getByLabel('What have you noticed, or what would you like installed?', { exact: true })
-    .fill(description);
+  await page.locator('#intake-description').fill(description);
 }
 
 async function publishRequest(
@@ -446,11 +448,7 @@ test.describe('R09 marketplace session identity — real browsers, API and Postg
       await switchingTab.getByRole('button', { name: 'Sign Out' }).last().click();
       expect((await logout).status()).toBe(204);
       await expect(seekerTab).toHaveURL(/\/login/, { timeout: 30_000 });
-      await expect(
-        seekerTab.getByLabel('What have you noticed, or what would you like installed?', {
-          exact: true,
-        }),
-      ).toHaveCount(0);
+      await expect(seekerTab.locator('#intake-description')).toHaveCount(0);
       await switchingTab.waitForURL(/\/(login|select)/);
       await switchingTab.goto(`${BASE_URL}/login`);
       await loginViaUi(switchingTab, provider);
@@ -463,11 +461,7 @@ test.describe('R09 marketplace session identity — real browsers, API and Postg
       expect(await browserIdentity(context)).toBe(providerId);
       await expect(seekerTab.getByTestId('lead-card')).toHaveCount(0);
       await openRequestDraft(seekerTab, 'Electrical', '');
-      await expect(
-        seekerTab.getByLabel('What have you noticed, or what would you like installed?', {
-          exact: true,
-        }),
-      ).toHaveValue('');
+      await expect(seekerTab.locator('#intake-description')).toHaveValue('');
       // Close the blank, newly mounted draft by leaving the page, then submit
       // as the account actually shown in the header.
       await seekerTab.goto(`${BASE_URL}/home`);

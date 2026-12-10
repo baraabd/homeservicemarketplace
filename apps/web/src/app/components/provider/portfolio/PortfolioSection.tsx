@@ -230,6 +230,7 @@ export function PortfolioSection({ trackWork }: PortfolioSectionProps = {}) {
               >
                 <PortfolioImage
                   src={item.media.url}
+                  available={item.media.available}
                   alt={item.title ?? t.sectionTitle}
                   retryKey={imageAttempt}
                   onReadError={reportImageFailure}
@@ -240,11 +241,13 @@ export function PortfolioSection({ trackWork }: PortfolioSectionProps = {}) {
                   <Badge
                     variant={item.moderationState === 'REJECTED' ? 'destructive' : 'secondary'}
                   >
-                    {item.moderationState === 'APPROVED'
-                      ? t.moderationApproved
-                      : item.moderationState === 'REJECTED'
-                        ? t.moderationRejected
-                        : t.moderationPending}
+                    {item.media.available === false
+                      ? t.imageUnavailable
+                      : item.moderationState === 'APPROVED'
+                        ? t.moderationApproved
+                        : item.moderationState === 'REJECTED'
+                          ? t.moderationRejected
+                          : t.moderationPending}
                   </Badge>
 
                   {editing === item.id ? (
@@ -364,6 +367,14 @@ export function PortfolioSection({ trackWork }: PortfolioSectionProps = {}) {
       )}
 
       {/* ── add ──────────────────────────────────────────────────────────── */}
+      {items.some((item) => item.media.available === false) && (
+        <div role="status" className="space-y-2 rounded-lg border p-3 text-sm">
+          <p>{t.imageUnavailableHelp}</p>
+          <Button tone="provider" variant="secondary" onClick={() => void query.refetch()}>
+            {t.retry}
+          </Button>
+        </div>
+      )}
       <div className="space-y-2">
         {atLimit ? (
           <p data-testid="portfolio-limit" className="text-sm text-muted-foreground">

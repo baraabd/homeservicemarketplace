@@ -561,7 +561,8 @@ test('real pnpm dev derives the API origin and recovers fresh sign-in policy for
       } else send(200, currentPolicy);
       return;
     }
-    send(pathname === '/v1/auth/me' ? 401 : 404, { error: { code: 'UNAUTHORIZED' } });
+    if (method === 'GET' && pathname === '/v1/auth/session') send(200, null);
+    else send(pathname === '/v1/auth/me' ? 401 : 404, { error: { code: 'UNAUTHORIZED' } });
   });
   await new Promise<void>((resolve, reject) => {
     api.once('error', reject);

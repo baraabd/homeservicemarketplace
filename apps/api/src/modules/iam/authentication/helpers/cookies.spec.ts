@@ -114,10 +114,24 @@ describe('cookie helpers', () => {
 
   describe('csrfCookieOptions', () => {
     it('is NOT HttpOnly (app JS must read it to echo X-CSRF-Token) but is Secure + SameSite=Strict', () => {
-      const opts = csrfCookieOptions(makeConfig(), 600);
+      const opts = csrfCookieOptions(makeConfig(), new Date(Date.now() + 60_000));
       expect(opts.httpOnly).toBe(false);
       expect(opts.secure).toBe(true);
       expect(opts.sameSite).toBe('strict');
+    });
+
+    it('survives access expiry for the remaining refresh session, without extending it', () => {
+      const now = 1_800_000_000_000;
+      const clock = jest.spyOn(Date, 'now').mockReturnValue(now);
+      try {
+        const refreshExpiresAt = new Date(now + 30 * 24 * 60 * 60 * 1000);
+        const csrf = csrfCookieOptions(makeConfig(), refreshExpiresAt);
+        expect(csrf.maxAge).toBe(refreshCookieOptions(makeConfig(), refreshExpiresAt).maxAge);
+        expect(csrf.maxAge).toBeGreaterThan(accessCookieOptions(makeConfig(), 600).maxAge);
+        expect(csrfCookieOptions(makeConfig(), new Date(now - 1)).maxAge).toBe(0);
+      } finally {
+        clock.mockRestore();
+      }
     });
   });
 });
