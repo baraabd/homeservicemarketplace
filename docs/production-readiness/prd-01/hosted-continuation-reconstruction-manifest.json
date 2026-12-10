@@ -1,0 +1,24 @@
+{
+  "files": {
+    "HOSTED_CONTINUATION_2026-12-10_1542Z.md": {
+      "bytes": 9717,
+      "sha256": "2cf8bfb3b46c592c9e10ff3fa58246cc905df022ad4976634057d01bb2868462"
+    },
+    "hosted-continuation-2026-12-10-1542z.json": {
+      "bytes": 54913,
+      "sha256": "ca35c862a237ef696946f8c58b8feb21e6d8135c78754e5da2efaf52c984bdef"
+    }
+  },
+  "privacyScanPassed": true,
+  "reconstructedFilesBeforePublication": {
+    "HOSTED_CONTINUATION_2026-12-10_1542Z.md": {
+      "bytes": 8923,
+      "sha256": "101e9a24964adf2522c388d8d615a73d8f7505d2c55b3c27ed637ef52873583c"
+    },
+    "hosted-continuation-2026-12-10-1542z.json": {
+      "bytes": 55746,
+      "sha256": "dd27ce7662c39b2b9b5634646d94b698ac76c3c58d589a11385a19f3f321bcfc"
+    }
+  },
+  "publicationNote": "Markdown formatting applied for repository publication; fresh response facts unchanged; pre-publication hashes retained."
+}

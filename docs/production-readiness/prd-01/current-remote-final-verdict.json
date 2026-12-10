@@ -1,0 +1,1049 @@
+{
+  "schemaVersion": 1,
+  "technicalAcceptance": "PASS",
+  "extendedWorkflowAcceptance": "PASS",
+  "protectionAcceptance": "NOT_EVALUATED",
+  "hostedProductionAcceptance": "NOT_EVALUATED",
+  "repository": "baraabd/homeservicemarketplace",
+  "prNumber": 261,
+  "prUrl": "https://github.com/baraabd/homeservicemarketplace/pull/261",
+  "capturedAt": "2026-12-10T14:07:27.922Z",
+  "validatedAt": "2026-12-10T14:09:44.655Z",
+  "source": {
+    "headSha": "1860f09c6695930bacc7dae8370cc6998b4e9a39",
+    "headTree": "15a2730ece1ec6d60673e141970dd500c93a976f",
+    "headParents": [
+      "0e30b8baa5fea123e5e572984fc8fa6d8daeb605",
+      "04b6ed9ecd3c611bec07746e0c0ed8a4d62bc76a"
+    ],
+    "ciMergeCommit": "341392f8cd219f453b1f4fc11599620dbb749b9f",
+    "ciMergeTree": "15a2730ece1ec6d60673e141970dd500c93a976f",
+    "ciMergeParents": [
+      "9f9ed0acb5374312d31fd8d889475e198b605b53",
+      "1860f09c6695930bacc7dae8370cc6998b4e9a39"
+    ],
+    "baseSha": "9f9ed0acb5374312d31fd8d889475e198b605b53",
+    "baseIntegrated": true,
+    "prBodyFrozen": true,
+    "reviewThreads": 0
+  },
+  "validation": {
+    "errors": [],
+    "extendedErrors": [],
+    "validatorPath": ".github/scripts/pr-acceptance.mjs",
+    "validatorGitBlob": "804a5048480a87d6792363062a77c927788dbdf6",
+    "unchangedValidator": true,
+    "snapshotFile": "current-remote-final-snapshot.json",
+    "snapshotSha256": "ead37e290b4a8e75c823ab8df03eea7899166656487f4649a2fde5bfce48768f",
+    "collection": "Read-only GitHub connector; exhaustive API pagination and final rechecks; same unchanged repository validator",
+    "coreWorkflowFamilies": 6,
+    "extendedWorkflowFamilies": 11,
+    "selectedJobs": 40,
+    "coreRequiredArtifacts": 7,
+    "allArtifactManifests": 56
+  },
+  "workflows": [
+    {
+      "name": "Authentication lifecycle acceptance",
+      "path": ".github/workflows/auth-lifecycle.yml",
+      "runId": 48556050887,
+      "attempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050887",
+      "corePolicyRequired": true,
+      "jobs": [
+        {
+          "id": 149185447910,
+          "name": "R04 real browser, SMTP and Postgres",
+          "conclusion": "success",
+          "url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050887/job/149185447910"
+        }
+      ],
+      "artifactCount": 1
+    },
+    {
+      "name": "CI",
+      "path": ".github/workflows/ci.yml",
+      "runId": 48556050941,
+      "attempt": 2,
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050941",
+      "corePolicyRequired": true,
+      "jobs": [
+        {
+          "id": 149200799827,
+          "name": "Verify / Install & lockfile integrity",
+          "conclusion": "success",
+          "url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050941/job/149200799827"
+        },
+        {
+          "id": 149200801290,
+          "name": "Verify / Verify Database",
+          "conclusion": "success",
+          "url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050941/job/149200801290"
+        },
+        {
+          "id": 149200801396,
+          "name": "Verify / Verify Contracts",
+          "conclusion": "success",
+          "url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050941/job/149200801396"
+        },
+        {
+          "id": 149200801875,
+          "name": "Verify / Verify Web (lint / typecheck / unit / build)",
+          "conclusion": "success",
+          "url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050941/job/149200801875"
+        },
+        {
+          "id": 149200802972,
+          "name": "Verify / Verify API (lint / typecheck / unit / build)",
+          "conclusion": "success",
+          "url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050941/job/149200802972"
+        },
+        {
+          "id": 149200803599,
+          "name": "Compose stack smoke (migrate / boot / readiness / media / OTP)",
+          "conclusion": "success",
+          "url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050941/job/149200803599"
+        },
+        {
+          "id": 149200803847,
+          "name": "Browser E2E (Playwright / Chromium)",
+          "conclusion": "success",
+          "url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050941/job/149200803847"
+        },
+        {
+          "id": 149200803964,
+          "name": "Evidence retention / real Postgres, S3 versions and ClamAV",
+          "conclusion": "success",
+          "url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050941/job/149200803964"
+        },
+        {
+          "id": 149200804008,
+          "name": "R31 subscriptions real API and browser",
+          "conclusion": "success",
+          "url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050941/job/149200804008"
+        },
+        {
+          "id": 149200804339,
+          "name": "Dependency, secret, and container scans",
+          "conclusion": "success",
+          "url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050941/job/149200804339"
+        },
+        {
+          "id": 149200804546,
+          "name": "Integration & E2E (real Postgres / Redis)",
+          "conclusion": "success",
+          "url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050941/job/149200804546"
+        },
+        {
+          "id": 149200804618,
+          "name": "Phase 5 real-route and persistence evidence",
+          "conclusion": "success",
+          "url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050941/job/149200804618"
+        },
+        {
+          "id": 149200804658,
+          "name": "R25 real replicas and recovery",
+          "conclusion": "success",
+          "url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050941/job/149200804658"
+        },
+        {
+          "id": 149200804730,
+          "name": "Phase 5 visual, responsive and accessibility gate",
+          "conclusion": "success",
+          "url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050941/job/149200804730"
+        },
+        {
+          "id": 149200804762,
+          "name": "Docker cold build + production boot",
+          "conclusion": "success",
+          "url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050941/job/149200804762"
+        },
+        {
+          "id": 149200804773,
+          "name": "Auth cookie contract (real browser + real API)",
+          "conclusion": "success",
+          "url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050941/job/149200804773"
+        },
+        {
+          "id": 149200804775,
+          "name": "Dispute journey / real HTTP, browser, Postgres and ClamAV",
+          "conclusion": "success",
+          "url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050941/job/149200804775"
+        },
+        {
+          "id": 149200804808,
+          "name": "Support service desk real messages and decisions",
+          "conclusion": "success",
+          "url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050941/job/149200804808"
+        },
+        {
+          "id": 149200804842,
+          "name": "Admin review real-route and persistence evidence",
+          "conclusion": "success",
+          "url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050941/job/149200804842"
+        },
+        {
+          "id": 149200805017,
+          "name": "R30 manual payments / real services and browser",
+          "conclusion": "success",
+          "url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050941/job/149200805017"
+        },
+        {
+          "id": 149211430036,
+          "name": "R18 functional completion acceptance",
+          "conclusion": "success",
+          "url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050941/job/149211430036"
+        },
+        {
+          "id": 149211509496,
+          "name": "CI gate",
+          "conclusion": "success",
+          "url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050941/job/149211509496"
+        }
+      ],
+      "artifactCount": 41
+    },
+    {
+      "name": "CodeQL",
+      "path": ".github/workflows/codeql.yml",
+      "runId": 48556050926,
+      "attempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050926",
+      "corePolicyRequired": true,
+      "jobs": [
+        {
+          "id": 149185447564,
+          "name": "Analyze JavaScript/TypeScript",
+          "conclusion": "success",
+          "url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050926/job/149185447564"
+        }
+      ],
+      "artifactCount": 1
+    },
+    {
+      "name": "Native development workspace recovery",
+      "path": ".github/workflows/dev-workspace-recovery.yml",
+      "runId": 48556051015,
+      "attempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556051015",
+      "corePolicyRequired": false,
+      "jobs": [
+        {
+          "id": 149185447953,
+          "name": "Recovery and native Sharp (ubuntu-latest)",
+          "conclusion": "success",
+          "url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556051015/job/149185447953"
+        },
+        {
+          "id": 149185448584,
+          "name": "Recovery and native Sharp (windows-latest)",
+          "conclusion": "success",
+          "url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556051015/job/149185448584"
+        }
+      ],
+      "artifactCount": 0
+    },
+    {
+      "name": "R23 synthetic alert delivery",
+      "path": ".github/workflows/observability.yml",
+      "runId": 48556050795,
+      "attempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050795",
+      "corePolicyRequired": false,
+      "jobs": [
+        {
+          "id": 149185738763,
+          "name": "R23 Linux firing and recovery delivery",
+          "conclusion": "success",
+          "url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050795/job/149185738763"
+        }
+      ],
+      "artifactCount": 1
+    },
+    {
+      "name": "Production governance",
+      "path": ".github/workflows/production-governance.yml",
+      "runId": 48556050761,
+      "attempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050761",
+      "corePolicyRequired": true,
+      "jobs": [
+        {
+          "id": 149185453484,
+          "name": "Production governance",
+          "conclusion": "success",
+          "url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050761/job/149185453484"
+        }
+      ],
+      "artifactCount": 1
+    },
+    {
+      "name": "R26 application security acceptance",
+      "path": ".github/workflows/r26-security.yml",
+      "runId": 48556050611,
+      "attempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050611",
+      "corePolicyRequired": false,
+      "jobs": [
+        {
+          "id": 149185446682,
+          "name": "R26 cookies, authorization and enforced CSP",
+          "conclusion": "success",
+          "url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050611/job/149185446682"
+        }
+      ],
+      "artifactCount": 1
+    },
+    {
+      "name": "R27 measured performance",
+      "path": ".github/workflows/r27-performance.yml",
+      "runId": 48556051038,
+      "attempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556051038",
+      "corePolicyRequired": false,
+      "jobs": [
+        {
+          "id": 149185450619,
+          "name": "R27 real services (candidate)",
+          "conclusion": "success",
+          "url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556051038/job/149185450619"
+        },
+        {
+          "id": 149185451053,
+          "name": "R27 real services (baseline)",
+          "conclusion": "success",
+          "url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556051038/job/149185451053"
+        },
+        {
+          "id": 149185451140,
+          "name": "R27 real services (repair-baseline)",
+          "conclusion": "success",
+          "url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556051038/job/149185451140"
+        },
+        {
+          "id": 149189942482,
+          "name": "R27 comparable measurements and unchanged budgets",
+          "conclusion": "success",
+          "url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556051038/job/149189942482"
+        }
+      ],
+      "artifactCount": 4
+    },
+    {
+      "name": "Staging release boundary",
+      "path": ".github/workflows/staging-boundary.yml",
+      "runId": 48556050791,
+      "attempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050791",
+      "corePolicyRequired": true,
+      "jobs": [
+        {
+          "id": 149185449517,
+          "name": "Staging release controls (ubuntu-latest)",
+          "conclusion": "success",
+          "url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050791/job/149185449517"
+        },
+        {
+          "id": 149185450092,
+          "name": "Staging release controls (windows-latest)",
+          "conclusion": "success",
+          "url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050791/job/149185450092"
+        },
+        {
+          "id": 149185450203,
+          "name": "Staging image boundaries",
+          "conclusion": "success",
+          "url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050791/job/149185450203"
+        },
+        {
+          "id": 149188142955,
+          "name": "Staging boundary gate",
+          "conclusion": "success",
+          "url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050791/job/149188142955"
+        }
+      ],
+      "artifactCount": 3
+    },
+    {
+      "name": "Real application startup performance",
+      "path": ".github/workflows/startup-performance.yml",
+      "runId": 48556051033,
+      "attempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556051033",
+      "corePolicyRequired": false,
+      "jobs": [
+        {
+          "id": 149185451039,
+          "name": "Real Seeker Provider Admin startup",
+          "conclusion": "success",
+          "url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556051033/job/149185451039"
+        }
+      ],
+      "artifactCount": 1
+    },
+    {
+      "name": "Web development startup",
+      "path": ".github/workflows/web-startup.yml",
+      "runId": 48556050708,
+      "attempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050708",
+      "corePolicyRequired": true,
+      "jobs": [
+        {
+          "id": 149185447059,
+          "name": "Dev browser startup (windows-latest)",
+          "conclusion": "success",
+          "url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050708/job/149185447059"
+        },
+        {
+          "id": 149185447527,
+          "name": "Dev browser startup (ubuntu-latest)",
+          "conclusion": "success",
+          "url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050708/job/149185447527"
+        }
+      ],
+      "artifactCount": 2
+    }
+  ],
+  "requiredArtifacts": [
+    {
+      "id": 16408984130,
+      "name": "production-governance-source",
+      "size_in_bytes": 15107019,
+      "expired": false,
+      "digest": "sha256:53b89d11b13051588db5b60109ee8275337c76441bb6b56f864a9597322a7859",
+      "created_at": "2026-12-10T13:25:42Z",
+      "expires_at": "2026-12-17T13:25:41Z",
+      "workflow_run": {
+        "id": 48556050761,
+        "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39"
+      },
+      "workflow": ".github/workflows/production-governance.yml",
+      "url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050761/artifacts/16408984130"
+    },
+    {
+      "id": 16410852801,
+      "name": "web-startup-ubuntu-latest",
+      "size_in_bytes": 30705300,
+      "expired": false,
+      "digest": "sha256:b964289f18705ab70382dd22dcf01bd01304ec5851749a11e22483ed1f9df77d",
+      "created_at": "2026-12-10T13:29:28Z",
+      "expires_at": "2026-12-24T13:29:26Z",
+      "workflow_run": {
+        "id": 48556050708,
+        "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39"
+      },
+      "workflow": ".github/workflows/web-startup.yml",
+      "url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050708/artifacts/16410852801"
+    },
+    {
+      "id": 16412070156,
+      "name": "web-startup-windows-latest",
+      "size_in_bytes": 31038691,
+      "expired": false,
+      "digest": "sha256:a268e218d5e4dd1f45ddf8f6e5b73ee1ad036636627377e8534a499ecbf013ba",
+      "created_at": "2026-12-10T13:38:38Z",
+      "expires_at": "2026-12-24T13:38:35Z",
+      "workflow_run": {
+        "id": 48556050708,
+        "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39"
+      },
+      "workflow": ".github/workflows/web-startup.yml",
+      "url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050708/artifacts/16412070156"
+    },
+    {
+      "id": 16410177955,
+      "name": "staging-controls-ubuntu-latest",
+      "size_in_bytes": 11000,
+      "expired": false,
+      "digest": "sha256:7a3de68a19b5eb3beb9d6ef2f36e28a171b114b7bfe4894e331a1684256b1ec5",
+      "created_at": "2026-12-10T13:25:25Z",
+      "expires_at": "2026-12-17T13:25:24Z",
+      "workflow_run": {
+        "id": 48556050791,
+        "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39"
+      },
+      "workflow": ".github/workflows/staging-boundary.yml",
+      "url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050791/artifacts/16410177955"
+    },
+    {
+      "id": 16411155700,
+      "name": "staging-controls-windows-latest",
+      "size_in_bytes": 10435,
+      "expired": false,
+      "digest": "sha256:e914411bd102e26797b2ffb789131923add9459da7cea3ebc2e3dbc031ab5502",
+      "created_at": "2026-12-10T13:25:37Z",
+      "expires_at": "2026-12-17T13:25:36Z",
+      "workflow_run": {
+        "id": 48556050791,
+        "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39"
+      },
+      "workflow": ".github/workflows/staging-boundary.yml",
+      "url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050791/artifacts/16411155700"
+    },
+    {
+      "id": 16410333027,
+      "name": "staging-image-boundary",
+      "size_in_bytes": 1213,
+      "expired": false,
+      "digest": "sha256:7cdd2b4d1cd8747675960635345abef44de0c13d65e4225447c0281c8725b698",
+      "created_at": "2026-12-10T13:29:13Z",
+      "expires_at": "2026-12-17T13:29:11Z",
+      "workflow_run": {
+        "id": 48556050791,
+        "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39"
+      },
+      "workflow": ".github/workflows/staging-boundary.yml",
+      "url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050791/artifacts/16410333027"
+    },
+    {
+      "id": 16409533894,
+      "name": "r04-auth-lifecycle-evidence",
+      "size_in_bytes": 35211296,
+      "expired": false,
+      "digest": "sha256:a3b8e55dec852959e7bd5d53a6853dad50e3a4360fd19fb86eb6e9fc9169bc9d",
+      "created_at": "2026-12-10T13:31:34Z",
+      "expires_at": "2026-12-17T13:31:32Z",
+      "workflow_run": {
+        "id": 48556050887,
+        "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39"
+      },
+      "workflow": ".github/workflows/auth-lifecycle.yml",
+      "url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050887/artifacts/16409533894"
+    }
+  ],
+  "officialCodeQL": {
+    "id": 149187211009,
+    "name": "CodeQL",
+    "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39",
+    "status": "completed",
+    "conclusion": "success",
+    "started_at": "2026-12-10T13:27:53Z",
+    "completed_at": "2026-12-10T13:27:57Z",
+    "details_url": "https://github.com/baraabd/homeservicemarketplace/runs/149187211009",
+    "app": {
+      "id": 57789,
+      "slug": "github-advanced-security"
+    },
+    "output": {
+      "annotations_count": 0
+    },
+    "pull_requests": [
+      {
+        "number": 261
+      }
+    ]
+  },
+  "r27Controls": {
+    "experiment": "prd01-mongodb-security-20261210",
+    "priorBaseline": "a58bbf884f60c448c4a48462cb952c38189486f5",
+    "originalPrBase": "9f9ed0acb5374312d31fd8d889475e198b605b53",
+    "baseline": {
+      "commit": "707dcb4150828830a9bb6179a5d475423f15f279",
+      "tree": "aedb0b277b9f97b0547f54e6ece722a9e1672da3",
+      "parent": "a58bbf884f60c448c4a48462cb952c38189486f5"
+    },
+    "repair": {
+      "commit": "04b6ed9ecd3c611bec07746e0c0ed8a4d62bc76a",
+      "tree": "1f3ae15699731b2ea0fb370de734cb7f2f57f8f9",
+      "parent": "9f9ed0acb5374312d31fd8d889475e198b605b53"
+    },
+    "dependencyInventoryCount": 26
+  },
+  "ciRerun": {
+    "count": 1,
+    "method": "rerun_failed_workflow_run_jobs",
+    "runId": 48556050941,
+    "headUnchanged": true,
+    "attempt1": {
+      "conclusion": "failure",
+      "rootCause": "Phase5 apt provisioning failed before browser execution on AWS us-east-1; normal Ubuntu indexes were absent from the log.",
+      "evidenceFile": "current-remote-runner-failure-1860.json"
+    },
+    "attempt2": {
+      "conclusion": "success",
+      "runner": {
+        "os": "Ubuntu26.04.1",
+        "image": "ubuntu-26.04",
+        "imageVersion": "20261207.23.1",
+        "cloud": "Azure",
+        "region": "westus"
+      },
+      "reexecutedJobs": [
+        {
+          "name": "Phase 5 real-route and persistence evidence",
+          "originalJobId": 149190785382,
+          "originalConclusion": "failure",
+          "finalJobId": 149200804618,
+          "finalConclusion": "success",
+          "finalStartedAt": "2026-12-10T13:48:31Z",
+          "finalCompletedAt": "2026-12-10T14:04:09Z"
+        },
+        {
+          "name": "R18 functional completion acceptance",
+          "originalJobId": 149199644219,
+          "originalConclusion": "failure",
+          "finalJobId": 149211430036,
+          "finalConclusion": "success",
+          "finalStartedAt": "2026-12-10T14:04:11Z",
+          "finalCompletedAt": "2026-12-10T14:04:16Z"
+        },
+        {
+          "name": "CI gate",
+          "originalJobId": 149199733508,
+          "originalConclusion": "failure",
+          "finalJobId": 149211509496,
+          "finalConclusion": "success",
+          "finalStartedAt": "2026-12-10T14:04:18Z",
+          "finalCompletedAt": "2026-12-10T14:04:21Z"
+        }
+      ],
+      "preservedSuccessfulJobs": [
+        {
+          "name": "Verify / Install & lockfile integrity",
+          "originalJobId": 149185789302,
+          "finalJobId": 149200799827,
+          "startedAt": "2026-12-10T13:25:44Z",
+          "completedAt": "2026-12-10T13:26:12Z",
+          "preservedExecution": true
+        },
+        {
+          "name": "Verify / Verify Contracts",
+          "originalJobId": 149186119223,
+          "finalJobId": 149200801396,
+          "startedAt": "2026-12-10T13:26:14Z",
+          "completedAt": "2026-12-10T13:26:47Z",
+          "preservedExecution": true
+        },
+        {
+          "name": "Verify / Verify Web (lint / typecheck / unit / build)",
+          "originalJobId": 149186501757,
+          "finalJobId": 149200801875,
+          "startedAt": "2026-12-10T13:26:49Z",
+          "completedAt": "2026-12-10T13:30:11Z",
+          "preservedExecution": true
+        },
+        {
+          "name": "Verify / Verify Database",
+          "originalJobId": 149186501865,
+          "finalJobId": 149200801290,
+          "startedAt": "2026-12-10T13:26:49Z",
+          "completedAt": "2026-12-10T13:27:29Z",
+          "preservedExecution": true
+        },
+        {
+          "name": "Verify / Verify API (lint / typecheck / unit / build)",
+          "originalJobId": 149186955526,
+          "finalJobId": 149200802972,
+          "startedAt": "2026-12-10T13:27:31Z",
+          "completedAt": "2026-12-10T13:29:56Z",
+          "preservedExecution": true
+        },
+        {
+          "name": "Browser E2E (Playwright / Chromium)",
+          "originalJobId": 149188743504,
+          "finalJobId": 149200803847,
+          "startedAt": "2026-12-10T13:31:24Z",
+          "completedAt": "2026-12-10T13:46:44Z",
+          "preservedExecution": true
+        },
+        {
+          "name": "Admin review real-route and persistence evidence",
+          "originalJobId": 149188743536,
+          "finalJobId": 149200804842,
+          "startedAt": "2026-12-10T13:30:14Z",
+          "completedAt": "2026-12-10T13:43:02Z",
+          "preservedExecution": true
+        },
+        {
+          "name": "Integration & E2E (real Postgres / Redis)",
+          "originalJobId": 149188743697,
+          "finalJobId": 149200804546,
+          "startedAt": "2026-12-10T13:30:14Z",
+          "completedAt": "2026-12-10T13:39:49Z",
+          "preservedExecution": true
+        },
+        {
+          "name": "R31 subscriptions real API and browser",
+          "originalJobId": 149188743760,
+          "finalJobId": 149200804008,
+          "startedAt": "2026-12-10T13:30:14Z",
+          "completedAt": "2026-12-10T13:32:42Z",
+          "preservedExecution": true
+        },
+        {
+          "name": "Phase 5 visual, responsive and accessibility gate",
+          "originalJobId": 149188743762,
+          "finalJobId": 149200804730,
+          "startedAt": "2026-12-10T13:30:14Z",
+          "completedAt": "2026-12-10T13:33:12Z",
+          "preservedExecution": true
+        },
+        {
+          "name": "R30 manual payments / real services and browser",
+          "originalJobId": 149188743826,
+          "finalJobId": 149200805017,
+          "startedAt": "2026-12-10T13:30:14Z",
+          "completedAt": "2026-12-10T13:33:16Z",
+          "preservedExecution": true
+        },
+        {
+          "name": "Support service desk real messages and decisions",
+          "originalJobId": 149188743833,
+          "finalJobId": 149200804808,
+          "startedAt": "2026-12-10T13:30:14Z",
+          "completedAt": "2026-12-10T13:35:07Z",
+          "preservedExecution": true
+        },
+        {
+          "name": "Compose stack smoke (migrate / boot / readiness / media / OTP)",
+          "originalJobId": 149188743862,
+          "finalJobId": 149200803599,
+          "startedAt": "2026-12-10T13:30:14Z",
+          "completedAt": "2026-12-10T13:32:30Z",
+          "preservedExecution": true
+        },
+        {
+          "name": "R25 real replicas and recovery",
+          "originalJobId": 149188743877,
+          "finalJobId": 149200804658,
+          "startedAt": "2026-12-10T13:30:14Z",
+          "completedAt": "2026-12-10T13:33:06Z",
+          "preservedExecution": true
+        },
+        {
+          "name": "Dispute journey / real HTTP, browser, Postgres and ClamAV",
+          "originalJobId": 149188743912,
+          "finalJobId": 149200804775,
+          "startedAt": "2026-12-10T13:30:14Z",
+          "completedAt": "2026-12-10T13:39:41Z",
+          "preservedExecution": true
+        },
+        {
+          "name": "Auth cookie contract (real browser + real API)",
+          "originalJobId": 149188743977,
+          "finalJobId": 149200804773,
+          "startedAt": "2026-12-10T13:30:14Z",
+          "completedAt": "2026-12-10T13:32:29Z",
+          "preservedExecution": true
+        },
+        {
+          "name": "Evidence retention / real Postgres, S3 versions and ClamAV",
+          "originalJobId": 149188743992,
+          "finalJobId": 149200803964,
+          "startedAt": "2026-12-10T13:30:14Z",
+          "completedAt": "2026-12-10T13:33:05Z",
+          "preservedExecution": true
+        },
+        {
+          "name": "Docker cold build + production boot",
+          "originalJobId": 149188744007,
+          "finalJobId": 149200804762,
+          "startedAt": "2026-12-10T13:30:14Z",
+          "completedAt": "2026-12-10T13:33:19Z",
+          "preservedExecution": true
+        },
+        {
+          "name": "Dependency, secret, and container scans",
+          "originalJobId": 149188744100,
+          "finalJobId": 149200804339,
+          "startedAt": "2026-12-10T13:30:14Z",
+          "completedAt": "2026-12-10T13:32:52Z",
+          "preservedExecution": true
+        }
+      ]
+    },
+    "noSourceOrInstallerChanges": true
+  },
+  "tests": {
+    "apiDefault": {
+      "passed": 6727,
+      "skipped": 2164,
+      "suitesPassed": 353,
+      "suitesSkipped": 122,
+      "originalJobId": 149186955526
+    },
+    "apiRealPostgresRedis": {
+      "passed": 8782,
+      "skipped": 109,
+      "suitesPassed": 457,
+      "suitesSkipped": 18,
+      "originalJobId": 149188743697
+    },
+    "webUnit": {
+      "passed": 3797,
+      "skipped": 0,
+      "suitesPassed": 286,
+      "originalJobId": 149186501757
+    },
+    "browserMockContract": {
+      "capturedAt": "2026-12-10T13:48:46.811Z",
+      "repository": "baraabd/homeservicemarketplace",
+      "pr": 261,
+      "headSha": "1860f09c6695930bacc7dae8370cc6998b4e9a39",
+      "runId": 48556050941,
+      "runAttempt": 1,
+      "jobId": 149188743504,
+      "url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050941/job/149188743504",
+      "conclusion": "success",
+      "sourceTree": "15a2730ece1ec6d60673e141970dd500c93a976f",
+      "ciMergeCommit": "341392f8cd219f453b1f4fc11599620dbb749b9f",
+      "ciMergeTreeMatchesCandidate": true,
+      "mainBrowser": {
+        "discovered": 1317,
+        "passed": 950,
+        "skipped": 367,
+        "failed": 0,
+        "workers": 2,
+        "retries": 0,
+        "durationMinutes": 13.3
+      },
+      "devStartup": {
+        "passed": 6,
+        "failed": 0
+      },
+      "affectedPortfolio": {
+        "passed": 105,
+        "byProject": {
+          "chromium-desktop": 35,
+          "chromium-tablet": 35,
+          "chromium-mobile": 35
+        },
+        "byFile": {
+          "provider-onboarding-v2-public-profile.spec.ts": 45,
+          "provider-portfolio.spec.ts": 60
+        },
+        "expectedInventory": 105
+      },
+      "boundary": "Built-SPA UI mock-contract acceptance through existing API route fixtures. No added mocks or weakened checks. These results do not establish hosted OTP/AI production delivery; 367 skipped scenarios are not counted as passed. Successful attempt1 job is preserved during the single infrastructure-only failed-jobs rerun."
+    },
+    "phase5RealApi": {
+      "jobId": 149200804618,
+      "passed": 146,
+      "skipped": 0,
+      "failed": 0,
+      "invocations": 19,
+      "executions": [
+        {
+          "startedAt": "2026-12-10T13:51:05.9739946Z",
+          "step": "Accept guided intake, draft recovery and reviewed publication",
+          "discovered": 4,
+          "workers": 1,
+          "passed": 4,
+          "skipped": 0,
+          "failed": 0
+        },
+        {
+          "startedAt": "2026-12-10T13:51:54.6756600Z",
+          "step": "Drive the six task journeys and record the evidence",
+          "discovered": 26,
+          "workers": 1,
+          "passed": 26,
+          "skipped": 0,
+          "failed": 0
+        },
+        {
+          "startedAt": "2026-12-10T13:52:55.0153889Z",
+          "step": "Accept repaired Provider input, session gates and rendered screens",
+          "discovered": 11,
+          "workers": 1,
+          "passed": 11,
+          "skipped": 0,
+          "failed": 0
+        },
+        {
+          "startedAt": "2026-12-10T13:55:02.4994538Z",
+          "step": "Accept R05 seeker profile, address and catalog durability",
+          "discovered": 2,
+          "workers": 1,
+          "passed": 2,
+          "skipped": 0,
+          "failed": 0
+        },
+        {
+          "startedAt": "2026-12-10T13:55:11.9812418Z",
+          "step": "Repeat the R05 seeker journey in one bounded batch",
+          "discovered": 10,
+          "workers": 1,
+          "passed": 10,
+          "skipped": 0,
+          "failed": 0
+        },
+        {
+          "startedAt": "2026-12-10T13:55:44.5575403Z",
+          "step": "Accept R06 request media authority through the real browser and API",
+          "discovered": 2,
+          "workers": 1,
+          "passed": 2,
+          "skipped": 0,
+          "failed": 0
+        },
+        {
+          "startedAt": "2026-12-10T13:56:00.5074646Z",
+          "step": "Accept R07 request-to-provider lifecycle through real browsers and API",
+          "discovered": 2,
+          "workers": 1,
+          "passed": 2,
+          "skipped": 0,
+          "failed": 0
+        },
+        {
+          "startedAt": "2026-12-10T13:56:20.3419351Z",
+          "step": "Accept R08 provider V2 all-field authority through the build-flagged bundle",
+          "discovered": 14,
+          "workers": 1,
+          "passed": 14,
+          "skipped": 0,
+          "failed": 0
+        },
+        {
+          "startedAt": "2026-12-10T13:57:18.3104425Z",
+          "step": "Accept R09 work-area and marketplace geo authority through the build-flagged bundle",
+          "discovered": 20,
+          "workers": 1,
+          "passed": 20,
+          "skipped": 0,
+          "failed": 0
+        },
+        {
+          "startedAt": "2026-12-10T13:59:24.8662439Z",
+          "step": "Accept R10 working-hours schedule durability through the build-flagged bundle",
+          "discovered": 17,
+          "workers": 1,
+          "passed": 17,
+          "skipped": 0,
+          "failed": 0
+        },
+        {
+          "startedAt": "2026-12-10T13:59:52.1607705Z",
+          "step": "Accept R11 reviews and reputation through the build-flagged bundle",
+          "discovered": 5,
+          "workers": 1,
+          "passed": 5,
+          "skipped": 0,
+          "failed": 0
+        },
+        {
+          "startedAt": "2026-12-10T14:00:16.4179991Z",
+          "step": "Accept complete customer history beyond fifty rows",
+          "discovered": 2,
+          "workers": 1,
+          "passed": 2,
+          "skipped": 0,
+          "failed": 0
+        },
+        {
+          "startedAt": "2026-12-10T14:00:28.7033415Z",
+          "step": "Accept R12 booking communication through the build-flagged bundle",
+          "discovered": 6,
+          "workers": 1,
+          "passed": 6,
+          "skipped": 0,
+          "failed": 0
+        },
+        {
+          "startedAt": "2026-12-10T14:01:03.5046442Z",
+          "step": "Accept R13 durable help and support through the build-flagged bundle",
+          "discovered": 4,
+          "workers": 1,
+          "passed": 4,
+          "skipped": 0,
+          "failed": 0
+        },
+        {
+          "startedAt": "2026-12-10T14:01:21.1521359Z",
+          "step": "Accept R14 budget authority through the build-flagged bundle",
+          "discovered": 3,
+          "workers": 1,
+          "passed": 3,
+          "skipped": 0,
+          "failed": 0
+        },
+        {
+          "startedAt": "2026-12-10T14:01:36.6906590Z",
+          "step": "Accept R18 cross-role functional completion in real browsers",
+          "discovered": 7,
+          "workers": 1,
+          "passed": 7,
+          "skipped": 0,
+          "failed": 0
+        },
+        {
+          "startedAt": "2026-12-10T14:02:30.4327581Z",
+          "step": "Accept R17-A messaging across two API instances",
+          "discovered": 4,
+          "workers": 1,
+          "passed": 4,
+          "skipped": 0,
+          "failed": 0
+        },
+        {
+          "startedAt": "2026-12-10T14:02:59.7814423Z",
+          "step": "Accept R17-B notification lifecycle across replicas and a real socket",
+          "discovered": 6,
+          "workers": 1,
+          "passed": 6,
+          "skipped": 0,
+          "failed": 0
+        },
+        {
+          "startedAt": "2026-12-10T14:03:36.0633701Z",
+          "step": "Accept PLATFORM-TX-1 — a rejected COMMIT is never reported as success",
+          "discovered": 1,
+          "workers": 1,
+          "passed": 1,
+          "skipped": 0,
+          "failed": 0
+        }
+      ],
+      "note": "Includes10 R05 bounded-repeat executions; these are executions, not146 distinct features."
+    },
+    "phase5Visual": {
+      "originalJobId": 149188743762,
+      "browserPassed": 108
+    },
+    "overlap": "Default API and real-service suites overlap; targeted browser and focused unit counts are subsets. Do not add these totals together."
+  },
+  "dependencyAudit": {
+    "allSeverityCounts": {
+      "info": 0,
+      "low": 0,
+      "moderate": 0,
+      "high": 0,
+      "critical": 0
+    },
+    "fullAndProduction": true,
+    "originalJobId": 149188744100,
+    "artifactId": 16409598631,
+    "trackedTreeScanNoLeaks": true,
+    "sbomArtifactId": 16410748921
+  },
+  "boundaries": [
+    "Technical PR and workflow acceptance only; effective branch protections and hosted production readiness are separate.",
+    "Local browser CDN was blocked, but current-head hosted Chromium execution supplied the affected browser evidence.",
+    "Existing test skips are disclosed, not counted as passes.",
+    "Current source/base and PR body were frozen during collection; historical6294/0e30 failures are not current-head verdicts."
+  ]
+}

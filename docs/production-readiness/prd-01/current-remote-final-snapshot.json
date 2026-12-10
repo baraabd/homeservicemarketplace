@@ -1,0 +1,2252 @@
+{
+  "schemaVersion": 1,
+  "repository": "baraabd/homeservicemarketplace",
+  "capturedAt": "2026-12-10T14:07:27.922Z",
+  "complete": true,
+  "pr": {
+    "number": 261,
+    "state": "open",
+    "draft": false,
+    "mergeable": true,
+    "body": "## 10 December merge repair\n\nThe merge at `101fa590` combined incompatible storage-root/test fragments and dropped the portfolio availability prop. It caused 22 API and 2 Web type errors plus a stale Final SHA governance failure. This follow-up preserves both parent behaviors: workspace-root/portable-marker hardening, server-reported missing images with explicit retry and private Blob cleanup, and interrupted-upload recovery without deleting existing objects. HTTP fault fixtures and R20 process fixtures now exercise the intended boundaries.\n\nFresh local validation passed on source tree `cc00899a07a17aa6ff556ef7a789d56393a34262`: **3,797 Web tests, 6,710 default API tests, 632 governance tests, all application/E2E typechecks and both builds**. Existing real-service exclusions are disclosed; local browser download is blocked. No workflow, security gate, dependency, schema, migration or feature flag was weakened or changed by this repair.\n\n[Repair, validation boundaries and rollout notes](https://github.com/baraabd/homeservicemarketplace/blob/6294edca05413aaccf1fb76e8f01f172a6724360/docs/ai-service-intake/MERGE_REPAIR_2026-12-10.md). The earlier results below are retained as history; merge acceptance requires the newest complete GitHub checks for the Final SHA.\n\n## Scope and source identity\n\n- Sprint: AI service intake corrective delivery, 7 December 2026.\n- Base SHA: 19e817139eca2bc31a815eecda6595a72e42e65c\n- Final SHA: 1860f09c6695930bacc7dae8370cc6998b4e9a39\n- Owned paths: apps/api/src/modules/request-intake/, apps/web/src/app/features/request-intake/, their regression/integration/browser tests, and docs/ai-service-intake/CORRECTIONS_2026-12-07.md.\n- Shared files modified: Existing IAM/session, storage/media/portfolio, catalog/contracts and two Prisma migration changes remain in scope. PRD-01 integration owner additionally coordinated apps/api/package.json and pnpm-lock.yaml in this PR for the MongoDB advisory remediation. Root was the sole dependency/lockfile writer; unrelated Babel resolutions were retained. No workflow or audit-policy implementation changed. PRD-01 integration owner additionally reserves .github/workflows/r27-performance.yml (immutable baseline pin/comment only), docs/performance/post-r18/r27-dependency-controls.json and the new Mongo security control evidence record. Both reference controls will receive identical audited dependency bytes; selector logic, measurement runtime and performance budgets remain unchanged.\n- Schema change: Add RequestIntakeDraft.workItems JSONB with an empty-array legacy default; preserve all existing columns and records.\n- Migration: 20261207113000_request_intake_work_items and 20261207114000_expand_service_catalog; additive, preserving existing identities, custom labels, retirement state and linked data.\n- Contract change: Optional workItems/item-target AI fields, shared field constants, nullable authenticated-session discovery, optional portfolio media availability, expanded canonical catalog; existing first-item and protected /auth/me contracts retained.\n- Feature flag: No new flag or unintended activation; existing deployment settings retained. Updated API must precede the matching web client.\n- Security impact: Existing JWT, ownership, CSRF, revision, idempotency, image validation and moderation boundaries retained; repair CSRF expiry, cookie-lock rotation and stale-account fences without accepting a marker as identity.\n\n## Acceptance evidence\n\n- Tests: Exact Node24.21.0/pnpm10.32.1 frozen install, API typecheck/build and fresh full API run 6727 passed/353 suites (2164 real-service-gated cases skipped), 34 focused Mongo cases, full-tree and production dependency audits zero in all severity levels. Initial media repair also passed 3797 Web cases/286 files, 632 governance cases, Web/E2E typechecks and Web build; Web source/dependency resolutions unchanged by Mongo follow-up. Focused 136 storage and 99 portfolio cases overlap their full suites. Require new-head CI/security/browser/service results; prior-head successes are historical.\n- Browser evidence: Historical built-SPA real-API intake evidence is recorded below. Fresh local affected browser execution is BLOCKED by the official pinned Chromium CDN returning HTTP 403 (105 discovered, zero executed). Current-head hosted browser/service gates remain required; no skipped or pending result is PASS.\n- Known limitations: Actual Windows disk state, physically missing bytes, hosted OTP/AI/map availability and production deployment are not certified. Local pinned-browser installation is blocked by CDN HTTP 403. The separate PRD-01 audit found offline hosted runtime and remaining release gates.\n- Rollback: The earlier web client remains compatible with the updated API; retain the additive schema, catalog identities, multi-item drafts, immutable snapshots and media. Keep a multi-item-compatible API during application rollback and apply a compatible corrective API release. No reset/destructive seed, merge or deployment was performed.\n\n## Problem\n\nThe delivered intake exposed only six of the agreed specialties and represented a request as one flat action/object. This made mixed jobs ambiguous, omitted detailed service types, and showed installation or unrelated equipment questions during repair. Reported console failures also exposed session-refresh and local-media problems.\n\n## Changes\n\n- Restore all 24 agreed selectable entries: 22 specialties, “خدمات أخرى”, and “طلب عام”. Additive reconciliation preserves existing IDs, request/provider links, custom labels and retired entries.\n- Persist up to 12 independent work items per request, each with its own operation, detailed service, quantity, places, symptoms and materials. Shared safety/property/urgency are asked once. Legacy drafts and older first-item updates preserve the remaining items.\n- Use operation- and object-specific Arabic/English questions, detailed subtypes, multiple symptoms/locations, timing/frequency and conditional follow-ups. Keep item associations through save, resume, review, immutable publication and the professional-visible description.\n- Restore anonymous sessions with explicit JSON null rather than a routine protected-resource failure. Align CSRF expiry with the actual refresh session; coalesce same-tab and cross-tab rotation, and fence stale identity results before cache/expiry effects.\n- Anchor local media roots independently of startup directory, retain unambiguous existing stores, diagnose genuine storage faults, recover partial writes safely, and avoid repeated reads of portfolio images already reported unavailable.\n- Bind service labels/icons to the selected category identity and update affected bootstrap fixtures while retaining protected role verification.\n\n## Historical validation before the merge repair\n\n- Complete web suite: **3,757/3,757 passed**. An independently reproduced deferred-readiness fixture race was also corrected; its file passed **11/11**.\n- Intake policy, independent-item, all-category scenario and AI adapter tests: **186 passed**; final wording recheck: **134 passed**.\n- API authentication/JWT/cookie tests: **104 passed**.\n- Frontend authentication and provider activation/capability regressions: **140 passed**.\n- Real PostgreSQL integration: **16 intake**, **6 catalog**, **86 media/portfolio** tests passed.\n- API and web production builds, TypeScript/E2E type checks, changed-file ESLint, Prettier and whitespace checks passed.\n- **4/4 real-API Chromium journeys passed** on the built SPA, including Arabic/English recovery, conflict/safety handling, and repair of one ceiling fan plus installation of four bulbs in multiple locations. The mixed request resumed correctly, uploaded and decoded two persisted PNGs, published the exact reviewed scope, and recorded **zero API HTTP errors and zero console/page errors**.\n\nBrowser acceptance substitutes only pinned font/map imagery. Authentication, drafts, uploads, request publication and final image reads use the real API and disposable services. External tile-provider availability and a paid live AI provider are outside that gate.\n\n## Historical loading and browser-fixture follow-up\n\n- Kept the existing bundle limits and passed all **10/10** checks: shell **182.6 KiB / 185 KiB**, initial wizard **32.3 KiB / 65 KiB** (Brotli). Map rendering is deferred to the location step, and intake vocabulary is loaded with the request flow.\n- Re-ran the complete **3,757/3,757** web suite and **4/4** built-SPA real-API browser journeys after the loading changes. Builds, API/E2E typechecks, lint and formatting passed.\n- Corrected shared browser session fixtures and canonical label selectors. Dev startup **6/6** and automatic-country cases **4/4** passed locally. The broader local startup gate passed 6/7; its remaining production-preview case was blocked by external Google Fonts transport before auth bootstrap, while that case passed prior-head Ubuntu/Windows CI. Final-head remote CI is recorded separately.\n- R20 now checks the actual compiled storage doctor across both launch directories, with isolated real markers. Storage-root tests **19/19** and six independent child-process checks passed; the full S3/MinIO suite is left to its configured CI environment.\n\n## Upgrade\n\nApply both additive migrations, then release the API **before** the matching web client because bootstrap now uses `GET /v1/auth/session`. Existing installations do not need a reset or destructive seed.\n\n- [Correction report, full inventory and Windows upgrade commands](https://github.com/baraabd/homeservicemarketplace/blob/6ed2052b9e9c8e6034b04afa05ff135f53123b4c/docs/ai-service-intake/CORRECTIONS_2026-12-07.md)\n- [Local media recovery and read-only diagnosis](https://github.com/baraabd/homeservicemarketplace/blob/6ed2052b9e9c8e6034b04afa05ff135f53123b4c/docs/runbooks/LOCAL_MEDIA_RECOVERY.md)\n\nThe original Windows upload errno is not present in the screenshot, and physically missing image bytes require their original store or backup. This PR records reproduced fixes and verified behavior; it does not claim that the user's local process has already been updated.\n\n### Coordinated dependency remediation\n\nThe fresh security job at 6294edca reported GHSA-qmhq-mh7j-xr7c (critical) and GHSA-77w5-j825-v4qm (high) through mongoose -> mongodb. PRD-01 upgraded to supported Mongoose9.13.4 -> MongoDB7.9.1 while retaining optional Mongo behavior. Frozen install, actual-schema compatibility, full API suite and both unchanged zero-finding audits passed. The exact manifest and lockfile paths above are coordinated here before modification. A new head will require the full unchanged checks again; the earlier successes are historical evidence only.\n\n\n### Security follow-up published\n\nFinal dependency repair tree: `97fc0a8887ea7bdf7d7a3b73a85c46edcf6785a1`. API manifest/lock changes are confined to the Mongo dependency graph. The additional schema suite has 17 real-ODM cases and no database/network side effects. See the updated merge-repair report for the advisory references, compatibility review and exact local results. All current-head remote gates must rerun; this update does not claim production or branch-protection acceptance.\n\n\n### Coordinated R27 control refresh\n\nThe new dependency graph correctly invalidated the old registered comparison inputs. The integration owner created immutable dependency-only successors: baseline707dcb4150828830a9bb6179a5d475423f15f279 and repair04b6ed9ecd3c611bec07746e0c0ed8a4d62bc76a. The historical baseline and actual develop runtime are preserved. All26 guarded digests match; the ordinary repair-control merge had zero source/index difference. Both controls passed independent frozen offline install, Prisma generation, API build and typecheck. The unchanged real-Git selector passed (EXPLICIT_DEPENDENCY_CONTROL), and all27 selector/workflow regression tests passed. This is a comparable-input repair; no selector/threshold/test exception is authorized. All new source commits require fresh CI.\n\n\n### Final control-coordinated candidate\n\nCurrent tree: `15a2730ece1ec6d60673e141970dd500c93a976f`. Current source is the Final SHA above. All application/dependency blobs are unchanged from the locally tested security repair; only the immutable R27 control registration/pin and its evidence were added. Final technical acceptance requires the newest complete CI, CodeQL security result, native/browser/service/performance and governance runs for this current head. Repository protection and hosted production acceptance remain separate unresolved gates.\n",
+    "updated_at": "2026-12-10T13:25:04Z",
+    "html_url": "https://github.com/baraabd/homeservicemarketplace/pull/261",
+    "merge_commit_sha": "341392f8cd219f453b1f4fc11599620dbb749b9f",
+    "head": {
+      "sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39"
+    },
+    "base": {
+      "sha": "9f9ed0acb5374312d31fd8d889475e198b605b53",
+      "repo": {
+        "full_name": "baraabd/homeservicemarketplace"
+      }
+    }
+  },
+  "after": {
+    "number": 261,
+    "state": "open",
+    "draft": false,
+    "mergeable": true,
+    "body": "## 10 December merge repair\n\nThe merge at `101fa590` combined incompatible storage-root/test fragments and dropped the portfolio availability prop. It caused 22 API and 2 Web type errors plus a stale Final SHA governance failure. This follow-up preserves both parent behaviors: workspace-root/portable-marker hardening, server-reported missing images with explicit retry and private Blob cleanup, and interrupted-upload recovery without deleting existing objects. HTTP fault fixtures and R20 process fixtures now exercise the intended boundaries.\n\nFresh local validation passed on source tree `cc00899a07a17aa6ff556ef7a789d56393a34262`: **3,797 Web tests, 6,710 default API tests, 632 governance tests, all application/E2E typechecks and both builds**. Existing real-service exclusions are disclosed; local browser download is blocked. No workflow, security gate, dependency, schema, migration or feature flag was weakened or changed by this repair.\n\n[Repair, validation boundaries and rollout notes](https://github.com/baraabd/homeservicemarketplace/blob/6294edca05413aaccf1fb76e8f01f172a6724360/docs/ai-service-intake/MERGE_REPAIR_2026-12-10.md). The earlier results below are retained as history; merge acceptance requires the newest complete GitHub checks for the Final SHA.\n\n## Scope and source identity\n\n- Sprint: AI service intake corrective delivery, 7 December 2026.\n- Base SHA: 19e817139eca2bc31a815eecda6595a72e42e65c\n- Final SHA: 1860f09c6695930bacc7dae8370cc6998b4e9a39\n- Owned paths: apps/api/src/modules/request-intake/, apps/web/src/app/features/request-intake/, their regression/integration/browser tests, and docs/ai-service-intake/CORRECTIONS_2026-12-07.md.\n- Shared files modified: Existing IAM/session, storage/media/portfolio, catalog/contracts and two Prisma migration changes remain in scope. PRD-01 integration owner additionally coordinated apps/api/package.json and pnpm-lock.yaml in this PR for the MongoDB advisory remediation. Root was the sole dependency/lockfile writer; unrelated Babel resolutions were retained. No workflow or audit-policy implementation changed. PRD-01 integration owner additionally reserves .github/workflows/r27-performance.yml (immutable baseline pin/comment only), docs/performance/post-r18/r27-dependency-controls.json and the new Mongo security control evidence record. Both reference controls will receive identical audited dependency bytes; selector logic, measurement runtime and performance budgets remain unchanged.\n- Schema change: Add RequestIntakeDraft.workItems JSONB with an empty-array legacy default; preserve all existing columns and records.\n- Migration: 20261207113000_request_intake_work_items and 20261207114000_expand_service_catalog; additive, preserving existing identities, custom labels, retirement state and linked data.\n- Contract change: Optional workItems/item-target AI fields, shared field constants, nullable authenticated-session discovery, optional portfolio media availability, expanded canonical catalog; existing first-item and protected /auth/me contracts retained.\n- Feature flag: No new flag or unintended activation; existing deployment settings retained. Updated API must precede the matching web client.\n- Security impact: Existing JWT, ownership, CSRF, revision, idempotency, image validation and moderation boundaries retained; repair CSRF expiry, cookie-lock rotation and stale-account fences without accepting a marker as identity.\n\n## Acceptance evidence\n\n- Tests: Exact Node24.21.0/pnpm10.32.1 frozen install, API typecheck/build and fresh full API run 6727 passed/353 suites (2164 real-service-gated cases skipped), 34 focused Mongo cases, full-tree and production dependency audits zero in all severity levels. Initial media repair also passed 3797 Web cases/286 files, 632 governance cases, Web/E2E typechecks and Web build; Web source/dependency resolutions unchanged by Mongo follow-up. Focused 136 storage and 99 portfolio cases overlap their full suites. Require new-head CI/security/browser/service results; prior-head successes are historical.\n- Browser evidence: Historical built-SPA real-API intake evidence is recorded below. Fresh local affected browser execution is BLOCKED by the official pinned Chromium CDN returning HTTP 403 (105 discovered, zero executed). Current-head hosted browser/service gates remain required; no skipped or pending result is PASS.\n- Known limitations: Actual Windows disk state, physically missing bytes, hosted OTP/AI/map availability and production deployment are not certified. Local pinned-browser installation is blocked by CDN HTTP 403. The separate PRD-01 audit found offline hosted runtime and remaining release gates.\n- Rollback: The earlier web client remains compatible with the updated API; retain the additive schema, catalog identities, multi-item drafts, immutable snapshots and media. Keep a multi-item-compatible API during application rollback and apply a compatible corrective API release. No reset/destructive seed, merge or deployment was performed.\n\n## Problem\n\nThe delivered intake exposed only six of the agreed specialties and represented a request as one flat action/object. This made mixed jobs ambiguous, omitted detailed service types, and showed installation or unrelated equipment questions during repair. Reported console failures also exposed session-refresh and local-media problems.\n\n## Changes\n\n- Restore all 24 agreed selectable entries: 22 specialties, “خدمات أخرى”, and “طلب عام”. Additive reconciliation preserves existing IDs, request/provider links, custom labels and retired entries.\n- Persist up to 12 independent work items per request, each with its own operation, detailed service, quantity, places, symptoms and materials. Shared safety/property/urgency are asked once. Legacy drafts and older first-item updates preserve the remaining items.\n- Use operation- and object-specific Arabic/English questions, detailed subtypes, multiple symptoms/locations, timing/frequency and conditional follow-ups. Keep item associations through save, resume, review, immutable publication and the professional-visible description.\n- Restore anonymous sessions with explicit JSON null rather than a routine protected-resource failure. Align CSRF expiry with the actual refresh session; coalesce same-tab and cross-tab rotation, and fence stale identity results before cache/expiry effects.\n- Anchor local media roots independently of startup directory, retain unambiguous existing stores, diagnose genuine storage faults, recover partial writes safely, and avoid repeated reads of portfolio images already reported unavailable.\n- Bind service labels/icons to the selected category identity and update affected bootstrap fixtures while retaining protected role verification.\n\n## Historical validation before the merge repair\n\n- Complete web suite: **3,757/3,757 passed**. An independently reproduced deferred-readiness fixture race was also corrected; its file passed **11/11**.\n- Intake policy, independent-item, all-category scenario and AI adapter tests: **186 passed**; final wording recheck: **134 passed**.\n- API authentication/JWT/cookie tests: **104 passed**.\n- Frontend authentication and provider activation/capability regressions: **140 passed**.\n- Real PostgreSQL integration: **16 intake**, **6 catalog**, **86 media/portfolio** tests passed.\n- API and web production builds, TypeScript/E2E type checks, changed-file ESLint, Prettier and whitespace checks passed.\n- **4/4 real-API Chromium journeys passed** on the built SPA, including Arabic/English recovery, conflict/safety handling, and repair of one ceiling fan plus installation of four bulbs in multiple locations. The mixed request resumed correctly, uploaded and decoded two persisted PNGs, published the exact reviewed scope, and recorded **zero API HTTP errors and zero console/page errors**.\n\nBrowser acceptance substitutes only pinned font/map imagery. Authentication, drafts, uploads, request publication and final image reads use the real API and disposable services. External tile-provider availability and a paid live AI provider are outside that gate.\n\n## Historical loading and browser-fixture follow-up\n\n- Kept the existing bundle limits and passed all **10/10** checks: shell **182.6 KiB / 185 KiB**, initial wizard **32.3 KiB / 65 KiB** (Brotli). Map rendering is deferred to the location step, and intake vocabulary is loaded with the request flow.\n- Re-ran the complete **3,757/3,757** web suite and **4/4** built-SPA real-API browser journeys after the loading changes. Builds, API/E2E typechecks, lint and formatting passed.\n- Corrected shared browser session fixtures and canonical label selectors. Dev startup **6/6** and automatic-country cases **4/4** passed locally. The broader local startup gate passed 6/7; its remaining production-preview case was blocked by external Google Fonts transport before auth bootstrap, while that case passed prior-head Ubuntu/Windows CI. Final-head remote CI is recorded separately.\n- R20 now checks the actual compiled storage doctor across both launch directories, with isolated real markers. Storage-root tests **19/19** and six independent child-process checks passed; the full S3/MinIO suite is left to its configured CI environment.\n\n## Upgrade\n\nApply both additive migrations, then release the API **before** the matching web client because bootstrap now uses `GET /v1/auth/session`. Existing installations do not need a reset or destructive seed.\n\n- [Correction report, full inventory and Windows upgrade commands](https://github.com/baraabd/homeservicemarketplace/blob/6ed2052b9e9c8e6034b04afa05ff135f53123b4c/docs/ai-service-intake/CORRECTIONS_2026-12-07.md)\n- [Local media recovery and read-only diagnosis](https://github.com/baraabd/homeservicemarketplace/blob/6ed2052b9e9c8e6034b04afa05ff135f53123b4c/docs/runbooks/LOCAL_MEDIA_RECOVERY.md)\n\nThe original Windows upload errno is not present in the screenshot, and physically missing image bytes require their original store or backup. This PR records reproduced fixes and verified behavior; it does not claim that the user's local process has already been updated.\n\n### Coordinated dependency remediation\n\nThe fresh security job at 6294edca reported GHSA-qmhq-mh7j-xr7c (critical) and GHSA-77w5-j825-v4qm (high) through mongoose -> mongodb. PRD-01 upgraded to supported Mongoose9.13.4 -> MongoDB7.9.1 while retaining optional Mongo behavior. Frozen install, actual-schema compatibility, full API suite and both unchanged zero-finding audits passed. The exact manifest and lockfile paths above are coordinated here before modification. A new head will require the full unchanged checks again; the earlier successes are historical evidence only.\n\n\n### Security follow-up published\n\nFinal dependency repair tree: `97fc0a8887ea7bdf7d7a3b73a85c46edcf6785a1`. API manifest/lock changes are confined to the Mongo dependency graph. The additional schema suite has 17 real-ODM cases and no database/network side effects. See the updated merge-repair report for the advisory references, compatibility review and exact local results. All current-head remote gates must rerun; this update does not claim production or branch-protection acceptance.\n\n\n### Coordinated R27 control refresh\n\nThe new dependency graph correctly invalidated the old registered comparison inputs. The integration owner created immutable dependency-only successors: baseline707dcb4150828830a9bb6179a5d475423f15f279 and repair04b6ed9ecd3c611bec07746e0c0ed8a4d62bc76a. The historical baseline and actual develop runtime are preserved. All26 guarded digests match; the ordinary repair-control merge had zero source/index difference. Both controls passed independent frozen offline install, Prisma generation, API build and typecheck. The unchanged real-Git selector passed (EXPLICIT_DEPENDENCY_CONTROL), and all27 selector/workflow regression tests passed. This is a comparable-input repair; no selector/threshold/test exception is authorized. All new source commits require fresh CI.\n\n\n### Final control-coordinated candidate\n\nCurrent tree: `15a2730ece1ec6d60673e141970dd500c93a976f`. Current source is the Final SHA above. All application/dependency blobs are unchanged from the locally tested security repair; only the immutable R27 control registration/pin and its evidence were added. Final technical acceptance requires the newest complete CI, CodeQL security result, native/browser/service/performance and governance runs for this current head. Repository protection and hosted production acceptance remain separate unresolved gates.\n",
+    "updated_at": "2026-12-10T13:25:04Z",
+    "html_url": "https://github.com/baraabd/homeservicemarketplace/pull/261",
+    "merge_commit_sha": "341392f8cd219f453b1f4fc11599620dbb749b9f",
+    "head": {
+      "sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39"
+    },
+    "base": {
+      "sha": "9f9ed0acb5374312d31fd8d889475e198b605b53",
+      "repo": {
+        "full_name": "baraabd/homeservicemarketplace"
+      }
+    }
+  },
+  "comparison": {
+    "status": "ahead",
+    "ahead_by": 7,
+    "behind_by": 0
+  },
+  "runs": [
+    {
+      "id": 48556050761,
+      "path": ".github/workflows/production-governance.yml",
+      "name": "Production governance",
+      "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39",
+      "event": "pull_request",
+      "status": "completed",
+      "conclusion": "success",
+      "run_attempt": 1,
+      "run_started_at": "2026-12-10T13:25:11Z",
+      "created_at": "2026-12-10T13:25:11Z",
+      "updated_at": "2026-12-10T13:25:45Z",
+      "html_url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050761",
+      "repository": {
+        "full_name": "baraabd/homeservicemarketplace"
+      },
+      "pull_requests": [
+        {
+          "number": 261
+        }
+      ]
+    },
+    {
+      "id": 48556050611,
+      "path": ".github/workflows/r26-security.yml",
+      "name": "R26 application security acceptance",
+      "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39",
+      "event": "pull_request",
+      "status": "completed",
+      "conclusion": "success",
+      "run_attempt": 1,
+      "run_started_at": "2026-12-10T13:25:11Z",
+      "created_at": "2026-12-10T13:25:11Z",
+      "updated_at": "2026-12-10T13:28:09Z",
+      "html_url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050611",
+      "repository": {
+        "full_name": "baraabd/homeservicemarketplace"
+      },
+      "pull_requests": [
+        {
+          "number": 261
+        }
+      ]
+    },
+    {
+      "id": 48556050926,
+      "path": ".github/workflows/codeql.yml",
+      "name": "CodeQL",
+      "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39",
+      "event": "pull_request",
+      "status": "completed",
+      "conclusion": "success",
+      "run_attempt": 1,
+      "run_started_at": "2026-12-10T13:25:11Z",
+      "created_at": "2026-12-10T13:25:11Z",
+      "updated_at": "2026-12-10T13:28:04Z",
+      "html_url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050926",
+      "repository": {
+        "full_name": "baraabd/homeservicemarketplace"
+      },
+      "pull_requests": [
+        {
+          "number": 261
+        }
+      ]
+    },
+    {
+      "id": 48556050887,
+      "path": ".github/workflows/auth-lifecycle.yml",
+      "name": "Authentication lifecycle acceptance",
+      "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39",
+      "event": "pull_request",
+      "status": "completed",
+      "conclusion": "success",
+      "run_attempt": 1,
+      "run_started_at": "2026-12-10T13:25:11Z",
+      "created_at": "2026-12-10T13:25:11Z",
+      "updated_at": "2026-12-10T13:31:37Z",
+      "html_url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050887",
+      "repository": {
+        "full_name": "baraabd/homeservicemarketplace"
+      },
+      "pull_requests": [
+        {
+          "number": 261
+        }
+      ]
+    },
+    {
+      "id": 48556051038,
+      "path": ".github/workflows/r27-performance.yml",
+      "name": "R27 measured performance",
+      "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39",
+      "event": "pull_request",
+      "status": "completed",
+      "conclusion": "success",
+      "run_attempt": 1,
+      "run_started_at": "2026-12-10T13:25:11Z",
+      "created_at": "2026-12-10T13:25:11Z",
+      "updated_at": "2026-12-10T13:32:14Z",
+      "html_url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556051038",
+      "repository": {
+        "full_name": "baraabd/homeservicemarketplace"
+      },
+      "pull_requests": [
+        {
+          "number": 261
+        }
+      ]
+    },
+    {
+      "id": 48556050791,
+      "path": ".github/workflows/staging-boundary.yml",
+      "name": "Staging release boundary",
+      "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39",
+      "event": "pull_request",
+      "status": "completed",
+      "conclusion": "success",
+      "run_attempt": 1,
+      "run_started_at": "2026-12-10T13:25:11Z",
+      "created_at": "2026-12-10T13:25:11Z",
+      "updated_at": "2026-12-10T13:29:22Z",
+      "html_url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050791",
+      "repository": {
+        "full_name": "baraabd/homeservicemarketplace"
+      },
+      "pull_requests": [
+        {
+          "number": 261
+        }
+      ]
+    },
+    {
+      "id": 48556051015,
+      "path": ".github/workflows/dev-workspace-recovery.yml",
+      "name": "Native development workspace recovery",
+      "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39",
+      "event": "pull_request",
+      "status": "completed",
+      "conclusion": "success",
+      "run_attempt": 1,
+      "run_started_at": "2026-12-10T13:25:11Z",
+      "created_at": "2026-12-10T13:25:11Z",
+      "updated_at": "2026-12-10T13:29:08Z",
+      "html_url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556051015",
+      "repository": {
+        "full_name": "baraabd/homeservicemarketplace"
+      },
+      "pull_requests": [
+        {
+          "number": 261
+        }
+      ]
+    },
+    {
+      "id": 48556051033,
+      "path": ".github/workflows/startup-performance.yml",
+      "name": "Real application startup performance",
+      "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39",
+      "event": "pull_request",
+      "status": "completed",
+      "conclusion": "success",
+      "run_attempt": 1,
+      "run_started_at": "2026-12-10T13:25:11Z",
+      "created_at": "2026-12-10T13:25:11Z",
+      "updated_at": "2026-12-10T13:33:28Z",
+      "html_url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556051033",
+      "repository": {
+        "full_name": "baraabd/homeservicemarketplace"
+      },
+      "pull_requests": [
+        {
+          "number": 261
+        }
+      ]
+    },
+    {
+      "id": 48556050795,
+      "path": ".github/workflows/observability.yml",
+      "name": "R23 synthetic alert delivery",
+      "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39",
+      "event": "pull_request",
+      "status": "completed",
+      "conclusion": "success",
+      "run_attempt": 1,
+      "run_started_at": "2026-12-10T13:25:11Z",
+      "created_at": "2026-12-10T13:25:11Z",
+      "updated_at": "2026-12-10T13:37:18Z",
+      "html_url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050795",
+      "repository": {
+        "full_name": "baraabd/homeservicemarketplace"
+      },
+      "pull_requests": [
+        {
+          "number": 261
+        }
+      ]
+    },
+    {
+      "id": 48556050708,
+      "path": ".github/workflows/web-startup.yml",
+      "name": "Web development startup",
+      "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39",
+      "event": "pull_request",
+      "status": "completed",
+      "conclusion": "success",
+      "run_attempt": 1,
+      "run_started_at": "2026-12-10T13:25:11Z",
+      "created_at": "2026-12-10T13:25:11Z",
+      "updated_at": "2026-12-10T13:38:44Z",
+      "html_url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050708",
+      "repository": {
+        "full_name": "baraabd/homeservicemarketplace"
+      },
+      "pull_requests": [
+        {
+          "number": 261
+        }
+      ]
+    },
+    {
+      "id": 48556050941,
+      "path": ".github/workflows/ci.yml",
+      "name": "CI",
+      "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39",
+      "event": "pull_request",
+      "status": "completed",
+      "conclusion": "success",
+      "run_attempt": 2,
+      "run_started_at": "2026-12-10T13:48:25Z",
+      "created_at": "2026-12-10T13:25:11Z",
+      "updated_at": "2026-12-10T14:04:21Z",
+      "html_url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050941",
+      "repository": {
+        "full_name": "baraabd/homeservicemarketplace"
+      },
+      "pull_requests": [
+        {
+          "number": 261
+        }
+      ]
+    },
+    {
+      "id": 48556048200,
+      "path": ".github/workflows/production-governance.yml",
+      "name": "Production governance",
+      "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39",
+      "event": "pull_request",
+      "status": "completed",
+      "conclusion": "cancelled",
+      "run_attempt": 1,
+      "run_started_at": "2026-12-10T13:25:10Z",
+      "created_at": "2026-12-10T13:25:10Z",
+      "updated_at": "2026-12-10T13:25:12Z",
+      "html_url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556048200",
+      "repository": {
+        "full_name": "baraabd/homeservicemarketplace"
+      },
+      "pull_requests": [
+        {
+          "number": 261
+        }
+      ]
+    }
+  ],
+  "runsAfter": [
+    {
+      "id": 48556050761,
+      "path": ".github/workflows/production-governance.yml",
+      "name": "Production governance",
+      "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39",
+      "event": "pull_request",
+      "status": "completed",
+      "conclusion": "success",
+      "run_attempt": 1,
+      "run_started_at": "2026-12-10T13:25:11Z",
+      "created_at": "2026-12-10T13:25:11Z",
+      "updated_at": "2026-12-10T13:25:45Z",
+      "html_url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050761",
+      "repository": {
+        "full_name": "baraabd/homeservicemarketplace"
+      },
+      "pull_requests": [
+        {
+          "number": 261
+        }
+      ]
+    },
+    {
+      "id": 48556050611,
+      "path": ".github/workflows/r26-security.yml",
+      "name": "R26 application security acceptance",
+      "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39",
+      "event": "pull_request",
+      "status": "completed",
+      "conclusion": "success",
+      "run_attempt": 1,
+      "run_started_at": "2026-12-10T13:25:11Z",
+      "created_at": "2026-12-10T13:25:11Z",
+      "updated_at": "2026-12-10T13:28:09Z",
+      "html_url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050611",
+      "repository": {
+        "full_name": "baraabd/homeservicemarketplace"
+      },
+      "pull_requests": [
+        {
+          "number": 261
+        }
+      ]
+    },
+    {
+      "id": 48556050926,
+      "path": ".github/workflows/codeql.yml",
+      "name": "CodeQL",
+      "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39",
+      "event": "pull_request",
+      "status": "completed",
+      "conclusion": "success",
+      "run_attempt": 1,
+      "run_started_at": "2026-12-10T13:25:11Z",
+      "created_at": "2026-12-10T13:25:11Z",
+      "updated_at": "2026-12-10T13:28:04Z",
+      "html_url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050926",
+      "repository": {
+        "full_name": "baraabd/homeservicemarketplace"
+      },
+      "pull_requests": [
+        {
+          "number": 261
+        }
+      ]
+    },
+    {
+      "id": 48556050887,
+      "path": ".github/workflows/auth-lifecycle.yml",
+      "name": "Authentication lifecycle acceptance",
+      "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39",
+      "event": "pull_request",
+      "status": "completed",
+      "conclusion": "success",
+      "run_attempt": 1,
+      "run_started_at": "2026-12-10T13:25:11Z",
+      "created_at": "2026-12-10T13:25:11Z",
+      "updated_at": "2026-12-10T13:31:37Z",
+      "html_url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050887",
+      "repository": {
+        "full_name": "baraabd/homeservicemarketplace"
+      },
+      "pull_requests": [
+        {
+          "number": 261
+        }
+      ]
+    },
+    {
+      "id": 48556051038,
+      "path": ".github/workflows/r27-performance.yml",
+      "name": "R27 measured performance",
+      "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39",
+      "event": "pull_request",
+      "status": "completed",
+      "conclusion": "success",
+      "run_attempt": 1,
+      "run_started_at": "2026-12-10T13:25:11Z",
+      "created_at": "2026-12-10T13:25:11Z",
+      "updated_at": "2026-12-10T13:32:14Z",
+      "html_url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556051038",
+      "repository": {
+        "full_name": "baraabd/homeservicemarketplace"
+      },
+      "pull_requests": [
+        {
+          "number": 261
+        }
+      ]
+    },
+    {
+      "id": 48556050791,
+      "path": ".github/workflows/staging-boundary.yml",
+      "name": "Staging release boundary",
+      "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39",
+      "event": "pull_request",
+      "status": "completed",
+      "conclusion": "success",
+      "run_attempt": 1,
+      "run_started_at": "2026-12-10T13:25:11Z",
+      "created_at": "2026-12-10T13:25:11Z",
+      "updated_at": "2026-12-10T13:29:22Z",
+      "html_url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050791",
+      "repository": {
+        "full_name": "baraabd/homeservicemarketplace"
+      },
+      "pull_requests": [
+        {
+          "number": 261
+        }
+      ]
+    },
+    {
+      "id": 48556051015,
+      "path": ".github/workflows/dev-workspace-recovery.yml",
+      "name": "Native development workspace recovery",
+      "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39",
+      "event": "pull_request",
+      "status": "completed",
+      "conclusion": "success",
+      "run_attempt": 1,
+      "run_started_at": "2026-12-10T13:25:11Z",
+      "created_at": "2026-12-10T13:25:11Z",
+      "updated_at": "2026-12-10T13:29:08Z",
+      "html_url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556051015",
+      "repository": {
+        "full_name": "baraabd/homeservicemarketplace"
+      },
+      "pull_requests": [
+        {
+          "number": 261
+        }
+      ]
+    },
+    {
+      "id": 48556051033,
+      "path": ".github/workflows/startup-performance.yml",
+      "name": "Real application startup performance",
+      "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39",
+      "event": "pull_request",
+      "status": "completed",
+      "conclusion": "success",
+      "run_attempt": 1,
+      "run_started_at": "2026-12-10T13:25:11Z",
+      "created_at": "2026-12-10T13:25:11Z",
+      "updated_at": "2026-12-10T13:33:28Z",
+      "html_url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556051033",
+      "repository": {
+        "full_name": "baraabd/homeservicemarketplace"
+      },
+      "pull_requests": [
+        {
+          "number": 261
+        }
+      ]
+    },
+    {
+      "id": 48556050795,
+      "path": ".github/workflows/observability.yml",
+      "name": "R23 synthetic alert delivery",
+      "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39",
+      "event": "pull_request",
+      "status": "completed",
+      "conclusion": "success",
+      "run_attempt": 1,
+      "run_started_at": "2026-12-10T13:25:11Z",
+      "created_at": "2026-12-10T13:25:11Z",
+      "updated_at": "2026-12-10T13:37:18Z",
+      "html_url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050795",
+      "repository": {
+        "full_name": "baraabd/homeservicemarketplace"
+      },
+      "pull_requests": [
+        {
+          "number": 261
+        }
+      ]
+    },
+    {
+      "id": 48556050708,
+      "path": ".github/workflows/web-startup.yml",
+      "name": "Web development startup",
+      "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39",
+      "event": "pull_request",
+      "status": "completed",
+      "conclusion": "success",
+      "run_attempt": 1,
+      "run_started_at": "2026-12-10T13:25:11Z",
+      "created_at": "2026-12-10T13:25:11Z",
+      "updated_at": "2026-12-10T13:38:44Z",
+      "html_url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050708",
+      "repository": {
+        "full_name": "baraabd/homeservicemarketplace"
+      },
+      "pull_requests": [
+        {
+          "number": 261
+        }
+      ]
+    },
+    {
+      "id": 48556050941,
+      "path": ".github/workflows/ci.yml",
+      "name": "CI",
+      "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39",
+      "event": "pull_request",
+      "status": "completed",
+      "conclusion": "success",
+      "run_attempt": 2,
+      "run_started_at": "2026-12-10T13:48:25Z",
+      "created_at": "2026-12-10T13:25:11Z",
+      "updated_at": "2026-12-10T14:04:21Z",
+      "html_url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050941",
+      "repository": {
+        "full_name": "baraabd/homeservicemarketplace"
+      },
+      "pull_requests": [
+        {
+          "number": 261
+        }
+      ]
+    },
+    {
+      "id": 48556048200,
+      "path": ".github/workflows/production-governance.yml",
+      "name": "Production governance",
+      "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39",
+      "event": "pull_request",
+      "status": "completed",
+      "conclusion": "cancelled",
+      "run_attempt": 1,
+      "run_started_at": "2026-12-10T13:25:10Z",
+      "created_at": "2026-12-10T13:25:10Z",
+      "updated_at": "2026-12-10T13:25:12Z",
+      "html_url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556048200",
+      "repository": {
+        "full_name": "baraabd/homeservicemarketplace"
+      },
+      "pull_requests": [
+        {
+          "number": 261
+        }
+      ]
+    }
+  ],
+  "details": {
+    "48556050761": {
+      "attempt": 1,
+      "complete": true,
+      "after": {
+        "id": 48556050761,
+        "path": ".github/workflows/production-governance.yml",
+        "name": "Production governance",
+        "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39",
+        "event": "pull_request",
+        "status": "completed",
+        "conclusion": "success",
+        "run_attempt": 1,
+        "run_started_at": "2026-12-10T13:25:11Z",
+        "created_at": "2026-12-10T13:25:11Z",
+        "updated_at": "2026-12-10T13:25:45Z",
+        "html_url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050761",
+        "repository": {
+          "full_name": "baraabd/homeservicemarketplace"
+        },
+        "pull_requests": [
+          {
+            "number": 261
+          }
+        ]
+      },
+      "jobs": [
+        {
+          "id": 149185453484,
+          "name": "Production governance",
+          "run_id": 48556050761,
+          "run_attempt": 1,
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-10T13:25:21Z",
+          "completed_at": "2026-12-10T13:25:45Z",
+          "html_url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050761/job/149185453484"
+        }
+      ],
+      "artifacts": [
+        {
+          "id": 16408984130,
+          "name": "production-governance-source",
+          "size_in_bytes": 15107019,
+          "expired": false,
+          "digest": "sha256:53b89d11b13051588db5b60109ee8275337c76441bb6b56f864a9597322a7859",
+          "created_at": "2026-12-10T13:25:42Z",
+          "expires_at": "2026-12-17T13:25:41Z",
+          "workflow_run": {
+            "id": 48556050761,
+            "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39"
+          }
+        }
+      ],
+      "pagination": {
+        "jobs": {
+          "total": 1,
+          "pages": 1
+        },
+        "artifacts": {
+          "total": 1,
+          "pages": 1
+        }
+      }
+    },
+    "48556050611": {
+      "attempt": 1,
+      "complete": true,
+      "after": {
+        "id": 48556050611,
+        "path": ".github/workflows/r26-security.yml",
+        "name": "R26 application security acceptance",
+        "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39",
+        "event": "pull_request",
+        "status": "completed",
+        "conclusion": "success",
+        "run_attempt": 1,
+        "run_started_at": "2026-12-10T13:25:11Z",
+        "created_at": "2026-12-10T13:25:11Z",
+        "updated_at": "2026-12-10T13:28:09Z",
+        "html_url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050611",
+        "repository": {
+          "full_name": "baraabd/homeservicemarketplace"
+        },
+        "pull_requests": [
+          {
+            "number": 261
+          }
+        ]
+      },
+      "jobs": [
+        {
+          "id": 149185446682,
+          "name": "R26 cookies, authorization and enforced CSP",
+          "run_id": 48556050611,
+          "run_attempt": 1,
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-10T13:25:14Z",
+          "completed_at": "2026-12-10T13:28:09Z",
+          "html_url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050611/job/149185446682"
+        }
+      ],
+      "artifacts": [
+        {
+          "id": 16410233449,
+          "name": "r26-security-1860f09c6695930bacc7dae8370cc6998b4e9a39",
+          "size_in_bytes": 42853,
+          "expired": false,
+          "digest": "sha256:8750d616a1ab032ea3b49b7ac9448d5a75232c289e05dfed61ca1c2b8f5867ec",
+          "created_at": "2026-12-10T13:28:03Z",
+          "expires_at": "2026-12-24T13:28:02Z",
+          "workflow_run": {
+            "id": 48556050611,
+            "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39"
+          }
+        }
+      ],
+      "pagination": {
+        "jobs": {
+          "total": 1,
+          "pages": 1
+        },
+        "artifacts": {
+          "total": 1,
+          "pages": 1
+        }
+      }
+    },
+    "48556050708": {
+      "attempt": 1,
+      "complete": true,
+      "after": {
+        "id": 48556050708,
+        "path": ".github/workflows/web-startup.yml",
+        "name": "Web development startup",
+        "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39",
+        "event": "pull_request",
+        "status": "completed",
+        "conclusion": "success",
+        "run_attempt": 1,
+        "run_started_at": "2026-12-10T13:25:11Z",
+        "created_at": "2026-12-10T13:25:11Z",
+        "updated_at": "2026-12-10T13:38:44Z",
+        "html_url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050708",
+        "repository": {
+          "full_name": "baraabd/homeservicemarketplace"
+        },
+        "pull_requests": [
+          {
+            "number": 261
+          }
+        ]
+      },
+      "jobs": [
+        {
+          "id": 149185447059,
+          "name": "Dev browser startup (windows-latest)",
+          "run_id": 48556050708,
+          "run_attempt": 1,
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-10T13:25:15Z",
+          "completed_at": "2026-12-10T13:38:43Z",
+          "html_url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050708/job/149185447059"
+        },
+        {
+          "id": 149185447527,
+          "name": "Dev browser startup (ubuntu-latest)",
+          "run_id": 48556050708,
+          "run_attempt": 1,
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-10T13:25:13Z",
+          "completed_at": "2026-12-10T13:29:30Z",
+          "html_url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050708/job/149185447527"
+        }
+      ],
+      "artifacts": [
+        {
+          "id": 16412070156,
+          "name": "web-startup-windows-latest",
+          "size_in_bytes": 31038691,
+          "expired": false,
+          "digest": "sha256:a268e218d5e4dd1f45ddf8f6e5b73ee1ad036636627377e8534a499ecbf013ba",
+          "created_at": "2026-12-10T13:38:38Z",
+          "expires_at": "2026-12-24T13:38:35Z",
+          "workflow_run": {
+            "id": 48556050708,
+            "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39"
+          }
+        },
+        {
+          "id": 16410852801,
+          "name": "web-startup-ubuntu-latest",
+          "size_in_bytes": 30705300,
+          "expired": false,
+          "digest": "sha256:b964289f18705ab70382dd22dcf01bd01304ec5851749a11e22483ed1f9df77d",
+          "created_at": "2026-12-10T13:29:28Z",
+          "expires_at": "2026-12-24T13:29:26Z",
+          "workflow_run": {
+            "id": 48556050708,
+            "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39"
+          }
+        }
+      ],
+      "pagination": {
+        "jobs": {
+          "total": 2,
+          "pages": 1
+        },
+        "artifacts": {
+          "total": 2,
+          "pages": 1
+        }
+      }
+    },
+    "48556050791": {
+      "attempt": 1,
+      "complete": true,
+      "after": {
+        "id": 48556050791,
+        "path": ".github/workflows/staging-boundary.yml",
+        "name": "Staging release boundary",
+        "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39",
+        "event": "pull_request",
+        "status": "completed",
+        "conclusion": "success",
+        "run_attempt": 1,
+        "run_started_at": "2026-12-10T13:25:11Z",
+        "created_at": "2026-12-10T13:25:11Z",
+        "updated_at": "2026-12-10T13:29:22Z",
+        "html_url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050791",
+        "repository": {
+          "full_name": "baraabd/homeservicemarketplace"
+        },
+        "pull_requests": [
+          {
+            "number": 261
+          }
+        ]
+      },
+      "jobs": [
+        {
+          "id": 149185449517,
+          "name": "Staging release controls (ubuntu-latest)",
+          "run_id": 48556050791,
+          "run_attempt": 1,
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-10T13:25:14Z",
+          "completed_at": "2026-12-10T13:25:27Z",
+          "html_url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050791/job/149185449517"
+        },
+        {
+          "id": 149185450092,
+          "name": "Staging release controls (windows-latest)",
+          "run_id": 48556050791,
+          "run_attempt": 1,
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-10T13:25:14Z",
+          "completed_at": "2026-12-10T13:25:41Z",
+          "html_url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050791/job/149185450092"
+        },
+        {
+          "id": 149185450203,
+          "name": "Staging image boundaries",
+          "run_id": 48556050791,
+          "run_attempt": 1,
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-10T13:25:14Z",
+          "completed_at": "2026-12-10T13:29:17Z",
+          "html_url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050791/job/149185450203"
+        },
+        {
+          "id": 149188142955,
+          "name": "Staging boundary gate",
+          "run_id": 48556050791,
+          "run_attempt": 1,
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-10T13:29:19Z",
+          "completed_at": "2026-12-10T13:29:21Z",
+          "html_url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050791/job/149188142955"
+        }
+      ],
+      "artifacts": [
+        {
+          "id": 16411155700,
+          "name": "staging-controls-windows-latest",
+          "size_in_bytes": 10435,
+          "expired": false,
+          "digest": "sha256:e914411bd102e26797b2ffb789131923add9459da7cea3ebc2e3dbc031ab5502",
+          "created_at": "2026-12-10T13:25:37Z",
+          "expires_at": "2026-12-17T13:25:36Z",
+          "workflow_run": {
+            "id": 48556050791,
+            "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39"
+          }
+        },
+        {
+          "id": 16410333027,
+          "name": "staging-image-boundary",
+          "size_in_bytes": 1213,
+          "expired": false,
+          "digest": "sha256:7cdd2b4d1cd8747675960635345abef44de0c13d65e4225447c0281c8725b698",
+          "created_at": "2026-12-10T13:29:13Z",
+          "expires_at": "2026-12-17T13:29:11Z",
+          "workflow_run": {
+            "id": 48556050791,
+            "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39"
+          }
+        },
+        {
+          "id": 16410177955,
+          "name": "staging-controls-ubuntu-latest",
+          "size_in_bytes": 11000,
+          "expired": false,
+          "digest": "sha256:7a3de68a19b5eb3beb9d6ef2f36e28a171b114b7bfe4894e331a1684256b1ec5",
+          "created_at": "2026-12-10T13:25:25Z",
+          "expires_at": "2026-12-17T13:25:24Z",
+          "workflow_run": {
+            "id": 48556050791,
+            "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39"
+          }
+        }
+      ],
+      "pagination": {
+        "jobs": {
+          "total": 4,
+          "pages": 1
+        },
+        "artifacts": {
+          "total": 3,
+          "pages": 1
+        }
+      }
+    },
+    "48556050795": {
+      "attempt": 1,
+      "complete": true,
+      "after": {
+        "id": 48556050795,
+        "path": ".github/workflows/observability.yml",
+        "name": "R23 synthetic alert delivery",
+        "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39",
+        "event": "pull_request",
+        "status": "completed",
+        "conclusion": "success",
+        "run_attempt": 1,
+        "run_started_at": "2026-12-10T13:25:11Z",
+        "created_at": "2026-12-10T13:25:11Z",
+        "updated_at": "2026-12-10T13:37:18Z",
+        "html_url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050795",
+        "repository": {
+          "full_name": "baraabd/homeservicemarketplace"
+        },
+        "pull_requests": [
+          {
+            "number": 261
+          }
+        ]
+      },
+      "jobs": [
+        {
+          "id": 149185738763,
+          "name": "R23 Linux firing and recovery delivery",
+          "run_id": 48556050795,
+          "run_attempt": 1,
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-10T13:25:40Z",
+          "completed_at": "2026-12-10T13:37:17Z",
+          "html_url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050795/job/149185738763"
+        }
+      ],
+      "artifacts": [
+        {
+          "id": 16409604850,
+          "name": "r23-synthetic-alert-evidence",
+          "size_in_bytes": 2008,
+          "expired": false,
+          "digest": "sha256:2ff8ae3008e37159bac7b4281f26d5caa2527438933832f21fb709ab2e63aba5",
+          "created_at": "2026-12-10T13:37:15Z",
+          "expires_at": "2026-12-17T13:37:14Z",
+          "workflow_run": {
+            "id": 48556050795,
+            "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39"
+          }
+        }
+      ],
+      "pagination": {
+        "jobs": {
+          "total": 1,
+          "pages": 1
+        },
+        "artifacts": {
+          "total": 1,
+          "pages": 1
+        }
+      }
+    },
+    "48556050887": {
+      "attempt": 1,
+      "complete": true,
+      "after": {
+        "id": 48556050887,
+        "path": ".github/workflows/auth-lifecycle.yml",
+        "name": "Authentication lifecycle acceptance",
+        "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39",
+        "event": "pull_request",
+        "status": "completed",
+        "conclusion": "success",
+        "run_attempt": 1,
+        "run_started_at": "2026-12-10T13:25:11Z",
+        "created_at": "2026-12-10T13:25:11Z",
+        "updated_at": "2026-12-10T13:31:37Z",
+        "html_url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050887",
+        "repository": {
+          "full_name": "baraabd/homeservicemarketplace"
+        },
+        "pull_requests": [
+          {
+            "number": 261
+          }
+        ]
+      },
+      "jobs": [
+        {
+          "id": 149185447910,
+          "name": "R04 real browser, SMTP and Postgres",
+          "run_id": 48556050887,
+          "run_attempt": 1,
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-10T13:25:13Z",
+          "completed_at": "2026-12-10T13:31:37Z",
+          "html_url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050887/job/149185447910"
+        }
+      ],
+      "artifacts": [
+        {
+          "id": 16409533894,
+          "name": "r04-auth-lifecycle-evidence",
+          "size_in_bytes": 35211296,
+          "expired": false,
+          "digest": "sha256:a3b8e55dec852959e7bd5d53a6853dad50e3a4360fd19fb86eb6e9fc9169bc9d",
+          "created_at": "2026-12-10T13:31:34Z",
+          "expires_at": "2026-12-17T13:31:32Z",
+          "workflow_run": {
+            "id": 48556050887,
+            "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39"
+          }
+        }
+      ],
+      "pagination": {
+        "jobs": {
+          "total": 1,
+          "pages": 1
+        },
+        "artifacts": {
+          "total": 1,
+          "pages": 1
+        }
+      }
+    },
+    "48556050926": {
+      "attempt": 1,
+      "complete": true,
+      "after": {
+        "id": 48556050926,
+        "path": ".github/workflows/codeql.yml",
+        "name": "CodeQL",
+        "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39",
+        "event": "pull_request",
+        "status": "completed",
+        "conclusion": "success",
+        "run_attempt": 1,
+        "run_started_at": "2026-12-10T13:25:11Z",
+        "created_at": "2026-12-10T13:25:11Z",
+        "updated_at": "2026-12-10T13:28:04Z",
+        "html_url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050926",
+        "repository": {
+          "full_name": "baraabd/homeservicemarketplace"
+        },
+        "pull_requests": [
+          {
+            "number": 261
+          }
+        ]
+      },
+      "jobs": [
+        {
+          "id": 149185447564,
+          "name": "Analyze JavaScript/TypeScript",
+          "run_id": 48556050926,
+          "run_attempt": 1,
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-10T13:25:14Z",
+          "completed_at": "2026-12-10T13:28:03Z",
+          "html_url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050926/job/149185447564"
+        }
+      ],
+      "artifacts": [
+        {
+          "id": 16410952063,
+          "name": "codeql-sarif",
+          "size_in_bytes": 141743,
+          "expired": false,
+          "digest": "sha256:8b66b240b27ebcd0f9b2e685521fc302acc03582227d4ea20c861b294730d646",
+          "created_at": "2026-12-10T13:28:00Z",
+          "expires_at": "2026-12-24T13:27:59Z",
+          "workflow_run": {
+            "id": 48556050926,
+            "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39"
+          }
+        }
+      ],
+      "pagination": {
+        "jobs": {
+          "total": 1,
+          "pages": 1
+        },
+        "artifacts": {
+          "total": 1,
+          "pages": 1
+        }
+      }
+    },
+    "48556050941": {
+      "attempt": 2,
+      "complete": true,
+      "after": {
+        "id": 48556050941,
+        "path": ".github/workflows/ci.yml",
+        "name": "CI",
+        "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39",
+        "event": "pull_request",
+        "status": "completed",
+        "conclusion": "success",
+        "run_attempt": 2,
+        "run_started_at": "2026-12-10T13:48:25Z",
+        "created_at": "2026-12-10T13:25:11Z",
+        "updated_at": "2026-12-10T14:04:21Z",
+        "html_url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050941",
+        "repository": {
+          "full_name": "baraabd/homeservicemarketplace"
+        },
+        "pull_requests": [
+          {
+            "number": 261
+          }
+        ]
+      },
+      "jobs": [
+        {
+          "id": 149200799827,
+          "name": "Verify / Install & lockfile integrity",
+          "run_id": 48556050941,
+          "run_attempt": 2,
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-10T13:25:44Z",
+          "completed_at": "2026-12-10T13:26:12Z",
+          "html_url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050941/job/149200799827"
+        },
+        {
+          "id": 149200801290,
+          "name": "Verify / Verify Database",
+          "run_id": 48556050941,
+          "run_attempt": 2,
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-10T13:26:49Z",
+          "completed_at": "2026-12-10T13:27:29Z",
+          "html_url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050941/job/149200801290"
+        },
+        {
+          "id": 149200801396,
+          "name": "Verify / Verify Contracts",
+          "run_id": 48556050941,
+          "run_attempt": 2,
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-10T13:26:14Z",
+          "completed_at": "2026-12-10T13:26:47Z",
+          "html_url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050941/job/149200801396"
+        },
+        {
+          "id": 149200801875,
+          "name": "Verify / Verify Web (lint / typecheck / unit / build)",
+          "run_id": 48556050941,
+          "run_attempt": 2,
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-10T13:26:49Z",
+          "completed_at": "2026-12-10T13:30:11Z",
+          "html_url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050941/job/149200801875"
+        },
+        {
+          "id": 149200802972,
+          "name": "Verify / Verify API (lint / typecheck / unit / build)",
+          "run_id": 48556050941,
+          "run_attempt": 2,
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-10T13:27:31Z",
+          "completed_at": "2026-12-10T13:29:56Z",
+          "html_url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050941/job/149200802972"
+        },
+        {
+          "id": 149200803599,
+          "name": "Compose stack smoke (migrate / boot / readiness / media / OTP)",
+          "run_id": 48556050941,
+          "run_attempt": 2,
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-10T13:30:14Z",
+          "completed_at": "2026-12-10T13:32:30Z",
+          "html_url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050941/job/149200803599"
+        },
+        {
+          "id": 149200803847,
+          "name": "Browser E2E (Playwright / Chromium)",
+          "run_id": 48556050941,
+          "run_attempt": 2,
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-10T13:31:24Z",
+          "completed_at": "2026-12-10T13:46:44Z",
+          "html_url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050941/job/149200803847"
+        },
+        {
+          "id": 149200803964,
+          "name": "Evidence retention / real Postgres, S3 versions and ClamAV",
+          "run_id": 48556050941,
+          "run_attempt": 2,
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-10T13:30:14Z",
+          "completed_at": "2026-12-10T13:33:05Z",
+          "html_url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050941/job/149200803964"
+        },
+        {
+          "id": 149200804008,
+          "name": "R31 subscriptions real API and browser",
+          "run_id": 48556050941,
+          "run_attempt": 2,
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-10T13:30:14Z",
+          "completed_at": "2026-12-10T13:32:42Z",
+          "html_url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050941/job/149200804008"
+        },
+        {
+          "id": 149200804339,
+          "name": "Dependency, secret, and container scans",
+          "run_id": 48556050941,
+          "run_attempt": 2,
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-10T13:30:14Z",
+          "completed_at": "2026-12-10T13:32:52Z",
+          "html_url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050941/job/149200804339"
+        },
+        {
+          "id": 149200804546,
+          "name": "Integration & E2E (real Postgres / Redis)",
+          "run_id": 48556050941,
+          "run_attempt": 2,
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-10T13:30:14Z",
+          "completed_at": "2026-12-10T13:39:49Z",
+          "html_url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050941/job/149200804546"
+        },
+        {
+          "id": 149200804618,
+          "name": "Phase 5 real-route and persistence evidence",
+          "run_id": 48556050941,
+          "run_attempt": 2,
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-10T13:48:31Z",
+          "completed_at": "2026-12-10T14:04:09Z",
+          "html_url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050941/job/149200804618"
+        },
+        {
+          "id": 149200804658,
+          "name": "R25 real replicas and recovery",
+          "run_id": 48556050941,
+          "run_attempt": 2,
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-10T13:30:14Z",
+          "completed_at": "2026-12-10T13:33:06Z",
+          "html_url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050941/job/149200804658"
+        },
+        {
+          "id": 149200804730,
+          "name": "Phase 5 visual, responsive and accessibility gate",
+          "run_id": 48556050941,
+          "run_attempt": 2,
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-10T13:30:14Z",
+          "completed_at": "2026-12-10T13:33:12Z",
+          "html_url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050941/job/149200804730"
+        },
+        {
+          "id": 149200804762,
+          "name": "Docker cold build + production boot",
+          "run_id": 48556050941,
+          "run_attempt": 2,
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-10T13:30:14Z",
+          "completed_at": "2026-12-10T13:33:19Z",
+          "html_url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050941/job/149200804762"
+        },
+        {
+          "id": 149200804773,
+          "name": "Auth cookie contract (real browser + real API)",
+          "run_id": 48556050941,
+          "run_attempt": 2,
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-10T13:30:14Z",
+          "completed_at": "2026-12-10T13:32:29Z",
+          "html_url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050941/job/149200804773"
+        },
+        {
+          "id": 149200804775,
+          "name": "Dispute journey / real HTTP, browser, Postgres and ClamAV",
+          "run_id": 48556050941,
+          "run_attempt": 2,
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-10T13:30:14Z",
+          "completed_at": "2026-12-10T13:39:41Z",
+          "html_url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050941/job/149200804775"
+        },
+        {
+          "id": 149200804808,
+          "name": "Support service desk real messages and decisions",
+          "run_id": 48556050941,
+          "run_attempt": 2,
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-10T13:30:14Z",
+          "completed_at": "2026-12-10T13:35:07Z",
+          "html_url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050941/job/149200804808"
+        },
+        {
+          "id": 149200804842,
+          "name": "Admin review real-route and persistence evidence",
+          "run_id": 48556050941,
+          "run_attempt": 2,
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-10T13:30:14Z",
+          "completed_at": "2026-12-10T13:43:02Z",
+          "html_url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050941/job/149200804842"
+        },
+        {
+          "id": 149200805017,
+          "name": "R30 manual payments / real services and browser",
+          "run_id": 48556050941,
+          "run_attempt": 2,
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-10T13:30:14Z",
+          "completed_at": "2026-12-10T13:33:16Z",
+          "html_url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050941/job/149200805017"
+        },
+        {
+          "id": 149211430036,
+          "name": "R18 functional completion acceptance",
+          "run_id": 48556050941,
+          "run_attempt": 2,
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-10T14:04:11Z",
+          "completed_at": "2026-12-10T14:04:16Z",
+          "html_url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050941/job/149211430036"
+        },
+        {
+          "id": 149211509496,
+          "name": "CI gate",
+          "run_id": 48556050941,
+          "run_attempt": 2,
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-10T14:04:18Z",
+          "completed_at": "2026-12-10T14:04:21Z",
+          "html_url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050941/job/149211509496"
+        }
+      ],
+      "artifacts": [
+        {
+          "id": 16414400100,
+          "name": "r17-b-notifications-evidence",
+          "size_in_bytes": 530258,
+          "expired": false,
+          "digest": "sha256:d3ad18fffffcdb793f8275783da85a0bf46621f1ae4c3657d7410d4ab2ba5907",
+          "created_at": "2026-12-10T14:03:33Z",
+          "expires_at": "2026-12-24T14:03:32Z",
+          "workflow_run": {
+            "id": 48556050941,
+            "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39"
+          }
+        },
+        {
+          "id": 16414235872,
+          "name": "phase5-real-api-evidence",
+          "size_in_bytes": 380946,
+          "expired": false,
+          "digest": "sha256:497917b7024cec0258562abecd7323d69e7113417ca7ef94a57303dde2ddd3a3",
+          "created_at": "2026-12-10T14:03:59Z",
+          "expires_at": "2026-12-24T14:03:57Z",
+          "workflow_run": {
+            "id": 48556050941,
+            "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39"
+          }
+        },
+        {
+          "id": 16414215612,
+          "name": "r17-a-messaging-evidence",
+          "size_in_bytes": 306996,
+          "expired": false,
+          "digest": "sha256:0edb4df190347031483c5ce5a300a2a2986c5b8f01a754c041e1c902d06f547e",
+          "created_at": "2026-12-10T14:02:57Z",
+          "expires_at": "2026-12-24T14:02:56Z",
+          "workflow_run": {
+            "id": 48556050941,
+            "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39"
+          }
+        },
+        {
+          "id": 16413447129,
+          "name": "customer-history-real-evidence",
+          "size_in_bytes": 117948,
+          "expired": false,
+          "digest": "sha256:52ba63f66d4d902f0aa7f0bc29db56c30345f96cff5bb98dbbd378de8ee9a9e3",
+          "created_at": "2026-12-10T14:00:25Z",
+          "expires_at": "2026-12-24T14:00:23Z",
+          "workflow_run": {
+            "id": 48556050941,
+            "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39"
+          }
+        },
+        {
+          "id": 16413431517,
+          "name": "r05-seeker-real-api-evidence",
+          "size_in_bytes": 685787,
+          "expired": false,
+          "digest": "sha256:e08ec84b26900bcf168177bd07630a47ebfd3ed00c7f0686a23d7dec57624105",
+          "created_at": "2026-12-10T13:55:09Z",
+          "expires_at": "2026-12-24T13:55:08Z",
+          "workflow_run": {
+            "id": 48556050941,
+            "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39"
+          }
+        },
+        {
+          "id": 16413135031,
+          "name": "admin-review-real-api-evidence",
+          "size_in_bytes": 150968333,
+          "expired": false,
+          "digest": "sha256:84bee904d8188bbf97aa095ae3d2dd38fa52f9833421ef3574507718b21200a4",
+          "created_at": "2026-12-10T13:41:35Z",
+          "expires_at": "2026-12-24T13:40:31Z",
+          "workflow_run": {
+            "id": 48556050941,
+            "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39"
+          }
+        },
+        {
+          "id": 16412959774,
+          "name": "r09-work-area-geo-authority-evidence",
+          "size_in_bytes": 1176885,
+          "expired": false,
+          "digest": "sha256:a850e0366891e03f80138489a195a00229b11a4f5a03282a30b5cc80193a4592",
+          "created_at": "2026-12-10T13:59:21Z",
+          "expires_at": "2026-12-24T13:59:19Z",
+          "workflow_run": {
+            "id": 48556050941,
+            "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39"
+          }
+        },
+        {
+          "id": 16412922119,
+          "name": "provider-onboarding-repairs-real-api-evidence",
+          "size_in_bytes": 23147589,
+          "expired": false,
+          "digest": "sha256:bf07fa6938d6247e880ce1e15537740baeb7eb1a35552cf5f08bc0cbae2eb635",
+          "created_at": "2026-12-10T13:54:59Z",
+          "expires_at": "2026-12-24T13:54:47Z",
+          "workflow_run": {
+            "id": 48556050941,
+            "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39"
+          }
+        },
+        {
+          "id": 16412903275,
+          "name": "r13-support-evidence",
+          "size_in_bytes": 352217,
+          "expired": false,
+          "digest": "sha256:69ed628f222c3ecd9c9544665d6b10000da36337d23c8fba32352520900ed295",
+          "created_at": "2026-12-10T14:01:19Z",
+          "expires_at": "2026-12-24T14:01:17Z",
+          "workflow_run": {
+            "id": 48556050941,
+            "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39"
+          }
+        },
+        {
+          "id": 16412714535,
+          "name": "r06-request-media-real-api-evidence",
+          "size_in_bytes": 3222800,
+          "expired": false,
+          "digest": "sha256:561477a374833e427e5bf2cd411a6b780e5abb5cba621e560fcef53beef8802b",
+          "created_at": "2026-12-10T13:55:58Z",
+          "expires_at": "2026-12-24T13:55:56Z",
+          "workflow_run": {
+            "id": 48556050941,
+            "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39"
+          }
+        },
+        {
+          "id": 16412692503,
+          "name": "r07-request-provider-lifecycle-evidence",
+          "size_in_bytes": 296522,
+          "expired": false,
+          "digest": "sha256:2e8c092ad3cdf990de9bf1db86f71c6b0522a3737ba047c64afcfdb98031b10b",
+          "created_at": "2026-12-10T13:56:18Z",
+          "expires_at": "2026-12-24T13:56:16Z",
+          "workflow_run": {
+            "id": 48556050941,
+            "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39"
+          }
+        },
+        {
+          "id": 16412623463,
+          "name": "r18-functional-completion-evidence",
+          "size_in_bytes": 260953,
+          "expired": false,
+          "digest": "sha256:23fa70b5ea88a33a47216d531127dd4b1f7f439013eba9e1f9095cc387c1468b",
+          "created_at": "2026-12-10T14:02:07Z",
+          "expires_at": "2026-12-24T14:02:06Z",
+          "workflow_run": {
+            "id": 48556050941,
+            "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39"
+          }
+        },
+        {
+          "id": 16412588174,
+          "name": "r11-reviews-reputation-evidence",
+          "size_in_bytes": 463259,
+          "expired": false,
+          "digest": "sha256:2f536dde4ac3d4361d097e754b544d66a9a115bdd3096d265a7c033493bce9e5",
+          "created_at": "2026-12-10T14:00:14Z",
+          "expires_at": "2026-12-24T14:00:12Z",
+          "workflow_run": {
+            "id": 48556050941,
+            "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39"
+          }
+        },
+        {
+          "id": 16412367629,
+          "name": "playwright-report",
+          "size_in_bytes": 82090754,
+          "expired": false,
+          "digest": "sha256:ce9af8e2a1e03db9124a89a4417141e87040b22af2621ff1f1348bca1e6ec348",
+          "created_at": "2026-12-10T13:46:40Z",
+          "expires_at": "2026-12-17T13:46:36Z",
+          "workflow_run": {
+            "id": 48556050941,
+            "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39"
+          }
+        },
+        {
+          "id": 16412325454,
+          "name": "admin-review-visual-samples",
+          "size_in_bytes": 18309878,
+          "expired": false,
+          "digest": "sha256:b6174f6dde116df5a283f746ed6601e53cc720f75b3105530866574e702723f4",
+          "created_at": "2026-12-10T13:41:38Z",
+          "expires_at": "2026-12-24T13:41:36Z",
+          "workflow_run": {
+            "id": 48556050941,
+            "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39"
+          }
+        },
+        {
+          "id": 16412242069,
+          "name": "request-intake-browser-evidence",
+          "size_in_bytes": 3201237,
+          "expired": false,
+          "digest": "sha256:83c07da61355e10f45c7fa7f109c23854c9b39e2f4b15ee8b53682ba71b9988e",
+          "created_at": "2026-12-10T13:51:51Z",
+          "expires_at": "2026-12-24T13:51:49Z",
+          "workflow_run": {
+            "id": 48556050941,
+            "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39"
+          }
+        },
+        {
+          "id": 16412040102,
+          "name": "r17d-admin-real-evidence",
+          "size_in_bytes": 2279551,
+          "expired": false,
+          "digest": "sha256:78d13dba20cdf94756aa3c2dbe6e9a85390fc67f65e7bc0b75f510b381415826",
+          "created_at": "2026-12-10T13:35:32Z",
+          "expires_at": "2026-12-24T13:35:31Z",
+          "workflow_run": {
+            "id": 48556050941,
+            "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39"
+          }
+        },
+        {
+          "id": 16411953780,
+          "name": "r12-booking-communication-evidence",
+          "size_in_bytes": 517550,
+          "expired": false,
+          "digest": "sha256:fe47a9c31f5006e54b3a9e35602854ae7392932aaa5b4b489c4925571d984734",
+          "created_at": "2026-12-10T14:01:01Z",
+          "expires_at": "2026-12-24T14:00:59Z",
+          "workflow_run": {
+            "id": 48556050941,
+            "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39"
+          }
+        },
+        {
+          "id": 16411893925,
+          "name": "r14-budget-authority-evidence",
+          "size_in_bytes": 227588,
+          "expired": false,
+          "digest": "sha256:6b5cf98ec87afbd75924d4e0801054156526dc2c453df23c092aeaf9750c3179",
+          "created_at": "2026-12-10T14:01:34Z",
+          "expires_at": "2026-12-24T14:01:28Z",
+          "workflow_run": {
+            "id": 48556050941,
+            "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39"
+          }
+        },
+        {
+          "id": 16411870646,
+          "name": "e18-my-bids-real-evidence",
+          "size_in_bytes": 363298,
+          "expired": false,
+          "digest": "sha256:0a71c8ed0810830c2605b51b71ea472866ac8cf0ea39c96e1a3bb82e4da13caa",
+          "created_at": "2026-12-10T13:39:36Z",
+          "expires_at": "2026-12-24T13:39:35Z",
+          "workflow_run": {
+            "id": 48556050941,
+            "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39"
+          }
+        },
+        {
+          "id": 16411750836,
+          "name": "g1-worker-process-evidence",
+          "size_in_bytes": 362344,
+          "expired": false,
+          "digest": "sha256:c7a7582618c03e85dc28d2aa2fa26988d5b904a3c78ef10009ef99ff7070449d",
+          "created_at": "2026-12-10T13:39:45Z",
+          "expires_at": "2027-03-10T13:25:11Z",
+          "workflow_run": {
+            "id": 48556050941,
+            "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39"
+          }
+        },
+        {
+          "id": 16411714643,
+          "name": "platform-tx-commit-evidence",
+          "size_in_bytes": 269355,
+          "expired": false,
+          "digest": "sha256:b9be99610909d1301a68211f03653b19a45d060e4cbb1da5850004ce4d7e2c23",
+          "created_at": "2026-12-10T14:03:42Z",
+          "expires_at": "2026-12-24T14:03:41Z",
+          "workflow_run": {
+            "id": 48556050941,
+            "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39"
+          }
+        },
+        {
+          "id": 16411445939,
+          "name": "r17e-provider-real-evidence",
+          "size_in_bytes": 1107515,
+          "expired": false,
+          "digest": "sha256:c0fb07f438983e0a167864cd4afb19d90840b399cbb7b64821667d18c722c225",
+          "created_at": "2026-12-10T13:38:02Z",
+          "expires_at": "2026-12-24T13:38:01Z",
+          "workflow_run": {
+            "id": 48556050941,
+            "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39"
+          }
+        },
+        {
+          "id": 16411364246,
+          "name": "r08-provider-v2-all-field-authority-evidence",
+          "size_in_bytes": 265736,
+          "expired": false,
+          "digest": "sha256:0a0bab2888b02a32642aec474add5c63fb11a02915bd90e920d9e578b767897f",
+          "created_at": "2026-12-10T13:57:16Z",
+          "expires_at": "2026-12-24T13:57:14Z",
+          "workflow_run": {
+            "id": 48556050941,
+            "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39"
+          }
+        },
+        {
+          "id": 16411351912,
+          "name": "r33-financial-operations-evidence",
+          "size_in_bytes": 3618924,
+          "expired": false,
+          "digest": "sha256:a1cfe1ccc830b64308a15c7f85bb29a7f53ebb2097a552bf0be60b7e502233fb",
+          "created_at": "2026-12-10T13:42:57Z",
+          "expires_at": "2026-12-24T13:42:55Z",
+          "workflow_run": {
+            "id": 48556050941,
+            "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39"
+          }
+        },
+        {
+          "id": 16411324109,
+          "name": "r05-seeker-stability-evidence",
+          "size_in_bytes": 2527971,
+          "expired": false,
+          "digest": "sha256:6028815e5b5a02fecfbc54da5a7e222061b059d3d7cd884c84f944017562f2d1",
+          "created_at": "2026-12-10T13:55:42Z",
+          "expires_at": "2026-12-24T13:55:40Z",
+          "workflow_run": {
+            "id": 48556050941,
+            "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39"
+          }
+        },
+        {
+          "id": 16411284892,
+          "name": "r10-working-hours-evidence",
+          "size_in_bytes": 297164,
+          "expired": false,
+          "digest": "sha256:d6657d7927c892aa3594daffa8daf5424fd84f19b5034dd9f9eb6adb01d9f2d1",
+          "created_at": "2026-12-10T13:59:49Z",
+          "expires_at": "2026-12-24T13:59:48Z",
+          "workflow_run": {
+            "id": 48556050941,
+            "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39"
+          }
+        },
+        {
+          "id": 16411093822,
+          "name": "support-service-desk-real-api-evidence",
+          "size_in_bytes": 5438807,
+          "expired": false,
+          "digest": "sha256:3005b00e7ed023eff77aca2f55df3809c3a60a7f82e2e25f63ab2f4257e9403e",
+          "created_at": "2026-12-10T13:35:03Z",
+          "expires_at": "2026-12-24T13:35:01Z",
+          "workflow_run": {
+            "id": 48556050941,
+            "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39"
+          }
+        },
+        {
+          "id": 16410913536,
+          "name": "r31-subscriptions-evidence",
+          "size_in_bytes": 1862923,
+          "expired": false,
+          "digest": "sha256:0a93708e5de4e58e7b73a564e682476a415ec274f960e3948e77e4233a6eaa0a",
+          "created_at": "2026-12-10T13:32:37Z",
+          "expires_at": "2026-12-24T13:32:36Z",
+          "workflow_run": {
+            "id": 48556050941,
+            "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39"
+          }
+        },
+        {
+          "id": 16410823764,
+          "name": "g1-storage-evidence",
+          "size_in_bytes": 3441,
+          "expired": false,
+          "digest": "sha256:343eeab022af51d1e90b42598ccecc0da3f3f958cba75aebd2fa442bcde2942e",
+          "created_at": "2026-12-10T13:32:58Z",
+          "expires_at": "2027-03-10T13:25:11Z",
+          "workflow_run": {
+            "id": 48556050941,
+            "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39"
+          }
+        },
+        {
+          "id": 16410748921,
+          "name": "sbom",
+          "size_in_bytes": 85343,
+          "expired": false,
+          "digest": "sha256:de4cc462a68cc43af980f8e988d231453fd4a65af943095895a7c5ba3d741590",
+          "created_at": "2026-12-10T13:32:37Z",
+          "expires_at": "2027-03-10T13:25:11Z",
+          "workflow_run": {
+            "id": 48556050941,
+            "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39"
+          }
+        },
+        {
+          "id": 16410679297,
+          "name": "r25-realtime-summary",
+          "size_in_bytes": 1635,
+          "expired": false,
+          "digest": "sha256:0b54ba9784b4bf63ef0e61e0337cac4a3fd8ab20a8adee169b18c815dfc9eb7c",
+          "created_at": "2026-12-10T13:33:02Z",
+          "expires_at": "2026-12-24T13:33:01Z",
+          "workflow_run": {
+            "id": 48556050941,
+            "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39"
+          }
+        },
+        {
+          "id": 16410644245,
+          "name": "hsm-api-sbom.cyclonedx.json",
+          "size_in_bytes": 85343,
+          "expired": false,
+          "digest": "sha256:de4cc462a68cc43af980f8e988d231453fd4a65af943095895a7c5ba3d741590",
+          "created_at": "2026-12-10T13:32:35Z",
+          "expires_at": "2027-03-10T13:25:11Z",
+          "workflow_run": {
+            "id": 48556050941,
+            "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39"
+          }
+        },
+        {
+          "id": 16410604519,
+          "name": "r30-manual-real-evidence",
+          "size_in_bytes": 4641178,
+          "expired": false,
+          "digest": "sha256:6c7c1da5808ef644102d896a0fb1aaef065aaa7725808491427aa327f69ccc75",
+          "created_at": "2026-12-10T13:33:12Z",
+          "expires_at": "2026-12-24T13:33:12Z",
+          "workflow_run": {
+            "id": 48556050941,
+            "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39"
+          }
+        },
+        {
+          "id": 16410554865,
+          "name": "retention-real-services-evidence",
+          "size_in_bytes": 1903,
+          "expired": false,
+          "digest": "sha256:5f6a7d2461be65042ea3aeb35f841390546bf7f0c84ebb85b31d8084c5131009",
+          "created_at": "2026-12-10T13:33:00Z",
+          "expires_at": "2026-12-24T13:32:58Z",
+          "workflow_run": {
+            "id": 48556050941,
+            "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39"
+          }
+        },
+        {
+          "id": 16410487696,
+          "name": "secret-scan-tree",
+          "size_in_bytes": 6730,
+          "expired": false,
+          "digest": "sha256:8c223db1ce64b4b84a5e684add6a040661e1791fd51f7fdbadaa2ef7b99f197f",
+          "created_at": "2026-12-10T13:30:47Z",
+          "expires_at": "2027-01-09T13:30:46Z",
+          "workflow_run": {
+            "id": 48556050941,
+            "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39"
+          }
+        },
+        {
+          "id": 16410368729,
+          "name": "r17c-dispute-real-evidence",
+          "size_in_bytes": 581005,
+          "expired": false,
+          "digest": "sha256:10a49fbe3ca6e7dbc6801c6e7f94ff092bab02e5cfd2b40cb0dfd3576935f032",
+          "created_at": "2026-12-10T13:33:56Z",
+          "expires_at": "2026-12-24T13:33:55Z",
+          "workflow_run": {
+            "id": 48556050941,
+            "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39"
+          }
+        },
+        {
+          "id": 16409993811,
+          "name": "dispute-workspace-real-evidence",
+          "size_in_bytes": 5776397,
+          "expired": false,
+          "digest": "sha256:05e7e1faa3672dd7118e63bf753b9a817e2c4d55f4431f9c15a2c0e6e2e6c4d0",
+          "created_at": "2026-12-10T13:33:31Z",
+          "expires_at": "2026-12-24T13:33:30Z",
+          "workflow_run": {
+            "id": 48556050941,
+            "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39"
+          }
+        },
+        {
+          "id": 16409613780,
+          "name": "gitleaks-results.sarif",
+          "size_in_bytes": 6820,
+          "expired": false,
+          "digest": "sha256:8442e117409bd0362545d2469b844c0142988b65141df92fd5d2c10aa17a41f2",
+          "created_at": "2026-12-10T13:30:43Z",
+          "expires_at": "2027-03-10T13:25:11Z",
+          "workflow_run": {
+            "id": 48556050941,
+            "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39"
+          }
+        },
+        {
+          "id": 16409598631,
+          "name": "dependency-audit",
+          "size_in_bytes": 587,
+          "expired": false,
+          "digest": "sha256:052d26ac64c5978ff5457baf860faeba75e100394665604c08c0ed4444d7ef8b",
+          "created_at": "2026-12-10T13:30:40Z",
+          "expires_at": "2027-01-09T13:30:39Z",
+          "workflow_run": {
+            "id": 48556050941,
+            "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39"
+          }
+        },
+        {
+          "id": 16409334995,
+          "name": "phase5-visual-evidence",
+          "size_in_bytes": 3744540,
+          "expired": false,
+          "digest": "sha256:f4141585de7b3aa9b77f1e7a0365d8dbbb44267f767730f631289978b478d1ae",
+          "created_at": "2026-12-10T13:33:08Z",
+          "expires_at": "2026-12-24T13:33:06Z",
+          "workflow_run": {
+            "id": 48556050941,
+            "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39"
+          }
+        }
+      ],
+      "pagination": {
+        "jobs": {
+          "total": 22,
+          "pages": 1
+        },
+        "artifacts": {
+          "total": 41,
+          "pages": 1
+        }
+      }
+    },
+    "48556051015": {
+      "attempt": 1,
+      "complete": true,
+      "after": {
+        "id": 48556051015,
+        "path": ".github/workflows/dev-workspace-recovery.yml",
+        "name": "Native development workspace recovery",
+        "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39",
+        "event": "pull_request",
+        "status": "completed",
+        "conclusion": "success",
+        "run_attempt": 1,
+        "run_started_at": "2026-12-10T13:25:11Z",
+        "created_at": "2026-12-10T13:25:11Z",
+        "updated_at": "2026-12-10T13:29:08Z",
+        "html_url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556051015",
+        "repository": {
+          "full_name": "baraabd/homeservicemarketplace"
+        },
+        "pull_requests": [
+          {
+            "number": 261
+          }
+        ]
+      },
+      "jobs": [
+        {
+          "id": 149185447953,
+          "name": "Recovery and native Sharp (ubuntu-latest)",
+          "run_id": 48556051015,
+          "run_attempt": 1,
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-10T13:25:14Z",
+          "completed_at": "2026-12-10T13:26:47Z",
+          "html_url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556051015/job/149185447953"
+        },
+        {
+          "id": 149185448584,
+          "name": "Recovery and native Sharp (windows-latest)",
+          "run_id": 48556051015,
+          "run_attempt": 1,
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-10T13:25:14Z",
+          "completed_at": "2026-12-10T13:29:07Z",
+          "html_url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556051015/job/149185448584"
+        }
+      ],
+      "artifacts": [],
+      "pagination": {
+        "jobs": {
+          "total": 2,
+          "pages": 1
+        },
+        "artifacts": {
+          "total": 0,
+          "pages": 1
+        }
+      }
+    },
+    "48556051033": {
+      "attempt": 1,
+      "complete": true,
+      "after": {
+        "id": 48556051033,
+        "path": ".github/workflows/startup-performance.yml",
+        "name": "Real application startup performance",
+        "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39",
+        "event": "pull_request",
+        "status": "completed",
+        "conclusion": "success",
+        "run_attempt": 1,
+        "run_started_at": "2026-12-10T13:25:11Z",
+        "created_at": "2026-12-10T13:25:11Z",
+        "updated_at": "2026-12-10T13:33:28Z",
+        "html_url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556051033",
+        "repository": {
+          "full_name": "baraabd/homeservicemarketplace"
+        },
+        "pull_requests": [
+          {
+            "number": 261
+          }
+        ]
+      },
+      "jobs": [
+        {
+          "id": 149185451039,
+          "name": "Real Seeker Provider Admin startup",
+          "run_id": 48556051033,
+          "run_attempt": 1,
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-10T13:25:13Z",
+          "completed_at": "2026-12-10T13:33:27Z",
+          "html_url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556051033/job/149185451039"
+        }
+      ],
+      "artifacts": [
+        {
+          "id": 16409674752,
+          "name": "real-startup-performance-1860f09c6695930bacc7dae8370cc6998b4e9a39",
+          "size_in_bytes": 22632,
+          "expired": false,
+          "digest": "sha256:c74e9249b9b9665160eb0437b214a0e51bcedf6675084f041d04e0bcae8d979c",
+          "created_at": "2026-12-10T13:33:23Z",
+          "expires_at": "2026-12-24T13:33:22Z",
+          "workflow_run": {
+            "id": 48556051033,
+            "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39"
+          }
+        }
+      ],
+      "pagination": {
+        "jobs": {
+          "total": 1,
+          "pages": 1
+        },
+        "artifacts": {
+          "total": 1,
+          "pages": 1
+        }
+      }
+    },
+    "48556051038": {
+      "attempt": 1,
+      "complete": true,
+      "after": {
+        "id": 48556051038,
+        "path": ".github/workflows/r27-performance.yml",
+        "name": "R27 measured performance",
+        "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39",
+        "event": "pull_request",
+        "status": "completed",
+        "conclusion": "success",
+        "run_attempt": 1,
+        "run_started_at": "2026-12-10T13:25:11Z",
+        "created_at": "2026-12-10T13:25:11Z",
+        "updated_at": "2026-12-10T13:32:14Z",
+        "html_url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556051038",
+        "repository": {
+          "full_name": "baraabd/homeservicemarketplace"
+        },
+        "pull_requests": [
+          {
+            "number": 261
+          }
+        ]
+      },
+      "jobs": [
+        {
+          "id": 149185450619,
+          "name": "R27 real services (candidate)",
+          "run_id": 48556051038,
+          "run_attempt": 1,
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-10T13:25:14Z",
+          "completed_at": "2026-12-10T13:31:56Z",
+          "html_url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556051038/job/149185450619"
+        },
+        {
+          "id": 149185451053,
+          "name": "R27 real services (baseline)",
+          "run_id": 48556051038,
+          "run_attempt": 1,
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-10T13:25:14Z",
+          "completed_at": "2026-12-10T13:31:21Z",
+          "html_url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556051038/job/149185451053"
+        },
+        {
+          "id": 149185451140,
+          "name": "R27 real services (repair-baseline)",
+          "run_id": 48556051038,
+          "run_attempt": 1,
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-10T13:25:29Z",
+          "completed_at": "2026-12-10T13:31:54Z",
+          "html_url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556051038/job/149185451140"
+        },
+        {
+          "id": 149189942482,
+          "name": "R27 comparable measurements and unchanged budgets",
+          "run_id": 48556051038,
+          "run_attempt": 1,
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-10T13:31:58Z",
+          "completed_at": "2026-12-10T13:32:14Z",
+          "html_url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556051038/job/149189942482"
+        }
+      ],
+      "artifacts": [
+        {
+          "id": 16411320048,
+          "name": "r27-baseline-1860f09c6695930bacc7dae8370cc6998b4e9a39",
+          "size_in_bytes": 2747591,
+          "expired": false,
+          "digest": "sha256:0e927783e0cfd81a67ccf108c1bdb947a54304d4dc074ce010487232b8bad3ad",
+          "created_at": "2026-12-10T13:31:18Z",
+          "expires_at": "2026-12-24T13:31:17Z",
+          "workflow_run": {
+            "id": 48556051038,
+            "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39"
+          }
+        },
+        {
+          "id": 16410893225,
+          "name": "r27-candidate-1860f09c6695930bacc7dae8370cc6998b4e9a39",
+          "size_in_bytes": 4015521,
+          "expired": false,
+          "digest": "sha256:b7ce2d4f3b6d4f774d59174ead0d56ba14053d64eedd27ebf91ac59c4d631085",
+          "created_at": "2026-12-10T13:31:50Z",
+          "expires_at": "2026-12-24T13:31:48Z",
+          "workflow_run": {
+            "id": 48556051038,
+            "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39"
+          }
+        },
+        {
+          "id": 16410639142,
+          "name": "r27-acceptance-1860f09c6695930bacc7dae8370cc6998b4e9a39",
+          "size_in_bytes": 22978,
+          "expired": false,
+          "digest": "sha256:bc30ace2e778119b64eed4cf355dddf0a51adbe3045e9af7f1f9a85d7a2640c9",
+          "created_at": "2026-12-10T13:32:11Z",
+          "expires_at": "2026-12-24T13:32:10Z",
+          "workflow_run": {
+            "id": 48556051038,
+            "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39"
+          }
+        },
+        {
+          "id": 16409109913,
+          "name": "r27-repair-baseline-1860f09c6695930bacc7dae8370cc6998b4e9a39",
+          "size_in_bytes": 3940760,
+          "expired": false,
+          "digest": "sha256:7d6bbedc6300febef0bb2e28ded6b05c61a4c5354c8b513c8627715afcc047d8",
+          "created_at": "2026-12-10T13:31:48Z",
+          "expires_at": "2026-12-24T13:31:46Z",
+          "workflow_run": {
+            "id": 48556051038,
+            "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39"
+          }
+        }
+      ],
+      "pagination": {
+        "jobs": {
+          "total": 4,
+          "pages": 1
+        },
+        "artifacts": {
+          "total": 4,
+          "pages": 1
+        }
+      }
+    }
+  },
+  "codeScanning": [
+    {
+      "id": 149187211009,
+      "name": "CodeQL",
+      "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-12-10T13:27:53Z",
+      "completed_at": "2026-12-10T13:27:57Z",
+      "details_url": "https://github.com/baraabd/homeservicemarketplace/runs/149187211009",
+      "app": {
+        "id": 57789,
+        "slug": "github-advanced-security"
+      },
+      "output": {
+        "annotations_count": 0
+      },
+      "pull_requests": [
+        {
+          "number": 261
+        }
+      ]
+    }
+  ],
+  "codeScanningAfter": [
+    {
+      "id": 149187211009,
+      "name": "CodeQL",
+      "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-12-10T13:27:53Z",
+      "completed_at": "2026-12-10T13:27:57Z",
+      "details_url": "https://github.com/baraabd/homeservicemarketplace/runs/149187211009",
+      "app": {
+        "id": 57789,
+        "slug": "github-advanced-security"
+      },
+      "output": {
+        "annotations_count": 0
+      },
+      "pull_requests": [
+        {
+          "number": 261
+        }
+      ]
+    }
+  ],
+  "pagination": {
+    "before": {
+      "runs": 12,
+      "codeScanning": 1
+    },
+    "after": {
+      "runs": 12,
+      "codeScanning": 1
+    }
+  },
+  "reviewThreads": {
+    "before": [],
+    "after": []
+  }
+}

@@ -1,0 +1,45 @@
+{
+  "schemaVersion": 1,
+  "observedOn": "2026-12-10",
+  "repository": "baraabd/homeservicemarketplace",
+  "branch": "develop",
+  "headSha": "9f9ed0acb5374312d31fd8d889475e198b605b53",
+  "branchApi": {
+    "protected": false,
+    "protection": {
+      "enabled": false,
+      "required_status_checks": {
+        "enforcement_level": "off",
+        "contexts": [],
+        "checks": []
+      }
+    },
+    "source": "https://api.github.com/repos/baraabd/homeservicemarketplace/branches/develop"
+  },
+  "classicProtectionRead": {
+    "httpStatus": 403,
+    "message": "Resource not accessible by integration",
+    "source": "https://api.github.com/repos/baraabd/homeservicemarketplace/branches/develop/protection"
+  },
+  "repositoryRulesets": {
+    "items": [],
+    "source": "https://api.github.com/repos/baraabd/homeservicemarketplace/rulesets"
+  },
+  "conclusions": {
+    "technicalChecksAreNotSettings": true,
+    "effectiveProtectionAccepted": false,
+    "administrationAccessEstablished": false,
+    "policyBypassPermitted": false
+  },
+  "requiredPolicySource": "docs/production-readiness/ksa-launch/K01/evidence/develop-protection.request.json",
+  "mandatoryReadback": "Use administration-capable access and verify effective protection before integration. The technical acceptance collector independently reports protection acceptance NOT_EVALUATED.",
+  "mutationsPerformed": false,
+  "browserFallback": {
+    "observedOn": "2026-12-10",
+    "target": "https://github.com/baraabd/homeservicemarketplace/settings/branches",
+    "result": "Logged-out settings page; followed visible Sign in link to GitHub login with return target preserved",
+    "authenticatedAdministrativeSession": false,
+    "settingsChanged": false,
+    "userActionRequired": "Authenticate in the secure sign-in flow before administrative settings can be read or changed."
+  }
+}

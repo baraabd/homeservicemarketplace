@@ -1,0 +1,72 @@
+{
+  "schemaVersion": "hsm.prd01.minio-recovery-review-inputs/draft",
+  "status": "BLOCKED_REVIEW_TEMPLATE_NOT_EXECUTABLE",
+  "operation": "preserve-existing-staging-volume-before-software-restoration",
+  "target": {
+    "projectId": "df652344-efe8-4915-9156-411711e5d817",
+    "environmentId": "621b44d1-dc9b-4946-8b5f-43096f41b74d",
+    "serviceId": "134cd0ae-9a69-476b-a41a-2c809929989c",
+    "volumeId": "63475326-bad5-4f9f-b413-bf5d38fb8555",
+    "mountPath": "/data",
+    "region": "asia-southeast1-eqsg3a"
+  },
+  "constraints": {
+    "newServices": false,
+    "newVolumes": false,
+    "newPaidPlan": false,
+    "newPublicEndpoints": false,
+    "sourceVolumeReplacement": false,
+    "sourceVolumeDestructiveWrites": false,
+    "sourceMinioProcessDuringExport": false,
+    "productionChanges": false,
+    "changePr261Candidate": false
+  },
+  "maintenance": {
+    "approvedPublicImageByDigest": null,
+    "artifactManifestRef": null,
+    "sourceOrVendorReleaseRef": null,
+    "securityReviewRef": null,
+    "entrypointReviewRef": null,
+    "distinctMaintenanceHealthSignal": null,
+    "actualProcessesEvidenceRef": null,
+    "noSourceDataWritesEvidenceRef": null,
+    "reviewedStagedDiffRef": null
+  },
+  "export": {
+    "authenticatedTransferRef": null,
+    "approvedExistingDestinationRef": null,
+    "encryptionKeyVersionRef": null,
+    "archiveSha256": null,
+    "acquisitionWindow": null,
+    "sourceBeforeAfterManifestRef": null,
+    "completeArchiveVerified": false
+  },
+  "restore": {
+    "approvedExistingHostRef": null,
+    "independentTargetIdentityRef": null,
+    "networkIsolationEvidenceRef": null,
+    "emptyTargetPathRef": null,
+    "decryptionAndExtractionEvidenceRef": null,
+    "fullVersionAndDeletionComparisonRef": null,
+    "privateMediaContractEvidenceRef": null,
+    "dbConsistencyBoundaryRef": null,
+    "protectedKeyRefs": []
+  },
+  "serverDecision": {
+    "approvedImageByDigest": null,
+    "advisoryResolutionRef": null,
+    "licenseAndTermsDecisionRef": null,
+    "copyRehearsalEvidenceRef": null,
+    "sourceVolumeMigrationAuthorized": false,
+    "productionResilienceAccepted": false
+  },
+  "gates": {
+    "backupVerified": false,
+    "restoreVerified": false,
+    "stagingAccepted": false,
+    "G3Accepted": false,
+    "R36Assigned": false,
+    "productionAccepted": false
+  },
+  "nextAction": "Assign bounded provenance/maintenance implementation files; provide an already available isolated host and protected export destination, then review the maintenance-only service diff before any runtime mutation."
+}

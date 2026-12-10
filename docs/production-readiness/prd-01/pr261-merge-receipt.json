@@ -1,0 +1,93 @@
+{
+  "schemaVersion": 1,
+  "repository": "baraabd/homeservicemarketplace",
+  "prNumber": 261,
+  "url": "https://github.com/baraabd/homeservicemarketplace/pull/261",
+  "operation": "Normal merge with expected-head guard; no bypass",
+  "requestedHeadSha": "1860f09c6695930bacc7dae8370cc6998b4e9a39",
+  "preMergeBaseSha": "9f9ed0acb5374312d31fd8d889475e198b605b53",
+  "merged": true,
+  "mergedAt": "2026-12-10T17:28:38Z",
+  "mergeCommit": "1a06dd7d3a8c3870ed6bcfddad72160bc31e19e8",
+  "tree": "15a2730ece1ec6d60673e141970dd500c93a976f",
+  "parents": [
+    "9f9ed0acb5374312d31fd8d889475e198b605b53",
+    "1860f09c6695930bacc7dae8370cc6998b4e9a39"
+  ],
+  "acceptedHeadTreeMatchesMergeTree": true,
+  "postMergeBranch": {
+    "name": "develop",
+    "head": "1a06dd7d3a8c3870ed6bcfddad72160bc31e19e8",
+    "protected": true,
+    "requiredChecks": [
+      {
+        "context": "Analyze JavaScript/TypeScript",
+        "app_id": 15368
+      },
+      {
+        "context": "CI gate",
+        "app_id": 15368
+      },
+      {
+        "context": "Dev browser startup (ubuntu-latest)",
+        "app_id": 15368
+      },
+      {
+        "context": "Dev browser startup (windows-latest)",
+        "app_id": 15368
+      },
+      {
+        "context": "Production governance",
+        "app_id": 15368
+      },
+      {
+        "context": "R04 real browser, SMTP and Postgres",
+        "app_id": 15368
+      },
+      {
+        "context": "R26 cookies, authorization and enforced CSP",
+        "app_id": 15368
+      },
+      {
+        "context": "Real Seeker Provider Admin startup",
+        "app_id": 15368
+      },
+      {
+        "context": "Staging boundary gate",
+        "app_id": 15368
+      },
+      {
+        "context": "Staging image boundaries",
+        "app_id": 15368
+      },
+      {
+        "context": "Staging release controls (ubuntu-latest)",
+        "app_id": 15368
+      },
+      {
+        "context": "Staging release controls (windows-latest)",
+        "app_id": 15368
+      },
+      {
+        "context": "CodeQL",
+        "app_id": 57789
+      }
+    ]
+  },
+  "preMergeEvidence": {
+    "capturedAt": "2026-12-10T17:26:46.789Z",
+    "rootValidatedAt": "2026-12-10T17:27:23Z",
+    "snapshot": "protected-refresh-20261210T172646Z-snapshot.json",
+    "snapshotSha256": "b349bfb7eacf41019813cc69b36b06f0bdce71a140aa0d62b694eadd2eb78054",
+    "rootVerdict": "root-premerge-validation.json",
+    "technicalAcceptance": "PASS",
+    "workflowFamilies": 11,
+    "successfulSelectedJobs": 40,
+    "requiredChecks": 13,
+    "officialCodeQLAnnotations": 0
+  },
+  "protectionEvidence": "protection-applied-2026-12-10.json",
+  "productionRelease": "NOT_PERFORMED",
+  "hostedAcceptance": "NO_GO",
+  "postMergePushAcceptance": "Separate workflow executions; not replaced by PR evidence"
+}

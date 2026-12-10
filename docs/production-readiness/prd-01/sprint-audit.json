@@ -1,0 +1,1718 @@
+{
+  "schemaVersion": 1,
+  "program": "PRD-01 source and sprint evidence reconciliation",
+  "observedOn": "2026-12-10",
+  "timezone": "Europe/Stockholm",
+  "repository": "baraabd/homeservicemarketplace",
+  "inspectedSourceSha": "101fa590a13bf58afbdba077db61bbf740ca68f8",
+  "inspectedDevelopSha": "9f9ed0acb5374312d31fd8d889475e198b605b53",
+  "scope": "Source/evidence audit before current PR #261 remediation; successor head acceptance belongs to the final PR/CI record.",
+  "performed": {
+    "sourceInspection": true,
+    "canonicalManifestsRead": true,
+    "historicalSourceAncestryChecked": true,
+    "allApplicationTestsRerunByThisAudit": false,
+    "hostedFunctionalJourneysRunByThisAudit": false,
+    "productionCertified": false
+  },
+  "interpretation": [
+    "No historical report, source file, queued job or skipped test is a current-head pass.",
+    "Historical statuses and original IDs are preserved; this overlay does not rewrite gate manifests or grant authority.",
+    "Missing implementation is separate from implemented code lacking external acceptance.",
+    "Current source includes owner-approved Terms/Privacy; old legal draft blockers are superseded.",
+    "S01–S10, R01–R38, G1–G4, K01–K10 and earlier product sprint numbers are different namespaces."
+  ],
+  "captureFindings": [
+    {
+      "id": "PRD01-CI",
+      "fact": "Current inspected PR head 101fa590 has merge/compiler regressions and stale PR body Final SHA; source repair is in progress under parent task.",
+      "effect": "Current candidate acceptance not yet established."
+    },
+    {
+      "id": "PRD01-HOSTED",
+      "fact": "Read-only platform audit on 2026-12-10 found both Railway HSM environments OFFLINE with zero active deployments; web remains served from old main.",
+      "effect": "No full hosted functional acceptance is possible until services are restored.",
+      "evidence": "Separate HOSTED_READINESS_2026-12-10.md platform report; resource identities summarized in the Markdown audit."
+    },
+    {
+      "id": "PRD01-STAGING-MIGRATION-HISTORY",
+      "fact": "Staging api-migrate deployment 28bc715d-8a71-4eec-a272-13fa05c3a529 from develop 9f9ed0acb5374312d31fd8d889475e198b605b53 created 2026-12-09 05:57 UTC logged 86 migrations found, 9 applied, all migrations successfully applied and database grant success at about 05:59 UTC.",
+      "effect": "Historical positive migration evidence for OTP/work-area/profile corrections/support desk/adaptive intake; not a current database readback. The two later PR #261 migrations are outside this run.",
+      "evidence": "Coordinated hosted audit and STAGING_ACCEPTANCE_PLAN.md evidence; no database read or write performed by this source audit."
+    },
+    {
+      "id": "PRD01-G3",
+      "fact": "G3 manifest remains BLOCKED with all seven mandatory combined financial evidence categories NOT_RUN.",
+      "effect": "No G3 financial acceptance or complete Wave 4 acceptance."
+    },
+    {
+      "id": "PRD01-WAVE4",
+      "fact": "All 58 exact runtime paths assigned across R34–R38 are absent in the inspected source.",
+      "effect": "These sprints are preparation-only, not completed implementation."
+    },
+    {
+      "id": "PRD01-LEGAL",
+      "fact": "Current legal registry has both APPROVED 2026-11-29 v1 documents and HSM-LEGAL-OWNER-2026-11-29-01.",
+      "effect": "The old K02 Terms/Privacy approval blocker is superseded; no renewal of that consent requested."
+    }
+  ],
+  "items": [
+    {
+      "program": "R",
+      "id": "R01",
+      "title": "Baseline and merge governance",
+      "implementation": "IMPLEMENTED_CONTROLS",
+      "delivered": "Fail-closed current-head collector, source provenance and PR-body governance.",
+      "remaining": "Verify effective current protection; repair #261 final-head evidence. Repository files do not enforce GitHub settings.",
+      "sourceReferences": [
+        "docs/production-readiness/r01/ACCEPTANCE.md",
+        ".github/scripts/pr-acceptance.mjs"
+      ],
+      "testReferences": [".github/scripts/pr-acceptance.test.mjs"],
+      "historicalAcceptance": "NOT_RELEASE_ACCEPTED",
+      "currentCandidateAcceptance": "NOT_ASSERTED_BY_THIS_SOURCE_AUDIT",
+      "hostedAcceptance": "NOT_ACCEPTED",
+      "supersedes": []
+    },
+    {
+      "program": "R",
+      "id": "R02",
+      "title": "Exact runtime and clean startup",
+      "implementation": "IMPLEMENTED",
+      "delivered": "Exact Node 24.21.0 / pnpm 10.32.1 pins and non-destructive bootstrap/recovery.",
+      "remaining": "Require current-head native Linux/Windows startup, builds, Docker and migration evidence.",
+      "sourceReferences": [
+        "docs/production-readiness/r02/ACCEPTANCE.md",
+        "scripts/runtime/toolchain.cjs"
+      ],
+      "testReferences": ["apps/web/startup-tests/startup.spec.ts"],
+      "historicalAcceptance": "NOT_RELEASE_ACCEPTED",
+      "currentCandidateAcceptance": "NOT_ASSERTED_BY_THIS_SOURCE_AUDIT",
+      "hostedAcceptance": "NOT_ACCEPTED",
+      "supersedes": []
+    },
+    {
+      "program": "R",
+      "id": "R03",
+      "title": "Staging release boundary",
+      "implementation": "IMPLEMENTED_CONTROLS",
+      "delivered": "Strict runtime/preflight, staged deployment ordering, immutable-source checks and image boundaries.",
+      "remaining": "Restore the designated hosted stack, bind actual release identities, and execute TLS/CORS/cookie/storage/worker/browser acceptance.",
+      "sourceReferences": [
+        "docs/production-readiness/r03/ACCEPTANCE.md",
+        "infra/production/staging.cjs"
+      ],
+      "testReferences": [".github/workflows/staging-boundary.yml"],
+      "historicalAcceptance": "NOT_RELEASE_ACCEPTED",
+      "currentCandidateAcceptance": "NOT_ASSERTED_BY_THIS_SOURCE_AUDIT",
+      "hostedAcceptance": "NOT_ACCEPTED",
+      "supersedes": []
+    },
+    {
+      "program": "R",
+      "id": "R04",
+      "title": "Authentication and session lifecycle",
+      "implementation": "IMPLEMENTED",
+      "delivered": "Server authentication and client session/return-target/privacy recovery; later phone/WhatsApp extensions are included.",
+      "remaining": "Prove current-head auth gates and actual WhatsApp delivery/role routing on the restored target.",
+      "sourceReferences": [
+        "docs/production-readiness/r04/IMPLEMENTATION.md",
+        "apps/web/src/lib/auth-provider.tsx"
+      ],
+      "testReferences": ["apps/api/test/integration/r04-auth-lifecycle.integration.spec.ts"],
+      "historicalAcceptance": "NOT_RELEASE_ACCEPTED",
+      "currentCandidateAcceptance": "NOT_ASSERTED_BY_THIS_SOURCE_AUDIT",
+      "hostedAcceptance": "NOT_ACCEPTED",
+      "supersedes": []
+    },
+    {
+      "program": "R",
+      "id": "R05",
+      "title": "Seeker profile, addresses and catalog",
+      "implementation": "IMPLEMENTED",
+      "delivered": "Durable profile/address ownership, default-address concurrency and immutable historical address snapshots.",
+      "remaining": "Revalidate current catalog and data persistence/relogin on the release; old R01 BLOCKED status is historical.",
+      "sourceReferences": [
+        "docs/production-readiness/r05/IMPLEMENTATION.md",
+        "apps/api/src/modules/addresses/addresses.service.ts"
+      ],
+      "testReferences": ["apps/api/test/integration/r05-seeker-durability.integration.spec.ts"],
+      "historicalAcceptance": "HISTORICAL_FUNCTIONAL_COMPLETE",
+      "currentCandidateAcceptance": "NOT_ASSERTED_BY_THIS_SOURCE_AUDIT",
+      "hostedAcceptance": "NOT_ACCEPTED",
+      "supersedes": []
+    },
+    {
+      "program": "R",
+      "id": "R06",
+      "title": "Request media authority",
+      "implementation": "IMPLEMENTED",
+      "delivered": "Owner/purpose reservations, finalization and atomic claim with request publication.",
+      "remaining": "Close PR #261 storage regression and prove real production S3/private reads, scanner and retention boundaries.",
+      "sourceReferences": [
+        "docs/production-readiness/r06/IMPLEMENTATION.md",
+        "apps/api/src/modules/media/request-media.service.ts"
+      ],
+      "testReferences": ["apps/api/test/integration/r06-request-media.integration.spec.ts"],
+      "historicalAcceptance": "NOT_RELEASE_ACCEPTED",
+      "currentCandidateAcceptance": "NOT_ASSERTED_BY_THIS_SOURCE_AUDIT",
+      "hostedAcceptance": "NOT_ACCEPTED",
+      "supersedes": []
+    },
+    {
+      "program": "R",
+      "id": "R07",
+      "title": "Request-to-provider lifecycle",
+      "implementation": "IMPLEMENTED",
+      "delivered": "Idempotent creation, schedule checks, category/area authorization and lifecycle locking.",
+      "remaining": "Run current joined seeker/provider/browser and database race gates; then hosted publish-to-completion journey.",
+      "sourceReferences": [
+        "docs/production-readiness/r07/IMPLEMENTATION.md",
+        "apps/api/src/modules/requests/requests.service.ts"
+      ],
+      "testReferences": ["apps/api/test/integration/r07-marketplace-races.integration.spec.ts"],
+      "historicalAcceptance": "NOT_RELEASE_ACCEPTED",
+      "currentCandidateAcceptance": "NOT_ASSERTED_BY_THIS_SOURCE_AUDIT",
+      "hostedAcceptance": "NOT_ACCEPTED",
+      "supersedes": []
+    },
+    {
+      "program": "R",
+      "id": "R08",
+      "title": "Provider V2 field authority",
+      "implementation": "IMPLEMENTED",
+      "delivered": "Persisted, revision-checked six-task onboarding with recovery and all-field authority tests.",
+      "remaining": "Validate deployed build flag and complete current onboarding/approval/relogin journey on target.",
+      "sourceReferences": [
+        "docs/production-readiness/r08/IMPLEMENTATION.md",
+        "apps/api/src/modules/provider/onboarding/provider-onboarding-wizard.service.ts"
+      ],
+      "testReferences": ["apps/web/e2e/r08-provider-v2-all-field-authority.real-api.spec.ts"],
+      "historicalAcceptance": "NOT_RELEASE_ACCEPTED",
+      "currentCandidateAcceptance": "NOT_ASSERTED_BY_THIS_SOURCE_AUDIT",
+      "hostedAcceptance": "NOT_ACCEPTED",
+      "supersedes": []
+    },
+    {
+      "program": "R",
+      "id": "R09",
+      "title": "Geographic authority and matching",
+      "implementation": "IMPLEMENTED",
+      "delivered": "Coordinate/radius/market validation and consistent feed/detail/bid predicates; later reviewed work-area changes are present.",
+      "remaining": "Prove live configured country/city catalogs, map provider availability, and matching after admin-approved relocation.",
+      "sourceReferences": [
+        "docs/production-readiness/r09/IMPLEMENTATION.md",
+        "apps/api/src/shared/geo/service-area.ts"
+      ],
+      "testReferences": ["apps/api/test/integration/r09-geo-authority.integration.spec.ts"],
+      "historicalAcceptance": "NOT_RELEASE_ACCEPTED",
+      "currentCandidateAcceptance": "NOT_ASSERTED_BY_THIS_SOURCE_AUDIT",
+      "hostedAcceptance": "NOT_ACCEPTED",
+      "supersedes": []
+    },
+    {
+      "program": "R",
+      "id": "R10",
+      "title": "Working hours durability",
+      "implementation": "IMPLEMENTED",
+      "delivered": "Versioned weekly replacement, overlap checks, timezones and concurrent-writer guards.",
+      "remaining": "Re-run current persisted hours/browser gates; retain documented distinction between opening hours and appointment DST semantics.",
+      "sourceReferences": [
+        "docs/production-readiness/r10/IMPLEMENTATION.md",
+        "apps/api/src/modules/provider/onboarding/availability-intervals.ts"
+      ],
+      "testReferences": [
+        "apps/api/test/integration/r10-working-hours-durability.integration.spec.ts"
+      ],
+      "historicalAcceptance": "NOT_RELEASE_ACCEPTED",
+      "currentCandidateAcceptance": "NOT_ASSERTED_BY_THIS_SOURCE_AUDIT",
+      "hostedAcceptance": "NOT_ACCEPTED",
+      "supersedes": []
+    },
+    {
+      "program": "R",
+      "id": "R11",
+      "title": "Reviews and reputation",
+      "implementation": "IMPLEMENTED",
+      "delivered": "Persisted eligible-booking reviews, moderation and derived reputation.",
+      "remaining": "Verify current review/reputation gates and release moderation policy; do not report old pending-merge prose as an open PR.",
+      "sourceReferences": [
+        "docs/production-readiness/r11/IMPLEMENTATION.md",
+        "apps/api/src/modules/reviews/booking-reviews.service.ts"
+      ],
+      "testReferences": ["apps/api/test/integration/r11-reviews-reputation.integration.spec.ts"],
+      "historicalAcceptance": "NOT_RELEASE_ACCEPTED",
+      "currentCandidateAcceptance": "NOT_ASSERTED_BY_THIS_SOURCE_AUDIT",
+      "hostedAcceptance": "NOT_ACCEPTED",
+      "supersedes": []
+    },
+    {
+      "program": "R",
+      "id": "R12",
+      "title": "Booking communication and job actions",
+      "implementation": "IMPLEMENTED_SCOPED",
+      "delivered": "Participant-authorized durable messages, deduplicated sends and truthful booking actions.",
+      "remaining": "Prove actual transport/reconnect privacy on target; approved calling product scope remains separate from messaging implementation.",
+      "sourceReferences": [
+        "docs/production-readiness/r12/IMPLEMENTATION.md",
+        "apps/api/src/modules/conversations/conversations.service.ts"
+      ],
+      "testReferences": ["apps/api/test/integration/r12-booking-communication.integration.spec.ts"],
+      "historicalAcceptance": "NOT_RELEASE_ACCEPTED",
+      "currentCandidateAcceptance": "NOT_ASSERTED_BY_THIS_SOURCE_AUDIT",
+      "hostedAcceptance": "NOT_ACCEPTED",
+      "supersedes": []
+    },
+    {
+      "program": "R",
+      "id": "R13",
+      "title": "Durable help and support",
+      "implementation": "IMPLEMENTED",
+      "delivered": "Persistent tickets/messages; December service-desk follow-up adds queue, assignment, closure feedback and realtime recovery.",
+      "remaining": "Run support-service-desk exact-count gate and hosted staff/requester lifecycle using configured realtime flags.",
+      "sourceReferences": [
+        "docs/production-readiness/r13/IMPLEMENTATION.md",
+        "apps/api/src/modules/support/support.service.ts"
+      ],
+      "testReferences": ["apps/api/test/integration/support-service-desk.integration.spec.ts"],
+      "historicalAcceptance": "NOT_RELEASE_ACCEPTED",
+      "currentCandidateAcceptance": "NOT_ASSERTED_BY_THIS_SOURCE_AUDIT",
+      "hostedAcceptance": "NOT_ACCEPTED",
+      "supersedes": []
+    },
+    {
+      "program": "R",
+      "id": "R14",
+      "title": "Truthful marketplace budget surface",
+      "implementation": "IMPLEMENTED_SCOPED",
+      "delivered": "Option B removes invented/null budget UI instead of manufacturing a budget authority.",
+      "remaining": "Retain tested omission; any future customer budget is a separate product feature. Validate current amount/currency behavior after later market changes.",
+      "sourceReferences": [
+        "docs/production-readiness/r14/IMPLEMENTATION.md",
+        "apps/api/src/modules/provider/available-requests/available-requests.service.ts"
+      ],
+      "testReferences": ["apps/web/e2e/r14-budget-authority.real-api.spec.ts"],
+      "historicalAcceptance": "NOT_RELEASE_ACCEPTED",
+      "currentCandidateAcceptance": "NOT_ASSERTED_BY_THIS_SOURCE_AUDIT",
+      "hostedAcceptance": "NOT_ACCEPTED",
+      "supersedes": []
+    },
+    {
+      "program": "R",
+      "id": "R15",
+      "title": "Append-only ledger foundation",
+      "implementation": "IMPLEMENTED",
+      "delivered": "Ledger models/constraints and transactional posting/reversal with permissions and audit.",
+      "remaining": "Verify current real-PostgreSQL money suites and integrated G3; ledger existence does not prove captured/settled/payout funds.",
+      "sourceReferences": [
+        "docs/production-readiness/r15/IMPLEMENTATION.md",
+        "apps/api/src/modules/money/ledger/ledger.service.ts"
+      ],
+      "testReferences": ["apps/api/test/integration/r15-ledger.integration.spec.ts"],
+      "historicalAcceptance": "NOT_RELEASE_ACCEPTED",
+      "currentCandidateAcceptance": "NOT_ASSERTED_BY_THIS_SOURCE_AUDIT",
+      "hostedAcceptance": "NOT_ACCEPTED",
+      "supersedes": []
+    },
+    {
+      "program": "R",
+      "id": "R16",
+      "title": "Payouts and withdrawals",
+      "implementation": "NOT_IMPLEMENTED",
+      "delivered": "Analysis, payout policy/funding decision sheet and regression guard only.",
+      "remaining": "Resolve real payable source, fees/settlement/payout policy and adapter scope before implementation; preserve disabled withdrawal behavior.",
+      "sourceReferences": [
+        "docs/production-readiness/r16/IMPLEMENTATION.md",
+        "docs/production-readiness/r16/PAYOUT_POLICY.md"
+      ],
+      "testReferences": [],
+      "historicalAcceptance": "NOT_RELEASE_ACCEPTED",
+      "currentCandidateAcceptance": "NOT_ASSERTED_BY_THIS_SOURCE_AUDIT",
+      "hostedAcceptance": "NOT_ACCEPTED",
+      "supersedes": []
+    },
+    {
+      "program": "R",
+      "id": "R17",
+      "title": "Cross-role communication, disputes and operations",
+      "implementation": "IMPLEMENTED_SCOPED",
+      "delivered": "R17-A/B messaging and notifications; C disputes; D admin; E provider surfaces. Historical integrated acceptance is recorded.",
+      "remaining": "Re-run all joined subgates on the current release and reconcile outstanding product policies; no real GPS or funding authority follows.",
+      "sourceReferences": [
+        "docs/production-readiness/r17/ACCEPTANCE.md",
+        "docs/production-readiness/r17/EXECUTION_PLAN.md"
+      ],
+      "testReferences": ["apps/api/test/integration/r17-e-closure.integration.spec.ts"],
+      "historicalAcceptance": "HISTORICAL_INTEGRATED_ACCEPTED",
+      "currentCandidateAcceptance": "NOT_ASSERTED_BY_THIS_SOURCE_AUDIT",
+      "hostedAcceptance": "NOT_ACCEPTED",
+      "supersedes": []
+    },
+    {
+      "program": "R",
+      "id": "R18",
+      "title": "Functional completion and release verdict",
+      "implementation": "IMPLEMENTED_ACCEPTANCE_CONTROLS",
+      "delivered": "Cross-role harness, product-truth inventory and explicit release go/no-go gates.",
+      "remaining": "Close hosted, protection, operational and product-scope evidence; historical R18 merge retained a NO-GO decision.",
+      "sourceReferences": [
+        "docs/production-readiness/r18/GO_NO_GO.md",
+        "docs/production-readiness/r18/FUNCTIONAL_ACCEPTANCE.md"
+      ],
+      "testReferences": ["apps/web/e2e/r18-functional-completion.real-api.spec.ts"],
+      "historicalAcceptance": "NOT_RELEASE_ACCEPTED",
+      "currentCandidateAcceptance": "NOT_ASSERTED_BY_THIS_SOURCE_AUDIT",
+      "hostedAcceptance": "NOT_ACCEPTED",
+      "supersedes": []
+    },
+    {
+      "program": "R",
+      "id": "R19",
+      "title": "Extend and certify the existing money authority; freeze shared financial contracts",
+      "implementation": "IMPLEMENTED",
+      "delivered": "Durable money contracts, canonical idempotency, confirmation and subscription primitives.",
+      "remaining": "Revalidate current contracts and joined rails; commercial policy/live operation remain outside historical G1.",
+      "sourceReferences": [
+        "docs/production-readiness/r19/ACCEPTANCE.md",
+        "docs/production-readiness/r19/IMPLEMENTATION.md"
+      ],
+      "testReferences": ["apps/api/test/integration/r19-subscription-money.integration.spec.ts"],
+      "historicalAcceptance": "G1_HISTORICAL_SANDBOX_ACCEPTED",
+      "currentCandidateAcceptance": "NOT_ASSERTED_BY_THIS_SOURCE_AUDIT",
+      "hostedAcceptance": "NOT_ACCEPTED",
+      "supersedes": [],
+      "canonicalPlanningStatus": "SANDBOX_ACCEPTED",
+      "dependencies": [],
+      "legacyAliases": ["P36", "P42-foundation  "]
+    },
+    {
+      "program": "R",
+      "id": "R20",
+      "title": "Production storage, private media authorization and persistence",
+      "implementation": "IMPLEMENTED",
+      "delivered": "Production-capable S3/private-media adapters, ownership, retention and storage diagnostics.",
+      "remaining": "Repair #261 merged diagnostic/tests; execute hosted object allow/deny/persistence and recovery, not just MinIO.",
+      "sourceReferences": [
+        "docs/production-readiness/r20/ACCEPTANCE.md",
+        "docs/production-readiness/r20/IMPLEMENTATION.md"
+      ],
+      "testReferences": [
+        "apps/api/test/integration/r20-storage/r20-s3-storage.integration.spec.ts"
+      ],
+      "historicalAcceptance": "G1_HISTORICAL_SANDBOX_ACCEPTED",
+      "currentCandidateAcceptance": "NOT_ASSERTED_BY_THIS_SOURCE_AUDIT",
+      "hostedAcceptance": "NOT_ACCEPTED",
+      "supersedes": [],
+      "canonicalPlanningStatus": "SANDBOX_ACCEPTED",
+      "dependencies": [],
+      "legacyAliases": ["P45  "]
+    },
+    {
+      "program": "R",
+      "id": "R21",
+      "title": "Production email delivery and durable feedback",
+      "implementation": "IMPLEMENTED",
+      "delivered": "Durable mail/outbox with retry, delivery feedback and suppressions.",
+      "remaining": "Verify chosen real sender, inbox delivery, authenticated feedback and suppression on the deployed target.",
+      "sourceReferences": [
+        "docs/production-readiness/r21/ACCEPTANCE.md",
+        "docs/production-readiness/r21/IMPLEMENTATION.md"
+      ],
+      "testReferences": ["apps/api/test/integration/r21-durable-mail.integration.spec.ts"],
+      "historicalAcceptance": "G1_HISTORICAL_SANDBOX_ACCEPTED",
+      "currentCandidateAcceptance": "NOT_ASSERTED_BY_THIS_SOURCE_AUDIT",
+      "hostedAcceptance": "NOT_ACCEPTED",
+      "supersedes": [],
+      "canonicalPlanningStatus": "SANDBOX_ACCEPTED",
+      "dependencies": [],
+      "legacyAliases": ["P46  "]
+    },
+    {
+      "program": "R",
+      "id": "R22",
+      "title": "Outbox and worker execution reliability",
+      "implementation": "IMPLEMENTED",
+      "delivered": "Independent outbox workers, replay/idempotency and bounded post-commit publication.",
+      "remaining": "Prove restored workers stay running and recover after real process failure with no duplicate effects.",
+      "sourceReferences": [
+        "docs/production-readiness/r22/ACCEPTANCE.md",
+        "docs/production-readiness/r22/IMPLEMENTATION.md"
+      ],
+      "testReferences": ["apps/api/test/integration/r22-outbox-process.integration.spec.ts"],
+      "historicalAcceptance": "G1_HISTORICAL_SANDBOX_ACCEPTED",
+      "currentCandidateAcceptance": "NOT_ASSERTED_BY_THIS_SOURCE_AUDIT",
+      "hostedAcceptance": "NOT_ACCEPTED",
+      "supersedes": [],
+      "canonicalPlanningStatus": "SANDBOX_ACCEPTED",
+      "dependencies": [],
+      "legacyAliases": ["P47  "]
+    },
+    {
+      "program": "R",
+      "id": "R23",
+      "title": "Observability, privacy-safe diagnostics and incident detection",
+      "implementation": "IMPLEMENTED",
+      "delivered": "Privacy-safe logs, tracing, bounded metrics and synthetic alert firing/recovery harness.",
+      "remaining": "Connect and prove actual monitoring/receiver paths; Railway monitor lists were empty, external systems remain unverified.",
+      "sourceReferences": [
+        "docs/production-readiness/r23/ACCEPTANCE.md",
+        "docs/production-readiness/r23/IMPLEMENTATION.md"
+      ],
+      "testReferences": [".github/workflows/observability.yml"],
+      "historicalAcceptance": "G1_HISTORICAL_SANDBOX_ACCEPTED",
+      "currentCandidateAcceptance": "NOT_ASSERTED_BY_THIS_SOURCE_AUDIT",
+      "hostedAcceptance": "NOT_ACCEPTED",
+      "supersedes": [],
+      "canonicalPlanningStatus": "SANDBOX_ACCEPTED",
+      "dependencies": [],
+      "legacyAliases": ["P48  "]
+    },
+    {
+      "program": "R",
+      "id": "R24",
+      "title": "Money application API and module wiring; freeze adapter integration boundaries",
+      "implementation": "IMPLEMENTED",
+      "delivered": "Money API/module, durable adapter boundary and transaction-coupled confirmation/activation.",
+      "remaining": "Complete G3 real-rail integration and policy evidence on the chosen release source.",
+      "sourceReferences": [
+        "docs/production-readiness/r24/ACCEPTANCE.md",
+        "docs/production-readiness/r24/IMPLEMENTATION.md"
+      ],
+      "testReferences": ["apps/api/test/integration/r24-money-api.integration.spec.ts"],
+      "historicalAcceptance": "G2_HISTORICAL_INTEGRATION_ACCEPTED",
+      "currentCandidateAcceptance": "NOT_ASSERTED_BY_THIS_SOURCE_AUDIT",
+      "hostedAcceptance": "NOT_ACCEPTED",
+      "supersedes": [],
+      "canonicalPlanningStatus": "READY_TO_START",
+      "dependencies": ["R19", "R22", "R23"],
+      "legacyAliases": ["P37", "P42-foundation  "]
+    },
+    {
+      "program": "R",
+      "id": "R25",
+      "title": "Realtime multi-instance activation and reconnect recovery",
+      "implementation": "IMPLEMENTED",
+      "delivered": "Multi-instance realtime authorization, replay/reconnect and denied-room recovery.",
+      "remaining": "Prove actual proxy/TLS/Redis configuration and deployed web/server flags plus two-instance behavior.",
+      "sourceReferences": [
+        "docs/production-readiness/r25/ACCEPTANCE.md",
+        "docs/production-readiness/r25/IMPLEMENTATION.md"
+      ],
+      "testReferences": ["apps/api/test/integration/r25-realtime-recovery.integration.spec.ts"],
+      "historicalAcceptance": "G2_HISTORICAL_INTEGRATION_ACCEPTED",
+      "currentCandidateAcceptance": "NOT_ASSERTED_BY_THIS_SOURCE_AUDIT",
+      "hostedAcceptance": "NOT_ACCEPTED",
+      "supersedes": [],
+      "canonicalPlanningStatus": "READY_TO_START",
+      "dependencies": ["R22", "R23"],
+      "legacyAliases": ["P44  "]
+    },
+    {
+      "program": "R",
+      "id": "R26",
+      "title": "Application security and effective authorization hardening",
+      "implementation": "IMPLEMENTED",
+      "delivered": "HTTP cookie/CORS/CSP and fresh effective authorization boundaries.",
+      "remaining": "Check final source security, repository alert dispositions and actual hosted HTTPS/private-data boundaries.",
+      "sourceReferences": [
+        "docs/production-readiness/r26/ACCEPTANCE.md",
+        "docs/production-readiness/r26/IMPLEMENTATION.md"
+      ],
+      "testReferences": [".github/workflows/r26-security.yml"],
+      "historicalAcceptance": "G2_HISTORICAL_INTEGRATION_ACCEPTED",
+      "currentCandidateAcceptance": "NOT_ASSERTED_BY_THIS_SOURCE_AUDIT",
+      "hostedAcceptance": "NOT_ACCEPTED",
+      "supersedes": [],
+      "canonicalPlanningStatus": "READY_TO_START",
+      "dependencies": ["R20", "R21", "R23"],
+      "legacyAliases": ["P49-security  "]
+    },
+    {
+      "program": "R",
+      "id": "R27",
+      "title": "Measured startup, bundle and database performance",
+      "implementation": "IMPLEMENTED",
+      "delivered": "Measured bundles/startup/query projections with immutable comparable controls and enforced budgets.",
+      "remaining": "Repair current compile failures, run unchanged budgets, then measure realistic hosted capacity under an agreed workload.",
+      "sourceReferences": [
+        "docs/production-readiness/r27/ACCEPTANCE.md",
+        "docs/production-readiness/r27/IMPLEMENTATION.md"
+      ],
+      "testReferences": [".github/workflows/r27-performance.yml"],
+      "historicalAcceptance": "G2_HISTORICAL_INTEGRATION_ACCEPTED",
+      "currentCandidateAcceptance": "NOT_ASSERTED_BY_THIS_SOURCE_AUDIT",
+      "hostedAcceptance": "NOT_ACCEPTED",
+      "supersedes": [],
+      "canonicalPlanningStatus": "READY_TO_START",
+      "dependencies": ["R20", "R23"],
+      "legacyAliases": ["P49-performance  "]
+    },
+    {
+      "program": "R",
+      "id": "R28",
+      "title": "Authorized hosted topology, infrastructure and release inputs",
+      "implementation": "IMPLEMENTED_CONFIGURATION_ONLY",
+      "delivered": "Checked platform/edge/topology inputs and database ownership validation; G2 accepted configuration-only scope.",
+      "remaining": "Use existing Vercel/Railway resources, restore service availability and verify least privilege, backups, logs, storage and release identity.",
+      "sourceReferences": [
+        "docs/production-readiness/r28/ACCEPTANCE.md",
+        "docs/production-readiness/r28/IMPLEMENTATION.md",
+        "infra/production/platform/README.md"
+      ],
+      "testReferences": [],
+      "historicalAcceptance": "G2_HISTORICAL_TECHNICAL_ACCEPTANCE_CONFIGURATION_ONLY",
+      "currentCandidateAcceptance": "NOT_ASSERTED_BY_THIS_SOURCE_AUDIT",
+      "hostedAcceptance": "NOT_ACCEPTED",
+      "supersedes": [],
+      "canonicalPlanningStatus": "READY_TO_START",
+      "dependencies": ["R20", "R21", "R22", "R23"],
+      "legacyAliases": ["P50-platform", "P49-edge  "]
+    },
+    {
+      "program": "R",
+      "id": "R29",
+      "title": "Stripe sandbox subscription collections, signed webhooks and refund adapter",
+      "implementation": "IMPLEMENTED_COMPONENTS_AND_G3_WIRING",
+      "delivered": "Stripe test-only transport, signed inbox/webhooks and G3-mounted SDK/runtime; #193 and #198 are in ancestry.",
+      "remaining": "Execute authentic authorized provider sandbox and browser/3DS/recovery evidence. Controlled tests are not external acceptance.",
+      "sourceReferences": [
+        "docs/production-readiness/r29/ACCEPTANCE.md",
+        "docs/production-readiness/r29/IMPLEMENTATION.md"
+      ],
+      "testReferences": ["apps/api/test/integration/r29-stripe-sandbox.integration.spec.ts"],
+      "historicalAcceptance": "G3_NOT_ACCEPTED",
+      "currentCandidateAcceptance": "NOT_ASSERTED_BY_THIS_SOURCE_AUDIT",
+      "hostedAcceptance": "NOT_ACCEPTED",
+      "supersedes": [],
+      "canonicalPlanningStatus": "READY_TO_START",
+      "dependencies": ["R24", "R20", "R22", "R23"],
+      "legacyAliases": ["P38", "P39", "P41-stripe-adapter"]
+    },
+    {
+      "program": "R",
+      "id": "R30",
+      "title": "Manual subscription payment rails and protected receipt review",
+      "implementation": "IMPLEMENTED",
+      "delivered": "Protected manual payment/receipt review and idempotent collection/refund boundaries.",
+      "remaining": "Verify complete G3 with actual R31/R32 effects, receipt storage, real policy and operator controls.",
+      "sourceReferences": [
+        "docs/production-readiness/r30/ACCEPTANCE.md",
+        "docs/production-readiness/r30/IMPLEMENTATION.md"
+      ],
+      "testReferences": ["apps/api/test/integration/r30-manual-payments.integration.spec.ts"],
+      "historicalAcceptance": "G3_NOT_ACCEPTED",
+      "currentCandidateAcceptance": "NOT_ASSERTED_BY_THIS_SOURCE_AUDIT",
+      "hostedAcceptance": "NOT_ACCEPTED",
+      "supersedes": [],
+      "canonicalPlanningStatus": "READY_TO_START",
+      "dependencies": ["R24", "R20", "R21", "R22", "R23"],
+      "legacyAliases": ["P40", "P41-manual-adapter"]
+    },
+    {
+      "program": "R",
+      "id": "R31",
+      "title": "Subscription plans, My Plan and atomic entitlements",
+      "implementation": "IMPLEMENTED",
+      "delivered": "My Plan, versioned plans and atomic subscription entitlement lifecycle.",
+      "remaining": "Joined collection/refund/entitlement acceptance and actual approved commerce/grace/cancellation policy remain.",
+      "sourceReferences": [
+        "docs/production-readiness/r31/ACCEPTANCE.md",
+        "docs/production-readiness/r31/IMPLEMENTATION.md"
+      ],
+      "testReferences": [
+        "apps/api/test/integration/r31-subscription-entitlements.integration.spec.ts"
+      ],
+      "historicalAcceptance": "G3_NOT_ACCEPTED",
+      "currentCandidateAcceptance": "NOT_ASSERTED_BY_THIS_SOURCE_AUDIT",
+      "hostedAcceptance": "NOT_ACCEPTED",
+      "supersedes": [],
+      "canonicalPlanningStatus": "READY_TO_START",
+      "dependencies": ["R24", "R21", "R22", "R23"],
+      "legacyAliases": ["P42"]
+    },
+    {
+      "program": "R",
+      "id": "R32",
+      "title": "Refund eligibility, reservations and ambiguous-outcome recovery",
+      "implementation": "IMPLEMENTED",
+      "delivered": "Refund reservation, dispatch/query recovery, ambiguous outcome control and atomic approved consequences.",
+      "remaining": "Provide real approved immutable refund policy and consequence; prove actual provider confirmation/recovery in G3.",
+      "sourceReferences": [
+        "docs/production-readiness/r32/ACCEPTANCE.md",
+        "docs/production-readiness/r32/IMPLEMENTATION.md"
+      ],
+      "testReferences": ["apps/api/test/integration/r32-refund-recovery.integration.spec.ts"],
+      "historicalAcceptance": "G3_NOT_ACCEPTED",
+      "currentCandidateAcceptance": "NOT_ASSERTED_BY_THIS_SOURCE_AUDIT",
+      "hostedAcceptance": "NOT_ACCEPTED",
+      "supersedes": [],
+      "canonicalPlanningStatus": "READY_TO_START",
+      "dependencies": ["R24", "R22", "R23"],
+      "legacyAliases": ["P41"]
+    },
+    {
+      "program": "R",
+      "id": "R33",
+      "title": "Financial read models and Admin/Provider operations UI",
+      "implementation": "IMPLEMENTED_READ_MODELS",
+      "delivered": "Permission-scoped Admin/Provider financial reporting and truthful unavailable reconciliation/action states.",
+      "remaining": "Prove joined G3 money/reporting behavior and later R34 reconciliation; read models do not settle funds.",
+      "sourceReferences": [
+        "docs/production-readiness/r33/ACCEPTANCE.md",
+        "docs/production-readiness/r33/IMPLEMENTATION.md"
+      ],
+      "testReferences": ["apps/api/test/integration/r33-financial-reporting.integration.spec.ts"],
+      "historicalAcceptance": "G3_NOT_ACCEPTED",
+      "currentCandidateAcceptance": "NOT_ASSERTED_BY_THIS_SOURCE_AUDIT",
+      "hostedAcceptance": "NOT_ACCEPTED",
+      "supersedes": [],
+      "canonicalPlanningStatus": "READY_TO_START",
+      "dependencies": ["R24", "R20", "R23"],
+      "legacyAliases": ["P43-ui"]
+    },
+    {
+      "program": "R",
+      "id": "R34",
+      "title": "Cross-rail reconciliation, settlement exceptions and financial acceptance",
+      "implementation": "NOT_STARTED",
+      "delivered": "Preflight/handoff documents; G3 provides schema foundation, not a reconciliation execution engine.",
+      "remaining": "Complete G3, implement exact-source reconciliation/settlement workflow and independent source/operator acceptance.",
+      "sourceReferences": [
+        "docs/production-readiness/r34/ACCEPTANCE.md",
+        "docs/production-readiness/r34/IMPLEMENTATION.md"
+      ],
+      "testReferences": [],
+      "historicalAcceptance": "G3_NOT_ACCEPTED",
+      "currentCandidateAcceptance": "NOT_ASSERTED_BY_THIS_SOURCE_AUDIT",
+      "hostedAcceptance": "NOT_ACCEPTED",
+      "supersedes": [],
+      "canonicalPlanningStatus": "PLANNED",
+      "dependencies": ["R29", "R30", "R31", "R32", "R33"],
+      "legacyAliases": ["P43", "P41-acceptance"],
+      "runtimeOwnedFileInventory": {
+        "expected": 18,
+        "present": 0,
+        "missing": [
+          "apps/api/src/modules/money/reconciliation/reconciliation.service.ts",
+          "apps/api/src/modules/money/reconciliation/reconciliation.service.spec.ts",
+          "apps/api/src/modules/money/reconciliation/statement-import.service.ts",
+          "apps/api/src/modules/money/reconciliation/statement-import.service.spec.ts",
+          "apps/api/src/modules/money/reconciliation/reconciliation-exception.service.ts",
+          "apps/api/src/modules/money/reconciliation/reconciliation-exception.service.spec.ts",
+          "apps/api/src/modules/money/reconciliation/reconciliation-outbox.handler.ts",
+          "apps/api/src/modules/money/reconciliation/reconciliation-outbox.handler.spec.ts",
+          "apps/api/src/modules/money/reconciliation/reconciliation.controller.ts",
+          "apps/api/src/modules/money/reconciliation/reconciliation.controller.spec.ts",
+          "apps/api/src/modules/money/reconciliation/reconciliation.module.ts",
+          "apps/api/src/modules/money/reconciliation/reconciliation.module.spec.ts",
+          "apps/api/test/integration/r34-reconciliation.integration.spec.ts",
+          "apps/web/e2e/r34-reconciliation/reconciliation.real-api.spec.ts",
+          "scripts/production/reconciliation/inspect.cjs",
+          "scripts/production/reconciliation/inspect.test.cjs",
+          "scripts/production/reconciliation/verify-reconciliation.cjs",
+          "scripts/production/reconciliation/verify-reconciliation.test.cjs"
+        ]
+      }
+    },
+    {
+      "program": "R",
+      "id": "R35",
+      "title": "Three-application and subscription lifecycle acceptance",
+      "implementation": "NOT_STARTED",
+      "delivered": "Preflight and cross-role certification matrix only.",
+      "remaining": "Complete G3 and implement/run full three-application subscription lifecycle certification.",
+      "sourceReferences": [
+        "docs/production-readiness/r35/ACCEPTANCE.md",
+        "docs/production-readiness/r35/IMPLEMENTATION.md"
+      ],
+      "testReferences": [],
+      "historicalAcceptance": "G3_NOT_ACCEPTED",
+      "currentCandidateAcceptance": "NOT_ASSERTED_BY_THIS_SOURCE_AUDIT",
+      "hostedAcceptance": "NOT_ACCEPTED",
+      "supersedes": [],
+      "canonicalPlanningStatus": "PLANNED",
+      "dependencies": ["R24", "R25", "R29", "R30", "R31", "R32", "R33"],
+      "legacyAliases": ["P50-journeys"],
+      "runtimeOwnedFileInventory": {
+        "expected": 12,
+        "present": 0,
+        "missing": [
+          "apps/web/e2e/post-r18-certification/seeker-provider-journeys.real-api.spec.ts",
+          "apps/web/e2e/post-r18-certification/admin-finance-journeys.real-api.spec.ts",
+          "apps/web/e2e/post-r18-certification/subscription-refund-journeys.real-api.spec.ts",
+          "apps/web/e2e/post-r18-certification/accessibility-locales.real-api.spec.ts",
+          "apps/web/e2e/post-r18-certification/fixtures.ts",
+          "apps/api/test/integration/post-r18-certification/money-lifecycle.integration.spec.ts",
+          "apps/api/test/integration/post-r18-certification/private-evidence.integration.spec.ts",
+          "apps/api/test/integration/post-r18-certification/fixture.ts",
+          "scripts/production/cross-role-certification/run.cjs",
+          "scripts/production/cross-role-certification/run.test.cjs",
+          "scripts/production/cross-role-certification/verify-evidence.cjs",
+          "scripts/production/cross-role-certification/verify-evidence.test.cjs"
+        ]
+      }
+    },
+    {
+      "program": "R",
+      "id": "R36",
+      "title": "Backup restore, disaster recovery and compatible rollback",
+      "implementation": "NOT_IMPLEMENTED",
+      "delivered": "Recovery preflight, requirements and handoff only; no backup/restore or RPO/RTO measured.",
+      "remaining": "Implement isolated recovery/rollback tools; configure backup policy and perform verifiable restore drill.",
+      "sourceReferences": [
+        "docs/production-readiness/r36/ACCEPTANCE.md",
+        "docs/production-readiness/r36/IMPLEMENTATION.md"
+      ],
+      "testReferences": [],
+      "historicalAcceptance": "G3_NOT_ACCEPTED",
+      "currentCandidateAcceptance": "NOT_ASSERTED_BY_THIS_SOURCE_AUDIT",
+      "hostedAcceptance": "NOT_ACCEPTED",
+      "supersedes": [],
+      "canonicalPlanningStatus": "PLANNED",
+      "dependencies": ["R20", "R22", "R28", "R29", "R30", "R31", "R32", "R33"],
+      "legacyAliases": ["P50-recovery"],
+      "runtimeOwnedFileInventory": {
+        "expected": 10,
+        "present": 0,
+        "missing": [
+          "scripts/production/recovery/validate-recovery-set.cjs",
+          "scripts/production/recovery/validate-recovery-set.test.cjs",
+          "scripts/production/recovery/backup.cjs",
+          "scripts/production/recovery/backup.test.cjs",
+          "scripts/production/recovery/restore.cjs",
+          "scripts/production/recovery/restore.test.cjs",
+          "scripts/production/recovery/verify-restored-state.cjs",
+          "scripts/production/recovery/verify-restored-state.test.cjs",
+          "scripts/production/recovery/rehearse-rollback.cjs",
+          "scripts/production/recovery/rehearse-rollback.test.cjs"
+        ]
+      }
+    },
+    {
+      "program": "R",
+      "id": "R37",
+      "title": "Hosted security, load and operational failure acceptance",
+      "implementation": "NOT_STARTED",
+      "delivered": "Hosted-security/load/failure preflight and target requirements only.",
+      "remaining": "Implement hosted acceptance harness, restore target, agree bounded workload, then execute security/load/failure/incident evidence.",
+      "sourceReferences": [
+        "docs/production-readiness/r37/ACCEPTANCE.md",
+        "docs/production-readiness/r37/IMPLEMENTATION.md"
+      ],
+      "testReferences": [],
+      "historicalAcceptance": "G3_NOT_ACCEPTED",
+      "currentCandidateAcceptance": "NOT_ASSERTED_BY_THIS_SOURCE_AUDIT",
+      "hostedAcceptance": "NOT_ACCEPTED",
+      "supersedes": [],
+      "canonicalPlanningStatus": "PLANNED",
+      "dependencies": ["R23", "R25", "R26", "R27", "R28", "R29", "R30", "R31", "R32", "R33"],
+      "legacyAliases": ["P49-acceptance", "P50-operational"],
+      "runtimeOwnedFileInventory": {
+        "expected": 10,
+        "present": 0,
+        "missing": [
+          "scripts/production/hosted-acceptance/authorize-target.cjs",
+          "scripts/production/hosted-acceptance/authorize-target.test.cjs",
+          "scripts/production/hosted-acceptance/run-security.cjs",
+          "scripts/production/hosted-acceptance/run-security.test.cjs",
+          "scripts/production/hosted-acceptance/run-load.cjs",
+          "scripts/production/hosted-acceptance/run-load.test.cjs",
+          "scripts/production/hosted-acceptance/run-failures.cjs",
+          "scripts/production/hosted-acceptance/run-failures.test.cjs",
+          "scripts/production/hosted-acceptance/verify-evidence.cjs",
+          "scripts/production/hosted-acceptance/verify-evidence.test.cjs"
+        ]
+      }
+    },
+    {
+      "program": "R",
+      "id": "R38",
+      "title": "Release-candidate packaging and final launch certification",
+      "implementation": "NOT_STARTED",
+      "delivered": "Release certification preflight and go/no-go requirements only; no accepted candidate.",
+      "remaining": "Implement candidate/evidence collector, join R34–R37 and approve exact launch scope; execute target rehearsal and post-deploy acceptance.",
+      "sourceReferences": [
+        "docs/production-readiness/r38/ACCEPTANCE.md",
+        "docs/production-readiness/r38/IMPLEMENTATION.md"
+      ],
+      "testReferences": [],
+      "historicalAcceptance": "G3_NOT_ACCEPTED",
+      "currentCandidateAcceptance": "NOT_ASSERTED_BY_THIS_SOURCE_AUDIT",
+      "hostedAcceptance": "NOT_ACCEPTED",
+      "supersedes": [],
+      "canonicalPlanningStatus": "PLANNED",
+      "dependencies": ["R24", "R25", "R26", "R27", "R28", "R29", "R30", "R31", "R32", "R33"],
+      "legacyAliases": ["P50-final"],
+      "runtimeOwnedFileInventory": {
+        "expected": 8,
+        "present": 0,
+        "missing": [
+          "scripts/production/release-certification/collect-evidence.cjs",
+          "scripts/production/release-certification/collect-evidence.test.cjs",
+          "scripts/production/release-certification/validate-candidate.cjs",
+          "scripts/production/release-certification/validate-candidate.test.cjs",
+          "scripts/production/release-certification/verify-final-join.cjs",
+          "scripts/production/release-certification/verify-final-join.test.cjs",
+          "scripts/production/release-certification/prepare-rollout.cjs",
+          "scripts/production/release-certification/prepare-rollout.test.cjs"
+        ]
+      }
+    },
+    {
+      "program": "S",
+      "id": "S01",
+      "title": "Baseline inventory",
+      "implementation": "SUPERSEDED_BY_LATER_R_DELIVERY",
+      "delivered": "Historical source/capability inventories; refreshed by this PRD-01 audit.",
+      "remaining": "Maintain source-bound evidence, not a percentage from file counts.",
+      "sourceReferences": ["docs/production-readiness/baseline/ACCEPTANCE.md"],
+      "testReferences": [],
+      "historicalAcceptance": "NOT_RELEASE_ACCEPTED",
+      "currentCandidateAcceptance": "NOT_ASSERTED_BY_THIS_SOURCE_AUDIT",
+      "hostedAcceptance": "NOT_ACCEPTED",
+      "currentAcceptanceOwners": ["R01", "R18"]
+    },
+    {
+      "program": "S",
+      "id": "S02",
+      "title": "Delivery governance",
+      "implementation": "SUPERSEDED_BY_LATER_R_DELIVERY",
+      "delivered": "Governance and merge-policy code is present.",
+      "remaining": "Current effective protection read-back remains necessary.",
+      "sourceReferences": ["docs/production-readiness/governance/ACCEPTANCE.md"],
+      "testReferences": [],
+      "historicalAcceptance": "NOT_RELEASE_ACCEPTED",
+      "currentCandidateAcceptance": "NOT_ASSERTED_BY_THIS_SOURCE_AUDIT",
+      "hostedAcceptance": "NOT_ACCEPTED",
+      "currentAcceptanceOwners": ["R01"]
+    },
+    {
+      "program": "S",
+      "id": "S03",
+      "title": "Runtime safety",
+      "implementation": "SUPERSEDED_BY_LATER_R_DELIVERY",
+      "delivered": "Runtime validation and preflight are present.",
+      "remaining": "Hosted operation remains unaccepted; providers/targets now exist.",
+      "sourceReferences": ["docs/production-readiness/runtime/ACCEPTANCE.md"],
+      "testReferences": [],
+      "historicalAcceptance": "NOT_RELEASE_ACCEPTED",
+      "currentCandidateAcceptance": "NOT_ASSERTED_BY_THIS_SOURCE_AUDIT",
+      "hostedAcceptance": "NOT_ACCEPTED",
+      "currentAcceptanceOwners": ["R02", "R03", "R28"]
+    },
+    {
+      "program": "S",
+      "id": "S04",
+      "title": "Authentication",
+      "implementation": "SUPERSEDED_BY_LATER_R_DELIVERY",
+      "delivered": "Return-target and private-session boundary repairs are present.",
+      "remaining": "Current WhatsApp/role/session hosted acceptance.",
+      "sourceReferences": ["docs/production-readiness/seeker-auth/ACCEPTANCE.md"],
+      "testReferences": [],
+      "historicalAcceptance": "NOT_RELEASE_ACCEPTED",
+      "currentCandidateAcceptance": "NOT_ASSERTED_BY_THIS_SOURCE_AUDIT",
+      "hostedAcceptance": "NOT_ACCEPTED",
+      "currentAcceptanceOwners": ["R04"]
+    },
+    {
+      "program": "S",
+      "id": "S05",
+      "title": "Request media",
+      "implementation": "SUPERSEDED_BY_LATER_R_DELIVERY",
+      "delivered": "Client upload validation and later server media ownership are present.",
+      "remaining": "Use current media/transaction/S3 gates; do not repeat original client-only work.",
+      "sourceReferences": ["docs/production-readiness/seeker-request/ACCEPTANCE.md"],
+      "testReferences": [],
+      "historicalAcceptance": "NOT_RELEASE_ACCEPTED",
+      "currentCandidateAcceptance": "NOT_ASSERTED_BY_THIS_SOURCE_AUDIT",
+      "hostedAcceptance": "NOT_ACCEPTED",
+      "currentAcceptanceOwners": ["R06", "R07", "R20"]
+    },
+    {
+      "program": "S",
+      "id": "S06",
+      "title": "Provider onboarding V2",
+      "implementation": "SUPERSEDED_BY_LATER_R_DELIVERY",
+      "delivered": "Flag provenance and later all-field/recovery implementation are present.",
+      "remaining": "Prove actual deployed build flag and all-field lifecycle.",
+      "sourceReferences": ["docs/production-readiness/provider-onboarding/ACCEPTANCE.md"],
+      "testReferences": [],
+      "historicalAcceptance": "NOT_RELEASE_ACCEPTED",
+      "currentCandidateAcceptance": "NOT_ASSERTED_BY_THIS_SOURCE_AUDIT",
+      "hostedAcceptance": "NOT_ACCEPTED",
+      "currentAcceptanceOwners": ["R08", "R17"]
+    },
+    {
+      "program": "S",
+      "id": "S07",
+      "title": "Provider work area",
+      "implementation": "SUPERSEDED_BY_LATER_R_DELIVERY",
+      "delivered": "Validated map/location and later admin-review operating area workflow are present.",
+      "remaining": "Hosted maps, country/city authority and matching after approval.",
+      "sourceReferences": ["docs/production-readiness/provider-work-area/ACCEPTANCE.md"],
+      "testReferences": [],
+      "historicalAcceptance": "NOT_RELEASE_ACCEPTED",
+      "currentCandidateAcceptance": "NOT_ASSERTED_BY_THIS_SOURCE_AUDIT",
+      "hostedAcceptance": "NOT_ACCEPTED",
+      "currentAcceptanceOwners": ["R09"]
+    },
+    {
+      "program": "S",
+      "id": "S08",
+      "title": "Provider hours",
+      "implementation": "SUPERSEDED_BY_LATER_R_DELIVERY",
+      "delivered": "Interval validation and durable versioned scheduling are present.",
+      "remaining": "Release-bound save/reload/timezone evidence.",
+      "sourceReferences": ["docs/production-readiness/provider-hours/ACCEPTANCE.md"],
+      "testReferences": [],
+      "historicalAcceptance": "NOT_RELEASE_ACCEPTED",
+      "currentCandidateAcceptance": "NOT_ASSERTED_BY_THIS_SOURCE_AUDIT",
+      "hostedAcceptance": "NOT_ACCEPTED",
+      "currentAcceptanceOwners": ["R10"]
+    },
+    {
+      "program": "S",
+      "id": "S09",
+      "title": "Admin provider review",
+      "implementation": "SUPERSEDED_BY_LATER_R_DELIVERY",
+      "delivered": "Review UI/keyboard fixes plus later review completion are present.",
+      "remaining": "Live private evidence/scanning/approval and current role revocation tests.",
+      "sourceReferences": ["docs/production-readiness/admin-provider-review/ACCEPTANCE.md"],
+      "testReferences": [],
+      "historicalAcceptance": "NOT_RELEASE_ACCEPTED",
+      "currentCandidateAcceptance": "NOT_ASSERTED_BY_THIS_SOURCE_AUDIT",
+      "hostedAcceptance": "NOT_ACCEPTED",
+      "currentAcceptanceOwners": ["R17"]
+    },
+    {
+      "program": "S",
+      "id": "S10",
+      "title": "Financial runtime foundation",
+      "implementation": "SUPERSEDED_BY_LATER_R_DELIVERY",
+      "delivered": "Original pure-domain validation now has later durable ledger/money implementation.",
+      "remaining": "Complete G3 and release money scope; original no-ledger statement is historical.",
+      "sourceReferences": ["docs/production-readiness/money/ACCEPTANCE.md"],
+      "testReferences": [],
+      "historicalAcceptance": "NOT_RELEASE_ACCEPTED",
+      "currentCandidateAcceptance": "NOT_ASSERTED_BY_THIS_SOURCE_AUDIT",
+      "hostedAcceptance": "NOT_ACCEPTED",
+      "currentAcceptanceOwners": ["R15", "R19", "R24"]
+    },
+    {
+      "program": "K",
+      "id": "K01",
+      "title": "Reproducible launch baseline",
+      "implementation": "IMPLEMENTED_SCOPED",
+      "delivered": "Integrated baseline/dependency/governance repairs; later #215 integration is in ancestry.",
+      "remaining": "Repair #261 and validate current SHA/security/protection; historic branch status is stale.",
+      "sourceReferences": ["docs/production-readiness/ksa-launch/K01/README.md"],
+      "testReferences": [],
+      "historicalAcceptance": "NOT_RELEASE_ACCEPTED",
+      "currentCandidateAcceptance": "NOT_ASSERTED_BY_THIS_SOURCE_AUDIT",
+      "hostedAcceptance": "NOT_ACCEPTED",
+      "supersedes": []
+    },
+    {
+      "program": "K",
+      "id": "K02",
+      "title": "Product rules, currency and legal",
+      "implementation": "IMPLEMENTED_SCOPED",
+      "delivered": "Amounts, locale/legal acceptance and approved 2026-11-29 Terms/Privacy are in current source.",
+      "remaining": "Verify release market/operator/subscription policy and deployment data; do not request the already-recorded Terms/Privacy approval again.",
+      "sourceReferences": [
+        "docs/production-readiness/ksa-launch/K02/README.md",
+        "packages/contracts/src/iam/legal/legal-documents.ts"
+      ],
+      "testReferences": [],
+      "historicalAcceptance": "NOT_RELEASE_ACCEPTED",
+      "currentCandidateAcceptance": "NOT_ASSERTED_BY_THIS_SOURCE_AUDIT",
+      "hostedAcceptance": "NOT_ACCEPTED",
+      "supersedes": []
+    },
+    {
+      "program": "K",
+      "id": "K03",
+      "title": "Hosted staging and image/domain architecture",
+      "implementation": "IMPLEMENTED_CONTROLS",
+      "delivered": "Provider-neutral release/image/migration controls and actual later Vercel/Railway resources exist.",
+      "remaining": "Restore offline Railway resources; demonstrate current release identity/migrations/storage/health.",
+      "sourceReferences": ["docs/production-readiness/ksa-launch/K03/README.md"],
+      "testReferences": [],
+      "historicalAcceptance": "NOT_RELEASE_ACCEPTED",
+      "currentCandidateAcceptance": "NOT_ASSERTED_BY_THIS_SOURCE_AUDIT",
+      "hostedAcceptance": "NOT_ACCEPTED",
+      "supersedes": []
+    },
+    {
+      "program": "K",
+      "id": "K04",
+      "title": "Customer full lifecycle",
+      "implementation": "IMPLEMENTED_SCOPED",
+      "delivered": "Request edit-race repair and lifecycle acceptance harness present.",
+      "remaining": "Execute hosted request/bid/booking/communication/review on the release candidate.",
+      "sourceReferences": ["docs/production-readiness/ksa-launch/k04/README.md"],
+      "testReferences": [],
+      "historicalAcceptance": "NOT_RELEASE_ACCEPTED",
+      "currentCandidateAcceptance": "NOT_ASSERTED_BY_THIS_SOURCE_AUDIT",
+      "hostedAcceptance": "NOT_ACCEPTED",
+      "supersedes": []
+    },
+    {
+      "program": "K",
+      "id": "K05",
+      "title": "Provider lifecycle and geographic discovery",
+      "implementation": "IMPLEMENTED_SCOPED",
+      "delivered": "Geo-pagination repair plus later provider onboarding/work-area/currency fixes present.",
+      "remaining": "Prove onboarding, verification, live matching, bids and completion on restored target.",
+      "sourceReferences": ["docs/production-readiness/ksa-launch/k05/IMPLEMENTATION.md"],
+      "testReferences": [],
+      "historicalAcceptance": "NOT_RELEASE_ACCEPTED",
+      "currentCandidateAcceptance": "NOT_ASSERTED_BY_THIS_SOURCE_AUDIT",
+      "hostedAcceptance": "NOT_ACCEPTED",
+      "supersedes": []
+    },
+    {
+      "program": "K",
+      "id": "K06",
+      "title": "Administrator operational authority",
+      "implementation": "IMPLEMENTED_SCOPED",
+      "delivered": "Fresh admin authority, protected media, support/dispute controls and later review completion present.",
+      "remaining": "Execute current two-admin/participant acceptance with actual storage/scanner and policies.",
+      "sourceReferences": ["docs/production-readiness/ksa-launch/k06/README.md"],
+      "testReferences": [],
+      "historicalAcceptance": "NOT_RELEASE_ACCEPTED",
+      "currentCandidateAcceptance": "NOT_ASSERTED_BY_THIS_SOURCE_AUDIT",
+      "hostedAcceptance": "NOT_ACCEPTED",
+      "supersedes": []
+    },
+    {
+      "program": "K",
+      "id": "K07",
+      "title": "Subscription payments",
+      "implementation": "PARTIAL_EXTERNAL_POLICY_BLOCKED",
+      "delivered": "Purchase/retry session UI and sandbox integration present.",
+      "remaining": "Complete authentic G3 external evidence and approved financial scope; no live payment implied.",
+      "sourceReferences": ["docs/production-readiness/ksa-launch/K07/IMPLEMENTATION.md"],
+      "testReferences": [],
+      "historicalAcceptance": "NOT_RELEASE_ACCEPTED",
+      "currentCandidateAcceptance": "NOT_ASSERTED_BY_THIS_SOURCE_AUDIT",
+      "hostedAcceptance": "NOT_ACCEPTED",
+      "supersedes": []
+    },
+    {
+      "program": "K",
+      "id": "K08",
+      "title": "Reconciliation and joined role certification",
+      "implementation": "PREPARATION_ONLY",
+      "delivered": "Dependency/change requests and issue matrix; no completed R34/R35.",
+      "remaining": "Complete G3 then R34/R35 joined source and real acceptance.",
+      "sourceReferences": ["docs/production-readiness/ksa-launch/K08/README.md"],
+      "testReferences": [],
+      "historicalAcceptance": "NOT_RELEASE_ACCEPTED",
+      "currentCandidateAcceptance": "NOT_ASSERTED_BY_THIS_SOURCE_AUDIT",
+      "hostedAcceptance": "NOT_ACCEPTED",
+      "supersedes": []
+    },
+    {
+      "program": "K",
+      "id": "K09",
+      "title": "Recovery, resilience, hosted security/load",
+      "implementation": "PREPARATION_ONLY",
+      "delivered": "Blocked-input handoff; R36/R37 executables absent.",
+      "remaining": "Implement and prove restore/security/load/incident capabilities with real target evidence.",
+      "sourceReferences": ["docs/production-readiness/ksa-launch/K09/README.md"],
+      "testReferences": [],
+      "historicalAcceptance": "NOT_RELEASE_ACCEPTED",
+      "currentCandidateAcceptance": "NOT_ASSERTED_BY_THIS_SOURCE_AUDIT",
+      "hostedAcceptance": "NOT_ACCEPTED",
+      "supersedes": []
+    },
+    {
+      "program": "K",
+      "id": "K10",
+      "title": "Final release and domain launch",
+      "implementation": "PREPARATION_ONLY",
+      "delivered": "Go/no-go matrix and cutover package are documentation.",
+      "remaining": "Freeze joined candidate, satisfy all in-scope release gates and verify deployment/post-release behavior.",
+      "sourceReferences": ["docs/production-readiness/ksa-launch/K10/GO_NO_GO.md"],
+      "testReferences": [],
+      "historicalAcceptance": "NOT_RELEASE_ACCEPTED",
+      "currentCandidateAcceptance": "NOT_ASSERTED_BY_THIS_SOURCE_AUDIT",
+      "hostedAcceptance": "NOT_ACCEPTED",
+      "supersedes": []
+    },
+    {
+      "program": "G",
+      "id": "G1",
+      "title": "Wave 1 integration",
+      "implementation": "HISTORICAL_ACCEPTED_RECORD",
+      "delivered": "Accepted immutable historical source; ancestry verified.",
+      "remaining": "Retain frozen evidence and revalidate changed current source; no hosted release inference.",
+      "sourceReferences": ["docs/production-readiness/post-r18/gates/g1/SOURCE_MANIFEST.json"],
+      "testReferences": [],
+      "historicalAcceptance": "ACCEPTED",
+      "currentCandidateAcceptance": "NOT_ASSERTED_BY_THIS_SOURCE_AUDIT",
+      "hostedAcceptance": "NOT_ACCEPTED",
+      "supersedes": [],
+      "frozenSourceSha": "40cdac5c9ce6acaa8dedc0385984a807ae9a84d0",
+      "ancestryVerified": true,
+      "mandatoryEvidence": [
+        {
+          "id": "existing-post-merge-checks",
+          "status": "PASS"
+        },
+        {
+          "id": "r20-real-storage",
+          "status": "PASS"
+        },
+        {
+          "id": "r21-real-smtp",
+          "status": "PASS"
+        },
+        {
+          "id": "r22-process-and-replay",
+          "status": "PASS"
+        },
+        {
+          "id": "r19-interface-freeze",
+          "status": "PASS"
+        },
+        {
+          "id": "r23-boundary-instrumentation",
+          "status": "PASS"
+        }
+      ]
+    },
+    {
+      "program": "G",
+      "id": "G2",
+      "title": "Wave 2 integration",
+      "implementation": "HISTORICAL_ACCEPTED_RECORD",
+      "delivered": "Accepted immutable historical source; ancestry verified.",
+      "remaining": "Retain frozen evidence and revalidate changed current source; no hosted release inference.",
+      "sourceReferences": ["docs/production-readiness/post-r18/gates/g2/SOURCE_MANIFEST.json"],
+      "testReferences": [],
+      "historicalAcceptance": "ACCEPTED",
+      "currentCandidateAcceptance": "NOT_ASSERTED_BY_THIS_SOURCE_AUDIT",
+      "hostedAcceptance": "NOT_ACCEPTED",
+      "supersedes": [],
+      "frozenSourceSha": "72b4aaeb0a71d806b7fca7363dd9ca59bbcee644",
+      "ancestryVerified": true,
+      "mandatoryEvidence": [
+        {
+          "id": "combined-wave2-checks",
+          "status": "PASS"
+        },
+        {
+          "id": "r24-interface-freeze",
+          "status": "PASS"
+        },
+        {
+          "id": "r25-real-replicas-recovery",
+          "status": "PASS"
+        },
+        {
+          "id": "r26-money-interface-security",
+          "status": "PASS"
+        },
+        {
+          "id": "r27-measured-performance",
+          "status": "PASS"
+        },
+        {
+          "id": "r28-checked-platform-plan",
+          "status": "PASS"
+        }
+      ]
+    },
+    {
+      "program": "G",
+      "id": "G3",
+      "title": "Wave 3 financial integration",
+      "implementation": "INTEGRATION_IMPLEMENTED_ACCEPTANCE_BLOCKED",
+      "delivered": "SDK, webhook, money/refund composition and reconciliation schema integrated in #198.",
+      "remaining": "Execute seven mandatory combined evidence categories with genuine sandbox policy/credential inputs; publish accepted candidate.",
+      "sourceReferences": ["docs/production-readiness/post-r18/gates/g3/SOURCE_MANIFEST.json"],
+      "testReferences": [],
+      "historicalAcceptance": "BLOCKED",
+      "currentCandidateAcceptance": "NOT_ASSERTED_BY_THIS_SOURCE_AUDIT",
+      "hostedAcceptance": "NOT_ACCEPTED",
+      "supersedes": [],
+      "frozenSourceSha": null,
+      "ancestryVerified": null,
+      "mandatoryEvidence": [
+        {
+          "id": "combined-wave3-checks",
+          "status": "NOT_RUN"
+        },
+        {
+          "id": "r29-real-stripe-sandbox",
+          "status": "NOT_RUN"
+        },
+        {
+          "id": "r30-real-manual-review",
+          "status": "NOT_RUN"
+        },
+        {
+          "id": "r31-atomic-subscription-entitlements",
+          "status": "NOT_RUN"
+        },
+        {
+          "id": "r32-refund-ambiguity-recovery",
+          "status": "NOT_RUN"
+        },
+        {
+          "id": "r33-financial-operations",
+          "status": "NOT_RUN"
+        },
+        {
+          "id": "integrated-confirmation-activation-refund-outbox",
+          "status": "NOT_RUN"
+        }
+      ]
+    },
+    {
+      "program": "G",
+      "id": "G4",
+      "title": "Final joined release gate",
+      "implementation": "NOT_REACHED",
+      "delivered": "Wave 4 final join is defined in R38 requirements.",
+      "remaining": "Complete R34–R37, join into frozen candidate and execute release certification.",
+      "sourceReferences": ["docs/production-readiness/r38/ACCEPTANCE.md"],
+      "testReferences": [],
+      "historicalAcceptance": "NOT_RELEASE_ACCEPTED",
+      "currentCandidateAcceptance": "NOT_ASSERTED_BY_THIS_SOURCE_AUDIT",
+      "hostedAcceptance": "NOT_ACCEPTED",
+      "supersedes": []
+    },
+    {
+      "program": "INTAKE",
+      "id": "AI-INTAKE-1",
+      "title": "Shared service catalog and templates",
+      "implementation": "IMPLEMENTED",
+      "delivered": "Canonical taxonomy, deterministic branching, unknown/inspection/safety paths; #261 expands 6 to 24 choices.",
+      "remaining": "Repair #261 and validate all specialties and repair/install-specific questions.",
+      "sourceReferences": [
+        "docs/ai-service-intake/README.md",
+        "docs/ai-service-intake/CORRECTIONS_2026-12-07.md"
+      ],
+      "testReferences": [
+        "apps/api/test/integration/request-intake.integration.spec.ts",
+        "apps/web/e2e/request-intake.real-api.spec.ts"
+      ],
+      "historicalAcceptance": "NOT_RELEASE_ACCEPTED",
+      "currentCandidateAcceptance": "NOT_ASSERTED_BY_THIS_SOURCE_AUDIT",
+      "hostedAcceptance": "NOT_ACCEPTED",
+      "supersedes": []
+    },
+    {
+      "program": "INTAKE",
+      "id": "AI-INTAKE-2",
+      "title": "Persisted drafts and reviewed publication",
+      "implementation": "IMPLEMENTED",
+      "delivered": "Owner-scoped revisioned drafts and immutable transaction-bound publication; #261 adds up to 12 separate work items.",
+      "remaining": "Verify additive migrations, resume/review/publication and professional-visible exact scope.",
+      "sourceReferences": [
+        "docs/ai-service-intake/README.md",
+        "docs/ai-service-intake/CORRECTIONS_2026-12-07.md"
+      ],
+      "testReferences": [
+        "apps/api/test/integration/request-intake.integration.spec.ts",
+        "apps/web/e2e/request-intake.real-api.spec.ts"
+      ],
+      "historicalAcceptance": "NOT_RELEASE_ACCEPTED",
+      "currentCandidateAcceptance": "NOT_ASSERTED_BY_THIS_SOURCE_AUDIT",
+      "hostedAcceptance": "NOT_ACCEPTED",
+      "supersedes": []
+    },
+    {
+      "program": "INTAKE",
+      "id": "AI-INTAKE-3",
+      "title": "AI assistance and real journey",
+      "implementation": "IMPLEMENTED",
+      "delivered": "Bounded server-only structured AI adapter with explicit proposal confirmation and guided fallback.",
+      "remaining": "Actual configured paid-provider responses in Arabic/English, quality/latency/failure evidence remain unexecuted.",
+      "sourceReferences": [
+        "docs/ai-service-intake/README.md",
+        "docs/ai-service-intake/CORRECTIONS_2026-12-07.md"
+      ],
+      "testReferences": [
+        "apps/api/test/integration/request-intake.integration.spec.ts",
+        "apps/web/e2e/request-intake.real-api.spec.ts"
+      ],
+      "historicalAcceptance": "NOT_RELEASE_ACCEPTED",
+      "currentCandidateAcceptance": "NOT_ASSERTED_BY_THIS_SOURCE_AUDIT",
+      "hostedAcceptance": "NOT_ACCEPTED",
+      "supersedes": []
+    },
+    {
+      "program": "FOLLOWUP",
+      "id": "OTP-20261118-1207",
+      "title": "WhatsApp authentication and diagnostics",
+      "implementation": "IMPLEMENTED",
+      "delivered": "Phone/role identity and channel policies; later signup/recovery and bounded diagnostics.",
+      "remaining": "Actual delivery to authorized test recipients and all-role login; successful provider state check alone does not close it.",
+      "sourceReferences": [
+        "docs/production-readiness/otp-channel-20261118/IMPLEMENTATION_AND_VERIFICATION.md"
+      ],
+      "testReferences": [],
+      "historicalAcceptance": "NOT_RELEASE_ACCEPTED",
+      "currentCandidateAcceptance": "NOT_ASSERTED_BY_THIS_SOURCE_AUDIT",
+      "hostedAcceptance": "NOT_ACCEPTED",
+      "supersedes": []
+    },
+    {
+      "program": "FOLLOWUP",
+      "id": "PROVIDER-20261201-04",
+      "title": "Onboarding/media/submission recovery",
+      "implementation": "IMPLEMENTED",
+      "delivered": "Verified-phone, hours, upload and submission fixes (#250/#251); actual configured market initializer remains operator data.",
+      "remaining": "Verify intended market data, private evidence and full join/review journey on target.",
+      "sourceReferences": [
+        "docs/production-readiness/provider-onboarding-20261201/INCIDENT_AND_ACCEPTANCE.md"
+      ],
+      "testReferences": [],
+      "historicalAcceptance": "NOT_RELEASE_ACCEPTED",
+      "currentCandidateAcceptance": "NOT_ASSERTED_BY_THIS_SOURCE_AUDIT",
+      "hostedAcceptance": "NOT_ACCEPTED",
+      "supersedes": []
+    },
+    {
+      "program": "FOLLOWUP",
+      "id": "WORK-AREA-20261206",
+      "title": "Reviewed work area, market and currency",
+      "implementation": "IMPLEMENTED",
+      "delivered": "Provider request → independent admin review → atomic approved area/map/feed update (#254/#255).",
+      "remaining": "Read back target migration state after recovery; verify country/city catalogs, cross-market boundaries and approved currency/location changes.",
+      "sourceReferences": [
+        "docs/production-readiness/provider-work-area/README.md",
+        "docs/development/provider-market-consistency.md"
+      ],
+      "testReferences": [],
+      "historicalAcceptance": "NOT_RELEASE_ACCEPTED",
+      "currentCandidateAcceptance": "NOT_ASSERTED_BY_THIS_SOURCE_AUDIT",
+      "hostedAcceptance": "NOT_ACCEPTED",
+      "supersedes": []
+    },
+    {
+      "program": "FOLLOWUP",
+      "id": "ADMIN-20261206",
+      "title": "Provider review completeness",
+      "implementation": "IMPLEMENTED",
+      "delivered": "Independent portfolio, identity, profile-correction and work-area review; persisted decisions, revisions, fresh authority and protected evidence (#256).",
+      "remaining": "Prove identity preview, portfolio/experience decisions and current permission boundaries on deployed source.",
+      "sourceReferences": [
+        "docs/development/admin-provider-review-local-update.md",
+        "docs/production-readiness/admin-provider-review/ACCEPTANCE.md"
+      ],
+      "testReferences": [],
+      "historicalAcceptance": "NOT_RELEASE_ACCEPTED",
+      "currentCandidateAcceptance": "NOT_ASSERTED_BY_THIS_SOURCE_AUDIT",
+      "hostedAcceptance": "NOT_ACCEPTED",
+      "supersedes": []
+    },
+    {
+      "program": "FOLLOWUP",
+      "id": "SESSION-20261206",
+      "title": "Actual account ownership and request visibility",
+      "implementation": "IMPLEMENTED",
+      "delivered": "Account identity is visible before publication; self-request exclusion remains authoritative (#257).",
+      "remaining": "Use separate browser sessions for client/provider acceptance; preserve exclusion/IDOR guards.",
+      "sourceReferences": ["docs/production-readiness/marketplace-session/ACCEPTANCE.md"],
+      "testReferences": [],
+      "historicalAcceptance": "NOT_RELEASE_ACCEPTED",
+      "currentCandidateAcceptance": "NOT_ASSERTED_BY_THIS_SOURCE_AUDIT",
+      "hostedAcceptance": "NOT_ACCEPTED",
+      "supersedes": []
+    },
+    {
+      "program": "FOLLOWUP",
+      "id": "SUPPORT-20261206",
+      "title": "Support service desk",
+      "implementation": "IMPLEMENTED",
+      "delivered": "Ticket number, global count, FIFO/capacity, assignment, state, Enter-send, realtime, closure feedback/statistics (#258).",
+      "remaining": "Read back target migration state after recovery; verify realtime flags and 14 HTTP/migration + 2 browser + K06 required gates, then hosted operation.",
+      "sourceReferences": ["docs/production-readiness/support-service-desk/ACCEPTANCE.md"],
+      "testReferences": [],
+      "historicalAcceptance": "NOT_RELEASE_ACCEPTED",
+      "currentCandidateAcceptance": "NOT_ASSERTED_BY_THIS_SOURCE_AUDIT",
+      "hostedAcceptance": "NOT_ACCEPTED",
+      "supersedes": []
+    },
+    {
+      "program": "FOLLOWUP",
+      "id": "MEDIA-20261207",
+      "title": "Portfolio storage recovery",
+      "implementation": "IMPLEMENTED_WITH_CURRENT_CANDIDATE_REPAIR_REQUIRED",
+      "delivered": "Stable local roots, fault classification and honest retry/save status (#260), integrated into #261.",
+      "remaining": "Fix current merge regression; recover truly absent image bytes from original storage/backup, validate S3 on hosted release.",
+      "sourceReferences": ["docs/development/LOCAL_MEDIA_RECOVERY.md"],
+      "testReferences": [],
+      "historicalAcceptance": "NOT_RELEASE_ACCEPTED",
+      "currentCandidateAcceptance": "NOT_ASSERTED_BY_THIS_SOURCE_AUDIT",
+      "hostedAcceptance": "NOT_ACCEPTED",
+      "supersedes": []
+    },
+    {
+      "program": "FOLLOWUP",
+      "id": "PR261",
+      "title": "Expanded intake, session and media correction",
+      "implementation": "IMPLEMENTED_WITH_CURRENT_CANDIDATE_REPAIR_REQUIRED",
+      "delivered": "24 category choices, detailed work types, multiple independent items, session refresh and media availability changes.",
+      "remaining": "Repair observed merge/compiler errors and stale PR Final SHA; require actual current-head CI and security results.",
+      "sourceReferences": ["docs/ai-service-intake/CORRECTIONS_2026-12-07.md"],
+      "testReferences": [],
+      "historicalAcceptance": "NOT_RELEASE_ACCEPTED",
+      "currentCandidateAcceptance": "NOT_ASSERTED_BY_THIS_SOURCE_AUDIT",
+      "hostedAcceptance": "NOT_ACCEPTED",
+      "supersedes": []
+    }
+  ],
+  "legacyArchives": [
+    {
+      "historicalLabel": "sprint-02",
+      "references": ["docs/sprint-02/CONSTRAINTS.md", "docs/sprint-02/ROLLBACK.md"],
+      "currentAcceptanceOwners": ["R07", "R17", "R25"],
+      "status": "ARCHIVE_NOT_CURRENT_ACCEPTANCE"
+    },
+    {
+      "historicalLabel": "sprint-03",
+      "references": ["docs/sprint-03/EXCEPTIONS.md", "docs/sprint-03/ROLLBACK.md"],
+      "currentAcceptanceOwners": ["R07", "R17", "R25"],
+      "status": "ARCHIVE_NOT_CURRENT_ACCEPTANCE"
+    },
+    {
+      "historicalLabel": "sprint-09",
+      "references": [
+        "docs/sprint-09/INSPECTION.md",
+        "docs/sprint-09/REPORT-9A.md",
+        "docs/sprint-09/THREAT-MODEL.md"
+      ],
+      "currentAcceptanceOwners": ["R07", "R17", "R25"],
+      "status": "ARCHIVE_NOT_CURRENT_ACCEPTANCE"
+    },
+    {
+      "historicalLabel": "sprint-09b",
+      "references": [
+        "docs/sprint-09b/ARCHITECTURE.md",
+        "docs/sprint-09b/COMPLETION-MATRIX.md",
+        "docs/sprint-09b/INHERITED-STATE.md",
+        "docs/sprint-09b/STATUS.md",
+        "docs/sprint-09b/TEST-ISOLATION.md",
+        "docs/sprint-09b/UX-UI-COMPONENT-AUDIT.md"
+      ],
+      "currentAcceptanceOwners": ["R08", "R09", "R10", "R17"],
+      "status": "ARCHIVE_NOT_CURRENT_ACCEPTANCE"
+    },
+    {
+      "historicalLabel": "sprint-09b10",
+      "references": ["docs/sprint-09b10/PROVIDER_PORTFOLIO.md"],
+      "currentAcceptanceOwners": ["R08", "R09", "R10", "R17"],
+      "status": "ARCHIVE_NOT_CURRENT_ACCEPTANCE"
+    },
+    {
+      "historicalLabel": "sprint-09b11",
+      "references": ["docs/sprint-09b11/PROVIDER_VERIFICATION_EXPERIENCE.md"],
+      "currentAcceptanceOwners": ["R08", "R09", "R10", "R17"],
+      "status": "ARCHIVE_NOT_CURRENT_ACCEPTANCE"
+    },
+    {
+      "historicalLabel": "sprint-09b12",
+      "references": ["docs/sprint-09b12/ADMIN_VERIFICATION_UX.md"],
+      "currentAcceptanceOwners": ["R08", "R09", "R10", "R17"],
+      "status": "ARCHIVE_NOT_CURRENT_ACCEPTANCE"
+    },
+    {
+      "historicalLabel": "sprint-09b13",
+      "references": ["docs/sprint-09b13/PROVIDER_JOURNEY.md"],
+      "currentAcceptanceOwners": ["R08", "R09", "R10", "R17"],
+      "status": "ARCHIVE_NOT_CURRENT_ACCEPTANCE"
+    },
+    {
+      "historicalLabel": "sprint-09b14",
+      "references": ["docs/sprint-09b14/RELEASE_READINESS.md"],
+      "currentAcceptanceOwners": ["R08", "R09", "R10", "R17"],
+      "status": "ARCHIVE_NOT_CURRENT_ACCEPTANCE"
+    },
+    {
+      "historicalLabel": "sprint-09b16",
+      "references": ["docs/sprint-09b16/ONBOARDING_V2_HUB.md"],
+      "currentAcceptanceOwners": ["R08", "R09", "R10", "R17"],
+      "status": "ARCHIVE_NOT_CURRENT_ACCEPTANCE"
+    },
+    {
+      "historicalLabel": "sprint-09b17",
+      "references": ["docs/sprint-09b17/BASICS_AND_AVATAR.md"],
+      "currentAcceptanceOwners": ["R08", "R09", "R10", "R17"],
+      "status": "ARCHIVE_NOT_CURRENT_ACCEPTANCE"
+    },
+    {
+      "historicalLabel": "sprint-09b18",
+      "references": ["docs/sprint-09b18/SERVICES_AND_TITLE.md"],
+      "currentAcceptanceOwners": ["R08", "R09", "R10", "R17"],
+      "status": "ARCHIVE_NOT_CURRENT_ACCEPTANCE"
+    },
+    {
+      "historicalLabel": "sprint-09b19",
+      "references": ["docs/sprint-09b19/SERVICE_AREA_AND_PRIVACY.md"],
+      "currentAcceptanceOwners": ["R08", "R09", "R10", "R17"],
+      "status": "ARCHIVE_NOT_CURRENT_ACCEPTANCE"
+    },
+    {
+      "historicalLabel": "sprint-09b20",
+      "references": ["docs/sprint-09b20/EARNED_SERVICE_AREA.md"],
+      "currentAcceptanceOwners": ["R08", "R09", "R10", "R17"],
+      "status": "ARCHIVE_NOT_CURRENT_ACCEPTANCE"
+    },
+    {
+      "historicalLabel": "sprint-09b21",
+      "references": ["docs/sprint-09b21/BULK_AVAILABILITY.md"],
+      "currentAcceptanceOwners": ["R08", "R09", "R10", "R17"],
+      "status": "ARCHIVE_NOT_CURRENT_ACCEPTANCE"
+    },
+    {
+      "historicalLabel": "sprint-09b22",
+      "references": ["docs/sprint-09b22/PUBLIC_PROFILE_AND_PORTFOLIO.md"],
+      "currentAcceptanceOwners": ["R08", "R09", "R10", "R17"],
+      "status": "ARCHIVE_NOT_CURRENT_ACCEPTANCE"
+    },
+    {
+      "historicalLabel": "sprint-09b23",
+      "references": ["docs/sprint-09b23/REVIEW_AND_SUBMIT.md"],
+      "currentAcceptanceOwners": ["R08", "R09", "R10", "R17"],
+      "status": "ARCHIVE_NOT_CURRENT_ACCEPTANCE"
+    },
+    {
+      "historicalLabel": "sprint-09b24",
+      "references": ["docs/sprint-09b24/REVIEW_STATUS_AND_WITHDRAWAL.md"],
+      "currentAcceptanceOwners": ["R08", "R09", "R10", "R17"],
+      "status": "ARCHIVE_NOT_CURRENT_ACCEPTANCE"
+    },
+    {
+      "historicalLabel": "sprint-09b25",
+      "references": ["docs/sprint-09b25/HARDENING.md"],
+      "currentAcceptanceOwners": ["R08", "R09", "R10", "R17"],
+      "status": "ARCHIVE_NOT_CURRENT_ACCEPTANCE"
+    },
+    {
+      "historicalLabel": "sprint-09b26",
+      "references": ["docs/sprint-09b26/PROVIDER_ONBOARDING_V2_RELEASE.md"],
+      "currentAcceptanceOwners": ["R08", "R09", "R10", "R17"],
+      "status": "ARCHIVE_NOT_CURRENT_ACCEPTANCE"
+    },
+    {
+      "historicalLabel": "sprint-09b28",
+      "references": ["docs/sprint-09b28/PROVIDER_ONBOARDING_PERSISTENCE_MOBILE_FIRST.md"],
+      "currentAcceptanceOwners": ["R08", "R09", "R10", "R17"],
+      "status": "ARCHIVE_NOT_CURRENT_ACCEPTANCE"
+    },
+    {
+      "historicalLabel": "sprint-09b3",
+      "references": [
+        "docs/sprint-09b3/RESTRICTED_EVIDENCE_UPLOAD.md",
+        "docs/sprint-09b3/STATUS.md"
+      ],
+      "currentAcceptanceOwners": ["R08", "R09", "R10", "R17"],
+      "status": "ARCHIVE_NOT_CURRENT_ACCEPTANCE"
+    },
+    {
+      "historicalLabel": "sprint-09b4",
+      "references": ["docs/sprint-09b4/EVIDENCE_SCANNING_AND_QUARANTINE.md"],
+      "currentAcceptanceOwners": ["R08", "R09", "R10", "R17"],
+      "status": "ARCHIVE_NOT_CURRENT_ACCEPTANCE"
+    },
+    {
+      "historicalLabel": "sprint-09b5",
+      "references": ["docs/sprint-09b5/CASE_WORKFLOW.md"],
+      "currentAcceptanceOwners": ["R08", "R09", "R10", "R17"],
+      "status": "ARCHIVE_NOT_CURRENT_ACCEPTANCE"
+    },
+    {
+      "historicalLabel": "sprint-09b7",
+      "references": ["docs/sprint-09b7/WORK_ACCESS_LIFECYCLE.md"],
+      "currentAcceptanceOwners": ["R08", "R09", "R10", "R17"],
+      "status": "ARCHIVE_NOT_CURRENT_ACCEPTANCE"
+    },
+    {
+      "historicalLabel": "sprint-09b8",
+      "references": ["docs/sprint-09b8/ROUTE_CAPABILITY_MATRIX.md"],
+      "currentAcceptanceOwners": ["R08", "R09", "R10", "R17"],
+      "status": "ARCHIVE_NOT_CURRENT_ACCEPTANCE"
+    },
+    {
+      "historicalLabel": "sprint-09b9",
+      "references": ["docs/sprint-09b9/REDACTED_MARKETPLACE_PREVIEW.md"],
+      "currentAcceptanceOwners": ["R08", "R09", "R10", "R17"],
+      "status": "ARCHIVE_NOT_CURRENT_ACCEPTANCE"
+    },
+    {
+      "historicalLabel": "sprint-12",
+      "references": [
+        "docs/sprint-12/ADR-12A-sensitive-journeys.md",
+        "docs/sprint-12/ADR-12B-evidence-retention.md",
+        "docs/sprint-12/README.md"
+      ],
+      "currentAcceptanceOwners": ["R17", "R20", "R36"],
+      "status": "ARCHIVE_NOT_CURRENT_ACCEPTANCE"
+    },
+    {
+      "historicalLabel": "Sprints 5.1.3–7.2",
+      "references": [
+        "docs/sprints/master-integration-completion-report.md",
+        "docs/sprints/sprint-7.1-runtime-stabilization-review.md",
+        "docs/sprints/sprint-7.2-runtime-500-elimination-review.md"
+      ],
+      "currentAcceptanceOwners": ["R07", "R17", "R25"],
+      "status": "HISTORICAL_SOURCE_REPORT"
+    },
+    {
+      "historicalLabel": "09B.29 and Provider V2 phases",
+      "references": [
+        "docs/provider-experience-v2/STATUS.md",
+        "docs/provider-experience-v2/PHASE5_VERIFICATION.md"
+      ],
+      "currentAcceptanceOwners": ["R08", "R09", "R10", "R17"],
+      "status": "HISTORICAL_SOURCE_REPORT"
+    },
+    {
+      "historicalLabel": "money Sprint 13–15",
+      "references": [
+        "docs/money/README.md",
+        "docs/money/SPRINT_13_BACKLOG.md",
+        "docs/production-readiness/post-r18/CROSSWALK.md"
+      ],
+      "currentAcceptanceOwners": ["R15", "R19", "R24", "R29", "R30", "R31", "R32", "R33", "R34"],
+      "status": "LEGACY_NAMESPACE_NOT_R13"
+    }
+  ],
+  "unresolvedHistoricalScope": [
+    {
+      "label": "Sprint 12 47-point list",
+      "fact": "README and closure matrix reference a 47-point source list that is not included in the repository.",
+      "action": "Use existing ticket/slice acceptance and current R17/R20 evidence; do not invent N/47 completion.",
+      "references": [
+        "docs/sprint-12/closure/REQUIREMENTS_MATRIX.md",
+        "docs/sprint-12/closure/HANDOFF.md"
+      ]
+    },
+    {
+      "label": "S11 / S12 in Production Wave A",
+      "fact": "MERGE_POLICY and PARALLEL_DEVELOPMENT_POLICY define S01–S10; no distinct production-wave S11/S12 definition was found. Sprint 12 product work is a separate historical namespace.",
+      "action": "Do not fabricate new S IDs or silently identify S12 with R12."
+    }
+  ],
+  "coverage": {
+    "S": 10,
+    "R": 38,
+    "G": 4,
+    "K": 10,
+    "INTAKE": 3,
+    "FOLLOWUP": 8
+  },
+  "referenceValidation": {
+    "checkedReferenceCount": 194,
+    "allReferencedPathsExist": true,
+    "meaning": "Existence and targeted source inspection only; not execution proof."
+  },
+  "result": "RELEASE_NOT_CERTIFIED"
+}

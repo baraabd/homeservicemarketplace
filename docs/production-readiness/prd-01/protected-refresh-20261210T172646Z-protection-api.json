@@ -1,0 +1,544 @@
+{
+  "capturedAt": "2026-12-10T17:26:46.789Z",
+  "repository": "baraabd/homeservicemarketplace",
+  "branch": "develop",
+  "head": "9f9ed0acb5374312d31fd8d889475e198b605b53",
+  "branchEndpoint": "https://api.github.com/repos/baraabd/homeservicemarketplace/branches/develop",
+  "before": {
+    "protected": true,
+    "protection": {
+      "enabled": true,
+      "required_status_checks": {
+        "enforcement_level": "everyone",
+        "contexts": [
+          "Analyze JavaScript/TypeScript",
+          "CI gate",
+          "Dev browser startup (ubuntu-latest)",
+          "Dev browser startup (windows-latest)",
+          "Production governance",
+          "R04 real browser, SMTP and Postgres",
+          "R26 cookies, authorization and enforced CSP",
+          "Real Seeker Provider Admin startup",
+          "Staging boundary gate",
+          "Staging image boundaries",
+          "Staging release controls (ubuntu-latest)",
+          "Staging release controls (windows-latest)",
+          "CodeQL"
+        ],
+        "checks": [
+          {
+            "context": "Analyze JavaScript/TypeScript",
+            "app_id": 15368
+          },
+          {
+            "context": "CI gate",
+            "app_id": 15368
+          },
+          {
+            "context": "Dev browser startup (ubuntu-latest)",
+            "app_id": 15368
+          },
+          {
+            "context": "Dev browser startup (windows-latest)",
+            "app_id": 15368
+          },
+          {
+            "context": "Production governance",
+            "app_id": 15368
+          },
+          {
+            "context": "R04 real browser, SMTP and Postgres",
+            "app_id": 15368
+          },
+          {
+            "context": "R26 cookies, authorization and enforced CSP",
+            "app_id": 15368
+          },
+          {
+            "context": "Real Seeker Provider Admin startup",
+            "app_id": 15368
+          },
+          {
+            "context": "Staging boundary gate",
+            "app_id": 15368
+          },
+          {
+            "context": "Staging image boundaries",
+            "app_id": 15368
+          },
+          {
+            "context": "Staging release controls (ubuntu-latest)",
+            "app_id": 15368
+          },
+          {
+            "context": "Staging release controls (windows-latest)",
+            "app_id": 15368
+          },
+          {
+            "context": "CodeQL",
+            "app_id": 57789
+          }
+        ]
+      }
+    }
+  },
+  "after": {
+    "protected": true,
+    "protection": {
+      "enabled": true,
+      "required_status_checks": {
+        "enforcement_level": "everyone",
+        "contexts": [
+          "Analyze JavaScript/TypeScript",
+          "CI gate",
+          "Dev browser startup (ubuntu-latest)",
+          "Dev browser startup (windows-latest)",
+          "Production governance",
+          "R04 real browser, SMTP and Postgres",
+          "R26 cookies, authorization and enforced CSP",
+          "Real Seeker Provider Admin startup",
+          "Staging boundary gate",
+          "Staging image boundaries",
+          "Staging release controls (ubuntu-latest)",
+          "Staging release controls (windows-latest)",
+          "CodeQL"
+        ],
+        "checks": [
+          {
+            "context": "Analyze JavaScript/TypeScript",
+            "app_id": 15368
+          },
+          {
+            "context": "CI gate",
+            "app_id": 15368
+          },
+          {
+            "context": "Dev browser startup (ubuntu-latest)",
+            "app_id": 15368
+          },
+          {
+            "context": "Dev browser startup (windows-latest)",
+            "app_id": 15368
+          },
+          {
+            "context": "Production governance",
+            "app_id": 15368
+          },
+          {
+            "context": "R04 real browser, SMTP and Postgres",
+            "app_id": 15368
+          },
+          {
+            "context": "R26 cookies, authorization and enforced CSP",
+            "app_id": 15368
+          },
+          {
+            "context": "Real Seeker Provider Admin startup",
+            "app_id": 15368
+          },
+          {
+            "context": "Staging boundary gate",
+            "app_id": 15368
+          },
+          {
+            "context": "Staging image boundaries",
+            "app_id": 15368
+          },
+          {
+            "context": "Staging release controls (ubuntu-latest)",
+            "app_id": 15368
+          },
+          {
+            "context": "Staging release controls (windows-latest)",
+            "app_id": 15368
+          },
+          {
+            "context": "CodeQL",
+            "app_id": 57789
+          }
+        ]
+      }
+    }
+  },
+  "rulesets": {
+    "before": [],
+    "after": [],
+    "paginationComplete": true
+  },
+  "administrativeEndpointRead": {
+    "url": "https://api.github.com/repos/baraabd/homeservicemarketplace/branches/develop/protection",
+    "httpStatus": 403,
+    "errorCode": "FORBIDDEN",
+    "message": "Resource not accessible by integration"
+  },
+  "requiredChecks": [
+    {
+      "binding": {
+        "context": "Analyze JavaScript/TypeScript",
+        "app_id": 15368
+      },
+      "latestCheck": {
+        "id": 149185447564,
+        "name": "Analyze JavaScript/TypeScript",
+        "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39",
+        "status": "completed",
+        "conclusion": "success",
+        "started_at": "2026-12-10T13:25:14Z",
+        "completed_at": "2026-12-10T13:28:03Z",
+        "details_url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050926/job/149185447564",
+        "app": {
+          "id": 15368,
+          "slug": "github-actions"
+        },
+        "output": {
+          "annotations_count": 0
+        },
+        "pull_requests": [
+          {
+            "number": 261
+          }
+        ]
+      }
+    },
+    {
+      "binding": {
+        "context": "CI gate",
+        "app_id": 15368
+      },
+      "latestCheck": {
+        "id": 149211509496,
+        "name": "CI gate",
+        "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39",
+        "status": "completed",
+        "conclusion": "success",
+        "started_at": "2026-12-10T14:04:18Z",
+        "completed_at": "2026-12-10T14:04:21Z",
+        "details_url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050941/job/149211509496",
+        "app": {
+          "id": 15368,
+          "slug": "github-actions"
+        },
+        "output": {
+          "annotations_count": 0
+        },
+        "pull_requests": [
+          {
+            "number": 261
+          }
+        ]
+      }
+    },
+    {
+      "binding": {
+        "context": "Dev browser startup (ubuntu-latest)",
+        "app_id": 15368
+      },
+      "latestCheck": {
+        "id": 149185447527,
+        "name": "Dev browser startup (ubuntu-latest)",
+        "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39",
+        "status": "completed",
+        "conclusion": "success",
+        "started_at": "2026-12-10T13:25:13Z",
+        "completed_at": "2026-12-10T13:29:30Z",
+        "details_url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050708/job/149185447527",
+        "app": {
+          "id": 15368,
+          "slug": "github-actions"
+        },
+        "output": {
+          "annotations_count": 0
+        },
+        "pull_requests": [
+          {
+            "number": 261
+          }
+        ]
+      }
+    },
+    {
+      "binding": {
+        "context": "Dev browser startup (windows-latest)",
+        "app_id": 15368
+      },
+      "latestCheck": {
+        "id": 149185447059,
+        "name": "Dev browser startup (windows-latest)",
+        "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39",
+        "status": "completed",
+        "conclusion": "success",
+        "started_at": "2026-12-10T13:25:15Z",
+        "completed_at": "2026-12-10T13:38:43Z",
+        "details_url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050708/job/149185447059",
+        "app": {
+          "id": 15368,
+          "slug": "github-actions"
+        },
+        "output": {
+          "annotations_count": 0
+        },
+        "pull_requests": [
+          {
+            "number": 261
+          }
+        ]
+      }
+    },
+    {
+      "binding": {
+        "context": "Production governance",
+        "app_id": 15368
+      },
+      "latestCheck": {
+        "id": 149185453484,
+        "name": "Production governance",
+        "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39",
+        "status": "completed",
+        "conclusion": "success",
+        "started_at": "2026-12-10T13:25:21Z",
+        "completed_at": "2026-12-10T13:25:45Z",
+        "details_url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050761/job/149185453484",
+        "app": {
+          "id": 15368,
+          "slug": "github-actions"
+        },
+        "output": {
+          "annotations_count": 1
+        },
+        "pull_requests": [
+          {
+            "number": 261
+          }
+        ]
+      }
+    },
+    {
+      "binding": {
+        "context": "R04 real browser, SMTP and Postgres",
+        "app_id": 15368
+      },
+      "latestCheck": {
+        "id": 149185447910,
+        "name": "R04 real browser, SMTP and Postgres",
+        "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39",
+        "status": "completed",
+        "conclusion": "success",
+        "started_at": "2026-12-10T13:25:13Z",
+        "completed_at": "2026-12-10T13:31:37Z",
+        "details_url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050887/job/149185447910",
+        "app": {
+          "id": 15368,
+          "slug": "github-actions"
+        },
+        "output": {
+          "annotations_count": 1
+        },
+        "pull_requests": [
+          {
+            "number": 261
+          }
+        ]
+      }
+    },
+    {
+      "binding": {
+        "context": "R26 cookies, authorization and enforced CSP",
+        "app_id": 15368
+      },
+      "latestCheck": {
+        "id": 149185446682,
+        "name": "R26 cookies, authorization and enforced CSP",
+        "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39",
+        "status": "completed",
+        "conclusion": "success",
+        "started_at": "2026-12-10T13:25:14Z",
+        "completed_at": "2026-12-10T13:28:09Z",
+        "details_url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050611/job/149185446682",
+        "app": {
+          "id": 15368,
+          "slug": "github-actions"
+        },
+        "output": {
+          "annotations_count": 0
+        },
+        "pull_requests": [
+          {
+            "number": 261
+          }
+        ]
+      }
+    },
+    {
+      "binding": {
+        "context": "Real Seeker Provider Admin startup",
+        "app_id": 15368
+      },
+      "latestCheck": {
+        "id": 149185451039,
+        "name": "Real Seeker Provider Admin startup",
+        "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39",
+        "status": "completed",
+        "conclusion": "success",
+        "started_at": "2026-12-10T13:25:13Z",
+        "completed_at": "2026-12-10T13:33:27Z",
+        "details_url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556051033/job/149185451039",
+        "app": {
+          "id": 15368,
+          "slug": "github-actions"
+        },
+        "output": {
+          "annotations_count": 0
+        },
+        "pull_requests": [
+          {
+            "number": 261
+          }
+        ]
+      }
+    },
+    {
+      "binding": {
+        "context": "Staging boundary gate",
+        "app_id": 15368
+      },
+      "latestCheck": {
+        "id": 149188142955,
+        "name": "Staging boundary gate",
+        "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39",
+        "status": "completed",
+        "conclusion": "success",
+        "started_at": "2026-12-10T13:29:19Z",
+        "completed_at": "2026-12-10T13:29:21Z",
+        "details_url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050791/job/149188142955",
+        "app": {
+          "id": 15368,
+          "slug": "github-actions"
+        },
+        "output": {
+          "annotations_count": 0
+        },
+        "pull_requests": [
+          {
+            "number": 261
+          }
+        ]
+      }
+    },
+    {
+      "binding": {
+        "context": "Staging image boundaries",
+        "app_id": 15368
+      },
+      "latestCheck": {
+        "id": 149185450203,
+        "name": "Staging image boundaries",
+        "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39",
+        "status": "completed",
+        "conclusion": "success",
+        "started_at": "2026-12-10T13:25:14Z",
+        "completed_at": "2026-12-10T13:29:17Z",
+        "details_url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050791/job/149185450203",
+        "app": {
+          "id": 15368,
+          "slug": "github-actions"
+        },
+        "output": {
+          "annotations_count": 1
+        },
+        "pull_requests": [
+          {
+            "number": 261
+          }
+        ]
+      }
+    },
+    {
+      "binding": {
+        "context": "Staging release controls (ubuntu-latest)",
+        "app_id": 15368
+      },
+      "latestCheck": {
+        "id": 149185449517,
+        "name": "Staging release controls (ubuntu-latest)",
+        "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39",
+        "status": "completed",
+        "conclusion": "success",
+        "started_at": "2026-12-10T13:25:14Z",
+        "completed_at": "2026-12-10T13:25:27Z",
+        "details_url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050791/job/149185449517",
+        "app": {
+          "id": 15368,
+          "slug": "github-actions"
+        },
+        "output": {
+          "annotations_count": 1
+        },
+        "pull_requests": [
+          {
+            "number": 261
+          }
+        ]
+      }
+    },
+    {
+      "binding": {
+        "context": "Staging release controls (windows-latest)",
+        "app_id": 15368
+      },
+      "latestCheck": {
+        "id": 149185450092,
+        "name": "Staging release controls (windows-latest)",
+        "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39",
+        "status": "completed",
+        "conclusion": "success",
+        "started_at": "2026-12-10T13:25:14Z",
+        "completed_at": "2026-12-10T13:25:41Z",
+        "details_url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48556050791/job/149185450092",
+        "app": {
+          "id": 15368,
+          "slug": "github-actions"
+        },
+        "output": {
+          "annotations_count": 1
+        },
+        "pull_requests": [
+          {
+            "number": 261
+          }
+        ]
+      }
+    },
+    {
+      "binding": {
+        "context": "CodeQL",
+        "app_id": 57789
+      },
+      "latestCheck": {
+        "id": 149187211009,
+        "name": "CodeQL",
+        "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39",
+        "status": "completed",
+        "conclusion": "success",
+        "started_at": "2026-12-10T13:27:53Z",
+        "completed_at": "2026-12-10T13:27:57Z",
+        "details_url": "https://github.com/baraabd/homeservicemarketplace/runs/149187211009",
+        "app": {
+          "id": 57789,
+          "slug": "github-advanced-security"
+        },
+        "output": {
+          "annotations_count": 0
+        },
+        "pull_requests": [
+          {
+            "number": 261
+          }
+        ]
+      }
+    }
+  ],
+  "uiEvidenceReference": {
+    "ruleUrl": "https://github.com/baraabd/homeservicemarketplace/settings/branch_protection_rules/87688379",
+    "provenance": "Root reports authenticated saved-rule UI readback. This collector did not read or synthesize the administrative REST policy; UI evidence remains separate."
+  }
+}

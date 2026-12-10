@@ -1,0 +1,15 @@
+{
+  "file": "protected-refresh-20261210T172646Z-snapshot.json",
+  "validatedAt": "2026-12-10T17:27:23Z",
+  "expected": {
+    "repository": "baraabd/homeservicemarketplace",
+    "prNumber": 261,
+    "headSha": "1860f09c6695930bacc7dae8370cc6998b4e9a39",
+    "baseSha": "9f9ed0acb5374312d31fd8d889475e198b605b53",
+    "now": 1796923643000
+  },
+  "errors": [],
+  "result": "PASS",
+  "validator": "unchanged .github/scripts/pr-acceptance.mjs",
+  "originalLocalFile": "/workspace/scratch/37b9286004d9/evidence-pr261/protected-refresh-20261210T172646Z-snapshot.json"
+}

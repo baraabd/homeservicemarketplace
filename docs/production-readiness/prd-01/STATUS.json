@@ -1,0 +1,341 @@
+{
+  "schemaVersion": 1,
+  "program": "PRD-01",
+  "observedOn": "2026-12-10",
+  "timezone": "Europe/Stockholm",
+  "updatedAt": "2026-12-10T17:40:52Z",
+  "repository": "baraabd/homeservicemarketplace",
+  "releaseDecision": "NO_GO",
+  "source": {
+    "auditedBeforeRepair": "101fa590a13bf58afbdba077db61bbf740ca68f8",
+    "develop": "1a06dd7d3a8c3870ed6bcfddad72160bc31e19e8",
+    "main": "3a73ff52b7d19a67c6c30279ea31038c186abb27",
+    "repairedPr": 261,
+    "repairedHead": "1860f09c6695930bacc7dae8370cc6998b4e9a39",
+    "repairedTree": "15a2730ece1ec6d60673e141970dd500c93a976f",
+    "documentationBranchStartBase": "9f9ed0acb5374312d31fd8d889475e198b605b53",
+    "mergeCommit": "1a06dd7d3a8c3870ed6bcfddad72160bc31e19e8"
+  },
+  "outcomes": {
+    "repositoryAudit": "COMPLETE",
+    "sprintRegister": "COMPLETE_73_ENTRIES",
+    "repairPublication": "PUBLISHED",
+    "technicalAcceptance": "PASS",
+    "effectiveProtection": "VERIFIED_SAVED_UI_AND_LIVE_BRANCH_API",
+    "hostedAcceptance": "BLOCKED",
+    "productionAcceptance": "NO_GO",
+    "extendedWorkflowAcceptance": "PASS",
+    "integration": "MERGED",
+    "stagingRecovery": "ALL_OFFLINE_STORAGE_RECOVERY_BLOCKED"
+  },
+  "localVerification": {
+    "node": "24.21.0",
+    "pnpm": "10.32.1",
+    "frozenInstall": "PASS",
+    "apiFull": {
+      "passed": 6727,
+      "passedSuites": 353,
+      "skipped": 2164,
+      "skippedSuites": 122,
+      "failed": 0,
+      "source": "security follow-up; application/dependency bytes unchanged in final control registration"
+    },
+    "webFull": {
+      "passed": 3797,
+      "passedFiles": 286,
+      "failed": 0,
+      "skipped": 0,
+      "source": "initial media repair; Web source/dependency resolutions unchanged by follow-ups"
+    },
+    "governanceTests": {
+      "passed": 632,
+      "source": "initial merge repair"
+    },
+    "focusedMongo": {
+      "passed": 34,
+      "includedInApiTotal": true
+    },
+    "r27RegressionTests": {
+      "passed": 27
+    },
+    "dependencyAudits": {
+      "full": "ZERO_FINDINGS",
+      "production": "ZERO_FINDINGS",
+      "exceptionsAdded": false
+    },
+    "r27Controls": {
+      "baseline": "707dcb4150828830a9bb6179a5d475423f15f279",
+      "repair": "04b6ed9ecd3c611bec07746e0c0ed8a4d62bc76a",
+      "bothIndependentFrozenGenerateBuildTypecheck": "PASS",
+      "identicalDependencyPaths": 26,
+      "actualFinalSourceSelector": "PASS"
+    },
+    "typechecksAndBuilds": "PASS",
+    "localAffectedBrowser": {
+      "status": "BLOCKED",
+      "reason": "Pinned Chromium official download HTTP 403",
+      "discoveredCases": 105,
+      "executedCases": 0
+    }
+  },
+  "reviewBoundaries": {
+    "sourceInspectionIsNotExecution": true,
+    "historicalAcceptanceIsNotCurrentAcceptance": true,
+    "overlappingCountsNotAdditive": true,
+    "financialPayoutsSeparateFromSubscriptionCollections": true
+  },
+  "productionBlockers": [
+    {
+      "id": "HOSTED_RUNTIME",
+      "evidence": "HOSTED_CONTINUATION_2026-12-10_1542Z.md",
+      "observed": "Both Railway environments have ten offline service records and zero active deployments at17:22:56Z. The three staging dependencies were removed after coordinated signal-driven shutdown at15:15Z; actor/reason unknown. No hosted application acceptance."
+    },
+    {
+      "id": "MINIO_ARTIFACT",
+      "evidence": "storage-recovery/MINIO_RECOVERY_PLAN.md",
+      "observed": "Unaccepted deployment7b92 is REMOVED. Historical final OCI digests recovered, but retrievable immutable artifact/binary compatibility and verified backup are unresolved. Observed Nov9/Dec10 MinIO module is affected by GHSA-9c4q-hq6p-c237; no fixed OSS module listed. Nov12 cached binary identity unknown; no in-place AIStor migration performed."
+    },
+    {
+      "id": "RECOVERY",
+      "evidence": "STAGING_RECOVERY_2026-12-10.md",
+      "observed": "Native manual backup refused because workspace is not Pro; no backup created. Exact migration names/checksums and restore drill remain unverified; liveRows86 is only a statistics estimate."
+    },
+    {
+      "id": "EXTERNAL_PROVIDERS",
+      "evidence": "HOSTED_READINESS_2026-12-10.md",
+      "observed": "Both APIs lack OPENAI_API_KEY and OPENAI_MODEL names; staging WhatsApp inputs and actual authorized receipt evidence outstanding"
+    },
+    {
+      "id": "G3",
+      "evidence": "SPRINT_AUDIT.md",
+      "observed": "Integrated source but seven mandatory evidence categories NOT_RUN"
+    },
+    {
+      "id": "R34_R38",
+      "evidence": "sprint-audit.json",
+      "observed": "58 of58 reserved runtime paths absent; final runtime delivery and certification remain"
+    },
+    {
+      "id": "HOSTED_COMPATIBILITY",
+      "evidence": "STAGING_ACCEPTANCE_PLAN.md",
+      "observed": "Hosted PostgreSQL18/Redis8.2 vs CI PostgreSQL16/Redis7; compatible candidate proof required, no retained-volume downgrade"
+    }
+  ],
+  "authorizationOrInputQuestions": {
+    "otpRecipient": "Requested authorized test number; no message sent",
+    "aiConfiguration": "Requested existing approved secret-store configuration; no secret value requested",
+    "shutdownAndExternalBackup": "Requested shutdown intent and external backup location"
+  },
+  "noDeploymentPerformed": false,
+  "noProductionDataChanged": true,
+  "records": {
+    "initialAudit": "SPRINT_AUDIT.md",
+    "registry": "sprint-audit.json",
+    "coordinator": "README.md",
+    "hosted": "HOSTED_READINESS_2026-12-10.md",
+    "stagingPlan": "STAGING_ACCEPTANCE_PLAN.md",
+    "technicalAcceptance": "PR261_ACCEPTANCE.md",
+    "stagingRecovery": "STAGING_RECOVERY_2026-12-10.md",
+    "protection": "protection-applied-2026-12-10.json",
+    "integration": "pr261-merge-receipt.json",
+    "latestHosted": "HOSTED_CONTINUATION_2026-12-10_1542Z.md",
+    "storageRecovery": "storage-recovery/MINIO_RECOVERY_PLAN.md",
+    "arabicSummary": "SUMMARY_AR.md"
+  },
+  "remoteVerification": {
+    "headSha": "1860f09c6695930bacc7dae8370cc6998b4e9a39",
+    "headTree": "15a2730ece1ec6d60673e141970dd500c93a976f",
+    "capturedAt": "2026-12-10T17:26:46.789Z",
+    "validatedAt": "2026-12-10T17:27:23Z",
+    "technicalAcceptance": "PASS",
+    "unchangedValidator": true,
+    "workflowFamilies": 11,
+    "successfulSelectedJobs": 40,
+    "requiredArtifactCount": 7,
+    "artifactManifests": 56,
+    "officialCodeQL": {
+      "id": 149187211009,
+      "name": "CodeQL",
+      "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-12-10T13:27:53Z",
+      "completed_at": "2026-12-10T13:27:57Z",
+      "details_url": "https://github.com/baraabd/homeservicemarketplace/runs/149187211009",
+      "app": {
+        "id": 57789,
+        "slug": "github-advanced-security"
+      },
+      "output": {
+        "annotations_count": 0
+      },
+      "pull_requests": [
+        {
+          "number": 261
+        }
+      ]
+    },
+    "ciRun": 48556050941,
+    "ciAttempt": 2,
+    "infraOnlyReruns": 1,
+    "reexecutedJobs": 3,
+    "preservedSuccessfulJobs": 19,
+    "apiRealPostgresRedis": {
+      "passed": 8782,
+      "skipped": 109,
+      "suitesPassed": 457,
+      "suitesSkipped": 18,
+      "originalJobId": 149188743697
+    },
+    "webUnit": {
+      "passed": 3797,
+      "skipped": 0,
+      "suitesPassed": 286,
+      "originalJobId": 149186501757
+    },
+    "browserMockContract": {
+      "discovered": 1317,
+      "passed": 950,
+      "skipped": 367,
+      "failed": 0,
+      "workers": 2,
+      "retries": 0,
+      "durationMinutes": 13.3
+    },
+    "affectedPortfolioCasesPassed": 105,
+    "phase5RealApi": {
+      "successfulExecutions": 146,
+      "invocations": 19,
+      "skipped": 0,
+      "failed": 0,
+      "includesBoundedRepeats": true
+    },
+    "overlappingCountsNotAdditive": true,
+    "record": "protected-refresh-20261210T172646Z-manifest.json",
+    "snapshot": "protected-refresh-20261210T172646Z-snapshot.json",
+    "snapshotSha256": "b349bfb7eacf41019813cc69b36b06f0bdce71a140aa0d62b694eadd2eb78054",
+    "rootVerdict": "root-premerge-validation.json"
+  },
+  "operationalRecovery": {
+    "observedAt": "2026-12-10T17:22:56Z",
+    "staging": {
+      "onlineServices": 0,
+      "offlineServiceRecords": 10,
+      "activeDeployments": 0,
+      "pendingWork": []
+    },
+    "production": {
+      "onlineServices": 0,
+      "offlineServiceRecords": 10,
+      "activeDeployments": 0,
+      "existingPatchPreserved": "d58872c9-51ad-42d3-973d-da7402b1296a"
+    },
+    "postgres": {
+      "deployment": "12f196e6-c8eb-434e-a454-8fae1a61cf98",
+      "state": "REMOVED",
+      "removedHistoryUpdate": "2026-12-10T15:16:31.058Z",
+      "shutdown": "Smart shutdown; checkpoint completed"
+    },
+    "redis": {
+      "deployment": "52271166-8356-4c78-9e97-4a9db3ce1e73",
+      "state": "REMOVED",
+      "removedHistoryUpdate": "2026-12-10T15:15:31.875Z",
+      "shutdown": "SIGTERM; AOF synced and final RDB saved"
+    },
+    "minio": {
+      "deployment": "7b92f6bb-5f9a-44b3-8b32-53873fa6b58a",
+      "state": "REMOVED",
+      "removedHistoryUpdate": "2026-12-10T15:15:31.494Z",
+      "stopObjective": "OBSERVED_SATISFIED",
+      "removalPerformedByThisContinuation": false,
+      "immutableRestoration": "NOT_ACCEPTED",
+      "retainedVolumePreviouslyMounted": true
+    },
+    "shutdownActor": "UNKNOWN",
+    "shutdownReason": "UNKNOWN",
+    "volumesPreservedByIdentityMountCapacity": true,
+    "nativeBackups": "NONE_LISTED",
+    "manualBackup": "PREVIOUSLY_REFUSED_WORKSPACE_NOT_PRO",
+    "backupCreated": false,
+    "restoreDrill": "NOT_RUN",
+    "record": "hosted-continuation-2026-12-10-1542z.json"
+  },
+  "noApplicationDeploymentPerformed": true,
+  "noProductionDeploymentPerformed": true,
+  "noNewMigrationsPerformed": true,
+  "evidencePackageValidation": {
+    "jsonFilesParsed": 21,
+    "localMarkdownLinksChecked": 55,
+    "brokenLocalLinks": 0,
+    "snapshotBytesUnchanged": true,
+    "independentReview": "PASS",
+    "changedFileFormatting": "PASS",
+    "secretOrContactMarkers": 0,
+    "independentReviewScopes": [
+      "Source, chronology, snapshot and merge integrity",
+      "Hosted, security and recovery consistency"
+    ]
+  },
+  "resolvedBlockers": [
+    {
+      "id": "PROTECTION",
+      "previousObservation": "develop protected=false; repository rulesets=[]; administrative API403; browser is signed out",
+      "resolution": "Classic rule 87688379 created in authenticated owner UI; reopened saved settings and live API protected=true; 13 exact app-bound checks; no bypass.",
+      "evidence": "protection-applied-2026-12-10.json"
+    },
+    {
+      "id": "PR261_INTEGRATION",
+      "resolution": "Normal expected-head merge completed at 2026-12-10T17:28:38Z; merge tree equals accepted head tree.",
+      "evidence": "pr261-merge-receipt.json"
+    }
+  ],
+  "remoteVerificationHistory": [
+    {
+      "capturedAt": "2026-12-10T14:07:27.922Z",
+      "record": "current-remote-final-verdict.json",
+      "snapshot": "current-remote-final-snapshot.json"
+    }
+  ],
+  "operationalRecoveryHistory": [
+    {
+      "observedAt": "2026-12-10T14:06:28Z",
+      "environment": "staging",
+      "onlineServices": 3,
+      "offlineServices": 7,
+      "applicationApiOnline": false,
+      "postgres": {
+        "version": "18.7",
+        "deployment": "12f196e6-c8eb-434e-a454-8fae1a61cf98",
+        "startup": "PASS_RETAINED_DATA",
+        "exactMigrationReadback": "NOT_VERIFIED"
+      },
+      "redis": {
+        "version": "8.2.13",
+        "deployment": "52271166-8356-4c78-9e97-4a9db3ce1e73",
+        "startup": "PASS_RETAINED_DATA",
+        "platformStats": "BLOCKED_SOCKET_CLOSED"
+      },
+      "minio": {
+        "deployment": "7b92f6bb-5f9a-44b3-8b32-53873fa6b58a",
+        "platformStatus": "SUCCESS",
+        "immutableRestoration": "NOT_ACCEPTED_FLOATING_REBUILD",
+        "retainedVolumeMounted": true,
+        "cancelled": false,
+        "stopAction": "BLOCKED_ADMINISTRATIVE_BROWSER_AUTHENTICATION"
+      },
+      "manualBackup": "REFUSED_WORKSPACE_NOT_PRO",
+      "backupCreated": false,
+      "restoreDrill": "NOT_RUN",
+      "record": "staging-recovery-2026-12-10.json"
+    }
+  ],
+  "documentationSecurityRepair": {
+    "finding": "NON_SECRET_RAILWAY_RESOURCE_UUID",
+    "originatingCommit": "979ea0c77361d673dc8f03ff31c5e1ad7ad38e9a",
+    "failedRun": 48607383049,
+    "failedJob": 149374175170,
+    "review": "../../security/gitleaks-historical-baseline.md#18-prd-01-railway-resource-identifier-2026-12-10",
+    "scope": "One historical fingerprint and clearer current label; scan coverage and rules unchanged",
+    "currentHeadCi": "REQUIRED_AFTER_CORRECTIVE_PUBLICATION"
+  }
+}
