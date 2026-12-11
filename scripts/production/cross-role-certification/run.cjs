@@ -979,6 +979,15 @@ async function main(argv = process.argv.slice(2)) {
         'test',
         '--config',
         'playwright.r35.config.ts',
+        // Temporary diagnostic-only selection; revert this commit before acceptance.
+        // The fixed 36-case evidence verifier still rejects this incomplete run.
+        ...(options['--ci']
+          ? [
+              '--project=chromium',
+              '--grep',
+              'R35 marketplace: admin approval joins request bid booking completion and review|R35 accessibility: en 320px three roles keyboard text resize and reduced motion',
+            ]
+          : []),
       ],
       {
         E2E_REAL_API: apiOrigin,
