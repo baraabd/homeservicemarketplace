@@ -48,7 +48,7 @@
           "containers": [],
           "composeFiles": [],
           "gates": [],
-          "notes": "Reported as \"Verify / …\" checks; required through CI gate."
+          "notes": "Reported as \"Verify / \u2026\" checks; required through CI gate."
         },
         "integration-e2e": {
           "owner": "Platform integration (R18 baseline; R21 mail, R22 worker gates)",
@@ -595,6 +595,67 @@
           "executes": "GitHub-hosted: ubuntu-latest",
           "requiredOnFinalSha": false,
           "notes": "Deployment workflow after source verification; not a pull-request test."
+        }
+      }
+    },
+    "recovery-rehearsal-controls.yml": {
+      "triggers": {
+        "pull_request": {
+          "branches": [],
+          "filtered": true
+        },
+        "push": {
+          "branches": ["develop", "main"],
+          "filtered": true
+        },
+        "workflow_dispatch": {
+          "branches": [],
+          "filtered": false
+        }
+      },
+      "jobs": {
+        "boundaries": {
+          "location": "${{ matrix.os }}",
+          "services": [],
+          "containers": [],
+          "composeFiles": [],
+          "gates": [],
+          "owner": "R36 recovery",
+          "executes": "Isolated rollback orchestration controls",
+          "requiredOnFinalSha": false,
+          "checkName": [
+            "Recovery boundaries (ubuntu-latest)",
+            "Recovery boundaries (windows-latest)"
+          ],
+          "notes": "Task-specific acceptance requires all jobs; no hosted recovery or release acceptance."
+        },
+        "postgres16-provenance": {
+          "location": "ubuntu-latest",
+          "services": [
+            "postgres:16.16-alpine3.24@sha256:ac201f17237b0d5ef84ca3c8e6a3cc4923d97d11b22a91806f202b2b567291d1"
+          ],
+          "containers": [],
+          "composeFiles": [],
+          "gates": [],
+          "owner": "R36 recovery",
+          "executes": "Actual disposable PostgreSQL provenance guards and unchanged schema proof",
+          "requiredOnFinalSha": false,
+          "checkName": "Recovery provenance (PostgreSQL 16)",
+          "notes": "Task-specific acceptance requires all jobs; no hosted recovery or release acceptance."
+        },
+        "postgres18-provenance": {
+          "location": "ubuntu-latest",
+          "services": [
+            "postgres:18.7-alpine3.24@sha256:ac1095d3d8f13389d89c7e136adc59e9052b550bb5be1cd5f32348e81502a35a"
+          ],
+          "containers": [],
+          "composeFiles": [],
+          "gates": [],
+          "owner": "R36 recovery",
+          "executes": "Actual disposable PostgreSQL provenance guards and unchanged schema proof",
+          "requiredOnFinalSha": false,
+          "checkName": "Recovery provenance (PostgreSQL 18)",
+          "notes": "Task-specific acceptance requires all jobs; no hosted recovery or release acceptance."
         }
       }
     }

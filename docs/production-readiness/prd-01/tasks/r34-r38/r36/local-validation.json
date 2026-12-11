@@ -1,0 +1,50 @@
+{
+  "schemaVersion": 1,
+  "recordedDate": "2026-12-11",
+  "task": "R36_APPLICATION_ROLLBACK_SOURCE_PREPARATION",
+  "baseSourceSha": "83989c484dae4c53b0fce96735bb29738559b3d9",
+  "branch": "feat/r36-migration-free-rollback-20261211",
+  "status": "SOURCE_PREPARATION_IMPLEMENTED",
+  "localChecks": {
+    "nodeVersion": "24.21.0",
+    "unitCommand": "node --test scripts/production/recovery/validate-recovery-set.test.cjs scripts/production/recovery/rehearse-rollback.test.cjs",
+    "tests": 60,
+    "passed": 60,
+    "failed": 0,
+    "skipped": 0,
+    "cancelled": 0,
+    "todo": 0,
+    "eslintExitCode": 0,
+    "g3ConsistencyExitCode": 0,
+    "canonicalR36ReadyExitCode": 1,
+    "environmentInventoryExitCodeBeforeCoordinatorRegistration": 1,
+    "environmentInventoryIntegration": "Registered by root coordinator before publication; exact workflow extraction and seven inventory regressions passed.",
+    "environmentInventoryExitCode": 0
+  },
+  "notRun": [
+    "Actual Docker application rehearsal",
+    "Real PostgreSQL provenance suite locally; no PostgreSQL/Docker executable available",
+    "Windows boundary suite locally",
+    "Final published-head GitHub Actions/CodeQL verification",
+    "Owner-data backup or independent restore",
+    "Object version/delete-marker and protected-key recovery",
+    "Restored browser lifecycle and measured RPO/RTO",
+    "Hosted acceptance or production cutover"
+  ],
+  "immutableImageRehearsal": "NOT_REHEARSED",
+  "g3Decision": "BLOCKED",
+  "wave4Decision": "BLOCKED",
+  "r36Accepted": false,
+  "hostedAcceptance": false,
+  "releaseAcceptance": false,
+  "ownerDataChanged": false,
+  "independentReview": {
+    "reproducedFailures": 3,
+    "regressions": [
+      "actual customer wire role",
+      "reject remote named pipes and Unix authorities",
+      "pin local endpoint after resolving mutable context"
+    ],
+    "postFixTestsPassed": 60
+  }
+}
