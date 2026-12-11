@@ -16,6 +16,8 @@ import {
 } from '../ports/collection.port';
 import { UnavailableMoneyActivationParticipant } from '../ports/activation.port';
 import { UnavailableMoneyRefundAdapter, UnavailableMoneyRefundPolicy } from '../ports/refund.port';
+import { ReconciliationService } from '../reconciliation/reconciliation.service';
+import type { StatementObservation } from '../reconciliation/statement-import.service';
 
 // Contract components only. PostgreSQL concurrency/rollback and real HTTP
 // guards are exercised by test/integration/r24-money-api.integration.spec.ts.
@@ -640,6 +642,90 @@ describe('R24 evidence recovery (contract components)', () => {
     h.activation.confirmAndActivate.mockResolvedValue(result);
     return h;
   }
+
+  it('reconciles the scoped confirmation actually produced by external-event processing', async () => {
+    const h = eventHarness();
+    const paymentId = 'pi_command_collection';
+    const providerEvent = {
+      ...event,
+      externalConfirmationId: paymentId,
+      externalOperationId: paymentId,
+    };
+    h.db.moneyExternalEvent.findUnique.mockResolvedValue(providerEvent);
+    h.db.moneyExternalEvent.findUniqueOrThrow.mockResolvedValue(providerEvent);
+    h.db.moneyDispatch.findUnique.mockResolvedValue({
+      id: 'dispatch-a',
+      kind: 'COLLECTION',
+      paymentIntentId: intent.id,
+      paymentAttemptId: 'attempt-a',
+      externalOperationId: paymentId,
+    });
+    await h.service.processExternalEvent(event.id);
+    const confirmation = h.activation.confirmAndActivate.mock.calls[0][0];
+    expect(confirmation.externalConfirmationId).toMatch(/^r24c_[a-f0-9]{64}$/u);
+    expect(confirmation.externalConfirmationId).not.toBe(paymentId);
+    const comparisonDb = {
+      moneyDispatch: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            externalOperationId: paymentId,
+            refund: null,
+            binding: {
+              ...BINDING,
+              paymentIntent: {
+                ...intent,
+                confirmation: {
+                  ...confirmation,
+                  id: result.paymentConfirmationId,
+                  ledgerTransaction: {
+                    id: result.ledgerTransactionId,
+                    status: 'POSTED',
+                    currency: 'XTS',
+                  },
+                  period: { id: result.subscriptionPeriodId },
+                },
+              },
+            },
+          },
+        ]),
+      },
+      $queryRaw: jest
+        .fn()
+        .mockResolvedValue([{ debit: '1000', credit: '1000', invalid: '0', groups: '2' }]),
+    };
+    const statement: StatementObservation = {
+      sourceEventId: 'txn_command_collection',
+      sourceId: 'ch_command_collection',
+      kind: 'COLLECTION',
+      externalOperationId: paymentId,
+      paymentIntentReference: paymentId,
+      amountMinor: '1000',
+      sourceAmountMinor: '1000',
+      currency: 'XTS',
+      sourceCurrency: 'XTS',
+      feeMinor: '0',
+      netMinor: '1000',
+      observedAt: event.confirmedAt.toISOString(),
+      available: true,
+      outcome: 'SUCCEEDED',
+      factDigest: 'a'.repeat(64),
+    };
+    const service = new ReconciliationService({} as never, {} as never, {} as never, {} as never);
+    await expect(
+      service['compare'](
+        comparisonDb as never,
+        {
+          window: {
+            adapterId: BINDING.adapterId,
+            mode: BINDING.mode,
+            accountReference: BINDING.accountReference,
+          },
+        } as Parameters<ReconciliationService['compare']>[1],
+        statement,
+        'observation-command',
+      ),
+    ).resolves.toEqual([]);
+  });
 
   it('rechecks the manual-event reviewer base role before activation processing', async () => {
     const h = eventHarness();

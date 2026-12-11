@@ -1,5 +1,7 @@
 import { ReconciliationService } from './reconciliation.service';
 import type { StatementObservation } from './statement-import.service';
+import { createHash } from 'node:crypto';
+import { canonicalJson } from '@homeservicemarketplace/contracts';
 
 const now = new Date('2026-12-11T12:00:00Z');
 const window = {
@@ -80,7 +82,7 @@ function observation(patch: Partial<StatementObservation> = {}): StatementObserv
     ...patch,
   };
 }
-function dispatch() {
+function dispatch(accountReference = window.accountReference) {
   return {
     externalOperationId: 'pi_collection1',
     refund: null,
@@ -96,7 +98,11 @@ function dispatch() {
           amountMinor: 1000n,
           currency: 'USD',
           source: 'PROVIDER_WEBHOOK',
-          externalConfirmationId: 'pi_collection1',
+          externalConfirmationId: `r24c_${createHash('sha256')
+            .update(
+              canonicalJson([window.adapterId, window.mode, accountReference, 'pi_collection1']),
+            )
+            .digest('hex')}`,
           ledgerTransaction: { id: 'ledger-1', status: 'POSTED', currency: 'USD' },
           period: { id: 'period-1' },
         },
@@ -197,6 +203,22 @@ describe('R34 bounded reconciliation worker', () => {
       expect.arrayContaining(['AMOUNT_MISMATCH', 'CURRENCY_MISMATCH', 'TIMING_DIFFERENCE']),
     );
   });
+  it.each(['RAW_PROVIDER_ID', 'OTHER_ACCOUNT'])(
+    'rejects %s as confirmation authority even when the provider operation matches',
+    async (scenario) => {
+      const f = fixture();
+      const stored = dispatch(
+        scenario === 'OTHER_ACCOUNT' ? 'acct_other' : window.accountReference,
+      );
+      if (scenario === 'RAW_PROVIDER_ID')
+        stored.binding.paymentIntent.confirmation.externalConfirmationId = 'pi_collection1';
+      f.db.moneyDispatch.findMany.mockResolvedValue([stored]);
+      const claim = { window } as Parameters<ReconciliationService['compare']>[1];
+      expect(
+        await f.service['compare'](f.db as never, claim, observation(), 'observation-1'),
+      ).toContainEqual(expect.objectContaining({ kind: 'UNMATCHED_EXTERNAL_REFERENCE' }));
+    },
+  );
   it('detects duplicate provider operation matches and missing local authority', async () => {
     const f = fixture();
     const claim = { window } as Parameters<ReconciliationService['compare']>[1];

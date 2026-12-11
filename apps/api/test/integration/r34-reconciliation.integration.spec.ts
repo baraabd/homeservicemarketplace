@@ -1,6 +1,9 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { initAccessReferences, type PrismaClient } from '@homeservicemarketplace/database';
-import type { FinancialReconciliationActionRequestV2 } from '@homeservicemarketplace/contracts';
+import {
+  canonicalJson,
+  type FinancialReconciliationActionRequestV2,
+} from '@homeservicemarketplace/contracts';
 import { createIsolatedDatabase, type IsolatedDatabase } from '../support/isolated-database';
 import { fixture, settings, clock } from '../support/r29-stripe.fixture';
 import type { PrismaService } from '../../src/infrastructure/prisma/prisma.service';
@@ -225,6 +228,12 @@ suite('R34 reconciliation runtime — isolated real PostgreSQL', () => {
         { accountId: credit.account.id, side: 'CREDIT', amountMinor: 1000n },
       ],
     });
+    // Match the economic identity persisted by processExternalEvent. The raw
+    // Stripe payment-intent ID belongs to the event/dispatch, not confirmation.
+    const confirmationIdentity = ['hsm.stripe.v1', 'SANDBOX', f.account, row.source.payment_intent];
+    const externalConfirmationId = `r24c_${createHash('sha256')
+      .update(canonicalJson(confirmationIdentity))
+      .digest('hex')}`;
     const saved = await prisma.$transaction(async (tx) => {
       await tx.moneyPaymentIntent.update({
         where: { id: intent.id },
@@ -245,7 +254,7 @@ suite('R34 reconciliation runtime — isolated real PostgreSQL', () => {
         data: {
           paymentIntentId: intent.id,
           source: 'PROVIDER_WEBHOOK',
-          externalConfirmationId: row.source.payment_intent,
+          externalConfirmationId,
           amountMinor: 1000n,
           currency: 'USD',
           confirmedAt: new Date(row.created * 1000),
@@ -312,6 +321,147 @@ suite('R34 reconciliation runtime — isolated real PostgreSQL', () => {
         where: { roleId: admin.id, permission: { key: { startsWith: 'money:reconciliation:' } } },
       }),
     ).toBe(0);
+  });
+  it('requires a durable immutable observation for external subjects and preserves the closed subject taxonomy', async () => {
+    const window = await prisma.moneyReconciliationWindow.create({
+      data: {
+        adapterId: 'hsm.stripe.v1',
+        mode: 'SANDBOX',
+        accountReference: id(),
+        currency: 'USD',
+        startsAt: new Date(START),
+        endsAt: new Date(END),
+      },
+    });
+    const observation = await prisma.moneyReconciliationObservation.create({
+      data: {
+        windowId: window.id,
+        adapterId: window.adapterId,
+        mode: window.mode,
+        accountReference: window.accountReference,
+        currency: window.currency,
+        sourceEventId: id(),
+        payloadDigest: digest,
+        observedAt: new Date(clock - 10_000),
+      },
+    });
+    await expect(
+      prisma.moneyReconciliationException.create({
+        data: {
+          kind: 'UNMATCHED_EXTERNAL_REFERENCE',
+          subjectType: 'UnrecognizedSubject',
+          subjectId: observation.id,
+        },
+      }),
+    ).rejects.toThrow('MoneyReconciliationException_subject_type');
+    await expect(
+      prisma.moneyReconciliationException.create({
+        data: {
+          kind: 'UNMATCHED_EXTERNAL_REFERENCE',
+          subjectType: 'ExternalObservation',
+          subjectId: id(),
+        },
+      }),
+    ).rejects.toMatchObject({ code: 'P2003' });
+    const exception = await prisma.moneyReconciliationException.create({
+      data: {
+        kind: 'UNMATCHED_EXTERNAL_REFERENCE',
+        subjectType: 'ExternalObservation',
+        subjectId: observation.id,
+      },
+    });
+    await expect(
+      prisma.moneyReconciliationException.update({
+        where: { id: exception.id },
+        data: { subjectType: 'LedgerTransaction', subjectId: id() },
+      }),
+    ).rejects.toThrow('A reconciliation exception keeps its original identity');
+    await expect(
+      prisma.moneyReconciliationObservation.delete({ where: { id: observation.id } }),
+    ).rejects.toThrow('Approved policy and reconciliation evidence are append-only');
+    expect(
+      await prisma.moneyReconciliationException.findUnique({ where: { id: exception.id } }),
+    ).toMatchObject({ subjectType: 'ExternalObservation', subjectId: observation.id });
+  });
+  it('binds external case provenance to source scope, digest and time while allowing overlapping window identities', async () => {
+    const scope = {
+      adapterId: 'hsm.stripe.v1',
+      mode: 'SANDBOX' as const,
+      accountReference: id(),
+      currency: 'USD',
+      startsAt: new Date(START),
+      endsAt: new Date(END),
+    };
+    const original = await prisma.moneyReconciliationWindow.create({ data: scope });
+    const observation = await prisma.moneyReconciliationObservation.create({
+      data: {
+        windowId: original.id,
+        adapterId: scope.adapterId,
+        mode: scope.mode,
+        accountReference: scope.accountReference,
+        currency: scope.currency,
+        sourceEventId: id(),
+        payloadDigest: digest,
+        observedAt: new Date(clock - 10_000),
+      },
+    });
+    const exception = await prisma.moneyReconciliationException.create({
+      data: {
+        kind: 'TIMING_DIFFERENCE',
+        subjectType: 'ExternalObservation',
+        subjectId: observation.id,
+      },
+    });
+    const caseData = {
+      exceptionId: exception.id,
+      severity: 'WARNING' as const,
+      originalEvidenceDigest: digest,
+      lastCheckedAt: new Date(clock),
+    };
+    await expect(
+      prisma.moneyReconciliationCase.create({
+        data: { ...caseData, windowId: original.id, originalEvidenceDigest: 'b'.repeat(64) },
+      }),
+    ).rejects.toThrow(
+      'External observation cases must retain source scope, digest and time bounds',
+    );
+    for (const patch of [
+      { adapterId: 'hsm.other.v1' },
+      { mode: 'LIVE' as const },
+      { accountReference: id() },
+      { currency: 'SEK' },
+      { startsAt: new Date(clock - 9_000) },
+      { endsAt: observation.observedAt },
+    ]) {
+      const mismatched = await prisma.moneyReconciliationWindow.create({
+        data: { ...scope, ...patch },
+      });
+      await expect(
+        prisma.moneyReconciliationCase.create({
+          data: { ...caseData, windowId: mismatched.id },
+        }),
+      ).rejects.toThrow(
+        'External observation cases must retain source scope, digest and time bounds',
+      );
+    }
+    const overlap = await prisma.moneyReconciliationWindow.create({
+      data: { ...scope, startsAt: observation.observedAt },
+    });
+    expect(overlap.id).not.toBe(observation.windowId);
+    const saved = await prisma.moneyReconciliationCase.create({
+      data: { ...caseData, windowId: overlap.id },
+    });
+    expect(saved).toMatchObject({
+      exceptionId: exception.id,
+      windowId: overlap.id,
+      originalEvidenceDigest: observation.payloadDigest,
+    });
+    await expect(
+      prisma.moneyReconciliationCase.update({
+        where: { exceptionId: exception.id },
+        data: { windowId: original.id },
+      }),
+    ).rejects.toThrow('Reopening preserves original exception evidence');
   });
   it('requires an active administrator with the separate run capability and closed bounded sandbox window', async () => {
     const f = runtime();
@@ -395,6 +545,7 @@ suite('R34 reconciliation runtime — isolated real PostgreSQL', () => {
       idempotencyKey: id(),
       currency: 'USD',
       description: 'Synthetic R34 refund',
+      externalReference: `money.refund:${refund.id}`,
       lines: [
         { accountId: payment.creditId, side: 'DEBIT', amountMinor: 500n },
         { accountId: payment.debitId, side: 'CREDIT', amountMinor: 500n },

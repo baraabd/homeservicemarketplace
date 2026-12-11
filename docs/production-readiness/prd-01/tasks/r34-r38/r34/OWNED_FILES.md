@@ -1,6 +1,6 @@
 # R34 actual exclusive file leases
 
-Coordinator granted R34 domain, SDK, env, access-reference definitions, application/reporting composition, contracts, query subject support, integration/browser smoke and script leases. The following files are edited in this source checkpoint. No schema or migration file is edited.
+Coordinator granted R34 domain, SDK, env, access-reference definitions, application/reporting composition, contracts, query subject support, integration/browser smoke and script leases. The following files were edited in the initial source checkpoint. That checkpoint did not edit schema or migration files; the later narrow database correction is recorded below.
 
 - `apps/api/src/app.module.spec.ts`
 - `apps/api/src/app.module.ts`
@@ -42,3 +42,15 @@ Coordinator granted R34 domain, SDK, env, access-reference definitions, applicat
 ## Additive follow-up
 
 The coordinator approved server-held proposal receipts/reads, exact maker/checker approval binding, and authority-derived currency/source/window metadata within the same backend/contracts/script leases. No schema changes were authorized or made. `API_HANDOFF.md` and `LOCAL_VERIFICATION.json` document the delta. Frontend/e2e and Playwright configuration ownership transferred after checkpoint `42f41ec6`; this worker no longer edits those files.
+
+## PostgreSQL CI correction — 2026-12-11
+
+The coordinator subsequently authorized a new forward migration, the two R34 database regressions and existing fixture corrections, the seed permission regression, and the exact R34 browser fixture. This correction owns:
+
+- `packages/database/prisma/migrations/20261211120000_r34_external_observation_provenance/migration.sql`
+- `apps/api/test/integration/r34-reconciliation.integration.spec.ts`
+- `apps/api/test/unit/seed-with-tx.spec.ts`
+- `apps/web/e2e/r34-reconciliation/reconciliation.real-api.spec.ts`
+- This scoped task's database correction documentation.
+
+Existing migrations, seed grants, shared CI workflow and summary helper are outside this correction. The coordinator owns their integration and publication; a separate worker owns the Stripe canonical-identity runtime correction and legacy-case UI behavior.

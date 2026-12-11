@@ -23,6 +23,7 @@ let checker: Actor;
 let professional: Account;
 let customer: Account;
 const exceptionId = id();
+const observationId = id();
 const windowId = id();
 const runId = id();
 
@@ -115,8 +116,12 @@ test.beforeAll(async () => {
       [runId, windowId],
     );
     await db.query(
+      `INSERT INTO "MoneyReconciliationObservation" (id,"windowId","adapterId",mode,"accountReference",currency,"sourceEventId","payloadDigest","observedAt") VALUES ($1,$2,'hsm.stripe.v1','SANDBOX','r34-browser-synthetic-source','SEK',$3,$4,'2026-01-01T12:00:00Z')`,
+      [observationId, windowId, id(), 'a'.repeat(64)],
+    );
+    await db.query(
       `INSERT INTO "MoneyReconciliationException" (id,kind,"subjectType","subjectId") VALUES ($1,'TIMING_DIFFERENCE','ExternalObservation',$2)`,
-      [exceptionId, id()],
+      [exceptionId, observationId],
     );
     await db.query(
       `INSERT INTO "MoneyReconciliationCase" ("exceptionId","windowId",severity,"originalEvidenceDigest","lastCheckedAt") VALUES ($1,$2,'WARNING',$3,NOW())`,

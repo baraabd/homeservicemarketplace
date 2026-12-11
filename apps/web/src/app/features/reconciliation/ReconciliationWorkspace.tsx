@@ -7,9 +7,14 @@ import { Card } from '../../components/ui/card';
 import { useLang } from '../../i18n/LanguageContext';
 import {
   financialErrorStatus,
+  useFinancialException,
   useFinancialReconciliation,
 } from '../financial-operations/financial-operations.api';
-import { EXCEPTION_LABELS } from '../financial-operations/financial-operations.copy';
+import {
+  EXCEPTION_LABELS,
+  FINANCIAL_OPERATIONS_COPY,
+} from '../financial-operations/financial-operations.copy';
+import { formatFinancialDate } from '../financial-operations/money-format';
 import {
   useReconciliationCase,
   useReconciliationProposals,
@@ -19,7 +24,11 @@ import { RECONCILIATION_COPY } from './reconciliation.copy';
 import { ReconciliationRunForm } from './ReconciliationRunForm';
 import { ReconciliationRunHistory } from './ReconciliationRunHistory';
 import { ReconciliationCase } from './ReconciliationCase';
-import { ReconciliationNotice, reconciliationActionClass } from './reconciliation.ui';
+import {
+  ReconciliationDetail,
+  ReconciliationNotice,
+  reconciliationActionClass,
+} from './reconciliation.ui';
 
 type View = {
   selectedId: string | null;
@@ -39,19 +48,24 @@ export function ReconciliationWorkspace({ onReports }: { onReports: () => void }
   const userId = user?.id ?? '';
   const { lang, dir, darkMode, toggleLang, toggleDarkMode } = useLang();
   const t = RECONCILIATION_COPY[lang];
+  const financialText = FINANCIAL_OPERATIONS_COPY[lang];
   const [view, setView] = useIdentityState(userId, initialView);
   const opener = useRef<HTMLButtonElement | null>(null);
   const runs = useReconciliationRuns(userId);
   const exceptions = useFinancialReconciliation(userId, Boolean(userId), view.cursors.at(-1));
-  const detail = useReconciliationCase(userId, view.selectedId);
+  // The reporting authority includes historical exceptions with no R34 case.
+  // Resolve that distinction before requesting case history or offering actions.
+  const record = useFinancialException(userId, view.selectedId);
+  const hasCase = record.isSuccess && Boolean(record.data.operation);
+  const detail = useReconciliationCase(userId, hasCase ? view.selectedId : null);
   const proposals = useReconciliationProposals(
     userId,
-    view.selectedId ?? '',
+    hasCase && detail.isSuccess ? (view.selectedId ?? '') : '',
     view.proposalCursors.at(-1),
   );
   const denied =
     view.denied ||
-    [runs.error, exceptions.error, detail.error, proposals.error].some((error) =>
+    [runs.error, exceptions.error, record.error, detail.error, proposals.error].some((error) =>
       [401, 403].includes(financialErrorStatus(error) ?? 0),
     );
   const loading = runs.isPending || exceptions.isPending;
@@ -61,6 +75,9 @@ export function ReconciliationWorkspace({ onReports }: { onReports: () => void }
     !failed && !busy && !denied && runs.isFetchedAfterMount && exceptions.isFetchedAfterMount;
   const caseFresh =
     fresh &&
+    hasCase &&
+    !record.isFetching &&
+    record.isFetchedAfterMount &&
     detail.isSuccess &&
     proposals.isSuccess &&
     !detail.isFetching &&
@@ -71,7 +88,8 @@ export function ReconciliationWorkspace({ onReports }: { onReports: () => void }
     const results = await Promise.all([
       runs.refetch(),
       exceptions.refetch(),
-      ...(view.selectedId ? [detail.refetch(), proposals.refetch()] : []),
+      ...(view.selectedId ? [record.refetch()] : []),
+      ...(view.selectedId && hasCase ? [detail.refetch(), proposals.refetch()] : []),
     ]);
     if (results.every((result) => result.isSuccess))
       setView((state) => ({ ...state, denied: false }));
@@ -263,11 +281,34 @@ export function ReconciliationWorkspace({ onReports }: { onReports: () => void }
               <Dialog.Description className="text-sm leading-relaxed text-muted-foreground">
                 {t.notMoneyMovement}
               </Dialog.Description>
-              {detail.isPending || proposals.isPending ? (
+              {record.isPending || (hasCase && (detail.isPending || proposals.isPending)) ? (
                 <ReconciliationNotice>{t.loading}</ReconciliationNotice>
-              ) : detail.isError || proposals.isError ? (
+              ) : record.isError || (hasCase && (detail.isError || proposals.isError)) ? (
                 <ReconciliationNotice alert>{t.failed}</ReconciliationNotice>
-              ) : detail.data && proposals.data ? (
+              ) : record.data && !hasCase ? (
+                <>
+                  <ReconciliationNotice>{t.legacyReadOnly}</ReconciliationNotice>
+                  <dl className="grid min-w-0 gap-3">
+                    <ReconciliationDetail label={financialText.exception}>
+                      {EXCEPTION_LABELS[lang][record.data.exception.kind]}
+                    </ReconciliationDetail>
+                    <ReconciliationDetail label={t.exceptionId}>
+                      {record.data.exception.id}
+                    </ReconciliationDetail>
+                    <ReconciliationDetail label={t.subject}>
+                      {`${record.data.exception.subjectType}: ${record.data.exception.subjectId}`}
+                    </ReconciliationDetail>
+                    <ReconciliationDetail label={financialText.detected}>
+                      {formatFinancialDate(record.data.exception.detectedAt, lang)}
+                    </ReconciliationDetail>
+                    <ReconciliationDetail label={t.resolved}>
+                      {record.data.exception.resolvedAt
+                        ? formatFinancialDate(record.data.exception.resolvedAt, lang)
+                        : t.open}
+                    </ReconciliationDetail>
+                  </dl>
+                </>
+              ) : hasCase && detail.data && proposals.data ? (
                 <ReconciliationCase
                   detail={detail.data}
                   proposals={proposals.data}
@@ -285,7 +326,7 @@ export function ReconciliationWorkspace({ onReports }: { onReports: () => void }
                 variant="outline"
                 className={reconciliationActionClass}
                 onClick={onRefresh}
-                disabled={detail.isFetching || proposals.isFetching}
+                disabled={record.isFetching || detail.isFetching || proposals.isFetching}
               >
                 {t.refresh}
               </Button>

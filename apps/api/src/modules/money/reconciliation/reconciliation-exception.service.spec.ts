@@ -185,6 +185,87 @@ describe('R34 current operator authority and immutable decisions', () => {
     );
     expect(f.db.moneyReconciliationException.update).not.toHaveBeenCalled();
   });
+  it.each(['RESOLVE ', 'resolve', 'constructor', '__proto__', '', null, ['RESOLVE']])(
+    'rejects forged action %j before selecting any decision policy',
+    async (action) => {
+      const f = fixture();
+      await expect(f.service.action('maker-1', { ...proposal(), action })).rejects.toMatchObject({
+        status: 400,
+      });
+      expect(f.db.moneyCommand.findUnique).not.toHaveBeenCalled();
+      expect(f.db.moneyReconciliationCase.update).not.toHaveBeenCalled();
+      expect(f.db.moneyReconciliationException.update).not.toHaveBeenCalled();
+      expect(f.db.moneyReconciliationDecision.create).not.toHaveBeenCalled();
+    },
+  );
+  it.each(['ACKNOWLEDGE', 'REQUEST_RECHECK'] as const)(
+    '%s can record only its fixed non-resolution effect without checker rights',
+    async (action) => {
+      const f = fixture();
+      f.permissions.resolveFreshForUser.mockResolvedValue(new Set(['money:reconciliation:review']));
+      const input = proposal({ action, dryRun: false, reasonCode: 'RESOLVE' });
+      input.payloadHash = actionPayloadHash('maker-1', input);
+      await expect(f.service.action('maker-1', input)).resolves.toMatchObject({
+        status: 'ACCEPTED',
+      });
+      expect(f.db.moneyReconciliationDecision.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({ action, checkerUserId: null }),
+      });
+      expect(f.db.moneyReconciliationException.update).not.toHaveBeenCalled();
+      expect(f.outbox.enqueue).toHaveBeenCalledTimes(action === 'REQUEST_RECHECK' ? 1 : 0);
+    },
+  );
+  it('rejects caller-supplied authorization policy fields even on a valid resolution', async () => {
+    const f = fixture();
+    await expect(
+      f.service.action('maker-1', {
+        ...proposal({ action: 'RESOLVE', dryRun: false }),
+        requiresIndependentChecker: false,
+        resolutionEffect: 'RESOLVE',
+      }),
+    ).rejects.toMatchObject({ status: 400 });
+    expect(f.db.moneyReconciliationDecision.create).not.toHaveBeenCalled();
+  });
+  it('reopens a resolved case with review authority and only clears its resolution', async () => {
+    const f = fixture();
+    f.operation.exception.resolvedAt = now;
+    f.permissions.resolveFreshForUser.mockResolvedValue(new Set(['money:reconciliation:review']));
+    const input = proposal({ action: 'REOPEN', dryRun: false });
+    input.payloadHash = actionPayloadHash('maker-1', input);
+    await expect(f.service.action('maker-1', input)).resolves.toMatchObject({ status: 'ACCEPTED' });
+    expect(f.db.moneyReconciliationDecision.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ action: 'REOPEN', checkerUserId: null }),
+    });
+    expect(f.db.moneyReconciliationException.update).toHaveBeenCalledWith({
+      where: { id: 'exception-1' },
+      data: { resolvedAt: null, resolutionCode: null },
+    });
+  });
+  it.each(['ACKNOWLEDGE', 'REQUEST_RECHECK', 'REOPEN'] as const)(
+    '%s cannot reuse a resolution preview or attach its approval receipt',
+    async (action) => {
+      const f = fixture();
+      if (action === 'REOPEN') f.operation.exception.resolvedAt = now;
+      const resolution = proposal({ action: 'RESOLVE', dryRun: false });
+      const altered = {
+        ...resolution,
+        action,
+        payloadHash: actionPayloadHash('maker-1', resolution),
+      };
+      await expect(f.service.action('maker-1', altered)).rejects.toMatchObject({
+        details: { reason: 'RECONCILIATION_PREVIEW_CHANGED' },
+      });
+      altered.payloadHash = actionPayloadHash('maker-1', altered);
+      await expect(
+        f.service.action('maker-1', {
+          ...altered,
+          approvalDecisionId: 'approval-1',
+        }),
+      ).rejects.toMatchObject({ details: { reason: 'RECONCILIATION_CHECKER_NOT_APPLICABLE' } });
+      expect(f.db.moneyReconciliationException.update).not.toHaveBeenCalled();
+      expect(f.db.moneyReconciliationDecision.create).not.toHaveBeenCalled();
+    },
+  );
   it('enqueues a recheck from the persisted decision exactly once', async () => {
     const f = fixture();
     const input = proposal({ action: 'REQUEST_RECHECK', dryRun: false });

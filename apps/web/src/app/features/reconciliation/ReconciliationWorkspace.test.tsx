@@ -11,6 +11,23 @@ vi.mock('../../../lib/auth-provider', () => ({ useAuth: () => ({ user: { id: 'ma
 describe('joined admin reconciliation workspace (HTTP doubles)', () => {
   let mock: MockAdapter;
   let client: QueryClient;
+  function exceptionDetail(operation: ReturnType<typeof syntheticCase>['operation'] | null) {
+    return {
+      contractVersion: 'hsm.money.v1',
+      reportVersion: 'hsm.financial-report.v1',
+      exception: {
+        contractVersion: 'hsm.money.v1',
+        id: 'exception-01',
+        kind: 'AMOUNT_MISMATCH',
+        subjectType: 'PaymentConfirmation',
+        subjectId: 'confirmation-01',
+        detectedAt: '2026-12-01T10:00:00.000Z',
+        resolvedAt: null,
+      },
+      allowedActions: operation ? ['ACKNOWLEDGE', 'RESOLVE'] : [],
+      operation,
+    };
+  }
   beforeEach(() => {
     localStorage.clear();
     mock = new MockAdapter(api);
@@ -21,6 +38,9 @@ describe('joined admin reconciliation workspace (HTTP doubles)', () => {
       nextCursor: null,
     });
     mock.onGet('/v1/money/reconciliation/exceptions/exception-01').reply(200, syntheticCase());
+    mock
+      .onGet('/v1/money/operations/reconciliation/exceptions/exception-01')
+      .reply(200, exceptionDetail(syntheticCase().operation));
     mock.onGet('/v1/money/reconciliation/exceptions/exception-01/proposals').reply(200, {
       contractVersion: 'hsm.reconciliation.v2',
       items: [],
@@ -76,4 +96,52 @@ describe('joined admin reconciliation workspace (HTTP doubles)', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'إغلاق المراجعة' }));
     expect(screen.queryByRole('dialog')).toBeNull();
   });
+  it('inspects a legacy exception with its authorized readonly detail and never offers case actions', async () => {
+    mock
+      .onGet('/v1/money/operations/reconciliation/exceptions/exception-01')
+      .reply(200, exceptionDetail(null));
+    mock.onGet('/v1/money/reconciliation/exceptions/exception-01').reply(404, {});
+    mock.onGet('/v1/money/reconciliation/exceptions/exception-01/proposals').reply(404, {});
+    mount();
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Inspect difference: exception-01' }),
+    );
+    const dialog = await screen.findByRole('dialog');
+    expect(
+      await within(dialog).findByText(
+        'This historical difference has no review case. Its details are read-only.',
+      ),
+    ).toBeVisible();
+    expect(within(dialog).getByText('PaymentConfirmation: confirmation-01')).toBeVisible();
+    expect(within(dialog).queryByLabelText('Reason code')).toBeNull();
+    expect(mock.history.get.map((request) => request.url)).not.toContain(
+      '/v1/money/reconciliation/exceptions/exception-01',
+    );
+    expect(mock.history.get.map((request) => request.url)).not.toContain(
+      '/v1/money/reconciliation/exceptions/exception-01/proposals',
+    );
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Switch to Arabic' }));
+    expect(
+      within(dialog).getByText(
+        'هذا الفرق التاريخي لا يملك حالة مراجعة. تفاصيله متاحة للقراءة فقط.',
+      ),
+    ).toBeVisible();
+    expect(mock.history.post).toHaveLength(0);
+  });
+  it.each([401, 403])(
+    'does not use another detail path after the readonly authority returns %i',
+    async (status) => {
+      mock.onGet('/v1/money/operations/reconciliation/exceptions/exception-01').reply(status, {});
+      mount();
+      fireEvent.click(
+        await screen.findByRole('button', { name: 'Inspect difference: exception-01' }),
+      );
+      expect(await screen.findByRole('alert')).toHaveTextContent('cannot access');
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(mock.history.get.map((request) => request.url)).not.toContain(
+        '/v1/money/reconciliation/exceptions/exception-01',
+      );
+      expect(mock.history.post).toHaveLength(0);
+    },
+  );
 });

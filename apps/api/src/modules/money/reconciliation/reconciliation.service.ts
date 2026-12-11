@@ -16,6 +16,7 @@ import { z } from 'zod';
 import { TransactionRunner } from '../../../infrastructure/prisma/transaction.runner';
 import { AppError } from '../../../shared/errors/app-error';
 import { AuditService } from '../../iam/audit/audit.service';
+import { moneyConfirmationIdentity } from '../application/money-command.service';
 import {
   ReconciliationExceptionService,
   reconciliationId,
@@ -701,7 +702,13 @@ export class ReconciliationService implements OnModuleInit, OnModuleDestroy {
       }
       if (
         confirmation.source !== 'PROVIDER_WEBHOOK' ||
-        confirmation.externalConfirmationId !== observation.externalOperationId
+        confirmation.externalConfirmationId !==
+          moneyConfirmationIdentity({
+            adapterId: claim.window.adapterId,
+            mode: claim.window.mode,
+            accountReference: claim.window.accountReference,
+            externalConfirmationId: observation.externalOperationId,
+          }).externalConfirmationId
       )
         add('UNMATCHED_EXTERNAL_REFERENCE');
       if (confirmation.amountMinor !== amount) add('AMOUNT_MISMATCH');

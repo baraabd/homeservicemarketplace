@@ -83,15 +83,16 @@ jobs:
         env:
           SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
+          node --test scripts/ci/assert-jest-run.test.cjs
+          set +e
           pnpm --filter @homeservicemarketplace/api exec jest --runInBand \
             --runTestsByPath test/integration/r34-reconciliation.integration.spec.ts \
             --json --outputFile=r34-database-results.json
-          node <<'NODE'
-          const fs = require('node:fs');
-          const result = JSON.parse(fs.readFileSync('apps/api/r34-database-results.json', 'utf8'));
-          if (!result.success || result.numTotalTests !== 10 || result.numPassedTests !== 10 || result.numFailedTests || result.numPendingTests || result.numTodoTests) process.exit(1);
-          fs.writeFileSync('apps/api/r34-database-summary.json', JSON.stringify({sourceSha: process.env.SOURCE_SHA, scope: 'real PostgreSQL; controlled SDK transport; not Stripe acceptance', expected:10, passed:10, failed:0, skipped:0}));
-          NODE
+          database_status=$?
+          set -e
+          node scripts/ci/assert-jest-run.cjs apps/api/r34-database-results.json 12 \
+            R34-real-PostgreSQL-controlled-SDK apps/api/r34-database-summary.json
+          test "$database_status" -eq 0
       - name: Build the accepted web source for the real local API
         env:
           VITE_API_URL: http://127.0.0.1:4010

@@ -66,6 +66,7 @@ const en = {
   resolved: 'Resolved',
   open: 'Open',
   caseTitle: 'Review a reconciliation difference',
+  legacyReadOnly: 'This historical difference has no review case. Its details are read-only.',
   close: 'Close review',
   action: 'Proposed action',
   chooseAction: 'Choose an available action',
@@ -113,6 +114,7 @@ const en = {
 } as const;
 
 const ar: Record<keyof typeof en, string> = {
+  legacyReadOnly: 'هذا الفرق التاريخي لا يملك حالة مراجعة. تفاصيله متاحة للقراءة فقط.',
   navigation: 'مساحات العمل المالية',
   reportsTab: 'السجلات والتقارير',
   reconciliationTab: 'المطابقة المالية',

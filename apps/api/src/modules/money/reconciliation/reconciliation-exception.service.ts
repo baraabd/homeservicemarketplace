@@ -105,6 +105,43 @@ function proposalKey(exceptionId: string, revision: number): string {
 function approvalKey(proposalId: string): string {
   return `r34-approval-${reconciliationDigest({ proposalId })}`;
 }
+// Select one closed, server-owned policy. The same policy supplies the
+// authorization requirement, stored action and state effect; request fields
+// cannot independently turn a resolution into an unchecked mutation.
+const decisionPolicies = Object.freeze({
+  ACKNOWLEDGE: Object.freeze({
+    action: 'ACKNOWLEDGE' as const,
+    requiresIndependentChecker: false,
+    resolutionEffect: 'PRESERVE' as const,
+    acceptsOpen: true,
+    acceptsResolved: false,
+    enqueueRecheck: false,
+  }),
+  REQUEST_RECHECK: Object.freeze({
+    action: 'REQUEST_RECHECK' as const,
+    requiresIndependentChecker: false,
+    resolutionEffect: 'PRESERVE' as const,
+    acceptsOpen: true,
+    acceptsResolved: true,
+    enqueueRecheck: true,
+  }),
+  RESOLVE: Object.freeze({
+    action: 'RESOLVE' as const,
+    requiresIndependentChecker: true,
+    resolutionEffect: 'RESOLVE' as const,
+    acceptsOpen: true,
+    acceptsResolved: false,
+    enqueueRecheck: false,
+  }),
+  REOPEN: Object.freeze({
+    action: 'REOPEN' as const,
+    requiresIndependentChecker: false,
+    resolutionEffect: 'REOPEN' as const,
+    acceptsOpen: false,
+    acceptsResolved: true,
+    enqueueRecheck: false,
+  }),
+});
 export function actionPayloadHash(
   makerUserId: string,
   input: FinancialReconciliationActionRequestV2,
@@ -282,6 +319,7 @@ export class ReconciliationExceptionService {
     const parsed = reconciliationActionSchema.safeParse(raw);
     if (!parsed.success) throw reconciliationError('RECONCILIATION_INPUT_INVALID', 400);
     const input = parsed.data;
+    const policy = decisionPolicies[input.action];
     const payloadHash = actionPayloadHash(userId, input);
     const requestDigest = reconciliationDigest({
       payloadHash,
@@ -307,10 +345,7 @@ export class ReconciliationExceptionService {
       }
       const operation = await this.lockCase(tx, input.exceptionId, input.expectedRevision);
       const resolved = operation.exception.resolvedAt !== null;
-      if (
-        (resolved && !['REOPEN', 'REQUEST_RECHECK'].includes(input.action)) ||
-        (!resolved && input.action === 'REOPEN')
-      )
+      if ((resolved && !policy.acceptsResolved) || (!resolved && !policy.acceptsOpen))
         throw reconciliationError('RECONCILIATION_ACTION_INVALID');
       await this.validateCorrection(tx, operation, input.correctionTransactionId);
       if (input.dryRun)
@@ -327,7 +362,7 @@ export class ReconciliationExceptionService {
         throw reconciliationError('RECONCILIATION_PREVIEW_CHANGED');
       const now = await this.clock(tx);
       let checkerUserId: string | null = null;
-      if (input.action === 'RESOLVE') {
+      if (policy.requiresIndependentChecker) {
         if (!input.approvalDecisionId) throw reconciliationError('RECONCILIATION_CHECKER_REQUIRED');
         const approval = await tx.moneyCommand.findUnique({
           where: { id: input.approvalDecisionId },
@@ -373,7 +408,7 @@ export class ReconciliationExceptionService {
         data: {
           exceptionId: input.exceptionId,
           revision,
-          action: input.action,
+          action: policy.action,
           makerUserId: userId,
           checkerUserId,
           idempotencyKey: input.idempotencyKey,
@@ -383,12 +418,12 @@ export class ReconciliationExceptionService {
           createdAt: now,
         },
       });
-      if (input.action === 'RESOLVE' || input.action === 'REOPEN') {
+      if (policy.resolutionEffect !== 'PRESERVE') {
         await tx.moneyReconciliationException.update({
           where: { id: input.exceptionId },
           data: {
-            resolvedAt: input.action === 'RESOLVE' ? now : null,
-            resolutionCode: input.action === 'RESOLVE' ? input.reasonCode : null,
+            resolvedAt: policy.resolutionEffect === 'RESOLVE' ? now : null,
+            resolutionCode: policy.resolutionEffect === 'RESOLVE' ? input.reasonCode : null,
           },
         });
       }
@@ -411,7 +446,7 @@ export class ReconciliationExceptionService {
           response: { ...response },
         },
       });
-      if (input.action === 'REQUEST_RECHECK')
+      if (policy.enqueueRecheck)
         await this.outbox.enqueue(
           {
             aggregateType: 'MoneyReconciliationCase',
