@@ -1,0 +1,74 @@
+{
+  "schemaVersion": 1,
+  "task": "Financial identity retention before first reference",
+  "taskDate": "2026-12-11",
+  "baseSourceSha": "83989c484dae4c53b0fce96735bb29738559b3d9",
+  "toolchain": {
+    "node": "24.21.0",
+    "pnpm": "10.32.1"
+  },
+  "sourceFileSha256": {
+    "packages/database/prisma/migrations/20261211090000_preserve_financial_identities/migration.sql": "aae5bfedae11e2fda3b56e6f771f00eef6ea335c2e1d611289e9855ce4572177",
+    "apps/api/test/integration/financial-identity-retention.integration.spec.ts": "1a2fe32cd3e56710f136a68ef3abcdeb29b9606a956c7e9f34169bd1a4616e27"
+  },
+  "localChecks": [
+    {
+      "command": "pnpm install --offline --frozen-lockfile",
+      "exitCode": 0
+    },
+    {
+      "command": "pnpm --filter @homeservicemarketplace/database generate",
+      "exitCode": 0
+    },
+    {
+      "command": "pnpm --filter @homeservicemarketplace/database build",
+      "exitCode": 0
+    },
+    {
+      "command": "pnpm exec eslint apps/api/test/integration/financial-identity-retention.integration.spec.ts --max-warnings=0",
+      "exitCode": 0
+    },
+    {
+      "command": "pnpm --filter @homeservicemarketplace/api exec tsc --noEmit",
+      "exitCode": 0
+    },
+    {
+      "command": "git diff --check",
+      "exitCode": 0
+    }
+  ],
+  "localDatabaseExecution": {
+    "status": "NOT_RUN",
+    "reason": "No available local PostgreSQL service. The real-database gate was disabled only for discovery; skipped tests are not SQL verification.",
+    "discoveryCommand": "RUN_DB_INTEGRATION=0 pnpm --filter @homeservicemarketplace/api exec jest --runInBand --runTestsByPath test/integration/financial-identity-retention.integration.spec.ts",
+    "discovered": 11,
+    "passed": 0,
+    "failed": 0,
+    "skipped": 11,
+    "rawLocalDiscoveryReporterSha256": "78a3d05539a6e329dcd4bcb7dbfe372106e4cd930965d554d9cde692b10add04"
+  },
+  "requiredCiEvidence": {
+    "workflow": ".github/workflows/ci.yml",
+    "job": "integration-e2e",
+    "database": "PostgreSQL 16 isolated fixture",
+    "report": "apps/api/g1-api-report.json",
+    "artifact": "g1-worker-process-evidence",
+    "testFile": "apps/api/test/integration/financial-identity-retention.integration.spec.ts",
+    "expectedAssertions": 11,
+    "requiredStatusForEveryAssertion": "passed",
+    "status": "PENDING"
+  },
+  "acceptance": {
+    "sqlBehaviorVerifiedLocally": false,
+    "migrationAppliedToExistingUserData": false,
+    "g3Accepted": false,
+    "productionAccepted": false
+  },
+  "scope": {
+    "historicalMigrationsEdited": false,
+    "schemaOrEnumsChanged": false,
+    "businessPolicyChanged": false,
+    "runtimeOrMigrationGrantsChanged": false,
+    "workflowChanged": false
+  }
+}

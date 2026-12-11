@@ -1,0 +1,107 @@
+{
+  "schemaVersion": 1,
+  "observedAt": "2026-12-11T08:18:20Z",
+  "storageMetadataObservationDate": "2026-12-11",
+  "method": "Railway describe_environment, environment_status, describe_service and list_service_backups; Vercel alias and deployment metadata readback",
+  "scope": "read-only provider metadata; no secret values, database queries, data-volume reads, runtime tests or mutations",
+  "auditedSourceSha": "83989c484dae4c53b0fce96735bb29738559b3d9",
+  "ownerReportedState": {
+    "existingDatabase": "local PostgreSQL and Docker",
+    "backupsAvailable": false,
+    "localMachineAccessibleToAgent": false
+  },
+  "environments": [
+    {
+      "name": "staging",
+      "projectId": "df652344-efe8-4915-9156-411711e5d817",
+      "environmentId": "621b44d1-dc9b-4946-8b5f-43096f41b74d",
+      "offlineServices": 10,
+      "activeDeployments": 0,
+      "declaredPostgresImage": "ghcr.io/railwayapp-templates/postgres-ssl:18",
+      "declaredRedisImage": "redis:8.2",
+      "backendConfiguredSourceSha": "b95e6b9dff689bab5257183fccd3376a2de04245",
+      "web": {
+        "alias": "app.staging.findservice.site",
+        "deploymentId": "dpl_6mJ6j3SvenwyXFCzgXKcYzn2VPD5",
+        "status": "READY",
+        "sourceSha": "b95e6b9dff689bab5257183fccd3376a2de04245"
+      },
+      "backups": [
+        {
+          "service": "Postgres",
+          "serviceId": "7c573d29-b35b-401f-bc1e-3641690708ad",
+          "volumeId": "6a981a44-f9e8-4179-8ac0-24f05a2c71b4",
+          "backupCount": 0,
+          "scheduleCount": 0
+        },
+        {
+          "service": "object-store",
+          "serviceId": "134cd0ae-9a69-476b-a41a-2c809929989c",
+          "volumeId": "63475326-bad5-4f9f-b413-bf5d38fb8555",
+          "backupCount": 0,
+          "scheduleCount": 0
+        }
+      ],
+      "providerVariableNamesPresent": { "greenApi": false, "openAi": false, "stripe": false }
+    },
+    {
+      "name": "production",
+      "projectId": "f427bb19-ffcf-40db-9cb8-ec29113f9061",
+      "environmentId": "10e1f17c-b6ae-4e68-94c8-eb44a9a80d86",
+      "offlineServices": 10,
+      "activeDeployments": 0,
+      "declaredPostgresImage": "ghcr.io/railwayapp-templates/postgres-ssl:18",
+      "declaredRedisImage": "redis:8.2",
+      "backendConfiguredSourceSha": "3a73ff52b7d19a67c6c30279ea31038c186abb27",
+      "web": {
+        "alias": "findservice.site",
+        "deploymentId": "dpl_8xWyu8EWxbxLT7yVLKDvUrgJQL1g",
+        "status": "READY",
+        "sourceSha": "3a73ff52b7d19a67c6c30279ea31038c186abb27"
+      },
+      "existingStagedPatch": {
+        "id": "d58872c9-51ad-42d3-973d-da7402b1296a",
+        "status": "STAGED",
+        "changeCount": 3,
+        "modifiedByThisTask": false
+      },
+      "backups": [
+        {
+          "service": "Postgres",
+          "serviceId": "315117a6-ec2f-4eac-a58a-9999dbed411a",
+          "volumeId": "ada79f0c-fdce-4d79-aed7-8a7fe193d850",
+          "backupCount": 0,
+          "scheduleCount": 0
+        },
+        {
+          "service": "object-store",
+          "serviceId": "0d78dae2-5235-49c6-8fdd-f0ea62e30341",
+          "volumeId": "dfec53e5-a45d-4de0-a380-898297caa61b",
+          "backupCount": 0,
+          "scheduleCount": 0
+        }
+      ],
+      "providerVariableNamesPresent": { "greenApi": true, "openAi": false, "stripe": false }
+    }
+  ],
+  "objectStoreConfigurationInBothEnvironments": {
+    "repository": "railwayapp-templates/minio",
+    "sourceSha": "4a260461496f2ecd60944a51e6df6dabc073720f",
+    "builder": "RAILPACK",
+    "latestDeployment": null,
+    "publicDomainCount": 0,
+    "tcpProxyCount": 0,
+    "retainedMountPath": "/data",
+    "guardedArtifactProvenanceVerified": false,
+    "dataIntegrityVerified": false
+  },
+  "boundaries": {
+    "variableValuesRead": false,
+    "providerDeliveryTested": false,
+    "runtimeVersionsObserved": false,
+    "existingDataCompatibility": "NOT_RUN",
+    "restoreVerified": false,
+    "hostedApplicationAcceptance": "NOT_RUN",
+    "productionReady": false
+  }
+}

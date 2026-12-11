@@ -1,0 +1,1066 @@
+#!/usr/bin/env node
+'use strict';
+
+// R35 source preparation is independent of G3. Actual hosted writes require
+// BOTH the canonical G3/R35 gate and an independently trusted, source-bound,
+// expiring approval. There is no bypass, reset, retry or production seed mode.
+const fs = require('node:fs');
+const fsp = require('node:fs/promises');
+const path = require('node:path');
+const os = require('node:os');
+const net = require('node:net');
+const { spawn, execFileSync, spawnSync } = require('node:child_process');
+const { createHash, createPublicKey, verify } = require('node:crypto');
+const { validCiDatabaseTarget } = require('./ci-database.cjs');
+const {
+  BROWSER_CASES,
+  API_CASES,
+  browserEvidence,
+  apiEvidence,
+  browserAttemptCounts,
+  apiAttemptCounts,
+  verifyEvidence,
+  sha256,
+} = require('./verify-evidence.cjs');
+const ROOT = path.resolve(__dirname, '../../..');
+const { validateBinding, verifySourceCi } = require('./source-ci.cjs');
+const WEB = 'http://127.0.0.1:5324';
+const HASH = /^[a-f0-9]{64}$/u;
+const insist = (condition, message) => {
+  if (!condition) throw new Error('R35: ' + message);
+};
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+function canonical(value) {
+  if (Array.isArray(value)) return '[' + value.map(canonical).join(',') + ']';
+  if (value !== null && typeof value === 'object')
+    return (
+      '{' +
+      Object.keys(value)
+        .sort()
+        .map((key) => JSON.stringify(key) + ':' + canonical(value[key]))
+        .join(',') +
+      '}'
+    );
+  return JSON.stringify(value);
+}
+function readRegular(filename, { privateFile = false, max = 2 * 1024 * 1024 } = {}) {
+  insist(path.isAbsolute(filename), 'an absolute regular file path is required');
+  insist(Number.isSafeInteger(max) && max > 0 && max <= 64 * 1024 * 1024, 'invalid input bound');
+  let fd;
+  try {
+    fd = fs.openSync(
+      filename,
+      fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0) | (fs.constants.O_NONBLOCK || 0),
+    );
+    const before = fs.fstatSync(fd, { bigint: true });
+    const entry = fs.lstatSync(filename, { bigint: true });
+    insist(
+      before.isFile() &&
+        entry.isFile() &&
+        !entry.isSymbolicLink() &&
+        entry.dev === before.dev &&
+        entry.ino === before.ino &&
+        before.size <= BigInt(max) &&
+        (!privateFile || (before.mode & 0o777n) === 0o600n),
+      'input must be a bounded regular file with required permissions',
+    );
+    // Never reopen the checked pathname or let a growing input allocate without
+    // a bound. Compare descriptor metadata after reading the same opened inode.
+    const bytes = Buffer.alloc(Math.min(Number(before.size) + 1, max + 1));
+    let size = 0;
+    while (size < bytes.length) {
+      const count = fs.readSync(fd, bytes, size, bytes.length - size, size);
+      if (count === 0) break;
+      size += count;
+    }
+    const after = fs.fstatSync(fd, { bigint: true });
+    insist(
+      size <= max &&
+        BigInt(size) === before.size &&
+        ['dev', 'ino', 'size', 'mode', 'mtimeNs', 'ctimeNs'].every(
+          (key) => before[key] === after[key],
+        ),
+      'input changed while reading',
+    );
+    return bytes.subarray(0, size);
+  } catch (error) {
+    if (error.message.startsWith('R35:')) throw error;
+    throw new Error('R35: input must be a readable regular file with a stable identity', {
+      cause: error,
+    });
+  } finally {
+    if (fd !== undefined) fs.closeSync(fd);
+  }
+}
+function git(...args) {
+  return execFileSync('git', args, {
+    cwd: ROOT,
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+    maxBuffer: 32 * 1024 * 1024,
+  }).trim();
+}
+function sourceIdentity() {
+  const tracked = git('ls-files', '-z').split('\0').filter(Boolean).sort();
+  const whole = createHash('sha256');
+  const migrations = createHash('sha256');
+  const contracts = createHash('sha256');
+  for (const relative of tracked) {
+    const bytes = readRegular(path.join(ROOT, relative), { max: 64 * 1024 * 1024 });
+    const descriptor = relative + '\0' + sha256(bytes) + '\0';
+    whole.update(descriptor);
+    if (relative.startsWith('packages/database/prisma/migrations/')) migrations.update(descriptor);
+    if (relative.startsWith('packages/contracts/src/')) contracts.update(descriptor);
+  }
+  return {
+    head: git('rev-parse', 'HEAD'),
+    tree: git('rev-parse', 'HEAD^{tree}'),
+    dirty: Boolean(git('status', '--porcelain=v1', '--untracked-files=all')),
+    workingSourceSha256: whole.digest('hex'),
+    migrationsSha256: migrations.digest('hex'),
+    contractsSha256: contracts.digest('hex'),
+    lockSha256: sha256(readRegular(path.join(ROOT, 'pnpm-lock.yaml'))),
+  };
+}
+function environment(extra = {}) {
+  const allowed = [
+    'PATH',
+    'SystemRoot',
+    'WINDIR',
+    'LANG',
+    'LC_ALL',
+    'HOME',
+    'USERPROFILE',
+    'TMPDIR',
+    'CI',
+    'PLAYWRIGHT_BROWSERS_PATH',
+    'DATABASE_URL',
+    'REDIS_HOST',
+    'REDIS_PORT',
+    'REDIS_PASSWORD',
+    'REDIS_URL',
+    'CLAMAV_HOST',
+    'CLAMAV_PORT',
+    'CLAMAV_TIMEOUT_MS',
+  ];
+  return {
+    ...Object.fromEntries(
+      allowed.filter((key) => process.env[key] !== undefined).map((key) => [key, process.env[key]]),
+    ),
+    NODE_ENV: 'test',
+    APP_ENV: 'test',
+    RUN_DB_INTEGRATION: '1',
+    RUN_R35_INTEGRATION: '1',
+    TZ: 'UTC',
+    ...extra,
+  };
+}
+const validPort = (value) =>
+  typeof value === 'string' && /^[1-9][0-9]{0,4}$/u.test(value) && Number(value) <= 65535;
+function guardCiEnvironment(env = process.env) {
+  insist(
+    env.RUN_DB_INTEGRATION === '1' && env.NODE_ENV === 'test' && env.APP_ENV === 'test',
+    'CI requires explicit test integration gates',
+  );
+  insist(
+    validCiDatabaseTarget(env.DATABASE_URL),
+    'CI must target the explicitly named disposable loopback administration database',
+  );
+  if (env.REDIS_URL) {
+    const redis = new URL(env.REDIS_URL);
+    insist(
+      redis.protocol === 'redis:' &&
+        ['127.0.0.1', 'localhost', '[::1]'].includes(redis.hostname) &&
+        validPort(redis.port) &&
+        !redis.search &&
+        !redis.hash &&
+        ['', '/', '/12'].includes(redis.pathname),
+      'CI Redis must be explicit and loopback',
+    );
+  } else
+    insist(
+      ['127.0.0.1', 'localhost', '::1'].includes(env.REDIS_HOST) && validPort(env.REDIS_PORT),
+      'CI requires explicit loopback Redis',
+    );
+  insist(
+    ['127.0.0.1', 'localhost', '::1'].includes(env.CLAMAV_HOST) && validPort(env.CLAMAV_PORT),
+    'CI requires an explicit real loopback ClamAV service',
+  );
+  for (const directory of [
+    ROOT,
+    path.join(ROOT, 'apps/api'),
+    path.join(ROOT, 'apps/web'),
+    path.join(ROOT, 'packages/database'),
+  ])
+    insist(
+      !fs
+        .readdirSync(directory)
+        .some((name) =>
+          /^\.env(?:\.(?:local|development|production|test)(?:\.local)?)?$/u.test(name),
+        ),
+      'CI refuses environment files which could introduce an unrelated target',
+    );
+}
+function parseArgs(argv) {
+  const options = {};
+  for (let index = 0; index < argv.length; index += 1) {
+    const flag = argv[index];
+    insist(
+      [
+        '--ci',
+        '--apply',
+        '--output',
+        '--manifest',
+        '--approval',
+        '--authority-key',
+        '--authority-fingerprint',
+        '--private-dir',
+        '--api-evidence',
+        '--ci-archive',
+        '--api-origin',
+        '--web-origin',
+      ].includes(flag) && !(flag in options),
+      'unknown or duplicate argument',
+    );
+    if (['--ci', '--apply'].includes(flag)) options[flag] = true;
+    else {
+      insist(argv[index + 1] && !argv[index + 1].startsWith('--'), 'missing argument value');
+      options[flag] = argv[++index];
+    }
+  }
+  insist(
+    Boolean(options['--ci']) !== Boolean(options['--apply']),
+    'choose exactly --ci or --apply',
+  );
+  insist(
+    typeof options['--output'] === 'string' && path.isAbsolute(options['--output']),
+    'an absolute new evidence output directory is required',
+  );
+  if (options['--ci'])
+    insist(
+      Object.keys(options).every((key) => ['--ci', '--output'].includes(key)),
+      'CI cannot consume hosted authority or credentials',
+    );
+  else
+    for (const key of [
+      '--manifest',
+      '--approval',
+      '--authority-key',
+      '--authority-fingerprint',
+      '--private-dir',
+      '--api-evidence',
+      '--ci-archive',
+      '--api-origin',
+      '--web-origin',
+    ])
+      insist(options[key], 'hosted apply requires ' + key);
+  return options;
+}
+function httpsOrigin(value) {
+  const url = new URL(value);
+  insist(
+    url.protocol === 'https:' &&
+      url.origin === value &&
+      !url.username &&
+      !url.password &&
+      !url.search &&
+      !url.hash &&
+      !url.port,
+    'hosted targets must be exact HTTPS origins',
+  );
+  insist(
+    !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname),
+    'hosted approval cannot reuse a local fixture',
+  );
+  return url.origin;
+}
+function authorizeHosted({
+  manifestBytes,
+  approvalBytes,
+  keyBytes,
+  trustedFingerprint,
+  source,
+  now = Date.now(),
+}) {
+  insist(
+    HASH.test(trustedFingerprint),
+    'an independently supplied authority fingerprint is required',
+  );
+  const key = createPublicKey(keyBytes);
+  insist(key.asymmetricKeyType === 'ed25519', 'hosted approval requires an Ed25519 authority');
+  const fingerprint = sha256(key.export({ type: 'spki', format: 'der' }));
+  insist(
+    fingerprint === trustedFingerprint,
+    'approval signer differs from the independently trusted key',
+  );
+  const envelope = JSON.parse(approvalBytes.toString('utf8'));
+  const manifest = JSON.parse(manifestBytes.toString('utf8'));
+  insist(
+    envelope &&
+      typeof envelope.signature === 'string' &&
+      /^[A-Za-z0-9+/]{86}==$/u.test(envelope.signature),
+    'invalid approval envelope',
+  );
+  insist(
+    verify(
+      null,
+      Buffer.from(canonical(envelope.payload)),
+      key,
+      Buffer.from(envelope.signature, 'base64'),
+    ),
+    'approval signature is invalid',
+  );
+  const grant = envelope.payload;
+  insist(
+    grant?.schemaVersion === 1 &&
+      grant.scope === 'R35_HOSTED_ISOLATED_SYNTHETIC_LIFECYCLE' &&
+      grant.manifestSha256 === sha256(manifestBytes),
+    'approval does not bind this exact bounded target',
+  );
+  insist(
+    typeof grant.nonce === 'string' && /^[a-f0-9]{64}$/u.test(grant.nonce),
+    'approval nonce is missing',
+  );
+  const issued = Date.parse(grant.issuedAt);
+  const expires = Date.parse(grant.expiresAt);
+  insist(
+    Number.isFinite(issued) &&
+      Number.isFinite(expires) &&
+      issued <= now &&
+      expires > now &&
+      expires - issued <= 60 * 60 * 1000,
+    'approval is expired, future or wider than one hour',
+  );
+  insist(
+    manifest.schemaVersion === 1 &&
+      manifest.dataScope === 'DISPOSABLE_OWNED_TEST_ACCOUNTS' &&
+      manifest.moneyScope === 'SANDBOX_SYNTHETIC_MANUAL_XTS' &&
+      manifest.actualMailDelivery === true,
+    'hosted approval must isolate synthetic accounts, sandbox policy and actual mail delivery',
+  );
+  insist(
+    manifest.source && canonical(manifest.source) === canonical(source) && source.dirty === false,
+    'hosted target source is not the reviewed working source',
+  );
+  insist(
+    typeof manifest.privateInputDirectory === 'string' &&
+      path.isAbsolute(manifest.privateInputDirectory),
+    'hosted approval must bind the persistent private input and nonce directory',
+  );
+  httpsOrigin(manifest.apiOrigin);
+  httpsOrigin(manifest.webOrigin);
+  insist(
+    manifest.apiOrigin !== manifest.webOrigin,
+    'separate explicit API and web origins are required',
+  );
+  insist(HASH.test(manifest.credentialsSha256), 'credentials are not bound to the approved target');
+  insist(
+    typeof manifest.authCookiePrefix === 'string' &&
+      /^[a-z][a-z0-9_]{0,31}$/u.test(manifest.authCookiePrefix),
+    'hosted approval must bind the exact cookie prefix',
+  );
+  validateBinding(manifest.sourceCi);
+  insist(
+    Array.isArray(manifest.webFiles) &&
+      manifest.webFiles.length > 1 &&
+      manifest.webFiles.length <= 2048,
+    'hosted entry and chunk manifest is missing',
+  );
+  for (const file of manifest.webFiles)
+    insist(
+      /^\/[A-Za-z0-9_./-]+$/u.test(file.path) &&
+        !file.path.includes('..') &&
+        HASH.test(file.sha256) &&
+        Number.isSafeInteger(file.bytes) &&
+        file.bytes > 0 &&
+        file.bytes <= 32 * 1024 * 1024,
+      'hosted asset manifest is not bounded',
+    );
+  insist(
+    new Set(manifest.webFiles.map((file) => file.path)).size === manifest.webFiles.length &&
+      manifest.webFiles.some((file) => file.path === '/index.html') &&
+      manifest.webFiles.some((file) => file.path.endsWith('.js')),
+    'hosted manifest omits entry or chunks',
+  );
+  return {
+    manifest,
+    nonce: grant.nonce,
+    keyFingerprint: fingerprint,
+    approvalSha256: sha256(approvalBytes),
+    expiresAt: expires,
+  };
+}
+function approvedTargets(authorization, { apiOrigin, webOrigin }) {
+  // Destinations are supplied independently by the operator. Signed files are
+  // evidence to compare locally; they never choose an outbound request target.
+  const api = httpsOrigin(apiOrigin);
+  const web = httpsOrigin(webOrigin);
+  insist(
+    api === authorization.manifest.apiOrigin &&
+      web === authorization.manifest.webOrigin &&
+      api !== web,
+    'operator destinations differ from the independently signed target',
+  );
+  return { apiOrigin: api, webOrigin: web };
+}
+async function consumeApprovalNonce(authorization, privateDir) {
+  const canonicalDirectory = await fsp.realpath(privateDir);
+  insist(
+    authorization.manifest.privateInputDirectory === canonicalDirectory,
+    'hosted private inputs differ from the signed persistent nonce directory',
+  );
+  const nonce = await fsp.open(
+    path.join(canonicalDirectory, 'consumed-' + authorization.nonce),
+    'wx',
+    0o600,
+  );
+  await nonce.close();
+}
+function requireCanonicalGate(run = spawnSync) {
+  const gate = run(
+    process.execPath,
+    [path.join(ROOT, '.github/scripts/g3-record.mjs'), '--ready', 'R35'],
+    { cwd: ROOT, encoding: 'utf8', timeout: 30_000, stdio: ['ignore', 'pipe', 'pipe'] },
+  );
+  insist(
+    gate.status === 0 && !gate.error && !gate.signal,
+    'canonical G3/R35 readiness is blocked; hosted execution did not start',
+  );
+}
+async function boundedGet(url, { request = fetch, maximum = 32 * 1024 * 1024 } = {}) {
+  const response = await request(url, {
+    method: 'GET',
+    redirect: 'manual',
+    signal: AbortSignal.timeout(20_000),
+    headers: { 'cache-control': 'no-cache' },
+  });
+  insist(
+    response.status === 200 && !response.headers.get('location'),
+    'served identity or asset request failed or redirected',
+  );
+  const size = response.headers.get('content-length');
+  insist(
+    size === null || (/^\d+$/u.test(size) && Number(size) <= maximum),
+    'served response exceeds its bound',
+  );
+  const reader = response.body?.getReader();
+  insist(reader, 'served response has no body');
+  let length = 0;
+  const chunks = [];
+  try {
+    for (;;) {
+      const result = await reader.read();
+      if (result.done) break;
+      length += result.value.byteLength;
+      insist(length <= maximum, 'streamed response exceeds its bound');
+      chunks.push(Buffer.from(result.value));
+    }
+  } finally {
+    await reader.cancel();
+  }
+  return Buffer.concat(chunks);
+}
+async function verifyRuntime(apiOrigin, webOrigin, files, source, request = fetch) {
+  const identity = JSON.parse(
+    (await boundedGet(apiOrigin + '/health/live', { request, maximum: 64 * 1024 })).toString(),
+  );
+  const ready = JSON.parse(
+    (await boundedGet(apiOrigin + '/health/ready', { request, maximum: 64 * 1024 })).toString(),
+  );
+  insist(
+    identity.status === 'ok' &&
+      identity.sourceSha === source.head &&
+      ready.ready === true &&
+      ready.dependencies?.some((item) => item.name === 'postgres' && item.status === 'up') &&
+      ready.dependencies?.some((item) => item.name === 'redis' && item.status === 'up') &&
+      ready.dependencies.every((item) => item.status === 'up'),
+    'API source or actual dependency readiness differs',
+  );
+  const verified = [];
+  const expected = new Map(files.map((file) => [file.path, file]));
+  insist(
+    expected.size === files.length && files.length > 1 && files.length <= 2048,
+    'served artifact inventory must be complete and unique',
+  );
+  const pending = ['/index.html'];
+  const observed = new Set(pending);
+  let embedsApiOrigin = false;
+  for (let index = 0; index < pending.length; index += 1) {
+    // Only the fixed entry and references discovered in served public bytes
+    // select URLs. Private signed manifests supply comparison data only.
+    const resource = pending[index];
+    const file = expected.get(resource);
+    insist(file, 'served entry references an unverified JavaScript or stylesheet');
+    const bytes = await boundedGet(webOrigin + resource, { request });
+    const servedSha256 = sha256(bytes);
+    insist(
+      bytes.length === file.bytes && servedSha256 === file.sha256,
+      'served web artifact does not match the reviewed bytes',
+    );
+    if (resource.endsWith('.js') && bytes.includes(Buffer.from(apiOrigin))) embedsApiOrigin = true;
+    verified.push({ ...file, servedSha256 });
+    const text = bytes.toString('utf8');
+    const references =
+      resource === '/index.html'
+        ? [...text.matchAll(/(?:src|href)=["']([^"']+\.(?:js|css))["']/gu)].map((match) => match[1])
+        : [...text.matchAll(/["']((?:\/?assets\/|\.\.?\/)[A-Za-z0-9_./-]+\.(?:js|css))["']/gu)].map(
+            (match) => match[1],
+          );
+    for (const reference of references) {
+      const target = new URL(
+        reference.startsWith('assets/') ? '/' + reference : reference,
+        webOrigin + resource,
+      );
+      insist(
+        target.origin === webOrigin &&
+          !target.search &&
+          !target.hash &&
+          /^\/[A-Za-z0-9_./-]+\.(?:js|css)$/u.test(target.pathname),
+        'served artifact references an unexpected destination',
+      );
+      if (!observed.has(target.pathname)) {
+        observed.add(target.pathname);
+        insist(observed.size <= 2048, 'served artifact inventory exceeds its bound');
+        pending.push(target.pathname);
+      }
+    }
+  }
+  insist(embedsApiOrigin, 'served JavaScript does not contain the intended API origin');
+  insist(
+    verified.length === files.length && verified.some((file) => file.path.endsWith('.js')),
+    'served entry does not reference the complete approved artifact inventory',
+  );
+  return {
+    api: { origin: apiOrigin, sourceSha: identity.sourceSha, ready: true },
+    web: {
+      origin: webOrigin,
+      sourceSha: source.head,
+      intendedApiOrigin: apiOrigin,
+      files: verified,
+    },
+  };
+}
+function loader() {
+  const ts = require(path.join(ROOT, 'node_modules/typescript'));
+  const original = require.extensions['.ts'];
+  require.extensions['.ts'] = (module, filename) => {
+    insist(
+      filename.startsWith(path.join(ROOT, 'apps/api') + path.sep),
+      'test loader refuses source outside the API boundary',
+    );
+    const compiled = ts.transpileModule(fs.readFileSync(filename, 'utf8'), {
+      fileName: filename,
+      compilerOptions: {
+        module: ts.ModuleKind.CommonJS,
+        target: ts.ScriptTarget.ES2022,
+        experimentalDecorators: true,
+        emitDecoratorMetadata: true,
+        esModuleInterop: true,
+      },
+    });
+    module._compile(compiled.outputText, filename);
+  };
+  require(require.resolve('reflect-metadata', { paths: [path.join(ROOT, 'apps/api')] }));
+  return () => {
+    if (original) require.extensions['.ts'] = original;
+    else delete require.extensions['.ts'];
+  };
+}
+async function artifactFiles(directory) {
+  const files = [];
+  async function visit(relative = '') {
+    for (const entry of await fsp.readdir(path.join(directory, relative), {
+      withFileTypes: true,
+    })) {
+      insist(!entry.isSymbolicLink(), 'web artifacts cannot contain links');
+      const next = path.posix.join(relative, entry.name);
+      if (entry.isDirectory()) await visit(next);
+      else {
+        insist(
+          entry.isFile() && /^[A-Za-z0-9_./-]+$/u.test(next),
+          'web artifacts must have safe regular paths',
+        );
+        const bytes = readRegular(path.join(directory, next), { max: 32 * 1024 * 1024 });
+        if (next === 'index.html' || /\.(js|css)$/u.test(next))
+          files.push({ path: '/' + next, bytes: bytes.length, sha256: sha256(bytes) });
+      }
+    }
+  }
+  await visit();
+  return files.sort((a, b) => a.path.localeCompare(b.path));
+}
+function ownedProcess(label, args, env, privateDir, timeoutMs = 600_000) {
+  const fd = fs.openSync(path.join(privateDir, label + '.log'), 'wx', 0o600);
+  const child = spawn('pnpm', args, {
+    cwd: ROOT,
+    env,
+    shell: false,
+    detached: true,
+    stdio: ['ignore', fd, fd],
+  });
+  fs.closeSync(fd);
+  let killed = false;
+  const signal = (value) => {
+    if (!Number.isInteger(child.pid)) return;
+    try {
+      process.kill(-child.pid, value);
+    } catch (error) {
+      if (error.code !== 'ESRCH') throw error;
+    }
+  };
+  const timer = setTimeout(() => {
+    killed = true;
+    signal('SIGKILL');
+  }, timeoutMs);
+  const done = new Promise((resolve) => {
+    child.once('error', () => resolve({ code: null, timedOut: false, spawnFailed: true }));
+    child.once('close', (code) => resolve({ code, timedOut: killed, spawnFailed: false }));
+  }).finally(() => clearTimeout(timer));
+  let stop;
+  return {
+    child,
+    done,
+    stop: () =>
+      (stop ??= (async () => {
+        signal('SIGTERM');
+        const result = await Promise.race([done, pause(5_000).then(() => null)]);
+        if (!result) {
+          signal('SIGKILL');
+          await done;
+        }
+      })()),
+  };
+}
+async function newOutput(directory) {
+  insist(
+    path.isAbsolute(directory) &&
+      directory !== path.parse(directory).root &&
+      !path.resolve(directory).startsWith(ROOT + path.sep),
+    'public evidence must be outside the source checkout',
+  );
+  await fsp.mkdir(directory, { mode: 0o700 });
+}
+async function main(argv = process.argv.slice(2)) {
+  const options = parseArgs(argv);
+  if (options['--apply']) requireCanonicalGate(); // before reading any hosted credentials
+  insist(
+    process.platform !== 'win32' && process.versions.node === '24.21.0',
+    'runtime execution requires POSIX owned processes and pinned Node 24.21.0',
+  );
+  insist(
+    execFileSync('pnpm', ['--version'], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    }).trim() === '10.32.1',
+    'runtime execution requires pinned pnpm 10.32.1',
+  );
+  const source = sourceIdentity();
+  insist(!source.dirty, 'runtime evidence requires a clean committed source');
+  if (options['--ci']) guardCiEnvironment();
+  const destination = path.resolve(options['--output']);
+  await newOutput(destination);
+  let privateDir;
+  let fixture;
+  let restoreLoader;
+  let stage = 'initialization';
+  let failure;
+  let approvalDeadline = Infinity;
+  let approvalTimer;
+  const processes = [];
+  const report = {
+    schemaVersion: 1,
+    lane: 'R35',
+    status: 'FAILED',
+    scope: options['--ci']
+      ? 'SYNTHETIC_ISOLATED_REAL_INFRASTRUCTURE'
+      : 'AUTHORIZED_HOSTED_SYNTHETIC_LIFECYCLE',
+    startedAt: new Date().toISOString(),
+    source,
+    sourceStable: false,
+    commands: [],
+    tests: { api: apiAttemptCounts(null), browser: browserAttemptCounts(null) },
+    transport: 'REAL_UI_AND_HTTP_NO_ROUTE_INTERCEPTION',
+    automaticMutationRetries: 0,
+    productionAcceptance: 'NOT_GRANTED_BY_THIS_HARNESS',
+    externalAcceptance: options['--ci']
+      ? 'BLOCKED_REQUIRES_G3_AND_HOSTED_PROOF'
+      : 'G3_SEPARATELY_VERIFIED_NOT_RECREATED',
+  };
+  const interruption = new AbortController();
+  const interrupt = () => {
+    interruption.abort();
+    for (const process of processes) void process.stop();
+  };
+  process.once('SIGINT', interrupt);
+  process.once('SIGTERM', interrupt);
+  const run = async (label, args, extra = {}, timeout = 600_000) => {
+    insist(!interruption.signal.aborted, 'execution was interrupted');
+    stage = label;
+    process.stdout.write('[r35] ' + label + '\n');
+    const started = Date.now();
+    const remaining = Math.min(timeout, approvalDeadline - Date.now());
+    insist(remaining > 0, 'hosted approval expired before execution');
+    const child = ownedProcess(label, args, environment(extra), privateDir, remaining);
+    processes.push(child);
+    const result = await child.done;
+    report.commands.push({
+      label,
+      status: result.code === 0 && !result.timedOut && !result.spawnFailed ? 'PASSED' : 'FAILED',
+      attempts: 1,
+      durationMs: Date.now() - started,
+    });
+    insist(
+      result.code === 0 && !result.timedOut && !result.spawnFailed && !interruption.signal.aborted,
+      label + ' failed; no retry was performed',
+    );
+  };
+  try {
+    let apiOrigin;
+    let webOrigin;
+    let files;
+    let credentialsFile;
+    let authCookiePrefix = 'hsm';
+    if (options['--ci']) {
+      privateDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'hsm-r35-private-'));
+      await fsp.chmod(privateDir, 0o700);
+      const server = net.createServer();
+      await new Promise((resolve, reject) => {
+        server.once('error', reject);
+        server.listen(5324, '127.0.0.1', resolve);
+      });
+      await new Promise((resolve) => server.close(resolve));
+      await run('generate', ['--filter', '@homeservicemarketplace/database', 'generate']);
+      await run('database-build', ['--filter', '@homeservicemarketplace/database', 'build']);
+      await run('api-typecheck', [
+        '--filter',
+        '@homeservicemarketplace/api',
+        'exec',
+        'tsc',
+        '--noEmit',
+      ]);
+      await run('web-typecheck', ['--filter', '@homeservicemarketplace/web', 'exec', 'tsc', '-b']);
+      await run('browser-typecheck', ['--filter', '@homeservicemarketplace/web', 'typecheck:e2e']);
+      await run('api-integration', [
+        '--filter',
+        '@homeservicemarketplace/api',
+        'exec',
+        'jest',
+        '--runInBand',
+        '--runTestsByPath',
+        'test/integration/post-r18-certification/money-lifecycle.integration.spec.ts',
+        'test/integration/post-r18-certification/private-evidence.integration.spec.ts',
+        '--json',
+        '--outputFile=' + path.join(privateDir, 'jest-report.json'),
+      ]);
+      report.tests.api = apiEvidence(
+        JSON.parse(
+          readRegular(path.join(privateDir, 'jest-report.json'), { max: 8 * 1024 * 1024 }),
+        ),
+      );
+      stage = 'real-fixture';
+      const safe = environment({ HSM_SOURCE_SHA: source.head });
+      for (const key of Object.keys(process.env)) if (!(key in safe)) delete process.env[key];
+      Object.assign(process.env, safe);
+      restoreLoader = loader();
+      const originalCwd = process.cwd();
+      process.chdir(path.join(ROOT, 'apps/api'));
+      try {
+        fixture = await require(
+          path.join(ROOT, 'apps/api/test/integration/post-r18-certification/fixture.ts'),
+        ).createR35Fixture({ privateDir, browsers: true });
+      } finally {
+        process.chdir(originalCwd);
+      }
+      apiOrigin = fixture.h.url;
+      webOrigin = WEB;
+      credentialsFile = fixture.credentialsFile;
+      const bundle = path.join(privateDir, 'web-dist');
+      await run(
+        'web-build',
+        [
+          '--filter',
+          '@homeservicemarketplace/web',
+          'exec',
+          'vite',
+          'build',
+          '--outDir',
+          bundle,
+          '--emptyOutDir',
+        ],
+        {
+          NODE_ENV: 'production',
+          VITE_API_URL: apiOrigin,
+          VITE_AUTH_COOKIE_PREFIX: authCookiePrefix,
+        },
+      );
+      files = await artifactFiles(bundle);
+      const preview = ownedProcess(
+        'web-preview',
+        [
+          '--filter',
+          '@homeservicemarketplace/web',
+          'exec',
+          'vite',
+          'preview',
+          '--host',
+          '127.0.0.1',
+          '--port',
+          '5324',
+          '--strictPort',
+          '--outDir',
+          bundle,
+        ],
+        environment({ VITE_API_URL: apiOrigin }),
+        privateDir,
+        1_800_000,
+      );
+      processes.push(preview);
+      const deadline = Date.now() + 30_000;
+      let ready = false;
+      while (Date.now() < deadline && !interruption.signal.aborted) {
+        try {
+          await boundedGet(webOrigin + '/index.html');
+          ready = true;
+          break;
+        } catch {
+          if (preview.child.exitCode !== null) break;
+          await pause(250);
+        }
+      }
+      insist(ready, 'owned preview did not start');
+    } else {
+      privateDir = path.resolve(options['--private-dir']);
+      const stat = await fsp.lstat(privateDir);
+      insist(
+        stat.isDirectory() && !stat.isSymbolicLink() && (stat.mode & 0o777) === 0o700,
+        'hosted private inputs must be in an actual mode-0700 directory',
+      );
+      const authorization = authorizeHosted({
+        manifestBytes: readRegular(path.resolve(options['--manifest'])),
+        approvalBytes: readRegular(path.resolve(options['--approval'])),
+        keyBytes: readRegular(path.resolve(options['--authority-key']), { max: 8192 }),
+        trustedFingerprint: options['--authority-fingerprint'],
+        source,
+      });
+      ({ apiOrigin, webOrigin } = approvedTargets(authorization, {
+        apiOrigin: options['--api-origin'],
+        webOrigin: options['--web-origin'],
+      }));
+      approvalDeadline = authorization.expiresAt;
+      approvalTimer = setTimeout(interrupt, Math.max(1, approvalDeadline - Date.now()));
+      stage = 'source-ci-authentication';
+      const authenticated = await verifySourceCi({
+        binding: authorization.manifest.sourceCi,
+        source,
+        summaryBytes: readRegular(path.resolve(options['--api-evidence'])),
+        archiveBytes: readRegular(path.resolve(options['--ci-archive']), { max: 32 * 1024 * 1024 }),
+        token: process.env.R35_GITHUB_READ_TOKEN,
+      });
+      report.tests.api = authenticated.evidence.tests.api;
+      authCookiePrefix = authorization.manifest.authCookiePrefix;
+      credentialsFile = path.join(privateDir, 'credentials.json');
+      const credentialsBytes = readRegular(credentialsFile, { privateFile: true });
+      insist(
+        sha256(credentialsBytes) === authorization.manifest.credentialsSha256 &&
+          JSON.parse(credentialsBytes).authCookiePrefix === authCookiePrefix,
+        'hosted credentials differ from approved bytes or cookie prefix',
+      );
+      insist(
+        path.relative(privateDir, destination).startsWith('..') &&
+          path.relative(destination, privateDir).startsWith('..'),
+        'private inputs and public evidence must be disjoint',
+      );
+      insist(
+        !interruption.signal.aborted && authorization.expiresAt > Date.now(),
+        'approval expired during source CI authentication',
+      );
+      await consumeApprovalNonce(authorization, privateDir);
+      report.authority = {
+        canonicalG3: 'READY_R35',
+        approvalSha256: authorization.approvalSha256,
+        keyFingerprint: authorization.keyFingerprint,
+        targetSourceBound: true,
+        nonceConsumed: true,
+        sourceCi: authenticated.provenance,
+      };
+      files = authorization.manifest.webFiles;
+      insist(authorization.expiresAt > Date.now(), 'approval expired before hosted execution');
+    }
+    stage = 'served-identity';
+    Object.assign(report, await verifyRuntime(apiOrigin, webOrigin, files, source));
+    await run(
+      'browser-journeys',
+      [
+        '--filter',
+        '@homeservicemarketplace/web',
+        'exec',
+        'playwright',
+        'test',
+        '--config',
+        'playwright.r35.config.ts',
+      ],
+      {
+        E2E_REAL_API: apiOrigin,
+        E2E_AUTH_COOKIE_PREFIX: authCookiePrefix,
+        R35_BROWSER_BASE_URL: webOrigin,
+        R35_EXECUTION_SCOPE: options['--ci'] ? 'ISOLATED_CI' : 'AUTHORIZED_HOSTED',
+        R35_BROWSER_PRIVATE_DIR: privateDir,
+        R35_BROWSER_CREDENTIALS_FILE: credentialsFile,
+        R35_BROWSER_REPORT_DIR: destination,
+      },
+      1_800_000,
+    );
+    report.tests.browser = browserEvidence(
+      JSON.parse(
+        readRegular(path.join(privateDir, 'playwright-report.json'), { max: 32 * 1024 * 1024 }),
+      ),
+    );
+    if (fixture) report.fixture = await fixture.evidence();
+    stage = 'post-run-identity';
+    Object.assign(report, await verifyRuntime(apiOrigin, webOrigin, files, source));
+    report.finishedSource = sourceIdentity();
+    report.sourceStable = canonical(source) === canonical(report.finishedSource);
+    insist(
+      report.sourceStable && !interruption.signal.aborted,
+      'source changed or execution was interrupted',
+    );
+    report.status = options['--ci'] ? 'SOURCE_CI_PASSED' : 'HOSTED_LIFECYCLE_PASSED';
+  } catch (error) {
+    failure = error;
+    report.failureStage = stage;
+    report.status = 'FAILED';
+    report.failure = {
+      kind: ['Error', 'AssertionError', 'TypeError', 'TimeoutError'].includes(error.name)
+        ? error.name
+        : 'Error',
+      expectedStatus:
+        Number.isInteger(error.expected) && error.expected >= 100 && error.expected <= 599
+          ? error.expected
+          : null,
+      actualStatus:
+        Number.isInteger(error.actual) && error.actual >= 100 && error.actual <= 599
+          ? error.actual
+          : null,
+    };
+    report.failedCases = [];
+    for (const [name, filename, summarize] of [
+      ['api', 'jest-report.json', apiAttemptCounts],
+      ['browser', 'playwright-report.json', browserAttemptCounts],
+    ]) {
+      try {
+        if (privateDir) {
+          const raw = JSON.parse(
+            readRegular(path.join(privateDir, filename), { max: 32 * 1024 * 1024 }),
+          );
+          report.tests[name] = summarize(raw);
+          if (name === 'api') {
+            for (const suite of raw.testResults ?? [])
+              for (const item of suite.assertionResults ?? [])
+                if (item.status !== 'passed' && API_CASES.includes(item.title))
+                  report.failedCases.push({ kind: 'api', title: item.title });
+          } else {
+            const visit = (suite) => {
+              for (const spec of suite.specs ?? [])
+                for (const item of spec.tests ?? [])
+                  if (item.status !== 'expected' && BROWSER_CASES.includes(spec.title))
+                    report.failedCases.push({
+                      kind: 'browser',
+                      title: spec.title,
+                      engine: ['chromium', 'firefox', 'webkit'].includes(item.projectName)
+                        ? item.projectName
+                        : 'unknown',
+                    });
+              for (const child of suite.suites ?? []) visit(child);
+            };
+            for (const suite of raw.suites ?? []) visit(suite);
+          }
+        }
+      } catch {
+        /* Missing report remains explicitly NOT_RUN. */
+      }
+    }
+    try {
+      if (fixture) report.fixture = await fixture.evidence();
+    } catch {
+      report.workerStatus = 'FAILED';
+    }
+  } finally {
+    if (approvalTimer) clearTimeout(approvalTimer);
+    const cleanup = await Promise.allSettled(processes.map((process) => process.stop()));
+    try {
+      if (fixture) await fixture.dispose();
+    } catch {
+      cleanup.push({ status: 'rejected' });
+    }
+    restoreLoader?.();
+    if (options['--ci'] && privateDir)
+      try {
+        await fsp.rm(privateDir, { recursive: true, force: true });
+      } catch {
+        cleanup.push({ status: 'rejected' });
+      }
+    report.cleanup = cleanup.every((result) => result.status === 'fulfilled')
+      ? options['--ci']
+        ? 'OWNED_PROCESSES_DATABASE_AND_PRIVATE_FILES_REMOVED'
+        : 'BROWSER_CONTEXTS_CLOSED_PRIVATE_INPUTS_RETAINED'
+      : 'FAILED';
+    if (report.cleanup === 'FAILED' || interruption.signal.aborted) {
+      report.status = 'FAILED';
+      failure ??= new Error('owned resource cleanup failed or execution was interrupted');
+    }
+    report.finishedAt = new Date().toISOString();
+    if (!report.finishedSource) {
+      try {
+        report.finishedSource = sourceIdentity();
+        report.sourceStable = canonical(source) === canonical(report.finishedSource);
+      } catch {
+        report.sourceStable = false;
+      }
+    }
+    if (!failure)
+      try {
+        verifyEvidence(report);
+      } catch (error) {
+        failure = error;
+        report.status = 'FAILED';
+        report.failureStage = 'evidence-verification';
+      }
+    await fsp.writeFile(
+      path.join(destination, 'summary.json'),
+      JSON.stringify(report, null, 2) + '\n',
+      { flag: 'wx', mode: 0o600 },
+    );
+    process.removeListener('SIGINT', interrupt);
+    process.removeListener('SIGTERM', interrupt);
+  }
+  insist(
+    !failure,
+    `${report.failureStage ?? 'cleanup'} failed; sanitized summary written; no acceptance granted`,
+  );
+  process.stdout.write(
+    '[r35] ' +
+      report.status +
+      ': 6 API cases and 36 browser cases; production approval is separate.\n',
+  );
+  return report;
+}
+if (require.main === module)
+  main().catch((error) => {
+    process.stderr.write(error.message + '\n');
+    process.exitCode = 1;
+  });
+module.exports = {
+  main,
+  parseArgs,
+  sourceIdentity,
+  guardCiEnvironment,
+  canonical,
+  readRegular,
+  authorizeHosted,
+  requireCanonicalGate,
+  consumeApprovalNonce,
+  approvedTargets,
+  boundedGet,
+  verifyRuntime,
+  artifactFiles,
+};

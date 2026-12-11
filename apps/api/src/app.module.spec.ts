@@ -101,3 +101,24 @@ it('mounts one shared Stripe transport, one signed ingress and one scheduler', (
     ),
   ).toHaveLength(1);
 });
+
+describe('R34 reconciliation registration', () => {
+  it('registers the durable recheck handler in the actual outbox worker', async () => {
+    const { ReconciliationModule } =
+      await import('./modules/money/reconciliation/reconciliation.module');
+    const { ReconciliationOutboxHandler } =
+      await import('./modules/money/reconciliation/reconciliation-outbox.handler');
+    const imports = Reflect.getMetadata(MODULE_METADATA.IMPORTS, AppModule) as Array<{
+      module?: unknown;
+      imports?: unknown[];
+      providers?: Array<{ provide?: unknown; inject?: unknown[] }>;
+    }>;
+    const outbox = imports.find((entry) => entry.module === OutboxModule)!;
+    expect(outbox.imports).toContain(ReconciliationModule);
+    expect(
+      outbox.providers
+        ?.find((provider) => provider.provide === OUTBOX_HANDLERS)
+        ?.inject?.filter((provider) => provider === ReconciliationOutboxHandler),
+    ).toHaveLength(1);
+  });
+});

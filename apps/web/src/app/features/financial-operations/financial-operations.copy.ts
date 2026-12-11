@@ -127,7 +127,7 @@ export const FINANCIAL_OPERATIONS_COPY = {
     resolved: 'Resolved',
     open: 'Unresolved',
     reconciliationActionsUnavailable:
-      'Reconciliation actions are unavailable until the reconciliation service is integrated. This dashboard does not create balancing adjustments.',
+      'Open the Reconciliation workspace to check the actions available with your current permissions. Decisions require a checked proposal; this report does not create balancing adjustments.',
     moreExceptions: 'Next exceptions page',
     previousExceptions: 'Previous exceptions page',
   },
@@ -234,7 +234,7 @@ export const FINANCIAL_OPERATIONS_COPY = {
     resolved: 'تاريخ المعالجة',
     open: 'لم يُعالج',
     reconciliationActionsUnavailable:
-      'إجراءات المطابقة غير متاحة حتى تُربط خدمتها. لا تنشئ هذه اللوحة قيودًا لتسوية الفروقات.',
+      'افتح مساحة المطابقة المالية للتحقق من الإجراءات المتاحة وفق صلاحياتك الحالية. يتطلب القرار مقترحًا تم التحقق منه؛ ولا يُنشئ هذا التقرير قيودًا لموازنة السجلات.',
     moreExceptions: 'صفحة الاستثناءات التالية',
     previousExceptions: 'صفحة الاستثناءات السابقة',
   },
