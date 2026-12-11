@@ -76,6 +76,7 @@ test('requires exact immutable inputs without treating their declarations as aut
   assert.equal(result.hostedAcceptance, 'NOT_EVALUATED');
   assert.equal(result.buildArgs.ARTIFACT_PLAN_SHA256, result.artifactPlanSha256);
   assert.equal(result.buildArgs.GUARD_CONFIG_SHA256, guardDigests().configSha256);
+  assert.ok(Object.values(result.buildArgs).every((value) => typeof value === 'string'));
 });
 
 for (const [name, change, error] of [
@@ -136,6 +137,48 @@ for (const [name, change, error] of [
     'MINIO_MODULE_SOURCE_MISMATCH',
   ],
   [
+    'module version array',
+    (p) => {
+      p.minio.moduleVersion = [p.minio.moduleVersion];
+    },
+    'MINIO_MODULE_SOURCE_MISMATCH',
+  ],
+  [
+    'nested module version array',
+    (p) => {
+      p.minio.moduleVersion = [[p.minio.moduleVersion]];
+    },
+    'MINIO_MODULE_SOURCE_MISMATCH',
+  ],
+  [
+    'object module version',
+    (p) => {
+      p.minio.moduleVersion = { version: p.minio.moduleVersion };
+    },
+    'MINIO_MODULE_SOURCE_MISMATCH',
+  ],
+  [
+    'numeric module version',
+    (p) => {
+      p.minio.moduleVersion = 20260212201848;
+    },
+    'MINIO_MODULE_SOURCE_MISMATCH',
+  ],
+  [
+    'boolean module version',
+    (p) => {
+      p.minio.moduleVersion = true;
+    },
+    'MINIO_MODULE_SOURCE_MISMATCH',
+  ],
+  [
+    'whitespace padded module version',
+    (p) => {
+      p.minio.moduleVersion = ` ${p.minio.moduleVersion} `;
+    },
+    'MINIO_MODULE_SOURCE_MISMATCH',
+  ],
+  [
     'unrelated module source',
     (p) => {
       p.minio.sourceCommit = 'b'.repeat(40);
@@ -192,6 +235,28 @@ test('readback comparison remains distinct from provenance, network and restore 
     assert.equal(result[key], false);
   }
   assert.equal(result.hostedAcceptance, 'NOT_EVALUATED');
+});
+
+test('readback refuses a coercible module version before comparing deployment declarations', () => {
+  const plan = artifact();
+  const { expected, observed } = deployment(plan);
+  plan.minio.moduleVersion = [plan.minio.moduleVersion];
+  // Keep the synthetic readback consistent with the malformed declaration so
+  // a changed plan fingerprint cannot accidentally make this regression pass.
+  const ordered = (value) =>
+    Array.isArray(value)
+      ? value.map(ordered)
+      : value && typeof value === 'object'
+        ? Object.fromEntries(
+            Object.keys(value)
+              .sort()
+              .map((key) => [key, ordered(value[key])]),
+          )
+        : value;
+  observed.artifactPlanSha256 = checksum(JSON.stringify(ordered(plan)));
+  assert.throws(() => validateDeployment(plan, expected, observed), {
+    code: 'MINIO_MODULE_SOURCE_MISMATCH',
+  });
 });
 
 for (const [name, change, error] of [
@@ -346,4 +411,25 @@ test('CLI fails closed without echoing unknown input values or reading reference
   assert.equal(result.status, 1);
   assert.match(result.stderr, /MINIO_PLAN_FIELDS/u);
   assert.doesNotMatch(result.stdout + result.stderr, /must-not-be-emitted|\/private\/secret/u);
+});
+
+test('CLI refuses a coercible JSON module version without emitting build arguments', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hsm-minio-module-test-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'artifact-plan.json');
+  const plan = artifact();
+  plan.minio.moduleVersion = [plan.minio.moduleVersion];
+  fs.writeFileSync(file, JSON.stringify(plan));
+  const result = spawnSync(
+    process.execPath,
+    [path.join(__dirname, 'minio-deployment.cjs'), '--check', file],
+    { encoding: 'utf8' },
+  );
+  assert.equal(result.status, 1);
+  assert.equal(result.stdout, '');
+  assert.deepEqual(JSON.parse(result.stderr), {
+    status: 'REFUSED',
+    code: 'MINIO_MODULE_SOURCE_MISMATCH',
+    deploymentStarted: false,
+  });
 });
