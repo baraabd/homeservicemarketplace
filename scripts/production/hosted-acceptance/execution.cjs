@@ -83,31 +83,92 @@ function privateDirectory(directory) {
   );
   return resolved;
 }
-function claimRun(authorization) {
-  insist(authorization.runnerId === os.hostname(), 'RUNNER_ID_MISMATCH');
-  const directory = privateDirectory(authorization.nonceDirectory);
-  const file = path.join(directory, `${authorization.runId}.json`);
+function writePrivateFile(directory, runId, content, conflictCode) {
+  insist(
+    typeof runId === 'string' && /^[A-Za-z0-9][A-Za-z0-9_.:@-]{2,100}$/u.test(runId),
+    'INVALID_RUN_ID',
+  );
+  const resolved = privateDirectory(directory);
+  const before = fs.lstatSync(resolved, { bigint: true });
+  insist(
+    ['O_DIRECTORY', 'O_NOFOLLOW', 'O_NONBLOCK'].every(
+      (name) => Number.isSafeInteger(fs.constants[name]) && fs.constants[name] !== 0,
+    ),
+    'PRIVATE_DIRECTORY_FLAGS_UNAVAILABLE',
+  );
+  // Pin the existing directory before creating anything. No-follow, directory
+  // and nonblocking flags reject symlink/file/FIFO replacement at open time.
+  const directoryFd = fs.openSync(
+    resolved,
+    fs.constants.O_RDONLY |
+      fs.constants.O_DIRECTORY |
+      fs.constants.O_NOFOLLOW |
+      fs.constants.O_NONBLOCK,
+  );
+  const sameNode = (left, right) => left.dev === right.dev && left.ino === right.ino;
+  const ownedPrivate = (stat) =>
+    (stat.mode & 0o077n) === 0n && (!process.getuid || stat.uid === BigInt(process.getuid()));
   let fd;
   try {
-    fd = fs.openSync(file, 'wx', 0o600);
-  } catch {
-    throw new Error('R37_AUTHORIZATION_ALREADY_USED_OR_UNAVAILABLE');
-  }
-  try {
-    fs.writeFileSync(
-      fd,
-      `${canonical({ runId: authorization.runId, authorizationSha256: digest(authorization), claimedAt: new Date().toISOString() })}\n`,
-    );
+    const pinned = fs.fstatSync(directoryFd, { bigint: true });
+    const assertDirectory = () => {
+      const current = fs.lstatSync(resolved, { bigint: true });
+      insist(
+        pinned.isDirectory() &&
+          current.isDirectory() &&
+          ownedPrivate(pinned) &&
+          ownedPrivate(current) &&
+          sameNode(before, pinned) &&
+          sameNode(pinned, current) &&
+          fs.realpathSync(resolved) === resolved,
+        'PRIVATE_DIRECTORY_CHANGED',
+      );
+    };
+    assertDirectory();
+    const file = path.join(resolved, `${runId}.json`);
+    try {
+      fd = fs.openSync(file, 'wx', 0o600);
+    } catch {
+      throw new Error(`R37_${conflictCode}`);
+    }
+    const assertFile = (size) => {
+      assertDirectory();
+      const opened = fs.fstatSync(fd, { bigint: true });
+      const current = fs.lstatSync(file, { bigint: true });
+      insist(
+        opened.isFile() &&
+          current.isFile() &&
+          opened.nlink === 1n &&
+          current.nlink === 1n &&
+          ownedPrivate(opened) &&
+          ownedPrivate(current) &&
+          sameNode(opened, current) &&
+          opened.size === BigInt(size),
+        'PRIVATE_FILE_CHANGED',
+      );
+    };
+    assertFile(0);
+    const bytes = Buffer.from(content, 'utf8');
+    fs.writeFileSync(fd, bytes);
     fs.fsyncSync(fd);
-  } finally {
-    fs.closeSync(fd);
-  }
-  const directoryFd = fs.openSync(directory, fs.constants.O_RDONLY);
-  try {
+    assertFile(bytes.length);
+    // The already pinned descriptor makes the directory entry durable too.
     fs.fsyncSync(directoryFd);
+    assertFile(bytes.length);
+    return file;
   } finally {
+    if (fd !== undefined) fs.closeSync(fd);
     fs.closeSync(directoryFd);
   }
+}
+function claimRun(authorization) {
+  insist(authorization.runnerId === os.hostname(), 'RUNNER_ID_MISMATCH');
+  writePrivateFile(
+    authorization.nonceDirectory,
+    authorization.runId,
+    `${canonical({ runId: authorization.runId, authorizationSha256: digest(authorization), claimedAt: new Date().toISOString() })}\n`,
+    'AUTHORIZATION_ALREADY_USED_OR_UNAVAILABLE',
+  );
   // Deliberately never remove this receipt, including after abort/crash. A retry
   // needs a newly approved run and its own total budget, not a reset counter.
 }
@@ -449,26 +510,7 @@ async function runHosted(args, suite, protocol) {
       onPhase: (phase) => console.log(JSON.stringify(phase)),
     });
     const evidence = await execution.run(protocol);
-    const operatorPublic = createPublicKey(inputs.privateKey).export({
-      type: 'spki',
-      format: 'pem',
-    });
-    const verified = verifyEvidence(
-      evidence,
-      inputs.authorizationEnvelope,
-      inputs.approvalBytes,
-      inputs.approvalPin,
-      operatorPublic,
-      { requireHosted: true, deployment: inputs.deployment },
-    );
-    const output = path.join(inputs.outputDirectory, `${inputs.authorization.runId}.json`);
-    const fd = fs.openSync(output, 'wx', 0o600);
-    try {
-      fs.writeFileSync(fd, `${JSON.stringify(evidence, null, 2)}\n`);
-      fs.fsyncSync(fd);
-    } finally {
-      fs.closeSync(fd);
-    }
+    const verified = persistHostedEvidence(inputs, evidence);
     console.log(JSON.stringify({ runId: inputs.authorization.runId, ...verified }));
     process.exitCode =
       verified.outcome === 'PASSED' ? 0 : verified.outcome === 'INCOMPLETE' ? 2 : 1;
@@ -477,6 +519,35 @@ async function runHosted(args, suite, protocol) {
     process.removeListener('SIGINT', cancel);
     process.removeListener('SIGTERM', cancel);
   }
+}
+function persistHostedEvidence(inputs, evidence) {
+  const operatorPublic = createPublicKey(inputs.privateKey).export({
+    type: 'spki',
+    format: 'pem',
+  });
+  // Authenticate the generated report before retaining it, then make it
+  // durable before checking whether authority is still current. Revocation
+  // must reject acceptance without erasing the signed stop reason/evidence.
+  const report = verifyEnvelope(evidence, operatorPublic, inputs.authorization.operatorKeySha256);
+  insist(
+    report.runId === inputs.authorization.runId &&
+      report.authorizationSha256 === digest(inputs.authorization),
+    'EVIDENCE_AUTHORITY_MISMATCH',
+  );
+  writePrivateFile(
+    inputs.outputDirectory,
+    inputs.authorization.runId,
+    `${JSON.stringify(evidence, null, 2)}\n`,
+    'EVIDENCE_ALREADY_EXISTS_OR_UNAVAILABLE',
+  );
+  return verifyEvidence(
+    evidence,
+    inputs.authorizationEnvelope,
+    inputs.approvalBytes,
+    inputs.approvalPin,
+    operatorPublic,
+    { requireHosted: true, deployment: inputs.deployment },
+  );
 }
 function reportError(error) {
   console.error(safeCode(error));
@@ -488,5 +559,6 @@ module.exports = {
   claimRun,
   validateCredentials,
   runHosted,
+  persistHostedEvidence,
   reportError,
 };

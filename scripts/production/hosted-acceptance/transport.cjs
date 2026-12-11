@@ -10,6 +10,10 @@ const MAX_HEADER_BYTES = 8192;
 // Every new request reserves this overhead PLUS the full permitted body before
 // traffic. This is a conservative HTTP + TLS allowance, not a packet capture.
 const CONNECTION_ALLOWANCE = 65536;
+const DEFAULT_SECURE_CONTEXT = tls.createSecureContext({
+  ca: tls.rootCertificates,
+  minVersion: 'TLSv1.2',
+});
 const FIXED_PATHS = new Set([
   '/health/live',
   '/health/ready',
@@ -102,10 +106,22 @@ async function pinAddress(service, signal, resolve = dns.resolve4) {
 
 function requestHttps(
   { host, address, path, method, headers, signal, maxResponseBytes, onBytes },
-  { request = https.request, port = 443, ca } = {},
+  options = {},
 ) {
   // Production always uses the defaults. The low-level test seam is used only
   // by disposable local TLS tests; there is no CLI switch, env or URL override.
+  // TLS trust is an explicit secure context, never raw file data or an open
+  // request-options bag. HTTP request data cannot replace CA/identity checks.
+  insist(
+    options &&
+      typeof options === 'object' &&
+      !Array.isArray(options) &&
+      Object.keys(options).every((key) => ['port', 'secureContext'].includes(key)),
+    'UNAPPROVED_TLS_OPTION',
+  );
+  const { port = 443, secureContext = DEFAULT_SECURE_CONTEXT } = options;
+  insist(Number.isInteger(port) && port >= 1 && port <= 65535, 'UNAPPROVED_TLS_OPTION');
+  insist(secureContext instanceof tls.SecureContext, 'INVALID_TLS_CONTEXT');
   return new Promise((resolve, reject) => {
     let response,
       settled = false,
@@ -117,7 +133,7 @@ function requestHttps(
       req.destroy();
       reject(new Error(`R37_${code}`));
     };
-    const req = request(
+    const req = https.request(
       {
         hostname: address,
         port,
@@ -130,7 +146,7 @@ function requestHttps(
         maxHeaderSize: MAX_HEADER_BYTES,
         checkServerIdentity: (_hostname, certificate) => tls.checkServerIdentity(host, certificate),
         signal,
-        ca: ca ?? tls.rootCertificates,
+        secureContext,
         headers: {
           host,
           accept: '*/*',

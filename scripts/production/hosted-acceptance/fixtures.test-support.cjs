@@ -2,9 +2,17 @@
 
 // Test-only, newly generated keys. No credential, provider endpoint or approval.
 const { generateKeyPairSync, sign } = require('node:crypto');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { after } = require('node:test');
 const { canonical, digest, keyFingerprint } = require('./authorize-target.cjs');
 const { webBuildInfo } = require('../security-app/web-build-identity.cjs');
 const { buildWebCsp } = require('../security-app/web-csp.cjs');
+const nonceDirectories = new Set();
+after(() => {
+  for (const directory of nonceDirectories) fs.rmSync(directory, { recursive: true, force: true });
+});
 
 function signingKey() {
   const pair = generateKeyPairSync('ed25519');
@@ -21,6 +29,10 @@ function envelope(payload, key) {
   };
 }
 function fixture(suite = 'SECURITY', now = Date.now()) {
+  // Every synthetic authorization has its own real private nonce directory.
+  // No test can accidentally claim a predictable shared path in the temp root.
+  const nonceDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'r37-fixture-nonces-'));
+  nonceDirectories.add(nonceDirectory);
   const approver = signingKey(),
     deployer = signingKey(),
     operator = signingKey();
@@ -79,7 +91,7 @@ function fixture(suite = 'SECURITY', now = Date.now()) {
     stopOwnerId: 'fixture-stop-owner',
     operatorKeySha256: operator.pin,
     runnerId: require('node:os').hostname(),
-    nonceDirectory: '/tmp/r37-fixture-nonces',
+    nonceDirectory,
     issuedAt: new Date(now - 2000).toISOString(),
     startsAt: new Date(now - 1000).toISOString(),
     expiresAt: new Date(now + 600000).toISOString(),

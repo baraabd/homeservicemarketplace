@@ -7,7 +7,12 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { setTimeout: delay } = require('node:timers/promises');
 const { fixture, envelope, response } = require('./fixtures.test-support.cjs');
-const { createLocalExecution, claimRun, validateCredentials } = require('./execution.cjs');
+const {
+  createLocalExecution,
+  claimRun,
+  validateCredentials,
+  persistHostedEvidence,
+} = require('./execution.cjs');
 const { digest } = require('./authorize-target.cjs');
 const { CONNECTION_ALLOWANCE } = require('./transport.cjs');
 
@@ -157,6 +162,8 @@ test('replay receipts are atomic, runner-bound and never removed after a failed 
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'r37-nonce-'));
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
   const f = fixture();
+  assert.equal(fs.statSync(f.payload.nonceDirectory).mode & 0o777, 0o700);
+  assert.notEqual(f.payload.nonceDirectory, fixture().payload.nonceDirectory);
   f.payload.nonceDirectory = directory;
   claimRun(f.payload);
   assert.throws(() => claimRun(f.payload), /ALREADY_USED/);
@@ -174,6 +181,85 @@ test('replay receipts are atomic, runner-bound and never removed after a failed 
     /DIRECTORY/,
   );
 });
+test('a replaced private directory is rejected before any nonce receipt is written', (t) => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'r37-directory-race-'));
+  const moved = `${directory}-original`;
+  t.after(() => {
+    fs.rmSync(directory, { recursive: true, force: true });
+    fs.rmSync(moved, { recursive: true, force: true });
+  });
+  const f = fixture();
+  f.payload.nonceDirectory = directory;
+  const open = fs.openSync;
+  let replaced = false;
+  t.mock.method(fs, 'openSync', (file, ...args) => {
+    if (file === directory && !replaced) {
+      fs.renameSync(directory, moved);
+      fs.mkdirSync(directory, { mode: 0o700 });
+      replaced = true;
+    }
+    return open(file, ...args);
+  });
+  assert.throws(() => claimRun(f.payload), /PRIVATE_DIRECTORY_CHANGED/);
+  assert.equal(replaced, true);
+  assert.deepEqual(fs.readdirSync(directory), []);
+  assert.deepEqual(fs.readdirSync(moved), []);
+});
+for (const reason of ['R37_G3_RECORD_CHANGED', 'R37_SOURCE_NOT_CLEAN_OR_MISMATCHED']) {
+  test(`signed abort evidence survives current-gate rejection: ${reason}`, async (t) => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'r37-stop-proof-'));
+    t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+    const f = fixture();
+    const observed = await local(f).run(async (context) => {
+      await context.request(probe());
+      context.cancel();
+    });
+    // Synthetic signed stop proof exercises persistence only. The real G3
+    // verifier below remains blocked; no hosted network request is issued.
+    const evidence = envelope(
+      {
+        ...observed.payload,
+        scope: 'HOSTED_OBSERVATION',
+        stopReason: reason,
+        gate: { frozenBaseSha: 'a'.repeat(40), fingerprint: 'b'.repeat(64) },
+      },
+      f.operator,
+    );
+    const inputs = {
+      authorization: f.payload,
+      authorizationEnvelope: f.authorization,
+      approvalBytes: f.approver.publicKey,
+      approvalPin: f.approver.pin,
+      privateKey: f.operator.privateKey,
+      outputDirectory: directory,
+      deployment: { envelope: f.deployment, publicKey: f.deployer.publicKey, pin: f.deployer.pin },
+    };
+    const saved = path.join(directory, `${f.payload.runId}.json`);
+    const tampered = structuredClone(evidence);
+    tampered.payload.stopReason = 'R37_FORGED_STOP';
+    assert.throws(() => persistHostedEvidence(inputs, tampered), /SIGNATURE_MISMATCH/);
+    assert.equal(fs.existsSync(saved), false);
+    const fsync = fs.fsyncSync;
+    const synced = [];
+    t.mock.method(fs, 'fsyncSync', (fd) => {
+      synced.push(fs.fstatSync(fd).isDirectory() ? 'directory' : 'file');
+      return fsync(fd);
+    });
+    assert.throws(
+      () => persistHostedEvidence(inputs, evidence),
+      /G3_NOT_READY|SOURCE_NOT_CLEAN_OR_MISMATCHED/,
+    );
+    assert.deepEqual(JSON.parse(fs.readFileSync(saved, 'utf8')), evidence);
+    assert.deepEqual(synced, ['file', 'directory']);
+    assert.throws(() => persistHostedEvidence(inputs, evidence), /EVIDENCE_ALREADY_EXISTS/);
+    assert.deepEqual(JSON.parse(fs.readFileSync(saved, 'utf8')), evidence);
+    assert.equal(fs.statSync(saved).mode & 0o777, 0o600);
+    assert.equal(evidence.payload.status, 'ABORTED');
+    assert.equal(evidence.payload.outcome, 'FAILED');
+    assert.equal(evidence.payload.hostedAcceptance, false);
+    assert.equal(evidence.payload.observations.length, 1);
+  });
+}
 test('all production CLIs invoke the unchanged G3 gate before reading missing secrets or using a transport', (t) => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'r37-cli-'));
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));

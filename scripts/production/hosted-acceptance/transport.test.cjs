@@ -2,6 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const https = require('node:https');
+const tls = require('node:tls');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -53,7 +54,10 @@ async function localServer(t, handler) {
         server.close(resolve);
       }),
   );
-  return { port: server.address().port, ca: certificate };
+  return {
+    port: server.address().port,
+    secureContext: tls.createSecureContext({ ca: certificate, minVersion: 'TLSv1.2' }),
+  };
 }
 function request(options, extra) {
   return requestHttps(
@@ -140,6 +144,28 @@ test('real local TLS transport verifies certificate/name, pinned address and bou
   assert.equal(result.address, '127.0.0.1');
   await assert.rejects(request({ host: 'wrong-name.example.com' }, options), /HTTPS_FAILED/);
   await assert.rejects(request({}, { port: options.port }), /HTTPS_FAILED/);
+});
+test('raw CA and arbitrary request-option injection are rejected before a connection', async (t) => {
+  let requests = 0;
+  const options = await localServer(t, (_req, res) => {
+    requests++;
+    res.end('local fixture');
+  });
+  for (const injected of [
+    { ca: certificate },
+    { rejectUnauthorized: false },
+    { checkServerIdentity: () => undefined },
+    { servername: 'unapproved.example.com' },
+    { headers: { host: 'unapproved.example.com' } },
+    { request: https.request },
+    { secureContext: {} },
+  ]) {
+    await assert.rejects(
+      async () => request({}, { port: options.port, ...injected }),
+      /UNAPPROVED_TLS_OPTION|INVALID_TLS_CONTEXT/,
+    );
+  }
+  assert.equal(requests, 0);
 });
 test('real local transport rejects redirects without following location or leaking cookies', async (t) => {
   let hits = 0;
