@@ -26,6 +26,9 @@ const exceptionId = id();
 const observationId = id();
 const windowId = id();
 const runId = id();
+// Playwright starts a fresh worker after a failed case even with retries=0.
+// Keep its immutable source/window scope distinct from every earlier worker.
+const accountReference = `r34-browser-synthetic-${windowId}`;
 
 function requireIsolatedFixture() {
   const database = new URL(process.env.DATABASE_URL ?? 'https://invalid.invalid');
@@ -88,8 +91,19 @@ async function open(page: Page, account: Actor) {
   await expect(page.getByRole('button', { name: new RegExp(exceptionId) })).toBeEnabled();
 }
 async function inspect(page: Page) {
+  const responsePromise = page.waitForResponse(
+    (response) =>
+      response.url() === `${REAL_API}/v1/money/reconciliation/exceptions/${exceptionId}` &&
+      response.request().method() === 'GET',
+  );
   await page.getByRole('button', { name: new RegExp(exceptionId) }).click();
+  const response = await responsePromise;
+  expect(response.status()).toBe(200);
+  const detail = (await response.json()) as FinancialReconciliationCaseV2;
+  expect(detail.contractVersion).toBe(contractVersion);
+  expect(detail.exceptionId).toBe(exceptionId);
   await expect(page.getByTestId('reconciliation-case')).toBeVisible();
+  return detail;
 }
 async function post(page: Page, path: string, data: unknown) {
   const csrf = (await page.context().cookies()).find((cookie) => cookie.name === 'hsm_csrf');
@@ -108,16 +122,16 @@ test.beforeAll(async () => {
   customer = await registerSeeker('r34');
   await withDb(async (db) => {
     await db.query(
-      `INSERT INTO "MoneyReconciliationWindow" (id,"adapterId",mode,"accountReference",currency,"startsAt","endsAt","updatedAt") VALUES ($1,'hsm.stripe.v1','SANDBOX','r34-browser-synthetic-source','SEK','2026-01-01T00:00:00Z','2026-01-02T00:00:00Z',NOW())`,
-      [windowId],
+      `INSERT INTO "MoneyReconciliationWindow" (id,"adapterId",mode,"accountReference",currency,"startsAt","endsAt","updatedAt") VALUES ($1,'hsm.stripe.v1','SANDBOX',$2,'SEK','2026-01-01T00:00:00Z','2026-01-02T00:00:00Z',NOW())`,
+      [windowId, accountReference],
     );
     await db.query(
       `INSERT INTO "MoneyReconciliationRun" (id,"windowId",state,"sourceKind","sourceReference","sourceComplete","matchedCount","unmatchedCount","failureCode",fence) VALUES ($1,$2,'BLOCKED','PROVIDER_STATEMENT','synthetic-fixture-not-a-provider-result',false,0,1,'SYNTHETIC_SOURCE_UNAVAILABLE',0)`,
       [runId, windowId],
     );
     await db.query(
-      `INSERT INTO "MoneyReconciliationObservation" (id,"windowId","adapterId",mode,"accountReference",currency,"sourceEventId","payloadDigest","observedAt") VALUES ($1,$2,'hsm.stripe.v1','SANDBOX','r34-browser-synthetic-source','SEK',$3,$4,'2026-01-01T12:00:00Z')`,
-      [observationId, windowId, id(), 'a'.repeat(64)],
+      `INSERT INTO "MoneyReconciliationObservation" (id,"windowId","adapterId",mode,"accountReference",currency,"sourceEventId","payloadDigest","observedAt") VALUES ($1,$2,'hsm.stripe.v1','SANDBOX',$3,'SEK',$4,$5,'2026-01-01T12:00:00Z')`,
+      [observationId, windowId, accountReference, id(), 'a'.repeat(64)],
     );
     await db.query(
       `INSERT INTO "MoneyReconciliationException" (id,kind,"subjectType","subjectId") VALUES ($1,'TIMING_DIFFERENCE','ExternalObservation',$2)`,
@@ -128,6 +142,18 @@ test.beforeAll(async () => {
       [exceptionId, windowId, 'a'.repeat(64)],
     );
   });
+});
+
+test.afterEach(async ({ page }, testInfo) => {
+  if (testInfo.status === testInfo.expectedStatus || page.isClosed()) return;
+  // Capture only the synthetic reconciliation surface, never login/OTP screens
+  // or the surrounding account shell. The existing artifact path includes PNGs.
+  const dialog = page.getByRole('dialog');
+  const workspace = page.getByTestId('reconciliation-workspace');
+  if (await dialog.isVisible())
+    await dialog.screenshot({ path: testInfo.outputPath('failure-case.png') });
+  else if (await workspace.isVisible())
+    await workspace.screenshot({ path: testInfo.outputPath('failure-workspace.png') });
 });
 
 test('real workspace supports both languages, narrow layouts, focus and unavailable source', async ({
@@ -210,8 +236,12 @@ test('maker previews, a separate checker approves, and the original maker execut
       (await db.query('SELECT count(*)::int AS count FROM "LedgerTransaction"')).rows[0]
         .count as number,
   );
-  await inspect(page);
-  await page.getByLabel('Proposed action', { exact: true }).selectOption('RESOLVE');
+  const currentCase = await inspect(page);
+  expect(currentCase.allowedActions).toContain('RESOLVE');
+  const action = page.getByLabel('Proposed action', { exact: true });
+  await expect(action).toBeVisible();
+  await expect(action).toBeEnabled();
+  await action.selectOption('RESOLVE');
   await page.getByLabel('Reason code', { exact: true }).fill('REVIEWED_TIMING');
   await page.getByRole('button', { name: 'Check the proposed action', exact: true }).click();
   await expect(

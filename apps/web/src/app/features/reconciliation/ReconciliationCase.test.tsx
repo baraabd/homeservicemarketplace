@@ -172,6 +172,23 @@ describe('R34 reviewed decisions (HTTP contract doubles, not provider acceptance
     ]);
     expect(screen.queryByRole('button', { name: 'Execute the checked proposal' })).toBeNull();
   });
+  it.each([
+    ['en', 'Proposed action'],
+    ['ar', 'الإجراء المقترح'],
+  ] as const)('keeps the %s action label independent of its option text', (lang, label) => {
+    localStorage.setItem('hsm.lang', lang);
+    render(form());
+    const action = screen.getByRole('combobox', { name: label }) as HTMLSelectElement;
+    expect(action.labels).toHaveLength(1);
+    const associatedLabel = action.labels![0];
+    expect(associatedLabel.textContent).toBe(label);
+    expect(action.id).not.toBe('');
+    expect(associatedLabel.htmlFor).toBe(action.id);
+    expect(associatedLabel.control).toBe(action);
+    fireEvent.change(action, { target: { value: 'RESOLVE' } });
+    expect(associatedLabel.textContent).toBe(label);
+    expect(action).toHaveAccessibleName(label);
+  });
   it('renders Arabic review labels and preserves semantic input associations', () => {
     localStorage.setItem('hsm.lang', 'ar');
     render(form());

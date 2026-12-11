@@ -1,4 +1,4 @@
-import { useRef, type FormEvent } from 'react';
+import { useId, useRef, type FormEvent } from 'react';
 import type {
   FinancialReconciliationAction,
   FinancialReconciliationCaseV2,
@@ -51,6 +51,7 @@ export function ReconciliationCase({
 }) {
   const { lang } = useLang();
   const t = RECONCILIATION_COPY[lang];
+  const actionId = useId();
   const identity = `${userId}:${detail.exceptionId}`;
   const [form, setForm] = useIdentityState(identity, {
     action: '' as FinancialReconciliationAction | '',
@@ -179,9 +180,10 @@ export function ReconciliationCase({
             </p>
           )}
           <fieldset disabled={locked} className="grid min-w-0 gap-4">
-            <label className="grid min-w-0 gap-1 text-sm font-medium">
-              {t.action}
+            <div className="grid min-w-0 gap-1 text-sm font-medium">
+              <label htmlFor={actionId}>{t.action}</label>
               <select
+                id={actionId}
                 className={reconciliationInputClass}
                 value={form.action}
                 onChange={(event) => change('action', event.target.value)}
@@ -193,7 +195,7 @@ export function ReconciliationCase({
                   </option>
                 ))}
               </select>
-            </label>
+            </div>
             <div className="grid min-w-0 gap-1 text-sm font-medium">
               <label htmlFor="reconciliation-reason">{t.reason}</label>
               <input
