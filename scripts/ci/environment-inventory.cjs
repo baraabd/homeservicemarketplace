@@ -86,8 +86,7 @@ function gatesSetIn(text) {
   return gates;
 }
 
-function extractWorkflow(file) {
-  const text = fs.readFileSync(path.join(WORKFLOWS, file), 'utf8');
+function extractWorkflow(file, text = fs.readFileSync(path.join(WORKFLOWS, file), 'utf8')) {
   const lines = text.split(/\r?\n/);
   const jobsBlock = blockUnder(lines, 'jobs', 0);
   const workflowEnv = blockUnder(lines, 'env', 0).join('\n');
@@ -96,7 +95,11 @@ function extractWorkflow(file) {
     const body = blockUnder(jobsBlock, id, 2);
     const bodyText = body.join('\n');
     const services = blockUnder(body, 'services', 4)
-      .map((line) => line.match(/^\s+image:\s*['"]?([^'"\s]+)/)?.[1])
+      // Preserve complete expressions, including spaces inside ${{ ... }}.
+      // The inventory describes source; actual resolved image IDs are separate
+      // runtime evidence. A truncated '${{' is not a useful service identity.
+      .map((line) => line.match(/^\s+image:\s*(.*?)\s*(?:\s+#.*)?$/)?.[1])
+      .map((value) => value?.replace(/^(['"])(.*)\1$/u, '$2'))
       .filter(Boolean);
     const containers = new Set();
     const composeFiles = new Set();
@@ -165,6 +168,20 @@ const same = (a, b) => JSON.stringify([...a].sort()) === JSON.stringify([...b].s
 /** Return a list of human-readable drift findings; empty means the inventory is exact. */
 function verify(inventory, extracted = extractAll(), testGates = gatesUsedByTests()) {
   const problems = [];
+  const external = inventory.externalRequiredChecks;
+  // GitHub Advanced Security publishes this separately from the Actions job.
+  // It must remain in the required-check inventory with its own publisher.
+  if (
+    !Array.isArray(external) ||
+    external.length !== 1 ||
+    external[0]?.checkName !== 'CodeQL' ||
+    external[0]?.appId !== 57789 ||
+    external[0]?.appSlug !== 'github-advanced-security' ||
+    external[0]?.requiredOnFinalSha !== true ||
+    !external[0]?.owner
+  ) {
+    problems.push('CodeQL: the official external security-result check and publisher are required');
+  }
   const listed = inventory.workflows ?? {};
   for (const file of Object.keys(extracted)) {
     if (!listed[file]) problems.push(`${file}: workflow is not in the inventory`);
@@ -243,11 +260,14 @@ function verify(inventory, extracted = extractAll(), testGates = gatesUsedByTest
 
 /** The exact required status-check names, for branch protection. */
 function requiredChecks(inventory) {
-  return Object.values(inventory.workflows)
+  const jobs = Object.values(inventory.workflows)
     .flatMap((workflow) => Object.values(workflow.jobs))
     .filter((job) => job.requiredOnFinalSha)
-    .flatMap((job) => [].concat(job.checkName))
-    .sort();
+    .flatMap((job) => [].concat(job.checkName));
+  const external = (inventory.externalRequiredChecks ?? [])
+    .filter((check) => check.requiredOnFinalSha)
+    .map((check) => check.checkName);
+  return [...jobs, ...external].sort();
 }
 
 if (require.main === module) {
