@@ -633,6 +633,33 @@ if (require.main === module) {
     f.editEnvelope('G3', (envelope) => envelope.signatures.pop());
     await assert.rejects(f.validate, /INDEPENDENT_APPROVAL_MISSING/u);
   });
+  for (const kind of ['G3', 'R35', 'R37']) {
+    test(`${kind} matches independent signer roles regardless of signature order`, async (t) => {
+      const f = await fixture(t);
+      const [firstRole, secondRole] = core.REQUIRED[kind];
+      const dualRoleKey = f.trust.keys.find((key) => key.roles.includes(secondRole));
+      dualRoleKey.roles.push(firstRole);
+      f.writeTrust();
+      await f.validate();
+      f.editEnvelope(kind, (envelope) => envelope.signatures.reverse());
+      const result = core.summary(await f.validate());
+      assert.equal(result.productionDecision, 'NO_GO');
+      assert.equal(result.deploymentAuthorized, false);
+    });
+    test(`${kind} never counts one dual-role signer as two independent approvals`, async (t) => {
+      const f = await fixture(t);
+      const [firstRole, secondRole] = core.REQUIRED[kind];
+      const dualRoleKey = f.trust.keys.find((key) => key.roles.includes(secondRole));
+      dualRoleKey.roles.push(firstRole);
+      f.writeTrust();
+      f.editEnvelope(kind, (envelope) => {
+        envelope.signatures = envelope.signatures.filter(
+          (signature) => signature.keyid === dualRoleKey.id,
+        );
+      });
+      await assert.rejects(f.validate, /INDEPENDENT_APPROVAL_MISSING/u);
+    });
+  }
   test('does not count the same public key material under two identities', async (t) => {
     const f = await fixture(t);
     f.trust.keys[1].publicKeyPem = f.trust.keys[0].publicKeyPem;

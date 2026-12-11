@@ -410,7 +410,7 @@ function verifyEnvelope(bytes, kind, trust, bindingSha256, now) {
     'SIGNATURE_EXPIRED',
   );
   const signers = new Set();
-  const satisfied = new Set();
+  const verifiedKeys = [];
   for (const signature of envelope.signatures) {
     exact(signature, ['keyid', 'sig']);
     insist(!signers.has(signature.keyid), 'SIGNER_DUPLICATED');
@@ -427,11 +427,26 @@ function verifyEnvelope(bytes, kind, trust, bindingSha256, now) {
       sig.length === 64 && crypto.verify(null, pae(body), key.publicKeyPem, sig),
       'SIGNATURE_INVALID',
     );
-    const role = REQUIRED[kind].find((item) => key.roles.includes(item) && !satisfied.has(item));
-    if (role) satisfied.add(role);
+    verifiedKeys.push(key);
+  }
+  // A key can carry several trusted roles but can satisfy only one independent
+  // approval. Find a complete matching; greedy selection depends on signature
+  // order and rejects valid combinations of specialist and multi-role keys.
+  const roleByKey = new Map();
+  function assignRole(role, visited) {
+    for (const key of verifiedKeys) {
+      if (!key.roles.includes(role) || visited.has(key.id)) continue;
+      visited.add(key.id);
+      const previous = roleByKey.get(key.id);
+      if (previous === undefined || assignRole(previous, visited)) {
+        roleByKey.set(key.id, role);
+        return true;
+      }
+    }
+    return false;
   }
   insist(
-    REQUIRED[kind].every((role) => satisfied.has(role)),
+    REQUIRED[kind].every((role) => assignRole(role, new Set())),
     'INDEPENDENT_APPROVAL_MISSING',
   );
   insist(

@@ -50,7 +50,7 @@ unapproved rollout template accompany it. The new isolated workflow is
 
 Runtime: pinned Node `24.21.0`, pnpm `10.32.1`.
 
-Result: **76/76 tests passed**, with zero failures, skipped tests or TODO tests.
+Result: **82/82 tests passed**, with zero failures, skipped tests or TODO tests.
 ESLint passed with zero warnings; Prettier, JSON parsing and workflow YAML parsing
 passed. The workflow has read-only contents permission and no hosted service or
 provider dependency. Remote GitHub CI remains to be run after publication.
@@ -94,3 +94,7 @@ verification or actual image execution.
 
 This task makes a concrete, testable release-evidence component available without
 misstating unperformed external acceptance as complete.
+
+## Review correction: independent signer matching
+
+PR #271 review reproduced rejection of valid two-key G3/R35/R37 evidence when a multi-role signer appeared before a specialist. The verifier now computes a complete distinct-key-to-role matching after authenticating every signature. Six regressions prove both signature orders work and a single dual-role key still cannot provide two independent approvals. The three positive permutations failed before the correction; the complete 82-case suite now passes. No required role, signature verification, trust rule or production gate was removed.
