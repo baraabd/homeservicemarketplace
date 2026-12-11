@@ -1,0 +1,126 @@
+name: R35 joined lifecycle certification
+
+on:
+  pull_request:
+  push:
+    branches: [main, develop]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: r35-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NODE_VERSION: '24.21.0'
+
+jobs:
+  controls:
+    name: R35 evidence controls (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - name: Verify closed evidence and authority boundaries
+        run: node --test scripts/production/cross-role-certification/run.test.cjs scripts/production/cross-role-certification/verify-evidence.test.cjs scripts/production/cross-role-certification/source-ci.test.cjs
+
+  real-lifecycle:
+    name: R35 real API and Chromium Firefox WebKit
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: postgres:16.16-alpine3.24@sha256:ac201f17237b0d5ef84ca3c8e6a3cc4923d97d11b22a91806f202b2b567291d1
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: r35_bootstrap
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+      redis:
+        image: redis:7.4.12-alpine3.22@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+      clamav:
+        image: clamav/clamav:stable@sha256:cc5dfc094ba3afcec914ce00a860e9263d24ac6625131fc69c943cdd2bae5f56
+        ports: ['3310:3310']
+    env:
+      DATABASE_URL: postgresql://hsm_r35_ci:r35_test_only@127.0.0.1:5432/r35_ci_admin
+      REDIS_HOST: 127.0.0.1
+      REDIS_PORT: '6379'
+      CLAMAV_HOST: 127.0.0.1
+      CLAMAV_PORT: '3310'
+      RUN_DB_INTEGRATION: '1'
+      RUN_R35_INTEGRATION: '1'
+      NODE_ENV: test
+      APP_ENV: test
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v5
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Verify exact environment session-cookie namespace
+        run: node --test scripts/production/cross-role-certification/csrf-prefix.test.cjs
+      - name: Allocate only the disposable non-superuser owner
+        run: |
+          psql postgresql://postgres:postgres@127.0.0.1:5432/r35_bootstrap -v ON_ERROR_STOP=1 \
+            -c "CREATE ROLE hsm_r35_ci LOGIN NOSUPERUSER CREATEDB PASSWORD 'r35_test_only'"
+          psql postgresql://postgres:postgres@127.0.0.1:5432/r35_bootstrap -v ON_ERROR_STOP=1 \
+            -c "CREATE DATABASE r35_ci_admin OWNER hsm_r35_ci"
+      - name: Wait for an actual ClamAV daemon response
+        run: |
+          python3 - <<'PYTHON'
+          import socket, time
+          for attempt in range(150):
+              try:
+                  with socket.create_connection(('127.0.0.1', 3310), timeout=2) as sock:
+                      sock.sendall(b'zPING\0')
+                      if b'PONG' in sock.recv(128):
+                          break
+              except OSError:
+                  pass
+              if attempt == 149:
+                  raise RuntimeError('R35 real scanner did not become ready')
+              time.sleep(2)
+          PYTHON
+      - name: Install all three locked browser engines
+        run: pnpm --filter @homeservicemarketplace/web exec playwright install --with-deps chromium firefox webkit
+      - name: Run joined lifecycle against real isolated services
+        run: node scripts/production/cross-role-certification/run.cjs --ci --output "${{ runner.temp }}/r35-evidence"
+      - name: Independently verify the fixed evidence inventory
+        run: node scripts/production/cross-role-certification/verify-evidence.cjs "${{ runner.temp }}/r35-evidence/summary.json"
+      - name: Preserve only sanitized source-bound evidence
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: r35-joined-lifecycle-summary
+          path: ${{ runner.temp }}/r35-evidence/summary.json
+          if-no-files-found: error
+          retention-days: 14
