@@ -636,11 +636,20 @@ test('evidence reads never create missing files or change existing contents and 
   assert.equal(fs.existsSync(missing), false);
   const input = path.join(directory, 'existing-input.json');
   fs.writeFileSync(input, '{"evidence":"unchanged"}', { mode: 0o600 });
-  const before = fs.statSync(input);
-  assert.equal(readRegular(input).toString(), '{"evidence":"unchanged"}');
-  const after = fs.statSync(input);
-  assert.equal(after.mode, before.mode);
-  assert.equal(after.size, before.size);
-  assert.equal(after.mtimeMs, before.mtimeMs);
-  assert.equal(fs.readFileSync(input, 'utf8'), '{"evidence":"unchanged"}');
+  const descriptor = fs.openSync(
+    input,
+    fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0) | (fs.constants.O_NONBLOCK || 0),
+    0o600,
+  );
+  try {
+    const before = fs.fstatSync(descriptor);
+    assert.equal(readRegular(input).toString(), '{"evidence":"unchanged"}');
+    const after = fs.fstatSync(descriptor);
+    assert.equal(after.mode, before.mode);
+    assert.equal(after.size, before.size);
+    assert.equal(after.mtimeMs, before.mtimeMs);
+    assert.equal(fs.readFileSync(descriptor, 'utf8'), '{"evidence":"unchanged"}');
+  } finally {
+    fs.closeSync(descriptor);
+  }
 });
