@@ -306,7 +306,7 @@ test('browser detail diagnostics reject stale actors, oversized data, malformed 
     { rootFontSize: null },
     { rootFontSize: '32' },
     { rootFontSize: 1001 },
-    { elements: Array(9).fill({ label: 'ADMIN_REFRESH', count: 1 }) },
+    { elements: Array(17).fill({ label: 'ADMIN_REFRESH', count: 1 }) },
   ]) {
     assert.equal(
       safeBrowserFailure({
@@ -338,6 +338,55 @@ test('browser detail diagnostics never fall back to earlier annotations after a 
     }).accessibility,
     undefined,
   );
+});
+test('browser HTTP observations retain only the fixed operation and finite status values', () => {
+  const diagnostic = safeBrowserFailure({
+    annotations: [
+      {
+        type: 'r35-http-status',
+        description: JSON.stringify({
+          operation: 'REOPEN_BOOKING',
+          expected: 200,
+          actual: 304,
+          url: '/v1/me/bookings/private-record',
+          body: 'private-response',
+        }),
+      },
+    ],
+  });
+  assert.deepEqual(diagnostic.http, {
+    operation: 'REOPEN_BOOKING',
+    expectedStatus: 200,
+    actualStatus: 304,
+  });
+  assert.doesNotMatch(JSON.stringify(diagnostic), /private|url|body/iu);
+});
+test('browser HTTP observations reject arbitrary operations, invalid statuses and stale fallback', () => {
+  const valid = { operation: 'REOPEN_BOOKING', expected: 200, actual: 401 };
+  for (const description of [
+    'null',
+    'invalid',
+    'x'.repeat(257),
+    ...[
+      { operation: 'private-route' },
+      { expected: 201 },
+      { actual: '304' },
+      { actual: null },
+      { actual: 99 },
+      { actual: 600 },
+      { actual: 200.5 },
+    ].map((invalid) => JSON.stringify({ ...valid, ...invalid })),
+  ]) {
+    assert.equal(
+      safeBrowserFailure({
+        annotations: [
+          { type: 'r35-http-status', description: JSON.stringify(valid) },
+          { type: 'r35-http-status', description },
+        ],
+      }).http,
+      undefined,
+    );
+  }
 });
 const sha = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const source = {

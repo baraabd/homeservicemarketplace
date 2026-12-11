@@ -18,6 +18,21 @@ const ADMIN_TARGETS = [
     'ADMIN_EXCEPTION_PAGINATION',
     '[data-testid="financial-operations"] section[aria-labelledby="reconciliation-title"] > div:has(> button)',
   ],
+  ['ADMIN_MAIN', '[data-testid="financial-operations"]'],
+  [
+    'ADMIN_LEDGER',
+    '[data-testid="financial-operations"] section[aria-labelledby="ledger-totals-title"]',
+  ],
+  [
+    'ADMIN_PENDING_TOTALS',
+    '[data-testid="financial-operations"] section[aria-labelledby="pending-totals-title"]',
+  ],
+  ['ADMIN_RECORDS_CARDS', '[data-testid="financial-records-cards"]'],
+  ['ADMIN_RECORDS_TABLE', '[data-testid="financial-records-table"]'],
+  [
+    'ADMIN_RECONCILIATION',
+    '[data-testid="financial-operations"] section[aria-labelledby="reconciliation-title"]',
+  ],
 ] as const;
 
 type LayoutLabel = (typeof ADMIN_TARGETS)[number][0];

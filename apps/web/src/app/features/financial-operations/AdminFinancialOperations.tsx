@@ -40,7 +40,7 @@ function AdminFinancialWorkspace() {
         >
           <Button
             variant={!reconciliation ? 'default' : 'outline'}
-            className="min-h-11 whitespace-normal"
+            className="h-auto min-h-11 max-w-full shrink wrap-anywhere whitespace-normal transition-colors motion-reduce:transition-none"
             aria-current={!reconciliation ? 'page' : undefined}
             onClick={() => select('reports')}
           >
@@ -48,7 +48,7 @@ function AdminFinancialWorkspace() {
           </Button>
           <Button
             variant={reconciliation ? 'default' : 'outline'}
-            className="min-h-11 whitespace-normal"
+            className="h-auto min-h-11 max-w-full shrink wrap-anywhere whitespace-normal transition-colors motion-reduce:transition-none"
             aria-current={reconciliation ? 'page' : undefined}
             onClick={() => select('reconciliation')}
           >

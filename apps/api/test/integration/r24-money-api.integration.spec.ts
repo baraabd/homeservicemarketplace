@@ -563,6 +563,28 @@ dbDescribe(
       expect(await h.prisma.moneyPaymentConfirmation.count()).toBe(0);
     });
 
+    it('applies the production no-store policy to private reads and early failures', async () => {
+      const privateRead = await seeker.request('/v1/me/bookings?status=COMPLETED');
+      expect(privateRead.status).toBe(200);
+      const unauthorizedRead = await h.session().request('/v1/me/bookings');
+      expect(unauthorizedRead.status).toBe(401);
+      const malformedLogin = await h.session().request('/v1/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        rawBody: Buffer.from('{'),
+      });
+      expect(malformedLogin.status).toBe(400);
+      for (const response of [privateRead, unauthorizedRead, malformedLogin]) {
+        const directives = (response.headers.get('cache-control') ?? '')
+          .toLowerCase()
+          .split(',')
+          .map((directive) => directive.trim());
+        expect(directives).toContain('private');
+        expect(directives).toContain('no-store');
+        expect(directives).not.toContain('public');
+      }
+    });
+
     it('fails closed for missing configuration, unavailable collection and a LIVE binding', async () => {
       const request = () =>
         owner.request('/v1/money/quotes', {

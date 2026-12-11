@@ -61,7 +61,8 @@ const initialView: ViewState = {
   exporting: false,
   exportResult: null,
 };
-const actionClass = 'min-h-11 min-w-11 whitespace-normal text-start';
+const actionClass =
+  'h-auto min-h-11 min-w-11 max-w-full shrink wrap-anywhere whitespace-normal text-start transition-colors motion-reduce:transition-none';
 const mutedClass = 'text-sm leading-relaxed text-muted-foreground';
 
 function Notice({ children, alert = false }: { children: ReactNode; alert?: boolean }) {
@@ -217,7 +218,7 @@ export function FinancialOperationsView({ audience }: { audience: FinancialAudie
       lang={lang}
     >
       <main
-        className="mx-auto flex w-full max-w-7xl min-w-0 flex-col gap-6 p-4 sm:p-6 lg:p-8"
+        className="mx-auto flex w-full max-w-7xl min-w-0 flex-col gap-6 p-4 wrap-anywhere sm:p-6 lg:p-8"
         data-testid="financial-operations"
       >
         <header className="flex min-w-0 flex-wrap items-center justify-between gap-3">
@@ -226,7 +227,7 @@ export function FinancialOperationsView({ audience }: { audience: FinancialAudie
               {admin ? t.backAdmin : t.backProvider}
             </Link>
           </Button>
-          <div className="flex flex-wrap gap-2">
+          <div className="flex min-w-0 max-w-full flex-wrap gap-2">
             <Button
               variant="outline"
               className={actionClass}

@@ -141,6 +141,12 @@ const BROWSER_LAYOUT_LABELS = new Set([
   'ADMIN_CURRENCY_FILTER',
   'ADMIN_INTEGRATION_LINKS',
   'ADMIN_EXCEPTION_PAGINATION',
+  'ADMIN_MAIN',
+  'ADMIN_LEDGER',
+  'ADMIN_PENDING_TOTALS',
+  'ADMIN_RECORDS_CARDS',
+  'ADMIN_RECORDS_TABLE',
+  'ADMIN_RECONCILIATION',
 ]);
 function safeFailureDetails(annotations, actor) {
   if (!['admin', 'payer', 'seeker'].includes(actor)) return {};
@@ -211,7 +217,7 @@ function safeFailureDetails(annotations, actor) {
     bounded(layout.scrollWidth, 1, 100_000) &&
     bounded(layout.rootFontSize, 1, 1000) &&
     Array.isArray(layout.elements) &&
-    layout.elements.length <= 8
+    layout.elements.length <= 16
   ) {
     const elements = [];
     const seen = new Set();
@@ -281,6 +287,31 @@ function safeBrowserFailure(result, root = ROOT) {
     .slice(-24)
     .filter((item) => item?.type === 'r35-actor')
     .at(-1)?.description;
+  let http = null;
+  const httpAnnotation = annotations
+    .slice(-24)
+    .filter((item) => item?.type === 'r35-http-status')
+    .at(-1)?.description;
+  if (typeof httpAnnotation === 'string' && httpAnnotation.length <= 256) {
+    try {
+      const value = JSON.parse(httpAnnotation);
+      if (
+        value?.operation === 'REOPEN_BOOKING' &&
+        value.expected === 200 &&
+        Number.isInteger(value.actual) &&
+        value.actual >= 100 &&
+        value.actual <= 599
+      ) {
+        http = {
+          operation: 'REOPEN_BOOKING',
+          expectedStatus: 200,
+          actualStatus: value.actual,
+        };
+      }
+    } catch {
+      // A malformed annotation cannot replace the observed test failure.
+    }
+  }
   return {
     status: ['failed', 'timedOut', 'interrupted'].includes(result?.status)
       ? result.status
@@ -288,6 +319,7 @@ function safeBrowserFailure(result, root = ROOT) {
     location,
     assertion,
     ...(['admin', 'payer', 'seeker'].includes(actor) ? { actor } : {}),
+    ...(http ? { http } : {}),
     ...safeFailureDetails(annotations, actor),
   };
 }

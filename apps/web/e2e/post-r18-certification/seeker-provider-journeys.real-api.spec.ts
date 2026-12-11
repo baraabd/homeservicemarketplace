@@ -247,6 +247,14 @@ test('R35 marketplace: admin approval joins request bid booking completion and r
   const reopenedBooking = s.waitForResponse(isCall('GET', `/v1/me/bookings/${bookingId}`));
   await s.getByTestId('completed-post-' + bookingId).click();
   const reopenedBookingResponse = await reopenedBooking;
+  info.annotations.push({
+    type: 'r35-http-status',
+    description: JSON.stringify({
+      operation: 'REOPEN_BOOKING',
+      expected: 200,
+      actual: reopenedBookingResponse.status(),
+    }),
+  });
   expect(reopenedBookingResponse.status()).toBe(200);
   expect((await reopenedBookingResponse.json()) as BookingDetail).toMatchObject({
     id: bookingId,
