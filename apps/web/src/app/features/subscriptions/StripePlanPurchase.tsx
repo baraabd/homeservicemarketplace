@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Stripe, StripeElements } from '@stripe/stripe-js';
 import type {
   MoneyPlanVersionWireV1,
@@ -80,7 +80,10 @@ export function StripePlanPurchase({
   const [session, setSession] = useState<MoneyStripeSessionV1>();
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
-  const [ready, setReady] = useState(false);
+  // Every session or language change creates a distinct element lifecycle.
+  // Readiness for an older element must not enable its replacement.
+  const elementContext = useMemo(() => ({ session, lang }), [session, lang]);
+  const [readyContext, setReadyContext] = useState<typeof elementContext>();
   const [unresolved, setUnresolved] = useState(false);
   const target = useRef<HTMLDivElement>(null);
   const checkout = useRef<{ stripe: Stripe; elements: StripeElements }>();
@@ -91,34 +94,43 @@ export function StripePlanPurchase({
     };
   }, []);
   useEffect(() => {
+    const { session, lang } = elementContext;
     if (!session?.clientSecret || !session.publishableKey) return;
     let disposed = false;
     let unmount: (() => void) | undefined;
     void import('@stripe/stripe-js/pure')
       .then(async ({ loadStripe }) => {
         const stripe = await loadStripe(session.publishableKey!);
-        if (!stripe || disposed || !target.current) return;
+        if (disposed) return;
+        if (!stripe) throw new Error('CHECKOUT_UNAVAILABLE');
+        if (!target.current) return;
         const elements = stripe.elements({ clientSecret: session.clientSecret!, locale: lang });
         const payment = elements.create('payment');
         payment.on('ready', () => {
-          if (!disposed) setReady(true);
+          if (!disposed) setReadyContext(elementContext);
         });
         payment.on('loaderror', () => {
-          if (!disposed) setFailed(true);
+          if (!disposed) {
+            setReadyContext(undefined);
+            setFailed(true);
+          }
         });
         payment.mount(target.current);
         checkout.current = { stripe, elements };
         unmount = () => payment.destroy();
       })
       .catch(() => {
-        if (!disposed) setFailed(true);
+        if (!disposed) {
+          setReadyContext(undefined);
+          setFailed(true);
+        }
       });
     return () => {
       disposed = true;
       unmount?.();
       checkout.current = undefined;
     };
-  }, [session, lang]);
+  }, [elementContext]);
   async function run(task: () => Promise<void>) {
     if (inFlight.current) return;
     inFlight.current = true;
@@ -137,7 +149,7 @@ export function StripePlanPurchase({
   async function loadSession(id: string) {
     const value = await stripePurchaseSession(id);
     if (active.current) {
-      setReady(false);
+      setReadyContext(undefined);
       setSession(value);
     }
     return value;
@@ -167,7 +179,7 @@ export function StripePlanPurchase({
     setIntent(undefined);
     setAttempt(undefined);
     setSession(undefined);
-    setReady(false);
+    setReadyContext(undefined);
     setFailed(false);
     setUnresolved(false);
   }
@@ -237,7 +249,7 @@ export function StripePlanPurchase({
             <Button
               type="button"
               className={controlClass}
-              disabled={busy || !ready}
+              disabled={busy || readyContext !== elementContext}
               onClick={() =>
                 void run(async () => {
                   const current = checkout.current;

@@ -1,0 +1,130 @@
+{
+  "schemaVersion": 1,
+  "task": "G3 current payment authority and Payment Element lifecycle",
+  "taskDate": "2026-12-11",
+  "baseSourceSha": "83989c484dae4c53b0fce96735bb29738559b3d9",
+  "scope": "LOCAL_UNIT_AND_COMPONENT_REGRESSION_ONLY",
+  "toolchain": {
+    "node": "24.21.0",
+    "pnpm": "10.32.1"
+  },
+  "sourceFileSha256": {
+    "apps/api/src/modules/money/runtime/stripe-session.service.ts": "959d69810878be6d148722ba28b06bb9df916884e5a89675a632090932bff705",
+    "apps/api/src/modules/money/runtime/stripe-session.service.spec.ts": "2f1e4d4ed8cf2f74829c497307c158aab7b6ff50b1499b10d954d8273547ed3a",
+    "apps/web/src/app/features/subscriptions/StripePlanPurchase.tsx": "6337638ea0ce32de1c2dd59404c12a9c791714442759028aeaed64cae95d84aa",
+    "apps/web/src/app/features/subscriptions/StripePlanPurchase.lifecycle.test.tsx": "f521940c340fb6c1128f51a82d842bcc80248fe812e660e96fb2a8bb47ff92ed"
+  },
+  "redApplicationSource": "unchanged files from baseSourceSha with new regression tests",
+  "red": {
+    "api": {
+      "startedAt": "2026-12-11T08:29:10.786000+00:00",
+      "success": false,
+      "testFiles": 1,
+      "total": 17,
+      "passed": 14,
+      "failed": 3,
+      "skipped": 0,
+      "failedTests": [
+        "G3 ephemeral Stripe session (transport doubles) does not expose a secret when the attempt becomes FAILED while Stripe is responding",
+        "G3 ephemeral Stripe session (transport doubles) does not expose a secret when the attempt becomes CANCELLED while Stripe is responding",
+        "G3 ephemeral Stripe session (transport doubles) does not expose a secret when the attempt becomes SUCCEEDED while Stripe is responding"
+      ],
+      "rawLocalReporterSha256": "bc068519247596c00d57b1b10202e7a34d2b573804fb876a984548d00b230282"
+    },
+    "paymentElementLifecycle": {
+      "startedAt": "2026-12-11T08:28:49.929000+00:00",
+      "success": false,
+      "testFiles": 1,
+      "total": 6,
+      "passed": 2,
+      "failed": 4,
+      "skipped": 0,
+      "failedTests": [
+        "G3 Payment Element readiness and asynchronous lifecycle waits for the replacement element after leaving en and ignores events from the old element",
+        "G3 Payment Element readiness and asynchronous lifecycle waits for the replacement element after leaving ar and ignores events from the old element",
+        "G3 Payment Element readiness and asynchronous lifecycle disables confirmation after a load error and recovers the same attempt through status",
+        "G3 Payment Element readiness and asynchronous lifecycle reports an unavailable SDK (null) without enabling payment"
+      ],
+      "rawLocalReporterSha256": "c9bdbd70386a4cac8f9732fc49c31152ea132c53b361be27795f61f0e9747883"
+    }
+  },
+  "green": {
+    "api": {
+      "startedAt": "2026-12-11T08:30:59.443000+00:00",
+      "success": true,
+      "testFiles": 1,
+      "total": 17,
+      "passed": 17,
+      "failed": 0,
+      "skipped": 0,
+      "failedTests": [],
+      "rawLocalReporterSha256": "1beb6696f9ebe29eb61a0c56c574237b11f5d1bf893aa3cd2e8ef3c0454a525e"
+    },
+    "subscriptionUiAndApi": {
+      "startedAt": "2026-12-11T08:31:00.042000+00:00",
+      "success": true,
+      "testFiles": 7,
+      "total": 67,
+      "passed": 67,
+      "failed": 0,
+      "skipped": 0,
+      "failedTests": [],
+      "rawLocalReporterSha256": "ff8a95133b5deb82672099ae7770a3e6448a856fec1ee0d3adf2ae00aaa67e3d"
+    }
+  },
+  "verificationCommands": [
+    {
+      "command": "pnpm install --offline --frozen-lockfile",
+      "exitCode": 0
+    },
+    {
+      "command": "pnpm --filter @homeservicemarketplace/database generate",
+      "exitCode": 0
+    },
+    {
+      "command": "pnpm --filter @homeservicemarketplace/database build",
+      "exitCode": 0
+    },
+    {
+      "command": "pnpm --filter @homeservicemarketplace/api exec jest --runInBand src/modules/money/runtime/stripe-session.service.spec.ts",
+      "redExitCode": 1,
+      "greenExitCode": 0
+    },
+    {
+      "command": "pnpm --filter @homeservicemarketplace/web exec vitest run src/app/features/subscriptions/StripePlanPurchase.lifecycle.test.tsx",
+      "redExitCode": 1,
+      "greenIncludedIn": "subscriptionUiAndApi"
+    },
+    {
+      "command": "pnpm --filter @homeservicemarketplace/web exec vitest run src/app/features/subscriptions/",
+      "greenExitCode": 0
+    },
+    {
+      "command": "pnpm exec eslint apps/api/src/modules/money/runtime/stripe-session.service.ts apps/api/src/modules/money/runtime/stripe-session.service.spec.ts apps/web/src/app/features/subscriptions/StripePlanPurchase.tsx apps/web/src/app/features/subscriptions/StripePlanPurchase.lifecycle.test.tsx --max-warnings=0",
+      "exitCode": 0
+    },
+    {
+      "command": "pnpm --filter @homeservicemarketplace/api exec tsc --noEmit",
+      "exitCode": 0
+    },
+    {
+      "command": "pnpm --filter @homeservicemarketplace/web exec tsc -b",
+      "exitCode": 0
+    }
+  ],
+  "reportingNote": "Test commands additionally selected JSON reporter output in operator-local scratch; results above are parsed from those reporters. Provider/HTTP/SDK doubles only.",
+  "acceptance": {
+    "g3": "BLOCKED",
+    "sandboxAccepted": false,
+    "hostedAcceptance": false,
+    "productionAccepted": false,
+    "commercialPolicyApproved": false,
+    "authoritativeManifestChanged": false
+  },
+  "notRun": [
+    "real Stripe sandbox payment/refund and authentic webhook",
+    "official Payment Element in a hosted browser",
+    "combined final-source G3 acceptance",
+    "real database transaction/activation/refund evidence"
+  ]
+}
