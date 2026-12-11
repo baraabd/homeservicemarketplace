@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useLang } from '../../i18n/LanguageContext';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -6,6 +6,8 @@ export type SnackbarVariant = 'offline' | 'success' | 'error' | 'info';
 
 export interface SnackbarProps {
   visible: boolean;
+  /** Distinguishes successive notices even when their message is identical. */
+  notificationId?: string;
   variant?: SnackbarVariant;
   message: string;
   action?: { label: string; onClick: () => void };
@@ -100,6 +102,7 @@ const CONFIG: Record<SnackbarVariant, { bg: string; iconBg: string; icon: React.
 
 export function Snackbar({
   visible,
+  notificationId,
   variant = 'offline',
   message,
   action,
@@ -109,39 +112,72 @@ export function Snackbar({
   const { lang } = useLang();
   const [rendered, setRendered] = useState(false);
   const [show, setShow] = useState(false);
+  const onDismissRef = useRef(onDismiss);
+  const dismissRef = useRef<(() => void) | null>(null);
 
-  // Mount → animate in
+  // Inline callbacks may change on unrelated parent renders. Keep the latest
+  // callback without extending the current notice's lifetime.
   useEffect(() => {
+    onDismissRef.current = onDismiss;
+  }, [onDismiss]);
+
+  // One notice owns its entrance frames, expiry and exit delay. Replacing it,
+  // hiding it or unmounting must revoke all of that notice's pending work.
+  useEffect(() => {
+    let active = true;
+    let firstFrame: number | undefined;
+    let secondFrame: number | undefined;
+    let expiryTimer: ReturnType<typeof setTimeout> | undefined;
+    let exitTimer: ReturnType<typeof setTimeout> | undefined;
+
+    const cancelEntrance = () => {
+      if (firstFrame !== undefined) cancelAnimationFrame(firstFrame);
+      if (secondFrame !== undefined) cancelAnimationFrame(secondFrame);
+    };
+    const dismiss = () => {
+      if (!active || exitTimer !== undefined) return;
+      cancelEntrance();
+      clearTimeout(expiryTimer);
+      setShow(false);
+      exitTimer = setTimeout(() => {
+        if (!active) return;
+        setRendered(false);
+        onDismissRef.current?.();
+      }, 320);
+    };
+    dismissRef.current = visible ? dismiss : null;
+
     if (visible) {
       setRendered(true);
-      requestAnimationFrame(() => requestAnimationFrame(() => setShow(true)));
-      if (duration > 0) {
-        const t = setTimeout(() => {
-          setShow(false);
-          setTimeout(() => {
-            setRendered(false);
-            onDismiss?.();
-          }, 320);
-        }, duration);
-        return () => clearTimeout(t);
-      }
+      setShow(false);
+      firstFrame = requestAnimationFrame(() => {
+        secondFrame = requestAnimationFrame(() => {
+          if (active) setShow(true);
+        });
+      });
+      if (duration > 0) expiryTimer = setTimeout(dismiss, duration);
     } else {
       setShow(false);
-      const t = setTimeout(() => setRendered(false), 320);
-      return () => clearTimeout(t);
+      exitTimer = setTimeout(() => {
+        if (active) setRendered(false);
+      }, 320);
     }
-  }, [visible, duration]);
+
+    return () => {
+      active = false;
+      cancelEntrance();
+      clearTimeout(expiryTimer);
+      clearTimeout(exitTimer);
+      dismissRef.current = null;
+    };
+  }, [visible, duration, notificationId]);
 
   if (!rendered) return null;
 
   const cfg = CONFIG[variant];
 
   const handleDismiss = () => {
-    setShow(false);
-    setTimeout(() => {
-      setRendered(false);
-      onDismiss?.();
-    }, 320);
+    dismissRef.current?.();
   };
 
   return (
