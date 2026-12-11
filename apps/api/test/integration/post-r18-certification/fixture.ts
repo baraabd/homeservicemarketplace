@@ -25,6 +25,15 @@ import { LedgerService } from '../../../src/modules/money/ledger/ledger.service'
 import { MANUAL_ADAPTER_ID } from '../../../src/modules/money/adapters/manual/manual-rail.config';
 import { MoneyCommandService } from '../../../src/modules/money/application/money-command.service';
 
+const { validCiDatabaseTarget } =
+  // eslint-disable-next-line @typescript-eslint/no-require-imports -- Share the launcher's exact target boundary with the Jest fixture.
+  require('../../../../../scripts/production/cross-role-certification/ci-database.cjs') as {
+    validCiDatabaseTarget(
+      raw: string | undefined,
+      options?: { allowBoundedPool?: boolean },
+    ): boolean;
+  };
+
 // One composition, shared with R24/R30, rather than a fifth application stack.
 // Real AppModule, newly migrated PostgreSQL, real Redis, ClamAV and actual money
 // participants. ONLY initial actors, reference data and synthetic XTS policies
@@ -83,17 +92,7 @@ export async function createR35Fixture(options: { privateDir?: string; browsers?
     throw new Error('R35 fixture requires explicit disposable test integration gates.');
   const validPort = (value: string | undefined) =>
     typeof value === 'string' && /^[1-9][0-9]{0,4}$/u.test(value) && Number(value) <= 65535;
-  const database = new URL(process.env.DATABASE_URL ?? 'invalid:');
-  if (
-    database.protocol !== 'postgresql:' ||
-    !['127.0.0.1', 'localhost', '[::1]'].includes(database.hostname) ||
-    database.pathname !== '/r35_ci_admin' ||
-    !database.username ||
-    !database.password ||
-    !validPort(database.port) ||
-    database.search ||
-    database.hash
-  )
+  if (!validCiDatabaseTarget(process.env.DATABASE_URL, { allowBoundedPool: true }))
     throw new Error(
       'R35 fixture requires the exact disposable loopback database without connection overrides.',
     );

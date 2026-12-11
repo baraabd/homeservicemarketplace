@@ -11,6 +11,7 @@ const os = require('node:os');
 const net = require('node:net');
 const { spawn, execFileSync, spawnSync } = require('node:child_process');
 const { createHash, createPublicKey, verify } = require('node:crypto');
+const { validCiDatabaseTarget } = require('./ci-database.cjs');
 const {
   BROWSER_CASES,
   API_CASES,
@@ -138,16 +139,8 @@ function guardCiEnvironment(env = process.env) {
     env.RUN_DB_INTEGRATION === '1' && env.NODE_ENV === 'test' && env.APP_ENV === 'test',
     'CI requires explicit test integration gates',
   );
-  const db = new URL(env.DATABASE_URL ?? 'invalid:');
   insist(
-    db.protocol === 'postgresql:' &&
-      ['127.0.0.1', 'localhost', '[::1]'].includes(db.hostname) &&
-      db.pathname === '/r35_ci_admin' &&
-      Boolean(db.username) &&
-      Boolean(db.password) &&
-      validPort(db.port) &&
-      !db.search &&
-      !db.hash,
+    validCiDatabaseTarget(env.DATABASE_URL),
     'CI must target the explicitly named disposable loopback administration database',
   );
   if (env.REDIS_URL) {

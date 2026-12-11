@@ -4,7 +4,9 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const vm = require('node:vm');
 const { generateKeyPairSync, sign, createHash } = require('node:crypto');
+const { validCiDatabaseTarget } = require('./ci-database.cjs');
 const {
   parseArgs,
   canonical,
@@ -133,6 +135,60 @@ test('disposable CI requires explicit loopback database, Redis and ClamAV', () =
   ])
     assert.throws(() => guardCiEnvironment({ ...env, ...change }), /R35/u);
 });
+test('R35 fixture accepts only the bounded pool parameters produced by the actual Jest setup', () => {
+  const env = { DATABASE_URL: 'postgresql://test:test@127.0.0.1:5432/r35_ci_admin' };
+  const setup = path.resolve(__dirname, '../../../apps/api/test/support/bound-db-pool.cjs');
+  vm.runInNewContext(fs.readFileSync(setup, 'utf8'), { process: { env }, URL });
+  assert.equal(new URL(env.DATABASE_URL).search, '?connection_limit=5&pool_timeout=20');
+  assert.equal(validCiDatabaseTarget(env.DATABASE_URL, { allowBoundedPool: true }), true);
+  assert.equal(validCiDatabaseTarget(env.DATABASE_URL), false);
+});
+test('Jest pool bounds never authorize another database, host, port or fragment', () => {
+  for (const value of [
+    'postgresql://test:test@remote.invalid:5432/r35_ci_admin',
+    'postgresql://test:test@127.0.0.1:5432/retained_owner_data',
+    'postgresql://test:test@127.0.0.1/r35_ci_admin',
+    'postgresql://test:test@127.0.0.1:0/r35_ci_admin',
+    'postgresql://127.0.0.1:5432/r35_ci_admin',
+  ])
+    assert.equal(
+      validCiDatabaseTarget(value + '?connection_limit=5&pool_timeout=20', {
+        allowBoundedPool: true,
+      }),
+      false,
+    );
+  assert.equal(
+    validCiDatabaseTarget(
+      'postgresql://test:test@127.0.0.1:5432/r35_ci_admin?connection_limit=5&pool_timeout=20#override',
+      { allowBoundedPool: true },
+    ),
+    false,
+  );
+});
+for (const query of [
+  '?host=remote.invalid',
+  '?hostaddr=192.0.2.1',
+  '?schema=private',
+  '?options=-csearch_path%3Dprivate',
+  '?connection_limit=50&pool_timeout=20',
+  '?connection_limit=5&pool_timeout=0',
+  '?connection_limit=5',
+  '?pool_timeout=20',
+  '?connection_limit=5&pool_timeout=20&host=remote.invalid',
+  '?connection_limit=5&connection_limit=5&pool_timeout=20',
+  '?connection_limit=5&pool_timeout=20&pool_timeout=20',
+])
+  test(
+    'bounded R35 pool support still rejects target or ambiguous parameter override ' + query,
+    () => {
+      assert.equal(
+        validCiDatabaseTarget('postgresql://test:test@127.0.0.1:5432/r35_ci_admin' + query, {
+          allowBoundedPool: true,
+        }),
+        false,
+      );
+    },
+  );
 test('valid independently signed unit approval binds exact source and target bytes', () => {
   const a = authority();
   const result = authorizeHosted(a.input());
@@ -349,11 +405,30 @@ test('approved nonce consumption is single use within its signed persistent dire
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'r35-nonce-'));
   try {
     const authorization = {
-      manifest: { privateInputDirectory: fs.realpathSync(directory) },
+      manifest: { privateInputDirectory: await fs.promises.realpath(directory) },
       nonce: 'a'.repeat(64),
     };
     await consumeApprovalNonce(authorization, directory);
     await assert.rejects(consumeApprovalNonce(authorization, directory), { code: 'EEXIST' });
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
+test('concurrent attempts cannot consume the same signed persistent nonce twice', async () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'r35-nonce-race-'));
+  try {
+    const authorization = {
+      manifest: { privateInputDirectory: await fs.promises.realpath(directory) },
+      nonce: 'b'.repeat(64),
+    };
+    const attempts = await Promise.allSettled([
+      consumeApprovalNonce(authorization, directory),
+      consumeApprovalNonce(authorization, directory),
+    ]);
+    assert.equal(attempts.filter((attempt) => attempt.status === 'fulfilled').length, 1);
+    const failure = attempts.find((attempt) => attempt.status === 'rejected');
+    assert.equal(failure.reason.code, 'EEXIST');
+    assert.deepEqual(fs.readdirSync(directory), ['consumed-' + authorization.nonce]);
   } finally {
     fs.rmSync(directory, { recursive: true, force: true });
   }
