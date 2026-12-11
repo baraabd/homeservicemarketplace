@@ -88,6 +88,12 @@ export const UNGRANTED_MONEY_PERMISSIONS: PermissionSpec[] = [
     description: 'Request review of a refund for an owned confirmed subscription payment',
   },
   { key: 'money:review:read', description: 'Read subscription money review projections' },
+  { key: 'money:reconciliation:run', description: 'Request bounded sandbox reconciliation runs' },
+  { key: 'money:reconciliation:review', description: 'Propose reconciliation exception decisions' },
+  {
+    key: 'money:reconciliation:approve',
+    description: 'Independently approve reconciliation resolution',
+  },
   { key: 'money:receipt:view', description: 'Read audited private subscription receipts' },
   {
     key: 'money:receipt:settlement',

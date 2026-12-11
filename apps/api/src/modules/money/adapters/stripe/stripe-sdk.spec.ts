@@ -66,3 +66,59 @@ describe('R29 official SDK boundary (contract double)', () => {
     await expect(f.sdk.transport()).rejects.toThrow();
   });
 });
+
+describe('R34 official sandbox statement boundary', () => {
+  const input = {
+    accountReference: 'acct_fixture',
+    mode: 'SANDBOX' as const,
+    currency: 'USD',
+    startsAt: clock / 1000 - 3600,
+    endsAt: clock / 1000,
+    cursor: null,
+  };
+  it('authenticates the account then requests a bounded independent expanded statement page', async () => {
+    const f = fixture();
+    const list = jest.fn().mockResolvedValue({ object: 'list', data: [], has_more: false });
+    Object.assign(f.client, { balanceTransactions: { list } });
+    await f.sdk.statementPage(input);
+    expect(f.client.accounts.retrieve).toHaveBeenCalled();
+    expect(list).toHaveBeenCalledWith({
+      created: { gte: input.startsAt, lt: input.endsAt },
+      currency: 'usd',
+      limit: 25,
+      expand: ['data.source'],
+    });
+    await f.sdk.statementPage({ ...input, cursor: 'txn_previous' });
+    expect(list).toHaveBeenLastCalledWith(
+      expect.objectContaining({ starting_after: 'txn_previous' }),
+    );
+  });
+  it.each([
+    { accountReference: 'acct_other' },
+    { mode: 'LIVE' },
+    { currency: 'EUR' },
+    { endsAt: clock / 1000 + 1 },
+    { startsAt: clock / 1000 - 86401 },
+    { startsAt: clock / 1000 },
+    { cursor: 'arbitrary_private_cursor' },
+  ])('rejects invalid scope before listing %#', async (patch) => {
+    const f = fixture();
+    const list = jest.fn();
+    Object.assign(f.client, { balanceTransactions: { list } });
+    await expect(f.sdk.statementPage({ ...input, ...patch } as never)).rejects.toThrow();
+    expect(list).not.toHaveBeenCalled();
+  });
+  it('redacts rate limits and provider failures', async () => {
+    const f = fixture();
+    const list = jest.fn().mockRejectedValue({ statusCode: 429, message: 'private-provider-data' });
+    Object.assign(f.client, { balanceTransactions: { list } });
+    await expect(f.sdk.statementPage(input)).rejects.toMatchObject({
+      details: { reason: 'STRIPE_STATEMENT_RATE_LIMITED' },
+    });
+    list.mockRejectedValue(new Error('private-provider-data'));
+    await expect(f.sdk.statementPage(input)).rejects.toMatchObject({
+      message: 'Stripe sandbox operation could not be verified.',
+      details: { reason: 'STRIPE_STATEMENT_UNAVAILABLE' },
+    });
+  });
+});

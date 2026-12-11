@@ -597,6 +597,26 @@
           "notes": "Deployment workflow after source verification; not a pull-request test."
         }
       }
+    },
+    "reconciliation-acceptance.yml": {
+      "triggers": ["pull_request", "push", "workflow_dispatch"],
+      "jobs": {
+        "acceptance": {
+          "owner": "R34 reconciliation and independent review",
+          "location": "ubuntu-latest",
+          "services": [
+            "axllent/mailpit:v1.31.1",
+            "postgres:16.16-alpine3.24@sha256:ac201f17237b0d5ef84ca3c8e6a3cc4923d97d11b22a91806f202b2b567291d1",
+            "redis:7.4.12-alpine3.22@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe"
+          ],
+          "containers": [],
+          "composeFiles": [],
+          "gates": ["RUN_DB_INTEGRATION", "RUN_REDIS_INTEGRATION"],
+          "executes": "GitHub-hosted: ubuntu-latest",
+          "requiredOnFinalSha": false,
+          "notes": "Ten actual PostgreSQL cases with controlled SDK transport and four actual Chromium admin journeys; no real Stripe credentials or hosted acceptance."
+        }
+      }
     }
   },
   "gates": {
@@ -609,10 +629,15 @@
       "owner": "Platform integration (real PostgreSQL)",
       "suites": [
         "apps/api/test/e2e/password-reset.e2e.spec.ts",
+        "apps/api/test/integration/access-reference-bootstrap.integration.spec.ts",
+        "apps/api/test/integration/admin-phone-bootstrap.integration.spec.ts",
         "apps/api/test/integration/admin-provider-directory.integration.spec.ts",
         "apps/api/test/integration/admin-provider-review.integration.spec.ts",
+        "apps/api/test/integration/admin-user-restoration.integration.spec.ts",
         "apps/api/test/integration/admin-verification-policy.integration.spec.ts",
+        "apps/api/test/integration/auth-channel-policy.integration.spec.ts",
         "apps/api/test/integration/auth-flow.integration.spec.ts",
+        "apps/api/test/integration/auth-state-diagnostic.integration.spec.ts",
         "apps/api/test/integration/availability-schedule.integration.spec.ts",
         "apps/api/test/integration/dispute-decision-boundaries.integration.spec.ts",
         "apps/api/test/integration/dispute-intake.integration.spec.ts",
@@ -628,11 +653,18 @@
         "apps/api/test/integration/g3-financial-foundation.integration.spec.ts",
         "apps/api/test/integration/g3-financial-runtime.integration.spec.ts",
         "apps/api/test/integration/geo-fanout.integration.spec.ts",
+        "apps/api/test/integration/green-api-otp.integration.spec.ts",
+        "apps/api/test/integration/k02-saudi-contracts.integration.spec.ts",
+        "apps/api/test/integration/k07-repeat-purchase.integration.spec.ts",
+        "apps/api/test/integration/launch-service-catalog.integration.spec.ts",
         "apps/api/test/integration/marketplace-preview.integration.spec.ts",
         "apps/api/test/integration/migration-bootstrap.spec.ts",
+        "apps/api/test/integration/money-access.integration.spec.ts",
         "apps/api/test/integration/onboarding-review-submit.integration.spec.ts",
         "apps/api/test/integration/outbox.integration.spec.ts",
         "apps/api/test/integration/password-reset.integration.spec.ts",
+        "apps/api/test/integration/passwordless-whatsapp-browser.integration.spec.ts",
+        "apps/api/test/integration/passwordless-whatsapp-login.integration.spec.ts",
         "apps/api/test/integration/pending-specialty-deadlock.integration.spec.ts",
         "apps/api/test/integration/phase3-journey-a-pending-submission.integration.spec.ts",
         "apps/api/test/integration/phase3-journey-b-work-access-denied.integration.spec.ts",
@@ -649,8 +681,11 @@
         "apps/api/test/integration/provider-journey.integration.spec.ts",
         "apps/api/test/integration/provider-lifecycle-backfill.integration.spec.ts",
         "apps/api/test/integration/provider-my-bids.integration.spec.ts",
+        "apps/api/test/integration/provider-portfolio-local-storage.integration.spec.ts",
         "apps/api/test/integration/provider-portfolio.integration.spec.ts",
+        "apps/api/test/integration/provider-profile-corrections.integration.spec.ts",
         "apps/api/test/integration/provider-upgrade-session.integration.spec.ts",
+        "apps/api/test/integration/provider-work-area-change.integration.spec.ts",
         "apps/api/test/integration/public-profile-preview.integration.spec.ts",
         "apps/api/test/integration/r04-auth-lifecycle.integration.spec.ts",
         "apps/api/test/integration/r05-seeker-durability.integration.spec.ts",
@@ -659,6 +694,7 @@
         "apps/api/test/integration/r07-request-provider-lifecycle.integration.spec.ts",
         "apps/api/test/integration/r09-geo-authority.integration.spec.ts",
         "apps/api/test/integration/r09-geo-matching.integration.spec.ts",
+        "apps/api/test/integration/r09-geo-pagination.integration.spec.ts",
         "apps/api/test/integration/r10-working-hours-durability.integration.spec.ts",
         "apps/api/test/integration/r11-reviews-reputation.integration.spec.ts",
         "apps/api/test/integration/r12-booking-communication.integration.spec.ts",
@@ -689,15 +725,19 @@
         "apps/api/test/integration/r31-subscription-entitlements.integration.spec.ts",
         "apps/api/test/integration/r32-refund-recovery.integration.spec.ts",
         "apps/api/test/integration/r33-financial-reporting.integration.spec.ts",
+        "apps/api/test/integration/r34-reconciliation.integration.spec.ts",
+        "apps/api/test/integration/request-intake.integration.spec.ts",
         "apps/api/test/integration/route-capability-matrix.integration.spec.ts",
         "apps/api/test/integration/seed-idempotency.spec.ts",
         "apps/api/test/integration/service-area-expansion.integration.spec.ts",
+        "apps/api/test/integration/session-standing-lookup.integration.spec.ts",
         "apps/api/test/integration/sprint02-constraints.integration.spec.ts",
         "apps/api/test/integration/support-service-desk-migration.integration.spec.ts",
         "apps/api/test/integration/support-service-desk.integration.spec.ts",
         "apps/api/test/integration/v1-pending-specialty.integration.spec.ts",
         "apps/api/test/integration/verification-case-workflow.integration.spec.ts",
         "apps/api/test/integration/verification-constraints.integration.spec.ts",
+        "apps/api/test/integration/whatsapp-diagnostic.integration.spec.ts",
         "apps/api/test/integration/work-access-enforcement.integration.spec.ts",
         "apps/api/test/support/isolated-database.spec.ts",
         "apps/api/test/support/isolated-database.ts",
@@ -707,13 +747,14 @@
       ],
       "setBy": [
         "auth-lifecycle.yml#acceptance",
-        "ci.yml#integration-e2e",
-        "ci.yml#r31-subscriptions",
-        "ci.yml#evidence-retention",
         "ci.yml#dispute-workspace",
+        "ci.yml#evidence-retention",
+        "ci.yml#integration-e2e",
         "ci.yml#r30-manual-payments",
+        "ci.yml#r31-subscriptions",
         "ci.yml#support-service-desk-real-api",
-        "r26-security.yml#acceptance"
+        "r26-security.yml#acceptance",
+        "reconciliation-acceptance.yml#acceptance"
       ]
     },
     "RUN_DISPUTE_BROWSER": {
@@ -768,7 +809,11 @@
         "apps/api/test/integration/r25-realtime-recovery.integration.spec.ts",
         "apps/api/test/integration/registration-throttle.integration.spec.ts"
       ],
-      "setBy": ["ci.yml#integration-e2e", "ci.yml#support-service-desk-real-api"]
+      "setBy": [
+        "ci.yml#integration-e2e",
+        "ci.yml#support-service-desk-real-api",
+        "reconciliation-acceptance.yml#acceptance"
+      ]
     },
     "RUN_RETENTION_INTEGRATION": {
       "owner": "R20 evidence retention",

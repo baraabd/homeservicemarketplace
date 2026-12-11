@@ -34,6 +34,8 @@ import { StripeInboxScheduler } from './modules/money/runtime/stripe-inbox.sched
 import { StripeWebhookModule } from './modules/money/webhooks/stripe/stripe-webhook.module';
 import { MoneyModule } from './modules/money/money.module';
 import { FinancialReportingModule } from './modules/money/reporting/financial-reporting.module';
+import { ReconciliationModule } from './modules/money/reconciliation/reconciliation.module';
+import { ReconciliationOutboxHandler } from './modules/money/reconciliation/reconciliation-outbox.handler';
 import { RefundsModule } from './modules/money/refunds/refunds.module';
 import { RefundOutboxConsumer } from './modules/money/recovery/refund-outbox.consumer';
 import { SubscriptionsModule } from './modules/money/subscriptions/subscriptions.module';
@@ -101,6 +103,7 @@ import { SupportTicketUpdatedHandler } from './modules/support/support-realtime.
         RefundsModule,
         SubscriptionsModule,
         SupportOutboxModule,
+        ReconciliationModule,
       ],
       handlers: [
         RequestAvailableDispatchHandler,
@@ -117,6 +120,7 @@ import { SupportTicketUpdatedHandler } from './modules/support/support-realtime.
         ProviderStatusEmailHandler,
         RefundOutboxConsumer,
         SupportTicketUpdatedHandler,
+        ReconciliationOutboxHandler,
       ],
     }),
     // Global, transport-agnostic post-commit security notifications
