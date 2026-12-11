@@ -783,5 +783,15 @@
       "suites": ["apps/api/test/integration/passwordless-whatsapp-browser.integration.spec.ts"],
       "setBy": ["auth-lifecycle.yml#acceptance"]
     }
-  }
+  },
+  "externalRequiredChecks": [
+    {
+      "checkName": "CodeQL",
+      "appId": 57789,
+      "appSlug": "github-advanced-security",
+      "requiredOnFinalSha": true,
+      "owner": "Security / PRD-01 coordinator",
+      "evidence": "GitHub Advanced Security result; separate from the Analyze JavaScript/TypeScript Actions job"
+    }
+  ]
 }

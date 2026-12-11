@@ -63,6 +63,15 @@ exact-head verification. No application integration, browser or hosted provider
 test is needed to validate this read-only governance change; those release gates
 remain independently mandatory.
 
+The first remote run exposed an integration gap in the existing environment
+inventory: its required-check list covered Actions jobs but omitted the separate
+CodeQL security result. The inventory now explicitly records that external check
+and its official publisher; its unchanged superset assertion is satisfied without
+dropping CodeQL. Nine inventory tests pass, including wrong/missing external
+publishers. The source extractor also retains complete matrix image expressions
+instead of truncating them at whitespace; resolved runtime image IDs still need
+separate runtime proof. The first failed remote run is preserved in PR #266.
+
 ## Actual main state and remaining task
 
 The independent GitHub branch API read on 2026-12-11 at approximately 08:34 UTC
