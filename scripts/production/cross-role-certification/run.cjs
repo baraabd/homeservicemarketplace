@@ -51,6 +51,7 @@ function readRegular(filename, { privateFile = false, max = 2 * 1024 * 1024 } = 
     fd = fs.openSync(
       filename,
       fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0) | (fs.constants.O_NONBLOCK || 0),
+      0o600,
     );
     const before = fs.fstatSync(fd, { bigint: true });
     const entry = fs.lstatSync(filename, { bigint: true });
