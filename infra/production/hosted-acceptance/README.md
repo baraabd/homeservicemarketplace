@@ -130,8 +130,11 @@ Create an owner-only inputs JSON with these absolute paths:
 ```
 
 Pre-provision the authorization's nonce directory and the separate evidence
-directory with mode `0700`. Private key, inputs and cookies require mode `0600`
-and current-user ownership. Files/parents cannot be symlinks; files must be
+directory with mode `0700`. The runner requires Linux with mounted `/proc`:
+receipt and evidence creation resolve children through the already opened
+`/proc/self/fd` directory descriptor, so a path replacement cannot redirect a
+write. Missing descriptor anchoring fails closed. Private key, inputs and cookies
+require mode `0600` and current-user ownership. Files/parents cannot be symlinks; files must be
 regular, bounded and not hardlinked or concurrently changed. The credentials
 object has exactly `customer`, `provider` and `admin` string fields, each with
 `<prefix>_at=...; <prefix>_csrf=...` in its approved isolated cookie namespace.

@@ -45,28 +45,51 @@ function canonical(value) {
 }
 function readRegular(filename, { privateFile = false, max = 2 * 1024 * 1024 } = {}) {
   insist(path.isAbsolute(filename), 'an absolute regular file path is required');
-  const before = fs.lstatSync(filename);
-  insist(
-    before.isFile() && !before.isSymbolicLink(),
-    'input must be a regular file, not a link or directory',
-  );
-  const fd = fs.openSync(
-    filename,
-    fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK,
-  );
+  insist(Number.isSafeInteger(max) && max > 0 && max <= 64 * 1024 * 1024, 'invalid input bound');
+  let fd;
   try {
-    const stat = fs.fstatSync(fd);
+    fd = fs.openSync(
+      filename,
+      fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0) | (fs.constants.O_NONBLOCK || 0),
+    );
+    const before = fs.fstatSync(fd, { bigint: true });
+    const entry = fs.lstatSync(filename, { bigint: true });
     insist(
-      stat.isFile() &&
-        stat.dev === before.dev &&
-        stat.ino === before.ino &&
-        stat.size <= max &&
-        (!privateFile || (stat.mode & 0o777) === 0o600),
+      before.isFile() &&
+        entry.isFile() &&
+        !entry.isSymbolicLink() &&
+        entry.dev === before.dev &&
+        entry.ino === before.ino &&
+        before.size <= BigInt(max) &&
+        (!privateFile || (before.mode & 0o777n) === 0o600n),
       'input must be a bounded regular file with required permissions',
     );
-    return fs.readFileSync(fd);
+    // Never reopen the checked pathname or let a growing input allocate without
+    // a bound. Compare descriptor metadata after reading the same opened inode.
+    const bytes = Buffer.alloc(Math.min(Number(before.size) + 1, max + 1));
+    let size = 0;
+    while (size < bytes.length) {
+      const count = fs.readSync(fd, bytes, size, bytes.length - size, size);
+      if (count === 0) break;
+      size += count;
+    }
+    const after = fs.fstatSync(fd, { bigint: true });
+    insist(
+      size <= max &&
+        BigInt(size) === before.size &&
+        ['dev', 'ino', 'size', 'mode', 'mtimeNs', 'ctimeNs'].every(
+          (key) => before[key] === after[key],
+        ),
+      'input changed while reading',
+    );
+    return bytes.subarray(0, size);
+  } catch (error) {
+    if (error.message.startsWith('R35:')) throw error;
+    throw new Error('R35: input must be a readable regular file with a stable identity', {
+      cause: error,
+    });
   } finally {
-    fs.closeSync(fd);
+    if (fd !== undefined) fs.closeSync(fd);
   }
 }
 function git(...args) {
@@ -194,6 +217,8 @@ function parseArgs(argv) {
         '--private-dir',
         '--api-evidence',
         '--ci-archive',
+        '--api-origin',
+        '--web-origin',
       ].includes(flag) && !(flag in options),
       'unknown or duplicate argument',
     );
@@ -225,6 +250,8 @@ function parseArgs(argv) {
       '--private-dir',
       '--api-evidence',
       '--ci-archive',
+      '--api-origin',
+      '--web-origin',
     ])
       insist(options[key], 'hosted apply requires ' + key);
   return options;
@@ -363,6 +390,19 @@ function authorizeHosted({
     expiresAt: expires,
   };
 }
+function approvedTargets(authorization, { apiOrigin, webOrigin }) {
+  // Destinations are supplied independently by the operator. Signed files are
+  // evidence to compare locally; they never choose an outbound request target.
+  const api = httpsOrigin(apiOrigin);
+  const web = httpsOrigin(webOrigin);
+  insist(
+    api === authorization.manifest.apiOrigin &&
+      web === authorization.manifest.webOrigin &&
+      api !== web,
+    'operator destinations differ from the independently signed target',
+  );
+  return { apiOrigin: api, webOrigin: web };
+}
 async function consumeApprovalNonce(authorization, privateDir) {
   const canonicalDirectory = await fsp.realpath(privateDir);
   insist(
@@ -437,27 +477,58 @@ async function verifyRuntime(apiOrigin, webOrigin, files, source, request = fetc
     'API source or actual dependency readiness differs',
   );
   const verified = [];
+  const expected = new Map(files.map((file) => [file.path, file]));
+  insist(
+    expected.size === files.length && files.length > 1 && files.length <= 2048,
+    'served artifact inventory must be complete and unique',
+  );
+  const pending = ['/index.html'];
+  const observed = new Set(pending);
   let embedsApiOrigin = false;
-  let entry = '';
-  for (const file of files) {
-    const bytes = await boundedGet(webOrigin + file.path, { request });
-    if (file.path.endsWith('.js') && bytes.includes(Buffer.from(apiOrigin))) embedsApiOrigin = true;
-    if (file.path === '/index.html') entry = bytes.toString('utf8');
+  for (let index = 0; index < pending.length; index += 1) {
+    // Only the fixed entry and references discovered in served public bytes
+    // select URLs. Private signed manifests supply comparison data only.
+    const resource = pending[index];
+    const file = expected.get(resource);
+    insist(file, 'served entry references an unverified JavaScript or stylesheet');
+    const bytes = await boundedGet(webOrigin + resource, { request });
     const servedSha256 = sha256(bytes);
     insist(
       bytes.length === file.bytes && servedSha256 === file.sha256,
       'served web artifact does not match the reviewed bytes',
     );
+    if (resource.endsWith('.js') && bytes.includes(Buffer.from(apiOrigin))) embedsApiOrigin = true;
     verified.push({ ...file, servedSha256 });
+    const text = bytes.toString('utf8');
+    const references =
+      resource === '/index.html'
+        ? [...text.matchAll(/(?:src|href)=["']([^"']+\.(?:js|css))["']/gu)].map((match) => match[1])
+        : [...text.matchAll(/["']((?:\/?assets\/|\.\.?\/)[A-Za-z0-9_./-]+\.(?:js|css))["']/gu)].map(
+            (match) => match[1],
+          );
+    for (const reference of references) {
+      const target = new URL(
+        reference.startsWith('assets/') ? '/' + reference : reference,
+        webOrigin + resource,
+      );
+      insist(
+        target.origin === webOrigin &&
+          !target.search &&
+          !target.hash &&
+          /^\/[A-Za-z0-9_./-]+\.(?:js|css)$/u.test(target.pathname),
+        'served artifact references an unexpected destination',
+      );
+      if (!observed.has(target.pathname)) {
+        observed.add(target.pathname);
+        insist(observed.size <= 2048, 'served artifact inventory exceeds its bound');
+        pending.push(target.pathname);
+      }
+    }
   }
   insist(embedsApiOrigin, 'served JavaScript does not contain the intended API origin');
-  const references = [...entry.matchAll(/(?:src|href)=["'](\/[^"']+\.(?:js|css))["']/gu)].map(
-    (match) => match[1],
-  );
   insist(
-    references.some((value) => value.endsWith('.js')) &&
-      references.every((reference) => files.some((file) => file.path === reference)),
-    'entry references an unverified JavaScript or stylesheet',
+    verified.length === files.length && verified.some((file) => file.path.endsWith('.js')),
+    'served entry does not reference the complete approved artifact inventory',
   );
   return {
     api: { origin: apiOrigin, sourceSha: identity.sourceSha, ready: true },
@@ -771,6 +842,10 @@ async function main(argv = process.argv.slice(2)) {
         trustedFingerprint: options['--authority-fingerprint'],
         source,
       });
+      ({ apiOrigin, webOrigin } = approvedTargets(authorization, {
+        apiOrigin: options['--api-origin'],
+        webOrigin: options['--web-origin'],
+      }));
       approvalDeadline = authorization.expiresAt;
       approvalTimer = setTimeout(interrupt, Math.max(1, approvalDeadline - Date.now()));
       stage = 'source-ci-authentication';
@@ -808,8 +883,6 @@ async function main(argv = process.argv.slice(2)) {
         nonceConsumed: true,
         sourceCi: authenticated.provenance,
       };
-      apiOrigin = authorization.manifest.apiOrigin;
-      webOrigin = authorization.manifest.webOrigin;
       files = authorization.manifest.webFiles;
       insist(authorization.expiresAt > Date.now(), 'approval expired before hosted execution');
     }
@@ -986,6 +1059,7 @@ module.exports = {
   authorizeHosted,
   requireCanonicalGate,
   consumeApprovalNonce,
+  approvedTargets,
   boundedGet,
   verifyRuntime,
   artifactFiles,

@@ -151,7 +151,8 @@ async function verifySourceCi({
   insist(Number.isFinite(now), 'capture clock is invalid');
   const { REPOSITORY, allPages } = await import('../../../.github/scripts/pr-acceptance.mjs');
   const request = async (route) => {
-    // Every route is built here from fixed policy, validated numeric IDs or SHA.
+    // Routes contain fixed policy or identifiers discovered from authenticated
+    // GitHub responses. File inputs are compared locally, never sent to GitHub.
     const response = await fetchImpl(`https://api.github.com/repos/${REPOSITORY}/${route}`, {
       method: 'GET',
       redirect: 'error',
@@ -166,14 +167,35 @@ async function verifySourceCi({
     });
     return readJson(response);
   };
-  const branchRoute = `branches/${binding.branch}`;
-  const prRoute = `pulls/${binding.pullRequestNumber}`;
-  const runRoute = `actions/runs/${binding.runId}`;
-  const runsRoute = `actions/workflows/joined-lifecycle-certification.yml/runs?head_sha=${source.head}`;
-  const [branch, pr, commit, runs] = await Promise.all([
-    request(branchRoute),
+  const branchRoute = binding.branch === 'main' ? 'branches/main' : 'branches/develop';
+  const branch = await request(branchRoute);
+  insist(
+    branch.name === binding.branch &&
+      branch.protected === true &&
+      typeof branch.commit?.sha === 'string' &&
+      SHA.test(branch.commit.sha) &&
+      branch.commit.sha === source.head,
+    'source must still be the current protected branch head',
+  );
+  const observedHead = branch.commit.sha;
+  const associated = [];
+  for (let page = 1; ; page += 1) {
+    insist(page <= 100, 'associated pull request pagination limit reached');
+    const values = await request(`commits/${observedHead}/pulls?per_page=100&page=${page}`);
+    insist(Array.isArray(values) && values.length <= 100, 'invalid associated pull request page');
+    associated.push(...values);
+    if (values.length < 100) break;
+  }
+  const matches = associated.filter((value) => value.number === binding.pullRequestNumber);
+  insist(
+    matches.length === 1 && positiveId(matches[0].number),
+    'source must be a real merged PR associated with the current protected branch head',
+  );
+  const prRoute = `pulls/${matches[0].number}`;
+  const runsRoute = `actions/workflows/joined-lifecycle-certification.yml/runs?head_sha=${observedHead}`;
+  const [pr, commit, runs] = await Promise.all([
     request(prRoute),
-    request(`git/commits/${source.head}`),
+    request(`git/commits/${observedHead}`),
     allPages(request, runsRoute, 'workflow_runs'),
   ]);
   const acceptedSource = (branchValue, prValue) => {
@@ -245,10 +267,11 @@ async function verifySourceCi({
     );
   };
   validRun(run);
+  const runRoute = `actions/runs/${run.id}`;
   const [detail, workflow, jobs, artifacts] = await Promise.all([
     request(runRoute),
     request(`actions/workflows/${run.workflow_id}`),
-    allPages(request, `${runRoute}/attempts/${binding.runAttempt}/jobs`, 'jobs'),
+    allPages(request, `${runRoute}/attempts/${run.run_attempt}/jobs`, 'jobs'),
     allPages(request, `${runRoute}/artifacts`, 'artifacts'),
   ]);
   validRun(detail);

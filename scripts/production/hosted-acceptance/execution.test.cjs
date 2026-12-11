@@ -181,8 +181,8 @@ test('replay receipts are atomic, runner-bound and never removed after a failed 
     /DIRECTORY/,
   );
 });
-test('a replaced private directory is rejected before any nonce receipt is written', (t) => {
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'r37-directory-race-'));
+test('a symlink substituted at directory open is refused without creating a receipt', (t) => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'r37-open-race-'));
   const moved = `${directory}-original`;
   t.after(() => {
     fs.rmSync(directory, { recursive: true, force: true });
@@ -195,6 +195,54 @@ test('a replaced private directory is rejected before any nonce receipt is writt
   t.mock.method(fs, 'openSync', (file, ...args) => {
     if (file === directory && !replaced) {
       fs.renameSync(directory, moved);
+      fs.symlinkSync(moved, directory);
+      replaced = true;
+    }
+    return open(file, ...args);
+  });
+  assert.throws(() => claimRun(f.payload), /PRIVATE_DIRECTORY_UNAVAILABLE/);
+  assert.equal(replaced, true);
+  assert.deepEqual(fs.readdirSync(moved), []);
+});
+test('a replaced private directory is rejected before any nonce receipt is written', (t) => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'r37-directory-race-'));
+  const moved = `${directory}-original`;
+  t.after(() => {
+    fs.rmSync(directory, { recursive: true, force: true });
+    fs.rmSync(moved, { recursive: true, force: true });
+  });
+  const f = fixture();
+  f.payload.nonceDirectory = directory;
+  const open = fs.openSync;
+  let replaced = false;
+  t.mock.method(fs, 'openSync', (file, ...args) => {
+    const fd = open(file, ...args);
+    if (file === directory && !replaced) {
+      fs.renameSync(directory, moved);
+      fs.mkdirSync(directory, { mode: 0o700 });
+      replaced = true;
+    }
+    return fd;
+  });
+  assert.throws(() => claimRun(f.payload), /PRIVATE_DIRECTORY_CHANGED/);
+  assert.equal(replaced, true);
+  assert.deepEqual(fs.readdirSync(directory), []);
+  assert.deepEqual(fs.readdirSync(moved), []);
+});
+test('a directory swap at file creation never writes into the replacement directory', (t) => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'r37-create-race-'));
+  const moved = `${directory}-original`;
+  t.after(() => {
+    fs.rmSync(directory, { recursive: true, force: true });
+    fs.rmSync(moved, { recursive: true, force: true });
+  });
+  const f = fixture();
+  f.payload.nonceDirectory = directory;
+  const open = fs.openSync;
+  let replaced = false;
+  t.mock.method(fs, 'openSync', (file, ...args) => {
+    if (typeof file === 'string' && file.endsWith(`${f.payload.runId}.json`) && !replaced) {
+      fs.renameSync(directory, moved);
       fs.mkdirSync(directory, { mode: 0o700 });
       replaced = true;
     }
@@ -203,7 +251,26 @@ test('a replaced private directory is rejected before any nonce receipt is writt
   assert.throws(() => claimRun(f.payload), /PRIVATE_DIRECTORY_CHANGED/);
   assert.equal(replaced, true);
   assert.deepEqual(fs.readdirSync(directory), []);
-  assert.deepEqual(fs.readdirSync(moved), []);
+  assert.equal(fs.readFileSync(path.join(moved, `${f.payload.runId}.json`), 'utf8'), '');
+});
+test('unavailable descriptor-relative creation never falls back to the mutable pathname', (t) => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'r37-anchor-unavailable-'));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const f = fixture();
+  f.payload.nonceDirectory = directory;
+  const open = fs.openSync;
+  let anchored = false;
+  t.mock.method(fs, 'openSync', (file, ...args) => {
+    if (typeof file === 'string' && file.startsWith('/proc/self/fd/')) {
+      anchored = true;
+      throw Object.assign(new Error('unavailable'), { code: 'ENOENT' });
+    }
+    assert.notEqual(file, path.join(directory, `${f.payload.runId}.json`));
+    return open(file, ...args);
+  });
+  assert.throws(() => claimRun(f.payload), /AUTHORIZATION_ALREADY_USED_OR_UNAVAILABLE/);
+  assert.equal(anchored, true);
+  assert.deepEqual(fs.readdirSync(directory), []);
 });
 for (const reason of ['R37_G3_RECORD_CHANGED', 'R37_SOURCE_NOT_CLEAN_OR_MISMATCHED']) {
   test(`signed abort evidence survives current-gate rejection: ${reason}`, async (t) => {

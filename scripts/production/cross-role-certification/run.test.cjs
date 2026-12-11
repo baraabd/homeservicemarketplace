@@ -15,6 +15,7 @@ const {
   authorizeHosted,
   requireCanonicalGate,
   consumeApprovalNonce,
+  approvedTargets,
   boundedGet,
   verifyRuntime,
   artifactFiles,
@@ -487,3 +488,142 @@ for (const [label, change] of [
     };
     assert.throws(() => guardCiEnvironment({ ...env, ...change }), /R35/u);
   });
+
+for (const linkFallback of [false, true]) {
+  test(
+    'opened input identity rejects replacement before reading: fallback=' + linkFallback,
+    (t) => {
+      const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'r35-read-race-'));
+      t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+      const file = path.join(directory, 'input');
+      const other = path.join(directory, 'other');
+      fs.writeFileSync(file, 'original');
+      fs.writeFileSync(other, 'replacement');
+      const input = linkFallback ? path.join(directory, 'link') : file;
+      if (linkFallback) fs.symlinkSync(file, input);
+      const open = fs.openSync;
+      const read = fs.readSync;
+      let inputFd;
+      let reads = 0;
+      t.mock.method(fs, 'openSync', (name, flags, ...rest) => {
+        if (name !== input) return open(name, flags, ...rest);
+        if (linkFallback) flags &= ~(fs.constants.O_NOFOLLOW || 0);
+        inputFd = open(linkFallback ? input : other, flags, ...rest);
+        return inputFd;
+      });
+      t.mock.method(fs, 'readSync', (fd, ...args) => {
+        if (fd === inputFd) reads += 1;
+        return read(fd, ...args);
+      });
+      assert.throws(() => readRegular(input), /regular/u);
+      assert.equal(reads, 0);
+      assert.throws(() => fs.fstatSync(inputFd), { code: 'EBADF' });
+    },
+  );
+}
+test('growing input is bounded and refused on the opened descriptor', (t) => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'r35-read-growth-'));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const file = path.join(directory, 'input');
+  fs.writeFileSync(file, 'original');
+  const read = fs.readSync;
+  let mutated = false;
+  let requested = 0;
+  t.mock.method(fs, 'readSync', (fd, buffer, offset, length, position) => {
+    if (!mutated) {
+      mutated = true;
+      fs.appendFileSync(file, 'x'.repeat(4096));
+    }
+    requested += length;
+    return read(fd, buffer, offset, length, position);
+  });
+  assert.throws(() => readRegular(file, { max: 32 }), /changed/u);
+  assert(requested <= 33);
+});
+test('independent operator destinations must match the signed authority', () => {
+  const a = authority();
+  const authorization = authorizeHosted(a.input());
+  const targets = { apiOrigin: a.manifest.apiOrigin, webOrigin: a.manifest.webOrigin };
+  assert.deepEqual(approvedTargets(authorization, targets), targets);
+  assert.throws(
+    () => approvedTargets(authorization, { ...targets, webOrigin: 'https://other.invalid' }),
+    /destinations/u,
+  );
+  assert.throws(
+    () => approvedTargets(authorization, { ...targets, apiOrigin: 'http://127.0.0.1' }),
+    /HTTPS/u,
+  );
+});
+test('runtime requests follow served assets and never transmit an unreferenced private manifest path', async () => {
+  const api = 'https://api.example.invalid';
+  const web = 'https://web.example.invalid';
+  const entry = Buffer.from('<script src="/assets/app.js"></script>');
+  const script = Buffer.from('const api="' + api + '"; const dependencies=["assets/chunk.js"];');
+  const chunk = Buffer.from('export const loaded=true;');
+  const data = new Map([
+    [api + '/health/live', JSON.stringify({ status: 'ok', sourceSha: source.head })],
+    [
+      api + '/health/ready',
+      JSON.stringify({
+        ready: true,
+        dependencies: [
+          { name: 'postgres', status: 'up' },
+          { name: 'redis', status: 'up' },
+        ],
+      }),
+    ],
+    [web + '/index.html', entry],
+    [web + '/assets/app.js', script],
+    [web + '/assets/chunk.js', chunk],
+  ]);
+  const files = [
+    ['/index.html', entry],
+    ['/assets/app.js', script],
+    ['/assets/chunk.js', chunk],
+  ].map(([path, bytes]) => ({ path, bytes: bytes.length, sha256: sha(bytes) }));
+  const requests = [];
+  const request = async (url) => {
+    requests.push(url);
+    assert(data.has(url));
+    return new Response(data.get(url));
+  };
+  assert.equal((await verifyRuntime(api, web, files, source, request)).web.files.length, 3);
+  requests.length = 0;
+  await assert.rejects(
+    verifyRuntime(
+      api,
+      web,
+      [...files, { path: '/private-unreferenced.js', bytes: 1, sha256: '0'.repeat(64) }],
+      source,
+      request,
+    ),
+    /complete approved/u,
+  );
+  assert(!requests.some((url) => url.includes('private-unreferenced')));
+  const hostileEntry = Buffer.from('<script src="https://foreign.invalid/app.js"></script>');
+  data.set(web + '/index.html', hostileEntry);
+  const hostileFiles = [
+    { path: '/index.html', bytes: hostileEntry.length, sha256: sha(hostileEntry) },
+    files[1],
+  ];
+  await assert.rejects(
+    verifyRuntime(api, web, hostileFiles, source, request),
+    /unexpected destination/u,
+  );
+  assert(!requests.some((url) => url.includes('foreign.invalid')));
+});
+
+test('platform directory-open errors reject without disclosing the private filename', (t) => {
+  const input = path.join(os.tmpdir(), 'private-operator-input');
+  t.mock.method(fs, 'openSync', () => {
+    throw Object.assign(new Error('EISDIR: open ' + input), { code: 'EISDIR' });
+  });
+  assert.throws(
+    () => readRegular(input),
+    (error) => {
+      assert.match(error.message, /regular file/u);
+      assert(!error.message.includes(input));
+      return true;
+    },
+  );
+});
