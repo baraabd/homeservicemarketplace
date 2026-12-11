@@ -627,3 +627,20 @@ test('platform directory-open errors reject without disclosing the private filen
     },
   );
 });
+
+test('evidence reads never create missing files or change existing contents and permissions', (t) => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'r35-read-only-'));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const missing = path.join(directory, 'missing-input.json');
+  assert.throws(() => readRegular(missing), /regular file/u);
+  assert.equal(fs.existsSync(missing), false);
+  const input = path.join(directory, 'existing-input.json');
+  fs.writeFileSync(input, '{"evidence":"unchanged"}', { mode: 0o600 });
+  const before = fs.statSync(input);
+  assert.equal(readRegular(input).toString(), '{"evidence":"unchanged"}');
+  const after = fs.statSync(input);
+  assert.equal(after.mode, before.mode);
+  assert.equal(after.size, before.size);
+  assert.equal(after.mtimeMs, before.mtimeMs);
+  assert.equal(fs.readFileSync(input, 'utf8'), '{"evidence":"unchanged"}');
+});
