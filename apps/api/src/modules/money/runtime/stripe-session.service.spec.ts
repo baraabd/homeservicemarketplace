@@ -60,6 +60,40 @@ describe('G3 ephemeral Stripe session (transport doubles)', () => {
       .mockResolvedValueOnce(new Set());
     await expect(h.service.session('owner', 'attempt')).rejects.toMatchObject({ status: 403 });
   });
+  it.each(['FAILED', 'CANCELLED', 'SUCCEEDED'])(
+    'does not expose a secret when the attempt becomes %s while Stripe is responding',
+    async (status) => {
+      const h = setup();
+      h.retrieve.mockImplementationOnce(async () => {
+        h.queries.attempt.mockResolvedValue({ paymentIntentId: 'intent', status });
+        return h.raw;
+      });
+      await expect(h.service.session('owner', 'attempt')).rejects.toMatchObject({
+        status: 409,
+        details: { reason: 'STRIPE_ATTEMPT_NOT_PAYABLE' },
+      });
+      expect(h.queries.attempt).toHaveBeenCalledTimes(2);
+    },
+  );
+  it('returns confirmation without a secret when confirmation commits during Stripe I/O', async () => {
+    const h = setup();
+    h.retrieve.mockImplementationOnce(async () => {
+      h.queries.attempt.mockResolvedValue({ paymentIntentId: 'intent', status: 'SUCCEEDED' });
+      h.queries.intent.mockResolvedValue({
+        id: 'intent',
+        total: h.command.amount,
+        status: 'SUCCEEDED',
+      });
+      return h.raw;
+    });
+    expect(await h.service.session('owner', 'attempt')).toMatchObject({
+      state: 'CONFIRMED',
+      publishableKey: null,
+      clientSecret: null,
+    });
+    expect(h.queries.attempt).toHaveBeenCalledTimes(2);
+    expect(h.permissions.resolveFreshForUser).toHaveBeenCalledTimes(2);
+  });
   it.each([
     { currency: 'eur' },
     { amount: 1235 },

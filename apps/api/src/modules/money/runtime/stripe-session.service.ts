@@ -55,12 +55,16 @@ export class StripeSessionService {
       throw stripeError('STRIPE_CHECKOUT_UNAVAILABLE');
     }
     const payment = validatePayment(raw, command);
-    // Permission, ownership and current intent state are repeated after network I/O.
+    // Permission, ownership and payable attempt/intent state are repeated after I/O.
     await this.authorize(userId);
-    await this.queries.attempt(userId, attemptId);
+    const freshAttempt = await this.queries.attempt(userId, attemptId);
     const fresh = await this.queries.intent(userId, intent.id);
     if (fresh.status === 'SUCCEEDED') return { ...result, state: 'CONFIRMED' };
-    if (fresh.status !== 'PROCESSING' || new Date(fresh.expiresAt).getTime() <= Date.now())
+    if (
+      fresh.status !== 'PROCESSING' ||
+      freshAttempt.status !== 'STARTED' ||
+      new Date(fresh.expiresAt).getTime() <= Date.now()
+    )
       throw stripeError('STRIPE_ATTEMPT_NOT_PAYABLE', 409);
     this.stripe.requireEnabled();
     if (['processing', 'succeeded'].includes(payment.status)) return result;
