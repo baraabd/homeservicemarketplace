@@ -1,0 +1,154 @@
+{
+  "numTotalTestSuites": 3,
+  "numPassedTestSuites": 1,
+  "numFailedTestSuites": 2,
+  "numPendingTestSuites": 0,
+  "numTotalTests": 10,
+  "numPassedTests": 3,
+  "numFailedTests": 7,
+  "numPendingTests": 0,
+  "numTodoTests": 0,
+  "snapshot": {
+    "added": 0,
+    "failure": false,
+    "filesAdded": 0,
+    "filesRemoved": 0,
+    "filesRemovedList": [],
+    "filesUnmatched": 0,
+    "filesUpdated": 0,
+    "matched": 0,
+    "total": 0,
+    "unchecked": 0,
+    "uncheckedKeysByFile": [],
+    "unmatched": 0,
+    "updated": 0,
+    "didUpdate": false
+  },
+  "startTime": 1796958244017,
+  "success": false,
+  "testResults": [
+    {
+      "assertionResults": [
+        {
+          "ancestorTitles": ["Snackbar dismissal"],
+          "fullName": "Snackbar dismissal names the focusable close button in en and keeps the dismissal callback",
+          "status": "passed",
+          "title": "names the focusable close button in en and keeps the dismissal callback",
+          "duration": 29.473811999999953,
+          "failureMessages": [],
+          "meta": {},
+          "tags": []
+        },
+        {
+          "ancestorTitles": ["Snackbar dismissal"],
+          "fullName": "Snackbar dismissal names the focusable close button in ar and keeps the dismissal callback",
+          "status": "passed",
+          "title": "names the focusable close button in ar and keeps the dismissal callback",
+          "duration": 4.2659020000000965,
+          "failureMessages": [],
+          "meta": {},
+          "tags": []
+        },
+        {
+          "ancestorTitles": ["Snackbar dismissal"],
+          "fullName": "Snackbar dismissal updates the accessible name without dismissing the active notification on language change",
+          "status": "passed",
+          "title": "updates the accessible name without dismissing the active notification on language change",
+          "duration": 13.41323599999987,
+          "failureMessages": [],
+          "meta": {},
+          "tags": []
+        },
+        {
+          "ancestorTitles": ["Snackbar notice lifetime"],
+          "fullName": "Snackbar notice lifetime keeps the replacement booking and its action when an older manual dismissal finishes",
+          "status": "failed",
+          "title": "keeps the replacement booking and its action when an older manual dismissal finishes",
+          "duration": 13.392775000000029,
+          "failureMessages": [
+            "AssertionError: expected \"vi.fn()\" to not be called at all, but actually been called 1 times\n\nReceived:\n\n  1st vi.fn() call:\n\n    Array [\n      \"booking-a\",\n    ]\n\n\nNumber of calls: 1\n\n    at Proxy.<anonymous> (file:///workspace/scratch/37b9286004d9/homeservicemarketplace-snackbar/node_modules/.pnpm/@vitest+expect@4.1.12/node_modules/@vitest/expect/dist/index.js:1467:10)\n    at Proxy.<anonymous> (file:///workspace/scratch/37b9286004d9/homeservicemarketplace-snackbar/node_modules/.pnpm/@vitest+expect@4.1.12/node_modules/@vitest/expect/dist/index.js:1156:15)\n    at Proxy.methodWrapper (file:///workspace/scratch/37b9286004d9/homeservicemarketplace-snackbar/node_modules/.pnpm/chai@6.2.2/node_modules/chai/index.js:1700:25)\n    at /workspace/scratch/37b9286004d9/homeservicemarketplace-snackbar/apps/web/src/app/components/ds/Snackbar.test.tsx:119:29\n    at file:///workspace/scratch/37b9286004d9/homeservicemarketplace-snackbar/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:2027:60\n    at file:///workspace/scratch/37b9286004d9/homeservicemarketplace-snackbar/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:302:11\n    at file:///workspace/scratch/37b9286004d9/homeservicemarketplace-snackbar/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:1903:26\n    at file:///workspace/scratch/37b9286004d9/homeservicemarketplace-snackbar/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:2326:20\n    at new Promise (<anonymous>)\n    at runWithCancel (file:///workspace/scratch/37b9286004d9/homeservicemarketplace-snackbar/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:2323:10)"
+          ],
+          "meta": {},
+          "tags": []
+        },
+        {
+          "ancestorTitles": ["Snackbar notice lifetime"],
+          "fullName": "Snackbar notice lifetime keeps the replacement booking and its action when an older automatic dismissal finishes",
+          "status": "failed",
+          "title": "keeps the replacement booking and its action when an older automatic dismissal finishes",
+          "duration": 8.493976999999859,
+          "failureMessages": [
+            "AssertionError: expected \"vi.fn()\" to not be called at all, but actually been called 1 times\n\nReceived:\n\n  1st vi.fn() call:\n\n    Array [\n      \"booking-a\",\n    ]\n\n\nNumber of calls: 1\n\n    at Proxy.<anonymous> (file:///workspace/scratch/37b9286004d9/homeservicemarketplace-snackbar/node_modules/.pnpm/@vitest+expect@4.1.12/node_modules/@vitest/expect/dist/index.js:1467:10)\n    at Proxy.<anonymous> (file:///workspace/scratch/37b9286004d9/homeservicemarketplace-snackbar/node_modules/.pnpm/@vitest+expect@4.1.12/node_modules/@vitest/expect/dist/index.js:1156:15)\n    at Proxy.methodWrapper (file:///workspace/scratch/37b9286004d9/homeservicemarketplace-snackbar/node_modules/.pnpm/chai@6.2.2/node_modules/chai/index.js:1700:25)\n    at /workspace/scratch/37b9286004d9/homeservicemarketplace-snackbar/apps/web/src/app/components/ds/Snackbar.test.tsx:119:29\n    at file:///workspace/scratch/37b9286004d9/homeservicemarketplace-snackbar/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:2027:60\n    at file:///workspace/scratch/37b9286004d9/homeservicemarketplace-snackbar/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:302:11\n    at file:///workspace/scratch/37b9286004d9/homeservicemarketplace-snackbar/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:1903:26\n    at file:///workspace/scratch/37b9286004d9/homeservicemarketplace-snackbar/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:2326:20\n    at new Promise (<anonymous>)\n    at runWithCancel (file:///workspace/scratch/37b9286004d9/homeservicemarketplace-snackbar/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:2323:10)"
+          ],
+          "meta": {},
+          "tags": []
+        },
+        {
+          "ancestorTitles": ["Snackbar notice lifetime"],
+          "fullName": "Snackbar notice lifetime gives a same-text replacement a full duration even before the old notice starts closing",
+          "status": "failed",
+          "title": "gives a same-text replacement a full duration even before the old notice starts closing",
+          "duration": 16.614405000000033,
+          "failureMessages": [
+            "AssertionError: expected \"vi.fn()\" to not be called at all, but actually been called 1 times\n\nReceived:\n\n  1st vi.fn() call:\n\n    Array [\n      \"booking-a\",\n    ]\n\n\nNumber of calls: 1\n\n    at Proxy.<anonymous> (file:///workspace/scratch/37b9286004d9/homeservicemarketplace-snackbar/node_modules/.pnpm/@vitest+expect@4.1.12/node_modules/@vitest/expect/dist/index.js:1467:10)\n    at Proxy.<anonymous> (file:///workspace/scratch/37b9286004d9/homeservicemarketplace-snackbar/node_modules/.pnpm/@vitest+expect@4.1.12/node_modules/@vitest/expect/dist/index.js:1156:15)\n    at Proxy.methodWrapper (file:///workspace/scratch/37b9286004d9/homeservicemarketplace-snackbar/node_modules/.pnpm/chai@6.2.2/node_modules/chai/index.js:1700:25)\n    at /workspace/scratch/37b9286004d9/homeservicemarketplace-snackbar/apps/web/src/app/components/ds/Snackbar.test.tsx:146:27\n    at file:///workspace/scratch/37b9286004d9/homeservicemarketplace-snackbar/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:302:11\n    at file:///workspace/scratch/37b9286004d9/homeservicemarketplace-snackbar/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:1903:26\n    at file:///workspace/scratch/37b9286004d9/homeservicemarketplace-snackbar/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:2326:20\n    at new Promise (<anonymous>)\n    at runWithCancel (file:///workspace/scratch/37b9286004d9/homeservicemarketplace-snackbar/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:2323:10)\n    at file:///workspace/scratch/37b9286004d9/homeservicemarketplace-snackbar/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:2305:20"
+          ],
+          "meta": {},
+          "tags": []
+        },
+        {
+          "ancestorTitles": ["Snackbar notice lifetime"],
+          "fullName": "Snackbar notice lifetime uses the latest callback without extending the deadline on an unrelated rerender",
+          "status": "failed",
+          "title": "uses the latest callback without extending the deadline on an unrelated rerender",
+          "duration": 3.86214700000005,
+          "failureMessages": [
+            "AssertionError: expected \"vi.fn()\" to not be called at all, but actually been called 1 times\n\nReceived:\n\n  1st vi.fn() call:\n\n    Array []\n\n\nNumber of calls: 1\n\n    at Proxy.<anonymous> (file:///workspace/scratch/37b9286004d9/homeservicemarketplace-snackbar/node_modules/.pnpm/@vitest+expect@4.1.12/node_modules/@vitest/expect/dist/index.js:1467:10)\n    at Proxy.<anonymous> (file:///workspace/scratch/37b9286004d9/homeservicemarketplace-snackbar/node_modules/.pnpm/@vitest+expect@4.1.12/node_modules/@vitest/expect/dist/index.js:1156:15)\n    at Proxy.methodWrapper (file:///workspace/scratch/37b9286004d9/homeservicemarketplace-snackbar/node_modules/.pnpm/chai@6.2.2/node_modules/chai/index.js:1700:25)\n    at /workspace/scratch/37b9286004d9/homeservicemarketplace-snackbar/apps/web/src/app/components/ds/Snackbar.test.tsx:169:30\n    at file:///workspace/scratch/37b9286004d9/homeservicemarketplace-snackbar/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:302:11\n    at file:///workspace/scratch/37b9286004d9/homeservicemarketplace-snackbar/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:1903:26\n    at file:///workspace/scratch/37b9286004d9/homeservicemarketplace-snackbar/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:2326:20\n    at new Promise (<anonymous>)\n    at runWithCancel (file:///workspace/scratch/37b9286004d9/homeservicemarketplace-snackbar/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:2323:10)\n    at file:///workspace/scratch/37b9286004d9/homeservicemarketplace-snackbar/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:2305:20"
+          ],
+          "meta": {},
+          "tags": []
+        },
+        {
+          "ancestorTitles": ["Snackbar notice lifetime"],
+          "fullName": "Snackbar notice lifetime cancels a pending manual dismissal when the notice owner unmounts",
+          "status": "failed",
+          "title": "cancels a pending manual dismissal when the notice owner unmounts",
+          "duration": 3.2035419999999704,
+          "failureMessages": [
+            "AssertionError: expected \"vi.fn()\" to not be called at all, but actually been called 1 times\n\nReceived:\n\n  1st vi.fn() call:\n\n    Array []\n\n\nNumber of calls: 1\n\n    at Proxy.<anonymous> (file:///workspace/scratch/37b9286004d9/homeservicemarketplace-snackbar/node_modules/.pnpm/@vitest+expect@4.1.12/node_modules/@vitest/expect/dist/index.js:1467:10)\n    at Proxy.<anonymous> (file:///workspace/scratch/37b9286004d9/homeservicemarketplace-snackbar/node_modules/.pnpm/@vitest+expect@4.1.12/node_modules/@vitest/expect/dist/index.js:1156:15)\n    at Proxy.methodWrapper (file:///workspace/scratch/37b9286004d9/homeservicemarketplace-snackbar/node_modules/.pnpm/chai@6.2.2/node_modules/chai/index.js:1700:25)\n    at /workspace/scratch/37b9286004d9/homeservicemarketplace-snackbar/apps/web/src/app/components/ds/Snackbar.test.tsx:191:29\n    at file:///workspace/scratch/37b9286004d9/homeservicemarketplace-snackbar/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:2027:60\n    at file:///workspace/scratch/37b9286004d9/homeservicemarketplace-snackbar/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:302:11\n    at file:///workspace/scratch/37b9286004d9/homeservicemarketplace-snackbar/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:1903:26\n    at file:///workspace/scratch/37b9286004d9/homeservicemarketplace-snackbar/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:2326:20\n    at new Promise (<anonymous>)\n    at runWithCancel (file:///workspace/scratch/37b9286004d9/homeservicemarketplace-snackbar/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:2323:10)"
+          ],
+          "meta": {},
+          "tags": []
+        },
+        {
+          "ancestorTitles": ["Snackbar notice lifetime"],
+          "fullName": "Snackbar notice lifetime cancels a pending automatic dismissal when the notice owner unmounts",
+          "status": "failed",
+          "title": "cancels a pending automatic dismissal when the notice owner unmounts",
+          "duration": 2.6258490000000165,
+          "failureMessages": [
+            "AssertionError: expected \"vi.fn()\" to not be called at all, but actually been called 1 times\n\nReceived:\n\n  1st vi.fn() call:\n\n    Array []\n\n\nNumber of calls: 1\n\n    at Proxy.<anonymous> (file:///workspace/scratch/37b9286004d9/homeservicemarketplace-snackbar/node_modules/.pnpm/@vitest+expect@4.1.12/node_modules/@vitest/expect/dist/index.js:1467:10)\n    at Proxy.<anonymous> (file:///workspace/scratch/37b9286004d9/homeservicemarketplace-snackbar/node_modules/.pnpm/@vitest+expect@4.1.12/node_modules/@vitest/expect/dist/index.js:1156:15)\n    at Proxy.methodWrapper (file:///workspace/scratch/37b9286004d9/homeservicemarketplace-snackbar/node_modules/.pnpm/chai@6.2.2/node_modules/chai/index.js:1700:25)\n    at /workspace/scratch/37b9286004d9/homeservicemarketplace-snackbar/apps/web/src/app/components/ds/Snackbar.test.tsx:191:29\n    at file:///workspace/scratch/37b9286004d9/homeservicemarketplace-snackbar/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:2027:60\n    at file:///workspace/scratch/37b9286004d9/homeservicemarketplace-snackbar/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:302:11\n    at file:///workspace/scratch/37b9286004d9/homeservicemarketplace-snackbar/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:1903:26\n    at file:///workspace/scratch/37b9286004d9/homeservicemarketplace-snackbar/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:2326:20\n    at new Promise (<anonymous>)\n    at runWithCancel (file:///workspace/scratch/37b9286004d9/homeservicemarketplace-snackbar/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:2323:10)"
+          ],
+          "meta": {},
+          "tags": []
+        },
+        {
+          "ancestorTitles": ["Snackbar notice lifetime"],
+          "fullName": "Snackbar notice lifetime does not let a previous close hide a notice after hide and reshow",
+          "status": "failed",
+          "title": "does not let a previous close hide a notice after hide and reshow",
+          "duration": 4.216627999999901,
+          "failureMessages": [
+            "AssertionError: expected \"vi.fn()\" to not be called at all, but actually been called 1 times\n\nReceived:\n\n  1st vi.fn() call:\n\n    Array []\n\n\nNumber of calls: 1\n\n    at Proxy.<anonymous> (file:///workspace/scratch/37b9286004d9/homeservicemarketplace-snackbar/node_modules/.pnpm/@vitest+expect@4.1.12/node_modules/@vitest/expect/dist/index.js:1467:10)\n    at Proxy.<anonymous> (file:///workspace/scratch/37b9286004d9/homeservicemarketplace-snackbar/node_modules/.pnpm/@vitest+expect@4.1.12/node_modules/@vitest/expect/dist/index.js:1156:15)\n    at Proxy.methodWrapper (file:///workspace/scratch/37b9286004d9/homeservicemarketplace-snackbar/node_modules/.pnpm/chai@6.2.2/node_modules/chai/index.js:1700:25)\n    at /workspace/scratch/37b9286004d9/homeservicemarketplace-snackbar/apps/web/src/app/components/ds/Snackbar.test.tsx:217:28\n    at file:///workspace/scratch/37b9286004d9/homeservicemarketplace-snackbar/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:302:11\n    at file:///workspace/scratch/37b9286004d9/homeservicemarketplace-snackbar/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:1903:26\n    at file:///workspace/scratch/37b9286004d9/homeservicemarketplace-snackbar/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:2326:20\n    at new Promise (<anonymous>)\n    at runWithCancel (file:///workspace/scratch/37b9286004d9/homeservicemarketplace-snackbar/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:2323:10)\n    at file:///workspace/scratch/37b9286004d9/homeservicemarketplace-snackbar/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:2305:20"
+          ],
+          "meta": {},
+          "tags": []
+        }
+      ],
+      "startTime": 1796958245169,
+      "endTime": 1796958245269.2166,
+      "status": "failed",
+      "message": "",
+      "name": "/workspace/scratch/37b9286004d9/homeservicemarketplace-snackbar/apps/web/src/app/components/ds/Snackbar.test.tsx"
+    }
+  ]
+}

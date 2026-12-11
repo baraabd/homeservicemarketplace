@@ -1,0 +1,575 @@
+{
+  "sourceSha": "83989c484dae4c53b0fce96735bb29738559b3d9",
+  "integrationJob": 149722995991,
+  "integrationArtifact": 16485287456,
+  "suiteResults": [
+    {
+      "file": "session-standing-lookup.integration.spec.ts",
+      "status": "passed",
+      "passed": 10,
+      "failed": 0,
+      "pending": 0,
+      "cases": [
+        {
+          "name": "Session standing join (real PostgreSQL) reads the narrow session and standing projection with exactly one SQL statement",
+          "status": "passed",
+          "durationMs": 18
+        },
+        {
+          "name": "Session standing join (real PostgreSQL) treats a SQL-shaped session identifier as a value and returns no other session",
+          "status": "passed",
+          "durationMs": 7
+        },
+        {
+          "name": "Session standing join (real PostgreSQL) rejects current SUSPENDED standing without a positive cache",
+          "status": "passed",
+          "durationMs": 15
+        },
+        {
+          "name": "Session standing join (real PostgreSQL) rejects current LOCKED standing without a positive cache",
+          "status": "passed",
+          "durationMs": 43
+        },
+        {
+          "name": "Session standing join (real PostgreSQL) rejects a changed account boundary: {\"isActive\":false}",
+          "status": "passed",
+          "durationMs": 15
+        },
+        {
+          "name": "Session standing join (real PostgreSQL) rejects a changed account boundary: {\"deletedAt\":\"2026-12-11T03:50:58.090Z\"}",
+          "status": "passed",
+          "durationMs": 17
+        },
+        {
+          "name": "Session standing join (real PostgreSQL) preserves immediate session revoke rejection",
+          "status": "passed",
+          "durationMs": 12
+        },
+        {
+          "name": "Session standing join (real PostgreSQL) preserves immediate session rotate rejection",
+          "status": "passed",
+          "durationMs": 12
+        },
+        {
+          "name": "Session standing join (real PostgreSQL) preserves immediate session expire rejection",
+          "status": "passed",
+          "durationMs": 27
+        },
+        {
+          "name": "Session standing join (real PostgreSQL) uses the supplied transaction and exposes its uncommitted standing change",
+          "status": "passed",
+          "durationMs": 12
+        }
+      ]
+    },
+    {
+      "file": "retention-worker.config.spec.ts",
+      "status": "passed",
+      "passed": 25,
+      "failed": 0,
+      "pending": 0,
+      "cases": [
+        {
+          "name": "defaults closed and needs neither JWT nor public media credentials",
+          "status": "passed",
+          "durationMs": 3
+        },
+        {
+          "name": "allows read-only shadow without asserting approval",
+          "status": "passed",
+          "durationMs": 1
+        },
+        {
+          "name": "cannot enforce without separate policy and infrastructure signoff references",
+          "status": "passed",
+          "durationMs": 1
+        },
+        {
+          "name": "refuses unsafe configuration without echoing values 0",
+          "status": "passed",
+          "durationMs": 1
+        },
+        {
+          "name": "refuses unsafe configuration without echoing values 1",
+          "status": "passed",
+          "durationMs": 0
+        },
+        {
+          "name": "refuses unsafe configuration without echoing values 2",
+          "status": "passed",
+          "durationMs": 1
+        },
+        {
+          "name": "refuses unsafe configuration without echoing values 3",
+          "status": "passed",
+          "durationMs": 0
+        },
+        {
+          "name": "refuses unsafe configuration without echoing values 4",
+          "status": "passed",
+          "durationMs": 1
+        },
+        {
+          "name": "refuses unsafe configuration without echoing values 5",
+          "status": "passed",
+          "durationMs": 1
+        },
+        {
+          "name": "requires TLS for custom S3 endpoints in production",
+          "status": "passed",
+          "durationMs": 1
+        },
+        {
+          "name": "requires TLS for custom S3 endpoints in staging",
+          "status": "passed",
+          "durationMs": 1
+        },
+        {
+          "name": "independent retention worker S3 configuration constructs the real restricted adapter with the strict worker config for undefined",
+          "status": "passed",
+          "durationMs": 4
+        },
+        {
+          "name": "independent retention worker S3 configuration constructs the real restricted adapter with the strict worker config for aws",
+          "status": "passed",
+          "durationMs": 1
+        },
+        {
+          "name": "independent retention worker S3 configuration constructs the real restricted adapter with the strict worker config for minio",
+          "status": "passed",
+          "durationMs": 1
+        },
+        {
+          "name": "independent retention worker S3 configuration rejects unknown storage modes instead of silently choosing AWS behavior",
+          "status": "passed",
+          "durationMs": 1
+        },
+        {
+          "name": "independent retention worker S3 configuration constructs native AWS storage with an omitted endpoint for undefined",
+          "status": "passed",
+          "durationMs": 1
+        },
+        {
+          "name": "independent retention worker S3 configuration constructs native AWS storage with an omitted endpoint for aws",
+          "status": "passed",
+          "durationMs": 1
+        },
+        {
+          "name": "independent retention worker S3 configuration requires an explicit clean HTTP(S) MinIO endpoint: undefined",
+          "status": "passed",
+          "durationMs": 0
+        },
+        {
+          "name": "independent retention worker S3 configuration requires an explicit clean HTTP(S) MinIO endpoint: ftp://storage.fixture.invalid",
+          "status": "passed",
+          "durationMs": 1
+        },
+        {
+          "name": "independent retention worker S3 configuration requires an explicit clean HTTP(S) MinIO endpoint: https://username@storage.fixture.invalid",
+          "status": "passed",
+          "durationMs": 1
+        },
+        {
+          "name": "independent retention worker S3 configuration requires an explicit clean HTTP(S) MinIO endpoint: https://storage.fixture.invalid?unreviewed=true",
+          "status": "passed",
+          "durationMs": 0
+        },
+        {
+          "name": "independent retention worker S3 configuration requires an explicit clean HTTP(S) MinIO endpoint: https://storage.fixture.invalid#fragment",
+          "status": "passed",
+          "durationMs": 1
+        },
+        {
+          "name": "independent retention worker S3 configuration allows the explicit disposable HTTP MinIO endpoint in tests",
+          "status": "passed",
+          "durationMs": 0
+        },
+        {
+          "name": "independent retention worker S3 configuration still requires TLS for MinIO in production",
+          "status": "passed",
+          "durationMs": 0
+        },
+        {
+          "name": "independent retention worker S3 configuration still requires TLS for MinIO in staging",
+          "status": "passed",
+          "durationMs": 1
+        }
+      ]
+    },
+    {
+      "file": "workspace-worker.config.spec.ts",
+      "status": "passed",
+      "passed": 14,
+      "failed": 0,
+      "pending": 0,
+      "cases": [
+        {
+          "name": "independent dispute worker S3 configuration constructs the real restricted adapter with the strict worker config for undefined",
+          "status": "passed",
+          "durationMs": 27
+        },
+        {
+          "name": "independent dispute worker S3 configuration constructs the real restricted adapter with the strict worker config for aws",
+          "status": "passed",
+          "durationMs": 1
+        },
+        {
+          "name": "independent dispute worker S3 configuration constructs the real restricted adapter with the strict worker config for minio",
+          "status": "passed",
+          "durationMs": 5
+        },
+        {
+          "name": "independent dispute worker S3 configuration rejects unknown storage modes instead of silently choosing AWS behavior",
+          "status": "passed",
+          "durationMs": 5
+        },
+        {
+          "name": "independent dispute worker S3 configuration constructs native AWS storage with an omitted endpoint for undefined",
+          "status": "passed",
+          "durationMs": 2
+        },
+        {
+          "name": "independent dispute worker S3 configuration constructs native AWS storage with an omitted endpoint for aws",
+          "status": "passed",
+          "durationMs": 4
+        },
+        {
+          "name": "independent dispute worker S3 configuration requires an explicit clean HTTP(S) MinIO endpoint: undefined",
+          "status": "passed",
+          "durationMs": 1
+        },
+        {
+          "name": "independent dispute worker S3 configuration requires an explicit clean HTTP(S) MinIO endpoint: ftp://storage.fixture.invalid",
+          "status": "passed",
+          "durationMs": 0
+        },
+        {
+          "name": "independent dispute worker S3 configuration requires an explicit clean HTTP(S) MinIO endpoint: https://username@storage.fixture.invalid",
+          "status": "passed",
+          "durationMs": 4
+        },
+        {
+          "name": "independent dispute worker S3 configuration requires an explicit clean HTTP(S) MinIO endpoint: https://storage.fixture.invalid?unreviewed=true",
+          "status": "passed",
+          "durationMs": 1
+        },
+        {
+          "name": "independent dispute worker S3 configuration requires an explicit clean HTTP(S) MinIO endpoint: https://storage.fixture.invalid#fragment",
+          "status": "passed",
+          "durationMs": 0
+        },
+        {
+          "name": "independent dispute worker S3 configuration allows the explicit disposable HTTP MinIO endpoint in tests",
+          "status": "passed",
+          "durationMs": 1
+        },
+        {
+          "name": "independent dispute worker S3 configuration still requires TLS for enforced MinIO in production",
+          "status": "passed",
+          "durationMs": 0
+        },
+        {
+          "name": "independent dispute worker S3 configuration still requires TLS for enforced MinIO in staging",
+          "status": "passed",
+          "durationMs": 4
+        }
+      ]
+    },
+    {
+      "file": "retention-ci-report.json",
+      "status": "passed",
+      "passed": 29,
+      "failed": 0,
+      "pending": 0,
+      "cases": [
+        {
+          "name": "12B retention \u2014 disposable PostgreSQL + local + real ClamAV dead-letters a lost canonical source without clearing the access deadline",
+          "status": "passed",
+          "durationMs": 79
+        },
+        {
+          "name": "12B retention \u2014 disposable PostgreSQL + local + real ClamAV rechecks a hold acquired after claim and before the external erasure fence",
+          "status": "passed",
+          "durationMs": 43
+        },
+        {
+          "name": "12B retention \u2014 disposable PostgreSQL + local + real ClamAV plans, claims, removes real bytes, scrubs metadata and commits one audit/outbox receipt",
+          "status": "passed",
+          "durationMs": 73
+        },
+        {
+          "name": "12B retention \u2014 disposable PostgreSQL + local + real ClamAV shadow is genuinely read-only, including retainUntil and jobs",
+          "status": "passed",
+          "durationMs": 31
+        },
+        {
+          "name": "12B retention \u2014 disposable PostgreSQL + local + real ClamAV concurrent planners converge, and two workers cannot claim the same lease",
+          "status": "passed",
+          "durationMs": 43
+        },
+        {
+          "name": "12B retention \u2014 disposable PostgreSQL + local + real ClamAV recovers an expired lease; an old worker cannot acknowledge the replacement",
+          "status": "passed",
+          "durationMs": 79
+        },
+        {
+          "name": "12B retention \u2014 disposable PostgreSQL + local + real ClamAV outbox failure after real deletion never records false completion, and retry converges",
+          "status": "passed",
+          "durationMs": 109
+        },
+        {
+          "name": "12B retention \u2014 disposable PostgreSQL + local + real ClamAV storage failure retains bytes and durable denial, retries then dead-letters",
+          "status": "passed",
+          "durationMs": 58
+        },
+        {
+          "name": "12B retention \u2014 disposable PostgreSQL + local + real ClamAV repeated crashes cannot get an unlimited retry budget",
+          "status": "passed",
+          "durationMs": 37
+        },
+        {
+          "name": "12B retention \u2014 disposable PostgreSQL + local + real ClamAV a resumed draft cancels an unstarted erasure rather than deleting a live review",
+          "status": "passed",
+          "durationMs": 43
+        },
+        {
+          "name": "12B retention \u2014 disposable PostgreSQL + local + real ClamAV never rebases an existing job onto changed deployment defaults",
+          "status": "passed",
+          "durationMs": 35
+        },
+        {
+          "name": "12B retention \u2014 disposable PostgreSQL + local + real ClamAV a hold postpones processing without silently discarding the job",
+          "status": "passed",
+          "durationMs": 28
+        },
+        {
+          "name": "12B retention \u2014 disposable PostgreSQL + local + real ClamAV boots the independent built worker, serves protected metrics and shuts down gracefully",
+          "status": "passed",
+          "durationMs": 592
+        },
+        {
+          "name": "12B retention \u2014 disposable PostgreSQL + local + real ClamAV constraints prevent invalid leases, duplicate live jobs and destructive asset cascades",
+          "status": "passed",
+          "durationMs": 61
+        },
+        {
+          "name": "12B retention \u2014 disposable PostgreSQL + s3 + real ClamAV dead-letters a lost canonical source without clearing the access deadline",
+          "status": "passed",
+          "durationMs": 111
+        },
+        {
+          "name": "12B retention \u2014 disposable PostgreSQL + s3 + real ClamAV rechecks a hold acquired after claim and before the external erasure fence",
+          "status": "passed",
+          "durationMs": 92
+        },
+        {
+          "name": "12B retention \u2014 disposable PostgreSQL + s3 + real ClamAV plans, claims, removes real bytes, scrubs metadata and commits one audit/outbox receipt",
+          "status": "passed",
+          "durationMs": 135
+        },
+        {
+          "name": "12B retention \u2014 disposable PostgreSQL + s3 + real ClamAV shadow is genuinely read-only, including retainUntil and jobs",
+          "status": "passed",
+          "durationMs": 46
+        },
+        {
+          "name": "12B retention \u2014 disposable PostgreSQL + s3 + real ClamAV concurrent planners converge, and two workers cannot claim the same lease",
+          "status": "passed",
+          "durationMs": 75
+        },
+        {
+          "name": "12B retention \u2014 disposable PostgreSQL + s3 + real ClamAV recovers an expired lease; an old worker cannot acknowledge the replacement",
+          "status": "passed",
+          "durationMs": 134
+        },
+        {
+          "name": "12B retention \u2014 disposable PostgreSQL + s3 + real ClamAV outbox failure after real deletion never records false completion, and retry converges",
+          "status": "passed",
+          "durationMs": 207
+        },
+        {
+          "name": "12B retention \u2014 disposable PostgreSQL + s3 + real ClamAV storage failure retains bytes and durable denial, retries then dead-letters",
+          "status": "passed",
+          "durationMs": 76
+        },
+        {
+          "name": "12B retention \u2014 disposable PostgreSQL + s3 + real ClamAV repeated crashes cannot get an unlimited retry budget",
+          "status": "passed",
+          "durationMs": 66
+        },
+        {
+          "name": "12B retention \u2014 disposable PostgreSQL + s3 + real ClamAV a resumed draft cancels an unstarted erasure rather than deleting a live review",
+          "status": "passed",
+          "durationMs": 71
+        },
+        {
+          "name": "12B retention \u2014 disposable PostgreSQL + s3 + real ClamAV never rebases an existing job onto changed deployment defaults",
+          "status": "passed",
+          "durationMs": 61
+        },
+        {
+          "name": "12B retention \u2014 disposable PostgreSQL + s3 + real ClamAV a hold postpones processing without silently discarding the job",
+          "status": "passed",
+          "durationMs": 61
+        },
+        {
+          "name": "12B retention \u2014 disposable PostgreSQL + s3 + real ClamAV boots the independent built worker, serves protected metrics and shuts down gracefully",
+          "status": "passed",
+          "durationMs": 1081
+        },
+        {
+          "name": "12B retention \u2014 disposable PostgreSQL + s3 + real ClamAV constraints prevent invalid leases, duplicate live jobs and destructive asset cascades",
+          "status": "passed",
+          "durationMs": 58
+        },
+        {
+          "name": "12B opt-in deployment configuration (parse only, never deploy) parses the actual Compose manifest and preserves its private worker boundaries",
+          "status": "passed",
+          "durationMs": 148
+        }
+      ]
+    },
+    {
+      "file": "r17d-admin-ci.json",
+      "status": "passed",
+      "passed": 19,
+      "failed": 0,
+      "pending": 0,
+      "cases": [
+        {
+          "name": "R17-D admin operations over real HTTP D-1 the keyed PUT refuses unknown keys, wrong types, out-of-range values and invalid policy JSON",
+          "status": "passed",
+          "durationMs": 87
+        },
+        {
+          "name": "R17-D admin operations over real HTTP D-1 DELETE refuses keys outside the registry and leaves them untouched",
+          "status": "passed",
+          "durationMs": 8
+        },
+        {
+          "name": "R17-D admin operations over real HTTP K06 a removed admin membership cannot write settings through a still-valid token",
+          "status": "passed",
+          "durationMs": 46
+        },
+        {
+          "name": "R17-D admin operations over real HTTP K06 a removed admin membership cannot mint an admin or change catalog, area or disputes",
+          "status": "passed",
+          "durationMs": 58
+        },
+        {
+          "name": "R17-D admin operations over real HTTP PRD-01 sensitive admin reads refuse a removed membership on the next request of the same session",
+          "status": "passed",
+          "durationMs": 339
+        },
+        {
+          "name": "R17-D admin operations over real HTTP K06 an administrator cannot decide their own provider profile through the legacy actions",
+          "status": "passed",
+          "durationMs": 87
+        },
+        {
+          "name": "R17-D admin operations over real HTTP D-3 hostile property names select nothing, write nothing and pollute nothing",
+          "status": "passed",
+          "durationMs": 42
+        },
+        {
+          "name": "R17-D admin operations over real HTTP D-5 settings no product code reads are reported as not in effect and cannot be changed",
+          "status": "passed",
+          "durationMs": 22
+        },
+        {
+          "name": "R17-D admin operations over real HTTP D-2 a hostile e-mail value is refused promptly instead of stalling the API",
+          "status": "passed",
+          "durationMs": 7
+        },
+        {
+          "name": "R17-D admin operations over real HTTP A4/A6 a setting write whose COMMIT is rejected stores no value, history or audit; a retry lands once",
+          "status": "passed",
+          "durationMs": 50
+        },
+        {
+          "name": "R17-D admin operations over real HTTP D-4 changing a user status needs the user-write permission, resolved fresh",
+          "status": "passed",
+          "durationMs": 24
+        },
+        {
+          "name": "R17-D admin operations over real HTTP D-4 suspension revokes live sessions at once, repeats safely, and audits ids rather than free text",
+          "status": "passed",
+          "durationMs": 210
+        },
+        {
+          "name": "R17-D admin operations over real HTTP D-4 two admins changing one user at once leave a consistent final state and audit chain",
+          "status": "passed",
+          "durationMs": 43
+        },
+        {
+          "name": "R17-D admin operations over real HTTP D-6 analytics separate currencies, date completions by their real event and never invent fees",
+          "status": "passed",
+          "durationMs": 73
+        },
+        {
+          "name": "R17-D admin operations over real HTTP A16 the audit log pages past 50 in stable order and redacts secrets",
+          "status": "passed",
+          "durationMs": 43
+        },
+        {
+          "name": "R17-D admin operations over real HTTP A15 the admin inbox and its unread count come from the server, scoped to the admin experience",
+          "status": "passed",
+          "durationMs": 15
+        },
+        {
+          "name": "R17-D admin operations over real HTTP A17/A18 non-admins, anonymous callers and revoked sessions are refused on every admin surface",
+          "status": "passed",
+          "durationMs": 242
+        },
+        {
+          "name": "Admin restoration preserves pending phone registration patch restores access after OTP expiry and completes registration only with fresh phone proof",
+          "status": "passed",
+          "durationMs": 573
+        },
+        {
+          "name": "Admin restoration preserves pending phone registration legacy restores access after OTP expiry and completes registration only with fresh phone proof",
+          "status": "passed",
+          "durationMs": 512
+        }
+      ]
+    },
+    {
+      "file": "r17d-admin-browser-ci.json",
+      "status": "passed",
+      "passed": 1,
+      "failed": 0,
+      "pending": 0,
+      "cases": [
+        {
+          "name": "R17-D admin operations browser (real API/DB) keeps admin settings, analytics, audit and user status honest and authorized",
+          "status": "passed",
+          "durationMs": 22328
+        }
+      ]
+    },
+    {
+      "file": "r22-process-report.json",
+      "status": "passed",
+      "passed": 3,
+      "failed": 0,
+      "pending": 0,
+      "cases": [
+        {
+          "name": "R22 outbox worker processes (real Postgres, compiled worker) a worker killed mid-dispatch loses no committed intent and duplicates no effect",
+          "status": "passed",
+          "durationMs": 3377
+        },
+        {
+          "name": "R22 outbox worker processes (real Postgres, compiled worker) two concurrent worker processes drain one backlog with exactly one effect per event",
+          "status": "passed",
+          "durationMs": 1282
+        },
+        {
+          "name": "R22 outbox worker processes (real Postgres, compiled worker) graceful shutdown hands its batch back at once and a restarted worker finishes it",
+          "status": "passed",
+          "durationMs": 1473
+        }
+      ]
+    }
+  ]
+}

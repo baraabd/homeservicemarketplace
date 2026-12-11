@@ -3,18 +3,18 @@
   "program": "PRD-01",
   "observedOn": "2026-12-11",
   "timezone": "Europe/Stockholm",
-  "updatedAt": "2026-12-11T02:15:17Z",
+  "updatedAt": "2026-12-11T04:11:17Z",
   "repository": "baraabd/homeservicemarketplace",
   "releaseDecision": "NO_GO",
   "source": {
     "auditedBeforeRepair": "101fa590a13bf58afbdba077db61bbf740ca68f8",
-    "develop": "84ee6861df8fa75a3cf05da1ed300e4e6635f65c",
+    "develop": "83989c484dae4c53b0fce96735bb29738559b3d9",
     "main": "3a73ff52b7d19a67c6c30279ea31038c186abb27",
-    "repairedPr": 261,
-    "repairedHead": "1860f09c6695930bacc7dae8370cc6998b4e9a39",
-    "repairedTree": "15a2730ece1ec6d60673e141970dd500c93a976f",
+    "repairedPr": 264,
+    "repairedHead": "29eb861b89b5f1f0ab2c3497b640a3d59a0fa794",
+    "repairedTree": "e33abb045a9b0b88f76e387382f5f2d9b5da9164",
     "documentationBranchStartBase": "9f9ed0acb5374312d31fd8d889475e198b605b53",
-    "mergeCommit": "1a06dd7d3a8c3870ed6bcfddad72160bc31e19e8",
+    "mergeCommit": "83989c484dae4c53b0fce96735bb29738559b3d9",
     "documentationMerge": "84ee6861df8fa75a3cf05da1ed300e4e6635f65c"
   },
   "outcomes": {
@@ -22,63 +22,34 @@
     "sprintRegister": "COMPLETE_73_ENTRIES",
     "repairPublication": "PUBLISHED",
     "technicalAcceptance": "PASS",
-    "effectiveProtection": "VERIFIED_SAVED_UI_AND_LIVE_BRANCH_API",
+    "effectiveProtection": "DEVELOP_VERIFIED_MAIN_PREPARED_PENDING_GITHUB_SUDO",
     "hostedAcceptance": "BLOCKED",
     "productionAcceptance": "NO_GO",
     "extendedWorkflowAcceptance": "PASS",
     "integration": "MERGED",
     "stagingRecovery": "ALL_OFFLINE_STORAGE_RECOVERY_BLOCKED",
-    "scope": "Accepted PR261 source and PR262 audit integration; later corrective delivery is tracked separately below"
+    "scope": "PR261 through PR264 accepted source integration; hosted and production acceptance remain separate",
+    "correctiveSecurityDelivery": "MERGED",
+    "currentPullRequestsAtMergeReadback": 0,
+    "currentCandidateChecks": 38,
+    "mergeReadbackAt": "2026-12-11T03:36:21Z",
+    "functionalFollowUp": "MERGED",
+    "developHighCodeQl44": "FIXED_BY_PR263_MERGE",
+    "postMergeVerification": "PASS"
   },
   "localVerification": {
     "node": "24.21.0",
     "pnpm": "10.32.1",
-    "frozenInstall": "PASS",
-    "apiFull": {
-      "passed": 6727,
-      "passedSuites": 353,
-      "skipped": 2164,
-      "skippedSuites": 122,
-      "failed": 0,
-      "source": "security follow-up; application/dependency bytes unchanged in final control registration"
-    },
-    "webFull": {
-      "passed": 3797,
-      "passedFiles": 286,
-      "failed": 0,
-      "skipped": 0,
-      "source": "initial media repair; Web source/dependency resolutions unchanged by follow-ups"
-    },
-    "governanceTests": {
-      "passed": 632,
-      "source": "initial merge repair"
-    },
-    "focusedMongo": {
-      "passed": 34,
-      "includedInApiTotal": true
-    },
-    "r27RegressionTests": {
-      "passed": 27
-    },
-    "dependencyAudits": {
-      "full": "ZERO_FINDINGS",
-      "production": "ZERO_FINDINGS",
-      "exceptionsAdded": false
-    },
-    "r27Controls": {
-      "baseline": "707dcb4150828830a9bb6179a5d475423f15f279",
-      "repair": "04b6ed9ecd3c611bec07746e0c0ed8a4d62bc76a",
-      "bothIndependentFrozenGenerateBuildTypecheck": "PASS",
-      "identicalDependencyPaths": 26,
-      "actualFinalSourceSelector": "PASS"
-    },
-    "typechecksAndBuilds": "PASS",
-    "localAffectedBrowser": {
-      "status": "BLOCKED",
-      "reason": "Pinned Chromium official download HTTP 403",
-      "discoveredCases": 105,
-      "executedCases": 0
-    }
+    "frozenOfflineInstall": "PASS",
+    "webTypecheck": "PASS",
+    "normalHooks": "PASS",
+    "focusedSnackbarPassed": 10,
+    "focusedSnackbarFailed": 0,
+    "focusedSnackbarSkipped": 0,
+    "newRegressionsFailedBeforeFix": 7,
+    "scopedCommitGitleaksFindings": 0,
+    "testedBytesMatchPublishedTree": true,
+    "evidence": "security/pr264-accepted/local-verification.json"
   },
   "reviewBoundaries": {
     "sourceInspectionIsNotExecution": true,
@@ -88,9 +59,14 @@
   },
   "productionBlockers": [
     {
+      "id": "PRODUCTION_BRANCH_PROTECTION",
+      "evidence": "main-protection-pending-2026-12-11.json",
+      "observed": "main is unprotected; matching thirteen-check policy prepared in owner UI, but GitHub sudo re-authentication is required to save. API at04:09:31Z confirms no protection or source change."
+    },
+    {
       "id": "HOSTED_RUNTIME",
-      "evidence": "HOSTED_CONTINUATION_2026-12-10_1542Z.md",
-      "observed": "Both Railway environments have ten offline service records and zero active deployments at17:22:56Z. The three staging dependencies were removed after coordinated signal-driven shutdown at15:15Z; actor/reason unknown. No hosted application acceptance."
+      "evidence": "security/pr263-accepted/hosted/HOSTED_REFRESH_2026-12-11_021250Z.md",
+      "observed": "At 2026-12-11T02:12:50Z both Railway environments had10 offline service records and0 active deployments. At02:34:44Z Vercel custom domains remained bound to older source. No hosted application acceptance."
     },
     {
       "id": "MINIO_ARTIFACT",
@@ -100,12 +76,13 @@
     {
       "id": "RECOVERY",
       "evidence": "STAGING_RECOVERY_2026-12-10.md",
-      "observed": "Native manual backup refused because workspace is not Pro; no backup created. Exact migration names/checksums and restore drill remain unverified; liveRows86 is only a statistics estimate."
+      "observed": "Native PostgreSQL/MinIO backup and schedule lists empty in both environments at02:12:50Z. Earlier manual backup entitlement refusal preserved; external backups unknown. No restore drill or exact migration history readback."
     },
     {
       "id": "EXTERNAL_PROVIDERS",
       "evidence": "HOSTED_READINESS_2026-12-10.md",
-      "observed": "Both APIs lack OPENAI_API_KEY and OPENAI_MODEL names; staging WhatsApp inputs and actual authorized receipt evidence outstanding"
+      "observed": "The Dec10 configuration-name inventory did not contain OPENAI_API_KEY/OPENAI_MODEL for either API, and staging WhatsApp inputs/actual authorized receipt evidence were outstanding. Dec11 status/deployment refresh intentionally did not read configuration names or values; no newer absence claim is made.",
+      "observationDate": "2026-12-10"
     },
     {
       "id": "G3",
@@ -126,7 +103,8 @@
   "authorizationOrInputQuestions": {
     "otpRecipient": "Requested authorized test number; no message sent",
     "aiConfiguration": "Requested existing approved secret-store configuration; no secret value requested",
-    "shutdownAndExternalBackup": "Requested shutdown intent and external backup location"
+    "shutdownAndExternalBackup": "Requested shutdown intent and external backup location",
+    "currentBackupRestoreInput": "Awaiting the existing encrypted backup destination and separate existing isolated restore target; name/reference only, no secrets. Question already asked during this continuation."
   },
   "noDeploymentPerformed": false,
   "noProductionDataChanged": true,
@@ -142,141 +120,214 @@
     "integration": "pr261-merge-receipt.json",
     "latestHosted": "HOSTED_CONTINUATION_2026-12-10_1542Z.md",
     "storageRecovery": "storage-recovery/MINIO_RECOVERY_PLAN.md",
-    "arabicSummary": "SUMMARY_AR.md"
+    "arabicSummary": "SUMMARY_AR.md",
+    "currentTechnicalAcceptance": "security/pr264-accepted/README.md",
+    "currentIntegration": "security/pr264-accepted/merge-receipt.json",
+    "currentHosted": "security/pr263-accepted/hosted/HOSTED_REFRESH_2026-12-11_021250Z.md",
+    "currentFrontendHosting": "security/pr263-accepted/hosted/vercel-readback.md",
+    "currentSecurity": "security/pr263-accepted/security-readback.json",
+    "priorSecurityAcceptance": "security/pr263-accepted/README.md",
+    "currentPostMerge": "security/pr264-accepted/post-merge/POST_MERGE_83989C4.md",
+    "productionBranchProtection": "main-protection-pending-2026-12-11.json"
   },
   "remoteVerification": {
-    "headSha": "1860f09c6695930bacc7dae8370cc6998b4e9a39",
-    "headTree": "15a2730ece1ec6d60673e141970dd500c93a976f",
-    "capturedAt": "2026-12-10T17:26:46.789Z",
-    "validatedAt": "2026-12-10T17:27:23Z",
+    "pr": 264,
+    "headSha": "29eb861b89b5f1f0ab2c3497b640a3d59a0fa794",
+    "headTree": "e33abb045a9b0b88f76e387382f5f2d9b5da9164",
+    "capturedAt": "2026-12-11T03:34:21Z",
+    "validatedAt": "2026-12-11T03:35:11Z",
+    "freshPremergeRecheckAt": "2026-12-11T03:36:00Z",
     "technicalAcceptance": "PASS",
     "unchangedValidator": true,
-    "workflowFamilies": 11,
-    "successfulSelectedJobs": 40,
+    "workflowFamilies": 9,
+    "successfulSelectedJobs": 37,
     "requiredArtifactCount": 7,
-    "artifactManifests": 56,
+    "artifactManifests": 55,
+    "currentCheckContexts": 38,
+    "rawCheckRecords": 38,
+    "allAttempts": 1,
+    "manualReruns": 0,
     "officialCodeQL": {
-      "id": 149187211009,
-      "name": "CodeQL",
-      "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39",
-      "status": "completed",
-      "conclusion": "success",
-      "started_at": "2026-12-10T13:27:53Z",
-      "completed_at": "2026-12-10T13:27:57Z",
-      "details_url": "https://github.com/baraabd/homeservicemarketplace/runs/149187211009",
-      "app": {
-        "id": 57789,
-        "slug": "github-advanced-security"
+      "id": 149710456513,
+      "appId": 57789,
+      "annotations": 0
+    },
+    "ciRun": 48703651850,
+    "executions": {
+      "web": {
+        "job": 149709675019,
+        "passed": 3806,
+        "files": 286,
+        "snackbarPassed": 10,
+        "lintErrors": 0,
+        "lintWarnings": 30
       },
-      "output": {
-        "annotations_count": 0
+      "defaultApi": {
+        "job": 149710023638,
+        "passed": 6790,
+        "failed": 0,
+        "gatedInJob": 2176
       },
-      "pull_requests": [
-        {
-          "number": 261
-        }
-      ]
+      "realPgRedis": {
+        "job": 149711357127,
+        "passed": 8857,
+        "failed": 0,
+        "gatedInJob": 109
+      },
+      "sessionStanding": {
+        "passed": 10
+      },
+      "workerConfiguration": {
+        "retentionPassed": 25,
+        "disputePassed": 14,
+        "totalPassed": 39
+      },
+      "retentionRealServices": {
+        "job": 149711356897,
+        "passed": 29
+      },
+      "r20Storage": {
+        "job": 149711356897,
+        "passed": 46
+      },
+      "r17dAdmin": {
+        "job": 149711356952,
+        "serviceAndRestorationPassed": 19,
+        "browserPassed": 1,
+        "totalPassed": 20
+      },
+      "r17eProvider": {
+        "job": 149711356952,
+        "passed": 48
+      },
+      "providerMyBidsClosure": {
+        "job": 149711356952,
+        "passed": 7
+      },
+      "r18CrossRole": {
+        "sourceSha": "29eb861b89b5f1f0ab2c3497b640a3d59a0fa794",
+        "expected": 7,
+        "passed": 7,
+        "failed": 0,
+        "flaky": 0,
+        "skipped": 0,
+        "accepted": true
+      },
+      "genericBrowser": {
+        "job": 149711356732,
+        "passed": 950,
+        "skipped": 367,
+        "nativeStartupPrecheckPassed": 6
+      },
+      "adminRealRoutes": {
+        "job": 149711356802,
+        "passed": 23
+      },
+      "r33Financial": {
+        "job": 149711356802,
+        "expected": 3,
+        "passed": 3,
+        "failed": 0,
+        "flaky": 0,
+        "skipped": 0
+      },
+      "support": {
+        "job": 149711358086,
+        "servicePassed": 14,
+        "webSocketBrowserPassed": 2,
+        "notificationMobilePassed": 3
+      },
+      "r31Subscriptions": {
+        "job": 149711356849,
+        "journeysPassed": 4,
+        "journeysExpected": 4,
+        "screenshotsPassed": 20,
+        "screenshotsExpected": 20
+      },
+      "linuxStaging": {
+        "job": 149709220241,
+        "controlsPassed": 514,
+        "nginxGuardEntriesPassed": 5,
+        "nginxVersion": "1.28.3",
+        "nginxExecutableSha256": "7d81c34e67c98d8ce47788ead6232446832d6778526e8830440027b474494bca"
+      },
+      "r27": {
+        "job": 149712504027,
+        "passed": 52,
+        "failed": 0,
+        "budgetsStatus": "PROPOSED_AWAITING_OWNER_APPROVAL",
+        "budgetsUnchanged": true
+      }
     },
-    "ciRun": 48556050941,
-    "ciAttempt": 2,
-    "infraOnlyReruns": 1,
-    "reexecutedJobs": 3,
-    "preservedSuccessfulJobs": 19,
-    "apiRealPostgresRedis": {
-      "passed": 8782,
-      "skipped": 109,
-      "suitesPassed": 457,
-      "suitesSkipped": 18,
-      "originalJobId": 149188743697
-    },
-    "webUnit": {
-      "passed": 3797,
-      "skipped": 0,
-      "suitesPassed": 286,
-      "originalJobId": 149186501757
-    },
-    "browserMockContract": {
-      "discovered": 1317,
-      "passed": 950,
-      "skipped": 367,
-      "failed": 0,
-      "workers": 2,
-      "retries": 0,
-      "durationMinutes": 13.3
-    },
-    "affectedPortfolioCasesPassed": 105,
-    "phase5RealApi": {
-      "successfulExecutions": 146,
-      "invocations": 19,
-      "skipped": 0,
-      "failed": 0,
-      "includesBoundedRepeats": true
-    },
-    "overlappingCountsNotAdditive": true,
-    "record": "protected-refresh-20261210T172646Z-manifest.json",
-    "snapshot": "protected-refresh-20261210T172646Z-snapshot.json",
-    "snapshotSha256": "b349bfb7eacf41019813cc69b36b06f0bdce71a140aa0d62b694eadd2eb78054",
-    "rootVerdict": "root-premerge-validation.json"
+    "snapshot": "security/pr264-accepted/premerge-snapshot.json.gz",
+    "snapshotSha256": "2a0852d6ca077d488d133d940dc0cd5830560e73b4c7a7acbe871ce6932676be",
+    "rootVerdict": "security/pr264-accepted/root-verdict.json",
+    "independentVerdict": "security/pr264-accepted/independent-verdict.json"
   },
   "operationalRecovery": {
-    "observedAt": "2026-12-10T17:22:56Z",
+    "observedAt": "2026-12-11T02:12:50Z",
     "staging": {
       "onlineServices": 0,
       "offlineServiceRecords": 10,
       "activeDeployments": 0,
-      "pendingWork": []
+      "stagedPatch": null
     },
     "production": {
       "onlineServices": 0,
       "offlineServiceRecords": 10,
       "activeDeployments": 0,
-      "existingPatchPreserved": "d58872c9-51ad-42d3-973d-da7402b1296a"
+      "existingPatchPreserved": "d58872c9-51ad-42d3-973d-da7402b1296a",
+      "stagedChanges": 3
     },
-    "postgres": {
-      "deployment": "12f196e6-c8eb-434e-a454-8fae1a61cf98",
-      "state": "REMOVED",
-      "removedHistoryUpdate": "2026-12-10T15:16:31.058Z",
-      "shutdown": "Smart shutdown; checkpoint completed"
-    },
-    "redis": {
-      "deployment": "52271166-8356-4c78-9e97-4a9db3ce1e73",
-      "state": "REMOVED",
-      "removedHistoryUpdate": "2026-12-10T15:15:31.875Z",
-      "shutdown": "SIGTERM; AOF synced and final RDB saved"
-    },
-    "minio": {
-      "deployment": "7b92f6bb-5f9a-44b3-8b32-53873fa6b58a",
-      "state": "REMOVED",
-      "removedHistoryUpdate": "2026-12-10T15:15:31.494Z",
-      "stopObjective": "OBSERVED_SATISFIED",
-      "removalPerformedByThisContinuation": false,
-      "immutableRestoration": "NOT_ACCEPTED",
-      "retainedVolumePreviouslyMounted": true
-    },
-    "shutdownActor": "UNKNOWN",
-    "shutdownReason": "UNKNOWN",
-    "volumesPreservedByIdentityMountCapacity": true,
-    "nativeBackups": "NONE_LISTED",
-    "manualBackup": "PREVIOUSLY_REFUSED_WORKSPACE_NOT_PRO",
-    "backupCreated": false,
+    "matchingVolumeMetadataRecords": 8,
+    "nativePostgresMinioBackups": 0,
+    "nativePostgresMinioSchedules": 0,
+    "externalBackups": "UNKNOWN",
     "restoreDrill": "NOT_RUN",
-    "record": "hosted-continuation-2026-12-10-1542z.json"
+    "hostedMutationsPerformed": false,
+    "record": "security/pr263-accepted/hosted/hosted-refresh-2026-12-11-021250z.json",
+    "frontendReadbackAt": "2026-12-11T02:34:44Z",
+    "frontendRecord": "security/pr263-accepted/hosted/vercel-readback.json"
   },
   "noApplicationDeploymentPerformed": true,
   "noProductionDeploymentPerformed": true,
   "noNewMigrationsPerformed": true,
   "evidencePackageValidation": {
-    "jsonFilesParsed": 21,
-    "localMarkdownLinksChecked": 55,
-    "brokenLocalLinks": 0,
-    "snapshotBytesUnchanged": true,
-    "independentReview": "PASS",
-    "changedFileFormatting": "PASS",
-    "secretOrContactMarkers": 0,
-    "independentReviewScopes": [
-      "Source, chronology, snapshot and merge integrity",
-      "Hosted, security and recovery consistency"
-    ]
+    "status": "PASS",
+    "scope": "Six coordinator/policy records and separate complete PR263/PR264 packets; technical source and hosted acceptance remain separate",
+    "validatedAt": "2026-12-11T04:11:17Z",
+    "filesChecked": 96,
+    "ordinaryJsonParsed": 72,
+    "rawCompressedJsonParsed": 8,
+    "relativeFileLinksChecked": 148,
+    "brokenLinks": 0,
+    "manifestEntriesChecked": 88,
+    "packetManifests": [
+      {
+        "name": "pr263",
+        "files": 42,
+        "storedBytes": 977994,
+        "manifestSha256": "c3d1565eb1ac564b80257ee3b2acac368d1ef84da4d487673c5960905e696dbd",
+        "manifestGitBlob": "d8d5b7e88292cb055a4ef23cdfa14ecc1328fb09"
+      },
+      {
+        "name": "pr264",
+        "files": 48,
+        "storedBytes": 519169,
+        "manifestSha256": "1e3951e133beb780f8dfd2f19d6189138c62575ca73d4bb1283c410751acf4c0",
+        "manifestGitBlob": "db41d6db6ad30297b320598e2ecf33a9e35f9847"
+      }
+    ],
+    "plaintextGitleaks": {
+      "version": "8.24.3",
+      "bytes": 10751159,
+      "findings": 0,
+      "rulesChanged": false,
+      "reviewedNonSecretDeploymentUuidLabelClarifications": 2
+    },
+    "normalFormatting": "PASS",
+    "independentReview": "Post-merge counts, source/history separation, dated providers/security and NO_GO boundaries reviewed; one Arabic chronology wording corrected. New main authentication blocker recorded from owner UI and live API.",
+    "applicationSourceChangedByEvidencePublication": false
   },
   "resolvedBlockers": [
     {
@@ -289,6 +340,16 @@
       "id": "PR261_INTEGRATION",
       "resolution": "Normal expected-head merge completed at 2026-12-10T17:28:38Z; merge tree equals accepted head tree.",
       "evidence": "pr261-merge-receipt.json"
+    },
+    {
+      "id": "PR263_INTEGRATION",
+      "resolution": "All latest applicable candidate checks passed; normal protected merge at2026-12-11T02:46:10Z. High CodeQL44 fixed on develop by merge c9a21f5, separately observed in UI. main and hosted production remain unpromoted.",
+      "evidence": "security/pr263-accepted/README.md"
+    },
+    {
+      "id": "PR264_INTEGRATION",
+      "resolution": "Seven booking-notice regressions reproduced then corrected; 38 final checks passed; normal expected-head protected merge at2026-12-11T03:36:15Z. Hosted acceptance remains separate.",
+      "evidence": "security/pr264-accepted/README.md"
     }
   ],
   "remoteVerificationHistory": [
@@ -296,6 +357,249 @@
       "capturedAt": "2026-12-10T14:07:27.922Z",
       "record": "current-remote-final-verdict.json",
       "snapshot": "current-remote-final-snapshot.json"
+    },
+    {
+      "scope": "PR261 accepted snapshot",
+      "value": {
+        "headSha": "1860f09c6695930bacc7dae8370cc6998b4e9a39",
+        "headTree": "15a2730ece1ec6d60673e141970dd500c93a976f",
+        "capturedAt": "2026-12-10T17:26:46.789Z",
+        "validatedAt": "2026-12-10T17:27:23Z",
+        "technicalAcceptance": "PASS",
+        "unchangedValidator": true,
+        "workflowFamilies": 11,
+        "successfulSelectedJobs": 40,
+        "requiredArtifactCount": 7,
+        "artifactManifests": 56,
+        "officialCodeQL": {
+          "id": 149187211009,
+          "name": "CodeQL",
+          "head_sha": "1860f09c6695930bacc7dae8370cc6998b4e9a39",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-10T13:27:53Z",
+          "completed_at": "2026-12-10T13:27:57Z",
+          "details_url": "https://github.com/baraabd/homeservicemarketplace/runs/149187211009",
+          "app": {
+            "id": 57789,
+            "slug": "github-advanced-security"
+          },
+          "output": {
+            "annotations_count": 0
+          },
+          "pull_requests": [
+            {
+              "number": 261
+            }
+          ]
+        },
+        "ciRun": 48556050941,
+        "ciAttempt": 2,
+        "infraOnlyReruns": 1,
+        "reexecutedJobs": 3,
+        "preservedSuccessfulJobs": 19,
+        "apiRealPostgresRedis": {
+          "passed": 8782,
+          "skipped": 109,
+          "suitesPassed": 457,
+          "suitesSkipped": 18,
+          "originalJobId": 149188743697
+        },
+        "webUnit": {
+          "passed": 3797,
+          "skipped": 0,
+          "suitesPassed": 286,
+          "originalJobId": 149186501757
+        },
+        "browserMockContract": {
+          "discovered": 1317,
+          "passed": 950,
+          "skipped": 367,
+          "failed": 0,
+          "workers": 2,
+          "retries": 0,
+          "durationMinutes": 13.3
+        },
+        "affectedPortfolioCasesPassed": 105,
+        "phase5RealApi": {
+          "successfulExecutions": 146,
+          "invocations": 19,
+          "skipped": 0,
+          "failed": 0,
+          "includesBoundedRepeats": true
+        },
+        "overlappingCountsNotAdditive": true,
+        "record": "protected-refresh-20261210T172646Z-manifest.json",
+        "snapshot": "protected-refresh-20261210T172646Z-snapshot.json",
+        "snapshotSha256": "b349bfb7eacf41019813cc69b36b06f0bdce71a140aa0d62b694eadd2eb78054",
+        "rootVerdict": "root-premerge-validation.json"
+      }
+    },
+    {
+      "scope": "PR263 accepted snapshot",
+      "value": {
+        "pr": 263,
+        "headSha": "9394ab024d3446d2ba940fe677247f2d055f80d3",
+        "headTree": "89af2cdcf31b0883053364249eab58031701fc52",
+        "capturedAt": "2026-12-11T02:43:44Z",
+        "validatedAt": "2026-12-11T02:45:31Z",
+        "technicalAcceptance": "PASS",
+        "unchangedValidator": true,
+        "workflowFamilies": 11,
+        "successfulSelectedJobs": 40,
+        "requiredArtifactCount": 7,
+        "artifactManifests": 56,
+        "currentCheckContexts": 41,
+        "rawCheckRecords": 42,
+        "supersededFailurePreserved": "Initial final-head metadata check before PR Final SHA update; latest governance succeeded",
+        "officialCodeQL": {
+          "id": 149688588383,
+          "appId": 57789,
+          "conclusion": "success",
+          "annotations": 0
+        },
+        "ciRun": 48697150335,
+        "manualReruns": 0,
+        "executions": {
+          "repository": "baraabd/homeservicemarketplace",
+          "pr": 263,
+          "head": "9394ab024d3446d2ba940fe677247f2d055f80d3",
+          "tree": "89af2cdcf31b0883053364249eab58031701fc52",
+          "base": "84ee6861df8fa75a3cf05da1ed300e4e6635f65c",
+          "scope": "Disposable CI and source verification. This does not certify hosted production, actual WhatsApp delivery, external AI, real Stripe sandbox acceptance, backup/restore or G3/G4.",
+          "countsAreNotAdditive": true,
+          "apiDefault": {
+            "job": 149688105171,
+            "passed": 6790,
+            "failed": 0,
+            "gated": 2176,
+            "passedSuites": 356
+          },
+          "webUnit": {
+            "job": 149687696505,
+            "passed": 3799,
+            "failed": 0,
+            "files": 286,
+            "adminRedactionSubset": 14
+          },
+          "apiRealPostgresRedis": {
+            "job": 149690044699,
+            "passed": 8857,
+            "failed": 0,
+            "gatedInThisJob": 109,
+            "passedSuites": 461,
+            "sessionStandingSubset": 10,
+            "workerConfigurationSubset": 39,
+            "preferenceHttpSubset": 2,
+            "gatedSuiteCoverageMap": "g1-gated-coverage-map.json"
+          },
+          "storageAndWorkers": {
+            "job": 149690044646,
+            "retentionPassed": 29,
+            "storageR20Passed": 46,
+            "independentLocalAndS3RetentionProcesses": "both passed",
+            "outboxProcessJob": 149690044699,
+            "outboxProcessPassed": 3
+          },
+          "adminOperations": {
+            "job": 149690044602,
+            "passed": 20,
+            "serviceCases": 17,
+            "restorationVariants": 2,
+            "browserCase": 1,
+            "failed": 0,
+            "skipped": 0,
+            "sameSessionFreshMembershipReads": 12
+          },
+          "disputesAndProvider": {
+            "job": 149690044602,
+            "workspacePassed": 32,
+            "legacyDisputesR17CPassed": 23,
+            "providerR17EPassed": 48,
+            "providerBidPaginationClosurePassed": 7,
+            "failed": 0,
+            "skipped": 0
+          },
+          "support": {
+            "job": 149690044495,
+            "httpDatabasePassed": 14,
+            "realWebsocketBrowserPassed": 2,
+            "notificationMobilePassed": 3,
+            "failed": 0,
+            "skipped": 0
+          },
+          "paymentsAndSubscriptions": {
+            "manualJob": 149690044589,
+            "manualServicePassed": 16,
+            "financialRuntimePassed": 6,
+            "repeatPurchasePassed": 2,
+            "browserWrapperPassed": 1,
+            "subscriptionsJob": 149690044469,
+            "subscriptionBrowserJourneysPassed": 4,
+            "subscriptionScreenshots": 20,
+            "liveFinancialProviderAcceptance": false
+          },
+          "adminBrowser": {
+            "job": 149690044580,
+            "reviewPassed": 23,
+            "financialOperationsR33Passed": 3,
+            "financialFailed": 0,
+            "financialFlaky": 0,
+            "financialSkipped": 0
+          },
+          "authCookieBrowser": {
+            "job": 149690044599,
+            "passed": 8
+          },
+          "generalBrowser": {
+            "job": 149690044534,
+            "passed": 950,
+            "skipped": 367,
+            "failed": 0,
+            "observedRunnerRetryMarkers": 0,
+            "nativeViteBrowserPrecheckPassed": 6,
+            "skipClassification": "browser-skip-classification.json",
+            "note": "279 real-service matrix entries represent 93 logical scenarios, all crossmatched to dedicated real-service execution. 88 viewport exclusions represent 44 logical scenarios executed at their intended viewport. Excluded viewport variants themselves were not executed."
+          },
+          "crossRoleR18": {
+            "job": 149691780942,
+            "label": "R18-cross-role",
+            "sourceSha": "9394ab024d3446d2ba940fe677247f2d055f80d3",
+            "expected": 7,
+            "passed": 7,
+            "failed": 0,
+            "flaky": 0,
+            "skipped": 0,
+            "accepted": true
+          },
+          "nginx": {
+            "job": 149687180629,
+            "controlTestsPassed": 514,
+            "actualNginxTestEntriesPassed": 5,
+            "failed": 0,
+            "skipped": 0,
+            "version": "1.28.3",
+            "executableSha256": "7d81c34e67c98d8ce47788ead6232446832d6778526e8830440027b474494bca"
+          },
+          "performanceR27": {
+            "job": 149690779342,
+            "comparatorPassed": 52,
+            "failed": 0,
+            "budgetsUnchanged": true,
+            "budgetStatus": "PROPOSED_AWAITING_OWNER_APPROVAL"
+          },
+          "ciManualRerunsPerformed": 0,
+          "preservedHistoricalFailures": {
+            "initialHead559": "../failed-jobs-manifest.json",
+            "firstMetadataJobOn9394": 149687180611,
+            "firstMetadataCause": "Final SHA mismatch before the authorized body update; superseded by latest successful governance run48697256362"
+          }
+        },
+        "snapshot": "security/pr263-accepted/premerge-snapshot.json.gz",
+        "snapshotSha256": "9b9d1308c9be8390f5916c719f3cfa1dd534cf4302eabaf4f5ecbc8b1d4cbb4d",
+        "rootVerdict": "security/pr263-accepted/root-verdict.json",
+        "extendedVerdict": "security/pr263-accepted/extended-verdict.json"
+      }
     }
   ],
   "operationalRecoveryHistory": [
@@ -329,6 +633,50 @@
       "backupCreated": false,
       "restoreDrill": "NOT_RUN",
       "record": "staging-recovery-2026-12-10.json"
+    },
+    {
+      "observedAt": "2026-12-10T17:22:56Z",
+      "staging": {
+        "onlineServices": 0,
+        "offlineServiceRecords": 10,
+        "activeDeployments": 0,
+        "pendingWork": []
+      },
+      "production": {
+        "onlineServices": 0,
+        "offlineServiceRecords": 10,
+        "activeDeployments": 0,
+        "existingPatchPreserved": "d58872c9-51ad-42d3-973d-da7402b1296a"
+      },
+      "postgres": {
+        "deployment": "12f196e6-c8eb-434e-a454-8fae1a61cf98",
+        "state": "REMOVED",
+        "removedHistoryUpdate": "2026-12-10T15:16:31.058Z",
+        "shutdown": "Smart shutdown; checkpoint completed"
+      },
+      "redis": {
+        "deployment": "52271166-8356-4c78-9e97-4a9db3ce1e73",
+        "state": "REMOVED",
+        "removedHistoryUpdate": "2026-12-10T15:15:31.875Z",
+        "shutdown": "SIGTERM; AOF synced and final RDB saved"
+      },
+      "minio": {
+        "deployment": "7b92f6bb-5f9a-44b3-8b32-53873fa6b58a",
+        "state": "REMOVED",
+        "removedHistoryUpdate": "2026-12-10T15:15:31.494Z",
+        "stopObjective": "OBSERVED_SATISFIED",
+        "removalPerformedByThisContinuation": false,
+        "immutableRestoration": "NOT_ACCEPTED",
+        "retainedVolumePreviouslyMounted": true
+      },
+      "shutdownActor": "UNKNOWN",
+      "shutdownReason": "UNKNOWN",
+      "volumesPreservedByIdentityMountCapacity": true,
+      "nativeBackups": "NONE_LISTED",
+      "manualBackup": "PREVIOUSLY_REFUSED_WORKSPACE_NOT_PRO",
+      "backupCreated": false,
+      "restoreDrill": "NOT_RUN",
+      "record": "hosted-continuation-2026-12-10-1542z.json"
     }
   ],
   "documentationSecurityRepair": {
@@ -338,7 +686,7 @@
     "failedJob": 149374175170,
     "review": "../../security/gitleaks-historical-baseline.md#18-prd-01-railway-resource-identifier-2026-12-10",
     "scope": "One historical fingerprint and clearer current label; scan coverage and rules unchanged",
-    "currentHeadCi": "REQUIRED_AFTER_CORRECTIVE_PUBLICATION"
+    "currentHeadCi": "PR262_ACCEPTED_AND_MERGED_HISTORICAL"
   },
   "documentationIntegration": {
     "pr": 262,
@@ -348,15 +696,19 @@
   "correctiveSecurityDelivery": {
     "branch": "fix/prd-01-production-hardening-20261210",
     "integrationBase": "84ee6861df8fa75a3cf05da1ed300e4e6635f65c",
-    "status": "REPAIRED_LOCAL_FINAL_CI_REQUIRED",
+    "status": "MERGED_TECHNICALLY_ACCEPTED",
     "evidence": "security/README.md",
-    "acceptance": "security/ACCEPTANCE.md",
+    "acceptance": "security/pr263-accepted/README.md",
     "hostedAcceptance": "BLOCKED_OFFLINE_NO_NATIVE_BACKUP_OR_RESTORE_EVIDENCE",
     "productionAcceptance": "NO_GO",
     "pr": 263,
     "reviewedHead": "559bb3c6f27cd3fa90c4a1c113339a72e8d3c287",
     "continuation": "security/PR263_REPAIR_AND_LIFECYCLES.md",
-    "verification": "security/pr263-repair-verification.json"
+    "verification": "security/pr263-accepted/execution-summary.json",
+    "acceptedHead": "9394ab024d3446d2ba940fe677247f2d055f80d3",
+    "mergeCommit": "c9a21f5f118ac89fe394eb856bf8dba328b7461c",
+    "mergedAt": "2026-12-11T02:46:10Z",
+    "integration": "security/pr263-accepted/merge-receipt.json"
   },
   "hostedRefresh20261211": {
     "observedAt": "2026-12-11T02:12:50Z",
@@ -383,6 +735,291 @@
     "externalBackups": "UNKNOWN",
     "restore": "NOT_VERIFIED",
     "mutationsPerformed": false,
-    "evidence": "security/PR263_REPAIR_AND_LIFECYCLES.md"
+    "evidence": "security/pr263-accepted/hosted/hosted-refresh-2026-12-11-021250z.json"
+  },
+  "sourceHistory": [
+    {
+      "scope": "PR261 and PR262 accepted source",
+      "value": {
+        "auditedBeforeRepair": "101fa590a13bf58afbdba077db61bbf740ca68f8",
+        "develop": "84ee6861df8fa75a3cf05da1ed300e4e6635f65c",
+        "main": "3a73ff52b7d19a67c6c30279ea31038c186abb27",
+        "repairedPr": 261,
+        "repairedHead": "1860f09c6695930bacc7dae8370cc6998b4e9a39",
+        "repairedTree": "15a2730ece1ec6d60673e141970dd500c93a976f",
+        "documentationBranchStartBase": "9f9ed0acb5374312d31fd8d889475e198b605b53",
+        "mergeCommit": "1a06dd7d3a8c3870ed6bcfddad72160bc31e19e8",
+        "documentationMerge": "84ee6861df8fa75a3cf05da1ed300e4e6635f65c"
+      }
+    },
+    {
+      "scope": "PR263 accepted security source",
+      "value": {
+        "auditedBeforeRepair": "101fa590a13bf58afbdba077db61bbf740ca68f8",
+        "develop": "c9a21f5f118ac89fe394eb856bf8dba328b7461c",
+        "main": "3a73ff52b7d19a67c6c30279ea31038c186abb27",
+        "repairedPr": 263,
+        "repairedHead": "9394ab024d3446d2ba940fe677247f2d055f80d3",
+        "repairedTree": "89af2cdcf31b0883053364249eab58031701fc52",
+        "documentationBranchStartBase": "9f9ed0acb5374312d31fd8d889475e198b605b53",
+        "mergeCommit": "c9a21f5f118ac89fe394eb856bf8dba328b7461c",
+        "documentationMerge": "84ee6861df8fa75a3cf05da1ed300e4e6635f65c"
+      }
+    }
+  ],
+  "evidencePublication": {
+    "branch": "audit/prd-01-acceptance-20261211",
+    "base": "83989c484dae4c53b0fce96735bb29738559b3d9",
+    "kind": "Post-merge audit record; no application source change or release promotion"
+  },
+  "localVerificationHistory": [
+    {
+      "scope": "PR261 historical local execution",
+      "value": {
+        "node": "24.21.0",
+        "pnpm": "10.32.1",
+        "frozenInstall": "PASS",
+        "apiFull": {
+          "passed": 6727,
+          "passedSuites": 353,
+          "skipped": 2164,
+          "skippedSuites": 122,
+          "failed": 0,
+          "source": "security follow-up; application/dependency bytes unchanged in final control registration"
+        },
+        "webFull": {
+          "passed": 3797,
+          "passedFiles": 286,
+          "failed": 0,
+          "skipped": 0,
+          "source": "initial media repair; Web source/dependency resolutions unchanged by follow-ups"
+        },
+        "governanceTests": {
+          "passed": 632,
+          "source": "initial merge repair"
+        },
+        "focusedMongo": {
+          "passed": 34,
+          "includedInApiTotal": true
+        },
+        "r27RegressionTests": {
+          "passed": 27
+        },
+        "dependencyAudits": {
+          "full": "ZERO_FINDINGS",
+          "production": "ZERO_FINDINGS",
+          "exceptionsAdded": false
+        },
+        "r27Controls": {
+          "baseline": "707dcb4150828830a9bb6179a5d475423f15f279",
+          "repair": "04b6ed9ecd3c611bec07746e0c0ed8a4d62bc76a",
+          "bothIndependentFrozenGenerateBuildTypecheck": "PASS",
+          "identicalDependencyPaths": 26,
+          "actualFinalSourceSelector": "PASS"
+        },
+        "typechecksAndBuilds": "PASS",
+        "localAffectedBrowser": {
+          "status": "BLOCKED",
+          "reason": "Pinned Chromium official download HTTP 403",
+          "discoveredCases": 105,
+          "executedCases": 0
+        }
+      }
+    },
+    {
+      "scope": "PR263 local regression and source verification",
+      "value": {
+        "node": "24.21.0",
+        "pnpm": "10.32.1",
+        "frozenInstall": "PASS",
+        "prismaGenerateDatabaseContracts": "PASS",
+        "apiTypecheckBuild": "PASS",
+        "webTypecheck": "PASS",
+        "normalHooks": "PASS",
+        "focusedWorkers": {
+          "passed": 39,
+          "sdkConstructionSubset": 10,
+          "initialModeRegressionsFailed": 18,
+          "initialOmittedNativeAwsEndpointRegressionsFailed": 4
+        },
+        "focusedAdminPanels": {
+          "passed": 14,
+          "newRegressionsBothRedBeforeFix": true
+        },
+        "exactTrackedTreeGitleaks": {
+          "version": "8.24.3",
+          "trackedFiles": 3595,
+          "bytesScanned": 34051520,
+          "findings": 0
+        },
+        "fullLocalRunLimit": "Historical full local invalid setup and single timeout preserved in security/ACCEPTANCE.md; successful final remote execution is recorded separately",
+        "evidence": "security/pr263-repair-verification.json"
+      }
+    }
+  ],
+  "currentDeliveryNoDeploymentPerformed": true,
+  "noDeploymentPerformedScope": "Cumulative program field is false because the earlier staging dependency recovery attempted deployment. The PR263 and PR264 repair/merge deliveries performed no hosted deployment or mutation.",
+  "securityAfterIntegration": {
+    "repository": "baraabd/homeservicemarketplace",
+    "mergeCommit": "c9a21f5f118ac89fe394eb856bf8dba328b7461c",
+    "observationDate": "2026-12-11",
+    "method": "Authenticated read-only GitHub code-scanning UI; connector lacks alert detail endpoints",
+    "alert44": {
+      "rule": "js/reflected-xss",
+      "severity": "HIGH",
+      "url": "https://github.com/baraabd/homeservicemarketplace/security/code-scanning/44",
+      "develop": "FIXED",
+      "fixedBy": "c9a21f5f118ac89fe394eb856bf8dba328b7461c",
+      "main": "OPEN",
+      "beforePostmergeAnalysis": "OPEN on develop at previous analyzed source 84ee6861df8fa75a3cf05da1ed300e4e6635f65c",
+      "afterPostmergeAnalysis": "Fixed On branch develop; activity records Fixed in branch develop via c9a21f5"
+    },
+    "develop": {
+      "filter": "is:open branch:develop",
+      "open": 2,
+      "closed": 11,
+      "openIds": [16, 13],
+      "openHigh": 0,
+      "openCritical": 0,
+      "mediumFindings": [
+        {
+          "id": 16,
+          "rule": "Network data written to file",
+          "path": ".github/scripts/pr-acceptance.mjs",
+          "state": "OPEN"
+        },
+        {
+          "id": 13,
+          "rule": "Network data written to file",
+          "path": "apps/web/e2e/assets/vendor-prototype-assets.mjs",
+          "state": "OPEN"
+        }
+      ],
+      "interpretation": "Both medium alerts remain visible and reviewed as intentional bounded evidence/asset file writes. No global zero-vulnerability claim."
+    },
+    "main": {
+      "url": "https://github.com/baraabd/homeservicemarketplace/security/code-scanning?query=is%3Aopen+branch%3Amain",
+      "filter": "is:open branch:main",
+      "open": 4,
+      "closed": 0,
+      "openIds": [44, 16, 13, 23],
+      "openHigh": 1,
+      "openMedium": 3,
+      "additionalMediumPath": "apps/api/src/infrastructure/storage/local-disk-storage.adapter.ts",
+      "interpretation": "main has not received the accepted develop release. PR acceptance and develop fixes are not main or hosted production acceptance."
+    },
+    "actions": {
+      "dismissals": 0,
+      "configurationChanges": 0,
+      "suppressions": 0,
+      "productionPromotion": false
+    },
+    "notes": [
+      "Opened main configuration detail only to read existing analysis metadata, then cancelled without changes.",
+      "A no-new-annotations candidate check is distinct from the existing-alert inventory.",
+      "No claims about exploitation or data compromise follow from these UI observations."
+    ],
+    "readbackCompletedAt": "2026-12-11T02:53:07Z"
+  },
+  "sourceRegisterNotes": [
+    "Historical records are preserved under history keys; current source acceptance is PR264 while hosted acceptance remains blocked.",
+    "PR264 independently verified the final three-file Web change and inherited source on its own head; PR263 security and hosted observation times remain explicit."
+  ],
+  "functionalFollowUp": {
+    "pr": 264,
+    "branch": "fix/booking-notice-dismissal-20261211",
+    "base": "c9a21f5f118ac89fe394eb856bf8dba328b7461c",
+    "head": "29eb861b89b5f1f0ab2c3497b640a3d59a0fa794",
+    "tree": "e33abb045a9b0b88f76e387382f5f2d9b5da9164",
+    "localCommit": "f8365abb72e1802af58976f28afe85e2b438c4ba",
+    "status": "MERGED_TECHNICALLY_ACCEPTED",
+    "reason": "Old notice timer could dismiss a same-text replacement booking notice and its action",
+    "redRegressions": 7,
+    "focusedPassed": 10,
+    "focusedFailed": 0,
+    "typecheck": "PASS",
+    "rulesWeakened": false,
+    "publication": "security/pr264-accepted/publication.json",
+    "localEvidence": "security/pr264-accepted/local-verification.json",
+    "mergeCommit": "83989c484dae4c53b0fce96735bb29738559b3d9",
+    "mergedAt": "2026-12-11T03:36:15Z",
+    "acceptance": "security/pr264-accepted/README.md",
+    "integration": "security/pr264-accepted/merge-receipt.json",
+    "remoteWebPassed": 3806,
+    "remoteWebFiles": 286,
+    "remoteChecksPassed": 38,
+    "postMergeVerification": "PASS"
+  },
+  "postMergeVerification": {
+    "sourceSha": "83989c484dae4c53b0fce96735bb29738559b3d9",
+    "treeSha": "e33abb045a9b0b88f76e387382f5f2d9b5da9164",
+    "capturedAt": "2026-12-11T04:00:49Z",
+    "rootValidatedAt": "2026-12-11T04:01:30Z",
+    "status": "PASS",
+    "accepted": true,
+    "verificationWorkflows": 8,
+    "successfulJobs": 33,
+    "artifactManifests": 51,
+    "pushChecks": 36,
+    "skippedCdWorkflows": 1,
+    "skippedCdJobs": 3,
+    "cdExecutedSteps": 0,
+    "allAttempts": 1,
+    "manualReruns": 0,
+    "codeqlAnalyze": "SUCCESS",
+    "officialCodeqlAppPushCheck": "NOT_EMITTED",
+    "r27": "NO_PUSH_TRIGGER; accepted PR evidence remains separate",
+    "rootVerdict": "security/pr264-accepted/post-merge/root-verdict.json",
+    "evidence": "security/pr264-accepted/post-merge/POST_MERGE_83989C4.md",
+    "snapshot": "security/pr264-accepted/post-merge/post-merge-snapshot.json.gz",
+    "snapshotSha256": "ca560fbdce771b6ff8b96127aee5dabccf5124fd7c3bfcbec367c5b809d7812d",
+    "productionAcceptance": false
+  },
+  "evidencePackageValidationHistory": [
+    {
+      "scope": "Earlier PR262 audit package",
+      "value": {
+        "jsonFilesParsed": 21,
+        "localMarkdownLinksChecked": 55,
+        "brokenLocalLinks": 0,
+        "snapshotBytesUnchanged": true,
+        "independentReview": "PASS",
+        "changedFileFormatting": "PASS",
+        "secretOrContactMarkers": 0,
+        "independentReviewScopes": [
+          "Source, chronology, snapshot and merge integrity",
+          "Hosted, security and recovery consistency"
+        ]
+      }
+    }
+  ],
+  "postMergeVerificationHistory": [
+    {
+      "scope": "PR263 accepted push verification",
+      "value": {
+        "sourceSha": "c9a21f5f118ac89fe394eb856bf8dba328b7461c",
+        "capturedAt": "2026-12-11T03:09:49Z",
+        "accepted": true,
+        "verificationWorkflows": 8,
+        "successfulJobs": 33,
+        "artifactManifests": 51,
+        "skippedCdWorkflows": 1,
+        "skippedCdJobs": 3,
+        "codeqlAnalyze": "SUCCESS",
+        "officialCodeqlAppPushCheck": "NOT_EMITTED",
+        "rootVerdict": "security/pr263-accepted/post-merge/root-verdict.json",
+        "evidence": "security/pr263-accepted/post-merge/POST_MERGE_C9A21F5.md",
+        "productionAcceptance": false
+      }
+    }
+  ],
+  "productionBranchProtection": {
+    "branch": "main",
+    "sourceSha": "3a73ff52b7d19a67c6c30279ea31038c186abb27",
+    "observedAt": "2026-12-11T04:09:31Z",
+    "protected": false,
+    "status": "PREPARED_NOT_SAVED_GITHUB_SUDO_REQUIRED",
+    "requiredChecksPrepared": 13,
+    "evidence": "main-protection-pending-2026-12-11.json"
   }
 }

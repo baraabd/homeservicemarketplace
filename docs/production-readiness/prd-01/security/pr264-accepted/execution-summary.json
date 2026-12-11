@@ -1,0 +1,177 @@
+{
+  "headSha": "29eb861b89b5f1f0ab2c3497b640a3d59a0fa794",
+  "baseSha": "c9a21f5f118ac89fe394eb856bf8dba328b7461c",
+  "treeSha": "e33abb045a9b0b88f76e387382f5f2d9b5da9164",
+  "capturedAt": "2026-12-11T03:34:21Z",
+  "acceptance": {
+    "accepted": true,
+    "problems": [],
+    "applicableLatestWorkflows": 9,
+    "successfulActionsJobs": 37,
+    "artifactManifests": 55,
+    "currentCheckRecords": 38,
+    "allCheckRecords": 38,
+    "supersededCheckRecords": [],
+    "allSelectedRunAttempts": [
+      {
+        "id": 48703651796,
+        "attempt": 1
+      },
+      {
+        "id": 48703651850,
+        "attempt": 1
+      },
+      {
+        "id": 48703651691,
+        "attempt": 1
+      },
+      {
+        "id": 48703651696,
+        "attempt": 1
+      },
+      {
+        "id": 48703651854,
+        "attempt": 1
+      },
+      {
+        "id": 48703651767,
+        "attempt": 1
+      },
+      {
+        "id": 48703651771,
+        "attempt": 1
+      },
+      {
+        "id": 48703651776,
+        "attempt": 1
+      },
+      {
+        "id": 48703651728,
+        "attempt": 1
+      }
+    ],
+    "officialCodeqlCheckId": 149710456513,
+    "officialCodeqlAnnotations": 0,
+    "bodyUnchangedSinceInitial": true
+  },
+  "countsAreNotAdditive": true,
+  "executions": {
+    "web": {
+      "job": 149709675019,
+      "passed": 3806,
+      "files": 286,
+      "snackbarPassed": 10,
+      "lintErrors": 0,
+      "lintWarnings": 30
+    },
+    "defaultApi": {
+      "job": 149710023638,
+      "passed": 6790,
+      "failed": 0,
+      "gatedInJob": 2176
+    },
+    "realPgRedis": {
+      "job": 149711357127,
+      "passed": 8857,
+      "failed": 0,
+      "gatedInJob": 109
+    },
+    "sessionStanding": {
+      "passed": 10
+    },
+    "workerConfiguration": {
+      "retentionPassed": 25,
+      "disputePassed": 14,
+      "totalPassed": 39
+    },
+    "retentionRealServices": {
+      "job": 149711356897,
+      "passed": 29
+    },
+    "r20Storage": {
+      "job": 149711356897,
+      "passed": 46
+    },
+    "r17dAdmin": {
+      "job": 149711356952,
+      "serviceAndRestorationPassed": 19,
+      "browserPassed": 1,
+      "totalPassed": 20
+    },
+    "r17eProvider": {
+      "job": 149711356952,
+      "passed": 48
+    },
+    "providerMyBidsClosure": {
+      "job": 149711356952,
+      "passed": 7
+    },
+    "r18CrossRole": {
+      "sourceSha": "29eb861b89b5f1f0ab2c3497b640a3d59a0fa794",
+      "expected": 7,
+      "passed": 7,
+      "failed": 0,
+      "flaky": 0,
+      "skipped": 0,
+      "accepted": true
+    },
+    "genericBrowser": {
+      "job": 149711356732,
+      "passed": 950,
+      "skipped": 367,
+      "nativeStartupPrecheckPassed": 6
+    },
+    "adminRealRoutes": {
+      "job": 149711356802,
+      "passed": 23
+    },
+    "r33Financial": {
+      "job": 149711356802,
+      "expected": 3,
+      "passed": 3,
+      "failed": 0,
+      "flaky": 0,
+      "skipped": 0
+    },
+    "support": {
+      "job": 149711358086,
+      "servicePassed": 14,
+      "webSocketBrowserPassed": 2,
+      "notificationMobilePassed": 3
+    },
+    "r31Subscriptions": {
+      "job": 149711356849,
+      "journeysPassed": 4,
+      "journeysExpected": 4,
+      "screenshotsPassed": 20,
+      "screenshotsExpected": 20
+    },
+    "linuxStaging": {
+      "job": 149709220241,
+      "controlsPassed": 514,
+      "nginxGuardEntriesPassed": 5,
+      "nginxVersion": "1.28.3",
+      "nginxExecutableSha256": "7d81c34e67c98d8ce47788ead6232446832d6778526e8830440027b474494bca"
+    },
+    "r27": {
+      "job": 149712504027,
+      "passed": 52,
+      "failed": 0,
+      "budgetsStatus": "PROPOSED_AWAITING_OWNER_APPROVAL",
+      "budgetsUnchanged": true
+    }
+  },
+  "retryObservation": {
+    "jobLogsChecked": 37,
+    "playwrightRetryMarkers": 0,
+    "limit": "Observed retry markers; intentional stability repetitions remain separate."
+  },
+  "limitations": [
+    "Technical PR acceptance is separate from hosted production approval and post-merge observation.",
+    "30 existing Web ESLint warnings remain; passing checks do not certify defect-free code.",
+    "Official CodeQL zero annotations is the PR result; existing branch alert inventories are separate.",
+    "All 367 generic browser skips are classified; 88 excluded viewport variants did not execute.",
+    "R27 budgets remain proposed awaiting owner approval.",
+    "No hosted deployment, real-provider payment, real WhatsApp delivery, data recovery or production approval is established."
+  ]
+}

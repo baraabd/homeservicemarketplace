@@ -1,0 +1,140 @@
+{
+  "numTotalTestSuites": 3,
+  "numPassedTestSuites": 3,
+  "numFailedTestSuites": 0,
+  "numPendingTestSuites": 0,
+  "numTotalTests": 10,
+  "numPassedTests": 10,
+  "numFailedTests": 0,
+  "numPendingTests": 0,
+  "numTodoTests": 0,
+  "snapshot": {
+    "added": 0,
+    "failure": false,
+    "filesAdded": 0,
+    "filesRemoved": 0,
+    "filesRemovedList": [],
+    "filesUnmatched": 0,
+    "filesUpdated": 0,
+    "matched": 0,
+    "total": 0,
+    "unchecked": 0,
+    "uncheckedKeysByFile": [],
+    "unmatched": 0,
+    "updated": 0,
+    "didUpdate": false
+  },
+  "startTime": 1796958332286,
+  "success": true,
+  "testResults": [
+    {
+      "assertionResults": [
+        {
+          "ancestorTitles": ["Snackbar dismissal"],
+          "fullName": "Snackbar dismissal names the focusable close button in en and keeps the dismissal callback",
+          "status": "passed",
+          "title": "names the focusable close button in en and keeps the dismissal callback",
+          "duration": 32.52185199999997,
+          "failureMessages": [],
+          "meta": {},
+          "tags": []
+        },
+        {
+          "ancestorTitles": ["Snackbar dismissal"],
+          "fullName": "Snackbar dismissal names the focusable close button in ar and keeps the dismissal callback",
+          "status": "passed",
+          "title": "names the focusable close button in ar and keeps the dismissal callback",
+          "duration": 5.348430000000008,
+          "failureMessages": [],
+          "meta": {},
+          "tags": []
+        },
+        {
+          "ancestorTitles": ["Snackbar dismissal"],
+          "fullName": "Snackbar dismissal updates the accessible name without dismissing the active notification on language change",
+          "status": "passed",
+          "title": "updates the accessible name without dismissing the active notification on language change",
+          "duration": 15.20645300000001,
+          "failureMessages": [],
+          "meta": {},
+          "tags": []
+        },
+        {
+          "ancestorTitles": ["Snackbar notice lifetime"],
+          "fullName": "Snackbar notice lifetime keeps the replacement booking and its action when an older manual dismissal finishes",
+          "status": "passed",
+          "title": "keeps the replacement booking and its action when an older manual dismissal finishes",
+          "duration": 10.260155000000054,
+          "failureMessages": [],
+          "meta": {},
+          "tags": []
+        },
+        {
+          "ancestorTitles": ["Snackbar notice lifetime"],
+          "fullName": "Snackbar notice lifetime keeps the replacement booking and its action when an older automatic dismissal finishes",
+          "status": "passed",
+          "title": "keeps the replacement booking and its action when an older automatic dismissal finishes",
+          "duration": 7.714081999999962,
+          "failureMessages": [],
+          "meta": {},
+          "tags": []
+        },
+        {
+          "ancestorTitles": ["Snackbar notice lifetime"],
+          "fullName": "Snackbar notice lifetime gives a same-text replacement a full duration even before the old notice starts closing",
+          "status": "passed",
+          "title": "gives a same-text replacement a full duration even before the old notice starts closing",
+          "duration": 10.205933999999957,
+          "failureMessages": [],
+          "meta": {},
+          "tags": []
+        },
+        {
+          "ancestorTitles": ["Snackbar notice lifetime"],
+          "fullName": "Snackbar notice lifetime uses the latest callback without extending the deadline on an unrelated rerender",
+          "status": "passed",
+          "title": "uses the latest callback without extending the deadline on an unrelated rerender",
+          "duration": 7.77279099999987,
+          "failureMessages": [],
+          "meta": {},
+          "tags": []
+        },
+        {
+          "ancestorTitles": ["Snackbar notice lifetime"],
+          "fullName": "Snackbar notice lifetime cancels a pending manual dismissal when the notice owner unmounts",
+          "status": "passed",
+          "title": "cancels a pending manual dismissal when the notice owner unmounts",
+          "duration": 5.427116999999953,
+          "failureMessages": [],
+          "meta": {},
+          "tags": []
+        },
+        {
+          "ancestorTitles": ["Snackbar notice lifetime"],
+          "fullName": "Snackbar notice lifetime cancels a pending automatic dismissal when the notice owner unmounts",
+          "status": "passed",
+          "title": "cancels a pending automatic dismissal when the notice owner unmounts",
+          "duration": 4.754018999999971,
+          "failureMessages": [],
+          "meta": {},
+          "tags": []
+        },
+        {
+          "ancestorTitles": ["Snackbar notice lifetime"],
+          "fullName": "Snackbar notice lifetime does not let a previous close hide a notice after hide and reshow",
+          "status": "passed",
+          "title": "does not let a previous close hide a notice after hide and reshow",
+          "duration": 7.763717000000042,
+          "failureMessages": [],
+          "meta": {},
+          "tags": []
+        }
+      ],
+      "startTime": 1796958333262,
+      "endTime": 1796958333369.7637,
+      "status": "passed",
+      "message": "",
+      "name": "/workspace/scratch/37b9286004d9/homeservicemarketplace-snackbar/apps/web/src/app/components/ds/Snackbar.test.tsx"
+    }
+  ]
+}

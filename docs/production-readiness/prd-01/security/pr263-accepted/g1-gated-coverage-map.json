@@ -1,0 +1,139 @@
+{
+  "head": "9394ab024d3446d2ba940fe677247f2d055f80d3",
+  "note": "The 109 cases are skipped only in the general DB/Redis job and are enabled in specialized jobs. Suite PASS log matches are combined with each dedicated step total and zero-pending requirements, not inferred from a green top-level check. WhatsApp transport is captured in isolated CI; this is not live-provider delivery evidence.",
+  "cases": [
+    {
+      "suite": "test/integration/r30-manual-payments.integration.spec.ts",
+      "status": "skipped",
+      "count": 16,
+      "dedicatedJobId": 149690044589,
+      "dedicatedSuitePassLine": "2026-12-11T02:27:23.3521243Z PASS test/integration/r30-manual-payments.integration.spec.ts (14.604 s)"
+    },
+    {
+      "suite": "test/integration/r20-storage/r20-s3-storage.integration.spec.ts",
+      "status": "skipped",
+      "count": 30,
+      "dedicatedJobId": 149690044646,
+      "dedicatedSuitePassLine": "2026-12-11T02:27:57.5513439Z PASS test/integration/r20-storage/r20-s3-storage.integration.spec.ts"
+    },
+    {
+      "suite": "test/integration/evidence-retention.integration.spec.ts",
+      "status": "skipped",
+      "count": 28,
+      "dedicatedJobId": 149690044646,
+      "dedicatedSuitePassLine": "2026-12-11T02:27:51.5995746Z PASS test/integration/evidence-retention.integration.spec.ts (5.39 s)"
+    },
+    {
+      "suite": "test/integration/g3-financial-runtime.integration.spec.ts",
+      "status": "focused",
+      "count": 2,
+      "dedicatedJobId": 149690044589,
+      "dedicatedSuitePassLine": "2026-12-11T02:27:31.3846374Z PASS test/integration/g3-financial-runtime.integration.spec.ts (7.196 s)"
+    },
+    {
+      "suite": "test/integration/r17-provider-surfaces-browser.integration.spec.ts",
+      "status": "skipped",
+      "count": 1,
+      "dedicatedJobId": 149690044602,
+      "dedicatedSuitePassLine": "2026-12-11T02:33:18.7898538Z PASS test/integration/r17-provider-surfaces-browser.integration.spec.ts (103.46 s)"
+    },
+    {
+      "suite": "test/integration/r20-storage/r20-mediated-read-s3.integration.spec.ts",
+      "status": "skipped",
+      "count": 9,
+      "dedicatedJobId": 149690044646,
+      "dedicatedSuitePassLine": "2026-12-11T02:27:58.9808085Z PASS test/integration/r20-storage/r20-mediated-read-s3.integration.spec.ts"
+    },
+    {
+      "suite": "test/integration/passwordless-whatsapp-browser.integration.spec.ts",
+      "status": "skipped",
+      "count": 1,
+      "dedicatedJobId": 149687180178,
+      "dedicatedSuitePassLine": "2026-12-11T02:23:46.0397453Z PASS test/integration/passwordless-whatsapp-browser.integration.spec.ts (141.854 s)"
+    },
+    {
+      "suite": "test/integration/r17-e-closure-browser.integration.spec.ts",
+      "status": "skipped",
+      "count": 1,
+      "dedicatedJobId": 149690044602,
+      "dedicatedSuitePassLine": "2026-12-11T02:33:52.6123782Z PASS test/integration/r17-e-closure-browser.integration.spec.ts (22.825 s)"
+    },
+    {
+      "suite": "test/integration/provider-my-bids-browser.integration.spec.ts",
+      "status": "skipped",
+      "count": 1,
+      "dedicatedJobId": 149690044602,
+      "dedicatedSuitePassLine": "2026-12-11T02:35:28.2655436Z PASS test/integration/provider-my-bids-browser.integration.spec.ts (85.449 s)"
+    },
+    {
+      "suite": "test/integration/k07-repeat-purchase.integration.spec.ts",
+      "status": "skipped",
+      "count": 2,
+      "dedicatedJobId": 149690044589,
+      "dedicatedSuitePassLine": "2026-12-11T02:27:38.4348396Z PASS test/integration/k07-repeat-purchase.integration.spec.ts (6.252 s)"
+    },
+    {
+      "suite": "test/integration/r17-admin-operations-browser.integration.spec.ts",
+      "status": "skipped",
+      "count": 1,
+      "dedicatedJobId": 149690044602,
+      "dedicatedSuitePassLine": "2026-12-11T02:30:22.1111899Z PASS test/integration/r17-admin-operations-browser.integration.spec.ts (23.318 s)"
+    },
+    {
+      "suite": "test/integration/dispute-worker-process.integration.spec.ts",
+      "status": "skipped",
+      "count": 3,
+      "dedicatedJobId": 149690044602,
+      "dedicatedSuitePassLine": "2026-12-11T02:27:39.4330213Z PASS test/integration/dispute-worker-process.integration.spec.ts"
+    },
+    {
+      "suite": "test/integration/r22-outbox-process.integration.spec.ts",
+      "status": "skipped",
+      "count": 3,
+      "dedicatedJobId": 149690044699,
+      "dedicatedSuitePassLine": "2026-12-11T02:34:00.1608922Z PASS test/integration/r22-outbox-process.integration.spec.ts (6.148 s)"
+    },
+    {
+      "suite": "test/integration/r20-storage/r20-orphan-cleanup-s3.integration.spec.ts",
+      "status": "skipped",
+      "count": 2,
+      "dedicatedJobId": 149690044646,
+      "dedicatedSuitePassLine": "2026-12-11T02:27:59.3689275Z PASS test/integration/r20-storage/r20-orphan-cleanup-s3.integration.spec.ts"
+    },
+    {
+      "suite": "test/integration/r17-dispute-legacy-browser.integration.spec.ts",
+      "status": "skipped",
+      "count": 1,
+      "dedicatedJobId": 149690044602,
+      "dedicatedSuitePassLine": "2026-12-11T02:29:46.8020814Z PASS test/integration/r17-dispute-legacy-browser.integration.spec.ts (72.927 s)"
+    },
+    {
+      "suite": "test/integration/r20-storage/r20-minio-portfolio-privacy.integration.spec.ts",
+      "status": "skipped",
+      "count": 5,
+      "dedicatedJobId": 149690044646,
+      "dedicatedSuitePassLine": "2026-12-11T02:28:00.3965640Z PASS test/integration/r20-storage/r20-minio-portfolio-privacy.integration.spec.ts"
+    },
+    {
+      "suite": "test/integration/dispute-workspace-browser.integration.spec.ts",
+      "status": "skipped",
+      "count": 1,
+      "dedicatedJobId": 149690044602,
+      "dedicatedSuitePassLine": "2026-12-11T02:28:28.8466953Z PASS test/integration/dispute-workspace-browser.integration.spec.ts (40.202 s)"
+    },
+    {
+      "suite": "test/e2e/r30-browser-runtime.e2e.spec.ts",
+      "status": "skipped",
+      "count": 1,
+      "dedicatedJobId": 149690044589,
+      "dedicatedSuitePassLine": "2026-12-11T02:28:11.2113415Z PASS test/e2e/r30-browser-runtime.e2e.spec.ts (31.791 s)"
+    },
+    {
+      "suite": "test/integration/manifest-evidence-retention.integration.spec.ts",
+      "status": "skipped",
+      "count": 1,
+      "dedicatedJobId": 149690044646,
+      "dedicatedSuitePassLine": "2026-12-11T02:27:52.7380840Z PASS test/integration/manifest-evidence-retention.integration.spec.ts"
+    }
+  ]
+}

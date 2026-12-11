@@ -1,0 +1,21 @@
+{
+  "repository": "baraabd/homeservicemarketplace",
+  "pr": 263,
+  "merged": true,
+  "mergedAt": "2026-12-11T02:46:10Z",
+  "mergedBy": "baraabd",
+  "mergeCommit": "c9a21f5f118ac89fe394eb856bf8dba328b7461c",
+  "tree": "89af2cdcf31b0883053364249eab58031701fc52",
+  "parents": [
+    "84ee6861df8fa75a3cf05da1ed300e4e6635f65c",
+    "9394ab024d3446d2ba940fe677247f2d055f80d3"
+  ],
+  "develop": "c9a21f5f118ac89fe394eb856bf8dba328b7461c",
+  "branchProtected": true,
+  "head": "9394ab024d3446d2ba940fe677247f2d055f80d3",
+  "openPullRequests": [],
+  "readbackAt": "2026-12-11 02:46:22 UTC",
+  "treeMatchesAcceptedCandidate": true,
+  "method": "normal protected merge",
+  "acceptanceSnapshotSha256": "9b9d1308c9be8390f5916c719f3cfa1dd534cf4302eabaf4f5ecbc8b1d4cbb4d"
+}

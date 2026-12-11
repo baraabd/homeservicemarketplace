@@ -1,0 +1,56 @@
+{
+  "base": "c9a21f5f118ac89fe394eb856bf8dba328b7461c",
+  "branch": "fix/booking-notice-dismissal-20261211",
+  "runtime": {
+    "node": "24.21.0",
+    "pnpm": "10.32.1",
+    "install": "frozen offline; 1085 cached packages, zero downloads"
+  },
+  "sourceFiles": {
+    "apps/web/src/app/components/ds/Snackbar.tsx": "13df1921a99dfb9d33a6f1130f9b1571298b177440ee891b0609762ebcd5cf20",
+    "apps/web/src/app/components/ds/Snackbar.test.tsx": "489da4336220f60b1f5a884a1f8da81e7e7c287765adbfee24549267cd014f64",
+    "apps/web/src/app/components/home/HomeScreen.tsx": "38016ff3810e6f5759065443a2115ca357bc323903042e1ed973cec69b3edd0e"
+  },
+  "evidenceFiles": {
+    "prettier.log": "17aa973d3f004560237d9a95171210b0671deff23d61628eecf7322ff5938f20",
+    "snackbar-red.json": "af9c2c1694184ed18715d5628c2d523e1526205092a9480c23bd0fdb25e24cf9",
+    "snackbar-green-initial.log": "8c3e5d4d5979de70fad650a7a897cdd83a185576d6eee62687ddb1d7a1e1e8ad",
+    "snackbar-green-initial.json": "f8f6f9efbe2157f291af628cff61c81afef8d7150b65a4dcddd3c189ea3ca400",
+    "touched-eslint.log": "0864ae3d8f3bfce1beeee35750b446d21f4fd943dfc8e1ce8beff687b9dfa452",
+    "web-typecheck.log": "7a240289c6a039c8237e18d0f218d766820489d0fbf6ac63983cfee647ca0f16",
+    "snackbar-red.log": "ad1da51d73f426648b6ae82531c0ee00e2136abfce071fcaea55444762e69722",
+    "commit-hooks.log": "0be8de32066f4658be4b8c857c7c043517a790d397015c1a118f2f17d420fa72"
+  },
+  "before": {
+    "passed": 3,
+    "failed": 7,
+    "skipped": 0
+  },
+  "after": {
+    "passed": 10,
+    "failed": 0,
+    "skipped": 0
+  },
+  "webTypecheck": "PASS",
+  "touchedEslint": {
+    "errors": 0,
+    "warnings": 2,
+    "rules": ["react-hooks/set-state-in-effect"]
+  },
+  "prettier": "PASS",
+  "scope": "Snackbar notice lifetime and one HomeScreen identity prop; no shared hooks or rule changes; no hosted verification",
+  "commit": "f8365abb72e1802af58976f28afe85e2b438c4ba",
+  "tree": "e33abb045a9b0b88f76e387382f5f2d9b5da9164",
+  "normalCommitHooks": "PASS",
+  "unchangedSinceChecks": {
+    "apps/web/src/app/components/ds/Snackbar.tsx": true,
+    "apps/web/src/app/components/ds/Snackbar.test.tsx": true,
+    "apps/web/src/app/components/home/HomeScreen.tsx": true
+  },
+  "committedSourcesMatchCheckedFiles": {
+    "apps/web/src/app/components/ds/Snackbar.tsx": true,
+    "apps/web/src/app/components/ds/Snackbar.test.tsx": true,
+    "apps/web/src/app/components/home/HomeScreen.tsx": true
+  },
+  "workingTreeClean": true
+}

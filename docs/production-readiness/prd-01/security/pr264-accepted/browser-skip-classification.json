@@ -1,0 +1,504 @@
+{
+  "sourceSha": "29eb861b89b5f1f0ab2c3497b640a3d59a0fa794",
+  "genericJob": 149711356732,
+  "genericLogSha256": "c2575e07f244bf4a13429203a066579a29fc0efbcb126c1d08850d1c4b9ac83c",
+  "nativeStartupPrecheckPassed": 6,
+  "genericPassed": 950,
+  "genericSkipped": 367,
+  "genericRetryMarkers": 0,
+  "classification": {
+    "realServiceProjectInstances": 279,
+    "realServiceUniqueScenarios": 93,
+    "viewportExcludedProjectInstances": 88,
+    "viewportUniqueScenarios": 44,
+    "viewportScenariosPassingAtIntendedSize": 44,
+    "unclassified": 0
+  },
+  "realServiceCaseKeys": [
+    [
+      "e2e/marketplace-session-identity.cases.ts",
+      307,
+      "R09 marketplace session identity \u2014 real browsers, API and Postgres \u203a isolated customer and provider sessions show both Aleppo services on the map and in cards"
+    ],
+    [
+      "e2e/marketplace-session-identity.cases.ts",
+      406,
+      "R09 marketplace session identity \u2014 real browsers, API and Postgres \u203a shared-context account replacement clears the peer draft and own requests remain excluded"
+    ],
+    [
+      "e2e/platform-transaction-commit.real-api.spec.ts",
+      97,
+      "PLATFORM-TX-1 \u2014 a rejected COMMIT through the real stack \u203a Start Job whose commit is rejected is not reported, stored or shown as started"
+    ],
+    [
+      "e2e/r05-seeker-durability.real-api.spec.ts",
+      71,
+      "R05 seeker durability \u2014 real browser, API and Postgres \u203a profile, address and request snapshot survive reload and fresh login"
+    ],
+    [
+      "e2e/r05-seeker-durability.real-api.spec.ts",
+      306,
+      "R05 seeker durability \u2014 real browser, API and Postgres \u203a active catalog is real data and retired categories cannot create new work"
+    ],
+    [
+      "e2e/r06-request-media.real-api.spec.ts",
+      182,
+      "R06 request media authority \u2014 real browser, API, storage and Postgres \u203a the wizard attaches a verified upload; it survives reload and a fresh login"
+    ],
+    [
+      "e2e/r06-request-media.real-api.spec.ts",
+      329,
+      "R06 request media authority \u2014 real browser, API, storage and Postgres \u203a the real API refuses URLs, foreign assets, replays and unverified uploads"
+    ],
+    [
+      "e2e/r07-request-provider-lifecycle.real-api.spec.ts",
+      156,
+      "R07 request-to-provider lifecycle \u2014 real browsers, API and Postgres \u203a seeker creates -> only eligible provider sees -> bid -> accept -> booking survives reload"
+    ],
+    [
+      "e2e/r07-request-provider-lifecycle.real-api.spec.ts",
+      382,
+      "R07 request-to-provider lifecycle \u2014 real browsers, API and Postgres \u203a K04: two providers bid, one is booked, and the booked request is frozen for every actor"
+    ],
+    [
+      "e2e/r08-provider-v2-all-field-authority.real-api.spec.ts",
+      323,
+      "R08 Provider V2 all-field authority \u2014 real browser, API and Postgres \u203a the built artifact serves V2 from its build flag, with no browser override"
+    ],
+    [
+      "e2e/r08-provider-v2-all-field-authority.real-api.spec.ts",
+      343,
+      "R08 Provider V2 all-field authority \u2014 real browser, API and Postgres \u203a BASICS_IDENTITY: display name, phone and photo"
+    ],
+    [
+      "e2e/r08-provider-v2-all-field-authority.real-api.spec.ts",
+      412,
+      "R08 Provider V2 all-field authority \u2014 real browser, API and Postgres \u203a SERVICES_EXPERIENCE: specialties, years of experience and transport"
+    ],
+    [
+      "e2e/r08-provider-v2-all-field-authority.real-api.spec.ts",
+      494,
+      "R08 Provider V2 all-field authority \u2014 real browser, API and Postgres \u203a WORK_AREA: country, city, map point and the server-derived radius"
+    ],
+    [
+      "e2e/r08-provider-v2-all-field-authority.real-api.spec.ts",
+      564,
+      "R08 Provider V2 all-field authority \u2014 real browser, API and Postgres \u203a WORKING_HOURS: the weekly schedule and its timezone"
+    ],
+    [
+      "e2e/r08-provider-v2-all-field-authority.real-api.spec.ts",
+      603,
+      "R08 Provider V2 all-field authority \u2014 real browser, API and Postgres \u203a PORTFOLIO: bio, generated title and a portfolio photo"
+    ],
+    [
+      "e2e/r08-provider-v2-all-field-authority.real-api.spec.ts",
+      665,
+      "R08 Provider V2 all-field authority \u2014 real browser, API and Postgres \u203a every field survives a fresh login in a clean browser, and matches PostgreSQL"
+    ],
+    [
+      "e2e/r08-provider-v2-all-field-authority.real-api.spec.ts",
+      710,
+      "R08 Provider V2 all-field authority \u2014 real browser, API and Postgres \u203a REVIEW_SUBMISSION: consent and submission, which grant no work access"
+    ],
+    [
+      "e2e/r08-provider-v2-all-field-authority.real-api.spec.ts",
+      818,
+      "R08 Provider V2 field authority under failure \u2014 real services \u203a a stale second tab cannot overwrite a newer write, and recovers by reloading"
+    ],
+    [
+      "e2e/r08-provider-v2-all-field-authority.real-api.spec.ts",
+      882,
+      "R08 Provider V2 field authority under failure \u2014 real services \u203a an offline edit is never called saved, and is written once the connection returns"
+    ],
+    [
+      "e2e/r08-provider-v2-all-field-authority.real-api.spec.ts",
+      916,
+      "R08 Provider V2 field authority under failure \u2014 real services \u203a a write whose response is lost is not duplicated and is not misreported"
+    ],
+    [
+      "e2e/r08-provider-v2-all-field-authority.real-api.spec.ts",
+      962,
+      "R08 Provider V2 field authority under failure \u2014 real services \u203a an edit made after the session is lost is refused and is not written"
+    ],
+    [
+      "e2e/r08-provider-v2-all-field-authority.real-api.spec.ts",
+      1010,
+      "R08 Provider V2 field authority under failure \u2014 real services \u203a one provider can neither see nor change the application of another"
+    ],
+    [
+      "e2e/r08-provider-v2-all-field-authority.real-api.spec.ts",
+      1088,
+      "R08 Provider V2 field authority under failure \u2014 real services \u203a Arabic, mixed and limit-length input is stored as documented; over-limit input is refused"
+    ],
+    [
+      "e2e/r09-work-area-geo-authority.real-api.spec.ts",
+      370,
+      "R09 work area \u2014 real browser, API and Postgres \u203a the map opens on the chosen market; a tap outside it is refused and a tap inside it is stored"
+    ],
+    [
+      "e2e/r09-work-area-geo-authority.real-api.spec.ts",
+      434,
+      "R09 work area \u2014 real browser, API and Postgres \u203a the work area survives leaving, a hard reload and a fresh login"
+    ],
+    [
+      "e2e/r09-work-area-geo-authority.real-api.spec.ts",
+      485,
+      "R09 work area \u2014 real browser, API and Postgres \u203a the server refuses a point outside the market and half a point, whatever the screen does"
+    ],
+    [
+      "e2e/r09-work-area-geo-authority.real-api.spec.ts",
+      506,
+      "R09 work area \u2014 real browser, API and Postgres \u203a the radius accepts the policy bounds and nothing beyond them"
+    ],
+    [
+      "e2e/r09-work-area-geo-authority.real-api.spec.ts",
+      528,
+      "R09 work area \u2014 real browser, API and Postgres \u203a removing the point and changing the market leave no stale geography"
+    ],
+    [
+      "e2e/r09-work-area-geo-authority.real-api.spec.ts",
+      578,
+      "R09 work area \u2014 permission, keyboard, touch and language \u203a a refused location permission keeps what was entered and leaves the manual path open"
+    ],
+    [
+      "e2e/r09-work-area-geo-authority.real-api.spec.ts",
+      624,
+      "R09 work area \u2014 permission, keyboard, touch and language \u203a a device that is outside the market is not stored as the starting point"
+    ],
+    [
+      "e2e/r09-work-area-geo-authority.real-api.spec.ts",
+      650,
+      "R09 work area \u2014 permission, keyboard, touch and language \u203a the radius is the server\u2019s: it follows the transport answer and the screen only states it"
+    ],
+    [
+      "e2e/r09-work-area-geo-authority.real-api.spec.ts",
+      688,
+      "R09 work area \u2014 permission, keyboard, touch and language \u203a when the map vendor is unreachable the provider can still set a work area"
+    ],
+    [
+      "e2e/r09-work-area-geo-authority.real-api.spec.ts",
+      727,
+      "R09 work area \u2014 permission, keyboard, touch and language \u203a the point can be chosen with the keyboard alone"
+    ],
+    [
+      "e2e/r09-work-area-geo-authority.real-api.spec.ts",
+      785,
+      "R09 work area \u2014 permission, keyboard, touch and language \u203a Arabic, right-to-left, 360px wide, by touch"
+    ],
+    [
+      "e2e/r09-work-area-geo-authority.real-api.spec.ts",
+      785,
+      "R09 work area \u2014 permission, keyboard, touch and language \u203a Arabic, right-to-left, 390px wide, by touch"
+    ],
+    [
+      "e2e/r09-work-area-geo-authority.real-api.spec.ts",
+      785,
+      "R09 work area \u2014 permission, keyboard, touch and language \u203a Arabic, right-to-left, 430px wide, by touch"
+    ],
+    [
+      "e2e/r09-work-area-geo-authority.real-api.spec.ts",
+      875,
+      "R09 work area \u2014 stale tab, lost response, lost session, isolation \u203a a stale second tab cannot overwrite the work area, and sees the newer one after a reload"
+    ],
+    [
+      "e2e/r09-work-area-geo-authority.real-api.spec.ts",
+      921,
+      "R09 work area \u2014 stale tab, lost response, lost session, isolation \u203a a point whose acknowledgement is lost is stored once, never called saved, and found after a reload"
+    ],
+    [
+      "e2e/r09-work-area-geo-authority.real-api.spec.ts",
+      965,
+      "R09 work area \u2014 stale tab, lost response, lost session, isolation \u203a a point chosen after the session is lost is refused and not written"
+    ],
+    [
+      "e2e/r09-work-area-geo-authority.real-api.spec.ts",
+      1003,
+      "R09 work area \u2014 stale tab, lost response, lost session, isolation \u203a one provider can neither read nor move the work area of another"
+    ],
+    [
+      "e2e/r09-work-area-geo-authority.real-api.spec.ts",
+      1059,
+      "R09 marketplace \u2014 the feed, the detail and the bid agree with the work area \u203a requests inside the radius are reachable, those outside are not, and moving the point moves the line"
+    ],
+    [
+      "e2e/r10-working-hours-schedule-durability.real-api.spec.ts",
+      278,
+      "R10 working hours \u2014 real browser, API and Postgres \u203a a new schedule starts empty: no default hours are stored or implied"
+    ],
+    [
+      "e2e/r10-working-hours-schedule-durability.real-api.spec.ts",
+      291,
+      "R10 working hours \u2014 real browser, API and Postgres \u203a a multi-day week: screen, acknowledgement, rows, summary, reload and fresh login agree"
+    ],
+    [
+      "e2e/r10-working-hours-schedule-durability.real-api.spec.ts",
+      348,
+      "R10 working hours \u2014 real browser, API and Postgres \u203a saving the same week again stores it once"
+    ],
+    [
+      "e2e/r10-working-hours-schedule-durability.real-api.spec.ts",
+      356,
+      "R10 working hours \u2014 real browser, API and Postgres \u203a hours that end at midnight are stored as 1440 and read back as the end of the day"
+    ],
+    [
+      "e2e/r10-working-hours-schedule-durability.real-api.spec.ts",
+      377,
+      "R10 working hours \u2014 real browser, API and Postgres \u203a a single window that runs past midnight is refused on the screen and by the server"
+    ],
+    [
+      "e2e/r10-working-hours-schedule-durability.real-api.spec.ts",
+      408,
+      "R10 working hours \u2014 real browser, API and Postgres \u203a a split day, touching windows and an off-grid minute are stored and shown exactly"
+    ],
+    [
+      "e2e/r10-working-hours-schedule-durability.real-api.spec.ts",
+      477,
+      "R10 working hours \u2014 real browser, API and Postgres \u203a an empty week is stored as no rows and stays empty after reload and fresh login"
+    ],
+    [
+      "e2e/r10-working-hours-schedule-durability.real-api.spec.ts",
+      509,
+      "R10 working hours \u2014 real browser, API and Postgres \u203a the hours follow the provider to a new market: same local hours, the new market\u2019s zone"
+    ],
+    [
+      "e2e/r10-working-hours-schedule-durability.real-api.spec.ts",
+      570,
+      "R10 working hours \u2014 stale tab, lost reply, offline, lost session, isolation \u203a a stale second tab cannot replace the week; after a reload it sees the newer one and can save"
+    ],
+    [
+      "e2e/r10-working-hours-schedule-durability.real-api.spec.ts",
+      619,
+      "R10 working hours \u2014 stale tab, lost reply, offline, lost session, isolation \u203a a week whose acknowledgement is lost is stored once, never called saved, and found after a reload"
+    ],
+    [
+      "e2e/r10-working-hours-schedule-durability.real-api.spec.ts",
+      669,
+      "R10 working hours \u2014 stale tab, lost reply, offline, lost session, isolation \u203a an offline week is never called saved, and is written once when the connection returns"
+    ],
+    [
+      "e2e/r10-working-hours-schedule-durability.real-api.spec.ts",
+      704,
+      "R10 working hours \u2014 stale tab, lost reply, offline, lost session, isolation \u203a hours applied after the session is lost are refused; after signing in the stored week is shown"
+    ],
+    [
+      "e2e/r10-working-hours-schedule-durability.real-api.spec.ts",
+      753,
+      "R10 working hours \u2014 stale tab, lost reply, offline, lost session, isolation \u203a one provider can neither see nor replace the working hours of another"
+    ],
+    [
+      "e2e/r10-working-hours-schedule-durability.real-api.spec.ts",
+      802,
+      "R10 working hours \u2014 Arabic, mobile widths and the keyboard \u203a Arabic, right-to-left, 360px wide, by touch"
+    ],
+    [
+      "e2e/r10-working-hours-schedule-durability.real-api.spec.ts",
+      802,
+      "R10 working hours \u2014 Arabic, mobile widths and the keyboard \u203a Arabic, right-to-left, 390px wide, by touch"
+    ],
+    [
+      "e2e/r10-working-hours-schedule-durability.real-api.spec.ts",
+      802,
+      "R10 working hours \u2014 Arabic, mobile widths and the keyboard \u203a Arabic, right-to-left, 430px wide, by touch"
+    ],
+    [
+      "e2e/r10-working-hours-schedule-durability.real-api.spec.ts",
+      874,
+      "R10 working hours \u2014 Arabic, mobile widths and the keyboard \u203a the week can be set with the keyboard alone"
+    ],
+    [
+      "e2e/r11-reviews-reputation.real-api.spec.ts",
+      285,
+      "R11 reviews and reputation \u2014 real browser, API and PostgreSQL \u203a a completed booking is reviewed once, read back everywhere, and counted exactly"
+    ],
+    [
+      "e2e/r11-reviews-reputation.real-api.spec.ts",
+      541,
+      "R11 reviews and reputation \u2014 real browser, API and PostgreSQL \u203a the mean is exact across several real bookings"
+    ],
+    [
+      "e2e/r11-reviews-reputation.real-api.spec.ts",
+      560,
+      "R11 reviews and reputation \u2014 real browser, API and PostgreSQL \u203a an answer lost on the way back does not lose or duplicate the review"
+    ],
+    [
+      "e2e/r11-reviews-reputation.real-api.spec.ts",
+      604,
+      "R11 reviews and reputation \u2014 real browser, API and PostgreSQL \u203a offline keeps the draft and saves nothing; a lost session saves nothing"
+    ],
+    [
+      "e2e/r11-reviews-reputation.real-api.spec.ts",
+      658,
+      "R11 reviews and reputation \u2014 real browser, API and PostgreSQL \u203a Arabic, right-to-left, at 360, 390 and 430, by keyboard alone"
+    ],
+    [
+      "e2e/r12-booking-communication.real-api.spec.ts",
+      109,
+      "R12 booking communication \u2014 two browsers, real API and PostgreSQL \u203a seeker and provider talk through their booking\u2019s one conversation"
+    ],
+    [
+      "e2e/r12-booking-communication.real-api.spec.ts",
+      356,
+      "R12 booking communication \u2014 two browsers, real API and PostgreSQL \u203a both participants read beyond fifty messages and keep their place when loading history"
+    ],
+    [
+      "e2e/r12-booking-communication.real-api.spec.ts",
+      441,
+      "R12 booking communication \u2014 two browsers, real API and PostgreSQL \u203a an answer lost on the way back does not make a second conversation"
+    ],
+    [
+      "e2e/r12-booking-communication.real-api.spec.ts",
+      478,
+      "R12 booking communication \u2014 two browsers, real API and PostgreSQL \u203a a message whose reply is lost, sent again, is stored and shown once"
+    ],
+    [
+      "e2e/r12-booking-communication.real-api.spec.ts",
+      535,
+      "R12 booking communication \u2014 two browsers, real API and PostgreSQL \u203a offline holds the message as sending; back online it is sent once"
+    ],
+    [
+      "e2e/r12-booking-communication.real-api.spec.ts",
+      575,
+      "R12 booking communication \u2014 two browsers, real API and PostgreSQL \u203a Arabic, right-to-left, at 360, 390 and 430, by keyboard"
+    ],
+    [
+      "e2e/r13-support.real-api.spec.ts",
+      166,
+      "R13 durable help and support \u2014 real browser, API and PostgreSQL \u203a a ticket and its conversation are stored, answered by support, and survive reload and closure"
+    ],
+    [
+      "e2e/r13-support.real-api.spec.ts",
+      297,
+      "R13 durable help and support \u2014 real browser, API and PostgreSQL \u203a an answer lost on the way back does not duplicate the ticket"
+    ],
+    [
+      "e2e/r13-support.real-api.spec.ts",
+      340,
+      "R13 durable help and support \u2014 real browser, API and PostgreSQL \u203a a provider denied new work can open support directly, receive a reply and finish a closed ticket"
+    ],
+    [
+      "e2e/r13-support.real-api.spec.ts",
+      424,
+      "R13 durable help and support \u2014 real browser, API and PostgreSQL \u203a Arabic, right-to-left, at 320 and 430, by keyboard alone"
+    ],
+    [
+      "e2e/r14-budget-authority.real-api.spec.ts",
+      60,
+      "R14 budget authority \u2014 real browser, API and PostgreSQL \u203a the server refuses a client-sent budget and stores nothing"
+    ],
+    [
+      "e2e/r14-budget-authority.real-api.spec.ts",
+      87,
+      "R14 budget authority \u2014 real browser, API and PostgreSQL \u203a the provider never sees a budget \u2014 wire, card, detail and offer form (ar)"
+    ],
+    [
+      "e2e/r14-budget-authority.real-api.spec.ts",
+      87,
+      "R14 budget authority \u2014 real browser, API and PostgreSQL \u203a the provider never sees a budget \u2014 wire, card, detail and offer form (en)"
+    ],
+    [
+      "e2e/r17-messaging-cross-instance.real-api.spec.ts",
+      126,
+      "R17-A messaging across two API instances \u2014 real API, PostgreSQL and Redis \u203a seeker on A and provider on B share one durable conversation, through a restart"
+    ],
+    [
+      "e2e/r17-messaging-cross-instance.real-api.spec.ts",
+      285,
+      "R17-A messaging across two API instances \u2014 real API, PostgreSQL and Redis \u203a a send retried on the other replica is stored once; a changed retry is refused"
+    ],
+    [
+      "e2e/r17-messaging-cross-instance.real-api.spec.ts",
+      334,
+      "R17-A messaging across two API instances \u2014 real API, PostgreSQL and Redis \u203a history paged on one replica stays complete while the other replica writes"
+    ],
+    [
+      "e2e/r17-messaging-cross-instance.real-api.spec.ts",
+      392,
+      "R17-A messaging across two API instances \u2014 real API, PostgreSQL and Redis \u203a a session ended on one replica is refused on the other; strangers learn nothing"
+    ],
+    [
+      "e2e/r17-notifications.real-api.spec.ts",
+      133,
+      "R17-B notifications \u2014 real API, PostgreSQL, Redis and two replicas \u203a produced by real actions, read by experience, read-all bounded to what was shown, across replicas"
+    ],
+    [
+      "e2e/r17-notifications.real-api.spec.ts",
+      309,
+      "R17-B notifications \u2014 real API, PostgreSQL, Redis and two replicas \u203a a list that cannot be read says so, and recovers (fault injected on a real response)"
+    ],
+    [
+      "e2e/r17-notifications.real-api.spec.ts",
+      344,
+      "R17-B notifications \u2014 real API, PostgreSQL, Redis and two replicas \u203a Arabic, right-to-left, at 360, 390 and 430, by keyboard"
+    ],
+    [
+      "e2e/r17-notifications.real-api.spec.ts",
+      395,
+      "R17-B notifications \u2014 real API, PostgreSQL, Redis and two replicas \u203a the admin bell shows the server count and an honest empty inbox"
+    ],
+    [
+      "e2e/r17-notifications.real-api.spec.ts",
+      424,
+      "R17-B notifications \u2014 real API, PostgreSQL, Redis and two replicas \u203a all three drawers reach persisted history beyond 100 rows and retain bounded read actions"
+    ],
+    [
+      "e2e/r17-notifications.real-api.spec.ts",
+      556,
+      "R17-B notifications \u2014 real API, PostgreSQL, Redis and two replicas \u203a with realtime on: a rolled-back action is never announced; a committed one is, once, across replicas"
+    ],
+    [
+      "e2e/r18-functional-completion.real-api.spec.ts",
+      205,
+      "R18 cross-role lifecycle \u2014 real browsers, API and PostgreSQL \u203a 1 the seeker signs in and posts a request through the UI; it commits once"
+    ],
+    [
+      "e2e/r18-functional-completion.real-api.spec.ts",
+      296,
+      "R18 cross-role lifecycle \u2014 real browsers, API and PostgreSQL \u203a 2 an eligible provider signs in, sees the request, opens it and bids; another does not see it"
+    ],
+    [
+      "e2e/r18-functional-completion.real-api.spec.ts",
+      382,
+      "R18 cross-role lifecycle \u2014 real browsers, API and PostgreSQL \u203a 3 the seeker accepts the bid in the UI: exactly one booking, and both roles see it"
+    ],
+    [
+      "e2e/r18-functional-completion.real-api.spec.ts",
+      456,
+      "R18 cross-role lifecycle \u2014 real browsers, API and PostgreSQL \u203a 4 seeker and provider message each other on the booking"
+    ],
+    [
+      "e2e/r18-functional-completion.real-api.spec.ts",
+      520,
+      "R18 cross-role lifecycle \u2014 real browsers, API and PostgreSQL \u203a 5 the provider starts and completes the booking in the UI; the seeker sees completion"
+    ],
+    [
+      "e2e/r18-functional-completion.real-api.spec.ts",
+      568,
+      "R18 cross-role lifecycle \u2014 real browsers, API and PostgreSQL \u203a 6 the seeker reviews it once; the reputation counts it; reload and fresh logins keep it all"
+    ],
+    [
+      "e2e/r18-functional-completion.real-api.spec.ts",
+      660,
+      "R18 cross-role lifecycle \u2014 real browsers, API and PostgreSQL \u203a 7 another seeker in the same browser sees none of it, and every foreign resource is refused"
+    ]
+  ],
+  "dedicatedJob": 149713095061,
+  "dedicatedCrossmatch": {
+    "expectedUniqueScenarios": 93,
+    "matchedUniquePassed": 93,
+    "missing": [],
+    "matchingPassingExecutionsIncludingStabilityRepeats": 103,
+    "totalPassingExecutionsInLog": 146,
+    "method": "Exact file + line + title match against actual passing dedicated-job log entries."
+  },
+  "limits": [
+    "A skipped project instance is not a passed execution.",
+    "88 viewport variants were intentionally excluded; 44 corresponding logical cases passed at their intended viewport.",
+    "279 generic real-service skips require separate dedicated-job proof before claiming matching execution."
+  ],
+  "classificationSource": {
+    "description": "E2E files and gating sources are unchanged in the complete three-file PR diff; categories reused from the reviewed PR9394 classification, actual PR264 log executions independently parsed.",
+    "sourceSha256": "5056f9e10e7c805c076aada6c7b28a2350d1c350a00287e9c2ac92d3c06f3a0a"
+  },
+  "dedicatedLogSha256": "47163f2bf444423c6a1eef5223fd3ecba5862b550a6549e99a3a34163bf140b7",
+  "dedicatedRetryMarkers": 0
+}

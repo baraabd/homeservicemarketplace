@@ -1,5 +1,7 @@
 # PRD-01 security corrective delivery — 10 December 2026
 
+> **Post-merge update, 11 December 2026:** PR #263 is technically accepted and merged as `c9a21f5f118ac89fe394eb856bf8dba328b7461c`. CodeQL #44 is fixed on `develop`. [Final acceptance packet](pr263-accepted/README.md) records the source-bound results and remaining hosted gates. The later booking-notice correction [PR #264](pr264-accepted/README.md) is also accepted and merged as `83989c484dae4c53b0fce96735bb29738559b3d9`. **The text below is the preserved preparation/history record; its CI_REQUIRED statements are historical, not the current PR state.**
+
 **Production decision: NO_GO.** This delivery repairs source-level authorization and storage-boundary defects. It is not a hosted rollout, a verified restore, or G3/R34–R38 acceptance. The initial source is the accepted #261 merge `1a06dd7d3a8c3870ed6bcfddad72160bc31e19e8`.
 
 ## Findings and resulting behavior

@@ -1,5 +1,7 @@
 # Corrective source acceptance
 
+> **Post-merge update, 11 December 2026:** PR #263 is technically accepted and merged as `c9a21f5f118ac89fe394eb856bf8dba328b7461c`. CodeQL #44 is fixed on `develop`. [Final acceptance packet](pr263-accepted/README.md) records the source-bound results and remaining hosted gates. The later booking-notice correction [PR #264](pr264-accepted/README.md) is also accepted and merged as `83989c484dae4c53b0fce96735bb29738559b3d9`. **The text below is the preserved preparation/history record; its CI_REQUIRED statements are historical, not the current PR state.**
+
 Status at preparation: **CI_REQUIRED; HOSTED_NOT_ACCEPTED**.
 
 Normal source hooks and the final PR checks must bind to the actual published head. This record distinguishes local preparation from remote acceptance. Source commit identity and final CI links belong in the PR metadata and its immutable acceptance packet; a pre-commit document cannot truthfully contain its own final commit hash.

@@ -1,0 +1,1198 @@
+{
+  "schemaVersion": 2,
+  "packet": "PR263 accepted candidate and merged-source evidence",
+  "sourceCommit": "9394ab024d3446d2ba940fe677247f2d055f80d3",
+  "mergeCommit": "c9a21f5f118ac89fe394eb856bf8dba328b7461c",
+  "sourceTree": "89af2cdcf31b0883053364249eab58031701fc52",
+  "preparedAtUtc": "2026-12-11T03:47:20Z",
+  "publicationPreparationWorktreeHead": "83989c484dae4c53b0fce96735bb29738559b3d9",
+  "scope": "Historical PR263 candidate and c9a21f5 merged-source results. The later PR264 result is separate; this inventory does not transfer PR263 checks to PR264 or certify a hosted release.",
+  "format": "Every persisted file below this directory is inventoried except source-manifest.json itself. storedBytes/storedSha256/gitBlobSha identify exact persisted bytes after pinned formatting. originalBytes/originalSha256 identify separate source evidence where known; originalSource.reference is a labeled coordinator working-evidence reference, not a relative packet hyperlink. Gzip entries preserve exact compressed bytes and additionally identify the uncompressed original JSON. Text entries explicitly distinguish formatting and coordinator reference relocation.",
+  "formatter": {
+    "node": "24.21.0",
+    "pnpm": "10.32.1",
+    "prettier": "3.8.1",
+    "scope": "Ordinary Markdown/JSON in this packet only; no gzip or application source formatting"
+  },
+  "independentReview": {
+    "path": "independent-packet-review.json",
+    "originalSha256": "600554d9450f0fc58235eb848634cf95a22441e995e1da7e9f7bf915e42edc6c",
+    "reviewObservedAtUtc": "2026-12-11T03:19:50Z",
+    "scope": "Copied historical read-only review at the time PR264 was still awaiting final CI; later publication finalization and PR264 completion are separate records."
+  },
+  "selfExcluded": "source-manifest.json",
+  "files": [
+    {
+      "path": "BROWSER_SKIP_CLASSIFICATION.md",
+      "encoding": "text",
+      "storedBytes": 7864,
+      "storedSha256": "93b11e329649a9e8691fc7293c297a6cc1e951418f6ababa30a0c9c30dab7691",
+      "gitBlobSha": "4c732ac3b81bb7e9b2aee7622a78802a23588466",
+      "originalBytes": 5518,
+      "originalSha256": "1a8d2a854f4fc367952275ae631482c5690fdcddb664cf4d50c34f722c86dacd",
+      "originalSource": {
+        "kind": "coordinator-working-evidence",
+        "reference": "repair263-evidence/final-ci/BROWSER_SKIP_CLASSIFICATION_9394.md",
+        "bytes": 5518,
+        "sha256": "1a8d2a854f4fc367952275ae631482c5690fdcddb664cf4d50c34f722c86dacd"
+      },
+      "preFormatBytes": 7864,
+      "preFormatSha256": "93b11e329649a9e8691fc7293c297a6cc1e951418f6ababa30a0c9c30dab7691",
+      "transformation": {
+        "formatter": "prettier@3.8.1",
+        "formatterInput": "Existing packet copy after coordinator reference relocation",
+        "thisFormattingChangedBytes": false,
+        "storedBytesEqualSeparateOriginal": false,
+        "linkTargetsChangedFromSeparateOriginal": false,
+        "removedOriginalLinkTargets": [],
+        "addedPacketLinkTargets": [],
+        "description": "Coordinator-adapted Markdown copy with publication-relative links and normal formatting; not claimed byte-identical to the source report."
+      }
+    },
+    {
+      "path": "FINAL_LIFECYCLE_REVIEW.md",
+      "encoding": "text",
+      "storedBytes": 18631,
+      "storedSha256": "9fb94b1404bc190ab5c85d45106fcaba79358fd50cfa18717fd1f87ca4a6debd",
+      "gitBlobSha": "5ba744e0d4977bbef4b9c422354d64a9697f5438",
+      "originalBytes": 15653,
+      "originalSha256": "2cc2ef35257f14a95a5cedcedf8b44aff2c048179fe345bcbfb22709b936b85b",
+      "originalSource": {
+        "kind": "coordinator-working-evidence",
+        "reference": "repair263-evidence/FINAL_LIFECYCLE_REVIEW.md",
+        "bytes": 15653,
+        "sha256": "2cc2ef35257f14a95a5cedcedf8b44aff2c048179fe345bcbfb22709b936b85b"
+      },
+      "preFormatBytes": 18631,
+      "preFormatSha256": "9fb94b1404bc190ab5c85d45106fcaba79358fd50cfa18717fd1f87ca4a6debd",
+      "transformation": {
+        "formatter": "prettier@3.8.1",
+        "formatterInput": "Existing packet copy after coordinator reference relocation",
+        "thisFormattingChangedBytes": false,
+        "storedBytesEqualSeparateOriginal": false,
+        "linkTargetsChangedFromSeparateOriginal": true,
+        "removedOriginalLinkTargets": [
+          "final-ci/BROWSER_SKIP_CLASSIFICATION_9394.md",
+          "final-ci/browser-skip-classification.json",
+          "final-ci/execution-summary.json",
+          "final-ci/g1-gated-coverage-map.json",
+          "final-ci/job-149691780942.log",
+          "final-ci/pr263-9394-root-verdict.json",
+          "final-ci/pr263-9394-verdict.json",
+          "final-ci/r18-cross-role.json",
+          "pr263-merge-receipt.json"
+        ],
+        "addedPacketLinkTargets": [
+          "BROWSER_SKIP_CLASSIFICATION.md",
+          "browser-skip-classification.json",
+          "execution-summary.json",
+          "g1-gated-coverage-map.json",
+          "https://github.com/baraabd/homeservicemarketplace/actions/runs/48697150335/job/149691780942",
+          "independent-verdict.json",
+          "merge-receipt.json",
+          "r18-cross-role.json",
+          "root-verdict.json"
+        ],
+        "description": "Coordinator-adapted Markdown copy with publication-relative links and normal formatting; not claimed byte-identical to the source report."
+      }
+    },
+    {
+      "path": "PRODUCTION_REMAINING.md",
+      "encoding": "text",
+      "storedBytes": 49137,
+      "storedSha256": "2ba182b6b69459eeb5a4343c4ac38f50a84ef6576ecefe1f195fa7703c55059e",
+      "gitBlobSha": "b3875deb7a4fe7bef769f1947c758fb1f78cdea2",
+      "originalBytes": 43888,
+      "originalSha256": "4b21c5f528e6549c1e1b8db4dcae4a0e237642392105cb885fa1c3caca6789f9",
+      "originalSource": {
+        "kind": "coordinator-working-evidence",
+        "reference": "repair263-evidence/PRODUCTION_REMAINING.md",
+        "bytes": 43888,
+        "sha256": "4b21c5f528e6549c1e1b8db4dcae4a0e237642392105cb885fa1c3caca6789f9"
+      },
+      "preFormatBytes": 49137,
+      "preFormatSha256": "2ba182b6b69459eeb5a4343c4ac38f50a84ef6576ecefe1f195fa7703c55059e",
+      "transformation": {
+        "formatter": "prettier@3.8.1",
+        "formatterInput": "Existing packet copy after coordinator reference relocation",
+        "thisFormattingChangedBytes": false,
+        "storedBytesEqualSeparateOriginal": false,
+        "linkTargetsChangedFromSeparateOriginal": true,
+        "removedOriginalLinkTargets": [
+          "backend-lifecycle-matrix.md",
+          "final-ci/pr263-9394-root-extended-verdict.json",
+          "hosted-refresh/HOSTED_REFRESH_2026-12-11_021250Z.md",
+          "hosted-refresh/hosted-refresh-2026-12-11-021250z.json",
+          "hosted-refresh/vercel-readback.json",
+          "hosted-refresh/vercel-readback.md",
+          "pr263-merge-receipt.json"
+        ],
+        "addedPacketLinkTargets": [
+          "FINAL_LIFECYCLE_REVIEW.md",
+          "extended-verdict.json",
+          "hosted/HOSTED_REFRESH_2026-12-11_021250Z.md",
+          "hosted/hosted-refresh-2026-12-11-021250z.json",
+          "hosted/vercel-readback.json",
+          "hosted/vercel-readback.md",
+          "merge-receipt.json"
+        ],
+        "description": "Coordinator-adapted Markdown copy with publication-relative links and normal formatting; not claimed byte-identical to the source report."
+      }
+    },
+    {
+      "path": "README.md",
+      "encoding": "text",
+      "storedBytes": 13423,
+      "storedSha256": "0c89db6d44ebcce93a63cb553433e499ed900c9de521a74b0f5f3cdb167a1a08",
+      "gitBlobSha": "e3819864dfff26b87287db6cc5c2e20675a7a311",
+      "originalBytes": null,
+      "originalSha256": null,
+      "originalSource": {
+        "kind": "authored-in-publication-packet",
+        "reference": "No separate earlier source artifact; pre-format packet bytes recorded separately",
+        "bytes": null,
+        "sha256": null
+      },
+      "preFormatBytes": 13423,
+      "preFormatSha256": "0c89db6d44ebcce93a63cb553433e499ed900c9de521a74b0f5f3cdb167a1a08",
+      "transformation": {
+        "formatter": "prettier@3.8.1",
+        "formatterInput": "Existing packet copy after coordinator reference relocation",
+        "thisFormattingChangedBytes": false,
+        "storedBytesEqualSeparateOriginal": false,
+        "description": "Authored directly in this publication packet; no separate earlier original exists. Pre-format identity is retained."
+      }
+    },
+    {
+      "path": "browser-gated-cases.json.gz",
+      "encoding": "gzip",
+      "storedBytes": 11334,
+      "storedSha256": "422830f5a0597ba93ddfbb489b36f2336e72d956dccad3e8845949ad46a375ff",
+      "gitBlobSha": "1c0d22b91dc02f17308ccc4dd2e78f7e790269ac",
+      "originalBytes": 107633,
+      "originalSha256": "dadda6246b8b8ba1058a39e49fb221ddfa6687f45bffff05979ef226e3eef1c3",
+      "originalSource": {
+        "kind": "coordinator-working-evidence",
+        "reference": "repair263-evidence/final-ci/browser-gated-cases.json",
+        "bytes": 107633,
+        "sha256": "dadda6246b8b8ba1058a39e49fb221ddfa6687f45bffff05979ef226e3eef1c3"
+      },
+      "preFormatBytes": 11334,
+      "preFormatSha256": "422830f5a0597ba93ddfbb489b36f2336e72d956dccad3e8845949ad46a375ff",
+      "uncompressedBytes": 107633,
+      "uncompressedSha256": "dadda6246b8b8ba1058a39e49fb221ddfa6687f45bffff05979ef226e3eef1c3",
+      "gzipHeaderMtime": 0,
+      "immutableCompressedBytesUnchanged": true,
+      "transformation": "Immutable gzip of original JSON bytes; not formatted or recompressed"
+    },
+    {
+      "path": "browser-skip-classification.json",
+      "encoding": "text",
+      "storedBytes": 10110,
+      "storedSha256": "30d6cd2c4e88e741e6aca51f05ddbc025fcd5038a79eea91d12931ace8dc2f22",
+      "gitBlobSha": "e22144e6211c260edbb9fa5df33b1dc6a9736b3c",
+      "originalBytes": 10454,
+      "originalSha256": "5056f9e10e7c805c076aada6c7b28a2350d1c350a00287e9c2ac92d3c06f3a0a",
+      "originalSource": {
+        "kind": "coordinator-working-evidence",
+        "reference": "repair263-evidence/final-ci/browser-skip-classification.json",
+        "bytes": 10454,
+        "sha256": "5056f9e10e7c805c076aada6c7b28a2350d1c350a00287e9c2ac92d3c06f3a0a"
+      },
+      "preFormatBytes": 10110,
+      "preFormatSha256": "30d6cd2c4e88e741e6aca51f05ddbc025fcd5038a79eea91d12931ace8dc2f22",
+      "transformation": {
+        "formatter": "prettier@3.8.1",
+        "formatterInput": "Existing packet copy after coordinator reference relocation",
+        "thisFormattingChangedBytes": false,
+        "storedBytesEqualSeparateOriginal": false,
+        "jsonSemanticsUnchangedByFormatting": true,
+        "jsonSemanticsEqualSeparateOriginal": true,
+        "description": "Original JSON semantics retained; text whitespace/array layout may be formatted.",
+        "coordinatorJsonReferenceOrPublicationContextChanges": []
+      }
+    },
+    {
+      "path": "execution-summary.json",
+      "encoding": "text",
+      "storedBytes": 4037,
+      "storedSha256": "d1ac98a82ab57d1c0b5ebe6c724784448405b87745a287e51d490d248ead52ab",
+      "gitBlobSha": "002f25f409690f40b995148175b8c535030807a9",
+      "originalBytes": 4040,
+      "originalSha256": "4b86cb3709560949580f7214f1b326c28a4dda81d560a67c1507a4cf96c3adaf",
+      "originalSource": {
+        "kind": "coordinator-working-evidence",
+        "reference": "repair263-evidence/final-ci/execution-summary.json",
+        "bytes": 4040,
+        "sha256": "4b86cb3709560949580f7214f1b326c28a4dda81d560a67c1507a4cf96c3adaf"
+      },
+      "preFormatBytes": 4037,
+      "preFormatSha256": "d1ac98a82ab57d1c0b5ebe6c724784448405b87745a287e51d490d248ead52ab",
+      "transformation": {
+        "formatter": "prettier@3.8.1",
+        "formatterInput": "Existing packet copy after coordinator reference relocation",
+        "thisFormattingChangedBytes": false,
+        "storedBytesEqualSeparateOriginal": false,
+        "jsonSemanticsUnchangedByFormatting": true,
+        "jsonSemanticsEqualSeparateOriginal": false,
+        "description": "Formatting only relative to the copied packet. The listed reference/publication-context fields were adapted by the coordinator before this formatting pass; original evidence counts and verdicts are preserved.",
+        "coordinatorJsonReferenceOrPublicationContextChanges": [
+          "/preservedHistoricalFailures/initialHead559"
+        ]
+      }
+    },
+    {
+      "path": "extended-verdict.json",
+      "encoding": "text",
+      "storedBytes": 118,
+      "storedSha256": "04cf4f03dd27548f3f3012fe567f5d592219e0f2b63a86d1229c6b4b77191bc9",
+      "gitBlobSha": "732e7b3c098ee980ac7f8f0b6e54125972db6a4b",
+      "originalBytes": 118,
+      "originalSha256": "04cf4f03dd27548f3f3012fe567f5d592219e0f2b63a86d1229c6b4b77191bc9",
+      "originalSource": {
+        "kind": "coordinator-working-evidence",
+        "reference": "repair263-evidence/final-ci/pr263-9394-root-extended-verdict.json",
+        "bytes": 118,
+        "sha256": "04cf4f03dd27548f3f3012fe567f5d592219e0f2b63a86d1229c6b4b77191bc9"
+      },
+      "preFormatBytes": 118,
+      "preFormatSha256": "04cf4f03dd27548f3f3012fe567f5d592219e0f2b63a86d1229c6b4b77191bc9",
+      "transformation": {
+        "formatter": "prettier@3.8.1",
+        "formatterInput": "Existing packet copy after coordinator reference relocation",
+        "thisFormattingChangedBytes": false,
+        "storedBytesEqualSeparateOriginal": true,
+        "jsonSemanticsUnchangedByFormatting": true,
+        "jsonSemanticsEqualSeparateOriginal": true,
+        "description": "Original JSON semantics retained; text whitespace/array layout may be formatted.",
+        "coordinatorJsonReferenceOrPublicationContextChanges": []
+      }
+    },
+    {
+      "path": "failed-head-559-jobs.json",
+      "encoding": "text",
+      "storedBytes": 1625,
+      "storedSha256": "78f8ddf85bafba181be21efdfe2245b20b2164576ee5a18ec05faad56cdf26c7",
+      "gitBlobSha": "8d501b98aebecbe2c844957ab17c8c2fbf0fb7af",
+      "originalBytes": 942,
+      "originalSha256": "29ccc84a4423354c3a30e49718722ad6cef30f701151aebe1ce821cbaaa57a76",
+      "originalSource": {
+        "kind": "coordinator-working-evidence",
+        "reference": "repair263-evidence/failed-jobs-manifest.json",
+        "bytes": 942,
+        "sha256": "29ccc84a4423354c3a30e49718722ad6cef30f701151aebe1ce821cbaaa57a76"
+      },
+      "preFormatBytes": 1625,
+      "preFormatSha256": "78f8ddf85bafba181be21efdfe2245b20b2164576ee5a18ec05faad56cdf26c7",
+      "transformation": {
+        "formatter": "prettier@3.8.1",
+        "formatterInput": "Existing packet copy after coordinator reference relocation",
+        "thisFormattingChangedBytes": false,
+        "storedBytesEqualSeparateOriginal": false,
+        "jsonSemanticsUnchangedByFormatting": true,
+        "jsonSemanticsEqualSeparateOriginal": false,
+        "description": "Formatting only relative to the copied packet. The listed reference/publication-context fields were adapted by the coordinator before this formatting pass; original evidence counts and verdicts are preserved.",
+        "coordinatorJsonReferenceOrPublicationContextChanges": [
+          "/logs/0/url",
+          "/logs/1/url",
+          "/logs/2/url",
+          "/logs/3/url",
+          "/logs/4/url",
+          "/publicationScope"
+        ]
+      }
+    },
+    {
+      "path": "g1-api-report.json.gz",
+      "encoding": "gzip",
+      "storedBytes": 349208,
+      "storedSha256": "5ef20f8a65b5f92d935bd0823a4af850129c3ec89e4c4c74ed34d3a81e503225",
+      "gitBlobSha": "8d00cf12fd86379cbcd4282ec466b2e1451049eb",
+      "originalBytes": 4340944,
+      "originalSha256": "aadbb74321d2e4df134cf55907235d4cfc1bb328f0b6ef1e4645f1578d26ef4b",
+      "originalSource": {
+        "kind": "coordinator-working-evidence",
+        "reference": "repair263-evidence/final-ci/g1-api-report.json",
+        "bytes": 4340944,
+        "sha256": "aadbb74321d2e4df134cf55907235d4cfc1bb328f0b6ef1e4645f1578d26ef4b"
+      },
+      "preFormatBytes": 349208,
+      "preFormatSha256": "5ef20f8a65b5f92d935bd0823a4af850129c3ec89e4c4c74ed34d3a81e503225",
+      "uncompressedBytes": 4340944,
+      "uncompressedSha256": "aadbb74321d2e4df134cf55907235d4cfc1bb328f0b6ef1e4645f1578d26ef4b",
+      "gzipHeaderMtime": 0,
+      "immutableCompressedBytesUnchanged": true,
+      "transformation": "Immutable gzip of original JSON bytes; not formatted or recompressed"
+    },
+    {
+      "path": "g1-gated-coverage-map.json",
+      "encoding": "text",
+      "storedBytes": 6376,
+      "storedSha256": "dac9ffedfc598bba355f2d30c6e5c4b678759bbd75189c668d8f625e5ba37774",
+      "gitBlobSha": "eb2ec96a53f01447c2e31cba65e2b8f7f87f4d2a",
+      "originalBytes": 6376,
+      "originalSha256": "dac9ffedfc598bba355f2d30c6e5c4b678759bbd75189c668d8f625e5ba37774",
+      "originalSource": {
+        "kind": "coordinator-working-evidence",
+        "reference": "repair263-evidence/final-ci/g1-gated-coverage-map.json",
+        "bytes": 6376,
+        "sha256": "dac9ffedfc598bba355f2d30c6e5c4b678759bbd75189c668d8f625e5ba37774"
+      },
+      "preFormatBytes": 6376,
+      "preFormatSha256": "dac9ffedfc598bba355f2d30c6e5c4b678759bbd75189c668d8f625e5ba37774",
+      "transformation": {
+        "formatter": "prettier@3.8.1",
+        "formatterInput": "Existing packet copy after coordinator reference relocation",
+        "thisFormattingChangedBytes": false,
+        "storedBytesEqualSeparateOriginal": true,
+        "jsonSemanticsUnchangedByFormatting": true,
+        "jsonSemanticsEqualSeparateOriginal": true,
+        "description": "Original JSON semantics retained; text whitespace/array layout may be formatted.",
+        "coordinatorJsonReferenceOrPublicationContextChanges": []
+      }
+    },
+    {
+      "path": "hosted/HOSTED_REFRESH_2026-12-11_021250Z.md",
+      "encoding": "text",
+      "storedBytes": 4094,
+      "storedSha256": "6f15d93807c0650c4ff9aad908b5158f5433208690408bda31b07e088ebd9c7d",
+      "gitBlobSha": "e0016e4be17a9d74faf667b99d77b8f8930c2b69",
+      "originalBytes": 3741,
+      "originalSha256": "dd4be45ec70f5d58e67ae862b253e877fa47011f3a8be84992bcc52159c83314",
+      "originalSource": {
+        "kind": "coordinator-working-evidence",
+        "reference": "repair263-evidence/hosted-refresh/HOSTED_REFRESH_2026-12-11_021250Z.md",
+        "bytes": 3741,
+        "sha256": "dd4be45ec70f5d58e67ae862b253e877fa47011f3a8be84992bcc52159c83314"
+      },
+      "preFormatBytes": 4036,
+      "preFormatSha256": "d09e55ec400e1d0f61ba212fe6198bed1bb2103eb5e59253fa9f6f962968d69e",
+      "transformation": {
+        "formatter": "prettier@3.8.1",
+        "formatterInput": "Existing packet copy after coordinator reference relocation",
+        "thisFormattingChangedBytes": false,
+        "storedBytesEqualSeparateOriginal": false,
+        "linkTargetsChangedFromSeparateOriginal": false,
+        "removedOriginalLinkTargets": [],
+        "addedPacketLinkTargets": [],
+        "description": "Coordinator-adapted Markdown copy with publication-relative links and normal formatting; not claimed byte-identical to the source report.",
+        "resourceUuidLabelClarification": {
+          "reason": "Two generic-api-key scan matches were verified to be Railway deployment resource UUIDs, not credentials. The labels now explicitly name that resource type; values and raw provider metadata are retained.",
+          "replacements": [
+            {
+              "from": "Staging API:",
+              "to": "Staging backend deployment resource UUID:"
+            },
+            {
+              "from": "Production API:",
+              "to": "Production backend deployment resource UUID:"
+            }
+          ],
+          "beforeStoredSha256": "d09e55ec400e1d0f61ba212fe6198bed1bb2103eb5e59253fa9f6f962968d69e",
+          "onlyTheseLabelReplacementsVerified": true,
+          "rawJsonUnchanged": true,
+          "verificationSource": "hosted/hosted-refresh-2026-12-11-021250z.json",
+          "verifiedResources": [
+            {
+              "resourceUuid": "41959d66-1d43-45b8-ac98-68a36fe4ab4f",
+              "sourceCommitHash": "b95e6b9dff689bab5257183fccd3376a2de04245",
+              "sourceJsonPointer": "/environments/0/boundedRecentDeploymentHistory/api/0"
+            },
+            {
+              "resourceUuid": "0e12f989-183d-4068-9490-5cc2fe1e51dd",
+              "sourceCommitHash": "3a73ff52b7d19a67c6c30279ea31038c186abb27",
+              "sourceJsonPointer": "/environments/1/boundedRecentDeploymentHistory/api/0"
+            }
+          ],
+          "scannerRulesOrAllowlistsChanged": false
+        }
+      }
+    },
+    {
+      "path": "hosted/hosted-refresh-2026-12-11-021250z.json",
+      "encoding": "text",
+      "storedBytes": 20125,
+      "storedSha256": "325dfe4011e5bef3c066692b9aeec8c80ddbf7897aa7da669877b08d5226acd3",
+      "gitBlobSha": "0bd2ede7f874dcdd655d775dc20db96d11d70089",
+      "originalBytes": 20441,
+      "originalSha256": "cbcb4c8eef11ab25606cf769de9d5898dd17a99431214c81d0051103c62177c9",
+      "originalSource": {
+        "kind": "coordinator-working-evidence",
+        "reference": "repair263-evidence/hosted-refresh/hosted-refresh-2026-12-11-021250z.json",
+        "bytes": 20441,
+        "sha256": "cbcb4c8eef11ab25606cf769de9d5898dd17a99431214c81d0051103c62177c9"
+      },
+      "preFormatBytes": 20125,
+      "preFormatSha256": "325dfe4011e5bef3c066692b9aeec8c80ddbf7897aa7da669877b08d5226acd3",
+      "transformation": {
+        "formatter": "prettier@3.8.1",
+        "formatterInput": "Existing packet copy after coordinator reference relocation",
+        "thisFormattingChangedBytes": false,
+        "storedBytesEqualSeparateOriginal": false,
+        "jsonSemanticsUnchangedByFormatting": true,
+        "jsonSemanticsEqualSeparateOriginal": true,
+        "description": "Original JSON semantics retained; text whitespace/array layout may be formatted.",
+        "coordinatorJsonReferenceOrPublicationContextChanges": []
+      }
+    },
+    {
+      "path": "hosted/vercel-readback.json",
+      "encoding": "text",
+      "storedBytes": 15918,
+      "storedSha256": "93bab536d49350985f63db5247bb4e87b96e86e0debfb9c39875f87c5290f325",
+      "gitBlobSha": "1c7bf1492897f0c5a70062255305fc15db7ac9fc",
+      "originalBytes": 15918,
+      "originalSha256": "93bab536d49350985f63db5247bb4e87b96e86e0debfb9c39875f87c5290f325",
+      "originalSource": {
+        "kind": "coordinator-working-evidence",
+        "reference": "repair263-evidence/hosted-refresh/vercel-readback.json",
+        "bytes": 15918,
+        "sha256": "93bab536d49350985f63db5247bb4e87b96e86e0debfb9c39875f87c5290f325"
+      },
+      "preFormatBytes": 15918,
+      "preFormatSha256": "93bab536d49350985f63db5247bb4e87b96e86e0debfb9c39875f87c5290f325",
+      "transformation": {
+        "formatter": "prettier@3.8.1",
+        "formatterInput": "Existing packet copy after coordinator reference relocation",
+        "thisFormattingChangedBytes": false,
+        "storedBytesEqualSeparateOriginal": true,
+        "jsonSemanticsUnchangedByFormatting": true,
+        "jsonSemanticsEqualSeparateOriginal": true,
+        "description": "Original JSON semantics retained; text whitespace/array layout may be formatted.",
+        "coordinatorJsonReferenceOrPublicationContextChanges": []
+      }
+    },
+    {
+      "path": "hosted/vercel-readback.md",
+      "encoding": "text",
+      "storedBytes": 4808,
+      "storedSha256": "26d7e207d9710e8df4d8d3a336d986f755cf36ec9322217e90401f12fa16d011",
+      "gitBlobSha": "1a0f93a385d165a44779a85bc9247b9220669174",
+      "originalBytes": 4526,
+      "originalSha256": "4487f176f61723c9e5bb6bd2d904607cbe1604446ca6cf02e414c3df7429c261",
+      "originalSource": {
+        "kind": "coordinator-working-evidence",
+        "reference": "repair263-evidence/hosted-refresh/vercel-readback.md",
+        "bytes": 4526,
+        "sha256": "4487f176f61723c9e5bb6bd2d904607cbe1604446ca6cf02e414c3df7429c261"
+      },
+      "preFormatBytes": 4808,
+      "preFormatSha256": "26d7e207d9710e8df4d8d3a336d986f755cf36ec9322217e90401f12fa16d011",
+      "transformation": {
+        "formatter": "prettier@3.8.1",
+        "formatterInput": "Existing packet copy after coordinator reference relocation",
+        "thisFormattingChangedBytes": false,
+        "storedBytesEqualSeparateOriginal": false,
+        "linkTargetsChangedFromSeparateOriginal": false,
+        "removedOriginalLinkTargets": [],
+        "addedPacketLinkTargets": [],
+        "description": "Coordinator-adapted Markdown copy with publication-relative links and normal formatting; not claimed byte-identical to the source report."
+      }
+    },
+    {
+      "path": "independent-packet-review.json",
+      "encoding": "text",
+      "storedBytes": 12100,
+      "storedSha256": "d04ee9d259f4618fea21b9feda1976f8d329aa5ddb62dbece8d8bee18070511b",
+      "gitBlobSha": "3f9c29a90e45930237c2bab7356809dc3cf13bc6",
+      "originalBytes": 12180,
+      "originalSha256": "600554d9450f0fc58235eb848634cf95a22441e995e1da7e9f7bf915e42edc6c",
+      "originalSource": {
+        "kind": "coordinator-working-evidence",
+        "reference": "repair263-evidence/audit-packet-review.json",
+        "bytes": 12180,
+        "sha256": "600554d9450f0fc58235eb848634cf95a22441e995e1da7e9f7bf915e42edc6c"
+      },
+      "preFormatBytes": 12180,
+      "preFormatSha256": "600554d9450f0fc58235eb848634cf95a22441e995e1da7e9f7bf915e42edc6c",
+      "transformation": {
+        "formatter": "prettier@3.8.1",
+        "formatterInput": "Existing packet copy after coordinator reference relocation",
+        "thisFormattingChangedBytes": true,
+        "storedBytesEqualSeparateOriginal": false,
+        "jsonSemanticsUnchangedByFormatting": true,
+        "jsonSemanticsEqualSeparateOriginal": true,
+        "description": "Original JSON semantics retained; text whitespace/array layout may be formatted.",
+        "coordinatorJsonReferenceOrPublicationContextChanges": []
+      }
+    },
+    {
+      "path": "independent-verdict.json",
+      "encoding": "text",
+      "storedBytes": 1201,
+      "storedSha256": "6f2c7029e26b1cccb1701bcf448f6cce56508a644c907505ea718daf88a56cb5",
+      "gitBlobSha": "baeb1dda6117655b4d61634faec22cbafe5dd10f",
+      "originalBytes": 1073,
+      "originalSha256": "49f777218964a562eaa7bf6164ecf6319fff434d425f08901d1be936fcab3a1a",
+      "originalSource": {
+        "kind": "coordinator-working-evidence",
+        "reference": "repair263-evidence/final-ci/pr263-9394-verdict.json",
+        "bytes": 1073,
+        "sha256": "49f777218964a562eaa7bf6164ecf6319fff434d425f08901d1be936fcab3a1a"
+      },
+      "preFormatBytes": 1201,
+      "preFormatSha256": "6f2c7029e26b1cccb1701bcf448f6cce56508a644c907505ea718daf88a56cb5",
+      "transformation": {
+        "formatter": "prettier@3.8.1",
+        "formatterInput": "Existing packet copy after coordinator reference relocation",
+        "thisFormattingChangedBytes": false,
+        "storedBytesEqualSeparateOriginal": false,
+        "jsonSemanticsUnchangedByFormatting": true,
+        "jsonSemanticsEqualSeparateOriginal": false,
+        "description": "Formatting only relative to the copied packet. The listed reference/publication-context fields were adapted by the coordinator before this formatting pass; original evidence counts and verdicts are preserved.",
+        "coordinatorJsonReferenceOrPublicationContextChanges": [
+          "/fullProtectionPolicyEvidence",
+          "/publicationNote"
+        ]
+      }
+    },
+    {
+      "path": "merge-receipt.json",
+      "encoding": "text",
+      "storedBytes": 760,
+      "storedSha256": "d5dd173f77535202c2d2fc532b60a7b6e1dd11d1cedab6b03fb5ec07f7d07ce0",
+      "gitBlobSha": "43975bc8f788b94599be9b370ad2b417d42fbdca",
+      "originalBytes": 760,
+      "originalSha256": "d5dd173f77535202c2d2fc532b60a7b6e1dd11d1cedab6b03fb5ec07f7d07ce0",
+      "originalSource": {
+        "kind": "coordinator-working-evidence",
+        "reference": "repair263-evidence/pr263-merge-receipt.json",
+        "bytes": 760,
+        "sha256": "d5dd173f77535202c2d2fc532b60a7b6e1dd11d1cedab6b03fb5ec07f7d07ce0"
+      },
+      "preFormatBytes": 760,
+      "preFormatSha256": "d5dd173f77535202c2d2fc532b60a7b6e1dd11d1cedab6b03fb5ec07f7d07ce0",
+      "transformation": {
+        "formatter": "prettier@3.8.1",
+        "formatterInput": "Existing packet copy after coordinator reference relocation",
+        "thisFormattingChangedBytes": false,
+        "storedBytesEqualSeparateOriginal": true,
+        "jsonSemanticsUnchangedByFormatting": true,
+        "jsonSemanticsEqualSeparateOriginal": true,
+        "description": "Original JSON semantics retained; text whitespace/array layout may be formatted.",
+        "coordinatorJsonReferenceOrPublicationContextChanges": []
+      }
+    },
+    {
+      "path": "post-merge/POST_MERGE_C9A21F5.md",
+      "encoding": "text",
+      "storedBytes": 7027,
+      "storedSha256": "985ed84200f0b83609f18b749a4b037afcfd19ae6b0624cdb1127b0092a6290c",
+      "gitBlobSha": "e867f30a6d2194a54ae5b09393e46b213c2bd48d",
+      "originalBytes": 5952,
+      "originalSha256": "409918404a3672d3fe814036c5df337d4b313a65a9cdc66853f7b3a5eb0682c7",
+      "originalSource": {
+        "kind": "coordinator-working-evidence",
+        "reference": "repair263-evidence/post-merge/POST_MERGE_C9A21F5.md",
+        "bytes": 5952,
+        "sha256": "409918404a3672d3fe814036c5df337d4b313a65a9cdc66853f7b3a5eb0682c7"
+      },
+      "preFormatBytes": 6453,
+      "preFormatSha256": "5d68035b608a725c7203e4dc82433855b5176ca75591292087bf69a5a27ecf0e",
+      "transformation": {
+        "formatter": "prettier@3.8.1",
+        "formatterInput": "Existing packet copy after coordinator reference relocation",
+        "thisFormattingChangedBytes": true,
+        "storedBytesEqualSeparateOriginal": false,
+        "linkTargetsChangedFromSeparateOriginal": false,
+        "removedOriginalLinkTargets": [],
+        "addedPacketLinkTargets": [],
+        "description": "Coordinator-adapted Markdown copy with publication-relative links and normal formatting; not claimed byte-identical to the source report."
+      }
+    },
+    {
+      "path": "post-merge/browser-skip-classification.json",
+      "encoding": "text",
+      "storedBytes": 23882,
+      "storedSha256": "8cbc5e65df81d9ce1a75ca81c49fb9c2de61d175ce57d97806cf7e89af4f6bc8",
+      "gitBlobSha": "cd88bc352adef368c9b6a3948c211543e77b4fad",
+      "originalBytes": 23882,
+      "originalSha256": "8cbc5e65df81d9ce1a75ca81c49fb9c2de61d175ce57d97806cf7e89af4f6bc8",
+      "originalSource": {
+        "kind": "coordinator-working-evidence",
+        "reference": "repair263-evidence/post-merge/browser-skip-classification.json",
+        "bytes": 23882,
+        "sha256": "8cbc5e65df81d9ce1a75ca81c49fb9c2de61d175ce57d97806cf7e89af4f6bc8"
+      },
+      "preFormatBytes": 23882,
+      "preFormatSha256": "8cbc5e65df81d9ce1a75ca81c49fb9c2de61d175ce57d97806cf7e89af4f6bc8",
+      "transformation": {
+        "formatter": "prettier@3.8.1",
+        "formatterInput": "Existing packet copy after coordinator reference relocation",
+        "thisFormattingChangedBytes": false,
+        "storedBytesEqualSeparateOriginal": true,
+        "jsonSemanticsUnchangedByFormatting": true,
+        "jsonSemanticsEqualSeparateOriginal": true,
+        "description": "Original JSON semantics retained; text whitespace/array layout may be formatted.",
+        "coordinatorJsonReferenceOrPublicationContextChanges": []
+      }
+    },
+    {
+      "path": "post-merge/cd-skipped-jobs.json",
+      "encoding": "text",
+      "storedBytes": 3436,
+      "storedSha256": "563518bd88035e368cbefa21e18c24679faf4a33404a3be0c6adc3841a95aa00",
+      "gitBlobSha": "5a5218190362a4ca9de6b5abf5d5da0fc729fe07",
+      "originalBytes": 3484,
+      "originalSha256": "4304ad8f234d87f7cf99c873dc4a9948c2b0f0e0fc57228cc75e61816e153bb3",
+      "originalSource": {
+        "kind": "coordinator-working-evidence",
+        "reference": "repair263-evidence/post-merge/cd-skipped-jobs.json",
+        "bytes": 3484,
+        "sha256": "4304ad8f234d87f7cf99c873dc4a9948c2b0f0e0fc57228cc75e61816e153bb3"
+      },
+      "preFormatBytes": 3484,
+      "preFormatSha256": "4304ad8f234d87f7cf99c873dc4a9948c2b0f0e0fc57228cc75e61816e153bb3",
+      "transformation": {
+        "formatter": "prettier@3.8.1",
+        "formatterInput": "Existing packet copy after coordinator reference relocation",
+        "thisFormattingChangedBytes": true,
+        "storedBytesEqualSeparateOriginal": false,
+        "jsonSemanticsUnchangedByFormatting": true,
+        "jsonSemanticsEqualSeparateOriginal": true,
+        "description": "Original JSON semantics retained; text whitespace/array layout may be formatted.",
+        "coordinatorJsonReferenceOrPublicationContextChanges": []
+      }
+    },
+    {
+      "path": "post-merge/critical-regression-results.json",
+      "encoding": "text",
+      "storedBytes": 23231,
+      "storedSha256": "08803085defb542dda2152ce1e13d3cdc94e1b32ff678ffc6d9e323e7e70c6df",
+      "gitBlobSha": "1785310539b3d9cfd0e51137a4c5663bcdcdaacc",
+      "originalBytes": 23231,
+      "originalSha256": "08803085defb542dda2152ce1e13d3cdc94e1b32ff678ffc6d9e323e7e70c6df",
+      "originalSource": {
+        "kind": "coordinator-working-evidence",
+        "reference": "repair263-evidence/post-merge/critical-regression-results.json",
+        "bytes": 23231,
+        "sha256": "08803085defb542dda2152ce1e13d3cdc94e1b32ff678ffc6d9e323e7e70c6df"
+      },
+      "preFormatBytes": 23231,
+      "preFormatSha256": "08803085defb542dda2152ce1e13d3cdc94e1b32ff678ffc6d9e323e7e70c6df",
+      "transformation": {
+        "formatter": "prettier@3.8.1",
+        "formatterInput": "Existing packet copy after coordinator reference relocation",
+        "thisFormattingChangedBytes": false,
+        "storedBytesEqualSeparateOriginal": true,
+        "jsonSemanticsUnchangedByFormatting": true,
+        "jsonSemanticsEqualSeparateOriginal": true,
+        "description": "Original JSON semantics retained; text whitespace/array layout may be formatted.",
+        "coordinatorJsonReferenceOrPublicationContextChanges": []
+      }
+    },
+    {
+      "path": "post-merge/evidence-manifest.json",
+      "encoding": "text",
+      "storedBytes": 9731,
+      "storedSha256": "4b075dce355932e8497c97f9e765d593dfd46fc4b8684916ff42b7fc64383b50",
+      "gitBlobSha": "b6aefb9c470c7a762b2ee82fbe56afa295317702",
+      "originalBytes": 9731,
+      "originalSha256": "4b075dce355932e8497c97f9e765d593dfd46fc4b8684916ff42b7fc64383b50",
+      "originalSource": {
+        "kind": "coordinator-working-evidence",
+        "reference": "repair263-evidence/post-merge/evidence-manifest.json",
+        "bytes": 9731,
+        "sha256": "4b075dce355932e8497c97f9e765d593dfd46fc4b8684916ff42b7fc64383b50"
+      },
+      "preFormatBytes": 9731,
+      "preFormatSha256": "4b075dce355932e8497c97f9e765d593dfd46fc4b8684916ff42b7fc64383b50",
+      "transformation": {
+        "formatter": "prettier@3.8.1",
+        "formatterInput": "Existing packet copy after coordinator reference relocation",
+        "thisFormattingChangedBytes": false,
+        "storedBytesEqualSeparateOriginal": true,
+        "jsonSemanticsUnchangedByFormatting": true,
+        "jsonSemanticsEqualSeparateOriginal": true,
+        "description": "Original JSON semantics retained; text whitespace/array layout may be formatted.",
+        "coordinatorJsonReferenceOrPublicationContextChanges": []
+      }
+    },
+    {
+      "path": "post-merge/execution-summary.json",
+      "encoding": "text",
+      "storedBytes": 3545,
+      "storedSha256": "53d97292a69a185abadb8bdb9f44f00ba692c55da30bf11dd4d12001910bc361",
+      "gitBlobSha": "17fd4505412cf5484a22e06bd4f6d1048935d188",
+      "originalBytes": 3545,
+      "originalSha256": "53d97292a69a185abadb8bdb9f44f00ba692c55da30bf11dd4d12001910bc361",
+      "originalSource": {
+        "kind": "coordinator-working-evidence",
+        "reference": "repair263-evidence/post-merge/execution-summary.json",
+        "bytes": 3545,
+        "sha256": "53d97292a69a185abadb8bdb9f44f00ba692c55da30bf11dd4d12001910bc361"
+      },
+      "preFormatBytes": 3545,
+      "preFormatSha256": "53d97292a69a185abadb8bdb9f44f00ba692c55da30bf11dd4d12001910bc361",
+      "transformation": {
+        "formatter": "prettier@3.8.1",
+        "formatterInput": "Existing packet copy after coordinator reference relocation",
+        "thisFormattingChangedBytes": false,
+        "storedBytesEqualSeparateOriginal": true,
+        "jsonSemanticsUnchangedByFormatting": true,
+        "jsonSemanticsEqualSeparateOriginal": true,
+        "description": "Original JSON semantics retained; text whitespace/array layout may be formatted.",
+        "coordinatorJsonReferenceOrPublicationContextChanges": []
+      }
+    },
+    {
+      "path": "post-merge/nonblocking-warnings.json",
+      "encoding": "text",
+      "storedBytes": 12143,
+      "storedSha256": "c081ecd30ecb5eb3b817bc8c2c38789c2a5f3e458604b65c48eaa03c1ac28019",
+      "gitBlobSha": "2c03a4cca1283f9cd5eabe83d876963f5d70a4ea",
+      "originalBytes": 12143,
+      "originalSha256": "c081ecd30ecb5eb3b817bc8c2c38789c2a5f3e458604b65c48eaa03c1ac28019",
+      "originalSource": {
+        "kind": "coordinator-working-evidence",
+        "reference": "repair263-evidence/post-merge/nonblocking-warnings.json",
+        "bytes": 12143,
+        "sha256": "c081ecd30ecb5eb3b817bc8c2c38789c2a5f3e458604b65c48eaa03c1ac28019"
+      },
+      "preFormatBytes": 12143,
+      "preFormatSha256": "c081ecd30ecb5eb3b817bc8c2c38789c2a5f3e458604b65c48eaa03c1ac28019",
+      "transformation": {
+        "formatter": "prettier@3.8.1",
+        "formatterInput": "Existing packet copy after coordinator reference relocation",
+        "thisFormattingChangedBytes": false,
+        "storedBytesEqualSeparateOriginal": true,
+        "jsonSemanticsUnchangedByFormatting": true,
+        "jsonSemanticsEqualSeparateOriginal": true,
+        "description": "Original JSON semantics retained; text whitespace/array layout may be formatted.",
+        "coordinatorJsonReferenceOrPublicationContextChanges": []
+      }
+    },
+    {
+      "path": "post-merge/post-merge-snapshot.json.gz",
+      "encoding": "gzip",
+      "storedBytes": 111304,
+      "storedSha256": "66d9f6fc56f9122d442c32210d143842afc1519f64fe3d405c6b676f2dd48b21",
+      "gitBlobSha": "ff59356ea67f9107b3a9d14c7d5fabb3d748eb8e",
+      "originalBytes": 1334676,
+      "originalSha256": "9be33a5cec46de2b13be7c702e2bf33d718d95966a832623e824014af6a6f510",
+      "originalSource": {
+        "kind": "coordinator-working-evidence",
+        "reference": "repair263-evidence/post-merge/post-merge-snapshot.json",
+        "bytes": 1334676,
+        "sha256": "9be33a5cec46de2b13be7c702e2bf33d718d95966a832623e824014af6a6f510"
+      },
+      "preFormatBytes": 111304,
+      "preFormatSha256": "66d9f6fc56f9122d442c32210d143842afc1519f64fe3d405c6b676f2dd48b21",
+      "uncompressedBytes": 1334676,
+      "uncompressedSha256": "9be33a5cec46de2b13be7c702e2bf33d718d95966a832623e824014af6a6f510",
+      "gzipHeaderMtime": 0,
+      "immutableCompressedBytesUnchanged": true,
+      "transformation": "Immutable gzip of original JSON bytes; not formatted or recompressed"
+    },
+    {
+      "path": "post-merge/r18-cross-role.json",
+      "encoding": "text",
+      "storedBytes": 188,
+      "storedSha256": "6f18e48fd1402c7782ef32d7e99261719e15c495ab65947a08bc08f615b6205d",
+      "gitBlobSha": "1668e3be67de5cd5716b1d68d94fe305c3b10da2",
+      "originalBytes": 188,
+      "originalSha256": "6f18e48fd1402c7782ef32d7e99261719e15c495ab65947a08bc08f615b6205d",
+      "originalSource": {
+        "kind": "coordinator-working-evidence",
+        "reference": "repair263-evidence/post-merge/r18-cross-role.json",
+        "bytes": 188,
+        "sha256": "6f18e48fd1402c7782ef32d7e99261719e15c495ab65947a08bc08f615b6205d"
+      },
+      "preFormatBytes": 188,
+      "preFormatSha256": "6f18e48fd1402c7782ef32d7e99261719e15c495ab65947a08bc08f615b6205d",
+      "transformation": {
+        "formatter": "prettier@3.8.1",
+        "formatterInput": "Existing packet copy after coordinator reference relocation",
+        "thisFormattingChangedBytes": false,
+        "storedBytesEqualSeparateOriginal": true,
+        "jsonSemanticsUnchangedByFormatting": true,
+        "jsonSemanticsEqualSeparateOriginal": true,
+        "description": "Original JSON semantics retained; text whitespace/array layout may be formatted.",
+        "coordinatorJsonReferenceOrPublicationContextChanges": []
+      }
+    },
+    {
+      "path": "post-merge/root-verdict.json",
+      "encoding": "text",
+      "storedBytes": 478,
+      "storedSha256": "9f754326d5401b8781761b3cacabec7a5ecc57c9bb15156ecd9fa3dc344b07dc",
+      "gitBlobSha": "a3cd4d9be8c95b88ee6ad842b671f5f8d052c00c",
+      "originalBytes": 478,
+      "originalSha256": "9f754326d5401b8781761b3cacabec7a5ecc57c9bb15156ecd9fa3dc344b07dc",
+      "originalSource": {
+        "kind": "coordinator-working-evidence",
+        "reference": "repair263-evidence/post-merge/root-verdict.json",
+        "bytes": 478,
+        "sha256": "9f754326d5401b8781761b3cacabec7a5ecc57c9bb15156ecd9fa3dc344b07dc"
+      },
+      "preFormatBytes": 478,
+      "preFormatSha256": "9f754326d5401b8781761b3cacabec7a5ecc57c9bb15156ecd9fa3dc344b07dc",
+      "transformation": {
+        "formatter": "prettier@3.8.1",
+        "formatterInput": "Existing packet copy after coordinator reference relocation",
+        "thisFormattingChangedBytes": false,
+        "storedBytesEqualSeparateOriginal": true,
+        "jsonSemanticsUnchangedByFormatting": true,
+        "jsonSemanticsEqualSeparateOriginal": true,
+        "description": "Original JSON semantics retained; text whitespace/array layout may be formatted.",
+        "coordinatorJsonReferenceOrPublicationContextChanges": []
+      }
+    },
+    {
+      "path": "post-merge/verified-artifact-r18.json",
+      "encoding": "text",
+      "storedBytes": 737,
+      "storedSha256": "4a40633d29ca6b6b06140e3c5a382459732cb634544305570e1b19b7180e76f6",
+      "gitBlobSha": "10288bd0c02ff4359727f71647fb163a06ed6585",
+      "originalBytes": 737,
+      "originalSha256": "4a40633d29ca6b6b06140e3c5a382459732cb634544305570e1b19b7180e76f6",
+      "originalSource": {
+        "kind": "coordinator-working-evidence",
+        "reference": "repair263-evidence/post-merge/verified-artifact-r18.json",
+        "bytes": 737,
+        "sha256": "4a40633d29ca6b6b06140e3c5a382459732cb634544305570e1b19b7180e76f6"
+      },
+      "preFormatBytes": 737,
+      "preFormatSha256": "4a40633d29ca6b6b06140e3c5a382459732cb634544305570e1b19b7180e76f6",
+      "transformation": {
+        "formatter": "prettier@3.8.1",
+        "formatterInput": "Existing packet copy after coordinator reference relocation",
+        "thisFormattingChangedBytes": false,
+        "storedBytesEqualSeparateOriginal": true,
+        "jsonSemanticsUnchangedByFormatting": true,
+        "jsonSemanticsEqualSeparateOriginal": true,
+        "description": "Original JSON semantics retained; text whitespace/array layout may be formatted.",
+        "coordinatorJsonReferenceOrPublicationContextChanges": []
+      }
+    },
+    {
+      "path": "post-merge/verified-artifacts-initial.json",
+      "encoding": "text",
+      "storedBytes": 3036,
+      "storedSha256": "6c698bfc488f72e9524eeccd23510fd75caf7379e3ad44abe9d02446832fffa5",
+      "gitBlobSha": "60d4651107422438ddb9f45ea23f01cb25bf9000",
+      "originalBytes": 3036,
+      "originalSha256": "6c698bfc488f72e9524eeccd23510fd75caf7379e3ad44abe9d02446832fffa5",
+      "originalSource": {
+        "kind": "coordinator-working-evidence",
+        "reference": "repair263-evidence/post-merge/verified-artifacts-initial.json",
+        "bytes": 3036,
+        "sha256": "6c698bfc488f72e9524eeccd23510fd75caf7379e3ad44abe9d02446832fffa5"
+      },
+      "preFormatBytes": 3036,
+      "preFormatSha256": "6c698bfc488f72e9524eeccd23510fd75caf7379e3ad44abe9d02446832fffa5",
+      "transformation": {
+        "formatter": "prettier@3.8.1",
+        "formatterInput": "Existing packet copy after coordinator reference relocation",
+        "thisFormattingChangedBytes": false,
+        "storedBytesEqualSeparateOriginal": true,
+        "jsonSemanticsUnchangedByFormatting": true,
+        "jsonSemanticsEqualSeparateOriginal": true,
+        "description": "Original JSON semantics retained; text whitespace/array layout may be formatted.",
+        "coordinatorJsonReferenceOrPublicationContextChanges": []
+      }
+    },
+    {
+      "path": "post-merge/workflow-applicability.json",
+      "encoding": "text",
+      "storedBytes": 13086,
+      "storedSha256": "aed6912a0736645194c3d38e39aaf3f02003e7960e6637b56d357232306cd0dc",
+      "gitBlobSha": "029a5f0db6aedb6f0c2680534024ff6fb8f107eb",
+      "originalBytes": 13382,
+      "originalSha256": "ba99a73ed2a2d2545574bd79f5b5065498812cf09a1b18b86c36e3d3c5762ab5",
+      "originalSource": {
+        "kind": "coordinator-working-evidence",
+        "reference": "repair263-evidence/post-merge/workflow-applicability.json",
+        "bytes": 13382,
+        "sha256": "ba99a73ed2a2d2545574bd79f5b5065498812cf09a1b18b86c36e3d3c5762ab5"
+      },
+      "preFormatBytes": 13382,
+      "preFormatSha256": "ba99a73ed2a2d2545574bd79f5b5065498812cf09a1b18b86c36e3d3c5762ab5",
+      "transformation": {
+        "formatter": "prettier@3.8.1",
+        "formatterInput": "Existing packet copy after coordinator reference relocation",
+        "thisFormattingChangedBytes": true,
+        "storedBytesEqualSeparateOriginal": false,
+        "jsonSemanticsUnchangedByFormatting": true,
+        "jsonSemanticsEqualSeparateOriginal": true,
+        "description": "Original JSON semantics retained; text whitespace/array layout may be formatted.",
+        "coordinatorJsonReferenceOrPublicationContextChanges": []
+      }
+    },
+    {
+      "path": "premerge-snapshot.json.gz",
+      "encoding": "gzip",
+      "storedBytes": 115600,
+      "storedSha256": "a19f48710684b53995c041c67ba481ef0220741d3659a832936194486d1858e5",
+      "gitBlobSha": "2d7c5a26f23cb0b5c71c219fcd3c3b6062951488",
+      "originalBytes": 1281860,
+      "originalSha256": "9b9d1308c9be8390f5916c719f3cfa1dd534cf4302eabaf4f5ecbc8b1d4cbb4d",
+      "originalSource": {
+        "kind": "coordinator-working-evidence",
+        "reference": "repair263-evidence/final-ci/pr263-9394-snapshot.json",
+        "bytes": 1281860,
+        "sha256": "9b9d1308c9be8390f5916c719f3cfa1dd534cf4302eabaf4f5ecbc8b1d4cbb4d"
+      },
+      "preFormatBytes": 115600,
+      "preFormatSha256": "a19f48710684b53995c041c67ba481ef0220741d3659a832936194486d1858e5",
+      "uncompressedBytes": 1281860,
+      "uncompressedSha256": "9b9d1308c9be8390f5916c719f3cfa1dd534cf4302eabaf4f5ecbc8b1d4cbb4d",
+      "gzipHeaderMtime": 0,
+      "immutableCompressedBytesUnchanged": true,
+      "transformation": "Immutable gzip of original JSON bytes; not formatted or recompressed"
+    },
+    {
+      "path": "premerge-support.json.gz",
+      "encoding": "gzip",
+      "storedBytes": 14334,
+      "storedSha256": "01a5cd273789bc0991e77deb2551a7b534ff2f9abb553f6b894d4e6495883896",
+      "gitBlobSha": "9e69aef98bb6edd572a3c9c743fe8a68b9673bd3",
+      "originalBytes": 450781,
+      "originalSha256": "af676c441b3011b7356295611276c0a0b71f7571aec644941dbf173e4a8ecddd",
+      "originalSource": {
+        "kind": "coordinator-working-evidence",
+        "reference": "repair263-evidence/final-ci/pr263-9394-support.json",
+        "bytes": 450781,
+        "sha256": "af676c441b3011b7356295611276c0a0b71f7571aec644941dbf173e4a8ecddd"
+      },
+      "preFormatBytes": 14334,
+      "preFormatSha256": "01a5cd273789bc0991e77deb2551a7b534ff2f9abb553f6b894d4e6495883896",
+      "uncompressedBytes": 450781,
+      "uncompressedSha256": "af676c441b3011b7356295611276c0a0b71f7571aec644941dbf173e4a8ecddd",
+      "gzipHeaderMtime": 0,
+      "immutableCompressedBytesUnchanged": true,
+      "transformation": "Immutable gzip of original JSON bytes; not formatted or recompressed"
+    },
+    {
+      "path": "protection-ui-readback.json",
+      "encoding": "text",
+      "storedBytes": 1515,
+      "storedSha256": "a7dfbcb0a2d9deb0cb5c93cc4ce38b9b971d09acf150c6e8e9c94488b2c5bdca",
+      "gitBlobSha": "9643313235cfe3aedcc3ed6772170f33be1e131f",
+      "originalBytes": 1749,
+      "originalSha256": "1ef049d5dd130e3e025d177c29ec5b2f8968857a1e1ba49adb64675e7a331c09",
+      "originalSource": {
+        "kind": "coordinator-working-evidence",
+        "reference": "repair263-evidence/protection-ui-readback.json",
+        "bytes": 1749,
+        "sha256": "1ef049d5dd130e3e025d177c29ec5b2f8968857a1e1ba49adb64675e7a331c09"
+      },
+      "preFormatBytes": 1515,
+      "preFormatSha256": "a7dfbcb0a2d9deb0cb5c93cc4ce38b9b971d09acf150c6e8e9c94488b2c5bdca",
+      "transformation": {
+        "formatter": "prettier@3.8.1",
+        "formatterInput": "Existing packet copy after coordinator reference relocation",
+        "thisFormattingChangedBytes": false,
+        "storedBytesEqualSeparateOriginal": false,
+        "jsonSemanticsUnchangedByFormatting": true,
+        "jsonSemanticsEqualSeparateOriginal": true,
+        "description": "Original JSON semantics retained; text whitespace/array layout may be formatted.",
+        "coordinatorJsonReferenceOrPublicationContextChanges": []
+      }
+    },
+    {
+      "path": "r17d-admin-browser-ci.json",
+      "encoding": "text",
+      "storedBytes": 1728,
+      "storedSha256": "ee517676f9c280da158985e7f2cc4e18aaf527996dee4c908299f65822e4bd92",
+      "gitBlobSha": "386854abf31bbf5e4cfd8f43ca6b1b7b408a8506",
+      "originalBytes": 1314,
+      "originalSha256": "9defa9eb17409bdd8304152a7c3e83baccb20be6108d5d97e2e82d3f42fb8b25",
+      "originalSource": {
+        "kind": "coordinator-working-evidence",
+        "reference": "repair263-evidence/final-ci/r17d-admin-browser-ci.json",
+        "bytes": 1314,
+        "sha256": "9defa9eb17409bdd8304152a7c3e83baccb20be6108d5d97e2e82d3f42fb8b25"
+      },
+      "preFormatBytes": 1728,
+      "preFormatSha256": "ee517676f9c280da158985e7f2cc4e18aaf527996dee4c908299f65822e4bd92",
+      "transformation": {
+        "formatter": "prettier@3.8.1",
+        "formatterInput": "Existing packet copy after coordinator reference relocation",
+        "thisFormattingChangedBytes": false,
+        "storedBytesEqualSeparateOriginal": false,
+        "jsonSemanticsUnchangedByFormatting": true,
+        "jsonSemanticsEqualSeparateOriginal": true,
+        "description": "Original JSON semantics retained; text whitespace/array layout may be formatted.",
+        "coordinatorJsonReferenceOrPublicationContextChanges": []
+      }
+    },
+    {
+      "path": "r17d-admin-ci.json",
+      "encoding": "text",
+      "storedBytes": 14511,
+      "storedSha256": "eeee4d43829bcf15154c6adfcb1ffa4910bdc81b2b7c7a33327f3b2209300b26",
+      "gitBlobSha": "27a247bc541f4ad87c2ba93463cc77fd462ab3d5",
+      "originalBytes": 10676,
+      "originalSha256": "271cfecc1b434675b02ddd92691d41da03c110b82a5bf73e4461f7fcfd06c406",
+      "originalSource": {
+        "kind": "coordinator-working-evidence",
+        "reference": "repair263-evidence/final-ci/r17d-admin-ci.json",
+        "bytes": 10676,
+        "sha256": "271cfecc1b434675b02ddd92691d41da03c110b82a5bf73e4461f7fcfd06c406"
+      },
+      "preFormatBytes": 14511,
+      "preFormatSha256": "eeee4d43829bcf15154c6adfcb1ffa4910bdc81b2b7c7a33327f3b2209300b26",
+      "transformation": {
+        "formatter": "prettier@3.8.1",
+        "formatterInput": "Existing packet copy after coordinator reference relocation",
+        "thisFormattingChangedBytes": false,
+        "storedBytesEqualSeparateOriginal": false,
+        "jsonSemanticsUnchangedByFormatting": true,
+        "jsonSemanticsEqualSeparateOriginal": true,
+        "description": "Original JSON semantics retained; text whitespace/array layout may be formatted.",
+        "coordinatorJsonReferenceOrPublicationContextChanges": []
+      }
+    },
+    {
+      "path": "r18-cross-role.json",
+      "encoding": "text",
+      "storedBytes": 188,
+      "storedSha256": "9978e8b3670b3110a5effdb739141ea2cec4f6b2cd415ed687aba4b7362f83c0",
+      "gitBlobSha": "4016fec863f1f9644a681b601dec1e8d7bd5c3f6",
+      "originalBytes": 188,
+      "originalSha256": "9978e8b3670b3110a5effdb739141ea2cec4f6b2cd415ed687aba4b7362f83c0",
+      "originalSource": {
+        "kind": "coordinator-working-evidence",
+        "reference": "repair263-evidence/final-ci/r18-cross-role.json",
+        "bytes": 188,
+        "sha256": "9978e8b3670b3110a5effdb739141ea2cec4f6b2cd415ed687aba4b7362f83c0"
+      },
+      "preFormatBytes": 188,
+      "preFormatSha256": "9978e8b3670b3110a5effdb739141ea2cec4f6b2cd415ed687aba4b7362f83c0",
+      "transformation": {
+        "formatter": "prettier@3.8.1",
+        "formatterInput": "Existing packet copy after coordinator reference relocation",
+        "thisFormattingChangedBytes": false,
+        "storedBytesEqualSeparateOriginal": true,
+        "jsonSemanticsUnchangedByFormatting": true,
+        "jsonSemanticsEqualSeparateOriginal": true,
+        "description": "Original JSON semantics retained; text whitespace/array layout may be formatted.",
+        "coordinatorJsonReferenceOrPublicationContextChanges": []
+      }
+    },
+    {
+      "path": "r22-process-report.json",
+      "encoding": "text",
+      "storedBytes": 3208,
+      "storedSha256": "774029c32efd7e6662e042e9d03bea5f59afb6c4f808e147ae93ed69d6b622b8",
+      "gitBlobSha": "32c8819974a1c0eef1435c5417cd7d41fd208751",
+      "originalBytes": 2422,
+      "originalSha256": "cd9ad6f87589c1a0e872255aaa974f62cc98fb26825049ed5c266137da0bd086",
+      "originalSource": {
+        "kind": "coordinator-working-evidence",
+        "reference": "repair263-evidence/final-ci/r22-process-report.json",
+        "bytes": 2422,
+        "sha256": "cd9ad6f87589c1a0e872255aaa974f62cc98fb26825049ed5c266137da0bd086"
+      },
+      "preFormatBytes": 3208,
+      "preFormatSha256": "774029c32efd7e6662e042e9d03bea5f59afb6c4f808e147ae93ed69d6b622b8",
+      "transformation": {
+        "formatter": "prettier@3.8.1",
+        "formatterInput": "Existing packet copy after coordinator reference relocation",
+        "thisFormattingChangedBytes": false,
+        "storedBytesEqualSeparateOriginal": false,
+        "jsonSemanticsUnchangedByFormatting": true,
+        "jsonSemanticsEqualSeparateOriginal": true,
+        "description": "Original JSON semantics retained; text whitespace/array layout may be formatted.",
+        "coordinatorJsonReferenceOrPublicationContextChanges": []
+      }
+    },
+    {
+      "path": "retention-ci-report.json",
+      "encoding": "text",
+      "storedBytes": 21894,
+      "storedSha256": "af4a67d4e17df4186e0b2e593dc975065a39dc57b2e174fb626aaaa8643c4eeb",
+      "gitBlobSha": "47542d9719fe5827e93dd3f2ac346451a8bc6954",
+      "originalBytes": 16199,
+      "originalSha256": "a6cfb7085594a8f6be9a15fa6155c2557a418aaba47b97b4eea44ff0a96616c1",
+      "originalSource": {
+        "kind": "coordinator-working-evidence",
+        "reference": "repair263-evidence/final-ci/retention-ci-report.json",
+        "bytes": 16199,
+        "sha256": "a6cfb7085594a8f6be9a15fa6155c2557a418aaba47b97b4eea44ff0a96616c1"
+      },
+      "preFormatBytes": 21894,
+      "preFormatSha256": "af4a67d4e17df4186e0b2e593dc975065a39dc57b2e174fb626aaaa8643c4eeb",
+      "transformation": {
+        "formatter": "prettier@3.8.1",
+        "formatterInput": "Existing packet copy after coordinator reference relocation",
+        "thisFormattingChangedBytes": false,
+        "storedBytesEqualSeparateOriginal": false,
+        "jsonSemanticsUnchangedByFormatting": true,
+        "jsonSemanticsEqualSeparateOriginal": true,
+        "description": "Original JSON semantics retained; text whitespace/array layout may be formatted.",
+        "coordinatorJsonReferenceOrPublicationContextChanges": []
+      }
+    },
+    {
+      "path": "root-verdict.json",
+      "encoding": "text",
+      "storedBytes": 1116,
+      "storedSha256": "b10f04e21bcfcc6f783afeeb20c25f319c2e280e48b125d2e1eab9b59cede573",
+      "gitBlobSha": "7f9c1ce373415f361cf3bd57116f56d55e46b649",
+      "originalBytes": 1116,
+      "originalSha256": "b10f04e21bcfcc6f783afeeb20c25f319c2e280e48b125d2e1eab9b59cede573",
+      "originalSource": {
+        "kind": "coordinator-working-evidence",
+        "reference": "repair263-evidence/final-ci/pr263-9394-root-verdict.json",
+        "bytes": 1116,
+        "sha256": "b10f04e21bcfcc6f783afeeb20c25f319c2e280e48b125d2e1eab9b59cede573"
+      },
+      "preFormatBytes": 1116,
+      "preFormatSha256": "b10f04e21bcfcc6f783afeeb20c25f319c2e280e48b125d2e1eab9b59cede573",
+      "transformation": {
+        "formatter": "prettier@3.8.1",
+        "formatterInput": "Existing packet copy after coordinator reference relocation",
+        "thisFormattingChangedBytes": false,
+        "storedBytesEqualSeparateOriginal": true,
+        "jsonSemanticsUnchangedByFormatting": true,
+        "jsonSemanticsEqualSeparateOriginal": true,
+        "description": "Original JSON semantics retained; text whitespace/array layout may be formatted.",
+        "coordinatorJsonReferenceOrPublicationContextChanges": []
+      }
+    },
+    {
+      "path": "security-readback.json",
+      "encoding": "text",
+      "storedBytes": 2447,
+      "storedSha256": "f7ff7c9e68eaf499bd37442ccf999301742ec4808b960afc1a500d36363e40a6",
+      "gitBlobSha": "309bee436fc963e7c2c0bc3c8efd56b96e8e1e63",
+      "originalBytes": 2495,
+      "originalSha256": "e4a0bb0d232de5e0eeb0d282723a83f9e04aafd6ee34c67c934aac727bd4db2f",
+      "originalSource": {
+        "kind": "coordinator-working-evidence",
+        "reference": "repair263-evidence/security-postmerge-readback.json",
+        "bytes": 2495,
+        "sha256": "e4a0bb0d232de5e0eeb0d282723a83f9e04aafd6ee34c67c934aac727bd4db2f"
+      },
+      "preFormatBytes": 2447,
+      "preFormatSha256": "f7ff7c9e68eaf499bd37442ccf999301742ec4808b960afc1a500d36363e40a6",
+      "transformation": {
+        "formatter": "prettier@3.8.1",
+        "formatterInput": "Existing packet copy after coordinator reference relocation",
+        "thisFormattingChangedBytes": false,
+        "storedBytesEqualSeparateOriginal": false,
+        "jsonSemanticsUnchangedByFormatting": true,
+        "jsonSemanticsEqualSeparateOriginal": true,
+        "description": "Original JSON semantics retained; text whitespace/array layout may be formatted.",
+        "coordinatorJsonReferenceOrPublicationContextChanges": []
+      }
+    }
+  ],
+  "totals": {
+    "filesExcludingManifest": 41,
+    "textFiles": 36,
+    "gzipFiles": 5,
+    "storedBytesExcludingManifest": 919234,
+    "knownSeparateOriginalSources": 40,
+    "uncompressedGzipBytes": 7515894
+  },
+  "revisionNotes": [
+    {
+      "atUtc": "2026-12-11T03:47:20Z",
+      "path": "hosted/HOSTED_REFRESH_2026-12-11_021250Z.md",
+      "change": "Clarified two deployment-resource UUID labels after scan review; retained original identifiers, source hashes and raw JSON. No suppression, allowlist or scanner-rule change."
+    }
+  ]
+}

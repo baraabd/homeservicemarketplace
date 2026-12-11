@@ -1,0 +1,99 @@
+{
+  "schemaVersion": 1,
+  "repository": "baraabd/homeservicemarketplace",
+  "observedAt": "2026-12-11T04:09:31Z",
+  "timezone": "UTC",
+  "status": "PREPARED_NOT_SAVED_GITHUB_SUDO_REQUIRED",
+  "branch": "main",
+  "sourceSha": "3a73ff52b7d19a67c6c30279ea31038c186abb27",
+  "protectedBefore": false,
+  "protectedAfter": false,
+  "requiredChecksAfter": {
+    "enforcement_level": "off",
+    "contexts": [],
+    "checks": []
+  },
+  "repositoryRulesets": [],
+  "uiRuleInventory": "Only develop was present in the authenticated branch-rule list before preparing the new main rule.",
+  "preparedPolicy": {
+    "pattern": "main",
+    "requirePullRequest": true,
+    "requiredApprovingReviewCount": 0,
+    "dismissStaleReviews": true,
+    "requireStatusChecks": true,
+    "strictUpToDate": true,
+    "requiredChecks": [
+      {
+        "context": "Analyze JavaScript/TypeScript",
+        "app_id": 15368
+      },
+      {
+        "context": "CI gate",
+        "app_id": 15368
+      },
+      {
+        "context": "Dev browser startup (ubuntu-latest)",
+        "app_id": 15368
+      },
+      {
+        "context": "Dev browser startup (windows-latest)",
+        "app_id": 15368
+      },
+      {
+        "context": "Production governance",
+        "app_id": 15368
+      },
+      {
+        "context": "R04 real browser, SMTP and Postgres",
+        "app_id": 15368
+      },
+      {
+        "context": "R26 cookies, authorization and enforced CSP",
+        "app_id": 15368
+      },
+      {
+        "context": "Real Seeker Provider Admin startup",
+        "app_id": 15368
+      },
+      {
+        "context": "Staging boundary gate",
+        "app_id": 15368
+      },
+      {
+        "context": "Staging image boundaries",
+        "app_id": 15368
+      },
+      {
+        "context": "Staging release controls (ubuntu-latest)",
+        "app_id": 15368
+      },
+      {
+        "context": "Staging release controls (windows-latest)",
+        "app_id": 15368
+      },
+      {
+        "context": "CodeQL",
+        "app_id": 57789
+      }
+    ],
+    "requireConversationResolution": true,
+    "enforceAdmins": true,
+    "allowForcePushes": false,
+    "allowDeletions": false,
+    "lockBranch": false,
+    "source": "Existing saved develop rule 87688379; same 13 check publishers and no additional human approval requirement"
+  },
+  "uiPreparedAt": "2026-12-11",
+  "preparedUrl": "https://github.com/baraabd/homeservicemarketplace/settings/branch_protection_rules/new",
+  "confirmationUrl": "https://github.com/baraabd/homeservicemarketplace/settings/branch_protection_rules",
+  "saveAttempted": true,
+  "saveConfirmed": false,
+  "gitHubResponse": "Confirm access; signed in as baraabd; GitHub Mobile or password re-authentication offered",
+  "reason": "GitHub sudo authentication is required to finish saving this exact prepared security change.",
+  "nextAction": "User completes GitHub authentication in the preserved browser page; coordinator must then verify saved main rule and branch API before marking applied.",
+  "branchRefsChanged": false,
+  "applicationDeployed": false,
+  "credentialsReadOrRequestedInChat": false,
+  "productionAccepted": false,
+  "rulesetsObservation": "Read on 11 December 2026 before preparing the main rule; the repository ruleset list was empty."
+}

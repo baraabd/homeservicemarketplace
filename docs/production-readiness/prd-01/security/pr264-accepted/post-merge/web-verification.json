@@ -1,0 +1,240 @@
+{
+  "sourceSha": "83989c484dae4c53b0fce96735bb29738559b3d9",
+  "jobId": 149721239522,
+  "jobConclusion": "success",
+  "sourceLogSha256": "afad397c21b7ffabbd775ae15abb8629f07bf13c1b6e0379ba0c0e960b3f1bae",
+  "unitTestsPassed": 3806,
+  "unitTestFilesPassed": 286,
+  "snackbarTestsPassed": 10,
+  "eslint": {
+    "errors": 0,
+    "warnings": 30,
+    "rules": {
+      "react-refresh/only-export-components": 21,
+      "react-hooks/set-state-in-effect": 8,
+      "react-hooks/exhaustive-deps": 1
+    }
+  },
+  "summaryLines": [
+    "2026-12-11T03:38:43.8720170Z \u2716 30 problems (0 errors, 30 warnings)",
+    "2026-12-11T03:40:37.1607350Z  \u2713 src/app/components/ds/Snackbar.test.tsx (10 tests) 137ms",
+    "2026-12-11T03:41:25.9544536Z  Test Files  286 passed (286)",
+    "2026-12-11T03:41:25.9567305Z       Tests  3806 passed (3806)"
+  ],
+  "warningDetails": [
+    {
+      "path": "apps/web/src/app/Root.tsx",
+      "line": 73,
+      "column": 17,
+      "rule": "react-refresh/only-export-components",
+      "message": "Fast refresh only works when a file only exports components. Use a new file to share constants or functions between components  react-refresh/only-export-components"
+    },
+    {
+      "path": "apps/web/src/app/components/admin/DisputesSection.tsx",
+      "line": 349,
+      "column": 5,
+      "rule": "react-hooks/set-state-in-effect",
+      "message": "Error: Calling setState synchronously within an effect can trigger cascading renders"
+    },
+    {
+      "path": "apps/web/src/app/components/ds/LoadingOverlay.tsx",
+      "line": 15,
+      "column": 7,
+      "rule": "react-hooks/set-state-in-effect",
+      "message": "Error: Calling setState synchronously within an effect can trigger cascading renders"
+    },
+    {
+      "path": "apps/web/src/app/components/ds/SegmentedTimePicker.tsx",
+      "line": 43,
+      "column": 17,
+      "rule": "react-refresh/only-export-components",
+      "message": "Fast refresh only works when a file only exports components. Use a new file to share constants or functions between components  react-refresh/only-export-components"
+    },
+    {
+      "path": "apps/web/src/app/components/ds/SegmentedTimePicker.tsx",
+      "line": 55,
+      "column": 17,
+      "rule": "react-refresh/only-export-components",
+      "message": "Fast refresh only works when a file only exports components. Use a new file to share constants or functions between components  react-refresh/only-export-components"
+    },
+    {
+      "path": "apps/web/src/app/components/ds/Snackbar.tsx",
+      "line": 151,
+      "column": 7,
+      "rule": "react-hooks/set-state-in-effect",
+      "message": "Error: Calling setState synchronously within an effect can trigger cascading renders"
+    },
+    {
+      "path": "apps/web/src/app/components/home/HomeScreen.tsx",
+      "line": 486,
+      "column": 7,
+      "rule": "react-hooks/set-state-in-effect",
+      "message": "Error: Calling setState synchronously within an effect can trigger cascading renders"
+    },
+    {
+      "path": "apps/web/src/app/components/home/LeadCard.tsx",
+      "line": 34,
+      "column": 17,
+      "rule": "react-refresh/only-export-components",
+      "message": "Fast refresh only works when a file only exports components. Use a new file to share constants or functions between components  react-refresh/only-export-components"
+    },
+    {
+      "path": "apps/web/src/app/components/profile/HelpSupportPage.tsx",
+      "line": 24,
+      "column": 14,
+      "rule": "react-refresh/only-export-components",
+      "message": "Fast refresh only works when a file only exports components. Use a new file to share constants or functions between components  react-refresh/only-export-components"
+    },
+    {
+      "path": "apps/web/src/app/components/provider/ProviderApp.tsx",
+      "line": 127,
+      "column": 14,
+      "rule": "react-refresh/only-export-components",
+      "message": "Fast refresh only works when a file only exports components. Use a new file to share constants or functions between components  react-refresh/only-export-components"
+    },
+    {
+      "path": "apps/web/src/app/components/provider/onboarding/ProviderOnboardingWizard.tsx",
+      "line": 489,
+      "column": 9,
+      "rule": "react-hooks/exhaustive-deps",
+      "message": "The 'stepIssues' logical expression could make the dependencies of useCallback Hook (at line 495) change on every render. Move it inside the useCallback callback. Alternatively, wrap the initialization of 'stepIssues' in its own useMemo() Hook  react-hooks/exhaustive-deps"
+    },
+    {
+      "path": "apps/web/src/app/components/provider/screens/LiveJobsScreen.tsx",
+      "line": 851,
+      "column": 5,
+      "rule": "react-hooks/set-state-in-effect",
+      "message": "Error: Calling setState synchronously within an effect can trigger cascading renders"
+    },
+    {
+      "path": "apps/web/src/app/components/ui/badge.tsx",
+      "line": 39,
+      "column": 17,
+      "rule": "react-refresh/only-export-components",
+      "message": "Fast refresh only works when a file only exports components. Use a new file to share constants or functions between components  react-refresh/only-export-components"
+    },
+    {
+      "path": "apps/web/src/app/components/ui/button.tsx",
+      "line": 56,
+      "column": 18,
+      "rule": "react-refresh/only-export-components",
+      "message": "Fast refresh only works when a file only exports components. Use a new file to share constants or functions between components  react-refresh/only-export-components"
+    },
+    {
+      "path": "apps/web/src/app/components/ui/form.tsx",
+      "line": 144,
+      "column": 3,
+      "rule": "react-refresh/only-export-components",
+      "message": "Fast refresh only works when a file only exports components. Use a new file to share constants or functions between components  react-refresh/only-export-components"
+    },
+    {
+      "path": "apps/web/src/app/components/ui/navigation-menu.tsx",
+      "line": 160,
+      "column": 3,
+      "rule": "react-refresh/only-export-components",
+      "message": "Fast refresh only works when a file only exports components. Use a new file to share constants or functions between components  react-refresh/only-export-components"
+    },
+    {
+      "path": "apps/web/src/app/components/ui/sidebar.tsx",
+      "line": 685,
+      "column": 3,
+      "rule": "react-refresh/only-export-components",
+      "message": "Fast refresh only works when a file only exports components. Use a new file to share constants or functions between components  react-refresh/only-export-components"
+    },
+    {
+      "path": "apps/web/src/app/components/ui/toggle.tsx",
+      "line": 45,
+      "column": 18,
+      "rule": "react-refresh/only-export-components",
+      "message": "Fast refresh only works when a file only exports components. Use a new file to share constants or functions between components  react-refresh/only-export-components"
+    },
+    {
+      "path": "apps/web/src/app/context/EcosystemContext.tsx",
+      "line": 290,
+      "column": 14,
+      "rule": "react-refresh/only-export-components",
+      "message": "Fast refresh only works when a file only exports components. Use a new file to share constants or functions between components  react-refresh/only-export-components"
+    },
+    {
+      "path": "apps/web/src/app/context/EcosystemContext.tsx",
+      "line": 364,
+      "column": 14,
+      "rule": "react-refresh/only-export-components",
+      "message": "Fast refresh only works when a file only exports components. Use a new file to share constants or functions between components  react-refresh/only-export-components"
+    },
+    {
+      "path": "apps/web/src/app/context/EcosystemContext.tsx",
+      "line": 421,
+      "column": 14,
+      "rule": "react-refresh/only-export-components",
+      "message": "Fast refresh only works when a file only exports components. Use a new file to share constants or functions between components  react-refresh/only-export-components"
+    },
+    {
+      "path": "apps/web/src/app/context/EcosystemContext.tsx",
+      "line": 576,
+      "column": 17,
+      "rule": "react-refresh/only-export-components",
+      "message": "Fast refresh only works when a file only exports components. Use a new file to share constants or functions between components  react-refresh/only-export-components"
+    },
+    {
+      "path": "apps/web/src/app/features/provider-onboarding-v2/autosave/ProviderOnboardingAutosaveProvider.tsx",
+      "line": 680,
+      "column": 17,
+      "rule": "react-refresh/only-export-components",
+      "message": "Fast refresh only works when a file only exports components. Use a new file to share constants or functions between components  react-refresh/only-export-components"
+    },
+    {
+      "path": "apps/web/src/app/features/provider-onboarding-v2/autosave/ProviderOnboardingAutosaveProvider.tsx",
+      "line": 699,
+      "column": 17,
+      "rule": "react-refresh/only-export-components",
+      "message": "Fast refresh only works when a file only exports components. Use a new file to share constants or functions between components  react-refresh/only-export-components"
+    },
+    {
+      "path": "apps/web/src/app/features/provider-onboarding-v2/autosave/useOnboardingExit.ts",
+      "line": 195,
+      "column": 5,
+      "rule": "react-hooks/set-state-in-effect",
+      "message": "Error: Calling setState synchronously within an effect can trigger cascading renders"
+    },
+    {
+      "path": "apps/web/src/app/i18n/LanguageContext.tsx",
+      "line": 103,
+      "column": 17,
+      "rule": "react-refresh/only-export-components",
+      "message": "Fast refresh only works when a file only exports components. Use a new file to share constants or functions between components  react-refresh/only-export-components"
+    },
+    {
+      "path": "apps/web/src/app/pages/VerifyEmailPage.tsx",
+      "line": 75,
+      "column": 7,
+      "rule": "react-hooks/set-state-in-effect",
+      "message": "Error: Calling setState synchronously within an effect can trigger cascading renders"
+    },
+    {
+      "path": "apps/web/src/lib/auth-provider.tsx",
+      "line": 54,
+      "column": 17,
+      "rule": "react-refresh/only-export-components",
+      "message": "Fast refresh only works when a file only exports components. Use a new file to share constants or functions between components  react-refresh/only-export-components"
+    },
+    {
+      "path": "apps/web/src/lib/auth-provider.tsx",
+      "line": 352,
+      "column": 17,
+      "rule": "react-refresh/only-export-components",
+      "message": "Fast refresh only works when a file only exports components. Use a new file to share constants or functions between components  react-refresh/only-export-components"
+    },
+    {
+      "path": "apps/web/src/lib/geo-bootstrap.ts",
+      "line": 129,
+      "column": 5,
+      "rule": "react-hooks/set-state-in-effect",
+      "message": "Error: Calling setState synchronously within an effect can trigger cascading renders"
+    }
+  ],
+  "limitations": [
+    "Existing warnings are retained; passing checks are not a claim of warning-free or defect-free code.",
+    "The full Web result includes the Snackbar cases and should not be added to them."
+  ]
+}

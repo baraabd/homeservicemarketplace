@@ -1,0 +1,60 @@
+{
+  "numFailedTestSuites": 0,
+  "numFailedTests": 0,
+  "numPassedTestSuites": 1,
+  "numPassedTests": 1,
+  "numPendingTestSuites": 0,
+  "numPendingTests": 0,
+  "numRuntimeErrorTestSuites": 0,
+  "numTodoTests": 0,
+  "numTotalTestSuites": 1,
+  "numTotalTests": 1,
+  "openHandles": [],
+  "snapshot": {
+    "added": 0,
+    "didUpdate": false,
+    "failure": false,
+    "filesAdded": 0,
+    "filesRemoved": 0,
+    "filesRemovedList": [],
+    "filesUnmatched": 0,
+    "filesUpdated": 0,
+    "matched": 0,
+    "total": 0,
+    "unchecked": 0,
+    "uncheckedKeysByFile": [],
+    "unmatched": 0,
+    "updated": 0
+  },
+  "startTime": 1796959104705,
+  "success": true,
+  "testResults": [
+    {
+      "assertionResults": [
+        {
+          "ancestorTitles": ["R17-D admin operations browser (real API/DB)"],
+          "duration": 16227,
+          "failing": false,
+          "failureDetails": [],
+          "failureMessages": [],
+          "fullName": "R17-D admin operations browser (real API/DB) keeps admin settings, analytics, audit and user status honest and authorized",
+          "invocations": 1,
+          "location": null,
+          "numPassingAsserts": 1,
+          "retryMessages": [],
+          "retryReasons": [],
+          "status": "passed",
+          "title": "keeps admin settings, analytics, audit and user status honest and authorized",
+          "startAt": 1796959105305
+        }
+      ],
+      "endTime": 1796959121682,
+      "message": "",
+      "name": "/home/runner/work/homeservicemarketplace/homeservicemarketplace/apps/api/test/integration/r17-admin-operations-browser.integration.spec.ts",
+      "startTime": 1796959104863,
+      "status": "passed",
+      "summary": ""
+    }
+  ],
+  "wasInterrupted": false
+}

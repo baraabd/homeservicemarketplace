@@ -1,0 +1,291 @@
+{
+  "schemaVersion": 1,
+  "reviewer": "/root/backend_lifecycle_audit",
+  "reviewedAtUtc": "2026-12-11T03:19:50Z",
+  "repository": "baraabd/homeservicemarketplace",
+  "scope": "Independent read-only factual review of PRD-01 README.md, SUMMARY_AR.md, STATUS.json and selected security/pr263-accepted evidence during coordinator publication preparation",
+  "result": "PASS_FOR_SCOPED_PR263_FACTUAL_CONTENT",
+  "publicationReadiness": "NOT_EVALUATED_FINAL_PUBLICATION_VERIFICATION_PENDING",
+  "applicationAcceptanceScope": {
+    "pr": 263,
+    "head": "9394ab024d3446d2ba940fe677247f2d055f80d3",
+    "base": "84ee6861df8fa75a3cf05da1ed300e4e6635f65c",
+    "merge": "c9a21f5f118ac89fe394eb856bf8dba328b7461c",
+    "tree": "89af2cdcf31b0883053364249eab58031701fc52",
+    "mergeAtUtc": "2026-12-11T02:46:10Z",
+    "mergeAtEuropeStockholm": "2026-12-11T03:46:10+01:00",
+    "sourceAcceptanceNotHostedAcceptance": true
+  },
+  "followUpScope": {
+    "pr": 264,
+    "head": "29eb861b89b5f1f0ab2c3497b640a3d59a0fa794",
+    "base": "c9a21f5f118ac89fe394eb856bf8dba328b7461c",
+    "tree": "e33abb045a9b0b88f76e387382f5f2d9b5da9164",
+    "statusObserved": "PUBLISHED_FINAL_CI_REQUIRED",
+    "notAcceptedByThisReview": true,
+    "coordinatorWillAddFinalOutcome": true
+  },
+  "verified": [
+    {
+      "id": "SOURCE_AND_CHRONOLOGY",
+      "status": "PASS",
+      "evidence": [
+        "premerge-snapshot.json.gz",
+        "premerge-support.json.gz",
+        "root-verdict.json",
+        "independent-verdict.json",
+        "merge-receipt.json",
+        "post-merge/post-merge-snapshot.json.gz"
+      ],
+      "details": {
+        "candidateCapture": "2026-12-11T02:43:44Z",
+        "independentCandidateValidation": "2026-12-11T02:44:55Z",
+        "rootCandidateValidation": "2026-12-11T02:45:31Z",
+        "merge": "2026-12-11T02:46:10Z",
+        "mergeReadback": "2026-12-11T02:46:22Z",
+        "securityReadback": "2026-12-11T02:53:07Z",
+        "postMergeCapture": "2026-12-11T03:09:49Z",
+        "candidateBeforeAfterHeadStable": true,
+        "acceptedHeadAndMergeTreeMatch": true
+      }
+    },
+    {
+      "id": "RAW_CANDIDATE_METADATA_RECOUNT",
+      "status": "PASS",
+      "details": {
+        "selectedWorkflowFamilies": 11,
+        "selectedJobs": 40,
+        "successfulSelectedJobs": 40,
+        "wrongSourceJobs": 0,
+        "artifactManifests": 56,
+        "rawCheckRecords": 42,
+        "latestPublisherNameCheckContexts": 41,
+        "successfulLatestContexts": 41,
+        "officialCodeqlCheckId": 149688588383,
+        "officialCodeqlPublisherAppId": 57789,
+        "officialCodeqlSource": "9394ab024d3446d2ba940fe677247f2d055f80d3",
+        "officialCodeqlConclusion": "success",
+        "officialCodeqlAnnotations": 0,
+        "branchProtected": true,
+        "oldSupersededGovernanceFailurePreserved": true
+      }
+    },
+    {
+      "id": "RAW_MERGE_METADATA_RECOUNT",
+      "status": "PASS",
+      "details": {
+        "applicableWorkflowFamilies": 9,
+        "successfulVerificationWorkflows": 8,
+        "skippedCdWorkflows": 1,
+        "totalJobs": 36,
+        "successfulJobs": 33,
+        "skippedCdJobs": 3,
+        "wrongSourceJobs": 0,
+        "artifactManifests": 51,
+        "codeqlWorkflowRunId": 48700720083,
+        "codeqlAnalyzeConclusion": "success",
+        "officialCodeqlAppPushChecksObserved": 0,
+        "prOfficialAppCheckNotReusedAsPushCheck": true
+      }
+    },
+    {
+      "id": "EXECUTION_COUNTS_AND_LIMITS",
+      "status": "PASS",
+      "details": {
+        "rawG1ApiPassedTests": 8857,
+        "rawG1ApiFailedTests": 0,
+        "rawG1ApiPendingTests": 109,
+        "rawG1ApiPassedSuites": 461,
+        "rawG1ApiPendingSuites": 18,
+        "webUnitPassed": 3799,
+        "webUnitFiles": 286,
+        "genericBrowserPassed": 950,
+        "genericBrowserSkipped": 367,
+        "realServiceProjectInstances": 279,
+        "realServiceUniqueScenarios": 93,
+        "viewportExcludedInstances": 88,
+        "viewportUniqueScenarios": 44,
+        "unclassifiedSkips": 0,
+        "r18CandidatePassed": 7,
+        "r18MergePassed": 7,
+        "countsExplicitlyNonAdditive": true,
+        "seededR18PriorProviderApprovalDisclosed": true,
+        "externalWhatsAppAiStripeNotClaimed": true
+      }
+    },
+    {
+      "id": "BRANCH_SPECIFIC_SECURITY",
+      "status": "PASS",
+      "details": {
+        "source": "security-readback.json",
+        "copiedReadbackMatches": "repair263-evidence/security-postmerge-readback.json",
+        "alert44Rule": "js/reflected-xss",
+        "alert44Severity": "HIGH",
+        "alert44Develop": "FIXED",
+        "fixedBy": "c9a21f5f118ac89fe394eb856bf8dba328b7461c",
+        "developOpenAlerts": [16, 13],
+        "developOpenHigh": 0,
+        "developOpenCritical": 0,
+        "mainAlert44": "OPEN",
+        "mainOpenAlerts": [44, 16, 13, 23],
+        "mainOpenHigh": 1,
+        "mainOpenMedium": 3,
+        "dismissals": 0,
+        "suppressions": 0,
+        "noGlobalZeroVulnerabilityClaim": true,
+        "officialZeroAnnotationsDistinguishedFromExistingAlertInventory": true
+      }
+    },
+    {
+      "id": "HOSTED_BOUNDARIES",
+      "status": "PASS",
+      "details": {
+        "railwayObservation": "2026-12-11T02:12:50Z",
+        "offlineServicesPerEnvironment": 10,
+        "activeDeploymentsPerEnvironment": 0,
+        "nativePgMinioBackupsAndSchedules": "EMPTY_IN_BOTH_ENVIRONMENTS",
+        "externalBackups": "UNKNOWN",
+        "eightVolumesMetadataOnly": true,
+        "productionPatchPreserved": true,
+        "vercelObservation": "2026-12-11T02:34:44Z",
+        "productionDomainSha": "3a73ff52b7d19a67c6c30279ea31038c186abb27",
+        "stagingDomainSha": "b95e6b9dff689bab5257183fccd3376a2de04245",
+        "readyFrontendNotBackendAcceptance": true,
+        "noNewProviderReads": true
+      }
+    },
+    {
+      "id": "MARKDOWN_LINKS",
+      "status": "PASS",
+      "details": {
+        "selectedMarkdownFiles": 9,
+        "localLinksCheckedAtScan": 77,
+        "brokenLocalLinks": 0,
+        "scope": "Markdown inline/reference links; immutable compressed raw captures may retain original source-context paths"
+      }
+    },
+    {
+      "id": "SELECTED_JSON_COPY_SEMANTICS",
+      "status": "PASS_WITH_INTENDED_REFERENCE_RELOCATION",
+      "details": {
+        "pairsCompared": 25,
+        "semanticallyIdenticalAtComparison": 24,
+        "executionSummaryDifferenceOnly": "preservedHistoricalFailures.initialHead559 changed from ../failed-jobs-manifest.json to failed-head-559-jobs.json",
+        "noExecutionCountsChanged": true,
+        "securityAndHostedCopiesSemanticallyIdentical": true
+      }
+    },
+    {
+      "id": "GZIP_INTEGRITY",
+      "status": "PASS",
+      "details": {
+        "filesChecked": 5,
+        "gzipMtimeAllZero": true,
+        "allDecompressedJsonParses": true,
+        "fourOriginalGzipFilesMatchPreviouslyVerifiedBlobReceipts": true,
+        "postMergeGzipMatchesOriginalRawSnapshot": true,
+        "results": [
+          {
+            "path": "premerge-snapshot.json.gz",
+            "compressedBytes": 115600,
+            "compressedSha256": "a19f48710684b53995c041c67ba481ef0220741d3659a832936194486d1858e5",
+            "uncompressedBytes": 1281860,
+            "uncompressedSha256": "9b9d1308c9be8390f5916c719f3cfa1dd534cf4302eabaf4f5ecbc8b1d4cbb4d"
+          },
+          {
+            "path": "premerge-support.json.gz",
+            "compressedBytes": 14334,
+            "compressedSha256": "01a5cd273789bc0991e77deb2551a7b534ff2f9abb553f6b894d4e6495883896",
+            "uncompressedBytes": 450781,
+            "uncompressedSha256": "af676c441b3011b7356295611276c0a0b71f7571aec644941dbf173e4a8ecddd"
+          },
+          {
+            "path": "g1-api-report.json.gz",
+            "compressedBytes": 349208,
+            "compressedSha256": "5ef20f8a65b5f92d935bd0823a4af850129c3ec89e4c4c74ed34d3a81e503225",
+            "uncompressedBytes": 4340944,
+            "uncompressedSha256": "aadbb74321d2e4df134cf55907235d4cfc1bb328f0b6ef1e4645f1578d26ef4b"
+          },
+          {
+            "path": "browser-gated-cases.json.gz",
+            "compressedBytes": 11334,
+            "compressedSha256": "422830f5a0597ba93ddfbb489b36f2336e72d956dccad3e8845949ad46a375ff",
+            "uncompressedBytes": 107633,
+            "uncompressedSha256": "dadda6246b8b8ba1058a39e49fb221ddfa6687f45bffff05979ef226e3eef1c3"
+          },
+          {
+            "path": "post-merge/post-merge-snapshot.json.gz",
+            "compressedBytes": 111304,
+            "compressedSha256": "66d9f6fc56f9122d442c32210d143842afc1519f64fe3d405c6b676f2dd48b21",
+            "uncompressedBytes": 1334676,
+            "uncompressedSha256": "9be33a5cec46de2b13be7c702e2bf33d718d95966a832623e824014af6a6f510"
+          }
+        ]
+      }
+    }
+  ],
+  "findings": [
+    {
+      "id": "PACKET-01",
+      "severity": "LOW_FINALIZATION",
+      "status": "ACKNOWLEDGED_PLANNED_BEFORE_PUBLICATION",
+      "location": "security/pr263-accepted/source-manifest.json",
+      "observation": "Initial 22-entry manifest omits newly copied reports/post-merge packet and does not yet include stored digests promised by its format description.",
+      "coordinatorClarification": "Manifest intentionally unfinished; coordinator will regenerate all persisted files after copy/format/PR264 outcome, exclude manifest self, and distinguish original/stored/gzip-uncompressed digests.",
+      "notAClaimOfCorruptPayload": true
+    },
+    {
+      "id": "PACKET-02",
+      "severity": "LOW_REFERENCE",
+      "status": "RESOLVED_DURING_REVIEW",
+      "location": "security/pr263-accepted/independent-verdict.json fullProtectionPolicyEvidence",
+      "observation": "Copied ../protection-ui-readback.json reference pointed outside its new directory.",
+      "resolution": "Coordinator changed to protection-ui-readback.json; referenced packet file exists."
+    },
+    {
+      "id": "PACKET-03",
+      "severity": "LOW_REFERENCE",
+      "status": "RESOLVED_DURING_REVIEW",
+      "location": "security/pr263-accepted/execution-summary.json preservedHistoricalFailures.initialHead559",
+      "observation": "Copied ../failed-jobs-manifest.json path was absent at its new location.",
+      "resolution": "Coordinator changed to failed-head-559-jobs.json and copied original failure/job URL/fingerprint evidence; target existence verified. Raw gzip captures unchanged."
+    },
+    {
+      "id": "PACKET-04",
+      "severity": "LOW_SCOPE",
+      "status": "RESOLVED_DURING_REVIEW",
+      "location": "STATUS.json evidencePackageValidation",
+      "observation": "Earlier 21-JSON/55-link validation had no sufficiently explicit historical scope.",
+      "resolution": "Coordinator moved old validation to scoped PR262 history and current field now says FINAL_PUBLICATION_VERIFICATION_PENDING; current field independently read back."
+    },
+    {
+      "id": "PACKET-05",
+      "severity": "LOW_FINALIZATION",
+      "status": "ACKNOWLEDGED_PLANNED_BEFORE_PUBLICATION",
+      "location": "STATUS.json updatedAt",
+      "observation": "02:53:07 timestamp predates newly included 03:09:49 post-merge evidence.",
+      "coordinatorClarification": "Use fresh clock at final publication freeze; current packet is not published."
+    },
+    {
+      "id": "PACKET-06",
+      "severity": "LOW_FRESHNESS",
+      "status": "ACKNOWLEDGED_PLANNED_BEFORE_PUBLICATION",
+      "location": "STATUS.json productionBlockers[EXTERNAL_PROVIDERS]",
+      "observation": "Missing OPENAI_API_KEY/OPENAI_MODEL names derive from December10 inventory, not December11 hosted refresh.",
+      "coordinatorClarification": "Add explicit December10 inventory date. December11 status reads inspected no environment names or values."
+    }
+  ],
+  "finalizationBoundary": {
+    "coordinatorOwnsCopiesFormattingAndManifest": true,
+    "pr264RequiresOwnFinalEvidence": true,
+    "noAssertionAuditBranchAccepted": true,
+    "noAssertionFinalPacketFrozen": true,
+    "scopeReviewNotEntireRepositoryReaudit": true
+  },
+  "operations": {
+    "applicationTestsExecuted": 0,
+    "newProviderReads": 0,
+    "sourceOrDocumentationEdits": 0,
+    "scratchReviewReceiptWritten": true
+  }
+}

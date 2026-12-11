@@ -1,0 +1,62 @@
+{
+  "repository": "baraabd/homeservicemarketplace",
+  "mergeCommit": "c9a21f5f118ac89fe394eb856bf8dba328b7461c",
+  "observationDate": "2026-12-11",
+  "method": "Authenticated read-only GitHub code-scanning UI; connector lacks alert detail endpoints",
+  "alert44": {
+    "rule": "js/reflected-xss",
+    "severity": "HIGH",
+    "url": "https://github.com/baraabd/homeservicemarketplace/security/code-scanning/44",
+    "develop": "FIXED",
+    "fixedBy": "c9a21f5f118ac89fe394eb856bf8dba328b7461c",
+    "main": "OPEN",
+    "beforePostmergeAnalysis": "OPEN on develop at previous analyzed source 84ee6861df8fa75a3cf05da1ed300e4e6635f65c",
+    "afterPostmergeAnalysis": "Fixed On branch develop; activity records Fixed in branch develop via c9a21f5"
+  },
+  "develop": {
+    "filter": "is:open branch:develop",
+    "open": 2,
+    "closed": 11,
+    "openIds": [16, 13],
+    "openHigh": 0,
+    "openCritical": 0,
+    "mediumFindings": [
+      {
+        "id": 16,
+        "rule": "Network data written to file",
+        "path": ".github/scripts/pr-acceptance.mjs",
+        "state": "OPEN"
+      },
+      {
+        "id": 13,
+        "rule": "Network data written to file",
+        "path": "apps/web/e2e/assets/vendor-prototype-assets.mjs",
+        "state": "OPEN"
+      }
+    ],
+    "interpretation": "Both medium alerts remain visible and reviewed as intentional bounded evidence/asset file writes. No global zero-vulnerability claim."
+  },
+  "main": {
+    "url": "https://github.com/baraabd/homeservicemarketplace/security/code-scanning?query=is%3Aopen+branch%3Amain",
+    "filter": "is:open branch:main",
+    "open": 4,
+    "closed": 0,
+    "openIds": [44, 16, 13, 23],
+    "openHigh": 1,
+    "openMedium": 3,
+    "additionalMediumPath": "apps/api/src/infrastructure/storage/local-disk-storage.adapter.ts",
+    "interpretation": "main has not received the accepted develop release. PR acceptance and develop fixes are not main or hosted production acceptance."
+  },
+  "actions": {
+    "dismissals": 0,
+    "configurationChanges": 0,
+    "suppressions": 0,
+    "productionPromotion": false
+  },
+  "notes": [
+    "Opened main configuration detail only to read existing analysis metadata, then cancelled without changes.",
+    "A no-new-annotations candidate check is distinct from the existing-alert inventory.",
+    "No claims about exploitation or data compromise follow from these UI observations."
+  ],
+  "readbackCompletedAt": "2026-12-11T02:53:07Z"
+}

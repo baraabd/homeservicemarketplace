@@ -1,0 +1,39 @@
+{
+  "repository": "baraabd/homeservicemarketplace",
+  "pr": 263,
+  "head": "559bb3c6f27cd3fa90c4a1c113339a72e8d3c287",
+  "run": 48620210091,
+  "logs": [
+    {
+      "file": "job-149420116761.log",
+      "bytes": 1944475,
+      "sha256": "6863ce1aad638def01d1d0449d141034feee7e071200eb86c9e5e783f137e278",
+      "url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48620210091/job/149420116761"
+    },
+    {
+      "file": "job-149420117430.log",
+      "bytes": 112292,
+      "sha256": "08f19e044ec074e7d0fb7f1c4e8c53bc27656b168bdb4f1b25154f7388cfcb5d",
+      "url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48620210091/job/149420117430"
+    },
+    {
+      "file": "job-149420117461.log",
+      "bytes": 157275,
+      "sha256": "c7883bdfc280bce32f2655e53239b8c31c24e98e1c5927494e8ef28f09db42ff",
+      "url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48620210091/job/149420117461"
+    },
+    {
+      "file": "job-149433269211.log",
+      "bytes": 13432,
+      "sha256": "06dfc8c46736f1318e1c46d414a58ade3bb4b6a2f8fdafc4b9638c603d515bc7",
+      "url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48620210091/job/149433269211"
+    },
+    {
+      "file": "job-149433325612.log",
+      "bytes": 13956,
+      "sha256": "ffba802f83e103f2158e01e4a0e297b092b6cbc07f60ef79e66ce90c262f4191",
+      "url": "https://github.com/baraabd/homeservicemarketplace/actions/runs/48620210091/job/149433325612"
+    }
+  ],
+  "publicationScope": "Fingerprints of original failed-job logs, with original GitHub job links; this packet does not embed those full logs."
+}

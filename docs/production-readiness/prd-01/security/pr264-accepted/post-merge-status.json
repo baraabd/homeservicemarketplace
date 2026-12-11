@@ -1,0 +1,31 @@
+{
+  "sourceSha": "83989c484dae4c53b0fce96735bb29738559b3d9",
+  "treeSha": "e33abb045a9b0b88f76e387382f5f2d9b5da9164",
+  "status": "PASS",
+  "accepted": true,
+  "observedMergeAt": "2026-12-11T03:36:15Z",
+  "mergeReadbackAt": "2026-12-11T03:36:21Z",
+  "captureStartedAt": "2026-12-11T04:00:47Z",
+  "capturedAt": "2026-12-11T04:00:49Z",
+  "independentValidatedAt": "2026-12-11T04:00:50Z",
+  "coordinatorValidatedAt": "2026-12-11T04:01:30Z",
+  "verificationWorkflows": 8,
+  "successfulVerificationJobs": 33,
+  "skippedCdWorkflows": 1,
+  "skippedCdJobs": 3,
+  "cdExecutedSteps": 0,
+  "pushCheckRecords": 36,
+  "artifactManifests": 51,
+  "allSelectedRunAttempts": 1,
+  "officialCodeQLAppPushCheck": "NOT_EMITTED",
+  "codeqlAnalyze": "SUCCESS",
+  "protectedDevelopStable": true,
+  "previousObservation": {
+    "status": "PENDING",
+    "accepted": false,
+    "mergeReadbackAt": "2026-12-11T03:36:21Z",
+    "scope": "Postmerge CI acceptance is not established by this premerge and merge packet. Await the independently captured merge-head workflows and artifacts."
+  },
+  "scope": "Actual source-bound postmerge push verification; separate from premerge acceptance and hosted production approval. The immutable merge receipt retains its earlier in-progress observation.",
+  "hostedProductionAccepted": false
+}

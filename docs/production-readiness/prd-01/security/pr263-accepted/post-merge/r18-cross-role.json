@@ -1,0 +1,10 @@
+{
+  "label": "R18-cross-role",
+  "sourceSha": "c9a21f5f118ac89fe394eb856bf8dba328b7461c",
+  "expected": 7,
+  "passed": 7,
+  "failed": 0,
+  "flaky": 0,
+  "skipped": 0,
+  "accepted": true
+}

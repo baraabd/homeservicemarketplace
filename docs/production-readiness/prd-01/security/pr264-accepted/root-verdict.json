@@ -1,0 +1,79 @@
+{
+  "accepted": true,
+  "validatedAt": "2026-12-11T03:35:11Z",
+  "clockSource": "clock__curr_time",
+  "snapshotCapturedAt": "2026-12-11T03:34:21Z",
+  "repository": "baraabd/homeservicemarketplace",
+  "prNumber": 264,
+  "headSha": "29eb861b89b5f1f0ab2c3497b640a3d59a0fa794",
+  "baseSha": "c9a21f5f118ac89fe394eb856bf8dba328b7461c",
+  "expectedTree": "e33abb045a9b0b88f76e387382f5f2d9b5da9164",
+  "snapshotSha256": "2a0852d6ca077d488d133d940dc0cd5830560e73b4c7a7acbe871ce6932676be",
+  "unchangedValidatorGitBlob": "804a5048480a87d6792363062a77c927788dbdf6",
+  "applicableWorkflows": 9,
+  "successfulActionsJobs": 37,
+  "artifactManifests": 55,
+  "currentSuccessfulChecks": 38,
+  "officialCodeQL": {
+    "id": 149710456513,
+    "appId": 57789,
+    "annotations": 0
+  },
+  "requiredChecks": [
+    {
+      "context": "Analyze JavaScript/TypeScript",
+      "app_id": 15368
+    },
+    {
+      "context": "CI gate",
+      "app_id": 15368
+    },
+    {
+      "context": "Dev browser startup (ubuntu-latest)",
+      "app_id": 15368
+    },
+    {
+      "context": "Dev browser startup (windows-latest)",
+      "app_id": 15368
+    },
+    {
+      "context": "Production governance",
+      "app_id": 15368
+    },
+    {
+      "context": "R04 real browser, SMTP and Postgres",
+      "app_id": 15368
+    },
+    {
+      "context": "R26 cookies, authorization and enforced CSP",
+      "app_id": 15368
+    },
+    {
+      "context": "Real Seeker Provider Admin startup",
+      "app_id": 15368
+    },
+    {
+      "context": "Staging boundary gate",
+      "app_id": 15368
+    },
+    {
+      "context": "Staging image boundaries",
+      "app_id": 15368
+    },
+    {
+      "context": "Staging release controls (ubuntu-latest)",
+      "app_id": 15368
+    },
+    {
+      "context": "Staging release controls (windows-latest)",
+      "app_id": 15368
+    },
+    {
+      "context": "CodeQL",
+      "app_id": 57789
+    }
+  ],
+  "allAttempts": 1,
+  "protectionUi": "Observed on saved develop rule 87688379 before this validation: require PR, strict status checks, conversation resolution and admin enforcement enabled; force push/deletion disabled; no settings changed",
+  "errors": []
+}

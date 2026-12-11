@@ -1,0 +1,441 @@
+{
+  "schemaVersion": 1,
+  "observedAtUtc": "2026-12-11T02:34:44Z",
+  "observedAtEuropeStockholm": "2026-12-11T03:34:44+01:00",
+  "scope": "Read-only Vercel HSM project, deployment and alias metadata",
+  "sourceRepository": "baraabd/homeservicemarketplace",
+  "discovery": {
+    "method": "Vercel list_projects(limit=100) before selecting HSM projects",
+    "accessibleProjectCount": 17,
+    "matchedProjectCount": 2,
+    "pagination": {
+      "count": 17,
+      "prev": 1796806643531
+    },
+    "unrelatedProjectsRetained": false,
+    "teamId": "team_LGL2uTTsmbGU72EMvonS1E5j"
+  },
+  "projects": [
+    {
+      "environment": "production",
+      "project": {
+        "id": "prj_YPWCvQrGCiVIweinDodgBXIPFxtH",
+        "name": "homeservicemarketplace-web",
+        "framework": "vite",
+        "ssoProtection": {
+          "enabled": true,
+          "deploymentType": "all_except_custom_domains"
+        }
+      },
+      "latestOverallDeployment": {
+        "id": "dpl_8xWyu8EWxbxLT7yVLKDvUrgJQL1g",
+        "url": "homeservicemarketplace-zieqf459g-baraa-abdullatifs-projects.vercel.app",
+        "state": "READY",
+        "target": "production",
+        "createdAtUtc": "2026-12-01T12:53:51.777Z",
+        "readyAtUtc": null,
+        "source": {
+          "sha": "3a73ff52b7d19a67c6c30279ea31038c186abb27",
+          "branch": "main",
+          "owner": "baraabd",
+          "repository": "homeservicemarketplace"
+        }
+      },
+      "verifiedCustomDomain": {
+        "domain": "findservice.site",
+        "projectId": "prj_YPWCvQrGCiVIweinDodgBXIPFxtH",
+        "deploymentId": "dpl_8xWyu8EWxbxLT7yVLKDvUrgJQL1g",
+        "deploymentUrl": "homeservicemarketplace-zieqf459g-baraa-abdullatifs-projects.vercel.app"
+      },
+      "domainBoundDeployment": {
+        "id": "dpl_8xWyu8EWxbxLT7yVLKDvUrgJQL1g",
+        "url": "homeservicemarketplace-zieqf459g-baraa-abdullatifs-projects.vercel.app",
+        "state": "READY",
+        "target": "production",
+        "createdAtUtc": "2026-12-01T12:53:51.777Z",
+        "readyAtUtc": "2026-12-01T12:55:48.198Z",
+        "source": {
+          "sha": "3a73ff52b7d19a67c6c30279ea31038c186abb27",
+          "branch": "main",
+          "owner": "baraabd",
+          "repository": "homeservicemarketplace"
+        }
+      },
+      "projectDomains": [
+        {
+          "name": "findservice.site",
+          "verified": true,
+          "gitBranch": null,
+          "customEnvironmentId": null,
+          "redirect": null,
+          "projectId": "prj_YPWCvQrGCiVIweinDodgBXIPFxtH"
+        },
+        {
+          "name": "homeservicemarketplace-web-zzjd.vercel.app",
+          "verified": true,
+          "gitBranch": null,
+          "customEnvironmentId": null,
+          "redirect": null,
+          "projectId": "prj_YPWCvQrGCiVIweinDodgBXIPFxtH"
+        }
+      ],
+      "boundedLatestDeployments": [
+        {
+          "id": "dpl_8xWyu8EWxbxLT7yVLKDvUrgJQL1g",
+          "url": "homeservicemarketplace-zieqf459g-baraa-abdullatifs-projects.vercel.app",
+          "state": "READY",
+          "target": "production",
+          "createdAtUtc": "2026-12-01T12:53:51.777Z",
+          "readyAtUtc": null,
+          "source": {
+            "sha": "3a73ff52b7d19a67c6c30279ea31038c186abb27",
+            "branch": "main",
+            "owner": "baraabd",
+            "repository": "homeservicemarketplace"
+          }
+        },
+        {
+          "id": "dpl_BVETQC4PCC6ecJU31pz4EQHWJfQG",
+          "url": "homeservicemarketplace-1mcozo0mq-baraa-abdullatifs-projects.vercel.app",
+          "state": "ERROR",
+          "target": "production",
+          "createdAtUtc": "2026-12-01T12:51:30.764Z",
+          "readyAtUtc": null,
+          "source": {
+            "sha": "3a73ff52b7d19a67c6c30279ea31038c186abb27",
+            "branch": "main",
+            "owner": "baraabd",
+            "repository": "homeservicemarketplace"
+          }
+        },
+        {
+          "id": "dpl_AVV26jdSF16HrNxFkFQB2b7SEtj7",
+          "url": "homeservicemarketplace-19xtkqrzu-baraa-abdullatifs-projects.vercel.app",
+          "state": "ERROR",
+          "target": "production",
+          "createdAtUtc": "2026-12-01T12:48:53.946Z",
+          "readyAtUtc": null,
+          "source": {
+            "sha": "3a73ff52b7d19a67c6c30279ea31038c186abb27",
+            "branch": "main",
+            "owner": "baraabd",
+            "repository": "homeservicemarketplace"
+          }
+        },
+        {
+          "id": "dpl_ESDAz3Z7DZmHifdvsqwRoQgTCLeG",
+          "url": "homeservicemarketplace-r0a34jff0-baraa-abdullatifs-projects.vercel.app",
+          "state": "ERROR",
+          "target": "production",
+          "createdAtUtc": "2026-12-01T12:48:36.792Z",
+          "readyAtUtc": null,
+          "source": {
+            "sha": "c23f5c3319c2f30f7773bba8652ef1db6a3dd54a",
+            "branch": "main",
+            "owner": "baraabd",
+            "repository": "homeservicemarketplace"
+          }
+        },
+        {
+          "id": "dpl_AstmEahXy6rav1LPqCnj2r3HaYLL",
+          "url": "homeservicemarketplace-c8cfqup42-baraa-abdullatifs-projects.vercel.app",
+          "state": "READY",
+          "target": "production",
+          "createdAtUtc": "2026-11-29T18:44:52.047Z",
+          "readyAtUtc": null,
+          "source": {
+            "sha": "c6353104258f575f5c758ea7d7ec689789fe8c63",
+            "branch": "main",
+            "owner": "baraabd",
+            "repository": "homeservicemarketplace"
+          }
+        }
+      ],
+      "deploymentPagination": {
+        "count": 5,
+        "next": 1795977892047,
+        "prev": 1796129631777
+      },
+      "domainPagination": {
+        "count": 2,
+        "next": null,
+        "prev": 1773913690510
+      }
+    },
+    {
+      "environment": "staging",
+      "project": {
+        "id": "prj_mx6xrXRL5pvx3iD9XvAflKHnwi9B",
+        "name": "hsm-staging-web",
+        "framework": "vite",
+        "ssoProtection": {
+          "enabled": true,
+          "deploymentType": "all"
+        }
+      },
+      "latestOverallDeployment": {
+        "id": "dpl_J2GPs3ngcD722AadxnF6vumH1ziY",
+        "url": "hsm-staging-gh5wcb8z1-baraa-abdullatifs-projects.vercel.app",
+        "state": "CANCELED",
+        "target": null,
+        "createdAtUtc": "2026-12-10T13:19:36.454Z",
+        "readyAtUtc": null,
+        "source": {
+          "sha": "04b6ed9ecd3c611bec07746e0c0ed8a4d62bc76a",
+          "branch": "control/r27-mongo-20261210-repair",
+          "owner": "baraabd",
+          "repository": "homeservicemarketplace"
+        }
+      },
+      "verifiedCustomDomain": {
+        "domain": "app.staging.findservice.site",
+        "projectId": "prj_mx6xrXRL5pvx3iD9XvAflKHnwi9B",
+        "deploymentId": "dpl_6mJ6j3SvenwyXFCzgXKcYzn2VPD5",
+        "deploymentUrl": "hsm-staging-1x7yq6w1g-baraa-abdullatifs-projects.vercel.app"
+      },
+      "domainBoundDeployment": {
+        "id": "dpl_6mJ6j3SvenwyXFCzgXKcYzn2VPD5",
+        "url": "hsm-staging-1x7yq6w1g-baraa-abdullatifs-projects.vercel.app",
+        "state": "READY",
+        "target": "staging",
+        "createdAtUtc": "2026-11-12T10:20:50.310Z",
+        "readyAtUtc": "2026-11-12T10:22:16.234Z",
+        "source": {
+          "sha": "b95e6b9dff689bab5257183fccd3376a2de04245",
+          "branch": "develop",
+          "owner": "baraabd",
+          "repository": "homeservicemarketplace"
+        }
+      },
+      "projectDomains": [
+        {
+          "name": "app.staging.findservice.site",
+          "verified": true,
+          "gitBranch": "develop",
+          "customEnvironmentId": null,
+          "redirect": null,
+          "projectId": "prj_mx6xrXRL5pvx3iD9XvAflKHnwi9B"
+        },
+        {
+          "name": "hsm-staging-web.vercel.app",
+          "verified": true,
+          "gitBranch": null,
+          "customEnvironmentId": null,
+          "redirect": null,
+          "projectId": "prj_mx6xrXRL5pvx3iD9XvAflKHnwi9B"
+        }
+      ],
+      "boundedLatestDeployments": [
+        {
+          "id": "dpl_J2GPs3ngcD722AadxnF6vumH1ziY",
+          "url": "hsm-staging-gh5wcb8z1-baraa-abdullatifs-projects.vercel.app",
+          "state": "CANCELED",
+          "target": null,
+          "createdAtUtc": "2026-12-10T13:19:36.454Z",
+          "readyAtUtc": null,
+          "source": {
+            "sha": "04b6ed9ecd3c611bec07746e0c0ed8a4d62bc76a",
+            "branch": "control/r27-mongo-20261210-repair",
+            "owner": "baraabd",
+            "repository": "homeservicemarketplace"
+          }
+        },
+        {
+          "id": "dpl_14Yf6upmPFYjuP2K8T6pLtPWCsfo",
+          "url": "hsm-staging-y0utwe7dz-baraa-abdullatifs-projects.vercel.app",
+          "state": "CANCELED",
+          "target": null,
+          "createdAtUtc": "2026-12-10T13:19:33.124Z",
+          "readyAtUtc": null,
+          "source": {
+            "sha": "707dcb4150828830a9bb6179a5d475423f15f279",
+            "branch": "control/r27-mongo-20261210-baseline",
+            "owner": "baraabd",
+            "repository": "homeservicemarketplace"
+          }
+        },
+        {
+          "id": "dpl_EqiSyo5NFChzWxNxehGEAHxnsR22",
+          "url": "hsm-staging-me65t92hx-baraa-abdullatifs-projects.vercel.app",
+          "state": "CANCELED",
+          "target": null,
+          "createdAtUtc": "2026-12-07T09:44:32.763Z",
+          "readyAtUtc": null,
+          "source": {
+            "sha": "08ee69a58845cb0d4244337cd4e481a968ee1ffb",
+            "branch": "fix/provider-portfolio-storage-20261207",
+            "owner": "baraabd",
+            "repository": "homeservicemarketplace"
+          }
+        },
+        {
+          "id": "dpl_Ge5bVnG9RXm8SzRdq1aJ46bVt5AE",
+          "url": "hsm-staging-myme1iv9c-baraa-abdullatifs-projects.vercel.app",
+          "state": "CANCELED",
+          "target": null,
+          "createdAtUtc": "2026-12-07T02:53:54.849Z",
+          "readyAtUtc": null,
+          "source": {
+            "sha": "583915607d52eacba36eb8a1ac446ed699d44a49",
+            "branch": "control/r27-intake-20261207-repair",
+            "owner": "baraabd",
+            "repository": "homeservicemarketplace"
+          }
+        },
+        {
+          "id": "dpl_C2LSuzoLwVbCqDnxH377LPcy5j3w",
+          "url": "hsm-staging-80f0on2qh-baraa-abdullatifs-projects.vercel.app",
+          "state": "CANCELED",
+          "target": null,
+          "createdAtUtc": "2026-12-07T02:53:52.050Z",
+          "readyAtUtc": null,
+          "source": {
+            "sha": "a58bbf884f60c448c4a48462cb952c38189486f5",
+            "branch": "control/r27-intake-20261207-baseline",
+            "owner": "baraabd",
+            "repository": "homeservicemarketplace"
+          }
+        }
+      ],
+      "deploymentPagination": {
+        "count": 5,
+        "next": 1796612032050,
+        "prev": 1796908776454
+      },
+      "domainPagination": {
+        "count": 2,
+        "next": null,
+        "prev": 1794428766291
+      }
+    }
+  ],
+  "readOperations": [
+    {
+      "tool": "list_projects",
+      "args": {
+        "limit": "100"
+      }
+    },
+    {
+      "tool": "get_project",
+      "args": {
+        "idOrName": "prj_YPWCvQrGCiVIweinDodgBXIPFxtH",
+        "teamId": "team_LGL2uTTsmbGU72EMvonS1E5j"
+      }
+    },
+    {
+      "tool": "list_deployments",
+      "args": {
+        "projectId": "prj_YPWCvQrGCiVIweinDodgBXIPFxtH",
+        "teamId": "team_LGL2uTTsmbGU72EMvonS1E5j",
+        "limit": 5
+      }
+    },
+    {
+      "tool": "list_project_domains",
+      "args": {
+        "idOrName": "prj_YPWCvQrGCiVIweinDodgBXIPFxtH",
+        "teamId": "team_LGL2uTTsmbGU72EMvonS1E5j"
+      }
+    },
+    {
+      "tool": "get_alias",
+      "args": {
+        "idOrAlias": "findservice.site",
+        "projectId": "prj_YPWCvQrGCiVIweinDodgBXIPFxtH",
+        "teamId": "team_LGL2uTTsmbGU72EMvonS1E5j"
+      }
+    },
+    {
+      "tool": "get_deployment",
+      "args": {
+        "idOrUrl": "dpl_8xWyu8EWxbxLT7yVLKDvUrgJQL1g",
+        "teamId": "team_LGL2uTTsmbGU72EMvonS1E5j",
+        "withGitRepoInfo": "true"
+      }
+    },
+    {
+      "tool": "get_project",
+      "args": {
+        "idOrName": "prj_mx6xrXRL5pvx3iD9XvAflKHnwi9B",
+        "teamId": "team_LGL2uTTsmbGU72EMvonS1E5j"
+      }
+    },
+    {
+      "tool": "list_deployments",
+      "args": {
+        "projectId": "prj_mx6xrXRL5pvx3iD9XvAflKHnwi9B",
+        "teamId": "team_LGL2uTTsmbGU72EMvonS1E5j",
+        "limit": 5
+      }
+    },
+    {
+      "tool": "list_project_domains",
+      "args": {
+        "idOrName": "prj_mx6xrXRL5pvx3iD9XvAflKHnwi9B",
+        "teamId": "team_LGL2uTTsmbGU72EMvonS1E5j"
+      }
+    },
+    {
+      "tool": "get_alias",
+      "args": {
+        "idOrAlias": "app.staging.findservice.site",
+        "projectId": "prj_mx6xrXRL5pvx3iD9XvAflKHnwi9B",
+        "teamId": "team_LGL2uTTsmbGU72EMvonS1E5j"
+      }
+    },
+    {
+      "tool": "get_deployment",
+      "args": {
+        "idOrUrl": "dpl_6mJ6j3SvenwyXFCzgXKcYzn2VPD5",
+        "teamId": "team_LGL2uTTsmbGU72EMvonS1E5j",
+        "withGitRepoInfo": "true"
+      }
+    },
+    {
+      "tool": "list_deployments",
+      "args": {
+        "projectId": "prj_mx6xrXRL5pvx3iD9XvAflKHnwi9B",
+        "teamId": "team_LGL2uTTsmbGU72EMvonS1E5j",
+        "branch": "develop",
+        "limit": 1
+      }
+    }
+  ],
+  "findings": [
+    "findservice.site is currently mapped by Vercel alias metadata to a READY production deployment of main at 3a73ff52b7d19a67c6c30279ea31038c186abb27.",
+    "app.staging.findservice.site is currently mapped by Vercel alias metadata to a READY staging deployment of develop at b95e6b9dff689bab5257183fccd3376a2de04245.",
+    "The staging project's latest overall deployment is CANCELED and belongs to a control branch; it is not the deployment returned for the staging custom-domain alias.",
+    "Neither custom-domain alias references published PR #263 head 9394ab024d3446d2ba940fe677247f2d055f80d3, which was published at 2026-12-11T02:19:50Z before this observation. Neither alias references the earlier audited head 559bb3c6f27cd3fa90c4a1c113339a72e8d3c287 either. This is a source-SHA inequality comparison only; no ancestry or code-inclusion claim is made.",
+    "Vercel READY is deployment metadata; it does not establish a working backend, a correctly configured API URL, or passing hosted user journeys."
+  ],
+  "boundaries": {
+    "providerMutations": false,
+    "deploymentsTriggered": false,
+    "domainOrVariableChanges": false,
+    "environmentValuesRequested": false,
+    "protectionBypassTokensRequested": false,
+    "browserOrAuthenticationProbes": false,
+    "httpApplicationHealthProbe": false,
+    "liveLifecycleAcceptanceClaim": false,
+    "fullDeploymentHistoryReviewed": false,
+    "sourceProvenance": "get_deployment and list_deployments repository/branch/SHA metadata; withGitRepoInfo requested but no separate gitSource object returned",
+    "domainBindingProvenance": "get_alias for each exact domain, corroborated by list_project_domains; not inferred from get_deployment.alias array",
+    "unknown": [
+      "Current application HTTP behavior",
+      "Frontend runtime API base URL or backend wiring",
+      "External provider delivery/transactions",
+      "Full hosted Admin/Provider/Seeker lifecycle outcomes"
+    ]
+  },
+  "relatedRailwayReadback": {
+    "path": "hosted-refresh-2026-12-11-021250z.json",
+    "observedAtUtc": "2026-12-11T02:12:50Z",
+    "summary": "Both Railway environments had 10 OFFLINE services and zero active deployments. This is separate backend metadata; frontend deployment readiness does not resolve that condition."
+  },
+  "readOperationsDescription": "Read-only operations and reproducible request scopes; repeated metadata reads omitted.",
+  "historicalAuditedPr263Head": "559bb3c6f27cd3fa90c4a1c113339a72e8d3c287",
+  "comparisonPublishedPr263Head": "9394ab024d3446d2ba940fe677247f2d055f80d3",
+  "comparisonPublishedPr263HeadPublishedAtUtc": "2026-12-11T02:19:50Z",
+  "comparisonHeadProvenance": "Published PR metadata supplied by the coordinating agent; derived comparison corrected without re-querying Vercel."
+}

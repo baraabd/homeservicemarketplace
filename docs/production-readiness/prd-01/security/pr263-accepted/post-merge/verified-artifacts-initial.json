@@ -1,0 +1,97 @@
+[
+  {
+    "artifactId": 16481862830,
+    "name": "retention-real-services-evidence",
+    "file": "retention-c9a21f5.zip",
+    "size": 1889,
+    "digest": "sha256:b47021175c4b9a85f36f9e698072ed92222a259b2e6552fa921af4ee5b0f7b4f",
+    "verifiedDigest": "sha256:b47021175c4b9a85f36f9e698072ed92222a259b2e6552fa921af4ee5b0f7b4f",
+    "extracted": [
+      {
+        "file": "retention-ci-report.json",
+        "member": "retention-ci-report.json",
+        "bytes": 16193,
+        "sha256": "86a36b703484d88a4a2742920bf61710355a3ebe4f37dc49ffafa054cdb4a8a5",
+        "summary": {
+          "numTotalTests": 29,
+          "numPassedTests": 29,
+          "numFailedTests": 0,
+          "numPendingTests": 0,
+          "success": true
+        }
+      }
+    ]
+  },
+  {
+    "artifactId": 16481472303,
+    "name": "r17d-admin-real-evidence",
+    "file": "r17d-c9a21f5.zip",
+    "size": 2280794,
+    "digest": "sha256:a9c480476781520fe38884b7116481304a217a3828835362b442fd7b69796db2",
+    "verifiedDigest": "sha256:a9c480476781520fe38884b7116481304a217a3828835362b442fd7b69796db2",
+    "extracted": [
+      {
+        "file": "r17d-admin-ci.json",
+        "member": "api/r17d-admin-ci.json",
+        "bytes": 10676,
+        "sha256": "24dc55b991f5f4253f783a513e16e5b1138e0b75c40006903408d44d8501b9c2",
+        "summary": {
+          "numTotalTests": 19,
+          "numPassedTests": 19,
+          "numFailedTests": 0,
+          "numPendingTests": 0,
+          "success": true
+        }
+      },
+      {
+        "file": "r17d-admin-browser-ci.json",
+        "member": "api/r17d-admin-browser-ci.json",
+        "bytes": 1314,
+        "sha256": "6eba35da4320092629edd02d15ff5d5903904bf9d87ce66fe88e87b43f187278",
+        "summary": {
+          "numTotalTests": 1,
+          "numPassedTests": 1,
+          "numFailedTests": 0,
+          "numPendingTests": 0,
+          "success": true
+        }
+      }
+    ]
+  },
+  {
+    "artifactId": 16480179587,
+    "name": "g1-worker-process-evidence",
+    "file": "g1-worker-c9a21f5.zip",
+    "size": 362399,
+    "digest": "sha256:c73d45386730efba5c59f85e234d170f29fb76df0333c19f3fe24ac8a172e6f1",
+    "verifiedDigest": "sha256:c73d45386730efba5c59f85e234d170f29fb76df0333c19f3fe24ac8a172e6f1",
+    "extracted": [
+      {
+        "file": "g1-api-report.json",
+        "member": "g1-api-report.json",
+        "bytes": 4341143,
+        "sha256": "a5c1767209a232ff754da047e85ed1c4bc39a790652667db106cc288bcd116e7",
+        "summary": {
+          "numTotalTests": 8966,
+          "numPassedTests": 8857,
+          "numFailedTests": 0,
+          "numPendingTests": 109,
+          "success": true
+        }
+      },
+      {
+        "file": "r22-process-report.json",
+        "member": "r22-process-report.json",
+        "bytes": 2423,
+        "sha256": "bd97693d35e37b34d315624f30d87337e7a60ae00ed541c2079d022abce8f449",
+        "summary": {
+          "numTotalTests": 3,
+          "numPassedTests": 3,
+          "numFailedTests": 0,
+          "numPendingTests": 0,
+          "success": true
+        }
+      }
+    ]
+  }
+]

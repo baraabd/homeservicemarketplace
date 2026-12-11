@@ -1,0 +1,18 @@
+{
+  "repository": "baraabd/homeservicemarketplace",
+  "pr": 264,
+  "url": "https://github.com/baraabd/homeservicemarketplace/pull/264",
+  "head": "29eb861b89b5f1f0ab2c3497b640a3d59a0fa794",
+  "base": "c9a21f5f118ac89fe394eb856bf8dba328b7461c",
+  "tree": "e33abb045a9b0b88f76e387382f5f2d9b5da9164",
+  "localNormalHookCommit": "f8365abb72e1802af58976f28afe85e2b438c4ba",
+  "sourcePaths": [
+    "apps/web/src/app/components/ds/Snackbar.test.tsx",
+    "apps/web/src/app/components/ds/Snackbar.tsx",
+    "apps/web/src/app/components/home/HomeScreen.tsx"
+  ],
+  "metadataValidation": "PASS",
+  "treeMatch": "PASS",
+  "rootReview": "PASS",
+  "gitleaksScopedCommit": "PASS_ZERO_FINDINGS"
+}

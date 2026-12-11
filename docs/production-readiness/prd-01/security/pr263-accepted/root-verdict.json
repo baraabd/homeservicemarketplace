@@ -1,0 +1,53 @@
+{
+  "technicalAcceptance": "PASS",
+  "errors": [],
+  "independentExpected": {
+    "repository": "baraabd/homeservicemarketplace",
+    "prNumber": 263,
+    "headSha": "9394ab024d3446d2ba940fe677247f2d055f80d3",
+    "baseSha": "84ee6861df8fa75a3cf05da1ed300e4e6635f65c",
+    "now": 1796957131000
+  },
+  "validatedAt": "2026-12-11T02:45:31Z",
+  "snapshotSha256": "9b9d1308c9be8390f5916c719f3cfa1dd534cf4302eabaf4f5ecbc8b1d4cbb4d",
+  "snapshotKeys": [
+    "schemaVersion",
+    "repository",
+    "capturedAt",
+    "complete",
+    "pr",
+    "after",
+    "comparison",
+    "runs",
+    "runsAfter",
+    "details",
+    "codeScanning",
+    "codeScanningAfter"
+  ],
+  "detailRuns": [
+    "48697150077",
+    "48697150079",
+    "48697150117",
+    "48697150123",
+    "48697150133",
+    "48697256362",
+    "48697150208",
+    "48697150219",
+    "48697150313",
+    "48697150320",
+    "48697150335"
+  ],
+  "supportKeys": [
+    "repository",
+    "prNumber",
+    "expectedHead",
+    "expectedBase",
+    "capturedAt",
+    "selectedWorkflowPaths",
+    "checks",
+    "checksAfter",
+    "branch",
+    "branchAfter",
+    "clockSource"
+  ]
+}

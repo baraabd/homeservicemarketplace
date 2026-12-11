@@ -1,0 +1,135 @@
+{
+  "repository": "baraabd/homeservicemarketplace",
+  "pr": 263,
+  "head": "9394ab024d3446d2ba940fe677247f2d055f80d3",
+  "tree": "89af2cdcf31b0883053364249eab58031701fc52",
+  "base": "84ee6861df8fa75a3cf05da1ed300e4e6635f65c",
+  "scope": "Disposable CI and source verification. This does not certify hosted production, actual WhatsApp delivery, external AI, real Stripe sandbox acceptance, backup/restore or G3/G4.",
+  "countsAreNotAdditive": true,
+  "apiDefault": {
+    "job": 149688105171,
+    "passed": 6790,
+    "failed": 0,
+    "gated": 2176,
+    "passedSuites": 356
+  },
+  "webUnit": {
+    "job": 149687696505,
+    "passed": 3799,
+    "failed": 0,
+    "files": 286,
+    "adminRedactionSubset": 14
+  },
+  "apiRealPostgresRedis": {
+    "job": 149690044699,
+    "passed": 8857,
+    "failed": 0,
+    "gatedInThisJob": 109,
+    "passedSuites": 461,
+    "sessionStandingSubset": 10,
+    "workerConfigurationSubset": 39,
+    "preferenceHttpSubset": 2,
+    "gatedSuiteCoverageMap": "g1-gated-coverage-map.json"
+  },
+  "storageAndWorkers": {
+    "job": 149690044646,
+    "retentionPassed": 29,
+    "storageR20Passed": 46,
+    "independentLocalAndS3RetentionProcesses": "both passed",
+    "outboxProcessJob": 149690044699,
+    "outboxProcessPassed": 3
+  },
+  "adminOperations": {
+    "job": 149690044602,
+    "passed": 20,
+    "serviceCases": 17,
+    "restorationVariants": 2,
+    "browserCase": 1,
+    "failed": 0,
+    "skipped": 0,
+    "sameSessionFreshMembershipReads": 12
+  },
+  "disputesAndProvider": {
+    "job": 149690044602,
+    "workspacePassed": 32,
+    "legacyDisputesR17CPassed": 23,
+    "providerR17EPassed": 48,
+    "providerBidPaginationClosurePassed": 7,
+    "failed": 0,
+    "skipped": 0
+  },
+  "support": {
+    "job": 149690044495,
+    "httpDatabasePassed": 14,
+    "realWebsocketBrowserPassed": 2,
+    "notificationMobilePassed": 3,
+    "failed": 0,
+    "skipped": 0
+  },
+  "paymentsAndSubscriptions": {
+    "manualJob": 149690044589,
+    "manualServicePassed": 16,
+    "financialRuntimePassed": 6,
+    "repeatPurchasePassed": 2,
+    "browserWrapperPassed": 1,
+    "subscriptionsJob": 149690044469,
+    "subscriptionBrowserJourneysPassed": 4,
+    "subscriptionScreenshots": 20,
+    "liveFinancialProviderAcceptance": false
+  },
+  "adminBrowser": {
+    "job": 149690044580,
+    "reviewPassed": 23,
+    "financialOperationsR33Passed": 3,
+    "financialFailed": 0,
+    "financialFlaky": 0,
+    "financialSkipped": 0
+  },
+  "authCookieBrowser": {
+    "job": 149690044599,
+    "passed": 8
+  },
+  "generalBrowser": {
+    "job": 149690044534,
+    "passed": 950,
+    "skipped": 367,
+    "failed": 0,
+    "observedRunnerRetryMarkers": 0,
+    "nativeViteBrowserPrecheckPassed": 6,
+    "skipClassification": "browser-skip-classification.json",
+    "note": "279 real-service matrix entries represent 93 logical scenarios, all crossmatched to dedicated real-service execution. 88 viewport exclusions represent 44 logical scenarios executed at their intended viewport. Excluded viewport variants themselves were not executed."
+  },
+  "crossRoleR18": {
+    "job": 149691780942,
+    "label": "R18-cross-role",
+    "sourceSha": "9394ab024d3446d2ba940fe677247f2d055f80d3",
+    "expected": 7,
+    "passed": 7,
+    "failed": 0,
+    "flaky": 0,
+    "skipped": 0,
+    "accepted": true
+  },
+  "nginx": {
+    "job": 149687180629,
+    "controlTestsPassed": 514,
+    "actualNginxTestEntriesPassed": 5,
+    "failed": 0,
+    "skipped": 0,
+    "version": "1.28.3",
+    "executableSha256": "7d81c34e67c98d8ce47788ead6232446832d6778526e8830440027b474494bca"
+  },
+  "performanceR27": {
+    "job": 149690779342,
+    "comparatorPassed": 52,
+    "failed": 0,
+    "budgetsUnchanged": true,
+    "budgetStatus": "PROPOSED_AWAITING_OWNER_APPROVAL"
+  },
+  "ciManualRerunsPerformed": 0,
+  "preservedHistoricalFailures": {
+    "initialHead559": "failed-head-559-jobs.json",
+    "firstMetadataJobOn9394": 149687180611,
+    "firstMetadataCause": "Final SHA mismatch before the authorized body update; superseded by latest successful governance run48697256362"
+  }
+}

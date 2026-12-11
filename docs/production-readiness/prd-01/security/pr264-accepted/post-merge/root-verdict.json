@@ -1,0 +1,29 @@
+{
+  "accepted": true,
+  "validatedAt": "2026-12-11T04:01:30Z",
+  "clockSource": "clock__curr_time",
+  "repository": "baraabd/homeservicemarketplace",
+  "sourceSha": "83989c484dae4c53b0fce96735bb29738559b3d9",
+  "treeSha": "e33abb045a9b0b88f76e387382f5f2d9b5da9164",
+  "parents": [
+    "c9a21f5f118ac89fe394eb856bf8dba328b7461c",
+    "29eb861b89b5f1f0ab2c3497b640a3d59a0fa794"
+  ],
+  "snapshotCapturedAt": "2026-12-11 04:00:49 UTC",
+  "snapshotSha256": "ca560fbdce771b6ff8b96127aee5dabccf5124fd7c3bfcbec367c5b809d7812d",
+  "verificationWorkflows": 8,
+  "successfulJobs": 33,
+  "skippedCdWorkflows": 1,
+  "skippedCdJobs": 3,
+  "cdExecutedSteps": 0,
+  "artifactManifests": 51,
+  "pushChecks": 36,
+  "allAttempts": 1,
+  "officialCodeQLAppPushCheck": "NOT_EMITTED",
+  "codeqlAnalyze": "SUCCESS",
+  "protectedDevelopStable": true,
+  "expectedAppBoundRequirements": 13,
+  "scope": "Independent coordinator verification of actual post-merge push snapshot; no production acceptance",
+  "productionAccepted": false,
+  "errors": []
+}

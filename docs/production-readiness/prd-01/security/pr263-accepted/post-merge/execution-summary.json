@@ -1,0 +1,129 @@
+{
+  "sourceSha": "c9a21f5f118ac89fe394eb856bf8dba328b7461c",
+  "treeSha": "89af2cdcf31b0883053364249eab58031701fc52",
+  "capturedAtUtc": "2026-12-11 03:09:49 UTC",
+  "verification": {
+    "accepted": true,
+    "problems": [],
+    "applicablePushWorkflows": 9,
+    "successfulVerificationWorkflows": 8,
+    "skippedCdWorkflows": 1,
+    "verificationJobs": 33,
+    "skippedCdJobs": 3,
+    "artifactCount": 51,
+    "officialCodeqlAppChecksObserved": 0,
+    "sourceAndCurrentDevelopMatch": true,
+    "notProductionAcceptance": true
+  },
+  "branchProtection": {
+    "protected": true,
+    "enforcementLevel": "everyone",
+    "requiredContexts": 13,
+    "unchangedDuringCapture": true,
+    "strictNotExposedByThisEndpoint": true
+  },
+  "countsAreNotAdditive": true,
+  "executions": {
+    "defaultApi": {
+      "passed": 6790,
+      "failed": 0,
+      "gatedInJob": 2176,
+      "job": 149700053069
+    },
+    "webUnit": {
+      "passed": 3799,
+      "files": 286,
+      "job": 149699762389
+    },
+    "realPgRedis": {
+      "passed": 8857,
+      "failed": 0,
+      "gatedInJob": 109,
+      "job": 149701310473
+    },
+    "sessionStandingRegression": {
+      "passed": 10,
+      "failed": 0
+    },
+    "workerConfiguration": {
+      "retentionPassed": 25,
+      "disputePassed": 14,
+      "failed": 0
+    },
+    "retentionRealServices": {
+      "passed": 29,
+      "failed": 0,
+      "job": 149701310604
+    },
+    "r20Storage": {
+      "passed": 46,
+      "failed": 0,
+      "job": 149701310604
+    },
+    "r17dAdmin": {
+      "serviceAndRestorationPassed": 19,
+      "browserPassed": 1,
+      "failed": 0,
+      "job": 149701310559
+    },
+    "r17eProvider": {
+      "passed": 48,
+      "failed": 0,
+      "job": 149701310559
+    },
+    "providerMyBidsClosure": {
+      "passed": 7,
+      "failed": 0,
+      "job": 149701310559
+    },
+    "r18CrossRole": {
+      "sourceSha": "c9a21f5f118ac89fe394eb856bf8dba328b7461c",
+      "expected": 7,
+      "passed": 7,
+      "failed": 0,
+      "flaky": 0,
+      "skipped": 0,
+      "accepted": true
+    },
+    "genericBrowser": {
+      "passed": 950,
+      "skipped": 367,
+      "nativeStartupPrecheckPassed": 6,
+      "job": 149701310422
+    },
+    "adminRealRoutes": {
+      "passed": 23,
+      "job": 149701310483
+    },
+    "r33Financial": {
+      "expected": 3,
+      "passed": 3,
+      "failed": 0,
+      "flaky": 0,
+      "skipped": 0,
+      "job": 149701310483
+    },
+    "r31Subscriptions": {
+      "journeysPassed": 4,
+      "journeysExpected": 4,
+      "screenshotsPassed": 20,
+      "screenshotsExpected": 20,
+      "job": 149701310486
+    },
+    "linuxStaging": {
+      "controlsPassed": 514,
+      "nginxGuardEntriesPassed": 5,
+      "nginxVersion": "1.28.3",
+      "nginxExecutableSha256": "7d81c34e67c98d8ce47788ead6232446832d6778526e8830440027b474494bca",
+      "job": 149699315540
+    }
+  },
+  "limitations": [
+    "Passing CI is not production certification or proof of defect-free code.",
+    "No deployment occurred: all three Vercel CD jobs were skipped without steps.",
+    "No separate official CodeQL-app check was emitted for this push; the Analyze Actions job succeeded. PR official CodeQL evidence and branch-specific alert inventory are separate.",
+    "31 nonblocking Web ESLint warnings remain in this source; see exact file/rule list.",
+    "The isolated Snackbar follow-up PR264 is separate and must receive its own source-bound acceptance.",
+    "Generic browser skips are accounted for in browser-skip-classification.json; excluded viewport instances did not execute."
+  ]
+}

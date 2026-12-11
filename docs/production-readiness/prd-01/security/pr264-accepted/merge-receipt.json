@@ -1,0 +1,93 @@
+{
+  "repository": "baraabd/homeservicemarketplace",
+  "prNumber": 264,
+  "url": "https://github.com/baraabd/homeservicemarketplace/pull/264",
+  "merged": true,
+  "mergedAt": "2026-12-11T03:36:15Z",
+  "verifiedAt": "2026-12-11T03:36:21Z",
+  "merge": "83989c484dae4c53b0fce96735bb29738559b3d9",
+  "head": "29eb861b89b5f1f0ab2c3497b640a3d59a0fa794",
+  "base": "c9a21f5f118ac89fe394eb856bf8dba328b7461c",
+  "tree": "e33abb045a9b0b88f76e387382f5f2d9b5da9164",
+  "parents": [
+    "c9a21f5f118ac89fe394eb856bf8dba328b7461c",
+    "29eb861b89b5f1f0ab2c3497b640a3d59a0fa794"
+  ],
+  "mergeMethod": "merge",
+  "expectedHeadEnforced": true,
+  "normalProtectedMerge": true,
+  "developProtected": true,
+  "requiredChecks": [
+    {
+      "context": "Analyze JavaScript/TypeScript",
+      "app_id": 15368
+    },
+    {
+      "context": "CI gate",
+      "app_id": 15368
+    },
+    {
+      "context": "Dev browser startup (ubuntu-latest)",
+      "app_id": 15368
+    },
+    {
+      "context": "Dev browser startup (windows-latest)",
+      "app_id": 15368
+    },
+    {
+      "context": "Production governance",
+      "app_id": 15368
+    },
+    {
+      "context": "R04 real browser, SMTP and Postgres",
+      "app_id": 15368
+    },
+    {
+      "context": "R26 cookies, authorization and enforced CSP",
+      "app_id": 15368
+    },
+    {
+      "context": "Real Seeker Provider Admin startup",
+      "app_id": 15368
+    },
+    {
+      "context": "Staging boundary gate",
+      "app_id": 15368
+    },
+    {
+      "context": "Staging image boundaries",
+      "app_id": 15368
+    },
+    {
+      "context": "Staging release controls (ubuntu-latest)",
+      "app_id": 15368
+    },
+    {
+      "context": "Staging release controls (windows-latest)",
+      "app_id": 15368
+    },
+    {
+      "context": "CodeQL",
+      "app_id": 57789
+    }
+  ],
+  "premerge": {
+    "capturedAt": "2026-12-11T03:34:21Z",
+    "rootValidatedAt": "2026-12-11T03:35:11Z",
+    "freshRecheckedAt": "2026-12-11T03:36:00Z",
+    "successfulChecks": 38,
+    "workflows": 9,
+    "actionsJobs": 37,
+    "artifactManifests": 55,
+    "officialCodeQLAnnotations": 0,
+    "reviews": {
+      "reviews": []
+    },
+    "threads": {
+      "review_threads": []
+    }
+  },
+  "openPullRequests": [],
+  "productionAccepted": false,
+  "postMergeVerification": "IN_PROGRESS"
+}

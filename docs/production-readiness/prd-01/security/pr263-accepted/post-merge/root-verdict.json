@@ -1,0 +1,11 @@
+{
+  "rootPostMergeMetadataAcceptance": "PASS",
+  "source": "c9a21f5f118ac89fe394eb856bf8dba328b7461c",
+  "tree": "89af2cdcf31b0883053364249eab58031701fc52",
+  "successfulJobs": 33,
+  "skippedCdJobs": 3,
+  "artifacts": 51,
+  "snapshotSha256": "9be33a5cec46de2b13be7c702e2bf33d718d95966a832623e824014af6a6f510",
+  "errors": [],
+  "scope": "Independent fixed snapshot checks; source acceptance and hosted release are distinct. No claim of a separate official CodeQL push check."
+}

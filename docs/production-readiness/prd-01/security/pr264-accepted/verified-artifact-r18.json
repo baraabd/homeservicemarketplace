@@ -1,0 +1,24 @@
+{
+  "artifactId": 16484167253,
+  "name": "r18-functional-completion-evidence",
+  "size": 235595,
+  "digest": "sha256:a4ceab5827b3e841c44ae01abbd5da013cba64be8f2fdcfb75f92d9b42404f57",
+  "zipFile": "r18-29eb861.zip",
+  "verifiedDigest": "sha256:a4ceab5827b3e841c44ae01abbd5da013cba64be8f2fdcfb75f92d9b42404f57",
+  "extracted": {
+    "file": "r18-cross-role.json",
+    "member": "r18-summary/r18-cross-role.json",
+    "bytes": 188,
+    "sha256": "5f52eb4799cf830e847beec873b0be1da3eb32842937dc378f49cdcdd2a3fb78"
+  },
+  "summary": {
+    "label": "R18-cross-role",
+    "sourceSha": "29eb861b89b5f1f0ab2c3497b640a3d59a0fa794",
+    "expected": 7,
+    "passed": 7,
+    "failed": 0,
+    "flaky": 0,
+    "skipped": 0,
+    "accepted": true
+  }
+}

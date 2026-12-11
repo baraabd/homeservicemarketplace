@@ -1,0 +1,517 @@
+{
+  "schemaVersion": 1,
+  "repository": "baraabd/homeservicemarketplace",
+  "prNumber": 264,
+  "sourceCommit": "29eb861b89b5f1f0ab2c3497b640a3d59a0fa794",
+  "mergeCommit": "83989c484dae4c53b0fce96735bb29738559b3d9",
+  "acceptedTree": "e33abb045a9b0b88f76e387382f5f2d9b5da9164",
+  "directory": "docs/production-readiness/prd-01/security/pr264-accepted",
+  "scope": "Only files under this directory; source-manifest.json is intentionally excluded from its own file list. Includes independently accepted premerge and postmerge evidence. Hosted production is not accepted.",
+  "format": "Raw snapshots are deterministic gzip with original uncompressed bytes preserved. Ordinary Markdown/JSON copies receive pinned repository formatting; original and stored digests are recorded separately.",
+  "files": [
+    {
+      "path": "LINT_TRIAGE.md",
+      "storedBytes": 14135,
+      "storedSha256": "080d0881edf08f75731c1b89393340b0e6127cfdf70260a946995910167716f9",
+      "gitBlobSha": "6cdb54a20838b9c4db96a593f103c806e1d7e7b6",
+      "source": "FINAL_LINT_TRIAGE.md",
+      "originalBytes": 11719,
+      "originalSha256": "c4c1c0a9a1bff930c5081a506d4386f3ec2c5755101915ada40ba50388e8138c",
+      "encoding": "text",
+      "referenceRelocations": {
+        "factsUnchanged": true,
+        "reason": "Relative evidence links adjusted after copying the original triage into this acceptance directory. Original input hash is preserved.",
+        "links": [
+          {
+            "from": "post-merge/nonblocking-warnings.json",
+            "to": "../pr263-accepted/post-merge/nonblocking-warnings.json"
+          },
+          {
+            "from": "snackbar-followup/snackbar-red.json",
+            "to": "snackbar-red.json"
+          },
+          {
+            "from": "snackbar-followup/snackbar-green-initial.json",
+            "to": "snackbar-green.json"
+          },
+          {
+            "from": "snackbar-followup/verification.json",
+            "to": "local-verification.json"
+          }
+        ]
+      }
+    },
+    {
+      "path": "PR264_ACCEPTANCE.md",
+      "storedBytes": 6744,
+      "storedSha256": "b0d4a14d172338cb33471fee4f913445280aa664c12fdbda1d94a4eea1491c4c",
+      "gitBlobSha": "c5be480534044fb4bdd410aa600b8fec4e7ebe89",
+      "source": "pr264-ci/PR264_ACCEPTANCE.md",
+      "originalBytes": 6167,
+      "originalSha256": "8e89b768001ff3bd638ebad5c54583daa80e694944c15330475fee78079d93f1",
+      "encoding": "text"
+    },
+    {
+      "path": "README.md",
+      "storedBytes": 14062,
+      "storedSha256": "b69b8f93b98f26ffd96fd687a3deae7c8274c64299c0874ea80fcbe89938bcba",
+      "gitBlobSha": "a8c278ef361c74e8144047485980aa9a7a6bbd89",
+      "encoding": "text",
+      "origin": "Generated scoped acceptance documentation or provider index from the recorded inputs."
+    },
+    {
+      "path": "browser-skip-classification.json",
+      "storedBytes": 23935,
+      "storedSha256": "f64337dbabd5bd41f2aeb5b3afc088333a028f8a4d96d8bb8f3823260061adcf",
+      "gitBlobSha": "aecac514f164d78389d49af688e7c6ca9d83815d",
+      "source": "pr264-ci/browser-skip-classification.json",
+      "originalBytes": 23935,
+      "originalSha256": "f64337dbabd5bd41f2aeb5b3afc088333a028f8a4d96d8bb8f3823260061adcf",
+      "encoding": "text"
+    },
+    {
+      "path": "critical-regression-results.json",
+      "storedBytes": 23231,
+      "storedSha256": "3f9866c2a85d4df309438b5708e29d5fc09327bf0cd5f4bed7d9f7e6b834cb55",
+      "gitBlobSha": "40577b39633d01bd5b217823cc3dae0908f96339",
+      "source": "pr264-ci/critical-regression-results.json",
+      "originalBytes": 23231,
+      "originalSha256": "3f9866c2a85d4df309438b5708e29d5fc09327bf0cd5f4bed7d9f7e6b834cb55",
+      "encoding": "text"
+    },
+    {
+      "path": "execution-summary.json",
+      "storedBytes": 4425,
+      "storedSha256": "530a77c940d85697d1df397e111cae0c0ff686b2da9e21e8fadedd9df957f748",
+      "gitBlobSha": "c2ad060917ba6df8ebd8e3e29dff68fcb64301d5",
+      "source": "pr264-ci/execution-summary.json",
+      "originalBytes": 4425,
+      "originalSha256": "530a77c940d85697d1df397e111cae0c0ff686b2da9e21e8fadedd9df957f748",
+      "encoding": "text"
+    },
+    {
+      "path": "independent-verdict.json",
+      "storedBytes": 1713,
+      "storedSha256": "d43d3179f4b839fff090ec8202277b503dd0e65afff42ac5e83d8ee5c2edd34d",
+      "gitBlobSha": "19823ebf982edc0f066453b3cb039a0d84381064",
+      "source": "pr264-ci/pr264-29eb861-verdict.json",
+      "originalBytes": 1713,
+      "originalSha256": "d43d3179f4b839fff090ec8202277b503dd0e65afff42ac5e83d8ee5c2edd34d",
+      "encoding": "text"
+    },
+    {
+      "path": "local-verification.json",
+      "storedBytes": 2451,
+      "storedSha256": "7f63897eabd99c711eb393204b0fdc009de10fe8b58c7c3e14e99705b5baedcf",
+      "gitBlobSha": "6acfa8b8586acf8efc42f550100618a9238b1879",
+      "source": "snackbar-followup/verification.json",
+      "originalBytes": 2463,
+      "originalSha256": "a6678eada222bfe3fb4a85af8659ff41ff98cadf1882b2a614238c31679486a9",
+      "encoding": "text"
+    },
+    {
+      "path": "merge-receipt.json",
+      "storedBytes": 2302,
+      "storedSha256": "20787e2696f50cc2348da369dc2f9f9fbeb7db3f7f736c14d0158a5a35a23680",
+      "gitBlobSha": "823e09a2573c232b126d510aff0e5ecc00eeb321",
+      "source": "pr264-merge-receipt.json",
+      "originalBytes": 2302,
+      "originalSha256": "20787e2696f50cc2348da369dc2f9f9fbeb7db3f7f736c14d0158a5a35a23680",
+      "encoding": "text"
+    },
+    {
+      "path": "post-merge/POST_MERGE_83989C4.md",
+      "source": "pr264-post-merge/POST_MERGE_83989C4.md",
+      "originalBytes": 5809,
+      "originalSha256": "3853846fbc4e73db8d2ace662a83edbbf41ba33f94d10037d5371661e1bcd533",
+      "encoding": "text",
+      "storedBytes": 6384,
+      "storedSha256": "0b814f20416cd5b8a3c6e2214928c541553492f927bdd1d3cd0f191dfc947ec9",
+      "gitBlobSha": "f47a01ea955580e98ffab13d83686e058ecd19d2"
+    },
+    {
+      "path": "post-merge/README.md",
+      "encoding": "text",
+      "origin": "Generated scoped acceptance documentation or provider index from the recorded inputs.",
+      "storedBytes": 7223,
+      "storedSha256": "d4dd6f164f2512b03944f73be2cb16f6cc4ebdd372f0d3b61275883935b2fa4d",
+      "gitBlobSha": "3a30b2af8474d4ba684df8698049e2ab7564bd6c"
+    },
+    {
+      "path": "post-merge/browser-skip-classification.json",
+      "source": "pr264-post-merge/browser-skip-classification.json",
+      "originalBytes": 23953,
+      "originalSha256": "b1da17fb1eb8c7860562d257b6737cb0aabe62ec7b10c019d353e358dbf30a86",
+      "encoding": "text",
+      "storedBytes": 23953,
+      "storedSha256": "b1da17fb1eb8c7860562d257b6737cb0aabe62ec7b10c019d353e358dbf30a86",
+      "gitBlobSha": "f854b9582db6bdeb1f6f67f6b324f3bfcdca7d4b"
+    },
+    {
+      "path": "post-merge/cd-skipped-jobs.json",
+      "source": "pr264-post-merge/cd-skipped-jobs.json",
+      "originalBytes": 3484,
+      "originalSha256": "d07d4b096420bf88fa8838b460162cc59a7f985a50b5321fcdaa9322dff5d972",
+      "encoding": "text",
+      "storedBytes": 3436,
+      "storedSha256": "12901bc30eb969d9f3870d34b4d0432750fe5451c16abdeff1f083852a83652a",
+      "gitBlobSha": "a4b848da33a020a2bad11b362cdb8b2b1f13b573"
+    },
+    {
+      "path": "post-merge/critical-regression-results.json",
+      "source": "pr264-post-merge/critical-regression-results.json",
+      "originalBytes": 23239,
+      "originalSha256": "c78e21b842f38d47a09ef1bd6090c8129152fce1a63f28b5c947a7622cc1556d",
+      "encoding": "text",
+      "storedBytes": 23239,
+      "storedSha256": "c78e21b842f38d47a09ef1bd6090c8129152fce1a63f28b5c947a7622cc1556d",
+      "gitBlobSha": "54e80c1468a71038825ad2083363ecc60d250a23"
+    },
+    {
+      "path": "post-merge/execution-summary.json",
+      "source": "pr264-post-merge/execution-summary.json",
+      "originalBytes": 4264,
+      "originalSha256": "c0ca4db0c89acc20ddf37c794024fd20e331a010d62460a38f19bf057237b331",
+      "encoding": "text",
+      "storedBytes": 4264,
+      "storedSha256": "c0ca4db0c89acc20ddf37c794024fd20e331a010d62460a38f19bf057237b331",
+      "gitBlobSha": "a43d4f669ec64b68dda8af608220b72a07dad4c5"
+    },
+    {
+      "path": "post-merge/post-merge-snapshot.json.gz",
+      "source": "pr264-post-merge/post-merge-snapshot.json",
+      "originalBytes": 1078916,
+      "originalSha256": "ca560fbdce771b6ff8b96127aee5dabccf5124fd7c3bfcbec367c5b809d7812d",
+      "encoding": "gzip",
+      "compressionMtime": 0,
+      "storedBytes": 46707,
+      "storedSha256": "36fafe64722227ecb9bfab4823dd4c62a0b854ccba5fe28d55619db4b6e208b8",
+      "gitBlobSha": "47bab9ac5c282a5f71a9e115fc40b6d89db93740",
+      "uncompressedBytes": 1078916,
+      "uncompressedSha256": "ca560fbdce771b6ff8b96127aee5dabccf5124fd7c3bfcbec367c5b809d7812d",
+      "gzipMtime": 0
+    },
+    {
+      "path": "post-merge/post-merge-verdict.json",
+      "source": "pr264-post-merge/post-merge-verdict.json",
+      "originalBytes": 797,
+      "originalSha256": "00c2146079e84428088c8ac111a508511bf9da243fb76ae137dd0eecda6b6475",
+      "encoding": "text",
+      "storedBytes": 797,
+      "storedSha256": "00c2146079e84428088c8ac111a508511bf9da243fb76ae137dd0eecda6b6475",
+      "gitBlobSha": "d5df32cad3c9459a34aa9e19428ade10d253b3ea"
+    },
+    {
+      "path": "post-merge/provider-log-index.json",
+      "encoding": "text",
+      "origin": "Generated scoped acceptance documentation or provider index from the recorded inputs.",
+      "storedBytes": 21344,
+      "storedSha256": "d518731dfab2d8523891ca6846f603d00c49753486dbf35c00a35691fa9ad7e3",
+      "gitBlobSha": "01b4924107c00bd55bc97ceb599187e2b9af0c30"
+    },
+    {
+      "path": "post-merge/r17d-admin-browser-ci.json",
+      "source": "pr264-post-merge/r17d-admin-browser-ci.json",
+      "originalBytes": 1314,
+      "originalSha256": "3476466265f45c575aab9e52f161a4202990677856fde02ca0be4f3914764ad4",
+      "encoding": "text",
+      "storedBytes": 1728,
+      "storedSha256": "a14b5c400578602013d2528b4cdf186cf0ce62493929b437aa565629ee1a0bc1",
+      "gitBlobSha": "3810fd36bd3ce72124ed145b49aae45482630ff4"
+    },
+    {
+      "path": "post-merge/r17d-admin-ci.json",
+      "source": "pr264-post-merge/r17d-admin-ci.json",
+      "originalBytes": 10676,
+      "originalSha256": "f03370ba54b0bb694cc84242ed39cd009438a1d5d58a1174893e8bdc7ae22e3e",
+      "encoding": "text",
+      "storedBytes": 14511,
+      "storedSha256": "465f61594ca58f0aac32ad5bbe50a4c02877b3676468065832c0d6a195b83009",
+      "gitBlobSha": "81d4527393724af696a67350df3d3afbaf62f24a"
+    },
+    {
+      "path": "post-merge/r18-cross-role.json",
+      "source": "pr264-post-merge/r18-cross-role.json",
+      "originalBytes": 188,
+      "originalSha256": "a12713343cf933fbd811f3142d2ea304a8e02006cb2e09ae476ecda306559c3c",
+      "encoding": "text",
+      "storedBytes": 188,
+      "storedSha256": "a12713343cf933fbd811f3142d2ea304a8e02006cb2e09ae476ecda306559c3c",
+      "gitBlobSha": "a0fec5f5e132868f704925f40bfb89a9a9ab1542"
+    },
+    {
+      "path": "post-merge/r22-process-report.json",
+      "source": "pr264-post-merge/r22-process-report.json",
+      "originalBytes": 2423,
+      "originalSha256": "6930731290ebc0bb7e086ec0884869bd6fde2eb75f2b14f3d680773f7c96a9a1",
+      "encoding": "text",
+      "storedBytes": 3209,
+      "storedSha256": "73695216166c35f9dedbb5b89f3b9d929bf68ab0128e99b53864df3f7c0e6b29",
+      "gitBlobSha": "6b6d6c2ad325dc666ce97c7caeee3b973ab391f5"
+    },
+    {
+      "path": "post-merge/raw-evidence-manifest.json",
+      "source": "pr264-post-merge/evidence-manifest.json",
+      "originalBytes": 9968,
+      "originalSha256": "f7c292fc032a463afb975bc4a98a5f02bf09a29890b1f66c4581f607dd8a655b",
+      "encoding": "text",
+      "fingerprintScope": "The immutable original 62-file raw collection only; excludes the later coordinator root-verdict and this publication packet.",
+      "storedBytes": 9968,
+      "storedSha256": "f7c292fc032a463afb975bc4a98a5f02bf09a29890b1f66c4581f607dd8a655b",
+      "gitBlobSha": "0e94d0f4cd9432135c94f6c550b4ed6d6d07172b"
+    },
+    {
+      "path": "post-merge/retention-ci-report.json",
+      "source": "pr264-post-merge/retention-ci-report.json",
+      "originalBytes": 16198,
+      "originalSha256": "a6667263c3f2be82df87fb1683c58c85b9c6b56326f6ea65cec5ca81cf4c30a6",
+      "encoding": "text",
+      "storedBytes": 21893,
+      "storedSha256": "171ba4ff02ae900456bd93839ec03672cbcae680c306697e992cce2f9ba8503e",
+      "gitBlobSha": "86f564294960aae4cce591f7797933c4f5e992dd"
+    },
+    {
+      "path": "post-merge/root-verdict.json",
+      "source": "pr264-post-merge/root-verdict.json",
+      "originalBytes": 1023,
+      "originalSha256": "0f2bb4cd9cd4e7148337bcfe66d66d324a6829085faf3aaab3799343578c0e62",
+      "encoding": "text",
+      "storedBytes": 1023,
+      "storedSha256": "0f2bb4cd9cd4e7148337bcfe66d66d324a6829085faf3aaab3799343578c0e62",
+      "gitBlobSha": "96f9a7f5fe90ee203030845cdb62cd3d335ea429"
+    },
+    {
+      "path": "post-merge/verified-artifact-r18.json",
+      "source": "pr264-post-merge/verified-artifact-r18.json",
+      "originalBytes": 737,
+      "originalSha256": "7f1de558ac9f42825a006ff9c6578b32dd9cfd0472d540ace82e846b44d8c647",
+      "encoding": "text",
+      "storedBytes": 737,
+      "storedSha256": "7f1de558ac9f42825a006ff9c6578b32dd9cfd0472d540ace82e846b44d8c647",
+      "gitBlobSha": "816241f8aa61eaf3b48db700cb2caa4631281c72"
+    },
+    {
+      "path": "post-merge/verified-artifacts-initial.json",
+      "source": "pr264-post-merge/verified-artifacts-initial.json",
+      "originalBytes": 3306,
+      "originalSha256": "1333ded217f6b085fd3344a4b3465c47a32af6051a400d71a4854217d36d2b81",
+      "encoding": "text",
+      "storedBytes": 3306,
+      "storedSha256": "1333ded217f6b085fd3344a4b3465c47a32af6051a400d71a4854217d36d2b81",
+      "gitBlobSha": "e7cf0181da67993447ef9a7f77edf6307eccf42b"
+    },
+    {
+      "path": "post-merge/web-verification.json",
+      "source": "pr264-post-merge/web-verification.json",
+      "originalBytes": 11223,
+      "originalSha256": "0cf4ef37022c3a1c3b0d5c907c5c1612174e2e34146fbb87c48788a664ccad95",
+      "encoding": "text",
+      "storedBytes": 11223,
+      "storedSha256": "0cf4ef37022c3a1c3b0d5c907c5c1612174e2e34146fbb87c48788a664ccad95",
+      "gitBlobSha": "5b47f6f3d1e85bb059815346e39974c61554874b"
+    },
+    {
+      "path": "post-merge/workflow-applicability.json",
+      "source": "pr264-post-merge/workflow-applicability.json",
+      "originalBytes": 13818,
+      "originalSha256": "2b41bb7c178a0bf31cac37ffbff62a56032067d4d247e6885885ea88101b65ce",
+      "encoding": "text",
+      "storedBytes": 13522,
+      "storedSha256": "3a35c69409b364d8f2c0152d3fb09d03fa6a995b66fb6aff8cd48e76f74a98d9",
+      "gitBlobSha": "25ac0c59052100504c52ff22575a8eefb6664568"
+    },
+    {
+      "path": "post-merge-status.json",
+      "storedBytes": 1301,
+      "storedSha256": "eb71d59cd2845df5c1b1a4253ed62fe8f2009ff7b2ac328e40acc69471be6a7e",
+      "gitBlobSha": "bddfbd3e6efcd3f6a398a343c3d95ec99fc9ca03",
+      "encoding": "text",
+      "origin": "Generated scoped acceptance documentation or provider index from the recorded inputs."
+    },
+    {
+      "path": "premerge-snapshot.json.gz",
+      "storedBytes": 44455,
+      "storedSha256": "58bba3f88524944e4e99f7202759138c0e9cdc03588757dee995e2819ed9ed4e",
+      "gitBlobSha": "1a5776f8c5f9d25afb03ab83839a71b1a77342df",
+      "source": "pr264-ci/pr264-29eb861-snapshot.json",
+      "originalBytes": 848146,
+      "originalSha256": "2a0852d6ca077d488d133d940dc0cd5830560e73b4c7a7acbe871ce6932676be",
+      "encoding": "gzip",
+      "compressionMtime": 0,
+      "uncompressedBytes": 848146,
+      "uncompressedSha256": "2a0852d6ca077d488d133d940dc0cd5830560e73b4c7a7acbe871ce6932676be",
+      "gzipMtime": 0
+    },
+    {
+      "path": "premerge-support.json.gz",
+      "storedBytes": 14031,
+      "storedSha256": "9f38f09aa3a668f80ffbaf57258b3fdaa95ac77855cbf621180e3e69da73ff7e",
+      "gitBlobSha": "7ca235700130cb5f435ed0415f2167462b27ab50",
+      "source": "pr264-ci/pr264-29eb861-support.json",
+      "originalBytes": 415614,
+      "originalSha256": "4f9281147b7993b5b227d946e96c5499df63b7c9738db99ddcb34857306b1087",
+      "encoding": "gzip",
+      "compressionMtime": 0,
+      "uncompressedBytes": 415614,
+      "uncompressedSha256": "4f9281147b7993b5b227d946e96c5499df63b7c9738db99ddcb34857306b1087",
+      "gzipMtime": 0
+    },
+    {
+      "path": "provider-log-index.json",
+      "storedBytes": 18851,
+      "storedSha256": "7f21c46bd4c1102f10d3b5316cf52c90c4cbb470d15d872ffcf98a675a9ce17c",
+      "gitBlobSha": "4177dc3b72dae959ee3604e7f6c691566124f222",
+      "encoding": "text",
+      "origin": "Generated scoped acceptance documentation or provider index from the recorded inputs."
+    },
+    {
+      "path": "publication.json",
+      "storedBytes": 682,
+      "storedSha256": "15f0a99a37613e8d9cf73ba12f3318b04dc7e12b04ab390498f0a9b23f3dfecb",
+      "gitBlobSha": "7e70cff5bdb251d56b68a7cb6e25fd4d8c64f7e4",
+      "source": "snackbar-followup/publication.json",
+      "originalBytes": 682,
+      "originalSha256": "15f0a99a37613e8d9cf73ba12f3318b04dc7e12b04ab390498f0a9b23f3dfecb",
+      "encoding": "text"
+    },
+    {
+      "path": "r17d-admin-browser-ci.json",
+      "storedBytes": 1728,
+      "storedSha256": "fa8394d13841f58672c5c2fde626bb4ee348824bd2c9896110ab4373fe63d87f",
+      "gitBlobSha": "b41bd912e0d5cb8cab7c171e10a94d1b6b0df821",
+      "source": "pr264-ci/r17d-admin-browser-ci.json",
+      "originalBytes": 1314,
+      "originalSha256": "cfea48f6b857d1d449b44f718da25be143065445e1012be6174f999b86c72744",
+      "encoding": "text"
+    },
+    {
+      "path": "r17d-admin-ci.json",
+      "storedBytes": 14511,
+      "storedSha256": "80ffd4c042047ddc972a17a51af520d1c3f61a57fe36e84f20a49b18b2b84d85",
+      "gitBlobSha": "ac1b99a782af13d3d61175f2b71cb1b63747893e",
+      "source": "pr264-ci/r17d-admin-ci.json",
+      "originalBytes": 10676,
+      "originalSha256": "0033870e65b57a93dd305895bf5f2cca13dcc165508d28547fc40c0a43a55809",
+      "encoding": "text"
+    },
+    {
+      "path": "r18-cross-role.json",
+      "storedBytes": 188,
+      "storedSha256": "5f52eb4799cf830e847beec873b0be1da3eb32842937dc378f49cdcdd2a3fb78",
+      "gitBlobSha": "fc262393c78bb96743c2b717ba7ea2d858fd7e28",
+      "source": "pr264-ci/r18-cross-role.json",
+      "originalBytes": 188,
+      "originalSha256": "5f52eb4799cf830e847beec873b0be1da3eb32842937dc378f49cdcdd2a3fb78",
+      "encoding": "text"
+    },
+    {
+      "path": "r22-process-report.json",
+      "storedBytes": 3208,
+      "storedSha256": "2503dc45cc49299903dc219c2bbf5662aed6e8ecd53ff3449606af8a6a788e7d",
+      "gitBlobSha": "a5ae76e3ce1119dc5cb971ab057cf94b0b760f46",
+      "source": "pr264-ci/r22-process-report.json",
+      "originalBytes": 2422,
+      "originalSha256": "364d32b8b4b6a63737370892eb6309a8bfa2dfa80d0e7e6bec47b8c426c8c4fb",
+      "encoding": "text"
+    },
+    {
+      "path": "raw-evidence-manifest.json",
+      "storedBytes": 10457,
+      "storedSha256": "34e2606afa0eb4dcd1942c12028d0359372bea7df887d46af08bd74e49eb6f64",
+      "gitBlobSha": "232fd86493ac822591d4756d6b5562dfedeb8549",
+      "source": "pr264-ci/evidence-manifest.json",
+      "originalBytes": 10457,
+      "originalSha256": "34e2606afa0eb4dcd1942c12028d0359372bea7df887d46af08bd74e49eb6f64",
+      "encoding": "text"
+    },
+    {
+      "path": "retention-ci-report.json",
+      "storedBytes": 21892,
+      "storedSha256": "1ef6fe657ace1f18d1cabe8396492736778e3d76a6ff14a8bf5e5b25967d134d",
+      "gitBlobSha": "12c11f0c10632dabf3d7507b524708c0489ca49d",
+      "source": "pr264-ci/retention-ci-report.json",
+      "originalBytes": 16197,
+      "originalSha256": "544131794b5a8bb9d74022fc7d77911056778a0dec41beb13e1e3ee43f580a4d",
+      "encoding": "text"
+    },
+    {
+      "path": "root-verdict.json",
+      "storedBytes": 2154,
+      "storedSha256": "ed0782d2acede0b4530e107c488f4403b07deb665da7447ff380ba2746359e44",
+      "gitBlobSha": "86886e49393ef5b1f3285051aade601447a13e59",
+      "source": "pr264-ci/pr264-29eb861-root-verdict.json",
+      "originalBytes": 2154,
+      "originalSha256": "ed0782d2acede0b4530e107c488f4403b07deb665da7447ff380ba2746359e44",
+      "encoding": "text"
+    },
+    {
+      "path": "snackbar-green.json",
+      "storedBytes": 5422,
+      "storedSha256": "e3ac368020910f2f2b31f100e57a7358e3394abe7f1d54370f895c652e21f36a",
+      "gitBlobSha": "d41ca3f17bced2a5b3411f5a3bbe96012ffdcc92",
+      "source": "snackbar-followup/snackbar-green-initial.json",
+      "originalBytes": 4073,
+      "originalSha256": "f8f6f9efbe2157f291af628cff61c81afef8d7150b65a4dcddd3c189ea3ca400",
+      "encoding": "text"
+    },
+    {
+      "path": "snackbar-red.json",
+      "storedBytes": 18222,
+      "storedSha256": "b986ea5e89ad1d21c414f781c051a4a126af4c2c7e7462e4bd568f3b7242082c",
+      "gitBlobSha": "56422506b83beaa148827ac968fc284872bfa3b7",
+      "source": "snackbar-followup/snackbar-red.json",
+      "originalBytes": 16705,
+      "originalSha256": "af9c2c1694184ed18715d5628c2d523e1526205092a9480c23bd0fdb25e24cf9",
+      "encoding": "text"
+    },
+    {
+      "path": "verified-artifact-r18.json",
+      "storedBytes": 737,
+      "storedSha256": "d55ce5f3d8c57aa591fd1a32193dfe779f8d1ce0856717aae86031ab5a932c7c",
+      "gitBlobSha": "981c8eff5e2432cee94cd663bc1e51f455a623ff",
+      "source": "pr264-ci/verified-artifact-r18.json",
+      "originalBytes": 737,
+      "originalSha256": "d55ce5f3d8c57aa591fd1a32193dfe779f8d1ce0856717aae86031ab5a932c7c",
+      "encoding": "text"
+    },
+    {
+      "path": "verified-artifacts-initial.json",
+      "storedBytes": 3306,
+      "storedSha256": "05e71467a76ee2dce55c9214f557c1899c08b6550ef40e77cb80c8bc97c8cf9d",
+      "gitBlobSha": "82a3005c759c66d0ea0b9ae76e08a3220e2175ca",
+      "source": "pr264-ci/verified-artifacts-initial.json",
+      "originalBytes": 3306,
+      "originalSha256": "05e71467a76ee2dce55c9214f557c1899c08b6550ef40e77cb80c8bc97c8cf9d",
+      "encoding": "text"
+    },
+    {
+      "path": "web-verification.json",
+      "storedBytes": 11222,
+      "storedSha256": "bc2ad223d50009b1b7703d71c0dfeabc53a852d05d9fb112171a30a8081e467e",
+      "gitBlobSha": "4f01fd56634c3e9d1f28ea69d02cc8440b5a2f27",
+      "source": "pr264-ci/web-verification.json",
+      "originalBytes": 11222,
+      "originalSha256": "bc2ad223d50009b1b7703d71c0dfeabc53a852d05d9fb112171a30a8081e467e",
+      "encoding": "text"
+    },
+    {
+      "path": "workflow-applicability.json",
+      "storedBytes": 11910,
+      "storedSha256": "8437def74b67fbe4b11268b116f02fbb051b799eefec25d6c986adeea3d36c93",
+      "gitBlobSha": "11cad45763a5b601968e4ab551fb1b58c111a95c",
+      "source": "pr264-ci/workflow-applicability.json",
+      "originalBytes": 11910,
+      "originalSha256": "8437def74b67fbe4b11268b116f02fbb051b799eefec25d6c986adeea3d36c93",
+      "encoding": "text"
+    }
+  ],
+  "fileCount": 47,
+  "totalStoredBytes": 495930,
+  "postMergeVerification": {
+    "sourceSha": "83989c484dae4c53b0fce96735bb29738559b3d9",
+    "capturedAtUtc": "2026-12-11T04:00:49Z",
+    "accepted": true,
+    "rawSnapshotSha256": "ca560fbdce771b6ff8b96127aee5dabccf5124fd7c3bfcbec367c5b809d7812d",
+    "rawCollectionFingerprintScope": "post-merge/raw-evidence-manifest.json covers its original 62-file raw collection only; excludes the later root-verdict and this publication packet."
+  }
+}

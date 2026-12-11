@@ -1,0 +1,20 @@
+{
+  "accepted": true,
+  "purpose": "Source-bound post-merge push verification; not PR or production approval",
+  "validatedAtUtc": "2026-12-11 04:00:50 UTC",
+  "capturedAtUtc": "2026-12-11 04:00:49 UTC",
+  "sourceSha": "83989c484dae4c53b0fce96735bb29738559b3d9",
+  "treeSha": "e33abb045a9b0b88f76e387382f5f2d9b5da9164",
+  "snapshotSha256": "ca560fbdce771b6ff8b96127aee5dabccf5124fd7c3bfcbec367c5b809d7812d",
+  "successfulVerificationWorkflows": 8,
+  "skippedCdWorkflows": 1,
+  "successfulVerificationJobs": 33,
+  "skippedCdJobs": 3,
+  "artifactManifests": 51,
+  "pushCheckRecords": 36,
+  "officialCodeqlAppPushChecksObserved": 0,
+  "currentDevelopSha": "83989c484dae4c53b0fce96735bb29738559b3d9",
+  "strictPolicyNotExposedByBranchEndpoint": true,
+  "productionApproved": false,
+  "problems": []
+}

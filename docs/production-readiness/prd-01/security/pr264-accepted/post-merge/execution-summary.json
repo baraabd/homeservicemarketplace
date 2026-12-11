@@ -1,0 +1,141 @@
+{
+  "sourceSha": "83989c484dae4c53b0fce96735bb29738559b3d9",
+  "treeSha": "e33abb045a9b0b88f76e387382f5f2d9b5da9164",
+  "capturedAtUtc": "2026-12-11 04:00:49 UTC",
+  "verification": {
+    "accepted": true,
+    "purpose": "Source-bound post-merge push verification; not PR or production approval",
+    "validatedAtUtc": "2026-12-11 04:00:50 UTC",
+    "capturedAtUtc": "2026-12-11 04:00:49 UTC",
+    "sourceSha": "83989c484dae4c53b0fce96735bb29738559b3d9",
+    "treeSha": "e33abb045a9b0b88f76e387382f5f2d9b5da9164",
+    "snapshotSha256": "ca560fbdce771b6ff8b96127aee5dabccf5124fd7c3bfcbec367c5b809d7812d",
+    "successfulVerificationWorkflows": 8,
+    "skippedCdWorkflows": 1,
+    "successfulVerificationJobs": 33,
+    "skippedCdJobs": 3,
+    "artifactManifests": 51,
+    "pushCheckRecords": 36,
+    "officialCodeqlAppPushChecksObserved": 0,
+    "currentDevelopSha": "83989c484dae4c53b0fce96735bb29738559b3d9",
+    "strictPolicyNotExposedByBranchEndpoint": true,
+    "productionApproved": false,
+    "problems": []
+  },
+  "countsAreNotAdditive": true,
+  "executions": {
+    "web": {
+      "job": 149721239522,
+      "passed": 3806,
+      "files": 286,
+      "snackbarPassed": 10,
+      "lintErrors": 0,
+      "lintWarnings": 30
+    },
+    "defaultApi": {
+      "job": 149721598844,
+      "passed": 6790,
+      "failed": 0,
+      "gatedInJob": 2176
+    },
+    "realPgRedis": {
+      "job": 149722995991,
+      "passed": 8857,
+      "failed": 0,
+      "gatedInJob": 109
+    },
+    "sessionStanding": {
+      "passed": 10
+    },
+    "workerConfiguration": {
+      "retentionPassed": 25,
+      "disputePassed": 14,
+      "totalPassed": 39
+    },
+    "retentionRealServices": {
+      "job": 149722996071,
+      "passed": 29
+    },
+    "r20Storage": {
+      "job": 149722996071,
+      "passed": 46
+    },
+    "r17dAdmin": {
+      "job": 149722995955,
+      "serviceAndRestorationPassed": 19,
+      "browserPassed": 1,
+      "totalPassed": 20
+    },
+    "r17eProvider": {
+      "job": 149722995955,
+      "passed": 48
+    },
+    "providerMyBidsClosure": {
+      "job": 149722995955,
+      "passed": 7
+    },
+    "r18CrossRole": {
+      "label": "R18-cross-role",
+      "sourceSha": "83989c484dae4c53b0fce96735bb29738559b3d9",
+      "expected": 7,
+      "passed": 7,
+      "failed": 0,
+      "flaky": 0,
+      "skipped": 0,
+      "accepted": true
+    },
+    "genericBrowser": {
+      "job": 149722995898,
+      "passed": 950,
+      "skipped": 367,
+      "nativeStartupPrecheckPassed": 6
+    },
+    "adminRealRoutes": {
+      "job": 149722996183,
+      "passed": 23
+    },
+    "r33Financial": {
+      "job": 149722996183,
+      "expected": 3,
+      "passed": 3,
+      "failed": 0,
+      "flaky": 0,
+      "skipped": 0
+    },
+    "support": {
+      "job": 149722995854,
+      "servicePassed": 14,
+      "webSocketBrowserPassed": 2,
+      "notificationMobilePassed": 3
+    },
+    "r31Subscriptions": {
+      "job": 149722995947,
+      "journeysPassed": 4,
+      "journeysExpected": 4,
+      "screenshotsPassed": 20,
+      "screenshotsExpected": 20
+    },
+    "linuxStaging": {
+      "job": 149720702812,
+      "controlsPassed": 514,
+      "nginxGuardEntriesPassed": 5,
+      "nginxVersion": "1.28.3",
+      "nginxExecutableSha256": "7d81c34e67c98d8ce47788ead6232446832d6778526e8830440027b474494bca"
+    }
+  },
+  "retryObservation": {
+    "jobLogsChecked": 33,
+    "playwrightRetryMarkers": 0,
+    "nonzeroFlakySummaryLines": [],
+    "limit": "Observed log markers; intentional stability repetitions remain separate."
+  },
+  "limitations": [
+    "Post-merge verification is distinct from the PR acceptance and from production approval.",
+    "No hosted deployment occurred: all three Vercel CD jobs were skipped without steps.",
+    "No separate official CodeQL-app check was emitted for this push; Analyze succeeded. The accepted PR result and branch alert inventories are separate.",
+    "30 existing Web ESLint warnings remain; passing checks do not certify defect-free code.",
+    "All 367 generic browser skips are classified; 88 excluded viewport variants did not execute.",
+    "R27 has no push trigger; its accepted PR performance evidence is separate.",
+    "No real-provider payment, real WhatsApp delivery, data recovery or production approval is established."
+  ]
+}
