@@ -48,7 +48,7 @@
           "containers": [],
           "composeFiles": [],
           "gates": [],
-          "notes": "Reported as \"Verify / …\" checks; required through CI gate."
+          "notes": "Reported as \"Verify / \u2026\" checks; required through CI gate."
         },
         "integration-e2e": {
           "owner": "Platform integration (R18 baseline; R21 mail, R22 worker gates)",
@@ -595,6 +595,23 @@
           "executes": "GitHub-hosted: ubuntu-latest",
           "requiredOnFinalSha": false,
           "notes": "Deployment workflow after source verification; not a pull-request test."
+        }
+      }
+    },
+    "hosted-acceptance-controls.yml": {
+      "triggers": ["push", "pull_request", "workflow_dispatch"],
+      "jobs": {
+        "local-controls": {
+          "owner": "R37 bounded hosted acceptance controls",
+          "location": "ubuntu-latest",
+          "executes": "GitHub-hosted: ubuntu-latest (local control tests only)",
+          "requiredOnFinalSha": false,
+          "checkName": "R37 local execution and evidence controls",
+          "services": [],
+          "containers": [],
+          "composeFiles": [],
+          "gates": [],
+          "notes": "No real hosted execution or credentials; ephemeral signing keys and disposable loopback TLS validate controls while G3 remains an independent blocker."
         }
       }
     }

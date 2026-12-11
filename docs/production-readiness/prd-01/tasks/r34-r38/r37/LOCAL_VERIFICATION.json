@@ -1,0 +1,89 @@
+{
+  "schema": "hsm.r37-local-source-verification/v1",
+  "observedAt": "2026-12-11T10:42:11.840Z",
+  "baseSha": "1ae0f17c5711fde4213a82ca200b7858030e511e",
+  "branch": "test/r37-hosted-acceptance-20261211",
+  "finalSourceIdentity": "Recorded by the normal commit and exact-head PR handoff; no self-referential hash.",
+  "toolchain": {
+    "node": "24.21.0",
+    "pnpm": "10.32.1"
+  },
+  "state": "SOURCE_VERIFIED_LOCAL",
+  "hostedAcceptance": false,
+  "productionApproval": false,
+  "checks": [
+    {
+      "command": "pnpm install --offline --frozen-lockfile",
+      "exitCode": 0,
+      "scope": "isolated worktree; normal hooks; shared download store only"
+    },
+    {
+      "command": "node --test scripts/production/hosted-acceptance/*.test.cjs",
+      "exitCode": 0,
+      "tests": 74,
+      "passed": 74,
+      "failed": 0,
+      "cancelled": 0,
+      "skipped": 0,
+      "todo": 0,
+      "logSha256": "5d2684feb0ae4897f2fa8d1f791a6a9164bea8043bfd90fda1270aa5ec357894"
+    },
+    {
+      "command": "pnpm exec eslint scripts/production/hosted-acceptance --max-warnings 0",
+      "exitCode": 0
+    },
+    {
+      "command": "Prettier for exactly owned scripts, infra, workflow and task records",
+      "exitCode": 0
+    },
+    {
+      "command": "actionlint .github/workflows/hosted-acceptance-controls.yml",
+      "exitCode": 0
+    },
+    {
+      "command": "node scripts/runtime/toolchain.cjs",
+      "exitCode": 0
+    },
+    {
+      "command": "node .github/scripts/g3-record.mjs --check",
+      "exitCode": 0,
+      "result": "BLOCKED record consistency only"
+    },
+    {
+      "command": "node .github/scripts/g3-record.mjs --ready R37",
+      "exitCode": 1,
+      "result": "FAIL R37 is not authorized to start"
+    },
+    {
+      "command": "git diff --check",
+      "exitCode": 0
+    }
+  ],
+  "localTransport": "Real disposable loopback TLS, including complete 28-probe fixed security protocol; other protocol tests use labeled transport doubles.",
+  "runtimeGate": "Unchanged canonical G3 command, clean matching source/tree and frozen-base ancestry; no override.",
+  "defectsCaughtAndFixed": [
+    "Missing operator type through regex coercion",
+    "Early timer wake could violate the approved rate slot"
+  ],
+  "notRun": [
+    "Actual hosted target requests/load/faults",
+    "Real application/database/browser acceptance",
+    "Railway/Vercel delivered-artifact provenance",
+    "Provider or financial sandbox acceptance",
+    "Real on-call incident delivery",
+    "Final GitHub CI and CodeQL"
+  ],
+  "remainingAdapters": [
+    "Railway/Vercel delivered-artifact provenance, including canonical OCI web image to Vercel static artifact mapping",
+    "Actual authorized replica/dependency/mail/scanner/provider fault controller",
+    "CPU/RSS/connection-pool/worker-lag/queue telemetry",
+    "Two-replica realtime/slow-client/authentic duplicate webhook protocols",
+    "Supported-browser security/UX and on-call/management-port/service-identity acceptance"
+  ],
+  "limits": [
+    "Signed declarations and build-info do not prove Vercel delivered the accepted build.",
+    "Failure observation is never fault injection or full recovery acceptance.",
+    "Conservative application/connection byte reservations are not an exact kernel wire-byte quota.",
+    "Exact final tracked-tree secret scan and published CI results are recorded in the coordinator handoff."
+  ]
+}
