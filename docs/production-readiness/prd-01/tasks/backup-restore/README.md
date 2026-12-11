@@ -87,6 +87,11 @@ The two pinned multi-platform PostgreSQL image digests were independently read
 from Docker Hub's official `library/postgres` tag API on 2026-12-11. Exact references
 are in the workflow; no local/hosted database version is changed by that choice.
 
+The dedicated workflow is included in the repository CI environment inventory.
+Its task-specific jobs must pass before this PR can be accepted, even though
+they are not additions to the currently configured thirteen branch-rule checks.
+The inventory verifier and all seven existing inventory tests pass locally.
+
 Actual Docker/PostgreSQL tests were **NOT_RUN in the editing environment**, which
 has no Docker daemon. The PR remains pending until its new matrix and required
 repository checks run successfully on the final SHA. Final CI run/artifact IDs

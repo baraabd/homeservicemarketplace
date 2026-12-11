@@ -597,6 +597,41 @@
           "notes": "Deployment workflow after source verification; not a pull-request test."
         }
       }
+    },
+    "local-postgres-preservation.yml": {
+      "triggers": ["pull_request", "push", "workflow_dispatch"],
+      "jobs": {
+        "boundaries": {
+          "owner": "PRD-01 backup and restore",
+          "location": "${{ matrix.os }}",
+          "services": [],
+          "containers": [],
+          "composeFiles": [],
+          "gates": [],
+          "executes": "Linux and Windows binary-I/O and Docker isolation control tests",
+          "requiredOnFinalSha": false,
+          "checkName": [
+            "Preservation controls (ubuntu-latest)",
+            "Preservation controls (windows-latest)"
+          ],
+          "notes": "Mandatory task-specific acceptance before merge; not yet a configured GitHub branch-protection check. No owner data, cloud target or archive upload."
+        },
+        "restore": {
+          "owner": "PRD-01 backup and restore",
+          "location": "ubuntu-latest",
+          "services": ["${{matrix.image}}"],
+          "containers": [],
+          "composeFiles": [],
+          "gates": [],
+          "executes": "New labelled PostgreSQL fixture and separately created network-isolated restore container on GitHub Ubuntu",
+          "requiredOnFinalSha": false,
+          "checkName": [
+            "Actual isolated database restore (PostgreSQL 16)",
+            "Actual isolated database restore (PostgreSQL 18)"
+          ],
+          "notes": "Mandatory task-specific acceptance before merge; not yet a configured GitHub branch-protection check. No owner data, cloud target or archive upload."
+        }
+      }
     }
   },
   "gates": {
