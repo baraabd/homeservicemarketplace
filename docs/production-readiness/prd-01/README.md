@@ -4,6 +4,10 @@
 
 [النتيجة والسجل الموحد بالعربية](SUMMARY_AR.md) · [Machine-readable status](STATUS.json) · [Security PR #263 acceptance](security/pr263-accepted/README.md) · [Functional PR #264 acceptance](security/pr264-accepted/README.md).
 
+## Owner update: no backups exist — first local preservation prepared
+
+The owner has now confirmed that no backups exist and that the available source is local PostgreSQL/Docker. This supersedes the earlier unknown external-backup status. A database-only operator helper and Arabic media-preservation guide are prepared and independently reviewed; **no user-machine backup or restore has been executed**. The local Docker configuration also has no persistent restricted-files mount, so preserve the existing API container and actual identity-document directory before recreation. See [local preservation](local-preservation/HSM_Local_Preservation_AR.md), [owner report](local-preservation/OWNER_REPORT_AND_PREPARATION.json), and [preparation-only review](local-preservation/LOCAL_PREPARATION_REVIEW.json). This does not complete R36 or production acceptance.
+
 ## Current accepted source
 
 PR #264 was normally merged into protected `develop` at **03:36:15 UTC / 04:36:15 Europe/Stockholm** as `83989c484dae4c53b0fce96735bb29738559b3d9`. Its tree `e33abb045a9b0b88f76e387382f5f2d9b5da9164` exactly matches accepted head `29eb861b89b5f1f0ab2c3497b640a3d59a0fa794`; its first parent is the accepted PR #263 merge `c9a21f5f118ac89fe394eb856bf8dba328b7461c`. The fresh post-merge readback recorded a protected branch and zero open PRs at 03:36:21 UTC.
@@ -46,7 +50,7 @@ The current merge reproduced API 8,857, Web 3,806, the worker and storage regres
 
 CodeQL #44 is explicitly **Fixed on `develop` by c9a21f5** after integration. Two medium alerts, #13 and #16, remain visible and reviewed as intentional bounded file writes. The older `main` branch still has High #44 and Medium #13/#16/#23. No alert was dismissed or suppressed. [Branch-specific readback](security/pr263-accepted/security-readback.json).
 
-At **02:12:50 UTC**, both Railway environments had ten offline service records and zero active deployments. Native PostgreSQL/MinIO backup and schedule lists were empty. External backups are unknown; retained volume metadata is not proof of data integrity or restoration. The existing production patch is unchanged and remains staged.
+At **02:12:50 UTC**, both Railway environments had ten offline service records and zero active deployments. Native PostgreSQL/MinIO backup and schedule lists were empty. External backups were unknown at that readback; the owner's later confirmation is that no backups exist. Retained volume metadata is not proof of data integrity or restoration. The existing production patch is unchanged and remains staged.
 
 At **02:34:44 UTC**, the production Vercel domain was bound to `main/3a73ff52b7d19a67c6c30279ea31038c186abb27`, while staging was bound to `develop/b95e6b9dff689bab5257183fccd3376a2de04245`. A READY frontend artifact is not a working or current backend. This delivery performed no hosted deployment, migration, volume operation or external application-provider request.
 
@@ -94,4 +98,5 @@ The R34–R38 start barrier in the repository remains **G3 acceptance, publicati
 | [Earlier hosted continuation](HOSTED_CONTINUATION_2026-12-10_1542Z.md)                 | Shutdown chronology and preserved data-resource identities                                          |
 | [Earlier recovery](STAGING_RECOVERY_2026-12-10.md)                                     | Retained-data startup and native backup entitlement refusal                                         |
 
-The prepared main-branch rule must first be saved after GitHub re-authentication and its live protection verified. The next hosted operational input is the approved encrypted backup destination and separate existing restore target. Then prove recoverability, accept compatible secure storage, restore staging, align migrations/API/Web, run the real hosted journeys and external-provider acceptance, close G3, execute R34–R38 and issue an explicit G4 verdict. The production decision remains **NO_GO** until those concrete conditions are evidenced.
+The owner-confirmed absence of backups makes the first local database/media preservation and isolated restore the immediate operational step. The prepared main-branch rule still requires GitHub re-authentication and live verification before release. An independent encrypted backup destination and a separate hosted restore target also remain unresolved. Then prove recoverability, accept compatible secure storage, restore staging, align migrations/API/Web, run the real hosted journeys and external-provider acceptance, close G3, execute R34–R38 and issue an explicit G4 verdict. The production decision remains **NO_GO** until those concrete conditions are evidenced.
+

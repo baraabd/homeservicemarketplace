@@ -1,0 +1,68 @@
+{
+  "schemaVersion": 1,
+  "recordedAt": "2026-12-11T08:00:59Z",
+  "dateInEuropeStockholm": "2026-12-11",
+  "source": {
+    "kind": "USER_REPORT",
+    "text": "لا لا يوجد فقط بوست جري, دوكر المحلي ولا يوجد نسخ إحتياطية أبدا"
+  },
+  "facts": {
+    "backups": "NONE_OWNER_REPORTED",
+    "accessibleSource": "LOCAL_POSTGRESQL_AND_DOCKER_OWNER_REPORTED",
+    "exactLocalDatabaseIdentity": "NOT_YET_OBSERVED",
+    "userFilesystemAccess": false,
+    "userDockerAccess": false
+  },
+  "historicalHostedState": {
+    "newReadPerformed": false,
+    "previousEvidenceRetained": true,
+    "volumesAssumedEmpty": false,
+    "volumeDeletionAuthorized": false
+  },
+  "preparation": {
+    "status": "PASS_FOR_OPERATOR_PREPARATION_ONLY",
+    "helper": "HSM_First_Postgres_Backup.cjs",
+    "guide": "HSM_Local_Preservation_AR.md",
+    "tests": "HSM_First_Postgres_Backup.test.cjs",
+    "review": "LOCAL_PREPARATION_REVIEW.json",
+    "testsPassed": 12,
+    "testsFailed": 0,
+    "testsSkipped": 0,
+    "node": "24.24.0",
+    "actualDockerExecuted": false,
+    "actualPostgresRestoreExecuted": false,
+    "windowsExecuted": false
+  },
+  "sourceAudit": {
+    "commit": "83989c484dae4c53b0fce96735bb29738559b3d9",
+    "treeEntries": 4320,
+    "treeTruncated": false,
+    "localDefaults": {
+      "container": "hsm-postgres",
+      "database": "homeservicemarketplace",
+      "user": "postgres",
+      "image": "postgres:16-alpine"
+    },
+    "restrictedStorageFinding": {
+      "status": "SOURCE_DERIVED_USER_RUNTIME_UNCONFIRMED",
+      "composeRestrictedMount": false,
+      "composeRestrictedStorageDir": false,
+      "runtimeWorkdir": "/app",
+      "fallback": "/app/.restricted-uploads",
+      "userDocumentsActuallyFound": false,
+      "next": "Preserve existing API container and actual restricted files before recreation; persistence correction not applied."
+    }
+  },
+  "actualOutcome": {
+    "databaseBackup": "NOT_RUN_ON_USER_DEVICE",
+    "mediaBackup": "NOT_RUN_ON_USER_DEVICE",
+    "redisBackup": "NOT_RUN_ON_USER_DEVICE",
+    "serviceSecretRecovery": "NOT_VERIFIED",
+    "isolatedRestore": "NOT_RUN_ON_USER_DEVICE",
+    "independentEncryptedCopy": "NOT_CREATED",
+    "r36": "NOT_COMPLETED",
+    "production": "NO_GO"
+  },
+  "nextInput": "Operator's bounded backup/restore summary and safe container-name table; no database dump, personal files, credentials, full inspect, or env file in chat."
+}
+

@@ -3,7 +3,7 @@
   "program": "PRD-01",
   "observedOn": "2026-12-11",
   "timezone": "Europe/Stockholm",
-  "updatedAt": "2026-12-11T04:11:17Z",
+  "updatedAt": "2026-12-11T08:00:59Z",
   "repository": "baraabd/homeservicemarketplace",
   "releaseDecision": "NO_GO",
   "source": {
@@ -76,7 +76,8 @@
     {
       "id": "RECOVERY",
       "evidence": "STAGING_RECOVERY_2026-12-10.md",
-      "observed": "Native PostgreSQL/MinIO backup and schedule lists empty in both environments at02:12:50Z. Earlier manual backup entitlement refusal preserved; external backups unknown. No restore drill or exact migration history readback."
+      "observed": "Native PostgreSQL/MinIO backup/schedule lists were empty in dated hosted readback. Owner now explicitly reports no backups anywhere and only local PostgreSQL/Docker. First local copy, independent encrypted copy, real isolated restore, media completeness and exact migration-history readback remain unproven.",
+      "currentEvidence": "local-preservation/OWNER_REPORT_AND_PREPARATION.json"
     },
     {
       "id": "EXTERNAL_PROVIDERS",
@@ -98,13 +99,18 @@
       "id": "HOSTED_COMPATIBILITY",
       "evidence": "STAGING_ACCEPTANCE_PLAN.md",
       "observed": "Hosted PostgreSQL18/Redis8.2 vs CI PostgreSQL16/Redis7; compatible candidate proof required, no retained-volume downgrade"
+    },
+    {
+      "id": "LOCAL_RESTRICTED_MEDIA_PERSISTENCE",
+      "evidence": "local-preservation/OWNER_REPORT_AND_PREPARATION.json",
+      "observed": "At source 83989c4, local Docker API sets/mounts public media but no RESTRICTED_STORAGE_DIR or restricted volume. Runtime WORKDIR /app plus fallback can put successfully written restricted documents in /app/.restricted-uploads in container writable layer. Actual user path/bytes unobserved. Preserve existing container and files before recreation; persistence correction remains pending preservation."
     }
   ],
   "authorizationOrInputQuestions": {
     "otpRecipient": "Requested authorized test number; no message sent",
     "aiConfiguration": "Requested existing approved secret-store configuration; no secret value requested",
-    "shutdownAndExternalBackup": "Requested shutdown intent and external backup location",
-    "currentBackupRestoreInput": "Awaiting the existing encrypted backup destination and separate existing isolated restore target; name/reference only, no secrets. Question already asked during this continuation."
+    "shutdownAndExternalBackup": "No backups confirmed by owner. Application writers must be paused locally before a coordinated database/media copy; assistant has not stopped services on user's device.",
+    "currentBackupRestoreInput": "Owner answered: no backups exist, only local PostgreSQL/Docker. A first local copy procedure is prepared; execution summary and actual API/media location are pending. Independent encrypted destination is still to be selected; do not ask again whether an existing backup exists."
   },
   "noDeploymentPerformed": false,
   "noProductionDataChanged": true,
@@ -128,7 +134,10 @@
     "currentSecurity": "security/pr263-accepted/security-readback.json",
     "priorSecurityAcceptance": "security/pr263-accepted/README.md",
     "currentPostMerge": "security/pr264-accepted/post-merge/POST_MERGE_83989C4.md",
-    "productionBranchProtection": "main-protection-pending-2026-12-11.json"
+    "productionBranchProtection": "main-protection-pending-2026-12-11.json",
+    "localPreservation": "local-preservation/HSM_Local_Preservation_AR.md",
+    "ownerBackupReport": "local-preservation/OWNER_REPORT_AND_PREPARATION.json",
+    "localPreparationReview": "local-preservation/LOCAL_PREPARATION_REVIEW.json"
   },
   "remoteVerification": {
     "pr": 264,
@@ -282,12 +291,16 @@
     "matchingVolumeMetadataRecords": 8,
     "nativePostgresMinioBackups": 0,
     "nativePostgresMinioSchedules": 0,
-    "externalBackups": "UNKNOWN",
+    "externalBackups": "NONE_OWNER_REPORTED",
     "restoreDrill": "NOT_RUN",
     "hostedMutationsPerformed": false,
     "record": "security/pr263-accepted/hosted/hosted-refresh-2026-12-11-021250z.json",
     "frontendReadbackAt": "2026-12-11T02:34:44Z",
-    "frontendRecord": "security/pr263-accepted/hosted/vercel-readback.json"
+    "frontendRecord": "security/pr263-accepted/hosted/vercel-readback.json",
+    "ownerReportRecordedAt": "2026-12-11T08:00:59Z",
+    "ownerReportedSource": "Local PostgreSQL and Docker; exact local container and stored data not observed by assistant",
+    "firstLocalBackup": "NOT_RUN_ON_USER_DEVICE",
+    "localPreservationRecord": "local-preservation/OWNER_REPORT_AND_PREPARATION.json"
   },
   "noApplicationDeploymentPerformed": true,
   "noProductionDeploymentPerformed": true,
@@ -878,7 +891,10 @@
       "filter": "is:open branch:develop",
       "open": 2,
       "closed": 11,
-      "openIds": [16, 13],
+      "openIds": [
+        16,
+        13
+      ],
       "openHigh": 0,
       "openCritical": 0,
       "mediumFindings": [
@@ -902,7 +918,12 @@
       "filter": "is:open branch:main",
       "open": 4,
       "closed": 0,
-      "openIds": [44, 16, 13, 23],
+      "openIds": [
+        44,
+        16,
+        13,
+        23
+      ],
       "openHigh": 1,
       "openMedium": 3,
       "additionalMediumPath": "apps/api/src/infrastructure/storage/local-disk-storage.adapter.ts",
@@ -1021,5 +1042,22 @@
     "status": "PREPARED_NOT_SAVED_GITHUB_SUDO_REQUIRED",
     "requiredChecksPrepared": 13,
     "evidence": "main-protection-pending-2026-12-11.json"
+  },
+  "localPreservationPreparation": {
+    "status": "PREPARED_NOT_EXECUTED_ON_USER_DATA",
+    "operatorHelper": "local-preservation/HSM_First_Postgres_Backup.cjs",
+    "tests": "local-preservation/HSM_First_Postgres_Backup.test.cjs",
+    "review": "local-preservation/LOCAL_PREPARATION_REVIEW.json",
+    "focusedTestsPassed": 12,
+    "focusedTestsFailed": 0,
+    "testScope": "Real Node subprocess synthetic I/O tests plus mocked Docker workflow. No real Docker, PostgreSQL, Windows or user-device execution.",
+    "nodeRuntimeForPreparation": "24.24.0",
+    "userDataBackupPerformed": false,
+    "userDataRestorePerformed": false,
+    "applicationSourceChanged": false,
+    "hostedStateChanged": false,
+    "r36Completed": false,
+    "productionAccepted": false
   }
 }
+

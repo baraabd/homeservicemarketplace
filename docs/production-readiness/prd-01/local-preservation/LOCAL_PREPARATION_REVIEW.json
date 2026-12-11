@@ -1,0 +1,72 @@
+{
+  "schemaVersion": 1,
+  "reviewedAt": "2026-12-11T07:59:17Z",
+  "reviewer": "independent local preservation reviewer",
+  "verdict": "PASS_FOR_OPERATOR_PREPARATION_ONLY",
+  "files": [
+    {
+      "name": "HSM_First_Postgres_Backup.cjs",
+      "bytes": 17536,
+      "sha256": "56795568d703f35651ee593424e4f343f7df2c2dee518981ba87fa0b6eba1c21"
+    },
+    {
+      "name": "HSM_First_Postgres_Backup.test.cjs",
+      "bytes": 11222,
+      "sha256": "5b2859be25107683b135ee16f80592feebc5eb38315218b6d7d2f72787db5b24"
+    },
+    {
+      "name": "HSM_Local_Preservation_AR.md",
+      "bytes": 16083,
+      "sha256": "36887446e3a4887c05459f3d7141b64688b661a79236b9b8aabadcd0c8aeced1"
+    }
+  ],
+  "executedVerification": {
+    "runtime": "Node v24.24.0 on Linux",
+    "nodeTests": {
+      "passed": 12,
+      "failed": 0,
+      "skipped": 0
+    },
+    "realSubprocessBinaryIO": true,
+    "workflowDockerCalls": "SIMULATED",
+    "additionalReviewerProbes": [
+      "Synthetic 1 MiB stream: early reader EPIPE rejected in restore mode",
+      "Synthetic 1 MiB stream: early reader EPIPE accepted only in TOC mode with successful child exit",
+      "Missing input file rejected"
+    ],
+    "dockerExecuted": false,
+    "postgresqlExecuted": false,
+    "windowsExecuted": false,
+    "userMachineAccessed": false,
+    "userBackupCreated": false,
+    "userRestoreVerified": false
+  },
+  "reviewedBoundaries": [
+    "Explicit container, database and output arguments; connection strings and option injection rejected",
+    "Effective DOCKER_CONTEXT precedence checked; remote Docker endpoints refused; local endpoint pinned for all later calls",
+    "PostgreSQL source is pinned to in-container Unix socket and port; inherited PGHOSTADDR and service overrides are cleared",
+    "Source commands only inspect, read identity/version, dump and list archive; no source start, stop, drop, migration or restore",
+    "Binary archive output streams to exclusive files outside Git; no text redirection or overwrite",
+    "Native exit status and input pipeline settlement both checked; raw SQL diagnostic text is suppressed",
+    "Any dump, TOC or restore diagnostic stderr blocks clean acceptance while keeping output",
+    "Optional restore reuses exact existing source image ID without pulling; custom image references or entrypoints are refused",
+    "Restore target is unique, has network none, no published ports, and no bind/source-volume mount; actual isolation is inspected before restore",
+    "Loopback TCP and actual database query wait for final PostgreSQL server rather than temporary init Unix socket",
+    "Restore uses exit-on-error and one transaction; failed target and archive are retained",
+    "Database-only scope, plaintext storage, ownership/ACL exclusions, absent media/Redis/secret backups, and no production acceptance are explicit"
+  ],
+  "reviewFindingsResolved": [
+    "Temporary PostgreSQL init server readiness race",
+    "Input pipeline error completion race",
+    "Full entrypoint argument metadata could contain secret values",
+    "Nonzero diagnostic stderr could otherwise receive a clean acceptance status"
+  ],
+  "limits": [
+    "No evidence of a real backup or restore exists until the owner runs the tool on the actual local Docker Desktop machine.",
+    "Tests use genuine subprocess byte streams but simulated Docker and PostgreSQL metadata; they are not database recovery proof.",
+    "Optional restore does not apply owners or ACLs and does not prove complete role/security recovery.",
+    "The helper does not copy media, Redis, service secrets or cloud data and does not encrypt output.",
+    "No coherent database/media checkpoint, off-device backup, R36, hosted recovery or production acceptance is established.",
+    "Arabic guide media commands were reviewed as operator instructions, not executed on Windows or user data."
+  ]
+}
