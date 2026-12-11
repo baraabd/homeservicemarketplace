@@ -11,6 +11,20 @@ const { pipeline } = require('node:stream');
 
 const SOCKET = '/var/run/postgresql';
 const RESTORE_DB = 'hsm_restore_check';
+// libpq interprets an empty PGSERVICEFILE as a filename, rather than as an
+// absent setting. Remove routing/service overrides inside the Linux container;
+// explicit Unix-socket arguments below still select the authorized local DB.
+const LOCAL_DATABASE_ENV = [
+  'env',
+  '-u',
+  'PGHOSTADDR',
+  '-u',
+  'PGSERVICE',
+  '-u',
+  'PGSERVICEFILE',
+  '-u',
+  'PGOPTIONS',
+];
 const INSPECT =
   '{"id":{{json .Id}},"name":{{json .Name}},"imageId":{{json .Image}},"imageRef":{{json .Config.Image}},"entrypoint0":{{if .Config.Entrypoint}}{{json (index .Config.Entrypoint 0)}}{{else}}null{{end}},"entrypointCount":{{len .Config.Entrypoint}},"command0":{{if .Config.Cmd}}{{json (index .Config.Cmd 0)}}{{else}}null{{end}},"running":{{json .State.Running}},"mounts":{{json .Mounts}},"networkMode":{{json .HostConfig.NetworkMode}},"portBindings":{{json .HostConfig.PortBindings}}}';
 
@@ -280,20 +294,7 @@ async function main(argv, dependencies = {}) {
     );
   const sourceExec = (args, opts = {}) =>
     docker(
-      [
-        'exec',
-        ...(opts.inputFile ? ['-i'] : []),
-        '--env',
-        'PGHOSTADDR=',
-        '--env',
-        'PGSERVICE=',
-        '--env',
-        'PGSERVICEFILE=',
-        '--env',
-        'PGOPTIONS=',
-        source.id,
-        ...args,
-      ],
+      ['exec', ...(opts.inputFile ? ['-i'] : []), source.id, ...LOCAL_DATABASE_ENV, ...args],
       opts,
     );
   const sourceDbArgs = [
@@ -434,20 +435,7 @@ async function main(argv, dependencies = {}) {
       await docker(['start', target.id], { label: 'Start isolated PostgreSQL' });
       const targetExec = (args, opts = {}) =>
         docker(
-          [
-            'exec',
-            ...(opts.inputFile ? ['-i'] : []),
-            '--env',
-            'PGHOSTADDR=',
-            '--env',
-            'PGSERVICE=',
-            '--env',
-            'PGSERVICEFILE=',
-            '--env',
-            'PGOPTIONS=',
-            target.id,
-            ...args,
-          ],
+          ['exec', ...(opts.inputFile ? ['-i'] : []), target.id, ...LOCAL_DATABASE_ENV, ...args],
           opts,
         );
       let ready = false;

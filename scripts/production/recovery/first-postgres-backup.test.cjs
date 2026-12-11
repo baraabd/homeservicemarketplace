@@ -319,9 +319,30 @@ test('whole workflow records truthful database-only scope and isolated restore',
       (a.includes('psql') || (a.includes('pg_dump') && !a.includes('--version')))
     ) {
       assert.equal(a[a.indexOf('-h') + 1], '/var/run/postgresql');
-      assert.ok(a.includes('PGHOSTADDR='));
-      assert.ok(a.includes('PGSERVICE='));
       assert.ok(a.includes('--no-password'));
+    }
+    if (a.includes(SOURCE_ID) || a.includes(TARGET_ID)) {
+      const containerIndex = Math.max(a.indexOf(SOURCE_ID), a.indexOf(TARGET_ID));
+      if (a.includes('psql') || a.includes('pg_dump') || a.includes('pg_restore')) {
+        assert.deepEqual(a.slice(containerIndex + 1, containerIndex + 10), [
+          'env',
+          '-u',
+          'PGHOSTADDR',
+          '-u',
+          'PGSERVICE',
+          '-u',
+          'PGSERVICEFILE',
+          '-u',
+          'PGOPTIONS',
+        ]);
+        for (const variable of ['PGHOSTADDR', 'PGSERVICE', 'PGSERVICEFILE', 'PGOPTIONS']) {
+          assert.equal(
+            a.includes(variable + '='),
+            false,
+            'Empty service values are still interpreted by libpq',
+          );
+        }
+      }
     }
   }
 });
