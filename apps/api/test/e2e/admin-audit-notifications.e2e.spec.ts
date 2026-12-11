@@ -23,6 +23,7 @@ import request from 'supertest';
 
 import { AppConfigService } from '../../src/config/app-config.service';
 import { AllExceptionsFilter } from '../../src/infrastructure/http/all-exceptions.filter';
+import { PrismaService } from '../../src/infrastructure/prisma/prisma.service';
 import { AdminAuditController } from '../../src/modules/admin/audit/admin-audit.controller';
 import { AdminNotificationsController } from '../../src/modules/admin/notifications/admin-notifications.controller';
 import { AuditEventRepository } from '../../src/infrastructure/persistence/iam/audit-event.repository';
@@ -45,6 +46,7 @@ const auditRepo = { list: jest.fn() };
 const notificationsService = { list: jest.fn(), markRead: jest.fn() };
 
 let fakeAuthedUser: { id: string; sessionId: string; jti: string; roles: string[] } | null = null;
+let liveAdmin = true;
 
 class FakeJwtAuthGuard {
   canActivate(ctx: ExecutionContext): boolean {
@@ -69,6 +71,14 @@ async function bootApp(): Promise<INestApplication> {
     controllers: [AdminAuditController, AdminNotificationsController],
     providers: [
       Reflector,
+      {
+        provide: PrismaService,
+        useValue: {
+          client: {
+            userRole: { findFirst: async () => (liveAdmin ? { roleId: 'admin' } : null) },
+          },
+        },
+      },
       { provide: AuditEventRepository, useValue: auditRepo },
       { provide: NotificationsService, useValue: notificationsService },
       { provide: AppConfigService, useValue: config },
@@ -119,6 +129,7 @@ describe('Admin Audit + Notifications (e2e) — Sprint 6.6', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     fakeAuthedUser = null;
+    liveAdmin = true;
   });
 
   describe('auth / role gating', () => {
@@ -141,6 +152,18 @@ describe('Admin Audit + Notifications (e2e) — Sprint 6.6', () => {
       expect(notificationsService.list).not.toHaveBeenCalled();
     });
   });
+
+  it.each(['/v1/admin/audit', '/v1/admin/audit-logs'])(
+    'GET %s refuses a stale admin claim before reading audit records',
+    async (path) => {
+      fakeAuthedUser = { id: 'admin-1', sessionId: 's', jti: 'j', roles: ['admin'] };
+      liveAdmin = false;
+      const res = await request(app.getHttpServer()).get(path);
+      expect(res.status).toBe(403);
+      expect(res.body?.error?.code).toBe('FORBIDDEN');
+      expect(auditRepo.list).not.toHaveBeenCalled();
+    },
+  );
 
   describe('GET /admin/audit-logs', () => {
     beforeEach(() => {

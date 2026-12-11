@@ -74,8 +74,10 @@ stop grace is insufficient, or the selected target lacks explicit authority.
 
 If a separately authorized rollout fails, preserve sanitized failure evidence and
 the cooperative lock state. The operator investigates the actual rollout owner;
-there is no automatic stale-lock expiry. Use an explicitly reviewed rollback through
-the existing launcher and approved immutable artifacts. Do not restore a database
+there is no automatic stale-lock expiry. Use a separately reviewed migration-free
+application rollback procedure and approved immutable artifacts. The current staging
+launcher always invokes `api-migrate`; do not run an old release manifest with `--apply`
+as an application-only rollback. Do not restore a database
 over production as a diagnostic action. Any restore goes to the independently
 approved R36 isolated resources with outbound delivery and live rails disabled.
 

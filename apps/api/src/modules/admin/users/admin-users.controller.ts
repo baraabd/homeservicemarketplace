@@ -22,6 +22,7 @@ import { CsrfGuard } from '../../iam/authentication/guards/csrf.guard';
 import { JwtAuthGuard } from '../../iam/authentication/guards/jwt-auth.guard';
 import type { AuthenticatedUser } from '../../iam/authentication/types/authenticated-user';
 import { Roles } from '../../iam/authorization/decorators/roles.decorator';
+import { CurrentAdminGuard } from '../../iam/authorization/guards/current-admin.guard';
 import { RolesGuard } from '../../iam/authorization/guards/roles.guard';
 import { Permissions } from '../../iam/authorization/decorators/permissions.decorator';
 import { PermissionsGuard } from '../../iam/authorization/guards/permissions.guard';
@@ -100,7 +101,7 @@ export class AdminUsersController {
 // User Control filter chips so the UI never hardcodes role names.
 // Lives in the same file because it's a one-method controller and
 // shares the AdminUsersService dependency tree.
-@UseGuards(JwtAuthGuard, RolesGuard)
+@UseGuards(JwtAuthGuard, RolesGuard, CurrentAdminGuard)
 @Roles('admin')
 @Controller({ path: 'admin/roles', version: '1' })
 export class AdminRolesController {

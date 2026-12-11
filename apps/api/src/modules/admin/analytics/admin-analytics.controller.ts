@@ -7,11 +7,12 @@ import type {
 
 import { JwtAuthGuard } from '../../iam/authentication/guards/jwt-auth.guard';
 import { Roles } from '../../iam/authorization/decorators/roles.decorator';
+import { CurrentAdminGuard } from '../../iam/authorization/guards/current-admin.guard';
 import { RolesGuard } from '../../iam/authorization/guards/roles.guard';
 import { AdminAnalyticsService } from './admin-analytics.service';
 import { AnalyticsDateRangeQueryDto } from './dto/analytics-date-range.query';
 
-@UseGuards(JwtAuthGuard, RolesGuard)
+@UseGuards(JwtAuthGuard, RolesGuard, CurrentAdminGuard)
 @Roles('admin')
 @Controller({ path: 'admin/analytics', version: '1' })
 export class AdminAnalyticsController {

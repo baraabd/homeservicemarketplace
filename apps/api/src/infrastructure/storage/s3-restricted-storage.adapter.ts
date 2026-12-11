@@ -94,6 +94,11 @@ export class S3RestrictedStorageAdapter extends RestrictedObjectStoragePort {
     return new S3Client({
       region: this.config.get('S3_REGION'),
       ...(endpoint ? { endpoint, forcePathStyle: this.config.get('S3_FORCE_PATH_STYLE') } : {}),
+      // The MinIO advisory guard rejects unsigned checksum trailers. Keep
+      // ordinary SigV4 uploads without the SDK's optional trailer encoding.
+      ...(this.config.get('S3_PORTFOLIO_PRIVACY_MODE') === 'minio'
+        ? { requestChecksumCalculation: 'WHEN_REQUIRED' as const }
+        : {}),
       ...(this.config.get('S3_ACCESS_KEY_ID') && this.config.get('S3_SECRET_ACCESS_KEY')
         ? {
             credentials: {

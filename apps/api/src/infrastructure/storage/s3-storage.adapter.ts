@@ -77,6 +77,11 @@ export class S3StorageAdapter extends StoragePort {
       // AWS S3 itself uses virtual-hosted–style; we leave the option
       // unset by default.
       ...(endpoint ? { endpoint, forcePathStyle: this.config.get('S3_FORCE_PATH_STYLE') } : {}),
+      // The MinIO advisory guard rejects unsigned checksum trailers. Keep
+      // ordinary SigV4 uploads without the SDK's optional trailer encoding.
+      ...(this.config.get('S3_PORTFOLIO_PRIVACY_MODE') === 'minio'
+        ? { requestChecksumCalculation: 'WHEN_REQUIRED' as const }
+        : {}),
       // Credentials default to the AWS SDK's standard provider chain
       // (env vars → shared credentials file → EC2/ECS metadata),
       // which is what production deploys want. We only override when

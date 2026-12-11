@@ -19,6 +19,7 @@ import { CsrfGuard } from '../../iam/authentication/guards/csrf.guard';
 import { JwtAuthGuard } from '../../iam/authentication/guards/jwt-auth.guard';
 import type { AuthenticatedUser } from '../../iam/authentication/types/authenticated-user';
 import { Roles } from '../../iam/authorization/decorators/roles.decorator';
+import { CurrentAdminGuard } from '../../iam/authorization/guards/current-admin.guard';
 import { RolesGuard } from '../../iam/authorization/guards/roles.guard';
 import { PermissionsGuard } from '../../iam/authorization/guards/permissions.guard';
 import { Permissions } from '../../iam/authorization/decorators/permissions.decorator';
@@ -42,6 +43,7 @@ import { AdminCategoryApplicationsService } from './admin-category-applications.
 export class AdminCategoryApplicationsController {
   constructor(private readonly applications: AdminCategoryApplicationsService) {}
 
+  @UseGuards(CurrentAdminGuard)
   @Get()
   @HttpCode(HttpStatus.OK)
   list(@Query() query: ListPendingCategoriesQueryDto): Promise<ListPendingCategoriesResponse> {

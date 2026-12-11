@@ -1,20 +1,21 @@
 {
   "schemaVersion": 1,
   "program": "PRD-01",
-  "observedOn": "2026-12-10",
+  "observedOn": "2026-12-11",
   "timezone": "Europe/Stockholm",
-  "updatedAt": "2026-12-10T17:40:52Z",
+  "updatedAt": "2026-12-11T02:15:17Z",
   "repository": "baraabd/homeservicemarketplace",
   "releaseDecision": "NO_GO",
   "source": {
     "auditedBeforeRepair": "101fa590a13bf58afbdba077db61bbf740ca68f8",
-    "develop": "1a06dd7d3a8c3870ed6bcfddad72160bc31e19e8",
+    "develop": "84ee6861df8fa75a3cf05da1ed300e4e6635f65c",
     "main": "3a73ff52b7d19a67c6c30279ea31038c186abb27",
     "repairedPr": 261,
     "repairedHead": "1860f09c6695930bacc7dae8370cc6998b4e9a39",
     "repairedTree": "15a2730ece1ec6d60673e141970dd500c93a976f",
     "documentationBranchStartBase": "9f9ed0acb5374312d31fd8d889475e198b605b53",
-    "mergeCommit": "1a06dd7d3a8c3870ed6bcfddad72160bc31e19e8"
+    "mergeCommit": "1a06dd7d3a8c3870ed6bcfddad72160bc31e19e8",
+    "documentationMerge": "84ee6861df8fa75a3cf05da1ed300e4e6635f65c"
   },
   "outcomes": {
     "repositoryAudit": "COMPLETE",
@@ -26,7 +27,8 @@
     "productionAcceptance": "NO_GO",
     "extendedWorkflowAcceptance": "PASS",
     "integration": "MERGED",
-    "stagingRecovery": "ALL_OFFLINE_STORAGE_RECOVERY_BLOCKED"
+    "stagingRecovery": "ALL_OFFLINE_STORAGE_RECOVERY_BLOCKED",
+    "scope": "Accepted PR261 source and PR262 audit integration; later corrective delivery is tracked separately below"
   },
   "localVerification": {
     "node": "24.21.0",
@@ -337,5 +339,50 @@
     "review": "../../security/gitleaks-historical-baseline.md#18-prd-01-railway-resource-identifier-2026-12-10",
     "scope": "One historical fingerprint and clearer current label; scan coverage and rules unchanged",
     "currentHeadCi": "REQUIRED_AFTER_CORRECTIVE_PUBLICATION"
+  },
+  "documentationIntegration": {
+    "pr": 262,
+    "status": "MERGED",
+    "evidence": "security/pr262-integration.json"
+  },
+  "correctiveSecurityDelivery": {
+    "branch": "fix/prd-01-production-hardening-20261210",
+    "integrationBase": "84ee6861df8fa75a3cf05da1ed300e4e6635f65c",
+    "status": "REPAIRED_LOCAL_FINAL_CI_REQUIRED",
+    "evidence": "security/README.md",
+    "acceptance": "security/ACCEPTANCE.md",
+    "hostedAcceptance": "BLOCKED_OFFLINE_NO_NATIVE_BACKUP_OR_RESTORE_EVIDENCE",
+    "productionAcceptance": "NO_GO",
+    "pr": 263,
+    "reviewedHead": "559bb3c6f27cd3fa90c4a1c113339a72e8d3c287",
+    "continuation": "security/PR263_REPAIR_AND_LIFECYCLES.md",
+    "verification": "security/pr263-repair-verification.json"
+  },
+  "hostedRefresh20261211": {
+    "observedAt": "2026-12-11T02:12:50Z",
+    "staging": {
+      "offlineServices": 10,
+      "totalServices": 10,
+      "activeDeployments": 0,
+      "postgresNativeBackups": 0,
+      "postgresSchedules": 0,
+      "minioNativeBackups": 0,
+      "minioSchedules": 0
+    },
+    "production": {
+      "offlineServices": 10,
+      "totalServices": 10,
+      "activeDeployments": 0,
+      "postgresNativeBackups": 0,
+      "postgresSchedules": 0,
+      "minioNativeBackups": 0,
+      "minioSchedules": 0,
+      "existingStagedChanges": 3
+    },
+    "matchingVolumeMetadataRecords": 8,
+    "externalBackups": "UNKNOWN",
+    "restore": "NOT_VERIFIED",
+    "mutationsPerformed": false,
+    "evidence": "security/PR263_REPAIR_AND_LIFECYCLES.md"
   }
 }

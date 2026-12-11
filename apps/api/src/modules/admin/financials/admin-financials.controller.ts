@@ -7,6 +7,7 @@ import type {
 
 import { JwtAuthGuard } from '../../iam/authentication/guards/jwt-auth.guard';
 import { Roles } from '../../iam/authorization/decorators/roles.decorator';
+import { CurrentAdminGuard } from '../../iam/authorization/guards/current-admin.guard';
 import { RolesGuard } from '../../iam/authorization/guards/roles.guard';
 import { AdminFinancialsService } from './admin-financials.service';
 import { ListAdminFinancialsBookingsQueryDto } from './dto/list-financials-bookings.query';
@@ -15,9 +16,9 @@ import { ListAdminFinancialsProviderEarningsQueryDto } from './dto/list-financia
 // /v1/admin/financials — Sprint 6.4 read-only financials.
 //
 // Three GET routes; no mutations, no CSRF. Class-level
-// JwtAuthGuard + RolesGuard('admin'). Same auth posture as the
-// existing /v1/admin/analytics/*.
-@UseGuards(JwtAuthGuard, RolesGuard)
+// JWT and role guards plus live admin membership: an old token cannot
+// keep reading financial records after its administrator role is removed.
+@UseGuards(JwtAuthGuard, RolesGuard, CurrentAdminGuard)
 @Roles('admin')
 @Controller({ path: 'admin/financials', version: '1' })
 export class AdminFinancialsController {

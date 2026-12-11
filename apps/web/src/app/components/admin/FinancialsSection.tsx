@@ -28,7 +28,9 @@ export function FinancialsSection({ lang }: { lang: string }) {
   const bookingsQuery = useAdminFinancialsBookings({ limit: 25 });
   const providerEarningsQuery = useAdminFinancialsProviderEarnings({ limit: 10 });
 
-  const summary = summaryQuery.data;
+  // QueryClient preserves a prior success after a failed refetch. Match the
+  // tables' failure behavior instead of showing figures after access is denied.
+  const summary = summaryQuery.isError ? undefined : summaryQuery.data;
 
   // K02 — every amount in its own currency and unit; never "/ 100", never
   // one total across currencies.
@@ -100,8 +102,8 @@ export function FinancialsSection({ lang }: { lang: string }) {
 
       {!summary ? (
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-          <SummaryTile label={L.revenue} value="…" tone="green" />
-          <SummaryTile label={L.pending} value="…" tone="blue" />
+          <SummaryTile label={L.revenue} value={summaryQuery.isError ? '—' : '…'} tone="green" />
+          <SummaryTile label={L.pending} value={summaryQuery.isError ? '—' : '…'} tone="blue" />
         </div>
       ) : summary.byCurrency.length === 0 ? (
         <p className="text-slate-500" style={{ fontSize: '13px' }} role="status">

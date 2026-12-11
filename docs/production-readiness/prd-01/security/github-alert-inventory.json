@@ -1,0 +1,60 @@
+{
+  "schemaVersion": 1,
+  "recordedAt": "2026-12-10T18:08:04Z",
+  "repository": "baraabd/homeservicemarketplace",
+  "sourceSha": "1a06dd7d3a8c3870ed6bcfddad72160bc31e19e8",
+  "method": "Authenticated GitHub UI; connector does not expose alert inventories",
+  "scope": "Observed inventory before this corrective delivery; no dismissal or settings mutation",
+  "codeScanning": {
+    "filter": "is:open branch:develop",
+    "open": 3,
+    "closed": 10,
+    "alerts": [
+      {
+        "number": 44,
+        "severity": "HIGH",
+        "rule": "js/reflected-xss",
+        "path": "apps/api/src/modules/disputes/workspace/workspace.controller.ts",
+        "line": 55,
+        "url": "https://github.com/baraabd/homeservicemarketplace/security/code-scanning/44",
+        "finding": "Input flows through strict Zod preference validation and returns parsed data; finite-output hardening under review. Existing markup rejection means exploitability is not established by the alert alone."
+      },
+      {
+        "number": 16,
+        "severity": "MEDIUM",
+        "title": "Network data written to file",
+        "path": ".github/scripts/pr-acceptance.mjs",
+        "line": 194,
+        "url": "https://github.com/baraabd/homeservicemarketplace/security/code-scanning/16",
+        "disposition": "OPEN_REVIEW_REQUIRED"
+      },
+      {
+        "number": 13,
+        "severity": "MEDIUM",
+        "title": "Network data written to file",
+        "path": "apps/web/e2e/assets/vendor-prototype-assets.mjs",
+        "line": 91,
+        "url": "https://github.com/baraabd/homeservicemarketplace/security/code-scanning/13",
+        "disposition": "OPEN_REVIEW_REQUIRED"
+      }
+    ]
+  },
+  "dependabot": {
+    "enabled": true,
+    "open": 0,
+    "closed": 20,
+    "dependencyFilesCheckedOn": "2026-12-10",
+    "url": "https://github.com/baraabd/homeservicemarketplace/security/dependabot"
+  },
+  "secretScanning": {
+    "enabled": true,
+    "open": 0,
+    "closed": 0,
+    "url": "https://github.com/baraabd/homeservicemarketplace/security/secret-scanning"
+  },
+  "limitations": [
+    "This is a manual UI observation record, not a raw security API response.",
+    "Zero dependency or secret alerts is not proof of absence of all vulnerabilities.",
+    "A successful PR CodeQL check does not close an older default-branch finding."
+  ]
+}

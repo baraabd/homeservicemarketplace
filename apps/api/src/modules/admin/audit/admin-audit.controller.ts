@@ -12,6 +12,7 @@ import { AuditEventType } from '@homeservicemarketplace/database';
 import { AuditEventRepository } from '../../../infrastructure/persistence/iam/audit-event.repository';
 import { JwtAuthGuard } from '../../iam/authentication/guards/jwt-auth.guard';
 import { Roles } from '../../iam/authorization/decorators/roles.decorator';
+import { CurrentAdminGuard } from '../../iam/authorization/guards/current-admin.guard';
 import { RolesGuard } from '../../iam/authorization/guards/roles.guard';
 import { redactSensitive } from './admin-audit-redaction';
 
@@ -67,7 +68,7 @@ class ListAdminAuditLogsQueryDto {
 
 const DEFAULT_PAGE_SIZE = 50;
 
-@UseGuards(JwtAuthGuard, RolesGuard)
+@UseGuards(JwtAuthGuard, RolesGuard, CurrentAdminGuard)
 @Roles('admin')
 @Controller({ path: 'admin', version: '1' })
 export class AdminAuditController {

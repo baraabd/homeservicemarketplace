@@ -1,0 +1,161 @@
+{
+  "schemaVersion": 1,
+  "repository": "baraabd/homeservicemarketplace",
+  "preparationBase": "1a06dd7d3a8c3870ed6bcfddad72160bc31e19e8",
+  "scope": "Local preparation only; final-head remote acceptance is separate",
+  "toolchain": {
+    "node": "24.21.0",
+    "pnpm": "10.32.1"
+  },
+  "fullApiRuns": [
+    {
+      "filename": "api-tests.json",
+      "scope": "FULL_DEFAULT_API",
+      "success": false,
+      "passedSuites": 351,
+      "failedSuites": 3,
+      "pendingSuites": 123,
+      "passedTests": 6744,
+      "failedTests": 0,
+      "pendingTests": 2176,
+      "failures": [
+        {
+          "path": "apps/api/src/modules/provider/onboarding/market/market-module-safety.spec.ts",
+          "category": "IMPORT_SETUP_FAILURE"
+        },
+        {
+          "path": "apps/api/src/infrastructure/logger/logger.module.spec.ts",
+          "category": "IMPORT_SETUP_FAILURE"
+        },
+        {
+          "path": "apps/api/src/infrastructure/storage/storage.module.spec.ts",
+          "category": "IMPORT_SETUP_FAILURE"
+        }
+      ]
+    },
+    {
+      "filename": "api-tests-configured.json",
+      "scope": "FULL_DEFAULT_API",
+      "success": false,
+      "passedSuites": 353,
+      "failedSuites": 1,
+      "pendingSuites": 123,
+      "passedTests": 6755,
+      "failedTests": 1,
+      "pendingTests": 2176,
+      "failures": [
+        {
+          "path": "apps/api/src/infrastructure/storage/s3-restricted-storage.stream-ownership.spec.ts",
+          "category": "TIMEOUT"
+        }
+      ]
+    },
+    {
+      "filename": "stream-ownership-isolated.json",
+      "scope": "ONE_FAILED_SUITE_RECHECK",
+      "success": true,
+      "passedSuites": 1,
+      "failedSuites": 0,
+      "pendingSuites": 0,
+      "passedTests": 3,
+      "failedTests": 0,
+      "pendingTests": 0,
+      "failures": []
+    }
+  ],
+  "evidence": [
+    {
+      "filename": "api-tests.json",
+      "bytes": 4327368,
+      "sha256": "56cb3c6fed38c4308b712cc38133d47a68fcf2f432f00dbdabef5bf37263d67e"
+    },
+    {
+      "filename": "api-tests.log",
+      "bytes": 212477,
+      "sha256": "8e4dddfde19ed4a3a74c299b30b252a123d7af24b0866a1423526b0176ae7e35"
+    },
+    {
+      "filename": "api-tests-configured.json",
+      "bytes": 4338017,
+      "sha256": "a6bbf26fb1376efe7068c0b4fd40e97d6193a3074117c0f4176dd2b67400378c"
+    },
+    {
+      "filename": "api-tests-configured.log",
+      "bytes": 138088,
+      "sha256": "755bfb32d9ff46f6fab8eb8bbd9fd24e92aed354478a76e580a3307cd41e3bd2"
+    },
+    {
+      "filename": "stream-ownership-isolated.json",
+      "bytes": 2326,
+      "sha256": "330b6437f0b3444c22af84663bcdc1d70f9db93a737be80a77667ef3731baab4"
+    },
+    {
+      "filename": "stream-ownership-isolated.log",
+      "bytes": 1961,
+      "sha256": "d98153e729fec4c7a8f3616203ace6d4831764233079fa025b65f8f333d8dc12"
+    },
+    {
+      "filename": "admin-read-focused.log",
+      "bytes": 703,
+      "sha256": "23ae4461ea97708cfdbb2d94451826978cbe446f3ff784c5ce7212fac1a9b985"
+    },
+    {
+      "filename": "admin-read-typecheck.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "filename": "admin-read-lint.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "filename": "minio-artifact-checker.tap",
+      "bytes": 1994,
+      "sha256": "a8dbd639963e5455366d62aa04621c1056812beca702d157bbd767b923bd77b1"
+    },
+    {
+      "filename": "environment-inventory.tap",
+      "bytes": 700,
+      "sha256": "4c5631aa650d4757484d306d973f144d9b9f6e5378ae792f687da7003b2edaea"
+    },
+    {
+      "filename": "asset-pin-controls.tap",
+      "bytes": 685,
+      "sha256": "730b85f9e36303315d72d941c41639fed4bb0ff375d0cb5c982d2288dd2e7189"
+    },
+    {
+      "filename": "minio-artifact-checker-final.tap",
+      "bytes": 1995,
+      "sha256": "bb961b7bba056dc984c60b9f3367af6e99a0f71e9bf1b005de757e07fd7cb4f4"
+    },
+    {
+      "filename": "s3-sdk-focused.log",
+      "bytes": 7897,
+      "sha256": "4d776b619d2136746c17ecbd8cba61f73531b841c55bdef36817522e39411489"
+    },
+    {
+      "filename": "s3-sdk-typecheck.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "filename": "s3-sdk-lint.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  ],
+  "interpretation": [
+    "The first full run lacked required synthetic test configuration and is not accepted.",
+    "The corrected full run contains one unchanged stream-ownership timeout; the full run is not green.",
+    "Exactly one isolated recheck passed all3 tests with unchanged timeout; the failure cause is not proven.",
+    "Database and realNGINX tests require remote CI; skipped/gated local tests are not acceptance.",
+    "Evidence hashes bind original local logs without publishing their complete fixture output."
+  ],
+  "storageSdk": {
+    "focusedSuites": 4,
+    "focusedTests": 50,
+    "newActualSdkTests": 6,
+    "scope": "Inert transport; actual SDK serialization and signing, no network or TLS handshake"
+  }
+}

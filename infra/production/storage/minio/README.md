@@ -1,5 +1,23 @@
 # MinIO portfolio staging privacy
 
+## Security prerequisite for hosted MinIO
+
+The privacy checks below do not mitigate
+[GHSA-9c4q-hq6p-c237](https://github.com/minio/minio/security/advisories/GHSA-9c4q-hq6p-c237).
+The maintainer requires blocking unsigned-trailer requests at the trusted ingress
+when an upgrade is unavailable. A filter only on a separate TLS edge leaves a
+bypass if other services can reach MinIO's unfiltered private listener.
+
+The [co-located ingress guard candidate](guard/README.md) binds the MinIO API and
+console to loopback, rejects the affected header on the sole reachable listener,
+and checks immutable artifact inputs and effective deployment declarations.
+It is a temporary containment candidate, not a patched OSS binary, a completed
+hosted rollout or recovery proof. Preserve the existing volume and complete the
+artifact/preservation decision before any deployment. R20's binary remains a
+disposable test fixture and must not be selected as a hosted replacement.
+
+## Portfolio staging authorization
+
 Set `S3_PORTFOLIO_PRIVACY_MODE=minio` **only for a MinIO server**, with an explicit
 `S3_ENDPOINT`. The default `aws` retains all four AWS public access blocks and
 the private-policy-status requirement. Other compatible providers must keep
