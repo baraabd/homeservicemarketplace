@@ -13,6 +13,7 @@ const { stripVTControlCharacters } = require('node:util');
 const { spawn, execFileSync, spawnSync } = require('node:child_process');
 const { createHash, createPublicKey, verify } = require('node:crypto');
 const { validCiDatabaseTarget } = require('./ci-database.cjs');
+const { createOwnedFaultManifest, safeBrowserFaults } = require('./browser-faults.cjs');
 const {
   BROWSER_CASES,
   API_CASES,
@@ -147,6 +148,24 @@ const BROWSER_LAYOUT_LABELS = new Set([
   'ADMIN_RECORDS_CARDS',
   'ADMIN_RECORDS_TABLE',
   'ADMIN_RECONCILIATION',
+  'ADMIN_HEADER',
+  'ADMIN_INTRO',
+  'ADMIN_INTRO_SCOPE',
+  'ADMIN_INTRO_TITLE',
+  'ADMIN_INTRO_SCOPE_NOTE',
+  'ADMIN_INTRO_ACCESS_NOTE',
+  'ADMIN_REFRESH_ROW',
+  'ADMIN_READ_TIME',
+  'ADMIN_SUMMARY',
+  'ADMIN_SCALE_NOTICE',
+  'ADMIN_RECORDS',
+  'ADMIN_FILTER_ROW',
+  'ADMIN_TYPE_LABEL',
+  'ADMIN_CURRENCY_LABEL',
+  'ADMIN_EXPORT',
+  'ADMIN_RECORDS_PAGINATION',
+  'ADMIN_RECORDS_READ_TIME',
+  'ADMIN_PRIVATE_NOTES',
 ]);
 function safeFailureDetails(annotations, actor) {
   if (!['admin', 'payer', 'seeker'].includes(actor)) return {};
@@ -217,7 +236,7 @@ function safeFailureDetails(annotations, actor) {
     bounded(layout.scrollWidth, 1, 100_000) &&
     bounded(layout.rootFontSize, 1, 1000) &&
     Array.isArray(layout.elements) &&
-    layout.elements.length <= 16
+    layout.elements.length <= 32
   ) {
     const elements = [];
     const seen = new Set();
@@ -236,6 +255,8 @@ function safeFailureDetails(annotations, actor) {
           if (bounded(item[key], ['left', 'right'].includes(key) ? -100_000 : 0, 100_000))
             geometry[key] = round(item[key]);
         }
+        if (['visible', 'hidden', 'clip', 'scroll', 'auto'].includes(item.overflowX))
+          geometry.overflowX = item.overflowX;
       }
       elements.push({ label: item.label, count: item.count, ...geometry });
     }
@@ -249,7 +270,7 @@ function safeFailureDetails(annotations, actor) {
   }
   return details;
 }
-function safeBrowserFailure(result, root = ROOT) {
+function safeBrowserFailure(result, root = ROOT, runtime = null) {
   const normalize = (value) => value.replaceAll('\\', '/');
   const prefix = normalize(root) + '/apps/web/e2e/';
   const errors = Array.isArray(result?.errors) ? result.errors : [];
@@ -284,21 +305,23 @@ function safeBrowserFailure(result, root = ROOT) {
   const assertion = BROWSER_ASSERTIONS.find((name) => message.includes('.' + name + '(')) ?? null;
   // The assertion formatter may truncate long arrays. Retain only observed
   // finite categories, never infer complete counts or copy raw fault text.
-  const observedFaultCategories =
+  const worldFault =
     ['failed', 'timedOut', 'interrupted'].includes(result?.status) &&
     location?.file === 'apps/web/e2e/post-r18-certification/fixtures.ts' &&
     assertion === 'toEqual' &&
     message.includes(
       'Unhandled application errors and real API failures are never hidden by a successful click.',
-    )
-      ? [
-          ...new Set(
-            [...message.matchAll(/"(UNHANDLED_BROWSER_ERROR|API_SERVER_ERROR_5[0-9]{2})"/gu)].map(
-              (match) => match[1],
-            ),
+    );
+  const observedFaultCategories = worldFault
+    ? [
+        ...new Set(
+          [...message.matchAll(/"(UNHANDLED_BROWSER_ERROR|API_SERVER_ERROR_5[0-9]{2})"/gu)].map(
+            (match) => match[1],
           ),
-        ].sort()
-      : [];
+        ),
+      ].sort()
+    : [];
+  const browserFaults = worldFault ? safeBrowserFaults(message, runtime?.source, runtime?.web) : [];
   const annotations = Array.isArray(result?.annotations) ? result.annotations : [];
   const actor = annotations
     .slice(-24)
@@ -336,6 +359,7 @@ function safeBrowserFailure(result, root = ROOT) {
     location,
     assertion,
     ...(observedFaultCategories.length ? { observedFaultCategories } : {}),
+    ...(browserFaults.length ? { browserFaults } : {}),
     ...(['admin', 'payer', 'seeker'].includes(actor) ? { actor } : {}),
     ...(http ? { http } : {}),
     ...safeFailureDetails(annotations, actor),
@@ -979,6 +1003,7 @@ async function main(argv = process.argv.slice(2)) {
   let privateDir;
   let fixture;
   let restoreLoader;
+  let browserFaultManifest;
   let stage = 'initialization';
   let failure;
   let approvalDeadline = Infinity;
@@ -1205,6 +1230,7 @@ async function main(argv = process.argv.slice(2)) {
     }
     stage = 'served-identity';
     Object.assign(report, await verifyRuntime(apiOrigin, webOrigin, files, source));
+    browserFaultManifest = createOwnedFaultManifest(source, report.web);
     await run(
       'browser-journeys',
       [
@@ -1224,6 +1250,8 @@ async function main(argv = process.argv.slice(2)) {
         R35_BROWSER_PRIVATE_DIR: privateDir,
         R35_BROWSER_CREDENTIALS_FILE: credentialsFile,
         R35_BROWSER_REPORT_DIR: destination,
+        R35_BROWSER_FAULT_MANIFEST: browserFaultManifest.filename,
+        R35_BROWSER_FAULT_MANIFEST_SHA256: browserFaultManifest.sha256,
       },
       1_800_000,
     );
@@ -1280,7 +1308,11 @@ async function main(argv = process.argv.slice(2)) {
               report.runnerFailures = raw.errors
                 .slice(0, 8)
                 .map((error) =>
-                  safeBrowserFailure({ status: 'failed', errorLocation: error?.location, error }),
+                  safeBrowserFailure(
+                    { status: 'failed', errorLocation: error?.location, error },
+                    ROOT,
+                    { source, web: report.web },
+                  ),
                 );
             const visit = (suite) => {
               for (const spec of suite.specs ?? [])
@@ -1292,7 +1324,10 @@ async function main(argv = process.argv.slice(2)) {
                       engine: ['chromium', 'firefox', 'webkit'].includes(item.projectName)
                         ? item.projectName
                         : 'unknown',
-                      diagnostic: safeBrowserFailure(item.results?.at(-1)),
+                      diagnostic: safeBrowserFailure(item.results?.at(-1), ROOT, {
+                        source,
+                        web: report.web,
+                      }),
                     });
               for (const child of suite.suites ?? []) visit(child);
             };
@@ -1311,6 +1346,13 @@ async function main(argv = process.argv.slice(2)) {
   } finally {
     if (approvalTimer) clearTimeout(approvalTimer);
     const cleanup = await Promise.allSettled(processes.map((process) => process.stop()));
+    if (failure?.code === 'R35_BROWSER_FAULT_MANIFEST_CLEANUP_FAILED')
+      cleanup.push({ status: 'rejected' });
+    try {
+      browserFaultManifest?.dispose();
+    } catch {
+      cleanup.push({ status: 'rejected' });
+    }
     try {
       if (fixture) await fixture.dispose();
     } catch {

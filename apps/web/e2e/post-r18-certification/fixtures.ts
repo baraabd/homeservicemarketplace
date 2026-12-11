@@ -10,6 +10,13 @@ import { closeSync, constants, fstatSync, openSync, readFileSync } from 'node:fs
 import { isAbsolute, dirname, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type { PaymentIntentWireV1 } from '@homeservicemarketplace/contracts';
+import {
+  readFaultManifest,
+  captureBrowserFault,
+  faultMarker,
+  type BrowserFault,
+  type BrowserFaultManifest,
+} from '../../../../scripts/production/cross-role-certification/browser-faults.cjs';
 import { newJar, api, realApiCsrfCookieName, type Account } from '../real-api';
 
 export { expect };
@@ -135,11 +142,18 @@ export class World {
   readonly sessions = new Map<Actor, Session>();
   readonly ownedContexts = new Set<BrowserContext>();
   readonly faults: string[] = [];
+  private readonly browserFaults: BrowserFault[] = [];
+  private readonly faultManifest: BrowserFaultManifest;
   readonly project: Project;
   constructor(
     private readonly browser: Browser,
-    engine: string,
+    private readonly engine: string,
   ) {
+    this.faultManifest = readFaultManifest(
+      process.env.R35_BROWSER_FAULT_MANIFEST ?? '',
+      process.env.R35_BROWSER_FAULT_MANIFEST_SHA256 ?? '',
+      WEB,
+    );
     const credentials = privateJson<Credentials>(process.env.R35_BROWSER_CREDENTIALS_FILE ?? '');
     if (
       credentials.schemaVersion !== 1 ||
@@ -185,7 +199,20 @@ export class World {
     });
     this.ownedContexts.add(context);
     const page = await context.newPage();
-    page.on('pageerror', () => this.faults.push('UNHANDLED_BROWSER_ERROR'));
+    page.on('pageerror', (error) => {
+      this.faults.push('UNHANDLED_BROWSER_ERROR');
+      try {
+        const observed = captureBrowserFault(error, actor, this.engine, this.faultManifest);
+        if (
+          observed &&
+          this.browserFaults.length < 8 &&
+          !this.browserFaults.some((item) => JSON.stringify(item) === JSON.stringify(observed))
+        )
+          this.browserFaults.push(observed);
+      } catch {
+        // Diagnostics never replace or suppress the original recorded fault.
+      }
+    });
     page.on('response', (response) => {
       if (new URL(response.url()).origin === new URL(API).origin && response.status() >= 500)
         this.faults.push('API_SERVER_ERROR_' + response.status());
@@ -240,9 +267,16 @@ export class World {
     );
     if (results.some((result) => result.status === 'rejected'))
       throw new Error('R35 browser context cleanup failed.');
+    let diagnostics = '';
+    try {
+      diagnostics = faultMarker(this.browserFaults, this.faultManifest);
+    } catch {
+      // The unchanged zero-fault assertion remains authoritative.
+    }
     expect(
       this.faults,
-      'Unhandled application errors and real API failures are never hidden by a successful click.',
+      'Unhandled application errors and real API failures are never hidden by a successful click.' +
+        diagnostics,
     ).toEqual([]);
   }
 }

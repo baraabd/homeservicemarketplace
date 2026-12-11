@@ -8,6 +8,14 @@ const vm = require('node:vm');
 const { generateKeyPairSync, sign, createHash } = require('node:crypto');
 const { validCiDatabaseTarget } = require('./ci-database.cjs');
 const {
+  manifestFromRuntime,
+  createOwnedFaultManifest,
+  readFaultManifest,
+  captureBrowserFault,
+  faultMarker,
+  safeBrowserFaults,
+} = require('./browser-faults.cjs');
+const {
   parseArgs,
   canonical,
   guardCiEnvironment,
@@ -21,6 +29,437 @@ const {
   artifactFiles,
   safeBrowserFailure,
 } = require('./run.cjs');
+function faultRuntime() {
+  const source = {
+    head: 'a'.repeat(40),
+    tree: 'b'.repeat(40),
+    workingSourceSha256: 'c'.repeat(64),
+    dirty: false,
+  };
+  const web = {
+    sourceSha: source.head,
+    origin: 'http://127.0.0.1:5324',
+    files: [
+      {
+        path: '/assets/main-A1.js',
+        bytes: 4096,
+        sha256: '1'.repeat(64),
+        servedSha256: '1'.repeat(64),
+      },
+      {
+        path: '/assets/worker-B2.mjs',
+        bytes: 2048,
+        sha256: '2'.repeat(64),
+        servedSha256: '2'.repeat(64),
+      },
+    ],
+  };
+  return { source, web, manifest: manifestFromRuntime(source, web) };
+}
+test('browser fault frames retain only verified public assets and finite context', () => {
+  const { source, web, manifest } = faultRuntime();
+  const fault = captureBrowserFault(
+    {
+      name: 'TypeError',
+      message: 'private@example.invalid 123456',
+      stack:
+        'TypeError: private@example.invalid 123456\n' +
+        '    at privateFunction (http://127.0.0.1:5324/assets/main-A1.js:10:20)\n' +
+        'privateCaller@http://127.0.0.1:5324/assets/worker-B2.mjs:1:9\n' +
+        '    at privateFunction (https://foreign.invalid/private.js:1:2)',
+    },
+    'seeker',
+    'webkit',
+    manifest,
+  );
+  assert.deepEqual(fault, {
+    category: 'UNHANDLED_BROWSER_ERROR',
+    actor: 'seeker',
+    engine: 'webkit',
+    errorName: 'TypeError',
+    assets: [
+      { path: '/assets/main-A1.js', sha256: '1'.repeat(64), line: 10, column: 20 },
+      { path: '/assets/worker-B2.mjs', sha256: '2'.repeat(64), line: 1, column: 9 },
+    ],
+  });
+  const result = safeBrowserFaults(faultMarker([fault], manifest), source, web);
+  assert.deepEqual(result, [fault]);
+  assert.doesNotMatch(JSON.stringify(result), /private|123456|https?:|foreign|Function|Caller/u);
+});
+test('browser fault frames reject foreign, ambiguous, query-bearing and unverified locations', () => {
+  const { manifest } = faultRuntime();
+  const paths = [
+    'https://foreign.invalid/assets/main-A1.js:1:2',
+    'http://private@127.0.0.1:5324/assets/main-A1.js:1:2',
+    'http://127.0.0.1:5324/assets/main-A1.js?private=123456:1:2',
+    'http://127.0.0.1:5324/assets/main-A1.js#private:1:2',
+    'http://127.0.0.1:5324/assets/../assets/main-A1.js:1:2',
+    'http://127.0.0.1:5324/assets/%6dain-A1.js:1:2',
+    'http://127.0.0.1:5324/assets/unverified.mjs:1:2',
+    'http://127.0.0.1:5324/private-account.js:1:2',
+    'http://127.0.0.1:5324/assets/main-A1.js.map:1:2',
+    'http://127.0.0.1:5324/assets/main-A1.js:0:2',
+    'http://127.0.0.1:5324/assets/main-A1.js:1:4097',
+    'http://127.0.0.1:5324/assets/main-A1.js:1:9999999999',
+    'file:///private/credentials.json:1:2',
+    'blob:http://127.0.0.1:5324/private:1:2',
+  ];
+  for (const candidate of paths) {
+    const fault = captureBrowserFault(
+      {
+        name: 'Error',
+        message: 'private',
+        stack: 'Error: private\n    at caller (' + candidate + ')',
+      },
+      'admin',
+      'chromium',
+      manifest,
+    );
+    assert.equal(fault.assets, undefined, candidate);
+    assert.doesNotMatch(JSON.stringify(fault), /private|123456|https?:|file:|blob:/u);
+  }
+});
+test('browser fault parser bounds stacks, strips multiline messages and caps verified frames', () => {
+  const { manifest } = faultRuntime();
+  const message = 'private\n    at forged (http://127.0.0.1:5324/assets/main-A1.js:900:901)';
+  const fault = captureBrowserFault(
+    {
+      name: 'Error',
+      message,
+      stack:
+        'Error: ' +
+        message +
+        '\n' +
+        Array.from(
+          { length: 10 },
+          (_, index) =>
+            '    at caller (http://127.0.0.1:5324/assets/main-A1.js:1:' + (index + 1) + ')',
+        ).join('\n'),
+    },
+    'payer',
+    'firefox',
+    manifest,
+  );
+  assert.equal(fault.assets.length, 4);
+  assert.deepEqual(
+    fault.assets.map((item) => item.column),
+    [1, 2, 3, 4],
+  );
+  for (const error of [
+    { name: 'Error', message: 'private', stack: 'x'.repeat(65537) },
+    {
+      name: 'Error',
+      message: 'x'.repeat(65537),
+      stack: '    at caller (http://127.0.0.1:5324/assets/main-A1.js:1:2)',
+    },
+    {
+      name: 'Error',
+      message: 'private',
+      stack:
+        Array.from({ length: 32 }, () => 'ignored').join('\n') +
+        '\n    at caller (http://127.0.0.1:5324/assets/main-A1.js:1:2)',
+    },
+  ])
+    assert.equal(captureBrowserFault(error, 'payer', 'firefox', manifest).assets, undefined);
+});
+test('browser fault diagnostics retain standard native names and only exact ResizeObserver codes', () => {
+  const { manifest } = faultRuntime();
+  for (const name of [
+    'AbortError',
+    'InvalidStateError',
+    'NetworkError',
+    'NotAllowedError',
+    'SecurityError',
+    'QuotaExceededError',
+    'TimeoutError',
+    'OptOutError',
+  ]) {
+    assert.equal(
+      captureBrowserFault(new DOMException('private-value', name), 'admin', 'webkit', manifest)
+        .errorName,
+      name,
+    );
+  }
+  assert.equal(
+    captureBrowserFault(
+      new DOMException('private-value', 'private@example.invalid'),
+      'admin',
+      'webkit',
+      manifest,
+    ).errorName,
+    'UNKNOWN',
+  );
+  for (const [message, code] of [
+    [
+      'ResizeObserver loop completed with undelivered notifications.',
+      'RESIZE_OBSERVER_UNDELIVERED_NOTIFICATIONS',
+    ],
+    ['ResizeObserver loop limit exceeded', 'RESIZE_OBSERVER_LOOP_LIMIT_EXCEEDED'],
+  ]) {
+    assert.equal(
+      captureBrowserFault({ name: 'Error', message }, 'admin', 'webkit', manifest).nativeCode,
+      code,
+    );
+    assert.equal(
+      captureBrowserFault(
+        { name: 'Error', message: message + ' private' },
+        'admin',
+        'webkit',
+        manifest,
+      ).nativeCode,
+      undefined,
+    );
+  }
+});
+test('browser fault records are deduplicated, capped and rebound to current source and served bytes', () => {
+  const { source, web, manifest } = faultRuntime();
+  const fault = captureBrowserFault(
+    {
+      name: 'TypeError',
+      message: 'private',
+      stack: '    at caller (http://127.0.0.1:5324/assets/main-A1.js:1:2)',
+    },
+    'provider',
+    'chromium',
+    manifest,
+  );
+  const marker = faultMarker([fault, fault], manifest);
+  assert.deepEqual(safeBrowserFaults(marker, source, web), [fault]);
+  assert.throws(() => faultMarker(Array(9).fill(fault), manifest), /evidence is invalid/u);
+  for (const changed of [
+    { ...source, head: 'd'.repeat(40) },
+    { ...source, tree: 'd'.repeat(40) },
+    { ...source, workingSourceSha256: 'd'.repeat(64) },
+    { ...source, dirty: true },
+  ])
+    assert.deepEqual(safeBrowserFaults(marker, changed, { ...web, sourceSha: changed.head }), []);
+  for (const changed of [
+    { ...web, origin: 'https://other.invalid' },
+    { ...web, sourceSha: 'd'.repeat(40) },
+    { ...web, files: web.files.map((item) => ({ ...item, servedSha256: '9'.repeat(64) })) },
+  ])
+    assert.deepEqual(safeBrowserFaults(marker, source, changed), []);
+  assert.deepEqual(safeBrowserFaults(marker + marker, source, web), []);
+  assert.deepEqual(safeBrowserFaults('x'.repeat(65537) + marker, source, web), []);
+  const forged = JSON.parse(marker.slice(marker.indexOf(':') + 1));
+  forged.faults[0].assets[0].sha256 = '9'.repeat(64);
+  forged.faults[0].rawMessage = 'private@example.invalid';
+  const clean = safeBrowserFaults('\nR35_BROWSER_FAULTS_V1:' + JSON.stringify(forged), source, web);
+  assert.equal(clean[0].assets, undefined);
+  assert.equal(clean[0].rawMessage, undefined);
+  forged.faults[0].actor = 'private@example.invalid';
+  assert.deepEqual(
+    safeBrowserFaults('\nR35_BROWSER_FAULTS_V1:' + JSON.stringify(forged), source, web),
+    [],
+  );
+});
+test('browser failure sanitizer binds structured fault diagnostics to the zero-fault assertion', () => {
+  const { source, web, manifest } = faultRuntime();
+  const fault = captureBrowserFault(
+    { name: 'Error', message: 'ResizeObserver loop limit exceeded' },
+    'admin',
+    'webkit',
+    manifest,
+  );
+  const message =
+    'Unhandled application errors and real API failures are never hidden by a successful click.' +
+    faultMarker([fault], manifest) +
+    '\nexpect(received).toEqual(expected)\n["UNHANDLED_BROWSER_ERROR"]';
+  const result = {
+    status: 'failed',
+    errorLocation: {
+      file: '/checked/source/apps/web/e2e/post-r18-certification/fixtures.ts',
+      line: 300,
+      column: 7,
+    },
+    error: { message },
+  };
+  assert.deepEqual(safeBrowserFailure(result, '/checked/source', { source, web }).browserFaults, [
+    fault,
+  ]);
+  assert.equal(safeBrowserFailure(result, '/checked/source').browserFaults, undefined);
+  assert.equal(
+    safeBrowserFailure({ ...result, errorLocation: undefined }, '/checked/source', { source, web })
+      .browserFaults,
+    undefined,
+  );
+});
+test('browser fault manifests reject unverified inputs without making network requests', () => {
+  const { source, web } = faultRuntime();
+  const originalFetch = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = () => {
+    calls++;
+    throw new Error('unexpected network call');
+  };
+  try {
+    for (const changed of [
+      { ...web, sourceSha: 'd'.repeat(40) },
+      { ...web, origin: 'https://private@example.invalid' },
+      { ...web, files: [...web.files, web.files[0]] },
+      { ...web, files: web.files.map((file) => ({ ...file, servedSha256: '9'.repeat(64) })) },
+      { ...web, files: [{ ...web.files[0], path: '/assets/../private.js' }] },
+      { ...web, files: [{ ...web.files[0], bytes: 32 * 1024 * 1024 + 1 }] },
+    ])
+      assert.throws(() => manifestFromRuntime(source, changed));
+    assert.equal(calls, 0);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+for (const origin of ['http://127.0.0.1:5324', 'https://approved.invalid']) {
+  test(
+    'owned browser fault manifest binds and cleans an ' +
+      new URL(origin).protocol +
+      ' origin input',
+    () => {
+      const { source, web } = faultRuntime();
+      web.origin = origin;
+      const manifest = manifestFromRuntime(source, web);
+      if (process.platform === 'win32') {
+        assert.throws(() => createOwnedFaultManifest(source, web), /evidence is invalid/u);
+        return;
+      }
+      const owned = createOwnedFaultManifest(source, web);
+      const directory = path.dirname(owned.filename);
+      try {
+        assert.equal(fs.statSync(directory).mode & 0o777, 0o700);
+        assert.equal(fs.statSync(owned.filename).mode & 0o777, 0o600);
+        assert.deepEqual(readFaultManifest(owned.filename, owned.sha256, web.origin), manifest);
+        assert.throws(
+          () => readFaultManifest(owned.filename, '9'.repeat(64), web.origin),
+          /not trusted/u,
+        );
+        assert.throws(
+          () => readFaultManifest(owned.filename, owned.sha256, 'https://other.invalid'),
+          /not trusted/u,
+        );
+      } finally {
+        owned.dispose();
+      }
+      assert.equal(fs.existsSync(directory), false);
+      owned.dispose();
+    },
+  );
+}
+test('owned browser fault manifest reads reject links, weak permissions, growth and tampered bytes', () => {
+  const { source, web } = faultRuntime();
+  if (process.platform === 'win32') {
+    assert.throws(() => createOwnedFaultManifest(source, web));
+    return;
+  }
+  const owned = createOwnedFaultManifest(source, web);
+  const originalRead = fs.readSync;
+  try {
+    fs.chmodSync(owned.filename, 0o644);
+    assert.throws(
+      () => readFaultManifest(owned.filename, owned.sha256, web.origin),
+      /not trusted/u,
+    );
+    fs.chmodSync(owned.filename, 0o600);
+    fs.renameSync(owned.filename, owned.filename + '.original');
+    fs.symlinkSync(owned.filename + '.original', owned.filename);
+    assert.throws(
+      () => readFaultManifest(owned.filename, owned.sha256, web.origin),
+      /not trusted/u,
+    );
+    fs.unlinkSync(owned.filename);
+    fs.renameSync(owned.filename + '.original', owned.filename);
+    let changed = false;
+    fs.readSync = (...args) => {
+      if (!changed) {
+        changed = true;
+        fs.appendFileSync(owned.filename, ' ');
+      }
+      return originalRead(...args);
+    };
+    assert.throws(
+      () => readFaultManifest(owned.filename, owned.sha256, web.origin),
+      /not trusted/u,
+    );
+    fs.readSync = originalRead;
+    fs.writeFileSync(owned.filename, '{"private":"private@example.invalid"}');
+    assert.throws(
+      () => readFaultManifest(owned.filename, owned.sha256, web.origin),
+      (error) => error.message === 'R35 browser fault manifest is not trusted.',
+    );
+  } finally {
+    fs.readSync = originalRead;
+    owned.dispose();
+  }
+});
+test('owned browser fault cleanup refuses foreign entries and directory replacement', () => {
+  const { source, web } = faultRuntime();
+  if (process.platform === 'win32') {
+    assert.throws(() => createOwnedFaultManifest(source, web));
+    return;
+  }
+  const owned = createOwnedFaultManifest(source, web);
+  const directory = path.dirname(owned.filename);
+  const foreign = path.join(directory, 'foreign-entry');
+  try {
+    fs.writeFileSync(foreign, 'synthetic foreign entry');
+    assert.throws(() => owned.dispose(), /evidence is invalid/u);
+    assert.equal(fs.existsSync(owned.filename), true);
+    assert.equal(fs.readFileSync(foreign, 'utf8'), 'synthetic foreign entry');
+    fs.unlinkSync(foreign);
+    fs.renameSync(directory, directory + '-original');
+    fs.mkdirSync(directory, { mode: 0o700 });
+    fs.writeFileSync(foreign, 'replacement directory entry');
+    assert.throws(() => owned.dispose(), /evidence is invalid/u);
+    assert.equal(fs.readFileSync(foreign, 'utf8'), 'replacement directory entry');
+    fs.unlinkSync(foreign);
+    fs.rmdirSync(directory);
+    fs.renameSync(directory + '-original', directory);
+  } finally {
+    owned.dispose();
+  }
+});
+test('browser fault manifest setup failure removes only owned files and preserves foreign entries', () => {
+  const { source, web } = faultRuntime();
+  if (process.platform === 'win32') {
+    assert.throws(() => createOwnedFaultManifest(source, web));
+    return;
+  }
+  const originalMkdtemp = fs.mkdtempSync;
+  const originalWrite = fs.writeFileSync;
+  let directory;
+  try {
+    fs.mkdtempSync = (...args) => {
+      directory = originalMkdtemp(...args);
+      return directory;
+    };
+    fs.writeFileSync = () => {
+      throw new Error('synthetic write failure');
+    };
+    assert.throws(() => createOwnedFaultManifest(source, web), /setup failed/u);
+    assert.equal(fs.existsSync(directory), false);
+    fs.writeFileSync = () => {
+      originalWrite(path.join(directory, 'foreign-entry'), 'synthetic foreign entry');
+      throw new Error('synthetic write failure');
+    };
+    assert.throws(
+      () => createOwnedFaultManifest(source, web),
+      (error) =>
+        error.code === 'R35_BROWSER_FAULT_MANIFEST_CLEANUP_FAILED' &&
+        error.message === 'R35 browser fault manifest setup and cleanup failed.',
+    );
+    assert.equal(
+      fs.readFileSync(path.join(directory, 'foreign-entry'), 'utf8'),
+      'synthetic foreign entry',
+    );
+    assert.equal(fs.existsSync(path.join(directory, 'verified-browser-assets.json')), true);
+  } finally {
+    fs.mkdtempSync = originalMkdtemp;
+    fs.writeFileSync = originalWrite;
+    if (directory && fs.existsSync(directory)) {
+      for (const filename of ['foreign-entry', 'verified-browser-assets.json'])
+        fs.unlinkSync(path.join(directory, filename));
+      fs.rmdirSync(directory);
+    }
+  }
+});
+
 test('browser failure diagnostics retain only approved structured failure locations and finite assertions', () => {
   const root = '/checked/source';
   const result = safeBrowserFailure(
@@ -318,12 +757,20 @@ test('browser reflow diagnostics retain bounded fixed-label geometry and never c
               width: 366.46912,
               clientWidth: 366,
               scrollWidth: 366,
+              overflowX: 'hidden',
               text: 'private-name',
               selector: '#private-selector',
               href: 'https://private.invalid',
             },
-            { label: 'ADMIN_REFRESH', count: 2, left: 100, width: 200, text: 'private-match' },
-            { label: 'ADMIN_CURRENCY_FILTER', count: 0, right: 400 },
+            {
+              label: 'ADMIN_REFRESH',
+              count: 2,
+              left: 100,
+              width: 200,
+              text: 'private-match',
+              overflowX: 'auto',
+            },
+            { label: 'ADMIN_CURRENCY_FILTER', count: 0, right: 400, overflowX: 'clip' },
             {
               label: 'ADMIN_TYPE_FILTER',
               count: 1,
@@ -332,6 +779,7 @@ test('browser reflow diagnostics retain bounded fixed-label geometry and never c
               width: -1,
               clientWidth: null,
               scrollWidth: 100001,
+              overflowX: 'private-css-value',
             },
             { label: 'private-label', count: 1, width: 100 },
             { label: 'ADMIN_HEADER_BACK', count: 1, width: 999 },
@@ -354,6 +802,7 @@ test('browser reflow diagnostics retain bounded fixed-label geometry and never c
         width: 366.469,
         clientWidth: 366,
         scrollWidth: 366,
+        overflowX: 'hidden',
       },
       { label: 'ADMIN_REFRESH', count: 2 },
       { label: 'ADMIN_CURRENCY_FILTER', count: 0 },
@@ -361,6 +810,66 @@ test('browser reflow diagnostics retain bounded fixed-label geometry and never c
     ],
   });
   assert.doesNotMatch(JSON.stringify(result), /private|selector|href|html|text/iu);
+});
+test('browser reflow diagnostics cover the32 approved regions and only closed overflow values', () => {
+  const labels = [
+    'ADMIN_WORKSPACE_NAV',
+    'ADMIN_HEADER_BACK',
+    'ADMIN_HEADER_ACTIONS',
+    'ADMIN_REFRESH',
+    'ADMIN_TYPE_FILTER',
+    'ADMIN_CURRENCY_FILTER',
+    'ADMIN_INTEGRATION_LINKS',
+    'ADMIN_EXCEPTION_PAGINATION',
+    'ADMIN_MAIN',
+    'ADMIN_LEDGER',
+    'ADMIN_PENDING_TOTALS',
+    'ADMIN_RECORDS_CARDS',
+    'ADMIN_RECORDS_TABLE',
+    'ADMIN_RECONCILIATION',
+    'ADMIN_HEADER',
+    'ADMIN_INTRO',
+    'ADMIN_INTRO_SCOPE',
+    'ADMIN_INTRO_TITLE',
+    'ADMIN_INTRO_SCOPE_NOTE',
+    'ADMIN_INTRO_ACCESS_NOTE',
+    'ADMIN_REFRESH_ROW',
+    'ADMIN_READ_TIME',
+    'ADMIN_SUMMARY',
+    'ADMIN_SCALE_NOTICE',
+    'ADMIN_RECORDS',
+    'ADMIN_FILTER_ROW',
+    'ADMIN_TYPE_LABEL',
+    'ADMIN_CURRENCY_LABEL',
+    'ADMIN_EXPORT',
+    'ADMIN_RECORDS_PAGINATION',
+    'ADMIN_RECORDS_READ_TIME',
+    'ADMIN_PRIVATE_NOTES',
+  ];
+  const values = ['visible', 'hidden', 'clip', 'scroll', 'auto'];
+  const elements = labels.map((label, index) => ({
+    label,
+    count: 1,
+    overflowX: values[index % values.length],
+  }));
+  const result = safeBrowserFailure({
+    annotations: [
+      { type: 'r35-actor', description: 'admin' },
+      {
+        type: 'r35-reflow',
+        description: JSON.stringify({
+          actor: 'admin',
+          scalePercent: 200,
+          viewportWidth: 320,
+          scrollWidth: 584,
+          rootFontSize: 32,
+          elements,
+        }),
+      },
+    ],
+  });
+  assert.equal(result.reflow.elements.length, 32);
+  assert.deepEqual(result.reflow.elements, elements);
 });
 test('browser detail diagnostics reject stale actors, oversized data, malformed JSON and invalid counts', () => {
   for (const description of [
@@ -407,7 +916,7 @@ test('browser detail diagnostics reject stale actors, oversized data, malformed 
     { rootFontSize: null },
     { rootFontSize: '32' },
     { rootFontSize: 1001 },
-    { elements: Array(17).fill({ label: 'ADMIN_REFRESH', count: 1 }) },
+    { elements: Array(33).fill({ label: 'ADMIN_REFRESH', count: 1 }) },
   ]) {
     assert.equal(
       safeBrowserFailure({
