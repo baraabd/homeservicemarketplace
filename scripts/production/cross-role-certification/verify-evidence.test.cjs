@@ -151,6 +151,19 @@ test('valid source CI evidence explicitly grants no production or hosted approva
   assert.equal(verifyEvidence(evidence()).valid, true);
   assert.throws(() => verifyEvidence(evidence(), { requireHosted: true }), /not hosted/u);
 });
+test('persisted module-worker evidence binds the exact served bytes', () => {
+  const report = evidence();
+  const worker = {
+    path: '/assets/pdf.worker.min-fixture.mjs',
+    bytes: 42,
+    sha256: '6'.repeat(64),
+    servedSha256: '6'.repeat(64),
+  };
+  report.web.files.push(worker);
+  assert.equal(verifyEvidence(report).valid, true);
+  worker.servedSha256 = '0'.repeat(64);
+  assert.throws(() => verifyEvidence(report), /web artifact bytes differ/u);
+});
 for (const [label, mutate] of [
   [
     'source drift',

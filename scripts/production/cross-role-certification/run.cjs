@@ -503,10 +503,15 @@ async function verifyRuntime(apiOrigin, webOrigin, files, source, request = fetc
     const text = bytes.toString('utf8');
     const references =
       resource === '/index.html'
-        ? [...text.matchAll(/(?:src|href)=["']([^"']+\.(?:js|css))["']/gu)].map((match) => match[1])
-        : [...text.matchAll(/["']((?:\/?assets\/|\.\.?\/)[A-Za-z0-9_./-]+\.(?:js|css))["']/gu)].map(
+        ? [...text.matchAll(/(?:src|href)=["']([^"']+\.(?:m?js|css))["']/gu)].map(
             (match) => match[1],
-          );
+          )
+        : [
+            ...text.matchAll(/["']((?:\/?assets\/|\.\.?\/)[A-Za-z0-9_./-]+\.(?:js|css))["']/gu),
+            // Vite ?url imports emit module workers under assets/. Relative
+            // .mjs strings can instead be dormant defaults for a Node runtime.
+            ...text.matchAll(/["'](\/?assets\/[A-Za-z0-9_./-]+\.mjs)["']/gu),
+          ].map((match) => match[1]);
     for (const reference of references) {
       const target = new URL(
         reference.startsWith('assets/') ? '/' + reference : reference,
@@ -516,7 +521,7 @@ async function verifyRuntime(apiOrigin, webOrigin, files, source, request = fetc
         target.origin === webOrigin &&
           !target.search &&
           !target.hash &&
-          /^\/[A-Za-z0-9_./-]+\.(?:js|css)$/u.test(target.pathname),
+          /^\/[A-Za-z0-9_./-]+\.(?:m?js|css)$/u.test(target.pathname),
         'served artifact references an unexpected destination',
       );
       if (!observed.has(target.pathname)) {
@@ -582,7 +587,7 @@ async function artifactFiles(directory) {
           'web artifacts must have safe regular paths',
         );
         const bytes = readRegular(path.join(directory, next), { max: 32 * 1024 * 1024 });
-        if (next === 'index.html' || /\.(js|css)$/u.test(next))
+        if (next === 'index.html' || /\.(m?js|css)$/u.test(next))
           files.push({ path: '/' + next, bytes: bytes.length, sha256: sha256(bytes) });
       }
     }

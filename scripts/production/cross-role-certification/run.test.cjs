@@ -196,6 +196,17 @@ test('valid independently signed unit approval binds exact source and target byt
   assert.equal(result.manifest.apiOrigin, a.manifest.apiOrigin);
   assert.equal(result.nonce, a.payload.nonce);
 });
+test('hosted authority binds module-worker assets alongside the entry and JavaScript chunks', () => {
+  const a = authority();
+  const worker = {
+    path: '/assets/pdf.worker.min-fixture.mjs',
+    bytes: 42,
+    sha256: '6'.repeat(64),
+  };
+  a.manifest.webFiles.push(worker);
+  a.rebind();
+  assert.deepEqual(authorizeHosted(a.input()).manifest.webFiles.at(-1), worker);
+});
 test('hosted authority rejects an approval which does not bind authentic source CI evidence', () => {
   const a = authority();
   delete a.manifest.sourceCi;
@@ -392,14 +403,122 @@ test('artifact enumeration hashes actual entry, JavaScript and CSS, without uplo
     fs.mkdirSync(path.join(directory, 'assets'));
     fs.writeFileSync(path.join(directory, 'index.html'), 'entry');
     fs.writeFileSync(path.join(directory, 'assets', 'app.js'), 'script');
+    fs.writeFileSync(path.join(directory, 'assets', 'pdf.worker.min-fixture.mjs'), 'module worker');
     fs.writeFileSync(path.join(directory, 'assets', 'app.css'), 'css');
     fs.writeFileSync(path.join(directory, 'sensitive.png'), 'not uploaded');
     const files = await artifactFiles(directory);
-    assert.equal(files.length, 3);
+    assert.equal(files.length, 4);
+    assert.deepEqual(
+      files.find((file) => file.path.endsWith('.mjs')),
+      {
+        path: '/assets/pdf.worker.min-fixture.mjs',
+        bytes: Buffer.byteLength('module worker'),
+        sha256: sha(Buffer.from('module worker')),
+      },
+    );
     assert(files.every((file) => !file.path.endsWith('.png')));
   } finally {
     fs.rmSync(directory, { recursive: true, force: true });
   }
+});
+
+async function moduleWorkerRuntime(t) {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'r35-module-worker-'));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const api = 'https://api.example.invalid';
+  const web = 'https://web.example.invalid';
+  const workerPath = '/assets/pdf.worker.min-fixture.mjs';
+  const assets = new Map([
+    ['/index.html', Buffer.from('<script type="module" src="/assets/app.js"></script>')],
+    ['/assets/app.js', Buffer.from('const api="' + api + '";import("./identity-pdf.js");')],
+    [
+      '/assets/identity-pdf.js',
+      // Vite emits pdfjs's ?url import as an absolute module-worker asset constant.
+      Buffer.from('const workerUrl="' + workerPath + '";import("./pdf.js");export { workerUrl };'),
+    ],
+    [
+      '/assets/pdf.js',
+      // The same real pdfjs bundle retains a default used only in its Node branch.
+      Buffer.from(
+        'const isNodeJS=typeof process==="object"&&process.versions?.node;' +
+          'if(isNodeJS)globalThis.workerSrc||="./pdf.worker.mjs";',
+      ),
+    ],
+    [workerPath, Buffer.from('export const WorkerMessageHandler = {};')],
+  ]);
+  fs.mkdirSync(path.join(directory, 'assets'));
+  for (const [resource, bytes] of assets)
+    fs.writeFileSync(path.join(directory, resource.slice(1)), bytes);
+  const files = await artifactFiles(directory);
+  const responses = new Map([
+    [api + '/health/live', JSON.stringify({ status: 'ok', sourceSha: source.head })],
+    [
+      api + '/health/ready',
+      JSON.stringify({
+        ready: true,
+        dependencies: [
+          { name: 'postgres', status: 'up' },
+          { name: 'redis', status: 'up' },
+        ],
+      }),
+    ],
+    ...[...assets].map(([resource, bytes]) => [web + resource, bytes]),
+  ]);
+  const requests = [];
+  const request = async (url) => {
+    requests.push(url);
+    return responses.has(url)
+      ? new Response(responses.get(url))
+      : new Response('', { status: 404 });
+  };
+  return { directory, api, web, workerPath, assets, files, responses, requests, request };
+}
+test('runtime verifies Vite URL-imported PDF module worker bytes', async (t) => {
+  const fixture = await moduleWorkerRuntime(t);
+  const { api, web, workerPath, assets, files, request, requests } = fixture;
+  const verified = await verifyRuntime(api, web, files, source, request);
+  assert.equal(verified.web.files.length, assets.size);
+  const worker = verified.web.files.find((file) => file.path === workerPath);
+  assert.equal(worker.servedSha256, sha(assets.get(workerPath)));
+  assert(requests.includes(web + workerPath));
+  assert(!requests.includes(web + '/assets/pdf.worker.mjs'));
+});
+test('runtime refuses a served module worker omitted from the approved inventory', async (t) => {
+  const { api, web, workerPath, files, request, requests } = await moduleWorkerRuntime(t);
+  await assert.rejects(
+    verifyRuntime(
+      api,
+      web,
+      files.filter((file) => file.path !== workerPath),
+      source,
+      request,
+    ),
+    /unverified JavaScript/u,
+  );
+  assert(!requests.includes(web + workerPath));
+});
+test('runtime refuses a missing module worker response', async (t) => {
+  const { api, web, workerPath, files, responses, request, requests } =
+    await moduleWorkerRuntime(t);
+  responses.delete(web + workerPath);
+  await assert.rejects(verifyRuntime(api, web, files, source, request), /request failed/u);
+  assert(requests.includes(web + workerPath));
+});
+test('runtime refuses tampered module worker bytes', async (t) => {
+  const { api, web, workerPath, files, responses, request } = await moduleWorkerRuntime(t);
+  responses.set(web + workerPath, Buffer.from('export const WorkerMessageHandler = null;'));
+  await assert.rejects(verifyRuntime(api, web, files, source, request), /reviewed bytes/u);
+});
+test('runtime refuses an emitted module worker absent from the served reference graph', async (t) => {
+  const { directory, api, web, responses, request, requests } = await moduleWorkerRuntime(t);
+  const resource = '/assets/unreferenced-worker.mjs';
+  const bytes = Buffer.from('export const unexpected = true;');
+  fs.writeFileSync(path.join(directory, resource.slice(1)), bytes);
+  responses.set(web + resource, bytes);
+  const files = await artifactFiles(directory);
+  assert(files.some((file) => file.path === resource));
+  await assert.rejects(verifyRuntime(api, web, files, source, request), /complete approved/u);
+  assert(!requests.includes(web + resource));
 });
 
 test('approved nonce consumption is single use within its signed persistent directory', async () => {
@@ -589,27 +708,35 @@ test('runtime requests follow served assets and never transmit an unreferenced p
   };
   assert.equal((await verifyRuntime(api, web, files, source, request)).web.files.length, 3);
   requests.length = 0;
-  await assert.rejects(
-    verifyRuntime(
-      api,
-      web,
-      [...files, { path: '/private-unreferenced.js', bytes: 1, sha256: '0'.repeat(64) }],
-      source,
-      request,
-    ),
-    /complete approved/u,
-  );
+  for (const extension of ['js', 'mjs'])
+    await assert.rejects(
+      verifyRuntime(
+        api,
+        web,
+        [
+          ...files,
+          { path: '/private-unreferenced.' + extension, bytes: 1, sha256: '0'.repeat(64) },
+        ],
+        source,
+        request,
+      ),
+      /complete approved/u,
+    );
   assert(!requests.some((url) => url.includes('private-unreferenced')));
-  const hostileEntry = Buffer.from('<script src="https://foreign.invalid/app.js"></script>');
-  data.set(web + '/index.html', hostileEntry);
-  const hostileFiles = [
-    { path: '/index.html', bytes: hostileEntry.length, sha256: sha(hostileEntry) },
-    files[1],
-  ];
-  await assert.rejects(
-    verifyRuntime(api, web, hostileFiles, source, request),
-    /unexpected destination/u,
-  );
+  for (const extension of ['js', 'mjs']) {
+    const hostileEntry = Buffer.from(
+      '<script src="https://foreign.invalid/app.' + extension + '"></script>',
+    );
+    data.set(web + '/index.html', hostileEntry);
+    const hostileFiles = [
+      { path: '/index.html', bytes: hostileEntry.length, sha256: sha(hostileEntry) },
+      files[1],
+    ];
+    await assert.rejects(
+      verifyRuntime(api, web, hostileFiles, source, request),
+      /unexpected destination/u,
+    );
+  }
   assert(!requests.some((url) => url.includes('foreign.invalid')));
 });
 
