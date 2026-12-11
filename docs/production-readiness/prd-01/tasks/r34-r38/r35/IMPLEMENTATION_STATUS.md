@@ -70,6 +70,8 @@ node scripts/production/cross-role-certification/run.cjs --apply \
   --authority-key /trusted/r35-authority.pem \
   --authority-fingerprint <independently-trusted-sha256> \
   --private-dir /private/r35 \
+  --api-origin https://approved-api.example.invalid \
+  --web-origin https://approved-web.example.invalid \
   --api-evidence /accepted-source-ci/summary.json \
   --ci-archive /accepted-source-ci/original-github-artifact.zip \
   --output /new-evidence/r35-hosted
@@ -126,3 +128,20 @@ The generic Playwright configuration excludes this dedicated credential-requirin
 ## Local verification and remaining acceptance
 
 The companion `local-validation.json` records actual local checks. This host has no Docker/PostgreSQL/ClamAV services, so local unit, static and inventory results must not be presented as a successful real-service run. The workflow must pass on the final PR/merge source before integration. Actual hosted R35 acceptance remains **NOT_RUN**, and production acceptance remains **BLOCKED** pending the canonical dependency gates, provider/operator decisions and actual release evidence.
+
+## CI and security corrections
+
+The fixture accepts only the exact `connection_limit=5` and `pool_timeout=20`
+parameters installed by the shared Jest setup; the launcher continues to reject
+all query overrides. The Windows nonce regression uses the same canonical-path
+API as the nonce consumer, with concurrent single-use coverage.
+
+Private input reads use a single opened descriptor, a bounded buffer and
+post-read mutation checks. Hosted operators must independently supply
+`--api-origin` and `--web-origin`; both must exactly match the signed authority.
+Runtime requests discover script and stylesheet paths from served public
+artifacts, while signed file paths and digests are compared locally. Unreferenced
+manifest entries, unknown assets and cross-origin references fail acceptance.
+Source CI similarly discovers commit/PR/run identities through authenticated
+GitHub reads before comparing the signed values. These changes do not authorize
+hosted execution or claim actual provider/production acceptance.

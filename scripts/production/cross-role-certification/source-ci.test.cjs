@@ -145,21 +145,23 @@ function inputs() {
         ? state.branch
         : route === 'pulls/290'
           ? state.pr
-          : route.startsWith('git/commits/')
-            ? state.commit
-            : route === 'actions/workflows/10'
-              ? state.workflow
-              : route === 'actions/workflows/joined-lifecycle-certification.yml/runs'
-                ? { total_count: state.runs.length, workflow_runs: state.runs }
-                : route === 'actions/runs/70'
-                  ? state.detail
-                  : route === 'actions/runs/70/attempts/1/jobs'
-                    ? { total_count: state.jobs.length, jobs: state.jobs }
-                    : route === 'actions/runs/70/artifacts'
-                      ? { total_count: state.artifacts.length, artifacts: state.artifacts }
-                      : route.startsWith('check-runs/')
-                        ? state.checks.find((value) => value.id === Number(route.slice(11)))
-                        : undefined;
+          : route === `commits/${state.branch.commit.sha}/pulls`
+            ? [state.pr]
+            : route.startsWith('git/commits/')
+              ? state.commit
+              : route === 'actions/workflows/10'
+                ? state.workflow
+                : route === 'actions/workflows/joined-lifecycle-certification.yml/runs'
+                  ? { total_count: state.runs.length, workflow_runs: state.runs }
+                  : route === 'actions/runs/70'
+                    ? state.detail
+                    : route === 'actions/runs/70/attempts/1/jobs'
+                      ? { total_count: state.jobs.length, jobs: state.jobs }
+                      : route === 'actions/runs/70/artifacts'
+                        ? { total_count: state.artifacts.length, artifacts: state.artifacts }
+                        : route.startsWith('check-runs/')
+                          ? state.checks.find((value) => value.id === Number(route.slice(11)))
+                          : undefined;
     assert(data, 'unexpected test GitHub route');
     return new Response(JSON.stringify(data), { status: 200 });
   };
@@ -192,6 +194,64 @@ test('source prerequisite authenticates only the current protected merge and ret
     2,
   );
   assert(!JSON.stringify(result.provenance).includes(input.token));
+});
+
+test('a file-supplied PR identifier is compared with discovered associations before any detail request', async () => {
+  const input = inputs();
+  input.binding.pullRequestNumber = 987654321;
+  await assert.rejects(() => verifySourceCi(input), /real merged PR associated/u);
+  assert(input.requests.length > 0);
+  assert(input.requests.every(({ url }) => !url.includes('987654321')));
+});
+
+test('a file-supplied source hash never leaves the process when the protected branch differs', async () => {
+  const input = inputs();
+  const alteredHead = 'c'.repeat(40);
+  input.summaryBytes = Buffer.from(
+    input.summaryBytes.toString('utf8').replaceAll(input.source.head, alteredHead),
+  );
+  input.source = JSON.parse(input.summaryBytes.toString('utf8')).source;
+  input.archiveBytes = makeArchive(input.summaryBytes);
+  input.binding.summarySha256 = sha256(input.summaryBytes);
+  input.binding.archiveSha256 = sha256(input.archiveBytes);
+  await assert.rejects(() => verifySourceCi(input), /protected branch/u);
+  assert.equal(input.requests.length, 1);
+  assert(input.requests.every(({ url }) => !url.includes(alteredHead)));
+});
+
+test('associated PR discovery exhausts pages before selecting the signed local binding', async () => {
+  const input = inputs();
+  const original = input.fetchImpl;
+  let associationPages = 0;
+  input.fetchImpl = async (url, options) => {
+    if (new URL(url).pathname.endsWith('/pulls')) {
+      associationPages += 1;
+      const page = Number(new URL(url).searchParams.get('page'));
+      assert.equal(page, associationPages);
+      return new Response(
+        JSON.stringify(
+          page === 1
+            ? Array.from({ length: 100 }, (_, index) => ({ number: index + 1000 }))
+            : [input.state.pr],
+        ),
+        { status: 200 },
+      );
+    }
+    return original(url, options);
+  };
+  await verifySourceCi(input);
+  assert.equal(associationPages, 2);
+});
+
+test('ambiguous associated PR identities cannot choose a detail request', async () => {
+  const input = inputs();
+  const original = input.fetchImpl;
+  input.fetchImpl = async (url, options) =>
+    new URL(url).pathname.endsWith('/pulls')
+      ? new Response(JSON.stringify([input.state.pr, input.state.pr]), { status: 200 })
+      : original(url, options);
+  await assert.rejects(() => verifySourceCi(input), /real merged PR associated/u);
+  assert(input.requests.every(({ url }) => !url.endsWith('/pulls/290')));
 });
 
 test('a fabricated internally consistent PASS still needs independent GitHub artifact authentication', async () => {
