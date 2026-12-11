@@ -111,7 +111,7 @@ li[data-sonner-toast].hsm-toast--aggregate.hsm-toast--provider {
 /* ── Action button (View) ───────────────────────────────────────── */
 li[data-sonner-toast].hsm-toast--seeker [data-button] {
   background: #f59e0b; /* amber-500 */
-  color: #ffffff;
+  color: #451a03; /* amber-950 */
 }
 li[data-sonner-toast].hsm-toast--provider [data-button] {
   background: #2563eb; /* blue-600 */

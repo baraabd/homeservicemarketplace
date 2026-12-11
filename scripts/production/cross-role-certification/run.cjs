@@ -282,6 +282,23 @@ function safeBrowserFailure(result, root = ROOT) {
   const message =
     typeof raw === 'string' && raw.length <= 64 * 1024 ? stripVTControlCharacters(raw) : '';
   const assertion = BROWSER_ASSERTIONS.find((name) => message.includes('.' + name + '(')) ?? null;
+  // The assertion formatter may truncate long arrays. Retain only observed
+  // finite categories, never infer complete counts or copy raw fault text.
+  const observedFaultCategories =
+    ['failed', 'timedOut', 'interrupted'].includes(result?.status) &&
+    location?.file === 'apps/web/e2e/post-r18-certification/fixtures.ts' &&
+    assertion === 'toEqual' &&
+    message.includes(
+      'Unhandled application errors and real API failures are never hidden by a successful click.',
+    )
+      ? [
+          ...new Set(
+            [...message.matchAll(/"(UNHANDLED_BROWSER_ERROR|API_SERVER_ERROR_5[0-9]{2})"/gu)].map(
+              (match) => match[1],
+            ),
+          ),
+        ].sort()
+      : [];
   const annotations = Array.isArray(result?.annotations) ? result.annotations : [];
   const actor = annotations
     .slice(-24)
@@ -318,6 +335,7 @@ function safeBrowserFailure(result, root = ROOT) {
       : 'unknown',
     location,
     assertion,
+    ...(observedFaultCategories.length ? { observedFaultCategories } : {}),
     ...(['admin', 'payer', 'seeker'].includes(actor) ? { actor } : {}),
     ...(http ? { http } : {}),
     ...safeFailureDetails(annotations, actor),

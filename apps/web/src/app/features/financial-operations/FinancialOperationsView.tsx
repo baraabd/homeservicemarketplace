@@ -315,7 +315,7 @@ export function FinancialOperationsView({ audience }: { audience: FinancialAudie
                 <label className="flex min-w-0 flex-col gap-1 text-sm font-medium">
                   {t.type}
                   <select
-                    className="min-h-11 max-w-full rounded-lg border border-border bg-background p-2 text-base"
+                    className="min-h-11 max-w-full overflow-x-hidden rounded-lg border border-border bg-background p-2 text-base"
                     value={view.kind}
                     onChange={(event) =>
                       setView((state) => ({
@@ -337,7 +337,7 @@ export function FinancialOperationsView({ audience }: { audience: FinancialAudie
                 <label className="flex min-w-0 flex-col gap-1 text-sm font-medium">
                   {t.currency}
                   <select
-                    className="min-h-11 max-w-full rounded-lg border border-border bg-background p-2 text-base"
+                    className="min-h-11 max-w-full overflow-x-hidden rounded-lg border border-border bg-background p-2 text-base"
                     value={view.currency}
                     onChange={(event) =>
                       setView((state) => ({

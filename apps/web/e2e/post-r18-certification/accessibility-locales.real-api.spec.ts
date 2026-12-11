@@ -1,6 +1,37 @@
 import AxeBuilder from '@axe-core/playwright';
+import type { Page } from '@playwright/test';
 import { test, expect } from './fixtures';
 import { captureFailureLayout } from './failure-layout';
+
+const LANGUAGE_CONTROLS = {
+  admin: { en: 'Switch to Arabic', ar: 'التغيير إلى الإنجليزية' },
+  payer: { en: 'Switch to Arabic', ar: 'التبديل إلى الإنجليزية' },
+  seeker: {
+    en: 'Switch language to العربية (current: English)',
+    ar: 'تبديل اللغة إلى English (الحالية: العربية)',
+  },
+} as const;
+
+async function selectLanguage(
+  page: Page,
+  actor: keyof typeof LANGUAGE_CONTROLS,
+  language: 'en' | 'ar',
+) {
+  const labels = LANGUAGE_CONTROLS[actor];
+  const control = page
+    .getByRole('button', { name: labels.en, exact: true })
+    .or(page.getByRole('button', { name: labels.ar, exact: true }));
+  await expect(control).toHaveCount(1);
+  await expect(control).toBeVisible();
+  const currentLabel = await control.getAttribute('aria-label');
+  expect([labels.en, labels.ar]).toContain(currentLabel);
+  if (currentLabel !== labels[language]) await control.click();
+  await expect(control).toHaveAttribute('aria-label', labels[language]);
+  await expect(page.locator('html')).toHaveAttribute('lang', language);
+  await expect(page.locator('html')).toHaveAttribute('dir', language === 'ar' ? 'rtl' : 'ltr');
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('hsm.lang'))).toBe(language);
+  return control;
+}
 
 const WIDTHS = [320, 390, 768, 1440] as const;
 for (const language of ['en', 'ar'] as const)
@@ -24,11 +55,19 @@ for (const language of ['en', 'ar'] as const)
         await page.setViewportSize({ width, height: width < 768 ? 844 : 1000 });
         await page.emulateMedia({ reducedMotion: 'reduce', colorScheme: 'light' });
         await page.goto(route);
-        // Set the actual supported persisted preference once, then reload. No
-        // injected startup hook can conceal failure to persist a later change.
-        await page.evaluate((value) => localStorage.setItem('hsm.lang', value), language);
+        await expect(page.getByTestId(ready)).toBeVisible();
+        // Use the mounted UI so an early storage write cannot race the provider's
+        // initial persistence effect. Reload must retain this genuine user change.
+        const languageControl = await selectLanguage(page, actor, language);
         await page.reload();
         await expect(page.getByTestId(ready)).toBeVisible();
+        await expect(languageControl).toHaveAttribute(
+          'aria-label',
+          LANGUAGE_CONTROLS[actor][language],
+        );
+        await expect
+          .poll(() => page.evaluate(() => localStorage.getItem('hsm.lang')))
+          .toBe(language);
         await expect(page.locator('html')).toHaveAttribute('lang', language);
         await expect(page.locator('html')).toHaveAttribute(
           'dir',
@@ -142,8 +181,10 @@ for (const language of ['en', 'ar'] as const)
           wcagViolations: 0,
         });
         // Subsequent business tests exercise their own supported English copy.
-        await page.evaluate(() => localStorage.setItem('hsm.lang', 'en'));
+        await selectLanguage(page, actor, 'en');
         await page.reload();
+        await expect(page.getByTestId(ready)).toBeVisible();
+        await expect(page.locator('html')).toHaveAttribute('lang', 'en');
       }
       await info.attach('r35-accessibility-matrix', {
         contentType: 'application/json',

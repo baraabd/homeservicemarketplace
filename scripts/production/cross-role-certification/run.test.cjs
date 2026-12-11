@@ -143,6 +143,107 @@ test('browser failure diagnostics retain only the last finite actor annotation a
   );
   assert.equal(safeBrowserFailure({ annotations: 'private-value' }).actor, undefined);
 });
+test('browser teardown diagnostics retain only deduplicated observed fault categories', () => {
+  const diagnostic = safeBrowserFailure(
+    {
+      status: 'failed',
+      errorLocation: {
+        file: '/checked/source/apps/web/e2e/post-r18-certification/fixtures.ts',
+        line: 246,
+        column: 7,
+      },
+      error: {
+        message:
+          'Unhandled application errors and real API failures are never hidden by a successful click.\n' +
+          'expect(received).toEqual(expected)\n' +
+          '\u001b[31m+ "UNHANDLED_BROWSER_ERROR",\n+ "API_SERVER_ERROR_503",\n' +
+          '+ "UNHANDLED_BROWSER_ERROR"\u001b[39m\nprivate@example.invalid 123456 secret-response',
+        stack: 'private stack with "API_SERVER_ERROR_599"',
+      },
+    },
+    '/checked/source',
+  );
+  assert.deepEqual(diagnostic.observedFaultCategories, [
+    'API_SERVER_ERROR_503',
+    'UNHANDLED_BROWSER_ERROR',
+  ]);
+  assert.doesNotMatch(JSON.stringify(diagnostic), /private|123456|secret|599|checked/iu);
+});
+test('browser teardown diagnostics allow only the exact finite 5xx and browser-error categories', () => {
+  const valid = Array.from({ length: 100 }, (_, index) => 'API_SERVER_ERROR_' + (500 + index));
+  const invalid = [
+    'API_SERVER_ERROR_499',
+    'API_SERVER_ERROR_600',
+    'API_SERVER_ERROR_5000',
+    'API_SERVER_ERROR_500_private',
+    'UNHANDLED_BROWSER_ERROR_private',
+    ' UNHANDLED_BROWSER_ERROR',
+    'unhandled_browser_error',
+    'private@example.invalid',
+  ];
+  const diagnostic = safeBrowserFailure(
+    {
+      status: 'failed',
+      errorLocation: {
+        file: '/checked/source/apps/web/e2e/post-r18-certification/fixtures.ts',
+        line: 246,
+        column: 7,
+      },
+      error: {
+        message:
+          'Unhandled application errors and real API failures are never hidden by a successful click.\n' +
+          'expect(received).toEqual(expected)\n' +
+          JSON.stringify([...valid, ...invalid, ...valid, 'UNHANDLED_BROWSER_ERROR']),
+      },
+    },
+    '/checked/source',
+  );
+  assert.deepEqual(diagnostic.observedFaultCategories, [...valid, 'UNHANDLED_BROWSER_ERROR']);
+  assert.doesNotMatch(JSON.stringify(diagnostic), /private|499|600|5000|unhandled_browser_error/u);
+});
+test('browser teardown diagnostics require the source-bound assertion and bounded primary message', () => {
+  const location = {
+    file: '/checked/source/apps/web/e2e/post-r18-certification/fixtures.ts',
+    line: 246,
+    column: 7,
+  };
+  const message =
+    'Unhandled application errors and real API failures are never hidden by a successful click.\n' +
+    'expect(received).toEqual(expected)\n["UNHANDLED_BROWSER_ERROR"]';
+  for (const result of [
+    { status: 'passed', errorLocation: location, error: { message } },
+    { status: 'failed', error: { message } },
+    { status: 'failed', location, error: { message } },
+    {
+      status: 'failed',
+      errorLocation: { ...location, file: '/private/fixtures.ts' },
+      error: { message },
+    },
+    {
+      status: 'failed',
+      errorLocation: {
+        ...location,
+        file: '/checked/source/apps/web/e2e/post-r18-certification/accessibility-locales.real-api.spec.ts',
+      },
+      error: { message },
+    },
+    {
+      status: 'failed',
+      errorLocation: location,
+      error: { message: message.replace('.toEqual(', '.toBe(') },
+    },
+    {
+      status: 'failed',
+      errorLocation: location,
+      error: { message: 'expect(received).toEqual(expected) ["UNHANDLED_BROWSER_ERROR"]' },
+    },
+    { status: 'failed', errorLocation: location, error: { stack: message } },
+    { status: 'failed', errorLocation: location, error: { message: { private: message } } },
+    { status: 'failed', errorLocation: location, error: { message: 'x'.repeat(65537) + message } },
+  ]) {
+    assert.equal(safeBrowserFailure(result, '/checked/source').observedFaultCategories, undefined);
+  }
+});
 test('browser accessibility diagnostics retain fixed rules and color metrics without DOM or private fields', () => {
   const result = safeBrowserFailure({
     status: 'failed',
