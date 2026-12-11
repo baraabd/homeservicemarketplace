@@ -1591,6 +1591,7 @@ export function HomeScreen({ isOffline, onServiceSelect }: HomeScreenProps) {
           notices in future slices). */}
       <Snackbar
         visible={bookSnack}
+        notificationId={bookedBookingId ?? undefined}
         variant="success"
         message={bookSnackMsg}
         onDismiss={() => {
