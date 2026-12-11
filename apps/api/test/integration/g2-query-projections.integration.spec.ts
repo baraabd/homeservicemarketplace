@@ -487,8 +487,10 @@ dbDescribe('G2 bounded query projections (real PostgreSQL)', () => {
     expect(await bookings.isCursorOwnedByProvider(id('foreign'), provider)).toBe(false);
     expect(await bookings.isCursorOwnedByProvider(id('missing'), provider)).toBe(false);
     expect(
-      await countSelects(1, () =>
-        bookings.listForProviderSummary({ providerId: id('empty-provider'), take: 5 }),
+      await snapshot((tx) =>
+        countSelects(1, () =>
+          bookings.listForProviderSummary({ providerId: id('empty-provider'), take: 5 }, tx),
+        ),
       ),
     ).toEqual([]);
   });
@@ -621,12 +623,16 @@ dbDescribe('G2 bounded query projections (real PostgreSQL)', () => {
     expect(rows.find((row) => row.id === id('main-request'))?.bookings).toEqual([
       { id: id('main-z'), status: 'COMPLETED', updatedAt: date(2) },
     ]);
-    await countSelects(3, () =>
-      requests.listForSeeker({ seekerUserId: seeker, status: 'OPEN_FOR_BIDS', take: 5 }),
+    await snapshot((tx) =>
+      countSelects(3, () =>
+        requests.listForSeeker({ seekerUserId: seeker, status: 'OPEN_FOR_BIDS', take: 5 }, tx),
+      ),
     );
     expect(
-      await countSelects(1, () =>
-        requests.listForSeeker({ seekerUserId: id('missing-user'), take: 5 }),
+      await snapshot((tx) =>
+        countSelects(1, () =>
+          requests.listForSeeker({ seekerUserId: id('missing-user'), take: 5 }, tx),
+        ),
       ),
     ).toEqual([]);
   });
@@ -667,10 +673,14 @@ dbDescribe('G2 bounded query projections (real PostgreSQL)', () => {
 
   it('retains missing/deleted/empty profile behavior and nullable area fields', async () => {
     expect(
-      await countSelects(1, () => profiles.findByUserIdForAvailableRequests(id('missing-user'))),
+      await snapshot((tx) =>
+        countSelects(1, () => profiles.findByUserIdForAvailableRequests(id('missing-user'), tx)),
+      ),
     ).toBeNull();
     expect(
-      await countSelects(1, () => profiles.findByUserIdForAvailableRequests(id('deleted-user'))),
+      await snapshot((tx) =>
+        countSelects(1, () => profiles.findByUserIdForAvailableRequests(id('deleted-user'), tx)),
+      ),
     ).toBeNull();
     const rollback = new Error('rollback fixture-only profile mutation');
     await expect(
@@ -1019,45 +1029,55 @@ dbDescribe('G2 bounded query projections (real PostgreSQL)', () => {
       async (scenario) => {
         const db =
           require('@homeservicemarketplace/database') as typeof import('@homeservicemarketplace/database');
-        for (const limit of [5, 20, 100]) {
-          const start = queries.length;
-          const rows =
-            scenario === 'provider'
-              ? await isolatedBookings.listForProviderSummary({
-                  providerId: provider,
-                  take: limit + 1,
-                })
-              : await isolatedBookings.listCompletedBookingsForAdmin({ take: limit + 1 });
-          expect(rows).toHaveLength(limit + 1);
-          const emitted = queries.slice(start).filter((query) => /^\s*SELECT\b/i.test(query.query));
-          expect(emitted).toHaveLength(1);
-          const { query, params } = emitted[0];
-          const [bound] = await isolated.$queryRawUnsafe<Array<{ 'QUERY PLAN': Plan }>>(
-            `EXPLAIN (FORMAT JSON) ${query}`,
-            ...(JSON.parse(params) as Prisma.InputJsonValue[]),
-          );
-          diagnostics.push({
-            scenario,
-            limit,
-            mode: 'bound',
-            sql: query,
-            plan: bound['QUERY PLAN'],
-          });
-          expectIndexedHydration(bound['QUERY PLAN']);
+        // Reserve the connection before measuring application queries. Prisma's
+        // periodic checkout health check emits SELECT 1; it is not a projection.
+        // Keep every SELECT in the measured interval and require exactly one.
+        await isolated.$transaction(
+          async (tx) => {
+            for (const limit of [5, 20, 100]) {
+              const start = queries.length;
+              const rows =
+                scenario === 'provider'
+                  ? await isolatedBookings.listForProviderSummary(
+                      { providerId: provider, take: limit + 1 },
+                      tx,
+                    )
+                  : await isolatedBookings.listCompletedBookingsForAdmin({ take: limit + 1 }, tx);
+              expect(rows).toHaveLength(limit + 1);
+              const emitted = queries
+                .slice(start)
+                .filter((query) => /^\s*SELECT\b/i.test(query.query));
+              expect(emitted).toHaveLength(1);
+              const { query, params } = emitted[0];
+              const [bound] = await tx.$queryRawUnsafe<Array<{ 'QUERY PLAN': Plan }>>(
+                `EXPLAIN (FORMAT JSON) ${query}`,
+                ...(JSON.parse(params) as Prisma.InputJsonValue[]),
+              );
+              diagnostics.push({
+                scenario,
+                limit,
+                mode: 'bound',
+                sql: query,
+                plan: bound['QUERY PLAN'],
+              });
+              expectIndexedHydration(bound['QUERY PLAN']);
 
-          const normalized = normalizedGenericSql(query);
-          const [generic] = await isolated.$queryRaw<Array<{ plan: Plan }>>(
-            db.Prisma.sql`SELECT pg_temp.g2_explain_generic(${normalized}) AS plan`,
-          );
-          diagnostics.push({
-            scenario,
-            limit,
-            mode: 'normalized-generic',
-            sql: normalized,
-            plan: generic.plan,
-          });
-          expectIndexedHydration(generic.plan);
-        }
+              const normalized = normalizedGenericSql(query);
+              const [generic] = await tx.$queryRaw<Array<{ plan: Plan }>>(
+                db.Prisma.sql`SELECT pg_temp.g2_explain_generic(${normalized}) AS plan`,
+              );
+              diagnostics.push({
+                scenario,
+                limit,
+                mode: 'normalized-generic',
+                sql: normalized,
+                plan: generic.plan,
+              });
+              expectIndexedHydration(generic.plan);
+            }
+          },
+          { timeout: 30_000 },
+        );
       },
       30_000,
     );
