@@ -2,7 +2,7 @@ import { WORK_AREA_MARKETS_FIXTURE } from '../../../test-support/work-area-fixtu
 import { WORKING_CAPABILITIES } from '../../../test-support/provider-capability-fixtures';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import type { ReactNode } from 'react';
+import { useLayoutEffect, type ReactNode } from 'react';
 import { Link, MemoryRouter, Route, Routes } from 'react-router';
 import MockAdapter from 'axios-mock-adapter';
 
@@ -77,13 +77,14 @@ vi.mock('sonner', () => ({
 }));
 
 import { toast } from 'sonner';
-import type { QueryClient } from '@tanstack/react-query';
+import { QueryClientProvider, type QueryClient } from '@tanstack/react-query';
 import { api } from '../../../lib/api';
 import { providerQueryKeys } from '../../../lib/provider/query-keys';
 import { AuthProvider, createAuthQueryClient } from '../../../lib/auth-provider';
 import { LanguageProvider } from '../../i18n/LanguageContext';
 import { EcosystemProvider } from '../../context/EcosystemContext';
 import { ProviderApp } from './ProviderApp';
+import { LiveJobsScreen } from './screens/LiveJobsScreen';
 
 // Sprint 09B.29 — resolve the code-split screens BEFORE any assertion window.
 //
@@ -1373,6 +1374,37 @@ describe('ProviderApp — Sprint 7.0 new-job toast', () => {
 describe('ProviderApp — complete available request history', () => {
   beforeEach(() => {
     vi.mocked(toast.success).mockClear();
+  });
+
+  it('keeps results open when the first click precedes passive mount effects', async () => {
+    qc.setQueryData(providerQueryKeys.profile.get(), { profile: MOCK_PROFILE });
+    mock.onGet('/v1/provider/available-requests').reply(200, {
+      items: [SAMPLE_AVAILABLE_REQUEST],
+      nextCursor: null,
+    });
+    function OpenResultsOnMount() {
+      // Reproduce a click as soon as the enabled control is committed, before
+      // the screen's passive effects run. No second click may be needed.
+      useLayoutEffect(() => {
+        fireEvent.click(screen.getByTestId('pull-up-control'));
+      }, []);
+      return <LiveJobsScreen />;
+    }
+    render(
+      <MemoryRouter>
+        <QueryClientProvider client={qc}>
+          <LanguageProvider>
+            <OpenResultsOnMount />
+          </LanguageProvider>
+        </QueryClientProvider>
+      </MemoryRouter>,
+    );
+    expect(await screen.findByTestId('job-card-r1')).toBeInTheDocument();
+    expect(screen.queryByTestId('pull-up-control')).toBeNull();
+    expect(screen.getByTestId('provider-requests-end')).toHaveTextContent(
+      'All available requests shown',
+    );
+    expect(toast.success).not.toHaveBeenCalled();
   });
 
   it.each(['en', 'ar'] as const)(
