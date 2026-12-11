@@ -124,21 +124,46 @@ async function run(data) {
   }
 
   async function bidThroughForm(requestId, price) {
+    const feedLoaded = responseTo('/v1/provider/available-requests', 'GET');
     await page.goto(`${data.web}/provider/jobs`);
+    const first = await feedLoaded;
+    expect(first.status()).toBe(200);
+    const feed = await first.json();
     await page.getByTestId('pull-up-control').click({ force: true });
     const card = page.getByTestId(`job-card-${requestId}`);
-    await expect
-      .poll(
-        async () =>
-          (await card.count()) > 0 ||
-          (await page.getByTestId('provider-requests-load-more').count()) > 0,
-      )
-      .toBe(true);
-    for (let pageNumber = 0; pageNumber < 3 && (await card.count()) === 0; pageNumber++) {
-      const loaded = responseTo('/v1/provider/available-requests', 'GET');
+    const ids = new Set(feed.items.map((item) => item.id));
+    const cards = page.locator('[data-testid^="job-card-"]');
+    await expect(cards).toHaveCount(ids.size);
+    let cursor = feed.nextCursor;
+    const visited = new Set();
+    for (
+      let pageNumber = 0;
+      pageNumber < 3 && !ids.has(requestId) && cursor !== null;
+      pageNumber++
+    ) {
+      expect(visited.has(cursor)).toBe(false);
+      visited.add(cursor);
+      const pageCursor = cursor;
+      const loaded = page.waitForResponse((response) => {
+        const url = new URL(response.url());
+        return (
+          url.pathname === '/v1/provider/available-requests' &&
+          url.searchParams.get('cursor') === pageCursor &&
+          response.request().method() === 'GET'
+        );
+      });
       await page.getByTestId('provider-requests-load-more').click();
-      expect((await loaded).status()).toBe(200);
+      const response = await loaded;
+      expect(response.status()).toBe(200);
+      const next = await response.json();
+      next.items.forEach((item) => ids.add(item.id));
+      // HTTP completion precedes React's commit. Decide from the returned
+      // page and wait for its cards before another click; the terminal page
+      // can correctly remove Load more while it adds the requested card.
+      await expect(cards).toHaveCount(ids.size);
+      cursor = next.nextCursor;
     }
+    expect(ids.has(requestId)).toBe(true);
     await card.scrollIntoViewIfNeeded();
     await expect(card).toBeVisible();
     await card.click();

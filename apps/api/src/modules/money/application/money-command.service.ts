@@ -164,6 +164,25 @@ function parse<T extends z.ZodTypeAny>(schema: T, value: unknown): z.output<T> {
 function hash(value: unknown): string {
   return createHash('sha256').update(canonicalJson(value)).digest('hex');
 }
+/** Provider operation ids are scoped to an adapter, mode and account. Keep
+ * activation and reconciliation on the same durable economic identity. */
+export function moneyConfirmationIdentity(
+  input: Pick<
+    NormalizedMoneyExternalEvent,
+    'adapterId' | 'mode' | 'accountReference' | 'externalConfirmationId'
+  >,
+): { idempotencyKey: string; externalConfirmationId: string } {
+  const identity = hash([
+    input.adapterId,
+    input.mode,
+    input.accountReference,
+    input.externalConfirmationId,
+  ]);
+  return {
+    idempotencyKey: `r24_confirmation_${identity}`,
+    externalConfirmationId: `r24c_${identity}`,
+  };
+}
 function json(value: unknown): Prisma.InputJsonValue {
   // Wire snapshots contain only JSON values; never return the private envelope.
   canonicalJson(value);
@@ -779,18 +798,12 @@ export class MoneyCommandService {
         }
         // Delivery identity and economic identity have different lifetimes.
         // Distinct valid deliveries of one confirmation reuse R19's authority.
-        const confirmationIdentity = [
-          event.adapterId,
-          event.mode,
-          event.accountReference,
-          event.externalConfirmationId,
-        ];
+        const confirmationIdentity = moneyConfirmationIdentity(event);
         const result = await this.activation.confirmAndActivate(
           {
-            idempotencyKey: `r24_confirmation_${hash(confirmationIdentity)}`,
+            ...confirmationIdentity,
             paymentIntentId: intent.id,
             source: event.source,
-            externalConfirmationId: `r24c_${hash(confirmationIdentity)}`,
             amountMinor: event.amountMinor,
             currency: event.currency,
             confirmedAt: event.confirmedAt,

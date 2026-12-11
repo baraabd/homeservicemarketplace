@@ -14,6 +14,7 @@ import {
   UnavailableFinancialReconciliationStatus,
 } from './financial-report.service';
 import { FinancialReportingModule } from './financial-reporting.module';
+import { ReconciliationService } from '../reconciliation/reconciliation.service';
 
 jest.mock('../../../config/config.module', () => ({ ConfigModule: class ConfigModule {} }));
 
@@ -33,7 +34,7 @@ describe('R33 reporting composition', () => {
     expect(providers).not.toContainEqual(expect.objectContaining({ provide: MONEY_FINANCE_READ }));
     expect(providers).toContainEqual({
       provide: FINANCIAL_RECONCILIATION_STATUS,
-      useClass: UnavailableFinancialReconciliationStatus,
+      useExisting: ReconciliationService,
     });
   });
   it('mounts admin and provider reads separately without a write controller', () => {
