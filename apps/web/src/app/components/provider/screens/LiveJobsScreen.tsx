@@ -845,7 +845,12 @@ export function LiveJobsScreen() {
   //      mid-poll (the effect cleanup + remount re-establishes the
   //      baseline cleanly).
   const seenRequestIdsRef = useRef<Set<string> | null>(null);
+  const previousWorkAreaKey = useRef(workAreaKey);
   useEffect(() => {
+    // Initial state already belongs to this area. Resetting on mount can
+    // overwrite a click made before the first passive effects have run.
+    if (previousWorkAreaKey.current === workAreaKey) return;
+    previousWorkAreaKey.current = workAreaKey;
     // A detail/offer selected in the previous area must not survive approval
     // of a new one. Existing bookings live on their separate route.
     setDetailReq(null);
