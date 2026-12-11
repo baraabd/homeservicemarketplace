@@ -597,6 +597,38 @@
           "notes": "Deployment workflow after source verification; not a pull-request test."
         }
       }
+    },
+    "production-database-compatibility.yml": {
+      "triggers": ["pull_request", "push", "workflow_dispatch"],
+      "jobs": {
+        "controls": {
+          "owner": "PRD-01 database compatibility",
+          "location": "ubuntu-latest",
+          "services": [],
+          "containers": [],
+          "composeFiles": [],
+          "gates": [],
+          "executes": "Read-only lineage and rehearsal boundary validation",
+          "requiredOnFinalSha": false,
+          "checkName": "Database lineage controls",
+          "notes": "Mandatory task-specific acceptance before merge; not yet a configured branch-protection check. Synthetic data only; existing owner-data compatibility and hosted acceptance remain separate."
+        },
+        "compatibility": {
+          "owner": "PRD-01 database compatibility",
+          "location": "ubuntu-latest",
+          "services": ["${{matrix.postgres.image}}", "${{matrix.redis.image}}"],
+          "containers": [],
+          "composeFiles": [],
+          "gates": ["RUN_DB_INTEGRATION", "RUN_REDIS_INTEGRATION"],
+          "executes": "Digest-pinned disposable PostgreSQL16/Redis7 and PostgreSQL18/Redis8.2 CI matrix; migrator-container rehearsal",
+          "requiredOnFinalSha": false,
+          "checkName": [
+            "Database compatibility (postgres16-redis7)",
+            "Database compatibility (postgres18-redis8-2)"
+          ],
+          "notes": "Mandatory task-specific acceptance before merge; not yet a configured branch-protection check. Synthetic data only; existing owner-data compatibility and hosted acceptance remain separate."
+        }
+      }
     }
   },
   "gates": {
@@ -713,7 +745,8 @@
         "ci.yml#dispute-workspace",
         "ci.yml#r30-manual-payments",
         "ci.yml#support-service-desk-real-api",
-        "r26-security.yml#acceptance"
+        "r26-security.yml#acceptance",
+        "production-database-compatibility.yml#compatibility"
       ]
     },
     "RUN_DISPUTE_BROWSER": {
@@ -768,7 +801,11 @@
         "apps/api/test/integration/r25-realtime-recovery.integration.spec.ts",
         "apps/api/test/integration/registration-throttle.integration.spec.ts"
       ],
-      "setBy": ["ci.yml#integration-e2e", "ci.yml#support-service-desk-real-api"]
+      "setBy": [
+        "ci.yml#integration-e2e",
+        "ci.yml#support-service-desk-real-api",
+        "production-database-compatibility.yml#compatibility"
+      ]
     },
     "RUN_RETENTION_INTEGRATION": {
       "owner": "R20 evidence retention",
