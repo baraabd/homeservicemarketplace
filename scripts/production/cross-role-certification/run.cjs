@@ -9,6 +9,7 @@ const fsp = require('node:fs/promises');
 const path = require('node:path');
 const os = require('node:os');
 const net = require('node:net');
+const { stripVTControlCharacters } = require('node:util');
 const { spawn, execFileSync, spawnSync } = require('node:child_process');
 const { createHash, createPublicKey, verify } = require('node:crypto');
 const { validCiDatabaseTarget } = require('./ci-database.cjs');
@@ -30,6 +31,80 @@ const insist = (condition, message) => {
   if (!condition) throw new Error('R35: ' + message);
 };
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+// Failure evidence identifies only fixed source files and finite categories.
+// Raw Playwright messages, stacks, locators, snippets and attachments stay private.
+const BROWSER_DIAGNOSTIC_FILES = [
+  'post-r18-certification/accessibility-locales.real-api.spec.ts',
+  'post-r18-certification/admin-finance-journeys.real-api.spec.ts',
+  'post-r18-certification/seeker-provider-journeys.real-api.spec.ts',
+  'post-r18-certification/subscription-refund-journeys.real-api.spec.ts',
+  'post-r18-certification/fixtures.ts',
+  'real-api.ts',
+  'phase3-activation.ts',
+  'admin-review-tabs.ts',
+  'request-intake-helpers.ts',
+];
+const BROWSER_ASSERTIONS = [
+  'toBe',
+  'toEqual',
+  'toBeVisible',
+  'toHaveAttribute',
+  'toHaveCount',
+  'toHaveText',
+  'toHaveLength',
+  'toBeDefined',
+  'toBeNull',
+  'toContain',
+  'toContainText',
+  'toMatchObject',
+];
+function safeBrowserFailure(result, root = ROOT) {
+  const normalize = (value) => value.replaceAll('\\', '/');
+  const prefix = normalize(root) + '/apps/web/e2e/';
+  const errors = Array.isArray(result?.errors) ? result.errors : [];
+  const locations = [result?.errorLocation, ...errors.slice(0, 3).map((e) => e?.location)];
+  let location = null;
+  for (const candidate of locations) {
+    if (
+      !candidate ||
+      typeof candidate.file !== 'string' ||
+      !Number.isSafeInteger(candidate.line) ||
+      candidate.line < 1 ||
+      candidate.line > 100_000 ||
+      !Number.isSafeInteger(candidate.column) ||
+      candidate.column < 1 ||
+      candidate.column > 100_000
+    )
+      continue;
+    const file = normalize(candidate.file);
+    const approved = BROWSER_DIAGNOSTIC_FILES.find((name) => file === prefix + name);
+    if (approved) {
+      location = {
+        file: 'apps/web/e2e/' + approved,
+        line: candidate.line,
+        column: candidate.column,
+      };
+      break;
+    }
+  }
+  const raw = result?.error?.message;
+  const message =
+    typeof raw === 'string' && raw.length <= 64 * 1024 ? stripVTControlCharacters(raw) : '';
+  const assertion = BROWSER_ASSERTIONS.find((name) => message.includes('.' + name + '(')) ?? null;
+  const annotations = Array.isArray(result?.annotations) ? result.annotations : [];
+  const actor = annotations
+    .slice(-24)
+    .filter((item) => item?.type === 'r35-actor')
+    .at(-1)?.description;
+  return {
+    status: ['failed', 'timedOut', 'interrupted'].includes(result?.status)
+      ? result.status
+      : 'unknown',
+    location,
+    assertion,
+    ...(['admin', 'payer', 'seeker'].includes(actor) ? { actor } : {}),
+  };
+}
 function canonical(value) {
   if (Array.isArray(value)) return '[' + value.map(canonical).join(',') + ']';
   if (value !== null && typeof value === 'object')
@@ -975,6 +1050,7 @@ async function main(argv = process.argv.slice(2)) {
                       engine: ['chromium', 'firefox', 'webkit'].includes(item.projectName)
                         ? item.projectName
                         : 'unknown',
+                      diagnostic: safeBrowserFailure(item.results?.at(-1)),
                     });
               for (const child of suite.suites ?? []) visit(child);
             };
@@ -1057,6 +1133,7 @@ if (require.main === module)
   });
 module.exports = {
   main,
+  safeBrowserFailure,
   parseArgs,
   sourceIdentity,
   guardCiEnvironment,

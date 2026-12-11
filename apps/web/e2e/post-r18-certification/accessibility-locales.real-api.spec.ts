@@ -18,6 +18,7 @@ for (const language of ['en', 'ar'] as const)
         ],
         ['seeker', '/home', 'service-categories-grid'],
       ] as const) {
+        info.annotations.push({ type: 'r35-actor', description: actor });
         const { page } = await world.session(actor);
         await page.setViewportSize({ width, height: width < 768 ? 844 : 1000 });
         await page.emulateMedia({ reducedMotion: 'reduce', colorScheme: 'light' });

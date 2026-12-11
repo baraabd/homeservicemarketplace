@@ -19,7 +19,130 @@ const {
   boundedGet,
   verifyRuntime,
   artifactFiles,
+  safeBrowserFailure,
 } = require('./run.cjs');
+test('browser failure diagnostics retain only approved structured failure locations and finite assertions', () => {
+  const root = '/checked/source';
+  const result = safeBrowserFailure(
+    {
+      status: 'failed',
+      errorLocation: {
+        file: root + '/apps/web/e2e/post-r18-certification/accessibility-locales.real-api.spec.ts',
+        line: 51,
+        column: 11,
+      },
+      error: {
+        message: 'expect(private-value).toEqual(expected) private@example.invalid 123456',
+        stack: 'private stack and authentication material',
+        snippet: 'private document contents',
+      },
+      attachments: [{ body: 'private attachment' }],
+    },
+    root,
+  );
+  assert.deepEqual(result, {
+    status: 'failed',
+    location: {
+      file: 'apps/web/e2e/post-r18-certification/accessibility-locales.real-api.spec.ts',
+      line: 51,
+      column: 11,
+    },
+    assertion: 'toEqual',
+  });
+  assert.doesNotMatch(JSON.stringify(result), /private|123456|checked/iu);
+});
+test('browser failure diagnostics reject outside paths, traversal, missing and unbounded positions', () => {
+  for (const location of [
+    { file: '/private/credentials.json', line: 1, column: 1 },
+    { file: '/checked/source/apps/web/e2e/../secrets.ts', line: 1, column: 1 },
+    { file: '/checked/source/apps/web/e2e/post-r18-certification/fixtures.ts', line: 0, column: 1 },
+    {
+      file: '/checked/source/apps/web/e2e/post-r18-certification/fixtures.ts',
+      line: 1,
+      column: 100001,
+    },
+    {
+      file: '/checked/source/apps/web/e2e/post-r18-certification/fixtures.ts',
+      line: '12',
+      column: 1,
+    },
+    { file: '/checked/source/apps/web/e2e/post-r18-certification/fixtures.ts', line: 1 },
+    undefined,
+  ]) {
+    assert.equal(safeBrowserFailure({ errorLocation: location }, '/checked/source').location, null);
+  }
+});
+test('browser failure diagnostics never infer a failure location from raw stacks or declaration locations', () => {
+  const file = '/checked/source/apps/web/e2e/post-r18-certification/fixtures.ts';
+  assert.deepEqual(
+    safeBrowserFailure(
+      {
+        status: 'passed',
+        location: { file, line: 20, column: 1 },
+        error: { stack: `Error: private\n at ${file}:51:11`, message: 'private matcher data' },
+      },
+      '/checked/source',
+    ),
+    { status: 'unknown', location: null, assertion: null },
+  );
+});
+test('browser failure diagnostics accept Windows source paths and bounded serialized error locations', () => {
+  const root = 'C:\\checked\\source';
+  assert.deepEqual(
+    safeBrowserFailure(
+      {
+        status: 'timedOut',
+        errors: [
+          {
+            location: {
+              file: root + '\\apps\\web\\e2e\\request-intake-helpers.ts',
+              line: 20,
+              column: 4,
+            },
+          },
+        ],
+        error: { message: 'expect(locator).\u001b[31mtoBeVisible\u001b[39m()' },
+      },
+      root,
+    ),
+    {
+      status: 'timedOut',
+      location: { file: 'apps/web/e2e/request-intake-helpers.ts', line: 20, column: 4 },
+      assertion: 'toBeVisible',
+    },
+  );
+  assert.equal(
+    safeBrowserFailure({ error: { message: 'x'.repeat(65537) + '.toBe(200)' } }).assertion,
+    null,
+  );
+});
+test('browser failure diagnostics retain only the last finite actor annotation and handle malformed collections', () => {
+  const diagnostic = safeBrowserFailure({
+    status: 'failed',
+    errors: { private: 'not an error list' },
+    annotations: [
+      { type: 'r35-actor', description: 'admin' },
+      { type: 'r35-actor', description: 'payer' },
+      { type: 'private-data', description: 'private@example.invalid' },
+    ],
+  });
+  assert.deepEqual(diagnostic, {
+    status: 'failed',
+    location: null,
+    assertion: null,
+    actor: 'payer',
+  });
+  assert.equal(
+    safeBrowserFailure({
+      annotations: [
+        { type: 'r35-actor', description: 'admin' },
+        { type: 'r35-actor', description: 'private@example.invalid' },
+      ],
+    }).actor,
+    undefined,
+  );
+  assert.equal(safeBrowserFailure({ annotations: 'private-value' }).actor, undefined);
+});
 const sha = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const source = {
   head: 'a'.repeat(40),
