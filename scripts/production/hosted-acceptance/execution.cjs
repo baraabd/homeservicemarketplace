@@ -65,15 +65,17 @@ function validateCredentials(credentials, authorization) {
     );
   }
 }
-function privateDirectory(directory) {
+function privateDirectoryPath(directory) {
   const resolved = path.resolve(directory);
   insist(
-    resolved === directory &&
-      fs.realpathSync(resolved) === resolved &&
-      resolved !== ROOT &&
-      !resolved.startsWith(`${ROOT}${path.sep}`),
+    resolved === directory && resolved !== ROOT && !resolved.startsWith(`${ROOT}${path.sep}`),
     'PRIVATE_DIRECTORY_OUTSIDE_SOURCE_REQUIRED',
   );
+  return resolved;
+}
+function privateDirectory(directory) {
+  const resolved = privateDirectoryPath(directory);
+  insist(fs.realpathSync(resolved) === resolved, 'PRIVATE_DIRECTORY_OUTSIDE_SOURCE_REQUIRED');
   const stat = fs.statSync(resolved);
   insist(
     stat.isDirectory() &&
@@ -88,8 +90,8 @@ function writePrivateFile(directory, runId, content, conflictCode) {
     typeof runId === 'string' && /^[A-Za-z0-9][A-Za-z0-9_.:@-]{2,100}$/u.test(runId),
     'INVALID_RUN_ID',
   );
-  const resolved = privateDirectory(directory);
-  const before = fs.lstatSync(resolved, { bigint: true });
+  const resolved = privateDirectoryPath(directory);
+  insist(process.platform === 'linux', 'PRIVATE_DIRECTORY_ANCHOR_UNAVAILABLE');
   insist(
     ['O_DIRECTORY', 'O_NOFOLLOW', 'O_NONBLOCK'].every(
       (name) => Number.isSafeInteger(fs.constants[name]) && fs.constants[name] !== 0,
@@ -98,13 +100,18 @@ function writePrivateFile(directory, runId, content, conflictCode) {
   );
   // Pin the existing directory before creating anything. No-follow, directory
   // and nonblocking flags reject symlink/file/FIFO replacement at open time.
-  const directoryFd = fs.openSync(
-    resolved,
-    fs.constants.O_RDONLY |
-      fs.constants.O_DIRECTORY |
-      fs.constants.O_NOFOLLOW |
-      fs.constants.O_NONBLOCK,
-  );
+  let directoryFd;
+  try {
+    directoryFd = fs.openSync(
+      resolved,
+      fs.constants.O_RDONLY |
+        fs.constants.O_DIRECTORY |
+        fs.constants.O_NOFOLLOW |
+        fs.constants.O_NONBLOCK,
+    );
+  } catch {
+    throw new Error('R37_PRIVATE_DIRECTORY_UNAVAILABLE');
+  }
   const sameNode = (left, right) => left.dev === right.dev && left.ino === right.ino;
   const ownedPrivate = (stat) =>
     (stat.mode & 0o077n) === 0n && (!process.getuid || stat.uid === BigInt(process.getuid()));
@@ -118,7 +125,6 @@ function writePrivateFile(directory, runId, content, conflictCode) {
           current.isDirectory() &&
           ownedPrivate(pinned) &&
           ownedPrivate(current) &&
-          sameNode(before, pinned) &&
           sameNode(pinned, current) &&
           fs.realpathSync(resolved) === resolved,
         'PRIVATE_DIRECTORY_CHANGED',
@@ -126,8 +132,20 @@ function writePrivateFile(directory, runId, content, conflictCode) {
     };
     assertDirectory();
     const file = path.join(resolved, `${runId}.json`);
+    // Resolve the child relative to the pinned directory, never the mutable
+    // authorized pathname. Linux procfs retains the same directory inode even
+    // if an ancestor or the directory is renamed between validation and open.
+    const anchoredFile = `/proc/self/fd/${directoryFd}/${runId}.json`;
     try {
-      fd = fs.openSync(file, 'wx', 0o600);
+      fd = fs.openSync(
+        anchoredFile,
+        fs.constants.O_WRONLY |
+          fs.constants.O_CREAT |
+          fs.constants.O_EXCL |
+          fs.constants.O_NOFOLLOW |
+          fs.constants.O_NONBLOCK,
+        0o600,
+      );
     } catch {
       throw new Error(`R37_${conflictCode}`);
     }

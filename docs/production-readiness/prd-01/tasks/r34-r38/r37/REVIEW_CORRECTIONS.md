@@ -101,3 +101,32 @@ The existing fault-control, hosted telemetry and independent Railway/Vercel
 deployment-provenance limitations remain in force. The OCI/static-deployment
 gap is not closed by these controls. Actual hosted acceptance is **NOT_RUN** and
 production acceptance is **NOT_ESTABLISHED**.
+
+## Follow-up: descriptor-relative creation (CodeQL #58)
+
+The follow-up review found that pinning a directory did not pin the child open:
+a directory replacement immediately before file creation still placed an empty
+receipt in the replacement directory. A deterministic regression reproduced that
+write before the fix. Validation after creation prevented receipt bytes from
+being written, but could not prevent that unauthorized directory entry.
+
+The writer now opens the directory before inspecting its descriptor, validates
+ownership, mode and pathname identity, and creates the exclusive child through
+Linux `/proc/self/fd/<directory-fd>`. Creation stays bound to the opened inode
+across renames, and the existing post-open identity checks still reject the run
+before writing any content. A replaced directory stays untouched. Symlinks at
+the initial directory open fail through `O_NOFOLLOW | O_DIRECTORY`; missing
+Linux descriptor anchoring fails closed. There is no pathname-write fallback.
+
+The earlier directory-replacement regression now swaps the directory immediately
+after the descriptor opens, before validation or child creation. An additional
+regression replaces it with a symlink immediately before the initial open, and
+another replaces it immediately before the child open. These cover both trust
+establishment and the subsequent creation race without a pre-open pathname stat.
+
+The source still requires fresh official CodeQL to establish alert #58 closure;
+no scanner suppression, dismissal or acceptance-gate relaxation was added.
+
+Validation on Node 24.21.0: all **81 R37 controls passed**, with zero failures,
+skips or retries, including a missing descriptor-anchor regression that confirms
+there is no mutable-path fallback. Strict ESLint, formatting and diff checks pass.

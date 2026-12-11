@@ -1,0 +1,141 @@
+{
+  "schema": "hsm.prd01.storage-source-audit/v1",
+  "task": "safe-storage",
+  "recordedDate": "2026-12-11",
+  "sourceBaseline": "1ae0f17c5711fde4213a82ca200b7858030e511e",
+  "scope": "SOURCE_AUDIT_AND_TYPED_ARTIFACT_VALIDATION_FIX",
+  "runtime": {
+    "node": "v24.21.0",
+    "pnpm": "10.32.1",
+    "dependencyInstallation": "OWN_WORKTREE_OFFLINE_FROZEN_LOCKFILE",
+    "generatedClient": "OWN_WORKTREE_PRISMA_6.12.0"
+  },
+  "sourceFiles": {
+    "scripts/production/storage/minio-deployment.cjs": "1bf2cb5ff8436d3cc450d6b4169146e26c59f896947314d1942de87b5f086e43",
+    "scripts/production/storage/minio-deployment.test.cjs": "adf70ff9bbad75768e69fdd2349457904adbac4da176347dd48a1a2ed19f5fb0",
+    "scripts/production/storage/minio-ingress.test.cjs": "491beee866236e0f88754e317d72071447cae8d4a3351507e9f4512fa6ce2679",
+    "infra/production/storage/minio/guard/Dockerfile": "2a11ea6dfd00045b04d8c835502bd2774baf9f791fad3196f7c71763abd75533",
+    "infra/production/storage/minio/guard/nginx.conf": "23c9c9e1b76737ac0c9329d743caa3ceb1fa390e75c886fedb22d5eb25125507",
+    "infra/production/storage/minio/guard/start.sh": "699c317264d46dfdf122a591b341bda56a7293cf30461c53451a471673b74f62",
+    "apps/api/src/infrastructure/storage/s3-minio-unsigned-trailer.spec.ts": "63645d3a23d924058cd5f4c5d377b8ad1e504a9bae9739f6bf794e6b3942b7b0",
+    "apps/api/src/infrastructure/storage/s3-minio-privacy.spec.ts": "b77d1f6843d9f88d6a72b025d4f7ce420759230c63167c0687781a80e35d6124"
+  },
+  "verified": [
+    {
+      "name": "artifact validation regression RED",
+      "command": "node --test scripts/production/storage/minio-deployment.test.cjs",
+      "phase": "New regression tests against unchanged implementation",
+      "exitCode": 1,
+      "total": 42,
+      "passed": 38,
+      "failed": 4,
+      "skipped": 0,
+      "failureCases": [
+        "refuses module version array",
+        "refuses nested module version array",
+        "readback refuses a coercible module version before comparing deployment declarations",
+        "CLI refuses a coercible JSON module version without emitting build arguments"
+      ],
+      "outputSha256": "077492ed7e6a9830e4981e0469b80cb1a6baf7d839e7935a8f2399c5c881e95c"
+    },
+    {
+      "name": "artifact validation regression GREEN",
+      "command": "node --test scripts/production/storage/minio-deployment.test.cjs",
+      "phase": "Final implementation",
+      "exitCode": 0,
+      "total": 42,
+      "passed": 42,
+      "failed": 0,
+      "skipped": 0,
+      "outputSha256": "c0bd1464cc6a5b200d767f40fd02a4b44354062d8fd896a16db181982234cfe5"
+    },
+    {
+      "name": "existing storage policy and CLI controls",
+      "command": "node --test scripts/production/storage/storage-plan.test.cjs scripts/production/storage/storage-cli.test.cjs",
+      "exitCode": 0,
+      "total": 18,
+      "passed": 18,
+      "failed": 0,
+      "skipped": 0,
+      "outputSha256": "764eb901cfdbe360c478040cb2a88b7c09bc96fd454e5520133924ef30c1392e"
+    },
+    {
+      "name": "actual SDK serialization and portfolio privacy fixtures",
+      "command": "pnpm --filter @homeservicemarketplace/api test --runInBand --runTestsByPath src/infrastructure/storage/s3-minio-unsigned-trailer.spec.ts src/infrastructure/storage/s3-minio-privacy.spec.ts",
+      "exitCode": 0,
+      "suites": 2,
+      "total": 30,
+      "passed": 30,
+      "failed": 0,
+      "skipped": 0,
+      "outputSha256": "e1a0bea3f4c2a5c44fb2314d7fb9c69e1589ed0202193b979b636d26d2ac5028",
+      "limitation": "Inert request transport and explicit privacy fixtures; no real S3 server, TLS handshake or hosted principal was exercised."
+    },
+    {
+      "name": "scoped ESLint",
+      "command": "pnpm exec eslint --no-warn-ignored scripts/production/storage/minio-deployment.cjs scripts/production/storage/minio-deployment.test.cjs",
+      "exitCode": 0
+    }
+  ],
+  "setupResolution": {
+    "initialSdkCommand": "Blocked before Jest because this new worktree had no generated Prisma client.",
+    "resolvedBy": "pnpm --filter @homeservicemarketplace/database generate",
+    "databaseConnected": false,
+    "schemasMigrated": false
+  },
+  "externalVerification": [
+    {
+      "name": "real NGINX process boundary",
+      "status": "NOT_RUN_LOCALLY",
+      "reason": "No NGINX executable or Docker on this host.",
+      "requiredExistingWorkflow": ".github/workflows/staging-boundary.yml",
+      "requiredCheck": "Staging release controls (ubuntu-latest)",
+      "command": "HSM_MINIO_TEST_NGINX=/usr/sbin/nginx node --test scripts/production/storage/minio-ingress.test.cjs",
+      "limitation": "Actual NGINX with inert synthetic SigV4 backend; this remains distinct from MinIO image and hosted acceptance."
+    },
+    {
+      "name": "chosen immutable guarded/server image build and retrieval",
+      "status": "NOT_RUN"
+    },
+    {
+      "name": "effective hosted network TLS and principal permissions",
+      "status": "NOT_RUN"
+    },
+    {
+      "name": "owner-data backup and independently verified restore",
+      "status": "NOT_REHEARSED"
+    },
+    {
+      "name": "candidate compatibility on independent copy",
+      "status": "NOT_RUN"
+    },
+    {
+      "name": "joined restored API web and database acceptance",
+      "status": "NOT_RUN"
+    }
+  ],
+  "unresolvedInputs": {
+    "storageProductAndEntitlement": "OWNER_SELECTION_PENDING",
+    "approvedBackupDestination": "NOT_ESTABLISHED",
+    "independentRestoreTarget": "NOT_ESTABLISHED",
+    "retrievableApprovedCandidate": "NOT_ESTABLISHED"
+  },
+  "primarySourcesReopened": [
+    "https://github.com/minio/minio/security/advisories/GHSA-9c4q-hq6p-c237",
+    "https://github.com/advisories/GHSA-9c4q-hq6p-c237",
+    "https://docs.min.io/aistor/administration/upgrade-aistor-server/open-source-minio/linux/",
+    "https://docs.min.io/aistor/operations/failure-and-recovery/recover-after-site-failure/",
+    "https://docs.min.io/aistor/developers/s3-api-compatibility/"
+  ],
+  "operations": {
+    "freshProviderReadPerformed": false,
+    "hostedChanges": false,
+    "retainedDataOpened": false,
+    "credentialsRead": false,
+    "backupExecuted": false,
+    "restoreExecuted": false,
+    "paidServiceSelected": false
+  },
+  "productionStorageAcceptance": "BLOCKED",
+  "releaseAcceptance": "NOT_GRANTED_BY_SOURCE_AUDIT"
+}
