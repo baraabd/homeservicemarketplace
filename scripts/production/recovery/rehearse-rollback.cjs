@@ -435,19 +435,24 @@ function inspectProbeSessions(file, cookiePrefix) {
 }
 
 function sql(docker, set, text) {
+  // docker exec otherwise inherits the container's libpq routing, service and
+  // startup settings. Pin the socket and clear all inherited PG* / HOME / PATH
+  // inputs before starting psql. -X forbids startup files; -w forbids a prompt.
   return docker(
     'exec',
     '--user',
     'postgres',
-    '--env',
-    'PGHOST=/var/run/postgresql',
-    '--env',
-    'PGPORT=5432',
     set.target.containers.postgres.id,
+    '/usr/bin/env',
+    '-i',
+    'PATH=/usr/local/bin:/usr/bin:/bin',
+    'PGHOST=/var/run/postgresql',
+    'PGPORT=5432',
+    'PGCONNECT_TIMEOUT=5',
+    'PGCLIENTENCODING=UTF8',
     'psql',
     '-X',
-    '--no-password',
-    '--no-psqlrc',
+    '-w',
     '--quiet',
     '--tuples-only',
     '--no-align',
@@ -1056,6 +1061,7 @@ module.exports = {
   inspectRuntime,
   inspectProbeSessions,
   observeSchema,
+  sql,
   observeProbeCases,
   applicationArgs,
   inspectApplications,

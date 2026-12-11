@@ -8,8 +8,8 @@
   "localChecks": {
     "nodeVersion": "24.21.0",
     "unitCommand": "node --test scripts/production/recovery/validate-recovery-set.test.cjs scripts/production/recovery/rehearse-rollback.test.cjs",
-    "tests": 60,
-    "passed": 60,
+    "tests": 61,
+    "passed": 61,
     "failed": 0,
     "skipped": 0,
     "cancelled": 0,
@@ -46,5 +46,19 @@
       "pin local endpoint after resolving mutable context"
     ],
     "postFixTestsPassed": 60
+  },
+  "sqlEnvironmentReview": {
+    "baseSourceSha": "223e5512ebe787905e6392591f8aa04be7677d5f",
+    "alert": 50,
+    "classification": "CATALOG_METADATA_DIGEST_PATH_WITH_INHERITED_LIBPQ_ENVIRONMENT_DEFECT",
+    "redFailures": 1,
+    "greenTestsPassed": 61,
+    "actualPosixEnvironmentProbe": "PASS_ONLY_FIVE_APPROVED_VARIABLES",
+    "postgresCasesUseProductionExecutor": 2,
+    "postgres16And18Execution": "NOT_RUN_LOCALLY",
+    "codeqlOnFinalSource": "PENDING_REMOTE_EXECUTION",
+    "hashAlgorithmChanged": false,
+    "scannerSuppressed": false,
+    "sourceDatabaseChanged": false
   }
 }

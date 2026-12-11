@@ -305,6 +305,77 @@ test('executable rehearsal preserves forward schema, tests useful service and ne
     assert.ok(api.Config.Env.includes(`${key}=${value}`));
 });
 
+test('all PostgreSQL observations and guard transactions run with an explicit clean environment', async (t) => {
+  const f = fixture(t);
+  const docker = dockerFixture(f);
+  await rehearse(f.set, { ...f.options(), run: docker.run, request: requestFixture(f).request });
+  const commands = docker.calls.filter((args) => args.includes('exec'));
+  assert.ok(commands.length >= 3, 'schema, persisted cases and transaction checks must execute');
+  for (const command of commands) {
+    const containerIndex = command.indexOf(f.set.target.containers.postgres.id);
+    assert.deepEqual(command.slice(containerIndex + 1, command.indexOf('psql') + 1), [
+      '/usr/bin/env',
+      '-i',
+      'PATH=/usr/local/bin:/usr/bin:/bin',
+      'PGHOST=/var/run/postgresql',
+      'PGPORT=5432',
+      'PGCONNECT_TIMEOUT=5',
+      'PGCLIENTENCODING=UTF8',
+      'psql',
+    ]);
+    assert.ok(command.includes('-X'));
+    assert.ok(command.includes('-w'));
+    assert.ok(command.includes('ON_ERROR_STOP=1'));
+    assert.equal(command[command.indexOf('--username') + 1], 'postgres');
+    assert.equal(command[command.indexOf('--dbname') + 1], f.set.target.database.name);
+  }
+  // Linux containers execute this same prefix. On POSIX also run the actual
+  // env program against a harmless process probe, without Docker or a database.
+  // The Windows lane asserts the Docker argv above; real PG16/18 CI exercises it.
+  if (process.platform !== 'win32') {
+    const command = commands[0];
+    const entry = command.indexOf('/usr/bin/env');
+    const result = spawnSync(
+      command[entry],
+      [
+        ...command.slice(entry + 1, command.indexOf('psql')),
+        process.execPath,
+        '-e',
+        'process.stdout.write(JSON.stringify(process.env))',
+      ],
+      {
+        encoding: 'utf8',
+        timeout: 5000,
+        env: {
+          ...process.env,
+          PGHOST: 'unapproved.invalid',
+          PGHOSTADDR: '203.0.113.1',
+          PGPORT: '6543',
+          PGSERVICE: 'unapproved',
+          PGSERVICEFILE: '/not-approved/service.conf',
+          PGSYSCONFDIR: '/not-approved',
+          PGOPTIONS: '-c search_path=unapproved',
+          PGPASSWORD: 'unit-only',
+          PGPASSFILE: '/not-approved/pgpass',
+          PGCONNECT_TIMEOUT: '99',
+          PGCLIENTENCODING: 'LATIN1',
+          PSQLRC: '/not-approved/psqlrc',
+          HOME: '/not-approved',
+          PATH: '/not-approved',
+        },
+      },
+    );
+    assert.equal(result.status, 0, 'clean environment probe must execute without inherited PATH');
+    assert.deepEqual(JSON.parse(result.stdout), {
+      PATH: '/usr/local/bin:/usr/bin:/bin',
+      PGHOST: '/var/run/postgresql',
+      PGPORT: '5432',
+      PGCONNECT_TIMEOUT: '5',
+      PGCLIENTENCODING: 'UTF8',
+    });
+  }
+});
+
 for (const [label, change, phase] of [
   [
     'non-isolated network',

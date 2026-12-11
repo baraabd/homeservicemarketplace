@@ -6,7 +6,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { spawnSync } = require('node:child_process');
 const { digest } = require('./validate-recovery-set.cjs');
-const { SCHEMA_SQL, provenanceSql } = require('./rehearse-rollback.cjs');
+const { SCHEMA_SQL, provenanceSql, sql: recoverySql } = require('./rehearse-rollback.cjs');
 
 const id = process.env.R36_PG_CONTAINER_ID;
 assert.equal(process.env.R36_POSTGRES_PROOF, '1', 'explicit disposable PostgreSQL proof required');
@@ -27,31 +27,25 @@ assert.equal(container.Config.Labels['io.hsm.r36-disposable'], 'true');
 assert.ok(container.Config.Env.includes('POSTGRES_DB=r36_recovery_ci'));
 assert.equal(container.State.Running, true);
 function sql(query) {
-  return docker([
-    'exec',
-    '--user',
-    'postgres',
-    '--env',
-    'PGHOST=/var/run/postgresql',
-    '--env',
-    'PGPORT=5432',
-    id,
-    'psql',
-    '-X',
-    '--no-password',
-    '--no-psqlrc',
-    '--quiet',
-    '--tuples-only',
-    '--no-align',
-    '--set',
-    'ON_ERROR_STOP=1',
-    '--username',
-    'postgres',
-    '--dbname',
-    'r36_recovery_ci',
-    '--command',
+  // Exercise the production executor under hostile inherited libpq defaults,
+  // rather than another copy of its command. These are disposable CI values.
+  return recoverySql(
+    (...args) =>
+      docker([
+        args[0],
+        '--env',
+        'PGHOSTADDR=203.0.113.1',
+        '--env',
+        'PGSERVICE=r36_unapproved',
+        '--env',
+        'PGOPTIONS=-c search_path=r36_unapproved',
+        '--env',
+        'PGCLIENTENCODING=LATIN1',
+        ...args.slice(1),
+      ]),
+    { target: { containers: { postgres: { id } }, database: { name: 'r36_recovery_ci' } } },
     query,
-  ]);
+  );
 }
 const markerCountSql = `SELECT json_build_array(
  (SELECT count(*) FROM "User" WHERE id LIKE 'r36_%'),
