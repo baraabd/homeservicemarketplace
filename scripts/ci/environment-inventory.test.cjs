@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const {
   extractAll,
+  extractWorkflow,
   gatesUsedByTests,
   verify,
   requiredChecks,
@@ -60,6 +61,7 @@ test('required checks are the exact reported check names', () => {
   assert.deepEqual(requiredChecks(inventory()), [
     'Analyze JavaScript/TypeScript',
     'CI gate',
+    'CodeQL',
     'Dev browser startup (ubuntu-latest)',
     'Dev browser startup (windows-latest)',
     'Production governance',
@@ -70,6 +72,46 @@ test('required checks are the exact reported check names', () => {
     'Staging image boundaries',
     'Staging release controls (ubuntu-latest)',
     'Staging release controls (windows-latest)',
+  ]);
+});
+
+test('the external CodeQL result cannot be dropped or attributed to another publisher', () => {
+  for (const checks of [
+    undefined,
+    [],
+    [
+      {
+        checkName: 'CodeQL',
+        appId: 15368,
+        appSlug: 'github-actions',
+        requiredOnFinalSha: true,
+        owner: 'Security',
+      },
+    ],
+  ]) {
+    const inv = inventory();
+    inv.externalRequiredChecks = checks;
+    assert.match(verify(inv, extracted, gates).join('\n'), /official external security-result/u);
+  }
+});
+
+test('service image expressions retain their entire identity in the inventory', () => {
+  const workflow = extractWorkflow(
+    'synthetic.yml',
+    [
+      'jobs:',
+      '  compatibility:',
+      '    runs-on: ubuntu-latest',
+      '    services:',
+      '      postgres:',
+      '        image: postgres:${{ matrix.postgres }}-alpine',
+      '      redis:',
+      '        image: "${{ matrix.redis.image }}" # reviewed candidate',
+    ].join('\n'),
+  );
+  assert.deepEqual(workflow.jobs.compatibility.services, [
+    '${{ matrix.redis.image }}',
+    'postgres:${{ matrix.postgres }}-alpine',
   ]);
 });
 
