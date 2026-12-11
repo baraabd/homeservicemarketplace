@@ -615,8 +615,17 @@ export async function createR35Fixture(options: { privateDir?: string; browsers?
         },
         202,
       );
-      const code = mailbox.lastSentTo(email)?.text?.match(/\b\d{6}\b/u)?.[0];
-      assert(code);
+      // Registration deliberately returns before its committed mail intent is
+      // dispatched. Observe that one real delivery; do not retry registration,
+      // resend an OTP, synthesize a code or clear any rate-limit state.
+      const deliveryDeadline = Date.now() + 10_000;
+      let code: string | undefined;
+      while (Date.now() < deliveryDeadline) {
+        code = mailbox.lastSentTo(email)?.text?.match(/\b\d{6}\b/u)?.[0];
+        if (code) break;
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      }
+      assert(code, 'The actual registration mail must arrive within its delivery bound.');
       await post(session, '/v1/auth/verify-otp', { challengeId: challenge.challengeId, code }, 200);
       const me = await session.request<{ id: string }>('/v1/auth/me');
       assert.equal(me.status, 200);

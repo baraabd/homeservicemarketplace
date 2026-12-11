@@ -145,3 +145,13 @@ manifest entries, unknown assets and cross-origin references fail acceptance.
 Source CI similarly discovers commit/PR/run identities through authenticated
 GitHub reads before comparing the signed values. These changes do not authorize
 hosted execution or claim actual provider/production acceptance.
+
+Real isolated execution also exposed a registration mailbox race: the accepted
+202 response precedes after-commit delivery. The browser fixture now observes
+that one real message within a ten-second bound without resending or repeating
+registration. The direct full fixture failed before this change and then
+completed four real registrations and six real purchases after it. Six API
+integration cases also passed with zero skips on isolated PostgreSQL 16.16,
+Redis 7.0.15 and ClamAV 1.4.6 using a deterministic EICAR fixture database. This
+local verification does not replace the pinned hosted CI matrix or the 36
+browser cases, whose engine downloads are unavailable in this executor.
