@@ -39,10 +39,10 @@ const BROWSER_DIAGNOSTIC_FILES = [
   'post-r18-certification/seeker-provider-journeys.real-api.spec.ts',
   'post-r18-certification/subscription-refund-journeys.real-api.spec.ts',
   'post-r18-certification/fixtures.ts',
-  'real-api.ts',
   'phase3-activation.ts',
   'admin-review-tabs.ts',
   'request-intake-helpers.ts',
+  'real-api.ts',
 ];
 const BROWSER_ASSERTIONS = [
   'toBe',
@@ -58,6 +58,191 @@ const BROWSER_ASSERTIONS = [
   'toContainText',
   'toMatchObject',
 ];
+// Fixed WCAG rule IDs from the locked axe-core 4.13.0 package. No DOM targets,
+// text, HTML or arbitrary annotation strings enter the retained evidence.
+const BROWSER_A11Y_RULES = new Set([
+  'area-alt',
+  'aria-allowed-attr',
+  'aria-braille-equivalent',
+  'aria-command-name',
+  'aria-conditional-attr',
+  'aria-deprecated-role',
+  'aria-hidden-body',
+  'aria-hidden-focus',
+  'aria-input-field-name',
+  'aria-meter-name',
+  'aria-progressbar-name',
+  'aria-prohibited-attr',
+  'aria-required-attr',
+  'aria-required-children',
+  'aria-required-parent',
+  'aria-roledescription',
+  'aria-roles',
+  'aria-tab-name',
+  'aria-toggle-field-name',
+  'aria-tooltip-name',
+  'aria-valid-attr',
+  'aria-valid-attr-value',
+  'audio-caption',
+  'autocomplete-valid',
+  'avoid-inline-spacing',
+  'blink',
+  'button-name',
+  'bypass',
+  'color-contrast',
+  'css-orientation-lock',
+  'definition-list',
+  'dlitem',
+  'document-title',
+  'duplicate-id-aria',
+  'form-field-multiple-labels',
+  'frame-focusable-content',
+  'frame-title',
+  'frame-title-unique',
+  'html-has-lang',
+  'html-lang-valid',
+  'html-xml-lang-mismatch',
+  'image-alt',
+  'input-button-name',
+  'input-image-alt',
+  'label',
+  'label-content-name-mismatch',
+  'link-in-text-block',
+  'link-name',
+  'list',
+  'listitem',
+  'marquee',
+  'meta-refresh',
+  'meta-viewport',
+  'nested-interactive',
+  'no-autoplay-audio',
+  'object-alt',
+  'p-as-heading',
+  'role-img-alt',
+  'scrollable-region-focusable',
+  'select-name',
+  'server-side-image-map',
+  'summary-name',
+  'svg-img-alt',
+  'table-fake-caption',
+  'target-size',
+  'td-has-header',
+  'td-headers-attr',
+  'th-has-data-cells',
+  'valid-lang',
+  'video-caption',
+]);
+const BROWSER_LAYOUT_LABELS = new Set([
+  'ADMIN_WORKSPACE_NAV',
+  'ADMIN_HEADER_BACK',
+  'ADMIN_HEADER_ACTIONS',
+  'ADMIN_REFRESH',
+  'ADMIN_TYPE_FILTER',
+  'ADMIN_CURRENCY_FILTER',
+  'ADMIN_INTEGRATION_LINKS',
+  'ADMIN_EXCEPTION_PAGINATION',
+]);
+function safeFailureDetails(annotations, actor) {
+  if (!['admin', 'payer', 'seeker'].includes(actor)) return {};
+  const parsed = (type) => {
+    const raw = annotations
+      .slice(-24)
+      .filter((item) => item?.type === type)
+      .at(-1)?.description;
+    if (typeof raw !== 'string' || raw.length > 16_384) return null;
+    try {
+      const value = JSON.parse(raw);
+      return value?.actor === actor ? value : null;
+    } catch {
+      return null;
+    }
+  };
+  const bounded = (value, min, max) =>
+    typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max;
+  const round = (value) => Math.round(value * 1000) / 1000;
+  const details = {};
+  const axe = parsed('r35-accessibility-rules');
+  if (Array.isArray(axe?.violations) && axe.violations.length <= 70) {
+    const seen = new Set();
+    const rules = [];
+    for (const item of axe.violations) {
+      if (
+        !BROWSER_A11Y_RULES.has(item?.id) ||
+        seen.has(item.id) ||
+        ![null, 'minor', 'moderate', 'serious', 'critical'].includes(item.impact) ||
+        !Number.isSafeInteger(item.nodes) ||
+        !bounded(item.nodes, 1, 100_000)
+      )
+        continue;
+      seen.add(item.id);
+      const colors = [];
+      if (item.id === 'color-contrast' && Array.isArray(item.colors)) {
+        for (const color of item.colors.slice(0, 4)) {
+          if (
+            typeof color?.foreground !== 'string' ||
+            typeof color?.background !== 'string' ||
+            !/^#[a-f0-9]{6}$/iu.test(color?.foreground ?? '') ||
+            !/^#[a-f0-9]{6}$/iu.test(color?.background ?? '') ||
+            !bounded(color?.contrastRatio, 1, 21)
+          )
+            continue;
+          colors.push({
+            foreground: color.foreground.toLowerCase(),
+            background: color.background.toLowerCase(),
+            contrastRatio: round(color.contrastRatio),
+          });
+        }
+      }
+      rules.push({
+        id: item.id,
+        impact: item.impact,
+        nodes: item.nodes,
+        ...(colors.length ? { colors } : {}),
+      });
+    }
+    if (rules.length) details.accessibility = { rules };
+  }
+  const layout = parsed('r35-reflow');
+  if (
+    [100, 200].includes(layout?.scalePercent) &&
+    Number.isSafeInteger(layout.viewportWidth) &&
+    bounded(layout.viewportWidth, 1, 10_000) &&
+    Number.isSafeInteger(layout.scrollWidth) &&
+    bounded(layout.scrollWidth, 1, 100_000) &&
+    bounded(layout.rootFontSize, 1, 1000) &&
+    Array.isArray(layout.elements) &&
+    layout.elements.length <= 8
+  ) {
+    const elements = [];
+    const seen = new Set();
+    for (const item of layout.elements) {
+      if (
+        !BROWSER_LAYOUT_LABELS.has(item?.label) ||
+        seen.has(item.label) ||
+        !Number.isSafeInteger(item.count) ||
+        !bounded(item.count, 0, 1000)
+      )
+        continue;
+      seen.add(item.label);
+      const geometry = {};
+      if (item.count === 1) {
+        for (const key of ['left', 'right', 'width', 'clientWidth', 'scrollWidth']) {
+          if (bounded(item[key], ['left', 'right'].includes(key) ? -100_000 : 0, 100_000))
+            geometry[key] = round(item[key]);
+        }
+      }
+      elements.push({ label: item.label, count: item.count, ...geometry });
+    }
+    details.reflow = {
+      scalePercent: layout.scalePercent,
+      viewportWidth: layout.viewportWidth,
+      scrollWidth: layout.scrollWidth,
+      rootFontSize: round(layout.rootFontSize),
+      elements,
+    };
+  }
+  return details;
+}
 function safeBrowserFailure(result, root = ROOT) {
   const normalize = (value) => value.replaceAll('\\', '/');
   const prefix = normalize(root) + '/apps/web/e2e/';
@@ -103,6 +288,7 @@ function safeBrowserFailure(result, root = ROOT) {
     location,
     assertion,
     ...(['admin', 'payer', 'seeker'].includes(actor) ? { actor } : {}),
+    ...safeFailureDetails(annotations, actor),
   };
 }
 function canonical(value) {
@@ -1040,6 +1226,12 @@ async function main(argv = process.argv.slice(2)) {
                 if (item.status !== 'passed' && API_CASES.includes(item.title))
                   report.failedCases.push({ kind: 'api', title: item.title });
           } else {
+            if (Array.isArray(raw.errors) && raw.errors.length)
+              report.runnerFailures = raw.errors
+                .slice(0, 8)
+                .map((error) =>
+                  safeBrowserFailure({ status: 'failed', errorLocation: error?.location, error }),
+                );
             const visit = (suite) => {
               for (const spec of suite.specs ?? [])
                 for (const item of spec.tests ?? [])

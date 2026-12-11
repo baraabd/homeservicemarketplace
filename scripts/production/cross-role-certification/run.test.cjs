@@ -143,6 +143,202 @@ test('browser failure diagnostics retain only the last finite actor annotation a
   );
   assert.equal(safeBrowserFailure({ annotations: 'private-value' }).actor, undefined);
 });
+test('browser accessibility diagnostics retain fixed rules and color metrics without DOM or private fields', () => {
+  const result = safeBrowserFailure({
+    status: 'failed',
+    annotations: [
+      { type: 'r35-actor', description: 'seeker' },
+      {
+        type: 'r35-accessibility-rules',
+        description: JSON.stringify({
+          actor: 'seeker',
+          private: 'private@example.invalid',
+          violations: [
+            {
+              id: 'color-contrast',
+              impact: 'serious',
+              nodes: 2,
+              html: '<div>private@example.invalid</div>',
+              target: '#private-target',
+              colors: [
+                {
+                  foreground: '#ABCDEF',
+                  background: '#FFFFFF',
+                  contrastRatio: 1.234567,
+                  private: 'private-color',
+                },
+                { foreground: ['#abcdef'], background: '#ffffff', contrastRatio: 2 },
+                { foreground: '#abc', background: '#ffffff', contrastRatio: 2 },
+                { foreground: '#abcdef', background: '#ffffff', contrastRatio: 99 },
+              ],
+            },
+            { id: 'button-name', impact: 'critical', nodes: 1, target: '#private-button' },
+            { id: 'button-name', impact: 'critical', nodes: 7 },
+            { id: 'private-rule', impact: 'serious', nodes: 1 },
+            { id: 'label', impact: 'private-impact', nodes: 1 },
+            { id: 'link-name', impact: 'serious', nodes: '1' },
+          ],
+        }),
+      },
+    ],
+  });
+  assert.deepEqual(result.accessibility, {
+    rules: [
+      {
+        id: 'color-contrast',
+        impact: 'serious',
+        nodes: 2,
+        colors: [{ foreground: '#abcdef', background: '#ffffff', contrastRatio: 1.235 }],
+      },
+      { id: 'button-name', impact: 'critical', nodes: 1 },
+    ],
+  });
+  assert.doesNotMatch(JSON.stringify(result), /private|target|html/iu);
+});
+test('browser reflow diagnostics retain bounded fixed-label geometry and never choose ambiguous elements', () => {
+  const result = safeBrowserFailure({
+    annotations: [
+      { type: 'r35-actor', description: 'admin' },
+      {
+        type: 'r35-reflow',
+        description: JSON.stringify({
+          actor: 'admin',
+          scalePercent: 200,
+          viewportWidth: 320,
+          scrollWidth: 412,
+          rootFontSize: 32,
+          html: 'private-root',
+          elements: [
+            {
+              label: 'ADMIN_HEADER_BACK',
+              count: 1,
+              left: -12.34567,
+              right: 354.12345,
+              width: 366.46912,
+              clientWidth: 366,
+              scrollWidth: 366,
+              text: 'private-name',
+              selector: '#private-selector',
+              href: 'https://private.invalid',
+            },
+            { label: 'ADMIN_REFRESH', count: 2, left: 100, width: 200, text: 'private-match' },
+            { label: 'ADMIN_CURRENCY_FILTER', count: 0, right: 400 },
+            {
+              label: 'ADMIN_TYPE_FILTER',
+              count: 1,
+              left: -100001,
+              right: '400',
+              width: -1,
+              clientWidth: null,
+              scrollWidth: 100001,
+            },
+            { label: 'private-label', count: 1, width: 100 },
+            { label: 'ADMIN_HEADER_BACK', count: 1, width: 999 },
+          ],
+        }),
+      },
+    ],
+  });
+  assert.deepEqual(result.reflow, {
+    scalePercent: 200,
+    viewportWidth: 320,
+    scrollWidth: 412,
+    rootFontSize: 32,
+    elements: [
+      {
+        label: 'ADMIN_HEADER_BACK',
+        count: 1,
+        left: -12.346,
+        right: 354.123,
+        width: 366.469,
+        clientWidth: 366,
+        scrollWidth: 366,
+      },
+      { label: 'ADMIN_REFRESH', count: 2 },
+      { label: 'ADMIN_CURRENCY_FILTER', count: 0 },
+      { label: 'ADMIN_TYPE_FILTER', count: 1 },
+    ],
+  });
+  assert.doesNotMatch(JSON.stringify(result), /private|selector|href|html|text/iu);
+});
+test('browser detail diagnostics reject stale actors, oversized data, malformed JSON and invalid counts', () => {
+  for (const description of [
+    'private-invalid-json',
+    'x'.repeat(16385),
+    'null',
+    '[]',
+    JSON.stringify({ actor: 'payer', violations: [{ id: 'label', impact: 'serious', nodes: 1 }] }),
+    JSON.stringify({
+      actor: 'admin',
+      violations: Array(71).fill({ id: 'label', impact: 'serious', nodes: 1 }),
+    }),
+    ...[0, -1, 100001, 1.5, '2', null].map((nodes) =>
+      JSON.stringify({
+        actor: 'admin',
+        violations: [{ id: 'label', impact: 'serious', nodes }],
+      }),
+    ),
+  ]) {
+    assert.equal(
+      safeBrowserFailure({
+        annotations: [
+          { type: 'r35-actor', description: 'admin' },
+          { type: 'r35-accessibility-rules', description },
+        ],
+      }).accessibility,
+      undefined,
+    );
+  }
+  const valid = {
+    actor: 'admin',
+    scalePercent: 200,
+    viewportWidth: 320,
+    scrollWidth: 400,
+    rootFontSize: 32,
+    elements: [],
+  };
+  for (const invalid of [
+    { actor: 'seeker' },
+    { scalePercent: 201 },
+    { viewportWidth: 0 },
+    { viewportWidth: 320.5 },
+    { scrollWidth: 100001 },
+    { rootFontSize: null },
+    { rootFontSize: '32' },
+    { rootFontSize: 1001 },
+    { elements: Array(9).fill({ label: 'ADMIN_REFRESH', count: 1 }) },
+  ]) {
+    assert.equal(
+      safeBrowserFailure({
+        annotations: [
+          { type: 'r35-actor', description: 'admin' },
+          { type: 'r35-reflow', description: JSON.stringify({ ...valid, ...invalid }) },
+        ],
+      }).reflow,
+      undefined,
+    );
+  }
+});
+test('browser detail diagnostics never fall back to earlier annotations after a malformed final value', () => {
+  const details = { actor: 'admin', violations: [{ id: 'label', impact: null, nodes: 1 }] };
+  const result = safeBrowserFailure({
+    annotations: [
+      { type: 'r35-actor', description: 'admin' },
+      { type: 'r35-accessibility-rules', description: JSON.stringify(details) },
+      { type: 'r35-accessibility-rules', description: 'invalid' },
+    ],
+  });
+  assert.equal(result.accessibility, undefined);
+  assert.equal(
+    safeBrowserFailure({
+      annotations: [
+        { type: 'r35-actor', description: 'private-actor' },
+        { type: 'r35-accessibility-rules', description: JSON.stringify(details) },
+      ],
+    }).accessibility,
+    undefined,
+  );
+});
 const sha = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const source = {
   head: 'a'.repeat(40),

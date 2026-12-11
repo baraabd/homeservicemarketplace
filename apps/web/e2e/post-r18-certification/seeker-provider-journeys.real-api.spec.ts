@@ -1,5 +1,6 @@
 import type {
   AdminProviderReview,
+  BookingDetail,
   ServiceCategoryListResponse,
 } from '@homeservicemarketplace/contracts';
 import { api, completeDraft, acceptTerms } from '../real-api';
@@ -243,12 +244,21 @@ test('R35 marketplace: admin approval joins request bid booking completion and r
   await expect(s.getByTestId('booking-review-saved')).toBeVisible();
   await s.reload();
   await s.getByRole('button', { name: 'Completed Posts', exact: true }).click();
+  const reopenedBooking = s.waitForResponse(isCall('GET', `/v1/me/bookings/${bookingId}`));
   await s.getByTestId('completed-post-' + bookingId).click();
+  const reopenedBookingResponse = await reopenedBooking;
+  expect(reopenedBookingResponse.status()).toBe(200);
+  expect((await reopenedBookingResponse.json()) as BookingDetail).toMatchObject({
+    id: bookingId,
+    requestId,
+    bidId,
+    status: 'COMPLETED',
+    provider: { id: provider.account.profileId, reviewCount: 1 },
+  });
   await expect(s.getByTestId('booking-review-saved-comment')).toHaveText('R35: punctual and tidy');
-  await expect(s.getByTestId('provider-rating-' + provider.account.profileId)).toHaveAttribute(
-    'data-review-count',
-    '1',
-  );
+  const providerRating = s.getByTestId('provider-rating');
+  await expect(providerRating).toHaveCount(1);
+  await expect(providerRating).toHaveAttribute('data-review-count', '1');
   const outsider = await world.session('outsider');
   for (const endpoint of [
     `/v1/me/requests/${requestId}`,

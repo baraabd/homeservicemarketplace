@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { test, expect } from './fixtures';
+import { captureFailureLayout } from './failure-layout';
 
 const WIDTHS = [320, 390, 768, 1440] as const;
 for (const language of ['en', 'ar'] as const)
@@ -40,12 +41,63 @@ for (const language of ['en', 'ar'] as const)
           page.evaluate(
             () => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1,
           );
-        expect(await overflow(), `${actor} ${language} ${width}: horizontal page overflow`).toBe(
-          true,
-        );
+        const recordReflowFailure = async (scalePercent: 100 | 200) => {
+          try {
+            const layout = await captureFailureLayout(page, actor);
+            info.annotations.push({
+              type: 'r35-reflow',
+              description: JSON.stringify({ actor, scalePercent, ...layout }),
+            });
+          } catch {
+            // Diagnostic collection must never replace the original failing assertion.
+          }
+        };
+        const initialReflow = await overflow();
+        if (!initialReflow) await recordReflowFailure(100);
+        expect(initialReflow, `${actor} ${language} ${width}: horizontal page overflow`).toBe(true);
         const accessibility = await new AxeBuilder({ page })
           .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
           .analyze();
+        if (accessibility.violations.length) {
+          info.annotations.push({
+            type: 'r35-accessibility-rules',
+            description: JSON.stringify({
+              actor,
+              violations: accessibility.violations.map((violation) => ({
+                id: violation.id,
+                impact: violation.impact,
+                nodes: violation.nodes.length,
+                ...(violation.id === 'color-contrast'
+                  ? {
+                      colors: violation.nodes
+                        .flatMap((node) => [...node.any, ...node.all, ...node.none])
+                        .flatMap((check) => {
+                          const data = check.data as Record<string, unknown> | null;
+                          if (
+                            !data ||
+                            typeof data.fgColor !== 'string' ||
+                            typeof data.bgColor !== 'string' ||
+                            !/^#[a-f0-9]{6}$/iu.test(data.fgColor) ||
+                            !/^#[a-f0-9]{6}$/iu.test(data.bgColor) ||
+                            typeof data.contrastRatio !== 'number' ||
+                            !Number.isFinite(data.contrastRatio)
+                          )
+                            return [];
+                          return [
+                            {
+                              foreground: data.fgColor,
+                              background: data.bgColor,
+                              contrastRatio: data.contrastRatio,
+                            },
+                          ];
+                        })
+                        .slice(0, 4),
+                    }
+                  : {}),
+              })),
+            }),
+          });
+        }
         expect(
           accessibility.violations.map((violation) => ({
             id: violation.id,
@@ -72,7 +124,9 @@ for (const language of ['en', 'ar'] as const)
         await page.evaluate(() => {
           document.documentElement.style.fontSize = '200%';
         });
-        expect(await overflow(), '200% text resizing must preserve page reflow.').toBe(true);
+        const resizedReflow = await overflow();
+        if (!resizedReflow) await recordReflowFailure(200);
+        expect(resizedReflow, '200% text resizing must preserve page reflow.').toBe(true);
         await expect(page.getByTestId(ready)).toBeVisible();
         await page.evaluate(() => {
           document.documentElement.style.fontSize = '';
