@@ -3,7 +3,7 @@ name: R35 joined lifecycle certification
 on:
   pull_request:
   push:
-    branches: [main, develop, fix/r35-safe-failure-diagnostics-20261211]
+    branches: [main, develop]
   workflow_dispatch:
 
 permissions:
