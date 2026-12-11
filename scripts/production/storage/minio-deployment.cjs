@@ -99,7 +99,11 @@ function validateArtifactPlan(plan) {
     hash(plan.minio.provenanceSha256) && hash(plan.nginx.provenanceSha256),
     'MINIO_PROVENANCE_REQUIRED',
   );
-  const module = /^v0\.0\.0-[0-9]{14}-([a-f0-9]{12})$/u.exec(plan.minio.moduleVersion);
+  // RegExp.exec coerces arrays into strings. The verified build argument must
+  // retain its exact JSON string identity instead of accepting a coerced value.
+  const module =
+    typeof plan.minio.moduleVersion === 'string' &&
+    /^v0\.0\.0-[0-9]{14}-([a-f0-9]{12})$/u.exec(plan.minio.moduleVersion);
   requireCondition(
     module && sha(plan.minio.sourceCommit) && plan.minio.sourceCommit.startsWith(module[1]),
     'MINIO_MODULE_SOURCE_MISMATCH',
