@@ -6,10 +6,11 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const { main } = require('./first-postgres-backup.cjs');
+const { main, runProcess } = require('./first-postgres-backup.cjs');
 
 const FIXTURE_DB = 'hsm_preservation_fixture';
 const LABEL = 'hsm.backup-test';
+let phase = 'fixture-authorization';
 const DATA_SQL = `SELECT json_build_object(
   'rows', (SELECT count(*) FROM backup_fixture),
   'fingerprint', (SELECT md5(string_agg(id::text || ':' || amount::text || ':' || note || ':' || encode(payload, 'hex'), '|' ORDER BY id)) FROM backup_fixture),
@@ -57,6 +58,7 @@ async function run() {
   assert.match(sourceId || '', /^[a-f0-9]{64}$/u);
   assert.match(expectedImage || '', /^postgres:[a-z0-9.-]+@sha256:[a-f0-9]{64}$/u);
   assert.ok(root && path.isAbsolute(root));
+  phase = 'fixture-identity';
   const source = JSON.parse(docker(['inspect', sourceId, '--format', '{{json .}}']));
   assert.equal(source.Config.Labels[LABEL], 'fixture');
   assert.equal(source.Config.Image, expectedImage);
@@ -64,6 +66,7 @@ async function run() {
   assert.equal(source.State.Running, true);
 
   // Avoid accepting the image's temporary initialization server as final readiness.
+  phase = 'fixture-readiness';
   let ready = false;
   for (let attempt = 0; attempt < 60; attempt += 1) {
     try {
@@ -75,6 +78,7 @@ async function run() {
     await new Promise((resolve) => setTimeout(resolve, 500));
   }
   assert.equal(ready, true, 'Fixture final PostgreSQL server did not start');
+  phase = 'fixture-seeding';
   query(
     sourceId,
     FIXTURE_DB,
@@ -91,15 +95,24 @@ async function run() {
   );
   const before = JSON.parse(query(sourceId, FIXTURE_DB, DATA_SQL));
   const sourceVersion = query(sourceId, FIXTURE_DB, 'SHOW server_version;');
-  const result = await main([
-    '--container',
-    sourceId,
-    '--database',
-    FIXTURE_DB,
-    '--out',
-    path.join(root, 'hsm-preservation-fixture'),
-    '--verify-restore',
-  ]);
+  const result = await main(
+    [
+      '--container',
+      sourceId,
+      '--database',
+      FIXTURE_DB,
+      '--out',
+      path.join(root, 'hsm-preservation-fixture'),
+      '--verify-restore',
+    ],
+    {
+      run: async (command, args, options) => {
+        phase = options.label;
+        return runProcess(command, args, options);
+      },
+    },
+  );
+  phase = 'restore-result-verification';
   const manifest = JSON.parse(fs.readFileSync(result.manifest, 'utf8'));
   assert.equal(manifest.status, 'DATABASE_COPY_RESTORE_CHECK_PASSED');
   assert.equal(manifest.restore.status, 'RESTORE_SUCCEEDED_WITHOUT_OWNER_OR_ACL');
@@ -154,6 +167,7 @@ async function run() {
   };
   assert.match(evidence.sourceSha || '', /^[a-f0-9]{40}$/u);
   const evidenceDir = path.join(root, 'hsm-preservation-evidence');
+  phase = 'evidence-publication';
   fs.mkdirSync(evidenceDir, { recursive: false, mode: 0o700 });
   fs.writeFileSync(
     path.join(evidenceDir, 'verification.json'),
@@ -165,7 +179,22 @@ async function run() {
   console.log('PASS synthetic PostgreSQL copy and independent isolated restore');
 }
 
-run().catch(() => {
-  console.error('FAIL synthetic PostgreSQL preservation fixture; no backup acceptance');
+run().catch((error) => {
+  // Phase names are fixed in this source/helper. Never print native stderr,
+  // SQL, assertion actual/expected values, rows or error causes.
+  const diagnostic = {
+    decision: 'FAILED_NO_BACKUP_ACCEPTANCE',
+    phase: /^[A-Za-z0-9 /()-]{1,120}$/u.test(phase || '') ? phase : 'unknown',
+    code: /^[A-Z0-9_]{1,50}$/u.test(error.code || '') ? error.code : 'OPERATION_FAILED',
+  };
+  if (process.env.CI === 'true' && process.env.RUNNER_TEMP) {
+    const dir = path.join(process.env.RUNNER_TEMP, 'hsm-preservation-evidence');
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    fs.writeFileSync(path.join(dir, 'failure.json'), JSON.stringify(diagnostic) + '\n', {
+      flag: 'wx',
+      mode: 0o600,
+    });
+  }
+  console.error(JSON.stringify(diagnostic));
   process.exitCode = 1;
 });

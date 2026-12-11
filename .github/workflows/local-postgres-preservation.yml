@@ -76,9 +76,10 @@ jobs:
           HSM_SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: node scripts/production/recovery/first-postgres-backup.integration.cjs
       - name: Retain sanitized source-bound verification metadata
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: postgres-preservation-${{ matrix.version }}
-          path: ${{ runner.temp }}/hsm-preservation-evidence/verification.json
+          path: ${{ runner.temp }}/hsm-preservation-evidence/*.json
           if-no-files-found: error
           retention-days: 7
