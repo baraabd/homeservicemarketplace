@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
 import {
   REQUIRED_CHECKS,
+  REQUIRED_CHECK_PUBLISHERS,
   PR_FIELDS,
   ownershipProblems,
   protectionProblems,
@@ -13,9 +14,19 @@ import {
 
 function protectedBranch() {
   return {
-    required_status_checks: { strict: true, contexts: [...REQUIRED_CHECKS] },
+    required_status_checks: {
+      strict: true,
+      contexts: [...REQUIRED_CHECKS],
+      checks: REQUIRED_CHECKS.map((context) => ({
+        context,
+        app_id: REQUIRED_CHECK_PUBLISHERS[context],
+      })),
+    },
     enforce_admins: { enabled: true },
-    required_pull_request_reviews: { dismiss_stale_reviews: true },
+    required_pull_request_reviews: {
+      dismiss_stale_reviews: true,
+      required_approving_review_count: 0,
+    },
     required_conversation_resolution: { enabled: true },
     allow_force_pushes: { enabled: false },
     allow_deletions: { enabled: false },
@@ -30,7 +41,10 @@ test('check objects are supported without contexts', () => {
   const evidence = protectedBranch();
   evidence.required_status_checks = {
     strict: true,
-    checks: REQUIRED_CHECKS.map((context) => ({ context, app_id: 15368 })),
+    checks: REQUIRED_CHECKS.map((context) => ({
+      context,
+      app_id: REQUIRED_CHECK_PUBLISHERS[context],
+    })),
   };
   assert.deepEqual(protectionProblems(evidence), []);
 });
@@ -41,12 +55,55 @@ test('an unreadable or absent policy never passes', () => {
   }
 });
 
+test('a policy with only the three historical checks is insufficient', () => {
+  const evidence = protectedBranch();
+  evidence.required_status_checks = {
+    strict: true,
+    contexts: ['CI gate', 'Analyze JavaScript/TypeScript', 'Production governance'],
+    checks: ['CI gate', 'Analyze JavaScript/TypeScript', 'Production governance'].map(
+      (context) => ({ context, app_id: 15368 }),
+    ),
+  };
+  assert.ok(protectionProblems(evidence).length > 0);
+});
+
+test('names alone or unbound publishers cannot prove the required checks', () => {
+  for (const appId of [undefined, null, -1, 12345]) {
+    const evidence = protectedBranch();
+    evidence.required_status_checks.checks = REQUIRED_CHECKS.map((context) => ({
+      context,
+      app_id: appId,
+    }));
+    assert.ok(protectionProblems(evidence).length > 0, `publisher ${appId}`);
+  }
+});
+
 test('each required status check is independently mandatory', () => {
   for (const name of REQUIRED_CHECKS) {
     const evidence = protectedBranch();
     evidence.required_status_checks.contexts = REQUIRED_CHECKS.filter((entry) => entry !== name);
+    evidence.required_status_checks.checks = evidence.required_status_checks.checks.filter(
+      (entry) => entry.context !== name,
+    );
     assert.ok(protectionProblems(evidence).includes(`Required check missing: ${name}`));
   }
+});
+
+test('duplicate bindings and contexts inconsistent with bindings fail closed', () => {
+  const duplicated = protectedBranch();
+  duplicated.required_status_checks.checks.push(duplicated.required_status_checks.checks[0]);
+  assert.ok(protectionProblems(duplicated).length);
+  for (const contexts of [null, {}, ['CI gate'], [...REQUIRED_CHECKS, 'CI gate']]) {
+    const evidence = protectedBranch();
+    evidence.required_status_checks.contexts = contexts;
+    assert.ok(protectionProblems(evidence).length);
+  }
+});
+
+test('official CodeQL publisher cannot be replaced with GitHub Actions', () => {
+  const evidence = protectedBranch();
+  evidence.required_status_checks.checks.find((entry) => entry.context === 'CodeQL').app_id = 15368;
+  assert.ok(protectionProblems(evidence).some((problem) => problem.includes('CodeQL')));
 });
 
 test('unsafe settings and unknown booleans fail closed', () => {
@@ -69,7 +126,9 @@ test('unsafe settings and unknown booleans fail closed', () => {
 
 test('pull requests, stale-review invalidation and no bypass are mandatory', () => {
   for (const reviews of [null, {}, { dismiss_stale_reviews: false }]) {
-    assert.ok(protectionProblems({ ...protectedBranch(), required_pull_request_reviews: reviews }).length);
+    assert.ok(
+      protectionProblems({ ...protectedBranch(), required_pull_request_reviews: reviews }).length,
+    );
   }
   for (const actor of ['users', 'teams', 'apps']) {
     const evidence = protectedBranch();
@@ -91,21 +150,28 @@ test('a global CODEOWNER alone does not document authority-file ownership', () =
   assert.ok(ownershipProblems('# /packages/database/ @baraabd').length > 0);
 });
 
-
 test('CLI resolves repository files independently of the working directory', () => {
-  const result = spawnSync(process.execPath, [fileURLToPath(new URL('./production-governance.mjs', import.meta.url))], {
-    cwd: tmpdir(),
-    encoding: 'utf8',
-  });
+  const result = spawnSync(
+    process.execPath,
+    [fileURLToPath(new URL('./production-governance.mjs', import.meta.url))],
+    {
+      cwd: tmpdir(),
+      encoding: 'utf8',
+    },
+  );
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /PASS repository governance files/u);
   assert.match(result.stdout, /protection is NOT verified/u);
 });
 
 test('CLI rejects a missing protection input without leaking file contents', () => {
-  const result = spawnSync(process.execPath, [fileURLToPath(new URL('./production-governance.mjs', import.meta.url)), 'protection'], {
-    encoding: 'utf8',
-  });
+  const result = spawnSync(
+    process.execPath,
+    [fileURLToPath(new URL('./production-governance.mjs', import.meta.url)), 'protection'],
+    {
+      encoding: 'utf8',
+    },
+  );
   assert.equal(result.status, 1);
   assert.equal(result.stderr.trim(), 'FAIL governance input could not be read or parsed');
 });
