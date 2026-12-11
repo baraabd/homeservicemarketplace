@@ -232,6 +232,50 @@ test('rejects duplicate or non-PostgreSQL provider declarations', (t) => {
   }
 });
 
+test('never follows a file replaced with a symlink between inspection and reading', (t) => {
+  const { root, source } = fixture(t);
+  const sql = path.join(root, source.migrations[0].migrationName, 'migration.sql');
+  const external = fs.mkdtempSync(path.join(os.tmpdir(), 'hsm-lineage-race-'));
+  t.after(() => fs.rmSync(external, { force: true, recursive: true }));
+  const other = path.join(external, 'external.sql');
+  fs.writeFileSync(other, 'SELECT 314159;');
+  const original = fs.lstatSync;
+  let replaced = false;
+  t.mock.method(fs, 'lstatSync', (filename, ...args) => {
+    const result = original(filename, ...args);
+    if (filename === sql && !replaced) {
+      replaced = true;
+      fs.unlinkSync(sql);
+      fs.symlinkSync(other, sql);
+    }
+    return result;
+  });
+  assert.throws(() => readSource(root), /SOURCE_FILE_CHANGED|REGULAR_BOUNDED_FILE_REQUIRED/u);
+});
+
+test('refuses a source file that grows during its bounded descriptor read', (t) => {
+  const { root, source } = fixture(t);
+  const sql = path.join(root, source.migrations[0].migrationName, 'migration.sql');
+  const originalOpen = fs.openSync;
+  const originalRead = fs.readSync;
+  let target;
+  let changed = false;
+  t.mock.method(fs, 'openSync', (filename, ...args) => {
+    const fd = originalOpen(filename, ...args);
+    if (filename === sql) target = fd;
+    return fd;
+  });
+  t.mock.method(fs, 'readSync', (fd, ...args) => {
+    const bytes = originalRead(fd, ...args);
+    if (fd === target && !changed) {
+      changed = true;
+      fs.appendFileSync(sql, '-- concurrently changed\n');
+    }
+    return bytes;
+  });
+  assert.throws(() => readSource(root), /SOURCE_FILE_CHANGED/u);
+});
+
 test('source checksum is exact, including line endings', (t) => {
   const { root, source } = fixture(t);
   const sql = path.join(root, source.migrations[0].migrationName, 'migration.sql');

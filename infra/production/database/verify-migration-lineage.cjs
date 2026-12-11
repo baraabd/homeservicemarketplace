@@ -32,9 +32,56 @@ function exactKeys(value, keys, code) {
 }
 
 function readRegularFile(filename) {
-  const stat = fs.lstatSync(filename);
-  requireCondition(stat.isFile() && stat.size <= MAX_FILE_BYTES, 'REGULAR_BOUNDED_FILE_REQUIRED');
-  return fs.readFileSync(filename);
+  let fd;
+  try {
+    fd = fs.openSync(
+      filename,
+      fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0),
+    );
+  } catch (error) {
+    if (error.code === 'ELOOP')
+      throw new Error('migration-lineage: REGULAR_BOUNDED_FILE_REQUIRED', { cause: error });
+    throw error;
+  }
+  try {
+    // Check and read the same descriptor. A pathname swap cannot redirect the
+    // read, and a bounded loop also rejects growth after the initial fstat.
+    const before = fs.fstatSync(fd, { bigint: true });
+    const named = fs.lstatSync(filename, { bigint: true });
+    requireCondition(
+      before.isFile() &&
+        named.isFile() &&
+        before.size <= BigInt(MAX_FILE_BYTES) &&
+        before.dev === named.dev &&
+        before.ino === named.ino,
+      'REGULAR_BOUNDED_FILE_REQUIRED',
+    );
+    const chunks = [];
+    let length = 0;
+    while (length <= MAX_FILE_BYTES) {
+      const buffer = Buffer.alloc(Math.min(65536, MAX_FILE_BYTES + 1 - length));
+      const count = fs.readSync(fd, buffer, 0, buffer.length, length);
+      if (count === 0) break;
+      chunks.push(buffer.subarray(0, count));
+      length += count;
+    }
+    requireCondition(length <= MAX_FILE_BYTES, 'REGULAR_BOUNDED_FILE_REQUIRED');
+    const after = fs.fstatSync(fd, { bigint: true });
+    const current = fs.lstatSync(filename, { bigint: true });
+    requireCondition(
+      current.isFile() &&
+        current.dev === before.dev &&
+        current.ino === before.ino &&
+        after.size === before.size &&
+        BigInt(length) === before.size &&
+        after.mtimeNs === before.mtimeNs &&
+        after.ctimeNs === before.ctimeNs,
+      'SOURCE_FILE_CHANGED',
+    );
+    return Buffer.concat(chunks, length);
+  } finally {
+    fs.closeSync(fd);
+  }
 }
 
 function readSource(directory = MIGRATIONS) {

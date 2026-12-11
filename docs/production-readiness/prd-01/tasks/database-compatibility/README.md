@@ -19,7 +19,7 @@ commit; neither the count nor this document is the acceptance authority.
 | Proof                                                    | Status at implementation                                                 |
 | -------------------------------------------------------- | ------------------------------------------------------------------------ |
 | Exact source migration inventory and SHA-256 checksums   | Implemented; source manifest generated locally                           |
-| Offline source/history comparison and refusal cases      | 34 focused tests passed on Node 24.21.0                                  |
+| Offline source/history comparison and refusal cases      | 36 focused tests passed on Node 24.21.0                                  |
 | PostgreSQL 16 / Redis 7 baseline compatibility           | Dedicated real CI matrix added; execution pending                        |
 | PostgreSQL 18 / Redis 8.2 hosted-family compatibility    | Dedicated real CI matrix added; execution pending                        |
 | Existing owner's database history and data compatibility | **NOT_RUN** — database is on the owner's inaccessible local machine      |
@@ -163,3 +163,9 @@ safe execution order is preservation and independent restore, compatibility and
 safe storage, aligned isolated deployment, real acceptance, then production
 cutover. The [hosted snapshot](hosted-snapshot.json) records the current metadata
 boundary without exposing secrets or presenting it as runtime proof.
+
+## Review correction and executed synthetic CI
+
+CodeQL #52 identified a pathname check/read race in the offline lineage reader. Files are now opened once with no-follow/nonblocking flags where supported, checked through that descriptor, read under a strict byte limit, and checked again for identity/size/timestamp changes. Path replacement and concurrent growth regressions fail on the old implementation and pass on the corrected code. All 36 database source-control tests pass; no rule or scanner was suppressed.
+
+The previous published candidate ce9fdc500839e97272b6b55c63e4c7a45b677360 passed [the real compatibility matrix](https://github.com/baraabd/homeservicemarketplace/actions/runs/48761697129) on PostgreSQL 16.16/Redis 7.4.12 and PostgreSQL 18.7/Redis 8.2.13. Each combination passed 46 application cases without skips, 89 exact migration identities and 22 migration-rehearsal checkpoints. Both retained archive hashes were checked against GitHub. The descriptor correction requires fresh CI on its final published head; these synthetic results do not establish compatibility or restoration of owner data.
