@@ -597,6 +597,22 @@
           "notes": "Deployment workflow after source verification; not a pull-request test."
         }
       }
+    },
+    "release-certification-controls.yml": {
+      "triggers": ["pull_request", "push", "workflow_dispatch"],
+      "jobs": {
+        "controls": {
+          "owner": "R38 release evidence validation",
+          "location": "ubuntu-latest",
+          "services": [],
+          "containers": [],
+          "composeFiles": [],
+          "gates": [],
+          "executes": "GitHub-hosted: ubuntu-latest",
+          "requiredOnFinalSha": false,
+          "notes": "Signed byte-bundle and publication controls only; no provider, hosted execution or release acceptance."
+        }
+      }
     }
   },
   "gates": {
