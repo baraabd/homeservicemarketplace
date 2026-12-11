@@ -24,7 +24,13 @@ const enabled = process.env.RUN_DB_INTEGRATION === '1';
     validation = new SessionValidationService(repository);
     await db.user.deleteMany({ where: { id: userId } });
     await db.user.create({
-      data: { id: userId, firstName: 'Session', lastName: 'Fixture', status: 'ACTIVE' },
+      data: {
+        id: userId,
+        email: `${prefix}@example.test`,
+        firstName: 'Session',
+        lastName: 'Fixture',
+        status: 'ACTIVE',
+      },
     });
     await db.session.create({
       data: {

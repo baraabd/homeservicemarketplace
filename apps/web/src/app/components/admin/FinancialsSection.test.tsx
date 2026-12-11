@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import MockAdapter from 'axios-mock-adapter';
 
@@ -245,6 +245,59 @@ describe('AdminDashboard — Financials (Sprint 6.4)', () => {
       ).toBeInTheDocument(),
     );
     expect(screen.getByText(/No data yet|لا توجد بيانات بعد/i)).toBeInTheDocument();
+  });
+
+  it('hides retained financials after access is refused and restores them after a successful read', async () => {
+    const summary = {
+      ...SUMMARY,
+      excluded: [
+        { currency: 'USD', reason: 'LEGACY_UNVERIFIED', completedCount: 3, inFlightCount: 0 },
+      ],
+    };
+    mock.onGet('/v1/auth/session').reply(200, ADMIN_ME);
+    mock.onGet('/v1/admin/analytics/overview').reply(500, {});
+    mock.onGet('/v1/admin/analytics/revenue').reply(500, {});
+    mock.onGet('/v1/admin/financials/summary').reply(200, summary);
+    mock.onGet('/v1/admin/financials/bookings').reply(200, BOOKINGS_PAGE);
+    mock.onGet('/v1/admin/financials/provider-earnings').reply(200, PROVIDER_EARNINGS_PAGE);
+    renderAdmin();
+    openFinancialsTab();
+
+    await waitFor(() => expect(screen.getByText(exact('SAR 21,000.00'))).toBeInTheDocument());
+    expect(screen.getByText(/3 booking\(s\) with an unverified legacy amount/)).toBeInTheDocument();
+    expect(screen.getAllByText('Ada Lovelace').length).toBeGreaterThan(0);
+
+    mock.onGet('/v1/admin/financials/summary').reply(403, { code: 'FORBIDDEN' });
+    mock.onGet('/v1/admin/financials/bookings').reply(403, { code: 'FORBIDDEN' });
+    mock.onGet('/v1/admin/financials/provider-earnings').reply(403, { code: 'FORBIDDEN' });
+    await act(async () => {
+      await qc.refetchQueries({ queryKey: ['admin', 'financials'], type: 'active' });
+    });
+    await waitFor(() => expect(screen.getAllByText('Could not load financials.')).toHaveLength(3));
+
+    // QueryClient deliberately retains the last success after a failed read.
+    // It must not stay visible after current admin authority was refused.
+    expect(qc.getQueryData(['admin', 'financials', 'summary'])).toEqual(summary);
+    expect(screen.queryByTestId('admin-financials-currency-SAR')).not.toBeInTheDocument();
+    expect(screen.queryByText(exact('SAR 21,000.00'))).not.toBeInTheDocument();
+    expect(screen.queryByText(exact('SAR 800.00'))).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(/3 booking\(s\) with an unverified legacy amount/),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText('Ada Lovelace')).not.toBeInTheDocument();
+    expect(screen.queryByText('19')).not.toBeInTheDocument();
+    expect(screen.getAllByText('Could not load financials.')).toHaveLength(3);
+    expect(qc.getQueryData(['auth', 'me'])).toEqual(ADMIN_ME);
+
+    mock.onGet('/v1/admin/financials/summary').reply(200, summary);
+    mock.onGet('/v1/admin/financials/bookings').reply(200, BOOKINGS_PAGE);
+    mock.onGet('/v1/admin/financials/provider-earnings').reply(200, PROVIDER_EARNINGS_PAGE);
+    await act(async () => {
+      await qc.refetchQueries({ queryKey: ['admin', 'financials'], type: 'active' });
+    });
+    await waitFor(() => expect(screen.getByText(exact('SAR 21,000.00'))).toBeInTheDocument());
+    expect(screen.getAllByText('Ada Lovelace').length).toBeGreaterThan(0);
+    expect(screen.queryByText('Could not load financials.')).not.toBeInTheDocument();
   });
 
   it('K02: legacy and hourly bookings are counted, never summed; a provider gets one row per currency', async () => {

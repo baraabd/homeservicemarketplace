@@ -78,3 +78,44 @@ The actual installed SDK emits the vulnerable unsigned-trailer marker for stream
 - `docs/production-readiness/prd-01/README.md`, `STATUS.json` and `SUMMARY_AR.md`: link this corrective delivery from the unified register and record the independently accepted #262 merge without changing historical #261 evidence.
 
 Reject missing, empty or corrupt pin inventories by default. This is a bounded supply-chain-input correction for the visual fixture helper, with network-free subprocess tests. Do not refresh vendored files, change existing hashes, dismiss alerts or alter the PR acceptance validator.
+
+## PR #263 failed-check repair, 11 December 2026
+
+The user explicitly requested repair and normal protected integration of the open
+pull requests, followed by cross-role lifecycle verification. The coordinator
+continues from published head `559bb3c6f27cd3fa90c4a1c113339a72e8d3c287` in a clean
+checkout; prior accepted deliveries are preserved.
+
+The coordinator owns the session-standing fixture, `.github/workflows/ci.yml`,
+and the acceptance/register records. The fixture must satisfy the existing user
+contact-identity constraint. The R17-D exact expected count increases from 19 to
+20 to include the new same-session authorization case; zero failures, skipped
+cases and todos remain mandatory.
+
+The delegated CI repair writer has an exclusive lease for:
+
+- `apps/api/src/modules/provider/verification/retention/retention-worker.config.ts`
+- `apps/api/src/modules/provider/verification/retention/retention-worker.config.spec.ts`
+- `apps/api/src/modules/disputes/workspace/workspace-worker.config.ts`
+- `apps/api/src/modules/disputes/workspace/workspace-worker.config.spec.ts`
+
+These independent workers must provide the storage-mode setting now consumed by
+their real S3 adapter. Preserve each worker's strict configuration projection,
+the existing provider enum/default and all unrelated security boundaries. Test
+real adapter construction without sending storage requests. The delegated backend
+lifecycle reviewer remains read-only. Only the coordinator commits and publishes.
+
+The frontend reviewer confirmed that a failed authorization refetch left cached
+administrator KPI and financial-summary values visible. Its exclusive repair
+lease is:
+
+- `apps/web/src/app/components/admin/DashboardOverview.tsx`
+- `apps/web/src/app/components/admin/DashboardOverview.test.tsx`
+- `apps/web/src/app/components/admin/FinancialsSection.tsx`
+- `apps/web/src/app/components/admin/FinancialsSection.test.tsx`
+
+Hide sensitive values when their query fails without changing global
+authentication or the shared query hooks. Regressions must use the real query
+cache and HTTP mock transport to prove successful display, a forbidden refetch
+with cached data retained, redaction, and authorized recovery. No hosted access
+or live session is implied by these frontend component tests.

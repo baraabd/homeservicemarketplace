@@ -8,6 +8,9 @@ const schema = z.object({
   STORAGE_DRIVER: z.enum(['local', 's3']).default('local'),
   RESTRICTED_STORAGE_DIR: z.string().default(''),
   S3_ENDPOINT: z.string().url().optional(),
+  // The restricted adapter also needs the explicit provider selection. Keep
+  // this in the narrow worker schema so its strict getter never drops it.
+  S3_PORTFOLIO_PRIVACY_MODE: z.enum(['aws', 'minio']).default('aws'),
   S3_REGION: z.string().default('us-east-1'),
   S3_RESTRICTED_BUCKET: z.string().default(''),
   S3_ACCESS_KEY_ID: z.string().default(''),
@@ -32,6 +35,18 @@ export function retentionWorkerConfig(env: NodeJS.ProcessEnv) {
   const parsed = schema.safeParse(env);
   if (!parsed.success) throw new Error('retention-worker-invalid-configuration');
   const c = parsed.data;
+  if (c.S3_PORTFOLIO_PRIVACY_MODE === 'minio') {
+    const endpoint = c.S3_ENDPOINT ? new URL(c.S3_ENDPOINT) : null;
+    if (
+      !endpoint ||
+      !['http:', 'https:'].includes(endpoint.protocol) ||
+      endpoint.username ||
+      endpoint.password ||
+      endpoint.search ||
+      endpoint.hash
+    )
+      throw new Error('retention-worker-minio-endpoint-required');
+  }
   const hardened = c.NODE_ENV === 'production' || c.NODE_ENV === 'staging';
   if (c.EVIDENCE_RETENTION_MODE !== 'off') {
     if (hardened && c.METRICS_TOKEN.length < 32)
@@ -66,5 +81,7 @@ export function retentionWorkerConfig(env: NodeJS.ProcessEnv) {
     maxAttempts: c.EVIDENCE_RETENTION_MAX_ATTEMPTS,
     retainChecksum: c.EVIDENCE_RETENTION_KEEP_CHECKSUM === 'true',
   });
-  return { ...c, policy };
+  // Native AWS intentionally has no endpoint override. Preserve the declared
+  // optional key for the bootstrap's strict getter without inventing a URL.
+  return { ...c, S3_ENDPOINT: c.S3_ENDPOINT, policy };
 }

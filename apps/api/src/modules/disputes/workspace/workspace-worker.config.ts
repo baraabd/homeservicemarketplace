@@ -14,6 +14,9 @@ const schema = z.object({
   STORAGE_DRIVER: z.enum(['local', 's3']).default('local'),
   RESTRICTED_STORAGE_DIR: z.string().default(''),
   S3_ENDPOINT: z.string().url().optional(),
+  // Shared restricted storage reads this provider setting at construction.
+  // Preserve it through the independent worker's fail-closed configuration.
+  S3_PORTFOLIO_PRIVACY_MODE: z.enum(['aws', 'minio']).default('aws'),
   S3_REGION: z.string().default('us-east-1'),
   S3_RESTRICTED_BUCKET: z.string().default(''),
   S3_ACCESS_KEY_ID: z.string().default(''),
@@ -29,6 +32,18 @@ export function workspaceWorkerConfig(env: NodeJS.ProcessEnv) {
   const p = schema.safeParse(env);
   if (!p.success) throw new Error('dispute-worker-invalid-configuration');
   const c = p.data;
+  if (c.S3_PORTFOLIO_PRIVACY_MODE === 'minio') {
+    const endpoint = c.S3_ENDPOINT ? new URL(c.S3_ENDPOINT) : null;
+    if (
+      !endpoint ||
+      !['http:', 'https:'].includes(endpoint.protocol) ||
+      endpoint.username ||
+      endpoint.password ||
+      endpoint.search ||
+      endpoint.hash
+    )
+      throw new Error('dispute-worker-minio-endpoint-required');
+  }
   const hardened = ['production', 'staging'].includes(c.NODE_ENV);
   if (
     c.DISPUTE_WORKER_MODE !== 'off' &&
@@ -54,5 +69,7 @@ export function workspaceWorkerConfig(env: NodeJS.ProcessEnv) {
     if (Boolean(c.S3_ACCESS_KEY_ID) !== Boolean(c.S3_SECRET_ACCESS_KEY))
       throw new Error('dispute-worker-storage-credentials-incomplete');
   }
-  return c;
+  // An absent override selects native AWS, but is still a declared config key.
+  // Keep the strict bootstrap getter compatible without a permissive fallback.
+  return { ...c, S3_ENDPOINT: c.S3_ENDPOINT };
 }

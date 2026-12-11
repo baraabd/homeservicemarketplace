@@ -1,0 +1,174 @@
+{
+  "schemaVersion": 1,
+  "repository": "baraabd/homeservicemarketplace",
+  "preparationParent": "559bb3c6f27cd3fa90c4a1c113339a72e8d3c287",
+  "observedAt": "2026-12-11T02:15:17Z",
+  "scope": "LOCAL_PREPARATION_ONLY_FINAL_HEAD_CI_REQUIRED",
+  "toolchain": {
+    "node": "24.21.0",
+    "pnpm": "10.32.1",
+    "frozenInstall": "PASS"
+  },
+  "originalFailedCi": {
+    "runId": 48620210091,
+    "jobs": [149420116761, 149420117430, 149420117461, 149433269211, 149433325612],
+    "rootCauses": [
+      "SESSION_FIXTURE_CONTACT_IDENTITY",
+      "RETENTION_WORKER_MISSING_S3_MODE",
+      "R17D_EXPECTED_COUNT_19_ACTUAL_20"
+    ]
+  },
+  "workerRegressions": {
+    "baseHead": "559bb3c6f27cd3fa90c4a1c113339a72e8d3c287",
+    "modeBefore": {
+      "total": 35,
+      "passed": 17,
+      "failed": 18,
+      "pending": 0
+    },
+    "modeAfter": {
+      "total": 35,
+      "passed": 35,
+      "failed": 0,
+      "pending": 0
+    },
+    "omittedEndpointBefore": {
+      "total": 39,
+      "passed": 0,
+      "failed": 4,
+      "filtered": 35
+    },
+    "final": {
+      "total": 39,
+      "passed": 39,
+      "failed": 0,
+      "pending": 0
+    },
+    "evidence": [
+      {
+        "file": "worker-config-after.json",
+        "bytes": 16746,
+        "sha256": "8c419bc071347e8e1040cff92ba8ea3dd89c6bb06a9ec7f6027ec66acf3888e2"
+      },
+      {
+        "file": "worker-config-after.log",
+        "bytes": 697,
+        "sha256": "75f36f865ca1e08ae447ea6a4da205254463558b75c8eb0f2c49829ac862acc1"
+      },
+      {
+        "file": "worker-config-before.json",
+        "bytes": 97835,
+        "sha256": "aa91aa40c917c492d06a74ae09c4738477bf0185d84589c6a6fb37ee3aea5740"
+      },
+      {
+        "file": "worker-config-before.log",
+        "bytes": 15245,
+        "sha256": "85056baae5d7de53335a30c0da1d2f542b3b0ea2734569d47258991786b090a5"
+      },
+      {
+        "file": "worker-config-final.json",
+        "bytes": 18630,
+        "sha256": "a5ead43abe236f1df5dcf01c0041cfb139e5847ccc44d834dc2346edc7691519"
+      },
+      {
+        "file": "worker-config-final.log",
+        "bytes": 696,
+        "sha256": "079e10225f33edaa19d40ac4abc14d3add4c23386a70bd5ae005eb11ff62b0c5"
+      },
+      {
+        "file": "worker-native-aws-before.json",
+        "bytes": 38072,
+        "sha256": "21c0a37fa3013e600a7c01687bb94f94100ca535609ccb31c83194ad0ab00f99"
+      },
+      {
+        "file": "worker-native-aws-before.log",
+        "bytes": 4940,
+        "sha256": "ea50984dc9ae61b5a94f8737949c3c5d75699da1f32c4b9d1c50383206683638"
+      }
+    ]
+  },
+  "frontendRegressions": {
+    "sourceReviewed": "559bb3c6f27cd3fa90c4a1c113339a72e8d3c287",
+    "node": "24.21.0",
+    "pnpm": "10.32.1",
+    "finding": "P2 cached administrator summaries remained visible after failed current-authority reads",
+    "redConfirmed": {
+      "failed": 2,
+      "filteredOut": 12,
+      "exitCode": 1
+    },
+    "greenFinal": {
+      "passed": 14,
+      "failed": 0,
+      "skipped": 0,
+      "suites": 2,
+      "exitCode": 0
+    },
+    "eslintExitCode": 0,
+    "webTypecheckExitCode": 0
+  },
+  "verification": {
+    "apiTypecheck": "PASS",
+    "apiBuild": "PASS",
+    "webTypecheck": "PASS",
+    "ownedEslint": "PASS",
+    "environmentInventory": "PASS",
+    "productionGovernanceFiles": "PASS",
+    "liveDatabaseOrStorageTests": "REMOTE_CI_REQUIRED"
+  },
+  "r17dExactCount": {
+    "adminService": 17,
+    "restorationVariants": 2,
+    "browser": 1,
+    "expected": 20,
+    "zeroFailuresSkipsTodosRequired": true
+  },
+  "evidence": [
+    {
+      "file": "api-typecheck-final.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "file": "api-build-final.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "file": "environment-inventory.tap",
+      "bytes": 697,
+      "sha256": "0fc23819c137c7906f94da4310f4c444ff8dd128b25b67d88063997ed5263ff3"
+    },
+    {
+      "file": "admin-retained-data-red-confirmed.log",
+      "bytes": 4803,
+      "sha256": "041037b24485c99a2ea2951feae3adda24948926d63b831c8149567e0ed0d387"
+    },
+    {
+      "file": "admin-retained-data-green-final.log",
+      "bytes": 264,
+      "sha256": "ecd19a8146e7514c720c4263ece8feb9c9688f4e106f2a56b25248136a0cd98c"
+    },
+    {
+      "file": "admin-retained-data-green.log",
+      "bytes": 2757,
+      "sha256": "871a81799718e459791fa9750b7895b0ea757b1bfa547acdb4cca073d2fa20be"
+    },
+    {
+      "file": "failed-jobs-manifest.json",
+      "bytes": 942,
+      "sha256": "29ccc84a4423354c3a30e49718722ad6cef30f701151aebe1ce821cbaaa57a76"
+    },
+    {
+      "file": "backend-lifecycle-evidence.json",
+      "bytes": 13297,
+      "sha256": "a312f7da1489225f1cd40d3d6d8d42686ac7e2146518c7b4a9420a9f7d73c448"
+    },
+    {
+      "file": "hosted-refresh/hosted-refresh-2026-12-11-021250z.json",
+      "bytes": 20441,
+      "sha256": "cbcb4c8eef11ab25606cf769de9d5898dd17a99431214c81d0051103c62177c9"
+    }
+  ],
+  "productionAcceptance": "NO_GO"
+}

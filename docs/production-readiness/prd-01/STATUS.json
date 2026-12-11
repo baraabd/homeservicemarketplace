@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
   "program": "PRD-01",
-  "observedOn": "2026-12-10",
+  "observedOn": "2026-12-11",
   "timezone": "Europe/Stockholm",
-  "updatedAt": "2026-12-10T18:31:06Z",
+  "updatedAt": "2026-12-11T02:15:17Z",
   "repository": "baraabd/homeservicemarketplace",
   "releaseDecision": "NO_GO",
   "source": {
@@ -27,7 +27,8 @@
     "productionAcceptance": "NO_GO",
     "extendedWorkflowAcceptance": "PASS",
     "integration": "MERGED",
-    "stagingRecovery": "ALL_OFFLINE_STORAGE_RECOVERY_BLOCKED"
+    "stagingRecovery": "ALL_OFFLINE_STORAGE_RECOVERY_BLOCKED",
+    "scope": "Accepted PR261 source and PR262 audit integration; later corrective delivery is tracked separately below"
   },
   "localVerification": {
     "node": "24.21.0",
@@ -347,10 +348,41 @@
   "correctiveSecurityDelivery": {
     "branch": "fix/prd-01-production-hardening-20261210",
     "integrationBase": "84ee6861df8fa75a3cf05da1ed300e4e6635f65c",
-    "status": "PREPARED_LOCAL_FINAL_CI_REQUIRED",
+    "status": "REPAIRED_LOCAL_FINAL_CI_REQUIRED",
     "evidence": "security/README.md",
     "acceptance": "security/ACCEPTANCE.md",
-    "hostedAcceptance": "NOT_EVALUATED",
-    "productionAcceptance": "NO_GO"
+    "hostedAcceptance": "BLOCKED_OFFLINE_NO_NATIVE_BACKUP_OR_RESTORE_EVIDENCE",
+    "productionAcceptance": "NO_GO",
+    "pr": 263,
+    "reviewedHead": "559bb3c6f27cd3fa90c4a1c113339a72e8d3c287",
+    "continuation": "security/PR263_REPAIR_AND_LIFECYCLES.md",
+    "verification": "security/pr263-repair-verification.json"
+  },
+  "hostedRefresh20261211": {
+    "observedAt": "2026-12-11T02:12:50Z",
+    "staging": {
+      "offlineServices": 10,
+      "totalServices": 10,
+      "activeDeployments": 0,
+      "postgresNativeBackups": 0,
+      "postgresSchedules": 0,
+      "minioNativeBackups": 0,
+      "minioSchedules": 0
+    },
+    "production": {
+      "offlineServices": 10,
+      "totalServices": 10,
+      "activeDeployments": 0,
+      "postgresNativeBackups": 0,
+      "postgresSchedules": 0,
+      "minioNativeBackups": 0,
+      "minioSchedules": 0,
+      "existingStagedChanges": 3
+    },
+    "matchingVolumeMetadataRecords": 8,
+    "externalBackups": "UNKNOWN",
+    "restore": "NOT_VERIFIED",
+    "mutationsPerformed": false,
+    "evidence": "security/PR263_REPAIR_AND_LIFECYCLES.md"
   }
 }

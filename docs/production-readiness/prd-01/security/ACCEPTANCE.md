@@ -47,6 +47,14 @@ not substitute for final-head acceptance.
 
 ## Required final-source evidence
 
+The 11 December continuation diagnoses the three primary CI failures on
+`559bb3c6f27cd3fa90c4a1c113339a72e8d3c287`, repairs both independent S3 workers,
+and removes retained administrator figures after failed reads. Its exact-count
+correction increases R17-D to twenty without relaxing failure/skip conditions.
+See [PR #263 repair and lifecycle review](PR263_REPAIR_AND_LIFECYCLES.md) for the
+original job links, red/green regressions and coverage boundaries. These repairs
+must be executed together on the next actual published head before integration.
+
 - All latest applicable workflows/jobs, every required check and the official CodeQL app result must pass against the actual candidate, with a fresh stable snapshot and unchanged acceptance validator.
 - The real database job must execute the new session-join, current-admin revocation and preference HTTP regressions. A gated skip does not accept them.
 - R27 must retain the existing budgets and dependency controls. No limit is increased to make the new guard pass.

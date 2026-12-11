@@ -23,6 +23,7 @@ CodeQL #16 concerns the acceptance collector writing a GitHub JSON evidence repo
 
 ## Verification records
 
+- [PR #263 failed-check repairs and cross-role lifecycle review, 11 December](PR263_REPAIR_AND_LIFECYCLES.md)
 - [Acceptance and remaining gates](ACCEPTANCE.md)
 - [Security inventory observed before this change](github-alert-inventory.json)
 - [Local execution counts and original evidence hashes](local-verification.json)

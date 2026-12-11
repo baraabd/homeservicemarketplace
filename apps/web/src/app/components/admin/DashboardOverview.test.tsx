@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import MockAdapter from 'axios-mock-adapter';
 
@@ -187,6 +187,65 @@ describe('AdminDashboard — DashboardOverview (Sprint 6.4)', () => {
 
     await waitFor(() => expect(kpi('Users').getByText('—')).toBeInTheDocument());
     expect(kpi('Completed booking value (in range)').getByText('—')).toBeInTheDocument();
+  });
+
+  it('hides retained analytics after access is refused and restores them after a successful read', async () => {
+    const overview = {
+      ...OVERVIEW,
+      excludedAmounts: [
+        { currency: 'USD', reason: 'LEGACY_UNVERIFIED', completedCount: 6, inFlightCount: 0 },
+      ],
+    };
+    const revenue = {
+      ...REVENUE,
+      series: [...REVENUE.series, { ...REVENUE.series[0], currency: 'AED' }],
+    };
+    mock.onGet('/v1/auth/session').reply(200, ADMIN_ME);
+    mock.onGet('/v1/admin/analytics/overview').reply(200, overview);
+    mock.onGet('/v1/admin/analytics/revenue').reply(200, revenue);
+    renderAdmin();
+
+    await waitFor(() => expect(kpi('Users').getByText('142')).toBeInTheDocument());
+    expect(screen.getByTestId('analytics-excluded-note')).toHaveTextContent('6 booking(s)');
+    const currency = await screen.findByRole('combobox', { name: 'Currency' });
+    expect(currency).toHaveValue('SAR');
+    expect(screen.getByText('Daily completed booking value (SAR)')).toBeInTheDocument();
+
+    mock.onGet('/v1/admin/analytics/overview').reply(403, { code: 'FORBIDDEN' });
+    mock.onGet('/v1/admin/analytics/revenue').reply(403, { code: 'FORBIDDEN' });
+    await act(async () => {
+      await qc.refetchQueries({ queryKey: ['admin', 'analytics'], type: 'active' });
+    });
+    await waitFor(() => expect(screen.getAllByText('Could not load analytics.')).toHaveLength(2));
+
+    // A real failed QueryClient refetch retains the earlier data. The view
+    // must not treat that cache as continuing permission to show the figures.
+    expect(qc.getQueriesData({ queryKey: ['admin', 'analytics', 'overview'] })[0]?.[1]).toEqual(
+      overview,
+    );
+    expect(qc.getQueriesData({ queryKey: ['admin', 'analytics', 'revenue'] })[0]?.[1]).toEqual(
+      revenue,
+    );
+    expect(kpi('Users').getByText('—')).toBeInTheDocument();
+    expect(kpi('Providers').getByText('—')).toBeInTheDocument();
+    expect(kpi('Bookings completed').getByText('—')).toBeInTheDocument();
+    expect(kpi('Open disputes').getByText('—')).toBeInTheDocument();
+    expect(kpi('Completed booking value (in range)').getByText('—')).toBeInTheDocument();
+    expect(kpi('Completed booking value (lifetime)').getByText('—')).toBeInTheDocument();
+    expect(screen.queryByTestId('analytics-excluded-note')).not.toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: 'Currency' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Daily completed booking value (SAR)')).not.toBeInTheDocument();
+    expect(screen.getAllByText('Could not load analytics.')).toHaveLength(2);
+    expect(qc.getQueryData(['auth', 'me'])).toEqual(ADMIN_ME);
+
+    mock.onGet('/v1/admin/analytics/overview').reply(200, overview);
+    mock.onGet('/v1/admin/analytics/revenue').reply(200, revenue);
+    await act(async () => {
+      await qc.refetchQueries({ queryKey: ['admin', 'analytics'], type: 'active' });
+    });
+    await waitFor(() => expect(kpi('Users').getByText('142')).toBeInTheDocument());
+    expect(screen.getByRole('combobox', { name: 'Currency' })).toHaveValue('SAR');
+    expect(screen.queryByText('Could not load analytics.')).not.toBeInTheDocument();
   });
 
   it('renders KPI values from /v1/admin/analytics/overview', async () => {

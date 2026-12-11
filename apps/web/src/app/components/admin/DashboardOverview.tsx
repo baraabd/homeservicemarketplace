@@ -56,8 +56,13 @@ export function DashboardOverview({ lang }: { lang: string }) {
   const overviewQuery = useAdminAnalyticsOverview(range);
   const revenueQuery = useAdminAnalyticsRevenue(range);
 
-  const overview = overviewQuery.data;
-  const series = useMemo(() => revenueQuery.data?.series ?? [], [revenueQuery.data]);
+  // Failed background reads retain their last success in QueryClient. An
+  // earlier response must not keep sensitive figures visible after a refusal.
+  const overview = overviewQuery.isError ? undefined : overviewQuery.data;
+  const series = useMemo(
+    () => (revenueQuery.isError ? [] : (revenueQuery.data?.series ?? [])),
+    [revenueQuery.data, revenueQuery.isError],
+  );
   const [chartCurrency, setChartCurrency] = useState<string | null>(null);
 
   const L = {
