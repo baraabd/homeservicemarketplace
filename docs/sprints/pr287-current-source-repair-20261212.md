@@ -40,6 +40,20 @@ this document does not treat an older successful run as acceptance of a new tree
    `Browser evidence` and `Known limitations` fields and used decorated hashes
    where exact full hashes are required. The body is rebound to the actual
    published head with all fourteen required fields.
+6. **Session recovery:** the previous hook-level test did not exercise the real
+   authentication expiry, which unmounts the wizard and clears its identity state.
+   A dispatched PATCH was also absent from the pending buffer when expiry fired.
+   The correction preserves one owner-bound in-memory snapshot, restores it only
+   after verified same-owner sign-in and explicit resume, and checks server
+   ownership, category, status and revision before explicit retry. Nine real
+   AuthProvider/Root lifecycle cases cover the boundaries in StrictMode. The
+   principal case fails on the exact pre-correction integration source.
+7. **Upload feedback:** a global error toast survived a successful retry, and a
+   late upload response could show it after the wizard had been removed. Feedback
+   now belongs to the active wizard attempt. Only its own toast is dismissed on
+   retry, successful publication or departure. Repeated failures create a fresh
+   message without touching unrelated notifications. The regressions reproduce
+   on the previous source and pass with this correction.
 
 ## Integration invariants
 
@@ -60,18 +74,25 @@ this document does not treat an older successful run as acceptance of a new tree
 - The existing additive migration
   `20261212090000_technical_incident_application` remains unchanged. This repair
   introduces no further schema migration or feature-flag activation.
+- Authentication expiry still removes all private form rendering and cached
+  server data. Recovery does not persist to storage or diagnostics, survive a
+  reload, or cross accounts. Logout, credential reset and cross-tab boundaries
+  clear it. No pending mutation is replayed automatically. The bilingual notice
+  explicitly requests reselecting photos, location and scheduling fields, and
+  its loading/error fallback still permits a same-owner resume without reloading.
 
 ## Local verification before publication
 
 | Check                                            | Result                                                                                                           |
 | ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------- |
-| Complete web unit/component suite                | 4,091 passed across 308 files; no failures or skipped cases                                                      |
+| Complete web unit/component suite                | 4,103 passed across 309 files; no failures or skipped cases                                                      |
 | Document/read/reporter regressions               | Included in the complete web suite; all original lifecycle assertions retained                                   |
 | Actual Chromium startup suite                    | 7/7 passed, including legacy-config control, all-app policy recovery, unavailable API and occupied port behavior |
 | Real JWT/session fixture and related role guards | 25/25 passed across three suites; the session fixture itself passed 12/12                                        |
+| Real PostgreSQL, Redis and HTTP acceptance       | 53/53 passed across six suites on disposable PostgreSQL 16.16 and Redis 7.4.2 with all 92 migrations applied     |
 | Web and browser-harness TypeScript               | Passed                                                                                                           |
 | API production build and Prisma generation       | Passed                                                                                                           |
-| Existing R27 bundle limits                       | 10/10 passed: shell 184.7/185 KiB, auth 19.9/20 KiB, onboarding 69.3/75 KiB                                      |
+| Existing R27 bundle limits                       | 10/10 passed: shell 184.9/185 KiB, auth 19.9/20 KiB, onboarding 69.4/75 KiB                                      |
 | Changed-source lint and whitespace checks        | Passed                                                                                                           |
 
 The local startup run uses the installed Chromium executable through a scratch
@@ -87,6 +108,16 @@ Browser feature fixtures establish UI behavior and transport intent; they do not
 establish live AI, GPS-provider or owner-machine storage acceptance. Service tests
 must use disposable databases and never the owner's local data. No Vercel or
 Railway deployment is requested or performed by this repair.
+
+The database acceptance exercised intake publication, media storage failure
+capture, current-role and revoked-role access, incident origins/deduplication,
+concurrent incident updates and actual AppModule shutdown. Its 1,460 tracked
+API/contracts/schema/test files retain SHA-256
+`1c06c57136aaae3423dcf59508d03ccdd227f93e4c54312279abdfde8d30475d`
+after both browser corrections. An initial intake setup run lacked the reference
+service catalog in its fresh database; the repository catalog initializer fixed
+that prerequisite, and the affected 19 cases passed on a new disposable database.
+No assertion or application code was changed to obtain that result.
 
 ## Historical PR278
 

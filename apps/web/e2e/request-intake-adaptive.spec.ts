@@ -405,6 +405,9 @@ test('Arabic mobile: automatic questions, unknown, reviewed scope and retained u
   await expect(page.getByTestId('intake-review')).toContainText(copy.intakeUnknowns);
   await page.getByRole('button', { name: copy.intakeReviewConfirm, exact: true }).click();
   const publish = page.getByRole('button', { name: 'تأكيد الطلب · نشر الآن', exact: true });
+  const uploadFailureToast = page
+    .locator('[data-sonner-toast][data-type="error"]:not([data-removed="true"])')
+    .filter({ hasText: 'فشل رفع الصور' });
   await expect(publish).toBeVisible();
   await publish.click();
   await expect(
@@ -413,11 +416,15 @@ test('Arabic mobile: automatic questions, unknown, reviewed scope and retained u
       { exact: true },
     ),
   ).toBeVisible();
+  await expect(uploadFailureToast).toBeVisible();
   expect(record.publications).toHaveLength(0);
   expect(record.uploaded).toHaveLength(0);
   await expect(publish).toBeEnabled();
   await publish.click();
   await expect(page.getByRole('heading', { name: 'تم نشر الطلب! 🎉', exact: true })).toBeVisible();
+  // Inspect current feedback immediately; waiting for the old toast's ordinary
+  // expiry would hide the regression on an otherwise successful retry.
+  expect(await uploadFailureToast.count()).toBe(0);
   expect(record.reservations).toHaveLength(2);
   expect(record.reservations[1]).toEqual(record.reservations[0]);
   expect(record.uploaded).toEqual([PNG]);

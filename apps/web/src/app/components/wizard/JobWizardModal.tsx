@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   X,
   ChevronLeft,
@@ -39,7 +39,10 @@ import { MediaUploadError, mediaUploadErrorMessage } from '../../../lib/request-
 import { formatServiceAddressForDisplay } from '../../../lib/address-display';
 import { useServiceCategories } from '../../../lib/use-service-categories';
 import { JobServicePicker } from './JobServicePicker';
-import { useRequestIntake } from '../../features/request-intake/useRequestIntake';
+import {
+  useRequestIntake,
+  type RequestIntakeRecovery,
+} from '../../features/request-intake/useRequestIntake';
 import { RequestIntakePanel } from '../../features/request-intake/RequestIntakePanel';
 import { IntakeReviewCard } from '../../features/request-intake/IntakeReviewCard';
 import { useRequestDialogFocus } from '../../features/request-intake/useRequestDialogFocus';
@@ -226,6 +229,10 @@ interface JobWizardModalProps {
   // Backend ServiceCategory.id for a category-prefilled entry. Generic and
   // search entries require the user to select an active listed service.
   categoryId?: string | null;
+  ownerId?: string;
+  recovery?: RequestIntakeRecovery | null;
+  onSessionExpired?: (recovery: RequestIntakeRecovery) => void;
+  onRecoveryConsumed?: () => void;
   // Display context only. The API derives ownership from the authenticated
   // session; this identity is never included in the publication payload.
   requester: { displayName: string; isProvider: boolean };
@@ -237,6 +244,10 @@ interface JobWizardModalProps {
 export function JobWizardModal({
   service,
   categoryId,
+  ownerId,
+  recovery,
+  onSessionExpired,
+  onRecoveryConsumed,
   requester,
   isOpen,
   onClose,
@@ -258,6 +269,10 @@ export function JobWizardModal({
     categorySlug: activeCategory?.slug,
     initialDescription: notes,
     enabled: isOpen,
+    ownerId,
+    recovery,
+    onSessionExpired,
+    onRecoveryConsumed,
   });
   const [intakeReviewMode, setIntakeReviewMode] = useState(false);
   const intakeCanAdvance = intake.resolved && (!intake.supported || intake.canReview);
@@ -326,6 +341,28 @@ export function JobWizardModal({
   const createIdempotencyKeyRef = useRef<string | null>(null);
   const publicationInFlightRef = useRef(false);
   const locationGenerationRef = useRef(0);
+  const uploadErrorToastRef = useRef<string | number | null>(null);
+  const uploadFeedbackActiveRef = useRef(isOpen);
+  const dismissUploadErrorToast = useCallback(() => {
+    if (uploadErrorToastRef.current === null) return;
+    toast.dismiss(uploadErrorToastRef.current);
+    uploadErrorToastRef.current = null;
+  }, []);
+  useEffect(() => {
+    uploadFeedbackActiveRef.current = isOpen;
+    return () => {
+      uploadFeedbackActiveRef.current = false;
+      dismissUploadErrorToast();
+    };
+  }, [isOpen, dismissUploadErrorToast]);
+  const showUploadErrorToast = () => {
+    if (!uploadFeedbackActiveRef.current) return;
+    // Each attempt owns its returned ID, so a queued dismissal of the old
+    // failure cannot remove a new failure or an unrelated notification.
+    uploadErrorToastRef.current = toast.error(
+      lang === 'ar' ? 'فشل رفع الصور' : 'Photo upload failed',
+    );
+  };
   const [isPublishing, setIsPublishing] = useState(false);
   const [postError, setPostError] = useState<string | null>(null);
   // Phase 7 — covers the entire two-stage upload flow (presign +
@@ -608,6 +645,7 @@ export function JobWizardModal({
     // loading state, but a tap during the brief presign→PUT gap
     // could still fire twice without this check.
     if (publicationInFlightRef.current || isUploading || createMut.isPending) return;
+    dismissUploadErrorToast();
 
     // A generic/search entry must resolve to an explicitly selected active
     // leaf. Uncategorized requests never enter a provider's matching feed.
@@ -685,12 +723,12 @@ export function JobWizardModal({
         const status = (err as { response?: { status?: number } } | undefined)?.response?.status;
         if (err instanceof MediaUploadError) {
           setPostError(mediaUploadErrorMessage(err, langKey));
-          toast.error(lang === 'ar' ? 'فشل رفع الصور' : 'Photo upload failed');
+          showUploadErrorToast();
         } else if (status === 400) setPostError(t('requestPostFailedValidation'));
         else if (status === 401) setPostError(t('requestPostFailedAuth'));
         else {
           setPostError(mediaUploadErrorMessage(err, langKey));
-          toast.error(lang === 'ar' ? 'فشل رفع الصور' : 'Photo upload failed');
+          showUploadErrorToast();
         }
         return;
       } finally {
@@ -766,6 +804,7 @@ export function JobWizardModal({
         onSuccess: () => {
           publicationInFlightRef.current = false;
           setIsPublishing(false);
+          dismissUploadErrorToast();
           setStep(3);
         },
         onError: (err) => {
@@ -782,6 +821,8 @@ export function JobWizardModal({
   };
 
   const closeAndReset = () => {
+    uploadFeedbackActiveRef.current = false;
+    dismissUploadErrorToast();
     locationGenerationRef.current += 1;
     setStep(1);
     setNotes('');

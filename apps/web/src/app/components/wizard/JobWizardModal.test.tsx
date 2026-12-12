@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react';
 import MockAdapter from 'axios-mock-adapter';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { toast } from 'sonner';
 
 // Sprint 7.x — the JobWizardModal location step now mounts a Leaflet
 // MapContainer unconditionally (with an Aleppo fallback when no coords
@@ -1452,8 +1453,10 @@ describe('JobWizardModal — Phase 7 media upload', () => {
   const origCreateObjectURL = URL.createObjectURL;
   const origRevokeObjectURL = URL.revokeObjectURL;
   const origFetch = globalThis.fetch;
+  let existingToastIds: Set<string | number>;
 
   beforeEach(() => {
+    existingToastIds = new Set(toast.getToasts().map((entry) => entry.id));
     let n = 0;
     URL.createObjectURL = (() => {
       n += 1;
@@ -1462,6 +1465,9 @@ describe('JobWizardModal — Phase 7 media upload', () => {
     URL.revokeObjectURL = (() => {}) as typeof URL.revokeObjectURL;
   });
   afterEach(() => {
+    for (const entry of toast.getToasts()) {
+      if (!existingToastIds.has(entry.id)) toast.dismiss(entry.id);
+    }
     URL.createObjectURL = origCreateObjectURL;
     URL.revokeObjectURL = origRevokeObjectURL;
     globalThis.fetch = origFetch;
@@ -1470,6 +1476,17 @@ describe('JobWizardModal — Phase 7 media upload', () => {
   function makeImageFile(name: string, bytes = 4): File {
     const blob = new Blob(['x'.repeat(bytes)], { type: 'image/png' });
     return new File([blob], name, { type: 'image/png' });
+  }
+
+  function activeUploadToasts() {
+    return toast
+      .getToasts()
+      .filter(
+        (entry) =>
+          !existingToastIds.has(entry.id) &&
+          'title' in entry &&
+          entry.title === 'Photo upload failed',
+      );
   }
 
   it('pre-uploads, finalizes, and forwards confirmed asset ids into the request', async () => {
@@ -1649,8 +1666,11 @@ describe('JobWizardModal — Phase 7 media upload', () => {
     },
   );
 
-  it('retains the selected photo after a 503 reservation failure and publishes it only after a successful retry', async () => {
+  it('retains the photo and current failure feedback through failed retries, then clears only its upload toast on successful publication', async () => {
     mock.onGet('/v1/me/addresses').reply(200, { items: [DEFAULT_ADDRESS] });
+    mock.onPost('/v1/media/presigned-url').replyOnce(503, {
+      error: { code: 'DEPENDENCY_UNAVAILABLE', details: { reason: 'MEDIA_STORAGE_UNAVAILABLE' } },
+    });
     mock.onPost('/v1/media/presigned-url').replyOnce(503, {
       error: { code: 'DEPENDENCY_UNAVAILABLE', details: { reason: 'MEDIA_STORAGE_UNAVAILABLE' } },
     });
@@ -1679,18 +1699,106 @@ describe('JobWizardModal — Phase 7 media upload', () => {
     await screen.findByText(/Photo storage is temporarily unavailable/);
     expect(mock.history.post.filter((call) => call.url === '/v1/me/requests')).toHaveLength(0);
     expect(globalThis.fetch).not.toHaveBeenCalled();
+    expect(activeUploadToasts()).toHaveLength(1);
+    const uploadToastId = activeUploadToasts()[0].id;
+    const unrelatedToastId = toast.info('An independent account reminder');
+
+    fireEvent.click(screen.getByRole('button', { name: /confirm job/i }));
+    await waitFor(() =>
+      expect(
+        mock.history.post.filter((call) => call.url === '/v1/media/presigned-url'),
+      ).toHaveLength(2),
+    );
+    await screen.findByText(/Photo storage is temporarily unavailable/);
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: /confirm job/i })).not.toBeDisabled(),
+    );
+    expect(activeUploadToasts()).toHaveLength(1);
+    expect(activeUploadToasts()[0].id).not.toBe(uploadToastId);
+    expect(toast.getToasts().some((entry) => entry.id === unrelatedToastId)).toBe(true);
+    expect(mock.history.post.filter((call) => call.url === '/v1/me/requests')).toHaveLength(0);
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+
     fireEvent.click(screen.getByRole('button', { name: /confirm job/i }));
     await waitFor(() =>
       expect(mock.history.post.filter((call) => call.url === '/v1/me/requests')).toHaveLength(1),
     );
+    await screen.findByRole('heading', { name: 'Job Posted! 🎉', exact: true });
+    expect(activeUploadToasts()).toEqual([]);
+    expect(toast.getToasts().some((entry) => entry.id === unrelatedToastId)).toBe(true);
     const reservations = mock.history.post.filter((call) => call.url === '/v1/media/presigned-url');
-    expect(reservations).toHaveLength(2);
+    expect(reservations).toHaveLength(3);
     expect(JSON.parse(reservations[1].data as string)).toMatchObject({
       items: [{ filename: 'retained.png' }],
     });
     expect(
       JSON.parse(mock.history.post.find((call) => call.url === '/v1/me/requests')!.data as string),
     ).toMatchObject({ mediaAssetIds: ['asset00000000000000000000'] });
+  });
+
+  it.each(['close', 'unmount'] as const)(
+    'dismisses only the wizard upload failure on %s',
+    async (action) => {
+      mock.onGet('/v1/me/addresses').reply(200, { items: [DEFAULT_ADDRESS] });
+      mock.onPost('/v1/media/presigned-url').reply(503, {
+        error: { code: 'DEPENDENCY_UNAVAILABLE', details: { reason: 'MEDIA_STORAGE_UNAVAILABLE' } },
+      });
+      const onClose = vi.fn();
+      const wizard = renderWizard({ onClose });
+      fireEvent.change(await screen.findByTestId('job-wizard-media-input'), {
+        target: { files: [makeImageFile('retained.png')] },
+      });
+      await advanceToStep2();
+      await awaitDefaultAddressFilled();
+      fireEvent.click(screen.getByRole('button', { name: /confirm job/i }));
+      await screen.findByText(/Photo storage is temporarily unavailable/);
+      expect(activeUploadToasts()).toHaveLength(1);
+      const unrelatedToastId = toast.info('An independent account reminder');
+
+      if (action === 'close') {
+        fireEvent.click(screen.getByRole('button', { name: 'Cancel', exact: true }));
+        await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+      } else wizard.unmount();
+
+      expect(activeUploadToasts()).toEqual([]);
+      expect(toast.getToasts().some((entry) => entry.id === unrelatedToastId)).toBe(true);
+      expect(mock.history.post.filter((call) => call.url === '/v1/me/requests')).toHaveLength(0);
+    },
+  );
+
+  it('does not publish an upload-error toast after the owning wizard unmounts', async () => {
+    mock.onGet('/v1/me/addresses').reply(200, { items: [DEFAULT_ADDRESS] });
+    let finishReservation: (() => void) | undefined;
+    mock.onPost('/v1/media/presigned-url').reply(
+      () =>
+        new Promise<[number, object]>((resolve) => {
+          finishReservation = () =>
+            resolve([
+              503,
+              {
+                error: {
+                  code: 'DEPENDENCY_UNAVAILABLE',
+                  details: { reason: 'MEDIA_STORAGE_UNAVAILABLE' },
+                },
+              },
+            ]);
+        }),
+    );
+    const wizard = renderWizard();
+    fireEvent.change(await screen.findByTestId('job-wizard-media-input'), {
+      target: { files: [makeImageFile('retained.png')] },
+    });
+    await advanceToStep2();
+    await awaitDefaultAddressFilled();
+    fireEvent.click(screen.getByRole('button', { name: /confirm job/i }));
+    await waitFor(() => expect(finishReservation).toBeTypeOf('function'));
+    const unrelatedToastId = toast.info('An independent account reminder');
+    wizard.unmount();
+    await act(async () => finishReservation!());
+
+    expect(activeUploadToasts()).toEqual([]);
+    expect(toast.getToasts().some((entry) => entry.id === unrelatedToastId)).toBe(true);
+    expect(mock.history.post.filter((call) => call.url === '/v1/me/requests')).toHaveLength(0);
   });
 
   it('skips the upload pipeline when no files were attached', async () => {

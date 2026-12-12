@@ -343,6 +343,9 @@ test('Arabic mobile: request faults report safe application diagnostics once and
   await page.getByRole('button', { name: copy.intakeReview, exact: true }).click();
   await page.getByRole('button', { name: copy.intakeReviewConfirm, exact: true }).click();
   const publish = page.getByRole('button', { name: 'تأكيد الطلب · نشر الآن', exact: true });
+  const uploadFailureToast = page
+    .locator('[data-sonner-toast][data-type="error"]:not([data-removed="true"])')
+    .filter({ hasText: 'فشل رفع الصور' });
   await publish.click();
   await expect(
     page.getByText(
@@ -350,6 +353,7 @@ test('Arabic mobile: request faults report safe application diagnostics once and
       { exact: true },
     ),
   ).toBeVisible();
+  await expect(uploadFailureToast).toBeVisible();
   expect(state.publications).toHaveLength(0);
   expect(state.reports).toHaveLength(1);
   await publish.click();
@@ -357,10 +361,12 @@ test('Arabic mobile: request faults report safe application diagnostics once and
     page.getByText('تعذّر الاتصال بخدمة الصور. تحقق من اتصالك ثم أعد المحاولة.', { exact: true }),
   ).toBeVisible();
   await expect.poll(() => state.reports.length).toBe(2);
+  await expect(uploadFailureToast).toHaveCount(1);
   expect(state.publications).toHaveLength(0);
   await publish.click();
   await expect.poll(() => state.uploads.length).toBe(2);
   await expect(publish).toBeEnabled();
+  await expect(uploadFailureToast).toHaveCount(1);
   expect(state.reports).toHaveLength(2);
   expect(state.publications).toHaveLength(0);
   expect(state.reports[1]).toMatchObject({
@@ -372,6 +378,7 @@ test('Arabic mobile: request faults report safe application diagnostics once and
   });
   await publish.click();
   await expect(page.getByRole('heading', { name: 'تم نشر الطلب! 🎉', exact: true })).toBeVisible();
+  expect(await uploadFailureToast.count()).toBe(0);
   expect(state.reservations).toHaveLength(4);
   expect(
     state.reservations.every(

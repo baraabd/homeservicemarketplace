@@ -11,6 +11,8 @@ import { EcosystemProvider } from './context/EcosystemContext';
 import { useAuth } from '../lib/auth-provider';
 import { deriveDisplayName } from '../lib/use-auth-identity';
 import { useIdentityState } from '../lib/use-identity-state';
+import { AUTH_BOUNDARY_KEY } from '../lib/auth-session-boundary';
+import type { RequestIntakeRecovery } from './features/request-intake/useRequestIntake';
 import { AuthSessionNotice } from './components/auth/AuthSessionNotice';
 import { setRealtimeLang } from '../lib/realtime/realtime-i18n';
 import { setRealtimeNavigator } from '../lib/realtime/realtime-navigator';
@@ -22,6 +24,7 @@ const JobWizardModal = lazy(() =>
     default: module.JobWizardModal,
   })),
 );
+const RequestRecoveryNotice = lazy(() => import('./features/request-intake/RequestRecoveryNotice'));
 
 // A nonmodal notice keeps the page usable while the requested form loads.
 // Dismissal clears only the open intent; it does not claim to cancel import().
@@ -80,12 +83,18 @@ function RootInner() {
 
   const [isOffline, setIsOffline] = useState(false);
   const [offlineSnack, setOfflineSnack] = useState(false);
-  const { user } = useAuth();
+  const { user, logoutState } = useAuth();
+  // Survives expiry's anonymous interval, but never a different account or
+  // deliberate sign-out. The payload exists only in this mounted tab.
+  const [recovery, setRecovery] = useState<(RequestIntakeRecovery & { service: string }) | null>(
+    null,
+  );
   const [wizard, setWizard] = useIdentityState<{
     open: boolean;
     loaded: boolean;
     service: string;
     categoryId: string | null;
+    recovery?: RequestIntakeRecovery | null;
   }>(user?.id ?? 'signed-out', {
     open: false,
     loaded: false,
@@ -101,6 +110,24 @@ function RootInner() {
   const isLegal = location.pathname.startsWith('/legal/');
   const isProvider = location.pathname.startsWith('/provider');
   const isLoading = navigation.state === 'loading';
+
+  if (
+    recovery &&
+    ((logoutState && logoutState !== 'idle') || (user && recovery.ownerId !== user.id))
+  )
+    setRecovery(null);
+  useEffect(() => {
+    const clear = () => setRecovery(null);
+    const changed = (event: StorageEvent) => {
+      if (event.key === AUTH_BOUNDARY_KEY) clear();
+    };
+    window.addEventListener('auth:credentials-reset', clear);
+    window.addEventListener('storage', changed);
+    return () => {
+      window.removeEventListener('auth:credentials-reset', clear);
+      window.removeEventListener('storage', changed);
+    };
+  }, []);
 
   // Sprint 7.12 — bridge the active experience to realtime-experience
   // so the side-effects dispatcher (mounted above Router by
@@ -155,6 +182,22 @@ function RootInner() {
     setWizard({ service, categoryId, open: true, loaded: true });
   };
   const closeWizard = () => setWizard((value) => ({ ...value, open: false }));
+  const resumeRecovery = () => {
+    if (!user || recovery?.ownerId !== user.id) return;
+    setWizard({
+      service: recovery.service,
+      categoryId: recovery.categoryId,
+      open: true,
+      loaded: true,
+      recovery,
+    });
+    setRecovery(null);
+  };
+  const recoveryFallback = (
+    <Button type="button" className="m-4 min-h-11" onClick={resumeRecovery}>
+      {lang === 'ar' ? 'استئناف الطلب غير المكتمل' : 'Resume unfinished request'}
+    </Button>
+  );
   const ctx: RootContext = { isOffline, openWizard };
 
   const fontFamily =
@@ -263,6 +306,14 @@ function RootInner() {
             style={{ opacity: isLoading ? 0.5 : 1 }}
           >
             <AuthSessionNotice />
+            {isHome && user && recovery?.ownerId === user.id && (
+              <AsyncBoundary loading={recoveryFallback} error={recoveryFallback}>
+                <RequestRecoveryNotice
+                  onDiscard={() => setRecovery(null)}
+                  onResume={resumeRecovery}
+                />
+              </AsyncBoundary>
+            )}
             <Outlet context={ctx} />
           </div>
 
@@ -275,6 +326,12 @@ function RootInner() {
               <JobWizardModal
                 service={wizard.service}
                 categoryId={wizard.categoryId}
+                ownerId={user.id}
+                recovery={wizard.recovery}
+                onRecoveryConsumed={() => setWizard((value) => ({ ...value, recovery: null }))}
+                onSessionExpired={(value) => {
+                  if (value.ownerId === user.id) setRecovery({ ...value, service: wizard.service });
+                }}
                 requester={{
                   displayName: deriveDisplayName(user),
                   isProvider: user.roles?.includes('provider') ?? false,

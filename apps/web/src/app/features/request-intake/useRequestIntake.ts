@@ -25,6 +25,14 @@ import {
 import { seekerQueryKeys } from '../../../lib/seeker/query-keys';
 
 type PendingPatch = Omit<IntakeDraftUpdate, 'expectedRevision' | 'categoryId'>;
+/** A single tab's unsaved edits; never serialize this into storage or diagnostics. */
+export interface RequestIntakeRecovery {
+  ownerId: string;
+  categoryId: string;
+  session: IntakeSessionView;
+  pending: PendingPatch;
+  activeWorkItemId: string | null;
+}
 export type IntakeSaveState = 'idle' | 'dirty' | 'saving' | 'saved' | 'error' | 'conflict';
 export type IntakeError = 'save' | 'conflict' | 'auth' | 'missing' | null;
 
@@ -104,11 +112,19 @@ export function useRequestIntake({
   categorySlug,
   initialDescription,
   enabled,
+  ownerId,
+  recovery,
+  onSessionExpired,
+  onRecoveryConsumed,
 }: {
   categoryId: string | null;
   categorySlug?: string;
   initialDescription: string;
   enabled: boolean;
+  ownerId?: string;
+  recovery?: RequestIntakeRecovery | null;
+  onSessionExpired?: (recovery: RequestIntakeRecovery) => void;
+  onRecoveryConsumed?: () => void;
 }) {
   const queryClient = useQueryClient();
   const catalog = useQuery({
@@ -141,6 +157,7 @@ export function useRequestIntake({
   const [changeNumber, setChangeNumber] = useState(0);
   const sessionRef = useRef<IntakeSessionView | null>(null);
   const pendingRef = useRef<PendingPatch>({});
+  const dispatchedRef = useRef<PendingPatch>({});
   const flightRef = useRef<Promise<boolean> | null>(null);
   const busyRef = useRef(false);
   const assistanceFlightRef = useRef<{
@@ -189,6 +206,7 @@ export function useRequestIntake({
     generationRef.current += 1;
     sessionRef.current = null;
     pendingRef.current = {};
+    dispatchedRef.current = {};
     flightRef.current = null;
     busyRef.current = false;
     assistanceFlightRef.current = null;
@@ -213,7 +231,45 @@ export function useRequestIntake({
       activeRef.current = false;
       generationRef.current += 1;
     };
-  }, [categoryId, enabled, reset]);
+  }, [categoryId, enabled, ownerId, reset]);
+  useEffect(() => {
+    if (
+      !enabled ||
+      !ownerId ||
+      !recovery ||
+      sessionRef.current === recovery.session ||
+      recovery.ownerId !== ownerId ||
+      recovery.categoryId !== categoryId
+    )
+      return;
+    pendingRef.current = recovery.pending;
+    activeWorkItemIdRef.current = recovery.activeWorkItemId;
+    install(recovery.session);
+    // Reopening never replays a mutation. The explicit recovery action must
+    // first recheck ownership and the acknowledged revision on the server.
+    setFailure('auth');
+    onRecoveryConsumed?.();
+  }, [categoryId, enabled, install, onRecoveryConsumed, ownerId, recovery, setFailure]);
+  useEffect(() => {
+    const preserveExpiredDraft = () => {
+      const current = sessionRef.current;
+      if (!activeRef.current || !ownerId || !categoryId || !current || !onSessionExpired) return;
+      onSessionExpired({
+        ownerId,
+        categoryId,
+        session: current,
+        // The interceptor emits expiry before the PATCH catch runs. Its
+        // dispatched edits are no longer in pendingRef at that point.
+        pending: mergePatches(dispatchedRef.current, pendingRef.current),
+        activeWorkItemId: activeWorkItemIdRef.current,
+      });
+      activeRef.current = false;
+      generationRef.current += 1;
+      setFailure('auth');
+    };
+    window.addEventListener('auth:session-expired', preserveExpiredDraft);
+    return () => window.removeEventListener('auth:session-expired', preserveExpiredDraft);
+  }, [categoryId, onSessionExpired, ownerId, setFailure]);
   useEffect(() => {
     if (!sessionRef.current && initialDescription)
       setDescription((current) => current || initialDescription);
@@ -242,6 +298,7 @@ export function useRequestIntake({
         const current = sessionRef.current;
         const patch = pendingRef.current;
         pendingRef.current = {};
+        dispatchedRef.current = patch;
         setSaveState('saving');
         try {
           const next = await updateIntakeDraft(current.id, {
@@ -262,6 +319,8 @@ export function useRequestIntake({
           pendingRef.current = mergePatches(patch, pendingRef.current);
           setFailure(errorKind(failure));
           return false;
+        } finally {
+          if (generation === generationRef.current) dispatchedRef.current = {};
         }
       }
       if (generation === generationRef.current) setSaveState('saved');
@@ -503,7 +562,7 @@ export function useRequestIntake({
       // A new account never receives or writes the previous account's draft.
       const latest = await getIntakeDraft(current.id);
       if (generation !== generationRef.current) return null;
-      if (!['DRAFT', 'REVIEWED'].includes(latest.status)) {
+      if (latest.categoryId !== categoryId || !['DRAFT', 'REVIEWED'].includes(latest.status)) {
         setFailure('missing');
         return null;
       }
