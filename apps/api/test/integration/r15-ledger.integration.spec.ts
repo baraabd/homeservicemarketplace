@@ -39,6 +39,94 @@ function prng(seed: number): () => number {
   };
 }
 
+/** The complete audit projection for this system posting, never its money payload. */
+function expectedPostingAudit(ledgerTransactionId: string, bookingId: string) {
+  return {
+    id: expect.stringMatching(/^c[a-z0-9]{24}$/),
+    type: 'MONEY_LEDGER_POSTED',
+    userId: null,
+    ipAddress: null,
+    userAgent: null,
+    requestId: null,
+    createdAt: expect.any(Date),
+    metadata: {
+      ledgerTransactionId,
+      reversesTransactionId: null,
+      bookingId,
+      actorSystem: 'r15.acceptance',
+    },
+  };
+}
+
+describe('R15 posting audit privacy assertion controls', () => {
+  // The hosted PG18 failure contained this legitimate generated identifier.
+  // Amount digit sequences can also occur in another identifier or timestamp.
+  const ledgerTransactionId = 'cmxk97015002z0j52ebzpacxi';
+  const bookingId = 'it-r15ledger-5d22c04ac0-booking';
+  const safeAudit = () => ({
+    id: 'cmxk97010002z0j52ebzpacxi',
+    type: 'MONEY_LEDGER_POSTED',
+    userId: null,
+    ipAddress: null,
+    userAgent: null,
+    requestId: null,
+    createdAt: new Date('2026-12-12T10:00:00.000Z'),
+    metadata: {
+      ledgerTransactionId,
+      reversesTransactionId: null,
+      bookingId,
+      actorSystem: 'r15.acceptance',
+    },
+  });
+
+  it('accepts known identifiers containing amount digit sequences', () => {
+    const row = safeAudit();
+    expect(row.metadata.ledgerTransactionId).toContain('1500');
+    expect(row.id).toContain('1000');
+    expect(row).toStrictEqual(expectedPostingAudit(ledgerTransactionId, bookingId));
+  });
+
+  it.each([
+    ['numeric amount', { amountMinor: 1500 }],
+    ['string amount', { amountMinor: '1000' }],
+    ['external reference', { externalReference: 'ext-ref-placeholder-001' }],
+    ['reference without the old sentinel', { externalReference: 'provider-private-reference' }],
+    ['unknown metadata', { internalPayload: 'must remain private' }],
+    ['undefined unknown metadata', { internalPayload: undefined }],
+  ])('rejects %s in metadata', (_label, leaked) => {
+    const row = safeAudit();
+    expect(() =>
+      expect({ ...row, metadata: { ...row.metadata, ...leaked } }).toStrictEqual(
+        expectedPostingAudit(ledgerTransactionId, bookingId),
+      ),
+    ).toThrow();
+  });
+
+  it.each(['ledgerTransactionId', 'reversesTransactionId', 'bookingId', 'actorSystem'])(
+    'rejects payload text substituted for the expected %s',
+    (field) => {
+      const row = safeAudit();
+      expect(() =>
+        expect({
+          ...row,
+          metadata: { ...row.metadata, [field]: '1500 ext-ref-placeholder-001' },
+        }).toStrictEqual(expectedPostingAudit(ledgerTransactionId, bookingId)),
+      ).toThrow();
+    },
+  );
+
+  it.each(['id', 'userId', 'ipAddress', 'userAgent', 'requestId', 'unexpectedPayload'])(
+    'rejects payload text in the row field %s',
+    (field) => {
+      expect(() =>
+        expect({ ...safeAudit(), [field]: '1500 ext-ref-placeholder-001' }).toStrictEqual(
+          expectedPostingAudit(ledgerTransactionId, bookingId),
+        ),
+      ).toThrow();
+    },
+  );
+});
+
 d('R15 - authoritative double-entry ledger (real Postgres)', () => {
   let prisma: any;
   let ledger: any;
@@ -356,13 +444,7 @@ d('R15 - authoritative double-entry ledger (real Postgres)', () => {
         metadata: { path: ['ledgerTransactionId'], equals: row.id },
       },
     });
-    expect(auditRow.metadata).toEqual({
-      ledgerTransactionId: row.id,
-      reversesTransactionId: null,
-      bookingId,
-      actorSystem: 'r15.acceptance',
-    });
-    expect(JSON.stringify(auditRow)).not.toMatch(/1500|1000|ext-ref/);
+    expect(auditRow).toStrictEqual(expectedPostingAudit(row.id, bookingId));
 
     const balance = await ledger.balance(SYSTEM, usd1);
     expect(balance.currency).toBe('USD');

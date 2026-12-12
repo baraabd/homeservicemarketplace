@@ -1,4 +1,11 @@
-import { INestApplication, UnauthorizedException, VersioningType } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  INestApplication,
+  UnauthorizedException,
+  UseGuards,
+  VersioningType,
+} from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { JwtService } from '@nestjs/jwt';
 import { PassportModule } from '@nestjs/passport';
@@ -9,6 +16,7 @@ import { AppConfigService } from '../../src/config/app-config.service';
 import { AllExceptionsFilter } from '../../src/infrastructure/http/all-exceptions.filter';
 import { privateApiCacheControl } from '../../src/infrastructure/http/cache-control';
 import { UserRepository } from '../../src/infrastructure/persistence/iam/user.repository';
+import { PrismaService } from '../../src/infrastructure/prisma/prisma.service';
 import { RegistrationThrottleService } from '../../src/infrastructure/throttle/registration-throttle.service';
 import { AuthenticationController } from '../../src/modules/iam/authentication/controllers/authentication.controller';
 import { JwtAuthGuard } from '../../src/modules/iam/authentication/guards/jwt-auth.guard';
@@ -16,6 +24,15 @@ import { OptionalSessionAuthGuard } from '../../src/modules/iam/authentication/g
 import { AuthenticationService } from '../../src/modules/iam/authentication/services/authentication.service';
 import { SessionValidationService } from '../../src/modules/iam/authentication/services/session-validation.service';
 import { JwtStrategy } from '../../src/modules/iam/authentication/strategies/jwt.strategy';
+
+@Controller({ path: 'session-boundary-test', version: '1' })
+@UseGuards(JwtAuthGuard)
+class ProtectedSessionProbe {
+  @Get()
+  read() {
+    return { ok: true };
+  }
+}
 
 describe('optional session discovery with the real JWT boundary', () => {
   let app: INestApplication;
@@ -37,6 +54,7 @@ describe('optional session discovery with the real JWT boundary', () => {
     mfaEnabled: false,
   };
   const users = { findById: jest.fn(), listRoles: jest.fn() };
+  const memberships = { findFirst: jest.fn() };
 
   beforeAll(async () => {
     const settings: Record<string, unknown> = {
@@ -53,13 +71,14 @@ describe('optional session discovery with the real JWT boundary', () => {
     } as unknown as AppConfigService;
     const moduleRef = await Test.createTestingModule({
       imports: [PassportModule.register({ defaultStrategy: 'jwt', session: false })],
-      controllers: [AuthenticationController],
+      controllers: [AuthenticationController, ProtectedSessionProbe],
       providers: [
         { provide: AppConfigService, useValue: config },
         { provide: UserRepository, useValue: users },
         { provide: AuthenticationService, useValue: {} },
         { provide: RegistrationThrottleService, useValue: {} },
         { provide: SessionValidationService, useValue: sessionValidation },
+        { provide: PrismaService, useValue: { client: { userRole: memberships } } },
         JwtStrategy,
         JwtAuthGuard,
         OptionalSessionAuthGuard,
@@ -76,13 +95,14 @@ describe('optional session discovery with the real JWT boundary', () => {
     sessionValidation.assertSessionActive.mockReset().mockResolvedValue(undefined);
     users.findById.mockReset().mockResolvedValue(row);
     users.listRoles.mockReset().mockResolvedValue([{ role: { name: 'customer' } }]);
+    memberships.findFirst.mockReset().mockResolvedValue(null);
   });
   afterAll(async () => {
     await app?.close();
   });
 
-  const token = (expiresIn = 60) =>
-    jwt.sign({ sub: row.id, sid: 'session-1', jti: 'jwt-1', roles: ['customer'] }, { expiresIn });
+  const token = (expiresIn = 60, roles = ['customer']) =>
+    jwt.sign({ sub: row.id, sid: 'session-1', jti: 'jwt-1', roles }, { expiresIn });
 
   it('returns explicit JSON null with private no-store for a visitor without credentials', async () => {
     const response = await request(app.getHttpServer()).get('/v1/auth/session');
@@ -152,5 +172,55 @@ describe('optional session discovery with the real JWT boundary', () => {
     const response = await request(app.getHttpServer()).get('/v1/auth/me');
     expect(response.status).toBe(401);
     expect(users.findById).not.toHaveBeenCalled();
+  });
+
+  it('confines a valid technical-only session to explicitly scoped resources', async () => {
+    const response = await request(app.getHttpServer())
+      .get('/v1/session-boundary-test')
+      .set('Authorization', `Bearer ${token(60, ['technical'])}`);
+    expect(response.status).toBe(403);
+    expect(response.body.error.code).toBe('FORBIDDEN');
+    expect(sessionValidation.assertSessionActive).toHaveBeenCalledTimes(1);
+    expect(memberships.findFirst).not.toHaveBeenCalled();
+  });
+
+  it('rechecks current admin membership for each ordinary request using the same dual-role JWT', async () => {
+    const credential = token(60, ['admin', 'technical']);
+    memberships.findFirst.mockResolvedValueOnce({ roleId: 'current-admin-role' });
+    const allowed = await request(app.getHttpServer())
+      .get('/v1/session-boundary-test')
+      .set('Authorization', `Bearer ${credential}`);
+    expect(allowed.status).toBe(200);
+    expect(allowed.body).toEqual({ ok: true });
+
+    const revoked = await request(app.getHttpServer())
+      .get('/v1/session-boundary-test')
+      .set('Authorization', `Bearer ${credential}`);
+    expect(revoked.status).toBe(403);
+    expect(revoked.body.error.code).toBe('FORBIDDEN');
+    expect(sessionValidation.assertSessionActive).toHaveBeenCalledTimes(2);
+    expect(memberships.findFirst).toHaveBeenCalledTimes(2);
+    expect(memberships.findFirst).toHaveBeenNthCalledWith(2, {
+      where: {
+        userId: row.id,
+        user: { deletedAt: null, status: 'ACTIVE', isActive: true },
+        role: { name: 'admin', deletedAt: null },
+      },
+      select: { roleId: true },
+    });
+  });
+
+  it('still returns fresh session identity after a dual-role token loses its admin membership', async () => {
+    const credential = token(60, ['admin', 'technical']);
+    users.listRoles.mockResolvedValue([{ role: { name: 'technical' } }]);
+    for (const path of ['/v1/auth/session', '/v1/auth/me']) {
+      const response = await request(app.getHttpServer())
+        .get(path)
+        .set('Cookie', `hsm_at=${credential}`);
+      expect(response.status).toBe(200);
+      expect(response.body).toEqual({ ...row, roles: ['technical'] });
+    }
+    expect(sessionValidation.assertSessionActive).toHaveBeenCalledTimes(2);
+    expect(memberships.findFirst).not.toHaveBeenCalled();
   });
 });

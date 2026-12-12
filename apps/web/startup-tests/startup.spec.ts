@@ -326,6 +326,7 @@ test('isolates the selector and recovers the affected admin route when an old co
   });
   const errors: string[] = [];
   const contractRequests: string[] = [];
+  const diagnosticReports: unknown[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   // Both bootstrap and route boundaries handle module failures. Inspect the
   // handled console error as well as unexpected unhandled exceptions.
@@ -340,10 +341,38 @@ test('isolates the selector and recovers the affected admin route when an old co
   try {
     await seedLanguage(page, 'en');
     await stubApi(page, { me: signedInAdmin() });
+    await page.route('**/v1/technical/incidents/report', async (route) => {
+      diagnosticReports.push(route.request().postDataJSON());
+      await route.fulfill({ status: 202, json: { incidentId: 'startup-diagnostic' } });
+    });
     await page.goto(server.baseURL);
     // ReviewDossier and AdminDisputeInbox import runtime values from this CJS
     // barrel. Either can fail linking first; public entry must remain isolated.
     await expect(page.getByTestId('app-card-seeker')).toBeVisible();
+    expect(contractRequests).toEqual([]);
+    // Session restoration starts diagnostics independently of the visible
+    // selector. Prove that observer is ready before asserting isolation again;
+    // otherwise a fast render can hide a later CommonJS barrel request.
+    await expect
+      .poll(
+        async () => {
+          await page.evaluate(() => {
+            window.dispatchEvent(
+              new CustomEvent('hsm:technical-failure', {
+                detail: {
+                  source: 'FRONTEND',
+                  code: 'NETWORK_ERROR',
+                  route: '/v1/me/provider/portfolio',
+                  operation: 'portfolio_save',
+                },
+              }),
+            );
+          });
+          return diagnosticReports.length;
+        },
+        { message: 'Authenticated diagnostics must start without server-only contracts' },
+      )
+      .toBe(1);
     expect(contractRequests).toEqual([]);
     await page.getByTestId('app-card-admin').click();
     await expect.poll(() => errors.some(isLegacyContractModuleError)).toBe(true);
@@ -538,7 +567,9 @@ test('real pnpm dev derives the API origin and recovers fresh sign-in policy for
     response.setHeader('Access-Control-Allow-Origin', webOrigin);
     response.setHeader('Access-Control-Allow-Credentials', 'true');
     response.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
-    response.setHeader('Access-Control-Allow-Headers', 'X-Client-Kind');
+    // Match the explicit browser diagnostic header while retaining an exact
+    // allowlist; the real API reflects requested headers for approved origins.
+    response.setHeader('Access-Control-Allow-Headers', 'X-Client-Kind, X-HSM-Application');
     response.setHeader('Cache-Control', 'no-store');
     if (method === 'OPTIONS') {
       response.writeHead(204).end();

@@ -7,7 +7,9 @@ import { PHASE5_STATES } from './phase5-visual-states';
 // Sprint 09B.29 Phase 5A — the REFERENCE half of the visual gate.
 //
 // Writes `expected.png` for all eighteen approved states in both languages,
-// taken from the frozen prototype and from nowhere else.
+// taken only from independent design sources: the historical prototype and
+// the owner's requested state-3 phone and state-4 service-toggle references
+// from 2026-12-12.
 //
 // WHY IT IS ITS OWN SPEC
 //

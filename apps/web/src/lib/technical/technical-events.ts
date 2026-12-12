@@ -1,9 +1,27 @@
-import {
-  TECHNICAL_APPLICATIONS,
-  type TechnicalApplication,
-  type TechnicalIncidentReportRequest,
-  type TechnicalOnboardingStep,
+import type {
+  TECHNICAL_APPLICATION_HEADER as SHARED_APPLICATION_HEADER,
+  TechnicalApplication,
+  TechnicalIncidentReportRequest,
+  TechnicalOnboardingStep,
 } from '@homeservicemarketplace/contracts';
+
+// This metadata boundary is loaded before sign-in. Keep runtime constants local
+// and bind their shape to shared types without importing the CommonJS barrel.
+export const TECHNICAL_APPLICATION_HEADER =
+  'X-HSM-Application' satisfies typeof SHARED_APPLICATION_HEADER;
+const APPLICATIONS = {
+  SEEKER: true,
+  PROVIDER: true,
+  ADMIN: true,
+  TECHNICAL: true,
+  UNKNOWN: true,
+} as const satisfies Record<TechnicalApplication, true>;
+
+export function technicalApplication(value: unknown): TechnicalApplication | undefined {
+  return typeof value === 'string' && Object.prototype.hasOwnProperty.call(APPLICATIONS, value)
+    ? (value as TechnicalApplication)
+    : undefined;
+}
 
 export const TECHNICAL_FAILURE_EVENT = 'hsm:technical-failure';
 const SEGMENTS = new Set([
@@ -175,9 +193,7 @@ export function captureTechnicalTransportFailure(input: {
   if (!route) return;
   emitTechnicalFailure({
     source: 'FRONTEND',
-    application: TECHNICAL_APPLICATIONS.includes(input.application as TechnicalApplication)
-      ? (input.application as TechnicalApplication)
-      : currentTechnicalApplication(),
+    application: technicalApplication(input.application) ?? currentTechnicalApplication(),
     code:
       input.code === 'ECONNABORTED' || input.code === 'ETIMEDOUT'
         ? 'REQUEST_TIMEOUT'

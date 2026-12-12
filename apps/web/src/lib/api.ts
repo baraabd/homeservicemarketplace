@@ -1,5 +1,4 @@
 import axios from 'axios';
-import { TECHNICAL_APPLICATION_HEADER } from '@homeservicemarketplace/contracts';
 import { AUTH_CONFIG_PATH } from './auth-policy-query';
 import type { AxiosError, InternalAxiosRequestConfig } from 'axios';
 import { authRequestScope, isLocallySignedOut } from './auth-session-boundary';
@@ -8,7 +7,9 @@ import { csrfCookieName, readCsrfCookie } from './auth-cookie-names';
 import {
   captureTechnicalTransportFailure,
   currentTechnicalApplication,
+  TECHNICAL_APPLICATION_HEADER,
 } from './technical/technical-events';
+import { createDocumentReadGate } from './document-read-gate';
 
 const CSRF_COOKIE_NAME = csrfCookieName(import.meta.env.VITE_AUTH_COOKIE_PREFIX);
 
@@ -66,22 +67,34 @@ export function getCsrfToken(): string | undefined {
 }
 
 let refreshGeneration = 0;
+const documentReads = createDocumentReadGate();
+if (import.meta.hot) import.meta.hot.dispose(() => documentReads.dispose());
 
-api.interceptors.request.use((config: RetryableConfig) => {
+api.interceptors.request.use(async (config: RetryableConfig) => {
   config._authScope ??= authRequestScope();
   requireCurrentScope(config);
-  config._refreshGeneration = refreshGeneration;
-  config._csrfAtDispatch = getCsrfToken();
   // Preserve the originating surface across navigation and an auth retry.
   if (!config.headers.has(TECHNICAL_APPLICATION_HEADER))
     config.headers.set(TECHNICAL_APPLICATION_HEADER, currentTechnicalApplication());
+  const method = (config.method ?? 'get').toUpperCase();
+  if (method === 'GET') {
+    let ready = documentReads.wait(config.signal);
+    while (ready) {
+      await ready;
+      // Recheck both boundaries: a pageshow handler may start another
+      // departure or account change before this continuation runs.
+      requireCurrentScope(config);
+      ready = documentReads.wait(config.signal);
+    }
+  }
+  config._refreshGeneration = refreshGeneration;
+  config._csrfAtDispatch = getCsrfToken();
   if (
     isLocallySignedOut() &&
     ['/v1/auth/me', '/v1/auth/session', '/v1/auth/refresh'].includes(config.url ?? '')
   ) {
     throw new axios.CanceledError('Local logout requires an explicit sign-in');
   }
-  const method = (config.method ?? 'get').toUpperCase();
   if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) {
     const csrf = getCsrfToken();
     if (csrf) {

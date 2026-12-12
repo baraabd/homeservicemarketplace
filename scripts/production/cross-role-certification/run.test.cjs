@@ -290,13 +290,14 @@ test('WebKit native XHR diagnostics reconstruct the actual first-colon split wit
     globalThis.fetch = originalFetch;
   }
 });
-test('WebKit reported request kinds use only the eight closed public route classes', () => {
+test('WebKit reported request kinds use only the nine closed public route classes', () => {
   const { manifest } = faultRuntime();
   for (const [pathname, expected] of [
     ['/v1/auth/session', 'AUTH_SESSION'],
     ['/v1/auth/me', 'AUTH_ME'],
     ['/v1/auth/config', 'AUTH_CONFIG'],
     ['/v1/auth/refresh', 'AUTH_REFRESH'],
+    ['/v1/technical/incidents/report', 'TECHNICAL_REPORT'],
     ['/v1/me/notifications', 'NOTIFICATIONS'],
     ['/v1/me/notifications/unread-count', 'NOTIFICATIONS'],
     ['/v1/admin/notifications/private-id/read', 'NOTIFICATIONS'],
@@ -305,6 +306,8 @@ test('WebKit reported request kinds use only the eight closed public route class
     ['/v1/money/history/records', 'HISTORY'],
     ['/v1/auth/session/private-id', 'OTHER'],
     ['/v1/auth/me-private', 'OTHER'],
+    ['/v1/technical/incidents/report/private-id', 'OTHER'],
+    ['/v1/technical/incidents/report-private', 'OTHER'],
     ['/v1/me/notifications-private', 'OTHER'],
     ['/v1/money/operations-private', 'OTHER'],
     ['/v1/money/history-private', 'OTHER'],

@@ -16,6 +16,7 @@ export interface BrowserFault {
     | 'AUTH_ME'
     | 'AUTH_CONFIG'
     | 'AUTH_REFRESH'
+    | 'TECHNICAL_REPORT'
     | 'NOTIFICATIONS'
     | 'FINANCIAL_OPERATIONS'
     | 'HISTORY'

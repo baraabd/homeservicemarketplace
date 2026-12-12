@@ -74,6 +74,7 @@ const REPORTED_REQUEST_KINDS = new Set([
   'AUTH_ME',
   'AUTH_CONFIG',
   'AUTH_REFRESH',
+  'TECHNICAL_REPORT',
   'NOTIFICATIONS',
   'FINANCIAL_OPERATIONS',
   'HISTORY',
@@ -335,6 +336,7 @@ function reportedRequestKind(pathname) {
     '/v1/auth/me': 'AUTH_ME',
     '/v1/auth/config': 'AUTH_CONFIG',
     '/v1/auth/refresh': 'AUTH_REFRESH',
+    '/v1/technical/incidents/report': 'TECHNICAL_REPORT',
   };
   if (Object.hasOwn(exact, pathname)) return exact[pathname];
   for (const [prefix, kind] of [

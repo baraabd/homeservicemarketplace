@@ -1,9 +1,7 @@
-import {
-  TECHNICAL_ONBOARDING_STEPS,
-  TECHNICAL_OPERATIONS,
-  TECHNICAL_APPLICATIONS,
-  type TechnicalIncidentReportRequest,
-  type TechnicalOperation,
+import type {
+  TechnicalIncidentReportRequest,
+  TechnicalOnboardingStep,
+  TechnicalOperation,
 } from '@homeservicemarketplace/contracts';
 import { isAxiosError } from 'axios';
 import { api } from '../api';
@@ -12,6 +10,7 @@ import {
   TECHNICAL_FAILURE_EVENT,
   currentOnboardingStep,
   currentTechnicalApplication,
+  technicalApplication,
   isApplicationScript,
   technicalRoute,
   type TechnicalFailureEvent,
@@ -34,6 +33,44 @@ export function technicalOperation(route: string, method?: string): TechnicalOpe
 const MAX_PENDING = 20;
 const DUPLICATE_WINDOW = 60_000;
 
+// This observer also starts on the public selector after session restoration.
+// Keep its runtime independent of the server's CommonJS contracts barrel. The
+// exhaustive records make a changed shared union require an explicit review of
+// this browser metadata boundary; only own keys are accepted from CustomEvents.
+const ONBOARDING_STEPS = {
+  BASIC_INFO: true,
+  SERVICES: true,
+  WORK_AREA: true,
+  WORKING_HOURS: true,
+  PORTFOLIO: true,
+  PUBLIC_PROFILE: true,
+  REVIEW_SUBMISSION: true,
+  IDENTITY: true,
+  LOCATION: true,
+  SPECIALTIES: true,
+  EXPERIENCE: true,
+  AVAILABILITY: true,
+  PROFILE: true,
+  CONSENT: true,
+  REVIEW: true,
+} as const satisfies Record<TechnicalOnboardingStep, true>;
+const OPERATIONS = {
+  portfolio_upload: true,
+  portfolio_save: true,
+  availability_save: true,
+  public_profile_save: true,
+  onboarding_save: true,
+  onboarding_submit: true,
+  api_request: true,
+  page_render: true,
+  request_intake_save: true,
+  request_intake_assist: true,
+  request_intake_review: true,
+  request_publish: true,
+  request_media_upload: true,
+  request_media_confirm: true,
+} as const satisfies Record<TechnicalOperation, true>;
+
 /**
  * One bounded observer per authenticated identity. Only fixed diagnostic metadata
  * enters the in-memory queue; logout discards it. Reporting never delays user work.
@@ -43,27 +80,34 @@ export function attachTechnicalMonitoring(): () => void {
   const pending: TechnicalIncidentReportRequest[] = [];
   const seen = new Map<string, number>();
   let active = true;
+  let suspended = false;
+  let hidden = false;
   let sending = false;
-  const abort = new AbortController();
-  const current = () => active && scope === authRequestScope() && !isLocallySignedOut();
+  let abort = new AbortController();
+  let resumeFrame: number | undefined;
+  let resumeRevision = 0;
+  const current = () =>
+    active && !suspended && scope === authRequestScope() && !isLocallySignedOut();
 
   const flush = async () => {
     if (sending || !current() || navigator.onLine === false || pending.length === 0) return;
     sending = true;
+    const controller = abort;
+    const currentFlight = () => controller === abort && current();
     let delivered = false;
     try {
       const report = pending[0];
       await api.post('/v1/technical/incidents/report', report, {
         timeout: 5000,
-        signal: abort.signal,
+        signal: controller.signal,
       });
-      if (current()) {
+      if (currentFlight()) {
         pending.shift();
         delivered = true;
       }
     } catch (failure) {
       if (
-        current() &&
+        currentFlight() &&
         isAxiosError(failure) &&
         failure.response &&
         [400, 403, 404, 422].includes(failure.response.status)
@@ -72,8 +116,12 @@ export function attachTechnicalMonitoring(): () => void {
       // The next online/timer event retries a bounded metadata item. Never report
       // the reporting endpoint, expose its failure, or interfere with navigation.
     } finally {
-      sending = false;
-      if (delivered && pending.length) void flush();
+      // A late completion from the departing document must not consume a
+      // restored page's queue or release its newer request's send lock.
+      if (controller === abort) {
+        sending = false;
+        if (delivered && pending.length) void flush();
+      }
     }
   };
 
@@ -84,17 +132,16 @@ export function attachTechnicalMonitoring(): () => void {
     const now = Date.now();
     for (const [key, time] of seen) if (now - time >= DUPLICATE_WINDOW) seen.delete(key);
     const application =
-      candidate.application && TECHNICAL_APPLICATIONS.includes(candidate.application)
-        ? candidate.application
-        : currentTechnicalApplication();
+      technicalApplication(candidate.application) ?? currentTechnicalApplication();
     const operation =
-      candidate.operation && TECHNICAL_OPERATIONS.includes(candidate.operation)
+      candidate.operation && Object.prototype.hasOwnProperty.call(OPERATIONS, candidate.operation)
         ? candidate.operation === 'api_request'
           ? technicalOperation(route, candidate.method)
           : candidate.operation
         : undefined;
     const onboardingStep =
-      candidate.onboardingStep && TECHNICAL_ONBOARDING_STEPS.includes(candidate.onboardingStep)
+      candidate.onboardingStep &&
+      Object.prototype.hasOwnProperty.call(ONBOARDING_STEPS, candidate.onboardingStep)
         ? candidate.onboardingStep
         : undefined;
     const key = `${application}:${candidate.code}:${route}:${operation ?? ''}:${onboardingStep ?? ''}`;
@@ -162,13 +209,74 @@ export function attachTechnicalMonitoring(): () => void {
   const retry = () => {
     void flush();
   };
+  const cancelResumeFrame = () => {
+    resumeRevision += 1;
+    if (resumeFrame !== undefined) window.cancelAnimationFrame(resumeFrame);
+    resumeFrame = undefined;
+  };
+  const suspend = () => {
+    // A departing document can reject its ordinary requests. Do not start a
+    // diagnostic XHR from those rejections while the browser destroys the page.
+    suspended = true;
+    cancelResumeFrame();
+    abort.abort();
+  };
+  const resume = () => {
+    if (!active || !suspended || scope !== authRequestScope() || isLocallySignedOut()) return;
+    cancelResumeFrame();
+    suspended = false;
+    abort = new AbortController();
+    sending = false;
+    void flush();
+  };
+  const pagehide = () => {
+    hidden = true;
+    suspend();
+  };
+  const pageshow = (event: PageTransitionEvent) => {
+    if (!event.persisted) return;
+    hidden = false;
+    resume();
+  };
+  const continuedInteraction = (event: Event) => {
+    // Canceling the browser's unsaved-work dialog has no reliable lifecycle
+    // event. Trusted input can also reach the old document during an accepted
+    // slow navigation. Wait for its next rendering opportunity before resuming;
+    // WebKit suspends those callbacks while the accepted departure is pending.
+    // A persisted pageshow is authoritative and can resume directly above.
+    if (
+      !event.isTrusted ||
+      !active ||
+      !suspended ||
+      hidden ||
+      document.visibilityState === 'hidden' ||
+      resumeFrame !== undefined
+    )
+      return;
+    const revision = resumeRevision;
+    resumeFrame = window.requestAnimationFrame(() => {
+      // Do not let a canceled older callback clear or reopen a newer attempt.
+      if (revision !== resumeRevision) return;
+      resumeFrame = undefined;
+      if (hidden || document.visibilityState === 'hidden') return;
+      resume();
+    });
+  };
   window.addEventListener(TECHNICAL_FAILURE_EVENT, reportFailure);
   window.addEventListener('error', runtimeError);
   window.addEventListener('unhandledrejection', rejection);
   window.addEventListener('online', retry);
+  // WebKit can reject pending GETs before pagehide. Fence their diagnostics at
+  // the earlier event without preventing navigation or requesting a dialog.
+  window.addEventListener('beforeunload', suspend);
+  window.addEventListener('pagehide', pagehide);
+  window.addEventListener('pageshow', pageshow);
+  window.addEventListener('pointerdown', continuedInteraction, true);
+  window.addEventListener('keydown', continuedInteraction, true);
   const timer = window.setInterval(retry, 30_000);
   return () => {
     active = false;
+    cancelResumeFrame();
     abort.abort();
     pending.length = 0;
     seen.clear();
@@ -177,5 +285,10 @@ export function attachTechnicalMonitoring(): () => void {
     window.removeEventListener('error', runtimeError);
     window.removeEventListener('unhandledrejection', rejection);
     window.removeEventListener('online', retry);
+    window.removeEventListener('beforeunload', suspend);
+    window.removeEventListener('pagehide', pagehide);
+    window.removeEventListener('pageshow', pageshow);
+    window.removeEventListener('pointerdown', continuedInteraction, true);
+    window.removeEventListener('keydown', continuedInteraction, true);
   };
 }
