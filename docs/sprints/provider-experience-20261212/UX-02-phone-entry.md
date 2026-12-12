@@ -34,3 +34,55 @@ Using the unchanged R27 `bundle-report.mjs` and `check-budgets.mjs` tools, the r
 Focused regression checks passed 121 tests across five Vitest files. The production Chromium matrix passed 96 cases across desktop, tablet and mobile, including English/Arabic delayed and failed task downloads, deferred correction-link focus, national/localized phone input, immutable verified phones, keyboard interaction, canvas uploads and overflow. Web and E2E TypeScript, scoped ESLint and the production build passed. These browser scenarios use explicit API fixtures; they do not substitute for real-service authorization and persistence gates.
 
 The R08 real-service negative fixture now uses a genuinely too-short phone (`12`). National notation is intentionally accepted by the new UX, so the former `0944 123` fixture no longer represented invalid input. The test explicitly observes that no IDENTITY PATCH is issued and still checks unchanged draft version and stored phone. The full R08 real-service lane remains an exact-head CI gate.
+
+## Phase 5 reference review for the requested phone design
+
+PR282's visual gate passed 104 of 108 cases before the new references were
+recorded. The four differences were the two requested service-button states
+and the two basic-details phone states; other visual, responsive and
+accessibility cases passed. Review of the exact EN/AR basics captures in artifact
+`16606560938` confirmed that the new country/calling-code card, search control,
+telephone direction, field sizing and instructions implement the owner's
+2026-12-12 request without overlapping controls or horizontal overflow.
+
+The canonical fixture's existing national number has no recorded phone country.
+Its explicit country choice is preserved. No number is reinterpreted from the
+work country or language to make a picture match, and no production behavior is
+changed by this acceptance update.
+
+`reference/provider-phone-entry-20261212.html` is a separate, hand-authored
+state-3 design source under D5-04 in the Phase 5 deviation register. It imports
+neither application components/CSS nor captured React DOM. The historical
+prototype remains byte-for-byte unchanged, and the service reference introduced
+by D5-03 still applies only to state 4. Both new references use the existing
+font/icon assets and capture geometry.
+
+The evidence ledger now records and requires `PHONE_ENTRY_2026_12` for state 3.
+It independently recomputes pixel differences and retains the **0.005** ceiling,
+copy checks, full axe scan and responsive requirements. Regressions reject
+missing or stale reference identities, an identity belonging to the service
+design, and a real difference above the ceiling. State 3 receives no semantic
+exemption from pixel comparison.
+
+### Measured validation
+
+On Node 24.21.0 / pnpm 10.32.1, the exact published phone source plus the reviewed
+service fix and this reference update passed:
+
+- **108/108** real Chromium Phase 5 reference, responsive and canonical
+  visual/accessibility cases across all 18 states and both languages.
+- **133** evidence-ledger and reference regression cases across three Vitest
+  files, including historical-source preservation and forged/stale reference
+  rejection.
+- Production build, web and E2E TypeScript checks, scoped ESLint and diff checks.
+
+State-3 measured ratios are EN **0.00025823307813829143** and AR
+**0.00027038522299185805**, with the original **0.005** ceiling. The complete
+Phase 5 evidence run is `phase5-94919456-7b8d-43e7-b794-daa7ef419662`.
+The independent reference preserves its declared photo-caption weight when the
+shared historical harness resets inherited text weights.
+
+These are controlled-fixture UI comparisons. Existing phone normalization,
+verified identity and real-API assertions remain active, and publication starts
+fresh acceptance checks on each exact remote head. No release or merge is
+claimed by this local evidence.

@@ -21,3 +21,53 @@ The combined services/phone browser suite passed all 28 cases on the actual prod
 ## API and rollout
 
 No schema, migration, API or feature-flag change. Existing `SPECIALTIES` autosave payloads remain unchanged. Review source through its own PR; rollback is an ordinary source revert.
+
+## Current-head visual review and icon correction
+
+PR 281 CI run `48942265194`, job `150548524099`, produced artifact
+`16606165959` with 106/108 passing Phase 5 cases. The two state-4 differences
+were not blindly accepted: visual inspection showed the literal catalogue
+value `paintbrush` overlapping the selection marker. The original component
+treated every nonempty icon string as displayable text. The launch catalogue
+uses emoji, but supported legacy/admin data also uses named icons such as
+`wrench`, `zap` and `paintbrush`; earlier emoji-only tests did not cover that
+distinction.
+
+`ServiceSelectionIcon` now explicitly maps supported names to local SVGs.
+One bounded pictograph with an optional presentation/skin-tone modifier and
+the launch glyph `▣` remain displayable symbols. Unknown names, prototype keys,
+markup, multiple emoji and unsupported ZWJ sequences receive the generic
+wrench SVG. A ZWJ sequence is not presumed to be a supported single glyph:
+independent Chromium review reproduced a 270 px-wide repeated wrench string
+inside the former 44 px icon slot. The regression now rejects that input.
+Named-icon tests assert the matching SVG class, so mapping every service to
+the fallback cannot pass them. All 24 launch catalogue symbols remain covered.
+
+The owner requested the icon-toggle redesign on 2026-12-12. Its independent,
+hand-authored reference is now
+`docs/provider-experience-v2/reference/provider-service-toggles-20261212.html`,
+recorded as D5-03 in the Phase 5 deviation register. The historical prototype
+is unchanged; only state 4 selects the new source. This is a new expected
+design, not an exemption from comparison: the 0.005 pixel ceiling, viewport,
+font pipeline, axes, copy and Axe rules stay intact. No application DOM is
+serialized into the expected reference.
+
+Corrected application screenshots were reviewed in English and Arabic before
+the reference was accepted for engineering verification. The new comparison
+ratios are EN `0.00008202697776157492` and AR `0.00009721715882853324`, with
+clear icons and preserved RTL, button state and touch geometry. The reference
+identity `SERVICE_TOGGLES_2026_12` is recorded in artifacts and required by the
+ledger; stale evidence and real differences above 0.005 are rejected.
+
+Focused component and Phase 5 evidence/registry tests pass **259 cases in 9
+files**. Web and E2E TypeScript checks pass. The production bundle measurement
+passes all **10 existing budgets** without changing a limit; the onboarding
+increment is **69.4 KB Brotli** against its 75 KB ceiling. The original
+historical-reference hash has a cross-platform regression guard.
+
+The full combined-source Phase 5 run enumerated and executed all 108 cases:
+106 passed, and only the separate state-3 phone redesign differed from its
+older reference. This service change does not alter or waive that state.
+The combined integration must rerun the complete gate after the independently
+reviewed phone reference is incorporated. Required current-head CI remains
+the merge gate.

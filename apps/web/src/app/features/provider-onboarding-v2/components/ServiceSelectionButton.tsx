@@ -1,5 +1,7 @@
-import { Check, Plus, Wrench } from 'lucide-react';
+import { Check, Plus } from 'lucide-react';
 import { useId } from 'react';
+
+import { ServiceSelectionIcon } from './ServiceSelectionIcon';
 
 interface ServiceSelectionButtonProps {
   label: string;
@@ -44,7 +46,7 @@ export function ServiceSelectionButton({
     >
       <span className="flex w-full items-center justify-between gap-2" aria-hidden="true">
         <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-pv-bg text-2xl text-pv-accent">
-          {icon?.trim() ? icon : <Wrench size={24} strokeWidth={1.8} />}
+          <ServiceSelectionIcon icon={icon} />
         </span>
         <span
           className={`grid h-6 w-6 shrink-0 place-items-center rounded-full ${
