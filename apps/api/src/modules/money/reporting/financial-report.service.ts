@@ -30,6 +30,7 @@ export const FINANCIAL_RECONCILIATION_STATUS = Symbol('FINANCIAL_RECONCILIATION_
 /** R34 can supply checked run provenance after coordinated integration. */
 export interface FinancialReconciliationStatusPort {
   status(): Promise<FinancialReconciliationStatusV1>;
+  enabled?(): boolean;
 }
 
 @Injectable()
@@ -129,6 +130,15 @@ const EXCEPTION_SELECT = {
   subjectId: true,
   detectedAt: true,
   resolvedAt: true,
+  operation: {
+    select: {
+      revision: true,
+      severity: true,
+      windowId: true,
+      lastCheckedAt: true,
+      originalEvidenceDigest: true,
+    },
+  },
 } satisfies Prisma.MoneyReconciliationExceptionSelect;
 
 type Confirmation = Prisma.MoneyPaymentConfirmationGetPayload<{
@@ -485,7 +495,7 @@ export class FinancialReportService {
     checkedId(id);
     return this.transactions.run(
       async (tx) => {
-        await this.authorize(tx, userId, 'ADMIN');
+        const { rights } = await this.authorize(tx, userId, 'ADMIN');
         const row = await tx.moneyReconciliationException.findUnique({
           where: { id },
           select: EXCEPTION_SELECT,
@@ -496,6 +506,7 @@ export class FinancialReportService {
           'LedgerTransaction',
           'Refund',
           'SubscriptionPeriod',
+          'ExternalObservation',
         ];
         if (
           !allowedSubjects.includes(row.subjectType as ReconciliationExceptionWireV1['subjectType'])
@@ -512,7 +523,23 @@ export class FinancialReportService {
             detectedAt: row.detectedAt.toISOString(),
             resolvedAt: row.resolvedAt?.toISOString() ?? null,
           },
-          allowedActions: [],
+          allowedActions:
+            row.operation &&
+            this.reconciliationStatus.enabled?.() === true &&
+            rights.has('money:reconciliation:review')
+              ? row.resolvedAt
+                ? ['REQUEST_RECHECK', 'REOPEN']
+                : ['ACKNOWLEDGE', 'REQUEST_RECHECK', 'RESOLVE']
+              : [],
+          operation: row.operation
+            ? {
+                revision: row.operation.revision,
+                severity: row.operation.severity,
+                sourceWindowId: row.operation.windowId,
+                lastCheckedAt: row.operation.lastCheckedAt.toISOString(),
+                originalEvidenceDigest: row.operation.originalEvidenceDigest,
+              }
+            : null,
           provenance: provenance(),
         };
       },
@@ -560,11 +587,21 @@ export class FinancialReportService {
       throw invalidStoredValue();
     if (status.state === 'NOT_RUN' && (status.lastSuccessAt !== null || status.runId !== null))
       throw invalidStoredValue();
+    if (
+      status.scope &&
+      (status.scope.mode !== 'SANDBOX' ||
+        !/^[A-Z]{3}$/u.test(status.scope.currency) ||
+        !validDate(status.scope.startsAt) ||
+        !validDate(status.scope.endsAt) ||
+        new Date(status.scope.endsAt) <= new Date(status.scope.startsAt))
+    )
+      throw invalidStoredValue();
     return {
       state: status.state,
       lastSuccessAt: status.lastSuccessAt,
       runId: status.runId,
       reason: status.reason,
+      ...(status.scope ? { scope: { ...status.scope } } : {}),
     };
   }
 }

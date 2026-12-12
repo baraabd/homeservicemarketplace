@@ -548,7 +548,15 @@ export function ProviderOnboardingAutosaveProvider({ children }: { children: Rea
     (step: ProviderOnboardingStep, patch: StepPatch) => {
       const previous = pending.current.get(step);
       const next = { ...(previous ?? {}), ...patch };
-      if (rejected.current.has(step) && JSON.stringify(next) === JSON.stringify(previous)) return;
+      // Text fields also commit on blur. That is not a new edit when an
+      // identical save already failed: preserve the visible recovery action
+      // through pointerdown → blur → click instead of unmounting it as dirty.
+      // Actual changed values still enqueue, and explicit Retry still drains.
+      if (
+        (rejected.current.has(step) || failures.current.has(step)) &&
+        JSON.stringify(next) === JSON.stringify(previous)
+      )
+        return;
       pending.current.set(step, next);
       rejected.current.delete(step);
       // Immediately, and before anything is sent. A `saved` chip from the

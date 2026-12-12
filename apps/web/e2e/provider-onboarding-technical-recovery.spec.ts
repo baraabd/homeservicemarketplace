@@ -17,21 +17,21 @@ const PROVIDER = {
 };
 const json = (route: Route, body: unknown, status = 200) =>
   route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
-const base = () => ({
+const base = (missingHeadline = false) => ({
   draftId: 'recovery-browser',
   state: 'DRAFT',
   version: 3,
   editable: true,
   completedSteps: [],
   steps: [],
-  missing: [],
+  missing: missingHeadline ? [{ field: 'headline', code: 'REQUIRED' }] : [],
   complete: false,
   percentComplete: 0,
   policyVersion: 'p1',
   lastSavedAt: null,
   data: {
     displayName: 'Pat Provider',
-    headline: 'Electrician',
+    headline: missingHeadline ? null : 'Electrician',
     professionalTitle: 'Electrician',
     bio: 'Experienced electrician for residential repairs and installation.',
     phoneNumber: '+963991234567',
@@ -44,7 +44,12 @@ const base = () => ({
     },
   },
 });
-async function setup(page: Page, lang: 'ar' | 'en', taskId: 'PORTFOLIO' | 'WORKING_HOURS') {
+async function setup(
+  page: Page,
+  lang: 'ar' | 'en',
+  taskId: 'PORTFOLIO' | 'WORKING_HOURS' | 'PUBLIC_PROFILE',
+  missingHeadline = false,
+) {
   const pageErrors: string[] = [];
   page.on('pageerror', (error) => pageErrors.push(error.message));
   await seedLanguage(page, lang);
@@ -52,7 +57,8 @@ async function setup(page: Page, lang: 'ar' | 'en', taskId: 'PORTFOLIO' | 'WORKI
     window.localStorage.setItem('hsm.ff.providerOnboardingV2', 'true'),
   );
   await stubApi(page, { me: PROVIDER });
-  let current: Record<string, unknown> = base();
+  let current: Record<string, unknown> = base(missingHeadline);
+  const hubTaskId = taskId === 'PUBLIC_PROFILE' ? 'PORTFOLIO' : taskId;
   const calls: Array<{ route: string; body: Record<string, unknown> }> = [];
   await page.route('**/v1/me/provider/onboarding/**', async (route) => {
     const path = new URL(route.request().url()).pathname;
@@ -60,10 +66,10 @@ async function setup(page: Page, lang: 'ar' | 'en', taskId: 'PORTFOLIO' | 'WORKI
       return json(route, {
         status: 'DRAFT',
         tasks: [
-          { id: taskId, group: 'PROFILE', status: 'AVAILABLE', title: taskId, description: '' },
+          { id: hubTaskId, group: 'PROFILE', status: 'AVAILABLE', title: taskId, description: '' },
         ],
         progress: { complete: 0, total: 6 },
-        nextAction: { kind: 'COMPLETE_TASK', taskId },
+        nextAction: { kind: 'COMPLETE_TASK', taskId: hubTaskId },
         deferredSteps: current.deferredSteps ?? [],
       });
     if (path.includes('/steps/')) {
@@ -126,6 +132,40 @@ async function setup(page: Page, lang: 'ar' | 'en', taskId: 'PORTFOLIO' | 'WORKI
 }
 
 for (const lang of ['ar', 'en'] as const) {
+  for (const field of ['bio', 'headline'] as const) {
+    test(`${lang}: focused profile ${field} can defer a failed autosave on the first click`, async ({
+      page,
+    }) => {
+      const { calls, pageErrors } = await setup(page, lang, 'PUBLIC_PROFILE', field === 'headline');
+      await page.goto('/provider/onboarding/PORTFOLIO');
+      const input = page.getByTestId(field === 'bio' ? 'bio-input' : 'headline-recovery-input');
+      const value =
+        field === 'bio'
+          ? 'Qualified electrician offering careful electrical repairs and safe home installation.'
+          : 'Qualified electrician';
+      await input.fill(value);
+      const recovery = page.getByTestId('technical-recovery-PUBLIC_PROFILE');
+      await expect(recovery).toBeVisible();
+      await expect(input).toBeFocused();
+      // Real pointerdown → blur → click ordering is the regression boundary.
+      // An unchanged blur must not replace the error card before the click reaches it.
+      await recovery.getByRole('button').click();
+      await expect(page).toHaveURL(/\/provider\/onboarding$/);
+      expect(calls.filter((call) => call.route.endsWith('/steps/PROFILE'))).toHaveLength(1);
+      expect(
+        calls.find((call) => call.route.endsWith('/deferred-steps'))?.body.pendingData,
+      ).toEqual({ [field]: value });
+      await page.goto('/provider/onboarding/PORTFOLIO');
+      await page.reload();
+      await expect(
+        page.getByTestId(field === 'bio' ? 'bio-input' : 'headline-recovery-input'),
+      ).toHaveValue(value);
+      await expect(page.getByTestId('task-save-status')).toHaveAttribute('data-status', 'deferred');
+      await expectNoHorizontalPageOverflow(page);
+      expect(pageErrors).toEqual([]);
+    });
+  }
+
   test(`${lang}: failed photo continues with a visible reminder after a full browser reload`, async ({
     page,
   }, testInfo) => {

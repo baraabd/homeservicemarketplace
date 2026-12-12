@@ -63,7 +63,7 @@ export class TechnicalIncidentsService {
     if (!safe) throw new BadRequestException({ code: 'VALIDATION_ERROR' });
     const write = async (tx: PrismaTx) => {
       // Serializes just this fingerprint across all API replicas, including its first insert.
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`technical:${safe.fingerprint}`}, 0))`;
+      await lockIncidentFingerprint(tx, safe.fingerprint);
       let incident = await tx.technicalIncident.findUnique({
         where: { fingerprint: safe.fingerprint },
       });
@@ -301,6 +301,15 @@ export class TechnicalIncidentsService {
     if (input.status === 'RESOLVED' && !input.resolutionCode)
       throw new BadRequestException({ code: 'INCIDENT_RESOLUTION_REQUIRED' });
     await this.transactions.run(async (tx) => {
+      const identity = await tx.technicalIncident.findUnique({
+        where: { id },
+        select: { fingerprint: true },
+      });
+      if (!identity) throw new NotFoundException({ code: 'NOT_FOUND' });
+      // Reporters and operators share one lock order: fingerprint, then row.
+      // Re-read after the lock so a concurrent occurrence cannot disappear
+      // behind a resolution based on a state that the reporter already read.
+      await lockIncidentFingerprint(tx, identity.fingerprint);
       const row = await tx.technicalIncident.findUnique({ where: { id } });
       if (!row) throw new NotFoundException({ code: 'NOT_FOUND' });
       if (row.version !== input.expectedVersion)
@@ -369,6 +378,10 @@ export class TechnicalIncidentsService {
         tx,
       );
   }
+}
+
+async function lockIncidentFingerprint(tx: PrismaTx, fingerprint: string): Promise<void> {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`technical:${fingerprint}`}, 0))`;
 }
 
 function staffWhere(): Prisma.UserWhereInput {

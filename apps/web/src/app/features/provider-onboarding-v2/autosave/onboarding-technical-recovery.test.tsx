@@ -69,7 +69,7 @@ afterEach(() => {
   client.clear();
   window.localStorage.clear();
 });
-function mount(initial: unknown = DRAFT) {
+function mount(initial: unknown = DRAFT, taskId = 'WORKING_HOURS') {
   client.setQueryData(providerQueryKeys.onboarding.draft(), initial);
   const router = createMemoryRouter(
     [
@@ -86,7 +86,7 @@ function mount(initial: unknown = DRAFT) {
         ],
       },
     ],
-    { initialEntries: ['/provider/onboarding/WORKING_HOURS'] },
+    { initialEntries: [`/provider/onboarding/${taskId}`] },
   );
   const rendered = render(
     <QueryClientProvider client={client}>
@@ -189,5 +189,100 @@ describe('working hours technical recovery', () => {
     expect(router.state.location.pathname).toContain('WORKING_HOURS');
     fireEvent.click(screen.getByTestId('onboarding-v2-close'));
     await screen.findByTestId('onboarding-exit-blocked');
+  });
+});
+
+describe('public profile technical recovery after field blur', () => {
+  const bio =
+    'A qualified electrician with experience in careful residential repairs and installation.';
+  const headline = 'Qualified electrician';
+  const profileDraft = {
+    ...DRAFT,
+    missing: [{ field: 'headline', code: 'REQUIRED' }],
+    data: { ...DRAFT.data, headline: null, bio: '', minBioLength: 40, minHeadlineLength: 3 },
+  };
+  const profilePatch = '/v1/me/provider/onboarding/steps/PROFILE';
+
+  beforeEach(() => {
+    mock.onGet(DRAFT_URL).reply(200, profileDraft);
+    mock.onGet('/v1/me/provider/onboarding/hub').reply(200, {
+      ...HUB,
+      tasks: [{ ...HUB.tasks[0], id: 'PORTFOLIO', title: 'Public profile' }],
+      nextAction: { kind: 'COMPLETE_TASK', taskId: 'PORTFOLIO' },
+    });
+    mock
+      .onGet('/v1/me/provider/portfolio')
+      .reply(200, { items: [], remainingSlots: 8, maxItems: 8 });
+  });
+
+  it.each(['bio', 'headline'] as const)(
+    'keeps the failed %s recovery action mounted across an unchanged blur',
+    async (field) => {
+      const value = field === 'bio' ? bio : headline;
+      mock.onPatch(profilePatch).reply(503, { error: { code: 'DEPENDENCY_UNAVAILABLE' } });
+      mock.onPost('/v1/me/provider/onboarding/deferred-steps').reply(200, {
+        ...profileDraft,
+        version: 4,
+        deferredSteps: [{ ...DEFERRED, taskId: 'PUBLIC_PROFILE', pendingData: { [field]: value } }],
+      });
+      const { router } = mount(profileDraft, 'PORTFOLIO');
+      const input = await screen.findByTestId(
+        field === 'bio' ? 'bio-input' : 'headline-recovery-input',
+      );
+      fireEvent.change(input, { target: { value } });
+      const recovery = await screen.findByTestId('technical-recovery-PUBLIC_PROFILE');
+      fireEvent.blur(input);
+      expect(screen.getByTestId('technical-recovery-PUBLIC_PROFILE')).toBe(recovery);
+      expect(screen.getByTestId('task-save-status')).toHaveAttribute('data-status', 'error');
+      fireEvent.click(screen.getByRole('button', { name: 'Continue and complete later' }));
+      await waitFor(() => expect(router.state.location.pathname).toBe('/provider/onboarding'));
+      expect(mock.history.patch).toHaveLength(1);
+      expect(
+        JSON.parse(
+          mock.history.post.find((request) => request.url?.endsWith('/deferred-steps'))!.data,
+        ).pendingData,
+      ).toEqual({ [field]: value });
+    },
+  );
+
+  it('still queues a genuinely changed value after a technical failure', async () => {
+    mock.onPatch(profilePatch).reply(503, { error: { code: 'DEPENDENCY_UNAVAILABLE' } });
+    mount(profileDraft, 'PORTFOLIO');
+    const input = await screen.findByTestId('bio-input');
+    fireEvent.change(input, { target: { value: bio } });
+    await screen.findByTestId('technical-recovery-PUBLIC_PROFILE');
+    const revised = `${bio} Available by appointment.`;
+    mock.onPatch(profilePatch).reply(200, {
+      ...profileDraft,
+      version: 4,
+      data: { ...profileDraft.data, bio: revised },
+    });
+    fireEvent.change(input, { target: { value: revised } });
+    expect(screen.queryByTestId('technical-recovery-PUBLIC_PROFILE')).toBeNull();
+    expect(screen.getByTestId('task-save-status')).toHaveAttribute('data-status', 'dirty');
+    await waitFor(() =>
+      expect(screen.getByTestId('task-save-status')).toHaveAttribute('data-status', 'saved'),
+    );
+    expect(mock.history.patch).toHaveLength(2);
+    expect(JSON.parse(mock.history.patch[1].data)).toEqual({ bio: revised, version: 3 });
+    expect(mock.history.post).toHaveLength(0);
+  });
+
+  it('still retries the same failed value when the provider explicitly requests retry', async () => {
+    mock.onPatch(profilePatch).reply(503, { error: { code: 'DEPENDENCY_UNAVAILABLE' } });
+    mount(profileDraft, 'PORTFOLIO');
+    fireEvent.change(await screen.findByTestId('bio-input'), { target: { value: bio } });
+    await screen.findByTestId('technical-recovery-PUBLIC_PROFILE');
+    mock.onPatch(profilePatch).reply(200, {
+      ...profileDraft,
+      version: 4,
+      data: { ...profileDraft.data, bio },
+    });
+    fireEvent.click(screen.getByTestId('task-save-retry'));
+    await waitFor(() =>
+      expect(screen.getByTestId('task-save-status')).toHaveAttribute('data-status', 'saved'),
+    );
+    expect(mock.history.patch).toHaveLength(2);
+    expect(JSON.parse(mock.history.patch[1].data)).toEqual({ bio, version: 3 });
   });
 });

@@ -88,6 +88,40 @@ describe('technical deferral admission and retained-data boundary', () => {
     ).toThrow();
   });
 
+  it('constructs public pending data only from the three explicitly supported fields', () => {
+    const data = validateDeferredData('PUBLIC_PROFILE', {
+      headline: ' Electrician ',
+      bio: ` ${BIO} `,
+      additionalInformation: ' Call first ',
+    });
+    expect(data).toEqual({
+      headline: 'Electrician',
+      bio: BIO,
+      additionalInformation: 'Call first',
+    });
+    expect(Object.getPrototypeOf(data)).toBe(Object.prototype);
+  });
+
+  it.each([
+    JSON.parse('{"__proto__":{"privileged":true}}'),
+    JSON.parse('{"constructor":{"prototype":{"privileged":true}}}'),
+    JSON.parse('{"prototype":{"privileged":true}}'),
+  ])('refuses remote property-injection keys before retaining any values', (injected) => {
+    expect(() => validateDeferredData('PUBLIC_PROFILE', { bio: BIO, ...injected })).toThrow();
+    expect(Object.hasOwn(Object.prototype, 'privileged')).toBe(false);
+  });
+
+  it('does not drop an unwritten public field declared as undefined by the DTO', () => {
+    expect(
+      remainingDeferredData(
+        'PUBLIC_PROFILE',
+        { headline: 'Electrician', bio: BIO, additionalInformation: 'Call first' },
+        { headline: undefined, bio: BIO, additionalInformation: undefined },
+        { headline: 'Electrician', bio: BIO, additionalInformation: null },
+      ),
+    ).toEqual({ headline: 'Electrician', additionalInformation: 'Call first' });
+  });
+
   it('changes only admission for a validated retained value; identity, consent and unrelated missing inputs still block', () => {
     const issues: ProviderOnboardingIssue[] = [
       { field: 'availability', code: 'REQUIRED' },

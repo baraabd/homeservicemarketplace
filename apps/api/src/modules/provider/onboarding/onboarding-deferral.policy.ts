@@ -124,16 +124,17 @@ export function validateDeferredData(
     keys.some((key) => !['headline', 'bio', 'additionalInformation'].includes(key))
   )
     throw invalid();
-  const result: DeferredOnboardingData = {};
-  for (const key of keys as Array<'headline' | 'bio' | 'additionalInformation'>) {
-    const value = data[key];
-    const minimum = key === 'headline' ? MIN_HEADLINE_LENGTH : key === 'bio' ? MIN_BIO_LENGTH : 0;
-    const maximum = key === 'headline' ? TITLE_MAX_LENGTH : 2000;
-    if (typeof value !== 'string' || value.trim().length < minimum || value.length > maximum)
-      throw invalid();
-    result[key] = value.trim();
-  }
-  return result;
+  // Keep the output shape independent of remote property names, even after
+  // validating the keys. A caller can supply values, never an assignment key.
+  return {
+    ...(Object.hasOwn(data, 'headline')
+      ? { headline: validPublicText(data.headline, MIN_HEADLINE_LENGTH, TITLE_MAX_LENGTH) }
+      : {}),
+    ...(Object.hasOwn(data, 'bio') ? { bio: validPublicText(data.bio, MIN_BIO_LENGTH, 2000) } : {}),
+    ...(Object.hasOwn(data, 'additionalInformation')
+      ? { additionalInformation: validPublicText(data.additionalInformation, 0, 2000) }
+      : {}),
+  };
 }
 
 /** A successful edit to one public field must not discard other retained
@@ -147,22 +148,48 @@ export function remainingDeferredData(
   if (taskId === 'WORKING_HOURS') return written.availability?.length ? null : pending;
   if (taskId === 'PORTFOLIO') return pending;
   const remaining: DeferredOnboardingData = {};
-  for (const key of Object.keys(pending) as Array<'headline' | 'bio' | 'additionalInformation'>) {
-    let applied = false;
-    // ValidationPipe class instances define absent DTO fields as undefined.
-    // Presence of the key alone is not evidence that the caller wrote it.
-    if (written[key] !== undefined) {
-      try {
-        validateDeferredData('PUBLIC_PROFILE', { [key]: persisted[key] ?? '' });
-        applied = true;
-      } catch {
-        /* An incomplete field stays available as its last valid retained value. */
-      }
-    }
-    if (!applied) remaining[key] = pending[key];
-  }
+  if (
+    pending.headline !== undefined &&
+    !publicTextApplied(written.headline, persisted.headline, MIN_HEADLINE_LENGTH, TITLE_MAX_LENGTH)
+  )
+    remaining.headline = pending.headline;
+  if (
+    pending.bio !== undefined &&
+    !publicTextApplied(written.bio, persisted.bio, MIN_BIO_LENGTH, 2000)
+  )
+    remaining.bio = pending.bio;
+  if (
+    pending.additionalInformation !== undefined &&
+    !publicTextApplied(written.additionalInformation, persisted.additionalInformation, 0, 2000)
+  )
+    remaining.additionalInformation = pending.additionalInformation;
   return Object.keys(remaining).length ? remaining : null;
 }
+
+function validPublicText(value: unknown, minimum: number, maximum: number): string {
+  if (typeof value !== 'string' || value.trim().length < minimum || value.length > maximum)
+    throw invalid();
+  return value.trim();
+}
+
+function publicTextApplied(
+  written: string | null | undefined,
+  persisted: string | null,
+  minimum: number,
+  maximum: number,
+): boolean {
+  // ValidationPipe class instances define absent DTO fields as undefined.
+  // Presence of the key alone is not evidence that the caller wrote it.
+  if (written === undefined) return false;
+  try {
+    validPublicText(persisted ?? '', minimum, maximum);
+    return true;
+  } catch {
+    // An incomplete field stays available as its last valid retained value.
+    return false;
+  }
+}
+
 export function isRequiredOnboardingDeferral(row: {
   taskId: string;
   pendingData?: unknown;

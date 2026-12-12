@@ -29,6 +29,11 @@ const EXCEPTIONS = [
   'DUPLICATE_EXTERNAL_CONFIRMATION',
   'REFUND_WITHOUT_COMPENSATION',
   'PERIOD_WITHOUT_CONFIRMATION',
+  'TIMING_DIFFERENCE',
+  'MISSING_EXTERNAL_EFFECT',
+  'UNMATCHED_EXTERNAL_REFERENCE',
+  'MISSING_ACTIVATION',
+  'AMBIGUOUS_REFUND_OUTCOME',
 ];
 const VERSIONS = ['contractVersion', 'reportVersion'];
 const RECORD_KEYS = [
@@ -154,7 +159,15 @@ function boundedRows(value) {
   check(new Set(value.map((row) => row?.id)).size === value.length, 'DUPLICATE_RECORD');
 }
 function reconciliationStatus(value) {
-  keys(value, ['state', 'lastSuccessAt', 'runId', 'reason']);
+  object(value);
+  keys(value, [
+    'state',
+    'lastSuccessAt',
+    'runId',
+    'reason',
+    ...(Object.hasOwn(value, 'scope') ? ['scope'] : []),
+  ]);
+  if (Object.hasOwn(value, 'scope')) reconciliationScope(value.scope);
   check(
     ['NOT_RUN', 'AVAILABLE', 'UNAVAILABLE', 'FAILED'].includes(value.state),
     'INVALID_RECONCILIATION_STATUS',
@@ -164,13 +177,55 @@ function reconciliationStatus(value) {
   nullable(value.reason, code);
   if (value.state === 'AVAILABLE')
     check(
-      value.lastSuccessAt !== null && value.runId !== null && value.reason === null,
+      value.lastSuccessAt !== null &&
+        value.runId !== null &&
+        (value.reason === null || (value.scope && value.reason === 'SANDBOX_WINDOW_VERIFIED')),
       'MISSING_RECONCILIATION_EVIDENCE',
     );
   if (value.state === 'NOT_RUN')
     check(value.lastSuccessAt === null && value.runId === null, 'INVENTED_RECONCILIATION_RUN');
   if (['UNAVAILABLE', 'FAILED'].includes(value.state))
     check(value.reason !== null, 'MISSING_RECONCILIATION_REASON');
+}
+function reconciliationScope(value) {
+  keys(value, ['mode', 'currency', 'startsAt', 'endsAt']);
+  check(value.mode === 'SANDBOX', 'INVALID_RECONCILIATION_SCOPE');
+  currency(value.currency);
+  date(value.startsAt);
+  date(value.endsAt);
+  check(
+    new Date(value.endsAt) > new Date(value.startsAt) &&
+      new Date(value.endsAt) - new Date(value.startsAt) <= 86_400_000,
+    'INVALID_RECONCILIATION_SCOPE',
+  );
+}
+function reconciliationOperation(value) {
+  keys(value, [
+    'revision',
+    'severity',
+    'sourceWindowId',
+    'lastCheckedAt',
+    'originalEvidenceDigest',
+  ]);
+  check(
+    Number.isSafeInteger(value.revision) && value.revision >= 0 && value.revision <= 2_147_483_647,
+    'INVALID_RECONCILIATION_REVISION',
+  );
+  check(
+    ['INFO', 'WARNING', 'CRITICAL'].includes(value.severity),
+    'INVALID_RECONCILIATION_SEVERITY',
+  );
+  check(
+    typeof value.sourceWindowId === 'string' &&
+      /^[A-Za-z0-9][A-Za-z0-9_-]{1,127}$/u.test(value.sourceWindowId),
+    'INVALID_RECONCILIATION_WINDOW',
+  );
+  date(value.lastCheckedAt);
+  check(
+    typeof value.originalEvidenceDigest === 'string' &&
+      /^[a-f0-9]{64}$/u.test(value.originalEvidenceDigest),
+    'INVALID_RECONCILIATION_EVIDENCE',
+  );
 }
 function record(value) {
   keys(value, RECORD_KEYS);
@@ -250,9 +305,13 @@ function exception(value) {
   check(value.contractVersion === MONEY_VERSION, 'UNSUPPORTED_VERSION');
   check(EXCEPTIONS.includes(value.kind));
   check(
-    ['PaymentConfirmation', 'LedgerTransaction', 'Refund', 'SubscriptionPeriod'].includes(
-      value.subjectType,
-    ),
+    [
+      'PaymentConfirmation',
+      'LedgerTransaction',
+      'Refund',
+      'SubscriptionPeriod',
+      'ExternalObservation',
+    ].includes(value.subjectType),
   );
   string(value.id);
   string(value.subjectId);
@@ -328,14 +387,27 @@ function verifyReport(document) {
     };
   }
   if (Object.hasOwn(document, 'exception')) {
-    keys(document, [...VERSIONS, 'exception', 'allowedActions', 'provenance']);
+    keys(document, [
+      ...VERSIONS,
+      'exception',
+      'allowedActions',
+      'provenance',
+      ...(Object.hasOwn(document, 'operation') ? ['operation'] : []),
+    ]);
+    if (document.operation !== undefined && document.operation !== null)
+      reconciliationOperation(document.operation);
     exception(document.exception);
     check(
       Array.isArray(document.allowedActions) &&
-        document.allowedActions.length <= 2 &&
+        document.allowedActions.length <= (document.operation ? 4 : 2) &&
         new Set(document.allowedActions).size === document.allowedActions.length &&
         document.allowedActions.every((action) =>
-          ['ACKNOWLEDGE', 'REQUEST_RECHECK'].includes(action),
+          (document.operation
+            ? document.exception.resolvedAt
+              ? ['REQUEST_RECHECK', 'REOPEN']
+              : ['ACKNOWLEDGE', 'REQUEST_RECHECK', 'RESOLVE']
+            : ['ACKNOWLEDGE', 'REQUEST_RECHECK']
+          ).includes(action),
         ),
       'INVALID_RECONCILIATION_ACTION',
     );

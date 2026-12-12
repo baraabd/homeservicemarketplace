@@ -7,7 +7,7 @@ import type {
 
 import { expect } from '@playwright/test';
 
-import { adminJar, api, type Account, type Jar } from './real-api';
+import { adminJar, api, realApiCsrfCookieName, type Account, type Jar } from './real-api';
 
 // Sprint 09B.29 Phase 3 — the canonical activation chain, over real HTTP.
 //
@@ -169,7 +169,7 @@ export async function supplyEvidence(
 
   // The binary body. `api()` speaks JSON, so this one goes through fetch
   // directly — with the same cookies and the same CSRF token.
-  const csrf = jar.get('hsm_csrf');
+  const csrf = jar.get(realApiCsrfCookieName());
   const put = await fetch(
     `${process.env.E2E_REAL_API}/v1/me/provider/verification/evidence/${assetId}/content`,
     {

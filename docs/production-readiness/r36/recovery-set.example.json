@@ -1,0 +1,171 @@
+{
+  "schemaVersion": 1,
+  "id": "r36-replace-with-authorized-drill",
+  "createdAt": "REPLACE_WITH_EXACT_UTC_INSTANT",
+  "expiresAt": "REPLACE_WITH_AT_MOST_24_HOURS_AFTER_CREATION",
+  "source": {
+    "sourceSha": "REPLACE_SOURCE_COMMIT_SHA",
+    "treeSha": "REPLACE_SOURCE_TREE_SHA",
+    "daemonId": "REPLACE_ORIGINAL_DOCKER_DAEMON_ID",
+    "networkId": "REPLACE_ORIGINAL_NETWORK_ID",
+    "containerIds": ["REPLACE_ORIGINAL_CONTAINER_ID"],
+    "volumeNames": ["original_data_replace"],
+    "database": {
+      "systemIdentifier": "REPLACE_ORIGINAL_PG_SYSTEM_IDENTIFIER",
+      "name": "original_db_replace",
+      "schema": "public",
+      "user": "original_user_replace"
+    }
+  },
+  "target": {
+    "daemonId": "REPLACE_INDEPENDENT_DOCKER_DAEMON_ID",
+    "dockerContext": "default",
+    "projectName": "hsm-recovery-replace",
+    "networkId": "REPLACE_RESTORED_INTERNAL_NETWORK_ID",
+    "networkName": "hsm-recovery-replace-net",
+    "containers": {
+      "postgres": {
+        "id": "REPLACE_EXACT_RESTORED_CONTAINER_ID",
+        "name": "hsm-recovery-replace-postgres"
+      },
+      "redis": {
+        "id": "REPLACE_EXACT_RESTORED_CONTAINER_ID",
+        "name": "hsm-recovery-replace-redis"
+      },
+      "storage": {
+        "id": "REPLACE_EXACT_RESTORED_CONTAINER_ID",
+        "name": "hsm-recovery-replace-storage"
+      },
+      "mail": {
+        "id": "REPLACE_EXACT_RESTORED_CONTAINER_ID",
+        "name": "hsm-recovery-replace-mail"
+      }
+    },
+    "volumeNames": ["hsm-recovery-replace-data"],
+    "database": {
+      "systemIdentifier": "REPLACE_DIFFERENT_PG_SYSTEM_IDENTIFIER",
+      "name": "restored_db_replace",
+      "schema": "public",
+      "user": "restored_app_replace"
+    },
+    "ports": {
+      "api": 14000,
+      "web": 18080
+    },
+    "startupTimeoutMs": 30000
+  },
+  "forwardSchema": {
+    "sourceSha": "REPLACE_MATCHING_SOURCE_COMMIT_SHA",
+    "treeSha": "REPLACE_MATCHING_SOURCE_TREE_SHA",
+    "migrations": [
+      {
+        "name": "20261024120000_g3_financial_integration",
+        "sha256": "REPLACE_WITH_ACTUAL_CHECKSUM_AND_INCLUDE_ALL_SORTED_MIGRATIONS"
+      }
+    ],
+    "historySha256": "REPLACE_REVIEWED_OBSERVED_MIGRATION_HISTORY_SHA256",
+    "catalogSha256": "REPLACE_REVIEWED_OBSERVED_CATALOG_SHA256"
+  },
+  "rollback": {
+    "sourceSha": "REPLACE_PREVIOUS_ACCEPTED_COMMIT_SHA",
+    "treeSha": "REPLACE_PREVIOUS_ACCEPTED_TREE_SHA",
+    "images": {
+      "api": "registry.example.invalid/hsm/api@sha256:REPLACE_ACCEPTED_IMMUTABLE_DIGEST",
+      "web": "registry.example.invalid/hsm/web@sha256:REPLACE_ACCEPTED_IMMUTABLE_DIGEST",
+      "migrator": "registry.example.invalid/hsm/migrator@sha256:REPLACE_ACCEPTED_IMMUTABLE_DIGEST"
+    },
+    "web": {
+      "apiOrigin": "https://api.recovery.example.invalid",
+      "webOrigin": "https://web.recovery.example.invalid",
+      "configFingerprint": "REPLACE_APPROVED_WEB_PUBLIC_CONFIG_SHA256",
+      "onboardingV2": true,
+      "stripeSandbox": false
+    }
+  },
+  "runtimeConfigSha256": "REPLACE_EXACT_PRIVATE_ENV_FILE_SHA256",
+  "artifacts": {
+    "snapshot": {
+      "path": "snapshot.dump",
+      "sizeBytes": 1,
+      "sha256": "REPLACE_EXACT_ARTIFACT_BYTES_SHA256"
+    },
+    "objects": {
+      "path": "objects.json",
+      "sizeBytes": 1,
+      "sha256": "REPLACE_EXACT_ARTIFACT_BYTES_SHA256"
+    },
+    "restore": {
+      "path": "restore.json",
+      "sizeBytes": 1,
+      "sha256": "REPLACE_EXACT_ARTIFACT_BYTES_SHA256"
+    },
+    "keys": {
+      "path": "keys.json",
+      "sizeBytes": 1,
+      "sha256": "REPLACE_EXACT_ARTIFACT_BYTES_SHA256"
+    },
+    "acceptedRelease": {
+      "path": "acceptedRelease.json",
+      "sizeBytes": 1,
+      "sha256": "REPLACE_EXACT_ARTIFACT_BYTES_SHA256"
+    }
+  },
+  "checks": [
+    {
+      "id": "seeker-session",
+      "actor": "seeker",
+      "path": "/v1/auth/me",
+      "status": 200,
+      "sha256": "REPLACE_APPROVED_CANONICAL_JSON_SHA256"
+    },
+    {
+      "id": "provider-session",
+      "actor": "provider",
+      "path": "/v1/auth/me",
+      "status": 200,
+      "sha256": "REPLACE_APPROVED_CANONICAL_JSON_SHA256"
+    },
+    {
+      "id": "admin-session",
+      "actor": "admin",
+      "path": "/v1/auth/me",
+      "status": 200,
+      "sha256": "REPLACE_APPROVED_CANONICAL_JSON_SHA256"
+    },
+    {
+      "id": "private-owner",
+      "actor": "provider",
+      "path": "/v1/verification/documents/REPLACE_SAME_ISOLATED_DOCUMENT_ID/content",
+      "status": 200,
+      "sha256": "REPLACE_APPROVED_PRIVATE_DOCUMENT_SHA256"
+    },
+    {
+      "id": "private-wrong-role",
+      "actor": "seeker",
+      "path": "/v1/verification/documents/REPLACE_SAME_ISOLATED_DOCUMENT_ID/content",
+      "status": 404,
+      "sha256": null
+    },
+    {
+      "id": "private-anonymous",
+      "actor": "anonymous",
+      "path": "/v1/verification/documents/REPLACE_SAME_ISOLATED_DOCUMENT_ID/content",
+      "status": 401,
+      "sha256": null
+    },
+    {
+      "id": "reconciliation-legacy",
+      "actor": "admin",
+      "path": "/v1/money/operations/reconciliation/exceptions/REPLACE_DISTINCT_LEGACY_CASE_ID",
+      "status": 200,
+      "sha256": "REPLACE_APPROVED_CANONICAL_JSON_SHA256"
+    },
+    {
+      "id": "reconciliation-provenance",
+      "actor": "admin",
+      "path": "/v1/money/operations/reconciliation/exceptions/REPLACE_DISTINCT_PROVENANCE_CASE_ID",
+      "status": 200,
+      "sha256": "REPLACE_APPROVED_CANONICAL_JSON_SHA256"
+    }
+  ]
+}

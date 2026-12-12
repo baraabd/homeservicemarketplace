@@ -95,6 +95,7 @@ const EXCEPTION_SELECT = {
 } satisfies Prisma.MoneyReconciliationExceptionSelect;
 
 const EXCEPTION_SUBJECTS: readonly ReconciliationExceptionWireV1['subjectType'][] = [
+  'ExternalObservation',
   'PaymentConfirmation',
   'LedgerTransaction',
   'Refund',
