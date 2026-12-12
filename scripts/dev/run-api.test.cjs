@@ -1,0 +1,81 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const { spawnSync } = require('node:child_process');
+const fs = require('node:fs/promises');
+const os = require('node:os');
+const path = require('node:path');
+const { test } = require('node:test');
+
+async function fixture(t) {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'hsm API launch '));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  for (const relative of [
+    'scripts/dev/run-api.cjs',
+    'scripts/dev/start-api.cjs',
+    'scripts/dev/api-endpoint.cjs',
+    'scripts/runtime/toolchain.cjs',
+  ]) {
+    const target = path.join(root, relative);
+    await fs.mkdir(path.dirname(target), { recursive: true });
+    await fs.copyFile(path.resolve(__dirname, '../..', relative), target);
+  }
+  const cli = path.join(root, 'apps/api/node_modules/@nestjs/cli/bin/nest.js');
+  await fs.mkdir(path.dirname(cli), { recursive: true });
+  await fs.writeFile(
+    cli,
+    `console.log('LAUNCH_FIXTURE ' + JSON.stringify({
+      args: process.argv.slice(2), cwd: process.cwd(),
+      driver: process.env.STORAGE_DRIVER, origin: process.env.PUBLIC_API_URL,
+      fileSecretExported: Object.hasOwn(process.env, 'HSM_TEST_PRIVATE_FILE_VALUE')
+    }));
+    process.exitCode = 7;\n`,
+  );
+  return root;
+}
+
+function run(root, extra = {}) {
+  const env = { ...process.env };
+  for (const key of ['NODE_ENV', 'APP_ENV', 'PORT', 'HSM_TEST_PRIVATE_FILE_VALUE']) delete env[key];
+  return spawnSync(process.execPath, [path.join(root, 'scripts/dev/run-api.cjs')], {
+    cwd: os.tmpdir(),
+    env: { ...env, ...extra },
+    encoding: 'utf8',
+    timeout: 15_000,
+    windowsHide: true,
+  });
+}
+
+test('PowerShell watcher path launches local media from another cwd and preserves child exit status', async (t) => {
+  const root = await fixture(t);
+  const envFile = path.join(root, 'apps/api/.env.local');
+  const contents =
+    'STORAGE_DRIVER=s3\nPUBLIC_API_URL=https://api.example.test\nPORT=40591\nHSM_TEST_PRIVATE_FILE_VALUE=private-fixture\n';
+  await fs.writeFile(envFile, contents);
+  const result = run(root, { STORAGE_DRIVER: 's3', PUBLIC_API_URL: 'https://old.example.test' });
+  assert.equal(result.status, 7, result.stdout + result.stderr);
+  const capture = result.stdout.match(/^LAUNCH_FIXTURE (.+)$/mu);
+  assert.ok(capture, result.stdout + result.stderr);
+  assert.deepEqual(JSON.parse(capture[1]), {
+    args: ['start', '--watch', '--config', 'nest-cli.dev.json', '--path', 'tsconfig.dev.json'],
+    cwd: path.join(root, 'apps/api'),
+    driver: 'local',
+    origin: 'http://localhost:40591',
+    fileSecretExported: false,
+  });
+  assert.doesNotMatch(result.stdout + result.stderr, /private-fixture|old\.example|api\.example/u);
+  assert.equal(await fs.readFile(envFile, 'utf8'), contents);
+});
+
+test('PowerShell watcher path refuses production before spawning any Nest child', async (t) => {
+  const root = await fixture(t);
+  await fs.writeFile(path.join(root, 'apps/api/.env.local'), 'APP_ENV=prod\n');
+  const result = run(root);
+  assert.equal(result.status, 1);
+  assert.match(
+    result.stderr,
+    /Local API development cannot run with a production or staging environment/u,
+  );
+  assert.doesNotMatch(result.stdout, /LAUNCH_FIXTURE/u);
+  assert.ok(!result.stderr.includes(root));
+});

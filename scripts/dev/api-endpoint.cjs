@@ -6,8 +6,8 @@ const { parseEnv } = require('node:util');
 
 const API_ENV_PATHS = ['apps/api/.env.local', 'apps/api/.env', '.env.local', '.env'];
 
-/** Match Nest's file precedence, then the process override. Never export private values. */
-async function apiPort(root, environment = process.env) {
+/** Server-side only. Match Nest's file precedence, then the process override. */
+async function readApiEnvironment(root, environment = process.env) {
   const values = {};
   for (const file of [...API_ENV_PATHS].reverse()) {
     try {
@@ -17,7 +17,17 @@ async function apiPort(root, environment = process.env) {
         throw new Error('An API environment file is unreadable', { cause: error });
     }
   }
-  const port = Number(environment.PORT ?? values.PORT ?? 4000);
+  return { ...values, ...environment };
+}
+
+/** Return only the port to callers that build public browser configuration. */
+async function apiPort(root, environment = process.env) {
+  const values = await readApiEnvironment(root, environment);
+  return validatedApiPort(values.PORT);
+}
+
+function validatedApiPort(value) {
+  const port = Number(value ?? 4000);
   if (!Number.isInteger(port) || port < 1 || port > 65535)
     throw new Error('API PORT must be an integer between 1 and 65535');
   return port;
@@ -73,4 +83,11 @@ async function webApiEndpoint({
   };
 }
 
-module.exports = { API_ENV_PATHS, apiPort, apiOrigin, webApiEndpoint };
+module.exports = {
+  API_ENV_PATHS,
+  readApiEnvironment,
+  validatedApiPort,
+  apiPort,
+  apiOrigin,
+  webApiEndpoint,
+};

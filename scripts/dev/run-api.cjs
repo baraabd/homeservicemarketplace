@@ -18,10 +18,9 @@ const http = require('node:http');
 const net = require('node:net');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
-const { apiPort } = require('./preflight.cjs');
+const { localApiLaunch } = require('./start-api.cjs');
 
 const ROOT = path.resolve(__dirname, '../..');
-const API_DIR = path.join(ROOT, 'apps/api');
 const POLL_MS = 1_000;
 const READY_DEADLINE_MS = Number(process.env.HSM_READY_DEADLINE_MS ?? 180_000);
 
@@ -106,10 +105,11 @@ async function watchMilestones(port, child, log) {
 }
 
 async function main({ log = console.log } = {}) {
-  const port = await apiPort(ROOT);
+  const launch = await localApiLaunch({ root: ROOT });
+  const port = Number(new URL(launch.env.PUBLIC_API_URL).port || '80');
   let nest;
   try {
-    nest = require.resolve('@nestjs/cli/bin/nest.js', { paths: [API_DIR] });
+    nest = require.resolve('@nestjs/cli/bin/nest.js', { paths: [launch.cwd] });
   } catch {
     console.error(
       'FAIL The Nest CLI is not installed for apps/api. Run pnpm install --frozen-lockfile.',
@@ -117,11 +117,13 @@ async function main({ log = console.log } = {}) {
     process.exitCode = 1;
     return;
   }
-  const child = spawn(
-    process.execPath,
-    [nest, 'start', '--watch', '--config', 'nest-cli.dev.json', '--path', 'tsconfig.dev.json'],
-    { cwd: API_DIR, stdio: 'inherit', shell: false },
-  );
+  log('Local media enabled: project disk storage; no S3/CDN is required.');
+  const child = spawn(process.execPath, [nest, ...launch.args], {
+    cwd: launch.cwd,
+    env: launch.env,
+    stdio: 'inherit',
+    shell: false,
+  });
   for (const signal of ['SIGINT', 'SIGTERM']) {
     process.on(signal, () => {
       if (child.exitCode === null) child.kill(signal);
@@ -141,7 +143,7 @@ module.exports = { canConnect, readiness, watchMilestones };
 
 if (require.main === module) {
   main().catch((error) => {
-    const safe = /^(API |An API )/u.test(error.message);
+    const safe = /^(API |An API |Local API )/u.test(error.message);
     console.error(`FAIL ${safe ? error.message : 'The API dev server could not be started.'}`);
     process.exitCode = 1;
   });

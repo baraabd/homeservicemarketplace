@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { lstatSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { lstatSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 
@@ -139,15 +139,25 @@ export function resolveLocalRoot(
   if (!workspace) return { path: resolve(process.cwd(), defaultDirName), source: 'cwd-default' };
 
   // Only the two historical locations in THIS checkout are considered. No
-  // object lookup, cross-namespace fallback, copy, delete or directory scan.
-  // Preserve a sole old API-local root; fail closed if both contain roots so
-  // cleanup cannot certify absence from only half of the stored media.
+  // object lookup, cross-namespace fallback, copy, delete or recursive scan.
+  // An empty, unmarked directory is not a competing store. Retain the sole
+  // populated root, or choose the canonical location when both are empty.
+  // Any entry (including a marker, unfinished write or unknown file) makes a
+  // root authoritative: two such roots must still fail closed so cleanup
+  // cannot certify absence from only half of the stored media.
   const canonical = join(workspace, defaultDirName);
   const legacy = join(workspace, 'apps', 'api', defaultDirName);
   const canonicalIdentity = existingDirectoryIdentity(canonical);
   const legacyIdentity = existingDirectoryIdentity(legacy);
   if (canonicalIdentity && legacyIdentity && canonicalIdentity !== legacyIdentity) {
-    throw new LocalStorageRootConfigurationError('ambiguous-default-roots');
+    const canonicalEmpty = isEmptyLocalRoot(canonical);
+    const legacyEmpty = isEmptyLocalRoot(legacy);
+    if (!canonicalEmpty && !legacyEmpty) {
+      throw new LocalStorageRootConfigurationError('ambiguous-default-roots');
+    }
+    if (canonicalEmpty && !legacyEmpty) {
+      return { path: legacy, source: 'legacy-workspace-default' };
+    }
   }
   if (!canonicalIdentity && legacyIdentity) {
     return { path: legacy, source: 'legacy-workspace-default' };
@@ -191,6 +201,15 @@ function existingDirectoryIdentity(path: string): string | null {
       if (entryExists) throw new LocalStorageRootConfigurationError('unavailable-default-root');
       return null;
     }
+    return throwLocalRootFault(error);
+  }
+}
+
+function isEmptyLocalRoot(path: string): boolean {
+  try {
+    return readdirSync(path).length === 0;
+  } catch (error) {
+    // Unreadable or disappearing directories are never evidence of emptiness.
     return throwLocalRootFault(error);
   }
 }

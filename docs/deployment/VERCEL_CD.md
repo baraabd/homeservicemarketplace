@@ -1,6 +1,21 @@
-# إعادة تشغيل النشر المستمر على Vercel
+# النشر اليدوي المعتمد على Vercel
 
-تاريخ الإعداد: 2026-11-03. النطاق: **Mode A — Integration and Bug-Fix**.
+آخر تحديث: 2026-12-12. النطاق: **التطوير المحلي حتى اعتماد الإصدار المستضاف**.
+
+## سياسة المرحلة الحالية
+
+تستمر فحوص CI عند رفع الكود ودمج طلبات السحب، لكن ذلك لا يشغّل نشر Vercel.
+ملف `cd-vercel.yml` يقبل التشغيل اليدوي فقط، ويتطلب اختيار
+`confirm_deployment=true` مع مفتاح البيئة المفعّل ومصدر اجتاز جميع الفحوص.
+يبقى الخيار غير محدد افتراضيًا، ويظل `git.deploymentEnabled=false` في
+`apps/web/vercel.json`. اترك `HSM_STAGING_CD_ENABLED` و
+`HSM_PRODUCTION_CD_ENABLED` غائبين أو `false` طوال التطوير المحلي.
+
+لا يوجد workflow في المستودع ينشر إلى Railway. ربط GitHub الأصلي في Railway
+إعداد مستقل عن ملفات المستودع؛ يجب أن يبقى Auto Deploy معطّلًا أو المصدر
+مفصولًا خلال هذه المرحلة. تعديل YAML لا يغيّر حالة هذا الربط في حساب الاستضافة.
+عند اعتماد الاختبار المستضاف لاحقًا يُنشر API والواجهة من المصدر المقبول نفسه
+وفق المتطلبات أدناه، وبإجراء نشر صريح.
 
 هذه تعليمات CD الحالية للواجهة. وجود الملفات لا يعني إعداد حسابات الاستضافة
 أو GitHub Environments أو نجاح نشر مستضاف. المسار الجديد ينشر الواجهة بعد
@@ -41,7 +56,8 @@ migrations. إكمال CD للـAPI يتطلب ربط حساب الاستضاف�
 `HSM_STAGING_CD_ENABLED=true` بعد تجهيز API وPreview وتقييد GitHub Environment
 إلى `develop`. يتطلب النشر من `main` موافقة منفصلة وضبط
 `HSM_PRODUCTION_CD_ENABLED=true` بعد تفعيل حماية بيئة الإنتاج.
-ينطبق الفصل على push والتشغيل اليدوي. عندما يغيب مفتاح البيئة تُتخطى المهمة.
+ينطبق الفصل على التشغيل اليدوي المؤكد فقط. عندما يغيب مفتاح البيئة تُتخطى
+المهمة. لا يشغّل push أو دمج PR هذا المسار حتى لو بقي مفتاح بيئة قديم مفعّلًا.
 
 أثناء انتقال الفرعين راجع قيمة المفتاح القديم `HSM_CD_ENABLED` واتركه معطلاً
 ما دام أحد الفرعين يشغل النسخة القديمة. طابق فرع Railway الفعلي قبل الدمج في
@@ -246,8 +262,8 @@ RESEND_API_KEY وحدها لا تغيّر محول البريد الحالي. ر
 
 ## 8. تسلسل CD
 
-`.github/workflows/cd-vercel.yml` يبدأ عند push إلى develop/main أو
-تشغيل يدوي من الفرع الموافق. بوابة الانتظار للقراءة فقط ومدتها القصوى
+`.github/workflows/cd-vercel.yml` يبدأ عند تشغيل يدوي مؤكد من الفرع الموافق
+مع مفتاح البيئة المفعّل. بوابة الانتظار للقراءة فقط ومدتها القصوى
 30 دقيقة؛ لا يبدأ deployment قبل نجاحها.
 
 1. تثبيت full SHA وفرع الهدف.
@@ -297,10 +313,10 @@ refresh/logout، رفع هوية، فحص ClamAV، موافقة Admin، booking 
 
 ## 9. أول تشغيل وإعادة المحاولة
 
-بعد الدمج والإعداد وصحة API يبدأ النشر مع push الموافق. لإعادة المحاولة
-بعد تصحيح إعداد أو إعادة check فاشل، افتح Actions → Vercel continuous
-delivery → Run workflow:
+بعد اعتماد الإصدار والإعداد وصحة API، أو لإعادة المحاولة بعد تصحيح إعداد
+أو إعادة check فاشل، افتح Actions → Vercel manual release → Run workflow:
 
+- فعّل `confirm_deployment` فقط عند اعتماد النشر المستضاف.
 - Branch=develop وTarget=staging، أو Branch=main وTarget=production.
 - source_sha هو SHA الكامل لرأس الفرع الذي اجتاز فحوص push.
 
@@ -308,7 +324,8 @@ delivery → Run workflow:
 
 ```bash
 gh workflow run cd-vercel.yml --repo baraabd/homeservicemarketplace \
-  --ref develop -f target=staging -f source_sha=FULL_CURRENT_DEVELOP_SHA
+  --ref develop -f confirm_deployment=true -f target=staging \
+  -f source_sha=FULL_CURRENT_DEVELOP_SHA
 ```
 
 استبدل FULL_CURRENT_DEVELOP_SHA بالقيمة الحقيقية.
@@ -355,8 +372,9 @@ gh workflow run cd-vercel.yml --repo baraabd/homeservicemarketplace \
 على النطاق. يمكن إصدار بناء مباشر للـSHA المختبر عبر واجهة Vercel بعد
 مراجعة فحوصه، مع نشر الـAPI المطابق أولًا. في الإنتاج يُنشأ البناء دون نقل
 النطاق، ويُفحص عنوانه الثابت ثم يُرقّى. تبقى دورة CD الموجودة خاضعة
-للمتغيرين `HSM_STAGING_CD_ENABLED` و`HSM_PRODUCTION_CD_ENABLED` وأسرار
-GitHub Environments؛ إصلاح إعدادات Vercel وحده لا يفعّلها.
+للتشغيل اليدوي المؤكد والمتغيرين `HSM_STAGING_CD_ENABLED` و
+`HSM_PRODUCTION_CD_ENABLED` وأسرار GitHub Environments؛ إصلاح إعدادات Vercel
+وحده لا يفعّلها، ولا يفعّل push أو الدمج النشر.
 
 ## أصل المصادقة في نشرات الإنتاج
 
