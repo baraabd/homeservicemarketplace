@@ -97,6 +97,8 @@ export interface FinancialReconciliationStatusV1 {
   lastSuccessAt: string | null;
   runId: string | null;
   reason: string | null;
+  /** One completed sandbox window is never a financial launch approval. */
+  scope?: { mode: 'SANDBOX'; currency: string; startsAt: string; endsAt: string };
 }
 
 export interface FinancialOperationsSummaryV1 {
@@ -142,6 +144,8 @@ export interface FinancialReconciliationDetailV1 {
   exception: ReconciliationExceptionWireV1;
   allowedActions: FinancialReconciliationAction[];
   provenance: FinancialReportProvenanceV1;
+  /** Additive R34 operation identity; absent on legacy exceptions. */
+  operation?: FinancialReconciliationProvenanceV2 | null;
 }
 
 /** Coordinated R34 handoff only: R33 exposes no mutation route or balancing action. */
@@ -195,4 +199,108 @@ export interface FinancialReconciliationProvenanceV2 {
   sourceWindowId: string;
   lastCheckedAt: string;
   originalEvidenceDigest: string;
+}
+
+export interface FinancialReconciliationApprovalRequestV2 {
+  contractVersion: 'hsm.reconciliation.v2';
+  /** Immutable server proposal required for the legacy explicit-payload route. */
+  proposalId: string;
+  makerUserId: string;
+  proposal: FinancialReconciliationActionRequestV2;
+  idempotencyKey: string;
+}
+export interface FinancialReconciliationApprovalResultV2 {
+  contractVersion: 'hsm.reconciliation.v2';
+  approvalDecisionId: string;
+  payloadHash: string;
+  expiresAt: string;
+}
+export interface FinancialReconciliationRunRequestV2 {
+  contractVersion: 'hsm.reconciliation.v2';
+  currency: string;
+  startsAt: string;
+  endsAt: string;
+  idempotencyKey: string;
+  expectedSourceId?: string;
+}
+export interface FinancialReconciliationRunV2 {
+  contractVersion: 'hsm.reconciliation.v2';
+  id: string;
+  windowId: string;
+  state: 'RUNNING' | 'COMPLETED' | 'BLOCKED' | 'FAILED';
+  sourceKind: 'PROVIDER_STATEMENT';
+  mode: 'SANDBOX';
+  currency: string;
+  startsAt: string;
+  endsAt: string;
+  startedAt: string;
+  completedAt: string | null;
+  lastCheckedAt: string;
+  sourceComplete: boolean;
+  evidenceDigest: string | null;
+  matchedCount: number;
+  unmatchedCount: number;
+  failureCode: string | null;
+}
+export interface FinancialReconciliationRunsV2 {
+  contractVersion: 'hsm.reconciliation.v2';
+  items: FinancialReconciliationRunV2[];
+  status: FinancialReconciliationStatusV1;
+  canRun: boolean;
+  limit: number;
+  allowedCurrencies: string[];
+  source: { id: string; kind: 'STRIPE_SANDBOX'; mode: 'SANDBOX' } | null;
+  windowPolicy: { maxWindowSeconds: number; latestEndAt: string };
+}
+export interface FinancialReconciliationProposalRequestV2 {
+  contractVersion: 'hsm.reconciliation.v2';
+  proposal: FinancialReconciliationActionRequestV2;
+  idempotencyKey: string;
+}
+export interface FinancialReconciliationProposalApprovalRequestV2 {
+  contractVersion: 'hsm.reconciliation.v2';
+  idempotencyKey: string;
+}
+export interface FinancialReconciliationProposalV2 {
+  contractVersion: 'hsm.reconciliation.v2';
+  id: string;
+  makerUserId: string;
+  proposal: FinancialReconciliationActionRequestV2;
+  createdAt: string;
+  expiresAt: string;
+  status: 'PENDING_APPROVAL' | 'APPROVED' | 'EXPIRED' | 'STALE' | 'ACCEPTED' | 'APPROVAL_REVOKED';
+  approval: { approvalDecisionId: string; checkerUserId: string; expiresAt: string } | null;
+  acceptedDecisionId: string | null;
+  canApprove: boolean;
+  canExecute: boolean;
+}
+export interface FinancialReconciliationProposalsV2 {
+  contractVersion: 'hsm.reconciliation.v2';
+  items: FinancialReconciliationProposalV2[];
+  limit: 25;
+  nextBeforeRevision: number | null;
+}
+export interface FinancialReconciliationCaseV2 {
+  contractVersion: 'hsm.reconciliation.v2';
+  exceptionId: string;
+  kind: ReconciliationExceptionWireV1['kind'];
+  subjectType: ReconciliationExceptionWireV1['subjectType'];
+  subjectId: string;
+  resolvedAt: string | null;
+  operation: FinancialReconciliationProvenanceV2;
+  scope: { mode: 'SANDBOX'; currency: string; startsAt: string; endsAt: string };
+  allowedActions: FinancialReconciliationAction[];
+  canApprove: boolean;
+  decisions: {
+    id: string;
+    revision: number;
+    action: FinancialReconciliationAction;
+    reasonCode: string;
+    makerUserId: string;
+    checkerUserId: string | null;
+    payloadHash: string;
+    correctionTransactionId: string | null;
+    createdAt: string;
+  }[];
+  historyTruncated: boolean;
 }

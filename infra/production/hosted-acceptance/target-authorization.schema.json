@@ -1,0 +1,594 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://homeservicemarketplace.invalid/schemas/hosted-acceptance/target-authorization-v1",
+  "title": "HSM R37 bounded hosted authorization envelope",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["payload", "signature"],
+  "properties": {
+    "payload": {
+      "$ref": "#/$defs/authorization"
+    },
+    "signature": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9+/]{86}==$",
+      "description": "Ed25519 over UTF-8 recursively key-sorted canonical JSON payload."
+    }
+  },
+  "$defs": {
+    "identifier": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:@-]{2,100}$"
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "timestamp": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$"
+    },
+    "service": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["origin", "serviceId", "addresses"],
+      "properties": {
+        "origin": {
+          "type": "string",
+          "format": "uri",
+          "pattern": "^https://[a-z0-9.-]+$",
+          "description": "Runtime also requires a canonical public DNS hostname on port 443, with no userinfo, trailing slash, query, wildcard or special-use suffix."
+        },
+        "serviceId": {
+          "$ref": "#/$defs/identifier"
+        },
+        "addresses": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 4,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "format": "ipv4"
+          },
+          "description": "Every A record must match this exact set. Runtime rejects all private, loopback, link-local, metadata, multicast and other special-use ranges; IPv6 is unsupported."
+        }
+      }
+    },
+    "target": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["accountId", "environmentId", "region", "isolationReference", "api", "web"],
+      "properties": {
+        "accountId": {
+          "$ref": "#/$defs/identifier"
+        },
+        "environmentId": {
+          "$ref": "#/$defs/identifier"
+        },
+        "region": {
+          "$ref": "#/$defs/identifier"
+        },
+        "isolationReference": {
+          "$ref": "#/$defs/identifier"
+        },
+        "api": {
+          "$ref": "#/$defs/service"
+        },
+        "web": {
+          "$ref": "#/$defs/service"
+        }
+      }
+    },
+    "release": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "sourceSha",
+        "sourceTreeSha",
+        "images",
+        "apiConfigSha256",
+        "webConfigFingerprint"
+      ],
+      "properties": {
+        "sourceSha": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{40}$"
+        },
+        "sourceTreeSha": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{40}$"
+        },
+        "images": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["api", "web", "migrator"],
+          "properties": {
+            "api": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9./_-]{2,200}@sha256:[a-f0-9]{64}$"
+            },
+            "web": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9./_-]{2,200}@sha256:[a-f0-9]{64}$"
+            },
+            "migrator": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9./_-]{2,200}@sha256:[a-f0-9]{64}$"
+            }
+          }
+        },
+        "apiConfigSha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "webConfigFingerprint": {
+          "$ref": "#/$defs/sha256"
+        }
+      }
+    },
+    "budgets": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "requestsPerSecond",
+        "maxConnections",
+        "maxRequests",
+        "maxTotalBytes",
+        "maxResponseBytes",
+        "requestTimeoutMs",
+        "maxDurationMs",
+        "maxErrorRate",
+        "maxConsecutiveErrors",
+        "maxLatencyMs",
+        "maxP95LatencyMs",
+        "errorRateMinSamples"
+      ],
+      "properties": {
+        "requestsPerSecond": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50
+        },
+        "maxConnections": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 16
+        },
+        "maxRequests": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2000
+        },
+        "maxTotalBytes": {
+          "type": "integer",
+          "minimum": 65536,
+          "maximum": 268435456
+        },
+        "maxResponseBytes": {
+          "type": "integer",
+          "minimum": 1024,
+          "maximum": 1048576
+        },
+        "requestTimeoutMs": {
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 15000
+        },
+        "maxDurationMs": {
+          "type": "integer",
+          "minimum": 1000,
+          "maximum": 3600000
+        },
+        "maxErrorRate": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 0.1
+        },
+        "maxConsecutiveErrors": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10
+        },
+        "maxLatencyMs": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 15000
+        },
+        "maxP95LatencyMs": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 15000
+        },
+        "errorRateMinSamples": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 20
+        }
+      },
+      "description": "These are engineering hard ceilings, not approved defaults. Every value must be selected by the independent approver. A request reserves maxResponseBytes + 65536 against maxTotalBytes before DNS/connection; this is conservative application/connection accounting, not an exact wire-byte meter."
+    },
+    "subject": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["userId", "roles", "cookieSha256"],
+      "properties": {
+        "userId": {
+          "$ref": "#/$defs/identifier"
+        },
+        "roles": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 3,
+          "uniqueItems": true,
+          "items": {
+            "enum": ["customer", "provider", "admin"]
+          }
+        },
+        "cookieSha256": {
+          "$ref": "#/$defs/sha256"
+        }
+      }
+    },
+    "profile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "requests", "concurrency"],
+      "properties": {
+        "name": {
+          "enum": ["normal", "burst", "post-burst-recovery"]
+        },
+        "requests": {
+          "type": "integer",
+          "minimum": 20,
+          "maximum": 600
+        },
+        "concurrency": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 16
+        }
+      }
+    },
+    "failure": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["dependency", "faultReference", "samplesPerPhase", "intervalMs"],
+      "properties": {
+        "dependency": {
+          "enum": ["postgres", "redis"]
+        },
+        "faultReference": {
+          "$ref": "#/$defs/identifier"
+        },
+        "samplesPerPhase": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 60
+        },
+        "intervalMs": {
+          "type": "integer",
+          "minimum": 1000,
+          "maximum": 30000
+        }
+      }
+    },
+    "workload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema", "datasetSha256", "subjects", "privateDocument", "profiles", "failure"],
+      "properties": {
+        "schema": {
+          "const": "hsm.hosted-workload/v1"
+        },
+        "datasetSha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "subjects": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["customer", "provider", "admin"],
+          "properties": {
+            "customer": {
+              "$ref": "#/$defs/subject"
+            },
+            "provider": {
+              "$ref": "#/$defs/subject"
+            },
+            "admin": {
+              "$ref": "#/$defs/subject"
+            }
+          }
+        },
+        "privateDocument": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["id", "sha256"],
+              "properties": {
+                "id": {
+                  "$ref": "#/$defs/identifier"
+                },
+                "sha256": {
+                  "$ref": "#/$defs/sha256"
+                }
+              }
+            }
+          ]
+        },
+        "profiles": {
+          "type": "array",
+          "maxItems": 3,
+          "items": {
+            "$ref": "#/$defs/profile"
+          }
+        },
+        "failure": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/failure"
+            }
+          ]
+        }
+      }
+    },
+    "authorization": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema",
+        "runId",
+        "suite",
+        "approverId",
+        "operatorId",
+        "stopOwnerId",
+        "operatorKeySha256",
+        "runnerId",
+        "nonceDirectory",
+        "issuedAt",
+        "startsAt",
+        "expiresAt",
+        "target",
+        "release",
+        "deploymentSha256",
+        "budgets",
+        "workload"
+      ],
+      "properties": {
+        "schema": {
+          "const": "hsm.hosted-authorization/v1"
+        },
+        "runId": {
+          "$ref": "#/$defs/identifier"
+        },
+        "suite": {
+          "enum": ["SECURITY", "LOAD", "FAILURE_OBSERVATION"]
+        },
+        "approverId": {
+          "$ref": "#/$defs/identifier"
+        },
+        "operatorId": {
+          "$ref": "#/$defs/identifier"
+        },
+        "stopOwnerId": {
+          "$ref": "#/$defs/identifier"
+        },
+        "operatorKeySha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "runnerId": {
+          "$ref": "#/$defs/identifier"
+        },
+        "nonceDirectory": {
+          "type": "string",
+          "pattern": "^/",
+          "description": "Exact pre-provisioned owner-only persistent directory on the named runner, outside the checkout. Never delete or reset receipts to retry."
+        },
+        "issuedAt": {
+          "$ref": "#/$defs/timestamp"
+        },
+        "startsAt": {
+          "$ref": "#/$defs/timestamp"
+        },
+        "expiresAt": {
+          "$ref": "#/$defs/timestamp"
+        },
+        "target": {
+          "$ref": "#/$defs/target"
+        },
+        "release": {
+          "$ref": "#/$defs/release"
+        },
+        "deploymentSha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "budgets": {
+          "$ref": "#/$defs/budgets"
+        },
+        "workload": {
+          "$ref": "#/$defs/workload"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "suite": {
+                "const": "SECURITY"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "workload": {
+                "properties": {
+                  "privateDocument": {
+                    "type": "object"
+                  },
+                  "profiles": {
+                    "maxItems": 0
+                  },
+                  "failure": {
+                    "type": "null"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "suite": {
+                "const": "LOAD"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "workload": {
+                "properties": {
+                  "privateDocument": {
+                    "type": "null"
+                  },
+                  "profiles": {
+                    "minItems": 3,
+                    "maxItems": 3
+                  },
+                  "failure": {
+                    "type": "null"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "suite": {
+                "const": "FAILURE_OBSERVATION"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "workload": {
+                "properties": {
+                  "privateDocument": {
+                    "type": "null"
+                  },
+                  "profiles": {
+                    "maxItems": 0
+                  },
+                  "failure": {
+                    "type": "object"
+                  }
+                }
+              }
+            }
+          }
+        }
+      ],
+      "description": "Runtime additionally verifies all signatures, independent pins/identities, one-hour window, monotone budgets, exact three distinct current synthetic subjects, ordered load phases, enough request budget for 11 identity probes, one-use runner binding, and the unchanged canonical G3 gate. JSON Schema alone is never execution authority."
+    },
+    "deploymentEnvelope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["payload", "signature"],
+      "properties": {
+        "payload": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "schema",
+            "observerId",
+            "observedAt",
+            "targetSha256",
+            "releaseSha256",
+            "controlPlaneEvidenceSha256",
+            "recordReference"
+          ],
+          "properties": {
+            "schema": {
+              "const": "hsm.hosted-deployment/v1"
+            },
+            "observerId": {
+              "$ref": "#/$defs/identifier"
+            },
+            "observedAt": {
+              "$ref": "#/$defs/timestamp"
+            },
+            "targetSha256": {
+              "$ref": "#/$defs/sha256"
+            },
+            "releaseSha256": {
+              "$ref": "#/$defs/sha256"
+            },
+            "controlPlaneEvidenceSha256": {
+              "$ref": "#/$defs/sha256"
+            },
+            "recordReference": {
+              "$ref": "#/$defs/identifier"
+            }
+          }
+        },
+        "signature": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9+/]{86}==$",
+          "description": "Ed25519 over UTF-8 recursively key-sorted canonical JSON payload."
+        }
+      }
+    },
+    "executionInputs": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "authorization",
+        "approvalPublicKey",
+        "deployment",
+        "deploymentPublicKey",
+        "operatorPrivateKey",
+        "credentials",
+        "outputDirectory"
+      ],
+      "properties": {
+        "authorization": {
+          "type": "string",
+          "pattern": "^/"
+        },
+        "approvalPublicKey": {
+          "type": "string",
+          "pattern": "^/"
+        },
+        "deployment": {
+          "type": "string",
+          "pattern": "^/"
+        },
+        "deploymentPublicKey": {
+          "type": "string",
+          "pattern": "^/"
+        },
+        "operatorPrivateKey": {
+          "type": "string",
+          "pattern": "^/"
+        },
+        "credentials": {
+          "type": "string",
+          "pattern": "^/"
+        },
+        "outputDirectory": {
+          "type": "string",
+          "pattern": "^/"
+        }
+      }
+    }
+  }
+}

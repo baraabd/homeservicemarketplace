@@ -40,8 +40,9 @@ interface BidFormSubmission {
 
 import { mapAvailableJobToLegacy } from '../../../../lib/provider/available-jobs-adapter';
 import { RequestMediaGallery } from '../../ds/RequestMediaGallery';
+import { PullUpControl } from '../PullUpControl';
 import { resolveMediaUrl } from '../../../../lib/media-url';
-import { ChevronUp, X, Star, CheckCircle2, MapPin, Navigation, Send } from 'lucide-react';
+import { X, Star, CheckCircle2, MapPin, Navigation, Send } from 'lucide-react';
 // Leaflet powers the map. Kept in THIS module and nowhere else: it is the
 // single heaviest dependency in the provider bundle, and it only earns its
 // weight on the jobs route. Importing it from the shell would pull it into
@@ -845,7 +846,12 @@ export function LiveJobsScreen() {
   //      mid-poll (the effect cleanup + remount re-establishes the
   //      baseline cleanly).
   const seenRequestIdsRef = useRef<Set<string> | null>(null);
+  const previousWorkAreaKey = useRef(workAreaKey);
   useEffect(() => {
+    // Initial state already belongs to this area. Resetting on mount can
+    // overwrite a click made before the first passive effects have run.
+    if (previousWorkAreaKey.current === workAreaKey) return;
+    previousWorkAreaKey.current = workAreaKey;
     // A detail/offer selected in the previous area must not survive approval
     // of a new one. Existing bookings live on their separate route.
     setDetailReq(null);
@@ -1253,36 +1259,12 @@ export function LiveJobsScreen() {
             or the bidding modal is open. */}
         {!sheetOpen && !detailReq && !biddingReq && (
           <div className="pointer-events-none absolute inset-x-0 bottom-4 z-[1000] flex justify-center px-4">
-            <motion.button
-              type="button"
-              data-testid="pull-up-control"
-              className="pointer-events-auto flex min-h-11 max-w-full flex-col items-center justify-center gap-1"
-              onClick={() => setSheetOpen(true)}
-              animate={{ y: [0, -6, 0] }}
-              transition={{ repeat: Infinity, duration: 1.8 }}
-            >
-              <div className="bg-white/90 backdrop-blur-md rounded-full px-4 py-2 shadow-lg border border-white/20 flex items-center gap-2">
-                <ChevronUp size={14} className="text-slate-500" />
-                <span className="text-slate-700" style={{ fontSize: '12px', fontWeight: 600 }}>
-                  {L.drag}
-                </span>
-                <span
-                  className="w-5 h-5 rounded-full bg-blue-600 text-white flex items-center justify-center"
-                  style={{ fontSize: '10px', fontWeight: 800 }}
-                  data-testid="job-count-badge"
-                >
-                  {/*
-                  Reflects the count of cards the operator will see when
-                  they pull the bottom sheet up — i.e. activeReqs after
-                  the all/pending/bidding filter is applied. The earlier
-                  shape (pending count regardless of filter) drifted from
-                  the sheet contents whenever the filter wasn't 'all'.
-                */}
-                  {filteredReqs.length}
-                  {availableRequestsQuery.hasNextPage ? '+' : ''}
-                </span>
-              </div>
-            </motion.button>
+            <PullUpControl
+              label={L.drag}
+              count={filteredReqs.length}
+              hasMore={availableRequestsQuery.hasNextPage}
+              onOpen={() => setSheetOpen(true)}
+            />
           </div>
         )}
       </div>

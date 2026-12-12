@@ -22,3 +22,15 @@ The combined services/phone browser suite passed all 28 cases on the production 
 ## API and rollout
 
 No database, API authentication, role or phone-verification changes. Optional shared input props preserve existing auth callers. No new dependency. Review through a separate task PR; rollback is an ordinary source revert.
+
+## R27 performance regression follow-up
+
+The exact phone PR graph initially measured 78,494 Brotli bytes (76.654 KiB) for the provider-onboarding route, exceeding its unchanged 75 KiB ceiling. Its eager basic-details import made every onboarding route download the photo pipeline and editable phone-country controls.
+
+The basic-details form now loads at its existing task route boundary. The onboarding shell, navigation, correction-focus observer and autosave coordinator remain mounted. Local loading feedback is translated and announced; a failed task chunk offers the established reload action while leaving the return-to-tasks action usable. Phone parsing, country selection, verified identity and save contracts are unchanged.
+
+Using the unchanged R27 `bundle-report.mjs` and `check-budgets.mjs` tools, the repaired graph measured 65.385 KiB for provider onboarding; all 10 bundle checks passed. Auth remained under its separate 20 KiB ceiling (19.947 KiB), and the shell remained under 185 KiB (182.6 KiB). No budget, measurement harness, dependency, compression setting or feature coverage changed.
+
+Focused regression checks passed 121 tests across five Vitest files. The production Chromium matrix passed 96 cases across desktop, tablet and mobile, including English/Arabic delayed and failed task downloads, deferred correction-link focus, national/localized phone input, immutable verified phones, keyboard interaction, canvas uploads and overflow. Web and E2E TypeScript, scoped ESLint and the production build passed. These browser scenarios use explicit API fixtures; they do not substitute for real-service authorization and persistence gates.
+
+The R08 real-service negative fixture now uses a genuinely too-short phone (`12`). National notation is intentionally accepted by the new UX, so the former `0944 123` fixture no longer represented invalid input. The test explicitly observes that no IDENTITY PATCH is issued and still checks unchanged draft version and stored phone. The full R08 real-service lane remains an exact-head CI gate.

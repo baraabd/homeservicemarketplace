@@ -25,6 +25,8 @@ const baseEnvSchema = z.object({
   OPENAI_MODEL: optionalProviderSetting(z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:/-]{1,199}$/u)),
   REQUEST_INTAKE_AI_TIMEOUT_MS: z.coerce.number().int().min(500).max(20_000).default(8_000),
   MONEY_REFUND_AUTHORIZATION_ENABLED: trueish.default(false),
+  // Independent statement reads and operator workflows require an explicit rollout.
+  MONEY_RECONCILIATION_ENABLED: trueish.default(false),
   // Secret manager supplied sandbox configuration; never serialize or log this value.
   MONEY_STRIPE_SANDBOX_JSON: z.string().max(65536).default(''),
   MONEY_STRIPE_PUBLISHABLE_KEY: z

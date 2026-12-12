@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { lazy, useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router';
 
 import { Button } from '../../../components/ds/Button';
-import { ProviderButton, ProviderStickyActionRow } from '../../provider-ui';
+import { AsyncBoundary } from '../../../AsyncBoundary';
+import { ProviderButton, ProviderSkeleton, ProviderStickyActionRow } from '../../provider-ui';
 import { AutosaveStatus } from './AutosaveStatus';
 import {
   useOnboardingAutosave,
@@ -20,13 +21,19 @@ import { ReviewFeedback } from './ReviewFeedback';
 import { ExitBlockedNotice } from './ExitBlockedNotice';
 import { useOnboardingExit } from '../autosave/useOnboardingExit';
 import { EXIT_COPY } from '../copy/exit-copy';
-import { BasicsTask } from './BasicsTaskScreen';
 import { ServicesTask } from './ServicesTaskScreen';
 import { ServiceAreaTask } from './ServiceAreaTaskScreen';
 import { AvailabilityTask } from './AvailabilityTaskScreen';
 import { PublicProfileTask, type PublicProfilePart } from './PublicProfileTaskScreen';
 import { ReviewTask, type ReviewPart, type TaskPrimaryCommand } from './ReviewTaskScreen';
 import { useReviewCorrectionFocus } from '../useReviewCorrectionFocus';
+
+// The photo pipeline and phone-country editor are needed only on the basic
+// details route. Load that task on demand while keeping the shell and autosave
+// coordinator mounted for navigation and recovery.
+const BasicsTask = lazy(() =>
+  import('./BasicsTaskScreen').then((module) => ({ default: module.BasicsTask })),
+);
 
 // Sprint 9B.16 — the per-task route.
 //
@@ -47,12 +54,14 @@ const TASK_COPY_BY_LANG = {
     back: 'Back to tasks',
     missing: 'We could not find that task',
     missingBody: 'It may have been renamed or it is not part of your application.',
+    loadingBasics: 'Loading your details…',
   },
   ar: {
     pending: 'هذه الخطوة غير متاحة بعد في هذه النسخة.',
     back: 'العودة إلى المهام',
     missing: 'تعذّر العثور على هذه المهمة',
     missingBody: 'ربما تم تغيير اسمها أو أنها ليست جزءاً من طلبك.',
+    loadingBasics: 'جارٍ تحميل بياناتك…',
   },
 } as const;
 
@@ -425,7 +434,9 @@ export function OnboardingTaskScreen() {
             `actionable` like everything else: a task the SERVER calls blocked
             does not get a form just because the client has one. */}
         {showsBody && task.id === 'BASICS_IDENTITY' ? (
-          <BasicsTask lang={lang} />
+          <AsyncBoundary loading={<ProviderSkeleton label={local.loadingBasics} />}>
+            <BasicsTask lang={lang} />
+          </AsyncBoundary>
         ) : showsBody && task.id === 'SERVICES_EXPERIENCE' ? (
           <ServicesTask
             lang={lang}

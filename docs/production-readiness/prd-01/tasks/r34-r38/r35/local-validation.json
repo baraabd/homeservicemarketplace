@@ -1,0 +1,82 @@
+{
+  "schemaVersion": 1,
+  "task": "R35",
+  "date": "2026-12-11",
+  "sourceBase": "83989c484dae4c53b0fce96735bb29738559b3d9",
+  "implementationStatus": "IMPLEMENTED_SOURCE_NOT_ACCEPTED",
+  "toolchain": {
+    "node": "24.21.0",
+    "pnpm": "10.32.1",
+    "dependencyInstall": "INDEPENDENT_OFFLINE_FROZEN_LOCKFILE"
+  },
+  "localChecks": {
+    "connectionAuthorityRegression": {
+      "redFailures": 11,
+      "greenFailures": 0
+    },
+    "stdlibControls": {
+      "passed": 140,
+      "failed": 0,
+      "skipped": 0,
+      "todo": 0,
+      "runtime": "Node and Python standard libraries"
+    },
+    "apiTypecheck": "PASS",
+    "browserTypecheck": "PASS",
+    "playwrightConfigTypecheck": "PASS",
+    "eslint": "PASS",
+    "prettier": "PASS",
+    "playwrightInventory": {
+      "cases": 36,
+      "files": 4,
+      "engines": ["chromium", "firefox", "webkit"]
+    },
+    "workflowExpressions": {
+      "status": "PASS",
+      "validator": "actionlint v1.7.12",
+      "validatorArchiveSha256": "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8"
+    },
+    "canonicalG3Plan": "VALID_BLOCKED",
+    "canonicalR35Readiness": "BLOCKED_EXPECTED",
+    "independentReviewRegressions": {
+      "cookieNamespace": {
+        "redFailures": 4,
+        "greenFailures": 0
+      },
+      "missingSignedSourceCiBinding": {
+        "redFailures": 1,
+        "greenFailures": 0
+      },
+      "actualTypeScriptTransportTests": {
+        "passed": 8,
+        "failed": 0
+      },
+      "provenanceProtocolUnitTests": {
+        "passed": 50,
+        "failed": 0,
+        "liveGitHubAuthentication": "NOT_RUN"
+      }
+    },
+    "commands": [
+      "node --test scripts/production/cross-role-certification/run.test.cjs scripts/production/cross-role-certification/verify-evidence.test.cjs scripts/production/cross-role-certification/source-ci.test.cjs scripts/production/cross-role-certification/csrf-prefix.test.cjs",
+      "pnpm --filter @homeservicemarketplace/api exec tsc --noEmit",
+      "pnpm --filter @homeservicemarketplace/web typecheck:e2e",
+      "pnpm --filter @homeservicemarketplace/web exec tsc --noEmit --skipLibCheck --strict --target ES2022 --module ESNext --moduleResolution bundler --types node playwright.r35.config.ts",
+      "pnpm --filter @homeservicemarketplace/web exec playwright test --config playwright.r35.config.ts --list (explicit isolated inventory environment; no browser execution)",
+      "actionlint .github/workflows/joined-lifecycle-certification.yml",
+      "pnpm exec eslint --no-warn-ignored (all changed JavaScript and TypeScript files)",
+      "pnpm exec prettier --check (all changed source and task documents)",
+      "node .github/scripts/g3-record.mjs --check",
+      "node .github/scripts/g3-record.mjs --ready R35 (expected blocked result)"
+    ]
+  },
+  "realServiceProof": {
+    "localApiIntegration": "NOT_RUN_NO_POSTGRES_REDIS_CLAMAV",
+    "localBrowserExecution": "NOT_RUN_NO_REAL_SERVICE_STACK",
+    "newCiWorkflow": "AWAITING_REMOTE_EXECUTION_ON_FINAL_SOURCE",
+    "hostedAcceptance": "NOT_RUN",
+    "stripeSandbox": "NOT_EXECUTED_BY_R35",
+    "productionAcceptance": "NOT_GRANTED"
+  },
+  "securityFollowupBase": "05493205f9890791f63eefa2441cb1eb1448f4d2"
+}

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { AppError } from '../../../../shared/errors/app-error';
 import {
   STRIPE_API_VERSION,
   STRIPE_BODY_LIMIT,
@@ -11,6 +12,15 @@ import {
  * owns its package/lockfile pin. No signature algorithm or HTTP SDK is reimplemented. */
 export interface StripeClient {
   accounts: { retrieve(id: null): Promise<unknown> };
+  balanceTransactions?: {
+    list(params: {
+      created: { gte: number; lt: number };
+      currency: string;
+      limit: number;
+      expand: string[];
+      starting_after?: string;
+    }): Promise<unknown>;
+  };
   charges: { retrieve(id: string): Promise<unknown> };
   paymentIntents: {
     create(
@@ -97,6 +107,71 @@ export class StripeSdk {
       throw stripeError('STRIPE_ACCOUNT_MISMATCH');
     this.config.requireEnabled();
     return this.client;
+  }
+  /** One authenticated, bounded independent statement page. Never mutates funds. */
+  async statementPage(input: {
+    accountReference: string;
+    mode: 'SANDBOX';
+    currency: string;
+    startsAt: number;
+    endsAt: number;
+    cursor: string | null;
+  }): Promise<unknown> {
+    const parsed = z
+      .object({
+        accountReference: z.string().regex(/^acct_[A-Za-z0-9]{1,180}$/u),
+        mode: z.literal('SANDBOX'),
+        currency: z.string().regex(/^[A-Z]{3}$/u),
+        startsAt: z.number().int().positive().safe(),
+        endsAt: z.number().int().positive().safe(),
+        cursor: z
+          .string()
+          .regex(/^txn_[A-Za-z0-9]{1,180}$/u)
+          .nullable(),
+      })
+      .strict()
+      .safeParse(input);
+    const settings = this.config.requireEnabled();
+    if (
+      !parsed.success ||
+      input.accountReference !== settings.accountReference ||
+      !settings.bindings.some((binding) => binding.currency === input.currency) ||
+      input.endsAt <= input.startsAt ||
+      input.endsAt - input.startsAt > 86_400 ||
+      input.endsAt > Math.floor(this.now() / 1000)
+    )
+      throw stripeError('STRIPE_STATEMENT_SCOPE_INVALID', 400);
+    try {
+      const client = await this.transport();
+      if (!client.balanceTransactions) throw stripeError('STRIPE_STATEMENT_UNAVAILABLE', 503);
+      const result = await client.balanceTransactions.list({
+        created: { gte: input.startsAt, lt: input.endsAt },
+        currency: input.currency.toLowerCase(),
+        limit: 25,
+        expand: ['data.source'],
+        ...(input.cursor ? { starting_after: input.cursor } : {}),
+      });
+      this.config.requireEnabled();
+      return result;
+    } catch (error) {
+      if (error instanceof AppError) {
+        const reason = z
+          .object({
+            reason: z.enum([
+              'STRIPE_ACCOUNT_MISMATCH',
+              'STRIPE_SANDBOX_UNAVAILABLE',
+              'STRIPE_SDK_UNAVAILABLE',
+            ]),
+          })
+          .safeParse(error.details);
+        if (reason.success) throw stripeError(reason.data.reason, 503);
+      }
+      const status = (error as { statusCode?: unknown } | null)?.statusCode;
+      throw stripeError(
+        status === 429 ? 'STRIPE_STATEMENT_RATE_LIMITED' : 'STRIPE_STATEMENT_UNAVAILABLE',
+        503,
+      );
+    }
   }
   verify(payload: unknown, signature: unknown): StripeVerifiedEvent {
     const settings = this.config.requireEnabled();

@@ -1,0 +1,140 @@
+name: Reconciliation acceptance
+
+on:
+  pull_request:
+    branches: ['main', 'develop']
+  push:
+    branches: ['main', 'develop']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: reconciliation-acceptance-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  acceptance:
+    name: R34 real database and browser controls
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        # Official registry candidates verified for the database compatibility task.
+        image: postgres:16.16-alpine3.24@sha256:ac201f17237b0d5ef84ca3c8e6a3cc4923d97d11b22a91806f202b2b567291d1
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci-r34-disposable-only
+          POSTGRES_DB: hsm_r34_reconciliation
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres -d hsm_r34_reconciliation"
+          --health-interval 5s --health-timeout 5s --health-retries 30
+      redis:
+        image: redis:7.4.12-alpine3.22@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 5s --health-retries 30
+      mailpit:
+        image: axllent/mailpit:v1.31.1
+        ports: ['1025:1025', '8025:8025']
+    env:
+      R34_ACCEPTANCE_SCOPE: isolated-ci
+      DATABASE_URL: postgresql://postgres:ci-r34-disposable-only@127.0.0.1:5432/hsm_r34_reconciliation
+      ADMIN_DATABASE_URL: postgresql://postgres:ci-r34-disposable-only@127.0.0.1:5432/postgres
+      REDIS_HOST: 127.0.0.1
+      REDIS_PORT: '6379'
+      JWT_ACCESS_SECRET: r34_ci_disposable_only_not_a_production_secret
+      JWT_ISSUER: hsm-api
+      JWT_AUDIENCE: hsm-clients
+      SMTP_HOST: 127.0.0.1
+      SMTP_PORT: '1025'
+      COOKIE_SECURE: 'false'
+      COOKIE_SAMESITE: lax
+      CORS_ORIGINS: http://127.0.0.1:4173
+      AUTH_REGISTER_THROTTLE_LIMIT: '200'
+      AUTH_OTP_VERIFY_THROTTLE_LIMIT: '400'
+      GLOBAL_THROTTLE_LIMIT: '5000'
+      MONEY_RECONCILIATION_ENABLED: 'true'
+      MONEY_STRIPE_SANDBOX_JSON: ''
+      RUN_DB_INTEGRATION: '1'
+      RUN_REDIS_INTEGRATION: '1'
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24.21.0'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @homeservicemarketplace/database generate
+      - run: pnpm --filter @homeservicemarketplace/database migrate:deploy
+      - run: pnpm --filter @homeservicemarketplace/database build
+      - run: pnpm --filter @homeservicemarketplace/database seed
+      - name: Configure email for this disposable browser database
+        run: NODE_ENV=test APP_ENV=test node scripts/testing/email-auth-fixture.cjs --scope r34
+      - run: pnpm --filter @homeservicemarketplace/api build
+      - name: Exercise real PostgreSQL reconciliation invariants
+        env:
+          SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          node --test scripts/ci/assert-jest-run.test.cjs
+          set +e
+          pnpm --filter @homeservicemarketplace/api exec jest --runInBand \
+            --runTestsByPath test/integration/r34-reconciliation.integration.spec.ts \
+            --json --outputFile=r34-database-results.json
+          database_status=$?
+          set -e
+          node scripts/ci/assert-jest-run.cjs apps/api/r34-database-results.json 12 \
+            R34-real-PostgreSQL-controlled-SDK apps/api/r34-database-summary.json
+          test "$database_status" -eq 0
+      - name: Build the accepted web source for the real local API
+        env:
+          VITE_API_URL: http://127.0.0.1:4010
+        run: pnpm --filter @homeservicemarketplace/web build
+      - name: Install Chromium
+        run: node scripts/ci/install-browser.cjs
+      - name: Start the real API without provider credentials
+        env:
+          NODE_ENV: development
+          PORT: '4010'
+        run: |
+          set -euo pipefail
+          node apps/api/dist/main.js > "$RUNNER_TEMP/r34-api.log" 2>&1 &
+          for attempt in $(seq 1 60); do
+            if curl -sf http://127.0.0.1:4010/health/live >/dev/null; then exit 0; fi
+            sleep 1
+          done
+          echo '::error::Disposable R34 API failed to become ready.'
+          exit 1
+      - name: Exercise actual admin review and read-permission lifecycle
+        env:
+          E2E_REAL_API: http://127.0.0.1:4010
+          E2E_MAILPIT: http://127.0.0.1:8025
+          SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set +e
+          pnpm --filter @homeservicemarketplace/web exec playwright test --config playwright.r34.config.ts
+          browser_status=$?
+          set -e
+          node scripts/ci/assert-playwright-run.cjs \
+            apps/web/test-results/r34-reconciliation-report.json 4 \
+            R34-real-API-synthetic-fixtures \
+            apps/web/test-results/r34-reconciliation-summary.json
+          test "$browser_status" -eq 0
+      - name: Retain sanitized source and browser evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: r34-reconciliation-controls
+          path: |
+            apps/api/r34-database-summary.json
+            apps/web/test-results/r34-reconciliation-summary.json
+            apps/web/test-results/r34-reconciliation/**/*.png
+          if-no-files-found: error
+          retention-days: 7

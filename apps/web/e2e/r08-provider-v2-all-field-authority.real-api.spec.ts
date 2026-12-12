@@ -1117,14 +1117,24 @@ test.describe('R08 Provider V2 field authority under failure — real services',
       await page.reload();
       await expect(page.getByTestId('field-displayName')).toHaveValue(atLimit);
 
-      // A phone number that is not international is never sent.
+      // National notation is accepted now. A genuinely too-short number must
+      // still be rejected after the selected country's calling code is added.
       const versionBeforePhone = (await draftOf(account)).version;
-      await page.getByTestId('field-phoneNumber').fill('0944 123');
+      const invalidPhoneWrite = page
+        .waitForRequest(
+          (request) =>
+            request.method() === 'PATCH' && request.url().includes('/onboarding/steps/IDENTITY'),
+          { timeout: 2_000 },
+        )
+        .then(
+          () => true,
+          () => false,
+        );
+      await page.getByTestId('field-phoneNumber').fill('12');
       await page.getByTestId('field-phoneNumber').blur();
       await expect(page.getByText('اختر دولة رقم هاتفك وأدخل الرقم كاملاً.')).toBeVisible();
-      await expect
-        .poll(async () => (await draftOf(account)).version, { timeout: 4_000, intervals: [3_000] })
-        .toBe(versionBeforePhone);
+      expect(await invalidPhoneWrite, 'invalid phone must not issue an IDENTITY PATCH').toBe(false);
+      expect((await draftOf(account)).version).toBe(versionBeforePhone);
       expect((await profileRow(account.profileId)).phoneNumber).toBeNull();
 
       // The Arabic option displays its localized name while persisting the
