@@ -9,6 +9,7 @@ import type {
   ProviderAvailabilityInterval,
   ProviderEquipment,
   ProviderOnboardingDraft,
+  ProviderOnboardingDeferral,
   ProviderServiceArea,
 } from '@homeservicemarketplace/database';
 
@@ -37,6 +38,7 @@ export type ProviderOnboardingRelations = {
     neighborhood: Neighborhood | null;
   })[];
   onboardingDraft: ProviderOnboardingDraft | null;
+  onboardingDeferrals?: ProviderOnboardingDeferral[];
   onboardingSubmissions?: Array<{
     decision: string | null;
     reviewFeedback: Prisma.JsonValue | null;
@@ -51,6 +53,7 @@ const RELATIONS_INCLUDE = {
   equipment: { include: { equipmentItem: true } },
   serviceAreas: { include: { city: true, district: true, neighborhood: true } },
   onboardingDraft: true,
+  onboardingDeferrals: { where: { resolvedAt: null }, orderBy: { createdAt: 'asc' } },
   onboardingSubmissions: {
     orderBy: [{ submittedAt: 'desc' }, { id: 'desc' }],
     take: 1,

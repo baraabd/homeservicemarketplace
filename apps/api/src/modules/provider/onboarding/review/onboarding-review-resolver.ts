@@ -1,3 +1,5 @@
+import { submissionActionIssues } from '../onboarding-deferral.policy';
+import type { ProviderOnboardingDeferral } from '@homeservicemarketplace/contracts';
 import type {
   ProviderOnboardingReview,
   ReviewGroup,
@@ -9,7 +11,6 @@ import { STEP_TO_V2_TASK } from '@homeservicemarketplace/contracts';
 import type { ProviderOnboardingIssue } from '@homeservicemarketplace/contracts';
 
 import { computeProgress, stepForField } from '../onboarding-steps';
-import { providerActionIssues } from '../provider-onboarding.policy';
 
 // Sprint 9B.23 — the review read-model, as a PURE function.
 //
@@ -29,6 +30,7 @@ import { providerActionIssues } from '../provider-onboarding.policy';
 // being computed from a list the UI can influence.
 
 export interface ReviewSource {
+  deferredSteps?: ProviderOnboardingDeferral[];
   reviewFeedback?: ProviderOnboardingFeedback | null;
   /** Straight from `evaluateOnboarding(candidate)`. */
   issues: readonly ProviderOnboardingIssue[];
@@ -76,7 +78,7 @@ export function buildReview(source: ReviewSource): ProviderOnboardingReview {
   // blocker card in front of a provider with no action attached to it and made
   // `canSubmit` false, which is the deadlock this phase removes. Nothing is
   // hidden: the same fact still appears, on the axis it belongs to.
-  const actionable = providerActionIssues(source.issues);
+  const actionable = submissionActionIssues(source.issues, source.deferredSteps);
 
   const blocking: ReviewItem[] = actionable.map((issue) => {
     const step = stepForField(issue.field);
@@ -182,6 +184,7 @@ export function buildReview(source: ReviewSource): ProviderOnboardingReview {
   ];
 
   return {
+    deferredSteps: source.deferredSteps ?? [],
     reviewFeedback: source.lifecycleState === 'RETURNED' ? (source.reviewFeedback ?? null) : null,
     groups,
     canSubmit,

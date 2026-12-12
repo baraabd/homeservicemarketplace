@@ -723,7 +723,18 @@ export class ProviderProfileRepository {
     });
   }
 
-  async findByIdForAdmin(id: string, tx?: PrismaTx): Promise<AdminProviderDirectoryRow | null> {
+  async findByIdForAdmin(
+    id: string,
+    tx?: PrismaTx,
+    options?: { lockForMutation: boolean },
+  ): Promise<AdminProviderDirectoryRow | null> {
+    if (options?.lockForMutation) {
+      if (!tx) throw new Error('An admin mutation read requires a transaction.');
+      // Same profile-first lock order as onboarding writes. Read the deferrals
+      // only AFTER acquiring it, so withdrawal/resubmission cannot hide a new
+      // required step behind a PENDING_REVIEW -> PENDING_REVIEW ABA race.
+      await tx.$queryRaw`SELECT "id" FROM "ProviderProfile" WHERE "id" = ${id} AND "deletedAt" IS NULL FOR UPDATE`;
+    }
     const row = await this.db(tx).providerProfile.findFirst({
       where: { id, deletedAt: null },
       include: adminProviderInclude(new Date()),

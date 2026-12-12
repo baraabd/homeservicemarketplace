@@ -1,4 +1,8 @@
 import {
+  onboardingTechnicalFailure,
+  type OnboardingTechnicalFailure,
+} from '../../../../lib/provider/provider-onboarding-recovery-api';
+import {
   createContext,
   useCallback,
   useContext,
@@ -116,6 +120,11 @@ interface FlushOptions {
 }
 
 interface CoordinatorValue {
+  runRecoveryCommand: (work: (version: number) => Promise<void>) => Promise<void>;
+  isRecovering: boolean;
+  pendingStep: (step: ProviderOnboardingStep) => StepPatch | undefined;
+  failureOf: (step: ProviderOnboardingStep) => OnboardingTechnicalFailure | null;
+  acceptDeferredStep: (step: ProviderOnboardingStep, patch: StepPatch) => boolean;
   statusOf: (step: ProviderOnboardingStep) => AutosaveStatusKind;
   isDirtyStep: (step: ProviderOnboardingStep) => boolean;
   save: (step: ProviderOnboardingStep, patch: StepPatch) => void;
@@ -197,11 +206,14 @@ export function ProviderOnboardingAutosaveProvider({ children }: { children: Rea
   // not from a snapshot React has not committed yet.
   const [busy, setBusy] = useState(false);
   const [uploadStatus, setUploadStatus] = useState<ExternalUploadStatus>('idle');
+  const [isRecovering, setRecovering] = useState(false);
+  const recoveryCommand = useRef<Promise<void> | null>(null);
 
   /** step → the edit waiting to be written. A Map because ITERATION ORDER is
    *  the queue order, and a ref because queueing must not re-render: the whole
    *  point of a debounce is that typing is cheap. */
   const pending = useRef<Map<ProviderOnboardingStep, StepPatch>>(new Map());
+  const failures = useRef(new Map<ProviderOnboardingStep, OnboardingTechnicalFailure>());
   // A final client-error response is not new work on every navigation or
   // reconnect. Keep the payload, but release it only after an actual edit or
   // an explicit retry. Other steps still use the same serial writer.
@@ -233,6 +245,7 @@ export function ProviderOnboardingAutosaveProvider({ children }: { children: Rea
     );
     setBusy(
       pending.current.size > 0 ||
+        recoveryCommand.current !== null ||
         inFlight.current ||
         timer.current !== null ||
         // An upload in flight is unwritten work, so it arms `beforeunload` and
@@ -314,6 +327,7 @@ export function ProviderOnboardingAutosaveProvider({ children }: { children: Rea
         // response that arrives after the screen closed still updates the
         // shared cache — which is the whole reason this moved up here.
         qc.setQueryData(providerQueryKeys.onboarding.draft(), view);
+        failures.current.delete(step);
 
         // If a NEWER edit for this step landed while the request was open, the
         // step is dirty again, not saved. Saying "Saved" here is precisely the
@@ -338,6 +352,12 @@ export function ProviderOnboardingAutosaveProvider({ children }: { children: Rea
       } catch (error) {
         const axiosError = error as AxiosError<{ details?: { expectedVersion?: number } }>;
         const httpStatus = axiosError.response?.status;
+        const technicalFailure = onboardingTechnicalFailure(
+          error,
+          `/v1/me/provider/onboarding/steps/${step}`,
+        );
+        if (technicalFailure) failures.current.set(step, technicalFailure);
+        else failures.current.delete(step);
 
         if (httpStatus === 409) {
           // Another tab (or another device) advanced the draft. The edit is
@@ -401,6 +421,34 @@ export function ProviderOnboardingAutosaveProvider({ children }: { children: Rea
     }
   }, []);
 
+  // A retained draft advances the same version as an ordinary step write.
+  // Keep the failed patch until its separate durable command has succeeded,
+  // and keep later edits queued while that command owns the version.
+  const runRecoveryCommand = useCallback(
+    (work: (version: number) => Promise<void>): Promise<void> => {
+      if (
+        recoveryCommand.current ||
+        inFlight.current ||
+        draining.current ||
+        externalWork.current.size > 0
+      )
+        return Promise.reject(new Error('Wait for the current draft operation.'));
+      const version = versionFrom(qc);
+      if (version === null) return Promise.reject(new Error('Reload the draft before continuing.'));
+      clearTimer();
+      const run = Promise.resolve().then(() => work(version));
+      recoveryCommand.current = run;
+      setRecovering(true);
+      syncBusy();
+      return run.finally(() => {
+        if (recoveryCommand.current === run) recoveryCommand.current = null;
+        setRecovering(false);
+        syncBusy();
+      });
+    },
+    [clearTimer, qc, syncBusy],
+  );
+
   /**
    * A REAL drain.
    *
@@ -413,6 +461,7 @@ export function ProviderOnboardingAutosaveProvider({ children }: { children: Rea
     async (options?: FlushOptions): Promise<FlushResult> => {
       clearTimer();
       if (options?.retryRejected) rejected.current.clear();
+      if (recoveryCommand.current) await Promise.allSettled([recoveryCommand.current]);
 
       // Sprint 09B.29 Phase 4 — wait for the photo before deciding the draft is
       // drained.
@@ -499,7 +548,15 @@ export function ProviderOnboardingAutosaveProvider({ children }: { children: Rea
     (step: ProviderOnboardingStep, patch: StepPatch) => {
       const previous = pending.current.get(step);
       const next = { ...(previous ?? {}), ...patch };
-      if (rejected.current.has(step) && JSON.stringify(next) === JSON.stringify(previous)) return;
+      // Text fields also commit on blur. That is not a new edit when an
+      // identical save already failed: preserve the visible recovery action
+      // through pointerdown → blur → click instead of unmounting it as dirty.
+      // Actual changed values still enqueue, and explicit Retry still drains.
+      if (
+        (rejected.current.has(step) || failures.current.has(step)) &&
+        JSON.stringify(next) === JSON.stringify(previous)
+      )
+        return;
       pending.current.set(step, next);
       rejected.current.delete(step);
       // Immediately, and before anything is sent. A `saved` chip from the
@@ -626,6 +683,7 @@ export function ProviderOnboardingAutosaveProvider({ children }: { children: Rea
     clearTimer();
     pending.current.clear();
     rejected.current.clear();
+    failures.current.clear();
     lastResult.current = OK;
     setStatuses((prev) =>
       Object.fromEntries(
@@ -639,8 +697,29 @@ export function ProviderOnboardingAutosaveProvider({ children }: { children: Rea
     return true;
   }, [clearTimer, syncBusy]);
 
+  const acceptDeferredStep = useCallback(
+    (step: ProviderOnboardingStep, patch: StepPatch): boolean => {
+      if (inFlight.current || JSON.stringify(pending.current.get(step)) !== JSON.stringify(patch))
+        return false;
+      pending.current.delete(step);
+      rejected.current.delete(step);
+      failures.current.delete(step);
+      if (pending.current.size === 0) clearTimer();
+      lastResult.current = OK;
+      setStatus(step, { kind: 'idle' });
+      syncBusy();
+      return true;
+    },
+    [clearTimer, setStatus, syncBusy],
+  );
+
   const value = useMemo<CoordinatorValue>(
     () => ({
+      runRecoveryCommand,
+      isRecovering,
+      pendingStep: (step) => pending.current.get(step),
+      failureOf: (step) => failures.current.get(step) ?? null,
+      acceptDeferredStep,
       statusOf: (step) => statuses[step] ?? { kind: 'idle' },
       isDirtyStep: (step) =>
         pending.current.has(step) ||
@@ -657,6 +736,9 @@ export function ProviderOnboardingAutosaveProvider({ children }: { children: Rea
     }),
     [
       statuses,
+      runRecoveryCommand,
+      isRecovering,
+      acceptDeferredStep,
       save,
       flushAll,
       busy,

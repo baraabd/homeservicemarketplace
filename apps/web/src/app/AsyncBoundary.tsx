@@ -2,6 +2,7 @@ import { Component, Suspense, type ReactNode } from 'react';
 import { Button } from './components/ui/button';
 import { LanguageProvider, useLang } from './i18n/LanguageContext';
 import { ASYNC_COPY } from './async-copy';
+import { captureTechnicalRenderFailure } from '../lib/technical/technical-events';
 
 function PageLoadingState() {
   const { lang, dir } = useLang();
@@ -45,6 +46,10 @@ class AsyncErrorBoundary extends Component<
 
   static getDerivedStateFromError() {
     return { failed: true };
+  }
+
+  componentDidCatch() {
+    captureTechnicalRenderFailure();
   }
 
   render() {

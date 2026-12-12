@@ -1,0 +1,20 @@
+import { Module } from '@nestjs/common';
+import { AuditModule } from '../iam/audit/audit.module';
+import { AuthenticationModule } from '../iam/authentication/authentication.module';
+import { AuthorizationModule } from '../iam/authorization/authorization.module';
+import { CurrentAdminGuard } from '../iam/authorization/guards/current-admin.guard';
+import { TechnicalAuthService } from './technical-auth.service';
+import { TechnicalIncidentsModule } from './technical-incidents.module';
+import {
+  TechnicalAccountsController,
+  TechnicalAuthController,
+  TechnicalIncidentsController,
+} from './technical-monitor.controller';
+import { TechnicalStaffGuard } from './technical-staff.guard';
+
+@Module({
+  imports: [AuthenticationModule, AuthorizationModule, AuditModule, TechnicalIncidentsModule],
+  controllers: [TechnicalAuthController, TechnicalIncidentsController, TechnicalAccountsController],
+  providers: [TechnicalAuthService, TechnicalStaffGuard, CurrentAdminGuard],
+})
+export class TechnicalMonitorModule {}

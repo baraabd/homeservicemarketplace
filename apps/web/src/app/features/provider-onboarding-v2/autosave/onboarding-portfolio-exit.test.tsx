@@ -1,7 +1,8 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { createMemoryRouter, Outlet, RouterProvider, useLocation } from 'react-router';
 import MockAdapter from 'axios-mock-adapter';
+import { AxiosError } from 'axios';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ProviderPortfolioItem } from '@homeservicemarketplace/contracts';
 
@@ -199,6 +200,88 @@ async function startPortfolioUpload(fileName = 'work.jpg') {
 }
 
 describe('Phase 4 — a portfolio upload is unsaved work for the exit contract', () => {
+  it('continues after a real 503 only after recording the urgent ticket and durable incomplete photo reminder', async () => {
+    preparePortfolioUpload.mockRejectedValue(
+      Object.assign(new AxiosError('temporarily unavailable'), {
+        response: {
+          status: 503,
+          data: { error: { code: 'DEPENDENCY_UNAVAILABLE', requestId: 'photo-fault-1' } },
+        },
+      }),
+    );
+    const deferred = {
+      id: 'defer-photo',
+      taskId: 'PORTFOLIO',
+      incidentId: 'incident-photo',
+      createdAt: '2026-12-12T06:00:00Z',
+      pendingData: null,
+    };
+    const retained = { ...DRAFT(4), deferredSteps: [deferred] };
+    mock.onPost('/v1/technical/incidents/report').reply(202, { id: 'incident-photo' });
+    mock.onPost('/v1/me/provider/onboarding/deferred-steps').reply(() => {
+      mock.onGet(/\/onboarding\/draft$/).reply(200, retained);
+      return [200, retained];
+    });
+    const router = renderTask();
+    await startPortfolioUpload();
+    expect(await screen.findByTestId('technical-recovery-PORTFOLIO')).toHaveTextContent(
+      'The photo was not saved',
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Continue and complete later' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/provider/onboarding'));
+    const reports = mock.history.post.filter((r) => r.url?.includes('/incidents/report'));
+    expect(reports).toHaveLength(1);
+    expect(JSON.parse(reports[0].data)).toMatchObject({
+      code: 'DEPENDENCY_UNAVAILABLE',
+      onboardingStep: 'PORTFOLIO',
+      requestId: 'photo-fault-1',
+    });
+    expect(
+      JSON.parse(mock.history.post.find((r) => r.url?.endsWith('/deferred-steps'))!.data),
+    ).toEqual({ taskId: 'PORTFOLIO', incidentId: 'incident-photo', version: 3 });
+    expect(uploadPortfolioFile).not.toHaveBeenCalled();
+    await act(async () => {
+      await router.navigate('/provider/onboarding/PORTFOLIO#portfolio');
+    });
+    expect(await screen.findByTestId('onboarding-deferred-steps')).toHaveTextContent(
+      'choose and upload the photo again',
+    );
+    expect(screen.getByTestId('task-save-status')).toHaveAttribute('data-status', 'deferred');
+    expect(screen.queryByTestId('portfolio-consent')).toBeNull();
+  });
+
+  it('keeps the selected photo and failed-exit guard when saving the follow-up itself fails', async () => {
+    preparePortfolioUpload.mockRejectedValue(
+      Object.assign(new AxiosError('unavailable'), { response: { status: 503 } }),
+    );
+    mock.onPost('/v1/technical/incidents/report').reply(503);
+    const router = renderTask();
+    await startPortfolioUpload();
+    fireEvent.click(await screen.findByRole('button', { name: 'Continue and complete later' }));
+    expect(
+      await screen.findByText(
+        'We could not record the follow-up yet. Your values have not been deleted. Keep this page open and retry.',
+      ),
+    ).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/provider/onboarding/PORTFOLIO');
+    expect(screen.getByTestId('portfolio-consent')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('onboarding-v2-close'));
+    await screen.findByTestId('onboarding-exit-blocked');
+  });
+
+  it.each([401, 403, 422])(
+    'does not offer technical continuation for an HTTP%s auth or validation failure',
+    async (status) => {
+      preparePortfolioUpload.mockRejectedValue(
+        Object.assign(new AxiosError('refused'), { response: { status } }),
+      );
+      renderTask();
+      await startPortfolioUpload();
+      await screen.findByTestId('portfolio-error');
+      expect(screen.queryByTestId('technical-recovery-PORTFOLIO')).toBeNull();
+    },
+  );
+
   it('replaces the saved footer while a photo uploads or fails, and clears failure on explicit cancellation', async () => {
     const lastSavedAt = '2026-12-07T08:00:00.000Z';
     mock.onGet(/\/onboarding\/draft$/).reply(200, { ...DRAFT(), lastSavedAt });

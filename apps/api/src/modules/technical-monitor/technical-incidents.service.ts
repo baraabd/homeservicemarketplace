@@ -1,0 +1,427 @@
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  Logger,
+  NotFoundException,
+  type OnModuleDestroy,
+} from '@nestjs/common';
+import type {
+  TechnicalIncidentDetail,
+  TechnicalIncidentListQuery,
+  TechnicalIncidentListResponse,
+  TechnicalIncidentStats,
+  TechnicalIncidentSummary,
+  TechnicalIncidentUpdateRequest,
+  TechnicalIncidentReportResponse,
+  TechnicalTeamMember,
+} from '@homeservicemarketplace/contracts';
+import type { Prisma, PrismaTx, TechnicalIncident } from '@homeservicemarketplace/database';
+import { PrismaService } from '../../infrastructure/prisma/prisma.service';
+import { TransactionRunner } from '../../infrastructure/prisma/transaction.runner';
+import { NotificationsService } from '../notifications/notifications.service';
+import {
+  canDeferFromOccurrence,
+  sanitizeFailure,
+  sanitizeIncidentNote,
+  type TechnicalFailureInput,
+} from './technical-incident-policy';
+
+const MEMBER_SELECT = { id: true, firstName: true, lastName: true } as const;
+const ACTIVE: Prisma.TechnicalIncidentWhereInput = { status: { not: 'RESOLVED' } };
+type MemberRow = { id: string; firstName: string; lastName: string };
+type IncidentRow = TechnicalIncident & { assignee?: MemberRow | null };
+
+@Injectable()
+export class TechnicalIncidentsService implements OnModuleDestroy {
+  private readonly logger = new Logger(TechnicalIncidentsService.name);
+  private readonly pendingCaptures = new Set<Promise<void>>();
+  private stopping = false;
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly transactions: TransactionRunner,
+    private readonly notifications: NotificationsService,
+  ) {}
+
+  /** Reporting never replaces an original application response or recursively reports itself. */
+  captureBestEffort(input: TechnicalFailureInput): void {
+    if (this.stopping || this.pendingCaptures.size >= 32 || !sanitizeFailure(input)) return;
+    const pending = this.record(input)
+      .then(() => undefined)
+      .catch(() => {
+        this.logger.warn({ msg: 'technical.incident.capture_unavailable' });
+      })
+      .finally(() => {
+        this.pendingCaptures.delete(pending);
+      });
+    this.pendingCaptures.add(pending);
+  }
+
+  async onModuleDestroy(): Promise<void> {
+    // Nest destroys this dependent module before PrismaModule. Stop admission
+    // before waiting so a late 5xx cannot reopen Prisma during its disconnect.
+    // Each admitted transaction already has a five-second execution timeout.
+    this.stopping = true;
+    await Promise.allSettled([...this.pendingCaptures]);
+  }
+
+  async record(
+    input: TechnicalFailureInput,
+    outer?: PrismaTx,
+  ): Promise<TechnicalIncidentReportResponse> {
+    const safe = sanitizeFailure(input);
+    if (!safe) throw new BadRequestException({ code: 'VALIDATION_ERROR' });
+    const write = async (tx: PrismaTx) => {
+      // Serializes just this fingerprint across all API replicas, including its first insert.
+      await lockIncidentFingerprint(tx, safe.fingerprint);
+      let incident = await tx.technicalIncident.findUnique({
+        where: { fingerprint: safe.fingerprint },
+      });
+      const created = !incident;
+      if (!incident)
+        incident = await tx.technicalIncident.create({
+          data: {
+            fingerprint: safe.fingerprint,
+            title: safe.title,
+            code: safe.code,
+            route: safe.route,
+            priority: safe.priority,
+            occurrenceCount: 0,
+          },
+        });
+      const existing = await tx.technicalIncidentOccurrence.findUnique({
+        where: { incidentId_eventKey: { incidentId: incident.id, eventKey: safe.eventKey } },
+      });
+      if (existing) {
+        // A browser can arrive before the async server reporter. Upgrade proof, never downgrade it.
+        await tx.technicalIncidentOccurrence.update({
+          where: { id: existing.id },
+          data: {
+            ...(input.source === 'SERVER'
+              ? {
+                  source: 'SERVER',
+                  statusCode: safe.statusCode,
+                  diagnosticCode: safe.diagnosticCode,
+                }
+              : {}),
+            onboardingStep: existing.onboardingStep ?? safe.onboardingStep,
+            operation: existing.operation ?? safe.operation,
+          },
+        });
+        if (safe.priority === 'CRITICAL' && incident.priority !== 'CRITICAL') {
+          const escalated = await tx.technicalIncident.update({
+            where: { id: incident.id },
+            data: { priority: 'CRITICAL', version: { increment: 1 } },
+          });
+          await tx.technicalIncidentEvent.create({
+            data: {
+              incidentId: incident.id,
+              action: 'ESCALATED',
+              status: escalated.status,
+              priority: 'CRITICAL',
+              assigneeId: escalated.assigneeId,
+            },
+          });
+          if (escalated.status !== 'RESOLVED') await this.notifyAdmins(escalated, tx);
+        }
+        return { id: incident.id, incidentId: incident.id, occurrenceId: existing.id };
+      }
+      const reopened = incident.status === 'RESOLVED';
+      const escalated = safe.priority === 'CRITICAL' && incident.priority !== 'CRITICAL';
+      const row = await tx.technicalIncident.update({
+        where: { id: incident.id },
+        data: {
+          occurrenceCount: { increment: 1 },
+          lastSeenAt: new Date(),
+          version: { increment: 1 },
+          ...(reopened ? { status: 'OPEN', resolvedAt: null } : {}),
+          ...(escalated ? { priority: 'CRITICAL' } : {}),
+        },
+      });
+      const occurrence = await tx.technicalIncidentOccurrence.create({
+        data: {
+          incidentId: row.id,
+          eventKey: safe.eventKey,
+          source: input.source,
+          actorUserId: input.actorUserId ?? null,
+          statusCode: safe.statusCode,
+          requestId: safe.requestId,
+          operation: safe.operation,
+          onboardingStep: safe.onboardingStep,
+          release: safe.release,
+          diagnosticCode: safe.diagnosticCode,
+        },
+      });
+      if (created || reopened || escalated) {
+        await tx.technicalIncidentEvent.create({
+          data: {
+            incidentId: row.id,
+            action: created ? 'CREATED' : reopened ? 'REOPENED' : 'ESCALATED',
+            status: row.status,
+            priority: row.priority,
+            assigneeId: row.assigneeId,
+          },
+        });
+        if (row.priority === 'CRITICAL') await this.notifyAdmins(row, tx);
+      }
+      return { id: row.id, incidentId: row.id, occurrenceId: occurrence.id };
+    };
+    return outer ? write(outer) : this.transactions.run(write, { timeout: 5000 });
+  }
+
+  async authorizeProviderDeferral(
+    userId: string,
+    incidentId: string,
+    taskId: string,
+  ): Promise<void> {
+    if (!['PORTFOLIO', 'WORKING_HOURS', 'PUBLIC_PROFILE'].includes(taskId))
+      throw new BadRequestException({ code: 'VALIDATION_ERROR' });
+    const incident = await this.prisma.client.technicalIncident.findUnique({
+      where: { id: incidentId },
+      include: {
+        occurrences: {
+          where: { actorUserId: userId, createdAt: { gte: new Date(Date.now() - 86_400_000) } },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+          take: 100,
+        },
+      },
+    });
+    if (
+      !incident ||
+      !incident.occurrences.some((occurrence) =>
+        canDeferFromOccurrence(taskId, occurrence, incident.route, incident.code),
+      )
+    ) {
+      throw new BadRequestException({
+        code: 'ONBOARDING_TECHNICAL_FAILURE_REQUIRED',
+        message: 'A recent technical failure for this step is required.',
+      });
+    }
+  }
+
+  async list(query: TechnicalIncidentListQuery): Promise<TechnicalIncidentListResponse> {
+    const page = Math.max(1, Math.min(query.page ?? 1, 1000));
+    const pageSize = Math.max(1, Math.min(query.pageSize ?? 25, 100));
+    const search = query.search?.trim();
+    const number =
+      search && /^#?\d{1,9}$/.test(search) ? Number(search.replace('#', '')) : undefined;
+    const where: Prisma.TechnicalIncidentWhereInput = {
+      ...(query.status ? { status: query.status } : {}),
+      ...(query.priority ? { priority: query.priority } : {}),
+      ...(query.assigneeId ? { assigneeId: query.assigneeId } : {}),
+      ...(search
+        ? {
+            OR: [
+              { title: { contains: search, mode: 'insensitive' } },
+              { code: { contains: search, mode: 'insensitive' } },
+              { route: { contains: search, mode: 'insensitive' } },
+              ...(number ? [{ number }] : []),
+            ],
+          }
+        : {}),
+    };
+    const [rows, total] = await Promise.all([
+      this.prisma.client.technicalIncident.findMany({
+        where,
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+        orderBy: [{ status: 'asc' }, { priority: 'asc' }, { lastSeenAt: 'desc' }, { id: 'desc' }],
+        include: { assignee: { select: MEMBER_SELECT } },
+      }),
+      this.prisma.client.technicalIncident.count({ where }),
+    ]);
+    return { items: rows.map(summary), total, page, pageSize };
+  }
+
+  async stats(): Promise<TechnicalIncidentStats> {
+    const [active, critical, unassigned, resolved, occurrencesLast24Hours] = await Promise.all([
+      this.prisma.client.technicalIncident.count({ where: ACTIVE }),
+      this.prisma.client.technicalIncident.count({ where: { ...ACTIVE, priority: 'CRITICAL' } }),
+      this.prisma.client.technicalIncident.count({ where: { ...ACTIVE, assigneeId: null } }),
+      this.prisma.client.technicalIncident.count({ where: { status: 'RESOLVED' } }),
+      this.prisma.client.technicalIncidentOccurrence.count({
+        where: { createdAt: { gte: new Date(Date.now() - 86_400_000) } },
+      }),
+    ]);
+    return { active, critical, unassigned, resolved, occurrencesLast24Hours };
+  }
+
+  async detail(id: string): Promise<TechnicalIncidentDetail> {
+    const row = await this.prisma.client.technicalIncident.findUnique({
+      where: { id },
+      include: {
+        assignee: { select: MEMBER_SELECT },
+        occurrences: { take: 51, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }] },
+        events: {
+          take: 101,
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+          include: {
+            actor: { select: MEMBER_SELECT },
+            assignee: { select: MEMBER_SELECT },
+          },
+        },
+      },
+    });
+    if (!row) throw new NotFoundException({ code: 'NOT_FOUND' });
+    return {
+      ...summary(row),
+      hasMoreOccurrences: row.occurrences.length > 50,
+      hasMoreEvents: row.events.length > 100,
+      occurrences: row.occurrences.slice(0, 50).map((value) => ({
+        id: value.id,
+        source: value.source as 'SERVER' | 'FRONTEND',
+        statusCode: value.statusCode,
+        requestId: value.requestId,
+        operation: value.operation as TechnicalIncidentDetail['occurrences'][number]['operation'],
+        onboardingStep:
+          value.onboardingStep as TechnicalIncidentDetail['occurrences'][number]['onboardingStep'],
+        release: value.release,
+        diagnosticCode: value.diagnosticCode,
+        createdAt: value.createdAt.toISOString(),
+      })),
+      timeline: row.events.slice(0, 100).map((value) => ({
+        id: value.id,
+        action: value.action as TechnicalIncidentDetail['timeline'][number]['action'],
+        actor: member(value.actor),
+        status: value.status,
+        priority: value.priority,
+        assignee: member(value.assignee),
+        resolutionCode: value.resolutionCode,
+        note: value.note,
+        createdAt: value.createdAt.toISOString(),
+      })),
+    };
+  }
+
+  async assignees(): Promise<{ items: TechnicalTeamMember[] }> {
+    const users = await this.prisma.client.user.findMany({
+      where: staffWhere(),
+      select: MEMBER_SELECT,
+      orderBy: [{ firstName: 'asc' }, { id: 'asc' }],
+      take: 200,
+    });
+    return { items: users.map((user) => member(user)!) };
+  }
+
+  async update(
+    id: string,
+    input: TechnicalIncidentUpdateRequest,
+    actorUserId: string,
+  ): Promise<TechnicalIncidentDetail> {
+    if (input.status === 'RESOLVED' && !input.resolutionCode)
+      throw new BadRequestException({ code: 'INCIDENT_RESOLUTION_REQUIRED' });
+    await this.transactions.run(async (tx) => {
+      const identity = await tx.technicalIncident.findUnique({
+        where: { id },
+        select: { fingerprint: true },
+      });
+      if (!identity) throw new NotFoundException({ code: 'NOT_FOUND' });
+      // Reporters and operators share one lock order: fingerprint, then row.
+      // Re-read after the lock so a concurrent occurrence cannot disappear
+      // behind a resolution based on a state that the reporter already read.
+      await lockIncidentFingerprint(tx, identity.fingerprint);
+      const row = await tx.technicalIncident.findUnique({ where: { id } });
+      if (!row) throw new NotFoundException({ code: 'NOT_FOUND' });
+      if (row.version !== input.expectedVersion)
+        throw new ConflictException({ code: 'INCIDENT_VERSION_CONFLICT' });
+      if (
+        input.assigneeId &&
+        !(await tx.user.findFirst({
+          where: { id: input.assigneeId, ...staffWhere() },
+          select: { id: true },
+        }))
+      ) {
+        throw new BadRequestException({ code: 'INCIDENT_ASSIGNEE_INVALID' });
+      }
+      const status = input.status ?? row.status;
+      const priority = input.priority ?? row.priority;
+      const assigneeId = input.assigneeId === undefined ? row.assigneeId : input.assigneeId;
+      const updated = await tx.technicalIncident.updateMany({
+        where: { id, version: input.expectedVersion },
+        data: {
+          status,
+          priority,
+          assigneeId,
+          version: { increment: 1 },
+          resolvedAt: status === 'RESOLVED' ? (row.resolvedAt ?? new Date()) : null,
+        },
+      });
+      if (updated.count !== 1) throw new ConflictException({ code: 'INCIDENT_VERSION_CONFLICT' });
+      await tx.technicalIncidentEvent.create({
+        data: {
+          incidentId: id,
+          actorUserId,
+          action: 'UPDATED',
+          status,
+          priority,
+          assigneeId,
+          resolutionCode: status === 'RESOLVED' ? input.resolutionCode : null,
+          note: sanitizeIncidentNote(input.note),
+        },
+      });
+    });
+    return this.detail(id);
+  }
+
+  private async notifyAdmins(incident: TechnicalIncident, tx: PrismaTx): Promise<void> {
+    const admins = await tx.user.findMany({
+      where: {
+        deletedAt: null,
+        isActive: true,
+        status: 'ACTIVE',
+        userRoles: { some: { role: { name: 'admin', deletedAt: null } } },
+      },
+      select: { id: true },
+      take: 200,
+    });
+    for (const admin of admins)
+      await this.notifications.createForUser(
+        {
+          userId: admin.id,
+          type: 'SYSTEM',
+          title: 'عاجل: تعطل تقني في رحلة المهني',
+          body: `تحتاج التذكرة #${incident.number} إلى معالجة الفريق التقني.`,
+          deepLink: `/admin/technical-errors/${incident.id}`,
+          metadata: { incidentId: incident.id, priority: 'CRITICAL' },
+          dedupeKey: `technical:${incident.id}:${incident.version}:${admin.id}`,
+        },
+        tx,
+      );
+  }
+}
+
+async function lockIncidentFingerprint(tx: PrismaTx, fingerprint: string): Promise<void> {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`technical:${fingerprint}`}, 0))`;
+}
+
+function staffWhere(): Prisma.UserWhereInput {
+  return {
+    deletedAt: null,
+    isActive: true,
+    status: 'ACTIVE',
+    userRoles: { some: { role: { name: { in: ['admin', 'technical'] }, deletedAt: null } } },
+  };
+}
+
+function member(row: MemberRow | null | undefined): TechnicalTeamMember | null {
+  return row ? { id: row.id, displayName: `${row.firstName} ${row.lastName}`.trim() } : null;
+}
+
+function summary(row: IncidentRow): TechnicalIncidentSummary {
+  return {
+    id: row.id,
+    number: row.number,
+    title: row.title,
+    code: row.code as TechnicalIncidentSummary['code'],
+    route: row.route,
+    status: row.status,
+    priority: row.priority,
+    occurrenceCount: row.occurrenceCount,
+    version: row.version,
+    firstSeenAt: row.firstSeenAt.toISOString(),
+    lastSeenAt: row.lastSeenAt.toISOString(),
+    resolvedAt: row.resolvedAt?.toISOString() ?? null,
+    assignee: member(row.assignee),
+  };
+}

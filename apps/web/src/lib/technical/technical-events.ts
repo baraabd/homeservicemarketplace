@@ -1,0 +1,184 @@
+import type {
+  TechnicalIncidentReportRequest,
+  TechnicalOnboardingStep,
+} from '@homeservicemarketplace/contracts';
+
+export const TECHNICAL_FAILURE_EVENT = 'hsm:technical-failure';
+const SEGMENTS = new Set([
+  'v1',
+  'auth',
+  'me',
+  'provider',
+  'providers',
+  'onboarding',
+  'draft',
+  'step',
+  'steps',
+  'review',
+  'submit',
+  'submit-for-review',
+  'withdraw',
+  'profile',
+  'portfolio',
+  'media',
+  'presigned-url',
+  'complete',
+  'confirm',
+  'upload',
+  'uploads',
+  'download',
+  'public',
+  'private',
+  'avatar',
+  'images',
+  'reorder',
+  'working-hours',
+  'availability',
+  'services',
+  'specialties',
+  'categories',
+  'equipment',
+  'experience',
+  'location',
+  'identity',
+  'work-area',
+  'work-area-change',
+  'verification',
+  'evidence',
+  'documents',
+  'consent',
+  'admin',
+  'home',
+  'requests',
+  'jobs',
+  'bids',
+  'bookings',
+  'notifications',
+  'unread-count',
+  'support',
+  'tickets',
+  'messages',
+  'conversations',
+  'addresses',
+  'countries',
+  'cities',
+  'money',
+  'subscriptions',
+  'payments',
+  'plans',
+  'invoices',
+  'refunds',
+  'settings',
+  'dashboard',
+  'stats',
+  'request-intake',
+  'intake',
+  'catalog',
+  'hub',
+  'status',
+  'feedback',
+  'BASIC_INFO',
+  'SERVICES',
+  'WORK_AREA',
+  'WORKING_HOURS',
+  'PORTFOLIO',
+  'PUBLIC_PROFILE',
+  'REVIEW_SUBMISSION',
+  'IDENTITY',
+  'LOCATION',
+  'SPECIALTIES',
+  'EXPERIENCE',
+  'AVAILABILITY',
+  'PROFILE',
+  'CONSENT',
+  'REVIEW',
+  'PROVIDER_TYPE',
+  'TERMS',
+]);
+const ONBOARDING_STEPS = new Set([
+  'BASIC_INFO',
+  'SERVICES',
+  'WORK_AREA',
+  'WORKING_HOURS',
+  'PORTFOLIO',
+  'PUBLIC_PROFILE',
+  'REVIEW_SUBMISSION',
+]);
+
+/** Redact identifiers and discard every query/hash before data leaves the browser. */
+export function technicalRoute(raw: string): string | null {
+  if (!raw.startsWith('/') || raw.startsWith('//') || raw.length > 2048) return null;
+  const path = raw.split(/[?#]/u, 1)[0];
+  if (/^\/(?:v1\/)?(?:technical|auth)(?:\/|$)/u.test(path) || path.includes('technical-errors'))
+    return null;
+  return (
+    '/' +
+    path
+      .split('/')
+      .filter(Boolean)
+      .slice(0, 12)
+      .map((part) => (SEGMENTS.has(part) ? part : ':id'))
+      .join('/')
+  );
+}
+
+export function currentOnboardingStep(pathname: string): TechnicalOnboardingStep | undefined {
+  const match = /^\/provider\/onboarding\/([A-Z_]+)(?:\/|$)/u.exec(pathname);
+  return match && ONBOARDING_STEPS.has(match[1])
+    ? (match[1] as TechnicalOnboardingStep)
+    : undefined;
+}
+
+export function emitTechnicalFailure(detail: TechnicalIncidentReportRequest): void {
+  window.dispatchEvent(
+    new CustomEvent<TechnicalIncidentReportRequest>(TECHNICAL_FAILURE_EVENT, { detail }),
+  );
+}
+
+/** Server responses are recorded server-side; this only observes missing transport replies. */
+export function captureTechnicalTransportFailure(input: {
+  url?: string;
+  code?: string;
+  hasResponse: boolean;
+  cancelled: boolean;
+}): void {
+  if (input.hasResponse || input.cancelled || !input.url) return;
+  const route = technicalRoute(input.url);
+  if (!route) return;
+  emitTechnicalFailure({
+    source: 'FRONTEND',
+    code:
+      input.code === 'ECONNABORTED' || input.code === 'ETIMEDOUT'
+        ? 'REQUEST_TIMEOUT'
+        : 'NETWORK_ERROR',
+    route,
+    operation: 'api_request',
+    onboardingStep: currentOnboardingStep(window.location.pathname),
+  });
+}
+
+/** Browser extensions and third-party scripts are not application incidents. */
+export function isApplicationScript(source: string): boolean {
+  try {
+    const url = new URL(source, window.location.origin);
+    return (
+      url.origin === window.location.origin &&
+      /^\/(?:assets|src)\//u.test(url.pathname) &&
+      !/(?:^|\/)(?:classifier|content)\.js$/iu.test(url.pathname)
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function captureTechnicalRenderFailure(): void {
+  const route = technicalRoute(window.location.pathname);
+  if (route)
+    emitTechnicalFailure({
+      source: 'FRONTEND',
+      code: 'CLIENT_RUNTIME_ERROR',
+      route,
+      operation: 'page_render',
+      onboardingStep: currentOnboardingStep(window.location.pathname),
+    });
+}

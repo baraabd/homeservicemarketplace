@@ -18,6 +18,7 @@ import {
   type BrowserFaultManifest,
 } from '../../../../scripts/production/cross-role-certification/browser-faults.cjs';
 import { newJar, api, realApiCsrfCookieName, type Account } from '../real-api';
+import { observeFailureReadiness } from './failure-readiness';
 
 export { expect };
 export const API = process.env.E2E_REAL_API ?? '';
@@ -25,6 +26,16 @@ export const WEB = process.env.R35_BROWSER_BASE_URL ?? '';
 export const VERSION = { contractVersion: 'hsm.money.v1' } as const;
 export type Effect = 'SUSPEND_SUBSCRIPTION' | 'CANCEL_SUBSCRIPTION';
 export type Actor = 'provider' | 'seeker' | 'outsider' | 'payer' | 'admin' | 'recorder';
+// Match the actual fixture memberships and bare /login destination policy:
+// outsider is another provider; recorder holds both provider and admin roles.
+const ACTOR_LANDING: Record<Actor, string> = {
+  provider: '/provider',
+  seeker: '/home',
+  outsider: '/provider',
+  payer: '/provider',
+  admin: '/admin',
+  recorder: '/select',
+};
 export interface Credential {
   email: string;
   password: string;
@@ -145,6 +156,7 @@ export class World {
   private readonly browserFaults: BrowserFault[] = [];
   private readonly faultManifest: BrowserFaultManifest;
   private faultLifecyclePhase: 'ACTIVE' | 'CLOSING_CONTEXT' = 'ACTIVE';
+  private readonly readiness = new Map<Actor, ReturnType<typeof observeFailureReadiness>>();
   readonly project: Project;
   constructor(
     private readonly browser: Browser,
@@ -206,6 +218,7 @@ export class World {
     });
     this.ownedContexts.add(context);
     const page = await context.newPage();
+    this.readiness.set(actor, observeFailureReadiness(page, actor, API, WEB));
     page.on('pageerror', (error) => {
       this.faults.push('UNHANDLED_BROWSER_ERROR');
       try {
@@ -273,8 +286,27 @@ export class World {
     const me = await api<{ id: string }>(session.account.jar, '/v1/auth/me');
     expect(me.status).toBe(200);
     expect(me.body.id).toBe(account.userId);
+    // The Node identity check does not await the browser's post-OTP session
+    // refetch or its redirect. Do not hand a still-mounted login flow to a
+    // caller that will immediately navigate or reload its business page.
+    const landing = ACTOR_LANDING[actor];
+    await expect(page).toHaveURL(
+      (url) =>
+        url.origin === new URL(WEB).origin &&
+        (url.pathname === landing || url.pathname.startsWith(landing + '/')),
+    );
+    await expect(page.getByTestId('otp-input')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Log In', exact: true })).toHaveCount(0);
     this.sessions.set(actor, session);
     return session;
+  }
+  async failureReadiness() {
+    return {
+      pages: await Promise.all([...this.readiness.values()].map((observer) => observer.capture())),
+    };
+  }
+  beginReadinessCase() {
+    for (const observer of this.readiness.values()) observer.reset();
   }
   async close() {
     this.faultLifecyclePhase = 'CLOSING_CONTEXT';
@@ -296,7 +328,28 @@ export class World {
     ).toEqual([]);
   }
 }
-export const test = base.extend<Record<never, never>, { world: World }>({
+export const test = base.extend<{ readinessEvidence: void }, { world: World }>({
+  readinessEvidence: [
+    async ({ world }, provide, info) => {
+      // The worker retains real sessions; diagnostic HTTP history belongs to this case only.
+      world.beginReadinessCase();
+      try {
+        await provide();
+      } finally {
+        if (info.status !== info.expectedStatus) {
+          try {
+            info.annotations.push({
+              type: 'r35-readiness',
+              description: JSON.stringify(await world.failureReadiness()),
+            });
+          } catch {
+            // Bounded diagnostics never replace the original failing assertion.
+          }
+        }
+      }
+    },
+    { auto: true },
+  ],
   world: [
     async ({ browser, browserName }, provide) => {
       const world = new World(browser, browserName);

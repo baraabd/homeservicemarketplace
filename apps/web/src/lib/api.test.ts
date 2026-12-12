@@ -5,17 +5,28 @@ import { invalidateAuthRequests } from './auth-session-boundary';
 
 let mock: MockAdapter;
 
+function setCsrfCookie(value: string) {
+  // Match the server cookie's scope for writes, rotation and deletion. Happy
+  // DOM keeps an omitted Path distinct from Path=/, which can otherwise leave
+  // a same-name Max-Age=0 cookie visible until its clock advances.
+  document.cookie = `hsm_csrf=${value}; Path=/`;
+}
+
 beforeEach(() => {
   mock = new MockAdapter(api);
+  // Each refresh scenario owns its session precondition; tests modelling a
+  // fresh guest override the cookie getter explicitly below.
+  setCsrfCookie('synthetic-csrf');
 });
 
 afterEach(() => {
   mock.restore();
+  document.cookie = 'hsm_csrf=; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT';
 });
 
 describe('CSRF request interceptor', () => {
   it('sends X-CSRF-Token from hsm_csrf cookie on POST requests', async () => {
-    document.cookie = 'hsm_csrf=test-csrf-value';
+    setCsrfCookie('test-csrf-value');
     mock.onPost('/v1/test').reply(200, {});
     await api.post('/v1/test', {});
     const req = mock.history.post[0]!;
@@ -23,7 +34,7 @@ describe('CSRF request interceptor', () => {
   });
 
   it('does NOT send X-CSRF-Token on GET requests', async () => {
-    document.cookie = 'hsm_csrf=test-csrf-value';
+    setCsrfCookie('test-csrf-value');
     mock.onGet('/v1/test').reply(200, {});
     await api.get('/v1/test');
     const req = mock.history.get[0]!;
@@ -50,7 +61,7 @@ describe('401 refresh interceptor', () => {
   it.each([..._NO_RETRY_PATHS])('does NOT refresh or retry a refusal from %s', async (path) => {
     const expired = vi.fn();
     window.addEventListener('auth:session-expired', expired);
-    document.cookie = 'hsm_csrf=synthetic-csrf';
+    setCsrfCookie('synthetic-csrf');
     mock.onAny(path).reply(401, { error: { code: 'AUTH_INVALID_CREDENTIALS' } });
     if (path !== '/v1/auth/refresh') mock.onPost('/v1/auth/refresh').reply(200, {});
 
@@ -108,7 +119,7 @@ describe('401 refresh interceptor', () => {
   });
 
   it('replays a delayed draft 401 using the already refreshed session without rotating again', async () => {
-    document.cookie = 'hsm_csrf=before-refresh';
+    setCsrfCookie('before-refresh');
     let resolveDraft!: (response: [number, unknown]) => void;
     const delayedDraft = new Promise<[number, unknown]>((resolve) => {
       resolveDraft = resolve;
@@ -120,7 +131,7 @@ describe('401 refresh interceptor', () => {
     mock.onGet('/v1/data').replyOnce(401);
     mock.onGet('/v1/data').reply(200, { ok: true });
     mock.onPost('/v1/auth/refresh').reply(() => {
-      document.cookie = 'hsm_csrf=after-refresh';
+      setCsrfCookie('after-refresh');
       return [200, {}];
     });
 
@@ -139,7 +150,7 @@ describe('401 refresh interceptor', () => {
   it('ends the session when the protected retry is still unauthorized, without another refresh', async () => {
     const expired = vi.fn();
     window.addEventListener('auth:session-expired', expired);
-    document.cookie = 'hsm_csrf=synthetic-csrf';
+    setCsrfCookie('synthetic-csrf');
     mock.onGet('/v1/data').reply(401);
     mock.onPost('/v1/auth/refresh').reply(200, {});
 
@@ -158,7 +169,7 @@ describe('401 refresh interceptor', () => {
     async (status) => {
       const expired = vi.fn();
       window.addEventListener('auth:session-expired', expired);
-      document.cookie = 'hsm_csrf=synthetic-csrf';
+      setCsrfCookie('synthetic-csrf');
       mock.onGet('/v1/data').replyOnce(401);
       mock.onGet('/v1/data').reply(status);
       mock.onPost('/v1/auth/refresh').reply(200, {});
@@ -176,7 +187,7 @@ describe('401 refresh interceptor', () => {
   it('does not expire a session when the protected retry has a network failure', async () => {
     const expired = vi.fn();
     window.addEventListener('auth:session-expired', expired);
-    document.cookie = 'hsm_csrf=synthetic-csrf';
+    setCsrfCookie('synthetic-csrf');
     mock.onGet('/v1/data').replyOnce(401);
     mock.onGet('/v1/data').networkError();
     mock.onPost('/v1/auth/refresh').reply(200, {});
@@ -193,7 +204,7 @@ describe('401 refresh interceptor', () => {
   it('a delayed retried 401 from an earlier identity cannot expire the current session', async () => {
     const expired = vi.fn();
     window.addEventListener('auth:session-expired', expired);
-    document.cookie = 'hsm_csrf=synthetic-csrf';
+    setCsrfCookie('synthetic-csrf');
     let resolve!: (response: [number, unknown]) => void;
     const retryResponse = new Promise<[number, unknown]>((done) => {
       resolve = done;
@@ -275,13 +286,13 @@ describe('anonymous session discovery and refreshable access expiry', () => {
   });
 
   it('restores a session after the browser has removed an expired access cookie', async () => {
-    document.cookie = 'hsm_csrf=still-valid-refresh-session';
+    setCsrfCookie('still-valid-refresh-session');
     const expired = vi.fn();
     window.addEventListener('auth:session-expired', expired);
     mock.onGet('/v1/auth/session').replyOnce(200, null);
     mock.onGet('/v1/auth/session').reply(200, { id: 'restored-user' });
     mock.onPost('/v1/auth/refresh').reply(() => {
-      document.cookie = 'hsm_csrf=rotated-refresh-session';
+      setCsrfCookie('rotated-refresh-session');
       return [200, {}];
     });
     try {
@@ -301,7 +312,7 @@ describe('anonymous session discovery and refreshable access expiry', () => {
   it.each([true, false])(
     'does not trust a successful refresh when session is still anonymous (CSRF retained: %s)',
     async (keepCsrf) => {
-      document.cookie = 'hsm_csrf=old-marker';
+      setCsrfCookie('old-marker');
       const expired = vi.fn();
       window.addEventListener('auth:session-expired', expired);
       mock.onGet('/v1/auth/session').reply(200, null);
@@ -321,7 +332,7 @@ describe('anonymous session discovery and refreshable access expiry', () => {
   );
 
   it('keeps transport failure distinct from an anonymous or revoked session', async () => {
-    document.cookie = 'hsm_csrf=still-valid';
+    setCsrfCookie('still-valid');
     const expired = vi.fn();
     window.addEventListener('auth:session-expired', expired);
     mock.onGet('/v1/auth/session').reply(200, null);

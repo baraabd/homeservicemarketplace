@@ -25,6 +25,7 @@ import { ReviewDecisionPanel } from './ReviewDecisionPanel';
 import { ReviewAccountActions } from './ReviewAccountActions';
 import { ReviewProfileCorrections } from './ReviewProfileCorrections';
 import { ReviewEvidenceCorrection } from './ReviewEvidenceCorrection';
+import { ReviewDeferredSteps } from './ReviewDeferredSteps';
 import '../admin-review.css';
 
 const AdminWorkAreaChanges = lazy(() =>
@@ -275,6 +276,7 @@ function ReviewWorkspace({
                       ? t.sourceHint
                       : t.historicalMissing}
               </ReviewBanner>
+              <ReviewDeferredSteps snapshot={snapshot} lang={lang} />
               <ReviewTaskTabs
                 lang={lang}
                 blockers={review.blockers}

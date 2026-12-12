@@ -9,6 +9,7 @@ export const ADMIN_SECTIONS = [
   'financials',
   'disputes',
   'support',
+  'technical-errors',
   'settings',
   'audit',
 ] as const;
@@ -22,6 +23,14 @@ export function resolveAdminRoute(pathname: string) {
     return { kind: 'workAreaChanges', section: 'reviews' } as const;
   if (path === '/admin/settings/verification-policies') {
     return { kind: 'policies', section: 'settings' } as const;
+  }
+  const incident = matchPath('/admin/technical-errors/:incidentId', path);
+  if (incident?.params.incidentId) {
+    return {
+      kind: 'technicalIncident',
+      section: 'technical-errors',
+      incidentId: incident.params.incidentId,
+    } as const;
   }
   if (path === '/admin/manual-payments') {
     return { kind: 'manualPayments', section: 'financials' } as const;

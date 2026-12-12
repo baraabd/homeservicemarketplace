@@ -1,7 +1,7 @@
 import { createBrowserRouter, redirect } from 'react-router';
 import { Root } from './Root';
 import { AppSelector } from './pages/AppSelector';
-import { RequireAuth, RequireAdmin, GuestOnly } from '../lib/route-guards';
+import { RequireAuth, RequireAdmin, RequireTechnical, GuestOnly } from '../lib/route-guards';
 import { lazyPage } from './lazy-page';
 
 // The selector and shared shell are the initial graph. Each experience loads
@@ -24,6 +24,20 @@ const MyPlanPage = lazyPage(
 );
 const AdminPage = lazyPage(
   () => import('./pages/AdminPage').then((module) => ({ default: module.AdminPage })),
+  { standalone: true },
+);
+const TechnicalLoginPage = lazyPage(
+  () =>
+    import('./features/technical-monitor/TechnicalPortal').then((module) => ({
+      default: module.TechnicalLoginPage,
+    })),
+  { standalone: true },
+);
+const TechnicalPortalPage = lazyPage(
+  () =>
+    import('./features/technical-monitor/TechnicalPortal').then((module) => ({
+      default: module.TechnicalPortalPage,
+    })),
   { standalone: true },
 );
 const AdminFinancialOperations = lazyPage(
@@ -111,6 +125,15 @@ const ManualPaymentPage = lazyPage(() =>
 // /login themed Admin + returnTo=/admin; authenticated non-admins see
 // the AdminAccessRequired surface; admins see the dashboard.
 export const router = createBrowserRouter([
+  { path: 'technical/login', Component: TechnicalLoginPage },
+  {
+    Component: RequireTechnical,
+    children: [
+      { path: 'technical/incidents', Component: TechnicalPortalPage },
+      { path: 'technical/incidents/:incidentId', Component: TechnicalPortalPage },
+      { path: 'technical', loader: () => redirect('/technical/incidents') },
+    ],
+  },
   // A participant may need help with a past booking even when work access is restricted.
   // Authentication is required here; current booking ownership is enforced by the API.
   { Component: RequireAuth, children: [{ path: 'disputes/*', Component: DisputesPage }] },

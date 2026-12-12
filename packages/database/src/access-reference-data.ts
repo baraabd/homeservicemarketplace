@@ -15,6 +15,7 @@ export const SYSTEM_ROLES: RoleSpec[] = [
   { name: 'customer', description: 'End user who books services' },
   { name: 'provider', description: 'Operator who lists and fulfils services' },
   { name: 'admin', description: 'Platform administrator' },
+  { name: 'technical', description: 'Restricted technical incident response team' },
 ];
 
 export const PERMISSIONS: PermissionSpec[] = [
@@ -110,6 +111,9 @@ export const UNGRANTED_MONEY_PERMISSIONS: PermissionSpec[] = [
 ];
 
 export const ROLE_PERMISSIONS: Record<string, string[]> = {
+  // Technical sessions are explicitly restricted by the HTTP and realtime boundaries.
+  // No marketplace, user-management or financial permission is implied by membership.
+  technical: [],
   customer: ['user:read:self', 'user:write:self'],
   provider: ['user:read:self', 'user:write:self'],
   // Operator replay is registered, never automatically granted (G1/R22).

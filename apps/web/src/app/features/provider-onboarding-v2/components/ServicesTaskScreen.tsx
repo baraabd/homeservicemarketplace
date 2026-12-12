@@ -10,6 +10,7 @@ import { useOnboardingDraft } from '../../../hooks/provider/useProviderOnboardin
 import { useOnboardingStepAutosave } from '../autosave/ProviderOnboardingAutosaveProvider';
 import { SERVICES_COPY, type Lang } from '../copy/services-copy';
 import { OnboardingAlert } from './OnboardingAlert';
+import { ServiceSelectionButton } from './ServiceSelectionButton';
 import {
   ProviderCard,
   ProviderChoiceToggle,
@@ -195,10 +196,8 @@ export function ServicesTaskScreen({
   /**
    * The OPERATOR-configured ceiling, still enforced.
    *
-   * The approved screen shows no counter — the old "0 of 5 chosen" line is not
-   * in the design — but the limit itself is a server setting and dropping it
-   * with the counter would let the screen offer a selection the save is about
-   * to refuse. Removal is always allowed, including at the limit, because the
+   * The count and disabled buttons explain the server-configured ceiling.
+   * Removal is always allowed, including at the limit, because the
    * way out of a full list must never be closed.
    */
   const atLimit = chosenIds.length >= data.maxSpecialties;
@@ -228,7 +227,7 @@ export function ServicesTaskScreen({
     const all = (catalogue.data ?? [])
       .filter((c) => c.isLeaf)
       .sort((a, b) => a.sortOrder - b.sortOrder)
-      .map((c) => ({ id: c.id, labelEn: c.labelEn, labelAr: c.labelAr }));
+      .map((c) => ({ id: c.id, labelEn: c.labelEn, labelAr: c.labelAr, icon: c.icon }));
 
     // A specialty the provider HOLDS but the catalogue no longer lists —
     // retired, or withdrawn while they were mid-application — is appended from
@@ -239,7 +238,7 @@ export function ServicesTaskScreen({
     const known = new Set(all.map((c) => c.id));
     const orphans = specialties
       .filter((sp) => !known.has(sp.categoryId))
-      .map((sp) => ({ id: sp.categoryId, labelEn: sp.labelEn, labelAr: sp.labelAr }));
+      .map((sp) => ({ id: sp.categoryId, labelEn: sp.labelEn, labelAr: sp.labelAr, icon: '' }));
 
     const q = query.trim().toLowerCase();
     const rows = [...all, ...orphans];
@@ -394,13 +393,28 @@ export function ServicesTaskScreen({
           />
         </div>
 
+        <div className="flex flex-col gap-2">
+          <p className="text-pv-help leading-pv-help text-pv-muted">{copy.selectionHint}</p>
+          <p
+            role="status"
+            aria-live="polite"
+            aria-atomic="true"
+            className="text-pv-label font-bold text-pv-accent-hover"
+            data-testid="specialty-selection-count"
+          >
+            {copy.selectedCount(chosenIds.length, data.maxSpecialties)}
+            {atLimit ? (
+              <span className="block font-normal text-pv-muted">{copy.limitReached}</span>
+            ) : null}
+          </p>
+        </div>
+
         {catalogue.isLoading ? (
           <div data-testid="catalogue-loading">
             <ProviderSkeleton rows={3} label={copy.question} />
           </div>
         ) : (
-          // `.hsm-choice-list`: an 8px column of multi-select rows.
-          <div className="grid gap-2" data-testid="specialty-choices">
+          <div className="grid grid-cols-2 gap-3" data-testid="specialty-choices">
             {/* A search that matches nothing is a dead end without this, and
                 the approved reference never draws the state — it shows a
                 catalogue that always matches — so saying so cannot affect
@@ -408,7 +422,7 @@ export function ServicesTaskScreen({
                 already stuck. */}
             {visibleLeaves.length === 0 ? (
               <p
-                className="break-words text-pv-help leading-pv-help text-pv-muted"
+                className="col-span-2 break-words text-pv-help leading-pv-help text-pv-muted"
                 data-testid="specialty-no-results"
               >
                 {copy.noResults} {copy.noResultsHint}
@@ -420,9 +434,12 @@ export function ServicesTaskScreen({
                 data-review-field={chosenIds.includes(leaf.id) ? 'specialties' : undefined}
                 data-review-item={chosenIds.includes(leaf.id) ? leaf.id : undefined}
               >
-                <ProviderChoiceToggle
+                <ServiceSelectionButton
                   testId={`specialty-choice-${leaf.id}`}
-                  checked={chosenIds.includes(leaf.id)}
+                  selected={chosenIds.includes(leaf.id)}
+                  icon={leaf.icon}
+                  selectedLabel={copy.selected}
+                  unselectedLabel={copy.unselected}
                   onToggle={() => toggleSpecialty(leaf.id)}
                   // At the ceiling the unchosen rows are genuinely unavailable,
                   // and say so, rather than accepting a press that the save

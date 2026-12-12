@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { useLocation, useNavigate } from 'react-router';
+import { Link, useLocation, useNavigate } from 'react-router';
 import * as Dialog from '@radix-ui/react-dialog';
 import {
   AlertTriangle,
+  Activity,
   BriefcaseBusiness,
   ClipboardCheck,
   DollarSign,
@@ -23,6 +24,7 @@ import { useLang, LangToggle } from '../../i18n/LanguageContext';
 import { useAuthIdentity } from '../../../lib/use-auth-identity';
 import { useAuth } from '../../../lib/auth-provider';
 import { useSupportStats } from '../../../lib/support/support-api';
+import { useTechnicalStats } from '../../../lib/technical/technical-api';
 import { AdminRouteContent } from './AdminRouteContent';
 import { resolveAdminRoute, sectionPath } from './admin-routes';
 import '../../features/admin-provider-review/admin-review.css';
@@ -38,6 +40,7 @@ const NAV_ITEMS = [
   { id: 'financials', icon: DollarSign, en: 'Financials', ar: 'الماليات' },
   { id: 'disputes', icon: AlertTriangle, en: 'Dispute Center', ar: 'مركز النزاعات' },
   { id: 'support', icon: LifeBuoy, en: 'Support', ar: 'الدعم' },
+  { id: 'technical-errors', icon: Activity, en: 'Error monitor', ar: 'مراقبة الأخطاء' },
   { id: 'settings', icon: Settings, en: 'Settings', ar: 'الإعدادات' },
   { id: 'audit', icon: FileText, en: 'Audit Logs', ar: 'سجل التدقيق' },
 ] as const;
@@ -49,6 +52,7 @@ export function AdminDashboard() {
   const { shellRef, headerRef } = useAdminHeaderOffset();
   const { logout, user } = useAuth();
   const supportStats = useSupportStats({ enabled: Boolean(user?.roles?.includes('admin')) });
+  const technicalStats = useTechnicalStats(Boolean(user?.roles?.includes('admin')));
   const identity = useAuthIdentity();
   const location = useLocation();
   const navigate = useNavigate();
@@ -127,6 +131,21 @@ export function AdminDashboard() {
         >
           <Icon aria-hidden="true" size={18} className="shrink-0" />
           <span>{isAr ? ar : en}</span>
+          {id === 'technical-errors' && technicalStats.data && !technicalStats.isError && (
+            <span
+              data-testid={
+                mobile ? 'mobile-technical-active-count' : 'admin-technical-active-count'
+              }
+              aria-label={
+                isAr
+                  ? `${technicalStats.data.active} أعطال نشطة`
+                  : `${technicalStats.data.active} active incidents`
+              }
+              className={`ms-auto rounded-full px-2 py-0.5 text-xs font-bold ${technicalStats.data.critical ? 'bg-rose-600 text-white' : 'bg-white/15'}`}
+            >
+              {technicalStats.data.active}
+            </span>
+          )}
           {id === 'support' && !supportStats.isError && supportStats.data && (
             <span
               data-testid={
@@ -318,6 +337,26 @@ export function AdminDashboard() {
             tabIndex={-1}
             className="min-w-0 flex-1 p-4 outline-none lg:p-6"
           >
+            {!technicalStats.isError &&
+              !!technicalStats.data?.critical &&
+              activeSection !== 'technical-errors' && (
+                <div
+                  role="status"
+                  className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-rose-900"
+                >
+                  <p className="text-sm font-bold">
+                    {isAr
+                      ? `${technicalStats.data.critical} أعطال تقنية بأولوية قصوى تحتاج معالجة`
+                      : `${technicalStats.data.critical} critical technical incidents need attention`}
+                  </p>
+                  <Link
+                    className="inline-flex min-h-11 items-center rounded-xl border border-rose-300 px-4 text-sm font-bold"
+                    to="/admin/technical-errors?priority=CRITICAL"
+                  >
+                    {isAr ? 'عرض الأعطال' : 'Review incidents'}
+                  </Link>
+                </div>
+              )}
             <AdminRouteContent route={route} />
           </main>
         </div>

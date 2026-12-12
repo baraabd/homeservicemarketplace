@@ -1,3 +1,4 @@
+import { deferredStepViews } from '../onboarding-deferral.policy';
 import { hasVerifiedAuthenticationContact } from '../../../../shared/identity/verified-contact';
 import type { ProviderReviewSnapshot } from '@homeservicemarketplace/contracts';
 import type { Prisma, PrismaTx } from '@homeservicemarketplace/database';
@@ -9,6 +10,11 @@ const CATEGORY_SELECT = { id: true, slug: true, labelEn: true, labelAr: true } a
 /** An allowlist, not a model spread. Evidence, secrets and internal review notes never enter this read. */
 const REVIEW_SELECT = {
   id: true,
+  onboardingDeferrals: {
+    where: { resolvedAt: null },
+    orderBy: { createdAt: 'asc' },
+    select: { id: true, taskId: true, incidentId: true, createdAt: true },
+  },
   displayName: true,
   profileImageUrl: true,
   providerType: true,
@@ -140,6 +146,9 @@ export function buildProviderReviewSnapshot(
 
   return {
     schemaVersion: 1,
+    deferredSteps: deferredStepViews(row.onboardingDeferrals).map(
+      ({ pendingData: _pendingData, ...entry }) => entry,
+    ),
     capturedAt: capturedAt.toISOString(),
     providerProfileId: row.id,
     profile: {

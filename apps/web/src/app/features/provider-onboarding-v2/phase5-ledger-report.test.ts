@@ -30,7 +30,7 @@ describe('Phase 5 ledger', () => {
 
     const lines = [
       '',
-      'Presentation acceptance proposal D5-02: states 6–9 retain the September repair revision; only state 14 uses STATUS_RECOVERY_2026_11 after recorded owner/source-review approval. The other 13 states, including 17, retain immutable prototype pixel parity at 0.005.',
+      'Presentation acceptance: states 6–9 retain the September repair revision; state 14 uses STATUS_RECOVERY_2026_11. D5-03 records the state-4 service-toggle reference and D5-04 the state-3 phone-entry reference. All 13 pixel-gated states retain the 0.005 ceiling; the other 11 still use the unchanged historical prototype.',
       'Revised cells retain expected/actual/diff PNGs and measured ratios; revision.json adds same-run semantic and geometry observations. This counter does not claim prototype identity for revised screens.',
       `presentation migrated:       ${c.presentationMigrated}/${c.total}`,
       `production-route integrated: ${c.productionRouteIntegrated}/${c.total}`,

@@ -50,6 +50,7 @@ import { AppError } from '../../shared/errors/app-error';
 import {
   StorageFaultError,
   storageFaultEvent,
+  classifyStorageFault,
 } from '../../infrastructure/storage/storage-diagnostics';
 import { PresignUploadRequestDto } from './dto/presign-upload.dto';
 import { isRestrictedKey } from '../provider/verification/media/evidence-keys';
@@ -177,12 +178,8 @@ export class MediaController {
               contentType: item.contentType as ContentType,
               sizeBytes: item.sizeBytes,
             });
-          } catch {
-            throw new AppError(
-              'DEPENDENCY_UNAVAILABLE',
-              'Portfolio upload storage is not available. Please try again later.',
-              503,
-            );
+          } catch (error) {
+            throw this.uploadStorageUnavailable(error, portfolioKey, 'portfolio-staging');
           }
         }
         // Sprint 9B.17 — avatars. Their own namespace, an opaque owner ref for
@@ -222,12 +219,8 @@ export class MediaController {
               contentType: item.contentType as ContentType,
               sizeBytes: item.sizeBytes,
             });
-          } catch {
-            throw new AppError(
-              'DEPENDENCY_UNAVAILABLE',
-              'Photo upload storage is not available. Please try again later.',
-              503,
-            );
+          } catch (error) {
+            throw this.uploadStorageUnavailable(error, avatarKey, 'public');
           }
         }
         // R06 — request attachments are reserved like every other public
@@ -241,6 +234,30 @@ export class MediaController {
     );
     this.log.log({ msg: 'media.presigned', userId: user.id, count: items.length });
     return { items };
+  }
+
+  /** Preserve a bounded diagnostic when presigning fails. The former catch
+   * erased the difference between a wrong root, denied writes and an outage;
+   * neither the operator nor the client could act on the resulting 503. */
+  private uploadStorageUnavailable(
+    error: unknown,
+    key: string,
+    namespace: 'public' | 'portfolio-staging',
+  ): AppError {
+    const outcome = classifyStorageFault(error);
+    this.log.error(storageFaultEvent({ operation: 'prepare', namespace, key, err: error }));
+    const reason =
+      outcome === 'misconfigured'
+        ? 'MEDIA_STORAGE_MISCONFIGURED'
+        : outcome === 'denied'
+          ? 'MEDIA_STORAGE_ACCESS_DENIED'
+          : 'MEDIA_STORAGE_UNAVAILABLE';
+    return new AppError(
+      'DEPENDENCY_UNAVAILABLE',
+      'Photo upload storage is temporarily unavailable. Please try again later.',
+      503,
+      { reason },
+    );
   }
 
   // ─── Request attachment finalize (R06) ──────────────────────────────────

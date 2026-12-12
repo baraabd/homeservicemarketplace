@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="ar">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="design-reference" content="PHONE_ENTRY_2026_12" />
+    <title>Provider phone entry — design reference 2026-12-12</title>
+    <!--
+      Independent state-3 design source for the owner's phone-entry redesign.
+      This document uses no application component, stylesheet or captured DOM.
+      The historical prototype remains unchanged. The capture instrument supplies
+      the same pinned fonts/icons and 390 × 844 geometry for both references.
+      This canonical example preserves the existing national number and asks for
+      its phone country; neither language nor work location supplies that fact.
+    -->
+    <style>
+      * { box-sizing: border-box; }
+      body { margin: 0; padding: 16px; font: 14px/21px Inter, Arial, sans-serif; }
+      button, input, select { font: inherit; }
+      button { cursor: pointer; }
+      #hsm-provider-journey {
+        --hsm-bg: #f8fafc;
+        --hsm-surface: #fff;
+        --hsm-border: #e2e8f0;
+        --hsm-border-strong: #cbd5e1;
+        --hsm-text: #0f172a;
+        --hsm-muted: #475569;
+        --hsm-accent: #2563eb;
+        --hsm-accent-strong: #1d4ed8;
+        color: var(--hsm-text);
+        color-scheme: light;
+        display: grid;
+        justify-items: center;
+        gap: 10px;
+      }
+      #hsm-provider-journey [dir="rtl"] { font-family: Cairo, Tahoma, Arial, sans-serif; }
+      .reference-controls { display: flex; gap: 8px; width: 390px; }
+      .reference-controls select { flex: 1; }
+      .reference-controls button, .reference-controls select { min-height: 44px; }
+      .hsm-phone { width: 390px; background: var(--hsm-surface); }
+      #hsm-phone-content { min-height: 844px; background: var(--hsm-bg); }
+      .hsm-phone-inner { position: relative; min-height: 844px; display: flex; flex-direction: column; }
+      .hsm-topbar {
+        display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px;
+        align-items: center; min-height: 64px; padding: 8px 12px;
+        border-bottom: 1px solid var(--hsm-border); background: var(--hsm-surface);
+      }
+      .hsm-topbar-title { min-width: 0; text-align: start; }
+      .hsm-topbar h1 { margin: 0; font-size: 17px; line-height: 1.45; font-weight: 700; }
+      .hsm-topbar p { margin: 1px 0 0; color: var(--hsm-muted); font-size: 12px; }
+      .hsm-icon-action {
+        width: 44px; height: 44px; border: 0; border-radius: 12px;
+        background: transparent; color: var(--hsm-muted); display: grid; place-items: center;
+      }
+      .hsm-progress { height: 4px; background: #f1f5f9; }
+      .hsm-progress span { display: block; width: 17%; height: 100%; background: var(--hsm-accent); }
+      .hsm-main { flex: 1; display: flex; flex-direction: column; gap: 18px; padding: 20px 16px 112px; }
+      .photo-prompt {
+        display: grid; width: 100%; min-height: 128px; place-items: center;
+        border: 1.5px dashed var(--hsm-border-strong); border-radius: 14px;
+        background: var(--hsm-surface); padding: 18px; color: var(--hsm-accent-strong);
+      }
+      #hsm-provider-journey .photo-prompt span { margin-top: 8px; font-size: 13px; font-weight: 700; line-height: 21px; }
+      .name-field { display: flex; flex-direction: column; gap: 7px; }
+      .name-field label { font-size: 13px; font-weight: 700; line-height: 21px; }
+      .name-field input {
+        width: 100%; min-height: 48px; padding: 12px 13px;
+        border: 1px solid var(--hsm-border-strong); border-radius: 10px;
+        background: var(--hsm-surface); color: var(--hsm-text); font-size: 16px; line-height: 21px;
+      }
+      .phone-card {
+        min-width: 0; padding: 12px; border: 1px solid var(--hsm-border);
+        border-radius: 16px; background: var(--hsm-surface);
+      }
+      .phone-fields { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+      .phone-fields label { display: block; margin-bottom: 6px; color: #334155; font-size: 14px; font-weight: 600; line-height: 20px; }
+      .country-row { display: flex; gap: 8px; align-items: flex-start; }
+      .country-control { position: relative; min-width: 0; flex: 1; }
+      .phone-control {
+        display: block; width: 100%; min-width: 0; min-height: 48px;
+        border: 2px solid #e2e8f0; border-radius: 16px; padding: 12px;
+        background: white; color: #0f172a; font-size: 16px; line-height: 24px;
+      }
+      .country-control select { appearance: none; padding-inline-start: 56px; padding-inline-end: 36px; }
+      .country-symbol { position: absolute; inset-block: 0; inset-inline-start: 12px; display: flex; align-items: center; pointer-events: none; }
+      .country-symbol span { display: inline-flex; height: 24px; width: 32px; align-items: center; justify-content: center; color: #64748b; }
+      .country-arrow { position: absolute; inset-inline-end: 12px; top: 50%; transform: translateY(-50%); color: #64748b; pointer-events: none; }
+      .country-search {
+        display: flex; height: 48px; width: 48px; flex-shrink: 0; align-items: center; justify-content: center;
+        padding: 0; border: 2px solid #e2e8f0; border-radius: 16px; color: #334155; background: transparent;
+      }
+      .phone-hint { margin: 6px 0 0; color: #475569; font-size: 12px; line-height: 1.625; }
+      .number-control { position: relative; }
+      .number-control .phone-control { padding-left: 40px; text-align: left; }
+      .number-symbol { display: flex; position: absolute; inset-block: 0; left: 12px; align-items: center; color: #475569; pointer-events: none; }
+      .hsm-sticky {
+        position: absolute; inset-inline: 0; bottom: 0; display: grid; gap: 7px;
+        padding: 12px 16px 18px; border-top: 1px solid var(--hsm-border);
+        background: color-mix(in srgb, var(--hsm-surface) 96%, transparent);
+        box-shadow: 0 -6px 18px color-mix(in srgb, var(--hsm-text) 7%, transparent);
+      }
+      .hsm-footer-inline { display: grid; grid-template-columns: 1fr 1.6fr; gap: 8px; }
+      .hsm-primary, .hsm-secondary { min-height: 48px; width: 100%; border-radius: 11px; font-size: 14px; font-weight: 700; }
+      .hsm-primary { border: 1px solid var(--hsm-accent); background: var(--hsm-accent); color: white; }
+      .hsm-secondary { border: 1px solid var(--hsm-border-strong); background: var(--hsm-surface); color: var(--hsm-text); }
+      .hsm-save-state { display: flex; justify-content: center; align-items: center; gap: 5px; color: var(--hsm-muted); font-size: 11px; }
+    </style>
+    <script src="https://unpkg.com/lucide@1.17.0/dist/umd/lucide.js"></script>
+  </head>
+  <body>
+    <section id="hsm-provider-journey">
+      <div class="reference-controls">
+        <select id="hsm-screen-picker" aria-label="Reference state"><option value="3">3. Basic details and phone</option></select>
+        <button id="hsm-lang" type="button">EN</button>
+      </div>
+      <div class="hsm-phone"><div id="hsm-phone-content"></div></div>
+    </section>
+    <script>
+      let language = 'ar';
+      const translate = (ar, en) => language === 'ar' ? ar : en;
+      const icon = (name, size, stroke = 2) => `<i data-lucide="${name}" width="${size}" height="${size}" stroke-width="${stroke}" aria-hidden="true"></i>`;
+      function render() {
+        document.documentElement.lang = language;
+        document.getElementById('hsm-lang').textContent = language === 'ar' ? 'EN' : 'AR';
+        document.getElementById('hsm-phone-content').innerHTML = `
+          <div class="hsm-phone-inner" dir="${language === 'ar' ? 'rtl' : 'ltr'}">
+            <header class="hsm-topbar">
+              <button type="button" class="hsm-icon-action" aria-label="${translate('رجوع', 'Back')}">${icon(language === 'ar' ? 'arrow-right' : 'arrow-left', 20, 1.8)}</button>
+              <div class="hsm-topbar-title"><h1>${translate('البيانات الأساسية', 'Basic details')}</h1><p>${translate('المهمة 1 من 6', 'Task 1 of 6')}</p></div><span aria-hidden="true"></span>
+            </header>
+            <div class="hsm-progress"><span></span></div>
+            <main class="hsm-main">
+              <button class="photo-prompt" type="button">${icon('camera', 16)}<span>${translate('التقط صورة أو اختر من المعرض', 'Take a photo or choose from gallery')}</span></button>
+              <div class="name-field"><label for="display-name">${translate('الاسم الذي يراه العملاء', 'Customer-facing name')}</label><input id="display-name" value="Ahmad Fatal" autocomplete="name"></div>
+              <section class="phone-card">
+                <div class="phone-fields">
+                  <div>
+                    <label for="phone-country">${translate('الدولة ومفتاح الاتصال', 'Country and calling code')}</label>
+                    <div class="country-row">
+                      <div class="country-control">
+                        <span class="country-symbol" aria-hidden="true"><span>${icon('globe-2', 22)}</span></span>
+                        <select id="phone-country" class="phone-control" aria-describedby="country-hint"><option value="">${translate('اختر الدولة', 'Choose country')}</option></select>
+                        <span class="country-arrow" aria-hidden="true">${icon('chevron-down', 17)}</span>
+                      </div>
+                      <button class="country-search" type="button" aria-label="${translate('ابحث عن الدولة', 'Search countries')}">${icon('search', 19)}</button>
+                    </div>
+                    <p class="phone-hint" id="country-hint">${translate('تحقق من الدولة المختارة. يُضاف مفتاح الاتصال تلقائياً.', 'Check the selected country. Its calling code is added automatically.')}</p>
+                  </div>
+                  <div>
+                    <label for="phone-number">${translate('رقم الهاتف', 'Phone number')}</label>
+                    <div class="number-control" dir="ltr"><span class="number-symbol" aria-hidden="true">${icon('phone', 17)}</span><input id="phone-number" class="phone-control" type="tel" inputmode="tel" autocomplete="tel" value="0936706600" aria-describedby="number-hint"></div>
+                    <p class="phone-hint" id="number-hint">${translate('اختر دولة رقم هاتفك، ثم أدخل الرقم فقط. نضيف مفتاح الدولة تلقائياً. يمكنك أيضاً لصق الرقم الدولي كاملاً.', 'Choose your phone country, then enter your number. The calling code is added for you. You can also paste a full international number.')}</p>
+                  </div>
+                </div>
+              </section>
+            </main>
+            <footer class="hsm-sticky"><div class="hsm-footer-inline"><button type="button" class="hsm-secondary">${translate('العودة للمهام', 'Back to tasks')}</button><button type="button" class="hsm-primary">${translate('حفظ والمتابعة', 'Save and continue')}</button></div><div class="hsm-save-state">${icon('cloud-check', 14, 1.8)} ${translate('حُفظت التغييرات • 12:42', 'Changes saved • 12:42')}</div></footer>
+          </div>`;
+        lucide.createIcons();
+      }
+      document.getElementById('hsm-lang').addEventListener('click', () => {
+        language = language === 'ar' ? 'en' : 'ar';
+        render();
+      });
+      document.getElementById('hsm-screen-picker').addEventListener('change', render);
+      render();
+    </script>
+  </body>
+</html>

@@ -187,7 +187,7 @@ describe('the picker — finding a service at catalogue scale', () => {
     mock.onGet('/v1/services').reply(200, { items: launchCatalog });
     renderScreen(DRAFT(), 'ar');
     const choices = within(await screen.findByTestId('specialty-choices'));
-    await waitFor(() => expect(choices.getAllByRole('checkbox')).toHaveLength(24));
+    await waitFor(() => expect(choices.getAllByRole('button')).toHaveLength(24));
     for (const item of launchCatalog) {
       if (item.isLeaf) {
         expect(choices.getByTestId('specialty-choice-' + item.id)).toHaveTextContent(item.labelAr);
@@ -195,9 +195,7 @@ describe('the picker — finding a service at catalogue scale', () => {
         expect(choices.queryByTestId('specialty-choice-' + item.id)).toBeNull();
       }
     }
-    fireEvent.click(
-      within(choices.getByTestId('specialty-choice-category-ac-repair')).getByRole('checkbox'),
-    );
+    fireEvent.click(choices.getByTestId('specialty-choice-category-ac-repair'));
     await waitFor(() => {
       const sent = mock.history.patch.find((r) => r.url?.endsWith('/SPECIALTIES'));
       expect(sent && JSON.parse(sent.data).specialtyLeafIds).toEqual(['category-ac-repair']);
@@ -211,6 +209,15 @@ describe('the picker — finding a service at catalogue scale', () => {
     for (const id of ['plumbing', 'drains', 'wiring', 'flat']) {
       expect(screen.getByTestId(`specialty-choice-${id}`)).toBeInTheDocument();
     }
+  });
+
+  it('renders catalog icons while keeping the service name as the accessible button name', async () => {
+    mock.onGet('/v1/services').reply(200, { items: launchCatalog });
+    renderScreen(DRAFT(), 'ar');
+    const button = await screen.findByTestId('specialty-choice-category-ac-repair');
+    expect(button).toHaveTextContent('❄️');
+    expect(button).toHaveAccessibleName('البرادات والمكيفات');
+    expect(button).toHaveAttribute('aria-pressed', 'false');
   });
 
   it('never offers a GROUP as selectable', async () => {
@@ -258,20 +265,21 @@ describe('the picker — finding a service at catalogue scale', () => {
     expect(screen.getByTestId('specialty-no-results')).toBeInTheDocument();
   });
 
-  it('uses a real checkbox, so it is announced and keyboard-operable', async () => {
+  it('uses a native toggle button with an explicit false state', async () => {
     renderScreen();
     await screen.findByTestId('specialty-choices');
 
-    const input = within(screen.getByTestId('specialty-choice-plumbing')).getByRole('checkbox');
+    const input = screen.getByTestId('specialty-choice-plumbing');
     expect(input).toBeInTheDocument();
-    expect(input).not.toBeChecked();
+    expect(input).toHaveAttribute('type', 'button');
+    expect(input).toHaveAttribute('aria-pressed', 'false');
   });
 
   it('saves the chosen ids to the SPECIALTIES step', async () => {
     renderScreen();
     await screen.findByTestId('specialty-choices');
 
-    fireEvent.click(within(screen.getByTestId('specialty-choice-plumbing')).getByRole('checkbox'));
+    fireEvent.click(screen.getByTestId('specialty-choice-plumbing'));
 
     await waitFor(() => expect(mock.history.patch.length).toBeGreaterThan(0));
     const sent = mock.history.patch.find((r) => r.url?.includes('SPECIALTIES'));
@@ -297,11 +305,11 @@ describe('the picker — configured limits', () => {
     renderScreen(full);
     await screen.findByTestId('specialty-choices');
 
-    // SUPERSEDED: the old screen printed "3 of 3 chosen" and the approved one
-    // prints no counter at all. The LIMIT is a server setting and is still
-    // enforced — offering a selection the save is about to refuse is the
-    // defect, not the missing number.
-    const another = within(screen.getByTestId('specialty-choice-flat')).getByRole('checkbox');
+    expect(screen.getByTestId('specialty-selection-count')).toHaveTextContent('3 of 3 chosen');
+    expect(screen.getByTestId('specialty-selection-count')).toHaveTextContent(
+      SERVICES_COPY.en.limitReached,
+    );
+    const another = screen.getByTestId('specialty-choice-flat');
     expect(another).toBeDisabled();
   });
 
@@ -310,7 +318,7 @@ describe('the picker — configured limits', () => {
     await screen.findByTestId('specialty-choices');
 
     // The way out of a full list must never be closed.
-    const chosen = within(screen.getByTestId('specialty-choice-plumbing')).getByRole('checkbox');
+    const chosen = screen.getByTestId('specialty-choice-plumbing');
     expect(chosen).toBeEnabled();
 
     fireEvent.click(chosen);
@@ -420,12 +428,8 @@ describe('selections made before the server answers', () => {
     const held = heldPatch();
     renderScreen();
 
-    fireEvent.click(
-      within(await screen.findByTestId('specialty-choice-plumbing')).getByRole('checkbox'),
-    );
-    fireEvent.click(
-      within(await screen.findByTestId('specialty-choice-wiring')).getByRole('checkbox'),
-    );
+    fireEvent.click(await screen.findByTestId('specialty-choice-plumbing'));
+    fireEvent.click(await screen.findByTestId('specialty-choice-wiring'));
 
     // The payload the server is asked to store must contain both. Reading the
     // LAST body rather than the first: the coordinator may coalesce, and what
@@ -446,11 +450,9 @@ describe('selections made before the server answers', () => {
     const held = heldPatch();
     renderScreen();
 
-    const box = within(await screen.findByTestId('specialty-choice-plumbing')).getByRole(
-      'checkbox',
-    );
+    const box = await screen.findByTestId('specialty-choice-plumbing');
     fireEvent.click(box);
-    expect(box).toBeChecked();
+    expect(box).toHaveAttribute('aria-pressed', 'true');
     held.release();
   });
 
@@ -458,12 +460,10 @@ describe('selections made before the server answers', () => {
     const held = heldPatch();
     renderScreen();
 
-    const box = within(await screen.findByTestId('specialty-choice-plumbing')).getByRole(
-      'checkbox',
-    );
+    const box = await screen.findByTestId('specialty-choice-plumbing');
     fireEvent.click(box);
     fireEvent.click(box);
-    expect(box).not.toBeChecked();
+    expect(box).toHaveAttribute('aria-pressed', 'false');
 
     await waitFor(() => expect(held.sent().length).toBeGreaterThan(0));
     held.release();
@@ -774,9 +774,7 @@ describe('a locked application', () => {
   it('disables the picker too', async () => {
     renderScreen(DRAFT(), 'en', false);
     await screen.findByTestId('specialty-choices');
-    expect(
-      within(screen.getByTestId('specialty-choice-plumbing')).getByRole('checkbox'),
-    ).toBeDisabled();
+    expect(screen.getByTestId('specialty-choice-plumbing')).toBeDisabled();
     expect(screen.getByTestId('specialty-search')).toBeDisabled();
   });
 });

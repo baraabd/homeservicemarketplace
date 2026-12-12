@@ -2,6 +2,7 @@
 // Keep this final boundary shared by GuestOnly and the post-OTP resolver.
 const LOCAL_ORIGIN = 'https://hsm.invalid';
 const AUTH_ENTRY_PATHS = new Set([
+  '/technical/login',
   '/login',
   '/signup',
   '/forgot-password',

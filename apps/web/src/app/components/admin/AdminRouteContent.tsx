@@ -22,6 +22,11 @@ import { directoryReturn, type AdminRoute } from './admin-routes';
 const SettingsSection = lazy(() =>
   import('./SettingsSection').then((module) => ({ default: module.SettingsSection })),
 );
+const TechnicalMonitor = lazy(() =>
+  import('../../features/technical-monitor/TechnicalMonitor').then((module) => ({
+    default: module.TechnicalMonitor,
+  })),
+);
 const AdminWorkAreaChanges = lazy(() =>
   import('../../features/provider-work-area/AdminWorkAreaChanges').then((module) => ({
     default: module.AdminWorkAreaChanges,
@@ -45,6 +50,12 @@ export function AdminRouteContent({ route }: { route: AdminRoute }) {
   const { lang } = useLang();
   const location = useLocation();
   const navigate = useNavigate();
+  if (route.kind === 'technicalIncident')
+    return (
+      <AsyncBoundary>
+        <TechnicalMonitor incidentId={route.incidentId} admin />
+      </AsyncBoundary>
+    );
   if (route.kind === 'workAreaChanges')
     return (
       <AsyncBoundary>
@@ -141,6 +152,12 @@ export function AdminRouteContent({ route }: { route: AdminRoute }) {
       return <AdminDisputeInbox />;
     case 'support':
       return <SupportSection lang={lang} />;
+    case 'technical-errors':
+      return (
+        <AsyncBoundary>
+          <TechnicalMonitor admin />
+        </AsyncBoundary>
+      );
     case 'settings':
       return (
         <AsyncBoundary>

@@ -82,6 +82,10 @@ export function adminProviderWhere(
 
 export function adminProviderInclude(now: Date) {
   return {
+    onboardingDeferrals: {
+      where: { resolvedAt: null, taskId: { in: ['WORKING_HOURS', 'PUBLIC_PROFILE'] } },
+      select: { id: true, taskId: true, pendingData: true },
+    },
     user: { select: { id: true, email: true, status: true, isActive: true, deletedAt: true } },
     serviceCategories: {
       select: {

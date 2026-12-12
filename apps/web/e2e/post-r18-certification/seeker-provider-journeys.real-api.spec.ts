@@ -86,6 +86,12 @@ test('R35 marketplace: admin approval joins request bid booking completion and r
   const acceptedApplication = a.waitForResponse(isCall('POST', reviewPath + '/approve'));
   await a.getByTestId('review-confirm').click();
   expect((await acceptedApplication).status()).toBe(200);
+  // Response headers do not establish that the browser consumed the decision.
+  // Finish the visible UI command before testing persistence through a reload.
+  await expect(a.getByTestId('review-recorded-decision')).toBeVisible();
+  await expect(a.getByTestId('review-recorded-decision')).toContainText('Accepted');
+  await expect(a.getByRole('dialog')).toHaveCount(0);
+  await expect(a.getByTestId('admin-provider-review-workspace')).toBeVisible();
   await a.reload();
   await expect(a.getByTestId('review-approve')).toHaveCount(0);
   const approved = await request<AdminProviderReview>(admin, reviewPath);
@@ -183,6 +189,9 @@ test('R35 marketplace: admin approval joins request bid booking completion and r
   ] as const)
     expect((await request(actor, endpoint + bookingId)).status).toBe(200);
   await s.goto('/home/bookings');
+  // Establish that the authenticated page has actually restored this booking
+  // before the persistence reload; a document load alone does not await bootstrap.
+  await expect(s.getByTestId('booking-card-' + bookingId)).toBeVisible();
   await s.reload();
   await expect(s.getByTestId('booking-card-' + bookingId)).toBeVisible();
   await s.getByTestId('booking-card-' + bookingId).click();

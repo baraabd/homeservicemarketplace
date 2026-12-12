@@ -1,0 +1,102 @@
+import { Transform, Type } from 'class-transformer';
+import {
+  IsBoolean,
+  IsEmail,
+  IsIn,
+  IsInt,
+  IsOptional,
+  IsString,
+  Length,
+  Matches,
+  Max,
+  MaxLength,
+  Min,
+  ValidateIf,
+} from 'class-validator';
+import {
+  TECHNICAL_ERROR_CODES,
+  TECHNICAL_INCIDENT_PRIORITIES,
+  TECHNICAL_INCIDENT_STATUSES,
+  TECHNICAL_ONBOARDING_STEPS,
+  TECHNICAL_OPERATIONS,
+  TECHNICAL_RESOLUTION_CODES,
+  type TechnicalAccountCreateRequest,
+  type TechnicalAccountUpdateRequest,
+  type TechnicalIncidentListQuery,
+  type TechnicalIncidentReportRequest,
+  type TechnicalIncidentUpdateRequest,
+} from '@homeservicemarketplace/contracts';
+
+export class TechnicalLoginDto {
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' ? value.trim().toLowerCase() : value,
+  )
+  @IsEmail()
+  @MaxLength(254)
+  email!: string;
+  @IsString() @Length(1, 128) password!: string;
+}
+
+export class CreateTechnicalAccountDto implements TechnicalAccountCreateRequest {
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' ? value.trim().toLowerCase() : value,
+  )
+  @IsEmail()
+  @MaxLength(254)
+  email!: string;
+  @IsString() @Length(12, 128) password!: string;
+  @IsString() @Length(1, 80) @Matches(/\S/) firstName!: string;
+  @IsString() @Length(1, 80) @Matches(/\S/) lastName!: string;
+}
+
+export class UpdateTechnicalAccountDto implements TechnicalAccountUpdateRequest {
+  @ValidateIf((_object, value: unknown) => value !== undefined)
+  @IsBoolean()
+  active?: boolean;
+  @ValidateIf((_object, value: unknown) => value !== undefined)
+  @IsString()
+  @Length(12, 128)
+  password?: string;
+}
+
+export class ReportTechnicalIncidentDto implements TechnicalIncidentReportRequest {
+  @IsIn(['FRONTEND']) source!: 'FRONTEND';
+  @IsIn(TECHNICAL_ERROR_CODES) code!: TechnicalIncidentReportRequest['code'];
+  @IsString() @Length(1, 240) @Matches(/^\/(?!\/)/) route!: string;
+  @IsOptional() @IsIn(TECHNICAL_OPERATIONS) operation?: TechnicalIncidentReportRequest['operation'];
+  @IsOptional()
+  @IsIn(TECHNICAL_ONBOARDING_STEPS)
+  onboardingStep?: TechnicalIncidentReportRequest['onboardingStep'];
+  @IsOptional() @IsInt() @Min(500) @Max(599) statusCode?: number;
+  @IsOptional() @IsString() @MaxLength(128) @Matches(/^[a-zA-Z0-9._-]+$/) requestId?: string;
+  @IsOptional() @IsString() @Matches(/^[a-f0-9]{7,64}$/i) release?: string;
+}
+
+export class ListTechnicalIncidentsDto implements TechnicalIncidentListQuery {
+  @IsOptional() @IsIn(TECHNICAL_INCIDENT_STATUSES) status?: TechnicalIncidentListQuery['status'];
+  @IsOptional()
+  @IsIn(TECHNICAL_INCIDENT_PRIORITIES)
+  priority?: TechnicalIncidentListQuery['priority'];
+  @IsOptional() @IsString() @MaxLength(100) search?: string;
+  @IsOptional() @IsString() @Length(1, 64) assigneeId?: string;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(1000) page?: number;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100) pageSize?: number;
+}
+
+export class UpdateTechnicalIncidentDto implements TechnicalIncidentUpdateRequest {
+  @IsInt() @Min(0) @Max(2_147_483_647) expectedVersion!: number;
+  @IsOptional()
+  @IsIn(TECHNICAL_INCIDENT_STATUSES)
+  status?: TechnicalIncidentUpdateRequest['status'];
+  @IsOptional()
+  @IsIn(TECHNICAL_INCIDENT_PRIORITIES)
+  priority?: TechnicalIncidentUpdateRequest['priority'];
+  @ValidateIf((_object, value: unknown) => value !== null && value !== undefined)
+  @IsString()
+  @Length(1, 64)
+  assigneeId?: string | null;
+  @IsOptional()
+  @IsIn(TECHNICAL_RESOLUTION_CODES)
+  resolutionCode?: TechnicalIncidentUpdateRequest['resolutionCode'];
+  @IsOptional() @IsString() @MaxLength(1000) note?: string;
+}

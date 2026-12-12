@@ -120,6 +120,21 @@ function makeService(m: Mocks, enforced = false): AdminVerificationService {
 }
 
 describe('AdminVerificationService', () => {
+  it('refuses legacy approval while a required technical step is still deferred', async () => {
+    const m = makeMocks({
+      ...makeProfile(),
+      onboardingDeferrals: [{ id: 'defer-hours', taskId: 'WORKING_HOURS' }],
+    } as ReturnType<typeof makeProfile>);
+    await expect(makeService(m).approve('admin-1', 'pp-1', null)).rejects.toMatchObject({
+      status: 409,
+      details: { reason: 'ONBOARDING_TECHNICAL_STEPS_PENDING' },
+    });
+    expect(m.providers.decideIfInStatus).not.toHaveBeenCalled();
+    expect(m.notifications.createForUser).not.toHaveBeenCalled();
+    expect(m.providers.findByIdForAdmin).toHaveBeenCalledWith('pp-1', undefined, {
+      lockForMutation: true,
+    });
+  });
   it('hides legacy approval under evidence or work enforcement', async () => {
     const m = makeMocks(makeProfile());
     expect((await makeService(m, true).detail('pp-1')).availableActions).not.toContain('approve');
