@@ -1,0 +1,40 @@
+{
+  "schema": "hsm.hosted-workload/v1",
+  "datasetSha256": null,
+  "subjects": {
+    "customer": {
+      "userId": null,
+      "roles": ["customer"],
+      "cookieSha256": null
+    },
+    "provider": {
+      "userId": null,
+      "roles": ["provider"],
+      "cookieSha256": null
+    },
+    "admin": {
+      "userId": null,
+      "roles": ["admin"],
+      "cookieSha256": null
+    }
+  },
+  "privateDocument": null,
+  "profiles": [
+    {
+      "name": "normal",
+      "requests": null,
+      "concurrency": null
+    },
+    {
+      "name": "burst",
+      "requests": null,
+      "concurrency": null
+    },
+    {
+      "name": "post-burst-recovery",
+      "requests": null,
+      "concurrency": null
+    }
+  ],
+  "failure": null
+}

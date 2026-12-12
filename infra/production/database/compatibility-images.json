@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "verifiedAt": "2026-12-11T08:28:12Z",
+  "verification": "Docker Hub official library tag API; immutable multi-platform manifest digests, not abbreviated UI hashes",
+  "scope": "Isolated CI candidates. Hosted metadata declares PostgreSQL 18 and Redis 8.2; these exact candidate patch versions are not claimed as running hosted versions.",
+  "include": [
+    {
+      "name": "postgres16-redis7",
+      "postgres": {
+        "major": 16,
+        "version": "16.16",
+        "image": "postgres:16.16-alpine3.24@sha256:ac201f17237b0d5ef84ca3c8e6a3cc4923d97d11b22a91806f202b2b567291d1",
+        "dataMount": "/var/lib/postgresql/data",
+        "registryTagUrl": "https://hub.docker.com/v2/repositories/library/postgres/tags/16.16-alpine3.24",
+        "tagLastUpdated": "2026-12-10T22:07:59.426809Z"
+      },
+      "redis": {
+        "version": "7.4.12",
+        "image": "redis:7.4.12-alpine3.22@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe",
+        "registryTagUrl": "https://hub.docker.com/v2/repositories/library/redis/tags/7.4.12-alpine3.22",
+        "tagLastUpdated": "2026-11-12T00:05:18.149436Z"
+      }
+    },
+    {
+      "name": "postgres18-redis8-2",
+      "postgres": {
+        "major": 18,
+        "version": "18.7",
+        "image": "postgres:18.7-alpine3.24@sha256:ac1095d3d8f13389d89c7e136adc59e9052b550bb5be1cd5f32348e81502a35a",
+        "dataMount": "/var/lib/postgresql",
+        "registryTagUrl": "https://hub.docker.com/v2/repositories/library/postgres/tags/18.7-alpine3.24",
+        "tagLastUpdated": "2026-12-10T19:08:26.093808Z"
+      },
+      "redis": {
+        "version": "8.2.13",
+        "image": "redis:8.2.13-alpine3.22@sha256:c2f846a0f0768d6b8049518442de3de14b71e07e12a1450fcb2573602ac0dcf3",
+        "registryTagUrl": "https://hub.docker.com/v2/repositories/library/redis/tags/8.2.13-alpine3.22",
+        "tagLastUpdated": "2026-12-11T06:05:35.046104Z"
+      }
+    }
+  ]
+}

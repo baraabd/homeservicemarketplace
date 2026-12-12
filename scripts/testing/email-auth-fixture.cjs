@@ -17,6 +17,7 @@ const SCOPES = {
   r04: ['r04_auth_ci', 'R04_ACCEPTANCE_SCOPE'],
   startup: ['hsm_startup_ci', 'HSM_STARTUP_PERFORMANCE'],
   r26: ['r26_security_ci', 'R26_ACCEPTANCE_SCOPE'],
+  r34: ['hsm_r34_reconciliation', 'R34_ACCEPTANCE_SCOPE'],
 };
 
 function assertFixtureProcess(env) {

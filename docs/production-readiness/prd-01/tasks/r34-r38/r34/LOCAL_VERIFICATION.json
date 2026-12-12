@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 1,
+  "task": "R34 reconciliation runtime preparation",
+  "date": "2026-12-11",
+  "firstSourceCheckpoint": "42f41ec6",
+  "toolchain": { "node": "24.21.0", "pnpm": "10.32.1" },
+  "checks": {
+    "contractsBuild": "PASS",
+    "databaseGenerateAndBuild": "PASS",
+    "apiTypeScript": "PASS",
+    "webTypeScript": "PASS",
+    "strictEslint": "PASS",
+    "gitDiffCheck": "PASS",
+    "apiScopedTests": { "passed": 368, "failed": 0, "passedSuites": 15 },
+    "reconciliationAndFinancialReportScripts": { "passed": 69, "failed": 0, "skipped": 0 },
+    "realPostgresqlIntegration": {
+      "status": "NOT_RUN",
+      "authoredCases": 10,
+      "executed": 0,
+      "locallySkipped": 10,
+      "reason": "Executor has no PostgreSQL server or Docker; RUN_DB_INTEGRATION is not enabled. Existing required API integration CI must execute all cases before merge."
+    },
+    "realBrowserSmoke": {
+      "status": "NOT_RUN",
+      "authoredCasesAtTransfer": 3,
+      "ownership": "Transferred to R34 frontend writer after first checkpoint"
+    }
+  },
+  "sourceBoundaries": {
+    "schemaOrMigrationChanges": false,
+    "sdkUpgrade": false,
+    "liveMoneyEnabled": false,
+    "automaticRoleGrants": false,
+    "automaticFinancialCorrection": false,
+    "runtimeDefaultEnabled": false,
+    "manualSourceAuthority": "UNAVAILABLE",
+    "proposalStorage": "Existing immutable MoneyCommand receipts; no JSON table scans for proposal lookup"
+  },
+  "acceptance": {
+    "canonicalG3": "BLOCKED",
+    "actualStripeSandbox": "NOT_RUN",
+    "hostedApiAndUi": "NOT_RUN",
+    "operatorUiLifecycle": "PENDING_SEPARATE_INTEGRATION",
+    "productionApproval": "NOT_ESTABLISHED"
+  }
+}

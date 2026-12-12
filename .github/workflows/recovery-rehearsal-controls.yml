@@ -1,0 +1,163 @@
+name: Recovery rehearsal controls
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/recovery-rehearsal-controls.yml'
+      - 'scripts/production/recovery/**'
+      - 'scripts/production/security-app/web-build-identity.cjs'
+      - 'scripts/production/security-app/web-csp.cjs'
+      - 'packages/database/prisma/**'
+      - 'pnpm-lock.yaml'
+  push:
+    branches: [develop, main]
+    paths:
+      - '.github/workflows/recovery-rehearsal-controls.yml'
+      - 'scripts/production/recovery/**'
+      - 'packages/database/prisma/**'
+      - 'pnpm-lock.yaml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: recovery-rehearsal-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  boundaries:
+    name: Recovery boundaries (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24.21.0'
+          package-manager-cache: false
+      - name: Verify bounded preparation and isolated orchestration
+        run: node --test --test-reporter=junit --test-reporter-destination=r36-boundaries.xml scripts/production/recovery/validate-recovery-set.test.cjs scripts/production/recovery/rehearse-rollback.test.cjs
+      - name: Retain boundary results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: r36-boundaries-${{ matrix.os }}
+          path: r36-boundaries.xml
+          if-no-files-found: error
+          retention-days: 7
+
+  postgres16-provenance:
+    name: Recovery provenance (PostgreSQL 16)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16.16-alpine3.24@sha256:ac201f17237b0d5ef84ca3c8e6a3cc4923d97d11b22a91806f202b2b567291d1
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: disposable-r36-ci-password
+          POSTGRES_DB: r36_recovery_ci
+        ports:
+          - 55436:5432
+        options: >-
+          --label io.hsm.r36-disposable=true
+          --health-cmd "pg_isready -U postgres -d r36_recovery_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      DATABASE_URL: postgresql://postgres:disposable-r36-ci-password@127.0.0.1:55436/r36_recovery_ci
+      R36_POSTGRES_PROOF: '1'
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+        with:
+          version: '10.32.1'
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24.21.0'
+          cache: pnpm
+      - name: Install locked source dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Prepare disposable forward schema
+        run: pnpm --filter @homeservicemarketplace/database exec prisma migrate deploy --schema prisma/schema.prisma
+      - name: Execute actual transaction guard and unchanged-schema proof
+        env:
+          R36_PG_CONTAINER_ID: ${{ job.services.postgres.id }}
+        run: node --test --test-reporter=junit --test-reporter-destination=r36-postgres.xml scripts/production/recovery/rehearse-rollback.postgres.test.cjs
+      - name: State the acceptance boundary
+        run: >-
+          node -e "console.log(JSON.stringify({scope:'SOURCE_POSTGRES_GUARD_PROOF',immutableImageRehearsal:'NOT_REHEARSED',hostedAcceptance:false,releaseAcceptance:false}))"
+      - name: Retain actual PostgreSQL proof
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: r36-postgres16-provenance
+          path: r36-postgres.xml
+          if-no-files-found: error
+          retention-days: 7
+
+  postgres18-provenance:
+    name: Recovery provenance (PostgreSQL 18)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:18.7-alpine3.24@sha256:ac1095d3d8f13389d89c7e136adc59e9052b550bb5be1cd5f32348e81502a35a
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: disposable-r36-ci-password
+          POSTGRES_DB: r36_recovery_ci
+        ports:
+          - 55436:5432
+        options: >-
+          --label io.hsm.r36-disposable=true
+          --health-cmd "pg_isready -U postgres -d r36_recovery_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      DATABASE_URL: postgresql://postgres:disposable-r36-ci-password@127.0.0.1:55436/r36_recovery_ci
+      R36_POSTGRES_PROOF: '1'
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+        with:
+          version: '10.32.1'
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24.21.0'
+          cache: pnpm
+      - name: Install locked source dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Prepare disposable forward schema
+        run: pnpm --filter @homeservicemarketplace/database exec prisma migrate deploy --schema prisma/schema.prisma
+      - name: Execute actual transaction guard and unchanged-schema proof
+        env:
+          R36_PG_CONTAINER_ID: ${{ job.services.postgres.id }}
+        run: node --test --test-reporter=junit --test-reporter-destination=r36-postgres.xml scripts/production/recovery/rehearse-rollback.postgres.test.cjs
+      - name: State the acceptance boundary
+        run: >-
+          node -e "console.log(JSON.stringify({scope:'SOURCE_POSTGRES_GUARD_PROOF',immutableImageRehearsal:'NOT_REHEARSED',hostedAcceptance:false,releaseAcceptance:false}))"
+      - name: Retain actual PostgreSQL proof
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: r36-postgres18-provenance
+          path: r36-postgres.xml
+          if-no-files-found: error
+          retention-days: 7

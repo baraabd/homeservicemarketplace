@@ -207,9 +207,15 @@ describe('seedWithTx (unit)', () => {
       p.includes(`"roleId":"${providerId}"`),
     );
 
-    const ungrantedKeys = ['outbox:replay', ...MONEY_API_CAPABILITIES];
+    const moneyKeys = [
+      ...MONEY_API_CAPABILITIES,
+      'money:reconciliation:approve',
+      'money:reconciliation:review',
+      'money:reconciliation:run',
+    ];
+    const ungrantedKeys = ['outbox:replay', ...moneyKeys];
     expect([...tx._permsByKey.keys()].filter((key) => key.startsWith('money:')).sort()).toEqual(
-      [...MONEY_API_CAPABILITIES].sort(),
+      moneyKeys.sort(),
     );
     for (const key of ungrantedKeys) {
       const permissionId = tx._permsByKey.get(key)!.id;

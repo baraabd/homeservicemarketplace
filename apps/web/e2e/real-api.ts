@@ -3,6 +3,7 @@ import { readOtpFromMailbox } from './otp-mailbox';
 import type { Page } from '@playwright/test';
 import { expect } from '@playwright/test';
 import { LEGAL_ACCEPTANCE } from './legal-acceptance';
+import { csrfCookieName } from '../src/lib/auth-cookie-names';
 
 // Sprint 9B.27 — the real-stack harness for Provider Onboarding V2.
 //
@@ -43,6 +44,14 @@ export const CRITICAL_ENDPOINTS = [
 export type Jar = Map<string, string>;
 export const newJar = (): Jar => new Map();
 
+/** Match exactly the environment which issued this session; never try another namespace. */
+export function realApiCsrfCookieName(): string {
+  const prefix = process.env.E2E_AUTH_COOKIE_PREFIX;
+  if (process.env.R35_EXECUTION_SCOPE === 'AUTHORIZED_HOSTED' && !prefix)
+    throw new Error('R35 hosted sessions require the approved cookie prefix.');
+  return csrfCookieName(prefix);
+}
+
 function absorb(jar: Jar, res: Response): void {
   for (const cookie of res.headers.getSetCookie?.() ?? []) {
     const [pair] = cookie.split(';');
@@ -80,7 +89,7 @@ export async function apiAt<T = unknown>(
     Cookie: [...jar].map(([k, v]) => `${k}=${v}`).join('; '),
   };
   if (init.body !== undefined) headers['Content-Type'] = 'application/json';
-  const csrf = jar.get('hsm_csrf');
+  const csrf = jar.get(realApiCsrfCookieName());
   if (csrf && method !== 'GET') headers['X-CSRF-Token'] = csrf;
 
   const res = await fetch(`${base}${path}`, {
