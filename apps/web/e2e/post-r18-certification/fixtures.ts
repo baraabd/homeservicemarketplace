@@ -197,6 +197,12 @@ export class World {
       locale: 'en-US',
       timezoneId: 'UTC',
       serviceWorkers: 'block',
+      // Seed the initial preference before startup. A setup-only reload can
+      // cancel the genuine anonymous session request while the app is mounting.
+      storageState: {
+        cookies: [],
+        origins: [{ origin: WEB, localStorage: [{ name: 'hsm.lang', value: 'en' }] }],
+      },
     });
     this.ownedContexts.add(context);
     const page = await context.newPage();
@@ -224,12 +230,14 @@ export class World {
       if (new URL(response.url()).origin === new URL(API).origin && response.status() >= 500)
         this.faults.push('API_SERVER_ERROR_' + response.status());
     });
-    // Initial UI language is a persisted user preference, never an API response.
-    await page.goto('/login');
-    await page.evaluate(() => {
-      localStorage.setItem('hsm.lang', 'en');
-    });
-    await page.reload();
+    // Observe the real anonymous bootstrap before entering account credentials.
+    // Later language and business journeys keep their own reload assertions.
+    const [restored] = await Promise.all([
+      page.waitForResponse(isCall('GET', '/v1/auth/session')),
+      page.goto('/login'),
+    ]);
+    expect(restored.status()).toBe(200);
+    expect(await restored.json()).toBeNull();
     const previous = privateJson<Delivery>(account.otpFile).id;
     // Respect the real ten-per-minute login ceiling without retrying failures.
     await new Promise((resolve) => setTimeout(resolve, 7_000));
