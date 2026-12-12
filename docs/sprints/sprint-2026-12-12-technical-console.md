@@ -43,8 +43,6 @@ After the lifecycle correction, named-service-icon repair and independent phone/
 
 The API/contracts/database source matches the separately verified recovery integration, including the reporter shutdown correction. That integration passed 215 focused recovery/lifecycle cases, API types and the real AppModule shutdown-order case against PostgreSQL/Redis after all 91 migrations. TM-01 separately records the exact G3 failure's red-to-green proof and 115 affected technical/API cases; these overlapping suites are not summed. Current-head GitHub workflows, official CodeQL and final live acceptance remain required before merge. These local results do not replace them.
 
-## Operating limits and rollback
-
 ### Authenticated public-startup boundary follow-up
 
 The exact-head Ubuntu startup gate on `db82c12c` found that a restored administrator session started the diagnostic observer while the public selector was still visible. The observer's two runtime imports requested the server CommonJS contracts barrel under the deliberately old Vite configuration. Windows could render the selector before that asynchronous import and therefore missed the same dependency defect. The Ubuntu failure was reproduced locally before the correction.
@@ -52,6 +50,10 @@ The exact-head Ubuntu startup gate on `db82c12c` found that a restored administr
 The observer now imports contract types only. Its local operation/step allowlists use exhaustive typed records, so changes to either shared union require an explicit browser-boundary update; own-key checks also reject inherited object properties. No authentication, monitoring admission, retry or lifecycle behavior is changed. The existing startup test still requires zero public CommonJS requests and the same recoverable administrator-route failure. It additionally waits for an actual sanitized diagnostic report before repeating the public-isolation assertion, removing the render-versus-session race from this negative control.
 
 After the correction, all seven real startup cases passed through `pnpm test:startup`, including development and production-preview transport failures. All 30 focused monitoring cases, web/E2E TypeScript and scoped lint passed. The real production bundle build and ten unchanged size/library checks passed (shell 184.0 KiB / 185, auth 19.9 KiB / 20, onboarding 69.4 KiB / 75). An independent code review found no material blocker. These affected-boundary results supplement the earlier full-suite results; fresh exact-head GitHub checks remain required.
+
+The following CI build also exposed the application's ES2020 type-library boundary: `Object.hasOwn` requires ES2022 even though the E2E configuration accepts it. The two own-key checks now use `Object.prototype.hasOwnProperty.call`, retaining the existing application target and inherited-key rejection. The actual `pnpm --filter @homeservicemarketplace/web build` command, including its `tsc -b` project build, passed after this correction. All seven startup cases and all 30 monitoring cases passed again, alongside E2E types, scoped lint and all ten unchanged bundle checks. The final measured shell is 183.9 KiB / 185, authentication remains within 20 KiB, and onboarding is 69.3 KiB / 75.
+
+## Operating limits and rollback
 
 The monitor records and coordinates repairs; it does not change application code or infrastructure automatically. The browser queue is bounded and transient. A database outage can prevent incident persistence, so protected server logs remain the fallback. No deployment, owner-machine configuration or external notification to a person is performed by this source change.
 

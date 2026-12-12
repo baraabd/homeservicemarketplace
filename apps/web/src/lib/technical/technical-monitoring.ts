@@ -115,11 +115,12 @@ export function attachTechnicalMonitoring(): () => void {
       code: candidate.code,
       route,
       operation:
-        candidate.operation && Object.hasOwn(OPERATIONS, candidate.operation)
+        candidate.operation && Object.prototype.hasOwnProperty.call(OPERATIONS, candidate.operation)
           ? candidate.operation
           : undefined,
       onboardingStep:
-        candidate.onboardingStep && Object.hasOwn(ONBOARDING_STEPS, candidate.onboardingStep)
+        candidate.onboardingStep &&
+        Object.prototype.hasOwnProperty.call(ONBOARDING_STEPS, candidate.onboardingStep)
           ? candidate.onboardingStep
           : undefined,
       requestId: crypto.randomUUID(),
