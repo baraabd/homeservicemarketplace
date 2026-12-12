@@ -1,7 +1,7 @@
-import {
-  TECHNICAL_ONBOARDING_STEPS,
-  TECHNICAL_OPERATIONS,
-  type TechnicalIncidentReportRequest,
+import type {
+  TechnicalIncidentReportRequest,
+  TechnicalOnboardingStep,
+  TechnicalOperation,
 } from '@homeservicemarketplace/contracts';
 import { isAxiosError } from 'axios';
 import { api } from '../api';
@@ -15,6 +15,38 @@ import {
 
 const MAX_PENDING = 20;
 const DUPLICATE_WINDOW = 60_000;
+
+// This observer also starts on the public selector after session restoration.
+// Keep its runtime independent of the server's CommonJS contracts barrel. The
+// exhaustive records make a changed shared union require an explicit review of
+// this browser metadata boundary; only own keys are accepted from CustomEvents.
+const ONBOARDING_STEPS = {
+  BASIC_INFO: true,
+  SERVICES: true,
+  WORK_AREA: true,
+  WORKING_HOURS: true,
+  PORTFOLIO: true,
+  PUBLIC_PROFILE: true,
+  REVIEW_SUBMISSION: true,
+  IDENTITY: true,
+  LOCATION: true,
+  SPECIALTIES: true,
+  EXPERIENCE: true,
+  AVAILABILITY: true,
+  PROFILE: true,
+  CONSENT: true,
+  REVIEW: true,
+} as const satisfies Record<TechnicalOnboardingStep, true>;
+const OPERATIONS = {
+  portfolio_upload: true,
+  portfolio_save: true,
+  availability_save: true,
+  public_profile_save: true,
+  onboarding_save: true,
+  onboarding_submit: true,
+  api_request: true,
+  page_render: true,
+} as const satisfies Record<TechnicalOperation, true>;
 
 /**
  * One bounded observer per authenticated identity. Only fixed diagnostic metadata
@@ -83,11 +115,11 @@ export function attachTechnicalMonitoring(): () => void {
       code: candidate.code,
       route,
       operation:
-        candidate.operation && TECHNICAL_OPERATIONS.includes(candidate.operation)
+        candidate.operation && Object.hasOwn(OPERATIONS, candidate.operation)
           ? candidate.operation
           : undefined,
       onboardingStep:
-        candidate.onboardingStep && TECHNICAL_ONBOARDING_STEPS.includes(candidate.onboardingStep)
+        candidate.onboardingStep && Object.hasOwn(ONBOARDING_STEPS, candidate.onboardingStep)
           ? candidate.onboardingStep
           : undefined,
       requestId: crypto.randomUUID(),

@@ -45,6 +45,14 @@ The API/contracts/database source matches the separately verified recovery integ
 
 ## Operating limits and rollback
 
+### Authenticated public-startup boundary follow-up
+
+The exact-head Ubuntu startup gate on `db82c12c` found that a restored administrator session started the diagnostic observer while the public selector was still visible. The observer's two runtime imports requested the server CommonJS contracts barrel under the deliberately old Vite configuration. Windows could render the selector before that asynchronous import and therefore missed the same dependency defect. The Ubuntu failure was reproduced locally before the correction.
+
+The observer now imports contract types only. Its local operation/step allowlists use exhaustive typed records, so changes to either shared union require an explicit browser-boundary update; own-key checks also reject inherited object properties. No authentication, monitoring admission, retry or lifecycle behavior is changed. The existing startup test still requires zero public CommonJS requests and the same recoverable administrator-route failure. It additionally waits for an actual sanitized diagnostic report before repeating the public-isolation assertion, removing the render-versus-session race from this negative control.
+
+After the correction, all seven real startup cases passed through `pnpm test:startup`, including development and production-preview transport failures. All 30 focused monitoring cases, web/E2E TypeScript and scoped lint passed. The real production bundle build and ten unchanged size/library checks passed (shell 184.0 KiB / 185, auth 19.9 KiB / 20, onboarding 69.4 KiB / 75). An independent code review found no material blocker. These affected-boundary results supplement the earlier full-suite results; fresh exact-head GitHub checks remain required.
+
 The monitor records and coordinates repairs; it does not change application code or infrastructure automatically. The browser queue is bounded and transient. A database outage can prevent incident persistence, so protected server logs remain the fallback. No deployment, owner-machine configuration or external notification to a person is performed by this source change.
 
 Revert the console source through a reviewed change if necessary. Keep backend forward migrations and incident/deferral history so operational evidence and provider reminders survive.

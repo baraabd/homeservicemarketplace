@@ -2,6 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { waitFor } from '@testing-library/react';
 import MockAdapter from 'axios-mock-adapter';
 import { AxiosError, AxiosHeaders } from 'axios';
+import {
+  TECHNICAL_ONBOARDING_STEPS,
+  TECHNICAL_OPERATIONS,
+} from '@homeservicemarketplace/contracts';
 import { api } from '../api';
 import {
   AUTH_BOUNDARY_KEY,
@@ -79,6 +83,46 @@ describe('technical diagnostic metadata boundaries', () => {
 });
 
 describe('authenticated best-effort reporting', () => {
+  it('retains every shared operation and onboarding step through the browser metadata boundary', async () => {
+    mock.onPost('/v1/technical/incidents/report').reply(202, { incidentId: 'incident-metadata' });
+    detach = attachTechnicalMonitoring();
+    for (const [index, onboardingStep] of TECHNICAL_ONBOARDING_STEPS.entries()) {
+      emitTechnicalFailure({
+        source: 'FRONTEND',
+        code: 'NETWORK_ERROR',
+        route: '/v1/me/provider/portfolio',
+        operation: TECHNICAL_OPERATIONS[index % TECHNICAL_OPERATIONS.length],
+        onboardingStep,
+      });
+    }
+    await waitFor(() => expect(mock.history.post).toHaveLength(TECHNICAL_ONBOARDING_STEPS.length));
+    const reports = mock.history.post.map((request) => JSON.parse(request.data));
+    expect(reports.map((report) => report.onboardingStep)).toEqual([...TECHNICAL_ONBOARDING_STEPS]);
+    expect(new Set(reports.map((report) => report.operation))).toEqual(
+      new Set(TECHNICAL_OPERATIONS),
+    );
+  });
+
+  it('drops inherited object keys supplied as diagnostic metadata', async () => {
+    mock.onPost('/v1/technical/incidents/report').reply(202, { incidentId: 'incident-inherited' });
+    detach = attachTechnicalMonitoring();
+    window.dispatchEvent(
+      new CustomEvent(TECHNICAL_FAILURE_EVENT, {
+        detail: {
+          source: 'FRONTEND',
+          code: 'NETWORK_ERROR',
+          route: '/v1/me/provider/portfolio',
+          operation: '__proto__',
+          onboardingStep: 'constructor',
+        },
+      }),
+    );
+    await waitFor(() => expect(mock.history.post).toHaveLength(1));
+    const report = JSON.parse(mock.history.post[0].data);
+    expect(report.operation).toBeUndefined();
+    expect(report.onboardingStep).toBeUndefined();
+  });
+
   it('reports safe fixed metadata once per burst without delaying the original failure', async () => {
     mock.onPost('/v1/technical/incidents/report').reply(201, { incidentId: 'incident-1' });
     detach = attachTechnicalMonitoring();
