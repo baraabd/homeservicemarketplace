@@ -144,6 +144,7 @@ export class World {
   readonly faults: string[] = [];
   private readonly browserFaults: BrowserFault[] = [];
   private readonly faultManifest: BrowserFaultManifest;
+  private faultLifecyclePhase: 'ACTIVE' | 'CLOSING_CONTEXT' = 'ACTIVE';
   readonly project: Project;
   constructor(
     private readonly browser: Browser,
@@ -202,7 +203,13 @@ export class World {
     page.on('pageerror', (error) => {
       this.faults.push('UNHANDLED_BROWSER_ERROR');
       try {
-        const observed = captureBrowserFault(error, actor, this.engine, this.faultManifest);
+        const observed = captureBrowserFault(
+          error,
+          actor,
+          this.engine,
+          this.faultManifest,
+          this.faultLifecyclePhase,
+        );
         if (
           observed &&
           this.browserFaults.length < 8 &&
@@ -262,6 +269,7 @@ export class World {
     return session;
   }
   async close() {
+    this.faultLifecyclePhase = 'CLOSING_CONTEXT';
     const results = await Promise.allSettled(
       [...this.ownedContexts].map((context) => context.close()),
     );

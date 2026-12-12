@@ -7,11 +7,11 @@ const ADMIN_TARGETS = [
   ['ADMIN_REFRESH', '[data-testid="financial-operations"] > div > button'],
   [
     'ADMIN_TYPE_FILTER',
-    '[data-testid="financial-operations"] section[aria-labelledby="financial-records-title"] > div > label:nth-of-type(1) > select',
+    '[data-testid="financial-operations"] section[aria-labelledby="financial-records-title"] > div > label:nth-of-type(1) > span > select',
   ],
   [
     'ADMIN_CURRENCY_FILTER',
-    '[data-testid="financial-operations"] section[aria-labelledby="financial-records-title"] > div > label:nth-of-type(2) > select',
+    '[data-testid="financial-operations"] section[aria-labelledby="financial-records-title"] > div > label:nth-of-type(2) > span > select',
   ],
   ['ADMIN_INTEGRATION_LINKS', '[data-testid="financial-operations"] > aside'],
   [
@@ -58,19 +58,19 @@ const ADMIN_TARGETS = [
   ],
   [
     'ADMIN_FILTER_ROW',
-    '[data-testid="financial-operations"] > section[aria-labelledby="financial-records-title"] > div:has(> label > select)',
+    '[data-testid="financial-operations"] > section[aria-labelledby="financial-records-title"] > div:has(> label > span > select)',
   ],
   [
     'ADMIN_TYPE_LABEL',
-    '[data-testid="financial-operations"] > section[aria-labelledby="financial-records-title"] > div:has(> label > select) > label:nth-of-type(1)',
+    '[data-testid="financial-operations"] > section[aria-labelledby="financial-records-title"] > div:has(> label > span > select) > label:nth-of-type(1)',
   ],
   [
     'ADMIN_CURRENCY_LABEL',
-    '[data-testid="financial-operations"] > section[aria-labelledby="financial-records-title"] > div:has(> label > select) > label:nth-of-type(2)',
+    '[data-testid="financial-operations"] > section[aria-labelledby="financial-records-title"] > div:has(> label > span > select) > label:nth-of-type(2)',
   ],
   [
     'ADMIN_EXPORT',
-    '[data-testid="financial-operations"] > section[aria-labelledby="financial-records-title"] > div:has(> label > select) > button',
+    '[data-testid="financial-operations"] > section[aria-labelledby="financial-records-title"] > div:has(> label > span > select) > button',
   ],
   [
     'ADMIN_RECORDS_PAGINATION',

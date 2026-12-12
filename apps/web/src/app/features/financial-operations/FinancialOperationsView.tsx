@@ -64,6 +64,12 @@ const initialView: ViewState = {
 const actionClass =
   'h-auto min-h-11 min-w-11 max-w-full shrink wrap-anywhere whitespace-normal text-start transition-colors motion-reduce:transition-none';
 const mutedClass = 'text-sm leading-relaxed text-muted-foreground';
+// WebKit can propagate a native option's intrinsic width past a fitted select.
+// Contain that control only; the label, page and keyboard focus outline stay visible.
+const filterFrameClass =
+  'block min-w-0 max-w-full overflow-hidden rounded-lg focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-primary';
+const filterControlClass =
+  'block min-h-11 w-full min-w-0 max-w-full rounded-lg border border-border bg-background p-2 text-base';
 
 function Notice({ children, alert = false }: { children: ReactNode; alert?: boolean }) {
   return (
@@ -312,50 +318,54 @@ export function FinancialOperationsView({ audience }: { audience: FinancialAudie
                 {t.recordsTitle}
               </h2>
               <div className="flex flex-wrap items-end gap-3">
-                <label className="flex min-w-0 flex-col gap-1 text-sm font-medium">
+                <label className="flex min-w-0 max-w-full flex-col gap-1 text-sm font-medium">
                   {t.type}
-                  <select
-                    className="min-h-11 max-w-full overflow-x-hidden rounded-lg border border-border bg-background p-2 text-base"
-                    value={view.kind}
-                    onChange={(event) =>
-                      setView((state) => ({
-                        ...state,
-                        kind: event.target.value as FinancialRecordKind,
-                        cursors: [undefined],
-                        selected: null,
-                        exportResult: null,
-                      }))
-                    }
-                  >
-                    {RECORD_KINDS.map((kind) => (
-                      <option key={kind} value={kind}>
-                        {RECORD_LABELS[lang][kind]}
-                      </option>
-                    ))}
-                  </select>
+                  <span className={filterFrameClass}>
+                    <select
+                      className={filterControlClass}
+                      value={view.kind}
+                      onChange={(event) =>
+                        setView((state) => ({
+                          ...state,
+                          kind: event.target.value as FinancialRecordKind,
+                          cursors: [undefined],
+                          selected: null,
+                          exportResult: null,
+                        }))
+                      }
+                    >
+                      {RECORD_KINDS.map((kind) => (
+                        <option key={kind} value={kind}>
+                          {RECORD_LABELS[lang][kind]}
+                        </option>
+                      ))}
+                    </select>
+                  </span>
                 </label>
-                <label className="flex min-w-0 flex-col gap-1 text-sm font-medium">
+                <label className="flex min-w-0 max-w-full flex-col gap-1 text-sm font-medium">
                   {t.currency}
-                  <select
-                    className="min-h-11 max-w-full overflow-x-hidden rounded-lg border border-border bg-background p-2 text-base"
-                    value={view.currency}
-                    onChange={(event) =>
-                      setView((state) => ({
-                        ...state,
-                        currency: event.target.value,
-                        cursors: [undefined],
-                        selected: null,
-                        exportResult: null,
-                      }))
-                    }
-                  >
-                    <option value="">{t.allCurrencies}</option>
-                    {currencies.map((currency) => (
-                      <option key={currency} value={currency}>
-                        {currency}
-                      </option>
-                    ))}
-                  </select>
+                  <span className={filterFrameClass}>
+                    <select
+                      className={filterControlClass}
+                      value={view.currency}
+                      onChange={(event) =>
+                        setView((state) => ({
+                          ...state,
+                          currency: event.target.value,
+                          cursors: [undefined],
+                          selected: null,
+                          exportResult: null,
+                        }))
+                      }
+                    >
+                      <option value="">{t.allCurrencies}</option>
+                      {currencies.map((currency) => (
+                        <option key={currency} value={currency}>
+                          {currency}
+                        </option>
+                      ))}
+                    </select>
+                  </span>
                 </label>
                 {admin && (
                   <Button

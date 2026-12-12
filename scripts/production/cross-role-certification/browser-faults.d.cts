@@ -10,6 +10,16 @@ export interface BrowserFault {
   engine: 'chromium' | 'firefox' | 'webkit';
   errorName: string;
   nativeCode?: string;
+  lifecyclePhase?: 'ACTIVE' | 'CLOSING_CONTEXT';
+  reportedRequestKind?:
+    | 'AUTH_SESSION'
+    | 'AUTH_ME'
+    | 'AUTH_CONFIG'
+    | 'AUTH_REFRESH'
+    | 'NOTIFICATIONS'
+    | 'FINANCIAL_OPERATIONS'
+    | 'HISTORY'
+    | 'OTHER';
   assets?: Array<{ path: string; sha256: string; line: number; column: number }>;
 }
 export function readFaultManifest(
@@ -22,5 +32,6 @@ export function captureBrowserFault(
   actor: string,
   engine: string,
   manifest: BrowserFaultManifest,
+  lifecyclePhase?: BrowserFault['lifecyclePhase'],
 ): BrowserFault | null;
 export function faultMarker(observations: BrowserFault[], manifest: BrowserFaultManifest): string;

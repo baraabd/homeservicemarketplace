@@ -56,6 +56,16 @@ function faultRuntime() {
   };
   return { source, web, manifest: manifestFromRuntime(source, web) };
 }
+function webkitConsoleError(text, frames = '') {
+  // The installed Playwright 1.62.1 splitErrorMessage uses the first colon,
+  // including a URL's colon, rather than reading an exception constructor.
+  const separator = text.indexOf(':');
+  return {
+    name: separator !== -1 ? text.slice(0, separator) : '',
+    message: separator !== -1 && separator + 2 <= text.length ? text.slice(separator + 2) : text,
+    stack: text + '\n' + frames,
+  };
+}
 test('browser fault frames retain only verified public assets and finite context', () => {
   const { source, web, manifest } = faultRuntime();
   const fault = captureBrowserFault(
@@ -210,6 +220,216 @@ test('browser fault diagnostics retain standard native names and only exact Resi
       undefined,
     );
   }
+});
+test('browser fault diagnostics retain only the fixed Axios error names', () => {
+  const { manifest } = faultRuntime();
+  for (const name of ['AxiosError', 'CanceledError']) {
+    const fault = captureBrowserFault(
+      { name, message: 'private@example.invalid 123456' },
+      'provider',
+      'webkit',
+      manifest,
+    );
+    assert.equal(fault.errorName, name);
+    assert.doesNotMatch(JSON.stringify(fault), /private|123456/u);
+  }
+  for (const name of ['AxiosError private@example.invalid', 'axiosError', 'CanceledError:123456'])
+    assert.equal(
+      captureBrowserFault({ name, message: 'private' }, 'provider', 'webkit', manifest).errorName,
+      'UNKNOWN',
+    );
+});
+test('WebKit native XHR diagnostics reconstruct the actual first-colon split without retaining URLs', () => {
+  const { source, web, manifest } = faultRuntime();
+  const originalFetch = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = () => {
+    calls++;
+    throw new Error('unexpected network request');
+  };
+  try {
+    for (const protocol of ['http', 'https']) {
+      for (const accessControl of [false, true]) {
+        const text =
+          'XMLHttpRequest cannot load ' +
+          protocol +
+          '://private.example.invalid/v1/auth/session?email=private%40example.invalid&otp=123456#private-id' +
+          (accessControl ? ' due to access control checks.' : '.');
+        const error = webkitConsoleError(
+          text,
+          '    at privateCaller (http://127.0.0.1:5324/assets/main-A1.js:1:20)',
+        );
+        assert.equal(error.name, 'XMLHttpRequest cannot load ' + protocol);
+        assert.ok(error.message.startsWith('/private.example.invalid/'));
+        const fault = captureBrowserFault(error, 'admin', 'webkit', manifest, 'ACTIVE');
+        assert.equal(fault.errorName, 'UNKNOWN');
+        assert.equal(
+          fault.nativeCode,
+          accessControl ? 'WEBKIT_XHR_ACCESS_CONTROL_FAILURE' : 'WEBKIT_XHR_LOAD_FAILURE',
+        );
+        assert.equal(fault.reportedRequestKind, 'AUTH_SESSION');
+        assert.equal(fault.lifecyclePhase, 'ACTIVE');
+        assert.equal(fault.assets.length, 1);
+        assert.deepEqual(safeBrowserFaults(faultMarker([fault], manifest), source, web), [fault]);
+        assert.doesNotMatch(
+          JSON.stringify(fault),
+          /private|123456|https?:|email|otp|fragment|Caller/u,
+        );
+        const unsplit = captureBrowserFault(
+          { name: '', message: text },
+          'admin',
+          'webkit',
+          manifest,
+        );
+        assert.equal(unsplit.nativeCode, fault.nativeCode);
+        assert.equal(unsplit.reportedRequestKind, 'AUTH_SESSION');
+      }
+    }
+    assert.equal(calls, 0);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+test('WebKit reported request kinds use only the eight closed public route classes', () => {
+  const { manifest } = faultRuntime();
+  for (const [pathname, expected] of [
+    ['/v1/auth/session', 'AUTH_SESSION'],
+    ['/v1/auth/me', 'AUTH_ME'],
+    ['/v1/auth/config', 'AUTH_CONFIG'],
+    ['/v1/auth/refresh', 'AUTH_REFRESH'],
+    ['/v1/me/notifications', 'NOTIFICATIONS'],
+    ['/v1/me/notifications/unread-count', 'NOTIFICATIONS'],
+    ['/v1/admin/notifications/private-id/read', 'NOTIFICATIONS'],
+    ['/v1/money/operations', 'FINANCIAL_OPERATIONS'],
+    ['/v1/money/operations/records/PAYMENT/private-id', 'FINANCIAL_OPERATIONS'],
+    ['/v1/money/history/records', 'HISTORY'],
+    ['/v1/auth/session/private-id', 'OTHER'],
+    ['/v1/auth/me-private', 'OTHER'],
+    ['/v1/me/notifications-private', 'OTHER'],
+    ['/v1/money/operations-private', 'OTHER'],
+    ['/v1/money/history-private', 'OTHER'],
+    ['/v1/auth/%6de', 'OTHER'],
+    ['/private-id', 'OTHER'],
+  ]) {
+    const error = webkitConsoleError(
+      'XMLHttpRequest cannot load https://foreign.example.invalid' + pathname + '?private=123456.',
+    );
+    const fault = captureBrowserFault(error, 'payer', 'webkit', manifest);
+    assert.equal(fault.reportedRequestKind, expected, pathname);
+    assert.doesNotMatch(JSON.stringify(fault), /private|123456|foreign|https?:/u);
+  }
+});
+test('WebKit XHR diagnostics reject malformed, near-match and oversized native text', () => {
+  const { manifest } = faultRuntime();
+  const valid = 'XMLHttpRequest cannot load https://private.example.invalid/v1/auth/me.';
+  for (const text of [
+    'prefix ' + valid,
+    valid.replace('XMLHttpRequest', 'XmlHttpRequest'),
+    valid.slice(0, -1),
+    valid + ' private',
+    valid.replace('https://', 'ftp://'),
+    valid.replace('https://', 'https://private:secret@'),
+    valid.replace('https://', 'https:\\'),
+    valid.replace('https://private.example.invalid', '/private'),
+    valid.replace('private.example.invalid', 'private.example.invalid:999999'),
+    valid.replace('/v1/auth/me', '/v1/../v1/auth/me'),
+    valid.replace('/v1/auth/me', '/v1/auth/me\nprivate'),
+    valid.replace('/v1/auth/me', '/v1/auth/me\tprivate'),
+    valid.replace('/v1/auth/me', '/v1/auth/me\u0000private'),
+    valid.replace('/v1/auth/me', '/v1/auth/me\u007fprivate'),
+    valid.replace('/v1/auth/me', '/' + 'x'.repeat(4097)),
+    valid + 'x'.repeat(65537),
+    valid.slice(0, -1) + ' due to access control checks!',
+    valid.slice(0, -1) + ' due to access control checks. private.',
+  ]) {
+    const fault = captureBrowserFault(webkitConsoleError(text), 'admin', 'webkit', manifest);
+    assert.equal(fault.nativeCode, undefined);
+    assert.equal(fault.reportedRequestKind, undefined);
+    assert.doesNotMatch(JSON.stringify(fault), /private|secret|https?:/u);
+  }
+  for (const engine of ['chromium', 'firefox']) {
+    const fault = captureBrowserFault(webkitConsoleError(valid), 'admin', engine, manifest);
+    assert.equal(fault.nativeCode, undefined);
+    assert.equal(fault.reportedRequestKind, undefined);
+  }
+});
+test('WebKit native message stripping cannot promote private multiline text into asset frames', () => {
+  const { manifest } = faultRuntime();
+  const text =
+    'XMLHttpRequest cannot load https://private.example.invalid/\n' +
+    '    at forged (http://127.0.0.1:5324/assets/main-A1.js:900:901).';
+  const fault = captureBrowserFault(
+    webkitConsoleError(text, '    at actual (http://127.0.0.1:5324/assets/main-A1.js:1:20)'),
+    'admin',
+    'webkit',
+    manifest,
+  );
+  assert.equal(fault.nativeCode, undefined);
+  assert.deepEqual(fault.assets, [
+    { path: '/assets/main-A1.js', sha256: '1'.repeat(64), line: 1, column: 20 },
+  ]);
+});
+test('WebKit unhandled rejection diagnostics preserve only the exact finite classification', () => {
+  const { manifest } = faultRuntime();
+  const text = 'Unhandled Promise Rejection: AxiosError: private@example.invalid 123456';
+  for (const error of [webkitConsoleError(text), { name: '', message: text }]) {
+    const fault = captureBrowserFault(error, 'seeker', 'webkit', manifest, 'ACTIVE');
+    assert.equal(fault.nativeCode, 'WEBKIT_UNHANDLED_PROMISE_REJECTION');
+    assert.equal(fault.errorName, 'UNKNOWN');
+    assert.equal(fault.reportedRequestKind, undefined);
+    assert.doesNotMatch(JSON.stringify(fault), /private|123456|AxiosError/u);
+  }
+  for (const error of [
+    webkitConsoleError('prefix ' + text),
+    webkitConsoleError(text.replace('Rejection:', 'Rejections:')),
+    { name: '', message: text.replace('Rejection: ', 'Rejection:') },
+    { name: 'Error', message: text },
+    { name: 'Unhandled Promise Rejection ', message: 'private' },
+    { name: 'Unhandled Promise Rejection', message: 'x'.repeat(65537) },
+  ])
+    assert.equal(captureBrowserFault(error, 'seeker', 'webkit', manifest).nativeCode, undefined);
+  assert.equal(
+    captureBrowserFault(webkitConsoleError(text), 'seeker', 'firefox', manifest).nativeCode,
+    undefined,
+  );
+});
+test('browser fault phases are captured per event and finite extended fields remain source-bound', () => {
+  const { source, web, manifest } = faultRuntime();
+  const error = webkitConsoleError(
+    'XMLHttpRequest cannot load http://private.example.invalid/v1/me/notifications/unread-count due to access control checks.',
+  );
+  let phase = 'ACTIVE';
+  const active = captureBrowserFault(error, 'admin', 'webkit', manifest, phase);
+  phase = 'CLOSING_CONTEXT';
+  const closing = captureBrowserFault(error, 'admin', 'webkit', manifest, phase);
+  assert.equal(active.lifecyclePhase, 'ACTIVE');
+  assert.equal(closing.lifecyclePhase, 'CLOSING_CONTEXT');
+  const marker = faultMarker([active, closing, active], manifest);
+  assert.deepEqual(safeBrowserFaults(marker, source, web), [active, closing]);
+  for (const invalid of [null, '', 'CLOSED', 'private@example.invalid', { phase: 'ACTIVE' }])
+    assert.equal(captureBrowserFault(error, 'admin', 'webkit', manifest, invalid), null);
+  for (const fields of [
+    { lifecyclePhase: 'CLOSED' },
+    { lifecyclePhase: 'private@example.invalid' },
+    { reportedRequestKind: '/v1/private' },
+    { reportedRequestKind: 'AUTH_SESSION_PRIVATE' },
+    { engine: 'chromium' },
+    { nativeCode: 'WEBKIT_UNHANDLED_PROMISE_REJECTION' },
+    { nativeCode: 'private-code' },
+  ]) {
+    const forged = JSON.parse(marker.slice(marker.indexOf(':') + 1));
+    forged.faults = [{ ...active, ...fields, rawUrl: 'https://private.example.invalid/123456' }];
+    assert.deepEqual(
+      safeBrowserFaults('\nR35_BROWSER_FAULTS_V1:' + JSON.stringify(forged), source, web),
+      [],
+    );
+  }
+  const staleSource = { ...source, head: 'd'.repeat(40) };
+  assert.deepEqual(
+    safeBrowserFaults(marker, staleSource, { ...web, sourceSha: staleSource.head }),
+    [],
+  );
+  assert.doesNotMatch(marker, /private|123456|rawUrl/u);
 });
 test('browser fault records are deduplicated, capped and rebound to current source and served bytes', () => {
   const { source, web, manifest } = faultRuntime();
