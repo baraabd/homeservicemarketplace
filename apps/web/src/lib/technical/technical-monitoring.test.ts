@@ -22,6 +22,13 @@ import {
   TECHNICAL_FAILURE_EVENT,
 } from './technical-events';
 
+// These tests isolate the POST observer's own frame scheduler. The independent
+// GET lifecycle has separate factory/API tests and runs alongside it in the
+// production-bundle browser controls; this suite never dispatches a GET.
+vi.mock('../document-read-gate', () => ({
+  createDocumentReadGate: () => ({ wait: () => undefined, dispose: () => undefined }),
+}));
+
 let mock: MockAdapter;
 let detach: (() => void) | undefined;
 beforeEach(() => {

@@ -5,6 +5,7 @@ import { authRequestScope, isLocallySignedOut } from './auth-session-boundary';
 import { withAuthCookieLock } from './auth-cookie-lock';
 import { csrfCookieName, readCsrfCookie } from './auth-cookie-names';
 import { captureTechnicalTransportFailure } from './technical/technical-events';
+import { createDocumentReadGate } from './document-read-gate';
 
 const CSRF_COOKIE_NAME = csrfCookieName(import.meta.env.VITE_AUTH_COOKIE_PREFIX);
 
@@ -62,10 +63,23 @@ export function getCsrfToken(): string | undefined {
 }
 
 let refreshGeneration = 0;
+const documentReads = createDocumentReadGate();
+if (import.meta.hot) import.meta.hot.dispose(() => documentReads.dispose());
 
-api.interceptors.request.use((config: RetryableConfig) => {
+api.interceptors.request.use(async (config: RetryableConfig) => {
   config._authScope ??= authRequestScope();
   requireCurrentScope(config);
+  const method = (config.method ?? 'get').toUpperCase();
+  if (method === 'GET') {
+    let ready = documentReads.wait(config.signal);
+    while (ready) {
+      await ready;
+      // Recheck both boundaries: a pageshow handler may start another
+      // departure or account change before this continuation runs.
+      requireCurrentScope(config);
+      ready = documentReads.wait(config.signal);
+    }
+  }
   config._refreshGeneration = refreshGeneration;
   config._csrfAtDispatch = getCsrfToken();
   if (
@@ -74,7 +88,6 @@ api.interceptors.request.use((config: RetryableConfig) => {
   ) {
     throw new axios.CanceledError('Local logout requires an explicit sign-in');
   }
-  const method = (config.method ?? 'get').toUpperCase();
   if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) {
     const csrf = getCsrfToken();
     if (csrf) {
