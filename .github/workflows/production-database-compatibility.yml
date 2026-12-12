@@ -1,0 +1,188 @@
+name: Production database compatibility
+
+# Fresh CI containers only. No environment binding, cloud credentials, hosted
+# connection, image publication, deployment, production migration or reset.
+on:
+  pull_request:
+    branches: ['main', 'develop']
+  push:
+    branches: ['main', 'develop']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: production-database-compatibility-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NODE_VERSION: '24.21.0'
+
+jobs:
+  controls:
+    name: Database lineage controls
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      matrix: ${{ steps.matrix.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
+      - name: Reject ambiguous lineage and failed rehearsal assertions
+        run: node --test infra/production/database/*.test.cjs
+      - name: Select the reviewed immutable candidates
+        id: matrix
+        run: |
+          node <<'NODE'
+          const fs = require('node:fs');
+          const { include } = require('./infra/production/database/compatibility-images.json');
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, `matrix=${JSON.stringify({ include })}\n`);
+          NODE
+
+  compatibility:
+    name: Database compatibility (${{ matrix.name }})
+    needs: controls
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.controls.outputs.matrix) }}
+    services:
+      postgres:
+        image: ${{matrix.postgres.image}}
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci-disposable-only
+          POSTGRES_DB: hsm_compatibility
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres -d hsm_compatibility"
+          --health-interval 5s --health-timeout 5s --health-retries 30
+      redis:
+        image: ${{matrix.redis.image}}
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 5s --health-retries 30
+    env:
+      DATABASE_URL: postgresql://postgres:ci-disposable-only@127.0.0.1:5432/hsm_compatibility
+      ADMIN_DATABASE_URL: postgresql://postgres:ci-disposable-only@127.0.0.1:5432/postgres
+      REDIS_HOST: 127.0.0.1
+      REDIS_PORT: '6379'
+      REDIS_DB: '0'
+      RUN_DB_INTEGRATION: '1'
+      RUN_REDIS_INTEGRATION: '1'
+      JWT_ACCESS_SECRET: ci_database_compatibility_only_not_a_real_secret
+      PG_IMAGE: ${{ matrix.postgres.image }}
+      PG_EXPECTED_VERSION: ${{ matrix.postgres.version }}
+      PG_EXPECTED_MAJOR: ${{ matrix.postgres.major }}
+      REDIS_IMAGE: ${{ matrix.redis.image }}
+      REDIS_EXPECTED_VERSION: ${{ matrix.redis.version }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v5
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - name: Install the frozen source toolchain
+        run: pnpm install --frozen-lockfile
+      - name: Record actual server versions and immutable image identities
+        env:
+          PG_CONTAINER_ID: ${{ job.services.postgres.id }}
+          REDIS_CONTAINER_ID: ${{ job.services.redis.id }}
+        run: |
+          mkdir -p compatibility-evidence
+          node <<'NODE'
+          const fs = require('node:fs');
+          const { execFileSync } = require('node:child_process');
+          fs.appendFileSync(process.env.GITHUB_ENV, `PG_CONTAINER_ID=${process.env.PG_CONTAINER_ID}\nREDIS_CONTAINER_ID=${process.env.REDIS_CONTAINER_ID}\n`);
+          const run = (binary, args) => execFileSync(binary, args, { encoding: 'utf8' }).trim();
+          const pg = run('docker', ['exec', process.env.PG_CONTAINER_ID, 'psql', '-XAt', '-U', 'postgres', '-d', 'hsm_compatibility', '-v', 'ON_ERROR_STOP=1', '-c', 'SHOW server_version;']).split(' ')[0];
+          const redisInfo = run('docker', ['exec', process.env.REDIS_CONTAINER_ID, 'redis-cli', 'INFO', 'server']);
+          const redis = /^redis_version:([^\r\n]+)/m.exec(redisInfo)?.[1];
+          if (pg !== process.env.PG_EXPECTED_VERSION || redis !== process.env.REDIS_EXPECTED_VERSION) throw new Error('Actual server versions differ from reviewed candidates');
+          const observedImage = (container, expected) => {
+            const info = JSON.parse(run('docker', ['inspect', container, '--format', '{{json .}}']));
+            if (info.Config.Image !== expected) throw new Error('Container image reference differs');
+            return { reference: expected, imageId: info.Image };
+          };
+          const report = {
+            sourceSha: run('git', ['rev-parse', 'HEAD']),
+            observedAt: new Date().toISOString(),
+            scope: 'fresh-isolated-ci-containers',
+            postgres: { version: pg, ...observedImage(process.env.PG_CONTAINER_ID, process.env.PG_IMAGE) },
+            redis: { version: redis, ...observedImage(process.env.REDIS_CONTAINER_ID, process.env.REDIS_IMAGE) },
+            existingDataCompatibility: 'NOT_RUN', hostedAcceptance: 'NOT_RUN'
+          };
+          fs.writeFileSync('compatibility-evidence/runtime.json', JSON.stringify(report, null, 2) + '\n');
+          NODE
+      - name: Generate the accepted source client and production deploy entry
+        run: |
+          printf 'DATABASE_URL=%s\n' "$DATABASE_URL" > .env
+          pnpm --filter @homeservicemarketplace/database generate
+          pnpm --filter @homeservicemarketplace/database build
+      - name: Apply the actual production deployment command to the new CI database
+        run: node packages/database/dist/deploy.js
+      - name: Prove source names, checksums and completed history
+        run: |
+          node infra/production/database/verify-migration-lineage.cjs --source > compatibility-evidence/source-migrations.json
+          docker exec -i "$PG_CONTAINER_ID" psql -XqtA -U postgres -d hsm_compatibility -v ON_ERROR_STOP=1 \
+            < infra/production/database/migration-lineage.sql > compatibility-evidence/observed-migrations.json
+          node infra/production/database/verify-migration-lineage.cjs \
+            --observed compatibility-evidence/observed-migrations.json --expected-major "$PG_EXPECTED_MAJOR" \
+            > compatibility-evidence/migration-lineage.json
+      - name: Check migration parity with the Prisma model in a new shadow database
+        working-directory: packages/database
+        run: |
+          docker exec "$PG_CONTAINER_ID" psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 -c 'CREATE DATABASE hsm_compatibility_shadow;'
+          pnpm exec prisma migrate diff --from-migrations prisma/migrations \
+            --to-schema-datamodel prisma/schema.prisma \
+            --shadow-database-url 'postgresql://postgres:ci-disposable-only@127.0.0.1:5432/hsm_compatibility_shadow' \
+            --script --exit-code > ../../compatibility-evidence/schema-diff.sql
+      - name: Run existing data-preserving and refusal migration fixtures
+        run: |
+          set -o pipefail
+          pnpm --filter @homeservicemarketplace/database verify:migrations | tee compatibility-evidence/constraint-migrations.log
+      - name: Exercise actual ledger, access bootstrap and Redis cross-instance budgets
+        run: |
+          pnpm --filter @homeservicemarketplace/api exec jest --runInBand --runTestsByPath \
+            test/integration/migration-bootstrap.spec.ts \
+            test/integration/access-reference-bootstrap.integration.spec.ts \
+            test/integration/r15-ledger.integration.spec.ts \
+            test/integration/registration-throttle.integration.spec.ts \
+            --json --outputFile=../../compatibility-evidence/application-tests.json
+          node <<'NODE'
+          const fs = require('node:fs');
+          const report = JSON.parse(fs.readFileSync('compatibility-evidence/application-tests.json', 'utf8'));
+          if (!report.success || report.numFailedTests !== 0 || report.numPendingTests !== 0 || report.numTodoTests !== 0 || report.numPassedTests < 1 || report.testResults.length !== 4 || report.testResults.some(suite => suite.status !== 'passed' || suite.assertionResults.length === 0 || suite.assertionResults.some(test => test.status !== 'passed'))) throw new Error('Required integration coverage failed or was skipped');
+          NODE
+      - name: Build the real migrator from this exact source
+        run: |
+          docker build --file apps/api/Dockerfile --target migrator \
+            --build-arg SOURCE_SHA="$(git rev-parse HEAD)" --tag hsm-migrator:compatibility .
+      - name: Rehearse forward upgrade, runtime restrictions and deliberate failed-migration repair
+        run: |
+          set -o pipefail
+          node infra/production/database/rehearse-migration.cjs \
+            --migrator-image hsm-migrator:compatibility --postgres-image "$PG_IMAGE" \
+            --port 15433 --report compatibility-evidence/migration-rehearsal.json \
+            | tee compatibility-evidence/migration-rehearsal.log
+      - name: Retain source-bound evidence, including failures
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: database-compatibility-${{ matrix.name }}-${{ github.event.pull_request.head.sha || github.sha }}
+          path: compatibility-evidence/
+          if-no-files-found: error
+          retention-days: 30

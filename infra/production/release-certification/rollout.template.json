@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "approvalStatus": "UNAPPROVED_TEMPLATE_NOT_EXECUTABLE",
+  "productionDecision": "NO_GO",
+  "rollout": {
+    "topology": { "mode": null, "apiReplicas": null, "trafficControllerId": null },
+    "windows": [{ "weightPercent": null, "observationSeconds": null }],
+    "abort": {
+      "errorRateBps": null,
+      "p95LatencyMs": null,
+      "failedRoleProbes": null,
+      "observationSeconds": null
+    },
+    "recoveryObjectives": { "rpoSeconds": null, "rtoSeconds": null },
+    "operatorId": null,
+    "migrationOperatorId": null,
+    "previous": { "sourceSha": null, "apiImage": null, "webImage": null, "configSha256": null }
+  }
+}

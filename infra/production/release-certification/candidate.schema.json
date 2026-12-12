@@ -1,0 +1,155 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:hsm:release-candidate:v1",
+  "title": "R38 offline release evidence candidate",
+  "description": "Shape validation only. The executable additionally verifies independent trust, signatures, actual bytes, current policy and canonical gates. This document never authorizes deployment.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "policyId",
+    "repository",
+    "identity",
+    "flags",
+    "ciPolicySha256",
+    "scopeSha256",
+    "rolloutSha256",
+    "browserMatrixSha256",
+    "gateCasesSha256",
+    "evidence"
+  ],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "policyId": { "const": "hsm-r38-offline-v1" },
+    "repository": { "const": "baraabd/homeservicemarketplace" },
+    "identity": { "$ref": "#/$defs/identity" },
+    "flags": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["liveMoney", "payouts", "customerFunds"],
+      "properties": {
+        "liveMoney": { "const": false },
+        "payouts": { "const": false },
+        "customerFunds": { "const": false }
+      }
+    },
+    "ciPolicySha256": { "$ref": "#/$defs/sha256" },
+    "scopeSha256": { "$ref": "#/$defs/sha256" },
+    "rolloutSha256": { "$ref": "#/$defs/sha256" },
+    "browserMatrixSha256": { "$ref": "#/$defs/sha256" },
+    "gateCasesSha256": { "$ref": "#/$defs/sha256" },
+    "evidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "protected-merge",
+        "ci",
+        "build",
+        "G3",
+        "R34",
+        "R35",
+        "R36",
+        "R37",
+        "scope",
+        "rollback",
+        "operations"
+      ],
+      "properties": {
+        "protected-merge": { "$ref": "#/$defs/evidenceReference" },
+        "ci": { "$ref": "#/$defs/evidenceReference" },
+        "build": { "$ref": "#/$defs/evidenceReference" },
+        "G3": { "$ref": "#/$defs/evidenceReference" },
+        "R34": { "$ref": "#/$defs/evidenceReference" },
+        "R35": { "$ref": "#/$defs/evidenceReference" },
+        "R36": { "$ref": "#/$defs/evidenceReference" },
+        "R37": { "$ref": "#/$defs/evidenceReference" },
+        "scope": { "$ref": "#/$defs/evidenceReference" },
+        "rollback": { "$ref": "#/$defs/evidenceReference" },
+        "operations": { "$ref": "#/$defs/evidenceReference" }
+      }
+    }
+  },
+  "$defs": {
+    "gitSha": { "type": "string", "pattern": "^(?!0{40}$)[a-f0-9]{40}$" },
+    "sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+    "nonzeroSha256": { "type": "string", "pattern": "^(?!0{64}$)[a-f0-9]{64}$" },
+    "identifier": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$" },
+    "image": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9.-]*(?::[0-9]{1,5})?/[a-z0-9][a-z0-9/._-]*@sha256:[a-f0-9]{64}$"
+    },
+    "origin": {
+      "type": "string",
+      "pattern": "^https://[a-zA-Z0-9.-]+$",
+      "description": "The executable additionally requires a canonical public HTTPS origin without port, credentials, path or local host."
+    },
+    "identity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "sourceSha",
+        "treeSha",
+        "g3SourceSha",
+        "g3TreeSha",
+        "images",
+        "schemaSha256",
+        "configSha256",
+        "contractSha256",
+        "target"
+      ],
+      "properties": {
+        "sourceSha": { "$ref": "#/$defs/gitSha" },
+        "treeSha": { "$ref": "#/$defs/gitSha" },
+        "g3SourceSha": { "$ref": "#/$defs/gitSha" },
+        "g3TreeSha": { "$ref": "#/$defs/gitSha" },
+        "schemaSha256": { "$ref": "#/$defs/nonzeroSha256" },
+        "configSha256": { "$ref": "#/$defs/nonzeroSha256" },
+        "contractSha256": { "$ref": "#/$defs/nonzeroSha256" },
+        "images": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["api", "migrator", "web", "storage"],
+          "properties": {
+            "api": { "$ref": "#/$defs/image" },
+            "migrator": { "$ref": "#/$defs/image" },
+            "web": { "$ref": "#/$defs/image" },
+            "storage": { "$ref": "#/$defs/image" }
+          }
+        },
+        "target": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "projectId",
+            "environmentId",
+            "apiServiceId",
+            "webProjectId",
+            "apiOrigin",
+            "webOrigin"
+          ],
+          "properties": {
+            "projectId": { "$ref": "#/$defs/identifier" },
+            "environmentId": { "$ref": "#/$defs/identifier" },
+            "apiServiceId": { "$ref": "#/$defs/identifier" },
+            "webProjectId": { "$ref": "#/$defs/identifier" },
+            "apiOrigin": { "$ref": "#/$defs/origin" },
+            "webOrigin": { "$ref": "#/$defs/origin" }
+          }
+        }
+      }
+    },
+    "evidenceReference": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "sha256"],
+      "properties": {
+        "path": {
+          "type": "string",
+          "maxLength": 511,
+          "pattern": "^evidence/(?:[A-Za-z0-9][A-Za-z0-9._-]{0,127}/)*[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+        },
+        "sha256": { "$ref": "#/$defs/sha256" }
+      }
+    }
+  }
+}

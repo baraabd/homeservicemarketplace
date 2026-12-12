@@ -208,6 +208,103 @@ run('Technical incidents and staff lifecycle in real PostgreSQL', () => {
     expect(reopened.timeline.map((event) => event.action)).toContain('REOPENED');
   });
 
+  it('prevents a resolution from overtaking a reporter that already read the incident', async () => {
+    const input = {
+      source: 'SERVER' as const,
+      code: 'INTERNAL_ERROR',
+      route: '/v1/me/provider/onboarding/draft',
+      actorUserId: providerId,
+      statusCode: 500,
+      requestId: randomUUID(),
+    };
+    const first = await incidents.record(input);
+    const original = await incidents.detail(first.id);
+    const identity = await db.technicalIncident.findUniqueOrThrow({ where: { id: first.id } });
+    let sawSnapshot!: () => void;
+    let releaseSnapshot!: () => void;
+    const snapshotRead = new Promise<void>((resolve) => {
+      sawSnapshot = resolve;
+    });
+    const snapshotHeld = new Promise<void>((resolve) => {
+      releaseSnapshot = resolve;
+    });
+    // Both operations use actual PostgreSQL transactions. Delay only the return
+    // from the reporter's real SELECT, precisely at the previously unsafe gap.
+    const delayedClient = db.$extends({
+      query: {
+        technicalIncident: {
+          async findUnique({ args, query }) {
+            const row = await query(args);
+            if (args.where.fingerprint === identity.fingerprint) {
+              sawSnapshot();
+              await snapshotHeld;
+            }
+            return row;
+          },
+        },
+      },
+    });
+    const database = { client: delayedClient } as unknown as PrismaService;
+    const transactions = new TransactionRunner(database);
+    const reporter = new TechnicalIncidentsService(
+      database,
+      transactions,
+      new NotificationsService(
+        new NotificationRepository(database),
+        new OutboxRepository(database),
+        transactions,
+      ),
+    );
+    const report = reporter.record({ ...input, requestId: randomUUID() });
+    await snapshotRead;
+    let operatorSettled = false;
+    const decision = incidents
+      .update(
+        first.id,
+        {
+          expectedVersion: original.version,
+          status: 'RESOLVED',
+          resolutionCode: 'FIX_DEPLOYED',
+        },
+        adminId,
+      )
+      .then(
+        (value) => ({ status: 'fulfilled' as const, value }),
+        (reason: unknown) => ({ status: 'rejected' as const, reason }),
+      )
+      .then((result) => {
+        operatorSettled = true;
+        return result;
+      });
+    try {
+      let waiting = false;
+      const deadline = Date.now() + 2000;
+      while (!operatorSettled && Date.now() < deadline) {
+        const [locks] = await db.$queryRaw<Array<{ waiting: boolean }>>`
+          SELECT EXISTS (
+            SELECT 1 FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid
+            WHERE l.locktype = 'advisory' AND NOT l.granted
+              AND a.datname = current_database()
+          ) AS waiting
+        `;
+        if (locks.waiting) {
+          waiting = true;
+          break;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      expect(waiting).toBe(true);
+      expect(operatorSettled).toBe(false);
+    } finally {
+      releaseSnapshot();
+      await report;
+    }
+    expect(await decision).toMatchObject({ status: 'rejected', reason: { status: 409 } });
+    const current = await incidents.detail(first.id);
+    expect(current).toMatchObject({ status: 'OPEN', resolvedAt: null, occurrenceCount: 2 });
+    expect(current.timeline.some((event) => event.status === 'RESOLVED')).toBe(false);
+  });
+
   it('requires matching recent owned server evidence for mandatory-task deferral', async () => {
     const failed = await incidents.record({
       source: 'FRONTEND',

@@ -1,0 +1,53 @@
+name: Release certification controls
+
+on:
+  pull_request:
+    branches: ['main', 'develop']
+  push:
+    branches: ['main', 'develop']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-certification-controls-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  controls:
+    name: R38 offline evidence and publication controls
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24.21.0'
+          package-manager-cache: false
+      - name: Verify the exact runtime
+        run: node scripts/runtime/toolchain.cjs
+      - name: Verify signed evidence and publication controls
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/r38-controls"
+          node --test --test-reporter=tap scripts/production/release-certification/*.test.cjs > "$RUNNER_TEMP/r38-controls/tests.tap"
+      - name: Record tested tracked source
+        if: always()
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/r38-controls"
+          git rev-parse HEAD > "$RUNNER_TEMP/r38-controls/source-sha.txt"
+          git rev-parse 'HEAD^{tree}' > "$RUNNER_TEMP/r38-controls/tree-sha.txt"
+          node -e "process.stdout.write('SOURCE_CONTROLS_ONLY; NO_GO; no hosted or provider acceptance\\n')" > "$RUNNER_TEMP/r38-controls/scope.txt"
+      - name: Retain source-control test evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: r38-source-controls
+          path: ${{ runner.temp }}/r38-controls/
+          if-no-files-found: error
+          retention-days: 7
