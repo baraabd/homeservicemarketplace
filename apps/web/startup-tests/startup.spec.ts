@@ -1,5 +1,6 @@
 import { expect, test, type TestInfo } from '@playwright/test';
 import { isLegacyContractModuleError } from './legacy-contract-error';
+import { captureStartupFailureDiagnostics } from './startup-failure-diagnostics';
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { createServer } from 'node:http';
@@ -887,6 +888,7 @@ for (const mode of ['dev', 'production-preview'] as const) {
     const server = await serve(args, port, info, `r02-${mode}`, {
       awaitDependencyOptimizer: mode === 'dev',
     });
+    const startupDiagnostics = captureStartupFailureDiagnostics(page, server.baseURL);
     try {
       await page.goto(server.baseURL);
       await expect(page.getByTestId('app-card-seeker')).toBeVisible();
@@ -948,7 +950,13 @@ for (const mode of ['dev', 'production-preview'] as const) {
       await page.screenshot({ path: screenshot, fullPage: true });
       await info.attach(`r02-${mode}-interactive`, { path: screenshot, contentType: 'image/png' });
     } finally {
-      await server.close();
+      // Capture even when the selector never mounts: bootstrap import failures
+      // are caught by main.tsx and therefore need not emit a pageerror event.
+      try {
+        await startupDiagnostics.attach(info, mode);
+      } finally {
+        await server.close();
+      }
     }
   });
 }
