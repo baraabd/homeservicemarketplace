@@ -99,6 +99,12 @@ export default defineConfig({
     // R31 requires its disposable API/database and private actor credentials.
     // The required r31-subscriptions job owns playwright.r31.config.ts.
     '**/r31-subscriptions/**',
+    // R34 owns a disposable database, real API and explicit synthetic fixtures.
+    // Its dedicated workflow uses playwright.r34.config.ts.
+    '**/r34-reconciliation/**',
+    // R35 owns real private credentials and all three browser engines.
+    // Its dedicated required lane uses playwright.r35.config.ts.
+    '**/post-r18-certification/**',
     // Disposable R26 services and built CSP acceptance have their own config/job.
     '**/r26-security.real-api.spec.ts',
     // Requires native Vite dev transforms; owned by playwright.dev.config.ts.

@@ -59,7 +59,9 @@ const copy = {
 
 // Match My Plan: theme changes must update foreground and background together
 // instead of animating through low-contrast intermediate colors.
-const controlClass = 'min-h-11 whitespace-normal transition-none';
+// Catalog columns narrow as text and spacing grow; keep every action readable.
+const controlClass =
+  'h-auto min-h-11 min-w-0 max-w-full whitespace-normal wrap-anywhere transition-none';
 
 /** No redirect, local status or Stripe browser result activates a subscription. */
 export function StripePlanPurchase({

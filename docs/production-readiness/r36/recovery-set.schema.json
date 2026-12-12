@@ -1,0 +1,454 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://homeservicemarketplace.invalid/schemas/r36-recovery-set-v1.json",
+  "title": "HSM isolated application rollback recovery set v1",
+  "description": "Shape only. The executable validator additionally requires exact cross-field scope, resource separation, mandatory checks, expiry, artifact bytes and independent signed authorization before apply.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "id",
+    "createdAt",
+    "expiresAt",
+    "source",
+    "target",
+    "forwardSchema",
+    "rollback",
+    "runtimeConfigSha256",
+    "artifacts",
+    "checks"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^r36-[a-z0-9-]{1,40}$"
+    },
+    "createdAt": {
+      "$ref": "#/$defs/timestamp"
+    },
+    "expiresAt": {
+      "$ref": "#/$defs/timestamp"
+    },
+    "source": {
+      "$ref": "#/$defs/source"
+    },
+    "target": {
+      "$ref": "#/$defs/target"
+    },
+    "forwardSchema": {
+      "$ref": "#/$defs/forwardSchema"
+    },
+    "rollback": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sourceSha", "treeSha", "images", "web"],
+      "properties": {
+        "sourceSha": {
+          "$ref": "#/$defs/sha"
+        },
+        "treeSha": {
+          "$ref": "#/$defs/sha"
+        },
+        "images": {
+          "$ref": "#/$defs/images"
+        },
+        "web": {
+          "$ref": "#/$defs/web"
+        }
+      }
+    },
+    "runtimeConfigSha256": {
+      "$ref": "#/$defs/sha256"
+    },
+    "artifacts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["snapshot", "objects", "restore", "keys", "acceptedRelease"],
+      "properties": {
+        "snapshot": {
+          "$ref": "#/$defs/artifact"
+        },
+        "objects": {
+          "$ref": "#/$defs/artifact"
+        },
+        "restore": {
+          "$ref": "#/$defs/artifact"
+        },
+        "keys": {
+          "$ref": "#/$defs/artifact"
+        },
+        "acceptedRelease": {
+          "$ref": "#/$defs/artifact"
+        }
+      }
+    },
+    "checks": {
+      "type": "array",
+      "minItems": 8,
+      "maxItems": 8,
+      "items": {
+        "$ref": "#/$defs/check"
+      }
+    }
+  },
+  "$defs": {
+    "sha": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{40}$"
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "name": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_-]{1,62}$"
+    },
+    "timestamp": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$"
+    },
+    "database": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["systemIdentifier", "name", "schema", "user"],
+      "properties": {
+        "systemIdentifier": {
+          "type": "string",
+          "pattern": "^[1-9][0-9]{9,24}$"
+        },
+        "name": {
+          "$ref": "#/$defs/name"
+        },
+        "schema": {
+          "const": "public"
+        },
+        "user": {
+          "$ref": "#/$defs/name"
+        }
+      }
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "sourceSha",
+        "treeSha",
+        "daemonId",
+        "networkId",
+        "containerIds",
+        "volumeNames",
+        "database"
+      ],
+      "properties": {
+        "sourceSha": {
+          "$ref": "#/$defs/sha"
+        },
+        "treeSha": {
+          "$ref": "#/$defs/sha"
+        },
+        "daemonId": {
+          "type": "string",
+          "minLength": 12
+        },
+        "networkId": {
+          "$ref": "#/$defs/sha256"
+        },
+        "containerIds": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 1000,
+          "items": {
+            "$ref": "#/$defs/sha256"
+          },
+          "uniqueItems": true
+        },
+        "volumeNames": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 1000,
+          "items": {
+            "$ref": "#/$defs/name"
+          },
+          "uniqueItems": true
+        },
+        "database": {
+          "$ref": "#/$defs/database"
+        }
+      }
+    },
+    "target": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "daemonId",
+        "dockerContext",
+        "projectName",
+        "networkId",
+        "networkName",
+        "containers",
+        "volumeNames",
+        "database",
+        "ports",
+        "startupTimeoutMs"
+      ],
+      "properties": {
+        "daemonId": {
+          "type": "string",
+          "minLength": 12
+        },
+        "dockerContext": {
+          "$ref": "#/$defs/name"
+        },
+        "projectName": {
+          "type": "string",
+          "pattern": "^hsm-recovery-[a-z0-9-]{1,32}$"
+        },
+        "networkId": {
+          "$ref": "#/$defs/sha256"
+        },
+        "networkName": {
+          "$ref": "#/$defs/name"
+        },
+        "containers": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["postgres", "redis", "storage", "mail"],
+          "properties": {
+            "postgres": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["id", "name"],
+              "properties": {
+                "id": {
+                  "$ref": "#/$defs/sha256"
+                },
+                "name": {
+                  "$ref": "#/$defs/name"
+                }
+              }
+            },
+            "redis": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["id", "name"],
+              "properties": {
+                "id": {
+                  "$ref": "#/$defs/sha256"
+                },
+                "name": {
+                  "$ref": "#/$defs/name"
+                }
+              }
+            },
+            "storage": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["id", "name"],
+              "properties": {
+                "id": {
+                  "$ref": "#/$defs/sha256"
+                },
+                "name": {
+                  "$ref": "#/$defs/name"
+                }
+              }
+            },
+            "mail": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["id", "name"],
+              "properties": {
+                "id": {
+                  "$ref": "#/$defs/sha256"
+                },
+                "name": {
+                  "$ref": "#/$defs/name"
+                }
+              }
+            }
+          }
+        },
+        "volumeNames": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 1000,
+          "items": {
+            "$ref": "#/$defs/name"
+          },
+          "uniqueItems": true
+        },
+        "database": {
+          "$ref": "#/$defs/database"
+        },
+        "ports": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["api", "web"],
+          "properties": {
+            "api": {
+              "type": "integer",
+              "minimum": 1024,
+              "maximum": 65535
+            },
+            "web": {
+              "type": "integer",
+              "minimum": 1024,
+              "maximum": 65535
+            }
+          }
+        },
+        "startupTimeoutMs": {
+          "type": "integer",
+          "minimum": 1000,
+          "maximum": 60000
+        }
+      }
+    },
+    "forwardSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sourceSha", "treeSha", "migrations", "historySha256", "catalogSha256"],
+      "properties": {
+        "sourceSha": {
+          "$ref": "#/$defs/sha"
+        },
+        "treeSha": {
+          "$ref": "#/$defs/sha"
+        },
+        "migrations": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 10000,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "sha256"],
+            "properties": {
+              "name": {
+                "type": "string",
+                "pattern": "^[0-9]{14}_[a-z0-9_]+$"
+              },
+              "sha256": {
+                "$ref": "#/$defs/sha256"
+              }
+            }
+          }
+        },
+        "historySha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "catalogSha256": {
+          "$ref": "#/$defs/sha256"
+        }
+      }
+    },
+    "images": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["api", "web", "migrator"],
+      "properties": {
+        "api": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9./:_-]*@sha256:[a-f0-9]{64}$"
+        },
+        "web": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9./:_-]*@sha256:[a-f0-9]{64}$"
+        },
+        "migrator": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9./:_-]*@sha256:[a-f0-9]{64}$"
+        }
+      }
+    },
+    "web": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["apiOrigin", "webOrigin", "configFingerprint", "onboardingV2", "stripeSandbox"],
+      "properties": {
+        "apiOrigin": {
+          "type": "string",
+          "format": "uri",
+          "pattern": "^https://"
+        },
+        "webOrigin": {
+          "type": "string",
+          "format": "uri",
+          "pattern": "^https://"
+        },
+        "configFingerprint": {
+          "$ref": "#/$defs/sha256"
+        },
+        "onboardingV2": {
+          "type": "boolean"
+        },
+        "stripeSandbox": {
+          "type": "boolean"
+        }
+      }
+    },
+    "artifact": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "sizeBytes", "sha256"],
+      "properties": {
+        "path": {
+          "type": "string",
+          "pattern": "^(?:[a-zA-Z0-9_-]+/)*[a-zA-Z0-9_.-]+$"
+        },
+        "sizeBytes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 68719476736
+        },
+        "sha256": {
+          "$ref": "#/$defs/sha256"
+        }
+      }
+    },
+    "check": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "actor", "path", "status", "sha256"],
+      "properties": {
+        "id": {
+          "enum": [
+            "seeker-session",
+            "provider-session",
+            "admin-session",
+            "private-owner",
+            "private-wrong-role",
+            "private-anonymous",
+            "reconciliation-legacy",
+            "reconciliation-provenance"
+          ]
+        },
+        "actor": {
+          "enum": ["seeker", "provider", "admin", "anonymous"]
+        },
+        "path": {
+          "type": "string",
+          "pattern": "^/v1/"
+        },
+        "status": {
+          "enum": [200, 401, 404]
+        },
+        "sha256": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/sha256"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    }
+  }
+}
