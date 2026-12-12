@@ -1,13 +1,17 @@
-name: Vercel continuous delivery
+name: Vercel manual release
 
 # One deployment owner: apps/web/vercel.json disables only native Git builds.
 # This workflow cannot provision an API, restore data or bypass CI.
+# Development is local: pushes and merges run CI without publishing a release.
 # See docs/deployment/VERCEL_CD.md for the existing-host prerequisites.
 on:
-  push:
-    branches: ['develop', 'main']
   workflow_dispatch:
     inputs:
+      confirm_deployment:
+        description: 'Publish an approved hosted release; leave disabled during local development'
+        type: boolean
+        default: false
+        required: true
       target:
         description: 'staging uses develop; production uses main'
         type: choice
@@ -35,7 +39,8 @@ jobs:
     name: Select trusted release source
     if: >-
       github.repository == 'baraabd/homeservicemarketplace' &&
-      (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+      github.event_name == 'workflow_dispatch' &&
+      inputs.confirm_deployment == true &&
       ((github.ref == 'refs/heads/develop' && vars.HSM_STAGING_CD_ENABLED == 'true') ||
        (github.ref == 'refs/heads/main' && vars.HSM_PRODUCTION_CD_ENABLED == 'true'))
     runs-on: ubuntu-latest
@@ -51,11 +56,12 @@ jobs:
           node <<'NODE'
           const fs = require('node:fs');
           const event = JSON.parse(fs.readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8'));
-          const manual = process.env.EVENT_NAME === 'workflow_dispatch';
-          const branch = manual
-            ? ({ staging: 'develop', production: 'main' })[event.inputs?.target]
-            : process.env.GITHUB_REF?.replace('refs/heads/', '');
-          const sha = manual ? event.inputs?.source_sha : process.env.GITHUB_SHA;
+          if (process.env.EVENT_NAME !== 'workflow_dispatch' ||
+              event.inputs?.confirm_deployment !== 'true') {
+            throw new Error('An explicitly confirmed manual release is required');
+          }
+          const branch = ({ staging: 'develop', production: 'main' })[event.inputs?.target];
+          const sha = event.inputs?.source_sha;
           if (!['develop', 'main'].includes(branch) || !/^[a-f0-9]{40}$/.test(sha ?? '')) {
             throw new Error('Trusted branch and full source SHA required');
           }

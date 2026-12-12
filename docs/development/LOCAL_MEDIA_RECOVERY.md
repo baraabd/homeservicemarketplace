@@ -43,7 +43,10 @@ default across repository/API/worker launches:
 1. A sole existing `<repo>/.media-uploads` is used.
 2. A sole existing `<repo>/apps/api/.media-uploads` is preserved in place.
 3. If neither exists, new writes use `<repo>/.media-uploads`.
-4. If both exist as different directories, resolution refuses with
+4. If both are empty directories, new writes use `<repo>/.media-uploads`.
+5. If only one contains entries, that existing store is retained. Any entry,
+   including a root marker or unfinished write, counts as existing storage.
+6. If both contain entries in different directories, resolution refuses with
    `ambiguous-default-roots`. Set the intended absolute directory explicitly
    after inspecting the existing files; do not delete either location.
 
@@ -52,6 +55,10 @@ rules independently. It never falls back to public media. Only these two
 historical locations in the current checkout are considered. No files are
 copied, moved, merged or erased during resolution. Outside a recognized
 workspace, the existing working-directory default remains available.
+
+Native development commands explicitly select the local driver and a local
+API upload origin. See [local image storage](local-media.md) for normal startup,
+project folder locations, and the production/CDN transition.
 
 A local root already carrying `.hsm-storage-root.json` retains that exact
 marker and identity. New roots atomically publish a fully written,
@@ -88,7 +95,7 @@ Read the `public` namespace result when investigating portfolio photos:
 | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `marker: verified`                     | The configured root identity and namespace match. This does not certify that every database image still exists on disk.                                                                          |
 | `rootSource: legacy-workspace-default` | The existing `apps/api` root was retained; no files were moved.                                                                                                                                  |
-| `reason: ambiguous-default-roots`      | Both historical roots exist. Configure the intended existing absolute root. Preserve the other root until its contents are accounted for.                                                        |
+| `reason: ambiguous-default-roots`      | Both historical roots contain entries. Configure the intended existing absolute root. Preserve the other root until its contents are accounted for.                                              |
 | `reason: not-a-directory`              | The configured/default path is a regular file or otherwise is not a storage directory. Correct the path without deleting user data.                                                              |
 | `reason: unavailable-default-root`     | An existing default symlink/junction no longer resolves. Reconnect or correct that location; do not silently replace it with an empty store.                                                     |
 | `outcome: denied`                      | Check the account running Node, directory permissions, read-only mounts and controlled-folder protection. Repeated browser retries cannot grant filesystem permission.                           |

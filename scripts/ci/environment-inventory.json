@@ -561,7 +561,7 @@
       }
     },
     "cd-vercel.yml": {
-      "triggers": ["push", "workflow_dispatch"],
+      "triggers": ["workflow_dispatch"],
       "jobs": {
         "select": {
           "owner": "Vercel delivery (PR204)",

@@ -1,4 +1,5 @@
-import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import fs from 'node:fs';
+import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
 
@@ -80,6 +81,128 @@ describe('storage root identity (R20)', () => {
       expect(fromRepository).toEqual({ path: legacy, source: 'legacy-workspace-default' });
       expect(await readFile(join(legacy, 'old-image.png'), 'utf8')).toBe('existing-image');
     });
+
+    it('preserves a sole empty API-local root without creating a competing store', async () => {
+      const legacy = join(api, '.media-uploads');
+      await mkdir(legacy);
+      for (const directory of [root, api]) {
+        cwd.mockReturnValue(directory);
+        expect(resolveLocalRoot(undefined, '.media-uploads')).toEqual({
+          path: legacy,
+          source: 'legacy-workspace-default',
+        });
+      }
+      expect(await readdir(legacy)).toEqual([]);
+      await expect(readdir(join(root, '.media-uploads'))).rejects.toMatchObject({ code: 'ENOENT' });
+    });
+
+    it.each(['.media-uploads', '.restricted-uploads'])(
+      'chooses the canonical %s root when both historical directories are empty',
+      async (name) => {
+        const canonical = join(root, name);
+        const legacy = join(api, name);
+        await mkdir(canonical);
+        await mkdir(legacy);
+        for (const directory of [root, api]) {
+          cwd.mockReturnValue(directory);
+          expect(resolveLocalRoot(undefined, name)).toEqual({
+            path: canonical,
+            source: 'workspace-default',
+          });
+        }
+        expect(await readdir(canonical)).toEqual([]);
+        expect(await readdir(legacy)).toEqual([]);
+      },
+    );
+
+    it.each(['canonical', 'legacy'] as const)(
+      'retains the populated %s root beside an empty unmarked duplicate',
+      async (populated) => {
+        const canonical = join(root, '.media-uploads');
+        const legacy = join(api, '.media-uploads');
+        await mkdir(canonical);
+        await mkdir(legacy);
+        const active = populated === 'canonical' ? canonical : legacy;
+        const empty = populated === 'canonical' ? legacy : canonical;
+        await writeFile(join(active, 'old-image.png'), 'existing-image');
+        for (const directory of [root, api]) {
+          cwd.mockReturnValue(directory);
+          expect(resolveLocalRoot(undefined, '.media-uploads')).toEqual({
+            path: active,
+            source: populated === 'canonical' ? 'workspace-default' : 'legacy-workspace-default',
+          });
+        }
+        expect(await readFile(join(active, 'old-image.png'), 'utf8')).toBe('existing-image');
+        expect(await readdir(empty)).toEqual([]);
+      },
+    );
+
+    it('retains a restricted root with only its identity marker beside an empty duplicate', async () => {
+      const canonical = join(root, '.restricted-uploads');
+      const legacy = join(api, '.restricted-uploads');
+      await mkdir(canonical);
+      const marker = await ensureLocalRootMarker(legacy, 'restricted');
+      for (const directory of [root, api]) {
+        cwd.mockReturnValue(directory);
+        expect(resolveLocalRoot(undefined, '.restricted-uploads')).toEqual({
+          path: legacy,
+          source: 'legacy-workspace-default',
+        });
+      }
+      expect(await readLocalRootMarker(legacy)).toEqual(marker);
+      expect(await readdir(canonical)).toEqual([]);
+    });
+
+    it.each(['old-image.png', '.hsm-storage-root-stage-interrupted', 'unknown-entry'])(
+      'treats the existing entry %s as authoritative even without a complete marker',
+      async (entry) => {
+        const canonical = join(root, '.media-uploads');
+        const legacy = join(api, '.media-uploads');
+        await mkdir(canonical);
+        await mkdir(legacy);
+        await writeFile(join(canonical, 'canonical-image.png'), 'canonical-image');
+        // Even an empty child directory can belong to a prior/in-flight write;
+        // only an entirely empty root may be discounted.
+        if (entry === 'old-image.png') await writeFile(join(legacy, entry), 'legacy-image');
+        else await mkdir(join(legacy, entry));
+        for (const directory of [root, api]) {
+          cwd.mockReturnValue(directory);
+          expect(() => resolveLocalRoot(undefined, '.media-uploads')).toThrow(StorageFaultError);
+        }
+        expect(await readFile(join(canonical, 'canonical-image.png'), 'utf8')).toBe(
+          'canonical-image',
+        );
+        expect(await readdir(legacy)).toEqual([entry]);
+      },
+    );
+
+    it.each([
+      ['EACCES', 'denied'],
+      ['ENOENT', 'misconfigured'],
+    ])(
+      'refuses to infer emptiness when reading a duplicate root fails with %s',
+      async (code, outcome) => {
+        const canonical = join(root, '.media-uploads');
+        const legacy = join(api, '.media-uploads');
+        await mkdir(canonical);
+        await mkdir(legacy);
+        const readDirectory = jest.spyOn(fs, 'readdirSync').mockImplementation(() => {
+          throw Object.assign(new Error('private storage diagnostic'), { code });
+        });
+        try {
+          for (const directory of [root, api]) {
+            cwd.mockReturnValue(directory);
+            expect(() => resolveLocalRoot(undefined, '.media-uploads')).toThrow(
+              new StorageFaultError(outcome as 'denied' | 'misconfigured'),
+            );
+          }
+        } finally {
+          readDirectory.mockRestore();
+        }
+        expect(await readdir(canonical)).toEqual([]);
+        expect(await readdir(legacy)).toEqual([]);
+      },
+    );
 
     it('refuses ambiguous defaults instead of making one set of old media disappear', async () => {
       const canonical = join(root, '.media-uploads');
