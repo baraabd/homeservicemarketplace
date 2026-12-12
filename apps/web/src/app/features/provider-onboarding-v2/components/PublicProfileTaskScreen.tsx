@@ -723,7 +723,7 @@ export function PublicProfileTaskScreen({
       {editable && uploadedAfterDeferral ? (
         <div className="space-y-2">
           {reminderError ? (
-            <p role="status" className="text-sm text-amber-800">
+            <p role="status" className="text-pv-body text-pv-blocked">
               {lang === 'ar'
                 ? 'حُفظت الصورة. تعذّر تحديث التذكير فقط؛ لا حاجة إلى رفعها مجددًا.'
                 : 'The photo is saved. Only the reminder could not be updated; you do not need to upload again.'}
