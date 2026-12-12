@@ -131,6 +131,56 @@ describe('BasicsTaskScreen — what it must NOT ask', () => {
 });
 
 describe('BasicsTaskScreen — phone', () => {
+  it.each([
+    ['SY', '٠٩١٢٣٤٥٦٧٨', '+963912345678'],
+    ['SA', '0501234567', '+966501234567'],
+    ['SE', '0701234567', '+46701234567'],
+    ['IT', '0612345678', '+390612345678'],
+  ])(
+    'adds the %s calling code and normalizes national digits without retyping the prefix',
+    async (country, number, expected) => {
+      renderScreen(DRAFT({ data: { phoneNumber: null, serviceAreaCountryCode: country } }), 'ar');
+      expect(screen.getByTestId('dial-code-select')).toHaveValue(country);
+      expect(mock.history.patch).toHaveLength(0);
+      fireEvent.change(screen.getByTestId('field-phoneNumber'), { target: { value: number } });
+      fireEvent.blur(screen.getByTestId('field-phoneNumber'));
+      await waitFor(() => expect(mock.history.patch).toHaveLength(1));
+      expect(JSON.parse(mock.history.patch[0].data).phoneNumber).toBe(expected);
+    },
+  );
+
+  it('saves one coherent phone value when a pasted international number changes country', async () => {
+    renderScreen(DRAFT({ data: { phoneNumber: null, serviceAreaCountryCode: 'SE' } }));
+    fireEvent.change(screen.getByTestId('field-phoneNumber'), {
+      target: { value: '\u2066+٩٦٣ ٩١٢ ٣٤٥ ٦٧٨\u2069' },
+    });
+    expect(screen.getByTestId('dial-code-select')).toHaveValue('SY');
+    await waitFor(() => expect(mock.history.patch).toHaveLength(1));
+    expect(JSON.parse(mock.history.patch[0].data).phoneNumber).toBe('+963912345678');
+  });
+
+  it('changing an unverified phone country updates the prefix without duplicating it', async () => {
+    renderScreen(DRAFT({ data: { phoneNumber: '0701234567', serviceAreaCountryCode: 'SE' } }));
+    fireEvent.change(screen.getByTestId('dial-code-select'), { target: { value: 'SE' } });
+    await waitFor(() => expect(mock.history.patch).toHaveLength(1));
+    expect(JSON.parse(mock.history.patch[0].data).phoneNumber).toBe('+46701234567');
+    expect(screen.getByTestId('field-phoneNumber')).toHaveValue('0701234567');
+  });
+
+  it('keeps the verified login country independent of the selected work country', () => {
+    renderScreen(
+      DRAFT({
+        data: { phoneNumber: '+46701234567', phoneVerified: true, serviceAreaCountryCode: 'SY' },
+      }),
+      'ar',
+    );
+    expect(screen.getByTestId('field-phoneNumber')).toHaveValue('+46701234567');
+    expect(screen.getByTestId('selected-country-flag')).toHaveAttribute('data-country', 'SE');
+    expect(screen.queryByTestId('dial-code-select')).toBeNull();
+    expect(screen.getByText(BASICS_COPY.ar.phoneCountryIndependent)).toBeInTheDocument();
+    expect(mock.history.patch).toHaveLength(0);
+  });
+
   it('displays the exact WhatsApp-verified login phone as immutable, without a PATCH', async () => {
     renderScreen(DRAFT({ data: { phoneNumber: '+46701234567', phoneVerified: true } }));
     const field = screen.getByTestId('field-phoneNumber');

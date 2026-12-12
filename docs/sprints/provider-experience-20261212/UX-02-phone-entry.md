@@ -1,0 +1,24 @@
+# PROVIDER-UX-02 — Phone country and calling-code entry
+
+## Goal and scope
+
+Make phone entry practical for providers who do not know international notation, while preserving the verified sign-in phone as the account's authoritative identity.
+
+## Delivered behavior
+
+- Reuses the existing localized country selector, searchable country names and local flag assets.
+- Selecting a phone country displays and adds its calling code. Providers enter national digits; country-specific national trunk zeroes are normalized without dropping Italy's significant zero.
+- Accepts Arabic/Persian digits and pasted international numbers, including surrounding RTL formatting marks. A coherent country/number callback avoids saving an old national number under a newly detected international prefix.
+- The selected work country suggests a phone country only for a new empty phone field. It never rewrites an existing or verified phone.
+- An authenticated, verified sign-in phone remains read-only, populated from `/me` even when the draft is stale. The UI explains that changing the work location does not change this phone identity.
+- Canonical E.164 values are sent through the existing versioned IDENTITY autosave. Invalid input stays local with an associated inline message. Verification is neither claimed nor synthesized for entered contact values.
+
+## Acceptance and evidence
+
+The combined services/phone regression run passed 178 tests across 7 Vitest files, including Syria/Saudi Arabia/Sweden/Italy national entry, localized digits, pasted international numbers, account restoration, stale-draft precedence, immutability and correction-link focus. Existing shared sign-in phone tests also passed. Web and browser-test TypeScript checks, scoped ESLint and production Vite build passed on Node 24.21.0 / pnpm 10.32.1.
+
+The combined services/phone browser suite passed all 28 cases on the production build in Chromium 158.0.8127.0. Cases cover Arabic country selection and saved values, verified-phone locking, keyboard focus, 44px controls, actual canvas uploads and narrow-screen overflow. The browser test harness serves the existing pinned fonts and asserts their availability; web security remains enabled. Required exact-head CI remains the merge gate.
+
+## API and rollout
+
+No database, API authentication, role or phone-verification changes. Optional shared input props preserve existing auth callers. No new dependency. Review through a separate task PR; rollback is an ordinary source revert.

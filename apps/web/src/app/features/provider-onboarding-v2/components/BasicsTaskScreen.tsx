@@ -1,9 +1,13 @@
 import { useCallback, useMemo, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import type { ProviderOnboardingDraftView } from '@homeservicemarketplace/contracts';
+import { LockKeyhole, ShieldCheck } from 'lucide-react';
 
-import { isPlausibleE164 } from '../../../../lib/provider/phone-format';
+import { isPlausibleE164, normalisePhoneNumber } from '../../../../lib/provider/phone-format';
+import { phoneCountryDisplay, toE164Phone } from '../../../../lib/phone-identity';
 import { providerQueryKeys } from '../../../../lib/provider/query-keys';
+import { PhoneIdentityField } from '../../../components/auth/PhoneIdentityField';
+import { CountryFlag } from '../../../components/auth/CountryFlag';
 import { useOnboardingDraft } from '../../../hooks/provider/useProviderOnboarding';
 import { useVerifiedLoginPhone } from '../../../hooks/provider/useVerifiedLoginPhone';
 import {
@@ -71,6 +75,15 @@ export function BasicsTaskScreen({ view, lang, editable }: BasicsTaskScreenProps
   const data = view.data;
   const [displayName, setDisplayName] = useState(data.displayName ?? '');
   const [phone, setPhone] = useState(data.phoneNumber ?? '');
+  const [phoneCountry, setPhoneCountry] = useState(() => {
+    const stored = data.phoneNumber ?? '';
+    // Work location can suggest the country only for a new empty phone field.
+    // Existing numbers, especially shared prefixes, keep their own identity.
+    return (
+      phoneCountryDisplay('', stored).country?.iso2 ??
+      (stored.trim() ? '' : (data.serviceAreaCountryCode ?? ''))
+    );
+  });
   const [phoneTouched, setPhoneTouched] = useState(false);
   // /me is authoritative even while a cached draft still contains an older
   // profile contact. The draft fallback also supports a session restoring /me.
@@ -90,8 +103,10 @@ export function BasicsTaskScreen({ view, lang, editable }: BasicsTaskScreenProps
 
   const phoneError = useMemo(() => {
     if (verifiedPhone || !phoneTouched || phone.trim() === '') return null;
-    return isPlausibleE164(phone) ? null : copy.phoneInvalid;
-  }, [copy.phoneInvalid, phone, phoneTouched, verifiedPhone]);
+    return isPlausibleE164(toE164Phone(phoneCountry, normalisePhoneNumber(phone)))
+      ? null
+      : copy.phoneInvalid;
+  }, [copy.phoneInvalid, phone, phoneCountry, phoneTouched, verifiedPhone]);
 
   // One step owns every field on this screen now that provider type has moved
   // server-side, so there is one status rather than a merge of two — and since
@@ -114,11 +129,12 @@ export function BasicsTaskScreen({ view, lang, editable }: BasicsTaskScreenProps
    * which is why the phone field can still show "Saved" from an earlier write
    * while an invalid number is on screen; the inline error speaks for that.
    */
-  const commitPhone = (next: string) => {
+  const commitPhone = (next: string, country = phoneCountry) => {
     if (verifiedPhone) return;
     setPhoneTouched(true);
-    if (next.trim() === '' || isPlausibleE164(next)) {
-      identityAutosave.save({ phoneNumber: next.trim() === '' ? null : next });
+    const canonical = toE164Phone(country, normalisePhoneNumber(next));
+    if (next.trim() === '' || isPlausibleE164(canonical)) {
+      identityAutosave.save({ phoneNumber: next.trim() === '' ? null : canonical });
     }
   };
 
@@ -158,31 +174,52 @@ export function BasicsTaskScreen({ view, lang, editable }: BasicsTaskScreenProps
       />
 
       {/* ── Phone ───────────────────────────────────────────────────────── */}
-      <ProviderTextInput
-        label={copy.phone}
-        // The approved screen carries ONE sentence under the phone field, and
-        // it is the one that stops "we have your number" reading as "your
-        // number is verified". As the hint it is wired to the input through
-        // `aria-describedby`; as the paragraph it used to be, it was prose
-        // sitting nearby that no screen reader ever connected to the field.
-        hint={verifiedPhone ? copy.phoneVerified : copy.phoneNotVerified}
-        error={phoneError ?? undefined}
-        data-testid="field-phoneNumber"
-        data-review-field="phoneNumber"
-        type="tel"
-        inputMode="tel"
-        value={lockedPhone ?? phone}
-        disabled={!editable}
-        readOnly={verifiedPhone}
-        dir="ltr"
-        autoComplete="tel"
-        onChange={(event) => {
-          if (verifiedPhone) return;
-          setPhone(event.target.value);
-          commitPhone(event.target.value);
-        }}
-        onBlur={() => commitPhone(phone)}
-      />
+      <section className="min-w-0 rounded-2xl border border-pv-border bg-pv-surface p-3">
+        {verifiedPhone ? (
+          <div className="flex min-w-0 flex-col gap-3">
+            <div className="flex items-center justify-between gap-2 text-pv-accent-hover">
+              <span className="inline-flex items-center gap-2 text-pv-label font-bold">
+                <ShieldCheck size={18} aria-hidden="true" />
+                {copy.verifiedLoginPhone}
+              </span>
+              <CountryFlag iso2={phoneCountryDisplay('', lockedPhone ?? '').country?.iso2} />
+            </div>
+            <ProviderTextInput
+              label={copy.phone}
+              hint={copy.phoneVerified}
+              data-testid="field-phoneNumber"
+              data-review-field="phoneNumber"
+              type="tel"
+              inputMode="tel"
+              value={lockedPhone ?? ''}
+              disabled={!editable}
+              readOnly
+              dir="ltr"
+              autoComplete="tel"
+            />
+            <p className="flex items-start gap-2 text-pv-help leading-pv-help text-pv-muted">
+              <LockKeyhole size={15} className="mt-0.5 shrink-0" aria-hidden="true" />
+              {copy.phoneCountryIndependent}
+            </p>
+          </div>
+        ) : (
+          <PhoneIdentityField
+            experience="provider"
+            numberLabel={copy.phone}
+            numberHint={copy.phoneNotVerified}
+            inputTestId="field-phoneNumber"
+            reviewField="phoneNumber"
+            countryCode={phoneCountry}
+            onCountryChange={setPhoneCountry}
+            localNumber={phone}
+            onNumberChange={setPhone}
+            onValueChange={({ countryCode, localNumber }) => commitPhone(localNumber, countryCode)}
+            onNumberBlur={() => commitPhone(phone)}
+            disabled={!editable}
+            error={phoneError ?? undefined}
+          />
+        )}
+      </section>
     </div>
   );
 }

@@ -1121,7 +1121,7 @@ test.describe('R08 Provider V2 field authority under failure — real services',
       const versionBeforePhone = (await draftOf(account)).version;
       await page.getByTestId('field-phoneNumber').fill('0944 123');
       await page.getByTestId('field-phoneNumber').blur();
-      await expect(page.getByText('أدخل رقم هاتف بصيغة دولية تبدأ بعلامة +.')).toBeVisible();
+      await expect(page.getByText('اختر دولة رقم هاتفك وأدخل الرقم كاملاً.')).toBeVisible();
       await expect
         .poll(async () => (await draftOf(account)).version, { timeout: 4_000, intervals: [3_000] })
         .toBe(versionBeforePhone);
