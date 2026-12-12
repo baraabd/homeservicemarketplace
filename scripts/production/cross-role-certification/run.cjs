@@ -14,6 +14,7 @@ const { spawn, execFileSync, spawnSync } = require('node:child_process');
 const { createHash, createPublicKey, verify } = require('node:crypto');
 const { validCiDatabaseTarget } = require('./ci-database.cjs');
 const { createOwnedFaultManifest, safeBrowserFaults } = require('./browser-faults.cjs');
+const { safeNavigationFailure, safeReadinessDetails } = require('./browser-readiness.cjs');
 const {
   BROWSER_CASES,
   API_CASES,
@@ -52,6 +53,7 @@ const BROWSER_ASSERTIONS = [
   'toHaveAttribute',
   'toHaveCount',
   'toHaveText',
+  'toHaveURL',
   'toHaveLength',
   'toBeDefined',
   'toBeNull',
@@ -327,6 +329,8 @@ function safeBrowserFailure(result, root = ROOT, runtime = null) {
     .slice(-24)
     .filter((item) => item?.type === 'r35-actor')
     .at(-1)?.description;
+  const navigation = safeNavigationFailure(result?.error);
+  const readiness = safeReadinessDetails(annotations);
   let http = null;
   const httpAnnotation = annotations
     .slice(-24)
@@ -362,6 +366,8 @@ function safeBrowserFailure(result, root = ROOT, runtime = null) {
     ...(browserFaults.length ? { browserFaults } : {}),
     ...(['admin', 'payer', 'seeker'].includes(actor) ? { actor } : {}),
     ...(http ? { http } : {}),
+    ...(navigation ? { navigation } : {}),
+    ...(readiness ? { readiness } : {}),
     ...safeFailureDetails(annotations, actor),
   };
 }
