@@ -122,6 +122,8 @@ describe('K02 signup consent', () => {
     terms.focus();
     await act(async () => fireEvent.click(terms));
     const dialog = await screen.findByRole('dialog', { name: 'Terms of Service' });
+    // The lazy dialog must finish taking keyboard focus before it receives Escape.
+    await waitFor(() => expect(dialog).toContainElement(document.activeElement));
     expect(within(dialog).getByTestId('legal-version')).toHaveTextContent(
       CURRENT_LEGAL_DOCUMENTS.TERMS_OF_SERVICE.version,
     );

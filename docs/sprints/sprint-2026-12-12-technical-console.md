@@ -95,6 +95,12 @@ Factory and API regressions cover the queue bound, caller cleanup, stale/repeate
 
 Validation for the final wait-loop source: **4,023 web tests in 304 suites passed**, including 22 new gate/interceptor regressions and all 37 reporter cases. The original interceptor fails the focused held-read control before the fix; the initial single-await version fails the second-departure control before its correction. Final actual-source WebKit controls pass accepted polling, accepted profile retry and canceled native-dialog recovery. A genuine active bookings transport failure still produces exactly one sanitized report, with zero native page errors or diagnostic endpoint console errors. Application TypeScript and the production build pass; all ten unchanged bundle checks pass, including shell **184.4 / 185 KiB**, authentication **19.9 / 20 KiB**, and onboarding **69.4 / 75 KiB**. No assertion, retry allowance, timeout or budget threshold is relaxed.
 
+### Signup policy dialog test readiness
+
+Hosted Web verification on `5c31d25bfa5dfcfe167850cc5b3930f6c7ebbf71` passed 4,022 cases but failed the policy-dialog Escape assertion. The received dialog was still open. A diagnostic scheduler clock advancing `performance.now` by 6 ms per read reproduced the same failure with the unchanged test and pristine dependencies: 11 cases passed and one failed. Separate diagnostic tracing showed the Escape callback retaining layer index -1 while the registered layer count was already 1, so Radix ignored the synthetic key before its passive callback update.
+
+The test now waits for keyboard focus to enter the lazily mounted dialog before sending its existing single Escape. Every consent, field-value, focus-return and navigation-state assertion remains enforced. All 12 cases pass under the same scheduler control and the normal runner; web TypeScript, scoped lint and formatting also pass. Diagnostic dependency files were restored byte-for-byte before this validation; the application, installed dependency versions, timeouts and retry allowances are unchanged. Fresh exact-head CI remains required.
+
 ## Operating limits and rollback
 
 The monitor records and coordinates repairs; it does not change application code or infrastructure automatically. The browser queue is bounded and transient. A database outage can prevent incident persistence, so protected server logs remain the fallback. No deployment, owner-machine configuration or external notification to a person is performed by this source change.
