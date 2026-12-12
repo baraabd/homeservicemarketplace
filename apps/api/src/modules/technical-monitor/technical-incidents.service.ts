@@ -4,6 +4,7 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  type OnModuleDestroy,
 } from '@nestjs/common';
 import type {
   TechnicalIncidentDetail,
@@ -32,9 +33,10 @@ type MemberRow = { id: string; firstName: string; lastName: string };
 type IncidentRow = TechnicalIncident & { assignee?: MemberRow | null };
 
 @Injectable()
-export class TechnicalIncidentsService {
+export class TechnicalIncidentsService implements OnModuleDestroy {
   private readonly logger = new Logger(TechnicalIncidentsService.name);
-  private capturesInFlight = 0;
+  private readonly pendingCaptures = new Set<Promise<void>>();
+  private stopping = false;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -44,15 +46,24 @@ export class TechnicalIncidentsService {
 
   /** Reporting never replaces an original application response or recursively reports itself. */
   captureBestEffort(input: TechnicalFailureInput): void {
-    if (this.capturesInFlight >= 32 || !sanitizeFailure(input)) return;
-    this.capturesInFlight += 1;
-    void this.record(input)
+    if (this.stopping || this.pendingCaptures.size >= 32 || !sanitizeFailure(input)) return;
+    const pending = this.record(input)
+      .then(() => undefined)
       .catch(() => {
         this.logger.warn({ msg: 'technical.incident.capture_unavailable' });
       })
       .finally(() => {
-        this.capturesInFlight -= 1;
+        this.pendingCaptures.delete(pending);
       });
+    this.pendingCaptures.add(pending);
+  }
+
+  async onModuleDestroy(): Promise<void> {
+    // Nest destroys this dependent module before PrismaModule. Stop admission
+    // before waiting so a late 5xx cannot reopen Prisma during its disconnect.
+    // Each admitted transaction already has a five-second execution timeout.
+    this.stopping = true;
+    await Promise.allSettled([...this.pendingCaptures]);
   }
 
   async record(
