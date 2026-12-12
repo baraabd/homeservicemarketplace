@@ -31,6 +31,18 @@ describe('validateEnv', () => {
     expect(env.AUTH_ANTI_ENUM_DELAY_MS).toBe(200);
     expect(env.AUTH_REQUIRE_EMAIL_VERIFICATION).toBe(true);
     expect(env.AUTH_COOKIE_PREFIX).toBe('hsm');
+    expect(env.MONEY_RECONCILIATION_ENABLED).toBe(false);
+  });
+
+  it('requires an explicit reconciliation rollout switch', () => {
+    expect(
+      validateEnv({ ...baseEnv, MONEY_RECONCILIATION_ENABLED: 'true' })
+        .MONEY_RECONCILIATION_ENABLED,
+    ).toBe(true);
+    expect(
+      validateEnv({ ...baseEnv, MONEY_RECONCILIATION_ENABLED: 'false' })
+        .MONEY_RECONCILIATION_ENABLED,
+    ).toBe(false);
   });
 
   it('accepts an explicit cookie namespace and refuses malformed identifiers', () => {

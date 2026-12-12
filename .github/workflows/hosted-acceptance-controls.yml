@@ -1,0 +1,56 @@
+name: R37 hosted acceptance controls
+
+on:
+  push:
+    branches: ['develop', 'main']
+  pull_request:
+    branches: ['develop', 'main']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: r37-controls-${{ github.ref }}
+  cancel-in-progress: true
+
+# This workflow has no external target, credentials or hosted execution step.
+# Ephemeral signing keys, disposable loopback TLS and transport doubles prove
+# local controls only. G3 and all real hosted acceptance remain separate gates.
+jobs:
+  local-controls:
+    name: R37 local execution and evidence controls
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24.21.0'
+          package-manager-cache: false
+      - name: Verify the exact pinned runtime and candidate
+        env:
+          CANDIDATE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
+          node scripts/runtime/toolchain.cjs
+          openssl version
+      - name: Exercise local guards, disposable TLS, fixed protocols and signed evidence negatives
+        run: |
+          set -euo pipefail
+          node --test scripts/production/hosted-acceptance/*.test.cjs \
+            | tee "$RUNNER_TEMP/r37-local-controls.txt"
+          test -s "$RUNNER_TEMP/r37-local-controls.txt"
+      - name: Retain the local control test record
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: r37-local-controls-${{ github.event.pull_request.head.sha || github.sha }}
+          path: ${{ runner.temp }}/r37-local-controls.txt
+          if-no-files-found: ${{ job.status == 'success' && 'error' || 'warn' }}
+          retention-days: 14

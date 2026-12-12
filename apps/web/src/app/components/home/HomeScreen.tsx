@@ -1344,7 +1344,10 @@ export function HomeScreen({ isOffline, onServiceSelect }: HomeScreenProps) {
               <div className="absolute -bottom-0.5 -end-0.5 w-3.5 h-3.5 rounded-full bg-green-400 border-2 border-white dark:border-slate-800" />
             </div>
             <div>
-              <p className="text-slate-400" style={{ fontSize: '11px', fontWeight: 500 }}>
+              <p
+                className="text-slate-600 dark:text-slate-300"
+                style={{ fontSize: '11px', fontWeight: 500 }}
+              >
                 {t('greeting')}
               </p>
               <p
@@ -1540,6 +1543,9 @@ export function HomeScreen({ isOffline, onServiceSelect }: HomeScreenProps) {
         <div className="flex items-center justify-around px-2 pt-2 pb-3">
           {NAV_TABS.map(({ id, labelKey, Icon, badge }) => {
             const active = activeTab === id;
+            const foreground = active
+              ? 'text-amber-700 dark:text-amber-300'
+              : 'text-slate-600 dark:text-slate-300';
             return (
               <motion.button
                 key={id}
@@ -1562,16 +1568,12 @@ export function HomeScreen({ isOffline, onServiceSelect }: HomeScreenProps) {
                     {badge}
                   </span>
                 )}
-                <Icon
-                  size={22}
-                  className={`relative transition-colors z-10 ${active ? 'text-amber-500' : 'text-slate-400'}`}
-                />
+                <Icon size={22} className={`relative transition-colors z-10 ${foreground}`} />
                 <span
-                  className="relative z-10 transition-colors"
+                  className={`relative z-10 transition-colors ${foreground}`}
                   style={{
                     fontSize: '10px',
                     fontWeight: active ? 700 : 500,
-                    color: active ? '#F59E0B' : '#94a3b8',
                   }}
                 >
                   {t(labelKey)}

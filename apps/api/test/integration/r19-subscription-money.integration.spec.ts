@@ -630,7 +630,7 @@ d('R19 - subscription confirmation, ledger posting and periods (real Postgres)',
         ],
       },
     });
-    // R24/R30 register their exact capability catalog without enabling a live
+    // R24/R30/R34 register their exact capability catalog without enabling a live
     // caller. This preserves and explicitly checks the original no-grant
     // invariant; their synthetic grant/financial fixtures use separate DBs.
     expect(moneyPermissions.map((row: { key: string }) => row.key).sort()).toEqual([
@@ -639,6 +639,9 @@ d('R19 - subscription confirmation, ledger posting and periods (real Postgres)',
       'money:receipt:review',
       'money:receipt:settlement',
       'money:receipt:view',
+      'money:reconciliation:approve',
+      'money:reconciliation:review',
+      'money:reconciliation:run',
       'money:refund:request:self',
       'money:refund:review',
       'money:review:read',
