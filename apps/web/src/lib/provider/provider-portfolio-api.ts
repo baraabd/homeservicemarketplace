@@ -29,7 +29,9 @@ export async function listPortfolio(): Promise<ProviderPortfolioListResponse> {
 export async function createPortfolioItem(
   input: CreateProviderPortfolioItemRequest,
 ): Promise<ProviderPortfolioItem> {
-  const { data } = await api.post<ProviderPortfolioItem>('/v1/me/provider/portfolio', input);
+  const { data } = await api.post<ProviderPortfolioItem>('/v1/me/provider/portfolio', input, {
+    headers: { 'X-Onboarding-Step': 'PORTFOLIO' },
+  });
   return data;
 }
 
@@ -124,10 +126,14 @@ function uploadFailureCode(status: number, responseText: string): PortfolioUploa
 export async function preparePortfolioUpload(file: File): Promise<PreparedPortfolioUpload> {
   const { data } = await api.post<{
     items: Array<{ uploadUrl: string; fileUrl: string; expiresAt: string }>;
-  }>('/v1/media/presigned-url', {
-    purpose: 'portfolio',
-    items: [{ contentType: file.type, sizeBytes: file.size }],
-  });
+  }>(
+    '/v1/media/presigned-url',
+    {
+      purpose: 'portfolio',
+      items: [{ contentType: file.type, sizeBytes: file.size }],
+    },
+    { headers: { 'X-Onboarding-Step': 'PORTFOLIO' } },
+  );
 
   const item = data.items[0];
   return {

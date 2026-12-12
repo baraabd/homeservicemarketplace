@@ -1,3 +1,8 @@
+import {
+  DeferredStepsNotice,
+  RetryDeferredDraft,
+  TechnicalStepRecovery,
+} from './TechnicalStepRecovery';
 import { useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router';
 
@@ -108,7 +113,19 @@ export function OnboardingTaskScreen() {
   // The save line the approved sticky bar carries. `REVIEW` collects nothing
   // of its own, so it is the harmless default for a screen with no step.
   const chromeAutosave = useOnboardingStepAutosave(screenRoute?.step ?? 'REVIEW');
-  const { uploadStatus } = useOnboardingAutosave();
+  const { uploadStatus, pendingStep, failureOf, acceptDeferredStep, isRecovering } =
+    useOnboardingAutosave();
+  const recoverableStep =
+    screenRoute?.step === 'AVAILABILITY' || screenRoute?.step === 'PROFILE'
+      ? screenRoute.step
+      : null;
+  const pendingRecovery = recoverableStep ? pendingStep(recoverableStep) : undefined;
+  const screenDeferrals = draft.data?.deferredSteps?.filter(
+    (step) =>
+      (screenKey === 'portfolio' && step.taskId === 'PORTFOLIO') ||
+      (screenKey === 'profile' && step.taskId === 'PUBLIC_PROFILE') ||
+      (taskId === 'WORKING_HOURS' && step.taskId === 'WORKING_HOURS'),
+  );
   const timezoneAutosave = useOnboardingStepAutosave('AVAILABILITY');
   const chromeStatus =
     taskId === 'WORK_AREA'
@@ -303,7 +320,7 @@ export function OnboardingTaskScreen() {
               shape="onboarding"
               size="block"
               onClick={goBack}
-              disabled={exit.isLeaving}
+              disabled={exit.isLeaving || isRecovering}
               data-testid="task-back-to-tasks"
             >
               {/* The label is the honest one while the flush runs: the button did
@@ -323,7 +340,7 @@ export function OnboardingTaskScreen() {
                 screenKey === 'experience' && showsBody ? 'provider-experience-form' : undefined
               }
               onClick={screenKey === 'experience' && showsBody ? undefined : primary.run}
-              disabled={primary.disabled || experienceFormUnavailable}
+              disabled={primary.disabled || experienceFormUnavailable || isRecovering}
               data-testid={primary.testId}
             >
               {primary.label ?? chrome?.primary}
@@ -336,13 +353,26 @@ export function OnboardingTaskScreen() {
           would be a sentence about work that is no longer happening. */}
       {chrome && screenRoute?.autosaveLine !== false ? (
         <div className="flex items-center justify-center">
-          <AutosaveStatus
-            status={chromeStatus}
-            uploadStatus={uploadStatus}
-            lang={lang}
-            testIdPrefix="task"
-            lastSavedAt={draft.data?.lastSavedAt ?? null}
-          />
+          {screenDeferrals?.length && chromeStatus.kind === 'idle' ? (
+            <p
+              role="status"
+              data-testid="task-save-status"
+              data-status="deferred"
+              className="text-xs text-amber-800"
+            >
+              {lang === 'ar'
+                ? 'خطوة مؤجلة — يلزم إكمالها لاحقًا'
+                : 'Deferred step — complete it later'}
+            </p>
+          ) : (
+            <AutosaveStatus
+              status={chromeStatus}
+              uploadStatus={uploadStatus}
+              lang={lang}
+              testIdPrefix="task"
+              lastSavedAt={draft.data?.lastSavedAt ?? null}
+            />
+          )}
         </div>
       ) : null}
     </div>
@@ -390,86 +420,113 @@ export function OnboardingTaskScreen() {
         className="flex flex-1 flex-col gap-[18px]"
         data-testid={`task-screen-${task.id}`}
       >
-        <ReviewFeedback
-          feedback={draft.data?.reviewFeedback}
-          taskId={task.id === 'REVIEW_SUBMISSION' ? undefined : task.id}
-          lang={lang}
-          onOpen={(path) => exit.exit(path)}
-        />
-        {/* First in the column: it explains why a navigation the provider
+        <fieldset className="contents" disabled={isRecovering}>
+          <DeferredStepsNotice
+            steps={screenDeferrals}
+            lang={lang}
+            editable={draft.data?.editable}
+          />
+          {draft.data?.editable
+            ? screenDeferrals?.map((step) => (
+                <RetryDeferredDraft key={step.id} step={step} lang={lang} />
+              ))
+            : null}
+          {recoverableStep && pendingRecovery && chromeStatus.kind === 'error' ? (
+            <TechnicalStepRecovery
+              taskId={recoverableStep === 'AVAILABILITY' ? 'WORKING_HOURS' : 'PUBLIC_PROFILE'}
+              failure={failureOf(recoverableStep)}
+              pendingData={pendingRecovery}
+              lang={lang}
+              onDeferred={() => {
+                if (acceptDeferredStep(recoverableStep, pendingRecovery))
+                  exit.exit('/provider/onboarding');
+              }}
+            />
+          ) : null}
+          <ReviewFeedback
+            feedback={draft.data?.reviewFeedback}
+            taskId={task.id === 'REVIEW_SUBMISSION' ? undefined : task.id}
+            lang={lang}
+            onOpen={(path) => exit.exit(path)}
+          />
+          {/* First in the column: it explains why a navigation the provider
             just asked for did not happen, so it must not be below the fold of
             a long form. */}
-        <ExitBlockedNotice
-          state={exit.state}
-          lang={lang}
-          onRetry={exit.retry}
-          onDismiss={exit.dismiss}
-          onDiscard={exit.discard}
-          onLeaveWithoutSaving={exit.leaveWithoutSaving}
-        />
+          <ExitBlockedNotice
+            state={exit.state}
+            lang={lang}
+            onRetry={exit.retry}
+            onDismiss={exit.dismiss}
+            onDiscard={exit.discard}
+            onLeaveWithoutSaving={exit.leaveWithoutSaving}
+          />
 
-        {/* A task reached by URL that the server says is not open gets the
+          {/* A task reached by URL that the server says is not open gets the
             SAME sentence the row gives, rather than a form. */}
-        {!actionable && explanation && screenKey !== 'submitted' ? (
-          <p
-            className="break-words text-slate-500 dark:text-slate-400"
-            style={{ fontSize: '13px' }}
-            data-testid="task-screen-blocked"
-          >
-            {explanation}
-          </p>
-        ) : null}
+          {!actionable && explanation && screenKey !== 'submitted' ? (
+            <p
+              className="break-words text-slate-500 dark:text-slate-400"
+              style={{ fontSize: '13px' }}
+              data-testid="task-screen-blocked"
+            >
+              {explanation}
+            </p>
+          ) : null}
 
-        {/* Sprint 9B.17 — Task 1 is built. The others still say so honestly
+          {/* Sprint 9B.17 — Task 1 is built. The others still say so honestly
             rather than rendering an input that saves nowhere. Gated on
             `actionable` like everything else: a task the SERVER calls blocked
             does not get a form just because the client has one. */}
-        {showsBody && task.id === 'BASICS_IDENTITY' ? (
-          <BasicsTask lang={lang} />
-        ) : showsBody && task.id === 'SERVICES_EXPERIENCE' ? (
-          <ServicesTask
-            lang={lang}
-            part={screenKey === 'experience' ? 'experience' : 'services'}
-            onContinue={goNext}
-          />
-        ) : showsBody && task.id === 'WORK_AREA' ? (
-          <ServiceAreaTask lang={lang} />
-        ) : showsBody && task.id === 'WORKING_HOURS' ? (
-          <AvailabilityTask lang={lang} />
-        ) : showsBody && task.id === 'PORTFOLIO' ? (
-          <PublicProfileTask
-            lang={lang}
-            part={(screenKey === 'portfolio' ? 'portfolio' : 'profile') satisfies PublicProfilePart}
-          />
-        ) : /* The one task whose screen is not gated on the hub calling it open.
+          {showsBody && task.id === 'BASICS_IDENTITY' ? (
+            <BasicsTask lang={lang} />
+          ) : showsBody && task.id === 'SERVICES_EXPERIENCE' ? (
+            <ServicesTask
+              lang={lang}
+              part={screenKey === 'experience' ? 'experience' : 'services'}
+              onContinue={goNext}
+            />
+          ) : showsBody && task.id === 'WORK_AREA' ? (
+            <ServiceAreaTask lang={lang} />
+          ) : showsBody && task.id === 'WORKING_HOURS' ? (
+            <AvailabilityTask lang={lang} />
+          ) : showsBody && task.id === 'PORTFOLIO' ? (
+            <PublicProfileTask
+              lang={lang}
+              part={
+                (screenKey === 'portfolio' ? 'portfolio' : 'profile') satisfies PublicProfilePart
+              }
+              onDeferred={() => exit.exit('/provider/onboarding')}
+            />
+          ) : /* The one task whose screen is not gated on the hub calling it open.
               A SUBMITTED application has no open task by definition — the hub
               reports the review as complete or waiting — and refusing to draw
               the confirmation on that basis would tell a provider who just
               submitted that the step is unavailable. The screen shown is decided
               by the application's own lifecycle, and none of its three offers an
               action the server has not authorised. */
-        (showsBody || screenKey === 'submitted') && task.id === 'REVIEW_SUBMISSION' ? (
-          <ReviewTask
-            lang={lang}
-            part={
-              (screenKey === 'submitted'
-                ? 'submitted'
-                : screenKey === 'terms'
-                  ? 'terms'
-                  : 'review') satisfies ReviewPart
-            }
-            onPrimaryCommand={setBodyCommand}
-            onReadyChange={setReviewReady}
-          />
-        ) : actionable ? (
-          <p
-            className="break-words text-slate-500 dark:text-slate-400"
-            style={{ fontSize: '13px' }}
-            data-testid="task-screen-pending"
-          >
-            {local.pending}
-          </p>
-        ) : null}
+          (showsBody || screenKey === 'submitted') && task.id === 'REVIEW_SUBMISSION' ? (
+            <ReviewTask
+              lang={lang}
+              part={
+                (screenKey === 'submitted'
+                  ? 'submitted'
+                  : screenKey === 'terms'
+                    ? 'terms'
+                    : 'review') satisfies ReviewPart
+              }
+              onPrimaryCommand={setBodyCommand}
+              onReadyChange={setReviewReady}
+            />
+          ) : actionable ? (
+            <p
+              className="break-words text-slate-500 dark:text-slate-400"
+              style={{ fontSize: '13px' }}
+              data-testid="task-screen-pending"
+            >
+              {local.pending}
+            </p>
+          ) : null}
+        </fieldset>
       </div>
     </OnboardingShell>
   );

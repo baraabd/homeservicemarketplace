@@ -1,3 +1,4 @@
+import { DeferredStepsNotice } from './TechnicalStepRecovery';
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { Pencil, Send, ShieldCheck } from 'lucide-react';
@@ -347,6 +348,12 @@ function ReviewSummaryScreen({
     // uses. The reference tightens it here because the screen is one paragraph
     // and one panel, and 18px between them read as two unrelated blocks.
     <div className="grid gap-3" data-testid="review-screen">
+      <DeferredStepsNotice
+        steps={review.deferredSteps}
+        lang={lang}
+        onOpen={onCompleteNow}
+        editable={editable}
+      />
       {/* `.hsm-lead`: pulled up 8px against the column's own 20px inset. */}
       <p className="-mt-2 break-words text-pv-body leading-pv-lead text-pv-muted">
         {copy.approvedLead}

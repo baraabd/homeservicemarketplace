@@ -1,3 +1,6 @@
+import { ProviderOnboardingDeferralController } from './onboarding/provider-onboarding-deferral.controller';
+import { ProviderOnboardingDeferralService } from './onboarding/provider-onboarding-deferral.service';
+import { TechnicalIncidentsModule } from '../technical-monitor/technical-incidents.module';
 import { ProviderPortfolioController } from './portfolio/provider-portfolio.controller';
 import { ProviderPortfolioService } from './portfolio/provider-portfolio.service';
 // Sprint 9B.22 — the customer-facing projection, served to its own owner.
@@ -77,6 +80,7 @@ import { ProviderProfileCorrectionModule } from './profile-corrections/profile-c
   // keeps ONE owner for the provider authorization gate — a second declaration
   // is how the Sprint 7 boot crash happened.
   imports: [
+    TechnicalIncidentsModule,
     // Sprint 09B.29 Phase 5 — the supported-market registry and the location
     // resolver port. Imported here so the ONBOARDING application owns the
     // binding: the port resolves to UnavailableMarketLocationResolver until a
@@ -138,6 +142,7 @@ import { ProviderProfileCorrectionModule } from './profile-corrections/profile-c
     // gating: every route here must be reachable by a DRAFT provider who holds
     // no marketplace capability at all.
     ProviderOnboardingWizardController,
+    ProviderOnboardingDeferralController,
   ],
   providers: [
     ProviderWorkAreaCitiesService,
@@ -156,6 +161,7 @@ import { ProviderProfileCorrectionModule } from './profile-corrections/profile-c
     ProviderOnboardingService,
     // Sprint 8 — the wizard: get, per-step patch, submit, withdraw.
     ProviderOnboardingWizardService,
+    ProviderOnboardingDeferralService,
     // Sprint 09B.29 Phase 5 (C1) — the V2 onboarding defaults. Needs only
     // Prisma, which PrismaModule already supplies to this module.
     ProviderOnboardingDefaultsService,

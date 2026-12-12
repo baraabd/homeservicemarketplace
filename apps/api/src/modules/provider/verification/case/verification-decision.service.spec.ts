@@ -30,7 +30,11 @@ interface CaseRow {
   policyVersion: string;
   requirementsSnapshot: unknown;
   assignedToUserId: string | null;
-  providerProfile: { id: string; userId: string | null };
+  providerProfile: {
+    id: string;
+    userId: string | null;
+    onboardingDeferrals?: Array<{ id: string; taskId: string }>;
+  };
   documents: unknown[];
 }
 
@@ -252,6 +256,25 @@ const APPROVE_REASON = 'DOCUMENTS_COMPLETE_AND_LEGIBLE' as const;
 // ── approve ───────────────────────────────────────────────────────────────
 
 describe('approve', () => {
+  it('refuses approval and work access while a required onboarding step is technically deferred', async () => {
+    const h = harness({
+      row: caseRow({
+        providerProfile: {
+          id: PROFILE,
+          userId: PROVIDER_USER,
+          onboardingDeferrals: [{ id: 'defer-hours', taskId: 'WORKING_HOURS' }],
+        },
+      }),
+    });
+    await expect(
+      h.service.approve(REVIEWER, { caseId: CASE_ID, reasonCode: APPROVE_REASON }),
+    ).rejects.toMatchObject({
+      status: 409,
+      details: { reason: 'ONBOARDING_TECHNICAL_STEPS_PENDING' },
+    });
+    expect(h.writes).toEqual([]);
+    expect(h.grants).toEqual([]);
+  });
   it('does all eight things', async () => {
     const h = harness();
     const out = await h.service.approve(REVIEWER, {

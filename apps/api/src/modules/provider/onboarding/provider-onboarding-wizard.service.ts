@@ -1,3 +1,8 @@
+import {
+  deferredStepViews,
+  remainingDeferredData,
+  submissionActionIssues,
+} from './onboarding-deferral.policy';
 import { hasVerifiedAuthenticationContact } from '../../../shared/identity/verified-contact';
 import { Injectable, Logger } from '@nestjs/common';
 import { assertProfileCorrectionWriteAllowed } from '../profile-corrections/profile-correction.policy';
@@ -22,7 +27,7 @@ import {
   type ProviderOnboardingIssue,
   type ProviderOnboardingFeedback,
 } from '@homeservicemarketplace/contracts';
-import type { Prisma, PrismaTx, ServiceCategory } from '@homeservicemarketplace/database';
+import { Prisma, type PrismaTx, type ServiceCategory } from '@homeservicemarketplace/database';
 
 import {
   ProviderProfileRepository,
@@ -350,6 +355,23 @@ export class ProviderOnboardingWizardService {
       // Related media changes run only after the edit lock and optimistic
       // version write succeed, and roll back with the profile on any failure.
       await persistRelated?.(trx, { profileImageUrl: ctx.profile.profileImageUrl ?? null });
+      // Only a successful, valid step write resolves its own technical work.
+      // Other deferred tasks and incident lifecycle decisions stay untouched.
+      const taskId =
+        step === 'AVAILABILITY' ? 'WORKING_HOURS' : step === 'PROFILE' ? 'PUBLIC_PROFILE' : null;
+      const deferred = deferredStepViews(after.relations.onboardingDeferrals).find(
+        (entry) => entry.taskId === taskId,
+      );
+      if (taskId && deferred?.pendingData) {
+        const remaining = remainingDeferredData(taskId, deferred.pendingData, body, after.profile);
+        await trx.providerOnboardingDeferral.updateMany({
+          where: { providerProfileId: ctx.profile.id, taskId, resolvedAt: null },
+          data:
+            remaining === null
+              ? { resolvedAt: new Date(), pendingData: Prisma.JsonNull }
+              : { pendingData: remaining as Prisma.InputJsonValue },
+        });
+      }
     });
 
     return this.view(userId);
@@ -365,6 +387,7 @@ export class ProviderOnboardingWizardService {
     body: SubmitOnboardingRequest,
   ): Promise<ProviderOnboardingDraftView> {
     await this.tx.run(async (trx) => {
+      // load() serializes admission with deferred drafts and ordinary step saves.
       const ctx = await this.load(userId, trx);
       const draft = await this.drafts.findByProfileId(ctx.profile.id, trx);
 
@@ -398,7 +421,8 @@ export class ProviderOnboardingWizardService {
       // others; each can refuse an application whose input is complete. Nothing
       // may treat `isProviderInputComplete` as equivalent to this gate.
       const issues = evaluateOnboarding(this.toCandidate(ctx));
-      const actionable = providerActionIssues(issues);
+      const deferredSteps = deferredStepViews(ctx.relations.onboardingDeferrals);
+      const actionable = submissionActionIssues(issues, deferredSteps);
       if (actionable.length > 0) {
         // 422, not 400: the payload is well-formed, the RESOURCE is
         // incomplete. `details.missing` is machine-readable so the wizard can
@@ -507,7 +531,14 @@ export class ProviderOnboardingWizardService {
           policyVersion: draft?.policyVersion ?? CURRENT_ONBOARDING_POLICY_VERSION,
           snapshot: candidate as unknown as Prisma.InputJsonValue,
           reviewSnapshot: reviewSnapshot as unknown as Prisma.InputJsonValue,
-          issues: undefined,
+          issues: deferredSteps.length
+            ? ({
+                deferredSteps: deferredSteps.map(
+                  ({ pendingData: _pendingData, ...entry }) => entry,
+                ),
+                missing: providerActionIssues(issues),
+              } as unknown as Prisma.InputJsonValue)
+            : undefined,
           submittedByUserId: userId,
         },
       });
@@ -1424,6 +1455,7 @@ export class ProviderOnboardingWizardService {
     const ctx = await this.buildContext(userId);
     return buildHub({
       issues: await this.projectedIssues(ctx),
+      deferredSteps: deferredStepViews(ctx.relations.onboardingDeferrals),
       lifecycleState: this.lifecycleState(ctx),
       reviewFeedback: this.reviewFeedback(ctx),
     });
@@ -1455,6 +1487,7 @@ export class ProviderOnboardingWizardService {
 
     return buildReview({
       issues,
+      deferredSteps: deferredStepViews(ctx.relations.onboardingDeferrals),
       lifecycleState: this.lifecycleState(ctx),
       // 0 when no draft row exists yet, which the submit treats as "no version
       // to match" — the same reading both sides already agree on.
@@ -1609,6 +1642,7 @@ export class ProviderOnboardingWizardService {
     const state = this.lifecycleState(ctx);
 
     return {
+      deferredSteps: deferredStepViews(ctx.relations.onboardingDeferrals),
       reviewFeedback: this.reviewFeedback(ctx),
       state,
       currentStep: resumeStep(progress.steps),

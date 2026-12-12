@@ -12,6 +12,7 @@ const category = { id: 'cat-1', slug: 'painting', labelEn: 'Painting', labelAr: 
 function row(over: Partial<Row> = {}): Row {
   return {
     id: 'provider-1',
+    onboardingDeferrals: [],
     displayName: 'Layla',
     providerType: 'INDIVIDUAL',
     legalBusinessName: null,
@@ -184,6 +185,30 @@ describe('immutable application review snapshot', () => {
 });
 
 describe('review snapshot account contact proof', () => {
+  it('pins active technical reminders without retaining private pending values in the dossier', () => {
+    const snapshot = buildProviderReviewSnapshot(
+      row({
+        onboardingDeferrals: [
+          {
+            id: 'defer-1',
+            incidentId: 'incident-1',
+            taskId: 'WORKING_HOURS',
+            createdAt: capturedAt,
+          },
+        ],
+      }),
+      capturedAt,
+    );
+    expect(snapshot.deferredSteps).toEqual([
+      {
+        id: 'defer-1',
+        incidentId: 'incident-1',
+        taskId: 'WORKING_HOURS',
+        createdAt: capturedAt.toISOString(),
+      },
+    ]);
+    expect(snapshot.deferredSteps?.[0]).not.toHaveProperty('pendingData');
+  });
   it('captures verified account WhatsApp independently from email and profile phone', () => {
     const snapshot = buildProviderReviewSnapshot(
       row({

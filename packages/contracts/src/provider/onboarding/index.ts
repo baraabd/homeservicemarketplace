@@ -28,3 +28,5 @@ export * from './response/provider-supported-markets';
 export * from './response/provider-onboarding-feedback';
 export * from './response/provider-review-correction-targets';
 export * from './response/provider-review-snapshot';
+
+export * from './response/provider-onboarding-deferral';

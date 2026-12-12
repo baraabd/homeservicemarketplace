@@ -52,7 +52,10 @@ describe('local media storage faults over HTTP', () => {
         { provide: AppConfigService, useValue: config },
         { provide: STORAGE_PORT, useValue: adapter },
         { provide: LocalDiskStorageAdapter, useValue: adapter },
-        { provide: PublicMediaLedgerService, useValue: {} },
+        {
+          provide: PublicMediaLedgerService,
+          useValue: { reserve: jest.fn().mockResolvedValue({}) },
+        },
         { provide: PublicMediaReadService, useValue: {} },
         { provide: RequestMediaService, useValue: {} },
         { provide: PortfolioMediaService, useValue: {} },
@@ -65,6 +68,10 @@ describe('local media storage faults over HTTP', () => {
       .useValue({ canActivate: () => true })
       .compile();
     app = moduleRef.createNestApplication({ logger: false, bodyParser: false });
+    app.use((req: { user?: { id: string } }, _res: unknown, next: () => void) => {
+      req.user = { id: 'presign-provider' };
+      next();
+    });
     app.use(buildRequestBodyParser());
     app.enableVersioning({ type: VersioningType.URI, defaultVersion: '1' });
     await app.init();
@@ -88,6 +95,53 @@ describe('local media storage faults over HTTP', () => {
 
   const put = (path: string) =>
     request(app.getHttpServer()).put(path).set('Content-Type', 'image/png').send(bytes);
+
+  const presign = () =>
+    request(app.getHttpServer())
+      .post('/v1/media/presigned-url')
+      .send({
+        purpose: 'portfolio',
+        items: [{ contentType: 'image/png', sizeBytes: bytes.length }],
+      });
+
+  it('returns a diagnostic for a presign root conflict and recovers without changing stored bytes', async () => {
+    await ensureLocalRootMarker(root, 'restricted');
+    const response = await presign();
+    expect(response.status).toBe(503);
+    expect(response.body.error).toMatchObject({
+      code: 'DEPENDENCY_UNAVAILABLE',
+      details: { reason: 'MEDIA_STORAGE_MISCONFIGURED' },
+    });
+    expect(response.text).not.toContain(root);
+    expect(await fsPromises.readdir(root)).not.toContain('portfolio-staging');
+    // Repair only this disposable fixture. Production roots must be selected
+    // deliberately; the application never erases a conflicting identity.
+    await rm(root, { force: true, recursive: true });
+    const recovered = await presign();
+    expect(recovered.status).toBe(200);
+    expect(recovered.body.items).toHaveLength(1);
+    expect(new URL(recovered.body.items[0].uploadUrl).pathname).toContain('/portfolio-staging/');
+  });
+
+  it.each([
+    ['EACCES', 'MEDIA_STORAGE_ACCESS_DENIED'],
+    ['EROFS', 'MEDIA_STORAGE_ACCESS_DENIED'],
+    ['ENOSPC', 'MEDIA_STORAGE_UNAVAILABLE'],
+    ['EIO', 'MEDIA_STORAGE_UNAVAILABLE'],
+  ])(
+    'retains the safe presign diagnostic for %s without returning a private path',
+    async (code, reason) => {
+      const probe = jest
+        .spyOn(fsPromises, 'mkdir')
+        .mockRejectedValueOnce(Object.assign(new Error(`private filesystem ${root}`), { code }));
+      const response = await presign();
+      expect(response.status).toBe(503);
+      expect(response.body.error.details).toEqual({ reason });
+      expect(response.text).not.toContain(root);
+      probe.mockRestore();
+      expect((await presign()).status).toBe(200);
+    },
+  );
 
   it('stores the signed portfolio bytes and preserves them when the grant is replayed', async () => {
     const path = await uploadPath();

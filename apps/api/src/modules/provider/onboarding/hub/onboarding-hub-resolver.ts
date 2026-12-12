@@ -1,3 +1,5 @@
+import { submissionActionIssues } from '../onboarding-deferral.policy';
+import type { ProviderOnboardingDeferral } from '@homeservicemarketplace/contracts';
 import type {
   ProviderOnboardingHubGroup,
   ProviderOnboardingHubTask,
@@ -66,6 +68,7 @@ const FALLBACK_TEXT: Readonly<Record<string, { title: string; description: strin
   });
 
 export interface HubSource {
+  deferredSteps?: ProviderOnboardingDeferral[];
   reviewFeedback?: ProviderOnboardingFeedback | null;
   /** Straight from `evaluateOnboarding(candidate)` — the one policy. */
   issues: readonly ProviderOnboardingIssue[];
@@ -152,7 +155,12 @@ export function buildHub(source: HubSource): ProviderOnboardingHubView {
   // read-model's `canSubmit` folds in the accepted terms version as well, and
   // the submit command enforces lifecycle, draft version and authorization on
   // top of that. "You may go and look" is all this decides.
-  const collectingComplete = COLLECTING_TASKS.every((t) => !providerActionTasks.has(t.id));
+  const admissionTasks = new Set(
+    submissionActionIssues(source.issues, source.deferredSteps).map(
+      (issue) => STEP_TO_V2_TASK[stepForField(issue.field) ?? 'REVIEW'],
+    ),
+  );
+  const collectingComplete = COLLECTING_TASKS.every((t) => !admissionTasks.has(t.id));
 
   const tasks: ProviderOnboardingHubTask[] = HUB_TASKS.map((t) => {
     const text = FALLBACK_TEXT[t.id] ?? { title: t.id, description: '' };
@@ -185,6 +193,7 @@ export function buildHub(source: HubSource): ProviderOnboardingHubView {
   const complete = tasks.filter((t) => t.status === 'COMPLETE' || t.status === 'WAITING').length;
 
   return {
+    deferredSteps: source.deferredSteps ?? [],
     reviewFeedback: feedback,
     tasks,
     progress: { complete, total: HUB_TASKS.length },
@@ -193,7 +202,9 @@ export function buildHub(source: HubSource): ProviderOnboardingHubView {
     // `SUBMIT` into `COMPLETE_TASK` and send them somewhere with nothing to do.
     nextAction: feedback?.items[0]
       ? { kind: 'COMPLETE_TASK', taskId: feedback.items[0].taskId }
-      : nextActionOf(tasks, status, providerActionTasks.has('REVIEW_SUBMISSION')),
+      : editable && collectingComplete && (source.deferredSteps?.length ?? 0) > 0
+        ? { kind: 'SUBMIT' }
+        : nextActionOf(tasks, status, providerActionTasks.has('REVIEW_SUBMISSION')),
     status,
   };
 }

@@ -1,6 +1,8 @@
+import type { ProviderOnboardingDeferral } from './provider-onboarding-deferral';
 /** Immutable application metadata. Never contains identity evidence, storage keys or read credentials. */
 export interface ProviderReviewSnapshot {
   schemaVersion: 1;
+  deferredSteps?: Array<Omit<ProviderOnboardingDeferral, 'pendingData'>>;
   capturedAt: string;
   providerProfileId: string;
   profile: {

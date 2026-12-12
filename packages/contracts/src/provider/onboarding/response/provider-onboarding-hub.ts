@@ -1,3 +1,4 @@
+import type { ProviderOnboardingDeferral } from './provider-onboarding-deferral';
 import type { ProviderOnboardingFeedback } from './provider-onboarding-feedback';
 
 // Sprint 9B.15/9B.16 — the onboarding HUB read-model.
@@ -128,6 +129,8 @@ export const PROVIDER_ONBOARDING_HUB_STATUSES = [
 export type ProviderOnboardingHubStatus = (typeof PROVIDER_ONBOARDING_HUB_STATUSES)[number];
 
 export interface ProviderOnboardingHubView {
+  /** Technical work still owed. Never a completed or approved step. */
+  deferredSteps?: ProviderOnboardingDeferral[];
   reviewFeedback?: ProviderOnboardingFeedback | null;
   tasks: ProviderOnboardingHubTask[];
   progress: ProviderOnboardingHubProgress;

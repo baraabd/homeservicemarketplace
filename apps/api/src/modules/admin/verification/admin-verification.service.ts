@@ -1,3 +1,4 @@
+import { isRequiredOnboardingDeferral } from '../../provider/onboarding/onboarding-deferral.policy';
 import { Injectable } from '@nestjs/common';
 import { AppConfigService } from '../../../config/app-config.service';
 import { ADMIN_PROVIDER_TRANSITIONS } from '@homeservicemarketplace/contracts';
@@ -312,12 +313,26 @@ export class AdminVerificationService {
     stampsSubmissionAs?: ProviderOnboardingState;
   }): Promise<AdminProviderMutationResponse> {
     const result = await this.tx.run(async (tx) => {
-      const existing = await this.providers.findByIdForAdmin(args.providerProfileId, tx);
+      const existing = await this.providers.findByIdForAdmin(args.providerProfileId, tx, {
+        lockForMutation: true,
+      });
       if (!existing) throw new AppError('NOT_FOUND', 'Provider profile not found.', 404);
       // K06 — read under this transaction, so the refusal and the write agree.
       if (existing.user?.id === args.adminUserId) throw selfReview();
       if (!args.from.includes(existing.status as ProviderProfileStatus)) {
         throw new AppError('CONFLICT', args.conflictMessage, 409);
+      }
+
+      if (
+        args.stampsSubmissionAs === 'ACCEPTED' &&
+        existing.onboardingDeferrals?.some(isRequiredOnboardingDeferral)
+      ) {
+        throw new AppError(
+          'CONFLICT',
+          'Complete deferred onboarding requirements before approval.',
+          409,
+          { reason: 'ONBOARDING_TECHNICAL_STEPS_PENDING' },
+        );
       }
 
       // Phase 4 — the state-machine edge is enforced by the WRITE, not by the

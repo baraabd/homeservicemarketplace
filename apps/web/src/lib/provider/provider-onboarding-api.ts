@@ -41,6 +41,7 @@ export async function patchOnboardingStep(
   const { data } = await api.patch<ProviderOnboardingDraftView>(
     `/v1/me/provider/onboarding/steps/${step}`,
     input,
+    { headers: { 'X-Onboarding-Step': step } },
   );
   return data;
 }

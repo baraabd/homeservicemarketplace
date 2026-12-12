@@ -78,7 +78,9 @@ export function AvailabilityTaskScreen({ view, lang, editable }: AvailabilityTas
   // The server's copy is the source of truth for what is SAVED; this mirrors
   // it for editing. Only hydrate acknowledged work: an older response may
   // arrive while a newer complete week is queued or still being saved.
-  const serverWeek = useMemo(() => toWeek(data.availability), [data.availability]);
+  const deferred = view.deferredSteps?.find((step) => step.taskId === 'WORKING_HOURS')?.pendingData;
+  const presentedAvailability = deferred?.availability ?? data.availability;
+  const serverWeek = useMemo(() => toWeek(presentedAvailability), [presentedAvailability]);
   const [week, setWeek] = useState<Week>(serverWeek);
 
   // Adjusted DURING RENDER rather than in an effect.
@@ -135,7 +137,7 @@ export function AvailabilityTaskScreen({ view, lang, editable }: AvailabilityTas
   // Read, never chosen: the approved screen has no timezone control, so the
   // stored zone is carried with every write and nothing here can change it.
   // See `applySelected` for the recorded Phase 5B gap.
-  const timezone = data.timezone ?? resolved.resolved ?? '';
+  const timezone = deferred?.timezone ?? data.timezone ?? resolved.resolved ?? '';
   const [rejected, setRejected] = useState<RejectionCode | null>(null);
 
   /**

@@ -1,3 +1,4 @@
+import { DeferredStepsNotice } from './TechnicalStepRecovery';
 import { useCallback } from 'react';
 import { useNavigate } from 'react-router';
 import { CircleCheck, TriangleAlert } from 'lucide-react';
@@ -361,6 +362,12 @@ export function OnboardingHubScreen() {
     >
       {/* `.hsm-main-tight`: a 12px column, which is what the two hubs use. */}
       <div className="flex flex-col gap-3">
+        <DeferredStepsNotice
+          steps={data?.deferredSteps}
+          lang={lang}
+          onOpen={openTask}
+          editable={draft.data?.editable}
+        />
         {/* One of two openings, never both: an instruction while there is work
             to do, a success banner once there is not. */}
         {allDone ? (

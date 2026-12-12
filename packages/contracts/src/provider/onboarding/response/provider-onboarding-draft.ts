@@ -1,3 +1,4 @@
+import type { ProviderOnboardingDeferral } from './provider-onboarding-deferral';
 import type { ProviderSpecialtyView } from './provider-specialty-state';
 import type { ProviderOnboardingFeedback } from './provider-onboarding-feedback';
 import type { ProviderOnboardingIssue } from '../enums/provider-onboarding-field';
@@ -285,6 +286,8 @@ export interface ProviderOnboardingStepView {
  * Submit button ends up enabled and then 422-ing.
  */
 export interface ProviderOnboardingDraftView {
+  /** Technical work still owed. Never a completed or approved step. */
+  deferredSteps?: ProviderOnboardingDeferral[];
   /** Requested corrections on the latest returned submission, until a new submission supersedes it. */
   reviewFeedback?: ProviderOnboardingFeedback | null;
   /** Where the application is. Says nothing about whether the provider may

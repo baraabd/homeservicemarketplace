@@ -1,3 +1,4 @@
+import { isRequiredOnboardingDeferral } from '../../onboarding/onboarding-deferral.policy';
 import {
   hasVerifiedAuthenticationContact,
   type AuthenticationContacts,
@@ -79,6 +80,7 @@ interface LoadedCase {
   requirementsSnapshot: unknown;
   assignedToUserId: string | null;
   providerProfile: {
+    onboardingDeferrals?: Array<{ id: string; taskId: string; pendingData?: unknown }>;
     id: string;
     userId: string | null;
     displayName: string | null;
@@ -1012,6 +1014,10 @@ export class VerificationCaseWorkflowService {
       include: {
         providerProfile: {
           include: {
+            onboardingDeferrals: {
+              where: { resolvedAt: null, taskId: { in: ['WORKING_HOURS', 'PUBLIC_PROFILE'] } },
+              select: { id: true, taskId: true, pendingData: true },
+            },
             // emailVerifiedAt, not a boolean: the column records WHEN, and a
             // derived boolean is what the onboarding policy wants.
             user: {
@@ -1056,6 +1062,13 @@ export class VerificationCaseWorkflowService {
 
   /** A submitted file may since have expired, been superseded or failed a later scan. */
   private assertEvidenceReady(kase: LoadedCase, now: Date): void {
+    if (kase.providerProfile.onboardingDeferrals?.some(isRequiredOnboardingDeferral))
+      throw new AppError(
+        'CONFLICT',
+        'Complete deferred onboarding requirements before approval.',
+        409,
+        { reason: 'ONBOARDING_TECHNICAL_STEPS_PENDING' },
+      );
     const requirements = this.requirementsOf(kase);
     const ready =
       requirements.policyVersion === kase.policyVersion &&

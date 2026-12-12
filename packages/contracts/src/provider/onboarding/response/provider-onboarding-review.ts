@@ -1,3 +1,4 @@
+import type { ProviderOnboardingDeferral } from './provider-onboarding-deferral';
 import type { ProviderOnboardingStep } from '../enums/provider-onboarding-step';
 import type { ProviderOnboardingFeedback } from './provider-onboarding-feedback';
 import { PROVIDER_ONBOARDING_STEPS } from '../enums/provider-onboarding-step';
@@ -94,6 +95,8 @@ export interface ReviewTerms {
  * than a ceremony.
  */
 export interface ProviderOnboardingReview {
+  /** Technical work still owed. Never a completed or approved step. */
+  deferredSteps?: ProviderOnboardingDeferral[];
   reviewFeedback?: ProviderOnboardingFeedback | null;
   groups: ReviewGroup[];
   /** Server's verdict. The button is disabled on THIS, never on a client-side

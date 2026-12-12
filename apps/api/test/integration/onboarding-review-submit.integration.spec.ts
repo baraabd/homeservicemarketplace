@@ -6,6 +6,8 @@
 export {};
 
 import { Test } from '@nestjs/testing';
+import { AppError } from '../../src/shared/errors/app-error';
+import type { DeferredOnboardingTask } from '@homeservicemarketplace/contracts';
 import { APP_FILTER, Reflector } from '@nestjs/core';
 import {
   CanActivate,
@@ -68,6 +70,8 @@ d('Onboarding review and submission (real Postgres)', () => {
   let lifecycleLock: HeldLock;
   let avatarLedger: import('../../src/modules/media/public-media-ledger.service').PublicMediaLedgerService;
   let avatarOwnerRef: string;
+  let incidents: import('../../src/modules/technical-monitor/technical-incidents.service').TechnicalIncidentsService;
+  let wizard: import('../../src/modules/provider/onboarding/provider-onboarding-wizard.service').ProviderOnboardingWizardService;
   const pngHead = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
   const avatarStorage = {
     readObjectHead: jest.fn(async () => ({ sizeBytes: pngHead.byteLength, head: pngHead })),
@@ -126,6 +130,11 @@ d('Onboarding review and submission (real Postgres)', () => {
   }
 
   async function cleanupFixtures(): Promise<void> {
+    await prisma.providerOnboardingDeferral.deleteMany({ where: { providerProfileId: PP } });
+    await prisma.technicalIncidentOccurrence.deleteMany({
+      where: { actorUserId: { startsWith: P } },
+    });
+    await prisma.providerPortfolioItem.deleteMany({ where: { providerProfileId: PP } });
     await prisma.mediaAsset.deleteMany({ where: { ownerUserId: { startsWith: P } } });
     await prisma.providerOnboardingSubmission.deleteMany({
       where: { providerProfileId: { startsWith: P } },
@@ -249,10 +258,40 @@ d('Onboarding review and submission (real Postgres)', () => {
     };
     const config = { get: (k: string) => FLAGS[k], isProduction: false };
 
+    const {
+      ProviderOnboardingDeferralController,
+    } = require('../../src/modules/provider/onboarding/provider-onboarding-deferral.controller');
+    const {
+      ProviderOnboardingDeferralService,
+    } = require('../../src/modules/provider/onboarding/provider-onboarding-deferral.service');
+    const {
+      TechnicalIncidentsService,
+    } = require('../../src/modules/technical-monitor/technical-incidents.service');
+    const {
+      TechnicalIncidentsController,
+    } = require('../../src/modules/technical-monitor/technical-monitor.controller');
+    const {
+      NotificationsService,
+    } = require('../../src/modules/notifications/notifications.service');
+    const { RateLimitStore } = require('../../src/infrastructure/throttle/rate-limit.store');
     const moduleRef = await Test.createTestingModule({
-      controllers: [ProviderOnboardingWizardController],
+      controllers: [
+        ProviderOnboardingWizardController,
+        ProviderOnboardingDeferralController,
+        TechnicalIncidentsController,
+      ],
       providers: [
         ProviderOnboardingWizardService,
+        ProviderOnboardingDeferralService,
+        TechnicalIncidentsService,
+        {
+          provide: NotificationsService,
+          useValue: { createForUser: jest.fn().mockResolvedValue(undefined) },
+        },
+        {
+          provide: RateLimitStore,
+          useValue: { consume: jest.fn().mockResolvedValue({ isBlocked: false }) },
+        },
         MarketRegistryService,
         SupportedMarketsService,
         {
@@ -278,7 +317,13 @@ d('Onboarding review and submission (real Postgres)', () => {
         { provide: PrismaService, useValue: { client: prisma, isReady: () => true } },
         { provide: AppConfigService, useValue: config },
         { provide: STORAGE_PORT, useValue: avatarStorage },
-        { provide: AllExceptionsFilter, useValue: new AllExceptionsFilter(config) },
+        {
+          provide: AllExceptionsFilter,
+          useFactory: (
+            reporter: import('../../src/modules/technical-monitor/technical-incidents.service').TechnicalIncidentsService,
+          ) => new AllExceptionsFilter(config, reporter),
+          inject: [TechnicalIncidentsService],
+        },
         { provide: APP_FILTER, useExisting: AllExceptionsFilter },
       ],
     })
@@ -301,6 +346,8 @@ d('Onboarding review and submission (real Postgres)', () => {
     await app.init();
     http = app.getHttpServer();
     avatarLedger = app.get(PublicMediaLedgerService);
+    incidents = app.get(TechnicalIncidentsService);
+    wizard = app.get(ProviderOnboardingWizardService);
 
     await cleanupFixtures();
     await prisma.user.create({
@@ -347,10 +394,13 @@ d('Onboarding review and submission (real Postgres)', () => {
 
   beforeEach(async () => {
     currentUser = { id: USER };
+    await prisma.providerOnboardingDeferral.deleteMany({ where: { providerProfileId: PP } });
+    await prisma.technicalIncidentOccurrence.deleteMany({ where: { actorUserId: USER } });
     avatarStorage.readObjectHead.mockReset().mockResolvedValue({
       sizeBytes: pngHead.byteLength,
       head: pngHead,
     });
+    await prisma.providerPortfolioItem.deleteMany({ where: { providerProfileId: PP } });
     await prisma.mediaAsset.deleteMany({ where: { ownerUserId: USER } });
     // DELIBERATELY NOT creating `provider_consent_policy_version`.
     //
@@ -1479,6 +1529,446 @@ d('Onboarding review and submission (real Postgres)', () => {
       const retry = await writeAvatar('finalize', version);
       expect(retry.status).toBe(200);
       expect(retry.body.version).toBe(first.body.version);
+    });
+  });
+
+  describe('durable technical step recovery', () => {
+    const HOURS = {
+      availability: [{ dayOfWeek: 1, startMinute: 600, endMinute: 1200 }],
+      timezone: 'Asia/Damascus',
+    };
+    const BIO = 'An experienced electrician providing careful repairs and installation.';
+    const draft = () => request(http).get('/v1/me/provider/onboarding/draft');
+    const defer = (body: Record<string, unknown>) =>
+      request(http).post('/v1/me/provider/onboarding/deferred-steps').send(body);
+    const report = (
+      route: string,
+      taskId: DeferredOnboardingTask,
+      extra: Record<string, unknown> = {},
+    ) =>
+      request(http)
+        .post('/v1/technical/incidents/report')
+        .send({
+          source: 'FRONTEND',
+          code: 'DEPENDENCY_UNAVAILABLE',
+          route,
+          onboardingStep: taskId,
+          statusCode: 503,
+          ...extra,
+        });
+    let evidenceNumber = 0;
+
+    /** The fault is injected at the service boundary; routing, guards, error
+     * filter, incident persistence, deferral and submission are real. */
+    async function observedFailure(step: 'AVAILABILITY' | 'PROFILE') {
+      const taskId = step === 'AVAILABILITY' ? 'WORKING_HOURS' : 'PUBLIC_PROFILE';
+      const route = `/v1/me/provider/onboarding/steps/${step}`;
+      const requestId = `${P}failure-${++evidenceNumber}`;
+      const current = await draft();
+      const fault = jest
+        .spyOn(wizard, 'patchStep')
+        .mockRejectedValueOnce(
+          new AppError('DEPENDENCY_UNAVAILABLE', 'Temporary save service fault.', 503),
+        );
+      try {
+        expect(
+          (
+            await request(http)
+              .patch(route)
+              .set('x-request-id', requestId)
+              .send({ version: current.body.version })
+          ).status,
+        ).toBe(503);
+      } finally {
+        fault.mockRestore();
+      }
+      // A filter must not delay the original response on telemetry persistence.
+      // Observe its eventual record before exercising the next command.
+      for (let attempt = 0; attempt < 100; attempt += 1) {
+        const occurrence = await prisma.technicalIncidentOccurrence.findFirst({
+          where: { actorUserId: USER, requestId, source: 'SERVER' },
+        });
+        if (occurrence) break;
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      const recorded = await report(route, taskId, { requestId });
+      expect(recorded.status).toBe(202);
+      expect(
+        await prisma.technicalIncidentOccurrence.count({ where: { actorUserId: USER, requestId } }),
+      ).toBe(1);
+      return { taskId, incidentId: recorded.body.id, version: current.body.version };
+    }
+
+    it('records real HTTP503 proof, retains unapplied hours across reads and admits review without completion or work access', async () => {
+      await prisma.providerAvailabilityInterval.deleteMany({ where: { providerProfileId: PP } });
+      await acceptCurrentTerms();
+      const proof = await observedFailure('AVAILABILITY');
+      const response = await defer({ ...proof, pendingData: HOURS });
+      expect(response.status).toBe(200);
+      expect(response.body.version).toBe(proof.version + 1);
+      expect(response.body.deferredSteps).toEqual([
+        expect.objectContaining({
+          taskId: 'WORKING_HOURS',
+          incidentId: proof.incidentId,
+          pendingData: HOURS,
+        }),
+      ]);
+      expect(response.body.data.availability).toEqual([]);
+      expect(response.body.complete).toBe(false);
+      expect(response.body.missing).toContainEqual({ field: 'availability', code: 'REQUIRED' });
+      expect((await draft()).body.deferredSteps).toEqual(response.body.deferredSteps);
+      const hub = await getHub();
+      expect(hub.body.tasks).toContainEqual(
+        expect.objectContaining({ id: 'WORKING_HOURS', status: 'AVAILABLE' }),
+      );
+      expect(hub.body.tasks).toContainEqual(
+        expect.objectContaining({ id: 'REVIEW_SUBMISSION', status: 'AVAILABLE' }),
+      );
+      expect(hub.body.nextAction).toEqual({ kind: 'SUBMIT' });
+      expect((await getReview()).body.canSubmit).toBe(true);
+      const submitted = await postSubmit({ version: response.body.version });
+      expect(submitted.status).toBe(200);
+      expect(submitted.body.state).toBe('DOCUMENTS_REQUIRED');
+      expect(submitted.body.deferredSteps).toHaveLength(1);
+      const profile = await prisma.providerProfile.findUniqueOrThrow({ where: { id: PP } });
+      expect(profile).toMatchObject({
+        status: 'PENDING_REVIEW',
+        verified: false,
+        verificationState: 'UNVERIFIED',
+      });
+      expect(await prisma.providerWorkAccessGrant.count({ where: { providerProfileId: PP } })).toBe(
+        0,
+      );
+      const snapshot = await prisma.providerOnboardingSubmission.findFirst({
+        where: { providerProfileId: PP },
+      });
+      expect(snapshot.reviewSnapshot.deferredSteps).toEqual([
+        expect.objectContaining({ taskId: 'WORKING_HOURS', incidentId: proof.incidentId }),
+      ]);
+      expect(snapshot.reviewSnapshot.deferredSteps[0]).not.toHaveProperty('pendingData');
+      expect((await incidents.detail(proof.incidentId)).priority).toBe('CRITICAL');
+      expect(JSON.stringify(await incidents.detail(proof.incidentId))).not.toContain('startMinute');
+    });
+
+    it('keeps legal consent and verified contact as submission requirements during a technical deferral', async () => {
+      await prisma.providerAvailabilityInterval.deleteMany({ where: { providerProfileId: PP } });
+      const proof = await observedFailure('AVAILABILITY');
+      const saved = await defer({ ...proof, pendingData: HOURS });
+      expect(saved.status).toBe(200);
+      expect((await getReview()).body.canSubmit).toBe(false);
+      expect((await postSubmit({ version: saved.body.version })).status).toBe(422);
+      await acceptCurrentTerms();
+      await prisma.user.update({ where: { id: USER }, data: { emailVerifiedAt: null } });
+      try {
+        expect((await getReview()).body.canSubmit).toBe(false);
+        expect((await postSubmit({ version: saved.body.version })).status).toBe(422);
+      } finally {
+        await prisma.user.update({ where: { id: USER }, data: { emailVerifiedAt: new Date() } });
+      }
+    });
+
+    it('rejects forged required-step proof, cross-step proof and invalid pending values without advancing the version', async () => {
+      const original = await draft();
+      const claimed = await report(
+        '/v1/me/provider/onboarding/steps/AVAILABILITY',
+        'WORKING_HOURS',
+      );
+      expect(claimed.status).toBe(202);
+      const denied = await defer({
+        taskId: 'WORKING_HOURS',
+        incidentId: claimed.body.id,
+        version: original.body.version,
+        pendingData: HOURS,
+      });
+      expect(denied.status).toBe(400);
+      expect(denied.body.error.code).toBe('ONBOARDING_TECHNICAL_FAILURE_REQUIRED');
+      const proof = await observedFailure('PROFILE');
+      expect((await defer({ ...proof, taskId: 'WORKING_HOURS', pendingData: HOURS })).status).toBe(
+        400,
+      );
+      expect((await defer({ ...proof, pendingData: { bio: 'invalid' } })).status).toBe(422);
+      expect(
+        (await defer({ ...proof, pendingData: { bio: BIO, acceptedConsentVersion: 'forged' } }))
+          .status,
+      ).toBe(422);
+      expect((await draft()).body.version).toBe(original.body.version);
+      expect(
+        await prisma.providerOnboardingDeferral.count({ where: { providerProfileId: PP } }),
+      ).toBe(0);
+    });
+
+    it('refuses another provider evidence and an expired occurrence', async () => {
+      const other = `${P}other`;
+      await prisma.user.upsert({
+        where: { id: other },
+        create: {
+          id: other,
+          email: `${other}@test.invalid`,
+          firstName: 'Other',
+          lastName: 'Provider',
+        },
+        update: {},
+      });
+      const foreign = await incidents.record({
+        source: 'SERVER',
+        actorUserId: other,
+        route: '/v1/me/provider/onboarding/steps/AVAILABILITY',
+        code: 'DEPENDENCY_UNAVAILABLE',
+        statusCode: 503,
+        onboardingStep: 'WORKING_HOURS',
+      });
+      const current = await draft();
+      expect(
+        (
+          await defer({
+            taskId: 'WORKING_HOURS',
+            incidentId: foreign.id,
+            version: current.body.version,
+            pendingData: HOURS,
+          })
+        ).status,
+      ).toBe(400);
+      const proof = await observedFailure('AVAILABILITY');
+      await prisma.technicalIncidentOccurrence.updateMany({
+        where: { actorUserId: USER, incidentId: proof.incidentId },
+        data: { createdAt: new Date(Date.now() - 86_400_001) },
+      });
+      expect((await defer({ ...proof, pendingData: HOURS })).status).toBe(400);
+    });
+
+    it('preserves optimistic concurrency and only resolves hours after a successful validated save', async () => {
+      await prisma.providerAvailabilityInterval.deleteMany({ where: { providerProfileId: PP } });
+      const proof = await observedFailure('AVAILABILITY');
+      const retained = await defer({ ...proof, pendingData: HOURS });
+      expect(retained.status).toBe(200);
+      expect(
+        (
+          await defer({
+            ...proof,
+            pendingData: {
+              ...HOURS,
+              availability: [{ dayOfWeek: 2, startMinute: 600, endMinute: 1200 }],
+            },
+          })
+        ).status,
+      ).toBe(409);
+      expect(
+        (
+          await request(http)
+            .patch('/v1/me/provider/onboarding/steps/AVAILABILITY')
+            .send({
+              version: retained.body.version,
+              availability: [{ dayOfWeek: 0, startMinute: 600, endMinute: 500 }],
+            })
+        ).status,
+      ).toBe(422);
+      expect((await draft()).body.deferredSteps).toHaveLength(1);
+      const fixed = await request(http)
+        .patch('/v1/me/provider/onboarding/steps/AVAILABILITY')
+        .send({ version: retained.body.version, ...HOURS });
+      expect(fixed.status).toBe(200);
+      expect(fixed.body.deferredSteps).toEqual([]);
+      expect(fixed.body.data.availability).toEqual(
+        HOURS.availability.map((interval) => expect.objectContaining(interval)),
+      );
+      const reminder = await prisma.providerOnboardingDeferral.findFirst({
+        where: { providerProfileId: PP },
+      });
+      expect(reminder.resolvedAt).toBeInstanceOf(Date);
+      expect(reminder.pendingData).toBeNull();
+    });
+
+    it('retains the corrected bio until it saves and never applies it silently at submission', async () => {
+      await makeComplete({ bio: 'short' });
+      await acceptCurrentTerms();
+      const proof = await observedFailure('PROFILE');
+      const retained = await defer({ ...proof, pendingData: { bio: BIO } });
+      expect(retained.status).toBe(200);
+      expect(retained.body.data.bio).toBe('short');
+      expect((await getReview()).body.canSubmit).toBe(true);
+      expect((await postSubmit({ version: retained.body.version })).status).toBe(200);
+      expect(
+        (await defer({ ...proof, pendingData: { bio: BIO }, version: retained.body.version }))
+          .status,
+      ).toBe(409);
+      expect((await prisma.providerProfile.findUniqueOrThrow({ where: { id: PP } })).bio).toBe(
+        'short',
+      );
+      await postWithdraw();
+      const latest = await draft();
+      expect((await patchProfile({ version: latest.body.version, bio: BIO })).status).toBe(200);
+      expect((await draft()).body.deferredSteps).toEqual([]);
+    });
+
+    it('allows the optional photo outage but cannot complete a reminder without a real saved photo', async () => {
+      const current = await draft();
+      const recorded = await report('/v1/media/presigned-url', 'PORTFOLIO');
+      const saved = await defer({
+        taskId: 'PORTFOLIO',
+        incidentId: recorded.body.id,
+        version: current.body.version,
+      });
+      expect(saved.status).toBe(200);
+      expect(saved.body.deferredSteps[0].pendingData).toBeNull();
+      expect(
+        (await request(http).post('/v1/me/provider/onboarding/deferred-steps/portfolio/complete'))
+          .status,
+      ).toBe(409);
+      expect((await draft()).body.deferredSteps).toHaveLength(1);
+      await acceptCurrentTerms();
+      expect((await postSubmit({ version: saved.body.version })).status).toBe(200);
+    });
+
+    it('clears only an owned reminder after a newly completed photo, not an old or incomplete reservation', async () => {
+      const current = await draft();
+      const recorded = await report('/v1/media/presigned-url', 'PORTFOLIO');
+      const saved = await defer({
+        taskId: 'PORTFOLIO',
+        incidentId: recorded.body.id,
+        version: current.body.version,
+      });
+      expect(saved.status).toBe(200);
+      const asset = await prisma.mediaAsset.create({
+        data: {
+          visibility: 'PUBLIC',
+          storageKey: `portfolio/${P}photo.jpg`,
+          declaredMimeType: 'image/jpeg',
+          sizeBytes: 12,
+          ownerUserId: USER,
+        },
+      });
+      const item = await prisma.providerPortfolioItem.create({
+        data: { providerProfileId: PP, mediaAssetId: asset.id, createdAt: new Date(0) },
+      });
+      const complete = () =>
+        request(http).post('/v1/me/provider/onboarding/deferred-steps/portfolio/complete');
+      expect((await complete()).status).toBe(409);
+      await prisma.mediaAsset.update({
+        where: { id: asset.id },
+        data: { uploadCompletedAt: new Date() },
+      });
+      expect((await complete()).status).toBe(409);
+      await prisma.providerPortfolioItem.update({
+        where: { id: item.id },
+        data: { createdAt: new Date() },
+      });
+      const done = await complete();
+      expect(done.status).toBe(200);
+      expect(done.body.deferredSteps).toEqual([]);
+      expect(done.body.version).toBe(saved.body.version + 1);
+      // A repeated finish does not advance the version again or create a photo.
+      expect((await complete()).body.version).toBe(done.body.version);
+      expect(await prisma.providerPortfolioItem.count({ where: { providerProfileId: PP } })).toBe(
+        1,
+      );
+    });
+
+    it('serializes competing deferrals with the same version into one durable reminder', async () => {
+      const proof = await observedFailure('AVAILABILITY');
+      const results = await Promise.all([
+        defer({ ...proof, pendingData: HOURS }),
+        defer({ ...proof, pendingData: HOURS }),
+      ]);
+      expect(results.map((result) => result.status).sort()).toEqual([200, 200]);
+      expect(
+        await prisma.providerOnboardingDeferral.count({ where: { providerProfileId: PP } }),
+      ).toBe(1);
+      expect((await draft()).body.version).toBe(proof.version + 1);
+    });
+
+    it('merges repeated public-field failures and clears only fields covered by a successful write', async () => {
+      await makeComplete({ bio: null, additionalInformation: 'Previously saved note' });
+      const proof = await observedFailure('PROFILE');
+      const first = await defer({ ...proof, pendingData: { bio: BIO } });
+      expect(first.status).toBe(200);
+      const second = await defer({
+        ...proof,
+        version: first.body.version,
+        pendingData: { additionalInformation: 'Call before arrival' },
+      });
+      expect(second.status).toBe(200);
+      expect(second.body.deferredSteps[0].pendingData).toEqual({
+        bio: BIO,
+        additionalInformation: 'Call before arrival',
+      });
+      const bio = await patchProfile({ version: second.body.version, bio: BIO });
+      expect(bio.status).toBe(200);
+      expect(bio.body.deferredSteps[0].pendingData).toEqual({
+        additionalInformation: 'Call before arrival',
+      });
+      expect(bio.body.data.additionalInformation).toBe('Previously saved note');
+      const note = await patchProfile({
+        version: bio.body.version,
+        additionalInformation: 'Call before arrival',
+      });
+      expect(note.status).toBe(200);
+      expect(note.body.deferredSteps).toEqual([]);
+    });
+
+    it('the admin mutation read waits for the profile writer and observes its newly committed required deferral', async () => {
+      const proof = await observedFailure('AVAILABILITY');
+      const {
+        ProviderProfileRepository,
+      } = require('../../src/infrastructure/persistence/bids/provider-profile.repository');
+      const repository: import('../../src/infrastructure/persistence/bids/provider-profile.repository').ProviderProfileRepository =
+        app.get(ProviderProfileRepository);
+      let release!: () => void;
+      let ready!: () => void;
+      const locked = new Promise<void>((resolve) => {
+        ready = resolve;
+      });
+      const hold = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const write = prisma.$transaction(
+        async (tx: import('@homeservicemarketplace/database').PrismaTx) => {
+          await tx.$queryRaw`SELECT "id" FROM "ProviderProfile" WHERE "id" = ${PP} FOR UPDATE`;
+          await tx.providerOnboardingDeferral.create({
+            data: {
+              providerProfileId: PP,
+              taskId: 'WORKING_HOURS',
+              incidentId: proof.incidentId,
+              pendingData: HOURS,
+            },
+          });
+          ready();
+          await hold;
+        },
+      );
+      await locked;
+      let completed = false;
+      const read = prisma.$transaction(
+        async (tx: import('@homeservicemarketplace/database').PrismaTx) => {
+          const row = await repository.findByIdForAdmin(PP, tx, { lockForMutation: true });
+          completed = true;
+          return row;
+        },
+      );
+      try {
+        await new Promise((resolve) => setTimeout(resolve, 30));
+        expect(completed).toBe(false);
+      } finally {
+        release();
+      }
+      await write;
+      expect((await read)?.onboardingDeferrals).toContainEqual(
+        expect.objectContaining({ taskId: 'WORKING_HOURS' }),
+      );
+    });
+
+    it('does not expose new mutations to a missing session or suspended provider', async () => {
+      currentUser = null;
+      expect(
+        (await defer({ taskId: 'PORTFOLIO', incidentId: 'anything', version: 1 })).status,
+      ).toBe(403);
+      currentUser = { id: USER };
+      await prisma.providerProfile.update({
+        where: { id: PP },
+        data: { standingState: 'SUSPENDED' },
+      });
+      expect(
+        (await defer({ taskId: 'PORTFOLIO', incidentId: 'anything', version: 1 })).status,
+      ).toBe(403);
     });
   });
 

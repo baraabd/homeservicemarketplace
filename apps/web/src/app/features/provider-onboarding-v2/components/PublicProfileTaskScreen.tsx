@@ -1,3 +1,11 @@
+import { useQueryClient } from '@tanstack/react-query';
+import { providerQueryKeys } from '../../../../lib/provider/query-keys';
+import {
+  completeDeferredPortfolio,
+  onboardingTechnicalFailure,
+  type OnboardingTechnicalFailure,
+} from '../../../../lib/provider/provider-onboarding-recovery-api';
+import { TechnicalStepRecovery } from './TechnicalStepRecovery';
 import { useCallback, useRef, useState } from 'react';
 import { PortfolioImage } from '../../../components/provider/portfolio/PortfolioImage';
 import {
@@ -86,6 +94,7 @@ interface PublicProfileTaskScreenProps {
   lang: Lang;
   editable: boolean;
   part: PublicProfilePart;
+  onDeferred?: () => void;
 }
 
 /** Which of the task's two approved screens is showing. */
@@ -100,14 +109,19 @@ export function PublicProfileTaskScreen({
   lang,
   editable,
   part,
+  onDeferred,
 }: PublicProfileTaskScreenProps) {
   const copy = PUBLIC_PROFILE_COPY[lang];
   const autosave = useOnboardingStepAutosave('PROFILE');
   const { trackExternalWork, discardFailedUploads } = useOnboardingAutosave();
 
   const data = view.data;
-  const [bio, setBio] = useState(data.bio ?? '');
-  const [headline, setHeadline] = useState(data.headline ?? '');
+  const qc = useQueryClient();
+  const deferredProfile = view.deferredSteps?.find(
+    (step) => step.taskId === 'PUBLIC_PROFILE',
+  )?.pendingData;
+  const [bio, setBio] = useState(deferredProfile?.bio ?? data.bio ?? '');
+  const [headline, setHeadline] = useState(deferredProfile?.headline ?? data.headline ?? '');
   const headlineIssue = view.missing.find((issue) => issue.field === 'headline');
   // Once opened, keep the recovery input mounted through autosave responses.
   // Otherwise the first valid response removes the focused field mid-typing.
@@ -166,7 +180,10 @@ export function PublicProfileTaskScreen({
 
   const [pendingFile, setPendingFile] = useState<File | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const [technicalFailure, setTechnicalFailure] = useState<OnboardingTechnicalFailure | null>(null);
   const [uploading, setUploading] = useState(false);
+  const [reminderError, setReminderError] = useState(false);
+  const [resolvingReminder, setResolvingReminder] = useState(false);
   const uploadActive = useRef(false);
   // The key is the server's idempotency token. Keep it when attachment fails
   // after PUT so a lost response cannot create another copy on retry.
@@ -181,6 +198,29 @@ export function PublicProfileTaskScreen({
   const items = gallery.data?.items ?? [];
   const atLimit = gallery.data?.remainingSlots === 0;
   const portfolioCopy = PORTFOLIO_COPY[lang];
+  const deferredPortfolio = view.deferredSteps?.find((step) => step.taskId === 'PORTFOLIO');
+  const uploadedAfterDeferral =
+    deferredPortfolio &&
+    items.some(
+      (item) =>
+        new Date(item.createdAt).getTime() >= new Date(deferredPortfolio.createdAt).getTime(),
+    );
+
+  const refreshDeferredReminder = useCallback(async () => {
+    setResolvingReminder(true);
+    setReminderError(false);
+    try {
+      const refreshed = await completeDeferredPortfolio();
+      qc.setQueryData(providerQueryKeys.onboarding.draft(), refreshed);
+      void qc.invalidateQueries({ queryKey: providerQueryKeys.onboarding.hub() });
+      void qc.invalidateQueries({ queryKey: providerQueryKeys.onboarding.review('ar') });
+      void qc.invalidateQueries({ queryKey: providerQueryKeys.onboarding.review('en') });
+    } catch {
+      setReminderError(true);
+    } finally {
+      setResolvingReminder(false);
+    }
+  }, [qc]);
 
   /**
    * Reordering the gallery — the second half of a promise this screen makes in
@@ -219,6 +259,8 @@ export function PublicProfileTaskScreen({
   const runUpload = useCallback(
     async (file: File) => {
       setUploadError(null);
+      setTechnicalFailure(null);
+      let failureRoute = '/v1/media/presigned-url';
       try {
         let attempt = uploadAttempt.current;
         if (!attempt || attempt.file !== file) {
@@ -227,9 +269,11 @@ export function PublicProfileTaskScreen({
           uploadAttempt.current = attempt;
         }
         if (!attempt.uploaded) {
+          failureRoute = '/v1/media/uploads/:id';
           await uploadPortfolioFile(attempt.prepared.uploadUrl, file);
           attempt.uploaded = true;
         }
+        failureRoute = '/v1/me/provider/portfolio';
         await createItem.mutateAsync({
           storageKey: attempt.prepared.storageKey,
           contentType: file.type,
@@ -242,9 +286,15 @@ export function PublicProfileTaskScreen({
         setPendingFile(null);
         setConsent(false);
         uploadAttempt.current = null;
+        if (view.deferredSteps?.some((step) => step.taskId === 'PORTFOLIO')) {
+          // The image is already durable. A reminder refresh failure must not
+          // turn that successful upload into an upload failure or duplicate.
+          await refreshDeferredReminder();
+        }
       } catch (err) {
         const code = portfolioErrorCode(err) ?? 'UPLOAD_FAILED';
         setUploadError(code);
+        setTechnicalFailure(onboardingTechnicalFailure(err, failureRoute));
         // Failed PUTs need a fresh write-once URL. A proven invalid/expired
         // attachment also needs new bytes; transient attach failures do not.
         if (
@@ -258,7 +308,7 @@ export function PublicProfileTaskScreen({
         throw err;
       }
     },
-    [ack.version, createItem],
+    [ack.version, createItem, refreshDeferredReminder, view.deferredSteps],
   );
 
   const startUpload = () => {
@@ -282,6 +332,7 @@ export function PublicProfileTaskScreen({
     setPendingFile(file);
     setConsent(false);
     setUploadError(null);
+    setTechnicalFailure(null);
   };
 
   /**
@@ -613,6 +664,7 @@ export function PublicProfileTaskScreen({
                 setPendingFile(null);
                 setConsent(false);
                 setUploadError(null);
+                setTechnicalFailure(null);
                 discardFailedUploads(PORTFOLIO_UPLOAD_WORK);
               }}
               data-testid="portfolio-consent-cancel"
@@ -647,6 +699,49 @@ export function PublicProfileTaskScreen({
         </p>
       ) : null}
 
+      <TechnicalStepRecovery
+        taskId="PORTFOLIO"
+        lang={lang}
+        failure={
+          technicalFailure ??
+          (gallery.isError
+            ? onboardingTechnicalFailure(gallery.error, '/v1/me/provider/portfolio')
+            : null)
+        }
+        onDeferred={() => {
+          // This is the explicitly explained choice to reselect the image later.
+          uploadAttempt.current = null;
+          setPendingFile(null);
+          setConsent(false);
+          setUploadError(null);
+          setTechnicalFailure(null);
+          discardFailedUploads(PORTFOLIO_UPLOAD_WORK);
+          onDeferred?.();
+        }}
+      />
+
+      {editable && uploadedAfterDeferral ? (
+        <div className="space-y-2">
+          {reminderError ? (
+            <p role="status" className="text-sm text-amber-800">
+              {lang === 'ar'
+                ? 'حُفظت الصورة. تعذّر تحديث التذكير فقط؛ لا حاجة إلى رفعها مجددًا.'
+                : 'The photo is saved. Only the reminder could not be updated; you do not need to upload again.'}
+            </p>
+          ) : null}
+          <ProviderButton
+            tone="secondary"
+            shape="onboarding"
+            size="block"
+            disabled={uploading || resolvingReminder}
+            onClick={() => void refreshDeferredReminder()}
+            data-testid="complete-portfolio-reminder"
+          >
+            {lang === 'ar' ? 'تحديث اكتمال خطوة الصور' : 'Update photo step completion'}
+          </ProviderButton>
+        </div>
+      ) : null}
+
       {items.some((item) => item.moderationState === 'PENDING') ? (
         <OnboardingAlert
           tone="waiting"
@@ -664,7 +759,15 @@ export function PublicProfileTaskScreen({
 // ─── Container ──────────────────────────────────────────────────────────────
 
 /** Loads the draft and renders Task 5. Mirrors the other task containers. */
-export function PublicProfileTask({ lang, part }: { lang: Lang; part: PublicProfilePart }) {
+export function PublicProfileTask({
+  lang,
+  part,
+  onDeferred,
+}: {
+  lang: Lang;
+  part: PublicProfilePart;
+  onDeferred?: () => void;
+}) {
   const draft = useOnboardingDraft();
   const copy = PUBLIC_PROFILE_COPY[lang];
 
@@ -679,5 +782,13 @@ export function PublicProfileTask({ lang, part }: { lang: Lang; part: PublicProf
     return <ProviderErrorState title={copy.heading} testId="public-profile-load-failed" />;
   }
 
-  return <PublicProfileTaskScreen view={view} lang={lang} editable={view.editable} part={part} />;
+  return (
+    <PublicProfileTaskScreen
+      view={view}
+      lang={lang}
+      editable={view.editable}
+      part={part}
+      onDeferred={onDeferred}
+    />
+  );
 }
