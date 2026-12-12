@@ -12,7 +12,7 @@ import {
 } from '../src/app/features/request-intake/testFixtures';
 import { expectNoHorizontalPageOverflow, htmlLangDir, seedLanguage, stubApi } from './fixtures';
 import { completeIntakeQuestions } from './request-intake-helpers';
-import { serveVendoredAssets } from './prototype-assets';
+import { assertFontsReady, serveVendoredAssets } from './prototype-assets';
 
 // Sprint 9B.18 — V2 Task 2 in a real browser.
 //
@@ -172,6 +172,7 @@ async function openTask(
   } = {},
 ): Promise<Recorded> {
   const recorded: Recorded = { patches: [] };
+  const assets = await serveVendoredAssets(page);
 
   await page.addInitScript(
     ([key, value]) => window.localStorage.setItem(key as string, value as string),
@@ -208,6 +209,8 @@ async function openTask(
 
   await page.goto('/provider/onboarding/SERVICES_EXPERIENCE');
   await expect(page.getByTestId('services-task')).toBeVisible();
+  await assertFontsReady(page);
+  expect(assets.missing).toEqual([]);
   return recorded;
 }
 
@@ -223,7 +226,7 @@ test.describe('task 2 — the picker at catalogue scale', () => {
     const assets = await serveVendoredAssets(page);
     const rec = await openTask(page, { lang: 'ar', categories: launchCatalog });
     const choices = page.getByTestId('specialty-choices');
-    await expect(choices.getByRole('checkbox')).toHaveCount(24);
+    await expect(choices.getByRole('button')).toHaveCount(24);
     await choices.getByTestId('specialty-choice-category-ac-repair').click();
     await expect.poll(() => rec.patches[0]?.body.specialtyLeafIds).toEqual(['category-ac-repair']);
 
@@ -425,11 +428,8 @@ test.describe('task 2 — the picker at catalogue scale', () => {
 
   test('saves the selection to the SPECIALTIES step', async ({ page }) => {
     const rec = await openTask(page);
-    // click(), not check(): the checkbox reflects the SERVER's specialty list,
-    // and this stub returns an unchanged draft. What is being asserted is the
-    // save that goes out, not an optimistic tick.
-    // The row, which is what a provider presses. The input behind it is
-    // `sr-only` — focusable and announced, but not a pointer target.
+    // The native service card exposes the provider's toggle intention. This
+    // fixture asserts the saved catalog identity; persistence has its own suite.
     await page.getByTestId('specialty-choice-leak').click();
 
     await expect.poll(() => rec.patches.length).toBeGreaterThan(0);
@@ -437,15 +437,31 @@ test.describe('task 2 — the picker at catalogue scale', () => {
     expect(rec.patches[0].body.specialtyLeafIds).toEqual(['leak']);
   });
 
-  test('every choice is a real checkbox, so the group is genuinely multi-select', async ({
-    page,
-  }) => {
-    await openTask(page);
-    // The approved screen marks more than one service at once. A radio group
-    // could not express that, and `aria-pressed` on a button would describe
-    // the control rather than the choice.
-    const input = page.getByTestId('specialty-choice-leak').locator('input');
-    await expect(input).toHaveAttribute('type', 'checkbox');
+  test('Enter and Space toggle selection without a pointer and keep focus', async ({ page }) => {
+    const rec = await openTask(page);
+    // Hold the real autosave request so this checks immediate feedback while
+    // the provider's intention has not yet been acknowledged by the server.
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route('**/v1/me/provider/onboarding/steps/SPECIALTIES', async (route) => {
+      await gate;
+      return route.fallback();
+    });
+    const choice = page.getByTestId('specialty-choice-leak');
+    await choice.focus();
+    await expect(choice).toHaveAttribute('type', 'button');
+    await expect(choice).toHaveAttribute('aria-pressed', 'false');
+    await page.keyboard.press('Enter');
+    await expect(choice).toHaveAttribute('aria-pressed', 'true');
+    await expect(choice).toBeFocused();
+    await expect(page.getByTestId('specialty-selection-count')).toContainText('1 of 3 chosen');
+    await page.keyboard.press('Space');
+    await expect(choice).toHaveAttribute('aria-pressed', 'false');
+    await expect(choice).toBeFocused();
+    release();
+    await expect.poll(() => rec.patches.at(-1)?.body.specialtyLeafIds).toEqual([]);
   });
 });
 
