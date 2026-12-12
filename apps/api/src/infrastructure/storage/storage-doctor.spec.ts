@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 
@@ -40,8 +40,12 @@ describe('read-only local storage diagnosis', () => {
   });
 
   it('reports an ambiguous workspace root without creating, deleting or choosing either one', async () => {
-    await mkdir(join(directory, 'apps', 'api', '.media-uploads'), { recursive: true });
-    await mkdir(join(directory, '.media-uploads'));
+    const publicRoot = join(directory, '.media-uploads');
+    const legacyRoot = join(directory, 'apps', 'api', '.media-uploads');
+    await mkdir(legacyRoot, { recursive: true });
+    await mkdir(publicRoot);
+    await writeFile(join(publicRoot, 'retained-image.png'), 'canonical-image');
+    await writeFile(join(legacyRoot, 'retained-image.png'), 'legacy-image');
     await writeFile(
       join(directory, 'package.json'),
       JSON.stringify({ name: 'homeservicemarketplace' }),
@@ -58,9 +62,44 @@ describe('read-only local storage diagnosis', () => {
       marker: 'absent',
       rootSource: 'workspace-default',
     });
-    expect(await readdir(join(directory, '.media-uploads'))).toEqual([]);
-    expect(await readdir(join(directory, 'apps', 'api', '.media-uploads'))).toEqual([]);
+    expect(await readdir(publicRoot)).toEqual(['retained-image.png']);
+    expect(await readdir(legacyRoot)).toEqual(['retained-image.png']);
+    expect(await readFile(join(publicRoot, 'retained-image.png'), 'utf8')).toBe('canonical-image');
+    expect(await readFile(join(legacyRoot, 'retained-image.png'), 'utf8')).toBe('legacy-image');
     expect(JSON.stringify(report)).not.toContain(directory);
+  });
+
+  it('diagnoses two empty directories as an unprovisioned canonical root without writing anything', async () => {
+    const apiDirectory = join(directory, 'apps', 'api');
+    const publicRoot = join(directory, '.media-uploads');
+    const legacyRoot = join(apiDirectory, '.media-uploads');
+    await mkdir(legacyRoot, { recursive: true });
+    await mkdir(publicRoot);
+    await writeFile(
+      join(directory, 'package.json'),
+      JSON.stringify({ name: 'homeservicemarketplace' }),
+    );
+    await writeFile(join(directory, 'pnpm-workspace.yaml'), 'packages:\n  - apps/*\n');
+    const before = await readdir(directory, { recursive: true });
+    const cwd = jest.spyOn(process, 'cwd');
+    for (const launchDirectory of [directory, apiDirectory]) {
+      cwd.mockReturnValue(launchDirectory);
+      const report = await diagnoseStorage(config({}));
+      expect(report.healthy).toBe(false);
+      expect(report.namespaces).toEqual(
+        ['public', 'restricted'].map((namespace) => ({
+          namespace,
+          driver: 'local',
+          rootSource: 'workspace-default',
+          marker: 'absent',
+          rootId: null,
+        })),
+      );
+      expect(JSON.stringify(report)).not.toContain(directory);
+    }
+    expect(await readdir(publicRoot)).toEqual([]);
+    expect(await readdir(legacyRoot)).toEqual([]);
+    expect(await readdir(directory, { recursive: true })).toEqual(before);
   });
 
   it('distinguishes a configured file from an absent root and never provisions either', async () => {

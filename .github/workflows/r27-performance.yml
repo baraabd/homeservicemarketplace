@@ -28,8 +28,11 @@ concurrency:
 # The Mongo security successor preserves that baseline runtime and the actual
 # develop runtime with identical patched dependencies; see
 # docs/performance/post-r18/MONGO_SECURITY_CONTROLS_20261210.md.
+# Local-media startup scripts have matching immutable successor manifests;
+# runtime sources and budgets are unchanged in both controls. See
+# docs/performance/post-r18/LOCAL_MEDIA_CONTROLS_20261212.md.
 env:
-  R27_BASELINE_SHA: 707dcb4150828830a9bb6179a5d475423f15f279
+  R27_BASELINE_SHA: 362e0c76eb02fdc3a56ac91981f58c2ff1b7cd16
   R27_CANDIDATE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
 
 jobs:
