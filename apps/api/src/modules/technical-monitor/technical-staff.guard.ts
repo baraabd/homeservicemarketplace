@@ -17,7 +17,7 @@ export class TechnicalStaffGuard implements CanActivate {
           isActive: true,
           status: 'ACTIVE',
           deletedAt: null,
-          userRoles: { some: { role: { name: { in: ['admin', 'technical'] }, deletedAt: null } } },
+          userRoles: { some: { role: { name: 'technical', deletedAt: null } } },
         },
         select: { id: true },
       }));

@@ -8,16 +8,21 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import type { ArgumentsHost } from '@nestjs/common';
+import { TECHNICAL_APPLICATION_HEADER } from '@homeservicemarketplace/contracts';
 
 import { AllExceptionsFilter } from './all-exceptions.filter';
 import { AppError } from '../../shared/errors/app-error';
 import type { AppConfigService } from '../../config/app-config.service';
+import type { TechnicalIncidentsService } from '../../modules/technical-monitor/technical-incidents.service';
 
 function mkHost(
   req: Partial<{
     id: string;
     url: string;
     originalUrl: string;
+    method: string;
+    body: unknown;
+    user: { id: string };
     header: (k: string) => string | undefined;
   }> = {},
   responseState: Partial<{
@@ -34,6 +39,9 @@ function mkHost(
     url: req.url ?? '/whatever',
     originalUrl: req.originalUrl,
     id: req.id,
+    method: req.method ?? 'GET',
+    body: req.body,
+    user: req.user,
     header: req.header ?? (() => undefined),
   };
   const host: ArgumentsHost = {
@@ -51,6 +59,123 @@ function mkConfig(isProduction = false): AppConfigService {
 }
 
 describe('AllExceptionsFilter', () => {
+  describe('bounded technical incident capture', () => {
+    let errorLog: jest.SpyInstance;
+    beforeEach(() => {
+      errorLog = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    });
+    afterEach(() => errorLog.mockRestore());
+
+    function reporter() {
+      const captureBestEffort = jest.fn();
+      const incidents = { captureBestEffort } as unknown as TechnicalIncidentsService;
+      return { captureBestEffort, filter: new AllExceptionsFilter(mkConfig(true), incidents) };
+    }
+
+    it('captures an intake failure once with origin, safe route and correlation, never the description or exception text', () => {
+      const { filter, captureBestEffort } = reporter();
+      const { host } = mkHost({
+        id: 'synthetic-request-1',
+        method: 'PATCH',
+        url: '/v1/me/request-intakes/private-person-id?token=private-token',
+        body: { description: 'private-home-address', password: 'private-password' },
+        user: { id: 'synthetic-actor' },
+        header: (name) => (name === TECHNICAL_APPLICATION_HEADER ? 'SEEKER' : undefined),
+      });
+      filter.catch(new Error('private-database-path /private/file'), host);
+      expect(captureBestEffort).toHaveBeenCalledTimes(1);
+      expect(captureBestEffort).toHaveBeenCalledWith(
+        expect.objectContaining({
+          source: 'SERVER',
+          application: 'SEEKER',
+          route: '/v1/me/request-intakes/:id',
+          method: 'PATCH',
+          statusCode: 500,
+          code: 'INTERNAL_ERROR',
+          actorUserId: 'synthetic-actor',
+          requestId: 'synthetic-request-1',
+        }),
+      );
+      expect(JSON.stringify(captureBestEffort.mock.calls)).not.toContain('private');
+    });
+
+    it.each(['TECHNICAL, ADMIN', 'seeker', 'name@example.test', 'https://private.example/path'])(
+      'does not forward an invalid application header %s',
+      (application) => {
+        const { filter, captureBestEffort } = reporter();
+        const { host } = mkHost({
+          url: '/v1/media/presigned-url',
+          // GET is not the upload operation and cannot infer an upload purpose.
+          method: 'GET',
+          header: (name) => (name === TECHNICAL_APPLICATION_HEADER ? application : undefined),
+        });
+        filter.catch(new Error('Synthetic failure'), host);
+        expect(captureBestEffort.mock.calls[0][0]).toMatchObject({ application: 'UNKNOWN' });
+        expect(JSON.stringify(captureBestEffort.mock.calls)).not.toContain(application);
+      },
+    );
+
+    it.each([
+      [undefined, 'request', 'SEEKER'],
+      ['request', 'request', 'SEEKER'],
+      ['portfolio', 'portfolio', 'PROVIDER'],
+      ['avatar', 'avatar', 'UNKNOWN'],
+      ['private-purpose', undefined, 'UNKNOWN'],
+    ])(
+      'captures only a bounded presign purpose %s and a safe server diagnostic',
+      (purpose, safePurpose, application) => {
+        const { filter, captureBestEffort } = reporter();
+        const { host } = mkHost({
+          url: '/v1/media/presigned-url',
+          method: 'POST',
+          body: { purpose, items: [{ filename: 'private-photo.jpg' }] },
+        });
+        filter.catch(
+          new AppError('DEPENDENCY_UNAVAILABLE', 'Upload is unavailable.', 503, {
+            reason: 'MEDIA_STORAGE_UNAVAILABLE',
+            privatePath: '/private/storage',
+          }),
+          host,
+        );
+        expect(captureBestEffort.mock.calls[0][0]).toMatchObject({
+          application,
+          mediaPurpose: safePurpose,
+          diagnosticCode: 'MEDIA_STORAGE_UNAVAILABLE',
+        });
+        expect(JSON.stringify(captureBestEffort.mock.calls)).not.toContain('private');
+      },
+    );
+
+    it('canonicalizes signed request upload failures and discards unknown diagnostic text', () => {
+      const { filter, captureBestEffort } = reporter();
+      const { host } = mkHost({
+        method: 'PUT',
+        url: '/v1/media/uploads/requests/private-owner/private-photo.jpg?sig=private-signature',
+        body: Buffer.from('private-upload-content'),
+      });
+      filter.catch(
+        new AppError('DEPENDENCY_UNAVAILABLE', 'Upload is unavailable.', 503, {
+          reason: 'private-storage-error',
+        }),
+        host,
+      );
+      expect(captureBestEffort.mock.calls[0][0]).toMatchObject({
+        application: 'SEEKER',
+        route: '/v1/media/request-attachments/upload',
+        method: 'PUT',
+        diagnosticCode: undefined,
+      });
+      expect(JSON.stringify(captureBestEffort.mock.calls)).not.toContain('private');
+    });
+
+    it('does not report expected authentication failures as technical incidents', () => {
+      const { filter, captureBestEffort } = reporter();
+      const { host } = mkHost({ method: 'PATCH', url: '/v1/me/request-intakes/private-id' });
+      filter.catch(new UnauthorizedException({ code: 'AUTH_ACCESS_EXPIRED' }), host);
+      expect(captureBestEffort).not.toHaveBeenCalled();
+    });
+  });
+
   describe('committed and disconnected responses', () => {
     it.each([
       [{ headersSent: true }, true],

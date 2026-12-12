@@ -170,6 +170,20 @@ export const commonEnd: readonly IntakeQuestionRule[] = [
     {
       group: 'supply',
       inspectionWhenUnknown: false,
+      labelsByWorkType: {
+        install: text(
+          'من سيوفر القطع أو مواد التركيب الجديد؟',
+          'Who will supply the new items or installation materials?',
+        ),
+        replace: text(
+          'من سيوفر القطع أو المواد البديلة؟',
+          'Who will supply the replacement items or materials?',
+        ),
+        repair: text(
+          'من سيؤمن قطع الإصلاح بعد تحديدها؟',
+          'Who will supply repair parts once they are identified?',
+        ),
+      },
       help: text(
         'يشمل المواد والقطع فقط. أدوات العمل المهنية مسؤولية مقدم الخدمة؛ شراء القطع يحتاج موافقتك.',
         'This covers materials and parts. The professional brings work tools; purchases require your approval.',
@@ -193,7 +207,24 @@ export const quantity = number(
   'كم عدد القطع أو النقاط تقريبًا؟',
   'Approximately how many items or points?',
   1000,
-  { integer: true, dependsOn: ['asset', 'assetType'] },
+  {
+    integer: true,
+    dependsOn: ['asset', 'assetType'],
+    labelsByWorkType: {
+      install: text(
+        'كم عدد القطع أو النقاط التي تريد تركيبها؟',
+        'How many items or points would you like installed?',
+      ),
+      replace: text(
+        'كم عدد القطع أو النقاط التي تريد استبدالها؟',
+        'How many items or points would you like replaced?',
+      ),
+      repair: text(
+        'كم عدد القطع أو النقاط التي تحتاج إلى إصلاح؟',
+        'How many items or points need repair?',
+      ),
+    },
+  },
 );
 export const brandModel: IntakeQuestionRule = {
   id: 'brandModel',
@@ -208,7 +239,90 @@ export const brandModel: IntakeQuestionRule = {
   allowUnknown: true,
   maxLength: 120,
   dependsOn: ['asset'],
+  labelsByWorkType: {
+    install: text(
+      'العلامة والطراز للقطعة الجديدة إن كنت تعرفهما',
+      'Brand and model of the new item, if known',
+    ),
+    replace: text(
+      'العلامة والطراز للقطعة البديلة إن كنت تعرفهما',
+      'Brand and model of the replacement item, if known',
+    ),
+  },
 };
+
+/** Installation collects the proposed work location and preparation, never fault history. */
+export const installationScope: readonly IntakeQuestionRule[] = [
+  choice(
+    'installationSite',
+    'ما حالة المكان المخصص للعمل الجديد؟',
+    'What is the condition of the location for the new work?',
+    [
+      option(
+        'new_location',
+        'مكان جديد لم يجهز لهذا العمل',
+        'A new location that has not been prepared',
+      ),
+      option(
+        'prepared_location',
+        'المكان مجهز أو مخصص للعمل المطلوب',
+        'The location is prepared or designated for this work',
+      ),
+      option(
+        'existing_item',
+        'توجد قطعة أو تجهيزات حالية في موضع العمل',
+        'An existing item or installation occupies the location',
+      ),
+    ],
+    {
+      workTypes: ['install', 'replace'],
+      dependsOn: ['asset', 'assetType'],
+      inspectionWhenUnknown: true,
+      labelsByWorkType: {
+        replace: text(
+          'ما حالة المكان الذي سيجري فيه الاستبدال؟',
+          'What is the condition of the replacement location?',
+        ),
+      },
+    },
+  ),
+  choice(
+    'removalNeeded',
+    'هل تريد إزالة أو فك القطعة الحالية ضمن هذا الطلب؟',
+    'Should this request include removal of the existing item?',
+    [
+      option('yes', 'نعم، يشمل الفك أو الإزالة', 'Yes, include dismantling or removal'),
+      option(
+        'no',
+        'لا، سأجهز المكان قبل الموعد',
+        'No, I will prepare the location before the appointment',
+      ),
+    ],
+    {
+      workTypes: ['install', 'replace'],
+      when: { questionId: 'installationSite', values: ['existing_item'] },
+      dependsOn: ['asset', 'assetType', 'installationSite'],
+    },
+  ),
+  {
+    id: 'installationDetails',
+    group: 'scope',
+    kind: 'text',
+    label: text(
+      'هل لديك تفاصيل إضافية عن النتيجة المطلوبة؟',
+      'Any additional details about the desired result?',
+    ),
+    help: text(
+      'اذكر التوزيع أو الشكل أو متطلبات التركيب إن كانت معروفة.',
+      'Describe the layout, appearance or installation requirements, if known.',
+    ),
+    required: false,
+    allowUnknown: true,
+    maxLength: 500,
+    workTypes: ['install', 'replace'],
+    dependsOn: ['asset', 'assetType'],
+  },
+];
 export const connections = choice(
   'existingConnections',
   'هل توجد تجهيزات ظاهرة في مكان التركيب؟',

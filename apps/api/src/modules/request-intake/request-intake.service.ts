@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { createHash } from 'node:crypto';
 import {
   INTAKE_WORK_TYPE_LABELS,
   INTAKE_SHARED_QUESTION_IDS,
@@ -28,7 +29,7 @@ import {
   IntakePolicyError,
   listIntakeTemplates,
 } from './intake-policy';
-import { RequestIntakeAiService } from './request-intake-ai.service';
+import { RequestIntakeAiService, type RequestIntakeAiInput } from './request-intake-ai.service';
 
 type Draft = Prisma.RequestIntakeDraftGetPayload<{ include: { snapshot: true } }>;
 type Evaluated = ReturnType<typeof evaluateIntake>;
@@ -36,9 +37,17 @@ type PublicationClaim =
   | { kind: 'replay'; requestId: string }
   | { kind: 'new'; draftId: string; snapshot: IntakePublishedSnapshot; description: string };
 
+const ASSIST_CACHE_LIMIT = 256;
+const ASSIST_CACHE_TTL_MS = 120_000;
+type AssistanceEntry = { promise: Promise<IntakeAiResult>; expiresAt: number | null };
+
 /** Owner-scoped persistence; policy and AI never write to the database themselves. */
 @Injectable()
 export class RequestIntakeService {
+  // Process-local and short-lived: no private descriptions or results are written
+  // to a shared cache. The Redis-backed user budgets still apply across replicas.
+  private readonly assistance = new Map<string, AssistanceEntry>();
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly categories: ServiceCategoryRepository,
@@ -227,29 +236,16 @@ export class RequestIntakeService {
         },
       };
     }
-    const decisions = await Promise.all([
-      this.rateLimits.consume({
-        bucket: 'request-intake:assist:minute',
-        identity: userId,
-        limit: 8,
-        windowMs: 60_000,
-      }),
-      this.rateLimits.consume({
-        bucket: 'request-intake:assist:hour',
-        identity: userId,
-        limit: 30,
-        windowMs: 3_600_000,
-      }),
-    ]);
-    if (decisions.some((decision) => decision.isBlocked)) {
-      throw new AppError(
-        'RATE_LIMITED',
-        'Too many description assistance requests. Please try again later.',
-        429,
-        { reason: 'INTAKE_AI_RATE_LIMITED' },
-      );
-    }
-    const result = await this.ai.suggest({
+    const availability = this.ai.availability();
+    if (!availability.available)
+      return {
+        revision: expectedRevision,
+        result: { ...availability.result, workItemId: item.id },
+      };
+    const key = createHash('sha256')
+      .update(JSON.stringify([userId, id, expectedRevision, item.id, locale]))
+      .digest('hex');
+    const result = await this.assistOnce(key, userId, {
       description: evaluated.description,
       specialty: evaluated.specialty,
       workType: item.workType,
@@ -266,8 +262,81 @@ export class RequestIntakeService {
     });
     // A model reply is only valid for the answers it saw. Never write proposals,
     // and reject replies that crossed an edit, publication or discard.
-    this.assertWritable(await this.owned(userId, id), expectedRevision);
-    return { revision: expectedRevision, result: { ...result, workItemId: item.id } };
+    try {
+      this.assertWritable(await this.owned(userId, id), expectedRevision);
+    } catch (error) {
+      this.assistance.delete(key);
+      throw error;
+    }
+    return {
+      revision: expectedRevision,
+      result: { ...structuredClone(result), workItemId: item.id },
+    };
+  }
+
+  private assistOnce(
+    key: string,
+    userId: string,
+    input: RequestIntakeAiInput,
+  ): Promise<IntakeAiResult> {
+    const now = Date.now();
+    for (const [cachedKey, entry] of this.assistance)
+      if (entry.expiresAt !== null && entry.expiresAt <= now) this.assistance.delete(cachedKey);
+    const existing = this.assistance.get(key);
+    if (existing) return existing.promise;
+    if (this.assistance.size >= ASSIST_CACHE_LIMIT) {
+      // Evict a completed result, never an in-flight call that another request
+      // might join. This also bounds simultaneous provider requests per process.
+      const completed = [...this.assistance].find(([, entry]) => entry.expiresAt !== null);
+      if (completed) this.assistance.delete(completed[0]);
+      else
+        throw new AppError(
+          'RATE_LIMITED',
+          'Description assistance is busy. Please try again shortly.',
+          429,
+          { reason: 'INTAKE_AI_RATE_LIMITED' },
+        );
+    }
+    const entry: AssistanceEntry = {
+      expiresAt: null,
+      // Register before the asynchronous budget/provider work starts, so two
+      // concurrent requests for one saved revision share both cost and response.
+      promise: Promise.resolve().then(async () => {
+        try {
+          const decisions = await Promise.all([
+            this.rateLimits.consume({
+              bucket: 'request-intake:assist:minute',
+              identity: userId,
+              limit: 30,
+              windowMs: 60_000,
+            }),
+            this.rateLimits.consume({
+              bucket: 'request-intake:assist:hour',
+              identity: userId,
+              limit: 180,
+              windowMs: 3_600_000,
+            }),
+          ]);
+          if (decisions.some((decision) => decision.isBlocked))
+            throw new AppError(
+              'RATE_LIMITED',
+              'Too many description assistance requests. Please try again later.',
+              429,
+              { reason: 'INTAKE_AI_RATE_LIMITED' },
+            );
+          const result = await this.ai.suggest(input);
+          if (result.mode === 'ai') entry.expiresAt = Date.now() + ASSIST_CACHE_TTL_MS;
+          // A transient failure must be retryable on this same unchanged draft.
+          else this.assistance.delete(key);
+          return result;
+        } catch (error) {
+          this.assistance.delete(key);
+          throw error;
+        }
+      }),
+    };
+    this.assistance.set(key, entry);
+    return entry.promise;
   }
 
   assertPublicationInput(input: CreateServiceRequestRequest): void {

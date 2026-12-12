@@ -2,7 +2,23 @@ import type {
   TechnicalIncidentPriority,
   TechnicalIncidentStatus,
   TechnicalResolutionCode,
+  TechnicalApplication,
 } from '@homeservicemarketplace/contracts';
+
+const applicationLabels: Record<TechnicalApplication, { ar: string; en: string }> = {
+  SEEKER: { ar: 'تطبيق العميل', en: 'Customer app' },
+  PROVIDER: { ar: 'تطبيق المهني', en: 'Provider app' },
+  ADMIN: { ar: 'تطبيق الإدارة', en: 'Admin app' },
+  TECHNICAL: { ar: 'بوابة الفريق التقني', en: 'Technical portal' },
+  UNKNOWN: { ar: 'غير محدد', en: 'Unknown' },
+};
+
+export function technicalApplicationLabel(
+  application: TechnicalApplication | undefined,
+  lang: 'ar' | 'en',
+) {
+  return (applicationLabels[application ?? 'UNKNOWN'] ?? applicationLabels.UNKNOWN)[lang];
+}
 
 export const statusLabels: Record<TechnicalIncidentStatus, { ar: string; en: string }> = {
   OPEN: { ar: 'جديدة', en: 'Open' },
@@ -50,6 +66,19 @@ export function storageDiagnosticLabel(code: string, lang: 'ar' | 'en') {
 
 export function incidentTitle(code: string, route: string, lang: 'ar' | 'en') {
   const ar = lang === 'ar';
+  if (route.includes('/request-intakes')) {
+    if (route.endsWith('/assist'))
+      return ar ? 'تعطل مساعد وصف الطلب' : 'Request assistant unavailable';
+    if (route.endsWith('/review'))
+      return ar ? 'تعذر مراجعة وصف الطلب' : 'Request description review failed';
+    return ar ? 'تعذر حفظ أو تحميل وصف الطلب' : 'Request description could not be saved or loaded';
+  }
+  if (route === '/v1/requests' || route === '/v1/me/requests')
+    return ar ? 'تعذر نشر طلب الخدمة' : 'Service request publication failed';
+  if (route.includes('/request-attachments/finalize'))
+    return ar ? 'تعذر تأكيد مرفقات الطلب' : 'Request attachments could not be confirmed';
+  if (route.includes('/request-attachments/upload'))
+    return ar ? 'فشل رفع مرفقات الطلب' : 'Request attachment upload failed';
   if (route.includes('media') || route.includes('PORTFOLIO'))
     return ar ? 'تعطل حفظ أو رفع الصور' : 'Image upload or storage failure';
   if (

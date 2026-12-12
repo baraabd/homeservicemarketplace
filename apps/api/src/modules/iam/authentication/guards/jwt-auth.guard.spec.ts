@@ -28,12 +28,12 @@ describe('JwtAuthGuard', () => {
       .spyOn(reflector, 'getAllAndOverride')
       .mockImplementation(((metadataKey: unknown) =>
         metadataKey === IS_PUBLIC_KEY ? true : undefined) as never);
-    const guard = new JwtAuthGuard(reflector);
+    const guard = new JwtAuthGuard(reflector, {} as never);
     expect(guard.canActivate(baseCtx())).toBe(true);
   });
 
   it('handleRequest normalizes any passport error to AUTH_INVALID_CREDENTIALS', () => {
-    const guard = new JwtAuthGuard(new Reflector());
+    const guard = new JwtAuthGuard(new Reflector(), {} as never);
     expect(() => guard.handleRequest(new Error('jwt expired'), null)).toThrow(
       UnauthorizedException,
     );
@@ -47,23 +47,29 @@ describe('JwtAuthGuard', () => {
   });
 
   it('handleRequest rejects missing user (e.g. extractor returned null)', () => {
-    const guard = new JwtAuthGuard(new Reflector());
+    const guard = new JwtAuthGuard(new Reflector(), {} as never);
     expect(() => guard.handleRequest(null, null)).toThrow(UnauthorizedException);
   });
 
   it('handleRequest returns the user when auth succeeded', () => {
-    const guard = new JwtAuthGuard(new Reflector());
+    const guard = new JwtAuthGuard(new Reflector(), {} as never);
     const user = { id: 'u', sessionId: 's', jti: 'j', roles: ['customer'] };
     expect(guard.handleRequest(null, user)).toBe(user);
   });
 
-  it('denies technical-only and mixed technical tokens on ordinary authenticated routes', () => {
-    const guard = new JwtAuthGuard(new Reflector());
-    for (const roles of [['technical'], ['technical', 'admin'], ['technical', 'customer']]) {
+  it('confines technical tokens without admin authority to scoped routes', () => {
+    const guard = new JwtAuthGuard(new Reflector(), {} as never);
+    for (const roles of [['technical'], ['technical', 'customer'], ['technical', 'provider']]) {
       expect(() => guard.handleRequest(null, { id: 'staff', roles }, undefined, baseCtx())).toThrow(
         ForbiddenException,
       );
     }
+  });
+
+  it('lets combined admin and technical accounts reach ordinary admin permission checks', () => {
+    const guard = new JwtAuthGuard(new Reflector(), {} as never);
+    const user = { id: 'staff', roles: ['admin', 'technical'] };
+    expect(guard.handleRequest(null, user, undefined, baseCtx())).toBe(user);
   });
 
   it('admits a technical token only on an explicitly scoped route', () => {
@@ -71,7 +77,7 @@ describe('JwtAuthGuard', () => {
     jest
       .spyOn(reflector, 'getAllAndOverride')
       .mockImplementation(((key: unknown) => key === TECHNICAL_ACCESS_KEY) as never);
-    const guard = new JwtAuthGuard(reflector);
+    const guard = new JwtAuthGuard(reflector, {} as never);
     const user = { id: 'staff', roles: ['technical'] };
     expect(guard.handleRequest(null, user, undefined, baseCtx())).toBe(user);
   });

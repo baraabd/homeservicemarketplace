@@ -28,14 +28,16 @@ export const intakeCopy = {
     intakeItemIncomplete: 'Details needed',
     intakeItemLimit: 'You can include up to 12 work items in this request.',
     intakeSharedNotice:
-      'Property details, danger signs, and urgency are shared across all items. You can edit them in the first item.',
+      'Property details and urgency are shared and can be edited in the first item. Any relevant safety question applies to the whole request.',
     intakeUpdatingQuestions: 'Updating the questions for your selection…',
     intakeItemAiHint:
       'Suggestions apply only to the selected work item. Describe the items separately so their details remain clear.',
     intakeMultiChoiceHint: 'Select all that apply.',
     intakeCompleteNext: 'Go to the next required answer',
     intakeDescriptionHint:
-      'Describe what you already know. Do not open equipment or carry out tests to answer.',
+      'Describe what you have already noticed. Choose “I don’t know” for details that need a professional to check.',
+    intakeDescriptionInstallHint:
+      'Describe the items to install, their location, and the result you want. The professional can check any preparation you are unsure about.',
     intakeStart: 'Start guided questions',
     intakeDrafts: 'You have saved drafts for this service',
     intakeResume: 'Resume draft',
@@ -55,6 +57,7 @@ export const intakeCopy = {
       'If you close now, unsaved edits and local attachments will be lost. Your last saved draft remains in your account.',
     intakeAuth:
       'Your session or permission could not be verified. Sign in again to continue with your saved draft.',
+    intakeRetrySession: 'Check sign-in and retry saving',
     intakeMissing: 'This draft is no longer available. Return to your saved drafts.',
     intakeUnknown: 'I don’t know',
     intakeRequired: 'Required',
@@ -63,7 +66,7 @@ export const intakeCopy = {
     intakeAssist: 'Help me describe this with AI',
     intakeAssisting: 'Reviewing your description…',
     intakeAiIntro:
-      'The assistant uses your description and answers. Avoid including contact details. Attached photos and saved address fields are not used in this step.',
+      'The assistant automatically follows your answers and selects relevant questions for the work. Avoid including contact details. Photos and saved addresses are not used in this step.',
     intakeAiSuggestions: 'Suggested answers — confirm only what is correct',
     intakeApplySuggestion: 'Confirm this answer',
     intakeGuided: 'Guided questions',
@@ -122,13 +125,16 @@ export const intakeCopy = {
     intakeItemIncomplete: 'تحتاج استكمال التفاصيل',
     intakeItemLimit: 'يمكنك إضافة 12 بند عمل كحد أقصى في الطلب الواحد.',
     intakeSharedNotice:
-      'نوع العقار وعلامات الخطر ومدى الاستعجال مشتركة بين جميع البنود. يمكنك تعديلها في البند الأول.',
+      'نوع العقار ومدى الاستعجال مشتركان بين البنود ويمكن تعديلهما في البند الأول. ينطبق سؤال السلامة عند ظهوره على الطلب كله.',
     intakeUpdatingQuestions: 'جارٍ تحديث الأسئلة حسب اختيارك…',
     intakeItemAiHint:
       'تخص الاقتراحات بند العمل المحدد فقط. صف كل عمل بشكل منفصل حتى تبقى تفاصيله واضحة.',
     intakeMultiChoiceHint: 'يمكنك اختيار أكثر من إجابة حسب الحالة.',
     intakeCompleteNext: 'الانتقال إلى السؤال المطلوب التالي',
-    intakeDescriptionHint: 'اذكر ما تعرفه بالفعل. لا تفتح الأجهزة ولا تجرِ اختبارات للإجابة.',
+    intakeDescriptionHint:
+      'اذكر ما لاحظته بالفعل. اختر «لا أعرف» للتفاصيل التي تحتاج إلى تأكيد المهني.',
+    intakeDescriptionInstallHint:
+      'اذكر القطع المراد تركيبها ومكانها والنتيجة المطلوبة. يمكن للمهني التأكد من التجهيزات التي لا تعرفها عند المعاينة.',
     intakeStart: 'ابدأ الأسئلة الموجهة',
     intakeDrafts: 'لديك مسودات محفوظة لهذه الخدمة',
     intakeResume: 'استكمال المسودة',
@@ -148,6 +154,7 @@ export const intakeCopy = {
       'إذا أغلقت الآن ستفقد التعديلات غير المحفوظة والمرفقات المحلية. تبقى آخر مسودة محفوظة في حسابك.',
     intakeAuth:
       'تعذر التحقق من جلستك أو صلاحية هذا الإجراء. سجّل الدخول مجدداً لاستكمال مسودتك المحفوظة.',
+    intakeRetrySession: 'التحقق من الدخول وإعادة حفظ الإجابة',
     intakeMissing: 'لم تعد هذه المسودة متاحة. عد إلى المسودات المحفوظة.',
     intakeUnknown: 'لا أعرف',
     intakeRequired: 'مطلوب',
@@ -156,7 +163,7 @@ export const intakeCopy = {
     intakeAssist: 'ساعدني في الوصف بالذكاء الاصطناعي',
     intakeAssisting: 'جارٍ مراجعة وصفك…',
     intakeAiIntro:
-      'يستخدم المساعد وصفك وإجاباتك. تجنب كتابة بيانات التواصل فيهما. لا تُستخدم الصور المرفقة أو حقول العنوان المحفوظة في هذه الخطوة.',
+      'يتابع المساعد إجاباتك تلقائيًا ويختار أسئلة مرتبطة بالعمل المطلوب. تجنب كتابة بيانات التواصل. لا تُستخدم الصور أو العناوين المحفوظة في هذه الخطوة.',
     intakeAiSuggestions: 'إجابات مقترحة — أكد ما تعرف أنه صحيح فقط',
     intakeApplySuggestion: 'تأكيد هذه الإجابة',
     intakeGuided: 'أسئلة موجهة',

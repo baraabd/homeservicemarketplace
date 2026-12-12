@@ -1,7 +1,7 @@
 import { SERVICE_SPECIALTIES } from './service-catalog';
 
 /** Versioned, bilingual contracts for the server-owned service request intake. */
-export const INTAKE_TEMPLATE_VERSION = '2026-12-07.2' as const;
+export const INTAKE_TEMPLATE_VERSION = '2026-12-12.1' as const;
 export type IntakeSpecialty = (typeof SERVICE_SPECIALTIES)[number]['slug'];
 // Derivation has no side effects; browser consumers of other barrel exports
 // must not load this catalog just to execute an unused map operation.

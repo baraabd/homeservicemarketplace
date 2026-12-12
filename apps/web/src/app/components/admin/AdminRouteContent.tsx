@@ -13,6 +13,7 @@ import { FinancialsSection } from './FinancialsSection';
 import { AuditLogsSection } from './AuditLogsSection';
 import { SupportSection } from './SupportSection';
 import { directoryReturn, type AdminRoute } from './admin-routes';
+import { useAuth } from '../../../lib/auth-provider';
 
 // R27 — the overview's charts pull recharts (about 500 KiB before
 // minification). Every other admin section and the approval queue above the
@@ -25,6 +26,11 @@ const SettingsSection = lazy(() =>
 const TechnicalMonitor = lazy(() =>
   import('../../features/technical-monitor/TechnicalMonitor').then((module) => ({
     default: module.TechnicalMonitor,
+  })),
+);
+const TechnicalAccounts = lazy(() =>
+  import('../../features/technical-monitor/TechnicalAccounts').then((module) => ({
+    default: module.TechnicalAccounts,
   })),
 );
 const AdminWorkAreaChanges = lazy(() =>
@@ -46,16 +52,49 @@ const ManualReviewScreen = lazy(() =>
   })),
 );
 
+function AdminTechnicalContent({ incidentId }: { incidentId?: string }) {
+  const { lang } = useLang();
+  const { user } = useAuth();
+  if (!user?.roles.includes('technical'))
+    return (
+      <section className="ar-card ar-stack" role="alert">
+        <h2 className="ar-heading">
+          {lang === 'ar' ? 'غير مصرح لك بالدخول' : 'Access not authorized'}
+        </h2>
+        <p>
+          {lang === 'ar'
+            ? 'يلزم الدور التقني لعرض الأعطال وتفاصيلها. دور الأدمن وحده لا يمنح هذه الصلاحية.'
+            : 'A technical role is required to view incidents. An administrator role alone does not grant this access.'}
+        </p>
+        <Link className="ar-button" to="/admin">
+          {lang === 'ar' ? 'العودة إلى لوحة الإدارة' : 'Back to dashboard'}
+        </Link>
+      </section>
+    );
+  return (
+    <AsyncBoundary>
+      <TechnicalMonitor incidentId={incidentId} admin />
+    </AsyncBoundary>
+  );
+}
+
 export function AdminRouteContent({ route }: { route: AdminRoute }) {
   const { lang } = useLang();
   const location = useLocation();
   const navigate = useNavigate();
-  if (route.kind === 'technicalIncident')
+  if (route.kind === 'technicalAccounts')
     return (
-      <AsyncBoundary>
-        <TechnicalMonitor incidentId={route.incidentId} admin />
-      </AsyncBoundary>
+      <div className="ar-stack">
+        <Link className="ar-button" to="/admin/settings">
+          {lang === 'ar' ? 'العودة إلى الإعدادات' : 'Back to settings'}
+        </Link>
+        <AsyncBoundary>
+          <TechnicalAccounts />
+        </AsyncBoundary>
+      </div>
     );
+  if (route.kind === 'technicalIncident')
+    return <AdminTechnicalContent incidentId={route.incidentId} />;
   if (route.kind === 'workAreaChanges')
     return (
       <AsyncBoundary>
@@ -153,11 +192,7 @@ export function AdminRouteContent({ route }: { route: AdminRoute }) {
     case 'support':
       return <SupportSection lang={lang} />;
     case 'technical-errors':
-      return (
-        <AsyncBoundary>
-          <TechnicalMonitor admin />
-        </AsyncBoundary>
-      );
+      return <AdminTechnicalContent />;
     case 'settings':
       return (
         <AsyncBoundary>

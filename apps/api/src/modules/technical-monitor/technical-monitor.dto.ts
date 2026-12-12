@@ -15,6 +15,7 @@ import {
 } from 'class-validator';
 import {
   TECHNICAL_ERROR_CODES,
+  TECHNICAL_APPLICATIONS,
   TECHNICAL_INCIDENT_PRIORITIES,
   TECHNICAL_INCIDENT_STATUSES,
   TECHNICAL_ONBOARDING_STEPS,
@@ -61,6 +62,9 @@ export class UpdateTechnicalAccountDto implements TechnicalAccountUpdateRequest 
 
 export class ReportTechnicalIncidentDto implements TechnicalIncidentReportRequest {
   @IsIn(['FRONTEND']) source!: 'FRONTEND';
+  @ValidateIf((_object, value: unknown) => value !== undefined)
+  @IsIn(TECHNICAL_APPLICATIONS)
+  application?: TechnicalIncidentReportRequest['application'];
   @IsIn(TECHNICAL_ERROR_CODES) code!: TechnicalIncidentReportRequest['code'];
   @IsString() @Length(1, 240) @Matches(/^\/(?!\/)/) route!: string;
   @IsOptional() @IsIn(TECHNICAL_OPERATIONS) operation?: TechnicalIncidentReportRequest['operation'];

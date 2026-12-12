@@ -17,6 +17,7 @@ import { PrismaService } from '../../src/infrastructure/prisma/prisma.service';
 import { SessionService } from '../../src/modules/iam/authentication/services/session.service';
 import { PasswordService } from '../../src/modules/iam/authentication/services/password.service';
 import { TechnicalIncidentsService } from '../../src/modules/technical-monitor/technical-incidents.service';
+import { RequestIntakeService } from '../../src/modules/request-intake/request-intake.service';
 import { STORAGE_PORT, StoragePort } from '../../src/infrastructure/storage/storage.port';
 import { StorageFaultError } from '../../src/infrastructure/storage/storage-diagnostics';
 import { privateApiCacheControl } from '../../src/infrastructure/http/cache-control';
@@ -35,9 +36,12 @@ run('Technical monitor through real AppModule, JWT cookies, PostgreSQL and Redis
   let root: string;
   let previous: NodeJS.ProcessEnv;
   let adminId: string;
+  let dualId: string;
   let providerId: string;
   let adminToken: string;
+  let dualToken: string;
   let providerToken: string;
+  let customerToken: string;
   let technical: TechnicalAccountSummary;
   const password = randomBytes(24).toString('base64url');
   const cookies = new Map<string, string>();
@@ -51,9 +55,14 @@ run('Technical monitor through real AppModule, JWT cookies, PostgreSQL and Redis
       token?: string;
       cookie?: boolean;
       csrf?: boolean;
+      headers?: Partial<Record<'X-HSM-Application' | 'X-Request-Id', string>>;
     } = {},
   ) {
     const headers: Record<string, string> = {};
+    for (const name of ['X-HSM-Application', 'X-Request-Id'] as const) {
+      const value = options.headers?.[name];
+      if (value !== undefined) headers[name] = value;
+    }
     if (options.token) headers.authorization = `Bearer ${options.token}`;
     if (options.cookie) {
       headers.cookie = [...cookies].map(([key, value]) => `${key}=${value}`).join('; ');
@@ -158,7 +167,34 @@ run('Technical monitor through real AppModule, JWT cookies, PostgreSQL and Redis
         userRoles: { create: { roleId: roleIds.find((role) => role.name === 'provider')!.id } },
       },
     });
+    const dual = await db.user.create({
+      data: {
+        email: 'technical-http-dual@example.test',
+        passwordHash: hash,
+        firstName: 'HTTP',
+        lastName: 'Dual responder',
+        status: 'ACTIVE',
+        emailVerifiedAt: new Date(),
+        userRoles: {
+          create: ['admin', 'technical'].map((name) => ({
+            roleId: roleIds.find((role) => role.name === name)!.id,
+          })),
+        },
+      },
+    });
+    const customer = await db.user.create({
+      data: {
+        email: 'technical-http-customer@example.test',
+        passwordHash: hash,
+        firstName: 'HTTP',
+        lastName: 'Customer',
+        status: 'ACTIVE',
+        emailVerifiedAt: new Date(),
+        userRoles: { create: { roleId: roleIds.find((role) => role.name === 'customer')!.id } },
+      },
+    });
     adminId = admin.id;
+    dualId = dual.id;
     providerId = provider.id;
     const sessions = app.get(SessionService);
     const device = {
@@ -173,6 +209,22 @@ run('Technical monitor through real AppModule, JWT cookies, PostgreSQL and Redis
       await sessions.createForLogin({
         userId: providerId,
         roles: ['provider'],
+        device,
+        requestId: null,
+      })
+    ).access.token;
+    dualToken = (
+      await sessions.createForLogin({
+        userId: dualId,
+        roles: ['admin', 'technical'],
+        device,
+        requestId: null,
+      })
+    ).access.token;
+    customerToken = (
+      await sessions.createForLogin({
+        userId: customer.id,
+        roles: ['customer'],
         device,
         requestId: null,
       })
@@ -225,6 +277,7 @@ run('Technical monitor through real AppModule, JWT cookies, PostgreSQL and Redis
   it('uses password proof only for technical staff and returns protected session cookies', async () => {
     for (const email of [
       'technical-http-admin@example.test',
+      'technical-http-dual@example.test',
       'technical-http-provider@example.test',
       'absent@example.test',
     ]) {
@@ -253,6 +306,7 @@ run('Technical monitor through real AppModule, JWT cookies, PostgreSQL and Redis
     for (const path of [
       '/v1/admin/users',
       '/v1/me/support/tickets',
+      '/v1/me/request-intakes',
       '/v1/me/provider/onboarding/draft',
       '/v1/technical/accounts',
       '/v1/me/events',
@@ -261,9 +315,38 @@ run('Technical monitor through real AppModule, JWT cookies, PostgreSQL and Redis
     }
     expect((await send('/v1/technical/incidents', { cookie: true })).status).toBe(200);
     expect((await send('/v1/technical/incidents', { token: providerToken })).status).toBe(403);
+    expect((await send('/v1/technical/incidents', { token: customerToken })).status).toBe(403);
+    expect((await send('/v1/me/request-intakes', { token: customerToken })).status).toBe(200);
     expect((await send('/v1/technical/incidents')).status).toBe(401);
     expect((await send('/v1/auth/refresh', { method: 'POST', cookie: true })).status).toBe(200);
     expect((await send('/v1/technical/incidents', { cookie: true })).status).toBe(200);
+  });
+
+  it('denies administrator-only monitor access while admitting technical and combined-role responders', async () => {
+    for (const path of [
+      '/v1/technical/incidents',
+      '/v1/technical/incidents/stats',
+      '/v1/technical/incidents/assignees',
+    ]) {
+      expect((await send(path, { token: adminToken })).status).toBe(403);
+      expect(
+        (await send(path, { token: adminToken, headers: { 'X-HSM-Application': 'TECHNICAL' } }))
+          .status,
+      ).toBe(403);
+      expect((await send(path, { token: dualToken })).status).toBe(200);
+      expect((await send(path, { cookie: true })).status).toBe(200);
+    }
+    expect((await send('/v1/technical/accounts', { token: adminToken })).status).toBe(200);
+    expect((await send('/v1/technical/accounts', { token: dualToken })).status).toBe(200);
+    expect((await send('/v1/admin/users', { token: dualToken })).status).toBe(200);
+    const assignees = await send<{ items: Array<{ id: string }> }>(
+      '/v1/technical/incidents/assignees',
+      { token: dualToken },
+    );
+    expect(assignees.body.items.map((item) => item.id)).toEqual(
+      expect.arrayContaining([technical.id, dualId]),
+    );
+    expect(assignees.body.items.map((item) => item.id)).not.toContain(adminId);
   });
 
   it('re-reads staff membership instead of trusting an old technical token', async () => {
@@ -279,7 +362,40 @@ run('Technical monitor through real AppModule, JWT cookies, PostgreSQL and Redis
     expect((await send('/v1/technical/incidents/stats', { cookie: true })).status).toBe(200);
   });
 
-  it('records an injected portfolio dependency outage as a critical server occurrence and administrator notification', async () => {
+  it('denies a combined-role token after its technical membership is removed, retaining current admin provisioning', async () => {
+    const membership = await db.userRole.findFirstOrThrow({
+      where: { userId: dualId, role: { name: 'technical' } },
+    });
+    await db.userRole.delete({
+      where: { userId_roleId: { userId: membership.userId, roleId: membership.roleId } },
+    });
+    try {
+      expect((await send('/v1/technical/incidents/stats', { token: dualToken })).status).toBe(403);
+      expect((await send('/v1/technical/accounts', { token: dualToken })).status).toBe(200);
+    } finally {
+      await db.userRole.create({ data: { userId: membership.userId, roleId: membership.roleId } });
+    }
+    expect((await send('/v1/technical/incidents/stats', { token: dualToken })).status).toBe(200);
+  });
+
+  it('confines a stale combined-role token after its admin membership is removed', async () => {
+    const membership = await db.userRole.findFirstOrThrow({
+      where: { userId: dualId, role: { name: 'admin' } },
+    });
+    await db.userRole.delete({
+      where: { userId_roleId: { userId: membership.userId, roleId: membership.roleId } },
+    });
+    try {
+      expect((await send('/v1/technical/incidents/stats', { token: dualToken })).status).toBe(200);
+      expect((await send('/v1/technical/accounts', { token: dualToken })).status).toBe(403);
+      expect((await send('/v1/me/request-intakes', { token: dualToken })).status).toBe(403);
+    } finally {
+      await db.userRole.create({ data: { userId: membership.userId, roleId: membership.roleId } });
+    }
+    expect((await send('/v1/technical/accounts', { token: dualToken })).status).toBe(200);
+  });
+
+  it('records a dependency outage and notifies only active technical responders using their own workspace links', async () => {
     const storage = app.get<StoragePort>(STORAGE_PORT);
     const failure = jest
       .spyOn(storage, 'presignUpload')
@@ -288,6 +404,7 @@ run('Technical monitor through real AppModule, JWT cookies, PostgreSQL and Redis
       const response = await send('/v1/media/presigned-url', {
         method: 'POST',
         token: providerToken,
+        headers: { 'X-HSM-Application': 'PROVIDER' },
         body: { purpose: 'portfolio', items: [{ contentType: 'image/jpeg', sizeBytes: 1024 }] },
       });
       expect(response.status).toBe(503);
@@ -309,6 +426,8 @@ run('Technical monitor through real AppModule, JWT cookies, PostgreSQL and Redis
       expect(detail.body).toMatchObject({ priority: 'CRITICAL', occurrenceCount: 1 });
       expect(detail.body.occurrences[0]).toMatchObject({
         source: 'SERVER',
+        application: 'PROVIDER',
+        operation: 'portfolio_upload',
         statusCode: 503,
         onboardingStep: 'PORTFOLIO',
       });
@@ -316,11 +435,82 @@ run('Technical monitor through real AppModule, JWT cookies, PostgreSQL and Redis
         await db.notification.count({
           where: { userId: adminId, deepLink: `/admin/technical-errors/${incidentId}` },
         }),
+      ).toBe(0);
+      expect(
+        await db.notification.count({
+          where: { userId: dualId, deepLink: `/admin/technical-errors/${incidentId}` },
+        }),
       ).toBe(1);
+      expect(
+        await db.notification.count({
+          where: { userId: technical.id, deepLink: `/technical/incidents/${incidentId}` },
+        }),
+      ).toBe(1);
+      expect(
+        (await send(`/v1/technical/incidents/${incidentId}`, { token: adminToken })).status,
+      ).toBe(403);
+      expect(
+        (await send(`/v1/technical/incidents/${incidentId}`, { token: dualToken })).status,
+      ).toBe(200);
       expect(
         (await send<TechnicalIncidentStats>('/v1/technical/incidents/stats', { cookie: true }))
           .body,
       ).toMatchObject({ active: 1, critical: 1 });
+    } finally {
+      failure.mockRestore();
+    }
+  });
+
+  it('captures an actual intake PATCH outage with fixed origin and title without private route or body data', async () => {
+    const requestId = `intake-origin-${randomUUID()}`;
+    const privateId = 'SYNTH_PRIVATE_DRAFT_ID';
+    const privateQuery = 'SYNTH_PRIVATE_QUERY_TOKEN';
+    const privateDescription = 'SYNTH_PRIVATE_DESCRIPTION';
+    const failure = jest
+      .spyOn(app.get(RequestIntakeService), 'update')
+      .mockRejectedValueOnce(new Error('Synthetic intake service failure'));
+    try {
+      const response = await send(`/v1/me/request-intakes/${privateId}?token=${privateQuery}`, {
+        method: 'PATCH',
+        token: customerToken,
+        headers: { 'X-HSM-Application': 'SEEKER', 'X-Request-Id': requestId },
+        body: { expectedRevision: 1, description: privateDescription },
+      });
+      expect(response.status).toBe(500);
+      expect(failure).toHaveBeenCalledTimes(1);
+      let captured: { incidentId: string } | null = null;
+      for (let attempt = 0; attempt < 40; attempt += 1) {
+        captured = await db.technicalIncidentOccurrence.findFirst({
+          where: { requestId },
+          select: { incidentId: true },
+        });
+        if (captured) break;
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      }
+      expect(captured).not.toBeNull();
+      const detail = await send<TechnicalIncidentDetail>(
+        `/v1/technical/incidents/${captured!.incidentId}`,
+        { token: dualToken },
+      );
+      expect(detail.status).toBe(200);
+      expect(detail.body).toMatchObject({
+        route: '/v1/me/request-intakes/:id',
+        title: 'تعذر حفظ وصف الطلب · INTERNAL_ERROR',
+        code: 'INTERNAL_ERROR',
+        occurrenceCount: 1,
+      });
+      expect(detail.body.occurrences).toEqual([
+        expect.objectContaining({
+          source: 'SERVER',
+          application: 'SEEKER',
+          operation: 'request_intake_save',
+          statusCode: 500,
+          requestId,
+        }),
+      ]);
+      const diagnostic = JSON.stringify(detail.body);
+      for (const privateValue of [privateId, privateQuery, privateDescription])
+        expect(diagnostic).not.toContain(privateValue);
     } finally {
       failure.mockRestore();
     }

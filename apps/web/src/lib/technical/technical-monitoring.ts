@@ -1,7 +1,9 @@
 import {
   TECHNICAL_ONBOARDING_STEPS,
   TECHNICAL_OPERATIONS,
+  TECHNICAL_APPLICATIONS,
   type TechnicalIncidentReportRequest,
+  type TechnicalOperation,
 } from '@homeservicemarketplace/contracts';
 import { isAxiosError } from 'axios';
 import { api } from '../api';
@@ -9,9 +11,25 @@ import { authRequestScope, isLocallySignedOut } from '../auth-session-boundary';
 import {
   TECHNICAL_FAILURE_EVENT,
   currentOnboardingStep,
+  currentTechnicalApplication,
   isApplicationScript,
   technicalRoute,
+  type TechnicalFailureEvent,
 } from './technical-events';
+
+export function technicalOperation(route: string, method?: string): TechnicalOperation {
+  if (route.startsWith('/v1/me/request-intakes')) {
+    if (route.endsWith('/assist')) return 'request_intake_assist';
+    if (route.endsWith('/review')) return 'request_intake_review';
+    if (['post', 'patch'].includes(method?.toLowerCase() ?? '')) return 'request_intake_save';
+  }
+  if (['/v1/requests', '/v1/me/requests'].includes(route) && method?.toLowerCase() === 'post')
+    return 'request_publish';
+  if (route === '/v1/media/request-attachments/finalize') return 'request_media_confirm';
+  if (route === '/v1/media/presigned-url' || route === '/v1/media/request-attachments/upload')
+    return 'request_media_upload';
+  return 'api_request';
+}
 
 const MAX_PENDING = 20;
 const DUPLICATE_WINDOW = 60_000;
@@ -59,40 +77,57 @@ export function attachTechnicalMonitoring(): () => void {
     }
   };
 
-  const queue = (candidate: TechnicalIncidentReportRequest) => {
+  const queue = (candidate: TechnicalFailureEvent) => {
     if (!current()) return;
     const route = technicalRoute(candidate.route);
     if (!route) return;
     const now = Date.now();
     for (const [key, time] of seen) if (now - time >= DUPLICATE_WINDOW) seen.delete(key);
-    const key = `${candidate.code}:${route}:${candidate.onboardingStep ?? ''}`;
+    const application =
+      candidate.application && TECHNICAL_APPLICATIONS.includes(candidate.application)
+        ? candidate.application
+        : currentTechnicalApplication();
+    const operation =
+      candidate.operation && TECHNICAL_OPERATIONS.includes(candidate.operation)
+        ? candidate.operation === 'api_request'
+          ? technicalOperation(route, candidate.method)
+          : candidate.operation
+        : undefined;
+    const onboardingStep =
+      candidate.onboardingStep && TECHNICAL_ONBOARDING_STEPS.includes(candidate.onboardingStep)
+        ? candidate.onboardingStep
+        : undefined;
+    const key = `${application}:${candidate.code}:${route}:${operation ?? ''}:${onboardingStep ?? ''}`;
     if (seen.has(key) || pending.length >= MAX_PENDING || seen.size >= 100) return;
     seen.set(key, now);
     // No arbitrary CustomEvent fields may travel to the server.
     pending.push({
       source: 'FRONTEND',
+      application,
       code: candidate.code,
       route,
-      operation:
-        candidate.operation && TECHNICAL_OPERATIONS.includes(candidate.operation)
-          ? candidate.operation
-          : undefined,
-      onboardingStep:
-        candidate.onboardingStep && TECHNICAL_ONBOARDING_STEPS.includes(candidate.onboardingStep)
-          ? candidate.onboardingStep
-          : undefined,
+      operation,
+      onboardingStep,
       requestId: crypto.randomUUID(),
+      statusCode:
+        Number.isInteger(candidate.statusCode) &&
+        candidate.statusCode! >= 500 &&
+        candidate.statusCode! <= 599
+          ? candidate.statusCode
+          : undefined,
     });
     void flush();
   };
 
   const reportFailure = (event: Event) => {
-    const detail = (event as CustomEvent<TechnicalIncidentReportRequest>).detail;
+    const detail = (event as CustomEvent<TechnicalFailureEvent>).detail;
     if (
       detail &&
       [
         'NETWORK_ERROR',
         'REQUEST_TIMEOUT',
+        'UPLOAD_NETWORK_ERROR',
+        'UPLOAD_FAILED',
         'CLIENT_RUNTIME_ERROR',
         'CLIENT_UNHANDLED_REJECTION',
       ].includes(detail.code)

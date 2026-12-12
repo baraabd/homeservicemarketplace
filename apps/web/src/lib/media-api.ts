@@ -4,13 +4,21 @@
 // and asks the server to verify; what it hands back are server-issued asset
 // ids, never URLs. Whether an asset may be attached is decided by the API from
 // its own records when the request is created.
-import { api } from './api';
+import { TECHNICAL_APPLICATION_HEADER } from '@homeservicemarketplace/contracts';
+import { api, API_BASE_URL } from './api';
+import { currentTechnicalApplication, emitTechnicalFailure } from './technical/technical-events';
+import { authRequestScope, isLocallySignedOut } from './auth-session-boundary';
 import { MAX_REQUEST_MEDIA_ITEMS } from './request-media/constants';
 import {
   MAX_REQUEST_UPLOAD_BYTES,
   validateFinalizedAttachments,
   validateUploadReservations,
 } from './request-media/upload-policy';
+import {
+  MediaUploadError,
+  mediaUploadHttpError,
+  mediaUploadTransportError,
+} from './request-media/upload-error';
 
 export const ALLOWED_UPLOAD_TYPES = [
   'image/jpeg',
@@ -44,7 +52,11 @@ export async function requestPresignedUploads(
   items: PresignItemRequest[],
   signal?: AbortSignal,
 ): Promise<PresignedItem[]> {
-  const { data } = await api.post<unknown>('/v1/media/presigned-url', { items }, { signal });
+  const { data } = await api
+    .post<unknown>('/v1/media/presigned-url', { items }, { signal })
+    .catch((error: unknown) => {
+      throw mediaUploadTransportError(error, 'reserve');
+    });
   return validateUploadReservations(data, items.length);
 }
 
@@ -53,11 +65,11 @@ export async function finalizeRequestAttachments(
   assetIds: string[],
   signal?: AbortSignal,
 ): Promise<string[]> {
-  const { data } = await api.post<unknown>(
-    '/v1/media/request-attachments/finalize',
-    { assetIds },
-    { signal },
-  );
+  const { data } = await api
+    .post<unknown>('/v1/media/request-attachments/finalize', { assetIds }, { signal })
+    .catch((error: unknown) => {
+      throw mediaUploadTransportError(error, 'finalize');
+    });
   return validateFinalizedAttachments(data, assetIds);
 }
 
@@ -66,6 +78,19 @@ export async function uploadFileToPresignedUrl(
   uploadUrl: string,
   signal?: AbortSignal,
 ): Promise<void> {
+  const application = currentTechnicalApplication();
+  const scope = authRequestScope();
+  const current = () => scope === authRequestScope() && !isLocallySignedOut();
+  if (!current()) throw new DOMException('Media upload cancelled.', 'AbortError');
+  let localApiUpload = false;
+  try {
+    const target = new URL(uploadUrl);
+    localApiUpload =
+      target.origin === new URL(API_BASE_URL).origin &&
+      target.pathname.startsWith('/v1/media/uploads/');
+  } catch {
+    // URL authority is validated by the reservation policy. Diagnostics never copy it.
+  }
   let response: Response;
   try {
     response = await fetch(uploadUrl, {
@@ -73,7 +98,11 @@ export async function uploadFileToPresignedUrl(
       // R06 write-once request uploads are presigned with If-None-Match: *.
       // The browser must send every signed header or S3 rejects the PUT with
       // SignatureDoesNotMatch. Local storage accepts the same defensive header.
-      headers: { 'Content-Type': file.type, 'If-None-Match': '*' },
+      headers: {
+        'Content-Type': file.type,
+        'If-None-Match': '*',
+        ...(localApiUpload ? { [TECHNICAL_APPLICATION_HEADER]: application } : {}),
+      },
       body: file,
       signal,
       credentials: 'omit',
@@ -81,10 +110,31 @@ export async function uploadFileToPresignedUrl(
       referrerPolicy: 'no-referrer',
     });
   } catch {
-    if (signal?.aborted) throw new DOMException('Media upload cancelled.', 'AbortError');
-    throw new Error('Media upload could not reach storage.');
+    if (signal?.aborted || !current())
+      throw new DOMException('Media upload cancelled.', 'AbortError');
+    emitTechnicalFailure({
+      source: 'FRONTEND',
+      application,
+      code: 'UPLOAD_NETWORK_ERROR',
+      route: '/v1/media/request-attachments/upload',
+      operation: 'request_media_upload',
+    });
+    throw new MediaUploadError('upload', 'MEDIA_NETWORK_ERROR');
   }
-  if (!response.ok) throw new Error(`Media upload failed: HTTP ${response.status}`);
+  if (!current()) throw new DOMException('Media upload cancelled.', 'AbortError');
+  // The API records its own 5xx. Object-storage responses do not pass through
+  // that filter, so report their safe fixed context without the signed URL.
+  if (!localApiUpload && response.status >= 500)
+    emitTechnicalFailure({
+      source: 'FRONTEND',
+      application,
+      code: 'UPLOAD_FAILED',
+      route: '/v1/media/request-attachments/upload',
+      operation: 'request_media_upload',
+      statusCode: response.status,
+    });
+  if (!response.ok)
+    throw mediaUploadHttpError('upload', response.status, response.headers.get('x-request-id'));
 }
 
 /**
@@ -95,6 +145,9 @@ export async function uploadFileToPresignedUrl(
 export async function uploadAll(files: File[], signal?: AbortSignal): Promise<string[]> {
   if (signal?.aborted) throw new DOMException('Media upload cancelled.', 'AbortError');
   if (files.length === 0) return [];
+  const scope = authRequestScope();
+  const current = () => scope === authRequestScope() && !isLocallySignedOut();
+  if (!current()) throw new DOMException('Media upload cancelled.', 'AbortError');
   if (
     files.length > MAX_REQUEST_MEDIA_ITEMS ||
     files.some(
@@ -116,13 +169,15 @@ export async function uploadAll(files: File[], signal?: AbortSignal): Promise<st
       })),
       batch.signal,
     );
-    if (batch.signal.aborted) throw new DOMException('Media upload cancelled.', 'AbortError');
+    if (batch.signal.aborted || !current())
+      throw new DOMException('Media upload cancelled.', 'AbortError');
     await Promise.all(
       presigned.map((item, index) =>
         uploadFileToPresignedUrl(files[index], item.uploadUrl, batch.signal),
       ),
     );
-    if (batch.signal.aborted) throw new DOMException('Media upload cancelled.', 'AbortError');
+    if (batch.signal.aborted || !current())
+      throw new DOMException('Media upload cancelled.', 'AbortError');
     return await finalizeRequestAttachments(
       presigned.map((item) => item.assetId),
       batch.signal,

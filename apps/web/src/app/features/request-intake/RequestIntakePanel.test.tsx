@@ -38,7 +38,7 @@ function Wrapper({ children }: { children: ReactNode }) {
     </QueryClientProvider>
   );
 }
-function Harness() {
+function Harness({ showPanel = true }: { showPanel?: boolean }) {
   const { toggleLang } = useLang();
   const intake = useRequestIntake({
     categoryId: 'cat-plumbing',
@@ -50,7 +50,13 @@ function Harness() {
   return (
     <>
       <button onClick={toggleLang}>Change language</button>
-      <RequestIntakePanel controller={intake} reviewMode={review} onEdit={() => setReview(false)} />
+      {showPanel && (
+        <RequestIntakePanel
+          controller={intake}
+          reviewMode={review}
+          onEdit={() => setReview(false)}
+        />
+      )}
       <button disabled={!intake.canReview} onClick={() => setReview(true)}>
         Review scope
       </button>
@@ -111,6 +117,131 @@ afterEach(() => {
 });
 
 describe('RequestIntakePanel — server-owned scope and draft persistence', () => {
+  it('does not request another question after the panel closes while its answer is saving', async () => {
+    const base = intakeTestView();
+    base.ai.reason = 'not_configured';
+    base.questions.push({
+      id: 'fixture.duration',
+      group: 'scope',
+      kind: 'number',
+      required: true,
+      allowUnknown: true,
+      label: { en: 'How many days?', ar: 'كم يومًا؟' },
+      min: 1,
+      max: 365,
+    });
+    mock.onPost(ROOT).reply(201, base);
+    let acknowledge!: (response: [number, IntakeSessionView]) => void;
+    mock.onPatch(`${ROOT}/intake-owned`).reply(
+      () =>
+        new Promise((resolve) => {
+          acknowledge = resolve;
+        }),
+    );
+    mock.onPost(`${ROOT}/intake-owned/assist`).reply(200, {
+      revision: 2,
+      result: aiResult({ questionId: 'fixture.duration' }),
+    });
+    const view = renderIntake();
+    await start();
+    fireEvent.click(screen.getByRole('button', { name: 'I don’t know' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Next question' }));
+    await waitFor(() => expect(mock.history.patch).toHaveLength(1));
+    // Keep the draft controller alive, as when a parent switches its visible step.
+    view.rerender(<Harness showPanel={false} />);
+    await act(async () =>
+      acknowledge([200, { ...base, revision: 2, answers: { 'fixture.location': 'unknown' } }]),
+    );
+    expect(mock.history.post.filter((call) => call.url?.endsWith('/assist'))).toHaveLength(0);
+  });
+
+  it('prioritizes a relevant unanswered safety question before automatic ordinary assistance', async () => {
+    const base = intakeTestView();
+    base.questions.push({
+      id: 'hazards',
+      group: 'safety',
+      kind: 'multi_choice',
+      required: true,
+      allowUnknown: true,
+      label: { en: 'Have you noticed sparks?', ar: 'هل لاحظت شررًا؟' },
+      options: [
+        {
+          value: 'none',
+          label: { en: 'No signs noticed', ar: 'لم ألاحظ علامات خطر' },
+          exclusive: true,
+        },
+        { value: 'electric_shock', label: { en: 'Sparks', ar: 'شرر' } },
+      ],
+    });
+    mock.onPost(ROOT).reply(201, base);
+    mock
+      .onPatch(`${ROOT}/intake-owned`)
+      .reply(200, { ...base, revision: 2, answers: { hazards: ['none'] } });
+    mock.onPost(`${ROOT}/intake-owned/assist`).reply(200, { revision: 2, result: aiResult() });
+    renderIntake();
+    fireEvent.change(await screen.findByLabelText('What would you like done?'), {
+      target: { value: 'repair' },
+    });
+    const begin = screen.getByRole('button', { name: 'Start guided questions' });
+    await waitFor(() => expect(begin).not.toBeDisabled());
+    fireEvent.click(begin);
+    expect(await screen.findByRole('checkbox', { name: 'No signs noticed' })).toBeVisible();
+    expect(screen.queryByRole('radio', { name: 'Under the sink' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Next question' })).toBeDisabled();
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 600)));
+    expect(mock.history.post.filter((call) => call.url?.endsWith('/assist'))).toHaveLength(0);
+    fireEvent.click(screen.getByRole('checkbox', { name: 'No signs noticed' }));
+    await waitFor(() => expect(mock.history.patch).toHaveLength(1));
+    const next = screen.getByRole('button', { name: 'Next question' });
+    await waitFor(() => expect(next).not.toBeDisabled());
+    fireEvent.click(next);
+    expect(await screen.findByRole('radio', { name: 'Under the sink' })).toBeVisible();
+    expect(
+      JSON.parse(mock.history.post.find((call) => call.url?.endsWith('/assist'))!.data as string),
+    ).toMatchObject({ expectedRevision: 2 });
+  });
+
+  it('continues to unanswered fields when AI chooses the last catalog question first', async () => {
+    const base = intakeTestView();
+    base.questions.push({
+      id: 'fixture.duration',
+      group: 'scope',
+      kind: 'number',
+      required: true,
+      allowUnknown: true,
+      label: { en: 'How many days?', ar: 'كم يومًا؟' },
+      min: 1,
+      max: 365,
+    });
+    mock.onPost(ROOT).reply(201, base);
+    mock
+      .onPatch(`${ROOT}/intake-owned`)
+      .reply(200, { ...base, revision: 2, answers: { 'fixture.duration': 'unknown' } });
+    mock.onPost(`${ROOT}/intake-owned/assist`).reply((config) => {
+      const { expectedRevision } = JSON.parse(config.data as string);
+      return [
+        200,
+        {
+          revision: expectedRevision,
+          result: aiResult({
+            questionId: expectedRevision === 1 ? 'fixture.duration' : 'fixture.location',
+          }),
+        },
+      ];
+    });
+    renderIntake();
+    await start();
+    expect(await screen.findByRole('spinbutton', { name: 'How many days?' })).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'I don’t know' }));
+    const next = screen.getByRole('button', { name: 'Next question' });
+    expect(next).not.toBeDisabled();
+    fireEvent.click(next);
+    expect(await screen.findByRole('radio', { name: 'Under the sink' })).toBeVisible();
+    expect(JSON.parse(mock.history.patch[0].data as string)).toMatchObject({
+      answers: { 'fixture.duration': 'unknown' },
+    });
+  });
+
   it('waits for dependent questions before allowing Next after changing a symptom', async () => {
     const base = intakeTestView({ answers: { asset: 'fan', symptom: ['no_power'] } });
     base.questions = [
@@ -195,7 +326,9 @@ describe('RequestIntakePanel — server-owned scope and draft persistence', () =
     const next = screen.getByRole('button', { name: 'Next question' });
     await waitFor(() => expect(next).not.toBeDisabled());
     fireEvent.click(next);
-    expect(screen.getByRole('textbox', { name: 'Describe the other symptom' })).toBeVisible();
+    expect(
+      await screen.findByRole('textbox', { name: 'Describe the other symptom' }),
+    ).toBeVisible();
   });
 
   it('creates a draft only after the customer explicitly selects a work type', async () => {

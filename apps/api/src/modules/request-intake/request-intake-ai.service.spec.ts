@@ -92,14 +92,17 @@ const valid = {
 
 interface ProviderBody {
   store: boolean;
+  instructions: string;
   tools?: unknown;
   input: { content: { text: string }[] }[];
   text: { format: { strict: boolean; schema: { properties: { questionText: { type: string } } } } };
 }
 interface ProviderContext {
+  specialty: string;
+  workType: string;
   description: string;
   confirmedAnswers: { fieldId: string; label: string; value: unknown; optionLabels?: string[] }[];
-  questions: { id: string }[];
+  questions: { id: string; required: boolean }[];
   userId?: unknown;
   address?: unknown;
 }
@@ -136,6 +139,67 @@ describe('RequestIntakeAiService', () => {
       result: { mode: 'guided', reason: 'not_requested' },
     });
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it.each(['', ' ', 'x'])(
+    'starts AI question selection from service and work type without a minimum description: %j',
+    async (description) => {
+      fetchMock.mockResolvedValue(
+        success({ suggestions: [], questionId: 'asset', questionText: null }),
+      );
+      const supplied = { ...input, description, workType: 'install' as const };
+      const result = await new RequestIntakeAiService(config()).suggest(supplied);
+      expect(result).toMatchObject({
+        mode: 'ai',
+        suggestions: [],
+        questionId: 'asset',
+        questionText: questions[0]!.label.ar,
+      });
+      expect(context()).toMatchObject({
+        description,
+        specialty: 'plumbing',
+        workType: 'install',
+        confirmedAnswers: [],
+      });
+      expect(context().questions).toEqual(
+        expect.arrayContaining([expect.objectContaining({ id: 'asset', required: true })]),
+      );
+      expect(body().instructions).toContain('Do not invent\nan existing fault for an installation');
+      expect(supplied.answers).toEqual({});
+    },
+  );
+
+  it('continues selecting questions after a confirmed unknown even with no free text', async () => {
+    fetchMock.mockResolvedValue(
+      success({ suggestions: [], questionId: 'quantity', questionText: null }),
+    );
+    const result = await new RequestIntakeAiService(config()).suggest({
+      ...input,
+      description: '',
+      answers: { asset: 'unknown' },
+    });
+    expect(result).toMatchObject({ mode: 'ai', questionId: 'quantity', suggestions: [] });
+    expect(context().confirmedAnswers).toContainEqual({
+      fieldId: 'asset',
+      label: questions[0]!.label.ar,
+      value: 'unknown',
+    });
+    expect(context().questions.map((question) => question.id)).not.toContain('asset');
+  });
+
+  it('rejects proposed answers without description evidence instead of inferring from service choice', async () => {
+    fetchMock.mockResolvedValue(success(valid));
+    expect(
+      await new RequestIntakeAiService(config()).suggest({ ...input, description: '' }),
+    ).toMatchObject({ mode: 'guided', reason: 'invalid_response', suggestions: [] });
+  });
+
+  it('rejects an empty model reply while unanswered questions remain', async () => {
+    fetchMock.mockResolvedValue(success({ suggestions: [], questionId: null, questionText: null }));
+    expect(await new RequestIntakeAiService(config()).suggest(input)).toMatchObject({
+      mode: 'guided',
+      reason: 'invalid_response',
+    });
   });
 
   it('returns unverified quoted proposals without writing confirmed answers or generating question wording', async () => {
@@ -404,6 +468,29 @@ describe('RequestIntakeAiService', () => {
     const result = await new RequestIntakeAiService(config()).suggest(input);
     expect(result).toMatchObject({ mode: 'guided', reason: 'unavailable' });
     expect(JSON.stringify(result)).not.toContain('private rate-limit provider detail');
+  });
+
+  it.each([401, 403])(
+    'reports provider setup refusal %s without exposing credentials',
+    async (status) => {
+      fetchMock.mockResolvedValue(new Response('secret provider configuration', { status }));
+      const result = await new RequestIntakeAiService(config()).suggest(input);
+      expect(result).toMatchObject({ mode: 'guided', reason: 'not_configured' });
+      expect(result.message.en).toContain('service team');
+      expect(JSON.stringify(result)).not.toMatch(/secret|unit-test-key|OPENAI/u);
+    },
+  );
+
+  it('distinguishes disabled service from incomplete setup with actionable messages', () => {
+    const disabled = new RequestIntakeAiService(
+      config({ REQUEST_INTAKE_AI_ENABLED: false }),
+    ).availability().result;
+    const unconfigured = new RequestIntakeAiService(
+      config({ OPENAI_API_KEY: undefined }),
+    ).availability().result;
+    expect(disabled.message.en).toContain('disabled');
+    expect(unconfigured.message.en).toContain('setting up');
+    expect(disabled.message).not.toEqual(unconfigured.message);
   });
 
   it('aborts at the configured timeout and retains a usable guided experience', async () => {

@@ -189,7 +189,7 @@ describe('server-authoritative request intake policy', () => {
       const result = evaluateIntake({
         specialty,
         workType: 'install',
-        answers: { ...common, ...answers },
+        answers: { ...common, ...answers, installationSite: 'prepared_location' },
       });
       expect(result.evaluation.canPublish).toBe(true);
       expect(result.questions.some((question) => question.id === 'symptom')).toBe(false);
@@ -216,10 +216,15 @@ describe('server-authoritative request intake policy', () => {
     );
   });
 
-  it('requires danger observations and rejects a zero quantity without publishing', () => {
+  it('requires relevant danger observations and rejects a zero quantity without publishing', () => {
     const result = evaluateIntake({
-      ...input(),
-      answers: { ...input().answers, hazards: null, quantity: 0 },
+      ...input('electrical'),
+      answers: {
+        ...input('electrical').answers,
+        symptom: ['breaker_trips'],
+        hazards: null,
+        quantity: 0,
+      },
     });
     expect(result.evaluation.canPublish).toBe(false);
     expect(result.evaluation.invalidAnswerIds).toContain('quantity');
@@ -409,7 +414,10 @@ describe('server-authoritative request intake policy', () => {
   it('enforces quantities, explicit unknown, and exclusive multiple-choice values', () => {
     const questions = evaluateIntake(input()).questions;
     const quantity = questions.find((question) => question.id === 'quantity')!;
-    const hazards = questions.find((question) => question.id === 'hazards')!;
+    const hazards = evaluateIntake({
+      ...input('electrical'),
+      answers: { ...input('electrical').answers, symptom: ['breaker_trips'] },
+    }).questions.find((question) => question.id === 'hazards')!;
     for (const value of [1.5, '3', 1001])
       expect(normalizeIntakeAnswer(quantity, value).valid).toBe(false);
     expect(normalizeIntakeAnswer(quantity, 'unknown')).toEqual({ valid: true, value: 'unknown' });
@@ -462,7 +470,13 @@ describe('server-authoritative request intake policy', () => {
     const custom = evaluateIntake({
       specialty: 'carpentry',
       workType: 'install',
-      answers: { ...common, asset: 'wardrobe', quantity: 1, itemSource: 'custom' },
+      answers: {
+        ...common,
+        asset: 'wardrobe',
+        quantity: 1,
+        itemSource: 'custom',
+        installationSite: 'prepared_location',
+      },
     });
     expect(damp.evaluation.readiness).toBe('inspection');
     expect(custom.evaluation.readiness).toBe('inspection');

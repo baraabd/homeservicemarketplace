@@ -143,8 +143,13 @@ export function useRequestIntake({
   const pendingRef = useRef<PendingPatch>({});
   const flightRef = useRef<Promise<boolean> | null>(null);
   const busyRef = useRef(false);
+  const assistanceFlightRef = useRef<{
+    key: string;
+    promise: Promise<Awaited<ReturnType<typeof assistIntakeDraft>> | null>;
+  } | null>(null);
   const errorRef = useRef<IntakeError>(null);
   const generationRef = useRef(0);
+  const activeRef = useRef(enabled);
   const initialDescriptionRef = useRef(initialDescription);
   const workItemsRef = useRef<IntakeWorkItemInput[]>([]);
   const activeWorkItemIdRef = useRef<string | null>(null);
@@ -186,6 +191,7 @@ export function useRequestIntake({
     pendingRef.current = {};
     flightRef.current = null;
     busyRef.current = false;
+    assistanceFlightRef.current = null;
     setSession(null);
     setDescription(initialDescriptionRef.current);
     setWorkType('');
@@ -201,8 +207,10 @@ export function useRequestIntake({
   }, [setFailure]);
 
   useEffect(() => {
+    activeRef.current = enabled;
     reset();
     return () => {
+      activeRef.current = false;
       generationRef.current += 1;
     };
   }, [categoryId, enabled, reset]);
@@ -212,6 +220,7 @@ export function useRequestIntake({
   }, [initialDescription]);
 
   const flush = useCallback(async (): Promise<boolean> => {
+    if (!activeRef.current) return false;
     if (flightRef.current) return flightRef.current;
     if (
       errorRef.current === 'conflict' ||
@@ -358,16 +367,17 @@ export function useRequestIntake({
     kind: NonNullable<typeof busy>,
     action: () => Promise<T>,
   ): Promise<T | null> => {
-    if (busyRef.current) return null;
+    if (!activeRef.current || busyRef.current) return null;
     busyRef.current = true;
     setBusy(kind);
     const generation = generationRef.current;
     try {
-      return await action();
+      const result = await action();
+      return activeRef.current && generation === generationRef.current ? result : null;
     } catch (failure) {
       if (generation === generationRef.current) {
         const failureType = errorKind(failure);
-        if (kind === 'assist' && failureType === 'save') {
+        if (kind === 'assist' && failureType !== 'auth' && failureType !== 'conflict') {
           setAiResult({
             mode: 'guided',
             suggestions: [],
@@ -425,10 +435,11 @@ export function useRequestIntake({
     });
   const review = () =>
     run('review', async () => {
-      if (!(await flush())) return null;
+      const generation = generationRef.current;
+      if (!(await flush()) || !activeRef.current || generation !== generationRef.current)
+        return null;
       const current = sessionRef.current;
       if (!current?.evaluation.canPublish) return null;
-      const generation = generationRef.current;
       const next = await reviewIntakeDraft(current.id, current.revision);
       if (generation !== generationRef.current) return null;
       install(next);
@@ -436,27 +447,74 @@ export function useRequestIntake({
       setSaveState('saved');
       return next;
     });
-  const assist = (locale: 'en' | 'ar') =>
-    run('assist', async () => {
-      if (!(await flush())) return null;
+  const assist = (locale: 'en' | 'ar') => {
+    if (!activeRef.current) return Promise.resolve(null);
+    const key = `${sessionRef.current?.id}:${sessionRef.current?.revision}:${activeWorkItemIdRef.current}:${locale}`;
+    if (assistanceFlightRef.current?.key === key && !Object.keys(pendingRef.current).length)
+      return assistanceFlightRef.current.promise;
+    if (busyRef.current) return Promise.resolve(null);
+    const promise = run('assist', async () => {
+      const generation = generationRef.current;
+      if (!(await flush()) || !activeRef.current || generation !== generationRef.current)
+        return null;
       const current = sessionRef.current;
       if (!current) return null;
-      const generation = generationRef.current;
       const targetId = activeWorkItemIdRef.current;
-      const response = await assistIntakeDraft(
-        current.id,
-        current.revision,
-        locale,
-        current.workItems?.length ? (targetId ?? undefined) : undefined,
-      );
-      if (
+      // Saving queued answers may have advanced the revision before this
+      // provider call starts. Join later callers against that saved revision.
+      if (assistanceFlightRef.current?.key === key)
+        assistanceFlightRef.current.key = `${current.id}:${current.revision}:${targetId}:${locale}`;
+      const isCurrent = () =>
+        activeRef.current &&
         generation === generationRef.current &&
-        response.revision === sessionRef.current?.revision &&
+        current.revision === sessionRef.current?.revision &&
         !Object.keys(pendingRef.current).length &&
-        targetId === activeWorkItemIdRef.current
-      )
+        targetId === activeWorkItemIdRef.current;
+      try {
+        const response = await assistIntakeDraft(
+          current.id,
+          current.revision,
+          locale,
+          current.workItems?.length ? (targetId ?? undefined) : undefined,
+        );
+        // A slow suggestion must not navigate the UI after the customer edits
+        // an answer or switches tasks. Read conflicts from our own newer save
+        // are obsolete suggestions, not a conflict in that saved draft.
+        if (!isCurrent() || response.revision !== current.revision) return null;
         setAiResult(response.result);
-      return response;
+        return response;
+      } catch (failure) {
+        if (!isCurrent()) return null;
+        throw failure;
+      }
+    });
+    assistanceFlightRef.current = { key, promise };
+    void promise.finally(() => {
+      if (assistanceFlightRef.current?.promise === promise) assistanceFlightRef.current = null;
+    });
+    return promise;
+  };
+  const retrySession = () =>
+    run('resume', async () => {
+      const current = sessionRef.current;
+      if (!current || errorRef.current !== 'auth') return null;
+      const generation = generationRef.current;
+      // Recheck server ownership after sign-in before replaying local edits.
+      // A new account never receives or writes the previous account's draft.
+      const latest = await getIntakeDraft(current.id);
+      if (generation !== generationRef.current) return null;
+      if (!['DRAFT', 'REVIEWED'].includes(latest.status)) {
+        setFailure('missing');
+        return null;
+      }
+      if (latest.revision !== current.revision) {
+        setFailure('conflict');
+        return null;
+      }
+      setFailure(null);
+      const saved = await flush();
+      if (saved && generation === generationRef.current) setSaveState('saved');
+      return saved;
     });
   const saved = saveState === 'saved' && !error;
   const activeWorkItem = session
@@ -504,6 +562,7 @@ export function useRequestIntake({
     flush,
     review,
     assist,
+    retrySession,
     reset,
     canReview: Boolean(saved && !busy && session?.evaluation.canPublish),
     reviewed: Boolean(saved && session?.reviewedRevision === session?.revision),

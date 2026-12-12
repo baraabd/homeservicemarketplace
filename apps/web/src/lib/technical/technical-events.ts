@@ -1,6 +1,8 @@
-import type {
-  TechnicalIncidentReportRequest,
-  TechnicalOnboardingStep,
+import {
+  TECHNICAL_APPLICATIONS,
+  type TechnicalApplication,
+  type TechnicalIncidentReportRequest,
+  type TechnicalOnboardingStep,
 } from '@homeservicemarketplace/contracts';
 
 export const TECHNICAL_FAILURE_EVENT = 'hsm:technical-failure';
@@ -72,6 +74,12 @@ const SEGMENTS = new Set([
   'dashboard',
   'stats',
   'request-intake',
+  'request-intakes',
+  'request-attachments',
+  'finalize',
+  'assist',
+  'discard',
+  'templates',
   'intake',
   'catalog',
   'hub',
@@ -129,16 +137,36 @@ export function currentOnboardingStep(pathname: string): TechnicalOnboardingStep
     : undefined;
 }
 
-export function emitTechnicalFailure(detail: TechnicalIncidentReportRequest): void {
-  window.dispatchEvent(
-    new CustomEvent<TechnicalIncidentReportRequest>(TECHNICAL_FAILURE_EVENT, { detail }),
-  );
+/** Fixed UI context, independent of roles and never used to authorize a request. */
+export function currentTechnicalApplication(
+  pathname = window.location.pathname,
+): TechnicalApplication {
+  if (/^\/admin(?:\/|$)/u.test(pathname)) return 'ADMIN';
+  if (/^\/technical(?:\/|$)/u.test(pathname)) return 'TECHNICAL';
+  if (/^\/provider(?:\/|$)/u.test(pathname)) return 'PROVIDER';
+  if (
+    /^\/(?:home|requests|leads|jobs|bids|bookings|profile|notifications|support)(?:\/|$)/u.test(
+      pathname,
+    )
+  )
+    return 'SEEKER';
+  return 'UNKNOWN';
+}
+
+export interface TechnicalFailureEvent extends TechnicalIncidentReportRequest {
+  method?: string;
+}
+
+export function emitTechnicalFailure(detail: TechnicalFailureEvent): void {
+  window.dispatchEvent(new CustomEvent<TechnicalFailureEvent>(TECHNICAL_FAILURE_EVENT, { detail }));
 }
 
 /** Server responses are recorded server-side; this only observes missing transport replies. */
 export function captureTechnicalTransportFailure(input: {
   url?: string;
   code?: string;
+  method?: string;
+  application?: unknown;
   hasResponse: boolean;
   cancelled: boolean;
 }): void {
@@ -147,12 +175,16 @@ export function captureTechnicalTransportFailure(input: {
   if (!route) return;
   emitTechnicalFailure({
     source: 'FRONTEND',
+    application: TECHNICAL_APPLICATIONS.includes(input.application as TechnicalApplication)
+      ? (input.application as TechnicalApplication)
+      : currentTechnicalApplication(),
     code:
       input.code === 'ECONNABORTED' || input.code === 'ETIMEDOUT'
         ? 'REQUEST_TIMEOUT'
         : 'NETWORK_ERROR',
     route,
     operation: 'api_request',
+    method: input.method,
     onboardingStep: currentOnboardingStep(window.location.pathname),
   });
 }

@@ -297,7 +297,15 @@ describe('specific customer scenarios for the complete service catalog', () => {
       const result = evaluateIntake({
         specialty,
         workType,
-        answers: { ...shared, symptomSince: 'days', symptomFrequency: 'constant', ...answers },
+        answers: {
+          ...shared,
+          symptomSince: 'days',
+          symptomFrequency: 'constant',
+          ...(['install', 'replace'].includes(workType)
+            ? { installationSite: 'prepared_location' }
+            : {}),
+          ...answers,
+        },
       });
       expect(result.evaluation.missingRequiredIds).toEqual([]);
       expect(result.evaluation.invalidAnswerIds).toEqual([]);

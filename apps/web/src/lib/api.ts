@@ -1,10 +1,14 @@
 import axios from 'axios';
+import { TECHNICAL_APPLICATION_HEADER } from '@homeservicemarketplace/contracts';
 import { AUTH_CONFIG_PATH } from './auth-policy-query';
 import type { AxiosError, InternalAxiosRequestConfig } from 'axios';
 import { authRequestScope, isLocallySignedOut } from './auth-session-boundary';
 import { withAuthCookieLock } from './auth-cookie-lock';
 import { csrfCookieName, readCsrfCookie } from './auth-cookie-names';
-import { captureTechnicalTransportFailure } from './technical/technical-events';
+import {
+  captureTechnicalTransportFailure,
+  currentTechnicalApplication,
+} from './technical/technical-events';
 
 const CSRF_COOKIE_NAME = csrfCookieName(import.meta.env.VITE_AUTH_COOKIE_PREFIX);
 
@@ -68,6 +72,9 @@ api.interceptors.request.use((config: RetryableConfig) => {
   requireCurrentScope(config);
   config._refreshGeneration = refreshGeneration;
   config._csrfAtDispatch = getCsrfToken();
+  // Preserve the originating surface across navigation and an auth retry.
+  if (!config.headers.has(TECHNICAL_APPLICATION_HEADER))
+    config.headers.set(TECHNICAL_APPLICATION_HEADER, currentTechnicalApplication());
   if (
     isLocallySignedOut() &&
     ['/v1/auth/me', '/v1/auth/session', '/v1/auth/refresh'].includes(config.url ?? '')
@@ -171,6 +178,8 @@ api.interceptors.response.use(
     captureTechnicalTransportFailure({
       url,
       code: error.code,
+      method: config?.method,
+      application: config?.headers.get(TECHNICAL_APPLICATION_HEADER),
       hasResponse: !!error.response,
       cancelled: axios.isCancel(error),
     });

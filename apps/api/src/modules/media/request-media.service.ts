@@ -25,7 +25,11 @@ import {
 } from '../../infrastructure/storage/storage.port';
 import { AppError } from '../../shared/errors/app-error';
 import { RESERVATION_TTL_MS } from './public-media-ledger.service';
-import { StorageFaultError } from '../../infrastructure/storage/storage-diagnostics';
+import {
+  StorageFaultError,
+  classifyStorageFault,
+  storageFaultEvent,
+} from '../../infrastructure/storage/storage-diagnostics';
 
 // R06 — server-owned authority for service-request attachments.
 //
@@ -145,12 +149,8 @@ export class RequestMediaService {
         contentType: input.contentType,
         sizeBytes: input.sizeBytes,
       });
-    } catch {
-      throw new AppError(
-        'DEPENDENCY_UNAVAILABLE',
-        'Upload storage is not available. Please try again later.',
-        503,
-      );
+    } catch (error) {
+      throw this.storageUnavailable(error, 'prepare', storageKey);
     }
     // No key and no URL: this line is written on every presign.
     this.log.log({ msg: 'request.media.reserved', userId, assetId: asset.id });
@@ -281,11 +281,7 @@ export class RequestMediaService {
       stored = await this.storage.readObjectHead(row.storageKey, MEDIA_SIGNATURE_PROBE_BYTES);
     } catch (error) {
       if (!(error instanceof StorageFaultError)) throw error;
-      throw new AppError(
-        'DEPENDENCY_UNAVAILABLE',
-        'Attachment storage is temporarily unavailable. Please try again.',
-        503,
-      );
+      throw this.storageUnavailable(error, 'verify', row.storageKey);
     }
     if (!stored) {
       this.log.warn({ msg: 'request.media.finalize.missing', userId, assetId: row.id });
@@ -303,6 +299,23 @@ export class RequestMediaService {
       throw refuse('CONTENT_MISMATCH');
     }
     return verdict.detected;
+  }
+
+  private storageUnavailable(error: unknown, operation: string, key: string): AppError {
+    const outcome = classifyStorageFault(error);
+    this.log.error(storageFaultEvent({ operation, namespace: 'public', key, err: error }));
+    const reason =
+      outcome === 'misconfigured'
+        ? 'MEDIA_STORAGE_MISCONFIGURED'
+        : outcome === 'denied'
+          ? 'MEDIA_STORAGE_ACCESS_DENIED'
+          : 'MEDIA_STORAGE_UNAVAILABLE';
+    return new AppError(
+      'DEPENDENCY_UNAVAILABLE',
+      'Attachment storage is temporarily unavailable. Please try again later.',
+      503,
+      { reason },
+    );
   }
 }
 

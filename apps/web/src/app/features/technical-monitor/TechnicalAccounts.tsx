@@ -8,8 +8,9 @@ import {
   useTechnicalAccounts,
   useUpdateTechnicalAccount,
 } from '../../../lib/technical/technical-api';
+import './technical-monitor.css';
 
-/** Mounted only inside the administrator's monitor. The API independently enforces this role. */
+/** Administrator settings and dual-role monitor only. The API independently enforces this role. */
 export function TechnicalAccounts() {
   const { lang } = useLang();
   const ar = lang === 'ar';

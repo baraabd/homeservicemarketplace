@@ -24,6 +24,9 @@ export function resolveAdminRoute(pathname: string) {
   if (path === '/admin/settings/verification-policies') {
     return { kind: 'policies', section: 'settings' } as const;
   }
+  if (path === '/admin/settings/technical-team') {
+    return { kind: 'technicalAccounts', section: 'settings' } as const;
+  }
   const incident = matchPath('/admin/technical-errors/:incidentId', path);
   if (incident?.params.incidentId) {
     return {

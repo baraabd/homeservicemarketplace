@@ -97,6 +97,9 @@ export interface LocationMapProps {
   icon?: Icon | DivIcon;
   /** Map height override (px). Defaults to 200. */
   height?: number;
+  /** Increment after an explicit location capture to recenter even when GPS
+   * returns the same coordinates after the user has panned the map. */
+  centerRequestId?: number;
 }
 
 // ─── Resize fix ──────────────────────────────────────────────────────────────
@@ -141,6 +144,31 @@ function MapResizer() {
   return null;
 }
 
+/** MapContainer only reads its center on mount. Keep the viewport with the
+ * controlled marker when GPS (or a saved address) supplies new coordinates. */
+function MapViewport({ center, requestId }: { center: [number, number]; requestId?: number }) {
+  const map = useMap();
+  const [lat, lng] = center;
+  const previous = useRef({ lat, lng, requestId });
+  useEffect(() => {
+    if (
+      previous.current.lat === lat &&
+      previous.current.lng === lng &&
+      previous.current.requestId === requestId
+    )
+      return;
+    previous.current = { lat, lng, requestId };
+    map.stop();
+    const zoom = Math.max(DEFAULT_ZOOM, map.getZoom());
+    const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if (reduceMotion) map.setView([lat, lng], zoom, { animate: false });
+    else map.flyTo([lat, lng], zoom, { animate: true, duration: 1 });
+  }, [map, lat, lng, requestId]);
+  // MapContainer owns removal and stops animations itself. Calling stop from
+  // a child cleanup would access panes already removed by the parent.
+  return null;
+}
+
 function Placeholder({ label }: { label: string }) {
   return (
     <div
@@ -164,6 +192,7 @@ export function LocationMap({
   centerFallback,
   icon,
   height,
+  centerRequestId,
 }: LocationMapProps) {
   // Real captured coords win. If not yet captured AND a fallback is
   // provided, render the map at that fallback (the marker still
@@ -208,6 +237,7 @@ export function LocationMap({
         style={{ width: '100%', height: '100%' }}
       >
         <MapResizer />
+        <MapViewport center={center} requestId={centerRequestId} />
         <TileLayer attribution={OSM_ATTRIBUTION} url={OSM_TILE_URL} />
         <Marker
           position={center}

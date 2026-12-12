@@ -123,6 +123,19 @@ export function SettingsSection({ lang }: { lang: string }) {
 
   return (
     <div className="admin-review ar-stack">
+      <Link to="/admin/settings/technical-team" className="ar-card ar-settings-link">
+        <ShieldCheck size={24} aria-hidden />
+        <div className="ar-stack">
+          <h2 className="ar-heading">
+            {isAr ? 'حسابات الفريق التقني' : 'Technical team accounts'}
+          </h2>
+          <p className="ar-muted">
+            {isAr
+              ? 'إدارة حسابات الفريق التقني وصلاحية دخولها. تفاصيل الأعطال متاحة للدور التقني فقط.'
+              : 'Manage technical team accounts and access. Incident details require the technical role.'}
+          </p>
+        </div>
+      </Link>
       <Link to="/admin/settings/verification-policies" className="ar-card ar-settings-link">
         <ShieldCheck size={24} aria-hidden />
         <div className="ar-stack">

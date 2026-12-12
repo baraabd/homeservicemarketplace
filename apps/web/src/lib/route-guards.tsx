@@ -4,12 +4,20 @@ import { getIntendedApp } from './intended-app';
 import { resolvePostAuthDestination } from './auth-destination';
 import { sanitizeAuthReturnTo, selectAuthReturnTo } from './auth-return-to';
 import { lazyPage } from '../app/lazy-page';
+import { isTechnicalOnlySession } from './technical-access';
 
 // The denial view is needed only after RequireAdmin has refused dashboard access.
 const AdminAccessRequired = lazyPage(
   () =>
     import('../app/components/admin/AdminAccessRequired').then((module) => ({
       default: module.AdminAccessRequired,
+    })),
+  { standalone: true },
+);
+const TechnicalAccessRequired = lazyPage(
+  () =>
+    import('../app/features/technical-monitor/TechnicalAccessRequired').then((module) => ({
+      default: module.TechnicalAccessRequired,
     })),
   { standalone: true },
 );
@@ -65,12 +73,12 @@ export function RequireAuth() {
     }
     return <Navigate to="/login" state={{ returnTo }} replace />;
   }
-  if (user?.roles.includes('technical')) return <Navigate to="/technical/incidents" replace />;
+  if (isTechnicalOnlySession(user?.roles)) return <Navigate to="/technical/incidents" replace />;
   return <ForwardingOutlet key={user?.id} />;
 }
 
 export function RequireTechnical() {
-  const { isAuthenticated, isLoading, user, logout } = useAuth();
+  const { isAuthenticated, isLoading, user } = useAuth();
   const location = useLocation();
   if (isLoading) return <AuthLoadingScreen />;
   if (!isAuthenticated) {
@@ -82,24 +90,8 @@ export function RequireTechnical() {
       />
     );
   }
-  if (!user?.roles.some((role) => role === 'technical' || role === 'admin')) {
-    return (
-      <section className="mx-auto my-16 max-w-lg space-y-4 rounded-2xl border p-8" role="alert">
-        <h1 className="text-xl font-bold">
-          Technical team access required · يلزم حساب الفريق التقني
-        </h1>
-        <p>
-          Your account cannot access incident details. · حسابك لا يملك صلاحية عرض تفاصيل الأعطال.
-        </p>
-        <button
-          className="min-h-11 rounded-xl border px-4"
-          type="button"
-          onClick={() => void logout()}
-        >
-          Sign out · تسجيل الخروج
-        </button>
-      </section>
-    );
+  if (!user?.roles.includes('technical')) {
+    return <TechnicalAccessRequired />;
   }
   return <ForwardingOutlet key={user.id} />;
 }

@@ -45,6 +45,9 @@ vi.mock('react-leaflet', () => ({
   useMap: () => ({
     fitBounds: () => {},
     setView: () => {},
+    flyTo: () => {},
+    stop: () => {},
+    getZoom: () => 15,
     invalidateSize: () => {},
     getContainer: () => document.createElement('div'),
   }),
