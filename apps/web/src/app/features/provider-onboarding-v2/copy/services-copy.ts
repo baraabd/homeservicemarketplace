@@ -33,6 +33,9 @@ export interface ServicesCopy {
   noResultsHint: string;
   chooseGroup: string;
   selectedCount: (chosen: number, max: number) => string;
+  selectionHint: string;
+  selected: string;
+  unselected: string;
   limitReached: string;
   clearSearch: string;
 
@@ -98,9 +101,13 @@ export const SERVICES_COPY: Record<Lang, ServicesCopy> = {
     searchLabel: 'Search services',
     searchPlaceholder: 'Example: Painting',
     noResults: 'Nothing matches that',
-    noResultsHint: 'Try a shorter word, or browse the groups below.',
+    noResultsHint: 'Try a shorter word, or clear the search to see all services.',
     chooseGroup: 'Browse by group',
     selectedCount: (chosen, max) => `${chosen} of ${max} chosen`,
+    selectionHint:
+      'Tap a service to select it. Tap it again to remove it. You can choose more than one.',
+    selected: 'Selected',
+    unselected: 'Tap to select',
     limitReached: 'You have chosen the maximum. Remove one to add another.',
     clearSearch: 'Clear search',
 
@@ -178,9 +185,12 @@ export const SERVICES_COPY: Record<Lang, ServicesCopy> = {
     searchLabel: 'ابحث عن خدمة',
     searchPlaceholder: 'مثال: دهانات',
     noResults: 'لا توجد نتائج مطابقة',
-    noResultsHint: 'جرّب كلمة أقصر، أو تصفّح المجموعات بالأسفل.',
+    noResultsHint: 'جرّب كلمة أقصر، أو امسح البحث لعرض جميع الخدمات.',
     chooseGroup: 'تصفّح حسب المجموعة',
     selectedCount: (chosen, max) => `اخترت ${chosen} من ${max}`,
+    selectionHint: 'اضغط على الخدمة لاختيارها، واضغط مرة أخرى لإلغائها. يمكنك اختيار أكثر من خدمة.',
+    selected: 'تم الاختيار',
+    unselected: 'اضغط للاختيار',
     limitReached: 'وصلت إلى الحد الأقصى. أزل واحدة لإضافة أخرى.',
     clearSearch: 'مسح البحث',
 

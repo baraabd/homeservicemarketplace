@@ -62,6 +62,40 @@ afterEach(() => {
 
 describe('Admin application dossier', () => {
   it.each(['en', 'ar'] as const)(
+    'links technical deferrals from the displayed snapshot in %s',
+    async (lang) => {
+      localStorage.setItem('hsm.lang', lang);
+      review.submission!.snapshot!.deferredSteps = [
+        {
+          id: 'deferral-one',
+          taskId: 'WORKING_HOURS',
+          incidentId: 'incident-one',
+          createdAt: STAMP,
+        },
+      ];
+      setup();
+      expect(
+        await screen.findByRole('heading', {
+          name:
+            lang === 'ar'
+              ? 'خطوات مؤجلة بسبب أعطال تقنية'
+              : 'Steps deferred after technical failures',
+        }),
+      ).toBeVisible();
+      expect(
+        screen.getByRole('link', {
+          name: lang === 'ar' ? 'عرض تذكرة العطل' : 'View incident ticket',
+        }),
+      ).toHaveAttribute('href', '/admin/technical-errors/incident-one');
+      fireEvent.click(screen.getByTestId('review-source-current'));
+      expect(
+        screen.queryByRole('link', {
+          name: lang === 'ar' ? 'عرض تذكرة العطل' : 'View incident ticket',
+        }),
+      ).not.toBeInTheDocument();
+    },
+  );
+  it.each(['en', 'ar'] as const)(
     'keeps accepted legacy profile review actionable without fabricating a submission in %s',
     async (lang) => {
       localStorage.setItem('hsm.lang', lang);

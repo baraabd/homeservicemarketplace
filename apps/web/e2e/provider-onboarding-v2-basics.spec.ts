@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { assertFontsReady, serveVendoredAssets } from './prototype-assets';
 
 import {
   expectNoHorizontalPageOverflow,
@@ -89,9 +90,15 @@ interface Recorded {
 
 async function openTask(
   page: Page,
-  options: { lang?: 'en' | 'ar'; draftOver?: Record<string, unknown> } = {},
+  options: {
+    lang?: 'en' | 'ar';
+    draftOver?: Record<string, unknown>;
+    reviewField?: 'phoneNumber';
+    waitForForm?: boolean;
+  } = {},
 ): Promise<Recorded> {
   const recorded: Recorded = { presigns: [], puts: 0, finalizes: [], removes: 0, patches: [] };
+  const assets = await serveVendoredAssets(page);
 
   await page.addInitScript(
     ([key, value]) => window.localStorage.setItem(key as string, value as string),
@@ -165,10 +172,82 @@ async function openTask(
     return route.fulfill({ status: 204, body: '' });
   });
 
-  await page.goto('/provider/onboarding/BASICS_IDENTITY');
-  await expect(page.getByTestId('basics-task')).toBeVisible();
+  await page.goto(
+    `/provider/onboarding/BASICS_IDENTITY${options.reviewField ? `?reviewField=${options.reviewField}` : ''}`,
+    { waitUntil: 'domcontentloaded' },
+  );
+  await expect(page.getByTestId('task-screen-BASICS_IDENTITY')).toBeVisible();
+  if (options.waitForForm !== false) {
+    await expect(page.getByTestId('basics-task')).toBeVisible();
+  }
+  await assertFontsReady(page);
+  expect(assets.missing).toEqual([]);
   return recorded;
 }
+
+test.describe('task 1 — deferred form loading', () => {
+  for (const lang of ['en', 'ar'] as const) {
+    test(`${lang}: the shell stays usable while the form loads, then a phone correction receives focus`, async ({
+      page,
+    }) => {
+      let releaseForm!: () => void;
+      const formReady = new Promise<void>((resolve) => {
+        releaseForm = resolve;
+      });
+      let formRequested = false;
+      await page.route('**/assets/BasicsTaskScreen-*.js', async (route) => {
+        formRequested = true;
+        await formReady;
+        await route.continue();
+      });
+
+      try {
+        const rec = await openTask(page, {
+          lang,
+          reviewField: 'phoneNumber',
+          waitForForm: false,
+        });
+        await expect
+          .poll(() => formRequested, { message: 'the task must be a deferred module' })
+          .toBe(true);
+        await expect(
+          page.getByText(lang === 'ar' ? 'جارٍ تحميل بياناتك…' : 'Loading your details…'),
+        ).toBeAttached();
+        await expect(page.getByTestId('task-back-to-tasks')).toBeEnabled();
+        await expect(page.getByTestId('field-phoneNumber')).toHaveCount(0);
+        await expectNoHorizontalPageOverflow(page);
+
+        releaseForm();
+        await expect(page.getByTestId('field-phoneNumber')).toBeFocused();
+        await expect(page.getByTestId('field-phoneNumber')).toHaveValue('');
+        expect(rec.patches).toEqual([]);
+        await expectVisibleFocusIndicator(page.getByTestId('field-phoneNumber'), 'phone');
+      } finally {
+        releaseForm();
+      }
+    });
+
+    test(`${lang}: a failed form chunk offers reload and keeps the task exit available`, async ({
+      page,
+    }) => {
+      await page.route('**/assets/BasicsTaskScreen-*.js', (route) => route.abort('failed'));
+      const rec = await openTask(page, { lang, waitForForm: false });
+      await expect(
+        page.getByRole('button', {
+          name: lang === 'ar' ? 'إعادة تحميل الصفحة' : 'Reload page',
+          exact: true,
+        }),
+      ).toBeVisible();
+      await expect(page.getByTestId('basics-task')).toHaveCount(0);
+      await expect(page.getByTestId('task-back-to-tasks')).toBeEnabled();
+      await expectNoHorizontalPageOverflow(page);
+      expect(rec.patches).toEqual([]);
+
+      await page.getByTestId('task-back-to-tasks').click();
+      await expect(page).toHaveURL(/\/provider\/onboarding$/);
+    });
+  }
+});
 
 test.describe('task 1 — what it must not ask', () => {
   test('has no image URL input, and shows no URL to paste into', async ({ page }) => {
@@ -196,7 +275,7 @@ test.describe('task 1 — what it must not ask', () => {
     // sentence must be on screen AND programmatically attached to the input it
     // qualifies, so a screen-reader user hears it on reaching the field
     // instead of it being prose that merely sits nearby.
-    const note = page.getByText(/SMS verification is not active yet/);
+    const note = page.getByText(/The calling code is added for you/);
     await expect(note).toBeVisible();
 
     const noteId = await note.getAttribute('id');
@@ -313,6 +392,38 @@ test.describe('task 1 — the photo, through a real canvas', () => {
 });
 
 test.describe('task 1 — geometry and keyboard', () => {
+  test('Arabic country selection adds its calling code and saves localized national digits', async ({
+    page,
+  }) => {
+    const rec = await openTask(page, { lang: 'ar' });
+    const country = page.getByTestId('dial-code-select');
+    await country.selectOption('SY');
+    await expect(country).toHaveValue('SY');
+    await expect(page.getByTestId('selected-country-flag')).toHaveAttribute('data-country', 'SY');
+    const number = page.getByTestId('field-phoneNumber');
+    await expect(number.locator('..')).toContainText('+963');
+    await number.fill('٠٩١٢٣٤٥٦٧٨');
+    await number.blur();
+    await expect.poll(() => rec.patches.at(-1)?.body.phoneNumber).toBe('+963912345678');
+    await expectNoHorizontalPageOverflow(page);
+  });
+
+  test('a verified sign-in phone remains read-only in a different work country', async ({
+    page,
+  }) => {
+    const rec = await openTask(page, {
+      lang: 'ar',
+      draftOver: {
+        data: { phoneNumber: '+46701234567', phoneVerified: true, serviceAreaCountryCode: 'SY' },
+      },
+    });
+    await expect(page.getByTestId('field-phoneNumber')).toHaveValue('+46701234567');
+    await expect(page.getByTestId('field-phoneNumber')).toHaveAttribute('readonly');
+    await expect(page.getByTestId('selected-country-flag')).toHaveAttribute('data-country', 'SE');
+    await expect(page.getByTestId('dial-code-select')).toHaveCount(0);
+    expect(rec.patches).toEqual([]);
+  });
+
   for (const width of [320, 430]) {
     test(`${width}px: no horizontal overflow and 44x44 controls`, async ({ page }) => {
       await page.setViewportSize({ width, height: 780 });
@@ -330,7 +441,12 @@ test.describe('task 1 — geometry and keyboard', () => {
       // true on a phone, because iOS and Android each offer camera AND library
       // from such a control. The separate Take/Replace buttons belong to the
       // case where a photo already exists, and are measured there.
-      for (const testId of ['field-displayName', 'field-phoneNumber', 'avatar-empty-prompt']) {
+      for (const testId of [
+        'field-displayName',
+        'dial-code-select',
+        'field-phoneNumber',
+        'avatar-empty-prompt',
+      ]) {
         const box = (await page.getByTestId(testId).boundingBox())!;
         expect(box.height, `${testId} is too short`).toBeGreaterThanOrEqual(44);
       }
@@ -349,7 +465,9 @@ test.describe('task 1 — geometry and keyboard', () => {
     await page.getByTestId('field-phoneNumber').fill('12345');
     await page.getByTestId('field-displayName').click();
 
-    await expect(page.getByText('Enter a phone number in international format,')).toBeVisible();
+    await expect(
+      page.getByText('Choose your phone country and enter the complete number.'),
+    ).toBeVisible();
     expect(rec.patches.filter((p) => 'phoneNumber' in p.body)).toHaveLength(0);
   });
 

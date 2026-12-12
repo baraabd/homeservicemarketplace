@@ -14,6 +14,13 @@ interface PhoneIdentityFieldProps {
   disabled?: boolean;
   error?: string;
   experience?: AuthExperienceId;
+  numberLabel?: string;
+  numberHint?: string;
+  inputTestId?: string;
+  reviewField?: string;
+  onNumberBlur?: () => void;
+  /** One coherent value, including when a pasted international number changes country. */
+  onValueChange?: (value: { countryCode: string; localNumber: string }) => void;
 }
 
 const ARABIC_COUNTRIES: Readonly<Record<string, string>> = {
@@ -96,6 +103,12 @@ export function PhoneIdentityField({
   disabled = false,
   error,
   experience = 'seeker',
+  numberLabel,
+  numberHint,
+  inputTestId,
+  reviewField,
+  onNumberBlur,
+  onValueChange,
 }: PhoneIdentityFieldProps) {
   const { lang, dir } = useLang();
   const copy = COPY[lang];
@@ -151,6 +164,7 @@ export function PhoneIdentityField({
       return;
     automaticCountry.current = null;
     onCountryChange(value);
+    onValueChange?.({ countryCode: value, localNumber });
     setSearch('');
     setSearchOpen(false);
   }
@@ -169,6 +183,10 @@ export function PhoneIdentityField({
     setSearch('');
     setSearchOpen(false);
     onNumberChange(value);
+    onValueChange?.({
+      countryCode: next.international ? (next.country?.iso2 ?? '') : countryCode,
+      localNumber: value,
+    });
   }
 
   return (
@@ -268,7 +286,7 @@ export function PhoneIdentityField({
           htmlFor={`${id}-phone`}
           className="mb-1.5 block text-sm font-semibold text-slate-700"
         >
-          {copy.number}
+          {numberLabel ?? copy.number}
         </label>
         <div className="relative" dir="ltr">
           <span
@@ -285,16 +303,19 @@ export function PhoneIdentityField({
             type="tel"
             inputMode="tel"
             autoComplete="tel"
+            data-testid={inputTestId}
+            data-review-field={reviewField}
             value={localNumber}
             disabled={disabled}
             onChange={(event) => changeNumber(event.target.value)}
+            onBlur={onNumberBlur}
             aria-invalid={!!error}
             aria-describedby={`${id}-hint${error ? ` ${id}-error` : ''}`}
             className={`${baseFieldClass} ${theme.focusRing} ${error ? 'border-red-600' : 'border-slate-200'} ${selected && !display.international ? 'pl-28' : 'pl-10'}`}
           />
         </div>
         <p id={`${id}-hint`} className="mt-1.5 text-xs leading-relaxed text-slate-600">
-          {copy.hint}
+          {numberHint ?? copy.hint}
         </p>
         {error && (
           <p id={`${id}-error`} role="alert" className="mt-1 text-sm text-red-700">

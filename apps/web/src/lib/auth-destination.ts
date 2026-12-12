@@ -23,6 +23,7 @@ function isIntendedApp(value: unknown): value is IntendedApp {
 // These are navigation hints, not authorization. The route and API guards
 // still enforce the roles required by the selected destination.
 export function resolvePostAuthDestination(input: ResolveDestinationInput): string {
+  if (input.userRoles?.includes('technical')) return '/technical/incidents';
   const returnTo = sanitizeAuthReturnTo(input.returnTo);
   if (returnTo) return returnTo;
   const intent = isIntendedApp(input.intentApp) ? input.intentApp : getIntendedApp();

@@ -32,7 +32,10 @@ const NATIONAL_ZERO_PREFIX = new Set([
 const MANUAL_COUNTRY_PREFIXES = new Set(['+1', '+39', '+44', '+61', '+212']);
 
 function normalizePhoneNumber(value: string): string {
-  return normalizeDecimalDigits(value.trim()).replace(/[\s().-]/gu, '');
+  return normalizeDecimalDigits(value.trim()).replace(
+    /[\s().\-\u200e\u200f\u202a-\u202e\u2066-\u2069]/gu,
+    '',
+  );
 }
 
 export interface PhoneCountryDisplay {

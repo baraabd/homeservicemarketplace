@@ -172,8 +172,10 @@ function renderTask() {
   return router;
 }
 
-function pickAvatar() {
-  const input = screen.getByTestId('avatar-input-gallery') as HTMLInputElement;
+async function pickAvatar() {
+  // The task shell is available before its deferred form. Start the upload
+  // only once the real file input has mounted; do not mock away that boundary.
+  const input = (await screen.findByTestId('avatar-input-gallery')) as HTMLInputElement;
   const file = new File([new Uint8Array([1, 2, 3])], 'me.jpg', { type: 'image/jpeg' });
   fireEvent.change(input, { target: { files: [file] } });
 }
@@ -208,7 +210,7 @@ describe('Phase 4 — a photo upload is unsaved work for the exit contract', () 
       return { ...DRAFT(5), data: { ...DRAFT(5).data, profileImageUrl: 'https://cdn.test/a.jpg' } };
     });
 
-    pickAvatar();
+    await pickAvatar();
     await waitFor(() => expect(putAvatarBytes).toHaveBeenCalledTimes(1));
 
     fireEvent.click(screen.getByTestId('onboarding-v2-close'));
@@ -235,7 +237,7 @@ describe('Phase 4 — a photo upload is unsaved work for the exit contract', () 
 
     renderTask();
     await screen.findByTestId('task-screen-BASICS_IDENTITY');
-    pickAvatar();
+    await pickAvatar();
     await waitFor(() => expect(putAvatarBytes).toHaveBeenCalledTimes(1));
 
     // `beforeunload` only prompts if a listener calls preventDefault. Nothing
@@ -258,7 +260,7 @@ describe('Phase 4 — a photo upload is unsaved work for the exit contract', () 
 
     const router = renderTask();
     await screen.findByTestId('task-screen-BASICS_IDENTITY');
-    pickAvatar();
+    await pickAvatar();
     await waitFor(() => expect(putAvatarBytes).toHaveBeenCalledTimes(1));
 
     fireEvent.click(screen.getByTestId('onboarding-v2-close'));
@@ -276,7 +278,7 @@ describe('Phase 4 — a photo upload is unsaved work for the exit contract', () 
 
     const router = renderTask();
     await screen.findByTestId('task-screen-BASICS_IDENTITY');
-    pickAvatar();
+    await pickAvatar();
     await waitFor(() => expect(putAvatarBytes).toHaveBeenCalledTimes(1));
 
     fireEvent.click(screen.getByTestId('onboarding-v2-close'));
@@ -310,7 +312,7 @@ describe('Phase 4 — a photo upload is unsaved work for the exit contract', () 
 
     const router = renderTask();
     await screen.findByTestId('task-screen-BASICS_IDENTITY');
-    pickAvatar();
+    await pickAvatar();
 
     // Nothing outstanding: an upload the SERVER has acknowledged must not keep
     // holding the provider on the screen.

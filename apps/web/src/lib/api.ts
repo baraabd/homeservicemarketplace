@@ -4,6 +4,7 @@ import type { AxiosError, InternalAxiosRequestConfig } from 'axios';
 import { authRequestScope, isLocallySignedOut } from './auth-session-boundary';
 import { withAuthCookieLock } from './auth-cookie-lock';
 import { csrfCookieName, readCsrfCookie } from './auth-cookie-names';
+import { captureTechnicalTransportFailure } from './technical/technical-events';
 
 const CSRF_COOKIE_NAME = csrfCookieName(import.meta.env.VITE_AUTH_COOKIE_PREFIX);
 
@@ -88,6 +89,7 @@ api.interceptors.request.use((config: RetryableConfig) => {
 // refresh is logically wrong (login with wrong password should not trigger a
 // refresh attempt).
 const NO_RETRY_PATHS = new Set([
+  '/v1/technical/auth/login',
   '/v1/auth/config',
   '/v1/auth/forgot-password-otp',
   '/v1/auth/reset-password-otp',
@@ -165,6 +167,13 @@ api.interceptors.response.use(
     const config = error.config as RetryableConfig | undefined;
     requireCurrentScope(config);
     const url = config?.url ?? '';
+
+    captureTechnicalTransportFailure({
+      url,
+      code: error.code,
+      hasResponse: !!error.response,
+      cancelled: axios.isCancel(error),
+    });
 
     if (error.response?.status !== 401 || !config || NO_RETRY_PATHS.has(url)) {
       return Promise.reject(error);

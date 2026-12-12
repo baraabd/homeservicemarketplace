@@ -1,0 +1,41 @@
+# Sprint TM-02 — Technical response console and safe browser diagnostics
+
+## Purpose and delivered workflow
+
+An administrator needs an immediate, understandable view of technical failures that interrupt provider enrollment. The backend incident and account boundaries are delivered by TM-01; this sprint supplies the bilingual response console, administrator navigation and dedicated staff login.
+
+- `/admin/technical-errors` shows active-ticket and critical counters, filters, occurrence counts, first/last occurrence, assignee and status. An urgent banner in the administration shell links directly to critical incidents. Data refreshes every 15 seconds while the page is visible and supports manual refresh; failed refreshes remain explicit.
+- Ticket details show safe route templates, HTTP status, operation, onboarding step, request correlation, storage diagnosis, occurrence history and the audited response timeline. They do not contain raw stacks, request bodies, uploaded files or credentials.
+- Responders acknowledge, assign, prioritize, investigate and resolve incidents with a classified resolution and a bounded response note. Version checks and dirty-field updates prevent one responder from overwriting another's work. A concurrent change requires an explicit review of the latest version before saving.
+- `/technical/login` accepts the dedicated team's email and password. `/technical/incidents` and its detail routes restore and revoke the normal cookie-backed session. Customer/provider accounts cannot mount this workspace; technical sessions are routed away from marketplace pages. Backend authorization remains independently enforced.
+- The administrator can create, deactivate, restore or reset a dedicated technical account from the monitor. No default account/password is provided. Passwords are not retained in mutation results and the backend revokes sessions on disable/reset.
+- Provider review dossiers show deferred-step reminders from the selected snapshot, with links to the associated incident. A historical deferral is not represented as a current failure or a completed repair. Incident resolution never completes a provider's unfinished step.
+
+## Browser diagnostics and the supplied screenshots
+
+The working-hours screenshot already shows a successful application save. Its repeated `SyncroRedux`, `classifier.js`, `content.js` and RPC-port messages are absent from this repository and consistent with browser-extension code. This sprint does not suppress browser console errors or attribute the extension to an unverified vendor.
+
+The portfolio HTTP 503 is an application/storage failure. S1 preserves its safe reason code and TM-01 captures server evidence. This console displays whether storage is misconfigured, denied or unavailable. The screenshot does not establish which condition exists on the owner's Windows host.
+
+Authenticated browser reporting observes same-origin application errors and transport failures. It drops extension and third-party script provenance, cancels and ordinary server responses already captured by the API. Only allowlisted metadata enters a bounded in-memory queue; repeated bursts are deduplicated and reporting is best effort. Logout discards pending observations and prevents their delivery under a different identity. The reporting endpoint cannot recursively report its own failure.
+
+## Accessibility and presentation
+
+The console supports Arabic RTL and English, mobile/tablet/desktop, clear ticket priority, native labelled controls, visible keyboard focus, touch targets of at least 44 pixels, dark presentation and reduced motion. The existing provider service and phone improvements remain separate UX-01/UX-02 sprints.
+
+## Verification
+
+- Focused UI and diagnostic tests cover sanitized metadata, extension exclusion, offline retry, recursion prevention, identity changes, filters, unavailable data, storage diagnosis, pagination bounds and concurrent response edits.
+- Production Chromium acceptance covers both languages at 375, 768 and 1440 pixels: administrator counters/urgent links, wrong-password refusal without refresh, staff deep-link login through assignment/resolution/logout, customer denial before incident fetch, keyboard focus, touch geometry, overflow and concurrent note preservation. These browser scenarios use explicit presentation fixtures; TM-01 separately proves real PostgreSQL/Redis/HTTP authorization and persistence.
+- The administrator dossier tests cover snapshot-specific deferred reminders and incident navigation in both languages.
+- Web/browser TypeScript, lint, production build and current-head GitHub checks are required before merge. Exact completed results are recorded in the PR acceptance metadata.
+
+Combined local verification on develop `33229a7d790ef3787fa4ecb39c6c94b6e26879c7`, with all reviewed recovery, backend and UX changes integrated: **3,927 web tests across 300 files** and **162 production Chromium executions** across the console, technical recovery, basic details, service selection and font-startup suites passed. Browser coverage includes Arabic/English and desktop/tablet/mobile. Web and E2E TypeScript, production build, and scoped lint passed. All ten unchanged R27 bundle gates passed, including onboarding **68.3 KiB / 75 KiB**, authentication **19.9 KiB / 20 KiB**, and shell **184.1 KiB / 185 KiB**. The repository-wide web lint completed with zero errors and its existing warnings.
+
+The isolated CSRF test fixtures now use one explicit cookie path and deterministic expiry; randomized API test order passed all 38 cases without changing production authentication behavior. Upload-exit fixtures await the actual lazy-mounted basic-details input before selecting a file; all 41 related cases retain their upload, discard, navigation and beforeunload assertions. The final change after the successful browser/build/budget run affects test timing only.
+
+## Operating limits and rollback
+
+The monitor records and coordinates repairs; it does not change application code or infrastructure automatically. The browser queue is bounded and transient. A database outage can prevent incident persistence, so protected server logs remain the fallback. No deployment, owner-machine configuration or external notification to a person is performed by this source change.
+
+Revert the console source through a reviewed change if necessary. Keep backend forward migrations and incident/deferral history so operational evidence and provider reminders survive.

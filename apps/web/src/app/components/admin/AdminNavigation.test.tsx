@@ -10,6 +10,9 @@ vi.mock('./AdminNotificationsBell', () => ({ AdminNotificationsBell: () => null 
 vi.mock('../../../lib/support/support-api', () => ({
   useSupportStats: () => ({ data: undefined }),
 }));
+vi.mock('../../../lib/technical/technical-api', () => ({
+  useTechnicalStats: () => ({ data: undefined }),
+}));
 vi.mock('./AdminRouteContent', () => ({
   AdminRouteContent: () => {
     const location = useLocation();

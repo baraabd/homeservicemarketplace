@@ -82,6 +82,7 @@ interface AuthContextValue {
   login: (data: authApi.LoginInput) => Promise<OtpChallengeResponse>;
   register: (data: authApi.RegisterInput) => Promise<OtpChallengeResponse>;
   verifyOtp: (challengeId: string, code: string) => Promise<void>;
+  technicalLogin: (email: string, password: string) => Promise<void>;
   resendOtp: (challengeId: string) => Promise<authApi.OtpResendResponse>;
   logout: () => Promise<void>;
   logoutState: 'idle' | 'pending' | 'confirmed' | 'unconfirmed';
@@ -138,6 +139,22 @@ function AuthProviderInner({ children }: { children: ReactNode }) {
     retry: (failureCount, err) => !isCancel(err) && !isUnauthorized(err) && failureCount < 2,
     retryDelay: (attempt) => Math.min(1000 * 2 ** attempt, 5000),
   });
+
+  const technicalUser = user?.roles.includes('technical') ?? false;
+  useEffect(() => {
+    if (!user?.id || technicalUser) return;
+    let active = true;
+    let detach: (() => void) | undefined;
+    void import('./technical/technical-monitoring')
+      .then((module) => {
+        if (active) detach = module.attachTechnicalMonitoring();
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+      detach?.();
+    };
+  }, [user?.id, technicalUser]);
 
   // Listen for the session-expired event from the 401 interceptor.
   // Flip the auth observer to null so the UI immediately reflects "logged
@@ -204,7 +221,7 @@ function AuthProviderInner({ children }: { children: ReactNode }) {
   // a logout therefore tears the connection down without any extra
   // wiring here.
   useRealtimeSocket({
-    enabled: !!user,
+    enabled: !!user && !user.roles.includes('technical'),
     // Sprint 7.x — the web access JWT lives in the httpOnly `hsm_at`
     // cookie that JS cannot read. The Socket.IO handshake re-uses
     // the underlying HTTP CONNECT with `withCredentials: true`, so
@@ -245,23 +262,23 @@ function AuthProviderInner({ children }: { children: ReactNode }) {
   // brand. Shared dedupe collapses socket+polling duplicates into
   // one UX event.
   useNotificationArrivalWatcher({
-    enabled: !!user,
+    enabled: !!user && !user.roles.includes('technical'),
     currentUserId: user?.id ?? null,
     experience: 'seeker',
   });
   useNotificationArrivalWatcher({
-    enabled: !!user,
+    enabled: !!user && !user.roles.includes('technical'),
     currentUserId: user?.id ?? null,
     experience: 'provider',
   });
 
-  const verifyOtp = useCallback(
-    async (challengeId: string, code: string) => {
+  const completeSignIn = useCallback(
+    async (authenticate: () => Promise<void>) => {
       // A previous logout must finish (or time out) before a new cookie-
       // issuing call; its delayed response must not clear the new login.
       await logoutFlight.current;
       const intent = ++authIntent.current;
-      await authApi.verifyOtp(challengeId, code);
+      await authenticate();
       if (intent !== authIntent.current) throw new Error('The sign-in attempt was cancelled');
       await clearAuthSession(qc);
       if (intent !== authIntent.current) throw new Error('The sign-in attempt was cancelled');
@@ -273,6 +290,17 @@ function AuthProviderInner({ children }: { children: ReactNode }) {
       setSessionExpired(false);
     },
     [qc],
+  );
+
+  const verifyOtp = useCallback(
+    (challengeId: string, code: string) =>
+      completeSignIn(() => authApi.verifyOtp(challengeId, code)),
+    [completeSignIn],
+  );
+  const technicalLogin = useCallback(
+    (email: string, password: string) =>
+      completeSignIn(() => authApi.technicalLogin(email, password)),
+    [completeSignIn],
   );
 
   const doLogout = useCallback(async () => {
@@ -317,6 +345,7 @@ function AuthProviderInner({ children }: { children: ReactNode }) {
         login: authApi.login,
         register: authApi.register,
         verifyOtp,
+        technicalLogin,
         resendOtp: authApi.resendOtp,
         logout: doLogout,
         logoutState,

@@ -662,7 +662,7 @@ test.describe('provider onboarding v2 — the edit survives', () => {
     const offered = (await choices.evaluateAll((nodes) =>
       nodes.map((n) => ({
         id: (n.getAttribute('data-testid') ?? '').replace('specialty-choice-', ''),
-        checked: n.querySelector<HTMLInputElement>('input[type="checkbox"]')?.checked === true,
+        checked: n.getAttribute('aria-pressed') === 'true',
       })),
     )) as Array<{ id: string; checked: boolean }>;
 
@@ -674,20 +674,17 @@ test.describe('provider onboarding v2 — the edit survives', () => {
 
     const [firstLeaf, secondLeaf] = free;
     const expectedSet = [...already, firstLeaf, secondLeaf].sort();
-    // A user presses the ROW, not the input: the real checkbox is visually
-    // hidden behind its styled span, which is what a label is for. Clicking the
-    // input directly is both blocked by the span and less faithful to the
-    // gesture under test.
+    // The full card is a native toggle button; its pressed state is the
+    // same state announced to a screen reader and persisted by the API.
     const row = (id: string) => page.getByTestId(`specialty-choice-${id}`);
-    const box = (id: string) =>
-      page.locator(`[data-testid="specialty-choice-${id}"] input[type="checkbox"]`);
+    const box = row;
 
     await row(firstLeaf).click();
     await row(secondLeaf).click();
 
     // The tick is the provider's own feedback and must not wait for the server.
-    await expect(box(firstLeaf)).toBeChecked();
-    await expect(box(secondLeaf)).toBeChecked();
+    await expect(box(firstLeaf)).toHaveAttribute('aria-pressed', 'true');
+    await expect(box(secondLeaf)).toHaveAttribute('aria-pressed', 'true');
 
     // Remove one and put it back while saves are still settling — the path that
     // used to resurrect a de-selected specialty.

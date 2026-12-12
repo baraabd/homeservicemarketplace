@@ -65,7 +65,43 @@ export function RequireAuth() {
     }
     return <Navigate to="/login" state={{ returnTo }} replace />;
   }
+  if (user?.roles.includes('technical')) return <Navigate to="/technical/incidents" replace />;
   return <ForwardingOutlet key={user?.id} />;
+}
+
+export function RequireTechnical() {
+  const { isAuthenticated, isLoading, user, logout } = useAuth();
+  const location = useLocation();
+  if (isLoading) return <AuthLoadingScreen />;
+  if (!isAuthenticated) {
+    return (
+      <Navigate
+        to="/technical/login"
+        state={{ returnTo: fullTarget(location.pathname, location.search, location.hash) }}
+        replace
+      />
+    );
+  }
+  if (!user?.roles.some((role) => role === 'technical' || role === 'admin')) {
+    return (
+      <section className="mx-auto my-16 max-w-lg space-y-4 rounded-2xl border p-8" role="alert">
+        <h1 className="text-xl font-bold">
+          Technical team access required · يلزم حساب الفريق التقني
+        </h1>
+        <p>
+          Your account cannot access incident details. · حسابك لا يملك صلاحية عرض تفاصيل الأعطال.
+        </p>
+        <button
+          className="min-h-11 rounded-xl border px-4"
+          type="button"
+          onClick={() => void logout()}
+        >
+          Sign out · تسجيل الخروج
+        </button>
+      </section>
+    );
+  }
+  return <ForwardingOutlet key={user.id} />;
 }
 
 // ─── GuestOnly ───────────────────────────────────────────────────────────────

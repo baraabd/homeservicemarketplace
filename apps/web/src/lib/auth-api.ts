@@ -84,6 +84,14 @@ export async function verifyOtp(challengeId: string, code: string): Promise<void
   });
 }
 
+/** Dedicated staff login; ordinary customer/provider authentication remains OTP based. */
+export async function technicalLogin(email: string, password: string): Promise<void> {
+  await withAuthCookieLock(authRequestScope(), async () => {
+    await api.post('/v1/technical/auth/login', { email, password }, { timeout: 15_000 });
+    recordVerifiedLogin();
+  });
+}
+
 export async function resendOtp(challengeId: string): Promise<OtpResendResponse> {
   const { data } = await api.post<OtpResendResponse>('/v1/auth/resend-otp', { challengeId });
   if (

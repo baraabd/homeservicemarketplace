@@ -36,6 +36,8 @@ export interface BasicsCopy {
    */
   phoneNotVerified: string;
   phoneVerified: string;
+  verifiedLoginPhone: string;
+  phoneCountryIndependent: string;
   required: string;
   saving: string;
   saved: string;
@@ -63,10 +65,13 @@ export const BASICS_COPY: Record<Lang, BasicsCopy> = {
     legalNameHint: 'Exactly as it appears on your registration.',
     displayName: 'Customer-facing name',
     phone: 'Phone number',
-    phoneInvalid: 'Enter a phone number in international format, starting with +.',
-    phoneNotVerified: 'SMS verification is not active yet and will not block submission.',
+    phoneInvalid: 'Choose your phone country and enter the complete number.',
+    phoneNotVerified:
+      'Choose your phone country, then enter your number. The calling code is added for you. You can also paste a full international number.',
     phoneVerified:
       'This is the verified phone number you used to sign in. It cannot be changed here.',
+    verifiedLoginPhone: 'Verified sign-in number',
+    phoneCountryIndependent: 'Changing your work location does not change this phone number.',
     required: 'Required',
     saving: 'Saving…',
     saved: 'Saved',
@@ -92,9 +97,12 @@ export const BASICS_COPY: Record<Lang, BasicsCopy> = {
     legalNameHint: 'كما يظهر تماماً في السجل التجاري.',
     displayName: 'الاسم الذي يراه العملاء',
     phone: 'رقم الهاتف',
-    phoneInvalid: 'أدخل رقم هاتف بصيغة دولية تبدأ بعلامة +.',
-    phoneNotVerified: 'التوثيق عبر الرسائل غير مفعّل حالياً ولن يمنع الإرسال.',
+    phoneInvalid: 'اختر دولة رقم هاتفك وأدخل الرقم كاملاً.',
+    phoneNotVerified:
+      'اختر دولة رقم هاتفك، ثم أدخل الرقم فقط. نضيف مفتاح الدولة تلقائياً. يمكنك أيضاً لصق الرقم الدولي كاملاً.',
     phoneVerified: 'هذا رقم الهاتف الموثّق الذي استخدمته للدخول. لا يمكن تعديله هنا.',
+    verifiedLoginPhone: 'رقم الدخول الموثّق',
+    phoneCountryIndependent: 'تغيير دولة العمل لا يغيّر رقم هاتفك الموثّق.',
     required: 'مطلوب',
     saving: 'جارٍ الحفظ…',
     saved: 'تم الحفظ',
