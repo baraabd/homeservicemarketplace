@@ -161,12 +161,20 @@ async function start(
   return response.json() as Promise<IntakeSessionView>;
 }
 
+function expectNoUnrelatedHazards(draft: IntakeSessionView) {
+  expect(draft.questions.find((question) => question.id === 'hazards')).toBeUndefined();
+  expect(draft.answers.hazards).toBeUndefined();
+  expect(draft.evaluation.missingRequiredIds).not.toContain('hazards');
+  expect(draft.evaluation.readiness).not.toBe('safety_hold');
+}
+
 async function answer(
   page: Page,
   lang: Lang,
   draft: IntakeSessionView,
   question: IntakeQuestion,
 ): Promise<IntakeSessionView> {
+  expect(question, 'The fixture must answer an active server-owned question').toBeDefined();
   const field = page.locator(`fieldset[data-question-id="${question.id}"]`);
   await expect(field).toBeVisible();
   const pending = reply(page, `${ROOT}/${draft.id}`, 'PATCH');
@@ -331,12 +339,14 @@ test('English intake resumes persisted answers, reports honest guided AI fallbac
   const account = await customer(context, page, 'en');
   await openIntake(page, 'en');
   let draft = await start(page, 'en');
+  expectNoUnrelatedHazards(draft);
   draft = await answer(
     page,
     'en',
     draft,
-    draft.questions.find((question) => question.group === 'safety')!,
+    draft.questions.find((question) => question.id === 'propertyType')!,
   );
+  expect(draft.answers.propertyType).toBe('unknown');
   const beforeReload = draft;
   await page.reload();
   await openIntake(page, 'en');
@@ -348,10 +358,19 @@ test('English intake resumes persisted answers, reports honest guided AI fallbac
   expect(draft.id).toBe(beforeReload.id);
   expect(draft.revision).toBe(beforeReload.revision);
   expect(draft.answers).toEqual(beforeReload.answers);
+  // Automatic assistance does not call an unconfigured provider, but the
+  // explicit manual action remains available and returns the honest fallback.
+  expect(draft.ai.reason).toBe('not_configured');
+  const manualAssistance = page.getByRole('button', { name: copy.en.assist, exact: true });
+  await expect(manualAssistance).toBeEnabled();
   const assisting = reply(page, `${ROOT}/${draft.id}/assist`, 'POST');
-  await page.getByRole('button', { name: copy.en.assist, exact: true }).click();
+  await manualAssistance.click();
   const assistResponse = await assisting;
   expect(assistResponse.status()).toBe(200);
+  expect(assistResponse.request().postDataJSON()).toMatchObject({
+    expectedRevision: draft.revision,
+    locale: 'en',
+  });
   const assisted = (await assistResponse.json()) as { revision: number; result: IntakeAiResult };
   expect(assisted.revision).toBe(draft.revision);
   expect(assisted.result.mode).toBe('guided');
@@ -372,12 +391,14 @@ test('Arabic inspection follows the real RTL journey and publishes its native Ar
   const account = await customer(context, page, 'ar');
   await openIntake(page, 'ar');
   let draft = await start(page, 'ar', 'inspect');
+  expectNoUnrelatedHazards(draft);
   draft = await answer(
     page,
     'ar',
     draft,
-    draft.questions.find((question) => question.group === 'safety')!,
+    draft.questions.find((question) => question.id === 'propertyType')!,
   );
+  expect(draft.answers.propertyType).toBe('unknown');
   await responsiveEvidence(page, 'ar', info);
   draft = await complete(page, 'ar', draft);
   expect(draft.review.requiresInspection).toBe(true);
@@ -429,7 +450,21 @@ test('a stale tab preserves unsaved text and a real danger answer blocks publica
     if (new URL(pending.url()).pathname === '/v1/me/requests' && pending.method() === 'POST')
       requestCreations++;
   });
+  expectNoUnrelatedHazards(draft);
+  // A plumbing category alone is not a reported danger. Introduce a real
+  // uncertain observation through the form, then explicitly confirm it.
+  const observation = 'I am not sure if there is a smell of gas near the water heater.';
+  const observing = reply(other, `${ROOT}/${draft.id}`, 'PATCH');
+  await other.locator('#intake-description').fill(observation);
+  const observed = await observing;
+  expect(observed.status()).toBe(200);
+  draft = (await observed.json()) as IntakeSessionView;
+  expect(draft.description).toBe(observation);
+  expect(draft.evaluation.readiness).toBe('incomplete');
+  expect(draft.evaluation.missingRequiredIds).toContain('hazards');
   const hazard = draft.questions.find((question) => question.group === 'safety')!;
+  expect(hazard, 'The gas observation must activate its specific safety question').toBeDefined();
+  expect(hazard.options!.map((option) => option.value)).toEqual(['none', 'gas_smell', 'unknown']);
   const danger = reply(other, `${ROOT}/${draft.id}`, 'PATCH');
   await other
     .locator(`fieldset[data-question-id="${hazard.id}"]`)
@@ -441,6 +476,8 @@ test('a stale tab preserves unsaved text and a real danger answer blocks publica
   expect(dangerous.status()).toBe(200);
   const held = (await dangerous.json()) as IntakeSessionView;
   expect(held.evaluation.readiness).toBe('safety_hold');
+  expect(held.evaluation.canPublish).toBe(false);
+  expect(held.answers.hazards).toEqual(['gas_smell']);
   await expect(other.getByTestId('intake-safety-alert')).toBeVisible();
   await expect(other.getByTestId('intake-safety-alert')).toBeInViewport();
   await expect(other.getByRole('button', { name: copy.en.review, exact: true })).toBeDisabled();
@@ -448,6 +485,7 @@ test('a stale tab preserves unsaved text and a real danger answer blocks publica
   const persisted = await api<IntakeSessionView>(account.jar, `${ROOT}/${draft.id}`);
   expect(persisted.body.status).toBe('DRAFT');
   expect(persisted.body.evaluation.readiness).toBe('safety_hold');
+  expect(persisted.body.answers.hazards).toEqual(['gas_smell']);
   await other.screenshot({ path: info.outputPath('intake-en-safety-hold.png') });
   await other.close();
 });
@@ -491,6 +529,7 @@ test('all services are available and a mixed electrical request keeps its detail
   const creation = await creating;
   expect(creation.status()).toBe(201);
   let current = (await creation.json()) as IntakeSessionView;
+  expectNoUnrelatedHazards(current);
   await page.getByRole('button', { name: copy.ar.showAll, exact: true }).click();
 
   async function setAnswer(itemId: string, id: string, value: IntakeAnswerValue) {
@@ -518,7 +557,6 @@ test('all services are available and a mixed electrical request keeps its detail
     }
   }
   const firstId = current.workItems![0]!.id;
-  await setAnswer(firstId, 'hazards', ['none']);
   await setAnswer(firstId, 'propertyType', 'apartment');
   await setAnswer(firstId, 'asset', 'fan');
   await setAnswer(firstId, 'assetType', 'ceiling');
@@ -531,6 +569,7 @@ test('all services are available and a mixed electrical request keeps its detail
   await setAnswer(firstId, 'faultExtent', 'one_item');
   await setAnswer(firstId, 'materialsProvider', 'provider');
   await setAnswer(firstId, 'urgency', 'regular');
+  expectNoUnrelatedHazards(current);
   expect(current.evaluation.canPublish).toBe(true);
 
   const adding = reply(page, `${ROOT}/${current.id}`, 'PATCH');
@@ -549,6 +588,9 @@ test('all services are available and a mixed electrical request keeps its detail
   await setAnswer(secondId, 'workArea', ['living_room', 'entrance']);
   await setAnswer(secondId, 'existingConnections', 'ready');
   await setAnswer(secondId, 'materialsProvider', 'customer');
+  expect(current.workItems![1]!.evaluation.missingRequiredIds).toEqual(['installationSite']);
+  await setAnswer(secondId, 'installationSite', 'prepared_location');
+  expectNoUnrelatedHazards(current);
   expect(current.evaluation.canPublish).toBe(true);
   expect(current.workItems).toHaveLength(2);
   expect(current.workItems![0]).toMatchObject({
@@ -568,6 +610,7 @@ test('all services are available and a mixed electrical request keeps its detail
       assetType: 'bulbs',
       quantity: 4,
       workArea: ['living_room', 'entrance'],
+      installationSite: 'prepared_location',
     },
   });
 

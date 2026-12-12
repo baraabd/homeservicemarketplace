@@ -25,6 +25,10 @@ this document does not treat an older successful run as acceptance of a new tree
    supplies a deny-by-default current-membership lookup without overriding the
    actual JWT guard. Three additional real JWT/HTTP cases prove technical-only
    confinement, same-token membership revocation, and fresh session discovery.
+   Full hosted database acceptance subsequently exposed the same missing token
+   indirectly through the password-reset fixture's controller decorators. That
+   fixture now registers its existing real isolated Prisma client; the correction
+   changes three setup lines and retains every HTTP/OTP/reset/replay assertion.
 3. **Policy recovery fixture:** its owned HTTP/CORS server allowed only
    `X-Client-Kind`; the new diagnostic header prevented the browser from sending
    the subsequent policy GET. Its explicit allowlist now includes
@@ -54,6 +58,17 @@ this document does not treat an older successful run as acceptance of a new tree
    retry, successful publication or departure. Repeated failures create a fresh
    message without touching unrelated notifications. The regressions reproduce
    on the previous source and pass with this correction.
+8. **Real-browser fixture assumptions:** four existing intake cases assumed an
+   unconditional safety question even for an ordinary sink leak or fan repair.
+   The mixed installation case also omitted the new required installation-site
+   answer. The fixtures now assert that unrelated hazard questions are absent,
+   persist an actual projected property answer, and explicitly answer installation
+   preparation. The positive safety case introduces an uncertain gas observation
+   through the textarea, then confirms the gas checkbox and proves the transition
+   to a persisted safety hold. Conflict, unsaved text, manual AI fallback,
+   publication, idempotency, multi-item media and zero-console/API-error assertions
+   remain active. The application correctly rejects incomplete installation
+   details; no readiness or safety rule is weakened.
 
 ## Integration invariants
 
@@ -83,17 +98,20 @@ this document does not treat an older successful run as acceptance of a new tree
 
 ## Local verification before publication
 
-| Check                                            | Result                                                                                                           |
-| ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------- |
-| Complete web unit/component suite                | 4,103 passed across 309 files; no failures or skipped cases                                                      |
-| Document/read/reporter regressions               | Included in the complete web suite; all original lifecycle assertions retained                                   |
-| Actual Chromium startup suite                    | 7/7 passed, including legacy-config control, all-app policy recovery, unavailable API and occupied port behavior |
-| Real JWT/session fixture and related role guards | 25/25 passed across three suites; the session fixture itself passed 12/12                                        |
-| Real PostgreSQL, Redis and HTTP acceptance       | 53/53 passed across six suites on disposable PostgreSQL 16.16 and Redis 7.4.2 with all 92 migrations applied     |
-| Web and browser-harness TypeScript               | Passed                                                                                                           |
-| API production build and Prisma generation       | Passed                                                                                                           |
-| Existing R27 bundle limits                       | 10/10 passed: shell 184.9/185 KiB, auth 19.9/20 KiB, onboarding 69.4/75 KiB                                      |
-| Changed-source lint and whitespace checks        | Passed                                                                                                           |
+| Check                                                 | Result                                                                                                                                                |
+| ----------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Complete web unit/component suite                     | 4,103 passed across 309 files; no failures or skipped cases                                                                                           |
+| Document/read/reporter regressions                    | Included in the complete web suite; all original lifecycle assertions retained                                                                        |
+| Production Chromium feature acceptance                | 69/69 passed across desktop/tablet/mobile, with no retries or skipped cases                                                                           |
+| Real-service intake browser acceptance                | 4/4 passed against actual API, PostgreSQL, Redis and official Mailpit; preserves bilingual publication, conflict, safety and real signed-media checks |
+| Actual Chromium startup suite                         | 7/7 passed, including legacy-config control, all-app policy recovery, unavailable API and occupied port behavior                                      |
+| Real JWT/session fixture and related role guards      | 25/25 passed across three suites; the session fixture itself passed 12/12                                                                             |
+| Password-reset fixture plus session/guard regressions | 21/21 passed across three suites with no skips; includes both real password-reset HTTP cases after reproducing their setup failures                   |
+| Real PostgreSQL, Redis and HTTP acceptance            | 53/53 passed across six suites on disposable PostgreSQL 16.16 and Redis 7.4.2 with all 92 migrations applied                                          |
+| Web and browser-harness TypeScript                    | Passed                                                                                                                                                |
+| API production build and Prisma generation            | Passed                                                                                                                                                |
+| Existing R27 bundle limits                            | 10/10 passed: shell 184.9/185 KiB, auth 19.9/20 KiB, onboarding 69.4/75 KiB                                                                           |
+| Changed-source lint and whitespace checks             | Passed                                                                                                                                                |
 
 The local startup run uses the installed Chromium executable through a scratch
 launcher configuration, retaining the tracked suite's cases, timeouts, retries
@@ -111,13 +129,26 @@ Railway deployment is requested or performed by this repair.
 
 The database acceptance exercised intake publication, media storage failure
 capture, current-role and revoked-role access, incident origins/deduplication,
-concurrent incident updates and actual AppModule shutdown. Its 1,460 tracked
-API/contracts/schema/test files retain SHA-256
+concurrent incident updates and actual AppModule shutdown. Before the final
+password-reset fixture correction, its 1,460 tracked API/contracts/schema/test
+files retained SHA-256
 `1c06c57136aaae3423dcf59508d03ccdd227f93e4c54312279abdfde8d30475d`
-after both browser corrections. An initial intake setup run lacked the reference
+after both browser corrections. The final correction changes only the isolated
+password-reset test module's three setup lines; production API, schema, contracts
+and the 53 service cases are unchanged. An initial intake setup run lacked the reference
 service catalog in its fresh database; the repository catalog initializer fixed
 that prerequisite, and the affected 19 cases passed on a new disposable database.
 No assertion or application code was changed to obtain that result.
+
+The final real-service intake run uses PostgreSQL 16.16, Redis 7.4.2, official
+Mailpit 1.35.0, the compiled API, the production V2 web build and Chromium with one
+worker and zero retries. Authentication, draft, AI, publication and media API
+responses are not substituted. The unchanged spec first reproduced all four
+hosted fixture failures; the corrected complete inventory passed. Its signed
+uploads were fetched and decoded as actual images. Local initialization of the
+explicit email policy is restricted to the scratch runner's freshly created and
+owned database; the CI-only initializer remains unchanged, and hosted CI still
+uses its own approved fixture path.
 
 ## Historical PR278
 
