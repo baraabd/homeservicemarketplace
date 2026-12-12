@@ -8,6 +8,11 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   CANONICAL_VIEWPORT,
   MAX_DIFF_PIXEL_RATIO,
+  SERVICE_SELECTION_REFERENCE_VERSION,
+  PHONE_ENTRY_REFERENCE_FILE,
+  PHONE_ENTRY_REFERENCE_VERSION,
+  referenceFileForState,
+  referenceVersionForState,
   SCREEN_STATES,
   TASK_SCREENS,
   ONBOARDING_REPAIR_REVISION,
@@ -118,6 +123,7 @@ function writeHonestCell(
       stateId: STATE_BASICS.id,
       locale: 'en',
       diffPixelRatio: ratio,
+      referenceVersion: PHONE_ENTRY_REFERENCE_VERSION,
       ...metricsOver,
     }),
   );
@@ -986,5 +992,88 @@ describe('state ownership is exhaustive and cannot silently shrink', () => {
     for (const screen of TASK_SCREENS) {
       expect(SCREEN_STATES[screen].length, screen).toBeGreaterThan(0);
     }
+  });
+});
+
+describe('the requested service-toggle reference retains the pixel gate', () => {
+  const state = PHASE5_STATES.find((entry) => entry.id === 4)!;
+  const serviceCell = (referenceVersion: string | undefined, pixels = 20) => {
+    const dir = join(root, state.slug, 'en', '390');
+    mkdirSync(dir, { recursive: true });
+    writeHonestCell(dir, pixels, { stateId: 4, referenceVersion });
+    return canonicalCellEvidence(root, state, 'en');
+  };
+
+  it('accepts independently verified pixels for the named service reference', () => {
+    const evidence = serviceCell(SERVICE_SELECTION_REFERENCE_VERSION);
+    expect(canonicalCellPasses(evidence)).toBe(true);
+    expect(evidence.revisedPresentationAccepted).toBe(false);
+    expect(revisionIdForState(4)).toBeNull();
+    expect(revisionChecks(4, 'en')).toEqual([]);
+  });
+
+  it.each([undefined, 'HISTORICAL_PROTOTYPE_09B29', STATUS_RECOVERY_REVISION])(
+    'refuses a stale or unrelated design identity %s despite matching pixels',
+    (referenceVersion) => {
+      const evidence = serviceCell(referenceVersion);
+      expect(canonicalCellPasses(evidence)).toBe(false);
+      expect(evidence.problems).toContain(
+        'metrics do not identify the requested service-toggle reference',
+      );
+    },
+  );
+
+  it('refuses real differences above the unchanged 0.005 budget', () => {
+    const evidence = serviceCell(
+      SERVICE_SELECTION_REFERENCE_VERSION,
+      Math.floor(CANONICAL_PIXELS * 0.005) + 1,
+    );
+    expect(evidence.recomputedRatio).toBeGreaterThan(0.005);
+    expect(canonicalCellPasses(evidence)).toBe(false);
+  });
+});
+
+describe('the requested phone-entry reference retains the pixel gate', () => {
+  const phoneCell = (referenceVersion: string | undefined, pixels = 20) => {
+    const dir = cell();
+    mkdirSync(dir, { recursive: true });
+    writeHonestCell(dir, pixels, { referenceVersion });
+    return canonicalCellEvidence(root, STATE_BASICS, 'en');
+  };
+
+  it('accepts verified pixels only for the independent state-3 reference', () => {
+    expect(
+      PHASE5_STATES.filter(
+        (state) => referenceFileForState(state.id) === PHONE_ENTRY_REFERENCE_FILE,
+      ).map((state) => state.id),
+    ).toEqual([3]);
+    expect(referenceVersionForState(3)).toBe(PHONE_ENTRY_REFERENCE_VERSION);
+    expect(referenceVersionForState(4)).toBe(SERVICE_SELECTION_REFERENCE_VERSION);
+    expect(referenceVersionForState(2)).toBe('HISTORICAL_PROTOTYPE_09B29');
+    const evidence = phoneCell(PHONE_ENTRY_REFERENCE_VERSION);
+    expect(canonicalCellPasses(evidence)).toBe(true);
+    expect(evidence.revisedPresentationAccepted).toBe(false);
+    expect(revisionIdForState(3)).toBeNull();
+    expect(revisionChecks(3, 'en')).toEqual([]);
+  });
+
+  it.each([undefined, 'HISTORICAL_PROTOTYPE_09B29', SERVICE_SELECTION_REFERENCE_VERSION])(
+    'refuses a stale or unrelated phone design identity %s despite matching pixels',
+    (referenceVersion) => {
+      const evidence = phoneCell(referenceVersion);
+      expect(canonicalCellPasses(evidence)).toBe(false);
+      expect(evidence.problems).toContain(
+        'metrics do not identify the requested phone-entry reference',
+      );
+    },
+  );
+
+  it('refuses real phone differences above the unchanged 0.005 budget', () => {
+    const evidence = phoneCell(
+      PHONE_ENTRY_REFERENCE_VERSION,
+      Math.floor(CANONICAL_PIXELS * 0.005) + 1,
+    );
+    expect(evidence.recomputedRatio).toBeGreaterThan(0.005);
+    expect(canonicalCellPasses(evidence)).toBe(false);
   });
 });

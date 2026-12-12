@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="ar">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Provider service toggles — design reference 2026-12-12</title>
+    <!--
+      Independent state-4 design source for the owner's 2026-12-12 request.
+      This document does not import the application, its components or its CSS.
+      Historical provider-onboarding-prototype.html remains unchanged.
+      The Phase 5 instrument supplies its existing pinned fonts and icons.
+    -->
+    <style>
+      * { box-sizing: border-box; }
+      body { margin: 0; padding: 16px; font: 14px/21px Inter, Arial, sans-serif; }
+      button, input, select { font: inherit; }
+      button { cursor: pointer; }
+      #hsm-provider-journey {
+        --hsm-bg: #f8fafc;
+        --hsm-surface: #fff;
+        --hsm-border: #e2e8f0;
+        --hsm-border-strong: #cbd5e1;
+        --hsm-text: #0f172a;
+        --hsm-muted: #475569;
+        --hsm-accent: #2563eb;
+        --hsm-accent-strong: #1d4ed8;
+        --hsm-accent-soft: #eff6ff;
+        color: var(--hsm-text);
+        color-scheme: light;
+        display: grid;
+        justify-items: center;
+        gap: 10px;
+      }
+      #hsm-provider-journey [dir="rtl"] { font-family: Cairo, Tahoma, Arial, sans-serif; }
+      .reference-controls { display: flex; gap: 8px; width: 390px; }
+      .reference-controls select { flex: 1; }
+      .reference-controls button, .reference-controls select { min-height: 44px; }
+      .hsm-phone { width: 390px; background: var(--hsm-surface); }
+      #hsm-phone-content { min-height: 844px; background: var(--hsm-bg); }
+      .hsm-phone-inner { position: relative; min-height: 844px; display: flex; flex-direction: column; }
+      .hsm-topbar {
+        display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px;
+        align-items: center; min-height: 64px; padding: 8px 12px;
+        border-bottom: 1px solid var(--hsm-border); background: var(--hsm-surface);
+      }
+      .hsm-topbar-title { min-width: 0; text-align: start; }
+      .hsm-topbar h1 { margin: 0; font-size: 17px; line-height: 1.45; font-weight: 700; }
+      .hsm-topbar p { margin: 1px 0 0; color: var(--hsm-muted); font-size: 12px; }
+      .hsm-icon-action {
+        width: 44px; height: 44px; border: 0; border-radius: 12px;
+        background: transparent; color: var(--hsm-muted); display: grid; place-items: center;
+      }
+      .hsm-progress { height: 4px; background: #f1f5f9; }
+      .hsm-progress span { display: block; width: 28%; height: 100%; background: var(--hsm-accent); }
+      .hsm-main { flex: 1; display: flex; flex-direction: column; gap: 18px; padding: 20px 16px 112px; }
+      .hsm-kicker { margin: 0; color: var(--hsm-accent-strong); font-size: 13px; font-weight: 700; }
+      .hsm-heading { margin: 0; font-size: 24px; line-height: 1.35; font-weight: 700; }
+      .service-search { position: relative; display: grid; gap: 7px; }
+      .service-search label { font-size: 13px; font-weight: 700; }
+      .service-search input {
+        width: 100%; min-height: 48px; padding: 12px 13px; padding-inline-start: 42px;
+        border: 1px solid var(--hsm-border-strong); border-radius: 10px;
+        background: var(--hsm-surface); color: var(--hsm-text); font-size: 16px;
+      }
+      .service-search input::placeholder { color: var(--hsm-muted); opacity: 1; }
+      .service-search > svg { position: absolute; inset-inline-start: 13px; top: 42px; color: var(--hsm-muted); }
+      .selection-help { display: flex; flex-direction: column; gap: 8px; }
+      .selection-help p { margin: 0; color: var(--hsm-muted); font-size: 12px; line-height: 1.6; }
+      .selection-count { color: var(--hsm-accent-strong); font-size: 13px; font-weight: 700; }
+      .service-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+      .service-toggle {
+        display: flex; flex-direction: column; align-items: flex-start; gap: 12px;
+        width: 100%; height: 100%; min-width: 0; min-height: 144px; padding: 12px;
+        border: 2px solid var(--hsm-border-strong); border-radius: 16px;
+        background: var(--hsm-surface); color: var(--hsm-text); text-align: start;
+      }
+      .service-toggle[aria-pressed="true"] { border-color: var(--hsm-accent); background: var(--hsm-accent-soft); }
+      .service-toggle:focus-visible { outline: 2px solid var(--hsm-accent); outline-offset: 2px; }
+      .service-symbols { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 8px; }
+      .service-symbol { display: grid; place-items: center; flex-shrink: 0; width: 44px; height: 44px; border-radius: 12px; background: var(--hsm-bg); color: var(--hsm-accent); }
+      .selection-symbol { display: grid; place-items: center; flex-shrink: 0; width: 24px; height: 24px; border-radius: 50%; background: var(--hsm-bg); color: var(--hsm-muted); }
+      [aria-pressed="true"] .selection-symbol { color: white; background: var(--hsm-accent); }
+      .service-name { min-width: 0; overflow-wrap: break-word; font-size: 14px; font-weight: 700; line-height: 21px; }
+      .service-state { display: flex; flex-wrap: wrap; align-items: center; column-gap: 8px; row-gap: 4px; width: 100%; margin-top: auto; font-size: 11px; line-height: 1.5; color: var(--hsm-muted); }
+      #hsm-provider-journey .service-state span { font-weight: 500; }
+      .service-state b { font-weight: 600; }
+      .hsm-alert { display: grid; grid-template-columns: 24px 1fr; gap: 10px; padding: 14px; border-radius: 12px; color: #4338ca; background: #eef2ff; }
+      .hsm-alert h2 { margin: 0 0 4px; font-size: 14px; line-height: 1.25; font-weight: 500; }
+      .hsm-alert p { margin: 0; font-size: 12px; line-height: 1.65; }
+      .hsm-sticky {
+        position: absolute; inset-inline: 0; bottom: 0; display: grid; gap: 7px;
+        padding: 12px 16px 18px; border-top: 1px solid var(--hsm-border);
+        background: color-mix(in srgb, var(--hsm-surface) 96%, transparent);
+        box-shadow: 0 -6px 18px color-mix(in srgb, var(--hsm-text) 7%, transparent);
+      }
+      .hsm-footer-inline { display: grid; grid-template-columns: 1fr 1.6fr; gap: 8px; }
+      .hsm-primary, .hsm-secondary { min-height: 48px; width: 100%; border-radius: 11px; font-size: 14px; font-weight: 700; }
+      .hsm-primary { border: 1px solid var(--hsm-accent); background: var(--hsm-accent); color: white; }
+      .hsm-secondary { border: 1px solid var(--hsm-border-strong); background: var(--hsm-surface); color: var(--hsm-text); }
+      .hsm-save-state { display: flex; justify-content: center; align-items: center; gap: 5px; color: var(--hsm-muted); font-size: 11px; }
+    </style>
+    <script src="https://unpkg.com/lucide@1.17.0/dist/umd/lucide.js"></script>
+  </head>
+  <body>
+    <section id="hsm-provider-journey">
+      <div class="reference-controls">
+        <select id="hsm-screen-picker" aria-label="Reference state"><option value="4">4. Service selection</option></select>
+        <button id="hsm-lang" type="button">EN</button>
+      </div>
+      <div class="hsm-phone"><div id="hsm-phone-content"></div></div>
+    </section>
+    <script>
+      let language = 'ar';
+      const selected = new Set([0, 1]);
+      const translate = (ar, en) => language === 'ar' ? ar : en;
+      const icon = (name, size, stroke = 1.8) => `<i data-lucide="${name}" width="${size}" height="${size}" stroke-width="${stroke}" aria-hidden="true"></i>`;
+      const services = [
+        ['دهانات داخلية', 'Interior painting'],
+        ['دهانات خارجية', 'Exterior painting'],
+        ['ترميم الجدران', 'Wall repair'],
+        ['تنظيف بعد الدهان', 'Post-paint cleaning'],
+      ];
+      function render() {
+        document.documentElement.lang = language;
+        document.getElementById('hsm-lang').textContent = language === 'ar' ? 'EN' : 'AR';
+        document.getElementById('hsm-phone-content').innerHTML = `
+          <div class="hsm-phone-inner" dir="${language === 'ar' ? 'rtl' : 'ltr'}">
+            <header class="hsm-topbar">
+              <button type="button" class="hsm-icon-action" aria-label="${translate('رجوع', 'Back')}">${icon(language === 'ar' ? 'arrow-right' : 'arrow-left', 20)}</button>
+              <div class="hsm-topbar-title"><h1>${translate('اختر خدماتك', 'Choose your services')}</h1><p>${translate('المهمة 2 من 6 • الجزء 1', 'Task 2 of 6 • Part 1')}</p></div><span aria-hidden="true"></span>
+            </header>
+            <div class="hsm-progress"><span></span></div>
+            <main class="hsm-main">
+              <div><p class="hsm-kicker">${translate('اختر ما تتقنه فعلاً', 'Choose what you genuinely offer')}</p><h2 class="hsm-heading">${translate('ما الخدمات التي تقدمها؟', 'Which services do you provide?')}</h2></div>
+              <div class="service-search"><label for="service-search">${translate('ابحث عن خدمة', 'Search services')}</label><input id="service-search" type="search" placeholder="${translate('مثال: دهانات', 'Example: Painting')}">${icon('search', 16)}</div>
+              <div class="selection-help"><p>${translate('اضغط على الخدمة لاختيارها، واضغط مرة أخرى لإلغائها. يمكنك اختيار أكثر من خدمة.', 'Tap a service to select it. Tap it again to remove it. You can choose more than one.')}</p><output class="selection-count">${translate(`اخترت ${selected.size} من 5`, `${selected.size} of 5 chosen`)}</output></div>
+              <div class="service-grid">${services.map(([ar, en], index) => {
+                const chosen = selected.has(index);
+                return `<button type="button" class="service-toggle" data-service="${index}" aria-label="${translate(ar, en)}" aria-pressed="${chosen}"><span class="service-symbols" aria-hidden="true"><span class="service-symbol">${icon('paintbrush', 24)}</span><span class="selection-symbol">${icon(chosen ? 'check' : 'plus', 16, chosen ? 2.5 : 2)}</span></span><strong class="service-name">${translate(ar, en)}</strong><span class="service-state"><span>${chosen ? translate('تم الاختيار', 'Selected') : translate('اضغط للاختيار', 'Tap to select')}</span>${index === 0 ? `<b>${translate('الأساسية', 'Primary')}</b>` : ''}</span></button>`;
+              }).join('')}</div>
+              <aside class="hsm-alert"><span>${icon('clock', 16)}</span><div><h2>${translate('تُراجع التخصصات لاحقاً', 'Specialties are reviewed later')}</h2><p>${translate('اختياراتك تكمل مهمتك الآن. ستبقى حالة الموافقة منفصلة ولن تمنع إرسال طلبك.', 'Your selections complete this task now. Approval stays separate and will not block submission.')}</p></div></aside>
+            </main>
+            <footer class="hsm-sticky"><div class="hsm-footer-inline"><button type="button" class="hsm-secondary">${translate('العودة للمهام', 'Back to tasks')}</button><button type="button" class="hsm-primary">${translate('متابعة إلى الخبرة', 'Continue to experience')}</button></div><div class="hsm-save-state">${icon('cloud-check', 14)} ${translate('حُفظت التغييرات • 12:42', 'Changes saved • 12:42')}</div></footer>
+          </div>`;
+        lucide.createIcons();
+        document.querySelectorAll('[data-service]').forEach((button) => {
+          button.addEventListener('click', () => {
+            const index = Number(button.dataset.service);
+            if (selected.has(index)) selected.delete(index); else selected.add(index);
+            render();
+            document.querySelector(`[data-service="${index}"]`).focus();
+          });
+        });
+      }
+      document.getElementById('hsm-lang').addEventListener('click', () => {
+        language = language === 'ar' ? 'en' : 'ar';
+        render();
+      });
+      document.getElementById('hsm-screen-picker').addEventListener('change', render);
+      render();
+    </script>
+  </body>
+</html>

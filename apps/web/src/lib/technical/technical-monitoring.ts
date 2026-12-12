@@ -25,27 +25,32 @@ export function attachTechnicalMonitoring(): () => void {
   const pending: TechnicalIncidentReportRequest[] = [];
   const seen = new Map<string, number>();
   let active = true;
+  let suspended = false;
+  let hidden = false;
   let sending = false;
-  const abort = new AbortController();
-  const current = () => active && scope === authRequestScope() && !isLocallySignedOut();
+  let abort = new AbortController();
+  const current = () =>
+    active && !suspended && scope === authRequestScope() && !isLocallySignedOut();
 
   const flush = async () => {
     if (sending || !current() || navigator.onLine === false || pending.length === 0) return;
     sending = true;
+    const controller = abort;
+    const currentFlight = () => controller === abort && current();
     let delivered = false;
     try {
       const report = pending[0];
       await api.post('/v1/technical/incidents/report', report, {
         timeout: 5000,
-        signal: abort.signal,
+        signal: controller.signal,
       });
-      if (current()) {
+      if (currentFlight()) {
         pending.shift();
         delivered = true;
       }
     } catch (failure) {
       if (
-        current() &&
+        currentFlight() &&
         isAxiosError(failure) &&
         failure.response &&
         [400, 403, 404, 422].includes(failure.response.status)
@@ -54,8 +59,12 @@ export function attachTechnicalMonitoring(): () => void {
       // The next online/timer event retries a bounded metadata item. Never report
       // the reporting endpoint, expose its failure, or interfere with navigation.
     } finally {
-      sending = false;
-      if (delivered && pending.length) void flush();
+      // A late completion from the departing document must not consume a
+      // restored page's queue or release its newer request's send lock.
+      if (controller === abort) {
+        sending = false;
+        if (delivered && pending.length) void flush();
+      }
     }
   };
 
@@ -127,10 +136,46 @@ export function attachTechnicalMonitoring(): () => void {
   const retry = () => {
     void flush();
   };
+  const suspend = () => {
+    // A departing document can reject its ordinary requests. Do not start a
+    // diagnostic XHR from those rejections while the browser destroys the page.
+    suspended = true;
+    abort.abort();
+  };
+  const resume = () => {
+    if (!active || !suspended) return;
+    suspended = false;
+    abort = new AbortController();
+    sending = false;
+    void flush();
+  };
+  const pagehide = () => {
+    hidden = true;
+    suspend();
+  };
+  const pageshow = (event: PageTransitionEvent) => {
+    if (!event.persisted) return;
+    hidden = false;
+    resume();
+  };
+  const continuedInteraction = (event: Event) => {
+    // Canceling the browser's unsaved-work dialog has no reliable lifecycle
+    // event. Resume when the user continues using the same visible document.
+    // Timers, online events and synthetic input cannot prove navigation stopped.
+    if (!event.isTrusted || hidden || document.visibilityState === 'hidden') return;
+    resume();
+  };
   window.addEventListener(TECHNICAL_FAILURE_EVENT, reportFailure);
   window.addEventListener('error', runtimeError);
   window.addEventListener('unhandledrejection', rejection);
   window.addEventListener('online', retry);
+  // WebKit can reject pending GETs before pagehide. Fence their diagnostics at
+  // the earlier event without preventing navigation or requesting a dialog.
+  window.addEventListener('beforeunload', suspend);
+  window.addEventListener('pagehide', pagehide);
+  window.addEventListener('pageshow', pageshow);
+  window.addEventListener('pointerdown', continuedInteraction, true);
+  window.addEventListener('keydown', continuedInteraction, true);
   const timer = window.setInterval(retry, 30_000);
   return () => {
     active = false;
@@ -142,5 +187,10 @@ export function attachTechnicalMonitoring(): () => void {
     window.removeEventListener('error', runtimeError);
     window.removeEventListener('unhandledrejection', rejection);
     window.removeEventListener('online', retry);
+    window.removeEventListener('beforeunload', suspend);
+    window.removeEventListener('pagehide', pagehide);
+    window.removeEventListener('pageshow', pageshow);
+    window.removeEventListener('pointerdown', continuedInteraction, true);
+    window.removeEventListener('keydown', continuedInteraction, true);
   };
 }

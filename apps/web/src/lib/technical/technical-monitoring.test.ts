@@ -1,8 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { waitFor } from '@testing-library/react';
 import MockAdapter from 'axios-mock-adapter';
+import { AxiosError, AxiosHeaders } from 'axios';
 import { api } from '../api';
-import { recordLocalLogout, recordVerifiedLogin } from '../auth-session-boundary';
+import {
+  AUTH_BOUNDARY_KEY,
+  recordLocalLogout,
+  recordVerifiedLogin,
+} from '../auth-session-boundary';
 import { attachTechnicalMonitoring } from './technical-monitoring';
 import {
   captureTechnicalTransportFailure,
@@ -150,5 +155,357 @@ describe('authenticated best-effort reporting', () => {
     await waitFor(() => expect(mock.history.post).toHaveLength(1));
     await Promise.resolve();
     expect(mock.history.post).toHaveLength(1);
+  });
+});
+
+describe('document lifecycle and authenticated report queues', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    detach?.();
+    detach = undefined;
+    vi.useRealTimers();
+  });
+
+  function transition(type: 'pagehide' | 'pageshow', persisted: boolean) {
+    const event = new Event(type);
+    Object.defineProperty(event, 'persisted', { value: persisted });
+    window.dispatchEvent(event);
+  }
+
+  function pendingResponse() {
+    let resolve!: () => void;
+    let reject!: (reason: unknown) => void;
+    const promise = new Promise<void>((success, failure) => {
+      resolve = success;
+      reject = failure;
+    });
+    return { promise, resolve, reject };
+  }
+
+  function trustedInput(
+    type: 'pointerdown' | 'keydown',
+    registrations: Parameters<typeof window.addEventListener>[],
+  ) {
+    const listener = registrations.find(([name]) => name === type)?.[1];
+    expect(listener, `registered ${type} listener`).toBeTypeOf('function');
+    // JSDOM cannot create browser-trusted input. Invoke the captured listener to
+    // exercise this boundary without weakening the production isTrusted check.
+    (listener as EventListener).call(window, { type, isTrusted: true } as Event);
+  }
+
+  it.each([false, true])(
+    'fences failures before pagehide without inferring the unload decision from defaultPrevented=%s',
+    async (defaultPrevented) => {
+      vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
+      const departing = pendingResponse();
+      const post = vi
+        .spyOn(api, 'post')
+        .mockReturnValueOnce(departing.promise)
+        .mockResolvedValue(undefined);
+      detach = attachTechnicalMonitoring();
+      emitTechnicalFailure({ source: 'FRONTEND', code: 'NETWORK_ERROR', route: '/v1/requests' });
+      const departingSignal = post.mock.calls[0][2]?.signal;
+
+      const unload = new Event('beforeunload', { cancelable: true });
+      if (defaultPrevented) unload.preventDefault();
+      window.dispatchEvent(unload);
+      expect(unload.defaultPrevented).toBe(defaultPrevented);
+      expect(departingSignal?.aborted).toBe(true);
+      // Real WebKit can reject GETs between beforeunload and pagehide, even
+      // after a default-prevented dialog is accepted by the user.
+      captureTechnicalTransportFailure({
+        url: '/v1/me/bookings',
+        hasResponse: false,
+        cancelled: false,
+        code: 'ERR_NETWORK',
+      });
+      window.dispatchEvent(new Event('online'));
+      window.dispatchEvent(new Event('focus'));
+      window.dispatchEvent(new Event('pointerdown'));
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+      transition('pageshow', false);
+      departing.resolve();
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(post).toHaveBeenCalledTimes(1);
+
+      transition('pagehide', true);
+      transition('pageshow', true);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(post).toHaveBeenCalledTimes(2);
+      expect(post.mock.calls[1][1]).toEqual(post.mock.calls[0][1]);
+      expect(post.mock.calls[1][2]?.signal).not.toBe(departingSignal);
+      expect(post.mock.calls[1][2]?.signal?.aborted).toBe(false);
+    },
+  );
+
+  it.each(['pointerdown', 'keydown'] as const)(
+    'resumes a canceled unload only after trusted continued %s, retaining queued metadata',
+    async (input) => {
+      vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
+      const registered = vi.spyOn(window, 'addEventListener');
+      const departing = pendingResponse();
+      const post = vi
+        .spyOn(api, 'post')
+        .mockReturnValueOnce(departing.promise)
+        .mockResolvedValue(undefined);
+      detach = attachTechnicalMonitoring();
+      emitTechnicalFailure({
+        source: 'FRONTEND',
+        code: 'REQUEST_TIMEOUT',
+        route: '/provider/onboarding/PORTFOLIO',
+        operation: 'api_request',
+        onboardingStep: 'PORTFOLIO',
+      });
+      const firstReport = post.mock.calls[0][1];
+      const departingSignal = post.mock.calls[0][2]?.signal;
+      window.dispatchEvent(new Event('beforeunload'));
+      expect(departingSignal?.aborted).toBe(true);
+
+      window.dispatchEvent(new Event(input));
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(post).toHaveBeenCalledTimes(1);
+
+      trustedInput(input, registered.mock.calls);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(post).toHaveBeenCalledTimes(2);
+      expect(post.mock.calls[1][1]).toEqual(firstReport);
+      expect(post.mock.calls[1][2]?.signal).not.toBe(departingSignal);
+      expect(post.mock.calls[1][2]?.signal?.aborted).toBe(false);
+
+      emitTechnicalFailure({
+        source: 'FRONTEND',
+        code: 'NETWORK_ERROR',
+        route: '/v1/me/bookings',
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(post).toHaveBeenCalledTimes(3);
+      expect(post.mock.calls[2][1]).toMatchObject({ route: '/v1/me/bookings' });
+      departing.resolve();
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(post).toHaveBeenCalledTimes(3);
+    },
+  );
+
+  it.each(['pointerdown', 'keydown'] as const)(
+    'does not resume a hidden document on trusted %s until persisted pageshow',
+    async (input) => {
+      const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+      const registered = vi.spyOn(window, 'addEventListener');
+      const post = vi.spyOn(api, 'post').mockResolvedValue(undefined);
+      detach = attachTechnicalMonitoring();
+      emitTechnicalFailure({ source: 'FRONTEND', code: 'NETWORK_ERROR', route: '/v1/requests' });
+      window.dispatchEvent(new Event('beforeunload'));
+      transition('pagehide', true);
+      online.mockReturnValue(true);
+
+      trustedInput(input, registered.mock.calls);
+      window.dispatchEvent(new Event('online'));
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(post).not.toHaveBeenCalled();
+
+      transition('pageshow', true);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(post).toHaveBeenCalledTimes(1);
+      expect(post.mock.calls[0][1]).toMatchObject({ route: '/v1/requests' });
+    },
+  );
+
+  it('removes unload and trusted input listeners on detach without reviving the queue', async () => {
+    const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    const registered = vi.spyOn(window, 'addEventListener');
+    const removed = vi.spyOn(window, 'removeEventListener');
+    const post = vi.spyOn(api, 'post').mockResolvedValue(undefined);
+    detach = attachTechnicalMonitoring();
+    emitTechnicalFailure({ source: 'FRONTEND', code: 'NETWORK_ERROR', route: '/v1/requests' });
+    window.dispatchEvent(new Event('beforeunload'));
+    detach();
+    detach = undefined;
+
+    for (const type of ['beforeunload', 'pagehide', 'pageshow', 'pointerdown', 'keydown']) {
+      const registration = registered.mock.calls.find(([name]) => name === type);
+      expect(registration).toBeDefined();
+      expect(removed.mock.calls).toContainEqual(registration);
+    }
+    online.mockReturnValue(true);
+    trustedInput('pointerdown', registered.mock.calls);
+    trustedInput('keydown', registered.mock.calls);
+    transition('pageshow', true);
+    window.dispatchEvent(new Event('online'));
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(post).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('does not send new teardown failures or retry queued reports until a persisted restore', async () => {
+    const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    const post = vi.spyOn(api, 'post').mockResolvedValue(undefined);
+    detach = attachTechnicalMonitoring();
+    emitTechnicalFailure({ source: 'FRONTEND', code: 'NETWORK_ERROR', route: '/v1/requests' });
+
+    transition('pagehide', true);
+    online.mockReturnValue(true);
+    // WebKit can classify an ordinary GET canceled by navigation as ERR_NETWORK.
+    // Its rejection must not start a diagnostic POST in the departing document.
+    captureTechnicalTransportFailure({
+      url: '/v1/me/bookings',
+      hasResponse: false,
+      cancelled: false,
+      code: 'ERR_NETWORK',
+    });
+    window.dispatchEvent(new Event('online'));
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(post).not.toHaveBeenCalled();
+
+    transition('pageshow', false);
+    window.dispatchEvent(new Event('online'));
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(post).not.toHaveBeenCalled();
+
+    transition('pageshow', true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(post.mock.calls[0][1]).toMatchObject({ route: '/v1/requests' });
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(post).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['success', 'permanent rejection'] as const)(
+    'aborts the departing request and ignores its late %s after a fresh restore request starts',
+    async (outcome) => {
+      vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
+      const departing = pendingResponse();
+      const restored = pendingResponse();
+      // Deliberately hold the API promises independently of AbortSignal. A late
+      // response must be harmless even if transport cancellation is not prompt.
+      const post = vi
+        .spyOn(api, 'post')
+        .mockReturnValueOnce(departing.promise)
+        .mockReturnValueOnce(restored.promise)
+        .mockResolvedValue(undefined);
+      detach = attachTechnicalMonitoring();
+      emitTechnicalFailure({ source: 'FRONTEND', code: 'NETWORK_ERROR', route: '/v1/requests' });
+      emitTechnicalFailure({
+        source: 'FRONTEND',
+        code: 'NETWORK_ERROR',
+        route: '/v1/media/presigned-url',
+      });
+      expect(post).toHaveBeenCalledTimes(1);
+      const departingSignal = post.mock.calls[0][2]?.signal;
+      expect(departingSignal?.aborted).toBe(false);
+
+      transition('pagehide', true);
+      expect(departingSignal?.aborted).toBe(true);
+      window.dispatchEvent(new Event('online'));
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(post).toHaveBeenCalledTimes(1);
+
+      transition('pageshow', true);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(post).toHaveBeenCalledTimes(2);
+      const restoredSignal = post.mock.calls[1][2]?.signal;
+      expect(restoredSignal).not.toBe(departingSignal);
+      expect(restoredSignal?.aborted).toBe(false);
+      // The retry retains its event key so an acknowledged pre-hide request can
+      // be deduplicated by the server, rather than becoming another occurrence.
+      expect(post.mock.calls[1][1]).toEqual(post.mock.calls[0][1]);
+
+      if (outcome === 'success') departing.resolve();
+      else {
+        const config = { headers: new AxiosHeaders() };
+        departing.reject(
+          new AxiosError('Rejected', 'ERR_BAD_REQUEST', config, undefined, {
+            data: {},
+            status: 400,
+            statusText: 'Bad Request',
+            headers: {},
+            config,
+          }),
+        );
+      }
+      await vi.advanceTimersByTimeAsync(0);
+      transition('pageshow', true);
+      window.dispatchEvent(new Event('online'));
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(post).toHaveBeenCalledTimes(2);
+      expect(restoredSignal?.aborted).toBe(false);
+
+      restored.resolve();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(post).toHaveBeenCalledTimes(3);
+      expect(post.mock.calls[2][1]).toMatchObject({ route: '/v1/media/presigned-url' });
+      expect(post.mock.calls[2][2]?.signal).toBe(restoredSignal);
+      window.dispatchEvent(new Event('online'));
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(post).toHaveBeenCalledTimes(3);
+    },
+  );
+
+  it.each(['logout and new login', 'cross-tab identity revision'] as const)(
+    'does not replay the hidden identity queue after %s',
+    async (change) => {
+      const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+      const post = vi.spyOn(api, 'post').mockResolvedValue(undefined);
+      detach = attachTechnicalMonitoring();
+      emitTechnicalFailure({ source: 'FRONTEND', code: 'NETWORK_ERROR', route: '/v1/requests' });
+      transition('pagehide', true);
+
+      if (change === 'logout and new login') {
+        recordLocalLogout();
+        recordVerifiedLogin();
+      } else {
+        // A frozen page may miss storage events. Restore must inspect the live
+        // revision even without an epoch update in this document's module.
+        window.localStorage.setItem(
+          AUTH_BOUNDARY_KEY,
+          JSON.stringify({ revision: crypto.randomUUID(), state: 'changed' }),
+        );
+      }
+      online.mockReturnValue(true);
+      transition('pageshow', true);
+      window.dispatchEvent(new Event('online'));
+      await vi.advanceTimersByTimeAsync(60_000);
+      emitTechnicalFailure({
+        source: 'FRONTEND',
+        code: 'NETWORK_ERROR',
+        route: '/v1/media/presigned-url',
+      });
+      expect(post).not.toHaveBeenCalled();
+
+      detach();
+      detach = attachTechnicalMonitoring();
+      emitTechnicalFailure({
+        source: 'FRONTEND',
+        code: 'NETWORK_ERROR',
+        route: '/v1/media/presigned-url',
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(post).toHaveBeenCalledTimes(1);
+      expect(post.mock.calls[0][1]).toMatchObject({ route: '/v1/media/presigned-url' });
+    },
+  );
+
+  it('does not revive a detached hidden observer on page restore', async () => {
+    const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    const post = vi.spyOn(api, 'post').mockResolvedValue(undefined);
+    detach = attachTechnicalMonitoring();
+    emitTechnicalFailure({ source: 'FRONTEND', code: 'NETWORK_ERROR', route: '/v1/requests' });
+    transition('pagehide', true);
+    detach();
+    detach = undefined;
+
+    online.mockReturnValue(true);
+    transition('pageshow', true);
+    window.dispatchEvent(new Event('online'));
+    emitTechnicalFailure({
+      source: 'FRONTEND',
+      code: 'NETWORK_ERROR',
+      route: '/v1/media/presigned-url',
+    });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(post).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
   });
 });
