@@ -53,6 +53,12 @@ After the correction, all seven real startup cases passed through `pnpm test:sta
 
 The following CI build also exposed the application's ES2020 type-library boundary: `Object.hasOwn` requires ES2022 even though the E2E configuration accepts it. The two own-key checks now use `Object.prototype.hasOwnProperty.call`, retaining the existing application target and inherited-key rejection. The actual `pnpm --filter @homeservicemarketplace/web build` command, including its `tsc -b` project build, passed after this correction. All seven startup cases and all 30 monitoring cases passed again, alongside E2E types, scoped lint and all ten unchanged bundle checks. The final measured shell is 183.9 KiB / 185, authentication remains within 20 KiB, and onboarding is 69.3 KiB / 75.
 
+### Remaining joined-browser diagnostic
+
+R35 on `2ecf6d3a` passed all six API and 36 browser cases, but its unchanged zero-fault gate recorded one active-phase WebKit native XHR error for the seeker. The previous `OTHER` category cannot distinguish the diagnostic-report endpoint from ordinary business requests, and the shared Axios stack does not prove which caller issued it. The bounded classifier now recognizes only the exact report endpoint as `TECHNICAL_REPORT`; identifiers, hosts, query strings and raw messages remain excluded, and near matches remain `OTHER`. No browser error is ignored and no acceptance assertion is relaxed.
+
+The existing fenced production bundle remained clean in 50 slow-document reload pairs, 90 rapid/preflight/pending-response pairs, 30 background-page pairs and bounded delayed-observer controls. These probes did not reproduce the remaining hosted fault, so no additional application lifecycle change is claimed from those hypotheses. The refreshed R35 run must establish the next observation before final acceptance. The integration also retains the independently reproduced PR285 cookie-fixture correction and its new source ancestry.
+
 ## Operating limits and rollback
 
 The monitor records and coordinates repairs; it does not change application code or infrastructure automatically. The browser queue is bounded and transient. A database outage can prevent incident persistence, so protected server logs remain the fallback. No deployment, owner-machine configuration or external notification to a person is performed by this source change.
