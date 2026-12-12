@@ -153,7 +153,54 @@ real-API acceptance. Neither the prior evidence nor this entry claims those
 new-source checks have already passed, that the dependent release gates are
 accepted, or that staging or production has been deployed successfully.
 
+## D5-03 — Owner-requested service toggle design on state 4
+
+| Field                              | Value                                                                                                                                                     |
+| ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Authority**                      | Owner request on 2026-12-12 to replace service choices with icon buttons whose pressed state means selected and whose unpressed state means unselected    |
+| **Affected state**                 | Only 4 (`services`, `/provider/onboarding/SERVICES_EXPERIENCE`, part 1)                                                                                   |
+| **Independent reference**          | `reference/provider-service-toggles-20261212.html`                                                                                                        |
+| **Reference identity**             | `SERVICE_TOGGLES_2026_12`                                                                                                                                 |
+| **Historical reference modified?** | No. `provider-onboarding-prototype.html` retains canonical SHA-256 `c5ceb93a1283da2e29904b50d4c8d11745d2ac2e866b9dca6b559235260725b9`                     |
+| **Acceptance**                     | Same-browser independent-reference pixel comparison, unchanged maximum difference **0.005**, plus existing copy, axes, accessibility and responsive gates |
+
+The owner requested the state-4 redesign; the engineering implementation and
+review translated that request into a two-column button grid with a service
+symbol, visible selected/unselected labels and marks, selection guidance and
+a live count. The current task authorization supersedes the older state-4
+checkbox-row design. It does not imply a new approval of unrelated historical
+views or remove their acceptance requirements.
+
+The first CI visual review caught a real defect before reference acceptance:
+the catalogue's named icon `paintbrush` appeared as literal text. The component
+now maps supported names to local SVGs, preserves the launch catalogue's emoji
+and glyphs, and uses a bounded generic SVG for unsupported data. Arbitrary
+labels, markup, repeated symbols and unsupported joined emoji sequences cannot
+spill from the icon slot. Button state, accessible service name, moderation
+description, keyboard behavior and stored category IDs remain separate from
+icon metadata.
+
+The new HTML is hand-authored and renders independently of React, application
+CSS and captured application DOM. Only state 4 selects it. Both references
+use the existing pinned fonts/icons, motion freeze and canonical 390 × 844
+geometry. The historical file remains available and unchanged. State 4 is
+**not** added to `REVISED_PRESENTATION_STATES`; it cannot replace its pixel
+ceiling with semantic checks. The ledger requires the new reference identity
+and still independently recomputes pixel differences. Tests reject stale
+reference identities and a real difference above 0.005.
+
+Corrected EN/AR application screenshots received engineering visual review:
+icons are drawn, labels fit, selected state is visible and RTL is preserved.
+Fresh independent-reference ratios are EN `0.00008202697776157492` and AR
+`0.00009721715882853324`. These are provisional UI comparisons with controlled
+API fixtures, not a claim of real-server persistence or production acceptance.
+The full 108-case combined-source Phase 5 run passed 106 cases; the two
+remaining differences were the separate owner-requested **state-3 phone**
+redesign and are not waived by this entry. Service-state reference, pixel,
+responsive and accessibility cases passed. The service sprint records the
+source fix, tests and remaining integration gate.
+
 ## Entries requiring authority that does not yet exist
 
-None. Any further difference outside the recorded revisions must be reported
-for a concrete decision; it cannot be inferred from D5-02.
+None. Any further difference outside the recorded owner requests must be
+reported for a concrete decision; it cannot be inferred from another state.

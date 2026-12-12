@@ -13,7 +13,12 @@ import {
   neutraliseHarnessFontWeight,
   serveVendoredAssets,
 } from './prototype-assets';
-import { CANONICAL_VIEWPORT, type Locale } from './phase5-evidence-ledger';
+import {
+  CANONICAL_VIEWPORT,
+  referenceFileForState,
+  SERVICE_SELECTION_REFERENCE_FILE,
+  type Locale,
+} from './phase5-evidence-ledger';
 import type { Phase5State } from './phase5-visual-states';
 
 // Sprint 09B.29 Phase 5A — the capture instrument.
@@ -27,7 +32,7 @@ import type { Phase5State } from './phase5-visual-states';
 // NOT a judge: it writes artifacts and measures pixels, and the ledger — which
 // this file cannot reach — decides what any of it is worth.
 //
-// The expected image ALWAYS comes from the frozen prototype. Nothing here can
+// The expected image ALWAYS comes from an independent design reference. Nothing here can
 // produce an expected.png from the React tree, which is the one substitution
 // that would make the whole gate self-referential.
 
@@ -45,6 +50,28 @@ export const PROTOTYPE_URL = pathToFileURL(
     'provider-onboarding-prototype.html',
   ),
 ).href;
+
+/** The owner requested the state-4 redesign on 2026-12-12. Its new
+ * independent reference preserves the original 0.005 pixel gate. The original
+ * historical prototype still supplies every other state. */
+export const SERVICES_REFERENCE_URL = pathToFileURL(
+  join(
+    HERE,
+    '..',
+    '..',
+    '..',
+    'docs',
+    'provider-experience-v2',
+    'reference',
+    SERVICE_SELECTION_REFERENCE_FILE,
+  ),
+).href;
+
+export function referenceUrlForState(state: Phase5State): string {
+  return referenceFileForState(state.id) === SERVICE_SELECTION_REFERENCE_FILE
+    ? SERVICES_REFERENCE_URL
+    : PROTOTYPE_URL;
+}
 
 /**
  * The prototype's own design width, and the 32px gutter its wrapper adds.
@@ -133,18 +160,21 @@ async function pinReferenceGeometry(frame: Frame): Promise<void> {
   );
 }
 
-/** Open the frozen prototype and return the frame its markup lives in. */
-export async function openPrototype(page: Page): Promise<Frame> {
+/** Open the independent design source and return the frame its markup lives in. */
+export async function openPrototype(page: Page, referenceUrl = PROTOTYPE_URL): Promise<Frame> {
   const { missing } = await serveVendoredAssets(page);
 
   await page.setViewportSize(PROTOTYPE_VIEWPORT);
-  await page.goto(PROTOTYPE_URL);
+  await page.goto(referenceUrl);
 
   // The markup is inside a sandboxed `srcdoc` iframe. Playwright reaches it
   // over the browser protocol, so the absent `allow-same-origin` is not a
   // barrier the way it would be for script in the page.
-  await page.waitForSelector('iframe');
-  const frame = page.frames().find((f) => f !== page.mainFrame());
+  if (referenceUrl === PROTOTYPE_URL) await page.waitForSelector('iframe');
+  const frame =
+    referenceUrl === SERVICES_REFERENCE_URL
+      ? page.mainFrame()
+      : page.frames().find((f) => f !== page.mainFrame());
   expect(frame, 'the prototype iframe should be attached').toBeTruthy();
 
   await frame!.waitForSelector('#hsm-screen-picker');
@@ -217,7 +247,7 @@ export async function assertCanonicalGeometry(frame: Frame): Promise<void> {
 }
 
 /**
- * Capture one approved screen from the frozen prototype.
+ * Capture one screen from its independent historical or versioned reference.
  *
  * The language is set, the screen selected, and then the language set AGAIN:
  * selecting a screen re-renders it through `hsmRefresh`, and the direction has
@@ -229,7 +259,7 @@ export async function captureReference(
   state: Phase5State,
   locale: Locale,
 ): Promise<Buffer> {
-  const frame = await openPrototype(page);
+  const frame = await openPrototype(page, referenceUrlForState(state));
   await setPrototypeLanguage(frame, locale);
   await selectPrototypeScreen(frame, state.referenceIndex);
   await setPrototypeLanguage(frame, locale);

@@ -10,6 +10,7 @@ import {
 } from './phase5-app-states';
 import {
   CANONICAL_VIEWPORT,
+  SERVICE_SELECTION_REFERENCE_VERSION,
   LOCALES,
   PROVISIONAL_ROOT,
   REQUIRED_AXE_TAGS,
@@ -143,7 +144,7 @@ test.describe('Phase 5A — approved states, EN and AR at 390x844', () => {
       test(`state ${state.id} (${state.slug}) ${locale}`, async ({ page }) => {
         const dir = cellDir(PROVISIONAL_ROOT, state, locale);
 
-        // ── The reference, from the frozen prototype and nowhere else ─────
+        // ── The independent historical or versioned design reference ─────
         const expected = await captureReference(page, state, locale);
         writeArtifact(dir, 'expected.png', expected);
 
@@ -261,6 +262,8 @@ test.describe('Phase 5A — approved states, EN and AR at 390x844', () => {
               slug: state.slug,
               locale,
               referenceKey: state.referenceKey,
+              referenceVersion:
+                state.id === 4 ? SERVICE_SELECTION_REFERENCE_VERSION : 'HISTORICAL_PROTOTYPE_09B29',
               route: state.route,
               viewport: CANONICAL_VIEWPORT,
               diffPixelRatio: outcome.diffPixelRatio,
