@@ -235,7 +235,7 @@ describe('document lifecycle and authenticated report queues', () => {
   ) {
     const listener = registrations.find(([name]) => name === type)?.[1];
     expect(listener, `registered ${type} listener`).toBeTypeOf('function');
-    // JSDOM cannot create browser-trusted input. Invoke the captured listener to
+    // The test DOM cannot create browser-trusted input. Invoke the captured listener to
     // exercise this boundary without weakening the production isTrusted check.
     (listener as EventListener).call(window, { type, isTrusted: true } as Event);
   }
@@ -313,7 +313,7 @@ describe('document lifecycle and authenticated report queues', () => {
       expect(post).toHaveBeenCalledTimes(1);
 
       trustedInput(input, registered.mock.calls);
-      await vi.advanceTimersByTimeAsync(0);
+      await vi.advanceTimersByTimeAsync(16);
       expect(post).toHaveBeenCalledTimes(2);
       expect(post.mock.calls[1][1]).toEqual(firstReport);
       expect(post.mock.calls[1][2]?.signal).not.toBe(departingSignal);
@@ -332,6 +332,152 @@ describe('document lifecycle and authenticated report queues', () => {
       expect(post).toHaveBeenCalledTimes(3);
     },
   );
+
+  function pendingTrustedResume() {
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
+    const registered = vi.spyOn(window, 'addEventListener');
+    const frames = new Map<number, FrameRequestCallback>();
+    let nextFrame = 0;
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+      const id = ++nextFrame;
+      frames.set(id, callback);
+      return id;
+    });
+    const cancelFrame = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation((id) => {
+      frames.delete(id);
+    });
+    const departing = pendingResponse();
+    const post = vi
+      .spyOn(api, 'post')
+      .mockReturnValueOnce(departing.promise)
+      .mockResolvedValue(undefined);
+    detach = attachTechnicalMonitoring();
+    emitTechnicalFailure({
+      source: 'FRONTEND',
+      code: 'NETWORK_ERROR',
+      route: '/v1/me/bookings',
+    });
+    window.dispatchEvent(new Event('beforeunload'));
+    trustedInput('pointerdown', registered.mock.calls);
+    return { registered, frames, cancelFrame, departing, post };
+  }
+
+  function nextPendingFrame(frames: Map<number, FrameRequestCallback>) {
+    const pending = [...frames.entries()];
+    expect(pending).toHaveLength(1);
+    return pending[0]!;
+  }
+
+  it('waits for a rendering opportunity before trusted input resumes a suspended queue', async () => {
+    const { registered, frames, departing, post } = pendingTrustedResume();
+    const [frameId, callback] = nextPendingFrame(frames);
+    // A trusted event can reach the old, still-visible page while an accepted
+    // navigation is waiting for its document response. It must not POST here.
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(post.mock.calls[0][2]?.signal?.aborted).toBe(true);
+    trustedInput('keydown', registered.mock.calls);
+    expect(frames.size).toBe(1);
+    expect(post).toHaveBeenCalledTimes(1);
+
+    frames.delete(frameId);
+    callback(16);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(post).toHaveBeenCalledTimes(2);
+    expect(post.mock.calls[1][1]).toEqual(post.mock.calls[0][1]);
+    expect(post.mock.calls[1][2]?.signal).not.toBe(post.mock.calls[0][2]?.signal);
+    expect(post.mock.calls[1][2]?.signal?.aborted).toBe(false);
+    departing.resolve();
+  });
+
+  it.each(['beforeunload', 'pagehide', 'detach'] as const)(
+    'cancels a queued trusted-input frame on %s and rejects its retained callback',
+    async (boundary) => {
+      const { frames, cancelFrame, departing, post } = pendingTrustedResume();
+      const [frameId, callback] = nextPendingFrame(frames);
+      if (boundary === 'beforeunload') window.dispatchEvent(new Event('beforeunload'));
+      else if (boundary === 'pagehide') transition('pagehide', true);
+      else {
+        detach?.();
+        detach = undefined;
+      }
+      expect(cancelFrame).toHaveBeenCalledWith(frameId);
+      expect(frames.size).toBe(0);
+      // Retain and invoke the old callback deliberately: cancellation alone
+      // cannot authorize work if a frame callback was already queued to run.
+      callback(16);
+      window.dispatchEvent(new Event('online'));
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(post).toHaveBeenCalledTimes(1);
+      departing.resolve();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(post).toHaveBeenCalledTimes(1);
+      if (boundary === 'detach') expect(vi.getTimerCount()).toBe(0);
+    },
+  );
+
+  it('does not let a cancelled old frame consume or resume a newer pending frame', async () => {
+    const { registered, frames, departing, post } = pendingTrustedResume();
+    const [, oldCallback] = nextPendingFrame(frames);
+    window.dispatchEvent(new Event('beforeunload'));
+    trustedInput('pointerdown', registered.mock.calls);
+    const [newFrameId, newCallback] = nextPendingFrame(frames);
+
+    oldCallback(16);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(frames.has(newFrameId)).toBe(true);
+    frames.delete(newFrameId);
+    newCallback(32);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(post).toHaveBeenCalledTimes(2);
+    expect(post.mock.calls[1][1]).toEqual(post.mock.calls[0][1]);
+    oldCallback(48);
+    departing.resolve();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(post).toHaveBeenCalledTimes(2);
+  });
+
+  it('rejects a pending frame after identity replacement without disturbing the new observer', async () => {
+    const { frames, departing, post } = pendingTrustedResume();
+    const [, callback] = nextPendingFrame(frames);
+    recordLocalLogout();
+    recordVerifiedLogin();
+    callback(16);
+    emitTechnicalFailure({ source: 'FRONTEND', code: 'NETWORK_ERROR', route: '/v1/requests' });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(post).toHaveBeenCalledTimes(1);
+
+    detach?.();
+    detach = attachTechnicalMonitoring();
+    emitTechnicalFailure({
+      source: 'FRONTEND',
+      code: 'NETWORK_ERROR',
+      route: '/v1/media/presigned-url',
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(post).toHaveBeenCalledTimes(2);
+    expect(post.mock.calls[1][1]).toMatchObject({ route: '/v1/media/presigned-url' });
+    callback(32);
+    departing.resolve();
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(post).toHaveBeenCalledTimes(2);
+  });
+
+  it('lets persisted pageshow resume immediately and invalidate a pending trusted-input frame', async () => {
+    const { frames, cancelFrame, departing, post } = pendingTrustedResume();
+    const [frameId, callback] = nextPendingFrame(frames);
+    transition('pageshow', true);
+    expect(cancelFrame).toHaveBeenCalledWith(frameId);
+    expect(frames.size).toBe(0);
+    // BFCache restoration is an authoritative lifecycle event, so it does not
+    // wait for the weaker trusted-input heuristic's animation frame.
+    expect(post).toHaveBeenCalledTimes(2);
+    expect(post.mock.calls[1][1]).toEqual(post.mock.calls[0][1]);
+    callback(16);
+    departing.resolve();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(post).toHaveBeenCalledTimes(2);
+  });
 
   it.each(['pointerdown', 'keydown'] as const)(
     'does not resume a hidden document on trusted %s until persisted pageshow',

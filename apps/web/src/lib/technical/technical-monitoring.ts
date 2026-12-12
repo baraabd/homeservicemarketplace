@@ -61,6 +61,8 @@ export function attachTechnicalMonitoring(): () => void {
   let hidden = false;
   let sending = false;
   let abort = new AbortController();
+  let resumeFrame: number | undefined;
+  let resumeRevision = 0;
   const current = () =>
     active && !suspended && scope === authRequestScope() && !isLocallySignedOut();
 
@@ -169,14 +171,21 @@ export function attachTechnicalMonitoring(): () => void {
   const retry = () => {
     void flush();
   };
+  const cancelResumeFrame = () => {
+    resumeRevision += 1;
+    if (resumeFrame !== undefined) window.cancelAnimationFrame(resumeFrame);
+    resumeFrame = undefined;
+  };
   const suspend = () => {
     // A departing document can reject its ordinary requests. Do not start a
     // diagnostic XHR from those rejections while the browser destroys the page.
     suspended = true;
+    cancelResumeFrame();
     abort.abort();
   };
   const resume = () => {
-    if (!active || !suspended) return;
+    if (!active || !suspended || scope !== authRequestScope() || isLocallySignedOut()) return;
+    cancelResumeFrame();
     suspended = false;
     abort = new AbortController();
     sending = false;
@@ -193,10 +202,27 @@ export function attachTechnicalMonitoring(): () => void {
   };
   const continuedInteraction = (event: Event) => {
     // Canceling the browser's unsaved-work dialog has no reliable lifecycle
-    // event. Resume when the user continues using the same visible document.
-    // Timers, online events and synthetic input cannot prove navigation stopped.
-    if (!event.isTrusted || hidden || document.visibilityState === 'hidden') return;
-    resume();
+    // event. Trusted input can also reach the old document during an accepted
+    // slow navigation. Wait for its next rendering opportunity before resuming;
+    // WebKit suspends those callbacks while the accepted departure is pending.
+    // A persisted pageshow is authoritative and can resume directly above.
+    if (
+      !event.isTrusted ||
+      !active ||
+      !suspended ||
+      hidden ||
+      document.visibilityState === 'hidden' ||
+      resumeFrame !== undefined
+    )
+      return;
+    const revision = resumeRevision;
+    resumeFrame = window.requestAnimationFrame(() => {
+      // Do not let a canceled older callback clear or reopen a newer attempt.
+      if (revision !== resumeRevision) return;
+      resumeFrame = undefined;
+      if (hidden || document.visibilityState === 'hidden') return;
+      resume();
+    });
   };
   window.addEventListener(TECHNICAL_FAILURE_EVENT, reportFailure);
   window.addEventListener('error', runtimeError);
@@ -212,6 +238,7 @@ export function attachTechnicalMonitoring(): () => void {
   const timer = window.setInterval(retry, 30_000);
   return () => {
     active = false;
+    cancelResumeFrame();
     abort.abort();
     pending.length = 0;
     seen.clear();
