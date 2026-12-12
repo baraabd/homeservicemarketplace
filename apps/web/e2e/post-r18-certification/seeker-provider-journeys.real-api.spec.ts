@@ -183,6 +183,9 @@ test('R35 marketplace: admin approval joins request bid booking completion and r
   ] as const)
     expect((await request(actor, endpoint + bookingId)).status).toBe(200);
   await s.goto('/home/bookings');
+  // Establish that the authenticated page has actually restored this booking
+  // before the persistence reload; a document load alone does not await bootstrap.
+  await expect(s.getByTestId('booking-card-' + bookingId)).toBeVisible();
   await s.reload();
   await expect(s.getByTestId('booking-card-' + bookingId)).toBeVisible();
   await s.getByTestId('booking-card-' + bookingId).click();
