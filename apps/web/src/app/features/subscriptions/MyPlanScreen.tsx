@@ -27,8 +27,9 @@ import { SUBSCRIPTION_COPY } from './subscriptions.copy';
 type Language = 'ar' | 'en';
 type Copy = (typeof SUBSCRIPTION_COPY)[Language];
 // Theme changes must update text and backgrounds together to preserve contrast.
+// Text resizing must wrap controls within their column and let them grow taller.
 const controlClass =
-  'min-h-11 whitespace-normal rounded-xl px-4 text-sm transition-none focus-visible:ring-2 focus-visible:ring-foreground focus-visible:ring-offset-2';
+  'h-auto min-h-11 min-w-0 max-w-full whitespace-normal rounded-xl px-4 text-sm wrap-anywhere transition-none focus-visible:ring-2 focus-visible:ring-foreground focus-visible:ring-offset-2';
 
 function DateLabel({ value, lang }: { value: string; lang: Language }) {
   const date = new Date(value);
@@ -70,11 +71,11 @@ function Period({
 function PlanVersion({ plan, copy }: { plan: MoneyPlanVersionWireV1; copy: Copy }) {
   return (
     <div className="min-w-0 space-y-2">
-      <p className="font-semibold break-words">
+      <p className="font-semibold wrap-anywhere">
         <bdi>{plan.planKey}</bdi>
       </p>
       <div className="flex flex-wrap gap-2 text-sm">
-        <Badge variant="outline" className="transition-none">
+        <Badge variant="outline" className="max-w-full whitespace-normal transition-none">
           {copy.version} {plan.version}
         </Badge>
         <span>{copy.intervals[plan.billingInterval]}</span>
@@ -150,7 +151,7 @@ function PlanDetails({
             <Badge
               data-testid="my-plan-payment-status"
               variant="outline"
-              className="whitespace-normal transition-none"
+              className="max-w-full whitespace-normal transition-none"
             >
               {copy.payments[data.payment.status]}
             </Badge>
@@ -183,7 +184,10 @@ function PlanDetails({
                     <h3 className="font-medium break-all">
                       <bdi>{item.key}</bdi>
                     </h3>
-                    <Badge variant="outline" className="whitespace-normal transition-none">
+                    <Badge
+                      variant="outline"
+                      className="max-w-full whitespace-normal transition-none"
+                    >
                       {item.allowed ? copy.included : copy.unavailable}
                     </Badge>
                   </div>
@@ -338,7 +342,7 @@ export function MyPlanScreen() {
 
   return (
     <div
-      className={`${darkMode ? 'dark ' : ''}min-h-screen bg-background text-foreground`}
+      className={`${darkMode ? 'dark ' : ''}min-h-screen bg-background text-foreground wrap-anywhere`}
       dir={dir}
       lang={lang}
     >

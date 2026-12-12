@@ -530,3 +530,60 @@ test('CLI emits only sanitized counts and fixed status, with no captured identif
   assert.equal(run().status, 1);
   assert.equal(run('--help').status, 0);
 });
+
+test('R34 preserves v1 fixtures and adds strictly scoped sandbox run provenance', () => {
+  const input = reconciliation();
+  input.status = {
+    state: 'AVAILABLE',
+    runId: 'run-r34',
+    lastSuccessAt: timestamp,
+    reason: 'SANDBOX_WINDOW_VERIFIED',
+    scope: {
+      mode: 'SANDBOX',
+      currency: 'USD',
+      startsAt: '2026-10-22T00:00:00.000Z',
+      endsAt: '2026-10-23T00:00:00.000Z',
+    },
+  };
+  assert.equal(verifyReport(input).reconciliationState, 'AVAILABLE');
+  rejected({
+    ...input,
+    status: { ...input.status, scope: { ...input.status.scope, mode: 'LIVE' } },
+  });
+  rejected({
+    ...input,
+    status: { ...input.status, scope: { ...input.status.scope, accountReference: 'private' } },
+  });
+});
+test('R34 recognizes the full existing taxonomy and immutable operation identity', () => {
+  const input = {
+    ...versions,
+    exception: { ...exception(), kind: 'MISSING_ACTIVATION', subjectType: 'ExternalObservation' },
+    allowedActions: ['ACKNOWLEDGE', 'REQUEST_RECHECK', 'RESOLVE'],
+    provenance: provenance(),
+    operation: {
+      revision: 0,
+      severity: 'CRITICAL',
+      sourceWindowId: 'window-r34',
+      lastCheckedAt: timestamp,
+      originalEvidenceDigest: 'a'.repeat(64),
+    },
+  };
+  for (const kind of [
+    'TIMING_DIFFERENCE',
+    'MISSING_EXTERNAL_EFFECT',
+    'UNMATCHED_EXTERNAL_REFERENCE',
+    'MISSING_ACTIVATION',
+    'AMBIGUOUS_REFUND_OUTCOME',
+  ])
+    assert.equal(
+      verifyReport({ ...input, exception: { ...input.exception, kind } }).type,
+      'EXCEPTION_DETAIL',
+    );
+  rejected({ ...input, operation: { ...input.operation, originalEvidenceDigest: 'unverified' } });
+  rejected({ ...input, operation: { ...input.operation, revision: -1 } });
+  rejected({ ...input, operation: { ...input.operation, severity: 'UNKNOWN' } });
+  rejected({ ...input, exception: { ...input.exception, kind: 'AUTO_BALANCED' } });
+  rejected({ ...input, allowedActions: ['REOPEN'] });
+  rejected({ ...input, operation: { ...input.operation, rawProviderPayload: 'private' } });
+});

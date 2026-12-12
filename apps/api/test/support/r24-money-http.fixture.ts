@@ -9,6 +9,7 @@ import { chmod, mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { privateApiCacheControl } from '../../src/infrastructure/http/cache-control';
 import { buildRequestBodyParser } from '../../src/infrastructure/http/request-body';
 import { InMemoryMailAdapter } from '../../src/infrastructure/mail/in-memory-mail.adapter';
 import { MONEY_ACTIVATION_PARTICIPANT } from '../../src/modules/money/ports/activation.port';
@@ -270,6 +271,8 @@ export async function r24MoneyHttpFixture(
     });
     app.set('trust proxy', false);
     app.use(helmet());
+    // Match production for private successes and early parser/guard failures.
+    app.use(privateApiCacheControl);
     app.use(cookieParser());
     app.use(buildRequestBodyParser());
     app.enableCors({

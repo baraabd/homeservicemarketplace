@@ -90,7 +90,12 @@ interface Recorded {
 
 async function openTask(
   page: Page,
-  options: { lang?: 'en' | 'ar'; draftOver?: Record<string, unknown> } = {},
+  options: {
+    lang?: 'en' | 'ar';
+    draftOver?: Record<string, unknown>;
+    reviewField?: 'phoneNumber';
+    waitForForm?: boolean;
+  } = {},
 ): Promise<Recorded> {
   const recorded: Recorded = { presigns: [], puts: 0, finalizes: [], removes: 0, patches: [] };
   const assets = await serveVendoredAssets(page);
@@ -167,12 +172,82 @@ async function openTask(
     return route.fulfill({ status: 204, body: '' });
   });
 
-  await page.goto('/provider/onboarding/BASICS_IDENTITY');
-  await expect(page.getByTestId('basics-task')).toBeVisible();
+  await page.goto(
+    `/provider/onboarding/BASICS_IDENTITY${options.reviewField ? `?reviewField=${options.reviewField}` : ''}`,
+    { waitUntil: 'domcontentloaded' },
+  );
+  await expect(page.getByTestId('task-screen-BASICS_IDENTITY')).toBeVisible();
+  if (options.waitForForm !== false) {
+    await expect(page.getByTestId('basics-task')).toBeVisible();
+  }
   await assertFontsReady(page);
   expect(assets.missing).toEqual([]);
   return recorded;
 }
+
+test.describe('task 1 — deferred form loading', () => {
+  for (const lang of ['en', 'ar'] as const) {
+    test(`${lang}: the shell stays usable while the form loads, then a phone correction receives focus`, async ({
+      page,
+    }) => {
+      let releaseForm!: () => void;
+      const formReady = new Promise<void>((resolve) => {
+        releaseForm = resolve;
+      });
+      let formRequested = false;
+      await page.route('**/assets/BasicsTaskScreen-*.js', async (route) => {
+        formRequested = true;
+        await formReady;
+        await route.continue();
+      });
+
+      try {
+        const rec = await openTask(page, {
+          lang,
+          reviewField: 'phoneNumber',
+          waitForForm: false,
+        });
+        await expect
+          .poll(() => formRequested, { message: 'the task must be a deferred module' })
+          .toBe(true);
+        await expect(
+          page.getByText(lang === 'ar' ? 'جارٍ تحميل بياناتك…' : 'Loading your details…'),
+        ).toBeAttached();
+        await expect(page.getByTestId('task-back-to-tasks')).toBeEnabled();
+        await expect(page.getByTestId('field-phoneNumber')).toHaveCount(0);
+        await expectNoHorizontalPageOverflow(page);
+
+        releaseForm();
+        await expect(page.getByTestId('field-phoneNumber')).toBeFocused();
+        await expect(page.getByTestId('field-phoneNumber')).toHaveValue('');
+        expect(rec.patches).toEqual([]);
+        await expectVisibleFocusIndicator(page.getByTestId('field-phoneNumber'), 'phone');
+      } finally {
+        releaseForm();
+      }
+    });
+
+    test(`${lang}: a failed form chunk offers reload and keeps the task exit available`, async ({
+      page,
+    }) => {
+      await page.route('**/assets/BasicsTaskScreen-*.js', (route) => route.abort('failed'));
+      const rec = await openTask(page, { lang, waitForForm: false });
+      await expect(
+        page.getByRole('button', {
+          name: lang === 'ar' ? 'إعادة تحميل الصفحة' : 'Reload page',
+          exact: true,
+        }),
+      ).toBeVisible();
+      await expect(page.getByTestId('basics-task')).toHaveCount(0);
+      await expect(page.getByTestId('task-back-to-tasks')).toBeEnabled();
+      await expectNoHorizontalPageOverflow(page);
+      expect(rec.patches).toEqual([]);
+
+      await page.getByTestId('task-back-to-tasks').click();
+      await expect(page).toHaveURL(/\/provider\/onboarding$/);
+    });
+  }
+});
 
 test.describe('task 1 — what it must not ask', () => {
   test('has no image URL input, and shows no URL to paste into', async ({ page }) => {

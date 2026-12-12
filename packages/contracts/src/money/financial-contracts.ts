@@ -182,7 +182,12 @@ export interface ReconciliationExceptionWireV1 {
   contractVersion: MoneyContractVersion;
   id: string;
   kind: ReconciliationExceptionKind;
-  subjectType: 'PaymentConfirmation' | 'LedgerTransaction' | 'Refund' | 'SubscriptionPeriod';
+  subjectType:
+    | 'PaymentConfirmation'
+    | 'LedgerTransaction'
+    | 'Refund'
+    | 'SubscriptionPeriod'
+    | 'ExternalObservation';
   subjectId: string;
   detectedAt: string;
   resolvedAt: string | null;
