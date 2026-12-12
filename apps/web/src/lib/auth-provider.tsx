@@ -1,3 +1,4 @@
+import { isTechnicalOnlySession } from './technical-access';
 import {
   createContext,
   useCallback,
@@ -140,7 +141,7 @@ function AuthProviderInner({ children }: { children: ReactNode }) {
     retryDelay: (attempt) => Math.min(1000 * 2 ** attempt, 5000),
   });
 
-  const technicalUser = user?.roles.includes('technical') ?? false;
+  const technicalUser = isTechnicalOnlySession(user?.roles);
   useEffect(() => {
     if (!user?.id || technicalUser) return;
     let active = true;
@@ -221,7 +222,7 @@ function AuthProviderInner({ children }: { children: ReactNode }) {
   // a logout therefore tears the connection down without any extra
   // wiring here.
   useRealtimeSocket({
-    enabled: !!user && !user.roles.includes('technical'),
+    enabled: !!user && !technicalUser,
     // Sprint 7.x — the web access JWT lives in the httpOnly `hsm_at`
     // cookie that JS cannot read. The Socket.IO handshake re-uses
     // the underlying HTTP CONNECT with `withCredentials: true`, so
@@ -262,12 +263,12 @@ function AuthProviderInner({ children }: { children: ReactNode }) {
   // brand. Shared dedupe collapses socket+polling duplicates into
   // one UX event.
   useNotificationArrivalWatcher({
-    enabled: !!user && !user.roles.includes('technical'),
+    enabled: !!user && !technicalUser,
     currentUserId: user?.id ?? null,
     experience: 'seeker',
   });
   useNotificationArrivalWatcher({
-    enabled: !!user && !user.roles.includes('technical'),
+    enabled: !!user && !technicalUser,
     currentUserId: user?.id ?? null,
     experience: 'provider',
   });

@@ -36,6 +36,7 @@ const lights: IntakeWorkItemInput = {
     quantity: 4,
     workArea: ['living_room', 'entrance'],
     existingConnections: 'ready',
+    installationSite: 'prepared_location',
     materialsProvider: 'customer',
   },
 };
@@ -197,6 +198,7 @@ describe('independently scoped work items', () => {
       workType: 'install',
       answers: {
         ...shared,
+        installationSite: 'prepared_location',
         asset: 'fridge',
         assetType: 'two_door',
         quantity: 1,
@@ -236,7 +238,10 @@ describe('independently scoped work items', () => {
       ),
     ).toBe(true);
     const count =
-      3 +
+      result.questions.filter(
+        (question) =>
+          question.required && ['hazards', 'propertyType', 'urgency'].includes(question.id),
+      ).length +
       result.workItems.reduce(
         (sum, item) =>
           sum +

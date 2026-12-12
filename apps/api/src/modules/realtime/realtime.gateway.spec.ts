@@ -637,11 +637,14 @@ describe('RealtimeGateway', () => {
       expect(sock.joined).toEqual([]);
     });
 
-    it.each([{ roles: ['technical'] }, { roles: ['technical', 'admin'] }])(
-      'denies marketplace sockets to current technical membership: $roles',
+    it.each([{ roles: ['technical'] }, { roles: ['technical', 'customer'] }])(
+      'denies marketplace sockets to current technical membership without admin: $roles',
       async ({ roles }) => {
         const m = makeMocks();
-        m.tokens.verifyAccessToken.mockReturnValue({ ...VALID_CLAIMS, roles: ['admin'] });
+        m.tokens.verifyAccessToken.mockReturnValue({
+          ...VALID_CLAIMS,
+          roles: ['admin', 'technical'],
+        });
         m.identities.resolve.mockResolvedValue({
           roles,
           permissions: ['user:read:any', 'support:read'],
@@ -724,6 +727,23 @@ describe('RealtimeGateway', () => {
       const sock = makeSocket('jwt');
       await gw.handleConnection(sock as never);
       expect(sock.joined).toContain('admin');
+    });
+
+    it('admits a current combined admin/technical responder with live admin permissions', async () => {
+      const m = makeMocks();
+      m.identities.resolve.mockResolvedValue({
+        roles: ['admin', 'technical'],
+        permissions: ['user:read:any'],
+        mayViewMarketplace: false,
+        providerProfileId: null,
+        providerStatus: null,
+      });
+      const gateway = makeGateway(m);
+      const socket = makeSocket('jwt');
+      await gateway.handleConnection(socket as never);
+      expect(socket.disconnected).toBe(false);
+      expect(socket.joined).toEqual(['user:u-1', 'session:sess-1', 'admin']);
+      expect(socket.emitted.some((event) => event.event === 'connection.ack')).toBe(true);
     });
 
     it('a token claiming admin does NOT reach the admin room once the role is revoked', async () => {

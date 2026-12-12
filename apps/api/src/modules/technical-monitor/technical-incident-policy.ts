@@ -1,8 +1,10 @@
 import { createHash, randomUUID } from 'node:crypto';
 import {
+  TECHNICAL_APPLICATIONS,
   TECHNICAL_ERROR_CODES,
   TECHNICAL_ONBOARDING_STEPS,
   TECHNICAL_OPERATIONS,
+  type TechnicalApplication,
   type TechnicalErrorCode,
   type TechnicalIncidentPriority,
   type TechnicalOnboardingStep,
@@ -88,6 +90,12 @@ const ROUTE_SEGMENTS = new Set([
   'ready',
   'live',
   'request-intake',
+  'request-intakes',
+  'request-attachments',
+  'assist',
+  'discard',
+  'templates',
+  'finalize',
   'intake',
   'catalog',
   'BASIC_INFO',
@@ -121,8 +129,12 @@ const ROUTE_SEGMENTS = new Set([
 
 export interface TechnicalFailureInput {
   source: 'SERVER' | 'FRONTEND';
+  application?: unknown;
   code: string;
   route: string;
+  /** Server context used only for fixed operation inference, never persisted verbatim. */
+  method?: string;
+  mediaPurpose?: 'request' | 'portfolio' | 'avatar';
   actorUserId?: string | null;
   operation?: string;
   onboardingStep?: string;
@@ -142,6 +154,10 @@ export function sanitizeIncidentRoute(raw: string): string | null {
   )
     return null;
   const path = raw.split(/[?#]/, 1)[0];
+  // Signed local PUTs contain an opaque owner and object key. Report the same
+  // logical upload operation as the browser, never the signed object location.
+  if (/^\/v1\/media\/uploads\/requests(?:\/|$)/.test(path))
+    return '/v1/media/request-attachments/upload';
   return (
     '/' +
     path
@@ -151,6 +167,114 @@ export function sanitizeIncidentRoute(raw: string): string | null {
       .map((part) => (ROUTE_SEGMENTS.has(part) ? part : ':id'))
       .join('/')
   );
+}
+
+/** A diagnostic label cannot confer a role, permission or authenticated identity. */
+export function normalizeTechnicalApplication(value: unknown): TechnicalApplication {
+  return typeof value === 'string' && (TECHNICAL_APPLICATIONS as readonly string[]).includes(value)
+    ? (value as TechnicalApplication)
+    : 'UNKNOWN';
+}
+
+export function resolveTechnicalApplication(
+  value: unknown,
+  route: string,
+  onboardingStep?: string | null,
+  mediaPurpose?: TechnicalFailureInput['mediaPurpose'],
+): TechnicalApplication {
+  const explicit = normalizeTechnicalApplication(value);
+  if (explicit !== 'UNKNOWN') return explicit;
+  if (/^\/(?:v1\/)?admin(?:\/|$)/.test(route)) return 'ADMIN';
+  if (/^\/(?:v1\/)?technical(?:\/|$)/.test(route)) return 'TECHNICAL';
+  if (/^\/(?:v1\/(?:me\/)?)?provider(?:\/|$)/.test(route)) return 'PROVIDER';
+  if (
+    /^\/v1\/me\/(?:request-intakes|requests)(?:\/|$)/.test(route) ||
+    route === '/v1/media/request-attachments/upload' ||
+    route === '/v1/media/request-attachments/finalize' ||
+    /^\/home(?:\/|$)/.test(route)
+  )
+    return 'SEEKER';
+  if ((TECHNICAL_ONBOARDING_STEPS as readonly string[]).includes(onboardingStep ?? ''))
+    return 'PROVIDER';
+  if (route === '/v1/media/presigned-url') {
+    if (mediaPurpose === 'portfolio') return 'PROVIDER';
+    if (mediaPurpose === 'request') return 'SEEKER';
+  }
+  return 'UNKNOWN';
+}
+
+/** Only authored, bounded storage fault categories are useful outside server logs. */
+export function sanitizeServerDiagnosticCode(value: unknown): string | null {
+  return typeof value === 'string' &&
+    [
+      'MEDIA_STORAGE_MISCONFIGURED',
+      'MEDIA_STORAGE_ACCESS_DENIED',
+      'MEDIA_STORAGE_UNAVAILABLE',
+    ].includes(value)
+    ? value
+    : null;
+}
+
+function inferOperation(
+  input: TechnicalFailureInput,
+  route: string,
+  onboardingStep: TechnicalOnboardingStep | null,
+): TechnicalOperation | null {
+  const method = input.method?.toUpperCase();
+  const post = method === undefined || method === 'POST';
+  if (post && /^\/v1\/me\/request-intakes\/[^/]+\/assist$/.test(route))
+    return 'request_intake_assist';
+  if (post && /^\/v1\/me\/request-intakes\/[^/]+\/review$/.test(route))
+    return 'request_intake_review';
+  if (
+    (method === 'POST' && route === '/v1/me/request-intakes') ||
+    (method === 'PATCH' && /^\/v1\/me\/request-intakes\/[^/]+$/.test(route))
+  )
+    return 'request_intake_save';
+  if (method === 'POST' && route === '/v1/me/requests') return 'request_publish';
+  if (post && route === '/v1/media/request-attachments/finalize') return 'request_media_confirm';
+  if (
+    (method === undefined || method === 'PUT') &&
+    route === '/v1/media/request-attachments/upload'
+  )
+    return 'request_media_upload';
+  if (post && route === '/v1/media/presigned-url') {
+    if (input.mediaPurpose === 'portfolio' || onboardingStep === 'PORTFOLIO')
+      return 'portfolio_upload';
+    if (input.mediaPurpose === 'request') return 'request_media_upload';
+  }
+  return null;
+}
+
+const OPERATION_TITLES: Record<TechnicalOperation, string> = {
+  portfolio_upload: 'تعذر رفع صور أعمال المهني',
+  portfolio_save: 'تعذر حفظ معرض أعمال المهني',
+  availability_save: 'تعذر حفظ أوقات عمل المهني',
+  public_profile_save: 'تعذر حفظ الملف العام للمهني',
+  onboarding_save: 'تعذر حفظ بيانات تسجيل المهني',
+  onboarding_submit: 'تعذر إرسال تسجيل المهني للمراجعة',
+  api_request: 'خطأ تقني في الاتصال بالخدمة',
+  page_render: 'تعذر عرض صفحة التطبيق',
+  request_intake_save: 'تعذر حفظ وصف الطلب',
+  request_intake_assist: 'تعذر تشغيل المساعد الذكي للطلب',
+  request_intake_review: 'تعذر مراجعة وصف الطلب',
+  request_publish: 'تعذر نشر طلب الخدمة',
+  request_media_upload: 'تعذر رفع صور الطلب',
+  request_media_confirm: 'تعذر تأكيد رفع صور الطلب',
+};
+
+function failureTitle(
+  route: string,
+  operation: TechnicalOperation | null,
+  onboardingStep: TechnicalOnboardingStep | null,
+): string {
+  // This route is shared by requests, portfolio and avatar uploads. Keep the
+  // grouped incident title correct when the outage affects several surfaces.
+  if (route === '/v1/media/presigned-url') return 'تعذر تجهيز رفع الصور والوسائط';
+  if (operation && operation !== 'api_request') return OPERATION_TITLES[operation];
+  if (/^\/v1\/me\/request-intakes(?:\/|$)/.test(route)) return 'تعذر معالجة مسودة الطلب';
+  if (/^\/v1\/media\/uploads(?:\/|$)/.test(route)) return 'تعذر رفع الوسائط';
+  return onboardingStep ? 'تعطل في تسجيل المهني' : 'خطأ تقني';
 }
 
 export function sanitizeFailure(input: TechnicalFailureInput) {
@@ -165,9 +289,17 @@ export function sanitizeFailure(input: TechnicalFailureInput) {
   )
     ? (input.onboardingStep as TechnicalOnboardingStep)
     : null;
-  const operation = (TECHNICAL_OPERATIONS as readonly string[]).includes(input.operation ?? '')
-    ? (input.operation as TechnicalOperation)
-    : null;
+  const operation =
+    inferOperation(input, route, onboardingStep) ??
+    ((TECHNICAL_OPERATIONS as readonly string[]).includes(input.operation ?? '')
+      ? (input.operation as TechnicalOperation)
+      : null);
+  const application = resolveTechnicalApplication(
+    input.application,
+    route,
+    onboardingStep,
+    input.mediaPurpose,
+  );
   const requestId = isSafeCorrelationId(input.requestId) ? input.requestId! : null;
   const statusCode =
     Number.isInteger(input.statusCode) && input.statusCode! >= 500 && input.statusCode! <= 599
@@ -175,14 +307,7 @@ export function sanitizeFailure(input: TechnicalFailureInput) {
       : null;
   const release = input.release && /^[a-f0-9]{7,64}$/i.test(input.release) ? input.release : null;
   const diagnosticCode =
-    input.source === 'SERVER' &&
-    [
-      'MEDIA_STORAGE_MISCONFIGURED',
-      'MEDIA_STORAGE_ACCESS_DENIED',
-      'MEDIA_STORAGE_UNAVAILABLE',
-    ].includes(input.diagnosticCode ?? '')
-      ? input.diagnosticCode!
-      : null;
+    input.source === 'SERVER' ? sanitizeServerDiagnosticCode(input.diagnosticCode) : null;
   const fingerprint = createHash('sha256')
     .update(JSON.stringify([route, code]))
     .digest('hex');
@@ -191,9 +316,10 @@ export function sanitizeFailure(input: TechnicalFailureInput) {
     .digest('hex');
   const priority: TechnicalIncidentPriority =
     onboardingStep || route.includes('/provider/onboarding') ? 'CRITICAL' : 'HIGH';
-  const title = `${onboardingStep ? 'تعطل في تسجيل المهني' : 'خطأ تقني'} · ${code}`;
+  const title = `${failureTitle(route, operation, onboardingStep)} · ${code}`;
   return {
     route,
+    application,
     code,
     onboardingStep,
     operation,

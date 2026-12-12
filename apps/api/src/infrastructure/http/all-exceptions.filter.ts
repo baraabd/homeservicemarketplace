@@ -8,6 +8,10 @@ import {
   Optional,
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
+import {
+  TECHNICAL_APPLICATION_HEADER,
+  TECHNICAL_ONBOARDING_STEPS,
+} from '@homeservicemarketplace/contracts';
 
 import { AppConfigService } from '../../config/app-config.service';
 import { AppError, type AppErrorCode } from '../../shared/errors/app-error';
@@ -15,6 +19,11 @@ import { pathOnly } from '../logger/redaction';
 import { isSafeCorrelationId } from '../telemetry/trace-context';
 import { REQUEST_ID_HEADER } from './request-id.middleware';
 import { TechnicalIncidentsService } from '../../modules/technical-monitor/technical-incidents.service';
+import {
+  resolveTechnicalApplication,
+  sanitizeIncidentRoute,
+  sanitizeServerDiagnosticCode,
+} from '../../modules/technical-monitor/technical-incident-policy';
 
 interface ErrorBody {
   success: false;
@@ -83,27 +92,53 @@ export class AllExceptionsFilter implements ExceptionFilter {
     if (status >= 500) {
       const path = pathOnly(req.originalUrl ?? req.url);
       const bodyPurpose = (req.body as { purpose?: unknown } | undefined)?.purpose;
-      const onboardingStep =
+      // The upload purpose is a fixed protocol enum. Never forward the body,
+      // filename, storage URL, signed parameters or arbitrary error text.
+      const mediaPurpose =
+        path === '/v1/media/presigned-url' && req.method === 'POST'
+          ? bodyPurpose === 'portfolio' || bodyPurpose === 'avatar' || bodyPurpose === 'request'
+            ? bodyPurpose
+            : bodyPurpose == null
+              ? 'request'
+              : undefined
+          : undefined;
+      const stepCandidate =
         /\/(?:step|steps)\/([A-Z_]+)(?:\/|$)/.exec(path)?.[1] ??
         (path === '/v1/media/presigned-url' && bodyPurpose === 'portfolio'
           ? 'PORTFOLIO'
           : undefined);
-      this.incidents?.captureBestEffort({
-        source: 'SERVER',
-        code,
-        route: path,
-        statusCode: status,
-        actorUserId: (req.user as { id?: string } | undefined)?.id,
-        requestId,
-        onboardingStep,
-        diagnosticCode:
-          typeof details === 'object' &&
-          details !== null &&
-          'reason' in details &&
-          typeof details.reason === 'string'
-            ? details.reason
-            : undefined,
-      });
+      const onboardingStep = (TECHNICAL_ONBOARDING_STEPS as readonly string[]).includes(
+        stepCandidate ?? '',
+      )
+        ? stepCandidate
+        : undefined;
+      // The incident allowlist can recognize the request-upload namespace
+      // before the general log scrubber removes every signed object segment.
+      const incidentRoute = sanitizeIncidentRoute(req.originalUrl ?? req.url);
+      if (incidentRoute)
+        this.incidents?.captureBestEffort({
+          source: 'SERVER',
+          application: resolveTechnicalApplication(
+            req.header(TECHNICAL_APPLICATION_HEADER),
+            incidentRoute,
+            onboardingStep,
+            mediaPurpose,
+          ),
+          code,
+          route: incidentRoute,
+          method: req.method,
+          mediaPurpose,
+          statusCode: status,
+          actorUserId: (req.user as { id?: string } | undefined)?.id,
+          requestId,
+          onboardingStep,
+          diagnosticCode:
+            sanitizeServerDiagnosticCode(
+              typeof details === 'object' && details !== null && 'reason' in details
+                ? details.reason
+                : undefined,
+            ) ?? undefined,
+        });
       this.logger.error({
         msg: 'Unhandled exception',
         status,

@@ -1,5 +1,6 @@
 import { expect, test, type TestInfo } from '@playwright/test';
 import { isLegacyContractModuleError } from './legacy-contract-error';
+import { captureStartupFailureDiagnostics } from './startup-failure-diagnostics';
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { createServer } from 'node:http';
@@ -567,7 +568,9 @@ test('real pnpm dev derives the API origin and recovers fresh sign-in policy for
     response.setHeader('Access-Control-Allow-Origin', webOrigin);
     response.setHeader('Access-Control-Allow-Credentials', 'true');
     response.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
-    response.setHeader('Access-Control-Allow-Headers', 'X-Client-Kind');
+    // Match the explicit browser diagnostic header while retaining an exact
+    // allowlist; the real API reflects requested headers for approved origins.
+    response.setHeader('Access-Control-Allow-Headers', 'X-Client-Kind, X-HSM-Application');
     response.setHeader('Cache-Control', 'no-store');
     if (method === 'OPTIONS') {
       response.writeHead(204).end();
@@ -885,6 +888,7 @@ for (const mode of ['dev', 'production-preview'] as const) {
     const server = await serve(args, port, info, `r02-${mode}`, {
       awaitDependencyOptimizer: mode === 'dev',
     });
+    const startupDiagnostics = captureStartupFailureDiagnostics(page, server.baseURL);
     try {
       await page.goto(server.baseURL);
       await expect(page.getByTestId('app-card-seeker')).toBeVisible();
@@ -946,7 +950,13 @@ for (const mode of ['dev', 'production-preview'] as const) {
       await page.screenshot({ path: screenshot, fullPage: true });
       await info.attach(`r02-${mode}-interactive`, { path: screenshot, contentType: 'image/png' });
     } finally {
-      await server.close();
+      // Capture even when the selector never mounts: bootstrap import failures
+      // are caught by main.tsx and therefore need not emit a pageerror event.
+      try {
+        await startupDiagnostics.attach(info, mode);
+      } finally {
+        await server.close();
+      }
     }
   });
 }

@@ -63,7 +63,7 @@ database('Adaptive request intake — real HTTP and PostgreSQL', () => {
   let otherCategoryId: string;
   let requestRepo: any;
   let outbox: any;
-  const ai = { availability: () => ({ available: false, result: guided }), suggest: jest.fn() };
+  const ai = { availability: () => ({ available: true, result: guided }), suggest: jest.fn() };
   const rateLimits = { consume: jest.fn() };
 
   const call = (
@@ -440,10 +440,10 @@ database('Adaptive request intake — real HTTP and PostgreSQL', () => {
     ).toBe(200);
     expect((await call('get', `${ROOT}/${draft.id}`)).body.answers).toEqual(unchanged);
     expect(rateLimits.consume).toHaveBeenCalledWith(
-      expect.objectContaining({ identity: OWNER, limit: 8, windowMs: 60_000 }),
+      expect.objectContaining({ identity: OWNER, limit: 30, windowMs: 60_000 }),
     );
     expect(rateLimits.consume).toHaveBeenCalledWith(
-      expect.objectContaining({ identity: OWNER, limit: 30, windowMs: 3_600_000 }),
+      expect.objectContaining({ identity: OWNER, limit: 180, windowMs: 3_600_000 }),
     );
     rateLimits.consume.mockResolvedValue({ isBlocked: true, secondsUntilBlockExpires: 60 });
     const calls = ai.suggest.mock.calls.length;
@@ -540,6 +540,171 @@ database('Adaptive request intake — real HTTP and PostgreSQL', () => {
         where: { requestId: legacy.body.id },
       }),
     ).toBeNull();
+  });
+
+  it('persists an explicit unknown quantity through HTTP review and publication without unrelated carpentry hazards', async () => {
+    const category = await prisma.serviceCategory.findUniqueOrThrow({
+      where: { slug: 'carpentry' },
+    });
+    let draft = await create({
+      categoryId: category.id,
+      workType: 'install',
+      description: 'Assemble a wardrobe in the bedroom.',
+      answers: {
+        propertyType: 'apartment',
+        workArea: ['bedroom'],
+        asset: 'wardrobe',
+        itemSource: 'purchased',
+        installationSite: 'prepared_location',
+        materialsProvider: 'customer',
+        urgency: 'regular',
+      },
+    });
+    expect(draft.evaluation.missingRequiredIds).toEqual(['quantity']);
+    draft = await patch(draft, { answers: { quantity: 'unknown' } });
+    expect(draft.evaluation.canPublish).toBe(true);
+    expect(draft.evaluation.readiness).toBe('inspection');
+    expect(draft.questions.some((question) => question.id === 'hazards')).toBe(false);
+    expect(draft.questions.some((question) => question.id === 'symptom')).toBe(false);
+    expect((await call('get', `${ROOT}/${draft.id}`)).body.answers.quantity).toBe('unknown');
+    expect(
+      (await prisma.requestIntakeDraft.findUniqueOrThrow({ where: { id: draft.id } })).answers
+        .quantity,
+    ).toBe('unknown');
+    await call('post', `${ROOT}/${draft.id}/review`, { expectedRevision: draft.revision }).expect(
+      200,
+    );
+    const published = await call(
+      'post',
+      '/v1/me/requests',
+      payload(draft, { intakeLocale: 'ar' }),
+    ).expect(201);
+    expect(published.body.description).toContain('لا أعرف؛ يحتاج تأكيد المهني');
+    const snapshot = await prisma.serviceRequestIntakeSnapshot.findUniqueOrThrow({
+      where: { requestId: published.body.id },
+    });
+    expect(snapshot.snapshot.answers.quantity).toBe('unknown');
+    expect(snapshot.snapshot.answers.hazards).toBeUndefined();
+    expect(snapshot.snapshot.workItems[0].answers.installationSite).toBe('prepared_location');
+  });
+
+  it('persists installation-to-repair changes without leaking or resurrecting obsolete installation answers', async () => {
+    const category = await prisma.serviceCategory.findUniqueOrThrow({
+      where: { slug: 'carpentry' },
+    });
+    let draft = await create({
+      categoryId: category.id,
+      workType: 'install',
+      description: 'Work on the wardrobe in the bedroom.',
+      answers: {
+        propertyType: 'apartment',
+        workArea: ['bedroom'],
+        asset: 'wardrobe',
+        quantity: 1,
+        itemSource: 'purchased',
+        installationSite: 'existing_item',
+        removalNeeded: 'yes',
+        installationDetails: 'Prepare space for the new wardrobe.',
+        materialsProvider: 'customer',
+        urgency: 'regular',
+      },
+    });
+    await call('post', `${ROOT}/${draft.id}/review`, { expectedRevision: draft.revision }).expect(
+      200,
+    );
+    draft = await patch(draft, { workType: 'repair' });
+    expect(draft.status).toBe('DRAFT');
+    expect(draft.reviewedRevision).toBeNull();
+    expect(draft.evaluation.missingRequiredIds).toEqual(
+      expect.arrayContaining(['symptom', 'symptomSince', 'symptomFrequency']),
+    );
+    expect(draft.questions.find((question) => question.id === 'asset')!.label.ar).toBe(
+      'ما الذي تريد إصلاحه؟',
+    );
+    expect((await call('post', '/v1/me/requests', payload(draft))).status).toBe(409);
+    const stored = await prisma.requestIntakeDraft.findUniqueOrThrow({ where: { id: draft.id } });
+    for (const id of ['installationSite', 'removalNeeded', 'installationDetails', 'itemSource']) {
+      expect(draft.answers[id]).toBeUndefined();
+      expect(stored.workItems[0].answers[id]).toBeUndefined();
+    }
+    draft = await patch(draft, {
+      answers: { symptom: ['worn'], symptomSince: 'unknown', symptomFrequency: 'constant' },
+    });
+    expect(draft.evaluation.canPublish).toBe(true);
+    draft = await patch(draft, { workType: 'install' });
+    expect(draft.evaluation.missingRequiredIds).toEqual(
+      expect.arrayContaining(['installationSite', 'itemSource']),
+    );
+    expect(draft.answers.installationSite).toBeUndefined();
+    expect(draft.answers.symptom).toBeUndefined();
+    expect((await call('get', `${ROOT}/${draft.id}`)).body.answers).toEqual(draft.answers);
+  });
+
+  it('clears a saved negative safety answer when a new appliance hazard becomes relevant and requires a fresh confirmation', async () => {
+    const category = await prisma.serviceCategory.findUniqueOrThrow({
+      where: { slug: 'appliance-repair' },
+    });
+    let draft = await create({
+      categoryId: category.id,
+      workType: 'repair',
+      description: 'Service an appliance in the kitchen.',
+      answers: {
+        propertyType: 'apartment',
+        workArea: ['kitchen'],
+        asset: 'washing_machine',
+        assetType: 'front_load',
+        quantity: 1,
+        symptom: ['leak'],
+        symptomSince: 'days',
+        symptomFrequency: 'constant',
+        materialsProvider: 'provider',
+        urgency: 'regular',
+        hazards: ['none'],
+      },
+    });
+    expect(draft.evaluation.canPublish).toBe(true);
+    draft = await patch(draft, {
+      answers: {
+        asset: 'oven',
+        assetType: 'gas_oven',
+        quantity: 2,
+        symptom: ['not_heating'],
+        symptomSince: 'today',
+        symptomFrequency: 'during_use',
+        hazards: ['none'],
+      },
+    });
+    expect(draft.evaluation.missingRequiredIds).toEqual(['hazards']);
+    expect(draft.answers.hazards).toBeUndefined();
+    expect(
+      draft.questions
+        .find((question) => question.id === 'hazards')!
+        .options!.map((option) => option.value),
+    ).toEqual(['none', 'gas_smell', 'unknown']);
+    expect(
+      (await prisma.requestIntakeDraft.findUniqueOrThrow({ where: { id: draft.id } })).answers
+        .hazards,
+    ).toBeUndefined();
+    expect((await call('get', `${ROOT}/${draft.id}`)).body.evaluation.missingRequiredIds).toEqual([
+      'hazards',
+    ]);
+    await call('post', `${ROOT}/${draft.id}/review`, { expectedRevision: draft.revision }).expect(
+      409,
+    );
+    draft = await patch(draft, { answers: { hazards: ['none'] } });
+    expect(draft.evaluation.canPublish).toBe(true);
+    expect(draft.answers.hazards).toEqual(['none']);
+    await call('post', `${ROOT}/${draft.id}/review`, { expectedRevision: draft.revision }).expect(
+      200,
+    );
+    const published = await call('post', '/v1/me/requests', payload(draft)).expect(201);
+    expect(
+      (
+        await prisma.serviceRequestIntakeSnapshot.findUniqueOrThrow({
+          where: { requestId: published.body.id },
+        })
+      ).snapshot.answers.hazards,
+    ).toEqual(['none']);
   });
 
   it('deduplicates parallel publication by intake identity and rejects a key bound to a different draft', async () => {
@@ -717,6 +882,7 @@ database('Adaptive request intake — real HTTP and PostgreSQL', () => {
         quantity: 4,
         workArea: ['living_room', 'entrance'],
         existingConnections: 'ready',
+        installationSite: 'prepared_location',
         materialsProvider: 'customer',
       },
     },

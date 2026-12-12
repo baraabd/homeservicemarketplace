@@ -12,6 +12,7 @@ describe('technical monitor request boundaries', () => {
   it('refuses forged server source, private payloads, validation statuses and arbitrary contexts', async () => {
     const dto = plainToInstance(ReportTechnicalIncidentDto, {
       source: 'SERVER',
+      application: 'admin@example.test',
       code: 'DATABASE_RAW_SECRET',
       route: '/v1/media/presigned-url',
       statusCode: 403,
@@ -24,6 +25,7 @@ describe('technical monitor request boundaries', () => {
     expect(new Set(errors.map((error) => error.property))).toEqual(
       new Set([
         'source',
+        'application',
         'code',
         'statusCode',
         'requestBody',
@@ -36,6 +38,7 @@ describe('technical monitor request boundaries', () => {
   it('accepts a bounded authenticated frontend failure contract', async () => {
     const dto = plainToInstance(ReportTechnicalIncidentDto, {
       source: 'FRONTEND',
+      application: 'PROVIDER',
       code: 'NETWORK_ERROR',
       route: '/v1/media/presigned-url',
       operation: 'portfolio_upload',
@@ -43,6 +46,38 @@ describe('technical monitor request boundaries', () => {
     });
     expect(await validate(dto, { whitelist: true, forbidNonWhitelisted: true })).toEqual([]);
   });
+  it.each([null, 'SEEKER, ADMIN', 'seeker', ['TECHNICAL'], { role: 'ADMIN' }])(
+    'rejects malformed or ambiguous origin metadata: %j',
+    async (application) => {
+      const errors = await validate(
+        plainToInstance(ReportTechnicalIncidentDto, {
+          source: 'FRONTEND',
+          application,
+          code: 'NETWORK_ERROR',
+          route: '/v1/me/request-intakes/:id',
+        }),
+        { whitelist: true, forbidNonWhitelisted: true },
+      );
+      expect(errors.map((error) => error.property)).toEqual(['application']);
+    },
+  );
+  it.each([undefined, 'UNKNOWN', 'SEEKER', 'PROVIDER', 'ADMIN', 'TECHNICAL'])(
+    'accepts bounded application metadata and legacy omissions: %s',
+    async (application) => {
+      expect(
+        await validate(
+          plainToInstance(ReportTechnicalIncidentDto, {
+            source: 'FRONTEND',
+            application,
+            code: 'NETWORK_ERROR',
+            route: '/v1/me/request-intakes/:id',
+            operation: 'request_intake_save',
+          }),
+          { whitelist: true, forbidNonWhitelisted: true },
+        ),
+      ).toEqual([]);
+    },
+  );
   it('requires an optimistic version and refuses arbitrary resolution states', async () => {
     const errors = await validate(
       plainToInstance(UpdateTechnicalIncidentDto, { status: 'DONE', expectedVersion: -1 }),

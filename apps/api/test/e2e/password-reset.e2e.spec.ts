@@ -62,6 +62,7 @@ d('Password reset — real HTTP round trip', () => {
     await database.prisma.$transaction(db.seedWithTx, { maxWait: 30_000, timeout: 120_000 });
 
     const { JwtService } = require('@nestjs/jwt');
+    const { PrismaService } = require('../../src/infrastructure/prisma/prisma.service');
     const { TransactionRunner } = require('../../src/infrastructure/prisma/transaction.runner');
     const { UserRepository } = require('../../src/infrastructure/persistence/iam/user.repository');
     const { RoleRepository } = require('../../src/infrastructure/persistence/iam/role.repository');
@@ -182,6 +183,8 @@ d('Password reset — real HTTP round trip', () => {
       controllers: [AuthenticationController],
       providers: [
         { provide: AuthenticationService, useValue: auth },
+        // Controller-declared JWT guards share this fixture's real database client.
+        { provide: PrismaService, useValue: prismaSvc },
         { provide: UserRepository, useValue: users },
         { provide: AppConfigService, useValue: config },
         { provide: MAIL_PORT, useValue: mail },

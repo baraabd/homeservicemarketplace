@@ -27,6 +27,7 @@ const incident: TechnicalIncidentDetail = {
     {
       id: 'occurrence-one',
       source: 'SERVER',
+      application: 'SEEKER',
       statusCode: 503,
       requestId: 'request-safe',
       operation: 'portfolio_upload',
@@ -91,6 +92,52 @@ function show(id?: string, location = '/technical/incidents') {
 }
 
 describe('technical response console', () => {
+  it('removes cached details and the open editor when the server withdraws technical access', async () => {
+    window.localStorage.setItem('hsm.lang', 'en');
+    show('incident-one');
+    expect(await screen.findByText('request-safe')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Manage ticket' }));
+    expect(screen.getByLabelText('Response note (no personal data or secrets)')).toBeVisible();
+    mock.onGet('/v1/technical/incidents/incident-one').reply(403);
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Access not authorized');
+    expect(screen.queryByText('request-safe')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Manage ticket' })).not.toBeInTheDocument();
+    expect(
+      screen.queryByLabelText('Response note (no personal data or secrets)'),
+    ).not.toBeInTheDocument();
+  });
+
+  it('hides cached incidents and counters after a forbidden list refresh', async () => {
+    window.localStorage.setItem('hsm.lang', 'en');
+    show();
+    expect(
+      await screen.findByRole('link', { name: /Image upload or storage failure/u }),
+    ).toBeVisible();
+    mock.onGet('/v1/technical/incidents').reply(403);
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh now' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Access not authorized');
+    expect(
+      screen.queryByRole('link', { name: /Image upload or storage failure/u }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText('Unassigned')).not.toBeInTheDocument();
+  });
+
+  it('rechecks access immediately after a response edit is refused', async () => {
+    window.localStorage.setItem('hsm.lang', 'en');
+    show('incident-one');
+    await screen.findByText('request-safe');
+    fireEvent.click(screen.getByRole('button', { name: 'Manage ticket' }));
+    fireEvent.change(screen.getByLabelText('Response note (no personal data or secrets)'), {
+      target: { value: 'Investigating the service failure.' },
+    });
+    mock.onPatch('/v1/technical/incidents/incident-one').reply(403);
+    mock.onGet('/v1/technical/incidents/incident-one').reply(403);
+    fireEvent.click(screen.getByRole('button', { name: 'Save response' }));
+    expect(await screen.findByRole('heading', { name: 'Access not authorized' })).toBeVisible();
+    expect(screen.queryByText('request-safe')).not.toBeInTheDocument();
+  });
+
   it('shows distinct ticket statistics, occurrences and Arabic critical priority', async () => {
     window.localStorage.setItem('hsm.lang', 'ar');
     show();
@@ -122,6 +169,8 @@ describe('technical response console', () => {
   it('shows a safe storage reason without relying on private server paths', async () => {
     show('incident-one');
     expect(await screen.findByText('Image storage permissions prevent saving')).toBeInTheDocument();
+    expect(screen.getByText('Application')).toBeInTheDocument();
+    expect(screen.getByText('Customer app')).toBeInTheDocument();
     expect(screen.getByText('MEDIA_STORAGE_ACCESS_DENIED')).toBeInTheDocument();
   });
   it.each([

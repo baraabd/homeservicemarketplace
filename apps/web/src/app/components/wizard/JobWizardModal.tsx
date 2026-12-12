@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   X,
   ChevronLeft,
@@ -35,10 +35,14 @@ import { useAddresses } from '../../hooks/seeker/useAddresses';
 import { useCreateServiceRequest } from '../../hooks/seeker/useCreateServiceRequest';
 import { reverseGeocode } from '../../../lib/reverse-geocode';
 import { uploadAll } from '../../../lib/media-api';
+import { MediaUploadError, mediaUploadErrorMessage } from '../../../lib/request-media/upload-error';
 import { formatServiceAddressForDisplay } from '../../../lib/address-display';
 import { useServiceCategories } from '../../../lib/use-service-categories';
 import { JobServicePicker } from './JobServicePicker';
-import { useRequestIntake } from '../../features/request-intake/useRequestIntake';
+import {
+  useRequestIntake,
+  type RequestIntakeRecovery,
+} from '../../features/request-intake/useRequestIntake';
 import { RequestIntakePanel } from '../../features/request-intake/RequestIntakePanel';
 import { IntakeReviewCard } from '../../features/request-intake/IntakeReviewCard';
 import { useRequestDialogFocus } from '../../features/request-intake/useRequestDialogFocus';
@@ -225,6 +229,10 @@ interface JobWizardModalProps {
   // Backend ServiceCategory.id for a category-prefilled entry. Generic and
   // search entries require the user to select an active listed service.
   categoryId?: string | null;
+  ownerId?: string;
+  recovery?: RequestIntakeRecovery | null;
+  onSessionExpired?: (recovery: RequestIntakeRecovery) => void;
+  onRecoveryConsumed?: () => void;
   // Display context only. The API derives ownership from the authenticated
   // session; this identity is never included in the publication payload.
   requester: { displayName: string; isProvider: boolean };
@@ -236,6 +244,10 @@ interface JobWizardModalProps {
 export function JobWizardModal({
   service,
   categoryId,
+  ownerId,
+  recovery,
+  onSessionExpired,
+  onRecoveryConsumed,
   requester,
   isOpen,
   onClose,
@@ -257,6 +269,10 @@ export function JobWizardModal({
     categorySlug: activeCategory?.slug,
     initialDescription: notes,
     enabled: isOpen,
+    ownerId,
+    recovery,
+    onSessionExpired,
+    onRecoveryConsumed,
   });
   const [intakeReviewMode, setIntakeReviewMode] = useState(false);
   const intakeCanAdvance = intake.resolved && (!intake.supported || intake.canReview);
@@ -294,6 +310,8 @@ export function JobWizardModal({
   // navigator.geolocation call): real lat/lng is captured only when
   // the user clicks the "Use my current location" button.
   const [geo, setGeo] = useState<GeoState>({ status: 'idle' });
+  const [capturedCoords, setCapturedCoords] = useState<{ lat: number; lng: number } | null>(null);
+  const [locationCenterRequestId, setLocationCenterRequestId] = useState(0);
   // Sprint 7.x — clean city/country captured from the geocoder.
   //
   // The wizard's address text is a free-form string; without a structured
@@ -323,6 +341,28 @@ export function JobWizardModal({
   const createIdempotencyKeyRef = useRef<string | null>(null);
   const publicationInFlightRef = useRef(false);
   const locationGenerationRef = useRef(0);
+  const uploadErrorToastRef = useRef<string | number | null>(null);
+  const uploadFeedbackActiveRef = useRef(isOpen);
+  const dismissUploadErrorToast = useCallback(() => {
+    if (uploadErrorToastRef.current === null) return;
+    toast.dismiss(uploadErrorToastRef.current);
+    uploadErrorToastRef.current = null;
+  }, []);
+  useEffect(() => {
+    uploadFeedbackActiveRef.current = isOpen;
+    return () => {
+      uploadFeedbackActiveRef.current = false;
+      dismissUploadErrorToast();
+    };
+  }, [isOpen, dismissUploadErrorToast]);
+  const showUploadErrorToast = () => {
+    if (!uploadFeedbackActiveRef.current) return;
+    // Each attempt owns its returned ID, so a queued dismissal of the old
+    // failure cannot remove a new failure or an unrelated notification.
+    uploadErrorToastRef.current = toast.error(
+      lang === 'ar' ? 'فشل رفع الصور' : 'Photo upload failed',
+    );
+  };
   const [isPublishing, setIsPublishing] = useState(false);
   const [postError, setPostError] = useState<string | null>(null);
   // Phase 7 — covers the entire two-stage upload flow (presign +
@@ -512,6 +552,8 @@ export function JobWizardModal({
   // the comma-split heuristic instead of misrouting the request.
   const handleAddressChange = (next: string) => {
     if (publicationInFlightRef.current) return;
+    locationGenerationRef.current += 1;
+    setGeo((current) => (current.status === 'pending' ? { status: 'idle' } : current));
     setAddress(next);
     if (geocoded && !next.toLowerCase().includes(geocoded.city.toLowerCase())) {
       setGeocoded(null);
@@ -520,7 +562,7 @@ export function JobWizardModal({
 
   const handleRequestLocation = () => {
     if (publicationInFlightRef.current) return;
-    const generation = locationGenerationRef.current;
+    const generation = ++locationGenerationRef.current;
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
       setGeo({ status: 'error', reason: 'unsupported' });
       toast.error(
@@ -547,6 +589,8 @@ export function JobWizardModal({
           const lat = pos.coords.latitude;
           const lng = pos.coords.longitude;
           setGeo({ status: 'success', lat, lng });
+          setCapturedCoords({ lat, lng });
+          setLocationCenterRequestId((current) => current + 1);
           await applyReverseGeocode(lat, lng);
         },
         (err) => {
@@ -585,7 +629,9 @@ export function JobWizardModal({
   // subsequent pin drags would leave a stale street name.
   const handleMapCoordsChange = (next: { lat: number; lng: number }) => {
     if (publicationInFlightRef.current) return;
+    locationGenerationRef.current += 1;
     setGeo({ status: 'success', lat: next.lat, lng: next.lng });
+    setCapturedCoords(next);
     void applyReverseGeocode(next.lat, next.lng);
   };
 
@@ -599,6 +645,7 @@ export function JobWizardModal({
     // loading state, but a tap during the brief presign→PUT gap
     // could still fire twice without this check.
     if (publicationInFlightRef.current || isUploading || createMut.isPending) return;
+    dismissUploadErrorToast();
 
     // A generic/search entry must resolve to an explicitly selected active
     // leaf. Uncategorized requests never enter a provider's matching feed.
@@ -673,20 +720,15 @@ export function JobWizardModal({
       } catch (err) {
         publicationInFlightRef.current = false;
         setIsPublishing(false);
-        const status =
-          (err as { response?: { status?: number } } | undefined)?.response?.status ?? null;
-        if (status === 400) setPostError(t('requestPostFailedValidation'));
+        const status = (err as { response?: { status?: number } } | undefined)?.response?.status;
+        if (err instanceof MediaUploadError) {
+          setPostError(mediaUploadErrorMessage(err, langKey));
+          showUploadErrorToast();
+        } else if (status === 400) setPostError(t('requestPostFailedValidation'));
         else if (status === 401) setPostError(t('requestPostFailedAuth'));
         else {
-          // Generic upload-failed copy. Toast on top of the inline
-          // error so the user notices even if the modal scrolled
-          // past the error region.
-          setPostError(
-            lang === 'ar'
-              ? 'تعذّر رفع الصور. يُرجى المحاولة مرة أخرى.'
-              : "Couldn't upload your photos. Please try again.",
-          );
-          toast.error(lang === 'ar' ? 'فشل رفع الصور' : 'Photo upload failed');
+          setPostError(mediaUploadErrorMessage(err, langKey));
+          showUploadErrorToast();
         }
         return;
       } finally {
@@ -711,8 +753,8 @@ export function JobWizardModal({
     // (user typed an address without ever using geolocation / drag).
     const cleanCity = geocoded ? geocoded.city : split.city;
     const cleanCountry = geocoded && geocoded.country ? geocoded.country : split.country;
-    const lat = geo.status === 'success' ? geo.lat : null;
-    const lng = geo.status === 'success' ? geo.lng : null;
+    const lat = capturedCoords?.lat ?? null;
+    const lng = capturedCoords?.lng ?? null;
 
     if (!createIdempotencyKeyRef.current) {
       createIdempotencyKeyRef.current =
@@ -762,6 +804,7 @@ export function JobWizardModal({
         onSuccess: () => {
           publicationInFlightRef.current = false;
           setIsPublishing(false);
+          dismissUploadErrorToast();
           setStep(3);
         },
         onError: (err) => {
@@ -778,6 +821,8 @@ export function JobWizardModal({
   };
 
   const closeAndReset = () => {
+    uploadFeedbackActiveRef.current = false;
+    dismissUploadErrorToast();
     locationGenerationRef.current += 1;
     setStep(1);
     setNotes('');
@@ -790,6 +835,8 @@ export function JobWizardModal({
     setScheduleDate('');
     setScheduleTime('');
     setGeo({ status: 'idle' });
+    setCapturedCoords(null);
+    setLocationCenterRequestId(0);
     setAddress('');
     setGeocoded(null);
     setPostError(null);
@@ -1180,8 +1227,9 @@ export function JobWizardModal({
                   >
                     <JobLocationMap
                       categorySlug={activeCategory?.slug ?? null}
-                      lat={geo.status === 'success' ? geo.lat : null}
-                      lng={geo.status === 'success' ? geo.lng : null}
+                      lat={capturedCoords?.lat ?? null}
+                      lng={capturedCoords?.lng ?? null}
+                      centerRequestId={locationCenterRequestId}
                       onCoordsChange={isPosting ? undefined : handleMapCoordsChange}
                       ariaLabel={t('serviceLocation')}
                       placeholderLabel={

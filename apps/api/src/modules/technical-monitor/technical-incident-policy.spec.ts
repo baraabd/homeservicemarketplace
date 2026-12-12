@@ -1,5 +1,7 @@
 import {
   canDeferFromOccurrence,
+  normalizeTechnicalApplication,
+  resolveTechnicalApplication,
   sanitizeFailure,
   sanitizeIncidentNote,
   sanitizeIncidentRoute,
@@ -13,6 +15,21 @@ describe('technical incident privacy and deferral policy', () => {
       ),
     ).toBe('/v1/me/provider/portfolio/:id/media');
     expect(sanitizeIncidentRoute('/v1/unknown-customer-secret/12345')).toBe('/v1/:id/:id');
+    expect(
+      sanitizeIncidentRoute('/v1/me/request-intakes/customer@example.test/assist?token=private'),
+    ).toBe('/v1/me/request-intakes/:id/assist');
+    expect(sanitizeIncidentRoute('/v1/me/request-intakes/templates')).toBe(
+      '/v1/me/request-intakes/templates',
+    );
+    expect(sanitizeIncidentRoute('/v1/me/request-intakes/private-id/discard')).toBe(
+      '/v1/me/request-intakes/:id/discard',
+    );
+    expect(
+      sanitizeIncidentRoute('/v1/media/uploads/requests/private-owner/photo.jpg?sig=secret'),
+    ).toBe('/v1/media/request-attachments/upload');
+    expect(sanitizeIncidentRoute('/v1/media/request-attachments/finalize')).toBe(
+      '/v1/media/request-attachments/finalize',
+    );
   });
   it.each([
     'chrome-extension://id/classifier.js',
@@ -35,6 +52,7 @@ describe('technical incident privacy and deferral policy', () => {
   it('allows only known codes, steps, operations, trace identities and source-bound diagnostics', () => {
     const safe = sanitizeFailure({
       source: 'FRONTEND',
+      application: 'customer@example.test',
       code: 'raw database secret',
       route: '/v1/media/presigned-url',
       requestId: 'unsafe\nvalue',
@@ -46,6 +64,7 @@ describe('technical incident privacy and deferral policy', () => {
     });
     expect(safe).toMatchObject({
       code: 'INTERNAL_ERROR',
+      application: 'UNKNOWN',
       operation: null,
       requestId: null,
       onboardingStep: null,
@@ -55,6 +74,98 @@ describe('technical incident privacy and deferral policy', () => {
     });
     expect(JSON.stringify(safe)).not.toContain('secret');
   });
+  it.each([undefined, null, '', 'seeker', 'ADMIN, TECHNICAL', ['SEEKER'], { role: 'TECHNICAL' }])(
+    'bounds malformed application hints and uses only an exact route fallback: %j',
+    (value) => {
+      expect(normalizeTechnicalApplication(value)).toBe('UNKNOWN');
+      expect(resolveTechnicalApplication(value, '/v1/me/request-intakes/:id')).toBe('SEEKER');
+      expect(resolveTechnicalApplication(value, '/v1/media/presigned-url')).toBe('UNKNOWN');
+      expect(resolveTechnicalApplication(value, '/v1/unrecognized/provider')).toBe('UNKNOWN');
+    },
+  );
+  it('keeps a known initiating UI separate from the destination API and infers only missing context', () => {
+    expect(resolveTechnicalApplication('ADMIN', '/v1/me/request-intakes/:id')).toBe('ADMIN');
+    expect(resolveTechnicalApplication(undefined, '/v1/me/provider/onboarding/draft')).toBe(
+      'PROVIDER',
+    );
+    expect(resolveTechnicalApplication(undefined, '/v1/admin/dashboard')).toBe('ADMIN');
+    expect(resolveTechnicalApplication(undefined, '/v1/technical/auth/login')).toBe('TECHNICAL');
+    expect(resolveTechnicalApplication(undefined, '/v1/media/presigned-url', null, 'request')).toBe(
+      'SEEKER',
+    );
+    expect(resolveTechnicalApplication(undefined, '/v1/media/presigned-url', null, 'avatar')).toBe(
+      'UNKNOWN',
+    );
+  });
+  it.each([
+    ['POST', '/v1/me/request-intakes', 'request_intake_save', 'تعذر حفظ وصف الطلب'],
+    ['PATCH', '/v1/me/request-intakes/private-id', 'request_intake_save', 'تعذر حفظ وصف الطلب'],
+    [
+      'POST',
+      '/v1/me/request-intakes/private-id/assist',
+      'request_intake_assist',
+      'تعذر تشغيل المساعد الذكي للطلب',
+    ],
+    [
+      'POST',
+      '/v1/me/request-intakes/private-id/review',
+      'request_intake_review',
+      'تعذر مراجعة وصف الطلب',
+    ],
+    ['POST', '/v1/me/requests', 'request_publish', 'تعذر نشر طلب الخدمة'],
+    [
+      'POST',
+      '/v1/media/request-attachments/finalize',
+      'request_media_confirm',
+      'تعذر تأكيد رفع صور الطلب',
+    ],
+    [
+      'PUT',
+      '/v1/media/uploads/requests/private-owner/file.jpg?sig=private',
+      'request_media_upload',
+      'تعذر رفع صور الطلب',
+    ],
+  ])('describes the actual %s %s operation', (method, route, operation, title) => {
+    const safe = sanitizeFailure({
+      source: 'SERVER',
+      code: 'INTERNAL_ERROR',
+      method,
+      route,
+      // The exact API route wins over an unrelated browser operation hint.
+      operation: 'portfolio_upload',
+    });
+    expect(safe).toMatchObject({
+      application: 'SEEKER',
+      operation,
+      title: `${title} · INTERNAL_ERROR`,
+    });
+    expect(JSON.stringify(safe)).not.toContain('private');
+  });
+  it('does not describe read failures as request publication or draft saving', () => {
+    for (const route of ['/v1/me/requests', '/v1/me/request-intakes/private-id']) {
+      expect(
+        sanitizeFailure({ source: 'SERVER', code: 'INTERNAL_ERROR', method: 'GET', route })
+          ?.operation,
+      ).toBeNull();
+    }
+  });
+  it('keeps the shared presign title accurate across request and portfolio uploads', () => {
+    const shared = {
+      source: 'SERVER' as const,
+      code: 'DEPENDENCY_UNAVAILABLE',
+      route: '/v1/media/presigned-url',
+      method: 'POST',
+    };
+    const request = sanitizeFailure({ ...shared, mediaPurpose: 'request' })!;
+    const portfolio = sanitizeFailure({ ...shared, mediaPurpose: 'portfolio' })!;
+    const avatar = sanitizeFailure({ ...shared, mediaPurpose: 'avatar' })!;
+    expect(request).toMatchObject({ application: 'SEEKER', operation: 'request_media_upload' });
+    expect(portfolio).toMatchObject({ application: 'PROVIDER', operation: 'portfolio_upload' });
+    expect(avatar).toMatchObject({ application: 'UNKNOWN', operation: null });
+    expect(new Set([request.title, portfolio.title, avatar.title])).toEqual(
+      new Set(['تعذر تجهيز رفع الصور والوسائط · DEPENDENCY_UNAVAILABLE']),
+    );
+  });
   it('groups the browser and server reports by route/code and suppresses duplicate requests per actor', () => {
     const input = {
       code: 'DEPENDENCY_UNAVAILABLE',
@@ -62,7 +173,7 @@ describe('technical incident privacy and deferral policy', () => {
       requestId: 'req-1',
       actorUserId: 'user-1',
     };
-    const a = sanitizeFailure({ ...input, source: 'SERVER' })!;
+    const a = sanitizeFailure({ ...input, source: 'SERVER', application: 'PROVIDER' })!;
     const b = sanitizeFailure({ ...input, source: 'FRONTEND', onboardingStep: 'PORTFOLIO' })!;
     expect(a.fingerprint).toBe(b.fingerprint);
     expect(a.eventKey).toBe(b.eventKey);

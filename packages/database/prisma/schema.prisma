@@ -2328,6 +2328,8 @@ model TechnicalIncidentOccurrence {
   /// Same server request reported by the browser counts once, across replicas.
   eventKey       String            @db.VarChar(64)
   source         String            @db.VarChar(10)
+  /// Bounded diagnostic surface, never an authorization or role assertion.
+  application    String?           @db.VarChar(16)
   actorUserId    String?
   statusCode     Int?
   requestId      String?           @db.VarChar(128)

@@ -24,7 +24,14 @@ import {
   type IntakeQuestionRule,
 } from './intake-templates';
 
+import {
+  contextualHazardQuestion,
+  descriptionReportsDanger,
+  INTAKE_DANGER_VALUES,
+} from './intake-safety';
+
 export { getIntakeTemplate, listIntakeTemplates } from './intake-templates';
+export { descriptionReportsDanger } from './intake-safety';
 
 export class IntakePolicyError extends Error {
   constructor(
@@ -176,32 +183,6 @@ const answerEquals = (
   b: IntakeAnswerValue | undefined,
 ): boolean => JSON.stringify(a) === JSON.stringify(b);
 
-/** Conservative screening supplements the explicit checklist; it is not diagnosis. */
-export function descriptionReportsDanger(description: string): boolean {
-  const normalized = description
-    .normalize('NFKC')
-    .replace(/[\u064B-\u065F\u0670]/gu, '')
-    .toLowerCase();
-  const terms =
-    /\b(?:smoke|smoking|fire|sparks?|electric shock|gas leak|gas smell)\b|دخان|حريق|شرر|صعق|(?:رائحة|ريحة)\s+(?:ال)?غاز|تسرب\s+(?:ال)?غاز/gu;
-  for (const match of normalized.matchAll(terms)) {
-    const before = normalized.slice(Math.max(0, match.index - 40), match.index);
-    const after = normalized.slice(match.index + match[0].length);
-    const equipmentName =
-      (/^(?:smoke|fire)$/u.test(match[0]) &&
-        /^\s+(?:alarm|detector|extinguisher|sprinkler)\b/u.test(after)) ||
-      (/^(?:دخان|حريق)$/u.test(match[0]) &&
-        /(?:حساس|كاشف|إنذار|انذار|طفاية|طفايات)\s+(?:ال)?$/u.test(before));
-    if (equipmentName) continue;
-    const negated =
-      /(?:لا(?:\s+(?:يوجد|توجد)(?:\s+(?:أي|اي))?)?|بدون|ليس\s+هناك|ما\s*في|no(?:\s+(?:visible|signs?\s+of))?|without|not)\s*$/u.test(
-        before,
-      );
-    if (!negated) return true;
-  }
-  return false;
-}
-
 function invalidateChangedBranches(
   rules: readonly IntakeQuestionRule[],
   input: IntakePolicyInput,
@@ -298,6 +279,7 @@ function scopeSummary(
 function evaluateSingleIntake(
   input: IntakePolicyInput,
   previous?: IntakePolicyInput,
+  sharedHazardRule?: IntakeQuestionRule,
 ): Omit<IntakePolicyResult, 'workItems'> {
   const template = getIntakeTemplate(input.specialty);
   if (!template)
@@ -323,6 +305,8 @@ function evaluateSingleIntake(
   const activeRules: IntakeQuestionRule[] = [];
   const invalidAnswerIds: string[] = [];
   for (const definition of template.questions) {
+    // Safety is selected from validated, active observations after scope evaluation.
+    if (definition.id === 'hazards') continue;
     const rule = resolveIntakeQuestion(definition, workType, answers);
     if (!questionApplies(rule, workType, answers)) {
       if (Object.hasOwn(rawAnswers, rule.id)) invalidated.add(rule.id);
@@ -333,6 +317,31 @@ function evaluateSingleIntake(
     const normalized = normalizeIntakeAnswer(rule, rawAnswers[rule.id]);
     if (normalized.valid && normalized.value !== undefined) answers[rule.id] = normalized.value;
     else invalidAnswerIds.push(rule.id);
+  }
+  const observationText = [
+    description,
+    ...activeRules.filter((rule) => rule.kind === 'text').map((rule) => answers[rule.id] ?? ''),
+  ].join('\n');
+  const hazardDefinition = template.questions.find((rule) => rule.id === 'hazards');
+  const hazardRule =
+    sharedHazardRule ??
+    (hazardDefinition
+      ? contextualHazardQuestion(
+          hazardDefinition,
+          template.specialty,
+          workType,
+          observationText,
+          answers,
+          rawAnswers.hazards,
+        )
+      : null);
+  if (hazardRule) {
+    activeRules.unshift(hazardRule);
+    if (rawAnswers.hazards !== undefined) {
+      const normalized = normalizeIntakeAnswer(hazardRule, rawAnswers.hazards);
+      if (normalized.valid && normalized.value !== undefined) answers.hazards = normalized.value;
+      else invalidAnswerIds.push('hazards');
+    }
   }
   const activeIds = new Set(activeRules.map((rule) => rule.id));
   for (const id of Object.keys(rawAnswers)) if (!activeIds.has(id)) invalidated.add(id);
@@ -361,30 +370,15 @@ function evaluateSingleIntake(
       },
     })),
   ];
-  const dangerValues = new Set([
-    'smoke_or_fire',
-    'electric_shock',
-    'gas_smell',
-    'water_near_power',
-    'unstable_structure',
-    'person_trapped',
-  ]);
   const reportedHazards = Array.isArray(rawAnswers.hazards)
     ? rawAnswers.hazards
     : [rawAnswers.hazards];
   // Invalid mixed selections must never normalize away an explicit danger sign.
   const observedDanger = reportedHazards.some(
-    (value) => typeof value === 'string' && dangerValues.has(value),
+    (value) => typeof value === 'string' && INTAKE_DANGER_VALUES.has(value),
   );
   const safetyHold =
-    observedDanger ||
-    descriptionReportsDanger(
-      [
-        description,
-        ...activeRules.filter((rule) => rule.kind === 'text').map((rule) => answers[rule.id] ?? ''),
-      ].join(' '),
-    ) ||
-    answers.urgency === 'emergency';
+    observedDanger || descriptionReportsDanger(observationText) || answers.urgency === 'emergency';
   if (safetyHold) reasons.push({ code: 'IMMEDIATE_DANGER', message: { ...INTAKE_SAFETY_MESSAGE } });
   const inspectionRules = activeRules.filter((rule) => {
     const value = answers[rule.id];
@@ -555,7 +549,7 @@ export function evaluateIntake(
         Object.entries(parseAnswers(previous.answers)).filter(([id]) => sharedQuestionIds.has(id)),
       )
     : {};
-  const results = items.map((item) => {
+  const evaluateItem = (item: IntakeWorkItemInput, sharedHazardRule?: IntakeQuestionRule) => {
     const prior = oldItems.find((old) => old.id === item.id);
     return evaluateSingleIntake(
       {
@@ -572,8 +566,69 @@ export function evaluateIntake(
             answers: { ...prior.answers, ...previousShared },
           }
         : undefined,
+      sharedHazardRule,
     );
-  });
+  };
+  let results = items.map((item) => evaluateItem(item));
+  const applicableHazards = results.flatMap((result) =>
+    result.questions.filter((question) => question.id === 'hazards'),
+  );
+  let sharedHazardRule: IntakeQuestionRule | undefined;
+  if (results.length > 1 && applicableHazards.length) {
+    // A request-level safety confirmation covers every item. The first item may
+    // be a safe installation while a later repair is the one requiring it.
+    const definition = getIntakeTemplate(input.specialty)!.questions.find(
+      (question) => question.id === 'hazards',
+    )!;
+    const values = new Set(
+      applicableHazards.flatMap(
+        (question) => question.options?.map((option) => option.value) ?? [],
+      ),
+    );
+    sharedHazardRule = {
+      ...definition,
+      options: definition.options?.filter((option) => values.has(option.value)),
+    };
+    results = items.map((item) => evaluateItem(item, sharedHazardRule));
+  }
+  const confirmedHazards = results[0]!.answers.hazards;
+  const nonDangerConfirmation =
+    confirmedHazards !== undefined &&
+    (Array.isArray(confirmedHazards) ? confirmedHazards : [confirmedHazards]).every(
+      (value) => value === 'none' || value === 'unknown',
+    );
+  if (previous && nonDangerConfirmation) {
+    const previousQuestions = evaluateIntake(previous).questions;
+    const previousHazards = new Set(
+      previousQuestions
+        .find((question) => question.id === 'hazards')
+        ?.options?.map((option) => option.value) ?? [],
+    );
+    const hasNewDangerOptions = applicableHazards.some((question) =>
+      question.options?.some(
+        (option) => INTAKE_DANGER_VALUES.has(option.value) && !previousHazards.has(option.value),
+      ),
+    );
+    if (hasNewDangerOptions) {
+      // A negative/unknown answer cannot confirm a danger that was not previously
+      // presented. Even an identical answer included in the scope-changing PATCH
+      // must be reconfirmed against the new question in a subsequent revision.
+      // Affirmative reports are never cleared and keep their publication hold.
+      delete sharedAnswers.hazards;
+      results = items.map((item) => evaluateItem(item, sharedHazardRule));
+      for (const result of results) {
+        result.invalidatedQuestionIds = [...new Set([...result.invalidatedQuestionIds, 'hazards'])];
+        result.evaluation.reasons.push({
+          code: 'DEPENDENT_ANSWER_RESET',
+          questionId: 'hazards',
+          message: {
+            ar: 'تغيرت علامات الخطر المرتبطة بالعمل؛ يرجى تأكيد الملاحظات الحالية.',
+            en: 'The relevant danger signs changed; confirm the current observations.',
+          },
+        });
+      }
+    }
+  }
   const first = results[0]!;
   const workItems: IntakeWorkItemView[] = results.map((result, index) => ({
     id: items[index]!.id,

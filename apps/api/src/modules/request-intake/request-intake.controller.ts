@@ -85,7 +85,7 @@ export class RequestIntakeController {
 
   @Post(':id/assist')
   @HttpCode(200)
-  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @Throttle({ default: { limit: 40, ttl: 60_000 } })
   @Header('Cache-Control', 'private, no-store')
   assist(
     @CurrentUser() user: AuthenticatedUser,

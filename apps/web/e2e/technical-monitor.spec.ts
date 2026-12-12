@@ -102,6 +102,7 @@ async function prepare(page: Page, lang: Lang, user: Record<string, unknown> | n
     pageErrors: [] as string[],
     logoutCalls: 0,
     refreshCalls: 0,
+    incidentReadsDenied: false,
   };
   page.on('pageerror', (error) => state.pageErrors.push(error.message));
 
@@ -162,7 +163,10 @@ async function prepare(page: Page, lang: Lang, user: Record<string, unknown> | n
       } satisfies TechnicalIncidentListResponse);
     }
     if (path === `/v1/technical/incidents/${INCIDENT_ID}`) {
-      if (method === 'GET') return json(state.incident);
+      if (method === 'GET')
+        return state.incidentReadsDenied
+          ? json({ error: { code: 'FORBIDDEN' } }, 403)
+          : json(state.incident);
       if (method === 'PATCH') {
         const body = request.postDataJSON() as TechnicalIncidentUpdateRequest;
         state.updates.push(body);
@@ -234,10 +238,13 @@ async function expectTargets(locator: Locator) {
 }
 
 for (const lang of ['en', 'ar'] as const) {
-  test(`${lang}: admin navigation shows the live counter and urgent incidents link`, async ({
+  test(`${lang}: admin and technical roles show the live counter and urgent incidents link`, async ({
     page,
   }, testInfo) => {
-    const fixture = await prepare(page, lang, signedInAdmin());
+    const fixture = await prepare(page, lang, {
+      ...signedInAdmin(),
+      roles: ['customer', 'admin', 'technical'],
+    });
     await page.goto('/admin/users');
     await expect(
       page.getByRole('status').filter({
@@ -456,12 +463,118 @@ for (const lang of ['en', 'ar'] as const) {
   test(`${lang}: a customer sees denial before incident data is requested`, async ({ page }) => {
     const fixture = await prepare(page, lang, CUSTOMER_USER);
     await page.goto(`/technical/incidents/${INCIDENT_ID}`);
-    await expect(page.getByRole('alert')).toContainText('Technical team access required');
+    await expect(
+      page.getByRole('heading', {
+        name: copy(lang, 'Access not authorized', 'غير مصرح لك بالدخول'),
+      }),
+    ).toBeVisible();
     await expect(page.locator('#technical-ticket-title')).toHaveCount(0);
     await expect(page.locator('#technical-monitor-heading')).toHaveCount(0);
     expect(
       fixture.state.requests.filter((request) => request.path.startsWith('/v1/technical/')),
     ).toEqual([]);
+    await fixture.check();
+  });
+
+  test(`${lang}: admin without technical role sees denial from the submenu and direct links`, async ({
+    page,
+  }) => {
+    const fixture = await prepare(page, lang, signedInAdmin());
+    await page.goto('/admin/users');
+    await expect(page.getByTestId('admin-topbar')).toBeVisible();
+    const menu = page.getByRole('button', { name: /Open navigation|فتح القائمة/ });
+    const mobile = await menu.isVisible();
+    if (mobile) await menu.click();
+    await page.getByTestId(mobile ? 'mobile-nav-technical-errors' : 'nav-technical-errors').click();
+    await expect(page).toHaveURL(/\/admin\/technical-errors$/);
+    const denial = page.getByRole('heading', {
+      name: copy(lang, 'Access not authorized', 'غير مصرح لك بالدخول'),
+    });
+    await expect(denial).toBeVisible();
+    await expect(page.locator('#technical-monitor-heading')).toHaveCount(0);
+    await expect(page.locator('#technical-ticket-title')).toHaveCount(0);
+
+    await page.goto(`/admin/technical-errors/${INCIDENT_ID}`);
+    await expect(denial).toBeVisible();
+    await expect(page.locator('#technical-ticket-title')).toHaveCount(0);
+    await page.goto(`/technical/incidents/${INCIDENT_ID}`);
+    await expect(denial).toBeVisible();
+    await expect(page.locator('#technical-ticket-title')).toHaveCount(0);
+    expect(
+      fixture.state.requests.filter((request) => request.path.startsWith('/v1/technical/')),
+    ).toEqual([]);
+    await expectNoHorizontalPageOverflow(page);
+    await fixture.check();
+  });
+
+  test(`${lang}: admin without technical role can provision staff from the separate settings page`, async ({
+    page,
+  }) => {
+    const fixture = await prepare(page, lang, signedInAdmin());
+    await page.goto('/admin/settings/technical-team');
+    await expect(
+      page.getByRole('heading', {
+        name: copy(lang, 'Technical team accounts', 'حسابات الفريق التقني'),
+        exact: true,
+      }),
+    ).toBeVisible();
+    await expect
+      .poll(() =>
+        fixture.state.requests.some((request) => request.path === '/v1/technical/accounts'),
+      )
+      .toBe(true);
+    expect(
+      fixture.state.requests.filter((request) =>
+        request.path.startsWith('/v1/technical/incidents'),
+      ),
+    ).toEqual([]);
+    await expect(page.locator('#technical-monitor-heading')).toHaveCount(0);
+    await expectNoHorizontalPageOverflow(page);
+    await fixture.check();
+  });
+
+  test(`${lang}: a fresh server denial hides cached incident details and the open editor`, async ({
+    page,
+  }) => {
+    const fixture = await prepare(page, lang, TECHNICAL_USER);
+    await page.goto(`/technical/incidents/${INCIDENT_ID}`);
+    const reference = fixture.state.incident.occurrences[0].requestId!;
+    await expect(page.getByText(reference, { exact: true })).toBeVisible();
+    const manage = page.getByRole('button', {
+      name: copy(lang, 'Manage ticket', 'معالجة التذكرة'),
+      exact: true,
+    });
+    await manage.click();
+    const note = page.getByLabel(
+      copy(
+        lang,
+        'Response note (no personal data or secrets)',
+        'ملاحظة المعالجة (بدون معلومات شخصية أو أسرار)',
+      ),
+      { exact: true },
+    );
+    await note.fill('Unsubmitted response note before the role was revoked.');
+
+    // The session fixture deliberately retains its stale technical role. The
+    // fresh server permission result must override previously cached details.
+    fixture.state.incidentReadsDenied = true;
+    await page.getByRole('button', { name: copy(lang, 'Refresh', 'تحديث'), exact: true }).click();
+    await expect(
+      page.getByRole('heading', {
+        name: copy(lang, 'Access not authorized', 'غير مصرح لك بالدخول'),
+        exact: true,
+      }),
+    ).toBeVisible();
+    expect(fixture.state.user).toEqual(TECHNICAL_USER);
+    await expect(page.locator('#technical-ticket-title')).toHaveCount(0);
+    await expect(page.getByText(reference, { exact: true })).toHaveCount(0);
+    await expect(page.getByText('503', { exact: true })).toHaveCount(0);
+    await expect(manage).toHaveCount(0);
+    await expect(note).toHaveCount(0);
+    await expect(
+      page.getByRole('form', { name: copy(lang, 'Update ticket', 'تحديث التذكرة') }),
+    ).toHaveCount(0);
+    await expectNoHorizontalPageOverflow(page);
     await fixture.check();
   });
 

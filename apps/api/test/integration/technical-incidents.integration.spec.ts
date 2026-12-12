@@ -31,6 +31,9 @@ run('Technical incidents and staff lifecycle in real PostgreSQL', () => {
   let validation: SessionValidationService;
   let sessions: SessionService;
   let adminId: string;
+  let responderId: string;
+  let technicalId: string;
+  let inactiveTechnicalId: string;
   let providerId: string;
   const context = {
     device: {
@@ -86,8 +89,10 @@ run('Technical incidents and staff lifecycle in real PostgreSQL', () => {
       config,
       events,
     );
-    const [adminRole, providerRole] = await Promise.all(
-      ['admin', 'provider'].map((name) => db.role.findUniqueOrThrow({ where: { name } })),
+    const [adminRole, providerRole, technicalRole] = await Promise.all(
+      ['admin', 'provider', 'technical'].map((name) =>
+        db.role.findUniqueOrThrow({ where: { name } }),
+      ),
     );
     const admin = await db.user.create({
       data: {
@@ -109,6 +114,37 @@ run('Technical incidents and staff lifecycle in real PostgreSQL', () => {
     });
     adminId = admin.id;
     providerId = provider.id;
+    const responder = await db.user.create({
+      data: {
+        email: 'technical-dual@example.test',
+        firstName: 'Synthetic',
+        lastName: 'Dual responder',
+        status: 'ACTIVE',
+        userRoles: { create: [{ roleId: adminRole.id }, { roleId: technicalRole.id }] },
+      },
+    });
+    const technical = await db.user.create({
+      data: {
+        email: 'technical-responder@example.test',
+        firstName: 'Synthetic',
+        lastName: 'Responder',
+        status: 'ACTIVE',
+        userRoles: { create: { roleId: technicalRole.id } },
+      },
+    });
+    const inactive = await db.user.create({
+      data: {
+        email: 'technical-inactive@example.test',
+        firstName: 'Synthetic',
+        lastName: 'Inactive responder',
+        status: 'ACTIVE',
+        isActive: false,
+        userRoles: { create: { roleId: technicalRole.id } },
+      },
+    });
+    responderId = responder.id;
+    technicalId = technical.id;
+    inactiveTechnicalId = inactive.id;
   });
   afterAll(async () => {
     await isolated?.dispose();
@@ -137,9 +173,20 @@ run('Technical incidents and staff lifecycle in real PostgreSQL', () => {
       await db.notification.count({
         where: { userId: adminId, deepLink: `/admin/technical-errors/${detail.id}` },
       }),
+    ).toBe(0);
+    expect(
+      await db.notification.count({
+        where: { userId: responderId, deepLink: `/admin/technical-errors/${detail.id}` },
+      }),
     ).toBe(1);
+    expect(
+      await db.notification.count({
+        where: { userId: technicalId, deepLink: `/technical/incidents/${detail.id}` },
+      }),
+    ).toBe(1);
+    expect(await db.notification.count({ where: { userId: inactiveTechnicalId } })).toBe(0);
     const notification = await db.notification.findFirstOrThrow({
-      where: { userId: adminId, deepLink: `/admin/technical-errors/${detail.id}` },
+      where: { userId: responderId, deepLink: `/admin/technical-errors/${detail.id}` },
     });
     expect(
       await db.outboxEvent.count({
@@ -152,6 +199,58 @@ run('Technical incidents and staff lifecycle in real PostgreSQL', () => {
       ),
     );
     expect((await incidents.detail(detail.id)).occurrenceCount).toBe(5);
+  });
+
+  it('requires current active technical membership for assignees and critical notification recipients', async () => {
+    expect((await incidents.assignees()).items.map((item) => item.id).sort()).toEqual(
+      [responderId, technicalId].sort(),
+    );
+    const report = {
+      source: 'SERVER' as const,
+      code: 'INTERNAL_ERROR',
+      route: '/v1/me/provider/onboarding/steps/WORKING_HOURS',
+      actorUserId: providerId,
+      statusCode: 500,
+      onboardingStep: 'WORKING_HOURS',
+      requestId: randomUUID(),
+    };
+    const membership = await db.userRole.findFirstOrThrow({
+      where: { userId: technicalId, role: { name: 'technical' } },
+    });
+    await db.userRole.delete({
+      where: { userId_roleId: { userId: membership.userId, roleId: membership.roleId } },
+    });
+    try {
+      expect((await incidents.assignees()).items.map((item) => item.id)).toEqual([responderId]);
+      const { id } = await incidents.record(report);
+      const detail = await incidents.detail(id);
+      for (const assigneeId of [adminId, providerId, technicalId, inactiveTechnicalId]) {
+        await expect(
+          incidents.update(id, { expectedVersion: detail.version, assigneeId }, responderId),
+        ).rejects.toMatchObject({ status: 400 });
+        expect(
+          await db.notification.count({
+            where: { userId: assigneeId, metadata: { path: ['incidentId'], equals: id } },
+          }),
+        ).toBe(0);
+      }
+      expect(
+        await db.notification.count({
+          where: { userId: responderId, deepLink: `/admin/technical-errors/${id}` },
+        }),
+      ).toBe(1);
+      expect(
+        (
+          await incidents.update(
+            id,
+            { expectedVersion: detail.version, assigneeId: responderId },
+            responderId,
+          )
+        ).assignee?.id,
+      ).toBe(responderId);
+    } finally {
+      await db.userRole.create({ data: { userId: membership.userId, roleId: membership.roleId } });
+    }
   });
 
   it('serializes competing operator changes and reopens only a fresh failure', async () => {
@@ -170,13 +269,13 @@ run('Technical incidents and staff lifecycle in real PostgreSQL', () => {
     const competing = await Promise.allSettled([
       incidents.update(
         original.id,
-        { expectedVersion: original.version, status: 'ACKNOWLEDGED', assigneeId: adminId },
-        adminId,
+        { expectedVersion: original.version, status: 'ACKNOWLEDGED', assigneeId: responderId },
+        responderId,
       ),
       incidents.update(
         original.id,
-        { expectedVersion: original.version, status: 'IN_PROGRESS', assigneeId: adminId },
-        adminId,
+        { expectedVersion: original.version, status: 'IN_PROGRESS', assigneeId: responderId },
+        responderId,
       ),
     ]);
     expect(competing.filter((result) => result.status === 'fulfilled')).toHaveLength(1);

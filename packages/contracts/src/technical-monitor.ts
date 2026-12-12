@@ -18,6 +18,16 @@ export const TECHNICAL_ERROR_CODES = [
   'REQUEST_TIMEOUT',
 ] as const;
 export type TechnicalErrorCode = (typeof TECHNICAL_ERROR_CODES)[number];
+/** Diagnostic UI context only; it is never evidence of a user's permissions. */
+export const TECHNICAL_APPLICATIONS = [
+  'SEEKER',
+  'PROVIDER',
+  'ADMIN',
+  'TECHNICAL',
+  'UNKNOWN',
+] as const;
+export type TechnicalApplication = (typeof TECHNICAL_APPLICATIONS)[number];
+export const TECHNICAL_APPLICATION_HEADER = 'X-HSM-Application';
 export const TECHNICAL_ONBOARDING_STEPS = [
   'BASIC_INFO',
   'SERVICES',
@@ -45,12 +55,19 @@ export const TECHNICAL_OPERATIONS = [
   'onboarding_submit',
   'api_request',
   'page_render',
+  'request_intake_save',
+  'request_intake_assist',
+  'request_intake_review',
+  'request_publish',
+  'request_media_upload',
+  'request_media_confirm',
 ] as const;
 export type TechnicalOperation = (typeof TECHNICAL_OPERATIONS)[number];
 
 /** Fixed codes and route templates only. Never send message bodies, stack traces or credentials. */
 export interface TechnicalIncidentReportRequest {
   source: 'FRONTEND';
+  application?: TechnicalApplication;
   code: TechnicalErrorCode;
   route: string;
   operation?: TechnicalOperation;
@@ -86,6 +103,8 @@ export interface TechnicalIncidentSummary {
 export interface TechnicalIncidentOccurrence {
   id: string;
   source: 'SERVER' | 'FRONTEND';
+  /** Optional for rolling upgrades; new servers return UNKNOWN when origin is unavailable. */
+  application?: TechnicalApplication;
   statusCode: number | null;
   requestId: string | null;
   operation: TechnicalOperation | null;

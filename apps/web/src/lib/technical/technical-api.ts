@@ -90,8 +90,12 @@ export function useUpdateTechnicalIncident(id: string) {
       await client.invalidateQueries({ queryKey: technicalKeys.all });
     },
     onError: async (failure) => {
-      if (isAxiosError(failure) && failure.response?.status === 409)
-        await client.invalidateQueries({ queryKey: technicalKeys.detail(id) });
+      if (isAxiosError(failure)) {
+        if (failure.response?.status === 403)
+          await client.invalidateQueries({ queryKey: technicalKeys.all });
+        else if (failure.response?.status === 409)
+          await client.invalidateQueries({ queryKey: technicalKeys.detail(id) });
+      }
     },
   });
 }

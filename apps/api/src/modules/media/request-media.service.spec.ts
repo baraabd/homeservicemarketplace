@@ -170,6 +170,29 @@ describe('RequestMediaService — reserve', () => {
       h.service.reserve('seeker-a', { contentType: 'image/png', sizeBytes: 1 }, NOW),
     ).rejects.toMatchObject({ code: 'DEPENDENCY_UNAVAILABLE', status: 503 });
   });
+
+  it.each([
+    ['ENOTDIR', 'MEDIA_STORAGE_MISCONFIGURED'],
+    ['EACCES', 'MEDIA_STORAGE_ACCESS_DENIED'],
+    ['EROFS', 'MEDIA_STORAGE_ACCESS_DENIED'],
+    ['ENOSPC', 'MEDIA_STORAGE_UNAVAILABLE'],
+    ['EIO', 'MEDIA_STORAGE_UNAVAILABLE'],
+  ])('retains the safe %s reason and permits retry after recovery', async (code, reason) => {
+    const h = harness();
+    h.storage.presignUpload.mockRejectedValueOnce(
+      Object.assign(new Error('/private/storage/object?credential=secret'), { code }),
+    );
+    const error = await h.service
+      .reserve('seeker-a', { contentType: 'image/png', sizeBytes: 1 }, NOW)
+      .catch((failure: unknown) => failure);
+    expect(error).toMatchObject({ status: 503, details: { reason } });
+    expect(JSON.stringify(error)).not.toContain('private');
+    expect(JSON.stringify(error)).not.toContain('secret');
+    expect(h.rows[0].uploadCompletedAt).toBeNull();
+    await expect(
+      h.service.reserve('seeker-a', { contentType: 'image/png', sizeBytes: 1 }, NOW),
+    ).resolves.toHaveProperty('assetId');
+  });
 });
 
 describe('RequestMediaService — finalize', () => {
@@ -182,6 +205,14 @@ describe('RequestMediaService — finalize', () => {
       await expect(h.service.finalize('seeker-a', [r.id], NOW)).rejects.toMatchObject({
         status: 503,
         code: 'DEPENDENCY_UNAVAILABLE',
+        details: {
+          reason:
+            outcome === 'misconfigured'
+              ? 'MEDIA_STORAGE_MISCONFIGURED'
+              : outcome === 'denied'
+                ? 'MEDIA_STORAGE_ACCESS_DENIED'
+                : 'MEDIA_STORAGE_UNAVAILABLE',
+        },
       });
       expect(h.mediaAsset.updateMany).not.toHaveBeenCalled();
       expect(r.uploadCompletedAt).toBeNull();

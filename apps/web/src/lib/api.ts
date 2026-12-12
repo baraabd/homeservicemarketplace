@@ -4,7 +4,11 @@ import type { AxiosError, InternalAxiosRequestConfig } from 'axios';
 import { authRequestScope, isLocallySignedOut } from './auth-session-boundary';
 import { withAuthCookieLock } from './auth-cookie-lock';
 import { csrfCookieName, readCsrfCookie } from './auth-cookie-names';
-import { captureTechnicalTransportFailure } from './technical/technical-events';
+import {
+  captureTechnicalTransportFailure,
+  currentTechnicalApplication,
+  TECHNICAL_APPLICATION_HEADER,
+} from './technical/technical-events';
 import { createDocumentReadGate } from './document-read-gate';
 
 const CSRF_COOKIE_NAME = csrfCookieName(import.meta.env.VITE_AUTH_COOKIE_PREFIX);
@@ -69,6 +73,9 @@ if (import.meta.hot) import.meta.hot.dispose(() => documentReads.dispose());
 api.interceptors.request.use(async (config: RetryableConfig) => {
   config._authScope ??= authRequestScope();
   requireCurrentScope(config);
+  // Preserve the originating surface across navigation and an auth retry.
+  if (!config.headers.has(TECHNICAL_APPLICATION_HEADER))
+    config.headers.set(TECHNICAL_APPLICATION_HEADER, currentTechnicalApplication());
   const method = (config.method ?? 'get').toUpperCase();
   if (method === 'GET') {
     let ready = documentReads.wait(config.signal);
@@ -184,6 +191,8 @@ api.interceptors.response.use(
     captureTechnicalTransportFailure({
       url,
       code: error.code,
+      method: config?.method,
+      application: config?.headers.get(TECHNICAL_APPLICATION_HEADER),
       hasResponse: !!error.response,
       cancelled: axios.isCancel(error),
     });

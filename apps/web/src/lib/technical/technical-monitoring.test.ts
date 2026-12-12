@@ -4,6 +4,8 @@ import MockAdapter from 'axios-mock-adapter';
 import { AxiosError, AxiosHeaders } from 'axios';
 import {
   TECHNICAL_ONBOARDING_STEPS,
+  TECHNICAL_APPLICATIONS,
+  TECHNICAL_APPLICATION_HEADER as SHARED_APPLICATION_HEADER,
   TECHNICAL_OPERATIONS,
 } from '@homeservicemarketplace/contracts';
 import { api } from '../api';
@@ -12,14 +14,17 @@ import {
   recordLocalLogout,
   recordVerifiedLogin,
 } from '../auth-session-boundary';
-import { attachTechnicalMonitoring } from './technical-monitoring';
+import { attachTechnicalMonitoring, technicalOperation } from './technical-monitoring';
 import {
   captureTechnicalTransportFailure,
   currentOnboardingStep,
+  currentTechnicalApplication,
   emitTechnicalFailure,
   isApplicationScript,
   technicalRoute,
   TECHNICAL_FAILURE_EVENT,
+  TECHNICAL_APPLICATION_HEADER,
+  technicalApplication,
 } from './technical-events';
 
 // These tests isolate the POST observer's own frame scheduler. The independent
@@ -34,12 +39,14 @@ let detach: (() => void) | undefined;
 beforeEach(() => {
   mock = new MockAdapter(api);
   recordVerifiedLogin();
+  window.history.replaceState(null, '', '/home');
 });
 afterEach(() => {
   detach?.();
   detach = undefined;
   mock.restore();
   vi.restoreAllMocks();
+  window.history.replaceState(null, '', '/');
 });
 
 describe('technical diagnostic metadata boundaries', () => {
@@ -52,6 +59,9 @@ describe('technical diagnostic metadata boundaries', () => {
     );
     expect(currentOnboardingStep('/provider/onboarding/WORKING_HOURS')).toBe('WORKING_HOURS');
     expect(currentOnboardingStep('/home')).toBeUndefined();
+    expect(technicalRoute('/v1/me/request-intakes/private-draft-id/assist?key=private')).toBe(
+      '/v1/me/request-intakes/:id/assist',
+    );
   });
   it.each([
     '/v1/auth/login',
@@ -70,6 +80,31 @@ describe('technical diagnostic metadata boundaries', () => {
     expect(isApplicationScript('chrome-extension://extension-id/classifier.js')).toBe(false);
     expect(isApplicationScript(`${window.location.origin}/assets/content.js`)).toBe(false);
     expect(isApplicationScript('https://third-party.invalid/assets/app.js')).toBe(false);
+  });
+  it('matches every shared application while rejecting inherited keys and arbitrary metadata', () => {
+    expect(TECHNICAL_APPLICATION_HEADER).toBe(SHARED_APPLICATION_HEADER);
+    for (const application of TECHNICAL_APPLICATIONS)
+      expect(technicalApplication(application)).toBe(application);
+    for (const candidate of ['constructor', '__proto__', 'toString', 'private-value', null, 1, {}])
+      expect(technicalApplication(candidate)).toBeUndefined();
+  });
+  it('identifies the active application and request operation without copying identifiers', () => {
+    expect(currentTechnicalApplication('/home')).toBe('SEEKER');
+    expect(currentTechnicalApplication('/provider/onboarding/PORTFOLIO')).toBe('PROVIDER');
+    expect(currentTechnicalApplication('/admin/technical-errors')).toBe('ADMIN');
+    expect(currentTechnicalApplication('/technical/incidents')).toBe('TECHNICAL');
+    expect(currentTechnicalApplication('/private-personal-value')).toBe('UNKNOWN');
+    expect(technicalOperation('/v1/me/request-intakes/:id', 'PATCH')).toBe('request_intake_save');
+    expect(technicalOperation('/v1/me/request-intakes/:id/assist', 'POST')).toBe(
+      'request_intake_assist',
+    );
+    expect(technicalOperation('/v1/me/request-intakes/:id/review', 'POST')).toBe(
+      'request_intake_review',
+    );
+    expect(technicalOperation('/v1/me/requests', 'POST')).toBe('request_publish');
+    expect(technicalOperation('/v1/media/request-attachments/finalize', 'POST')).toBe(
+      'request_media_confirm',
+    );
   });
   it('does not double-report server responses or canceled requests', () => {
     const observed = vi.fn();
@@ -146,7 +181,8 @@ describe('authenticated best-effort reporting', () => {
       source: 'FRONTEND',
       code: 'NETWORK_ERROR',
       route: '/v1/media/presigned-url',
-      operation: 'api_request',
+      operation: 'request_media_upload',
+      application: 'SEEKER',
     });
     expect(body.requestId).toMatch(/^[a-f0-9-]{36}$/u);
     expect(JSON.stringify(body)).not.toContain('secret');
@@ -186,6 +222,7 @@ describe('authenticated best-effort reporting', () => {
           route: '/v1/requests/private-id?email=private',
           operation: 'password=private',
           onboardingStep: 'private',
+          application: 'private',
           message: 'private',
           stack: 'private',
           password: 'private',
@@ -197,6 +234,7 @@ describe('authenticated best-effort reporting', () => {
     expect(body).toMatchObject({ route: '/v1/requests/:id', code: 'NETWORK_ERROR' });
     expect(body.operation).toBeUndefined();
     expect(body.onboardingStep).toBeUndefined();
+    expect(body.application).toBe('SEEKER');
     expect(JSON.stringify(body)).not.toContain('private');
   });
   it('does not create a recursive incident when the reporting service fails', async () => {
@@ -206,6 +244,50 @@ describe('authenticated best-effort reporting', () => {
     await waitFor(() => expect(mock.history.post).toHaveLength(1));
     await Promise.resolve();
     expect(mock.history.post).toHaveLength(1);
+  });
+  it('keeps the request originating application when navigation changes before failure', async () => {
+    let failTransport!: () => void;
+    mock.onPatch('/v1/me/request-intakes/private-draft').reply(
+      (config) =>
+        new Promise((_, reject) => {
+          failTransport = () => reject(Object.assign(new Error('Network Error'), { config }));
+        }),
+    );
+    mock.onPost('/v1/technical/incidents/report').reply(201, { incidentId: 'incident-origin' });
+    detach = attachTechnicalMonitoring();
+    const pending = api.patch('/v1/me/request-intakes/private-draft', {}).catch(() => undefined);
+    await waitFor(() => expect(mock.history.patch).toHaveLength(1));
+    expect(mock.history.patch[0].headers?.['X-HSM-Application']).toBe('SEEKER');
+    window.history.replaceState(null, '', '/admin');
+    failTransport();
+    await pending;
+    await waitFor(() => expect(mock.history.post).toHaveLength(1));
+    const body = JSON.parse(mock.history.post[0].data);
+    expect(body).toMatchObject({
+      application: 'SEEKER',
+      operation: 'request_intake_save',
+      route: '/v1/me/request-intakes/:id',
+    });
+    expect(JSON.stringify(body)).not.toContain('private-draft');
+  });
+  it('preserves distinct application failures while suppressing a repeated upload burst', async () => {
+    mock.onPost('/v1/technical/incidents/report').reply(201, { incidentId: 'incident-upload' });
+    detach = attachTechnicalMonitoring();
+    for (const application of ['SEEKER', 'SEEKER', 'PROVIDER'] as const)
+      emitTechnicalFailure({
+        source: 'FRONTEND',
+        application,
+        code: 'UPLOAD_FAILED',
+        route: '/v1/media/request-attachments/upload',
+        operation: 'request_media_upload',
+        statusCode: 503,
+      });
+    await waitFor(() => expect(mock.history.post).toHaveLength(2));
+    expect(mock.history.post.map((call) => JSON.parse(call.data).application)).toEqual([
+      'SEEKER',
+      'PROVIDER',
+    ]);
+    expect(JSON.parse(mock.history.post[0].data).statusCode).toBe(503);
   });
 });
 

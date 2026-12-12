@@ -1,17 +1,21 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { Link, MemoryRouter, useLocation } from 'react-router';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import MockAdapter from 'axios-mock-adapter';
+import { api } from '../../../lib/api';
+import { technicalKeys } from '../../../lib/technical/technical-api';
 import { LanguageProvider } from '../../i18n/LanguageContext';
 import { AdminDashboard } from './AdminDashboard';
 
-vi.mock('../../../lib/auth-provider', () => ({ useAuth: () => ({ logout: vi.fn() }) }));
+const authority = vi.hoisted(() => ({ roles: ['admin'] as string[] }));
+vi.mock('../../../lib/auth-provider', () => ({
+  useAuth: () => ({ user: { id: 'same-staff', roles: authority.roles }, logout: vi.fn() }),
+}));
 vi.mock('../../../lib/use-auth-identity', () => ({ useAuthIdentity: () => ({}) }));
 vi.mock('./AdminNotificationsBell', () => ({ AdminNotificationsBell: () => null }));
 vi.mock('../../../lib/support/support-api', () => ({
   useSupportStats: () => ({ data: undefined }),
-}));
-vi.mock('../../../lib/technical/technical-api', () => ({
-  useTechnicalStats: () => ({ data: undefined }),
 }));
 vi.mock('./AdminRouteContent', () => ({
   AdminRouteContent: () => {
@@ -29,22 +33,79 @@ vi.mock('./AdminRouteContent', () => ({
   },
 }));
 
-function open(path = '/admin/reviews') {
-  return render(
-    <MemoryRouter initialEntries={[path]}>
-      <LanguageProvider>
-        <AdminDashboard />
-      </LanguageProvider>
-    </MemoryRouter>,
-  );
+function open(path = '/admin/reviews', client = new QueryClient()) {
+  return render(<AdminDashboard />, {
+    wrapper: ({ children }) => (
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={[path]}>
+          <LanguageProvider>{children}</LanguageProvider>
+        </MemoryRouter>
+      </QueryClientProvider>
+    ),
+  });
 }
 
 beforeEach(() => {
+  authority.roles = ['admin'];
   window.localStorage.setItem('hsm.lang', 'en');
 });
 afterEach(() => vi.restoreAllMocks());
 
 describe('Admin navigation scroll and focus', () => {
+  it('hides cached protected counts and alerts immediately when the same account loses its technical role', () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client.setQueryData(technicalKeys.stats, {
+      active: 7,
+      critical: 3,
+      unassigned: 2,
+      resolved: 8,
+      occurrencesLast24Hours: 9,
+    });
+    authority.roles = ['admin', 'technical'];
+    const page = open('/admin/reviews', client);
+    expect(screen.getByTestId('admin-technical-active-count')).toHaveTextContent('7');
+    expect(screen.getByText('3 critical technical incidents need attention')).toBeVisible();
+    authority.roles = ['admin'];
+    page.rerender(<AdminDashboard />);
+    expect(client.getQueryData(technicalKeys.stats)).toBeDefined();
+    expect(screen.queryByTestId('admin-technical-active-count')).toBeNull();
+    expect(screen.queryByText('3 critical technical incidents need attention')).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Review incidents' })).toBeNull();
+    expect(screen.getByTestId('nav-technical-errors')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Open navigation' }));
+    expect(screen.getByTestId('mobile-nav-technical-errors')).toBeVisible();
+    expect(screen.queryByTestId('mobile-technical-active-count')).toBeNull();
+  });
+
+  it('hides protected cached counts after a forbidden refresh while session roles are still stale', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client.setQueryData(technicalKeys.stats, {
+      active: 7,
+      critical: 3,
+      unassigned: 2,
+      resolved: 8,
+      occurrencesLast24Hours: 9,
+    });
+    authority.roles = ['admin', 'technical'];
+    const mock = new MockAdapter(api);
+    mock.onGet('/v1/technical/incidents/stats').reply(403);
+    try {
+      open('/admin/reviews', client);
+      expect(screen.getByTestId('admin-technical-active-count')).toHaveTextContent('7');
+      await act(async () => {
+        await client.refetchQueries({ queryKey: technicalKeys.stats });
+      });
+      expect(mock.history.get).toHaveLength(1);
+      expect(client.getQueryData(technicalKeys.stats)).toBeDefined();
+      await waitFor(() => expect(screen.queryByTestId('admin-technical-active-count')).toBeNull());
+      expect(screen.queryByRole('link', { name: 'Review incidents' })).toBeNull();
+      expect(screen.queryByText('3 critical technical incidents need attention')).toBeNull();
+      expect(screen.getByTestId('nav-technical-errors')).toBeVisible();
+    } finally {
+      mock.restore();
+    }
+  });
+
   it('starts a new destination at the top without native main focus scrolling over its heading', () => {
     const scroll = vi.spyOn(window, 'scrollTo');
     open();

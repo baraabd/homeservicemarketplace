@@ -38,6 +38,7 @@ import {
   resolutionLabels,
   statusLabels,
   storageDiagnosticLabel,
+  technicalApplicationLabel,
   technicalDate,
 } from './technical-copy';
 import './technical-monitor.css';
@@ -71,6 +72,26 @@ export function TechnicalPriorityBadge({ priority }: { priority: TechnicalIncide
       {priorityLabels[priority][lang]}
     </span>
   );
+}
+
+function TechnicalAccessDenied() {
+  const { lang } = useLang();
+  return (
+    <section className="tm-card tm-stack" role="alert">
+      <h2 className="tm-heading">
+        {lang === 'ar' ? 'غير مصرح لك بالدخول' : 'Access not authorized'}
+      </h2>
+      <p>
+        {lang === 'ar'
+          ? 'يلزم الدور التقني لعرض الأعطال وتفاصيلها.'
+          : 'A technical role is required to view incidents.'}
+      </p>
+    </section>
+  );
+}
+
+function accessRefused(error: unknown) {
+  return isAxiosError(error) && error.response?.status === 403;
 }
 
 function IncidentInbox({ basePath }: { basePath: string }) {
@@ -108,6 +129,8 @@ function IncidentInbox({ basePath }: { basePath: string }) {
     setParams(next);
   }
   const refreshing = incidents.isFetching || stats.isFetching;
+  if (accessRefused(incidents.error) || accessRefused(stats.error))
+    return <TechnicalAccessDenied />;
 
   return (
     <section className="tm-stack" aria-labelledby="technical-monitor-heading">
@@ -367,7 +390,9 @@ function IncidentDetail({ id, basePath }: { id: string; basePath: string }) {
   const ar = lang === 'ar';
   const query = useTechnicalIncident(id);
   const [editing, setEditing] = useState(false);
+  const [accessLost, setAccessLost] = useState(false);
   const incident = query.data;
+  if (accessLost || accessRefused(query.error)) return <TechnicalAccessDenied />;
   return (
     <section className="tm-stack" aria-labelledby="technical-ticket-title">
       <div className="tm-row tm-between">
@@ -442,13 +467,24 @@ function IncidentDetail({ id, basePath }: { id: string; basePath: string }) {
             </div>
             {incident.priority === 'CRITICAL' && incident.status !== 'RESOLVED' && (
               <p className="tm-warning">
-                {ar
-                  ? 'راجع تأثير العطل على التسجيل واطلب من المهني استكمال الخطوات المؤجلة بعد استعادة الخدمة. إغلاق التذكرة لا يكمل هذه الخطوات تلقائيًا.'
-                  : 'Review onboarding impact and ask providers to complete deferred steps once service is restored. Resolving this ticket does not complete their steps.'}
+                {incident.route.includes('/provider/') ||
+                incident.occurrences.some((entry) => entry.onboardingStep)
+                  ? ar
+                    ? 'راجع تأثير العطل على التسجيل واطلب من المهني استكمال الخطوات المؤجلة بعد استعادة الخدمة. إغلاق التذكرة لا يكمل هذه الخطوات تلقائيًا.'
+                    : 'Review onboarding impact and ask providers to complete deferred steps once service is restored. Resolving this ticket does not complete their steps.'
+                  : ar
+                    ? 'راجع تأثير العطل على المستخدم وتحقق من نجاح العملية بعد استعادة الخدمة. إغلاق التذكرة لا يعيد تنفيذ طلب المستخدم تلقائيًا.'
+                    : 'Review the impact on the user and verify the operation after service recovers. Resolving this ticket does not retry their request automatically.'}
               </p>
             )}
           </header>
-          {editing && <IncidentEditor incident={incident} onClose={() => setEditing(false)} />}
+          {editing && (
+            <IncidentEditor
+              incident={incident}
+              onClose={() => setEditing(false)}
+              onAccessDenied={() => setAccessLost(true)}
+            />
+          )}
           <div className="tm-detail-grid">
             <section className="tm-card tm-stack" aria-labelledby="incident-occurrences">
               <h3 id="incident-occurrences" className="font-bold">
@@ -476,6 +512,10 @@ function IncidentDetail({ id, basePath }: { id: string; basePath: string }) {
                       </span>
                     </div>
                     <dl className="tm-metadata">
+                      <div>
+                        <dt>{ar ? 'التطبيق' : 'Application'}</dt>
+                        <dd>{technicalApplicationLabel(entry.application, lang)}</dd>
+                      </div>
                       {entry.statusCode && (
                         <div>
                           <dt>{ar ? 'رمز الاستجابة' : 'HTTP status'}</dt>
@@ -574,9 +614,11 @@ function IncidentDetail({ id, basePath }: { id: string; basePath: string }) {
 function IncidentEditor({
   incident,
   onClose,
+  onAccessDenied,
 }: {
   incident: TechnicalIncidentDetail;
   onClose: () => void;
+  onAccessDenied: () => void;
 }) {
   const { lang } = useLang();
   const ar = lang === 'ar';
@@ -610,6 +652,10 @@ function IncidentEditor({
       await mutation.mutateAsync(body);
       onClose();
     } catch (failure) {
+      if (accessRefused(failure)) {
+        onAccessDenied();
+        return;
+      }
       setError(
         isAxiosError(failure) && failure.response?.status === 409
           ? ar

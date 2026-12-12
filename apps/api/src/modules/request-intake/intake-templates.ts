@@ -23,6 +23,7 @@ import {
   furnished,
   repairWork,
   installationWork,
+  installationScope,
 } from './intake-template-helpers';
 export type { IntakeTemplate, IntakeQuestionRule } from './intake-template-helpers';
 import { EXTENDED_INTAKE_TEMPLATES } from './intake-specialty-extensions';
@@ -242,6 +243,12 @@ const baseTemplates: readonly IntakeTemplate[] = [
           when: { questionId: 'asset', values: ['split', 'central'] },
           dependsOn: ['asset'],
           inspectionValues: ['difficult'],
+          labelsByWorkType: {
+            install: text(
+              'كيف يمكن الوصول إلى الموضع المقترح للوحدة الخارجية؟',
+              'How can the proposed outdoor-unit location be accessed?',
+            ),
+          },
         },
       ),
       ...commonEnd,
@@ -926,16 +933,36 @@ const specialtyActionPrompts: Partial<
 };
 function withSpecialtyWording(template: IntakeTemplate): IntakeTemplate {
   const labels = specialtyActionPrompts[template.specialty];
-  return labels
-    ? {
-        ...template,
-        questions: template.questions.map((question) =>
-          question.id === 'asset'
-            ? { ...question, labelsByWorkType: { ...question.labelsByWorkType, ...labels } }
-            : question,
-        ),
-      }
-    : template;
+  return {
+    ...template,
+    questions: template.questions.flatMap((question): IntakeQuestionRule[] => {
+      if (question.id === 'materialsProvider') return [...installationScope, question];
+      if (question.id === 'asset' && labels)
+        return [{ ...question, labelsByWorkType: { ...question.labelsByWorkType, ...labels } }];
+      if (question.id === 'scopeDetails')
+        return [
+          {
+            ...question,
+            labelsByWorkType: {
+              install: text(
+                'صف العمل الجديد والنتيجة التي تريد الوصول إليها',
+                'Describe the new work and the result you would like',
+              ),
+              replace: text(
+                'حدد ما تريد استبداله والنتيجة المطلوبة',
+                'Describe what should be replaced and the desired result',
+              ),
+              repair: text(
+                'صف العطل أو المشكلة التي لاحظتها في هذه القطعة',
+                'Describe the fault or problem you have observed with this item',
+              ),
+              ...question.labelsByWorkType,
+            },
+          },
+        ];
+      return [question];
+    }),
+  };
 }
 const templates: readonly IntakeTemplate[] = [
   ...baseTemplates.map(enrichBaseTemplate),

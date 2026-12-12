@@ -52,7 +52,9 @@ export function AdminDashboard() {
   const { shellRef, headerRef } = useAdminHeaderOffset();
   const { logout, user } = useAuth();
   const supportStats = useSupportStats({ enabled: Boolean(user?.roles?.includes('admin')) });
-  const technicalStats = useTechnicalStats(Boolean(user?.roles?.includes('admin')));
+  const technicalAccess = Boolean(user?.roles?.includes('technical'));
+  const technicalStats = useTechnicalStats(technicalAccess);
+  const showTechnicalStats = technicalAccess && !technicalStats.isError;
   const identity = useAuthIdentity();
   const location = useLocation();
   const navigate = useNavigate();
@@ -131,7 +133,7 @@ export function AdminDashboard() {
         >
           <Icon aria-hidden="true" size={18} className="shrink-0" />
           <span>{isAr ? ar : en}</span>
-          {id === 'technical-errors' && technicalStats.data && !technicalStats.isError && (
+          {id === 'technical-errors' && showTechnicalStats && technicalStats.data && (
             <span
               data-testid={
                 mobile ? 'mobile-technical-active-count' : 'admin-technical-active-count'
@@ -337,7 +339,7 @@ export function AdminDashboard() {
             tabIndex={-1}
             className="min-w-0 flex-1 p-4 outline-none lg:p-6"
           >
-            {!technicalStats.isError &&
+            {showTechnicalStats &&
               !!technicalStats.data?.critical &&
               activeSection !== 'technical-errors' && (
                 <div

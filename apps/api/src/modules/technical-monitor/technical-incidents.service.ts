@@ -22,6 +22,7 @@ import { TransactionRunner } from '../../infrastructure/prisma/transaction.runne
 import { NotificationsService } from '../notifications/notifications.service';
 import {
   canDeferFromOccurrence,
+  normalizeTechnicalApplication,
   sanitizeFailure,
   sanitizeIncidentNote,
   type TechnicalFailureInput,
@@ -101,12 +102,26 @@ export class TechnicalIncidentsService implements OnModuleDestroy {
             ...(input.source === 'SERVER'
               ? {
                   source: 'SERVER',
-                  statusCode: safe.statusCode,
-                  diagnosticCode: safe.diagnosticCode,
+                  statusCode: safe.statusCode ?? existing.statusCode,
+                  diagnosticCode: safe.diagnosticCode ?? existing.diagnosticCode,
                 }
               : {}),
             onboardingStep: existing.onboardingStep ?? safe.onboardingStep,
-            operation: existing.operation ?? safe.operation,
+            operation:
+              safe.operation &&
+              (!existing.operation ||
+                existing.operation === 'api_request' ||
+                (input.source === 'SERVER' && safe.operation !== 'api_request'))
+                ? safe.operation
+                : existing.operation,
+            // A server report can refine a browser hint for the same request.
+            // Missing context must never erase an origin already captured.
+            application:
+              safe.application !== 'UNKNOWN' &&
+              (input.source === 'SERVER' ||
+                normalizeTechnicalApplication(existing.application) === 'UNKNOWN')
+                ? safe.application
+                : normalizeTechnicalApplication(existing.application),
           },
         });
         if (safe.priority === 'CRITICAL' && incident.priority !== 'CRITICAL') {
@@ -123,7 +138,7 @@ export class TechnicalIncidentsService implements OnModuleDestroy {
               assigneeId: escalated.assigneeId,
             },
           });
-          if (escalated.status !== 'RESOLVED') await this.notifyAdmins(escalated, tx);
+          if (escalated.status !== 'RESOLVED') await this.notifyResponders(escalated, tx);
         }
         return { id: incident.id, incidentId: incident.id, occurrenceId: existing.id };
       }
@@ -132,6 +147,7 @@ export class TechnicalIncidentsService implements OnModuleDestroy {
       const row = await tx.technicalIncident.update({
         where: { id: incident.id },
         data: {
+          title: safe.title,
           occurrenceCount: { increment: 1 },
           lastSeenAt: new Date(),
           version: { increment: 1 },
@@ -144,6 +160,7 @@ export class TechnicalIncidentsService implements OnModuleDestroy {
           incidentId: row.id,
           eventKey: safe.eventKey,
           source: input.source,
+          application: safe.application,
           actorUserId: input.actorUserId ?? null,
           statusCode: safe.statusCode,
           requestId: safe.requestId,
@@ -163,7 +180,7 @@ export class TechnicalIncidentsService implements OnModuleDestroy {
             assigneeId: row.assigneeId,
           },
         });
-        if (row.priority === 'CRITICAL') await this.notifyAdmins(row, tx);
+        if (row.priority === 'CRITICAL') await this.notifyResponders(row, tx);
       }
       return { id: row.id, incidentId: row.id, occurrenceId: occurrence.id };
     };
@@ -271,6 +288,7 @@ export class TechnicalIncidentsService implements OnModuleDestroy {
       occurrences: row.occurrences.slice(0, 50).map((value) => ({
         id: value.id,
         source: value.source as 'SERVER' | 'FRONTEND',
+        application: normalizeTechnicalApplication(value.application),
         statusCode: value.statusCode,
         requestId: value.requestId,
         operation: value.operation as TechnicalIncidentDetail['occurrences'][number]['operation'],
@@ -364,27 +382,28 @@ export class TechnicalIncidentsService implements OnModuleDestroy {
     return this.detail(id);
   }
 
-  private async notifyAdmins(incident: TechnicalIncident, tx: PrismaTx): Promise<void> {
-    const admins = await tx.user.findMany({
-      where: {
-        deletedAt: null,
-        isActive: true,
-        status: 'ACTIVE',
-        userRoles: { some: { role: { name: 'admin', deletedAt: null } } },
+  private async notifyResponders(incident: TechnicalIncident, tx: PrismaTx): Promise<void> {
+    const responders = await tx.user.findMany({
+      where: staffWhere(),
+      select: {
+        id: true,
+        userRoles: {
+          where: { role: { name: 'admin', deletedAt: null } },
+          select: { roleId: true },
+        },
       },
-      select: { id: true },
       take: 200,
     });
-    for (const admin of admins)
+    for (const responder of responders)
       await this.notifications.createForUser(
         {
-          userId: admin.id,
+          userId: responder.id,
           type: 'SYSTEM',
-          title: 'عاجل: تعطل تقني في رحلة المهني',
+          title: incident.title,
           body: `تحتاج التذكرة #${incident.number} إلى معالجة الفريق التقني.`,
-          deepLink: `/admin/technical-errors/${incident.id}`,
+          deepLink: `${responder.userRoles.length ? '/admin/technical-errors' : '/technical/incidents'}/${incident.id}`,
           metadata: { incidentId: incident.id, priority: 'CRITICAL' },
-          dedupeKey: `technical:${incident.id}:${incident.version}:${admin.id}`,
+          dedupeKey: `technical:${incident.id}:${incident.version}:${responder.id}`,
         },
         tx,
       );
@@ -400,7 +419,7 @@ function staffWhere(): Prisma.UserWhereInput {
     deletedAt: null,
     isActive: true,
     status: 'ACTIVE',
-    userRoles: { some: { role: { name: { in: ['admin', 'technical'] }, deletedAt: null } } },
+    userRoles: { some: { role: { name: 'technical', deletedAt: null } } },
   };
 }
 

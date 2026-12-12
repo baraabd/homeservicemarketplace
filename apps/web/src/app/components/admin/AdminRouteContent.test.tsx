@@ -1,8 +1,22 @@
 import { act, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { LanguageProvider } from '../../i18n/LanguageContext';
 import { AdminRouteContent } from './AdminRouteContent';
+import { resolveAdminRoute } from './admin-routes';
+
+const identity = vi.hoisted(() => ({ roles: ['admin'] }));
+vi.mock('../../../lib/auth-provider', () => ({ useAuth: () => ({ user: identity }) }));
+vi.mock('../../features/technical-monitor/TechnicalMonitor', () => ({
+  TechnicalMonitor: () => <p>Protected incident data</p>,
+}));
+vi.mock('../../features/technical-monitor/TechnicalAccounts', () => ({
+  TechnicalAccounts: () => <p>Administrator team account settings</p>,
+}));
+beforeEach(() => {
+  identity.roles = ['admin'];
+  localStorage.setItem('hsm.lang', 'en');
+});
 
 // Component contract doubles only: the real-route browser gate separately
 // checks the emitted chunk and the real authenticated API.
@@ -78,4 +92,38 @@ describe('admin chart isolation', () => {
       }
     },
   );
+});
+
+describe('technical monitor authorization inside the admin shell', () => {
+  function showPath(path: string) {
+    return render(
+      <MemoryRouter initialEntries={[path]}>
+        <LanguageProvider>
+          <AdminRouteContent route={resolveAdminRoute(path)} />
+        </LanguageProvider>
+      </MemoryRouter>,
+    );
+  }
+
+  it.each(['/admin/technical-errors', '/admin/technical-errors/incident-one'])(
+    'does not mount protected incident data for administrator-only access to %s',
+    (path) => {
+      showPath(path);
+      expect(screen.getByRole('alert')).toHaveTextContent('Access not authorized');
+      expect(screen.queryByText('Protected incident data')).not.toBeInTheDocument();
+      expect(screen.queryByText('Administrator team account settings')).not.toBeInTheDocument();
+    },
+  );
+
+  it('lets a dual-role administrator open incidents', async () => {
+    identity.roles = ['admin', 'technical'];
+    showPath('/admin/technical-errors');
+    expect(await screen.findByText('Protected incident data')).toBeVisible();
+  });
+
+  it('keeps team account management available in administrator settings without incidents', async () => {
+    showPath('/admin/settings/technical-team');
+    expect(await screen.findByText('Administrator team account settings')).toBeVisible();
+    expect(screen.queryByText('Protected incident data')).not.toBeInTheDocument();
+  });
 });

@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react';
 import MockAdapter from 'axios-mock-adapter';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { toast } from 'sonner';
 
 // Sprint 7.x — the JobWizardModal location step now mounts a Leaflet
 // MapContainer unconditionally (with an Aleppo fallback when no coords
@@ -50,6 +51,9 @@ vi.mock('react-leaflet', () => ({
   useMap: () => ({
     fitBounds: () => {},
     setView: () => {},
+    flyTo: () => {},
+    stop: () => {},
+    getZoom: () => 15,
     invalidateSize: () => {},
     getContainer: () => document.createElement('div'),
   }),
@@ -669,6 +673,149 @@ describe('JobWizardModal — geolocation', () => {
   });
   afterEach(() => {
     globalThis.fetch = ORIGINAL_FETCH_GEO;
+  });
+
+  it('retains the captured pin and publication coordinates while a later GPS attempt is pending or fails', async () => {
+    const callbacks: { success: PositionCallback; error?: PositionErrorCallback | null }[] = [];
+    Object.defineProperty(navigator, 'geolocation', {
+      configurable: true,
+      value: {
+        getCurrentPosition: (success: PositionCallback, error?: PositionErrorCallback) =>
+          callbacks.push({ success, error }),
+      },
+    });
+    mock.onGet('/v1/me/addresses').reply(200, { items: [] });
+    let postedBody: Record<string, unknown> = {};
+    mock.onPost('/v1/me/requests').reply((config) => {
+      postedBody = JSON.parse(config.data as string);
+      return [201, { id: 'request-retained-pin', status: 'PENDING' }];
+    });
+    renderWizard();
+    await advanceToStep2();
+    fireEvent.click(screen.getByTestId('job-wizard-locate-me'));
+    await act(async () =>
+      callbacks[0].success({
+        coords: { latitude: 57.7089, longitude: 11.9746 },
+      } as GeolocationPosition),
+    );
+    await screen.findByDisplayValue(/Auto-Filled St/);
+    expect(screen.getByTestId('leaflet-marker')).toHaveAttribute(
+      'data-position',
+      '[57.7089,11.9746]',
+    );
+    fireEvent.click(screen.getByTestId('job-wizard-locate-me'));
+    expect(screen.getByTestId('job-wizard-locate-me')).toBeDisabled();
+    expect(screen.getByTestId('leaflet-marker')).toHaveAttribute(
+      'data-position',
+      '[57.7089,11.9746]',
+    );
+    act(() => callbacks[1].error?.({ code: 3 } as GeolocationPositionError));
+    expect(screen.getByTestId('leaflet-marker')).toHaveAttribute(
+      'data-position',
+      '[57.7089,11.9746]',
+    );
+    fireEvent.click(screen.getByRole('button', { name: /confirm job/i }));
+    await waitFor(() =>
+      expect(postedBody.manualAddress).toMatchObject({ lat: 57.7089, lng: 11.9746 }),
+    );
+  });
+
+  it('ignores a slower geocoder reply after a newer location capture', async () => {
+    let finishFirst!: (response: Response) => void;
+    const geocoder = vi
+      .fn()
+      .mockImplementationOnce(
+        () =>
+          new Promise<Response>((resolve) => {
+            finishFirst = resolve;
+          }),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            display_name: 'New Street, Stockholm, Sweden',
+            address: { city: 'Stockholm', country: 'Sweden' },
+          }),
+          { status: 200 },
+        ),
+      );
+    globalThis.fetch = geocoder as typeof fetch;
+    let captures = 0;
+    Object.defineProperty(navigator, 'geolocation', {
+      configurable: true,
+      value: {
+        getCurrentPosition: (success: PositionCallback) => {
+          captures += 1;
+          success({
+            coords: {
+              latitude: captures === 1 ? 57.7089 : 59.3293,
+              longitude: captures === 1 ? 11.9746 : 18.0686,
+            },
+          } as GeolocationPosition);
+        },
+      },
+    });
+    mock.onGet('/v1/me/addresses').reply(200, { items: [] });
+    renderWizard();
+    await advanceToStep2();
+    fireEvent.click(screen.getByTestId('job-wizard-locate-me'));
+    await waitFor(() => expect(geocoder).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByTestId('job-wizard-locate-me'));
+    await screen.findByDisplayValue(/New Street/);
+    await act(async () =>
+      finishFirst(
+        new Response(
+          JSON.stringify({
+            display_name: 'Old Street, Gothenburg, Sweden',
+            address: { city: 'Gothenburg', country: 'Sweden' },
+          }),
+          { status: 200 },
+        ),
+      ),
+    );
+    expect(screen.getByDisplayValue(/New Street/)).toBeInTheDocument();
+    expect(screen.queryByDisplayValue(/Old Street/)).toBeNull();
+    expect(screen.getByTestId('leaflet-marker')).toHaveAttribute(
+      'data-position',
+      '[59.3293,18.0686]',
+    );
+  });
+
+  it('keeps a newer manually typed address when a geocoder reply arrives late', async () => {
+    let finish!: (response: Response) => void;
+    globalThis.fetch = vi.fn(
+      () =>
+        new Promise<Response>((resolve) => {
+          finish = resolve;
+        }),
+    ) as typeof fetch;
+    Object.defineProperty(navigator, 'geolocation', {
+      configurable: true,
+      value: {
+        getCurrentPosition: (success: PositionCallback) =>
+          success({ coords: { latitude: 57.7089, longitude: 11.9746 } } as GeolocationPosition),
+      },
+    });
+    mock.onGet('/v1/me/addresses').reply(200, { items: [] });
+    renderWizard();
+    await advanceToStep2();
+    fireEvent.click(screen.getByTestId('job-wizard-locate-me'));
+    await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledTimes(1));
+    fireEvent.change(screen.getByLabelText('Address'), {
+      target: { value: 'My chosen entrance, Gothenburg, Sweden' },
+    });
+    await act(async () =>
+      finish(
+        new Response(
+          JSON.stringify({
+            display_name: 'Old entrance, Gothenburg, Sweden',
+            address: { city: 'Gothenburg', country: 'Sweden' },
+          }),
+          { status: 200 },
+        ),
+      ),
+    );
+    expect(screen.getByLabelText('Address')).toHaveValue('My chosen entrance, Gothenburg, Sweden');
   });
 
   it('attaches lat/lng to manualAddress when navigator.geolocation succeeds', async () => {
@@ -1306,8 +1453,10 @@ describe('JobWizardModal — Phase 7 media upload', () => {
   const origCreateObjectURL = URL.createObjectURL;
   const origRevokeObjectURL = URL.revokeObjectURL;
   const origFetch = globalThis.fetch;
+  let existingToastIds: Set<string | number>;
 
   beforeEach(() => {
+    existingToastIds = new Set(toast.getToasts().map((entry) => entry.id));
     let n = 0;
     URL.createObjectURL = (() => {
       n += 1;
@@ -1316,6 +1465,9 @@ describe('JobWizardModal — Phase 7 media upload', () => {
     URL.revokeObjectURL = (() => {}) as typeof URL.revokeObjectURL;
   });
   afterEach(() => {
+    for (const entry of toast.getToasts()) {
+      if (!existingToastIds.has(entry.id)) toast.dismiss(entry.id);
+    }
     URL.createObjectURL = origCreateObjectURL;
     URL.revokeObjectURL = origRevokeObjectURL;
     globalThis.fetch = origFetch;
@@ -1324,6 +1476,17 @@ describe('JobWizardModal — Phase 7 media upload', () => {
   function makeImageFile(name: string, bytes = 4): File {
     const blob = new Blob(['x'.repeat(bytes)], { type: 'image/png' });
     return new File([blob], name, { type: 'image/png' });
+  }
+
+  function activeUploadToasts() {
+    return toast
+      .getToasts()
+      .filter(
+        (entry) =>
+          !existingToastIds.has(entry.id) &&
+          'title' in entry &&
+          entry.title === 'Photo upload failed',
+      );
   }
 
   it('pre-uploads, finalizes, and forwards confirmed asset ids into the request', async () => {
@@ -1452,13 +1615,190 @@ describe('JobWizardModal — Phase 7 media upload', () => {
     fireEvent.click(screen.getByRole('button', { name: /confirm job/i }));
 
     await waitFor(() =>
-      expect(screen.getByText(/Couldn't upload your photos|تعذّر رفع الصور/i)).toBeInTheDocument(),
+      expect(
+        screen.getByText(
+          /Photo storage is temporarily unavailable|خدمة رفع الصور غير متاحة مؤقتًا/i,
+        ),
+      ).toBeInTheDocument(),
     );
     // The create-request endpoint MUST NOT have been hit — we'd
     // rather not persist a job with partial media.
     expect(postCalled).toBe(0);
     // Nor is the server asked to confirm a batch that did not fully upload.
     expect(finalizeCalled).toBe(0);
+  });
+
+  it.each([
+    { putStatus: 401, reason: null, expected: /Retry to get a new upload link/ },
+    { putStatus: 204, reason: 'SIZE_MISMATCH', expected: /Remove it and select a valid photo/ },
+    { putStatus: 204, reason: 'CONTENT_MISMATCH', expected: /Remove it and select a valid photo/ },
+    { putStatus: 204, reason: 'ATTACHMENT_EXPIRED', expected: /Retry to get a new upload link/ },
+  ])(
+    'shows the specific media recovery for PUT $putStatus / $reason',
+    async ({ putStatus, reason, expected }) => {
+      mock.onGet('/v1/me/addresses').reply(200, { items: [DEFAULT_ADDRESS] });
+      mock.onPost('/v1/media/presigned-url').reply(200, {
+        items: [
+          {
+            assetId: 'asset00000000000000000000',
+            uploadUrl: 'https://upload.example/signed',
+            fileUrl: 'https://cdn.example/photo.png',
+            expiresAt: '2099-01-01T00:00:00.000Z',
+          },
+        ],
+      });
+      globalThis.fetch = vi.fn(
+        async () => new Response(null, { status: putStatus }),
+      ) as typeof fetch;
+      mock
+        .onPost('/v1/media/request-attachments/finalize')
+        .reply(400, { error: { code: 'VALIDATION_ERROR', details: { reason } } });
+      renderWizard();
+      fireEvent.change(await screen.findByTestId('job-wizard-media-input'), {
+        target: { files: [makeImageFile('photo.png')] },
+      });
+      await advanceToStep2();
+      await awaitDefaultAddressFilled();
+      fireEvent.click(screen.getByRole('button', { name: /confirm job/i }));
+      await screen.findByText(expected);
+      expect(screen.queryByText(/Your session expired/)).toBeNull();
+      expect(mock.history.post.filter((call) => call.url === '/v1/me/requests')).toHaveLength(0);
+    },
+  );
+
+  it('retains the photo and current failure feedback through failed retries, then clears only its upload toast on successful publication', async () => {
+    mock.onGet('/v1/me/addresses').reply(200, { items: [DEFAULT_ADDRESS] });
+    mock.onPost('/v1/media/presigned-url').replyOnce(503, {
+      error: { code: 'DEPENDENCY_UNAVAILABLE', details: { reason: 'MEDIA_STORAGE_UNAVAILABLE' } },
+    });
+    mock.onPost('/v1/media/presigned-url').replyOnce(503, {
+      error: { code: 'DEPENDENCY_UNAVAILABLE', details: { reason: 'MEDIA_STORAGE_UNAVAILABLE' } },
+    });
+    mock.onPost('/v1/media/presigned-url').reply(200, {
+      items: [
+        {
+          assetId: 'asset00000000000000000000',
+          uploadUrl: 'https://upload.example/retry',
+          fileUrl: 'https://cdn.example/photo.png',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        },
+      ],
+    });
+    globalThis.fetch = vi.fn(async () => new Response(null, { status: 204 })) as typeof fetch;
+    mock
+      .onPost('/v1/media/request-attachments/finalize')
+      .reply(200, { items: [{ assetId: 'asset00000000000000000000', state: 'UPLOADED' }] });
+    mock.onPost('/v1/me/requests').reply(201, { id: 'request-photo-retry', status: 'PENDING' });
+    renderWizard();
+    fireEvent.change(await screen.findByTestId('job-wizard-media-input'), {
+      target: { files: [makeImageFile('retained.png')] },
+    });
+    await advanceToStep2();
+    await awaitDefaultAddressFilled();
+    fireEvent.click(screen.getByRole('button', { name: /confirm job/i }));
+    await screen.findByText(/Photo storage is temporarily unavailable/);
+    expect(mock.history.post.filter((call) => call.url === '/v1/me/requests')).toHaveLength(0);
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+    expect(activeUploadToasts()).toHaveLength(1);
+    const uploadToastId = activeUploadToasts()[0].id;
+    const unrelatedToastId = toast.info('An independent account reminder');
+
+    fireEvent.click(screen.getByRole('button', { name: /confirm job/i }));
+    await waitFor(() =>
+      expect(
+        mock.history.post.filter((call) => call.url === '/v1/media/presigned-url'),
+      ).toHaveLength(2),
+    );
+    await screen.findByText(/Photo storage is temporarily unavailable/);
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: /confirm job/i })).not.toBeDisabled(),
+    );
+    expect(activeUploadToasts()).toHaveLength(1);
+    expect(activeUploadToasts()[0].id).not.toBe(uploadToastId);
+    expect(toast.getToasts().some((entry) => entry.id === unrelatedToastId)).toBe(true);
+    expect(mock.history.post.filter((call) => call.url === '/v1/me/requests')).toHaveLength(0);
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: /confirm job/i }));
+    await waitFor(() =>
+      expect(mock.history.post.filter((call) => call.url === '/v1/me/requests')).toHaveLength(1),
+    );
+    await screen.findByRole('heading', { name: 'Job Posted! 🎉', exact: true });
+    expect(activeUploadToasts()).toEqual([]);
+    expect(toast.getToasts().some((entry) => entry.id === unrelatedToastId)).toBe(true);
+    const reservations = mock.history.post.filter((call) => call.url === '/v1/media/presigned-url');
+    expect(reservations).toHaveLength(3);
+    expect(JSON.parse(reservations[1].data as string)).toMatchObject({
+      items: [{ filename: 'retained.png' }],
+    });
+    expect(
+      JSON.parse(mock.history.post.find((call) => call.url === '/v1/me/requests')!.data as string),
+    ).toMatchObject({ mediaAssetIds: ['asset00000000000000000000'] });
+  });
+
+  it.each(['close', 'unmount'] as const)(
+    'dismisses only the wizard upload failure on %s',
+    async (action) => {
+      mock.onGet('/v1/me/addresses').reply(200, { items: [DEFAULT_ADDRESS] });
+      mock.onPost('/v1/media/presigned-url').reply(503, {
+        error: { code: 'DEPENDENCY_UNAVAILABLE', details: { reason: 'MEDIA_STORAGE_UNAVAILABLE' } },
+      });
+      const onClose = vi.fn();
+      const wizard = renderWizard({ onClose });
+      fireEvent.change(await screen.findByTestId('job-wizard-media-input'), {
+        target: { files: [makeImageFile('retained.png')] },
+      });
+      await advanceToStep2();
+      await awaitDefaultAddressFilled();
+      fireEvent.click(screen.getByRole('button', { name: /confirm job/i }));
+      await screen.findByText(/Photo storage is temporarily unavailable/);
+      expect(activeUploadToasts()).toHaveLength(1);
+      const unrelatedToastId = toast.info('An independent account reminder');
+
+      if (action === 'close') {
+        fireEvent.click(screen.getByRole('button', { name: 'Cancel', exact: true }));
+        await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+      } else wizard.unmount();
+
+      expect(activeUploadToasts()).toEqual([]);
+      expect(toast.getToasts().some((entry) => entry.id === unrelatedToastId)).toBe(true);
+      expect(mock.history.post.filter((call) => call.url === '/v1/me/requests')).toHaveLength(0);
+    },
+  );
+
+  it('does not publish an upload-error toast after the owning wizard unmounts', async () => {
+    mock.onGet('/v1/me/addresses').reply(200, { items: [DEFAULT_ADDRESS] });
+    let finishReservation: (() => void) | undefined;
+    mock.onPost('/v1/media/presigned-url').reply(
+      () =>
+        new Promise<[number, object]>((resolve) => {
+          finishReservation = () =>
+            resolve([
+              503,
+              {
+                error: {
+                  code: 'DEPENDENCY_UNAVAILABLE',
+                  details: { reason: 'MEDIA_STORAGE_UNAVAILABLE' },
+                },
+              },
+            ]);
+        }),
+    );
+    const wizard = renderWizard();
+    fireEvent.change(await screen.findByTestId('job-wizard-media-input'), {
+      target: { files: [makeImageFile('retained.png')] },
+    });
+    await advanceToStep2();
+    await awaitDefaultAddressFilled();
+    fireEvent.click(screen.getByRole('button', { name: /confirm job/i }));
+    await waitFor(() => expect(finishReservation).toBeTypeOf('function'));
+    const unrelatedToastId = toast.info('An independent account reminder');
+    wizard.unmount();
+    await act(async () => finishReservation!());
+
+    expect(activeUploadToasts()).toEqual([]);
+    expect(toast.getToasts().some((entry) => entry.id === unrelatedToastId)).toBe(true);
+    expect(mock.history.post.filter((call) => call.url === '/v1/me/requests')).toHaveLength(0);
   });
 
   it('skips the upload pipeline when no files were attached', async () => {

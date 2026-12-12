@@ -19,12 +19,14 @@ let transport: MockAdapter;
 beforeEach(() => {
   gate.wait.mockReset().mockReturnValue(undefined);
   localStorage.removeItem(AUTH_BOUNDARY_KEY);
+  window.history.replaceState(null, '', '/home');
   document.cookie = 'hsm_csrf=synthetic-csrf; Path=/';
   transport = new MockAdapter(api);
   transport.onPost('/v1/write-barrier').reply(200, {});
 });
 afterEach(() => {
   transport.restore();
+  window.history.replaceState(null, '', '/');
   document.cookie = 'hsm_csrf=; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT';
 });
 
@@ -45,6 +47,23 @@ describe('document departure at the API boundary', () => {
     ready.resolve();
     await expect(read).resolves.toMatchObject({ data: { current: true } });
     expect(transport.history.get).toHaveLength(1);
+  });
+
+  it('preserves the originating application while a read waits across navigation', async () => {
+    const ready = deferred<void>();
+    gate.wait.mockReturnValueOnce(ready.promise);
+    transport.onGet('/v1/me/request-intakes').reply(200, {});
+
+    const read = api.get('/v1/me/request-intakes');
+    await api.post('/v1/write-barrier');
+    window.history.replaceState(null, '', '/admin');
+    ready.resolve();
+    await read;
+
+    expect(transport.history.get).toHaveLength(1);
+    expect(transport.history.get[0].headers?.['X-HSM-Application']).toBe('SEEKER');
+    await api.post('/v1/write-barrier');
+    expect(transport.history.post[1].headers?.['X-HSM-Application']).toBe('ADMIN');
   });
 
   it('keeps the original identity scope while waiting and rejects a later account', async () => {

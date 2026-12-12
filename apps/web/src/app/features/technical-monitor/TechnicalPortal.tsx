@@ -39,7 +39,6 @@ function TechnicalLogin() {
       </p>
     );
   if (user?.roles.includes('technical')) return <Navigate to={returnTo} replace />;
-  if (user?.roles.includes('admin')) return <Navigate to="/admin/technical-errors" replace />;
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
