@@ -54,7 +54,7 @@ suite('production access-reference bootstrap (isolated PostgreSQL)', () => {
     const first = await deploy();
     expect(first.stdout).toContain('application-access-references');
     const roles = await db.role.findMany({ orderBy: { name: 'asc' } });
-    expect(roles.map((role) => role.name)).toEqual(['admin', 'customer', 'provider']);
+    expect(roles.map((role) => role.name)).toEqual(['admin', 'customer', 'provider', 'technical']);
     expect(roles.every((role) => role.isSystem && !role.deletedAt)).toBe(true);
     for (const name of ['customer', 'provider']) {
       const grants = await db.rolePermission.findMany({
@@ -141,7 +141,7 @@ suite('production access-reference bootstrap (isolated PostgreSQL)', () => {
 
     const applied = await initAccessReferences(db, { apply: true });
     expect(applied.blocked).toBe(false);
-    expect(await db.role.count()).toBe(3);
+    expect(await db.role.count()).toBe(4);
     expect(await db.rolePermission.count({ where: { roleId: admin.id } })).toBe(0);
     expect(await db.user.findMany()).toEqual([user]);
     expect(await db.userRole.count()).toBe(1);

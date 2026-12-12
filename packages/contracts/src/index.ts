@@ -26,3 +26,12 @@ export {
 } from './request-intake';
 export type * from './request-intake';
 export { SERVICE_GROUPS, SERVICE_SPECIALTIES } from './service-catalog';
+export {
+  TECHNICAL_INCIDENT_STATUSES,
+  TECHNICAL_INCIDENT_PRIORITIES,
+  TECHNICAL_ERROR_CODES,
+  TECHNICAL_ONBOARDING_STEPS,
+  TECHNICAL_OPERATIONS,
+  TECHNICAL_RESOLUTION_CODES,
+} from './technical-monitor';
+export type * from './technical-monitor';

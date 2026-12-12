@@ -1,0 +1,460 @@
+import { randomBytes, randomUUID } from 'node:crypto';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { Test } from '@nestjs/testing';
+import { ValidationPipe, VersioningType } from '@nestjs/common';
+import type { NestExpressApplication } from '@nestjs/platform-express';
+import cookieParser from 'cookie-parser';
+import { initAccessReferences, type PrismaClient } from '@homeservicemarketplace/database';
+import type {
+  TechnicalAccountSummary,
+  TechnicalIncidentDetail,
+  TechnicalIncidentReportResponse,
+  TechnicalIncidentStats,
+} from '@homeservicemarketplace/contracts';
+import { PrismaService } from '../../src/infrastructure/prisma/prisma.service';
+import { SessionService } from '../../src/modules/iam/authentication/services/session.service';
+import { PasswordService } from '../../src/modules/iam/authentication/services/password.service';
+import { TechnicalIncidentsService } from '../../src/modules/technical-monitor/technical-incidents.service';
+import { STORAGE_PORT, StoragePort } from '../../src/infrastructure/storage/storage.port';
+import { StorageFaultError } from '../../src/infrastructure/storage/storage-diagnostics';
+import { privateApiCacheControl } from '../../src/infrastructure/http/cache-control';
+import { createIsolatedDatabase, type IsolatedDatabase } from '../support/isolated-database';
+
+const run =
+  process.env.RUN_DB_INTEGRATION === '1' && process.env.RUN_REDIS_INTEGRATION === '1'
+    ? describe
+    : describe.skip;
+run('Technical monitor through real AppModule, JWT cookies, PostgreSQL and Redis', () => {
+  jest.setTimeout(180_000);
+  let isolated: IsolatedDatabase;
+  let db: PrismaClient;
+  let app: NestExpressApplication;
+  let url: string;
+  let root: string;
+  let previous: NodeJS.ProcessEnv;
+  let adminId: string;
+  let providerId: string;
+  let adminToken: string;
+  let providerToken: string;
+  let technical: TechnicalAccountSummary;
+  const password = randomBytes(24).toString('base64url');
+  const cookies = new Map<string, string>();
+  let incidentId: string;
+
+  async function send<T = Record<string, unknown>>(
+    path: string,
+    options: {
+      method?: string;
+      body?: unknown;
+      token?: string;
+      cookie?: boolean;
+      csrf?: boolean;
+    } = {},
+  ) {
+    const headers: Record<string, string> = {};
+    if (options.token) headers.authorization = `Bearer ${options.token}`;
+    if (options.cookie) {
+      headers.cookie = [...cookies].map(([key, value]) => `${key}=${value}`).join('; ');
+      if (options.csrf !== false && cookies.has('hsm_csrf'))
+        headers['x-csrf-token'] = decodeURIComponent(cookies.get('hsm_csrf')!);
+    }
+    if (options.body !== undefined) headers['content-type'] = 'application/json';
+    const response = await fetch(url + path, {
+      method: options.method ?? 'GET',
+      headers,
+      body: options.body === undefined ? undefined : JSON.stringify(options.body),
+    });
+    for (const cookie of response.headers.getSetCookie()) {
+      const pair = cookie.split(';')[0];
+      const split = pair.indexOf('=');
+      cookies.set(pair.slice(0, split), pair.slice(split + 1));
+    }
+    const text = await response.text();
+    return {
+      status: response.status,
+      headers: response.headers,
+      body: (text ? JSON.parse(text) : null) as T,
+    };
+  }
+
+  beforeAll(async () => {
+    isolated = await createIsolatedDatabase('technical_http');
+    db = isolated.prisma;
+    await initAccessReferences(db, { apply: true });
+    root = await mkdtemp(join(tmpdir(), 'hsm-technical-http-'));
+    previous = { ...process.env };
+    const redis = new URL(
+      process.env.REDIS_URL ??
+        `redis://${process.env.REDIS_HOST ?? '127.0.0.1'}:${process.env.REDIS_PORT ?? '6379'}/0`,
+    );
+    Object.assign(process.env, {
+      NODE_ENV: 'test',
+      REDIS_HOST: redis.hostname,
+      REDIS_PORT: redis.port || '6379',
+      REDIS_DB: '12',
+      COOKIE_SECURE: 'false',
+      COOKIE_SAMESITE: 'lax',
+      REALTIME_SOCKET_IO: 'false',
+      OUTBOX_WORKER_ENABLED: 'false',
+      EVIDENCE_SCAN_WORKER_ENABLED: 'false',
+      VERIFICATION_EXPIRY_WORKER_ENABLED: 'false',
+      PUBLIC_MEDIA_CLEANUP_WORKER_ENABLED: 'false',
+      MONGODB_ENABLED: 'false',
+      STORAGE_DRIVER: 'local',
+      STORAGE_LOCAL_DIR: root,
+      RESTRICTED_STORAGE_DIR: root,
+      EVIDENCE_SCANNER_DRIVER: 'test',
+      DISPUTE_PRIVATE_ACTIVE_KEY: 'ci',
+      DISPUTE_PRIVATE_KEYS_JSON: JSON.stringify({ ci: randomBytes(32).toString('base64') }),
+      LOG_LEVEL: 'error',
+      GLOBAL_THROTTLE_LIMIT: '1000',
+    });
+    delete process.env.SMTP_HOST;
+    const { AppModule } = await import('../../src/app.module');
+    // Isolate only the database target; all domain services, guards and transports are real.
+    const module = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(PrismaService)
+      .useValue({
+        client: db,
+        isReady: () => true,
+        ping: async () => {
+          await db.$queryRaw`SELECT 1`;
+          return true;
+        },
+      })
+      .compile();
+    app = module.createNestApplication<NestExpressApplication>({ logger: ['error', 'warn'] });
+    app.use(cookieParser());
+    app.use(privateApiCacheControl);
+    app.enableVersioning({ type: VersioningType.URI, defaultVersion: '1' });
+    app.useGlobalPipes(
+      new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }),
+    );
+    await app.listen(0, '127.0.0.1');
+    url = await app.getUrl();
+    const hash = await app.get(PasswordService).hash(password);
+    const roleIds = await db.role.findMany();
+    const admin = await db.user.create({
+      data: {
+        email: 'technical-http-admin@example.test',
+        passwordHash: hash,
+        firstName: 'HTTP',
+        lastName: 'Admin',
+        status: 'ACTIVE',
+        emailVerifiedAt: new Date(),
+        userRoles: { create: { roleId: roleIds.find((role) => role.name === 'admin')!.id } },
+      },
+    });
+    const provider = await db.user.create({
+      data: {
+        email: 'technical-http-provider@example.test',
+        passwordHash: hash,
+        firstName: 'HTTP',
+        lastName: 'Provider',
+        status: 'ACTIVE',
+        emailVerifiedAt: new Date(),
+        userRoles: { create: { roleId: roleIds.find((role) => role.name === 'provider')!.id } },
+      },
+    });
+    adminId = admin.id;
+    providerId = provider.id;
+    const sessions = app.get(SessionService);
+    const device = {
+      ipAddress: '127.0.0.1',
+      userAgent: 'synthetic-http-test',
+      clientKind: 'WEB' as const,
+    };
+    adminToken = (
+      await sessions.createForLogin({ userId: adminId, roles: ['admin'], device, requestId: null })
+    ).access.token;
+    providerToken = (
+      await sessions.createForLogin({
+        userId: providerId,
+        roles: ['provider'],
+        device,
+        requestId: null,
+      })
+    ).access.token;
+  });
+  afterAll(async () => {
+    await app?.close();
+    await isolated?.dispose();
+    if (root) await rm(root, { force: true, recursive: true });
+    if (previous) {
+      for (const key of Object.keys(process.env)) if (!(key in previous)) delete process.env[key];
+      Object.assign(process.env, previous);
+    }
+  });
+
+  it('requires authenticated administrator provisioning and forbids public role enrollment', async () => {
+    const input = {
+      email: 'technical-http-staff@example.test',
+      password,
+      firstName: 'HTTP',
+      lastName: 'Responder',
+    };
+    expect((await send('/v1/technical/accounts', { method: 'POST', body: input })).status).toBe(
+      401,
+    );
+    expect(
+      (await send('/v1/technical/accounts', { method: 'POST', token: providerToken, body: input }))
+        .status,
+    ).toBe(403);
+    expect(
+      (
+        await send('/v1/technical/accounts', {
+          method: 'POST',
+          token: adminToken,
+          body: { ...input, role: 'admin' },
+        })
+      ).status,
+    ).toBe(400);
+    const created = await send<TechnicalAccountSummary>('/v1/technical/accounts', {
+      method: 'POST',
+      token: adminToken,
+      body: input,
+    });
+    expect(created.status).toBe(201);
+    technical = created.body;
+    expect(technical).toMatchObject({ email: input.email, active: true });
+    expect(JSON.stringify(created.body)).not.toContain(password);
+  });
+
+  it('uses password proof only for technical staff and returns protected session cookies', async () => {
+    for (const email of [
+      'technical-http-admin@example.test',
+      'technical-http-provider@example.test',
+      'absent@example.test',
+    ]) {
+      expect(
+        (await send('/v1/technical/auth/login', { method: 'POST', body: { email, password } }))
+          .status,
+      ).toBe(401);
+    }
+    const login = await send('/v1/technical/auth/login', {
+      method: 'POST',
+      body: { email: technical.email, password },
+    });
+    expect(login.status).toBe(200);
+    expect(login.body).toMatchObject({ roles: ['technical'], tokens: null });
+    const setCookies = login.headers.getSetCookie();
+    expect(setCookies.find((value) => value.startsWith('hsm_at='))).toContain('HttpOnly');
+    expect(setCookies.find((value) => value.startsWith('hsm_rt='))).toContain('HttpOnly');
+    expect(login.headers.get('cache-control')).toContain('no-store');
+    expect((await send('/v1/auth/me', { cookie: true })).body).toMatchObject({
+      id: technical.id,
+      roles: ['technical'],
+    });
+  });
+
+  it('limits technical sessions to the incident console and session lifecycle', async () => {
+    for (const path of [
+      '/v1/admin/users',
+      '/v1/me/support/tickets',
+      '/v1/me/provider/onboarding/draft',
+      '/v1/technical/accounts',
+      '/v1/me/events',
+    ]) {
+      expect((await send(path, { cookie: true })).status).toBe(403);
+    }
+    expect((await send('/v1/technical/incidents', { cookie: true })).status).toBe(200);
+    expect((await send('/v1/technical/incidents', { token: providerToken })).status).toBe(403);
+    expect((await send('/v1/technical/incidents')).status).toBe(401);
+    expect((await send('/v1/auth/refresh', { method: 'POST', cookie: true })).status).toBe(200);
+    expect((await send('/v1/technical/incidents', { cookie: true })).status).toBe(200);
+  });
+
+  it('re-reads staff membership instead of trusting an old technical token', async () => {
+    const membership = await db.userRole.findFirstOrThrow({ where: { userId: technical.id } });
+    await db.userRole.delete({
+      where: { userId_roleId: { userId: membership.userId, roleId: membership.roleId } },
+    });
+    try {
+      expect((await send('/v1/technical/incidents/stats', { cookie: true })).status).toBe(403);
+    } finally {
+      await db.userRole.create({ data: { userId: membership.userId, roleId: membership.roleId } });
+    }
+    expect((await send('/v1/technical/incidents/stats', { cookie: true })).status).toBe(200);
+  });
+
+  it('records an injected portfolio dependency outage as a critical server occurrence and administrator notification', async () => {
+    const storage = app.get<StoragePort>(STORAGE_PORT);
+    const failure = jest
+      .spyOn(storage, 'presignUpload')
+      .mockRejectedValueOnce(new StorageFaultError('unavailable'));
+    try {
+      const response = await send('/v1/media/presigned-url', {
+        method: 'POST',
+        token: providerToken,
+        body: { purpose: 'portfolio', items: [{ contentType: 'image/jpeg', sizeBytes: 1024 }] },
+      });
+      expect(response.status).toBe(503);
+      for (let attempt = 0; attempt < 20; attempt++) {
+        const row = await db.technicalIncident.findFirst({
+          where: { route: '/v1/media/presigned-url' },
+        });
+        if (row && row.occurrenceCount > 0) {
+          incidentId = row.id;
+          break;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      }
+      expect(incidentId).toBeDefined();
+      const detail = await send<TechnicalIncidentDetail>(`/v1/technical/incidents/${incidentId}`, {
+        cookie: true,
+      });
+      expect(detail.status).toBe(200);
+      expect(detail.body).toMatchObject({ priority: 'CRITICAL', occurrenceCount: 1 });
+      expect(detail.body.occurrences[0]).toMatchObject({
+        source: 'SERVER',
+        statusCode: 503,
+        onboardingStep: 'PORTFOLIO',
+      });
+      expect(
+        await db.notification.count({
+          where: { userId: adminId, deepLink: `/admin/technical-errors/${incidentId}` },
+        }),
+      ).toBe(1);
+      expect(
+        (await send<TechnicalIncidentStats>('/v1/technical/incidents/stats', { cookie: true }))
+          .body,
+      ).toMatchObject({ active: 1, critical: 1 });
+    } finally {
+      failure.mockRestore();
+    }
+  });
+
+  it('rejects forged telemetry and cookie mutations without CSRF, and applies versioned staff decisions', async () => {
+    const report = {
+      source: 'FRONTEND',
+      code: 'NETWORK_ERROR',
+      route: '/v1/media/presigned-url',
+      onboardingStep: 'PORTFOLIO',
+      requestId: randomUUID(),
+    };
+    expect(
+      (
+        await send('/v1/technical/incidents/report', {
+          method: 'POST',
+          token: providerToken,
+          body: { ...report, source: 'SERVER', actorUserId: adminId },
+        })
+      ).status,
+    ).toBe(400);
+    const reported = await send<TechnicalIncidentReportResponse>('/v1/technical/incidents/report', {
+      method: 'POST',
+      token: providerToken,
+      body: report,
+    });
+    expect(reported.status).toBe(202);
+    const detail = await send<TechnicalIncidentDetail>(`/v1/technical/incidents/${incidentId}`, {
+      cookie: true,
+    });
+    const change = {
+      expectedVersion: detail.body.version,
+      status: 'IN_PROGRESS',
+      assigneeId: technical.id,
+    };
+    expect(
+      (
+        await send(`/v1/technical/incidents/${incidentId}`, {
+          method: 'PATCH',
+          cookie: true,
+          csrf: false,
+          body: change,
+        })
+      ).status,
+    ).toBe(403);
+    expect(
+      (
+        await send(`/v1/technical/incidents/${incidentId}`, {
+          method: 'PATCH',
+          cookie: true,
+          body: change,
+        })
+      ).status,
+    ).toBe(200);
+    expect(
+      (
+        await send(`/v1/technical/incidents/${incidentId}`, {
+          method: 'PATCH',
+          cookie: true,
+          body: change,
+        })
+      ).status,
+    ).toBe(409);
+    const newest = await app.get(TechnicalIncidentsService).detail(incidentId);
+    expect(newest.assignee?.id).toBe(technical.id);
+    expect(newest.timeline[0].actor?.id).toBe(technical.id);
+  });
+
+  it('revokes sessions immediately after an administrator disables the technical account', async () => {
+    for (const body of [{ active: null }, { password: null }]) {
+      expect(
+        (
+          await send(`/v1/technical/accounts/${technical.id}`, {
+            method: 'PATCH',
+            token: adminToken,
+            body,
+          })
+        ).status,
+      ).toBe(400);
+    }
+    expect((await send('/v1/technical/incidents', { cookie: true })).status).toBe(200);
+    expect(
+      (
+        await send(`/v1/technical/accounts/${technical.id}`, {
+          method: 'PATCH',
+          token: adminToken,
+          body: { active: false },
+        })
+      ).status,
+    ).toBe(200);
+    expect((await send('/v1/technical/incidents', { cookie: true })).status).toBe(401);
+    expect((await send('/v1/auth/refresh', { method: 'POST', cookie: true })).status).toBe(401);
+  });
+
+  it('enforces the actual Redis-backed report budget and excludes reporting errors from recursion', async () => {
+    let limited = false;
+    for (let index = 0; index < 35; index++) {
+      const response = await send('/v1/technical/incidents/report', {
+        method: 'POST',
+        token: providerToken,
+        body: {
+          source: 'FRONTEND',
+          code: 'NETWORK_ERROR',
+          route: '/v1/media/presigned-url',
+          requestId: randomUUID(),
+        },
+      });
+      if (response.status === 429) {
+        limited = true;
+        break;
+      }
+      expect(response.status).toBe(202);
+    }
+    expect(limited).toBe(true);
+    expect(
+      await db.technicalIncident.count({ where: { route: { startsWith: '/v1/technical/' } } }),
+    ).toBe(0);
+  });
+
+  it('enforces the shared HTTP login budget without exposing credential details', async () => {
+    let limited = false;
+    for (let index = 0; index < 11; index++) {
+      const response = await send('/v1/technical/auth/login', {
+        method: 'POST',
+        body: { email: `absent-${index}@example.test`, password },
+      });
+      if (response.status === 429) {
+        limited = true;
+        break;
+      }
+      expect(response.status).toBe(401);
+      expect(response.body).toMatchObject({ error: { code: 'AUTH_INVALID_CREDENTIALS' } });
+    }
+    expect(limited).toBe(true);
+  });
+});

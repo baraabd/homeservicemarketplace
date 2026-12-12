@@ -22,63 +22,67 @@ datasource db {
 }
 
 model User {
-  id                         String                         @id @default(cuid())
-  email                      String?                        @unique
-  phoneNumber                String?                        @unique
-  phoneVerifiedAt            DateTime?
-  passwordHash               String?
-  firstName                  String
-  lastName                   String
-  isActive                   Boolean                        @default(true)
-  createdAt                  DateTime                       @default(now())
-  updatedAt                  DateTime                       @updatedAt
-  deletedAt                  DateTime?
-  emailVerifiedAt            DateTime?
-  failedLoginCount           Int                            @default(0)
-  lockedUntil                DateTime?
-  mfaEnabled                 Boolean                        @default(false)
-  mfaEnrolledAt              DateTime?
-  mfaSecret                  Bytes?
-  passwordUpdatedAt          DateTime?
-  status                     AccountStatus                  @default(PENDING_VERIFICATION)
-  addresses                  Address[]
-  auditEvents                AuditEvent[]
-  bookingEvents              BookingEvent[]
-  bookings                   Booking[]
-  conversationParticipants   ConversationParticipant[]
-  messages                   Message[]
-  mfaBackupCodes             MfaBackupCode[]
-  notifications              Notification[]
-  oauthAccounts              OauthAccount[]
-  providerProfile            ProviderProfile?
-  serviceRequestEvents       ServiceRequestEvent[]
-  serviceRequests            ServiceRequest[]
-  requestIntakes             RequestIntakeDraft[]
-  sessions                   Session[]
-  userProfile                UserProfile?
-  userRoles                  UserRole[]
-  verificationTokens         VerificationToken[]
-  disputesOpened             Dispute[]                      @relation("DisputeOpenedBy")
-  disputesResolved           Dispute[]                      @relation("DisputeResolvedBy")
-  disputeEvents              DisputeEvent[]                 @relation("DisputeEventActor")
-  platformSettings           PlatformSetting[]
-  adminAccessRequests        AdminAccessRequest[]           @relation("AdminAccessRequestApplicant")
-  adminAccessRequestsDecided AdminAccessRequest[]           @relation("AdminAccessRequestReviewer")
-  mediaAssets                MediaAsset[]
-  verificationCasesAssigned  VerificationCase[]             @relation("VerificationCaseAssignee")
-  verificationDecisions      VerificationDecision[]         @relation("VerificationDecisionReviewer")
+  id                                String                         @id @default(cuid())
+  email                             String?                        @unique
+  phoneNumber                       String?                        @unique
+  phoneVerifiedAt                   DateTime?
+  passwordHash                      String?
+  firstName                         String
+  lastName                          String
+  isActive                          Boolean                        @default(true)
+  createdAt                         DateTime                       @default(now())
+  updatedAt                         DateTime                       @updatedAt
+  deletedAt                         DateTime?
+  emailVerifiedAt                   DateTime?
+  failedLoginCount                  Int                            @default(0)
+  lockedUntil                       DateTime?
+  mfaEnabled                        Boolean                        @default(false)
+  mfaEnrolledAt                     DateTime?
+  mfaSecret                         Bytes?
+  passwordUpdatedAt                 DateTime?
+  status                            AccountStatus                  @default(PENDING_VERIFICATION)
+  addresses                         Address[]
+  auditEvents                       AuditEvent[]
+  bookingEvents                     BookingEvent[]
+  bookings                          Booking[]
+  conversationParticipants          ConversationParticipant[]
+  messages                          Message[]
+  mfaBackupCodes                    MfaBackupCode[]
+  notifications                     Notification[]
+  oauthAccounts                     OauthAccount[]
+  providerProfile                   ProviderProfile?
+  serviceRequestEvents              ServiceRequestEvent[]
+  serviceRequests                   ServiceRequest[]
+  requestIntakes                    RequestIntakeDraft[]
+  sessions                          Session[]
+  userProfile                       UserProfile?
+  userRoles                         UserRole[]
+  verificationTokens                VerificationToken[]
+  disputesOpened                    Dispute[]                      @relation("DisputeOpenedBy")
+  disputesResolved                  Dispute[]                      @relation("DisputeResolvedBy")
+  disputeEvents                     DisputeEvent[]                 @relation("DisputeEventActor")
+  platformSettings                  PlatformSetting[]
+  adminAccessRequests               AdminAccessRequest[]           @relation("AdminAccessRequestApplicant")
+  adminAccessRequestsDecided        AdminAccessRequest[]           @relation("AdminAccessRequestReviewer")
+  mediaAssets                       MediaAsset[]
+  verificationCasesAssigned         VerificationCase[]             @relation("VerificationCaseAssignee")
+  verificationDecisions             VerificationDecision[]         @relation("VerificationDecisionReviewer")
   /// Sprint 9B.20 — service-area ceilings this admin granted by hand.
-  serviceAreaOverrides       ProviderServiceAreaExpansion[] @relation("ServiceAreaOverrideBy")
-  workAreaChangesReviewed    ProviderWorkAreaChange[]       @relation("WorkAreaChangeReviewer")
-  supportTicketsRequested    SupportTicket[]                @relation("SupportTicketRequester")
-  supportTicketsClosed       SupportTicket[]                @relation("SupportTicketCloser")
-  supportTicketsAssigned     SupportTicket[]                @relation("SupportTicketAssignee")
-  supportResolutions         SupportTicketResolution[]      @relation("SupportResolutionActor")
-  supportAvailability        SupportAgentAvailability?
-  supportMessages            SupportMessage[]
-  ledgerAccounts             LedgerAccount[]                @relation("LedgerAccountOwner")
+  serviceAreaOverrides              ProviderServiceAreaExpansion[] @relation("ServiceAreaOverrideBy")
+  workAreaChangesReviewed           ProviderWorkAreaChange[]       @relation("WorkAreaChangeReviewer")
+  supportTicketsRequested           SupportTicket[]                @relation("SupportTicketRequester")
+  supportTicketsClosed              SupportTicket[]                @relation("SupportTicketCloser")
+  supportTicketsAssigned            SupportTicket[]                @relation("SupportTicketAssignee")
+  supportResolutions                SupportTicketResolution[]      @relation("SupportResolutionActor")
+  supportAvailability               SupportAgentAvailability?
+  supportMessages                   SupportMessage[]
+  ledgerAccounts                    LedgerAccount[]                @relation("LedgerAccountOwner")
   /// K02 — exact public-policy versions this user accepted, append-only.
-  legalAcceptances           UserLegalAcceptance[]
+  legalAcceptances                  UserLegalAcceptance[]
+  technicalIncidentsAssigned        TechnicalIncident[]            @relation("TechnicalIncidentAssignee")
+  technicalIncidentOccurrences      TechnicalIncidentOccurrence[]
+  technicalIncidentEvents           TechnicalIncidentEvent[]       @relation("TechnicalIncidentEventActor")
+  technicalIncidentEventAssignments TechnicalIncidentEvent[]       @relation("TechnicalIncidentEventAssignee")
 
   // R19 — subscription money foundation (back-relations only; no column change).
   moneyConfirmationsReviewed     MoneyPaymentConfirmation[]     @relation("MoneyConfirmationReviewer")
@@ -696,6 +700,7 @@ model ProviderProfile {
   lifecycleSyncedAt DateTime?
 
   onboardingSubmissions ProviderOnboardingSubmission[]
+  onboardingDeferrals   ProviderOnboardingDeferral[]
   profileCorrections    ProviderProfileCorrection[]
   workAccessGrants      ProviderWorkAccessGrant[]
   verificationCases     VerificationCase[]
@@ -929,13 +934,13 @@ model ServiceRequestEvent {
 }
 
 model ServiceRequest {
-  id                String                @id @default(cuid())
+  id                String                        @id @default(cuid())
   seekerUserId      String
   categoryId        String?
   customServiceText String?
   description       String?
   /// New requests snapshot their market currency. NULL preserves the pre-market SAR policy.
-  currency          String?               @db.Char(3)
+  currency          String?                       @db.Char(3)
   countryCode       String?
   // R07 — optional client replay key. New clients send one stable key for the
   // lifetime of a single submit attempt; old clients may omit it. The composite
@@ -948,8 +953,8 @@ model ServiceRequest {
   // to `'{}'` via the @default clause without data movement. The upload
   // pipeline (presigned URLs) is a later slice — this column is the
   // receiving end of the wire.
-  mediaUrls         String[]              @default([])
-  status            ServiceRequestStatus  @default(OPEN_FOR_BIDS)
+  mediaUrls         String[]                      @default([])
+  status            ServiceRequestStatus          @default(OPEN_FOR_BIDS)
   scheduleType      ScheduleType
   scheduledAt       DateTime?
   addressId         String?
@@ -966,8 +971,8 @@ model ServiceRequest {
   locationCityKey   String?
   locationLat       Float?
   locationLng       Float?
-  createdAt         DateTime              @default(now())
-  updatedAt         DateTime              @updatedAt
+  createdAt         DateTime                      @default(now())
+  updatedAt         DateTime                      @updatedAt
   deletedAt         DateTime?
   bids              Bid[]
   bookings          Booking[]
@@ -975,9 +980,9 @@ model ServiceRequest {
   events            ServiceRequestEvent[]
   mediaAssets       MediaAsset[]
   intakeSnapshot    ServiceRequestIntakeSnapshot?
-  address           Address?              @relation(fields: [addressId], references: [id])
-  category          ServiceCategory?      @relation(fields: [categoryId], references: [id])
-  seeker            User                  @relation(fields: [seekerUserId], references: [id], onDelete: Cascade)
+  address           Address?                      @relation(fields: [addressId], references: [id])
+  category          ServiceCategory?              @relation(fields: [categoryId], references: [id])
+  seeker            User                          @relation(fields: [seekerUserId], references: [id], onDelete: Cascade)
 
   @@unique([seekerUserId, idempotencyKey])
   @@index([countryCode, status, locationCityKey])
@@ -1108,23 +1113,23 @@ enum RequestIntakeStatus {
 
 /// Saved intake answers are mutable only through owner/revision checked commands.
 model RequestIntakeDraft {
-  id               String              @id @default(cuid())
+  id               String                        @id @default(cuid())
   userId           String
   categoryId       String
   specialty        String
   workType         String
   templateVersion  String
-  description      String              @default("")
+  description      String                        @default("")
   answers          Json
-  workItems        Json                @default("[]")
-  revision         Int                 @default(1)
-  status           RequestIntakeStatus @default(DRAFT)
+  workItems        Json                          @default("[]")
+  revision         Int                           @default(1)
+  status           RequestIntakeStatus           @default(DRAFT)
   reviewedRevision Int?
   reviewedAt       DateTime?
-  createdAt        DateTime            @default(now())
-  updatedAt        DateTime            @updatedAt
-  user             User                @relation(fields: [userId], references: [id], onDelete: Cascade)
-  category         ServiceCategory     @relation(fields: [categoryId], references: [id])
+  createdAt        DateTime                      @default(now())
+  updatedAt        DateTime                      @updatedAt
+  user             User                          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  category         ServiceCategory               @relation(fields: [categoryId], references: [id])
   snapshot         ServiceRequestIntakeSnapshot?
 
   @@index([userId, status, updatedAt])
@@ -2276,6 +2281,106 @@ model ProviderOnboardingDraft {
   updatedAt         DateTime @updatedAt
 
   providerProfile ProviderProfile @relation(fields: [providerProfileId], references: [id], onDelete: Cascade)
+}
+
+enum TechnicalIncidentStatus {
+  OPEN
+  ACKNOWLEDGED
+  IN_PROGRESS
+  RESOLVED
+}
+
+enum TechnicalIncidentPriority {
+  CRITICAL
+  HIGH
+  MEDIUM
+  LOW
+}
+
+/// A fingerprint groups failures without copying private application payloads.
+model TechnicalIncident {
+  id              String                        @id @default(cuid())
+  number          Int                           @unique @default(autoincrement())
+  fingerprint     String                        @unique @db.VarChar(64)
+  title           String                        @db.VarChar(160)
+  code            String                        @db.VarChar(60)
+  route           String                        @db.VarChar(240)
+  status          TechnicalIncidentStatus       @default(OPEN)
+  priority        TechnicalIncidentPriority     @default(HIGH)
+  occurrenceCount Int                           @default(1)
+  firstSeenAt     DateTime                      @default(now())
+  lastSeenAt      DateTime                      @default(now())
+  resolvedAt      DateTime?
+  assigneeId      String?
+  version         Int                           @default(0)
+  assignee        User?                         @relation("TechnicalIncidentAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+  occurrences     TechnicalIncidentOccurrence[]
+  events          TechnicalIncidentEvent[]
+  deferrals       ProviderOnboardingDeferral[]
+
+  @@index([status, priority, lastSeenAt, id])
+  @@index([assigneeId, status])
+}
+
+model TechnicalIncidentOccurrence {
+  id             String            @id @default(cuid())
+  incidentId     String
+  /// Same server request reported by the browser counts once, across replicas.
+  eventKey       String            @db.VarChar(64)
+  source         String            @db.VarChar(10)
+  actorUserId    String?
+  statusCode     Int?
+  requestId      String?           @db.VarChar(128)
+  operation      String?           @db.VarChar(40)
+  onboardingStep String?           @db.VarChar(30)
+  release        String?           @db.VarChar(64)
+  diagnosticCode String?           @db.VarChar(40)
+  createdAt      DateTime          @default(now())
+  incident       TechnicalIncident @relation(fields: [incidentId], references: [id], onDelete: Cascade)
+  actor          User?             @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@unique([incidentId, eventKey])
+  @@index([incidentId, createdAt, id])
+  @@index([actorUserId, createdAt])
+  @@index([createdAt])
+}
+
+/// Assignment and incident decisions are append-only in the service.
+model TechnicalIncidentEvent {
+  id             String                    @id @default(cuid())
+  incidentId     String
+  action         String                    @db.VarChar(20)
+  actorUserId    String?
+  status         TechnicalIncidentStatus
+  priority       TechnicalIncidentPriority
+  assigneeId     String?
+  resolutionCode String?                   @db.VarChar(40)
+  note           String?                   @db.VarChar(1000)
+  createdAt      DateTime                  @default(now())
+  incident       TechnicalIncident         @relation(fields: [incidentId], references: [id], onDelete: Cascade)
+  actor          User?                     @relation("TechnicalIncidentEventActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+  assignee       User?                     @relation("TechnicalIncidentEventAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+
+  @@index([incidentId, createdAt, id])
+  @@index([actorUserId])
+  @@index([assigneeId])
+}
+
+/// Private pending values stay here, never in technical incident telemetry.
+model ProviderOnboardingDeferral {
+  id                String            @id @default(cuid())
+  providerProfileId String
+  taskId            String            @db.VarChar(30)
+  incidentId        String
+  pendingData       Json?
+  createdAt         DateTime          @default(now())
+  resolvedAt        DateTime?
+  providerProfile   ProviderProfile   @relation(fields: [providerProfileId], references: [id], onDelete: Cascade)
+  incident          TechnicalIncident @relation(fields: [incidentId], references: [id], onDelete: Restrict)
+
+  @@unique([providerProfileId, taskId])
+  @@index([incidentId])
+  @@index([providerProfileId, resolvedAt])
 }
 
 /// Append-only history for platform settings.

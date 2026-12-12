@@ -170,16 +170,26 @@ describe('seedWithTx (unit)', () => {
     };
     await seedWithTx(accessTx as never, 'access-only');
     const first = [...tx._rolePermPairs].sort();
-    expect([...tx._rolesByName.keys()].sort()).toEqual(['admin', 'customer', 'provider']);
+    expect([...tx._rolesByName.keys()].sort()).toEqual([
+      'admin',
+      'customer',
+      'provider',
+      'technical',
+    ]);
     expect(first.length).toBeGreaterThan(0);
     await seedWithTx(accessTx as never, 'access-only');
     expect([...tx._rolePermPairs].sort()).toEqual(first);
   });
 
-  it('creates the three system roles on first run', async () => {
+  it('creates four system roles without a technical marketplace grant', async () => {
     const tx = makeFakeTx();
     await seedWithTx(tx as never);
-    expect([...tx._rolesByName.keys()].sort()).toEqual(['admin', 'customer', 'provider']);
+    expect([...tx._rolesByName.keys()].sort()).toEqual([
+      'admin',
+      'customer',
+      'provider',
+      'technical',
+    ]);
   });
 
   it('creates the baseline permissions on first run', async () => {
@@ -288,7 +298,12 @@ describe('seedWithTx (unit)', () => {
       const tx = makeFakeTx();
       await seedWithTx(tx as never);
       // Reference data still lands; invented sellers do not.
-      expect([...tx._rolesByName.keys()].sort()).toEqual(['admin', 'customer', 'provider']);
+      expect([...tx._rolesByName.keys()].sort()).toEqual([
+        'admin',
+        'customer',
+        'provider',
+        'technical',
+      ]);
       expect(tx.serviceCategory.upsert).not.toHaveBeenCalled();
       expect(tx._calls.providerProfile).toHaveLength(0);
       expect(tx._providerProfilesById.size).toBe(0);

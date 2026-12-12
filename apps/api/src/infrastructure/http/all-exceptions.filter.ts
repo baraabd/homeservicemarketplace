@@ -5,6 +5,7 @@ import {
   HttpException,
   HttpStatus,
   Logger,
+  Optional,
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
 
@@ -13,6 +14,7 @@ import { AppError, type AppErrorCode } from '../../shared/errors/app-error';
 import { pathOnly } from '../logger/redaction';
 import { isSafeCorrelationId } from '../telemetry/trace-context';
 import { REQUEST_ID_HEADER } from './request-id.middleware';
+import { TechnicalIncidentsService } from '../../modules/technical-monitor/technical-incidents.service';
 
 interface ErrorBody {
   success: false;
@@ -46,7 +48,10 @@ interface NormalizedError {
 export class AllExceptionsFilter implements ExceptionFilter {
   private readonly logger = new Logger(AllExceptionsFilter.name);
 
-  constructor(private readonly config: AppConfigService) {}
+  constructor(
+    private readonly config: AppConfigService,
+    @Optional() private readonly incidents?: TechnicalIncidentsService,
+  ) {}
 
   catch(exception: unknown, host: ArgumentsHost): void {
     const ctx = host.switchToHttp();
@@ -76,6 +81,29 @@ export class AllExceptionsFilter implements ExceptionFilter {
     };
 
     if (status >= 500) {
+      const path = pathOnly(req.originalUrl ?? req.url);
+      const bodyPurpose = (req.body as { purpose?: unknown } | undefined)?.purpose;
+      const onboardingStep =
+        /\/(?:step|steps)\/([A-Z_]+)(?:\/|$)/.exec(path)?.[1] ??
+        (path === '/v1/media/presigned-url' && bodyPurpose === 'portfolio'
+          ? 'PORTFOLIO'
+          : undefined);
+      this.incidents?.captureBestEffort({
+        source: 'SERVER',
+        code,
+        route: path,
+        statusCode: status,
+        actorUserId: (req.user as { id?: string } | undefined)?.id,
+        requestId,
+        onboardingStep,
+        diagnosticCode:
+          typeof details === 'object' &&
+          details !== null &&
+          'reason' in details &&
+          typeof details.reason === 'string'
+            ? details.reason
+            : undefined,
+      });
       this.logger.error({
         msg: 'Unhandled exception',
         status,

@@ -269,6 +269,8 @@ export class RealtimeGateway
       jti: claims.jti,
     });
     const identity = await this.identities.resolve(claims.sub);
+    // Technical accounts use their isolated console and cannot join marketplace rooms.
+    if (identity.roles.includes('technical')) throw new Error('Forbidden technical session');
     const transport = realtimeTransport(this.server);
     if (!transport?.isReady()) return this.reject(client, 'REALTIME_UNAVAILABLE');
     if (!(await transport.reserve(claims.sub, client.id))) {

@@ -64,6 +64,7 @@ import { ServicesModule } from './modules/services/services.module';
 import { SupportModule } from './modules/support/support.module';
 import { SupportOutboxModule } from './modules/support/support-outbox.module';
 import { SupportTicketUpdatedHandler } from './modules/support/support-realtime.outbox';
+import { TechnicalMonitorModule } from './modules/technical-monitor/technical-monitor.module';
 
 // Infrastructure & data-foundation bootstrap. Seeker domain modules
 // are wired in incrementally — Sprint 1 shipped Services / Addresses /
@@ -168,6 +169,7 @@ import { SupportTicketUpdatedHandler } from './modules/support/support-realtime.
     RefundsModule,
     // R13 — durable, authenticated help/support tickets.
     SupportModule,
+    TechnicalMonitorModule,
     DisputesModule,
     NotificationsModule,
     ConversationsModule,

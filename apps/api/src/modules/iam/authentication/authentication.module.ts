@@ -63,6 +63,8 @@ import { JwtStrategy } from './strategies/jwt.strategy';
   ],
   exports: [
     AuthenticationService,
+    PasswordService,
+    LoginAttemptService,
     TokenService,
     SessionService,
     SessionValidationService,

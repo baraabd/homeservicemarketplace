@@ -636,6 +636,27 @@ describe('RealtimeGateway', () => {
       expect(sock.disconnected).toBe(true);
       expect(sock.joined).toEqual([]);
     });
+
+    it.each([{ roles: ['technical'] }, { roles: ['technical', 'admin'] }])(
+      'denies marketplace sockets to current technical membership: $roles',
+      async ({ roles }) => {
+        const m = makeMocks();
+        m.tokens.verifyAccessToken.mockReturnValue({ ...VALID_CLAIMS, roles: ['admin'] });
+        m.identities.resolve.mockResolvedValue({
+          roles,
+          permissions: ['user:read:any', 'support:read'],
+          mayViewMarketplace: false,
+          providerProfileId: null,
+          providerStatus: null,
+        });
+        const gateway = makeGateway(m);
+        const socket = makeSocket('jwt');
+        await gateway.handleConnection(socket as never);
+        expect(socket.disconnected).toBe(true);
+        expect(socket.joined).toEqual([]);
+        expect(socket.emitted.some((event) => event.event === 'connection.ack')).toBe(false);
+      },
+    );
   });
 
   // ── D-4: room membership is decided by CURRENT database facts ─────────────
