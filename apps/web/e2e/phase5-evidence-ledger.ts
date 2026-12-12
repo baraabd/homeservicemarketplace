@@ -104,6 +104,27 @@ export const RESPONSIVE_VIEWPORTS = PHASE5_VIEWPORTS.map((v) => ({
 
 export const MAX_DIFF_PIXEL_RATIO = 0.005;
 
+/** The owner requested phone entry and icon toggle designs on 2026-12-12.
+ * States 3 and 4 keep the same recomputed pixel ceiling against independent
+ * versioned references; the remaining states retain their existing sources. */
+export const SERVICE_SELECTION_REFERENCE_VERSION = 'SERVICE_TOGGLES_2026_12';
+export const SERVICE_SELECTION_REFERENCE_FILE = 'provider-service-toggles-20261212.html';
+export const PHONE_ENTRY_REFERENCE_VERSION = 'PHONE_ENTRY_2026_12';
+export const PHONE_ENTRY_REFERENCE_FILE = 'provider-phone-entry-20261212.html';
+
+const VERSIONED_REFERENCES = new Map<number, { file: string; version: string }>([
+  [3, { file: PHONE_ENTRY_REFERENCE_FILE, version: PHONE_ENTRY_REFERENCE_VERSION }],
+  [4, { file: SERVICE_SELECTION_REFERENCE_FILE, version: SERVICE_SELECTION_REFERENCE_VERSION }],
+]);
+
+export function referenceFileForState(stateId: number): string {
+  return VERSIONED_REFERENCES.get(stateId)?.file ?? 'provider-onboarding-prototype.html';
+}
+
+export function referenceVersionForState(stateId: number): string {
+  return VERSIONED_REFERENCES.get(stateId)?.version ?? 'HISTORICAL_PROTOTYPE_09B29';
+}
+
 /** The user's September repair brief replaces the static map, hidden schedule,
  * suggested-only title and unexplained photo requirement on these four states.
  * The immutable prototype remains captured and measured for review, but these
@@ -577,6 +598,12 @@ export function canonicalCellEvidence(
   }
 
   const revised = revisionChecks(state.id, locale).length > 0;
+  if (state.id === 4 && metrics?.referenceVersion !== SERVICE_SELECTION_REFERENCE_VERSION) {
+    problems.push('metrics do not identify the requested service-toggle reference');
+  }
+  if (state.id === 3 && metrics?.referenceVersion !== PHONE_ENTRY_REFERENCE_VERSION) {
+    problems.push('metrics do not identify the requested phone-entry reference');
+  }
   if (revised && metrics?.acceptance !== revisionIdForState(state.id))
     problems.push('metrics acceptance does not identify this state presentation revision');
   const revisionIssues = revised
@@ -636,7 +663,8 @@ export function canonicalCellEvidence(
  * The rule now is the one the evidence design always intended. A cell passes
  * only when the verifier is clean, NOTHING was reported against it, the
  * difference was genuinely RECOMPUTED, and that recomputed difference is
- * within budget for the thirteen immutable screens. The five revised states
+ * within budget for the eleven historical screens and the independently
+ * versioned phone-entry and service-toggle references. The five revised states
  * additionally require the repair's semantic and geometry observations even
  * when their ratio is zero. The stored ratio can establish nothing on its own;
  * it is checked against the measurement rather than trusted instead of it.
