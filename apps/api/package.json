@@ -9,7 +9,7 @@
     "predev": "node ../../scripts/dev/prepare-workspace.cjs && node ../../scripts/dev/preflight.cjs --api",
     "predev:fast": "node ../../scripts/dev/prepare-workspace.cjs && node ../../scripts/dev/preflight.cjs --api",
     "predev:clean": "node ../../scripts/dev/prepare-workspace.cjs && node ../../scripts/dev/preflight.cjs --api",
-    "dev": "pnpm build:deps && nest start --watch --config nest-cli.dev.json --path tsconfig.dev.json",
+    "dev": "pnpm build:deps && node ../../scripts/dev/start-api.cjs",
     "build": "pnpm build:deps && nest build",
     "start": "node dist/main",
     "start:prod": "node dist/main",
@@ -18,8 +18,8 @@
     "test": "pnpm build:deps && jest",
     "test:watch": "pnpm build:deps && jest --watch",
     "build:deps": "pnpm --filter @homeservicemarketplace/database build && pnpm --filter @homeservicemarketplace/contracts build",
-    "dev:fast": "nest start --watch --config nest-cli.dev.json --path tsconfig.dev.json",
-    "dev:clean": "pnpm build:deps && nest start --watch"
+    "dev:fast": "node ../../scripts/dev/start-api.cjs",
+    "dev:clean": "pnpm build:deps && node ../../scripts/dev/start-api.cjs --clean"
   },
   "devDependencies": {
     "@nestjs/cli": "^12.0.11",
