@@ -168,7 +168,11 @@ describe('technical response console', () => {
   });
   it('shows a safe storage reason without relying on private server paths', async () => {
     show('incident-one');
-    expect(await screen.findByText('Image storage permissions prevent saving')).toBeInTheDocument();
+    expect(
+      await screen.findByText(
+        'Image storage permissions prevent saving. Check write access to the configured upload destination.',
+      ),
+    ).toBeInTheDocument();
     expect(screen.getByText('Application')).toBeInTheDocument();
     expect(screen.getByText('Customer app')).toBeInTheDocument();
     expect(screen.getByText('MEDIA_STORAGE_ACCESS_DENIED')).toBeInTheDocument();
