@@ -79,9 +79,7 @@ const VerifyEmailPage = lazyPage(() =>
 const LegalPage = lazyPage(() =>
   import('./features/legal/routes/LegalPage').then((module) => ({ default: module.LegalPage })),
 );
-const ResetPasswordPage = lazyPage(() =>
-  import('./pages/AuthPages').then((module) => ({ default: module.ResetPasswordPage })),
-);
+const ResetPasswordPage = lazyPage(() => import('./pages/ResetPasswordPage'));
 const ProviderOnboardingHubPage = lazyPage(() =>
   import('./pages/ProviderOnboardingPage').then((module) => ({
     default: module.ProviderOnboardingHubPage,

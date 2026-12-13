@@ -7,12 +7,8 @@ import { api } from '../../lib/api';
 import { AuthProvider, createAuthQueryClient } from '../../lib/auth-provider';
 import { LangToggle, LanguageProvider } from '../i18n/LanguageContext';
 import { AUTH_CONFIG_QUERY_KEY } from '../../lib/auth-policy-query';
-import {
-  CheckEmailPage,
-  ForgotPasswordPage,
-  ResetPasswordPage,
-  VerifyEmailPage,
-} from './AuthPages';
+import { CheckEmailPage, ForgotPasswordPage, VerifyEmailPage } from './AuthPages';
+import ResetPasswordPage from './ResetPasswordPage';
 
 // Route-level tests for the new email-link pages and the now-real forgot-
 // password wiring. The LoginPage + SignUpPage paths are exercised by the
