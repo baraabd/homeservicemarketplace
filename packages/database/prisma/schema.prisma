@@ -4230,3 +4230,15 @@ model MoneyReconciliationDecision {
 
   @@unique([exceptionId, revision])
 }
+
+// Each digest includes a storage namespace. The bucket is deliberately not
+// part of the primary key so switching buckets cannot bypass a prior binding.
+// Evidence, dispute and other object keys need no shared domain foreign key.
+model B2ObjectVersion {
+  keyHash    String    @id @db.VarChar(64)
+  bucketId   String    @db.VarChar(128)
+  versionId  String?   @db.VarChar(1024)
+  leaseToken String?   @db.VarChar(128)
+  leaseUntil DateTime? @db.Timestamptz(3)
+  retiredAt  DateTime? @db.Timestamptz(3)
+}

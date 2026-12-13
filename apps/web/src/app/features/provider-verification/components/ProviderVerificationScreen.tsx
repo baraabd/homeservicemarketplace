@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { isAxiosError } from 'axios';
+import { CircleAlert, LoaderCircle, LockKeyhole, RotateCw, Upload } from 'lucide-react';
 import { useNavigate } from 'react-router';
-import type { VerificationDocumentKindCode } from '@homeservicemarketplace/contracts';
+import type { ProviderVerificationRequirement } from '@homeservicemarketplace/contracts';
 
 import { useLang } from '../../../i18n/LanguageContext';
 import { Button } from '../../../components/ds/Button';
 import { Badge } from '../../../components/ui/badge';
-import { Progress } from '../../../components/ui/progress';
 import { Skeleton } from '../../../components/ui/skeleton';
 import { useProviderCapabilities } from '../../../hooks/provider/useProviderCapabilities';
 import { useProviderProfile } from '../../../hooks/provider/useProviderProfile';
@@ -16,7 +16,6 @@ import {
   getVerificationCase,
   startVerificationCase,
   submitVerificationCase,
-  uploadEvidence,
 } from '../../../../lib/provider/provider-verification-api';
 import {
   DOCUMENT_KIND_LABELS,
@@ -28,6 +27,7 @@ import {
 } from '../copy/provider-verification-copy';
 import { deriveVerificationView, verificationApplicationStep } from '../verification-view-state';
 import { VERIFICATION_CASE_QUERY_KEY, verificationRefreshInterval } from '../verification-query';
+import { useEvidenceUpload } from '../useEvidenceUpload';
 import { VerificationAxisBadges } from './VerificationAxisBadges';
 
 // Sprint 9B.11 — the provider's verification screen.
@@ -107,10 +107,14 @@ export function ProviderVerificationScreen() {
   });
   const profileQuery = useProviderProfile();
 
-  const [progress, setProgress] = useState<number | null>(null);
+  const { send, progress, failure, clearFailure } = useEvidenceUpload(
+    canReadCase ? caseQuery.data?.case?.id : undefined,
+  );
   const [errorText, setErrorText] = useState<string | null>(null);
-  const [pendingKind, setPendingKind] = useState<VerificationDocumentKindCode | null>(null);
-  const [pendingCategory, setPendingCategory] = useState<string | null>(null);
+  const pendingTarget = useRef<{
+    caseId: string;
+    requirement: ProviderVerificationRequirement;
+  } | null>(null);
   const [offline, setOffline] = useState(
     typeof navigator === 'undefined' ? false : !navigator.onLine,
   );
@@ -143,7 +147,10 @@ export function ProviderVerificationScreen() {
   });
   const submitMut = useMutation({
     mutationFn: submitVerificationCase,
-    onMutate: () => setErrorText(null),
+    onMutate: () => {
+      setErrorText(null);
+      clearFailure();
+    },
     onSuccess: invalidate,
     onError: (error) => setErrorText(t[applicationCorrectionFrom(error) ?? 'submitFailed']),
   });
@@ -244,29 +251,13 @@ export function ProviderVerificationScreen() {
       : STATE_COPY[lang][view.state];
   const primaryLabel = canOpenWorkspace ? t.openWorkspace : copy.cta;
 
-  async function onFileChosen(file: File) {
-    if (!pendingKind || !view.canManageVerification || busy || offline) return;
-    setErrorText(null);
-    setProgress(0);
-    try {
-      await uploadEvidence({
-        file,
-        kind: pendingKind,
-        serviceCategoryId: pendingCategory,
-        onProgress: setProgress,
-      });
-      invalidate();
-      setPendingKind(null);
-      setPendingCategory(null);
-    } catch {
-      // Deliberately generic: the upload routes refuse with codes about file
-      // shape, and a provider on a phone needs "try again" far more than a
-      // taxonomy. The specific refusals they CAN act on arrive as scan states
-      // on the document list below.
-      setErrorText(t.uploadFailed);
-    } finally {
-      setProgress(null);
-    }
+  function chooseFile({ kind, serviceCategoryId }: ProviderVerificationRequirement) {
+    if (!verificationCase) return;
+    pendingTarget.current = {
+      caseId: verificationCase.id,
+      requirement: { kind, serviceCategoryId },
+    };
+    fileInput.current?.click();
   }
 
   function primaryAction() {
@@ -296,9 +287,7 @@ export function ProviderVerificationScreen() {
         const first = view.uploadTarget;
         // Never invent a document kind when the server supplied no target.
         if (!first) return;
-        setPendingKind(first.kind);
-        setPendingCategory(first.serviceCategoryId);
-        fileInput.current?.click();
+        chooseFile(first);
         return;
       }
       default:
@@ -342,6 +331,13 @@ export function ProviderVerificationScreen() {
         view.state === 'REJECTED' ||
         view.state === 'REVERIFICATION_REQUIRED' ||
         (view.state === 'READY_TO_SUBMIT' && canSubmitCase)));
+  const progressLabel =
+    progress === 'preparing'
+      ? t.uploadPreparing
+      : progress === 'saving'
+        ? t.uploadSaving
+        : t.uploadSending;
+  const retry = failure?.retry;
   const correctionRequested = verificationCase?.state === 'ACTION_REQUIRED';
   const submissionNeedsApplication =
     submitMut.isError && applicationCorrectionFrom(submitMut.error) !== null;
@@ -371,7 +367,7 @@ export function ProviderVerificationScreen() {
           >
             {copy.title}
           </h2>
-          <p className="mt-1.5 text-white/75" style={{ fontSize: '13px', lineHeight: 1.55 }}>
+          <p className="mt-1.5 text-white" style={{ fontSize: '13px', lineHeight: 1.55 }}>
             {copy.body}
           </p>
         </div>
@@ -484,11 +480,7 @@ export function ProviderVerificationScreen() {
                       variant="secondary"
                       tone="provider"
                       state={busy || offline ? 'disabled' : 'default'}
-                      onClick={() => {
-                        setPendingKind(d.kind);
-                        setPendingCategory(d.serviceCategoryId);
-                        fileInput.current?.click();
-                      }}
+                      onClick={() => chooseFile(d)}
                     >
                       {t.replace}
                       <span className="sr-only">: {DOCUMENT_KIND_LABELS[lang][d.kind]}</span>
@@ -500,10 +492,90 @@ export function ProviderVerificationScreen() {
         )}
       </section>
 
+      {canUpload && !busy && !retry && (
+        <div className="flex items-start gap-2 text-sm leading-6 text-pv-muted">
+          <LockKeyhole className="mt-1 shrink-0" size={16} aria-hidden="true" />
+          <p>{t.uploadHint}</p>
+        </div>
+      )}
+
       {progress !== null && (
-        <div data-testid="verification-progress">
-          <Progress value={progress} aria-label={t.submitting} />
-          <p className="text-xs text-muted-foreground">{progress}%</p>
+        <div
+          data-testid="verification-progress"
+          className="space-y-2 rounded-2xl bg-pv-surface-sunken p-4 text-pv-text"
+        >
+          <div className="flex items-center justify-between gap-2 text-sm font-medium">
+            <span role="status">{progressLabel}</span>
+            {typeof progress === 'number' ? (
+              <bdi className="tabular-nums" aria-hidden="true">
+                {new Intl.NumberFormat(lang, { style: 'percent' }).format(progress / 100)}
+              </bdi>
+            ) : (
+              <LoaderCircle
+                size={18}
+                className="shrink-0 motion-safe:animate-spin"
+                aria-hidden="true"
+              />
+            )}
+          </div>
+          {typeof progress === 'number' && (
+            <div
+              role="progressbar"
+              aria-label={progressLabel}
+              aria-valuenow={progress}
+              className="h-2 overflow-hidden rounded-full bg-pv-border"
+            >
+              <div
+                className="h-full rounded-full bg-pv-accent motion-safe:transition-[width]"
+                style={{ width: `${progress}%` }}
+              />
+            </div>
+          )}
+        </div>
+      )}
+
+      {canUpload && failure && (
+        <div className="space-y-3 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-amber-950 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100">
+          <div
+            role="alert"
+            data-testid="verification-error"
+            className="flex items-start gap-2 text-sm leading-6"
+          >
+            <CircleAlert size={18} className="mt-0.5 shrink-0" aria-hidden="true" />
+            <p>{t[failure.issue]}</p>
+          </div>
+          {retry && (
+            <Button
+              fullWidth
+              tone="provider"
+              state={busy || offline ? 'disabled' : 'default'}
+              leadingIcon={<RotateCw size={16} aria-hidden="true" />}
+              onClick={() => void send(retry)}
+            >
+              {retry.resume?.step === 'finalize' ? t.uploadResume : t.uploadRetry}
+            </Button>
+          )}
+          {(failure.issue === 'uploadConflict' || failure.issue === 'uploadAlreadyComplete') && (
+            <Button
+              variant="secondary"
+              fullWidth
+              tone="provider"
+              state={caseQuery.isFetching || offline ? 'disabled' : 'default'}
+              onClick={() => void caseQuery.refetch()}
+            >
+              {t.refresh}
+            </Button>
+          )}
+          {(failure.issue === 'uploadDifferentFile' || failure.issue === 'uploadStorageSetup') && (
+            <Button
+              variant="secondary"
+              fullWidth
+              tone="provider"
+              onClick={() => navigate('/provider/support')}
+            >
+              {t.contactSupport}
+            </Button>
+          )}
         </div>
       )}
 
@@ -518,8 +590,13 @@ export function ProviderVerificationScreen() {
           aria-label={t.uploadLabel}
           onChange={(e) => {
             const file = e.target.files?.[0];
-            if (file) void onFileChosen(file);
+            const target = pendingTarget.current;
+            pendingTarget.current = null;
             e.target.value = '';
+            if (!file || !target || target.caseId !== verificationCase?.id || busy || offline)
+              return;
+            setErrorText(null);
+            void send({ ...target.requirement, file });
           }}
         />
       )}
@@ -528,10 +605,24 @@ export function ProviderVerificationScreen() {
           Opening a case and uploading still require MANAGE_VERIFICATION. */}
       {primaryLabel && canRunPrimaryAction && (
         <Button
-          variant={view.state === 'CHANGES_REQUESTED' && canSubmitCase ? 'secondary' : 'primary'}
+          variant={
+            (canUpload && retry) || (view.state === 'CHANGES_REQUESTED' && canSubmitCase)
+              ? 'secondary'
+              : 'primary'
+          }
           tone="provider"
           fullWidth
-          state={busy ? 'loading' : offline && !navigationHref ? 'disabled' : 'default'}
+          leadingIcon={canUpload ? <Upload size={18} aria-hidden="true" /> : undefined}
+          loadingLabel={t.submitting}
+          state={
+            progress !== null
+              ? 'disabled'
+              : busy
+                ? 'loading'
+                : offline && !navigationHref
+                  ? 'disabled'
+                  : 'default'
+          }
           onClick={primaryAction}
         >
           {primaryLabel}
@@ -541,7 +632,10 @@ export function ProviderVerificationScreen() {
         <Button
           tone="provider"
           fullWidth
-          state={busy ? 'loading' : offline ? 'disabled' : 'default'}
+          loadingLabel={t.submitting}
+          state={
+            progress !== null ? 'disabled' : busy ? 'loading' : offline ? 'disabled' : 'default'
+          }
           onClick={() => submitMut.mutate()}
         >
           {t.resubmit}

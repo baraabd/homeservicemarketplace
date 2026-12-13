@@ -250,7 +250,12 @@ function ProviderDetailDrawer({
   // Sprint 9B.12 — the view button on each document was inert until now: the
   // panel exposed `onView`, nothing passed it. Opening a document is its own
   // audited request (docs/adr/0009), never part of the case payload.
-  const evidence = useEvidenceDownload();
+  const evidence = useEvidenceDownload(
+    verificationQuery.isError
+      ? []
+      : (verificationQuery.data?.documents.filter((doc) => doc.viewable).map((doc) => doc.id) ??
+          []),
+  );
   const [editedNotes, setEditedNotes] = useState<string | null>(null);
   const notesDraft = editedNotes ?? provider?.reviewNotes ?? '';
   const [decisionReason, setDecisionReason] = useState('');
@@ -353,6 +358,7 @@ function ProviderDetailDrawer({
               isLoading={verificationQuery.isPending}
               isError={verificationQuery.isError}
               onView={evidence.open}
+              openingId={evidence.openingId}
             />
 
             {evidence.failed ? (

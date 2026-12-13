@@ -25,17 +25,13 @@ import {
   useOnboardingStepAutosave,
 } from '../autosave/ProviderOnboardingAutosaveProvider';
 import {
-  useCreatePortfolioItem,
   useDeletePortfolioItem,
   useProviderPortfolio,
   useReorderPortfolio,
-  portfolioErrorCode,
 } from '../../../hooks/provider/useProviderPortfolio';
-import {
-  preparePortfolioUpload,
-  uploadPortfolioFile,
-  type PreparedPortfolioUpload,
-} from '../../../../lib/provider/provider-portfolio-api';
+import { usePortfolioUpload } from '../../../components/provider/portfolio/usePortfolioUpload';
+import { usePortfolioImageRetries } from '../../../components/provider/portfolio/usePortfolioImageRetries';
+import { PortfolioUploadStatus } from '../../../components/provider/portfolio/PortfolioUploadStatus';
 import { currentPublicationAck } from '../../../../lib/provider/publication-ack';
 import { PUBLIC_PROFILE_COPY, type Lang } from '../copy/public-profile-copy';
 import { OnboardingAlert } from './OnboardingAlert';
@@ -170,32 +166,22 @@ export function PublicProfileTaskScreen({
   // ── The portfolio ────────────────────────────────────────────────────────
 
   const gallery = useProviderPortfolio();
-  const createItem = useCreatePortfolioItem();
+  const { upload, progress, errorCode: uploadError, reset } = usePortfolioUpload();
   const removeItem = useDeletePortfolioItem();
   const [removeError, setRemoveError] = useState(false);
-  const [imageAttempt, setImageAttempt] = useState(0);
-  const [imageFailed, setImageFailed] = useState(false);
-  const reportImageFailure = useCallback(() => setImageFailed(true), []);
   const fileInput = useRef<HTMLInputElement>(null);
 
   const [pendingFile, setPendingFile] = useState<File | null>(null);
-  const [uploadError, setUploadError] = useState<string | null>(null);
   const [technicalFailure, setTechnicalFailure] = useState<OnboardingTechnicalFailure | null>(null);
   const [uploading, setUploading] = useState(false);
   const [reminderError, setReminderError] = useState(false);
   const [resolvingReminder, setResolvingReminder] = useState(false);
   const uploadActive = useRef(false);
-  // The key is the server's idempotency token. Keep it when attachment fails
-  // after PUT so a lost response cannot create another copy on retry.
-  const uploadAttempt = useRef<{
-    file: File;
-    prepared: PreparedPortfolioUpload;
-    uploaded: boolean;
-  } | null>(null);
   const [consent, setConsent] = useState(false);
   const ack = currentPublicationAck(lang === 'ar' ? 'ar' : 'en');
 
   const items = gallery.data?.items ?? [];
+  const images = usePortfolioImageRetries(items);
   const atLimit = gallery.data?.remainingSlots === 0;
   const portfolioCopy = PORTFOLIO_COPY[lang];
   const deferredPortfolio = view.deferredSteps?.find((step) => step.taskId === 'PORTFOLIO');
@@ -256,60 +242,18 @@ export function PublicProfileTaskScreen({
     reorder.mutate(ids);
   };
 
-  const runUpload = useCallback(
-    async (file: File) => {
-      setUploadError(null);
-      setTechnicalFailure(null);
-      let failureRoute = '/v1/media/presigned-url';
-      try {
-        let attempt = uploadAttempt.current;
-        if (!attempt || attempt.file !== file) {
-          const prepared = await preparePortfolioUpload(file);
-          attempt = { file, prepared, uploaded: false };
-          uploadAttempt.current = attempt;
-        }
-        if (!attempt.uploaded) {
-          failureRoute = '/v1/media/uploads/:id';
-          await uploadPortfolioFile(attempt.prepared.uploadUrl, file);
-          attempt.uploaded = true;
-        }
-        failureRoute = '/v1/me/provider/portfolio';
-        await createItem.mutateAsync({
-          storageKey: attempt.prepared.storageKey,
-          contentType: file.type,
-          sizeBytes: file.size,
-          publicationRightAck: true,
-          // WHICH wording was shown. The server refuses a stale version rather
-          // than recording agreement to text nobody saw.
-          publicationRightAckVersion: ack.version,
-        });
-        setPendingFile(null);
-        setConsent(false);
-        uploadAttempt.current = null;
-        if (view.deferredSteps?.some((step) => step.taskId === 'PORTFOLIO')) {
-          // The image is already durable. A reminder refresh failure must not
-          // turn that successful upload into an upload failure or duplicate.
-          await refreshDeferredReminder();
-        }
-      } catch (err) {
-        const code = portfolioErrorCode(err) ?? 'UPLOAD_FAILED';
-        setUploadError(code);
-        setTechnicalFailure(onboardingTechnicalFailure(err, failureRoute));
-        // Failed PUTs need a fresh write-once URL. A proven invalid/expired
-        // attachment also needs new bytes; transient attach failures do not.
-        if (
-          !uploadAttempt.current?.uploaded ||
-          ['INVALID_IMAGE', 'UPLOAD_NOT_RESERVED', 'MEDIA_MIGRATION_REQUIRED'].includes(code)
-        ) {
-          uploadAttempt.current = null;
-        }
-        // Rethrown so the exit coordinator can tell a failed upload from a
-        // finished one; `trackExternalWork` terminates the rejection.
-        throw err;
-      }
-    },
-    [ack.version, createItem, refreshDeferredReminder, view.deferredSteps],
-  );
+  async function runUpload(file: File) {
+    setTechnicalFailure(null);
+    await upload(file, ack.version, (error, route) => {
+      setTechnicalFailure(onboardingTechnicalFailure(error, route));
+    });
+    setPendingFile(null);
+    setConsent(false);
+    if (deferredPortfolio) {
+      // Reminder recovery is independent of the now durable photo.
+      await refreshDeferredReminder();
+    }
+  }
 
   const startUpload = () => {
     if (uploadActive.current || !editable || !pendingFile || !consent) return;
@@ -328,10 +272,9 @@ export function PublicProfileTaskScreen({
     const file = event.target.files?.[0];
     event.target.value = '';
     if (!file || uploadActive.current || !editable) return;
-    uploadAttempt.current = null;
+    reset();
     setPendingFile(file);
     setConsent(false);
-    setUploadError(null);
     setTechnicalFailure(null);
   };
 
@@ -564,8 +507,10 @@ export function PublicProfileTaskScreen({
                     locale={lang}
                     compact
                     reserveCaption={index === 0}
-                    retryKey={imageAttempt}
-                    onReadError={reportImageFailure}
+                    itemId={item.id}
+                    retryKey={images.attempts.get(item.id)}
+                    onReadError={images.reportFailure}
+                    onReadSuccess={images.reportSuccess}
                     className="h-full w-full object-cover"
                   />
                 ) : (
@@ -585,15 +530,8 @@ export function PublicProfileTaskScreen({
           ))}
         </ul>
       ) : null}
-      {imageFailed && items.length > 0 ? (
-        <ProviderButton
-          tone="secondary"
-          shape="onboarding"
-          onClick={() => {
-            setImageFailed(false);
-            setImageAttempt((attempt) => attempt + 1);
-          }}
-        >
+      {images.failed ? (
+        <ProviderButton tone="secondary" shape="onboarding" onClick={images.retry}>
           {portfolioCopy.retryImages}
         </ProviderButton>
       ) : null}
@@ -640,6 +578,7 @@ export function PublicProfileTaskScreen({
           does not appear on the approved screen at rest. */}
       {pendingFile ? (
         <ProviderCard className="flex flex-col gap-3 p-4" data-testid="portfolio-consent">
+          <PortfolioUploadStatus lang={lang} file={pendingFile} progress={progress} />
           {/* A real checkbox, ticked deliberately, and the exact sentence the
               server will record agreement to. Not a button whose label implies
               consent: the version is stored against the wording, and a provider
@@ -660,10 +599,9 @@ export function PublicProfileTaskScreen({
               shape="onboarding"
               disabled={uploading}
               onClick={() => {
-                uploadAttempt.current = null;
+                reset();
                 setPendingFile(null);
                 setConsent(false);
-                setUploadError(null);
                 setTechnicalFailure(null);
                 discardFailedUploads(PORTFOLIO_UPLOAD_WORK);
               }}
@@ -710,10 +648,9 @@ export function PublicProfileTaskScreen({
         }
         onDeferred={() => {
           // This is the explicitly explained choice to reselect the image later.
-          uploadAttempt.current = null;
+          reset();
           setPendingFile(null);
           setConsent(false);
-          setUploadError(null);
           setTechnicalFailure(null);
           discardFailedUploads(PORTFOLIO_UPLOAD_WORK);
           onDeferred?.();

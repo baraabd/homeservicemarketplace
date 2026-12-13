@@ -78,6 +78,8 @@ export const EVIDENCE_REVIEW_COPY = {
       'This document cannot currently be opened. Refresh its status or request replacement evidence.',
     privateImage: 'Open securely to inspect',
     privateHint: 'Image previews open on request and are visible only to authorized reviewers.',
+    imageTemporary:
+      'The image service is temporarily unavailable. Wait a moment and retry before deciding.',
     imageLoading: 'Loading the image for inspection…',
     imageCheck: 'Wait until the image is fully displayed before recording a decision.',
     historical: 'Submitted portfolio details',
@@ -100,6 +102,7 @@ export const EVIDENCE_REVIEW_COPY = {
     unavailable: 'لا يمكن فتح هذه الوثيقة حاليًا. حدّث حالتها أو اطلب وثيقة بديلة.',
     privateImage: 'افتح الصورة بأمان لفحصها',
     privateHint: 'تُفتح المعاينة عند الطلب وتظهر للمراجعين المخوّلين فقط.',
+    imageTemporary: 'خدمة الصور غير متاحة مؤقتًا. انتظر قليلًا ثم أعد المحاولة قبل اتخاذ القرار.',
     imageLoading: 'جارٍ تحميل الصورة لفحصها…',
     imageCheck: 'انتظر حتى تظهر الصورة بالكامل قبل تسجيل قرار المراجعة.',
     historical: 'تفاصيل المعرض عند إرسال الطلب',

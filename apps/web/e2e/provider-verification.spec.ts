@@ -527,6 +527,52 @@ test.describe('provider verification — uploading on a phone', () => {
     await expect(page.getByTestId('verification-error')).toHaveCount(0);
   });
 
+  test('an Arabic document upload retries the exact original bytes after a 503 and a 409', async ({
+    page,
+  }) => {
+    const options: Options = { verificationCase: kase() };
+    await openVerification(page, 'ar', options);
+    let finalized = 0;
+    await stubUpload(page, {
+      onFinalize: () => {
+        finalized++;
+        options.verificationCase = kase({ documents: [doc({ scanState: 'PENDING' })] });
+      },
+    });
+    const attempts: Array<Buffer | null> = [];
+    await page.route('**/v1/me/provider/verification/evidence/a1/content', async (route) => {
+      attempts.push(route.request().postDataBuffer());
+      if (attempts.length > 2) return route.fallback();
+      const outage = attempts.length === 1;
+      return route.fulfill({
+        status: outage ? 503 : 409,
+        json: {
+          error: {
+            code: outage ? 'DEPENDENCY_UNAVAILABLE' : 'CONFLICT',
+            details: { reason: outage ? 'MEDIA_STORAGE_UNAVAILABLE' : 'CONTENT_ALREADY_STORED' },
+          },
+        },
+      });
+    });
+
+    const add = page.getByRole('button', { name: 'إضافة مستند' });
+    const picker = page.getByLabel('اختر ملف المستند');
+    await add.click();
+    await picker.setInputFiles(A_PDF);
+    await expect(page.getByTestId('verification-error')).toContainText('غير متاحة مؤقتًا');
+    const changed = Buffer.from('%PDF-1.6\n%%EOF\n', 'utf8');
+    await add.click();
+    await picker.setInputFiles({ ...A_PDF, buffer: changed });
+    await expect(page.getByTestId('verification-error')).toContainText('الملف الأصلي');
+    await expectNoHorizontalPageOverflow(page);
+    expect(finalized).toBe(0);
+    await page.getByRole('button', { name: 'إعادة المحاولة بالملف نفسه' }).click();
+    await expect(page.getByTestId('verification-SCANNING')).toBeVisible();
+    expect(attempts).toEqual([A_PDF.buffer, changed, A_PDF.buffer]);
+    expect(finalized).toBe(1);
+    await expect(page.getByTestId('verification-error')).toHaveCount(0);
+  });
+
   test('the file picker is not in the tab order when uploading is impossible', async ({ page }) => {
     // A control that cannot do anything is worse than absent for someone
     // tabbing through: it is a stop with no outcome.

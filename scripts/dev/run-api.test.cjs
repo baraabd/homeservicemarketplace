@@ -36,7 +36,14 @@ async function fixture(t) {
 
 function run(root, extra = {}) {
   const env = { ...process.env };
-  for (const key of ['NODE_ENV', 'APP_ENV', 'PORT', 'HSM_TEST_PRIVATE_FILE_VALUE']) delete env[key];
+  for (const key of [
+    'NODE_ENV',
+    'APP_ENV',
+    'PORT',
+    'STORAGE_DRIVER',
+    'HSM_TEST_PRIVATE_FILE_VALUE',
+  ])
+    delete env[key];
   return spawnSync(process.execPath, [path.join(root, 'scripts/dev/run-api.cjs')], {
     cwd: os.tmpdir(),
     env: { ...env, ...extra },
@@ -67,9 +74,29 @@ test('PowerShell watcher path launches local media from another cwd and preserve
   assert.equal(await fs.readFile(envFile, 'utf8'), contents);
 });
 
+test('PowerShell watcher selects B2 without forwarding private file values', async (t) => {
+  const root = await fixture(t);
+  const envFile = path.join(root, 'apps/api/.env.local');
+  await fs.writeFile(
+    envFile,
+    'STORAGE_DRIVER=b2\nPORT=40586\nHSM_TEST_PRIVATE_FILE_VALUE=private-fixture\n',
+  );
+  const result = run(root);
+  assert.equal(result.status, 7, result.stdout + result.stderr);
+  assert.match(result.stdout, /Backblaze B2 storage selected/u);
+  const child = JSON.parse(result.stdout.match(/^LAUNCH_FIXTURE (.+)$/mu)[1]);
+  assert.equal(child.driver, 'b2');
+  assert.equal(child.origin, 'http://localhost:40586');
+  assert.equal(child.fileSecretExported, false);
+  assert.doesNotMatch(
+    result.stdout + result.stderr,
+    /private-fixture|Local disk storage selected/u,
+  );
+});
+
 test('PowerShell watcher path refuses production before spawning any Nest child', async (t) => {
   const root = await fixture(t);
-  await fs.writeFile(path.join(root, 'apps/api/.env.local'), 'APP_ENV=prod\n');
+  await fs.writeFile(path.join(root, 'apps/api/.env.local'), 'APP_ENV=prod\nSTORAGE_DRIVER=b2\n');
   const result = run(root);
   assert.equal(result.status, 1);
   assert.match(

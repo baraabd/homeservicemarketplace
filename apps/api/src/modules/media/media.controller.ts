@@ -354,7 +354,9 @@ export class MediaController {
     }
 
     try {
-      const target = this.config.get('STORAGE_DRIVER') === 's3' ? this.storage : this.local;
+      const target = ['s3', 'b2'].includes(this.config.get('STORAGE_DRIVER'))
+        ? this.storage
+        : this.local;
       if (!target.acceptUpload) throw new StorageFaultError('misconfigured');
       await target.acceptUpload({
         key,
@@ -443,7 +445,7 @@ export class MediaController {
       return;
     }
 
-    if (this.config.get('STORAGE_DRIVER') === 's3') {
+    if (['s3', 'b2'].includes(this.config.get('STORAGE_DRIVER'))) {
       await servePublicMedia(res, await this.publicMedia.openPublic(key));
       return;
     }

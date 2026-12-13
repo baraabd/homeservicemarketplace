@@ -58,11 +58,26 @@ export function filenameFromDisposition(header: string | undefined): string | nu
  * (which the server also returns for a denial, on purpose, so it leaks nothing
  * about whether the document exists).
  */
-export async function downloadEvidenceDocument(documentId: string): Promise<void> {
+export async function downloadEvidenceDocument(
+  documentId: string,
+  signal?: AbortSignal,
+): Promise<void> {
   const res = await api.get<Blob>(
     `/v1/verification/documents/${encodeURIComponent(documentId)}/content`,
-    { responseType: 'blob' },
+    { responseType: 'blob', signal, timeout: 30000 },
   );
+  if (signal?.aborted) return;
+  const file = res.data;
+  if (
+    !(file instanceof Blob) ||
+    !file.size ||
+    file.size > 20 * 1024 * 1024 ||
+    !['image/jpeg', 'image/png', 'application/pdf'].includes(
+      file.type.split(';')[0].trim().toLowerCase(),
+    )
+  ) {
+    throw new Error('Unsupported evidence response');
+  }
 
   const disposition = (res.headers as Record<string, unknown>)?.['content-disposition'];
   const filename =
@@ -76,8 +91,11 @@ export async function downloadEvidenceDocument(documentId: string): Promise<void
     link.download = filename;
     link.rel = 'noopener';
     document.body.appendChild(link);
-    link.click();
-    link.remove();
+    try {
+      link.click();
+    } finally {
+      link.remove();
+    }
   } finally {
     // Revoked on the next task, not inline: a synchronous revoke can cancel a
     // download that the browser has not finished handing off. One task later

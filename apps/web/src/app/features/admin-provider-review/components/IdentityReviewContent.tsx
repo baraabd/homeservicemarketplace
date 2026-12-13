@@ -85,7 +85,12 @@ export function ReviewIdentity({
   const kase = review.verification;
   const nextStep = identityReviewStep(review);
   const guidance = IDENTITY_REVIEW_GUIDANCE[lang];
-  const evidence = useEvidenceDownload();
+  const evidence = useEvidenceDownload(
+    review.permissions.canViewEvidence
+      ? (kase?.documents.filter((document) => document.viewable).map((document) => document.id) ??
+          [])
+      : [],
+  );
   const previewOpenerRef = useRef<HTMLButtonElement | null>(null);
   const [previewId, setPreviewId] = useState<string | null>(null);
   const previewDocument = kase?.documents.find((document) => document.id === previewId);
@@ -279,7 +284,8 @@ export function ReviewIdentity({
               type="button"
               data-testid={`review-evidence-download-${document.id}`}
               className="ar-button"
-              disabled={!available}
+              disabled={!available || !!evidence.openingId}
+              aria-busy={evidence.openingId === document.id}
               aria-describedby={
                 !available && unavailableReason
                   ? `review-evidence-reason-${document.id}`
@@ -288,7 +294,7 @@ export function ReviewIdentity({
               onClick={() => evidence.open(document.id)}
             >
               <Download size={16} aria-hidden />
-              {t.download}
+              {evidence.openingId === document.id ? t.downloading : t.download}
             </button>
           </div>
         )}

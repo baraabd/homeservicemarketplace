@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { waitFor } from '@testing-library/react';
 vi.mock('./api', () => ({ api: { post: vi.fn() }, API_BASE_URL: 'https://api.example.test' }));
 import { api } from './api';
-import { uploadAll, uploadFileToPresignedUrl } from './media-api';
+import { RequestMediaBatch, uploadAll, uploadFileToPresignedUrl } from './media-api';
 import { MediaUploadError, mediaUploadErrorMessage } from './request-media/upload-error';
 import { TECHNICAL_FAILURE_EVENT } from './technical/technical-events';
 import { recordLocalLogout, recordVerifiedLogin } from './auth-session-boundary';
@@ -330,4 +330,64 @@ describe('S05 request upload orchestration', () => {
       'Media upload could not reach storage.',
     );
   });
+});
+
+describe('request media retries in one active wizard', () => {
+  it('reserves and uploads only the missing file, then verifies both in the original order', async () => {
+    const [first, second, replacement] = reservations(3);
+    const files = [file(), new File(['image'], 'second.png', { type: 'image/png' })];
+    const batch = new RequestMediaBatch(files);
+    vi.mocked(api.post)
+      .mockResolvedValueOnce({ data: { items: [first, second] } })
+      .mockResolvedValueOnce({ data: { items: [replacement] } })
+      .mockResolvedValueOnce({ data: { items: [first, replacement] } });
+    const send = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(new Response(null, { status: 503 }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+    vi.stubGlobal('fetch', send);
+    const progress = vi.fn();
+    await expect(batch.upload(undefined, progress)).rejects.toMatchObject({ stage: 'upload' });
+    expect(progress).toHaveBeenCalledWith({ stage: 'upload', completed: 1, total: 2 });
+    await expect(batch.upload(undefined, progress)).resolves.toEqual([
+      first.assetId,
+      replacement.assetId,
+    ]);
+    expect(progress).toHaveBeenLastCalledWith({ stage: 'finalize', completed: 2, total: 2 });
+    expect(send.mock.calls.map(([, init]) => init.body)).toEqual([files[0], files[1], files[1]]);
+    expect(vi.mocked(api.post).mock.calls[1][1]).toEqual({
+      items: [expect.objectContaining({ filename: 'second.png' })],
+    });
+    expect(vi.mocked(api.post).mock.calls[2][1]).toEqual({
+      assetIds: [first.assetId, replacement.assetId],
+    });
+    // A lost response during request creation cannot trigger another upload.
+    await expect(batch.upload()).resolves.toEqual([first.assetId, replacement.assetId]);
+    expect(api.post).toHaveBeenCalledTimes(3);
+    recordLocalLogout();
+    recordVerifiedLogin();
+    await expect(batch.upload()).rejects.toMatchObject({ name: 'AbortError' });
+    expect(api.post).toHaveBeenCalledTimes(3);
+  });
+
+  it.each([503, 409])(
+    'retries verification after a %s response with the appropriate reservations',
+    async (status) => {
+      const [first, replacement] = reservations(2);
+      const batch = new RequestMediaBatch([file()]);
+      vi.mocked(api.post)
+        .mockResolvedValueOnce({ data: { items: [first] } })
+        .mockRejectedValueOnce({ isAxiosError: true, response: { status } });
+      if (status === 409)
+        vi.mocked(api.post).mockResolvedValueOnce({ data: { items: [replacement] } });
+      const expected = status === 409 ? replacement : first;
+      vi.mocked(api.post).mockResolvedValueOnce({ data: { items: [expected] } });
+      const send = vi.fn(async () => new Response(null, { status: 204 }));
+      vi.stubGlobal('fetch', send);
+      await expect(batch.upload()).rejects.toMatchObject({ stage: 'finalize', status });
+      await expect(batch.upload()).resolves.toEqual([expected.assetId]);
+      expect(send).toHaveBeenCalledTimes(status === 409 ? 2 : 1);
+    },
+  );
 });

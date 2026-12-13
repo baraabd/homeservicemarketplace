@@ -30,7 +30,9 @@ interface PortfolioImageProps extends ImgHTMLAttributes<HTMLImageElement> {
   available?: boolean;
   /** A gallery-level retry lives outside the reorder button wrapping this image. */
   retryKey?: number;
-  onReadError?: () => void;
+  itemId?: string;
+  onReadError?: (itemId: string) => void;
+  onReadSuccess?: (itemId: string) => void;
   locale?: Lang;
   /** Small onboarding tiles retain the full recovery copy as their accessible name. */
   compact?: boolean;
@@ -53,7 +55,10 @@ export function PortfolioImage({
   alt,
   available,
   retryKey = 0,
+  itemId = '',
   onReadError,
+  onReadSuccess,
+  onLoad,
   locale,
   compact = false,
   reserveCaption = false,
@@ -124,14 +129,14 @@ export function PortfolioImage({
     void readPreview().then((preview) => {
       if (!preview || abort.signal.aborted) return;
       setImage(preview);
-      if (preview.failed) onReadError?.();
+      if (preview.failed) onReadError?.(itemId);
     });
     return () => {
       window.removeEventListener('auth:session-expired', expire);
       window.removeEventListener('auth:credentials-reset', expire);
       release();
     };
-  }, [client, protectedResource, src, available, retryKey, onReadError]);
+  }, [client, protectedResource, src, available, retryKey, itemId, onReadError]);
   const current =
     image && image.resource === src && image.attempt === retryKey && image.available === available
       ? image
@@ -171,9 +176,13 @@ export function PortfolioImage({
       {...props}
       src={url}
       alt={alt ?? ''}
+      onLoad={(event) => {
+        onReadSuccess?.(itemId);
+        onLoad?.(event);
+      }}
       onError={(event) => {
         setImage({ resource: src ?? '', attempt: retryKey, available, failed: true });
-        onReadError?.();
+        onReadError?.(itemId);
         onError?.(event);
       }}
     />

@@ -6,6 +6,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { test } = require('node:test');
 const { localApiLaunch } = require('./start-api.cjs');
+const { webApiEndpoint } = require('./api-endpoint.cjs');
 
 async function fixture(t) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'hsm-local-api-'));
@@ -53,9 +54,54 @@ test('the actual process port wins and explicit disk roots remain authoritative'
   assert.equal(launch.env.PORT, '4030');
 });
 
+test('B2 opt-in keeps media traffic on the local API and credentials out of Vite and CLI arguments', async (t) => {
+  const root = await fixture(t);
+  const secret = 'fixture-value-for-the-server-only';
+  await fs.writeFile(
+    path.join(root, '.env'),
+    'STORAGE_DRIVER=local\nPUBLIC_API_URL=https://stale.example.test\n',
+  );
+  await fs.writeFile(
+    path.join(root, 'apps/api/.env.local'),
+    `STORAGE_DRIVER=b2\r\nPORT=4051\r\nB2_APPLICATION_KEY=${secret}\r\n`,
+  );
+  const environment = Object.freeze({});
+  for (const args of [[], ['--clean']]) {
+    const launch = await localApiLaunch({ root, environment, args });
+    assert.deepEqual(launch.env, { STORAGE_DRIVER: 'b2', PUBLIC_API_URL: 'http://localhost:4051' });
+    assert.ok(!JSON.stringify(launch).includes(secret));
+  }
+  assert.deepEqual(
+    await webApiEndpoint({
+      root,
+      apiEnvironment: environment,
+      command: 'serve',
+      mode: 'development',
+    }),
+    { origin: 'http://localhost:4051', source: 'local-api-port' },
+  );
+});
+
+test('B2 activation rejects stale driver overrides and typos instead of falling back to disk', async (t) => {
+  const root = await fixture(t);
+  await fs.writeFile(path.join(root, 'apps/api/.env.local'), 'STORAGE_DRIVER=b2\n');
+  for (const STORAGE_DRIVER of ['local', 's3']) {
+    await assert.rejects(
+      localApiLaunch({ root, environment: { STORAGE_DRIVER } }),
+      /storage conflict/u,
+    );
+  }
+  await fs.writeFile(path.join(root, 'apps/api/.env.local'), 'STORAGE_DRIVER=B2\n');
+  await assert.rejects(
+    localApiLaunch({ root, environment: {} }),
+    /storage configuration is invalid/u,
+  );
+});
+
 test('default and clean watch modes both run in the API directory without a shell command', async (t) => {
   const root = await fixture(t);
   const standard = await localApiLaunch({ root, environment: {} });
+  assert.equal(standard.env.STORAGE_DRIVER, 'local');
   assert.equal(standard.env.PUBLIC_API_URL, 'http://localhost:4000');
   assert.deepEqual(standard.args, [
     'start',
@@ -84,6 +130,13 @@ test('production and staging declarations cannot silently switch to a local dev 
     const file = path.join(root, 'apps', 'api', '.env.local');
     await fs.writeFile(file, `${key}=${value}\n`);
     await assert.rejects(localApiLaunch({ root, environment: {} }), /production or staging/u);
+    await assert.rejects(
+      localApiLaunch({
+        root,
+        environment: { NODE_ENV: 'development', APP_ENV: 'dev', STORAGE_DRIVER: 'b2' },
+      }),
+      /production or staging/u,
+    );
     await fs.rm(file);
     await assert.rejects(
       localApiLaunch({ root, environment: { [key]: value } }),

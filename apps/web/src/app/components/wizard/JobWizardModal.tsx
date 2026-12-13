@@ -34,8 +34,16 @@ import { useIntakeLang } from '../../features/request-intake/useIntakeLang';
 import { useAddresses } from '../../hooks/seeker/useAddresses';
 import { useCreateServiceRequest } from '../../hooks/seeker/useCreateServiceRequest';
 import { reverseGeocode } from '../../../lib/reverse-geocode';
-import { uploadAll } from '../../../lib/media-api';
-import { MediaUploadError, mediaUploadErrorMessage } from '../../../lib/request-media/upload-error';
+import {
+  isValidRequestFile,
+  RequestMediaBatch,
+  type RequestMediaProgress,
+} from '../../../lib/media-api';
+import {
+  MediaUploadError,
+  mediaUploadErrorMessage,
+  mediaUploadTransportError,
+} from '../../../lib/request-media/upload-error';
 import { formatServiceAddressForDisplay } from '../../../lib/address-display';
 import { useServiceCategories } from '../../../lib/use-service-categories';
 import { JobServicePicker } from './JobServicePicker';
@@ -223,6 +231,82 @@ function makeMediaItem(file: File): MediaItem {
   };
 }
 
+// A phone may capture a format supported by the API (notably HEIC) that
+// this browser cannot display. Keep the selection and show a readable label.
+function AttachmentPreview({ item }: { item: MediaItem }) {
+  const [unavailable, setUnavailable] = useState(false);
+  const { lang } = useIntakeLang();
+  if (unavailable) {
+    return (
+      <span className="flex flex-col justify-end px-1 pb-1 size-full text-center text-xs text-slate-700">
+        <bdi dir="auto" className="truncate">
+          {item.file.name}
+        </bdi>
+        {lang === 'ar' ? 'بلا معاينة' : 'No preview'}
+      </span>
+    );
+  }
+  if (item.isVideo) {
+    return (
+      <>
+        <video
+          src={item.previewUrl}
+          className="size-full object-cover"
+          muted
+          playsInline
+          preload="metadata"
+          onError={() => setUnavailable(true)}
+        />
+        <span className="absolute inset-0 bg-black/30 flex items-center justify-center pointer-events-none">
+          <ImageIcon size={20} className="text-white opacity-90" aria-hidden />
+        </span>
+      </>
+    );
+  }
+  return (
+    <img
+      src={item.previewUrl}
+      alt={item.file.name}
+      className="size-full object-cover"
+      onError={() => setUnavailable(true)}
+    />
+  );
+}
+
+function AttachmentStatus({
+  count,
+  progress,
+  posting,
+}: {
+  count: number;
+  progress: RequestMediaProgress | null;
+  posting: boolean;
+}) {
+  const { lang, t } = useIntakeLang();
+  const ar = lang === 'ar';
+  let label = ar ? `عدد المرفقات المحددة: ${count}` : `Attachments selected: ${count}`;
+  if (progress?.stage === 'reserve') label = t('preparingAttachments');
+  else if (progress?.stage === 'upload')
+    label = ar
+      ? `اكتمل رفع ${progress.completed} من ${progress.total}`
+      : `Uploaded ${progress.completed} of ${progress.total}`;
+  else if (progress?.stage === 'finalize') label = t('checkingAttachments');
+  else if (posting) label = t('postingRequest');
+  return (
+    <div className="mb-3 text-xs font-medium text-slate-700" role="status" aria-atomic="true">
+      {label}
+      {progress?.stage === 'upload' && (
+        <progress
+          aria-label={t('uploadPhotos')}
+          value={progress.completed}
+          max={progress.total}
+          className="mt-1 block h-1.5 w-full accent-amber-600"
+        />
+      )}
+    </div>
+  );
+}
+
 // ─── Props ────────────────────────────────────────────────────────────────────
 interface JobWizardModalProps {
   service: string;
@@ -337,6 +421,11 @@ export function JobWizardModal({
   // OR when the modal closes / unmounts so we never leak memory.
   const [uploads, setUploads] = useState<MediaItem[]>([]);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const selectedRef = useRef<MediaItem[]>([]);
+  const uploadBatch = useRef<RequestMediaBatch | null>(null);
+  const uploadController = useRef<AbortController | null>(null);
+  const [invalidCount, setInvalidCount] = useState(0);
+  const [progress, setProgress] = useState<RequestMediaProgress | null>(null);
   // R07 — one logical submit keeps one replay key across HTTP retries.
   const createIdempotencyKeyRef = useRef<string | null>(null);
   const publicationInFlightRef = useRef(false);
@@ -352,6 +441,7 @@ export function JobWizardModal({
     uploadFeedbackActiveRef.current = isOpen;
     return () => {
       uploadFeedbackActiveRef.current = false;
+      uploadController.current?.abort();
       dismissUploadErrorToast();
     };
   }, [isOpen, dismissUploadErrorToast]);
@@ -370,7 +460,7 @@ export function JobWizardModal({
   // for as long as bytes are still in flight. Without this the
   // button's loading visual would flicker off between presign +
   // PUT, and a user could double-tap during the gap.
-  const [isUploading, setIsUploading] = useState(false);
+  const isUploading = progress !== null;
   const [expanded, setExpanded] = useState(false);
 
   const addressesQuery = useAddresses();
@@ -441,64 +531,48 @@ export function JobWizardModal({
     fileInputRef.current?.click();
   };
 
+  const changeSelection = (next: MediaItem[]) => {
+    selectedRef.current = next;
+    uploadBatch.current = null;
+    setUploads(next);
+    setPostError(null);
+    dismissUploadErrorToast();
+  };
+
   const handleFilesPicked = (e: React.ChangeEvent<HTMLInputElement>) => {
     const list = e.target.files;
-    if (!list || list.length === 0) return;
-    // Snapshot NOW. The FileList is live: resetting the input below empties
-    // it, and React may run the updater after that reset when other state
-    // updates are pending, which silently dropped the selected files.
+    if (!list?.length || publicationInFlightRef.current) return;
+    // Snapshot the live FileList before resetting the picker. Allocate URLs
+    // outside a React updater, which can run twice in development.
     const selected = Array.from(list);
-    setUploads((prev) => {
-      const remaining = Math.max(0, MAX_MEDIA_ITEMS - prev.length);
-      if (remaining === 0) {
-        toast.warning(
-          lang === 'ar'
-            ? `الحد الأقصى ${MAX_MEDIA_ITEMS} ملفات.`
-            : `You can attach up to ${MAX_MEDIA_ITEMS} files.`,
-        );
-        return prev;
-      }
-      // Truncate to the remaining slots and warn when the picked batch
-      // would have exceeded the cap, so the user understands why not
-      // every selected file appeared.
-      if (selected.length > remaining) {
-        toast.warning(
-          lang === 'ar'
-            ? `الحد الأقصى ${MAX_MEDIA_ITEMS} ملفات.`
-            : `You can attach up to ${MAX_MEDIA_ITEMS} files.`,
-        );
-      }
-      const picked = selected.slice(0, remaining).map(makeMediaItem);
-      return [...prev, ...picked];
-    });
-    // Reset the input so picking the same file twice still triggers
-    // a change event.
     e.target.value = '';
+    const valid = selected.filter(isValidRequestFile);
+    setInvalidCount(selected.length - valid.length);
+    const remaining = MAX_MEDIA_ITEMS - selectedRef.current.length;
+    if (valid.length > remaining) {
+      toast.warning(
+        lang === 'ar'
+          ? `الحد الأقصى ${MAX_MEDIA_ITEMS} ملفات.`
+          : `You can attach up to ${MAX_MEDIA_ITEMS} files.`,
+      );
+    }
+    const picked = valid.slice(0, remaining).map(makeMediaItem);
+    if (picked.length) changeSelection([...selectedRef.current, ...picked]);
   };
 
   const removeUpload = (id: string) => {
-    setUploads((prev) => {
-      const target = prev.find((m) => m.id === id);
-      if (target) URL.revokeObjectURL(target.previewUrl);
-      return prev.filter((m) => m.id !== id);
-    });
+    const target = selectedRef.current.find((item) => item.id === id);
+    if (!target || publicationInFlightRef.current) return;
+    URL.revokeObjectURL(target.previewUrl);
+    changeSelection(selectedRef.current.filter((item) => item.id !== id));
   };
 
-  // Memory hygiene: revoke every outstanding object URL when the
-  // component unmounts. We deliberately use a ref-style "current
-  // uploads" snapshot via the cleanup closure so the effect doesn't
-  // need `uploads` in its dep array (which would re-run cleanup on
-  // every keystroke and prematurely revoke live URLs).
-  useEffect(() => {
-    return () => {
-      // `uploads` is captured from the latest render via the closure
-      // setter trick — we read it imperatively right before unmount.
-      setUploads((current) => {
-        for (const item of current) URL.revokeObjectURL(item.previewUrl);
-        return [];
-      });
-    };
-  }, []);
+  useEffect(
+    () => () => {
+      for (const item of selectedRef.current) URL.revokeObjectURL(item.previewUrl);
+    },
+    [],
+  );
 
   // Slice 4.1: real browser geolocation. Triggered by user click on
   // "Use my current location" — never auto-fires because browsers
@@ -714,12 +788,16 @@ export function JobWizardModal({
     // with half its photos.
     let mediaAssetIds: string[] = [];
     if (uploads.length > 0) {
-      setIsUploading(true);
+      const controller = new AbortController();
+      uploadController.current = controller;
+      uploadBatch.current ??= new RequestMediaBatch(uploads.map((item) => item.file));
       try {
-        mediaAssetIds = await uploadAll(uploads.map((m) => m.file));
+        mediaAssetIds = await uploadBatch.current.upload(controller.signal, setProgress);
+        controller.signal.throwIfAborted();
       } catch (err) {
         publicationInFlightRef.current = false;
         setIsPublishing(false);
+        if (controller.signal.aborted) return;
         const status = (err as { response?: { status?: number } } | undefined)?.response?.status;
         if (err instanceof MediaUploadError) {
           setPostError(mediaUploadErrorMessage(err, langKey));
@@ -732,7 +810,8 @@ export function JobWizardModal({
         }
         return;
       } finally {
-        setIsUploading(false);
+        uploadController.current = null;
+        setProgress(null);
       }
     }
 
@@ -812,7 +891,17 @@ export function JobWizardModal({
           setIsPublishing(false);
           const status =
             (err as { response?: { status?: number } } | undefined)?.response?.status ?? null;
-          if (status === 400) setPostError(t('requestPostFailedValidation'));
+          // Only a definitive attachment refusal invalidates a verified
+          // selection. A lost response must replay the original submission.
+          const failure = mediaUploadTransportError(err, 'finalize');
+          if (
+            uploads.length &&
+            failure instanceof MediaUploadError &&
+            (failure.reason === 'ATTACHMENT_UNAVAILABLE' || failure.reason === 'ATTACHMENT_EXPIRED')
+          ) {
+            uploadBatch.current = null;
+            setPostError(mediaUploadErrorMessage(failure, langKey));
+          } else if (status === 400) setPostError(t('requestPostFailedValidation'));
           else if (status === 401) setPostError(t('requestPostFailedAuth'));
           else setPostError(t('requestPostFailedGeneric'));
         },
@@ -822,15 +911,15 @@ export function JobWizardModal({
 
   const closeAndReset = () => {
     uploadFeedbackActiveRef.current = false;
-    dismissUploadErrorToast();
     locationGenerationRef.current += 1;
     setStep(1);
     setNotes('');
     // Phase 3 — revoke every object URL before clearing the list.
     // Skipping this would leave the picked Files (potentially many MB
     // each) anchored in memory until the document unloads.
-    for (const item of uploads) URL.revokeObjectURL(item.previewUrl);
-    setUploads([]);
+    for (const item of selectedRef.current) URL.revokeObjectURL(item.previewUrl);
+    changeSelection([]);
+    setInvalidCount(0);
     setSchedule('asap');
     setScheduleDate('');
     setScheduleTime('');
@@ -1044,9 +1133,7 @@ export function JobWizardModal({
                   <p className="text-slate-700" style={{ fontSize: '13px', fontWeight: 600 }}>
                     {t('tapToUpload')}
                   </p>
-                  <p className="text-slate-400 mt-0.5" style={{ fontSize: '11px' }}>
-                    {t('uploadTypes')}
-                  </p>
+                  <p className="text-slate-600 mt-1 text-xs leading-relaxed">{t('uploadTypes')}</p>
                 </div>
                 <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-amber-500 text-white">
                   <Upload size={13} />
@@ -1054,44 +1141,32 @@ export function JobWizardModal({
                 </div>
               </button>
 
+              {invalidCount > 0 && (
+                <p
+                  className="mb-3 rounded-xl bg-rose-50 px-3 py-2 text-start text-xs leading-relaxed text-rose-800"
+                  role="alert"
+                >
+                  {lang === 'ar'
+                    ? `عدد الملفات التي لم تُضف: ${invalidCount}. اختر صورًا أو مقاطع فيديو بصيغة مدعومة، على ألّا يكون الملف فارغًا أو أكبر من 10 ميغابايت.`
+                    : `Files not added: ${invalidCount}. Choose supported photos or videos. Files must be nonempty and no larger than 10 MB each.`}
+                </p>
+              )}
               {uploads.length > 0 && (
                 <div className="flex gap-2 mb-4 flex-wrap">
                   {uploads.map((item) => (
                     <div
                       key={item.id}
-                      className="w-16 h-16 rounded-xl bg-slate-100 overflow-hidden relative"
+                      className="w-20 h-20 rounded-xl bg-slate-100 overflow-hidden relative"
                     >
-                      {item.isVideo ? (
-                        <>
-                          {/* Video thumbnail: muted/playsInline so iOS
-                              doesn't auto-pause + a play-icon overlay
-                              so the visual rhythm stays clear at the
-                              16x16 thumbnail size. */}
-                          <video
-                            src={item.previewUrl}
-                            className="w-full h-full object-cover"
-                            muted
-                            playsInline
-                            preload="metadata"
-                          />
-                          <div className="absolute inset-0 bg-black/30 flex items-center justify-center pointer-events-none">
-                            <ImageIcon size={20} className="text-white opacity-90" />
-                          </div>
-                        </>
-                      ) : (
-                        <img
-                          src={item.previewUrl}
-                          alt={item.file.name}
-                          className="w-full h-full object-cover"
-                        />
-                      )}
+                      <AttachmentPreview item={item} />
                       <button
                         type="button"
                         onClick={() => removeUpload(item.id)}
                         aria-label={lang === 'ar' ? 'حذف' : 'Remove'}
-                        className="absolute -top-1.5 -end-1.5 w-5 h-5 rounded-full bg-red-500 text-white flex items-center justify-center shadow-sm"
+                        aria-description={item.file.name}
+                        className="absolute top-0 end-0 w-9 h-9 rounded-full bg-slate-950/75 text-white flex items-center justify-center shadow-sm focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-white"
                       >
-                        <X size={9} />
+                        <X size={16} aria-hidden />
                       </button>
                     </div>
                   ))}
@@ -1099,7 +1174,7 @@ export function JobWizardModal({
                     <button
                       type="button"
                       onClick={openFilePicker}
-                      className="w-16 h-16 rounded-xl border-2 border-dashed border-slate-200 flex items-center justify-center active:bg-slate-50"
+                      className="w-20 h-20 rounded-xl border-2 border-dashed border-slate-200 flex items-center justify-center active:bg-slate-50"
                       aria-label={lang === 'ar' ? 'إضافة' : 'Add more'}
                     >
                       <span className="text-slate-400" style={{ fontSize: '22px', lineHeight: 1 }}>
@@ -1434,6 +1509,9 @@ export function JobWizardModal({
                   </p>
                 )}
               </div>
+              {uploads.length > 0 && (
+                <AttachmentStatus count={uploads.length} progress={progress} posting={isPosting} />
+              )}
               {postError && (
                 <p
                   className="mb-3 text-red-600"
@@ -1453,6 +1531,7 @@ export function JobWizardModal({
                       : 'disabled'
                 }
                 fullWidth
+                loadingLabel={isUploading ? t('uploadingAttachments') : t('postingRequest')}
                 onClick={handlePost}
               >
                 {t('confirmJob')}

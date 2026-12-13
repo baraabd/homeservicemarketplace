@@ -137,55 +137,112 @@ export async function uploadFileToPresignedUrl(
     throw mediaUploadHttpError('upload', response.status, response.headers.get('x-request-id'));
 }
 
+export type RequestMediaProgress = {
+  stage: 'reserve' | 'upload' | 'finalize';
+  completed: number;
+  total: number;
+};
+
+export function isValidRequestFile(file: File): boolean {
+  return isAllowedUploadType(file.type) && file.size > 0 && file.size <= MAX_REQUEST_UPLOAD_BYTES;
+}
+
 /**
- * Reserve, upload and verify a batch; resolve to the confirmed asset ids in
- * file order. No partial id list can reach request publication: a failed PUT
- * aborts its peers, and an unconfirmed batch rejects.
+ * One selection in one wizard, scoped to the current account. Retain only
+ * acknowledged IDs (never signed URLs) between attempts. Retrying a failed
+ * transfer skips its successful peers. A lost finalize response repeats the
+ * idempotent verification. A lost publication response reuses the same IDs.
  */
-export async function uploadAll(files: File[], signal?: AbortSignal): Promise<string[]> {
-  if (signal?.aborted) throw new DOMException('Media upload cancelled.', 'AbortError');
-  if (files.length === 0) return [];
-  const scope = authRequestScope();
-  const current = () => scope === authRequestScope() && !isLocallySignedOut();
-  if (!current()) throw new DOMException('Media upload cancelled.', 'AbortError');
-  if (
-    files.length > MAX_REQUEST_MEDIA_ITEMS ||
-    files.some(
-      (file) =>
-        !isAllowedUploadType(file.type) || file.size < 1 || file.size > MAX_REQUEST_UPLOAD_BYTES,
-    )
-  ) {
-    throw new Error('Selected media exceeds the supported type, size or file-count limits.');
+export class RequestMediaBatch {
+  private readonly scope = authRequestScope();
+  private readonly files: File[];
+  private readonly ids: string[];
+  private confirmed = false;
+
+  constructor(files: File[]) {
+    this.files = [...files];
+    this.ids = files.map(() => '');
   }
-  const batch = new AbortController();
-  const abort = () => batch.abort();
-  signal?.addEventListener('abort', abort, { once: true });
-  try {
-    const presigned = await requestPresignedUploads(
-      files.map((file) => ({
-        contentType: file.type as AllowedUploadType,
-        sizeBytes: file.size,
-        filename: file.name,
-      })),
-      batch.signal,
-    );
-    if (batch.signal.aborted || !current())
-      throw new DOMException('Media upload cancelled.', 'AbortError');
-    await Promise.all(
-      presigned.map((item, index) =>
-        uploadFileToPresignedUrl(files[index], item.uploadUrl, batch.signal),
-      ),
-    );
-    if (batch.signal.aborted || !current())
-      throw new DOMException('Media upload cancelled.', 'AbortError');
-    return await finalizeRequestAttachments(
-      presigned.map((item) => item.assetId),
-      batch.signal,
-    );
-  } catch (error) {
-    batch.abort();
-    throw error;
-  } finally {
-    signal?.removeEventListener('abort', abort);
+
+  async upload(
+    signal?: AbortSignal,
+    onProgress?: (progress: RequestMediaProgress) => void,
+  ): Promise<string[]> {
+    const batch = new AbortController();
+    const abort = () => batch.abort();
+    const assertActive = () => {
+      if (
+        signal?.aborted ||
+        batch.signal.aborted ||
+        this.scope !== authRequestScope() ||
+        isLocallySignedOut()
+      )
+        throw new DOMException('Media upload cancelled.', 'AbortError');
+    };
+    assertActive();
+    const total = this.files.length;
+    if (total === 0) return [];
+    if (this.confirmed) return [...this.ids];
+    if (total > MAX_REQUEST_MEDIA_ITEMS || this.files.some((file) => !isValidRequestFile(file))) {
+      throw new Error('Selected media exceeds the supported type, size or file-count limits.');
+    }
+    const missing = this.files
+      .map((file, index) => ({ file, index }))
+      .filter(({ index }) => !this.ids[index]);
+    let completed = total - missing.length;
+    signal?.addEventListener('abort', abort, { once: true });
+    try {
+      if (missing.length) {
+        onProgress?.({ stage: 'reserve', completed, total });
+        const presigned = await requestPresignedUploads(
+          missing.map(({ file }) => ({
+            contentType: file.type as AllowedUploadType,
+            sizeBytes: file.size,
+            ...(file.name.length <= 200 ? { filename: file.name } : {}),
+          })),
+          batch.signal,
+        );
+        assertActive();
+        if (presigned.some(({ assetId }) => this.ids.includes(assetId))) {
+          throw new Error('Media reservation repeats a previously uploaded asset.');
+        }
+        onProgress?.({ stage: 'upload', completed, total });
+        await Promise.all(
+          presigned.map(async (item, position) => {
+            const { file, index } = missing[position];
+            await uploadFileToPresignedUrl(file, item.uploadUrl, batch.signal);
+            assertActive();
+            this.ids[index] = item.assetId;
+            completed += 1;
+            onProgress?.({ stage: 'upload', completed, total });
+          }),
+        );
+      }
+      assertActive();
+      onProgress?.({ stage: 'finalize', completed, total });
+      const verified = await finalizeRequestAttachments([...this.ids], batch.signal);
+      assertActive();
+      this.confirmed = true;
+      return verified;
+    } catch (error) {
+      batch.abort();
+      // The API intentionally doesn't disclose which asset failed. Retry
+      // unavailable/invalid batches with fresh reservations, but keep the
+      // IDs for a temporary outage or rate limit.
+      if (
+        error instanceof MediaUploadError &&
+        error.stage === 'finalize' &&
+        (error.status === 400 || error.status === 409 || error.status === 404)
+      )
+        this.ids.fill('');
+      throw error;
+    } finally {
+      signal?.removeEventListener('abort', abort);
+    }
   }
+}
+
+/** Standalone one-shot upload without a retained selection. */
+export function uploadAll(files: File[], signal?: AbortSignal): Promise<string[]> {
+  return new RequestMediaBatch(files).upload(signal);
 }

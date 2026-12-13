@@ -301,7 +301,7 @@ export class ProviderPortfolioService {
       );
       if (changed.length === 0) return before;
       if (
-        this.config.get('STORAGE_DRIVER') === 's3' &&
+        ['s3', 'b2'].includes(this.config.get('STORAGE_DRIVER')) &&
         !isStagedPortfolioKey(before.mediaAsset.storageKey)
       ) {
         throw new AppError(

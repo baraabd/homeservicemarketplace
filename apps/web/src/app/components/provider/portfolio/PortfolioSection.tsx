@@ -1,4 +1,5 @@
-import { useCallback, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
+import { ImagePlus, RefreshCw } from 'lucide-react';
 import { PortfolioImage } from './PortfolioImage';
 import {
   PROVIDER_PORTFOLIO_CONTENT_TYPES,
@@ -7,17 +8,14 @@ import {
 
 import { useLang } from '../../../i18n/LanguageContext';
 import {
-  portfolioErrorCode,
-  useCreatePortfolioItem,
   useDeletePortfolioItem,
   useProviderPortfolio,
   useReorderPortfolio,
   useUpdatePortfolioItem,
 } from '../../../hooks/provider/useProviderPortfolio';
-import {
-  preparePortfolioUpload,
-  uploadPortfolioFile,
-} from '../../../../lib/provider/provider-portfolio-api';
+import { usePortfolioUpload } from './usePortfolioUpload';
+import { usePortfolioImageRetries } from './usePortfolioImageRetries';
+import { PortfolioUploadStatus } from './PortfolioUploadStatus';
 import { PORTFOLIO_COPY, portfolioErrorText } from './portfolio-copy';
 import { currentPublicationAck } from '../../../../lib/provider/publication-ack';
 import { Button } from '../../ds/Button';
@@ -26,7 +24,6 @@ import { Badge } from '../../ui/badge';
 import { Input } from '../../ui/input';
 import { Label } from '../../ui/label';
 import { Textarea } from '../../ui/textarea';
-import { Progress } from '../../ui/progress';
 import { Skeleton } from '../../ui/skeleton';
 import {
   AlertDialog,
@@ -83,17 +80,13 @@ export function PortfolioSection({ trackWork }: PortfolioSectionProps = {}) {
   const t = PORTFOLIO_COPY[lang];
 
   const query = useProviderPortfolio();
-  const createMut = useCreatePortfolioItem();
+  const { upload, reset, progress, errorCode } = usePortfolioUpload();
+  const uploading = progress !== null;
   const updateMut = useUpdatePortfolioItem();
   const reorderMut = useReorderPortfolio();
   const deleteMut = useDeletePortfolioItem();
 
   const fileInput = useRef<HTMLInputElement>(null);
-  const [progress, setProgress] = useState<number | null>(null);
-  const [errorCode, setErrorCode] = useState<string | null>(null);
-  const [imageAttempt, setImageAttempt] = useState(0);
-  const [imageFailed, setImageFailed] = useState(false);
-  const reportImageFailure = useCallback(() => setImageFailed(true), []);
   // The exact sentence the provider is agreeing to, and the version that
   // will be recorded against it. One call so the two cannot diverge.
   const ack = currentPublicationAck(lang === 'ar' ? 'ar' : 'en');
@@ -105,43 +98,14 @@ export function PortfolioSection({ trackWork }: PortfolioSectionProps = {}) {
   const [confirmDelete, setConfirmDelete] = useState<ProviderPortfolioItem | null>(null);
 
   const items = query.data?.items ?? [];
+  const images = usePortfolioImageRetries(items);
   const remaining = query.data?.remainingSlots ?? 0;
   const atLimit = remaining <= 0;
 
   async function runUpload(file: File) {
-    setErrorCode(null);
-    setProgress(0);
-    try {
-      const prepared = await preparePortfolioUpload(file);
-      await uploadPortfolioFile(prepared.uploadUrl, file, setProgress);
-      await createMut.mutateAsync({
-        storageKey: prepared.storageKey,
-        contentType: file.type,
-        sizeBytes: file.size,
-        publicationRightAck: true,
-        // Sprint 9B.22 — WHICH wording was shown. The server refuses a stale
-        // version rather than recording agreement to text nobody saw.
-        publicationRightAckVersion: ack.version,
-      });
-      setPendingFile(null);
-      setConsent(false);
-    } catch (err) {
-      // The server's refusal CODE, mapped to localised copy. Never the
-      // server's sentence: that arrives in one language whatever the UI is
-      // set to, and a provider reading Arabic would get English.
-      setErrorCode(portfolioErrorCode(err) ?? 'UPLOAD_FAILED');
-      // Sprint 09B.29 Phase 4 — RETHROW after rendering the failure.
-      //
-      // The screen already shows the error and its retry, so nothing more is
-      // owed to the user here. What the rethrow is for is the coordinator: a
-      // resolved promise would tell it this upload FINISHED, and it would
-      // release the provider into a navigation that silently dropped the
-      // image. `trackUpload` below is the only caller and terminates the
-      // rejection, so this never becomes an unhandled rejection.
-      throw err;
-    } finally {
-      setProgress(null);
-    }
+    await upload(file, ack.version);
+    setPendingFile(null);
+    setConsent(false);
   }
 
   /**
@@ -169,7 +133,7 @@ export function PortfolioSection({ trackWork }: PortfolioSectionProps = {}) {
       <section aria-busy="true" aria-label={t.sectionTitle} className="space-y-3">
         <h2 className="text-lg font-semibold">{t.sectionTitle}</h2>
         <span className="sr-only">{t.loading}</span>
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,9.5rem),1fr))] gap-3">
           {[0, 1, 2].map((i) => (
             <Skeleton key={i} className="aspect-square w-full rounded-lg" />
           ))}
@@ -200,17 +164,8 @@ export function PortfolioSection({ trackWork }: PortfolioSectionProps = {}) {
         <p className="text-sm text-muted-foreground">{t.sectionSubtitle}</p>
       </header>
 
-      {/* The refusal, announced. role="alert" so a screen reader hears it the
-          moment it appears rather than only if the user happens to navigate
-          back to it. */}
-      {errorCode && (
-        <p role="alert" data-testid="portfolio-error" className="text-sm text-destructive">
-          {portfolioErrorText(lang, errorCode)}
-        </p>
-      )}
-
       {/* ── empty ────────────────────────────────────────────────────────── */}
-      {items.length === 0 ? (
+      {items.length === 0 && !pendingFile && (
         <div
           data-testid="portfolio-empty"
           className="rounded-lg border border-dashed p-6 text-center"
@@ -218,37 +173,44 @@ export function PortfolioSection({ trackWork }: PortfolioSectionProps = {}) {
           <p className="font-medium">{t.emptyTitle}</p>
           <p className="mt-1 text-sm text-muted-foreground">{t.emptyBody}</p>
         </div>
-      ) : (
+      )}
+      {items.length > 0 && (
         <>
           <p className="text-xs text-muted-foreground">{t.reorderHint}</p>
-          <ul data-testid="portfolio-grid" className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+          <ul
+            data-testid="portfolio-grid"
+            className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,9.5rem),1fr))] gap-3"
+          >
             {items.map((item, index) => (
               <li
                 key={item.id}
                 data-testid="portfolio-item"
-                className="overflow-hidden rounded-lg border"
+                className="min-w-0 overflow-hidden rounded-2xl border bg-pv-surface"
               >
                 <PortfolioImage
                   src={item.media.url}
                   available={item.media.available}
                   alt={item.title ?? t.sectionTitle}
-                  retryKey={imageAttempt}
-                  onReadError={reportImageFailure}
-                  className="aspect-square w-full object-cover"
+                  itemId={item.id}
+                  retryKey={images.attempts.get(item.id)}
+                  onReadError={images.reportFailure}
+                  onReadSuccess={images.reportSuccess}
+                  className="aspect-[4/3] w-full bg-pv-surface-sunken object-cover"
                   loading="lazy"
                 />
                 <div className="space-y-2 p-2">
-                  <Badge
-                    variant={item.moderationState === 'REJECTED' ? 'destructive' : 'secondary'}
-                  >
-                    {item.media.available === false
-                      ? t.imageUnavailable
-                      : item.moderationState === 'APPROVED'
+                  {!images.missing.has(item.id) && (
+                    <Badge
+                      className="max-w-full whitespace-normal text-start"
+                      variant={item.moderationState === 'REJECTED' ? 'destructive' : 'secondary'}
+                    >
+                      {item.moderationState === 'APPROVED'
                         ? t.moderationApproved
                         : item.moderationState === 'REJECTED'
                           ? t.moderationRejected
                           : t.moderationPending}
-                  </Badge>
+                    </Badge>
+                  )}
 
                   {editing === item.id ? (
                     // Controlled inputs rather than a <form>: the design
@@ -269,7 +231,7 @@ export function PortfolioSection({ trackWork }: PortfolioSectionProps = {}) {
                         value={draft.description}
                         onChange={(e) => setDraft({ ...draft, description: e.target.value })}
                       />
-                      <div className="flex gap-2">
+                      <div className="flex flex-wrap gap-2">
                         <Button
                           tone="provider"
                           state={updateMut.isPending ? 'loading' : 'default'}
@@ -294,36 +256,30 @@ export function PortfolioSection({ trackWork }: PortfolioSectionProps = {}) {
                     <>
                       <p className="truncate text-sm font-medium">{item.title ?? ''}</p>
                       <div className="flex flex-wrap gap-1">
-                        {/* Labelled by INTENT, not by arrow direction: in
-                            Arabic "earlier" is to the right, and a button
-                            called "move left" would be wrong in one of the two
-                            languages whichever way it was written. */}
-                        {/* IconButton, not Button: the design system's
-                            Button takes an explicit prop list and does not
-                            forward aria-label, so an icon-only control built
-                            from it would be announced as its glyph. IconButton
-                            exists for exactly this and wires label into both
-                            aria-label and title. */}
-                        <IconButton
-                          variant="ghost"
-                          size="sm"
-                          label={t.moveUp}
-                          state={index === 0 || reorderMut.isPending ? 'disabled' : 'default'}
-                          icon={dir === 'rtl' ? '→' : '←'}
-                          onClick={() => move(index, -1)}
-                        />
-                        <IconButton
-                          variant="ghost"
-                          size="sm"
-                          label={t.moveDown}
-                          state={
-                            index === items.length - 1 || reorderMut.isPending
-                              ? 'disabled'
-                              : 'default'
-                          }
-                          icon={dir === 'rtl' ? '←' : '→'}
-                          onClick={() => move(index, 1)}
-                        />
+                        {items.length > 1 && (
+                          <div className="flex gap-1">
+                            <IconButton
+                              variant="ghost"
+                              size="md"
+                              label={t.moveUp}
+                              state={index === 0 || reorderMut.isPending ? 'disabled' : 'default'}
+                              icon={dir === 'rtl' ? '→' : '←'}
+                              onClick={() => move(index, -1)}
+                            />
+                            <IconButton
+                              variant="ghost"
+                              size="md"
+                              label={t.moveDown}
+                              state={
+                                index === items.length - 1 || reorderMut.isPending
+                                  ? 'disabled'
+                                  : 'default'
+                              }
+                              icon={dir === 'rtl' ? '←' : '→'}
+                              onClick={() => move(index, 1)}
+                            />
+                          </div>
+                        )}
                         <Button
                           variant="text"
                           tone="provider"
@@ -351,30 +307,29 @@ export function PortfolioSection({ trackWork }: PortfolioSectionProps = {}) {
               </li>
             ))}
           </ul>
-          {imageFailed ? (
-            <Button
-              variant="secondary"
-              tone="provider"
-              onClick={() => {
-                setImageFailed(false);
-                setImageAttempt((attempt) => attempt + 1);
-              }}
-            >
-              {t.retryImages}
-            </Button>
+          {images.failed ? (
+            <div className="space-y-2">
+              {items.some(
+                (item) => item.media.available === false && images.missing.has(item.id),
+              ) && (
+                <p role="status" className="text-sm text-muted-foreground">
+                  {t.imageUnavailableHelp}
+                </p>
+              )}
+              <Button
+                variant="secondary"
+                tone="provider"
+                leadingIcon={<RefreshCw size={16} aria-hidden="true" />}
+                onClick={images.retry}
+              >
+                {t.retryImages}
+              </Button>
+            </div>
           ) : null}
         </>
       )}
 
       {/* ── add ──────────────────────────────────────────────────────────── */}
-      {items.some((item) => item.media.available === false) && (
-        <div role="status" className="space-y-2 rounded-lg border p-3 text-sm">
-          <p>{t.imageUnavailableHelp}</p>
-          <Button tone="provider" variant="secondary" onClick={() => void query.refetch()}>
-            {t.retry}
-          </Button>
-        </div>
-      )}
       <div className="space-y-2">
         {atLimit ? (
           <p data-testid="portfolio-limit" className="text-sm text-muted-foreground">
@@ -387,6 +342,8 @@ export function PortfolioSection({ trackWork }: PortfolioSectionProps = {}) {
         )}
 
         <input
+          disabled={atLimit || uploading}
+          tabIndex={-1}
           ref={fileInput}
           type="file"
           accept={ACCEPTED}
@@ -398,9 +355,10 @@ export function PortfolioSection({ trackWork }: PortfolioSectionProps = {}) {
           aria-label={t.fileInputLabel}
           onChange={(e) => {
             const file = e.target.files?.[0];
-            if (file) {
+            if (file && !uploading && !atLimit) {
+              reset();
+              setConsent(false);
               setPendingFile(file);
-              setErrorCode(null);
             }
             // Reset so choosing the SAME file again still fires a change.
             e.target.value = '';
@@ -408,11 +366,16 @@ export function PortfolioSection({ trackWork }: PortfolioSectionProps = {}) {
         />
 
         {pendingFile && (
-          <div className="space-y-2 rounded-lg border p-3" data-testid="portfolio-consent">
-            <p className="truncate text-sm">{pendingFile.name}</p>
+          <div
+            className="space-y-3 rounded-2xl border bg-pv-surface p-3"
+            data-testid="portfolio-consent"
+          >
+            <PortfolioUploadStatus lang={lang} file={pendingFile} progress={progress} />
             <label className="flex items-start gap-2 text-sm">
               <input
                 type="checkbox"
+                className="mt-0.5 h-5 w-5 shrink-0 accent-pv-accent"
+                disabled={uploading}
                 checked={consent}
                 onChange={(e) => setConsent(e.target.checked)}
                 aria-label={ack.text}
@@ -422,10 +385,19 @@ export function PortfolioSection({ trackWork }: PortfolioSectionProps = {}) {
                 <span className="block text-xs text-muted-foreground">{t.consentHint}</span>
               </span>
             </label>
-            <div className="flex gap-2">
+            {errorCode && (
+              <p
+                role="alert"
+                data-testid="portfolio-error"
+                className="rounded-lg bg-pv-danger-bg p-2 text-sm text-pv-danger"
+              >
+                {portfolioErrorText(lang, errorCode)}
+              </p>
+            )}
+            <div className="flex flex-wrap gap-2">
               <Button
                 tone="provider"
-                state={progress !== null ? 'loading' : !consent ? 'disabled' : 'default'}
+                state={uploading || !consent ? 'disabled' : 'default'}
                 onClick={() => trackUpload(runUpload(pendingFile))}
               >
                 {t.addButton}
@@ -433,7 +405,9 @@ export function PortfolioSection({ trackWork }: PortfolioSectionProps = {}) {
               <Button
                 variant="text"
                 tone="provider"
+                state={uploading ? 'disabled' : 'default'}
                 onClick={() => {
+                  reset();
                   setPendingFile(null);
                   setConsent(false);
                 }}
@@ -444,17 +418,14 @@ export function PortfolioSection({ trackWork }: PortfolioSectionProps = {}) {
           </div>
         )}
 
-        {progress !== null && (
-          <div data-testid="portfolio-progress">
-            <Progress value={progress} aria-label={t.uploading} />
-            <p className="text-xs text-muted-foreground">
-              {t.uploading} {progress}%
-            </p>
-          </div>
-        )}
-
         {!pendingFile && !atLimit && (
-          <Button variant="secondary" tone="provider" onClick={() => fileInput.current?.click()}>
+          <Button
+            variant="secondary"
+            tone="provider"
+            fullWidth
+            leadingIcon={<ImagePlus size={18} aria-hidden="true" />}
+            onClick={() => fileInput.current?.click()}
+          >
             {items.length === 0 ? t.addButton : t.addAnother}
           </Button>
         )}

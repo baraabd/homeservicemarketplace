@@ -19,6 +19,7 @@ export interface ButtonProps {
   contrast?: 'default' | 'strong';
   fullWidth?: boolean;
   leadingIcon?: ReactNode;
+  loadingLabel?: string;
   children: ReactNode;
   onClick?: () => void;
 }
@@ -127,6 +128,7 @@ export function Button({
   contrast = 'default',
   fullWidth = false,
   leadingIcon,
+  loadingLabel,
   children,
   onClick,
 }: ButtonProps) {
@@ -159,7 +161,9 @@ export function Button({
     >
       {loading && <Spinner white={variant === 'primary'} tone={tone} />}
       {!loading && leadingIcon && <span className="flex-shrink-0">{leadingIcon}</span>}
-      <span>{loading ? (variant === 'text' ? 'Loading…' : 'Please wait…') : children}</span>
+      <span>
+        {loading ? (loadingLabel ?? (variant === 'text' ? 'Loading…' : 'Please wait…')) : children}
+      </span>
     </button>
   );
 }

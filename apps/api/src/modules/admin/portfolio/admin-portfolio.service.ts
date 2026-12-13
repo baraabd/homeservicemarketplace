@@ -253,7 +253,7 @@ export class AdminPortfolioService {
     // An unavailable legacy object still needs migration: changing moderation
     // cannot revoke a historical direct public URL or its CDN cache.
     if (
-      this.config.get('STORAGE_DRIVER') === 's3' &&
+      ['s3', 'b2'].includes(this.config.get('STORAGE_DRIVER')) &&
       row.mediaAsset.visibility === 'PUBLIC' &&
       isPortfolioStorageKey(row.mediaAsset.storageKey) &&
       !isStagedPortfolioKey(row.mediaAsset.storageKey)

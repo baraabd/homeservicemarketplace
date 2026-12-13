@@ -5,6 +5,7 @@ import { focusManager, QueryClient, QueryClientProvider } from '@tanstack/react-
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
 
 import { api } from '../../../../lib/api';
+import { invalidateAuthRequests } from '../../../../lib/auth-session-boundary';
 import * as verificationApi from '../../../../lib/provider/provider-verification-api';
 import { LanguageProvider } from '../../../i18n/LanguageContext';
 import { ProviderVerificationScreen } from './ProviderVerificationScreen';
@@ -1334,6 +1335,115 @@ describe('starting and submitting', () => {
       expect(openPicker).toHaveBeenCalledOnce();
     },
   );
+});
+
+describe('restricted upload recovery', () => {
+  const identity = new File(['synthetic'], 'private-name.png', { type: 'image/png' });
+
+  function selectDocument(file: File, lang: 'en' | 'ar' = 'en') {
+    fireEvent.click(
+      screen.getByRole('button', { name: STATE_COPY[lang].EVIDENCE_REQUIRED.cta as string }),
+    );
+    fireEvent.change(screen.getByLabelText(UI_COPY[lang].uploadLabel), {
+      target: { files: [file] },
+    });
+  }
+
+  it.each(['en', 'ar'] as const)(
+    'keeps the original bytes after a 503 followed by a 409 in %s',
+    async (lang) => {
+      const t = UI_COPY[lang];
+      stub({ kase: kase() });
+      const checkpoint = { step: 'content', assetId: 'asset-1' } as const;
+      const upload = vi
+        .spyOn(verificationApi, 'uploadEvidence')
+        .mockImplementationOnce(async ({ onCheckpoint }) => {
+          onCheckpoint?.(checkpoint);
+          throw new verificationApi.EvidenceUploadError('uploadUnavailable', 503);
+        })
+        .mockImplementationOnce(async ({ onCheckpoint }) => {
+          onCheckpoint?.(checkpoint);
+          throw new verificationApi.EvidenceUploadError('uploadDifferentFile', 409);
+        })
+        .mockImplementationOnce(async () => {
+          mock.onGet(CASE_URL).reply(200, kase({ documents: [doc({ scanState: 'PENDING' })] }));
+          return {} as never;
+        });
+      renderScreen(lang);
+      await screen.findByTestId('verification-EVIDENCE_REQUIRED');
+      selectDocument(identity, lang);
+      expect(await screen.findByRole('alert')).toHaveTextContent(t.uploadUnavailable);
+      expect(screen.getByRole('button', { name: t.uploadRetry })).toBeEnabled();
+      selectDocument(new File(['different'], 'other.png', { type: 'image/png' }), lang);
+      expect(await screen.findByRole('alert')).toHaveTextContent(t.uploadDifferentFile);
+      expect(screen.getByRole('button', { name: t.contactSupport })).toBeEnabled();
+      expect(screen.queryByText(/private-name|asset-1|other.png/)).not.toBeInTheDocument();
+      expect(mock.history.get).toHaveLength(3);
+      fireEvent.click(screen.getByRole('button', { name: t.uploadRetry }));
+      await screen.findByTestId('verification-SCANNING');
+      expect(upload).toHaveBeenCalledTimes(3);
+      expect(upload.mock.calls[2][0].file).toBe(identity);
+      expect(upload.mock.calls[2][0].resume).toEqual(checkpoint);
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(mock.history.get.filter((req) => req.url === CASE_URL)).toHaveLength(2);
+      expect(mock.history.get.filter((req) => req.url === CAPS_URL)).toHaveLength(1);
+      expect(mock.history.get.filter((req) => req.url === PROFILE_URL)).toHaveLength(1);
+    },
+  );
+
+  it('drops a pending retry if another tab changed the account before the click', async () => {
+    stub({ kase: kase() });
+    const upload = vi
+      .spyOn(verificationApi, 'uploadEvidence')
+      .mockRejectedValueOnce(new verificationApi.EvidenceUploadError('uploadUnavailable', 503));
+    renderScreen();
+    await screen.findByTestId('verification-EVIDENCE_REQUIRED');
+    selectDocument(identity);
+    const retry = await screen.findByRole('button', { name: UI_COPY.en.uploadRetry });
+    invalidateAuthRequests();
+    fireEvent.click(retry);
+    expect(upload).toHaveBeenCalledOnce();
+    expect(screen.queryByRole('button', { name: UI_COPY.en.uploadRetry })).not.toBeInTheDocument();
+  });
+
+  it('distinguishes browser transfer from storage confirmation and aborts on exit', async () => {
+    stub({ kase: kase() });
+    const upload = vi
+      .spyOn(verificationApi, 'uploadEvidence')
+      .mockImplementation(({ onProgress }) => {
+        onProgress?.(56);
+        return new Promise(() => {});
+      });
+    const panel = renderScreen('ar');
+    await screen.findByTestId('verification-EVIDENCE_REQUIRED');
+    selectDocument(identity, 'ar');
+    expect(
+      await screen.findByRole('progressbar', { name: UI_COPY.ar.uploadSending }),
+    ).toHaveAttribute('aria-valuenow', '56');
+    expect(screen.getByRole('button')).toBeDisabled();
+    act(() => upload.mock.calls[0][0].onProgress?.(100));
+    expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent(UI_COPY.ar.uploadSaving);
+    panel.unmount();
+    expect(upload.mock.calls[0][0].signal?.aborted).toBe(true);
+  });
+
+  it('rechecks the case without retrying an already finalized document', async () => {
+    stub({ kase: kase() });
+    const upload = vi
+      .spyOn(verificationApi, 'uploadEvidence')
+      .mockRejectedValueOnce(new verificationApi.EvidenceUploadError('uploadAlreadyComplete', 409));
+    renderScreen();
+    await screen.findByTestId('verification-EVIDENCE_REQUIRED');
+    selectDocument(identity);
+    expect(await screen.findByRole('alert')).toHaveTextContent(UI_COPY.en.uploadAlreadyComplete);
+    expect(screen.queryByRole('button', { name: UI_COPY.en.uploadRetry })).not.toBeInTheDocument();
+    mock.onGet(CASE_URL).reply(200, kase({ documents: [doc()] }));
+    fireEvent.click(screen.getByRole('button', { name: UI_COPY.en.refresh }));
+    await screen.findByTestId('verification-READY_TO_SUBMIT');
+    expect(upload).toHaveBeenCalledOnce();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
 });
 
 describe('Arabic', () => {

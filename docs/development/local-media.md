@@ -1,6 +1,7 @@
 # Local image storage during development
 
-Native development saves uploaded images on this computer inside the project.
+Native development saves uploaded images on this computer inside the project
+by default. To opt into private cloud storage, see [Backblaze B2](backblaze-b2.md).
 It does not require an S3 account, MinIO, or a CDN. The existing reservation,
 signed upload, and finalization endpoints are used by request images, provider
 portfolio images, and avatars.
@@ -23,7 +24,7 @@ pnpm --filter @homeservicemarketplace/web dev
 ```
 
 `pnpm dev` also uses the same API launcher. API `dev`, `dev:fast`, and
-`dev:clean` explicitly set `STORAGE_DRIVER=local` and set `PUBLIC_API_URL` to
+`dev:clean` select disk unless `STORAGE_DRIVER=b2` and set `PUBLIC_API_URL` to
 `http://localhost:<PORT>` for the API process. The port follows the same API
 environment precedence as the web dev server. Old S3 or remote URL settings in
 an env file cannot redirect this native development upload to a cloud service.

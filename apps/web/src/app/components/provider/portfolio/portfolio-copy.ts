@@ -48,7 +48,9 @@ export const PORTFOLIO_COPY: Record<Lang, Record<string, string>> = {
     slotsRemaining: 'photos left',
     limitReachedNotice: 'You have reached the maximum number of photos.',
 
+    preparing: 'Preparing photo',
     uploading: 'Uploading',
+    saving: 'Saving to your gallery',
     uploadRetry: 'Try again',
     uploadCancel: 'Cancel',
 
@@ -119,7 +121,9 @@ export const PORTFOLIO_COPY: Record<Lang, Record<string, string>> = {
     slotsRemaining: 'صورة متبقية',
     limitReachedNotice: 'لقد وصلت إلى الحد الأقصى لعدد الصور.',
 
+    preparing: 'جارٍ تجهيز الصورة',
     uploading: 'جارٍ الرفع',
+    saving: 'جارٍ حفظ الصورة في معرض أعمالك',
     uploadRetry: 'أعد المحاولة',
     uploadCancel: 'إلغاء',
 
@@ -182,5 +186,13 @@ export const PORTFOLIO_COPY: Record<Lang, Record<string, string>> = {
  *  unrecognised code never renders as a raw identifier to a provider. */
 export function portfolioErrorText(lang: Lang, code: string | undefined): string {
   const copy = PORTFOLIO_COPY[lang];
+  // The presign endpoint can include a more specific operator diagnostic.
+  // Keep the provider's recovery message the same as a failed transfer.
+  if (
+    code === 'MEDIA_STORAGE_UNAVAILABLE' ||
+    code === 'MEDIA_STORAGE_ACCESS_DENIED' ||
+    code === 'MEDIA_STORAGE_MISCONFIGURED'
+  )
+    return copy.errDEPENDENCY_UNAVAILABLE;
   return copy[`err${code ?? 'UNKNOWN'}`] ?? copy.errUNKNOWN;
 }

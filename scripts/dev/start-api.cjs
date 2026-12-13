@@ -5,24 +5,41 @@ const { spawn } = require('node:child_process');
 const { ROOT } = require('../runtime/toolchain.cjs');
 const { readApiEnvironment, validatedApiPort } = require('./api-endpoint.cjs');
 
-/**
- * Native development always stores media locally. Exporting these two values
- * to the Nest child overrides old .env S3/CDN settings without rewriting any
- * private env file. Explicit disk roots keep their authority; the adapter
- * otherwise selects the project root and preserves a sole legacy store.
- * Production and storage integration commands do not use this launcher.
- */
+/** Read the same files as Nest. Never let a stale shell redirect a B2 checkout
+ * to disk while its database still references objects in the private bucket. */
+async function nativeApiEnvironment(root, environment) {
+  const files = await readApiEnvironment(root, {});
+  const values = { ...files, ...environment };
+  for (const source of [files, environment]) {
+    if (
+      ['production', 'staging'].includes(source.NODE_ENV) ||
+      ['prod', 'production', 'staging'].includes(source.APP_ENV)
+    ) {
+      throw new Error('Local API development cannot run with a production or staging environment.');
+    }
+  }
+  if (files.STORAGE_DRIVER === 'b2' && values.STORAGE_DRIVER !== 'b2') {
+    throw new Error(
+      'Local API storage conflict. Clear the shell STORAGE_DRIVER override to use the configured Backblaze B2 storage.',
+    );
+  }
+  if (values.STORAGE_DRIVER && !['local', 's3', 'b2'].includes(values.STORAGE_DRIVER)) {
+    throw new Error('Local API storage configuration is invalid. Use STORAGE_DRIVER=local or b2.');
+  }
+  return values;
+}
+
+function mediaStartupMessage(driver) {
+  return driver === 'b2'
+    ? 'Backblaze B2 storage selected. The local API handles uploads and downloads.'
+    : 'Local disk storage selected. The API preserves existing explicit or legacy media roots.';
+}
+
 async function localApiLaunch({ root = ROOT, environment = process.env, args = [] } = {}) {
   if (args.length > 1 || (args.length === 1 && args[0] !== '--clean')) {
     throw new Error('Usage: start-api.cjs [--clean]');
   }
-  const values = await readApiEnvironment(root, environment);
-  if (
-    ['production', 'staging'].includes(values.NODE_ENV) ||
-    ['prod', 'production', 'staging'].includes(values.APP_ENV)
-  ) {
-    throw new Error('Local API development cannot run with a production or staging environment.');
-  }
+  const values = await nativeApiEnvironment(root, environment);
   const port = validatedApiPort(values.PORT);
   return {
     cwd: path.join(root, 'apps', 'api'),
@@ -33,7 +50,9 @@ async function localApiLaunch({ root = ROOT, environment = process.env, args = [
     // Never log, rewrite, or forward private file values to the web process.
     env: {
       ...environment,
-      STORAGE_DRIVER: 'local',
+      // Only an explicit B2 selection may use remote storage in native dev.
+      // Legacy S3/CDN settings remain inert. Both modes use the local API.
+      STORAGE_DRIVER: values.STORAGE_DRIVER === 'b2' ? 'b2' : 'local',
       PUBLIC_API_URL: `http://localhost:${port}`,
     },
   };
@@ -42,9 +61,7 @@ async function localApiLaunch({ root = ROOT, environment = process.env, args = [
 async function main() {
   const launch = await localApiLaunch({ args: process.argv.slice(2) });
   const nest = require.resolve('@nestjs/cli/bin/nest.js', { paths: [launch.cwd] });
-  console.log(
-    'Local media enabled: project disk storage, served by this API; no S3/CDN is required. Existing explicit or legacy disk roots are preserved.',
-  );
+  console.log(mediaStartupMessage(launch.env.STORAGE_DRIVER));
   const child = spawn(process.execPath, [nest, ...launch.args], {
     cwd: launch.cwd,
     env: launch.env,
@@ -68,7 +85,7 @@ async function main() {
   });
 }
 
-module.exports = { localApiLaunch };
+module.exports = { localApiLaunch, mediaStartupMessage, nativeApiEnvironment };
 
 if (require.main === module) {
   main().catch((error) => {

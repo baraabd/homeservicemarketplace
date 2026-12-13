@@ -250,6 +250,9 @@ export function ReviewPortfolio({
         ) : image?.failed || imageRenderFailed ? (
           <ReviewBanner role="alert" tone="danger">
             <p>{t.mediaFailed}</p>
+            {(image?.failedStatus === 429 || (image?.failedStatus ?? 0) >= 500) && (
+              <p>{evidenceCopy.imageTemporary}</p>
+            )}
             <button
               className="ar-button"
               type="button"

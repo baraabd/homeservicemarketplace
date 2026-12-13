@@ -1,3 +1,4 @@
+import { b2Fields, validateB2 } from './backblaze.config';
 import { z } from 'zod';
 
 import { isGreenApiOrigin } from './green-api.config';
@@ -476,7 +477,8 @@ const baseEnvSchema = z.object({
   //   directly to S3-compatible storage (AWS, R2, MinIO, DO Spaces). The
   //   adapter requires S3_BUCKET + S3_REGION at minimum; credentials follow
   //   the AWS SDK provider chain unless S3_ACCESS_KEY_ID + _SECRET are set.
-  STORAGE_DRIVER: z.enum(['local', 's3']).default('local'),
+  ...b2Fields,
+  STORAGE_DRIVER: z.enum(['local', 's3', 'b2']).default('local'),
   LOCAL_STORAGE_DIR: z.string().optional(),
   // Sprint 9B.3 — restricted evidence lives under its OWN root, not a
   // subdirectory of the public media root. ADR 0009 asks for the split to be
@@ -556,9 +558,10 @@ const baseEnvSchema = z.object({
 // onto the object literal: chaining re-indents all 200+ lines of the object
 // and buries a four-line behaviour change in a whole-file diff.
 export const envSchema = baseEnvSchema.superRefine((env, ctx) => {
+  validateB2(env, ctx);
   const issue = (path: string, message: string) =>
     ctx.addIssue({ code: z.ZodIssueCode.custom, path: [path], message });
-  if (env.S3_PORTFOLIO_PRIVACY_MODE === 'minio') {
+  if (env.STORAGE_DRIVER !== 'b2' && env.S3_PORTFOLIO_PRIVACY_MODE === 'minio') {
     let validEndpoint = false;
     try {
       const endpoint = new URL(env.S3_ENDPOINT ?? '');
@@ -574,7 +577,10 @@ export const envSchema = baseEnvSchema.superRefine((env, ctx) => {
     if (!validEndpoint)
       issue('S3_ENDPOINT', 'MinIO privacy mode requires an explicit HTTP(S) endpoint');
   }
-  if (env.STORAGE_DRIVER === 's3' && env.S3_UPLOAD_TRANSPORT === 'api') {
+  if (
+    env.STORAGE_DRIVER === 'b2' ||
+    (env.STORAGE_DRIVER === 's3' && env.S3_UPLOAD_TRANSPORT === 'api')
+  ) {
     let valid = false;
     try {
       const url = new URL(env.PUBLIC_API_URL ?? '');

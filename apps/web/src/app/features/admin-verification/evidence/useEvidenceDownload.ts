@@ -1,28 +1,41 @@
-import { useCallback, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { downloadEvidenceDocument } from './evidence-download';
 
-// Sprint 9B.12 — one place that knows how to open a restricted document, used
-// by both surfaces that show evidence (the case workspace and the provider
-// drawer). Two copies of this would eventually disagree about what a failure
-// means, and the failure is the part that has to be worded carefully: the
-// server answers a denial and a missing document identically on purpose, so
-// neither surface may claim to know which happened.
+/** A click triggers one authorized read. An older response must not start a
+ * download after the reviewer leaves the case, loses access or signs out. */
+export function useEvidenceDownload(viewableIds: readonly string[]) {
+  const request = useRef<AbortController | null>(null);
+  const [openingId, setOpeningId] = useState<string | null>(null);
+  const [failedId, setFailedId] = useState<string | null>(null);
+  const authorized = openingId === null || viewableIds.includes(openingId);
 
-export interface EvidenceDownload {
-  /** Opens one document. Never throws — the failure lands in `failed`. */
-  open: (documentId: string) => void;
-  /** True after a failed attempt, until the next one starts. */
-  failed: boolean;
-}
-
-export function useEvidenceDownload(): EvidenceDownload {
-  const [failed, setFailed] = useState(false);
-
-  const open = useCallback((documentId: string) => {
-    setFailed(false);
-    void downloadEvidenceDocument(documentId).catch(() => setFailed(true));
+  useEffect(() => {
+    const cancel = () => request.current?.abort();
+    window.addEventListener('auth:session-expired', cancel);
+    return () => {
+      window.removeEventListener('auth:session-expired', cancel);
+      cancel();
+    };
   }, []);
+  useEffect(() => {
+    if (!authorized) request.current?.abort();
+  }, [authorized]);
 
-  return { open, failed };
+  function open(documentId: string) {
+    if (request.current || !viewableIds.includes(documentId)) return;
+    const controller = new AbortController();
+    request.current = controller;
+    setFailedId(null);
+    setOpeningId(documentId);
+    void downloadEvidenceDocument(documentId, controller.signal)
+      .catch(() => {
+        if (!controller.signal.aborted) setFailedId(documentId);
+      })
+      .finally(() => {
+        request.current = null;
+        setOpeningId(null);
+      });
+  }
+  return { open, openingId, failed: failedId !== null && viewableIds.includes(failedId) };
 }

@@ -20,9 +20,15 @@ import {
   RestrictedObjectAlreadyExistsError,
   type RestrictedObjectMetadata,
 } from '../../../../infrastructure/storage/restricted-object-storage.port';
+import { classifyStorageFault } from '../../../../infrastructure/storage/storage-diagnostics';
 import { AppError } from '../../../../shared/errors/app-error';
 import { AuditService } from '../../../iam/audit/audit.service';
 import { VerificationSettingsService } from '../verification-settings.service';
+import {
+  CLEANUP_GRACE_SECONDS,
+  cleanupDeletionReason,
+  isSweepable,
+} from './evidence-cleanup-policy';
 import { buildEvidenceKey, newAssetId } from './evidence-keys';
 import {
   EvidenceUploadError,
@@ -68,6 +74,14 @@ const EVIDENCE_ACCEPTING_STATES: readonly VerificationCaseState[] = Object.freez
 ]);
 
 const STORED_CONTENT_TIMEOUT_MS = 5_000;
+
+function expiredUpload(expiresAt: Date): AppError {
+  const graceEnd = expiresAt.getTime() + CLEANUP_GRACE_SECONDS * 1000;
+  return new AppError('CONFLICT', 'This upload window has expired.', 409, {
+    reason: 'UPLOAD_EXPIRED',
+    retryAfterSeconds: Math.max(1, Math.ceil((graceEnd - Date.now()) / 1000)),
+  });
+}
 
 export interface PrepareInput {
   kind: VerificationDocumentKind;
@@ -153,6 +167,18 @@ export class EvidenceUploadService {
       throw toAppError(err);
     }
 
+    const slot = {
+      verificationCaseId: kase.id,
+      pendingDocumentKind: input.kind,
+      pendingServiceCategoryId: requirement.serviceCategoryId,
+    };
+    try {
+      await this.objects.assertReservationReady?.();
+    } catch (error) {
+      throw this.storageUnavailable(error, 'prepare');
+    }
+    await this.releaseExpiredPreparation(userId, slot);
+
     const assetId = newAssetId();
     const expiresAt = new Date(Date.now() + limits.uploadTtlSeconds * 1000);
     // Built entirely from server values. The declared type only chooses the
@@ -184,10 +210,8 @@ export class EvidenceUploadService {
             scanState: INITIAL_EVIDENCE_SCAN_STATE,
             ownerUserId: userId,
             originalFilename: safeDisplayFilename(input.filename ?? null),
-            verificationCaseId: kase.id,
+            ...slot,
             uploadExpiresAt: expiresAt,
-            pendingDocumentKind: input.kind,
-            pendingServiceCategoryId: requirement.serviceCategoryId,
           },
           select: { id: true, uploadExpiresAt: true },
         });
@@ -203,6 +227,9 @@ export class EvidenceUploadService {
         return created;
       });
 
+      // The slot and audit event are committed. A failed reservation can now
+      // retry against that exact slot without holding a lock over network I/O.
+      await this.reserveObject(storageKey);
       return {
         assetId: asset.id,
         expiresAt: (asset.uploadExpiresAt ?? expiresAt).toISOString(),
@@ -217,15 +244,25 @@ export class EvidenceUploadService {
       // unique index is what makes this deterministic under concurrency.
       const existing = await this.prisma.client.mediaAsset.findFirst({
         where: {
-          verificationCaseId: kase.id,
-          pendingDocumentKind: input.kind,
-          pendingServiceCategoryId: requirement.serviceCategoryId,
+          ...slot,
+          visibility: 'RESTRICTED',
+          purpose: null,
           uploadCompletedAt: null,
           deletedAt: null,
+          verificationCase: { providerProfile: { userId, deletedAt: null } },
         },
-        select: { id: true, uploadExpiresAt: true },
+        select: {
+          id: true,
+          uploadExpiresAt: true,
+          erasureStartedAt: true,
+          storageKey: true,
+        },
       });
       if (!existing) throw err;
+      if (existing.uploadExpiresAt && existing.uploadExpiresAt <= new Date())
+        throw expiredUpload(existing.uploadExpiresAt);
+      if (existing.erasureStartedAt) throw notFound();
+      await this.reserveObject(existing.storageKey, true);
 
       return {
         assetId: existing.id,
@@ -234,6 +271,81 @@ export class EvidenceUploadService {
         created: false,
       };
     }
+  }
+
+  private async reserveObject(storageKey: string, existing?: boolean): Promise<void> {
+    try {
+      await this.objects.reserveObject?.(storageKey, existing);
+    } catch (error) {
+      throw this.storageUnavailable(error, 'prepare');
+    }
+  }
+
+  /** Reclaim only the caller's expired, never-attached slot. The unique slot
+   * is released only after storage confirms deletion. A failed cleanup stays
+   * fenced and can be retried by this path or the periodic cleanup sweep. */
+  private async releaseExpiredPreparation(
+    userId: string,
+    slot: {
+      verificationCaseId: string;
+      pendingDocumentKind: VerificationDocumentKind;
+      pendingServiceCategoryId: string | null;
+    },
+  ): Promise<void> {
+    const now = new Date();
+    const scope = {
+      ...slot,
+      visibility: 'RESTRICTED' as const,
+      purpose: null,
+      scanState: 'PENDING' as const,
+      deletedAt: null,
+      uploadCompletedAt: null,
+      retainUntil: null,
+      verificationDocument: null,
+      verificationCase: {
+        state: { in: [...EVIDENCE_ACCEPTING_STATES] },
+        providerProfile: { userId, deletedAt: null },
+      },
+    };
+    const asset = await this.prisma.client.mediaAsset.findFirst({
+      where: { ...scope, uploadExpiresAt: { lte: now } },
+      select: {
+        id: true,
+        storageKey: true,
+        deletedAt: true,
+        uploadCompletedAt: true,
+        uploadExpiresAt: true,
+        erasureStartedAt: true,
+      },
+    });
+    if (!asset?.uploadExpiresAt) return;
+    if (!isSweepable({ asset, now })) throw expiredUpload(asset.uploadExpiresAt);
+
+    // Close the race with a finalize that passed its checks before expiry.
+    // Never hold a PostgreSQL transaction open during remote storage I/O.
+    const identity = {
+      id: asset.id,
+      storageKey: asset.storageKey,
+      uploadExpiresAt: asset.uploadExpiresAt,
+    };
+    const fence = asset.erasureStartedAt ?? now;
+    const claimed = await this.prisma.client.mediaAsset.updateMany({
+      where: { ...scope, ...identity, erasureStartedAt: asset.erasureStartedAt },
+      data: { erasureStartedAt: fence },
+    });
+    if (!claimed.count) return;
+    // Unknown origins must be checked before interpreting absence in a new
+    // bucket as enough to release an abandoned upload from a former backend.
+    await this.reserveObject(asset.storageKey, true);
+    try {
+      await this.objects.deleteObject(asset.storageKey);
+    } catch (error) {
+      throw this.storageUnavailable(error, 'cleanup');
+    }
+    await this.prisma.client.mediaAsset.updateMany({
+      where: { ...identity, erasureStartedAt: fence, deletedAt: null, uploadCompletedAt: null },
+      data: { deletedAt: new Date(), deletionReason: cleanupDeletionReason() },
+    });
   }
 
   // ── 2. content ─────────────────────────────────────────────────────────
@@ -265,13 +377,12 @@ export class EvidenceUploadService {
         reason: 'ALREADY_FINALIZED',
       });
     }
-    if (asset.uploadExpiresAt && asset.uploadExpiresAt.getTime() < Date.now()) {
-      throw new AppError('CONFLICT', 'This upload window has expired.', 409, {
-        reason: 'UPLOAD_EXPIRED',
-      });
-    }
+    if (asset.uploadExpiresAt && asset.uploadExpiresAt <= new Date())
+      throw expiredUpload(asset.uploadExpiresAt);
 
-    const stagingDir = await mkdtemp(join(tmpdir(), 'hsm-evidence-'));
+    const stagingDir = await mkdtemp(join(tmpdir(), 'hsm-evidence-')).catch((error: unknown) => {
+      throw this.storageUnavailable(error, 'stage');
+    });
     const stagingPath = join(stagingDir, 'upload.bin');
 
     let received = 0;
@@ -303,13 +414,15 @@ export class EvidenceUploadService {
 
     try {
       await pipeline(body, meter, createWriteStream(stagingPath));
-    } catch {
+    } catch (error) {
       await this.discard(stagingDir);
       if (tooLarge) {
         throw new AppError('VALIDATION_ERROR', 'That file is too large.', 413, {
           reason: 'TOO_LARGE',
         });
       }
+      if ((error as NodeJS.ErrnoException | null)?.path === stagingPath)
+        throw this.storageUnavailable(error, 'stage');
       this.log.warn({ msg: 'evidence.upload.stream_failed', assetId });
       throw new AppError('VALIDATION_ERROR', 'The upload did not complete.', 400, {
         reason: 'STREAM_FAILED',
@@ -380,11 +493,8 @@ export class EvidenceUploadService {
           !EVIDENCE_ACCEPTING_STATES.includes(current.verificationCase!.state)
         )
           throw notFound();
-        if (current.uploadExpiresAt && current.uploadExpiresAt <= new Date()) {
-          throw new AppError('CONFLICT', 'This upload window has expired.', 409, {
-            reason: 'UPLOAD_EXPIRED',
-          });
-        }
+        if (current.uploadExpiresAt && current.uploadExpiresAt <= new Date())
+          throw expiredUpload(current.uploadExpiresAt);
         if (current.sha256 !== sha256 || current.sizeBytes !== received) {
           throw new AppError(
             'CONFLICT',
@@ -414,11 +524,7 @@ export class EvidenceUploadService {
           // alone does not establish that its bytes match the claimed digest.
           // Never delete an existing object from this losing request's error path.
         } else {
-          throw new AppError(
-            'DEPENDENCY_UNAVAILABLE',
-            'Storage is unavailable. Try again shortly.',
-            503,
-          );
+          throw this.storageUnavailable(error, 'write');
         }
       }
 
@@ -652,6 +758,28 @@ export class EvidenceUploadService {
 
   // ── internals ──────────────────────────────────────────────────────────
 
+  private storageUnavailable(
+    error: unknown,
+    operation: 'prepare' | 'stage' | 'write' | 'verify' | 'cleanup',
+  ) {
+    const outcome = classifyStorageFault(error);
+    const reason =
+      outcome === 'misconfigured'
+        ? 'MEDIA_STORAGE_MISCONFIGURED'
+        : outcome === 'denied'
+          ? 'MEDIA_STORAGE_ACCESS_DENIED'
+          : 'MEDIA_STORAGE_UNAVAILABLE';
+    // Restricted errors may include signed URLs, private paths or provider
+    // identifiers. Only the bounded diagnostic crosses this boundary.
+    this.log.error({ msg: 'evidence.upload.storage_failed', operation, reason });
+    return new AppError(
+      'DEPENDENCY_UNAVAILABLE',
+      'Storage is unavailable. Try again shortly.',
+      503,
+      { reason },
+    );
+  }
+
   /** A pending retry may adopt only the exact immutable content it claimed.
    * Hash incrementally under both a byte cap and a deadline; backend metadata
    * is insufficient for objects left behind by an older upload implementation. */
@@ -722,12 +850,8 @@ export class EvidenceUploadService {
         }),
         expired,
       ]);
-    } catch {
-      throw new AppError(
-        'DEPENDENCY_UNAVAILABLE',
-        'Storage is unavailable. Try again shortly.',
-        503,
-      );
+    } catch (error) {
+      throw this.storageUnavailable(error, 'verify');
     } finally {
       settled = true;
       if (timeout) clearTimeout(timeout);

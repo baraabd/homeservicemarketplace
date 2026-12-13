@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -8,14 +9,21 @@ import type { PrismaService } from '../../../../infrastructure/prisma/prisma.ser
 import type { TransactionRunner } from '../../../../infrastructure/prisma/transaction.runner';
 import type { AppConfigService } from '../../../../config/app-config.service';
 import { LocalDiskRestrictedStorageAdapter } from '../../../../infrastructure/storage/local-disk-restricted-storage.adapter';
+import { StorageFaultError } from '../../../../infrastructure/storage/storage-diagnostics';
 import type { AuditService } from '../../../iam/audit/audit.service';
 import type { VerificationSettingsService } from '../verification-settings.service';
 import { EvidenceUploadService } from './evidence-upload.service';
+import { CLEANUP_GRACE_SECONDS } from './evidence-cleanup-policy';
 
 const FIRST = Buffer.from('%PDF-1.4\nfirst evidence\n%%EOF\n');
 const REPLACEMENT = Buffer.from('%PDF-1.4\nother evidence\n%%EOF\n');
 const key = 'verification/case-1/asset-1.pdf';
 const digest = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
+const prepareInput = {
+  kind: 'INDIVIDUAL_IDENTITY',
+  declaredMime: 'application/pdf',
+  sizeBytes: FIRST.length,
+} as const;
 
 async function drain(stream: Readable): Promise<Buffer> {
   const chunks: Buffer[] = [];
@@ -54,8 +62,17 @@ async function fixture() {
   let linkedDocument: typeof document | null = null;
   const client = {
     $queryRaw: jest.fn(async () => []),
-    verificationCase: { findUnique: jest.fn(async () => ({ state: 'DRAFT' })) },
+    verificationCase: {
+      findFirst: jest.fn(async () => ({
+        id: row.verificationCaseId,
+        state: row.verificationCase.state,
+        providerProfileId: 'provider-1',
+        requirementsSnapshot: { requirements: [{ kind: prepareInput.kind }] },
+      })),
+      findUnique: jest.fn(async () => ({ state: 'DRAFT' })),
+    },
     verificationDocument: {
+      count: jest.fn(async () => 0),
       findUnique: jest.fn(async () => linkedDocument),
       updateMany: jest.fn(async () => ({ count: 0 })),
       create: jest.fn(async () => {
@@ -64,7 +81,11 @@ async function fixture() {
       }),
     },
     mediaAsset: {
-      findFirst: jest.fn(async () => structuredClone(row)),
+      create: jest.fn(async ({ data }: { data: { id: string; uploadExpiresAt: Date } }) => data),
+      findFirst: jest.fn(async ({ where }: { where: { uploadExpiresAt?: { lte: Date } } }) => {
+        if (where.uploadExpiresAt && row.uploadExpiresAt > where.uploadExpiresAt.lte) return null;
+        return structuredClone(row);
+      }),
       findUnique: jest.fn(async () => structuredClone(row)),
       // The database suite covers SQL isolation. This unit harness controls
       // the exact ordering while retaining the REAL immutable disk adapter.
@@ -176,6 +197,217 @@ describe('restricted evidence content cannot replace a scanned document', () => 
     expect(f.row.sha256).toBe(digest(FIRST));
   });
 
+  it.each([
+    ['denied', 'MEDIA_STORAGE_ACCESS_DENIED'],
+    ['misconfigured', 'MEDIA_STORAGE_MISCONFIGURED'],
+    ['unavailable', 'MEDIA_STORAGE_UNAVAILABLE'],
+  ] as const)(
+    'reports a bounded %s failure and preserves the immutable claim for retry',
+    async (outcome, reason) => {
+      const f = await fixture();
+      roots.push(f.root);
+      const log = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+      const failure = new StorageFaultError(outcome);
+      failure.message = 'private storage path: ' + key;
+      jest.spyOn(f.storage, 'putObjectFromFile').mockRejectedValueOnce(failure);
+      const upload = (bytes: Buffer) =>
+        f.service.acceptContent('owner', f.row.id, Readable.from(bytes), 'application/pdf');
+      const rejection = await upload(FIRST).catch((error: unknown) => error);
+      expect(rejection).toMatchObject({
+        status: 503,
+        code: 'DEPENDENCY_UNAVAILABLE',
+        details: { reason },
+      });
+      expect(log).toHaveBeenCalledWith({
+        msg: 'evidence.upload.storage_failed',
+        operation: 'write',
+        reason,
+      });
+      expect(JSON.stringify([log.mock.calls, rejection])).not.toContain(key);
+      await expect(upload(REPLACEMENT)).rejects.toMatchObject({
+        status: 409,
+        details: { reason: 'CONTENT_ALREADY_STORED' },
+      });
+      expect(f.row.sha256).toBe(digest(FIRST));
+      await expect(upload(FIRST)).resolves.toMatchObject({ sizeBytes: FIRST.length });
+      await expect(f.service.finalize('owner', f.row.id)).resolves.toMatchObject({ created: true });
+    },
+  );
+
+  it('leaves the upload slot free if the remote origin is unavailable', async () => {
+    const f = await fixture();
+    roots.push(f.root);
+    Object.assign(f.storage, {
+      assertReservationReady: jest.fn().mockRejectedValue(new StorageFaultError('denied')),
+    });
+    await expect(f.service.prepare('owner', prepareInput)).rejects.toMatchObject({
+      status: 503,
+      details: { reason: 'MEDIA_STORAGE_ACCESS_DENIED' },
+    });
+    expect(f.client.mediaAsset.create).not.toHaveBeenCalled();
+    expect(f.audit.record).not.toHaveBeenCalled();
+  });
+
+  it('binds the key after commit and flags active retries for prior-origin checks', async () => {
+    const f = await fixture();
+    roots.push(f.root);
+    let committed = false;
+    f.tx.run.mockImplementationOnce(async (callback) => {
+      const result = await callback(f.client);
+      committed = true;
+      return result;
+    });
+    const reserve = jest.fn(async (_key: string, _existing?: boolean) => {
+      expect(committed).toBe(true);
+    });
+    reserve.mockImplementationOnce(async (storageKey) => {
+      expect(committed).toBe(true);
+      f.row.storageKey = storageKey;
+      throw new StorageFaultError('misconfigured');
+    });
+    Object.assign(f.storage, { reserveObject: reserve });
+    await expect(f.service.prepare('owner', prepareInput)).rejects.toMatchObject({
+      status: 503,
+      details: { reason: 'MEDIA_STORAGE_MISCONFIGURED' },
+    });
+    f.client.mediaAsset.create.mockRejectedValue({ code: 'P2002' });
+    await expect(f.service.prepare('owner', prepareInput)).resolves.toMatchObject({
+      created: false,
+      assetId: f.row.id,
+    });
+    expect(reserve).toHaveBeenNthCalledWith(1, f.row.storageKey, undefined);
+    expect(reserve).toHaveBeenNthCalledWith(2, f.row.storageKey, true);
+    f.row.sha256 = digest(FIRST);
+    await f.service.prepare('owner', prepareInput);
+    expect(reserve).toHaveBeenNthCalledWith(3, f.row.storageKey, true);
+    expect(f.audit.record).toHaveBeenCalledTimes(1);
+  });
+
+  it('respects the cleanup grace and never returns an expired reservation to the uploader', async () => {
+    const f = await fixture();
+    roots.push(f.root);
+    const remove = jest.spyOn(f.storage, 'deleteObject');
+    f.row.uploadExpiresAt = new Date(Date.now() - 10_000);
+    await expect(f.service.prepare('owner', prepareInput)).rejects.toMatchObject({
+      status: 409,
+      details: { reason: 'UPLOAD_EXPIRED', retryAfterSeconds: expect.any(Number) },
+    });
+    expect(f.client.mediaAsset.updateMany).not.toHaveBeenCalled();
+    expect(remove).not.toHaveBeenCalled();
+    expect(f.client.mediaAsset.create).not.toHaveBeenCalled();
+  });
+
+  it('releases only the expired slot after confirmed cleanup, keeping the old claim and case link', async () => {
+    const f = await fixture();
+    roots.push(f.root);
+    await f.seedObject(FIRST);
+    f.row.sha256 = digest(FIRST);
+    f.row.uploadExpiresAt = new Date(Date.now() - (CLEANUP_GRACE_SECONDS + 1) * 1000);
+    const { mediaAsset } = f.client;
+    mediaAsset.updateMany.mockImplementation(async ({ data }) => {
+      Object.assign(f.row, data);
+      return { count: 1 };
+    });
+    const remove = f.storage.deleteObject.bind(f.storage);
+    const cleanup = jest.spyOn(f.storage, 'deleteObject').mockImplementation(async (path) => {
+      expect(f.row.erasureStartedAt).toBeInstanceOf(Date);
+      expect(f.row.deletedAt).toBeNull();
+      expect(mediaAsset.create).not.toHaveBeenCalled();
+      await remove(path);
+    });
+    const fresh = await f.service.prepare('owner', prepareInput);
+    expect(fresh.created).toBe(true);
+    expect(fresh.assetId).not.toBe(f.row.id);
+    expect(mediaAsset.updateMany).toHaveBeenNthCalledWith(1, {
+      where: expect.objectContaining({
+        id: f.row.id,
+        visibility: 'RESTRICTED',
+        purpose: null,
+        pendingDocumentKind: prepareInput.kind,
+        pendingServiceCategoryId: null,
+        verificationCaseId: 'case-1',
+        verificationCase: expect.objectContaining({
+          providerProfile: { userId: 'owner', deletedAt: null },
+        }),
+        verificationDocument: null,
+        uploadCompletedAt: null,
+        deletedAt: null,
+        retainUntil: null,
+        scanState: 'PENDING',
+        uploadExpiresAt: f.row.uploadExpiresAt,
+      }),
+      data: { erasureStartedAt: expect.any(Date) },
+    });
+    expect(cleanup).toHaveBeenCalledWith(key);
+    expect(f.row).toMatchObject({
+      deletedAt: expect.any(Date),
+      deletionReason: 'ABANDONED_UPLOAD',
+      verificationCaseId: 'case-1',
+      sha256: digest(FIRST),
+    });
+    expect(await f.storage.head(key)).toBeNull();
+  });
+
+  it('does not erase evidence when a finalize wins the conditional cleanup claim', async () => {
+    const f = await fixture();
+    roots.push(f.root);
+    f.row.uploadExpiresAt = new Date(Date.now() - (CLEANUP_GRACE_SECONDS + 1) * 1000);
+    f.client.mediaAsset.updateMany.mockImplementationOnce(async () => {
+      f.row.uploadCompletedAt = new Date();
+      return { count: 0 };
+    });
+    const remove = jest.spyOn(f.storage, 'deleteObject');
+    await f.service.prepare('owner', prepareInput);
+    expect(remove).not.toHaveBeenCalled();
+    expect(f.row.deletedAt).toBeNull();
+    expect(f.row.erasureStartedAt).toBeNull();
+  });
+
+  it('refuses to release an expired preparation if storage cannot verify its prior origin', async () => {
+    const f = await fixture();
+    roots.push(f.root);
+    f.row.uploadExpiresAt = new Date(Date.now() - (CLEANUP_GRACE_SECONDS + 1) * 1000);
+    const reserve = jest.fn(async () => {
+      expect(f.row.erasureStartedAt).toBeInstanceOf(Date);
+      throw new StorageFaultError('misconfigured');
+    });
+    Object.assign(f.storage, { reserveObject: reserve });
+    const remove = jest.spyOn(f.storage, 'deleteObject');
+    await expect(f.service.prepare('owner', prepareInput)).rejects.toMatchObject({
+      status: 503,
+      details: { reason: 'MEDIA_STORAGE_MISCONFIGURED' },
+    });
+    expect(reserve).toHaveBeenCalledWith(key, true);
+    expect(remove).not.toHaveBeenCalled();
+    expect(f.row.deletedAt).toBeNull();
+    expect(f.client.mediaAsset.create).not.toHaveBeenCalled();
+  });
+
+  it('keeps an expired reservation fenced and retryable when remote cleanup fails', async () => {
+    const f = await fixture();
+    roots.push(f.root);
+    f.row.uploadExpiresAt = new Date(Date.now() - (CLEANUP_GRACE_SECONDS + 1) * 1000);
+    f.client.mediaAsset.updateMany.mockImplementation(async ({ data }) => {
+      Object.assign(f.row, data);
+      return { count: 1 };
+    });
+    const cleanup = jest
+      .spyOn(f.storage, 'deleteObject')
+      .mockRejectedValueOnce(new StorageFaultError('denied'));
+    await expect(f.service.prepare('owner', prepareInput)).rejects.toMatchObject({
+      status: 503,
+      details: { reason: 'MEDIA_STORAGE_ACCESS_DENIED' },
+    });
+    expect(f.row.erasureStartedAt).toBeInstanceOf(Date);
+    expect(f.row.deletedAt).toBeNull();
+    expect(f.client.mediaAsset.create).not.toHaveBeenCalled();
+    await expect(f.service.prepare('owner', prepareInput)).resolves.toMatchObject({
+      created: true,
+    });
+    expect(cleanup).toHaveBeenCalledTimes(2);
+    expect(f.row.deletedAt).toBeInstanceOf(Date);
+  });
+
   it('recovers the same immutable object after a transport reports failure following a successful write', async () => {
     const f = await fixture();
     roots.push(f.root);
@@ -282,7 +514,11 @@ describe('restricted evidence content cannot replace a scanned document', () => 
       const error: unknown = await f.service
         .acceptContent('owner', 'asset-1', Readable.from(FIRST), 'application/pdf')
         .catch((failure: unknown) => failure);
-      expect(error).toMatchObject({ status: 503, code: 'DEPENDENCY_UNAVAILABLE' });
+      expect(error).toMatchObject({
+        status: 503,
+        code: 'DEPENDENCY_UNAVAILABLE',
+        details: { reason: 'MEDIA_STORAGE_UNAVAILABLE' },
+      });
       expect(String(error)).not.toContain(key);
       if (fault === 'read') expect(stream.destroyed).toBe(true);
       expect(remove).not.toHaveBeenCalled();

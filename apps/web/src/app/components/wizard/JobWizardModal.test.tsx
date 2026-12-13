@@ -1373,6 +1373,24 @@ describe('JobWizardModal — Phase 3 native media upload', () => {
     }
   });
 
+  it('keeps a valid HEIC attachment removable when this browser cannot preview the file', async () => {
+    const original = URL.createObjectURL;
+    URL.createObjectURL = () => 'blob:heic-preview';
+    try {
+      renderWizard();
+      fireEvent.change(await screen.findByTestId('job-wizard-media-input'), {
+        target: { files: [makeFile('example.heic', 'image/heic')] },
+      });
+      fireEvent.error(screen.getByAltText('example.heic'));
+      expect(screen.getByText('No preview')).toBeInTheDocument();
+      expect(screen.getByText('example.heic')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
+      expect(screen.queryByText('example.heic')).not.toBeInTheDocument();
+    } finally {
+      URL.createObjectURL = original;
+    }
+  });
+
   it('accepts up to 6 files', async () => {
     URL.createObjectURL = (() => 'blob:mock') as typeof URL.createObjectURL;
     URL.revokeObjectURL = (() => {}) as typeof URL.revokeObjectURL;
@@ -1488,6 +1506,74 @@ describe('JobWizardModal — Phase 7 media upload', () => {
           entry.title === 'Photo upload failed',
       );
   }
+
+  it('explains the real file limit before publication and keeps only supported, nonempty files', async () => {
+    renderWizard();
+    expect(await screen.findByText(/Up to 6 files, 10 MB each/)).toBeInTheDocument();
+    fireEvent.change(screen.getByTestId('job-wizard-media-input'), {
+      target: {
+        files: [
+          makeImageFile('empty.png', 0),
+          new File(['bad'], 'untrusted.svg', { type: 'image/svg+xml' }),
+          makeImageFile('large.png', 10 * 1024 * 1024 + 1),
+          makeImageFile('kept.png'),
+        ],
+      },
+    });
+    expect(await screen.findByRole('alert')).toHaveTextContent('Files not added: 3');
+    expect(screen.getByAltText('kept.png')).toBeInTheDocument();
+    expect(document.querySelectorAll('img[src^="blob:mock"]')).toHaveLength(1);
+    expect(mock.history.post).toHaveLength(0);
+  });
+
+  it('reports the real upload stage and retries publication using the same confirmed asset', async () => {
+    mock.onGet('/v1/me/addresses').reply(200, { items: [DEFAULT_ADDRESS] });
+    const assetId = 'asset00000000000000000000';
+    mock.onPost('/v1/media/presigned-url').reply(200, {
+      items: [
+        {
+          assetId,
+          uploadUrl: 'https://upload.example/p',
+          fileUrl: 'https://example.test/request.png',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        },
+      ],
+    });
+    mock.onPost('/v1/media/request-attachments/finalize').reply(200, { items: [{ assetId }] });
+    mock
+      .onPost('/v1/me/requests')
+      .replyOnce(503)
+      .onPost('/v1/me/requests')
+      .reply(201, { id: 'request-1', status: 'PENDING' });
+    let complete!: (response: Response) => void;
+    globalThis.fetch = vi.fn(
+      () =>
+        new Promise<Response>((resolve) => {
+          complete = resolve;
+        }),
+    );
+    renderWizard();
+    fireEvent.change(await screen.findByTestId('job-wizard-media-input'), {
+      target: { files: [makeImageFile('job.png')] },
+    });
+    await advanceToStep2();
+    await awaitDefaultAddressFilled();
+    fireEvent.click(screen.getByRole('button', { name: /confirm job/i }));
+    expect(await screen.findByText('Uploaded 0 of 1')).toBeInTheDocument();
+    expect(screen.getByRole('progressbar')).toHaveAttribute('max', '1');
+    await act(async () => complete(new Response(null, { status: 204 })));
+    await screen.findByRole('alert');
+    fireEvent.click(screen.getByRole('button', { name: /confirm job/i }));
+    await screen.findByRole('heading', { name: 'Job Posted! 🎉' });
+    const posts = mock.history.post
+      .filter((req) => req.url === '/v1/me/requests')
+      .map((req) => JSON.parse(req.data));
+    expect(posts).toHaveLength(2);
+    expect(posts[0].mediaAssetIds).toEqual([assetId]);
+    expect(posts[1]).toEqual(posts[0]);
+    expect(mock.history.post.filter((req) => req.url?.startsWith('/v1/media/'))).toHaveLength(2);
+    expect(globalThis.fetch).toHaveBeenCalledOnce();
+  });
 
   it('pre-uploads, finalizes, and forwards confirmed asset ids into the request', async () => {
     mock.onGet('/v1/me/addresses').reply(200, { items: [DEFAULT_ADDRESS] });

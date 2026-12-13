@@ -1,3 +1,4 @@
+import { b2Fields, validateB2 } from '../../../config/backblaze.config';
 import { z } from 'zod';
 const schema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'staging', 'production']).default('development'),
@@ -11,7 +12,8 @@ const schema = z.object({
   DISPUTE_WORKER_APPROVAL_REF: z.string().default(''),
   DISPUTE_WORKER_INFRA_REF: z.string().default(''),
   METRICS_TOKEN: z.string().default(''),
-  STORAGE_DRIVER: z.enum(['local', 's3']).default('local'),
+  ...b2Fields,
+  STORAGE_DRIVER: z.enum(['local', 's3', 'b2']).default('local'),
   RESTRICTED_STORAGE_DIR: z.string().default(''),
   S3_ENDPOINT: z.string().url().optional(),
   // Shared restricted storage reads this provider setting at construction.
@@ -29,7 +31,7 @@ const schema = z.object({
 });
 /** References are operator inputs, not evidence of Product/Privacy approval. */
 export function workspaceWorkerConfig(env: NodeJS.ProcessEnv) {
-  const p = schema.safeParse(env);
+  const p = schema.superRefine(validateB2).safeParse(env);
   if (!p.success) throw new Error('dispute-worker-invalid-configuration');
   const c = p.data;
   if (c.S3_PORTFOLIO_PRIVACY_MODE === 'minio') {

@@ -76,6 +76,14 @@ export interface RestrictedErasureReceipt {
 export abstract class RestrictedObjectStoragePort {
   close(): void {}
 
+  /** Resolve a remote storage origin before allocating a unique upload slot. */
+  assertReservationReady?(): Promise<void>;
+
+  /** Bind a preparation to its storage origin before handing it to the
+   * uploader. For an existing slot, verify the prior origin before binding
+   * any key that could still belong to a different backend. */
+  reserveObject?(key: string, existing?: boolean): Promise<void>;
+
   /** Stronger than DELETE: verify the exact primary object AND its versions
    * are absent. Replicas, backups and local staging are separate inventories.
    * A new/custom adapter must explicitly implement this; never fake success. */

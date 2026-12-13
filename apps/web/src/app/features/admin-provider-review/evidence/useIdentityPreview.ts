@@ -8,7 +8,7 @@ export type IdentityPreviewState =
   | { status: 'loading' }
   | { status: 'image'; url: string }
   | { status: 'pdf'; blob: Blob }
-  | { status: 'unavailable' | 'unsupported' | 'expired' | 'sessionExpired' };
+  | { status: 'unavailable' | 'temporary' | 'unsupported' | 'expired' | 'sessionExpired' };
 
 /** Only mounted after an explicit click. Restricted bytes never enter query/storage caches. */
 export function useIdentityPreview(documentId: string, allowed: boolean, attempt: number) {
@@ -64,7 +64,15 @@ export function useIdentityPreview(documentId: string, allowed: boolean, attempt
       })
       .catch((failure: unknown) => {
         if (controller.signal.aborted) return;
-        publish({ status: requestStatus(failure) === 401 ? 'sessionExpired' : 'unavailable' });
+        const status = requestStatus(failure);
+        publish({
+          status:
+            status === 401
+              ? 'sessionExpired'
+              : status === 429 || (status ?? 0) >= 500
+                ? 'temporary'
+                : 'unavailable',
+        });
       });
     return () => {
       window.removeEventListener('auth:session-expired', expired);

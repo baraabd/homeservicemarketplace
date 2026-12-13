@@ -1,9 +1,10 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import MockAdapter from 'axios-mock-adapter';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 import { api } from '../../../../lib/api';
+import * as portfolioApi from '../../../../lib/provider/provider-portfolio-api';
 import { LanguageProvider } from '../../../i18n/LanguageContext';
 import { PortfolioSection } from './PortfolioSection';
 import { PORTFOLIO_COPY } from './portfolio-copy';
@@ -57,6 +58,7 @@ beforeEach(() => {
 afterEach(() => {
   mock.restore();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe('loading and failure', () => {
@@ -127,6 +129,37 @@ describe('a populated gallery', () => {
     fireEvent.click(screen.getByRole('button', { name: PORTFOLIO_COPY.en.retryImages }));
     await screen.findByText(PORTFOLIO_COPY.en.imageLoadFailed);
     expect(mock.history.get.filter((request) => request.url === resource)).toHaveLength(2);
+  });
+
+  it('retries only failed authenticated reads without re-downloading neighboring photos', async () => {
+    const first = '/v1/me/provider/portfolio/a/media';
+    const second = '/v1/me/provider/portfolio/b/media';
+    const photo = new Blob(['image bytes'], { type: 'image/png' });
+    vi.stubGlobal(
+      'URL',
+      class extends URL {
+        static createObjectURL = vi.fn(() => 'blob:portfolio-preview');
+        static revokeObjectURL = vi.fn();
+      },
+    );
+    mock.onGet(PORTFOLIO_URL).reply(200, {
+      items: [
+        item({ id: 'a', title: 'Kitchen', media: { url: first } }),
+        item({ id: 'b', title: 'Bath', media: { url: second } }),
+      ],
+      remainingSlots: 10,
+      maxItems: 12,
+    });
+    mock.onGet(first).reply(200, photo);
+    mock.onGet(second).replyOnce(503);
+    mock.onGet(second).reply(200, photo);
+    renderSection();
+    const healthy = await screen.findByAltText('Kitchen');
+    fireEvent.click(await screen.findByRole('button', { name: PORTFOLIO_COPY.en.retryImages }));
+    expect(await screen.findByAltText('Bath')).toBeInTheDocument();
+    expect(screen.getByAltText('Kitchen')).toBe(healthy);
+    expect(mock.history.get.filter((request) => request.url === first)).toHaveLength(1);
+    expect(mock.history.get.filter((request) => request.url === second)).toHaveLength(2);
   });
 
   it('says how many slots remain', async () => {
@@ -263,6 +296,97 @@ describe('uploading', () => {
     const alert = await screen.findByTestId('portfolio-error');
     expect(alert).toHaveTextContent(PORTFOLIO_COPY.en.errUNKNOWN);
     expect(alert).not.toHaveTextContent('SOMETHING_NEW_2027');
+  });
+
+  it('announces transfer and save stages in Arabic and retries a lost attach without a second PUT', async () => {
+    const t = PORTFOLIO_COPY.ar;
+    const prepare = vi.spyOn(portfolioApi, 'preparePortfolioUpload').mockResolvedValue({
+      uploadUrl: 'https://example.test/temporary-grant',
+      storageKey: 'portfolio-staging/provider/photo.jpg',
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+    });
+    let finish!: () => void;
+    let report!: (value: number) => void;
+    const transfer = vi.spyOn(portfolioApi, 'uploadPortfolioFile').mockImplementation(
+      (_url, _file, progress) =>
+        new Promise<void>((resolve) => {
+          report = progress!;
+          finish = resolve;
+        }),
+    );
+    mock.onPost(PORTFOLIO_URL).replyOnce(503, {
+      error: { code: 'DEPENDENCY_UNAVAILABLE', details: { reason: 'MEDIA_STORAGE_UNAVAILABLE' } },
+    });
+    mock.onPost(PORTFOLIO_URL).reply(201, item());
+    renderSection('ar');
+    const input = await screen.findByLabelText(t.fileInputLabel);
+    fireEvent.change(input, {
+      target: { files: [new File(['photo'], 'work.jpg', { type: 'image/jpeg' })] },
+    });
+    const panel = within(screen.getByTestId('portfolio-consent'));
+    fireEvent.click(panel.getByRole('checkbox'));
+    const send = panel.getByRole('button', { name: t.addButton });
+    fireEvent.click(send);
+    await waitFor(() => expect(transfer).toHaveBeenCalledOnce());
+    expect(input).toBeDisabled();
+    expect(panel.getByRole('checkbox')).toBeDisabled();
+    expect(panel.getByRole('button', { name: t.uploadCancel })).toBeDisabled();
+    expect(send).toBeDisabled();
+    act(() => report(62));
+    expect(panel.getByRole('progressbar', { name: t.uploading })).toHaveAttribute(
+      'aria-valuenow',
+      '62',
+    );
+    act(() => report(100));
+    expect(panel.getByRole('status')).toHaveTextContent(t.saving);
+    expect(panel.queryByRole('progressbar')).toBeNull();
+    expect(mock.history.post).toHaveLength(0);
+    act(() => finish());
+    expect(await screen.findByTestId('portfolio-error')).toHaveTextContent(
+      t.errDEPENDENCY_UNAVAILABLE,
+    );
+    expect(send).toBeEnabled();
+    fireEvent.click(send);
+    await waitFor(() => expect(screen.queryByTestId('portfolio-consent')).toBeNull());
+    expect(prepare).toHaveBeenCalledOnce();
+    expect(transfer).toHaveBeenCalledOnce();
+    expect(mock.history.post).toHaveLength(2);
+    expect(mock.history.post[0].data).toEqual(mock.history.post[1].data);
+    expect(mock.history.post[0].data).not.toContain('temporary-grant');
+  });
+
+  it('obtains a fresh write-once grant after a failed transfer', async () => {
+    const prepare = vi.spyOn(portfolioApi, 'preparePortfolioUpload');
+    for (const id of ['one', 'two']) {
+      prepare.mockResolvedValueOnce({
+        uploadUrl: 'https://example.test/' + id,
+        storageKey: 'portfolio-staging/provider/' + id + '.jpg',
+        expiresAt: new Date(Date.now() + 60_000).toISOString(),
+      });
+    }
+    vi.spyOn(portfolioApi, 'uploadPortfolioFile')
+      .mockRejectedValueOnce(new portfolioApi.PortfolioUploadError('UPLOAD_CONFLICT', 409))
+      .mockResolvedValueOnce(undefined);
+    mock.onPost(PORTFOLIO_URL).reply(201, item());
+    renderSection();
+    fireEvent.change(await screen.findByLabelText(PORTFOLIO_COPY.en.fileInputLabel), {
+      target: { files: [new File(['photo'], 'work.jpg', { type: 'image/jpeg' })] },
+    });
+    const panel = within(screen.getByTestId('portfolio-consent'));
+    fireEvent.click(panel.getByRole('checkbox'));
+    const send = panel.getByRole('button', { name: PORTFOLIO_COPY.en.addButton });
+    fireEvent.click(send);
+    expect(await screen.findByTestId('portfolio-error')).toHaveTextContent(
+      PORTFOLIO_COPY.en.errUPLOAD_CONFLICT,
+    );
+    expect(mock.history.post).toHaveLength(0);
+    fireEvent.click(send);
+    await waitFor(() => expect(screen.queryByTestId('portfolio-consent')).toBeNull());
+    expect(prepare).toHaveBeenCalledTimes(2);
+    expect(mock.history.post).toHaveLength(1);
+    expect(JSON.parse(mock.history.post[0].data).storageKey).toBe(
+      'portfolio-staging/provider/two.jpg',
+    );
   });
 
   it('lets the provider abandon a chosen file', async () => {

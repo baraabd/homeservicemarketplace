@@ -18,7 +18,7 @@ const http = require('node:http');
 const net = require('node:net');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
-const { localApiLaunch } = require('./start-api.cjs');
+const { localApiLaunch, mediaStartupMessage } = require('./start-api.cjs');
 
 const ROOT = path.resolve(__dirname, '../..');
 const POLL_MS = 1_000;
@@ -117,7 +117,7 @@ async function main({ log = console.log } = {}) {
     process.exitCode = 1;
     return;
   }
-  log('Local media enabled: project disk storage; no S3/CDN is required.');
+  log(mediaStartupMessage(launch.env.STORAGE_DRIVER));
   const child = spawn(process.execPath, [nest, ...launch.args], {
     cwd: launch.cwd,
     env: launch.env,

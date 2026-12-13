@@ -58,7 +58,6 @@ export function AdminVerificationCaseWorkspace({
   const [commandError, setCommandError] = useState<{ caseId: string; status: number } | null>(null);
   const [reviewVersions, setReviewVersions] = useState<Record<string, number>>({});
   const errorStatus = commandError?.caseId === openCaseId ? commandError.status : null;
-  const evidence = useEvidenceDownload();
 
   const caseQuery = useQuery({
     queryKey: openCaseId ? caseKey(openCaseId) : ['admin', 'verification', 'case', 'none'],
@@ -111,6 +110,9 @@ export function AdminVerificationCaseWorkspace({
     [401, 403, 404].includes(
       (caseQuery.error as { response?: { status?: number } })?.response?.status ?? 0,
     );
+  const evidence = useEvidenceDownload(
+    readDenied ? [] : (kase?.documents.filter((doc) => doc.viewable).map((doc) => doc.id) ?? []),
+  );
   async function refreshCase() {
     const refreshedCaseId = openCaseId;
     const response = await caseQuery.refetch();
@@ -209,6 +211,7 @@ export function AdminVerificationCaseWorkspace({
                 isError={caseQuery.isError}
                 readOnly={readOnly}
                 onView={readOnly ? undefined : evidence.open}
+                openingId={evidence.openingId}
               />
 
               {evidence.failed && (

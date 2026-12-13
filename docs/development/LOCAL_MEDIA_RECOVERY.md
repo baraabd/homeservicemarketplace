@@ -56,8 +56,9 @@ historical locations in the current checkout are considered. No files are
 copied, moved, merged or erased during resolution. Outside a recognized
 workspace, the existing working-directory default remains available.
 
-Native development commands explicitly select the local driver and a local
-API upload origin. See [local image storage](local-media.md) for normal startup,
+Native development defaults to disk with a local API upload origin.
+The [Backblaze B2](backblaze-b2.md) profile is opt-in.
+See [local image storage](local-media.md) for normal startup,
 project folder locations, and the production/CDN transition.
 
 A local root already carrying `.hsm-storage-root.json` retains that exact

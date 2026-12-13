@@ -1,3 +1,4 @@
+import { PrismaService } from '../prisma/prisma.service';
 import { TelemetryService } from '../telemetry/telemetry.service';
 import { Module } from '@nestjs/common';
 
@@ -15,7 +16,13 @@ export async function selectPublicStorage(
   config: AppConfigService,
   local: LocalDiskStorageAdapter,
   telemetry?: TelemetryService,
+  prisma?: PrismaService,
 ): Promise<StoragePort> {
+  if (config.get('STORAGE_DRIVER') === 'b2') {
+    if (!prisma) throw new Error('B2 requires a database version store');
+    const { B2StorageAdapter } = await import('./b2-storage.adapter');
+    return new B2StorageAdapter(config, prisma.client, telemetry);
+  }
   if (config.get('STORAGE_DRIVER') !== 's3') return local;
   const { S3StorageAdapter } = await import('./s3-storage.adapter');
   return new S3StorageAdapter(config, telemetry);
@@ -25,7 +32,13 @@ export async function selectRestrictedStorage(
   config: AppConfigService,
   local: LocalDiskRestrictedStorageAdapter,
   telemetry?: TelemetryService,
+  prisma?: PrismaService,
 ): Promise<RestrictedObjectStoragePort> {
+  if (config.get('STORAGE_DRIVER') === 'b2') {
+    if (!prisma) throw new Error('B2 requires a database version store');
+    const { B2RestrictedStorageAdapter } = await import('./b2-storage.adapter');
+    return new B2RestrictedStorageAdapter(config, prisma.client, telemetry);
+  }
   if (config.get('STORAGE_DRIVER') !== 's3') return local;
   const { S3RestrictedStorageAdapter } = await import('./s3-restricted-storage.adapter');
   return new S3RestrictedStorageAdapter(config, telemetry);
@@ -37,7 +50,7 @@ export async function selectRestrictedStorage(
 // STORAGE_DRIVER, so the rest of the codebase imports `StoragePort`
 // and never knows which concrete implementation it has.
 //
-// S3 adapters are loaded lazily only when STORAGE_DRIVER=s3. This is
+// S3 adapters are loaded lazily only when selecting a cloud driver. This is
 // deliberate: importing the AWS SDK adds a large CommonJS module graph and
 // used to slow every LOCAL development boot even though local storage was
 // selected. Local development must not pay the S3 startup cost.
@@ -69,6 +82,7 @@ export async function selectRestrictedStorage(
         AppConfigService,
         LocalDiskStorageAdapter,
         { token: TelemetryService, optional: true },
+        { token: PrismaService, optional: true },
       ],
       useFactory: selectPublicStorage,
     },
@@ -78,6 +92,7 @@ export async function selectRestrictedStorage(
         AppConfigService,
         LocalDiskRestrictedStorageAdapter,
         { token: TelemetryService, optional: true },
+        { token: PrismaService, optional: true },
       ],
       useFactory: selectRestrictedStorage,
     },

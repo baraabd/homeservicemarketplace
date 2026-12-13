@@ -107,10 +107,12 @@ function DocumentRow({
   doc,
   lang,
   onView,
+  openingId,
   readOnly = false,
 }: {
   doc: AdminVerificationDocument;
   lang: Lang;
+  openingId?: string | null;
   onView?: (documentId: string) => void;
   readOnly?: boolean;
 }) {
@@ -162,7 +164,8 @@ function DocumentRow({
           every future scan state viewable by default. */}
       <button
         type="button"
-        disabled={readOnly || !doc.viewable}
+        disabled={readOnly || !doc.viewable || !!openingId}
+        aria-busy={openingId === doc.id}
         onClick={() => onView?.(doc.id)}
         // 44x44 minimum touch target (WCAG 2.2 AA target size).
         className="shrink-0 inline-flex items-center justify-center gap-1 px-3 rounded-2xl bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200 disabled:opacity-40 disabled:cursor-not-allowed"
@@ -170,7 +173,7 @@ function DocumentRow({
         aria-label={doc.viewable ? `${copy.view}: ${kind}` : `${copy.notViewable}: ${kind}`}
       >
         <Lock size={11} aria-hidden />
-        {doc.viewable ? copy.view : copy.notViewable}
+        {openingId === doc.id ? copy.loading : doc.viewable ? copy.view : copy.notViewable}
       </button>
     </li>
   );
@@ -182,12 +185,14 @@ export function VerificationEvidencePanel({
   isLoading,
   isError,
   onView,
+  openingId,
   readOnly = false,
 }: {
   verificationCase: AdminVerificationCase | null | undefined;
   lang: Lang;
   isLoading?: boolean;
   isError?: boolean;
+  openingId?: string | null;
   onView?: (documentId: string) => void;
   readOnly?: boolean;
 }) {
@@ -266,6 +271,7 @@ export function VerificationEvidencePanel({
                   doc={doc}
                   lang={lang}
                   onView={onView}
+                  openingId={openingId}
                   readOnly={readOnly}
                 />
               ))}

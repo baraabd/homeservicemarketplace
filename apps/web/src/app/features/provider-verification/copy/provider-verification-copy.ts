@@ -338,6 +338,29 @@ export const UI_COPY: Record<Lang, Record<string, string>> = {
     applicationNext:
       'Your identity documents are with our team. Return to your application to complete any remaining steps and send it for review.',
     uploadFailed: 'We could not upload this document. Try again.',
+    uploadUnavailable:
+      'Document storage is temporarily unavailable. Try again shortly with the same file.',
+    uploadStorageSetup:
+      'A storage issue needs attention from support. Keep the original file and retry after the issue is resolved.',
+    uploadNetwork: 'We lost the connection. Reconnect and retry this file.',
+    uploadExpired:
+      'The upload window expired. It may take up to 5 minutes to reopen. Then select your document again.',
+    uploadConflict: 'We could not confirm the document. Refresh your status before trying again.',
+    uploadDifferentFile:
+      'A different file was selected for an unfinished upload. Retry the original file or contact support.',
+    uploadAlreadyComplete:
+      'This upload is already complete. Refresh your status to see the document.',
+    uploadInvalidFile: 'Choose a readable JPG, PNG or PDF file that is not empty.',
+    uploadTooLarge: 'This file is too large. Choose a smaller copy with all details still legible.',
+    uploadAccess:
+      'We could not confirm your access. Sign in again and check your verification status.',
+    uploadRateLimited: 'Too many upload attempts. Wait a little before trying again.',
+    uploadPreparing: 'Preparing your document…',
+    uploadSending: 'Uploading your document…',
+    uploadSaving: 'Confirming that your document was saved…',
+    uploadRetry: 'Retry the same file',
+    uploadResume: 'Retry confirmation',
+    uploadHint: 'JPG, PNG or PDF. Only you and authorized reviewers can view this document.',
     resubmit: 'Send updates for review',
     retry: 'Try again',
     refresh: 'Refresh status',
@@ -369,6 +392,25 @@ export const UI_COPY: Record<Lang, Record<string, string>> = {
     applicationNext:
       'مستندات هويتك لدى فريقنا. عد إلى طلب الانضمام لاستكمال الخطوات المتبقية وإرساله للمراجعة.',
     uploadFailed: 'تعذر رفع هذا المستند. أعد المحاولة.',
+    uploadUnavailable: 'خدمة حفظ المستندات غير متاحة مؤقتًا. أعد المحاولة بعد قليل بالملف نفسه.',
+    uploadStorageSetup:
+      'يتطلب حفظ المستند تدخل فريق الدعم. احتفظ بالملف الأصلي وأعد المحاولة بعد معالجة المشكلة.',
+    uploadNetwork: 'انقطع الاتصال. تحقّق من اتصالك ثم أعد المحاولة بالملف نفسه.',
+    uploadExpired: 'انتهت مهلة الرفع. انتظر حتى ٥ دقائق ثم اختر المستند من جديد.',
+    uploadConflict: 'تعذّر تأكيد حفظ المستند. حدّث الحالة قبل إعادة المحاولة.',
+    uploadDifferentFile: 'لم يكتمل رفع الملف السابق. أعد المحاولة بالملف الأصلي أو تواصل مع الدعم.',
+    uploadAlreadyComplete: 'اكتمل رفع هذا المستند من قبل. حدّث الحالة لرؤيته.',
+    uploadInvalidFile: 'اختر ملفًا قابلًا للقراءة وغير فارغ بصيغة JPG أو PNG أو PDF.',
+    uploadTooLarge: 'حجم الملف كبير جدًا. اختر نسخة أصغر مع الحفاظ على وضوح التفاصيل.',
+    uploadAccess: 'تعذّر تأكيد صلاحية الوصول. سجّل الدخول مجددًا وتحقّق من حالة التوثيق.',
+    uploadRateLimited: 'تكررت محاولات الرفع. انتظر قليلًا ثم أعد المحاولة.',
+    uploadPreparing: 'جارٍ تجهيز المستند…',
+    uploadSending: 'جارٍ رفع المستند…',
+    uploadSaving: 'جارٍ تأكيد حفظ المستند…',
+    uploadRetry: 'إعادة المحاولة بالملف نفسه',
+    uploadResume: 'إعادة محاولة تأكيد الحفظ',
+    uploadHint:
+      'نقبل ملفات JPG و PNG و PDF. يقتصر الاطلاع على المستند عليك وعلى المراجعين المخوّلين.',
     resubmit: 'إرسال التعديلات للمراجعة',
     retry: 'أعد المحاولة',
     refresh: 'تحديث الحالة',

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
-import { Download, Expand, RotateCw, ZoomIn, ZoomOut } from 'lucide-react';
+import { Download, Expand, Loader2, RotateCw, ZoomIn, ZoomOut } from 'lucide-react';
 import type { AdminVerificationDocument } from '@homeservicemarketplace/contracts';
 import { REVIEW_COPY, type ReviewLanguage } from '../copy';
 import { ReviewDialog } from '../components/ReviewDialog';
@@ -38,7 +38,7 @@ export function IdentityEvidenceViewer({
   }, [onRendered]);
   const markRendered = useCallback(() => renderedRef.current?.(), []);
   const preview = useIdentityPreview(document.id, allowed && !renderFailed, attempt);
-  const download = useEvidenceDownload();
+  const download = useEvidenceDownload(allowed ? [document.id] : []);
   const viewportRef = useRef<HTMLDivElement>(null);
   const [viewport, setViewport] = useState({ width: 640, height: 420 });
   const [natural, setNatural] = useState({ width: 1, height: 1 });
@@ -72,7 +72,9 @@ export function IdentityEvidenceViewer({
         ? t.sessionExpired
         : preview.status === 'unsupported'
           ? t.unsupported
-          : t.unavailable;
+          : preview.status === 'temporary'
+            ? t.temporary
+            : t.unavailable;
   return (
     <ReviewDialog
       open
@@ -130,7 +132,10 @@ export function IdentityEvidenceViewer({
         </div>
         {preview.status === 'loading' ? (
           <div className="ar-evidence-placeholder" role="status">
-            {common.loading}
+            <span className="flex items-center gap-2">
+              <Loader2 className="motion-safe:animate-spin" size={18} aria-hidden />
+              {t.loading}
+            </span>
           </div>
         ) : preview.status === 'image' ? (
           <div className="ar-evidence-scroll" role="region" aria-label={t.pan} tabIndex={0}>
@@ -197,11 +202,12 @@ export function IdentityEvidenceViewer({
           <button
             type="button"
             className="ar-button"
-            disabled={!allowed || preview.status === 'sessionExpired'}
+            disabled={!allowed || preview.status === 'sessionExpired' || !!download.openingId}
+            aria-busy={!!download.openingId}
             onClick={() => download.open(document.id)}
           >
             <Download size={16} aria-hidden />
-            {common.download}
+            {download.openingId ? common.downloading : common.download}
           </button>
         </div>
         {download.failed && (

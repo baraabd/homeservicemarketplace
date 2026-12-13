@@ -71,6 +71,19 @@ describe('private portfolio inspection', () => {
     expect(screen.getByRole('button', { name: 'Reject image' })).toBeDisabled();
     expect(mock.history.patch).toHaveLength(0);
   });
+  it('identifies temporary storage failures and retrieves a fresh authenticated preview on retry', async () => {
+    mock.onGet(`${ROOT}/image-1/media`).reply(503, { message: 'private-storage-key' });
+    setup();
+    fireEvent.click(await screen.findByTestId('review-portfolio-open-image-1'));
+    expect(await screen.findByRole('alert')).toHaveTextContent('temporarily unavailable');
+    expect(document.body).not.toHaveTextContent('private-storage-key');
+    expect(screen.getByRole('button', { name: 'Approve image' })).toBeDisabled();
+    mock.onGet(`${ROOT}/image-1/media`).reply(200, new Blob(['image'], { type: 'image/png' }));
+    fireEvent.click(screen.getByTestId('review-portfolio-media-retry'));
+    fireEvent.load(await screen.findByRole('img'));
+    expect(screen.getByRole('button', { name: 'Approve image' })).toBeEnabled();
+    expect(mock.history.get.filter((req) => req.url?.endsWith('/media'))).toHaveLength(2);
+  });
   it('enables approval only after the inspected image is displayed and submits that revision', async () => {
     mock
       .onPatch(`${ROOT}/image-1/review`)

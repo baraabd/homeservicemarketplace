@@ -15,6 +15,7 @@ import { downloadEvidenceDocument, filenameFromDisposition } from './evidence-do
 //      else's passport alive in the page for as long as the tab lives, which is
 //      the lifetime the streaming design exists to avoid.
 
+const image = new Blob(['fixture'], { type: 'image/jpeg' });
 let mock: MockAdapter;
 let created: string[];
 let revoked: string[];
@@ -86,7 +87,7 @@ describe('downloadEvidenceDocument', () => {
     mock.onGet(/verification\/documents/).reply((config) => {
       url = config.url;
       responseType = config.responseType;
-      return [200, 'bytes', { 'content-disposition': 'attachment; filename="passport.jpg"' }];
+      return [200, image, { 'content-disposition': 'attachment; filename="passport.jpg"' }];
     });
 
     await downloadEvidenceDocument('doc-1');
@@ -98,7 +99,7 @@ describe('downloadEvidenceDocument', () => {
   it('names the saved file what the server said to call it', async () => {
     mock
       .onGet(/verification\/documents/)
-      .reply(200, 'bytes', { 'content-disposition': 'attachment; filename="passport.jpg"' });
+      .reply(200, image, { 'content-disposition': 'attachment; filename="passport.jpg"' });
 
     await downloadEvidenceDocument('doc-1');
 
@@ -107,7 +108,7 @@ describe('downloadEvidenceDocument', () => {
   });
 
   it('falls back to the document id when the server sent no name', async () => {
-    mock.onGet(/verification\/documents/).reply(200, 'bytes');
+    mock.onGet(/verification\/documents/).reply(200, image);
 
     await downloadEvidenceDocument('doc-1');
 
@@ -115,7 +116,7 @@ describe('downloadEvidenceDocument', () => {
   });
 
   it('releases the object URL', async () => {
-    mock.onGet(/verification\/documents/).reply(200, 'bytes');
+    mock.onGet(/verification\/documents/).reply(200, image);
 
     await downloadEvidenceDocument('doc-1');
     // Released one task later, not inline — a synchronous revoke can cancel a
@@ -127,8 +128,20 @@ describe('downloadEvidenceDocument', () => {
     expect(created).toHaveLength(1);
   });
 
+  it.each(['text/html', 'application/json', 'image/svg+xml'])(
+    'refuses unexpected download bodies (%s)',
+    async (type) => {
+      mock.onGet(/verification\/documents/).reply(200, new Blob(['error'], { type }));
+      await expect(downloadEvidenceDocument('doc-1')).rejects.toThrow(
+        'Unsupported evidence response',
+      );
+      expect(clicks).toEqual([]);
+      expect(created).toEqual([]);
+    },
+  );
+
   it('leaves no anchor behind in the document', async () => {
-    mock.onGet(/verification\/documents/).reply(200, 'bytes');
+    mock.onGet(/verification\/documents/).reply(200, image);
 
     await downloadEvidenceDocument('doc-1');
 
@@ -150,7 +163,7 @@ describe('downloadEvidenceDocument', () => {
     let url: string | undefined;
     mock.onGet(/verification\/documents/).reply((config) => {
       url = config.url;
-      return [200, 'bytes'];
+      return [200, image];
     });
 
     await downloadEvidenceDocument('a/../b');

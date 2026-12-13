@@ -271,6 +271,42 @@ describe('restricted identity preview', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(REVIEW_COPY.en.conflict);
     expect(screen.queryByText('private-storage-key-must-not-render')).not.toBeInTheDocument();
   });
+  it('allows an explicit private retry after a transient outage without leaking the failure body', async () => {
+    mock.onGet(PATH).reply(503, { message: 'secret-storage-key' });
+    setup(fixture(), 'ar');
+    fireEvent.click(screen.getByTestId('review-evidence-document-1'));
+    expect(await screen.findByRole('alert')).toHaveTextContent('تعذّر تحميل الوثيقة مؤقتًا');
+    expect(document.body).not.toHaveTextContent('secret-storage-key');
+    mock.onGet(PATH).reply(200, new Blob(['image'], { type: 'image/png' }));
+    fireEvent.click(screen.getByRole('button', { name: 'إعادة فتح الوثيقة' }));
+    expect(await screen.findByTestId('identity-evidence-image')).toBeInTheDocument();
+    expect(mock.history.get.map((req) => req.url)).toEqual([PATH, PATH]);
+  });
+
+  it('deduplicates downloads and aborts the authenticated request if access is revoked mid-read', async () => {
+    let complete!: (result: [number, Blob]) => void;
+    mock.onGet(PATH).reply(
+      () =>
+        new Promise((resolve) => {
+          complete = resolve;
+        }),
+    );
+    const { update } = setup();
+    const button = screen.getByTestId('review-evidence-download-document-1');
+    fireEvent.click(button);
+    expect(button).toBeDisabled();
+    expect(button).toHaveTextContent('Downloading securely');
+    fireEvent.click(button);
+    await waitFor(() => expect(mock.history.get).toHaveLength(1));
+    expect(mock.history.get[0].withCredentials).toBe(true);
+    const next = fixture();
+    next.permissions.canViewEvidence = false;
+    update(next);
+    await waitFor(() => expect(mock.history.get[0].signal?.aborted).toBe(true));
+    await act(async () => complete([200, new Blob(['late'], { type: 'image/png' })]));
+    expect(URL.createObjectURL).not.toHaveBeenCalled();
+  });
+
   it('normalizes a safe response MIME with parameters without rejecting a valid image', async () => {
     mock.onGet(PATH).reply(200, new Blob(['PNG fixture'], { type: 'image/png; charset=binary' }));
     setup();
