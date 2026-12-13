@@ -131,7 +131,7 @@ export function UsersSection({ lang }: { lang: string }) {
       status: isAr ? 'الحالة' : 'Status',
       // Phase 4: a THIRD column, because admin standing is a separate axis
       // from the account status next to it.
-      adminAccess: isAr ? 'وصول الإدارة' : 'Admin access',
+      adminAccess: isAr ? 'آخر طلب لصلاحية الإدارة' : 'Latest admin access request',
       created: isAr ? 'منذ' : 'Created',
     },
     loading: isAr ? 'جارٍ التحميل…' : 'Loading…',

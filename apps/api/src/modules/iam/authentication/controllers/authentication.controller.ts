@@ -496,6 +496,7 @@ export class AuthenticationController {
       emailVerifiedAt: row.emailVerifiedAt ? row.emailVerifiedAt.toISOString() : null,
       mfaEnabled: row.mfaEnabled,
       roles: roleRows.map((r) => r.role.name as RoleName),
+      ...(row.customerRoleRevokedAt ? { customerRoleRevoked: true } : {}),
     };
   }
 

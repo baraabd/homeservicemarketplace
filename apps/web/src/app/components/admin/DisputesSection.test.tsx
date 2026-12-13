@@ -93,6 +93,7 @@ beforeEach(() => {
   mock = new MockAdapter(api);
   qc = createAuthQueryClient();
   localStorage.clear();
+  mock.onGet('/v1/admin/dispute-workspaces/access').reply(200, { canRead: true });
   mock.onGet('/v1/admin/dispute-workspaces').reply(200, {
     counts: { all: 0, unassigned: 0, overdue: 0, appeals: 0 },
     items: [],
@@ -110,6 +111,7 @@ afterEach(() => {
 async function openDisputesTab() {
   fireEvent.click(screen.getByRole('button', { name: /Dispute Center|مركز النزاعات/i }));
   await screen.findByTestId('admin-dispute-inbox');
+  await screen.findByText(WORKSPACE_COPY.en.empty);
   const disclosure = screen.getByText(WORKSPACE_COPY.en.legacy).closest('details');
   if (!disclosure) throw new Error('Missing legacy compatibility disclosure');
   // jsdom does not dispatch the native toggle event after a summary click reliably.

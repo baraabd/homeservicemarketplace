@@ -119,12 +119,16 @@ export class AdminUserRolesService {
         await this.users.removeRole(targetUserId, membership.roleId, tx);
       }
 
-      if (role === 'provider') {
-        // Keep the marketplace, background matching and self-enrolment in sync
-        // without changing the provider's submission or verification history.
+      if (role === 'provider' || role === 'customer') {
+        // A missing membership alone is not a revocation. Keep shared legacy
+        // access until withdrawn, preserving orders and verification history.
+        const revokedAt = action === 'revoke' ? new Date() : null;
         await tx.user.update({
           where: { id: targetUserId },
-          data: { providerRoleRevokedAt: action === 'revoke' ? new Date() : null },
+          data:
+            role === 'provider'
+              ? { providerRoleRevokedAt: revokedAt }
+              : { customerRoleRevokedAt: revokedAt },
         });
       }
       const { count } = await this.sessions.revokeAllForUser(targetUserId, tx);

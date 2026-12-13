@@ -80,7 +80,7 @@ interface AllLeadsViewProps {
   onBack: () => void;
   onOpenBids: (lead: LeadCardProps) => void;
   onOpenDetail: (lead: LeadCardProps) => void;
-  onPostNew: () => void;
+  onPostNew?: () => void;
   pagination?: Omit<JobListPaginationProps, 'kind' | 'lang' | 'itemCount' | 'itemSelector'>;
   loading?: boolean;
   failed?: boolean;
@@ -331,17 +331,19 @@ export function AllLeadsView({
         )}
 
         {/* Post New Job CTA */}
-        <button
-          onClick={onPostNew}
-          className="w-full mt-4 flex items-center justify-center gap-3 bg-amber-50 border-2 border-dashed border-amber-300 rounded-3xl py-4 active:bg-amber-100 transition-all active:scale-[0.98]"
-        >
-          <div className="w-9 h-9 rounded-2xl bg-amber-100 flex items-center justify-center">
-            <Plus size={18} className="text-amber-600" />
-          </div>
-          <span className="text-amber-700" style={{ fontSize: '14px', fontWeight: 700 }}>
-            {lang === 'ar' ? 'نشر طلب جديد' : 'Post a New Request'}
-          </span>
-        </button>
+        {onPostNew && (
+          <button
+            onClick={onPostNew}
+            className="w-full mt-4 flex items-center justify-center gap-3 bg-amber-50 border-2 border-dashed border-amber-300 rounded-3xl py-4 active:bg-amber-100 transition-all active:scale-[0.98]"
+          >
+            <div className="w-9 h-9 rounded-2xl bg-amber-100 flex items-center justify-center">
+              <Plus size={18} className="text-amber-600" />
+            </div>
+            <span className="text-amber-700" style={{ fontSize: '14px', fontWeight: 700 }}>
+              {lang === 'ar' ? 'نشر طلب جديد' : 'Post a New Request'}
+            </span>
+          </button>
+        )}
 
         <div className="h-4" />
       </div>

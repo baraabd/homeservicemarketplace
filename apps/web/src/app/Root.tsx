@@ -84,6 +84,9 @@ function RootInner() {
   const [isOffline, setIsOffline] = useState(false);
   const [offlineSnack, setOfflineSnack] = useState(false);
   const { user, logoutState } = useAuth();
+  // Legacy shared accounts may publish without a customer claim. Only an
+  // explicit revocation closes the form and prevents draft recovery.
+  const canPost = user?.customerRoleRevoked !== true;
   // Survives expiry's anonymous interval, but never a different account or
   // deliberate sign-out. The payload exists only in this mounted tab.
   const [recovery, setRecovery] = useState<(RequestIntakeRecovery & { service: string }) | null>(
@@ -95,7 +98,7 @@ function RootInner() {
     service: string;
     categoryId: string | null;
     recovery?: RequestIntakeRecovery | null;
-  }>(user?.id ?? 'signed-out', {
+  }>(canPost && user ? user.id : 'signed-out', {
     open: false,
     loaded: false,
     service: 'General',
@@ -104,7 +107,7 @@ function RootInner() {
 
   const location = useLocation();
   const navigation = useNavigation();
-  const isHome = location.pathname.startsWith('/home');
+  const showRequestUI = canPost && location.pathname.startsWith('/home');
   const isSelect = location.pathname === '/select';
   // K02 — public policy pages read on a full-width, readable column.
   const isLegal = location.pathname.startsWith('/legal/');
@@ -179,11 +182,12 @@ function RootInner() {
   }, [navigate]);
 
   const openWizard = (service: string, categoryId: string | null = null) => {
+    if (!canPost) return;
     setWizard({ service, categoryId, open: true, loaded: true });
   };
   const closeWizard = () => setWizard((value) => ({ ...value, open: false }));
   const resumeRecovery = () => {
-    if (!user || recovery?.ownerId !== user.id) return;
+    if (!canPost || !user || recovery?.ownerId !== user.id) return;
     setWizard({
       service: recovery.service,
       categoryId: recovery.categoryId,
@@ -306,7 +310,7 @@ function RootInner() {
             style={{ opacity: isLoading ? 0.5 : 1 }}
           >
             <AuthSessionNotice />
-            {isHome && user && recovery?.ownerId === user.id && (
+            {showRequestUI && user && recovery?.ownerId === user.id && (
               <AsyncBoundary loading={recoveryFallback} error={recoveryFallback}>
                 <RequestRecoveryNotice
                   onDiscard={() => setRecovery(null)}
@@ -317,7 +321,7 @@ function RootInner() {
             <Outlet context={ctx} />
           </div>
 
-          {isHome && wizard.loaded && user && (
+          {showRequestUI && wizard.loaded && user && (
             <AsyncBoundary
               key={user.id}
               loading={<WizardLoadNotice open={wizard.open} onClose={closeWizard} />}

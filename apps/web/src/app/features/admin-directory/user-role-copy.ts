@@ -49,11 +49,11 @@ export function changeImpact({ role, action }: AdminRoleChange, isAr: boolean) {
     case 'customer':
       return grant
         ? isAr
-          ? 'سيُضاف دور العميل إلى هذا الحساب.'
-          : 'This account will gain the customer role.'
+          ? 'سيتمكن المستخدم من إنشاء طلبات خدمة جديدة وإعادة فتح طلباته المؤهلة.'
+          : 'The user will be able to create service requests and reopen eligible requests.'
         : isAr
-          ? 'ستتم إزالة دور العميل مع الاحتفاظ بالحساب.'
-          : 'The account is kept when the customer role is removed.';
+          ? 'لن يتمكن المستخدم من إنشاء طلبات خدمة جديدة أو إعادة فتح طلباته. ستبقى طلباته الحالية محفوظة.'
+          : 'The user will no longer be able to create or reopen service requests. Existing orders will be kept.';
   }
 }
 

@@ -125,6 +125,37 @@ suite('Admin role management through AppModule, OTP cookies, PostgreSQL and Redi
     });
     expect(last.status).toBe(409);
     expect((await detail(id)).roles).toEqual(['provider']);
+    const restricted = await httpSession(h).login(id);
+    expect((await restricted.request('/v1/auth/session')).body).toMatchObject({
+      customerRoleRevoked: true,
+    });
+    expect((await restricted.request('/v1/me/requests')).status).toBe(200);
+    const posting = {
+      customServiceText: 'Plumbing assistance',
+      description: 'A new service request after removing the customer role.',
+      scheduleType: 'ASAP',
+      manualAddress: { line1: 'Test Street', city: 'Aleppo', country: 'SY' },
+    };
+    expect(
+      (await restricted.request('/v1/me/requests', { method: 'POST', body: posting })).status,
+    ).toBe(403);
+    expect(
+      (await restricted.request('/v1/me/requests/missing/reopen', { method: 'POST' })).status,
+    ).toBe(403);
+    const restored = await change(id, {
+      role: 'customer',
+      action: 'grant',
+      expectedRoles: ['provider'],
+    });
+    expect(restored.status).toBe(200);
+    const active = await httpSession(h).login(id);
+    expect((await active.request('/v1/auth/session')).body).not.toHaveProperty(
+      'customerRoleRevoked',
+    );
+    // Missing ownership reaches the ordinary lookup again after re-grant.
+    expect(
+      (await active.request('/v1/me/requests/missing/reopen', { method: 'POST' })).status,
+    ).toBe(404);
   });
 
   it('grants technical access to a second admin, preserves OTP, then revokes access and audits both', async () => {

@@ -148,6 +148,16 @@ export class ServiceRequestRepository {
     return tx ?? this.prisma.client;
   }
 
+  /** Shared locks allow independent submissions while serializing publication
+   * with the account lock held by an admin changing this user's roles. */
+  async lockPublicationAccess(userId: string, tx: PrismaTx): Promise<boolean> {
+    const rows = await tx.$queryRaw<{ id: string }[]>`
+      SELECT "id" FROM "User"
+      WHERE "id" = ${userId} AND "deletedAt" IS NULL AND "customerRoleRevokedAt" IS NULL
+      FOR SHARE`;
+    return rows.length === 1;
+  }
+
   async listForSeeker(
     args: { seekerUserId: string; status?: ServiceRequestStatus; take: number; cursor?: string },
     tx?: PrismaTx,

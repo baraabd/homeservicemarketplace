@@ -232,3 +232,51 @@ it('requires a separate decision and confirmation to reject without changing rol
   expect(mock.history.post[0].url).toBe(`${review}/reject`);
   expect(mock.history.patch).toHaveLength(0);
 });
+
+it.each(['ar', 'en'] as const)(
+  'distinguishes an approved historical request from current roles and explains customer changes in %s',
+  async (lang) => {
+    const ar = lang === 'ar';
+    target = {
+      ...target,
+      roles: ['customer', 'provider'],
+      roleChanges: [{ role: 'customer', action: 'revoke' }],
+    };
+    mock.onPatch(`${path}/roles`).reply(() => {
+      target = {
+        ...target,
+        roles: ['provider'],
+        roleChanges: [{ role: 'customer', action: 'grant' }],
+      };
+      return [200, { user: target }];
+    });
+    const dialog = await openDrawer(lang);
+    expect(screen.getByTestId('col-admin-access')).toHaveTextContent(
+      ar ? 'آخر طلب لصلاحية الإدارة' : 'Latest admin access request',
+    );
+    expect(screen.getByTestId('badge-admin-access')).toHaveTextContent(ar ? 'مُعتمد' : 'Approved');
+    expect(dialog.queryByText(ar ? 'مسؤول إدارة' : 'Administrator')).toBeNull();
+    fireEvent.click(
+      dialog.getByRole('button', { name: ar ? 'إزالة دور عميل' : 'Remove Customer role' }),
+    );
+    expect(
+      dialog.getByText(
+        ar
+          ? /لن يتمكن المستخدم من إنشاء طلبات خدمة جديدة أو إعادة فتح طلباته/
+          : /no longer be able to create or reopen/,
+      ),
+    ).toHaveTextContent(ar ? 'ستبقى طلباته الحالية محفوظة' : 'Existing orders will be kept');
+    fireEvent.click(dialog.getByRole('button', { name: ar ? 'تأكيد التغيير' : 'Confirm change' }));
+    fireEvent.click(
+      await dialog.findByRole('button', { name: ar ? 'إضافة دور عميل' : 'Add Customer role' }),
+    );
+    expect(
+      dialog.getByText(
+        ar
+          ? /سيتمكن المستخدم من إنشاء طلبات خدمة جديدة وإعادة فتح/
+          : /create service requests and reopen eligible requests/,
+      ),
+    ).toBeInTheDocument();
+    expect(mock.history.patch).toHaveLength(1);
+  },
+);

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { LAUNCH_MARKET } from '@homeservicemarketplace/contracts';
-import { useLocation, useNavigate } from 'react-router';
+import { Link, useLocation, useNavigate } from 'react-router';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   Bell,
@@ -42,6 +42,7 @@ import { formatServiceAddressForDisplay } from '../../../lib/address-display';
 import { formatPrivacyDisplayName } from '../../../lib/privacy-name';
 import { formatOffer } from '../provider/bookings/booking-copy';
 import { useEcosystem } from '../../context/EcosystemContext';
+import { useAuth } from '../../../lib/auth-provider';
 import { useAuthIdentity } from '../../../lib/use-auth-identity';
 import { useServiceCategories } from '../../../lib/use-service-categories';
 import { useRequests } from '../../hooks/seeker/useRequests';
@@ -299,6 +300,7 @@ export function HomeScreen({ isOffline, onServiceSelect }: HomeScreenProps) {
   // Do not duplicate auth state here and do not fall back to hardcoded
   // placeholder copy — we'd rather render nothing than a fake identity.
   const identity = useAuthIdentity();
+  const canPost = useAuth().user?.customerRoleRevoked !== true;
   const activeTab = tabFromPath(location.pathname);
   const prevTab = useRef(activeTab);
   // Sprint 7.14 — Active Leads carousel. Touch (touch-action: pan-x) and
@@ -720,8 +722,26 @@ export function HomeScreen({ isOffline, onServiceSelect }: HomeScreenProps) {
             transition={{ duration: 0.2 }}
             style={{ scrollbarWidth: 'none' }}
           >
+            {!canPost && (
+              <aside className="mx-4 mt-4 rounded-2xl border border-border bg-background px-4 pt-4 text-sm text-foreground">
+                <p role="status">
+                  {lang === 'ar'
+                    ? 'أُزيل دور العميل من حسابك. يمكنك متابعة طلباتك وحجوزاتك الحالية. تواصل مع الدعم لاستعادة إمكانية نشر طلبات جديدة.'
+                    : 'Your customer role was removed. You can still manage existing requests and bookings. Contact support to restore access to new requests.'}
+                </p>
+                <Link
+                  className="inline-flex min-h-11 items-center font-semibold underline"
+                  to="/home/support"
+                >
+                  {t('helpSupport')}
+                </Link>
+              </aside>
+            )}
             {/* AI Hero + Search */}
-            <div className="relative overflow-hidden bg-gradient-to-br from-amber-500 via-amber-500 to-orange-600 mx-4 mt-4 rounded-3xl p-5">
+            <div
+              hidden={!canPost}
+              className="relative overflow-hidden bg-gradient-to-br from-amber-500 via-amber-500 to-orange-600 mx-4 mt-4 rounded-3xl p-5"
+            >
               <div className="absolute -top-8 -end-8 w-36 h-36 rounded-full bg-white/10" />
               <div className="absolute -bottom-6 start-4 w-28 h-28 rounded-full bg-orange-600/30" />
               <div className="relative">
@@ -767,7 +787,7 @@ export function HomeScreen({ isOffline, onServiceSelect }: HomeScreenProps) {
             </div>
 
             {/* Services */}
-            <div className="px-4 mt-5">
+            <div hidden={!canPost} className="px-4 mt-5">
               <div className="flex items-center justify-between mb-3.5">
                 <h3
                   className="text-slate-900 dark:text-white"
@@ -896,31 +916,36 @@ export function HomeScreen({ isOffline, onServiceSelect }: HomeScreenProps) {
                     onClick={() => handleLeadTap(lead)}
                   />
                 ))}
-                <button
-                  onClick={() => onServiceSelect('General')}
-                  className="flex-shrink-0 flex flex-col items-center justify-center gap-2 rounded-3xl border-2 border-dashed border-amber-300 bg-amber-50/50 active:bg-amber-50 transition-all active:scale-95"
-                  style={{ width: '120px', minHeight: '180px' }}
-                >
-                  <div className="w-10 h-10 rounded-2xl bg-amber-100 flex items-center justify-center">
-                    <Plus size={20} className="text-amber-600" />
-                  </div>
-                  <span
-                    className="text-amber-700 text-center"
-                    style={{
-                      fontSize: '12px',
-                      fontWeight: 600,
-                      lineHeight: 1.3,
-                      whiteSpace: 'pre-line',
-                    }}
+                {canPost && (
+                  <button
+                    onClick={() => onServiceSelect('General')}
+                    className="flex-shrink-0 flex flex-col items-center justify-center gap-2 rounded-3xl border-2 border-dashed border-amber-300 bg-amber-50/50 active:bg-amber-50 transition-all active:scale-95"
+                    style={{ width: '120px', minHeight: '180px' }}
                   >
-                    {t('postNewJob')}
-                  </span>
-                </button>
+                    <div className="w-10 h-10 rounded-2xl bg-amber-100 flex items-center justify-center">
+                      <Plus size={20} className="text-amber-600" />
+                    </div>
+                    <span
+                      className="text-amber-700 text-center"
+                      style={{
+                        fontSize: '12px',
+                        fontWeight: 600,
+                        lineHeight: 1.3,
+                        whiteSpace: 'pre-line',
+                      }}
+                    >
+                      {t('postNewJob')}
+                    </span>
+                  </button>
+                )}
               </div>
             </div>
 
             {/* How it works */}
-            <div className="mx-4 mt-5 bg-white dark:bg-slate-800 rounded-3xl border border-slate-100 dark:border-slate-700 shadow-sm p-4">
+            <div
+              hidden={!canPost}
+              className="mx-4 mt-5 bg-white dark:bg-slate-800 rounded-3xl border border-slate-100 dark:border-slate-700 shadow-sm p-4"
+            >
               <p
                 className="text-slate-900 dark:text-white mb-4"
                 style={{ fontSize: '15px', fontWeight: 700 }}
@@ -1462,10 +1487,14 @@ export function HomeScreen({ isOffline, onServiceSelect }: HomeScreenProps) {
               setJobDetail({ kind: 'request', id: lead.id });
             }
           }}
-          onPostNew={() => {
-            setShowAllLeads(false);
-            onServiceSelect('General');
-          }}
+          onPostNew={
+            canPost
+              ? () => {
+                  setShowAllLeads(false);
+                  onServiceSelect('General');
+                }
+              : undefined
+          }
         />
 
         {/* Bids Screen */}
