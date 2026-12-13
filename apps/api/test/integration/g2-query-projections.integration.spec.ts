@@ -176,6 +176,10 @@ dbDescribe('G2 bounded query projections (real PostgreSQL)', () => {
         serviceCategoryId,
       })),
     });
+    await prisma.providerProfile.update({
+      where: { id: provider },
+      data: { primaryServiceCategoryId: category },
+    });
     await prisma.providerCategoryApplication.create({
       data: {
         id: id('application'),
@@ -647,6 +651,7 @@ dbDescribe('G2 bounded query projections (real PostgreSQL)', () => {
         select: {
           id: true,
           userId: true,
+          primaryServiceCategoryId: true,
           serviceAreaCountry: true,
           serviceAreaCountryCode: true,
           serviceAreaLat: true,
@@ -702,6 +707,7 @@ dbDescribe('G2 bounded query projections (real PostgreSQL)', () => {
           id: id('empty-provider'),
           userId: id('empty-user'),
           serviceCategories: [],
+          primaryServiceCategoryId: null,
           serviceAreaCountry: null,
           serviceAreaCountryCode: null,
           serviceAreaCity: null,
@@ -762,13 +768,18 @@ dbDescribe('G2 bounded query projections (real PostgreSQL)', () => {
         'ServiceRequest',
         'Bid',
         'Booking',
+        'JobExecution',
       ] as const;
       for (const table of tables) {
         // Identifiers are exclusively this constant fixture allowlist. Values
         // remain bound parameters; no request input reaches Prisma.raw.
         const tableName = db.Prisma.raw(`"${table}"`);
         const ownerColumn = db.Prisma.raw(
-          table === 'ProviderProfileServiceCategory' ? '"providerProfileId"' : '"id"',
+          table === 'ProviderProfileServiceCategory'
+            ? '"providerProfileId"'
+            : table === 'JobExecution'
+              ? '"bookingId"'
+              : '"id"',
         );
         await isolated.$executeRaw(
           db.Prisma
@@ -786,6 +797,9 @@ dbDescribe('G2 bounded query projections (real PostgreSQL)', () => {
       await isolated.booking.update({
         where: { id: id('dated-high') },
         data: { priceAmount: 7777, updatedAt: date(15) },
+      });
+      await isolated.jobExecution.create({
+        data: { bookingId: id('dated-high'), markedFinishedAt: date(12), completedAt: date(13) },
       });
       await isolated.serviceRequest.update({
         where: { id: id('empty-request') },
@@ -812,6 +826,12 @@ dbDescribe('G2 bounded query projections (real PostgreSQL)', () => {
         id('provider-user'),
       );
       expect(providerPage.find((row) => row.id === id('dated-high'))?.priceAmount).toBe(7777);
+      expect(providerPage.find((row) => row.id === id('dated-high'))?.execution).toEqual({
+        queued: false,
+        markedFinishedAt: date(12),
+        autoCloseAt: null,
+        autoClosed: false,
+      });
       expect(financialPage.find((row) => row.id === id('dated-high'))?.priceAmount).toBe(7777);
       expect(seekerPage.find((row) => row.id === id('empty-request'))?.customServiceText).toBe(
         'Isolated request',
@@ -929,6 +949,7 @@ dbDescribe('G2 bounded query projections (real PostgreSQL)', () => {
         'ServiceRequest',
         'Bid',
         'Booking',
+        'JobExecution',
       ] as const;
       for (const table of tables) {
         const name = db.Prisma.raw(`"${table}"`);
@@ -936,6 +957,8 @@ dbDescribe('G2 bounded query projections (real PostgreSQL)', () => {
           db.Prisma
             .sql`CREATE TEMPORARY TABLE ${name} (LIKE ${sourceSchema}.${name} INCLUDING ALL)`,
         );
+        // This one-to-one relation is populated from the amplified booking IDs below.
+        if (table === 'JobExecution') continue;
         await isolated.$executeRaw(
           db.Prisma
             .sql`INSERT INTO ${name} SELECT * FROM ${sourceSchema}.${name} WHERE "id" LIKE ${`${prefix}%`}`,
@@ -977,6 +1000,10 @@ dbDescribe('G2 bounded query projections (real PostgreSQL)', () => {
         FROM ${sourceSchema}."Bid" source CROSS JOIN generate_series(1, 1600) generation(n)
         WHERE source."id" LIKE ${`${prefix}%`}
       `);
+      await isolated.$executeRaw(db.Prisma.sql`
+        INSERT INTO "JobExecution" ("bookingId")
+        SELECT id FROM "Booking"
+      `);
       for (const table of tables) {
         const name = db.Prisma.raw(`"${table}"`);
         await isolated.$executeRaw(db.Prisma.sql`ANALYZE ${name}`);
@@ -985,7 +1012,7 @@ dbDescribe('G2 bounded query projections (real PostgreSQL)', () => {
         );
         rowCounts[table] = Number(count.count);
       }
-      for (const table of ['ServiceRequest', 'Booking', 'Bid']) {
+      for (const table of ['ServiceRequest', 'Booking', 'Bid', 'JobExecution']) {
         expect(rowCounts[table]).toBeGreaterThan(5_000);
       }
 

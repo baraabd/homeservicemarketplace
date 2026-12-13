@@ -3,6 +3,22 @@ import type { PricingType } from '../../bids/enums/pricing-type';
 import type { AddressSnapshot } from '../../requests/response/address-snapshot';
 import type { BookingStatus } from '../enums/booking-status';
 
+/** Optional for legacy bookings and other markets. Payment is exchanged
+ * directly between the parties. The platform never handles the service fee. */
+export interface CashExecution {
+  state:
+    | 'queued'
+    | 'reserved'
+    | 'in_progress'
+    | 'awaiting_customer_confirmation'
+    | 'completed'
+    | 'auto_closed'
+    | 'cancelled';
+  paymentMethod: 'CASH';
+  commissionAmountSyp: 0;
+  autoCloseAt: string | null;
+}
+
 // Row shape returned by the bookings list endpoint. Carries everything
 // the Bookings tab card needs to render: status badge, service label,
 // scheduled time, provider strip (avatar + name + rating), price, and
@@ -16,6 +32,7 @@ import type { BookingStatus } from '../enums/booking-status';
 // intentionally NOT included — the seeker only ever sees their own
 // bookings, so denormalizing those would only widen the leak surface.
 export interface BookingListItem {
+  execution?: CashExecution;
   id: string;
   requestId: string;
   bidId: string;

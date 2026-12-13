@@ -19,6 +19,24 @@ const base = {
 };
 const id = (n: number) => `clr06asset${String(n).padStart(15, '0')}`;
 
+describe('CreateServiceRequestDto — private audience', () => {
+  it('accepts a public directory handle', async () => {
+    const targetProviderHandle = 'c2111c26-3ce1-43bd-90a0-ffe2078ae042';
+    await expect(parse({ ...base, targetProviderHandle })).resolves.toMatchObject({
+      targetProviderHandle,
+    });
+  });
+
+  it.each([
+    { targetProviderHandle: null },
+    { targetProviderHandle: '' },
+    { targetProviderHandle: 'invalid' },
+    { targetProviderId: 'private-provider-id' },
+  ])('rejects invalid targets instead of posting publicly %j', async (target) => {
+    await expect(parse({ ...base, ...target })).rejects.toMatchObject({ status: 400 });
+  });
+});
+
 describe('CreateServiceRequestDto — attachments (R06)', () => {
   it('accepts a request without attachments', async () => {
     await expect(parse(base)).resolves.toMatchObject({ scheduleType: 'ASAP' });

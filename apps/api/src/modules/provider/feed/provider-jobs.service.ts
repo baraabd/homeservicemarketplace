@@ -18,7 +18,8 @@ import {
   constrainsAnything,
   toServiceArea,
 } from '../available-requests/available-requests.service';
-import { feedCategoryScope } from '../available-requests/feed-category-scope';
+import { PrismaService } from '../../../infrastructure/prisma/prisma.service';
+import { loadMapAccess, marketCategories } from '../available-requests/marketplace-access';
 
 const DEFAULT_PAGE_SIZE = 20;
 
@@ -46,6 +47,7 @@ export class ProviderJobsService {
     private readonly requests: ServiceRequestRepository,
     private readonly bids: BidRepository,
     private readonly categories: ServiceCategoryRepository,
+    private readonly database: PrismaService,
   ) {}
 
   async listAvailable(
@@ -77,21 +79,10 @@ export class ProviderJobsService {
       }
     }
 
-    const providerCategoryIds = profile.serviceCategories.map((link) => link.serviceCategoryId);
-    const categoryIds = feedCategoryScope(providerCategoryIds, query.categoryId);
-
-    // Sprint 6 — the LEGACY feed now applies the same service-area predicate
-    // as the canonical one.
-    //
-    // This route is deprecated, not frozen. Leaving it on the old city-only
-    // filter would mean the two families answer the same question differently,
-    // and "the deprecated route shows me different jobs" is precisely the
-    // reason people refuse to migrate off one.
-    //
-    // `query.city` keeps its meaning as a browse-time override of the
-    // provider's configured city, exactly as `near` does on the canonical
-    // route.
-    const serviceArea = toServiceArea(profile, query.city ?? null);
+    const access = (await loadMapAccess(this.database.client, [profile])).get(profile.id);
+    const categoryIds = marketCategories(profile, access, query.categoryId);
+    // The deprecated feed must not provide a way around current entitlements.
+    const serviceArea = toServiceArea(profile, access ? null : (query.city ?? null));
     if (categoryIds.length === 0 || !constrainsAnything(serviceArea)) {
       return { items: [], nextCursor: null };
     }
@@ -103,6 +94,7 @@ export class ProviderJobsService {
       excludeSeekerUserId: profile.userId ?? null,
       categoryIds,
       serviceArea,
+      access: access?.window,
       take,
       cursor: query.cursor,
     });

@@ -268,8 +268,8 @@ d('K05/R09 — radius feed pagination reaches every eligible request (real Postg
     const providers = new ProviderProfileRepository(prismaSvc);
     const bids = new BidRepository(prismaSvc);
     const categories = new ServiceCategoryRepository(prismaSvc);
-    feed = new AvailableRequestsService(providers, repo, bids, categories);
-    legacy = new ProviderJobsService(providers, repo, bids, categories);
+    feed = new AvailableRequestsService(providers, repo, bids, categories, prismaSvc);
+    legacy = new ProviderJobsService(providers, repo, bids, categories, prismaSvc);
 
     await wipe();
     for (const id of [SEEKER, PROVIDER_USER]) {

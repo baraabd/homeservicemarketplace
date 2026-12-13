@@ -5,6 +5,7 @@ import type {
   Bid,
   Booking,
   BookingStatus,
+  JobExecution,
   PrismaTx,
   ProviderProfile,
   ServiceCategory,
@@ -32,6 +33,7 @@ export interface CreateBookingInput {
 // provider summary, and the bid (for pricing type + note). Loading them
 // all in one query avoids the N+1 fetch the alternative would require.
 export type BookingWithRelations = Booking & {
+  execution?: JobExecution | null;
   request: ServiceRequest & { category: ServiceCategory | null };
   bid: Bid;
   provider: ProviderProfile;
@@ -61,6 +63,10 @@ export type ProviderBookingListRow = Pick<
   | 'createdAt'
   | 'updatedAt'
 > & {
+  execution?: Pick<
+    JobExecution,
+    'queued' | 'markedFinishedAt' | 'autoCloseAt' | 'autoClosed'
+  > | null;
   request: BookingListRequest;
   bid: Pick<Bid, 'pricingType' | 'note'>;
   seeker: Pick<User, 'id' | 'firstName'>;
@@ -151,6 +157,7 @@ export class BookingRepository {
         request: { include: { category: true } },
         bid: true,
         provider: true,
+        execution: true,
       },
     });
   }
@@ -168,6 +175,7 @@ export class BookingRepository {
         request: { include: { category: true } },
         bid: true,
         provider: true,
+        execution: true,
       },
     });
   }
@@ -230,6 +238,7 @@ export class BookingRepository {
       .$queryRaw<ProviderBookingListProjection[]>(
         Prisma.sql`
         SELECT page.id, page."requestId", page."bidId", page.status::text AS status,
+          execution.queued, execution."markedFinishedAt", execution."autoCloseAt", execution."autoClosed",
           page."scheduledAt", page."priceAmount", page.currency, page."amountScale", page."createdAt", page."updatedAt",
           request."addressSnapshot", request."customServiceText",
           category.id AS "categoryId", category.slug AS "categorySlug", category."labelEn" AS "categoryLabelEn",
@@ -246,6 +255,14 @@ export class BookingRepository {
         ) page
         ${BOOKING_REQUEST_LIST_JOIN}
         LEFT JOIN "ServiceCategory" category ON category.id = request."categoryId"
+        -- Keep execution hydration bound to each selected booking, even
+        -- when PostgreSQL cannot see the caller's page-size parameter.
+        LEFT JOIN LATERAL (
+          SELECT job.queued, job."markedFinishedAt", job."autoCloseAt", job."autoClosed"
+          FROM "JobExecution" job
+          WHERE job."bookingId" = page.id
+          LIMIT 1
+        ) execution ON TRUE
         JOIN "Bid" bid ON bid.id = page."bidId"
         JOIN "User" seeker ON seeker.id = page."seekerUserId"
         ORDER BY page."scheduledAt" DESC NULLS LAST, page."createdAt" DESC, page.id DESC
@@ -263,6 +280,16 @@ export class BookingRepository {
           amountScale: row.amountScale,
           createdAt: row.createdAt,
           updatedAt: row.updatedAt,
+          ...(row.queued == null
+            ? {}
+            : {
+                execution: {
+                  queued: row.queued,
+                  markedFinishedAt: row.markedFinishedAt,
+                  autoCloseAt: row.autoCloseAt,
+                  autoClosed: row.autoClosed,
+                },
+              }),
           request: listRequest(row),
           bid: { pricingType: row.pricingType, note: row.bidNote },
           seeker: { id: row.seekerId, firstName: row.seekerFirstName },
@@ -307,6 +334,7 @@ export class BookingRepository {
         request: { include: { category: true } },
         bid: true,
         provider: true,
+        execution: true,
         seeker: { select: { id: true, firstName: true } },
       },
     }) as Promise<BookingWithProviderRelations | null>;
@@ -361,6 +389,50 @@ export class BookingRepository {
          )
        WHERE p."id" = ${providerId}
     `;
+  }
+
+  async cashJobMonitor() {
+    const db = this.db();
+    const awaiting = {
+      completedAt: null,
+      markedFinishedAt: { not: null },
+      booking: { status: 'IN_PROGRESS', deletedAt: null },
+    } satisfies Prisma.JobExecutionWhereInput;
+    const disputed = {
+      deletedAt: null,
+      status: { in: ['OPEN', 'IN_REVIEW'] },
+    } satisfies Prisma.DisputeWhereInput;
+    const [queued, awaitingCount, held, autoClosed, deadlines] = await Promise.all([
+      db.jobExecution.count({
+        where: { queued: true, booking: { status: 'SCHEDULED', deletedAt: null } },
+      }),
+      db.jobExecution.count({ where: awaiting }),
+      db.jobExecution.count({
+        where: { ...awaiting, booking: { ...awaiting.booking, disputes: { some: disputed } } },
+      }),
+      db.jobExecution.count({ where: { autoClosed: true, booking: { deletedAt: null } } }),
+      db.jobExecution.findMany({
+        where: awaiting,
+        select: {
+          bookingId: true,
+          autoCloseAt: true,
+          booking: { select: { disputes: { where: disputed, select: { id: true }, take: 1 } } },
+        },
+        orderBy: [{ autoCloseAt: 'asc' }, { bookingId: 'asc' }],
+        take: 20,
+      }),
+    ]);
+    return {
+      queued,
+      awaiting: awaitingCount,
+      held,
+      autoClosed,
+      deadlines: deadlines.map((row) => ({
+        bookingId: row.bookingId,
+        autoCloseAt: row.autoCloseAt?.toISOString() ?? null,
+        held: !!row.booking.disputes.length,
+      })),
+    };
   }
 
   // K02 — booked-value groups for the wallet, legacy earnings and admin
@@ -573,6 +645,7 @@ export class BookingRepository {
 // `BookingWithRelations` in that the seeker is included (first name
 // only) instead of the provider being the focal-point.
 export type BookingWithProviderRelations = Booking & {
+  execution?: JobExecution | null;
   request: ServiceRequest & { category: ServiceCategory | null };
   bid: Bid;
   provider: ProviderProfile;
@@ -591,8 +664,15 @@ type BookingListRequestProjection = Pick<ServiceRequest, 'addressSnapshot' | 'cu
 
 // Built-in text preserves enum labels without cold-connection pg_type lookups
 // in the raw-query decoder. Predicate columns retain their indexed enum types.
-type ProviderBookingListProjection = Omit<ProviderBookingListRow, 'request' | 'bid' | 'seeker'> &
-  BookingListRequestProjection & {
+type ProviderBookingListProjection = Omit<
+  ProviderBookingListRow,
+  'request' | 'bid' | 'seeker' | 'execution'
+> & {
+  queued: boolean | null;
+  markedFinishedAt: Date | null;
+  autoCloseAt: Date | null;
+  autoClosed: boolean;
+} & BookingListRequestProjection & {
     pricingType: Bid['pricingType'];
     bidNote: Bid['note'];
     seekerId: User['id'];

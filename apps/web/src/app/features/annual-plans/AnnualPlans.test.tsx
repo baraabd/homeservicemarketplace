@@ -1,0 +1,426 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter } from 'react-router';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import MockAdapter from 'axios-mock-adapter';
+import type { AnnualPlan, ShamCashConfig } from '@homeservicemarketplace/contracts';
+import { api } from '../../../lib/api';
+import { LanguageProvider } from '../../i18n/LanguageContext';
+import { AdminPlanBuilderScreen } from './AdminPlanBuilderScreen';
+import { changedFields } from './audit';
+import { PlanCheckoutShamCashScreen } from './PlanCheckoutShamCashScreen';
+import type { Payments, Proof } from './annual-plans.api';
+
+const identity = vi.hoisted(() => ({ id: 'person-1', roles: ['provider'] }));
+vi.mock('../../../lib/auth-provider', () => ({ useAuth: () => ({ user: identity }) }));
+
+const admin = '/v1/admin/annual-plans';
+const catalog = '/v1/me/provider/annual-plans';
+const payments = '/v1/me/annual-plans/payments';
+const basic: AnnualPlan = {
+  code: 'basic',
+  version: 1,
+  isActive: true,
+  nameAr: 'المجانية',
+  nameEn: 'Free',
+  annualPriceUsd: 0,
+  serviceCommissionSyp: 0,
+  maxSpecialties: 1,
+  specialtyApprovalMode: 'admin_low_priority',
+  aiConfidenceThreshold: 0.9,
+  mapDelayMinutes: 15,
+  maxRadiusKm: 3,
+  directoryTier: 'none',
+  directBookingEnabled: false,
+  maxConcurrentActiveJobs: 1,
+  maxScheduledJobs: 0,
+  allowScheduledQueueWhenBusy: false,
+  priorityBidPlacement: false,
+  autoCloseHours: 24,
+  priorityAlerts: false,
+  maxPortfolioItems: 5,
+  qrCardEnabled: false,
+};
+const silver: AnnualPlan = {
+  ...basic,
+  code: 'pro',
+  version: 3,
+  nameEn: 'Silver',
+  nameAr: 'الفضية',
+  annualPriceUsd: 80,
+  maxSpecialties: 3,
+  specialtyApprovalMode: 'ai_auto',
+  mapDelayMinutes: 0,
+  maxRadiusKm: 10,
+  maxScheduledJobs: 1,
+  allowScheduledQueueWhenBusy: true,
+  directoryTier: 'certified_craftsman',
+};
+const gold: AnnualPlan = {
+  ...silver,
+  code: 'pro_plus',
+  nameEn: 'Gold',
+  nameAr: 'الذهبية',
+  annualPriceUsd: 100,
+  directBookingEnabled: true,
+};
+const business: AnnualPlan = {
+  ...gold,
+  code: 'business',
+  nameEn: 'Workshops',
+  nameAr: 'الورش',
+  isActive: false,
+};
+const plans = [basic, silver, gold];
+const shamCash: ShamCashConfig = {
+  version: 5,
+  enabled: true,
+  recipientLabel: 'Workshop',
+  qrImageUrl: 'https://example.test/qr.png',
+  instructionsAr: 'امسح الرمز',
+  instructionsEn: 'Scan here',
+  sypPerUsd: 100,
+};
+const account: Payments = {
+  paymentMode: 'LIVE',
+  scannerReady: true,
+  current: null,
+  next: null,
+  proofs: [],
+};
+const proof: Proof = {
+  id: 'proof-1',
+  providerName: 'Omar',
+  recipient: 'Workshop',
+  planCode: 'pro',
+  planVersion: 3,
+  amountUsd: 80,
+  indicativeSypShown: 8000,
+  transactionRef: 'ABC-001',
+  adminNote: null,
+  status: 'pending_review',
+  createdAt: '2026-12-01T10:00:00Z',
+  reviewedAt: null,
+  settlementRecorded: false,
+  canApprove: false,
+};
+const current = {
+  subscriptionId: 'sub-1',
+  startsAt: '2026-12-01T10:00:00Z',
+  expiresAt: '2027-12-01T10:00:00Z',
+  planCode: gold.code,
+};
+let mock: MockAdapter;
+let client: QueryClient;
+beforeEach(() => {
+  identity.roles = ['provider'];
+  client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+  mock = new MockAdapter(api);
+  mock.onGet(catalog).reply(200, { plans, current: basic, shamCash });
+  mock.onGet(payments).reply(200, account);
+  mock.onGet(admin).reply(200, { plans: [...plans, business], shamCash, history: [] });
+  mock.onGet(admin + '/payments').reply(200, { proofs: [] });
+});
+afterEach(() => {
+  cleanup();
+  client.clear();
+  mock.restore();
+  vi.restoreAllMocks();
+});
+function mount(isAdmin = false) {
+  if (isAdmin) identity.roles = ['admin'];
+  return render(
+    <MemoryRouter>
+      <QueryClientProvider client={client}>
+        <LanguageProvider>
+          {isAdmin ? <AdminPlanBuilderScreen /> : <PlanCheckoutShamCashScreen />}
+        </LanguageProvider>
+      </QueryClientProvider>
+    </MemoryRouter>,
+  );
+}
+
+describe('Annual plan management', () => {
+  it('localizes audit field names and values while keeping QR bytes out of the history', () => {
+    expect(changedFields(silver, { ...silver, annualPriceUsd: 15, isActive: false }, 'ar')).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ label: 'متاحة للاشتراك', previous: 'نعم', next: 'لا' }),
+        expect.objectContaining({ label: 'السعر السنوي', previous: '$80', next: '$15' }),
+      ]),
+    );
+    expect(
+      changedFields(shamCash, { ...shamCash, qrImageUrl: 'data:image/png;base64,private' }, 'ar'),
+    ).toEqual([
+      { key: 'qrImageUrl', label: 'صورة رمز التحويل', previous: 'صورة QR', next: 'صورة QR' },
+    ]);
+  });
+  it('previews prices, guards the reason and submits the selected version without changing the commission', async () => {
+    mock.onPut(admin + '/pro').reply(200, { ...silver, version: 4, annualPriceUsd: 10 });
+    mount(true);
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit Silver' }));
+    fireEvent.change(screen.getByLabelText('Annual price in USD'), { target: { value: '10' } });
+    expect(screen.getByText('$10')).toBeVisible();
+    const save = screen.getByRole('button', { name: 'Save changes' });
+    expect(save).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('Reason for change'), {
+      target: { value: 'New offer' },
+    });
+    expect(save).toBeEnabled();
+    // Happy DOM applies floating-point remainder to decimal step constraints.
+    fireEvent.submit(save.closest('form')!);
+    await screen.findByText('Changes saved and new version recorded.');
+    expect(JSON.parse(mock.history.put[0].data)).toEqual({
+      plan: { ...silver, annualPriceUsd: 10 },
+      reason: 'New offer',
+    });
+  });
+  it('locks the free price, exposes disabled plans and preserves edits when a stale version is refused', async () => {
+    mock.onPut(admin + '/basic').reply(409, {});
+    mount(true);
+    await screen.findByText(/Closed to new subscriptions/);
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Free' }));
+    expect(screen.getByLabelText('Annual price in USD')).toBeDisabled();
+    expect(screen.getByLabelText('Open for subscription')).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('Reason for change'), { target: { value: 'Trial' } });
+    fireEvent.change(screen.getByLabelText('Radius in km'), { target: { value: '5' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await screen.findByText(/Details changed/);
+    expect(screen.getByLabelText('Radius in km')).toHaveValue(5);
+  });
+  it('validates QR rendering before publishing a versioned gateway', async () => {
+    mock.onPut(admin + '/shamcash').reply(200, { ...shamCash, version: 6 });
+    mount(true);
+    await screen.findByRole('button', { name: 'Edit Gold' });
+    fireEvent.click(screen.getByRole('button', { name: 'ShamCash' }));
+    fireEvent.change(screen.getByLabelText('Reason for change'), {
+      target: { value: 'FX revision' },
+    });
+    fireEvent.change(screen.getByLabelText('SYP per USD (optional)'), { target: { value: '125' } });
+    const save = screen.getByRole('button', { name: 'Save changes' });
+    expect(save).toBeDisabled();
+    fireEvent.load(screen.getByAltText('ShamCash transfer QR code'));
+    fireEvent.click(save);
+    await screen.findByText('Changes saved and new version recorded.');
+    expect(JSON.parse(mock.history.put[0].data)).toEqual({
+      config: { ...shamCash, sypPerUsd: 125 },
+      reason: 'FX revision',
+    });
+  });
+  it.each(['settle', 'approve', 'reject'] as const)(
+    'requires a private receipt inspection before %s',
+    async (action) => {
+      const recorded = action === 'approve';
+      const endpoint = admin + '/payments/proof-1';
+      const create = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:annual-receipt');
+      const revoke = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined);
+      mock
+        .onGet(admin + '/payments')
+        .reply(200, { proofs: [{ ...proof, settlementRecorded: recorded, canApprove: recorded }] });
+      mock.onGet(endpoint + '/receipt').reply(200, new Blob(['png'], { type: 'image/png' }));
+      mock.onPost(endpoint + (action === 'settle' ? '/settlement' : '/decision')).reply(200, {});
+      mount(true);
+      fireEvent.click(await screen.findByRole('button', { name: /Receipts/ }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Inspect receipt' }));
+      const image = await screen.findByAltText('ShamCash transfer receipt');
+      expect(create).toHaveBeenCalledOnce();
+      const reject = screen.getByRole('checkbox', { name: /Reject this receipt/ });
+      expect(reject).toBeDisabled();
+      fireEvent.load(image);
+      if (action === 'reject') {
+        fireEvent.click(reject);
+        const submit = screen.getByRole('button', { name: 'Confirm rejection' });
+        expect(submit).toBeDisabled();
+        fireEvent.change(screen.getByLabelText('Reason shown to the provider'), {
+          target: { value: 'Blurry receipt' },
+        });
+        fireEvent.click(submit);
+      } else {
+        fireEvent.click(screen.getByRole('checkbox', { name: /I checked the receipt/ }));
+        if (action === 'settle') {
+          fireEvent.change(screen.getByLabelText('Incoming transfer reference'), {
+            target: { value: proof.transactionRef },
+          });
+          fireEvent.change(screen.getByLabelText('Amount received in USD'), {
+            target: { value: '80' },
+          });
+        }
+        const submit = screen.getByRole('button', {
+          name:
+            action === 'settle' ? 'Record received transfer' : 'Approve payment and grant period',
+        });
+        expect(submit).toBeEnabled();
+        fireEvent.submit(submit.closest('form')!);
+      }
+      await screen.findByText('Review action recorded.');
+      expect(JSON.parse(mock.history.post[0].data)).toEqual(
+        action === 'settle'
+          ? { transactionRef: proof.transactionRef, amountUsd: 80 }
+          : { decision: action, adminNote: action === 'reject' ? 'Blurry receipt' : '' },
+      );
+      expect(revoke).toHaveBeenCalledWith('blob:annual-receipt');
+    },
+  );
+  it('does not allow the administrator who recorded funds to approve the same receipt', async () => {
+    mock
+      .onGet(admin + '/payments')
+      .reply(200, { proofs: [{ ...proof, settlementRecorded: true }] });
+    mock
+      .onGet(admin + '/payments/proof-1/receipt')
+      .reply(200, new Blob(['png'], { type: 'image/png' }));
+    mount(true);
+    await screen.findByRole('button', { name: 'Edit Gold' });
+    fireEvent.click(screen.getByRole('button', { name: /Receipts/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Inspect receipt' }));
+    expect(await screen.findByText(/A second administrator must approve/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: /Approve payment/ })).toBeNull();
+    expect(mock.history.post).toHaveLength(0);
+  });
+});
+
+describe('Provider annual checkout', () => {
+  it('renders the Arabic catalog, sends only versioned terms and an image, and waits for review', async () => {
+    localStorage.setItem('hsm.lang', 'ar');
+    mock.onPost(payments).reply(() => {
+      mock.onGet(payments).reply(200, { ...account, proofs: [proof] });
+      return [201, { id: proof.id, status: proof.status }];
+    });
+    mount();
+    const upgrade = await screen.findByRole('button', { name: 'ترقية إلى الفضية' });
+    expect(document.documentElement.dir).toBe('rtl');
+    expect(screen.getByText('عمولة الخدمات: 0 ليرة سورية')).toBeVisible();
+    expect(screen.queryByText('الورش')).toBeNull();
+    fireEvent.click(upgrade);
+    expect(screen.getByAltText('رمز التحويل عبر شام كاش')).toHaveAttribute(
+      'src',
+      shamCash.qrImageUrl,
+    );
+    const submit = screen.getByRole('button', { name: 'إرسال الإيصال للمراجعة' });
+    fireEvent.change(screen.getByLabelText('مرجع التحويل'), { target: { value: 'ABC-001' } });
+    fireEvent.click(screen.getByRole('checkbox'));
+    expect(submit).toBeDisabled();
+    fireEvent.change(screen.getByLabelText(/صورة الإيصال/), {
+      target: { files: [new File(['png'], 'proof.png', { type: 'image/png' })] },
+    });
+    expect(submit).toBeEnabled();
+    // The test DOM keeps an empty native file path for a simulated FileList.
+    fireEvent.submit(submit.closest('form')!);
+    await waitFor(() => expect(mock.history.post).toHaveLength(1));
+    const data = mock.history.post[0].data as FormData;
+    expect(data.get('planCode')).toBe('pro');
+    expect(data.get('planVersion')).toBe('3');
+    expect(data.get('gatewayVersion')).toBe('5');
+    expect(data.get('amountUsd')).toBeNull();
+    expect(data.get('transactionRef')).toBe('ABC-001');
+    expect((data.get('receipt') as File).name).toBe('proof.png');
+    expect(await screen.findByRole('button', { name: 'ترقية إلى الفضية' })).toBeDisabled();
+    expect(screen.getAllByText('قيد المراجعة').length).toBeGreaterThan(0);
+    mock.onGet(payments).reply(200, {
+      ...account,
+      proofs: [{ ...proof, status: 'rejected', adminNote: 'صورة غير واضحة' }],
+    });
+    const refresh = screen.getByRole('button', { name: 'تحديث' });
+    await waitFor(() => expect(refresh).toBeEnabled());
+    fireEvent.click(refresh);
+    expect(await screen.findByText(/رُفض الإيصال. يمكنك/)).toHaveTextContent('صورة غير واضحة');
+    expect(screen.getByRole('button', { name: 'ترقية إلى الفضية' })).toBeEnabled();
+  });
+  it('warns administrators when editing a disabled gateway without preventing configuration', async () => {
+    mock.onGet(admin).reply(200, { paymentMode: 'DISABLED', plans, shamCash, history: [] });
+    mount(true);
+    await screen.findByText(/Live collection is off/);
+    fireEvent.click(screen.getByRole('button', { name: 'ShamCash' }));
+    expect(screen.getByLabelText('Recipient name or account number')).toBeEnabled();
+  });
+  it('warns before entering sandbox checkout, then requests only a test receipt', async () => {
+    mock.onGet(payments).reply(200, { ...account, paymentMode: 'SANDBOX' });
+    mount();
+    await screen.findByText(/Test environment. Do not send real funds/);
+    fireEvent.click(screen.getByRole('button', { name: 'Upgrade to Silver' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('Use a sample receipt only');
+    expect(
+      screen.getByRole('checkbox', { name: /sample receipt without sending money/ }),
+    ).toBeVisible();
+  });
+  it.each(['DISABLED', undefined])(
+    'blocks transfers without an explicit enabled payment mode (%s)',
+    async (paymentMode) => {
+      mock.onGet(payments).reply(200, { ...account, paymentMode });
+      mount();
+      expect(await screen.findByRole('button', { name: 'Upgrade to Gold' })).toBeDisabled();
+      expect(screen.getByText(/Do not send funds/)).toBeVisible();
+    },
+  );
+  it('blocks transfers and conceals the QR when receipt scanning is unavailable', async () => {
+    mock.onGet(payments).reply(200, { ...account, scannerReady: false });
+    mount();
+    expect(await screen.findByRole('button', { name: 'Upgrade to Gold' })).toBeDisabled();
+    expect(screen.queryByRole('img')).toBeNull();
+    expect(screen.getByText(/Do not send funds/)).toBeVisible();
+  });
+  it.each(['Switch to Silver', 'Switch to Free'])(
+    'locks an open %s checkout and all plan changes when a pending transfer is outside this environment',
+    async (label) => {
+      mock.onGet(catalog).reply(200, { plans, current: gold, shamCash });
+      mock.onGet(payments).reply(200, { ...account, current });
+      mount();
+      fireEvent.click(await screen.findByRole('button', { name: label }));
+      expect(screen.getByRole('checkbox')).toBeVisible();
+      mock.onGet(payments).reply(200, { ...account, current, blockedByOtherEnvironment: true });
+      fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+      expect(await screen.findByRole('alert')).toHaveTextContent(/Contact support/);
+      expect(screen.queryByRole('checkbox')).toBeNull();
+      expect(screen.queryByAltText('ShamCash transfer QR code')).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Back to plans' }));
+      expect(screen.getByRole('alert')).toHaveTextContent(/before changing plans or sending money/);
+      for (const name of ['Switch to Free', 'Switch to Silver', 'Renew Gold']) {
+        expect(screen.getByRole('button', { name })).toBeDisabled();
+      }
+      expect(mock.history.post).toHaveLength(0);
+    },
+  );
+  it('handles a payment hold reported during submission without allowing immediate retries', async () => {
+    mock.onGet(catalog).reply(200, { plans, current: gold, shamCash });
+    mock.onGet(payments).reply(200, { ...account, current });
+    mock.onPost('/v1/me/annual-plans/basic').reply(409, {
+      error: { details: { reason: 'PENDING_OTHER_ENVIRONMENT' } },
+    });
+    mount();
+    fireEvent.click(await screen.findByRole('button', { name: 'Switch to Free' }));
+    fireEvent.click(screen.getByRole('checkbox'));
+    fireEvent.click(screen.getByRole('button', { name: 'Switch to free now' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/Contact support/);
+    expect(screen.getByRole('button', { name: 'Switch to Free' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Switch to Silver' })).toBeDisabled();
+    expect(mock.history.post).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Switch to Free' })).toBeEnabled(),
+    );
+  });
+  it('distinguishes paid downgrade at expiry from an explicitly confirmed immediate return to free', async () => {
+    mock.onGet(catalog).reply(200, { plans, current: gold, shamCash });
+    mock.onGet(payments).reply(200, { ...account, current });
+    mock.onPost('/v1/me/annual-plans/basic').reply(() => {
+      mock.onGet(catalog).reply(200, { plans, current: basic, shamCash });
+      mock.onGet(payments).reply(200, account);
+      return [200, { planCode: 'basic' }];
+    });
+    mount();
+    fireEvent.click(await screen.findByRole('button', { name: 'Switch to Silver' }));
+    expect(screen.getByText(/new year starts when this period ends/)).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Back to plans' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Switch to Free' }));
+    const switchNow = screen.getByRole('button', { name: 'Switch to free now' });
+    expect(switchNow).toBeDisabled();
+    fireEvent.click(screen.getByRole('checkbox'));
+    fireEvent.click(switchNow);
+    await screen.findByText('The free plan is active.');
+    expect(JSON.parse(mock.history.post[0].data)).toEqual({ subscriptionId: 'sub-1' });
+  });
+  it('makes no billing requests for a customer', () => {
+    identity.roles = ['customer'];
+    mount();
+    expect(screen.getByRole('alert')).toHaveTextContent('A provider account is required.');
+    expect(mock.history.get).toHaveLength(0);
+  });
+});

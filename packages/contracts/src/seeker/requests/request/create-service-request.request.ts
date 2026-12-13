@@ -27,6 +27,8 @@ export interface ManualAddressInput {
 }
 
 export interface CreateServiceRequestRequest {
+  /** If present this request may only be quoted by the selected directory provider. */
+  targetProviderHandle?: string;
   categoryId?: string | null;
   customServiceText?: string | null;
   description?: string | null;

@@ -26,6 +26,7 @@ import { BookingMessageButton } from '../bookings/BookingMessageButton';
 import {
   BOOKING_COPY,
   BOOKING_STATUS_TONE,
+  bookingStatusLabel,
   formatBookingTime,
   formatOffer,
   type BookingCopy,
@@ -94,14 +95,19 @@ function timelineEntries(
   return items.map((event, i) => {
     const to = (event.metadata as { to?: unknown } | null)?.to;
     const status = STATUSES.find((s) => s === to);
+    const execution = event.metadata?.execution;
     const title =
-      event.type === 'BOOKING_CREATED'
-        ? copy.timeline.BOOKING_CREATED
-        : event.type === 'BOOKING_CANCELLED'
-          ? copy.timeline.BOOKING_CANCELLED
-          : status
-            ? copy.status[status]
-            : copy.timeline.changed;
+      execution === 'promoted' ||
+      execution === 'auto_closed' ||
+      execution === 'awaiting_customer_confirmation'
+        ? copy.cash[execution]
+        : event.type === 'BOOKING_CREATED'
+          ? copy.timeline.BOOKING_CREATED
+          : event.type === 'BOOKING_CANCELLED'
+            ? copy.timeline.BOOKING_CANCELLED
+            : status
+              ? copy.status[status]
+              : copy.timeline.changed;
     return {
       id: event.id,
       title,
@@ -178,7 +184,7 @@ export function ProviderBookingDetailScreen() {
             <span data-testid="provider-booking-status" data-status={b.status}>
               <ProviderStatusBadge
                 tone={BOOKING_STATUS_TONE[b.status]}
-                label={bookingCopy.status[b.status]}
+                label={bookingStatusLabel(bookingCopy, b.status, b.execution)}
               />
             </span>
           }
@@ -240,7 +246,7 @@ export function ProviderBookingDetailScreen() {
         </ProviderCard>
 
         <ProviderSection title={c.actions}>
-          <BookingActions bookingId={b.id} status={b.status} />
+          <BookingActions bookingId={b.id} status={b.status} execution={b.execution} />
           <BookingMessageButton bookingId={b.id} lang={language} />
         </ProviderSection>
 

@@ -1,3 +1,4 @@
+import type { CashExecution } from '../../../seeker/bookings/response/booking-list-item';
 import type { BidStatus } from '../../../seeker/bids/enums/bid-status';
 import type { BookingStatus } from '../../../seeker/bookings/enums/booking-status';
 import type { PricingType } from '../../../seeker/bids/enums/pricing-type';
@@ -36,6 +37,7 @@ export interface MyBidSummary {
 }
 
 export interface MyBidBookingRef {
+  execution?: CashExecution;
   id: string;
   status: BookingStatus;
 }

@@ -1,3 +1,4 @@
+import type { PrismaService } from '../../../infrastructure/prisma/prisma.service';
 import type {
   ProviderProfileServiceCategory,
   ServiceCategory,
@@ -82,6 +83,7 @@ function makeRequest(
     id,
     seekerUserId: 'user-seeker-1',
     categoryId: category?.id ?? null,
+    targetProviderId: null,
     customServiceText: null,
     description: null,
     status: 'OPEN_FOR_BIDS',
@@ -156,6 +158,7 @@ describe('ProviderJobsService.listAvailable', () => {
       requests,
       bids,
       makeCategories([cat]),
+      {} as PrismaService,
     );
 
     const out = await service.listAvailable('user-provider-1', { limit: 10 });
@@ -186,6 +189,7 @@ describe('ProviderJobsService.listAvailable', () => {
       makeRequests(rows),
       makeBids(),
       makeCategories([cat]),
+      {} as PrismaService,
     );
 
     const out = await service.listAvailable('user-provider-1', { limit: 2 });
@@ -202,6 +206,7 @@ describe('ProviderJobsService.listAvailable', () => {
       makeRequests([]),
       makeBids(),
       makeCategories([]), // catalog is empty — any id is unknown
+      {} as PrismaService,
     );
 
     await expect(
@@ -217,6 +222,7 @@ describe('ProviderJobsService.listAvailable', () => {
       makeRequests([]),
       makeBids(),
       makeCategories([cat]),
+      {} as PrismaService,
     );
 
     await expect(
@@ -242,6 +248,7 @@ describe('ProviderJobsService.listAvailable', () => {
       requests,
       makeBids(),
       makeCategories([plumbing, electrical]),
+      {} as PrismaService,
     );
 
     const out = await service.listAvailable('user-provider-1', { categoryId: 'cat-electrical' });
@@ -265,6 +272,7 @@ describe('ProviderJobsService.listAvailable', () => {
       requests,
       makeBids(),
       makeCategories([plumbing, electrical]),
+      {} as PrismaService,
     );
 
     await service.listAvailable('user-provider-1', { categoryId: 'cat-electrical' });
@@ -289,6 +297,7 @@ describe('ProviderJobsService.listAvailable', () => {
       requests,
       makeBids(),
       makeCategories([plumbing, cleaning]),
+      {} as PrismaService,
     );
 
     await service.listAvailable('user-provider-1', {});
@@ -307,6 +316,7 @@ describe('ProviderJobsService.listAvailable', () => {
       requests,
       makeBids(),
       makeCategories([cat]),
+      {} as PrismaService,
     );
 
     await service.listAvailable('user-provider-1', {});
@@ -325,6 +335,7 @@ describe('ProviderJobsService.listAvailable', () => {
       requests,
       makeBids(),
       makeCategories([cat]),
+      {} as PrismaService,
     );
 
     await service.listAvailable('user-provider-1', { limit: 9999 });
@@ -340,6 +351,7 @@ describe('ProviderJobsService.listAvailable', () => {
       makeRequests([]),
       makeBids(),
       makeCategories([]),
+      {} as PrismaService,
     );
 
     await expect(service.listAvailable('user-provider-1', {})).rejects.toMatchObject({
@@ -371,6 +383,7 @@ describe('ProviderJobsService.listAvailable', () => {
       makeRequests([sensitive]),
       makeBids(),
       makeCategories([cat]),
+      {} as PrismaService,
     );
 
     const out = await service.listAvailable('user-provider-1', {});

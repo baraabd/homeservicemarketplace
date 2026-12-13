@@ -92,6 +92,8 @@ const enabled = process.env.RUN_PROVIDER_BROWSER === '1';
         description,
         scheduleType: 'ASAP',
         status: 'OPEN_FOR_BIDS',
+        // This provider can already open work after the Basic feed delay.
+        createdAt: new Date(Date.now() - 3_600_000),
         // Historical requests retain their explicit snapshot country and
         // original SAR quote policy even though this provider now works in SY.
         countryCode: null,

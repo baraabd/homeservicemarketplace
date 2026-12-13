@@ -1,0 +1,381 @@
+.ap-page {
+  background: var(--pv-bg);
+  min-height: 100svh;
+  padding: clamp(0.75rem, 3vw, 2rem);
+}
+.ap-page .ap-surface {
+  font-family: 'Cairo', 'Inter', sans-serif;
+  max-width: 72rem;
+  margin-inline: auto;
+}
+.ap-surface {
+  container: annual / inline-size;
+  color: var(--pv-text);
+  font-size: 0.9375rem;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+.ap-surface :where(h1, h2, h3, h4, p, dl, dd) {
+  margin: 0;
+}
+.ap-surface :is(h1, h2, h3, h4, legend) {
+  font-weight: 800;
+  line-height: 1.55;
+}
+.ap-surface h1 {
+  font-size: clamp(1.375rem, 4cqi, 1.875rem);
+}
+.ap-surface h2 {
+  font-size: 1.375rem;
+}
+.ap-surface h3 {
+  font-size: 1.125rem;
+}
+.ap-surface :is(h4, legend) {
+  font-size: 1rem;
+}
+.ap-surface legend {
+  padding-block: 0 0.625rem;
+}
+.ap-surface fieldset {
+  border: 0;
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+}
+.ap-surface fieldset + fieldset {
+  border-block-start: 1px solid var(--pv-border);
+  padding-block-start: 0.5rem;
+}
+.ap-stack,
+.ap-grid,
+.ap-plans,
+.ap-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+  min-width: 0;
+  align-content: start;
+}
+.ap-stack.ap-small,
+.ap-grid {
+  gap: 0.75rem;
+}
+.ap-row,
+.ap-name,
+.ap-tabs,
+.ap-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.ap-row {
+  justify-content: space-between;
+}
+.ap-name {
+  flex-wrap: nowrap;
+}
+.ap-card {
+  min-width: 0;
+  background: var(--pv-surface);
+  border: 1px solid var(--pv-border);
+  border-radius: 1.125rem;
+  padding: clamp(0.875rem, 2cqi, 1.25rem);
+  box-shadow: var(--pv-shadow-1);
+}
+.ap-hint,
+.ap-small,
+.ap-surface .ap-hint {
+  font-size: 0.875rem;
+  color: var(--pv-text-muted);
+}
+.ap-surface :is(.ap-button, .ap-tabs button, summary, .ap-check) {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.75rem;
+  font-size: 0.875rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.ap-surface :is(.ap-button, .ap-tabs button) {
+  justify-content: center;
+  padding: 0.55rem 0.875rem;
+  border-radius: 0.75rem;
+  color: var(--pv-text);
+  background: var(--pv-surface);
+  border: 1px solid var(--pv-border-strong);
+}
+.ap-surface :is(.ap-button, .ap-tabs button, summary) svg {
+  flex-shrink: 0;
+}
+.ap-surface :is(.ap-button, .ap-tabs button):hover:not(:disabled) {
+  border-color: var(--pv-accent);
+}
+.ap-surface :is(.ap-button.ap-primary, .ap-tabs button[aria-pressed='true']) {
+  background: var(--pv-text);
+  color: var(--pv-surface);
+  border-color: var(--pv-text);
+}
+.ap-surface .ap-button.ap-danger {
+  color: var(--pv-danger);
+  background: var(--pv-danger-bg);
+  border-color: var(--pv-danger);
+}
+.ap-surface :is(button, input, select, textarea):disabled {
+  cursor: not-allowed;
+  opacity: 0.65;
+}
+.ap-surface :focus-visible {
+  outline: 3px solid var(--pv-focus);
+  outline-offset: 3px;
+}
+.ap-tabs {
+  gap: 0.25rem;
+  padding: 0.25rem;
+  background: var(--pv-surface-sunken);
+  border-radius: 1rem;
+}
+.ap-surface .ap-tabs button {
+  border-color: transparent;
+  background: transparent;
+  flex: 1 1 auto;
+  padding-inline: 0.625rem;
+}
+.ap-surface .ap-tabs button:last-child:has(svg:only-child) {
+  flex-grow: 0;
+  min-width: 2.75rem;
+}
+.ap-count {
+  border-radius: 1rem;
+  min-width: 1.5rem;
+  padding-inline: 0.325rem;
+  background: #fbbf24;
+  color: #0f172a;
+}
+.ap-plan {
+  display: flex;
+  flex-direction: column;
+  gap: 0.875rem;
+  box-shadow:
+    inset 0 0.25rem var(--tier),
+    var(--pv-shadow-1);
+}
+.ap-basic {
+  --tier: #22a68a;
+  --medallion: #ccfbf1;
+  --ink: #115e59;
+}
+.ap-pro {
+  --tier: #94a3b8;
+  --medallion: #e2e8f0;
+  --ink: #334155;
+}
+.ap-pro_plus {
+  --tier: #e7ad32;
+  --medallion: #fef3c7;
+  --ink: #92400e;
+}
+.ap-business {
+  --tier: #8876dc;
+  --medallion: #ede9fe;
+  --ink: #5b21b6;
+}
+.ap-medal {
+  display: inline-grid;
+  flex-shrink: 0;
+  place-items: center;
+  background: var(--medallion);
+  color: var(--ink);
+  border-radius: 0.875rem;
+  width: 2.625rem;
+  height: 2.625rem;
+}
+.ap-current {
+  outline: 2px solid var(--tier);
+  outline-offset: -1px;
+}
+.ap-price {
+  color: var(--pv-text-muted);
+  font-size: 0.875rem;
+  display: flex;
+  gap: 0.5rem;
+  align-items: baseline;
+  flex-wrap: wrap;
+}
+.ap-price strong {
+  color: var(--pv-text);
+  font-size: 1.95rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.4;
+}
+.ap-list > div {
+  display: flex;
+  gap: 0.75rem;
+  justify-content: space-between;
+  align-items: baseline;
+  padding-block: 0.5rem;
+  border-block-start: 1px solid var(--pv-border);
+  font-size: 0.875rem;
+}
+.ap-list dt {
+  color: var(--pv-text-muted);
+}
+.ap-list dd {
+  text-align: end;
+  max-width: 65%;
+  color: var(--pv-text);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.ap-actions {
+  margin-block-start: auto;
+}
+.ap-actions .ap-button {
+  width: 100%;
+}
+.ap-surface summary {
+  display: list-item;
+  line-height: 1.6;
+  padding-block: 0.5rem;
+  color: var(--pv-accent);
+}
+.ap-surface details[open] > summary {
+  margin-block-end: 0.5rem;
+}
+.ap-surface label {
+  display: grid;
+  gap: 0.375rem;
+  min-width: 0;
+  align-content: end;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+.ap-surface :is(input:not([type='checkbox']), select, textarea) {
+  width: 100%;
+  min-width: 0;
+  min-height: 2.875rem;
+  padding: 0.55rem 0.75rem;
+  border: 1px solid var(--pv-border-strong);
+  border-radius: 0.75rem;
+  font-weight: 500;
+  background: var(--pv-surface);
+  color: var(--pv-text);
+  font-size: 1rem;
+}
+.ap-surface input[type='file'] {
+  font-size: 0.875rem;
+}
+.ap-surface input::file-selector-button {
+  color: var(--pv-accent);
+  margin-inline-end: 0.5rem;
+  cursor: pointer;
+  font-weight: 700;
+}
+.ap-surface textarea {
+  resize: vertical;
+  min-height: 5rem;
+}
+.ap-surface .ap-check {
+  align-self: end;
+  min-height: 2.875rem;
+}
+.ap-surface input[type='checkbox'] {
+  appearance: auto;
+  accent-color: var(--pv-accent);
+  width: 1.125rem;
+  height: 1.125rem;
+  flex-shrink: 0;
+}
+.ap-chip,
+.ap-notice {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--pv-text);
+  background: var(--pv-surface-sunken);
+}
+.ap-chip {
+  padding: 0.375rem 0.75rem;
+  border-radius: 1rem;
+  font-size: 0.8125rem;
+  font-weight: 700;
+}
+.ap-notice {
+  display: block;
+  border-radius: 0.875rem;
+  padding: 0.75rem 1rem;
+  font-size: 0.9rem;
+}
+.ap-good {
+  color: var(--pv-done);
+  background: var(--pv-done-bg);
+}
+.ap-bad {
+  color: var(--pv-danger);
+  background: var(--pv-danger-bg);
+}
+.ap-wait {
+  color: var(--pv-blocked);
+  background: var(--pv-blocked-bg);
+}
+.ap-lines {
+  white-space: pre-line;
+}
+.ap-transfer {
+  text-align: center;
+  align-self: start;
+  background: var(--pv-surface-sunken);
+  padding: 1rem;
+  border-radius: 1rem;
+}
+.ap-qr {
+  max-width: 100%;
+  width: 14rem;
+  aspect-ratio: 1;
+  object-fit: contain;
+  justify-self: center;
+  background: white;
+  border-radius: 0.75rem;
+  padding: 0.5rem;
+}
+.ap-receipt {
+  max-width: 100%;
+  width: auto;
+  max-height: 65svh;
+  margin-inline: auto;
+  object-fit: contain;
+}
+.ap-preview {
+  align-self: start;
+}
+@container annual (min-width: 32rem) {
+  .ap-grid,
+  .ap-plans {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@container annual (min-width: 48rem) {
+  .ap-plans:not(:has(> :nth-child(4))) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@container annual (min-width: 54rem) {
+  .ap-split {
+    grid-template-columns: minmax(0, 1.7fr) minmax(17rem, 1fr);
+    align-items: start;
+    gap: 1.5rem;
+  }
+  .ap-preview {
+    position: sticky;
+    top: 6rem;
+  }
+}
+@container annual (min-width: 66rem) {
+  .ap-plans:has(> :nth-child(4)) {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}

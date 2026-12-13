@@ -1,9 +1,10 @@
+import { instantMapFixture } from './isolated-map-timing';
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import type { ServiceCategoryListResponse } from '@homeservicemarketplace/contracts';
 
 import { seedLanguage } from './fixtures';
 import { WORK_AREA_CITIES } from './work-area-city-fixtures';
-import { api, loginViaUi, REAL_API, registerProvider, type Account } from './real-api';
+import { adminJar, api, loginViaUi, REAL_API, registerProvider, type Account } from './real-api';
 import { registerSeeker, withDb, type Seeker } from './booking-fixtures';
 import { completeIntakeQuestions } from './request-intake-helpers';
 import { serveVendoredAssets } from './prototype-assets';
@@ -17,7 +18,7 @@ import { serveVendoredAssets } from './prototype-assets';
 //   seeker signs in → posts a request → an eligible provider (own browser
 //   context) signs in, sees it, opens it, bids → the seeker accepts in the
 //   UI → exactly one booking, seen by both → they message → the provider
-//   starts and completes → the seeker sees completion and reviews once →
+//   starts and reports cash → the seeker confirms and reviews once →
 //   the provider's reputation counts it → reload and fresh login keep it.
 //
 // Every transition is checked in the browser, over HTTP and in the database.
@@ -178,6 +179,7 @@ test.describe.serial('R18 cross-role lifecycle — real browsers, API and Postgr
   let providerContext: BrowserContext;
   let seekerPage: Page;
   let providerPage: Page;
+  let restoreMapDelay: (() => Promise<void>) | undefined;
   let requestId = '';
   let categoryId = '';
   let bidId = '';
@@ -198,8 +200,12 @@ test.describe.serial('R18 cross-role lifecycle — real browsers, API and Postgr
     await seedLanguage(providerPage, 'en');
   });
   test.afterAll(async () => {
-    await seekerContext?.close();
-    await providerContext?.close();
+    try {
+      await restoreMapDelay?.();
+    } finally {
+      await seekerContext?.close();
+      await providerContext?.close();
+    }
   });
 
   test('1 the seeker signs in and posts a request through the UI; it commits once', async () => {
@@ -219,6 +225,10 @@ test.describe.serial('R18 cross-role lifecycle — real browsers, API and Postgr
     categoryId = category.id;
     // Establish the real fan-out audience before publication. Approving after
     // POST makes delivery depend on when the outbox worker observes the grant.
+    restoreMapDelay = await instantMapFixture(
+      async <T>(path: string, init?: { method?: string; body?: unknown }) =>
+        api<T>(await adminJar(), path, init),
+    );
     await approveForWork(provider, categoryId, 'Aleppo');
     await approveForWork(outsider, categoryId, 'Damascus');
     // The generic entry previously committed an uncategorized request that
@@ -540,6 +550,22 @@ test.describe.serial('R18 cross-role lifecycle — real browsers, API and Postgr
     await page.getByTestId(`provider-booking-complete-${bookingId}`).click();
     expect((await completed).status()).toBe(200);
     await page.reload();
+    await expect(page.getByTestId('provider-booking-status')).toContainText(
+      'Awaiting customer confirmation',
+    );
+    await seekerPage.goto(`${BASE_URL}/home/bookings`);
+    await seekerPage.getByTestId(`booking-card-${bookingId}`).click();
+    const confirmation = seekerPage.waitForResponse(
+      isCall('POST', `${REAL_API}/v1/me/bookings/${bookingId}/confirm-cash`),
+    );
+    await seekerPage.getByRole('button', { name: 'Confirm work and cash payment' }).click();
+    const confirmed = await confirmation;
+    expect(confirmed.status()).toBe(200);
+    expect(await confirmed.json()).toMatchObject({
+      status: 'COMPLETED',
+      execution: { state: 'completed', paymentMethod: 'CASH', commissionAmountSyp: 0 },
+    });
+    await page.reload();
     await expect(page.getByTestId('provider-booking-status')).toHaveAttribute(
       'data-status',
       'COMPLETED',
@@ -553,7 +579,7 @@ test.describe.serial('R18 cross-role lifecycle — real browsers, API and Postgr
       );
       return rows[0];
     });
-    expect(history).toEqual({ status: 'COMPLETED', events: '3' });
+    expect(history).toEqual({ status: 'COMPLETED', events: '4' });
     expect(counts(await notificationTypes(seeker.userId))).toMatchObject({
       BOOKING_IN_PROGRESS: 1,
     });
@@ -642,11 +668,12 @@ test.describe.serial('R18 cross-role lifecycle — real browsers, API and Postgr
     expect(await businessNotifications(seeker.userId)).toEqual({
       BID_RECEIVED: 2,
       BOOKING_IN_PROGRESS: 1,
-      BOOKING_COMPLETED: 1,
+      BOOKING_CASH_CONFIRMATION: 1,
     });
     expect(await businessNotifications(providerUserId)).toEqual({
       BID_ACCEPTED: 1,
       BOOKING_CREATED: 1,
+      BOOKING_COMPLETED: 1,
     });
     expect(
       await requestAvailabilityRecipients(requestId, [

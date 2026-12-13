@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { CashAutoCloseJob } from './cash-auto-close.job';
 
 import { AuthenticationModule } from '../iam/authentication/authentication.module';
 import { NotificationsModule } from '../notifications/notifications.module';
@@ -14,7 +15,7 @@ import { BookingsService } from './bookings.service';
 @Module({
   imports: [AuthenticationModule, NotificationsModule],
   controllers: [BookingsController],
-  providers: [BookingsService],
+  providers: [BookingsService, CashAutoCloseJob],
   exports: [BookingsService],
 })
 export class BookingsModule {}

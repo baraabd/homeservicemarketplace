@@ -42,3 +42,10 @@ export async function cancelBooking(bookingId: string): Promise<BookingDetail> {
   const { data } = await api.post<BookingDetail>(`/v1/me/bookings/${bookingId}/cancel`);
   return data;
 }
+
+export async function confirmCashBooking(bookingId: string): Promise<BookingDetail> {
+  const { data } = await api.post<BookingDetail>(
+    `/v1/me/bookings/${encodeURIComponent(bookingId)}/confirm-cash`,
+  );
+  return data;
+}

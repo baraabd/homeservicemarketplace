@@ -344,7 +344,7 @@ d('Provider portfolio (real guard, real Postgres)', () => {
           // A service area no other suite uses: an eligible provider is a
           // shared-world fixture and geo-fanout counts recipients table-wide.
           serviceAreaCity: 'PortfolioTestCity',
-          serviceAreaCountry: 'SY',
+          serviceAreaCountry: userId === OWNER ? 'SE' : 'SY',
           serviceAreaRadiusKm: 25,
           initials,
           status: 'ACTIVE',
@@ -699,6 +699,28 @@ d('Provider portfolio (real guard, real Postgres)', () => {
   // ── limits ──────────────────────────────────────────────────────────────
 
   describe('configured limits', () => {
+    it('uses the annual plan for Syria and the legacy default elsewhere without an override', async () => {
+      await prisma.platformSetting.delete({ where: { key: 'provider_portfolio_max_items' } });
+      expect((await list()).body.maxItems).toBe(12);
+      currentUser = { id: OTHER };
+      expect((await list()).body.maxItems).toBe(5);
+      for (let i = 0; i < 5; i++) {
+        expect((await create(goodBody({ storageKey: keyFor(otherRef) }))).status).toBe(200);
+      }
+      const sixth = await create(goodBody({ storageKey: keyFor(otherRef) }));
+      expect(sixth.status).toBe(400);
+      expect(sixth.body.error.details.reason).toBe('LIMIT_REACHED');
+    });
+
+    it('enforces the lower of the global override and the Syrian provider plan', async () => {
+      currentUser = { id: OTHER };
+      expect((await list()).body.maxItems).toBe(5);
+      await setLimits(1, 5 * 1024 * 1024);
+      expect((await list()).body.maxItems).toBe(1);
+      expect((await create(goodBody({ storageKey: keyFor(otherRef) }))).status).toBe(200);
+      expect((await create(goodBody({ storageKey: keyFor(otherRef) }))).status).toBe(400);
+    });
+
     it('refuses the item past the ceiling, and says which rule fired', async () => {
       await setLimits(2, 5 * 1024 * 1024);
       await create(goodBody());

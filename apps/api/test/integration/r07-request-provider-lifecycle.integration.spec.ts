@@ -335,6 +335,10 @@ d('R07 — request-to-provider lifecycle hardening (real Postgres)', () => {
       categorizedRequest(`${P}idem-eligible-1234567890`),
     );
 
+    await prisma.serviceRequest.update({
+      where: { id: created.id },
+      data: { createdAt: new Date(Date.now() - 3_600_000) },
+    });
     const accepted = await providerBids.submit(ELIGIBLE_USER, {
       requestId: created.id,
       amountDecimal: '125.00',

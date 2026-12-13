@@ -66,7 +66,7 @@ export class PublicMediaReadService {
             },
           },
         },
-        serviceRequest: { select: { deletedAt: true, seekerUserId: true } },
+        serviceRequest: { select: { deletedAt: true, seekerUserId: true, targetProviderId: true } },
       },
     });
     if (
@@ -114,6 +114,7 @@ export class PublicMediaReadService {
       !row.serviceRequestId ||
       !row.serviceRequest ||
       row.serviceRequest.deletedAt ||
+      row.serviceRequest.targetProviderId ||
       row.serviceRequest.seekerUserId !== row.ownerUserId ||
       row.detectedMimeType !== row.declaredMimeType
     ) {

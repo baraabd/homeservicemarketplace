@@ -1,4 +1,7 @@
 import { Injectable } from '@nestjs/common';
+import { isAnnualMarket } from '../annual-plans/annual-plan-resolver';
+import { reserveAnnualSlot } from './reserve-annual-slot';
+import { cashExecution } from '../bookings/cash-execution';
 import type {
   AcceptBidResponse,
   BidAcceptedRealtimePayload,
@@ -157,6 +160,14 @@ export class BidsService {
       //     rejects or expires an offer, and the smallest fail-closed change is
       //     to refuse the booking. R17_E_PROVIDER_POLICY.md, decision E-3.
       const bidder = bid.provider.userId;
+      const slot =
+        bidder &&
+        (isAnnualMarket(bid.provider) ||
+          request.targetProviderId ||
+          request.countryCode === 'SY' ||
+          request.currency === 'SYP')
+          ? await reserveAnnualSlot(tx, bid.providerId, bidder, request, this.requests)
+          : null;
       if (
         !bidder ||
         !(await this.capabilities.canInTransaction(bidder, ProviderCapability.SubmitBid, tx))
@@ -209,6 +220,15 @@ export class BidsService {
         tx,
       );
 
+      // Existing quotes keep their original price and completion policy.
+      // Only current Syrian cash bookings carry this additional declaration.
+      const execution =
+        slot && request.currency === 'SYP'
+          ? await tx.jobExecution.create({
+              data: { bookingId: booking.id, queued: slot === 'queued' },
+            })
+          : null;
+
       // 6a. Append the request-side timeline event. REQUEST_UPDATED
       //     carries the transition payload; a dedicated REQUEST_BOOKED
       //     event type can replace this in a future slice without a
@@ -233,7 +253,12 @@ export class BidsService {
           bookingId: booking.id,
           actorUserId: seekerUserId,
           type: BookingEventType.BOOKING_CREATED,
-          metadata: { requestId, bidId, providerId: bid.providerId },
+          metadata: {
+            requestId,
+            bidId,
+            providerId: bid.providerId,
+            ...(execution ? { slot, paymentMethod: 'CASH', commissionAmountSyp: 0 } : {}),
+          },
         },
         tx,
       );
@@ -297,7 +322,7 @@ export class BidsService {
       if (!reloaded) {
         throw new AppError('NOT_FOUND', 'Bid not found.', 404);
       }
-      return { bid: reloaded, booking, providerUserId };
+      return { bid: reloaded, booking, providerUserId, execution };
     });
 
     // 8. Realtime fan-out — POST-COMMIT. The events fire only after the
@@ -323,7 +348,10 @@ export class BidsService {
     //    The publisher swallows its own errors; a failure here cannot
     //    surface to the caller and cannot roll back the REST write.
     const bidSummary = toSummary(result.bid);
-    const bookingSummary = toBookingSummary(result.booking);
+    const bookingSummary = {
+      ...toBookingSummary(result.booking),
+      ...cashExecution(result.booking.status, result.execution),
+    };
     const bidAcceptedPayload: BidAcceptedRealtimePayload = {
       requestId,
       bid: bidSummary,
@@ -388,6 +416,7 @@ function toSummary(row: BidWithProvider): BidSummary {
     // does. A "Best match" the platform never decided is fabricated, so the
     // seeker projection carries none until an approved writer exists.
     badge: null,
+    ...(row.isPriorityRanked ? { isPriorityRanked: true } : {}),
     submittedAt: row.submittedAt.toISOString(),
     provider: toProviderSummary(row.provider),
   };

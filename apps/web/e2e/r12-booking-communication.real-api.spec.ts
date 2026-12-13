@@ -4,6 +4,7 @@ import { seedLanguage } from './fixtures';
 import { api, loginViaUi, REAL_API, type Account } from './real-api';
 import {
   applySession,
+  confirmCashPayment,
   leafCategoryId,
   providerMoves,
   registerSeeker,
@@ -329,6 +330,7 @@ test.describe('R12 booking communication — two browsers, real API and PostgreS
     // ── Progress is the recorded status ────────────────────────────────────
     await providerMoves(provider, bookingId, 'start');
     await providerMoves(provider, bookingId, 'complete');
+    await confirmCashPayment(seeker, bookingId);
     await openBooking(page, bookingId);
     await page.getByTestId('booking-action-progress').click();
     await expect(page.getByTestId('booking-progress')).toBeFocused();

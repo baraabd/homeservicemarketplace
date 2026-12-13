@@ -801,6 +801,8 @@ d('Phase 3 Journey C (reopened) — complete canonical activation (real Postgres
         id: REQUEST,
         seekerUserId: SEEKER,
         categoryId: LEAF,
+        // This provider can already open work after the Basic feed delay.
+        createdAt: new Date(Date.now() - 3_600_000),
         description: 'Kitchen circuit keeps tripping.',
         status: 'OPEN_FOR_BIDS',
         scheduleType: 'ASAP',

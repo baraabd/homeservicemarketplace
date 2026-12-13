@@ -22,6 +22,7 @@ import {
   isPortfolioStorageKey,
 } from '../../../infrastructure/storage/portfolio-storage-policy';
 import { ALLOWED_IMAGE_TYPES } from '../../../infrastructure/storage/content-type';
+import { isAnnualMarket, resolveAnnualPlan } from '../../annual-plans/annual-plan-resolver';
 import { LIVE_PORTFOLIO_ASSET } from '../../media/portfolio-media.service';
 import {
   PortfolioImageDecoderUnavailableError,
@@ -80,6 +81,12 @@ const ITEM_SELECT = {
   mediaAsset: { select: { storageKey: true, declaredMimeType: true } },
 } as const;
 
+interface GalleryProfile {
+  id: string;
+  serviceAreaCountryCode: string | null;
+  serviceAreaCountry: string | null;
+}
+
 interface PortfolioLimits {
   maxItems: number;
   maxFileBytes: number;
@@ -98,8 +105,9 @@ export class ProviderPortfolioService {
   ) {}
 
   async list(userId: string): Promise<ProviderPortfolioListResponse> {
-    const profileId = await this.requireProfile(userId);
-    const limits = await this.limits();
+    const profile = await this.requireProfile(userId);
+    const profileId = profile.id;
+    const limits = await this.limits(profile);
     const rows = await this.prisma.client.providerPortfolioItem.findMany({
       where: { providerProfileId: profileId, deletedAt: null },
       orderBy: [{ position: 'asc' }, { createdAt: 'asc' }],
@@ -120,8 +128,9 @@ export class ProviderPortfolioService {
     userId: string,
     input: CreateProviderPortfolioItemRequest,
   ): Promise<ProviderPortfolioItem> {
-    const profileId = await this.requireProfile(userId);
-    const limits = await this.limits();
+    const profile = await this.requireProfile(userId);
+    const profileId = profile.id;
+    const maxFileBytes = await this.boundedSetting(PORTFOLIO_MAX_FILE_BYTES_KEY);
 
     let ackText: string;
     try {
@@ -130,7 +139,7 @@ export class ProviderPortfolioService {
       ackText = resolvePublicationAckText(input.publicationRightAckVersion);
       assertPublishableKey(input.storageKey, this.ownerRef(userId));
       assertPublishableContentType(input.contentType);
-      assertWithinFileLimit(input.sizeBytes, limits.maxFileBytes);
+      assertWithinFileLimit(input.sizeBytes, maxFileBytes);
     } catch (err) {
       throw toAppError(err);
     }
@@ -184,7 +193,7 @@ export class ProviderPortfolioService {
         storageKey: input.storageKey,
         contentType: input.contentType,
         sizeBytes: input.sizeBytes,
-        maxBytes: limits.maxFileBytes,
+        maxBytes: maxFileBytes,
       });
     } catch (error) {
       if (!(error instanceof PortfolioImageValidationError))
@@ -207,7 +216,7 @@ export class ProviderPortfolioService {
       .run(
         async (trx) => {
           const client = trx;
-          await this.lockGallery(userId, profileId, client);
+          const locked = await this.lockGallery(userId, profileId, client);
           // A contender may have attached this key while this request decoded
           // its bytes or waited for the owner lock. Replay before capacity.
           const replay = await this.findAttachedItem(client, profileId, input.storageKey);
@@ -219,7 +228,9 @@ export class ProviderPortfolioService {
             where: { providerProfileId: profileId, deletedAt: null },
           });
           try {
-            assertHasRoom(currentCount, limits.maxItems);
+            // The profile lock also serializes plan switches. Existing images
+            // remain manageable after a downgrade, but cannot occupy new slots.
+            assertHasRoom(currentCount, await this.maxItems(locked, client));
           } catch (error) {
             throw toAppError(error);
           }
@@ -287,7 +298,7 @@ export class ProviderPortfolioService {
     itemId: string,
     input: UpdateProviderPortfolioItemRequest,
   ): Promise<ProviderPortfolioItem> {
-    const profileId = await this.requireProfile(userId);
+    const { id: profileId } = await this.requireProfile(userId);
 
     const row = await this.tx.run(async (trx) => {
       const client = trx;
@@ -362,8 +373,9 @@ export class ProviderPortfolioService {
   }
 
   async reorder(userId: string, itemIds: string[]): Promise<ProviderPortfolioListResponse> {
-    const profileId = await this.requireProfile(userId);
-    const limits = await this.limits();
+    const profile = await this.requireProfile(userId);
+    const profileId = profile.id;
+    const limits = await this.limits(profile);
 
     const rows = await this.tx.run(async (trx) => {
       const client = trx;
@@ -411,7 +423,7 @@ export class ProviderPortfolioService {
    * on.
    */
   async remove(userId: string, itemId: string): Promise<void> {
-    const profileId = await this.requireProfile(userId);
+    const { id: profileId } = await this.requireProfile(userId);
 
     await this.tx.run(async (trx) => {
       const client = trx;
@@ -495,13 +507,18 @@ export class ProviderPortfolioService {
    * items in opposite orders and deadlock. Image decoding stays outside this
    * transaction. Caption/moderation writes affect one item and take no later
    * owner lock, so they cannot reverse this lock order. */
-  private async lockGallery(userId: string, profileId: string, tx: PrismaTx): Promise<void> {
-    const profiles = await tx.$queryRaw<Array<{ id: string }>>`
-      SELECT "id" FROM "ProviderProfile"
+  private async lockGallery(
+    userId: string,
+    profileId: string,
+    tx: PrismaTx,
+  ): Promise<GalleryProfile> {
+    const profiles = await tx.$queryRaw<GalleryProfile[]>`
+      SELECT "id", "serviceAreaCountryCode","serviceAreaCountry" FROM "ProviderProfile"
       WHERE "id" = ${profileId} AND "userId" = ${userId} AND "deletedAt" IS NULL
       FOR UPDATE
     `;
     if (profiles.length !== 1) throw notFound();
+    return profiles[0];
   }
 
   /** The opaque owner segment the presign step put in the key. Recomputed
@@ -511,31 +528,41 @@ export class ProviderPortfolioService {
     return portfolioOwnerRef(userId, String(this.config.get('JWT_ACCESS_SECRET')));
   }
 
-  private async requireProfile(userId: string): Promise<string> {
+  private async requireProfile(userId: string): Promise<GalleryProfile> {
     const profile = await this.prisma.client.providerProfile.findFirst({
       where: { userId, deletedAt: null },
-      select: { id: true },
+      select: { id: true, serviceAreaCountryCode: true, serviceAreaCountry: true },
     });
     if (!profile) throw notFound();
-    return profile.id;
+    return profile;
   }
 
-  private async limits(): Promise<PortfolioLimits> {
+  private async limits(profile: GalleryProfile): Promise<PortfolioLimits> {
     return {
-      maxItems: await this.boundedSetting(PORTFOLIO_MAX_ITEMS_KEY),
+      maxItems: await this.maxItems(profile),
       maxFileBytes: await this.boundedSetting(PORTFOLIO_MAX_FILE_BYTES_KEY),
     };
+  }
+
+  private async maxItems(profile: GalleryProfile, tx?: PrismaTx): Promise<number> {
+    if (!isAnnualMarket(profile)) return this.boundedSetting(PORTFOLIO_MAX_ITEMS_KEY, tx);
+    // An explicit platform ceiling applies to all markets. Without one,
+    // annual plans replace the legacy default, including expanded galleries.
+    const plan = await resolveAnnualPlan(tx ?? this.prisma.client, profile.id);
+    const ceiling = await this.boundedSetting(PORTFOLIO_MAX_ITEMS_KEY, tx, plan.maxPortfolioItems);
+    return Math.min(ceiling, plan.maxPortfolioItems);
   }
 
   /** Same shape as VerificationSettingsService.boundedInteger: a limit that can
    *  only ever REFUSE falls back to its schema default rather than failing
    *  closed, because a settings outage must not empty every provider's
    *  gallery. */
-  private async boundedSetting(key: string): Promise<number> {
+  private async boundedSetting(key: string, tx?: PrismaTx, whenAbsent?: number): Promise<number> {
     const spec = ADMIN_SETTINGS_SCHEMA.find((f) => f.key === key);
     const fallback = spec?.default as number;
     try {
-      const row = await this.settings.findByKey(key);
+      const row = await this.settings.findByKey(key, tx);
+      if (!row) return whenAbsent ?? fallback;
       const value = row?.value;
       if (typeof value !== 'number' || !Number.isInteger(value)) return fallback;
       if (spec && 'min' in spec && typeof spec.min === 'number' && value < spec.min) {

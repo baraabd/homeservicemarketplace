@@ -55,8 +55,8 @@ export function FinancialsSection({ lang }: { lang: string }) {
       ? 'الاستردادات: غير مُتتبَّعة، ولا يُنفَّذ أي استرداد'
       : 'Refunds: not tracked; no refund is executed',
     valueNote: isAr
-      ? 'قيم الحجوزات وليست مدفوعات. لا توجد عمولة منصة معتمدة، ولا تحتفظ المنصة بأي أموال ولا تدفعها.'
-      : 'Booking values, not payments. No platform fee is approved; the platform holds and pays out nothing.',
+      ? 'يعرض التقرير قيم الحجوزات. يدفع العميل في سوريا أجر الخدمة للمهني نقدًا، وعمولة الخدمات 0 ليرة سورية. تظهر دفعات الاشتراك في سجل منفصل.'
+      : 'Booking values, not payments. No platform fee is approved on these bookings. In Syria customers pay providers in cash with 0 SYP service commission. Subscription payments appear separately.',
     completedBookings: isAr ? 'الحجوزات المنجزة' : 'Completed bookings',
     noValue: isAr ? 'لا توجد حجوزات بسعر ثابت بعد.' : 'No fixed-price bookings yet.',
     excludedLegacy: (n: number) =>

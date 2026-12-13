@@ -1,4 +1,8 @@
 import { Injectable } from '@nestjs/common';
+import { isAnnualMarket, lockAnnualProvider } from '../annual-plans/annual-plan-resolver';
+import { cashExecution } from './cash-execution';
+import { type CashClosure, lockCashClosure } from './cash-lifecycle';
+import { releaseJobSlot } from './job-capacity';
 import type {
   AddressSnapshot,
   BookingDetail,
@@ -83,6 +87,70 @@ export class BookingsService {
     return { items: rows.map(toTimelineEvent) };
   }
 
+  async confirmCash(seekerUserId: string, bookingId: string): Promise<BookingDetail> {
+    const closed = await this.closeCash(bookingId, { mode: 'customer', userId: seekerUserId });
+    if (!closed) throw new AppError('CONFLICT', 'Booking cannot be confirmed.', 409);
+    return closed;
+  }
+
+  async autoCloseCash(bookingId: string): Promise<boolean> {
+    return Boolean(await this.closeCash(bookingId, { mode: 'timeout' }));
+  }
+
+  private async closeCash(bookingId: string, closure: CashClosure) {
+    return this.tx.run(async (tx) => {
+      if (!(await lockCashClosure(tx, bookingId, closure, new Date()))) return null;
+      const updated = await tx.booking.update({
+        where: { id: bookingId },
+        data: { status: BookingStatus.COMPLETED },
+        select: { providerId: true, seekerUserId: true },
+      });
+      const actorUserId = closure.mode === 'customer' ? closure.userId : null;
+      await this.events.create(
+        {
+          bookingId,
+          actorUserId,
+          type: BookingEventType.BOOKING_STATUS_CHANGED,
+          metadata: {
+            from: 'IN_PROGRESS',
+            to: 'COMPLETED',
+            execution: actorUserId ? 'completed' : 'auto_closed',
+          },
+        },
+        tx,
+      );
+      await this.bookings.recomputeCompletedJobsForProvider(updated.providerId, tx);
+      const row = await this.bookings.findOwned(bookingId, updated.seekerUserId, tx);
+      if (!row) throw new AppError('NOT_FOUND', 'Booking not found.', 404);
+      for (const userId of [row.provider.userId, row.seekerUserId]) {
+        if (!userId || userId === actorUserId) continue;
+        const path = userId === row.seekerUserId ? 'home' : 'provider';
+        await this.notifications.createForUser(
+          {
+            userId,
+            actorUserId,
+            type: NotificationType.BOOKING_COMPLETED,
+            title: 'Booking completed',
+            body: actorUserId
+              ? 'The customer confirmed the work.'
+              : 'The confirmation period ended.',
+            resourceType: NotificationResourceType.BOOKING,
+            resourceId: bookingId,
+            deepLink: `/${path}/bookings/${bookingId}`,
+            metadata: {
+              bookingId,
+              requestId: row.requestId,
+              to: 'COMPLETED',
+              autoClosed: !actorUserId,
+            },
+          },
+          tx,
+        );
+      }
+      return toDetail(row);
+    });
+  }
+
   // ─── cancel ────────────────────────────────────────────────────────────────
   // SCHEDULED → CANCELLED inside one transaction. IN_PROGRESS / COMPLETED
   // are NOT cancellable here — those flows ship with the Provider /
@@ -105,6 +173,7 @@ export class BookingsService {
       if (existing.status !== BookingStatus.SCHEDULED) {
         throw new AppError('CONFLICT', 'This booking can no longer be cancelled.', 409);
       }
+      if (existing.execution) await lockAnnualProvider(tx, existing.providerId);
       const result = await this.bookings.setStatusOwned(
         bookingId,
         seekerUserId,
@@ -116,6 +185,9 @@ export class BookingsService {
         // Race: another worker flipped the status between findOwned
         // and setStatusOwned. Be honest about the race.
         throw new AppError('CONFLICT', 'This booking can no longer be cancelled.', 409);
+      }
+      if (existing.execution || isAnnualMarket(existing.provider)) {
+        await releaseJobSlot(tx, existing.providerId);
       }
       await this.events.create(
         {
@@ -219,6 +291,7 @@ function toListItem(row: BookingWithRelations): BookingListItem {
     requestId: row.requestId,
     bidId: row.bidId,
     status: row.status,
+    ...cashExecution(row.status, row.execution),
     scheduledAt: row.scheduledAt ? row.scheduledAt.toISOString() : null,
     priceAmount: row.priceAmount,
     currency: row.currency,

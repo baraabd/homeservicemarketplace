@@ -37,6 +37,8 @@ import {
  *  predicate per provider, and nothing else. Loading whole profile rows for a
  *  ten-thousand-recipient fan-out is a lot of bytes for four numbers. */
 export interface EligibleRecipient {
+  primaryServiceCategoryId?: string | null;
+  serviceCategories?: { serviceCategoryId: string }[];
   id: string;
   userId: string | null;
   serviceAreaLat: number | null;
@@ -133,7 +135,10 @@ export type ProviderMarketplaceProfile = Pick<
   | 'serviceAreaCityId'
   | 'serviceAreaCountryCode'
   | 'serviceAreaCountry'
-> & { serviceCategories: Pick<ProviderProfileServiceCategory, 'serviceCategoryId'>[] };
+> & {
+  primaryServiceCategoryId?: string | null;
+  serviceCategories: Pick<ProviderProfileServiceCategory, 'serviceCategoryId'>[];
+};
 
 const PROFILE_INCLUDE = {
   operatingCity: true,
@@ -228,6 +233,7 @@ export class ProviderProfileRepository {
       location: RequestLocation;
       excludeSeekerUserId: string;
       authority: Prisma.ProviderProfileWhereInput;
+      targetProviderId?: string | null;
       onlyUserIds?: readonly string[];
       take: number;
       cursorId?: string;
@@ -276,6 +282,7 @@ export class ProviderProfileRepository {
       where: {
         AND: [
           args.authority,
+          ...(args.targetProviderId ? [{ id: args.targetProviderId }] : []),
           {
             userId: {
               not: null,
@@ -307,6 +314,12 @@ export class ProviderProfileRepository {
         serviceAreaCityId: true,
         serviceAreaCountryCode: true,
         serviceAreaCountry: true,
+        ...(args.location.countryCode === 'SY'
+          ? {
+              primaryServiceCategoryId: true,
+              serviceCategories: { select: { serviceCategoryId: true } },
+            }
+          : {}),
       },
       // Keyset pagination on the primary key. `skip`-based paging would drift
       // as rows are inserted mid-fan-out and could deliver twice or skip a
@@ -360,7 +373,7 @@ export class ProviderProfileRepository {
     const rows = await this.db(tx).$queryRaw<
       (Omit<ProviderMarketplaceProfile, 'serviceCategories'> & { categoryIds: string[] })[]
     >(Prisma.sql`
-      SELECT profile.id, profile."userId", profile."serviceAreaLat", profile."serviceAreaLng",
+      SELECT profile.id, profile."userId", profile."primaryServiceCategoryId", profile."serviceAreaLat", profile."serviceAreaLng",
         profile."serviceAreaRadiusKm", profile."serviceAreaCity", profile."serviceAreaCityKey",
         profile."serviceAreaCountryCode", profile."serviceAreaCountry", profile."serviceAreaCityId",
         ARRAY(SELECT link."serviceCategoryId"

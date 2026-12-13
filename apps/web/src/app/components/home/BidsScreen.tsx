@@ -253,7 +253,22 @@ export function BidsScreen({ lead, onBack, onBookBid }: BidsScreenProps) {
         // R17-E — the server refused because this provider can no longer take
         // new work (restricted, suspended, or their access lapsed since they
         // bid). Retrying would not help; another offer may.
-        if (status === 409 && response?.data?.error?.details?.reason === 'PROVIDER_UNAVAILABLE') {
+        const reason = response?.data?.error?.details?.reason;
+        if (status === 409 && reason === 'ACTIVE_JOB_CAPACITY_EXCEEDED') {
+          setAcceptError(
+            lang === 'ar'
+              ? 'اكتملت حجوزات هذا المهني حالياً. اختر عرضاً آخر أو حاول لاحقاً.'
+              : 'This provider is fully booked. Choose another offer or try again later.',
+          );
+          void bidsQuery.refetch();
+        } else if (status === 409 && reason === 'DIRECT_BOOKING_NOT_ALLOWED') {
+          setAcceptError(
+            lang === 'ar'
+              ? 'لم يعد الحجز المباشر متاحاً لدى هذا المهني. يمكنك اختيار مهني آخر من الدليل.'
+              : 'This provider no longer accepts direct bookings. Choose another provider in the directory.',
+          );
+          void bidsQuery.refetch();
+        } else if (status === 409 && reason === 'PROVIDER_UNAVAILABLE') {
           setAcceptError(
             lang === 'ar'
               ? 'لا يستطيع مزود الخدمة هذا قبول حجوزات جديدة حالياً. اختر عرضاً آخر.'
@@ -418,6 +433,11 @@ export function BidsScreen({ lead, onBack, onBookBid }: BidsScreenProps) {
                     onMouseEnter={() => setHoveredId(bid.id)}
                     onMouseLeave={() => setHoveredId(null)}
                   >
+                    {bid.isPriorityRanked && sortKey === 'recommended' && (
+                      <p className="mb-1 inline-block rounded-full bg-sky-50 px-3 py-1 text-xs font-medium text-sky-900 dark:bg-sky-950 dark:text-sky-100">
+                        {lang === 'ar' ? 'أولوية ظهور ضمن الاشتراك' : 'Subscription placement'}
+                      </p>
+                    )}
                     {badgeCfg && (
                       <div className="absolute -top-3 start-4 z-10 flex items-center gap-1">
                         <div

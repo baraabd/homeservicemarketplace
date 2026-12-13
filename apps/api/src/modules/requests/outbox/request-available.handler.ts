@@ -7,6 +7,7 @@ import {
   type OutboxEvent,
   type Prisma,
   type PrismaTx,
+  type ServiceRequest,
 } from '@homeservicemarketplace/database';
 
 import { AppConfigService } from '../../../config/app-config.service';
@@ -23,6 +24,11 @@ import {
   ProviderProfileRepository,
   type EligibleRecipient,
 } from '../../../infrastructure/persistence/bids/provider-profile.repository';
+import { deliveryTime, publicMapArea } from '../../../shared/geo/marketplace-window';
+import {
+  loadMapAccess,
+  marketCategories,
+} from '../../provider/available-requests/marketplace-access';
 import { matchServiceArea, type RequestLocation } from '../../../shared/geo/service-area';
 import { providerCountry, requestCountry } from '../../../shared/geo/market-pricing';
 import { ProviderCapabilityService } from '../../provider/capability/provider-capability.service';
@@ -35,6 +41,7 @@ import { RealtimeEventsPublisher } from '../../realtime/realtime-events.publishe
  *  before delivery. A delayed worker therefore never advertises a request that
  *  has already been cancelled or accepted. */
 export interface RequestAvailablePayload {
+  reopenEventId?: string;
   requestId: string;
   seekerUserId: string;
   categoryId: string | null;
@@ -100,6 +107,7 @@ export class RequestAvailableAudience {
       take: number;
       cursorId?: string;
       onlyUserIds?: readonly string[];
+      targetProviderId?: string | null;
     },
     tx: PrismaTx,
   ): Promise<EligibleRecipient[]> {
@@ -109,32 +117,47 @@ export class RequestAvailableAudience {
     );
   }
 
-  /** The candidates who may open the request now, in page order. */
+  /** Keep deferred recipients only during dispatch. The delivery stage
+   * re-resolves the plan and occupancy under lock, so it cannot disclose a
+   * private request after cancellation, downgrade or a policy change. */
   async decide(
     page: readonly EligibleRecipient[],
     location: RequestLocation,
     seekerUserId: string,
     tx: PrismaTx,
-  ): Promise<EligibleRecipient[]> {
-    // The SQL cannot evaluate each provider's own radius: this is the same
-    // function the feed uses (shared/geo/service-area).
-    const inArea = page.filter(
-      (provider) =>
-        // Defensive: the query already excludes the seeker and null userIds.
-        provider.userId !== null &&
-        provider.userId !== seekerUserId &&
-        matchServiceArea(
-          {
-            lat: provider.serviceAreaLat,
-            lng: provider.serviceAreaLng,
-            radiusKm: provider.serviceAreaRadiusKm,
-            cityKey: provider.serviceAreaCityKey,
-            cityId: provider.serviceAreaCityId,
-            countryCode: providerCountry(provider),
-          },
-          location,
-        ).matches,
-    );
+    live: Pick<ServiceRequest, 'targetProviderId' | 'categoryId' | 'scheduledAt' | 'createdAt'>,
+    includeDeferred = false,
+  ): Promise<(EligibleRecipient & { deliverAt: Date; priorityAlert: boolean })[]> {
+    const now = new Date();
+    const access = await loadMapAccess(tx, page, now);
+    const inArea = page.flatMap((provider) => {
+      if (!provider.userId || provider.userId === seekerUserId) return [];
+      const policy = access.get(provider.id);
+      if (policy && !marketCategories(provider, policy, live.categoryId).length) return [];
+      const deliverAt = deliveryTime(live, policy?.window);
+      if (!deliverAt || (!includeDeferred && deliverAt > now)) return [];
+      const area = {
+        lat: provider.serviceAreaLat,
+        lng: provider.serviceAreaLng,
+        radiusKm: provider.serviceAreaRadiusKm,
+        cityKey: provider.serviceAreaCityKey,
+        cityId: provider.serviceAreaCityId,
+        countryCode: providerCountry(provider),
+      };
+      if (!matchServiceArea(area, location).matches) return [];
+      if (
+        !live.targetProviderId &&
+        !matchServiceArea(publicMapArea(area, policy?.window), location).matches
+      )
+        return [];
+      return [
+        {
+          ...provider,
+          deliverAt,
+          priorityAlert: Boolean(policy?.plan.priorityAlerts && !live.scheduledAt),
+        },
+      ];
+    });
     const holders = await this.capabilities.holdersAmong(
       inArea.map((provider) => provider.userId!),
       ProviderCapability.ViewMarketplace,
@@ -218,12 +241,14 @@ export class RequestAvailableDispatchHandler implements OutboxHandler {
     let scanned = 0;
     let matched = 0;
     let batches = 0;
-    let pending: string[] = [];
+    // Never mix different embargo times in the same outbox event. Each
+    // slice stays bounded by the configured fan-out batch size.
+    const pending = new Map<number, string[]>();
 
-    const flush = async (): Promise<void> => {
-      if (pending.length === 0) return;
-      const slice = pending;
-      pending = [];
+    const flush = async (time: number): Promise<void> => {
+      const slice = pending.get(time);
+      if (!slice?.length) return;
+      pending.delete(time);
       const index = batches++;
       await this.outbox.enqueue(
         {
@@ -245,7 +270,10 @@ export class RequestAvailableDispatchHandler implements OutboxHandler {
           // Deterministic, so a redelivered dispatcher cannot double-enqueue a
           // slice. It cannot normally re-run at all (its handler marker sees
           // to that) — this is the second line of defence.
-          dedupeKey: `request-available:${payload.requestId}:${index}`,
+          availableAt: new Date(time),
+          dedupeKey: payload.reopenEventId
+            ? `request-available:${payload.requestId}:reopen:${payload.reopenEventId}:${index}`
+            : `request-available:${payload.requestId}:${index}`,
         },
         // Same transaction as the dispatcher's own idempotency marker: either
         // every slice exists or none does. A partial dispatch would silently
@@ -263,6 +291,7 @@ export class RequestAvailableDispatchHandler implements OutboxHandler {
           categoryId,
           location,
           excludeSeekerUserId: payload.seekerUserId,
+          targetProviderId: live.targetProviderId,
           take: RequestAvailableDispatchHandler.SCAN_PAGE,
           cursorId,
         },
@@ -273,17 +302,28 @@ export class RequestAvailableDispatchHandler implements OutboxHandler {
 
       // The SQL selected a SUPERSET; this is where each provider is decided
       // exactly, by the same geo function and capability table as the feed.
-      for (const provider of await this.audience.decide(page, location, payload.seekerUserId, tx)) {
+      const recipients = await this.audience.decide(
+        page,
+        location,
+        payload.seekerUserId,
+        tx,
+        live,
+        true,
+      );
+      for (const provider of recipients) {
         matched += 1;
-        pending.push(provider.userId!);
-        if (pending.length >= batchSize) await flush();
+        const time = provider.deliverAt.getTime();
+        const slice = pending.get(time) ?? [];
+        slice.push(provider.userId!);
+        pending.set(time, slice);
+        if (slice.length >= batchSize) await flush(time);
       }
 
       if (page.length < RequestAvailableDispatchHandler.SCAN_PAGE) break;
       cursorId = page[page.length - 1].id;
     }
 
-    await flush();
+    for (const time of pending.keys()) await flush(time);
 
     if (matched === 0) {
       this.log.log({
@@ -352,12 +392,19 @@ export class RequestAvailableBatchHandler implements OutboxHandler {
         categoryId: live.categoryId,
         location,
         excludeSeekerUserId: payload.seekerUserId,
+        targetProviderId: live.targetProviderId,
         take: sliceIds.length,
         onlyUserIds: sliceIds,
       },
       tx,
     );
-    const allowed = await this.audience.decide(candidates, location, payload.seekerUserId, tx);
+    const allowed = await this.audience.decide(
+      candidates,
+      location,
+      payload.seekerUserId,
+      tx,
+      live,
+    );
     const alreadyBid = await this.bids.findProviderIdsWithActiveBid(
       payload.requestId,
       allowed.map((provider) => provider.id),
@@ -367,7 +414,7 @@ export class RequestAvailableBatchHandler implements OutboxHandler {
     // realtime accelerator below must announce exactly the rows written.
     const recipients = allowed
       .filter((provider) => !alreadyBid.has(provider.id))
-      .map((provider) => provider.userId!);
+      .sort((a, b) => Number(b.priorityAlert) - Number(a.priorityAlert));
 
     const deepLink = `/provider/requests/${payload.requestId}`;
     // Deliberately narrow: no seeker identity, no address line, no
@@ -380,15 +427,23 @@ export class RequestAvailableBatchHandler implements OutboxHandler {
     };
 
     const written = await this.notifications.createMany(
-      recipients.map((userId) => ({
-        userId,
+      recipients.map(({ userId, priorityAlert }) => ({
+        userId: userId!,
         type: REQUEST_AVAILABLE,
-        title: 'New request available',
+        title: live.targetProviderId
+          ? 'Private booking request'
+          : priorityAlert
+            ? 'Priority alert: immediate request'
+            : 'New request available',
         body: `A new ${payload.categoryLabel} request matches your profile.`,
         resourceType: NotificationResourceType.REQUEST,
         resourceId: payload.requestId,
         deepLink,
-        metadata,
+        metadata: {
+          ...metadata,
+          ...(priorityAlert ? { priorityAlert: true } : {}),
+          ...(live.targetProviderId ? { isDirectBooking: true } : {}),
+        },
       })),
       tx,
     );
@@ -399,9 +454,9 @@ export class RequestAvailableBatchHandler implements OutboxHandler {
       // just saves the provider a poll. Publishing inside the transaction
       // would push an event for a row that might still roll back.
       afterCommit: async () => {
-        for (const userId of recipients) {
+        for (const provider of recipients) {
           this.realtime.publishFor(
-            userId,
+            provider.userId!,
             'request.available',
             { requestId: payload.requestId },
             { actorUserId: payload.seekerUserId },

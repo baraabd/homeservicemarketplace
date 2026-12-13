@@ -12,11 +12,21 @@ const DisputesPage = lazyPage(
   () => import('./pages/DisputesPage').then((module) => ({ default: module.DisputesPage })),
   { standalone: true },
 );
+const CertifiedDirectoryPage = lazyPage(
+  () => import('./features/certified-directory/CertifiedDirectoryAndDirectBooking'),
+);
 const HomePage = lazyPage(() =>
   import('./pages/HomePage').then((module) => ({ default: module.HomePage })),
 );
 const ProviderPage = lazyPage(() =>
   import('./pages/ProviderPage').then((module) => ({ default: module.ProviderPage })),
+);
+const AnnualPlanPage = lazyPage(
+  () =>
+    import('./features/annual-plans/PlanCheckoutShamCashScreen').then((module) => ({
+      default: module.PlanCheckoutShamCashScreen,
+    })),
+  { standalone: true },
 );
 const MyPlanPage = lazyPage(
   () => import('./features/subscriptions').then((module) => ({ default: module.MyPlanScreen })),
@@ -139,7 +149,10 @@ export const router = createBrowserRouter([
   // the provider role, money permission and each row's ownership.
   {
     Component: RequireAuth,
-    children: [{ path: 'provider/financial-history', Component: ProviderFinancialHistory }],
+    children: [
+      { path: 'provider/annual-plans', Component: AnnualPlanPage },
+      { path: 'provider/financial-history', Component: ProviderFinancialHistory },
+    ],
   },
   // ── Admin (full-width, no phone container, role-gated) ───────────────────
   {
@@ -181,6 +194,8 @@ export const router = createBrowserRouter([
         Component: RequireAuth,
         children: [
           { path: 'home', Component: HomePage },
+          { path: 'home/directory', Component: CertifiedDirectoryPage },
+          { path: 'home/directory/:handle', Component: CertifiedDirectoryPage },
           { path: 'home/bookings', Component: HomePage },
           { path: 'home/messages', Component: HomePage },
           { path: 'home/profile', Component: HomePage },

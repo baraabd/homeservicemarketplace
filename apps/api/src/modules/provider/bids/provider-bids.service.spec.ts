@@ -62,6 +62,7 @@ function makeRequest(
     id: 'req-1',
     seekerUserId: 'user-seeker-1',
     categoryId: category?.id ?? null,
+    targetProviderId: null,
     customServiceText: null,
     description: null,
     status: 'OPEN_FOR_BIDS' as ServiceRequestStatus,
@@ -80,6 +81,7 @@ function makeRequest(
 function makeBid(over: Partial<Bid> = {}): Bid {
   return {
     id: 'bid-1',
+    isPriorityRanked: false,
     requestId: 'req-1',
     providerId: 'pp-1',
     amount: 4500,

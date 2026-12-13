@@ -5,6 +5,7 @@ import { seedLanguage } from './fixtures';
 import { api, REAL_API } from './real-api';
 import {
   applySession,
+  confirmCashPayment,
   leafCategoryId,
   providerMoves,
   registerSeeker,
@@ -34,6 +35,7 @@ test.describe('Customer history pagination — real API and PostgreSQL', () => {
       const booking = await scheduledBooking(seeker, provider, category);
       await providerMoves(provider, booking, 'start');
       await providerMoves(provider, booking, 'complete');
+      await confirmCashPayment(seeker, booking);
       const detail = await api<BookingDetail>(seeker.jar, `/v1/me/bookings/${booking}`);
       expect(detail.status).toBe(200);
       const prefix = `history-${randomUUID()}`;

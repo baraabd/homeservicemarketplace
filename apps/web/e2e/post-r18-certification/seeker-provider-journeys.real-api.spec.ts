@@ -1,3 +1,4 @@
+import { instantMapFixture } from '../isolated-map-timing';
 import type {
   AdminProviderReview,
   BookingDetail,
@@ -144,41 +145,46 @@ test('R35 marketplace: admin approval joins request bid booking completion and r
   expect(ownRequest.body.status).toBe('OPEN_FOR_BIDS');
 
   const p = provider.page;
-  await p.goto('/provider/jobs');
-  const feed = await request<{ items: { id: string }[] }>(
-    provider,
-    '/v1/provider/available-requests',
+  const restoreMapDelay = await instantMapFixture(
+    <T>(path: string, init?: { method?: string; body?: unknown }) => request<T>(admin, path, init),
   );
-  expect(feed.status).toBe(200);
-  expect(feed.body.items.map((item) => item.id)).toContain(requestId);
-  await p.getByTestId('pull-up-control').click();
-  await p.getByTestId('job-card-' + requestId).click();
-  await p.getByTestId('job-detail-place-bid').click();
-  await p.locator('#bid-price-input').fill('140');
-  await p.getByRole('button', { name: '30 min', exact: true }).click();
-  await p.locator('textarea').last().fill('R35 joined lifecycle offer');
-  const offered = p.waitForResponse(isCall('POST', '/v1/provider/bids'));
-  await p.getByRole('button', { name: 'Send Offer', exact: true }).click();
-  const offeredResponse = await offered;
-  expect(offeredResponse.status()).toBe(201);
-  const bidId = ((await offeredResponse.json()) as { bid: { id: string } }).bid.id;
-  await s.goto('/home');
-  await s.locator('[data-testid="lead-card"][data-status="pending"]').click();
-  // The accepted endpoint binds the selected request and bid even if list order
-  // changes. A wrong card cannot satisfy this listener or the persisted checks.
-  const booked = s.waitForResponse(
-    isCall('POST', `/v1/me/requests/${requestId}/bids/${bidId}/accept`),
-  );
-  await s.getByRole('button', { name: 'Book Now', exact: true }).click();
-  const bookingResponse = await booked;
-  expect(bookingResponse.status()).toBe(200);
-  const booking = (await bookingResponse.json()) as {
-    booking: { id: string; status: string; bidId: string };
-    bid: { status: string };
-  };
-  expect(booking.booking).toMatchObject({ status: 'SCHEDULED', bidId });
-  expect(booking.bid.status).toBe('ACCEPTED');
-  const bookingId = booking.booking.id;
+  const { bidId, bookingId } = await (async () => {
+    await p.goto('/provider/jobs');
+    const feed = await request<{ items: { id: string }[] }>(
+      provider,
+      '/v1/provider/available-requests',
+    );
+    expect(feed.status).toBe(200);
+    expect(feed.body.items.map((item) => item.id)).toContain(requestId);
+    await p.getByTestId('pull-up-control').click();
+    await p.getByTestId('job-card-' + requestId).click();
+    await p.getByTestId('job-detail-place-bid').click();
+    await p.locator('#bid-price-input').fill('140');
+    await p.getByRole('button', { name: '30 min', exact: true }).click();
+    await p.locator('textarea').last().fill('R35 joined lifecycle offer');
+    const offered = p.waitForResponse(isCall('POST', '/v1/provider/bids'));
+    await p.getByRole('button', { name: 'Send Offer', exact: true }).click();
+    const offeredResponse = await offered;
+    expect(offeredResponse.status()).toBe(201);
+    const bidId = ((await offeredResponse.json()) as { bid: { id: string } }).bid.id;
+    await s.goto('/home');
+    await s.locator('[data-testid="lead-card"][data-status="pending"]').click();
+    // The accepted endpoint binds the selected request and bid even if list order
+    // changes. A wrong card cannot satisfy this listener or the persisted checks.
+    const booked = s.waitForResponse(
+      isCall('POST', `/v1/me/requests/${requestId}/bids/${bidId}/accept`),
+    );
+    await s.getByRole('button', { name: 'Book Now', exact: true }).click();
+    const bookingResponse = await booked;
+    expect(bookingResponse.status()).toBe(200);
+    const booking = (await bookingResponse.json()) as {
+      booking: { id: string; status: string; bidId: string };
+      bid: { status: string };
+    };
+    expect(booking.booking).toMatchObject({ status: 'SCHEDULED', bidId });
+    expect(booking.bid.status).toBe('ACCEPTED');
+    return { bidId, bookingId: booking.booking.id };
+  })().finally(restoreMapDelay);
   expect(
     (await request(seeker, `/v1/me/requests/${requestId}/bids/${bidId}/accept`, { method: 'POST' }))
       .status,
@@ -238,6 +244,18 @@ test('R35 marketplace: admin approval joins request bid booking completion and r
     );
     await p.getByTestId(`provider-booking-${action}-${bookingId}`).click();
     expect((await transitioned).status()).toBe(200);
+    if (action === 'complete') {
+      await expect(p.getByTestId('provider-booking-status')).toContainText(
+        'Awaiting customer confirmation',
+      );
+      await s.goto('/home/bookings');
+      await s.getByTestId('booking-card-' + bookingId).click();
+      const confirmation = s.waitForResponse(
+        isCall('POST', `/v1/me/bookings/${bookingId}/confirm-cash`),
+      );
+      await s.getByRole('button', { name: 'Confirm work and cash payment' }).click();
+      expect((await confirmation).status()).toBe(200);
+    }
     await p.reload();
     await expect(p.getByTestId('provider-booking-status')).toHaveAttribute('data-status', status);
   }

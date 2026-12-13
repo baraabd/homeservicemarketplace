@@ -1,3 +1,10 @@
+import type { PrismaService } from '../../../infrastructure/prisma/prisma.service';
+// These unit fixtures exercise the declared service area independently of the
+// annual limits. Plan gates are exercised against PostgreSQL in annual-map.
+jest.mock('./marketplace-access', () => ({
+  ...jest.requireActual('./marketplace-access'),
+  loadMapAccess: async () => new Map(),
+}));
 import type { ServiceCategory, ServiceRequest, User } from '@homeservicemarketplace/database';
 
 import type { BidRepository } from '../../../infrastructure/persistence/bids/bid.repository';
@@ -77,6 +84,7 @@ function makeRequest(
     id,
     seekerUserId: seeker.id,
     categoryId: category?.id ?? null,
+    targetProviderId: null,
     customServiceText: null,
     description: 'leak under the sink',
     status: 'OPEN_FOR_BIDS',
@@ -147,7 +155,13 @@ function makeMocks(
 }
 
 function makeService(m: ReturnType<typeof makeMocks>) {
-  return new AvailableRequestsService(m.providers, m.requests, m.bids, m.categories);
+  return new AvailableRequestsService(
+    m.providers,
+    m.requests,
+    m.bids,
+    m.categories,
+    {} as PrismaService,
+  );
 }
 
 describe('AvailableRequestsService.list', () => {

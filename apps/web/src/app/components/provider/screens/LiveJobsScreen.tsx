@@ -1,4 +1,5 @@
 import { Link } from 'react-router';
+import { DeclineDirectRequest } from '../../../features/certified-directory/DeclineDirectRequest';
 // Extracted from ProviderApp.tsx (Mode B, workspace routing IA).
 //
 // The live jobs map, its bidding modal, markers and job detail overlay.
@@ -41,6 +42,7 @@ interface BidFormSubmission {
 import { mapAvailableJobToLegacy } from '../../../../lib/provider/available-jobs-adapter';
 import { RequestMediaGallery } from '../../ds/RequestMediaGallery';
 import { PullUpControl } from '../PullUpControl';
+import { MapAccessBanner } from './MapAccessBanner';
 import { resolveMediaUrl } from '../../../../lib/media-url';
 import { X, Star, CheckCircle2, MapPin, Navigation, Send } from 'lucide-react';
 // Leaflet powers the map. Kept in THIS module and nowhere else: it is the
@@ -505,6 +507,7 @@ function JobMarker({
           >
             {lang === 'ar' ? req.serviceAr : req.service}
           </p>
+          {req.isDirectBooking && <b>{lang === 'ar' ? 'طلب خاص' : 'Private request'}</b>}
           {req.distanceKm !== null && (
             <p className="text-slate-400" style={{ fontSize: '11px', margin: '2px 0 0' }}>
               {req.distanceKm.toFixed(1)} km
@@ -687,6 +690,13 @@ function JobDetailOverlay({
         </div>
 
         <div className="px-5 pb-6 flex flex-col gap-4">
+          {req.isDirectBooking && (
+            <p className="rounded-xl bg-amber-100 p-3 text-sm font-bold text-amber-950">
+              {lang === 'ar'
+                ? 'طلب مباشر لك وحدك. أرسل السعر للعميل لتأكيد الحجز.'
+                : 'Private request for you. Send your price for customer approval.'}
+            </p>
+          )}
           {/* Meta row — Distance / Seeker.
               Layout uses flex + flex-1 (instead of a fixed 3-col grid)
               so the visible tiles split the row evenly regardless of
@@ -759,6 +769,7 @@ function JobDetailOverlay({
               {labels.placeBid}
             </motion.button>
           )}
+          {req.isDirectBooking && <DeclineDirectRequest requestId={req.id} onDismiss={onClose} />}
         </div>
       </motion.div>
     </>
@@ -859,6 +870,7 @@ export function LiveJobsScreen() {
     setSheetOpen(false);
     seenRequestIdsRef.current = null;
   }, [workAreaKey]);
+  const mapAccess = availableRequestsQuery.data?.pages[0]?.mapAccess;
   const latestRequests = availableRequestsQuery.data?.pages[0]?.items;
   useEffect(() => {
     if (!latestRequests) return;
@@ -872,10 +884,19 @@ export function LiveJobsScreen() {
     }
     const fresh = ids.filter((id) => !seen.has(id));
     if (fresh.length > 0) {
-      toast.success(lang === 'ar' ? 'طلب خدمة جديد بالقرب منك!' : 'New job nearby!');
+      const priority =
+        mapAccess?.priorityAlerts &&
+        latestRequests.some((item) => fresh.includes(item.id) && item.scheduleType === 'ASAP');
+      if (priority)
+        toast.info(
+          lang === 'ar'
+            ? 'تنبيه أولوية · طلب فوري بالقرب منك'
+            : 'Priority alert · Immediate request nearby',
+        );
+      else toast.success(lang === 'ar' ? 'طلب خدمة جديد بالقرب منك!' : 'New job nearby!');
     }
     seenRequestIdsRef.current = new Set(ids);
-  }, [latestRequests, lang]);
+  }, [latestRequests, lang, mapAccess?.priorityAlerts]);
 
   // Map status pill: the provider's configured service area. With none
   // (or before the profile loads) it says so; it is not a presence claim.
@@ -1250,6 +1271,16 @@ export function LiveJobsScreen() {
           </div>
         </div>
 
+        {mapAccess && !feedError && !sheetOpen && !detailReq && !biddingReq && (
+          <div className="absolute top-16 start-4 end-4 z-[900] mx-auto max-w-lg">
+            <MapAccessBanner
+              access={mapAccess}
+              ar={lang === 'ar'}
+              refresh={availableRequestsQuery.refetch}
+            />
+          </div>
+        )}
+
         {/* Drag handle — the floating pull-up affordance. It sits at
             z-[1000] (above Leaflet's popup panes), which is ABOVE the
             detail overlay / bidding modal (z-40); so we must hide it
@@ -1318,6 +1349,15 @@ export function LiveJobsScreen() {
 
             {/* Leads list */}
             <div className="flex-1 overflow-y-auto px-4 pb-4" style={{ scrollbarWidth: 'none' }}>
+              {mapAccess && !feedError && (
+                <div className="mb-3">
+                  <MapAccessBanner
+                    access={mapAccess}
+                    ar={lang === 'ar'}
+                    refresh={availableRequestsQuery.refetch}
+                  />
+                </div>
+              )}
               <div className="mb-3 rounded-xl bg-blue-50 p-3 text-xs leading-relaxed text-slate-600 dark:bg-slate-700 dark:text-slate-200">
                 <p>{L.feedScope}</p>
                 <Link
@@ -1382,6 +1422,11 @@ export function LiveJobsScreen() {
                           >
                             {lang === 'ar' ? req.serviceAr : req.service}
                           </p>
+                          {req.isDirectBooking && (
+                            <span className="rounded-lg bg-amber-100 px-2 py-1 text-xs font-bold text-amber-950">
+                              {lang === 'ar' ? 'طلب خاص' : 'Private request'}
+                            </span>
+                          )}
                           {req.urgency === 'urgent' && (
                             <span
                               className="px-1.5 py-0.5 rounded-lg bg-red-100 dark:bg-red-900/40 text-red-600 dark:text-red-400"

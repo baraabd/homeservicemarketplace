@@ -1,3 +1,4 @@
+import { confirmCashPayment, elapseMapDelay } from './booking-fixtures';
 import { WORK_AREA_CITIES } from './work-area-city-fixtures';
 import { randomUUID } from 'node:crypto';
 import { Client } from 'pg';
@@ -26,8 +27,8 @@ import {
 //
 // The booking under review is real too. A seeker posts a request, a provider
 // bids, the seeker accepts, the provider starts and completes the job, each
-// through its own guarded endpoint. As in R07, only the provider's admin
-// approval (tested elsewhere) is written directly.
+// through its own guarded endpoint. R07 and this suite both set the initial
+// provider approval and the elapsed map waiting time in isolated fixtures.
 //
 // No trace and no video: both would record session cookies.
 // ─────────────────────────────────────────────────────────────────────────────
@@ -173,6 +174,7 @@ async function scheduledBooking(
   );
   expect(request.status, JSON.stringify(request.body)).toBe(201);
   expect(request.body).toMatchObject({ currency: 'SYP', amountScale: 2 });
+  await elapseMapDelay(request.body.id, seeker);
   const bid = await api<{ bid: { id: string } }>(provider.jar, '/v1/provider/bids', {
     method: 'POST',
     body: {
@@ -211,6 +213,7 @@ async function completedBooking(
   const bookingId = await scheduledBooking(seeker, provider, categoryId);
   await providerMoves(provider, bookingId, 'start');
   await providerMoves(provider, bookingId, 'complete');
+  await confirmCashPayment(seeker, bookingId);
   return bookingId;
 }
 
@@ -316,6 +319,12 @@ test.describe('R11 reviews and reputation — real browser, API and PostgreSQL',
     });
     expect(during.status, 'a booking in progress cannot be reviewed').toBe(409);
     await providerMoves(provider, bookingId, 'complete');
+    const waiting = await api(seeker.jar, `/v1/me/bookings/${bookingId}/review`, {
+      method: 'POST',
+      body: { rating: 5 },
+    });
+    expect(waiting.status, 'a cash receipt alone cannot unlock reviews').toBe(409);
+    await confirmCashPayment(seeker, bookingId);
     expect(await reviewsOf(bookingId)).toHaveLength(0);
     expect(await reputationOf(provider.profileId)).toEqual({
       ratingAvg: 0,

@@ -163,7 +163,9 @@ test.describe('PLATFORM-TX-1 — a rejected COMMIT through the real stack', () =
     // Nothing of the start survived: status, history, notice, announcement.
     expect(await bookingState(bookingId, providerUserId)).toEqual(before);
     // The screen does not claim a started job, before or after a reload.
-    await expect(page.getByRole('button', { name: 'Mark Complete', exact: true })).toHaveCount(0);
+    await expect(
+      page.getByRole('button', { name: 'Finish job and acknowledge cash received', exact: true }),
+    ).toHaveCount(0);
     await page.reload();
     await expect(page.getByRole('button', { name: 'Start Job', exact: true })).toBeVisible();
     await testInfo.attach('ptx-start-rejected-390.png', {
@@ -185,6 +187,8 @@ test.describe('PLATFORM-TX-1 — a rejected COMMIT through the real stack', () =
     expect(after.orphanAnnouncements).toBe(0);
     // The actor filter matches real rows: the committed start added one.
     expect(after.announced).toBe(before.announced + 1);
-    await expect(page.getByRole('button', { name: 'Mark Complete', exact: true })).toBeVisible();
+    await expect(
+      page.getByRole('button', { name: 'Finish job and acknowledge cash received', exact: true }),
+    ).toBeVisible();
   });
 });

@@ -2,6 +2,7 @@
  * Prisma is loaded only inside the RUN_DB_INTEGRATION gate. The fixture uses
  * real PostgreSQL transactions, live role grants, audit and the outbox.
  */
+import { instantMapPlan } from '../support/instant-map-plan';
 import { Test } from '@nestjs/testing';
 import { APP_FILTER, Reflector } from '@nestjs/core';
 import {
@@ -23,6 +24,12 @@ const OWNER = `${P}owner`;
 const OTHER = `${P}other`;
 const ADMIN = `${P}admin`;
 const PROFILE = `${P}profile`;
+const published = {
+  categoryId: `${P}category`,
+  createdAt: new Date(0),
+  targetProviderId: null,
+  scheduledAt: null,
+};
 const REGISTRY = 'platform_supported_markets';
 const PROVIDER_PATH = '/v1/me/provider/work-area-change';
 const ADMIN_PATH = '/v1/admin/provider-work-area-changes';
@@ -233,7 +240,9 @@ d('provider work-area review (real HTTP and PostgreSQL)', () => {
         },
         tx,
       );
-      return (await audience.decide(candidates, location, OTHER, tx)).map((row: any) => row.userId);
+      return (await audience.decide(candidates, location, OTHER, tx, published)).map(
+        (row: any) => row.userId,
+      );
     });
   }
 
@@ -477,7 +486,7 @@ d('provider work-area review (real HTTP and PostgreSQL)', () => {
         { provide: ProviderBidsService, useValue: bids },
         {
           provide: AvailableRequestsService,
-          useValue: new AvailableRequestsService(providers, requestRepo, bidRepo, categories),
+          useValue: new AvailableRequestsService(providers, requestRepo, bidRepo, categories, db),
         },
         { provide: ProviderOnboardingService, useValue: {} },
         { provide: PermissionResolverService, useValue: permissions },
@@ -508,6 +517,7 @@ d('provider work-area review (real HTTP and PostgreSQL)', () => {
   });
 
   beforeEach(async () => {
+    instantMapPlan(P);
     await clean();
     await markets();
     for (const id of [OWNER, OTHER, ADMIN]) {
@@ -1588,15 +1598,15 @@ d('provider work-area review (real HTTP and PostgreSQL)', () => {
       );
       expect(candidates.map((row: any) => row.userId).sort()).toEqual([OWNER, ADMIN].sort());
       expect(
-        (await audience.decide(candidates, location, OTHER, tx))
+        (await audience.decide(candidates, location, OTHER, tx, published))
           .map((row: any) => row.userId)
           .sort(),
       ).toEqual([OWNER, ADMIN].sort());
       expect(
-        await audience.decide(candidates, { ...location, countryCode: 'SA' }, OTHER, tx),
+        await audience.decide(candidates, { ...location, countryCode: 'SA' }, OTHER, tx, published),
       ).toEqual([]);
       expect(
-        await audience.decide(candidates, { ...location, countryCode: null }, OTHER, tx),
+        await audience.decide(candidates, { ...location, countryCode: null }, OTHER, tx, published),
       ).toEqual([]);
     });
     await prisma.providerProfile.update({
@@ -1612,7 +1622,9 @@ d('provider work-area review (real HTTP and PostgreSQL)', () => {
       onlyUserIds: [OWNER, ADMIN],
     });
     expect(
-      (await audience.decide(candidates, location, OTHER, prisma)).map((row: any) => row.userId),
+      (await audience.decide(candidates, location, OTHER, prisma, published)).map(
+        (row: any) => row.userId,
+      ),
     ).toEqual([OWNER]);
     expect(
       await providers.listEligibleRecipientsPage({

@@ -24,6 +24,12 @@ import {
 
 import { PrismaService } from '../../prisma/prisma.service';
 import { requestCountry } from '../../../shared/geo/market-pricing';
+import {
+  publicMapArea,
+  visibleFrom,
+  type MarketplaceWindow,
+} from '../../../shared/geo/marketplace-window';
+import { marketplaceWindowWhere } from './marketplace-window.query';
 
 // Sprint 7.4 — privacy-safe seeker projection eager-loaded for the
 // provider available-requests feed. ONLY first + last name are
@@ -34,6 +40,7 @@ import { requestCountry } from '../../../shared/geo/market-pricing';
 export type ServiceRequestSeekerPreview = Pick<User, 'id' | 'firstName' | 'lastName'>;
 
 export interface CreateServiceRequestInput {
+  targetProviderId?: string;
   seekerUserId: string;
   categoryId: string | null;
   customServiceText: string | null;
@@ -102,6 +109,7 @@ export type ServiceRequestForProvider = ServiceRequestWithCategory & {
  *  non-null cursor with a short (even empty) page means the scan budget was
  *  spent: more matching rows may exist. Pass the cursor back to resume. */
 export interface AvailableRequestsPage {
+  nextVisibleAt?: Date | null;
   rows: ServiceRequestForProvider[];
   nextCursor: string | null;
 }
@@ -243,6 +251,7 @@ export class ServiceRequestRepository {
       // string. The predicate lives in shared/geo so list, detail, and
       // fan-out cannot drift; see docs/adr/0003-service-area-geo-strategy.md.
       serviceArea: ServiceArea;
+      access?: MarketplaceWindow;
       take: number;
       cursor?: string;
       // Sprint 5.2 (canonical): when set, hide every request the
@@ -278,7 +287,7 @@ export class ServiceRequestRepository {
       // `locationLat` / `locationLng` are real columns with composite
       // indexes behind them, and the same fragment expresses both the
       // city-equality fallback and the bounding-box radius filter.
-      ...geoWhere,
+      AND: [geoWhere, marketplaceWindowWhere(args.serviceArea, args.access)],
       ...(args.excludeBidsByProviderId
         ? {
             bids: {
@@ -291,6 +300,40 @@ export class ServiceRequestRepository {
           }
         : {}),
     };
+    const publicArea = publicMapArea(args.serviceArea, args.access);
+    const exactMatch = (row: ServiceRequestForProvider) =>
+      filterByExactRadius(args.serviceArea, [row], toRequestPoint).length === 1 &&
+      (row.targetProviderId !== null ||
+        publicArea === args.serviceArea ||
+        filterByExactRadius(publicArea, [row], toRequestPoint).length === 1);
+
+    // Countdown is a hint only. Check an ordered, bounded projection on
+    // the first page. A bounding-box false positive must not even reveal
+    // the date of an out-of-range request.
+    let nextVisibleAt: Date | null = null;
+    if (args.access && !args.cursor && args.access.mapDelayMinutes > 0) {
+      const waiting = await this.db(tx).serviceRequest.findMany({
+        where: {
+          ...where,
+          AND: [geoWhere, marketplaceWindowWhere(args.serviceArea, args.access, true)],
+        },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        take: scanBatchSize(args.take),
+        select: {
+          createdAt: true,
+          locationLat: true,
+          locationLng: true,
+          countryCode: true,
+          addressSnapshot: true,
+        },
+      });
+      const first = filterByExactRadius(publicArea, waiting, toRequestPoint)[0];
+      if (first) nextVisibleAt = visibleFrom(first.createdAt, args.access.mapDelayMinutes);
+    }
+    const page = (rows: ServiceRequestForProvider[]): AvailableRequestsPage => ({
+      ...pageOf(rows, args.take),
+      ...(nextVisibleAt ? { nextVisibleAt } : {}),
+    });
     const fetchBatch = (take: number, cursor: string | undefined) =>
       this.db(tx).serviceRequest.findMany({
         where,
@@ -315,8 +358,8 @@ export class ServiceRequestRepository {
     let firstBatch: ServiceRequestForProvider[] | undefined;
     if (!usesRadiusMatching(args.serviceArea)) {
       firstBatch = await fetchBatch(args.take + 1, args.cursor);
-      const rows = filterByExactRadius(args.serviceArea, firstBatch, toRequestPoint);
-      if (rows.length === firstBatch.length) return pageOf(rows, args.take);
+      const rows = firstBatch.filter(exactMatch);
+      if (rows.length === firstBatch.length) return page(rows);
     }
 
     // K05 — radius matching. The SQL selects the bounding box, a superset of
@@ -341,17 +384,17 @@ export class ServiceRequestRepository {
       const batch = reusedFirstBatch ? firstBatch! : await fetchBatch(batchSize, scanCursor);
       for (const row of batch) {
         scanCursor = row.id;
-        if (filterByExactRadius(args.serviceArea, [row], toRequestPoint).length === 1) {
+        if (exactMatch(row)) {
           matched.push(row);
-          if (matched.length > args.take) return pageOf(matched, args.take);
+          if (matched.length > args.take) return page(matched);
         }
       }
       // A short batch means the candidates are exhausted: the end is real.
       const queriedTake = reusedFirstBatch ? args.take + 1 : batchSize;
-      if (batch.length < queriedTake) return { rows: matched, nextCursor: null };
+      if (batch.length < queriedTake) return page(matched);
     }
     // Budget spent with the page not full. More candidates may exist.
-    return { rows: matched, nextCursor: scanCursor ?? null };
+    return { ...page(matched), nextCursor: scanCursor ?? null };
   }
 
   // Sprint 5.2 (canonical): single-row variant of the above. Returns
@@ -369,6 +412,7 @@ export class ServiceRequestRepository {
       // hides but the detail endpoint serves is an access-control hole that
       // an id guess walks straight through.
       serviceArea: ServiceArea;
+      access?: MarketplaceWindow;
       excludeBidsByProviderId?: string;
     },
     tx?: PrismaTx,
@@ -385,7 +429,7 @@ export class ServiceRequestRepository {
         deletedAt: null,
         ...(args.excludeSeekerUserId ? { seekerUserId: { not: args.excludeSeekerUserId } } : {}),
         categoryId: { in: args.categoryIds },
-        ...geoWhere,
+        AND: [geoWhere, marketplaceWindowWhere(args.serviceArea, args.access)],
         ...(args.excludeBidsByProviderId
           ? {
               bids: {
@@ -409,7 +453,12 @@ export class ServiceRequestRepository {
     // The bounding box admits the square's corners; the list trims them and so
     // must this. Without it a provider could open a request that their own
     // feed correctly refuses to show.
-    return filterByExactRadius(args.serviceArea, [row], toRequestPoint)[0] ?? null;
+    if (!filterByExactRadius(args.serviceArea, [row], toRequestPoint).length) return null;
+    if (row.targetProviderId !== null) return row;
+    return (
+      filterByExactRadius(publicMapArea(args.serviceArea, args.access), [row], toRequestPoint)[0] ??
+      null
+    );
   }
 
   // Returns the row only when it belongs to the given seeker AND is not
@@ -514,6 +563,7 @@ export class ServiceRequestRepository {
     return this.db(tx).serviceRequest.create({
       data: {
         seekerUserId: input.seekerUserId,
+        targetProviderId: input.targetProviderId,
         categoryId: input.categoryId,
         customServiceText: input.customServiceText,
         description: input.description,

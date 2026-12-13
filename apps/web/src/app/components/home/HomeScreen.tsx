@@ -795,6 +795,13 @@ export function HomeScreen({ isOffline, onServiceSelect }: HomeScreenProps) {
                 >
                   {t('services')}
                 </h3>
+                <Link
+                  to="/home/directory"
+                  className="inline-flex min-h-11 items-center gap-1 rounded-xl bg-amber-100 px-3 text-xs font-bold text-amber-950"
+                >
+                  {lang === 'ar' ? 'دليل المهنيين في سوريا' : 'Syria provider directory'}
+                  <ChevronRight className="rtl:rotate-180" size={16} aria-hidden="true" />
+                </Link>
               </div>
               {catalog.isPending && <p role="status">{t('servicesLoading')}</p>}
               {catalog.isError && (

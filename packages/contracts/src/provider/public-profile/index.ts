@@ -19,11 +19,8 @@
 //   userId, providerProfileId   — raw internal identifiers correlate a person
 //                                 across every other surface that exposes one.
 //                                 This shape carries NO identifier at all, and
-//                                 needs none: the preview is served to the
-//                                 provider who already owns it. A public route
-//                                 will have to add an opaque handle — an HMAC
-//                                 ref of the kind portfolio keys already use,
-//                                 never the raw id.
+//                                 needs none. The authenticated directory
+//                                 carries an opaque handle separately.
 //   serviceAreaLat/Lng          — exact coordinates. Sprint 9B.19 established
 //                                 that a provider's base is usually their home.
 //   workshopAddressLine         — an exact address, same reason.
@@ -39,12 +36,8 @@
 //   moderationState             — an internal review state. A customer sees the
 //                                 photos that passed, not the queue.
 //
-// NOTHING CONSUMES THIS PUBLICLY YET. There is no public provider-profile route
-// on the platform today — every provider surface is `me/*`, `admin/*` or an
-// authenticated `provider/*`. This projection exists so the preview a provider
-// is shown is generated from the real public contract rather than from their
-// private draft, and so the public route, when it ships, has one place to get
-// its shape from rather than inventing a second one.
+// The owner preview and signed-in certified directory share this allowlist.
+// A provider's private onboarding draft cannot be used as a public profile.
 
 /** One published portfolio image, as a customer receives it. */
 export interface PublicPortfolioImage {
@@ -112,12 +105,8 @@ export interface ProviderPublicProfilePreviewResponse {
    *  the items: the provider already sees them in their own gallery, and
    *  repeating them here would blur what "public" means on this screen. */
   awaitingReviewCount: number;
-  /** True while the platform has no public provider-profile route at all — see
-   *  the header. Served rather than hardcoded in the client so the day the
-   *  route ships, the copy stops claiming otherwise without a web deploy. */
+  /** True if a provider profile is available without signing in. */
   publicProfileRouteAvailable: boolean;
-  /** Whether a human review workflow exists for portfolio images. False today:
-   *  nothing on the platform moves an item out of PENDING. The screen says so
-   *  rather than implying a queue is being worked. */
+  /** Whether administrators can moderate portfolio images. */
   moderationReviewAvailable: boolean;
 }

@@ -30,6 +30,7 @@ import { iconForCategorySlug } from '../../../lib/provider/available-jobs-adapte
 import { SegmentedTimePicker } from '../ds/SegmentedTimePicker';
 import { TextField } from '../ds/TextField';
 import { useSwipe } from '../../hooks/useSwipe';
+import type { DirectRequestTarget } from '../../Root';
 import { useIntakeLang } from '../../features/request-intake/useIntakeLang';
 import { useAddresses } from '../../hooks/seeker/useAddresses';
 import { useCreateServiceRequest } from '../../hooks/seeker/useCreateServiceRequest';
@@ -225,6 +226,8 @@ function makeMediaItem(file: File): MediaItem {
 
 // ─── Props ────────────────────────────────────────────────────────────────────
 interface JobWizardModalProps {
+  target?: DirectRequestTarget;
+  onDirectComplete?: () => void;
   service: string;
   // Backend ServiceCategory.id for a category-prefilled entry. Generic and
   // search entries require the user to select an active listed service.
@@ -242,6 +245,8 @@ interface JobWizardModalProps {
 
 // ─────────────────────────────────────────────────────────────────────────────
 export function JobWizardModal({
+  target,
+  onDirectComplete,
   service,
   categoryId,
   ownerId,
@@ -770,6 +775,7 @@ export function JobWizardModal({
     createMut.mutate(
       {
         idempotencyKey: createIdempotencyKeyRef.current,
+        ...(target ? { targetProviderHandle: target.handle } : {}),
         categoryId: effectiveCategoryId,
         customServiceText: null,
         description: intake.supported
@@ -812,7 +818,19 @@ export function JobWizardModal({
           setIsPublishing(false);
           const status =
             (err as { response?: { status?: number } } | undefined)?.response?.status ?? null;
-          if (status === 400) setPostError(t('requestPostFailedValidation'));
+          if (target && (status === 409 || status === 404)) {
+            setPostError(
+              lang === 'ar'
+                ? 'لم يعد المهني متاحًا لهذا الطلب. حدّث ملفه في الدليل وحاول مجددًا.'
+                : 'This provider is no longer available for this request. Refresh their profile and try again.',
+            );
+          } else if (target && status === 400) {
+            setPostError(
+              lang === 'ar'
+                ? 'تحقّق من تفاصيل الطلب وأن العنوان ضمن منطقة عمل المهني.'
+                : 'Check your request and make sure the address is in this provider’s work area.',
+            );
+          } else if (status === 400) setPostError(t('requestPostFailedValidation'));
           else if (status === 401) setPostError(t('requestPostFailedAuth'));
           else setPostError(t('requestPostFailedGeneric'));
         },
@@ -845,6 +863,7 @@ export function JobWizardModal({
     setIntakeReviewMode(false);
     intake.reset();
     onClose();
+    if (target && step === 3) onDirectComplete?.();
   };
 
   const handleClose = async () => {
@@ -1006,7 +1025,16 @@ export function JobWizardModal({
                   onCloseWithoutSaving={handleCloseWithoutSaving}
                 />
               )}
-              {/* Phase 3 — hidden native file picker. `capture="environment"`
+              {target ? (
+                <p className="mb-4 rounded-xl bg-amber-50 p-3 text-sm font-semibold text-amber-950">
+                  {lang === 'ar' ? 'طلب خاص إلى ' : 'Private request to '}
+                  <bdi>{target.name}</bdi>
+                  {target.queued &&
+                    (lang === 'ar' ? ' · انتظار الدور التالي' : ' · Next available slot')}
+                </p>
+              ) : (
+                <>
+                  {/* Phase 3 — hidden native file picker. `capture="environment"`
                   hints to mobile browsers that the rear camera is the
                   preferred source, but every modern mobile browser
                   honours this as a HINT, still surfacing the
@@ -1014,102 +1042,109 @@ export function JobWizardModal({
                   the user can choose. Desktop browsers ignore `capture`
                   and open the file dialog. The input stays in the DOM
                   (display:none) so React can manage focus + onChange. */}
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept={ACCEPTED_MEDIA}
-                capture="environment"
-                multiple
-                onChange={handleFilesPicked}
-                style={{ display: 'none' }}
-                aria-hidden="true"
-                tabIndex={-1}
-                data-testid="job-wizard-media-input"
-              />
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept={ACCEPTED_MEDIA}
+                    capture="environment"
+                    multiple
+                    onChange={handleFilesPicked}
+                    style={{ display: 'none' }}
+                    aria-hidden="true"
+                    tabIndex={-1}
+                    data-testid="job-wizard-media-input"
+                  />
 
-              {/* Upload zone */}
-              <p className="text-slate-700 mb-2.5" style={{ fontSize: '13px', fontWeight: 600 }}>
-                {t('uploadPhotos')}
-              </p>
-              <button
-                type="button"
-                onClick={openFilePicker}
-                disabled={uploads.length >= MAX_MEDIA_ITEMS}
-                className="w-full rounded-2xl border-2 border-dashed border-amber-300 bg-amber-50/50 p-6 flex flex-col items-center gap-3 text-center active:bg-amber-50 transition-all mb-3 disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                <div className="w-14 h-14 rounded-2xl bg-amber-100 flex items-center justify-center">
-                  <Camera size={24} className="text-amber-500" />
-                </div>
-                <div>
-                  <p className="text-slate-700" style={{ fontSize: '13px', fontWeight: 600 }}>
-                    {t('tapToUpload')}
+                  {/* Upload zone */}
+                  <p
+                    className="text-slate-700 mb-2.5"
+                    style={{ fontSize: '13px', fontWeight: 600 }}
+                  >
+                    {t('uploadPhotos')}
                   </p>
-                  <p className="text-slate-400 mt-0.5" style={{ fontSize: '11px' }}>
-                    {t('uploadTypes')}
-                  </p>
-                </div>
-                <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-amber-500 text-white">
-                  <Upload size={13} />
-                  <span style={{ fontSize: '12px', fontWeight: 600 }}>{t('browseFiles')}</span>
-                </div>
-              </button>
+                  <button
+                    type="button"
+                    onClick={openFilePicker}
+                    disabled={uploads.length >= MAX_MEDIA_ITEMS}
+                    className="w-full rounded-2xl border-2 border-dashed border-amber-300 bg-amber-50/50 p-6 flex flex-col items-center gap-3 text-center active:bg-amber-50 transition-all mb-3 disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    <div className="w-14 h-14 rounded-2xl bg-amber-100 flex items-center justify-center">
+                      <Camera size={24} className="text-amber-500" />
+                    </div>
+                    <div>
+                      <p className="text-slate-700" style={{ fontSize: '13px', fontWeight: 600 }}>
+                        {t('tapToUpload')}
+                      </p>
+                      <p className="text-slate-400 mt-0.5" style={{ fontSize: '11px' }}>
+                        {t('uploadTypes')}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-amber-500 text-white">
+                      <Upload size={13} />
+                      <span style={{ fontSize: '12px', fontWeight: 600 }}>{t('browseFiles')}</span>
+                    </div>
+                  </button>
 
-              {uploads.length > 0 && (
-                <div className="flex gap-2 mb-4 flex-wrap">
-                  {uploads.map((item) => (
-                    <div
-                      key={item.id}
-                      className="w-16 h-16 rounded-xl bg-slate-100 overflow-hidden relative"
-                    >
-                      {item.isVideo ? (
-                        <>
-                          {/* Video thumbnail: muted/playsInline so iOS
+                  {uploads.length > 0 && (
+                    <div className="flex gap-2 mb-4 flex-wrap">
+                      {uploads.map((item) => (
+                        <div
+                          key={item.id}
+                          className="w-16 h-16 rounded-xl bg-slate-100 overflow-hidden relative"
+                        >
+                          {item.isVideo ? (
+                            <>
+                              {/* Video thumbnail: muted/playsInline so iOS
                               doesn't auto-pause + a play-icon overlay
                               so the visual rhythm stays clear at the
                               16x16 thumbnail size. */}
-                          <video
-                            src={item.previewUrl}
-                            className="w-full h-full object-cover"
-                            muted
-                            playsInline
-                            preload="metadata"
-                          />
-                          <div className="absolute inset-0 bg-black/30 flex items-center justify-center pointer-events-none">
-                            <ImageIcon size={20} className="text-white opacity-90" />
-                          </div>
-                        </>
-                      ) : (
-                        <img
-                          src={item.previewUrl}
-                          alt={item.file.name}
-                          className="w-full h-full object-cover"
-                        />
+                              <video
+                                src={item.previewUrl}
+                                className="w-full h-full object-cover"
+                                muted
+                                playsInline
+                                preload="metadata"
+                              />
+                              <div className="absolute inset-0 bg-black/30 flex items-center justify-center pointer-events-none">
+                                <ImageIcon size={20} className="text-white opacity-90" />
+                              </div>
+                            </>
+                          ) : (
+                            <img
+                              src={item.previewUrl}
+                              alt={item.file.name}
+                              className="w-full h-full object-cover"
+                            />
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => removeUpload(item.id)}
+                            aria-label={lang === 'ar' ? 'حذف' : 'Remove'}
+                            className="absolute -top-1.5 -end-1.5 w-5 h-5 rounded-full bg-red-500 text-white flex items-center justify-center shadow-sm"
+                          >
+                            <X size={9} />
+                          </button>
+                        </div>
+                      ))}
+                      {uploads.length < MAX_MEDIA_ITEMS && (
+                        <button
+                          type="button"
+                          onClick={openFilePicker}
+                          className="w-16 h-16 rounded-xl border-2 border-dashed border-slate-200 flex items-center justify-center active:bg-slate-50"
+                          aria-label={lang === 'ar' ? 'إضافة' : 'Add more'}
+                        >
+                          <span
+                            className="text-slate-400"
+                            style={{ fontSize: '22px', lineHeight: 1 }}
+                          >
+                            +
+                          </span>
+                        </button>
                       )}
-                      <button
-                        type="button"
-                        onClick={() => removeUpload(item.id)}
-                        aria-label={lang === 'ar' ? 'حذف' : 'Remove'}
-                        className="absolute -top-1.5 -end-1.5 w-5 h-5 rounded-full bg-red-500 text-white flex items-center justify-center shadow-sm"
-                      >
-                        <X size={9} />
-                      </button>
                     </div>
-                  ))}
-                  {uploads.length < MAX_MEDIA_ITEMS && (
-                    <button
-                      type="button"
-                      onClick={openFilePicker}
-                      className="w-16 h-16 rounded-xl border-2 border-dashed border-slate-200 flex items-center justify-center active:bg-slate-50"
-                      aria-label={lang === 'ar' ? 'إضافة' : 'Add more'}
-                    >
-                      <span className="text-slate-400" style={{ fontSize: '22px', lineHeight: 1 }}>
-                        +
-                      </span>
-                    </button>
                   )}
-                </div>
+                </>
               )}
-
               {!intake.supported && intake.resolved && (
                 <div className="mb-4">
                   <p
@@ -1400,7 +1435,7 @@ export function JobWizardModal({
                   </div>
                 )}
 
-                {schedule === 'asap' && (
+                {!target && schedule === 'asap' && (
                   <div className="flex items-start gap-2 bg-green-50 border border-green-200 rounded-2xl px-4 py-3 mb-4">
                     <div className="w-1.5 h-1.5 rounded-full bg-green-500 mt-1.5 flex-shrink-0 animate-pulse" />
                     <p className="text-green-700" style={{ fontSize: '12px', lineHeight: '1.5' }}>
@@ -1426,7 +1461,22 @@ export function JobWizardModal({
                       (lang === 'ar' ? 'حسابك الحالي' : 'Your current account')}
                   </bdi>
                 </p>
-                {requester.isProvider && (
+                {target && (
+                  <p className="mt-1 font-bold">
+                    {lang === 'ar'
+                      ? 'يصل الطلب إلى هذا المهني وحده، '
+                      : 'Only this provider receives the request, '}
+                    <bdi>{target.name}</bdi>
+                  </p>
+                )}
+                {!target && !requester.isProvider && (
+                  <p className="mt-1">
+                    {lang === 'ar'
+                      ? 'يمكن لجميع المهنيين المؤهلين في منطقتك رؤية هذا الطلب وتقديم عروضهم.'
+                      : 'Eligible professionals in your area can see this request and send offers.'}
+                  </p>
+                )}
+                {requester.isProvider && !target && (
                   <p className="mt-1">
                     {lang === 'ar'
                       ? 'يمكن للمهنيين الآخرين المؤهلين رؤية طلبك. لن يظهر ضمن فرص العمل الخاصة بك في تطبيق المهني.'
@@ -1455,7 +1505,11 @@ export function JobWizardModal({
                 fullWidth
                 onClick={handlePost}
               >
-                {t('confirmJob')}
+                {target
+                  ? lang === 'ar'
+                    ? 'إرسال طلب خاص'
+                    : 'Send private request'
+                  : t('confirmJob')}
               </Button>
             </div>
           </>
@@ -1487,13 +1541,18 @@ export function JobWizardModal({
               </div>
 
               <h1 className="text-slate-900 mb-2" style={{ fontSize: '26px', fontWeight: 800 }}>
-                {t('jobPosted')}
+                {target
+                  ? lang === 'ar'
+                    ? 'أُرسل طلبك الخاص'
+                    : 'Private request sent'
+                  : t('jobPosted')}
               </h1>
               <p
                 className="text-slate-400 mb-8 max-w-[260px]"
                 style={{ fontSize: '14px', lineHeight: '1.7' }}
               >
-                {t('jobPosted').replace('! 🎉', '')} · {serviceLabel}
+                {target ? <bdi>{target.name}</bdi> : t('jobPosted').replace('! 🎉', '')} ·{' '}
+                {serviceLabel}
               </p>
 
               {/* Summary */}
@@ -1560,7 +1619,11 @@ export function JobWizardModal({
               >
                 <Clock size={14} className="text-amber-600 flex-shrink-0" aria-hidden="true" />
                 <p className="text-amber-700" style={{ fontSize: '12px', lineHeight: '1.4' }}>
-                  {t('bidsEta')}
+                  {target
+                    ? lang === 'ar'
+                      ? 'راجع العرض عند وصوله لتأكيد الحجز.'
+                      : 'Review the quote when it arrives to confirm your booking.'
+                    : t('bidsEta')}
                 </p>
               </div>
             </div>

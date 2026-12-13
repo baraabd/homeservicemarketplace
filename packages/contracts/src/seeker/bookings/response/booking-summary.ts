@@ -1,3 +1,4 @@
+import type { CashExecution } from './booking-list-item';
 import type { BookingStatus } from '../enums/booking-status';
 
 // Minimal booking shape returned by the accept-bid endpoint. Slice 2.2
@@ -10,6 +11,7 @@ import type { BookingStatus } from '../enums/booking-status';
 // and `providerId` are NOT exposed — the wire shape stays minimal and
 // PII-free.
 export interface BookingSummary {
+  execution?: CashExecution;
   id: string;
   requestId: string;
   bidId: string;

@@ -6,6 +6,7 @@
 
 export {};
 
+import { instantMapPlan } from '../support/instant-map-plan';
 import { randomUUID } from 'node:crypto';
 
 import { acquireAdvisoryLocks, fixturePrefix, type HeldLock } from '../support/db-isolation';
@@ -144,7 +145,11 @@ d('R07 — marketplace races and delivery recovery (real Postgres, real outbox w
     await prisma.user.deleteMany({ where: { id: { in: USERS } } });
   }
 
+  let restorePlan: (() => void) | undefined;
+  afterAll(() => restorePlan?.());
+
   beforeAll(async () => {
+    restorePlan = instantMapPlan(P, { maxConcurrentActiveJobs: 100 });
     // EXCLUSIVE on the outbox: this suite RUNS the worker, which claims
     // whatever is pending and would otherwise deliver other suites' events.
     locks = await acquireAdvisoryLocks([
@@ -316,7 +321,13 @@ d('R07 — marketplace races and delivery recovery (real Postgres, real outbox w
         ),
       };
     };
-    feed = new AvailableRequestsService(providerRepo, requestRepo, bidRepo, categoryRepo);
+    feed = new AvailableRequestsService(
+      providerRepo,
+      requestRepo,
+      bidRepo,
+      categoryRepo,
+      prismaSvc,
+    );
     seekerBookings = new BookingsService(bookingRepo, bookingEvents, notifications, tx, realtime);
     providerBookings = new ProviderBookingsService(
       providerRepo,

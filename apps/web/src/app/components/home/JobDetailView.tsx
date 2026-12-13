@@ -47,6 +47,7 @@ import { formatServiceAddressForDisplay } from '../../../lib/address-display';
 import { RequestMediaGallery } from '../ds/RequestMediaGallery';
 import { formatPrivacyDisplayName } from '../../../lib/privacy-name';
 import { ProviderRating } from '../ds/ProviderRating';
+import { CashConfirmation } from './CashConfirmation';
 import { BookingReviewEntry, BookingReviewSheet } from './BookingReview';
 import { useBookingReviewController } from '../../hooks/seeker/useBookingReviewController';
 import {
@@ -836,6 +837,11 @@ export function JobDetailView({ source, isVisible, onBack, onOpenChat }: JobDeta
                 </div>
               )}
 
+              {source.kind === 'request' && requestDetail.data?.isDirectBooking && (
+                <p className="rounded-xl bg-amber-100 px-4 py-3 text-sm font-bold text-amber-950">
+                  {lang === 'ar' ? 'طلب خاص لمهني واحد' : 'Private request to one provider'}
+                </p>
+              )}
               {/* Pro Card — booking-side only; never rendered for request-side
                   detail because no provider has been assigned yet. */}
               {render.provider && (
@@ -1184,6 +1190,15 @@ export function JobDetailView({ source, isVisible, onBack, onOpenChat }: JobDeta
                     </div>
                   ))}
                 </div>
+              )}
+
+              {source.kind === 'booking' && bookingDetail.data?.execution && (
+                <CashConfirmation
+                  key={bookingDetail.data.id}
+                  lang={langKey}
+                  bookingId={bookingDetail.data.id}
+                  execution={bookingDetail.data.execution}
+                />
               )}
 
               {/* Review of a completed booking (R11). What shows here is the

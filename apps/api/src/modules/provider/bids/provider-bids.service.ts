@@ -1,3 +1,4 @@
+import { cashExecution } from '../../bookings/cash-execution';
 import { Injectable } from '@nestjs/common';
 import type {
   ListMyBidsQuery,
@@ -26,7 +27,7 @@ import {
   constrainsAnything,
   toServiceArea,
 } from '../available-requests/available-requests.service';
-import { feedCategoryScope } from '../available-requests/feed-category-scope';
+import { loadMapAccess, marketCategories } from '../available-requests/marketplace-access';
 import { requestCurrency } from '../../../shared/geo/market-pricing';
 import { toProviderProfileSummary } from '../provider-profile.mapper';
 
@@ -75,17 +76,20 @@ export class ProviderBidsService {
       // R07 — lock first, then authorize against the SAME category + service
       // area predicate as provider request detail. A guessed id cannot bypass
       // feed visibility, and cancel/accept cannot race the bid insert.
-      const categoryIds = feedCategoryScope(
-        profile.serviceCategories.map((link) => link.serviceCategoryId),
-        null,
-      );
+      const access = (await loadMapAccess(tx, [profile])).get(profile.id);
+      const categoryIds = marketCategories(profile, access);
       const serviceArea = toServiceArea(profile, null);
       if (categoryIds.length === 0 || !constrainsAnything(serviceArea)) {
         throw new AppError('NOT_FOUND', 'Request not found.', 404);
       }
       const request = await this.requests.findAvailableForProvider(
         input.requestId,
-        { excludeSeekerUserId: profile.userId ?? null, categoryIds, serviceArea },
+        {
+          excludeSeekerUserId: profile.userId ?? null,
+          categoryIds,
+          serviceArea,
+          access: access?.window,
+        },
         tx,
       );
       if (!request) throw new AppError('NOT_FOUND', 'Request not found.', 404);
@@ -110,6 +114,7 @@ export class ProviderBidsService {
         {
           requestId: input.requestId,
           providerId: profile.id,
+          isPriorityRanked: access?.plan.priorityBidPlacement ?? false,
           amount: price.amount,
           currency: price.currency,
           amountScale: price.amountScale,
@@ -311,7 +316,11 @@ function myBidSummaryFromListRow(
     },
     booking:
       row.booking && row.booking.deletedAt === null
-        ? { id: row.booking.id, status: row.booking.status }
+        ? {
+            id: row.booking.id,
+            status: row.booking.status,
+            ...cashExecution(row.booking.status, row.booking.execution),
+          }
         : null,
   };
 }
