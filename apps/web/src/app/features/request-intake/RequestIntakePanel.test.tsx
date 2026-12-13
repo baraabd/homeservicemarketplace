@@ -749,7 +749,8 @@ describe('RequestIntakePanel — server-owned scope and draft persistence', () =
       await start();
       fireEvent.click(screen.getByRole('radio', { name: 'Under the sink' }));
       const alert = await screen.findByTestId('intake-safety-alert');
-      expect(alert).toHaveFocus();
+      // The DOM can appear before React runs the focus effect.
+      await waitFor(() => expect(alert).toHaveFocus());
       expect(scroll).toHaveBeenCalledTimes(1);
       expect(scroll.mock.contexts[0]).toBe(alert);
       const next = screen.getByRole('radio', { name: 'On the wall' });
@@ -774,7 +775,7 @@ describe('RequestIntakePanel — server-owned scope and draft persistence', () =
       await start();
       fireEvent.click(screen.getByRole('radio', { name: 'Under the sink' }));
       const alert = await screen.findByTestId('intake-error-alert');
-      expect(alert).toHaveFocus();
+      await waitFor(() => expect(alert).toHaveFocus());
       expect(scroll).toHaveBeenCalledTimes(1);
       expect(scroll.mock.contexts[0]).toBe(alert);
       expect(

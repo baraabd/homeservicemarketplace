@@ -201,25 +201,27 @@ export function UsersSection({ lang }: { lang: string }) {
           </p>
         ) : (
           <div className="overflow-x-auto" role="region" aria-label={L.title} tabIndex={0}>
-            <table className="w-full min-w-max text-sm">
+            <table className="w-full min-w-[36rem] text-sm">
               <thead>
                 <tr className="border-b border-slate-100 dark:border-slate-700 text-start">
-                  <th className="px-4 py-3 text-slate-600 dark:text-slate-300 text-start text-xs font-bold">
+                  <th className="px-2 py-3 lg:px-4 text-slate-600 dark:text-slate-300 text-start text-xs font-bold">
                     {L.columns.name}
                   </th>
-                  <th className="px-4 py-3 text-slate-600 dark:text-slate-300 text-start text-xs font-bold">
+                  <th className="px-2 py-3 lg:px-4 text-slate-600 dark:text-slate-300 text-start text-xs font-bold">
                     {L.columns.roles}
                   </th>
-                  <th className="px-4 py-3 text-slate-600 dark:text-slate-300 text-start text-xs font-bold">
+                  <th className="px-2 py-3 lg:px-4 text-slate-600 dark:text-slate-300 text-start text-xs font-bold">
                     {L.columns.status}
                   </th>
                   <th
-                    className="px-4 py-3 text-slate-600 dark:text-slate-300 text-start text-xs font-bold"
+                    className="px-2 py-3 lg:px-4 text-slate-600 dark:text-slate-300 text-start text-xs font-bold"
                     data-testid="col-admin-access"
                   >
-                    {L.columns.adminAccess}
+                    <span className="block max-w-[7rem] lg:max-w-none">
+                      {L.columns.adminAccess}
+                    </span>
                   </th>
-                  <th className="px-4 py-3 text-slate-600 dark:text-slate-300 text-start text-xs font-bold">
+                  <th className="px-2 py-3 lg:px-4 text-slate-600 dark:text-slate-300 text-start text-xs font-bold">
                     {L.columns.created}
                   </th>
                 </tr>
@@ -231,8 +233,8 @@ export function UsersSection({ lang }: { lang: string }) {
                     onClick={() => setSelectedUserId(u.id)}
                     className="border-b border-slate-50 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700/40 cursor-pointer"
                   >
-                    <td className="px-3 py-3">
-                      <div className="flex max-w-[16rem] items-center gap-2 sm:max-w-sm">
+                    <td className="px-2 py-3 lg:px-3">
+                      <div className="flex min-w-[15rem] max-w-[16rem] items-center gap-2 lg:max-w-sm">
                         <div className="min-w-0 flex-1">
                           <button
                             type="button"
@@ -251,39 +253,39 @@ export function UsersSection({ lang }: { lang: string }) {
                           aria-haspopup="dialog"
                           aria-label={`${L.rolesAction} · ${u.firstName} ${u.lastName}`}
                           onClick={() => setSelectedUserId(u.id)}
-                          className="flex min-h-11 items-center gap-1 rounded-xl bg-blue-50 px-2 text-xs font-bold text-blue-800 hover:bg-blue-100 focus-visible:outline-2 focus-visible:outline-blue-600 dark:bg-blue-950 dark:text-blue-200 dark:hover:bg-blue-900"
+                          className="flex min-h-11 shrink-0 items-center gap-1 rounded-xl bg-blue-50 px-2 text-xs font-bold text-blue-800 hover:bg-blue-100 focus-visible:outline-2 focus-visible:outline-blue-600 dark:bg-blue-950 dark:text-blue-200 dark:hover:bg-blue-900"
                         >
                           <UserCog aria-hidden="true" size={16} />
                           {L.rolesAction}
                         </button>
                       </div>
                     </td>
-                    <td className="px-4 py-3" data-testid="cell-roles">
-                      <div className="flex flex-wrap gap-1">
+                    <td className="px-2 py-3 lg:px-4" data-testid="cell-roles">
+                      <div className="flex max-w-[9rem] flex-wrap gap-1 lg:max-w-none">
                         {u.roles.map((r) => (
                           <span
                             key={r}
                             data-testid="badge-role"
-                            className="px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold"
+                            className="max-w-full [overflow-wrap:anywhere] px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold"
                           >
                             {roleLabel(r, isAr)}
                           </span>
                         ))}
                       </div>
                     </td>
-                    <td className="px-4 py-3" data-testid="cell-account-status">
+                    <td className="px-2 py-3 lg:px-4" data-testid="cell-account-status">
                       <span
                         data-testid="badge-account-status"
-                        className={`px-2 py-1 rounded-full ${statusBadgeClass(u.status)}`}
+                        className={`inline-block max-w-[8rem] px-2 py-1 rounded-full text-center ${statusBadgeClass(u.status)}`}
                       >
                         {statusLabel(u.status, isAr ? 'ar' : 'en')}
                       </span>
                     </td>
-                    <td className="px-4 py-3" data-testid="cell-admin-access">
+                    <td className="px-2 py-3 lg:px-4" data-testid="cell-admin-access">
                       {u.adminAccessRequestStatus ? (
                         <span
                           data-testid="badge-admin-access"
-                          className={`px-2 py-1 rounded-full ${adminAccessBadgeClass(
+                          className={`inline-block max-w-[8rem] px-2 py-1 rounded-full text-center ${adminAccessBadgeClass(
                             u.adminAccessRequestStatus,
                           )}`}
                         >
@@ -297,7 +299,7 @@ export function UsersSection({ lang }: { lang: string }) {
                         </span>
                       )}
                     </td>
-                    <td className="px-4 py-3 text-slate-600 dark:text-slate-300 text-xs">
+                    <td className="px-2 py-3 lg:px-4 text-slate-600 dark:text-slate-300 text-xs whitespace-nowrap">
                       {new Date(u.createdAt).toLocaleDateString(isAr ? 'ar' : 'en')}
                     </td>
                   </tr>
