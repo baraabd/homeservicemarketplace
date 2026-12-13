@@ -28,6 +28,60 @@ export const TECHNICAL_APPLICATIONS = [
 ] as const;
 export type TechnicalApplication = (typeof TECHNICAL_APPLICATIONS)[number];
 export const TECHNICAL_APPLICATION_HEADER = 'X-HSM-Application';
+export const TECHNICAL_PAGE_HEADER = 'X-HSM-Page';
+export const TECHNICAL_INCIDENT_SCOPES = ['active', 'critical', 'unassigned', 'resolved'] as const;
+export type TechnicalIncidentScope = (typeof TECHNICAL_INCIDENT_SCOPES)[number];
+export const TECHNICAL_HTTP_METHODS = [
+  'GET',
+  'POST',
+  'PUT',
+  'PATCH',
+  'DELETE',
+  'HEAD',
+  'OPTIONS',
+] as const;
+export const TECHNICAL_ERROR_TYPES = [
+  'TypeError',
+  'RangeError',
+  'ReferenceError',
+  'SyntaxError',
+  'URIError',
+  'Error',
+  'ChunkLoadError',
+  'AbortError',
+] as const;
+export const TECHNICAL_SCRIPTS = [
+  'AuthPages.tsx',
+  'TechnicalMonitor.tsx',
+  'HomeScreen.tsx',
+  'App.tsx',
+  'main.tsx',
+  'bootstrap.tsx',
+  'AdminPage.js',
+  'AuthPages.js',
+  'HomePage.js',
+  'ProviderPage.js',
+  'JobWizardModal.js',
+  'TechnicalMonitor.js',
+  'TechnicalAccounts.js',
+  'TechnicalPortal.js',
+  'bootstrap.js',
+  'index.js',
+  'vendor.js',
+  'bundle.js',
+] as const;
+
+/** A single failure observation. No arbitrary console text, stack, headers, URLs or payloads. */
+export interface TechnicalIncidentDiagnostics {
+  method?: (typeof TECHNICAL_HTTP_METHODS)[number];
+  durationMs?: number;
+  page?: string;
+  errorType?: (typeof TECHNICAL_ERROR_TYPES)[number];
+  script?: (typeof TECHNICAL_SCRIPTS)[number];
+  line?: number;
+  column?: number;
+  online?: boolean;
+}
 export const TECHNICAL_ONBOARDING_STEPS = [
   'BASIC_INFO',
   'SERVICES',
@@ -75,6 +129,7 @@ export interface TechnicalIncidentReportRequest {
   statusCode?: number;
   requestId?: string;
   release?: string;
+  diagnostics?: TechnicalIncidentDiagnostics;
 }
 export interface TechnicalIncidentReportResponse {
   id: string;
@@ -86,6 +141,8 @@ export interface TechnicalTeamMember {
   displayName: string;
 }
 export interface TechnicalIncidentSummary {
+  /** App of the latest occurrence. A shared endpoint may affect other apps too. */
+  application?: TechnicalApplication;
   id: string;
   number: number;
   title: string;
@@ -111,6 +168,7 @@ export interface TechnicalIncidentOccurrence {
   onboardingStep: TechnicalOnboardingStep | null;
   release: string | null;
   diagnosticCode: string | null;
+  diagnostics?: TechnicalIncidentDiagnostics;
   createdAt: string;
 }
 export interface TechnicalIncidentEvent {
@@ -132,6 +190,7 @@ export interface TechnicalIncidentDetail extends TechnicalIncidentSummary {
   hasMoreEvents: boolean;
 }
 export interface TechnicalIncidentListQuery {
+  scope?: TechnicalIncidentScope;
   status?: TechnicalIncidentStatus;
   priority?: TechnicalIncidentPriority;
   search?: string;

@@ -2,10 +2,14 @@ import { createHash, randomUUID } from 'node:crypto';
 import {
   TECHNICAL_APPLICATIONS,
   TECHNICAL_ERROR_CODES,
+  TECHNICAL_ERROR_TYPES,
+  TECHNICAL_HTTP_METHODS,
+  TECHNICAL_SCRIPTS,
   TECHNICAL_ONBOARDING_STEPS,
   TECHNICAL_OPERATIONS,
   type TechnicalApplication,
   type TechnicalErrorCode,
+  type TechnicalIncidentDiagnostics,
   type TechnicalIncidentPriority,
   type TechnicalOnboardingStep,
   type TechnicalOperation,
@@ -17,6 +21,18 @@ const ROUTE_SEGMENTS = new Set([
   'auth',
   'login',
   'register',
+  'disputes',
+  'signup',
+  'verify-email',
+  'forgot-password',
+  'check-email',
+  'reset-password',
+  'select',
+  'manual-payments',
+  'my-plan',
+  'financial-operations',
+  'financial-history',
+  'technical-team',
   'verify-otp',
   'resend-otp',
   'refresh',
@@ -142,6 +158,7 @@ export interface TechnicalFailureInput {
   requestId?: string;
   release?: string;
   diagnosticCode?: string;
+  diagnostics?: unknown;
 }
 
 /** Values outside known static route vocabulary become placeholders, including IDs. */
@@ -181,9 +198,14 @@ export function resolveTechnicalApplication(
   route: string,
   onboardingStep?: string | null,
   mediaPurpose?: TechnicalFailureInput['mediaPurpose'],
+  page?: string,
 ): TechnicalApplication {
   const explicit = normalizeTechnicalApplication(value);
   if (explicit !== 'UNKNOWN') return explicit;
+  if (page) {
+    const screen = resolveTechnicalApplication(undefined, page);
+    if (screen !== 'UNKNOWN') return screen;
+  }
   if (/^\/(?:v1\/)?admin(?:\/|$)/.test(route)) return 'ADMIN';
   if (/^\/(?:v1\/)?technical(?:\/|$)/.test(route)) return 'TECHNICAL';
   if (/^\/(?:v1\/(?:me\/)?)?provider(?:\/|$)/.test(route)) return 'PROVIDER';
@@ -203,16 +225,51 @@ export function resolveTechnicalApplication(
   return 'UNKNOWN';
 }
 
-/** Only authored, bounded storage fault categories are useful outside server logs. */
+/** Only authored, bounded fault categories are useful outside server logs. */
 export function sanitizeServerDiagnosticCode(value: unknown): string | null {
   return typeof value === 'string' &&
     [
       'MEDIA_STORAGE_MISCONFIGURED',
       'MEDIA_STORAGE_ACCESS_DENIED',
       'MEDIA_STORAGE_UNAVAILABLE',
+      'DATABASE_SCHEMA_MISMATCH',
+      'DATABASE_UNAVAILABLE',
+      'UPSTREAM_TIMEOUT',
+      'CONNECTION_REFUSED',
     ].includes(value)
     ? value
     : null;
+}
+
+function allowed<T extends string>(values: readonly T[], value: unknown): value is T {
+  return typeof value === 'string' && (values as readonly string[]).includes(value);
+}
+
+function bounded(value: unknown, min: number, max: number): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max;
+}
+
+/** Rebuild the object on both write and read. Never spread a raw header, client DTO or JSON row. */
+export function sanitizeDiagnostics(
+  raw: unknown,
+  serverMethod?: string,
+): TechnicalIncidentDiagnostics | undefined {
+  const values =
+    raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
+  const safe: TechnicalIncidentDiagnostics = {};
+  const method = serverMethod?.toUpperCase() ?? values.method;
+  if (allowed(TECHNICAL_HTTP_METHODS, method)) safe.method = method;
+  if (bounded(values.durationMs, 0, 600000)) safe.durationMs = values.durationMs;
+  if (typeof values.page === 'string') {
+    const page = sanitizeIncidentRoute(values.page);
+    if (page && page.length <= 240) safe.page = page;
+  }
+  if (allowed(TECHNICAL_ERROR_TYPES, values.errorType)) safe.errorType = values.errorType;
+  if (allowed(TECHNICAL_SCRIPTS, values.script)) safe.script = values.script;
+  if (bounded(values.line, 1, 10000000)) safe.line = values.line;
+  if (bounded(values.column, 1, 10000000)) safe.column = values.column;
+  if (typeof values.online === 'boolean') safe.online = values.online;
+  return Object.keys(safe).length ? safe : undefined;
 }
 
 function inferOperation(
@@ -294,11 +351,13 @@ export function sanitizeFailure(input: TechnicalFailureInput) {
     ((TECHNICAL_OPERATIONS as readonly string[]).includes(input.operation ?? '')
       ? (input.operation as TechnicalOperation)
       : null);
+  const diagnostics = sanitizeDiagnostics(input.diagnostics, input.method);
   const application = resolveTechnicalApplication(
     input.application,
     route,
     onboardingStep,
     input.mediaPurpose,
+    diagnostics?.page,
   );
   const requestId = isSafeCorrelationId(input.requestId) ? input.requestId! : null;
   const statusCode =
@@ -327,6 +386,7 @@ export function sanitizeFailure(input: TechnicalFailureInput) {
     statusCode,
     release,
     diagnosticCode,
+    diagnostics,
     fingerprint,
     eventKey,
     priority,

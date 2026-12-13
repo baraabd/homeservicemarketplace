@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import MockAdapter from 'axios-mock-adapter';
@@ -34,6 +34,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.unstubAllGlobals();
   mock.restore();
   client.clear();
 });
@@ -80,6 +81,27 @@ async function expectMutationCredentialsReleased() {
 }
 
 describe('administrator technical team accounts', () => {
+  it('copies only the dedicated sign-in URL even while entering account credentials', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal('navigator', { clipboard: { writeText } });
+    show();
+    await screen.findByText(account.displayName);
+    fillCreationForm();
+    fireEvent.click(screen.getByRole('button', { name: 'Copy sign-in link' }));
+    expect(await screen.findByText('Link copied.')).toBeVisible();
+    expect(writeText.mock.calls).toEqual([[`${window.location.origin}/technical/login`]]);
+    expect(mock.history.post).toHaveLength(0);
+  });
+
+  it('keeps the portal address selectable if the clipboard is unavailable', async () => {
+    vi.stubGlobal('navigator', {});
+    show('ar');
+    await screen.findByText(account.displayName);
+    fireEvent.click(screen.getByRole('button', { name: 'نسخ رابط الدخول' }));
+    expect(await screen.findByRole('status')).toHaveTextContent('حدّد الرابط وانسخه يدويًا.');
+    expect(screen.getByText(`${window.location.origin}/technical/login`)).toBeVisible();
+  });
+
   it.each(['en', 'ar'] as const)(
     '%s: creates a dedicated account, refreshes the list and clears password state',
     async (lang) => {
@@ -98,7 +120,13 @@ describe('administrator technical team accounts', () => {
       client.setQueryData(['admin', 'roles'], []);
       show(lang);
       await screen.findByText(account.displayName);
-      expect(screen.getByRole('link')).toHaveAttribute('href', '/admin/users?role=admin');
+      expect(
+        screen.getByRole('link', { name: /إدارة الدور التقني|Manage technical access/ }),
+      ).toHaveAttribute('href', '/admin/users?role=admin');
+      expect(screen.getByRole('link', { name: /technical\/login/ })).toHaveAttribute(
+        'href',
+        '/technical/login',
+      );
       fillCreationForm(lang);
       const passwordLabel = ar
         ? 'كلمة مرور جديدة (12 حرفًا على الأقل)'

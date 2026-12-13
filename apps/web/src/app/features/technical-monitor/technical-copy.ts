@@ -1,4 +1,6 @@
 import type {
+  TechnicalErrorCode,
+  TechnicalIncidentOccurrence,
   TechnicalIncidentPriority,
   TechnicalIncidentStatus,
   TechnicalResolutionCode,
@@ -40,28 +42,76 @@ export const resolutionLabels: Record<TechnicalResolutionCode, { ar: string; en:
   NOT_REPRODUCIBLE: { ar: 'لم يتكرر بعد التحقيق', en: 'Not reproducible after investigation' },
 };
 
-const storageDiagnosticLabels: Record<string, { ar: string; en: string }> = {
+const serviceDiagnosticLabels: Record<string, { ar: string; en: string }> = {
   MEDIA_STORAGE_MISCONFIGURED: {
-    ar: 'تحتاج إعدادات تخزين الصور إلى التصحيح',
-    en: 'Image storage configuration needs correction',
+    ar: 'تحتاج إعدادات تخزين الصور إلى التصحيح. راجع مزوّد التخزين واسم الحاوية ونقطة الاتصال في بيئة الخادم.',
+    en: 'Image storage configuration needs correction. Check the configured storage driver, bucket and endpoint.',
   },
   MEDIA_STORAGE_ACCESS_DENIED: {
-    ar: 'صلاحيات تخزين الصور تمنع الحفظ',
-    en: 'Image storage permissions prevent saving',
+    ar: 'صلاحيات تخزين الصور تمنع الحفظ. تحقق من صلاحيات الكتابة في وجهة الرفع المحددة.',
+    en: 'Image storage permissions prevent saving. Check write access to the configured upload destination.',
   },
   MEDIA_STORAGE_UNAVAILABLE: {
-    ar: 'خدمة تخزين الصور غير متاحة',
-    en: 'Image storage is unavailable',
+    ar: 'خدمة تخزين الصور غير متاحة. طابق مرجع الطلب مع سجل الخادم وتحقق من اتصال الخادم بمزوّد التخزين.',
+    en: 'Image storage is unavailable. Match the request reference to server logs and check connectivity to the storage provider.',
+  },
+  DATABASE_SCHEMA_MISMATCH: {
+    ar: 'تحقق من وجود الجداول والأعمدة التي يتطلبها إصدار الخادم ومن تطبيق ترحيلات قاعدة البيانات.',
+    en: 'Check the tables and columns required by this server release against the applied database migrations.',
+  },
+  DATABASE_UNAVAILABLE: {
+    ar: 'تحقق من توفر قاعدة البيانات واتصال الخادم بها وقت العطل.',
+    en: 'Check database availability and server connectivity at the time of the failure.',
+  },
+  UPSTREAM_TIMEOUT: {
+    ar: 'راجع زمن استجابة الخدمة التي يستدعيها الخادم وقارنه بالمهلة المحددة.',
+    en: 'Compare the upstream service response time with the configured timeout.',
+  },
+  CONNECTION_REFUSED: {
+    ar: 'تحقق من تشغيل الخدمة المطلوبة ومن عنوانها ومنفذ الاتصال بها.',
+    en: 'Check that the target service is running on the configured host and port.',
   },
 };
 
-export function storageDiagnosticLabel(code: string, lang: 'ar' | 'en') {
-  return (
-    storageDiagnosticLabels[code]?.[lang] ??
-    (lang === 'ar'
-      ? 'راجع سجل الخادم باستخدام مرجع الطلب'
-      : 'Use the request reference to inspect server logs')
-  );
+export function diagnosticGuidance(
+  code: TechnicalErrorCode,
+  entry: TechnicalIncidentOccurrence,
+  lang: 'ar' | 'en',
+) {
+  const ar = lang === 'ar';
+  const service = entry.diagnosticCode && serviceDiagnosticLabels[entry.diagnosticCode]?.[lang];
+  if (service) return service;
+  if (entry.diagnostics?.errorType === 'ChunkLoadError')
+    return ar
+      ? 'تحقق من توفر ملفات الإصدار على خادم الويب ومن توافقها مع النسخة المخزنة في المتصفح.'
+      : 'Check that the deployed scripts are available and match the cached page.';
+  if (code === 'CLIENT_UNHANDLED_REJECTION')
+    return ar
+      ? 'لم يُعالج فشل عملية غير متزامنة. راجع معالجة الأخطاء في العملية التي بدأت من هذه الصفحة.'
+      : 'An asynchronous failure went unhandled. Check the rejection handler for the operation started on this page.';
+  if (code === 'CLIENT_RUNTIME_ERROR')
+    return ar
+      ? 'راجع موضع الخطأ في ملفات الإصدار نفسه. استخدم خريطة المصدر لتحديد السطر الأصلي عند توفرها.'
+      : 'Inspect the failing code in the same release. Use its source map to locate the original line if available.';
+  if (entry.source === 'FRONTEND' && entry.diagnostics?.online === false && !entry.statusCode)
+    return ar
+      ? 'أفاد المتصفح بانقطاع الاتصال وقت الطلب. تحقق من عودة الشبكة قبل متابعة الفحص.'
+      : 'The browser reported being offline during the request. Check whether connectivity has returned.';
+  if (code === 'REQUEST_TIMEOUT' || entry.statusCode === 504)
+    return ar
+      ? 'قارن مهلة الطلب بزمن الاستجابة وراجع تأخر الخدمات التي يعتمد عليها المسار.'
+      : 'Compare the request timeout with response times and check for delays in dependent services.';
+  if (entry.source === 'FRONTEND' && !entry.statusCode)
+    return ar
+      ? 'لم يُسجّل رد HTTP. تحقق من وصول الطلب إلى الخادم ومن سياسة مشاركة الموارد بين النطاقات.'
+      : 'No HTTP response was recorded. Check whether the request reached the server and review cross-origin access.';
+  if (code === 'DEPENDENCY_UNAVAILABLE' || entry.statusCode === 503)
+    return ar
+      ? 'لم تكن الخدمة متاحة. راجع سجل الخادم وحالة الخدمات المرتبطة وقت الطلب لتحديد السبب.'
+      : 'The service was unavailable. Check server logs and dependency health at the time of the request.';
+  return ar
+    ? 'طابق وقت العطل والمسار مع سجل الخادم، واستخدم مرجع الطلب إن توفر.'
+    : 'Match the time and route to server logs, using the request reference when available.';
 }
 
 export function incidentTitle(code: string, route: string, lang: 'ar' | 'en') {
@@ -96,11 +146,15 @@ export function incidentTitle(code: string, route: string, lang: 'ar' | 'en') {
   return ar ? 'عطل تقني في الخدمة' : 'Service failure';
 }
 
-export function technicalDate(value: string, lang: 'ar' | 'en') {
+export function technicalDate(
+  value: string,
+  lang: 'ar' | 'en',
+  timeStyle: 'short' | 'medium' = 'short',
+) {
   const date = new Date(value);
   if (!Number.isFinite(date.getTime())) return '—';
   return new Intl.DateTimeFormat(lang === 'ar' ? 'ar' : 'en', {
     dateStyle: 'medium',
-    timeStyle: 'short',
+    timeStyle,
   }).format(date);
 }

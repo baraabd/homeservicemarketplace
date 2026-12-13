@@ -10,6 +10,7 @@ import type {
   TechnicalIncidentDetail,
   TechnicalIncidentListQuery,
   TechnicalIncidentListResponse,
+  TechnicalIncidentScope,
   TechnicalIncidentStats,
   TechnicalIncidentSummary,
   TechnicalIncidentUpdateRequest,
@@ -23,6 +24,9 @@ import { NotificationsService } from '../notifications/notifications.service';
 import {
   canDeferFromOccurrence,
   normalizeTechnicalApplication,
+  resolveTechnicalApplication,
+  sanitizeDiagnostics,
+  sanitizeServerDiagnosticCode,
   sanitizeFailure,
   sanitizeIncidentNote,
   type TechnicalFailureInput,
@@ -30,8 +34,20 @@ import {
 
 const MEMBER_SELECT = { id: true, firstName: true, lastName: true } as const;
 const ACTIVE: Prisma.TechnicalIncidentWhereInput = { status: { not: 'RESOLVED' } };
+// The inbox and dashboard must use exactly the same predicates, including after assignment or resolution.
+const SCOPES: Record<TechnicalIncidentScope, Prisma.TechnicalIncidentWhereInput> = {
+  active: ACTIVE,
+  critical: { ...ACTIVE, priority: 'CRITICAL' },
+  unassigned: { ...ACTIVE, assigneeId: null },
+  resolved: { status: 'RESOLVED' },
+};
+const LATEST_FIRST = [
+  { createdAt: 'desc' },
+  { id: 'desc' },
+] satisfies Prisma.TechnicalIncidentOccurrenceOrderByWithRelationInput[];
 type MemberRow = { id: string; firstName: string; lastName: string };
-type IncidentRow = TechnicalIncident & { assignee?: MemberRow | null };
+type OriginRow = { application: string | null; onboardingStep: string | null };
+type IncidentRow = TechnicalIncident & { assignee?: MemberRow | null; occurrences?: OriginRow[] };
 
 @Injectable()
 export class TechnicalIncidentsService implements OnModuleDestroy {
@@ -96,9 +112,16 @@ export class TechnicalIncidentsService implements OnModuleDestroy {
       });
       if (existing) {
         // A browser can arrive before the async server reporter. Upgrade proof, never downgrade it.
+        const previous = sanitizeDiagnostics(existing.diagnostics);
+        const diagnostics =
+          input.source === 'SERVER'
+            ? { ...previous, ...safe.diagnostics }
+            : { ...safe.diagnostics, ...previous };
         await tx.technicalIncidentOccurrence.update({
           where: { id: existing.id },
           data: {
+            ...(Object.keys(diagnostics).length ? { diagnostics } : {}),
+            release: existing.release ?? safe.release,
             ...(input.source === 'SERVER'
               ? {
                   source: 'SERVER',
@@ -168,6 +191,7 @@ export class TechnicalIncidentsService implements OnModuleDestroy {
           onboardingStep: safe.onboardingStep,
           release: safe.release,
           diagnosticCode: safe.diagnosticCode,
+          ...(safe.diagnostics ? { diagnostics: { ...safe.diagnostics } } : {}),
         },
       });
       if (created || reopened || escalated) {
@@ -224,6 +248,7 @@ export class TechnicalIncidentsService implements OnModuleDestroy {
     const number =
       search && /^#?\d{1,9}$/.test(search) ? Number(search.replace('#', '')) : undefined;
     const where: Prisma.TechnicalIncidentWhereInput = {
+      ...(query.scope ? { AND: SCOPES[query.scope] } : {}),
       ...(query.status ? { status: query.status } : {}),
       ...(query.priority ? { priority: query.priority } : {}),
       ...(query.assigneeId ? { assigneeId: query.assigneeId } : {}),
@@ -244,7 +269,14 @@ export class TechnicalIncidentsService implements OnModuleDestroy {
         skip: (page - 1) * pageSize,
         take: pageSize,
         orderBy: [{ status: 'asc' }, { priority: 'asc' }, { lastSeenAt: 'desc' }, { id: 'desc' }],
-        include: { assignee: { select: MEMBER_SELECT } },
+        include: {
+          assignee: { select: MEMBER_SELECT },
+          occurrences: {
+            orderBy: LATEST_FIRST,
+            take: 1,
+            select: { application: true, onboardingStep: true },
+          },
+        },
       }),
       this.prisma.client.technicalIncident.count({ where }),
     ]);
@@ -253,10 +285,10 @@ export class TechnicalIncidentsService implements OnModuleDestroy {
 
   async stats(): Promise<TechnicalIncidentStats> {
     const [active, critical, unassigned, resolved, occurrencesLast24Hours] = await Promise.all([
-      this.prisma.client.technicalIncident.count({ where: ACTIVE }),
-      this.prisma.client.technicalIncident.count({ where: { ...ACTIVE, priority: 'CRITICAL' } }),
-      this.prisma.client.technicalIncident.count({ where: { ...ACTIVE, assigneeId: null } }),
-      this.prisma.client.technicalIncident.count({ where: { status: 'RESOLVED' } }),
+      this.prisma.client.technicalIncident.count({ where: SCOPES.active }),
+      this.prisma.client.technicalIncident.count({ where: SCOPES.critical }),
+      this.prisma.client.technicalIncident.count({ where: SCOPES.unassigned }),
+      this.prisma.client.technicalIncident.count({ where: SCOPES.resolved }),
       this.prisma.client.technicalIncidentOccurrence.count({
         where: { createdAt: { gte: new Date(Date.now() - 86_400_000) } },
       }),
@@ -269,7 +301,7 @@ export class TechnicalIncidentsService implements OnModuleDestroy {
       where: { id },
       include: {
         assignee: { select: MEMBER_SELECT },
-        occurrences: { take: 51, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }] },
+        occurrences: { take: 51, orderBy: LATEST_FIRST },
         events: {
           take: 101,
           orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
@@ -288,14 +320,19 @@ export class TechnicalIncidentsService implements OnModuleDestroy {
       occurrences: row.occurrences.slice(0, 50).map((value) => ({
         id: value.id,
         source: value.source as 'SERVER' | 'FRONTEND',
-        application: normalizeTechnicalApplication(value.application),
+        application: resolveTechnicalApplication(
+          value.application,
+          row.route,
+          value.onboardingStep,
+        ),
+        diagnostics: sanitizeDiagnostics(value.diagnostics),
         statusCode: value.statusCode,
         requestId: value.requestId,
         operation: value.operation as TechnicalIncidentDetail['occurrences'][number]['operation'],
         onboardingStep:
           value.onboardingStep as TechnicalIncidentDetail['occurrences'][number]['onboardingStep'],
         release: value.release,
-        diagnosticCode: value.diagnosticCode,
+        diagnosticCode: sanitizeServerDiagnosticCode(value.diagnosticCode),
         createdAt: value.createdAt.toISOString(),
       })),
       timeline: row.events.slice(0, 100).map((value) => ({
@@ -428,7 +465,13 @@ function member(row: MemberRow | null | undefined): TechnicalTeamMember | null {
 }
 
 function summary(row: IncidentRow): TechnicalIncidentSummary {
+  const latest = row.occurrences?.[0];
   return {
+    application: resolveTechnicalApplication(
+      latest?.application,
+      row.route,
+      latest?.onboardingStep,
+    ),
     id: row.id,
     number: row.number,
     title: row.title,

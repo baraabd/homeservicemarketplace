@@ -16,7 +16,41 @@ import {
   validTechnicalPassword,
   type CreationIssue,
 } from './technical-account-form';
+import { TechnicalCopyButton } from './TechnicalCopyButton';
 import './technical-monitor.css';
+
+function TeamSignInLink() {
+  const { lang } = useLang();
+  const ar = lang === 'ar';
+  const url = new URL('/technical/login', window.location.origin);
+
+  return (
+    <div className="rounded-xl bg-slate-50 p-4 dark:bg-slate-900">
+      <p className="tm-muted">
+        {ar
+          ? 'شارك هذا الرابط مع التقنيين للدخول بالبريد وكلمة المرور دون رمز تحقق.'
+          : 'Share this link with technicians. They sign in with email and password without a verification code.'}
+      </p>
+      <div className="tm-row tm-between">
+        <Link to={url.pathname} className="tm-directory-link min-w-0 max-w-full">
+          <bdi dir="ltr" className="select-all break-all">
+            {url.href}
+          </bdi>
+        </Link>
+        <TechnicalCopyButton
+          value={url.href}
+          label={ar ? 'نسخ رابط الدخول' : 'Copy sign-in link'}
+          copiedLabel={ar ? 'تم نسخ الرابط.' : 'Link copied.'}
+          manualLabel={
+            ar
+              ? 'تعذر النسخ تلقائيًا. حدّد الرابط وانسخه يدويًا.'
+              : 'Select the link and copy it manually.'
+          }
+        />
+      </div>
+    </div>
+  );
+}
 
 /** Administrator settings and dual-role monitor only. The API independently enforces this role. */
 export function TechnicalAccounts() {
@@ -116,6 +150,7 @@ export function TechnicalAccounts() {
           {ar ? 'إضافة عضو' : 'Add team member'}
         </button>
       </div>
+      <TeamSignInLink />
       {notice && (
         <p role="status" className="tm-success">
           {notice}

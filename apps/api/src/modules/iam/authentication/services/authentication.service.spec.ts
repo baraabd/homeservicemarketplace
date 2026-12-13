@@ -577,7 +577,77 @@ describe('AuthenticationService', () => {
       h.passwords.verify.mockResolvedValueOnce(true);
       await expect(
         h.svc.login({ email: 'ada@example.com', password: 'pw' }, ctx),
-      ).rejects.toThrow();
+      ).rejects.toMatchObject({ response: { code: 'AUTH_ACCOUNT_UNVERIFIED' } });
+    });
+
+    it.each([null, new Date()])(
+      'directs a dedicated technician to the password portal without issuing OTP (verified at %s)',
+      async (emailVerifiedAt) => {
+        const h = makeHarness();
+        h.users.findByEmail.mockResolvedValue(makeUser({ emailVerifiedAt }));
+        h.users.listRoles.mockResolvedValue([{ role: { name: 'technical' } }] as never);
+        h.passwords.verify.mockResolvedValueOnce(true);
+        await expect(
+          h.svc.login({ email: 'ada@example.com', password: 'pw' }, ctx),
+        ).rejects.toMatchObject({
+          status: 403,
+          response: { code: 'AUTH_TECHNICAL_LOGIN_REQUIRED' },
+        });
+        expect(h.users.listRoles).toHaveBeenCalledWith('u-1', h.fakeTx);
+        expect(h.attempts.recordSuccess).not.toHaveBeenCalled();
+        expect(h.otp.issue).not.toHaveBeenCalled();
+        expect(h.mail.send).not.toHaveBeenCalled();
+        expect(h.sessions.createForLogin).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each(['wrong password', 'inactive', 'locked', 'deleted', 'mfa'])(
+      'does not reveal a dedicated technical membership for %s',
+      async (state) => {
+        const h = makeHarness();
+        h.users.findByEmail.mockResolvedValue(
+          makeUser({
+            emailVerifiedAt: null,
+            isActive: state !== 'inactive',
+            deletedAt: state === 'deleted' ? new Date() : null,
+            mfaEnabled: state === 'mfa',
+          }),
+        );
+        h.users.listRoles.mockResolvedValue([{ role: { name: 'technical' } }] as never);
+        h.passwords.verify.mockResolvedValueOnce(state !== 'wrong password');
+        h.attempts.isLocked.mockReturnValueOnce(state === 'locked');
+        await expect(
+          h.svc.login({ email: 'ada@example.com', password: 'pw' }, ctx),
+        ).rejects.toMatchObject({
+          response: {
+            code: state === 'locked' ? 'AUTH_ACCOUNT_LOCKED' : 'AUTH_INVALID_CREDENTIALS',
+          },
+        });
+        if (state !== 'mfa') expect(h.users.listRoles).not.toHaveBeenCalled();
+        expect(h.otp.issue).not.toHaveBeenCalled();
+        expect(h.sessions.createForLogin).not.toHaveBeenCalled();
+      },
+    );
+
+    it('retains the OTP flow for administrators with additional technical access', async () => {
+      const h = makeHarness();
+      h.users.findByEmail.mockResolvedValue(makeUser());
+      h.users.listRoles.mockResolvedValue([
+        { role: { name: 'technical' } },
+        { role: { name: 'admin' } },
+      ] as never);
+      h.passwords.verify.mockResolvedValueOnce(true);
+      (h.otp.issue as jest.Mock).mockResolvedValueOnce({
+        challengeId: 'admin-challenge',
+        rawCode: '123456',
+        expiresAt: new Date(Date.now() + 300_000),
+        expiresInSeconds: 300,
+      });
+      await expect(
+        h.svc.login({ email: 'ada@example.com', password: 'pw' }, ctx),
+      ).resolves.toMatchObject({ challengeId: 'admin-challenge', channel: 'email' });
+      expect(h.otp.issue).toHaveBeenCalledTimes(1);
+      expect(h.sessions.createForLogin).not.toHaveBeenCalled();
     });
 
     it('rejects a locked account even with correct credentials', async () => {
