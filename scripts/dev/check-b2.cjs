@@ -5,7 +5,6 @@
 const { randomBytes, randomUUID } = require('node:crypto');
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
-const { createRequire } = require('node:module');
 const os = require('node:os');
 const path = require('node:path');
 const { ROOT } = require('../runtime/toolchain.cjs');
@@ -23,16 +22,13 @@ async function checkEnvironment(root, environment) {
   return { ...values, PUBLIC_API_URL: `http://localhost:${validatedApiPort(values.PORT)}` };
 }
 
-async function makeFixtures(sharp) {
-  const images = await Promise.all(
-    [0, 255].map((r) =>
-      sharp({ create: { width: 1, height: 1, channels: 3, background: { r, g: 0, b: 0 } } })
-        .png({ compressionLevel: 0 })
-        .toBuffer(),
-    ),
-  );
-  if (images[0].length !== images[1].length || images[0].equals(images[1])) throw new Error();
-  return images;
+function makeFixtures() {
+  // Two equally sized, different one-pixel PNGs. The storage probe needs
+  // known bytes, so it can run independently of native image codecs.
+  return [
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAAD0lEQVQIHQEEAPv/AAAAAAAEAAEvUrSNAAAAAElFTkSuQmCC',
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAAD0lEQVQIHQEEAPv/AP8AAAMBAQDHBpJvAAAAAElFTkSuQmCC',
+  ].map((png) => Buffer.from(png, 'base64'));
 }
 
 async function verifyBytes(stream, original) {
@@ -142,21 +138,53 @@ async function checkStorage({ media, evidence, origin, images, log }) {
 
 class ProbeFailed extends Error {}
 
+// Load only the generated client, like postgres-doctor.cjs. The workspace
+// database barrel also constructs a default client and imports seed tooling.
+function loadRuntime(root) {
+  let stage = 'Prisma Client generation';
+  try {
+    const { Prisma, PrismaClient } = require(path.join(root, 'packages/database/generated/prisma'));
+    if (typeof PrismaClient !== 'function') throw new Error();
+    stage = 'Prisma Client schema (missing B2ObjectVersion)';
+    if (!Prisma?.ModelName?.B2ObjectVersion) throw new Error();
+    stage = 'contracts build';
+    require.resolve(path.join(root, 'packages/contracts/dist/index.js'));
+    const api = path.join(root, 'apps/api/dist');
+    stage = 'API configuration build (env.validation.js)';
+    const { validateEnv } = require(path.join(api, 'config/env.validation.js'));
+    if (typeof validateEnv !== 'function') throw new Error();
+    stage = 'B2 adapter build (b2-storage.adapter.js)';
+    const { B2StorageAdapter, B2RestrictedStorageAdapter } = require(
+      path.join(api, 'infrastructure/storage/b2-storage.adapter.js'),
+    );
+    if (typeof B2StorageAdapter !== 'function' || typeof B2RestrictedStorageAdapter !== 'function')
+      throw new Error();
+    return { PrismaClient, validateEnv, B2StorageAdapter, B2RestrictedStorageAdapter };
+  } catch {
+    throw new ProbeFailed(stage + '. Stop the API and Prisma Studio, then run pnpm b2:prepare');
+  }
+}
+
 async function main() {
   let step = 'local development settings. Check STORAGE_DRIVER=b2 and the local DATABASE_URL';
   let client, media, evidence;
   try {
-    if (process.argv.length !== 2)
-      throw new ProbeFailed('usage. Run node scripts/dev/check-b2.cjs without arguments');
+    const localOnly = process.argv.length === 3 && process.argv[2] === '--local';
+    if (process.argv.length !== 2 && !localOnly)
+      throw new ProbeFailed(
+        'usage. Run node scripts/dev/check-b2.cjs without arguments or with --local',
+      );
+    if (localOnly) {
+      loadRuntime(ROOT);
+      console.log(
+        'PASS B2 local build. Prisma Client and API modules loaded. No database or B2 requests.',
+      );
+      return;
+    }
     const values = await checkEnvironment(ROOT, process.env);
-    step = 'API build. Build the API and generate Prisma Client first';
-    const requireApi = createRequire(path.join(ROOT, 'apps/api/package.json'));
-    const { PrismaClient } = requireApi('@homeservicemarketplace/database');
-    const { validateEnv } = requireApi('./dist/config/env.validation.js');
-    const { B2StorageAdapter, B2RestrictedStorageAdapter } = requireApi(
-      './dist/infrastructure/storage/b2-storage.adapter.js',
-    );
-    const images = await makeFixtures(requireApi('sharp'));
+    const { PrismaClient, validateEnv, B2StorageAdapter, B2RestrictedStorageAdapter } =
+      loadRuntime(ROOT);
+    const images = makeFixtures();
     step = 'API configuration. Verify the private bucket settings and scoped application key';
     const settings = validateEnv(values);
     const config = { get: (name) => settings[name] };
@@ -186,7 +214,7 @@ async function main() {
   }
 }
 
-module.exports = { checkEnvironment, checkStorage, makeFixtures };
+module.exports = { checkEnvironment, checkStorage, makeFixtures, loadRuntime };
 if (require.main === module) {
   main().catch((error) => {
     console.error(

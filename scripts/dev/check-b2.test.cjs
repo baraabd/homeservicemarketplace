@@ -7,7 +7,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { Readable } = require('node:stream');
 const { spawnSync } = require('node:child_process');
-const { checkEnvironment, checkStorage } = require('./check-b2.cjs');
+const { checkEnvironment, checkStorage, loadRuntime, makeFixtures } = require('./check-b2.cjs');
 
 const local = {
   DATABASE_URL: 'postgresql://localhost:5432/fixture',
@@ -16,6 +16,59 @@ const local = {
 };
 const origin = 'http://localhost:4015';
 const privateFixture = 'private-fixture-must-never-be-printed';
+
+test('preflight identifies the exact missing build stage without leaking module errors', async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'hsm b2 build '));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  async function write(name, code) {
+    const file = path.join(root, name);
+    await fs.mkdir(path.dirname(file), { recursive: true });
+    await fs.writeFile(file, code);
+  }
+  function fails(stage) {
+    assert.throws(
+      () => loadRuntime(root),
+      (err) => {
+        assert.ok(err.message.startsWith(stage));
+        assert.match(err.message, /pnpm b2:prepare/u);
+        assert.ok(!err.message.includes(privateFixture));
+        assert.ok(!err.message.includes(root));
+        return true;
+      },
+    );
+  }
+  fails('Prisma Client generation');
+  await write(
+    'packages/database/generated/prisma/index.js',
+    'exports.PrismaClient = class {}; exports.Prisma = { ModelName: {} };',
+  );
+  fails('Prisma Client schema');
+  const client = require(path.join(root, 'packages/database/generated/prisma'));
+  client.Prisma.ModelName.B2ObjectVersion = 'B2ObjectVersion';
+  fails('contracts build');
+  await write('packages/contracts/dist/index.js', 'module.exports = {};');
+  fails('API configuration build');
+  await write('apps/api/dist/config/env.validation.js', 'exports.validateEnv = () => {};');
+  const adapter = 'apps/api/dist/infrastructure/storage/b2-storage.adapter.js';
+  await write(adapter, 'throw new Error("' + privateFixture + '");');
+  fails('B2 adapter build');
+  await write(
+    adapter,
+    'exports.B2StorageAdapter = class {}; exports.B2RestrictedStorageAdapter = class {};',
+  );
+  assert.equal(loadRuntime(root).PrismaClient, client.PrismaClient);
+});
+
+test('the replay probe uses distinct, equal-length one-pixel PNGs', () => {
+  const [first, second] = makeFixtures();
+  assert.notDeepEqual(first, second);
+  assert.equal(first.length, second.length);
+  for (const png of [first, second]) {
+    assert.equal(png.subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
+    assert.equal(png.readUInt32BE(16), 1);
+    assert.equal(png.readUInt32BE(20), 1);
+  }
+});
 
 test('live check requires explicit B2 and a native development database before any network call', async (t) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'hsm-b2-gate-'));
