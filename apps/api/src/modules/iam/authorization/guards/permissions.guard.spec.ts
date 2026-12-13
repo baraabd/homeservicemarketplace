@@ -79,6 +79,7 @@ describe('PermissionsGuard', () => {
     'support:respond',
     'user:read:any',
     'user:write:any',
+    'role:write',
     // K06: the grant that mints administrators.
     'admin:access:grant',
     ...MONEY_API_CAPABILITIES,

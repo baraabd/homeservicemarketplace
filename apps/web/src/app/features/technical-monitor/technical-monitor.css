@@ -96,6 +96,18 @@
   background: #142238;
   color: #f0f7ff;
 }
+.tm-input[aria-invalid='true'] {
+  border-color: #d33f50;
+}
+.tm-directory-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
 .tm-field {
   display: grid;
   gap: 0.4rem;

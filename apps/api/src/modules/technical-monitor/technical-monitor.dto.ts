@@ -45,7 +45,7 @@ export class CreateTechnicalAccountDto implements TechnicalAccountCreateRequest 
   @IsEmail()
   @MaxLength(254)
   email!: string;
-  @IsString() @Length(12, 128) password!: string;
+  @IsString() @Length(12, 128) @Matches(/\S/) password!: string;
   @IsString() @Length(1, 80) @Matches(/\S/) firstName!: string;
   @IsString() @Length(1, 80) @Matches(/\S/) lastName!: string;
 }
@@ -57,6 +57,7 @@ export class UpdateTechnicalAccountDto implements TechnicalAccountUpdateRequest 
   @ValidateIf((_object, value: unknown) => value !== undefined)
   @IsString()
   @Length(12, 128)
+  @Matches(/\S/)
   password?: string;
 }
 

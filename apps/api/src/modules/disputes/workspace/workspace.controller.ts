@@ -152,6 +152,11 @@ export class AdminDisputeWorkspaceController {
   ) {
     return this.cases.queue(user.id, { state, cursor, mine: mine === 'true' });
   }
+  @Get('access')
+  @Header('Cache-Control', 'private, no-store')
+  access(@CurrentUser() user: AuthenticatedUser) {
+    return this.cases.queueAccess(user.id);
+  }
   @Get(':id')
   @Header('Cache-Control', 'private, no-store')
   view(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {

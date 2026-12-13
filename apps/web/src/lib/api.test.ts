@@ -285,6 +285,53 @@ describe('anonymous session discovery and refreshable access expiry', () => {
     }
   });
 
+  it('settles an orphan CSRF marker as a guest without another request or false expiry', async () => {
+    setCsrfCookie('orphan');
+    const expired = vi.fn();
+    window.addEventListener('auth:session-expired', expired);
+    mock.onGet('/v1/auth/session').reply(200, null);
+    mock.onPost('/v1/auth/refresh').reply(204);
+    try {
+      expect((await api.get('/v1/auth/session')).data).toBeNull();
+      expect(mock.history.get).toHaveLength(1);
+      expect(mock.history.post).toHaveLength(1);
+      expect(JSON.parse(mock.history.post[0]!.data)).toEqual({ intent: 'restore-session' });
+      expect(mock.history.post[0]!.headers!['X-CSRF-Token']).toBe('orphan');
+      expect(expired).not.toHaveBeenCalled();
+    } finally {
+      window.removeEventListener('auth:session-expired', expired);
+    }
+  });
+
+  it('does not replay a protected mutation behind an anonymous bootstrap', async () => {
+    setCsrfCookie('orphan');
+    const expired = vi.fn();
+    window.addEventListener('auth:session-expired', expired);
+    let resolveRefresh!: () => void;
+    mock.onGet('/v1/auth/session').reply(200, null);
+    mock.onPatch('/v1/protected').reply(401);
+    mock.onPost('/v1/auth/refresh').reply(
+      () =>
+        new Promise<[number, unknown]>((resolve) => {
+          resolveRefresh = () => resolve([204, null]);
+        }),
+    );
+    try {
+      const session = api.get('/v1/auth/session');
+      await vi.waitFor(() => expect(resolveRefresh).toBeTypeOf('function'));
+      const save = api.patch('/v1/protected', {});
+      await vi.waitFor(() => expect(mock.history.patch).toHaveLength(1));
+      resolveRefresh();
+      await expect(save).rejects.toMatchObject({ response: { status: 401 } });
+      expect((await session).data).toBeNull();
+      expect(mock.history.patch).toHaveLength(1);
+      expect(mock.history.post).toHaveLength(1);
+      expect(expired).toHaveBeenCalledTimes(1);
+    } finally {
+      window.removeEventListener('auth:session-expired', expired);
+    }
+  });
+
   it('restores a session after the browser has removed an expired access cookie', async () => {
     setCsrfCookie('still-valid-refresh-session');
     const expired = vi.fn();

@@ -28,6 +28,7 @@ import type {
 import { LoginAttemptService } from '../iam/authentication/services/login-attempt.service';
 import { PasswordService } from '../iam/authentication/services/password.service';
 import { SessionService } from '../iam/authentication/services/session.service';
+import { ensureTechnicalRole } from '../iam/authorization/technical-role';
 
 @Injectable()
 export class TechnicalAuthService {
@@ -118,7 +119,12 @@ export class TechnicalAuthService {
     const users = await this.prisma.client.user.findMany({
       where: {
         deletedAt: null,
-        userRoles: { some: { role: { name: 'technical', deletedAt: null } } },
+        // Dual administrators use OTP and manage access in the user directory.
+        // List only accounts whose credentials this endpoint can actually change.
+        userRoles: {
+          some: { role: { name: 'technical', deletedAt: null } },
+          none: { role: { name: { not: 'technical' }, deletedAt: null } },
+        },
       },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: 200,
@@ -133,12 +139,10 @@ export class TechnicalAuthService {
     const hash = await this.passwords.hash(input.password);
     return this.transactions.run(async (tx) => {
       await this.assertProvisioner(tx, adminId);
-      const role = await tx.role.findUnique({ where: { name: 'technical' } });
-      if (!role || role.deletedAt)
-        throw new BadRequestException({ code: 'TECHNICAL_ROLE_UNAVAILABLE' });
       const email = input.email.trim().toLowerCase();
       if (await tx.user.findUnique({ where: { email } }))
         throw new ConflictException({ code: 'ACCOUNT_ALREADY_EXISTS' });
+      const role = await ensureTechnicalRole(tx);
       const user = await tx.user.create({
         data: {
           email,

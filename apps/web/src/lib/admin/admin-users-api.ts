@@ -1,5 +1,8 @@
 import type {
+  AdminAccessRequestReviewItem,
+  AdminAccessRequestMutationResponse,
   AdminUserMutationResponse,
+  UpdateUserRoleRequest,
   AdminUserSummary,
   ListAdminRolesResponse,
   ListAdminUsersQuery,
@@ -9,10 +12,19 @@ import type {
 
 import { api } from '../api';
 
+export const adminUsersQueryKeys = {
+  root: ['admin', 'users'] as const,
+  list: (filters: ListAdminUsersQuery) => ['admin', 'users', 'list', filters] as const,
+  detail: (userId: string) => ['admin', 'users', 'detail', userId] as const,
+  review: (id: string) => ['admin', 'access-requests', id] as const,
+  roles: () => ['admin', 'roles'] as const,
+};
+
 // Admin user control API client (Sprint 6.1). Targets:
 //   GET   /v1/admin/users
 //   GET   /v1/admin/users/:userId
 //   PATCH /v1/admin/users/:userId/status
+//   PATCH /v1/admin/users/:userId/roles
 //   GET   /v1/admin/roles
 //
 // All admin requests pass through axios with `withCredentials` so
@@ -36,7 +48,7 @@ export async function listAdminUsers(
 }
 
 export async function getAdminUser(userId: string): Promise<AdminUserSummary> {
-  const { data } = await api.get<AdminUserSummary>(`/v1/admin/users/${userId}`);
+  const { data } = await api.get<AdminUserSummary>(`/v1/admin/users/${encodeURIComponent(userId)}`);
   return data;
 }
 
@@ -45,7 +57,7 @@ export async function updateAdminUserStatus(
   body: UpdateUserStatusRequest,
 ): Promise<AdminUserMutationResponse> {
   const { data } = await api.patch<AdminUserMutationResponse>(
-    `/v1/admin/users/${userId}/status`,
+    `/v1/admin/users/${encodeURIComponent(userId)}/status`,
     body,
   );
   return data;
@@ -54,4 +66,27 @@ export async function updateAdminUserStatus(
 export async function listAdminRoles(): Promise<ListAdminRolesResponse> {
   const { data } = await api.get<ListAdminRolesResponse>('/v1/admin/roles');
   return data;
+}
+
+export async function updateAdminUserRole(userId: string, body: UpdateUserRoleRequest) {
+  const { data } = await api.patch<AdminUserMutationResponse>(
+    `/v1/admin/users/${encodeURIComponent(userId)}/roles`,
+    body,
+  );
+  return data.user;
+}
+
+// Administrator grants always go through the separate access review service.
+export async function getAdminAccessRequest(requestId: string) {
+  const { data } = await api.get<AdminAccessRequestReviewItem>(
+    `/v1/admin/access-requests/${encodeURIComponent(requestId)}`,
+  );
+  return data;
+}
+
+export async function decideAdminAccessRequest(requestId: string, decision: 'approve' | 'reject') {
+  await api.post<AdminAccessRequestMutationResponse>(
+    `/v1/admin/access-requests/${encodeURIComponent(requestId)}/${decision}`,
+    {},
+  );
 }

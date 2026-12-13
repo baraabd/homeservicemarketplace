@@ -31,6 +31,7 @@ import request from 'supertest';
 import { AppConfigService } from '../../src/config/app-config.service';
 import { AllExceptionsFilter } from '../../src/infrastructure/http/all-exceptions.filter';
 import { PrismaService } from '../../src/infrastructure/prisma/prisma.service';
+import { AdminUserRolesService } from '../../src/modules/admin/users/admin-user-roles.service';
 import { AdminUsersService } from '../../src/modules/admin/users/admin-users.service';
 import {
   AdminRolesController,
@@ -61,6 +62,11 @@ const adminUsersService = {
   listRoles: jest.fn(),
 };
 
+const memberships = {
+  describe: jest.fn((_id: string, user: unknown) => user),
+  change: jest.fn(),
+};
+let canEditRoles = true;
 let canReadDirectory = true;
 // R17-D: status mutations need the user-write grant, resolved fresh.
 let canWriteUsers = true;
@@ -109,10 +115,12 @@ async function bootApp(): Promise<INestApplication> {
             new Set([
               ...(canReadDirectory ? ['user:read:any'] : []),
               ...(canWriteUsers ? ['user:write:any'] : []),
+              ...(canEditRoles ? ['role:write'] : []),
             ]),
         },
       },
       { provide: AdminUsersService, useValue: adminUsersService },
+      { provide: AdminUserRolesService, useValue: memberships },
       { provide: AppConfigService, useValue: config },
       { provide: APP_FILTER, useFactory: () => new AllExceptionsFilter(config) },
     ],
@@ -172,6 +180,7 @@ describe('AdminUsers + AdminRoles (e2e) — Sprint 6.1', () => {
     jest.clearAllMocks();
     fakeAuthedUser = null;
     canReadDirectory = true;
+    canEditRoles = true;
     canWriteUsers = true;
     liveAdmin = true;
   });
@@ -318,6 +327,49 @@ describe('AdminUsers + AdminRoles (e2e) — Sprint 6.1', () => {
       // No prisma / SQL strings on the error path.
       const body = JSON.stringify(res.body);
       expect(body).not.toMatch(/PrismaClient|SELECT |INSERT |UPDATE /i);
+    });
+  });
+
+  describe('PATCH roles', () => {
+    const path = '/v1/admin/users/u-1/roles';
+    const body = { role: 'provider', action: 'grant', expectedRoles: ['customer'] };
+    beforeEach(() => {
+      fakeAuthedUser = { id: 'admin-1', sessionId: 's', jti: 'j', roles: ['admin'] };
+    });
+
+    it('passes only the authenticated reviewer, path target and validated change', async () => {
+      memberships.change.mockResolvedValue({ user: USER_FIXTURE });
+      await request(app.getHttpServer()).patch(path).send(body).expect(200);
+      expect(memberships.change).toHaveBeenCalledWith('admin-1', 'u-1', body);
+    });
+
+    it.each([
+      { role: 'root' },
+      { action: 'replace' },
+      { reviewerId: 'other' },
+      { expectedRoles: ['customer', 'customer'] },
+      { expectedRoles: null },
+      { expectedRoles: [123] },
+      { expectedRoles: 'customer' },
+    ])('refuses invalid input %j', async (invalid) => {
+      await request(app.getHttpServer())
+        .patch(path)
+        .send({ ...body, ...invalid })
+        .expect(400);
+      expect(memberships.change).not.toHaveBeenCalled();
+    });
+
+    it('requires live admin membership and all three permissions', async () => {
+      for (const keys of [
+        [false, true, true, true],
+        [true, false, true, true],
+        [true, true, false, true],
+        [true, true, true, false],
+      ]) {
+        [liveAdmin, canReadDirectory, canWriteUsers, canEditRoles] = keys;
+        await request(app.getHttpServer()).patch(path).send(body).expect(403);
+      }
+      expect(memberships.change).not.toHaveBeenCalled();
     });
   });
 

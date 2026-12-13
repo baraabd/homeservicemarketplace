@@ -96,6 +96,22 @@ describe('technical monitor request boundaries', () => {
     const errors = await validate(dto, { whitelist: true, forbidNonWhitelisted: true });
     expect(errors.map((error) => error.property).sort()).toEqual(['password', 'role']);
   });
+  it('refuses whitespace-only passwords on creation and reset', async () => {
+    const password = ' '.repeat(12);
+    const input = {
+      email: 'tech@example.test',
+      password,
+      firstName: 'Technical',
+      lastName: 'Staff',
+    };
+    for (const dto of [
+      plainToInstance(CreateTechnicalAccountDto, input),
+      plainToInstance(UpdateTechnicalAccountDto, { password }),
+    ]) {
+      expect((await validate(dto)).map((error) => error.property)).toEqual(['password']);
+    }
+  });
+
   it('rejects explicit null account mutations before they reach password hashing or persistence', async () => {
     const errors = await validate(
       plainToInstance(UpdateTechnicalAccountDto, { active: null, password: null }),

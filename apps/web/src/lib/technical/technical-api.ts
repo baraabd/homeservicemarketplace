@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { isAxiosError } from 'axios';
 import type {
   TechnicalAccountCreateRequest,
@@ -12,6 +12,7 @@ import type {
   TechnicalTeamMember,
 } from '@homeservicemarketplace/contracts';
 import { api } from '../api';
+import { adminUsersQueryKeys } from '../admin/admin-users-api';
 
 const ROOT = '/v1/technical';
 export const technicalKeys = {
@@ -111,13 +112,21 @@ export function useTechnicalAccounts(enabled: boolean) {
   });
 }
 
+async function refreshTechnicalAccounts(client: QueryClient) {
+  await Promise.all([
+    client.invalidateQueries({ queryKey: technicalKeys.all }),
+    client.invalidateQueries({ queryKey: adminUsersQueryKeys.root }),
+    client.invalidateQueries({ queryKey: adminUsersQueryKeys.roles() }),
+  ]);
+}
+
 export function useCreateTechnicalAccount() {
   const client = useQueryClient();
   return useMutation({
     gcTime: 0,
     mutationFn: async (body: TechnicalAccountCreateRequest) =>
       (await api.post<TechnicalAccountSummary>(`${ROOT}/accounts`, body)).data,
-    onSuccess: () => client.invalidateQueries({ queryKey: technicalKeys.all }),
+    onSuccess: () => refreshTechnicalAccounts(client),
   });
 }
 
@@ -128,6 +137,6 @@ export function useUpdateTechnicalAccount() {
     mutationFn: async ({ id, body }: { id: string; body: TechnicalAccountUpdateRequest }) =>
       (await api.patch<TechnicalAccountSummary>(`${ROOT}/accounts/${encodeURIComponent(id)}`, body))
         .data,
-    onSuccess: () => client.invalidateQueries({ queryKey: technicalKeys.all }),
+    onSuccess: () => refreshTechnicalAccounts(client),
   });
 }

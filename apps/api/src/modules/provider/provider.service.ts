@@ -8,12 +8,7 @@ import type {
   UpdateProviderProfileResponse,
   UpgradeToProviderResponse,
 } from '@homeservicemarketplace/contracts';
-import type {
-  ProviderAvailability,
-  ProviderProfileStatus,
-  PrismaTx,
-  User,
-} from '@homeservicemarketplace/database';
+import type { ProviderAvailability, PrismaTx } from '@homeservicemarketplace/database';
 
 import { ServiceCategoryRepository } from '../../infrastructure/persistence/services/service-category.repository';
 import { RoleRepository } from '../../infrastructure/persistence/iam/role.repository';
@@ -39,27 +34,10 @@ import { canonicalCountryName, explicitAddressCountry } from '../../shared/geo/m
 import { resolveWorkAreaCity } from '../../shared/geo/work-area-city';
 import { assertProfileCorrectionWriteAllowed } from './profile-corrections/profile-correction.policy';
 
-const PROVIDER_ROLE_NAME = 'provider';
+import { providerDraft } from './provider-draft';
+import { lockAuthAccount } from '../../infrastructure/persistence/iam/auth-account-lock';
 
-// Phase 4 — the status /upgrade stamps onto a freshly created
-// ProviderProfile.
-//
-// History of this line, because both previous values were wrong in different
-// directions:
-//   ACTIVE          — auto-approved every self-upgraded provider, which made
-//                     ProviderActiveGuard a no-op.
-//   PENDING_REVIEW  — no longer auto-approves, but puts an EMPTY profile into
-//                     the admin review queue the instant someone clicks
-//                     "become a provider". Reviewers then look at a row with
-//                     no headline, no bio, no service area, and no categories,
-//                     and PENDING_REVIEW stops meaning "a complete application
-//                     was submitted".
-//
-// An upgrade is not an application. It grants the provider role and opens a
-// DRAFT profile the provider fills in; PENDING_REVIEW is reached only through
-// the explicit POST /v1/me/provider/submit-for-review, which enforces the
-// completeness policy first. No other call-site touches the column.
-const UPGRADE_DEFAULT_STATUS: ProviderProfileStatus = 'DRAFT';
+const PROVIDER_ROLE_NAME = 'provider';
 
 // Provider profile service. Drives the four endpoints in slice 5.1:
 //   POST  /v1/me/provider/upgrade     — deliberate role + profile creation
@@ -90,12 +68,13 @@ export class ProviderService {
   // Idempotent. Inside one transaction:
   //   1. resolve the seeded `provider` role (fail loudly if absent —
   //      operator must run `pnpm seed`).
-  //   2. assign the role to the user (upsert; second call is a no-op).
+  //   2. Assign membership unless an administrator has withdrawn it.
   //   3. create a ProviderProfile keyed to the user if none exists, with
   //      derived display name + initials.
   //   4. return the (with-categories) summary.
   async upgrade(userId: string): Promise<UpgradeToProviderResponse> {
     const result = await this.tx.run(async (tx) => {
+      await lockAuthAccount(tx, userId);
       const user = await this.users.findById(userId, tx);
       if (!user) {
         // Should be unreachable — JwtAuthGuard already validated the
@@ -115,26 +94,15 @@ export class ProviderService {
         );
       }
 
-      await this.users.assignRole(userId, providerRole.id, tx);
-
-      const existing = await this.providers.findByUserIdWithCategories(userId, tx);
-      if (existing) {
-        return existing;
+      // Preserve first enrolment and idempotent retries. A withdrawn
+      // membership cannot be restored by re-running self-enrolment.
+      if (user.providerRoleRevokedAt) {
+        throw new AppError('FORBIDDEN', 'Provider access requires administrator review.', 403);
       }
-
-      const created = await this.providers.createForUser(
-        {
-          userId,
-          displayName: deriveDisplayName(user),
-          initials: deriveInitials(user),
-          // Provider contact is the number the account proved by OTP, not a
-          // separately typed and unverified onboarding value.
-          phoneNumber: user.phoneNumber && user.phoneVerifiedAt ? user.phoneNumber : null,
-          phoneVerifiedAt: user.phoneNumber && user.phoneVerifiedAt ? user.phoneVerifiedAt : null,
-          status: UPGRADE_DEFAULT_STATUS,
-        },
-        tx,
-      );
+      await this.users.assignRole(userId, providerRole.id, tx);
+      const existing = await this.providers.findByUserIdWithCategories(userId, tx);
+      if (existing) return existing;
+      const created = await this.providers.createForUser(providerDraft(user), tx);
       const fresh = await this.providers.findByIdWithCategories(created.id, tx);
       // The findById right after the create cannot return null in the
       // same transaction — but if Prisma surprises us, we'd rather throw
@@ -523,27 +491,4 @@ export class ProviderService {
       }
     }
   }
-}
-
-// Match the existing seeker / auth derivers so a user who upgrades sees
-// the same identity strings the Seeker app shows. Provider can later
-// edit the displayName via PATCH.
-function deriveDisplayName(user: User): string {
-  const first = (user.firstName ?? '').trim();
-  const last = (user.lastName ?? '').trim();
-  if (first && last) return `${first} ${last}`;
-  if (first) return first;
-  if (last) return last;
-  const local = (user.email ?? '').split('@')[0]?.trim();
-  return local && local.length > 0 ? local : '';
-}
-
-function deriveInitials(user: User): string {
-  const first = (user.firstName ?? '').trim();
-  const last = (user.lastName ?? '').trim();
-  if (first && last) return (first[0]! + last[0]!).toUpperCase();
-  if (first) return first.slice(0, 2).toUpperCase();
-  if (last) return last.slice(0, 2).toUpperCase();
-  const local = (user.email ?? '').split('@')[0]?.trim() ?? '';
-  return local.slice(0, 2).toUpperCase();
 }

@@ -1,3 +1,4 @@
+import type { AdminRoleChange } from '../request/update-user-role.request';
 import type { AdminAccessRequestStatus } from '../../../iam/admin-access/enums/admin-access-request-status';
 import type { AdminUserStatus } from '../request/list-admin-users.query';
 
@@ -33,6 +34,9 @@ export interface AdminUserSummary {
    * describing ordinary users as "Admin active".
    */
   roles: string[];
+  /** Computed for this reviewer on detail only. Rechecked at mutation time. */
+  roleChanges?: AdminRoleChange[];
+  pendingAdminAccessRequestId?: string;
   /**
    * AXIS 3 — where this user's request for admin access stands, or null if
    * they have never asked.

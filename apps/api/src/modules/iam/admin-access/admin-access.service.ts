@@ -1,3 +1,4 @@
+import { lockAuthAccount } from '../../../infrastructure/persistence/iam/auth-account-lock';
 import { hasVerifiedAuthenticationContact } from '../../../shared/identity/verified-contact';
 import { Injectable, Logger } from '@nestjs/common';
 import type {
@@ -50,8 +51,8 @@ const MAX_JUSTIFICATION_LENGTH = 2000;
 //   2. UserRole                   — what may it do?
 //   3. AdminAccessRequest.status  — where does its request for admin stand?
 //
-// This service owns (3) and is the only thing that writes (2) for the admin
-// role.
+// This service owns (3) and is the only path for granting the admin role.
+// Revocation in the user directory preserves the historical decision.
 //
 // ── Invariants ───────────────────────────────────────────────────────────────
 //   - No self-review: a reviewer may never decide their own request, even
@@ -115,6 +116,7 @@ export class AdminAccessService {
     const justification = normalizeJustification(input.justification);
 
     const created = await this.tx.run(async (trx) => {
+      await lockAuthAccount(trx, userId);
       const user = await this.users.findById(userId, trx);
       if (!user) throw new AppError('NOT_FOUND', 'User not found.', 404);
 
@@ -242,17 +244,25 @@ export class AdminAccessService {
     const note = normalizeJustification(decisionNote);
 
     const { row, granted } = await this.tx.run(async (trx) => {
-      const existing = await this.requests.findById(requestId, trx);
-      if (!existing) throw new AppError('NOT_FOUND', 'Admin access request not found.', 404);
+      const request = await this.requests.findById(requestId, trx);
+      if (!request) throw new AppError('NOT_FOUND', 'Admin access request not found.', 404);
 
       // No self-review. Holding the permission is not the same as being
       // allowed to grant yourself the role it protects — that would make the
       // whole review step a formality for anyone who ever gets it once.
-      if (existing.userId === reviewerUserId) {
+      if (request.userId === reviewerUserId) {
         throw new AppError('FORBIDDEN', 'You cannot decide your own admin access request.', 403);
       }
 
-      if (existing.status !== 'PENDING') {
+      // A reviewer can lose authority while this request is in flight. Use
+      // the same account order as directory edits, then reload both sides.
+      for (const id of [reviewerUserId, request.userId].sort()) await lockAuthAccount(trx, id);
+      const permissions = await this.roles.listPermissionKeysForUser(reviewerUserId, trx, 'admin');
+      if (!permissions.includes('admin:access:grant')) {
+        throw new AppError('FORBIDDEN', 'Admin access review is not authorized.', 403);
+      }
+      const existing = await this.requests.findById(requestId, trx);
+      if (!existing || existing.userId !== request.userId || existing.status !== 'PENDING') {
         throw new AppError('CONFLICT', 'This request has already been decided.', 409);
       }
 
@@ -263,6 +273,8 @@ export class AdminAccessService {
       const applicantOk =
         existing.user &&
         existing.user.isActive &&
+        !existing.user.deletedAt &&
+        !existing.user.userRoles.some((row) => row.role.name === 'technical') &&
         existing.user.status === 'ACTIVE' &&
         hasVerifiedAuthenticationContact(existing.user);
       if (decision === 'APPROVED' && !applicantOk) {

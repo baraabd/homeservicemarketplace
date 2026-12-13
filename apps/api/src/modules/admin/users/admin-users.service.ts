@@ -23,6 +23,8 @@ import { SecurityEventsBus } from '../../../shared/security-events/security-even
 import { AppError } from '../../../shared/errors/app-error';
 import { AdminAuditService } from '../admin-audit.service';
 
+import { assertNotLastActiveAdmin, lockAdminFloor } from './active-admin-floor';
+
 const DEFAULT_PAGE_SIZE = 50;
 
 function restoredAccountStatus(
@@ -121,7 +123,7 @@ export class AdminUsersService {
     const updated = await this.tx.run(async (tx) => {
       // A legacy ACTIVE account without contact proof may become pending on
       // restoration, so every status change takes the same floor → row locks.
-      await this.lockAdminFloor(tx);
+      await lockAdminFloor(tx);
       await this.lockUser(targetUserId, tx);
       const existing = await this.users.findById(targetUserId, tx);
       if (!existing) throw new AppError('NOT_FOUND', 'User not found.', 404);
@@ -132,7 +134,7 @@ export class AdminUsersService {
       if (adminUserId === targetUserId && nextStatus !== 'ACTIVE') {
         throw new AppError('VALIDATION_ERROR', 'Admins cannot disable their own account.', 400);
       }
-      if (nextStatus !== 'ACTIVE') await this.assertNotLastActiveAdmin(targetUserId, tx);
+      if (nextStatus !== 'ACTIVE') await assertNotLastActiveAdmin(targetUserId, tx);
       // Idempotent: if the target already has the requested status,
       // skip the write but still emit an audit row so the operator's
       // intent is captured. This stops an accidental double-click
@@ -206,11 +208,11 @@ export class AdminUsersService {
       throw new AppError('VALIDATION_ERROR', 'Admins cannot suspend themselves.', 400);
     }
     const updated = await this.tx.run(async (tx) => {
-      await this.lockAdminFloor(tx);
+      await lockAdminFloor(tx);
       await this.lockUser(targetUserId, tx);
       const existing = await this.users.findById(targetUserId, tx);
       if (!existing) throw new AppError('NOT_FOUND', 'User not found.', 404);
-      await this.assertNotLastActiveAdmin(targetUserId, tx);
+      await assertNotLastActiveAdmin(targetUserId, tx);
       const next = await this.users.update(targetUserId, { isActive: false }, tx);
       // status flip via raw update — `status` isn't on UpdateUserInput.
       await tx?.user.update({
@@ -245,7 +247,7 @@ export class AdminUsersService {
 
   async restore(adminUserId: string, targetUserId: string): Promise<AdminUserMutationResponse> {
     const updated = await this.tx.run(async (tx) => {
-      await this.lockAdminFloor(tx);
+      await lockAdminFloor(tx);
       await this.lockUser(targetUserId, tx);
       const existing = await this.users.findById(targetUserId, tx);
       if (!existing) throw new AppError('NOT_FOUND', 'User not found.', 404);
@@ -253,7 +255,7 @@ export class AdminUsersService {
       if (adminUserId === targetUserId && nextStatus !== 'ACTIVE') {
         throw new AppError('VALIDATION_ERROR', 'Admins cannot disable their own account.', 400);
       }
-      if (nextStatus !== 'ACTIVE') await this.assertNotLastActiveAdmin(targetUserId, tx);
+      if (nextStatus !== 'ACTIVE') await assertNotLastActiveAdmin(targetUserId, tx);
       const next = await this.users.update(targetUserId, { isActive: true }, tx);
       await tx?.user.update({
         where: { id: targetUserId, deletedAt: null },
@@ -293,51 +295,6 @@ export class AdminUsersService {
    */
   private async lockUser(userId: string, tx: PrismaTx): Promise<void> {
     await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${userId} FOR UPDATE`;
-  }
-
-  /**
-   * R18 (D-8 safety floor) — every change that takes an account out of good
-   * standing runs one at a time across the platform, so two admins suspending
-   * each other cannot both see the other as the remaining admin. Taken before
-   * the target row lock on every such path, so the lock order is always the
-   * same. A restore can correct a legacy unverified ACTIVE account to pending,
-   * so it takes the lock too and checks the floor for a non-ACTIVE result.
-   */
-  private async lockAdminFloor(tx: PrismaTx): Promise<void> {
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('admin_users:active_admin_floor'))`;
-  }
-
-  /**
-   * Refuses to take the last active administrator out of good standing.
-   * "Active" is the same standing the fresh permission read requires
-   * (ACTIVE status, isActive, not deleted) on a live `admin` role. This is a
-   * floor of one, not the owner's minimum or break-glass policy (D-8), which
-   * remain open decisions.
-   */
-  private async assertNotLastActiveAdmin(targetUserId: string, tx: PrismaTx): Promise<void> {
-    const [row] = await tx.$queryRaw<Array<{ target: boolean; others: number }>>`
-      SELECT
-        EXISTS (
-          SELECT 1 FROM "User" u
-          JOIN "UserRole" ur ON ur."userId" = u."id"
-          JOIN "Role" r ON r."id" = ur."roleId"
-          WHERE u."id" = ${targetUserId} AND r."name" = 'admin' AND r."deletedAt" IS NULL
-            AND u."deletedAt" IS NULL AND u."isActive" = true AND u."status" = 'ACTIVE'
-        ) AS "target",
-        (
-          SELECT count(DISTINCT u."id")::int FROM "User" u
-          JOIN "UserRole" ur ON ur."userId" = u."id"
-          JOIN "Role" r ON r."id" = ur."roleId"
-          WHERE u."id" <> ${targetUserId} AND r."name" = 'admin' AND r."deletedAt" IS NULL
-            AND u."deletedAt" IS NULL AND u."isActive" = true AND u."status" = 'ACTIVE'
-        ) AS "others"`;
-    if (row?.target && row.others < 1) {
-      throw new AppError(
-        'CONFLICT',
-        'This is the last active administrator. Restore or approve another administrator first.',
-        409,
-      );
-    }
   }
 
   private async toSummary(u: User): Promise<AdminUserSummary> {

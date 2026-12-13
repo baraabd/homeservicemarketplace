@@ -83,6 +83,7 @@ export class AdminVerificationService {
     const capabilitySet = this.capabilities.forContext({
       accountEligible:
         !!row.user &&
+        !row.user.providerRoleRevokedAt &&
         row.user.status === 'ACTIVE' &&
         row.user.isActive &&
         row.user.deletedAt === null,

@@ -1,15 +1,23 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
   ListAdminUsersQuery,
+  UpdateUserRoleRequest,
   UpdateUserStatusRequest,
 } from '@homeservicemarketplace/contracts';
 
 import {
+  adminUsersQueryKeys,
   getAdminUser,
+  decideAdminAccessRequest,
+  getAdminAccessRequest,
+  updateAdminUserRole,
   listAdminRoles,
   listAdminUsers,
   updateAdminUserStatus,
 } from '../../../lib/admin/admin-users-api';
+
+import { technicalKeys } from '../../../lib/technical/technical-api';
+import { adminProvidersQueryKeys } from './useAdminProviders';
 
 // Admin user control hooks (Sprint 6.1).
 //
@@ -20,12 +28,7 @@ import {
 const LIST_REFETCH_MS = 60_000;
 const ROLES_REFETCH_MS = 5 * 60_000; // five minutes; role table is near-static
 
-export const adminUsersQueryKeys = {
-  root: ['admin', 'users'] as const,
-  list: (filters: ListAdminUsersQuery) => ['admin', 'users', 'list', filters] as const,
-  detail: (userId: string) => ['admin', 'users', 'detail', userId] as const,
-  roles: () => ['admin', 'roles'] as const,
-};
+export { adminUsersQueryKeys };
 
 export function useAdminUsers(filters: ListAdminUsersQuery = {}) {
   return useQuery({
@@ -42,7 +45,8 @@ export function useAdminUserDetail(userId: string | null | undefined) {
     queryKey: adminUsersQueryKeys.detail(userId ?? ''),
     queryFn: () => getAdminUser(userId!),
     enabled: Boolean(userId),
-    staleTime: 5_000,
+    staleTime: 0,
+    gcTime: 0,
   });
 }
 
@@ -68,6 +72,51 @@ export function useUpdateAdminUserStatus() {
       // permutation in one call.
       qc.invalidateQueries({ queryKey: adminUsersQueryKeys.root });
       qc.invalidateQueries({ queryKey: adminUsersQueryKeys.detail(vars.userId) });
+    },
+  });
+}
+
+export function usePendingAdminRequest(requestId: string | undefined) {
+  return useQuery({
+    queryKey: adminUsersQueryKeys.review(requestId ?? ''),
+    queryFn: () => getAdminAccessRequest(requestId!),
+    enabled: Boolean(requestId),
+    gcTime: 0,
+    retry: false,
+  });
+}
+
+export type UserRoleIntent =
+  | { body: UpdateUserRoleRequest }
+  | { requestId: string; decision: 'approve' | 'reject' };
+
+export function useUpdateAdminUserRole(userId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async (intent: UserRoleIntent) => {
+      if ('requestId' in intent) {
+        await decideAdminAccessRequest(intent.requestId, intent.decision);
+        return null;
+      }
+      return updateAdminUserRole(userId, intent.body);
+    },
+    retry: false,
+    onSuccess: (user) => {
+      if (user) client.setQueryData(adminUsersQueryKeys.detail(userId), user);
+    },
+    // Read back conflicts and changed permissions as well as successful writes.
+    onSettled: async (_user, _error, intent) => {
+      const refresh = [client.invalidateQueries({ queryKey: adminUsersQueryKeys.root })];
+      if ('body' in intent && intent.body.role === 'technical') {
+        refresh.push(
+          client.invalidateQueries({ queryKey: adminUsersQueryKeys.roles() }),
+          client.invalidateQueries({ queryKey: technicalKeys.assignees }),
+        );
+      }
+      if ('body' in intent && intent.body.role === 'provider') {
+        refresh.push(client.invalidateQueries({ queryKey: adminProvidersQueryKeys.root }));
+      }
+      await Promise.all(refresh);
     },
   });
 }

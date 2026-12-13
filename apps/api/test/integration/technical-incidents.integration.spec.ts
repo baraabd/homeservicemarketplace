@@ -534,6 +534,51 @@ run('Technical incidents and staff lifecycle in real PostgreSQL', () => {
     expect((await db.user.findUniqueOrThrow({ where: { id: adminId } })).isActive).toBe(true);
   });
 
+  it.each(['archived', 'custom', 'privileged'] as const)(
+    'refuses a %s technical role without altering it or creating an account',
+    async (kind) => {
+      const email = 'technical-conflict@example.test';
+      const role = await db.role.update({
+        where: { name: 'technical' },
+        data: {
+          isSystem: kind !== 'custom',
+          deletedAt: kind === 'archived' ? new Date() : null,
+          ...(kind === 'privileged' && {
+            rolePermissions: {
+              create: { permission: { connect: { key: 'user:write:any' } } },
+            },
+          }),
+        },
+        include: { rolePermissions: true },
+      });
+      try {
+        await expect(
+          auth.createAccount(
+            {
+              email,
+              password: randomBytes(24).toString('base64url'),
+              firstName: 'New',
+              lastName: 'Staff',
+            },
+            adminId,
+          ),
+        ).rejects.toMatchObject({ status: 409, response: { code: 'TECHNICAL_ROLE_UNAVAILABLE' } });
+        expect(await db.user.findUnique({ where: { email } })).toBeNull();
+        expect(
+          await db.role.findUnique({
+            where: { id: role.id },
+            include: { rolePermissions: true },
+          }),
+        ).toEqual(role);
+      } finally {
+        await db.role.update({
+          where: { id: role.id },
+          data: { isSystem: true, deletedAt: null, rolePermissions: { deleteMany: {} } },
+        });
+      }
+    },
+  );
+
   it('commits technical credential lockout and refuses a correct password while locked', async () => {
     const password = randomBytes(24).toString('base64url');
     const account = await auth.createAccount(

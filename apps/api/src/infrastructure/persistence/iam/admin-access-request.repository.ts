@@ -24,6 +24,7 @@ export type AdminAccessRequestWithApplicant = AdminAccessRequest & {
     | 'lastName'
     | 'status'
     | 'isActive'
+    | 'deletedAt'
     | 'emailVerifiedAt'
     | 'phoneNumber'
     | 'phoneVerifiedAt'
@@ -40,10 +41,14 @@ const APPLICANT_SELECT = {
     lastName: true,
     status: true,
     isActive: true,
+    deletedAt: true,
     emailVerifiedAt: true,
     phoneNumber: true,
     phoneVerifiedAt: true,
-    userRoles: { select: { role: { select: { name: true } } } },
+    userRoles: {
+      where: { role: { deletedAt: null } },
+      select: { role: { select: { name: true } } },
+    },
   },
 } as const;
 

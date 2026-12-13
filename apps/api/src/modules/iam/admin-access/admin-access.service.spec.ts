@@ -14,8 +14,9 @@ import { AdminAccessService } from './admin-access.service';
 // administrator grants it; approval grants ONLY the admin role and revokes the
 // applicant's sessions so the new role is authoritative rather than eventual.
 
+const transaction = { $queryRaw: jest.fn().mockResolvedValue([]) };
 const tx: TransactionRunner = {
-  run: <T>(fn: (t: undefined) => Promise<T>) => fn(undefined),
+  run: <T>(fn: (t: typeof transaction) => Promise<T>) => fn(transaction),
 } as unknown as TransactionRunner;
 
 const APPLICANT = {
@@ -74,6 +75,7 @@ function build(
   } as unknown as UserRepository;
 
   const roles = {
+    listPermissionKeysForUser: jest.fn().mockResolvedValue(['admin:access:grant']),
     findByName: jest
       .fn()
       .mockResolvedValue(
@@ -162,7 +164,7 @@ describe('AdminAccessService', () => {
       await expect(service.submit(APPLICANT.id, {})).resolves.toMatchObject({ status: 'PENDING' });
       expect(requests.create).toHaveBeenCalledWith(
         { userId: APPLICANT.id, justification: null },
-        undefined,
+        transaction,
       );
       expect(users.assignRole).not.toHaveBeenCalled();
     });
@@ -189,7 +191,7 @@ describe('AdminAccessService', () => {
       expect(requests.create).toHaveBeenCalled();
       expect(audit.record).toHaveBeenCalledWith(
         expect.objectContaining({ type: 'ADMIN_ACCESS_REQUESTED', userId: 'u-applicant' }),
-        undefined,
+        transaction,
       );
       // The critical negative: submitting must not attach any role.
       expect(users.assignRole).not.toHaveBeenCalled();
@@ -216,7 +218,7 @@ describe('AdminAccessService', () => {
       await service.submit('u-applicant', { justification: '   ' });
       expect(requests.create).toHaveBeenCalledWith(
         expect.objectContaining({ justification: null }),
-        undefined,
+        transaction,
       );
     });
   });
@@ -236,8 +238,8 @@ describe('AdminAccessService', () => {
       });
 
       await service.approve('admin-reviewer', 'req-1', {});
-      expect(users.assignRole).toHaveBeenCalledWith(APPLICANT.id, 'role-admin', undefined);
-      expect(sessions.revokeAllForUser).toHaveBeenCalledWith(APPLICANT.id, undefined);
+      expect(users.assignRole).toHaveBeenCalledWith(APPLICANT.id, 'role-admin', transaction);
+      expect(sessions.revokeAllForUser).toHaveBeenCalledWith(APPLICANT.id, transaction);
     });
 
     it('grants ONLY the admin role', async () => {
@@ -245,7 +247,21 @@ describe('AdminAccessService', () => {
       await service.approve('admin-reviewer', 'req-1', {});
 
       expect(users.assignRole).toHaveBeenCalledTimes(1);
-      expect(users.assignRole).toHaveBeenCalledWith('u-applicant', 'role-admin', undefined);
+      expect(users.assignRole).toHaveBeenCalledWith('u-applicant', 'role-admin', transaction);
+    });
+
+    it('rejects a reviewer who lost their admin grant while waiting for the account lock', async () => {
+      const { service, roles, users } = build();
+      (roles.listPermissionKeysForUser as jest.Mock).mockResolvedValue([]);
+      await expect(service.approve('admin-reviewer', 'req-1', {})).rejects.toMatchObject({
+        status: 403,
+      });
+      expect(roles.listPermissionKeysForUser).toHaveBeenCalledWith(
+        'admin-reviewer',
+        transaction,
+        'admin',
+      );
+      expect(users.assignRole).not.toHaveBeenCalled();
     });
 
     it('does NOT create or activate a ProviderProfile', async () => {
@@ -262,7 +278,7 @@ describe('AdminAccessService', () => {
       // would not take effect until the old access token expired.
       const { service, sessions } = build();
       await service.approve('admin-reviewer', 'req-1', {});
-      expect(sessions.revokeAllForUser).toHaveBeenCalledWith('u-applicant', undefined);
+      expect(sessions.revokeAllForUser).toHaveBeenCalledWith('u-applicant', transaction);
     });
 
     it('publishes a post-commit teardown so live sockets re-handshake', async () => {
@@ -287,7 +303,7 @@ describe('AdminAccessService', () => {
           userId: 'u-applicant',
           metadata: expect.objectContaining({ reviewerUserId: 'admin-reviewer' }),
         }),
-        undefined,
+        transaction,
       );
     });
 
@@ -331,6 +347,8 @@ describe('AdminAccessService', () => {
     });
 
     it.each([
+      ['technical', { userRoles: [{ role: { name: 'technical' } }] }],
+      ['deleted', { deletedAt: new Date() }],
       ['suspended', { status: 'SUSPENDED', isActive: false }],
       ['deactivated', { isActive: false }],
       ['unverified', { emailVerifiedAt: null }],
@@ -387,7 +405,7 @@ describe('AdminAccessService', () => {
       await service.reject('admin-reviewer', 'req-1', { decisionNote: 'not this cycle' });
       expect(audit.record).toHaveBeenCalledWith(
         expect.objectContaining({ type: 'ADMIN_ACCESS_REJECTED' }),
-        undefined,
+        transaction,
       );
     });
 
@@ -407,11 +425,11 @@ describe('AdminAccessService', () => {
       expect(requests.decideIfPending).toHaveBeenCalledWith(
         'req-1',
         expect.objectContaining({ status: 'CANCELLED', decidedByUserId: null }),
-        undefined,
+        transaction,
       );
       expect(audit.record).toHaveBeenCalledWith(
         expect.objectContaining({ type: 'ADMIN_ACCESS_CANCELLED' }),
-        undefined,
+        transaction,
       );
     });
 

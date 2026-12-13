@@ -40,6 +40,8 @@ model User {
   mfaEnrolledAt                     DateTime?
   mfaSecret                         Bytes?
   passwordUpdatedAt                 DateTime?
+  /// Block self-enrolment after administrative removal until an explicit regrant.
+  providerRoleRevokedAt             DateTime?
   status                            AccountStatus                  @default(PENDING_VERIFICATION)
   addresses                         Address[]
   auditEvents                       AuditEvent[]

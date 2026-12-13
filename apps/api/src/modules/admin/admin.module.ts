@@ -13,6 +13,7 @@ import { AdminAuditService } from './admin-audit.service';
 import { AuditModule } from '../iam/audit/audit.module';
 import { AdminController } from './admin.controller';
 import { AdminRolesController, AdminUsersController } from './users/admin-users.controller';
+import { AdminUserRolesService } from './users/admin-user-roles.service';
 import { AdminUsersService } from './users/admin-users.service';
 import { ProviderVerificationModule } from '../provider/verification/provider-verification.module';
 import { AdminVerificationController } from './verification/admin-verification.controller';
@@ -128,6 +129,7 @@ import { PortfolioMediaModule } from '../media/portfolio-media.module';
     AdminPortfolioService,
     AdminAuditService,
     AdminUsersService,
+    AdminUserRolesService,
     AdminVerificationService,
     AdminVerificationCaseService,
     AdminVerificationSubmissionRequestService,
