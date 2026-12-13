@@ -350,6 +350,7 @@ export function HomeScreen({ isOffline, onServiceSelect }: HomeScreenProps) {
       // "Pending Bids" → "N Bids received" label in LeadCard and
       // survives a hard refresh.
       bids: r.bidsCount,
+      description: r.description,
       price: undefined,
       // Sprint 7.14 — carry the live booking id so a completed / in-
       // progress lead opens the BOOKING detail (correct lifecycle) and

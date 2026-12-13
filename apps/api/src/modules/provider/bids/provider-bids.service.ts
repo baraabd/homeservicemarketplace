@@ -29,6 +29,12 @@ import {
 import { feedCategoryScope } from '../available-requests/feed-category-scope';
 import { requestCurrency } from '../../../shared/geo/market-pricing';
 import { toProviderProfileSummary } from '../provider-profile.mapper';
+import {
+  requestDistance,
+  requestPoint,
+  resolveDistanceOrigin,
+  type DistanceOrigin,
+} from '../request-distance';
 
 const DEFAULT_PAGE_SIZE = 20;
 
@@ -61,7 +67,7 @@ export class ProviderBidsService {
     // taken. The currency is server policy: only an approved currency is
     // accepted, and the stored scale comes from the policy, not the client.
     const price = parseBidPrice(input.amountDecimal, input.currency);
-    const result = await this.tx.run(async (tx) => {
+    return this.tx.run(async (tx) => {
       // Match acceptance's request → provider order to avoid a lock cycle.
       if (!(await this.requests.lockForLifecycle(input.requestId, tx)))
         throw new AppError('NOT_FOUND', 'Request not found.', 404);
@@ -89,7 +95,8 @@ export class ProviderBidsService {
         tx,
       );
       if (!request) throw new AppError('NOT_FOUND', 'Request not found.', 404);
-      if (toProviderProfileSummary(profile).pricing?.status !== 'AVAILABLE')
+      const summary = toProviderProfileSummary(profile);
+      if (summary.pricing?.status !== 'AVAILABLE')
         throw new AppError('CONFLICT', 'Your operating area needs review before quoting.', 409, {
           reason: 'WORK_AREA_REVIEW_REQUIRED',
         });
@@ -155,12 +162,10 @@ export class ProviderBidsService {
         tx,
       );
 
-      return { bid: created, requestId: input.requestId };
+      // Project from the same authorized request and profile before commit.
+      const origin = await resolveDistanceOrigin(summary, this.providers, tx);
+      return { bid: myBidSummary(created, request, origin, null) };
     });
-
-    return {
-      bid: await this.composeMyBidSummary(result.bid, result.requestId),
-    };
   }
 
   // ─── list mine ──────────────────────────────────────────────────────────────
@@ -182,14 +187,15 @@ export class ProviderBidsService {
       cursor: query.cursor,
     });
     const page = rows.slice(0, take);
-    const items: MyBidSummary[] = page.map((row) => myBidSummaryFromListRow(row));
+    const origin = page.length ? await resolveDistanceOrigin(profile, this.providers) : null;
+    const items = page.map((row) => myBidSummary(row, row.request, origin, row.booking));
     const nextCursor = rows.length > take ? items[items.length - 1].id : null;
     return { items, nextCursor };
   }
 
   // ─── withdraw ────────────────────────────────────────────────────────────────
   async withdraw(providerUserId: string, bidId: string): Promise<WithdrawBidResponse> {
-    const result = await this.tx.run(async (tx) => {
+    return this.tx.run(async (tx) => {
       const profile = await this.providers.findByUserId(providerUserId, tx);
       if (!profile) {
         throw new AppError('NOT_FOUND', 'Provider profile not found.', 404);
@@ -227,92 +233,57 @@ export class ProviderBidsService {
         },
         tx,
       );
-      return reloaded;
+      // No post-commit reads: a failed projection cannot report a successful
+      // withdrawal to the caller as a failure.
+      const request = await this.requests.findById(reloaded.requestId, tx);
+      if (!request) {
+        throw new AppError('INTERNAL_ERROR', 'Failed to load request for bid response.', 500);
+      }
+      const origin = await resolveDistanceOrigin(profile, this.providers, tx);
+      return { bid: myBidSummary(reloaded, request, origin, null) };
     });
-    return {
-      bid: await this.composeMyBidSummary(result, result.requestId),
-    };
-  }
-
-  // ─── helpers ────────────────────────────────────────────────────────────────
-  // Compose the wire DTO from a freshly-created or reloaded bid +
-  // its request id. We re-fetch the request through the repository so
-  // the response shape matches what `list` returns (same query plan,
-  // same denormalisation).
-  private async composeMyBidSummary(bid: Bid, requestId: string): Promise<MyBidSummary> {
-    const request = await this.requests.findById(requestId);
-    if (!request) {
-      // Concurrent delete; surface a clean error rather than half-shaped DTO.
-      throw new AppError('INTERNAL_ERROR', 'Failed to load request for bid response.', 500);
-    }
-    const snapshot = (request.addressSnapshot ?? {}) as { city?: string; country?: string };
-    return {
-      id: bid.id,
-      amount: bid.amount,
-      currency: bid.currency,
-      amountScale: bid.amountScale,
-      pricingType: bid.pricingType,
-      note: bid.note,
-      status: bid.status,
-      responseTimeMinutes: bid.responseTimeMinutes,
-      submittedAt: bid.submittedAt.toISOString(),
-      request: {
-        id: request.id,
-        category: request.category
-          ? {
-              id: request.category.id,
-              slug: request.category.slug,
-              labelEn: request.category.labelEn,
-              labelAr: request.category.labelAr,
-            }
-          : null,
-        customServiceText: request.customServiceText,
-        description: request.description,
-        city: snapshot.city ?? '',
-        country: snapshot.country ?? '',
-      },
-      // Composed after submit (PENDING) or withdraw (WITHDRAWN): neither
-      // state has a booking.
-      booking: null,
-    };
   }
 }
 
-// Map the eager-loaded list row to the wire DTO. Kept as a free
-// function so the `list` path can map without an additional async hop.
-function myBidSummaryFromListRow(
-  row: Awaited<ReturnType<BidRepository['listForProvider']>>[number],
+type BidListRow = Awaited<ReturnType<BidRepository['listForProvider']>>[number];
+
+// List, submit and withdraw share the same allowlist. Only rounded distances,
+// never the request coordinates or the provider's work point, leave this DTO.
+function myBidSummary(
+  bid: Bid,
+  request: BidListRow['request'],
+  origin: DistanceOrigin,
+  booking: BidListRow['booking'],
 ): MyBidSummary {
-  const snapshot = (row.request.addressSnapshot ?? {}) as { city?: string; country?: string };
+  const snapshot = (request.addressSnapshot ?? {}) as { city?: string; country?: string };
   return {
-    id: row.id,
-    amount: row.amount,
-    currency: row.currency,
-    amountScale: row.amountScale,
-    pricingType: row.pricingType,
-    note: row.note,
-    status: row.status,
-    responseTimeMinutes: row.responseTimeMinutes,
-    submittedAt: row.submittedAt.toISOString(),
+    id: bid.id,
+    amount: bid.amount,
+    currency: bid.currency,
+    amountScale: bid.amountScale,
+    pricingType: bid.pricingType,
+    note: bid.note,
+    status: bid.status,
+    responseTimeMinutes: bid.responseTimeMinutes,
+    submittedAt: bid.submittedAt.toISOString(),
     request: {
-      id: row.request.id,
-      category: row.request.category
+      id: request.id,
+      category: request.category
         ? {
-            id: row.request.category.id,
-            slug: row.request.category.slug,
-            labelEn: row.request.category.labelEn,
-            labelAr: row.request.category.labelAr,
+            id: request.category.id,
+            slug: request.category.slug,
+            labelEn: request.category.labelEn,
+            labelAr: request.category.labelAr,
           }
         : null,
-      customServiceText: row.request.customServiceText,
-      description: row.request.description,
+      customServiceText: request.customServiceText,
+      description: request.description,
       city: snapshot.city ?? '',
       country: snapshot.country ?? '',
+      ...requestDistance(origin, requestPoint(request)),
     },
     booking:
-      row.booking && row.booking.deletedAt === null
-        ? { id: row.booking.id, status: row.booking.status }
-        : null,
+      booking && booking.deletedAt === null ? { id: booking.id, status: booking.status } : null,
   };
 }
 

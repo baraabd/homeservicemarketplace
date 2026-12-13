@@ -42,6 +42,7 @@ vi.mock('react-leaflet', () => ({
   // stubs satisfy them safely — `getContainer()` returns a real DOM
   // node so `ResizeObserver.observe(container)` accepts the argument
   // even on environments that ship a strict implementation.
+  useMapEvents: () => ({}),
   useMap: () => ({
     fitBounds: () => {},
     setView: () => {},
@@ -57,6 +58,7 @@ vi.mock('react-leaflet', () => ({
 // render time. The real implementations need a DOM-attached element to
 // compute bounds; the no-op stubs are enough to satisfy the call sites.
 vi.mock('leaflet', () => ({
+  DomEvent: { disableClickPropagation: () => {} },
   divIcon: vi.fn((opts: unknown) => opts ?? {}),
   latLngBounds: vi.fn(() => ({})),
 }));
@@ -544,6 +546,24 @@ describe('ProviderApp — Phase 5 profile actions', () => {
     expect(screen.queryByTestId('provider-sign-out')).toBeNull();
   });
 
+  it('applies the grouping distance from profile settings without changing the work area', async () => {
+    mock.onGet('/v1/auth/session').reply(200, MOCK_ME);
+    mock.onGet('/v1/me/provider/profile').reply(200, { profile: MOCK_PROFILE });
+    mock.onGet('/v1/auth/config').reply(200, { otpChannel: 'whatsapp', whatsappAvailable: true });
+    mock.onGet('/v1/provider/available-requests').reply(200, { items: [], nextCursor: null });
+    renderProvider('/provider/profile', <Link to="/provider/jobs">Open jobs map</Link>);
+    fireEvent.click(await screen.findByTestId('provider-menu-settings'));
+    const name = 'Request grouping distance';
+    const control = await screen.findByRole('combobox', { name });
+    expect(control).toHaveValue('1');
+    fireEvent.change(control, { target: { value: '0.5' } });
+    fireEvent.click(screen.getByRole('link', { name: 'Open jobs map' }));
+    await screen.findByTestId('leaflet-map');
+    expect(screen.getByRole('combobox', { name })).toHaveDisplayValue('500 m');
+    expect(mock.history.patch).toHaveLength(0);
+    expect(mock.history.post.some((call) => call.url?.includes('work-area'))).toBe(false);
+  });
+
   it('opens the protected account sign-in methods from provider profile Settings', async () => {
     mock.onGet('/v1/auth/session').reply(200, MOCK_ME);
     mock.onGet('/v1/me/provider/profile').reply(200, { profile: MOCK_PROFILE });
@@ -730,7 +750,7 @@ describe('ProviderApp — Phase 6 Live Jobs map', () => {
     expect(screen.queryByAltText(/city map/i)).toBeNull();
   });
 
-  it('renders one Marker per request with real coords and skips null-coord rows', async () => {
+  it('renders separate markers for distant jobs and skips null-coord rows', async () => {
     mock.onGet('/v1/auth/session').reply(200, MOCK_ME);
     mock.onGet('/v1/me/provider/profile').reply(200, { profile: MOCK_PROFILE });
     // Three rows: two carry real lat/lng, the third has null coords and
@@ -1171,7 +1191,7 @@ describe('ProviderApp — Phase 6 Job Detail overlay', () => {
     expect(document.body.textContent).not.toMatch(/Budget|ميزانية/i);
   });
 
-  it('has no Budget tile, hides a blank Seeker tile, keeps Distance with "—" while unknown', async () => {
+  it('hides budget and blank seeker tiles and explicitly labels unavailable distance', async () => {
     mockBaseFlow();
     renderProvider();
 
@@ -1180,18 +1200,8 @@ describe('ProviderApp — Phase 6 Job Detail overlay', () => {
     fireEvent.click(popupCta);
 
     const overlay = await screen.findByTestId('job-detail-overlay');
-    // R14 — there is no budget on the wire or in the overlay. A blank
-    // seeker label (identity stays masked per the Sprint 5.2 security
-    // projection) collapses its tile rather than showing an em-dash. Distance still falls
-    // back to "—" while `distanceKm` is null on the wire — that
-    // fallback retires once the backend Haversine slice lands.
-    const placeholders = Array.from(overlay.querySelectorAll('p')).filter(
-      (p) => p.textContent?.trim() === '—',
-    );
-    expect(placeholders).toHaveLength(1);
-    // Sanity: the Budget and Seeker LABELS should be gone too — if
-    // they were still present with a non-`—` value the assertion
-    // above would silently miss the regression.
+    expect(overlay).toHaveTextContent(/Distance unavailable|المسافة غير متاحة/);
+    expect(overlay).not.toHaveTextContent(/\b0 km/);
     expect(overlay.textContent).not.toMatch(/Budget|الميزانية/i);
     expect(overlay.textContent).not.toMatch(/\bSeeker\b|صاحب الطلب/i);
   });

@@ -1,14 +1,4 @@
 import { Link } from 'react-router';
-// Extracted from ProviderApp.tsx (Mode B, workspace routing IA).
-//
-// The live jobs map, its bidding modal, markers and job detail overlay.
-//
-// ProviderApp.tsx was 3,251 lines holding every workspace screen plus the
-// shell, and the shell chose between them with `useState('jobs')`. That made
-// the screens unreachable by URL and unsplittable by the bundler. Each screen
-// is now its own module behind its own route; behaviour is unchanged by this
-// move.
-
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import type { AxiosError } from 'axios';
@@ -30,6 +20,20 @@ import { bidPriceError } from '../../../../lib/money/bid-price';
 import { useSupportedMarkets } from '../../../hooks/provider/useSupportedMarkets';
 import { countryName } from '../../../features/provider-onboarding-v2/copy/market-copy';
 
+import { mapAvailableJobToLegacy } from '../../../../lib/provider/available-jobs-adapter';
+import { RequestMediaGallery } from '../../ds/RequestMediaGallery';
+import { RequestNotes } from '../../ds/RequestNotes';
+import { PullUpControl } from '../PullUpControl';
+import { resolveMediaUrl } from '../../../../lib/media-url';
+import { X, Star, CheckCircle2, MapPin, Navigation, Send, LocateFixed } from 'lucide-react';
+import { MapContainer, TileLayer } from 'react-leaflet';
+import 'leaflet/dist/leaflet.css';
+import { hasMapPoint } from '../../../../lib/provider/job-clusters';
+import { useJobClusterRadius } from '../../../hooks/provider/useJobClusterRadius';
+import { JobClusterRadiusSelect } from '../JobClusterRadiusSelect';
+import { JobMapLayer, DEFAULT_MAP_ZOOM, MAX_JOB_MAP_ZOOM } from '../JobMapLayer';
+import { RequestDistance } from '../RequestDistance';
+
 interface BidFormSubmission {
   amountDecimal: string;
   pricingType: 'FIXED' | 'HOURLY';
@@ -38,22 +42,6 @@ interface BidFormSubmission {
   note: string;
 }
 
-import { mapAvailableJobToLegacy } from '../../../../lib/provider/available-jobs-adapter';
-import { RequestMediaGallery } from '../../ds/RequestMediaGallery';
-import { PullUpControl } from '../PullUpControl';
-import { resolveMediaUrl } from '../../../../lib/media-url';
-import { X, Star, CheckCircle2, MapPin, Navigation, Send } from 'lucide-react';
-// Leaflet powers the map. Kept in THIS module and nowhere else: it is the
-// single heaviest dependency in the provider bundle, and it only earns its
-// weight on the jobs route. Importing it from the shell would pull it into
-// every route again and undo the split.
-import { divIcon, latLngBounds } from 'leaflet';
-import { MapContainer, Marker, Popup, TileLayer, useMap } from 'react-leaflet';
-import 'leaflet/dist/leaflet.css';
-
-// ─── Map config ──────────────────────────────────────────────────────────────
-const DEFAULT_MAP_ZOOM = 12;
-const FIT_BOUNDS_MAX_ZOOM = 14;
 const OSM_TILE_URL = 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png';
 const OSM_ATTRIBUTION =
   '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
@@ -193,7 +181,7 @@ function BiddingModal({
         onClick={onClose}
       />
       <motion.div
-        className="absolute bottom-0 start-0 end-0 bg-white dark:bg-slate-800 rounded-t-3xl z-40 overflow-hidden"
+        className="absolute bottom-0 start-0 end-0 mx-auto max-w-3xl bg-white dark:bg-slate-800 rounded-t-3xl z-40 max-h-full overflow-y-auto overscroll-contain"
         initial={{ y: '100%' }}
         animate={{ y: 0 }}
         exit={{ y: '100%' }}
@@ -216,8 +204,15 @@ function BiddingModal({
                 {lang === 'ar' ? request.serviceAr : request.service}
               </span>
             </p>
+            <RequestDistance
+              distanceKm={request.distanceKm}
+              estimatedDistanceKm={request.estimatedDistanceKm}
+              lang={lang}
+              className="mt-1"
+            />
           </div>
           <button
+            aria-label={lang === 'ar' ? 'إغلاق' : 'Close'}
             onClick={onClose}
             className="w-9 h-9 rounded-xl bg-slate-100 dark:bg-slate-700 flex items-center justify-center active:scale-90"
           >
@@ -412,178 +407,6 @@ function BiddingModal({
   );
 }
 
-// ─── Job pin (Leaflet divIcon) ────────────────────────────────────────────────
-// Status / urgency → pin colour. Pure helper so the colour is computed
-// the same way for the Leaflet divIcon HTML and the popup status row.
-function pinColorFor(req: ServiceRequest): string {
-  const urgentColor = req.urgency === 'urgent' ? '#ef4444' : '#3b82f6';
-  if (req.status === 'pending') return urgentColor;
-  if (req.status === 'bidding') return '#f59e0b';
-  return '#10b981';
-}
-
-// Build the Leaflet divIcon HTML for one job pin. The string is fed to
-// L.divIcon, which mounts it inside a Leaflet-managed wrapper element
-// at the marker's lat/lng. Two notes for future readers:
-//   • Tailwind classes used here (`animate-ping`, `rounded-2xl` etc.)
-//     must already exist in JIT-scanned source elsewhere in the file —
-//     Tailwind's content scanner doesn't follow string literals through
-//     L.divIcon. The classes used below are all live in the popup JSX
-//     below or in nearby surfaces.
-//   • The serviceIcon is a single emoji from the curated category map
-//     (apps/web/src/lib/provider/available-jobs-adapter.ts:iconForCategorySlug)
-//     so HTML escaping isn't required. If the icon source ever widens
-//     to seeker-supplied content this needs an escape pass.
-function buildPinHtml(req: ServiceRequest): string {
-  const color = pinColorFor(req);
-  const ripple =
-    req.status === 'pending'
-      ? `<span class="absolute inset-0 rounded-full animate-ping opacity-40" style="background:${color};transform:scale(2);"></span>`
-      : '';
-  return `
-    <div class="relative" style="width:40px;height:40px;">
-      ${ripple}
-      <div class="relative w-10 h-10 rounded-2xl flex items-center justify-center shadow-xl border-2 border-white" style="background:${color};">
-        <span style="font-size:18px;line-height:1;">${req.serviceIcon}</span>
-      </div>
-    </div>
-  `;
-}
-
-function JobMarker({
-  req,
-  lang,
-  bidLabel,
-  onPlaceBid,
-}: {
-  req: ServiceRequest;
-  lang: 'en' | 'ar';
-  bidLabel: string;
-  onPlaceBid: (req: ServiceRequest) => void;
-}) {
-  // L.divIcon must be stable per (status, urgency, serviceIcon) — Leaflet
-  // detaches/re-attaches the marker DOM whenever the icon reference
-  // changes. Recreating it on every parent re-render would thrash the
-  // marker layer and cancel hover state.
-  const icon = useMemo(
-    () =>
-      divIcon({
-        className: 'job-pin-icon',
-        html: buildPinHtml(req),
-        iconSize: [40, 40],
-        iconAnchor: [20, 20],
-        popupAnchor: [0, -20],
-      }),
-    [req],
-  );
-
-  // Null-coord pins are filtered upstream — this is a defensive
-  // narrow so TypeScript treats lat/lng as numbers below.
-  if (req.lat == null || req.lng == null) return null;
-
-  const color = pinColorFor(req);
-  const statusLabel =
-    req.status === 'pending'
-      ? lang === 'ar'
-        ? 'بانتظار العروض'
-        : 'Awaiting bids'
-      : req.status === 'bidding'
-        ? lang === 'ar'
-          ? `${req.bids.length} عرض`
-          : `${req.bids.length} bids`
-        : lang === 'ar'
-          ? 'مُسند'
-          : 'Assigned';
-
-  return (
-    <Marker position={[req.lat, req.lng]} icon={icon}>
-      <Popup>
-        <div className="w-44">
-          <p
-            className="text-slate-900 dark:text-white"
-            style={{ fontSize: '13px', fontWeight: 700, margin: 0 }}
-          >
-            {lang === 'ar' ? req.serviceAr : req.service}
-          </p>
-          {req.distanceKm !== null && (
-            <p className="text-slate-400" style={{ fontSize: '11px', margin: '2px 0 0' }}>
-              {req.distanceKm.toFixed(1)} km
-            </p>
-          )}
-          <div className="flex items-center gap-1.5 mt-1">
-            <span
-              className="w-2 h-2 rounded-full animate-pulse"
-              style={{ background: color, display: 'inline-block' }}
-            />
-            <span style={{ fontSize: '10px', color, fontWeight: 600 }}>{statusLabel}</span>
-          </div>
-          {req.status !== 'assigned' && req.status !== 'completed' && (
-            <button
-              type="button"
-              onClick={() => onPlaceBid(req)}
-              className="w-full mt-2 py-1.5 rounded-xl bg-blue-600 text-white"
-              style={{ fontSize: '11px', fontWeight: 700 }}
-            >
-              {bidLabel}
-            </button>
-          )}
-        </div>
-      </Popup>
-    </Marker>
-  );
-}
-
-// ─── Map auto-fit helper ──────────────────────────────────────────────────────
-// Mounted as a child of MapContainer so it can call useMap(). Whenever
-// the approved area or marker coordinates change, update the existing map.
-// MapContainer's center prop only applies when the Leaflet instance mounts.
-function MapAutoFit({
-  points,
-  center,
-}: {
-  points: Array<[number, number]>;
-  center: [number, number];
-}) {
-  const map = useMap();
-  useEffect(() => {
-    if (typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(() => map.invalidateSize({ pan: false }));
-    observer.observe(map.getContainer());
-    return () => observer.disconnect();
-  }, [map]);
-  // Stable stringified key so the effect doesn't refire on identity
-  // changes when the underlying lat/lng list is unchanged.
-  const key = points.map((p) => `${p[0]},${p[1]}`).join('|');
-  useEffect(() => {
-    if (points.length === 0) {
-      map.setView(center, DEFAULT_MAP_ZOOM, { animate: false });
-      return;
-    }
-    const bounds = latLngBounds(points);
-    map.fitBounds(bounds, {
-      padding: [40, 40],
-      maxZoom: FIT_BOUNDS_MAX_ZOOM,
-      animate: false,
-    });
-    // points is a fresh array on every render — depend on the stable
-    // key above; map is stable from useMap.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [map, key, center[0], center[1]]);
-  return null;
-}
-
-// ─── Job detail overlay ──────────────────────────────────────────────────────
-// Phase 6 — Job Details UX. Renders an opt-in detail surface between
-// the LiveJobsScreen feed and the BiddingModal. The provider taps a
-// pin popup or a bottom-sheet card → this overlay slides up with the
-// full request context → the overlay's "Place Bid" CTA is what
-// actually opens the BiddingModal.
-//
-// Data caveat (intentional, not a TODO): the legacy `distance` primitive
-// stays 0 from the adapter and is never rendered; distance comes from the
-// nullable `distanceKm`, shown as `—` while null. A blank `seekerName`
-// hides its tile. There is no budget at all (R14): the seeker never
-// states one, so no budget surface exists to fill.
 function JobDetailOverlay({
   req,
   lang,
@@ -598,25 +421,13 @@ function JobDetailOverlay({
   labels: {
     title: string;
     placeBid: string;
-    distance: string;
     seeker: string;
-    urgency: string;
-    description: string;
     urgent: string;
     standard: string;
-    notSet: string;
   };
 }) {
   const color =
     req.urgency === 'urgent' ? '#ef4444' : req.status === 'bidding' ? '#f59e0b' : '#3b82f6';
-  // The legacy ServiceRequest type carries these as primitives that
-  // the adapter blanks for missing wire fields. Treat 0 / '' as "no
-  // value yet" so the overlay never renders a fabricated zero.
-  // Distance moved to a nullable `distanceKm` field — `!== null`
-  // because 0 km is a real value (provider standing on top of the
-  // request); the legacy `req.distance` is no longer the source of
-  // truth and stays 0 from the adapter.
-  const hasDistance = req.distanceKm !== null;
   const hasSeeker = Boolean(req.seekerName && req.seekerName.trim());
 
   return (
@@ -634,16 +445,16 @@ function JobDetailOverlay({
         aria-modal="true"
         aria-label={labels.title}
         data-testid="job-detail-overlay"
-        className="absolute bottom-0 start-0 end-0 bg-white dark:bg-slate-800 rounded-t-3xl z-40 overflow-hidden"
+        className="absolute bottom-0 start-0 end-0 mx-auto max-w-3xl flex max-h-full flex-col bg-white dark:bg-slate-800 rounded-t-3xl z-40 overflow-hidden"
         initial={{ y: '100%' }}
         animate={{ y: 0 }}
         exit={{ y: '100%' }}
         transition={{ type: 'spring', stiffness: 320, damping: 32 }}
       >
-        <div className="w-10 h-1 rounded-full bg-slate-200 dark:bg-slate-600 mx-auto mt-3 mb-4" />
+        <div className="w-10 h-1 shrink-0 rounded-full bg-slate-200 dark:bg-slate-600 mx-auto mt-3 mb-4" />
 
         {/* Header */}
-        <div className="flex items-center justify-between px-5 mb-4">
+        <div className="flex shrink-0 items-center justify-between px-5 mb-4">
           <div className="flex items-center gap-3 min-w-0">
             <div
               className="w-12 h-12 rounded-2xl flex items-center justify-center flex-shrink-0 border-2 border-white shadow-md"
@@ -662,14 +473,14 @@ function JobDetailOverlay({
                 <span
                   className={`px-1.5 py-0.5 rounded-md ${
                     req.urgency === 'urgent'
-                      ? 'bg-red-100 text-red-600 dark:bg-red-900/40 dark:text-red-400'
+                      ? 'bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-400'
                       : 'bg-blue-100 text-blue-600 dark:bg-blue-900/40 dark:text-blue-400'
                   }`}
                   style={{ fontSize: '10px', fontWeight: 700 }}
                 >
                   {req.urgency === 'urgent' ? labels.urgent : labels.standard}
                 </span>
-                <span className="text-slate-400" style={{ fontSize: '11px' }}>
+                <span className="text-xs text-slate-600 dark:text-slate-300">
                   {lang === 'ar' ? req.locationAr : req.location}
                 </span>
               </div>
@@ -680,37 +491,30 @@ function JobDetailOverlay({
             onClick={onClose}
             aria-label={lang === 'ar' ? 'إغلاق' : 'Close'}
             data-testid="job-detail-close"
-            className="w-9 h-9 rounded-xl bg-slate-100 dark:bg-slate-700 flex items-center justify-center active:scale-90 flex-shrink-0"
+            className="w-11 h-11 rounded-xl bg-slate-100 dark:bg-slate-700 flex items-center justify-center active:scale-90 flex-shrink-0"
           >
             <X size={16} className="text-slate-500" />
           </button>
         </div>
 
-        <div className="px-5 pb-6 flex flex-col gap-4">
-          {/* Meta row — Distance / Seeker.
-              Layout uses flex + flex-1 (instead of a fixed 3-col grid)
-              so the visible tiles split the row evenly regardless of
-              count. There is no budget tile: the seeker never states a
-              budget (R14). Seeker conditionally renders — no dead `—`
-              placeholder.
-              Distance keeps the `labels.notSet` fallback while
-              `distanceKm` is null; the fallback path retires once the
-              backend Haversine slice lands. */}
-          <div className="flex gap-2">
-            <div className="flex-1 bg-slate-50 dark:bg-slate-700 rounded-2xl px-3 py-2.5">
-              <p className="text-slate-400" style={{ fontSize: '10px', fontWeight: 600 }}>
-                {labels.distance}
-              </p>
-              <p
-                className="text-slate-900 dark:text-white mt-0.5"
-                style={{ fontSize: '13px', fontWeight: 700 }}
-              >
-                {hasDistance ? `${req.distanceKm!.toFixed(1)} km` : labels.notSet}
-              </p>
+        <div
+          role="region"
+          aria-label={labels.title}
+          data-testid="job-detail-body"
+          tabIndex={0}
+          className="min-h-0 overflow-y-auto overscroll-contain px-5 pb-4 space-y-4 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-600"
+        >
+          <div className="flex flex-wrap gap-2">
+            <div className="flex min-w-36 flex-1 items-center rounded-2xl bg-slate-50 px-3 py-2.5 dark:bg-slate-700">
+              <RequestDistance
+                distanceKm={req.distanceKm}
+                estimatedDistanceKm={req.estimatedDistanceKm}
+                lang={lang}
+              />
             </div>
             {hasSeeker && (
-              <div className="flex-1 bg-slate-50 dark:bg-slate-700 rounded-2xl px-3 py-2.5">
-                <p className="text-slate-400" style={{ fontSize: '10px', fontWeight: 600 }}>
+              <div className="min-w-28 flex-1 bg-slate-50 dark:bg-slate-700 rounded-2xl px-3 py-2.5">
+                <p className="text-xs font-medium text-slate-600 dark:text-slate-300">
                   {labels.seeker}
                 </p>
                 <p
@@ -730,24 +534,15 @@ function JobDetailOverlay({
               It renders nothing when there is no media. */}
           <RequestMediaGallery urls={req.mediaUrls} testId="job-detail-media" />
 
-          {/* Description */}
-          <div>
-            <p
-              className="text-slate-600 dark:text-slate-300 mb-1.5"
-              style={{ fontSize: '12px', fontWeight: 600 }}
-            >
-              {labels.description}
-            </p>
-            <p
-              className="text-slate-700 dark:text-slate-200 bg-slate-50 dark:bg-slate-700 rounded-2xl px-3 py-2.5"
-              style={{ fontSize: '13px', lineHeight: 1.5 }}
-            >
-              {(lang === 'ar' ? req.descriptionAr : req.description) || labels.notSet}
-            </p>
-          </div>
+          <RequestNotes
+            description={lang === 'ar' ? req.descriptionAr : req.description}
+            lang={lang}
+          />
+        </div>
 
-          {/* Place Bid CTA */}
-          {req.status !== 'assigned' && req.status !== 'completed' && (
+        {/* Long descriptions scroll independently of both actions. */}
+        {req.status !== 'assigned' && req.status !== 'completed' && (
+          <div className="shrink-0 border-t border-slate-100 px-5 py-3 dark:border-slate-700">
             <motion.button
               whileTap={{ scale: 0.97 }}
               onClick={() => onPlaceBid(req)}
@@ -758,8 +553,8 @@ function JobDetailOverlay({
               <Send size={14} />
               {labels.placeBid}
             </motion.button>
-          )}
-        </div>
+          </div>
+        )}
       </motion.div>
     </>
   );
@@ -771,6 +566,9 @@ export function LiveJobsScreen() {
   const profileQuery = useProviderProfile();
   const approvedProfile = profileQuery.data?.profile;
   const marketsQuery = useSupportedMarkets();
+  const clusterPreference = useJobClusterRadius(approvedProfile?.id);
+  const [resetView, setResetView] = useState(0);
+  const [groupIds, setGroupIds] = useState<Set<string> | null>(null);
   const workAreaKey = JSON.stringify([
     approvedProfile?.id,
     approvedProfile?.serviceAreaRevision,
@@ -857,6 +655,7 @@ export function LiveJobsScreen() {
     setDetailReq(null);
     setBiddingReq(null);
     setSheetOpen(false);
+    setGroupIds(null);
     seenRequestIdsRef.current = null;
   }, [workAreaKey]);
   const latestRequests = availableRequestsQuery.data?.pages[0]?.items;
@@ -904,8 +703,18 @@ export function LiveJobsScreen() {
   // SCHEDULED bookings into a separate view; until then 'assigned' /
   // 'completed' do not appear here.
   const activeReqs = apiRequests;
-  const filteredReqs =
-    filterStatus === 'all' ? activeReqs : activeReqs.filter((r) => r.status === filterStatus);
+  const filteredReqs = useMemo(
+    () =>
+      filterStatus === 'all' ? activeReqs : activeReqs.filter((r) => r.status === filterStatus),
+    [activeReqs, filterStatus],
+  );
+  const sheetRequests = groupIds
+    ? filteredReqs.filter((job) => groupIds.has(job.id))
+    : filteredReqs;
+  function closeSheet() {
+    setSheetOpen(false);
+    setGroupIds(null);
+  }
   const firstNewIndex = useRef<number | null>(null);
   const rowRefs = useRef(new Map<string, HTMLDivElement>());
   useEffect(() => {
@@ -926,17 +735,7 @@ export function LiveJobsScreen() {
   // jobs the provider can bid on, the wire just hasn't captured precise
   // coords for them. Synthesising fake locations would be worse than a
   // missing pin.
-  const geolocatedReqs = useMemo(
-    () =>
-      activeReqs.filter(
-        (r): r is ServiceRequest & { lat: number; lng: number } => r.lat != null && r.lng != null,
-      ),
-    [activeReqs],
-  );
-  const markerPoints = useMemo<Array<[number, number]>>(
-    () => geolocatedReqs.map((r) => [r.lat, r.lng]),
-    [geolocatedReqs],
-  );
+  const geolocatedReqs = useMemo(() => filteredReqs.filter(hasMapPoint), [filteredReqs]);
 
   // Coordinates are meaningful only with a verified country/city pair. The
   // server's catalog centre is display metadata; it never becomes a saved pin.
@@ -989,18 +788,20 @@ export function LiveJobsScreen() {
   const tileFailed = tileStatus.key === tileKey && tileStatus.failed && !tileStatus.loaded;
   const tileEvents = useMemo(
     () => ({
+      // Many tiles finish together. Only the first success or failure
+      // changes visible state, so keep the marker tree stable after that.
       tileload: () =>
-        setTileStatus((previous) => ({
-          key: tileKey,
-          loaded: true,
-          failed: previous.key === tileKey && previous.failed,
-        })),
+        setTileStatus((previous) =>
+          previous.key === tileKey && previous.loaded
+            ? previous
+            : { key: tileKey, loaded: true, failed: false },
+        ),
       tileerror: () =>
-        setTileStatus((previous) => ({
-          key: tileKey,
-          loaded: previous.key === tileKey && previous.loaded,
-          failed: true,
-        })),
+        setTileStatus((previous) =>
+          previous.key === tileKey && (previous.failed || previous.loaded)
+            ? previous
+            : { key: tileKey, loaded: false, failed: true },
+        ),
     }),
     [tileKey],
   );
@@ -1015,7 +816,6 @@ export function LiveJobsScreen() {
     pending: lang === 'ar' ? 'جديد' : 'New',
     bidding: lang === 'ar' ? 'عروض' : 'Bidding',
     bid: lang === 'ar' ? 'قدم عرض' : 'Place Bid',
-    km: lang === 'ar' ? 'كم' : 'km',
     nearby: lang === 'ar' ? 'طلبات قريبة منك' : 'Nearby requests',
     noJobs: lang === 'ar' ? 'لا توجد وظائف حالياً' : 'No jobs right now',
     feedScope:
@@ -1058,11 +858,8 @@ export function LiveJobsScreen() {
     drag: lang === 'ar' ? 'اسحب للأعلى لرؤية الطلبات' : 'Pull up to see requests',
     urgentTag: lang === 'ar' ? 'عاجل' : 'Urgent',
     detailTitle: lang === 'ar' ? 'تفاصيل الطلب' : 'Request details',
-    distanceLabel: lang === 'ar' ? 'المسافة' : 'Distance',
     seekerLabel: lang === 'ar' ? 'صاحب الطلب' : 'Seeker',
-    descriptionLabel: lang === 'ar' ? 'الوصف' : 'Description',
     standardTag: lang === 'ar' ? 'عادي' : 'Standard',
-    notSet: '—',
   };
 
   // Real submit. The mutation wraps the /v1/provider/bids POST;
@@ -1114,20 +911,8 @@ export function LiveJobsScreen() {
   return (
     <div className="absolute inset-0 flex flex-col overflow-hidden">
       {/* Map */}
-      <div className="flex-1 relative overflow-hidden" data-testid="provider-jobs-map-area">
-        {/*
-          Leaflet's MapContainer renders its own DOM tree (panes for
-          tiles / markers / popups) with internal z-indices up to ~700.
-          Sibling overlays below use z-[1000]+ so the status pills and
-          drag handle stay above popups; the AnimatePresence-wrapped
-          BottomSheet is a SIBLING of this map div (one level up) and
-          its z-20 already wins because its stacking context is at the
-          parent flex level, not inside Leaflet's pane stack.
-        */}
-        {/*
-          The map remains unmounted until the approved work area has a real
-          coordinate. Lookup errors are explicit, without selecting a city.
-        */}
+      <div className="flex-1 relative isolate overflow-hidden" data-testid="provider-jobs-map-area">
+        {/* Isolate Leaflet panes and map controls below every request sheet. */}
         {dynamicCenter === null ? (
           <div
             className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-slate-50 px-8 text-center dark:bg-slate-900"
@@ -1163,6 +948,7 @@ export function LiveJobsScreen() {
           <MapContainer
             center={dynamicCenter}
             zoom={DEFAULT_MAP_ZOOM}
+            maxZoom={MAX_JOB_MAP_ZOOM}
             zoomControl={false}
             attributionControl
             scrollWheelZoom
@@ -1175,22 +961,22 @@ export function LiveJobsScreen() {
               url={OSM_TILE_URL}
               eventHandlers={tileEvents}
             />
-            <MapAutoFit points={markerPoints} center={dynamicCenter} />
-            {geolocatedReqs.map((req) => (
-              <JobMarker
-                key={req.id}
-                req={req}
-                lang={lang}
-                bidLabel={L.bid}
-                // The marker popup's CTA opens the detail overlay first;
-                // the overlay's own "Place Bid" CTA is what actually
-                // sets biddingReq and mounts the BiddingModal.
-                onPlaceBid={(r) => {
-                  setSheetOpen(false);
-                  setDetailReq(r);
-                }}
-              />
-            ))}
+            <JobMapLayer
+              jobs={geolocatedReqs}
+              center={dynamicCenter}
+              lang={lang}
+              bidLabel={L.bid}
+              radiusKm={clusterPreference.radiusKm}
+              reset={resetView}
+              onOpen={(job) => {
+                closeSheet();
+                setDetailReq(job);
+              }}
+              onChoose={(ids) => {
+                setGroupIds(ids);
+                setSheetOpen(true);
+              }}
+            />
           </MapContainer>
         )}
 
@@ -1211,7 +997,7 @@ export function LiveJobsScreen() {
         )}
 
         {/* Top status bar */}
-        <div className="absolute top-4 start-4 end-4 flex items-center justify-between z-[1000]">
+        <div className="pointer-events-none absolute top-4 start-4 end-4 flex items-center gap-2 justify-between z-[1000]">
           <div className="flex items-center gap-2 bg-black/60 backdrop-blur-md rounded-2xl px-3 py-2 border border-white/10">
             <div
               aria-hidden="true"
@@ -1250,13 +1036,38 @@ export function LiveJobsScreen() {
           </div>
         </div>
 
-        {/* Drag handle — the floating pull-up affordance. It sits at
-            z-[1000] (above Leaflet's popup panes), which is ABOVE the
-            detail overlay / bidding modal (z-40); so we must hide it
-            whenever a blocking surface is open, otherwise it floats over
-            the request detail and covers the Place Bid CTA. Hidden when:
-            the bottom sheet is open, the request-detail overlay is open,
-            or the bidding modal is open. */}
+        {dynamicCenter && !sheetOpen && !detailReq && !biddingReq && (
+          <div className="pointer-events-none absolute start-4 end-4 top-[66px] z-[900] flex items-center justify-between gap-2">
+            <div className="pointer-events-auto">
+              <JobClusterRadiusSelect {...clusterPreference} compact />
+            </div>
+            <div className="pointer-events-auto flex items-center gap-2">
+              {availableRequestsQuery.hasNextPage && (
+                <button
+                  type="button"
+                  className="min-h-11 rounded-2xl bg-pv-surface px-2 text-xs font-semibold text-pv-text shadow-md"
+                  disabled={availableRequestsQuery.isFetching}
+                  onClick={() =>
+                    void availableRequestsQuery.fetchNextPage({ cancelRefetch: false })
+                  }
+                >
+                  {availableRequestsQuery.isFetchingNextPage ? '…' : L.loadMore}
+                </button>
+              )}
+              <button
+                type="button"
+                aria-label={
+                  lang === 'ar' ? 'عرض كل المواقع على الخريطة' : 'Fit all locations on the map'
+                }
+                className="grid size-11 shrink-0 place-items-center rounded-2xl bg-pv-surface text-pv-accent shadow-md focus-visible:outline-2"
+                onClick={() => setResetView((value) => value + 1)}
+              >
+                <LocateFixed size={20} aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+        )}
+
         {!sheetOpen && !detailReq && !biddingReq && (
           <div className="pointer-events-none absolute inset-x-0 bottom-4 z-[1000] flex justify-center px-4">
             <PullUpControl
@@ -1273,61 +1084,71 @@ export function LiveJobsScreen() {
       <AnimatePresence>
         {sheetOpen && (
           <motion.div
-            className="absolute bottom-0 start-0 end-0 bg-white dark:bg-slate-800 rounded-t-3xl shadow-2xl z-20 flex flex-col"
+            className="absolute bottom-0 start-0 end-0 mx-auto max-w-3xl bg-white dark:bg-slate-800 rounded-t-3xl shadow-2xl z-20 flex flex-col"
             style={{ maxHeight: '65%' }}
             initial={{ y: '100%' }}
             animate={{ y: 0 }}
             exit={{ y: '100%' }}
             transition={{ type: 'spring', stiffness: 300, damping: 30 }}
           >
-            {/* Handle */}
-            <div className="flex-shrink-0 flex flex-col items-center pt-3 pb-2">
-              <button
-                onClick={() => setSheetOpen(false)}
-                className="w-10 h-1 rounded-full bg-slate-200 dark:bg-slate-600 mb-2"
-              />
-              <div className="flex items-center justify-between w-full px-4 pb-2">
-                <p
-                  className="text-slate-900 dark:text-white"
-                  style={{ fontSize: '16px', fontWeight: 800 }}
-                >
-                  {L.nearby} ·{' '}
-                  <span className="text-blue-600">
-                    {activeReqs.length}
-                    {availableRequestsQuery.hasNextPage ? '+' : ''}
+            <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 px-4 py-2">
+              <div className="flex w-full items-center justify-between gap-1">
+                <h2 className="font-bold text-base text-slate-900 dark:text-white">
+                  {groupIds
+                    ? lang === 'ar'
+                      ? 'طلبات في هذا الموقع'
+                      : 'Requests at this location'
+                    : L.nearby}
+                  {' · '}
+                  <span className="text-blue-700 dark:text-blue-300">
+                    {sheetRequests.length}
+                    {!groupIds && availableRequestsQuery.hasNextPage ? '+' : ''}
                   </span>
-                </p>
-                <div className="flex gap-1">
+                </h2>
+                <button
+                  type="button"
+                  onClick={closeSheet}
+                  aria-label={lang === 'ar' ? 'العودة إلى الخريطة' : 'Back to map'}
+                  className="grid size-11 shrink-0 place-items-center rounded-full bg-slate-100 text-slate-700 dark:bg-slate-700 dark:text-white"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+              {!groupIds && (
+                <div className="flex w-full gap-1">
                   {(['all', 'pending', 'bidding'] as const).map((f) => (
                     <button
                       key={f}
+                      type="button"
+                      aria-pressed={filterStatus === f}
                       onClick={() => setFilterStatus(f)}
-                      className={`px-3 py-1.5 rounded-xl transition-all ${
+                      className={`min-h-11 flex-1 rounded-xl text-sm font-bold transition-all ${
                         filterStatus === f
-                          ? 'bg-blue-600 text-white'
-                          : 'bg-slate-100 dark:bg-slate-700 text-slate-500'
+                          ? 'bg-blue-700 text-white'
+                          : 'bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-200'
                       }`}
-                      style={{ fontSize: '11px', fontWeight: 700 }}
                     >
                       {f === 'all' ? L.all : f === 'pending' ? L.pending : L.bidding}
                     </button>
                   ))}
                 </div>
-              </div>
+              )}
             </div>
 
             {/* Leads list */}
             <div className="flex-1 overflow-y-auto px-4 pb-4" style={{ scrollbarWidth: 'none' }}>
-              <div className="mb-3 rounded-xl bg-blue-50 p-3 text-xs leading-relaxed text-slate-600 dark:bg-slate-700 dark:text-slate-200">
-                <p>{L.feedScope}</p>
-                <Link
-                  to="/home"
-                  className="mt-2 inline-flex min-h-11 items-center font-semibold text-blue-700 underline dark:text-blue-300"
-                >
-                  {L.ownRequests}
-                </Link>
-              </div>
-              {filteredReqs.length === 0 ? (
+              {!groupIds && (
+                <div className="mb-3 rounded-xl bg-blue-50 p-3 text-xs leading-relaxed text-slate-600 dark:bg-slate-700 dark:text-slate-200">
+                  <p>{L.feedScope}</p>
+                  <Link
+                    to="/home"
+                    className="mt-2 inline-flex min-h-11 items-center font-semibold text-blue-700 underline dark:text-blue-300"
+                  >
+                    {L.ownRequests}
+                  </Link>
+                </div>
+              )}
+              {sheetRequests.length === 0 ? (
                 <div className="flex flex-col items-center py-10 gap-3">
                   <div className="w-14 h-14 rounded-2xl bg-slate-100 dark:bg-slate-700 flex items-center justify-center">
                     <MapPin size={24} className="text-slate-300" />
@@ -1349,7 +1170,7 @@ export function LiveJobsScreen() {
                   </p>
                 </div>
               ) : (
-                filteredReqs.map((req) => (
+                sheetRequests.map((req) => (
                   <motion.div
                     key={req.id}
                     ref={(node) => {
@@ -1376,16 +1197,13 @@ export function LiveJobsScreen() {
                       </div>
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center gap-2 flex-wrap mb-0.5">
-                          <p
-                            className="text-slate-900 dark:text-white"
-                            style={{ fontSize: '14px', fontWeight: 700 }}
-                          >
+                          <p className="wrap-anywhere text-base font-bold text-slate-900 dark:text-white">
                             {lang === 'ar' ? req.serviceAr : req.service}
                           </p>
                           {req.urgency === 'urgent' && (
                             <span
                               className="px-1.5 py-0.5 rounded-lg bg-red-100 dark:bg-red-900/40 text-red-600 dark:text-red-400"
-                              style={{ fontSize: '9px', fontWeight: 700 }}
+                              style={{ fontSize: '12px', fontWeight: 700 }}
                             >
                               {L.urgentTag}
                             </span>
@@ -1396,50 +1214,31 @@ export function LiveJobsScreen() {
                                 ? 'bg-blue-100 text-blue-700'
                                 : 'bg-amber-100 text-amber-700'
                             }`}
-                            style={{ fontSize: '9px', fontWeight: 700 }}
+                            style={{ fontSize: '12px', fontWeight: 700 }}
                           >
-                            {req.status === 'pending' ? 'New' : `${req.bids.length} bids`}
+                            {req.status === 'pending'
+                              ? L.pending
+                              : lang === 'ar'
+                                ? `العروض: ${req.bidsCount ?? req.bids.length}`
+                                : `${req.bidsCount ?? req.bids.length} bids`}
                           </span>
                         </div>
-                        <p
-                          className="text-slate-400 dark:text-slate-400"
-                          style={{ fontSize: '12px' }}
-                        >
+                        <p className="text-xs text-slate-600 dark:text-slate-300">
                           {lang === 'ar' ? req.locationAr : req.location}
                         </p>
-                        {/* Meta row — Distance / Seeker icons.
-                            Each chip only renders when the underlying
-                            value is real, so the card never shows a
-                            fabricated "0 km" / empty pill / empty
-                            avatar gap when the wire deliberately
-                            omits the field. Distance gates on
-                            `distanceKm !== null` (0 km is a real
-                            value); seekerName gates on a non-empty
-                            string. There is no budget chip (R14). */}
-                        {(req.distanceKm !== null || req.seekerName.trim().length > 0) && (
-                          <div className="flex items-center gap-3 mt-1.5">
-                            {req.distanceKm !== null && (
-                              <div className="flex items-center gap-1">
-                                <MapPin size={11} className="text-blue-500" />
-                                <span
-                                  className="text-blue-600 dark:text-blue-400"
-                                  style={{ fontSize: '11px', fontWeight: 600 }}
-                                >
-                                  {req.distanceKm.toFixed(1)}
-                                  {L.km}
-                                </span>
-                              </div>
-                            )}
-                            {req.seekerName.trim().length > 0 && (
-                              <div className="flex items-center gap-1">
-                                <Star size={11} className="text-amber-500 fill-amber-500" />
-                                <span className="text-slate-500" style={{ fontSize: '11px' }}>
-                                  {req.seekerName}
-                                </span>
-                              </div>
-                            )}
-                          </div>
-                        )}
+                        <div className="mt-2 flex flex-wrap items-center gap-2">
+                          <RequestDistance
+                            distanceKm={req.distanceKm}
+                            estimatedDistanceKm={req.estimatedDistanceKm}
+                            lang={lang}
+                          />
+                          {req.seekerName.trim().length > 0 && (
+                            <span className="inline-flex items-center gap-1 text-xs text-slate-600 dark:text-slate-200">
+                              <Star size={13} className="text-amber-500 fill-amber-500" />
+                              <bdi>{req.seekerName}</bdi>
+                            </span>
+                          )}
+                        </div>
                         {(req.mediaUrls?.length ?? 0) > 0 && (
                           <div
                             className="flex gap-1 mt-2 overflow-x-auto"
@@ -1476,7 +1275,9 @@ export function LiveJobsScreen() {
                   {isBlockedByStatus ? L.blocked : L.failed}
                 </p>
               )}
-              {!isBlockedByStatus && (availableRequestsQuery.hasNextPage || feedError) ? (
+              {!groupIds &&
+              !isBlockedByStatus &&
+              (availableRequestsQuery.hasNextPage || feedError) ? (
                 <button
                   type="button"
                   onClick={() => {
@@ -1500,7 +1301,10 @@ export function LiveJobsScreen() {
                       ? L.retry
                       : L.loadMore}
                 </button>
-              ) : !feedError && !availableRequestsQuery.isPending && activeReqs.length > 0 ? (
+              ) : !groupIds &&
+                !feedError &&
+                !availableRequestsQuery.isPending &&
+                activeReqs.length > 0 ? (
                 <p
                   data-testid="provider-requests-end"
                   className="mt-3 text-center text-sm text-slate-600 dark:text-slate-300"
@@ -1509,7 +1313,7 @@ export function LiveJobsScreen() {
                 </p>
               ) : null}
               <p className="sr-only" aria-live="polite" data-testid="provider-requests-count">
-                {L.showing(activeReqs.length)}
+                {L.showing(groupIds ? sheetRequests.length : activeReqs.length)}
               </p>
             </div>
           </motion.div>
@@ -1530,13 +1334,9 @@ export function LiveJobsScreen() {
             labels={{
               title: L.detailTitle,
               placeBid: L.bid,
-              distance: L.distanceLabel,
               seeker: L.seekerLabel,
-              urgency: L.urgentTag,
-              description: L.descriptionLabel,
               urgent: L.urgentTag,
               standard: L.standardTag,
-              notSet: L.notSet,
             }}
           />
         )}

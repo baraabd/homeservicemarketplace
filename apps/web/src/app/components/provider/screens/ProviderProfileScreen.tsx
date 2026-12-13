@@ -11,6 +11,7 @@
 import { lazy, useState } from 'react';
 import { AsyncBoundary } from '../../../AsyncBoundary';
 import { useLang } from '../../../i18n/LanguageContext';
+import { JobClusterSettings } from '../JobClusterRadiusSelect';
 import { PortfolioSection } from '../portfolio/PortfolioSection';
 import { ProviderVerificationScreen } from '../../../features/provider-verification/components/ProviderVerificationScreen';
 import {
@@ -144,7 +145,11 @@ export function ProviderProfileScreen() {
   if (view === 'settings') {
     return (
       <AsyncBoundary>
-        <SettingsPage onBack={() => setView(null)} />
+        <SettingsPage onBack={() => setView(null)}>
+          {profileQuery.data?.profile?.id && (
+            <JobClusterSettings providerId={profileQuery.data.profile.id} />
+          )}
+        </SettingsPage>
       </AsyncBoundary>
     );
   }
