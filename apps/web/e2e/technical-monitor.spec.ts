@@ -46,6 +46,7 @@ function initialIncident(): TechnicalIncidentDetail {
   return {
     id: INCIDENT_ID,
     number: 42,
+    application: 'PROVIDER',
     title: 'تعطل في تسجيل المهني · DEPENDENCY_UNAVAILABLE',
     code: 'DEPENDENCY_UNAVAILABLE',
     route: '/v1/media/presigned-url',
@@ -61,6 +62,8 @@ function initialIncident(): TechnicalIncidentDetail {
       {
         id: 'occurrence-1',
         source: 'SERVER',
+        application: 'PROVIDER',
+        diagnostics: { method: 'POST', durationMs: 412, page: '/provider/onboarding/portfolio' },
         statusCode: 503,
         requestId: '4a62af0d-df33-4001-980f-dc8488298ccb',
         operation: 'portfolio_upload',
@@ -151,7 +154,12 @@ async function prepare(page: Page, lang: Lang, user: Record<string, unknown> | n
       const priority = url.searchParams.get('priority');
       const search = url.searchParams.get('search');
       const incident = state.incident;
+      const scope = url.searchParams.get('scope');
+      const active = incident.status !== 'RESOLVED';
       const match =
+        (!scope || (scope === 'resolved' ? !active : active)) &&
+        (scope !== 'critical' || incident.priority === 'CRITICAL') &&
+        (scope !== 'unassigned' || !incident.assignee) &&
         (!status || incident.status === status) &&
         (!priority || incident.priority === priority) &&
         (!search || `${incident.code} ${incident.route}`.includes(search));
@@ -575,6 +583,43 @@ for (const lang of ['en', 'ar'] as const) {
       page.getByRole('form', { name: copy(lang, 'Update ticket', 'تحديث التذكرة') }),
     ).toHaveCount(0);
     await expectNoHorizontalPageOverflow(page);
+    await fixture.check();
+  });
+
+  test(`${lang}: opens each statistics view, inspects the latest failure and restores results`, async ({
+    page,
+  }) => {
+    const fixture = await prepare(page, lang, TECHNICAL_USER);
+    await page.goto('/technical/incidents?status=RESOLVED');
+    const cards = page.locator('.tm-stats button');
+    await expect(cards).toHaveCount(4);
+    for (const [index, scope] of ['active', 'critical', 'unassigned', 'resolved'].entries()) {
+      const card = cards.nth(index);
+      await expect(card).toBeEnabled();
+      const previous =
+        index === 0
+          ? page.locator('section[aria-labelledby="technical-monitor-heading"] > header button')
+          : cards.nth(index - 1);
+      await expect(previous).toBeEnabled();
+      await previous.press('Tab');
+      await expect(card).toBeFocused();
+      await expectVisibleFocusIndicator(card, scope);
+      await card.press('Enter');
+      await expect(page).toHaveURL(new RegExp(`/technical/incidents[?]scope=${scope}$`));
+      await expect(card).toHaveAttribute('aria-pressed', 'true');
+      await expect(page.locator('.tm-ticket')).toHaveCount(scope === 'resolved' ? 0 : 1);
+      if (scope === 'critical') {
+        await page.locator('.tm-ticket a').press('Enter');
+        const latest = page.locator('.tm-evidence[open]');
+        await expect(latest).toContainText('Network');
+        await expect(latest).toContainText('POST /v1/media/presigned-url');
+        await expect(latest).toContainText('412 ms');
+        await expect(latest).toContainText('/provider/onboarding/portfolio');
+        await expectNoHorizontalPageOverflow(page);
+        await page.locator('a[href="/technical/incidents?scope=critical"]').press('Enter');
+        await expect(card).toHaveAttribute('aria-pressed', 'true');
+      }
+    }
     await fixture.check();
   });
 

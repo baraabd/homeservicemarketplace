@@ -62,6 +62,7 @@ describe('loginErrorMessage', () => {
       'AUTH_ACCOUNT_LOCKED',
       'AUTH_ACCOUNT_SUSPENDED',
       'AUTH_ACCOUNT_UNVERIFIED',
+      'AUTH_TECHNICAL_LOGIN_REQUIRED',
       'VALIDATION_ERROR',
       'RATE_LIMITED',
       'UNKNOWN',

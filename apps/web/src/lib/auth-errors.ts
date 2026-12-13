@@ -112,6 +112,10 @@ export function loginErrorMessage(
       return copy.suspended;
     case 'AUTH_ACCOUNT_UNVERIFIED':
       return copy.unverified;
+    case 'AUTH_TECHNICAL_LOGIN_REQUIRED':
+      return lang === 'ar'
+        ? 'لهذا الحساب بوابة خاصة. تابع الدخول من بوابة الفريق التقني.'
+        : 'This account uses the technical team portal. Continue there to sign in.';
     case 'VALIDATION_ERROR':
       return copy.validation;
     case 'RATE_LIMITED':

@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { useNavigate } from 'react-router';
+import { Link, useNavigate } from 'react-router';
 import { Mail, Lock, Eye, EyeOff, ArrowLeft } from 'lucide-react';
 import { DEFAULT_AUTH_OTP_CHANNEL } from '@homeservicemarketplace/contracts';
 import { Button } from '../ds/Button';
@@ -93,6 +93,12 @@ export function LoginScreen({
     code: string | null;
   }>();
   const [challenge, setChallenge] = useState<LoginOtpChallenge | null>(null);
+  const teamSignIn =
+    selectedChannel === 'email' && loginError?.code === 'AUTH_TECHNICAL_LOGIN_REQUIRED'
+      ? loginError.messages[lang]
+      : null;
+  const showTechnicalEntry = experience.id === 'admin' && !challenge && !teamSignIn;
+  const teamSignInLabel = lang === 'ar' ? 'دخول الفريق التقني' : 'Technical team sign-in';
   const [challengeIdentity, setChallengeIdentity] = useState('');
   const [expiresAt, setExpiresAt] = useState<number | undefined>();
   const [codeRevision, setCodeRevision] = useState(0);
@@ -170,14 +176,19 @@ export function LoginScreen({
       // Map the backend's stable error CODE to user copy here — never
       // render response.data.error.message verbatim. That used to leak raw
       // framework text like "Unauthorized Exception" onto the login form.
+      const { code } = extractAuthError(err);
+      if (code === 'AUTH_TECHNICAL_LOGIN_REQUIRED') {
+        setPassword('');
+        setShowPw(false);
+      }
       setLoginError({
         messages: {
           en: loginErrorMessage(err, 'en', selectedChannel),
           ar: loginErrorMessage(err, 'ar', selectedChannel),
         },
-        code: extractAuthError(err).code,
+        code,
       });
-      if (extractAuthError(err).code === 'AUTH_CHANNEL_CHANGED') await onChannelChanged?.();
+      if (code === 'AUTH_CHANNEL_CHANGED') await onChannelChanged?.();
     } finally {
       requestFlight.current = false;
       setIsLoading(false);
@@ -297,7 +308,7 @@ export function LoginScreen({
       {/* ── Gradient Hero — driven by the resolved experience theme ── */}
       <div
         data-testid={`auth-hero-${experience.id}`}
-        className={`relative overflow-hidden bg-gradient-to-br ${experience.gradient} px-6 pt-16 pb-20`}
+        className={`relative overflow-hidden bg-gradient-to-br ${experience.gradient} px-6 pt-16 ${showTechnicalEntry ? 'pb-12' : 'pb-20'}`}
       >
         <div className="absolute -top-12 -end-12 w-48 h-48 rounded-full bg-white/10" />
         <div className="absolute -bottom-8 start-8 w-32 h-32 rounded-full bg-white/10" />
@@ -340,6 +351,15 @@ export function LoginScreen({
           <p className="mt-1" style={{ fontSize: '13px' }}>
             {experience.brand.subtitle}
           </p>
+          {showTechnicalEntry && (
+            <Link
+              to="/technical/login"
+              className="mt-3 inline-flex min-h-11 items-center gap-2 rounded-xl border border-white/30 px-4 text-sm font-semibold hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+            >
+              {teamSignInLabel}
+              <ArrowLeft size={16} aria-hidden="true" className="ltr:rotate-180" />
+            </Link>
+          )}
         </div>
       </div>
 
@@ -423,12 +443,14 @@ export function LoginScreen({
           </>
         ) : (
           <div className="flex flex-col gap-4">
-            <AuthChannelNotice
-              channel={selectedChannel}
-              available={whatsappAvailable}
-              configuration={configuration}
-              tone={experience.id}
-            />
+            {!teamSignIn && (
+              <AuthChannelNotice
+                channel={selectedChannel}
+                available={whatsappAvailable}
+                configuration={configuration}
+                tone={experience.id}
+              />
+            )}
             {selectedChannel === 'whatsapp' ? (
               <PhoneIdentityField
                 experience={experience.id}
@@ -458,7 +480,7 @@ export function LoginScreen({
                   setLoginError(undefined);
                   credentialsRevision.current += 1;
                 }}
-                error={loginError?.messages[lang]}
+                error={teamSignIn ? undefined : loginError?.messages[lang]}
                 leadingIcon={<Mail size={16} />}
               />
             )}
@@ -504,26 +526,38 @@ export function LoginScreen({
               </>
             )}
 
-            <Button
-              contrast="strong"
-              variant="primary"
-              tone={experience.id}
-              state={
-                isLoading
-                  ? 'loading'
-                  : !configurationReady || (selectedChannel === 'whatsapp' && !whatsappAvailable)
-                    ? 'disabled'
-                    : 'default'
-              }
-              fullWidth
-              onClick={handleLogin}
-            >
-              {selectedChannel === 'whatsapp'
-                ? lang === 'ar'
-                  ? 'إرسال رمز التحقق'
-                  : 'Send verification code'
-                : t('login')}
-            </Button>
+            {teamSignIn ? (
+              <div role="alert" className="text-sm text-slate-800">
+                <p>{teamSignIn}</p>
+                <Link
+                  to="/technical/login"
+                  className="mt-2 flex min-h-11 items-center justify-center rounded-xl bg-slate-800 px-3 font-semibold text-white hover:bg-slate-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-800"
+                >
+                  {teamSignInLabel}
+                </Link>
+              </div>
+            ) : (
+              <Button
+                contrast="strong"
+                variant="primary"
+                tone={experience.id}
+                state={
+                  isLoading
+                    ? 'loading'
+                    : !configurationReady || (selectedChannel === 'whatsapp' && !whatsappAvailable)
+                      ? 'disabled'
+                      : 'default'
+                }
+                fullWidth
+                onClick={handleLogin}
+              >
+                {selectedChannel === 'whatsapp'
+                  ? lang === 'ar'
+                    ? 'إرسال رمز التحقق'
+                    : 'Send verification code'
+                  : t('login')}
+              </Button>
+            )}
 
             {/* OAuth providers (Google/Apple) and the local "demo login" hint
               were removed here in the auth-ux-alignment pass — neither had

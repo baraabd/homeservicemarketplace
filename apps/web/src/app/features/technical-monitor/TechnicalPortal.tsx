@@ -8,6 +8,28 @@ import { LanguageProvider, LangToggle, useLang } from '../../i18n/LanguageContex
 import { TechnicalMonitor } from './TechnicalMonitor';
 import './technical-monitor.css';
 
+const signInErrors = {
+  credentials: {
+    ar: 'تعذر الدخول بهذه البيانات. تحقق من البريد وكلمة المرور المخصصين للفريق التقني.',
+    en: 'Sign-in failed. Check your dedicated team email and password.',
+  },
+  limit: {
+    ar: 'محاولات كثيرة. انتظر قليلًا ثم حاول مجددًا.',
+    en: 'Too many attempts. Wait a little before trying again.',
+  },
+  unavailable: {
+    ar: 'تعذر تأكيد الدخول الآن. تحقق من الاتصال ثم أعد المحاولة.',
+    en: 'Sign-in could not be confirmed. Check your connection and try again.',
+  },
+};
+
+function signInIssue(failure: unknown): keyof typeof signInErrors {
+  const status = isAxiosError(failure) ? failure.response?.status : undefined;
+  if (status === 429) return 'limit';
+  if (status === 400 || status === 401 || status === 403) return 'credentials';
+  return 'unavailable';
+}
+
 function safeTechnicalTarget(raw: unknown) {
   const target = sanitizeAuthReturnTo(raw);
   return target && /^\/technical\/incidents(?:\/[a-zA-Z0-9_-]+)?(?:\?[^#]*)?$/u.test(target)
@@ -28,9 +50,8 @@ function TechnicalLogin() {
   const ar = lang === 'ar';
   const { user, isLoading, isAuthenticated, technicalLogin, logout, logoutState } = useAuth();
   const location = useLocation();
-  const navigate = useNavigate();
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState<keyof typeof signInErrors | null>(null);
   const returnTo = safeTechnicalTarget((location.state as { returnTo?: unknown } | null)?.returnTo);
   if (isLoading)
     return (
@@ -38,6 +59,7 @@ function TechnicalLogin() {
         {ar ? 'جارٍ التحقق من الجلسة…' : 'Checking session…'}
       </p>
     );
+  // Only a confirmed team session can enter the portal, including after a fresh sign-in.
   if (user?.roles.includes('technical')) return <Navigate to={returnTo} replace />;
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -46,30 +68,20 @@ function TechnicalLogin() {
     const form = event.currentTarget;
     const fields = new FormData(form);
     setPending(true);
-    setError('');
+    setError(null);
     try {
       await technicalLogin(
         String(fields.get('email') ?? '').trim(),
         String(fields.get('password') ?? ''),
       );
       form.reset();
-      navigate(returnTo, { replace: true });
     } catch (failure) {
-      const status = isAxiosError(failure) ? failure.response?.status : undefined;
-      setError(
-        status === 429
-          ? ar
-            ? 'محاولات كثيرة. انتظر قليلًا ثم حاول مجددًا.'
-            : 'Too many attempts. Wait a little before trying again.'
-          : status === 401 || status === 403
-            ? ar
-              ? 'تعذر الدخول بهذه البيانات. تحقق من البريد وكلمة المرور وصلاحية الحساب.'
-              : 'Sign-in failed. Check your email, password and account access.'
-            : ar
-              ? 'تعذر تأكيد الدخول الآن. أعد المحاولة عند عودة الاتصال.'
-              : 'Sign-in could not be confirmed. Retry when the connection is available.',
-      );
-      form.reset();
+      setError(signInIssue(failure));
+      const password = form.elements.namedItem('password');
+      if (password instanceof HTMLInputElement) {
+        password.value = '';
+        password.focus();
+      }
     } finally {
       setPending(false);
     }
@@ -91,8 +103,8 @@ function TechnicalLogin() {
           </h1>
           <p className="tm-muted">
             {ar
-              ? 'أدخل بيانات حساب الفريق المخصص لك من مدير المنصة.'
-              : 'Use the dedicated team account provided by your platform administrator.'}
+              ? 'استخدم البريد وكلمة المرور اللذين زوّدك بهما مدير المنصة. لا تحتاج إلى رمز تحقق.'
+              : 'Use the team email and password provided by your administrator. No verification code is needed.'}
           </p>
         </div>
         {isAuthenticated ? (
@@ -107,7 +119,12 @@ function TechnicalLogin() {
             </button>
           </div>
         ) : (
-          <form className="tm-stack" onSubmit={(event) => void submit(event)}>
+          <form
+            className="tm-stack"
+            aria-busy={pending}
+            onSubmit={(event) => void submit(event)}
+            onInput={() => setError(null)}
+          >
             <label className="tm-field">
               {ar ? 'البريد الإلكتروني' : 'Email'}
               <input
@@ -118,7 +135,7 @@ function TechnicalLogin() {
                 autoComplete="username"
                 maxLength={254}
                 required
-                disabled={pending}
+                readOnly={pending}
               />
             </label>
             <label className="tm-field">
@@ -131,12 +148,13 @@ function TechnicalLogin() {
                 autoComplete="current-password"
                 maxLength={128}
                 required
-                disabled={pending}
+                readOnly={pending}
+                aria-describedby={error ? 'technical-login-error' : undefined}
               />
             </label>
             {error && (
-              <p className="tm-error" role="alert">
-                {error}
+              <p className="tm-error" role="alert" id="technical-login-error">
+                {signInErrors[error][lang]}
               </p>
             )}
             {logoutState === 'unconfirmed' && (
@@ -163,9 +181,16 @@ function TechnicalLogin() {
             ? 'لإنشاء حساب أو استعادة كلمة المرور، تواصل مع مدير المنصة.'
             : 'For account creation or password recovery, contact your platform administrator.'}
         </p>
-        <Link to="/select" className="tm-muted">
-          {ar ? 'العودة إلى التطبيقات' : 'Back to apps'}
-        </Link>
+        <div className="tm-row tm-between">
+          {!isAuthenticated && (
+            <Link to="/admin/technical-errors" className="tm-directory-link">
+              {ar ? 'دخول المسؤولين برمز تحقق' : 'Admin sign-in with verification code'}
+            </Link>
+          )}
+          <Link to="/select" className="tm-directory-link">
+            {ar ? 'العودة إلى التطبيقات' : 'Back to apps'}
+          </Link>
+        </div>
       </section>
     </main>
   );

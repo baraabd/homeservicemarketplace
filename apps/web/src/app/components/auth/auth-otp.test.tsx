@@ -335,7 +335,7 @@ describe.each(['en', 'ar'] as const)('Login verification recovery (%s)', (lang) 
       fireEvent.click(await screen.findByRole('button', { name: recoveryLabel }));
 
       await screen.findByTestId('check-email-page');
-      expect(screen.getByTestId(`auth-page-${app}`)).toBeInTheDocument();
+      expect(await screen.findByTestId(`auth-page-${app}`)).toBeInTheDocument();
       expect(document.querySelector('input[type="email"]')).toHaveValue('ada@example.com');
       expect(screen.queryByText('synthetic-private-server-detail')).toBeNull();
       // Navigation prepares recovery; only the explicit resend action sends mail.
@@ -758,7 +758,7 @@ describe.each(['en', 'ar'] as const)('OTP challenge recovery (%s)', (lang) => {
       }),
     );
     await screen.findByTestId('check-email-page');
-    expect(document.querySelector('input[type="email"]')).toHaveValue('ada@example.com');
+    expect(await screen.findByRole('textbox')).toHaveValue('ada@example.com');
     expect(mock.history.post.map((request) => request.url)).toEqual([
       ...requestsBefore,
       '/v1/auth/resend-otp',
