@@ -23,8 +23,10 @@ export type ProviderActionError =
   | 'FORBIDDEN'
   /** The booking is not this provider's, or no longer exists (404). */
   | 'NOT_FOUND'
-  /** The state changed underneath the screen (409). */
+  /** The current plan limit or the queue order prevents a start (409). */
   | 'CAPACITY'
+  | 'NOT_READY'
+  /** The state changed underneath the screen (409). */
   | 'CONFLICT'
   | 'UNKNOWN';
 
@@ -38,6 +40,7 @@ export function classifyActionError(error: unknown): ProviderActionError {
     const data = (error as { response?: { data?: { error?: { details?: { reason?: string } } } } })
       .response?.data;
     if (data?.error?.details?.reason === 'ACTIVE_JOB_CAPACITY_EXCEEDED') return 'CAPACITY';
+    if (data?.error?.details?.reason === 'JOB_NOT_READY') return 'NOT_READY';
     return 'CONFLICT';
   }
   return 'UNKNOWN';
@@ -60,6 +63,7 @@ const en = {
   // The established labels; real-browser suites (R07, PLATFORM-TX-1) address them.
   cash: {
     queued: 'In queue',
+    startIfAvailable: 'Start if a slot is available',
     awaiting_customer_confirmation: 'Awaiting customer confirmation',
     auto_closed: 'Automatically closed',
     promoted: 'Ready to start',
@@ -80,6 +84,7 @@ const en = {
     FORBIDDEN: 'Your account can’t make this change right now. Check your account status.',
     NOT_FOUND: 'This booking isn’t available to you any more.',
     CAPACITY: 'Finish an active job before starting another under your current plan.',
+    NOT_READY: 'This job can’t start yet. Check its status and any earlier bookings in the queue.',
     CONFLICT: 'This booking changed in the meantime. It now shows its current state.',
     UNKNOWN: 'That didn’t work. Please try again.',
   } satisfies Record<ProviderActionError, string>,
@@ -116,6 +121,7 @@ const ar: typeof en = {
   },
   cash: {
     queued: 'في قائمة الانتظار',
+    startIfAvailable: 'ابدأ العمل إذا توفرت سعة',
     awaiting_customer_confirmation: 'بانتظار تأكيد العميل',
     auto_closed: 'أُغلق تلقائياً',
     promoted: 'جاهز للبدء',
@@ -135,6 +141,7 @@ const ar: typeof en = {
     FORBIDDEN: 'لا يمكن لحسابك إجراء هذا التغيير حالياً. راجع حالة حسابك.',
     NOT_FOUND: 'لم يعد هذا الحجز متاحاً لك.',
     CAPACITY: 'بلغت حد الأعمال المتزامنة في باقتك. أنهِ عملاً جارياً قبل بدء عمل جديد.',
+    NOT_READY: 'تعذّر بدء هذا العمل. راجع حالة الحجز والحجوزات التي تسبقه في قائمة الانتظار.',
     CONFLICT: 'تغيّر هذا الحجز في هذه الأثناء. يظهر الآن بحالته الحالية.',
     UNKNOWN: 'لم ينجح ذلك. حاول مرة أخرى.',
   },

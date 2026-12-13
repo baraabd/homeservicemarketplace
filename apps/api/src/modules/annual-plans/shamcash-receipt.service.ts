@@ -58,6 +58,13 @@ export class ShamCashReceiptService {
     return this.scanner.isRealScanner && this.scanner.scannerId !== 'deterministic-test';
   }
 
+  private async requireClean(assetId: string, bytes: Buffer) {
+    const result = await this.scanner.scan({ assetId, bytes }).catch(() => null);
+    if (result?.state === 'INFECTED') throw invalid();
+    if (result?.state !== 'CLEAN' || result.scannerId !== this.scanner.scannerId)
+      throw unavailable('SCANNER_UNAVAILABLE');
+  }
+
   /** No external scanner or object-store work inside the payment transaction. */
   async store(file: ReceiptUpload | undefined): Promise<StoredReceipt> {
     if (!file || !Buffer.isBuffer(file.buffer)) throw invalid();
@@ -70,37 +77,43 @@ export class ShamCashReceiptService {
     if (!validation.ok || validation.detected === 'application/pdf') throw invalid();
     if (!this.ready) throw unavailable('SCANNER_UNAVAILABLE');
     const id = randomUUID();
-    const result = await this.scanner.scan({ assetId: id, bytes: file.buffer }).catch(() => null);
-    if (result?.state === 'INFECTED') throw invalid();
-    if (result?.state !== 'CLEAN' || result.scannerId !== this.scanner.scannerId)
-      throw unavailable('SCANNER_UNAVAILABLE');
-
+    await this.requireClean(id, file.buffer);
     const sharp = await import('sharp').then((mod) => mod.default).catch(() => null);
     if (!sharp) throw unavailable('DECODER_UNAVAILABLE');
-    // Keep the original, scanned bytes as evidence. Bound the decode as well as file size.
-    const decoded = await sharp(file.buffer, {
+
+    // Only the server-rendered, single-frame receipt becomes immutable evidence.
+    // Preserve orientation but discard original metadata and embedded content.
+    const image = sharp(file.buffer, {
       limitInputPixels: 16_000_000,
       failOn: 'warning',
       animated: true,
-    })
-      .timeout({ seconds: 3 })
-      .raw()
-      .toBuffer()
-      .catch(() => null);
-    if (!decoded?.length) throw invalid();
-
+    });
     const extension = validation.detected === 'image/png' ? 'png' : 'jpg';
+    const metadata = await image.metadata().catch(() => null);
+    if (
+      !metadata ||
+      (metadata.pages ?? 1) !== 1 ||
+      metadata.format !== (extension === 'png' ? 'png' : 'jpeg')
+    )
+      throw invalid();
+    const pixels = image.timeout({ seconds: 3 }).autoOrient();
+    const encoded =
+      extension === 'png' ? pixels.png() : pixels.jpeg({ quality: 95, chromaSubsampling: '4:4:4' });
+    const evidence = await encoded.toBuffer().catch(() => null);
+    if (!evidence?.length || evidence.length > MAX_RECEIPT_BYTES) throw invalid();
+    if (!evidence.equals(file.buffer)) await this.requireClean(id, evidence);
+
     const receipt = {
       id,
       storageKey: 'financial-receipts/annual/' + id + '.' + extension,
       declaredMimeType: validation.detected,
-      sizeBytes: file.buffer.length,
-      sha256: createHash('sha256').update(file.buffer).digest('hex'),
+      sizeBytes: evidence.length,
+      sha256: createHash('sha256').update(evidence).digest('hex'),
     };
     const directory = await mkdtemp(join(tmpdir(), 'hsm-shamcash-'));
     try {
       const sourcePath = join(directory, 'receipt');
-      await writeFile(sourcePath, file.buffer, { mode: 0o600, flag: 'wx' });
+      await writeFile(sourcePath, evidence, { mode: 0o600, flag: 'wx' });
       await this.objects
         .putObjectFromFile({
           key: receipt.storageKey,

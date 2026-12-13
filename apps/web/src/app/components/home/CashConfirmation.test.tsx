@@ -58,6 +58,39 @@ describe('Cash job actions', () => {
     expect(screen.queryByRole('button')).toBeNull();
   });
 
+  it.each([
+    ['ACTIVE_JOB_CAPACITY_EXCEEDED', 'بلغت حد الأعمال المتزامنة'],
+    ['JOB_NOT_READY', 'الحجوزات التي تسبقه'],
+  ])('allows another start attempt after a queued job was blocked by %s', async (reason, copy) => {
+    const queued: CashExecution = { ...awaiting, state: 'queued', autoCloseAt: null };
+    const start = '/v1/provider/bookings/job-1/start';
+    mock.onPost(start).replyOnce(409, { error: { details: { reason } } });
+    mock.onPost(start).replyOnce(200, {
+      booking: {
+        id: 'job-1',
+        status: 'IN_PROGRESS',
+        execution: { ...queued, state: 'in_progress' },
+      },
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <LanguageProvider>
+          <BookingActions bookingId="job-1" status="SCHEDULED" execution={queued} />
+        </LanguageProvider>
+      </QueryClientProvider>,
+    );
+    const button = screen.getByRole('button', { name: 'ابدأ العمل إذا توفرت سعة' });
+    fireEvent.click(button);
+    expect(await screen.findByRole('alert')).toHaveTextContent(copy);
+    expect(mock.history.post).toHaveLength(1);
+    expect(button).toBeEnabled();
+    // The plan can change without another booking event or a refreshed page.
+    fireEvent.click(button);
+    expect(await screen.findByText('بدأ العمل.')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(mock.history.post).toHaveLength(2);
+  });
+
   it('keeps cancellation available while queued, then presents the cash action only during execution', async () => {
     const view = (state: CashExecution['state']) => (
       <QueryClientProvider client={client}>

@@ -1,3 +1,6 @@
+import { readFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import sharp from 'sharp';
 import type { TransactionRunner } from '../../infrastructure/prisma/transaction.runner';
 import type { RestrictedObjectStoragePort } from '../../infrastructure/storage/restricted-object-storage.port';
 import type { AuditService } from '../iam/audit/audit.service';
@@ -72,6 +75,54 @@ describe('Annual plan payments', () => {
       false,
     );
   });
+
+  it.each(['jpeg', 'png'] as const)(
+    'only stages scanned, re-encoded %s pixels and binds their digest',
+    async (format) => {
+      const buffer = await sharp({
+        create: { width: 18, height: 24, channels: 3, background: '#126732' },
+      })
+        .withMetadata({ orientation: 6 })
+        .toFormat(format)
+        .toBuffer();
+      const file = { mimetype: 'image/' + format, originalname: 'proof.' + format, buffer };
+      const scanner = {
+        scannerId: 'fixture',
+        isRealScanner: true,
+        scan: jest.fn(async (_input: { assetId: string; bytes: Uint8Array }) => ({
+          scannerId: 'fixture',
+          state: 'CLEAN' as const,
+        })),
+      };
+      const putObjectFromFile = jest.fn(async ({ sourcePath }: { sourcePath: string }) =>
+        readFile(sourcePath),
+      );
+      const service = new ShamCashReceiptService(
+        {} as TransactionRunner,
+        {} as AuditService,
+        { putObjectFromFile } as unknown as RestrictedObjectStoragePort,
+        scanner,
+      );
+      const stored = await service.store(file);
+      const staged: Buffer = await putObjectFromFile.mock.results[0]!.value;
+      expect(staged).not.toEqual(buffer);
+      expect(scanner.scan).toHaveBeenNthCalledWith(1, { assetId: stored.id, bytes: buffer });
+      expect(scanner.scan).toHaveBeenNthCalledWith(2, { assetId: stored.id, bytes: staged });
+      const metadata = await sharp(staged).metadata();
+      expect(metadata).toMatchObject({ format, width: 24, height: 18 });
+      expect(metadata.exif).toBeUndefined();
+      expect(stored).toMatchObject({
+        sizeBytes: staged.length,
+        declaredMimeType: file.mimetype,
+        sha256: createHash('sha256').update(staged).digest('hex'),
+      });
+      scanner.scan
+        .mockResolvedValueOnce({ scannerId: 'fixture', state: 'CLEAN' })
+        .mockRejectedValueOnce(new Error('scanner unavailable'));
+      await expect(service.store(file)).rejects.toMatchObject({ status: 503 });
+      expect(putObjectFromFile).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it('never sends a malformed image or an untrusted verdict to private storage', async () => {
     const putObjectFromFile = jest.fn();

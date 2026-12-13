@@ -277,6 +277,53 @@ pg('Annual plans and cash jobs, real PostgreSQL transactions', () => {
     expect((await worker.detail(user, queued.id)).execution?.state).toBe('reserved');
   });
 
+  it('starts a queued direct booking immediately after an upgrade without finishing the first job', async () => {
+    const resolve = jest
+      .spyOn(catalog, 'resolveAnnualPlan')
+      .mockResolvedValue(await catalog.readAnnualPlan(prisma, 'pro_plus'));
+    const first = (await (await quote())()).booking;
+    await worker.start(user, first.id);
+    const queued = (await (await quote('direct'))()).booking;
+    expect(queued.execution?.state).toBe('queued');
+    await expect(worker.start(user, queued.id)).rejects.toMatchObject({
+      status: 409,
+      details: { reason: 'ACTIVE_JOB_CAPACITY_EXCEEDED' },
+    });
+
+    resolve.mockResolvedValue(await catalog.readAnnualPlan(prisma, 'business'));
+    const started = await worker.start(user, queued.id);
+    expect(started.booking.execution?.state).toBe('in_progress');
+    expect((await worker.detail(user, first.id)).execution?.state).toBe('in_progress');
+    expect(
+      await prisma.bookingEvent.count({
+        where: { bookingId: queued.id, metadata: { path: ['execution'], equals: 'promoted' } },
+      }),
+    ).toBe(1);
+  });
+
+  it('respects queue order and the revised cap when queued jobs race for one new slot', async () => {
+    const plan = { ...(await catalog.readAnnualPlan(prisma, 'pro')), maxScheduledJobs: 2 };
+    const resolve = jest.spyOn(catalog, 'resolveAnnualPlan').mockResolvedValue(plan);
+    const active = (await (await quote())()).booking;
+    await worker.start(user, active.id);
+    const earlier = (await (await quote('scheduled'))()).booking;
+    const later = (await (await quote('scheduled'))()).booking;
+    expect([earlier.execution?.state, later.execution?.state]).toEqual(['queued', 'queued']);
+
+    resolve.mockResolvedValue({ ...plan, version: plan.version + 1, maxConcurrentActiveJobs: 2 });
+    const [last, first] = await Promise.allSettled([
+      worker.start(user, later.id),
+      worker.start(user, earlier.id),
+    ]);
+    expect(last).toMatchObject({ status: 'rejected', reason: { status: 409 } });
+    expect(first).toMatchObject({ status: 'fulfilled' });
+    expect((await worker.detail(user, earlier.id)).execution?.state).toBe('in_progress');
+    expect((await worker.detail(user, later.id)).execution?.state).toBe('queued');
+    expect(
+      await prisma.booking.count({ where: { providerId: profile, status: 'IN_PROGRESS' } }),
+    ).toBe(2);
+  });
+
   it('preserves accepted reservations on downgrade while serializing starts at the lower limit', async () => {
     const plan = await catalog.readAnnualPlan(prisma, 'business');
     const resolve = jest.spyOn(catalog, 'resolveAnnualPlan').mockResolvedValue(plan);

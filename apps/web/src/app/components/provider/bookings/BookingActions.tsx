@@ -94,22 +94,25 @@ export function BookingActions({
       {execution && <p className="text-pv-help text-pv-muted">{copy.cash.commission}</p>}
       {status === 'SCHEDULED' && (
         <>
-          {execution?.state === 'queued' ? (
+          {execution?.state === 'queued' && (
             <p role="status" className="text-pv-label text-pv-muted">
               {copy.cash.queued}
             </p>
-          ) : (
-            <ProviderButton
-              size="block"
-              onClick={() => run('start')}
-              disabled={pending !== null}
-              aria-busy={pending === 'start'}
-              data-testid={`provider-booking-start-${bookingId}`}
-            >
-              {icon('start', Play)}
-              {label('start')}
-            </ProviderButton>
           )}
+          {/* A plan change can open a slot while this booking is still queued.
+              Start checks the current limit and queue order under the provider lock. */}
+          <ProviderButton
+            size="block"
+            onClick={() => run('start')}
+            disabled={pending !== null}
+            aria-busy={pending === 'start'}
+            data-testid={`provider-booking-start-${bookingId}`}
+          >
+            {icon('start', Play)}
+            {execution?.state === 'queued' && pending !== 'start'
+              ? copy.cash.startIfAvailable
+              : label('start')}
+          </ProviderButton>
           <ProviderButton
             ref={cancelTrigger}
             tone="ghost"
