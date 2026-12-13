@@ -1,4 +1,5 @@
 import type {
+  TechnicalIncidentDiagnostics,
   TechnicalIncidentReportRequest,
   TechnicalOnboardingStep,
   TechnicalOperation,
@@ -11,10 +12,11 @@ import {
   currentOnboardingStep,
   currentTechnicalApplication,
   technicalApplication,
-  isApplicationScript,
+  observeRenderFailures,
   technicalRoute,
   type TechnicalFailureEvent,
 } from './technical-events';
+import { runtimeDiagnostics, transportDiagnostics } from './technical-diagnostics';
 
 export function technicalOperation(route: string, method?: string): TechnicalOperation {
   if (route.startsWith('/v1/me/request-intakes')) {
@@ -125,7 +127,7 @@ export function attachTechnicalMonitoring(): () => void {
     }
   };
 
-  const queue = (candidate: TechnicalFailureEvent) => {
+  const queue = (candidate: TechnicalFailureEvent, diagnostics: TechnicalIncidentDiagnostics) => {
     if (!current()) return;
     const route = technicalRoute(candidate.route);
     if (!route) return;
@@ -134,17 +136,30 @@ export function attachTechnicalMonitoring(): () => void {
     const application =
       technicalApplication(candidate.application) ?? currentTechnicalApplication();
     const operation =
-      candidate.operation && Object.prototype.hasOwnProperty.call(OPERATIONS, candidate.operation)
+      typeof candidate.operation === 'string' &&
+      Object.prototype.hasOwnProperty.call(OPERATIONS, candidate.operation)
         ? candidate.operation === 'api_request'
-          ? technicalOperation(route, candidate.method)
+          ? technicalOperation(route, diagnostics.method)
           : candidate.operation
         : undefined;
     const onboardingStep =
-      candidate.onboardingStep &&
+      typeof candidate.onboardingStep === 'string' &&
       Object.prototype.hasOwnProperty.call(ONBOARDING_STEPS, candidate.onboardingStep)
         ? candidate.onboardingStep
         : undefined;
-    const key = `${application}:${candidate.code}:${route}:${operation ?? ''}:${onboardingStep ?? ''}`;
+    const key = [
+      application,
+      candidate.code,
+      route,
+      operation,
+      onboardingStep,
+      diagnostics.method,
+      diagnostics.page,
+      diagnostics.errorType,
+      diagnostics.script,
+      diagnostics.line,
+      diagnostics.column,
+    ].join(':');
     if (seen.has(key) || pending.length >= MAX_PENDING || seen.size >= 100) return;
     seen.set(key, now);
     // No arbitrary CustomEvent fields may travel to the server.
@@ -154,6 +169,7 @@ export function attachTechnicalMonitoring(): () => void {
       code: candidate.code,
       route,
       operation,
+      diagnostics,
       onboardingStep,
       requestId: crypto.randomUUID(),
       statusCode:
@@ -179,33 +195,26 @@ export function attachTechnicalMonitoring(): () => void {
         'CLIENT_UNHANDLED_REJECTION',
       ].includes(detail.code)
     )
-      queue(detail);
+      queue(detail, transportDiagnostics(detail));
   };
-  const runtimeError = (event: ErrorEvent) => {
-    if (!isApplicationScript(event.filename)) return;
-    queue({
-      source: 'FRONTEND',
-      code: 'CLIENT_RUNTIME_ERROR',
-      route: window.location.pathname,
-      operation: 'page_render',
-      onboardingStep: currentOnboardingStep(window.location.pathname),
-    });
+  const reportRuntime = (error: unknown, source: 'boundary' | 'rejection' | ErrorEvent) => {
+    if (!current()) return;
+    const diagnostics = runtimeDiagnostics(error, source);
+    if (!diagnostics?.page) return;
+    queue(
+      {
+        source: 'FRONTEND',
+        code: source === 'rejection' ? 'CLIENT_UNHANDLED_REJECTION' : 'CLIENT_RUNTIME_ERROR',
+        route: diagnostics.page,
+        operation: 'page_render',
+        onboardingStep: currentOnboardingStep(diagnostics.page),
+      },
+      diagnostics,
+    );
   };
-  const rejection = (event: PromiseRejectionEvent) => {
-    // Inspect provenance only. Neither message nor stack is retained or transmitted.
-    const stack = event.reason instanceof Error ? (event.reason.stack ?? '') : '';
-    if (/(?:chrome|moz|safari)-extension:|SyncroRedux|\b(?:classifier|content)\.js/iu.test(stack))
-      return;
-    const sources = stack.match(/https?:\/\/[^\s)]+/gu) ?? [];
-    if (!sources.some(isApplicationScript)) return;
-    queue({
-      source: 'FRONTEND',
-      code: 'CLIENT_UNHANDLED_REJECTION',
-      route: window.location.pathname,
-      operation: 'page_render',
-      onboardingStep: currentOnboardingStep(window.location.pathname),
-    });
-  };
+  const detachBoundary = observeRenderFailures((error) => reportRuntime(error, 'boundary'));
+  const runtimeError = (event: ErrorEvent) => reportRuntime(event.error, event);
+  const rejection = (event: PromiseRejectionEvent) => reportRuntime(event.reason, 'rejection');
   const retry = () => {
     void flush();
   };
@@ -276,6 +285,7 @@ export function attachTechnicalMonitoring(): () => void {
   const timer = window.setInterval(retry, 30_000);
   return () => {
     active = false;
+    detachBoundary();
     cancelResumeFrame();
     abort.abort();
     pending.length = 0;

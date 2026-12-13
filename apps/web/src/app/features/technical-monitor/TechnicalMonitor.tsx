@@ -1,11 +1,10 @@
-import { useState, type FormEvent, type ReactNode } from 'react';
-import { Link, useSearchParams } from 'react-router';
+import { useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { Link, useLocation, useSearchParams } from 'react-router';
 import {
   Activity,
   ArrowLeft,
   ArrowRight,
   CheckCircle2,
-  Clock3,
   RefreshCw,
   Search,
   ShieldAlert,
@@ -14,11 +13,13 @@ import {
 import { isAxiosError } from 'axios';
 import {
   TECHNICAL_INCIDENT_PRIORITIES,
+  TECHNICAL_INCIDENT_SCOPES,
   TECHNICAL_INCIDENT_STATUSES,
   TECHNICAL_RESOLUTION_CODES,
   type TechnicalIncidentDetail,
   type TechnicalIncidentListQuery,
   type TechnicalIncidentPriority,
+  type TechnicalIncidentScope,
   type TechnicalIncidentStatus,
   type TechnicalIncidentUpdateRequest,
   type TechnicalResolutionCode,
@@ -31,13 +32,13 @@ import {
   useTechnicalStats,
   useUpdateTechnicalIncident,
 } from '../../../lib/technical/technical-api';
+import { IncidentDiagnostics } from './IncidentDiagnostics';
 import { TechnicalAccounts } from './TechnicalAccounts';
 import {
   incidentTitle,
   priorityLabels,
   resolutionLabels,
   statusLabels,
-  storageDiagnosticLabel,
   technicalApplicationLabel,
   technicalDate,
 } from './technical-copy';
@@ -94,31 +95,57 @@ function accessRefused(error: unknown) {
   return isAxiosError(error) && error.response?.status === 403;
 }
 
+const inboxStats: Record<TechnicalIncidentScope, { ar: string; en: string; icon: ReactNode }> = {
+  active: { ar: 'تذاكر نشطة', en: 'Active tickets', icon: <Activity size={18} /> },
+  critical: { ar: 'تحتاج تدخلاً عاجلاً', en: 'Critical active', icon: <ShieldAlert size={18} /> },
+  unassigned: { ar: 'بانتظار مسؤول', en: 'Unassigned', icon: <UserRound size={18} /> },
+  resolved: { ar: 'تم حلها', en: 'Resolved', icon: <CheckCircle2 size={18} /> },
+};
+const allTickets = { ar: 'كل التذاكر', en: 'All tickets' };
+const filteredTickets = { ar: 'نتائج التصفية', en: 'Filtered tickets' };
+const backToResults = { ar: 'العودة إلى النتائج', en: 'Back to results' };
+
 function IncidentInbox({ basePath }: { basePath: string }) {
   const { lang } = useLang();
   const ar = lang === 'ar';
   const [params, setParams] = useSearchParams();
-  const status = params.get('status') ?? '';
-  const priority = params.get('priority') ?? '';
+  const results = useRef<HTMLHeadingElement>(null);
+  const scope = TECHNICAL_INCIDENT_SCOPES.find((value) => value === params.get('scope'));
+  const status = TECHNICAL_INCIDENT_STATUSES.find((value) => value === params.get('status'));
+  const priority = TECHNICAL_INCIDENT_PRIORITIES.find((value) => value === params.get('priority'));
   const rawPage = Number(params.get('page') ?? 1);
   const page = Number.isSafeInteger(rawPage) && rawPage > 0 && rawPage <= 1000 ? rawPage : 1;
   const search = (params.get('search') ?? '').slice(0, 100);
   const query: TechnicalIncidentListQuery = {
     page,
     pageSize: 20,
-    ...(TECHNICAL_INCIDENT_STATUSES.includes(status as TechnicalIncidentStatus)
-      ? { status: status as TechnicalIncidentStatus }
-      : {}),
-    ...(TECHNICAL_INCIDENT_PRIORITIES.includes(priority as TechnicalIncidentPriority)
-      ? { priority: priority as TechnicalIncidentPriority }
-      : {}),
-    ...(search ? { search } : {}),
+    ...(scope && { scope }),
+    ...(status && { status }),
+    ...(priority && { priority }),
+    ...(search && { search }),
   };
   const incidents = useTechnicalIncidents(query);
   const stats = useTechnicalStats();
-  function filter(key: string, value: string) {
+  const refined = Boolean(status || priority || search);
+  const resultsLabel = scope ? inboxStats[scope] : refined ? filteredTickets : allTickets;
+  function showScope(nextScope?: TechnicalIncidentScope) {
+    // Counters describe the entire inbox, independent of filters or pagination.
+    setParams(nextScope ? { scope: nextScope } : {}, { preventScrollReset: true });
+    results.current?.focus();
+  }
+  function filter(key: 'search' | 'status' | 'priority', value: string) {
     const next = new URLSearchParams(params);
     next.delete('page');
+    // An incompatible selection switches out of the preset instead of yielding
+    // an impossible combination like "resolved" and "active" at the same time.
+    if (
+      scope &&
+      value &&
+      ((key === 'status' && (scope === 'resolved') !== (value === 'RESOLVED')) ||
+        (key === 'priority' && scope === 'critical' && value !== 'CRITICAL'))
+    ) {
+      next.delete('scope');
+    }
     if (value) next.set(key, value);
     else next.delete(key);
     setParams(next);
@@ -162,28 +189,20 @@ function IncidentInbox({ basePath }: { basePath: string }) {
           {refreshing ? (ar ? 'جارٍ التحديث…' : 'Refreshing…') : ar ? 'تحديث الآن' : 'Refresh now'}
         </button>
       </header>
-      <div className="tm-stats" aria-label={ar ? 'إحصائيات الأعطال' : 'Incident statistics'}>
-        <Stat
-          icon={<Activity size={18} />}
-          label={ar ? 'تذاكر نشطة' : 'Active tickets'}
-          value={stats.data?.active}
-        />
-        <Stat
-          icon={<ShieldAlert size={18} />}
-          label={ar ? 'تحتاج تدخلاً عاجلاً' : 'Critical active'}
-          value={stats.data?.critical}
-          critical
-        />
-        <Stat
-          icon={<UserRound size={18} />}
-          label={ar ? 'بانتظار مسؤول' : 'Unassigned'}
-          value={stats.data?.unassigned}
-        />
-        <Stat
-          icon={<CheckCircle2 size={18} />}
-          label={ar ? 'تم حلها' : 'Resolved'}
-          value={stats.data?.resolved}
-        />
+      <div
+        className="tm-stats"
+        role="group"
+        aria-label={ar ? 'إحصائيات الأعطال' : 'Incident statistics'}
+      >
+        {TECHNICAL_INCIDENT_SCOPES.map((key) => (
+          <Stat
+            key={key}
+            scope={key}
+            value={stats.data?.[key]}
+            selected={scope === key}
+            onClick={() => showScope(scope === key && !refined && page === 1 ? undefined : key)}
+          />
+        ))}
       </div>
       {(stats.isError || incidents.isError) && (
         <div role="alert" className="tm-error">
@@ -214,7 +233,7 @@ function IncidentInbox({ basePath }: { basePath: string }) {
           <div className="tm-row">
             <input
               id="technical-incident-search"
-              key={search}
+              key={params.toString()}
               name="search"
               defaultValue={search}
               maxLength={100}
@@ -271,6 +290,24 @@ function IncidentInbox({ basePath }: { basePath: string }) {
           </p>
         )}
       </div>
+      <div className="tm-row tm-between">
+        <h3
+          id="technical-incident-results"
+          className="tm-results-heading"
+          tabIndex={-1}
+          ref={results}
+          aria-live="polite"
+          aria-atomic="true"
+        >
+          {resultsLabel[lang]}
+          {incidents.data && ` (${incidents.data.total})`}
+        </h3>
+        {(scope || refined) && (
+          <button type="button" className="tm-button" onClick={() => showScope()}>
+            {ar ? 'مسح عوامل التصفية' : 'Clear filters'}
+          </button>
+        )}
+      </div>
       {incidents.isLoading && (
         <p className="tm-card tm-muted" role="status">
           {ar ? 'جارٍ تحميل التذاكر…' : 'Loading tickets…'}
@@ -309,7 +346,10 @@ function IncidentInbox({ basePath }: { basePath: string }) {
             </span>
           </div>
           <h3>
-            <Link to={`${basePath}/${encodeURIComponent(incident.id)}`}>
+            <Link
+              to={`${basePath}/${encodeURIComponent(incident.id)}`}
+              state={{ inboxSearch: params.toString() }}
+            >
               {incidentTitle(incident.code, incident.route, lang)}
             </Link>
           </h3>
@@ -317,6 +357,10 @@ function IncidentInbox({ basePath }: { basePath: string }) {
             {incident.code} · {incident.route}
           </p>
           <div className="tm-metadata">
+            <span>
+              {ar ? 'التطبيق عند آخر ظهور: ' : 'Latest application: '}
+              <strong>{technicalApplicationLabel(incident.application, lang)}</strong>
+            </span>
             <span>
               {ar ? 'آخر ظهور: ' : 'Last seen: '}
               {technicalDate(incident.lastSeenAt, lang)}
@@ -364,30 +408,45 @@ function IncidentInbox({ basePath }: { basePath: string }) {
 }
 
 function Stat({
-  icon,
-  label,
+  scope,
   value,
-  critical = false,
+  selected,
+  onClick,
 }: {
-  icon: ReactNode;
-  label: string;
+  scope: TechnicalIncidentScope;
   value?: number;
-  critical?: boolean;
+  selected: boolean;
+  onClick: () => void;
 }) {
+  const { lang, dir } = useLang();
+  const Indicator = selected ? CheckCircle2 : dir === 'rtl' ? ArrowLeft : ArrowRight;
   return (
-    <div className={`tm-card ${critical ? 'border-rose-200' : ''}`}>
-      <div className="tm-row tm-muted">
-        <span aria-hidden="true">{icon}</span>
-        <span>{label}</span>
-      </div>
-      <span className={`tm-stat-value ${critical ? 'text-rose-700' : ''}`}>{value ?? '—'}</span>
-    </div>
+    <button
+      type="button"
+      className="tm-card tm-stat"
+      aria-controls="technical-incident-results"
+      aria-pressed={selected}
+      onClick={onClick}
+    >
+      <span className="tm-stat-label tm-muted">
+        <span aria-hidden="true">{inboxStats[scope].icon}</span>
+        {inboxStats[scope][lang]}
+      </span>
+      <span className="tm-row tm-between">
+        <span className={`tm-stat-value ${scope === 'critical' ? 'tm-stat-critical' : ''}`}>
+          {value ?? '—'}
+        </span>
+        <Indicator size={18} aria-hidden="true" />
+      </span>
+    </button>
   );
 }
 
 function IncidentDetail({ id, basePath }: { id: string; basePath: string }) {
   const { lang } = useLang();
   const ar = lang === 'ar';
+  const { state } = useLocation();
+  const inboxSearch = typeof state?.inboxSearch === 'string' ? state.inboxSearch : '';
   const query = useTechnicalIncident(id);
   const [editing, setEditing] = useState(false);
   const [accessLost, setAccessLost] = useState(false);
@@ -396,9 +455,9 @@ function IncidentDetail({ id, basePath }: { id: string; basePath: string }) {
   return (
     <section className="tm-stack" aria-labelledby="technical-ticket-title">
       <div className="tm-row tm-between">
-        <Link className="tm-button" to={basePath}>
+        <Link className="tm-button" to={{ pathname: basePath, search: inboxSearch }}>
           {ar ? <ArrowRight size={17} /> : <ArrowLeft size={17} />}
-          {ar ? 'كل التذاكر' : 'All tickets'}
+          {inboxSearch ? backToResults[lang] : allTickets[lang]}
         </Link>
         <button
           className="tm-button"
@@ -486,85 +545,7 @@ function IncidentDetail({ id, basePath }: { id: string; basePath: string }) {
             />
           )}
           <div className="tm-detail-grid">
-            <section className="tm-card tm-stack" aria-labelledby="incident-occurrences">
-              <h3 id="incident-occurrences" className="font-bold">
-                {ar ? 'تفاصيل الظهور الأخيرة' : 'Recent occurrences'}
-              </h3>
-              <p className="tm-muted">
-                {ar
-                  ? 'تُعرض رموز ومسارات تقنية آمنة؛ كلمات المرور ومحتوى الطلبات والصور لا تدخل في التذكرة.'
-                  : 'Safe diagnostic codes and route templates only. Passwords, request bodies and images are excluded.'}
-              </p>
-              <ol className="tm-timeline">
-                {incident.occurrences.map((entry) => (
-                  <li key={entry.id} className="tm-stack">
-                    <div className="tm-row tm-muted">
-                      <Clock3 size={15} aria-hidden="true" />
-                      <time dateTime={entry.createdAt}>{technicalDate(entry.createdAt, lang)}</time>
-                      <span className="tm-badge">
-                        {entry.source === 'SERVER'
-                          ? ar
-                            ? 'الخادم'
-                            : 'Server'
-                          : ar
-                            ? 'المتصفح'
-                            : 'Browser'}
-                      </span>
-                    </div>
-                    <dl className="tm-metadata">
-                      <div>
-                        <dt>{ar ? 'التطبيق' : 'Application'}</dt>
-                        <dd>{technicalApplicationLabel(entry.application, lang)}</dd>
-                      </div>
-                      {entry.statusCode && (
-                        <div>
-                          <dt>{ar ? 'رمز الاستجابة' : 'HTTP status'}</dt>
-                          <dd>{entry.statusCode}</dd>
-                        </div>
-                      )}
-                      {entry.diagnosticCode && (
-                        <div>
-                          <dt>{ar ? 'تشخيص الخدمة' : 'Service diagnosis'}</dt>
-                          <dd>{storageDiagnosticLabel(entry.diagnosticCode, lang)}</dd>
-                          <dd className="tm-code">{entry.diagnosticCode}</dd>
-                        </div>
-                      )}
-                      {entry.onboardingStep && (
-                        <div>
-                          <dt>{ar ? 'الخطوة' : 'Step'}</dt>
-                          <dd className="tm-code">{entry.onboardingStep}</dd>
-                        </div>
-                      )}
-                      {entry.operation && (
-                        <div>
-                          <dt>{ar ? 'العملية' : 'Operation'}</dt>
-                          <dd className="tm-code">{entry.operation}</dd>
-                        </div>
-                      )}
-                      {entry.requestId && (
-                        <div>
-                          <dt>{ar ? 'مرجع الطلب' : 'Request reference'}</dt>
-                          <dd className="tm-code">{entry.requestId}</dd>
-                        </div>
-                      )}
-                      {entry.release && (
-                        <div>
-                          <dt>{ar ? 'الإصدار' : 'Release'}</dt>
-                          <dd className="tm-code">{entry.release}</dd>
-                        </div>
-                      )}
-                    </dl>
-                  </li>
-                ))}
-              </ol>
-              {incident.hasMoreOccurrences && (
-                <p className="tm-muted">
-                  {ar
-                    ? 'تُعرض أحدث الحالات فقط؛ العداد يشمل جميع مرات الظهور.'
-                    : 'Only recent occurrences are shown; the counter includes all occurrences.'}
-                </p>
-              )}
-            </section>
+            <IncidentDiagnostics incident={incident} />
             <section className="tm-card tm-stack" aria-labelledby="incident-timeline">
               <h3 id="incident-timeline" className="font-bold">
                 {ar ? 'سجل المعالجة' : 'Response history'}

@@ -10,16 +10,14 @@ import {
 import * as authApi from '../../lib/auth-api';
 import { sanitizeAuthReturnTo, selectAuthReturnTo } from '../../lib/auth-return-to';
 import { getIntendedApp } from '../../lib/intended-app';
-import { resolveAuthExperience, resolvePostAuthDestination } from '../../lib/auth-experience';
+import { useAuthExperience } from '../../lib/use-auth-experience';
+import { resolvePostAuthDestination } from '../../lib/auth-experience';
 import { LoginScreen } from '../components/auth/AuthScreens';
 import { AuthConfigurationGate } from '../components/auth/AuthConfigurationGate';
 import { AUTH_CONFIG_QUERY_KEY } from '../../lib/auth-policy-query';
 import { AsyncBoundary } from '../AsyncBoundary';
 
 // Login does not fetch sign-up policy orchestration or recovery-only forms.
-const VerifyEmailRoute = lazy(() =>
-  import('./VerifyEmailPage').then((module) => ({ default: module.VerifyEmailPage })),
-);
 const ForgotPasswordScreen = lazy(() =>
   import('../components/auth/ForgotPasswordScreen').then((module) => ({
     default: module.ForgotPasswordScreen,
@@ -67,7 +65,7 @@ export function LoginPage() {
 
   // Theme decision happens at render time — explicit state.app wins,
   // then returnTo prefix, then sessionStorage intent, then default.
-  const experience = resolveAuthExperience({
+  const experience = useAuthExperience({
     explicit: state?.app,
     returnTo,
   });
@@ -151,7 +149,7 @@ export function SignUpPage() {
   const [signupPhone] = useState(peekSignupPhone);
   useEffect(() => clearSignupPhone(), []);
   const returnTo = sanitizeAuthReturnTo(state?.returnTo);
-  const experience = resolveAuthExperience({ explicit: state?.app, returnTo });
+  const experience = useAuthExperience({ explicit: state?.app, returnTo });
 
   return (
     <AuthConfigurationGate experience={experience}>
@@ -227,7 +225,7 @@ export function ForgotPasswordPage() {
     returnTo?: string;
   } | null;
   const returnTo = sanitizeAuthReturnTo(state?.returnTo);
-  const experience = resolveAuthExperience({ explicit: state?.app, returnTo });
+  const experience = useAuthExperience({ explicit: state?.app, returnTo });
   return (
     <AuthConfigurationGate experience={experience} requireConfirmation>
       {(channel) =>
@@ -246,14 +244,5 @@ export function ForgotPasswordPage() {
         )
       }
     </AuthConfigurationGate>
-  );
-}
-
-// Token-link verification loads only when its route is opened.
-export function VerifyEmailPage() {
-  return (
-    <AsyncBoundary>
-      <VerifyEmailRoute />
-    </AsyncBoundary>
   );
 }

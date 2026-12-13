@@ -209,7 +209,16 @@ export function AppSelector() {
           />
         </div>
 
-        <div className="relative w-full max-w-5xl flex justify-end" data-testid="selector-lang">
+        <div
+          className="relative w-full max-w-5xl flex flex-wrap items-center justify-between gap-2"
+          data-testid="selector-lang"
+        >
+          <Link
+            to="/technical/login"
+            className="inline-flex min-h-11 items-center rounded-xl border border-white/30 px-3 text-sm font-semibold text-white hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
+          >
+            {lang === 'ar' ? 'دخول الفريق التقني' : 'Technical team sign-in'}
+          </Link>
           <LangToggle />
         </div>
 

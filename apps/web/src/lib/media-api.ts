@@ -4,9 +4,15 @@
 // and asks the server to verify; what it hands back are server-issued asset
 // ids, never URLs. Whether an asset may be attached is decided by the API from
 // its own records when the request is created.
-import { TECHNICAL_APPLICATION_HEADER } from '@homeservicemarketplace/contracts';
 import { api, API_BASE_URL } from './api';
-import { currentTechnicalApplication, emitTechnicalFailure } from './technical/technical-events';
+import {
+  currentTechnicalApplication,
+  emitTechnicalFailure,
+  technicalDuration,
+  technicalRoute,
+  TECHNICAL_APPLICATION_HEADER,
+  TECHNICAL_PAGE_HEADER,
+} from './technical/technical-events';
 import { authRequestScope, isLocallySignedOut } from './auth-session-boundary';
 import { MAX_REQUEST_MEDIA_ITEMS } from './request-media/constants';
 import {
@@ -79,6 +85,7 @@ export async function uploadFileToPresignedUrl(
   signal?: AbortSignal,
 ): Promise<void> {
   const application = currentTechnicalApplication();
+  const page = technicalRoute(window.location.pathname);
   const scope = authRequestScope();
   const current = () => scope === authRequestScope() && !isLocallySignedOut();
   if (!current()) throw new DOMException('Media upload cancelled.', 'AbortError');
@@ -92,6 +99,12 @@ export async function uploadFileToPresignedUrl(
     // URL authority is validated by the reservation policy. Diagnostics never copy it.
   }
   let response: Response;
+  const startedAt = performance.now();
+  const diagnostics = () => ({
+    method: 'PUT' as const,
+    page: page ?? undefined,
+    durationMs: technicalDuration(startedAt),
+  });
   try {
     response = await fetch(uploadUrl, {
       method: 'PUT',
@@ -102,6 +115,7 @@ export async function uploadFileToPresignedUrl(
         'Content-Type': file.type,
         'If-None-Match': '*',
         ...(localApiUpload ? { [TECHNICAL_APPLICATION_HEADER]: application } : {}),
+        ...(localApiUpload && page ? { [TECHNICAL_PAGE_HEADER]: page } : {}),
       },
       body: file,
       signal,
@@ -116,6 +130,7 @@ export async function uploadFileToPresignedUrl(
       source: 'FRONTEND',
       application,
       code: 'UPLOAD_NETWORK_ERROR',
+      diagnostics: diagnostics(),
       route: '/v1/media/request-attachments/upload',
       operation: 'request_media_upload',
     });
@@ -129,6 +144,7 @@ export async function uploadFileToPresignedUrl(
       source: 'FRONTEND',
       application,
       code: 'UPLOAD_FAILED',
+      diagnostics: diagnostics(),
       route: '/v1/media/request-attachments/upload',
       operation: 'request_media_upload',
       statusCode: response.status,

@@ -80,11 +80,9 @@ const SignUpPage = lazyPage(() =>
 const ForgotPasswordPage = lazyPage(() =>
   import('./pages/AuthPages').then((module) => ({ default: module.ForgotPasswordPage })),
 );
-const CheckEmailPage = lazyPage(() =>
-  import('./pages/CheckEmailPage').then((module) => ({ default: module.CheckEmailPage })),
-);
+const CheckEmailPage = lazyPage(() => import('./pages/CheckEmailPage'));
 const VerifyEmailPage = lazyPage(() =>
-  import('./pages/AuthPages').then((module) => ({ default: module.VerifyEmailPage })),
+  import('./pages/VerifyEmailPage').then((module) => ({ default: module.VerifyEmailPage })),
 );
 // K02 — public Arabic/English legal, operator, contact and subscription
 // pages. No guard: they must open signed out, on a direct link and on reload.

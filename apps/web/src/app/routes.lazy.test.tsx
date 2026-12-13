@@ -50,7 +50,6 @@ vi.mock('./pages/AuthPages', () => {
     LoginPage: AuthPage,
     SignUpPage: AuthPage,
     ForgotPasswordPage: AuthPage,
-    VerifyEmailPage: AuthPage,
   };
 });
 vi.mock('./pages/ResetPasswordPage', () => {

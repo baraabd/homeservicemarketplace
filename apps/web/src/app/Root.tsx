@@ -3,7 +3,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { Outlet, useLocation, useNavigate, useNavigation, useOutletContext } from 'react-router';
 import { AsyncBoundary } from './AsyncBoundary';
 import { ASYNC_COPY } from './async-copy';
-import { Button } from './components/ui/button';
+import { buttonVariants } from './components/ui/button-variants';
 import { Snackbar } from './components/ds/Snackbar';
 import { Toaster } from './components/ui/sonner';
 import { LanguageProvider, useLang } from './i18n/LanguageContext';
@@ -51,13 +51,23 @@ function WizardLoadNotice({
       </div>
       <div className="flex flex-wrap gap-2">
         {failed && (
-          <Button type="button" className="min-h-11" onClick={() => window.location.reload()}>
+          <button
+            type="button"
+            data-slot="button"
+            className={buttonVariants({ className: 'min-h-11' })}
+            onClick={() => window.location.reload()}
+          >
             {copy.reloadPage}
-          </Button>
+          </button>
         )}
-        <Button type="button" variant="outline" className="min-h-11" onClick={onClose}>
+        <button
+          type="button"
+          data-slot="button"
+          className={buttonVariants({ variant: 'outline', className: 'min-h-11' })}
+          onClick={onClose}
+        >
           {copy.close}
-        </Button>
+        </button>
       </div>
     </aside>
   );
@@ -210,9 +220,14 @@ function RootInner() {
     setRecovery(null);
   };
   const recoveryFallback = (
-    <Button type="button" className="m-4 min-h-11" onClick={resumeRecovery}>
+    <button
+      type="button"
+      data-slot="button"
+      className={buttonVariants({ className: 'm-4 min-h-11' })}
+      onClick={resumeRecovery}
+    >
       {lang === 'ar' ? 'استئناف الطلب غير المكتمل' : 'Resume unfinished request'}
-    </Button>
+    </button>
   );
   const ctx: RootContext = { isOffline, openWizard };
 

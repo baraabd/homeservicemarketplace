@@ -72,6 +72,29 @@ describe('AllExceptionsFilter', () => {
       return { captureBestEffort, filter: new AllExceptionsFilter(mkConfig(true), incidents) };
     }
 
+    it.each([
+      ['PrismaClientKnownRequestError', 'P2022', 'DATABASE_SCHEMA_MISMATCH'],
+      ['PrismaClientInitializationError', 'P1001', 'DATABASE_UNAVAILABLE'],
+      ['Error', 'ETIMEDOUT', 'UPSTREAM_TIMEOUT'],
+      ['Error', 'ECONNREFUSED', 'CONNECTION_REFUSED'],
+      ['Error', 'P2022', undefined],
+      ['Error', 'private-code', undefined],
+    ])('maps only recognized infrastructure faults (%s, %s)', (name, code, diagnosticCode) => {
+      const { filter, captureBestEffort } = reporter();
+      const { host } = mkHost({
+        url: '/v1/me/settings',
+        header: (key) => (key === 'X-HSM-Page' ? '/admin/users/private-id?key=private' : undefined),
+      });
+      const cause = Object.assign(new Error('private data'), { name, code });
+      filter.catch(new Error('private data', { cause }), host);
+      expect(captureBestEffort.mock.calls[0][0]).toMatchObject({
+        diagnosticCode,
+        application: 'ADMIN',
+        diagnostics: { page: '/admin/users/:id', method: 'GET' },
+      });
+      expect(JSON.stringify(captureBestEffort.mock.calls)).not.toContain('private');
+    });
+
     it('captures an intake failure once with origin, safe route and correlation, never the description or exception text', () => {
       const { filter, captureBestEffort } = reporter();
       const { host } = mkHost({

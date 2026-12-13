@@ -1,21 +1,20 @@
 import { useCallback, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
-import { Mail, RefreshCcw } from 'lucide-react';
 import * as authApi from '../../lib/auth-api';
-import { recoveryRequestErrorMessage } from '../../lib/auth-errors';
 import { sanitizeAuthReturnTo } from '../../lib/auth-return-to';
-import { resolveAuthExperience } from '../../lib/auth-experience';
+import { useAuthExperience } from '../../lib/use-auth-experience';
+import { Mail, RefreshCcw } from 'lucide-react';
+import { recoveryRequestErrorMessage } from '../../lib/auth-errors';
 import { useLang } from '../i18n/LanguageContext';
 import { Button } from '../components/ds/Button';
 import { TextField } from '../components/ds/TextField';
 
-// ─────────────────────────────────────────────────────────────────────────────
 // CHECK EMAIL PAGE  /check-email
 // Landing page shown after register (state.email) or after forgot-password
 // if the caller chose to redirect here. Offers a "resend verification"
 // action hitting the real backend endpoint.
 // ─────────────────────────────────────────────────────────────────────────────
-export function CheckEmailPage() {
+export default function CheckEmailPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const { lang } = useLang();
@@ -26,7 +25,7 @@ export function CheckEmailPage() {
   } | null;
   const [email, setEmail] = useState(state?.email ?? '');
   const returnTo = sanitizeAuthReturnTo(state?.returnTo);
-  const experience = resolveAuthExperience({ explicit: state?.app, returnTo });
+  const experience = useAuthExperience({ explicit: state?.app, returnTo });
   const [isResending, setIsResending] = useState(false);
   const [resendStatus, setResendStatus] = useState<'idle' | 'sent'>('idle');
   const [error, setError] = useState<string>();
