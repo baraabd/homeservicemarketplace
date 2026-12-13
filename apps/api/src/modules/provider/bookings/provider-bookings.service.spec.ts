@@ -86,6 +86,7 @@ function makeBookingRow(
       idempotencyKey: null,
       currency: null,
       countryCode: null,
+      targetProviderId: null,
       // Sprint 6 — promoted location columns.
       locationCityKey: null,
       locationLat: null,
@@ -120,6 +121,7 @@ function makeBookingRow(
     } as ServiceRequest & { category: ServiceCategory | null },
     bid: {
       id: 'bid-1',
+      isPriorityRanked: false,
       requestId: 'req-1',
       providerId: profile.id,
       amount: 4500,

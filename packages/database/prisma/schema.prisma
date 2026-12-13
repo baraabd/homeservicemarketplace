@@ -290,6 +290,7 @@ model Address {
 }
 
 model Bid {
+  isPriorityRanked    Boolean         @default(false)
   id                  String          @id @default(cuid())
   requestId           String
   providerId          String
@@ -336,6 +337,7 @@ model BookingEvent {
 }
 
 model Booking {
+  execution          JobExecution?
   id                 String              @id @default(cuid())
   requestId          String
   bidId              String              @unique
@@ -599,6 +601,8 @@ model Notification {
 }
 
 model ProviderProfile {
+  directoryHandle          String                           @unique @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  directRequests           ServiceRequest[]                 @relation("DirectRequests")
   id                       String                           @id @default(cuid())
   userId                   String?                          @unique
   displayName              String
@@ -839,6 +843,7 @@ model ProviderProfileServiceCategory {
 // expressible here but is wrong: it would block the legitimate
 // apply → rejected → re-apply flow.
 model ProviderCategoryApplication {
+  specialtyReview   SpecialtyReview?
   id                String                            @id @default(cuid())
   providerProfileId String
   serviceCategoryId String
@@ -938,6 +943,8 @@ model ServiceRequestEvent {
 }
 
 model ServiceRequest {
+  targetProviderId  String?
+  targetProvider    ProviderProfile?              @relation("DirectRequests", fields: [targetProviderId], references: [id], onDelete: Restrict)
   id                String                        @id @default(cuid())
   seekerUserId      String
   categoryId        String?
@@ -989,6 +996,7 @@ model ServiceRequest {
   seeker            User                          @relation(fields: [seekerUserId], references: [id], onDelete: Cascade)
 
   @@unique([seekerUserId, idempotencyKey])
+  @@index([targetProviderId, status, deletedAt])
   @@index([countryCode, status, locationCityKey])
   @@index([categoryId])
   @@index([createdAt])
@@ -1454,6 +1462,7 @@ enum NotificationResourceType {
 }
 
 enum NotificationType {
+  BOOKING_CASH_CONFIRMATION
   BID_RECEIVED
   BID_ACCEPTED
   BOOKING_CREATED
@@ -3425,21 +3434,22 @@ model SubscriptionPlanVersion {
 
 /// One provider purchase of one plan version, priced by the server.
 model MoneyPaymentIntent {
-  id                String                   @id @default(cuid())
-  providerProfileId String
-  planVersionId     String
-  method            MoneyPaymentMethod
-  status            MoneyPaymentIntentStatus @default(CREATED)
-  currency          String                   @db.Char(3)
-  subtotalMinor     BigInt
-  discountMinor     BigInt
-  totalMinor        BigInt
-  couponId          String?
-  idempotencyKey    String                   @unique
-  requestDigest     String                   @db.Char(64)
-  expiresAt         DateTime
-  createdAt         DateTime                 @default(now())
-  updatedAt         DateTime                 @updatedAt
+  shamCashSubmission ShamCashPaymentSubmission?
+  id                 String                     @id @default(cuid())
+  providerProfileId  String
+  planVersionId      String
+  method             MoneyPaymentMethod
+  status             MoneyPaymentIntentStatus   @default(CREATED)
+  currency           String                     @db.Char(3)
+  subtotalMinor      BigInt
+  discountMinor      BigInt
+  totalMinor         BigInt
+  couponId           String?
+  idempotencyKey     String                     @unique
+  requestDigest      String                     @db.Char(64)
+  expiresAt          DateTime
+  createdAt          DateTime                   @default(now())
+  updatedAt          DateTime                   @updatedAt
 
   providerProfile       ProviderProfile             @relation(fields: [providerProfileId], references: [id], onDelete: Restrict)
   planVersion           SubscriptionPlanVersion     @relation(fields: [planVersionId, currency], references: [id, currency], onDelete: Restrict)
@@ -4004,20 +4014,21 @@ model MoneyManualReviewDecision {
 }
 
 model MoneyManualSettlement {
-  id                 String           @id @default(cuid())
-  adapterId          String
-  mode               MoneyAdapterMode
-  accountReference   String
-  referenceCanonical String
-  amountMinor        BigInt
-  currency           String           @db.Char(3)
-  occurredAt         DateTime
-  recordedByUserId   String
-  evidenceSource     String
-  policyVersion      String
-  idempotencyKey     String           @unique
-  requestDigest      String           @db.Char(64)
-  createdAt          DateTime         @default(now())
+  shamCashSubmissions ShamCashPaymentSubmission[]
+  id                  String                      @id @default(cuid())
+  adapterId           String
+  mode                MoneyAdapterMode
+  accountReference    String
+  referenceCanonical  String
+  amountMinor         BigInt
+  currency            String                      @db.Char(3)
+  occurredAt          DateTime
+  recordedByUserId    String
+  evidenceSource      String
+  policyVersion       String
+  idempotencyKey      String                      @unique
+  requestDigest       String                      @db.Char(64)
+  createdAt           DateTime                    @default(now())
 
   recordedBy User                        @relation(fields: [recordedByUserId], references: [id], onDelete: Restrict)
   decisions  MoneyManualReviewDecision[]
@@ -4233,4 +4244,89 @@ model MoneyReconciliationDecision {
   correctionTransaction   LedgerTransaction?      @relation(fields: [correctionTransactionId], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "g3_decision_correction_fk")
 
   @@unique([exceptionId, revision])
+}
+
+/// Annual plan configuration is separate from immutable invoiced plan versions.
+/// The value is validated as a complete AnnualPlan before every read and write.
+model AnnualPlan {
+  code      String   @id
+  version   Int
+  value     Json
+  updatedAt DateTime @default(now()) @updatedAt
+}
+
+model ShamCashGatewayConfig {
+  id        String   @id
+  version   Int
+  value     Json
+  updatedAt DateTime @default(now()) @updatedAt
+}
+
+/// One append-only stream for both plan and gateway revisions.
+model AnnualPlanAudit {
+  id               String   @id @default(cuid())
+  key              String
+  version          Int
+  changedByAdminId String
+  previous         Json
+  next             Json
+  reason           String
+  createdAt        DateTime @default(now())
+
+  @@unique([key, version])
+  @@index([createdAt, id])
+}
+
+model SpecialtyReview {
+  applicationId      String                      @id
+  application        ProviderCategoryApplication @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  planKey            String
+  planVersion        Int
+  approvalMode       String
+  queuePriority      String
+  replacesCategoryId String?
+  aiConfidence       Float?
+  aiRationale        String?
+  reviewedByAdminId  String?
+  reviewedAt         DateTime?
+  createdAt          DateTime                    @default(now())
+
+  @@index([queuePriority, createdAt])
+}
+
+model JobExecution {
+  bookingId           String    @id
+  booking             Booking   @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  queued              Boolean   @default(false)
+  startedAt           DateTime?
+  markedFinishedAt    DateTime?
+  autoCloseAt         DateTime?
+  completedAt         DateTime?
+  autoClosed          Boolean   @default(false)
+  commissionAmountSyp Int       @default(0)
+  paymentMethod       String    @default("CASH")
+
+  @@index([completedAt, autoCloseAt])
+}
+
+/// Independent ShamCash proof snapshots. Ledger, reviewer identity, inspection,
+/// settlement and annual periods use the existing financial authority tables.
+model ShamCashPaymentSubmission {
+  id                 String   @id
+  providerProfileId  String
+  transactionRef     String
+  receiptDigest      String   @db.Char(64)
+  gatewayVersion     Int
+  recipient          String
+  indicativeSypShown BigInt?
+  status             String   @default("pending_review")
+  settlementId       String?
+  createdAt          DateTime @default(now())
+
+  paymentIntent MoneyPaymentIntent     @relation(fields: [id], references: [id], onDelete: Restrict)
+  settlement    MoneyManualSettlement? @relation(fields: [settlementId], references: [id], onDelete: Restrict)
+
+  @@index([settlementId])
+  @@index([providerProfileId, createdAt])
+  @@index([status, createdAt])
 }

@@ -17,6 +17,7 @@ export const NotificationType = {
   // seeker's IN_PROGRESS toast can't surface offline-socket.
   BookingInProgress: 'BOOKING_IN_PROGRESS',
   BookingCancelled: 'BOOKING_CANCELLED',
+  BookingCashConfirmation: 'BOOKING_CASH_CONFIRMATION',
   BookingCompleted: 'BOOKING_COMPLETED',
   MessageReceived: 'MESSAGE_RECEIVED',
   ReviewRequested: 'REVIEW_REQUESTED',

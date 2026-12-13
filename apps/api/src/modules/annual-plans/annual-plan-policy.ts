@@ -1,0 +1,100 @@
+import type { AnnualPlan, AnnualPlanCode, ShamCashConfig } from '@homeservicemarketplace/contracts';
+import { z } from 'zod';
+
+export const planCodes = [
+  'basic',
+  'pro',
+  'pro_plus',
+  'business',
+] as const satisfies readonly AnnualPlanCode[];
+export const billingKeys: Record<AnnualPlanCode, string> = {
+  basic: 'annual-basic',
+  pro: 'annual-pro',
+  pro_plus: 'annual-pro-plus',
+  business: 'annual-business',
+};
+
+const version = z.int().positive().max(2147483646);
+const name = z.string().trim().min(1).max(64);
+const limit = z.int().min(1).max(100);
+
+export const annualPlanSchema: z.ZodType<AnnualPlan> = z
+  .strictObject({
+    code: z.enum(planCodes),
+    version,
+    nameAr: name,
+    nameEn: name,
+    isActive: z.boolean(),
+    annualPriceUsd: z.number().min(0).max(100000).multipleOf(0.01),
+    serviceCommissionSyp: z.literal(0),
+    maxSpecialties: limit.nullable(),
+    specialtyApprovalMode: z.enum(['admin_low_priority', 'ai_auto']),
+    aiConfidenceThreshold: z.number().min(0).max(1),
+    mapDelayMinutes: z.int().min(0).max(1440),
+    maxRadiusKm: z.int().positive().max(500).nullable(),
+    directoryTier: z.enum([
+      'none',
+      'certified_craftsman',
+      'certified_craftsman_plus',
+      'certified_workshop',
+    ]),
+    directBookingEnabled: z.boolean(),
+    maxConcurrentActiveJobs: limit,
+    maxScheduledJobs: z.int().min(0).max(100),
+    allowScheduledQueueWhenBusy: z.boolean(),
+    priorityBidPlacement: z.boolean(),
+    priorityAlerts: z.boolean(),
+    autoCloseHours: z.int().min(1).max(720),
+    maxPortfolioItems: limit,
+    qrCardEnabled: z.boolean(),
+  })
+  .refine(
+    (p) => (p.code === 'basic' ? p.isActive && p.annualPriceUsd === 0 : p.annualPriceUsd > 0),
+    'The fallback plan is always free and available. Paid plans require a positive price.',
+  )
+  .refine(
+    (p) => !p.directBookingEnabled || p.directoryTier !== 'none',
+    'Direct booking requires a directory profile.',
+  )
+  .refine(
+    (p) => !p.allowScheduledQueueWhenBusy || p.maxScheduledJobs > 0,
+    'An enabled queue must have at least one slot.',
+  );
+
+function validQrImage(value: string) {
+  if (!value) return true;
+  if (value.startsWith('data:')) {
+    const match = /^data:image\/(png|jpeg);base64,([A-Za-z0-9+/]+={0,2})$/u.exec(value);
+    if (!match) return false;
+    const bytes = Buffer.from(match[2], 'base64');
+    return (
+      bytes.length > 16 &&
+      bytes.toString('base64') === match[2] &&
+      (match[1] === 'png'
+        ? bytes.subarray(0, 8).toString('hex') === '89504e470d0a1a0a'
+        : bytes.subarray(0, 3).toString('hex') === 'ffd8ff')
+    );
+  }
+  if (value.length > 2048 || !URL.canParse(value)) return false;
+  const url = new URL(value);
+  return url.protocol === 'https:' && !url.username && !url.password;
+}
+
+export const gatewaySchema: z.ZodType<ShamCashConfig> = z
+  .strictObject({
+    version,
+    enabled: z.boolean(),
+    qrImageUrl: z.string().trim().max(65000).refine(validQrImage),
+    recipientLabel: z.string().trim().max(128),
+    instructionsAr: z.string().trim().max(1000),
+    instructionsEn: z.string().trim().max(1000),
+    sypPerUsd: z.number().positive().max(10000000).nullable(),
+  })
+  .refine(
+    (g) => !g.enabled || Boolean(g.qrImageUrl && g.recipientLabel),
+    'An enabled payment destination requires a QR image and recipient.',
+  );
+
+const reason = z.string().trim().min(3).max(500);
+export const planChange = z.strictObject({ plan: annualPlanSchema, reason });
+export const gatewayChange = z.strictObject({ config: gatewaySchema, reason });

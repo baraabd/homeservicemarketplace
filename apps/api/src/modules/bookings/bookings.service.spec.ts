@@ -47,6 +47,7 @@ function makeProvider(over: Partial<ProviderProfile> = {}): ProviderProfile {
     serviceAreaCity: null,
     serviceAreaCityKey: null,
     serviceAreaRevision: 0,
+    directoryHandle: 'de092fa9-1408-4701-9ae3-411bd2baf974',
     // Sprint 7 — lifecycle axes; null until the backfill runs.
     onboardingState: null,
     verificationState: null,
@@ -122,6 +123,7 @@ function makeRequest(over: Partial<ServiceRequest> = {}): ServiceRequest & {
     customServiceText: null,
     description: 'Leaky tap under the kitchen sink',
     status: 'BID_ACCEPTED',
+    targetProviderId: null,
     scheduleType: 'ASAP',
     scheduledAt: null,
     addressId: null,
@@ -144,6 +146,7 @@ function makeRequest(over: Partial<ServiceRequest> = {}): ServiceRequest & {
 function makeBid(over: Partial<Bid> = {}): Bid {
   return {
     id: 'bid-1',
+    isPriorityRanked: false,
     requestId: 'req-1',
     providerId: 'pp-1',
     amount: 35,
