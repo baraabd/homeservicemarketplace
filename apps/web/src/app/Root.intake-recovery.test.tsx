@@ -10,9 +10,10 @@ import { AUTH_BOUNDARY_KEY, invalidateAuthRequests } from '../lib/auth-session-b
 import { GuestOnly, RequireAuth } from '../lib/route-guards';
 import { Root, useRootContext } from './Root';
 import { intakeTestView, INTAKE_TEST_CATALOG } from './features/request-intake/testFixtures';
-import type {
-  RequestIntakeController,
-  RequestIntakeRecovery,
+import {
+  useRequestIntake,
+  type RequestIntakeController,
+  type RequestIntakeRecovery,
 } from './features/request-intake/useRequestIntake';
 
 const noticeState = vi.hoisted(() => ({ mode: 'ready' as 'ready' | 'pending' | 'failed' }));
@@ -42,8 +43,9 @@ vi.mock('./components/ui/sonner', () => ({ Toaster: () => null }));
 vi.mock('./components/ds/Snackbar', () => ({ Snackbar: () => null }));
 // Keep the real intake hook and its transport under the real Root/AuthProvider
 // lifetime. The probe removes unrelated map/media UI from this identity test.
-vi.mock('./components/wizard/JobWizardModal', async () => {
-  const { useRequestIntake } = await import('./features/request-intake/useRequestIntake');
+// Import the real hook with the suite so its source transformation isn't
+// charged to a user interaction while the first lazy wizard mounts.
+vi.mock('./components/wizard/JobWizardModal', () => {
   return {
     JobWizardModal: function WizardProbe({
       categoryId,
@@ -235,7 +237,11 @@ describe('Request intake recovery through the real authenticated layout lifetime
     await expireWhileSaving();
     await signIn();
     expect(screen.queryByTestId('intake-form')).toBeNull();
-    const resume = await screen.findByRole('button', { name: 'Resume unfinished request' });
+    // The fallback and final notice share the Resume label. Wait for the
+    // notice's own action before holding a reference to its Resume button.
+    // The pending and failed cases below exercise the fallback separately.
+    await screen.findByRole('button', { name: 'Discard unsaved edits' });
+    const resume = screen.getByRole('button', { name: 'Resume unfinished request' });
     expect(mock.history.patch).toHaveLength(1);
     expect(mock.history.get.filter((request) => request.url === DRAFT)).toHaveLength(0);
     fireEvent.click(resume);

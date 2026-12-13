@@ -1,13 +1,15 @@
 import { createBrowserRouter, redirect } from 'react-router';
 import { Root } from './Root';
-import { AppSelector } from './pages/AppSelector';
 import { RequireAuth, RequireAdmin, RequireTechnical, GuestOnly } from '../lib/route-guards';
 import { lazyPage } from './lazy-page';
 
-// The selector and shared shell are the initial graph. Each experience loads
+// Authenticated deep links skip the public selector. Each experience loads
 // only when its existing guard permits it to mount. Keep these wrappers stable:
 // the four seeker tab paths share one component, and onboarding keeps its
 // autosave layout above the hub/task routes throughout navigation.
+const AppSelector = lazyPage(() =>
+  import('./pages/AppSelector').then((module) => ({ default: module.AppSelector })),
+);
 const DisputesPage = lazyPage(
   () => import('./pages/DisputesPage').then((module) => ({ default: module.DisputesPage })),
   { standalone: true },
@@ -79,7 +81,7 @@ const ForgotPasswordPage = lazyPage(() =>
   import('./pages/AuthPages').then((module) => ({ default: module.ForgotPasswordPage })),
 );
 const CheckEmailPage = lazyPage(() =>
-  import('./pages/AuthPages').then((module) => ({ default: module.CheckEmailPage })),
+  import('./pages/CheckEmailPage').then((module) => ({ default: module.CheckEmailPage })),
 );
 const VerifyEmailPage = lazyPage(() =>
   import('./pages/AuthPages').then((module) => ({ default: module.VerifyEmailPage })),

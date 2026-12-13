@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { LAUNCH_MARKET } from '@homeservicemarketplace/contracts';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { AnimatePresence, motion } from 'motion/react';
@@ -35,7 +35,7 @@ import { flattenNotificationPages } from '../../../lib/notification-pages';
 import { ChatScreen } from '../chat/ChatScreen';
 import { ChatPagination } from '../chat/ChatPagination';
 import { Snackbar } from '../ds/Snackbar';
-import { ProfileTab } from '../profile/ProfileTab';
+import { AsyncBoundary } from '../../AsyncBoundary';
 import { TabSkeleton } from '../ui/SkeletonLoader';
 import { useLang, LangToggle } from '../../i18n/LanguageContext';
 import { formatServiceAddressForDisplay } from '../../../lib/address-display';
@@ -64,6 +64,12 @@ import {
   type NotificationTarget,
 } from '../../../lib/realtime/notification-target';
 import { setNotificationTargetHandler } from '../../../lib/realtime/notification-target-handler';
+
+// Keep profile editing, saved addresses and completed posts off the initial
+// home path. Tab navigation and notification state stay in the mounted shell.
+const ProfileTab = lazy(() =>
+  import('../profile/ProfileTab').then((module) => ({ default: module.ProfileTab })),
+);
 
 // ─── Tab routing ──────────────────────────────────────────────────────────────
 const TAB_PATHS: Record<string, string> = {
@@ -1337,19 +1343,21 @@ export function HomeScreen({ isOffline, onServiceSelect }: HomeScreenProps) {
             exit={{ opacity: 0 }}
             transition={{ duration: 0.18 }}
           >
-            <ProfileTab
-              notifications={notifications}
-              onMarkAllRead={markAllRead}
-              onMarkRead={markRead}
-              unreadCount={unreadCount}
-              notificationsStatus={notificationsStatus}
-              onRetryNotifications={retryNotifications}
-              // Sprint 7.12 — Completed Posts → JobDetailView. The
-              // ProfileTab closes its CompletedPostsPage first then
-              // calls this back so the booking-detail overlay slides
-              // in over the Profile list (same flow as Bookings tab).
-              onOpenBooking={(bookingId) => setJobDetail({ kind: 'booking', id: bookingId })}
-            />
+            <AsyncBoundary loading={<TabSkeleton tab="profile" />}>
+              <ProfileTab
+                notifications={notifications}
+                onMarkAllRead={markAllRead}
+                onMarkRead={markRead}
+                unreadCount={unreadCount}
+                notificationsStatus={notificationsStatus}
+                onRetryNotifications={retryNotifications}
+                // Sprint 7.12 — Completed Posts → JobDetailView. The
+                // ProfileTab closes its CompletedPostsPage first then
+                // calls this back so the booking-detail overlay slides
+                // in over the Profile list (same flow as Bookings tab).
+                onOpenBooking={(bookingId) => setJobDetail({ kind: 'booking', id: bookingId })}
+              />
+            </AsyncBoundary>
           </motion.div>
         );
 
