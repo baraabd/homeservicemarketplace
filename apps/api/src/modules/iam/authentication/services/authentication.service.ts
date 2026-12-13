@@ -29,6 +29,7 @@ import { SecurityEventsBus } from '../../../../shared/security-events/security-e
 import type { LegalAcceptanceInput } from '@homeservicemarketplace/contracts';
 
 import { AuditService } from '../../audit/audit.service';
+import { isDedicatedTechnicalAccount } from '../../authorization/technical-role';
 import { LegalAcceptanceService } from '../../legal/legal-acceptance.service';
 import { isInGoodStanding } from '../helpers/account-standing';
 import {
@@ -423,10 +424,20 @@ export class AuthenticationService {
       if (this.attempts.isLocked(found))
         throw new UnauthorizedException({ code: 'AUTH_ACCOUNT_LOCKED' });
       const recoveringRegistration = found.status === 'PENDING_VERIFICATION';
-      if (!recoveringRegistration && !hasVerifiedContact(found, contact))
-        throw new ForbiddenException({ code: 'AUTH_ACCOUNT_UNVERIFIED' });
-      if (!recoveringRegistration && !isInGoodStanding(found))
-        throw new UnauthorizedException({ code: 'AUTH_INVALID_CREDENTIALS' });
+      if (!recoveringRegistration) {
+        if (!isInGoodStanding(found))
+          throw new UnauthorizedException({ code: 'AUTH_INVALID_CREDENTIALS' });
+        // Dedicated team accounts have no email verification step. Only reveal the
+        // other entry point after password proof, account checks and the row lock.
+        const memberships = await this.users.listRoles(found.id, trx);
+        if (isDedicatedTechnicalAccount(memberships.map(({ role }) => role.name))) {
+          if (found.mfaEnabled)
+            throw new UnauthorizedException({ code: 'AUTH_INVALID_CREDENTIALS' });
+          throw new ForbiddenException({ code: 'AUTH_TECHNICAL_LOGIN_REQUIRED' });
+        }
+        if (!hasVerifiedContact(found, contact))
+          throw new ForbiddenException({ code: 'AUTH_ACCOUNT_UNVERIFIED' });
+      }
 
       // Credentials are valid: reset the failure counter NOW so a legitimate
       // user isn't locked out by having typed the password correctly but

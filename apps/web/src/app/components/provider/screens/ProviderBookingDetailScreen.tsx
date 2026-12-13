@@ -23,6 +23,8 @@ import {
 } from '../../../features/provider-ui';
 import { BookingActions } from '../bookings/BookingActions';
 import { BookingMessageButton } from '../bookings/BookingMessageButton';
+import { RequestNotes } from '../../ds/RequestNotes';
+import { BidNote } from '../../ds/BidNote';
 import {
   BOOKING_COPY,
   BOOKING_STATUS_TONE,
@@ -52,11 +54,9 @@ const COPY = {
     service: 'Service',
     customer: 'Customer',
     offer: 'Agreed offer',
-    note: 'Your note',
     when: 'When',
     asap: 'As soon as possible',
     where: 'Where',
-    description: 'Request',
     history: 'History',
     historyFailed: 'Couldn’t load the history.',
     actions: 'Actions',
@@ -72,11 +72,9 @@ const COPY = {
     service: 'الخدمة',
     customer: 'العميل',
     offer: 'العرض المتفق عليه',
-    note: 'ملاحظتك',
     when: 'الموعد',
     asap: 'في أقرب وقت ممكن',
     where: 'المكان',
-    description: 'الطلب',
     history: 'السجل',
     historyFailed: 'تعذّر تحميل السجل.',
     actions: 'الإجراءات',
@@ -217,27 +215,11 @@ export function ProviderBookingDetailScreen() {
                 </dd>
               </div>
             )}
-            {b.description && (
-              <div className="sm:col-span-2">
-                <dt className="text-pv-label text-pv-muted">{c.description}</dt>
-                <dd
-                  dir="auto"
-                  className="whitespace-pre-line break-words text-pv-body text-pv-text"
-                >
-                  {b.description}
-                </dd>
-              </div>
-            )}
-            {b.bidNote && (
-              <div className="sm:col-span-2">
-                <dt className="text-pv-label text-pv-muted">{c.note}</dt>
-                <dd dir="auto" className="break-words text-pv-body text-pv-text">
-                  {b.bidNote}
-                </dd>
-              </div>
-            )}
           </dl>
         </ProviderCard>
+
+        <RequestNotes description={b.description} lang={language} />
+        <BidNote note={b.bidNote} lang={language} viewer="provider" />
 
         <ProviderSection title={c.actions}>
           <BookingActions bookingId={b.id} status={b.status} />

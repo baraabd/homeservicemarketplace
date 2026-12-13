@@ -82,6 +82,28 @@ describe('MyBidsScreen — R17-E', () => {
     expect(screen.getByTestId('provider-bid-price-b-hourly')).toHaveTextContent('per hour');
   });
 
+  it('shows the request distance and its origin on Arabic bid cards', async () => {
+    window.localStorage.setItem('hsm.lang', 'ar');
+    const exact = bid('exact', 'PENDING');
+    const estimate = bid('estimate', 'PENDING');
+    mock.onGet('/v1/provider/bids').reply(200, {
+      items: [
+        { ...exact, request: { ...exact.request, distanceKm: 0.6 } },
+        { ...estimate, request: { ...estimate.request, estimatedDistanceKm: 1.7 } },
+        bid('missing', 'PENDING'),
+      ],
+      nextCursor: null,
+    });
+    renderScreen();
+    const card = await screen.findByTestId('provider-bid-exact');
+    expect(card).toHaveTextContent('600 م');
+    expect(card).toHaveTextContent('من موقع عملك');
+    const city = screen.getByTestId('provider-bid-estimate');
+    expect(city).toHaveTextContent('1.7 كم');
+    expect(city).toHaveTextContent('تقديريًا');
+    expect(screen.getByTestId('provider-bid-missing')).toHaveTextContent('المسافة غير متاحة');
+  });
+
   it('shows a withdrawn bid as withdrawn, with no actions', async () => {
     mock.onGet('/v1/provider/bids').reply(200, {
       items: [bid('b-gone', 'WITHDRAWN')],

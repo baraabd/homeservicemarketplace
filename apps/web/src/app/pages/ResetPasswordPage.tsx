@@ -4,7 +4,7 @@ import { CheckCircle2, Eye, EyeOff, Lock } from 'lucide-react';
 import * as authApi from '../../lib/auth-api';
 import { resetPasswordErrorMessage } from '../../lib/auth-errors';
 import { sanitizeAuthReturnTo } from '../../lib/auth-return-to';
-import { resolveAuthExperience } from '../../lib/auth-experience';
+import { useAuthExperience } from '../../lib/use-auth-experience';
 import { Button } from '../components/ds/Button';
 import { TextField } from '../components/ds/TextField';
 
@@ -23,7 +23,7 @@ export default function ResetPasswordPage() {
   // Password-reset links arrive cold from email — we lean on the same
   // explicit-state + intent fallback that VerifyEmailPage uses.
   const returnTo = sanitizeAuthReturnTo(state?.returnTo);
-  const experience = resolveAuthExperience({ explicit: state?.app, returnTo });
+  const experience = useAuthExperience({ explicit: state?.app, returnTo });
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const [showPw, setShowPw] = useState(false);

@@ -6,6 +6,7 @@ export type LeadStatus = 'pending' | 'active' | 'completed' | 'cancelled';
 export interface LeadCardProps {
   id: string;
   service: string;
+  description?: string | null;
   status: LeadStatus;
   proName?: string;
   proInitials?: string;

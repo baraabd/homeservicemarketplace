@@ -4,7 +4,7 @@ import { CheckCircle2, XCircle, Loader2 } from 'lucide-react';
 import { useAuth } from '../../lib/auth-provider';
 import * as authApi from '../../lib/auth-api';
 import { sanitizeAuthReturnTo } from '../../lib/auth-return-to';
-import { resolveAuthExperience } from '../../lib/auth-experience';
+import { useAuthExperience } from '../../lib/use-auth-experience';
 import { useLang } from '../i18n/LanguageContext';
 import { Button } from '../components/ds/Button';
 
@@ -68,7 +68,7 @@ export function VerifyEmailPage() {
   // a fresh tab) so there's no react-router state — we resolve from
   // sessionStorage intent + the explicit state override.
   const returnTo = sanitizeAuthReturnTo(state?.returnTo);
-  const experience = resolveAuthExperience({ explicit: state?.app, returnTo });
+  const experience = useAuthExperience({ explicit: state?.app, returnTo });
 
   useEffect(() => {
     if (!token) {
