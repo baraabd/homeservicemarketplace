@@ -227,6 +227,26 @@ test('verified city centres render without a geocoder and tile failures have an 
   await expect(page.getByText('No jobs right now', { exact: true })).toBeVisible();
 });
 
+test('an Arabic provider can open a card and quote when the map cannot load', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await installProviderMarketWorkspace(page, 'ar', {
+    profile: SY_PROFILE,
+    tileFailure: true,
+    requests: [SYRIAN_REQUEST],
+  });
+  await page.goto('/provider/jobs');
+  const retry = page.getByTestId('provider-jobs-map-area').getByRole('button', {
+    name: 'إعادة المحاولة',
+  });
+  await expect(retry).toBeVisible();
+  await page.getByTestId('pull-up-control').press('Enter');
+  await expect(retry).toHaveCount(0);
+  await page.getByTestId('job-card-request-sy').click();
+  await page.getByTestId('job-detail-place-bid').click();
+  await expect(page.getByText('تقديم عرض', { exact: true })).toBeVisible();
+  await expect(retry).toHaveCount(0);
+});
+
 test('contradictory legacy country/city or an outside-country pin cannot render a misleading map', async ({
   page,
 }) => {

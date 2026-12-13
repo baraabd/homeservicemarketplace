@@ -1132,19 +1132,12 @@ export function LiveJobsScreen() {
     }
   };
 
+  const mapControlsVisible = !sheetOpen && !detailReq && !biddingReq;
   return (
     <div className="absolute inset-0 flex flex-col overflow-hidden">
-      {/* Map */}
-      <div className="flex-1 relative overflow-hidden" data-testid="provider-jobs-map-area">
-        {/*
-          Leaflet's MapContainer renders its own DOM tree (panes for
-          tiles / markers / popups) with internal z-indices up to ~700.
-          Sibling overlays below use z-[1000]+ so the status pills and
-          drag handle stay above popups; the AnimatePresence-wrapped
-          BottomSheet is a SIBLING of this map div (one level up) and
-          its z-20 already wins because its stacking context is at the
-          parent flex level, not inside Leaflet's pane stack.
-        */}
+      {/* Keep Leaflet panes and positioned controls inside the map's own
+          stacking context, below the request list, details and bid form. */}
+      <div className="flex-1 relative isolate overflow-hidden" data-testid="provider-jobs-map-area">
         {/*
           The map remains unmounted until the approved work area has a real
           coordinate. Lookup errors are explicit, without selecting a city.
@@ -1215,7 +1208,7 @@ export function LiveJobsScreen() {
           </MapContainer>
         )}
 
-        {tileFailed && (
+        {tileFailed && mapControlsVisible && (
           <div
             role="status"
             className="absolute bottom-28 start-4 end-4 z-[900] rounded-xl bg-white/95 p-3 text-center text-sm text-slate-800 shadow dark:bg-slate-800/95 dark:text-white"
@@ -1271,7 +1264,7 @@ export function LiveJobsScreen() {
           </div>
         </div>
 
-        {mapAccess && !feedError && !sheetOpen && !detailReq && !biddingReq && (
+        {mapAccess && !feedError && mapControlsVisible && (
           <div className="absolute top-16 start-4 end-4 z-[900] mx-auto max-w-lg">
             <MapAccessBanner
               access={mapAccess}
@@ -1281,14 +1274,7 @@ export function LiveJobsScreen() {
           </div>
         )}
 
-        {/* Drag handle — the floating pull-up affordance. It sits at
-            z-[1000] (above Leaflet's popup panes), which is ABOVE the
-            detail overlay / bidding modal (z-40); so we must hide it
-            whenever a blocking surface is open, otherwise it floats over
-            the request detail and covers the Place Bid CTA. Hidden when:
-            the bottom sheet is open, the request-detail overlay is open,
-            or the bidding modal is open. */}
-        {!sheetOpen && !detailReq && !biddingReq && (
+        {mapControlsVisible && (
           <div className="pointer-events-none absolute inset-x-0 bottom-4 z-[1000] flex justify-center px-4">
             <PullUpControl
               label={L.drag}
