@@ -51,6 +51,22 @@ const enabled = process.env.RUN_DB_INTEGRATION === '1';
       select: { id: true },
     });
     const requestIds = { in: requests.map((r) => r.id) };
+    // Capture only K02-owned announcements before deleting their sources.
+    // The global worker can otherwise claim them in the next outbox suite.
+    const notificationIds = (
+      await db.notification.findMany({
+        where: { userId: { in: [P.user, S.user] } },
+        select: { id: true },
+      })
+    ).map((row) => row.id);
+    await db.outboxEvent.deleteMany({
+      where: {
+        OR: [
+          { aggregateType: 'ServiceRequest', aggregateId: requestIds },
+          { aggregateType: 'Notification', aggregateId: { in: notificationIds } },
+        ],
+      },
+    });
     await db.bookingEvent.deleteMany({ where: { booking: { requestId: requestIds } } });
     await db.booking.deleteMany({ where: { requestId: requestIds } });
     await db.bid.deleteMany({ where: { requestId: requestIds } });

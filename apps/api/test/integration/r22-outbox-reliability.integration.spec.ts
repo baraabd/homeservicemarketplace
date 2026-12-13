@@ -8,12 +8,12 @@
 // bounded graceful shutdown, post-commit visibility and poison isolation.
 // The two-process crash suite is r22-outbox-process.integration.spec.ts.
 //
-// Gated by RUN_DB_INTEGRATION=1 and holds the exclusive `outbox` advisory lock,
-// exactly like the Sprint 6 suite: a queue consumer needs the queue to itself.
+// The worker reads a whole queue. Give each suite its own migrated database
+// so concurrent producers and cleanup cannot change the claimed batch.
 
 export {};
 
-import { acquireAdvisoryLock, type HeldLock } from '../support/db-isolation';
+import { createIsolatedDatabase, type IsolatedDatabase } from '../support/isolated-database';
 import {
   cleanup,
   deferred,
@@ -39,7 +39,7 @@ d('R22 outbox reliability (real Postgres)', () => {
   let OutboxRepository: any;
   let OutboxWorker: any;
   let repo: any;
-  let lock: HeldLock;
+  let database: IsolatedDatabase | undefined;
   const userId = `${R22_PREFIX}user-1`;
 
   function worker(handlers: any[], over: Record<string, unknown> = {}, metrics = makeMetrics()) {
@@ -52,21 +52,20 @@ d('R22 outbox reliability (real Postgres)', () => {
   }
 
   beforeAll(async () => {
-    lock = await acquireAdvisoryLock('outbox', 'exclusive');
-    ({ prisma, OutboxRepository, OutboxWorker } = loadOutbox());
+    database = await createIsolatedDatabase('r22_reliability');
+    prisma = database.prisma;
+    ({ OutboxRepository, OutboxWorker } = loadOutbox());
     repo = new OutboxRepository({ client: prisma });
     await cleanup(prisma);
     await ensureUser(prisma, userId);
   });
 
   afterEach(async () => {
-    await cleanup(prisma);
+    if (prisma) await cleanup(prisma);
   });
 
   afterAll(async () => {
-    await cleanup(prisma);
-    await prisma.user.deleteMany({ where: { id: { startsWith: R22_PREFIX } } });
-    await lock?.release();
+    await database?.dispose();
   });
 
   // ── post-commit publication ──────────────────────────────────────────────
