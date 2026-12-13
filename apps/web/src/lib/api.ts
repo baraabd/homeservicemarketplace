@@ -7,7 +7,9 @@ import { csrfCookieName, readCsrfCookie } from './auth-cookie-names';
 import {
   captureTechnicalTransportFailure,
   currentTechnicalApplication,
+  technicalRoute,
   TECHNICAL_APPLICATION_HEADER,
+  TECHNICAL_PAGE_HEADER,
 } from './technical/technical-events';
 import { createDocumentReadGate } from './document-read-gate';
 
@@ -18,6 +20,8 @@ interface RetryableConfig extends InternalAxiosRequestConfig {
   _authScope?: string;
   _refreshGeneration?: number;
   _csrfAtDispatch?: string;
+  _technicalPage?: string | null;
+  _startedAt?: number;
 }
 function requireCurrentScope(config?: RetryableConfig): void {
   // This exact GET returns public delivery policy, never an account identity.
@@ -76,6 +80,10 @@ api.interceptors.request.use(async (config: RetryableConfig) => {
   // Preserve the originating surface across navigation and an auth retry.
   if (!config.headers.has(TECHNICAL_APPLICATION_HEADER))
     config.headers.set(TECHNICAL_APPLICATION_HEADER, currentTechnicalApplication());
+  if (config._technicalPage === undefined)
+    config._technicalPage = technicalRoute(window.location.pathname);
+  if (config.baseURL === API_BASE_URL && config.url?.startsWith('/v1/'))
+    config.headers.set(TECHNICAL_PAGE_HEADER, config._technicalPage);
   const method = (config.method ?? 'get').toUpperCase();
   if (method === 'GET') {
     let ready = documentReads.wait(config.signal);
@@ -101,6 +109,8 @@ api.interceptors.request.use(async (config: RetryableConfig) => {
       config.headers.set('X-CSRF-Token', csrf);
     }
   }
+  // Measure this transport attempt after any document gate or session retry.
+  config._startedAt = performance.now();
   return config;
 });
 
@@ -197,6 +207,8 @@ api.interceptors.response.use(
       code: error.code,
       method: config?.method,
       application: config?.headers.get(TECHNICAL_APPLICATION_HEADER),
+      page: config?._technicalPage,
+      startedAt: config?._startedAt,
       hasResponse: !!error.response,
       cancelled: axios.isCancel(error),
     });

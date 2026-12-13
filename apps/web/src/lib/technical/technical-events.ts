@@ -1,14 +1,17 @@
 import type {
   TECHNICAL_APPLICATION_HEADER as SHARED_APPLICATION_HEADER,
+  TECHNICAL_PAGE_HEADER as SHARED_PAGE_HEADER,
   TechnicalApplication,
   TechnicalIncidentReportRequest,
   TechnicalOnboardingStep,
 } from '@homeservicemarketplace/contracts';
+import { getIntendedApp, type IntendedApp } from '../intended-app';
 
 // This metadata boundary is loaded before sign-in. Keep runtime constants local
 // and bind their shape to shared types without importing the CommonJS barrel.
 export const TECHNICAL_APPLICATION_HEADER =
   'X-HSM-Application' satisfies typeof SHARED_APPLICATION_HEADER;
+export const TECHNICAL_PAGE_HEADER = 'X-HSM-Page' satisfies typeof SHARED_PAGE_HEADER;
 const APPLICATIONS = {
   SEEKER: true,
   PROVIDER: true,
@@ -27,6 +30,13 @@ export const TECHNICAL_FAILURE_EVENT = 'hsm:technical-failure';
 const SEGMENTS = new Set([
   'v1',
   'auth',
+  'select',
+  'login',
+  'signup',
+  'verify-email',
+  'check-email',
+  'forgot-password',
+  'reset-password',
   'me',
   'provider',
   'providers',
@@ -68,6 +78,13 @@ const SEGMENTS = new Set([
   'documents',
   'consent',
   'admin',
+  'users',
+  'technical-team',
+  'disputes',
+  'manual-payments',
+  'my-plan',
+  'financial-operations',
+  'financial-history',
   'home',
   'requests',
   'jobs',
@@ -133,7 +150,8 @@ const ONBOARDING_STEPS = new Set([
 
 /** Redact identifiers and discard every query/hash before data leaves the browser. */
 export function technicalRoute(raw: string): string | null {
-  if (!raw.startsWith('/') || raw.startsWith('//') || raw.length > 2048) return null;
+  if (typeof raw !== 'string' || !raw.startsWith('/') || raw.startsWith('//') || raw.length > 2048)
+    return null;
   const path = raw.split(/[?#]/u, 1)[0];
   if (/^\/(?:v1\/)?(?:technical|auth)(?:\/|$)/u.test(path) || path.includes('technical-errors'))
     return null;
@@ -155,6 +173,16 @@ export function currentOnboardingStep(pathname: string): TechnicalOnboardingStep
     : undefined;
 }
 
+// Only the current branded auth screen may override a launcher choice.
+// The return URL and any router state stay outside incident metadata.
+let renderedAuthApp: IntendedApp | undefined;
+export function bindAuthApplication(app: IntendedApp) {
+  renderedAuthApp = app;
+  return () => {
+    renderedAuthApp = undefined;
+  };
+}
+
 /** Fixed UI context, independent of roles and never used to authorize a request. */
 export function currentTechnicalApplication(
   pathname = window.location.pathname,
@@ -162,6 +190,14 @@ export function currentTechnicalApplication(
   if (/^\/admin(?:\/|$)/u.test(pathname)) return 'ADMIN';
   if (/^\/technical(?:\/|$)/u.test(pathname)) return 'TECHNICAL';
   if (/^\/provider(?:\/|$)/u.test(pathname)) return 'PROVIDER';
+  // Only authentication screens follow the explicit app chosen in this tab.
+  // A stale intent cannot label the shared selector or disputes workspace.
+  if (
+    /^\/(?:login|signup|verify-email|check-email|forgot-password|reset-password)\/?$/u.test(
+      pathname,
+    )
+  )
+    return technicalApplication((renderedAuthApp ?? getIntendedApp())?.toUpperCase()) ?? 'UNKNOWN';
   if (
     /^\/(?:home|requests|leads|jobs|bids|bookings|profile|notifications|support)(?:\/|$)/u.test(
       pathname,
@@ -179,18 +215,25 @@ export function emitTechnicalFailure(detail: TechnicalFailureEvent): void {
   window.dispatchEvent(new CustomEvent<TechnicalFailureEvent>(TECHNICAL_FAILURE_EVENT, { detail }));
 }
 
+export function technicalDuration(startedAt: number): number {
+  return Math.max(0, Math.min(600_000, Math.round(performance.now() - startedAt)));
+}
+
 /** Server responses are recorded server-side; this only observes missing transport replies. */
 export function captureTechnicalTransportFailure(input: {
   url?: string;
   code?: string;
   method?: string;
   application?: unknown;
+  page?: string | null;
+  startedAt?: number;
   hasResponse: boolean;
   cancelled: boolean;
 }): void {
   if (input.hasResponse || input.cancelled || !input.url) return;
   const route = technicalRoute(input.url);
   if (!route) return;
+  const page = input.page === undefined ? technicalRoute(window.location.pathname) : input.page;
   emitTechnicalFailure({
     source: 'FRONTEND',
     application: technicalApplication(input.application) ?? currentTechnicalApplication(),
@@ -201,32 +244,22 @@ export function captureTechnicalTransportFailure(input: {
     route,
     operation: 'api_request',
     method: input.method,
-    onboardingStep: currentOnboardingStep(window.location.pathname),
+    onboardingStep: page ? currentOnboardingStep(page) : undefined,
+    diagnostics: {
+      page: page ?? undefined,
+      durationMs: input.startedAt === undefined ? undefined : technicalDuration(input.startedAt),
+    },
   });
 }
 
-/** Browser extensions and third-party scripts are not application incidents. */
-export function isApplicationScript(source: string): boolean {
-  try {
-    const url = new URL(source, window.location.origin);
-    return (
-      url.origin === window.location.origin &&
-      /^\/(?:assets|src)\//u.test(url.pathname) &&
-      !/(?:^|\/)(?:classifier|content)\.js$/iu.test(url.pathname)
-    );
-  } catch {
-    return false;
-  }
+// Keep caught exceptions in-process. Raw errors must never be attached to a
+// CustomEvent, even temporarily. Only the authenticated observer parses them.
+const renderObservers = new Set<(error: unknown) => void>();
+export function observeRenderFailures(observer: (error: unknown) => void) {
+  renderObservers.add(observer);
+  return () => renderObservers.delete(observer);
 }
 
-export function captureTechnicalRenderFailure(): void {
-  const route = technicalRoute(window.location.pathname);
-  if (route)
-    emitTechnicalFailure({
-      source: 'FRONTEND',
-      code: 'CLIENT_RUNTIME_ERROR',
-      route,
-      operation: 'page_render',
-      onboardingStep: currentOnboardingStep(window.location.pathname),
-    });
+export function captureTechnicalRenderFailure(error: unknown): void {
+  for (const observer of renderObservers) observer(error);
 }

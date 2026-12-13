@@ -76,6 +76,7 @@ describe('S05 request upload orchestration', () => {
         source: 'FRONTEND',
         application: 'SEEKER',
         code: 'UPLOAD_NETWORK_ERROR',
+        diagnostics: { method: 'PUT', page: '/home', durationMs: expect.any(Number) },
         route: '/v1/media/request-attachments/upload',
         operation: 'request_media_upload',
       });
@@ -100,7 +101,10 @@ describe('S05 request upload orchestration', () => {
       expect(send.mock.calls[0]).toEqual([
         expect.any(String),
         expect.objectContaining({
-          headers: expect.objectContaining({ 'X-HSM-Application': 'SEEKER' }),
+          headers: expect.objectContaining({
+            'X-HSM-Application': 'SEEKER',
+            'X-HSM-Page': '/home',
+          }),
         }),
       ]);
       expect(observed).not.toHaveBeenCalled();
@@ -110,6 +114,7 @@ describe('S05 request upload orchestration', () => {
       expect(observed).toHaveBeenCalledOnce();
       expect((observed.mock.calls[0][0] as CustomEvent).detail).toMatchObject({
         code: 'UPLOAD_FAILED',
+        diagnostics: { method: 'PUT', page: '/home', durationMs: expect.any(Number) },
         statusCode: 503,
         application: 'SEEKER',
       });

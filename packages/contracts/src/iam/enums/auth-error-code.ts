@@ -7,6 +7,7 @@ export const AuthErrorCode = {
   InvalidCredentials: 'AUTH_INVALID_CREDENTIALS',
   ChannelChanged: 'AUTH_CHANNEL_CHANGED',
   AccountUnverified: 'AUTH_ACCOUNT_UNVERIFIED',
+  TechnicalLoginRequired: 'AUTH_TECHNICAL_LOGIN_REQUIRED',
   AccountLocked: 'AUTH_ACCOUNT_LOCKED',
   AccountSuspended: 'AUTH_ACCOUNT_SUSPENDED',
   RefreshInvalid: 'AUTH_REFRESH_INVALID',
