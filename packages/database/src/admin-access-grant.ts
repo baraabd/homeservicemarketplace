@@ -321,12 +321,17 @@ export async function grantProviderWithTx(
 
   await attachRoles(tx, userId, PROVIDER_ROLES, summary, 'grant-provider-access');
 
-  const profile = await tx.providerProfile.findUnique({ where: { userId } });
+  // The upgrade rehearsal runs this bootstrap on the pre-migration schema.
+  const profile = await tx.providerProfile.findUnique({
+    where: { userId },
+    select: { id: true, status: true },
+  });
 
   if (profile) {
     summary.providerProfileStatus = profile.status;
     if (activate && profile.status !== 'ACTIVE') {
       await tx.providerProfile.update({
+        select: { id: true },
         where: { id: profile.id },
         data: { status: 'ACTIVE', reviewedAt: new Date(), rejectionReason: null },
       });
@@ -341,6 +346,7 @@ export async function grantProviderWithTx(
   // product actually requires. `--activate` is the explicit escape hatch.
   const status = activate ? 'ACTIVE' : 'DRAFT';
   await tx.providerProfile.create({
+    select: { id: true },
     data: {
       userId,
       displayName: buildDisplayName(
