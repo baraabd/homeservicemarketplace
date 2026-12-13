@@ -2,12 +2,14 @@ import type { AnnualPlan } from '@homeservicemarketplace/contracts';
 import type { PrismaTx } from '@homeservicemarketplace/database';
 import { AppError } from '../../shared/errors/app-error';
 import { lockAnnualProvider, resolveAnnualPlan } from '../annual-plans/annual-plan-resolver';
+import { readJobCounts, type JobCounts } from './job-counts';
+
+export { readJobCounts } from './job-counts';
 
 type JobLimits = Pick<
   AnnualPlan,
   'maxConcurrentActiveJobs' | 'maxScheduledJobs' | 'allowScheduledQueueWhenBusy'
 >;
-type JobCounts = { active: number; queued: number };
 
 export function jobCapacity(counts: JobCounts, plan: JobLimits) {
   return {
@@ -15,28 +17,6 @@ export function jobCapacity(counts: JobCounts, plan: JobLimits) {
     canStart: counts.active < plan.maxConcurrentActiveJobs,
     canQueue: plan.allowScheduledQueueWhenBusy && counts.queued < plan.maxScheduledJobs,
   };
-}
-
-/**
- * Each accepted job reserves a slot, including scheduled bookings that
- * haven't started yet. Waiting for the customer to confirm cash does not.
- * Older bookings without a JobExecution count until completed or cancelled.
- */
-export async function readJobCounts(db: PrismaTx, providerIds: readonly string[]) {
-  const counts = new Map<string, JobCounts>();
-  for (const id of providerIds) counts.set(id, { active: 0, queued: 0 });
-  if (!counts.size) return counts;
-  const rows = await db.$queryRaw<(JobCounts & { providerId: string })[]>`
-    SELECT b."providerId", count(*) FILTER (WHERE e.queued IS NOT TRUE)::int AS active,
-           count(*) FILTER (WHERE e.queued IS TRUE)::int AS queued
-    FROM "Booking" b LEFT JOIN "JobExecution" e ON e."bookingId" = b.id
-    WHERE b."providerId" = ANY(${[...counts.keys()]}::text[])
-      AND b."deletedAt" IS NULL AND b.status IN ('SCHEDULED', 'IN_PROGRESS')
-      AND e."markedFinishedAt" IS NULL
-    GROUP BY b."providerId"
-  `;
-  for (const { providerId, active, queued } of rows) counts.set(providerId, { active, queued });
-  return counts;
 }
 
 export async function readJobCapacity(db: PrismaTx, providerId: string, plan: JobLimits) {

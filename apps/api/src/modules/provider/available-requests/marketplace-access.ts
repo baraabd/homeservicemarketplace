@@ -1,8 +1,8 @@
 import type { AnnualPlan, ProviderMapAccess } from '@homeservicemarketplace/contracts';
 import type { PrismaTx } from '@homeservicemarketplace/database';
 import type { MarketplaceWindow } from '../../../shared/geo/marketplace-window';
-import { isAnnualMarket, resolveAnnualPlans } from '../../annual-plans/annual-plan-resolver';
-import { jobCapacity, readJobCounts } from '../../bookings/job-capacity';
+import { isAnnualMarket, resolveAnnualMarketplace } from '../../annual-plans/annual-plan-resolver';
+import { jobCapacity } from '../../bookings/job-capacity';
 import { eligibleSpecialties, feedCategoryScope } from './feed-category-scope';
 
 interface ProviderScope {
@@ -29,10 +29,7 @@ export async function loadMapAccess(
   const ids = profiles.filter(isAnnualMarket).map((p) => p.id);
   const access = new Map<string, MarketplaceAccess>();
   if (ids.length === 0) return access;
-  const [plans, counts] = await Promise.all([
-    resolveAnnualPlans(db, ids, now),
-    readJobCounts(db, ids),
-  ]);
+  const { plans, counts } = await resolveAnnualMarketplace(db, ids, now);
   for (const id of ids) {
     const plan = plans.get(id);
     const jobs = counts.get(id);

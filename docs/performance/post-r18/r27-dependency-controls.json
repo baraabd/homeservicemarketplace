@@ -1,14 +1,14 @@
 {
   "schemaVersion": 1,
-  "experiment": "local-project-media-development-20261212",
-  "priorBaseline": "707dcb4150828830a9bb6179a5d475423f15f279",
-  "originalPrBase": "39837e177289522f1762d51093c9360f1a4ad4c7",
+  "experiment": "annual-provider-directory-20261213",
+  "priorBaseline": "362e0c76eb02fdc3a56ac91981f58c2ff1b7cd16",
+  "originalPrBase": "61779016725cce0e371c548836683445a63c23e7",
   "dependencySha256": {
     "apps/api/package.json": "2f0aed65a96226bf5b09b030dde71f8f6409b9a85cc31b4bb36e03c73a6c82c1",
-    "apps/web/package.json": "edd40725eb6e8141e2671c978782c30be703fbb4b8aa564da7ec7d5a45ee9773",
+    "apps/web/package.json": "b54e91b9b009365496bc414a2f523fb39dec1abb305ad26a511cd6b035ccf3d3",
     "package.json": "4b9acf3569069bfd92f76c200200b3ecbab0921684d6b108f03ca3111b6e37ac",
     "packages/database/package.json": "08f2855f1a019dfdd54e1f2a88fb8c0308c8ff68967d07e9124e392285281e69",
-    "pnpm-lock.yaml": "36d9cd6ba4d2d00abdba58a8bfb52a467dd065ab8c60635ecfb9b6d379d3b13c",
+    "pnpm-lock.yaml": "4ac784be5385d0c2f54ade813c77bc4dd2f00b2bdb17f433b150c8c4e2f7b44d",
     "vendor/deepmerge/index.cjs": "8b51276b1720fd68734add9e48cf000d36c15de1775d116fbc03c8bc2110dcf3",
     "vendor/deepmerge/index.d.ts": "d9fe3cb82c11b576a7ea5886ae5de649c8242b20d0a1418fb8203b42453ffd41",
     "vendor/deepmerge/license.txt": "6cfc4687cb2f2d86f4a77e6b526290d3878e5e512f3fec2f4cb36a9cb36f798b",
@@ -32,13 +32,13 @@
     "vendor/picomatch-v4/posix.js": "5695ff5dfcd5a338a40630bd506056f2950bcb08fe1cc068519cbbfe60add480"
   },
   "baseline": {
-    "commit": "362e0c76eb02fdc3a56ac91981f58c2ff1b7cd16",
-    "tree": "3ecadac1855b7fc9f389a57d75b895f727fa4cbf",
-    "parent": "707dcb4150828830a9bb6179a5d475423f15f279"
+    "commit": "97afcc9837a9074058bda2fc351c5af03aa4add1",
+    "tree": "46d8ee81e76808453a5fffd0acce6b8fad261665",
+    "parent": "362e0c76eb02fdc3a56ac91981f58c2ff1b7cd16"
   },
   "repair": {
-    "commit": "0c610edd24759754882a8a040a45ee0b68c9ac8e",
-    "tree": "7abf3aaf110d75ecd8762278241ff18c12174aca",
-    "parent": "39837e177289522f1762d51093c9360f1a4ad4c7"
+    "commit": "e2db682025634dba4784e6041616e07d1a6de512",
+    "tree": "3a72519045af24afccc99ee7d90b5cb7e7565bf5",
+    "parent": "61779016725cce0e371c548836683445a63c23e7"
   }
 }

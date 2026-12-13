@@ -13,14 +13,16 @@ export function instantMapPlan(
   > = {},
 ) {
   if (!profilePrefix) throw new Error('Fixture prefix is required');
-  const batch = resolver.resolveAnnualPlans;
+  const batch = resolver.resolveAnnualMarketplace;
   const single = resolver.resolveAnnualPlan;
   const configured = (id: string, plan: AnnualPlan) =>
     id.startsWith(profilePrefix) ? { ...plan, mapDelayMinutes: 0, ...options } : plan;
-  const reads = jest.spyOn(resolver, 'resolveAnnualPlans').mockImplementation(async (...args) => {
-    const plans = await batch(...args);
-    return new Map([...plans].map(([id, plan]) => [id, configured(id, plan)]));
-  });
+  const reads = jest
+    .spyOn(resolver, 'resolveAnnualMarketplace')
+    .mockImplementation(async (...args) => {
+      const { plans, counts } = await batch(...args);
+      return { plans: new Map([...plans].map(([id, plan]) => [id, configured(id, plan)])), counts };
+    });
   const read = jest
     .spyOn(resolver, 'resolveAnnualPlan')
     .mockImplementation(async (...args) => configured(args[1], await single(...args)));

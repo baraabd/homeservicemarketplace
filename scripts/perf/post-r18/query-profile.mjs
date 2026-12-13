@@ -40,7 +40,9 @@ import {
   adminSession,
   leafCategoryId,
   postRequest,
+  prepareMarketplace,
   registerSeeker,
+  seedProviderInbox,
   submitBid,
   workingProvider,
 } from './lib/fixtures.mjs';
@@ -365,7 +367,10 @@ async function main() {
   const handle = await startApi({
     logFile: join(mkdtempSync(join(tmpdir(), 'hsm-r27-q-')), 'api.log'),
   });
+  let annual;
   try {
+    const admin = await adminSession();
+    annual = await prepareMarketplace(db, admin, SEEKERS);
     const categoryId = await leafCategoryId(db);
     const providers = [];
     for (let i = 0; i < PROVIDERS; i += 1) providers.push(await workingProvider(db, categoryId));
@@ -391,14 +396,24 @@ async function main() {
           // One guarded completion per seeker supplies actual financial rows.
           // Provider 1's booked-list fixture remains scheduled and populated.
           if (j === 2) {
-            await completeFinancialFixture(providers[j % bids.length], bookingId);
+            await completeFinancialFixture(
+              providers[j % bids.length],
+              bookingId,
+              seeker,
+              Boolean(annual),
+            );
             completedBookings += 1;
           }
           bookings += 1;
         }
       }
     }
-    const admin = await adminSession();
+    const providerInbox = await seedProviderInbox(
+      db,
+      providers[2],
+      completedBookings,
+      Boolean(annual),
+    );
     const fixtures = { seekers, providers, freshProvider, admin };
     console.log(
       `[r27-query] seeded ${SEEKERS} seekers, ${PROVIDERS} providers, ${bookings} bookings via the real API`,
@@ -509,6 +524,7 @@ async function main() {
       measuredAt: new Date().toISOString(),
       source: sourceProvenance(),
       host: hostProvenance(),
+      fixtureSetup: { annualRules: annual?.options ?? null, providerInbox },
       dataset: {
         realApi: {
           seekers: SEEKERS,
@@ -521,6 +537,8 @@ async function main() {
           copies: COPIES,
           tables: ['ServiceRequest', 'Bid', 'Booking'],
           rowCountsAfter: amplified,
+          providerInboxFixture:
+            'four notifications per completed booking, including synthetic SYSTEM volume in the completing provider inbox',
           financialFixture:
             'completed clones preserve amounts and owners; every tenth completed generation is soft-deleted; day-boundary completion ties exercise id ordering',
         },
@@ -588,8 +606,12 @@ async function main() {
     for (const r of cacheAuth) console.log(`  ${r.pass ? 'PASS' : 'FAIL'} ${r.status} ${r.name}`);
     if (cacheAuth.some((r) => !r.pass)) process.exitCode = 2;
   } finally {
-    await stopApi(handle);
-    await db.end();
+    try {
+      await annual?.restore();
+    } finally {
+      await stopApi(handle);
+      await db.end();
+    }
   }
 }
 

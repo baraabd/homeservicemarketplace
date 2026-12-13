@@ -1,11 +1,12 @@
 // R27 — measurement fixtures created through the real API.
 //
 // Accounts register and verify by OTP, seekers post requests, providers bid
-// and seekers accept, each through its guarded endpoint. Only the provider's
-// admin approval and work-access grant are written directly, exactly as the
-// R07/R12 real-API suites do, because those workflows are accepted elsewhere.
+// and seekers accept, each through its guarded endpoint. Direct fixture writes
+// cover admin approval, work-access grants, and synthetic SYSTEM messages for
+// the completing provider. No booking or payment is written directly.
 
 import { randomUUID } from 'node:crypto';
+import assert from 'node:assert/strict';
 
 import { api, expectStatus, newJar, otpFor } from './http.mjs';
 
@@ -232,4 +233,74 @@ export async function adminSession() {
     );
   }
   return { email, jar };
+}
+
+/**
+ * The same Syrian workload runs on all three versions. Older databases have
+ * no annual catalog. On a version with plans, use the actual audited admin
+ * endpoint for the disposable lane, then restore the rule after measurement.
+ * Each booked provider reserves one job per seeker and must still be able to
+ * bid on the remaining open requests. No capability or booking guard is bypassed.
+ */
+export async function prepareMarketplace(db, admin, seekerCount) {
+  const { rows } = await db.query(
+    `SELECT to_regclass('public."AnnualPlan"') IS NOT NULL AS enabled`,
+  );
+  if (!rows[0].enabled) return null;
+  const path = '/v1/admin/annual-plans';
+  const catalog = expectStatus(await api(admin.jar, path), 200, 'annual catalog');
+  const basic = catalog.body.plans.find((plan) => plan.code === 'basic');
+  assert.ok(basic, 'annual fixture requires the seeded Basic plan');
+  const options = { mapDelayMinutes: 0, maxConcurrentActiveJobs: seekerCount + 1 };
+  const change = async (plan, reason) => {
+    const updated = expectStatus(
+      await api(admin.jar, path + '/basic', { method: 'PUT', body: { plan, reason } }),
+      200,
+      'annual marketplace fixture',
+    );
+    assert.deepEqual(updated.body, { ...plan, version: plan.version + 1 });
+  };
+  await change({ ...basic, ...options }, 'R27 disposable lane: immediate Syrian test workload');
+  return {
+    options,
+    restore: () => change({ ...basic, version: basic.version + 1 }, 'R27 restore Syrian catalog'),
+  };
+}
+
+/**
+ * R27 compares the full dataset, including Notification row counts. The
+ * provider who completes one booking per seeker used to get two events per
+ * job. Customer cash confirmation now delivers a third. Assert those real
+ * events first, then give this unmeasured provider inbox a fixed volume on
+ * every runtime using explicitly synthetic SYSTEM messages. No seeker inbox,
+ * real notification, financial row or lifecycle transition is modified.
+ */
+export async function seedProviderInbox(db, provider, completedBookings, annual) {
+  assert.match(provider.email, /^r27-provider-\d+-\d+@perf\.local$/);
+  const { rows } = await db.query(
+    `SELECT n.type, count(*)::int AS total
+       FROM "Notification" n JOIN "ProviderProfile" p ON p."userId" = n."userId"
+       JOIN "User" u ON u.id = p."userId"
+      WHERE p.id = $1 AND u.email = $2 GROUP BY n.type`,
+    [provider.profileId, provider.email],
+  );
+  const actual = Object.fromEntries(rows.map(({ type, total }) => [type, total]));
+  assert.deepEqual(actual, {
+    BID_ACCEPTED: completedBookings,
+    BOOKING_CREATED: completedBookings,
+    ...(annual ? { BOOKING_COMPLETED: completedBookings } : {}),
+  });
+  const native = rows.reduce((sum, row) => sum + row.total, 0);
+  const synthetic = 4 * completedBookings - native;
+  const inserted = await db.query(
+    `INSERT INTO "Notification" (id, "userId", type, title, body)
+     SELECT 'r27-system-' || p.id || '-' || g.n, u.id, 'SYSTEM',
+            'R27 synthetic notification', 'Isolated performance fixture'
+       FROM "ProviderProfile" p JOIN "User" u ON u.id = p."userId"
+       CROSS JOIN generate_series(1, $3::int) g(n)
+      WHERE p.id = $1 AND u.email = $2`,
+    [provider.profileId, provider.email, synthetic],
+  );
+  assert.equal(inserted.rowCount, synthetic);
+  return { native, synthetic };
 }

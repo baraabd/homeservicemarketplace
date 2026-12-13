@@ -9,15 +9,27 @@ import { scansOf, seqScanFindings, statementLabel } from './plans.mjs';
 export const FINANCIAL_PATH = '/v1/admin/financials/bookings';
 const CLONE = /^r27c[1-9][0-9]*_/;
 
-export async function completeFinancialFixture(provider, bookingId) {
+export async function completeFinancialFixture(provider, bookingId, seeker, annual) {
   for (const transition of ['start', 'complete']) {
-    expectStatus(
+    const result = expectStatus(
       await api(provider.jar, `/v1/me/provider/bookings/${bookingId}/${transition}`, {
         method: 'POST',
       }),
       200,
       `financial fixture ${transition}`,
     );
+    if (annual && transition === 'complete') {
+      assert.equal(result.body.booking.execution.state, 'awaiting_customer_confirmation');
+      const confirmed = expectStatus(
+        await api(seeker.jar, `/v1/me/bookings/${bookingId}/confirm-cash`, { method: 'POST' }),
+        200,
+        'financial fixture confirm cash',
+      );
+      assert.equal(confirmed.body.id, bookingId);
+      assert.equal(confirmed.body.status, 'COMPLETED');
+      assert.equal(confirmed.body.execution.state, 'completed');
+      assert.equal(confirmed.body.execution.commissionAmountSyp, 0);
+    }
   }
 }
 
