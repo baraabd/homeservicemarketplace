@@ -15,7 +15,12 @@ import type { PrismaService } from '../../../infrastructure/prisma/prisma.servic
 // provider state, and each state against every capability. Sampling an
 // authorization table is how the one untested cell becomes the hole.
 
-type AccountRow = { status: string; isActive: boolean; deletedAt: Date | null } | null;
+type AccountRow = {
+  providerRoleRevokedAt?: Date | null;
+  status: string;
+  isActive: boolean;
+  deletedAt: Date | null;
+} | null;
 type ProfileRow = {
   status: string;
   onboardingState: string | null;
@@ -33,6 +38,7 @@ const INELIGIBLE_ACCOUNTS: Array<[string, AccountRow]> = [
   ['LOCKED', { status: 'LOCKED', isActive: true, deletedAt: null }],
   ['DELETED (status)', { status: 'DELETED', isActive: true, deletedAt: null }],
   ['PENDING_VERIFICATION', { status: 'PENDING_VERIFICATION', isActive: true, deletedAt: null }],
+  ['provider role revoked', { ...ELIGIBLE, providerRoleRevokedAt: new Date() }],
   ['soft-deleted', { status: 'ACTIVE', isActive: true, deletedAt: new Date() }],
   ['deactivated', { status: 'ACTIVE', isActive: false, deletedAt: null }],
   ['missing user row', null],
