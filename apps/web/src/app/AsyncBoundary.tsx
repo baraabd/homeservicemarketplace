@@ -1,5 +1,5 @@
 import { Component, Suspense, type ReactNode } from 'react';
-import { Button } from './components/ui/button';
+import { buttonVariants } from './components/ui/button-variants';
 import { LanguageProvider, useLang } from './i18n/LanguageContext';
 import { ASYNC_COPY } from './async-copy';
 import { captureTechnicalRenderFailure } from '../lib/technical/technical-events';
@@ -31,9 +31,14 @@ function PageLoadError() {
       <div role="alert">
         <p>{ASYNC_COPY[lang].pageError}</p>
       </div>
-      <Button type="button" className="min-h-11" onClick={() => window.location.reload()}>
+      <button
+        type="button"
+        data-slot="button"
+        className={buttonVariants({ className: 'min-h-11' })}
+        onClick={() => window.location.reload()}
+      >
         {ASYNC_COPY[lang].reloadPage}
-      </Button>
+      </button>
     </section>
   );
 }
@@ -48,8 +53,8 @@ class AsyncErrorBoundary extends Component<
     return { failed: true };
   }
 
-  componentDidCatch() {
-    captureTechnicalRenderFailure();
+  componentDidCatch(error: unknown) {
+    captureTechnicalRenderFailure(error);
   }
 
   render() {

@@ -558,6 +558,7 @@ test('real pnpm dev derives the API origin and recovers fresh sign-in policy for
   let policy: Policy | undefined;
   let holdPolicy = false;
   let releasePolicy: (() => void) | undefined;
+  const policyContexts: Array<{ application?: string; page?: string }> = [];
   const apiRequests: Array<{ method: string; pathname: string; origin?: string }> = [];
   // Real browser HTTP and CORS against an owned listener; policy responses are
   // deterministic fixtures, not evidence of a real backend or OTP delivery.
@@ -568,9 +569,12 @@ test('real pnpm dev derives the API origin and recovers fresh sign-in policy for
     response.setHeader('Access-Control-Allow-Origin', webOrigin);
     response.setHeader('Access-Control-Allow-Credentials', 'true');
     response.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
-    // Match the explicit browser diagnostic header while retaining an exact
+    // Match the explicit browser diagnostic headers while retaining an exact
     // allowlist; the real API reflects requested headers for approved origins.
-    response.setHeader('Access-Control-Allow-Headers', 'X-Client-Kind, X-HSM-Application');
+    response.setHeader(
+      'Access-Control-Allow-Headers',
+      'X-Client-Kind, X-HSM-Application, X-HSM-Page',
+    );
     response.setHeader('Cache-Control', 'no-store');
     if (method === 'OPTIONS') {
       response.writeHead(204).end();
@@ -581,6 +585,10 @@ test('real pnpm dev derives the API origin and recovers fresh sign-in policy for
       response.end(JSON.stringify(body));
     };
     if (method === 'GET' && pathname === '/v1/auth/config') {
+      policyContexts.push({
+        application: request.headers['x-hsm-application']?.toString(),
+        page: request.headers['x-hsm-page']?.toString(),
+      });
       const currentPolicy = policy;
       if (!currentPolicy) {
         send(503, { error: { code: 'DEPENDENCY_UNAVAILABLE' } });
@@ -815,6 +823,12 @@ test('real pnpm dev derives the API origin and recovers fresh sign-in policy for
     const receivedPolicyRequests = apiRequests.filter(
       (request) => request.method === 'GET' && request.pathname === '/v1/auth/config',
     );
+    // The initial request and keyboard retry both originate on the same branded login screen.
+    const expectedPerLanguage = scenarios.flatMap(({ app }) => [
+      { application: app.toUpperCase(), page: '/login' },
+      { application: app.toUpperCase(), page: '/login' },
+    ]);
+    expect(policyContexts).toEqual([...expectedPerLanguage, ...expectedPerLanguage]);
     expect(receivedPolicyRequests).toHaveLength(scenarios.length * 2 * 2);
     expect(receivedPolicyRequests.every((request) => request.origin === webOrigin)).toBe(true);
     expect(apiRequests.filter((request) => request.method === 'POST')).toEqual([]);

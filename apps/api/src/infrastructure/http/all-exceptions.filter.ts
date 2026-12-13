@@ -10,18 +10,21 @@ import {
 import type { Request, Response } from 'express';
 import {
   TECHNICAL_APPLICATION_HEADER,
+  TECHNICAL_PAGE_HEADER,
   TECHNICAL_ONBOARDING_STEPS,
 } from '@homeservicemarketplace/contracts';
 
 import { AppConfigService } from '../../config/app-config.service';
 import { AppError, type AppErrorCode } from '../../shared/errors/app-error';
 import { pathOnly } from '../logger/redaction';
+import { elapsedRequestMs } from '../telemetry/http-telemetry.middleware';
 import { isSafeCorrelationId } from '../telemetry/trace-context';
 import { REQUEST_ID_HEADER } from './request-id.middleware';
 import { TechnicalIncidentsService } from '../../modules/technical-monitor/technical-incidents.service';
 import {
   resolveTechnicalApplication,
   sanitizeIncidentRoute,
+  sanitizeDiagnostics,
   sanitizeServerDiagnosticCode,
 } from '../../modules/technical-monitor/technical-incident-policy';
 
@@ -115,6 +118,13 @@ export class AllExceptionsFilter implements ExceptionFilter {
       // The incident allowlist can recognize the request-upload namespace
       // before the general log scrubber removes every signed object segment.
       const incidentRoute = sanitizeIncidentRoute(req.originalUrl ?? req.url);
+      const diagnostics = sanitizeDiagnostics(
+        {
+          page: req.header(TECHNICAL_PAGE_HEADER),
+          durationMs: elapsedRequestMs(req),
+        },
+        req.method,
+      );
       if (incidentRoute)
         this.incidents?.captureBestEffort({
           source: 'SERVER',
@@ -123,7 +133,9 @@ export class AllExceptionsFilter implements ExceptionFilter {
             incidentRoute,
             onboardingStep,
             mediaPurpose,
+            diagnostics?.page,
           ),
+          diagnostics,
           code,
           route: incidentRoute,
           method: req.method,
@@ -137,7 +149,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
               typeof details === 'object' && details !== null && 'reason' in details
                 ? details.reason
                 : undefined,
-            ) ?? undefined,
+            ) ?? this.diagnosticFromException(exception),
         });
       this.logger.error({
         msg: 'Unhandled exception',
@@ -166,6 +178,23 @@ export class AllExceptionsFilter implements ExceptionFilter {
       return;
     }
     res.status(status).json(body);
+  }
+
+  /** Map only known infrastructure codes. Never copy exception messages, stacks or driver metadata. */
+  private diagnosticFromException(exception: unknown): string | undefined {
+    if (!(exception instanceof Error)) return undefined;
+    for (const error of [exception, exception.cause]) {
+      if (!(error instanceof Error)) continue;
+      const code =
+        'code' in error ? error.code : 'errorCode' in error ? error.errorCode : undefined;
+      if (this.isPrismaError(error)) {
+        if (code === 'P2021' || code === 'P2022') return 'DATABASE_SCHEMA_MISMATCH';
+        if (code === 'P1001' || code === 'P1002' || code === 'P2024') return 'DATABASE_UNAVAILABLE';
+      }
+      if (code === 'ECONNREFUSED') return 'CONNECTION_REFUSED';
+      if (code === 'ETIMEDOUT' || code === 'UND_ERR_CONNECT_TIMEOUT') return 'UPSTREAM_TIMEOUT';
+    }
+    return undefined;
   }
 
   private normalize(exception: unknown): NormalizedError {
@@ -331,6 +360,8 @@ export class AllExceptionsFilter implements ExceptionFilter {
         return 'Account temporarily locked. Please try again later or reset your password.';
       case 'AUTH_ACCOUNT_SUSPENDED':
         return 'This account has been suspended.';
+      case 'AUTH_TECHNICAL_LOGIN_REQUIRED':
+        return 'Sign in through the technical team portal.';
       case 'AUTH_ACCOUNT_UNVERIFIED':
         return 'Please verify your email before signing in.';
       case 'AUTH_REFRESH_INVALID':

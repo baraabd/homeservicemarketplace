@@ -4,6 +4,7 @@ import {
   IsEmail,
   IsIn,
   IsInt,
+  IsObject,
   IsOptional,
   IsString,
   Length,
@@ -12,9 +13,14 @@ import {
   MaxLength,
   Min,
   ValidateIf,
+  ValidateNested,
 } from 'class-validator';
 import {
   TECHNICAL_ERROR_CODES,
+  TECHNICAL_ERROR_TYPES,
+  TECHNICAL_HTTP_METHODS,
+  TECHNICAL_SCRIPTS,
+  TECHNICAL_INCIDENT_SCOPES,
   TECHNICAL_APPLICATIONS,
   TECHNICAL_INCIDENT_PRIORITIES,
   TECHNICAL_INCIDENT_STATUSES,
@@ -23,6 +29,7 @@ import {
   TECHNICAL_RESOLUTION_CODES,
   type TechnicalAccountCreateRequest,
   type TechnicalAccountUpdateRequest,
+  type TechnicalIncidentDiagnostics,
   type TechnicalIncidentListQuery,
   type TechnicalIncidentReportRequest,
   type TechnicalIncidentUpdateRequest,
@@ -61,7 +68,55 @@ export class UpdateTechnicalAccountDto implements TechnicalAccountUpdateRequest 
   password?: string;
 }
 
+class IncidentDiagnosticsDto implements TechnicalIncidentDiagnostics {
+  @ValidateIf((_object, value: unknown) => value !== undefined)
+  @IsIn(TECHNICAL_HTTP_METHODS)
+  method?: TechnicalIncidentDiagnostics['method'];
+
+  @ValidateIf((_object, value: unknown) => value !== undefined)
+  @IsInt()
+  @Min(0)
+  @Max(600000)
+  durationMs?: number;
+
+  @ValidateIf((_object, value: unknown) => value !== undefined)
+  @IsString()
+  @Length(1, 240)
+  @Matches(/^\/(?!\/)[a-zA-Z0-9_:/-]*$/)
+  page?: string;
+
+  @ValidateIf((_object, value: unknown) => value !== undefined)
+  @IsIn(TECHNICAL_ERROR_TYPES)
+  errorType?: TechnicalIncidentDiagnostics['errorType'];
+
+  @ValidateIf((_object, value: unknown) => value !== undefined)
+  @IsIn(TECHNICAL_SCRIPTS)
+  script?: TechnicalIncidentDiagnostics['script'];
+
+  @ValidateIf((_object, value: unknown) => value !== undefined)
+  @IsInt()
+  @Min(1)
+  @Max(10000000)
+  line?: number;
+
+  @ValidateIf((_object, value: unknown) => value !== undefined)
+  @IsInt()
+  @Min(1)
+  @Max(10000000)
+  column?: number;
+
+  @ValidateIf((_object, value: unknown) => value !== undefined)
+  @IsBoolean()
+  online?: boolean;
+}
+
 export class ReportTechnicalIncidentDto implements TechnicalIncidentReportRequest {
+  @ValidateIf((_object, value: unknown) => value !== undefined)
+  @IsObject()
+  @ValidateNested()
+  @Type(() => IncidentDiagnosticsDto)
+  diagnostics?: IncidentDiagnosticsDto;
+
   @IsIn(['FRONTEND']) source!: 'FRONTEND';
   @ValidateIf((_object, value: unknown) => value !== undefined)
   @IsIn(TECHNICAL_APPLICATIONS)
@@ -78,6 +133,7 @@ export class ReportTechnicalIncidentDto implements TechnicalIncidentReportReques
 }
 
 export class ListTechnicalIncidentsDto implements TechnicalIncidentListQuery {
+  @IsOptional() @IsIn(TECHNICAL_INCIDENT_SCOPES) scope?: TechnicalIncidentListQuery['scope'];
   @IsOptional() @IsIn(TECHNICAL_INCIDENT_STATUSES) status?: TechnicalIncidentListQuery['status'];
   @IsOptional()
   @IsIn(TECHNICAL_INCIDENT_PRIORITIES)

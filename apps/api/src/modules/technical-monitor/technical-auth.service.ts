@@ -28,7 +28,10 @@ import type {
 import { LoginAttemptService } from '../iam/authentication/services/login-attempt.service';
 import { PasswordService } from '../iam/authentication/services/password.service';
 import { SessionService } from '../iam/authentication/services/session.service';
-import { ensureTechnicalRole } from '../iam/authorization/technical-role';
+import {
+  ensureTechnicalRole,
+  isDedicatedTechnicalAccount,
+} from '../iam/authorization/technical-role';
 
 @Injectable()
 export class TechnicalAuthService {
@@ -70,8 +73,7 @@ export class TechnicalAuthService {
           .filter((row) => row.role.deletedAt === null)
           .map((row) => row.role.name);
         // This endpoint cannot become a password bypass for admin/customer OTP sign-in.
-        const technicalOnly = roles.length === 1 && roles[0] === 'technical';
-        if (!user || !technicalOnly) return null;
+        if (!user || !isDedicatedTechnicalAccount(roles)) return null;
         if (!valid || !isInGoodStanding(user) || this.attempts.isLocked(user) || user.mfaEnabled) {
           if (!valid) await this.attempts.recordFailure(user.id, tx);
           await this.audit.record(
@@ -187,7 +189,7 @@ export class TechnicalAuthService {
       const roles = existing?.userRoles
         .filter((row) => row.role.deletedAt === null)
         .map((row) => row.role.name);
-      if (!existing || roles?.length !== 1 || roles[0] !== 'technical')
+      if (!existing || !roles || !isDedicatedTechnicalAccount(roles))
         throw new NotFoundException({ code: 'NOT_FOUND' });
       const updated = await tx.user.update({
         where: { id },

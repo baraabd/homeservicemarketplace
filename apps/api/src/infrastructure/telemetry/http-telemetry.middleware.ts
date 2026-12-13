@@ -23,6 +23,13 @@ import {
 // rate of an idle instance and dilute every ratio computed from it.
 
 const SELF_PATHS = new Set(['/metrics']);
+const requestStarts = new WeakMap<Request, bigint>();
+
+/** Time to failure, measured on the server's monotonic clock, not the browser round trip. */
+export function elapsedRequestMs(req: Request): number | undefined {
+  const start = requestStarts.get(req);
+  return start === undefined ? undefined : Number((process.hrtime.bigint() - start) / 1000000n);
+}
 
 @Injectable()
 export class HttpTelemetryMiddleware implements NestMiddleware {
@@ -52,6 +59,7 @@ export class HttpTelemetryMiddleware implements NestMiddleware {
 
     const startMs = Date.now();
     const start = process.hrtime.bigint();
+    requestStarts.set(req, start);
     let recorded = false;
     const record = (aborted: boolean) => {
       if (recorded) return;

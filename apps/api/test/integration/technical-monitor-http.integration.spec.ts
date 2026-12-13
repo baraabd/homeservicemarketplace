@@ -55,11 +55,11 @@ run('Technical monitor through real AppModule, JWT cookies, PostgreSQL and Redis
       token?: string;
       cookie?: boolean;
       csrf?: boolean;
-      headers?: Partial<Record<'X-HSM-Application' | 'X-Request-Id', string>>;
+      headers?: Partial<Record<'X-HSM-Application' | 'X-HSM-Page' | 'X-Request-Id', string>>;
     } = {},
   ) {
     const headers: Record<string, string> = {};
-    for (const name of ['X-HSM-Application', 'X-Request-Id'] as const) {
+    for (const name of ['X-HSM-Application', 'X-HSM-Page', 'X-Request-Id'] as const) {
       const value = options.headers?.[name];
       if (value !== undefined) headers[name] = value;
     }
@@ -293,6 +293,26 @@ run('Technical monitor through real AppModule, JWT cookies, PostgreSQL and Redis
     expect(accounts.body.items.map((row) => row.id)).toEqual([technical.id]);
   });
 
+  it('guides a verified technical password to its own portal without issuing a general session or OTP', async () => {
+    await db.platformSetting.upsert({
+      where: { key: 'auth.otpChannel' },
+      create: { key: 'auth.otpChannel', value: 'email' },
+      update: { value: 'email' },
+    });
+    const signIn = (candidate: string) =>
+      send('/v1/auth/login', {
+        method: 'POST',
+        body: { email: technical.email, password: candidate },
+      });
+    const wrong = await signIn(randomBytes(24).toString('base64url'));
+    expect(wrong.status).toBe(401);
+    expect(wrong.body).toMatchObject({ error: { code: 'AUTH_INVALID_CREDENTIALS' } });
+    const correct = await signIn(password);
+    expect(correct.status).toBe(403);
+    expect(correct.body).toMatchObject({ error: { code: 'AUTH_TECHNICAL_LOGIN_REQUIRED' } });
+    expect(correct.headers.getSetCookie()).toEqual([]);
+  });
+
   it('uses password proof only for technical staff and returns protected session cookies', async () => {
     for (const email of [
       'technical-http-admin@example.test',
@@ -423,7 +443,10 @@ run('Technical monitor through real AppModule, JWT cookies, PostgreSQL and Redis
       const response = await send('/v1/media/presigned-url', {
         method: 'POST',
         token: providerToken,
-        headers: { 'X-HSM-Application': 'PROVIDER' },
+        headers: {
+          'X-HSM-Application': 'PROVIDER',
+          'X-HSM-Page': '/provider/onboarding/portfolio?token=private-value',
+        },
         body: { purpose: 'portfolio', items: [{ contentType: 'image/jpeg', sizeBytes: 1024 }] },
       });
       expect(response.status).toBe(503);
@@ -447,6 +470,11 @@ run('Technical monitor through real AppModule, JWT cookies, PostgreSQL and Redis
         source: 'SERVER',
         application: 'PROVIDER',
         operation: 'portfolio_upload',
+        diagnostics: {
+          method: 'POST',
+          durationMs: expect.any(Number),
+          page: '/provider/onboarding/portfolio',
+        },
         statusCode: 503,
         onboardingStep: 'PORTFOLIO',
       });
@@ -492,7 +520,11 @@ run('Technical monitor through real AppModule, JWT cookies, PostgreSQL and Redis
       const response = await send(`/v1/me/request-intakes/${privateId}?token=${privateQuery}`, {
         method: 'PATCH',
         token: customerToken,
-        headers: { 'X-HSM-Application': 'SEEKER', 'X-Request-Id': requestId },
+        headers: {
+          'X-HSM-Application': 'SEEKER',
+          'X-HSM-Page': `/home/requests/${privateId}#${privateQuery}`,
+          'X-Request-Id': requestId,
+        },
         body: { expectedRevision: 1, description: privateDescription },
       });
       expect(response.status).toBe(500);
@@ -523,6 +555,11 @@ run('Technical monitor through real AppModule, JWT cookies, PostgreSQL and Redis
           source: 'SERVER',
           application: 'SEEKER',
           operation: 'request_intake_save',
+          diagnostics: {
+            method: 'PATCH',
+            page: '/home/requests/:id',
+            durationMs: expect.any(Number),
+          },
           statusCode: 500,
           requestId,
         }),
@@ -533,6 +570,58 @@ run('Technical monitor through real AppModule, JWT cookies, PostgreSQL and Redis
     } finally {
       failure.mockRestore();
     }
+  });
+
+  it('only accepts typed browser metadata and keeps diagnostic snapshots out of the list', async () => {
+    const report = { source: 'FRONTEND', code: 'CLIENT_RUNTIME_ERROR', route: '/home/requests' };
+    const submit = (diagnostics: unknown) =>
+      send<TechnicalIncidentReportResponse>('/v1/technical/incidents/report', {
+        method: 'POST',
+        token: customerToken,
+        body: { ...report, diagnostics },
+      });
+    for (const bad of [
+      null,
+      [],
+      { stack: 'private' },
+      { script: 'secret.js' },
+      { durationMs: 600001 },
+      { line: -1 },
+      { method: 'CONNECT' },
+      { page: '/home?token=secret' },
+      { errorType: 'untrusted' },
+      { online: 'false' },
+      { column: null },
+    ]) {
+      expect((await submit(bad)).status).toBe(400);
+    }
+    const diagnostics = {
+      errorType: 'TypeError',
+      script: 'bundle.js',
+      line: 7,
+      column: 3,
+      online: false,
+    };
+    const result = await submit({ ...diagnostics, page: '/home/requests/customer-123' });
+    expect(result.status).toBe(202);
+    const detail = await send<TechnicalIncidentDetail>(
+      `/v1/technical/incidents/${result.body.incidentId}`,
+      { cookie: true },
+    );
+    expect(detail.body.occurrences[0]).toMatchObject({
+      application: 'SEEKER',
+      diagnostics: { ...diagnostics, page: '/home/requests/:id' },
+    });
+    const list = await send(
+      '/v1/technical/incidents?scope=unassigned&search=CLIENT_RUNTIME_ERROR',
+      { cookie: true },
+    );
+    expect(list.body).toMatchObject({
+      total: 1,
+      items: [{ id: result.body.incidentId, application: 'SEEKER' }],
+    });
+    expect(JSON.stringify(list.body)).not.toContain('diagnostics');
+    expect((await send('/v1/technical/incidents?scope=other', { cookie: true })).status).toBe(400);
   });
 
   it('rejects forged telemetry and cookie mutations without CSRF, and applies versioned staff decisions', async () => {

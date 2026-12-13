@@ -42,6 +42,9 @@ import {
   ProviderStatusBadge,
 } from '../../../features/provider-ui';
 import { BookingActions } from '../bookings/BookingActions';
+import { RequestDistance } from '../RequestDistance';
+import { RequestNotes } from '../../ds/RequestNotes';
+import { BidNote } from '../../ds/BidNote';
 import { BookingMessageButton } from '../bookings/BookingMessageButton';
 import {
   BOOKING_COPY,
@@ -148,11 +151,14 @@ export function MyBidsScreen() {
         id: b.id,
         requestService: labelEn,
         requestServiceAr: labelAr,
+        description: b.request.description,
         requestIcon: iconForCategorySlug(b.request.category?.slug ?? null),
         // Wire deliberately omits seeker identity. Show city as the
         // anonymised "where" label until the bid is accepted, after
         // which the booking surfaces the seeker's first name.
         seekerName: b.request.city,
+        distanceKm: b.request.distanceKm,
+        estimatedDistanceKm: b.request.estimatedDistanceKm,
         status: b.status.toLowerCase() as BidView,
         bookingId: linkedBooking?.id ?? null,
         bookingStatus: linkedBooking?.status ?? null,
@@ -302,7 +308,7 @@ export function MyBidsScreen() {
         </div>
       </div>
 
-      <div className="px-4 py-4">
+      <div className="mx-auto w-full max-w-3xl px-4 py-4">
         {loading ? (
           <ProviderSkeleton rows={3} label={L.loading} />
         ) : failed ? (
@@ -373,6 +379,12 @@ export function MyBidsScreen() {
                       <p className="text-pv-muted" style={{ fontSize: '12px' }}>
                         {L.for} <bdi>{bid.seekerName}</bdi> · {bid.submittedAt}
                       </p>
+                      <RequestDistance
+                        lang={language}
+                        distanceKm={bid.distanceKm}
+                        estimatedDistanceKm={bid.estimatedDistanceKm}
+                        className="mt-1.5"
+                      />
                     </div>
                   </div>
 
@@ -411,14 +423,10 @@ export function MyBidsScreen() {
                     </div>
                   </div>
 
+                  <RequestNotes description={bid.description} lang={language} collapsible />
                   {bid.note && (
-                    <div className="bg-slate-50 dark:bg-slate-700 rounded-2xl px-3 py-2 mb-3">
-                      <p
-                        className="break-words text-slate-500 dark:text-slate-400"
-                        style={{ fontSize: '12px', lineHeight: '1.4' }}
-                      >
-                        <bdi>“{bid.note}”</bdi>
-                      </p>
+                    <div className="mb-3">
+                      <BidNote note={bid.note} lang={language} viewer="provider" />
                     </div>
                   )}
 

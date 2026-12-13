@@ -2350,6 +2350,8 @@ model TechnicalIncidentOccurrence {
   onboardingStep String?           @db.VarChar(30)
   release        String?           @db.VarChar(64)
   diagnosticCode String?           @db.VarChar(40)
+  /// Allowlisted incident metadata only. Older occurrences have no snapshot.
+  diagnostics    Json?
   createdAt      DateTime          @default(now())
   incident       TechnicalIncident @relation(fields: [incidentId], references: [id], onDelete: Cascade)
   actor          User?             @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
