@@ -11,6 +11,8 @@ import {
 } from 'lucide-react';
 import type { BidBadge, BidSortKey, BidSummary } from '@homeservicemarketplace/contracts';
 import { ProBidCard } from '../ds/ProBidCard';
+import { BidNote } from '../ds/BidNote';
+import { RequestNotes } from '../ds/RequestNotes';
 import { LeadCardProps } from './LeadCard';
 import { formatOffer } from '../provider/bookings/booking-copy';
 import { useSwipe } from '../../hooks/useSwipe';
@@ -361,6 +363,11 @@ export function BidsScreen({ lead, onBack, onBookBid }: BidsScreenProps) {
 
       {/* ── Scrollable content ── */}
       <div className="flex-1 overflow-y-auto px-4 py-4" style={{ scrollbarWidth: 'none' }}>
+        <RequestNotes
+          description={lead.description}
+          lang={lang === 'ar' ? 'ar' : 'en'}
+          collapsible
+        />
         {isInitialLoading ? (
           /* Loading state — neutral skeleton-style spinner; existing colour idiom. */
           <div
@@ -493,6 +500,13 @@ export function BidsScreen({ lead, onBack, onBookBid }: BidsScreenProps) {
                         verified={bid.provider?.verified ?? false}
                         topPro={bid.provider?.topPro ?? false}
                         responseTime={respText}
+                        trailingSlot={
+                          <BidNote
+                            note={bid.note}
+                            lang={lang === 'ar' ? 'ar' : 'en'}
+                            viewer="seeker"
+                          />
+                        }
                         showPrice={showHourlyRate}
                         onBook={() => handleBook(bid)}
                       />

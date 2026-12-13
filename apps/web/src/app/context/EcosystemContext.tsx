@@ -36,6 +36,8 @@ export interface ServiceRequest {
   postedAt: string;
   status: 'pending' | 'bidding' | 'assigned' | 'active' | 'completed';
   bids: Bid[];
+  /** A feed summary includes only this count, never the individual bids. */
+  bidsCount?: number;
   // Real geographic coordinates threaded from the
   // ProviderAvailableRequestSummary.location wire shape. Either may be
   // null when the seeker's address has no captured lat/lng (legacy
@@ -49,14 +51,10 @@ export interface ServiceRequest {
   // / undefined) so call sites can safely .map / .length without a
   // guard. Empty when the seeker attached nothing.
   mediaUrls: string[];
-  // Haversine distance from the provider's serviceArea to the
-  // request's snapshot lat/lng, rounded by the backend. Null when
-  // the wire DTO doesn't carry it yet (the backend Haversine work
-  // is a follow-up — the field is wired here so the UI doesn't need
-  // a second pass when it lands). UI MUST gate on `!== null` rather
-  // than truthiness — 0 km is a real value (provider standing on
-  // top of the request).
+  /** Straight-line distance from the saved work pin. Zero is a valid result. */
   distanceKm: number | null;
+  /** Display-only estimate from the city centre, never used for matching. */
+  estimatedDistanceKm?: number | null;
 }
 
 export interface CrossAppNotif {

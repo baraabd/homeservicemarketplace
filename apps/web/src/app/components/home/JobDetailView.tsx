@@ -45,6 +45,8 @@ import {
 } from '../../hooks/seeker/useBookings';
 import { formatServiceAddressForDisplay } from '../../../lib/address-display';
 import { RequestMediaGallery } from '../ds/RequestMediaGallery';
+import { RequestNotes } from '../ds/RequestNotes';
+import { BidNote } from '../ds/BidNote';
 import { formatPrivacyDisplayName } from '../../../lib/privacy-name';
 import { ProviderRating } from '../ds/ProviderRating';
 import { CashConfirmation } from './CashConfirmation';
@@ -500,6 +502,7 @@ interface RenderState {
   currency: string | null;
   amountScale: number | null;
   description: string | null;
+  bidNote: string | null;
   // Timeline payload
   steps: StepInfo[];
 }
@@ -576,6 +579,7 @@ export function JobDetailView({ source, isVisible, onBack, onOpenChat }: JobDeta
         currency: null,
         amountScale: null,
         description: r.description,
+        bidNote: null,
         steps,
       };
     }
@@ -613,6 +617,7 @@ export function JobDetailView({ source, isVisible, onBack, onOpenChat }: JobDeta
       currency: b.currency,
       amountScale: b.amountScale,
       description: b.description,
+      bidNote: b.bidNote,
       steps,
     };
   }, [
@@ -1099,29 +1104,8 @@ export function JobDetailView({ source, isVisible, onBack, onOpenChat }: JobDeta
                 ))}
               </div>
 
-              {/* Description card — only rendered when the seeker actually
-                  supplied free-form text on the request. */}
-              {render.description && (
-                <div className="bg-white rounded-3xl border border-slate-100 shadow-sm p-4">
-                  <p
-                    className="text-slate-500 mb-2"
-                    style={{
-                      fontSize: '11px',
-                      fontWeight: 700,
-                      textTransform: 'uppercase',
-                      letterSpacing: '0.06em',
-                    }}
-                  >
-                    {langKey === 'ar' ? 'ملاحظات' : 'Notes'}
-                  </p>
-                  <p
-                    className="text-slate-700"
-                    style={{ fontSize: '13px', fontWeight: 500, lineHeight: 1.5 }}
-                  >
-                    {render.description}
-                  </p>
-                </div>
-              )}
+              <RequestNotes description={render.description} lang={langKey} />
+              <BidNote note={render.bidNote} lang={langKey} viewer="seeker" />
 
               {/* Photos card — seeker's own uploaded media. Only rendered
                   when the request actually carries media (the gallery

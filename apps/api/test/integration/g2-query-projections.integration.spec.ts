@@ -676,6 +676,61 @@ dbDescribe('G2 bounded query projections (real PostgreSQL)', () => {
     });
   });
 
+  it('reuses verified city centers in one profile read without widening the work area', async () => {
+    const { resolveDistanceOrigin } =
+      require('../../src/modules/provider/request-distance') as typeof import('../../src/modules/provider/request-distance');
+    const rollback = new Error('rollback fixture-only city');
+    await expect(
+      prisma.$transaction(async (tx) => {
+        const cityId = id('display-city');
+        await tx.city.create({
+          data: {
+            id: cityId,
+            cityKey: 'fixture city',
+            labelEn: 'Fixture City',
+            labelAr: 'مدينة تجريبية',
+            countryCode: 'SY',
+            aliases: ['fixture alias'],
+            latitude: 36.2,
+            longitude: 37.1,
+          },
+        });
+        const update = (data: Prisma.ProviderProfileUncheckedUpdateInput) =>
+          tx.providerProfile.update({ where: { id: provider }, data });
+        await update({
+          serviceAreaCity: 'Fixture City',
+          serviceAreaCountryCode: 'SY',
+          serviceAreaCityId: cityId,
+          serviceAreaLat: null,
+          serviceAreaLng: null,
+        });
+        const read = () => profiles.findMarketplaceProfileByUserId(id('provider-user'), tx);
+        const origin = async () => resolveDistanceOrigin((await read())!, profiles, tx);
+        const estimated = { lat: 36.2, lng: 37.1, estimated: true };
+        expect(await countSelects(1, origin)).toEqual(estimated);
+        expect(await read()).toMatchObject({ serviceAreaLat: null, serviceAreaLng: null });
+
+        // An alias still requires the regular catalog validator. Country
+        // and name mismatches must not expose the joined reference point.
+        await update({ serviceAreaCity: 'Fixture Alias' });
+        expect(await countSelects(2, origin)).toEqual(estimated);
+        await update({ serviceAreaCity: 'Other City' });
+        expect(await origin()).toBeNull();
+        await update({ serviceAreaCity: 'Fixture City', serviceAreaCountryCode: 'SA' });
+        expect(await origin()).toBeNull();
+        await update({ serviceAreaCountryCode: 'SY', serviceAreaLat: 36.3, serviceAreaLng: 37.2 });
+        expect(await countSelects(1, origin)).toEqual({ lat: 36.3, lng: 37.2, estimated: false });
+
+        await update({ serviceAreaLat: null, serviceAreaLng: null });
+        await tx.city.update({ where: { id: cityId }, data: { isActive: false } });
+        expect(await origin()).toBeNull();
+        await tx.city.update({ where: { id: cityId }, data: { isActive: true, latitude: null } });
+        expect(await countSelects(1, origin)).toBeNull();
+        throw rollback;
+      }),
+    ).rejects.toBe(rollback);
+  });
+
   it('retains missing/deleted/empty profile behavior and nullable area fields', async () => {
     expect(
       await snapshot((tx) =>
@@ -762,6 +817,7 @@ dbDescribe('G2 bounded query projections (real PostgreSQL)', () => {
     try {
       const tables = [
         'User',
+        'City',
         'ProviderProfile',
         'ServiceCategory',
         'ProviderProfileServiceCategory',

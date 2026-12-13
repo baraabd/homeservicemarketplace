@@ -36,8 +36,9 @@ export function PullUpControl({
           {label}
         </span>
         <span
-          className="w-5 h-5 rounded-full bg-blue-600 text-white flex items-center justify-center"
-          style={{ fontSize: '10px', fontWeight: 800 }}
+          dir="ltr"
+          className="min-w-6 h-6 px-1.5 rounded-full bg-blue-700 text-white flex items-center justify-center tabular-nums"
+          style={{ fontSize: '12px', fontWeight: 800 }}
           data-testid="job-count-badge"
         >
           {count}

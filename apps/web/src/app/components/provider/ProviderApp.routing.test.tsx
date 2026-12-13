@@ -20,6 +20,7 @@ vi.mock('react-leaflet', () => ({
   TileLayer: () => <div data-testid="leaflet-tile" />,
   Marker: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
   Popup: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
+  useMapEvents: () => ({}),
   useMap: () => ({
     fitBounds: () => {},
     setView: () => {},
@@ -31,6 +32,7 @@ vi.mock('react-leaflet', () => ({
   }),
 }));
 vi.mock('leaflet', () => ({
+  DomEvent: { disableClickPropagation: () => {} },
   divIcon: vi.fn((o: unknown) => o ?? {}),
   latLngBounds: vi.fn(() => ({})),
 }));

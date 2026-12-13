@@ -7,6 +7,8 @@ jest.mock('./marketplace-access', () => ({
 }));
 import type { ServiceCategory, ServiceRequest, User } from '@homeservicemarketplace/database';
 
+import { riyadhCity } from '../../../../test/support/provider-city-fixture';
+import { cityError } from '../../../shared/geo/work-area-city';
 import type { BidRepository } from '../../../infrastructure/persistence/bids/bid.repository';
 import type {
   ProviderProfileRepository,
@@ -134,6 +136,7 @@ function makeMocks(
         .fn()
         .mockResolvedValue(args.profile === undefined ? makeProfile([]) : args.profile),
       findByUserIdWithCategories: jest.fn(),
+      resolveOperatingCity: jest.fn().mockResolvedValue(riyadhCity()),
     } as unknown as ProviderProfileRepository,
     requests: {
       listAvailableForProvider: jest
@@ -513,6 +516,43 @@ describe('AvailableRequestsService.list', () => {
     expect(out.items[0].seeker.publicLabel).toBe('Layla A.');
   });
 
+  it('uses one verified work-city lookup across a busy page and labels the estimate separately', async () => {
+    const cat = makeCategory();
+    const profile = makeProfile([cat], { serviceAreaCityId: riyadhCity().id });
+    const rows = Array.from({ length: 100 }, (_, i) => makeRequest(`row-${i}`, cat));
+    const m = makeMocks({ profile, rows, detailRow: rows[0] });
+    const service = makeService(m);
+    const out = await service.list('user-provider-1', { limit: 100 });
+    expect(m.providers.resolveOperatingCity).toHaveBeenCalledTimes(1);
+    expect(m.providers.resolveOperatingCity).toHaveBeenCalledWith(
+      {
+        countryCode: 'SA',
+        city: 'Riyadh',
+        cityId: riyadhCity().id,
+      },
+      undefined,
+    );
+    expect(out.items).toHaveLength(100);
+    expect(out.items[99]).toMatchObject({ distanceKm: null, estimatedDistanceKm: 2.6 });
+    expect(await service.detail('user-provider-1', rows[0].id)).toEqual(out.items[0]);
+    expect(m.requests.listAvailableForProvider).toHaveBeenCalledWith(
+      expect.objectContaining({ serviceArea: expect.objectContaining({ lat: null, lng: null }) }),
+    );
+  });
+
+  it('leaves estimates unknown for unverified cities and partial work points', async () => {
+    const cat = makeCategory();
+    const profile = makeProfile([cat]);
+    const m = makeMocks({ profile, rows: [makeRequest('row', cat)] });
+    jest.mocked(m.providers.resolveOperatingCity).mockRejectedValue(cityError('CITY_AMBIGUOUS'));
+    const service = makeService(m);
+    const unknown = { distanceKm: null, estimatedDistanceKm: null };
+    expect((await service.list('user-provider-1', {})).items[0]).toMatchObject(unknown);
+    profile.serviceAreaLat = 24.7;
+    expect((await service.list('user-provider-1', {})).items[0]).toMatchObject(unknown);
+    expect(m.providers.resolveOperatingCity).toHaveBeenCalledTimes(1);
+  });
+
   it('DISTANCE: null when the provider has no service-area coords', async () => {
     const cat = makeCategory();
     const profile = makeProfile([cat], { serviceAreaLat: null, serviceAreaLng: null });
@@ -533,6 +573,27 @@ describe('AvailableRequestsService.list', () => {
     expect(out.items[0].distanceKm).toBeNull();
   });
 
+  it('uses the same complete coordinate pair for pins and distances, even on older snapshots', async () => {
+    const cat = makeCategory();
+    const profile = makeProfile([cat], { serviceAreaLat: 24.7, serviceAreaLng: 46.7 });
+    const rows = [
+      makeRequest('promoted', cat, {
+        locationLat: 24.7,
+        locationLng: 46.7,
+        addressSnapshotOverrides: { lat: 24.9, lng: 46.9 },
+      }),
+      makeRequest('legacy', cat, { locationLat: null, locationLng: null }),
+      makeRequest('partial', cat, { locationLat: 24.69, locationLng: null }),
+    ];
+    const m = makeMocks({ profile, rows });
+    const { items } = await makeService(m).list('user-provider-1', {});
+    expect(items).toMatchObject([
+      { location: { lat: 24.7, lng: 46.7 }, distanceKm: 0 },
+      { location: { lat: 24.7, lng: 46.7 }, distanceKm: 0 },
+      { location: { lat: null, lng: null }, distanceKm: null },
+    ]);
+  });
+
   it('DISTANCE: identical coordinates → 0 km (NOT null — 0 is a real value)', async () => {
     const cat = makeCategory();
     const profile = makeProfile([cat], { serviceAreaLat: 24.7, serviceAreaLng: 46.7 });
@@ -542,6 +603,8 @@ describe('AvailableRequestsService.list', () => {
     const m = makeMocks({ profile, rows: [row], catalog: [cat] });
     const out = await makeService(m).list('user-provider-1', {});
     expect(out.items[0].distanceKm).toBe(0);
+    expect(out.items[0].estimatedDistanceKm).toBeNull();
+    expect(m.providers.resolveOperatingCity).not.toHaveBeenCalled();
   });
 
   it('DISTANCE: computes Haversine between two distinct points and rounds to one decimal', async () => {

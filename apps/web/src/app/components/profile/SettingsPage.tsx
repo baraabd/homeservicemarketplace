@@ -97,9 +97,10 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 
 interface SettingsPageProps {
   onBack: () => void;
+  children?: React.ReactNode;
 }
 
-export function SettingsPage({ onBack }: SettingsPageProps) {
+export function SettingsPage({ onBack, children }: SettingsPageProps) {
   const { lang, dir, darkMode, toggleDarkMode } = useLang();
   const navigate = useNavigate();
   const { logout, user } = useAuth();
@@ -208,6 +209,7 @@ export function SettingsPage({ onBack }: SettingsPageProps) {
               </div>
               <LangToggle />
             </div>
+            {children}
           </Section>
 
           {/* ── Notifications ── */}

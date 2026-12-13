@@ -43,6 +43,7 @@ export function ProBidCard({
   verified = false,
   topPro = false,
   responseTime,
+  trailingSlot,
   onBook,
   onMessage,
   showPrice = true,
@@ -159,6 +160,8 @@ export function ProBidCard({
             </p>
           </div>
         )}
+
+        {trailingSlot}
 
         {/* ── Action row ── */}
         <div className="flex gap-3">

@@ -26,8 +26,7 @@ import type {
 } from '@homeservicemarketplace/contracts';
 import { ServiceCategoryCard } from '../ds/ServiceCategoryCard';
 import { LeadCard, LeadCardProps } from './LeadCard';
-import { BidsScreen } from './BidsScreen';
-import { JobDetailView, type JobDetailSource } from './JobDetailView';
+import type { JobDetailSource } from './JobDetailView';
 import { AllLeadsView } from './AllLeadsView';
 import { JobListPagination } from './JobListPagination';
 import { NotificationDrawer, AppNotification } from '../notifications/NotificationDrawer';
@@ -69,6 +68,13 @@ import { setNotificationTargetHandler } from '../../../lib/realtime/notification
 // home path. Tab navigation and notification state stay in the mounted shell.
 const ProfileTab = lazy(() =>
   import('../profile/ProfileTab').then((module) => ({ default: module.ProfileTab })),
+);
+
+// Fetch the offer and request journeys only when the customer opens one.
+// Keep the tab and its scroll position mounted while the overlay loads.
+const BidsScreen = lazy(() => import('./BidsScreen').then((m) => ({ default: m.BidsScreen })));
+const JobDetailView = lazy(() =>
+  import('./JobDetailView').then((m) => ({ default: m.JobDetailView })),
 );
 
 // ─── Tab routing ──────────────────────────────────────────────────────────────
@@ -356,6 +362,7 @@ export function HomeScreen({ isOffline, onServiceSelect }: HomeScreenProps) {
       // "Pending Bids" → "N Bids received" label in LeadCard and
       // survives a hard refresh.
       bids: r.bidsCount,
+      description: r.description,
       price: undefined,
       // Sprint 7.14 — carry the live booking id so a completed / in-
       // progress lead opens the BOOKING detail (correct lifecycle) and
@@ -1514,36 +1521,42 @@ export function HomeScreen({ isOffline, onServiceSelect }: HomeScreenProps) {
 
         {/* Bids Screen */}
         <div
-          className="absolute inset-0 z-20 transition-transform duration-300 ease-[cubic-bezier(0.4,0,0.2,1)]"
+          className="absolute inset-0 z-20 bg-slate-50 transition-transform duration-300 ease-[cubic-bezier(0.4,0,0.2,1)]"
           style={{ transform: bidsLead ? 'translateX(0)' : 'translateX(100%)' }}
         >
           {bidsLead && (
-            <BidsScreen
-              lead={bidsLead}
-              onBack={() => setBidsLead(null)}
-              onBookBid={handleBookBid}
-            />
+            <AsyncBoundary>
+              <BidsScreen
+                lead={bidsLead}
+                onBack={() => setBidsLead(null)}
+                onBookBid={handleBookBid}
+              />
+            </AsyncBoundary>
           )}
         </div>
 
         {/* Job Detail */}
         {jobDetail && (
-          <JobDetailView
-            source={jobDetail}
-            isVisible={!!jobDetail}
-            onBack={() => setJobDetail(null)}
-            // R12 — the booking's Message action hands over the conversation
-            // the server resolved for it.
-            onOpenChat={(conversation) =>
-              setChatContact({
-                conversationId: conversation.conversationId,
-                name: formatChatName(conversation.name),
-                initials: conversation.initials,
-                bg: 'bg-amber-100',
-                textColor: 'text-amber-700',
-              })
-            }
-          />
+          <div className="absolute inset-0 z-20 bg-slate-50">
+            <AsyncBoundary>
+              <JobDetailView
+                source={jobDetail}
+                isVisible={!!jobDetail}
+                onBack={() => setJobDetail(null)}
+                // R12 — the booking's Message action hands over the conversation
+                // the server resolved for it.
+                onOpenChat={(conversation) =>
+                  setChatContact({
+                    conversationId: conversation.conversationId,
+                    name: formatChatName(conversation.name),
+                    initials: conversation.initials,
+                    bg: 'bg-amber-100',
+                    textColor: 'text-amber-700',
+                  })
+                }
+              />
+            </AsyncBoundary>
+          </div>
         )}
 
         {/* Chat Screen */}

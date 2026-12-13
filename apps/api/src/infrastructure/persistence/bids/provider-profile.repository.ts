@@ -137,6 +137,8 @@ export type ProviderMarketplaceProfile = Pick<
   | 'serviceAreaCountry'
 > & {
   primaryServiceCategoryId?: string | null;
+  /** Display only. Never substitutes for an approved work point. */
+  serviceAreaCityCenter?: { lat: number; lng: number } | null;
   serviceCategories: Pick<ProviderProfileServiceCategory, 'serviceCategoryId'>[];
 };
 
@@ -371,23 +373,47 @@ export class ProviderProfileRepository {
     tx?: PrismaTx,
   ): Promise<ProviderMarketplaceProfile | null> {
     const rows = await this.db(tx).$queryRaw<
-      (Omit<ProviderMarketplaceProfile, 'serviceCategories'> & { categoryIds: string[] })[]
+      (Omit<ProviderMarketplaceProfile, 'serviceCategories' | 'serviceAreaCityCenter'> & {
+        categoryIds: string[];
+        centerCountry: string | null;
+        centerName: string | null;
+        centerLat: number | null;
+        centerLng: number | null;
+      })[]
     >(Prisma.sql`
       SELECT profile.id, profile."userId", profile."primaryServiceCategoryId", profile."serviceAreaLat", profile."serviceAreaLng",
         profile."serviceAreaRadiusKm", profile."serviceAreaCity", profile."serviceAreaCityKey",
         profile."serviceAreaCountryCode", profile."serviceAreaCountry", profile."serviceAreaCityId",
+        city."countryCode" AS "centerCountry", city."labelEn" AS "centerName",
+        city.latitude AS "centerLat", city.longitude AS "centerLng",
         ARRAY(SELECT link."serviceCategoryId"
               FROM "ProviderProfileServiceCategory" link
               WHERE link."providerProfileId" = profile.id
               ORDER BY link."serviceCategoryId") AS "categoryIds"
       FROM "ProviderProfile" profile
+      LEFT JOIN "City" city ON city.id = profile."serviceAreaCityId" AND city."isActive"
+        AND profile."serviceAreaLat" IS NULL AND profile."serviceAreaLng" IS NULL
       WHERE profile."userId" = ${userId} AND profile."deletedAt" IS NULL
       LIMIT 1
     `);
     if (!rows[0]) return null;
-    const { categoryIds, ...profile } = rows[0];
+    const { categoryIds, centerCountry, centerName, centerLat, centerLng, ...profile } = rows[0];
+    // Onboarding saves the catalog's English label. Only this exact match
+    // can reuse the joined center. Leave aliases and legacy selections to
+    // resolveDistanceOrigin's normal country-scoped catalog validation.
+    const canonical =
+      profile.serviceAreaCityId &&
+      centerName &&
+      centerName === profile.serviceAreaCity?.trim() &&
+      centerCountry === providerCountry(profile);
     return {
       ...profile,
+      ...(canonical
+        ? {
+            serviceAreaCityCenter:
+              centerLat != null && centerLng != null ? { lat: centerLat, lng: centerLng } : null,
+          }
+        : {}),
       serviceCategories: categoryIds.map((serviceCategoryId) => ({ serviceCategoryId })),
     };
   }

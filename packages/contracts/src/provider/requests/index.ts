@@ -101,6 +101,9 @@ export interface ProviderAvailableRequestSummary {
    * value (provider standing on top of the request).
    */
   distanceKm: number | null;
+  /** Display only. Distance from the verified work city centre if the provider
+   *  has no saved pin. Never used for matching or presented as a provider pin. */
+  estimatedDistanceKm?: number | null;
   /**
    * Sprint 7.4 — privacy-safe seeker preview (label + optional
    * rating). NEVER carries userId, full name, email, phone, or
