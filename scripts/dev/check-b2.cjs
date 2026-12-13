@@ -11,6 +11,7 @@ const { ROOT } = require('../runtime/toolchain.cjs');
 const { nativeApiEnvironment } = require('./start-api.cjs');
 const { validatedApiPort } = require('./api-endpoint.cjs');
 const { assertLocalDevelopmentTarget } = require('./review-runtime.cjs');
+const { checkDatabase, DatabaseProblem } = require('./b2-database.cjs');
 
 const CONTENT_TYPE = 'image/png';
 const PREFIXES = ['avatars', 'requests', 'portfolio-staging', 'verification'];
@@ -169,12 +170,15 @@ async function main() {
   let step = 'local development settings. Check STORAGE_DRIVER=b2 and the local DATABASE_URL';
   let client, media, evidence;
   try {
-    const localOnly = process.argv.length === 3 && process.argv[2] === '--local';
-    if (process.argv.length !== 2 && !localOnly)
+    const mode = process.argv[2];
+    if (
+      process.argv.length > 3 ||
+      ![undefined, '--local', '--database', '--migrate'].includes(mode)
+    )
       throw new ProbeFailed(
-        'usage. Run node scripts/dev/check-b2.cjs without arguments or with --local',
+        'usage. Run node scripts/dev/check-b2.cjs without arguments or with --local, --database or --migrate',
       );
-    if (localOnly) {
+    if (mode === '--local') {
       loadRuntime(ROOT);
       console.log(
         'PASS B2 local build. Prisma Client and API modules loaded. No database or B2 requests.',
@@ -184,15 +188,14 @@ async function main() {
     const values = await checkEnvironment(ROOT, process.env);
     const { PrismaClient, validateEnv, B2StorageAdapter, B2RestrictedStorageAdapter } =
       loadRuntime(ROOT);
+    step = 'Prisma Client startup. Check local PostgreSQL configuration';
+    client = new PrismaClient({ datasourceUrl: values.DATABASE_URL, log: [] });
+    await checkDatabase(client, values, { apply: mode === '--migrate' });
+    if (mode === '--database' || mode === '--migrate') return;
     const images = makeFixtures();
     step = 'API configuration. Verify the private bucket settings and scoped application key';
     const settings = validateEnv(values);
     const config = { get: (name) => settings[name] };
-    step = 'local PostgreSQL connection or B2 migration';
-    client = new PrismaClient({ datasourceUrl: settings.DATABASE_URL, log: [] });
-    await client.b2ObjectVersion.findUnique({
-      where: { keyHash: randomBytes(32).toString('hex') },
-    });
     step = 'B2 preparation. Verify connectivity, bucket privacy and application key permissions';
     media = new B2StorageAdapter(config, client);
     evidence = new B2RestrictedStorageAdapter(config, client);
@@ -206,6 +209,7 @@ async function main() {
   } catch (error) {
     // Only controlled stages reach the console. SDK and database errors can
     // contain signed URLs, credentials, private paths or object coordinates.
+    if (error instanceof DatabaseProblem) throw new ProbeFailed(error.message);
     throw error instanceof ProbeFailed ? error : new ProbeFailed(step);
   } finally {
     media?.close();

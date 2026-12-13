@@ -91,6 +91,12 @@ pnpm --filter @homeservicemarketplace/web dev
 
 ## تشخيص سريع
 
+إذا نجح البناء ثم ظهرت رسالة `local PostgreSQL connection or B2 migration`، حدّث فرع `feat/backblaze-b2-media` باستخدام `git pull --ff-only` ثم شغّل `pnpm b2:db`. يقرأ هذا الأمر حالة القاعدة المحلية بنفس إعدادات الخادم، ولا يرفع صوراً أو يعدّل الجداول.
+
+- إذا ظهر `P1001` على المنفذ 5432 وتعتمد على Docker Desktop، شغّله ثم نفّذ `docker compose -f infra/docker/docker-compose.yml up -d --wait postgres` وأعد الفحص. عند `P1000` تحقق من بيانات اتصال PostgreSQL على جهازك عبر `node scripts/dev/postgres-doctor.cjs`.
+- إذا ظهر `P2021` مع `Only 20261213180000_b2_object_version is pending` فتأكد من أنك تستخدم قاعدة التطوير المقصودة ثم نفّذ `pnpm b2:migrate`. يطبّق الأمر الترحيل المعلّق ويتحقق من قراءة الجدول. إذا كان الجدول موجوداً ويقبل القراءة، يكتفي بالفحص. يتوقف عند وجود ترحيلات معلقة أخرى أو سجل غير مكتمل. راجع القسم الثاني في هذه الحالات.
+- بعد ظهور `PASS B2ObjectVersion is readable` شغّل `node scripts/dev/check-b2.cjs` لفحص التخزين الفعلي. لا حاجة إلى إعادة توليد Prisma لمجرد تطبيق الترحيل بعد نجاح البناء.
+
 إذا ظهرت الرسالة القديمة `FAIL B2 check during API build` فقد توقف الفحص قبل الاتصال بـBackblaze. أغلق مشغّل API وPrisma Studio. على فرع `feat/backblaze-b2-media` نفّذ `git pull --ff-only` ثم `pnpm b2:prepare`. إذا تعذّر البناء، عالج أول خطأ في ناتج الأمر قبل إعادة فحص الاتصال. لا تشارك ملفات الإعدادات أو قيم المفاتيح.
 
 | النتيجة                                                              | ما ينبغي التحقق منه                                                                                          |

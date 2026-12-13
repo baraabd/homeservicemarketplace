@@ -391,7 +391,14 @@ async function runDoctor({
   return { exitCode: 0, configured: true, connectionChecked: true };
 }
 
-module.exports = { runDoctor };
+function connectionDiagnostic(error) {
+  const code = [error?.errorCode, error?.code].find(
+    (value) => typeof value === 'string' && Object.hasOwn(ERROR_CATEGORIES, value),
+  );
+  return (code ? code + '. ' : '') + DIAGNOSTICS[category(error)];
+}
+
+module.exports = { runDoctor, connectionDiagnostic };
 
 if (require.main === module) {
   if (process.argv[2] === '--probe-child' && typeof process.send === 'function') {
