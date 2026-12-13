@@ -9,10 +9,10 @@ specified parent. All other dependency digests are unchanged.
 | Runtime  | Immutable parent                           | Dependency-only commit                     | Tree                                       |
 | -------- | ------------------------------------------ | ------------------------------------------ | ------------------------------------------ |
 | Baseline | `362e0c76eb02fdc3a56ac91981f58c2ff1b7cd16` | `97afcc9837a9074058bda2fc351c5af03aa4add1` | `46d8ee81e76808453a5fffd0acce6b8fad261665` |
-| Repair   | `f6136ba6925f253ee3eefc3002949078f5930cac` | `296d455d7d72c5575d1b9eeebeb453e451ca8451` | `db198420e2fa3b88f6facde831d803700b297d50` |
+| Repair   | `ee90c734066043dd2b46d0f3c444b42975d5a009` | `9a26ae2cf1d189ace8230a57bdb89f37ee53fbe9` | `21eb0d9b817c47e22140e8ddb6b60425af48f63f` |
 
 The previous registered R27 baseline is the baseline parent. The repair
-parent is the develop snapshot after PR #294.
+parent is the develop snapshot after the catalog and payment merges in PRs #290 and #291.
 The repair commit is retained as a second parent of the candidate history.
 The workflow selects the pinned baseline and verifies both controls using
 `.github/scripts/r27-dependency-controls.mjs` before any measurement.
