@@ -70,6 +70,7 @@ async function prepareRequestDiagnostics(page: Page) {
       id: `request-incident-${number}`,
       number,
       title: 'Request operation failed',
+      application: report.application,
       code: report.code,
       route: report.route,
       status: 'OPEN',
@@ -91,6 +92,7 @@ async function prepareRequestDiagnostics(page: Page) {
           onboardingStep: null,
           release: null,
           diagnosticCode: source === 'SERVER' ? 'MEDIA_STORAGE_UNAVAILABLE' : null,
+          diagnostics: report.diagnostics,
           createdAt: CREATED,
         },
       ],
@@ -408,11 +410,18 @@ test('Arabic mobile: request faults report safe application diagnostics once and
     expect(Object.keys(report).sort()).toEqual([
       'application',
       'code',
+      'diagnostics',
       'operation',
       'requestId',
       'route',
       'source',
     ]);
+    expect(report.diagnostics).toEqual({
+      method: report.operation === 'request_media_upload' ? 'PUT' : 'PATCH',
+      page: '/home',
+      durationMs: expect.any(Number),
+      online: true,
+    });
     expect(report.requestId).toMatch(/^[a-f0-9-]{36}$/u);
     expect(report.route).not.toContain('?');
   }
@@ -443,6 +452,10 @@ test('Arabic mobile: request faults report safe application diagnostics once and
   await expect(occurrences.getByText('المتصفح', { exact: true })).toBeVisible();
   await expect(occurrences.getByText('تطبيق العميل', { exact: true })).toBeVisible();
   await expect(occurrences.getByText('request_media_upload', { exact: true })).toBeVisible();
+  await expect(
+    occurrences.getByText('PUT /v1/media/request-attachments/upload', { exact: true }),
+  ).toBeVisible();
+  await expect(occurrences.getByText('/home', { exact: true })).toBeVisible();
   await expect(occurrences.getByText(state.reports[1].requestId!, { exact: true })).toBeVisible();
   await expectNoHorizontalPageOverflow(page);
   await assertFontsReady(page);
