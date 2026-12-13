@@ -1,0 +1,293 @@
+import { createHash } from 'node:crypto';
+import type { AnnualPlan } from '@homeservicemarketplace/contracts';
+import type { Prisma, PrismaTx } from '@homeservicemarketplace/database';
+import { hasCurrentAdminMembership } from '../iam/authorization/current-admin';
+import {
+  getShamCashConfig,
+  isAnnualMarket,
+  lockAnnualProvider,
+  readAnnualPlan,
+} from './annual-plan-resolver';
+import {
+  ANNUAL_KEYS,
+  annualBindingScope,
+  annualCode,
+  conflict,
+  forbidden,
+  missingProof,
+} from './shamcash.policy';
+
+export function digest(value: unknown) {
+  return createHash('sha256').update(JSON.stringify(value)).digest('hex');
+}
+
+export async function annualOwner(tx: PrismaTx, userId: string, lock = false) {
+  const read = () =>
+    tx.providerProfile.findFirst({
+      where: {
+        userId,
+        deletedAt: null,
+        status: 'ACTIVE',
+        user: {
+          is: {
+            isActive: true,
+            providerRoleRevokedAt: null,
+            status: 'ACTIVE',
+            deletedAt: null,
+            userRoles: { some: { role: { name: 'provider', deletedAt: null } } },
+          },
+        },
+      },
+      select: { id: true, serviceAreaCountry: true, serviceAreaCountryCode: true },
+    });
+  const owner = await read();
+  if (!owner || !isAnnualMarket(owner)) throw forbidden();
+  if (lock) {
+    await lockAnnualProvider(tx, owner.id);
+    const current = await read();
+    if (!current || current.id !== owner.id || !isAnnualMarket(current)) throw forbidden();
+  }
+  return owner.id;
+}
+
+export async function paymentPeriods(tx: PrismaTx, providerProfileId: string, now: Date) {
+  const rows = await tx.subscriptionPeriod.findMany({
+    where: {
+      subscription: {
+        providerProfileId,
+        status: 'ACTIVE',
+        planVersion: {
+          billingInterval: 'ANNUAL',
+          planKey: { in: Object.values(ANNUAL_KEYS).filter((k) => k !== ANNUAL_KEYS.basic) },
+        },
+      },
+      endsAt: { gt: now },
+      paymentConfirmation: {
+        paymentIntent: {
+          status: 'SUCCEEDED',
+          method: 'SHAM_CASH',
+          binding: annualBindingScope(),
+          shamCashSubmission: { status: 'approved' },
+        },
+        ledgerTransaction: { status: 'POSTED', kind: 'STANDARD', reversedBy: { is: null } },
+        refunds: { none: { status: 'SUCCEEDED' } },
+      },
+    },
+    select: {
+      subscriptionId: true,
+      startsAt: true,
+      endsAt: true,
+      subscription: { select: { planVersion: { select: { planKey: true } } } },
+    },
+    orderBy: { startsAt: 'asc' },
+    take: 3,
+  });
+  const periods = rows.map((row) => ({
+    subscriptionId: row.subscriptionId,
+    planCode: annualCode(row.subscription.planVersion.planKey),
+    startsAt: row.startsAt,
+    expiresAt: row.endsAt,
+  }));
+  return {
+    current: periods.find((p) => p.startsAt <= now) ?? null,
+    next: periods.find((p) => p.startsAt > now) ?? null,
+  };
+}
+
+// One pending proof per profile is enforced globally. Let support resolve a
+// restored pending submission on its original deployment without disclosing
+// its identity, reference, amount or receipt on this one.
+export async function pendingReviewProblem(tx: PrismaTx, providerProfileId: string) {
+  const pending = await tx.shamCashPaymentSubmission.findFirst({
+    where: { providerProfileId, status: 'pending_review' },
+    select: { paymentIntent: { select: { binding: { select: { mode: true, adapterId: true } } } } },
+  });
+  if (!pending) return null;
+  const { mode, adapterId } = annualBindingScope();
+  const binding = pending.paymentIntent.binding;
+  return binding?.mode === mode && binding.adapterId === adapterId
+    ? 'PENDING_REVIEW'
+    : 'PENDING_OTHER_ENVIRONMENT';
+}
+
+export async function canChange(tx: PrismaTx, providerProfileId: string) {
+  const pending = await pendingReviewProblem(tx, providerProfileId);
+  if (pending) throw conflict(pending);
+  const periods = await paymentPeriods(tx, providerProfileId, new Date());
+  if (periods.next) throw conflict('ALREADY_SCHEDULED');
+  return periods.current;
+}
+
+/** Never accept annual amounts, exchange rates or account identity from the client. */
+export async function terms(
+  tx: PrismaTx,
+  input: {
+    planCode: AnnualPlan['code'];
+    planVersion: number;
+    gatewayVersion: number;
+  },
+) {
+  await tx.$queryRaw`SELECT "code" FROM "AnnualPlan" WHERE "code"=${input.planCode} FOR SHARE`;
+  await tx.$queryRaw`SELECT "id" FROM "ShamCashGatewayConfig" FOR SHARE`;
+  const plan = await readAnnualPlan(tx, input.planCode);
+  const gateway = await getShamCashConfig(tx);
+  if (
+    !gateway.enabled ||
+    !gateway.qrImageUrl ||
+    !gateway.recipientLabel.trim() ||
+    gateway.version !== input.gatewayVersion ||
+    !plan.isActive ||
+    plan.version !== input.planVersion ||
+    plan.annualPriceUsd <= 0 ||
+    plan.code === 'basic'
+  )
+    throw conflict('STALE_TERMS');
+  const amountMinor = BigInt(Math.round(plan.annualPriceUsd * 100));
+  const indicative =
+    gateway.sypPerUsd === null ? null : Math.round(plan.annualPriceUsd * gateway.sypPerUsd);
+  if (indicative !== null && !Number.isSafeInteger(indicative)) throw conflict('STALE_TERMS');
+  return {
+    plan,
+    gateway,
+    amountMinor,
+    indicativeSypShown: indicative === null ? null : BigInt(indicative),
+  };
+}
+
+export async function priceSnapshot(tx: PrismaTx, plan: AnnualPlan, priceMinor: bigint) {
+  const planKey = ANNUAL_KEYS[plan.code];
+  const version = plan.version;
+  const id = planKey + '-' + version;
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${id}, 0))`;
+  const row = await tx.subscriptionPlanVersion.upsert({
+    where: { id },
+    update: {},
+    create: {
+      id,
+      planKey,
+      version,
+      priceMinor,
+      currency: 'USD',
+      billingInterval: 'ANNUAL',
+      publishedAt: new Date(),
+      // Sales are only via the reviewed annual channel; keep this immutable
+      // snapshot out of the independent, operator-controlled Stripe catalog.
+      retiredAt: new Date(),
+      entitlements: [
+        {
+          key: 'annual.active-jobs',
+          value: { kind: 'LIMIT', limit: plan.maxConcurrentActiveJobs },
+        },
+        { key: 'annual.specialties', value: { kind: 'LIMIT', limit: plan.maxSpecialties } },
+        {
+          key: 'annual.direct-booking',
+          value: { kind: 'BOOLEAN', enabled: plan.directBookingEnabled },
+        },
+      ],
+    },
+  });
+  if (
+    row.planKey !== planKey ||
+    row.version !== version ||
+    row.currency !== 'USD' ||
+    row.billingInterval !== 'ANNUAL' ||
+    row.priceMinor !== priceMinor
+  )
+    throw conflict('STALE_TERMS');
+  return row.id;
+}
+
+export async function proofList(
+  tx: PrismaTx,
+  where: Prisma.ShamCashPaymentSubmissionWhereInput,
+  reviewerUserId?: string,
+  oldestFirst = false,
+) {
+  const order = oldestFirst ? 'asc' : 'desc';
+  const rows = await tx.shamCashPaymentSubmission.findMany({
+    where: { AND: [where, { paymentIntent: { binding: annualBindingScope() } }] },
+    orderBy: [{ createdAt: order }, { id: order }],
+    take: 50,
+    include: {
+      paymentIntent: {
+        select: {
+          totalMinor: true,
+          planVersion: { select: { planKey: true, version: true } },
+          providerProfile: { select: { displayName: true, userId: true } },
+          manualDecisions: {
+            select: { createdAt: true, providerMessage: true },
+            orderBy: { createdAt: 'desc' },
+            take: 1,
+          },
+        },
+      },
+      settlement: { select: { recordedByUserId: true } },
+    },
+  });
+  return rows.map(({ paymentIntent: intent, settlement, ...row }) => {
+    const decision = intent.manualDecisions[0];
+    return {
+      id: row.id,
+      status: row.status,
+      createdAt: row.createdAt,
+      planCode: annualCode(intent.planVersion.planKey),
+      planVersion: intent.planVersion.version,
+      recipient: row.recipient,
+      transactionRef: row.transactionRef,
+      providerName: intent.providerProfile.displayName,
+      amountUsd: Number(intent.totalMinor) / 100,
+      indicativeSypShown: row.indicativeSypShown === null ? null : Number(row.indicativeSypShown),
+      reviewedAt: decision?.createdAt ?? null,
+      adminNote: decision?.providerMessage ?? null,
+      settlementRecorded: Boolean(settlement),
+      canApprove: Boolean(
+        reviewerUserId &&
+        row.status === 'pending_review' &&
+        settlement &&
+        settlement.recordedByUserId !== reviewerUserId &&
+        intent.providerProfile.userId !== reviewerUserId,
+      ),
+    };
+  });
+}
+
+export async function pendingProof(tx: PrismaTx, userId: string, id: string) {
+  await tx.$queryRaw`SELECT "id" FROM "ShamCashPaymentSubmission" WHERE "id"=${id} FOR UPDATE`;
+  if (!(await hasCurrentAdminMembership(tx, userId))) throw forbidden();
+  const proof = await tx.shamCashPaymentSubmission.findUnique({
+    where: { id, paymentIntent: { binding: annualBindingScope() } },
+    include: {
+      paymentIntent: {
+        include: {
+          planVersion: true,
+          binding: true,
+          providerProfile: { select: { userId: true } },
+          manualReceipts: { where: { revision: 1 }, include: { mediaAsset: true } },
+        },
+      },
+      settlement: true,
+    },
+  });
+  if (!proof) throw missingProof();
+  const intent = proof.paymentIntent;
+  if (proof.status !== 'pending_review' || intent.status !== 'PROCESSING')
+    throw conflict('ALREADY_REVIEWED');
+  const ownerUserId = intent.providerProfile.userId;
+  if (!ownerUserId || ownerUserId === userId) throw forbidden('SELF_REVIEW_DENIED');
+  const receipt = intent.manualReceipts[0];
+  const asset = receipt?.mediaAsset;
+  if (
+    !intent.binding ||
+    !receipt?.submittedAt ||
+    !asset ||
+    asset.deletedAt ||
+    asset.erasureStartedAt ||
+    asset.ownerUserId !== ownerUserId ||
+    asset.scanState !== 'CLEAN' ||
+    asset.sha256 !== proof.receiptDigest ||
+    asset.visibility !== 'RESTRICTED' ||
+    asset.purpose !== 'FINANCIAL_RECEIPT'
+  )
+    throw missingProof();
+  return { proof, intent, ownerUserId, receipt, binding: intent.binding };
+}

@@ -212,6 +212,7 @@ describe('complete provider review policy', () => {
     expect(codes(data)).not.toContain('SUBMITTED_CONTENT_CHANGED');
     data.profile.categoryApplications.push({
       id: 'application-2',
+      specialtyReview: null,
       serviceCategoryId: 'plumbing',
       status: 'PENDING',
       supersededAt: null,

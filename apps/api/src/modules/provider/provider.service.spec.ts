@@ -21,6 +21,7 @@ import { ProviderService } from './provider.service';
 const cityTx = {
   $queryRaw: jest.fn().mockResolvedValue([]),
   city: cityDelegate(),
+  specialtyReview: { findFirst: jest.fn().mockResolvedValue(null) },
   providerProfileCorrection: { findFirst: jest.fn().mockResolvedValue(null) },
 };
 
@@ -549,6 +550,25 @@ describe('ProviderService', () => {
     });
 
     // ── Sprint 2: removal is self-service ────────────────────────────────
+    it('keeps the approved skill while an annual replacement is pending', async () => {
+      const held = makeCategory({ id: 'cat-plumbing' });
+      const m = makeMocks({
+        providers: {
+          findByUserIdWithCategories: jest
+            .fn()
+            .mockResolvedValue(
+              makeProviderWithCategories({ serviceAreaCountryCode: 'SY' }, [held]),
+            ),
+        },
+      });
+      cityTx.specialtyReview.findFirst.mockResolvedValueOnce({ applicationId: 'pending' });
+      await expect(makeService(m).update('user-1', { categoryIds: [] })).rejects.toMatchObject({
+        status: 409,
+        details: { reason: 'SPECIALTY_REPLACEMENT_PENDING' },
+      });
+      expect(m.providers.removeServiceCategories).not.toHaveBeenCalled();
+    });
+
     it('removes a held category and records why the skill set changed', async () => {
       const held = makeCategory({ id: 'cat-plumbing' });
       const m = makeMocks({

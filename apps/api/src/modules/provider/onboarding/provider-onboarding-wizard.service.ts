@@ -8,6 +8,8 @@ import { Injectable, Logger } from '@nestjs/common';
 import { assertProfileCorrectionWriteAllowed } from '../profile-corrections/profile-correction.policy';
 import {
   ADMIN_SETTINGS_SCHEMA,
+  type AnnualPlan,
+  isAnnualMarket,
   PROVIDER_ONBOARDING_STEPS,
   isPlausibleE164,
   normalisePhoneNumber,
@@ -81,6 +83,8 @@ import {
   providerCountry,
 } from '../../../shared/geo/market-pricing';
 import { resolveWorkAreaCity } from '../../../shared/geo/work-area-city';
+import { resolveAnnualPlan } from '../../annual-plans/annual-plan-resolver';
+import { reserveSpecialty } from '../categories/specialty-workflow';
 import { AuditService } from '../../iam/audit/audit.service';
 import {
   MAX_INTERVALS_PER_PROVIDER,
@@ -1288,7 +1292,7 @@ export class ProviderOnboardingWizardService {
     leafIds: string[],
     trx: PrismaTx,
   ): Promise<void> {
-    const max = await this.numberSetting(MAX_SPECIALTIES_KEY, trx);
+    const max = ctx.maxSpecialties;
     if (leafIds.length > max) {
       throw new AppError('VALIDATION_ERROR', `You can hold at most ${max} specialties.`, 400);
     }
@@ -1322,11 +1326,26 @@ export class ProviderOnboardingWizardService {
 
     for (const leafId of leafIds) {
       if (held.has(leafId) || pending.has(leafId)) continue;
+      // Initial onboarding never grants a specialty. Apply the annual ceiling
+      // under the same lock as profile changes and admin decisions.
+      const reservation = ctx.annualPlan
+        ? await reserveSpecialty(trx, ctx.profile.id, leafId, null)
+        : null;
       await trx.providerCategoryApplication.create({
         data: {
           providerProfileId: ctx.profile.id,
           serviceCategoryId: leafId,
           status: 'PENDING',
+          ...(reservation
+            ? {
+                specialtyReview: {
+                  create: {
+                    ...reservation.data,
+                    approvalMode: 'admin_low_priority',
+                  },
+                },
+              }
+            : {}),
         },
       });
       await this.audit.record(
@@ -1890,7 +1909,13 @@ export class ProviderOnboardingWizardService {
       Object.entries(rawDraftData).filter(([key]) => !SERVER_OWNED_DRAFT_KEYS.includes(key)),
     );
 
+    const annualPlan = isAnnualMarket(profile)
+      ? await (tx
+          ? resolveAnnualPlan(tx, profile.id)
+          : this.tx.run((db) => resolveAnnualPlan(db, profile.id)))
+      : null;
     const context: OnboardingContext = {
+      annualPlan,
       userId,
       profile,
       relations,
@@ -1926,7 +1951,10 @@ export class ProviderOnboardingWizardService {
       // Read here rather than in toData so the view builder stays synchronous,
       // and served to the client so the picker's ceiling is the operator's
       // number rather than a constant two places can disagree about.
-      maxSpecialties: await this.numberSetting(MAX_SPECIALTIES_KEY, tx),
+      // Unlimited plans can submit up to the transport limit in each patch.
+      maxSpecialties: annualPlan
+        ? (annualPlan.maxSpecialties ?? 100)
+        : await this.numberSetting(MAX_SPECIALTIES_KEY, tx),
       // Sprint 9B.19 — the radius suggestion and its bounds, resolved from
       // operator settings and the provider's PRIMARY transport. Loaded here so
       // both the read model and the LOCATION write use one answer.
@@ -2201,6 +2229,7 @@ interface OnboardingContext {
   }[];
   /** The operator-configured ceiling on held specialties. */
   maxSpecialties: number;
+  annualPlan: AnnualPlan | null;
   /** The suggested service radius and the bounds the server enforces.
    *
    *  Sprint 9B.20 — `maxKm` here is the EFFECTIVE ceiling: the transport-based

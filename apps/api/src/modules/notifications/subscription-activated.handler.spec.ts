@@ -7,6 +7,7 @@ function fixture() {
   const period = {
     subscriptionId: 'subscription',
     paymentConfirmationId: 'confirmation',
+    paymentConfirmation: { paymentIntent: { shamCashSubmission: null } },
     subscription: { providerProfile: { user: { id: 'owner', deletedAt: null } } },
   };
   const findUnique = jest.fn().mockResolvedValue(period);
@@ -57,6 +58,15 @@ it('does not notify a deleted recipient', async () => {
   f.findUnique.mockResolvedValue({
     ...f.period,
     subscription: { providerProfile: { user: { id: 'owner', deletedAt: new Date() } } },
+  });
+  await f.handler.handle(f.event, f.tx);
+  expect(f.createForUser).not.toHaveBeenCalled();
+});
+it('does not announce immediate activation again for prepaid annual ShamCash periods', async () => {
+  const f = fixture();
+  f.findUnique.mockResolvedValue({
+    ...f.period,
+    paymentConfirmation: { paymentIntent: { shamCashSubmission: { id: 'proof' } } },
   });
   await f.handler.handle(f.event, f.tx);
   expect(f.createForUser).not.toHaveBeenCalled();

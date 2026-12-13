@@ -23,6 +23,7 @@ import { OutboxRepository } from '../../../infrastructure/outbox/outbox.reposito
 import { OutboxEventType } from '../../../infrastructure/outbox/outbox.tokens';
 import { TransactionRunner } from '../../../infrastructure/prisma/transaction.runner';
 import { AppError } from '../../../shared/errors/app-error';
+import { billingKeys } from '../../annual-plans/annual-plan-policy';
 import { NotificationsService } from '../../notifications/notifications.service';
 import { AuditService } from '../../iam/audit/audit.service';
 import type { MoneyConfirmedRefund } from '../ports/refund.port';
@@ -100,10 +101,22 @@ export class SubscriptionLifecycleService {
         const providerProfileId = await this.plans.owner(userId, tx);
         const now = subscriptionNow(this.clock);
         const include = { planVersion: true } as const;
+        // The separate annual catalog resolves the effective plan (including
+        // mode, reversals and newly published rules). An invoice snapshot
+        // must never become a second source of live entitlements in My Plan.
+        const scope = {
+          providerProfileId,
+          NOT: {
+            planVersion: {
+              billingInterval: 'ANNUAL' as const,
+              planKey: { in: Object.values(billingKeys) },
+            },
+          },
+        };
         let subscription: SubscriptionWithPlan | null;
         if (subscriptionId) {
           subscription = await tx.providerSubscription.findFirst({
-            where: { id: subscriptionId, providerProfileId },
+            where: { id: subscriptionId, ...scope },
             include,
           });
           if (!subscription) throw new AppError('NOT_FOUND', 'Subscription not found.', 404);
@@ -111,7 +124,7 @@ export class SubscriptionLifecycleService {
           subscription =
             (await tx.providerSubscription.findFirst({
               where: {
-                providerProfileId,
+                ...scope,
                 status: 'ACTIVE',
                 periods: {
                   some: { startsAt: { lte: now }, endsAt: { gt: now }, ...paidPeriodWhere() },
@@ -121,14 +134,14 @@ export class SubscriptionLifecycleService {
               include,
             })) ??
             (await tx.providerSubscription.findFirst({
-              where: { providerProfileId },
+              where: scope,
               orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
               include,
             }));
         }
         const payment = await tx.moneyPaymentIntent.findFirst({
           where: {
-            providerProfileId,
+            ...scope,
             ...(subscriptionId && subscription
               ? // A plan version can have many independent purchases. Only a
                 // confirmed period durably associates an intent with this
@@ -292,14 +305,21 @@ export class SubscriptionLifecycleService {
       provider.user.status !== 'ACTIVE'
     )
       return false;
+    const annual =
+      subscription.planVersion.billingInterval === 'ANNUAL' &&
+      Object.values(billingKeys).includes(subscription.planVersion.planKey);
     await this.notifications.createForUser(
       {
         userId: provider.userId,
         type: 'SYSTEM',
         dedupeKey: `money.subscription.reminder.v1:${period.id}`,
-        deepLink: `/provider/my-plan?subscriptionId=${encodeURIComponent(subscription.id)}`,
+        deepLink: annual
+          ? '/provider/annual-plans'
+          : `/provider/my-plan?subscriptionId=${encodeURIComponent(subscription.id)}`,
         title: 'Subscription period reminder / تذكير بمدة الاشتراك',
-        body: 'Review your current subscription period in My Plan. / راجع مدة اشتراكك الحالية في صفحة خطتي.',
+        body: annual
+          ? 'Review your annual subscription period. / راجع مدة اشتراكك السنوي.'
+          : 'Review your current subscription period in My Plan. / راجع مدة اشتراكك الحالية في صفحة خطتي.',
       },
       tx,
     );
@@ -611,6 +631,7 @@ export class SubscriptionLifecycleService {
     if (locked.length !== 1) throw new AppError('NOT_FOUND', 'Subscription not found.', 404);
     const subscription = await tx.providerSubscription.findUniqueOrThrow({
       where: { id: subscriptionId },
+      include: { planVersion: { select: { planKey: true, billingInterval: true } } },
     });
     const period = await tx.subscriptionPeriod.findFirst({
       where: { id: periodId, subscriptionId, ...paidPeriodWhere(allowRefunded) },

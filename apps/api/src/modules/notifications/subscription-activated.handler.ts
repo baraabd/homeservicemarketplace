@@ -31,7 +31,14 @@ export class SubscriptionActivatedHandler implements OutboxHandler {
       throw new Error('Invalid subscription activation aggregate');
     const period = await tx.subscriptionPeriod.findUnique({
       where: { id: payload.subscriptionPeriodId },
-      include: { subscription: { include: { providerProfile: { include: { user: true } } } } },
+      include: {
+        subscription: { include: { providerProfile: { include: { user: true } } } },
+        paymentConfirmation: {
+          select: {
+            paymentIntent: { select: { shamCashSubmission: { select: { id: true } } } },
+          },
+        },
+      },
     });
     if (
       !period ||
@@ -39,6 +46,9 @@ export class SubscriptionActivatedHandler implements OutboxHandler {
       period.paymentConfirmationId !== payload.paymentConfirmationId
     )
       throw new Error('Subscription activation reference mismatch');
+    // Annual ShamCash decisions already notify the owner in the confirmation
+    // transaction. Renewals and downgrades may start months after approval.
+    if (period.paymentConfirmation.paymentIntent.shamCashSubmission) return;
     const user = period.subscription.providerProfile.user;
     if (!user || user.deletedAt) return;
     await this.notifications.createForUser(

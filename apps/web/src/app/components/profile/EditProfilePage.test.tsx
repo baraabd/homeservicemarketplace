@@ -723,6 +723,47 @@ describe('EditProfilePage — provider skills and approved work area', () => {
     expect(seekerBody).not.toHaveProperty('city');
   });
 
+  it('retains the current Syrian skill while a replacement awaits review', async () => {
+    mockProviderRoute();
+    const row = {
+      profile: {
+        ...PROVIDER_PROFILE_ROW.profile,
+        serviceAreaCountryCode: 'SY',
+        serviceAreaCountry: 'Syria',
+      },
+    };
+    mock.onGet('/v1/me/provider/profile').reply(200, row);
+    const path = '/v1/me/provider/categories/applications';
+    mock.onGet(path).reply(200, {
+      rules: { maxSpecialties: 1, specialtyApprovalMode: 'admin_low_priority' },
+      items: [],
+    });
+    mock.onPatch('/v1/me/provider/profile').reply(200, row);
+    mock.onPatch('/v1/me/profile').reply(200, { profile: MOCK_PROFILE });
+    mock
+      .onPost(path)
+      .reply(201, { application: { id: 'app-1', status: 'PENDING', category: electrical } });
+    renderEdit('provider');
+    expect(
+      await screen.findByText(/low-priority admin review|مراجعة الإدارة بأولوية منخفضة/i),
+    ).toBeInTheDocument();
+    const current = screen.getByTestId('skill-pill-plumbing');
+    const proposed = screen.getByTestId('skill-pill-electrical');
+    expect(proposed).toBeDisabled();
+    fireEvent.click(current);
+    expect(proposed).toBeEnabled();
+    fireEvent.click(proposed);
+    fireEvent.click(screen.getByRole('button', { name: /save changes|حفظ التغييرات/i }));
+    await waitFor(() => expect(mock.history.post.some((call) => call.url === path)).toBe(true));
+    expect(
+      JSON.parse(mock.history.patch.find((call) => call.url === '/v1/me/provider/profile')!.data),
+    ).toEqual({ categoryIds: ['cat-plumbing'] });
+    expect(JSON.parse(mock.history.post.find((call) => call.url === path)!.data)).toEqual({
+      categoryId: 'cat-electrical',
+      replacesCategoryId: 'cat-plumbing',
+    });
+  });
+
   it('un-ticking a held skill removes it through the profile PATCH', async () => {
     mockProviderRoute();
     let providerBody: Record<string, unknown> | null = null;

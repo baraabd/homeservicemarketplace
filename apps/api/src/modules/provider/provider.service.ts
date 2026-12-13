@@ -1,5 +1,9 @@
 import { Injectable } from '@nestjs/common';
-import { ADMIN_SETTINGS_SCHEMA, normalisePhoneNumber } from '@homeservicemarketplace/contracts';
+import {
+  ADMIN_SETTINGS_SCHEMA,
+  normalisePhoneNumber,
+  isAnnualMarket,
+} from '@homeservicemarketplace/contracts';
 import type {
   GetProviderProfileResponse,
   UpdateProviderAvailabilityRequest,
@@ -218,6 +222,23 @@ export class ProviderService {
       // write below is driven by this result, so no body shape can reach it
       // without passing the check.
       const categoryRemovals = await this.planCategoryRemovals(profile, input.categoryIds, tx);
+
+      // A replacement holds the approved specialty until the decision. An
+      // older client must not remove that grant via an ordinary profile save.
+      if (categoryRemovals.length && isAnnualMarket(profile)) {
+        const reserved = await tx.specialtyReview.findFirst({
+          where: {
+            replacesCategoryId: { in: categoryRemovals },
+            application: { providerProfileId: profile.id, status: 'PENDING', supersededAt: null },
+          },
+          select: { applicationId: true },
+        });
+        if (reserved) {
+          throw new AppError('CONFLICT', 'A specialty replacement is awaiting review.', 409, {
+            reason: 'SPECIALTY_REPLACEMENT_PENDING',
+          });
+        }
+      }
 
       const profileFieldsTouched =
         input.displayName !== undefined ||

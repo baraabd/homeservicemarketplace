@@ -8,5 +8,9 @@ import type { ProviderCategoryApplicationSummary } from './provider-category-app
 // a cursor would be ceremony. If the catalog ever grows, this gains a cursor
 // the same way the admin queue has one.
 export interface ListMyCategoryApplicationsResponse {
+  rules?: {
+    maxSpecialties: number | null;
+    specialtyApprovalMode: 'admin_low_priority' | 'ai_auto';
+  };
   items: ProviderCategoryApplicationSummary[];
 }

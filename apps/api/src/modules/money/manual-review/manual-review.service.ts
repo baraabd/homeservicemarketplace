@@ -27,6 +27,12 @@ import {
 import { type MoneyTransportBinding, unavailableMoneyPort } from '../ports/collection.port';
 
 export const MANUAL_TX_OPTIONS = { maxWait: 10_000, timeout: 20_000 };
+// SHAM_CASH is also used for annual subscriptions. Those receipts have their
+// own review and inspection policy, even for an authenticated R30 reviewer.
+const legacyManualIntent = {
+  method: { in: [...MANUAL_METHODS] },
+  shamCashSubmission: { is: null },
+} satisfies Prisma.MoneyPaymentIntentWhereInput;
 export function manualNotFound(): AppError {
   return new AppError('NOT_FOUND', 'Payment resource not found.', 404);
 }
@@ -94,7 +100,7 @@ export class ManualReviewService {
 
   async context(paymentIntentId: string, tx: PrismaTx, ownerUserId?: string) {
     const intent = await tx.moneyPaymentIntent.findUnique({
-      where: { id: manualId(paymentIntentId) },
+      where: { id: manualId(paymentIntentId), ...legacyManualIntent },
       include: { providerProfile: true, binding: true },
     });
     if (
@@ -404,7 +410,7 @@ export class ManualReviewService {
         anchor = await tx.moneyPaymentIntent.findFirst({
           where: {
             id: manualId(cursor),
-            method: { in: [...MANUAL_METHODS] },
+            ...legacyManualIntent,
             providerProfile: { deletedAt: null, userId: { not: null } },
           },
           select: { createdAt: true, id: true },
@@ -413,7 +419,7 @@ export class ManualReviewService {
       }
       const rows = await tx.moneyPaymentIntent.findMany({
         where: {
-          method: { in: [...MANUAL_METHODS] },
+          ...legacyManualIntent,
           providerProfile: { deletedAt: null, userId: { not: null } },
           ...(anchor
             ? {

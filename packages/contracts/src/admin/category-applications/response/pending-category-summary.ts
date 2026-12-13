@@ -17,6 +17,17 @@ import type { ProviderCategoryApplicationStatus } from '../enums/provider-catego
 // branching the response type.
 export interface PendingCategorySummary {
   id: string;
+  specialty?: {
+    planKey: string;
+    planVersion: number;
+    approvalMode: 'admin_low_priority' | 'ai_auto';
+    queuePriority: 'low' | 'normal' | 'high';
+    replacesCategoryId: string | null;
+    aiConfidence: number | null;
+    aiRationale: string | null;
+    reviewedByAdminId: string | null;
+    reviewedAt: string | null;
+  };
   providerProfileId: string;
   providerDisplayName: string;
   serviceCategoryId: string;

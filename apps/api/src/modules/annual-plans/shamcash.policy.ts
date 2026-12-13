@@ -1,0 +1,81 @@
+import type { AnnualPlanCode } from '@homeservicemarketplace/contracts';
+import { z } from 'zod';
+import { annualLedgerMode } from './annual-payment-mode';
+import { billingKeys as ANNUAL_KEYS, planCodes } from './annual-plan-policy';
+import { AppError } from '../../shared/errors/app-error';
+
+export const SHAMCASH_ADAPTER = 'hsm.shamcash.annual';
+/** Reads and rejections must stay in the local ledger, even while sales are paused. */
+export function annualBindingScope() {
+  return { mode: annualLedgerMode(), adapterId: SHAMCASH_ADAPTER };
+}
+export const MAX_RECEIPT_BYTES = 5 * 1024 * 1024;
+export { ANNUAL_KEYS };
+export function annualCode(key: string): AnnualPlanCode {
+  const match = planCodes.find((code) => ANNUAL_KEYS[code] === key);
+  if (!match || match === 'basic') throw conflict('INVALID_PAID_PLAN');
+  return match;
+}
+
+export function changeSchedule(
+  current: { planCode: AnnualPlanCode; expiresAt: Date } | null,
+  planCode: AnnualPlanCode,
+  now: Date,
+) {
+  const active = current && current.expiresAt > now ? current : null;
+  const upgrade =
+    active !== null && planCodes.indexOf(planCode) > planCodes.indexOf(active.planCode);
+  return { replaceCurrent: upgrade, startsAt: active && !upgrade ? active.expiresAt : now };
+}
+
+const version = z
+  .string()
+  .regex(/^[1-9][0-9]{0,9}$/u)
+  .transform(Number);
+const reference = z
+  .string()
+  .trim()
+  .regex(/^[A-Za-z0-9_./-]{3,100}$/u)
+  .transform((ref) => ref.toUpperCase());
+const adminNote = z.string().trim().max(500);
+
+export const proofInput = z
+  .object({
+    planCode: z.enum(['pro', 'pro_plus', 'business']),
+    planVersion: version,
+    gatewayVersion: version,
+    transactionRef: reference,
+  })
+  .strict();
+export const settlementInput = z
+  .object({
+    transactionRef: reference,
+    amountUsd: z.number().positive().max(100000).multipleOf(0.01),
+  })
+  .strict();
+export const decisionInput = z.discriminatedUnion('decision', [
+  z.object({ decision: z.literal('approve'), adminNote: adminNote.default('') }).strict(),
+  z.object({ decision: z.literal('reject'), adminNote: adminNote.min(1) }).strict(),
+]);
+export const returnToBasicInput = z
+  .object({ subscriptionId: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/u) })
+  .strict();
+
+export function parseInput<T>(schema: z.ZodType<T>, input: unknown): T {
+  const result = schema.safeParse(input);
+  if (!result.success)
+    throw new AppError('VALIDATION_ERROR', 'Invalid annual payment details.', 400);
+  return result.data;
+}
+
+export function conflict(reason: string) {
+  return new AppError('CONFLICT', 'Annual payment state changed or does not match.', 409, {
+    reason,
+  });
+}
+export function forbidden(reason = 'PAYMENT_ACCESS_DENIED') {
+  return new AppError('FORBIDDEN', 'Annual payment access denied.', 403, { reason });
+}
+export function missingProof() {
+  return new AppError('NOT_FOUND', 'Payment proof not found.', 404);
+}

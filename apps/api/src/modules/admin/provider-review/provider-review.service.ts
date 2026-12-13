@@ -1,3 +1,4 @@
+import { reviewSummary } from '../../provider/categories/specialty-workflow';
 import { Injectable } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { Prisma } from '@homeservicemarketplace/database';
@@ -124,6 +125,7 @@ export class AdminProviderReviewService {
         providerProfileId: profile.id,
         providerDisplayName: profile.displayName,
         serviceCategoryId: row.serviceCategoryId,
+        ...(row.specialtyReview ? { specialty: reviewSummary(row.specialtyReview) } : {}),
         serviceCategorySlug: row.serviceCategory.slug,
         serviceCategoryLabelEn: row.serviceCategory.labelEn,
         serviceCategoryLabelAr: row.serviceCategory.labelAr,

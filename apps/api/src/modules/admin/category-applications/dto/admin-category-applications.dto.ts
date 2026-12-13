@@ -15,6 +15,10 @@ const REVIEW_ACTIONS = ['APPROVE', 'REJECT'] as const;
 // audit views can reuse the same endpoint.
 export class ListPendingCategoriesQueryDto implements ListPendingCategoriesQuery {
   @IsOptional()
+  @IsIn(['annual', 'ai'])
+  queue?: ListPendingCategoriesQuery['queue'];
+
+  @IsOptional()
   @IsIn(APPLICATION_STATUS)
   status?: ListPendingCategoriesQuery['status'];
 

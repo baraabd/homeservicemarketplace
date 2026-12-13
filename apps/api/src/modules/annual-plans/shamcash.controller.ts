@@ -1,0 +1,117 @@
+import {
+  Body,
+  Controller,
+  Get,
+  Header,
+  HttpCode,
+  Param,
+  Post,
+  Res,
+  StreamableFile,
+  UploadedFile,
+  UseGuards,
+  UseInterceptors,
+} from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { Throttle } from '@nestjs/throttler';
+import type { Response } from 'express';
+
+import { CurrentUser } from '../iam/authentication/decorators/current-user.decorator';
+import { CsrfGuard } from '../iam/authentication/guards/csrf.guard';
+import { JwtAuthGuard } from '../iam/authentication/guards/jwt-auth.guard';
+import type { AuthenticatedUser } from '../iam/authentication/types/authenticated-user';
+import { Roles } from '../iam/authorization/decorators/roles.decorator';
+import { CurrentAdminGuard } from '../iam/authorization/guards/current-admin.guard';
+import { RolesGuard } from '../iam/authorization/guards/roles.guard';
+import { ShamCashService } from './shamcash.service';
+import { ShamCashReceiptService, type ReceiptUpload } from './shamcash-receipt.service';
+import { MAX_RECEIPT_BYTES } from './shamcash.policy';
+
+const PRIVATE = 'private, no-store, max-age=0, must-revalidate';
+
+@Controller({ path: 'me/annual-plans', version: '1' })
+@UseGuards(JwtAuthGuard, RolesGuard)
+@Roles('provider')
+export class ShamCashProviderController {
+  constructor(private readonly payments: ShamCashService) {}
+
+  @Get('payments')
+  @Header('Cache-Control', PRIVATE)
+  history(@CurrentUser() user: AuthenticatedUser) {
+    return this.payments.history(user.id);
+  }
+
+  @Post('payments')
+  @UseGuards(CsrfGuard)
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @UseInterceptors(
+    FileInterceptor('receipt', {
+      limits: { fileSize: MAX_RECEIPT_BYTES, files: 1, fields: 4, parts: 6, fieldSize: 1024 },
+    }),
+  )
+  submit(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() input: unknown,
+    @UploadedFile() file: ReceiptUpload | undefined,
+  ) {
+    return this.payments.submit(user.id, input, file);
+  }
+
+  @Post('basic')
+  @HttpCode(200)
+  @UseGuards(CsrfGuard)
+  basic(@CurrentUser() user: AuthenticatedUser, @Body() input: unknown) {
+    return this.payments.returnToBasic(user.id, input);
+  }
+}
+
+@Controller({ path: 'admin/annual-plans/payments', version: '1' })
+@UseGuards(JwtAuthGuard, RolesGuard, CurrentAdminGuard)
+@Roles('admin')
+export class ShamCashAdminController {
+  constructor(
+    private readonly payments: ShamCashService,
+    private readonly receipts: ShamCashReceiptService,
+  ) {}
+
+  @Get()
+  @Header('Cache-Control', PRIVATE)
+  queue(@CurrentUser() user: AuthenticatedUser) {
+    return this.payments.queue(user.id);
+  }
+
+  @Get(':id/receipt')
+  @Header('Cache-Control', PRIVATE)
+  @Header('X-Content-Type-Options', 'nosniff')
+  @Header('Content-Security-Policy', "default-src 'none'; sandbox")
+  @Header('Referrer-Policy', 'no-referrer')
+  @Throttle({ default: { limit: 60, ttl: 60_000 } })
+  async receipt(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const { bytes, contentType } = await this.receipts.inspect(user.id, id);
+    response.setHeader('Content-Disposition', 'attachment; filename="receipt"');
+    return new StreamableFile(bytes, { type: contentType, length: bytes.length });
+  }
+
+  @Post(':id/settlement')
+  @UseGuards(CsrfGuard)
+  @Throttle({ default: { limit: 30, ttl: 60000 } })
+  settlement(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Body() input: unknown,
+  ) {
+    return this.payments.settlement(user.id, id, input);
+  }
+
+  @Post(':id/decision')
+  @HttpCode(200)
+  @UseGuards(CsrfGuard)
+  @Throttle({ default: { limit: 30, ttl: 60000 } })
+  decide(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string, @Body() input: unknown) {
+    return this.payments.decide(user.id, id, input);
+  }
+}

@@ -107,6 +107,27 @@ function fixture(policy: SubscriptionLifecyclePolicy = unresolvedSubscriptionPol
 }
 
 describe('R31 authoritative My Plan projection', () => {
+  const legacyOnly = {
+    NOT: {
+      planVersion: {
+        billingInterval: 'ANNUAL',
+        planKey: { in: ['annual-basic', 'annual-pro', 'annual-pro-plus', 'annual-business'] },
+      },
+    },
+  };
+
+  it('excludes annual snapshots from the active purchase, fallback and most recent intent', async () => {
+    const h = fixture();
+    await h.service.myPlan('user');
+    expect(h.tx.providerSubscription.findFirst).toHaveBeenCalledTimes(2);
+    for (const [selection] of h.tx.providerSubscription.findFirst.mock.calls)
+      expect(selection.where).toMatchObject({ providerProfileId: 'provider', ...legacyOnly });
+    expect(h.tx.moneyPaymentIntent.findFirst.mock.calls[0][0].where).toMatchObject({
+      providerProfileId: 'provider',
+      ...legacyOnly,
+    });
+  });
+
   it('represents no paid purchase and every undecided public action explicitly', async () => {
     const h = fixture();
     await expect(h.service.myPlan('user')).resolves.toMatchObject({
@@ -196,6 +217,7 @@ describe('R31 authoritative My Plan projection', () => {
     expect(h.tx.moneyPaymentIntent.findFirst).toHaveBeenCalledWith({
       where: {
         providerProfileId: 'provider',
+        ...legacyOnly,
         confirmation: { period: { subscriptionId: 'subscription' } },
       },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
@@ -209,7 +231,7 @@ describe('R31 authoritative My Plan projection', () => {
     const h = fixture();
     await expect(h.service.myPlan('user', 'foreign')).rejects.toMatchObject({ status: 404 });
     expect(h.tx.providerSubscription.findFirst).toHaveBeenCalledWith({
-      where: { id: 'foreign', providerProfileId: 'provider' },
+      where: { id: 'foreign', providerProfileId: 'provider', ...legacyOnly },
       include: { planVersion: true },
     });
   });
@@ -291,6 +313,22 @@ describe('R31 due lifecycle and explicit policy receipts', () => {
     ).toThrow('not approved');
     expect(h.tx.$queryRaw).not.toHaveBeenCalled();
     expect(h.createForUser).not.toHaveBeenCalled();
+  });
+
+  it('links annual reminders to the live catalog instead of the immutable invoice snapshot', async () => {
+    const h = fixture({ ...approved, reminderLeadTimeMs: 21 * 86_400_000 });
+    h.tx.providerSubscription.findUniqueOrThrow.mockResolvedValue({
+      ...h.subscription,
+      planVersion: { billingInterval: 'ANNUAL', planKey: 'annual-pro' },
+    });
+    h.tx.subscriptionPeriod.findFirst.mockResolvedValueOnce(period).mockResolvedValueOnce(null);
+    await expect(
+      h.service.remindPeriod('subscription', 'period', h.tx as unknown as PrismaTx),
+    ).resolves.toBe(true);
+    expect(h.createForUser).toHaveBeenCalledWith(
+      expect.objectContaining({ deepLink: '/provider/annual-plans' }),
+      h.tx,
+    );
   });
 
   it('refuses malformed reminder policy instead of silently treating it as due', async () => {

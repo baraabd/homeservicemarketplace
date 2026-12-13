@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import type {
   ApplyForCategoryRequest,
   ApplyForCategoryResponse,
@@ -18,17 +18,13 @@ import { TransactionRunner } from '../../../infrastructure/prisma/transaction.ru
 import { AppError } from '../../../shared/errors/app-error';
 import { AuditService } from '../../iam/audit/audit.service';
 
-// Sprint 2 — the provider half of skill moderation.
-//
-// A provider ASKS for a category here; an admin GRANTS it in
-// AdminCategoryApplicationsService. Those are the only two operations that
-// exist, and they live on opposite sides of an authorization boundary on
-// purpose. Before this sprint the asking step was optional: PATCH
-// /v1/me/provider/profile accepted a categoryIds array and wrote it straight
-// into the join table, so a provider could grant themselves any active
-// category and start receiving matched jobs in it immediately. The moderation
-// queue existed and was simply never on the path.
-//
+import { isAnnualMarket, resolveAnnualPlan } from '../../annual-plans/annual-plan-resolver';
+import { AiSpecialtyEvaluatorPort } from './specialty-evaluator';
+import { NotificationsService } from '../../notifications/notifications.service';
+import { reserveSpecialty, settleSpecialty, notifySpecialty } from './specialty-workflow';
+
+// A provider applies using their session. The only paths to a grant are an
+// admin decision or policy-checked automated review under a paid annual plan.
 // Ownership here is structural rather than checked. Every method resolves the
 // provider profile from the SESSION user id and then passes that profile id
 // into repository methods that filter on it. No route accepts a
@@ -41,6 +37,8 @@ export class ProviderCategoriesService {
     private readonly categories: ServiceCategoryRepository,
     private readonly audit: AuditService,
     private readonly tx: TransactionRunner,
+    @Optional() private readonly evaluator?: AiSpecialtyEvaluatorPort,
+    @Optional() private readonly notifications?: NotificationsService,
   ) {}
 
   // POST /v1/me/provider/categories/applications
@@ -76,7 +74,25 @@ export class ProviderCategoriesService {
           );
         }
 
+        const annual = isAnnualMarket(profile);
+        if (!annual && input.replacesCategoryId) {
+          throw new AppError('VALIDATION_ERROR', 'Replacement requires an annual plan.', 400);
+        }
+        const reservation = annual
+          ? await reserveSpecialty(tx, profile.id, category.id, input.replacesCategoryId ?? null)
+          : null;
         const application = await this.applications.createPending(profile.id, category.id, tx);
+        if (reservation) {
+          application.specialtyReview = await tx.specialtyReview.create({
+            data: {
+              applicationId: application.id,
+              ...reservation.data,
+              ...(reservation.data.approvalMode === 'ai_auto' && !reservation.evidence
+                ? { aiRationale: 'Manual verification required for this profile or trade family.' }
+                : {}),
+            },
+          });
+        }
 
         // In the same transaction as the insert: an application that exists with
         // no record of who asked for it is exactly the gap the audit trail is
@@ -96,7 +112,10 @@ export class ProviderCategoriesService {
           tx,
         );
 
-        return application;
+        if (reservation && !reservation.evidence && this.notifications) {
+          await notifySpecialty(tx, this.notifications, userId, application.id, 'PENDING');
+        }
+        return { application, evidence: reservation?.evidence };
       })
       .catch((err: unknown) => {
         // The concurrency case: two applications for the same category racing
@@ -114,7 +133,24 @@ export class ProviderCategoriesService {
         throw err;
       });
 
-    return { application: toApplicationSummary(created) };
+    const { application, evidence } = created;
+    if (!evidence) return { application: toApplicationSummary(application) };
+    const assessment = this.evaluator
+      ? await this.evaluator.evaluate(evidence).catch(() => null)
+      : null;
+    const decided = await this.tx.run(async (tx) => {
+      const row = await settleSpecialty(tx, application, userId, evidence, assessment);
+      if (
+        this.notifications &&
+        row.specialtyReview &&
+        !row.specialtyReview.reviewedByAdminId &&
+        !row.supersededAt
+      ) {
+        await notifySpecialty(tx, this.notifications, userId, row.id, row.status);
+      }
+      return row;
+    });
+    return { application: toApplicationSummary(decided) };
   }
 
   // GET /v1/me/provider/categories/applications
@@ -127,7 +163,20 @@ export class ProviderCategoriesService {
       throw new AppError('NOT_FOUND', 'Provider profile not found.', 404);
     }
     const rows = await this.applications.listForProvider(profile.id, { status: query.status });
-    return { items: rows.map(toApplicationSummary) };
+    const plan = isAnnualMarket(profile)
+      ? await this.tx.run((tx) => resolveAnnualPlan(tx, profile.id))
+      : null;
+    return {
+      items: rows.map(toApplicationSummary),
+      ...(plan
+        ? {
+            rules: {
+              maxSpecialties: plan.maxSpecialties,
+              specialtyApprovalMode: plan.specialtyApprovalMode,
+            },
+          }
+        : {}),
+    };
   }
 
   // Either a category id or its slug may be sent; id wins when both are
@@ -161,8 +210,27 @@ export class ProviderCategoriesService {
 export function toApplicationSummary(
   row: ProviderCategoryApplicationWithCategory,
 ): ProviderCategoryApplicationSummary {
+  const review = row.specialtyReview;
   return {
     id: row.id,
+    ...(review
+      ? {
+          specialty: {
+            approvalMode: review.approvalMode === 'ai_auto' ? 'ai_auto' : 'admin_low_priority',
+            decision:
+              row.status === 'PENDING'
+                ? review.approvalMode === 'ai_auto' && review.aiRationale === null
+                  ? 'pending_ai_evaluation'
+                  : 'pending_admin_low_priority'
+                : row.status === 'REJECTED'
+                  ? 'rejected'
+                  : review.reviewedByAdminId || review.approvalMode !== 'ai_auto'
+                    ? 'approved_admin'
+                    : 'approved_auto_ai',
+            replacesCategoryId: review.replacesCategoryId,
+          },
+        }
+      : {}),
     status: row.status,
     category: {
       id: row.serviceCategory.id,

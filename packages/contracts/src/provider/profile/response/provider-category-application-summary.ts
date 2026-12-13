@@ -14,6 +14,16 @@ import type { ProviderServiceCategoryRef } from './provider-profile-summary';
 // one component instead of two that can drift apart.
 export interface ProviderCategoryApplicationSummary {
   id: string;
+  specialty?: {
+    approvalMode: 'admin_low_priority' | 'ai_auto';
+    decision:
+      | 'pending_ai_evaluation'
+      | 'pending_admin_low_priority'
+      | 'approved_auto_ai'
+      | 'approved_admin'
+      | 'rejected';
+    replacesCategoryId: string | null;
+  };
   status: ProviderCategoryApplicationStatus;
   category: ProviderServiceCategoryRef;
   // When the provider applied, and when it last changed state (an admin

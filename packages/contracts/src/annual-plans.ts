@@ -43,6 +43,7 @@ export interface AnnualPlanAudit {
   createdAt: string;
 }
 export interface AnnualCatalog {
+  paymentMode?: 'SANDBOX' | 'LIVE' | 'DISABLED';
   plans: AnnualPlan[];
   shamCash: ShamCashConfig;
   history: AnnualPlanAudit[];
@@ -56,5 +57,12 @@ export function isAnnualMarket(provider: {
   const code = provider.serviceAreaCountryCode?.trim().toUpperCase();
   if (code) return code === 'SY';
   const country = provider.serviceAreaCountry?.trim().toLowerCase();
-  return country === 'sy' || country === 'syria' || country === 'سوريا' || country === 'سورية';
+  return (
+    country === 'sy' ||
+    country === 'syria' ||
+    country === 'syrian arab republic' ||
+    country === 'الجمهورية العربية السورية' ||
+    country === 'سوريا' ||
+    country === 'سورية'
+  );
 }

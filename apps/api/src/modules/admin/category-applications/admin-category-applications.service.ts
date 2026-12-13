@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import type {
   ListPendingCategoriesQuery,
   ListPendingCategoriesResponse,
@@ -12,6 +12,13 @@ import {
 } from '../../../infrastructure/persistence/services/provider-category-application.repository';
 import { TransactionRunner } from '../../../infrastructure/prisma/transaction.runner';
 import { AppError } from '../../../shared/errors/app-error';
+import { isAnnualMarket } from '../../annual-plans/annual-plan-resolver';
+import { NotificationsService } from '../../notifications/notifications.service';
+import {
+  prepareAdminGrant,
+  reviewSummary,
+  notifySpecialty,
+} from '../../provider/categories/specialty-workflow';
 import { AdminAuditService } from '../admin-audit.service';
 
 const DEFAULT_PAGE_SIZE = 20;
@@ -37,6 +44,7 @@ export class AdminCategoryApplicationsService {
     private readonly applications: ProviderCategoryApplicationRepository,
     private readonly tx: TransactionRunner,
     private readonly audit: AdminAuditService,
+    @Optional() private readonly notifications?: NotificationsService,
   ) {}
 
   async list(query: ListPendingCategoriesQuery): Promise<ListPendingCategoriesResponse> {
@@ -48,6 +56,7 @@ export class AdminCategoryApplicationsService {
       status,
       take: take + 1, // +1 to detect a next page
       cursor: query.cursor,
+      queue: query.queue,
     });
     const page = rows.slice(0, take);
     const items = page.map(toSummary);
@@ -86,7 +95,33 @@ export class AdminCategoryApplicationsService {
       const conflict = () =>
         new AppError('CONFLICT', 'This application has already been reviewed.', 409);
 
+      const recordReview = async () => {
+        if (existing.specialtyReview) {
+          await tx.specialtyReview.update({
+            where: { applicationId },
+            data: { reviewedByAdminId: adminUserId, reviewedAt: new Date() },
+          });
+          if (this.notifications && existing.providerProfile.userId) {
+            await notifySpecialty(
+              tx,
+              this.notifications,
+              existing.providerProfile.userId,
+              applicationId,
+              input.action === 'APPROVE' ? 'APPROVED' : 'REJECTED',
+              adminUserId,
+            );
+          }
+        }
+      };
       if (input.action === 'APPROVE') {
+        if (isAnnualMarket(existing.providerProfile) || existing.specialtyReview) {
+          await prepareAdminGrant(
+            tx,
+            existing.providerProfileId,
+            existing.serviceCategoryId,
+            existing.specialtyReview?.replacesCategoryId ?? null,
+          );
+        }
         // Mirror the join row FIRST so a Prisma error on the unique
         // (providerProfileId, serviceCategoryId) constraint surfaces
         // before we flip the status. `ensureProviderHasCategory` is
@@ -109,6 +144,7 @@ export class AdminCategoryApplicationsService {
         if ((await this.applications.decideIfPending(applicationId, 'APPROVED', tx)) === 0) {
           throw conflict();
         }
+        await recordReview();
         const approved = await this.applications.findByIdForAdmin(applicationId, tx);
         if (!approved) throw new AppError('NOT_FOUND', 'Category application not found.', 404);
         await this.recordDecision(adminUserId, 'ADMIN_CATEGORY_APPLICATION_APPROVED', approved, tx);
@@ -120,6 +156,7 @@ export class AdminCategoryApplicationsService {
       if ((await this.applications.decideIfPending(applicationId, 'REJECTED', tx)) === 0) {
         throw conflict();
       }
+      await recordReview();
       const rejected = await this.applications.findByIdForAdmin(applicationId, tx);
       if (!rejected) throw new AppError('NOT_FOUND', 'Category application not found.', 404);
       await this.recordDecision(adminUserId, 'ADMIN_CATEGORY_APPLICATION_REJECTED', rejected, tx);
@@ -164,6 +201,7 @@ export class AdminCategoryApplicationsService {
 function toSummary(row: ProviderCategoryApplicationWithJoins): PendingCategorySummary {
   return {
     id: row.id,
+    ...(row.specialtyReview ? { specialty: reviewSummary(row.specialtyReview) } : {}),
     providerProfileId: row.providerProfileId,
     providerDisplayName: row.providerProfile.displayName,
     serviceCategoryId: row.serviceCategoryId,

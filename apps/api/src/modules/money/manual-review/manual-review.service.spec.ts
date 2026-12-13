@@ -48,7 +48,7 @@ describe('R30 fresh authorization precedes command replay', () => {
         check,
         execute,
       );
-    return { call, permissions, tx, check, execute };
+    return { call, permissions, tx, check, execute, service };
   }
 
   it('returns the same immutable value without executing again', async () => {
@@ -82,5 +82,46 @@ describe('R30 fresh authorization precedes command replay', () => {
       details: { reason: 'IDEMPOTENCY_CONFLICT' },
     });
     expect(f.execute).not.toHaveBeenCalled();
+  });
+
+  it('scopes both the manual queue cursor and the page to non-annual intents', async () => {
+    const f = fixture();
+    f.permissions.resolveFreshForUser.mockResolvedValue(new Set(['money:review:read']));
+    const moneyPaymentIntent = {
+      findFirst: jest.fn().mockResolvedValue({ id: 'cursor', createdAt: new Date() }),
+      findMany: jest.fn().mockResolvedValue([]),
+    };
+    Object.assign(f.tx, { moneyPaymentIntent });
+    await expect(f.service.queue('reviewer', 'cursor')).resolves.toEqual({
+      items: [],
+      nextCursor: null,
+    });
+    const manualOnly = expect.objectContaining({
+      method: { in: expect.arrayContaining(['SHAM_CASH', 'SYRIATEL_CASH', 'CASH_OFFICE']) },
+      shamCashSubmission: { is: null },
+    });
+    for (const lookup of [moneyPaymentIntent.findFirst, moneyPaymentIntent.findMany]) {
+      expect(lookup).toHaveBeenCalledWith(expect.objectContaining({ where: manualOnly }));
+    }
+  });
+
+  it('excludes annual proofs in the shared gate for manual details, receipt reads and decisions', async () => {
+    const f = fixture();
+    const findUnique = jest.fn().mockResolvedValue(null);
+    const db = { moneyPaymentIntent: { findUnique } } as unknown as PrismaTx;
+    await expect(f.service.context('annual', db)).rejects.toMatchObject({ status: 404 });
+    expect(findUnique).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ id: 'annual', shamCashSubmission: { is: null } }),
+      }),
+    );
+    findUnique.mockResolvedValue({
+      method: 'SHAM_CASH',
+      providerProfile: { userId: 'owner', deletedAt: null },
+      binding: { adapterId: 'hsm.manual.v1' },
+    });
+    await expect(f.service.context('legacy', db, 'owner')).resolves.toMatchObject({
+      ownerUserId: 'owner',
+    });
   });
 });

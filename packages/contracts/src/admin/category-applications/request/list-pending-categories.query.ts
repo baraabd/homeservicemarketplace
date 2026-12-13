@@ -7,6 +7,7 @@ import type { ProviderCategoryApplicationStatus } from '../enums/provider-catego
 // server-side; cursor-paginate by passing the last item id from the
 // previous page.
 export interface ListPendingCategoriesQuery {
+  queue?: 'annual' | 'ai';
   status?: ProviderCategoryApplicationStatus;
   limit?: number;
   cursor?: string;

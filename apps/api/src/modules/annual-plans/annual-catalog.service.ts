@@ -1,3 +1,5 @@
+import { AppConfigService } from '../../config/app-config.service';
+import { annualPaymentMode } from './annual-payment-mode';
 import { Injectable } from '@nestjs/common';
 import type { AnnualCatalog, AnnualPlan, ShamCashConfig } from '@homeservicemarketplace/contracts';
 import type { PrismaTx } from '@homeservicemarketplace/database';
@@ -51,7 +53,10 @@ async function audit(
 
 @Injectable()
 export class AnnualCatalogService {
-  constructor(private readonly db: PrismaService) {}
+  constructor(
+    private readonly db: PrismaService,
+    private readonly config: AppConfigService,
+  ) {}
 
   adminCatalog(): Promise<AnnualCatalog> {
     return this.db.client.$transaction(
@@ -67,6 +72,7 @@ export class AnnualCatalogService {
         return {
           plans,
           shamCash,
+          paymentMode: annualPaymentMode(this.config),
           history: rows.map((row) => ({
             ...row,
             createdAt: row.createdAt.toISOString(),
@@ -104,17 +110,18 @@ export class AnnualCatalogService {
           getShamCashConfig(tx),
         ]);
         // Do not publish incomplete recipient details from an unpublished draft.
-        const shamCash: ShamCashConfig = config.enabled
-          ? config
-          : {
-              version: config.version,
-              enabled: false,
-              qrImageUrl: '',
-              recipientLabel: '',
-              sypPerUsd: null,
-              instructionsAr: '',
-              instructionsEn: '',
-            };
+        const shamCash: ShamCashConfig =
+          config.enabled && annualPaymentMode(this.config) !== 'DISABLED'
+            ? config
+            : {
+                version: config.version,
+                enabled: false,
+                qrImageUrl: '',
+                recipientLabel: '',
+                sypPerUsd: null,
+                instructionsAr: '',
+                instructionsEn: '',
+              };
         return { current, plans: plans.filter((p) => p.isActive), shamCash };
       },
       { isolationLevel: 'RepeatableRead' },

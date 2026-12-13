@@ -42,6 +42,16 @@ import { MIN_BIO_LENGTH, MIN_HEADLINE_LENGTH } from './provider-onboarding.polic
 // server-computed progress, optimistic concurrency, per-step field isolation,
 // and the category-approval boundary the hierarchy could have eroded.
 
+jest.mock('../../annual-plans/annual-plan-resolver', () => ({
+  ...jest.requireActual('../../annual-plans/annual-plan-resolver'),
+  resolveAnnualPlan: async () => ({
+    code: 'basic',
+    version: 1,
+    maxSpecialties: 1,
+    specialtyApprovalMode: 'admin_low_priority',
+  }),
+}));
+
 const LIVE_CONSENT_VERSION = 'v3';
 
 /** A profile that satisfies every completeness rule, so a test can break
@@ -2439,5 +2449,20 @@ describe('wizard verified account contact', () => {
     const view = await h.service.get('u-1');
     expect(view.missing).toContainEqual({ field: 'contactVerified', code: 'UNVERIFIED' });
     await expect(h.service.submit('u-1', { version: 3 })).rejects.toMatchObject({ status: 422 });
+  });
+});
+
+describe('Annual plan specialty limit in onboarding', () => {
+  it('uses the plan maximum for both the Syrian wizard and its write path', async () => {
+    const h = build({ profile: makeCompleteProfile({ serviceAreaCountryCode: 'SY' }) });
+    const draft = await h.service.get('u-1');
+    expect(draft.data.maxSpecialties).toBe(1);
+    await expect(
+      h.service.patchStep('u-1', 'SPECIALTIES', {
+        version: 3,
+        specialtyLeafIds: ['cat-leaf-1', 'cat-leaf-2'],
+      }),
+    ).rejects.toMatchObject({ status: 400 });
+    expect(h.trx.providerCategoryApplication.create).not.toHaveBeenCalled();
   });
 });

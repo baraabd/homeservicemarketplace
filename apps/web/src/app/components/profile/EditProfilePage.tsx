@@ -11,6 +11,9 @@ import {
   CheckCircle2,
   Wrench,
 } from 'lucide-react';
+import { isAnnualMarket } from '@homeservicemarketplace/contracts';
+import { SpecialtyManagerScreen } from '../../features/specialties/SpecialtyManagerScreen';
+import { useSpecialtyApplications } from '../../features/specialties/useSpecialtyApplications';
 import { useLang } from '../../i18n/LanguageContext';
 import { TextField } from '../ds/TextField';
 import { Button } from '../ds/Button';
@@ -147,6 +150,9 @@ export function EditProfilePage({ onBack, appContext }: EditProfilePageProps) {
   // if the dual-role user has one, the Seeker form must not seed from
   // it (city should track User.city, not ProviderProfile.serviceAreaCity).
   const providerProfile = isProviderContext ? (providerProfileQuery.data?.profile ?? null) : null;
+  const annualSkills = !!providerProfile && isAnnualMarket(providerProfile);
+  const history = useSpecialtyApplications(annualSkills ? providerProfile?.id : undefined);
+  const maximum = history.data?.rules?.maxSpecialties;
   const workAreaNeedsReview = providerProfile?.serviceAreaValidation === 'REVIEW_REQUIRED';
   const email = profile?.email ?? '';
   const initials = profile?.initials ?? '';
@@ -242,7 +248,12 @@ export function EditProfilePage({ onBack, appContext }: EditProfilePageProps) {
     if (!providerProfile) return;
     setSelectedCategoryIds(providerProfile.serviceCategories.map((c) => c.id));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [providerProfile?.updatedAt]);
+  }, [
+    providerProfile?.id,
+    providerProfile?.updatedAt,
+    providerProfile?.serviceCategories,
+    providerProfile?.pendingCategories,
+  ]);
 
   // Categories with an admin decision outstanding. Rendered as their own,
   // non-interactive state: there is nothing useful for the provider to do with
@@ -257,6 +268,17 @@ export function EditProfilePage({ onBack, appContext }: EditProfilePageProps) {
     () => new Set((providerProfile?.serviceCategories ?? []).map((c) => c.id)),
     [providerProfile?.serviceCategories],
   );
+
+  const replacing = new Set(
+    (history.data?.items ?? []).flatMap((item) =>
+      item.status === 'PENDING' && !item.supersededAt && item.specialty?.replacesCategoryId
+        ? [item.specialty.replacesCategoryId]
+        : [],
+    ),
+  );
+  const pendingSlots = Math.max(0, pendingCategoryIds.size - replacing.size);
+  const count = selectedCategoryIds.length + pendingSlots;
+  const atLimit = maximum != null && count >= maximum;
 
   const toggleCategory = (id: string): void => {
     // A category already awaiting review is not togglable — there is no
@@ -282,7 +304,7 @@ export function EditProfilePage({ onBack, appContext }: EditProfilePageProps) {
   // Success only flips to "Saved" after BOTH resolve. Empty strings
   // become null on the seeker endpoint so the user can clear a field.
   const handleSave = async (): Promise<void> => {
-    if (updateMut.isPending || updateProviderMut.isPending) return;
+    if (updateMut.isPending || updateProviderMut.isPending || applyCategoryMut.isPending) return;
     setSubmitError(null);
     const { firstName, lastName } = splitName(name);
     const trimmedPhone = phone.trim();
@@ -324,10 +346,17 @@ export function EditProfilePage({ onBack, appContext }: EditProfilePageProps) {
         (id) => !approvedCategoryIds.has(id) && !pendingCategoryIds.has(id),
       );
 
+      // Pair additions with explicitly deselected skills. The server swaps
+      // the pair in one transaction on approval. A decline keeps the old skill.
+      const replacements = annualSkills
+        ? [...approvedCategoryIds]
+            .filter((id) => !selectedCategoryIds.includes(id))
+            .slice(0, requestedCategoryIds.length)
+        : [];
       const providerSave =
         isProviderContext && providerProfile
           ? updateProviderMut.mutateAsync({
-              categoryIds: keptCategoryIds,
+              categoryIds: [...keptCategoryIds, ...replacements],
             })
           : Promise.resolve(null);
 
@@ -337,8 +366,12 @@ export function EditProfilePage({ onBack, appContext }: EditProfilePageProps) {
       // time. Firing them in parallel with the PATCH would mean a rejected
       // profile edit still left applications queued, which is confusing to
       // undo; sequential also keeps the error attributable to a category.
-      for (const categoryId of requestedCategoryIds) {
-        await applyCategoryMut.mutateAsync({ categoryId });
+      for (const [index, categoryId] of requestedCategoryIds.entries()) {
+        const replacesCategoryId = replacements[index];
+        await applyCategoryMut.mutateAsync({
+          categoryId,
+          ...(replacesCategoryId ? { replacesCategoryId } : {}),
+        });
       }
 
       // Saved. A field still holding the value that was submitted is no
@@ -360,7 +393,15 @@ export function EditProfilePage({ onBack, appContext }: EditProfilePageProps) {
     } catch (err) {
       const status =
         (err as { response?: { status?: number } } | undefined)?.response?.status ?? null;
-      if (status === 400) {
+      if (status === 409 && annualSkills) {
+        setSubmitError(
+          lang === 'ar'
+            ? 'تغيّرت حالة التخصصات أو بلغت حد الباقة. راجع الطلبات المعلّقة وحدّث الصفحة.'
+            : 'Your specialties changed or the plan limit was reached. Check pending applications and refresh.',
+        );
+        void history.refetch();
+        void providerProfileQuery.refetch();
+      } else if (status === 400) {
         setSubmitError(
           lang === 'ar'
             ? 'تعذر حفظ التغييرات. تحقق من البيانات وحاول مرة أخرى.'
@@ -583,9 +624,22 @@ export function EditProfilePage({ onBack, appContext }: EditProfilePageProps) {
               <p className="text-slate-400 dark:text-slate-500 mb-1" style={{ fontSize: '11px' }}>
                 {L.skillsHint}
               </p>
-              <p className="text-slate-400 dark:text-slate-500 mb-2.5" style={{ fontSize: '11px' }}>
-                {L.skillsApprovalHint}
-              </p>
+              {annualSkills ? (
+                <SpecialtyManagerScreen
+                  lang={lang}
+                  count={count}
+                  history={history.data}
+                  failed={history.isError}
+                  retry={() => void history.refetch()}
+                />
+              ) : (
+                <p
+                  className="text-slate-400 dark:text-slate-500 mb-2.5"
+                  style={{ fontSize: '11px' }}
+                >
+                  {L.skillsApprovalHint}
+                </p>
+              )}
               {categoriesQuery.isLoading && categories.length === 0 ? (
                 <p className="text-slate-400" style={{ fontSize: '12px' }}>
                   {L.skillsLoading}
@@ -595,6 +649,11 @@ export function EditProfilePage({ onBack, appContext }: EditProfilePageProps) {
                   {categories.map((cat) => {
                     const pending = pendingCategoryIds.has(cat.id);
                     const active = pending || selectedCategoryIds.includes(cat.id);
+                    const locked =
+                      pending ||
+                      replacing.has(cat.id) ||
+                      applyCategoryMut.isPending ||
+                      (annualSkills && (!history.data?.rules || (!active && atLimit)));
                     return (
                       <button
                         key={cat.id}
@@ -603,15 +662,15 @@ export function EditProfilePage({ onBack, appContext }: EditProfilePageProps) {
                         // A pending pill is inert: an application is already in
                         // the queue and there is nothing for the provider to
                         // toggle until an admin decides.
-                        disabled={pending}
+                        disabled={locked}
                         aria-pressed={active}
-                        aria-disabled={pending || undefined}
+                        aria-disabled={locked || undefined}
                         data-testid={`skill-pill-${cat.slug}`}
                         data-pending={pending ? 'true' : undefined}
                         title={pending ? L.skillPending : undefined}
                         className={[
                           'inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 border transition-all',
-                          pending ? 'opacity-70 cursor-default border-dashed' : 'active:scale-95',
+                          locked ? 'opacity-70 cursor-default border-dashed' : 'active:scale-95',
                           active ? accent.pillActive : accent.pillIdleHover,
                         ].join(' ')}
                         style={{ fontSize: '12px', fontWeight: 600 }}
@@ -692,7 +751,7 @@ export function EditProfilePage({ onBack, appContext }: EditProfilePageProps) {
             variant="primary"
             tone={accent.buttonTone}
             state={
-              updateMut.isPending || updateProviderMut.isPending
+              updateMut.isPending || updateProviderMut.isPending || applyCategoryMut.isPending
                 ? 'loading'
                 : isLoadingProfile
                   ? 'disabled'

@@ -1,5 +1,7 @@
 import type { AnnualPlan, AnnualPlanCode, ShamCashConfig } from '@homeservicemarketplace/contracts';
 import type { PrismaTx } from '@homeservicemarketplace/database';
+import { annualLedgerMode } from './annual-payment-mode';
+import { SHAMCASH_ADAPTER } from './shamcash.policy';
 import { AppError } from '../../shared/errors/app-error';
 import { annualPlanSchema, billingKeys, gatewaySchema, planCodes } from './annual-plan-policy';
 
@@ -66,9 +68,10 @@ export async function resolveAnnualPlans(
           paymentIntent: {
             status: 'SUCCEEDED',
             method: 'SHAM_CASH',
+            binding: { adapterId: SHAMCASH_ADAPTER, mode: annualLedgerMode() },
             shamCashSubmission: { status: 'approved' },
           },
-          ledgerTransaction: { status: 'POSTED', kind: 'STANDARD' },
+          ledgerTransaction: { status: 'POSTED', kind: 'STANDARD', reversedBy: { is: null } },
           refunds: { none: { status: 'SUCCEEDED' } },
         },
       },

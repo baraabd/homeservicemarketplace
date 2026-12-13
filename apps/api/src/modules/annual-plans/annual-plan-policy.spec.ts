@@ -1,4 +1,5 @@
 import { isAnnualMarket, type AnnualPlan } from '@homeservicemarketplace/contracts';
+import type { AppConfigService } from '../../config/app-config.service';
 import type { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import { AnnualCatalogService } from './annual-catalog.service';
 import { annualPlanSchema, gatewaySchema } from './annual-plan-policy';
@@ -56,7 +57,10 @@ function harness() {
   const db = {
     client: { $transaction: (fn: (client: typeof tx) => unknown) => fn(tx) },
   } as unknown as PrismaService;
-  return { tx, catalog: new AnnualCatalogService(db) };
+  return {
+    tx,
+    catalog: new AnnualCatalogService(db, { get: () => undefined } as unknown as AppConfigService),
+  };
 }
 
 describe('annual price and entitlement controls', () => {

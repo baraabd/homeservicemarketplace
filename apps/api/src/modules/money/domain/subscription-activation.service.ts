@@ -50,6 +50,9 @@ export interface ConfirmAndActivateCommand {
   amountMinor: bigint;
   currency: string;
   confirmedAt: Date;
+  /** A prepaid annual plan change may take effect after the existing paid term.
+   * This is set only by server policy. The settlement keeps its real timestamp. */
+  periodStartsAt?: Date;
   receiptMediaAssetId?: string | null;
   reviewerUserId?: string | null;
   /** Renew this subscription; omit to start a new one. */
@@ -78,6 +81,7 @@ function digestOf(command: ConfirmAndActivateCommand): string {
         amountMinor: command.amountMinor,
         currency: command.currency,
         confirmedAt: command.confirmedAt.toISOString(),
+        ...(command.periodStartsAt ? { periodStartsAt: command.periodStartsAt.toISOString() } : {}),
         receiptMediaAssetId: command.receiptMediaAssetId ?? null,
         reviewerUserId: command.reviewerUserId ?? null,
         subscriptionId: command.subscriptionId ?? null,
@@ -110,6 +114,14 @@ function validate(command: ConfirmAndActivateCommand): ConfirmAndActivateCommand
   }
   if (!(command.confirmedAt instanceof Date) || !Number.isFinite(command.confirmedAt.getTime())) {
     throw invalid('A valid confirmation time is required.');
+  }
+  if (
+    command.periodStartsAt !== undefined &&
+    (!(command.periodStartsAt instanceof Date) ||
+      !Number.isFinite(command.periodStartsAt.getTime()) ||
+      command.periodStartsAt < command.confirmedAt)
+  ) {
+    throw invalid('The period cannot begin before payment confirmation.');
   }
   const manual = command.source === 'MANUAL_REVIEW';
   if (manual !== Boolean(command.receiptMediaAssetId && command.reviewerUserId)) {
@@ -255,7 +267,7 @@ export class SubscriptionActivationService implements SubscriptionActivationPort
       where: { id: intent.planVersionId },
     });
     let subscriptionId = command.subscriptionId ?? null;
-    let startsAt = command.confirmedAt;
+    let startsAt = command.periodStartsAt ?? command.confirmedAt;
     if (subscriptionId) {
       const subscription = await tx.providerSubscription.findUnique({
         where: { id: subscriptionId },
