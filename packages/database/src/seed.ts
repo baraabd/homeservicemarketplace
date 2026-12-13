@@ -195,6 +195,7 @@ async function upsertProviderProfiles(tx: Prisma.TransactionClient): Promise<voi
   // soft-deleted row if one was archived in a previous environment.
   for (const spec of PROVIDER_PROFILES) {
     await tx.providerProfile.upsert({
+      select: { id: true },
       where: { id: spec.id },
       update: {
         displayName: spec.displayName,
@@ -466,13 +467,18 @@ async function ensureProviderOnboarded(
   tx: Prisma.TransactionClient,
   userId: string,
 ): Promise<void> {
-  const profile = await tx.providerProfile.findUnique({ where: { userId } });
+  // The upgrade rehearsal runs this bootstrap on the pre-migration schema.
+  const profile = await tx.providerProfile.findUnique({
+    where: { userId },
+    select: { id: true, serviceAreaCity: true },
+  });
   if (!profile) return;
 
   // Only seed defaults when the operator hasn't customised the profile.
   // A provider who has explicitly set a city should keep their value.
   if (!profile.serviceAreaCity || !profile.serviceAreaCity.trim()) {
     await tx.providerProfile.update({
+      select: { id: true },
       where: { id: profile.id },
       data: {
         serviceAreaCity: 'Riyadh',

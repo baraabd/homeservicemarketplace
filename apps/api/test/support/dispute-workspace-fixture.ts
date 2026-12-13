@@ -156,11 +156,20 @@ export async function workspaceFixture(options: { authentication?: boolean } = {
           select: { id: true },
         })
       ).map((row) => row.id);
+      // R26 also emits a support event. Capture fixture-owned tickets before
+      // the requester cascade, while this suite still holds the outbox lock.
+      const ticketIds = (
+        await db.supportTicket.findMany({
+          where: { requesterUserId: { in: Object.values(users) } },
+          select: { id: true },
+        })
+      ).map((row) => row.id);
       await db.outboxEvent.deleteMany({
         where: {
           OR: [
             { aggregateId: { in: [...ids, ...draftIds] } },
             { aggregateType: 'Notification', aggregateId: { in: notificationIds } },
+            { aggregateType: 'SupportTicket', aggregateId: { in: ticketIds } },
           ],
         },
       });
