@@ -52,6 +52,7 @@ function makeProvider(overrides: Partial<ProviderProfile> = {}): ProviderProfile
     serviceAreaCity: null,
     serviceAreaCityKey: null,
     serviceAreaRevision: 0,
+    directoryHandle: 'de092fa9-1408-4701-9ae3-411bd2baf974',
     // Sprint 7 — lifecycle axes; null until the backfill runs.
     onboardingState: null,
     verificationState: null,
@@ -102,6 +103,7 @@ function makeProvider(overrides: Partial<ProviderProfile> = {}): ProviderProfile
 function makeBid(overrides: Partial<Bid> = {}, provider = makeProvider()): BidWithProvider {
   return {
     id: 'bid-1',
+    isPriorityRanked: false,
     requestId: 'req-1',
     providerId: provider.id,
     amount: 35,
@@ -128,6 +130,7 @@ function makeRequest(overrides: Partial<ServiceRequest> = {}): ServiceRequestWit
     id: 'req-1',
     seekerUserId: 'user-1',
     categoryId: null,
+    targetProviderId: null,
     customServiceText: null,
     description: null,
     idempotencyKey: null,

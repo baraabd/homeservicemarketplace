@@ -33,6 +33,7 @@ import { StripeRuntimeModule } from './modules/money/runtime/stripe-runtime.modu
 import { StripeInboxScheduler } from './modules/money/runtime/stripe-inbox.scheduler';
 import { StripeWebhookModule } from './modules/money/webhooks/stripe/stripe-webhook.module';
 import { MoneyModule } from './modules/money/money.module';
+import { AnnualPlansModule } from './modules/annual-plans/annual-plans.module';
 import { FinancialReportingModule } from './modules/money/reporting/financial-reporting.module';
 import { ReconciliationModule } from './modules/money/reconciliation/reconciliation.module';
 import { ReconciliationOutboxHandler } from './modules/money/reconciliation/reconciliation-outbox.handler';
@@ -166,6 +167,7 @@ import { TechnicalMonitorModule } from './modules/technical-monitor/technical-mo
     // ledger authority. R31 activation enlists in its caller transaction;
     // sandbox transports and explicit refund policy records remain disabled until configured.
     MoneyModule,
+    AnnualPlansModule,
     StripeRuntimeModule,
     StripeWebhookModule.register({ imports: [StripeRuntimeModule, MoneyModule] }),
     // R33 — authorized read-only subscription financial operations.

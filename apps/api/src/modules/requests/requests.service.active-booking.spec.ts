@@ -82,6 +82,7 @@ function makeRow(
   const baseDate = new Date('2026-04-28T00:00:00.000Z');
   return {
     id: 'req-1',
+    targetProviderId: null,
     seekerUserId: 'user-1',
     categoryId: 'cat-1',
     customServiceText: null,
