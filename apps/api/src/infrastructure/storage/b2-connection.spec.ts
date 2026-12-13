@@ -1,7 +1,9 @@
 import { makeTestSecret } from '../../../test/support/test-secrets';
 import { envSchema } from '../../config/env.schema';
 import type { AppConfigService } from '../../config/app-config.service';
-import { connectB2 } from './b2-connection';
+import { assertB2Private, connectB2, type B2Connection } from './b2-connection';
+import { b2AccessDiagnostic } from './b2-access-error';
+import { GetBucketAclCommand } from '@aws-sdk/client-s3';
 import { selectPublicStorage, selectRestrictedStorage } from './storage.module';
 import { B2StorageAdapter, B2RestrictedStorageAdapter } from './b2-storage.adapter';
 
@@ -75,6 +77,120 @@ describe('Backblaze credential boundary', () => {
     } finally {
       session.client.destroy();
     }
+  });
+  it('accepts writeBuckets on a scoped standard key but only reads the bucket ACL', async () => {
+    const capabilities = [
+      ...allowed.capabilities,
+      'listBuckets',
+      'writeBuckets',
+      'shareFiles',
+      'readBucketEncryption',
+      'writeBucketEncryption',
+      'writeBucketLogging',
+    ];
+    jest
+      .spyOn(global, 'fetch')
+      .mockResolvedValue(account({ allowed: { ...allowed, capabilities, namePrefix: 'hsm/' } }));
+    const connection = await connectB2(config);
+    try {
+      const owner = { ID: 'owner' };
+      const send = jest
+        .fn()
+        .mockResolvedValueOnce({
+          Owner: owner,
+          Grants: [{ Permission: 'FULL_CONTROL', Grantee: { ...owner, Type: 'CanonicalUser' } }],
+        })
+        .mockResolvedValueOnce({
+          Owner: owner,
+          Grants: [
+            {
+              Permission: 'READ',
+              Grantee: { URI: 'http://acs.amazonaws.com/groups/global/AllUsers' },
+            },
+          ],
+        });
+      jest.spyOn(connection.client, 'send').mockImplementation(send);
+      await assertB2Private(connection);
+      await expect(assertB2Private(connection)).rejects.toMatchObject({ code: 'B2_BUCKET_PUBLIC' });
+      expect(send).toHaveBeenCalledTimes(2);
+      for (const [command] of send.mock.calls) {
+        expect(command).toBeInstanceOf(GetBucketAclCommand);
+        expect(command.input).toEqual({ Bucket: 'testbucket' });
+      }
+    } finally {
+      connection.client.destroy();
+    }
+  });
+  it.each([
+    [401, 'unauthorized', 'B2_AUTH_REJECTED'],
+    [401, 'unsupported', 'B2_AUTH_UNSUPPORTED'],
+    [403, 'transaction_cap_exceeded', 'B2_TRANSACTION_CAP'],
+    [403, 'denied', 'B2_AUTH_FORBIDDEN'],
+    [503, 'unavailable', 'B2_AUTH_UNAVAILABLE'],
+  ] as const)(
+    'reports only a bounded reason for authorization failure %#',
+    async (status, code, reason) => {
+      jest
+        .spyOn(global, 'fetch')
+        .mockResolvedValue(Response.json({ code, message: values.B2_APPLICATION_KEY }, { status }));
+      const failure = await connectB2(config).catch((err: unknown) => err);
+      expect(failure).toMatchObject({ code: reason });
+      expect(b2AccessDiagnostic(failure)).toContain(reason);
+      expect(b2AccessDiagnostic(failure)).not.toContain(values.B2_APPLICATION_KEY);
+      expect(
+        b2AccessDiagnostic({ code: reason, message: values.B2_APPLICATION_KEY }),
+      ).toBeUndefined();
+    },
+  );
+  it.each([
+    ['readBuckets', 'B2_READ_BUCKETS'],
+    ['listFiles', 'B2_LIST_FILES'],
+    ['readFiles', 'B2_READ_FILES'],
+    ['writeFiles', 'B2_WRITE_FILES'],
+    ['deleteFiles', 'B2_DELETE_FILES'],
+  ])('refuses missing %s even with writeBuckets', async (missing, code) => {
+    const capabilities = [...allowed.capabilities.filter((c) => c !== missing), 'writeBuckets'];
+    jest
+      .spyOn(global, 'fetch')
+      .mockResolvedValue(account({ allowed: { ...allowed, capabilities } }));
+    await expect(connectB2(config)).rejects.toMatchObject({ code });
+  });
+  it.each([
+    [{ buckets: null }, 'B2_BUCKET_SCOPE'],
+    [{ buckets: [{ name: null, id: 'deleted' }] }, 'B2_BUCKET_SCOPE'],
+    [{ buckets: [...allowed.buckets, ...allowed.buckets] }, 'B2_BUCKET_SCOPE'],
+    [{ buckets: [{ name: 'other-bucket', id: 'other' }] }, 'B2_BUCKET_MISMATCH'],
+    [{ namePrefix: 'hsm/avatars/' }, 'B2_PREFIX'],
+    ...['listKeys', 'writeKeys', 'deleteKeys', 'deleteBuckets'].map(
+      (cap) =>
+        [{ capabilities: [...allowed.capabilities, 'writeBuckets', cap] }, 'B2_KEY_SCOPE'] as const,
+    ),
+  ] as const)('keeps scope checks with writeBuckets %#', async (scope, code) => {
+    jest.spyOn(global, 'fetch').mockResolvedValue(
+      account({
+        allowed: {
+          ...allowed,
+          capabilities: [...allowed.capabilities, 'writeBuckets'],
+          ...scope,
+        },
+      }),
+    );
+    await expect(connectB2(config)).rejects.toMatchObject({ code });
+  });
+  it.each([
+    ['AccessDenied', 'B2_ACL_DENIED'],
+    ['SignatureDoesNotMatch', 'B2_ACL_SIGNATURE'],
+    ['TimeoutError', 'B2_ACL_UNAVAILABLE'],
+  ])('separates S3 failure %s from account authorization', async (name, code) => {
+    const send = jest
+      .fn()
+      .mockRejectedValue(Object.assign(new Error(values.B2_APPLICATION_KEY), { name }));
+    const failure = await assertB2Private({
+      client: { send },
+      bucket: 'testbucket',
+    } as unknown as B2Connection).catch((err: unknown) => err);
+    expect(failure).toMatchObject({ code });
+    expect(b2AccessDiagnostic(failure)).not.toContain(values.B2_APPLICATION_KEY);
   });
   it.each([
     { allowed: { ...allowed, buckets: null } },

@@ -7,7 +7,13 @@ const os = require('node:os');
 const path = require('node:path');
 const { Readable } = require('node:stream');
 const { spawnSync } = require('node:child_process');
-const { checkEnvironment, checkStorage, loadRuntime, makeFixtures } = require('./check-b2.cjs');
+const {
+  checkAccess,
+  checkEnvironment,
+  checkStorage,
+  loadRuntime,
+  makeFixtures,
+} = require('./check-b2.cjs');
 
 const local = {
   DATABASE_URL: 'postgresql://localhost:5432/fixture',
@@ -16,6 +22,28 @@ const local = {
 };
 const origin = 'http://localhost:4015';
 const privateFixture = 'private-fixture-must-never-be-printed';
+
+test('access-only check validates the scoped key and privacy and always closes the client', async () => {
+  for (const denied of [true, false]) {
+    const calls = [];
+    const session = { client: { destroy: () => calls.push('close') } };
+    const result = checkAccess(local, {
+      connectB2: async (config) => {
+        assert.equal(config, local);
+        calls.push('authorize');
+        return session;
+      },
+      assertB2Private: async (connection) => {
+        assert.equal(connection, session);
+        calls.push('privacy');
+        if (denied) throw new Error('B2_BUCKET_PUBLIC');
+      },
+    });
+    if (denied) await assert.rejects(result, /B2_BUCKET_PUBLIC/u);
+    else await result;
+    assert.deepEqual(calls, ['authorize', 'privacy', 'close']);
+  }
+});
 
 test('preflight identifies the exact missing build stage without leaking module errors', async (t) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'hsm b2 build '));

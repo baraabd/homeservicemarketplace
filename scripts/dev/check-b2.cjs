@@ -139,6 +139,17 @@ async function checkStorage({ media, evidence, origin, images, log }) {
 
 class ProbeFailed extends Error {}
 
+// Read the key scope and bucket policy without constructing a database client
+// or writing test objects. Use exactly the same boundary as the server.
+async function checkAccess(config, { connectB2, assertB2Private }) {
+  const session = await connectB2(config);
+  try {
+    await assertB2Private(session);
+  } finally {
+    session.client.destroy();
+  }
+}
+
 // Load only the generated client, like postgres-doctor.cjs. The workspace
 // database barrel also constructs a default client and imports seed tooling.
 function loadRuntime(root) {
@@ -168,15 +179,15 @@ function loadRuntime(root) {
 
 async function main() {
   let step = 'local development settings. Check STORAGE_DRIVER=b2 and the local DATABASE_URL';
-  let client, media, evidence;
+  let client, media, evidence, explainAccess;
   try {
     const mode = process.argv[2];
     if (
       process.argv.length > 3 ||
-      ![undefined, '--local', '--database', '--migrate'].includes(mode)
+      ![undefined, '--local', '--database', '--migrate', '--access'].includes(mode)
     )
       throw new ProbeFailed(
-        'usage. Run node scripts/dev/check-b2.cjs without arguments or with --local, --database or --migrate',
+        'usage. Run node scripts/dev/check-b2.cjs without arguments or with --local, --database, --migrate or --access',
       );
     if (mode === '--local') {
       loadRuntime(ROOT);
@@ -186,6 +197,26 @@ async function main() {
       return;
     }
     const values = await checkEnvironment(ROOT, process.env);
+    if (mode === '--access' || mode === undefined) {
+      step = 'API storage build. Run pnpm --filter @homeservicemarketplace/api build';
+      const storage = path.join(ROOT, 'apps/api/dist/infrastructure/storage');
+      explainAccess = require(path.join(storage, 'b2-access-error.js')).b2AccessDiagnostic;
+      if (
+        ['B2_KEY_ID', 'B2_APPLICATION_KEY', 'B2_BUCKET'].some(
+          (name) => process.env[name] !== undefined,
+        )
+      )
+        console.log('INFO Shell B2 settings take precedence over local environment files.');
+      if (mode === '--access') {
+        const access = require(path.join(storage, 'b2-connection.js'));
+        step = 'B2 access check';
+        await checkAccess({ get: (name) => values[name] }, access);
+        console.log(
+          'PASS B2 key scope, file permissions and private bucket policy. No files written.',
+        );
+        return;
+      }
+    }
     const { PrismaClient, validateEnv, B2StorageAdapter, B2RestrictedStorageAdapter } =
       loadRuntime(ROOT);
     step = 'Prisma Client startup. Check local PostgreSQL configuration';
@@ -210,6 +241,8 @@ async function main() {
     // Only controlled stages reach the console. SDK and database errors can
     // contain signed URLs, credentials, private paths or object coordinates.
     if (error instanceof DatabaseProblem) throw new ProbeFailed(error.message);
+    const reason = explainAccess?.(error);
+    if (reason) throw new ProbeFailed(reason);
     throw error instanceof ProbeFailed ? error : new ProbeFailed(step);
   } finally {
     media?.close();
@@ -218,7 +251,7 @@ async function main() {
   }
 }
 
-module.exports = { checkEnvironment, checkStorage, makeFixtures, loadRuntime };
+module.exports = { checkEnvironment, checkStorage, makeFixtures, loadRuntime, checkAccess };
 if (require.main === module) {
   main().catch((error) => {
     console.error(

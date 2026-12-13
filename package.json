@@ -13,6 +13,7 @@
     "b2:prepare": "pnpm --filter @homeservicemarketplace/database generate && pnpm --filter @homeservicemarketplace/api build && node scripts/dev/check-b2.cjs --local",
     "b2:db": "node scripts/dev/check-b2.cjs --database",
     "b2:migrate": "node scripts/dev/check-b2.cjs --migrate",
+    "b2:check": "pnpm --filter @homeservicemarketplace/api build && node scripts/dev/check-b2.cjs",
     "runtime:check": "node scripts/runtime/toolchain.cjs",
     "preinstall": "node scripts/runtime/toolchain.cjs",
     "build": "turbo run build",

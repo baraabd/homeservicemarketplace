@@ -12,6 +12,7 @@ import type { PrismaClient } from '@homeservicemarketplace/database';
 import type { AppConfigService } from '../../config/app-config.service';
 import type { TelemetryService } from '../telemetry/telemetry.service';
 import { assertB2Private, connectB2, type B2Connection } from './b2-connection';
+import { B2AccessError } from './b2-access-error';
 import { PrismaB2VersionStore, type B2VersionStore } from './b2-version-store';
 import { validateKey } from './local-disk-storage.adapter';
 import {
@@ -91,6 +92,7 @@ export class B2Objects {
         throw error;
       const event = storageFaultEvent({ operation, namespace, key, err: error });
       log.warn(event);
+      if (error instanceof B2AccessError) throw error;
       // A pinned version disappearing is a storage fault, never permission to
       // switch to another version or certify successful erasure.
       throw new StorageFaultError(event.outcome === 'missing' ? 'unavailable' : event.outcome);
