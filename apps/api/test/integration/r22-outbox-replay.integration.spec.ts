@@ -5,12 +5,12 @@
 // Execution uses the real migration. The missing-audit refusal is injected
 // at the catalog query boundary; no enum or shared database is altered.
 //
-// Locks: `outbox` (queue consumer) then `seed` (the global Permission row this
-// suite creates and removes), in db-isolation's documented order.
+// The worker reads a whole queue. Give each suite its own migrated database
+// so concurrent producers and cleanup cannot change the claimed batch.
 
 export {};
 
-import { acquireAdvisoryLocks, type HeldLock } from '../support/db-isolation';
+import { createIsolatedDatabase, type IsolatedDatabase } from '../support/isolated-database';
 import {
   cleanup,
   effectHandler,
@@ -34,7 +34,7 @@ d('R22 outbox dead-letter replay (real Postgres)', () => {
   let OutboxWorker: any;
   let replay: any;
   let svc: any;
-  let lock: HeldLock;
+  let database: IsolatedDatabase | undefined;
   let auditPresent = false;
 
   const operator = `${R22_PREFIX}operator`;
@@ -42,7 +42,6 @@ d('R22 outbox dead-letter replay (real Postgres)', () => {
   const suspended = `${R22_PREFIX}suspended`;
   const effectUser = `${R22_PREFIX}effects`;
   const roleId = `${R22_PREFIX}role-replay`;
-  let permissionCreated = false;
 
   async function deadEvent(eventType = 'r22.replay', handlerName?: string) {
     const e = await enqueue(prisma, repo, eventType);
@@ -75,12 +74,9 @@ d('R22 outbox dead-letter replay (real Postgres)', () => {
   }
 
   beforeAll(async () => {
-    lock = await acquireAdvisoryLocks([
-      { resource: 'outbox', mode: 'exclusive' },
-      { resource: 'seed', mode: 'exclusive' },
-    ]);
+    database = await createIsolatedDatabase('r22_replay');
+    prisma = database.prisma;
     const loaded = loadOutbox();
-    prisma = loaded.prisma;
     OutboxWorker = loaded.OutboxWorker;
     repo = new loaded.OutboxRepository({ client: prisma });
     replay = require('../../src/infrastructure/outbox/outbox-replay.service');
@@ -105,7 +101,6 @@ d('R22 outbox dead-letter replay (real Postgres)', () => {
       (await prisma.permission.create({
         data: { key: 'outbox:replay', description: 'R22 integration fixture' },
       }));
-    permissionCreated = !existing;
     await prisma.role.create({
       data: {
         id: roleId,
@@ -119,23 +114,11 @@ d('R22 outbox dead-letter replay (real Postgres)', () => {
   });
 
   afterEach(async () => {
-    await cleanup(prisma);
+    if (prisma) await cleanup(prisma);
   });
 
   afterAll(async () => {
-    try {
-      await cleanup(prisma);
-      await prisma.$executeRawUnsafe(
-        `DELETE FROM "AuditEvent" WHERE "userId" LIKE $1`,
-        `${R22_PREFIX}%`,
-      );
-      await prisma.role.deleteMany({ where: { id: roleId } });
-      if (permissionCreated)
-        await prisma.permission.deleteMany({ where: { key: 'outbox:replay' } });
-      await prisma.user.deleteMany({ where: { id: { startsWith: R22_PREFIX } } });
-    } finally {
-      await lock?.release();
-    }
+    await database?.dispose();
   });
 
   async function refusal(promise: Promise<unknown>) {
@@ -219,8 +202,6 @@ d('R22 outbox dead-letter replay (real Postgres)', () => {
       const metrics = makeMetrics();
       const worker = new OutboxWorker(repo, { client: prisma }, makeConfig(), metrics, [handler]);
       // Exercise the real lease-fenced delivery on this replayed fixture only.
-      // Other suites can leave pending events after releasing the queue lock;
-      // this test must neither claim them nor count their unrelated outcomes.
       const lease = await prisma.outboxEvent.updateMany({
         where: { id: e.id, status: 'PENDING' },
         data: { status: 'PROCESSING', claimedBy: worker.id, claimedAt: new Date() },
