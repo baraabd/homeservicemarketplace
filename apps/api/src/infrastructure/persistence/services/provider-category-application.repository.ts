@@ -4,6 +4,7 @@ import type {
   ProviderCategoryApplication,
   ProviderCategoryApplicationStatus,
   ServiceCategory,
+  SpecialtyReview,
 } from '@homeservicemarketplace/database';
 
 import { PrismaService } from '../../prisma/prisma.service';
@@ -25,7 +26,14 @@ import { PrismaService } from '../../prisma/prisma.service';
 // `updateStatus`. A double-review guard lives in the service layer (we
 // don't want to overwrite an APPROVED row through this method).
 export type ProviderCategoryApplicationWithJoins = ProviderCategoryApplication & {
-  providerProfile: { id: string; displayName: string; userId: string | null };
+  specialtyReview?: SpecialtyReview | null;
+  providerProfile: {
+    id: string;
+    displayName: string;
+    userId: string | null;
+    serviceAreaCountryCode?: string | null;
+    serviceAreaCountry?: string | null;
+  };
   serviceCategory: {
     id: string;
     slug: string;
@@ -38,11 +46,21 @@ export type ProviderCategoryApplicationWithJoins = ProviderCategoryApplication &
 // about the provider — a provider reading their own applications already knows
 // who they are.
 export type ProviderCategoryApplicationWithCategory = ProviderCategoryApplication & {
+  specialtyReview?: SpecialtyReview | null;
   serviceCategory: ServiceCategory;
 };
 
 const ADMIN_INCLUDE = {
-  providerProfile: { select: { id: true, displayName: true, userId: true } },
+  specialtyReview: true,
+  providerProfile: {
+    select: {
+      id: true,
+      displayName: true,
+      userId: true,
+      serviceAreaCountryCode: true,
+      serviceAreaCountry: true,
+    },
+  },
   serviceCategory: { select: { id: true, slug: true, labelEn: true, labelAr: true } },
 } as const;
 
@@ -58,16 +76,30 @@ export class ProviderCategoryApplicationRepository {
   // queue surfaces the freshest applications first; the secondary id sort
   // makes the cursor monotonic when two rows share a millisecond.
   listForAdmin(
-    args: { status?: ProviderCategoryApplicationStatus; take: number; cursor?: string },
+    args: {
+      status?: ProviderCategoryApplicationStatus;
+      take: number;
+      cursor?: string;
+      queue?: 'annual' | 'ai';
+    },
     tx?: PrismaTx,
   ): Promise<ProviderCategoryApplicationWithJoins[]> {
     return this.db(tx).providerCategoryApplication.findMany({
       where: {
+        ...(args.status === 'PENDING' ? { supersededAt: null } : {}),
+        ...(args.queue === 'ai'
+          ? { specialtyReview: { is: { approvalMode: 'ai_auto' } } }
+          : args.queue === 'annual'
+            ? { specialtyReview: { isNot: null } }
+            : {}),
         ...(args.status ? { status: args.status } : {}),
       },
       take: args.take,
       ...(args.cursor ? { cursor: { id: args.cursor }, skip: 1 } : {}),
-      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      orderBy:
+        args.status === 'PENDING'
+          ? [{ specialtyReview: { queuePriority: 'desc' } }, { createdAt: 'asc' }, { id: 'asc' }]
+          : [{ createdAt: 'desc' }, { id: 'desc' }],
       include: ADMIN_INCLUDE,
     }) as Promise<ProviderCategoryApplicationWithJoins[]>;
   }
@@ -151,7 +183,7 @@ export class ProviderCategoryApplicationRepository {
         ...(args.status ? { status: args.status } : {}),
       },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-      include: { serviceCategory: true },
+      include: { serviceCategory: true, specialtyReview: true },
     }) as Promise<ProviderCategoryApplicationWithCategory[]>;
   }
 

@@ -17,10 +17,16 @@ function trim(value: unknown): unknown {
 }
 
 export class ApplyForCategoryDto implements ApplyForCategoryRequest {
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  @Transform(({ value }) => trim(value))
+  replacesCategoryId?: string;
+
   // `ValidateIf` gives the "one of the two" rule a real error message on the
   // field the client is most likely to have meant, instead of a bare
   // whitelist rejection that says nothing about what was missing.
-  @ValidateIf((o: ApplyForCategoryDto) => !o.categorySlug)
+  @ValidateIf((o: ApplyForCategoryDto) => o.categoryId !== undefined || !o.categorySlug)
   @IsString({ message: 'Provide either categoryId or categorySlug.' })
   @MaxLength(64)
   @Transform(({ value }) => trim(value))

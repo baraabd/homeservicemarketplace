@@ -253,9 +253,12 @@ test.describe('provider onboarding v2 — the edit survives', () => {
    * completes everything and then tries to edit finds no field. Leaving the
    * step under test unfilled is what keeps its task open.
    */
-  async function readyProvider(skip: readonly CollectingStep[]): Promise<Account> {
+  async function readyProvider(
+    skip: readonly CollectingStep[],
+    market: 'SY' | 'SA' = 'SY',
+  ): Promise<Account> {
     const account = await registerProvider();
-    await completeDraft(account, { skip });
+    await completeDraft(account, { skip, market });
     await approveCategoriesFor(account);
     return account;
   }
@@ -620,7 +623,12 @@ test.describe('provider onboarding v2 — the edit survives', () => {
     // EXPERIENCE, which were two independent autosave instances sharing one
     // server-side draft version: both read version N, both sent it, and the
     // loser was refused on work the provider never saw fail.
-    const account = await readyProvider(['EXPERIENCE']);
+    // Exercise three simultaneous choices in a multi-specialty market. The
+    // Syrian Basic ceiling is tested separately in the R08 approval journey.
+    const account = await readyProvider(['EXPERIENCE'], 'SA');
+    const initial = await draftFromApi(account);
+    expect(initial.serviceAreaCountryCode).toBe('SA');
+    expect(initial.maxSpecialties).toBeGreaterThanOrEqual(3);
     const seen = watchTraffic(page);
     await prepare(page, context, account);
 

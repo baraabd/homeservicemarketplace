@@ -13,7 +13,7 @@ import { WORK_AREA_CITIES } from './work-area-city-fixtures';
 import {
   addPortfolioPhoto,
   api,
-  approveCategoriesFor,
+  adminJar,
   loginViaUi,
   REAL_API,
   registerProvider,
@@ -708,8 +708,41 @@ test.describe.serial('R08 Provider V2 all-field authority — real browser, API 
   });
 
   test('REVIEW_SUBMISSION: consent and submission, which grant no work access', async () => {
-    // A different actor: an administrator approves the specialty applications.
-    await approveCategoriesFor(shared.account);
+    // Both applications predate the work-area choice. Once Syria is saved,
+    // a real administrator may grant only the Basic plan's single specialty.
+    expect((await draftOf(shared.account)).data.maxSpecialties).toBe(1);
+    const admin = await adminJar();
+    const pending = await api<{
+      items: Array<{ id: string; providerProfileId: string; serviceCategoryId: string }>;
+    }>(admin, '/v1/admin/category-applications?status=PENDING&limit=100');
+    expect(pending.status).toBe(200);
+    const applications = pending.body.items.filter(
+      (item) => item.providerProfileId === shared.account.profileId,
+    );
+    expect(applications.map((item) => item.serviceCategoryId).sort()).toEqual(
+      [...shared.specialtyIds].sort(),
+    );
+    const review = (index: number, action: 'APPROVE' | 'REJECT') => {
+      const match = applications.find(
+        (item) => item.serviceCategoryId === shared.specialtyIds[index],
+      );
+      if (!match) throw new Error('Pending specialty was not found for the provider');
+      return api(admin, `/v1/admin/category-applications/${match.id}/review`, {
+        method: 'PATCH',
+        body: {
+          action,
+          ...(action === 'REJECT' ? { notes: 'Current plan permits one specialty' } : {}),
+        },
+      });
+    };
+    expect((await review(0, 'APPROVE')).status).toBe(200);
+    const excess = await review(1, 'APPROVE');
+    expect(excess.status).toBe(409);
+    expect(excess.body).toMatchObject({ error: { details: { reason: 'SPECIALTY_LIMIT' } } });
+    expect((await review(1, 'REJECT')).status).toBe(200);
+    const reviewed = await draftOf(shared.account);
+    expect(reviewed.data.specialtyLeafIds).toEqual([shared.specialtyIds[0]]);
+    expect(reviewed.data.pendingSpecialtyIds).toEqual([]);
 
     await openTask(page, 'REVIEW_SUBMISSION');
     await expect(page.getByTestId('review-screen')).toBeVisible();

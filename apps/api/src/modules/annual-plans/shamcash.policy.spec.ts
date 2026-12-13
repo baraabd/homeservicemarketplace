@@ -1,0 +1,177 @@
+import { readFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import sharp from 'sharp';
+import type { TransactionRunner } from '../../infrastructure/prisma/transaction.runner';
+import type { RestrictedObjectStoragePort } from '../../infrastructure/storage/restricted-object-storage.port';
+import type { AuditService } from '../iam/audit/audit.service';
+import { SubscriptionActivationService } from '../money/domain/subscription-activation.service';
+import type { LedgerService } from '../money/ledger/ledger.service';
+import type { OutboxRepository } from '../../infrastructure/outbox/outbox.repository';
+import {
+  DeterministicTestScanner,
+  UnconfiguredMalwareScanner,
+} from '../provider/verification/media/malware-scanner.port';
+import { ShamCashReceiptService } from './shamcash-receipt.service';
+import {
+  annualCode,
+  changeSchedule,
+  decisionInput,
+  proofInput,
+  settlementInput,
+} from './shamcash.policy';
+
+describe('Annual plan payments', () => {
+  const now = new Date('2027-01-02T00:00:00Z');
+  const expiresAt = new Date('2027-05-01T00:00:00Z');
+  const current = { planCode: 'pro_plus' as const, expiresAt };
+  it('preserves paid time on renewal or downgrade and starts expired terms immediately', () => {
+    for (const plan of ['pro', 'pro_plus'] as const) {
+      expect(changeSchedule(current, plan, now)).toEqual({
+        replaceCurrent: false,
+        startsAt: expiresAt,
+      });
+      expect(changeSchedule(current, plan, expiresAt)).toEqual({
+        replaceCurrent: false,
+        startsAt: expiresAt,
+      });
+    }
+    expect(changeSchedule(current, 'business', now)).toEqual({
+      replaceCurrent: true,
+      startsAt: now,
+    });
+    expect(changeSchedule(null, 'pro', now)).toEqual({ replaceCurrent: false, startsAt: now });
+    expect(annualCode('annual-pro-plus')).toBe('pro_plus');
+    expect(() => annualCode('annual-basic')).toThrow();
+    expect(() => annualCode('other-pro-plus')).toThrow();
+  });
+
+  it('refuses browser-supplied prices and review fields, invalid amounts or a missing rejection reason', () => {
+    const input = {
+      planCode: 'pro',
+      planVersion: '2',
+      gatewayVersion: '3',
+      transactionRef: ' test-12 ',
+    };
+    expect(proofInput.parse(input)).toMatchObject({
+      planVersion: 2,
+      gatewayVersion: 3,
+      transactionRef: 'TEST-12',
+    });
+    for (const patch of [
+      { planCode: 'basic' },
+      { transactionRef: '  ' },
+      { planVersion: '-1' },
+      { amountUsd: 1 },
+      { status: 'approved' },
+      { reviewerUserId: 'admin' },
+    ]) {
+      expect(proofInput.safeParse({ ...input, ...patch }).success).toBe(false);
+    }
+    for (const amountUsd of [0, 1.321, -1, Number.NaN, Number.POSITIVE_INFINITY, '10']) {
+      expect(settlementInput.safeParse({ amountUsd, transactionRef: 'REF' }).success).toBe(false);
+    }
+    expect(decisionInput.safeParse({ decision: 'reject', adminNote: '   ' }).success).toBe(false);
+    expect(decisionInput.safeParse({ decision: 'approve', settlementId: 'forged' }).success).toBe(
+      false,
+    );
+  });
+
+  it.each(['jpeg', 'png'] as const)(
+    'only stages scanned, re-encoded %s pixels and binds their digest',
+    async (format) => {
+      const buffer = await sharp({
+        create: { width: 18, height: 24, channels: 3, background: '#126732' },
+      })
+        .withMetadata({ orientation: 6 })
+        .toFormat(format)
+        .toBuffer();
+      const file = { mimetype: 'image/' + format, originalname: 'proof.' + format, buffer };
+      const scanner = {
+        scannerId: 'fixture',
+        isRealScanner: true,
+        scan: jest.fn(async (_input: { assetId: string; bytes: Uint8Array }) => ({
+          scannerId: 'fixture',
+          state: 'CLEAN' as const,
+        })),
+      };
+      const putObjectFromFile = jest.fn(async ({ sourcePath }: { sourcePath: string }) =>
+        readFile(sourcePath),
+      );
+      const service = new ShamCashReceiptService(
+        {} as TransactionRunner,
+        {} as AuditService,
+        { putObjectFromFile } as unknown as RestrictedObjectStoragePort,
+        scanner,
+      );
+      const stored = await service.store(file);
+      const staged: Buffer = await putObjectFromFile.mock.results[0]!.value;
+      expect(staged).not.toEqual(buffer);
+      expect(scanner.scan).toHaveBeenNthCalledWith(1, { assetId: stored.id, bytes: buffer });
+      expect(scanner.scan).toHaveBeenNthCalledWith(2, { assetId: stored.id, bytes: staged });
+      const metadata = await sharp(staged).metadata();
+      expect(metadata).toMatchObject({ format, width: 24, height: 18 });
+      expect(metadata.exif).toBeUndefined();
+      expect(stored).toMatchObject({
+        sizeBytes: staged.length,
+        declaredMimeType: file.mimetype,
+        sha256: createHash('sha256').update(staged).digest('hex'),
+      });
+      scanner.scan
+        .mockResolvedValueOnce({ scannerId: 'fixture', state: 'CLEAN' })
+        .mockRejectedValueOnce(new Error('scanner unavailable'));
+      await expect(service.store(file)).rejects.toMatchObject({ status: 503 });
+      expect(putObjectFromFile).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('never sends a malformed image or an untrusted verdict to private storage', async () => {
+    const putObjectFromFile = jest.fn();
+    const file = {
+      mimetype: 'image/jpeg',
+      originalname: 'proof.jpeg',
+      buffer: Buffer.from('ffd8ffe0ab00ffd9', 'hex'),
+    };
+    for (const scanner of [new UnconfiguredMalwareScanner(), new DeterministicTestScanner()]) {
+      const service = new ShamCashReceiptService(
+        {} as TransactionRunner,
+        {} as AuditService,
+        { putObjectFromFile } as unknown as RestrictedObjectStoragePort,
+        scanner,
+      );
+      expect(service.ready).toBe(false);
+      await expect(service.store(file)).rejects.toMatchObject({ status: 503 });
+      await expect(service.store({ ...file, buffer: Buffer.from('broken') })).rejects.toMatchObject(
+        { status: 400 },
+      );
+      await expect(service.store({ ...file, mimetype: 'image/png' })).rejects.toMatchObject({
+        status: 400,
+      });
+    }
+    expect(putObjectFromFile).not.toHaveBeenCalled();
+  });
+
+  it('does not backdate an annual period before the independent confirmation', async () => {
+    const run = jest.fn();
+    const service = new SubscriptionActivationService(
+      { run } as unknown as TransactionRunner,
+      {} as LedgerService,
+      {} as OutboxRepository,
+    );
+    await expect(
+      service.confirmAndActivate({
+        paymentIntentId: 'payment',
+        idempotencyKey: 'annual_payment_example',
+        source: 'MANUAL_REVIEW',
+        externalConfirmationId: 'manual',
+        amountMinor: 100n,
+        currency: 'USD',
+        confirmedAt: expiresAt,
+        periodStartsAt: now,
+        receiptMediaAssetId: 'asset',
+        reviewerUserId: 'reviewer',
+        ledgerAccounts: { debitAccountId: 'cash', creditAccountId: 'income' },
+      }),
+    ).rejects.toMatchObject({ status: 400 });
+    expect(run).not.toHaveBeenCalled();
+  });
+});

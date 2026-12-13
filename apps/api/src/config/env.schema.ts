@@ -20,10 +20,13 @@ const optionalProviderSetting = (schema: z.ZodString) =>
 const baseEnvSchema = z.object({
   // AI intake is optional. Missing credentials use the persisted guided flow.
   // Secrets remain server-only; neither key nor model is exposed in API views.
+  SPECIALTY_AI_ENABLED: trueish.default(true),
+  SPECIALTY_AI_TIMEOUT_MS: z.coerce.number().int().min(500).max(20_000).default(8_000),
   REQUEST_INTAKE_AI_ENABLED: trueish.default(true),
   OPENAI_API_KEY: optionalProviderSetting(z.string().min(1).max(512)),
   OPENAI_MODEL: optionalProviderSetting(z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:/-]{1,199}$/u)),
   REQUEST_INTAKE_AI_TIMEOUT_MS: z.coerce.number().int().min(500).max(20_000).default(8_000),
+  MONEY_ANNUAL_SHAMCASH_LIVE_ENABLED: trueish.default(false),
   MONEY_REFUND_AUTHORIZATION_ENABLED: trueish.default(false),
   // Independent statement reads and operator workflows require an explicit rollout.
   MONEY_RECONCILIATION_ENABLED: trueish.default(false),

@@ -34,10 +34,14 @@ export function ReviewCategories({
     },
   });
   const current = review.categoryApplications.find((item) => item.id === selection?.id);
-  const selectionCurrent = !!selection && !!current &&
-    current.status === selection.status && current.availableActions.includes(selection.action);
+  const selectionCurrent =
+    !!selection &&
+    !!current &&
+    current.status === selection.status &&
+    current.availableActions.includes(selection.action);
   async function confirm() {
-    if (readOnly || mutation.isPending || !selectionCurrent || error === 403 || error === 409) return;
+    if (readOnly || mutation.isPending || !selectionCurrent || error === 403 || error === 409)
+      return;
     try {
       await mutation.mutateAsync();
       setSelection(null);
@@ -66,6 +70,26 @@ export function ReviewCategories({
                 </strong>
                 <div>
                   <StatusBadge value={application.status} lang={lang} />
+                  {application.specialty && (
+                    <small className="ar-muted">
+                      {' · '}
+                      {application.status === 'PENDING'
+                        ? lang === 'ar'
+                          ? 'مراجعة الإدارة بأولوية منخفضة'
+                          : 'Low-priority review'
+                        : application.specialty.approvalMode === 'ai_auto' &&
+                            !application.specialty.reviewedByAdminId
+                          ? lang === 'ar'
+                            ? 'قرار تلقائي'
+                            : 'AI decision'
+                          : lang === 'ar'
+                            ? 'قرار إداري'
+                            : 'Admin decision'}
+                      {application.specialty.replacesCategoryId && (
+                        <span> · {lang === 'ar' ? 'استبدال تخصص' : 'Replaces a specialty'}</span>
+                      )}
+                    </small>
+                  )}
                   {application.supersededAt && (
                     <small className="ar-muted">
                       {' '}
@@ -116,7 +140,11 @@ export function ReviewCategories({
         description={selection?.name ?? t.confirmService}
         openerRef={openerRef}
       >
-        <ReviewMutationNotice lang={lang} paused={readOnly} stale={!!selection && !selectionCurrent} />
+        <ReviewMutationNotice
+          lang={lang}
+          paused={readOnly}
+          stale={!!selection && !selectionCurrent}
+        />
         {error && (
           <ReviewBanner role="alert" tone="danger">
             {error === 409 ? t.conflict : error === 403 ? t.noActions : t.mutationFailed}

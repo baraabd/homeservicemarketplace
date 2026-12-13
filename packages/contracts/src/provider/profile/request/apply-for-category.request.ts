@@ -9,6 +9,8 @@
 // status is also absent — the row is always created PENDING; admins
 // transition it via the admin review endpoint.
 export interface ApplyForCategoryRequest {
+  /** Keep this approved skill until its replacement has been authorized. */
+  replacesCategoryId?: string;
   categoryId?: string;
   categorySlug?: string;
 }

@@ -35,6 +35,7 @@ export class AdminProviderReviewRepository {
             createdAt: true,
             updatedAt: true,
             supersededAt: true,
+            specialtyReview: true,
             serviceCategory: {
               select: { slug: true, labelEn: true, labelAr: true, isActive: true },
             },

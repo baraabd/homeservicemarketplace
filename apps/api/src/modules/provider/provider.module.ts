@@ -23,6 +23,10 @@ import {
   ProviderBidsLegacyController,
 } from './bids/provider-bids.controller';
 import { ProviderBidsService } from './bids/provider-bids.service';
+import {
+  AiSpecialtyEvaluatorPort,
+  OpenAiSpecialtyEvaluator,
+} from './categories/specialty-evaluator';
 import { ProviderCategoriesController } from './categories/provider-categories.controller';
 import { ProviderCategoriesService } from './categories/provider-categories.service';
 import { ProviderBookingsCanonicalController } from './bookings/provider-bookings-canonical.controller';
@@ -175,6 +179,7 @@ import { ProviderProfileCorrectionModule } from './profile-corrections/profile-c
     ProviderAvatarService,
     // Sprint 2 — provider-side skill applications.
     ProviderCategoriesService,
+    { provide: AiSpecialtyEvaluatorPort, useClass: OpenAiSpecialtyEvaluator },
   ],
   // Re-exported so existing importers of ProviderModule keep resolving the
   // guard and the capability service without also having to know about
