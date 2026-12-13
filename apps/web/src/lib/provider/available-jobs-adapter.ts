@@ -32,9 +32,8 @@ import type { ServiceRequest } from '../../app/context/EcosystemContext';
 //     7.x). The wire field is named `media` on the contract; the
 //     legacy ServiceRequest type uses `mediaUrls`, so we rename here.
 //
-// Treat the legacy `bids: Bid[]` field as "an array sized to bidsCount
-// for length-only UIs"; the screens that call .map over it have
-// migrated to the real `useMyBids()` data in Sprint 5.3.
+// Keep the count separate: the summary has no bid details. Allocating a
+// placeholder per bid made rendering a busy feed scale with every bid.
 //
 // The function accepts EITHER the older `AvailableJobSummary` (legacy
 // /me/provider/jobs feed) OR the canonical
@@ -59,7 +58,8 @@ export function mapAvailableJobToLegacy(job: AdaptableJob): ServiceRequest {
   const isCanonical = 'seeker' in job;
   const seekerName = isCanonical ? job.seeker.publicLabel : '';
   const seekerRating = isCanonical ? (job.seeker.rating ?? 0) : 0;
-  const distanceKm = isCanonical ? job.distanceKm : null;
+  const distanceKm = isCanonical ? (job.distanceKm ?? null) : null;
+  const estimatedDistanceKm = isCanonical ? (job.estimatedDistanceKm ?? null) : null;
 
   return {
     id: job.id,
@@ -78,19 +78,8 @@ export function mapAvailableJobToLegacy(job: AdaptableJob): ServiceRequest {
     urgency: isUrgent ? 'urgent' : 'normal',
     postedAt: job.createdAt,
     status,
-    bids: Array.from({ length: job.bidsCount }, (_, idx) => ({
-      id: `${job.id}-placeholder-${idx}`,
-      requestId: job.id,
-      providerName: '',
-      providerAr: '',
-      providerRating: 0,
-      providerJobs: 0,
-      price: 0,
-      executionTime: '',
-      note: '',
-      status: 'pending' as const,
-      submittedAt: '',
-    })),
+    bids: [],
+    bidsCount: job.bidsCount,
     lat: job.location.lat,
     lng: job.location.lng,
     // The canonical `ProviderAvailableRequestSummary` carries `media`;
@@ -103,6 +92,7 @@ export function mapAvailableJobToLegacy(job: AdaptableJob): ServiceRequest {
     // undefined/null to the UI's `.length` / `.map` call sites.
     mediaUrls: ('media' in job ? job.media : []) || [],
     distanceKm,
+    estimatedDistanceKm,
   };
 }
 

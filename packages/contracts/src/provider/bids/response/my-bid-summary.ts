@@ -13,6 +13,10 @@ export interface MyBidRequestRef {
   description: string | null;
   city: string;
   country: string;
+  /** Rounded straight-line distance from the saved work pin. No coordinates. */
+  distanceKm?: number | null;
+  /** Display-only fallback from the verified work city centre when no pin exists. */
+  estimatedDistanceKm?: number | null;
 }
 
 // One row as the Provider sees it on their My Bids screen.

@@ -10,10 +10,7 @@ import type {
 } from '@homeservicemarketplace/contracts';
 
 import { BidRepository } from '../../../infrastructure/persistence/bids/bid.repository';
-import {
-  ProviderProfileRepository,
-  type ProviderMarketplaceProfile,
-} from '../../../infrastructure/persistence/bids/provider-profile.repository';
+import { ProviderProfileRepository } from '../../../infrastructure/persistence/bids/provider-profile.repository';
 import {
   ServiceRequestRepository,
   type ServiceRequestForProvider,
@@ -26,6 +23,12 @@ import {
   usesRadiusMatching,
   type ServiceArea,
 } from '../../../shared/geo/service-area';
+import {
+  requestDistance,
+  requestPoint,
+  resolveDistanceOrigin,
+  type DistanceOrigin,
+} from '../request-distance';
 import { feedCategoryScope } from './feed-category-scope';
 
 const DEFAULT_PAGE_SIZE = 20;
@@ -128,8 +131,11 @@ export class AvailableRequestsService {
       cursor: query.cursor,
     });
     const requestIds = page.map((r) => r.id);
-    const bidCountByRequest = await this.bids.countActiveByRequestIds(requestIds);
-    const items = page.map((row) => toSummary(row, bidCountByRequest.get(row.id) ?? 0, profile));
+    const [bidCountByRequest, origin] = await Promise.all([
+      this.bids.countActiveByRequestIds(requestIds),
+      page.length ? resolveDistanceOrigin(profile, this.providers) : null,
+    ]);
+    const items = page.map((row) => toSummary(row, bidCountByRequest.get(row.id) ?? 0, origin));
     return { items, nextCursor };
   }
 
@@ -168,21 +174,23 @@ export class AvailableRequestsService {
       // distinguish "not visible to me" from "doesn't exist".
       throw new AppError('NOT_FOUND', 'Request not found.', 404);
     }
-    const bidCountByRequest = await this.bids.countActiveByRequestIds([row.id]);
-    return toSummary(row, bidCountByRequest.get(row.id) ?? 0, profile);
+    const [bidCountByRequest, origin] = await Promise.all([
+      this.bids.countActiveByRequestIds([row.id]),
+      resolveDistanceOrigin(profile, this.providers),
+    ]);
+    return toSummary(row, bidCountByRequest.get(row.id) ?? 0, origin);
   }
 }
 
 function toSummary(
   row: ServiceRequestForProvider,
   bidsCount: number,
-  provider: ProviderMarketplaceProfile,
+  origin: DistanceOrigin,
 ): ProviderAvailableRequestSummary {
+  const point = requestPoint(row);
   const snapshot = row.addressSnapshot as unknown as {
     city: string;
     country: string;
-    lat: number | null;
-    lng: number | null;
   };
   // Sprint 7.x — `mediaUrls` is a Postgres text[] column with a default
   // of '{}', so it's always an array on the wire (never null). Defensive
@@ -195,25 +203,6 @@ function toSummary(
   // summary's seeker projection so the provider sees the same label
   // across both surfaces.
   const seeker = toSeekerPreview(row.seeker);
-
-  // Sprint 6 — distance now comes from the SAME haversineKm the matching
-  // predicate uses, over the SAME promoted columns the query filtered on.
-  //
-  // Previously this was a second, private copy of the formula reading the
-  // snapshot JSON while the filter read something else entirely. A displayed
-  // distance that disagrees with the radius that admitted the row is the most
-  // confusing possible bug: the provider sees "31 km" on a job inside their
-  // 25 km area and reasonably concludes the filter is broken.
-  //
-  // Falls back to the snapshot for rows written before the backfill.
-  const row6 = row as ServiceRequestForProvider & {
-    locationLat?: number | null;
-    locationLng?: number | null;
-  };
-  const distanceKm = haversineKm(
-    { lat: provider.serviceAreaLat, lng: provider.serviceAreaLng },
-    { lat: row6.locationLat ?? snapshot.lat, lng: row6.locationLng ?? snapshot.lng },
-  );
 
   return {
     id: row.id,
@@ -235,10 +224,10 @@ function toSummary(
     location: {
       city: snapshot.city,
       country: snapshot.country,
-      lat: snapshot.lat,
-      lng: snapshot.lng,
+      lat: point.lat,
+      lng: point.lng,
     },
-    distanceKm,
+    ...requestDistance(origin, point),
     seeker,
     bidsCount,
     createdAt: row.createdAt.toISOString(),

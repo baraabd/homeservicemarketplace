@@ -16,6 +16,7 @@ import type { ServiceRequestEventRepository } from '../../../infrastructure/pers
 import type { TransactionRunner } from '../../../infrastructure/prisma/transaction.runner';
 import type { NotificationsService } from '../../notifications/notifications.service';
 import { ProviderBidsService } from './provider-bids.service';
+import { cityError } from '../../../shared/geo/work-area-city';
 import { riyadhCity } from '../../../../test/support/provider-city-fixture';
 
 function makeTx(): TransactionRunner {
@@ -142,6 +143,7 @@ function makeMocks(
   return {
     providers: {
       lockByUserId: jest.fn().mockResolvedValue(undefined),
+      resolveOperatingCity: jest.fn().mockResolvedValue(riyadhCity()),
       findByUserId: jest.fn().mockResolvedValue(profile),
       findByUserIdWithCategories: jest.fn().mockResolvedValue(profileWithCategories),
     } as unknown as ProviderProfileRepository,
@@ -203,6 +205,8 @@ describe('ProviderBidsService.submit', () => {
     });
 
     expect(out.bid.id).toBe('bid-new');
+    expect(mocks.providers.resolveOperatingCity).not.toHaveBeenCalled();
+    expect(mocks.requests.findById).not.toHaveBeenCalled();
     expect(out.bid.amount).toBe(4500);
     expect(mocks.bids.createForProvider).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -405,9 +409,18 @@ describe('ProviderBidsService.withdraw', () => {
       call += 1;
       return Promise.resolve(call === 1 ? makeBid({ status: 'PENDING' }) : ownedAfter);
     });
-    (mocks.requests.findById as jest.Mock).mockResolvedValue(makeRequest());
+    (mocks.requests.findById as jest.Mock).mockResolvedValue(
+      makeRequest({
+        locationLat: 24.7,
+        locationLng: 46.7,
+      }),
+    );
+    jest
+      .mocked(mocks.providers.resolveOperatingCity)
+      .mockRejectedValue(cityError('CITY_NOT_IN_CATALOG'));
     const out = await makeService(mocks).withdraw('user-provider-1', 'bid-1');
     expect(out.bid.status).toBe('WITHDRAWN');
+    expect(out.bid.request).toMatchObject({ distanceKm: null, estimatedDistanceKm: null });
     expect(mocks.bids.setStatusIf).toHaveBeenCalledWith('bid-1', 'PENDING', 'WITHDRAWN', undefined);
     expect(mocks.events.create).toHaveBeenCalledWith(
       expect.objectContaining({ type: 'REQUEST_UPDATED' }),
@@ -456,6 +469,53 @@ describe('ProviderBidsService.withdraw', () => {
 });
 
 describe('ProviderBidsService.list', () => {
+  it('publishes the rounded work-pin distance without address or coordinates in My Bids', async () => {
+    const profile = makeProfile({ serviceAreaLat: 24.7, serviceAreaLng: 46.7 });
+    const request = makeRequest({
+      locationLat: 24.7,
+      locationLng: 46.7,
+      addressSnapshot: { city: 'Riyadh', country: 'SA', lat: 24.69, lng: 46.71, line1: 'Private' },
+    });
+    const m = makeMocks({ profile, request });
+    (m.bids.listForProvider as jest.Mock).mockResolvedValue([
+      { ...makeBid(), request },
+      {
+        ...makeBid({ id: 'legacy' }),
+        request: { ...request, locationLat: null, locationLng: null },
+      },
+      { ...makeBid({ id: 'partial' }), request: { ...request, locationLat: null } },
+    ]);
+    const service = makeService(m);
+    const out = await service.list('user-provider-1', {});
+    expect(out.items.map((row) => row.request.distanceKm)).toEqual([0, 1.5, null]);
+    expect(m.providers.resolveOperatingCity).not.toHaveBeenCalled();
+    const submitted = await service.submit('user-provider-1', {
+      requestId: request.id,
+      amountDecimal: '45.00',
+      currency: 'SAR',
+      pricingType: 'HOURLY',
+    });
+    expect(submitted.bid.request).toEqual(out.items[0].request);
+    expect(JSON.stringify(out)).not.toMatch(
+      /locationLat|locationLng|lat|lng|Private|addressSnapshot|seekerUserId|serviceArea/,
+    );
+  });
+
+  it('keeps city-centre estimates distinct from actual distances on My Bids', async () => {
+    const m = makeMocks();
+    const request = makeRequest({
+      addressSnapshot: { city: 'Riyadh', country: 'SA', lat: 24.7, lng: 46.7 },
+    });
+    (m.bids.listForProvider as jest.Mock).mockResolvedValue([
+      { ...makeBid(), request },
+      { ...makeBid({ id: 'missing' }), request: makeRequest() },
+    ]);
+    const out = await makeService(m).list('user-provider-1', {});
+    expect(out.items[0].request).toMatchObject({ distanceKm: null, estimatedDistanceKm: 2.6 });
+    expect(out.items[1].request).toMatchObject({ distanceKm: null, estimatedDistanceKm: null });
+    expect(m.providers.resolveOperatingCity).toHaveBeenCalledTimes(1);
+  });
+
   it('returns the cursor-paginated page of my bids', async () => {
     const mocks = makeMocks({});
     const baseDate = new Date('2026-05-01T01:00:00Z');

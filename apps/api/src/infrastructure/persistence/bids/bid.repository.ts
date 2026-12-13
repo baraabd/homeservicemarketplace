@@ -2,7 +2,6 @@ import { Injectable } from '@nestjs/common';
 import type {
   Bid,
   BidStatus,
-  BookingStatus,
   Prisma,
   PrismaTx,
   ProviderProfile,
@@ -186,19 +185,7 @@ export class BidRepository {
       cursor?: string;
     },
     tx?: PrismaTx,
-  ): Promise<
-    (BidWithProvider & {
-      request: {
-        id: string;
-        categoryId: string | null;
-        customServiceText: string | null;
-        description: string | null;
-        addressSnapshot: Prisma.JsonValue;
-        category: { id: string; slug: string; labelEn: string; labelAr: string } | null;
-      };
-      booking: { id: string; status: BookingStatus; deletedAt: Date | null } | null;
-    })[]
-  > {
+  ) {
     const where: Prisma.BidWhereInput = {
       providerId: args.providerId,
       deletedAt: null,
@@ -210,14 +197,14 @@ export class BidRepository {
       ...(args.cursor ? { cursor: { id: args.cursor }, skip: 1 } : {}),
       orderBy: [{ submittedAt: 'desc' }, { id: 'desc' }],
       include: {
-        provider: true,
         request: {
           select: {
             id: true,
-            categoryId: true,
             customServiceText: true,
             description: true,
             addressSnapshot: true,
+            locationLat: true,
+            locationLng: true,
             category: {
               select: { id: true, slug: true, labelEn: true, labelAr: true },
             },
@@ -226,19 +213,7 @@ export class BidRepository {
         // Booking.bidId is unique: one indexed lookup per row, in this query.
         booking: { select: { id: true, status: true, deletedAt: true } },
       },
-    }) as Promise<
-      (BidWithProvider & {
-        request: {
-          id: string;
-          categoryId: string | null;
-          customServiceText: string | null;
-          description: string | null;
-          addressSnapshot: Prisma.JsonValue;
-          category: { id: string; slug: string; labelEn: string; labelAr: string } | null;
-        };
-        booking: { id: string; status: BookingStatus; deletedAt: Date | null } | null;
-      })[]
-    >;
+    });
   }
 
   /** True when `bidId` is one of the provider's own bids (deleted or not).
