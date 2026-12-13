@@ -68,7 +68,10 @@ function JobMarker({
   );
   return (
     <Marker position={[job.lat, job.lng]} keyboard={false} icon={icon}>
-      <Popup autoPanPaddingTopLeft={TOP_PADDING} autoPanPaddingBottomRight={BOTTOM_PADDING}>
+      <Popup
+        autoPanPaddingTopLeft={[16, TOP_PADDING[1]]}
+        autoPanPaddingBottomRight={[16, BOTTOM_PADDING[1]]}
+      >
         <div
           dir={ar ? 'rtl' : 'ltr'}
           className="w-48 rounded-xl bg-white p-2 text-start text-slate-900 dark:bg-slate-800 dark:text-white"
@@ -161,11 +164,14 @@ export function JobMapLayer({
 }) {
   const map = useMap();
   const fitting = useRef(false);
+  const [popupOpen, setPopupOpen] = useState(false);
   const [view, setView] = useState<{ zoom: number; overview: number; bounds?: LatLngBounds }>({
     zoom: DEFAULT_MAP_ZOOM,
     overview: DEFAULT_MAP_ZOOM,
   });
   useMapEvents({
+    popupopen: () => setPopupOpen(true),
+    popupclose: () => setPopupOpen(false),
     moveend: () => {
       const zoom = map.getZoom();
       const bounds = map.getBounds().pad(0.15);
@@ -204,7 +210,7 @@ export function JobMapLayer({
   return (
     <>
       <div
-        className="absolute end-4 top-[124px] z-[800] grid divide-y divide-pv-border overflow-hidden rounded-2xl bg-pv-surface text-pv-text shadow-md [@media(max-height:500px)]:hidden"
+        className={`absolute end-4 top-[124px] z-[800] grid divide-y divide-pv-border overflow-hidden rounded-2xl bg-pv-surface text-pv-text shadow-md [@media(max-height:500px)]:hidden ${popupOpen ? 'max-[399px]:hidden' : ''}`}
         ref={preventMapClicks}
       >
         <button

@@ -909,7 +909,9 @@ export function LiveJobsScreen() {
   };
 
   return (
-    <div className="absolute inset-0 flex flex-col overflow-hidden">
+    // Clip emerging sheets without creating a scroll container. Focusing a
+    // note while the sheet enters must never scroll the entire workspace.
+    <div className="absolute inset-0 flex flex-col overflow-clip">
       {/* Map */}
       <div className="flex-1 relative isolate overflow-hidden" data-testid="provider-jobs-map-area">
         {/* Isolate Leaflet panes and map controls below every request sheet. */}

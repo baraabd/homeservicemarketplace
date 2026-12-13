@@ -101,10 +101,8 @@ for (const status of ['OPEN_FOR_BIDS', 'CANCELLED'] as const) {
   });
 }
 
-test('Arabic provider can scroll long notes and still reach both actions', async ({
-  page,
-}, testInfo) => {
-  const fixture = await installProviderMarketWorkspace(page, 'ar', {
+function installJobWithNotes(page: Page, lang: 'ar' | 'en') {
+  return installProviderMarketWorkspace(page, lang, {
     profile: {
       ...verifiedWorkArea(WORK_AREA_CITIES.Aleppo),
       serviceAreaCountry: 'Syria',
@@ -120,6 +118,31 @@ test('Arabic provider can scroll long notes and still reach both actions', async
       },
     ],
   });
+}
+
+test('narrow screens keep the popup close button and note controls reachable', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await installJobWithNotes(page, 'en');
+  await page.goto('/provider/jobs');
+  const pin = page.locator('.job-pin-icon button');
+  await pin.click();
+  await page.locator('.leaflet-popup-close-button').click();
+  await expect(page.getByRole('button', { name: 'Zoom in', exact: true })).toBeVisible();
+  await pin.click();
+  await page.locator('.leaflet-popup-content').getByRole('button').click();
+  const body = page.getByTestId('job-detail-body');
+  await expect(page.getByTestId('job-detail-place-bid')).toBeInViewport({ ratio: 0.99 });
+  await body.locator('dd').last().scrollIntoViewIfNeeded();
+  await expect(body.locator('dd').last()).toBeInViewport({ ratio: 0.99 });
+  await expect(page.getByTestId('job-detail-close')).toBeInViewport({ ratio: 0.99 });
+  await expect(page.getByTestId('job-detail-place-bid')).toBeInViewport({ ratio: 0.99 });
+  await expectNoHorizontalPageOverflow(page);
+});
+
+test('Arabic provider can scroll long notes and still reach both actions', async ({
+  page,
+}, testInfo) => {
+  const fixture = await installJobWithNotes(page, 'ar');
   await page.goto('/provider/jobs');
   await page.getByTestId('pull-up-control').press('Enter');
   await page.getByTestId(`job-card-${SYRIAN_REQUEST.id}`).press('Enter');
