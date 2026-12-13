@@ -34,6 +34,7 @@ import {
   financialIndexCatalog,
   financialIntegritySnapshot,
   financialListEvidence,
+  supportsCashConfirmation,
 } from './lib/financials.mjs';
 import {
   acceptBid,
@@ -370,6 +371,7 @@ async function main() {
   let annual;
   try {
     const admin = await adminSession();
+    const cashConfirmation = await supportsCashConfirmation(admin, sourceProvenance().commit);
     annual = await prepareMarketplace(db, admin, SEEKERS);
     const categoryId = await leafCategoryId(db);
     const providers = [];
@@ -400,7 +402,7 @@ async function main() {
               providers[j % bids.length],
               bookingId,
               seeker,
-              Boolean(annual),
+              cashConfirmation,
             );
             completedBookings += 1;
           }
@@ -412,7 +414,7 @@ async function main() {
       db,
       providers[2],
       completedBookings,
-      Boolean(annual),
+      cashConfirmation,
     );
     const fixtures = { seekers, providers, freshProvider, admin };
     console.log(
@@ -524,7 +526,7 @@ async function main() {
       measuredAt: new Date().toISOString(),
       source: sourceProvenance(),
       host: hostProvenance(),
-      fixtureSetup: { annualRules: annual?.options ?? null, providerInbox },
+      fixtureSetup: { annualRules: annual?.options ?? null, cashConfirmation, providerInbox },
       dataset: {
         realApi: {
           seekers: SEEKERS,

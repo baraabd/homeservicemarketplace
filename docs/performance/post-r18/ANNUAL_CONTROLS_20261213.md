@@ -21,3 +21,11 @@ The disposable Syrian workload uses the administrative plan API on runtimes
 that support it. The fixture restores the default delay and concurrency
 after sampling. All three lanes use the same request, offer and booking
 volumes. A paid plan or customer transfer is never required for this test.
+
+The repair runtime contains the catalog but predates customer confirmation.
+Before seeding bookings, the harness checks the authenticated cash monitor.
+Only a pinned historical runtime may return 404. On those versions each
+provider completion must return the completed booking. On the candidate
+the provider leaves it in progress until the owning customer confirms,
+and commission must be zero. The same capability determines which native
+notification counts are required. The report records both features separately.

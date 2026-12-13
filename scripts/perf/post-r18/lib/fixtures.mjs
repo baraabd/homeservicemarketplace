@@ -275,7 +275,7 @@ export async function prepareMarketplace(db, admin, seekerCount) {
  * every runtime using explicitly synthetic SYSTEM messages. No seeker inbox,
  * real notification, financial row or lifecycle transition is modified.
  */
-export async function seedProviderInbox(db, provider, completedBookings, annual) {
+export async function seedProviderInbox(db, provider, completedBookings, cashConfirmation) {
   assert.match(provider.email, /^r27-provider-\d+-\d+@perf\.local$/);
   const { rows } = await db.query(
     `SELECT n.type, count(*)::int AS total
@@ -288,7 +288,7 @@ export async function seedProviderInbox(db, provider, completedBookings, annual)
   assert.deepEqual(actual, {
     BID_ACCEPTED: completedBookings,
     BOOKING_CREATED: completedBookings,
-    ...(annual ? { BOOKING_COMPLETED: completedBookings } : {}),
+    ...(cashConfirmation ? { BOOKING_COMPLETED: completedBookings } : {}),
   });
   const native = rows.reduce((sum, row) => sum + row.total, 0);
   const synthetic = 4 * completedBookings - native;
