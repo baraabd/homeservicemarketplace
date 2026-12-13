@@ -139,7 +139,9 @@ test.describe('R17-B notifications — real API, PostgreSQL, Redis and two repli
     const seeker = await registerSeeker('r17b');
     const provider = await workingProvider(categoryId, 'r17b');
     const providerUserId = await userIdOf(provider.profileId);
-    const bookingId = await scheduledBooking(seeker, provider, categoryId);
+    const bookingId = await scheduledBooking(seeker, provider, categoryId, {
+      waitForAnnouncementDispatch: true,
+    });
 
     // ── 1. exactly the expected recipients and rows ─────────────────────────
     const seekerRows = await notificationsOf(seeker.userId);

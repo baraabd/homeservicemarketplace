@@ -288,7 +288,7 @@ export type CollectingStep =
  */
 export async function completeDraft(
   account: Account,
-  options: { skip?: readonly CollectingStep[] } = {},
+  options: { skip?: readonly CollectingStep[]; market?: 'SY' | 'SA' } = {},
 ): Promise<void> {
   const skip = new Set<CollectingStep>(options.skip ?? []);
   const { jar } = account;
@@ -306,16 +306,18 @@ export async function completeDraft(
     version = await patchStep(jar, name, body, version);
   };
 
+  const saudi = options.market === 'SA';
+  const city = saudi ? WORK_AREA_CITIES.Riyadh : WORK_AREA_CITIES.Damascus;
   await step('PROVIDER_TYPE', { providerType: 'INDIVIDUAL' });
   await step('IDENTITY', {
     displayName: 'Layla Mansour',
     phoneNumber: '+963900000444',
   });
   await step('LOCATION', {
-    serviceAreaCity: WORK_AREA_CITIES.Damascus.nameEn,
-    serviceAreaCityId: WORK_AREA_CITIES.Damascus.id,
-    serviceAreaCountry: 'Syria',
-    serviceAreaCountryCode: 'SY',
+    serviceAreaCity: city.nameEn,
+    serviceAreaCityId: city.id,
+    serviceAreaCountry: saudi ? 'Saudi Arabia' : 'Syria',
+    serviceAreaCountryCode: city.countryCode,
     serviceAreaRadiusKm: 20,
   });
   await step('SPECIALTIES', {
@@ -327,7 +329,7 @@ export async function completeDraft(
   // refuses the write otherwise, because minutes-from-midnight mean nothing
   // without one.
   await step('AVAILABILITY', {
-    timezone: 'Asia/Damascus',
+    timezone: saudi ? 'Asia/Riyadh' : 'Asia/Damascus',
     availability: [
       { dayOfWeek: 1, startMinute: 540, endMinute: 1020 },
       { dayOfWeek: 2, startMinute: 540, endMinute: 1020 },

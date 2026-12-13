@@ -8,12 +8,24 @@ type CatalogCall = <T>(
 ) => Promise<ApiResult<T>>;
 
 /**
- * The serial cross-role tests need a real notification and a real eligible bid
- * immediately after publication. Exercise the versioned admin API only in the
+ * Cross-role tests need immediate bids, while the session identity tests
+ * need two matched trades under the real delay. Use the admin API only in the
  * isolated local test stack and restore the same rule with optimistic locking.
  * Hosted certification never changes its target's settings.
  */
-export async function instantMapFixture(call: CatalogCall): Promise<() => Promise<void>> {
+export function instantMapFixture(call: CatalogCall) {
+  return isolatedCatalogRule(call, 'mapDelayMinutes', 0);
+}
+
+export function twoTradeMapFixture(call: CatalogCall) {
+  return isolatedCatalogRule(call, 'maxSpecialties', 2);
+}
+
+async function isolatedCatalogRule(
+  call: CatalogCall,
+  field: 'mapDelayMinutes' | 'maxSpecialties',
+  value: number,
+): Promise<() => Promise<void>> {
   const env = process.env;
   const scope = env.R35_EXECUTION_SCOPE;
   const certification =
@@ -23,7 +35,7 @@ export async function instantMapFixture(call: CatalogCall): Promise<() => Promis
     env.APP_ENV === 'test';
   const realRoutes =
     !scope &&
-    env.CI === 'true' &&
+    (env.CI === 'true' || env.E2E_ISOLATED_CATALOG === '1') &&
     env.E2E_REAL_API === 'http://127.0.0.1:4010' &&
     env.E2E_MAILPIT === 'http://127.0.0.1:8025' &&
     env.DATABASE_URL &&
@@ -40,10 +52,10 @@ export async function instantMapFixture(call: CatalogCall): Promise<() => Promis
   expect(catalog.status).toBe(200);
   const basic = catalog.body.plans.find((plan) => plan.code === 'basic');
   if (!basic) throw new Error('No Basic plan in the isolated test catalog');
-  if (!basic.mapDelayMinutes) return async () => {};
+  if (basic[field] === value) return async () => {};
 
-  const change = async (version: number, mapDelayMinutes: number, reason: string) => {
-    const plan = { ...basic, version, mapDelayMinutes };
+  const change = async (version: number, rule: number | null, reason: string) => {
+    const plan = { ...basic, version, [field]: rule };
     const response = await call<AnnualPlan>(path + '/basic', {
       method: 'PUT',
       body: { plan, reason },
@@ -51,11 +63,7 @@ export async function instantMapFixture(call: CatalogCall): Promise<() => Promis
     expect(response.status).toBe(200);
     expect(response.body).toEqual({ ...plan, version: version + 1 });
   };
-  await change(basic.version, 0, 'Test immediate publication in the isolated marketplace');
+  await change(basic.version, value, `Test ${field} in the isolated marketplace`);
   return async () =>
-    change(
-      basic.version + 1,
-      basic.mapDelayMinutes,
-      'Restore the isolated catalog after publication',
-    );
+    change(basic.version + 1, basic[field], `Restore ${field} in the isolated marketplace`);
 }

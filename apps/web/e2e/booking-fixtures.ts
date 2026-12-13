@@ -158,6 +158,7 @@ export async function scheduledBooking(
   seeker: Seeker,
   provider: Account,
   categoryId: string,
+  options: { waitForAnnouncementDispatch?: boolean } = {},
 ): Promise<string> {
   const request = await api<{ id: string; currency: string; amountScale: number }>(
     seeker.jar,
@@ -181,6 +182,26 @@ export async function scheduledBooking(
     /^[A-Z]{3}$/,
   );
   expect(request.body.amountScale).toBe(2);
+  if (options.waitForAnnouncementDispatch) {
+    // Let the real worker schedule Basic alerts while the new request is
+    // still inside its delay. Advancing its timestamp first could create a
+    // third, unrelated notification just before the provider places the bid.
+    await expect
+      .poll(
+        () =>
+          withDb(async (db) => {
+            const result = await db.query(
+              `SELECT status FROM "OutboxEvent"
+               WHERE "aggregateType" = 'ServiceRequest' AND "aggregateId" = $1
+                 AND "eventType" = 'request.available'`,
+              [request.body.id],
+            );
+            return result.rows.map((row) => row.status);
+          }),
+        { timeout: 30_000 },
+      )
+      .toEqual(['PROCESSED']);
+  }
   await elapseMapDelay(request.body.id, seeker);
   const bid = await api<{ bid: { id: string } }>(provider.jar, '/v1/provider/bids', {
     method: 'POST',

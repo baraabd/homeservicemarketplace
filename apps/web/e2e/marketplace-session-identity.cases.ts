@@ -3,10 +3,13 @@ import { Client } from 'pg';
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import type { ProviderAvailableRequestListResponse } from '@homeservicemarketplace/contracts';
 
+import { elapseMapDelay } from './booking-fixtures';
+import { twoTradeMapFixture } from './isolated-map-timing';
 import { seedLanguage } from './fixtures';
 import { serveVendoredAssets } from './prototype-assets';
 import { LEGAL_ACCEPTANCE } from './legal-acceptance';
 import {
+  adminJar,
   api,
   loginViaUi,
   newJar,
@@ -286,6 +289,19 @@ test.describe('R09 marketplace session identity — real browsers, API and Postg
   test.skip(!REAL_API, 'E2E_REAL_API is required for marketplace session acceptance.');
   test.describe.configure({ timeout: 240_000 });
   let fixtureOwners: string[] = [];
+  let restoreTradeLimit: (() => Promise<void>) | undefined;
+
+  // Make both trades eligible so that exclusion can only be attributed to
+  // ownership. Exercise the same audited plan edit that an admin would use.
+  test.beforeAll(async () => {
+    restoreTradeLimit = await twoTradeMapFixture(
+      async <T>(path: string, init?: { method?: string; body?: unknown }) =>
+        api<T>(await adminJar(), path, init),
+    );
+  });
+  test.afterAll(async () => {
+    await restoreTradeLimit?.();
+  });
 
   test.beforeEach(() => {
     fixtureOwners = [];
@@ -349,6 +365,7 @@ test.describe('R09 marketplace session identity — real browsers, API and Postg
           locationLat: POINTS[service].lat,
           locationLng: POINTS[service].lng,
         });
+        await elapseMapDelay(id, seeker);
         posted.push({ id, service, description });
       }
 
@@ -480,6 +497,8 @@ test.describe('R09 marketplace session identity — real browsers, API and Postg
         locationLng: POINTS.Electrical.lng,
       });
 
+      await elapseMapDelay(seekerRequest, seeker);
+      await elapseMapDelay(ownRequest, provider);
       const currentCapabilities = await switchingTab.request.get(
         `${REAL_API}/v1/me/provider/capabilities`,
       );
