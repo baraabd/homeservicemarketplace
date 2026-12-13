@@ -718,6 +718,65 @@ describe('Authentication controller (e2e)', () => {
       expect(authService.refresh).not.toHaveBeenCalled();
     });
 
+    it.each([false, true])(
+      'ends optional web discovery without issuing credentials when the refresh is unavailable (present: %s)',
+      async (present) => {
+        app = await bootApp();
+        const cookies = ['hsm_csrf=marker'];
+        if (present) {
+          cookies.push('hsm_rt=revoked');
+          authService.refresh.mockRejectedValueOnce(
+            new UnauthorizedException({ code: 'AUTH_REFRESH_INVALID' }),
+          );
+        }
+        const res = await request(app.getHttpServer())
+          .post('/v1/auth/refresh')
+          .set('Cookie', cookies)
+          .set('X-CSRF-Token', 'marker')
+          .send({ intent: 'restore-session' });
+        expect(res.status).toBe(204);
+        expect(res.text).toBe('');
+        expect(authService.refresh).toHaveBeenCalledTimes(present ? 1 : 0);
+        const cleared = res.headers['set-cookie'] as unknown as string[];
+        expect(cleared).toHaveLength(3);
+        expect(cleared.every((cookie) => /^hsm_(at|rt|csrf)=;/.test(cookie))).toBe(true);
+      },
+    );
+
+    it('checks CSRF before changing stale cookies and never hides an unavailable service', async () => {
+      app = await bootApp();
+      const bootstrap = () =>
+        request(app.getHttpServer())
+          .post('/v1/auth/refresh')
+          .set('Cookie', ['hsm_csrf=marker', 'hsm_rt=the-refresh'])
+          .send({ intent: 'restore-session' });
+      const mismatch = await bootstrap().set('X-CSRF-Token', 'wrong');
+      expect(mismatch.status).toBe(400);
+      expect(mismatch.headers['set-cookie']).toBeUndefined();
+      expect(authService.refresh).not.toHaveBeenCalled();
+
+      authService.refresh.mockRejectedValueOnce(
+        new AppError('DEPENDENCY_UNAVAILABLE', 'Unavailable', 503),
+      );
+      const failed = await bootstrap().set('X-CSRF-Token', 'marker');
+      expect(failed.status).toBe(503);
+      expect(failed.headers['set-cookie']).toBeUndefined();
+    });
+
+    it.each(['hsm_at=present', 'hsm_at='])(
+      'keeps strict refresh for an explicitly presented access cookie (%s)',
+      async (cookie) => {
+        app = await bootApp();
+        const res = await request(app.getHttpServer())
+          .post('/v1/auth/refresh')
+          .set('Cookie', [cookie, 'hsm_csrf=marker'])
+          .set('X-CSRF-Token', 'marker')
+          .send({ intent: 'restore-session' });
+        expect(res.status).toBe(401);
+        expect(res.headers['set-cookie']).toBeUndefined();
+      },
+    );
+
     it('web cookie flow: proceeds when CSRF header matches cookie, re-sets cookies', async () => {
       app = await bootApp();
       authService.refresh.mockResolvedValueOnce({

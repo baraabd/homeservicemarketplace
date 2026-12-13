@@ -4,7 +4,7 @@ import { DISPUTE_WORKSPACE_STATES } from '@homeservicemarketplace/contracts';
 import { useLang } from '../../../i18n/LanguageContext';
 import { CaseBadge, CaseDate, CaseEmpty, CaseNotice } from '../../case-ui/CasePrimitives';
 import { DisputeSection } from '../../../components/admin/DisputesSection';
-import { useAdminDisputeQueue } from './api';
+import { useAdminDisputeQueue, useAdminDisputeQueueAccess } from './api';
 import { WORKSPACE_COPY, WORKSPACE_STATES } from './copy';
 import '../../case-ui/case-ui.css';
 import '../../admin-provider-review/admin-review.css';
@@ -30,9 +30,56 @@ function savedFilter() {
 export function AdminDisputeInbox() {
   const { lang, dir, darkMode } = useLang(),
     t = WORKSPACE_COPY[lang];
+  const [legacy, setLegacy] = useState(false);
+  const access = useAdminDisputeQueueAccess();
+  return (
+    <div
+      className={`case-ui admin-review case-admin case-stack${darkMode ? ' dark' : ''}`}
+      dir={dir}
+      lang={lang}
+      data-testid="admin-dispute-inbox"
+    >
+      {access.isSuccess && access.data.canRead === true ? (
+        <ReviewQueue />
+      ) : (
+        <>
+          <h1>{t.queue}</h1>
+          {access.isPending ? (
+            <p role="status">{t.loading}</p>
+          ) : (
+            <CaseNotice alert={access.isError}>
+              {access.isError ? t.queueAccessFailed : t.queueRestricted}
+              <button
+                className="case-button"
+                type="button"
+                disabled={access.isFetching}
+                onClick={() => void access.refetch()}
+              >
+                {access.isError ? t.retry : t.refreshQueue}
+              </button>
+            </CaseNotice>
+          )}
+        </>
+      )}
+      <details
+        className="case-card cw-disclosure"
+        onToggle={(e) => setLegacy(e.currentTarget.open)}
+      >
+        <summary>{t.legacy}</summary>
+        <div>
+          <p className="case-muted">{t.legacyHint}</p>
+          {legacy && <DisputeSection lang={lang} />}
+        </div>
+      </details>
+    </div>
+  );
+}
+
+function ReviewQueue() {
+  const { lang } = useLang();
+  const t = WORKSPACE_COPY[lang];
   const [filter, setFilter] = useState(savedFilter);
   const [saved, setSaved] = useState(false);
-  const [legacy, setLegacy] = useState(false);
   const query = useAdminDisputeQueue(filter.state, filter.mine);
   const rows = query.isError ? [] : (query.data?.pages.flatMap((p) => p.items) ?? []);
   const counts = query.isError ? undefined : query.data?.pages[0]?.counts;
@@ -45,12 +92,7 @@ export function AdminDisputeInbox() {
     }
   }
   return (
-    <div
-      className={`case-ui admin-review case-admin case-stack${darkMode ? ' dark' : ''}`}
-      dir={dir}
-      lang={lang}
-      data-testid="admin-dispute-inbox"
-    >
+    <>
       <header className="cw-header">
         <div>
           <h1>{t.queue}</h1>
@@ -167,16 +209,6 @@ export function AdminDisputeInbox() {
           {t.more}
         </button>
       )}
-      <details
-        className="case-card cw-disclosure"
-        onToggle={(e) => setLegacy(e.currentTarget.open)}
-      >
-        <summary>{t.legacy}</summary>
-        <div>
-          <p className="case-muted">{t.legacyHint}</p>
-          {legacy && <DisputeSection lang={lang} />}
-        </div>
-      </details>
-    </div>
+    </>
   );
 }

@@ -130,25 +130,28 @@ const NO_RETRY_PATHS = new Set([
   '/v1/auth/resend-verification',
 ]);
 
-let refreshFlight: { scope: string; promise: Promise<void> } | null = null;
+let refreshFlight: { scope: string; promise: Promise<boolean> } | null = null;
 
-async function restoreSession(config: RetryableConfig): Promise<void> {
+async function restoreSession(config: RetryableConfig, optional = false): Promise<boolean> {
   const scope = authRequestScope();
   if (!refreshFlight || refreshFlight.scope !== scope) {
-    const promise = withAuthCookieLock(scope, () => {
+    const promise = withAuthCookieLock(scope, async () => {
       // Another tab may have rotated cookies while we waited for the lock.
       // Replaying is still server-verified; this marker grants no identity.
-      if (config._csrfAtDispatch !== getCsrfToken()) return Promise.resolve();
-      return api.post('/v1/auth/refresh', undefined, { timeout: 15_000 }).then(() => {
-        refreshGeneration += 1;
-      });
+      if (config._csrfAtDispatch !== getCsrfToken()) return true;
+      const body = optional ? { intent: 'restore-session' } : undefined;
+      const { status } = await api.post('/v1/auth/refresh', body, { timeout: 15_000 });
+      if (status === 204) return false;
+      refreshGeneration += 1;
+      return true;
     });
     refreshFlight = { scope, promise };
   }
   const flight = refreshFlight;
   try {
-    await flight.promise;
+    const restored = await flight.promise;
     requireCurrentScope(config);
+    return restored;
   } catch (error) {
     requireCurrentScope(config);
     const status = (error as AxiosError).response?.status;
@@ -176,7 +179,8 @@ api.interceptors.response.use(
       }
       if (!getCsrfToken()) return response;
       if ((config._refreshGeneration ?? refreshGeneration) === refreshGeneration) {
-        await restoreSession(config);
+        // A stale CSRF marker may outlive the actual refresh cookie.
+        if (!(await restoreSession(config, true))) return response;
       }
       config._retry = true;
       return api(config);
@@ -236,7 +240,11 @@ api.interceptors.response.use(
 
     // Coalesce only within this identity scope. Old refresh results must not
     // retry a previous account's mutation with a new account's cookies.
-    await restoreSession(config);
+    // A concurrent optional bootstrap may have resolved as a guest.
+    if (!(await restoreSession(config))) {
+      window.dispatchEvent(new Event('auth:session-expired'));
+      return Promise.reject(error);
+    }
 
     config._retry = true;
     return api(config);

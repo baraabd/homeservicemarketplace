@@ -57,6 +57,9 @@ export const WORKSPACE_COPY = {
     title: 'Case workspace',
     subtitle: 'A clear record of the issue, what is needed, and what happens next.',
     queue: 'Dispute review inbox',
+    queueRestricted:
+      'This inbox requires dispute review access. You can still open earlier support tickets below.',
+    queueAccessFailed: 'We could not check your access to this inbox.',
     queueHint: 'Prioritize the next action. Open the full case before a decision.',
     reference: 'Case reference',
     refresh: 'Refresh case',
@@ -308,6 +311,9 @@ export const WORKSPACE_COPY = {
     title: 'مساحة متابعة النزاع',
     subtitle: 'سجل واضح للمشكلة والمعلومات المطلوبة والخطوة التالية.',
     queue: 'صندوق مراجعة النزاعات',
+    queueRestricted:
+      'تحتاج إلى صلاحية مراجعة النزاعات لعرض هذه القائمة. يمكنك فتح تذاكر الدعم السابقة أدناه.',
+    queueAccessFailed: 'تعذّر التحقق من صلاحية عرض النزاعات.',
     queueHint: 'ابدأ بالحالات التي تحتاج إجراءً. افتح الملف الكامل قبل اتخاذ قرار.',
     reference: 'الرقم المرجعي',
     refresh: 'تحديث النزاع',

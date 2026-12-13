@@ -76,12 +76,16 @@ export class RoleRepository {
   }
 
   /** Current membership and grants in one read for sensitive authorization. */
-  async listPermissionKeysForUser(userId: string, tx?: PrismaTx): Promise<string[]> {
+  async listPermissionKeysForUser(
+    userId: string,
+    tx?: PrismaTx,
+    roleName?: string,
+  ): Promise<string[]> {
     const rows = await this.db(tx).userRole.findMany({
       where: {
         userId,
         user: { deletedAt: null, status: 'ACTIVE', isActive: true },
-        role: { deletedAt: null },
+        role: { deletedAt: null, ...(roleName ? { name: roleName } : {}) },
       },
       select: {
         role: {

@@ -51,6 +51,8 @@ function makeUser(overrides: Partial<User> = {}): User {
     status: 'ACTIVE',
     emailVerifiedAt: new Date(),
     passwordUpdatedAt: null,
+    providerRoleRevokedAt: null,
+    customerRoleRevokedAt: null,
     failedLoginCount: 0,
     lockedUntil: null,
     mfaEnabled: false,

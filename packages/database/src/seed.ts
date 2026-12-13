@@ -406,6 +406,9 @@ async function upsertDevUsers(tx: Prisma.TransactionClient): Promise<void> {
     //     AUTH_ACCOUNT_UNVERIFIED on first attempt)
     const user = await tx.user.upsert({
       where: { email: spec.email },
+      // Upgrade rehearsals seed the previous schema before adding columns.
+      // Do not request newer User fields in the upsert's RETURNING clause.
+      select: { id: true },
       update: {
         passwordHash,
         status: 'ACTIVE',

@@ -10,7 +10,8 @@
 //
 // Mutations write an AuditEvent (ADMIN_USER_SUSPENDED /
 // ADMIN_USER_RESTORED) attributed to the calling admin's userId.
-// Role mutation is intentionally deferred — see docs/sprints/sprint-6-admin-plan.md.
+// PATCH /v1/admin/users/:userId/roles writes ROLE_ASSIGNED or ROLE_REVOKED.
+export * from './request/update-user-role.request';
 export * from './request/list-admin-users.query';
 export * from './request/update-user-status.request';
 export * from './response/admin-user-summary';

@@ -122,6 +122,7 @@ interface Mocks {
     updateOwned: jest.Mock;
     setStatusOwned: jest.Mock;
     lockOwnedForLifecycle: jest.Mock;
+    lockPublicationAccess: jest.Mock;
   };
   events: { create: jest.Mock; listForRequest: jest.Mock };
   addresses: { findOwned: jest.Mock };
@@ -144,6 +145,7 @@ function makeMocks(over: Partial<Mocks> = {}): Mocks {
       updateOwned: jest.fn().mockResolvedValue({ count: 0 }),
       setStatusOwned: jest.fn().mockResolvedValue({ count: 0 }),
       lockOwnedForLifecycle: jest.fn().mockResolvedValue(true),
+      lockPublicationAccess: jest.fn().mockResolvedValue(true),
       ...(over.requests ?? {}),
     },
     events: {
@@ -375,6 +377,26 @@ describe('RequestsService', () => {
       expect(m.requests.create).not.toHaveBeenCalled();
       expect(m.events.create).not.toHaveBeenCalled();
       expect(m.outbox.enqueue).not.toHaveBeenCalled();
+    });
+
+    it('blocks new publications and reopening after withdrawal while preserving existing work', async () => {
+      const m = makeMocks();
+      m.requests.lockPublicationAccess.mockResolvedValue(false);
+      const service = makeService(m);
+      await expect(
+        service.create('user-1', {
+          categoryId: 'cat-1',
+          scheduleType: 'ASAP',
+          addressId: 'addr-1',
+        }),
+      ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+      await expect(service.reopen('user-1', 'req-1')).rejects.toMatchObject({ code: 'FORBIDDEN' });
+      expect(m.requests.lockPublicationAccess).toHaveBeenCalledWith('user-1', TX_SENTINEL);
+      expect(m.requests.create).not.toHaveBeenCalled();
+      expect(m.requests.setStatusOwned).not.toHaveBeenCalled();
+      expect(m.outbox.enqueue).not.toHaveBeenCalled();
+      m.requests.findOwned.mockResolvedValue(makeRequest());
+      await expect(service.detail('user-1', 'req-1')).resolves.toMatchObject({ id: 'req-1' });
     });
 
     it('passes a new idempotency key into the request insert', async () => {

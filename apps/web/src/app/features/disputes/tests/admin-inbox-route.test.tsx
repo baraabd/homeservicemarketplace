@@ -35,6 +35,7 @@ let client: QueryClient;
 beforeEach(() => {
   localStorage.clear();
   mock = new MockAdapter(api);
+  mock.onGet(path + '/access').reply(200, { canRead: true });
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 });
 afterEach(() => {
@@ -55,6 +56,28 @@ function setup() {
   );
 }
 describe('Sprint 12 Admin dispute route', () => {
+  it('keeps earlier support tickets available without querying a restricted dispute queue', async () => {
+    localStorage.setItem('hsm.lang', 'ar');
+    mock.onGet(path + '/access').reply(200, { canRead: false });
+    setup();
+    await screen.findByText(WORKSPACE_COPY.ar.queueRestricted);
+    expect(screen.getByText(WORKSPACE_COPY.ar.legacy)).toBeInTheDocument();
+    expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+    expect(mock.history.get.map((r) => r.url)).toEqual([path + '/access']);
+  });
+
+  it('does not request the queue until a failed access check succeeds', async () => {
+    mock.onGet(path + '/access').reply(503);
+    mock.onGet(path).reply(200, fixture);
+    setup();
+    await screen.findByText(WORKSPACE_COPY.en.queueAccessFailed);
+    expect(mock.history.get.map((r) => r.url)).toEqual([path + '/access']);
+    mock.onGet(path + '/access').reply(200, { canRead: true });
+    fireEvent.click(screen.getByRole('button', { name: WORKSPACE_COPY.en.retry }));
+    await screen.findByText('DSP-CASE-001');
+    expect(mock.history.get.map((r) => r.url)).toEqual([path + '/access', path + '/access', path]);
+  });
+
   it('renders server aggregates, links a safe dossier route and keeps legacy queries opt-in', async () => {
     mock.onGet(path).reply(200, fixture);
     setup();
@@ -67,7 +90,7 @@ describe('Sprint 12 Admin dispute route', () => {
       '/admin/disputes/case%2Fone',
     );
     expect(inbox.queryByRole('button', { name: 'Resolve' })).not.toBeInTheDocument();
-    expect(mock.history.get.every((r) => r.url === path)).toBe(true);
+    expect(mock.history.get.map((r) => r.url)).toEqual([path + '/access', path]);
   });
   it('submits the selected server state and assignment filter and saves only nonprivate view settings', async () => {
     mock.onGet(path).reply(200, fixture);
@@ -83,17 +106,15 @@ describe('Sprint 12 Admin dispute route', () => {
     expect(localStorage.getItem(key)).not.toContain('DSP-CASE-001');
   });
   it('renders the verified empty result without issuing a legacy API call', async () => {
-    mock
-      .onGet(path)
-      .reply(200, {
-        ...fixture,
-        items: [],
-        counts: { all: 0, unassigned: 0, overdue: 0, appeals: 0 },
-      });
+    mock.onGet(path).reply(200, {
+      ...fixture,
+      items: [],
+      counts: { all: 0, unassigned: 0, overdue: 0, appeals: 0 },
+    });
     setup();
     await screen.findByText(WORKSPACE_COPY.en.empty);
     expect(screen.getAllByText('0')).toHaveLength(4);
-    expect(mock.history.get).toHaveLength(1);
+    expect(mock.history.get.map((r) => r.url)).toEqual([path + '/access', path]);
   });
   it.each([403, 500])(
     'removes stale rows and totals after a %i response instead of presenting an empty successful queue',
@@ -120,14 +141,16 @@ describe('Sprint 12 Admin dispute route', () => {
     await screen.findByText('DSP-CASE-001');
     expect(screen.getByTestId('admin-dispute-inbox')).toHaveAttribute('dir', 'rtl');
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(WORKSPACE_COPY.ar.queue);
-    expect(screen.getByText(WORKSPACE_STATES.ar.GATHERING, { selector: 'span' })).toBeInTheDocument();
+    expect(
+      screen.getByText(WORKSPACE_STATES.ar.GATHERING, { selector: 'span' }),
+    ).toBeInTheDocument();
   });
   it('does not adopt an invalid persisted server filter', async () => {
     localStorage.setItem(key, JSON.stringify({ state: 'untrusted-state', mine: 'true' }));
     mock.onGet(path).reply(200, fixture);
     setup();
     await screen.findByText('DSP-CASE-001');
-    expect(mock.history.get[0].params).toMatchObject({ state: undefined, mine: undefined });
+    expect(mock.history.get.at(-1)?.params).toMatchObject({ state: undefined, mine: undefined });
     expect(screen.getByRole('combobox')).toHaveValue('');
   });
 });

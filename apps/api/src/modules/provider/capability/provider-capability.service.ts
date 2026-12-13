@@ -72,7 +72,12 @@ export interface CapabilityContext {
 /** The three tables the decision reads, from the pool or a transaction. */
 type CapabilityReader = Pick<PrismaTx, 'user' | 'providerProfile' | 'providerWorkAccessGrant'>;
 
-type AccountFacts = { status: string; isActive: boolean; deletedAt: Date | null };
+type AccountFacts = {
+  providerRoleRevokedAt?: Date | null;
+  status: string;
+  isActive: boolean;
+  deletedAt: Date | null;
+};
 type ProfileFacts = {
   id: string;
   status: string;
@@ -100,7 +105,11 @@ function contextFrom(
   hasLiveWorkAccessGrant: boolean,
 ): CapabilityContext {
   const accountEligible =
-    user !== null && user.deletedAt === null && user.isActive && user.status === 'ACTIVE';
+    user !== null &&
+    !user.providerRoleRevokedAt &&
+    user.deletedAt === null &&
+    user.isActive &&
+    user.status === 'ACTIVE';
   if (!accountEligible) {
     return {
       accountEligible: false,
@@ -211,7 +220,13 @@ export class ProviderCapabilityService {
     const now = new Date();
     const accounts = await db.user.findMany({
       where: { id: { in: ids } },
-      select: { id: true, status: true, isActive: true, deletedAt: true },
+      select: {
+        id: true,
+        status: true,
+        isActive: true,
+        deletedAt: true,
+        providerRoleRevokedAt: true,
+      },
     });
     const eligible = accounts
       .filter((u) => contextFrom(u, null, false).accountEligible)
@@ -271,7 +286,7 @@ export class ProviderCapabilityService {
       deletedAt: null,
       userId: { not: null },
       status: { in: [...rule.legacyStatuses] },
-      user: { status: 'ACTIVE', isActive: true, deletedAt: null },
+      user: { status: 'ACTIVE', isActive: true, deletedAt: null, providerRoleRevokedAt: null },
       AND: [
         {
           OR: [
@@ -347,7 +362,7 @@ export class ProviderCapabilityService {
     // an all-denied set regardless of what its provider row says.
     const user = await db.user.findUnique({
       where: { id: userId },
-      select: { status: true, isActive: true, deletedAt: true },
+      select: { status: true, isActive: true, deletedAt: true, providerRoleRevokedAt: true },
     });
 
     if (!contextFrom(user, null, false).accountEligible) {

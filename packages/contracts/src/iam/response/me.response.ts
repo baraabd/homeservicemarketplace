@@ -12,6 +12,8 @@ export interface MeResponse {
   emailVerifiedAt: string | null;
   mfaEnabled: boolean;
   roles: RoleName[];
+  /** Explicit administrative withdrawal, independent of legacy shared access. */
+  customerRoleRevoked?: boolean;
 }
 
 /** Public session discovery returns no identity when credentials are absent. */

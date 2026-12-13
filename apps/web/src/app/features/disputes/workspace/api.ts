@@ -51,6 +51,14 @@ export function useWorkspaceHistory(id: string, admin: boolean, before: number |
     getNextPageParam: (last) => last.beforeRevision ?? undefined,
   });
 }
+export function useAdminDisputeQueueAccess() {
+  return useQuery({
+    ...privateQuery,
+    queryKey: [...workspaceKeys.root, 'queue-access'],
+    queryFn: async ({ signal }) =>
+      (await api.get<{ canRead: boolean }>('/v1/admin/dispute-workspaces/access', { signal })).data,
+  });
+}
 export function useAdminDisputeQueue(state: string, mine: boolean) {
   return useInfiniteQuery({
     ...privateQuery,

@@ -86,7 +86,16 @@ export function adminProviderInclude(now: Date) {
       where: { resolvedAt: null, taskId: { in: ['WORKING_HOURS', 'PUBLIC_PROFILE'] } },
       select: { id: true, taskId: true, pendingData: true },
     },
-    user: { select: { id: true, email: true, status: true, isActive: true, deletedAt: true } },
+    user: {
+      select: {
+        id: true,
+        email: true,
+        status: true,
+        isActive: true,
+        deletedAt: true,
+        providerRoleRevokedAt: true,
+      },
+    },
     serviceCategories: {
       select: {
         serviceCategory: {

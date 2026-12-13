@@ -32,6 +32,7 @@ export * from '../generated/prisma';
 export { assertSeedProductionSafe, isProductionSeedTarget, seed, seedWithTx } from './seed';
 
 // Production deployment initialization preserves existing access decisions.
+export { TECHNICAL_SYSTEM_ROLE } from './access-reference-data';
 export { initAccessReferences } from './access-reference-init';
 export type { AccessReferenceInitSummary } from './access-reference-init';
 

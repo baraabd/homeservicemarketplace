@@ -143,6 +143,7 @@ export class RequestsService {
     let created: ServiceRequestWithCategory;
     try {
       created = await this.tx.run(async (tx) => {
+        await this.requirePublicationAccess(seekerUserId, tx);
         const intake =
           input.intakeId && this.intakes
             ? await this.intakes.claimPublication(tx, seekerUserId, input)
@@ -464,6 +465,7 @@ export class RequestsService {
   // attempting to reopen anything else returns 409.
   async reopen(seekerUserId: string, requestId: string): Promise<ServiceRequestDetail> {
     const updated = await this.tx.run(async (tx) => {
+      await this.requirePublicationAccess(seekerUserId, tx);
       const existing = await this.lockAndReadOwned(requestId, seekerUserId, tx);
       if (existing.status !== ServiceRequestStatus.CANCELLED) {
         throw new AppError('CONFLICT', 'Only cancelled requests can be reopened.', 409);
@@ -515,6 +517,12 @@ export class RequestsService {
   }
 
   // ─── invariants ────────────────────────────────────────────────────────────
+  private async requirePublicationAccess(userId: string, tx: Prisma.TransactionClient) {
+    if (!(await this.requests.lockPublicationAccess(userId, tx))) {
+      throw new AppError('FORBIDDEN', 'Customer publication access is unavailable.', 403);
+    }
+  }
+
   private assertHasService(
     categoryId: string | null | undefined,
     customServiceText: string | null | undefined,

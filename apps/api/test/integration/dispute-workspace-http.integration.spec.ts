@@ -46,6 +46,16 @@ const enabled = process.env.RUN_DB_INTEGRATION === '1';
     const customer = await httpSession(h).login(users.seeker);
     const reviewer = await httpSession(h).login(users.reviewer);
     const outsider = await httpSession(h).login(users.outsider);
+    const queue = '/v1/admin/dispute-workspaces';
+    expect((await httpSession(h).request(queue + '/access')).status).toBe(401);
+    const denied = await outsider.request(queue + '/access');
+    expect(denied.status).toBe(200);
+    expect(denied.headers.get('cache-control')).toContain('no-store');
+    expect(denied.body).toEqual({ canRead: false });
+    expect((await outsider.request(queue)).status).toBe(403);
+    expect((await reviewer.request(queue + '/access')).body).toEqual({ canRead: true });
+    expect((await reviewer.request(queue)).status).toBe(200);
+
     const bookingId = await h.fixture.booking();
     const content = {
       issueCode: 'SERVICE_QUALITY',

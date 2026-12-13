@@ -510,24 +510,41 @@ export class DisputeWorkspaceService {
     if (w.state === 'DECIDED' && a.permissions.has(P.CLOSE)) actions.push('CLOSE');
     return actions;
   }
+
+  private async canReadQueue(tx: PrismaTx, actorId: string): Promise<boolean> {
+    const reviewer = await tx.user.findFirst({
+      where: {
+        id: actorId,
+        status: 'ACTIVE',
+        isActive: true,
+        deletedAt: null,
+        userRoles: {
+          some: {
+            role: {
+              deletedAt: null,
+              rolePermissions: { some: { permission: { key: P.READ } } },
+            },
+          },
+        },
+      },
+      select: { id: true },
+    });
+    return reviewer !== null;
+  }
+
+  queueAccess(actorId: string) {
+    return this.transactions.run(async (tx) => ({
+      canRead: await this.canReadQueue(tx, actorId),
+    }));
+  }
+
   async queue(
     actorId: string,
     query: { state?: string; cursor?: string; mine?: boolean },
   ): Promise<DisputeAdminQueue> {
     return this.transactions.run(async (tx) => {
-      // Empty queues still require real current authorization.
-      const actor = await tx.user.findUnique({
-        where: { id: actorId },
-        select: { status: true, deletedAt: true, isActive: true },
-      });
-      const permission = await tx.rolePermission.count({
-        where: {
-          permission: { key: P.READ },
-          role: { deletedAt: null, userRoles: { some: { userId: actorId } } },
-        },
-      });
-      if (!actor || actor.status !== 'ACTIVE' || !actor.isActive || actor.deletedAt || !permission)
-        throw forbidden();
+      // Access discovery is a UI hint only. Recheck inside every queue read.
+      if (!(await this.canReadQueue(tx, actorId))) throw forbidden();
       const states = ['GATHERING', 'PROPOSED', 'DECIDED', 'APPEALED', 'CLOSED'] as const;
       if (query.state && !states.some((s) => s === query.state))
         throw conflict('INVALID_QUEUE_STATE');

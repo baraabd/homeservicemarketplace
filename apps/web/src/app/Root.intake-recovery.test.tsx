@@ -267,6 +267,24 @@ describe('Request intake recovery through the real authenticated layout lifetime
     expect(mock.history.patch).toHaveLength(2);
   });
 
+  it('blocks both resume and fresh form entry after explicit customer revocation', async () => {
+    await expireWhileSaving();
+    await signIn({ ...OWNER, roles: ['provider'], customerRoleRevoked: true });
+    expect(screen.queryByRole('button', { name: 'Resume unfinished request' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Open new request' }));
+    expect(screen.queryByTestId('intake-form')).toBeNull();
+    expect(screen.queryByLabelText('Private description')).toBeNull();
+    expect(mock.history.patch).toHaveLength(1);
+    expect(mock.history.get.filter((request) => request.url === DRAFT)).toHaveLength(0);
+  });
+
+  it('allows shared accounts without an explicit revocation to open a request', async () => {
+    serverIdentity = { ...OWNER, roles: ['provider'] };
+    mountApp();
+    fireEvent.click(await screen.findByRole('button', { name: 'Open new request' }));
+    expect(await screen.findByTestId('intake-form')).toBeVisible();
+  });
+
   it('never restores a previous owner’s answers to a different verified account', async () => {
     await expireWhileSaving();
     await signIn(OTHER);

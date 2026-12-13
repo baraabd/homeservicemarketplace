@@ -374,6 +374,7 @@ async function resolveUser(
 ): Promise<ResolvedUser | null> {
   const existing = await tx.user.findFirst({
     where: { email: emailNormalized, deletedAt: null },
+    select: { id: true, firstName: true, lastName: true, email: true },
   });
 
   if (existing) {
@@ -393,6 +394,7 @@ async function resolveUser(
 
   const names = deriveNamesFromEmail(emailNormalized);
   const created = await tx.user.create({
+    select: { id: true },
     data: {
       email: emailNormalized,
       // No password. The operator MUST set one through forgot-password.

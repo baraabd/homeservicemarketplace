@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import MockAdapter from 'axios-mock-adapter';
+import { MemoryRouter } from 'react-router';
 import type { TechnicalAccountSummary } from '@homeservicemarketplace/contracts';
 import { api } from '../../../lib/api';
 import { technicalKeys } from '../../../lib/technical/technical-api';
@@ -42,7 +43,9 @@ function show(lang: 'en' | 'ar' = 'en') {
   return render(
     <QueryClientProvider client={client}>
       <LanguageProvider>
-        <TechnicalAccounts />
+        <MemoryRouter>
+          <TechnicalAccounts />
+        </MemoryRouter>
       </LanguageProvider>
     </QueryClientProvider>,
   );
@@ -91,8 +94,11 @@ describe('administrator technical team accounts', () => {
         items = [...items, created];
         return [201, created];
       });
+      client.setQueryData(['admin', 'users', 'list', {}], { items: [] });
+      client.setQueryData(['admin', 'roles'], []);
       show(lang);
       await screen.findByText(account.displayName);
+      expect(screen.getByRole('link')).toHaveAttribute('href', '/admin/users?role=admin');
       fillCreationForm(lang);
       const passwordLabel = ar
         ? 'كلمة مرور جديدة (12 حرفًا على الأقل)'
@@ -117,6 +123,8 @@ describe('administrator technical team accounts', () => {
         lastName: 'Responder',
       });
       expect(screen.getByText('New Responder')).toBeVisible();
+      expect(client.getQueryState(['admin', 'users', 'list', {}])?.isInvalidated).toBe(true);
+      expect(client.getQueryState(['admin', 'roles'])?.isInvalidated).toBe(true);
       expect(mock.history.get.filter((request) => request.url === ACCOUNTS)).toHaveLength(2);
       expect(screen.queryByLabelText(passwordLabel)).toBeNull();
       await expectMutationCredentialsReleased();
@@ -129,7 +137,10 @@ describe('administrator technical team accounts', () => {
 
   it.each([
     [409, 'This email belongs to an existing account. Use a dedicated team email.'],
-    [503, 'Account creation failed. Check the fields and try again.'],
+    [400, 'Check both names, the email address and the password (12–128 characters).'],
+    [403, 'You do not have permission to create technical accounts.'],
+    [429, 'The creation limit has been reached. Wait before trying again.'],
+    [503, 'Could not confirm account creation. Refresh the team list before trying again.'],
   ])(
     'handles creation failure %i without exposing server details or retaining mutation credentials',
     async (status, notice) => {
@@ -139,7 +150,8 @@ describe('administrator technical team accounts', () => {
       fillCreationForm();
       fireEvent.click(screen.getByRole('button', { name: 'Create technical account' }));
 
-      expect(await screen.findByRole('status')).toHaveTextContent(notice);
+      expect(await screen.findByRole('alert')).toHaveTextContent(notice);
+      expect(screen.getByLabelText('New password (at least 12 characters)')).toHaveValue('');
       expect(screen.getByRole('button', { name: 'Create technical account' })).toBeEnabled();
       expect(screen.getByLabelText('Email')).toHaveValue('new-responder@example.test');
       expect(screen.getByLabelText('New password (at least 12 characters)')).toHaveAttribute(
@@ -151,6 +163,53 @@ describe('administrator technical team accounts', () => {
       await expectMutationCredentialsReleased();
     },
   );
+
+  it.each([400, 409])(
+    'distinguishes a role configuration conflict from a duplicate email (%i)',
+    async (status) => {
+      mock
+        .onPost(ACCOUNTS)
+        .reply(status, { error: { code: 'TECHNICAL_ROLE_UNAVAILABLE', message: RAW_FAILURE } });
+      show('ar');
+      await screen.findByText(account.displayName);
+      fillCreationForm('ar');
+      fireEvent.click(screen.getByRole('button', { name: 'إنشاء حساب تقني' }));
+      expect(await screen.findByRole('alert')).toHaveTextContent('تعذر استخدام الدور التقني');
+      expect(screen.getByLabelText('البريد الإلكتروني')).toHaveAttribute('aria-invalid', 'false');
+      await expectMutationCredentialsReleased();
+    },
+  );
+
+  it.each([
+    ['First name', '    '],
+    ['Last name', '  '],
+    ['Email', 'team@local'],
+    ['New password (at least 12 characters)', ' '.repeat(12)],
+    ['New password (at least 12 characters)', '🌻'.repeat(6)],
+  ])('focuses invalid %s and prevents a rejected request', async (name, value) => {
+    show();
+    await screen.findByText(account.displayName);
+    fillCreationForm();
+    const field = screen.getByLabelText(name);
+    fireEvent.change(field, { target: { value } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create technical account' }));
+    expect(await screen.findByRole('alert')).toBeVisible();
+    expect(field).toHaveFocus();
+    expect(field).toHaveAttribute('aria-invalid', 'true');
+    expect(mock.history.post).toHaveLength(0);
+  });
+
+  it('removes stale staff data and provisioning controls once access is withdrawn', async () => {
+    mock.resetHandlers();
+    mock.onGet(ACCOUNTS).reply(403, { error: { code: 'FORBIDDEN' } });
+    client.setQueryData(technicalKeys.accounts, [account], { updatedAt: 1 });
+    show();
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'You cannot manage technical accounts.',
+    );
+    expect(screen.queryByText(account.displayName)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Add team member' })).toBeNull();
+  });
 
   it('sends explicit deactivate and reactivate intents and reflects the refreshed account', async () => {
     mock.onPatch(`${ACCOUNTS}/${account.id}`).reply((request) => {

@@ -240,7 +240,10 @@ run('Technical monitor through real AppModule, JWT cookies, PostgreSQL and Redis
     }
   });
 
-  it('requires authenticated administrator provisioning and forbids public role enrollment', async () => {
+  it('requires administrator provisioning and initializes only a missing technical role', async () => {
+    // Simulate an existing local installation that ran Prisma migrations without
+    // running access:init again. The dual fixture's membership cascades here.
+    await db.role.delete({ where: { name: 'technical' } });
     const input = {
       email: 'technical-http-staff@example.test',
       password,
@@ -263,6 +266,7 @@ run('Technical monitor through real AppModule, JWT cookies, PostgreSQL and Redis
         })
       ).status,
     ).toBe(400);
+    expect(await db.role.findUnique({ where: { name: 'technical' } })).toBeNull();
     const created = await send<TechnicalAccountSummary>('/v1/technical/accounts', {
       method: 'POST',
       token: adminToken,
@@ -272,6 +276,21 @@ run('Technical monitor through real AppModule, JWT cookies, PostgreSQL and Redis
     technical = created.body;
     expect(technical).toMatchObject({ email: input.email, active: true });
     expect(JSON.stringify(created.body)).not.toContain(password);
+    const role = await db.role.findUniqueOrThrow({
+      where: { name: 'technical' },
+      include: { rolePermissions: true, userRoles: true },
+    });
+    expect(role).toMatchObject({
+      isSystem: true,
+      deletedAt: null,
+      rolePermissions: [],
+      userRoles: [{ userId: technical.id }],
+    });
+    await db.userRole.create({ data: { userId: dualId, roleId: role.id } });
+    const accounts = await send<{ items: TechnicalAccountSummary[] }>('/v1/technical/accounts', {
+      token: adminToken,
+    });
+    expect(accounts.body.items.map((row) => row.id)).toEqual([technical.id]);
   });
 
   it('uses password proof only for technical staff and returns protected session cookies', async () => {
@@ -604,6 +623,31 @@ run('Technical monitor through real AppModule, JWT cookies, PostgreSQL and Redis
     ).toBe(200);
     expect((await send('/v1/technical/incidents', { cookie: true })).status).toBe(401);
     expect((await send('/v1/auth/refresh', { method: 'POST', cookie: true })).status).toBe(401);
+  });
+
+  it('allows only one normalized identity when two administrators create it concurrently', async () => {
+    const email = 'technical-race@example.test';
+    const attempts = await Promise.all(
+      [adminToken, dualToken].map((token, index) =>
+        send('/v1/technical/accounts', {
+          method: 'POST',
+          token,
+          body: {
+            email: index === 0 ? email : ` ${email.toUpperCase()} `,
+            password,
+            firstName: 'Parallel',
+            lastName: 'Responder',
+          },
+        }),
+      ),
+    );
+    expect(attempts.map(({ status }) => status).sort()).toEqual([201, 409]);
+    const created = await db.user.findMany({ where: { email } });
+    expect(created).toHaveLength(1);
+    expect(
+      await db.auditEvent.count({ where: { userId: created[0].id, type: 'ROLE_ASSIGNED' } }),
+    ).toBe(1);
+    for (const { body } of attempts) expect(JSON.stringify(body)).not.toContain(password);
   });
 
   it('enforces the actual Redis-backed report budget and excludes reporting errors from recursion', async () => {

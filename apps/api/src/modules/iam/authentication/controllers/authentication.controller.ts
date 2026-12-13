@@ -71,6 +71,7 @@ import { validatedEnv } from '../../../../config/env.validation';
 
 const MOBILE_REFRESH_HEADER = 'x-refresh-token';
 const CLIENT_KIND_HEADER = 'x-client-kind';
+const INVALID_REFRESH = new Set(['AUTH_REFRESH_INVALID']);
 const NEUTRAL_PHONE_VERIFY_ERRORS = new Set([
   'AUTH_OTP_INVALID',
   'AUTH_OTP_EXPIRED',
@@ -203,7 +204,7 @@ export class AuthenticationController {
     } catch (error) {
       // The marker selects only public response shaping. Never strip it or
       // reinterpret an old challenge: authorization uses the complete ID.
-      if (anonymousPhoneChallenge && expectedOtpError(error, NEUTRAL_PHONE_VERIFY_ERRORS))
+      if (anonymousPhoneChallenge && hasAuthErrorCode(error, NEUTRAL_PHONE_VERIFY_ERRORS))
         throw new BadRequestException({ code: 'AUTH_OTP_INVALID' });
       throw error;
     } finally {
@@ -229,7 +230,7 @@ export class AuthenticationController {
     } catch (error) {
       if (
         isAnonymousWhatsAppChallenge(body.challengeId) &&
-        expectedOtpError(error, NEUTRAL_PHONE_RESEND_ERRORS)
+        hasAuthErrorCode(error, NEUTRAL_PHONE_RESEND_ERRORS)
       )
         return { success: true, expiresInSeconds: OTP_TTL_MINUTES * 60 };
       throw error;
@@ -244,13 +245,20 @@ export class AuthenticationController {
   async refresh(
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
-  ): Promise<AuthResponse> {
+    @Body('intent') intent?: unknown,
+  ): Promise<AuthResponse | void> {
     const names = authCookieNames(this.config);
     const presented = extractRefreshToken(req, names.refresh);
-    if (!presented) throw new UnauthorizedException({ code: 'AUTH_REFRESH_INVALID' });
+    // Only the anonymous browser bootstrap can opt into a no-session result.
+    // Explicit refresh and protected retries still require valid credentials.
+    const restoring =
+      intent === 'restore-session' &&
+      detectClientKind(req) === 'WEB' &&
+      req.header(MOBILE_REFRESH_HEADER) === undefined &&
+      req.header('authorization') === undefined &&
+      !Object.hasOwn(req.cookies ?? {}, names.access);
 
-    // CSRF for web: refresh is a state-changing cookie-mounted endpoint.
-    if (readRefreshCookie(req, names.refresh)) {
+    if (restoring || readRefreshCookie(req, names.refresh)) {
       const csrfCookie = readCookie(req, names.csrf);
       const csrfHeader = req.header('x-csrf-token');
       if (!csrfCookie || !csrfHeader || csrfCookie !== csrfHeader) {
@@ -259,15 +267,31 @@ export class AuthenticationController {
     }
 
     const ctx = buildContext(req);
-    const { issued, roles, userId } = await this.auth.refresh({
-      refreshTokenRaw: presented,
-      device: ctx.device,
-      requestId: ctx.requestId,
-    });
+    let result: Awaited<ReturnType<AuthenticationService['refresh']>>;
+    try {
+      if (!presented) throw new UnauthorizedException({ code: 'AUTH_REFRESH_INVALID' });
+      result = await this.auth.refresh({
+        refreshTokenRaw: presented,
+        device: ctx.device,
+        requestId: ctx.requestId,
+      });
+    } catch (error) {
+      // The service still performs replay detection and family revocation.
+      // Never downgrade CSRF, rate limits, or dependency failures to a guest.
+      if (
+        !restoring ||
+        !(error instanceof UnauthorizedException) ||
+        !hasAuthErrorCode(error, INVALID_REFRESH)
+      )
+        throw error;
+      clearAuthCookies(res, this.config);
+      res.status(HttpStatus.NO_CONTENT);
+      return;
+    }
     return this.shapeAuthResponse(req, res, {
-      user: { id: userId } as LoginResult['user'],
-      roles,
-      issued,
+      user: { id: result.userId } as LoginResult['user'],
+      roles: result.roles,
+      issued: result.issued,
     });
   }
 
@@ -362,7 +386,7 @@ export class AuthenticationController {
     } catch (error) {
       // Recovery IDs can be submitted to either public verifier. Neither may
       // reveal whether a challenge exists, expired or exhausted its attempts.
-      if (anonymousPhoneChallenge && expectedOtpError(error, NEUTRAL_PHONE_VERIFY_ERRORS))
+      if (anonymousPhoneChallenge && hasAuthErrorCode(error, NEUTRAL_PHONE_VERIFY_ERRORS))
         throw new BadRequestException({ code: 'AUTH_OTP_INVALID' });
       throw error;
     } finally {
@@ -472,6 +496,7 @@ export class AuthenticationController {
       emailVerifiedAt: row.emailVerifiedAt ? row.emailVerifiedAt.toISOString() : null,
       mfaEnabled: row.mfaEnabled,
       roles: roleRows.map((r) => r.role.name as RoleName),
+      ...(row.customerRoleRevokedAt ? { customerRoleRevoked: true } : {}),
     };
   }
 
@@ -517,7 +542,7 @@ export class AuthenticationController {
   }
 }
 
-function expectedOtpError(error: unknown, allowedCodes: ReadonlySet<string>): boolean {
+function hasAuthErrorCode(error: unknown, allowedCodes: ReadonlySet<string>): boolean {
   if (error instanceof AppError) return allowedCodes.has(error.code);
   if (!(error instanceof HttpException)) return false;
   const response = error.getResponse();

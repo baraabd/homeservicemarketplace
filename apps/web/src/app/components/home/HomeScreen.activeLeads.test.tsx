@@ -102,6 +102,42 @@ function makeRequest(over: {
 }
 
 describe('HomeScreen — Active Leads (Sprint 7.14)', () => {
+  it.each(['en', 'ar'] as const)(
+    'keeps existing work and support visible after customer revocation in %s',
+    async (lang) => {
+      localStorage.setItem('hsm.lang', lang);
+      mock.onGet('/v1/auth/session').reply(200, {
+        ...MOCK_ME,
+        roles: ['provider'],
+        customerRoleRevoked: true,
+      });
+      mock.onGet('/v1/services').reply(200, { items: [] });
+      mock.onGet('/v1/me/requests').reply(200, {
+        items: [makeRequest({ id: 'existing', slug: 'plumbing' })],
+        nextCursor: null,
+      });
+      renderHome();
+      const notice = await screen.findByText(
+        lang === 'ar' ? /أُزيل دور العميل/ : /Your customer role was removed/,
+      );
+      await waitFor(() => expect(notice).toBeVisible());
+      expect(
+        screen.getByRole('link', { name: lang === 'ar' ? 'المساعدة والدعم' : 'Help & Support' }),
+      ).toHaveAttribute('href', '/home/support');
+      expect(screen.queryByRole('textbox')).toBeNull();
+      expect(screen.getByTestId('service-categories-grid')).not.toBeVisible();
+      const carousel = within(screen.getByTestId('active-leads-carousel'));
+      expect(await carousel.findByTestId('lead-card')).toBeVisible();
+      expect(carousel.queryByRole('button', { name: /Post New Job|نشر طلب جديد/ })).toBeNull();
+      fireEvent.click(screen.getByTestId('view-all-requests'));
+      const requests = within(screen.getByTestId('all-requests'));
+      expect(requests.getByTestId('request-row-existing')).toBeVisible();
+      expect(
+        requests.queryByRole('button', { name: /Post a New Request|نشر طلب جديد/ }),
+      ).toBeNull();
+    },
+  );
+
   it('excludes completed jobs from the Active Leads carousel', async () => {
     mock.onGet('/v1/me/requests').reply(200, {
       items: [

@@ -11,11 +11,16 @@ interface PermissionSpec {
   description: string;
 }
 
+export const TECHNICAL_SYSTEM_ROLE = {
+  name: 'technical',
+  description: 'Restricted technical incident response team',
+} as const;
+
 export const SYSTEM_ROLES: RoleSpec[] = [
   { name: 'customer', description: 'End user who books services' },
   { name: 'provider', description: 'Operator who lists and fulfils services' },
   { name: 'admin', description: 'Platform administrator' },
-  { name: 'technical', description: 'Restricted technical incident response team' },
+  TECHNICAL_SYSTEM_ROLE,
 ];
 
 export const PERMISSIONS: PermissionSpec[] = [

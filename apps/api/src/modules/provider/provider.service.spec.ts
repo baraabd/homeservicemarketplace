@@ -19,6 +19,7 @@ import type { AuditService } from '../iam/audit/audit.service';
 import { ProviderService } from './provider.service';
 
 const cityTx = {
+  $queryRaw: jest.fn().mockResolvedValue([]),
   city: cityDelegate(),
   providerProfileCorrection: { findFirst: jest.fn().mockResolvedValue(null) },
 };
@@ -274,6 +275,18 @@ describe('ProviderService', () => {
       expect(m.users.assignRole).toHaveBeenCalledTimes(1);
       expect(m.providers.createForUser).not.toHaveBeenCalled();
       expect(out.profile.id).toBe('pp-1');
+    });
+
+    it('cannot undo role removal through self-enrolment, even for an account without a profile', async () => {
+      const m = makeMocks({
+        users: {
+          findById: jest.fn().mockResolvedValue(makeUser({ providerRoleRevokedAt: new Date() })),
+        },
+        providers: { findByUserIdWithCategories: jest.fn().mockResolvedValue(null) },
+      });
+      await expect(makeService(m).upgrade('user-1')).rejects.toMatchObject({ status: 403 });
+      expect(m.users.assignRole).not.toHaveBeenCalled();
+      expect(m.providers.createForUser).not.toHaveBeenCalled();
     });
 
     it('copies the OTP-verified phone into a newly upgraded provider profile', async () => {

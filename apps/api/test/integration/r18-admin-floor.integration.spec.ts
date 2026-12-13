@@ -1,6 +1,6 @@
 import type { PrismaClient, PrismaTx } from '@homeservicemarketplace/database';
 
-import { AdminUsersService } from '../../src/modules/admin/users/admin-users.service';
+import * as floor from '../../src/modules/admin/users/active-admin-floor';
 import { fixturePrefix } from '../support/db-isolation';
 import { createIsolatedDatabase, type IsolatedDatabase } from '../support/isolated-database';
 
@@ -16,19 +16,11 @@ jest.setTimeout(120_000);
 // refusal itself is pinned in admin-users.service.spec.ts.
 class Rollback extends Error {}
 
-type FloorInternals = {
-  lockAdminFloor(tx: PrismaTx): Promise<void>;
-  assertNotLastActiveAdmin(targetUserId: string, tx: PrismaTx): Promise<void>;
-};
-
 dbDescribe('R18 last active administrator floor (real PostgreSQL)', () => {
   const prefix = fixturePrefix('r18-admin-floor');
   let prisma: PrismaClient;
   let database: IsolatedDatabase | undefined;
   let adminRoleId: string;
-  // Only the two floor methods are exercised; they use nothing but the tx.
-  const floor = new (AdminUsersService as unknown as new (...args: unknown[]) => FloorInternals)();
-
   beforeAll(async () => {
     database = await createIsolatedDatabase('r18_admin_floor');
     prisma = database.prisma;

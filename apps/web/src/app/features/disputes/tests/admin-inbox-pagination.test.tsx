@@ -58,6 +58,7 @@ let client: QueryClient;
 beforeEach(() => {
   localStorage.clear();
   mock = new MockAdapter(api);
+  mock.onGet(path + '/access').reply(200, { canRead: true });
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 });
 afterEach(() => {

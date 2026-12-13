@@ -28,6 +28,9 @@ import { Permissions } from '../../iam/authorization/decorators/permissions.deco
 import { PermissionsGuard } from '../../iam/authorization/guards/permissions.guard';
 import { ListAdminUsersQueryDto } from './dto/list-admin-users.query';
 import { UpdateUserStatusDto } from './dto/update-user-status.dto';
+import { UpdateUserRoleDto } from './dto/update-user-role.dto';
+import { AdminUserRolesService } from './admin-user-roles.service';
+import { ROLE_EDITOR_PERMISSIONS } from './admin-user-role.policy';
 import { AdminUsersService } from './admin-users.service';
 
 // /v1/admin/users — Admin user control (Sprint 6.1).
@@ -37,7 +40,10 @@ import { AdminUsersService } from './admin-users.service';
 @Roles('admin')
 @Controller({ path: 'admin/users', version: '1' })
 export class AdminUsersController {
-  constructor(private readonly users: AdminUsersService) {}
+  constructor(
+    private readonly users: AdminUsersService,
+    private readonly memberships: AdminUserRolesService,
+  ) {}
 
   @UseGuards(PermissionsGuard)
   @Permissions('user:read:any')
@@ -47,12 +53,27 @@ export class AdminUsersController {
     return this.users.list(query);
   }
 
-  @UseGuards(PermissionsGuard)
+  @UseGuards(CurrentAdminGuard, PermissionsGuard)
   @Permissions('user:read:any')
   @Get(':userId')
   @HttpCode(HttpStatus.OK)
-  detail(@Param('userId') userId: string): Promise<AdminUserSummary> {
-    return this.users.detail(userId);
+  async detail(
+    @CurrentUser() admin: AuthenticatedUser,
+    @Param('userId') userId: string,
+  ): Promise<AdminUserSummary> {
+    return this.memberships.describe(admin.id, await this.users.detail(userId));
+  }
+
+  @UseGuards(CsrfGuard, CurrentAdminGuard, PermissionsGuard)
+  @Permissions(...ROLE_EDITOR_PERMISSIONS)
+  @Patch(':userId/roles')
+  @HttpCode(HttpStatus.OK)
+  changeRole(
+    @CurrentUser() admin: AuthenticatedUser,
+    @Param('userId') userId: string,
+    @Body() body: UpdateUserRoleDto,
+  ): Promise<AdminUserMutationResponse> {
+    return this.memberships.change(admin.id, userId, body);
   }
 
   // Sprint 6.1 canonical PATCH path. The body's `status` is the

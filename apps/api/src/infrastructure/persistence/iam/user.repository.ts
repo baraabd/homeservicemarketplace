@@ -75,7 +75,9 @@ export class UserRepository {
     const where: Prisma.UserWhereInput = {
       deletedAt: null,
       ...(args.status ? { status: args.status as Prisma.UserWhereInput['status'] } : {}),
-      ...(args.roleName ? { userRoles: { some: { role: { name: args.roleName } } } } : {}),
+      ...(args.roleName
+        ? { userRoles: { some: { role: { name: args.roleName, deletedAt: null } } } }
+        : {}),
       ...(args.q
         ? {
             OR: [
@@ -132,14 +134,14 @@ export class UserRepository {
     if (userIds.length === 0) return Promise.resolve([]);
     // Same membership semantics as listRoles, bounded to the displayed page.
     return this.db(tx).userRole.findMany({
-      where: { userId: { in: userIds } },
+      where: { userId: { in: userIds }, role: { deletedAt: null } },
       select: { userId: true, role: { select: { name: true } } },
     });
   }
 
   listRoles(userId: string, tx?: PrismaTx) {
     return this.db(tx).userRole.findMany({
-      where: { userId },
+      where: { userId, role: { deletedAt: null } },
       include: { role: true },
     });
   }

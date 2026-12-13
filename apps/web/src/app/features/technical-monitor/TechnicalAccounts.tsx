@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
-import { isAxiosError } from 'axios';
+import { Link } from 'react-router';
+import { extractAuthError } from '../../../lib/auth-errors';
 import { KeyRound, UserPlus } from 'lucide-react';
 import type { TechnicalAccountSummary } from '@homeservicemarketplace/contracts';
 import { useLang } from '../../i18n/LanguageContext';
@@ -8,6 +9,13 @@ import {
   useTechnicalAccounts,
   useUpdateTechnicalAccount,
 } from '../../../lib/technical/technical-api';
+import {
+  accountCreationIssue,
+  passwordRequirement,
+  validateTechnicalAccount,
+  validTechnicalPassword,
+  type CreationIssue,
+} from './technical-account-form';
 import './technical-monitor.css';
 
 /** Administrator settings and dual-role monitor only. The API independently enforces this role. */
@@ -18,19 +26,41 @@ export function TechnicalAccounts() {
   const create = useCreateTechnicalAccount();
   const [formOpen, setFormOpen] = useState(false);
   const [notice, setNotice] = useState('');
+  const [issue, setIssue] = useState<CreationIssue | null>(null);
+
+  function fieldProps(name: string) {
+    return {
+      name,
+      'aria-invalid': issue?.field === name,
+      'aria-describedby': issue?.field === name ? 'technical-account-error' : undefined,
+    };
+  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (create.isPending) return;
     const form = event.currentTarget;
     const values = new FormData(form);
-    setNotice('');
+    const input = {
+      email: String(values.get('email') ?? '')
+        .trim()
+        .toLowerCase(),
+      password: String(values.get('password') ?? ''),
+      firstName: String(values.get('firstName') ?? '').trim(),
+      lastName: String(values.get('lastName') ?? '').trim(),
+    };
+    function report(problem: CreationIssue) {
+      setIssue(problem);
+      const field = problem.field && form.elements.namedItem(problem.field);
+      if (field instanceof HTMLInputElement) field.focus();
+    }
+    const invalid = validateTechnicalAccount(input, ar);
+    if (invalid) return report(invalid);
+    setIssue(null);
+    const password = form.elements.namedItem('password');
+    if (password instanceof HTMLInputElement) password.value = '';
     try {
-      await create.mutateAsync({
-        email: String(values.get('email') ?? '').trim(),
-        password: String(values.get('password') ?? ''),
-        firstName: String(values.get('firstName') ?? '').trim(),
-        lastName: String(values.get('lastName') ?? '').trim(),
-      });
+      await create.mutateAsync(input);
       form.reset();
       setFormOpen(false);
       setNotice(
@@ -38,24 +68,23 @@ export function TechnicalAccounts() {
           ? 'أُنشئ الحساب التقني. يمكنه الدخول من بوابة الفريق التقني.'
           : 'Technical account created. It can sign in through the team portal.',
       );
-      // Mutation variables can include the password. Do not retain it in the local mutation result.
-      create.reset();
     } catch (error) {
-      setNotice(
-        isAxiosError(error) && error.response?.status === 409
-          ? ar
-            ? 'هذا البريد مرتبط بحساب موجود. استخدم بريدًا مخصصًا للفريق التقني.'
-            : 'This email belongs to an existing account. Use a dedicated team email.'
-          : ar
-            ? 'تعذر إنشاء الحساب. تحقق من الحقول وحاول مجددًا.'
-            : 'Account creation failed. Check the fields and try again.',
-      );
+      report(accountCreationIssue(error, ar));
+    } finally {
+      // Mutation variables can include the password. Release them after either outcome.
       create.reset();
     }
   }
 
+  if (extractAuthError(accounts.error).status === 403)
+    return (
+      <p role="alert" className="tm-error">
+        {ar ? 'ليس لديك صلاحية إدارة الحسابات التقنية.' : 'You cannot manage technical accounts.'}
+      </p>
+    );
+
   return (
-    <section className="tm-card tm-stack" aria-labelledby="technical-accounts-title">
+    <section className="tm-panel tm-card tm-stack" aria-labelledby="technical-accounts-title">
       <div className="tm-row tm-between">
         <div>
           <h2 id="technical-accounts-title" className="font-bold">
@@ -63,33 +92,52 @@ export function TechnicalAccounts() {
           </h2>
           <p className="tm-muted">
             {ar
-              ? 'حسابات مخصصة لمراقبة الأعطال. ينشئها مدير المنصة ويوقفها عند الحاجة.'
-              : 'Dedicated incident access. Platform administrators create and deactivate these accounts.'}
+              ? 'أنشئ حسابًا مستقلًا لمراقبة الأعطال ببريد مخصص وكلمة مرور.'
+              : 'Create a dedicated incident account with its own email and password.'}
           </p>
+          <Link className="tm-directory-link" to="/admin/users?role=admin">
+            {ar
+              ? 'إدارة الدور التقني للمسؤولين الحاليين'
+              : 'Manage technical access for existing administrators'}
+          </Link>
         </div>
         <button
           className="tm-button"
           type="button"
           aria-expanded={formOpen}
-          onClick={() => setFormOpen(!formOpen)}
+          disabled={create.isPending}
+          onClick={() => {
+            setIssue(null);
+            setNotice('');
+            setFormOpen(!formOpen);
+          }}
         >
           <UserPlus size={17} aria-hidden="true" />
           {ar ? 'إضافة عضو' : 'Add team member'}
         </button>
       </div>
       {notice && (
-        <p role="status" className="tm-muted">
+        <p role="status" className="tm-success">
           {notice}
         </p>
       )}
       {formOpen && (
-        <form className="tm-stack" onSubmit={(event) => void submit(event)}>
-          <div className="tm-detail-grid">
+        <form
+          className="tm-stack"
+          aria-busy={create.isPending}
+          onSubmit={(event) => void submit(event)}
+        >
+          {issue && (
+            <p id="technical-account-error" role="alert" className="tm-error">
+              {issue.message}
+            </p>
+          )}
+          <fieldset className="tm-detail-grid min-w-0" disabled={create.isPending}>
             <label className="tm-field">
               {ar ? 'الاسم الأول' : 'First name'}
               <input
                 className="tm-input"
-                name="firstName"
+                {...fieldProps('firstName')}
                 autoComplete="given-name"
                 maxLength={80}
                 required
@@ -99,7 +147,7 @@ export function TechnicalAccounts() {
               {ar ? 'اسم العائلة' : 'Last name'}
               <input
                 className="tm-input"
-                name="lastName"
+                {...fieldProps('lastName')}
                 autoComplete="family-name"
                 maxLength={80}
                 required
@@ -109,7 +157,7 @@ export function TechnicalAccounts() {
               {ar ? 'البريد الإلكتروني' : 'Email'}
               <input
                 className="tm-input"
-                name="email"
+                {...fieldProps('email')}
                 type="email"
                 autoComplete="off"
                 dir="ltr"
@@ -123,7 +171,7 @@ export function TechnicalAccounts() {
                 : 'New password (at least 12 characters)'}
               <input
                 className="tm-input"
-                name="password"
+                {...fieldProps('password')}
                 type="password"
                 autoComplete="new-password"
                 dir="ltr"
@@ -132,7 +180,7 @@ export function TechnicalAccounts() {
                 required
               />
             </label>
-          </div>
+          </fieldset>
           <p className="tm-muted">
             {ar
               ? 'شارك بيانات الدخول مباشرة مع صاحب الحساب عبر وسيلة آمنة. لا تضف كلمة المرور إلى التذاكر.'
@@ -203,8 +251,10 @@ function AccountRow({ account }: { account: TechnicalAccountSummary }) {
   return (
     <div className="tm-card tm-stack">
       <div className="tm-row tm-between">
-        <div>
-          <p className="font-bold">{account.displayName}</p>
+        <div className="min-w-0 [overflow-wrap:anywhere]">
+          <p className="font-bold" dir="auto">
+            {account.displayName}
+          </p>
           <p className="tm-muted" dir="ltr">
             {account.email}
           </p>
@@ -250,6 +300,10 @@ function AccountRow({ account }: { account: TechnicalAccountSummary }) {
             event.preventDefault();
             const form = event.currentTarget;
             const password = String(new FormData(form).get('password') ?? '');
+            if (!validTechnicalPassword(password)) {
+              setMessage(passwordRequirement(ar));
+              return;
+            }
             form.reset();
             void update({ password });
           }}
