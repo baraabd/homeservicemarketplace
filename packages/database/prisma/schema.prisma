@@ -74,6 +74,7 @@ model User {
   /// Sprint 9B.20 — service-area ceilings this admin granted by hand.
   serviceAreaOverrides              ProviderServiceAreaExpansion[] @relation("ServiceAreaOverrideBy")
   workAreaChangesReviewed           ProviderWorkAreaChange[]       @relation("WorkAreaChangeReviewer")
+  annualPlanSimulationsAuthored     AnnualPlanSimulation[]
   supportTicketsRequested           SupportTicket[]                @relation("SupportTicketRequester")
   supportTicketsClosed              SupportTicket[]                @relation("SupportTicketCloser")
   supportTicketsAssigned            SupportTicket[]                @relation("SupportTicketAssignee")
@@ -660,6 +661,7 @@ model ProviderProfile {
   bookings                 Booking[]
   conversationParticipants ConversationParticipant[]
   serviceCategories        ProviderProfileServiceCategory[]
+  annualPlanSimulations    AnnualPlanSimulation[]
   // Pending / historical category applications. Approved rows are mirrored
   // into ProviderProfileServiceCategory by the admin review workflow; this
   // table is the audit trail + the source for the provider profile's
@@ -4251,10 +4253,32 @@ model MoneyReconciliationDecision {
 /// Annual plan configuration is separate from immutable invoiced plan versions.
 /// The value is validated as a complete AnnualPlan before every read and write.
 model AnnualPlan {
-  code      String   @id
-  version   Int
-  value     Json
-  updatedAt DateTime @default(now()) @updatedAt
+  code        String                 @id
+  version     Int
+  value       Json
+  updatedAt   DateTime               @default(now()) @updatedAt
+  simulations AnnualPlanSimulation[]
+}
+
+/// Sandbox only. A newer decision supersedes all previous grants for this
+/// provider. Expiration never reactivates an older grant. The migration
+/// enforces whole-day grant terms and immutable history.
+model AnnualPlanSimulation {
+  id                String          @id @default(cuid())
+  providerProfileId String
+  version           Int
+  action            String
+  planCode          String?
+  startsAt          DateTime        @default(now())
+  endsAt            DateTime?
+  changedByAdminId  String
+  reason            String
+  createdAt         DateTime        @default(now())
+  providerProfile   ProviderProfile @relation(fields: [providerProfileId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  changedByAdmin    User            @relation(fields: [changedByAdminId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  plan              AnnualPlan?     @relation(fields: [planCode], references: [code], onDelete: Restrict, onUpdate: NoAction)
+
+  @@unique([providerProfileId, version])
 }
 
 model ShamCashGatewayConfig {

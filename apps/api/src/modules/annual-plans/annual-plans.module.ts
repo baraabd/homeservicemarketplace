@@ -7,6 +7,8 @@ import {
   AnnualCatalogProviderController,
 } from './annual-catalog.controller';
 import { AnnualCatalogService } from './annual-catalog.service';
+import { AnnualSandboxController } from './annual-sandbox.controller';
+import { AnnualSandboxService } from './annual-sandbox.service';
 
 import { StorageModule } from '../../infrastructure/storage/storage.module';
 import { AuditModule } from '../iam/audit/audit.module';
@@ -31,10 +33,17 @@ import { ShamCashReceiptService } from './shamcash-receipt.service';
   ],
   controllers: [
     AnnualCatalogAdminController,
+    AnnualSandboxController,
     AnnualCatalogProviderController,
     ShamCashAdminController,
     ShamCashProviderController,
   ],
-  providers: [AnnualCatalogService, CurrentAdminGuard, ShamCashService, ShamCashReceiptService],
+  providers: [
+    AnnualCatalogService,
+    AnnualSandboxService,
+    CurrentAdminGuard,
+    ShamCashService,
+    ShamCashReceiptService,
+  ],
 })
 export class AnnualPlansModule {}

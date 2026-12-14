@@ -23,6 +23,7 @@ import {
   resolveAnnualPlan,
   resolveAnnualPlans,
 } from '../annual-plans/annual-plan-resolver';
+import { annualSandboxEnabled } from '../annual-plans/annual-payment-mode';
 import { billingKeys } from '../annual-plans/annual-plan-policy';
 import {
   assignJobSlot,
@@ -109,7 +110,7 @@ function tierCandidates(
   const codes = plans.filter((plan) => plan.directoryTier === tier).map((plan) => plan.code);
   if (!codes.length) return null;
   if (codes.includes('basic')) return {};
-  return {
+  const paid = {
     providerSubscriptions: {
       some: {
         status: 'ACTIVE',
@@ -117,6 +118,22 @@ function tierCandidates(
         periods: { some: { startsAt: { lte: now }, endsAt: { gt: now } } },
       },
     },
+  } satisfies Prisma.ProviderProfileWhereInput;
+  // The shared resolver still checks the latest decision before projection.
+  if (!annualSandboxEnabled()) return paid;
+  return {
+    OR: [
+      paid,
+      {
+        annualPlanSimulations: {
+          some: {
+            planCode: { in: codes },
+            startsAt: { lte: now },
+            endsAt: { gt: now },
+          },
+        },
+      },
+    ],
   };
 }
 

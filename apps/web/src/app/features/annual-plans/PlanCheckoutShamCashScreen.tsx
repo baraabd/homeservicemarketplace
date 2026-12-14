@@ -80,6 +80,7 @@ function Checkout({
       !['image/png', 'image/jpeg'].includes(file.type));
   const invalidRef = !/^[A-Za-z0-9_./-]{3,100}$/.test(reference.trim());
   const stale =
+    !!account.simulation ||
     !!payments.blockedByOtherEnvironment ||
     payments.current?.subscriptionId !== subscriptionId ||
     !!payments.next ||
@@ -298,6 +299,7 @@ function SubscriptionView({ account, userId }: { account: Account; userId: strin
   const latest = payments.proofs[0];
   const transfersOpen = canTransfer(account);
   const locked =
+    !!account.simulation ||
     !!payments.blockedByOtherEnvironment ||
     !!pending ||
     !!payments.next ||
@@ -316,7 +318,7 @@ function SubscriptionView({ account, userId }: { account: Account; userId: strin
     await client.invalidateQueries({ queryKey: annualKeys.mine(userId) });
     setChoice(undefined);
   };
-  if (choice)
+  if (choice && !account.simulation)
     return (
       <Checkout
         account={account}
@@ -338,7 +340,18 @@ function SubscriptionView({ account, userId }: { account: Account; userId: strin
           </div>
           <CommissionBadge />
         </div>
-        {payments.current ? (
+        {account.simulation ? (
+          <p role="status" className="ap-notice ap-wait">
+            {ar ? 'اشتراك تجريبي بلا رسوم حتى' : 'No-charge simulation until'}{' '}
+            <time dateTime={account.simulation.endsAt}>
+              {dateLabel(account.simulation.endsAt, lang)}
+            </time>
+            .{' '}
+            {ar
+              ? 'يدير المسؤول الباقة خلال الاختبار. لا تحوّل أي مبلغ.'
+              : 'An administrator manages this test. Do not send funds.'}
+          </p>
+        ) : payments.current ? (
           <p>
             {ar ? 'من' : 'From'} {dateLabel(payments.current.startsAt, lang)} {ar ? 'حتى' : 'to'}{' '}
             {dateLabel(payments.current.expiresAt, lang)}
@@ -398,7 +411,7 @@ function SubscriptionView({ account, userId }: { account: Account; userId: strin
         )}
       </section>
       <h2>{ar ? 'مقارنة الباقات السنوية' : 'Compare annual plans'}</h2>
-      {transfersOpen && payments.paymentMode === 'SANDBOX' && (
+      {!account.simulation && transfersOpen && payments.paymentMode === 'SANDBOX' && (
         <p className="ap-notice ap-wait" role="status">
           {ar
             ? 'هذه بيئة اختبار. لا تحوّل أموالًا حقيقية.'
@@ -410,6 +423,7 @@ function SubscriptionView({ account, userId }: { account: Account; userId: strin
           {paymentHoldMessage(lang)}
         </p>
       ) : (
+        !account.simulation &&
         !transfersOpen && (
           <p role="status" className="ap-notice ap-wait">
             {ar
@@ -542,7 +556,11 @@ function AnnualSubscription() {
             {describeError(query.error, lang)}
           </p>
         ) : query.data ? (
-          <SubscriptionView account={query.data} userId={userId} />
+          <SubscriptionView
+            key={query.data.simulation?.endsAt ?? userId}
+            account={query.data}
+            userId={userId}
+          />
         ) : (
           <p role="status">{ar ? 'جارٍ تحميل الاشتراك…' : 'Loading subscription…'}</p>
         )}

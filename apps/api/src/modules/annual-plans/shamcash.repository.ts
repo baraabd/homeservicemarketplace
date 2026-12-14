@@ -1,3 +1,5 @@
+import { annualSandboxEnabled } from './annual-payment-mode';
+import { activeAnnualProvider } from './annual-provider';
 import { createHash } from 'node:crypto';
 import type { AnnualPlan } from '@homeservicemarketplace/contracts';
 import type { Prisma, PrismaTx } from '@homeservicemarketplace/database';
@@ -6,6 +8,7 @@ import {
   getShamCashConfig,
   isAnnualMarket,
   lockAnnualProvider,
+  resolveAnnualMembership,
   readAnnualPlan,
 } from './annual-plan-resolver';
 import {
@@ -24,20 +27,7 @@ export function digest(value: unknown) {
 export async function annualOwner(tx: PrismaTx, userId: string, lock = false) {
   const read = () =>
     tx.providerProfile.findFirst({
-      where: {
-        userId,
-        deletedAt: null,
-        status: 'ACTIVE',
-        user: {
-          is: {
-            isActive: true,
-            providerRoleRevokedAt: null,
-            status: 'ACTIVE',
-            deletedAt: null,
-            userRoles: { some: { role: { name: 'provider', deletedAt: null } } },
-          },
-        },
-      },
+      where: { ...activeAnnualProvider, userId },
       select: { id: true, serviceAreaCountry: true, serviceAreaCountryCode: true },
     });
   const owner = await read();
@@ -111,6 +101,8 @@ export async function pendingReviewProblem(tx: PrismaTx, providerProfileId: stri
 }
 
 export async function canChange(tx: PrismaTx, providerProfileId: string) {
+  if (annualSandboxEnabled() && (await resolveAnnualMembership(tx, providerProfileId)).simulation)
+    throw conflict('SIMULATION_ACTIVE');
   const pending = await pendingReviewProblem(tx, providerProfileId);
   if (pending) throw conflict(pending);
   const periods = await paymentPeriods(tx, providerProfileId, new Date());

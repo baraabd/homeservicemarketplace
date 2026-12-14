@@ -424,3 +424,145 @@ describe('Provider annual checkout', () => {
     expect(mock.history.get).toHaveLength(0);
   });
 });
+
+describe('Annual plan simulation', () => {
+  const base = admin + '/sandbox';
+  const provider = { id: 'provider-1', displayName: 'MeBot', city: 'Aleppo' };
+  const url = base + '/' + provider.id;
+  const simulation = { endsAt: '2035-02-01T12:00:00Z' };
+  const view = {
+    provider,
+    version: 4,
+    current: basic,
+    history: [],
+    simulation: null,
+    blocked: false,
+  };
+  const sandbox = {
+    plans: [...plans, business],
+    history: [],
+    shamCash,
+    paymentMode: 'SANDBOX',
+    sandboxEnabled: true,
+  };
+  async function search(data: unknown = view) {
+    mock.onGet(admin).reply(200, sandbox);
+    mock.onGet(base, { params: { q: 'MeBot' } }).reply(200, { items: [provider] });
+    mock.onGet(url).reply(200, data);
+    mount(true);
+    fireEvent.click(await screen.findByRole('button', { name: 'Test subscriptions' }));
+    fireEvent.change(await screen.findByRole('searchbox'), { target: { value: ' MeBot ' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+    fireEvent.click(await screen.findByRole('button', { name: /MeBot/ }));
+    await screen.findByText('Current plan');
+  }
+  function changeReason(value = 'Compare nearby jobs') {
+    fireEvent.change(screen.getByRole('textbox', { name: 'Reason for change' }), {
+      target: { value },
+    });
+  }
+  function review() {
+    fireEvent.click(screen.getByRole('button', { name: 'Review change' }));
+    expect(mock.history.post).toHaveLength(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm change' }));
+  }
+  it.each([{ paymentMode: 'LIVE' }, { sandboxEnabled: false }])(
+    'requires explicit sandbox access (%j)',
+    async (flags) => {
+      mock.onGet(admin).reply(200, { ...sandbox, ...flags });
+      mount(true);
+      await screen.findByRole('button', { name: 'Edit Silver' });
+      expect(screen.queryByRole('button', { name: 'Test subscriptions' })).toBeNull();
+      expect(mock.history.get.some((r) => r.url?.startsWith(base))).toBe(false);
+    },
+  );
+  it('previews benefits and submits a versioned grant after a separate review', async () => {
+    mock.onPost(url).reply(200, {
+      ...view,
+      version: 5,
+      current: silver,
+      simulation,
+      history: [
+        {
+          action: 'GRANT',
+          version: 5,
+          planCode: 'pro',
+          startsAt: '2035-01-02T12:00:00Z',
+          endsAt: simulation.endsAt,
+          changedByAdminId: identity.id,
+          reason: 'Compare nearby jobs',
+        },
+      ],
+    });
+    await search();
+    expect(screen.getByRole('radio', { name: /Workshops/ })).toBeDisabled();
+    fireEvent.click(screen.getByRole('radio', { name: 'Silver' }));
+    expect(screen.getByRole('cell', { name: '10 km' })).toBeVisible();
+    expect(screen.getByRole('rowheader', { name: 'Portfolio images' })).toBeVisible();
+    changeReason('  abc ');
+    const button = screen.getByRole('button', { name: 'Review change' });
+    expect(button).toBeDisabled();
+    changeReason();
+    fireEvent.change(screen.getByRole('spinbutton'), { target: { value: '366' } });
+    expect(button).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: '30' }));
+    review();
+    await screen.findByText(/Change saved/);
+    expect(mock.history.post).toHaveLength(1);
+    expect(JSON.parse(mock.history.post[0].data)).toEqual({
+      action: 'GRANT',
+      expectedVersion: 4,
+      planCode: 'pro',
+      planVersion: silver.version,
+      durationDays: 30,
+      reason: 'Compare nearby jobs',
+    });
+    fireEvent.click(screen.getByText(/Provider test history/));
+    expect(screen.getByText('Compare nearby jobs')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Revert test' })).toBeVisible();
+  });
+  it.each([
+    ['Simulate expiry', 'EXPIRE'],
+    ['Revert test', 'REVERT'],
+  ])('confirms %s and omits grant-only fields', async (label, action) => {
+    mock.onPost(url).reply(200, { ...view, version: 5 });
+    await search({ ...view, current: gold, simulation });
+    fireEvent.click(screen.getByRole('button', { name: label }));
+    changeReason();
+    review();
+    await screen.findByText(/Change saved/);
+    expect(JSON.parse(mock.history.post[0].data)).toEqual({
+      expectedVersion: 4,
+      reason: 'Compare nearby jobs',
+      action,
+    });
+    expect(screen.queryByRole('button', { name: label })).toBeNull();
+  });
+  it('prevents a conflicting test while a payment or subscription exists', async () => {
+    await search({ ...view, blocked: true });
+    expect(screen.getByText(/A payment or subscription/)).toBeVisible();
+    expect(screen.queryByRole('radio')).toBeNull();
+  });
+  it('stops stale actions and requires a fresh account read after a version conflict', async () => {
+    mock.onPost(url).reply(409);
+    await search();
+    fireEvent.click(screen.getByRole('radio', { name: 'Silver' }));
+    changeReason();
+    review();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Details changed');
+    expect(screen.queryByRole('button', { name: 'Confirm change' })).toBeNull();
+    mock.onGet(url).reply(200, { ...view, blocked: true });
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh account' }));
+    await screen.findByText(/A payment or subscription/);
+    expect(mock.history.post).toHaveLength(1);
+  });
+  it('shows a simulated plan in Arabic without enabling checkout', async () => {
+    localStorage.setItem('hsm.lang', 'ar');
+    mock.onGet(catalog).reply(200, { plans, current: silver, simulation, shamCash });
+    mock.onGet(payments).reply(200, { ...account, paymentMode: 'SANDBOX' });
+    mount();
+    expect(await screen.findByText(/اشتراك تجريبي بلا رسوم/)).toBeVisible();
+    expect(screen.getByRole('button', { name: 'ترقية إلى الذهبية' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'انتقال إلى المجانية' })).toBeDisabled();
+  });
+});

@@ -32,6 +32,21 @@ read-only for dependency and Prisma diagnostics. They do not automatically
 regenerate the client. The separate PowerShell launcher described below keeps
 its read-only preflight; run `pnpm dev:prepare` before it when necessary.
 
+## A compiled service is missing after switching branches
+
+If Nest reports zero TypeScript errors and Node then reports
+`MODULE_NOT_FOUND` for a local service such as `./annual-sandbox.service`,
+stop the watcher with Ctrl+C and restart with `pnpm dev` from the repository
+root. The preflight compares runtime TypeScript sources in `apps/api/src`
+with their JavaScript outputs in `apps/api/dist`. A missing output invalidates
+only `apps/api/.cache/api-dev.tsbuildinfo`. The next compilation regenerates
+the missing module. Complete builds keep their incremental cache.
+
+`pnpm dev:doctor` reports the missing outputs without modifying the cache.
+If the source file itself is missing, verify your checkout. To force a clean
+API build and start the watcher, run
+`pnpm --filter @homeservicemarketplace/api dev:clean` with the old watcher stopped.
+
 ## Recovery on Windows, macOS and Linux
 
 Stop this repository's API and web watchers in their terminals first. On

@@ -1,5 +1,8 @@
 import type {
   AnnualCatalog,
+  AnnualSandboxProvider,
+  AnnualSandboxView,
+  AnnualSandboxChange,
   AnnualPlan,
   AnnualPlanCode,
   ShamCashConfig,
@@ -42,10 +45,14 @@ export interface Payments {
   paymentMode?: AnnualCatalog['paymentMode'];
 }
 
-export type ProviderCatalog = Pick<AnnualCatalog, 'plans' | 'shamCash'> & { current: AnnualPlan };
+export type ProviderCatalog = Pick<AnnualCatalog, 'plans' | 'shamCash'> & {
+  current: AnnualPlan;
+  simulation?: AnnualSandboxView['simulation'];
+};
 
 export const annualKeys = {
   admin: (id: string) => ['admin', 'annual-plans', id] as const,
+  sandbox: (adminId: string) => ['admin', 'annual-sandbox', adminId] as const,
   queue: (id: string) => ['admin', 'annual-payments', id] as const,
   mine: (id: string) => ['provider', 'annual-plans', id] as const,
 };
@@ -124,4 +131,35 @@ export async function submitProof(
 
 export async function switchToBasic(subscriptionId: string) {
   await api.post(`${provider}/basic`, { subscriptionId });
+}
+
+export async function searchSandboxProviders(q: string, signal: AbortSignal) {
+  const { data } = await api.get<{ items: AnnualSandboxProvider[] }>(`${admin}/sandbox`, {
+    params: { q },
+    signal,
+  });
+  if (!Array.isArray(data?.items)) throw new Error('Invalid sandbox search');
+  return data.items;
+}
+
+const sandboxPath = (id: string) => `${admin}/sandbox/${encodeURIComponent(id)}`;
+
+function readSandbox(data: AnnualSandboxView, id: string) {
+  if (
+    data?.provider?.id !== id ||
+    !data?.current?.code ||
+    !Array.isArray(data.history) ||
+    !Number.isInteger(data.version) ||
+    typeof data.blocked !== 'boolean'
+  )
+    throw new Error('Invalid sandbox profile');
+  return data;
+}
+
+export async function getSandbox(id: string, signal: AbortSignal) {
+  return readSandbox((await api.get<AnnualSandboxView>(sandboxPath(id), { signal })).data, id);
+}
+
+export async function changeSandbox(id: string, change: AnnualSandboxChange) {
+  return readSandbox((await api.post<AnnualSandboxView>(sandboxPath(id), change)).data, id);
 }

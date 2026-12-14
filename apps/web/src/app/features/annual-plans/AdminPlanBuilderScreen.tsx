@@ -1,6 +1,15 @@
 import { lazy, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Clock3, Layers3, Pencil, QrCode, Receipt, RefreshCw, ShieldCheck } from 'lucide-react';
+import {
+  Clock3,
+  FlaskConical,
+  Layers3,
+  Pencil,
+  QrCode,
+  Receipt,
+  RefreshCw,
+  ShieldCheck,
+} from 'lucide-react';
 import type {
   AnnualPlan,
   AnnualPlanAudit,
@@ -70,7 +79,11 @@ function History({ items }: { items: AnnualPlanAudit[] }) {
   );
 }
 
-type Panel = 'plans' | 'gateway' | 'payments' | 'history' | 'specialties' | 'jobs';
+const SubscriptionSandbox = lazy(() =>
+  import('./SubscriptionSandbox').then((module) => ({ default: module.SubscriptionSandbox })),
+);
+
+type Panel = 'sandbox' | 'plans' | 'gateway' | 'payments' | 'history' | 'specialties' | 'jobs';
 
 export function AdminPlanBuilderScreen() {
   const { lang, dir } = useLang();
@@ -98,8 +111,11 @@ export function AdminPlanBuilderScreen() {
     gcTime: 0,
   });
   const count = queue.data?.filter((p) => p.status === 'pending_review').length;
+  const sandboxEnabled =
+    catalog.data?.paymentMode === 'SANDBOX' && catalog.data.sandboxEnabled === true;
   const tabs = [
     ['plans', Layers3, ar ? 'الباقات' : 'Plans'],
+    ['sandbox', FlaskConical, ar ? 'اختبار الاشتراكات' : 'Test subscriptions'],
     ['payments', Receipt, ar ? 'الإيصالات' : 'Receipts'],
     ['gateway', QrCode, ar ? 'شام كاش' : 'ShamCash'],
     ['history', Clock3, ar ? 'سجل التغييرات' : 'History'],
@@ -153,27 +169,31 @@ export function AdminPlanBuilderScreen() {
       </div>
       {(!editing || catalog.isError) && (
         <div className="ap-tabs">
-          {tabs.map(([key, Icon, title]) => (
-            <button
-              type="button"
-              key={key}
-              aria-pressed={key === panel}
-              onClick={() => {
-                setPanel(key);
-                setSaved(false);
-                if (key === 'gateway' && catalog.data) setEditing(catalog.data.shamCash);
-              }}
-            >
-              <Icon size={16} aria-hidden />
-              {title}
-              {key === 'payments' && !!count && <span className="ap-count">{count}</span>}
-            </button>
-          ))}
+          {tabs
+            .filter(([key]) => key !== 'sandbox' || sandboxEnabled)
+            .map(([key, Icon, title]) => (
+              <button
+                type="button"
+                key={key}
+                aria-pressed={key === panel}
+                onClick={() => {
+                  setPanel(key);
+                  setSaved(false);
+                  if (key === 'gateway' && catalog.data) setEditing(catalog.data.shamCash);
+                }}
+              >
+                <Icon size={16} aria-hidden />
+                {title}
+                {key === 'payments' && !!count && <span className="ap-count">{count}</span>}
+              </button>
+            ))}
           <button
             type="button"
             onClick={() => {
               void catalog.refetch();
               void queue.refetch();
+              if (panel === 'sandbox')
+                void client.invalidateQueries({ queryKey: annualKeys.sandbox(id) });
             }}
             disabled={catalog.isFetching || queue.isFetching}
             aria-label={ar ? 'تحديث بيانات الاشتراك' : 'Refresh subscription data'}
@@ -189,7 +209,7 @@ export function AdminPlanBuilderScreen() {
             : 'Live collection is off on the server. You can still configure plans and payment details.'}
         </p>
       )}
-      {catalog.data?.paymentMode === 'SANDBOX' && (
+      {catalog.data?.paymentMode === 'SANDBOX' && panel !== 'sandbox' && (
         <p className="ap-notice ap-wait" role="status">
           {ar
             ? 'بيئة اختبار. استخدم حسابًا وإيصالات تجريبية فقط.'
@@ -223,6 +243,18 @@ export function AdminPlanBuilderScreen() {
           onCancel={cancel}
           onSaved={onSaved}
         />
+      ) : panel === 'sandbox' ? (
+        sandboxEnabled ? (
+          <AsyncBoundary>
+            <SubscriptionSandbox key={id} adminId={id} plans={catalog.data.plans} />
+          </AsyncBoundary>
+        ) : (
+          <p role="alert" className="ap-notice">
+            {ar
+              ? 'اختبار الاشتراكات غير متاح في هذه البيئة.'
+              : 'Subscription testing is unavailable in this environment.'}
+          </p>
+        )
       ) : panel === 'history' ? (
         <History items={catalog.data.history} />
       ) : panel === 'payments' ? (
