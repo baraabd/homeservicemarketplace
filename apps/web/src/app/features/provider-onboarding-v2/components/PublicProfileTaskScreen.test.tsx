@@ -420,13 +420,14 @@ describe('the customer preview', () => {
 });
 
 describe('the portfolio', () => {
+  const blobPrefix = `blob:${window.location.origin}/`;
   function stubPreviews() {
     const revokeObjectURL = vi.fn();
     let sequence = 0;
     vi.stubGlobal(
       'URL',
       class extends URL {
-        static createObjectURL = vi.fn(() => 'blob:selection-' + ++sequence);
+        static createObjectURL = vi.fn(() => `${blobPrefix}selection-${++sequence}`);
         static revokeObjectURL = revokeObjectURL;
       },
     );
@@ -445,25 +446,44 @@ describe('the portfolio', () => {
     select();
     expect(screen.getByAltText(PUBLIC_PROFILE_COPY.ar.selectedPhoto)).toHaveAttribute(
       'src',
-      'blob:selection-1',
+      `${blobPrefix}selection-1`,
     );
     fireEvent.click(screen.getByRole('checkbox'));
     select();
-    expect(revoke).toHaveBeenCalledWith('blob:selection-1');
+    expect(revoke).toHaveBeenCalledWith(`${blobPrefix}selection-1`);
     expect(screen.getByRole('checkbox')).not.toBeChecked();
     expect(screen.getByTestId('portfolio-consent-agree')).toBeDisabled();
     expect(screen.getByTestId('portfolio-selected-preview')).toHaveAttribute(
       'src',
-      'blob:selection-2',
+      `${blobPrefix}selection-2`,
     );
     fireEvent.click(screen.getByTestId('portfolio-consent-cancel'));
-    expect(revoke).toHaveBeenCalledWith('blob:selection-2');
+    expect(revoke).toHaveBeenCalledWith(`${blobPrefix}selection-2`);
     select();
     expect(view.container).not.toHaveTextContent('private-name');
     expect(mock.history.post).toHaveLength(0);
     view.unmount();
-    expect(revoke).toHaveBeenCalledWith('blob:selection-3');
+    expect(revoke).toHaveBeenCalledWith(`${blobPrefix}selection-3`);
     expect(revoke).toHaveBeenCalledTimes(3);
+  });
+
+  it.each([
+    'https://outside.invalid/photo',
+    'blob:https://outside.invalid/id',
+    'data:text/html,test',
+  ])('keeps a non-local preview source out of the DOM (%s)', async (source) => {
+    stubPreviews();
+    vi.mocked(URL.createObjectURL).mockReturnValueOnce(source);
+    renderScreen(DRAFT(), 'en', true, 'portfolio');
+    const input = await screen.findByTestId('portfolio-file-input');
+    await waitFor(() => expect(input).toBeEnabled());
+    fireEvent.change(input, {
+      target: { files: [new File(['image'], 'work.jpg', { type: 'image/jpeg' })] },
+    });
+    expect(screen.queryByTestId('portfolio-selected-preview')).toBeNull();
+    expect(screen.getByText(EN.previewLoadFailed)).toBeVisible();
+    expect(screen.getByRole('checkbox')).not.toBeChecked();
+    expect(mock.history.post).toHaveLength(0);
   });
 
   it('shows transfer progress and releases the local preview only after attachment succeeds', async () => {
@@ -511,7 +531,7 @@ describe('the portfolio', () => {
     expect(revoke).not.toHaveBeenCalled();
     await act(async () => finishAttach());
     await waitFor(() => expect(screen.queryByTestId('portfolio-consent')).toBeNull());
-    expect(revoke).toHaveBeenCalledWith('blob:selection-1');
+    expect(revoke).toHaveBeenCalledWith(`${blobPrefix}selection-1`);
   });
 
   it('explains that photos are optional and does not announce uploads when none exist', async () => {
@@ -698,7 +718,10 @@ describe('the portfolio', () => {
     ]);
     mock.onGet(url).reply(200, new Blob(['image'], { type: 'image/png' }));
     const view = renderScreen(DRAFT(), 'ar', true, 'portfolio');
-    expect(await screen.findByAltText('Kitchen')).toHaveAttribute('src', 'blob:selection-1');
+    expect(await screen.findByAltText('Kitchen')).toHaveAttribute(
+      'src',
+      `${blobPrefix}selection-1`,
+    );
     expect(screen.getByTestId('portfolio-item-own')).toHaveTextContent(
       PORTFOLIO_COPY.ar.moderationPending,
     );
@@ -708,7 +731,7 @@ describe('the portfolio', () => {
       url,
     ]);
     view.unmount();
-    expect(revoke).toHaveBeenCalledWith('blob:selection-1');
+    expect(revoke).toHaveBeenCalledWith(`${blobPrefix}selection-1`);
   });
 
   it('never sends a pending photo preview to an external URL', async () => {

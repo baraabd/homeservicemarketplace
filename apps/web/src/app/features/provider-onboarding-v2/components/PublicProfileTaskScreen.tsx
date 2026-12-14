@@ -156,11 +156,23 @@ export function PublicProfileTaskScreen({
   const reportImageFailure = useCallback(() => setImageFailed(true), []);
   const fileInput = useRef<HTMLInputElement>(null);
 
-  const [selection, setSelection] = useState<{ file: File; previewUrl?: string } | null>(null);
-  const previewUrl = selection?.previewUrl;
+  const [selection, setSelection] = useState<File | null>(null);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   useEffect(() => {
     if (previewUrl) return () => URL.revokeObjectURL(previewUrl);
   }, [previewUrl]);
+
+  // Keep the picked file independent of the image source. Even when a preview
+  // is unavailable, the original can still go through the validated upload.
+  const selectFile = useCallback((file: File | null) => {
+    setSelection(file);
+    try {
+      setPreviewUrl(file ? URL.createObjectURL(file) : null);
+    } catch {
+      setPreviewUrl(null);
+    }
+  }, []);
+
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [technicalFailure, setTechnicalFailure] = useState<OnboardingTechnicalFailure | null>(null);
   const [progress, setProgress] = useState<number | 'saving' | null>(null);
@@ -245,7 +257,7 @@ export function PublicProfileTaskScreen({
           // than recording agreement to text nobody saw.
           publicationRightAckVersion: ack.version,
         });
-        setSelection(null);
+        selectFile(null);
         setConsent(false);
         uploadAttempt.current = null;
         if (view.deferredSteps?.some((step) => step.taskId === 'PORTFOLIO')) {
@@ -270,7 +282,7 @@ export function PublicProfileTaskScreen({
         throw err;
       }
     },
-    [ack.version, createItem, refreshDeferredReminder, view.deferredSteps],
+    [ack.version, createItem, refreshDeferredReminder, selectFile, view.deferredSteps],
   );
 
   const startUpload = () => {
@@ -278,7 +290,7 @@ export function PublicProfileTaskScreen({
     uploadActive.current = true;
     setProgress(0);
     trackExternalWork(
-      runUpload(selection.file).finally(() => {
+      runUpload(selection).finally(() => {
         uploadActive.current = false;
         setProgress(null);
       }),
@@ -294,24 +306,18 @@ export function PublicProfileTaskScreen({
     setConsent(false);
     setTechnicalFailure(null);
     if (!PROVIDER_PORTFOLIO_CONTENT_TYPES.some((type) => type === file.type)) {
-      setSelection(null);
+      selectFile(null);
       setUploadError('DISALLOWED_FORMAT');
       discardFailedUploads(PORTFOLIO_UPLOAD_WORK);
       return;
     }
     setUploadError(null);
-    // Keep the original file available for retry. A browser without an image
-    // preview can still submit it through the validated upload pipeline.
-    try {
-      setSelection({ file, previewUrl: URL.createObjectURL(file) });
-    } catch {
-      setSelection({ file });
-    }
+    selectFile(file);
   };
 
   const discardSelection = () => {
     uploadAttempt.current = null;
-    setSelection(null);
+    selectFile(null);
     setConsent(false);
     setUploadError(null);
     setTechnicalFailure(null);
@@ -468,18 +474,14 @@ export function PublicProfileTaskScreen({
           does not appear on the approved screen at rest. */}
       {selection ? (
         <ProviderCard className="flex flex-col gap-3 p-4" data-testid="portfolio-consent">
-          {previewUrl ? (
+          {previewUrl?.startsWith(`blob:${window.location.origin}/`) ? (
             <img
               key={previewUrl}
               src={previewUrl}
               alt={copy.selectedPhoto}
               data-testid="portfolio-selected-preview"
               className="h-40 w-full rounded-pv-control bg-pv-surface-sunken object-contain"
-              onError={() =>
-                setSelection((current) =>
-                  current?.previewUrl === previewUrl ? { file: current.file } : current,
-                )
-              }
+              onError={() => setPreviewUrl((current) => (current === previewUrl ? null : current))}
             />
           ) : (
             <p role="status" className="text-pv-help leading-pv-help text-pv-muted">
