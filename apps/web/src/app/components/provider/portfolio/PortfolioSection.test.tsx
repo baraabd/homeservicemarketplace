@@ -221,6 +221,46 @@ describe('uploading', () => {
     expect(confirm).toBeEnabled();
   });
 
+  it('automatically reports a failed profile presign without identifiers, private paths or image data', async () => {
+    mock.onPost('/v1/media/presigned-url').reply(503, {
+      error: {
+        code: 'DEPENDENCY_UNAVAILABLE',
+        details: { reason: 'MEDIA_STORAGE_UNAVAILABLE', path: '/private/uploads' },
+        requestId: 'profile-photo-503',
+      },
+    });
+    mock.onPost('/v1/technical/incidents/report').reply(202, { id: 'profile-photo' });
+    renderSection('ar');
+    await screen.findByTestId('portfolio-empty');
+    fireEvent.change(screen.getByLabelText(PORTFOLIO_COPY.ar.fileInputLabel), {
+      target: {
+        files: [new File(['private-bytes'], 'private-customer.jpg', { type: 'image/jpeg' })],
+      },
+    });
+    const panel = await screen.findByTestId('portfolio-consent');
+    fireEvent.click(within(panel).getByRole('checkbox'));
+    fireEvent.click(within(panel).getByRole('button', { name: PORTFOLIO_COPY.ar.addButton }));
+    expect(await screen.findByTestId('portfolio-error')).toHaveTextContent(
+      PORTFOLIO_COPY.ar.errDEPENDENCY_UNAVAILABLE,
+    );
+    expect(
+      within(panel).getByRole('button', { name: PORTFOLIO_COPY.ar.uploadRetry }),
+    ).toBeEnabled();
+    await waitFor(() => expect(mock.history.post).toHaveLength(2));
+    const report = mock.history.post[1];
+    expect(report.url).toBe('/v1/technical/incidents/report');
+    expect(JSON.parse(report.data)).toEqual({
+      source: 'FRONTEND',
+      application: 'PROVIDER',
+      code: 'DEPENDENCY_UNAVAILABLE',
+      route: '/v1/media/presigned-url',
+      operation: 'portfolio_upload',
+      requestId: 'profile-photo-503',
+      statusCode: 503,
+      diagnostics: { page: '/provider/profile', method: 'POST', online: true },
+    });
+  });
+
   it('renders a localised message for a server refusal code', async () => {
     mock.onPost('/v1/media/presigned-url').reply(400, {
       success: false,

@@ -417,7 +417,12 @@ test.describe.serial('R08 Provider V2 all-field authority — real browser, API 
       nodes.map((n) => (n.getAttribute('data-testid') ?? '').replace('specialty-choice-', '')),
     );
     expect(offered.length).toBeGreaterThanOrEqual(2);
-    shared.specialtyIds = offered.slice(0, 2);
+    shared.specialtyIds = offered.slice(0, 1);
+    // Services precede the market choice. Basic must already apply.
+    expect((await draftOf(shared.account)).data).toMatchObject({
+      planCode: 'basic',
+      maxSpecialties: 1,
+    });
 
     const selected = await acknowledged(
       page,
@@ -433,6 +438,14 @@ test.describe.serial('R08 Provider V2 all-field authority — real browser, API 
     // nothing until an administrator approves it.
     expect(selected.data.specialtyLeafIds).toEqual([]);
     expect(selected.data.primarySpecialtyId).toBe(shared.specialtyIds[0]);
+    await expect(page.getByTestId(`specialty-choice-${offered[1]}`)).toBeDisabled();
+    await expect(page.getByTestId('specialty-plan-notice')).toBeVisible();
+    const excess = await api(shared.account.jar, '/v1/me/provider/onboarding/steps/SPECIALTIES', {
+      method: 'PATCH',
+      body: { version: selected.version, specialtyLeafIds: offered.slice(0, 2) },
+    });
+    expect(excess.status).toBe(400);
+    expect(excess.body).toMatchObject({ error: { details: { reason: 'SPECIALTY_LIMIT' } } });
 
     await openTask(page, 'SERVICES_EXPERIENCE', '#experience');
     const thisYear = new Date().getUTCFullYear();
@@ -708,8 +721,7 @@ test.describe.serial('R08 Provider V2 all-field authority — real browser, API 
   });
 
   test('REVIEW_SUBMISSION: consent and submission, which grant no work access', async () => {
-    // Both applications predate the work-area choice. Once Syria is saved,
-    // a real administrator may grant only the Basic plan's single specialty.
+    // The pre-market service choice is still the only one pending for review.
     expect((await draftOf(shared.account)).data.maxSpecialties).toBe(1);
     const admin = await adminJar();
     const pending = await api<{
@@ -722,24 +734,15 @@ test.describe.serial('R08 Provider V2 all-field authority — real browser, API 
     expect(applications.map((item) => item.serviceCategoryId).sort()).toEqual(
       [...shared.specialtyIds].sort(),
     );
-    const review = (index: number, action: 'APPROVE' | 'REJECT') => {
-      const match = applications.find(
-        (item) => item.serviceCategoryId === shared.specialtyIds[index],
-      );
-      if (!match) throw new Error('Pending specialty was not found for the provider');
-      return api(admin, `/v1/admin/category-applications/${match.id}/review`, {
+    const decision = await api(
+      admin,
+      `/v1/admin/category-applications/${applications[0].id}/review`,
+      {
         method: 'PATCH',
-        body: {
-          action,
-          ...(action === 'REJECT' ? { notes: 'Current plan permits one specialty' } : {}),
-        },
-      });
-    };
-    expect((await review(0, 'APPROVE')).status).toBe(200);
-    const excess = await review(1, 'APPROVE');
-    expect(excess.status).toBe(409);
-    expect(excess.body).toMatchObject({ error: { details: { reason: 'SPECIALTY_LIMIT' } } });
-    expect((await review(1, 'REJECT')).status).toBe(200);
+        body: { action: 'APPROVE' },
+      },
+    );
+    expect(decision.status).toBe(200);
     const reviewed = await draftOf(shared.account);
     expect(reviewed.data.specialtyLeafIds).toEqual([shared.specialtyIds[0]]);
     expect(reviewed.data.pendingSpecialtyIds).toEqual([]);

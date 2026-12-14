@@ -84,6 +84,19 @@ export function classifyStorageFault(err: unknown): StorageFaultOutcome {
   return 'unavailable';
 }
 
+// Only these bounded codes are shared with clients and technical incidents.
+// A missing ancestor during a write is an outage, not a missing user file.
+export function mediaStorageReason(error: unknown) {
+  switch (classifyStorageFault(error)) {
+    case 'misconfigured':
+      return 'MEDIA_STORAGE_MISCONFIGURED';
+    case 'denied':
+      return 'MEDIA_STORAGE_ACCESS_DENIED';
+    default:
+      return 'MEDIA_STORAGE_UNAVAILABLE';
+  }
+}
+
 /** Fingerprint of a bucket name: stable and short, but not the name. The doctor
  *  and the inventory use it so neither output carries a bucket name. */
 export function bucketRef(bucket: string): string {

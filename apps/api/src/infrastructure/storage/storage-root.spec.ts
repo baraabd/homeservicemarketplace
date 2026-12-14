@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import os, { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
 
 import type { AppConfigService } from '../../config/app-config.service';
@@ -69,6 +69,31 @@ describe('storage root identity (R20)', () => {
       expect(fromApi.path).toBe(fromRepository.path);
       expect(fromApi.path).toBe(join(root, '.media-uploads'));
       expect(fromApi.source).toBe('workspace-default');
+    });
+
+    it.each([
+      ['/var/lib/hsm/media', '.media-uploads'],
+      ['/var/lib/hsm/restricted', '.restricted-uploads'],
+    ])('ignores a stale Docker %s path on Windows only when missing', (configured, name) => {
+      const platform = jest.spyOn(os, 'platform').mockReturnValue('win32');
+      const lstat = jest.spyOn(fs, 'lstatSync');
+      try {
+        lstat.mockImplementationOnce(() => {
+          throw Object.assign(new Error('missing mount'), { code: 'ENOENT' });
+        });
+        expect(resolveLocalRoot(configured, name)).toEqual({
+          path: join(root, name),
+          source: 'workspace-default',
+        });
+        lstat.mockImplementationOnce(() => {
+          throw Object.assign(new Error('access denied'), { code: 'EACCES' });
+        });
+        expect(() => resolveLocalRoot(configured, name)).toThrow(new StorageFaultError('denied'));
+        expect(resolveLocalRoot(root, name)).toEqual({ path: root, source: 'configured' });
+      } finally {
+        lstat.mockRestore();
+        platform.mockRestore();
+      }
     });
 
     it('preserves a sole existing API-local root without moving its bytes', async () => {

@@ -294,6 +294,44 @@ d('Provider portfolio HTTP lifecycle with real local storage and Postgres', () =
     await expectOwnerBytes(first.item, imageBytes[0]);
   });
 
+  it('resolves an earlier optional reminder once after saving from an accepted profile', async () => {
+    const incident = await prisma.technicalIncident.create({
+      data: {
+        fingerprint: P,
+        title: 'Synthetic image outage',
+        route: '/v1/media/presigned-url',
+        code: 'DEPENDENCY_UNAVAILABLE',
+      },
+    });
+    try {
+      await prisma.providerOnboardingDraft.create({
+        data: {
+          providerProfileId: PROFILE,
+          currentStep: 'PORTFOLIO',
+          policyVersion: 'p1',
+          version: 3,
+        },
+      });
+      const reminder = await prisma.providerOnboardingDeferral.create({
+        data: { providerProfileId: PROFILE, taskId: 'PORTFOLIO', incidentId: incident.id },
+      });
+      await uploadAndAttach(imageBytes[0], 'Later photo');
+      expect(
+        await prisma.providerOnboardingDeferral.findUniqueOrThrow({ where: { id: reminder.id } }),
+      ).toMatchObject({ resolvedAt: expect.any(Date) });
+      await uploadAndAttach(imageBytes[1], 'Another photo');
+      expect(
+        await prisma.providerOnboardingDraft.findUniqueOrThrow({
+          where: { providerProfileId: PROFILE },
+        }),
+      ).toMatchObject({ version: 4 });
+    } finally {
+      await prisma.providerOnboardingDeferral.deleteMany({ where: { incidentId: incident.id } });
+      await prisma.providerOnboardingDraft.deleteMany({ where: { providerProfileId: PROFILE } });
+      await prisma.technicalIncident.delete({ where: { id: incident.id } });
+    }
+  });
+
   it('reports truly missing bytes as 404, preserves the editable item and recovers through a fresh upload', async () => {
     const lost = await uploadAndAttach(imageBytes[0], 'Lost work sample');
     await rm(join(storageRoot, lost.storageKey));

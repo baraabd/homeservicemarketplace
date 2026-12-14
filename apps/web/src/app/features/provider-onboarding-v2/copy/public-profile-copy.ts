@@ -24,6 +24,7 @@ export interface PublicProfileCopy {
   titlePlaceholder: string;
   titleTooShort: (min: string) => string;
   titleRecoveryHint: string;
+  previewMissingName: string;
   previewMissingTitle: string;
   titleRefusal: Record<string, string>;
 
@@ -37,7 +38,7 @@ export interface PublicProfileCopy {
   bioApprovedHint: string;
   /** The panel that shows what a customer will read. */
   previewTitle: string;
-  /** "Aleppo • 15 km radius • 14 years experience" — composed from the draft. */
+  /** "Aleppo • 15 km radius • 14 years of experience" — composed from the draft. */
   previewLine: (city: string, km: number, years: number) => string;
   /** The approved portfolio screen. */
   uploadPrompt: string;
@@ -100,12 +101,19 @@ export interface PublicProfileCopy {
   offline: string;
 }
 
+const arabicExperience = new Intl.NumberFormat('ar', {
+  style: 'unit',
+  unit: 'year',
+  unitDisplay: 'long',
+});
+
 export const PUBLIC_PROFILE_COPY: Record<Lang, PublicProfileCopy> = {
   en: {
     bioApprovedLabel: 'Tell customers about your experience',
     bioApprovedHint: 'Use clear language and avoid phone numbers or private addresses.',
     previewTitle: 'Customer preview',
-    previewLine: (city, km, years) => `${city} • ${km} km radius • ${years} years experience`,
+    previewLine: (city, km, years) =>
+      `${city} • ${km} km radius • ${years} ${years === 1 ? 'year' : 'years'} of experience`,
     uploadPrompt: 'Take a photo or choose from gallery',
     uploadHint: 'Crop and reorder before saving.',
     coverPhoto: 'Cover photo',
@@ -142,7 +150,8 @@ export const PUBLIC_PROFILE_COPY: Record<Lang, PublicProfileCopy> = {
     titleTooShort: (min) => `Use at least ${min} characters so customers know what you do.`,
     titleRecoveryHint:
       'Your saved professional title is missing or incomplete. Add a short trade name to complete this task.',
-    previewMissingTitle: 'Your professional title will appear here after it is saved.',
+    previewMissingName: 'Your display name',
+    previewMissingTitle: 'Your profession',
     titleRefusal: {
       TOO_SHORT: 'That is too short to tell a customer anything.',
       TOO_LONG: 'That is too long for a title.',
@@ -171,7 +180,7 @@ export const PUBLIC_PROFILE_COPY: Record<Lang, PublicProfileCopy> = {
     previewLegend: 'What customers see',
     previewHint: 'Built from the same data a customer request would return.',
     previewRefresh: 'Refresh preview',
-    previewEmptyAbout: 'Nothing here yet — add a title and a few sentences above.',
+    previewEmptyAbout: 'Your introduction will appear here as you type.',
     previewNoPhotos: 'No photos are visible to customers yet.',
     previewServicesLabel: 'Services',
     previewAreaLabel: 'Area',
@@ -201,7 +210,8 @@ export const PUBLIC_PROFILE_COPY: Record<Lang, PublicProfileCopy> = {
     bioApprovedLabel: 'عرّف العملاء بخبرتك',
     bioApprovedHint: 'اكتب بلغة واضحة وتجنب أرقام الهاتف والعناوين الخاصة.',
     previewTitle: 'معاينة ما يراه العميل',
-    previewLine: (city, km, years) => `${city} • نطاق ${km} كم • خبرة ${years} عاماً`,
+    previewLine: (city, km, years) =>
+      `${city} • نطاق ${km} كم • خبرة ${arabicExperience.format(years)}`,
     uploadPrompt: 'التقط صورة أو اختر من المعرض',
     uploadHint: 'يمكنك القص وإعادة الترتيب قبل الحفظ.',
     coverPhoto: 'الصورة الرئيسية',
@@ -233,7 +243,8 @@ export const PUBLIC_PROFILE_COPY: Record<Lang, PublicProfileCopy> = {
     titleTooShort: (min) => `استخدم ${min} حرفاً على الأقل ليعرف العملاء ما تقدّمه.`,
     titleRecoveryHint:
       'المسمّى المهني المحفوظ مفقود أو غير مكتمل. أضف اسم مهنتك لإكمال هذه المهمة.',
-    previewMissingTitle: 'سيظهر مسمّاك المهني هنا بعد حفظه.',
+    previewMissingName: 'اسمك المهني',
+    previewMissingTitle: 'مهنتك',
     titleRefusal: {
       TOO_SHORT: 'هذا أقصر من أن يوضّح شيئاً للعميل.',
       TOO_LONG: 'هذا أطول من اللازم لمسمّى مهني.',
@@ -262,7 +273,7 @@ export const PUBLIC_PROFILE_COPY: Record<Lang, PublicProfileCopy> = {
     previewLegend: 'ما يراه العملاء',
     previewHint: 'مبني من البيانات نفسها التي سيحصل عليها طلب العميل.',
     previewRefresh: 'تحديث المعاينة',
-    previewEmptyAbout: 'لا يوجد شيء بعد — أضف مسمّى وبضع جمل أعلاه.',
+    previewEmptyAbout: 'ستظهر نبذتك هنا أثناء الكتابة.',
     previewNoPhotos: 'لا توجد صور ظاهرة للعملاء بعد.',
     previewServicesLabel: 'الخدمات',
     previewAreaLabel: 'المنطقة',

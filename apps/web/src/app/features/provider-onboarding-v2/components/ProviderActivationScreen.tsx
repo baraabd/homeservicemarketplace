@@ -162,6 +162,7 @@ export function ProviderActivationScreen({
         subtitle={copy.syncSubtitle}
         progress={5}
         onClose={backToProfile}
+        closeBusy={upgrade.isPending}
         padded={false}
         // The prototype pins a primary action to the bottom of this screen too
         // — `.hsm-sticky` with `Continue after sync`. Omitting it was the
@@ -352,6 +353,7 @@ export function ProviderActivationScreen({
       title={copy.activateTitle}
       progress={0}
       onClose={backToProfile}
+      closeBusy={upgrade.isPending}
       // The hero is FULL BLEED, so this screen supplies its own gutter.
       //
       // It used to take the shell's and cancel it with `-mx-4 -mt-4`, which

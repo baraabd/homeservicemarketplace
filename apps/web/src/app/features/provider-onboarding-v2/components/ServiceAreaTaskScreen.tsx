@@ -278,7 +278,7 @@ export function ServiceAreaTaskScreen({ view, lang, editable }: ServiceAreaTaskS
    * to a client constant. "Walking is 3 km" is a market judgement an operator
    * tunes per city, and a number invented here would be one the save refuses.
    */
-  const radiusKm = data.serviceAreaRadiusKm ?? policy?.suggestedKm ?? 0;
+  const radiusKm = data.matchingRadiusKm ?? data.serviceAreaRadiusKm ?? policy?.suggestedKm ?? 0;
 
   /**
    * Write the server's suggestion once, when nothing is stored.

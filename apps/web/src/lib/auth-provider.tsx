@@ -384,3 +384,13 @@ export function useAuth(): AuthContextValue {
   if (!ctx) throw new Error('useAuth must be used inside <AuthProvider>');
   return ctx;
 }
+
+/** Shared headers can also appear on public session-recovery screens. */
+export function SignOutAction({
+  children,
+}: {
+  children: (logout: AuthContextValue['logout']) => ReactNode;
+}) {
+  const session = useContext(AuthContext);
+  return session?.isAuthenticated ? children(session.logout) : null;
+}

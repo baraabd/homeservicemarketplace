@@ -1,75 +1,87 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('../api', () => ({
-  api: { post: vi.fn(), defaults: { baseURL: 'https://api.example.test/' } },
-  getCsrfToken: () => 'csrf-fixture',
-}));
+vi.mock('../api', () => ({ api: { post: vi.fn(), put: vi.fn() } }));
 
 import { api } from '../api';
 import { uploadEvidence } from './provider-verification-api';
 
-function installUploadResponse(status: number) {
-  const xhr = {
-    open: vi.fn(),
-    setRequestHeader: vi.fn(),
-    upload: {},
-    status,
-    withCredentials: false,
-    onload: null as (() => void) | null,
-    send: vi.fn((_file: File) => xhr.onload?.()),
-  };
-  vi.stubGlobal('XMLHttpRequest', function UploadRequest() {
-    return xhr;
-  });
-  return xhr;
-}
+const path = '/v1/me/provider/verification/evidence';
+const file = new File(['synthetic png'], 'identity-front.png', { type: 'image/png' });
+const input = { file, kind: 'INDIVIDUAL_IDENTITY' } as const;
+const request = {
+  kind: input.kind,
+  serviceCategoryId: null,
+  declaredMimeType: file.type,
+  sizeBytes: file.size,
+  filename: file.name,
+};
+const conflict = (reason: string) => ({
+  isAxiosError: true,
+  response: { status: 409, data: { error: { details: { reason } } } },
+});
 
 describe('restricted identity upload client', () => {
-  beforeEach(() => vi.clearAllMocks());
-  afterEach(() => vi.unstubAllGlobals());
+  beforeEach(() => vi.resetAllMocks());
 
-  it('preserves the uploaded display filename while using the authenticated restricted pipeline', async () => {
-    const file = new File(['synthetic png'], 'identity-front.png', { type: 'image/png' });
-    const xhr = installUploadResponse(200);
+  it('uses the authenticated shared client and passes the real file, its display name, MIME type and progress', async () => {
     vi.mocked(api.post)
       .mockResolvedValueOnce({ data: { assetId: 'asset-1' } })
       .mockResolvedValueOnce({
         data: { documentId: 'document-1', assetId: 'asset-1', scanState: 'PENDING' },
       });
-
-    const result = await uploadEvidence({ file, kind: 'INDIVIDUAL_IDENTITY' });
-    expect(api.post).toHaveBeenNthCalledWith(1, '/v1/me/provider/verification/evidence/prepare', {
-      kind: 'INDIVIDUAL_IDENTITY',
-      serviceCategoryId: null,
-      declaredMimeType: 'image/png',
-      sizeBytes: file.size,
-      filename: file.name,
+    vi.mocked(api.put).mockResolvedValueOnce({ data: {} });
+    const onProgress = vi.fn();
+    const result = await uploadEvidence({ ...input, onProgress });
+    expect(api.post).toHaveBeenNthCalledWith(1, `${path}/prepare`, request);
+    expect(api.put).toHaveBeenCalledWith(`${path}/asset-1/content`, file, {
+      headers: { 'Content-Type': 'image/png' },
+      timeout: 120_000,
+      onUploadProgress: expect.any(Function),
     });
-    expect(xhr.open).toHaveBeenCalledWith(
-      'PUT',
-      'https://api.example.test/v1/me/provider/verification/evidence/asset-1/content',
-      true,
-    );
-    expect(xhr.withCredentials).toBe(true);
-    expect(xhr.setRequestHeader).toHaveBeenCalledWith('X-CSRF-Token', 'csrf-fixture');
-    expect(xhr.send).toHaveBeenCalledWith(file);
-    expect(api.post).toHaveBeenNthCalledWith(
-      2,
-      '/v1/me/provider/verification/evidence/asset-1/finalize',
-      {},
-    );
+    const options = vi.mocked(api.put).mock.calls[0][2];
+    options?.onUploadProgress?.({ loaded: 3, total: 4, bytes: 3, lengthComputable: true });
+    expect(onProgress).toHaveBeenCalledWith(75);
+    expect(api.post).toHaveBeenNthCalledWith(2, `${path}/asset-1/finalize`, {});
     expect(result).toMatchObject({ documentId: 'document-1', scanState: 'PENDING' });
   });
 
-  it('does not finalize or claim success when the authenticated byte upload is refused', async () => {
-    installUploadResponse(403);
-    vi.mocked(api.post).mockResolvedValueOnce({ data: { assetId: 'asset-1' } });
-    await expect(
-      uploadEvidence({
-        file: new File(['synthetic png'], 'identity.png', { type: 'image/png' }),
-        kind: 'INDIVIDUAL_IDENTITY',
-      }),
-    ).rejects.toThrow('upload failed: 403');
+  it.each(['CONTENT_ALREADY_STORED', 'UPLOAD_EXPIRED'])(
+    'recovers from %s using a new preparation and only finalizes the new key',
+    async (reason) => {
+      vi.mocked(api.post)
+        .mockResolvedValueOnce({ data: { assetId: 'old', created: false } })
+        .mockResolvedValueOnce({ data: { assetId: 'new', created: true } })
+        .mockResolvedValueOnce({ data: { assetId: 'new', scanState: 'PENDING' } });
+      vi.mocked(api.put)
+        .mockRejectedValueOnce(conflict(reason))
+        .mockResolvedValueOnce({ data: {} });
+      await expect(uploadEvidence(input)).resolves.toMatchObject({ assetId: 'new' });
+      expect(api.post).toHaveBeenNthCalledWith(
+        2,
+        `${path}/prepare`,
+        reason === 'UPLOAD_EXPIRED' ? request : { ...request, replacePreparedAssetId: 'old' },
+      );
+      expect(api.put).toHaveBeenNthCalledWith(2, `${path}/new/content`, file, expect.anything());
+      expect(api.post).toHaveBeenNthCalledWith(3, `${path}/new/finalize`, {});
+    },
+  );
+
+  it('never retries a conflict in a loop', async () => {
+    vi.mocked(api.post).mockResolvedValue({ data: { assetId: 'old', created: false } });
+    vi.mocked(api.put).mockRejectedValue(conflict('CONTENT_ALREADY_STORED'));
+    await expect(uploadEvidence(input)).rejects.toBeDefined();
+    expect(api.put).toHaveBeenCalledTimes(2);
+    expect(api.post).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    conflict('ALREADY_FINALIZED'),
+    conflict('OBJECT_MISMATCH'),
+    new Error('upload failed: 403'),
+  ])('does not replace or finalize a refused or inconsistent upload', async (error) => {
+    vi.mocked(api.post).mockResolvedValueOnce({ data: { assetId: 'asset-1', created: false } });
+    vi.mocked(api.put).mockRejectedValueOnce(error);
+    await expect(uploadEvidence(input)).rejects.toBe(error);
     expect(api.post).toHaveBeenCalledTimes(1);
   });
 });

@@ -33,6 +33,13 @@ export function portfolioErrorCode(err: unknown): string | undefined {
   const body = (
     err as AxiosError<{ error?: { code?: string; details?: { reason?: string } } }> | undefined
   )?.response?.data;
+  // Storage diagnostic reasons describe infrastructure to technical staff.
+  // Show the actionable, localised outage message regardless of that qualifier.
+  if (
+    ((err as AxiosError | undefined)?.response?.status ?? 0) >= 500 ||
+    body?.error?.code === 'DEPENDENCY_UNAVAILABLE'
+  )
+    return 'DEPENDENCY_UNAVAILABLE';
   return body?.error?.details?.reason ?? body?.error?.code;
 }
 

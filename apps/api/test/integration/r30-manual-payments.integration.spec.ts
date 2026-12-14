@@ -5,8 +5,12 @@ import type {
   PaymentIntentWireV1,
 } from '@homeservicemarketplace/contracts';
 import { createHash, randomUUID } from 'node:crypto';
-import { readFile, unlink } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import {
+  deleteRestrictedObject,
+  localRestrictedContent,
+} from '../../src/infrastructure/storage/local-restricted-object';
 import { MoneyCommandService } from '../../src/modules/money/application/money-command.service';
 import { ManualEventProcessingJob } from '../../src/modules/money/manual-review/manual-event-processing.job';
 import { ReceiptUploadService } from '../../src/modules/money/manual-review/receipt-upload.service';
@@ -306,7 +310,11 @@ realDescribe('R30 manual payments with real private storage and ClamAV', () => {
       sha256: createHash('sha256').update(bytes).digest('hex'),
       uploadCompletedAt: expect.any(Date),
     });
-    expect(await readFile(join(f.h.storageRoot, 'restricted', stored.storageKey))).toEqual(bytes);
+    const physical = await localRestrictedContent(
+      join(f.h.storageRoot, 'restricted', stored.storageKey),
+    );
+    expect(physical).not.toBeNull();
+    expect(await readFile(physical!)).toEqual(bytes);
     failure(await put(receipt.mediaAssetId, bytes), 409, 'IMMUTABLE_RECEIPT_CONTENT');
   });
 
@@ -357,7 +365,10 @@ realDescribe('R30 manual payments with real private storage and ClamAV', () => {
     expect([403, 404, 409]).toContain(attach.status);
     const publicRead = await fetch(f.h.url + '/v1/media/files/' + asset.storageKey);
     expect(publicRead.status).toBe(404);
-    await unlink(join(f.h.storageRoot, 'restricted', asset.storageKey));
+    const target = join(f.h.storageRoot, 'restricted', asset.storageKey);
+    expect(await localRestrictedContent(target)).not.toBeNull();
+    await deleteRestrictedObject(target);
+    expect(await localRestrictedContent(target)).toBeNull();
     failure(await reviewer.request(contentPath(asset.id)), 404);
     expect(
       await f.h.prisma.moneyManualReceiptInspection.count({

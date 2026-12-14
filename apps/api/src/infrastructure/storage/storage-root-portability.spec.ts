@@ -1,6 +1,8 @@
 import * as fs from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { LocalDiskRestrictedStorageAdapter } from './local-disk-restricted-storage.adapter';
+import { RestrictedObjectAlreadyExistsError } from './restricted-object-storage.port';
 
 import {
   LOCAL_STORAGE_ROOT_MARKER_DIRECTORY,
@@ -36,6 +38,70 @@ describe('portable local root provisioning', () => {
     const marker = await ensureLocalRootMarker(root, 'public');
     expect(await readLocalRootMarker(root)).toEqual(marker);
     expect(await fs.readdir(root)).toEqual([LOCAL_STORAGE_ROOT_MARKER_DIRECTORY]);
+  });
+
+  it.each(['EPERM', 'EBUSY'])('recovers from a transient %s publishing a marker', async (code) => {
+    jest.mocked(fs.rename).mockRejectedValueOnce(Object.assign(new Error('busy'), { code }));
+    const marker = await ensureLocalRootMarker(root, 'public');
+    expect(await readLocalRootMarker(root)).toEqual(marker);
+    expect(await fs.readdir(root)).toEqual([LOCAL_STORAGE_ROOT_MARKER_DIRECTORY]);
+  });
+
+  it.each(['ENOTSUP', 'EPERM', 'EXDEV'])(
+    'atomically publishes and erases private identity documents when hard links fail with %s',
+    async (code) => {
+      const storage = new LocalDiskRestrictedStorageAdapter({ get: () => root } as never);
+      const key = 'verification/owner/image.png';
+      const buffers = [Buffer.from('first image'), Buffer.from('second image')];
+      const put = async (bytes: Buffer, index: number) => {
+        const sourcePath = join(root, String(index));
+        await fs.writeFile(sourcePath, bytes);
+        return storage.putObjectFromFile({
+          key,
+          sourcePath,
+          sizeBytes: bytes.length,
+          contentType: 'image/png',
+        });
+      };
+      const failure = Object.assign(new Error('unsupported-volume'), { code });
+      jest.mocked(fs.link).mockRejectedValueOnce(failure).mockRejectedValueOnce(failure);
+      const results = await Promise.allSettled(buffers.map(put));
+      expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
+      expect(results.find((result) => result.status === 'rejected')).toMatchObject({
+        reason: expect.any(RestrictedObjectAlreadyExistsError),
+      });
+      const winner = buffers[results.findIndex((result) => result.status === 'fulfilled')];
+      expect(await storage.head(key)).toEqual({ sizeBytes: winner.length });
+      const chunks: Buffer[] = [];
+      for await (const chunk of await storage.openReadStream(key)) chunks.push(Buffer.from(chunk));
+      expect(Buffer.concat(chunks)).toEqual(winner);
+      expect(await fs.readdir(join(root, 'verification', 'owner'))).toEqual(['image.png']);
+      expect(await storage.eraseObject(key)).toMatchObject({ verifiedAbsent: true });
+      expect(await storage.head(key)).toBeNull();
+      expect(await fs.readdir(join(root, 'verification', 'owner'))).toEqual([]);
+    },
+  );
+
+  it('does not replace legacy flat files on a non-linking volume', async () => {
+    const storage = new LocalDiskRestrictedStorageAdapter({ get: () => root } as never);
+    const key = 'verification/owner/image.png';
+    await fs.mkdir(join(root, 'verification', 'owner'), { recursive: true });
+    await fs.writeFile(join(root, key), 'legacy bytes');
+    const sourcePath = join(root, 'new');
+    await fs.writeFile(sourcePath, 'new bytes');
+    await ensureLocalRootMarker(root, 'restricted');
+    jest.mocked(fs.rename).mockClear();
+    await expect(
+      storage.putObjectFromFile({
+        key,
+        sourcePath,
+        sizeBytes: 9,
+        contentType: 'image/png',
+      }),
+    ).rejects.toBeInstanceOf(RestrictedObjectAlreadyExistsError);
+    expect(fs.rename).not.toHaveBeenCalled();
+    expect(await fs.readFile(join(root, key), 'utf8')).toBe('legacy bytes');
+    expect(await fs.readFile(sourcePath, 'utf8')).toBe('new bytes');
   });
 
   it('gives concurrent creators one durable identity on a volume without hard links', async () => {

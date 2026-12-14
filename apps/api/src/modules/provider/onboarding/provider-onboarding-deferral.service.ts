@@ -6,6 +6,7 @@ import { TransactionRunner } from '../../../infrastructure/prisma/transaction.ru
 import { ProviderOnboardingDraftRepository } from '../../../infrastructure/persistence/provider/provider-onboarding-draft.repository';
 import { TechnicalIncidentsService } from '../../technical-monitor/technical-incidents.service';
 import { AppError } from '../../../shared/errors/app-error';
+import { resolvePortfolioReminder } from './resolve-portfolio-reminder';
 import { validateDeferredData } from './onboarding-deferral.policy';
 
 @Injectable()
@@ -34,7 +35,7 @@ export class ProviderOnboardingDeferralService {
           createdAt: { gte: deferred.createdAt },
           mediaAsset: { deletedAt: null, uploadCompletedAt: { not: null } },
         },
-        select: { id: true },
+        select: { createdAt: true },
       });
       if (!saved)
         throw new AppError(
@@ -42,14 +43,7 @@ export class ProviderOnboardingDeferralService {
           'Add a photo successfully before completing this reminder.',
           409,
         );
-      await trx.providerOnboardingDeferral.update({
-        where: { id: deferred.id },
-        data: { resolvedAt: new Date(), pendingData: Prisma.JsonNull },
-      });
-      await trx.providerOnboardingDraft.update({
-        where: { providerProfileId: deferred.providerProfileId },
-        data: { version: { increment: 1 } },
-      });
+      await resolvePortfolioReminder(trx, deferred.providerProfileId, saved.createdAt);
     });
   }
 

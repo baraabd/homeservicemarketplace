@@ -26,8 +26,8 @@ import {
   otpErrorMessage,
   otpRecoveryAction,
   type OtpRecoveryAction,
-  registrationErrorMessage,
 } from '../../../lib/auth-errors';
+import { registrationErrorMessage } from '../../../lib/registration-errors';
 import {
   type AuthExperience,
   AUTH_EXPERIENCES,

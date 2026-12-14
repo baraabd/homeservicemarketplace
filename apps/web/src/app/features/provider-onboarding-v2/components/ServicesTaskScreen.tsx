@@ -1,4 +1,4 @@
-import { Clock, Search } from 'lucide-react';
+import { Clock, LockKeyhole, Search } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import type {
   ProviderOnboardingDraftView,
@@ -170,7 +170,15 @@ export function ServicesTaskScreen({
    * `intendedIds` is null whenever the two agree; while it is set, it is the
    * truth the screen renders and the base every new toggle derives from.
    */
-  const acknowledgedIds = useMemo(() => specialties.map((s) => s.categoryId), [specialties]);
+  // A past refusal or a retired service is still explained on its card.
+  // Neither consumes a live slot or belongs in the next save.
+  const acknowledgedIds = useMemo(
+    () =>
+      specialties
+        .filter((s) => s.state === 'APPROVED' || s.state === 'PENDING')
+        .map((s) => s.categoryId),
+    [specialties],
+  );
   const [intendedIds, setIntendedIds] = useState<string[] | null>(null);
 
   /**
@@ -201,10 +209,15 @@ export function ServicesTaskScreen({
    * way out of a full list must never be closed.
    */
   const atLimit = chosenIds.length >= data.maxSpecialties;
+  const overLimit = chosenIds.length > data.maxSpecialties;
+  const singleService = data.maxSpecialties === 1;
+  const freeSlot = singleService && data.planCode === 'basic';
+  const approvedIds = data.specialtyLeafIds ?? [];
+  const allApproved = atLimit && chosenIds.every((id) => approvedIds.includes(id));
 
   const toggleSpecialty = (categoryId: string) => {
     const chosen = chosenIds.includes(categoryId);
-    if (!chosen && atLimit) return;
+    if ((!chosen && atLimit) || approvedIds.includes(categoryId)) return;
     const next = chosen ? chosenIds.filter((id) => id !== categoryId) : [...chosenIds, categoryId];
     // Recorded BEFORE the save, so the tick appears on press and the next
     // toggle builds on this set rather than on whatever the server last said.
@@ -320,18 +333,13 @@ export function ServicesTaskScreen({
   const selectedModes = intendedModes ?? acknowledgedModes;
   const primaryMode = data.transportMode ?? null;
 
-  /**
-   * The range the primary mode currently grants, or nothing.
-   *
-   * `allowedMaxKm` is the ceiling IN FORCE, not `radiusPolicy.maxKm` which is
-   * the one an expansion could unlock — the work-area reward card explains the
-   * difference, and promising the higher number here would contradict it.
-   *
-   * Both are optional on a partial draft, and an absent radius means the note
-   * is simply not drawn. Reading through them unguarded threw on any response
-   * that had not resolved a policy yet, which took the whole screen down.
-   */
-  const rangeKm = data.serviceAreaExpansion?.allowedMaxKm ?? data.radiusPolicy?.suggestedKm ?? null;
+  // The work-area map uses this same plan-capped range. Older draft
+  // responses may only include the transport policy.
+  const rangeKm =
+    data.matchingRadiusKm ??
+    data.serviceAreaExpansion?.allowedMaxKm ??
+    data.radiusPolicy?.suggestedKm ??
+    null;
   const primaryRange = rangeKm === null ? undefined : copy.transportRange(rangeKm);
 
   const toggleMode = (mode: ProviderTransportModeCode) => {
@@ -394,7 +402,21 @@ export function ServicesTaskScreen({
         </div>
 
         <div className="flex flex-col gap-2">
-          <p className="text-pv-help leading-pv-help text-pv-muted">{copy.selectionHint}</p>
+          {freeSlot ? (
+            <OnboardingAlert
+              tone="waiting"
+              icon={LockKeyhole}
+              title={copy.basicTitle}
+              body={copy.basicHint}
+              density="compact"
+              data-testid="specialty-plan-notice"
+            />
+          ) : null}
+          {!atLimit && !freeSlot ? (
+            <p className="text-pv-help leading-pv-help text-pv-muted">
+              {singleService ? copy.singleHint : copy.selectionHint}
+            </p>
+          ) : null}
           <p
             role="status"
             aria-live="polite"
@@ -404,7 +426,15 @@ export function ServicesTaskScreen({
           >
             {copy.selectedCount(chosenIds.length, data.maxSpecialties)}
             {atLimit ? (
-              <span className="block font-normal text-pv-muted">{copy.limitReached}</span>
+              <span className="block font-normal text-pv-muted">
+                {allApproved
+                  ? copy.approvedLocked
+                  : overLimit
+                    ? copy.reduceSelection
+                    : singleService
+                      ? copy.singleHint
+                      : copy.limitReached}
+              </span>
             ) : null}
           </p>
         </div>
@@ -439,13 +469,15 @@ export function ServicesTaskScreen({
                   selected={chosenIds.includes(leaf.id)}
                   icon={leaf.icon}
                   selectedLabel={copy.selected}
-                  unselectedLabel={copy.unselected}
+                  unselectedLabel={atLimit ? copy.locked : copy.unselected}
                   onToggle={() => toggleSpecialty(leaf.id)}
-                  // At the ceiling the unchosen rows are genuinely unavailable,
-                  // and say so, rather than accepting a press that the save
-                  // would refuse. The chosen ones stay live so the provider can
-                  // always make room.
-                  disabled={!editable || (atLimit && !chosenIds.includes(leaf.id))}
+                  // An onboarding edit can withdraw pending requests only.
+                  disabled={
+                    !editable ||
+                    approvedIds.includes(leaf.id) ||
+                    (atLimit && !chosenIds.includes(leaf.id)) ||
+                    specialties.some((s) => s.categoryId === leaf.id && s.state === 'INACTIVE')
+                  }
                   label={lang === 'ar' ? leaf.labelAr : leaf.labelEn}
                   meta={metaFor(leaf.id)}
                 />
@@ -521,11 +553,6 @@ export function ServicesTaskScreen({
               onToggle={() => toggleMode(mode)}
               disabled={!editable}
               label={TRANSPORT_LABELS[lang][mode]}
-              // The radius this transport CURRENTLY grants, not the ceiling it
-              // could reach. `allowedMaxKm` is the limit in force — the reward
-              // card on the work-area screen explains the difference between
-              // that and `radiusPolicy.maxKm`, and showing the ceiling here
-              // would promise a range the provider does not yet have.
               meta={mode === primaryMode ? primaryRange : undefined}
             />
           ))}

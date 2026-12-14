@@ -618,6 +618,45 @@ describe('EditProfilePage — provider skills and approved work area', () => {
     mock.onGet('/v1/services').reply(200, { items: SERVICES });
   }
 
+  it('previews and saves the public bio without copying personal profile details across roles', async () => {
+    mockProviderRoute();
+    mock.onGet('/v1/me/profile').reply(200, {
+      profile: { ...MOCK_PROFILE, bio: 'Private introduction', city: 'Personal city' },
+    });
+    let row = {
+      ...PROVIDER_PROFILE_ROW.profile,
+      avatarUrl: 'https://cdn.example.test/avatars/provider.jpg',
+      headline: 'Electrician',
+      bio: 'Professional introduction',
+    };
+    mock.onGet('/v1/me/provider/profile').reply(() => [200, { profile: row }]);
+    mock.onPatch('/v1/me/profile').reply(200, { profile: MOCK_PROFILE });
+    mock.onPatch('/v1/me/provider/profile').reply((config) => {
+      row = { ...row, bio: JSON.parse(config.data).bio };
+      return [200, { profile: row }];
+    });
+
+    renderEdit('provider');
+    const input = await screen.findByDisplayValue('Professional introduction');
+    const preview = screen.getByRole('region', { name: 'Customer preview' });
+    expect(preview).toHaveTextContent('Omar Al-Khalid');
+    expect(preview).toHaveTextContent('Electrician');
+    expect(preview).toHaveTextContent('Riyadh');
+    expect(preview).not.toHaveTextContent(/Ada|Personal city|Private introduction/);
+    expect(preview.querySelector('img')).toHaveAttribute('src', row.avatarUrl);
+    const newBio = 'Light installation and maintenance. '.repeat(16).trim();
+    expect(newBio.length).toBeGreaterThan(500);
+    fireEvent.change(input, { target: { value: newBio } });
+    expect(preview).toHaveTextContent(newBio);
+    fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
+    await screen.findByText(/Saved successfully/);
+    const request = (url: string) =>
+      JSON.parse(mock.history.patch.find((r) => r.url === url)!.data);
+    expect(request('/v1/me/profile')).not.toHaveProperty('bio');
+    expect(request('/v1/me/provider/profile')).toMatchObject({ bio: newBio });
+    expect(input).toHaveValue(newBio);
+  });
+
   it('renders the skills picker with the provider catalog and seeds the current selection (provider context)', async () => {
     mockProviderRoute();
     renderEdit('provider');
@@ -648,6 +687,7 @@ describe('EditProfilePage — provider skills and approved work area', () => {
     renderEdit('seeker');
 
     await waitFor(() => expect(screen.getByDisplayValue('Omar Al-Khalid')).toBeInTheDocument());
+    expect(screen.queryByTestId('customer-preview')).toBeNull();
     expect(screen.queryByTestId('edit-profile-skills')).toBeNull();
     expect(screen.queryByTestId('skill-pill-plumbing')).toBeNull();
     expect(screen.queryByTestId('skill-pill-electrical')).toBeNull();

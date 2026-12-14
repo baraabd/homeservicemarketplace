@@ -175,6 +175,8 @@ export function sanitizeIncidentRoute(raw: string): string | null {
   // logical upload operation as the browser, never the signed object location.
   if (/^\/v1\/media\/uploads\/requests(?:\/|$)/.test(path))
     return '/v1/media/request-attachments/upload';
+  if (/^\/v1\/media\/uploads\/portfolio(?:-staging)?(?:\/|$)/.test(path))
+    return '/v1/media/uploads/portfolio';
   return (
     '/' +
     path
@@ -206,6 +208,7 @@ export function resolveTechnicalApplication(
     const screen = resolveTechnicalApplication(undefined, page);
     if (screen !== 'UNKNOWN') return screen;
   }
+  if (route === '/v1/media/uploads/portfolio') return 'PROVIDER';
   if (/^\/(?:v1\/)?admin(?:\/|$)/.test(route)) return 'ADMIN';
   if (/^\/(?:v1\/)?technical(?:\/|$)/.test(route)) return 'TECHNICAL';
   if (/^\/(?:v1\/(?:me\/)?)?provider(?:\/|$)/.test(route)) return 'PROVIDER';
@@ -295,6 +298,9 @@ function inferOperation(
     route === '/v1/media/request-attachments/upload'
   )
     return 'request_media_upload';
+  if ((method === undefined || method === 'PUT') && route === '/v1/media/uploads/portfolio')
+    return 'portfolio_upload';
+  if (method === 'POST' && route === '/v1/me/provider/portfolio') return 'portfolio_save';
   if (post && route === '/v1/media/presigned-url') {
     if (input.mediaPurpose === 'portfolio' || onboardingStep === 'PORTFOLIO')
       return 'portfolio_upload';

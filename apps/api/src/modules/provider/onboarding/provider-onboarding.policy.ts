@@ -68,6 +68,7 @@ export interface OnboardingCandidate {
    *  "waiting for approval" rather than "you must choose one", which is what
    *  they already did. */
   pendingSpecialtyCount?: number;
+  specialtyLimitExceeded?: boolean;
 }
 
 export function evaluateOnboarding(candidate: OnboardingCandidate): ProviderOnboardingIssue[] {
@@ -188,7 +189,9 @@ export function evaluateOnboarding(candidate: OnboardingCandidate): ProviderOnbo
   // Root categories organise the catalogue; LEAVES are the competencies
   // matching actually uses. A provider who ticked only a group has told us
   // nothing a seeker can be matched against.
-  if (candidate.leafSpecialtyCount !== undefined && candidate.leafSpecialtyCount < 1) {
+  if (candidate.specialtyLimitExceeded) {
+    issues.push({ field: 'specialties', code: 'OUT_OF_RANGE' });
+  } else if (candidate.leafSpecialtyCount !== undefined && candidate.leafSpecialtyCount < 1) {
     // Sprint 9B.18 — still an issue, still blocks submission, but honest
     // about WHY. A provider with an application in the queue has done their
     // part; telling them the field is REQUIRED says they have not.

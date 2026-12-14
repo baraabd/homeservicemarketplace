@@ -135,7 +135,6 @@ export const CURRENT_ONBOARDING_POLICY_VERSION = 'sprint-08';
 
 export const CONSENT_VERSION_KEY = 'provider_consent_policy_version';
 const MAX_SERVICE_AREAS_KEY = 'provider_onboarding_max_service_areas';
-const MAX_SPECIALTIES_KEY = 'provider_onboarding_max_specialties';
 
 /** Server-owned related writes that must commit with the versioned step.
  * Never populated from a request body; callers may only persist database
@@ -982,6 +981,14 @@ export class ProviderOnboardingWizardService {
         }
         if (body.specialtyLeafIds !== undefined) {
           await this.applyForSpecialties(ctx, body.specialtyLeafIds, trx);
+          // Let defaults nominate a new primary from the live selections.
+          if (
+            p.primaryServiceCategoryId &&
+            !body.specialtyLeafIds.includes(p.primaryServiceCategoryId) &&
+            !heldLeafIds(ctx).includes(p.primaryServiceCategoryId)
+          ) {
+            profileData.primaryServiceCategoryId = null;
+          }
         }
         // Sprint 9B.18 — the one they lead with.
         //
@@ -994,6 +1001,16 @@ export class ProviderOnboardingWizardService {
             ctx,
             body.primarySpecialtyId,
             body.specialtyLeafIds,
+            trx,
+          );
+        }
+        if (
+          profileData.primaryServiceCategoryId !== undefined &&
+          profileData.primaryServiceCategoryId !== p.primaryServiceCategoryId
+        ) {
+          await this.defaults.releaseGeneratedHeadline(
+            p.id,
+            ctx.relations.onboardingDraft?.data,
             trx,
           );
         }
@@ -1231,7 +1248,10 @@ export class ProviderOnboardingWizardService {
       }
 
       case 'PROFILE': {
-        if (body.headline !== undefined) profileData.headline = trimToNull(body.headline);
+        if (body.headline !== undefined) {
+          profileData.headline = trimToNull(body.headline);
+          await this.defaults.recordExplicitHeadline(p.id, trx);
+        }
         if (body.bio !== undefined) profileData.bio = trimToNull(body.bio);
         if (body.additionalInformation !== undefined) {
           profileData.additionalInformation = trimToNull(body.additionalInformation);
@@ -1293,8 +1313,17 @@ export class ProviderOnboardingWizardService {
     trx: PrismaTx,
   ): Promise<void> {
     const max = ctx.maxSpecialties;
-    if (leafIds.length > max) {
-      throw new AppError('VALIDATION_ERROR', `You can hold at most ${max} specialties.`, 400);
+    const held = new Set(heldLeafIds(ctx));
+    const pending = new Set(ctx.pendingApplicationCategoryIds);
+    const requested = new Set(leafIds);
+    const removed = [...pending].filter((id) => !requested.has(id));
+    const reducing = removed.length > 0 && leafIds.every((id) => pending.has(id) || held.has(id));
+    // A legacy draft may need several deselections after a downgrade. Never
+    // accept a new request above the cap, including across separate patches.
+    if (!reducing && new Set([...held, ...requested]).size > max) {
+      throw new AppError('VALIDATION_ERROR', `You can hold at most ${max} specialties.`, 400, {
+        reason: 'SPECIALTY_LIMIT',
+      });
     }
 
     const found = await this.categories.findManyActiveByIds(leafIds, trx);
@@ -1321,14 +1350,29 @@ export class ProviderOnboardingWizardService {
       );
     }
 
-    const held = new Set(ctx.profile.serviceCategories.map((c) => c.serviceCategoryId));
-    const pending = new Set(ctx.pendingApplicationCategoryIds.map((id) => id));
+    // This field is a complete selection, not an append-only list. Release
+    // removed reservations before reserving a replacement in this same
+    // locked transaction. Preserve grants and historical moderation records.
+    if (removed.length > 0) {
+      const result = await trx.providerCategoryApplication.updateMany({
+        where: {
+          providerProfileId: ctx.profile.id,
+          serviceCategoryId: { in: removed },
+          status: 'PENDING',
+          supersededAt: null,
+        },
+        data: { supersededAt: new Date() },
+      });
+      if (result.count !== removed.length) {
+        throw new AppError('CONFLICT', 'Service selections changed. Reload your application.', 409);
+      }
+    }
 
-    for (const leafId of leafIds) {
+    for (const leafId of requested) {
       if (held.has(leafId) || pending.has(leafId)) continue;
       // Initial onboarding never grants a specialty. Apply the annual ceiling
       // under the same lock as profile changes and admin decisions.
-      const reservation = ctx.annualPlan
+      const reservation = isAnnualMarket(ctx.profile)
         ? await reserveSpecialty(trx, ctx.profile.id, leafId, null)
         : null;
       await trx.providerCategoryApplication.create({
@@ -1381,8 +1425,7 @@ export class ProviderOnboardingWizardService {
 
     const held = new Set<string>([
       ...ctx.profile.serviceCategories.map((c) => c.serviceCategoryId),
-      ...ctx.pendingApplicationCategoryIds,
-      ...(justChosen ?? []),
+      ...(justChosen ?? ctx.pendingApplicationCategoryIds),
     ]);
 
     if (!held.has(primaryId)) {
@@ -1739,6 +1782,12 @@ export class ProviderOnboardingWizardService {
       specialties,
       primarySpecialtyId: p.primaryServiceCategoryId ?? null,
       maxSpecialties: ctx.maxSpecialties,
+      planCode: ctx.annualPlan.code,
+      matchingRadiusKm: Math.min(
+        p.serviceAreaRadiusKm ?? ctx.radiusPolicy.suggestedKm,
+        ctx.radiusPolicy.maxKm,
+        ctx.annualPlan.maxRadiusKm ?? Infinity,
+      ),
       // The policy's own constant, never a duplicate: if the rule changes, the
       // screen that explains it changes with it.
       minBioLength: MIN_BIO_LENGTH,
@@ -1862,6 +1911,12 @@ export class ProviderOnboardingWizardService {
       // Sprint 9B.18 — supplied so the policy can say "waiting" instead of
       // "required" for a provider whose application is in the queue.
       pendingSpecialtyCount: ctx.pendingApplicationCategoryIds.length,
+      // Never force an applicant to revoke an existing admin grant. Only
+      // pending requests can be removed from an over-limit legacy draft.
+      specialtyLimitExceeded:
+        ctx.pendingApplicationCategoryIds.length > 0 &&
+        new Set([...heldLeafIds(ctx), ...ctx.pendingApplicationCategoryIds]).size >
+          ctx.maxSpecialties,
     };
   }
 
@@ -1909,11 +1964,12 @@ export class ProviderOnboardingWizardService {
       Object.entries(rawDraftData).filter(([key]) => !SERVER_OWNED_DRAFT_KEYS.includes(key)),
     );
 
-    const annualPlan = isAnnualMarket(profile)
-      ? await (tx
-          ? resolveAnnualPlan(tx, profile.id)
-          : this.tx.run((db) => resolveAnnualPlan(db, profile.id)))
-      : null;
+    // Selection precedes the work area. Waiting for a market code here would
+    // let a new provider reserve extra services before choosing a country.
+    // The catalog resolves Basic in the absence of a current paid term.
+    const annualPlan = tx
+      ? await resolveAnnualPlan(tx, profile.id)
+      : await this.tx.run((db) => resolveAnnualPlan(db, profile.id));
     const context: OnboardingContext = {
       annualPlan,
       userId,
@@ -1952,9 +2008,7 @@ export class ProviderOnboardingWizardService {
       // and served to the client so the picker's ceiling is the operator's
       // number rather than a constant two places can disagree about.
       // Unlimited plans can submit up to the transport limit in each patch.
-      maxSpecialties: annualPlan
-        ? (annualPlan.maxSpecialties ?? 100)
-        : await this.numberSetting(MAX_SPECIALTIES_KEY, tx),
+      maxSpecialties: annualPlan.maxSpecialties ?? 100,
       // Sprint 9B.19 — the radius suggestion and its bounds, resolved from
       // operator settings and the provider's PRIMARY transport. Loaded here so
       // both the read model and the LOCATION write use one answer.
@@ -1986,7 +2040,17 @@ export class ProviderOnboardingWizardService {
       tx,
     );
     context.expansion = expansion;
-    context.radiusPolicy = { ...context.radiusPolicy, maxKm: expansion.allowedMaxKm };
+    // A provider can retain an explicit travel preference for a future
+    // upgrade. The automatic default and the actual matching range must
+    // respect the plan today, regardless of an earned transport expansion.
+    context.radiusPolicy = {
+      ...context.radiusPolicy,
+      maxKm: expansion.allowedMaxKm,
+      suggestedKm: Math.min(
+        context.radiusPolicy.suggestedKm,
+        Math.max(context.radiusPolicy.minKm, annualPlan.maxRadiusKm ?? Infinity),
+      ),
+    };
     return context;
   }
 
@@ -2229,7 +2293,7 @@ interface OnboardingContext {
   }[];
   /** The operator-configured ceiling on held specialties. */
   maxSpecialties: number;
-  annualPlan: AnnualPlan | null;
+  annualPlan: AnnualPlan;
   /** The suggested service radius and the bounds the server enforces.
    *
    *  Sprint 9B.20 — `maxKm` here is the EFFECTIVE ceiling: the transport-based
@@ -2330,6 +2394,12 @@ function parseIsoDate(value: string): Date {
     throw new AppError('VALIDATION_ERROR', 'That is not a valid date.', 400);
   }
   return parsed;
+}
+
+function heldLeafIds(ctx: OnboardingContext): string[] {
+  return ctx.profile.serviceCategories
+    .filter(({ serviceCategory }) => serviceCategory.isLeaf && !isRetired(serviceCategory))
+    .map(({ serviceCategoryId }) => serviceCategoryId);
 }
 
 // ─── Sprint 9B.18: specialty state ──────────────────────────────────────────

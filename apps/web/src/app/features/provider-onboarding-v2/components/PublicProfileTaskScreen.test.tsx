@@ -241,6 +241,9 @@ describe('a missing title has an actionable recovery', () => {
       expect(title).toHaveAttribute('aria-invalid', 'true');
       expect(screen.getByTestId('profile-completion-hint')).toHaveTextContent(copy.completionHint);
       fireEvent.change(title, { target: { value: lang === 'ar' ? 'سبّاك' : 'Plumber' } });
+      expect(screen.getByTestId('preview-title')).toHaveTextContent(
+        lang === 'ar' ? 'سبّاك' : 'Plumber',
+      );
       fireEvent.blur(title);
       await waitFor(() =>
         expect(
@@ -337,12 +340,63 @@ describe('the customer preview', () => {
     },
   });
 
+  it('shows the draft bio immediately and keeps contact and precise location private', async () => {
+    const photo = 'https://cdn.example.test/avatars/customer-card.jpg';
+    renderScreen(
+      DRAFT({
+        data: {
+          displayName: 'نور علي',
+          profileImageUrl: photo,
+          serviceAreaCity: 'حلب، الفرقان',
+          phoneNumber: '+963991234567',
+          workshopAddressLine: 'شارع خاص',
+          bio: 'نص سابق',
+        },
+      }),
+      'ar',
+    );
+    const preview = await screen.findByRole('region', {
+      name: PUBLIC_PROFILE_COPY.ar.previewTitle,
+    });
+    expect(preview).toHaveAttribute('dir', 'rtl');
+    expect(preview).toHaveTextContent('نور علي');
+    expect(preview).toHaveTextContent('كهربائي');
+    expect(preview).toHaveTextContent('حلب');
+    expect(preview).not.toHaveTextContent(/الفرقان|شارع خاص|963991234567/);
+    const avatar = preview.querySelector('img')!;
+    expect(avatar).toHaveAttribute('src', photo);
+    fireEvent.error(avatar);
+    expect(preview.querySelector('img')).toBeNull();
+    expect(preview).toHaveTextContent('نع');
+    const input = screen.getByTestId('bio-input');
+    fireEvent.change(input, { target: { value: 'تركيب إنارة LED\nوصيانة كهربائية' } });
+    expect(preview).toHaveTextContent('تركيب إنارة LED وصيانة كهربائية');
+    expect(preview).not.toHaveTextContent('نص سابق');
+    fireEvent.change(input, { target: { value: ' ' } });
+    expect(preview).toHaveTextContent(PUBLIC_PROFILE_COPY.ar.previewEmptyAbout);
+    expect(preview).not.toHaveTextContent('LED');
+  });
+
+  it('previews the current plan range even if a wider preference was stored', async () => {
+    renderScreen(
+      DRAFT({
+        data: {
+          serviceAreaCity: 'Aleppo',
+          matchingRadiusKm: 3,
+          serviceAreaRadiusKm: 100,
+          yearsOfExperience: 6,
+        },
+      }),
+    );
+    expect(await screen.findByTestId('preview-line')).toHaveTextContent('Aleppo • 3 km radius');
+  });
+
   it('reads back what the provider already told the server', async () => {
     renderScreen(populated);
 
     expect(await screen.findByTestId('preview-title')).toHaveTextContent('Painting professional');
     expect(screen.getByTestId('preview-line')).toHaveTextContent(
-      'Aleppo • 15 km radius • 14 years experience',
+      'Aleppo • 15 km radius • 14 years of experience',
     );
   });
 
@@ -355,11 +409,9 @@ describe('the customer preview', () => {
     expect(screen.queryByTestId('title-accept')).toBeNull();
   });
 
-  it('says nothing rather than half a sentence', async () => {
-    // A line missing its radius or its years would read as a defect. The
-    // provider has not finished telling us; the preview waits.
+  it('keeps the city visible when the radius or years are missing', async () => {
     renderScreen(DRAFT({ data: { serviceAreaCity: 'Aleppo', serviceAreaRadiusKm: null } }));
-    await screen.findByTestId('customer-preview');
+    expect(await screen.findByTestId('customer-preview')).toHaveTextContent('Aleppo');
     expect(screen.queryByTestId('preview-line')).toBeNull();
   });
 });

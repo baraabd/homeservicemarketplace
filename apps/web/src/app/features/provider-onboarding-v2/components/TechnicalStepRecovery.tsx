@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, ArrowLeft, ArrowRight } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, ArrowRight, ImageOff } from 'lucide-react';
 import type {
   DeferredOnboardingData,
   DeferredOnboardingTask,
@@ -19,11 +19,15 @@ const COPY = {
   ar: {
     title: 'يمكنك المتابعة وإكمال هذه الخطوة لاحقًا',
     photo:
-      'لم تُحفظ الصورة. سنسجل تنبيهًا عاجلًا للفريق التقني وتذكيرًا لك بإعادة اختيار الصورة ورفعها لاحقًا. بياناتك المحفوظة تبقى كما هي.',
+      'تعذّر حفظ الصورة. لا تقلق، يمكنك إكمال طلبك الآن وإضافة الصورة لاحقًا من ملفك. نرسل بلاغًا تقنيًا تلقائيًا دون إرفاق صورتك.',
     text: 'سنحتفظ بهذه القيم في مسودة مؤجلة ونرسل تنبيهًا عاجلًا للفريق التقني. ستحتاج إلى إكمال حفظ هذه الخطوة قبل اعتماد ملفك.',
     action: 'المتابعة وإكمال الخطوة لاحقًا',
     busy: 'جارٍ حفظ التذكير…',
     failed: 'تعذّر تسجيل المتابعة الآن. بياناتك لم تُحذف. احتفظ بالصفحة وأعد المحاولة.',
+    skipPhoto: 'المتابعة دون حفظ تذكير بالصورة',
+    photoReminder: 'تذكير بإضافة صور أعمالك',
+    photoReminderBody:
+      'صور الأعمال اختيارية. يمكنك متابعة طلبك الآن وإضافتها من ملفك الشخصي لاحقًا.',
     pending: 'خطوات مطلوب إكمالها لاحقًا',
     pendingBody:
       'سُجلت هذه الخطوات بسبب عطل تقني وأُرسل تنبيه عاجل للفريق. يمكنك إرسال طلب الانضمام للمراجعة؛ المتطلبات المؤجلة لا تُعد مكتملة.',
@@ -39,12 +43,16 @@ const COPY = {
   en: {
     title: 'Continue and complete this step later',
     photo:
-      'The photo was not saved. We will alert the technical team urgently and keep a reminder to choose and upload it again later. Your saved profile details remain available.',
+      'The photo was not saved. You can finish your application and add the photo later from your profile. We automatically report the issue without sharing your photo.',
     text: 'We will keep these values in a deferred draft and alert the technical team urgently. Complete this step before your profile is approved.',
     action: 'Continue and complete later',
     busy: 'Saving reminder…',
     failed:
       'We could not record the follow-up yet. Your values have not been deleted. Keep this page open and retry.',
+    skipPhoto: 'Continue without a photo reminder',
+    photoReminder: 'Remember to add your work photos',
+    photoReminderBody:
+      'Work photos are optional. You can continue your application and add them from your profile later.',
     pending: 'Steps to complete later',
     pendingBody:
       'These steps were deferred after a technical failure and the team was alerted urgently. You can submit your application for review; deferred requirements remain incomplete.',
@@ -63,12 +71,14 @@ const COPY = {
 export function TechnicalStepRecovery({
   taskId,
   failure,
+  photoError,
   pendingData,
   lang,
   onDeferred,
 }: {
   taskId: DeferredOnboardingTask;
   failure: OnboardingTechnicalFailure | null;
+  photoError?: string;
   pendingData?: DeferredOnboardingData;
   lang: 'ar' | 'en';
   onDeferred: () => void;
@@ -109,10 +119,21 @@ export function TechnicalStepRecovery({
       data-testid={`technical-recovery-${taskId}`}
       aria-busy={busy}
     >
-      <h2 className="text-sm font-bold text-amber-950">{copy.title}</h2>
-      <p className="text-sm leading-6 text-amber-950">
-        {taskId === 'PORTFOLIO' ? copy.photo : copy.text}
-      </p>
+      <div role="status" className="space-y-2 text-sm text-amber-950">
+        <h2 className="flex items-start gap-2 font-bold leading-6">
+          {photoError ? (
+            <>
+              <ImageOff className="mt-1 shrink-0" size={16} aria-hidden="true" />
+              <span data-testid="portfolio-error">{photoError}</span>
+            </>
+          ) : (
+            copy.title
+          )}
+        </h2>
+        <p className="leading-6">
+          {taskId === 'PORTFOLIO' ? (photoError ? copy.photo : copy.photoReminderBody) : copy.text}
+        </p>
+      </div>
       <ProviderButton
         tone="secondary"
         shape="onboarding"
@@ -124,9 +145,16 @@ export function TechnicalStepRecovery({
         <Icon size={16} aria-hidden="true" />
       </ProviderButton>
       {failed ? (
-        <p role="alert" className="text-sm text-red-700">
-          {copy.failed}
-        </p>
+        <>
+          <p role="alert" className="text-sm text-red-700">
+            {copy.failed}
+          </p>
+          {taskId === 'PORTFOLIO' ? (
+            <ProviderButton shape="onboarding" size="block" tone="secondary" onClick={onDeferred}>
+              {copy.skipPhoto}
+            </ProviderButton>
+          ) : null}
+        </>
       ) : null}
     </section>
   );
@@ -144,6 +172,7 @@ export function DeferredStepsNotice({
   editable?: boolean;
 }) {
   if (!steps?.length) return null;
+  const photosOnly = steps.every((step) => step.taskId === 'PORTFOLIO');
   const copy = COPY[lang];
   return (
     <section
@@ -153,10 +182,10 @@ export function DeferredStepsNotice({
     >
       <h2 className="flex items-center gap-2 font-bold">
         <AlertTriangle size={18} aria-hidden="true" />
-        {copy.pending}
+        {photosOnly ? copy.photoReminder : copy.pending}
       </h2>
       <div className="space-y-2 leading-6">
-        <p>{copy.pendingBody}</p>
+        <p>{photosOnly ? copy.photoReminderBody : copy.pendingBody}</p>
         <ul className="space-y-2">
           {steps.map((step) => (
             <li key={step.id} className="flex flex-wrap items-center justify-between gap-2">
@@ -181,7 +210,7 @@ export function DeferredStepsNotice({
             </li>
           ))}
         </ul>
-        {!editable ? <p>{copy.readOnly}</p> : null}
+        {!editable && !photosOnly ? <p>{copy.readOnly}</p> : null}
       </div>
     </section>
   );

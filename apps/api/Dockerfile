@@ -204,8 +204,11 @@ COPY --chown=app:app infra/production/whatsapp-diagnostic.cjs ./deploy/
 # It is also a deliberate, absolute path rather than the default
 # `<cwd>/.media-uploads`, so uploads land on a mount that can be a volume and
 # not inside the application bundle.
-RUN mkdir -p /var/lib/hsm/media && chown -R app:app /var/lib/hsm
-ENV LOCAL_STORAGE_DIR=/var/lib/hsm/media
+RUN mkdir -p /var/lib/hsm/media /var/lib/hsm/restricted \
+  && chown -R app:app /var/lib/hsm \
+  && chmod 0700 /var/lib/hsm/restricted
+ENV LOCAL_STORAGE_DIR=/var/lib/hsm/media \
+    RESTRICTED_STORAGE_DIR=/var/lib/hsm/restricted
 
 USER app
 EXPOSE 4000

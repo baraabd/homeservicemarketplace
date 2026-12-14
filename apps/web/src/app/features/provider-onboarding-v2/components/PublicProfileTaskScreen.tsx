@@ -3,10 +3,13 @@ import { providerQueryKeys } from '../../../../lib/provider/query-keys';
 import {
   completeDeferredPortfolio,
   onboardingTechnicalFailure,
+  reportPortfolioFailure,
+  type PortfolioUploadStage,
   type OnboardingTechnicalFailure,
 } from '../../../../lib/provider/provider-onboarding-recovery-api';
 import { TechnicalStepRecovery } from './TechnicalStepRecovery';
 import { useCallback, useRef, useState } from 'react';
+import { ProviderProfilePreview } from '../../../components/provider/ProviderProfilePreview';
 import { PortfolioImage } from '../../../components/provider/portfolio/PortfolioImage';
 import {
   PORTFOLIO_COPY,
@@ -14,6 +17,7 @@ import {
 } from '../../../components/provider/portfolio/portfolio-copy';
 import { AlertTriangle, Clock, ImagePlus, Paintbrush } from 'lucide-react';
 import {
+  PROVIDER_BIO_MAX_LENGTH,
   PROVIDER_PORTFOLIO_CONTENT_TYPES,
   TITLE_MAX_LENGTH,
   type ProviderOnboardingDraftView,
@@ -80,15 +84,6 @@ import {
 // the reference depicts the screen at REST — the gate appears after a file is
 // picked, which is a state the reference never shows.
 
-/**
- * The server's ceiling, kept as an input cap now that the counter is gone.
- *
- * The approved screen shows no character count, but the limit is still real:
- * without `maxLength` a provider could type past it and only learn so when
- * the save was refused. The attribute enforces it silently and draws nothing.
- */
-const MAX_BIO_LENGTH = 2000;
-
 interface PublicProfileTaskScreenProps {
   view: ProviderOnboardingDraftView;
   lang: Lang;
@@ -148,24 +143,6 @@ export function PublicProfileTaskScreen({
     const trimmed = next.trim();
     autosave.save({ bio: trimmed === '' ? null : trimmed });
   };
-
-  /** A saved title is the public fact; a suggestion is only its fallback. */
-  const publicTitle = data.headline ?? data.suggestedTitle?.[lang] ?? '';
-
-  /**
-   * The preview line, composed from the draft and from nothing else.
-   *
-   * Every part is already the provider's own answer: the city they typed, the
-   * radius the server granted, the years the stepper set. Absent when any of
-   * them is — a half-composed line reads as a defect rather than as a profile.
-   */
-  const previewCity = data.serviceAreaCity?.split(',')[0]?.trim() ?? null;
-  const previewKm = data.serviceAreaRadiusKm ?? data.radiusPolicy?.suggestedKm ?? null;
-  const previewYears = data.yearsOfExperience ?? null;
-  const previewLine =
-    previewCity && previewKm !== null && previewYears !== null
-      ? copy.previewLine(previewCity, previewKm, previewYears)
-      : null;
 
   // ── The portfolio ────────────────────────────────────────────────────────
 
@@ -260,7 +237,7 @@ export function PublicProfileTaskScreen({
     async (file: File) => {
       setUploadError(null);
       setTechnicalFailure(null);
-      let failureRoute = '/v1/media/presigned-url';
+      let stage: PortfolioUploadStage = 'prepare';
       try {
         let attempt = uploadAttempt.current;
         if (!attempt || attempt.file !== file) {
@@ -269,11 +246,11 @@ export function PublicProfileTaskScreen({
           uploadAttempt.current = attempt;
         }
         if (!attempt.uploaded) {
-          failureRoute = '/v1/media/uploads/:id';
+          stage = 'upload';
           await uploadPortfolioFile(attempt.prepared.uploadUrl, file);
           attempt.uploaded = true;
         }
-        failureRoute = '/v1/me/provider/portfolio';
+        stage = 'save';
         await createItem.mutateAsync({
           storageKey: attempt.prepared.storageKey,
           contentType: file.type,
@@ -294,7 +271,7 @@ export function PublicProfileTaskScreen({
       } catch (err) {
         const code = portfolioErrorCode(err) ?? 'UPLOAD_FAILED';
         setUploadError(code);
-        setTechnicalFailure(onboardingTechnicalFailure(err, failureRoute));
+        setTechnicalFailure(reportPortfolioFailure(err, stage, 'onboarding'));
         // Failed PUTs need a fresh write-once URL. A proven invalid/expired
         // attachment also needs new bytes; transient attach failures do not.
         if (
@@ -373,7 +350,7 @@ export function PublicProfileTaskScreen({
           hint={copy.bioApprovedHint}
           data-testid="bio-input"
           data-review-field="bio"
-          maxLength={MAX_BIO_LENGTH}
+          maxLength={PROVIDER_BIO_MAX_LENGTH}
           value={bio}
           disabled={!editable}
           /* G-07 — the minimum, said where it can be acted on.
@@ -404,31 +381,20 @@ export function PublicProfileTaskScreen({
           </p>
         ) : null}
 
-        {/* `.hsm-panel`: what a customer will actually read, composed from what
-            the provider has already told the server. Nothing here is a second
-            source of truth; it is the same draft, read back. */}
-        <ProviderCard className="p-4" style={{ borderRadius: 14 }} data-testid="customer-preview">
-          <h3
-            className="break-words text-pv-input text-pv-text"
-            style={{ marginBottom: 5, fontWeight: 500, lineHeight: 1.25 }}
-          >
-            {copy.previewTitle}
-          </h3>
-          <p className="break-words text-pv-label text-pv-muted" style={{ lineHeight: 1.65 }}>
-            {/* Weight only. `.hsm-panel p` is muted and the `strong` inside it
-                inherits that — the title is emphasis within a quiet block, not
-                a heading in its own right. */}
-            <strong className="font-medium" data-testid="preview-title">
-              <bdi dir="auto">{publicTitle || copy.previewMissingTitle}</bdi>
-            </strong>
-            {previewLine ? (
-              <>
-                <br />
-                <span data-testid="preview-line">{previewLine}</span>
-              </>
-            ) : null}
-          </p>
-        </ProviderCard>
+        <ProviderProfilePreview
+          lang={lang}
+          displayName={data.displayName}
+          avatarUrl={data.profileImageUrl}
+          headline={
+            repairHeadline ? headline : data.headline?.trim() || data.suggestedTitle?.[lang]
+          }
+          city={data.serviceAreaCity}
+          radiusKm={
+            data.matchingRadiusKm ?? data.serviceAreaRadiusKm ?? data.radiusPolicy?.suggestedKm
+          }
+          years={data.yearsOfExperience}
+          bio={bio}
+        />
       </div>
     );
   }
@@ -689,7 +655,7 @@ export function PublicProfileTaskScreen({
         </ProviderCard>
       ) : null}
 
-      {uploadError ? (
+      {uploadError && !technicalFailure ? (
         <p
           className="break-words text-pv-label text-pv-danger"
           role="alert"
@@ -702,6 +668,9 @@ export function PublicProfileTaskScreen({
       <TechnicalStepRecovery
         taskId="PORTFOLIO"
         lang={lang}
+        photoError={
+          technicalFailure && uploadError ? portfolioErrorText(lang, uploadError) : undefined
+        }
         failure={
           technicalFailure ??
           (gallery.isError

@@ -1,8 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { lstatSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { platform } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 
+import { publishLocalDirectory } from './local-publication';
 import {
   classifyStorageFault,
   StorageFaultError,
@@ -71,6 +73,7 @@ export class LocalStorageRootConfigurationError extends StorageFaultError {
     readonly reason: 'ambiguous-default-roots' | 'not-a-directory' | 'unavailable-default-root',
   ) {
     super('misconfigured');
+    this.name = reason; // Bounded reason visible in redacted storage.fault logs.
   }
 }
 
@@ -129,7 +132,16 @@ export function resolveLocalRoot(
   configured: string | undefined,
   defaultDirName: string,
 ): ResolvedLocalRoot {
-  if (configured && configured.length > 0) {
+  // A copied Compose setting on native Windows resolves to e.g. C:\var,
+  // outside the project. Only ignore the two known Linux container paths
+  // when the corresponding native directory demonstrably does not exist.
+  // Existing or inaccessible roots never trigger a silent switch.
+  const unmountedContainerPath =
+    platform() === 'win32' &&
+    ((defaultDirName === '.media-uploads' && configured === '/var/lib/hsm/media') ||
+      (defaultDirName === '.restricted-uploads' && configured === '/var/lib/hsm/restricted')) &&
+    !existingDirectoryIdentity(resolve(process.cwd(), configured));
+  if (configured && !unmountedContainerPath) {
     // Keep an explicitly relative path relative to the caller, but always
     // return an absolute path without a trailing separator. Otherwise the
     // adapter's containment check can reject valid keys on Windows/POSIX.
@@ -142,8 +154,8 @@ export function resolveLocalRoot(
   // object lookup, cross-namespace fallback, copy, delete or recursive scan.
   // An empty, unmarked directory is not a competing store. Retain the sole
   // populated root, or choose the canonical location when both are empty.
-  // Any entry (including a marker, unfinished write or unknown file) makes a
-  // root authoritative: two such roots must still fail closed so cleanup
+  // Markers, unfinished writes and unknown entries make a root
+  // authoritative: two such roots must still fail closed so cleanup
   // cannot certify absence from only half of the stored media.
   const canonical = join(workspace, defaultDirName);
   const legacy = join(workspace, 'apps', 'api', defaultDirName);
@@ -207,7 +219,12 @@ function existingDirectoryIdentity(path: string): string | null {
 
 function isEmptyLocalRoot(path: string): boolean {
   try {
-    return readdirSync(path).length === 0;
+    // Explorer and Finder add these files to otherwise unused folders.
+    // Only ignore regular files with those exact names. Identity markers,
+    // symlinks, staged objects and unknown entries remain authoritative.
+    return readdirSync(path, { withFileTypes: true }).every(
+      (entry) => entry.isFile() && /^(?:desktop\.ini|thumbs\.db|\.ds_store)$/i.test(entry.name),
+    );
   } catch (error) {
     // Unreadable or disappearing directories are never evidence of emptiness.
     return throwLocalRootFault(error);
@@ -271,7 +288,7 @@ export async function ensureLocalRootMarker(
   const existing = await readLocalRootMarker(root);
   if (existing) return assertMarkerNamespace(existing, namespace);
 
-  await mkdir(root, { recursive: true });
+  await mkdir(root, { recursive: true, mode: namespace === 'restricted' ? 0o700 : 0o755 });
   const target = join(root, LOCAL_STORAGE_ROOT_MARKER_DIRECTORY);
   const temp = await mkdtemp(join(root, '.hsm-storage-root-stage-'));
   try {
@@ -281,7 +298,7 @@ export async function ensureLocalRootMarker(
       { flag: 'wx' },
     );
     try {
-      await rename(temp, target);
+      await publishLocalDirectory(temp, target);
     } catch (error) {
       // POSIX returns ENOTEMPTY/EEXIST; Windows may return EPERM when the
       // destination already exists. Only an actual complete winning marker

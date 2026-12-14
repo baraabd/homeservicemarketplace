@@ -13,6 +13,7 @@ function fixture() {
   const client = {
     $queryRaw: jest.fn(async () => [{ id: 'profile' }]),
     providerProfile: { findFirst: jest.fn(async () => ({ id: 'profile' })) },
+    providerOnboardingDeferral: { updateMany: jest.fn(async () => ({ count: 0 })) },
     providerPortfolioItem: {
       findFirst: jest.fn(async () => null),
       count: jest.fn(async () => 0),

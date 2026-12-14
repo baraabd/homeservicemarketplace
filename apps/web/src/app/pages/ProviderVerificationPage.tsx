@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { useNavigate } from 'react-router';
 
 import { OnboardingShell } from '../features/provider-onboarding-v2/components/OnboardingShell';
@@ -11,12 +12,14 @@ import { useLang } from '../i18n/LanguageContext';
 export function ProviderVerificationPage() {
   const { lang } = useLang();
   const navigate = useNavigate();
+  const [busy, setBusy] = useState(false);
   return (
     <OnboardingShell
       title={REVIEW_FEEDBACK_COPY[lang].verificationTitle}
+      closeBusy={busy}
       onClose={() => navigate('/provider/status')}
     >
-      <ProviderVerificationScreen />
+      <ProviderVerificationScreen onBusyChange={setBusy} />
     </OnboardingShell>
   );
 }

@@ -14,7 +14,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
-import { IsIn, IsInt, IsOptional, IsString, MaxLength, Min } from 'class-validator';
+import { IsIn, IsInt, IsOptional, IsString, IsUUID, MaxLength, Min } from 'class-validator';
 import type { Request } from 'express';
 import type {
   FinalizeEvidenceUploadResponse,
@@ -74,6 +74,10 @@ export class PrepareEvidenceUploadDto {
   @IsString()
   @MaxLength(255)
   filename?: string | null;
+
+  @IsOptional()
+  @IsUUID('4')
+  replacePreparedAssetId?: string;
 }
 
 // Sprint 9B.4 — a tighter budget than the global 100/60s backstop.
@@ -114,6 +118,7 @@ export class EvidenceUploadController {
       declaredMime: body.declaredMimeType,
       sizeBytes: body.sizeBytes,
       filename: body.filename ?? null,
+      replacePreparedAssetId: body.replacePreparedAssetId,
     });
     return prepared as unknown as PrepareEvidenceUploadResponse;
   }

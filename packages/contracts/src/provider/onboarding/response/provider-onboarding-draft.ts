@@ -1,3 +1,4 @@
+import type { AnnualPlanCode } from '../../../annual-plans';
 import type { ProviderOnboardingDeferral } from './provider-onboarding-deferral';
 import type { ProviderSpecialtyView } from './provider-specialty-state';
 import type { ProviderOnboardingFeedback } from './provider-onboarding-feedback';
@@ -171,6 +172,11 @@ export interface ProviderOnboardingData {
    *  admin can change, and a client with its own number would either refuse a
    *  selection the server accepts or offer one it is about to reject. */
   maxSpecialties: number;
+  /** Resolved by the server even before the provider chooses a city. */
+  planCode?: AnnualPlanCode;
+  /** The current matching range, capped by both plan and travel preferences.
+   *  Explicit travel preferences survive a downgrade or market change. */
+  matchingRadiusKm?: number;
 
   /**
    * The shortest bio the server will accept, in characters.

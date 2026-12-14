@@ -1,3 +1,6 @@
+// Both the onboarding draft and provider editor write ProviderProfile.bio.
+export const PROVIDER_BIO_MAX_LENGTH = 2000;
+
 // PATCH /v1/me/provider/profile body. Every field is optional; only
 // the fields the caller sends are written. `userId`, `email`, `role`,
 // `status`, and reputation columns (`ratingAvg`, `reviewCount`,
