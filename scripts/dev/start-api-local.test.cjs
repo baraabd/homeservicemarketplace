@@ -32,6 +32,7 @@ test('native dev overrides inherited S3 and remote upload URLs without modifying
   assert.equal(launch.cwd, path.join(root, 'apps', 'api'));
   assert.deepEqual(launch.env, {
     STORAGE_DRIVER: 'local',
+    NATIVE_LOCAL_MEDIA: 'true',
     PATH: 'unchanged',
     PUBLIC_API_URL: 'http://localhost:4010',
   });

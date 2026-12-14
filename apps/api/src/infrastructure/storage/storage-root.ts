@@ -125,21 +125,26 @@ export function assertMarkerNamespace(
 
 export interface ResolvedLocalRoot {
   path: string;
+  /** Only the native public adapter may resolve individual keys across both roots. */
+  legacyPublicPath?: string;
   source: 'configured' | 'workspace-default' | 'legacy-workspace-default' | 'cwd-default';
 }
 
 export function resolveLocalRoot(
   configured: string | undefined,
   defaultDirName: string,
+  options: { nativePublic?: boolean } = {},
 ): ResolvedLocalRoot {
   // A copied Compose setting on native Windows resolves to e.g. C:\var,
   // outside the project. Only ignore the two known Linux container paths
   // when the corresponding native directory demonstrably does not exist.
   // Existing or inaccessible roots never trigger a silent switch.
+  const containerPath = configured?.replaceAll('\\', '/').replace(/\/+$/u, '');
   const unmountedContainerPath =
+    configured &&
     platform() === 'win32' &&
-    ((defaultDirName === '.media-uploads' && configured === '/var/lib/hsm/media') ||
-      (defaultDirName === '.restricted-uploads' && configured === '/var/lib/hsm/restricted')) &&
+    ((defaultDirName === '.media-uploads' && containerPath === '/var/lib/hsm/media') ||
+      (defaultDirName === '.restricted-uploads' && containerPath === '/var/lib/hsm/restricted')) &&
     !existingDirectoryIdentity(resolve(process.cwd(), configured));
   if (configured && !unmountedContainerPath) {
     // Keep an explicitly relative path relative to the caller, but always
@@ -165,6 +170,13 @@ export function resolveLocalRoot(
     const canonicalEmpty = isEmptyLocalRoot(canonical);
     const legacyEmpty = isEmptyLocalRoot(legacy);
     if (!canonicalEmpty && !legacyEmpty) {
+      // A native developer may have uploaded from both working directories
+      // before roots were anchored. Return BOTH locations only to the caller
+      // that checks both per public key. Identity storage and single-root
+      // consumers (including the storage doctor) must still refuse ambiguity.
+      if (options.nativePublic && defaultDirName === '.media-uploads') {
+        return { path: canonical, legacyPublicPath: legacy, source: 'workspace-default' };
+      }
       throw new LocalStorageRootConfigurationError('ambiguous-default-roots');
     }
     if (canonicalEmpty && !legacyEmpty) {
@@ -223,7 +235,8 @@ function isEmptyLocalRoot(path: string): boolean {
     // Only ignore regular files with those exact names. Identity markers,
     // symlinks, staged objects and unknown entries remain authoritative.
     return readdirSync(path, { withFileTypes: true }).every(
-      (entry) => entry.isFile() && /^(?:desktop\.ini|thumbs\.db|\.ds_store)$/i.test(entry.name),
+      (entry) =>
+        entry.isFile() && /^(?:desktop\.ini|thumbs\.db|\.ds_store|\.gitkeep)$/i.test(entry.name),
     );
   } catch (error) {
     // Unreadable or disappearing directories are never evidence of emptiness.
@@ -266,7 +279,9 @@ export async function readLocalRootMarker(root: string): Promise<StorageRootMark
 
 async function readMarker(path: string): Promise<StorageRootMarker | null> {
   try {
-    return parseStorageRootMarker(await readFile(path, 'utf8'));
+    // Windows PowerShell can prepend a UTF-8 BOM to a valid JSON marker.
+    // Accept that encoding without changing or relaxing the marker schema.
+    return parseStorageRootMarker((await readFile(path, 'utf8')).replace(/^\uFEFF/u, ''));
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null;
     throw err;

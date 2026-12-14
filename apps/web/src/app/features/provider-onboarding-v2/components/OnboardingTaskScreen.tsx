@@ -30,7 +30,7 @@ import { ServicesTask } from './ServicesTaskScreen';
 import { ServiceAreaTask } from './ServiceAreaTaskScreen';
 import { AvailabilityTask } from './AvailabilityTaskScreen';
 import type { PublicProfilePart } from './PublicProfileTaskScreen';
-import { ReviewTask, type ReviewPart, type TaskPrimaryCommand } from './ReviewTaskScreen';
+import type { ReviewPart, TaskPrimaryCommand } from './ReviewTaskScreen';
 import { useReviewCorrectionFocus } from '../useReviewCorrectionFocus';
 
 // The photo pipeline and phone-country editor are needed only on the basic
@@ -44,6 +44,12 @@ const BasicsTask = lazy(() =>
 // and earlier steps. Both halves of this task reuse the same loaded module.
 const PublicProfileTask = lazy(() =>
   import('./PublicProfileTaskScreen').then((module) => ({ default: module.PublicProfileTask })),
+);
+
+// Review reads the private case and portfolio. Keep this bundle off the hub
+// and earlier routes. All three review states share the same loaded component.
+const ReviewTask = lazy(() =>
+  import('./ReviewTaskScreen').then((module) => ({ default: module.ReviewTask })),
 );
 
 // Sprint 9B.16 — the per-task route.
@@ -66,6 +72,7 @@ const TASK_COPY_BY_LANG = {
     missing: 'We could not find that task',
     missingBody: 'It may have been renamed or it is not part of your application.',
     loadingBasics: 'Loading your details…',
+    loadingReview: 'Loading your application…',
     loadingProfile: 'Loading your profile and work photos…',
   },
   ar: {
@@ -74,6 +81,7 @@ const TASK_COPY_BY_LANG = {
     missing: 'تعذّر العثور على هذه المهمة',
     missingBody: 'ربما تم تغيير اسمها أو أنها ليست جزءاً من طلبك.',
     loadingBasics: 'جارٍ تحميل بياناتك…',
+    loadingReview: 'جارٍ تحميل طلبك…',
     loadingProfile: 'جارٍ تحميل ملفك وصور أعمالك…',
   },
 } as const;
@@ -527,18 +535,20 @@ export function OnboardingTaskScreen() {
               by the application's own lifecycle, and none of its three offers an
               action the server has not authorised. */
           (showsBody || screenKey === 'submitted') && task.id === 'REVIEW_SUBMISSION' ? (
-            <ReviewTask
-              lang={lang}
-              part={
-                (screenKey === 'submitted'
-                  ? 'submitted'
-                  : screenKey === 'terms'
-                    ? 'terms'
-                    : 'review') satisfies ReviewPart
-              }
-              onPrimaryCommand={setBodyCommand}
-              onReadyChange={setReviewReady}
-            />
+            <AsyncBoundary loading={<ProviderSkeleton label={local.loadingReview} />}>
+              <ReviewTask
+                lang={lang}
+                part={
+                  (screenKey === 'submitted'
+                    ? 'submitted'
+                    : screenKey === 'terms'
+                      ? 'terms'
+                      : 'review') satisfies ReviewPart
+                }
+                onPrimaryCommand={setBodyCommand}
+                onReadyChange={setReviewReady}
+              />
+            </AsyncBoundary>
           ) : actionable ? (
             <p
               className="break-words text-slate-500 dark:text-slate-400"
