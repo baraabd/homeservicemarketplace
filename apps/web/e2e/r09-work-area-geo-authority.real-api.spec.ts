@@ -66,7 +66,9 @@ interface DraftView {
   version: number;
   editable: boolean;
   data: Record<string, unknown> & {
-    radiusPolicy?: { minKm: number; maxKm: number; suggestedKm: number };
+    planCode: string;
+    matchingRadiusKm: number;
+    radiusPolicy?: { minKm: number; maxKm: number; suggestedKm: number; basedOn: string | null };
   };
 }
 interface MarketsView {
@@ -86,6 +88,18 @@ async function withDb<T>(fn: (client: Client) => Promise<T>): Promise<T> {
   } finally {
     await client.end();
   }
+}
+
+/** Independent of the draft and feed responses. The free fixture must cap
+ * both surfaces even when a provider can travel further. */
+async function basicRadiusKm(): Promise<number> {
+  return withDb(async (db) => {
+    const result = await db.query<{ km: number }>(
+      `SELECT ("value"->>'maxRadiusKm')::int AS km FROM "AnnualPlan" WHERE code = 'basic'`,
+    );
+    expect(result.rows).toEqual([{ km: 3 }]);
+    return result.rows[0]!.km;
+  });
 }
 
 interface GeoRow {
@@ -516,11 +530,18 @@ test.describe.serial('R09 work area — real browser, API and Postgres', () => {
       expect([km, res.status]).toEqual([km, status]);
       if (why) expect(res.body.error?.details?.reason).toBe(why);
     }
-    // Refused, not clamped: the last accepted value is what is stored...
+    // The preference survives rejected writes. Only matching is capped.
     expect((await geoRow(account.profileId)).serviceAreaRadiusKm).toBe(maxKm);
-    // ...and what the screen states after a reload.
+    const freeKm = await basicRadiusKm();
+    expect(maxKm).toBeGreaterThan(freeKm);
+    expect((await draftOf(account)).data).toMatchObject({
+      planCode: 'basic',
+      serviceAreaRadiusKm: maxKm,
+      matchingRadiusKm: freeKm,
+    });
     await page.reload();
-    await expect(page.getByTestId('service-area-radius')).toContainText(String(maxKm));
+    await expect(page.getByTestId('service-area-radius')).toHaveText(`Up to ${freeKm} km`);
+    expect((await geoRow(account.profileId)).serviceAreaRadiusKm).toBe(maxKm);
 
     const restored = await patchLocation(account, { serviceAreaRadiusKm: radiusKm });
     expect(restored.status).toBe(200);
@@ -648,7 +669,7 @@ test.describe('R09 work area — permission, keyboard, touch and language', () =
     }
   });
 
-  test('the radius is the server’s: it follows the transport answer and the screen only states it', async ({
+  test('the server updates the transport basis without widening Basic matching', async ({
     browser,
   }) => {
     const account = await registerProvider();
@@ -659,8 +680,14 @@ test.describe('R09 work area — permission, keyboard, touch and language', () =
       await chooseSyria(page);
       const onFoot = await draftOf(account);
       const walking = onFoot.data.serviceAreaRadiusKm as number;
+      const freeKm = await basicRadiusKm();
+      expect(onFoot.data).toMatchObject({
+        planCode: 'basic',
+        matchingRadiusKm: freeKm,
+        radiusPolicy: { basedOn: null, suggestedKm: freeKm },
+      });
       expect(walking).toBe(onFoot.data.radiusPolicy!.suggestedKm);
-      await expect(page.getByTestId('service-area-radius')).toContainText(String(walking));
+      await expect(page.getByTestId('service-area-radius')).toHaveText(`Up to ${freeKm} km`);
 
       // The provider then says they drive.
       const experience = await api<DraftView>(
@@ -671,16 +698,18 @@ test.describe('R09 work area — permission, keyboard, touch and language', () =
       expect(experience.status, JSON.stringify(experience.body)).toBe(200);
 
       const driving = await draftOf(account);
-      expect(driving.data.radiusPolicy!.suggestedKm).toBeGreaterThan(walking);
-      // Opening the screen did not freeze the walking radius in place.
+      expect(driving.version).toBeGreaterThan(onFoot.version);
+      expect(driving.data).toMatchObject({
+        planCode: 'basic',
+        matchingRadiusKm: freeKm,
+        radiusPolicy: { basedOn: 'CAR', suggestedKm: freeKm },
+      });
       expect(driving.data.serviceAreaRadiusKm).toBe(driving.data.radiusPolicy!.suggestedKm);
       expect((await geoRow(account.profileId)).serviceAreaRadiusKm).toBe(
         driving.data.radiusPolicy!.suggestedKm,
       );
       await page.reload();
-      await expect(page.getByTestId('service-area-radius')).toContainText(
-        String(driving.data.radiusPolicy!.suggestedKm),
-      );
+      await expect(page.getByTestId('service-area-radius')).toHaveText(`Up to ${freeKm} km`);
     } finally {
       await context.close();
     }
@@ -1119,7 +1148,7 @@ test.describe('R09 marketplace — the feed, the detail and the bid agree with t
       provider.jar,
       '/v1/provider/available-requests',
     );
-    const mapRadiusKm = Math.min(radiusKm, 3);
+    const mapRadiusKm = Math.min(radiusKm, await basicRadiusKm());
     expect(feed.status).toBe(200);
     expect(feed.body.mapAccess).toMatchObject({ radiusKm: mapRadiusKm, mapDelayMinutes: 15 });
     // Half a kilometre inside the radius to the south; half a kilometre
