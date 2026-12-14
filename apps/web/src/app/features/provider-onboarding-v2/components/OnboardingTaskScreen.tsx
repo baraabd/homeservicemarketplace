@@ -29,7 +29,7 @@ import { EXIT_COPY } from '../copy/exit-copy';
 import { ServicesTask } from './ServicesTaskScreen';
 import { ServiceAreaTask } from './ServiceAreaTaskScreen';
 import { AvailabilityTask } from './AvailabilityTaskScreen';
-import { PublicProfileTask, type PublicProfilePart } from './PublicProfileTaskScreen';
+import type { PublicProfilePart } from './PublicProfileTaskScreen';
 import { ReviewTask, type ReviewPart, type TaskPrimaryCommand } from './ReviewTaskScreen';
 import { useReviewCorrectionFocus } from '../useReviewCorrectionFocus';
 
@@ -38,6 +38,12 @@ import { useReviewCorrectionFocus } from '../useReviewCorrectionFocus';
 // coordinator mounted for navigation and recovery.
 const BasicsTask = lazy(() =>
   import('./BasicsTaskScreen').then((module) => ({ default: module.BasicsTask })),
+);
+
+// Keep portfolio uploads, image editing and the live preview out of the hub
+// and earlier steps. Both halves of this task reuse the same loaded module.
+const PublicProfileTask = lazy(() =>
+  import('./PublicProfileTaskScreen').then((module) => ({ default: module.PublicProfileTask })),
 );
 
 // Sprint 9B.16 — the per-task route.
@@ -60,6 +66,7 @@ const TASK_COPY_BY_LANG = {
     missing: 'We could not find that task',
     missingBody: 'It may have been renamed or it is not part of your application.',
     loadingBasics: 'Loading your details…',
+    loadingProfile: 'Loading your profile and work photos…',
   },
   ar: {
     pending: 'هذه الخطوة غير متاحة بعد في هذه النسخة.',
@@ -67,6 +74,7 @@ const TASK_COPY_BY_LANG = {
     missing: 'تعذّر العثور على هذه المهمة',
     missingBody: 'ربما تم تغيير اسمها أو أنها ليست جزءاً من طلبك.',
     loadingBasics: 'جارٍ تحميل بياناتك…',
+    loadingProfile: 'جارٍ تحميل ملفك وصور أعمالك…',
   },
 } as const;
 
@@ -502,13 +510,15 @@ export function OnboardingTaskScreen() {
           ) : showsBody && task.id === 'WORKING_HOURS' ? (
             <AvailabilityTask lang={lang} />
           ) : showsBody && task.id === 'PORTFOLIO' ? (
-            <PublicProfileTask
-              lang={lang}
-              part={
-                (screenKey === 'portfolio' ? 'portfolio' : 'profile') satisfies PublicProfilePart
-              }
-              onDeferred={() => exit.exit('/provider/onboarding')}
-            />
+            <AsyncBoundary loading={<ProviderSkeleton label={local.loadingProfile} />}>
+              <PublicProfileTask
+                lang={lang}
+                part={
+                  (screenKey === 'portfolio' ? 'portfolio' : 'profile') satisfies PublicProfilePart
+                }
+                onDeferred={() => exit.exit('/provider/onboarding')}
+              />
+            </AsyncBoundary>
           ) : /* The one task whose screen is not gated on the hub calling it open.
               A SUBMITTED application has no open task by definition — the hub
               reports the review as complete or waiting — and refusing to draw

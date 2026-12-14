@@ -39,10 +39,10 @@ export function ServiceSelectionButton({
       onClick={onToggle}
       data-testid={testId}
       data-checked={selected}
-      className={`group relative flex h-full min-h-36 w-full min-w-0 flex-col items-start gap-3 rounded-2xl border-2 p-3 text-start transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pv-accent disabled:cursor-not-allowed disabled:opacity-60 motion-reduce:transition-none ${
+      className={`group relative flex h-full min-h-36 w-full min-w-0 flex-col items-start gap-3 rounded-2xl border-2 p-3 text-start transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pv-accent disabled:cursor-not-allowed motion-reduce:transition-none ${
         selected
           ? 'border-pv-accent bg-pv-accent-subtle'
-          : 'border-pv-border-strong bg-pv-surface enabled:hover:border-pv-accent'
+          : 'border-pv-border-strong bg-pv-surface enabled:hover:border-pv-accent disabled:opacity-60'
       }`}
     >
       <span className="flex w-full items-center justify-between gap-2" aria-hidden="true">

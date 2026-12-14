@@ -4,9 +4,9 @@ import {
   extractAuthError,
   loginErrorMessage,
   otpErrorMessage,
-  registrationErrorMessage,
   resetPasswordErrorMessage,
 } from './auth-errors';
+import { registrationErrorMessage } from './registration-errors';
 
 // Build an axios-style error envelope.
 function axiosErr(
