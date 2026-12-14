@@ -83,22 +83,26 @@ export class MessageRepository {
     });
   }
 
-  // Counts messages in a conversation that arrived strictly AFTER the
-  // participant's `lastReadAt` and were NOT sent by them. Drives the
-  // unread badge on the conversations list.
-  countUnreadForParticipant(
-    conversationId: string,
-    selfUserId: string,
-    lastReadAt: Date | null,
+  // One grouped read for the inbox page, preserving each room's own cursor.
+  // Empty rooms have no group and map to zero at the call site.
+  async countUnreadByConversation(
+    userId: string,
+    cursors: readonly { conversationId: string; lastReadAt: Date | null }[],
     tx?: PrismaTx,
-  ): Promise<number> {
-    const where: Prisma.MessageWhereInput = {
-      conversationId,
-      deletedAt: null,
-      // Don't count own messages.
-      NOT: { senderUserId: selfUserId },
-      ...(lastReadAt ? { createdAt: { gt: lastReadAt } } : {}),
-    };
-    return this.db(tx).message.count({ where });
+  ): Promise<Map<string, number>> {
+    if (!cursors.length) return new Map();
+    const counts = await this.db(tx).message.groupBy({
+      by: ['conversationId'],
+      where: {
+        deletedAt: null,
+        NOT: { senderUserId: userId },
+        OR: cursors.map(({ conversationId, lastReadAt }) => ({
+          conversationId,
+          ...(lastReadAt ? { createdAt: { gt: lastReadAt } } : {}),
+        })),
+      },
+      _count: { _all: true },
+    });
+    return new Map(counts.map((row) => [row.conversationId, row._count._all]));
   }
 }

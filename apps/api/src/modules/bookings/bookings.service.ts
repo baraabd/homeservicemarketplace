@@ -1,4 +1,7 @@
+import { canMessageOnPlan } from '../provider/available-requests/marketplace-access';
 import { Injectable } from '@nestjs/common';
+import { ProviderCapability } from '@homeservicemarketplace/contracts';
+import { ProviderCapabilityService } from '../provider/capability/provider-capability.service';
 import { isAnnualMarket, lockAnnualProvider } from '../annual-plans/annual-plan-resolver';
 import { cashExecution } from './cash-execution';
 import { type CashClosure, lockCashClosure } from './cash-lifecycle';
@@ -46,6 +49,7 @@ export class BookingsService {
     // RealtimeModule; failures are swallowed by the publisher so a
     // bus outage cannot roll back the REST mutation.
     private readonly realtime: RealtimeEventsPublisher,
+    private readonly capabilities: ProviderCapabilityService,
   ) {}
 
   // ─── list ──────────────────────────────────────────────────────────────────
@@ -72,7 +76,21 @@ export class BookingsService {
     if (!row) {
       throw new AppError('NOT_FOUND', 'Booking not found.', 404);
     }
-    return toDetail(row);
+    const detail = toDetail(row);
+    const provider = row.provider;
+    if (
+      !provider.userId ||
+      provider.userId === seekerUserId ||
+      provider.deletedAt ||
+      row.request.deletedAt ||
+      !(await this.capabilities.can(provider.userId, ProviderCapability.ManageBookings))
+    ) {
+      return { ...detail, canMessage: false, messageUnavailableReason: 'UNAVAILABLE' };
+    }
+    const paid = await this.tx.run((tx) => canMessageOnPlan(tx, provider));
+    return paid
+      ? { ...detail, canMessage: true }
+      : { ...detail, canMessage: false, messageUnavailableReason: 'PAID_PLAN_REQUIRED' };
   }
 
   // ─── timeline ──────────────────────────────────────────────────────────────

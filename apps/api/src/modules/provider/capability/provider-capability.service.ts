@@ -10,6 +10,7 @@ import {
 import type { Prisma, PrismaTx } from '@homeservicemarketplace/database';
 
 import { AppConfigService } from '../../../config/app-config.service';
+import { liveGrantWhere } from '../../../infrastructure/persistence/provider/provider-capability.query';
 import { PrismaService } from '../../../infrastructure/prisma/prisma.service';
 
 // Sprint 7 — THE decision point for "what may this provider do".
@@ -85,17 +86,6 @@ type ProfileFacts = {
   standingState: string | null;
   verificationState: string | null;
 };
-
-/** "Live" grant, evaluated by the database at statement time (docs/adr/0005
- *  axis 4): one definition for the single and the bulk read. */
-function liveGrantWhere(now: Date): Prisma.ProviderWorkAccessGrantWhereInput {
-  return {
-    status: 'ACTIVE',
-    revokedAt: null,
-    grantedAt: { lte: now },
-    OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
-  };
-}
 
 /** The facts the rules read, from rows already loaded. Shared by the single
  *  and the bulk read so the two cannot assemble a context differently. */
@@ -203,6 +193,24 @@ export class ProviderCapabilityService {
    * a server-only projection helper; mutation guards still load fresh facts. */
   forContext(context: CapabilityContext): ProviderCapabilitiesResponse {
     return this.decide(context);
+  }
+
+  /** Read-only projections can load account and grant facts with profiles.
+   * Keep the same account checks, rollout flags and precedence as for(). */
+  canFromProjection(
+    profile: ProfileFacts & {
+      deletedAt: Date | null;
+      user: AccountFacts | null;
+      _count: { workAccessGrants: number };
+    },
+    capability: ProviderCapability,
+  ): boolean {
+    const context = contextFrom(
+      profile.user,
+      profile.deletedAt ? null : profile,
+      profile._count.workAccessGrants > 0,
+    );
+    return this.forContext(context).allowed.includes(capability);
   }
 
   /** R17-E closure (E-13) — which of these users hold `capability` now.

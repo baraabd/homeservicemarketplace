@@ -18,6 +18,8 @@ import { formatOffer } from '../provider/bookings/booking-copy';
 import { useSwipe } from '../../hooks/useSwipe';
 import { useLang } from '../../i18n/LanguageContext';
 import { useEcosystem } from '../../context/EcosystemContext';
+import { useOpenConversation } from '../../hooks/shared/useOpenConversation';
+import { openBidConversation } from '../../../lib/seeker/chat-api';
 import { useAcceptBid, useBids } from '../../hooks/seeker/useBids';
 import { formatPrivacyDisplayName } from '../../../lib/privacy-name';
 
@@ -169,11 +171,12 @@ interface BidsScreenProps {
   // bookingId is always present because the backend response carries
   // it on a successful accept; we type it as required so the parent
   // is forced to handle the navigation case.
+  onOpenChat?: (target: { conversationId: string }) => void;
   onBookBid: (bidderName: string, bookingId: string) => void;
 }
 
 // ═════════════════════════════════════════════════════════════════════════════
-export function BidsScreen({ lead, onBack, onBookBid }: BidsScreenProps) {
+export function BidsScreen({ lead, onBack, onBookBid, onOpenChat }: BidsScreenProps) {
   const { t, lang, dir } = useLang();
   const { showHourlyRate } = useEcosystem();
   const [sortKey, setSortKey] = useState<BidSortKey>('recommended');
@@ -188,6 +191,11 @@ export function BidsScreen({ lead, onBack, onBookBid }: BidsScreenProps) {
   const bidsQuery = useBids(lead.id, sortKey);
   const bids: BidSummary[] = useMemo(() => bidsQuery.data?.items ?? [], [bidsQuery.data]);
   const acceptMut = useAcceptBid(lead.id);
+  const chat = useOpenConversation(
+    lead.id,
+    (bidId) => openBidConversation(bidId, lead.id),
+    (conversation) => onOpenChat?.({ conversationId: conversation.id }),
+  );
 
   const isInitialLoading = bidsQuery.isLoading && !bidsQuery.data;
   const isError = bidsQuery.isError && !bidsQuery.data;
@@ -427,6 +435,10 @@ export function BidsScreen({ lead, onBack, onBookBid }: BidsScreenProps) {
               {bids.map((bid) => {
                 const badgeCfg = bid.badge ? BADGE_CONFIG[bid.badge] : null;
                 const isAccepted = acceptedId === bid.id;
+                const canMessage =
+                  onOpenChat && bid.canMessage === true && bid.status === 'PENDING';
+                const chatState =
+                  chat.state.kind !== 'idle' && chat.state.targetId === bid.id ? chat.state : null;
                 const av = avatarFor(bid.provider?.id ?? '');
                 const respText = responseTimeText(
                   bid.responseTimeMinutes,
@@ -507,9 +519,23 @@ export function BidsScreen({ lead, onBack, onBookBid }: BidsScreenProps) {
                             viewer="seeker"
                           />
                         }
+                        onMessage={canMessage ? () => void chat.open(bid.id) : undefined}
+                        openingMessage={chatState?.kind === 'opening'}
                         showPrice={showHourlyRate}
                         onBook={() => handleBook(bid)}
                       />
+                      {chatState?.kind === 'failed' && (
+                        <p role="alert" className="mt-2 text-sm text-red-700 dark:text-red-300">
+                          {chatState.error === 'PAID_PLAN_REQUIRED' ||
+                          chatState.error === 'NOT_FOUND'
+                            ? lang === 'ar'
+                              ? 'لم تعد المراسلة متاحة لهذا العرض.'
+                              : 'Messaging is no longer available for this quote.'
+                            : lang === 'ar'
+                              ? 'تعذّر فتح المحادثة. حاول مرة أخرى.'
+                              : 'Could not open chat. Try again.'}
+                        </p>
+                      )}
                     </div>
                   </div>
                 );

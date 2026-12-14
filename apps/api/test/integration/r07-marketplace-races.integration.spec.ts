@@ -328,7 +328,14 @@ d('R07 — marketplace races and delivery recovery (real Postgres, real outbox w
       categoryRepo,
       prismaSvc,
     );
-    seekerBookings = new BookingsService(bookingRepo, bookingEvents, notifications, tx, realtime);
+    seekerBookings = new BookingsService(
+      bookingRepo,
+      bookingEvents,
+      notifications,
+      tx,
+      realtime,
+      capabilities,
+    );
     providerBookings = new ProviderBookingsService(
       providerRepo,
       bookingRepo,

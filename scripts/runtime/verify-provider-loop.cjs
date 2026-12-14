@@ -48,6 +48,9 @@
 //     6. POST {API}/v1/auth/verify-otp  {challengeId, code}  →  accessToken
 //     7. For provider: POST {API}/v1/me/provider/upgrade  (needs the bearer)
 //     8. For admin: a seeded admin user must already exist in the DB.
+//     9. Use a provider with a current paid subscription for the test market.
+//        Chat verifies this entitlement even after a booking is accepted.
+//        This harness never changes the supplied account's subscription.
 //
 //   See docs/testing/provider-runtime-loop.md for a step-by-step.
 //

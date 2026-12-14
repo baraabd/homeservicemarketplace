@@ -1,12 +1,7 @@
 // Sprint 7.14 — in-app notification target handler bridge.
 //
-// The seeker app routes notification targets through React state
-// overlays (setJobDetail / setBidsLead / setChatContact), NOT through
-// URL routes — there is no `/home/requests/:id` or `/home/bookings/:id`
-// route, so navigating to a resolved deepLink hits the `*` catch-all
-// and redirects to `/select` (the app selector). That's why a toast's
-// "View" button opened the generic home while the drawer (which calls
-// the overlay setters directly) opened the right detail.
+// Request and booking details use overlays. Conversations have their own
+// URLs, so notifications can reach a specific room even after a reload.
 //
 // This holder lets the in-app overlay router (HomeScreen) register a
 // handler that the toast dispatcher invokes with the SAME

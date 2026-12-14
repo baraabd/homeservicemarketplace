@@ -10,8 +10,7 @@ import { MyBidsScreen } from './MyBidsScreen';
 
 // R12 — the provider's Message action on an accepted booking opens the
 // booking's conversation as the server resolves it for the provider side,
-// under /provider/messages/:id. A bid that is not accepted has no booking and
-// no Message action.
+// under /provider/messages/:id. Pending offers resolve the same room from the request.
 
 const bid = (id: string, status: 'PENDING' | 'ACCEPTED') => ({
   id,
@@ -20,6 +19,7 @@ const bid = (id: string, status: 'PENDING' | 'ACCEPTED') => ({
   pricingType: 'FIXED',
   note: null,
   status,
+  canMessage: true,
   responseTimeMinutes: 30,
   submittedAt: '2026-10-03T09:00:00.000Z',
   // The server links an accepted bid to its booking (E-18).
@@ -126,7 +126,42 @@ describe('MyBidsScreen — Message (R12)', () => {
     expect(screen.queryByTestId('thread')).toBeNull();
   });
 
-  it('a bid without a booking has no Message action', async () => {
+  it('opens the paid provider’s pending offer via its request before booking', async () => {
+    mock.onPost('/v1/provider/conversations/requests/req-bid-2').reply(200, {
+      conversation: { id: 'conv-2', requestId: 'req-bid-2', bookingId: null },
+    });
+    renderScreen();
+    fireEvent.click(await screen.findByTestId('provider-request-message-req-bid-2'));
+    expect(await screen.findByTestId('thread')).toHaveTextContent('conv-2');
+    expect(mock.history.post).toHaveLength(1);
+  });
+
+  it('explains the plan restriction without opening a room or blocking withdrawal', async () => {
+    mock.onGet('/v1/provider/bids').reply(200, {
+      items: [bid('bid-1', 'ACCEPTED'), bid('bid-2', 'PENDING')].map((item) => ({
+        ...item,
+        canMessage: false,
+      })),
+      nextCursor: null,
+    });
+    renderScreen();
+    expect(await screen.findAllByText(/paid plan/i)).toHaveLength(2);
+    expect(screen.queryByRole('button', { name: /Message customer/ })).toBeNull();
+    expect(screen.getByTestId('provider-bid-withdraw-bid-2')).toBeEnabled();
+    expect(mock.history.post).toHaveLength(0);
+  });
+
+  it('does not open a stale conversation when membership expires', async () => {
+    mock.onPost('/v1/provider/conversations').reply(403, {
+      error: { code: 'FORBIDDEN', details: { reason: 'PAID_PLAN_REQUIRED' } },
+    });
+    renderScreen();
+    fireEvent.click(await screen.findByTestId('provider-booking-message-bk-1'));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/active paid plan/i);
+    expect(screen.queryByTestId('thread')).toBeNull();
+  });
+
+  it('uses the booking route only for an accepted offer', async () => {
     renderScreen();
     await screen.findByTestId('provider-booking-message-bk-1');
     await waitFor(() =>

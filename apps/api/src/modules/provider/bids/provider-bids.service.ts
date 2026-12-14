@@ -27,7 +27,11 @@ import {
   constrainsAnything,
   toServiceArea,
 } from '../available-requests/available-requests.service';
-import { loadMapAccess, marketCategories } from '../available-requests/marketplace-access';
+import {
+  canMessageOnPlan,
+  loadMapAccess,
+  marketCategories,
+} from '../available-requests/marketplace-access';
 import { requestCurrency } from '../../../shared/geo/market-pricing';
 import { toProviderProfileSummary } from '../provider-profile.mapper';
 import {
@@ -192,8 +196,17 @@ export class ProviderBidsService {
       cursor: query.cursor,
     });
     const page = rows.slice(0, take);
-    const origin = page.length ? await resolveDistanceOrigin(profile, this.providers) : null;
-    const items = page.map((row) => myBidSummary(row, row.request, origin, row.booking));
+    const [origin, paid] = page.length
+      ? await Promise.all([
+          resolveDistanceOrigin(profile, this.providers),
+          this.tx.run((tx) => canMessageOnPlan(tx, profile)),
+        ])
+      : ([null, false] as const);
+    const items = page.map((row) => {
+      const summary = myBidSummary(row, row.request, origin, row.booking);
+      const active = row.status === 'PENDING' && row.request.status === 'OPEN_FOR_BIDS';
+      return { ...summary, canMessage: paid && (active || summary.booking !== null) };
+    });
     const nextCursor = rows.length > take ? items[items.length - 1].id : null;
     return { items, nextCursor };
   }

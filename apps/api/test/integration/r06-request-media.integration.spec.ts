@@ -212,6 +212,9 @@ d(
       const {
         AvailableRequestsService,
       } = require('../../src/modules/provider/available-requests/available-requests.service');
+      const {
+        ProviderCapabilityService,
+      } = require('../../src/modules/provider/capability/provider-capability.service');
       const { BookingsService } = require('../../src/modules/bookings/bookings.service');
       const {
         ProviderBookingsService,
@@ -234,6 +237,7 @@ d(
         {},
         new TransactionRunner(prismaSvc),
         {},
+        new ProviderCapabilityService(prismaSvc, { get: () => false }),
       );
       providerBookings = new ProviderBookingsService(
         new ProviderProfileRepository(prismaSvc),

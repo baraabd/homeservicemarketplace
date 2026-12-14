@@ -1,3 +1,4 @@
+import { grantPaidChat } from './paid-chat-fixture';
 import { expect, test, type Page } from '@playwright/test';
 
 import { seedLanguage } from './fixtures';
@@ -22,8 +23,8 @@ import {
 // their booking. The real API and real PostgreSQL are used throughout.
 //
 // What is under test is reached by clicking: the Message button, the chat
-// input, the provider's Message action and thread. Only the provider's admin
-// approval is arranged directly, and that is labelled where it happens.
+// input, the provider's Message action and thread. The real admin sandbox grants the paid
+// plan. The provider's work approval is arranged directly.
 //
 // Synthetic people and synthetic messages only. No trace and no video: both
 // would record session cookies.
@@ -116,6 +117,7 @@ test.describe('R12 booking communication — two browsers, real API and PostgreS
     const seeker = await registerSeeker('r12');
     const provider = await workingProvider(categoryId, 'r12');
     const bookingId = await scheduledBooking(seeker, provider, categoryId);
+    await grantPaidChat(provider);
     const providerUser = await providerUserId(provider);
     expect(await conversationsOf(bookingId)).toEqual([]);
 
@@ -355,6 +357,110 @@ test.describe('R12 booking communication — two browsers, real API and PostgreS
     expect(await pressMessage(page, bookingId)).toBe(conversationId);
   });
 
+  test('paid inbox switches between customers and keeps two requests from one customer separate', async ({
+    page,
+    context,
+    browser,
+  }) => {
+    const category = await leafCategoryId();
+    const first = await registerSeeker('r12first');
+    const second = await registerSeeker('r12second');
+    const provider = await workingProvider(category, 'r12inbox');
+    const firstBooking = await scheduledBooking(first, provider, category);
+
+    // A booking alone must not grant free chat to either side.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await applySession(context, provider.jar);
+    await seedLanguage(page, 'en');
+    await page.goto(`${BASE_URL}/provider/bids`);
+    await expect(page.getByText('Messaging customers requires an active paid plan.')).toBeVisible();
+    await expect(page.getByTestId(`provider-booking-message-${firstBooking}`)).toHaveCount(0);
+    for (const [actor, path] of [
+      [first, '/v1/me/conversations'],
+      [provider, '/v1/provider/conversations'],
+    ] as const) {
+      const denied = await api(actor.jar, path, {
+        method: 'POST',
+        body: { bookingId: firstBooking },
+      });
+      expect(denied.status).toBe(403);
+      expect(denied.body).toMatchObject({ error: { details: { reason: 'PAID_PLAN_REQUIRED' } } });
+    }
+    expect(await conversationsOf(firstBooking)).toEqual([]);
+
+    // Business permits three simultaneous accepted jobs in the seeded catalog.
+    await grantPaidChat(provider, 'business');
+    const rooms = [];
+    for (const [customer, bookingId, message] of [
+      [first, firstBooking, 'Please check the kitchen tap.'],
+      [second, await scheduledBooking(second, provider, category), 'Use the side entrance.'],
+      [first, await scheduledBooking(first, provider, category), 'This is the bathroom tap.'],
+    ] as const) {
+      const opened = await api<{ conversation: { id: string; requestId: string } }>(
+        customer.jar,
+        '/v1/me/conversations',
+        {
+          method: 'POST',
+          body: { bookingId },
+        },
+      );
+      expect(opened.status).toBe(200);
+      const { id, requestId } = opened.body.conversation;
+      expect(requestId).toBeTruthy();
+      const sent = await api(customer.jar, `/v1/me/conversations/${id}/messages`, {
+        method: 'POST',
+        body: { body: message },
+      });
+      expect(sent.status).toBe(201);
+      rooms.push({ id, requestId, message });
+    }
+    expect(new Set(rooms.map((room) => room.id)).size).toBe(3);
+    expect(new Set(rooms.map((room) => room.requestId)).size).toBe(3);
+
+    await page.goto(`${BASE_URL}/provider/messages`);
+    for (const [index, room] of rooms.entries()) {
+      await expect(page).toHaveURL(`${BASE_URL}/provider/messages`);
+      await expect(page.getByTestId('chat-inbox')).toBeVisible();
+      const row = page.getByTestId(`chat-conversation-${room.id}`);
+      await expect(row).toContainText(room.message);
+      await row.click();
+      await expect(page).toHaveURL(`${BASE_URL}/provider/messages/${room.id}`);
+      await expect(page.getByTestId('chat-message')).toHaveCount(1);
+      await expect(page.getByTestId('chat-message')).toContainText(room.message);
+      const input = page.getByLabel('Type a message…');
+      await expect(input).toHaveValue('');
+      if (!index) await input.fill('Draft for the kitchen only');
+      if (index === 1) await page.getByTestId('provider-nav-messages').click();
+      else await page.getByRole('button', { name: 'Back to conversations' }).click();
+      await expect(page.getByTestId('chat-inbox')).toBeVisible();
+    }
+    await page.reload();
+    await expect(page.getByTestId('chat-inbox')).toBeVisible();
+    await expect(page).toHaveURL(`${BASE_URL}/provider/messages`);
+
+    const customer = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    try {
+      await applySession(customer, first.jar);
+      const customerPage = await customer.newPage();
+      await seedLanguage(customerPage, 'en');
+      await customerPage.goto(`${BASE_URL}/home/messages`);
+      await expect(customerPage.getByTestId('chat-inbox')).toBeVisible();
+      for (const room of [rooms[0], rooms[2]]) {
+        const row = customerPage.getByTestId(`chat-conversation-${room.id}`);
+        await expect(row).toContainText(room.message);
+        await row.click();
+        await expect(customerPage).toHaveURL(`${BASE_URL}/home/messages/${room.id}`);
+        await expect(customerPage.getByTestId('chat-message')).toHaveCount(1);
+        await expect(customerPage.getByTestId('chat-message')).toContainText(room.message);
+        await customerPage.getByRole('button', { name: 'Back to conversations' }).click();
+        await expect(customerPage.getByTestId('chat-inbox')).toBeVisible();
+      }
+      await expect(customerPage.getByTestId(`chat-conversation-${rooms[1].id}`)).toHaveCount(0);
+    } finally {
+      await customer.close();
+    }
+  });
+
   test('both participants read beyond fifty messages and keep their place when loading history', async ({
     page,
     context,
@@ -364,6 +470,7 @@ test.describe('R12 booking communication — two browsers, real API and PostgreS
     const seeker = await registerSeeker('r12pages');
     const provider = await workingProvider(categoryId, 'r12pages');
     const bookingId = await scheduledBooking(seeker, provider, categoryId);
+    await grantPaidChat(provider);
     await page.setViewportSize({ width: 390, height: 844 });
     await applySession(context, seeker.jar);
     await seedLanguage(page, 'en');
@@ -448,6 +555,7 @@ test.describe('R12 booking communication — two browsers, real API and PostgreS
     const seeker: Seeker = await registerSeeker('r12l');
     const provider = await workingProvider(categoryId, 'r12l');
     const bookingId = await scheduledBooking(seeker, provider, categoryId);
+    await grantPaidChat(provider);
 
     await page.setViewportSize({ width: 390, height: 844 });
     await applySession(context, seeker.jar);
@@ -485,6 +593,7 @@ test.describe('R12 booking communication — two browsers, real API and PostgreS
     const seeker = await registerSeeker('r12m');
     const provider = await workingProvider(categoryId, 'r12m');
     const bookingId = await scheduledBooking(seeker, provider, categoryId);
+    await grantPaidChat(provider);
 
     await page.setViewportSize({ width: 390, height: 844 });
     await applySession(context, seeker.jar);
@@ -542,6 +651,7 @@ test.describe('R12 booking communication — two browsers, real API and PostgreS
     const seeker = await registerSeeker('r12o');
     const provider = await workingProvider(categoryId, 'r12o');
     const bookingId = await scheduledBooking(seeker, provider, categoryId);
+    await grantPaidChat(provider);
 
     await page.setViewportSize({ width: 390, height: 844 });
     await applySession(context, seeker.jar);
@@ -582,6 +692,7 @@ test.describe('R12 booking communication — two browsers, real API and PostgreS
     const seeker = await registerSeeker('r12a');
     const provider = await workingProvider(categoryId, 'r12a');
     const bookingId = await scheduledBooking(seeker, provider, categoryId);
+    await grantPaidChat(provider);
     await applySession(context, seeker.jar);
     await seedLanguage(page, 'ar');
 

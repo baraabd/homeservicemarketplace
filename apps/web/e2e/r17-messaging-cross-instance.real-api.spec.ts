@@ -1,3 +1,4 @@
+import { grantPaidChat } from './paid-chat-fixture';
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 
 import { replica, type Replica } from './api-replicas';
@@ -132,6 +133,7 @@ test.describe('R17-A messaging across two API instances — real API, PostgreSQL
     const seeker = await registerSeeker('r17a');
     const provider = await workingProvider(categoryId, 'r17a');
     const bookingId = await scheduledBooking(seeker, provider, categoryId);
+    await grantPaidChat(provider);
     const providerUserId = await withDb(async (db) => {
       const { rows } = await db.query<{ userId: string }>(
         'SELECT "userId" FROM "ProviderProfile" WHERE id = $1',
@@ -287,6 +289,7 @@ test.describe('R17-A messaging across two API instances — real API, PostgreSQL
     const seeker = await registerSeeker('r17b');
     const provider = await workingProvider(categoryId, 'r17b');
     const bookingId = await scheduledBooking(seeker, provider, categoryId);
+    await grantPaidChat(provider);
     const conv = await apiAt<{ conversation: { id: string } }>(
       A.url,
       seeker.jar,
@@ -336,6 +339,7 @@ test.describe('R17-A messaging across two API instances — real API, PostgreSQL
     const seeker = await registerSeeker('r17c');
     const provider = await workingProvider(categoryId, 'r17c');
     const bookingId = await scheduledBooking(seeker, provider, categoryId);
+    await grantPaidChat(provider);
     const conversationId = (
       await apiAt<{ conversation: { id: string } }>(A.url, seeker.jar, '/v1/me/conversations', {
         method: 'POST',
@@ -396,6 +400,7 @@ test.describe('R17-A messaging across two API instances — real API, PostgreSQL
     const seeker = await registerSeeker('r17d');
     const provider = await workingProvider(categoryId, 'r17d');
     const bookingId = await scheduledBooking(seeker, provider, categoryId);
+    await grantPaidChat(provider);
     const conversationId = (
       await apiAt<{ conversation: { id: string } }>(A.url, seeker.jar, '/v1/me/conversations', {
         method: 'POST',

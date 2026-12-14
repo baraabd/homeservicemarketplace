@@ -4,7 +4,7 @@ import * as Dialog from '@radix-ui/react-dialog';
 import { ArrowLeft, ChevronRight, LoaderCircle, LockKeyhole, MessageCircle } from 'lucide-react';
 import { Link } from 'react-router';
 import { isAxiosError } from 'axios';
-import { openRequestInquiry } from '../../../../lib/provider/provider-chat-api';
+import { openRequestConversation } from '../../../../lib/provider/provider-chat-api';
 import { providerQueryKeys } from '../../../../lib/provider/query-keys';
 import { useMoneyAccess } from '../../../hooks/provider/useMoneyAccess';
 import type { Lang } from '../../../i18n/translations';
@@ -64,7 +64,7 @@ export function JobInquiry({ requestId, canInquire, annualMarket, lang }: Props)
   const [open, setOpen] = useState(false);
   const client = useQueryClient();
   const inquiry = useMutation({
-    mutationFn: openRequestInquiry,
+    mutationFn: openRequestConversation,
     retry: false,
     onError: (error) => {
       if (isAxiosError(error) && [403, 404].includes(error.response?.status ?? 0)) {
@@ -138,7 +138,10 @@ export function JobInquiry({ requestId, canInquire, annualMarket, lang }: Props)
           ) : (
             <Suspense fallback={loading}>
               {inquiry.data ? (
-                <ProviderChatThread key={inquiry.data} conversationId={inquiry.data} />
+                <ProviderChatThread
+                  key={inquiry.data.conversation.id}
+                  conversationId={inquiry.data.conversation.id}
+                />
               ) : (
                 loading
               )}

@@ -53,9 +53,9 @@ import { CashConfirmation } from './CashConfirmation';
 import { BookingReviewEntry, BookingReviewSheet } from './BookingReview';
 import { useBookingReviewController } from '../../hooks/seeker/useBookingReviewController';
 import {
-  useOpenBookingConversation,
+  useOpenConversation,
   type OpenConversationError,
-} from '../../hooks/shared/useOpenBookingConversation';
+} from '../../hooks/shared/useOpenConversation';
 import { getOrCreateConversation } from '../../../lib/seeker/chat-api';
 import { seekerQueryKeys } from '../../../lib/seeker/query-keys';
 import { formatOffer } from '../provider/bookings/booking-copy';
@@ -445,9 +445,11 @@ const ACTION_COPY = {
     opening: 'Opening…',
     call: 'Call',
     callNote: 'Calls aren’t available in the app. Use Message to reach your pro.',
+    chatUnavailable: 'Messaging is currently unavailable for this booking.',
     progress: 'Progress',
     progressLabel: 'Booking progress',
     errors: {
+      PAID_PLAN_REQUIRED: 'Messaging is unavailable for this provider’s current plan.',
       NETWORK: 'Couldn’t open the conversation. Check your connection and try again.',
       SESSION: 'Your session has ended. Sign in again to send a message.',
       NOT_FOUND: 'This booking’s conversation isn’t available.',
@@ -459,9 +461,11 @@ const ACTION_COPY = {
     opening: 'جارٍ الفتح…',
     call: 'اتصال',
     callNote: 'المكالمات غير متاحة في التطبيق. استخدم الرسائل للتواصل مع المحترف.',
+    chatUnavailable: 'المراسلة غير متاحة حاليًا لهذا الحجز.',
     progress: 'التقدّم',
     progressLabel: 'تقدّم الحجز',
     errors: {
+      PAID_PLAN_REQUIRED: 'المراسلة غير متاحة ضمن باقة المهني الحالية.',
       NETWORK: 'تعذّر فتح المحادثة. تحقق من اتصالك وحاول مرة أخرى.',
       SESSION: 'انتهت جلستك. سجّل الدخول مرة أخرى لإرسال رسالة.',
       NOT_FOUND: 'محادثة هذا الحجز غير متاحة.',
@@ -712,11 +716,12 @@ export function JobDetailView({ source, isVisible, onBack, onOpenChat }: JobDeta
     },
     [onOpenChat, qc],
   );
-  const messageAction = useOpenBookingConversation(
+  const messageAction = useOpenConversation(
     bookingId,
     openSeekerBookingConversation,
     handleConversationOpened,
   );
+  const messagingUnavailable = bookingDetail.data?.canMessage === false;
   const messageOpening = messageAction.state.kind === 'opening';
   const callNoteId = useId();
   const progressRef = useRef<HTMLDivElement>(null);
@@ -962,7 +967,8 @@ export function JobDetailView({ source, isVisible, onBack, onOpenChat }: JobDeta
                     <button
                       type="button"
                       onClick={() => void messageAction.open()}
-                      disabled={messageOpening}
+                      disabled={messageOpening || messagingUnavailable}
+                      aria-describedby={messagingUnavailable ? callNoteId : undefined}
                       aria-busy={messageOpening}
                       data-testid="booking-action-message"
                       className="flex flex-col items-center gap-1.5 min-h-[44px] py-3 bg-amber-50 border border-amber-100 rounded-2xl active:scale-95 transition-all disabled:opacity-60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-500"
@@ -1030,7 +1036,14 @@ export function JobDetailView({ source, isVisible, onBack, onOpenChat }: JobDeta
                     style={{ fontSize: '11px' }}
                     data-testid="booking-action-call-note"
                   >
-                    {actionCopy.callNote}
+                    {messagingUnavailable
+                      ? (langKey === 'ar'
+                          ? 'الاتصال غير متاح في التطبيق. '
+                          : 'Calls aren’t available in the app. ') +
+                        (bookingDetail.data?.messageUnavailableReason === 'UNAVAILABLE'
+                          ? actionCopy.chatUnavailable
+                          : actionCopy.errors.PAID_PLAN_REQUIRED)
+                      : actionCopy.callNote}
                   </p>
                 </div>
               )}

@@ -59,7 +59,30 @@ export class ConversationParticipantRepository {
         userId,
         ...(role ? { role } : {}),
         conversation: { deletedAt: null },
-        OR: [{ role: 'PROVIDER' }, { conversation: SENT_OR_NOT_INQUIRY }],
+        OR: [
+          { role: 'PROVIDER' },
+          { conversation: SENT_OR_NOT_INQUIRY },
+          // Customers can initiate contact about a submitted bid even
+          // when there is no message yet. Require the exact provider
+          // in this room, never just any bid on the same request.
+          {
+            conversation: {
+              request: {
+                seekerUserId: userId,
+                deletedAt: null,
+                bids: {
+                  some: {
+                    status: { in: ['PENDING', 'ACCEPTED'] },
+                    deletedAt: null,
+                    provider: {
+                      conversationParticipants: { some: { conversationId, role: 'PROVIDER' } },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        ],
       },
       include: { conversation: { select: { requestId: true, bookingId: true } } },
     });

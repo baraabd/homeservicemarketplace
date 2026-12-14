@@ -36,7 +36,7 @@ export function planBenefits(plan: AnnualPlan, lang: Lang) {
       value: plan.allowScheduledQueueWhenBusy ? plan.maxScheduledJobs : 0,
     },
     {
-      label: ar ? 'مراسلة العميل قبل العرض' : 'Pre-bid messaging',
+      label: ar ? 'مراسلة العميل قبل العرض وبعده' : 'Messaging before and after bidding',
       value: availability(includesPreBidChat(plan)),
     },
     {

@@ -51,6 +51,7 @@ function makeConfig(overrides: Record<string, unknown> = {}): AppConfigService {
 const conversationsService = {
   list: jest.fn(),
   getOrCreateForBooking: jest.fn(),
+  getOrCreateForBid: jest.fn(),
   listMessages: jest.fn(),
   sendMessage: jest.fn(),
   markRead: jest.fn(),
@@ -186,6 +187,31 @@ describe('ConversationsController (e2e)', () => {
           (await request(app.getHttpServer()).get(`/v1/me/conversations?${query}`)).status,
         ).toBe(400);
       }
+    });
+  });
+
+  describe('open a conversation from a bid', () => {
+    const path = '/v1/me/conversations/bids/bid-1';
+
+    it('requires an authenticated owner and CSRF protection', async () => {
+      await request(app.getHttpServer()).post(path).expect(401);
+      fakeAuthedUser = { id: 'user-1', sessionId: 's', jti: 'j', roles: ['customer'] };
+      const rejected = await request(app.getHttpServer()).post(path).expect(401);
+      expect(rejected.body.error.code).toBe('AUTH_CSRF_FAILED');
+      expect(conversationsService.getOrCreateForBid).not.toHaveBeenCalled();
+    });
+
+    it('uses the session and bid id, never a supplied participant or subscription', async () => {
+      fakeAuthedUser = { id: 'user-1', sessionId: 's', jti: 'j', roles: ['customer'] };
+      const result = { conversation: { id: 'room-1' } };
+      conversationsService.getOrCreateForBid.mockResolvedValue(result);
+      await request(app.getHttpServer())
+        .post(path)
+        .set('Cookie', 'hsm_csrf=tok')
+        .set('X-CSRF-Token', 'tok')
+        .send({ providerId: 'other', seekerUserId: 'other-user', isPaid: true })
+        .expect(200, result);
+      expect(conversationsService.getOrCreateForBid).toHaveBeenCalledWith('user-1', 'bid-1');
     });
   });
 

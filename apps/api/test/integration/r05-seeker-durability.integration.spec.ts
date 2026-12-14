@@ -83,6 +83,9 @@ suite('R05 seeker durability invariants (real Postgres)', () => {
     const { ProfileService } = require('../../src/modules/profile/profile.service');
     const { RequestsService } = require('../../src/modules/requests/requests.service');
     const { RequestMediaService } = require('../../src/modules/media/request-media.service');
+    const {
+      ProviderCapabilityService,
+    } = require('../../src/modules/provider/capability/provider-capability.service');
     const { BookingsService } = require('../../src/modules/bookings/bookings.service');
     const { ServicesService } = require('../../src/modules/services/services.service');
 
@@ -123,6 +126,7 @@ suite('R05 seeker durability invariants (real Postgres)', () => {
       {},
       tx,
       {},
+      new ProviderCapabilityService(prismaSvc, { get: () => false }),
     );
     services = new ServicesService(categoryRepo, prismaSvc);
   });

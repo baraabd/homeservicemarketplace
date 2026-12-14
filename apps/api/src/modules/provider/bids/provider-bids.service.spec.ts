@@ -1,3 +1,4 @@
+import * as market from '../available-requests/marketplace-access';
 import type {
   Bid,
   ProviderProfile,
@@ -471,6 +472,27 @@ describe('ProviderBidsService.withdraw', () => {
 });
 
 describe('ProviderBidsService.list', () => {
+  beforeEach(() => {
+    jest.spyOn(market, 'canMessageOnPlan').mockResolvedValue(true);
+  });
+  afterEach(() => jest.restoreAllMocks());
+
+  it('distinguishes open requests from cancelled and withdrawn bids without querying each row', async () => {
+    const m = makeMocks({});
+    (m.bids.listForProvider as jest.Mock).mockResolvedValue([
+      { ...makeBid(), request: makeRequest() },
+      { ...makeBid({ id: 'closed' }), request: makeRequest({ status: 'CANCELLED' }) },
+      { ...makeBid({ id: 'withdrawn', status: 'WITHDRAWN' }), request: makeRequest() },
+    ]);
+    const service = makeService(m);
+    const paid = await service.list('user-provider-1', {});
+    expect(paid.items.map((row) => row.canMessage)).toEqual([true, false, false]);
+    expect(market.canMessageOnPlan).toHaveBeenCalledTimes(1);
+    jest.mocked(market.canMessageOnPlan).mockResolvedValue(false);
+    const free = await service.list('user-provider-1', {});
+    expect(free.items.every((row) => !row.canMessage)).toBe(true);
+  });
+
   it('publishes the rounded work-pin distance without address or coordinates in My Bids', async () => {
     const profile = makeProfile({ serviceAreaLat: 24.7, serviceAreaLng: 46.7 });
     const request = makeRequest({

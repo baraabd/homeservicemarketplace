@@ -218,6 +218,8 @@ interface Mocks {
   conversations: {
     create: jest.Mock;
     findInquiry: jest.Mock;
+    findOwnedBid: jest.Mock;
+    attachBooking: jest.Mock;
     findOwnedByUser: jest.Mock;
     findExistingForBooking: jest.Mock;
     listForUser: jest.Mock;
@@ -231,7 +233,7 @@ interface Mocks {
   messages: {
     create: jest.Mock;
     listForConversation: jest.Mock;
-    countUnreadForParticipant: jest.Mock;
+    countUnreadByConversation: jest.Mock;
     findInConversation: jest.Mock;
   };
   bookings: {
@@ -253,13 +255,22 @@ type MocksOverride = { [K in keyof Mocks]?: Partial<Mocks[K]> };
 function makeMocks(over: MocksOverride = {}): Mocks {
   return {
     inquiries: {
-      open: jest.fn().mockResolvedValue({ providerId: 'pp-omar', seekerUserId: 'user-1' }),
-      inspect: jest.fn(),
+      open: jest.fn().mockImplementation(async (_provider, _request, _tx, target) => ({
+        providerId: target.providerId ?? 'pp-omar',
+        seekerUserId: 'user-1',
+        bookingId: target.bookingId ?? null,
+      })),
+      inspect: jest.fn().mockResolvedValue({
+        inquiry: { canReply: true, phase: 'BOOKING' },
+        recipientUserId: 'user-prov-2',
+      }),
       ...over.inquiries,
     },
     conversations: {
       create: jest.fn().mockResolvedValue(makeConversation()),
       findInquiry: jest.fn().mockResolvedValue(null),
+      findOwnedBid: jest.fn().mockResolvedValue(null),
+      attachBooking: jest.fn().mockResolvedValue({ id: 'conv-1' }),
       findOwnedByUser: jest.fn().mockResolvedValue(makeConvWithRels()),
       findExistingForBooking: jest.fn().mockResolvedValue(null),
       listForUser: jest.fn().mockResolvedValue([]),
@@ -283,14 +294,14 @@ function makeMocks(over: MocksOverride = {}): Mocks {
         deletedAt: null,
       } as unknown as Message),
       listForConversation: jest.fn().mockResolvedValue([]),
-      countUnreadForParticipant: jest.fn().mockResolvedValue(0),
+      countUnreadByConversation: jest.fn().mockResolvedValue(new Map()),
       findInConversation: jest.fn().mockResolvedValue(null),
       ...(over.messages ?? {}),
     },
     bookings: {
       findOwned: jest.fn().mockResolvedValue({
         ...makeBooking(),
-        provider: makeProvider(),
+        provider: makeProvider({ userId: 'user-prov-2' }),
       }),
       findOwnedByProvider: jest.fn().mockResolvedValue(null),
       ...(over.bookings ?? {}),
@@ -361,6 +372,39 @@ describe('ConversationsService', () => {
       expect(m.messages.create).not.toHaveBeenCalled();
     });
 
+    it('resolves a customer-initiated room strictly from an owned bid', async () => {
+      const m = makeMocks();
+      const service = makeService(m);
+      await expect(service.getOrCreateForBid('user-1', 'foreign')).rejects.toMatchObject({
+        status: 404,
+      });
+      expect(m.inquiries.open).not.toHaveBeenCalled();
+      m.conversations.findOwnedBid.mockResolvedValue({
+        requestId: 'req-1',
+        providerId: 'pp-omar',
+        provider: { userId: 'user-prov-2' },
+      });
+      m.conversations.findOwnedByUser.mockResolvedValue(makeConvWithRels(conversation));
+      await service.getOrCreateForBid('user-1', 'bid-1');
+      expect(m.inquiries.open).toHaveBeenCalledWith(
+        'user-prov-2',
+        'req-1',
+        undefined,
+        expect.objectContaining({ seekerUserId: 'user-1', providerId: 'pp-omar', bidId: 'bid-1' }),
+      );
+      expect(m.conversations.create).toHaveBeenCalledWith(conversation, undefined);
+    });
+
+    it('attaches a just-accepted booking and stores the first subsequent message atomically', async () => {
+      const m = makeMocks();
+      m.participants.findByConversationAndUser.mockResolvedValue(makeParticipant({ conversation }));
+      m.inquiries.inspect.mockResolvedValue({ inquiry, attachBookingId: 'bk-1' });
+      await makeService(m).sendMessage('user-1', 'conv-1', 'See you soon', 'SEEKER');
+      expect(m.conversations.attachBooking).toHaveBeenCalledWith('conv-1', 'bk-1', undefined);
+      expect(m.messages.create).toHaveBeenCalledTimes(1);
+      expect(m.conversations.create).not.toHaveBeenCalled();
+    });
+
     it('does not disclose recipient ids or send a message until the inquiry is writable', async () => {
       const m = makeMocks();
       const participant = makeParticipant({ conversation });
@@ -391,7 +435,9 @@ describe('ConversationsService', () => {
     it('seeker viewer sees the provider profile as the other participant', async () => {
       const m = makeMocks({
         conversations: { listForUser: jest.fn().mockResolvedValue([makeConvWithRels()]) },
-        messages: { countUnreadForParticipant: jest.fn().mockResolvedValue(2) },
+        messages: {
+          countUnreadByConversation: jest.fn().mockResolvedValue(new Map([['conv-1', 2]])),
+        },
       });
       const out = await makeService(m).list('user-1', ConversationParticipantRole.SEEKER);
       expect(out.items).toHaveLength(1);
@@ -401,6 +447,26 @@ describe('ConversationsService', () => {
       expect(dto.unreadCount).toBe(2);
       expect(dto).not.toHaveProperty('participants');
       expect(dto.otherParticipant).not.toHaveProperty('userId');
+    });
+
+    it('uses one unread query with independent read positions for multiple jobs with the same pair', async () => {
+      const first = makeConvWithRels();
+      const lastReadAt = new Date('2026-04-29T04:00:00Z');
+      first.participants[0].lastReadAt = lastReadAt;
+      const second = makeConvWithRels({ id: 'conv-2', bookingId: null, requestId: 'req-2' });
+      const m = makeMocks();
+      m.conversations.listForUser.mockResolvedValue([first, second]);
+      m.messages.countUnreadByConversation.mockResolvedValue(new Map([['conv-2', 4]]));
+      const { items } = await makeService(m).list('user-1', 'SEEKER');
+      expect(m.messages.countUnreadByConversation).toHaveBeenCalledTimes(1);
+      expect(m.messages.countUnreadByConversation).toHaveBeenCalledWith('user-1', [
+        { conversationId: 'conv-1', lastReadAt },
+        { conversationId: 'conv-2', lastReadAt: null },
+      ]);
+      expect(items).toMatchObject([
+        { requestId: 'req-1', unreadCount: 0 },
+        { requestId: 'req-2', unreadCount: 4 },
+      ]);
     });
 
     it('provider viewer sees a seeker label (first name + last initial), not a provider placeholder', async () => {
@@ -492,6 +558,34 @@ describe('ConversationsService', () => {
       expect(m.participants.create).not.toHaveBeenCalled();
     });
 
+    it('checks current plan before re-opening an existing booking', async () => {
+      const m = makeMocks();
+      m.inquiries.open.mockRejectedValue(new AppError('FORBIDDEN', 'Paid plan required.', 403));
+      m.conversations.findExistingForBooking.mockResolvedValue(makeConvWithRels());
+      await expect(
+        makeService(m).getOrCreateForBooking('user-1', 'bk-1', 'SEEKER'),
+      ).rejects.toMatchObject({ status: 403 });
+      expect(m.conversations.findExistingForBooking).not.toHaveBeenCalled();
+      expect(m.conversations.create).not.toHaveBeenCalled();
+    });
+
+    it('promotes only the winning provider’s room without replacing messages or read positions', async () => {
+      const m = makeMocks();
+      m.conversations.findInquiry.mockResolvedValue({ id: 'conv-1' });
+      const opened = await makeService(m).getOrCreateForBooking('user-1', 'bk-1', 'SEEKER');
+      expect(opened.conversation).toMatchObject({ bookingId: 'bk-1', id: 'conv-1' });
+      expect(m.conversations.findInquiry).toHaveBeenCalledWith(
+        'req-1',
+        'user-prov-2',
+        'pp-omar',
+        'user-1',
+        undefined,
+      );
+      expect(m.conversations.attachBooking).toHaveBeenCalledWith('conv-1', 'bk-1', undefined);
+      expect(m.conversations.create).not.toHaveBeenCalled();
+      expect(m.participants.create).not.toHaveBeenCalled();
+    });
+
     it('creates conversation + 2 participants in a transaction when none exists', async () => {
       const m = makeMocks();
       const out = await makeService(m).getOrCreateForBooking(
@@ -508,10 +602,9 @@ describe('ConversationsService', () => {
         }),
         undefined,
       );
-      // Default provider fixture has no linked userId — null is OK.
       expect(m.participants.create).toHaveBeenCalledWith(
         expect.objectContaining({
-          userId: null,
+          userId: 'user-prov-2',
           providerProfileId: 'pp-omar',
           role: 'PROVIDER',
         }),
@@ -748,6 +841,24 @@ describe('ConversationsService', () => {
       expect(m.conversations.bumpUpdatedAt).not.toHaveBeenCalled();
       // No realtime fan-out on the rejection path.
       expect(m.realtime.publishToRoom).not.toHaveBeenCalled();
+    });
+
+    it('keeps unlinked legacy history read-only instead of bypassing plan checks', async () => {
+      const m = makeMocks();
+      m.participants.findByConversationAndUser.mockResolvedValue(
+        makeParticipant({
+          conversation: { requestId: null, bookingId: null },
+        }),
+      );
+      const service = makeService(m);
+      await expect(service.listMessages('user-1', 'conv-1', {}, 'SEEKER')).resolves.toMatchObject({
+        items: [],
+        inquiry: { canReply: false, reason: 'UNAVAILABLE' },
+      });
+      await expect(service.sendMessage('user-1', 'conv-1', 'new', 'SEEKER')).rejects.toMatchObject({
+        status: 403,
+      });
+      expect(m.messages.create).not.toHaveBeenCalled();
     });
 
     it('seeker send: persists with senderRole=SEEKER derived from participant + publishes message.created', async () => {

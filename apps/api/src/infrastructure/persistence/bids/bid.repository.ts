@@ -7,12 +7,19 @@ import type {
   ProviderProfile,
 } from '@homeservicemarketplace/database';
 
+import { capabilityInclude } from '../provider/provider-capability.query';
 import { PrismaService } from '../../prisma/prisma.service';
 
 // Row shape returned by the listing/detail finders. The provider
 // summary is eager-loaded because every BidsScreen render needs it
 // and a separate query per bid would be N+1.
 export type BidWithProvider = Bid & { provider: ProviderProfile };
+
+function seekerBidInclude() {
+  return { provider: { include: capabilityInclude(new Date()) } } satisfies Prisma.BidInclude;
+}
+
+export type SeekerBid = Prisma.BidGetPayload<{ include: ReturnType<typeof seekerBidInclude> }>;
 
 export type BidSortKey = 'recommended' | 'price' | 'rating' | 'submittedAt';
 
@@ -50,12 +57,21 @@ export class BidRepository {
     return tx ?? this.prisma.client;
   }
 
+  // Ownership and lifecycle are all the bids view needs. Avoid fetching
+  // request media, category, bid counts and booking history on this path.
+  findOwnedRequestStatus(requestId: string, seekerUserId: string) {
+    return this.db().serviceRequest.findFirst({
+      where: { id: requestId, seekerUserId, deletedAt: null },
+      select: { status: true },
+    });
+  }
+
   // List seeker-visible bids for a request. Soft-deleted, rejected and
   // withdrawn rows are not active offers and must never render a Book Now
   // action. A caller may still narrow the active set to one explicit status.
   // Sort orderings are pinned here so the BidsScreen sort tabs and any backend
   // caller see identical ordering.
-  listForRequest(args: ListBidsArgs, tx?: PrismaTx): Promise<BidWithProvider[]> {
+  listForRequest(args: ListBidsArgs, tx?: PrismaTx): Promise<SeekerBid[]> {
     const where: Prisma.BidWhereInput = {
       requestId: args.requestId,
       deletedAt: null,
@@ -65,7 +81,14 @@ export class BidRepository {
     return this.db(tx).bid.findMany({
       where,
       orderBy,
-      include: { provider: true },
+      include: seekerBidInclude(),
+    });
+  }
+
+  findSeekerBid(requestId: string, bidId: string): Promise<SeekerBid | null> {
+    return this.db().bid.findFirst({
+      where: { id: bidId, requestId, deletedAt: null },
+      include: seekerBidInclude(),
     });
   }
 
@@ -200,6 +223,7 @@ export class BidRepository {
         request: {
           select: {
             id: true,
+            status: true,
             customServiceText: true,
             description: true,
             addressSnapshot: true,

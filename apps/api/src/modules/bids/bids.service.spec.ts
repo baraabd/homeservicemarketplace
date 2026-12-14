@@ -1,3 +1,5 @@
+import { ProviderCapability } from '@homeservicemarketplace/contracts';
+import * as market from '../provider/available-requests/marketplace-access';
 import type {
   Bid,
   BidStatus,
@@ -154,6 +156,8 @@ function makeRequest(overrides: Partial<ServiceRequest> = {}): ServiceRequestWit
 interface Mocks {
   bids: {
     listForRequest: jest.Mock;
+    findOwnedRequestStatus: jest.Mock;
+    findSeekerBid: jest.Mock;
     findOwned: jest.Mock;
     setStatusIf: jest.Mock;
     rejectSiblings: jest.Mock;
@@ -164,7 +168,7 @@ interface Mocks {
   bookingEvents: { create: jest.Mock };
   notifications: { createForUser: jest.Mock };
   realtime: { publishFor: jest.Mock; publish: jest.Mock; publishToRoom: jest.Mock };
-  capabilities: { canInTransaction: jest.Mock };
+  capabilities: { canInTransaction: jest.Mock; canFromProjection: jest.Mock };
 }
 
 // Deep-partial overrides so a test can replace a single repo method
@@ -177,6 +181,8 @@ type MocksOverride = {
 function makeMocks(over: MocksOverride = {}): Mocks {
   return {
     bids: {
+      findOwnedRequestStatus: jest.fn().mockResolvedValue({ status: 'OPEN_FOR_BIDS' }),
+      findSeekerBid: jest.fn().mockResolvedValue(null),
       listForRequest: jest.fn().mockResolvedValue([]),
       findOwned: jest.fn().mockResolvedValue(null),
       setStatusIf: jest.fn().mockResolvedValue({ count: 1 }),
@@ -228,6 +234,7 @@ function makeMocks(over: MocksOverride = {}): Mocks {
     },
     capabilities: {
       canInTransaction: jest.fn().mockResolvedValue(true),
+      canFromProjection: jest.fn().mockReturnValue(true),
       ...(over.capabilities ?? {}),
     },
   };
@@ -248,27 +255,32 @@ function makeService(m: Mocks) {
 }
 
 describe('BidsService', () => {
+  beforeEach(() => {
+    jest.spyOn(market, 'messagingPlanHolders').mockResolvedValue(new Set());
+  });
+  afterEach(() => jest.restoreAllMocks());
   // ─── ownership ────────────────────────────────────────────────────────
   describe('ownership', () => {
     it('list rejects with NOT_FOUND when the request is not owned', async () => {
-      const m = makeMocks({ requests: { findOwned: jest.fn().mockResolvedValue(null) } });
+      const m = makeMocks({ bids: { findOwnedRequestStatus: jest.fn().mockResolvedValue(null) } });
       await expect(
         makeService(m).listForRequest('user-attacker', 'req-victim'),
       ).rejects.toMatchObject({ code: 'NOT_FOUND', status: 404 });
+      expect(m.bids.findOwnedRequestStatus).toHaveBeenCalledWith('req-victim', 'user-attacker');
       expect(m.bids.listForRequest).not.toHaveBeenCalled();
     });
 
     it('detail rejects with NOT_FOUND when the request is not owned', async () => {
-      const m = makeMocks({ requests: { findOwned: jest.fn().mockResolvedValue(null) } });
+      const m = makeMocks({ bids: { findOwnedRequestStatus: jest.fn().mockResolvedValue(null) } });
       await expect(
         makeService(m).detail('user-attacker', 'req-victim', 'bid-1'),
       ).rejects.toMatchObject({ code: 'NOT_FOUND' });
-      expect(m.bids.findOwned).not.toHaveBeenCalled();
+      expect(m.bids.findSeekerBid).not.toHaveBeenCalled();
     });
 
     it('detail rejects with NOT_FOUND when the bid is missing on an owned request', async () => {
       const m = makeMocks({
-        bids: { findOwned: jest.fn().mockResolvedValue(null), listForRequest: jest.fn() },
+        bids: { findSeekerBid: jest.fn().mockResolvedValue(null), listForRequest: jest.fn() },
       });
       await expect(makeService(m).detail('user-1', 'req-1', 'bid-bogus')).rejects.toMatchObject({
         code: 'NOT_FOUND',
@@ -278,6 +290,52 @@ describe('BidsService', () => {
 
   // ─── list ─────────────────────────────────────────────────────────────
   describe('list', () => {
+    it('checks one batch of providers and keeps each chat entitlement on its own bid', async () => {
+      const paid = makeProvider({ id: 'paid', userId: 'owner-paid' });
+      const free = makeProvider({ id: 'free', userId: 'owner-free' });
+      const suspended = makeProvider({ id: 'suspended', userId: 'owner-suspended' });
+      const m = makeMocks({
+        bids: {
+          listForRequest: jest
+            .fn()
+            .mockResolvedValue([
+              makeBid({ id: 'a' }, free),
+              makeBid({ id: 'b' }, paid),
+              makeBid({ id: 'c' }, suspended),
+              makeBid({ id: 'd' }),
+            ]),
+        },
+      });
+      m.capabilities.canFromProjection.mockImplementation(
+        (profile: ProviderProfile) => profile.id !== suspended.id,
+      );
+      jest.mocked(market.messagingPlanHolders).mockResolvedValue(new Set([paid.id, suspended.id]));
+      const out = await makeService(m).listForRequest('user-1', 'req-1');
+      expect(out.items.map((row) => row.canMessage)).toEqual([false, true, false, false]);
+      expect(m.capabilities.canFromProjection).toHaveBeenCalledTimes(3);
+      expect(m.capabilities.canFromProjection).toHaveBeenCalledWith(
+        suspended,
+        ProviderCapability.SubmitBid,
+      );
+      expect(market.messagingPlanHolders).toHaveBeenCalledTimes(1);
+      expect(market.messagingPlanHolders).toHaveBeenCalledWith(undefined, [free, paid]);
+    });
+
+    it('uses the booking capability on accepted bids and skips billing when it is denied', async () => {
+      const owner = makeProvider({ userId: 'owner' });
+      const m = makeMocks();
+      m.bids.findOwnedRequestStatus.mockResolvedValue({ status: 'BID_ACCEPTED' });
+      m.bids.findSeekerBid.mockResolvedValue(makeBid({ status: 'ACCEPTED' }, owner));
+      m.capabilities.canFromProjection.mockReturnValue(false);
+      const out = await makeService(m).detail('user-1', 'req-1', 'bid-1');
+      expect(out.canMessage).toBe(false);
+      expect(m.capabilities.canFromProjection).toHaveBeenCalledWith(
+        owner,
+        ProviderCapability.ManageBookings,
+      );
+      expect(market.messagingPlanHolders).not.toHaveBeenCalled();
+    });
+
     it('returns the items envelope mapped to BidSummary (drops persistence fields)', async () => {
       const m = makeMocks({
         bids: {
@@ -917,6 +975,7 @@ describe('BidsService', () => {
   // ─── error contract ───────────────────────────────────────────────────
   it('throws AppError on every error path (no raw Prisma errors leak)', async () => {
     const m = makeMocks({
+      bids: { findOwnedRequestStatus: jest.fn().mockResolvedValue(null) },
       requests: { findOwned: jest.fn().mockResolvedValue(null), setStatusOwned: jest.fn() },
     });
     const svc = makeService(m);

@@ -73,6 +73,16 @@ export class ConversationsController {
     return this.conversations.getOrCreateForBooking(user.id, body.bookingId, SIDE);
   }
 
+  @UseGuards(CsrfGuard)
+  @Post('bids/:bidId')
+  @HttpCode(HttpStatus.OK)
+  openForBid(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('bidId') bidId: string,
+  ): Promise<CreateConversationResponse> {
+    return this.conversations.getOrCreateForBid(user.id, bidId);
+  }
+
   @Get(':conversationId/messages')
   @HttpCode(HttpStatus.OK)
   listMessages(

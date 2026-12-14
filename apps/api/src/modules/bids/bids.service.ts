@@ -1,3 +1,4 @@
+import { messagingPlanHolders } from '../provider/available-requests/marketplace-access';
 import { Injectable } from '@nestjs/common';
 import { isAnnualMarket } from '../annual-plans/annual-plan-resolver';
 import { reserveAnnualSlot } from './reserve-annual-slot';
@@ -25,6 +26,7 @@ import type { Booking } from '@homeservicemarketplace/database';
 import {
   BidRepository,
   type BidWithProvider,
+  type SeekerBid,
   type BidSortKey as RepoSortKey,
 } from '../../infrastructure/persistence/bids/bid.repository';
 import { BookingEventRepository } from '../../infrastructure/persistence/bookings/booking-event.repository';
@@ -66,13 +68,13 @@ export class BidsService {
     requestId: string,
     query: ListBidsQuery = {},
   ): Promise<BidListResponse> {
-    await this.assertRequestOwned(seekerUserId, requestId);
+    const request = await this.requireOwnedRequest(seekerUserId, requestId);
     const rows = await this.bids.listForRequest({
       requestId,
       sort: (query.sort ?? 'recommended') as RepoSortKey,
     });
     return {
-      items: rows.map(toSummary),
+      items: await this.withMessageAccess(rows, request.status),
       // Slice 2.1 returns all bids in one envelope; pagination is a
       // future concern.
       nextCursor: null,
@@ -81,12 +83,43 @@ export class BidsService {
 
   // Optional safe detail endpoint — same ownership contract as list.
   async detail(seekerUserId: string, requestId: string, bidId: string): Promise<BidSummary> {
-    await this.assertRequestOwned(seekerUserId, requestId);
-    const row = await this.bids.findOwned(requestId, bidId);
+    const request = await this.requireOwnedRequest(seekerUserId, requestId);
+    const row = await this.bids.findSeekerBid(requestId, bidId);
     if (!row) {
       throw new AppError('NOT_FOUND', 'Bid not found.', 404);
     }
-    return toSummary(row);
+    const [summary] = await this.withMessageAccess([row], request.status);
+    return summary;
+  }
+
+  private async withMessageAccess(rows: SeekerBid[], requestStatus: ServiceRequestStatus) {
+    // All decision inputs were loaded in the page projection. A booking
+    // can remain accessible even after new work has been restricted.
+    const eligible = new Set(
+      rows.filter(({ provider, status }) => {
+        if (!provider.userId) return false;
+        if (status === 'ACCEPTED') {
+          return this.capabilities.canFromProjection(provider, ProviderCapability.ManageBookings);
+        }
+        return (
+          status === 'PENDING' &&
+          requestStatus === 'OPEN_FOR_BIDS' &&
+          this.capabilities.canFromProjection(provider, ProviderCapability.SubmitBid)
+        );
+      }),
+    );
+    const paid = eligible.size
+      ? await this.tx.run((tx) =>
+          messagingPlanHolders(
+            tx,
+            Array.from(eligible, (row) => row.provider),
+          ),
+        )
+      : new Set<string>();
+    return rows.map((row) => ({
+      ...toSummary(row),
+      canMessage: eligible.has(row) && paid.has(row.providerId),
+    }));
   }
 
   // ─── accept-bid ─────────────────────────────────────────────────────────────
@@ -390,11 +423,12 @@ export class BidsService {
     };
   }
 
-  private async assertRequestOwned(seekerUserId: string, requestId: string): Promise<void> {
-    const owned = await this.requests.findOwned(requestId, seekerUserId);
+  private async requireOwnedRequest(seekerUserId: string, requestId: string) {
+    const owned = await this.bids.findOwnedRequestStatus(requestId, seekerUserId);
     if (!owned) {
       throw new AppError('NOT_FOUND', 'Request not found.', 404);
     }
+    return owned;
   }
 }
 

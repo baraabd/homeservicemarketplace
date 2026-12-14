@@ -1,3 +1,4 @@
+import type { ConversationOtherParticipant } from './conversation-summary';
 import type { MessageSummary } from './message-summary';
 
 // Standard envelope. Slice 3.3 returns the most recent N messages in
@@ -6,9 +7,13 @@ import type { MessageSummary } from './message-summary';
 // the id of the OLDEST message in the page; passing it back loads
 // older messages. The caller prepends those pages in chronological order.
 export interface MessageListResponse {
-  /** Only request inquiries carry this context. Booking chat is independent. */
+  /** Current server decision for the request, including any bid or booking. */
   inquiry?: {
     canReply: boolean;
+    requestId?: string;
+    phase?: 'REQUEST' | 'BID' | 'BOOKING';
+    reason?: 'PAID_PLAN_REQUIRED' | 'UNAVAILABLE';
+    otherParticipant?: ConversationOtherParticipant;
     serviceName: string;
     serviceNameAr: string;
   };

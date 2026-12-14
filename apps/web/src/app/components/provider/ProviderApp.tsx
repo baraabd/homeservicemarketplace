@@ -314,13 +314,16 @@ function WorkspaceChrome({
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const fontFamily = lang === 'ar' ? "'Cairo', 'Inter', sans-serif" : "'Inter', sans-serif";
 
+  // The inbox stays mounted across thread changes. Each thread owns its own
+  // keyed composer, while the list keeps its scroll position.
+  const inMessages = Boolean(useMatch('/provider/messages/*'));
   // The map owns its own full-bleed surface, so the bar would only cover it.
   const hideTopBar = location.pathname.startsWith('/provider/jobs');
 
   return (
     <div
       className={`relative overflow-hidden flex flex-col ${darkMode ? 'dark bg-slate-900' : 'bg-white'}`}
-      style={{ height: '100svh', fontFamily, direction: dir }}
+      style={{ height: inMessages ? '100dvh' : '100svh', fontFamily, direction: dir }}
       dir={dir}
     >
       {!hideTopBar && (
@@ -352,7 +355,7 @@ function WorkspaceChrome({
             observes the new router location; nested edit-page exit animations
             can otherwise leave a later navigation waiting on an invisible page. */}
         <motion.div
-          key={location.pathname}
+          key={inMessages ? '/provider/messages' : location.pathname}
           className="absolute inset-0"
           initial={reduceMotion ? false : { opacity: 0 }}
           animate={{ opacity: 1 }}

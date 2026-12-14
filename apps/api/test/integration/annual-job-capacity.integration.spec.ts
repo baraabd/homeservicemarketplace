@@ -62,7 +62,7 @@ pg('Annual plans and cash jobs, real PostgreSQL transactions', () => {
     tx,
     realtime,
   );
-  const bookings = new BookingsService(repo, events, notifications, tx, realtime);
+  const bookings = new BookingsService(repo, events, notifications, tx, realtime, capabilities);
   const autoClose = new CashAutoCloseJob(db, bookings);
   let lock: HeldLock;
   let seq = 0;

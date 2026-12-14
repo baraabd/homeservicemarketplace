@@ -37,13 +37,28 @@ export async function getOrCreateConversation(
   return data;
 }
 
+/** The server resolves the bidder from the offer and verifies request ownership. */
+export async function openBidConversation(
+  bidId: string,
+  requestId: string,
+): Promise<CreateConversationResponse> {
+  const { data } = await api.post<CreateConversationResponse>(
+    `/v1/me/conversations/bids/${encodeURIComponent(bidId)}`,
+    {},
+  );
+  if (!data?.conversation?.id || data.conversation.requestId !== requestId) {
+    throw new Error('Invalid bid conversation response');
+  }
+  return data;
+}
+
 export async function listMessages(
   conversationId: string,
   query: { limit?: number; cursor?: string } = {},
   signal?: AbortSignal,
 ): Promise<MessageListResponse> {
   const { data } = await api.get<MessageListResponse>(
-    `/v1/me/conversations/${conversationId}/messages`,
+    `/v1/me/conversations/${encodeURIComponent(conversationId)}/messages`,
     {
       signal,
       params: {
@@ -61,7 +76,7 @@ export async function sendMessage(
   input: SendMessageRequest,
 ): Promise<SendMessageResponse> {
   const { data } = await api.post<SendMessageResponse>(
-    `/v1/me/conversations/${conversationId}/messages`,
+    `/v1/me/conversations/${encodeURIComponent(conversationId)}/messages`,
     input,
   );
   return data;
@@ -75,7 +90,7 @@ export async function markConversationRead(
 ): Promise<MarkConversationReadResponse> {
   const body: MarkConversationReadRequest = { upToMessageId };
   const { data } = await api.post<MarkConversationReadResponse>(
-    `/v1/me/conversations/${conversationId}/read`,
+    `/v1/me/conversations/${encodeURIComponent(conversationId)}/read`,
     body,
   );
   return data;

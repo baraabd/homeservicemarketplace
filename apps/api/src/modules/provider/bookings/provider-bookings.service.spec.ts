@@ -1,3 +1,4 @@
+import * as market from '../available-requests/marketplace-access';
 import type {
   Bid,
   Booking,
@@ -307,11 +308,17 @@ describe('ProviderBookingsService', () => {
   });
 
   describe('detail', () => {
+    beforeEach(() => {
+      jest.spyOn(market, 'canMessageOnPlan').mockResolvedValue(true);
+    });
+    afterEach(() => jest.restoreAllMocks());
+
     it('returns the eager-loaded detail including the original request media', async () => {
       const row = makeBookingRow('SCHEDULED');
       row.request.mediaUrls = ['https://media.example/request-photo.jpg'];
       const mocks = makeMocks({ ownedRow: row });
       const out = await makeService(mocks).detail('user-provider-1', 'bk-1');
+      expect(out.canMessage).toBe(true);
       expect(out.id).toBe('bk-1');
       expect(out.seeker.firstName).toBe('Ahmed');
       expect(out.addressSnapshot.line1).toBe('7 Main St');
