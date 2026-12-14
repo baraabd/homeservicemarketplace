@@ -59,7 +59,8 @@ const SIDE = ConversationParticipantRole.PROVIDER;
 // === ACTIVE).
 @UseGuards(JwtAuthGuard, RolesGuard, ProviderCapabilityGuard)
 @Roles('provider')
-// Sprint 9B.8 — a conversation is about work already in hand. Gating it on VIEW_MARKETPLACE cut a restricted provider off from the seeker they still owe a job to.
+// Booking history remains available to a restricted provider. The request
+// route overrides this and each inquiry send rechecks current eligibility.
 @RequireCapability(ProviderCapability.ManageBookings)
 @Controller({ path: 'provider/conversations', version: '1' })
 export class ProviderConversationsController {
@@ -82,6 +83,17 @@ export class ProviderConversationsController {
     @Body() body: CreateConversationDto,
   ): Promise<CreateConversationResponse> {
     return this.conversations.getOrCreateForBooking(user.id, body.bookingId, SIDE);
+  }
+
+  @RequireCapability(ProviderCapability.SubmitBid)
+  @UseGuards(CsrfGuard)
+  @Post('requests/:requestId')
+  @HttpCode(HttpStatus.OK)
+  inquire(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('requestId') requestId: string,
+  ): Promise<CreateConversationResponse> {
+    return this.conversations.getOrCreateForRequest(user.id, requestId);
   }
 
   @Get(':conversationId/messages')

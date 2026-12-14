@@ -1,20 +1,9 @@
 import { useState } from 'react';
-import { ImageOff } from 'lucide-react';
+import { Expand, ImageOff } from 'lucide-react';
 
-import { resolveMediaUrl } from '../../../lib/media-url';
-
-// Sprint 7.13 — reusable media strip for service-request photos.
-//
-// Single source of truth for rendering seeker-uploaded media on BOTH
-// the provider job-detail overlay and the seeker request/booking
-// detail. It:
-//   - normalises each URL via resolveMediaUrl (handles relative paths /
-//     bare keys without double-prefixing absolute URLs),
-//   - renders a bounded horizontal thumbnail strip,
-//   - swaps any image/video that fails to load for an inline
-//     placeholder so the browser's broken-image glyph never shows,
-//   - renders nothing at all when there is no renderable media (so the
-//     layout reserves no dead space).
+import { publicMediaCrossOrigin, resolveMediaUrl } from '../../../lib/media-url';
+import type { Lang } from '../../i18n/translations';
+import { RequestPhotoViewer } from './RequestPhotoViewer';
 
 const VIDEO_EXTENSION = /\.(mp4|mov|webm|m4v)(?:[?#]|$)/i;
 
@@ -29,6 +18,8 @@ export interface RequestMediaGalleryProps {
   thumbClassName?: string;
   testId?: string;
   ariaLabel?: string;
+  /** Enable localized, full-screen photo previews on interactive surfaces. */
+  previewLang?: Lang;
 }
 
 export function RequestMediaGallery({
@@ -37,10 +28,13 @@ export function RequestMediaGallery({
   thumbClassName,
   testId,
   ariaLabel,
+  previewLang,
 }: RequestMediaGalleryProps) {
-  const resolved = (urls ?? []).map((u) => resolveMediaUrl(u)).filter((u) => u.length > 0);
+  const [preview, setPreview] = useState<{ index: number; opener: HTMLButtonElement } | null>(null);
+  const resolved = [...new Set((urls ?? []).map((u) => resolveMediaUrl(u)).filter(Boolean))];
 
   if (resolved.length === 0) return null;
+  const photos = resolved.filter((url) => !VIDEO_EXTENSION.test(url));
 
   return (
     <div
@@ -49,9 +43,40 @@ export function RequestMediaGallery({
       data-testid={testId}
       aria-label={ariaLabel}
     >
-      {resolved.map((url) => (
-        <MediaThumb key={url} url={url} thumbClassName={thumbClassName} />
-      ))}
+      {resolved.map((url) => {
+        const index = photos.indexOf(url);
+        const thumb = <MediaThumb key={url} url={url} thumbClassName={thumbClassName} />;
+        if (!previewLang || index < 0) return thumb;
+        return (
+          <button
+            key={url}
+            type="button"
+            className="group relative shrink-0 cursor-zoom-in rounded-md focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-600"
+            aria-haspopup="dialog"
+            aria-label={
+              previewLang === 'ar'
+                ? `تكبير الصورة ${index + 1} من ${photos.length}`
+                : `Open photo ${index + 1} of ${photos.length}`
+            }
+            onClick={(event) => setPreview({ index, opener: event.currentTarget })}
+          >
+            {thumb}
+            <Expand
+              aria-hidden
+              className="absolute bottom-1 end-1 size-5 rounded bg-slate-950/75 p-1 text-white group-hover:bg-blue-600 group-focus-visible:bg-blue-600"
+            />
+          </button>
+        );
+      })}
+      {previewLang && preview && photos.length > 0 && (
+        <RequestPhotoViewer
+          lang={previewLang}
+          photos={photos}
+          initialIndex={preview.index}
+          opener={preview.opener}
+          onClose={() => setPreview(null)}
+        />
+      )}
     </div>
   );
 }
@@ -62,13 +87,13 @@ function MediaThumb({ url, thumbClassName }: { url: string; thumbClassName?: str
 
   if (errored) {
     return (
-      <div
+      <span
         className={`${base} flex items-center justify-center bg-slate-100 dark:bg-slate-700`}
         data-testid="media-thumb-fallback"
         aria-hidden="true"
       >
         <ImageOff size={18} className="text-slate-400" />
-      </div>
+      </span>
     );
   }
 
@@ -88,6 +113,8 @@ function MediaThumb({ url, thumbClassName }: { url: string; thumbClassName?: str
 
   return (
     <img
+      crossOrigin={publicMediaCrossOrigin(url)}
+      referrerPolicy="no-referrer"
       src={url}
       alt=""
       loading="lazy"

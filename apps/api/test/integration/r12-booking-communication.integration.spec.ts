@@ -202,6 +202,12 @@ d('R12 - booking conversations (real HTTP, real Postgres)', () => {
       ProviderProfileRepository,
     } = require('../../src/infrastructure/persistence/bids/provider-profile.repository');
     const {
+      ServiceRequestRepository,
+    } = require('../../src/infrastructure/persistence/requests/service-request.repository');
+    const {
+      ProviderCapabilityService,
+    } = require('../../src/modules/provider/capability/provider-capability.service');
+    const {
       ConversationRepository,
     } = require('../../src/infrastructure/persistence/conversations/conversation.repository');
     const {
@@ -213,6 +219,9 @@ d('R12 - booking conversations (real HTTP, real Postgres)', () => {
     const {
       RealtimeEventsPublisher,
     } = require('../../src/modules/realtime/realtime-events.publisher');
+    const {
+      RequestInquiryPolicy,
+    } = require('../../src/modules/conversations/request-inquiry.policy');
     const {
       ConversationsService,
     } = require('../../src/modules/conversations/conversations.service');
@@ -233,12 +242,19 @@ d('R12 - booking conversations (real HTTP, real Postgres)', () => {
 
     const FLAGS: Record<string, unknown> = { JWT_ACCESS_SECRET: makeTestSecret('r12-comms') };
     const config = { get: (k: string) => FLAGS[k], isProduction: false };
-    const realtime = { publishToRoom: () => undefined, publishToUser: () => undefined };
+    const realtime = {
+      publishFor: () => undefined,
+      publishToRoom: () => undefined,
+      publishToUser: () => undefined,
+    };
 
     const moduleRef = await Test.createTestingModule({
       controllers: [ConversationsController, ProviderConversationsController],
       providers: [
         ConversationsService,
+        RequestInquiryPolicy,
+        ServiceRequestRepository,
+        ProviderCapabilityService,
         ConversationRepository,
         ConversationParticipantRepository,
         MessageRepository,

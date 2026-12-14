@@ -136,6 +136,8 @@ export interface ProviderMapAccess {
 }
 
 export interface ProviderAvailableRequestListResponse {
+  /** Paid plan at feed read time. Opening and sending always recheck access. */
+  canInquireBeforeBid?: boolean;
   mapAccess?: ProviderMapAccess;
   items: ProviderAvailableRequestSummary[];
   nextCursor: string | null;

@@ -8,7 +8,7 @@ import type {
 /** Pages arrive newest first; each message page is already chronological. */
 export function messagesFromPages(
   data: InfiniteData<MessageListResponse>,
-): MessageListResponse & { paginationError: boolean } {
+): MessageListResponse & { paginationError: boolean; canReply: boolean } {
   const seen = new Set<string>();
   const items = data.pages
     .slice()
@@ -19,7 +19,12 @@ export function messagesFromPages(
       seen.add(message.id);
       return true;
     });
+  // Page zero is the current conversation. Loading older history must never
+  // restore an earlier permission to reply.
+  const inquiry = data.pages[0]?.inquiry;
   return {
+    ...(inquiry && { inquiry }),
+    canReply: inquiry ? inquiry.canReply : true,
     items,
     nextCursor: data.pages.at(-1)?.nextCursor ?? null,
     paginationError: hasCursorCycle(data),

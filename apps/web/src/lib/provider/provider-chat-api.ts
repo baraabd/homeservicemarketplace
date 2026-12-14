@@ -35,6 +35,18 @@ export async function getOrCreateProviderConversation(
   return data;
 }
 
+export async function openRequestInquiry(requestId: string): Promise<string> {
+  const { data } = await api.post<CreateConversationResponse>(
+    `/v1/provider/conversations/requests/${encodeURIComponent(requestId)}`,
+    {},
+  );
+  const thread = data?.conversation;
+  if (!thread?.id || thread.requestId !== requestId || thread.bookingId !== null) {
+    throw new Error('Invalid request inquiry response');
+  }
+  return thread.id;
+}
+
 export async function listProviderMessages(
   conversationId: string,
   query: { limit?: number; cursor?: string } = {},

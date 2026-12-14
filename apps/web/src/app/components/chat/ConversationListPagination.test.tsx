@@ -71,11 +71,18 @@ describe.each(['customer', 'provider'] as const)('%s conversation list journey',
       pageAttempts += 1;
       return pageAttempts === 1
         ? [503, {}]
-        : [200, { items: [conversation(50)], nextCursor: null }];
+        : [
+            200,
+            {
+              items: [{ ...conversation(50), bookingId: null, requestId: 'request-50' }],
+              nextCursor: null,
+            },
+          ];
     });
     mock.onGet(`${base}/conversation-0/messages`).reply(200, { items: [], nextCursor: null });
     mock.onGet(`${base}/conversation-50/messages`).reply(200, {
       items: [olderMessage],
+      inquiry: { canReply: true, serviceName: 'Plumbing', serviceNameAr: 'السباكة' },
       nextCursor: null,
     });
     render(
@@ -117,6 +124,7 @@ describe.each(['customer', 'provider'] as const)('%s conversation list journey',
     await screen.findByText('Preview for conversation 50', { exact: true });
     expect(screen.getAllByText(/^Preview for conversation \d+$/)).toHaveLength(51);
     expect(screen.queryByTestId('chat-load-conversations')).toBeNull();
+    expect(screen.getAllByText('Pre-bid inquiry')).toHaveLength(1);
     const loadedCursors = mock.history.get
       .filter((request) => request.url === base)
       .map((request) => request.params.cursor);
@@ -124,6 +132,8 @@ describe.each(['customer', 'provider'] as const)('%s conversation list journey',
 
     fireEvent.click(screen.getByRole('button', { name: /Preview for conversation 50(?:\s|$)/ }));
     await screen.findByText(olderMessage.body, { exact: true });
+    expect(screen.getByText('Plumbing')).toBeInTheDocument();
+    expect(screen.getByRole('textbox')).toBeEnabled();
     expect(screen.getAllByTestId('chat-message')).toHaveLength(1);
     expect(screen.getByTestId('chat-message')).toHaveAttribute('data-message-id', olderMessage.id);
     await waitFor(() =>

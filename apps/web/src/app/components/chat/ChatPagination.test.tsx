@@ -8,6 +8,7 @@ import type { MessageSummary } from '@homeservicemarketplace/contracts';
 import { api } from '../../../lib/api';
 import { LanguageProvider } from '../../i18n/LanguageContext';
 import { ChatScreen } from './ChatScreen';
+import { ProviderChatThread } from '../provider/screens/ProviderChatThread';
 import { ProviderChatScreen } from '../provider/screens/ProviderChatScreen';
 import { useMessages } from '../../hooks/seeker/useChat';
 import { useProviderMessages } from '../../hooks/provider/useProviderChat';
@@ -52,6 +53,72 @@ for (const role of ['seeker', 'provider'] as const) {
     role === 'seeker' ? seekerQueryKeys.conversations.messages : providerQueryKeys.chat.messages;
 
   describe(`${role} conversation pagination`, () => {
+    const inquiry = { serviceName: 'Plumbing', serviceNameAr: 'السباكة', canReply: true };
+    const renderInquiry = () =>
+      render(
+        role === 'seeker' ? (
+          <ChatScreen
+            conversationId="c-1"
+            isVisible
+            onBack={() => {}}
+            contact={{ name: 'Provider', initials: 'P', bg: '', textColor: '' }}
+          />
+        ) : (
+          <ProviderChatThread conversationId="c-1" />
+        ),
+        { wrapper },
+      );
+
+    it('shows the Arabic service, privacy guidance and RTL placeholder', async () => {
+      mock.onGet(`${base}/c-1/messages`).reply(200, {
+        items: [message(1)],
+        nextCursor: null,
+        inquiry,
+      });
+      window.localStorage.setItem('hsm.lang', 'ar');
+      try {
+        renderInquiry();
+        await screen.findByText('السباكة');
+        expect(screen.getByText(/لا تشارك رقم هاتفك/)).toBeInTheDocument();
+        expect(screen.getByRole('textbox')).toHaveAttribute('dir', 'rtl');
+        expect(screen.getByRole('button', { name: 'إرسال' })).toBeDisabled();
+      } finally {
+        window.localStorage.removeItem('hsm.lang');
+      }
+    });
+
+    it('keeps inquiry history visible but removes the composer when permission expires', async () => {
+      const route = `${base}/c-1/messages`;
+      let canReply = true;
+      mock
+        .onGet(route)
+        .reply(({ params }) =>
+          params.cursor
+            ? [200, { items: [message(1)], nextCursor: null, inquiry }]
+            : [200, { items: [message(2)], nextCursor: 'm-2', inquiry: { ...inquiry, canReply } }],
+        );
+      mock.onPost(route).reply(() => {
+        canReply = false;
+        return [403, { error: { code: 'FORBIDDEN', details: { reason: 'INQUIRY_CLOSED' } } }];
+      });
+      renderInquiry();
+
+      await screen.findByText('Plumbing');
+      expect(screen.getByText(/Keep your phone number private/)).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Back to conversations' })).toBeNull();
+      fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Pipe diameter?' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+      await screen.findByText(/This inquiry is closed/);
+      expect(screen.queryByRole('textbox')).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Send' })).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Load older messages' }));
+      await screen.findByText('Persisted message 1');
+      expect(screen.getByText('Persisted message 2')).toBeInTheDocument();
+      expect(screen.getByText(/This inquiry is closed/)).toBeInTheDocument();
+      expect(screen.queryByRole('textbox')).toBeNull();
+      expect(mock.history.post.filter((r) => r.url === route)).toHaveLength(1);
+    });
+
     it('rejects a non-advancing older page without losing the current messages', async () => {
       mock
         .onGet(`${base}/c-1/messages`)

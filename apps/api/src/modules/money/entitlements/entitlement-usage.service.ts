@@ -9,6 +9,7 @@ import type {
 import { TransactionRunner } from '../../../infrastructure/prisma/transaction.runner';
 import { AppError } from '../../../shared/errors/app-error';
 import { PlanVersionService } from '../subscriptions/plan-version.service';
+import { currentPaidPeriod } from './paid-membership';
 import {
   entitlementDecision,
   parsePlanEntitlements,
@@ -72,19 +73,7 @@ export class EntitlementUsageService {
     const period = await tx.subscriptionPeriod.findFirst({
       where: {
         subscriptionId: subscription.id,
-        startsAt: { lte: now },
-        endsAt: { gt: now },
-        paymentConfirmation: {
-          paymentIntent: {
-            status: 'SUCCEEDED',
-            providerProfileId: subscription.providerProfileId,
-            planVersionId: subscription.planVersionId,
-          },
-          ledgerTransaction: { status: 'POSTED', kind: 'STANDARD' },
-          // Until an approved refund-effect policy exists, a refunded obligation
-          // cannot be used as affirmative evidence of paid capability.
-          refunds: { none: { status: 'SUCCEEDED' } },
-        },
+        ...currentPaidPeriod(subscription.providerProfileId, now, subscription.planVersionId),
       },
       select: { id: true },
     });

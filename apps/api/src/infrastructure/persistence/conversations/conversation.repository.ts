@@ -36,6 +36,16 @@ const PARTICIPANT_INCLUDE = {
   user: { select: { id: true, firstName: true, lastName: true } },
 } as const;
 
+// Opening the composer is private to the provider. The seeker's inbox,
+// REST participant checks and realtime gate all wait for a sent question.
+export const SENT_OR_NOT_INQUIRY: Prisma.ConversationWhereInput = {
+  OR: [
+    { bookingId: { not: null } },
+    { requestId: null },
+    { messages: { some: { deletedAt: null, senderRole: 'PROVIDER' } } },
+  ],
+};
+
 export interface CreateConversationInput {
   bookingId: string | null;
   requestId: string | null;
@@ -108,6 +118,41 @@ export class ConversationRepository {
     });
   }
 
+  // Called with the request lifecycle lock held. Two providers viewing
+  // the same request must never share an inquiry or see each other's bids.
+  findInquiry(
+    requestId: string,
+    providerUserId: string,
+    providerProfileId: string,
+    seekerUserId: string,
+    tx: PrismaTx,
+  ) {
+    return tx.conversation.findFirst({
+      where: {
+        requestId,
+        bookingId: null,
+        deletedAt: null,
+        AND: [
+          {
+            participants: { some: { userId: providerUserId, providerProfileId, role: 'PROVIDER' } },
+          },
+          { participants: { some: { userId: seekerUserId, role: 'SEEKER' } } },
+        ],
+      },
+      select: { id: true },
+    });
+  }
+
+  inquiryContext(conversationId: string, requestId: string, tx: PrismaTx) {
+    return tx.conversation.findFirst({
+      where: { id: conversationId, requestId, bookingId: null, deletedAt: null },
+      select: {
+        participants: { select: { role: true, userId: true, providerProfileId: true } },
+        request: { select: { category: { select: { labelEn: true, labelAr: true } } } },
+      },
+    });
+  }
+
   // List every non-deleted conversation the user participates in, in
   // active-newest-first order (driven by Conversation.updatedAt which
   // is bumped whenever a new message is sent).
@@ -122,6 +167,7 @@ export class ConversationRepository {
   ): Promise<ConversationWithRelations[]> {
     const where: Prisma.ConversationWhereInput = {
       deletedAt: null,
+      ...SENT_OR_NOT_INQUIRY,
       participants: { some: { userId: args.userId, role: args.role } },
     };
     return this.db(tx).conversation.findMany({

@@ -13,6 +13,7 @@ import type { MessageSummary } from '@homeservicemarketplace/contracts';
 import { useLang } from '../../i18n/LanguageContext';
 import { useMarkConversationRead, useMessages, useSendMessage } from '../../hooks/seeker/useChat';
 import { keyForSend, type SendAttempt } from '../../../lib/chat/send-attempt';
+import { InquiryNotice } from './ChatInquiry';
 import { ChatPagination } from './ChatPagination';
 import { useChatScroll } from './useChatScroll';
 
@@ -124,9 +125,11 @@ export function ChatScreen({ conversationId, contact, onBack, isVisible }: ChatS
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isVisible, conversationId, newestShownId]);
 
+  const inquiry = messagesQuery.data?.inquiry;
+  const canReply = messagesQuery.data?.canReply;
   const sendMessage = () => {
     const trimmed = input.trim();
-    if (!trimmed || sendMut.isPending || !conversationId) return;
+    if (!canReply || !trimmed || sendMut.isPending || !conversationId) return;
     setSendError(null);
 
     // Optimistic-pending row. Reconciled by the messages-list
@@ -160,6 +163,7 @@ export function ChatScreen({ conversationId, contact, onBack, isVisible }: ChatS
           setPending((prev) => prev.filter((r) => r.id !== pendingId));
           const status =
             (err as { response?: { status?: number } } | undefined)?.response?.status ?? null;
+          if (inquiry && status === 403) void messagesQuery.refetch();
           if (status === 400) {
             setSendError(
               langKey === 'ar' ? 'لا يمكن إرسال رسالة فارغة.' : 'Empty message cannot be sent.',
@@ -207,6 +211,7 @@ export function ChatScreen({ conversationId, contact, onBack, isVisible }: ChatS
         <div className="flex items-center gap-3 px-4 py-3.5">
           <button
             onClick={onBack}
+            aria-label={langKey === 'ar' ? 'العودة' : 'Back'}
             className="w-9 h-9 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-center active:scale-90 transition-all flex-shrink-0"
           >
             {dir === 'rtl' ? (
@@ -256,6 +261,8 @@ export function ChatScreen({ conversationId, contact, onBack, isVisible }: ChatS
         </div>
       </div>
 
+      <InquiryNotice inquiry={inquiry} />
+
       {/* ── Messages ── */}
       <div
         ref={scrollRef}
@@ -298,7 +305,7 @@ export function ChatScreen({ conversationId, contact, onBack, isVisible }: ChatS
               {langKey === 'ar' ? 'لا توجد محادثة محددة' : 'No conversation selected'}
             </p>
           </div>
-        ) : messages.length === 0 ? (
+        ) : messages.length === 0 && canReply ? (
           <div className="flex flex-col items-center justify-center py-16 gap-3">
             <p className="text-slate-500" style={{ fontSize: '13px' }}>
               {langKey === 'ar'
@@ -360,7 +367,7 @@ export function ChatScreen({ conversationId, contact, onBack, isVisible }: ChatS
                   >
                     {/* Bubble */}
                     <div
-                      className={`px-4 py-2.5 transition-all ${
+                      className={`[overflow-wrap:anywhere] px-4 py-2.5 transition-all ${
                         isUser
                           ? `bg-amber-500 text-white rounded-[20px] rounded-br-[6px] ${msg.pending ? 'opacity-70' : ''}`
                           : 'bg-white border border-slate-200 text-slate-800 rounded-[20px] rounded-bl-[6px] shadow-sm'
@@ -405,55 +412,58 @@ export function ChatScreen({ conversationId, contact, onBack, isVisible }: ChatS
       </div>
 
       {/* ── Input Bar ── */}
-      <div className="flex-shrink-0 bg-white border-t border-slate-100 px-4 py-3 shadow-[0_-4px_20px_rgba(0,0,0,0.06)]">
-        {sendError && (
-          <div
-            className="mb-2 px-3 py-2 rounded-xl bg-red-50 border border-red-100 text-red-700"
-            style={{ fontSize: '12px', fontWeight: 600 }}
-            role="alert"
-          >
-            {sendError}
-          </div>
-        )}
-        <div className="flex items-end gap-3">
-          {/* R12: the emoji button that opened nothing is gone. */}
-          {/* Text area */}
-          <div className="flex-1 bg-slate-100 rounded-2xl px-4 py-2.5 flex items-end gap-2 min-h-[44px]">
-            <textarea
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              onKeyDown={handleKeyDown}
-              placeholder={t('typeMessage')}
-              aria-label={t('typeMessage')}
-              data-testid="chat-input"
-              dir="auto"
-              rows={1}
-              className="flex-1 bg-transparent outline-none text-slate-700 placeholder-slate-400 resize-none"
-              style={{ fontSize: '16px', lineHeight: '1.5', maxHeight: '100px' }}
-            />
-          </div>
+      {canReply && (
+        <div className="flex-shrink-0 bg-white border-t border-slate-100 px-4 py-3 shadow-[0_-4px_20px_rgba(0,0,0,0.06)]">
+          {sendError && (
+            <div
+              className="mb-2 px-3 py-2 rounded-xl bg-red-50 border border-red-100 text-red-700"
+              style={{ fontSize: '12px', fontWeight: 600 }}
+              role="alert"
+            >
+              {sendError}
+            </div>
+          )}
+          <div className="flex items-end gap-3">
+            {/* R12: the emoji button that opened nothing is gone. */}
+            {/* Text area */}
+            <div className="min-w-0 flex-1 bg-slate-100 rounded-2xl px-4 py-2.5 flex items-end gap-2 min-h-[44px]">
+              <textarea
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                onKeyDown={handleKeyDown}
+                placeholder={t('typeMessage')}
+                aria-label={t('typeMessage')}
+                data-testid="chat-input"
+                dir={input ? 'auto' : dir}
+                rows={1}
+                maxLength={2000}
+                className="min-w-0 flex-1 bg-transparent outline-none text-slate-700 placeholder-slate-500 resize-none"
+                style={{ fontSize: '16px', lineHeight: '1.5', maxHeight: '100px' }}
+              />
+            </div>
 
-          {/* Send button */}
-          <button
-            type="button"
-            onClick={sendMessage}
-            disabled={!input.trim() || sendMut.isPending || !conversationId}
-            aria-label={langKey === 'ar' ? 'إرسال' : 'Send'}
-            data-testid="chat-send"
-            className={`w-11 h-11 rounded-xl flex items-center justify-center flex-shrink-0 transition-all active:scale-90 ${
-              input.trim() && !sendMut.isPending && conversationId
-                ? 'bg-amber-500 shadow-md shadow-amber-200'
-                : 'bg-slate-200'
-            }`}
-          >
-            <Send
-              size={16}
-              className={input.trim() && !sendMut.isPending ? 'text-white' : 'text-slate-400'}
-              style={dir === 'rtl' ? { transform: 'scaleX(-1)' } : undefined}
-            />
-          </button>
+            {/* Send button */}
+            <button
+              type="button"
+              onClick={sendMessage}
+              disabled={!input.trim() || sendMut.isPending || !conversationId}
+              aria-label={langKey === 'ar' ? 'إرسال' : 'Send'}
+              data-testid="chat-send"
+              className={`w-11 h-11 rounded-xl flex items-center justify-center flex-shrink-0 transition-all active:scale-90 ${
+                input.trim() && !sendMut.isPending && conversationId
+                  ? 'bg-amber-500 shadow-md shadow-amber-200'
+                  : 'bg-slate-200'
+              }`}
+            >
+              <Send
+                size={16}
+                className={input.trim() && !sendMut.isPending ? 'text-white' : 'text-slate-400'}
+                style={dir === 'rtl' ? { transform: 'scaleX(-1)' } : undefined}
+              />
+            </button>
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 }
