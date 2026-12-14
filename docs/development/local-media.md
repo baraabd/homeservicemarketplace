@@ -95,7 +95,7 @@ disk, or unavailable configured volumes still need to be corrected locally.
 
 ## Identity upload retries
 
-On volumes without hard links, the API publishes the complete private file
+On Windows and volumes without hard links, the API publishes the complete private file
 inside an atomically renamed directory. Keep the whole directory when backing
 up a local environment. Existing flat files remain readable. Transient Windows
 sharing errors during publication receive up to three short retries.

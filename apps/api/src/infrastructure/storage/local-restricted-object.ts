@@ -16,15 +16,21 @@ const NO_LINK = new Set(['EXDEV', 'EPERM', 'ENOSYS', 'ENOTSUP', 'EOPNOTSUPP', 'E
  * reader must see either the entire object or nothing.
  */
 export async function publishRestrictedObject(source: string, target: string): Promise<void> {
-  try {
-    await link(source, target);
-    return;
-  } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code;
-    if (code === 'EEXIST') throw new RestrictedObjectAlreadyExistsError();
-    if (!code || !NO_LINK.has(code)) throw error;
+  // On Windows a directory rename can replace a regular file. Keep all
+  // new Windows writers on one layout so a competing hard link cannot
+  // appear between checking a legacy file and publishing the directory.
+  if (process.platform !== 'win32') {
+    try {
+      await link(source, target);
+      return;
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code === 'EEXIST') throw new RestrictedObjectAlreadyExistsError();
+      if (!code || !NO_LINK.has(code)) throw error;
+    }
   }
 
+  if (await localRestrictedContent(target)) throw new RestrictedObjectAlreadyExistsError();
   const staged = await mkdtemp(join(dirname(target), '.evidence-stage-'));
   try {
     await copyFile(source, join(staged, CONTENT));

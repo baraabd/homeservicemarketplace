@@ -89,6 +89,8 @@ describe('portable local root provisioning', () => {
     await fs.writeFile(join(root, key), 'legacy bytes');
     const sourcePath = join(root, 'new');
     await fs.writeFile(sourcePath, 'new bytes');
+    await ensureLocalRootMarker(root, 'restricted');
+    jest.mocked(fs.rename).mockClear();
     await expect(
       storage.putObjectFromFile({
         key,
@@ -97,7 +99,9 @@ describe('portable local root provisioning', () => {
         contentType: 'image/png',
       }),
     ).rejects.toBeInstanceOf(RestrictedObjectAlreadyExistsError);
+    expect(fs.rename).not.toHaveBeenCalled();
     expect(await fs.readFile(join(root, key), 'utf8')).toBe('legacy bytes');
+    expect(await fs.readFile(sourcePath, 'utf8')).toBe('new bytes');
   });
 
   it('gives concurrent creators one durable identity on a volume without hard links', async () => {
