@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { localRestrictedContent } from '../../src/infrastructure/storage/local-restricted-object';
 import { workspaceFixture, type WorkspaceFixture } from '../support/dispute-workspace-fixture';
 import { WORKSPACE_PERMISSIONS as P } from '../../src/modules/disputes/workspace/workspace.policy';
 const run = process.env.RUN_DB_INTEGRATION === '1' ? describe : describe.skip;
@@ -164,7 +165,9 @@ run('Sprint 12 collaboration with real PostgreSQL and restricted filesystem', ()
       e.id,
     );
     const row = await f.db.disputeEvidence.findUniqueOrThrow({ where: { id: e.id } });
-    expect((await readFile(join(f.root, row.storageKey!))).equals(png)).toBe(false);
+    const storedPath = await localRestrictedContent(join(f.root, row.storageKey!));
+    expect(storedPath).not.toBeNull();
+    expect((await readFile(storedPath!)).equals(png)).toBe(false);
     await expect(f.evidence.read(f.users.seeker, c.id, e.id)).rejects.toMatchObject({
       status: 404,
     });
