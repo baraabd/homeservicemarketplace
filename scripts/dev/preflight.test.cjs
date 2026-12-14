@@ -167,6 +167,58 @@ test('complete outputs preserve incremental cache and all application files', as
   }
 });
 
+test('a missing service invalidates a warm cache even when the controller and bootstrap exist', async (t) => {
+  const root = await fixture();
+  t.after(() => remove(root));
+  const cache = 'apps/api/.cache/api-dev.tsbuildinfo';
+  const service = 'modules/annual-plans/annual-sandbox.service.js';
+  const controller = 'modules/annual-plans/annual-sandbox.controller.js';
+  for (const file of [...OUTPUTS, controller, service]) {
+    await write(root, 'apps/api/src/' + file.replace(/\.js$/u, '.ts'));
+    await write(root, 'apps/api/dist/' + file);
+  }
+  await write(root, cache, 'warm');
+  await write(root, 'apps/api/src/modules/annual-plans/annual-sandbox.service.spec.ts');
+  await write(root, 'apps/api/src/infrastructure/types.d.ts');
+  await write(root, 'apps/api/test/annual-sandbox.integration.ts');
+  await write(root, 'apps/api/dist/old-branch.js');
+  await write(root, 'apps/api/dist/' + service + '.map');
+  assert.deepEqual(await prepareApiCache(root), { missing: [], cacheRemoved: false });
+
+  await fs.unlink(path.join(root, 'apps/api/dist', service));
+  assert.deepEqual(await prepareApiCache(root, false), {
+    missing: [service],
+    cacheRemoved: false,
+    cacheNeedsRepair: true,
+  });
+  assert.equal(await fs.readFile(path.join(root, cache), 'utf8'), 'warm');
+  assert.equal((await prepareApiCache(root)).cacheRemoved, true);
+  await missing(path.join(root, cache));
+  assert.equal(
+    await fs.readFile(path.join(root, 'apps/api/dist', controller), 'utf8'),
+    'generated fixture',
+  );
+  assert.equal((await prepareApiCache(root)).cacheRemoved, false);
+
+  await write(root, 'apps/api/dist/' + service);
+  await write(root, cache, 'rebuilt');
+  assert.deepEqual(await prepareApiCache(root), { missing: [], cacheRemoved: false });
+  assert.equal(await fs.readFile(path.join(root, cache), 'utf8'), 'rebuilt');
+});
+
+test('reports every missing runtime module in stable order with portable paths', async (t) => {
+  const root = await fixture();
+  t.after(() => remove(root));
+  for (const output of OUTPUTS) await write(root, 'apps/api/dist/' + output);
+  await write(root, 'apps/api/src/shared/jobs/worker.ts');
+  await write(root, 'apps/api/src/modules/nested/example.service.ts');
+  await write(root, 'apps/api/.cache/api-dev.tsbuildinfo');
+  assert.deepEqual((await prepareApiCache(root)).missing, [
+    'modules/nested/example.service.js',
+    'shared/jobs/worker.js',
+  ]);
+});
+
 test('missing env.schema removes only the stale generated cache; check-only never writes', async () => {
   const root = await fixture();
   try {
