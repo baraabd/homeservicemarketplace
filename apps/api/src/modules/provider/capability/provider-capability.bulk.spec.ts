@@ -182,6 +182,36 @@ describe('ProviderCapabilityService — bulk decision for the fan-out (R17-E clo
       };
     }
 
+    it.each(FLAGS)(
+      'matches the database decision from loaded bid facts under flags %o',
+      async (flags) => {
+        const svc = service(flags, client());
+        for (const capability of [
+          ProviderCapability.SubmitBid,
+          ProviderCapability.ManageBookings,
+        ]) {
+          const holders = await svc.holdersAmong(
+            accounts.map(({ id }) => id),
+            capability,
+          );
+          const projected = service(flags);
+          for (const row of profiles) {
+            const facts = {
+              ...row,
+              deletedAt: null,
+              user: accounts.find((u) => u.id === row.userId) ?? null,
+              _count: { workAccessGrants: grants.includes(row.id) ? 1 : 0 },
+            };
+            expect(projected.canFromProjection(facts, capability)).toBe(holders.has(row.userId));
+            expect(projected.canFromProjection({ ...facts, status: 'SUSPENDED' }, capability)).toBe(
+              false,
+            );
+            expect(projected.canFromProjection({ ...facts, user: null }, capability)).toBe(false);
+          }
+        }
+      },
+    );
+
     it('answers what the single decision answers, in three reads for the whole page', async () => {
       const db = client();
       const svc = service({ work: true, verification: true }, db);

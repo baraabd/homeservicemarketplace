@@ -26,6 +26,7 @@ import type { Booking } from '@homeservicemarketplace/database';
 import {
   BidRepository,
   type BidWithProvider,
+  type SeekerBid,
   type BidSortKey as RepoSortKey,
 } from '../../infrastructure/persistence/bids/bid.repository';
 import { BookingEventRepository } from '../../infrastructure/persistence/bookings/booking-event.repository';
@@ -83,7 +84,7 @@ export class BidsService {
   // Optional safe detail endpoint — same ownership contract as list.
   async detail(seekerUserId: string, requestId: string, bidId: string): Promise<BidSummary> {
     const request = await this.requireOwnedRequest(seekerUserId, requestId);
-    const row = await this.bids.findOwned(requestId, bidId);
+    const row = await this.bids.findSeekerBid(requestId, bidId);
     if (!row) {
       throw new AppError('NOT_FOUND', 'Bid not found.', 404);
     }
@@ -91,22 +92,22 @@ export class BidsService {
     return summary;
   }
 
-  private async withMessageAccess(rows: BidWithProvider[], requestStatus: ServiceRequestStatus) {
-    // Resolve each lifecycle capability once per page. A current booking
+  private async withMessageAccess(rows: SeekerBid[], requestStatus: ServiceRequestStatus) {
+    // All decision inputs were loaded in the page projection. A booking
     // can remain accessible even after new work has been restricted.
-    const eligible = new Set<BidWithProvider>();
-    for (const status of ['PENDING', 'ACCEPTED'] as const) {
-      if (status === 'PENDING' && requestStatus !== 'OPEN_FOR_BIDS') continue;
-      const candidates = rows.filter((row) => row.status === status && !row.provider.deletedAt);
-      const ids = candidates.flatMap(({ provider }) => (provider.userId ? [provider.userId] : []));
-      if (!ids.length) continue;
-      const capability =
-        status === 'ACCEPTED' ? ProviderCapability.ManageBookings : ProviderCapability.SubmitBid;
-      const holders = await this.capabilities.holdersAmong(ids, capability);
-      for (const row of candidates) {
-        if (row.provider.userId && holders.has(row.provider.userId)) eligible.add(row);
-      }
-    }
+    const eligible = new Set(
+      rows.filter(({ provider, status }) => {
+        if (!provider.userId) return false;
+        if (status === 'ACCEPTED') {
+          return this.capabilities.canFromProjection(provider, ProviderCapability.ManageBookings);
+        }
+        return (
+          status === 'PENDING' &&
+          requestStatus === 'OPEN_FOR_BIDS' &&
+          this.capabilities.canFromProjection(provider, ProviderCapability.SubmitBid)
+        );
+      }),
+    );
     const paid = eligible.size
       ? await this.tx.run((tx) =>
           messagingPlanHolders(
@@ -423,7 +424,7 @@ export class BidsService {
   }
 
   private async requireOwnedRequest(seekerUserId: string, requestId: string) {
-    const owned = await this.requests.findOwned(requestId, seekerUserId);
+    const owned = await this.bids.findOwnedRequestStatus(requestId, seekerUserId);
     if (!owned) {
       throw new AppError('NOT_FOUND', 'Request not found.', 404);
     }

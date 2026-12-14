@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef } from 'react';
-import { LoaderCircle, MessagesSquare } from 'lucide-react';
+import { LoaderCircle, MessageCircle } from 'lucide-react';
 import type { UseInfiniteQueryResult } from '@tanstack/react-query';
 import type { ConversationSummary } from '@homeservicemarketplace/contracts';
 import type { conversationsFromPages } from '../../../lib/chat/pages';
@@ -105,7 +105,7 @@ function InboxStatus({ query }: Pick<InboxProps, 'query'>) {
         </>
       ) : (
         <>
-          <MessagesSquare aria-hidden="true" size={26} />
+          <MessageCircle aria-hidden="true" size={26} />
           <p className="font-bold">{ar ? 'لا توجد محادثات بعد' : 'No conversations yet'}</p>
         </>
       )}

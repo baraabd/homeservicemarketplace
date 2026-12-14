@@ -1,4 +1,4 @@
-import { MessagesSquare } from 'lucide-react';
+import { MessageCircle } from 'lucide-react';
 import { useNavigate, useParams } from 'react-router';
 import { useLang } from '../../../i18n/LanguageContext';
 import { useProviderConversations } from '../../../hooks/provider/useProviderChat';
@@ -41,7 +41,7 @@ export function ProviderChatScreen() {
           />
         ) : (
           <div className="hidden flex-1 flex-col items-center justify-center gap-4 px-6 text-center text-slate-600 md:flex dark:text-slate-300">
-            <MessagesSquare
+            <MessageCircle
               size={34}
               aria-hidden="true"
               className="text-blue-700 dark:text-blue-300"
