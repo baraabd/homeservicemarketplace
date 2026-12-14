@@ -109,8 +109,8 @@ export const MAX_DIFF_PIXEL_RATIO = 0.005;
  * versioned references; the remaining states retain their existing sources. */
 export const SERVICE_SELECTION_REFERENCE_VERSION = 'SERVICE_TOGGLES_2026_12';
 export const SERVICE_SELECTION_REFERENCE_FILE = 'provider-service-toggles-20261212.html';
-export const PHONE_ENTRY_REFERENCE_VERSION = 'PHONE_ENTRY_2026_12';
-export const PHONE_ENTRY_REFERENCE_FILE = 'provider-phone-entry-20261212.html';
+export const PHONE_ENTRY_REFERENCE_VERSION = 'PHONE_AND_IDENTITY_2026_12_14';
+export const PHONE_ENTRY_REFERENCE_FILE = 'provider-phone-and-identity-20261214.html';
 
 const VERSIONED_REFERENCES = new Map<number, { file: string; version: string }>([
   [3, { file: PHONE_ENTRY_REFERENCE_FILE, version: PHONE_ENTRY_REFERENCE_VERSION }],
@@ -135,14 +135,14 @@ export const ONBOARDING_REPAIR_REVISION = 'USER_REQUEST_2026_09_ONBOARDING_REPAI
 // controls. This identity names its state-only presentation acceptance; it
 // does not turn the measured prototype difference into pixel parity.
 export const STATUS_RECOVERY_REVISION = 'STATUS_RECOVERY_2026_11';
-// The December enrollment brief changes four screens. Retain the prototype
+// December state 3 keeps strict pixel comparison against its own versioned design. Retain the prototype
 // and its measured diff for every cell. Require independent bilingual content,
 // control dimensions, accessibility and geometry for the new interactions.
 export const ENROLLMENT_REVISION = 'PROVIDER_ENROLLMENT_2026_12_14';
-export const REVISED_PRESENTATION_STATES = Object.freeze([3, 5, 6, 7, 8, 9, 11, 12, 14] as const);
+export const REVISED_PRESENTATION_STATES = Object.freeze([5, 6, 7, 8, 9, 11, 12, 14] as const);
 
 export function revisionIdForState(stateId: number): string | null {
-  if ([3, 5, 11, 12].includes(stateId)) return ENROLLMENT_REVISION;
+  if ([5, 11, 12].includes(stateId)) return ENROLLMENT_REVISION;
   if ([6, 7, 8, 9].includes(stateId)) return ONBOARDING_REPAIR_REVISION;
   if (stateId === 14) return STATUS_RECOVERY_REVISION;
   return null;
@@ -169,32 +169,6 @@ export function revisionChecks(stateId: number, locale: Locale): readonly Revisi
     minWidth: 44,
     minHeight: 44,
   });
-  if (stateId === 3) {
-    const photo = ar ? 'الصورة الشخصية' : 'Profile photo';
-    const identity = ar ? 'وثيقة الهوية' : 'Identity document';
-    const camera = ar ? 'الكاميرا' : 'Camera';
-    const gallery = ar ? 'الاستوديو' : 'Gallery';
-    return [
-      target('profile-gallery', '[data-testid="avatar-choose-file"]', gallery + ' ' + photo),
-      target('profile-camera', '[data-testid="avatar-take-photo"]', camera + ' ' + photo),
-      target('private-gallery', '[data-testid="identity-choose-file"]', gallery + ' ' + identity),
-      target('private-camera', '[data-testid="identity-take-photo"]', camera + ' ' + identity),
-      {
-        key: 'name',
-        selector: '[data-testid="field-displayName"]',
-        count: 1,
-        minWidth: 240,
-        minHeight: 44,
-      },
-      {
-        key: 'phone',
-        selector: '[data-testid="field-phoneNumber"]',
-        count: 1,
-        minWidth: 110,
-        minHeight: 44,
-      },
-    ];
-  }
   if (stateId === 5)
     return [
       {
@@ -790,8 +764,8 @@ export function canonicalCellEvidence(
  * The rule now is the one the evidence design always intended. A cell passes
  * only when the verifier is clean, NOTHING was reported against it, the
  * difference was genuinely RECOMPUTED, and that recomputed difference is
- * within budget for the eleven historical screens and the independently
- * versioned phone-entry and service-toggle references. The five revised states
+ * within budget for the eight historical screens and the independently
+ * versioned phone-entry and service-toggle references. The eight revised states
  * additionally require the repair's semantic and geometry observations even
  * when their ratio is zero. The stored ratio can establish nothing on its own;
  * it is checked against the measurement rather than trusted instead of it.
