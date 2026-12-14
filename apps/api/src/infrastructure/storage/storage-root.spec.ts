@@ -74,6 +74,8 @@ describe('storage root identity (R20)', () => {
     it.each([
       ['/var/lib/hsm/media', '.media-uploads'],
       ['/var/lib/hsm/restricted', '.restricted-uploads'],
+      ['/var/lib/hsm/media/', '.media-uploads'],
+      [String.raw`\var\lib\hsm\restricted`, '.restricted-uploads'],
     ])('ignores a stale Docker %s path on Windows only when missing', (configured, name) => {
       const platform = jest.spyOn(os, 'platform').mockReturnValue('win32');
       const lstat = jest.spyOn(fs, 'lstatSync');
@@ -287,6 +289,17 @@ describe('storage root identity (R20)', () => {
     expect(() =>
       parseStorageRootMarker(JSON.stringify({ schema: 'hsm.storage-root/v1', namespace: 'x' })),
     ).toThrow(StorageRootMismatchError);
+  });
+
+  it('reads one Windows UTF-8 BOM without rewriting or accepting malformed markers', async () => {
+    const original = await ensureLocalRootMarker(root, 'public');
+    const file = join(root, STORAGE_ROOT_MARKER_KEY);
+    const encoded = '\uFEFF' + JSON.stringify(original);
+    await writeFile(file, encoded);
+    expect(await ensureLocalRootMarker(root, 'public')).toEqual(original);
+    expect(await readFile(file, 'utf8')).toBe(encoded);
+    await writeFile(file, '\uFEFF{broken');
+    await expect(ensureLocalRootMarker(root, 'public')).rejects.toThrow(StorageRootMismatchError);
   });
 
   it('creates one marker under concurrency: every racer agrees on the same root id', async () => {
