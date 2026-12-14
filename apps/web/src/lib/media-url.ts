@@ -45,3 +45,18 @@ export function resolveMediaUrl(
   // Bare storage key → the public file-serve route.
   return `${baseClean}/v1/media/files/${trimmed}`;
 }
+
+/** The API serves uploads with CORP same-site and CORS for the web origin.
+ * On loopback, two ports can still block a plain image request. Request
+ * public media without credentials and leave external CDN images unchanged. */
+export function publicMediaCrossOrigin(src: string, base: string = API_BASE_URL) {
+  if (!src || !base) return undefined;
+  try {
+    const url = new URL(src, base);
+    if (url.origin === new URL(base).origin && url.pathname.startsWith('/v1/media/files/'))
+      return 'anonymous' as const;
+  } catch {
+    // Relative or invalid API configuration keeps the normal browser behavior.
+  }
+  return undefined;
+}

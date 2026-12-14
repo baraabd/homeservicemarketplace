@@ -240,6 +240,26 @@ dbDescribe('Annual plan sandbox (HTTP, PostgreSQL and marketplace access)', () =
     expect(await h.prisma.ledgerEntry.count()).toBe(0);
   });
 
+  it('limits draft grants to the current market and keeps suspended profiles out of the sandbox', async () => {
+    const profile = await provider('DraftMarket');
+    const id = profile.id;
+    await h.prisma.providerProfile.update({ where: { id }, data: { status: 'DRAFT' } });
+    expect((await change(id, grant('pro'))).current.code).toBe('pro');
+    await h.prisma.providerProfile.update({
+      where: { id },
+      data: { serviceAreaCountryCode: 'SA', serviceAreaCity: 'Riyadh' },
+    });
+    expect((await resolveAnnualPlan(h.prisma, id)).code).toBe('basic');
+    await post(id).send(grant('pro', 1)).expect(404);
+    await h.prisma.providerProfile.update({
+      where: { id },
+      data: { serviceAreaCountryCode: 'SY', status: 'SUSPENDED' },
+    });
+    await post(id).send(grant('business', 1)).expect(404);
+    const response = await request(app.getHttpServer()).get(base).query({ q: id }).expect(200);
+    expect(response.body.items).toEqual([]);
+  });
+
   it('ignores a restored grant in hardened environments, including batched map reads', async () => {
     const profile = await provider('Restored');
     await change(profile.id, grant('business'));

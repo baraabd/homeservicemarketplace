@@ -41,6 +41,7 @@ export interface ServiceAreaCopy {
   zoomOut: string;
   useMapCentre: string;
   mapUnavailable: string;
+  cityCenterUnavailable: string;
   locationSelected: string;
   cityLookupFailed: string;
   locationSelectedManually: string;
@@ -142,6 +143,7 @@ export const SERVICE_AREA_COPY: Record<Lang, ServiceAreaCopy> = {
     useMapCentre: 'Use map centre',
     mapUnavailable:
       'Map tiles could not load. You can still enter your city and choose your country.',
+    cityCenterUnavailable: 'This city has no mapped centre. You can still place your own pin.',
     locationSelected: 'Location selected and city filled in. Check the city before continuing.',
     cityLookupFailed:
       'Location selected. We could not find its city name; enter or check the city above.',
@@ -242,6 +244,7 @@ export const SERVICE_AREA_COPY: Record<Lang, ServiceAreaCopy> = {
     zoomOut: 'تصغير الخريطة',
     useMapCentre: 'استخدام وسط الخريطة',
     mapUnavailable: 'تعذّر تحميل الخريطة. يمكنك إدخال المدينة واختيار الدولة يدويًا.',
+    cityCenterUnavailable: 'مركز المدينة غير متاح على الخريطة. يمكنك تحديد نقطة انطلاقك يدويًا.',
     locationSelected: 'تم تحديد النقطة وتعبئة المدينة. راجع اسم المدينة قبل المتابعة.',
     cityLookupFailed: 'تم تحديد النقطة وتعذّر معرفة اسم المدينة. أدخل المدينة أو راجعها أعلاه.',
     locationSelectedManually: 'تم تحديد نقطة الانطلاق. تأكد من مطابقة المدينة أعلاه لها.',

@@ -103,6 +103,8 @@ export interface PatchOnboardingStepRequest {
  *  draft that has since changed in another tab. */
 export interface SubmitOnboardingRequest {
   version: number;
+  /** Attach only the current private identity document seen on review. */
+  identityDocumentId?: string;
   /**
    * Client-generated key making submission IDEMPOTENT. Re-sending the same key
    * returns the original outcome instead of transitioning twice, so a retry

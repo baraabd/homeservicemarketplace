@@ -1,3 +1,4 @@
+import { isAnnualMarket } from '@homeservicemarketplace/contracts';
 import type { AnnualPlan, AnnualPlanCode, ShamCashConfig } from '@homeservicemarketplace/contracts';
 import { Prisma, type PrismaTx } from '@homeservicemarketplace/database';
 import { jobCountsJoin, type JobCounts } from '../bookings/job-counts';
@@ -55,6 +56,8 @@ interface AnnualSnapshot {
     planKey: string | null;
     simulatedCode?: string;
     simulatedUntil?: string;
+    serviceAreaCountryCode?: string | null;
+    serviceAreaCountry?: string | null;
   } & Partial<JobCounts>)[];
 }
 
@@ -83,7 +86,8 @@ async function readAnnualSnapshot(
           ${
             sandbox
               ? Prisma.sql`, simulated."planCode" AS "simulatedCode",
-            simulated."endsAt" AS "simulatedUntil"`
+            simulated."endsAt" AS "simulatedUntil",
+            simulated."serviceAreaCountryCode", simulated."serviceAreaCountry"`
               : Prisma.empty
           }
           ${includeJobs ? Prisma.sql`, jobs.active, jobs.queued` : Prisma.empty}
@@ -122,10 +126,12 @@ async function readAnnualSnapshot(
           sandbox
             ? Prisma.sql`
           LEFT JOIN LATERAL (
-            SELECT "planCode", "endsAt", "startsAt", action
-            FROM "AnnualPlanSimulation"
-            WHERE "providerProfileId" = provider.id
-            ORDER BY version DESC LIMIT 1
+            SELECT s."planCode", s."endsAt", s."startsAt", s.action,
+              p."serviceAreaCountryCode", p."serviceAreaCountry"
+            FROM "AnnualPlanSimulation" s
+            JOIN "ProviderProfile" p ON p.id = s."providerProfileId" AND p."deletedAt" IS NULL
+            WHERE s."providerProfileId" = provider.id
+            ORDER BY s.version DESC LIMIT 1
           ) simulated ON paid."planKey" IS NULL AND simulated.action = 'GRANT'
             AND simulated."startsAt" <= ${at}::timestamp AND simulated."endsAt" > ${at}::timestamp
         `
@@ -138,8 +144,11 @@ async function readAnnualSnapshot(
   const catalog = decodeCatalog(snapshot.catalog);
   const byKey = new Map(catalog.map((plan) => [billingKeys[plan.code], plan]));
   // Only test the newest decision. Removing a short grant must never resume an older grant.
-  for (const { id, planKey, active, queued, simulatedCode, simulatedUntil } of snapshot.members) {
-    if (sandbox && !planKey && simulatedCode && simulatedUntil) {
+  for (const member of snapshot.members) {
+    const { id, planKey, active, queued, simulatedCode, simulatedUntil } = member;
+    // A draft can move to another country before submission. Never carry a
+    // simulated Syrian plan across markets, even in a batched map read.
+    if (sandbox && !planKey && simulatedCode && simulatedUntil && isAnnualMarket(member)) {
       plans.set(id, catalog.find((p) => p.code === simulatedCode) ?? invalidCatalog());
       // PostgreSQL JSON returns timestamps without a timezone. Prisma stores UTC.
       simulations.set(id, { endsAt: new Date(simulatedUntil + 'Z').toISOString() });

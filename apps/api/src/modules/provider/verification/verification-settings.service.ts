@@ -3,7 +3,7 @@ import { ADMIN_SETTINGS_SCHEMA } from '@homeservicemarketplace/contracts';
 import type { PrismaTx } from '@homeservicemarketplace/database';
 
 import { PlatformSettingRepository } from '../../../infrastructure/persistence/settings/platform-setting.repository';
-import { CONSENT_VERSION_KEY } from '../onboarding/provider-onboarding-wizard.service';
+import { CONSENT_VERSION_KEY } from '../onboarding/consent-version';
 import { GRANT_VALIDITY_DAYS_KEY } from './grant/grant-validity';
 
 // Sprint 9B.2 — verification limits, read from the canonical settings

@@ -101,6 +101,30 @@ function setup(initial = draft(null), lang: 'en' | 'ar' = 'en', preload = true) 
 }
 
 describe('experience uses the acknowledged answer and an explicit save', () => {
+  it('refreshes plan edits despite a warm cache and unchanged draft version', async () => {
+    const saved = draft(since(4));
+    const cached = { ...saved, data: { ...saved.data, matchingRadiusKm: 100 } };
+    const live = {
+      ...cached,
+      data: {
+        ...cached.data,
+        planCode: 'basic',
+        planCoverage: { nameAr: 'التجريبية', nameEn: 'Trial', maxRadiusKm: 7 },
+        matchingRadiusKm: 2,
+        transportMode: 'MOTORCYCLE',
+        transportModes: ['MOTORCYCLE'],
+      },
+    };
+    mock.onGet(DRAFT_URL).replyOnce(200, live);
+    setup(cached, 'ar');
+    await waitFor(() => {
+      expect(screen.getByTestId('transport-plan-coverage')).toHaveTextContent('التجريبية');
+      expect(screen.getByTestId('transport-plan-coverage')).toHaveTextContent('7 كم');
+      expect(screen.getByTestId('transport-MOTORCYCLE')).toHaveTextContent('النطاق 2 كم');
+    });
+    expect(mock.history.patch).toHaveLength(0);
+  });
+
   it('replaces the old numeric answer when explicitly editing date-based experience', async () => {
     mock.onPatch(PATCH_URL).reply(200, { ...draft(since(13)), version: 4 });
     setup(draft(null, 12));

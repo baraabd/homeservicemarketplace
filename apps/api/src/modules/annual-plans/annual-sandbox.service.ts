@@ -6,7 +6,7 @@ import {
   type AnnualSandboxProvider,
   type AnnualSandboxView,
 } from '@homeservicemarketplace/contracts';
-import type { AnnualPlanSimulation, PrismaTx } from '@homeservicemarketplace/database';
+import type { AnnualPlanSimulation, Prisma, PrismaTx } from '@homeservicemarketplace/database';
 import { z } from 'zod';
 import { AppConfigService } from '../../config/app-config.service';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
@@ -22,6 +22,13 @@ import {
 import { activeAnnualProvider } from './annual-provider';
 import { pendingReviewProblem } from './shamcash.repository';
 import { conflict } from './shamcash.policy';
+
+// Only the local simulator can target a draft. The checkout and payment
+// repositories still require an ACTIVE provider. Keep all owner/role checks.
+const sandboxProvider = {
+  ...activeAnnualProvider,
+  status: { in: ['ACTIVE', 'DRAFT'] },
+} satisfies Prisma.ProviderProfileWhereInput;
 
 const revision = z.int().min(0).max(2147483646);
 const base = {
@@ -79,7 +86,7 @@ function event(row: AnnualPlanSimulation): AnnualSandboxEvent {
 
 async function view(tx: PrismaTx, id: string, now: Date): Promise<AnnualSandboxView> {
   const row = await tx.providerProfile.findFirst({
-    where: { ...activeAnnualProvider, id },
+    where: { ...sandboxProvider, id },
     select: fields,
   });
   if (!row || !isAnnualMarket(row)) return unavailable();
@@ -129,7 +136,7 @@ export class AnnualSandboxService {
     const name = q.data.replace(/[\\%_]/gu, '\\$&');
     const rows = await this.db.client.providerProfile.findMany({
       where: {
-        ...activeAnnualProvider,
+        ...sandboxProvider,
         AND: [
           { OR: [{ serviceAreaCountryCode: 'SY' }, { serviceAreaCountryCode: null }] },
           { OR: [{ id: q.data }, { displayName: { contains: name, mode: 'insensitive' } }] },

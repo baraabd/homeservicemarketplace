@@ -116,9 +116,6 @@ export const BASICS_COPY: Record<Lang, BasicsCopy> = {
 export interface AvatarCopy {
   title: string;
   hint: string;
-  /** The approved upload surface's single line. The prototype draws one
-   *  dashed box with this sentence, not a titled card with two buttons. */
-  emptyPrompt: string;
   previewAlt: string;
   takePhoto: string;
   choose: string;
@@ -138,10 +135,9 @@ export const AVATAR_COPY: Record<Lang, AvatarCopy> = {
   en: {
     title: 'Profile photo',
     hint: 'A clear photo of your face. Customers see this on every job.',
-    emptyPrompt: 'Take a photo or choose from gallery',
     previewAlt: 'Your profile photo',
-    takePhoto: 'Take photo',
-    choose: 'Choose photo',
+    takePhoto: 'Camera',
+    choose: 'Gallery',
     replace: 'Replace',
     rotate: 'Rotate',
     remove: 'Remove',
@@ -166,10 +162,9 @@ export const AVATAR_COPY: Record<Lang, AvatarCopy> = {
   ar: {
     title: 'الصورة الشخصية',
     hint: 'صورة واضحة لوجهك. يراها العملاء في كل طلب.',
-    emptyPrompt: 'التقط صورة أو اختر من المعرض',
     previewAlt: 'صورتك الشخصية',
-    takePhoto: 'التقاط صورة',
-    choose: 'اختيار صورة',
+    takePhoto: 'الكاميرا',
+    choose: 'الاستوديو',
     replace: 'استبدال',
     rotate: 'تدوير',
     remove: 'إزالة',
@@ -192,3 +187,26 @@ export const AVATAR_COPY: Record<Lang, AvatarCopy> = {
     },
   },
 };
+
+export const IDENTITY_COPY = {
+  en: {
+    title: 'Identity document',
+    private: 'Private',
+    hint: 'Show all four corners in a clear JPG or PNG. Only the verification team can review your document.',
+    unavailable: 'Document uploads are unavailable for this account.',
+    notRequired: 'Your current verification checklist does not require an ID photo.',
+    scanned: 'Document saved and scanned. Identity approval is a separate step.',
+    invalid: 'Choose a clear, readable JPG or PNG photo.',
+    tooLarge: 'Choose a smaller JPG or PNG photo.',
+  },
+  ar: {
+    title: 'وثيقة الهوية',
+    private: 'خاص',
+    hint: 'أظهر الزوايا الأربع بوضوح في صورة JPG أو PNG. يراجعها فريق التوثيق فقط.',
+    unavailable: 'رفع المستندات غير متاح لهذا الحساب حالياً.',
+    notRequired: 'صورة الهوية غير مطلوبة بحسب شروط التوثيق الحالية.',
+    scanned: 'حُفظت الوثيقة واجتازت الفحص الأمني. اعتماد الهوية خطوة منفصلة.',
+    invalid: 'اختر صورة واضحة وصالحة بصيغة JPG أو PNG.',
+    tooLarge: 'اختر صورة أصغر بصيغة JPG أو PNG.',
+  },
+} as const;

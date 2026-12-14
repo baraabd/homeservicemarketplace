@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { resolveMediaUrl } from './media-url';
+import { publicMediaCrossOrigin, resolveMediaUrl } from './media-url';
 
 const BASE = 'http://localhost:4000';
 
@@ -47,4 +47,17 @@ describe('resolveMediaUrl', () => {
       'http://localhost:4000/v1/media/files/a.jpg',
     );
   });
+});
+
+it('uses anonymous CORS only for public media on the API origin', () => {
+  const avatar = '/v1/media/files/avatars/photo.jpg';
+  expect(publicMediaCrossOrigin(BASE + avatar, BASE)).toBe('anonymous');
+  expect(publicMediaCrossOrigin(avatar, BASE)).toBe('anonymous');
+  for (const other of [
+    'https://cdn.example.org' + avatar,
+    'blob:test',
+    'data:image/png;base64,abc',
+    '/v1/me/provider/verification/evidence',
+  ])
+    expect(publicMediaCrossOrigin(other, BASE)).toBeUndefined();
 });

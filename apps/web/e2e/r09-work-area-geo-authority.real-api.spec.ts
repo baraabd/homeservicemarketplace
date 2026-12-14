@@ -233,6 +233,8 @@ async function chooseSyria(page: Page): Promise<DraftView> {
 }
 
 async function clickMapCentre(page: Page): Promise<void> {
+  await expect(page.getByTestId('service-area-focus')).not.toBeEmpty();
+  await expect(mapSurface(page)).toHaveAttribute('aria-busy', 'false');
   const box = await mapSurface(page).boundingBox();
   expect(box).not.toBeNull();
   await page.mouse.click(box!.x + box!.width / 2, box!.y + box!.height / 2);
@@ -390,14 +392,8 @@ test.describe.serial('R09 work area — real browser, API and Postgres', () => {
     const bounds = markets.body.markets.find((m) => m.countryCode === 'SY')?.bounds;
     expect(bounds, 'the seeded Syria market must describe where it is').toBeTruthy();
 
-    await acknowledged(
-      page,
-      async () => {
-        await page.getByTestId('service-area-city').selectOption(CITY_ID);
-      },
-      (v) => v.data.serviceAreaCity === CITY,
-    );
-
+    await expect(mapSurface(page)).toHaveAttribute('aria-busy', 'false');
+    await expect(page.getByTestId('service-area-focus')).toHaveText('Syria');
     // First, a tap that lands outside the market: explained, and not sent.
     const untouched = await draftOf(account);
     await pressWesternEdge(page);
@@ -411,6 +407,25 @@ test.describe.serial('R09 work area — real browser, API and Postgres', () => {
       serviceAreaLng: null,
     });
 
+    // The country preview is replaced by the selected city before any pin
+    // exists. Merely moving the map must not save the city's public centre.
+    await acknowledged(
+      page,
+      async () => {
+        await page.getByTestId('service-area-city').selectOption(CITY_ID);
+      },
+      (v) => v.data.serviceAreaCity === CITY,
+    );
+
+    await expect(mapSurface(page)).toHaveAttribute('aria-busy', 'false');
+    await expect(page.getByTestId('service-area-focus')).toHaveText('Aleppo, Syria');
+    await expect(pin(page)).toHaveCount(0);
+    expect(await geoRow(account.profileId)).toMatchObject({
+      serviceAreaCityId: CITY_ID,
+      serviceAreaLat: null,
+      serviceAreaLng: null,
+    });
+
     const pinned = await acknowledged(
       page,
       () => clickMapCentre(page),
@@ -420,7 +435,9 @@ test.describe.serial('R09 work area — real browser, API and Postgres', () => {
       lat: pinned.data.serviceAreaLat as number,
       lng: pinned.data.serviceAreaLng as number,
     };
-    // The middle of the map is the middle of the market, not of the world.
+    // A real tap at the centre must land on the city the server describes.
+    expect(stored.lat).toBeCloseTo(WORK_AREA_CITIES.Aleppo.lat, 2);
+    expect(stored.lng).toBeCloseTo(WORK_AREA_CITIES.Aleppo.lng, 2);
     expect(stored.lat).toBeGreaterThanOrEqual(bounds!.south);
     expect(stored.lat).toBeLessThanOrEqual(bounds!.north);
     expect(stored.lng).toBeGreaterThanOrEqual(bounds!.west);

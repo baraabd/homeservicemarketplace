@@ -14,7 +14,7 @@ import { useSupportedMarkets } from '../../hooks/provider/useSupportedMarkets';
 import { findWorkAreaCity, useWorkAreaCities } from '../../hooks/provider/useWorkAreaCities';
 import { WorkAreaCityField } from './WorkAreaCityField';
 import { countryName } from '../provider-onboarding-v2/copy/market-copy';
-import type { ServiceAreaPoint } from '../provider-onboarding-v2/components/ServiceAreaMap';
+import { outsideMarket, type ServiceAreaPoint } from './work-area-viewport';
 import {
   WORK_AREA_COPY,
   WORK_AREA_STATUS,
@@ -347,6 +347,7 @@ function WorkAreaRequestForm({
           setCity(next?.nameEn ?? '');
           setCityId(next?.id ?? null);
           setPoint(null);
+          setPointError('');
           mutation.reset();
         }}
       />
@@ -399,15 +400,11 @@ function WorkAreaRequestForm({
                   editable={!busy}
                   lang={lang}
                   bounds={selected.bounds}
+                  countryCode={selected.countryCode}
+                  cities={cities}
+                  city={selectedCity}
                   onSelect={(next) => {
-                    const bounds = selected.bounds;
-                    if (
-                      bounds &&
-                      (next.lat < bounds.south ||
-                        next.lat > bounds.north ||
-                        next.lng < bounds.west ||
-                        next.lng > bounds.east)
-                    ) {
+                    if (outsideMarket(next, selected.bounds)) {
                       setPointError(copy.pointOutside);
                       return false;
                     }

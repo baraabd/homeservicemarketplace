@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { IsInt, IsOptional, IsString, MaxLength, Min } from 'class-validator';
+import { IsInt, IsOptional, IsString, MaxLength, MinLength, Min } from 'class-validator';
 import type { SubmitOnboardingRequest } from '@homeservicemarketplace/contracts';
 
 // Sprint 8 — POST /v1/me/provider/onboarding/submit body.
@@ -12,6 +12,12 @@ export class SubmitOnboardingDto implements SubmitOnboardingRequest {
   @IsInt()
   @Min(0)
   version!: number;
+
+  @IsOptional()
+  @IsString()
+  @MinLength(1)
+  @MaxLength(64)
+  identityDocumentId?: string;
 
   /**
    * Optional client-generated key.

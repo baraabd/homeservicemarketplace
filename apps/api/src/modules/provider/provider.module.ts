@@ -36,6 +36,7 @@ import { ProviderJobsController } from './feed/provider-jobs.controller';
 import { ProviderJobsService } from './feed/provider-jobs.service';
 import { AuditModule } from '../iam/audit/audit.module';
 import { ProviderCapabilitiesController } from './capability/provider-capabilities.controller';
+import { ProviderVerificationModule } from './verification/provider-verification.module';
 import { ProviderCapabilityModule } from './capability/provider-capability.module';
 import { ProviderOnboardingService } from './onboarding/provider-onboarding.service';
 import { ProviderOnboardingWizardController } from './onboarding/provider-onboarding-wizard.controller';
@@ -96,6 +97,7 @@ import { ProviderProfileCorrectionModule } from './profile-corrections/profile-c
     NotificationsModule,
     AuditModule,
     ProviderCapabilityModule,
+    ProviderVerificationModule,
     // Sprint 9B.17 — the avatar finalize step reads the uploaded object back
     // out of storage before linking it, so this module needs the public
     // StoragePort. Restricted evidence storage is a DIFFERENT token and is

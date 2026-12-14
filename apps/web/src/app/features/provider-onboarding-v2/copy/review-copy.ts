@@ -63,6 +63,12 @@ export interface ReviewCopy {
 
   /** Screen 11: the sentence under the header. */
   approvedLead: string;
+  applicationDetails: string;
+  identityMissing: string;
+  identityReady: string;
+  identityPrivate: string;
+  applicationPreview: string;
+  galleryHint: string;
   /** The accessible name of a summary row's pencil. The row title is appended. */
   editRow: string;
   /** The badge on a row whose decision is with the platform. */
@@ -197,13 +203,18 @@ const EN: ReviewCopy = {
   },
   blockerFallback: 'Something here still needs attention.',
 
-  approvedLead:
-    'Check your information. Specialty and photo moderation are separate and do not block submission.',
+  approvedLead: 'Check your profile and application details before you agree to the terms.',
+  applicationDetails: 'Application details',
+  applicationPreview: 'Preview your application',
+  identityMissing: 'No document attached',
+  identityReady: 'Your documents are ready and will be sent for review with your application.',
+  identityPrivate: 'Your phone number and identity documents are private.',
+  galleryHint: 'Only approved photos can appear on your public profile.',
   editRow: 'Edit',
   rowInReview: 'In review',
 
   readyTitle: 'Your application is ready',
-  readyBody: 'Nothing is missing. The platform will review services and photos after submission.',
+  readyBody: 'Our team will review your application. You can follow its progress after submission.',
   consentLabel: 'I have read and accept the provider terms',
   consentVersion: (version) => `Version ${version}`,
   afterSubmitTitle: 'After submission',
@@ -305,12 +316,18 @@ const AR: ReviewCopy = {
   },
   blockerFallback: 'ما زال هناك ما يحتاج انتباهك.',
 
-  approvedLead: 'تأكد من المعلومات. حالة مراجعة التخصصات والصور مستقلة ولا تمنع الإرسال.',
+  approvedLead: 'راجع ملفك وبيانات طلب الانضمام قبل الموافقة على الشروط.',
+  applicationDetails: 'بيانات طلب الانضمام',
+  applicationPreview: 'معاينة طلب الانضمام',
+  identityMissing: 'لم تُرفق وثيقة بعد',
+  identityReady: 'مستنداتك جاهزة وستُرسل للمراجعة مع طلب الانضمام.',
+  identityPrivate: 'يبقى رقم هاتفك ووثائق هويتك خاصة ولا تظهر للعملاء.',
+  galleryHint: 'تظهر في ملفك العام صور الأعمال المعتمدة فقط.',
   editRow: 'تعديل',
   rowInReview: 'قيد المراجعة',
 
   readyTitle: 'طلبك جاهز',
-  readyBody: 'لا توجد بيانات ناقصة. ستراجع المنصة الخدمات والصور بعد الإرسال.',
+  readyBody: 'سيراجع فريقنا طلبك، ويمكنك متابعة حالته بعد الإرسال.',
   consentLabel: 'قرأت شروط مقدمي الخدمة وأوافق عليها',
   consentVersion: (version) => `الإصدار ${version}`,
   afterSubmitTitle: 'بعد الإرسال',

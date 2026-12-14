@@ -1,4 +1,4 @@
-import type { AnnualPlanCode } from '../../../annual-plans';
+import type { AnnualPlan, AnnualPlanCode } from '../../../annual-plans';
 import type { ProviderOnboardingDeferral } from './provider-onboarding-deferral';
 import type { ProviderSpecialtyView } from './provider-specialty-state';
 import type { ProviderOnboardingFeedback } from './provider-onboarding-feedback';
@@ -174,6 +174,9 @@ export interface ProviderOnboardingData {
   maxSpecialties: number;
   /** Resolved by the server even before the provider chooses a city. */
   planCode?: AnnualPlanCode;
+  /** The current catalog entry explaining the matching limit. Null maxRadiusKm
+   *  means the plan adds no cap. Older servers may omit this projection. */
+  planCoverage?: Pick<AnnualPlan, 'nameAr' | 'nameEn' | 'maxRadiusKm'>;
   /** The current matching range, capped by both plan and travel preferences.
    *  Explicit travel preferences survive a downgrade or market change. */
   matchingRadiusKm?: number;

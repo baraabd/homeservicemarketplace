@@ -1,39 +1,37 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import type { ProviderWorkAreaCity } from '@homeservicemarketplace/contracts';
 import { divIcon, DomEvent, type LatLngTuple, type Marker as LeafletMarker } from 'leaflet';
-import { Circle, MapContainer, Marker, TileLayer, useMap, useMapEvents } from 'react-leaflet';
-import { Minus, Plus, Crosshair } from 'lucide-react';
+import {
+  Circle,
+  CircleMarker,
+  MapContainer,
+  Marker,
+  TileLayer,
+  useMap,
+  useMapEvents,
+} from 'react-leaflet';
+import { Minus, Plus, Crosshair, Globe, MapPin } from 'lucide-react';
 import 'leaflet/dist/leaflet.css';
 import { ProviderButton } from '../../provider-ui';
 import { SERVICE_AREA_COPY, type Lang } from '../copy/service-area-copy';
+import { countryName } from '../copy/market-copy';
+import {
+  catalogExtent,
+  cityCenter,
+  type ServiceAreaBounds,
+  type ServiceAreaPoint,
+} from '../../provider-work-area/work-area-viewport';
 import './service-area-map.css';
-
-export interface ServiceAreaPoint {
-  lat: number;
-  lng: number;
-}
-
-/** The envelope of the provider's market, as the server describes it. */
-export interface ServiceAreaBounds {
-  south: number;
-  west: number;
-  north: number;
-  east: number;
-}
 
 interface Props {
   point: ServiceAreaPoint | null;
   radiusKm: number;
   editable: boolean;
   lang: Lang;
-  /**
-   * R09 — where to open the map while no point is chosen.
-   *
-   * Without it the map opened on the whole world at zoom 2, where one tap is
-   * hundreds of kilometres wide: a provider who had just chosen Syria and
-   * tapped the middle of the map stored a starting point in the Sahara, and
-   * matching was then computed from it. The envelope comes from the server;
-   * the client holds no geography of its own.
-   */
+  countryCode?: string | null;
+  city?: ProviderWorkAreaCity;
+  cities: readonly ProviderWorkAreaCity[];
+  /** A country or city can move the camera, but only a private point places a pin. */
   bounds?: ServiceAreaBounds | null;
   /** Returns false when the point was not accepted, so a dragged pin can be
    *  put back where the server still has it. */
@@ -49,14 +47,35 @@ const pin = divIcon({
   iconAnchor: [22, 48],
 });
 
-function MapInteraction({ point, radiusKm, editable, lang, bounds, onSelect }: Props) {
+function MapInteraction({
+  point,
+  radiusKm,
+  editable,
+  lang,
+  bounds,
+  city,
+  cities,
+  countryCode,
+  onSelect,
+}: Props) {
   const copy = SERVICE_AREA_COPY[lang];
   const map = useMap();
-  const lat = point?.lat;
-  const lng = point?.lng;
+  const [moving, setMoving] = useState(false);
+  const cityPoint = city && cityCenter(city, bounds);
+  const target = point ?? cityPoint;
+  const { lat, lng } = target ?? {};
+  const pinned = !!point;
+  const extent = useMemo(() => bounds ?? catalogExtent(cities), [bounds, cities]);
+  const { south, west, north, east } = target ? {} : (extent ?? {});
+  const country = countryCode ? countryName(countryCode, lang) : '';
+  const cityLabel = cityPoint && city ? (lang === 'ar' && city.nameAr) || city.nameEn : '';
+  const label = point
+    ? copy.selectedPoint
+    : [cityLabel, country].filter(Boolean).join(lang === 'ar' ? '، ' : ', ');
+  const Icon = point ? Crosshair : cityLabel ? MapPin : Globe;
   useMapEvents({
     click: (event) => {
-      if (editable) {
+      if (editable && !moving) {
         const selected = event.latlng.wrap();
         onSelect({ lat: selected.lat, lng: selected.lng });
       }
@@ -93,29 +112,58 @@ function MapInteraction({ point, radiusKm, editable, lang, bounds, onSelect }: P
     };
   }, [map, copy.mapInstructions]);
   useEffect(() => {
-    if (lat !== undefined && lng !== undefined)
-      map.setView([lat, lng], Math.max(map.getZoom(), 13), { animate: false });
-  }, [map, lat, lng]); // Coordinate changes include GPS and server hydration.
-  const south = bounds?.south;
-  const west = bounds?.west;
-  const north = bounds?.north;
-  const east = bounds?.east;
-  const hasPoint = lat !== undefined && lng !== undefined;
-  useEffect(() => {
-    // Only a viewport. Nothing is selected or saved by showing the market.
-    if (hasPoint) return;
-    if (south === undefined || west === undefined || north === undefined || east === undefined)
-      return;
-    map.fitBounds(
-      [
-        [south, west],
-        [north, east],
-      ],
-      { animate: false },
-    );
-  }, [map, hasPoint, south, west, north, east]);
+    // Leaflet cancels an earlier flight when starting a new one. Depend on
+    // coordinates, not response objects, so a save cannot undo a manual pan.
+    const element = map.getContainer();
+    const settle = () => {
+      element.setAttribute('aria-busy', 'false');
+      setMoving(false);
+    };
+    const animate = !pinned && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const options = { animate, duration: 0.6 };
+    setMoving(animate);
+    element.setAttribute('aria-busy', String(animate));
+    map.once('moveend', settle);
+    if (lat !== undefined && lng !== undefined) {
+      map.flyTo([lat, lng], pinned ? Math.max(Math.round(map.getZoom()), 13) : 11, options);
+    } else if (
+      south !== undefined &&
+      west !== undefined &&
+      north !== undefined &&
+      east !== undefined
+    ) {
+      map.flyToBounds(
+        [
+          [south, west],
+          [north, east],
+        ],
+        { ...options, padding: [16, 16], maxZoom: 8 },
+      );
+    } else {
+      map.setView(WORLD, 2, { animate: false });
+    }
+    return () => {
+      map.off('moveend', settle);
+    };
+  }, [map, lat, lng, pinned, south, west, north, east]);
   return (
     <>
+      <div role="status" className="pv-service-area-label" data-testid="service-area-focus">
+        {label ? (
+          <span key={label}>
+            <Icon size={16} aria-hidden="true" />
+            <bdi>{label}</bdi>
+          </span>
+        ) : null}
+      </div>
+      {!point && cityPoint ? (
+        <CircleMarker
+          center={[cityPoint.lat, cityPoint.lng]}
+          radius={7}
+          pathOptions={{ color: '#fff', weight: 3, fillColor: 'var(--pv-accent)', fillOpacity: 1 }}
+          interactive={false}
+        />
+      ) : null}
       {point ? (
         <>
           <Circle
@@ -150,10 +198,20 @@ function MapInteraction({ point, radiusKm, editable, lang, bounds, onSelect }: P
           if (node) DomEvent.disableClickPropagation(node);
         }}
       >
-        <ProviderButton tone="secondary" aria-label={copy.zoomIn} onClick={() => map.zoomIn()}>
+        <ProviderButton
+          tone="secondary"
+          disabled={moving}
+          aria-label={copy.zoomIn}
+          onClick={() => map.zoomIn()}
+        >
           <Plus size={20} aria-hidden="true" />
         </ProviderButton>
-        <ProviderButton tone="secondary" aria-label={copy.zoomOut} onClick={() => map.zoomOut()}>
+        <ProviderButton
+          tone="secondary"
+          disabled={moving}
+          aria-label={copy.zoomOut}
+          onClick={() => map.zoomOut()}
+        >
           <Minus size={20} aria-hidden="true" />
         </ProviderButton>
       </div>
@@ -167,6 +225,7 @@ function MapInteraction({ point, radiusKm, editable, lang, bounds, onSelect }: P
           <ProviderButton
             tone="secondary"
             data-testid="service-area-use-centre"
+            disabled={moving}
             onClick={() => {
               const next = map.getCenter().wrap();
               onSelect({ lat: next.lat, lng: next.lng });
@@ -202,7 +261,7 @@ export default function ServiceAreaMap(props: Props) {
           [85, 180],
         ]}
         maxBoundsViscosity={1}
-        className="h-[280px] w-full"
+        className="w-full"
       >
         <TileLayer
           url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
@@ -214,6 +273,11 @@ export default function ServiceAreaMap(props: Props) {
         />
         <MapInteraction {...props} />
       </MapContainer>
+      {props.city && !props.point && !cityCenter(props.city, props.bounds) ? (
+        <p role="status" className="px-3 py-2 text-pv-help text-pv-muted">
+          {copy.cityCenterUnavailable}
+        </p>
+      ) : null}
       {tileError ? (
         <p role="status" className="px-3 py-2 text-pv-help text-pv-muted">
           {copy.mapUnavailable}

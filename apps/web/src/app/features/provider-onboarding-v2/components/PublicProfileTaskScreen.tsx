@@ -8,9 +8,10 @@ import {
   type OnboardingTechnicalFailure,
 } from '../../../../lib/provider/provider-onboarding-recovery-api';
 import { TechnicalStepRecovery } from './TechnicalStepRecovery';
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ProviderProfilePreview } from '../../../components/provider/ProviderProfilePreview';
 import { PortfolioImage } from '../../../components/provider/portfolio/PortfolioImage';
+import { ownerPortfolioImageUrl } from '../../../components/provider/portfolio/portfolio-image-url';
 import {
   PORTFOLIO_COPY,
   portfolioErrorText,
@@ -155,10 +156,27 @@ export function PublicProfileTaskScreen({
   const reportImageFailure = useCallback(() => setImageFailed(true), []);
   const fileInput = useRef<HTMLInputElement>(null);
 
-  const [pendingFile, setPendingFile] = useState<File | null>(null);
+  const [selection, setSelection] = useState<File | null>(null);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  useEffect(() => {
+    if (previewUrl) return () => URL.revokeObjectURL(previewUrl);
+  }, [previewUrl]);
+
+  // Keep the picked file independent of the image source. Even when a preview
+  // is unavailable, the original can still go through the validated upload.
+  const selectFile = useCallback((file: File | null) => {
+    setSelection(file);
+    try {
+      setPreviewUrl(file ? URL.createObjectURL(file) : null);
+    } catch {
+      setPreviewUrl(null);
+    }
+  }, []);
+
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [technicalFailure, setTechnicalFailure] = useState<OnboardingTechnicalFailure | null>(null);
-  const [uploading, setUploading] = useState(false);
+  const [progress, setProgress] = useState<number | 'saving' | null>(null);
+  const uploading = progress !== null;
   const [reminderError, setReminderError] = useState(false);
   const [resolvingReminder, setResolvingReminder] = useState(false);
   const uploadActive = useRef(false);
@@ -199,29 +217,7 @@ export function PublicProfileTaskScreen({
     }
   }, [qc]);
 
-  /**
-   * Reordering the gallery — the second half of a promise this screen makes in
-   * words and did not keep.
-   *
-   * The approved screen's own hint reads "Crop and reorder before saving."
-   * (`يمكنك القص وإعادة الترتيب قبل الحفظ.`) and the grid labels the first tile
-   * "Cover photo", so order is meaningful and the provider was told they could
-   * change it. Until now nothing on the screen could. The endpoint has existed
-   * the whole time — `POST /v1/me/provider/portfolio/reorder`, already wrapped
-   * by `useReorderPortfolio` — so this was a missing affordance, not a missing
-   * capability.
-   *
-   * WHY KEYS AND NOT A VISIBLE HANDLE. The approved reference draws no drag
-   * handle, no arrows and no "reorder" button, and adding any of them would put
-   * pixels on state 9 that the frozen prototype does not have. The tile itself
-   * becomes the control instead: focusable, with arrow keys moving the photo it
-   * holds. Nothing is added at rest, so the canonical cell is unchanged, and the
-   * screen becomes fully operable by keyboard — which a drag handle alone would
-   * not have been.
-   *
-   * The server's answer IS the new gallery, so there is no optimistic local
-   * ordering to reconcile: the cache is replaced by what the server stored.
-   */
+  // The server returns the canonical gallery order after each move.
   const reorder = useReorderPortfolio();
 
   const moveItem = (from: number, to: number): void => {
@@ -247,10 +243,11 @@ export function PublicProfileTaskScreen({
         }
         if (!attempt.uploaded) {
           stage = 'upload';
-          await uploadPortfolioFile(attempt.prepared.uploadUrl, file);
+          await uploadPortfolioFile(attempt.prepared.uploadUrl, file, setProgress);
           attempt.uploaded = true;
         }
         stage = 'save';
+        setProgress('saving');
         await createItem.mutateAsync({
           storageKey: attempt.prepared.storageKey,
           contentType: file.type,
@@ -260,7 +257,7 @@ export function PublicProfileTaskScreen({
           // than recording agreement to text nobody saw.
           publicationRightAckVersion: ack.version,
         });
-        setPendingFile(null);
+        selectFile(null);
         setConsent(false);
         uploadAttempt.current = null;
         if (view.deferredSteps?.some((step) => step.taskId === 'PORTFOLIO')) {
@@ -285,17 +282,17 @@ export function PublicProfileTaskScreen({
         throw err;
       }
     },
-    [ack.version, createItem, refreshDeferredReminder, view.deferredSteps],
+    [ack.version, createItem, refreshDeferredReminder, selectFile, view.deferredSteps],
   );
 
   const startUpload = () => {
-    if (uploadActive.current || !editable || !pendingFile || !consent) return;
+    if (uploadActive.current || !editable || !selection || !consent) return;
     uploadActive.current = true;
-    setUploading(true);
+    setProgress(0);
     trackExternalWork(
-      runUpload(pendingFile).finally(() => {
+      runUpload(selection).finally(() => {
         uploadActive.current = false;
-        setUploading(false);
+        setProgress(null);
       }),
       PORTFOLIO_UPLOAD_WORK,
     );
@@ -306,10 +303,25 @@ export function PublicProfileTaskScreen({
     event.target.value = '';
     if (!file || uploadActive.current || !editable) return;
     uploadAttempt.current = null;
-    setPendingFile(file);
+    setConsent(false);
+    setTechnicalFailure(null);
+    if (!PROVIDER_PORTFOLIO_CONTENT_TYPES.some((type) => type === file.type)) {
+      selectFile(null);
+      setUploadError('DISALLOWED_FORMAT');
+      discardFailedUploads(PORTFOLIO_UPLOAD_WORK);
+      return;
+    }
+    setUploadError(null);
+    selectFile(file);
+  };
+
+  const discardSelection = () => {
+    uploadAttempt.current = null;
+    selectFile(null);
     setConsent(false);
     setUploadError(null);
     setTechnicalFailure(null);
+    discardFailedUploads(PORTFOLIO_UPLOAD_WORK);
   };
 
   /**
@@ -399,7 +411,8 @@ export function PublicProfileTaskScreen({
     );
   }
 
-  // ── Screen 9: the portfolio ──────────────────────────────────────────────
+  // A pending photo must use this item's authenticated owner route.
+  const tiles = items.map((item) => ({ item, imageUrl: ownerPortfolioImageUrl(item) }));
   return (
     <div className="flex flex-col gap-[18px]" data-testid="portfolio-section">
       <p
@@ -408,10 +421,6 @@ export function PublicProfileTaskScreen({
       >
         {copy.portfolioOptional}
       </p>
-      {/* `.hsm-upload`, the same surface the photo on Basics uses — with a
-          second line here, because this screen can crop and reorder where the
-          avatar cannot. One `accept={PROVIDER_PORTFOLIO_CONTENT_TYPES.join(',')}` input with no `capture`, which
-          is what makes "take a photo or choose from gallery" true on a phone. */}
       <button
         type="button"
         data-testid="portfolio-add-photo"
@@ -461,6 +470,107 @@ export function PublicProfileTaskScreen({
         </p>
       ) : null}
 
+      {/* The consent gate. Shown only once a file is waiting, which is why it
+          does not appear on the approved screen at rest. */}
+      {selection ? (
+        <ProviderCard className="flex flex-col gap-3 p-4" data-testid="portfolio-consent">
+          {previewUrl?.startsWith(`blob:${window.location.origin}/`) ? (
+            <img
+              key={previewUrl}
+              src={previewUrl}
+              alt={copy.selectedPhoto}
+              data-testid="portfolio-selected-preview"
+              className="h-40 w-full rounded-pv-control bg-pv-surface-sunken object-contain"
+              onError={() => setPreviewUrl((current) => (current === previewUrl ? null : current))}
+            />
+          ) : (
+            <p role="status" className="text-pv-help leading-pv-help text-pv-muted">
+              {copy.previewLoadFailed}
+            </p>
+          )}
+          {/* A real checkbox, ticked deliberately, and the exact sentence the
+              server will record agreement to. Not a button whose label implies
+              consent: the version is stored against the wording, and a provider
+              must have been shown the wording they are agreeing to. */}
+          <label className="flex items-start gap-2.5 text-pv-label font-normal leading-pv-help text-pv-text">
+            <input
+              type="checkbox"
+              className="ms-1 me-[3px] mt-0.5 h-5 w-5 flex-shrink-0 accent-pv-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pv-accent"
+              checked={consent}
+              disabled={uploading}
+              onChange={(event) => setConsent(event.target.checked)}
+            />
+            <span className="min-w-0 break-words">{ack.text}</span>
+          </label>
+          {typeof progress === 'number' ? (
+            <div className="flex items-center gap-3 text-pv-help text-pv-accent-hover">
+              <progress
+                className="h-2 min-w-0 flex-1 accent-pv-accent"
+                max={100}
+                value={progress}
+                aria-label={portfolioCopy.uploading}
+              />
+              <bdi className="tabular-nums">{progress}%</bdi>
+            </div>
+          ) : null}
+          <div className="flex gap-2">
+            <ProviderButton
+              tone="secondary"
+              shape="onboarding"
+              disabled={uploading}
+              onClick={discardSelection}
+              data-testid="portfolio-consent-cancel"
+            >
+              {copy.cancel}
+            </ProviderButton>
+            <ProviderButton
+              tone="primary"
+              shape="onboarding"
+              disabled={!editable || !consent || uploading}
+              aria-busy={uploading}
+              onClick={startUpload}
+              data-testid="portfolio-consent-agree"
+            >
+              {progress === 'saving'
+                ? copy.saving
+                : uploading
+                  ? portfolioCopy.uploading
+                  : uploadError
+                    ? portfolioCopy.uploadRetry
+                    : copy.addPhoto}
+            </ProviderButton>
+          </div>
+        </ProviderCard>
+      ) : null}
+
+      {uploadError && !technicalFailure ? (
+        <p
+          className="break-words text-pv-label text-pv-danger"
+          role="alert"
+          data-testid="portfolio-error"
+        >
+          {portfolioErrorText(lang, uploadError)}
+        </p>
+      ) : null}
+
+      <TechnicalStepRecovery
+        taskId="PORTFOLIO"
+        lang={lang}
+        photoError={
+          technicalFailure && uploadError ? portfolioErrorText(lang, uploadError) : undefined
+        }
+        failure={
+          technicalFailure ??
+          (gallery.isError
+            ? onboardingTechnicalFailure(gallery.error, '/v1/me/provider/portfolio')
+            : null)
+        }
+        onDeferred={() => {
+          discardSelection();
+          onDeferred?.();
+        }}
+      />
+
       {/* `.hsm-photos`: three columns, 8px gutters, square tiles. */}
       {items.length > 0 ? (
         <ul className="grid grid-cols-3 gap-2" data-testid="portfolio-grid">
@@ -471,26 +581,13 @@ export function PublicProfileTaskScreen({
           <li className="sr-only" id={REORDER_HINT_ID} aria-hidden="false">
             {copy.reorderHint}
           </li>
-          {items.map((item, index) => (
+          {tiles.map(({ item, imageUrl }, index) => (
             <li
               key={item.id}
               data-testid={`portfolio-item-${item.id}`}
               data-moderation={item.moderationState}
-              className="pv-photo-surface relative grid aspect-square place-items-center overflow-hidden rounded-pv-control"
+              className="min-w-0"
             >
-              {/* A photo the platform has not cleared is NOT shown.
-
-                  That is not a styling choice — it is the promise the notice
-                  below makes in words: review "controls when photos become
-                  visible". Rendering the image anyway would contradict it on
-                  the one screen that states it. */}
-              {/* The photo, and the thing that moves it.
-                  `h-full w-full` with no background, border or radius of its
-                  own, and NO TEXT inside: the base layer gives a `button` a 500
-                  weight and a 1.5 line-height, and the cover caption below is
-                  deliberately left outside so it cannot inherit either. The
-                  focus ring is the only thing this adds, and only when focused,
-                  so state 9 at rest is byte-for-byte what it was. */}
               <button
                 type="button"
                 data-testid={`portfolio-reorder-${item.id}`}
@@ -498,7 +595,11 @@ export function PublicProfileTaskScreen({
                 data-review-item={item.id}
                 disabled={!editable || uploading || reorder.isPending}
                 aria-label={copy.photoPosition(index + 1, items.length)}
-                aria-describedby={REORDER_HINT_ID}
+                aria-describedby={
+                  item.moderationState === 'PENDING'
+                    ? `${REORDER_HINT_ID} portfolio-pending-${index}`
+                    : REORDER_HINT_ID
+                }
                 onKeyDown={(event) => {
                   // Logical previous/next, resolved against the document
                   // direction, because in Arabic the first tile is on the right
@@ -520,31 +621,38 @@ export function PublicProfileTaskScreen({
                     moveItem(index, items.length - 1);
                   }
                 }}
-                className="grid h-full w-full place-items-center focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-pv-accent disabled:cursor-default"
+                className="pv-photo-surface relative grid aspect-square w-full place-items-center overflow-hidden rounded-pv-control focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-pv-accent disabled:cursor-default"
               >
-                {item.moderationState === 'APPROVED' && item.media?.url ? (
+                {imageUrl ? (
                   <PortfolioImage
-                    src={item.media.url}
-                    available={item.media.available}
+                    src={imageUrl}
+                    available={item.media?.available}
                     alt={item.title ?? ''}
                     locale={lang}
                     compact
                     reserveCaption={index === 0}
                     retryKey={imageAttempt}
                     onReadError={reportImageFailure}
-                    className="h-full w-full object-cover"
+                    className="absolute inset-0 h-full w-full object-cover"
                   />
                 ) : (
                   <Paintbrush size={16} strokeWidth={1.8} aria-hidden="true" />
                 )}
+                {index === 0 ? (
+                  <span
+                    className="absolute inset-x-[5px] bottom-[5px] rounded-sm bg-pv-photo-label px-1.5 py-[3px] text-pv-photo-label-fg text-pv-photo-caption"
+                    data-testid="portfolio-cover-label"
+                  >
+                    {copy.coverPhoto}
+                  </span>
+                ) : null}
               </button>
-
-              {index === 0 ? (
+              {item.moderationState === 'PENDING' ? (
                 <span
-                  className="absolute inset-x-[5px] bottom-[5px] rounded-sm bg-pv-photo-label px-1.5 py-[3px] text-pv-photo-label-fg text-pv-photo-caption"
-                  data-testid="portfolio-cover-label"
+                  id={`portfolio-pending-${index}`}
+                  className="mt-1 block text-center text-xs font-medium leading-5 text-pv-muted"
                 >
-                  {copy.coverPhoto}
+                  {portfolioCopy.moderationPending}
                 </span>
               ) : null}
             </li>
@@ -601,93 +709,6 @@ export function PublicProfileTaskScreen({
           {copy.removeRejectedPhotoFailed}
         </p>
       ) : null}
-
-      {/* The consent gate. Shown only once a file is waiting, which is why it
-          does not appear on the approved screen at rest. */}
-      {pendingFile ? (
-        <ProviderCard className="flex flex-col gap-3 p-4" data-testid="portfolio-consent">
-          {/* A real checkbox, ticked deliberately, and the exact sentence the
-              server will record agreement to. Not a button whose label implies
-              consent: the version is stored against the wording, and a provider
-              must have been shown the wording they are agreeing to. */}
-          <label className="flex items-start gap-2.5 text-pv-label font-normal leading-pv-help text-pv-text">
-            <input
-              type="checkbox"
-              className="ms-1 me-[3px] mt-0.5 h-5 w-5 flex-shrink-0 accent-pv-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pv-accent"
-              checked={consent}
-              disabled={uploading}
-              onChange={(event) => setConsent(event.target.checked)}
-            />
-            <span className="min-w-0 break-words">{ack.text}</span>
-          </label>
-          <div className="flex gap-2">
-            <ProviderButton
-              tone="secondary"
-              shape="onboarding"
-              disabled={uploading}
-              onClick={() => {
-                uploadAttempt.current = null;
-                setPendingFile(null);
-                setConsent(false);
-                setUploadError(null);
-                setTechnicalFailure(null);
-                discardFailedUploads(PORTFOLIO_UPLOAD_WORK);
-              }}
-              data-testid="portfolio-consent-cancel"
-            >
-              {copy.cancel}
-            </ProviderButton>
-            <ProviderButton
-              tone="primary"
-              shape="onboarding"
-              disabled={!editable || !consent || uploading}
-              aria-busy={uploading}
-              onClick={startUpload}
-              data-testid="portfolio-consent-agree"
-            >
-              {uploading
-                ? portfolioCopy.uploading
-                : uploadError
-                  ? portfolioCopy.uploadRetry
-                  : copy.addPhoto}
-            </ProviderButton>
-          </div>
-        </ProviderCard>
-      ) : null}
-
-      {uploadError && !technicalFailure ? (
-        <p
-          className="break-words text-pv-label text-pv-danger"
-          role="alert"
-          data-testid="portfolio-error"
-        >
-          {portfolioErrorText(lang, uploadError)}
-        </p>
-      ) : null}
-
-      <TechnicalStepRecovery
-        taskId="PORTFOLIO"
-        lang={lang}
-        photoError={
-          technicalFailure && uploadError ? portfolioErrorText(lang, uploadError) : undefined
-        }
-        failure={
-          technicalFailure ??
-          (gallery.isError
-            ? onboardingTechnicalFailure(gallery.error, '/v1/me/provider/portfolio')
-            : null)
-        }
-        onDeferred={() => {
-          // This is the explicitly explained choice to reselect the image later.
-          uploadAttempt.current = null;
-          setPendingFile(null);
-          setConsent(false);
-          setUploadError(null);
-          setTechnicalFailure(null);
-          discardFailedUploads(PORTFOLIO_UPLOAD_WORK);
-          onDeferred?.();
-        }}
-      />
 
       {editable && uploadedAfterDeferral ? (
         <div className="space-y-2">

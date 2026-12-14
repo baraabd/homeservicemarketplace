@@ -6,6 +6,7 @@ import { StorageModule } from '../../../infrastructure/storage/storage.module';
 import { AuthorizationModule } from '../../iam/authorization/authorization.module';
 import { AuditModule } from '../../iam/audit/audit.module';
 import { ProviderVerificationCaseController } from './case/provider-verification-case.controller';
+import { JoiningIdentityService } from './case/joining-identity.service';
 import { ProviderVerificationCaseService } from './case/provider-verification-case.service';
 import { EvidenceReadController } from './media/evidence-read.controller';
 import { EvidenceUploadController } from './media/evidence-upload.controller';
@@ -84,11 +85,13 @@ import { Logger } from '@nestjs/common';
     ProviderVerificationCaseController,
   ],
   exports: [
+    ProviderVerificationCaseService,
     MALWARE_SCANNER_PORT,
     VerificationExpiryService,
     EvidenceCleanupService,
     EvidenceScanService,
     EvidenceScannedHandler,
+    JoiningIdentityService,
     EvidenceErasedHandler,
     // Sprint 9B.5 — the only class allowed to act on the case transition table.
     VerificationCaseWorkflowService,
@@ -110,6 +113,7 @@ import { Logger } from '@nestjs/common';
     // bound is what keeps one invocation from becoming an outage.
     EvidenceCleanupService,
     ProviderVerificationCaseService,
+    JoiningIdentityService,
     // Reads the evidence limits through the canonical PlatformSettingRepository.
     VerificationSettingsService,
     // Sprint 9B.4. No controller either, for the same reason as the cleanup

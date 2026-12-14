@@ -12,6 +12,7 @@ import { OnboardingAlert } from './OnboardingAlert';
 
 export interface MarketPickerProps {
   prompt: MarketPrompt;
+  chosenCountry?: string | null;
   lang: Lang;
   markets: readonly SupportedMarketView[];
   editable: boolean;
@@ -22,6 +23,7 @@ export interface MarketPickerProps {
 
 export function MarketPicker({
   prompt,
+  chosenCountry,
   lang,
   markets,
   editable,
@@ -72,7 +74,8 @@ export function MarketPicker({
   }
 
   const withdrawn = prompt.kind === 'WITHDRAWN';
-  const selectedCountryCode = prompt.kind === 'SETTLED' ? prompt.market.countryCode : '';
+  const savedCountry = prompt.kind === 'SETTLED' ? prompt.market.countryCode : '';
+  const selectedCountryCode = chosenCountry === undefined ? savedCountry : (chosenCountry ?? '');
 
   return (
     <div className="grid gap-3" data-testid="market-picker">
@@ -102,8 +105,7 @@ export function MarketPicker({
           operator-controlled. A custom listbox would be more code and less
           accessible.
 
-          Only a persisted choice is preselected. A new provider chooses their
-          work country explicitly. */}
+          Keep the latest explicit choice visible while an older save finishes. */}
       <ProviderField label={copy.chooseLabel}>
         {({ id, describedBy }) => (
           <select
@@ -111,8 +113,7 @@ export function MarketPicker({
             aria-describedby={describedBy}
             data-testid="market-select"
             disabled={!editable || pending}
-            key={selectedCountryCode}
-            defaultValue={selectedCountryCode}
+            value={selectedCountryCode}
             onChange={(event) => {
               const code = event.target.value;
               if (editable && !pending && markets.some((market) => market.countryCode === code))

@@ -184,6 +184,7 @@ interface OpenOptions {
   /** Which of the three approved screens to open. */
   part?: 'review' | 'terms';
   submittedAt?: string | null;
+  withPhotos?: boolean;
 }
 
 async function openReview(page: Page, options: OpenOptions = {}): Promise<Recorded> {
@@ -196,6 +197,33 @@ async function openReview(page: Page, options: OpenOptions = {}): Promise<Record
   );
   await seedLanguage(page, options.lang ?? 'en');
   await stubApi(page, { me: PROVIDER_ME, extra: { '/me/provider/onboarding/hub': HUB } });
+
+  if (options.withPhotos) {
+    const photo = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==',
+      'base64',
+    );
+    const ownerPhoto = '/v1/me/provider/portfolio/pf-1/media';
+    for (const resource of ['/v1/media/files/avatar.png', ownerPhoto]) {
+      await page.route(`**${resource}`, (route) =>
+        route.fulfill({ contentType: 'image/png', body: photo }),
+      );
+    }
+    await page.route('**/v1/me/provider/portfolio', (route) =>
+      route.fulfill({
+        json: {
+          items: [
+            {
+              id: 'pf-1',
+              media: { url: ownerPhoto, contentType: 'image/png', available: true },
+              title: 'المطبخ',
+              moderationState: 'PENDING',
+            },
+          ],
+        },
+      }),
+    );
+  }
 
   // The confirmation reads the submission time from the PROFILE, which is the
   // only place the server records it.
@@ -544,4 +572,51 @@ test.describe('V2 Task 6 — review and submit', () => {
       await expectNoHorizontalPageOverflow(page);
     });
   });
+});
+
+test('the applicant can privately inspect pending photos and review the saved profile again before submitting', async ({
+  page,
+}) => {
+  const recorded = await openReview(page, {
+    lang: 'ar',
+    withPhotos: true,
+    draft: draftResponse({
+      data: {
+        displayName: 'نور علي',
+        phoneNumber: '+963991234567',
+        headline: 'دهّان',
+        bio: 'دهانات داخلية وخارجية وتجديد المنازل',
+        profileImageUrl: '/v1/media/files/avatar.png',
+        serviceAreaCity: 'حلب، الفرقان',
+        serviceAreaCountryCode: 'SY',
+        matchingRadiusKm: 6,
+        serviceAreaRadiusKm: 100,
+      },
+    }),
+  });
+  const card = page.getByTestId('customer-preview');
+  await expect(card).toContainText('نور علي');
+  await expect(card).toContainText('دهانات داخلية وخارجية وتجديد المنازل');
+  await expect(card).toContainText('6 كم');
+  await expect(card).not.toContainText(/963991234567|الفرقان|المطبخ|100 كم/);
+  const avatar = card.locator('img');
+  const ownerPhoto = page.getByTestId('review-gallery').getByAltText('المطبخ');
+  await expect(avatar).toHaveJSProperty('naturalWidth', 1);
+  await expect(ownerPhoto).toHaveAttribute('src', /^blob:/);
+  await expect(ownerPhoto).toHaveJSProperty('naturalWidth', 1);
+  await expect(page.getByTestId('review-gallery')).toContainText('قيد المراجعة');
+  await expectNoHorizontalPageOverflow(page);
+
+  await page.getByTestId('review-continue-to-consent').click();
+  const toggle = page.getByTestId('review-toggle-preview');
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await toggle.focus();
+  await page.keyboard.press('Enter');
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await expect(ownerPhoto).toHaveJSProperty('naturalWidth', 1);
+  await expect(page.getByTestId('review-row-BASICS_IDENTITY')).toContainText('+963991234567');
+  await expectNoHorizontalPageOverflow(page);
+  await page.getByTestId('review-edit-gallery').click();
+  await expect(page).toHaveURL(/\/PORTFOLIO#portfolio$/);
+  expect(recorded.submits).toHaveLength(0);
 });

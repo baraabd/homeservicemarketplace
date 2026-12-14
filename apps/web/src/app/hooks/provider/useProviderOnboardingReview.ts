@@ -7,6 +7,7 @@ import {
   patchOnboardingStep,
   submitOnboarding,
 } from '../../../lib/provider/provider-onboarding-api';
+import { VERIFICATION_CASE_QUERY_KEY } from '../../features/provider-verification/verification-query';
 import { providerQueryKeys } from '../../../lib/provider/query-keys';
 
 // Sprint 9B.23 — V2 Task 6.
@@ -79,9 +80,19 @@ export function useAcceptTerms() {
 export function useSubmitApplication() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (input: { draftVersion: number }) =>
-      submitOnboarding({ version: input.draftVersion }),
+    mutationFn: ({
+      draftVersion,
+      identityDocumentId,
+    }: {
+      draftVersion: number;
+      identityDocumentId?: string;
+    }) =>
+      submitOnboarding({
+        version: draftVersion,
+        ...(identityDocumentId ? { identityDocumentId } : {}),
+      }),
     onSuccess: async () => {
+      void qc.invalidateQueries({ queryKey: VERIFICATION_CASE_QUERY_KEY });
       await qc.invalidateQueries({ queryKey: providerQueryKeys.onboarding.root });
     },
   });

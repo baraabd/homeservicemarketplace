@@ -161,10 +161,16 @@ export class ProviderVerificationCaseService {
     return { case: toView(open ?? rows[0]) };
   }
 
+  /** Basic details precede market and specialty selection. Keep the policy
+   * date pinned to case creation while resolving the final application scope. */
+  async joiningRequirements(userId: string, createdAt: Date, tx: PrismaTx) {
+    return this.resolveFor(await this.ownProfile(userId, tx), createdAt, tx);
+  }
+
   // ── internals ──────────────────────────────────────────────────────────
 
-  private async ownProfile(userId: string) {
-    const profile = await this.prisma.client.providerProfile.findFirst({
+  private async ownProfile(userId: string, db: PrismaTx = this.prisma.client) {
+    const profile = await db.providerProfile.findFirst({
       where: { userId, deletedAt: null },
       select: {
         id: true,
@@ -215,8 +221,9 @@ export class ProviderVerificationCaseService {
       categoryApplications?: Array<{ serviceCategoryId: string }>;
     },
     at: Date,
+    db: PrismaTx = this.prisma.client,
   ) {
-    const policies = (await this.prisma.client.verificationRequirementPolicy.findMany({
+    const policies = (await db.verificationRequirementPolicy.findMany({
       select: {
         version: true,
         country: true,

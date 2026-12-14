@@ -1,5 +1,5 @@
-import { Clock, LockKeyhole, Search } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { Clock, LockKeyhole, MapPin, Search } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
 import type {
   ProviderOnboardingDraftView,
   ProviderTransportModeCode,
@@ -333,14 +333,10 @@ export function ServicesTaskScreen({
   const selectedModes = intendedModes ?? acknowledgedModes;
   const primaryMode = data.transportMode ?? null;
 
-  // The work-area map uses this same plan-capped range. Older draft
-  // responses may only include the transport policy.
-  const rangeKm =
-    data.matchingRadiusKm ??
-    data.serviceAreaExpansion?.allowedMaxKm ??
-    data.radiusPolicy?.suggestedKm ??
-    null;
-  const primaryRange = rangeKm === null ? undefined : copy.transportRange(rangeKm);
+  // Neither the transport ceiling nor the stored preference is a matching
+  // entitlement. Never advertise either while an older API is in use.
+  const { matchingRadiusKm, planCoverage } = data;
+  const primaryRange = matchingRadiusKm == null ? undefined : copy.transportRange(matchingRadiusKm);
 
   const toggleMode = (mode: ProviderTransportModeCode) => {
     const next = selectedModes.includes(mode)
@@ -553,10 +549,30 @@ export function ServicesTaskScreen({
               onToggle={() => toggleMode(mode)}
               disabled={!editable}
               label={TRANSPORT_LABELS[lang][mode]}
-              meta={mode === primaryMode ? primaryRange : undefined}
+              meta={mode === primaryMode && selectedModes.includes(mode) ? primaryRange : undefined}
             />
           ))}
         </div>
+        {planCoverage || !primaryRange ? (
+          <p
+            role="status"
+            className="mt-2 flex items-center gap-2 break-words text-pv-label leading-pv-base text-pv-muted"
+            data-testid="transport-plan-coverage"
+          >
+            <MapPin size={16} aria-hidden="true" className="shrink-0 text-pv-accent-hover" />
+            {planCoverage && primaryRange ? (
+              <span className="min-w-0">
+                <bdi className="font-bold text-pv-text">
+                  {lang === 'ar' ? planCoverage.nameAr : planCoverage.nameEn}
+                </bdi>
+                {' · '}
+                {copy.planRange(planCoverage.maxRadiusKm)}
+              </span>
+            ) : (
+              copy.rangeUnavailable
+            )}
+          </p>
+        ) : null}
       </fieldset>
 
       {suggestedTitle ? (
@@ -597,6 +613,14 @@ export function ServicesTask({
 }) {
   const draft = useOnboardingDraft();
   const copy = SERVICES_COPY[lang];
+
+  // An admin can change coverage without changing this draft's version.
+  // Reuse an in-flight read and refresh on entry, including #experience
+  // navigation within the same mounted task. Never poll a form mid-edit.
+  const { refetch } = draft;
+  useEffect(() => {
+    if (part === 'experience') void refetch({ cancelRefetch: false });
+  }, [part, refetch]);
 
   if (!draft.isFetched) {
     return (

@@ -31,17 +31,19 @@ describe('restricted identity upload client', () => {
       });
     vi.mocked(api.put).mockResolvedValueOnce({ data: {} });
     const onProgress = vi.fn();
-    const result = await uploadEvidence({ ...input, onProgress });
-    expect(api.post).toHaveBeenNthCalledWith(1, `${path}/prepare`, request);
+    const { signal } = new AbortController();
+    const result = await uploadEvidence({ ...input, onProgress, signal });
+    expect(api.post).toHaveBeenNthCalledWith(1, `${path}/prepare`, request, { signal });
     expect(api.put).toHaveBeenCalledWith(`${path}/asset-1/content`, file, {
       headers: { 'Content-Type': 'image/png' },
+      signal,
       timeout: 120_000,
       onUploadProgress: expect.any(Function),
     });
     const options = vi.mocked(api.put).mock.calls[0][2];
     options?.onUploadProgress?.({ loaded: 3, total: 4, bytes: 3, lengthComputable: true });
     expect(onProgress).toHaveBeenCalledWith(75);
-    expect(api.post).toHaveBeenNthCalledWith(2, `${path}/asset-1/finalize`, {});
+    expect(api.post).toHaveBeenNthCalledWith(2, `${path}/asset-1/finalize`, {}, { signal });
     expect(result).toMatchObject({ documentId: 'document-1', scanState: 'PENDING' });
   });
 
@@ -55,14 +57,21 @@ describe('restricted identity upload client', () => {
       vi.mocked(api.put)
         .mockRejectedValueOnce(conflict(reason))
         .mockResolvedValueOnce({ data: {} });
-      await expect(uploadEvidence(input)).resolves.toMatchObject({ assetId: 'new' });
+      const { signal } = new AbortController();
+      await expect(uploadEvidence({ ...input, signal })).resolves.toMatchObject({ assetId: 'new' });
       expect(api.post).toHaveBeenNthCalledWith(
         2,
         `${path}/prepare`,
         reason === 'UPLOAD_EXPIRED' ? request : { ...request, replacePreparedAssetId: 'old' },
+        { signal },
       );
-      expect(api.put).toHaveBeenNthCalledWith(2, `${path}/new/content`, file, expect.anything());
-      expect(api.post).toHaveBeenNthCalledWith(3, `${path}/new/finalize`, {});
+      expect(api.put).toHaveBeenNthCalledWith(
+        2,
+        `${path}/new/content`,
+        file,
+        expect.objectContaining({ signal }),
+      );
+      expect(api.post).toHaveBeenNthCalledWith(3, `${path}/new/finalize`, {}, { signal });
     },
   );
 

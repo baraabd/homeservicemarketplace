@@ -20,8 +20,10 @@ export interface ServicesCopy {
   /** The approved screen 5 question and stepper label. */
   yearsLabel: string;
   transportQuestion: string;
-  /** The radius a transport mode implies, shown on the primary one. */
+  /** Effective matching distance, shown on the primary transport mode. */
   transportRange: (km: number) => string;
+  planRange: (km: number | null) => string;
+  rangeUnavailable: string;
   /** The approved screen 5 suggested-title panel. */
   suggestedTitlePanel: string;
   suggestedTitleBody: (value: string) => string;
@@ -100,6 +102,8 @@ export const SERVICES_COPY: Record<Lang, ServicesCopy> = {
     yearsLabel: 'Years of experience',
     transportQuestion: 'How do you reach customers?',
     transportRange: (km) => `${km} km range`,
+    planRange: (km) => (km === null ? 'No plan limit on distance' : `Plan limit of ${km} km`),
+    rangeUnavailable: 'Your matching range is currently unavailable.',
     suggestedTitlePanel: 'Suggested title',
     suggestedTitleBody: (value) =>
       `${value} • Generated from your primary service and editable later.`,
@@ -191,6 +195,8 @@ export const SERVICES_COPY: Record<Lang, ServicesCopy> = {
     yearsLabel: 'سنوات الخبرة',
     transportQuestion: 'كيف تصل إلى موقع العميل؟',
     transportRange: (km) => `النطاق ${km} كم`,
+    planRange: (km) => (km === null ? 'لا تفرض الباقة حدًا للمسافة' : `حدّ الباقة حتى ${km} كم`),
+    rangeUnavailable: 'تعذّر عرض نطاق الطلبات حاليًا.',
     suggestedTitlePanel: 'المسمى المقترح',
     suggestedTitleBody: (value) => `${value} • تم توليده من خدمتك الأساسية ويمكن تعديله لاحقاً.`,
 

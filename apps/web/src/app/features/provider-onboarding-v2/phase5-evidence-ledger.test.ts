@@ -17,6 +17,7 @@ import {
   TASK_SCREENS,
   ONBOARDING_REPAIR_REVISION,
   STATUS_RECOVERY_REVISION,
+  ENROLLMENT_REVISION,
   REVISED_PRESENTATION_STATES,
   revisionIdForState,
   revisionChecks,
@@ -315,25 +316,24 @@ describe('the scoped user repair requires measured revised presentation evidence
     };
   }
 
-  it('pins separate revisions to the four September states and the status14 repair only', () => {
-    expect(REVISED_PRESENTATION_STATES).toEqual([6, 7, 8, 9, 14]);
+  it('pins the September, status and December changes to their requested states only', () => {
+    expect(REVISED_PRESENTATION_STATES).toEqual([5, 6, 7, 8, 9, 11, 12, 14]);
     expect(
       PHASE5_STATES.filter((state) => revisionChecks(state.id, 'en').length).map(
         (state) => state.id,
       ),
-    ).toEqual([6, 7, 8, 9, 14]);
+    ).toEqual([5, 6, 7, 8, 9, 11, 12, 14]);
     for (const id of [6, 7, 8, 9]) expect(revisionIdForState(id)).toBe(ONBOARDING_REPAIR_REVISION);
     expect(revisionIdForState(14)).toBe(STATUS_RECOVERY_REVISION);
+    for (const id of [5, 11, 12]) expect(revisionIdForState(id)).toBe(ENROLLMENT_REVISION);
     const immutable = PHASE5_STATES.filter((state) => revisionIdForState(state.id) === null);
-    expect(immutable.map((state) => state.id)).toEqual([
-      0, 1, 2, 3, 4, 5, 10, 11, 12, 13, 15, 16, 17,
-    ]);
-    expect(immutable).toHaveLength(13);
+    expect(immutable.map((state) => state.id)).toEqual([0, 1, 2, 3, 4, 10, 13, 15, 16, 17]);
+    expect(immutable).toHaveLength(10);
     expect(MAX_DIFF_PIXEL_RATIO).toBe(0.005);
     for (const id of [-1, 6.5, 18]) expect(revisionIdForState(id)).toBeNull();
   });
 
-  it.each([6, 7, 8, 9, 14])(
+  it.each([5, 6, 7, 8, 9, 11, 12, 14])(
     'accepts honest revised state %i without claiming prototype parity',
     (id) => {
       const candidate = revisedCell(id);
@@ -345,7 +345,7 @@ describe('the scoped user repair requires measured revised presentation evidence
     },
   );
 
-  it.each([6, 7, 8, 9, 14])(
+  it.each([5, 6, 7, 8, 9, 11, 12, 14])(
     'requires revision evidence for state %i even with a zero pixel diff',
     (id) => {
       const candidate = revisedCell(id, 0);
@@ -380,12 +380,15 @@ describe('the scoped user repair requires measured revised presentation evidence
     expect(candidate.passes()).toBe(false);
   });
 
-  it.each([6, 7, 8, 9, 14])('rejects missing required observations for state %i', (id) => {
-    const candidate = revisedCell(id);
-    candidate.proof.elements.pop();
-    candidate.write();
-    expect(candidate.passes()).toBe(false);
-  });
+  it.each([5, 6, 7, 8, 9, 11, 12, 14])(
+    'rejects missing required observations for state %i',
+    (id) => {
+      const candidate = revisedCell(id);
+      candidate.proof.elements.pop();
+      candidate.write();
+      expect(candidate.passes()).toBe(false);
+    },
+  );
 
   it('rejects an incomplete week and a plausible but wrong hour', () => {
     const candidate = revisedCell(7);
@@ -1057,7 +1060,12 @@ describe('the requested phone-entry reference retains the pixel gate', () => {
     expect(revisionChecks(3, 'en')).toEqual([]);
   });
 
-  it.each([undefined, 'HISTORICAL_PROTOTYPE_09B29', SERVICE_SELECTION_REFERENCE_VERSION])(
+  it.each([
+    undefined,
+    'PHONE_ENTRY_2026_12',
+    'HISTORICAL_PROTOTYPE_09B29',
+    SERVICE_SELECTION_REFERENCE_VERSION,
+  ])(
     'refuses a stale or unrelated phone design identity %s despite matching pixels',
     (referenceVersion) => {
       const evidence = phoneCell(referenceVersion);

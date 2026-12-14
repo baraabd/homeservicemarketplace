@@ -37,7 +37,7 @@ const TASK_COPY: Record<Lang, Record<string, TaskCopy>> = {
   en: {
     BASICS_IDENTITY: {
       title: 'Basic details',
-      description: 'Name, phone and photo',
+      description: 'Name, phone, photo and ID',
     },
     SERVICES_EXPERIENCE: {
       title: 'Services and experience',
@@ -63,7 +63,7 @@ const TASK_COPY: Record<Lang, Record<string, TaskCopy>> = {
   ar: {
     BASICS_IDENTITY: {
       title: 'البيانات الأساسية',
-      description: 'الاسم والهاتف والصورة',
+      description: 'الاسم والهاتف والصورة والهوية',
     },
     SERVICES_EXPERIENCE: {
       title: 'الخدمات والخبرة',
