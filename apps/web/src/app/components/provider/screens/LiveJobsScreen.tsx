@@ -14,6 +14,7 @@ import { useSubmitBid } from '../../../hooks/provider/useMyBids';
 import {
   APPROVED_CURRENCY_SCALES,
   isApprovedCurrency,
+  isAnnualMarket,
   normalizeDigits,
 } from '@homeservicemarketplace/contracts';
 import { bidPriceError } from '../../../../lib/money/bid-price';
@@ -26,7 +27,6 @@ import { DeclineDirectRequest } from '../../../features/certified-directory/Decl
 import { MapAccessBanner } from './MapAccessBanner';
 import { RequestNotes } from '../../ds/RequestNotes';
 import { PullUpControl } from '../PullUpControl';
-import { resolveMediaUrl } from '../../../../lib/media-url';
 import { X, Star, CheckCircle2, MapPin, Navigation, Send, LocateFixed } from 'lucide-react';
 import { MapContainer, TileLayer } from 'react-leaflet';
 import 'leaflet/dist/leaflet.css';
@@ -34,6 +34,7 @@ import { hasMapPoint } from '../../../../lib/provider/job-clusters';
 import { useJobClusterRadius } from '../../../hooks/provider/useJobClusterRadius';
 import { JobClusterRadiusSelect } from '../JobClusterRadiusSelect';
 import { JobMapLayer, DEFAULT_MAP_ZOOM, MAX_JOB_MAP_ZOOM } from '../JobMapLayer';
+import { JobInquiry } from './JobInquiry';
 import { RequestDistance } from '../RequestDistance';
 
 interface BidFormSubmission {
@@ -412,11 +413,15 @@ function BiddingModal({
 function JobDetailOverlay({
   req,
   lang,
+  canInquire,
+  annualMarket,
   onClose,
   onPlaceBid,
   labels,
 }: {
   req: ServiceRequest;
+  canInquire: boolean;
+  annualMarket: boolean;
   lang: 'en' | 'ar';
   onClose: () => void;
   onPlaceBid: (req: ServiceRequest) => void;
@@ -536,12 +541,14 @@ function JobDetailOverlay({
             )}
           </div>
 
-          {/* Seeker-uploaded photos. RequestMediaGallery normalises the
-              URLs (relative paths / bare keys), renders a bounded
-              horizontal strip, and swaps any failed load for an inline
-              placeholder instead of the browser's broken-image glyph.
-              It renders nothing when there is no media. */}
-          <RequestMediaGallery urls={req.mediaUrls} testId="job-detail-media" />
+          <RequestMediaGallery urls={req.mediaUrls} testId="job-detail-media" previewLang={lang} />
+
+          <JobInquiry
+            requestId={req.id}
+            lang={lang}
+            canInquire={canInquire}
+            annualMarket={annualMarket}
+          />
 
           <RequestNotes
             description={lang === 'ar' ? req.descriptionAr : req.description}
@@ -1216,116 +1223,98 @@ export function LiveJobsScreen() {
                 </div>
               ) : (
                 sheetRequests.map((req) => (
-                  <motion.div
-                    key={req.id}
-                    ref={(node) => {
-                      if (node) rowRefs.current.set(req.id, node);
-                      else rowRefs.current.delete(req.id);
-                    }}
-                    whileTap={{ scale: 0.98 }}
-                    role="button"
-                    tabIndex={0}
-                    aria-label={
-                      req.isDirectBooking
-                        ? lang === 'ar'
-                          ? req.serviceAr + ' · طلب خاص'
-                          : req.service + ' · Private request'
-                        : lang === 'ar'
-                          ? req.serviceAr
-                          : req.service
-                    }
-                    data-testid={`job-card-${req.id}`}
-                    onClick={() => setDetailReq(req)}
-                    onKeyDown={(e: React.KeyboardEvent<HTMLDivElement>) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        setDetailReq(req);
+                  <div key={req.id} className="mb-3 rounded-3xl bg-slate-50 dark:bg-slate-700">
+                    <motion.div
+                      ref={(node) => {
+                        if (node) rowRefs.current.set(req.id, node);
+                        else rowRefs.current.delete(req.id);
+                      }}
+                      whileTap={{ scale: 0.98 }}
+                      role="button"
+                      tabIndex={0}
+                      aria-label={
+                        req.isDirectBooking
+                          ? lang === 'ar'
+                            ? req.serviceAr + ' · طلب خاص'
+                            : req.service + ' · Private request'
+                          : lang === 'ar'
+                            ? req.serviceAr
+                            : req.service
                       }
-                    }}
-                    className="bg-slate-50 dark:bg-slate-700 rounded-3xl p-4 mb-3 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
-                  >
-                    <div className="flex items-start gap-3">
-                      <div className="w-12 h-12 rounded-2xl bg-blue-100 dark:bg-blue-900/30 flex items-center justify-center flex-shrink-0 text-2xl">
-                        {req.serviceIcon}
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-2 flex-wrap mb-0.5">
-                          <p className="wrap-anywhere text-base font-bold text-slate-900 dark:text-white">
-                            {lang === 'ar' ? req.serviceAr : req.service}
-                          </p>
-                          {req.isDirectBooking && (
-                            <span className="rounded-lg bg-amber-100 px-2 py-1 text-xs font-bold text-amber-950">
-                              {lang === 'ar' ? 'طلب خاص' : 'Private request'}
-                            </span>
-                          )}
-                          {req.urgency === 'urgent' && (
+                      data-testid={`job-card-${req.id}`}
+                      onClick={() => setDetailReq(req)}
+                      onKeyDown={(e: React.KeyboardEvent<HTMLDivElement>) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          setDetailReq(req);
+                        }
+                      }}
+                      className="rounded-3xl p-4 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                    >
+                      <div className="flex items-start gap-3">
+                        <div className="w-12 h-12 rounded-2xl bg-blue-100 dark:bg-blue-900/30 flex items-center justify-center flex-shrink-0 text-2xl">
+                          {req.serviceIcon}
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center gap-2 flex-wrap mb-0.5">
+                            <p className="wrap-anywhere text-base font-bold text-slate-900 dark:text-white">
+                              {lang === 'ar' ? req.serviceAr : req.service}
+                            </p>
+                            {req.isDirectBooking && (
+                              <span className="rounded-lg bg-amber-100 px-2 py-1 text-xs font-bold text-amber-950">
+                                {lang === 'ar' ? 'طلب خاص' : 'Private request'}
+                              </span>
+                            )}
+                            {req.urgency === 'urgent' && (
+                              <span
+                                className="px-1.5 py-0.5 rounded-lg bg-red-100 dark:bg-red-900/40 text-red-600 dark:text-red-400"
+                                style={{ fontSize: '12px', fontWeight: 700 }}
+                              >
+                                {L.urgentTag}
+                              </span>
+                            )}
                             <span
-                              className="px-1.5 py-0.5 rounded-lg bg-red-100 dark:bg-red-900/40 text-red-600 dark:text-red-400"
+                              className={`px-1.5 py-0.5 rounded-lg ${
+                                req.status === 'pending'
+                                  ? 'bg-blue-100 text-blue-700'
+                                  : 'bg-amber-100 text-amber-700'
+                              }`}
                               style={{ fontSize: '12px', fontWeight: 700 }}
                             >
-                              {L.urgentTag}
+                              {req.status === 'pending'
+                                ? L.pending
+                                : lang === 'ar'
+                                  ? `العروض: ${req.bidsCount ?? req.bids.length}`
+                                  : `${req.bidsCount ?? req.bids.length} bids`}
                             </span>
-                          )}
-                          <span
-                            className={`px-1.5 py-0.5 rounded-lg ${
-                              req.status === 'pending'
-                                ? 'bg-blue-100 text-blue-700'
-                                : 'bg-amber-100 text-amber-700'
-                            }`}
-                            style={{ fontSize: '12px', fontWeight: 700 }}
-                          >
-                            {req.status === 'pending'
-                              ? L.pending
-                              : lang === 'ar'
-                                ? `العروض: ${req.bidsCount ?? req.bids.length}`
-                                : `${req.bidsCount ?? req.bids.length} bids`}
-                          </span>
-                        </div>
-                        <p className="text-xs text-slate-600 dark:text-slate-300">
-                          {lang === 'ar' ? req.locationAr : req.location}
-                        </p>
-                        <div className="mt-2 flex flex-wrap items-center gap-2">
-                          <RequestDistance
-                            distanceKm={req.distanceKm}
-                            estimatedDistanceKm={req.estimatedDistanceKm}
-                            lang={lang}
-                          />
-                          {req.seekerName.trim().length > 0 && (
-                            <span className="inline-flex items-center gap-1 text-xs text-slate-600 dark:text-slate-200">
-                              <Star size={13} className="text-amber-500 fill-amber-500" />
-                              <bdi>{req.seekerName}</bdi>
-                            </span>
-                          )}
-                        </div>
-                        {(req.mediaUrls?.length ?? 0) > 0 && (
-                          <div
-                            className="flex gap-1 mt-2 overflow-x-auto"
-                            style={{ scrollbarWidth: 'none' }}
-                            data-testid={`job-card-media-${req.id}`}
-                          >
-                            {(req.mediaUrls ?? []).slice(0, 3).map((url) => (
-                              <img
-                                key={url}
-                                src={resolveMediaUrl(url)}
-                                alt=""
-                                loading="lazy"
-                                className="w-10 h-10 object-cover rounded-md border border-slate-200 dark:border-slate-600 flex-shrink-0"
-                              />
-                            ))}
-                            {(req.mediaUrls?.length ?? 0) > 3 && (
-                              <div
-                                className="w-10 h-10 rounded-md border border-slate-200 dark:border-slate-600 bg-slate-100 dark:bg-slate-600 flex items-center justify-center text-slate-500 flex-shrink-0"
-                                style={{ fontSize: '10px', fontWeight: 700 }}
-                                aria-label={`+${(req.mediaUrls?.length ?? 0) - 3}`}
-                              >
-                                +{(req.mediaUrls?.length ?? 0) - 3}
-                              </div>
+                          </div>
+                          <p className="text-xs text-slate-600 dark:text-slate-300">
+                            {lang === 'ar' ? req.locationAr : req.location}
+                          </p>
+                          <div className="mt-2 flex flex-wrap items-center gap-2">
+                            <RequestDistance
+                              distanceKm={req.distanceKm}
+                              estimatedDistanceKm={req.estimatedDistanceKm}
+                              lang={lang}
+                            />
+                            {req.seekerName.trim().length > 0 && (
+                              <span className="inline-flex items-center gap-1 text-xs text-slate-600 dark:text-slate-200">
+                                <Star size={13} className="text-amber-500 fill-amber-500" />
+                                <bdi>{req.seekerName}</bdi>
+                              </span>
                             )}
                           </div>
-                        )}
+                        </div>
                       </div>
-                    </div>
-                  </motion.div>
+                    </motion.div>
+                    <RequestMediaGallery
+                      urls={req.mediaUrls}
+                      previewLang={lang}
+                      className="flex gap-2 overflow-x-auto px-4 pb-4"
+                      thumbClassName="size-12 shrink-0 rounded-lg border border-slate-200 object-cover dark:border-slate-600"
+                      testId={`job-preview-media-${req.id}`}
+                    />
+                  </div>
                 ))
               )}
               {feedError && filteredReqs.length > 0 && (
@@ -1382,7 +1371,12 @@ export function LiveJobsScreen() {
       <AnimatePresence>
         {detailReq && (
           <JobDetailOverlay
+            key={detailReq.id}
             req={detailReq}
+            canInquire={
+              !feedError && availableRequestsQuery.data?.pages[0]?.canInquireBeforeBid === true
+            }
+            annualMarket={Boolean(approvedProfile && isAnnualMarket(approvedProfile))}
             lang={lang}
             onClose={() => setDetailReq(null)}
             onPlaceBid={(r) => {

@@ -1,7 +1,6 @@
 import type {
   Booking,
   Conversation,
-  ConversationParticipant,
   Message,
   ProviderProfile,
 } from '@homeservicemarketplace/database';
@@ -14,12 +13,16 @@ import type {
   ConversationRepository,
   ConversationWithRelations,
 } from '../../infrastructure/persistence/conversations/conversation.repository';
-import type { ConversationParticipantRepository } from '../../infrastructure/persistence/conversations/conversation-participant.repository';
+import type {
+  ConversationParticipantRepository,
+  ParticipantWithContext,
+} from '../../infrastructure/persistence/conversations/conversation-participant.repository';
 import type { MessageRepository } from '../../infrastructure/persistence/conversations/message.repository';
 import type { TransactionRunner } from '../../infrastructure/prisma/transaction.runner';
 import type { RealtimeEventsPublisher } from '../realtime/realtime-events.publisher';
 import { AppError } from '../../shared/errors/app-error';
 import { ConversationsService } from './conversations.service';
+import type { RequestInquiryPolicy } from './request-inquiry.policy';
 
 function makeTx(): TransactionRunner {
   return {
@@ -137,9 +140,10 @@ function makeConversation(over: Partial<Conversation> = {}): Conversation {
   } as Conversation;
 }
 
-function makeParticipant(over: Partial<ConversationParticipant> = {}): ConversationParticipant {
+function makeParticipant(over: Partial<ParticipantWithContext> = {}): ParticipantWithContext {
   return {
     id: 'pcp-self',
+    conversation: { bookingId: 'bk-1', requestId: 'req-1' },
     conversationId: 'conv-1',
     userId: 'user-1',
     providerProfileId: null,
@@ -147,7 +151,7 @@ function makeParticipant(over: Partial<ConversationParticipant> = {}): Conversat
     lastReadAt: null,
     createdAt: new Date('2026-04-29T02:00:00.000Z'),
     ...over,
-  } as ConversationParticipant;
+  };
 }
 
 // Default fixture: a SEEKER and PROVIDER both participate, the
@@ -207,8 +211,13 @@ function makeConvWithUnlinkedProvider(): ConversationWithRelations {
 }
 
 interface Mocks {
+  inquiries: {
+    open: jest.Mock;
+    inspect: jest.Mock;
+  };
   conversations: {
     create: jest.Mock;
+    findInquiry: jest.Mock;
     findOwnedByUser: jest.Mock;
     findExistingForBooking: jest.Mock;
     listForUser: jest.Mock;
@@ -243,8 +252,14 @@ type MocksOverride = { [K in keyof Mocks]?: Partial<Mocks[K]> };
 
 function makeMocks(over: MocksOverride = {}): Mocks {
   return {
+    inquiries: {
+      open: jest.fn().mockResolvedValue({ providerId: 'pp-omar', seekerUserId: 'user-1' }),
+      inspect: jest.fn(),
+      ...over.inquiries,
+    },
     conversations: {
       create: jest.fn().mockResolvedValue(makeConversation()),
+      findInquiry: jest.fn().mockResolvedValue(null),
       findOwnedByUser: jest.fn().mockResolvedValue(makeConvWithRels()),
       findExistingForBooking: jest.fn().mockResolvedValue(null),
       listForUser: jest.fn().mockResolvedValue([]),
@@ -302,10 +317,75 @@ function makeService(m: Mocks) {
     m.providers as unknown as ProviderProfileRepository,
     makeTx(),
     m.realtime as unknown as RealtimeEventsPublisher,
+    m.inquiries as unknown as RequestInquiryPolicy,
   );
 }
 
 describe('ConversationsService', () => {
+  describe('private request inquiries', () => {
+    const conversation = { requestId: 'req-1', bookingId: null };
+    const inquiry = { canReply: true, serviceName: 'Plumbing', serviceNameAr: 'السباكة' };
+
+    it('checks eligibility before looking up an existing inquiry', async () => {
+      const m = makeMocks();
+      m.inquiries.open.mockRejectedValue(new AppError('FORBIDDEN', 'Paid plan required.', 403));
+      await expect(
+        makeService(m).getOrCreateForRequest('user-prov-2', 'req-1'),
+      ).rejects.toMatchObject({ status: 403 });
+      expect(m.conversations.findInquiry).not.toHaveBeenCalled();
+      expect(m.conversations.create).not.toHaveBeenCalled();
+    });
+
+    it('uses the authorized participant pair and reuses their request thread', async () => {
+      const m = makeMocks();
+      m.conversations.findOwnedByUser.mockResolvedValue(makeConvWithRels(conversation));
+      const service = makeService(m);
+      const opened = await service.getOrCreateForRequest('user-prov-2', 'req-1');
+      expect(opened.conversation).toMatchObject({
+        ...conversation,
+        otherParticipant: { displayName: 'Layla M.' },
+      });
+      expect(m.conversations.findInquiry).toHaveBeenCalledWith(
+        'req-1',
+        'user-prov-2',
+        'pp-omar',
+        'user-1',
+        undefined,
+      );
+      expect(m.conversations.create).toHaveBeenCalledWith(conversation, undefined);
+      expect(m.participants.create).toHaveBeenCalledTimes(2);
+      m.conversations.findInquiry.mockResolvedValue({ id: 'conv-1' });
+      await expect(service.getOrCreateForRequest('user-prov-2', 'req-1')).resolves.toEqual(opened);
+      expect(m.inquiries.open).toHaveBeenCalledTimes(2);
+      expect(m.conversations.create).toHaveBeenCalledTimes(1);
+      expect(m.messages.create).not.toHaveBeenCalled();
+    });
+
+    it('does not disclose recipient ids or send a message until the inquiry is writable', async () => {
+      const m = makeMocks();
+      const participant = makeParticipant({ conversation });
+      m.participants.findByConversationAndUser.mockResolvedValue(participant);
+      m.inquiries.inspect.mockResolvedValue({ inquiry, recipientUserId: 'user-prov-2' });
+      const service = makeService(m);
+      await expect(service.listMessages('user-1', 'conv-1', {}, 'SEEKER')).resolves.toEqual({
+        items: [],
+        nextCursor: null,
+        inquiry,
+      });
+      m.inquiries.inspect.mockRejectedValueOnce(new AppError('FORBIDDEN', 'Closed.', 403));
+      await expect(service.sendMessage('user-1', 'conv-1', 'hi', 'SEEKER')).rejects.toMatchObject({
+        status: 403,
+      });
+      expect(m.messages.create).not.toHaveBeenCalled();
+      expect(m.realtime.publishFor).not.toHaveBeenCalled();
+      await service.sendMessage('user-1', 'conv-1', 'hi', 'SEEKER');
+      expect(m.inquiries.inspect).toHaveBeenCalledWith(participant, 'req-1', 'write', undefined);
+      expect(m.realtime.publishFor).toHaveBeenCalledWith('user-prov-2', 'message.created', {
+        conversationId: 'conv-1',
+      });
+    });
+  });
+
   // ─── list ──────────────────────────────────────────────────────────────
   describe('list', () => {
     it('seeker viewer sees the provider profile as the other participant', async () => {

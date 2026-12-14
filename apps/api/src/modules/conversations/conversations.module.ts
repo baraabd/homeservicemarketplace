@@ -6,6 +6,7 @@ import { ProviderCapabilityModule } from '../provider/capability/provider-capabi
 import { ConversationsController } from './conversations.controller';
 import { ConversationsService } from './conversations.service';
 import { ProviderConversationsController } from './provider-conversations.controller';
+import { RequestInquiryPolicy } from './request-inquiry.policy';
 
 // Conversations module (Sprint 3, slice 3.3; Sprint 5.5 added the
 // canonical /v1/provider/conversations controller). Repositories
@@ -30,7 +31,7 @@ import { ProviderConversationsController } from './provider-conversations.contro
 @Module({
   imports: [AuthenticationModule, AuthorizationModule, ProviderCapabilityModule],
   controllers: [ConversationsController, ProviderConversationsController],
-  providers: [ConversationsService],
+  providers: [ConversationsService, RequestInquiryPolicy],
   exports: [ConversationsService],
 })
 export class ConversationsModule {}

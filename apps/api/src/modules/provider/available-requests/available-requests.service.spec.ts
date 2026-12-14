@@ -131,6 +131,7 @@ function makeMocks(
   } = {},
 ) {
   return {
+    client: { providerSubscription: { findFirst: jest.fn().mockResolvedValue(null) } },
     providers: {
       findMarketplaceProfileByUserId: jest
         .fn()
@@ -158,13 +159,9 @@ function makeMocks(
 }
 
 function makeService(m: ReturnType<typeof makeMocks>) {
-  return new AvailableRequestsService(
-    m.providers,
-    m.requests,
-    m.bids,
-    m.categories,
-    {} as PrismaService,
-  );
+  return new AvailableRequestsService(m.providers, m.requests, m.bids, m.categories, {
+    client: m.client,
+  } as unknown as PrismaService);
 }
 
 describe('AvailableRequestsService.list', () => {
@@ -183,10 +180,26 @@ describe('AvailableRequestsService.list', () => {
     });
     const out = await makeService(m).list('user-provider-1', { limit: 50 });
     expect(out.items).toHaveLength(2);
+    expect(out.canInquireBeforeBid).toBe(false);
+    expect(m.client.providerSubscription.findFirst).toHaveBeenCalledTimes(1);
     expect(out.nextCursor).toBeNull();
     expect(out.items[0]).toMatchObject({ id: 'r1', bidsCount: 3 });
     expect(m.providers.findMarketplaceProfileByUserId).toHaveBeenCalledWith('user-provider-1');
     expect(m.providers.findByUserIdWithCategories).not.toHaveBeenCalled();
+  });
+
+  it('shares one membership result across the feed without disclosing billing details', async () => {
+    const cat = makeCategory();
+    const m = makeMocks({
+      profile: makeProfile([cat]),
+      rows: [makeRequest('a', cat), makeRequest('b', cat)],
+    });
+    m.client.providerSubscription.findFirst.mockResolvedValue({ id: 'private-membership-id' });
+    const output = await makeService(m).list('user-provider-1', {});
+    expect(output.canInquireBeforeBid).toBe(true);
+    expect(m.client.providerSubscription.findFirst).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(output)).not.toContain('private-membership-id');
+    expect(output.items[0]).not.toHaveProperty('canInquireBeforeBid');
   });
 
   it('emits nextCursor when more rows exist beyond the page', async () => {
@@ -691,6 +704,7 @@ describe('AvailableRequestsService.detail', () => {
     expect(m.requests.findAvailableForProvider).toHaveBeenCalledWith(
       'r-foo',
       expect.objectContaining({ excludeBidsByProviderId: 'pp-provider-1' }),
+      m.client,
     );
   });
 });

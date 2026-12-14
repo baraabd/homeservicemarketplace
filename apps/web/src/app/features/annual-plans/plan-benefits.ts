@@ -1,8 +1,10 @@
-import type { AnnualPlan } from '@homeservicemarketplace/contracts';
+import { includesPreBidChat, type AnnualPlan } from '@homeservicemarketplace/contracts';
 import type { Lang } from './display';
 
 export function planBenefits(plan: AnnualPlan, lang: Lang) {
   const ar = lang === 'ar';
+  const availability = (included: boolean) =>
+    included ? (ar ? 'متاح' : 'Included') : ar ? 'غير متاح' : 'Unavailable';
   return [
     {
       label: ar ? 'التخصصات' : 'Specialties',
@@ -34,14 +36,12 @@ export function planBenefits(plan: AnnualPlan, lang: Lang) {
       value: plan.allowScheduledQueueWhenBusy ? plan.maxScheduledJobs : 0,
     },
     {
+      label: ar ? 'مراسلة العميل قبل العرض' : 'Pre-bid messaging',
+      value: availability(includesPreBidChat(plan)),
+    },
+    {
       label: ar ? 'الحجز المباشر' : 'Direct booking',
-      value: plan.directBookingEnabled
-        ? ar
-          ? 'متاح'
-          : 'Included'
-        : ar
-          ? 'غير متاح'
-          : 'Unavailable',
+      value: availability(plan.directBookingEnabled),
     },
   ];
 }

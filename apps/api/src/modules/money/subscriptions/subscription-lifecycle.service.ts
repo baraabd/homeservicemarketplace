@@ -26,6 +26,7 @@ import { AppError } from '../../../shared/errors/app-error';
 import { billingKeys } from '../../annual-plans/annual-plan-policy';
 import { NotificationsService } from '../../notifications/notifications.service';
 import { AuditService } from '../../iam/audit/audit.service';
+import { outsideAnnualCatalog } from '../entitlements/paid-membership';
 import type { MoneyConfirmedRefund } from '../ports/refund.port';
 import {
   SUBSCRIPTION_CLOCK,
@@ -101,18 +102,7 @@ export class SubscriptionLifecycleService {
         const providerProfileId = await this.plans.owner(userId, tx);
         const now = subscriptionNow(this.clock);
         const include = { planVersion: true } as const;
-        // The separate annual catalog resolves the effective plan (including
-        // mode, reversals and newly published rules). An invoice snapshot
-        // must never become a second source of live entitlements in My Plan.
-        const scope = {
-          providerProfileId,
-          NOT: {
-            planVersion: {
-              billingInterval: 'ANNUAL' as const,
-              planKey: { in: Object.values(billingKeys) },
-            },
-          },
-        };
+        const scope = outsideAnnualCatalog(providerProfileId);
         let subscription: SubscriptionWithPlan | null;
         if (subscriptionId) {
           subscription = await tx.providerSubscription.findFirst({

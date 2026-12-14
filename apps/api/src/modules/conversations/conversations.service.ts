@@ -13,6 +13,7 @@ import { ConversationParticipantRole, Prisma } from '@homeservicemarketplace/dat
 import type {
   ConversationParticipant,
   Message,
+  PrismaTx,
   ProviderProfile,
 } from '@homeservicemarketplace/database';
 
@@ -23,11 +24,15 @@ import {
   type ConversationWithRelations,
   type ParticipantUserSummary,
 } from '../../infrastructure/persistence/conversations/conversation.repository';
-import { ConversationParticipantRepository } from '../../infrastructure/persistence/conversations/conversation-participant.repository';
+import {
+  ConversationParticipantRepository,
+  type ParticipantWithContext,
+} from '../../infrastructure/persistence/conversations/conversation-participant.repository';
 import { MessageRepository } from '../../infrastructure/persistence/conversations/message.repository';
 import { TransactionRunner } from '../../infrastructure/prisma/transaction.runner';
 import { RealtimeEventsPublisher } from '../realtime/realtime-events.publisher';
 import { AppError } from '../../shared/errors/app-error';
+import { RequestInquiryPolicy } from './request-inquiry.policy';
 
 const DEFAULT_PAGE_SIZE = 50;
 
@@ -60,6 +65,7 @@ export class ConversationsService {
     // itself already swallows its own errors; we only depend on it
     // being present at runtime via the @Global RealtimeModule.
     private readonly realtime: RealtimeEventsPublisher,
+    private readonly inquiries: RequestInquiryPolicy,
   ) {}
 
   // ─── list ──────────────────────────────────────────────────────────────────
@@ -70,7 +76,10 @@ export class ConversationsService {
   ): Promise<ConversationListResponse> {
     if (args.cursor) {
       const anchor = await this.conversations.findOwnedByUser(args.cursor, userId);
-      if (!anchor?.participants.some((p) => p.userId === userId && p.role === side)) {
+      if (
+        !anchor?.participants.some((p) => p.userId === userId && p.role === side) ||
+        (anchor.requestId && !anchor.bookingId && !anchor.messages.length)
+      ) {
         throw new AppError('NOT_FOUND', 'Conversation not found.', 404);
       }
     }
@@ -85,6 +94,33 @@ export class ConversationsService {
     const items = await Promise.all(page.map((row) => toSummary(row, userId, this.messages)));
     const nextCursor = rows.length > take ? items[items.length - 1].id : null;
     return { items, nextCursor };
+  }
+
+  async getOrCreateForRequest(
+    providerUserId: string,
+    requestId: string,
+  ): Promise<CreateConversationResponse> {
+    const row = await this.tx.run(async (tx) => {
+      // Check inside the same transaction even for an existing inquiry.
+      // The request lock is held through lookup and creation of both participants.
+      const { providerId, seekerUserId } = await this.inquiries.open(providerUserId, requestId, tx);
+      const existing = await this.conversations.findInquiry(
+        requestId,
+        providerUserId,
+        providerId,
+        seekerUserId,
+        tx,
+      );
+      const id =
+        existing?.id ??
+        (await this.createConversationRows(
+          { bookingId: null, requestId, providerUserId, providerId, seekerUserId },
+          tx,
+        ));
+      return this.conversations.findOwnedByUser(id, providerUserId, tx);
+    });
+    if (!row) throw new AppError('NOT_FOUND', 'Conversation not found.', 404);
+    return { conversation: await toSummary(row, providerUserId, this.messages) };
   }
 
   // ─── getOrCreateForBooking ─────────────────────────────────────────────────
@@ -211,13 +247,13 @@ export class ConversationsService {
   // (and stay inside the same transaction).
   private async createConversationRows(
     args: {
-      bookingId: string;
+      bookingId: string | null;
       requestId: string;
       seekerUserId: string;
       providerId: string;
       providerUserId: string | null;
     },
-    tx: Parameters<TransactionRunner['run']>[0] extends (tx: infer T) => unknown ? T : never,
+    tx: PrismaTx,
   ): Promise<string> {
     const conversation = await this.conversations.create(
       { bookingId: args.bookingId, requestId: args.requestId },
@@ -255,7 +291,7 @@ export class ConversationsService {
     args: { limit?: number; cursor?: string },
     side: ConversationSide,
   ): Promise<MessageListResponse> {
-    await this.assertParticipant(userId, conversationId, side);
+    const participant = await this.assertParticipant(userId, conversationId, side);
     if (args.cursor && !(await this.messages.findInConversation(conversationId, args.cursor))) {
       throw new AppError('NOT_FOUND', 'Message not found.', 404);
     }
@@ -272,6 +308,13 @@ export class ConversationsService {
     const oldestFirst = [...page].reverse();
     const items = oldestFirst.map((m) => toMessageSummary(m, userId));
     const nextCursor = rows.length > take ? page[page.length - 1].id : null;
+    const { requestId, bookingId } = participant.conversation;
+    if (requestId && !bookingId) {
+      const { inquiry } = await this.tx.run((tx) =>
+        this.inquiries.inspect(participant, requestId, 'read', tx),
+      );
+      return { items, nextCursor, inquiry };
+    }
     return { items, nextCursor };
   }
 
@@ -307,8 +350,14 @@ export class ConversationsService {
       if (prior) return replayOf(prior, body, userId);
     }
     let created: Message;
+    let inquiryRecipient: string | undefined;
     try {
       created = await this.tx.run(async (tx) => {
+        const { requestId, bookingId } = participant.conversation;
+        if (requestId && !bookingId) {
+          const access = await this.inquiries.inspect(participant, requestId, 'write', tx);
+          inquiryRecipient = access.recipientUserId;
+        }
         const message = await this.messages.create(
           {
             conversationId,
@@ -346,6 +395,11 @@ export class ConversationsService {
       conversationId,
       message: toMessageSummaryForBroadcast(created),
     });
+    // The other party may not have opened the thread yet. Invalidate
+    // their inbox without sending any message text outside the chat room.
+    if (inquiryRecipient) {
+      this.realtime.publishFor(inquiryRecipient, 'message.created', { conversationId });
+    }
 
     return { message: toMessageSummary(created, userId) };
   }
@@ -381,7 +435,7 @@ export class ConversationsService {
     userId: string,
     conversationId: string,
     side: ConversationSide,
-  ): Promise<ConversationParticipant> {
+  ): Promise<ParticipantWithContext> {
     const participant = await this.participants.findByConversationAndUser(
       conversationId,
       userId,

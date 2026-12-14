@@ -52,6 +52,7 @@ function makeConfig(): AppConfigService {
 const conversationsService = {
   list: jest.fn(),
   getOrCreateForBooking: jest.fn(),
+  getOrCreateForRequest: jest.fn(),
   listMessages: jest.fn(),
   sendMessage: jest.fn(),
   markRead: jest.fn(),
@@ -141,6 +142,14 @@ describe('ProviderConversationsController (e2e) — /v1/provider/conversations/*
   });
 
   describe('role gating', () => {
+    it('does not let a customer initiate a request inquiry', async () => {
+      fakeAuthedUser = { id: 'user-1', sessionId: 's', jti: 'j', roles: ['customer'] };
+      await request(app.getHttpServer())
+        .post('/v1/provider/conversations/requests/req-1')
+        .expect(403);
+      expect(conversationsService.getOrCreateForRequest).not.toHaveBeenCalled();
+    });
+
     it('list → 403 for a non-provider session', async () => {
       fakeAuthedUser = { id: 'user-1', sessionId: 's', jti: 'j', roles: ['customer'] };
       const res = await request(app.getHttpServer()).get('/v1/provider/conversations');
@@ -182,6 +191,19 @@ describe('ProviderConversationsController (e2e) — /v1/provider/conversations/*
       const res = await request(app.getHttpServer()).get('/v1/provider/conversations');
       expect(res.status).toBe(200);
       expect(conversationsService.list).toHaveBeenCalledWith('user-prov-1', 'PROVIDER', {});
+    });
+
+    it('takes only the provider from the session and the request from the route', async () => {
+      const response = { conversation: { id: 'conv-1', bookingId: null, requestId: 'req-1' } };
+      conversationsService.getOrCreateForRequest.mockResolvedValue(response);
+      await request(app.getHttpServer())
+        .post('/v1/provider/conversations/requests/req-1')
+        .send({ providerUserId: 'someone-else', seekerUserId: 'another-customer', isPaid: true })
+        .expect(200, response);
+      expect(conversationsService.getOrCreateForRequest).toHaveBeenCalledWith(
+        'user-prov-1',
+        'req-1',
+      );
     });
   });
 });

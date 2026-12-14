@@ -23,6 +23,12 @@ export interface AnnualPlan {
   maxPortfolioItems: number;
   qrCardEnabled: boolean;
 }
+
+/** Describes the catalog benefit. The server verifies the active term and job separately. */
+export function includesPreBidChat(plan: AnnualPlan): boolean {
+  return plan.code !== 'basic' && plan.annualPriceUsd > 0;
+}
+
 export interface ShamCashConfig {
   version: number;
   enabled: boolean;

@@ -31,6 +31,7 @@ import { AllLeadsView } from './AllLeadsView';
 import { JobListPagination } from './JobListPagination';
 import { NotificationDrawer, AppNotification } from '../notifications/NotificationDrawer';
 import { flattenNotificationPages } from '../../../lib/notification-pages';
+import { InquiryBadge } from '../chat/ChatInquiry';
 import { ChatScreen } from '../chat/ChatScreen';
 import { ChatPagination } from '../chat/ChatPagination';
 import { Snackbar } from '../ds/Snackbar';
@@ -449,7 +450,11 @@ export function HomeScreen({ isOffline, onServiceSelect }: HomeScreenProps) {
   // and the notification-tap fallback when a 'message' notification
   // is opened. Empty array on first load / 401 / network error so
   // every render path treats `conversations` as possibly empty.
-  const conversationsQuery = useConversations();
+  const conversationsQuery = useConversations({
+    live:
+      activeTab === 'messages' ||
+      requestsQuery.data?.items.some((r) => r.status === 'OPEN_FOR_BIDS'),
+  });
   const conversations = useMemo(
     () => conversationsQuery.data?.items ?? [],
     [conversationsQuery.data],
@@ -1254,8 +1259,8 @@ export function HomeScreen({ isOffline, onServiceSelect }: HomeScreenProps) {
                 </p>
                 <p className="text-slate-400 text-center" style={{ fontSize: '12px' }}>
                   {lang === 'ar'
-                    ? 'ستظهر محادثاتك هنا فور بدء حجوزات.'
-                    : 'Your conversations will appear here once you have bookings.'}
+                    ? 'ستظهر هنا استفسارات المهنيين عن طلباتك ومحادثات الحجوزات.'
+                    : 'Questions about your requests and booking messages will appear here.'}
                 </p>
               </div>
             ) : (
@@ -1297,7 +1302,11 @@ export function HomeScreen({ isOffline, onServiceSelect }: HomeScreenProps) {
                       >
                         {formatChatName(c.otherParticipant?.displayName ?? '')}
                       </p>
-                      <p className="text-slate-400 truncate" style={{ fontSize: '12px' }}>
+                      <InquiryBadge conversation={c} />
+                      <p
+                        className="text-slate-500 dark:text-slate-400 truncate"
+                        style={{ fontSize: '12px' }}
+                      >
                         {c.lastMessageBody ??
                           (lang === 'ar' ? 'لا توجد رسائل بعد' : 'No messages yet')}
                       </p>

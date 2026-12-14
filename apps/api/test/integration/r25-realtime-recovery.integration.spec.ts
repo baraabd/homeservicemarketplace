@@ -25,6 +25,7 @@ import { UserRepository } from '../../src/infrastructure/persistence/iam/user.re
 import { RoleRepository } from '../../src/infrastructure/persistence/iam/role.repository';
 import { SessionRepository } from '../../src/infrastructure/persistence/iam/session.repository';
 import { ProviderProfileRepository } from '../../src/infrastructure/persistence/bids/provider-profile.repository';
+import { ServiceRequestRepository } from '../../src/infrastructure/persistence/requests/service-request.repository';
 import { BookingRepository } from '../../src/infrastructure/persistence/bookings/booking.repository';
 import { ConversationRepository } from '../../src/infrastructure/persistence/conversations/conversation.repository';
 import { ConversationParticipantRepository } from '../../src/infrastructure/persistence/conversations/conversation-participant.repository';
@@ -39,6 +40,7 @@ import { CsrfGuard } from '../../src/modules/iam/authentication/guards/csrf.guar
 import { RolesGuard } from '../../src/modules/iam/authorization/guards/roles.guard';
 import { ProviderCapabilityService } from '../../src/modules/provider/capability/provider-capability.service';
 import { ProviderCapabilityGuard } from '../../src/modules/provider/guards/provider-capability.guard';
+import { RequestInquiryPolicy } from '../../src/modules/conversations/request-inquiry.policy';
 import { ConversationsService } from '../../src/modules/conversations/conversations.service';
 import { ConversationsController } from '../../src/modules/conversations/conversations.controller';
 import { ProviderConversationsController } from '../../src/modules/conversations/provider-conversations.controller';
@@ -177,6 +179,7 @@ d('R25 two API replicas, real PostgreSQL/Redis and authorized REST recovery', ()
         SessionRepository,
         ProviderProfileRepository,
         BookingRepository,
+        ServiceRequestRepository,
         ConversationRepository,
         ConversationParticipantRepository,
         MessageRepository,
@@ -189,6 +192,7 @@ d('R25 two API replicas, real PostgreSQL/Redis and authorized REST recovery', ()
         RealtimeGateway,
         RealtimeEventsPublisher,
         ConversationsService,
+        RequestInquiryPolicy,
         NotificationsService,
         NotificationCreatedHandler,
         SupportRealtimeOutbox,

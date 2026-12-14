@@ -26,11 +26,9 @@ import {
   messagesFromPages,
 } from '../../../lib/chat/pages';
 
-// React Query hook for the conversations list. 30s stale matches the
-// requests / bookings feeds — the messages tab is inspected often
-// enough that we want sub-minute freshness, but not so often that we
-// poll on every render.
-export function useConversations() {
+// A new inquiry has no open thread yet. Keep the inbox and unread badge
+// current when the seeker is expecting questions and sockets are unavailable.
+export function useConversations({ live = false } = {}) {
   return useInfiniteQuery({
     queryKey: seekerQueryKeys.conversations.list(),
     queryFn: ({ pageParam, signal }) => listConversations({ cursor: pageParam }, signal),
@@ -39,6 +37,8 @@ export function useConversations() {
       last.nextCursor && !params.includes(last.nextCursor) ? last.nextCursor : undefined,
     select: conversationsFromPages,
     staleTime: 30 * 1000,
+    refetchInterval: (query) => (live && query.state.status !== 'error' ? 30_000 : false),
+    refetchIntervalInBackground: false,
   });
 }
 

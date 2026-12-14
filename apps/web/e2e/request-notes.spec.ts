@@ -161,6 +161,10 @@ test('Arabic provider can scroll long notes and still reach both actions', async
     contentType: 'image/png',
   });
   await page.keyboard.press('Tab');
+  const plans = dialog.getByTestId('job-inquiry-locked').getByRole('link');
+  await expect(plans).toBeFocused();
+  await expect(plans).toHaveAttribute('href', '/provider/annual-plans');
+  await page.keyboard.press('Tab');
   await expect(bid).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(page.locator('#bid-price-input')).toBeVisible();

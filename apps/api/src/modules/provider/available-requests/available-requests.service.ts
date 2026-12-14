@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import type { PrismaTx } from '@homeservicemarketplace/database';
 import { APPROVED_CURRENCY_SCALES } from '@homeservicemarketplace/contracts';
 import { providerCountry, requestCurrency } from '../../../shared/geo/market-pricing';
 import type {
@@ -10,7 +11,10 @@ import type {
 } from '@homeservicemarketplace/contracts';
 
 import { BidRepository } from '../../../infrastructure/persistence/bids/bid.repository';
-import { ProviderProfileRepository } from '../../../infrastructure/persistence/bids/provider-profile.repository';
+import {
+  ProviderProfileRepository,
+  type ProviderMarketplaceProfile,
+} from '../../../infrastructure/persistence/bids/provider-profile.repository';
 import {
   ServiceRequestRepository,
   type ServiceRequestForProvider,
@@ -24,7 +28,13 @@ import {
   type ServiceArea,
 } from '../../../shared/geo/service-area';
 import { PrismaService } from '../../../infrastructure/prisma/prisma.service';
-import { loadMapAccess, marketCategories, toMapAccess } from './marketplace-access';
+import {
+  canInquireBeforeBid,
+  loadMapAccess,
+  marketCategories,
+  toMapAccess,
+  type MarketplaceAccess,
+} from './marketplace-access';
 import { publicMapArea } from '../../../shared/geo/marketplace-window';
 import {
   requestDistance,
@@ -97,7 +107,8 @@ export class AvailableRequestsService {
       }
     }
 
-    const access = (await loadMapAccess(this.database.client, [profile])).get(profile.id);
+    const now = new Date();
+    const access = (await loadMapAccess(this.database.client, [profile], now)).get(profile.id);
     const effectiveCategoryIds = marketCategories(profile, access, query.category);
     // A caller-supplied city must never widen a plan's approved work area.
     const serviceArea = toServiceArea(profile, access ? null : (query.near ?? null));
@@ -137,12 +148,15 @@ export class AvailableRequestsService {
       cursor: query.cursor,
     });
     const requestIds = page.map((r) => r.id);
-    const [bidCountByRequest, origin] = await Promise.all([
+    const [bidCountByRequest, origin, mayInquire] = await Promise.all([
       this.bids.countActiveByRequestIds(requestIds),
       page.length ? resolveDistanceOrigin(profile, this.providers) : null,
+      page.length || nextCursor
+        ? canInquireBeforeBid(this.database.client, profile, access, now)
+        : false,
     ]);
     const items = page.map((row) => toSummary(row, bidCountByRequest.get(row.id) ?? 0, origin));
-    return { items, nextCursor, ...accessInfo(nextVisibleAt) };
+    return { items, nextCursor, canInquireBeforeBid: mayInquire, ...accessInfo(nextVisibleAt) };
   }
 
   async detail(providerUserId: string, requestId: string): Promise<ProviderAvailableRequestDetail> {
@@ -150,29 +164,14 @@ export class AvailableRequestsService {
     if (!profile) {
       throw new AppError('NOT_FOUND', 'Provider profile not found.', 404);
     }
-    // R17-E — no filter on detail: the provider's own categories, through the
-    // same scope function the list uses.
     const access = (await loadMapAccess(this.database.client, [profile])).get(profile.id);
-    const providerCategoryIds = marketCategories(profile, access);
-    // Sprint 6 — STRICT detail visibility, driven by the SAME service-area
-    // value the list uses. Detail and list must agree exactly: a request the
-    // feed hides but the detail endpoint serves is an access-control hole
-    // reachable by guessing an id.
-    //
-    // No `near` override here — an explicit query parameter may widen what a
-    // provider BROWSES, but it must not widen what they are authorised to
-    // open.
-    const serviceArea = toServiceArea(profile, null);
-    if (providerCategoryIds.length === 0 || !constrainsAnything(serviceArea)) {
-      throw new AppError('NOT_FOUND', 'Request not found.', 404);
-    }
-    const row = await this.requests.findAvailableForProvider(requestId, {
-      excludeSeekerUserId: profile.userId ?? null,
-      categoryIds: providerCategoryIds,
-      serviceArea,
-      access: access?.window,
-      excludeBidsByProviderId: profile.id,
-    });
+    const row = await findVisibleRequest(
+      this.database.client,
+      this.requests,
+      requestId,
+      profile,
+      access,
+    );
     if (!row) {
       // Foreign / deleted / cancelled / assigned / category-mismatch /
       // already-bid all collapse to 404 so a probing provider cannot
@@ -185,6 +184,31 @@ export class AvailableRequestsService {
     ]);
     return toSummary(row, bidCountByRequest.get(row.id) ?? 0, origin);
   }
+}
+
+/** Detail and pre-bid conversations have identical visibility. A browse
+ * override must never widen the approved categories or work area. */
+export async function findVisibleRequest(
+  db: PrismaTx,
+  requests: ServiceRequestRepository,
+  requestId: string,
+  profile: ProviderMarketplaceProfile,
+  access: MarketplaceAccess | undefined,
+): Promise<ServiceRequestForProvider | null> {
+  const categoryIds = marketCategories(profile, access);
+  const serviceArea = toServiceArea(profile, null);
+  if (!categoryIds.length || !constrainsAnything(serviceArea)) return null;
+  return requests.findAvailableForProvider(
+    requestId,
+    {
+      excludeSeekerUserId: profile.userId,
+      categoryIds,
+      serviceArea,
+      access: access?.window,
+      excludeBidsByProviderId: profile.id,
+    },
+    db,
+  );
 }
 
 function toSummary(

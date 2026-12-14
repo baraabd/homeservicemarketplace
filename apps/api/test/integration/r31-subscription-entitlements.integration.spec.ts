@@ -15,6 +15,7 @@ import { AuditService } from '../../src/modules/iam/audit/audit.service';
 import { MoneyCommandService } from '../../src/modules/money/application/money-command.service';
 import { SubscriptionActivationService } from '../../src/modules/money/domain/subscription-activation.service';
 import { EntitlementUsageService } from '../../src/modules/money/entitlements/entitlement-usage.service';
+import { hasPaidMembership } from '../../src/modules/money/entitlements/paid-membership';
 import { LedgerService } from '../../src/modules/money/ledger/ledger.service';
 import { MONEY_ACTIVATION_PARTICIPANT } from '../../src/modules/money/ports/activation.port';
 import {
@@ -747,6 +748,26 @@ dbDescribe('R31 subscription/entitlement atomicity and concurrency (real Postgre
         atEnd.expirePeriod(sub.id, active.result.subscriptionPeriodId, tx),
       ),
     ).resolves.toBe(false);
+  });
+
+  it('recognises a paid marketplace membership only in its confirmed window and for its owner', async () => {
+    const actor = 'otherProvider';
+    const id = h.actors[actor].providerProfileId!;
+    // Keep this window disjoint from the other fixture purchases.
+    const { result } = await confirm({ actor, confirmedAt: new Date(Date.now() + 400 * DAY) });
+    const start = new Date(result.periodStartsAt);
+    const end = new Date(result.periodEndsAt);
+    expect(await hasPaidMembership(h.prisma, id, new Date(start.getTime() - 1))).toBe(false);
+    expect(await hasPaidMembership(h.prisma, id, start)).toBe(true);
+    expect(await hasPaidMembership(h.prisma, h.actors.noPermission.providerProfileId!, start)).toBe(
+      false,
+    );
+    expect(await hasPaidMembership(h.prisma, id, end)).toBe(false);
+    await h.prisma.providerSubscription.update({
+      where: { id: result.subscriptionId },
+      data: { status: 'SUSPENDED' },
+    });
+    expect(await hasPaidMembership(h.prisma, id, start)).toBe(false);
   });
 
   it('preserves purchased immutable terms when a plan is retired and a newer version is published', async () => {

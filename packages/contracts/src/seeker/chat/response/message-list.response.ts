@@ -6,6 +6,12 @@ import type { MessageSummary } from './message-summary';
 // the id of the OLDEST message in the page; passing it back loads
 // older messages. The caller prepends those pages in chronological order.
 export interface MessageListResponse {
+  /** Only request inquiries carry this context. Booking chat is independent. */
+  inquiry?: {
+    canReply: boolean;
+    serviceName: string;
+    serviceNameAr: string;
+  };
   items: MessageSummary[];
   nextCursor: string | null;
 }

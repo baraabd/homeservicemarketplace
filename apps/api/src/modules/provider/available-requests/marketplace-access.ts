@@ -1,8 +1,13 @@
-import type { AnnualPlan, ProviderMapAccess } from '@homeservicemarketplace/contracts';
+import {
+  includesPreBidChat,
+  type AnnualPlan,
+  type ProviderMapAccess,
+} from '@homeservicemarketplace/contracts';
 import type { PrismaTx } from '@homeservicemarketplace/database';
 import type { MarketplaceWindow } from '../../../shared/geo/marketplace-window';
 import { isAnnualMarket, resolveAnnualMarketplace } from '../../annual-plans/annual-plan-resolver';
 import { jobCapacity } from '../../bookings/job-capacity';
+import { hasPaidMembership } from '../../money/entitlements/paid-membership';
 import { eligibleSpecialties, feedCategoryScope } from './feed-category-scope';
 
 interface ProviderScope {
@@ -47,6 +52,23 @@ export async function loadMapAccess(
     access.set(id, { plan, window, capacity });
   }
   return access;
+}
+
+/**
+ * A paid plan permits inquiries even when direct booking is disabled.
+ * Annual markets must never fall back to another market's subscription.
+ * Visible request and provider capability checks still apply independently.
+ */
+export async function canInquireBeforeBid(
+  db: PrismaTx,
+  profile: ProviderScope,
+  access: MarketplaceAccess | undefined,
+  now = new Date(),
+): Promise<boolean> {
+  if (isAnnualMarket(profile)) {
+    return access?.window.providerId === profile.id && includesPreBidChat(access.plan);
+  }
+  return hasPaidMembership(db, profile.id, now);
 }
 
 export function marketCategories(

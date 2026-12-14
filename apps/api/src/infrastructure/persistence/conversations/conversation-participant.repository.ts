@@ -1,11 +1,17 @@
 import { Injectable } from '@nestjs/common';
 import type {
+  Conversation,
   ConversationParticipant,
   ConversationParticipantRole,
   PrismaTx,
 } from '@homeservicemarketplace/database';
 
 import { PrismaService } from '../../prisma/prisma.service';
+import { SENT_OR_NOT_INQUIRY } from './conversation.repository';
+
+export type ParticipantWithContext = ConversationParticipant & {
+  conversation: Pick<Conversation, 'requestId' | 'bookingId'>;
+};
 
 export interface CreateParticipantInput {
   conversationId: string;
@@ -46,9 +52,16 @@ export class ConversationParticipantRepository {
     userId: string,
     role?: ConversationParticipantRole,
     tx?: PrismaTx,
-  ): Promise<ConversationParticipant | null> {
+  ): Promise<ParticipantWithContext | null> {
     return this.db(tx).conversationParticipant.findFirst({
-      where: { conversationId, userId, ...(role ? { role } : {}) },
+      where: {
+        conversationId,
+        userId,
+        ...(role ? { role } : {}),
+        conversation: { deletedAt: null },
+        OR: [{ role: 'PROVIDER' }, { conversation: SENT_OR_NOT_INQUIRY }],
+      },
+      include: { conversation: { select: { requestId: true, bookingId: true } } },
     });
   }
 
