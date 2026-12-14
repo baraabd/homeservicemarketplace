@@ -10,6 +10,7 @@
     "dev:prepare": "node scripts/dev/prepare-workspace.cjs",
     "dev:doctor": "node scripts/dev/preflight.cjs --check-only",
     "dev:repair": "node scripts/dev/repair.cjs",
+    "dev:bot": "pnpm --filter @homeservicemarketplace/api build && node scripts/dev/provider-bot.cjs",
     "runtime:check": "node scripts/runtime/toolchain.cjs",
     "preinstall": "node scripts/runtime/toolchain.cjs",
     "build": "turbo run build",
