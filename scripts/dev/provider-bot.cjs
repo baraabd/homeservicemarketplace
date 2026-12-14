@@ -415,7 +415,8 @@ async function run(db, values) {
 }
 
 async function main() {
-  if (process.argv.length > 2) throw new FixtureError('Run node scripts/dev/provider-bot.cjs without arguments.');
+  if (process.argv.length > 2)
+    throw new FixtureError('Run node scripts/dev/provider-bot.cjs without arguments.');
   const values = await readApiEnvironment(ROOT);
   assertLocal(values);
   process.chdir(join(ROOT, 'apps', 'api'));

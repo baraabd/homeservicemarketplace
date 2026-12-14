@@ -395,3 +395,61 @@ describe('anonymous session discovery and refreshable access expiry', () => {
     }
   });
 });
+
+describe('provider session while completing a long application', () => {
+  const review = '/v1/me/provider/onboarding/review';
+  const unread = '/v1/me/notifications/unread-count';
+  const refresh = '/v1/auth/refresh';
+
+  it('rotates once before consent review and notification reads and sends consent once with fresh CSRF', async () => {
+    setCsrfCookie('near-expiry');
+    const order: string[] = [];
+    mock.onGet('/v1/auth/session').reply(200, { id: 'provider' }, { 'x-access-ttl-seconds': '1' });
+    mock.onPost(refresh).reply(() => {
+      order.push('refresh');
+      setCsrfCookie('renewed');
+      return [200, { tokens: null }, { 'x-access-ttl-seconds': '600' }];
+    });
+    mock.onGet(review).reply(() => {
+      order.push('review');
+      return [200, { draftVersion: 4 }];
+    });
+    mock.onGet(unread).reply(() => {
+      order.push('notifications');
+      return [200, { count: 0 }];
+    });
+    mock.onPatch('/v1/me/provider/onboarding/steps/CONSENT').reply(200, {});
+    await api.get('/v1/auth/session');
+    await Promise.all([api.get(review), api.get(unread)]);
+    await api.patch('/v1/me/provider/onboarding/steps/CONSENT', { version: 4 });
+    expect(order[0]).toBe('refresh');
+    expect(order).toHaveLength(3);
+    expect(mock.history.post).toHaveLength(1);
+    expect(mock.history.patch).toHaveLength(1);
+    expect(mock.history.patch[0]!.headers!['X-CSRF-Token']).toBe('renewed');
+  });
+
+  it('does not send a protected write after the session is refused', async () => {
+    setCsrfCookie('ended-session');
+    mock.onGet('/v1/auth/session').reply(200, { id: 'provider' }, { 'x-access-ttl-seconds': '0' });
+    mock.onPost(refresh).reply(401, {});
+    await api.get('/v1/auth/session');
+    await expect(api.patch('/v1/me/provider/onboarding/steps/CONSENT', {})).rejects.toMatchObject({
+      response: { status: 401 },
+    });
+    expect(mock.history.post).toHaveLength(1);
+    expect(mock.history.patch).toHaveLength(0);
+  });
+
+  it('never applies an old deadline to another session or retries failed login', async () => {
+    setCsrfCookie('previous-session');
+    mock.onGet('/v1/auth/session').reply(200, { id: 'provider' }, { 'x-access-ttl-seconds': '0' });
+    mock.onGet(review).reply(200, {});
+    mock.onPost('/v1/auth/login').reply(401);
+    await api.get('/v1/auth/session');
+    await expect(api.post('/v1/auth/login')).rejects.toMatchObject({ response: { status: 401 } });
+    setCsrfCookie('different-session');
+    await api.get(review);
+    expect(mock.history.post.map((request) => request.url)).toEqual(['/v1/auth/login']);
+  });
+});

@@ -227,6 +227,11 @@ describe('Phase 4 — a portfolio upload is unsaved work for the exit contract',
     expect(await screen.findByTestId('technical-recovery-PORTFOLIO')).toHaveTextContent(
       'The photo was not saved',
     );
+    // Reporting happens immediately, even when the user never chooses deferral.
+    await waitFor(() =>
+      expect(mock.history.post.filter((r) => r.url?.includes('/incidents/report'))).toHaveLength(1),
+    );
+    expect(mock.history.post.find((r) => r.url?.endsWith('/deferred-steps'))).toBeUndefined();
     fireEvent.click(screen.getByRole('button', { name: 'Continue and complete later' }));
     await waitFor(() => expect(router.state.location.pathname).toBe('/provider/onboarding'));
     const reports = mock.history.post.filter((r) => r.url?.includes('/incidents/report'));
@@ -269,6 +274,23 @@ describe('Phase 4 — a portfolio upload is unsaved work for the exit contract',
     await screen.findByTestId('onboarding-exit-blocked');
   });
 
+  it('lets the provider explicitly skip the optional photo when the technical reminder is unavailable', async () => {
+    preparePortfolioUpload.mockRejectedValue(
+      Object.assign(new AxiosError('unavailable'), { response: { status: 503 } }),
+    );
+    mock.onPost('/v1/technical/incidents/report').reply(202, { id: 'photo-reminder' });
+    mock.onPost('/v1/me/provider/onboarding/deferred-steps').reply(503);
+    const router = renderTask();
+    await startPortfolioUpload();
+    fireEvent.click(await screen.findByRole('button', { name: 'Continue and complete later' }));
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Continue without a photo reminder' }),
+    );
+    await waitFor(() => expect(router.state.location.pathname).toBe('/provider/onboarding'));
+    expect(mock.history.post.filter((r) => r.url?.includes('/incidents/report'))).toHaveLength(1);
+    expect(uploadPortfolioFile).not.toHaveBeenCalled();
+  });
+
   it.each([401, 403, 422])(
     'does not offer technical continuation for an HTTP%s auth or validation failure',
     async (status) => {
@@ -279,6 +301,7 @@ describe('Phase 4 — a portfolio upload is unsaved work for the exit contract',
       await startPortfolioUpload();
       await screen.findByTestId('portfolio-error');
       expect(screen.queryByTestId('technical-recovery-PORTFOLIO')).toBeNull();
+      expect(mock.history.post.find((r) => r.url?.includes('/incidents/report'))).toBeUndefined();
     },
   );
 

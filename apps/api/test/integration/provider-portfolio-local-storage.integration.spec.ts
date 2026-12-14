@@ -11,7 +11,7 @@ import { APP_FILTER, Reflector } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
 import type { PrismaClient } from '@homeservicemarketplace/database';
 import type { ProviderPortfolioItem } from '@homeservicemarketplace/contracts';
-import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import request from 'supertest';
@@ -50,6 +50,7 @@ d('Provider portfolio HTTP lifecycle with real local storage and Postgres', () =
   let prisma: PrismaClient;
   let app: INestApplication;
   let storageRoot: string;
+  let values: Record<string, unknown>;
   let imageBytes: Buffer[];
   let lock: HeldLock | undefined;
 
@@ -175,7 +176,7 @@ d('Provider portfolio HTTP lifecycle with real local storage and Postgres', () =
     const { CsrfGuard } = require('../../src/modules/iam/authentication/guards/csrf.guard');
     const { RolesGuard } = require('../../src/modules/iam/authorization/guards/roles.guard');
 
-    const values: Record<string, unknown> = {
+    values = {
       STORAGE_DRIVER: 'local',
       LOCAL_STORAGE_DIR: storageRoot,
       PUBLIC_API_URL: 'http://localhost:4000',
@@ -292,6 +293,82 @@ d('Provider portfolio HTTP lifecycle with real local storage and Postgres', () =
       .send(imageBytes[0])
       .expect(409);
     await expectOwnerBytes(first.item, imageBytes[0]);
+  });
+
+  it('attaches a second work sample after a native checkout acquired two populated roots', async () => {
+    const { ensureLocalRootMarker } = require('../../src/infrastructure/storage/storage-root');
+    const workspace = storageRoot;
+    const api = join(workspace, 'apps', 'api');
+    const original = { ...values };
+    const cwd = jest.spyOn(process, 'cwd');
+    try {
+      await mkdir(api, { recursive: true });
+      await writeFile(
+        join(workspace, 'package.json'),
+        JSON.stringify({ name: 'homeservicemarketplace' }),
+      );
+      await writeFile(join(workspace, 'pnpm-workspace.yaml'), 'packages: []');
+      cwd.mockReturnValue(api);
+      storageRoot = join(api, '.media-uploads');
+      values.LOCAL_STORAGE_DIR = storageRoot;
+      const previous = await uploadAndAttach(imageBytes[0], 'Previous sample');
+      storageRoot = join(workspace, '.media-uploads');
+      await ensureLocalRootMarker(storageRoot, 'public');
+      Object.assign(values, {
+        LOCAL_STORAGE_DIR: undefined,
+        NATIVE_LOCAL_MEDIA: true,
+        NODE_ENV: 'development',
+        APP_ENV: 'dev',
+      });
+      const current = await uploadAndAttach(imageBytes[1], 'New sample');
+      await expectOwnerBytes(previous.item, imageBytes[0]);
+      await expectOwnerBytes(current.item, imageBytes[1]);
+      currentUser = { id: OTHER };
+      await request(app.getHttpServer()).get(previous.item.media.url).expect(404);
+      await request(app.getHttpServer()).get(current.item.media.url).expect(404);
+    } finally {
+      cwd.mockRestore();
+      storageRoot = workspace;
+      values = original;
+    }
+  });
+
+  it('resolves an earlier optional reminder once after saving from an accepted profile', async () => {
+    const incident = await prisma.technicalIncident.create({
+      data: {
+        fingerprint: P,
+        title: 'Synthetic image outage',
+        route: '/v1/media/presigned-url',
+        code: 'DEPENDENCY_UNAVAILABLE',
+      },
+    });
+    try {
+      await prisma.providerOnboardingDraft.create({
+        data: {
+          providerProfileId: PROFILE,
+          currentStep: 'PORTFOLIO',
+          policyVersion: 'p1',
+          version: 3,
+        },
+      });
+      const reminder = await prisma.providerOnboardingDeferral.create({
+        data: { providerProfileId: PROFILE, taskId: 'PORTFOLIO', incidentId: incident.id },
+      });
+      await uploadAndAttach(imageBytes[0], 'Later photo');
+      expect(
+        await prisma.providerOnboardingDeferral.findUniqueOrThrow({ where: { id: reminder.id } }),
+      ).toMatchObject({ resolvedAt: expect.any(Date) });
+      await uploadAndAttach(imageBytes[1], 'Another photo');
+      expect(
+        await prisma.providerOnboardingDraft.findUniqueOrThrow({
+          where: { providerProfileId: PROFILE },
+        }),
+      ).toMatchObject({ version: 4 });
+    } finally {
+      await prisma.providerOnboardingDeferral.deleteMany({ where: { incidentId: incident.id } });
+      await prisma.providerOnboardingDraft.deleteMany({ where: { providerProfileId: PROFILE } });
+      await prisma.technicalIncident.delete({ where: { id: incident.id } });
+    }
   });
 
   it('reports truly missing bytes as 404, preserves the editable item and recovers through a fresh upload', async () => {

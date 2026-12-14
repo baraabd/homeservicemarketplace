@@ -225,6 +225,7 @@ test.describe('onboarding v2 — the full-screen shell', () => {
 
       const controls = [
         page.getByTestId('onboarding-v2-close'),
+        page.getByTestId('onboarding-v2-sign-out'),
         page.getByTestId('task-row-BASICS_IDENTITY'),
         // The approved hub action names its destination — "Start: <section>"
         // — so the section of the task the SERVER nominated is in the label.
@@ -282,6 +283,23 @@ test.describe('onboarding v2 — the full-screen shell', () => {
     await expect(page).toHaveURL(/\/select$/);
     await expect(page.getByTestId('hub-task-list')).toHaveCount(0);
     await expect(page.getByTestId('provider-bottom-nav')).toHaveCount(0);
+  });
+
+  test('a provider can sign out on a narrow phone and sign in as a customer', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    await openHub(page, { lang: 'ar' });
+    const signOut = page.getByRole('button', { name: /تسجيل الخروج/ });
+    await expect(signOut).toBeVisible();
+    await expectNoHorizontalPageOverflow(page);
+    const logout = page.waitForRequest(
+      (req) => req.method() === 'POST' && req.url().endsWith('/v1/auth/logout'),
+    );
+    await signOut.click();
+    await logout;
+    await expect(page).toHaveURL(/\/select$/);
+    await page.getByTestId('app-card-seeker').click();
+    await expect(page).toHaveURL(/\/login$/);
+    await expect(page.getByTestId('auth-hero-seeker')).toBeVisible();
   });
 });
 

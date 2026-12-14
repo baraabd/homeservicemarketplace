@@ -34,6 +34,8 @@ export interface PrepareEvidenceUploadRequest {
   sizeBytes: number;
   /** Display only. Sanitised server-side and never used to build a path. */
   filename?: string | null;
+  /** Replace only this provider's exact unfinalized preparation after a content conflict. */
+  replacePreparedAssetId?: string;
 }
 
 export interface PrepareEvidenceUploadResponse {
@@ -94,6 +96,10 @@ export type EvidenceUploadReasonCode =
   | 'UNRECOGNISED_FORMAT'
   | 'DECLARED_TYPE_MISMATCH'
   | 'ALREADY_FINALIZED'
+  | 'CONTENT_ALREADY_STORED'
+  | 'MEDIA_STORAGE_MISCONFIGURED'
+  | 'MEDIA_STORAGE_ACCESS_DENIED'
+  | 'MEDIA_STORAGE_UNAVAILABLE'
   | 'UPLOAD_EXPIRED'
   | 'OBJECT_MISMATCH'
   | 'INCONSISTENT_STATE';

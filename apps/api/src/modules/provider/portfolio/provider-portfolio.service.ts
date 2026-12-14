@@ -23,6 +23,7 @@ import {
 } from '../../../infrastructure/storage/portfolio-storage-policy';
 import { ALLOWED_IMAGE_TYPES } from '../../../infrastructure/storage/content-type';
 import { isAnnualMarket, resolveAnnualPlan } from '../../annual-plans/annual-plan-resolver';
+import { resolvePortfolioReminder } from '../onboarding/resolve-portfolio-reminder';
 import { LIVE_PORTFOLIO_ASSET } from '../../media/portfolio-media.service';
 import {
   PortfolioImageDecoderUnavailableError,
@@ -259,7 +260,7 @@ export class ProviderPortfolioService {
             where: { storageKey: input.storageKey },
             select: { id: true },
           });
-          return client.providerPortfolioItem.create({
+          const item = await client.providerPortfolioItem.create({
             data: {
               providerProfileId: profileId,
               mediaAssetId: asset.id,
@@ -276,6 +277,9 @@ export class ProviderPortfolioService {
             },
             select: ITEM_SELECT,
           });
+          // A photo added from the profile after onboarding also fulfils the reminder.
+          await resolvePortfolioReminder(client, profileId, item.createdAt);
+          return item;
         },
         { isolationLevel: 'ReadCommitted' },
       )

@@ -180,6 +180,14 @@ for (const lang of ['ar', 'en'] as const) {
     await page.getByTestId('portfolio-consent-agree').click();
     const recovery = page.getByTestId('technical-recovery-PORTFOLIO');
     await expect(recovery).toBeVisible();
+    await expect
+      .poll(() => calls.filter((call) => call.route.endsWith('/incidents/report')).length)
+      .toBe(1);
+    expect(calls.find((call) => call.route.endsWith('/incidents/report'))?.body).toMatchObject({
+      application: 'PROVIDER',
+      operation: 'portfolio_upload',
+      requestId: 'photo-fault',
+    });
     await expectNoHorizontalPageOverflow(page);
     const accessibility = await new AxeBuilder({ page })
       .include('[data-testid="technical-recovery-PORTFOLIO"]')

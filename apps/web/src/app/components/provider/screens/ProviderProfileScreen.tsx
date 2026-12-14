@@ -11,6 +11,7 @@
 import { lazy, useState } from 'react';
 import { AsyncBoundary } from '../../../AsyncBoundary';
 import { useLang } from '../../../i18n/LanguageContext';
+import { ProviderAvatar } from '../ProviderProfilePreview';
 import { JobClusterSettings } from '../JobClusterRadiusSelect';
 import { PortfolioSection } from '../portfolio/PortfolioSection';
 import { ProviderVerificationScreen } from '../../../features/provider-verification/components/ProviderVerificationScreen';
@@ -215,7 +216,7 @@ export function ProviderProfileScreen() {
         className="absolute inset-0 flex flex-col bg-slate-50 dark:bg-slate-900 overflow-y-auto"
         style={{ scrollbarWidth: 'none' }}
       >
-        <div className="bg-gradient-to-br from-blue-600 via-indigo-600 to-purple-700 px-5 pt-6 pb-8 relative overflow-hidden">
+        <div className="relative shrink-0 overflow-hidden bg-linear-to-br from-pv-hero-from to-pv-hero-to px-5 pt-6 pb-8">
           <div className="absolute -top-6 -end-6 w-28 h-28 rounded-full bg-white/10" />
           <p className="text-white relative" style={{ fontSize: '20px', fontWeight: 800 }}>
             {L.onboardingTitle}
@@ -269,7 +270,7 @@ export function ProviderProfileScreen() {
         className="absolute inset-0 flex flex-col bg-slate-50 dark:bg-slate-900 overflow-y-auto"
         style={{ scrollbarWidth: 'none' }}
       >
-        <div className="bg-gradient-to-br from-blue-600 via-indigo-600 to-purple-700 px-5 pt-6 pb-8 relative overflow-hidden">
+        <div className="relative shrink-0 overflow-hidden bg-linear-to-br from-pv-hero-from to-pv-hero-to px-5 pt-6 pb-8">
           <div className="absolute -top-6 -end-6 w-28 h-28 rounded-full bg-white/10" />
           <div className="flex items-center gap-4 relative">
             <div className="w-20 h-20 rounded-3xl bg-white/20 border-2 border-white/30" />
@@ -307,37 +308,47 @@ export function ProviderProfileScreen() {
 
   const memberSince = formatMemberSince(profile.createdAt, lang === 'ar' ? 'ar' : 'en');
   const ratingDisplay = profile.reviewCount > 0 ? `${profile.ratingAvg.toFixed(1)}★` : '—';
-  const proLabel = profile.topPro ? L.level : L.levelStandard;
+  const profession = profile.headline?.trim();
 
   return (
     <div
       className="absolute inset-0 flex flex-col bg-slate-50 dark:bg-slate-900 overflow-y-auto"
       style={{ scrollbarWidth: 'none' }}
     >
-      {/* Hero */}
-      <div className="bg-gradient-to-br from-blue-600 via-indigo-600 to-purple-700 px-5 pt-6 pb-8 relative overflow-hidden">
+      {/* The gallery can be taller than the viewport. Keep the header at its
+          natural height so the scroll container never clips the profile. */}
+      <header
+        data-testid="provider-profile-header"
+        className="relative shrink-0 overflow-hidden bg-linear-to-br from-pv-hero-from to-pv-hero-to px-5 pt-6 pb-8"
+      >
         <div className="absolute -top-6 -end-6 w-28 h-28 rounded-full bg-white/10" />
         <div className="flex items-center gap-4 relative">
-          <div className="w-20 h-20 rounded-3xl bg-white/20 border-2 border-white/30 flex items-center justify-center">
-            <span className="text-white" style={{ fontSize: '24px', fontWeight: 900 }}>
-              {profile.initials}
-            </span>
+          <div
+            aria-hidden="true"
+            className="grid size-20 shrink-0 place-items-center overflow-hidden rounded-3xl border-2 border-white/30 bg-white/20 text-pv-hero font-bold text-white"
+          >
+            <ProviderAvatar avatarUrl={profile.avatarUrl} displayName={profile.displayName} />
           </div>
-          <div>
-            <p className="text-white" style={{ fontSize: '20px', fontWeight: 800 }}>
-              {profile.displayName}
+          <div className="min-w-0 text-pv-hero-fg [overflow-wrap:anywhere]">
+            <h1 className="text-pv-display font-bold leading-pv-heading">
+              <bdi>{profile.displayName}</bdi>
+            </h1>
+            <p className="mt-1 text-pv-body font-semibold">
+              <bdi>{profession || (profile.topPro ? L.level : L.levelStandard)}</bdi>
             </p>
-            <div className="flex items-center gap-1 mt-0.5">
-              <Award size={12} className="text-amber-300" />
-              <span className="text-white/70" style={{ fontSize: '12px' }}>
-                {proLabel}
-              </span>
+            <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-pv-help leading-pv-help">
+              {profile.topPro && profession && (
+                <span className="inline-flex items-center gap-1">
+                  <Award size={14} aria-hidden="true" />
+                  {L.level}
+                </span>
+              )}
+              {memberSince && (
+                <span>
+                  {L.memberSince} {memberSince}
+                </span>
+              )}
             </div>
-            {memberSince && (
-              <p className="text-white/50 mt-0.5" style={{ fontSize: '11px' }}>
-                {L.memberSince} {memberSince}
-              </p>
-            )}
           </div>
         </div>
         {/* Stats */}
@@ -347,17 +358,16 @@ export function ProviderProfileScreen() {
             { val: ratingDisplay, label: L.rating },
             { val: String(profile.reviewCount), label: L.reviews },
           ].map((s) => (
-            <div key={s.label} className="bg-white/15 rounded-2xl py-3 flex flex-col items-center">
-              <span className="text-white" style={{ fontSize: '15px', fontWeight: 800 }}>
-                {s.val}
-              </span>
-              <span className="text-white/60" style={{ fontSize: '10px' }}>
-                {s.label}
-              </span>
+            <div
+              key={s.label}
+              className="flex flex-col items-center rounded-2xl bg-black/10 px-1 py-3 text-center text-pv-hero-fg"
+            >
+              <span className="text-pv-heading font-bold">{s.val}</span>
+              <span className="text-pv-help">{s.label}</span>
             </div>
           ))}
         </div>
-      </div>
+      </header>
 
       <div className="px-4 -mt-3 z-10 relative">
         {/* Availability toggle */}
@@ -379,20 +389,22 @@ export function ProviderProfileScreen() {
               >
                 {availabilityLabel}
               </p>
-              <p className="text-slate-400" style={{ fontSize: '11px' }}>
-                {availabilityHint}
-              </p>
+              <p className="text-pv-help text-pv-muted">{availabilityHint}</p>
             </div>
           </div>
           <button
+            type="button"
             onClick={handleAvailabilityToggle}
             disabled={availabilityMut.isPending}
-            className={`w-12 h-7 rounded-full border-2 transition-all duration-300 flex items-center px-0.5 disabled:opacity-60 ${isOnline ? 'bg-green-500 border-green-500' : 'bg-slate-300 border-slate-300'}`}
+            className="grid size-12 shrink-0 place-items-center rounded-full focus-visible:outline-2 focus-visible:outline-pv-accent disabled:opacity-60"
             aria-label={availabilityLabel}
+            aria-pressed={isOnline}
           >
-            <div
-              className={`w-5 h-5 rounded-full bg-white shadow-sm transition-transform duration-300 ${isOnline ? 'translate-x-5' : 'translate-x-0'}`}
-            />
+            <span
+              className={`flex h-7 w-12 items-center rounded-full px-1 transition-colors ${isOnline ? 'justify-end bg-green-700' : 'justify-start bg-slate-500'}`}
+            >
+              <span className="size-5 rounded-full bg-white shadow-sm" />
+            </span>
           </button>
         </div>
         {availabilityMut.isError && (

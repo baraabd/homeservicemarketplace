@@ -4,7 +4,11 @@ import type {
   ProviderOnboardingDeferral,
   ProviderOnboardingIssue,
 } from '@homeservicemarketplace/contracts';
-import { DEFERABLE_ONBOARDING_TASKS, TITLE_MAX_LENGTH } from '@homeservicemarketplace/contracts';
+import {
+  DEFERABLE_ONBOARDING_TASKS,
+  PROVIDER_BIO_MAX_LENGTH,
+  TITLE_MAX_LENGTH,
+} from '@homeservicemarketplace/contracts';
 import { AppError } from '../../../shared/errors/app-error';
 import {
   isValidTimezone,
@@ -130,7 +134,9 @@ export function validateDeferredData(
     ...(Object.hasOwn(data, 'headline')
       ? { headline: validPublicText(data.headline, MIN_HEADLINE_LENGTH, TITLE_MAX_LENGTH) }
       : {}),
-    ...(Object.hasOwn(data, 'bio') ? { bio: validPublicText(data.bio, MIN_BIO_LENGTH, 2000) } : {}),
+    ...(Object.hasOwn(data, 'bio')
+      ? { bio: validPublicText(data.bio, MIN_BIO_LENGTH, PROVIDER_BIO_MAX_LENGTH) }
+      : {}),
     ...(Object.hasOwn(data, 'additionalInformation')
       ? { additionalInformation: validPublicText(data.additionalInformation, 0, 2000) }
       : {}),
@@ -155,7 +161,7 @@ export function remainingDeferredData(
     remaining.headline = pending.headline;
   if (
     pending.bio !== undefined &&
-    !publicTextApplied(written.bio, persisted.bio, MIN_BIO_LENGTH, 2000)
+    !publicTextApplied(written.bio, persisted.bio, MIN_BIO_LENGTH, PROVIDER_BIO_MAX_LENGTH)
   )
     remaining.bio = pending.bio;
   if (

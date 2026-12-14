@@ -232,6 +232,9 @@ async function run(data) {
       .getByPlaceholder('Write a short bio…', { exact: true })
       .fill('Verified provider journey profile');
     await expect(fullName).toHaveValue('Provider Journey');
+    await expect(page.getByTestId('customer-preview')).toContainText(
+      'Verified provider journey profile',
+    );
     const profileSaved = responseTo('/v1/me/profile', 'PATCH');
     const providerSaved = responseTo('/v1/me/provider/profile', 'PATCH');
     await page.getByRole('button', { name: 'Save Changes', exact: true }).click();
@@ -241,6 +244,7 @@ async function run(data) {
       firstName: 'Provider',
       lastName: 'Journey',
       bio: 'Verified provider journey profile',
+      personalBio: initialProfile.personalBio,
       availability: 'ONLINE',
       serviceAreaCountry: 'Syria',
       serviceAreaCountryCode: 'SY',

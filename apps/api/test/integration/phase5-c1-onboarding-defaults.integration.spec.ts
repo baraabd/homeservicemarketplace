@@ -251,6 +251,20 @@ d('Phase 5 C1 — onboarding defaults are race-safe (real Postgres)', () => {
       expect((await profileRow()).headline).toBe('Painting professional');
     });
 
+    it('refreshes only untouched generated titles when a provider switches service', async () => {
+      await makeProfile();
+      await service.apply(PROFILE, { suggestedTitle: 'Plumber' });
+      await service.releaseGeneratedHeadline(PROFILE, (await draftRow()).data, prisma);
+      await service.apply(PROFILE, { suggestedTitle: 'Electrician' });
+      expect((await profileRow()).headline).toBe('Electrician');
+
+      // Explicitly saving identical text still makes it the provider's title.
+      await service.recordExplicitHeadline(PROFILE, prisma);
+      await service.releaseGeneratedHeadline(PROFILE, (await draftRow()).data, prisma);
+      await service.apply(PROFILE, { suggestedTitle: 'Painter' });
+      expect((await profileRow()).headline).toBe('Electrician');
+    });
+
     it('NEVER overwrites a headline the provider wrote', async () => {
       await makeProfile({ headline: 'The best painter in Aleppo' });
       await service.apply(PROFILE, { suggestedTitle: 'Painting professional' });

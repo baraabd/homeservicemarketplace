@@ -141,6 +141,32 @@ describe('technical incident privacy and deferral policy', () => {
     });
     expect(JSON.stringify(safe)).not.toContain('private');
   });
+  it('groups signed portfolio PUT failures without exposing a storage key and labels saves separately', () => {
+    const failure = { code: 'DEPENDENCY_UNAVAILABLE', statusCode: 503 };
+    const storage = sanitizeFailure({
+      ...failure,
+      source: 'SERVER',
+      method: 'PUT',
+      route: '/v1/media/uploads/portfolio-staging/private-owner/private-file.jpg?sig=private',
+    })!;
+    const browser = sanitizeFailure({
+      ...failure,
+      source: 'FRONTEND',
+      route: '/v1/media/uploads/portfolio',
+      onboardingStep: 'PORTFOLIO',
+    })!;
+    expect(storage).toMatchObject({
+      operation: 'portfolio_upload',
+      application: 'PROVIDER',
+      route: '/v1/media/uploads/portfolio',
+      fingerprint: browser.fingerprint,
+    });
+    expect(JSON.stringify(storage)).not.toContain('private');
+    const attach = { ...failure, source: 'SERVER' as const, route: '/v1/me/provider/portfolio' };
+    expect(sanitizeFailure({ ...attach, method: 'POST' })?.operation).toBe('portfolio_save');
+    expect(sanitizeFailure({ ...attach, method: 'GET' })?.operation).toBeNull();
+  });
+
   it('does not describe read failures as request publication or draft saving', () => {
     for (const route of ['/v1/me/requests', '/v1/me/request-intakes/private-id']) {
       expect(

@@ -190,6 +190,7 @@ const EN: ReviewCopy = {
     // done their part and is waiting on us. Telling them a field is required
     // says they have not.
     'serviceCategories:AWAITING_REVIEW': 'Your services are with us for review.',
+    'specialties:OUT_OF_RANGE': 'Remove extra services to fit your current plan.',
     'specialties:REQUIRED': 'Choose at least one specialty you work in.',
     'specialties:AWAITING_REVIEW': 'Your specialties are with us for review.',
     'yearsOfExperience:OUT_OF_RANGE': 'Check the number of years you entered.',
@@ -297,6 +298,7 @@ const AR: ReviewCopy = {
     'consent:REQUIRED': 'وافق على الشروط أدناه لإرسال طلبك.',
     'phoneNumber:NOT_VERIFIED': 'أكّد رقم هاتفك.',
     'serviceCategories:AWAITING_REVIEW': 'خدماتك قيد المراجعة لدينا.',
+    'specialties:OUT_OF_RANGE': 'ألغِ اختيار الخدمات الزائدة عن الحد المتاح في باقتك.',
     'specialties:REQUIRED': 'اختر تخصصاً واحداً على الأقل.',
     'specialties:AWAITING_REVIEW': 'تخصصاتك قيد المراجعة لدينا.',
     'yearsOfExperience:OUT_OF_RANGE': 'راجع عدد السنوات الذي أدخلته.',

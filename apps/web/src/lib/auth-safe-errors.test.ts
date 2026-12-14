@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { otpErrorMessage, registrationErrorMessage } from './auth-errors';
+import { otpErrorMessage } from './auth-errors';
+import { registrationErrorMessage } from './registration-errors';
 
 describe('R04 safe authentication messages', () => {
   it('never renders a raw registration provider or database message', () => {

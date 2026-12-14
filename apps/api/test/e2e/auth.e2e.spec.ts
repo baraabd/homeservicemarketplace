@@ -460,6 +460,7 @@ describe('Authentication controller (e2e)', () => {
       // The browser must retain CSRF after the access token expires so an
       // in-progress request draft can refresh rather than forcing sign-in.
       expect(maxAge('hsm_csrf')).toBeGreaterThan(maxAge('hsm_at'));
+      expect(Number(res.headers['x-access-ttl-seconds'])).toBe(maxAge('hsm_at'));
       expect(Math.abs(maxAge('hsm_csrf') - maxAge('hsm_rt'))).toBeLessThanOrEqual(1);
     });
 

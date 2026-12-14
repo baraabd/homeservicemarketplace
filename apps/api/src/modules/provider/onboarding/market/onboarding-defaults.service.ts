@@ -52,6 +52,9 @@ import { seedPrimarySpecialty } from './primary-specialty-default';
  *  `advanceIfVersion` path. Using it needs no migration and no new table,
  *  which is why the alternative — a column on the profile — was not taken. */
 export const GENERATED_HEADLINE_STAMP = 'v2GeneratedHeadlineAt';
+// Only new generated titles have proof of their original value. Never
+// infer ownership from a translated suggestion or a legacy timestamp.
+const GENERATED_HEADLINE_VALUE = 'v2GeneratedHeadlineValue';
 
 /**
  * Provenance for the service radius.
@@ -114,6 +117,7 @@ export interface DerivedRadiusProvenance {
  */
 export const SERVER_OWNED_DRAFT_KEYS: readonly string[] = [
   GENERATED_HEADLINE_STAMP,
+  GENERATED_HEADLINE_VALUE,
   DERIVED_RADIUS_STAMP,
 ];
 
@@ -310,6 +314,36 @@ export class ProviderOnboardingDefaultsService {
     return radius.suggestedKm;
   }
 
+  /** A manual edit, even to identical text, ends automatic title updates. */
+  async recordExplicitHeadline(id: string, tx: PrismaTx): Promise<void> {
+    await this.mergeDraftData(tx, id, { [GENERATED_HEADLINE_VALUE]: null });
+  }
+
+  /** Release only an untouched generated title alongside a primary service
+   * change. The normal defaults routine then seeds the replacement, if any. */
+  async releaseGeneratedHeadline(id: string, draftData: unknown, tx: PrismaTx): Promise<void> {
+    if (!draftData || typeof draftData !== 'object') return;
+    const generated = (draftData as Record<string, unknown>)[GENERATED_HEADLINE_VALUE];
+    if (typeof generated !== 'string') return;
+    const released = await tx.providerProfile.updateMany({
+      where: {
+        id,
+        headline: generated,
+        status: { in: ['DRAFT', 'REJECTED'] },
+        profileCorrections: {
+          none: { status: { in: ['REQUESTED', 'SUBMITTED'] }, fields: { has: 'headline' } },
+        },
+      },
+      data: { headline: null },
+    });
+    if (released.count === 1) {
+      await this.mergeDraftData(tx, id, {
+        [GENERATED_HEADLINE_STAMP]: null,
+        [GENERATED_HEADLINE_VALUE]: null,
+      });
+    }
+  }
+
   /**
    * The provider chose a radius themselves. Drop our claim on it.
    *
@@ -472,6 +506,7 @@ export class ProviderOnboardingDefaultsService {
     // mean a lost race also lost the provider their future suggestion.
     await this.mergeDraftData(db, id, {
       [GENERATED_HEADLINE_STAMP]: new Date().toISOString(),
+      [GENERATED_HEADLINE_VALUE]: title,
     });
 
     this.log.log({ msg: 'onboarding.defaults.headline_seeded', providerProfileId: id });

@@ -389,12 +389,27 @@ describe('ProviderController (e2e)', () => {
       }
     });
 
-    it('rejects oversize bio (MaxLength 500)', async () => {
+    it('accepts a full onboarding bio without truncating it in the provider editor', async () => {
+      const bio = 'س'.repeat(2000);
+      providerService.update.mockResolvedValue({ profile: { ...PROFILE_FIXTURE, bio } });
+      await request(app.getHttpServer())
+        .patch('/v1/me/provider/profile')
+        .set('Cookie', 'hsm_csrf=tok')
+        .set('X-CSRF-Token', 'tok')
+        .send({ bio })
+        .expect(200);
+      expect(providerService.update).toHaveBeenCalledWith(
+        'user-1',
+        expect.objectContaining({ bio }),
+      );
+    });
+
+    it('rejects an oversize provider bio (MaxLength 2000)', async () => {
       const res = await request(app.getHttpServer())
         .patch('/v1/me/provider/profile')
         .set('Cookie', 'hsm_csrf=tok')
         .set('X-CSRF-Token', 'tok')
-        .send({ bio: 'x'.repeat(501) });
+        .send({ bio: 'x'.repeat(2001) });
       expect(res.status).toBe(400);
       expect(res.body?.error?.code).toBe('VALIDATION_ERROR');
     });

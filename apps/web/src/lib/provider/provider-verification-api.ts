@@ -2,12 +2,14 @@ import type {
   CreateVerificationCaseResponse,
   CurrentVerificationCaseResponse,
   FinalizeEvidenceUploadResponse,
+  PrepareEvidenceUploadRequest,
   PrepareEvidenceUploadResponse,
   ProviderCapabilitiesResponse,
   VerificationDocumentKindCode,
 } from '@homeservicemarketplace/contracts';
 
-import { api, getCsrfToken } from '../api';
+import { isAxiosError } from 'axios';
+import { api } from '../api';
 
 // Sprint 9B.11 — typed wrappers around the provider's own verification surface.
 //
@@ -66,67 +68,52 @@ export interface EvidenceUploadInput {
 export async function uploadEvidence(
   input: EvidenceUploadInput,
 ): Promise<FinalizeEvidenceUploadResponse> {
-  const { data: prepared } = await api.post<PrepareEvidenceUploadResponse>(
-    '/v1/me/provider/verification/evidence/prepare',
-    {
-      kind: input.kind,
-      serviceCategoryId: input.serviceCategoryId ?? null,
-      declaredMimeType: input.file.type,
-      sizeBytes: input.file.size,
-      filename: input.file.name,
-    },
-  );
+  const path = '/v1/me/provider/verification/evidence';
+  const request: PrepareEvidenceUploadRequest = {
+    kind: input.kind,
+    serviceCategoryId: input.serviceCategoryId ?? null,
+    declaredMimeType: input.file.type,
+    sizeBytes: input.file.size,
+    filename: input.file.name,
+  };
+  const prepare = async (replacePreparedAssetId?: string) => {
+    const { data } = await api.post<PrepareEvidenceUploadResponse>(
+      `${path}/prepare`,
+      replacePreparedAssetId ? { ...request, replacePreparedAssetId } : request,
+    );
+    return data;
+  };
+  // The shared client sets CSRF, rotates expired sessions and reports
+  // transport errors. A File keeps the payload replayable across a refresh.
+  const send = (assetId: string) =>
+    api.put(`${path}/${assetId}/content`, input.file, {
+      headers: { 'Content-Type': input.file.type },
+      timeout: 120_000,
+      onUploadProgress: ({ loaded, total }) => {
+        if (total) input.onProgress?.(Math.round((loaded / total) * 100));
+      },
+    });
 
-  await putBytes(
-    `/v1/me/provider/verification/evidence/${prepared.assetId}/content`,
-    input.file,
-    input.onProgress,
-  );
-
-  const { data: finalized } = await api.post<FinalizeEvidenceUploadResponse>(
-    `/v1/me/provider/verification/evidence/${prepared.assetId}/finalize`,
+  let prepared = await prepare();
+  try {
+    await send(prepared.assetId);
+  } catch (error) {
+    // A previous attempt can have claimed different immutable bytes before
+    // storage failed. Retry once with a fresh key, only for that exact slot.
+    if (!isAxiosError(error) || error.response?.status !== 409) throw error;
+    const reason = error.response.data?.error?.details?.reason;
+    if (reason === 'CONTENT_ALREADY_STORED' && prepared.created === false) {
+      prepared = await prepare(prepared.assetId);
+    } else if (reason === 'UPLOAD_EXPIRED') {
+      prepared = await prepare();
+    } else {
+      throw error;
+    }
+    await send(prepared.assetId);
+  }
+  const { data } = await api.post<FinalizeEvidenceUploadResponse>(
+    `${path}/${prepared.assetId}/finalize`,
     {},
   );
-  return finalized;
-}
-
-/**
- * XMLHttpRequest rather than fetch, for one reason: `upload.onprogress`.
- *
- * fetch has no upload progress event, and a provider photographing a passport
- * on a phone over a slow connection needs to see movement or they will tap
- * again — which is how two documents get uploaded for one requirement.
- *
- * Goes through the same axios baseURL and credentials as everything else by
- * reusing `api.defaults`, so this is not a second HTTP client with its own
- * idea of auth.
- */
-function putBytes(path: string, file: File, onProgress?: (p: number) => void): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    const base = (api.defaults.baseURL ?? '').replace(/\/$/, '');
-    xhr.open('PUT', `${base}${path}`, true);
-    xhr.withCredentials = true;
-    xhr.setRequestHeader('Content-Type', file.type);
-
-    // The CSRF header the axios interceptor would have added. This route is a
-    // mutation on the same session, so it needs the same protection — and the
-    // token is read by the SAME helper the interceptor uses, because a second
-    // copy of "which cookie holds the token" is a rule that drifts. It already
-    // had: this file first shipped reading `csrf_token`, and the cookie is
-    // `hsm_csrf`, so every upload would have been refused.
-    const csrf = getCsrfToken();
-    if (csrf) xhr.setRequestHeader('X-CSRF-Token', csrf);
-
-    xhr.upload.onprogress = (e) => {
-      if (e.lengthComputable && onProgress) onProgress(Math.round((e.loaded / e.total) * 100));
-    };
-    xhr.onload = () =>
-      xhr.status >= 200 && xhr.status < 300
-        ? resolve()
-        : reject(new Error(`upload failed: ${xhr.status}`));
-    xhr.onerror = () => reject(new Error('upload failed'));
-    xhr.onabort = () => reject(new Error('upload aborted'));
-    xhr.send(file);
-  });
+  return data;
 }

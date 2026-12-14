@@ -623,121 +623,50 @@ test.describe('provider onboarding v2 — the edit survives', () => {
     // EXPERIENCE, which were two independent autosave instances sharing one
     // server-side draft version: both read version N, both sent it, and the
     // loser was refused on work the provider never saw fail.
-    // Exercise three simultaneous choices in a multi-specialty market. The
-    // Syrian Basic ceiling is tested separately in the R08 approval journey.
-    const account = await readyProvider(['EXPERIENCE'], 'SA');
+    // Basic applies even outside the annual billing market. Persist the
+    // first choice before rapidly replacing it to exercise the reservation
+    // release as well as both autosave writers against a real API.
+    const account = await registerProvider();
+    await completeDraft(account, { skip: ['SPECIALTIES', 'EXPERIENCE'], market: 'SA' });
     const initial = await draftFromApi(account);
-    expect(initial.serviceAreaCountryCode).toBe('SA');
-    expect(initial.maxSpecialties).toBeGreaterThanOrEqual(3);
+    expect(initial).toMatchObject({
+      serviceAreaCountryCode: 'SA',
+      planCode: 'basic',
+      maxSpecialties: 1,
+    });
     const seen = watchTraffic(page);
     await prepare(page, context, account);
-
-    // Two screens share this task: specialties, then experience and transport.
-    // The bare URL opens the FIRST — `screenKey` falls back to 'services' — and
-    // the stepper is on the second, addressed by `#experience`. Both are
-    // touched here on purpose, because the 409 storm this test exists to catch
-    // came from two autosave instances on one draft version, and that only
-    // happens when both halves of the task have been used.
     await page.goto('/provider/onboarding/SERVICES_EXPERIENCE');
-    await expect(page.getByTestId('services-task')).toBeVisible();
-
-    // ── The specialties, actually chosen ──────────────────────────────────
-    //
-    // This test was titled "rapid edits across BOTH its steps" and changed
-    // only the years. It opened this screen, asserted it was visible, and
-    // navigated away — so the SPECIALTIES half of the two-writer scenario it
-    // claimed to cover was never exercised at all. That blind spot is why a
-    // real defect reached manual testing: toggles derived their next set from
-    // the last ACKNOWLEDGED server state, so a second pick made before the
-    // first round trip replaced it, and the provider's chosen specialties were
-    // silently reduced to whichever they pressed last.
-    //
-    // Clicked back to back with NOTHING awaited between them, which is what
-    // makes the saves overlap against a real server. No interception: the
-    // requests are real, merely concurrent. The deterministic version of this
-    // race — an acknowledgement held open — lives in the component suite,
-    // where a barrier is possible without faking a response.
     const choices = page.locator('[data-testid^="specialty-choice-"]');
     await expect(choices.first()).toBeVisible();
-
-    // Which leaves are on offer, and which the provider ALREADY holds.
-    //
-    // `readyProvider` completes every step except EXPERIENCE, and completing
-    // SPECIALTIES means one leaf is already selected. Clicking blindly from the
-    // top of the list therefore DE-selected it — a first version of this test
-    // did exactly that and then asserted a set that could never be reached.
-    // Read the ticks, choose from the unticked, and expect the union.
-    const offered = (await choices.evaluateAll((nodes) =>
-      nodes.map((n) => ({
-        id: (n.getAttribute('data-testid') ?? '').replace('specialty-choice-', ''),
-        checked: n.getAttribute('aria-pressed') === 'true',
-      })),
-    )) as Array<{ id: string; checked: boolean }>;
-
-    const already = offered.filter((o) => o.checked).map((o) => o.id);
-    const free = offered.filter((o) => !o.checked).map((o) => o.id);
-    expect(free.length, 'the catalogue should offer at least two unchosen leaves').toBeGreaterThan(
-      1,
+    const ids = await choices.evaluateAll((nodes) =>
+      nodes.map((n) => (n.getAttribute('data-testid') ?? '').replace('specialty-choice-', '')),
     );
-
-    const [firstLeaf, secondLeaf] = free;
-    const expectedSet = [...already, firstLeaf, secondLeaf].sort();
-    // The full card is a native toggle button; its pressed state is the
-    // same state announced to a screen reader and persisted by the API.
+    expect(ids.length).toBeGreaterThanOrEqual(2);
+    const [first, second] = ids;
     const row = (id: string) => page.getByTestId(`specialty-choice-${id}`);
-    const box = row;
-
-    await row(firstLeaf).click();
-    await row(secondLeaf).click();
-
-    // The tick is the provider's own feedback and must not wait for the server.
-    await expect(box(firstLeaf)).toHaveAttribute('aria-pressed', 'true');
-    await expect(box(secondLeaf)).toHaveAttribute('aria-pressed', 'true');
-
-    // Remove one and put it back while saves are still settling — the path that
-    // used to resurrect a de-selected specialty.
-    await row(secondLeaf).click();
-    await row(secondLeaf).click();
-
-    // ── What "stored" MEANS for a specialty ───────────────────────────────
-    //
-    // Choosing one does not grant it. `applyForSpecialties` creates a PENDING
-    // `ProviderCategoryApplication`; membership rows appear only when an
-    // administrator approves. So the draft's `specialtyLeafIds` is the APPROVED
-    // set and a new pick lands in `pendingSpecialtyIds`.
-    //
-    // A first version of this test asserted membership immediately and failed
-    // for the right reason — worth recording, because the same confusion is
-    // what made the reported bug hard to read: that provider's row had
-    // `primaryServiceCategoryId` set with no membership, which looks like data
-    // loss and is actually five specialties waiting on a moderator.
-    //
-    // The invariant the provider cares about is "the platform has my choice",
-    // which is held-or-applied-for.
+    await row(first).click();
+    await expect(row(second)).toBeDisabled();
     await expect
-      .poll(
-        async () => {
-          const data = await draftFromApi(account);
-          const held = (data.specialtyLeafIds as string[]) ?? [];
-          const pending = (data.pendingSpecialtyIds as string[]) ?? [];
-          return [...new Set([...held, ...pending])].sort();
-        },
-        { timeout: 30_000, message: 'both chosen specialties should reach the server' },
-      )
-      .toEqual(expectedSet);
+      .poll(async () => (await draftFromApi(account)).pendingSpecialtyIds)
+      .toEqual([first]);
 
-    // NOTE on what is deliberately NOT asserted here.
-    //
-    // The property "a pending specialty is the moderator's item, never provider
-    // input still missing" is the deadlock this sprint's policy split ended, and
-    // it is what the reported hub was showing. It is not asserted in THIS test,
-    // for a precise reason: the fixture already holds an APPROVED specialty, so
-    // the policy raises no specialties issue at all and the check would pass
-    // vacuously. The scenario that matters is zero approved with one pending —
-    // exactly the reported account — and it is covered where its preconditions
-    // can be set exactly: provider-onboarding.policy.spec.ts, the hub resolver
-    // and the review resolver. Asserting it loosely here would add a third
-    // half-true copy of a rule three suites already pin.
+    // While the saves settle, change the choice and toggle it again. The
+    // final draft must have a single live request with a consistent primary.
+    await row(first).click();
+    await row(second).click();
+    await row(second).click();
+    await row(second).click();
+    await expect(row(first)).toBeDisabled();
+    await expect(row(second)).toHaveAttribute('aria-pressed', 'true');
+    const expectedSet = [second];
+    await expect
+      .poll(() => draftFromApi(account), { timeout: 30_000 })
+      .toMatchObject({
+        primarySpecialtyId: second,
+        specialtyLeafIds: [],
+        pendingSpecialtyIds: expectedSet,
+      });
 
     await page.goto('/provider/onboarding/SERVICES_EXPERIENCE#experience');
     await expect(page.getByTestId('experience-section')).toBeVisible();

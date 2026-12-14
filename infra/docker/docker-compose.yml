@@ -188,11 +188,14 @@ services:
       # the media_data volume below so uploads survive a container rebuild.
       STORAGE_DRIVER: local
       LOCAL_STORAGE_DIR: /var/lib/hsm/media
+      # Keep private evidence outside both the public volume and /app.
+      RESTRICTED_STORAGE_DIR: /var/lib/hsm/restricted
       # Dev-only, same status as JWT_ACCESS_SECRET above: it HMAC-signs upload
       # URLs valid only against this local stack.
       MEDIA_SIGNING_SECRET: dev-only-insecure-media-signing-000000
     volumes:
       - media_data:/var/lib/hsm/media
+      - restricted_data:/var/lib/hsm/restricted
     ports:
       # API_HOST_PORT overrides the published port for anyone who already runs
       # something on 4000 — a second checkout, or a local API started from
@@ -209,3 +212,4 @@ volumes:
   mongo_data:
   redis_data:
   media_data:
+  restricted_data:

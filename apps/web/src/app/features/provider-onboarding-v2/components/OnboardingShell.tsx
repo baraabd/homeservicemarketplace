@@ -1,7 +1,11 @@
 import type { ReactNode } from 'react';
-import { ArrowLeft, ArrowRight, X } from 'lucide-react';
+import { useNavigate } from 'react-router';
+import { ArrowLeft, ArrowRight, LogOut, X } from 'lucide-react';
 
+import { SignOutAction } from '../../../../lib/auth-provider';
+import { authRequestScope } from '../../../../lib/auth-session-boundary';
 import { useLang } from '../../../i18n/LanguageContext';
+import { EXIT_COPY } from '../copy/exit-copy';
 import { SHELL_COPY, type Lang } from '../copy/onboarding-hub-copy';
 
 // Sprint 9B.16 — the full-screen onboarding shell.
@@ -16,7 +20,7 @@ import { SHELL_COPY, type Lang } from '../copy/onboarding-hub-copy';
 // application form with a nav bar under it invites the provider to wander off
 // mid-answer, and the tabs it offers all lead to marketplace surfaces a DRAFT
 // provider is not allowed to use. So this renders its own compact header and
-// nothing else, and the only way out is the close control.
+// a back/close control and a separate, labelled sign-out action.
 //
 // THE WIDTH POLICY, AND WHY IT REVERSED
 //
@@ -56,6 +60,8 @@ export interface OnboardingShellProps {
    *  Sprint 9B.28 — task screens pass an exit that FLUSHES first. The shell
    *  does not know that and must not: it owns the control, not the policy. */
   onClose: () => void;
+  /** Editable tasks defer sign-out until draft and upload work has settled. */
+  guardSignOut?: (proceed: () => void) => void;
   /** Disables the close control while an exit is already draining, so a second
    *  tap cannot start a second one. */
   closeBusy?: boolean;
@@ -106,6 +112,7 @@ export function OnboardingShell({
   title,
   subtitle,
   onClose,
+  guardSignOut,
   closeBusy = false,
   backAffordance = 'close',
   progress,
@@ -114,8 +121,23 @@ export function OnboardingShell({
   children,
 }: OnboardingShellProps) {
   const { lang, dir, darkMode } = useLang();
+  const navigate = useNavigate();
+  const exitCopy = EXIT_COPY[lang === 'ar' ? 'ar' : 'en'];
   const copy = SHELL_COPY[lang as Lang] ?? SHELL_COPY.en;
   const fontFamily = lang === 'ar' ? "'Cairo', 'Inter', sans-serif" : "'Inter', sans-serif";
+
+  const signOut = (logout: () => Promise<void>) => {
+    const scope = authRequestScope();
+    const proceed = () => {
+      // A delayed save or discard from a previous session must never sign out
+      // the next account. Leave the protected route before clearing its user.
+      if (scope !== authRequestScope()) return;
+      void navigate('/select', { replace: true, flushSync: true });
+      void logout();
+    };
+    if (guardSignOut) guardSignOut(proceed);
+    else proceed();
+  };
 
   return (
     // ── Ground ────────────────────────────────────────────────────────────
@@ -170,9 +192,8 @@ export function OnboardingShell({
               Three things here are load-bearing and each was measured against
               the reference rather than guessed:
 
-              GRID, `44px minmax(0,1fr) 44px`, no column gap. The flex version
-              added an 8px gap that pushed the title 8px inward on every
-              onboarding screen.
+              A flexible title between the back and sign-out controls keeps
+              both targets reachable on narrow screens.
 
               `min-height: 64px` WITH the bottom border on this row. Under
               `box-sizing: border-box` the prototype's border sits inside its
@@ -184,7 +205,10 @@ export function OnboardingShell({
               the whole screen. */}
           <div
             className="grid w-full items-center border-b border-pv-border px-3 py-2"
-            style={{ minHeight: '64px', gridTemplateColumns: '44px minmax(0,1fr) 44px' }}
+            style={{
+              minHeight: '64px',
+              gridTemplateColumns: '44px minmax(0,1fr) minmax(44px,auto)',
+            }}
           >
             <button
               type="button"
@@ -246,7 +270,22 @@ export function OnboardingShell({
                 </p>
               ) : null}
             </div>
-            <span aria-hidden="true" data-testid="onboarding-v2-header-spacer" />
+            <SignOutAction>
+              {(logout) => (
+                <button
+                  type="button"
+                  disabled={closeBusy}
+                  onClick={() => signOut(logout)}
+                  aria-label={exitCopy.signOutHome}
+                  title={exitCopy.signOutHome}
+                  data-testid="onboarding-v2-sign-out"
+                  className="flex min-h-11 min-w-11 flex-col items-center justify-center gap-0.5 rounded-xl px-1 text-xs font-semibold text-pv-muted hover:bg-pv-surface-sunken focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 disabled:opacity-50"
+                >
+                  <LogOut size={16} aria-hidden="true" className="rtl:-scale-x-100" />
+                  {exitCopy.signOut}
+                </button>
+              )}
+            </SignOutAction>
           </div>
 
           {/* The 4px rule the prototype draws under every header.

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { isAxiosError } from 'axios';
 import { motion } from 'motion/react';
 import { Link } from 'react-router';
 import {
@@ -11,9 +12,10 @@ import {
   CheckCircle2,
   Wrench,
 } from 'lucide-react';
-import { isAnnualMarket } from '@homeservicemarketplace/contracts';
+import { isAnnualMarket, PROVIDER_BIO_MAX_LENGTH } from '@homeservicemarketplace/contracts';
 import { SpecialtyManagerScreen } from '../../features/specialties/SpecialtyManagerScreen';
 import { useSpecialtyApplications } from '../../features/specialties/useSpecialtyApplications';
+import { ProviderAvatar, ProviderProfilePreview } from '../provider/ProviderProfilePreview';
 import { useLang } from '../../i18n/LanguageContext';
 import { TextField } from '../ds/TextField';
 import { Button } from '../ds/Button';
@@ -156,11 +158,13 @@ export function EditProfilePage({ onBack, appContext }: EditProfilePageProps) {
   const workAreaNeedsReview = providerProfile?.serviceAreaValidation === 'REVIEW_REQUIRED';
   const email = profile?.email ?? '';
   const initials = profile?.initials ?? '';
-  // The seeker profile contract currently exposes avatarUrl as read-only.
-  // R05 removes the old local-only colour cycler rather than pretending a
-  // photo changed when no server mutation exists. Provider context may have
-  // a more specific avatar; otherwise the seeker profile is authoritative.
-  const avatarUrl = providerProfile?.avatarUrl ?? profile?.avatarUrl ?? null;
+  const avatarUrl = profile?.avatarUrl;
+  const bioLimit = isProviderContext ? PROVIDER_BIO_MAX_LENGTH : 500;
+  const sourceBio = isProviderContext ? providerProfile?.bio : profile?.bio;
+  const firstService = providerProfile?.serviceCategories[0];
+  const profession =
+    providerProfile?.headline?.trim() ||
+    (lang === 'ar' ? firstService?.labelAr : firstService?.labelEn);
 
   const categories = useMemo(
     () => (categoriesQuery.data ?? []).filter((category) => category.isLeaf),
@@ -228,7 +232,7 @@ export function EditProfilePage({ onBack, appContext }: EditProfilePageProps) {
     const touched = edited.current;
     if (!touched.name) setName(profile.displayName);
     if (!touched.phone) setPhone(profile.phoneNumber ?? '');
-    if (!touched.bio) setBio(profile.bio ?? '');
+    if (!touched.bio) setBio(sourceBio ?? '');
     if (!touched.city) setCity(profile.city ?? '');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
@@ -236,6 +240,7 @@ export function EditProfilePage({ onBack, appContext }: EditProfilePageProps) {
     profile?.email,
     profile?.updatedAt,
     providerProfile?.updatedAt,
+    sourceBio,
     seedGeneration,
   ]);
 
@@ -297,14 +302,15 @@ export function EditProfilePage({ onBack, appContext }: EditProfilePageProps) {
 
   // Real PATCH flow. The legacy 1.4s setTimeout animation has been
   // replaced with the actual mutations:
-  //   - PATCH /v1/me/profile      — name + phone + bio + city (User row)
-  //   - PATCH /v1/me/provider/profile — held categoryIds (provider users only)
+  //   - PATCH /v1/me/profile — account name + phone, with personal city and bio in seeker mode
+  //   - PATCH /v1/me/provider/profile — provider bio and held categoryIds in provider mode
   // For provider users both endpoints are hit IN PARALLEL via
   // Promise.all so the user only waits for the slower of the two.
   // Success only flips to "Saved" after BOTH resolve. Empty strings
   // become null on the seeker endpoint so the user can clear a field.
   const handleSave = async (): Promise<void> => {
     if (updateMut.isPending || updateProviderMut.isPending || applyCategoryMut.isPending) return;
+    if (isProviderContext && !providerProfile) return;
     setSubmitError(null);
     const { firstName, lastName } = splitName(name);
     const trimmedPhone = phone.trim();
@@ -318,8 +324,7 @@ export function EditProfilePage({ onBack, appContext }: EditProfilePageProps) {
         firstName,
         lastName,
         phoneNumber: trimmedPhone === '' ? null : trimmedPhone,
-        ...(!isProviderContext ? { city: trimmedCity === '' ? null : trimmedCity } : {}),
-        bio: trimmedBio === '' ? null : trimmedBio,
+        ...(!isProviderContext ? { city: trimmedCity || null, bio: trimmedBio || null } : {}),
       });
 
       // Provider-only write — only fire when we're in the Provider
@@ -357,6 +362,7 @@ export function EditProfilePage({ onBack, appContext }: EditProfilePageProps) {
         isProviderContext && providerProfile
           ? updateProviderMut.mutateAsync({
               categoryIds: [...keptCategoryIds, ...replacements],
+              ...(edited.current.bio ? { bio: trimmedBio || null } : {}),
             })
           : Promise.resolve(null);
 
@@ -391,9 +397,20 @@ export function EditProfilePage({ onBack, appContext }: EditProfilePageProps) {
       // so the user can continue editing if they want.
       setTimeout(() => setSaved(false), 2500);
     } catch (err) {
-      const status =
-        (err as { response?: { status?: number } } | undefined)?.response?.status ?? null;
-      if (status === 409 && annualSkills) {
+      const response = isAxiosError<{ error?: { details?: { reason?: string } } }>(err)
+        ? err.response
+        : undefined;
+      const status = response?.status;
+      if (
+        status === 409 &&
+        response?.data?.error?.details?.reason === 'PROFILE_CORRECTION_REQUIRES_APPROVAL'
+      ) {
+        setSubmitError(
+          lang === 'ar'
+            ? 'هناك طلب تصحيح قيد المراجعة. راجع طلبات تصحيح بياناتك قبل تعديل النبذة.'
+            : 'A profile correction is pending. Check your correction requests before changing your bio.',
+        );
+      } else if (status === 409 && annualSkills) {
         setSubmitError(
           lang === 'ar'
             ? 'تغيّرت حالة التخصصات أو بلغت حد الباقة. راجع الطلبات المعلّقة وحدّث الصفحة.'
@@ -462,7 +479,7 @@ export function EditProfilePage({ onBack, appContext }: EditProfilePageProps) {
     emailNote: lang === 'ar' ? 'لا يمكن تغيير البريد الإلكتروني' : 'Email cannot be changed',
   };
 
-  const isLoadingProfile = profileQuery.isLoading && !profileQuery.data;
+  const profileUnavailable = !profile || (isProviderContext && !providerProfile);
 
   return (
     <motion.div
@@ -499,7 +516,17 @@ export function EditProfilePage({ onBack, appContext }: EditProfilePageProps) {
         {/* Avatar authority: render what the server persisted. There is no
             seeker avatar mutation contract in R05, so no fake editor is exposed. */}
         <div className="flex flex-col items-center mb-8">
-          {avatarUrl ? (
+          {isProviderContext ? (
+            <div
+              aria-hidden="true"
+              className="grid size-24 place-items-center overflow-hidden rounded-3xl bg-linear-to-br from-pv-hero-from to-pv-hero-to text-pv-hero font-bold text-pv-hero-fg shadow-lg"
+            >
+              <ProviderAvatar
+                avatarUrl={providerProfile?.avatarUrl ?? null}
+                displayName={providerProfile?.displayName ?? null}
+              />
+            </div>
+          ) : avatarUrl ? (
             <img
               src={avatarUrl}
               alt=""
@@ -701,6 +728,7 @@ export function EditProfilePage({ onBack, appContext }: EditProfilePageProps) {
               {L.bio}
             </p>
             <textarea
+              aria-label={L.bio}
               value={bio}
               onChange={(e) => {
                 edited.current.bio = true;
@@ -709,14 +737,25 @@ export function EditProfilePage({ onBack, appContext }: EditProfilePageProps) {
               }}
               placeholder={L.bioHint}
               rows={3}
-              maxLength={500}
+              maxLength={bioLimit}
               className={`w-full bg-white dark:bg-slate-800 border-2 border-slate-200 dark:border-slate-600 rounded-2xl px-4 py-3 text-slate-700 dark:text-slate-200 placeholder-slate-400 outline-none ${accent.bioFocus} transition-colors resize-none`}
               style={{ fontSize: '14px' }}
             />
             <p className="text-end text-slate-400 mt-1" style={{ fontSize: '11px' }}>
-              {bio.length}/500
+              {bio.length}/{bioLimit}
             </p>
           </div>
+
+          {providerProfile && (
+            <ProviderProfilePreview
+              lang={lang}
+              displayName={providerProfile.displayName}
+              avatarUrl={providerProfile.avatarUrl}
+              headline={profession}
+              city={workAreaNeedsReview ? null : providerProfile.serviceAreaCity}
+              bio={bio}
+            />
+          )}
 
           {/* Inline error — set by handleSave on PATCH failure. The raw
               backend payload is never rendered. */}
@@ -753,7 +792,7 @@ export function EditProfilePage({ onBack, appContext }: EditProfilePageProps) {
             state={
               updateMut.isPending || updateProviderMut.isPending || applyCategoryMut.isPending
                 ? 'loading'
-                : isLoadingProfile
+                : profileUnavailable
                   ? 'disabled'
                   : 'default'
             }

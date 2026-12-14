@@ -6,7 +6,7 @@ const { ROOT } = require('../runtime/toolchain.cjs');
 const { readApiEnvironment, validatedApiPort } = require('./api-endpoint.cjs');
 
 /**
- * Native development always stores media locally. Exporting these two values
+ * Native development always stores media locally. Exporting these values
  * to the Nest child overrides old .env S3/CDN settings without rewriting any
  * private env file. Explicit disk roots keep their authority; the adapter
  * otherwise selects the project root and preserves a sole legacy store.
@@ -34,6 +34,7 @@ async function localApiLaunch({ root = ROOT, environment = process.env, args = [
     env: {
       ...environment,
       STORAGE_DRIVER: 'local',
+      NATIVE_LOCAL_MEDIA: 'true',
       PUBLIC_API_URL: `http://localhost:${port}`,
     },
   };

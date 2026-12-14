@@ -1,4 +1,5 @@
 import { useCallback, useRef, useState } from 'react';
+import { ImageOff } from 'lucide-react';
 import { PortfolioImage } from './PortfolioImage';
 import {
   PROVIDER_PORTFOLIO_CONTENT_TYPES,
@@ -18,6 +19,10 @@ import {
   preparePortfolioUpload,
   uploadPortfolioFile,
 } from '../../../../lib/provider/provider-portfolio-api';
+import {
+  reportPortfolioFailure,
+  type PortfolioUploadStage,
+} from '../../../../lib/provider/provider-onboarding-recovery-api';
 import { PORTFOLIO_COPY, portfolioErrorText } from './portfolio-copy';
 import { currentPublicationAck } from '../../../../lib/provider/publication-ack';
 import { Button } from '../../ds/Button';
@@ -89,6 +94,9 @@ export function PortfolioSection({ trackWork }: PortfolioSectionProps = {}) {
   const deleteMut = useDeletePortfolioItem();
 
   const fileInput = useRef<HTMLInputElement>(null);
+  // Keep the reservation after a successful PUT. If the attach response was
+  // lost, retrying that same key returns the existing item, even at capacity.
+  const uploaded = useRef<{ file: File; key: string } | null>(null);
   const [progress, setProgress] = useState<number | null>(null);
   const [errorCode, setErrorCode] = useState<string | null>(null);
   const [imageAttempt, setImageAttempt] = useState(0);
@@ -111,11 +119,17 @@ export function PortfolioSection({ trackWork }: PortfolioSectionProps = {}) {
   async function runUpload(file: File) {
     setErrorCode(null);
     setProgress(0);
+    let stage: PortfolioUploadStage = 'prepare';
     try {
-      const prepared = await preparePortfolioUpload(file);
-      await uploadPortfolioFile(prepared.uploadUrl, file, setProgress);
+      if (uploaded.current?.file !== file) {
+        const prepared = await preparePortfolioUpload(file);
+        stage = 'upload';
+        await uploadPortfolioFile(prepared.uploadUrl, file, setProgress);
+        uploaded.current = { file, key: prepared.storageKey };
+      }
+      stage = 'save';
       await createMut.mutateAsync({
-        storageKey: prepared.storageKey,
+        storageKey: uploaded.current.key,
         contentType: file.type,
         sizeBytes: file.size,
         publicationRightAck: true,
@@ -123,13 +137,18 @@ export function PortfolioSection({ trackWork }: PortfolioSectionProps = {}) {
         // version rather than recording agreement to text nobody saw.
         publicationRightAckVersion: ack.version,
       });
+      uploaded.current = null;
       setPendingFile(null);
       setConsent(false);
     } catch (err) {
+      reportPortfolioFailure(err, stage, 'profile');
       // The server's refusal CODE, mapped to localised copy. Never the
       // server's sentence: that arrives in one language whatever the UI is
       // set to, and a provider reading Arabic would get English.
-      setErrorCode(portfolioErrorCode(err) ?? 'UPLOAD_FAILED');
+      const code = portfolioErrorCode(err) ?? 'UPLOAD_FAILED';
+      if (['INVALID_IMAGE', 'UPLOAD_NOT_RESERVED', 'MEDIA_MIGRATION_REQUIRED'].includes(code))
+        uploaded.current = null;
+      setErrorCode(code);
       // Sprint 09B.29 Phase 4 — RETHROW after rendering the failure.
       //
       // The screen already shows the error and its retry, so nothing more is
@@ -204,8 +223,13 @@ export function PortfolioSection({ trackWork }: PortfolioSectionProps = {}) {
           moment it appears rather than only if the user happens to navigate
           back to it. */}
       {errorCode && (
-        <p role="alert" data-testid="portfolio-error" className="text-sm text-destructive">
-          {portfolioErrorText(lang, errorCode)}
+        <p
+          role="alert"
+          data-testid="portfolio-error"
+          className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm leading-6 text-amber-950"
+        >
+          <ImageOff size={16} className="mt-1 shrink-0" aria-hidden="true" />
+          <span>{portfolioErrorText(lang, errorCode)}</span>
         </p>
       )}
 
@@ -428,14 +452,16 @@ export function PortfolioSection({ trackWork }: PortfolioSectionProps = {}) {
                 state={progress !== null ? 'loading' : !consent ? 'disabled' : 'default'}
                 onClick={() => trackUpload(runUpload(pendingFile))}
               >
-                {t.addButton}
+                {errorCode ? t.uploadRetry : t.addButton}
               </Button>
               <Button
                 variant="text"
                 tone="provider"
                 onClick={() => {
+                  uploaded.current = null;
                   setPendingFile(null);
                   setConsent(false);
+                  setErrorCode(null);
                 }}
               >
                 {t.uploadCancel}

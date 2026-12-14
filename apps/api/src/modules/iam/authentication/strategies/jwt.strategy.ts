@@ -68,6 +68,7 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
       id: payload.sub,
       sessionId: payload.sid,
       jti: payload.jti,
+      accessExpiresAtSeconds: payload.exp,
       // NOTE: roles here come from the token. RolesGuard consumes them, so a
       // role change only reaches REST authorization once the session is
       // re-issued — which is why every role mutation revokes the user's

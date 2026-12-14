@@ -77,7 +77,11 @@ function applicationCorrectionFrom(error: unknown): ApplicationCorrection | null
         : null;
 }
 
-export function ProviderVerificationScreen() {
+export function ProviderVerificationScreen({
+  onBusyChange,
+}: {
+  onBusyChange?: (busy: boolean) => void;
+}) {
   const { lang, dir } = useLang();
   const navigate = useNavigate();
   const qc = useQueryClient();
@@ -147,6 +151,11 @@ export function ProviderVerificationScreen() {
     onSuccess: invalidate,
     onError: (error) => setErrorText(t[applicationCorrectionFrom(error) ?? 'submitFailed']),
   });
+
+  const busy = startMut.isPending || submitMut.isPending || progress !== null;
+  useEffect(() => {
+    onBusyChange?.(busy);
+  }, [busy, onBusyChange]);
 
   const loading =
     !capsQuery.isFetchedAfterMount ||
@@ -305,8 +314,6 @@ export function ProviderVerificationScreen() {
         return;
     }
   }
-
-  const busy = startMut.isPending || submitMut.isPending || progress !== null;
 
   /**
    * Sprint 9B.24 — submitting is offered only when the SERVER offers it.

@@ -412,6 +412,13 @@ ok "GET returned the uploaded bytes, byte-for-byte identical"
 # Uploads must land on the mounted volume, not inside the app bundle.
 docker exec "$API_CID" sh -c 'ls -R /var/lib/hsm/media | head -20'
 ok "uploads are stored under the media volume"
+docker exec "$API_CID" sh -ec '
+  test "$RESTRICTED_STORAGE_DIR" = /var/lib/hsm/restricted
+  test -w "$RESTRICTED_STORAGE_DIR"
+  test -w "$LOCAL_STORAGE_DIR"
+  test "$RESTRICTED_STORAGE_DIR" != "$LOCAL_STORAGE_DIR"
+'
+ok "the non-root API can write to a separate private evidence volume"
 
 # An unsigned PUT must be refused — otherwise the endpoint is an open
 # write primitive for anyone who can guess a key.

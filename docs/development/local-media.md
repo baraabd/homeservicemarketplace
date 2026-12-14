@@ -25,7 +25,8 @@ pnpm --filter @homeservicemarketplace/web dev
 `pnpm dev` also uses the same API launcher. API `dev`, `dev:fast`, and
 `dev:clean` explicitly set `STORAGE_DRIVER=local` and set `PUBLIC_API_URL` to
 `http://localhost:<PORT>` for the API process. The port follows the same API
-environment precedence as the web dev server. Old S3 or remote URL settings in
+environment precedence as the web dev server. The launcher also enables
+`NATIVE_LOCAL_MEDIA` for the public adapter. Old S3 or remote URL settings in
 an env file cannot redirect this native development upload to a cloud service.
 The launcher does not edit env files, databases, or saved images.
 
@@ -56,6 +57,12 @@ continue to require the existing authenticated review routes. They are never
 exposed by the public image endpoint. Both upload directories are gitignored;
 the code is committed to GitHub, while uploaded user files remain local.
 
+The Compose app profile uses two persistent volumes. The API stores public
+uploads in `media_data` and private identity evidence in `restricted_data`.
+Both are writable by the non-root API user. Native Windows development ignores
+a copied Compose value of `/var/lib/hsm/media` or `/var/lib/hsm/restricted`
+only when that Windows directory does not exist.
+
 ## Existing images and explicit directories
 
 An existing explicit `LOCAL_STORAGE_DIR` or `RESTRICTED_STORAGE_DIR` is
@@ -68,13 +75,23 @@ launch locations cannot change its meaning. Without an explicit path:
 | Only the old `apps/api/.media-uploads` exists         | The old directory, with all existing images      |
 | Both exist and both are empty                         | `<project>/.media-uploads`                       |
 | Both exist, but only one has entries                  | The directory containing those entries           |
-| Both contain entries, including root identity markers | Configuration error; no data is moved or removed |
+| Both contain entries, including root identity markers | Native public media uses the per-key rules below |
 
-The same selection rule applies independently to restricted storage. An empty
-duplicate folder must not cause HTTP 503. A directory containing even one
-marker, unknown file, or unfinished write is treated as an existing store.
+Only native API development with the local driver, `NODE_ENV=development` and
+`APP_ENV=dev` enables per-key recovery across two populated public folders.
+New uploads use the project folder. Existing avatar, portfolio and request
+files stay in their original folder. For each key the adapter checks both
+locations and their namespace markers. It refuses to use a key found in both
+folders, cross a junction, or use a store marked for restricted documents.
+A conflict on one file does not prevent independent uploads. No files are
+moved or merged.
 
-If both locations contain data, first identify the directory used by the
+Restricted identity storage, single-root diagnostics and non-native runtimes
+still reject two populated roots. Regular `desktop.ini`, `Thumbs.db`, `.DS_Store`
+and `.gitkeep` files alone do not make a second store. Valid legacy JSON
+markers with a UTF-8 byte order mark remain readable.
+
+If an explicit location is needed, first identify the directory used by the
 current database's image records. Set its absolute path in
 `apps/api/.env.local`, for example:
 
@@ -86,6 +103,19 @@ Restart the API after changing the value. Do not delete the other directory or
 the `.hsm-storage-root` identity markers to suppress a conflict. The application
 does not guess between two populated stores. Disk permission errors, a full
 disk, or unavailable configured volumes still need to be corrected locally.
+
+## Identity upload retries
+
+On Windows and volumes without hard links, the API publishes the complete private file
+inside an atomically renamed directory. Keep the whole directory when backing
+up a local environment. Existing flat files remain readable. Transient Windows
+sharing errors during publication receive up to three short retries.
+
+The API retires expired preparations when a provider starts another upload.
+If an earlier attempt reserved different bytes for the same document, the
+client requests one replacement for that exact pending upload. The API checks
+ownership and the case state under a lock. Previously finalized documents
+remain protected. Failures carry a bounded storage reason for technical review.
 
 ## Verification
 

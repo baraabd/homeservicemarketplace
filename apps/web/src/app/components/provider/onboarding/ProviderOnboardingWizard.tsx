@@ -14,27 +14,19 @@ import {
   Trash2,
   WifiOff,
 } from 'lucide-react';
+import { PROVIDER_BIO_MAX_LENGTH } from '@homeservicemarketplace/contracts';
 import type {
   ProviderOnboardingDraftView,
   ProviderOnboardingStep,
   ProviderTransportModeCode,
   ProviderTypeCode,
 } from '@homeservicemarketplace/contracts';
-// NOTE: types only from contracts, deliberately. The package builds to
-// CommonJS, and rollup cannot statically resolve a named export through its
-// `__exportStar` barrel — importing the runtime PROVIDER_ONBOARDING_STEPS
-// array typechecks and passes vitest, then fails the PRODUCTION build with
-// "is not exported by dist/index.js". Nothing in the web app had imported a
-// runtime value from contracts before this screen, so the trap was unsprung.
-//
-// It is also unnecessary: the server sends `steps` in wizard order on every
-// response, so the order has one source instead of two that can disagree.
-
 import { useLang } from '../../../i18n/LanguageContext';
 import { useVerifiedLoginPhone } from '../../../hooks/provider/useVerifiedLoginPhone';
 import { useSupportedMarkets } from '../../../hooks/provider/useSupportedMarkets';
 import { findWorkAreaCity, useWorkAreaCities } from '../../../hooks/provider/useWorkAreaCities';
 import { WorkAreaCityField } from '../../../features/provider-work-area/WorkAreaCityField';
+import { SERVICES_COPY } from '../../../features/provider-onboarding-v2/copy/services-copy';
 import { countryName } from '../../../features/provider-onboarding-v2/copy/market-copy';
 import { useEquipmentCatalog, useServiceCategories } from '../../../../lib/use-service-categories';
 import {
@@ -43,6 +35,7 @@ import {
   useSubmitOnboarding,
   useWithdrawOnboarding,
 } from '../../../hooks/provider/useProviderOnboarding';
+import { ProviderProfilePreview } from '../ProviderProfilePreview';
 import { ChipToggles, ChoiceGroup, TextAreaField, TextField } from './WizardFields';
 import {
   DAY_LABELS,
@@ -486,10 +479,10 @@ function StepBody({
     heading.current?.focus();
   }, [step]);
 
-  const stepIssues = view.steps.find((s) => s.step === step)?.issues ?? [];
+  const stepIssues = view.steps.find((s) => s.step === step)?.issues;
   const errorFor = useCallback(
     (field: string) => {
-      const issue = stepIssues.find((i) => i.field === field);
+      const issue = stepIssues?.find((i) => i.field === field);
       return issue ? issueText(lang, issue.field, issue.code) : undefined;
     },
     [lang, stepIssues],
@@ -903,6 +896,9 @@ function SpecialtiesStep({ view, save, errorFor }: StepProps) {
     ...view.data.pendingSpecialtyIds,
   ]);
 
+  const serviceCopy = SERVICES_COPY[lang];
+  const atLimit = leaves.length >= view.data.maxSpecialties;
+  const basic = view.data.planCode === 'basic' && view.data.maxSpecialties === 1;
   const rows = categories.data ?? [];
   const label = (c: { labelEn: string; labelAr: string }) =>
     lang === 'ar' ? c.labelAr : c.labelEn;
@@ -939,8 +935,11 @@ function SpecialtiesStep({ view, save, errorFor }: StepProps) {
 
       <ChipToggles
         legend={copy.specialties}
+        hint={basic ? serviceCopy.basicHint : atLimit ? serviceCopy.limitReached : undefined}
         options={leafOptions.map((c) => ({
           value: c.id,
+          disabled:
+            view.data.specialtyLeafIds.includes(c.id) || (atLimit && !leaves.includes(c.id)),
           label: label(c),
           badge: view.data.pendingSpecialtyIds.includes(c.id)
             ? copy.specialtyPending
@@ -1265,11 +1264,25 @@ function ProfileStep({ view, save, errorFor }: StepProps) {
         required
         value={bio}
         error={errorFor('bio')}
-        maxLength={2000}
+        maxLength={PROVIDER_BIO_MAX_LENGTH}
         onChange={(next) => {
           setBio(next);
           save({ bio: next });
         }}
+      />
+      <ProviderProfilePreview
+        lang={lang}
+        displayName={view.data.displayName}
+        avatarUrl={view.data.profileImageUrl}
+        headline={headline}
+        city={view.data.serviceAreaCity}
+        radiusKm={
+          view.data.matchingRadiusKm ??
+          view.data.serviceAreaRadiusKm ??
+          view.data.radiusPolicy?.suggestedKm
+        }
+        years={view.data.yearsOfExperience}
+        bio={bio}
       />
       <TextAreaField
         id="additional-information"

@@ -71,6 +71,10 @@ export function getCsrfToken(): string | undefined {
 }
 
 let refreshGeneration = 0;
+// Memory only. The server reports remaining lifetime, never a readable JWT.
+// Match the CSRF rotation so a new login cannot inherit an old deadline.
+let accessDeadline: { csrf: string; refreshAt: number } | undefined;
+const sessionResponses = new Set(['/v1/auth/session', '/v1/auth/verify-otp', '/v1/auth/refresh']);
 const documentReads = createDocumentReadGate();
 if (import.meta.hot) import.meta.hot.dispose(() => documentReads.dispose());
 
@@ -97,6 +101,25 @@ api.interceptors.request.use(async (config: RetryableConfig) => {
   }
   config._refreshGeneration = refreshGeneration;
   config._csrfAtDispatch = getCsrfToken();
+  // Long forms can sit idle past the access cookie's lifetime. Refresh on the
+  // next protected action, without a timer keeping idle sessions alive.
+  if (
+    !config._retry &&
+    config.baseURL === API_BASE_URL &&
+    (config.url?.startsWith('/v1/me/') || config.url === '/v1/media/presigned-url') &&
+    accessDeadline &&
+    config._csrfAtDispatch === accessDeadline.csrf &&
+    Date.now() >= accessDeadline.refreshAt &&
+    !isLocallySignedOut()
+  ) {
+    if (!(await restoreSession(config))) {
+      window.dispatchEvent(new Event('auth:session-expired'));
+      throw new axios.CanceledError('Session ended before the request was sent');
+    }
+    requireCurrentScope(config);
+    config._refreshGeneration = refreshGeneration;
+    config._csrfAtDispatch = getCsrfToken();
+  }
   if (
     isLocallySignedOut() &&
     ['/v1/auth/me', '/v1/auth/session', '/v1/auth/refresh'].includes(config.url ?? '')
@@ -179,6 +202,24 @@ api.interceptors.response.use(
   async (response) => {
     const config = response.config as RetryableConfig;
     requireCurrentScope(config);
+    if (
+      config.baseURL === API_BASE_URL &&
+      sessionResponses.has(config.url ?? '') &&
+      response.data
+    ) {
+      const ttl = Number(response.headers['x-access-ttl-seconds']);
+      const csrf = getCsrfToken();
+      // Discard a delayed bootstrap response after another tab rotated cookies.
+      if (config.url !== '/v1/auth/session' || config._csrfAtDispatch === csrf) {
+        accessDeadline =
+          csrf && Number.isSafeInteger(ttl) && ttl >= 0
+            ? {
+                csrf,
+                refreshAt: Date.now() + Math.max(0, ttl - Math.min(15, Math.ceil(ttl / 10))) * 1000,
+              }
+            : undefined;
+      }
+    }
     if (config.url === '/v1/auth/session' && response.data === null) {
       // Cookie expiry removes the access cookie before the server sees it.
       // A surviving CSRF token is only a reason to try the refresh endpoint,
@@ -202,16 +243,25 @@ api.interceptors.response.use(
     requireCurrentScope(config);
     const url = config?.url ?? '';
 
-    captureTechnicalTransportFailure({
-      url,
-      code: error.code,
-      method: config?.method,
-      application: config?.headers.get(TECHNICAL_APPLICATION_HEADER),
-      page: config?._technicalPage,
-      startedAt: config?._startedAt,
-      hasResponse: !!error.response,
-      cancelled: axios.isCancel(error),
-    });
+    // The portfolio uploader owns transport reporting for its three stages,
+    // including the signed PUT outside Axios. Do not also enqueue a generic
+    // request-photo incident for that same interrupted POST.
+    const portfolioPost =
+      config?.method === 'post' &&
+      config.headers.get('X-Onboarding-Step') === 'PORTFOLIO' &&
+      (url === '/v1/media/presigned-url' || url === '/v1/me/provider/portfolio') &&
+      ['ERR_NETWORK', 'ECONNABORTED', 'ETIMEDOUT'].includes(error.code ?? '');
+    if (!portfolioPost)
+      captureTechnicalTransportFailure({
+        url,
+        code: error.code,
+        method: config?.method,
+        application: config?.headers.get(TECHNICAL_APPLICATION_HEADER),
+        page: config?._technicalPage,
+        startedAt: config?._startedAt,
+        hasResponse: !!error.response,
+        cancelled: axios.isCancel(error),
+      });
 
     if (error.response?.status !== 401 || !config || NO_RETRY_PATHS.has(url)) {
       return Promise.reject(error);
