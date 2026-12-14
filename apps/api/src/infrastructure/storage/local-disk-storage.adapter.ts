@@ -1,12 +1,18 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { createHmac, timingSafeEqual } from 'node:crypto';
+import { lstatSync } from 'node:fs';
 import { mkdir, open, rm, stat } from 'node:fs/promises';
 import { dirname, isAbsolute, join, normalize, relative, sep } from 'node:path';
 import type { Readable } from 'node:stream';
 
 import { AppConfigService } from '../../config/app-config.service';
 import { PresignUploadInput, PresignedUpload, StoragePort } from './storage.port';
-import { StorageFaultError, keyFingerprint, storageFaultEvent } from './storage-diagnostics';
+import {
+  StorageFaultError,
+  classifyStorageFault,
+  keyFingerprint,
+  storageFaultEvent,
+} from './storage-diagnostics';
 import {
   assertMarkerNamespace,
   ensureLocalRootMarker,
@@ -50,10 +56,10 @@ export class LocalDiskStorageAdapter extends StoragePort {
 
   async presignUpload(input: PresignUploadInput): Promise<PresignedUpload> {
     validateKey(input.key);
-    // Detect a split/invalid root before handing the browser an unusable grant.
+    // Validate the selected namespace before handing the browser an upload grant.
     // This creates only the namespace marker; upload bytes remain write-once.
     try {
-      await ensureLocalRootMarker(this.rootDir(), 'public');
+      await this.checkedObject(input.key, 'write');
     } catch (error) {
       const event = storageFaultEvent({
         operation: 'prepare',
@@ -91,12 +97,11 @@ export class LocalDiskStorageAdapter extends StoragePort {
   async readObjectStream(key: string): Promise<Readable | null> {
     let path: string;
     try {
-      path = this.absolutePathForKey(key);
+      path = (await this.checkedObject(key)).path;
     } catch (error) {
       if (isInvalidKey(error)) return null;
       throw this.storageFailure('read', key, error);
     }
-    await this.assertReadableRoot('read', key);
     let file: Awaited<ReturnType<typeof open>> | undefined;
     try {
       file = await open(path, 'r');
@@ -163,17 +168,11 @@ export class LocalDiskStorageAdapter extends StoragePort {
     }
     let abs: string;
     try {
-      abs = this.absolutePathForKey(args.key);
-    } catch (error) {
-      if (isInvalidKey(error)) throw error;
-      throw this.storageFailure('write', args.key, error);
-    }
-    try {
-      // Check the namespace BEFORE creating object directories: a rejected
-      // public upload must not modify a root reserved for identity evidence.
-      await ensureLocalRootMarker(this.rootDir(), 'public');
+      // Check the namespace before creating any object directories.
+      abs = (await this.checkedObject(args.key, 'write')).path;
       await mkdir(dirname(abs), { recursive: true });
     } catch (error) {
+      if (isInvalidKey(error)) throw error;
       // EEXIST here is a path obstruction, not a replayed object. Only the
       // exclusive object write below can report a legitimate HTTP 409.
       const fault =
@@ -217,8 +216,7 @@ export class LocalDiskStorageAdapter extends StoragePort {
    *  (no traversal, no NUL) and ensures the resolved path stays under
    *  the configured root — defence in depth even after `validateKey`. */
   absolutePathForKey(key: string): string {
-    validateKey(key);
-    return keyPathWithinRoot(this.rootDir(), key);
+    return this.resolveObject(key).path;
   }
 
   /**
@@ -234,7 +232,7 @@ export class LocalDiskStorageAdapter extends StoragePort {
   ): Promise<{ sizeBytes: number; head: Uint8Array } | null> {
     let abs: string;
     try {
-      abs = this.absolutePathForKey(key);
+      abs = (await this.checkedObject(key)).path;
     } catch (error) {
       // An invalid or escaping key is "not there" as far as a caller is
       // concerned. Distinguishing the two would tell a prober which of their
@@ -243,7 +241,6 @@ export class LocalDiskStorageAdapter extends StoragePort {
       throw this.storageFailure('head', key, error);
     }
 
-    await this.assertReadableRoot('head', key);
     let handle;
     try {
       // OPEN FIRST, then fstat the descriptor.
@@ -284,12 +281,11 @@ export class LocalDiskStorageAdapter extends StoragePort {
   async fileExists(key: string): Promise<boolean> {
     let abs: string;
     try {
-      abs = this.absolutePathForKey(key);
+      abs = (await this.checkedObject(key)).path;
     } catch (error) {
       if (isInvalidKey(error)) return false;
       throw this.storageFailure('head', key, error);
     }
-    await this.assertReadableRoot('head', key);
     try {
       const s = await stat(abs);
       return s.isFile();
@@ -325,7 +321,7 @@ export class LocalDiskStorageAdapter extends StoragePort {
     try {
       // Resolve once: the root whose namespace was checked must be the one
       // used for deletion. A missing/wrong root cannot certify object absence.
-      const root = this.rootDir();
+      const { root, path } = await this.checkedObject(key);
       let info;
       try {
         info = await stat(root);
@@ -335,11 +331,7 @@ export class LocalDiskStorageAdapter extends StoragePort {
         throw error;
       }
       if (!info.isDirectory()) throw new StorageFaultError('misconfigured');
-      // Existing unmarked roots remain compatible with pre-marker uploads.
-      // A marker, when present, is authoritative even when this key is absent.
-      const marker = await readLocalRootMarker(root);
-      if (marker) assertMarkerNamespace(marker, 'public');
-      await rm(keyPathWithinRoot(root, key), { force: true });
+      await rm(path, { force: true });
     } catch (error) {
       throw this.storageFailure('delete', key, error);
     }
@@ -352,17 +344,43 @@ export class LocalDiskStorageAdapter extends StoragePort {
 
   // ─── Internals ─────────────────────────────────────────────────────────
 
-  private async assertReadableRoot(operation: string, key: string): Promise<void> {
-    // Pre-marker local uploads remain readable. An existing marker must
-    // match, including on reads; a copied root must never expose evidence.
-    try {
-      const marker = await readLocalRootMarker(this.rootDir());
-      if (marker) assertMarkerNamespace(marker, 'public');
-    } catch (error) {
-      // Marker I/O is not object I/O. A corrupt marker path must never be
-      // mistaken for an absent image by the ENOENT/ENOTDIR handling below.
-      throw this.storageFailure(operation, key, error);
+  private resolveObject(key: string) {
+    validateKey(key);
+    const nativePublic =
+      this.config.get('NATIVE_LOCAL_MEDIA') === true &&
+      this.config.get('NODE_ENV') === 'development' &&
+      this.config.get('APP_ENV') === 'dev' &&
+      this.config.get('STORAGE_DRIVER') === 'local';
+    const { path: canonical, legacyPublicPath: legacy } = resolveLocalRoot(
+      this.config.get('LOCAL_STORAGE_DIR'),
+      '.media-uploads',
+      { nativePublic },
+    );
+    if (!legacy) return { root: canonical, path: keyPathWithinRoot(canonical, key) };
+
+    // Never search arbitrary paths, identity storage or another checkout.
+    // Only server-issued public namespaces can participate in recovery.
+    if (!/^(?:avatars|requests|portfolio|portfolio-staging)\//u.test(key)) {
+      throw new StorageFaultError('misconfigured');
     }
+    const inCanonical = containsPublicFile(canonical, key);
+    const inLegacy = containsPublicFile(legacy, key);
+    if (inCanonical && inLegacy) throw new StorageFaultError('misconfigured');
+    // New UUID keys go to the project root. If a signed PUT is replayed
+    // against an existing legacy key, 'wx' must reject that same file.
+    const root = inLegacy ? legacy : canonical;
+    return { root, path: keyPathWithinRoot(root, key), peer: inLegacy ? canonical : legacy };
+  }
+
+  private async checkedObject(key: string, operation?: 'write') {
+    const object = this.resolveObject(key);
+    // Inspect both identities before opening, writing or deleting anything.
+    // An unmarked pre-R20 root is still supported. A present marker must
+    // always agree; never turn a corrupt or unavailable marker into a miss.
+    if (object.peer) await assertPublicRoot(object.peer);
+    if (operation === 'write') await ensureLocalRootMarker(object.root, 'public');
+    else await assertPublicRoot(object.root);
+    return object;
   }
 
   private storageFailure(operation: string, key: string, error: unknown): StorageFaultError {
@@ -388,13 +406,6 @@ export class LocalDiskStorageAdapter extends StoragePort {
     const env = this.config.get('PUBLIC_API_URL');
     if (env && env.length > 0) return env.replace(/\/+$/, '');
     return `http://localhost:${this.config.get('PORT')}`;
-  }
-
-  private rootDir(): string {
-    // The resolver keeps native API/worker starts on one workspace root,
-    // preserving a sole legacy API-local root and refusing ambiguous roots.
-    // Explicit paths stay authoritative; markers enforce the namespace.
-    return resolveLocalRoot(this.config.get('LOCAL_STORAGE_DIR'), '.media-uploads').path;
   }
 }
 
@@ -461,6 +472,34 @@ function keyPathWithinRoot(root: string, key: string): string {
     throw new Error('path-escape');
   }
   return joined;
+}
+
+async function assertPublicRoot(root: string): Promise<void> {
+  const marker = await readLocalRootMarker(root);
+  if (marker) assertMarkerNamespace(marker, 'public');
+}
+
+// Called only for a validated key across two native development roots.
+// Check each component so junctions, disconnected links and obstructions
+// cannot silently look like missing objects or redirect another store's I/O.
+function containsPublicFile(root: string, key: string): boolean {
+  const segments = key.split('/');
+  let current = root;
+  try {
+    if (!lstatSync(root).isDirectory()) throw new StorageFaultError('misconfigured');
+    for (const [index, segment] of segments.entries()) {
+      current = join(current, segment);
+      const entry = lstatSync(current, { throwIfNoEntry: false });
+      if (!entry) return false;
+      const leaf = index === segments.length - 1;
+      if (!(leaf ? entry.isFile() : entry.isDirectory()))
+        throw new StorageFaultError('misconfigured');
+    }
+    return true;
+  } catch (error) {
+    const outcome = classifyStorageFault(error);
+    throw new StorageFaultError(outcome === 'missing' ? 'misconfigured' : outcome);
+  }
 }
 
 function isInvalidKey(error: unknown): boolean {

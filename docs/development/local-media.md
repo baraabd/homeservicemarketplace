@@ -25,7 +25,8 @@ pnpm --filter @homeservicemarketplace/web dev
 `pnpm dev` also uses the same API launcher. API `dev`, `dev:fast`, and
 `dev:clean` explicitly set `STORAGE_DRIVER=local` and set `PUBLIC_API_URL` to
 `http://localhost:<PORT>` for the API process. The port follows the same API
-environment precedence as the web dev server. Old S3 or remote URL settings in
+environment precedence as the web dev server. The launcher also enables
+`NATIVE_LOCAL_MEDIA` for the public adapter. Old S3 or remote URL settings in
 an env file cannot redirect this native development upload to a cloud service.
 The launcher does not edit env files, databases, or saved images.
 
@@ -74,13 +75,23 @@ launch locations cannot change its meaning. Without an explicit path:
 | Only the old `apps/api/.media-uploads` exists         | The old directory, with all existing images      |
 | Both exist and both are empty                         | `<project>/.media-uploads`                       |
 | Both exist, but only one has entries                  | The directory containing those entries           |
-| Both contain entries, including root identity markers | Configuration error; no data is moved or removed |
+| Both contain entries, including root identity markers | Native public media uses the per-key rules below |
 
-The same rule applies independently to restricted storage. System metadata
-files such as `desktop.ini`, `Thumbs.db` and `.DS_Store` do not make a duplicate
-folder a second store. A marker, unknown file or unfinished write still counts.
+Only native API development with the local driver, `NODE_ENV=development` and
+`APP_ENV=dev` enables per-key recovery across two populated public folders.
+New uploads use the project folder. Existing avatar, portfolio and request
+files stay in their original folder. For each key the adapter checks both
+locations and their namespace markers. It refuses to use a key found in both
+folders, cross a junction, or use a store marked for restricted documents.
+A conflict on one file does not prevent independent uploads. No files are
+moved or merged.
 
-If both locations contain data, first identify the directory used by the
+Restricted identity storage, single-root diagnostics and non-native runtimes
+still reject two populated roots. Regular `desktop.ini`, `Thumbs.db`, `.DS_Store`
+and `.gitkeep` files alone do not make a second store. Valid legacy JSON
+markers with a UTF-8 byte order mark remain readable.
+
+If an explicit location is needed, first identify the directory used by the
 current database's image records. Set its absolute path in
 `apps/api/.env.local`, for example:
 
