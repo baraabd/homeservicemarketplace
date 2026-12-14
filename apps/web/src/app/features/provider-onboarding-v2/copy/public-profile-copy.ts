@@ -43,6 +43,7 @@ export interface PublicProfileCopy {
   /** The approved portfolio screen. */
   uploadPrompt: string;
   uploadHint: string;
+  selectedPhoto: string;
   coverPhoto: string;
   /**
    * The accessible name of a photo tile: which position it holds, of how many.
@@ -115,7 +116,8 @@ export const PUBLIC_PROFILE_COPY: Record<Lang, PublicProfileCopy> = {
     previewLine: (city, km, years) =>
       `${city} • ${km} km radius • ${years} ${years === 1 ? 'year' : 'years'} of experience`,
     uploadPrompt: 'Take a photo or choose from gallery',
-    uploadHint: 'Crop and reorder before saving.',
+    uploadHint: 'Preview your photo before uploading.',
+    selectedPhoto: 'Selected work photo',
     coverPhoto: 'Cover photo',
     photoPosition: (position, total) => `Photo ${position} of ${total}`,
     reorderHint:
@@ -127,7 +129,7 @@ export const PUBLIC_PROFILE_COPY: Record<Lang, PublicProfileCopy> = {
     removeRejectedPhotoFailed: 'We could not remove the photo. Please try again.',
     photosCheckingTitle: 'Photos are being checked',
     photosCheckingBody:
-      'Photos uploaded successfully. Review does not block application completion, but controls when photos become visible.',
+      'You can preview your photos here. Customers see them after approval. You can continue your application now.',
     cancel: 'Cancel',
     agreeAndUpload: 'Agree and upload',
     addPhoto: 'Add photo',
@@ -213,14 +215,15 @@ export const PUBLIC_PROFILE_COPY: Record<Lang, PublicProfileCopy> = {
     previewLine: (city, km, years) =>
       `${city} • نطاق ${km} كم • خبرة ${arabicExperience.format(years)}`,
     uploadPrompt: 'التقط صورة أو اختر من المعرض',
-    uploadHint: 'يمكنك القص وإعادة الترتيب قبل الحفظ.',
+    uploadHint: 'عاين الصورة قبل رفعها.',
+    selectedPhoto: 'صورة العمل المختارة',
     coverPhoto: 'الصورة الرئيسية',
     photoPosition: (position, total) => `الصورة ${position} من ${total}`,
     reorderHint:
       'استخدم مفتاحي الأسهم يميناً ويساراً لتغيير الترتيب. ومفتاح Home يجعل الصورة رئيسية.',
     photosCheckingTitle: 'الصور قيد الفحص',
     photosCheckingBody:
-      'تم رفع الصور بنجاح. الفحص لا يمنع إكمال طلبك، لكنه يحدد متى تظهر الصور للعملاء.',
+      'يمكنك معاينة صورك هنا ومتابعة طلبك الآن. تظهر الصور للعملاء بعد الموافقة عليها.',
     cancel: 'إلغاء',
     agreeAndUpload: 'أوافق وارفع',
     addPhoto: 'إضافة صورة',

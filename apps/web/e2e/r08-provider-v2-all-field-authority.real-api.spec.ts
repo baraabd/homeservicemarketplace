@@ -73,6 +73,7 @@ interface Shared {
   account: Account;
   specialtyIds: string[];
   avatarUrl: string;
+  identityDocumentId: string;
   lat: number;
   lng: number;
   countryCode: string;
@@ -407,6 +408,44 @@ test.describe.serial('R08 Provider V2 all-field authority — real browser, API 
     });
     expect(asset).toMatchObject({ owned: true, visibility: 'PUBLIC', deletedAt: null });
     expect(asset.uploadCompletedAt).not.toBeNull();
+
+    await expect(page.getByTestId('identity-take-photo')).toBeEnabled();
+    await expect(page.getByTestId('identity-input-camera')).toHaveAttribute(
+      'capture',
+      'environment',
+    );
+    const evidence = page.waitForResponse(
+      (response) =>
+        response.url().includes('/v1/me/provider/verification/evidence/') &&
+        response.url().endsWith('/finalize') &&
+        response.request().method() === 'POST',
+    );
+    await page.getByTestId('identity-input-camera').setInputFiles({
+      name: 'identity.jpg',
+      mimeType: 'image/jpeg',
+      buffer: await photo(page, '#0f766e'),
+    });
+    const recorded = await evidence;
+    expect(recorded.status(), await recorded.text()).toBe(200);
+    shared.identityDocumentId = ((await recorded.json()) as { documentId: string }).documentId;
+    const saved = await withDb(
+      async (db) =>
+        (
+          await db.query(
+            `SELECT a.visibility, a."ownerUserId" = p."userId" AS owned, d.kind
+      FROM "VerificationDocument" d JOIN "VerificationCase" c ON c.id = d."caseId"
+      JOIN "ProviderProfile" p ON p.id = c."providerProfileId"
+      JOIN "MediaAsset" a ON a.id = d."mediaAssetId"
+      WHERE d.id = $1 AND p.id = $2 AND a."uploadCompletedAt" IS NOT NULL`,
+            [shared.identityDocumentId, shared.account.profileId],
+          )
+        ).rows[0],
+    );
+    expect(saved).toMatchObject({
+      visibility: 'RESTRICTED',
+      owned: true,
+      kind: 'INDIVIDUAL_IDENTITY',
+    });
   });
 
   test('SERVICES_EXPERIENCE: specialties, years of experience and transport', async () => {
@@ -470,15 +509,31 @@ test.describe.serial('R08 Provider V2 all-field authority — real browser, API 
     );
     expect([...(mobile.data.transportModes as string[])].sort()).toEqual([...TRANSPORT].sort());
 
+    const coverage = await withDb(async (db) => {
+      const { rows } = await db.query<{ nameEn: string; maxRadiusKm: number | null }>(
+        `SELECT "value"->>'nameEn' AS "nameEn", ("value"->>'maxRadiusKm')::int AS "maxRadiusKm"
+           FROM "AnnualPlan" WHERE code = 'basic'`,
+      );
+      return rows[0]!;
+    });
+    expect(mobile.data.planCoverage).toMatchObject(coverage);
+    const row = await profileRow(shared.account.profileId);
+    const matchingKm = Math.min(Number(row.serviceAreaRadiusKm), coverage.maxRadiusKm ?? Infinity);
+    expect(matchingKm).toBeGreaterThan(0);
+    expect(mobile.data.matchingRadiusKm).toBe(matchingKm);
+    await expect(page.getByTestId('transport-plan-coverage')).toContainText(coverage.nameEn);
+
     await leaveAndReturn(page, 'SERVICES_EXPERIENCE', '#experience');
     await expect(page.getByTestId('experience-years-value')).toHaveText(String(YEARS));
     await page.reload();
     await expect(page.getByTestId('experience-years-value')).toHaveText(String(YEARS));
+    await expect(page.getByTestId(`transport-${mobile.data.transportMode}`)).toContainText(
+      `${matchingKm} km range`,
+    );
     for (const mode of TRANSPORT) {
       await expect(page.getByTestId(`transport-${mode}`)).toHaveAttribute('data-checked', 'true');
     }
 
-    const row = await profileRow(shared.account.profileId);
     expect(row.professionSinceUtc).toBe(`${thisYear - YEARS}-01-01T00:00:00.000Z`);
     expect([...(row.transportModeList as string[])].sort()).toEqual([...TRANSPORT].sort());
     expect(row.primaryServiceCategoryId).toBe(shared.specialtyIds[0]);
@@ -638,6 +693,7 @@ test.describe.serial('R08 Provider V2 all-field authority — real browser, API 
     });
     const consent = page.getByTestId('portfolio-consent');
     await expect(consent).toBeVisible();
+    await expect(page.getByTestId('portfolio-selected-preview')).toBeVisible();
     await consent.getByRole('checkbox').check();
     await page.getByTestId('portfolio-consent-agree').click();
     const createdResponse = await created;
@@ -749,6 +805,19 @@ test.describe.serial('R08 Provider V2 all-field authority — real browser, API 
 
     await openTask(page, 'REVIEW_SUBMISSION');
     await expect(page.getByTestId('review-screen')).toBeVisible();
+    const card = page.getByTestId('customer-preview');
+    await expect(card).toContainText(DISPLAY_NAME);
+    await expect(card).toContainText(BIO);
+    await expect(card.locator('img')).toHaveAttribute('src', shared.avatarUrl);
+    await expect
+      .poll(() => card.locator('img').evaluate((image: HTMLImageElement) => image.naturalWidth))
+      .toBeGreaterThan(0);
+    await expect(page.getByTestId('review-identity-status')).toBeVisible();
+    await expect(page.getByTestId('review-gallery').locator('img')).toHaveAttribute(
+      'src',
+      /^blob:/,
+    );
+    expect(await card.innerHTML()).not.toContain(shared.identityDocumentId);
     await page.getByTestId('review-continue-to-consent').click();
     await expect(page.getByTestId('terms-section')).toBeVisible();
     await expect(page.getByTestId('review-submit')).toBeDisabled();
@@ -797,6 +866,26 @@ test.describe.serial('R08 Provider V2 all-field authority — real browser, API 
       return result.rows[0].n as number;
     });
     expect(submission).toBe(1);
+    expect(submitResponse.request().postDataJSON()).toMatchObject({
+      identityDocumentId: shared.identityDocumentId,
+    });
+    const joined = await withDb(
+      async (db) =>
+        (
+          await db.query(
+            `SELECT c.country, c."requirementsSnapshot" AS snapshot, s.id
+       FROM "VerificationCase" c JOIN "ProviderOnboardingSubmission" s
+         ON s."providerProfileId" = c."providerProfileId" WHERE c."providerProfileId" = $1`,
+            [shared.account.profileId],
+          )
+        ).rows[0],
+    );
+    expect(joined.country).toBe(shared.countryCode);
+    expect(joined.snapshot.subjectScope.categoryIds).toContain(shared.specialtyIds[0]);
+    expect(joined.snapshot.joining).toEqual({
+      submissionId: joined.id,
+      documentId: shared.identityDocumentId,
+    });
 
     // The submitted values are exactly the ones acknowledged earlier.
     await expectAllFieldsFromApi(shared.account);

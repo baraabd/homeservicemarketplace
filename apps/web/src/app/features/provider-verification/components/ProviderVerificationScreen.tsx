@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { isAxiosError } from 'axios';
 import { useNavigate } from 'react-router';
 import type { VerificationDocumentKindCode } from '@homeservicemarketplace/contracts';
@@ -9,11 +9,9 @@ import { Button } from '../../../components/ds/Button';
 import { Badge } from '../../../components/ui/badge';
 import { Progress } from '../../../components/ui/progress';
 import { Skeleton } from '../../../components/ui/skeleton';
-import { useProviderCapabilities } from '../../../hooks/provider/useProviderCapabilities';
 import { useProviderProfile } from '../../../hooks/provider/useProviderProfile';
 import { isProviderOnboardingV2Enabled } from '../../../../lib/feature-flags';
 import {
-  getVerificationCase,
   startVerificationCase,
   submitVerificationCase,
   uploadEvidence,
@@ -26,8 +24,9 @@ import {
   UI_COPY,
   reasonText,
 } from '../copy/provider-verification-copy';
-import { deriveVerificationView, verificationApplicationStep } from '../verification-view-state';
-import { VERIFICATION_CASE_QUERY_KEY, verificationRefreshInterval } from '../verification-query';
+import { verificationApplicationStep } from '../verification-view-state';
+import { useVerificationCase } from '../useVerificationCase';
+import { VERIFICATION_CASE_QUERY_KEY } from '../verification-query';
 import { VerificationAxisBadges } from './VerificationAxisBadges';
 
 // Sprint 9B.11 — the provider's verification screen.
@@ -89,27 +88,9 @@ export function ProviderVerificationScreen({
   const onboardingV2 = isProviderOnboardingV2Enabled();
   const applicationHref = onboardingV2 ? '/provider/onboarding' : '/provider/profile';
 
-  const capsQuery = useProviderCapabilities();
-  // The case GET has the same MANAGE_VERIFICATION guard as its mutations.
-  // Resolve this visit's capabilities first: a new applicant needs account
-  // setup, not a forbidden case request that replaces that route with Retry.
-  const canReadCase =
-    capsQuery.isFetchedAfterMount &&
-    capsQuery.isSuccess &&
-    capsQuery.data.allowed.includes('MANAGE_VERIFICATION');
-  const caseQuery = useQuery({
-    queryKey: CASE_KEY,
-    queryFn: getVerificationCase,
-    enabled: canReadCase,
-    staleTime: 0,
-    refetchOnMount: 'always',
-    refetchOnWindowFocus: 'always',
-    refetchInterval: (query) => {
-      if (!canReadCase || query.state.status === 'error') return false;
-      return verificationRefreshInterval(query.state.data?.case);
-    },
-  });
   const profileQuery = useProviderProfile();
+  const { capsQuery, caseQuery, canReadCase, loading, failed, verificationCase, view, retry } =
+    useVerificationCase(profileQuery.data?.profile ?? null);
 
   const [progress, setProgress] = useState<number | null>(null);
   const [errorText, setErrorText] = useState<string | null>(null);
@@ -157,12 +138,6 @@ export function ProviderVerificationScreen({
     onBusyChange?.(busy);
   }, [busy, onBusyChange]);
 
-  const loading =
-    !capsQuery.isFetchedAfterMount ||
-    capsQuery.isLoading ||
-    (canReadCase && (!caseQuery.isFetchedAfterMount || caseQuery.isLoading));
-  const failed = capsQuery.isError || (canReadCase && caseQuery.isError);
-
   if (loading) {
     return (
       <section
@@ -184,38 +159,13 @@ export function ProviderVerificationScreen({
         <p role="alert" className="text-sm text-destructive">
           {t.loadFailed}
         </p>
-        <Button
-          variant="secondary"
-          tone="provider"
-          onClick={() => {
-            void capsQuery.refetch();
-            // refetch() can execute even a disabled query. Never turn a retry
-            // of unavailable capabilities into a forbidden evidence request.
-            if (canReadCase && caseQuery.isError) void caseQuery.refetch();
-          }}
-        >
+        <Button variant="secondary" tone="provider" onClick={retry}>
           {t.retry}
         </Button>
       </section>
     );
   }
 
-  // A disabled query retains cached data. A withheld capability must remove
-  // that data from this surface as well as stop further case requests.
-  const verificationCase = canReadCase ? (caseQuery.data?.case ?? null) : null;
-  const view = deriveVerificationView({
-    capabilities: capsQuery.data ?? null,
-    verificationCase,
-    profile: profileQuery.data?.profile
-      ? {
-          verified: profileQuery.data.profile.verified,
-          topPro: profileQuery.data.profile.topPro,
-        }
-      : null,
-    // No server source for a paid tier on this surface yet. Threaded rather
-    // than hard-coded so the badge is real the day one exists — see the doc.
-    vip: false,
-  });
   const capabilities = capsQuery.data;
   const needsProfile = capsQuery.data?.primaryReason === 'NO_PROVIDER_PROFILE';
   const canResumeApplication =

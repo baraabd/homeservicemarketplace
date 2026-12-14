@@ -1,8 +1,12 @@
 import { DeferredStepsNotice } from './TechnicalStepRecovery';
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
-import { Pencil, Send, ShieldCheck } from 'lucide-react';
-import type { ProviderOnboardingReview, ReviewGroup } from '@homeservicemarketplace/contracts';
+import { Send, ShieldCheck } from 'lucide-react';
+import type {
+  ProviderOnboardingDraftView,
+  ProviderOnboardingReview,
+  ReviewGroup,
+} from '@homeservicemarketplace/contracts';
 
 import {
   useAcceptTerms,
@@ -11,57 +15,18 @@ import {
 } from '../../../hooks/provider/useProviderOnboardingReview';
 import { useOnboardingDraft } from '../../../hooks/provider/useProviderOnboarding';
 import { useProviderProfile } from '../../../hooks/provider/useProviderProfile';
-import { ProviderCard, ProviderNotice, ProviderStatusBadge } from '../../provider-ui';
+import { ProviderCard, ProviderNotice } from '../../provider-ui';
 import { REVIEW_COPY, blockerLine, type Lang, type ReviewCopy } from '../copy/review-copy';
-import { TASK_TITLES } from '../copy/onboarding-hub-copy';
-import { reviewRows, type ReviewRow } from '../hub-task-summary';
+import {
+  currentIdentityDocument,
+  useVerificationCase,
+} from '../../provider-verification/useVerificationCase';
+import { ReviewApplication } from './ReviewApplication';
 import { OnboardingAlert } from './OnboardingAlert';
 import { OnboardingTimeline, type OnboardingTimelineStep } from './OnboardingTimeline';
 
-// Sprint 9B.23 — V2 Task 6: review, terms, and submission.
-// Sprint 09B.29 Phase 5A — the approved design's THREE screens.
-//
-// docs/provider-experience-v2/reference/provider-onboarding-prototype.html
-//
-// THIS SCREEN STILL DECIDES NOTHING.
-//
-// The button is disabled on the server's `canSubmit`, the consent carries the
-// server's `version`, the submit echoes the server's `draftVersion`, and the
-// confirmation is drawn because the server's lifecycle says the application is
-// in. Nothing here counts blockers, evaluates completeness or infers readiness
-// — the rules live in `evaluateOnboarding()`, and a second copy here would be a
-// second policy.
-//
-// WHAT THE APPROVED DESIGN CHANGED
-//
-// One screen became three, addressed as `REVIEW_SUBMISSION`, `#terms`, and —
-// after submission — the same route again:
-//
-//   review     four summary ROWS that read the answers back, each with a
-//              pencil to the task that owns it. Not the nine repeated cards
-//              the baseline had, and not a list of ticks either: a provider
-//              confirming an application needs to see WHAT they said, which is
-//              the only thing that makes a confirmation meaningful.
-//   terms      the readiness alert, the consent itself, and what happens after.
-//              Consent moved off the review screen because agreeing to a legal
-//              document is not the same act as checking your phone number, and
-//              putting them on one screen meant the provider scrolled past the
-//              terms to reach the button.
-//   submitted  a confirmation and a three-step timeline. The old green banner
-//              said "submitted" and nothing about where the application now
-//              sits in a queue the provider cannot see.
-//
-// WHAT SURVIVED, AND WHERE IT WENT
-//
-// The server's GROUPS are still rendered — but only the ones that describe an
-// application that is NOT ready, because the approved screen depicts one that
-// is. BLOCKING keeps its deep link; OPTIONAL keeps its advice. WAITING lost its
-// card and gained a badge on the row it belongs to, which is a better answer to
-// the same question: the specialty line now says "In review" beside the
-// specialty, instead of a separate card several rows away. And COMPLETE lost its
-// tick list to the four summary rows, which say the same thing with the data in
-// it.
-
+// The same saved application is available from the review and the final consent step.
+// The server owns readiness, lifecycle, accepted terms, and the draft version.
 export type ReviewPart = 'review' | 'terms' | 'submitted';
 
 /**
@@ -105,16 +70,29 @@ export function ReviewTask({ lang, part, onPrimaryCommand, onReadyChange }: Revi
   const copy = REVIEW_COPY[lang];
   const navigate = useNavigate();
   const query = useOnboardingReview(lang);
+  const draft = useOnboardingDraft();
   const accept = useAcceptTerms();
   const submit = useSubmitApplication();
+  const identity = useVerificationCase();
+  const document = currentIdentityDocument(identity.verificationCase);
+  const identityDocumentId =
+    identity.verificationCase?.state === 'DRAFT' &&
+    document &&
+    ['CLEAN', 'PENDING', 'SCAN_FAILED'].includes(document.scanState)
+      ? document.id
+      : undefined;
+  const waitingForIdentity = identity.loading || (identity.canReadCase && identity.failed);
   const [conflict, setConflict] = useState(false);
   const [operationError, setOperationError] = useState<'consent' | 'submit' | null>(null);
   const [acceptingTerms, setAcceptingTerms] = useState(false);
   const accepting = useRef(false);
 
   const review = query.data;
-
-  const reviewReady = Boolean(review) && !query.isPending && !query.isError;
+  const preview = draft.data;
+  const previewAvailable =
+    Boolean(preview?.data) && typeof preview?.version === 'number' && !draft.isError;
+  const reviewReady =
+    Boolean(review) && !query.isPending && !query.isError && previewAvailable && !draft.isFetching;
   useEffect(() => {
     onReadyChange?.(reviewReady);
     return () => onReadyChange?.(false);
@@ -166,7 +144,14 @@ export function ReviewTask({ lang, part, onPrimaryCommand, onReadyChange }: Revi
   const submitting = useRef(false);
 
   const onSubmit = async () => {
-    if (submitting.current) return;
+    if (
+      submitting.current ||
+      waitingForIdentity ||
+      !reviewReady ||
+      !preview?.editable ||
+      !review?.canSubmit
+    )
+      return;
     submitting.current = true;
     setConflict(false);
     setOperationError(null);
@@ -197,8 +182,23 @@ export function ReviewTask({ lang, part, onPrimaryCommand, onReadyChange }: Revi
       return;
     }
 
+    // A provider may have edited the application in another tab. Never submit
+    // answers or terms that differed from the ones on the confirmation screen.
+    if (
+      current.draftVersion !== preview.version ||
+      current.terms.version !== review.terms.version
+    ) {
+      setConflict(true);
+      try {
+        await draft.refetch();
+      } finally {
+        release();
+      }
+      return;
+    }
+
     submit.mutate(
-      { draftVersion: current.draftVersion },
+      { draftVersion: current.draftVersion, ...(identityDocumentId ? { identityDocumentId } : {}) },
       {
         // Released on BOTH outcomes. A failed submit the provider can retry is
         // the whole reason the conflict line exists, and a latch that never
@@ -211,7 +211,8 @@ export function ReviewTask({ lang, part, onPrimaryCommand, onReadyChange }: Revi
           try {
             const status = (err as { response?: { status?: number } }).response?.status;
             if (status === 409 || status === 422) {
-              await query.refetch();
+              await Promise.all([query.refetch(), draft.refetch()]);
+              if (identityDocumentId && identity.canReadCase) await identity.caseQuery.refetch();
             }
           } finally {
             release();
@@ -226,6 +227,7 @@ export function ReviewTask({ lang, part, onPrimaryCommand, onReadyChange }: Revi
 
   const editable =
     review !== undefined &&
+    preview?.editable === true &&
     review.lifecycleState !== 'SUBMITTED' &&
     review.lifecycleState !== 'DOCUMENTS_REQUIRED' &&
     review.lifecycleState !== 'ACCEPTED';
@@ -246,7 +248,7 @@ export function ReviewTask({ lang, part, onPrimaryCommand, onReadyChange }: Revi
   });
 
   const submitPending = submit.isPending || query.isRefetching || acceptingTerms;
-  const canSubmit = review?.canSubmit === true;
+  const canSubmit = review?.canSubmit === true && !waitingForIdentity;
   const submitLabel = submitPending ? copy.submitting : null;
   const publish = part === 'terms' && review !== undefined ? onPrimaryCommand : undefined;
 
@@ -259,14 +261,14 @@ export function ReviewTask({ lang, part, onPrimaryCommand, onReadyChange }: Revi
       // order and screen readers announce it as unavailable. The reason is
       // rendered on the screen below, so "unavailable" is never the only thing
       // the provider learns.
-      disabled: !canSubmit || !editable || submitPending || query.isError,
+      disabled: !canSubmit || !editable || submitPending || !reviewReady,
       pending: submitPending,
       run: () => void submitRef.current(),
     });
     return () => publish(null);
-  }, [publish, submitLabel, canSubmit, editable, submitPending, query.isError]);
+  }, [publish, submitLabel, canSubmit, editable, submitPending, reviewReady]);
 
-  if (query.isPending) {
+  if (query.isPending || (part !== 'submitted' && draft.isPending)) {
     return (
       <div className="flex justify-center py-10" role="status" aria-live="polite">
         <span className="sr-only">{copy.heading}</span>
@@ -275,7 +277,11 @@ export function ReviewTask({ lang, part, onPrimaryCommand, onReadyChange }: Revi
     );
   }
 
-  if (query.isError || !review) {
+  if (part === 'submitted' && review && !query.isError) {
+    return <SubmittedConfirmation review={review} lang={lang} draft={preview} />;
+  }
+
+  if (query.isError || !review || !preview || !previewAvailable) {
     return (
       <div className="flex flex-col items-start gap-3" data-testid="review-load-failed">
         <p className="break-words text-pv-label text-pv-danger" role="alert">
@@ -283,8 +289,8 @@ export function ReviewTask({ lang, part, onPrimaryCommand, onReadyChange }: Revi
         </p>
         <button
           type="button"
-          onClick={() => void query.refetch()}
-          disabled={query.isFetching}
+          onClick={() => void Promise.all([query.refetch(), draft.refetch()])}
+          disabled={query.isFetching || draft.isFetching}
           data-testid="review-retry"
           className="min-h-11 rounded-pv-action border border-pv-accent px-3 text-pv-label font-bold text-pv-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pv-accent"
         >
@@ -294,14 +300,13 @@ export function ReviewTask({ lang, part, onPrimaryCommand, onReadyChange }: Revi
     );
   }
 
-  if (part === 'submitted') {
-    return <SubmittedConfirmation review={review} lang={lang} />;
-  }
-
   if (part === 'terms') {
     return (
       <ConsentScreen
+        identity={identity}
         review={review}
+        draft={preview}
+        lang={lang}
         copy={copy}
         editable={editable}
         conflict={conflict}
@@ -315,7 +320,9 @@ export function ReviewTask({ lang, part, onPrimaryCommand, onReadyChange }: Revi
 
   return (
     <ReviewSummaryScreen
+      identity={identity}
       review={review}
+      draft={preview}
       copy={copy}
       lang={lang}
       editable={editable}
@@ -327,60 +334,41 @@ export function ReviewTask({ lang, part, onPrimaryCommand, onReadyChange }: Revi
 // ─── Screen 11: the summary ─────────────────────────────────────────────────
 
 function ReviewSummaryScreen({
+  identity,
   review,
+  draft,
   copy,
   lang,
   editable,
   onCompleteNow,
 }: {
+  identity: ReturnType<typeof useVerificationCase>;
   review: ProviderOnboardingReview;
+  draft: ProviderOnboardingDraftView;
   copy: ReviewCopy;
   lang: Lang;
   editable: boolean;
   onCompleteNow: (taskId: string) => void;
 }) {
-  const draft = useOnboardingDraft();
-  const rows = reviewRows(draft.data, TASK_TITLES[lang], lang);
   const byKind = new Map(review.groups.map((g) => [g.kind, g]));
 
   return (
-    // `.hsm-main-tight`: a 12px column, not the 18px every other task screen
-    // uses. The reference tightens it here because the screen is one paragraph
-    // and one panel, and 18px between them read as two unrelated blocks.
-    <div className="grid gap-3" data-testid="review-screen">
+    <div className="grid min-w-0 gap-4" data-testid="review-screen">
       <DeferredStepsNotice
         steps={review.deferredSteps}
         lang={lang}
         onOpen={onCompleteNow}
         editable={editable}
       />
-      {/* `.hsm-lead`: pulled up 8px against the column's own 20px inset. */}
-      <p className="-mt-2 break-words text-pv-body leading-pv-lead text-pv-muted">
-        {copy.approvedLead}
-      </p>
+      <p className="break-words text-pv-body leading-pv-lead text-pv-muted">{copy.approvedLead}</p>
+      <ReviewApplication
+        identity={identity}
+        draft={draft}
+        lang={lang}
+        editable={editable}
+        onEdit={onCompleteNow}
+      />
 
-      {/* `.hsm-panel` holding `.hsm-summary-row`s. One card rather than four,
-          because these are four facts about ONE application — four separate
-          cards made each look like a separate decision to make again. */}
-      <ProviderCard className="p-4" style={{ borderRadius: 14 }} data-testid="review-summary">
-        {rows.map((row, index) => (
-          <SummaryRow
-            key={row.taskId}
-            row={row}
-            copy={copy}
-            last={index === rows.length - 1}
-            editable={editable}
-            onCompleteNow={onCompleteNow}
-          />
-        ))}
-      </ProviderCard>
-
-      {/* ── What the approved screen does not depict ──────────────────────
-          The reference is a READY application, so both of these render
-          nothing in the state it shows. They are what a provider sees when
-          the server says something is still missing, and dropping them to
-          match a picture would have left a disabled button with no
-          explanation — the exact defect the group model was built to fix. */}
       <GroupNotices
         group={byKind.get('BLOCKING')}
         copy={copy}
@@ -395,78 +383,6 @@ function ReviewSummaryScreen({
         editable={editable}
         onCompleteNow={onCompleteNow}
       />
-    </div>
-  );
-}
-
-function SummaryRow({
-  row,
-  copy,
-  last,
-  editable,
-  onCompleteNow,
-}: {
-  row: ReviewRow;
-  copy: ReviewCopy;
-  last: boolean;
-  editable: boolean;
-  onCompleteNow: (taskId: string) => void;
-}) {
-  return (
-    // `.hsm-summary-row`: `1fr auto`, 10px gap, `align-items: start`, 13px of
-    // vertical padding and a hairline between rows but not under the last.
-    <div
-      className={`grid grid-cols-[1fr_auto] items-start gap-2.5 py-[13px] ${
-        last ? '' : 'border-b border-pv-border'
-      }`}
-      data-testid={`review-row-${row.taskId}`}
-    >
-      {/* `text-pv-body` is load-bearing and is not about this text.
-          The title below is 13px and INLINE, so the line box it sits in is the
-          union of its own inline box and the STRUT — which takes the container's
-          font size. The reference's container is 14px (the prototype wrapper's
-          base) and ours is the browser's 16px, and the two produce line boxes
-          that differ by about a pixel per row. Four rows of that is the 4px the
-          panel was short.
-          Declared here rather than on the shell, because the shell's base size
-          is inherited by twenty-two cells that already measure correctly. */}
-      <div className="min-w-0 text-pv-body">
-        {/* 13px at weight 500 — `.hsm-summary-row strong` declares only the
-            size, and the reference's own computed weight there is 500, not the
-            `bolder` a bare `strong` would take from the UA. Left INLINE, as the
-            reference has it: `display: block` would make the line box exactly
-            21px and lose the half-leading the 14px strut contributes. */}
-        <strong className="break-words text-pv-label font-medium text-pv-text">{row.title}</strong>
-        {/* 12px muted, 3px below the title, on the 1.65 line height it inherits
-            from `.hsm-panel p`. */}
-        <p className="mt-[3px] break-words text-pv-help leading-pv-panel text-pv-muted">
-          {row.value}
-        </p>
-      </div>
-
-      {/* A badge where there is nothing to change, a pencil where there is.
-          The specialty row is waiting on an admin: offering an edit control
-          beside it would invite the provider to redo work that is already done
-          and is not what is holding the application up. */}
-      {row.waiting ? (
-        <ProviderStatusBadge tone="waiting" shape="pill" label={copy.rowInReview} />
-      ) : (
-        // `.hsm-icon-action`: a 44x44 transparent square with a 12px radius.
-        // The whole square is the target, not the 16px glyph inside it, and the
-        // accessible name names the ROW — "Edit: Work area" — because four
-        // buttons all called "Edit" are four identical stops for a screen
-        // reader user moving through the panel.
-        <button
-          type="button"
-          onClick={() => onCompleteNow(row.taskId)}
-          disabled={!editable}
-          aria-label={`${copy.editRow}: ${row.title}`}
-          data-testid={`review-edit-${row.taskId}`}
-          className="grid h-11 w-11 place-items-center rounded-xl text-pv-muted hover:bg-pv-surface-sunken disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pv-accent"
-        >
-          <Pencil size={16} strokeWidth={1.8} aria-hidden="true" />
-        </button>
-      )}
     </div>
   );
 }
@@ -533,7 +449,10 @@ function GroupNotices({
 // ─── Screen 12: consent and submission ──────────────────────────────────────
 
 function ConsentScreen({
+  identity,
   review,
+  draft,
+  lang,
   copy,
   editable,
   conflict,
@@ -542,8 +461,11 @@ function ConsentScreen({
   onAcceptTerms,
   onCompleteNow,
 }: {
+  identity: ReturnType<typeof useVerificationCase>;
   review: ProviderOnboardingReview;
+  draft: ProviderOnboardingDraftView;
   copy: ReviewCopy;
+  lang: Lang;
   editable: boolean;
   conflict: boolean;
   operationError: 'consent' | 'submit' | null;
@@ -567,7 +489,15 @@ function ConsentScreen({
   const blockedTaskId = editable ? taskBlocker?.taskId : null;
 
   return (
-    <div className="grid gap-[18px]" data-testid="terms-section">
+    <div className="grid min-w-0 gap-3" data-testid="terms-section">
+      <ReviewApplication
+        identity={identity}
+        compact
+        draft={draft}
+        lang={lang}
+        editable={editable && !acceptPending}
+        onEdit={onCompleteNow}
+      />
       {/* `.hsm-alert-success`. It says what the provider has achieved AND what
           is still somebody else's — that moderation continues after submission
           — so "ready" cannot be read as "approved". */}
@@ -700,9 +630,16 @@ function ConsentScreen({
 
 // ─── Screen 13: the confirmation ────────────────────────────────────────────
 
-function SubmittedConfirmation({ review, lang }: { review: ProviderOnboardingReview; lang: Lang }) {
+function SubmittedConfirmation({
+  review,
+  lang,
+  draft,
+}: {
+  review: ProviderOnboardingReview;
+  lang: Lang;
+  draft?: ProviderOnboardingDraftView;
+}) {
   const copy = REVIEW_COPY[lang];
-  const draft = useOnboardingDraft();
   const profile = useProviderProfile();
 
   // The SERVER's record of when it was handed in, in the provider's own zone.
@@ -710,7 +647,7 @@ function SubmittedConfirmation({ review, lang }: { review: ProviderOnboardingRev
   // server has not told us — a fabricated time under "Submitted" would be the
   // one line on this screen a provider might quote back to us.
   const submittedAt = profile.data?.profile.submittedForReviewAt ?? null;
-  const zone = draft.data?.data.timezone ?? draft.data?.data.resolvedTimezone.resolved ?? undefined;
+  const zone = draft?.data?.timezone ?? draft?.data?.resolvedTimezone?.resolved ?? undefined;
   const when = submittedAt ? describeSubmission(submittedAt, zone, lang, copy) : null;
 
   const steps: OnboardingTimelineStep[] = [

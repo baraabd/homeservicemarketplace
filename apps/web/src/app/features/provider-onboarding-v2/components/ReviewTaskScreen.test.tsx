@@ -166,10 +166,19 @@ interface RenderOptions {
   profile?: ReturnType<typeof PROFILE>;
   lang?: 'en' | 'ar';
   part?: ReviewPart;
+  gallery?: unknown[];
+  verificationCase?: unknown;
+  draftStatus?: number;
 }
 
 function LocationProbe() {
-  return <span data-testid="review-location">{useLocation().pathname}</span>;
+  const { pathname, hash } = useLocation();
+  return (
+    <span data-testid="review-location">
+      {pathname}
+      {hash}
+    </span>
+  );
 }
 
 function renderScreen(options: RenderOptions = {}) {
@@ -180,7 +189,12 @@ function renderScreen(options: RenderOptions = {}) {
   // fires and the override is silently ignored.
   mock.reset();
   mock.onGet(REVIEW_URL).reply(200, data);
-  mock.onGet(DRAFT_URL).reply(200, draft);
+  mock.onGet(DRAFT_URL).reply(options.draftStatus ?? 200, draft);
+  mock.onGet('/v1/me/provider/portfolio').reply(200, { items: options.gallery ?? [] });
+  mock.onGet('/v1/me/provider/capabilities').reply(200, {
+    allowed: options.verificationCase === undefined ? [] : ['MANAGE_VERIFICATION'],
+  });
+  mock.onGet('/v1/me/provider/verification/case').reply(200, { case: options.verificationCase });
   mock.onGet(PROFILE_URL).reply(200, profile ?? PROFILE());
   mock.onPatch(CONSENT_STEP).reply(200, {});
 
@@ -270,6 +284,143 @@ describe('the summary reads the application back', () => {
 
     const row = await screen.findByTestId('review-row-WORK_AREA');
     expect(within(row).getByRole('button')).toBeDisabled();
+  });
+});
+
+describe('applicant preview', () => {
+  const identity = { kind: 'INDIVIDUAL_IDENTITY', serviceCategoryId: null };
+  const cleanCase = {
+    state: 'DRAFT',
+    verificationRequired: true,
+    requirements: [identity],
+    documents: [{ ...identity, id: 'secret-id', scanState: 'CLEAN', superseded: false }],
+  };
+
+  it('sends the exact private document only with the explicit submit command', async () => {
+    const { command } = renderScreen({ part: 'terms', verificationCase: cleanCase });
+    mock.onPost(/\/onboarding\/submit/).reply(200, {});
+    await waitFor(() => expect(command()?.disabled).toBe(false));
+    expect(mock.history.post).toHaveLength(0);
+    act(() => command()!.run());
+    await waitFor(() => expect(mock.history.post).toHaveLength(1));
+    expect(JSON.parse(String(mock.history.post[0]!.data))).toMatchObject({
+      identityDocumentId: 'secret-id',
+    });
+  });
+
+  it('separates the customer card from private details, preserving the saved plan range, specialties and all shifts', async () => {
+    renderScreen({
+      lang: 'ar',
+      draft: DRAFT({
+        displayName: 'نور علي',
+        phoneNumber: '+963991234567',
+        profileImageUrl: '/v1/media/files/avatar.png',
+        bio: 'صيانة الدارات وتركيب الإنارة',
+        headline: 'كهربائي',
+        serviceAreaCountryCode: 'SY',
+        serviceAreaCity: 'حلب، الفرقان',
+        serviceAreaLat: 36.207,
+        matchingRadiusKm: 6,
+        serviceAreaRadiusKm: 100,
+        transportModes: ['CAR', 'MOTORCYCLE'],
+        specialties: [
+          { categoryId: 'sp-interior', labelAr: 'إنارة', labelEn: 'Lights', state: 'APPROVED' },
+          { categoryId: 'sp-other', labelAr: 'تمديدات', labelEn: 'Wiring', state: 'PENDING' },
+        ],
+        availability: [
+          { dayOfWeek: 3, startMinute: 540, endMinute: 750 },
+          { dayOfWeek: 3, startMinute: 840, endMinute: 1020 },
+        ],
+      }),
+      verificationCase: cleanCase,
+    });
+    const card = await screen.findByTestId('customer-preview');
+    expect(card).toHaveAttribute('dir', 'rtl');
+    expect(card.querySelector('img')?.src).toMatch(/avatar\.png$/);
+    expect(card).toHaveTextContent('نور علي');
+    expect(card).toHaveTextContent('كهربائي');
+    expect(card).toHaveTextContent('صيانة الدارات وتركيب الإنارة');
+    expect(card).toHaveTextContent('6 كم');
+    expect(card).not.toHaveTextContent(/963991234567|36\.207|الفرقان|الهوية|100 كم/);
+    const details = screen.getByTestId('review-summary');
+    expect(within(details).getByText('+963991234567')).toHaveAttribute('dir', 'ltr');
+    expect(details).toHaveTextContent('تمديدات');
+    expect(details).toHaveTextContent('دراجة نارية');
+    expect(details).toHaveTextContent('حلب، الفرقان • 6 كم');
+    expect(screen.getByTestId('availability-summary-day-3')).toHaveTextContent('12:30');
+    expect(screen.getByTestId('availability-summary-day-3')).toHaveTextContent('14:00');
+    await waitFor(() =>
+      expect(screen.getByTestId('review-identity-status')).toHaveTextContent(AR.identityReady),
+    );
+    expect(details.innerHTML).not.toContain('secret-id');
+    expect(mock.history.get.some((request) => request.url?.includes('secret-id'))).toBe(false);
+  });
+
+  it('does not request verification data when the capability is absent', async () => {
+    renderScreen();
+    await screen.findByText(/Verification status is unavailable/);
+    expect(mock.history.get.some((request) => request.url?.includes('/verification/'))).toBe(false);
+  });
+
+  it('reopens the full preview on consent and links directly to the saved gallery without submitting', async () => {
+    renderScreen({
+      part: 'terms',
+      gallery: [
+        {
+          id: 'work',
+          media: { url: 'https://cdn.test/work.png' },
+          title: 'Kitchen',
+          moderationState: 'APPROVED',
+        },
+        {
+          id: 'pending',
+          media: { url: 'https://cdn.test/pending.png' },
+          title: 'Pending',
+          moderationState: 'PENDING',
+        },
+      ],
+    });
+    const toggle = await screen.findByTestId('review-toggle-preview');
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByTestId('review-summary')).toBeNull();
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    const gallery = screen.getByTestId('review-gallery');
+    expect(await within(gallery).findByAltText('Kitchen')).toHaveAttribute(
+      'src',
+      'https://cdn.test/work.png',
+    );
+    expect(gallery).toHaveTextContent('Being checked');
+    expect(gallery.innerHTML).not.toContain('https://cdn.test/pending.png');
+    fireEvent.click(screen.getByTestId('review-edit-gallery'));
+    expect(screen.getByTestId('review-location')).toHaveTextContent(
+      '/provider/onboarding/PORTFOLIO#portfolio',
+    );
+    expect(mock.history.post).toHaveLength(0);
+  });
+
+  it('keeps the submit command disabled when the saved application cannot be confirmed', async () => {
+    const { command } = renderScreen({ part: 'terms', draftStatus: 404 });
+    await screen.findByTestId('review-load-failed');
+    await waitFor(() => expect(command()?.disabled).toBe(true));
+    expect(screen.queryByTestId('review-toggle-preview')).toBeNull();
+    expect(mock.history.post).toHaveLength(0);
+  });
+
+  it('refreshes a draft changed elsewhere and waits for another explicit submit', async () => {
+    const { command } = renderScreen({ part: 'terms' });
+    await waitFor(() => expect(command()?.disabled).toBe(false));
+    mock.onGet(REVIEW_URL).reply(200, review({ draftVersion: 8 }));
+    mock.onGet(DRAFT_URL).reply(200, DRAFT({ displayName: 'Fresh name' }, { version: 8 }));
+    mock.onPost(/\/onboarding\/submit/).reply(200, {});
+    act(() => command()!.run());
+    await screen.findByTestId('review-conflict');
+    await screen.findByText('Fresh name');
+    expect(mock.history.post).toHaveLength(0);
+    await waitFor(() => expect(command()?.disabled).toBe(false));
+    act(() => command()!.run());
+    await waitFor(() => expect(mock.history.post).toHaveLength(1));
+    expect(JSON.parse(String(mock.history.post[0]!.data)).version).toBe(8);
   });
 });
 

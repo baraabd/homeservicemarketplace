@@ -721,7 +721,8 @@ describe('transport', () => {
         data: {
           transportModes: ['CAR', 'MOTORCYCLE'],
           transportMode: 'CAR',
-          serviceAreaExpansion: { allowedMaxKm: 15 },
+          matchingRadiusKm: 15,
+          planCoverage: { nameAr: 'الورشات', nameEn: 'Workshop', maxRadiusKm: null },
         },
       }),
       'en',
@@ -730,6 +731,30 @@ describe('transport', () => {
     );
     expect(await screen.findByTestId('transport-CAR')).toHaveTextContent(/15 km range/);
     expect(screen.getByTestId('transport-MOTORCYCLE')).not.toHaveTextContent(/km range/);
+    expect(screen.getByTestId('transport-plan-coverage')).toHaveTextContent('Workshop');
+    expect(screen.getByTestId('transport-plan-coverage')).toHaveTextContent(
+      SERVICES_COPY.en.planRange(null),
+    );
+  });
+
+  it('never promotes an expansion, suggestion or stored preference into a missing plan range', async () => {
+    renderScreen(
+      DRAFT({
+        data: {
+          transportModes: ['MOTORCYCLE'],
+          transportMode: 'MOTORCYCLE',
+          serviceAreaExpansion: { allowedMaxKm: 100 },
+          serviceAreaRadiusKm: 60,
+          radiusPolicy: { suggestedKm: 25 },
+        },
+      }),
+      'ar',
+      true,
+      'experience',
+    );
+    const options = await screen.findByTestId('transport-options');
+    expect(options).toHaveTextContent(SERVICES_COPY.ar.rangeUnavailable);
+    expect(options).not.toHaveTextContent(/100|60|25/);
   });
 
   it('does NOT send the primary — the server keeps it consistent', async () => {

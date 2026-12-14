@@ -48,6 +48,8 @@ jest.mock('../../annual-plans/annual-plan-resolver', () => ({
   resolveAnnualPlan: jest.fn(async () => ({
     code: 'basic',
     version: 1,
+    nameAr: 'المجانية',
+    nameEn: 'Free',
     maxSpecialties: 1,
     maxRadiusKm: 3,
     specialtyApprovalMode: 'admin_low_priority',
@@ -2482,6 +2484,7 @@ describe('Live plan limits in onboarding', () => {
       const draft = await h.service.get('u-1');
       expect(draft.data).toMatchObject({
         planCode: 'basic',
+        planCoverage: { nameAr: 'المجانية', nameEn: 'Free', maxRadiusKm: 3 },
         maxSpecialties: 1,
         matchingRadiusKm: 3,
         radiusPolicy: { suggestedKm: 3 },
@@ -2495,6 +2498,22 @@ describe('Live plan limits in onboarding', () => {
       expect(h.trx.providerCategoryApplication.create).not.toHaveBeenCalled();
     },
   );
+
+  it('does not advertise a transport reward outside the active plan', async () => {
+    const h = build({ profile: makeCompleteProfile() });
+    h.expansion.describe.mockResolvedValue({
+      showRewardCard: true,
+      baseMaxKm: 3,
+      allowedMaxKm: 3,
+      nextTier: { key: 'next', maxKm: 15 },
+      progress: [],
+    });
+    const draft = await h.service.get('u-1');
+    expect(draft.data.serviceAreaExpansion).toMatchObject({
+      show: false,
+      nextTier: { key: 'next', maxKm: 15 },
+    });
+  });
 
   it('respects customized paid allowances and preserves a shorter travel preference', async () => {
     const plan = { code: 'pro', version: 2, maxSpecialties: 4, maxRadiusKm: 13 } as const;

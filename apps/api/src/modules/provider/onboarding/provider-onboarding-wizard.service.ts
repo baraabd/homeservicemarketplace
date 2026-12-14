@@ -4,7 +4,9 @@ import {
   submissionActionIssues,
 } from './onboarding-deferral.policy';
 import { hasVerifiedAuthenticationContact } from '../../../shared/identity/verified-contact';
-import { Injectable, Logger } from '@nestjs/common';
+import { JoiningIdentityService } from '../verification/case/joining-identity.service';
+import { CONSENT_VERSION_KEY } from './consent-version';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { assertProfileCorrectionWriteAllowed } from '../profile-corrections/profile-correction.policy';
 import {
   ADMIN_SETTINGS_SCHEMA,
@@ -133,7 +135,7 @@ import {
  *  was started. */
 export const CURRENT_ONBOARDING_POLICY_VERSION = 'sprint-08';
 
-export const CONSENT_VERSION_KEY = 'provider_consent_policy_version';
+export { CONSENT_VERSION_KEY };
 const MAX_SERVICE_AREAS_KEY = 'provider_onboarding_max_service_areas';
 
 /** Server-owned related writes that must commit with the versioned step.
@@ -205,6 +207,7 @@ export class ProviderOnboardingWizardService {
     // Sprint 09B.29 Phase 5 (C2) — which markets the operator actually serves.
     // Appended, so every existing positional construction keeps its meaning.
     private readonly markets: MarketRegistryService,
+    @Optional() private readonly joiningIdentity?: JoiningIdentityService,
   ) {}
 
   /**
@@ -528,7 +531,7 @@ export class ProviderOnboardingWizardService {
       if (!reviewSnapshot) {
         throw new AppError('NOT_FOUND', 'Provider profile not found.', 404);
       }
-      await trx.providerOnboardingSubmission.create({
+      const submission = await trx.providerOnboardingSubmission.create({
         data: {
           providerProfileId: ctx.profile.id,
           policyVersion: draft?.policyVersion ?? CURRENT_ONBOARDING_POLICY_VERSION,
@@ -545,6 +548,20 @@ export class ProviderOnboardingWizardService {
           submittedByUserId: userId,
         },
       });
+
+      if (body.identityDocumentId) {
+        // Never acknowledge an explicit identity attachment if the verification
+        // module is unavailable. The application and case commit together.
+        if (!this.joiningIdentity)
+          throw new AppError('DEPENDENCY_UNAVAILABLE', 'Identity review is unavailable.', 503);
+        await this.joiningIdentity.attach(
+          trx,
+          userId,
+          ctx.profile.id,
+          submission.id,
+          body.identityDocumentId,
+        );
+      }
 
       // The state change happened in the claim above. What it did NOT do is
       // the part worth restating:
@@ -1783,6 +1800,11 @@ export class ProviderOnboardingWizardService {
       primarySpecialtyId: p.primaryServiceCategoryId ?? null,
       maxSpecialties: ctx.maxSpecialties,
       planCode: ctx.annualPlan.code,
+      planCoverage: {
+        nameAr: ctx.annualPlan.nameAr,
+        nameEn: ctx.annualPlan.nameEn,
+        maxRadiusKm: ctx.annualPlan.maxRadiusKm,
+      },
       matchingRadiusKm: Math.min(
         p.serviceAreaRadiusKm ?? ctx.radiusPolicy.suggestedKm,
         ctx.radiusPolicy.maxKm,
@@ -1797,7 +1819,7 @@ export class ProviderOnboardingWizardService {
       // client renders what is here and asks no questions of its own: an
       // eligibility formula in React would be a second copy of the rules that
       // nobody could audit and every provider could read.
-      serviceAreaExpansion: toExpansionView(ctx.expansion),
+      serviceAreaExpansion: toExpansionView(ctx.expansion, ctx.annualPlan.maxRadiusKm),
       resolvedTimezone: describeResolvedTimezone(p.serviceAreaCountryCode ?? null, new Date()),
       suggestedTitle: primaryCategory
         ? {
@@ -2355,9 +2377,15 @@ function toExpansionSubject(ctx: OnboardingContext): ExpansionSubject {
  *  dropped by the resolver, not by this mapping — so it is a rename, not a
  *  redaction. Doing the redaction here instead would put the privacy rule one
  *  refactor away from being skipped. */
-function toExpansionView(decision: ExpansionDecision): ProviderServiceAreaExpansionView {
+function toExpansionView(
+  decision: ExpansionDecision,
+  planMaxKm: number | null,
+): ProviderServiceAreaExpansionView {
+  // A transport reward cannot promise reach outside the current plan.
+  // Preserve the earned allowance for a later upgrade.
+  const advertisedKm = Math.max(decision.allowedMaxKm, decision.nextTier?.maxKm ?? 0);
   return {
-    show: decision.showRewardCard,
+    show: decision.showRewardCard && (planMaxKm == null || advertisedKm <= planMaxKm),
     allowedMaxKm: decision.allowedMaxKm,
     baseMaxKm: decision.baseMaxKm,
     currentTier: decision.currentTier,

@@ -108,7 +108,14 @@ async function openTask(
 
   await stubApi(page, {
     me: PROVIDER_ME,
-    extra: { '/me/provider/onboarding/hub': HUB },
+    extra: {
+      '/me/provider/onboarding/hub': HUB,
+      '/me/provider/capabilities': {
+        allowed: ['MANAGE_VERIFICATION', 'COMPLETE_ONBOARDING'],
+        primaryReason: 'ONBOARDING_INCOMPLETE',
+      },
+      '/me/provider/verification/case': { case: null },
+    },
   });
 
   // Routed BEFORE the catch-all stub's patterns are consulted, because
@@ -297,9 +304,7 @@ test.describe('task 1 — the questions ruling C1 removed', () => {
   // correct for the Sprint 9B.17 design.
   //
   // Ruling C1 supersedes them: providerType is a SERVER-side default, and the
-  // business path belongs to a later approved surface. The approved screen
-  // asks three things — photo, customer-facing name, phone — and the rule says
-  // in terms not to put provider-type or legal-business-name controls on it.
+  // business path belongs to a later approved surface.
   //
   // What replaces them is stricter: the old tests proved the controls worked
   // when shown, these prove they cannot be reached at all, for either stored
@@ -431,22 +436,17 @@ test.describe('task 1 — geometry and keyboard', () => {
 
       await expectNoHorizontalPageOverflow(page);
 
-      // field-legalBusinessName is gone with ruling C1; the approved screen
-      // asks three things and every one of them is still measured here.
-      // Sprint 09B.29 Phase 5A — the photo is ONE control now, not two.
-      //
-      // The approved screen draws a single upload surface captioned "take a
-      // photo or choose from gallery", and it opens an image input with no
-      // `capture` attribute — which is what makes both halves of that sentence
-      // true on a phone, because iOS and Android each offer camera AND library
-      // from such a control. The separate Take/Replace buttons belong to the
-      // case where a photo already exists, and are measured there.
+      // Camera and gallery are both direct actions, including before the first upload.
       for (const testId of [
         'field-displayName',
         'dial-code-select',
         'field-phoneNumber',
-        'avatar-empty-prompt',
+        'avatar-take-photo',
+        'avatar-choose-file',
+        'identity-take-photo',
+        'identity-choose-file',
       ]) {
+        await expect(page.getByTestId(testId)).toBeVisible();
         const box = (await page.getByTestId(testId).boundingBox())!;
         expect(box.height, `${testId} is too short`).toBeGreaterThanOrEqual(44);
       }
@@ -494,3 +494,30 @@ test.describe('task 1 — Arabic', () => {
     await expectNoHorizontalPageOverflow(page);
   });
 });
+
+for (const lang of ['en', 'ar'] as const) {
+  test(`${lang}: both photo cards open the intended native camera or gallery chooser`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 320, height: 740 });
+    const recorded = await openTask(page, { lang });
+    await expect(page.getByTestId('identity-take-photo')).toBeVisible();
+    await expectNoHorizontalPageOverflow(page);
+    for (const purpose of ['avatar', 'identity']) {
+      for (const action of ['take-photo', 'choose-file']) {
+        const button = page.getByTestId(`${purpose}-${action}`);
+        await expectVisibleFocusIndicator(button, `${purpose} ${action}`);
+        const [picker] = await Promise.all([page.waitForEvent('filechooser'), button.click()]);
+        const camera = action === 'take-photo';
+        expect(await picker.element().getAttribute('data-testid')).toBe(
+          `${purpose}-input-${camera ? 'camera' : 'gallery'}`,
+        );
+        expect(await picker.element().getAttribute('capture')).toBe(
+          camera ? (purpose === 'avatar' ? 'user' : 'environment') : null,
+        );
+        await picker.setFiles([]);
+      }
+    }
+    expect(recorded.presigns).toHaveLength(0);
+  });
+}

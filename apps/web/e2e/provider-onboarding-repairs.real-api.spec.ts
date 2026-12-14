@@ -123,6 +123,7 @@ test('Arabic: two consecutive portfolio uploads persist and a provider can submi
     });
     const consent = page.getByTestId('portfolio-consent');
     await expect(consent).toBeVisible();
+    await expect(page.getByTestId('portfolio-selected-preview')).toBeVisible();
     await consent.locator('input[type="checkbox"]').check();
     const created = page.waitForResponse(
       (response) =>
@@ -142,6 +143,10 @@ test('Arabic: two consecutive portfolio uploads persist and a provider can submi
     expect(ids).not.toContain(photo.id);
     ids.push(photo.id);
     await expect(page.getByTestId(`portfolio-item-${photo.id}`)).toBeVisible();
+    await expect(page.getByTestId(`portfolio-item-${photo.id}`).locator('img')).toHaveAttribute(
+      'src',
+      /^blob:/,
+    );
     await expect(consent).toHaveCount(0);
     await expect(page.getByTestId('portfolio-error')).toHaveCount(0);
   }

@@ -273,6 +273,16 @@ describe('Phase 4 — a photo upload is unsaved work for the exit contract', () 
     expect(finalizeAvatar).not.toHaveBeenCalled();
   });
 
+  it('a successful avatar retry clears that failure and permits navigation', async () => {
+    putAvatarBytes.mockRejectedValueOnce(new Error('network')).mockResolvedValueOnce(undefined);
+    const router = renderTask();
+    await pickAvatar();
+    fireEvent.click(await screen.findByTestId('avatar-retry'));
+    await waitFor(() => expect(finalizeAvatar).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByTestId('onboarding-v2-close'));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/provider/onboarding'));
+  });
+
   it('leaving after a failed upload is an explicit act, never implicit', async () => {
     putAvatarBytes.mockRejectedValue(new Error('network died mid-upload'));
 

@@ -1,5 +1,8 @@
+import { publicMediaCrossOrigin } from '../../../../lib/media-url';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Camera, RotateCw, Trash2, Upload } from 'lucide-react';
+import { RotateCw, Trash2, UserRound } from 'lucide-react';
+import { ProviderButton, ProviderCard } from '../../provider-ui';
+import { PhotoSourcePicker } from '../components/PhotoSourcePicker';
 
 import {
   finalizeAvatar,
@@ -83,9 +86,6 @@ export function AvatarUploader({
   const abort = useRef<AbortController | null>(null);
   const previewRef = useRef<string | null>(null);
 
-  const cameraInput = useRef<HTMLInputElement>(null);
-  const galleryInput = useRef<HTMLInputElement>(null);
-
   // Retry has to call the very function that produced the failure, and a
   // callback cannot close over itself. These refs hold the latest version, so
   // the retry button reaches it without the declaration referring to itself.
@@ -163,6 +163,10 @@ export function AvatarUploader({
       try {
         setState({ kind: 'processing' });
         const processed = await processAvatarImage(file, { rotateQuarterTurns: quarterTurns });
+        if (controller.signal.aborted) {
+          URL.revokeObjectURL(processed.previewUrl);
+          return;
+        }
         setPreviewUrl(processed.previewUrl);
 
         setState({ kind: 'uploading', fraction: 0 });
@@ -172,11 +176,13 @@ export function AvatarUploader({
           filename: file.name,
         });
 
+        if (controller.signal.aborted) return;
         await putAvatarBytes(processed.blob, presigned.uploadUrl, {
           signal: controller.signal,
           onProgress: (fraction) => setState({ kind: 'uploading', fraction }),
         });
 
+        if (controller.signal.aborted) return;
         // The bytes are stored. They are not yet a photo.
         setState({ kind: 'finalizing' });
         const view = await finalizeAvatar({
@@ -184,10 +190,11 @@ export function AvatarUploader({
           version: versionRef.current,
         });
 
+        if (controller.signal.aborted) return;
         onSaved(view);
         setState({ kind: 'idle' });
       } catch (err) {
-        if ((err as DOMException)?.name === 'AbortError') return;
+        if (controller.signal.aborted) return;
         const code =
           err instanceof ImageProcessingError
             ? err.code
@@ -225,12 +232,7 @@ export function AvatarUploader({
   }, [run, track]);
 
   const onPick = useCallback(
-    (event: React.ChangeEvent<HTMLInputElement>) => {
-      const file = event.target.files?.[0];
-      // Clear the input so picking the SAME file twice still fires a change
-      // event — otherwise a retry-by-repick silently does nothing.
-      event.target.value = '';
-      if (!file) return;
+    (file: File) => {
       original.current = file;
       setHasPicked(true);
       setTurns(0);
@@ -257,8 +259,9 @@ export function AvatarUploader({
       setPreviewUrl(null);
       onSaved(view);
       setState({ kind: 'idle' });
-    } catch {
+    } catch (error) {
       setState({ kind: 'failed', code: 'REMOVE_FAILED', retry: () => removeRef.current?.() });
+      throw error;
     }
   }, [onSaved, setPreviewUrl]);
 
@@ -272,132 +275,68 @@ export function AvatarUploader({
   const hasPhoto = Boolean(shown);
 
   return (
-    <div
-      className="flex flex-col gap-3"
+    <ProviderCard
+      className="flex min-w-0 flex-col gap-3 p-3"
       data-testid="avatar-uploader"
       data-review-field="profileImageUrl"
     >
-      {/* ── Nothing uploaded yet: the approved upload surface ─────────────
-          Sprint 09B.29 Phase 5A. `.hsm-upload` — one dashed box, one camera
-          glyph, one sentence — replaces the titled card with a grey circle and
-          a pair of buttons beside it.
-
-          It is a BUTTON, not the reference's inert div, and it opens a single
-          `accept="image/*"` input rather than the camera-specific one. That is
-          what makes the sentence true on a phone: with no `capture` attribute
-          iOS and Android both offer "Take Photo" and "Photo Library" from that
-          one control, so "take a photo or choose from gallery" is a promise the
-          control actually keeps. The camera-specific input is still here and is
-          still offered once there is a photo to replace. */}
-      {!hasPhoto ? (
-        <button
-          type="button"
-          data-testid="avatar-empty-prompt"
-          disabled={disabled || busy}
-          onClick={() => galleryInput.current?.click()}
-          // A GRID, not a centred flex column, because that is what
-          // `.hsm-upload` is and the two do not lay out the same way: grid
-          // gives the icon and the caption a row each and STRETCHES both to
-          // fill the box, then centres each item inside its own row. A flex
-          // column centres the pair as one block, which put the caption 15px
-          // high of the reference.
-          className="grid min-h-[128px] w-full place-items-center rounded-pv-card border-[1.5px] border-dashed border-pv-border-strong bg-pv-surface p-[18px] text-center text-pv-accent-hover disabled:opacity-60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pv-accent"
+      <div className="flex items-center gap-3">
+        <div
+          className="grid size-16 shrink-0 place-items-center overflow-hidden rounded-full bg-pv-accent-subtle text-pv-accent-hover"
+          data-testid={hasPhoto ? 'avatar-preview' : 'avatar-empty-prompt'}
         >
-          <Camera size={16} aria-hidden="true" />
-          {/* Same reason as the field label: the base layer puts a 1.5 ratio on
-              `button`, and everything inside inherits it. */}
-          <span className="mt-2 text-pv-label font-bold leading-[21px]">{copy.emptyPrompt}</span>
-        </button>
-      ) : (
-        <div className="flex items-center gap-3">
-          <div
-            className="relative flex-shrink-0 overflow-hidden rounded-full bg-pv-surface-sunken"
-            style={{ width: '72px', height: '72px' }}
-            data-testid="avatar-preview"
-          >
+          {shown ? (
             <img
-              src={shown ?? undefined}
+              src={shown}
+              crossOrigin={publicMediaCrossOrigin(shown)}
               alt={copy.previewAlt}
-              className="h-full w-full object-cover"
+              className="size-full object-cover"
               data-testid="avatar-preview-image"
             />
-          </div>
-
-          <div className="min-w-0 flex-1">
-            <p className="break-words text-pv-body font-semibold text-pv-text">{copy.title}</p>
-            <p className="mt-0.5 break-words text-pv-help text-pv-muted">{copy.hint}</p>
-          </div>
+          ) : (
+            <UserRound size={28} aria-hidden="true" />
+          )}
         </div>
-      )}
-
-      {/* Two inputs, not one. `capture` opens the camera directly on a phone,
-          which is the fastest path for someone who has not taken the photo
-          yet; the plain input is the gallery or a desktop file browser.
-          A single input with `capture` would take the choice away. */}
-      <input
-        ref={cameraInput}
-        type="file"
-        accept="image/*"
-        capture="user"
-        className="sr-only"
-        onChange={onPick}
-        data-testid="avatar-input-camera"
-        aria-hidden="true"
-        tabIndex={-1}
+        <div className="min-w-0">
+          <h2 className="text-pv-body font-bold text-pv-text">{copy.title}</h2>
+          <p className="mt-1 text-pv-help leading-pv-help text-pv-muted">{copy.hint}</p>
+        </div>
+      </div>
+      <PhotoSourcePicker
+        purpose="avatar"
+        lang={lang}
+        label={copy.title}
+        replacing={hasPhoto}
+        disabled={disabled || busy}
+        onPick={onPick}
       />
-      <input
-        ref={galleryInput}
-        type="file"
-        accept="image/*"
-        className="sr-only"
-        onChange={onPick}
-        data-testid="avatar-input-gallery"
-        aria-hidden="true"
-        tabIndex={-1}
-      />
-
-      {/* The explicit controls belong to the REPLACE case. While there is no
-          photo the approved surface above is the only control, and offering
-          the same two actions twice on one screen is how the baseline ended up
-          with three ways to do one thing. */}
       {hasPhoto ? (
-        <div className="flex flex-wrap gap-2">
-          <UploaderButton
-            testId="avatar-take-photo"
-            icon={<Camera size={16} aria-hidden="true" />}
-            label={copy.takePhoto}
-            onClick={() => cameraInput.current?.click()}
-            disabled={disabled || busy}
-          />
-          <UploaderButton
-            testId="avatar-choose-file"
-            icon={<Upload size={16} aria-hidden="true" />}
-            label={copy.replace}
-            onClick={() => galleryInput.current?.click()}
-            disabled={disabled || busy}
-          />
-          <>
-            <UploaderButton
-              testId="avatar-rotate"
-              icon={<RotateCw size={16} aria-hidden="true" />}
-              label={copy.rotate}
+        <div className="flex flex-wrap justify-evenly gap-2">
+          {hasPicked ? (
+            <ProviderButton
+              shape="onboarding"
+              tone="ghost"
+              data-testid="avatar-rotate"
               onClick={onRotate}
-              // Rotation re-processes the ORIGINAL file, so it is only
-              // available for a photo picked in this session. A stored photo
-              // has no original here to turn.
-              disabled={disabled || busy || !hasPicked}
-            />
-            <UploaderButton
-              testId="avatar-remove"
-              icon={<Trash2 size={16} aria-hidden="true" />}
-              label={copy.remove}
-              onClick={() => track(onRemove())}
               disabled={disabled || busy}
-            />
-          </>
+            >
+              <RotateCw size={16} aria-hidden="true" />
+              {copy.rotate}
+            </ProviderButton>
+          ) : null}
+          <ProviderButton
+            shape="onboarding"
+            tone="ghost"
+            className="text-pv-danger"
+            data-testid="avatar-remove"
+            onClick={() => track(onRemove())}
+            disabled={disabled || busy}
+          >
+            <Trash2 size={16} aria-hidden="true" />
+            {copy.remove}
+          </ProviderButton>
         </div>
       ) : null}
-
       {/* The live region stays in the DOM at all times — an `aria-live` region
           inserted at the same moment as its content is announced unreliably —
           but while it is IDLE it is taken out of flow rather than left as an
@@ -417,7 +356,7 @@ export function AvatarUploader({
           <div className="flex flex-col gap-1">
             <StatusLine text={copy.uploading} />
             <div
-              className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-700"
+              className="h-1.5 w-full overflow-hidden rounded-full bg-pv-surface-sunken"
               role="progressbar"
               aria-valuemin={0}
               aria-valuemax={100}
@@ -425,7 +364,7 @@ export function AvatarUploader({
               aria-label={copy.uploading}
             >
               <div
-                className="h-full rounded-full bg-blue-600 transition-[width] duration-150"
+                className="h-full rounded-full bg-pv-accent motion-safe:transition-[width] duration-150"
                 style={{ width: `${Math.round(state.fraction * 100)}%` }}
                 data-testid="avatar-progress-bar"
               />
@@ -438,57 +377,25 @@ export function AvatarUploader({
           <StatusLine text={copy.checking} />
         ) : state.kind === 'failed' ? (
           <div className="flex flex-wrap items-center gap-2">
-            <span className="break-words text-rose-600" style={{ fontSize: '12px' }}>
+            <span className="break-words text-pv-help text-pv-danger">
               {copy.failure[state.code] ?? copy.failure.UPLOAD_FAILED}
             </span>
-            <button
-              type="button"
+            <ProviderButton
+              shape="onboarding"
+              tone="ghost"
+              disabled={disabled}
               onClick={state.retry}
               data-testid="avatar-retry"
-              className="rounded-lg px-2 py-1 text-blue-700 underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
-              style={{ fontSize: '12px', fontWeight: 600, minHeight: '44px' }}
             >
               {copy.retry}
-            </button>
+            </ProviderButton>
           </div>
         ) : null}
       </div>
-    </div>
+    </ProviderCard>
   );
 }
 
 function StatusLine({ text }: { text: string }) {
-  return (
-    <span className="break-words text-slate-500 dark:text-slate-400" style={{ fontSize: '12px' }}>
-      {text}
-    </span>
-  );
-}
-
-function UploaderButton({
-  testId,
-  icon,
-  label,
-  onClick,
-  disabled,
-}: {
-  testId: string;
-  icon: React.ReactNode;
-  label: string;
-  onClick: () => void;
-  disabled: boolean;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={disabled}
-      data-testid={testId}
-      className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-slate-700 disabled:opacity-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
-      style={{ fontSize: '13px', fontWeight: 600, minHeight: '44px' }}
-    >
-      {icon}
-      {label}
-    </button>
-  );
+  return <span className="break-words text-pv-help text-pv-muted">{text}</span>;
 }

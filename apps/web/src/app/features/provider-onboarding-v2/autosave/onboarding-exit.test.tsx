@@ -134,7 +134,9 @@ beforeEach(() => {
   });
   mock.onGet(HUB_URL).reply(200, HUB);
   mock.onGet(/\/onboarding\/draft$/).reply(200, DRAFT());
-  mock.onGet(/\/onboarding\/review/).reply(200, { sections: [], blockers: [], canSubmit: false });
+  mock
+    .onGet(/\/onboarding\/review/)
+    .reply(200, { groups: [], draftVersion: 3, deferredSteps: [], canSubmit: false });
   mock.onGet(/\/service-categories|\/equipment/).reply(200, []);
   // The side resources the portfolio screen needs. Given their REAL shapes:
   // a blanket `{}` satisfies the request and then crashes the component that

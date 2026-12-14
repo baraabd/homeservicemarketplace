@@ -135,9 +135,14 @@ export const ONBOARDING_REPAIR_REVISION = 'USER_REQUEST_2026_09_ONBOARDING_REPAI
 // controls. This identity names its state-only presentation acceptance; it
 // does not turn the measured prototype difference into pixel parity.
 export const STATUS_RECOVERY_REVISION = 'STATUS_RECOVERY_2026_11';
-export const REVISED_PRESENTATION_STATES = Object.freeze([6, 7, 8, 9, 14] as const);
+// The December enrollment brief changes four screens. Retain the prototype
+// and its measured diff for every cell. Require independent bilingual content,
+// control dimensions, accessibility and geometry for the new interactions.
+export const ENROLLMENT_REVISION = 'PROVIDER_ENROLLMENT_2026_12_14';
+export const REVISED_PRESENTATION_STATES = Object.freeze([3, 5, 6, 7, 8, 9, 11, 12, 14] as const);
 
 export function revisionIdForState(stateId: number): string | null {
+  if ([3, 5, 11, 12].includes(stateId)) return ENROLLMENT_REVISION;
   if ([6, 7, 8, 9].includes(stateId)) return ONBOARDING_REPAIR_REVISION;
   if (stateId === 14) return STATUS_RECOVERY_REVISION;
   return null;
@@ -164,6 +169,128 @@ export function revisionChecks(stateId: number, locale: Locale): readonly Revisi
     minWidth: 44,
     minHeight: 44,
   });
+  if (stateId === 3) {
+    const photo = ar ? 'الصورة الشخصية' : 'Profile photo';
+    const identity = ar ? 'وثيقة الهوية' : 'Identity document';
+    const camera = ar ? 'الكاميرا' : 'Camera';
+    const gallery = ar ? 'الاستوديو' : 'Gallery';
+    return [
+      target('profile-gallery', '[data-testid="avatar-choose-file"]', gallery + ' ' + photo),
+      target('profile-camera', '[data-testid="avatar-take-photo"]', camera + ' ' + photo),
+      target('private-gallery', '[data-testid="identity-choose-file"]', gallery + ' ' + identity),
+      target('private-camera', '[data-testid="identity-take-photo"]', camera + ' ' + identity),
+      {
+        key: 'name',
+        selector: '[data-testid="field-displayName"]',
+        count: 1,
+        minWidth: 240,
+        minHeight: 44,
+      },
+      {
+        key: 'phone',
+        selector: '[data-testid="field-phoneNumber"]',
+        count: 1,
+        minWidth: 110,
+        minHeight: 44,
+      },
+    ];
+  }
+  if (stateId === 5)
+    return [
+      {
+        key: 'plan',
+        selector: '[data-testid="transport-plan-coverage"]',
+        texts: [ar ? 'تجريبية · حدّ الباقة حتى 25 كم' : 'Trial · Plan limit of 25 km'],
+        count: 1,
+        minWidth: 280,
+        minHeight: 16,
+      },
+      {
+        key: 'modes',
+        selector: '[data-testid="transport-options"] [data-testid^="transport-"]:is(button, label)',
+        count: 4,
+        minWidth: 260,
+        minHeight: 44,
+      },
+      {
+        key: 'title',
+        selector: '[data-testid="suggested-title"]',
+        count: 1,
+        minWidth: 280,
+        minHeight: 44,
+      },
+    ];
+  if (stateId === 11)
+    return [
+      {
+        key: 'customer-card',
+        selector: '[data-testid="customer-preview"]',
+        count: 1,
+        minWidth: 280,
+        minHeight: 100,
+      },
+      {
+        key: 'private-status',
+        selector: '[data-testid="review-identity-status"]',
+        texts: [
+          ar ? 'وثيقة الهوية · لم تُرفق وثيقة بعد' : 'Identity document · No document attached',
+        ],
+        count: 1,
+        minWidth: 220,
+        minHeight: 14,
+      },
+      {
+        key: 'details',
+        selector: '[data-testid="review-summary"] > section:last-child > h2',
+        texts: [ar ? 'بيانات طلب الانضمام' : 'Application details'],
+        count: 1,
+        minWidth: 260,
+        minHeight: 16,
+      },
+      {
+        key: 'gallery',
+        selector: '[data-testid="review-gallery"]',
+        count: 1,
+        minWidth: 280,
+        minHeight: 60,
+      },
+      target('edit-photos', '[data-testid="review-edit-gallery"]', ar ? 'تعديل' : 'Edit'),
+      {
+        ...target(
+          'continue',
+          '[data-testid="review-continue-to-consent"]',
+          ar ? 'متابعة إلى الموافقة' : 'Continue to consent',
+        ),
+        region: 'footer',
+      },
+    ];
+  if (stateId === 12)
+    return [
+      {
+        ...target(
+          'saved-preview',
+          '[data-testid="review-toggle-preview"][aria-expanded="false"]',
+          ar ? 'AF Ahmad Fatal معاينة طلب الانضمام' : 'AF Ahmad Fatal Preview your application',
+        ),
+        minWidth: 280,
+        minHeight: 60,
+      },
+      {
+        key: 'consent',
+        selector: '[data-testid="terms-consent"]',
+        count: 1,
+        minWidth: 260,
+        minHeight: 44,
+      },
+      {
+        ...target(
+          'submit',
+          '[data-testid="review-submit"]',
+          ar ? 'إرسال للمراجعة' : 'Submit for review',
+        ),
+        region: 'footer',
+      },
+    ];
   if (stateId === 6)
     return [
       {

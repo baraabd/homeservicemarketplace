@@ -219,6 +219,9 @@ const DRAFT_DATA = {
   primarySpecialtyId: 'sp-interior',
   maxSpecialties: 5,
 
+  // The actual plan is independent of the historical transport ceiling.
+  planCoverage: { nameEn: 'Trial', nameAr: 'تجريبية', maxRadiusKm: 25 },
+  matchingRadiusKm: 15,
   radiusPolicy: { suggestedKm: 15, minKm: 3, maxKm: 25, basedOn: 'CAR' },
   serviceAreaExpansion: {
     show: true,

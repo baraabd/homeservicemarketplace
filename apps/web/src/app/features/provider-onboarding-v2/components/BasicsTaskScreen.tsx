@@ -14,46 +14,13 @@ import {
   useOnboardingAutosave,
   useOnboardingStepAutosave,
 } from '../autosave/ProviderOnboardingAutosaveProvider';
+import { IdentityPhotoUploader } from './IdentityPhotoUploader';
 import { AvatarUploader } from '../avatar/AvatarUploader';
 import { BASICS_COPY, type Lang } from '../copy/basics-copy';
 import { ProviderErrorState, ProviderSkeleton, ProviderTextInput } from '../../provider-ui';
 
-// Sprint 9B.17 — V2 Task 1: the basics, and the photo.
-// Sprint 09B.29 Phase 5 — migrated to Provider UI against the approved
-// prototype screen `basics` ("Basic details", task 1 of 6).
-//
-// THE APPROVED SCREEN IS THREE THINGS, IN THIS ORDER
-//
-//   the photo     an upload surface — camera or gallery — FIRST
-//   the name      the name customers see
-//   the phone     the verified login number, read-only when one exists
-//
-// WHAT WAS REMOVED, AND ON WHOSE AUTHORITY
-//
-// The provider-type chooser (individual/business), its confirmation dialog and
-// the legal-business-name field are gone. Ruling C1 makes `providerType` a
-// SERVER-side default — INDIVIDUAL, written only when absent while creating a
-// new V2 draft — and puts the business path on a later approved surface. The
-// ruling says in terms: do not add provider-type, legal-business-name or
-// duplicate professional-title controls to the approved onboarding screens.
-//
-// That is a behaviour change, not a tidy-up, so it is worth being explicit
-// about what it does NOT do: nothing is deleted server-side. A provider whose
-// profile already says BUSINESS keeps it, keeps their legal name, and keeps
-// every document they have sent. The screen stops asking a question the
-// approved design does not ask, and the server stops needing it answered here.
-//
-// WHAT IS DELIBERATELY STILL NOT HERE
-//
-//   the address     Where a provider works is the WORK_AREA task, and it is a
-//                   city and a radius, not a street.
-//   an image URL    Replaced by a real presigned upload in Phase 4.
-//   phone proof     Supplied by the authenticated account, never by the form.
-//
-// BEHAVIOUR IS UNCHANGED BY THE MIGRATION: same step ownership, same version
-// handshake through the shared coordinator, same keystroke-commit contract,
-// same exit tracking for the photo, same stable test ids.
-
+// Profile photos belong to the public provider draft. The private document
+// card follows the separate verification case and never writes an image URL.
 interface BasicsTaskScreenProps {
   view: ProviderOnboardingDraftView;
   lang: Lang;
@@ -97,9 +64,10 @@ export function BasicsTaskScreen({ view, lang, editable }: BasicsTaskScreenProps
     [qc],
   );
 
-  // The photo is the only field with a save path of its own, because it is the
-  // only one whose value the server has to go and look at before accepting.
-  const onAvatarSaved = useCallback((next: unknown) => seed(next), [seed]);
+  const trackAvatar = useCallback(
+    (work: Promise<unknown>) => trackExternalWork(work, 'onboarding-avatar'),
+    [trackExternalWork],
+  );
 
   const phoneError = useMemo(() => {
     if (verifiedPhone || !phoneTouched || phone.trim() === '') return null;
@@ -140,15 +108,16 @@ export function BasicsTaskScreen({ view, lang, editable }: BasicsTaskScreenProps
 
   return (
     <div className="flex flex-col gap-[18px]" data-testid="basics-task">
-      {/* ── Photo, first, as the approved screen has it ─────────────────── */}
       <AvatarUploader
         imageUrl={data.profileImageUrl ?? null}
         version={view.version}
         lang={lang}
-        onSaved={onAvatarSaved}
-        trackWork={trackExternalWork}
+        onSaved={seed}
+        trackWork={trackAvatar}
         disabled={!editable}
       />
+
+      <IdentityPhotoUploader lang={lang} disabled={!editable} />
 
       {/* ── The name customers see ──────────────────────────────────────── */}
       <ProviderTextInput

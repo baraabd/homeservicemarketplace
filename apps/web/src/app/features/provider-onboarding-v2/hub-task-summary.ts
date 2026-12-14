@@ -2,6 +2,7 @@ import type { ProviderOnboardingDraftView } from '@homeservicemarketplace/contra
 
 import { formatMinute, toWeek } from './availability/weekly-schedule';
 import { DAY_NAMES, type Lang } from './copy/availability-copy';
+import { countryName } from './copy/market-copy';
 
 // Sprint 09B.29 Phase 5A — what each finished row says it holds.
 //
@@ -199,7 +200,7 @@ export interface ReviewRow {
   /** The task this row summarises, and where its edit control goes. */
   taskId: string;
   title: string;
-  value: string;
+  parts: string[];
   /**
    * True when the row is waiting on somebody else.
    *
@@ -224,7 +225,7 @@ export function reviewRows(
   draft: ProviderOnboardingDraftView | undefined,
   titles: Record<string, string>,
   lang: Lang,
-  separator = ' • ',
+  city = draft?.data?.serviceAreaCity,
 ): ReviewRow[] {
   const data = draft?.data;
   if (!data) return [];
@@ -232,23 +233,24 @@ export function reviewRows(
   const copy = HUB_SUMMARY_COPY[lang];
   const rows: ReviewRow[] = [];
   const push = (taskId: string, parts: (string | null | undefined)[], waiting = false) => {
-    const value = parts.filter((part): part is string => Boolean(part)).join(separator);
-    if (value !== '' && titles[taskId]) {
-      rows.push({ taskId, title: titles[taskId]!, value, waiting });
+    const present = parts.filter((part): part is string => Boolean(part));
+    if (present.length && titles[taskId]) {
+      rows.push({ taskId, title: titles[taskId]!, parts: present, waiting });
     }
   };
 
-  push('BASICS_IDENTITY', [data.displayName, data.phoneNumber]);
+  push('BASICS_IDENTITY', [data.displayName, data.phoneNumber, data.legalBusinessName]);
 
   const primary = data.specialties?.find((s) => s.categoryId === data.primarySpecialtyId);
   const specialtyLabel = primary ? (lang === 'ar' ? primary.labelAr : primary.labelEn) : null;
   const years = typeof data.yearsOfExperience === 'number' ? data.yearsOfExperience : null;
+  const modes = new Set([data.transportMode, ...(data.transportModes ?? [])]);
   push(
     'SERVICES_EXPERIENCE',
     [
       specialtyLabel,
       years === null ? null : copy.years(years),
-      data.transportMode ? (copy.transport[data.transportMode] ?? null) : null,
+      ...Array.from(modes, (mode) => mode && copy.transport[mode]),
     ],
     // Anyone's decision but the provider's.
     (data.specialties ?? []).some((s) => s.state === 'PENDING'),
@@ -260,9 +262,11 @@ export function reviewRows(
   const km =
     data.matchingRadiusKm ?? data.serviceAreaRadiusKm ?? data.radiusPolicy?.suggestedKm ?? null;
   push('WORK_AREA', [
-    data.serviceAreaCity && km !== null
-      ? copy.area(data.serviceAreaCity, km)
-      : (data.serviceAreaCity ?? null),
+    data.serviceAreaCountryCode
+      ? countryName(data.serviceAreaCountryCode, lang)
+      : data.serviceAreaCountry,
+    city && km !== null ? copy.area(city, km) : city,
+    data.workshopAddressLine,
   ]);
 
   const hours = hubTaskSummary('WORKING_HOURS', 'COMPLETE', draft, null, lang);

@@ -24,6 +24,7 @@ import { TransactionRunner } from '../../src/infrastructure/prisma/transaction.r
 import { STORAGE_PORT } from '../../src/infrastructure/storage/storage.port';
 import { AdminAuditService } from '../../src/modules/admin/admin-audit.service';
 import { AdminCatalogService } from '../../src/modules/admin/catalog/admin-catalog.service';
+import { AnnualCatalogService } from '../../src/modules/annual-plans/annual-catalog.service';
 import { AuditService } from '../../src/modules/iam/audit/audit.service';
 import { RequestMediaService } from '../../src/modules/media/request-media.service';
 import { ProviderOnboardingWizardService } from '../../src/modules/provider/onboarding/provider-onboarding-wizard.service';
@@ -265,9 +266,8 @@ suite('launch catalog operator and marketplace consumers (PostgreSQL)', () => {
     expect(await db.auditEvent.count()).toBe(auditCount);
   });
 
-  it('serves the admin tree and public DTOs, saves a pending specialty and persists the seeker request link', async () => {
-    await run(['--apply']);
-    const app = await Test.createTestingModule({
+  function buildMarketplace() {
+    return Test.createTestingModule({
       controllers: [ServicesController],
       providers: [
         { provide: PrismaService, useValue: { client: db } },
@@ -277,6 +277,7 @@ suite('launch catalog operator and marketplace consumers (PostgreSQL)', () => {
         ServicesService,
         AdminAuditService,
         AdminCatalogService,
+        AnnualCatalogService,
         ProviderProfileRepository,
         ProviderOnboardingDraftRepository,
         ProviderCategoryApplicationRepository,
@@ -297,6 +298,71 @@ suite('launch catalog operator and marketplace consumers (PostgreSQL)', () => {
         RequestsService,
       ],
     }).compile();
+  }
+
+  it('applies admin changes to the Basic radius before choosing a country, preserving explicit travel preferences', async () => {
+    const app = await buildMarketplace();
+    try {
+      const admin = await db.user.create({
+        data: {
+          firstName: 'Catalog',
+          lastName: 'Admin',
+          email: 'admin@example.test',
+          status: 'ACTIVE',
+          userRoles: { create: { role: { create: { name: 'admin' } } } },
+        },
+      });
+      const provider = await db.user.create({
+        data: {
+          firstName: 'Trial',
+          lastName: 'Provider',
+          email: 'trial@example.test',
+          providerProfile: { create: { displayName: 'Trial Provider', initials: 'TP' } },
+        },
+      });
+      const onboarding = app.get(ProviderOnboardingWizardService);
+      const plans = app.get(AnnualCatalogService);
+      const initial = await onboarding.get(provider.id);
+      const riding = await onboarding.patchStep(provider.id, 'EXPERIENCE', {
+        version: initial.version,
+        transportModes: ['MOTORCYCLE'],
+      });
+      const basic = (await plans.adminCatalog()).plans.find((p) => p.code === 'basic')!;
+      expect(riding.data.matchingRadiusKm).toBe(basic.maxRadiusKm);
+      const planCoverage = { nameAr: 'التجريبية', nameEn: 'Trial', maxRadiusKm: 7 };
+      const revised = await plans.updatePlan(admin.id, basic.code, {
+        plan: { ...basic, ...planCoverage },
+        reason: 'Widen the trial radius',
+      });
+      const refreshed = await onboarding.get(provider.id);
+      expect(refreshed.version).toBe(riding.version);
+      expect(refreshed.data).toMatchObject({
+        planCode: 'basic',
+        planCoverage,
+        matchingRadiusKm: 7,
+        serviceAreaRadiusKm: 7,
+        serviceAreaCountryCode: null,
+      });
+      await onboarding.patchStep(provider.id, 'LOCATION', {
+        version: refreshed.version,
+        serviceAreaRadiusKm: 20,
+      });
+      await plans.updatePlan(admin.id, basic.code, {
+        plan: { ...revised, maxRadiusKm: 2 },
+        reason: 'Reduce the trial radius',
+      });
+      expect((await onboarding.get(provider.id)).data).toMatchObject({
+        matchingRadiusKm: 2,
+        serviceAreaRadiusKm: 20,
+      });
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('serves the admin tree and public DTOs, saves a pending specialty and persists the seeker request link', async () => {
+    await run(['--apply']);
+    const app = await buildMarketplace();
     try {
       const catalog = app.get(ServicesController);
       const { roots } = await app.get(AdminCatalogService).categoryTree();

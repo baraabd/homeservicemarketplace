@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Eye, MapPin, UserRound } from 'lucide-react';
-import { resolveMediaUrl } from '../../../lib/media-url';
+import { publicMediaCrossOrigin, resolveMediaUrl } from '../../../lib/media-url';
 import {
   PUBLIC_PROFILE_COPY,
   type Lang,
@@ -13,9 +13,11 @@ interface ProviderProfilePreviewProps {
   avatarUrl: string | null;
   headline: string | null | undefined;
   city: string | null;
-  bio: string;
+  /** A null value omits the live editor's placeholder in a saved preview. */
+  bio: string | null;
   radiusKm?: number | null;
   years?: number | null;
+  editAction?: ReactNode;
 }
 
 export function ProviderAvatar({
@@ -36,6 +38,7 @@ export function ProviderAvatar({
   return (
     <img
       src={photo}
+      crossOrigin={publicMediaCrossOrigin(photo)}
       alt=""
       referrerPolicy="no-referrer"
       onError={() => setFailedPhoto(photo)}
@@ -55,6 +58,7 @@ export function ProviderProfilePreview({
   bio,
   radiusKm,
   years,
+  editAction,
 }: ProviderProfilePreviewProps) {
   const copy = PUBLIC_PROFILE_COPY[lang];
   const name = displayName?.trim();
@@ -71,10 +75,13 @@ export function ProviderProfilePreview({
       data-testid="customer-preview"
       className="min-w-0 text-start [overflow-wrap:anywhere]"
     >
-      <h2 className="mb-2 flex items-center gap-2 text-pv-label font-semibold text-pv-muted">
-        <Eye size={16} aria-hidden="true" />
-        {copy.previewTitle}
-      </h2>
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <h2 className="flex items-center gap-2 text-pv-label font-semibold text-pv-muted">
+          <Eye size={16} aria-hidden="true" />
+          {copy.previewTitle}
+        </h2>
+        {editAction}
+      </div>
       <ProviderCard className="overflow-hidden shadow-sm">
         <div className="relative flex items-center gap-4 overflow-hidden bg-linear-to-br from-pv-hero-from to-pv-hero-to p-4 text-pv-hero-fg">
           <div
@@ -99,21 +106,32 @@ export function ProviderProfilePreview({
             </p>
           </div>
         </div>
-        <div className="space-y-3 p-4">
-          {locality && (
-            <p className="flex items-start gap-1.5 text-pretty text-pv-label font-medium leading-pv-panel text-pv-muted">
-              <MapPin className="mt-0.5 shrink-0 text-pv-accent" size={16} aria-hidden="true" />
-              {summary ? <span data-testid="preview-line">{summary}</span> : <bdi>{locality}</bdi>}
-            </p>
-          )}
-          {bio.trim() ? (
-            <p className="whitespace-pre-wrap text-pv-body leading-pv-lead text-pv-text" dir="auto">
-              {bio.trim()}
-            </p>
-          ) : (
-            <p className="text-pv-body leading-pv-panel text-pv-muted">{copy.previewEmptyAbout}</p>
-          )}
-        </div>
+        {(locality || bio != null) && (
+          <div className="space-y-3 p-4">
+            {locality && (
+              <p className="flex items-start gap-1.5 text-pretty text-pv-label font-medium leading-pv-panel text-pv-muted">
+                <MapPin className="mt-0.5 shrink-0 text-pv-accent" size={16} aria-hidden="true" />
+                {summary ? (
+                  <span data-testid="preview-line">{summary}</span>
+                ) : (
+                  <bdi>{locality}</bdi>
+                )}
+              </p>
+            )}
+            {bio?.trim() ? (
+              <p
+                className="whitespace-pre-wrap text-pv-body leading-pv-lead text-pv-text"
+                dir="auto"
+              >
+                {bio.trim()}
+              </p>
+            ) : bio != null ? (
+              <p className="text-pv-body leading-pv-panel text-pv-muted">
+                {copy.previewEmptyAbout}
+              </p>
+            ) : null}
+          </div>
+        )}
       </ProviderCard>
     </section>
   );

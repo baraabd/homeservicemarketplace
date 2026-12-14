@@ -55,6 +55,7 @@ export interface EvidenceUploadInput {
   kind: VerificationDocumentKindCode;
   serviceCategoryId?: string | null;
   onProgress?: (percent: number) => void;
+  signal?: AbortSignal;
 }
 
 /**
@@ -76,10 +77,12 @@ export async function uploadEvidence(
     sizeBytes: input.file.size,
     filename: input.file.name,
   };
+  const config = { signal: input.signal };
   const prepare = async (replacePreparedAssetId?: string) => {
     const { data } = await api.post<PrepareEvidenceUploadResponse>(
       `${path}/prepare`,
       replacePreparedAssetId ? { ...request, replacePreparedAssetId } : request,
+      config,
     );
     return data;
   };
@@ -88,6 +91,7 @@ export async function uploadEvidence(
   const send = (assetId: string) =>
     api.put(`${path}/${assetId}/content`, input.file, {
       headers: { 'Content-Type': input.file.type },
+      ...config,
       timeout: 120_000,
       onUploadProgress: ({ loaded, total }) => {
         if (total) input.onProgress?.(Math.round((loaded / total) * 100));
@@ -114,6 +118,7 @@ export async function uploadEvidence(
   const { data } = await api.post<FinalizeEvidenceUploadResponse>(
     `${path}/${prepared.assetId}/finalize`,
     {},
+    config,
   );
   return data;
 }

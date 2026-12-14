@@ -14,7 +14,7 @@ import { findWorkAreaCity, useWorkAreaCities } from '../../../hooks/provider/use
 import { WorkAreaCityField } from '../../provider-work-area/WorkAreaCityField';
 import { MarketPicker } from './MarketPicker';
 import { reverseGeocodeViaNominatim } from '../../../../lib/reverse-geocode';
-import type { ServiceAreaPoint } from './ServiceAreaMap';
+import { outsideMarket, type ServiceAreaPoint } from '../../provider-work-area/work-area-viewport';
 import { requestServiceAreaPosition } from '../service-area-position';
 
 const ServiceAreaMap = lazy(() => import('./ServiceAreaMap'));
@@ -83,15 +83,16 @@ export function ServiceAreaTaskScreen({ view, lang, editable }: ServiceAreaTaskS
   const locateRef = useRef<() => void>(() => undefined);
   const { trackExternalWork } = useOnboardingAutosave();
   const marketsQuery = useSupportedMarkets();
-  // The envelope of the market the SERVER has on record for this provider.
+  // Preview the chosen country immediately. GPS and pin writes still wait
+  // for acknowledgement of the country, including during rapid changes.
   const selectedMarket = Array.isArray(marketsQuery.data?.markets)
-    ? marketsQuery.data.markets.find((m) => m.countryCode === data.serviceAreaCountryCode)
+    ? marketsQuery.data.markets.find((m) => m.countryCode === chosenCountry)
     : undefined;
   const marketBounds = selectedMarket?.bounds ?? null;
-  useEffect(() => setChosenCountry(data.serviceAreaCountryCode), [data.serviceAreaCountryCode]);
 
   useEffect(() => {
     if (autosave.isDirty) return;
+    setChosenCountry(data.serviceAreaCountryCode);
     setCity(data.serviceAreaCity ?? '');
     setCityId(data.serviceAreaCityId ?? null);
     setPoint(
@@ -100,6 +101,7 @@ export function ServiceAreaTaskScreen({ view, lang, editable }: ServiceAreaTaskS
         : null,
     );
   }, [
+    data.serviceAreaCountryCode,
     data.serviceAreaCity,
     data.serviceAreaCityId,
     data.serviceAreaLat,
@@ -126,26 +128,10 @@ export function ServiceAreaTaskScreen({ view, lang, editable }: ServiceAreaTaskS
     lookup.current?.abort();
     setLocating(false);
   };
-  /**
-   * R09 — is this point in the market the provider chose?
-   *
-   * Asked of the SERVER's description of the market, never of a client
-   * constant, and only to explain: the write is judged again on the server
-   * (POINT_OUTSIDE_MARKET). Answering here first means a point the server
-   * would refuse is never queued, so it cannot sit in the autosave queue and
-   * be re-sent with every later edit of this step.
-   */
-  const outsideMarket = (next: ServiceAreaPoint) =>
-    marketBounds != null &&
-    (next.lat < marketBounds.south ||
-      next.lat > marketBounds.north ||
-      next.lng < marketBounds.west ||
-      next.lng > marketBounds.east);
-
   const selectPoint = (next: ServiceAreaPoint): boolean => {
-    if (!editable || countryPending) return false;
+    if (!editable || countryPending || !selectedMarket) return false;
     cancelLookup();
-    if (outsideMarket(next)) {
+    if (outsideMarket(next, marketBounds)) {
       setLocationMessage(copy.pointOutsideMarket);
       return false;
     }
@@ -155,7 +141,7 @@ export function ServiceAreaTaskScreen({ view, lang, editable }: ServiceAreaTaskS
     return true;
   };
   const locate = () => {
-    if (!editable || locating) return;
+    if (!editable || locating || countryPending) return;
     if (!navigator.geolocation) {
       setLocationMessage(copy.permissionUnavailable);
       return;
@@ -172,7 +158,7 @@ export function ServiceAreaTaskScreen({ view, lang, editable }: ServiceAreaTaskS
       .then(async (position) => {
         if (id !== request.current) return;
         const next = { lat: position.coords.latitude, lng: position.coords.longitude };
-        if (outsideMarket(next)) {
+        if (outsideMarket(next, marketBounds)) {
           // The device is somewhere else. Nothing is stored and nothing the
           // provider already entered is changed.
           setLocationMessage(copy.pointOutsideMarket);
@@ -227,6 +213,7 @@ export function ServiceAreaTaskScreen({ view, lang, editable }: ServiceAreaTaskS
   useEffect(() => {
     if (
       !editable ||
+      countryPending ||
       point ||
       city.trim() !== '' ||
       !marketBounds ||
@@ -258,6 +245,7 @@ export function ServiceAreaTaskScreen({ view, lang, editable }: ServiceAreaTaskS
     };
   }, [
     editable,
+    countryPending,
     point,
     city,
     marketBounds,
@@ -333,8 +321,9 @@ export function ServiceAreaTaskScreen({ view, lang, editable }: ServiceAreaTaskS
       timezoneAutosave.save({ timezone: value });
       return;
     }
+    setLocationMessage('');
     setChosenCountry(value);
-    if (data.serviceAreaCountryCode && value !== data.serviceAreaCountryCode) {
+    if (chosenCountry && value !== chosenCountry) {
       checkedGrantedLocation.current = true;
       setCity('');
       setCityId(null);
@@ -376,6 +365,7 @@ export function ServiceAreaTaskScreen({ view, lang, editable }: ServiceAreaTaskS
       {prompt ? (
         <MarketPicker
           prompt={prompt}
+          chosenCountry={chosenCountry}
           lang={lang}
           markets={marketsQuery.data?.markets ?? []}
           editable={editable}
@@ -405,6 +395,7 @@ export function ServiceAreaTaskScreen({ view, lang, editable }: ServiceAreaTaskS
         onRetry={() => void cityQuery.refetch()}
         onChange={(next) => {
           cancelLookup();
+          setLocationMessage('');
           checkedGrantedLocation.current = true;
           setCity(next?.nameEn ?? '');
           setCityId(next?.id ?? null);
@@ -436,8 +427,6 @@ export function ServiceAreaTaskScreen({ view, lang, editable }: ServiceAreaTaskS
           <LocateFixed size={18} aria-hidden="true" />
           {locating ? copy.locating : copy.useMyLocation}
         </ProviderButton>
-        <p className="text-pv-help text-pv-muted">{copy.locationHelp}</p>
-        <p className="text-pv-help text-pv-muted">{copy.locationServiceHint}</p>
         <p
           role="status"
           data-testid="service-area-location-feedback"
@@ -447,14 +436,16 @@ export function ServiceAreaTaskScreen({ view, lang, editable }: ServiceAreaTaskS
         </p>
       </div>
       <div className="flex flex-col gap-2">
-        <p className="text-pv-help text-pv-muted">{copy.mapInstructions}</p>
         <Suspense fallback={<ProviderSkeleton rows={3} />}>
           <ServiceAreaMap
             point={point}
             radiusKm={radiusKm}
             lang={lang}
-            editable={editable && !countryPending}
+            editable={editable && !countryPending && !!selectedMarket}
             bounds={marketBounds}
+            countryCode={selectedMarket?.countryCode}
+            cities={cities}
+            city={selectedCity}
             onSelect={selectPoint}
           />
         </Suspense>
@@ -471,7 +462,10 @@ export function ServiceAreaTaskScreen({ view, lang, editable }: ServiceAreaTaskS
             </span>
           ) : null}
         </div>
+        <p className="text-pv-help text-pv-muted">{copy.mapInstructions}</p>
         <p className="text-pv-help text-pv-muted">{copy.privacyPublic}</p>
+        <p className="text-pv-help text-pv-muted">{copy.locationHelp}</p>
+        <p className="text-pv-help text-pv-muted">{copy.locationServiceHint}</p>
         {point && editable ? (
           <ProviderButton
             tone="ghost"

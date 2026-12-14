@@ -1,10 +1,11 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import MockAdapter from 'axios-mock-adapter';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 import { api } from '../../../../lib/api';
+import * as portfolioApi from '../../../../lib/provider/provider-portfolio-api';
 import { providerQueryKeys } from '../../../../lib/provider/query-keys';
 import { LanguageProvider } from '../../../i18n/LanguageContext';
 import { PublicProfileTaskScreen } from './PublicProfileTaskScreen';
@@ -25,7 +26,7 @@ import { PORTFOLIO_COPY } from '../../../components/provider/portfolio/portfolio
 
 const PATCH = /\/v1\/me\/provider\/onboarding\/steps\/PROFILE/;
 const PREVIEW = /\/v1\/me\/provider\/public-profile\/preview/;
-const PORTFOLIO = /\/v1\/me\/provider\/portfolio/;
+const PORTFOLIO = '/v1/me/provider/portfolio';
 const EN = PUBLIC_PROFILE_COPY.en;
 
 const DRAFT = (over: Record<string, unknown> = {}) => {
@@ -80,6 +81,8 @@ beforeEach(() => {
 
 afterEach(() => {
   mock.restore();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   window.localStorage.clear();
 });
 
@@ -417,6 +420,100 @@ describe('the customer preview', () => {
 });
 
 describe('the portfolio', () => {
+  function stubPreviews() {
+    const revokeObjectURL = vi.fn();
+    let sequence = 0;
+    vi.stubGlobal(
+      'URL',
+      class extends URL {
+        static createObjectURL = vi.fn(() => 'blob:selection-' + ++sequence);
+        static revokeObjectURL = revokeObjectURL;
+      },
+    );
+    return revokeObjectURL;
+  }
+
+  it('previews locally before consent and releases every selection on replacement, cancellation and exit', async () => {
+    const revoke = stubPreviews();
+    const view = renderScreen(DRAFT(), 'ar', true, 'portfolio');
+    const input = await screen.findByTestId('portfolio-file-input');
+    await waitFor(() => expect(input).toBeEnabled());
+    const select = () =>
+      fireEvent.change(input, {
+        target: { files: [new File(['image'], 'private-name.jpg', { type: 'image/jpeg' })] },
+      });
+    select();
+    expect(screen.getByAltText(PUBLIC_PROFILE_COPY.ar.selectedPhoto)).toHaveAttribute(
+      'src',
+      'blob:selection-1',
+    );
+    fireEvent.click(screen.getByRole('checkbox'));
+    select();
+    expect(revoke).toHaveBeenCalledWith('blob:selection-1');
+    expect(screen.getByRole('checkbox')).not.toBeChecked();
+    expect(screen.getByTestId('portfolio-consent-agree')).toBeDisabled();
+    expect(screen.getByTestId('portfolio-selected-preview')).toHaveAttribute(
+      'src',
+      'blob:selection-2',
+    );
+    fireEvent.click(screen.getByTestId('portfolio-consent-cancel'));
+    expect(revoke).toHaveBeenCalledWith('blob:selection-2');
+    select();
+    expect(view.container).not.toHaveTextContent('private-name');
+    expect(mock.history.post).toHaveLength(0);
+    view.unmount();
+    expect(revoke).toHaveBeenCalledWith('blob:selection-3');
+    expect(revoke).toHaveBeenCalledTimes(3);
+  });
+
+  it('shows transfer progress and releases the local preview only after attachment succeeds', async () => {
+    const revoke = stubPreviews();
+    let finishTransfer!: () => void;
+    let finishAttach!: () => void;
+    const transfer = new Promise<void>((resolve) => {
+      finishTransfer = resolve;
+    });
+    mock.onPost('/v1/media/presigned-url').reply(200, {
+      items: [
+        {
+          uploadUrl: 'https://test.invalid/upload',
+          fileUrl: 'https://test.invalid/v1/media/files/portfolio-staging/owner/photo.png',
+          expiresAt: new Date(Date.now() + 300_000).toISOString(),
+        },
+      ],
+    });
+    mock.onPost(PORTFOLIO).reply(
+      () =>
+        new Promise<[number, object]>((resolve) => {
+          finishAttach = () => resolve([201, { id: 'saved' }]);
+        }),
+    );
+    vi.spyOn(portfolioApi, 'uploadPortfolioFile').mockImplementation((_url, _file, progress) => {
+      progress?.(53);
+      return transfer;
+    });
+    renderScreen(DRAFT(), 'en', true, 'portfolio');
+    const input = await screen.findByTestId('portfolio-file-input');
+    await waitFor(() => expect(input).toBeEnabled());
+    fireEvent.change(input, {
+      target: { files: [new File(['image'], 'work.png', { type: 'image/png' })] },
+    });
+    fireEvent.click(screen.getByRole('checkbox'));
+    fireEvent.click(screen.getByTestId('portfolio-consent-agree'));
+    await waitFor(() =>
+      expect(
+        screen.getByRole('progressbar', { name: PORTFOLIO_COPY.en.uploading }),
+      ).toHaveAttribute('value', '53'),
+    );
+    expect(screen.getByTestId('portfolio-consent-cancel')).toBeDisabled();
+    await act(async () => finishTransfer());
+    expect(await screen.findByText(EN.saving)).toBeVisible();
+    expect(revoke).not.toHaveBeenCalled();
+    await act(async () => finishAttach());
+    await waitFor(() => expect(screen.queryByTestId('portfolio-consent')).toBeNull());
+    expect(revoke).toHaveBeenCalledWith('blob:selection-1');
+  });
+
   it('explains that photos are optional and does not announce uploads when none exist', async () => {
     renderScreen(DRAFT(), 'en', true, 'portfolio');
     expect(await screen.findByTestId('portfolio-optional-hint')).toHaveTextContent(
@@ -440,11 +537,6 @@ describe('the portfolio', () => {
   }
 
   // ── Reordering: the promise this screen makes in words ────────────────────
-  //
-  // The approved hint reads "Crop and reorder before saving." and the grid
-  // labels the first tile "Cover photo", so order is meaningful and the
-  // provider was told they could change it. Nothing on the screen could, while
-  // `POST /v1/me/provider/portfolio/reorder` had existed the whole time.
   //
   // The reference draws no handle, no arrows and no button, so the tile itself
   // is the control and the keys are the affordance. That is also why these
@@ -596,10 +688,30 @@ describe('the portfolio', () => {
     );
   });
 
-  it('does NOT show a photo the platform has not cleared', async () => {
-    // The notice beside it promises review "controls when photos become
-    // visible". Rendering the image anyway would contradict it on the one
-    // screen that states it.
+  it('reads pending photos only through their authenticated owner route and labels them in Arabic', async () => {
+    const revoke = stubPreviews();
+    const url = PORTFOLIO + '/own/media';
+    withGallery([
+      { id: 'own', media: { url }, title: 'Kitchen', moderationState: 'PENDING' },
+      { id: 'other', media: { url }, moderationState: 'PENDING' },
+      { id: 'removed', media: { url: PORTFOLIO + '/removed/media' }, moderationState: 'REJECTED' },
+    ]);
+    mock.onGet(url).reply(200, new Blob(['image'], { type: 'image/png' }));
+    const view = renderScreen(DRAFT(), 'ar', true, 'portfolio');
+    expect(await screen.findByAltText('Kitchen')).toHaveAttribute('src', 'blob:selection-1');
+    expect(screen.getByTestId('portfolio-item-own')).toHaveTextContent(
+      PORTFOLIO_COPY.ar.moderationPending,
+    );
+    expect(screen.getByTestId('portfolio-item-other').querySelector('img')).toBeNull();
+    expect(screen.getByTestId('portfolio-item-removed').querySelector('img')).toBeNull();
+    expect(mock.history.get.filter((r) => r.url?.endsWith('/media')).map((r) => r.url)).toEqual([
+      url,
+    ]);
+    view.unmount();
+    expect(revoke).toHaveBeenCalledWith('blob:selection-1');
+  });
+
+  it('never sends a pending photo preview to an external URL', async () => {
     withGallery([
       {
         id: 'pf-1',

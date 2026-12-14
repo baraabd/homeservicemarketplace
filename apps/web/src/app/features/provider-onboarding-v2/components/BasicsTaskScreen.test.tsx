@@ -9,9 +9,14 @@ import { providerQueryKeys } from '../../../../lib/provider/query-keys';
 import { LanguageProvider } from '../../../i18n/LanguageContext';
 import { AutosaveStatus } from './AutosaveStatus';
 import { BasicsTaskScreen } from './BasicsTaskScreen';
-import { BASICS_COPY } from '../copy/basics-copy';
+import { BASICS_COPY, IDENTITY_COPY } from '../copy/basics-copy';
+import {
+  SCAN_STATE_LABELS,
+  UI_COPY,
+} from '../../provider-verification/copy/provider-verification-copy';
 import { AUTOSAVE_COPY } from '../copy/autosave-copy';
 import {
+  useOnboardingAutosave,
   useOnboardingStepAutosave,
   ProviderOnboardingAutosaveProvider,
 } from '../autosave/ProviderOnboardingAutosaveProvider';
@@ -68,7 +73,13 @@ afterEach(() => {
 /** The chrome's save line, mounted exactly as `OnboardingTaskScreen` mounts it. */
 function SaveStatusProbe({ lang }: { lang: 'en' | 'ar' }) {
   const { status } = useOnboardingStepAutosave('IDENTITY');
-  return <AutosaveStatus status={status} lang={lang} testIdPrefix="basics" />;
+  const { uploadStatus } = useOnboardingAutosave();
+  return (
+    <>
+      <AutosaveStatus status={status} lang={lang} testIdPrefix="basics" />
+      <output data-testid="tracked-uploads">{uploadStatus}</output>
+    </>
+  );
 }
 
 function renderScreen(
@@ -312,9 +323,7 @@ describe('BasicsTaskScreen — the questions ruling C1 removed', () => {
   });
 
   it('never asks a BUSINESS either — the stored value is untouched, not re-asked', () => {
-    // The provider keeps their type and their legal name server-side. What
-    // changes is that this screen stops collecting them, so a business sees
-    // exactly the three approved questions an individual sees.
+    // A business keeps its existing legal details on the server.
     renderScreen(DRAFT({ data: { providerType: 'BUSINESS', legalBusinessName: 'ACME' } }));
 
     expect(screen.queryByTestId('field-legalBusinessName')).toBeNull();
@@ -323,11 +332,11 @@ describe('BasicsTaskScreen — the questions ruling C1 removed', () => {
     expect(screen.queryByText('ACME')).toBeNull();
   });
 
-  it('asks only the three approved questions, photo first', () => {
-    // The approved screen "basics" is: upload surface, customer-facing name,
-    // phone. Order is part of the design, so it is asserted rather than left
-    // to the reading order of the file.
+  it('shows the photo first and keeps the private document separate from the public photo', () => {
     const { container } = renderScreen();
+    expect(screen.getByTestId('avatar-uploader')).not.toContainElement(
+      screen.getByTestId('identity-uploader'),
+    );
 
     expect(screen.getByTestId('field-displayName')).toBeInTheDocument();
     expect(screen.getByTestId('field-phoneNumber')).toBeInTheDocument();
@@ -438,5 +447,182 @@ describe('BasicsTaskScreen — Arabic', () => {
     expect(screen.queryByTestId('provider-type-BUSINESS')).toBeNull();
     expect(screen.queryByTestId('provider-type-change-dialog')).toBeNull();
     expect(screen.queryByText(BASICS_COPY.ar.typeChangeTitle)).toBeNull();
+  });
+});
+
+describe('BasicsTaskScreen — private identity photo', () => {
+  const capabilities = '/v1/me/provider/capabilities';
+  const caseUrl = '/v1/me/provider/verification/case';
+  const evidence = '/v1/me/provider/verification/evidence';
+  const identity = { kind: 'INDIVIDUAL_IDENTITY', serviceCategoryId: null };
+  const draftCase = {
+    id: 'case-1',
+    state: 'DRAFT',
+    verificationRequired: true,
+    requirements: [identity],
+    documents: [],
+    availableActions: ['submit'],
+  };
+  const photo = new File(['test bytes'], 'my-private-id.jpg', { type: 'image/jpeg' });
+  const pick = (file = photo) =>
+    fireEvent.change(screen.getByTestId('identity-input-gallery'), { target: { files: [file] } });
+
+  beforeEach(() => {
+    mock.onGet(capabilities).reply(200, {
+      primaryReason: 'ONBOARDING_INCOMPLETE',
+      allowed: ['COMPLETE_ONBOARDING', 'MANAGE_VERIFICATION'],
+    });
+    mock.onGet(caseUrl).reply(200, { case: null });
+    mock.onPost(`${evidence}/prepare`).reply(200, { assetId: 'private' });
+    mock.onPut(`${evidence}/private/content`).reply(200);
+  });
+
+  it.each(['en', 'ar'] as const)(
+    'offers two explicit sources per photo before upload in %s',
+    async (lang) => {
+      renderScreen(DRAFT(), lang);
+      await screen.findByTestId('identity-input-gallery');
+      for (const purpose of ['avatar', 'identity']) {
+        const camera = screen.getByTestId(`${purpose}-input-camera`);
+        const gallery = screen.getByTestId(`${purpose}-input-gallery`);
+        expect(camera).toHaveAttribute('capture', purpose === 'identity' ? 'environment' : 'user');
+        expect(gallery).not.toHaveAttribute('capture');
+        const openCamera = vi.spyOn(camera, 'click');
+        const openGallery = vi.spyOn(gallery, 'click');
+        fireEvent.click(screen.getByTestId(`${purpose}-take-photo`));
+        expect(openCamera).toHaveBeenCalledOnce();
+        expect(openGallery).not.toHaveBeenCalled();
+        fireEvent.click(screen.getByTestId(`${purpose}-choose-file`));
+        expect(openGallery).toHaveBeenCalledOnce();
+      }
+      expect(mock.history.post).toHaveLength(0);
+    },
+  );
+
+  it('opens the case only when selected, uses the required identity slot and keeps document bytes private', async () => {
+    const representative = { ...identity, kind: 'AUTHORIZED_REPRESENTATIVE_IDENTITY' };
+    const current = {
+      ...draftCase,
+      requirements: [{ ...identity, kind: 'BUSINESS_REGISTRATION' }, representative],
+    };
+    mock.onPost(caseUrl).reply(201, { case: current, created: true });
+    mock.onPost(`${evidence}/private/finalize`).reply(() => {
+      const uploaded = {
+        ...representative,
+        id: 'document',
+        scanState: 'PENDING',
+        superseded: false,
+      };
+      mock.onGet(caseUrl).reply(200, { case: { ...current, documents: [uploaded] } });
+      return [201, { documentId: uploaded.id, scanState: uploaded.scanState }];
+    });
+    const { client } = renderScreen(DRAFT(), 'ar');
+    const camera = await screen.findByTestId('identity-input-camera');
+    expect(mock.history.post).toHaveLength(0);
+    fireEvent.change(camera, { target: { files: [photo] } });
+    expect(await screen.findByText(SCAN_STATE_LABELS.ar.PENDING)).toBeInTheDocument();
+    expect(mock.history.post.map((request) => request.url)).toEqual([
+      caseUrl,
+      `${evidence}/prepare`,
+      `${evidence}/private/finalize`,
+    ]);
+    expect(JSON.parse(mock.history.post[1].data)).toMatchObject({
+      ...representative,
+      declaredMimeType: 'image/jpeg',
+      sizeBytes: photo.size,
+    });
+    expect(mock.history.put.map((request) => request.url)).toEqual([`${evidence}/private/content`]);
+    expect(mock.history.patch).toHaveLength(0);
+    expect(screen.queryByTestId('identity-input-gallery')).toBeNull();
+    expect(screen.queryByRole('img')).toBeNull();
+    expect(document.body.textContent).not.toContain(photo.name);
+    expect(JSON.stringify(client.getQueriesData({}))).not.toContain(photo.name);
+  });
+
+  it('does not send an ID to a different requirement when the server does not ask for it', async () => {
+    const current = {
+      ...draftCase,
+      requirements: [{ kind: 'CATEGORY_LICENSE', serviceCategoryId: 'a' }],
+    };
+    mock.onPost(caseUrl).reply(() => {
+      mock.onGet(caseUrl).reply(200, { case: current });
+      return [201, { case: current, created: true }];
+    });
+    renderScreen();
+    await screen.findByTestId('identity-input-gallery');
+    pick();
+    expect(await screen.findByText(IDENTITY_COPY.en.notRequired)).toBeInTheDocument();
+    expect(mock.history.post.map((request) => request.url)).toEqual([caseUrl]);
+    expect(mock.history.put).toHaveLength(0);
+  });
+
+  it('does not load or offer restricted documents without permission', async () => {
+    mock.onGet(capabilities).reply(200, { allowed: ['COMPLETE_ONBOARDING'] });
+    renderScreen();
+    expect(await screen.findByText(IDENTITY_COPY.en.unavailable)).toBeInTheDocument();
+    expect(screen.queryByTestId('identity-take-photo')).toBeNull();
+    expect(mock.history.get.some((request) => request.url === caseUrl)).toBe(false);
+  });
+
+  it('disables both pickers on a locked application', async () => {
+    renderScreen(DRAFT(), 'en', false);
+    expect(await screen.findByTestId('identity-take-photo')).toBeDisabled();
+    expect(screen.getByTestId('identity-choose-file')).toBeDisabled();
+    pick();
+    expect(mock.history.post).toHaveLength(0);
+  });
+
+  it('keeps the picker active while returning from the camera triggers a status refresh', async () => {
+    const { client } = renderScreen();
+    const camera = await screen.findByTestId('identity-input-camera');
+    let release!: () => void;
+    mock.onGet(caseUrl).reply(
+      () =>
+        new Promise<[number, unknown]>((resolve) => {
+          release = () => resolve([200, { case: null }]);
+        }),
+    );
+    mock.onPost(caseUrl).reply(() => {
+      const current = { ...draftCase, verificationRequired: false, requirements: [] };
+      mock.onGet(caseUrl).reply(200, { case: current });
+      return [201, { case: current, created: true }];
+    });
+    const fetching = client.refetchQueries({ queryKey: ['provider', 'verification', 'case'] });
+    await waitFor(() => expect(release).toBeDefined());
+    expect(camera).toBeEnabled();
+    fireEvent.change(camera, { target: { files: [photo] } });
+    await waitFor(() => expect(mock.history.post[0]?.url).toBe(caseUrl));
+    release();
+    await fetching;
+  });
+
+  it('rejects invalid images before opening a case', async () => {
+    renderScreen();
+    await screen.findByTestId('identity-input-gallery');
+    pick(new File(['video'], 'id.mp4', { type: 'video/mp4' }));
+    expect(screen.getByRole('alert')).toHaveTextContent(IDENTITY_COPY.en.invalid);
+    expect(mock.history.post).toHaveLength(0);
+  });
+
+  it('keeps failure visible until a successful retry and never presents a clean scan as approval', async () => {
+    mock.onGet(caseUrl).reply(200, { case: draftCase });
+    mock.onPost(`${evidence}/private/finalize`).replyOnce(503);
+    mock.onPost(`${evidence}/private/finalize`).reply(() => {
+      const uploaded = { ...identity, id: 'document', scanState: 'CLEAN', superseded: false };
+      mock.onGet(caseUrl).reply(200, { case: { ...draftCase, documents: [uploaded] } });
+      return [201, { documentId: uploaded.id, scanState: 'PENDING' }];
+    });
+    renderScreen();
+    await screen.findByTestId('identity-input-gallery');
+    pick();
+    await waitFor(() => expect(screen.getByTestId('tracked-uploads')).toHaveTextContent('failed'));
+    expect(screen.getByRole('alert')).toHaveTextContent(UI_COPY.en.uploadFailed);
+    const retry = screen.getByTestId('identity-retry');
+    await waitFor(() => expect(retry).toBeEnabled());
+    fireEvent.click(retry);
+    expect(await screen.findByText(IDENTITY_COPY.en.scanned)).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId('tracked-uploads')).toHaveTextContent('idle'));
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(mock.history.put).toHaveLength(2);
   });
 });

@@ -1,0 +1,86 @@
+import { useRef, type ChangeEvent } from 'react';
+import { Camera, Images } from 'lucide-react';
+import { ProviderButton } from '../../provider-ui';
+import { AVATAR_COPY, type Lang } from '../copy/basics-copy';
+
+interface PhotoSourcePickerProps {
+  purpose: 'avatar' | 'identity';
+  lang: Lang;
+  label: string;
+  disabled: boolean;
+  replacing: boolean;
+  onPick: (file: File) => void;
+}
+
+// Only the native file chooser is shared. Each caller owns its upload destination,
+// validation and lifecycle. In particular, identity files never enter the avatar pipeline.
+export function PhotoSourcePicker({
+  purpose,
+  lang,
+  label,
+  disabled,
+  replacing,
+  onPick,
+}: PhotoSourcePickerProps) {
+  const camera = useRef<HTMLInputElement>(null);
+  const gallery = useRef<HTMLInputElement>(null);
+  const copy = AVATAR_COPY[lang];
+  const accept = purpose === 'identity' ? 'image/jpeg,image/png' : 'image/*';
+
+  function select(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.currentTarget.files?.[0];
+    event.currentTarget.value = '';
+    if (!disabled && file) onPick(file);
+  }
+
+  return (
+    <div role="group" aria-label={label} className="grid min-w-0 grid-cols-2 gap-2">
+      <input
+        ref={gallery}
+        hidden
+        type="file"
+        accept={accept}
+        disabled={disabled}
+        onChange={select}
+        data-testid={`${purpose}-input-gallery`}
+      />
+      <input
+        ref={camera}
+        hidden
+        type="file"
+        accept={accept}
+        capture={purpose === 'identity' ? 'environment' : 'user'}
+        disabled={disabled}
+        onChange={select}
+        data-testid={`${purpose}-input-camera`}
+      />
+      <ProviderButton
+        shape="onboarding"
+        tone="secondary"
+        disabled={disabled}
+        className="min-w-0 px-1"
+        data-testid={`${purpose}-choose-file`}
+        onClick={() => gallery.current?.click()}
+      >
+        <Images size={17} aria-hidden="true" className="shrink-0 text-pv-accent" />
+        <span>{copy.choose}</span>
+        <span className="sr-only">
+          {' '}
+          {replacing ? copy.replace : ''} {label}
+        </span>
+      </ProviderButton>
+      <ProviderButton
+        shape="onboarding"
+        tone="secondary"
+        disabled={disabled}
+        className="min-w-0 px-1"
+        data-testid={`${purpose}-take-photo`}
+        onClick={() => camera.current?.click()}
+      >
+        <Camera size={17} aria-hidden="true" className="shrink-0 text-pv-accent" />
+        <span>{copy.takePhoto}</span>
+        <span className="sr-only"> {label}</span>
+      </ProviderButton>
+    </div>
+  );
+}
