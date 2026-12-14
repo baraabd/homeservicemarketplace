@@ -1,5 +1,6 @@
+import { activeAnnualProvider } from './annual-provider';
 import { AppConfigService } from '../../config/app-config.service';
-import { annualPaymentMode } from './annual-payment-mode';
+import { annualPaymentMode, annualSandboxEnabled } from './annual-payment-mode';
 import { Injectable } from '@nestjs/common';
 import type { AnnualCatalog, AnnualPlan, ShamCashConfig } from '@homeservicemarketplace/contracts';
 import type { PrismaTx } from '@homeservicemarketplace/database';
@@ -12,7 +13,7 @@ import {
   isAnnualMarket,
   readAnnualPlan,
   readAnnualPlans,
-  resolveAnnualPlan,
+  resolveAnnualMembership,
 } from './annual-plan-resolver';
 
 function invalidChange(): never {
@@ -73,6 +74,7 @@ export class AnnualCatalogService {
           plans,
           shamCash,
           paymentMode: annualPaymentMode(this.config),
+          sandboxEnabled: annualSandboxEnabled(this.config),
           history: rows.map((row) => ({
             ...row,
             createdAt: row.createdAt.toISOString(),
@@ -89,24 +91,13 @@ export class AnnualCatalogService {
     return this.db.client.$transaction(
       async (tx) => {
         const provider = await tx.providerProfile.findFirst({
-          where: {
-            userId,
-            deletedAt: null,
-            status: 'ACTIVE',
-            user: {
-              status: 'ACTIVE',
-              deletedAt: null,
-              isActive: true,
-              providerRoleRevokedAt: null,
-              userRoles: { some: { role: { name: 'provider', deletedAt: null } } },
-            },
-          },
+          where: { ...activeAnnualProvider, userId },
           select: { id: true, serviceAreaCountry: true, serviceAreaCountryCode: true },
         });
         if (!provider || !isAnnualMarket(provider)) return denied();
-        const [plans, current, config] = await Promise.all([
+        const [plans, membership, config] = await Promise.all([
           readAnnualPlans(tx),
-          resolveAnnualPlan(tx, provider.id),
+          resolveAnnualMembership(tx, provider.id),
           getShamCashConfig(tx),
         ]);
         // Do not publish incomplete recipient details from an unpublished draft.
@@ -122,7 +113,7 @@ export class AnnualCatalogService {
                 instructionsAr: '',
                 instructionsEn: '',
               };
-        return { current, plans: plans.filter((p) => p.isActive), shamCash };
+        return { ...membership, plans: plans.filter((p) => p.isActive), shamCash };
       },
       { isolationLevel: 'RepeatableRead' },
     );

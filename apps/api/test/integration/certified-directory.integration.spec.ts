@@ -124,6 +124,33 @@ run(
         idempotencyKey: randomUUID(),
       };
       await expect(requests.create(customer, body)).rejects.toMatchObject({ status: 404 });
+      // A local grant can supply the tier without creating a financial period.
+      // An older, still dated grant must not survive the next decision.
+      const simulated = {
+        providerProfileId: a.id,
+        changedByAdminId: second,
+        reason: 'Local directory test',
+      };
+      const start = new Date(Date.now() - 1000);
+      await db.annualPlanSimulation.create({
+        data: {
+          ...simulated,
+          version: 1,
+          action: 'GRANT',
+          planCode: 'pro_plus',
+          startsAt: start,
+          endsAt: new Date(start.getTime() + 86400000),
+        },
+      });
+      const listed = async () =>
+        (await directory.list(customer, { group: 'craftsmen', city: 'Aleppo' })).items.some(
+          (item) => item.handle === a.directoryHandle,
+        );
+      expect(await listed()).toBe(true);
+      await db.annualPlanSimulation.create({
+        data: { ...simulated, version: 2, action: 'REVERT' },
+      });
+      expect(await listed()).toBe(false);
       const basic = await readAnnualPlan(db, 'basic');
       // Admin-controlled capabilities can be changed independently of the tier name.
       await db.annualPlan.update({

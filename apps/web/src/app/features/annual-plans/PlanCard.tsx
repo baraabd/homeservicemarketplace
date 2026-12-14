@@ -3,9 +3,19 @@ import { Award, BadgeCheck, Building2, Crown, Leaf, ShieldCheck } from 'lucide-r
 import type { AnnualPlan } from '@homeservicemarketplace/contracts';
 import { useLang } from '../../i18n/LanguageContext';
 import { dateLabel, planName, usd, directoryLabels } from './display';
+import { planBenefits, portfolioLimit } from './plan-benefits';
 import type { Proof } from './annual-plans.api';
 
 const icons = { basic: Leaf, pro: Award, pro_plus: Crown, business: Building2 };
+
+export function PlanMedal({ plan }: { plan: AnnualPlan }) {
+  const Icon = icons[plan.code];
+  return (
+    <span className={`ap-medal ap-${plan.code}`}>
+      <Icon size={20} aria-hidden />
+    </span>
+  );
+}
 
 export function CommissionBadge() {
   const { lang } = useLang();
@@ -99,16 +109,14 @@ export function PlanCard({
 }) {
   const { lang } = useLang();
   const ar = lang === 'ar';
-  const Icon = icons[plan.code];
   const yes = ar ? 'متاح' : 'Included';
+  const portfolio = portfolioLimit(plan, lang);
   const no = ar ? 'غير متاح' : 'Unavailable';
   return (
     <article className={`ap-card ap-plan ap-${plan.code}${current ? ' ap-current' : ''}`}>
       <div className="ap-row">
         <div className="ap-name">
-          <span className="ap-medal">
-            <Icon size={20} aria-hidden />
-          </span>
+          <PlanMedal plan={plan} />
           <h3>
             <bdi>{planName(plan, lang)}</bdi>
           </h3>
@@ -134,44 +142,12 @@ export function PlanCard({
         {ar ? 'سنويًا' : 'per year'}
       </p>
       <dl className="ap-list">
-        <div>
-          <dt>{ar ? 'التخصصات' : 'Specialties'}</dt>
-          <dd>{plan.maxSpecialties ?? (ar ? 'بلا حد' : 'Unlimited')}</dd>
-        </div>
-        <div>
-          <dt>{ar ? 'نطاق العمل' : 'Coverage'}</dt>
-          <dd>
-            {plan.maxRadiusKm === null
-              ? ar
-                ? 'كامل المدينة'
-                : 'Citywide'
-              : `${plan.maxRadiusKm} ${ar ? 'كم' : 'km'}`}
-          </dd>
-        </div>
-        <div>
-          <dt>{ar ? 'ظهور الطلبات' : 'Map requests'}</dt>
-          <dd>
-            {plan.mapDelayMinutes === 0
-              ? ar
-                ? 'فوري'
-                : 'Instant'
-              : ar
-                ? `بعد ${plan.mapDelayMinutes} دقيقة`
-                : `After ${plan.mapDelayMinutes} min`}
-          </dd>
-        </div>
-        <div>
-          <dt>{ar ? 'أعمال متزامنة' : 'Active jobs'}</dt>
-          <dd>{plan.maxConcurrentActiveJobs}</dd>
-        </div>
-        <div>
-          <dt>{ar ? 'أعمال في الانتظار' : 'Queued jobs'}</dt>
-          <dd>{plan.allowScheduledQueueWhenBusy ? plan.maxScheduledJobs : 0}</dd>
-        </div>
-        <div>
-          <dt>{ar ? 'الحجز المباشر' : 'Direct booking'}</dt>
-          <dd>{plan.directBookingEnabled ? yes : no}</dd>
-        </div>
+        {planBenefits(plan, lang).map(({ label, value }) => (
+          <div key={label}>
+            <dt>{label}</dt>
+            <dd>{value}</dd>
+          </div>
+        ))}
       </dl>
       <details>
         <summary>{ar ? 'مزايا إضافية' : 'More benefits'}</summary>
@@ -201,8 +177,8 @@ export function PlanCard({
             <dd>{plan.priorityAlerts ? yes : no}</dd>
           </div>
           <div>
-            <dt>{ar ? 'صور معرض الأعمال' : 'Portfolio images'}</dt>
-            <dd>{plan.maxPortfolioItems}</dd>
+            <dt>{portfolio.label}</dt>
+            <dd>{portfolio.value}</dd>
           </div>
           <div>
             <dt>{ar ? 'بطاقة QR' : 'QR card'}</dt>

@@ -43,6 +43,7 @@ export interface AnnualPlanAudit {
   createdAt: string;
 }
 export interface AnnualCatalog {
+  sandboxEnabled?: boolean;
   paymentMode?: 'SANDBOX' | 'LIVE' | 'DISABLED';
   plans: AnnualPlan[];
   shamCash: ShamCashConfig;
@@ -65,4 +66,37 @@ export function isAnnualMarket(provider: {
     country === 'سوريا' ||
     country === 'سورية'
   );
+}
+
+export interface AnnualSandboxProvider {
+  id: string;
+  displayName: string;
+  city: string | null;
+}
+
+export type AnnualSandboxChange = {
+  expectedVersion: number;
+  reason: string;
+} & (
+  | { action: 'GRANT'; planCode: AnnualPlanCode; durationDays: number; planVersion: number }
+  | { action: 'EXPIRE' | 'REVERT' }
+);
+
+export interface AnnualSandboxEvent {
+  version: number;
+  action: AnnualSandboxChange['action'];
+  planCode: AnnualPlanCode | null;
+  startsAt: string;
+  endsAt: string | null;
+  changedByAdminId: string;
+  reason: string;
+}
+
+export interface AnnualSandboxView {
+  provider: AnnualSandboxProvider;
+  version: number;
+  current: AnnualPlan;
+  simulation: { endsAt: string } | null;
+  blocked: boolean;
+  history: AnnualSandboxEvent[];
 }

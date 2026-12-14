@@ -1,7 +1,7 @@
 import type { AnnualPlan, AnnualPlanCode, ShamCashConfig } from '@homeservicemarketplace/contracts';
 import { Prisma, type PrismaTx } from '@homeservicemarketplace/database';
 import { jobCountsJoin, type JobCounts } from '../bookings/job-counts';
-import { annualLedgerMode } from './annual-payment-mode';
+import { annualLedgerMode, annualSandboxEnabled } from './annual-payment-mode';
 import { SHAMCASH_ADAPTER } from './shamcash.policy';
 import { AppError } from '../../shared/errors/app-error';
 import { annualPlanSchema, billingKeys, gatewaySchema, planCodes } from './annual-plan-policy';
@@ -50,7 +50,12 @@ export async function lockAnnualProvider(tx: PrismaTx, providerProfileId: string
 
 interface AnnualSnapshot {
   catalog: PlanRow[] | null;
-  members: ({ id: string; planKey: string | null } & Partial<JobCounts>)[];
+  members: ({
+    id: string;
+    planKey: string | null;
+    simulatedCode?: string;
+    simulatedUntil?: string;
+  } & Partial<JobCounts>)[];
 }
 
 /** A page's current plan, ledger eligibility and optional job slots share a
@@ -66,13 +71,21 @@ async function readAnnualSnapshot(
   const ids = [...new Set(providerProfileIds)];
   const plans = new Map<string, AnnualPlan>();
   const counts = new Map<string, JobCounts>();
-  if (!ids.length) return { plans, counts };
+  const simulations = new Map<string, { endsAt: string }>();
+  if (!ids.length) return { plans, counts, simulations };
+  const sandbox = annualSandboxEnabled();
   const at = now.toISOString();
   const [snapshot] = await tx.$queryRaw<AnnualSnapshot[]>`
     SELECT
       (SELECT jsonb_agg(plan) FROM (SELECT code, version, value FROM "AnnualPlan") plan) AS catalog,
       (SELECT jsonb_agg(member) FROM (
         SELECT provider.id, paid."planKey"
+          ${
+            sandbox
+              ? Prisma.sql`, simulated."planCode" AS "simulatedCode",
+            simulated."endsAt" AS "simulatedUntil"`
+              : Prisma.empty
+          }
           ${includeJobs ? Prisma.sql`, jobs.active, jobs.queued` : Prisma.empty}
         FROM unnest(${ids}::text[]) AS provider(id)
         LEFT JOIN LATERAL (
@@ -105,25 +118,46 @@ async function readAnnualSnapshot(
           ORDER BY term."startsAt" DESC, term.id DESC
           LIMIT 1
         ) paid ON TRUE
+        ${
+          sandbox
+            ? Prisma.sql`
+          LEFT JOIN LATERAL (
+            SELECT "planCode", "endsAt", "startsAt", action
+            FROM "AnnualPlanSimulation"
+            WHERE "providerProfileId" = provider.id
+            ORDER BY version DESC LIMIT 1
+          ) simulated ON paid."planKey" IS NULL AND simulated.action = 'GRANT'
+            AND simulated."startsAt" <= ${at}::timestamp AND simulated."endsAt" > ${at}::timestamp
+        `
+            : Prisma.empty
+        }
         ${includeJobs ? jobCountsJoin : Prisma.empty}
       ) member) AS members
   `;
   if (!snapshot?.catalog || snapshot.members?.length !== ids.length) return invalidCatalog();
   const catalog = decodeCatalog(snapshot.catalog);
   const byKey = new Map(catalog.map((plan) => [billingKeys[plan.code], plan]));
-  for (const { id, planKey, active, queued } of snapshot.members) {
-    plans.set(id, planKey === null ? catalog[0] : (byKey.get(planKey) ?? invalidCatalog()));
+  // Only test the newest decision. Removing a short grant must never resume an older grant.
+  for (const { id, planKey, active, queued, simulatedCode, simulatedUntil } of snapshot.members) {
+    if (sandbox && !planKey && simulatedCode && simulatedUntil) {
+      plans.set(id, catalog.find((p) => p.code === simulatedCode) ?? invalidCatalog());
+      // PostgreSQL JSON returns timestamps without a timezone. Prisma stores UTC.
+      simulations.set(id, { endsAt: new Date(simulatedUntil + 'Z').toISOString() });
+    } else {
+      plans.set(id, planKey === null ? catalog[0] : (byKey.get(planKey) ?? invalidCatalog()));
+    }
     if (active !== undefined && queued !== undefined) counts.set(id, { active, queued });
   }
-  return { plans, counts };
+  return { plans, counts, simulations };
 }
 
-export function resolveAnnualMarketplace(
+export async function resolveAnnualMarketplace(
   tx: PrismaTx,
   providerProfileIds: readonly string[],
   now = new Date(),
 ) {
-  return readAnnualSnapshot(tx, providerProfileIds, now, true);
+  const { plans, counts } = await readAnnualSnapshot(tx, providerProfileIds, now, true);
+  return { plans, counts };
 }
 
 export async function resolveAnnualPlans(
@@ -134,13 +168,22 @@ export async function resolveAnnualPlans(
   return (await readAnnualSnapshot(tx, providerProfileIds, now, false)).plans;
 }
 
+export async function resolveAnnualMembership(
+  tx: PrismaTx,
+  providerProfileId: string,
+  now = new Date(),
+) {
+  const { plans, simulations } = await readAnnualSnapshot(tx, [providerProfileId], now, false);
+  return {
+    current: plans.get(providerProfileId) ?? invalidCatalog(),
+    simulation: simulations.get(providerProfileId) ?? null,
+  };
+}
+
 export async function resolveAnnualPlan(
   tx: PrismaTx,
   providerProfileId: string,
   now = new Date(),
 ): Promise<AnnualPlan> {
-  return (
-    (await resolveAnnualPlans(tx, [providerProfileId], now)).get(providerProfileId) ??
-    invalidCatalog()
-  );
+  return (await resolveAnnualMembership(tx, providerProfileId, now)).current;
 }
