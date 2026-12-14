@@ -294,8 +294,14 @@ for (const lang of ['en', 'ar'] as const) {
     }, testInfo) => {
       await page.setViewportSize({ width: 390, height: 844 });
       await openPortfolio(page, lang, { items: [], remainingSlots: 12 });
+      const reports: Array<Record<string, unknown>> = [];
+      await page.route('**/v1/technical/incidents/report', (route) => {
+        reports.push(route.request().postDataJSON());
+        return route.fulfill({ status: 202, json: { id: 'incident-profile' } });
+      });
       let reserved = 0;
       let puts = 0;
+      const keys: string[] = [];
       const attached: ReturnType<typeof portfolioItem>[] = [];
       const writePreconditions: Array<string | undefined> = [];
       await page.route('**/v1/media/presigned-url', async (route) => {
@@ -328,7 +334,12 @@ for (const lang of ['en', 'ar'] as const) {
       });
       await page.route('**/v1/me/provider/portfolio', async (route) => {
         if (route.request().method() === 'POST') {
-          attached.push(portfolioItem('new-photo', 'New photo', 0, 'PENDING'));
+          keys.push(route.request().postDataJSON().storageKey);
+          if (!attached.length) {
+            // The attachment committed, but the reply did not reach the provider.
+            attached.push(portfolioItem('new-photo', 'New photo', 0, 'PENDING'));
+            return route.abort('connectionfailed');
+          }
           await route.fulfill({
             contentType: 'application/json',
             body: JSON.stringify(attached[0]),
@@ -369,18 +380,44 @@ for (const lang of ['en', 'ar'] as const) {
       // The profile gallery retries through the same retained consent action.
       const uploadAction = page
         .getByTestId('portfolio-consent')
-        .getByRole('button', { name: c.add, exact: true });
+        .getByRole('button', { name: c.retry, exact: true });
       await uploadAction.focus();
       await uploadAction.press('Enter');
       await expect(page.getByTestId('portfolio-error')).toHaveText(c.networkError);
       expect(attached).toHaveLength(0);
       await capturePortfolioRecovery(page, testInfo, lang, 'network-error', [390]);
       await uploadAction.press('Enter');
+      await expect.poll(() => keys.length).toBe(1);
+      await expect(uploadAction).toBeEnabled();
+      await uploadAction.press('Enter');
       await expect(page.getByTestId('portfolio-item')).toHaveCount(1);
+      expect(keys).toEqual([
+        'portfolio-staging/test/photo-3.png',
+        'portfolio-staging/test/photo-3.png',
+      ]);
       await expect(page.getByTestId('portfolio-error')).toBeHidden();
       await expect(page.getByTestId('portfolio-consent')).toBeHidden();
       expect(attached).toHaveLength(1);
       expect(puts).toBe(3);
+      await expect.poll(() => reports.length).toBe(3);
+      expect(reports.map((report) => report.code)).toEqual([
+        'DEPENDENCY_UNAVAILABLE',
+        'UPLOAD_NETWORK_ERROR',
+        'NETWORK_ERROR',
+      ]);
+      expect(reports[2]).toMatchObject({
+        operation: 'portfolio_save',
+        route: '/v1/me/provider/portfolio',
+      });
+      for (const report of reports.slice(0, 2)) {
+        expect(report).toMatchObject({
+          application: 'PROVIDER',
+          operation: 'portfolio_upload',
+          route: '/v1/media/uploads/portfolio',
+          diagnostics: { page: '/provider/profile', method: 'PUT' },
+        });
+        expect(JSON.stringify(report)).not.toContain('portfolio-staging');
+      }
       expect(writePreconditions).toEqual(['*', '*', '*']);
       await capturePortfolioRecovery(page, testInfo, lang, 'upload-recovered', [390, 1440]);
     });

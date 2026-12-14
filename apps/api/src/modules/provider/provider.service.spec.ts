@@ -362,6 +362,23 @@ describe('ProviderService', () => {
       expect(out.profile).not.toHaveProperty('deletedAt');
     });
 
+    it.each(['/v1/media/files/avatars/current.jpg', null])(
+      'shows the same photo as the public profile with onboarding photo %s',
+      async (profileImageUrl) => {
+        const avatarUrl = '/v1/media/files/avatars/legacy.jpg';
+        const m = makeMocks({
+          providers: {
+            findByUserIdWithCategories: jest
+              .fn()
+              .mockResolvedValue(makeProviderWithCategories({ profileImageUrl, avatarUrl })),
+          },
+        });
+        expect((await makeService(m).get('user-1')).profile.avatarUrl).toBe(
+          profileImageUrl ?? avatarUrl,
+        );
+      },
+    );
+
     it('returns NOT_FOUND when the provider has the role but no profile row', async () => {
       const m = makeMocks({
         providers: { findByUserIdWithCategories: jest.fn().mockResolvedValue(null) },

@@ -27,7 +27,7 @@ import { AppError } from '../../shared/errors/app-error';
 import { RESERVATION_TTL_MS } from './public-media-ledger.service';
 import {
   StorageFaultError,
-  classifyStorageFault,
+  mediaStorageReason,
   storageFaultEvent,
 } from '../../infrastructure/storage/storage-diagnostics';
 
@@ -302,14 +302,8 @@ export class RequestMediaService {
   }
 
   private storageUnavailable(error: unknown, operation: string, key: string): AppError {
-    const outcome = classifyStorageFault(error);
     this.log.error(storageFaultEvent({ operation, namespace: 'public', key, err: error }));
-    const reason =
-      outcome === 'misconfigured'
-        ? 'MEDIA_STORAGE_MISCONFIGURED'
-        : outcome === 'denied'
-          ? 'MEDIA_STORAGE_ACCESS_DENIED'
-          : 'MEDIA_STORAGE_UNAVAILABLE';
+    const reason = mediaStorageReason(error);
     return new AppError(
       'DEPENDENCY_UNAVAILABLE',
       'Attachment storage is temporarily unavailable. Please try again later.',

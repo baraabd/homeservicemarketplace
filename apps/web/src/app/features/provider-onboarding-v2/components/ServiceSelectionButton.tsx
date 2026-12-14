@@ -1,4 +1,4 @@
-import { Check, Plus } from 'lucide-react';
+import { Check, LockKeyhole, Plus } from 'lucide-react';
 import { useId } from 'react';
 
 import { ServiceSelectionIcon } from './ServiceSelectionIcon';
@@ -28,6 +28,7 @@ export function ServiceSelectionButton({
   testId,
 }: ServiceSelectionButtonProps) {
   const descriptionId = useId();
+  const ActionIcon = disabled ? LockKeyhole : Plus;
   return (
     <button
       type="button"
@@ -53,7 +54,7 @@ export function ServiceSelectionButton({
             selected ? 'bg-pv-accent text-white' : 'bg-pv-bg text-pv-muted'
           }`}
         >
-          {selected ? <Check size={16} strokeWidth={2.5} /> : <Plus size={16} />}
+          {selected ? <Check size={16} strokeWidth={2.5} /> : <ActionIcon size={16} />}
         </span>
       </span>
       <span className="min-w-0 break-words text-pv-body font-bold leading-pv-base text-pv-text">

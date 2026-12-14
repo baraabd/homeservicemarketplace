@@ -397,7 +397,8 @@ export function OnboardingTaskScreen() {
       // is no step behind it to return to, so it gets the X.
       backAffordance={screenKey === 'submitted' ? 'close' : 'back'}
       onClose={backToHub}
-      closeBusy={exit.isLeaving}
+      guardSignOut={exit.guardSignOut}
+      closeBusy={exit.isLeaving || isRecovering || bodyCommand?.pending}
       // The centred confirmation needs the whole box and supplies its own
       // gutter; every other screen takes the shell's 16px inset.
       padded={screenKey !== 'submitted'}

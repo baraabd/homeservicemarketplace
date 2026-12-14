@@ -5,6 +5,8 @@ export interface AuthenticatedUser {
   sessionId: string;
   jti: string;
   roles: string[];
+  /** Verified JWT expiry, used only to hint when web clients should refresh. */
+  accessExpiresAtSeconds?: number;
 }
 
 // 'cookie' when token came from hsm_at, 'header' when from Authorization.

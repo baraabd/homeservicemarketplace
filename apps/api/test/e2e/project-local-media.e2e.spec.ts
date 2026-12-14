@@ -82,7 +82,10 @@ describe('project-local image storage over HTTP', () => {
         { provide: AppConfigService, useValue: config },
         { provide: STORAGE_PORT, useValue: adapter },
         { provide: LocalDiskStorageAdapter, useValue: adapter },
-        { provide: PublicMediaLedgerService, useValue: {} },
+        {
+          provide: PublicMediaLedgerService,
+          useValue: { reserve: jest.fn().mockResolvedValue(undefined) },
+        },
         { provide: PublicMediaReadService, useValue: {} },
         { provide: RequestMediaService, useValue: service },
         { provide: PortfolioMediaService, useValue: {} },
@@ -237,6 +240,32 @@ describe('project-local image storage over HTTP', () => {
     expect(await readFile(existing)).toEqual(png);
     expect(await readdir(publicRoot)).toEqual([]);
   });
+
+  it.each(['portfolio', 'avatar'])(
+    'stores provider %s photos when Explorer added metadata to a second historical directory',
+    async (purpose) => {
+      await writeFile(join(publicRoot, 'desktop.ini'), 'Explorer');
+      await writeFile(join(publicRoot, 'Thumbs.db'), 'Explorer');
+      await writeFile(join(legacyRoot, 'original.png'), png);
+      const reserved = await request(app.getHttpServer())
+        .post('/v1/media/presigned-url')
+        .send({ purpose, items: [{ contentType: 'image/png', sizeBytes: png.length }] })
+        .expect(200);
+      const upload = new URL(reserved.body.items[0].uploadUrl);
+      const key = upload.pathname.slice('/v1/media/uploads/'.length);
+      expect(key.startsWith(purpose === 'portfolio' ? 'portfolio-staging/' : 'avatars/')).toBe(
+        true,
+      );
+      await request(app.getHttpServer())
+        .put(upload.pathname + upload.search)
+        .set('Content-Type', 'image/png')
+        .send(png)
+        .expect(204);
+      expect(await readFile(join(legacyRoot, key))).toEqual(png);
+      expect(await readFile(join(legacyRoot, 'original.png'))).toEqual(png);
+      expect((await readdir(publicRoot)).sort()).toEqual(['Thumbs.db', 'desktop.ini']);
+    },
+  );
 
   it('does not expose restricted files or root markers through the public route', async () => {
     await uploadImage();

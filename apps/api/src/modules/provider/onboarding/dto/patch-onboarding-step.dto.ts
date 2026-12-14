@@ -16,10 +16,11 @@ import {
   Min,
   ValidateNested,
 } from 'class-validator';
-import type {
-  PatchOnboardingStepRequest,
-  ProviderTransportModeCode,
-  ProviderTypeCode,
+import {
+  PROVIDER_BIO_MAX_LENGTH,
+  type PatchOnboardingStepRequest,
+  type ProviderTransportModeCode,
+  type ProviderTypeCode,
 } from '@homeservicemarketplace/contracts';
 
 import { MAX_INTERVALS_PER_PROVIDER, MINUTES_PER_DAY } from '../availability-intervals';
@@ -308,7 +309,7 @@ export class PatchOnboardingStepDto implements PatchOnboardingStepRequest {
   @IsOptional()
   @Transform(({ value }) => trimToNullable(value))
   @IsString()
-  @MaxLength(2000)
+  @MaxLength(PROVIDER_BIO_MAX_LENGTH)
   bio?: string | null;
 
   @IsOptional()

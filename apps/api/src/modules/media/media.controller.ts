@@ -50,7 +50,7 @@ import { AppError } from '../../shared/errors/app-error';
 import {
   StorageFaultError,
   storageFaultEvent,
-  classifyStorageFault,
+  mediaStorageReason,
 } from '../../infrastructure/storage/storage-diagnostics';
 import { PresignUploadRequestDto } from './dto/presign-upload.dto';
 import { isRestrictedKey } from '../provider/verification/media/evidence-keys';
@@ -244,14 +244,8 @@ export class MediaController {
     key: string,
     namespace: 'public' | 'portfolio-staging',
   ): AppError {
-    const outcome = classifyStorageFault(error);
     this.log.error(storageFaultEvent({ operation: 'prepare', namespace, key, err: error }));
-    const reason =
-      outcome === 'misconfigured'
-        ? 'MEDIA_STORAGE_MISCONFIGURED'
-        : outcome === 'denied'
-          ? 'MEDIA_STORAGE_ACCESS_DENIED'
-          : 'MEDIA_STORAGE_UNAVAILABLE';
+    const reason = mediaStorageReason(error);
     return new AppError(
       'DEPENDENCY_UNAVAILABLE',
       'Photo upload storage is temporarily unavailable. Please try again later.',
@@ -371,12 +365,7 @@ export class MediaController {
           'DEPENDENCY_UNAVAILABLE',
           'Upload storage is temporarily unavailable.',
           503,
-          {
-            reason:
-              err.outcome === 'misconfigured'
-                ? 'MEDIA_STORAGE_MISCONFIGURED'
-                : 'MEDIA_STORAGE_UNAVAILABLE',
-          },
+          { reason: mediaStorageReason(err) },
         );
       const reason = (err as Error).message;
       // Map adapter signals to safe HTTP shapes. Internals never reach

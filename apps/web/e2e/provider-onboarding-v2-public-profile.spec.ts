@@ -207,6 +207,42 @@ test.describe('Task 5 — the profile a customer will see', () => {
     await expect(page.getByTestId('title-input')).toHaveCount(0);
   });
 
+  for (const lang of ['en', 'ar'] as const) {
+    test(`${lang}: a live professional card fits a narrow screen`, async ({ page }, testInfo) => {
+      const ar = lang === 'ar';
+      await page.setViewportSize({ width: 320, height: 780 });
+      const name = ar ? 'نور علي' : 'Noor Ali';
+      const city = ar ? 'حلب' : 'Aleppo';
+      const bio = ar
+        ? 'أركّب الإنارة وأصلح الأعطال الكهربائية في المنازل. أوضّح التكلفة قبل بدء العمل.'
+        : 'I install lighting and repair electrical faults in homes. I explain the cost before starting.';
+      await openTask(page, {
+        lang,
+        draftOver: {
+          data: {
+            displayName: name,
+            serviceAreaCity: city,
+            yearsOfExperience: 6,
+            matchingRadiusKm: 5,
+          },
+        },
+      });
+      const preview = page.getByTestId('customer-preview');
+      await page.getByTestId('bio-input').fill(bio);
+      await expect(preview).toContainText(name);
+      await expect(preview).toContainText(ar ? 'كهربائي' : 'Electrician');
+      await expect(preview).toContainText(city);
+      await expect(preview).toContainText(bio);
+      await expect(preview).not.toContainText(PHONE);
+      await assertFontsReady(page);
+      await expectNoHorizontalPageOverflow(page);
+      await page.screenshot({
+        path: testInfo.outputPath(`provider-card-${lang}.png`),
+        fullPage: true,
+      });
+    });
+  }
+
   test('saves the bio as it is typed', async ({ page }) => {
     const rec = await openTask(page);
 

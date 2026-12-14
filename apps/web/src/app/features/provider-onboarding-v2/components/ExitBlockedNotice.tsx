@@ -1,4 +1,5 @@
 import { AlertTriangle, CloudOff, RefreshCw } from 'lucide-react';
+import { useEffect, useRef } from 'react';
 
 import { EXIT_COPY, type Lang } from '../copy/exit-copy';
 import { isRetryable, isUploadFailure, type ExitState } from '../autosave/useOnboardingExit';
@@ -40,6 +41,11 @@ export function ExitBlockedNotice({
   onLeaveWithoutSaving,
 }: ExitBlockedNoticeProps) {
   const copy = EXIT_COPY[lang];
+  const notice = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    // The sign-out action stays visible even when the form is scrolled down.
+    if (state.kind === 'blocked' && state.signOut) notice.current?.focus();
+  }, [state]);
   if (state.kind !== 'blocked') return null;
 
   const { result } = state;
@@ -60,6 +66,8 @@ export function ExitBlockedNotice({
 
   return (
     <div
+      ref={notice}
+      tabIndex={-1}
       role="alert"
       aria-live="assertive"
       data-testid="onboarding-exit-blocked"
@@ -133,7 +141,7 @@ export function ExitBlockedNotice({
             className="rounded-xl bg-amber-700 px-3 text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
             style={ACTION_STYLE}
           >
-            {copy.discardUpload}
+            {state.signOut ? copy.signOutWithoutPhoto : copy.discardUpload}
           </button>
         ) : null}
 
@@ -145,7 +153,7 @@ export function ExitBlockedNotice({
             className="rounded-xl border border-amber-700 px-3 text-amber-900 dark:text-amber-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
             style={ACTION_STYLE}
           >
-            {copy.leaveWithoutSaving}
+            {state.signOut ? copy.signOutUnsaved : copy.leaveWithoutSaving}
           </button>
         ) : null}
 

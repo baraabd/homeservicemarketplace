@@ -12,7 +12,10 @@ import {
   MaxLength,
   Min,
 } from 'class-validator';
-import type { UpdateProviderProfileRequest } from '@homeservicemarketplace/contracts';
+import {
+  PROVIDER_BIO_MAX_LENGTH,
+  type UpdateProviderProfileRequest,
+} from '@homeservicemarketplace/contracts';
 
 // PATCH /v1/me/provider/profile body DTO.
 //
@@ -56,7 +59,7 @@ export class UpdateProviderProfileDto implements UpdateProviderProfileRequest {
   @IsOptional()
   @Transform(({ value }) => trimToNullable(value))
   @IsString()
-  @MaxLength(500)
+  @MaxLength(PROVIDER_BIO_MAX_LENGTH)
   bio?: string | null;
 
   @IsOptional()

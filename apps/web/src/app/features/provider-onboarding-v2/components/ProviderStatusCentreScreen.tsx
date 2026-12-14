@@ -422,6 +422,7 @@ export function ProviderStatusCentreScreen() {
       subtitle={updated ? copy.waitingSubtitle(updated) : null}
       progress={100}
       onClose={() => navigate('/select')}
+      closeBusy={withdraw.isPending}
       footer={
         // Secondary, and the reference is right that it is: withdrawing STOPS a
         // review that is already running, and a primary-weight button would

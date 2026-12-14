@@ -44,12 +44,14 @@ export type ExitState =
   | { kind: 'leaving' }
   /** The flush reached a terminal failure. The provider stays on the task,
    *  with their data still in memory and a message that says what to do. */
-  | { kind: 'blocked'; result: FlushResult };
+  | { kind: 'blocked'; result: FlushResult; signOut?: boolean };
 
 export interface OnboardingExit {
   state: ExitState;
   /** Leave for `to`, but only after the whole draft has drained. */
   exit: (to: string) => void;
+  /** Sign out only after saving, or after an explicit discard. */
+  guardSignOut: (proceed: () => void) => void;
   /** Re-attempt the flush and the navigation that failed. Offered for
    *  everything except a conflict, which retrying cannot fix. */
   retry: () => void;
@@ -86,6 +88,7 @@ export function isUploadFailure(result: FlushResult | undefined): boolean {
 interface ExitDestination {
   proceed: () => void;
   cancel?: () => void;
+  signOut?: boolean;
 }
 
 export function useOnboardingExit(): OnboardingExit {
@@ -98,6 +101,21 @@ export function useOnboardingExit(): OnboardingExit {
    *  guessing the hub. */
   const target = useRef<ExitDestination | null>(null);
   const leaving = useRef(false);
+
+  // React may still have the previous busy render when a flush completes.
+  // Prevent a second blocker pass only for this already-drained navigation.
+  // Otherwise the auth guard can redirect to /login during sign-out.
+  const drainedExit = useRef(false);
+  const proceed = useCallback((to: ExitDestination) => {
+    target.current = null;
+    setState({ kind: 'idle' });
+    drainedExit.current = true;
+    try {
+      to.proceed();
+    } finally {
+      drainedExit.current = false;
+    }
+  }, []);
 
   const run = useCallback(
     async (to: ExitDestination, retryRejected = false) => {
@@ -113,16 +131,14 @@ export function useOnboardingExit(): OnboardingExit {
 
       leaving.current = false;
       if (result.ok) {
-        target.current = null;
-        setState({ kind: 'idle' });
-        to.proceed();
+        proceed(to);
         return;
       }
       // Stay put. The edit is still in the coordinator's queue, so the
       // provider loses nothing by reading the message and deciding.
-      setState({ kind: 'blocked', result });
+      setState({ kind: 'blocked', result, signOut: to.signOut });
     },
-    [flushAll],
+    [flushAll, proceed],
   );
 
   const exit = useCallback(
@@ -132,6 +148,15 @@ export function useOnboardingExit(): OnboardingExit {
       void run({ proceed: () => navigate(to) });
     },
     [run, navigate],
+  );
+
+  const guardSignOut = useCallback(
+    (signOut: () => void) => {
+      if (leaving.current) return;
+      target.current?.cancel?.();
+      void run({ proceed: signOut, signOut: true });
+    },
+    [run],
   );
 
   const retry = useCallback(() => {
@@ -164,10 +189,8 @@ export function useOnboardingExit(): OnboardingExit {
   const leaveWithoutSaving = useCallback(() => {
     const to = target.current;
     if (!to || leaving.current || !discardPendingEdits()) return;
-    target.current = null;
-    setState({ kind: 'idle' });
-    to.proceed();
-  }, [discardPendingEdits]);
+    proceed(to);
+  }, [discardPendingEdits, proceed]);
 
   // ── Browser Back / Forward ────────────────────────────────────────────────
   //
@@ -178,7 +201,9 @@ export function useOnboardingExit(): OnboardingExit {
   const blocker = useBlocker(
     useCallback(
       ({ currentLocation, nextLocation }: { currentLocation: Location; nextLocation: Location }) =>
-        hasPendingWork && currentLocation.pathname !== nextLocation.pathname,
+        !drainedExit.current &&
+        hasPendingWork &&
+        currentLocation.pathname !== nextLocation.pathname,
       [hasPendingWork],
     ),
   );
@@ -217,6 +242,7 @@ export function useOnboardingExit(): OnboardingExit {
   return {
     state,
     exit,
+    guardSignOut,
     retry,
     dismiss,
     discard,

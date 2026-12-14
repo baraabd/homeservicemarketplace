@@ -12,6 +12,10 @@
 export type Lang = 'en' | 'ar';
 
 export interface ExitCopy {
+  signOut: string;
+  signOutHome: string;
+  signOutUnsaved: string;
+  signOutWithoutPhoto: string;
   /** Shown on the exit control itself while the flush runs. */
   leaving: string;
   /** Heading of the blocked-exit notice. */
@@ -41,6 +45,10 @@ export interface ExitCopy {
 }
 
 const EN: ExitCopy = {
+  signOut: 'Sign out',
+  signOutHome: 'Sign out and return to app selection',
+  signOutUnsaved: 'Sign out without saving changes',
+  signOutWithoutPhoto: 'Sign out without the photo',
   leaving: 'Saving…',
   blockedTitle: 'Your changes are not saved yet',
   // Deliberately says the work is HELD. It is — it is still in the
@@ -52,25 +60,25 @@ const EN: ExitCopy = {
     'You are offline. Changes remain here until the connection returns. Keep this page open.',
   blockedConflict:
     'Another tab or device changed this application. Reload to review the latest version.',
-  blockedNotLoaded:
-    'The application has not loaded. Reload before saving or leaving.',
+  blockedNotLoaded: 'The application has not loaded. Reload before saving or leaving.',
   retry: 'Try again',
   reload: 'Reload and review',
   stay: 'Keep editing',
-  blockedUpload:
-    'Your photo upload failed. Keep editing to retry, or leave without the photo.',
+  blockedUpload: 'Your photo upload failed. Keep editing to retry, or leave without the photo.',
   discardUpload: 'Leave without the photo',
   leaveWithoutSaving: 'Return to tasks without saving',
 };
 
 const AR: ExitCopy = {
+  signOut: 'خروج',
+  signOutHome: 'تسجيل الخروج والعودة لاختيار التطبيق',
+  signOutUnsaved: 'تسجيل الخروج دون حفظ التغييرات',
+  signOutWithoutPhoto: 'تسجيل الخروج دون الصورة',
   leaving: 'جارٍ الحفظ…',
   blockedTitle: 'لم يتم حفظ تغييراتك بعد',
   blockedError: 'تعذّر حفظ التغييرات. ما زالت هنا؛ حاول مجدداً أو عد دون حفظ.',
-  blockedOffline:
-    'أنت غير متصل. تغييراتك باقية هنا. أبقِ الصفحة مفتوحة حتى يعود الاتصال.',
-  blockedConflict:
-    'عُدّل الطلب من تبويب أو جهاز آخر. أعد التحميل لمراجعة أحدث نسخة.',
+  blockedOffline: 'أنت غير متصل. تغييراتك باقية هنا. أبقِ الصفحة مفتوحة حتى يعود الاتصال.',
+  blockedConflict: 'عُدّل الطلب من تبويب أو جهاز آخر. أعد التحميل لمراجعة أحدث نسخة.',
   blockedNotLoaded: 'لم يكتمل تحميل طلبك. أعد تحميل الصفحة قبل الحفظ أو المغادرة.',
   retry: 'حاول مرة أخرى',
   reload: 'أعد التحميل والمراجعة',

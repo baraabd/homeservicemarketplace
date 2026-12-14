@@ -1,5 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { copyFile, link, mkdir, mkdtemp, open, rm, stat } from 'node:fs/promises';
+import { mkdir, open, rm, stat } from 'node:fs/promises';
 import { dirname, isAbsolute, join, normalize, relative, sep } from 'node:path';
 import type { Readable } from 'node:stream';
 
@@ -13,6 +13,11 @@ import {
   type RestrictedReadExpectation,
 } from './restricted-object-storage.port';
 import { validateKey } from './local-disk-storage.adapter';
+import {
+  deleteRestrictedObject,
+  localRestrictedContent,
+  publishRestrictedObject,
+} from './local-restricted-object';
 import { keyFingerprint, storageFaultEvent } from './storage-diagnostics';
 import {
   assertMarkerNamespace,
@@ -46,36 +51,22 @@ export class LocalDiskRestrictedStorageAdapter extends RestrictedObjectStoragePo
     contentType: string;
     sizeBytes: number;
   }): Promise<void> {
-    const target = this.absolutePathForKey(input.key);
-    // R20 — claim (or confirm) this root as RESTRICTED before the first byte.
-    // A root already marked public refuses: evidence must never share it.
-    await ensureLocalRootMarker(this.rootDir(), 'restricted');
-    await mkdir(dirname(target), { recursive: true });
-
-    // A hard link publishes complete bytes atomically AND refuses an existing
-    // key. rename() overwrites, allowing a slow concurrent PUT to replace an
-    // already-finalized, scanned document. For separate filesystems, copy into
-    // a private staging directory on the destination mount before linking.
-    let destinationStage: string | undefined;
     try {
-      try {
-        await link(input.sourcePath, target);
-      } catch (err) {
-        if ((err as NodeJS.ErrnoException)?.code !== 'EXDEV') throw err;
-        destinationStage = await mkdtemp(join(dirname(target), '.evidence-stage-'));
-        const completeCopy = join(destinationStage, 'complete.bin');
-        await copyFile(input.sourcePath, completeCopy);
-        await link(completeCopy, target);
-      }
-      await rm(input.sourcePath, { force: true });
+      // Resolve once. Never publish to a different root than the one checked.
+      const root = this.rootDir();
+      const target = this.absolutePathForKey(input.key, root);
+      await ensureLocalRootMarker(root, 'restricted');
+      await mkdir(dirname(target), { recursive: true, mode: 0o700 });
+      await publishRestrictedObject(input.sourcePath, target);
     } catch (err) {
-      if ((err as NodeJS.ErrnoException)?.code === 'EEXIST') {
-        throw new RestrictedObjectAlreadyExistsError();
+      if (!(err instanceof RestrictedObjectAlreadyExistsError)) {
+        this.log.error(
+          storageFaultEvent({ operation: 'write', namespace: 'restricted', key: input.key, err }),
+        );
       }
       throw err;
-    } finally {
-      if (destinationStage) await rm(destinationStage, { recursive: true, force: true });
     }
+    await rm(input.sourcePath, { force: true });
 
     // Size only. No key, no filename, no content.
     this.log.log({ msg: 'restricted.storage.put', bytes: input.sizeBytes });
@@ -88,7 +79,9 @@ export class LocalDiskRestrictedStorageAdapter extends RestrictedObjectStoragePo
     // piping — and so the size checked below is the size of the bytes streamed.
     let handle: Awaited<ReturnType<typeof open>> | undefined;
     try {
-      handle = await open(abs, 'r');
+      const content = await localRestrictedContent(abs);
+      if (!content) throw Object.assign(new Error('missing'), { code: 'ENOENT' });
+      handle = await open(content, 'r');
       const stats = await handle.stat();
       if (!stats.isFile()) throw Object.assign(new Error('not-a-file'), { code: 'ENOENT' });
       if (expected && stats.size !== expected.sizeBytes) {
@@ -117,7 +110,9 @@ export class LocalDiskRestrictedStorageAdapter extends RestrictedObjectStoragePo
     // one shared contract exists to catch.
     const abs = this.absolutePathForKey(key);
     try {
-      const s = await stat(abs);
+      const content = await localRestrictedContent(abs);
+      if (!content) throw Object.assign(new Error('missing'), { code: 'ENOENT' });
+      const s = await stat(content);
       if (!s.isFile()) throw new Error('restricted-storage-unavailable');
       return { sizeBytes: s.size };
     } catch (error) {
@@ -152,18 +147,15 @@ export class LocalDiskRestrictedStorageAdapter extends RestrictedObjectStoragePo
   }
 
   async deleteObject(key: string): Promise<void> {
-    // `force: true` makes absence a success — cleanup runs on failure paths
-    // where "never created" and "now removed" are the same end state.
-    await rm(this.absolutePathForKey(key), { force: true });
+    await deleteRestrictedObject(this.absolutePathForKey(key));
     this.log.log({ msg: 'restricted.storage.delete' });
   }
 
   /** Resolve a key under the RESTRICTED root, refusing traversal. Exported
    *  behaviour is identical to the public adapter's, deliberately: one
    *  key-validation rule, not two that can drift. */
-  private absolutePathForKey(key: string): string {
+  private absolutePathForKey(key: string, root = this.rootDir()): string {
     validateKey(key);
-    const root = this.rootDir();
     const joined = normalize(join(root, key));
     const fromRoot = relative(root, joined);
     if (fromRoot === '..' || fromRoot.startsWith(`..${sep}`) || isAbsolute(fromRoot)) {

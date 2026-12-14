@@ -162,7 +162,7 @@ export function hubTaskSummary(
 
     case 'WORK_AREA': {
       const city = data?.serviceAreaCity?.split(',')[0]?.trim();
-      const km = data?.serviceAreaRadiusKm;
+      const km = data?.matchingRadiusKm ?? data?.serviceAreaRadiusKm;
       if (!city || typeof km !== 'number') return null;
       return copy.area(city, km);
     }
@@ -257,7 +257,8 @@ export function reviewRows(
   // `copy.area` rather than a joined pair: it already carries the separator AND
   // the localised unit, and "15 km" beside an Arabic city name was the exact
   // false pass the work-area cell taught us to distrust.
-  const km = data.serviceAreaRadiusKm ?? data.radiusPolicy?.suggestedKm ?? null;
+  const km =
+    data.matchingRadiusKm ?? data.serviceAreaRadiusKm ?? data.radiusPolicy?.suggestedKm ?? null;
   push('WORK_AREA', [
     data.serviceAreaCity && km !== null
       ? copy.area(data.serviceAreaCity, km)

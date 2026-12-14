@@ -44,7 +44,8 @@ export function toProviderProfileSummary(
     id: row.id,
     displayName: row.displayName,
     initials: row.initials,
-    avatarUrl: row.avatarUrl,
+    // Match the customer directory and public profile projection.
+    avatarUrl: row.profileImageUrl ?? row.avatarUrl,
     bio: row.bio,
     headline: row.headline,
     phoneNumber: row.phoneNumber,

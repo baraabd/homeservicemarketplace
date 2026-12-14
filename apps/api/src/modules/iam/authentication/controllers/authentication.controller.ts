@@ -472,6 +472,12 @@ export class AuthenticationController {
     @Res() response: Response,
   ): Promise<SessionStatusResponse> {
     const body = user ? await this.me(user) : null;
+    if (user?.accessExpiresAtSeconds !== undefined) {
+      response.setHeader(
+        'X-Access-TTL-Seconds',
+        Math.max(0, user.accessExpiresAtSeconds - Math.floor(Date.now() / 1000)),
+      );
+    }
     // Nest's default adapter sends an empty body for null; keep the explicit
     // JSON-null contract so the browser can distinguish a guest from bad data.
     response.json(body);
@@ -514,6 +520,7 @@ export class AuthenticationController {
 
     if (kind === 'WEB') {
       const names = authCookieNames(this.config);
+      res.setHeader('X-Access-TTL-Seconds', result.issued.access.ttlSeconds);
       res.cookie(
         names.access,
         result.issued.access.token,

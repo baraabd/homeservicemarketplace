@@ -100,6 +100,51 @@ for (const lang of ['en', 'ar'] as const) {
   });
 }
 
+for (const lang of ['en', 'ar'] as const) {
+  test(`provider identity and photo stay above the availability control (${lang})`, async ({
+    page,
+  }) => {
+    const ar = lang === 'ar';
+    await page.setViewportSize(ar ? { width: 320, height: 740 } : { width: 414, height: 920 });
+    const displayName = ar ? 'نور علي' : 'Noor Ali';
+    const headline = ar ? 'كهربائي' : 'Electrician';
+    await installProviderMarketWorkspace(page, lang, {
+      profile: {
+        displayName,
+        headline,
+        availability: 'ONLINE',
+        avatarUrl: '/v1/media/files/avatars/current.png',
+      },
+    });
+    await page.route('**/v1/media/files/avatars/current.png', (route) =>
+      route.fulfill({
+        contentType: 'image/png',
+        body: Buffer.from(
+          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a0c0AAAAASUVORK5CYII=',
+          'base64',
+        ),
+      }),
+    );
+    await page.goto('/provider/profile');
+    const header = page.getByTestId('provider-profile-header');
+    await expect(header.getByRole('heading', { name: displayName })).toBeVisible();
+    await expect(header).toContainText(headline);
+    const avatar = header.locator('img');
+    await expect(avatar).toBeInViewport({ ratio: 1 });
+    await expect
+      .poll(() => avatar.evaluate((img: HTMLImageElement) => img.naturalWidth))
+      .toBeGreaterThan(0);
+    const toggle = page.getByRole('button', {
+      name: ar ? 'متاح للعمل' : 'Available for work',
+      exact: true,
+    });
+    await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+    const photo = (await avatar.boundingBox())!;
+    expect(photo.y + photo.height).toBeLessThan((await toggle.boundingBox())!.y);
+    await expectNoHorizontalPageOverflow(page);
+  });
+}
+
 test('ordinary provider profile editing cannot write work country, city or GPS', async ({
   page,
 }) => {

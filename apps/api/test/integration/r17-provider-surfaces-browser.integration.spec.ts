@@ -310,6 +310,7 @@ const enabled = process.env.RUN_PROVIDER_BROWSER === '1';
                   where: { id: prov.a.profile },
                   select: {
                     availability: true,
+                    bio: true,
                     serviceAreaCountry: true,
                     serviceAreaCountryCode: true,
                     serviceAreaCity: true,
@@ -320,7 +321,7 @@ const enabled = process.env.RUN_PROVIDER_BROWSER === '1';
               data = {
                 firstName: user.firstName,
                 lastName: user.lastName,
-                bio: user.userProfile?.bio ?? null,
+                personalBio: user.userProfile?.bio ?? null,
                 ...profile,
               };
             } else if (m.kind === 'bidStatus')

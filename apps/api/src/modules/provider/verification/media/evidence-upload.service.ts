@@ -20,6 +20,7 @@ import {
   RestrictedObjectAlreadyExistsError,
   type RestrictedObjectMetadata,
 } from '../../../../infrastructure/storage/restricted-object-storage.port';
+import { mediaStorageReason } from '../../../../infrastructure/storage/storage-diagnostics';
 import { AppError } from '../../../../shared/errors/app-error';
 import { AuditService } from '../../../iam/audit/audit.service';
 import { VerificationSettingsService } from '../verification-settings.service';
@@ -75,6 +76,7 @@ export interface PrepareInput {
   declaredMime: string;
   sizeBytes: number;
   filename?: string | null;
+  replacePreparedAssetId?: string;
 }
 
 export interface PreparedUpload {
@@ -172,6 +174,35 @@ export class EvidenceUploadService {
           select: { state: true },
         });
         if (!current || !EVIDENCE_ACCEPTING_STATES.includes(current.state)) throw notFound();
+        // The partial index reserves the slot even after expiry or a failed
+        // transport. Release only this owner's unfinalized slot under the same
+        // case lock as finalize. A fresh key prevents any replacement of
+        // already claimed bytes. Detached assets are no longer addressable by
+        // case, but remain in the expired-preparation sweep until physical
+        // deletion is confirmed. Never stamp deletedAt here.
+        const now = new Date();
+        const released = await trx.mediaAsset.updateMany({
+          where: {
+            verificationCaseId: kase.id,
+            pendingDocumentKind: input.kind,
+            pendingServiceCategoryId: requirement.serviceCategoryId,
+            ownerUserId: userId,
+            visibility: 'RESTRICTED',
+            purpose: null,
+            uploadCompletedAt: null,
+            deletedAt: null,
+            erasureStartedAt: null,
+            retainUntil: null,
+            scanState: 'PENDING',
+            verificationDocument: null,
+            ...(input.replacePreparedAssetId
+              ? { id: input.replacePreparedAssetId, sha256: { not: null } }
+              : { uploadExpiresAt: { lte: now } }),
+          },
+          data: { verificationCaseId: null, uploadExpiresAt: now, retainUntil: now },
+        });
+        if (input.replacePreparedAssetId && released.count !== 1) throw notFound();
+
         const created = await trx.mediaAsset.create({
           data: {
             id: assetId,
@@ -302,7 +333,7 @@ export class EvidenceUploadService {
     });
 
     try {
-      await pipeline(body, meter, createWriteStream(stagingPath));
+      await pipeline(body, meter, createWriteStream(stagingPath, { flags: 'wx', mode: 0o600 }));
     } catch {
       await this.discard(stagingDir);
       if (tooLarge) {
@@ -418,6 +449,7 @@ export class EvidenceUploadService {
             'DEPENDENCY_UNAVAILABLE',
             'Storage is unavailable. Try again shortly.',
             503,
+            { reason: mediaStorageReason(error) },
           );
         }
       }
@@ -573,6 +605,27 @@ export class EvidenceUploadService {
           select: { state: true },
         });
         if (!current || !EVIDENCE_ACCEPTING_STATES.includes(current.state)) throw notFound();
+        // A new prepare can detach an expired or conflicted asset while
+        // this request is hashing. Never revive that asset after it lost
+        // the slot. The case lock excludes replacement until commit.
+        const locked = await trx.mediaAsset.findUnique({
+          where: { id: asset.id },
+          select: {
+            verificationCaseId: true,
+            deletedAt: true,
+            erasureStartedAt: true,
+            retainUntil: true,
+          },
+        });
+        if (
+          !locked ||
+          locked.verificationCaseId !== asset.verificationCaseId ||
+          locked.deletedAt ||
+          locked.erasureStartedAt ||
+          locked.retainUntil
+        )
+          throw notFound();
+
         // Supersede an earlier live document in the same slot. The old row
         // stays: what was originally shown is part of the record.
         await trx.verificationDocument.updateMany({

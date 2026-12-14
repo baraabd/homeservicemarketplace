@@ -289,6 +289,45 @@ describe('the picker — finding a service at catalogue scale', () => {
 });
 
 describe('the picker — configured limits', () => {
+  it.each(['en', 'ar'] as const)(
+    'explains and locks the free slot, then releases it on deselection (%s)',
+    async (lang) => {
+      renderScreen(
+        DRAFT({
+          data: {
+            planCode: 'basic',
+            maxSpecialties: 1,
+            specialties: [specialty('wiring', 'REJECTED')],
+          },
+        }),
+        lang,
+      );
+      const copy = SERVICES_COPY[lang];
+      const current = await screen.findByTestId('specialty-choice-plumbing');
+      const other = screen.getByTestId('specialty-choice-drains');
+      expect(screen.getByTestId('specialty-plan-notice')).toHaveTextContent(copy.basicHint);
+      expect(screen.queryByText(copy.selectionHint)).not.toBeInTheDocument();
+      fireEvent.click(current);
+      expect(current).toBeEnabled();
+      expect(other).toBeDisabled();
+      expect(other).toHaveTextContent(copy.locked);
+      fireEvent.click(current);
+      expect(other).toBeEnabled();
+      fireEvent.click(other);
+      await waitFor(() => {
+        const sent = mock.history.patch.at(-1);
+        expect(sent && JSON.parse(sent.data).specialtyLeafIds).toEqual(['drains']);
+      });
+    },
+  );
+
+  it('does not advertise a free plan to a paid provider with an operator-defined one-service cap', async () => {
+    renderScreen(DRAFT({ data: { planCode: 'pro', maxSpecialties: 1 } }));
+    expect(await screen.findByTestId('specialty-choice-plumbing')).toBeEnabled();
+    expect(screen.queryByTestId('specialty-plan-notice')).not.toBeInTheDocument();
+    expect(screen.getByText(SERVICES_COPY.en.singleHint)).toBeInTheDocument();
+  });
+
   // Three chosen against a ceiling of three.
   const full = DRAFT({
     data: {
@@ -651,6 +690,25 @@ describe('transport', () => {
     const sent = JSON.parse(mock.history.patch[0].data).transportModes;
     expect(sent).toContain('VAN');
     expect(sent).toContain('ON_FOOT');
+  });
+
+  it('shows the resolved matching distance instead of a 100 km transport ceiling', async () => {
+    renderScreen(
+      DRAFT({
+        data: {
+          transportModes: ['MOTORCYCLE'],
+          transportMode: 'MOTORCYCLE',
+          serviceAreaExpansion: { allowedMaxKm: 100 },
+          matchingRadiusKm: 7,
+        },
+      }),
+      'ar',
+      true,
+      'experience',
+    );
+    const mode = await screen.findByTestId('transport-MOTORCYCLE');
+    expect(mode).toHaveTextContent(SERVICES_COPY.ar.transportRange(7));
+    expect(mode).not.toHaveTextContent('100');
   });
 
   it('shows which one is the primary', async () => {

@@ -34,6 +34,12 @@ export interface ServicesCopy {
   chooseGroup: string;
   selectedCount: (chosen: number, max: number) => string;
   selectionHint: string;
+  singleHint: string;
+  basicTitle: string;
+  basicHint: string;
+  locked: string;
+  reduceSelection: string;
+  approvedLocked: string;
   selected: string;
   unselected: string;
   limitReached: string;
@@ -106,6 +112,12 @@ export const SERVICES_COPY: Record<Lang, ServicesCopy> = {
     selectedCount: (chosen, max) => `${chosen} of ${max} chosen`,
     selectionHint:
       'Tap a service to select it. Tap it again to remove it. You can choose more than one.',
+    singleHint: 'Choose one service. Tap your selection again to change it.',
+    basicTitle: 'One service is included in your free plan',
+    basicHint: 'Choose your main service now. Upgrade to a paid plan to offer more services.',
+    locked: 'Locked',
+    reduceSelection: 'Remove extra selections to fit your current plan.',
+    approvedLocked: 'Approved services can be changed from your profile.',
     selected: 'Selected',
     unselected: 'Tap to select',
     limitReached: 'You have chosen the maximum. Remove one to add another.',
@@ -189,6 +201,12 @@ export const SERVICES_COPY: Record<Lang, ServicesCopy> = {
     chooseGroup: 'تصفّح حسب المجموعة',
     selectedCount: (chosen, max) => `اخترت ${chosen} من ${max}`,
     selectionHint: 'اضغط على الخدمة لاختيارها، واضغط مرة أخرى لإلغائها. يمكنك اختيار أكثر من خدمة.',
+    singleHint: 'اختر خدمة واحدة. لتغييرها، اضغط عليها مرة أخرى ثم اختر خدمة بديلة.',
+    basicTitle: 'باقتك المجانية تشمل خدمة واحدة',
+    basicHint: 'ابدأ بالخدمة التي تتقنها، ويمكنك إضافة خدمات أخرى عند الترقية إلى باقة مدفوعة.',
+    locked: 'مقفلة',
+    reduceSelection: 'ألغِ اختيار الخدمات الزائدة لتتناسب اختياراتك مع باقتك الحالية.',
+    approvedLocked: 'يمكنك تغيير الخدمات المعتمدة من ملفك المهني.',
     selected: 'تم الاختيار',
     unselected: 'اضغط للاختيار',
     limitReached: 'وصلت إلى الحد الأقصى. أزل واحدة لإضافة أخرى.',

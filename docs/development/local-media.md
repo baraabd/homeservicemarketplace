@@ -56,6 +56,12 @@ continue to require the existing authenticated review routes. They are never
 exposed by the public image endpoint. Both upload directories are gitignored;
 the code is committed to GitHub, while uploaded user files remain local.
 
+The Compose app profile uses two persistent volumes. The API stores public
+uploads in `media_data` and private identity evidence in `restricted_data`.
+Both are writable by the non-root API user. Native Windows development ignores
+a copied Compose value of `/var/lib/hsm/media` or `/var/lib/hsm/restricted`
+only when that Windows directory does not exist.
+
 ## Existing images and explicit directories
 
 An existing explicit `LOCAL_STORAGE_DIR` or `RESTRICTED_STORAGE_DIR` is
@@ -70,9 +76,9 @@ launch locations cannot change its meaning. Without an explicit path:
 | Both exist, but only one has entries                  | The directory containing those entries           |
 | Both contain entries, including root identity markers | Configuration error; no data is moved or removed |
 
-The same selection rule applies independently to restricted storage. An empty
-duplicate folder must not cause HTTP 503. A directory containing even one
-marker, unknown file, or unfinished write is treated as an existing store.
+The same rule applies independently to restricted storage. System metadata
+files such as `desktop.ini`, `Thumbs.db` and `.DS_Store` do not make a duplicate
+folder a second store. A marker, unknown file or unfinished write still counts.
 
 If both locations contain data, first identify the directory used by the
 current database's image records. Set its absolute path in
@@ -86,6 +92,19 @@ Restart the API after changing the value. Do not delete the other directory or
 the `.hsm-storage-root` identity markers to suppress a conflict. The application
 does not guess between two populated stores. Disk permission errors, a full
 disk, or unavailable configured volumes still need to be corrected locally.
+
+## Identity upload retries
+
+On volumes without hard links, the API publishes the complete private file
+inside an atomically renamed directory. Keep the whole directory when backing
+up a local environment. Existing flat files remain readable. Transient Windows
+sharing errors during publication receive up to three short retries.
+
+The API retires expired preparations when a provider starts another upload.
+If an earlier attempt reserved different bytes for the same document, the
+client requests one replacement for that exact pending upload. The API checks
+ownership and the case state under a lock. Previously finalized documents
+remain protected. Failures carry a bounded storage reason for technical review.
 
 ## Verification
 

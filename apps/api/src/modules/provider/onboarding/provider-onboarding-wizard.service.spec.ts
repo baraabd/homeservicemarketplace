@@ -23,6 +23,7 @@ import type { ProviderOnboardingDraftRepository } from '../../../infrastructure/
 import type { TransactionRunner } from '../../../infrastructure/prisma/transaction.runner';
 import type { ProviderServiceAreaExpansionService } from './service-area/expansion/provider-service-area-expansion.service';
 import type { AuditService } from '../../iam/audit/audit.service';
+import { resolveAnnualPlan } from '../../annual-plans/annual-plan-resolver';
 import { AppError } from '../../../shared/errors/app-error';
 import { MarketRegistryService } from './market/market-registry.service';
 import { ProviderOnboardingDefaultsService } from './market/onboarding-defaults.service';
@@ -44,12 +45,13 @@ import { MIN_BIO_LENGTH, MIN_HEADLINE_LENGTH } from './provider-onboarding.polic
 
 jest.mock('../../annual-plans/annual-plan-resolver', () => ({
   ...jest.requireActual('../../annual-plans/annual-plan-resolver'),
-  resolveAnnualPlan: async () => ({
+  resolveAnnualPlan: jest.fn(async () => ({
     code: 'basic',
     version: 1,
     maxSpecialties: 1,
+    maxRadiusKm: 3,
     specialtyApprovalMode: 'admin_low_priority',
-  }),
+  })),
 }));
 
 const LIVE_CONSENT_VERSION = 'v3';
@@ -122,6 +124,7 @@ function makeCompleteProfile(
           labelAr: 'كشف الأعطال',
           icon: 'zap',
           parentId: 'cat-root-1',
+          deletedAt: null,
           isLeaf: true,
           isActive: true,
         },
@@ -153,7 +156,7 @@ interface Harness {
     providerProfileCorrection: { findFirst: jest.Mock };
     providerProfile: { update: jest.Mock; updateMany: jest.Mock; findFirst: jest.Mock };
     providerOnboardingSubmission: { create: jest.Mock };
-    providerCategoryApplication: { create: jest.Mock };
+    providerCategoryApplication: { create: jest.Mock; updateMany: jest.Mock };
     providerWorkAccessGrant: { create: jest.Mock };
   };
 }
@@ -238,7 +241,10 @@ function build(
       ),
     },
     providerOnboardingSubmission: { create: jest.fn().mockResolvedValue({ id: 'sub-1' }) },
-    providerCategoryApplication: { create: jest.fn().mockResolvedValue({ id: 'app-1' }) },
+    providerCategoryApplication: {
+      create: jest.fn().mockResolvedValue({ id: 'app-1' }),
+      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+    },
     // Present but never expected to be called. Sprint 9 issues grants; a
     // Sprint 8 submission that wrote one would be the exact bug this file
     // exists to prevent, so the mock is here so the test can PROVE it stayed
@@ -368,6 +374,8 @@ function build(
     // returning undefined makes the caller throw on a path the real service
     // cannot produce.
     apply: jest.fn().mockResolvedValue({}),
+    releaseGeneratedHeadline: jest.fn(),
+    recordExplicitHeadline: jest.fn(),
     // Sprint 09B.29 Phase 5 (C2). The wizard calls this whenever the request
     // carries an explicit radius, so the double has to answer it — but what it
     // DOES is proved against real Postgres in
@@ -1181,7 +1189,10 @@ describe('patchStep — a step may only write its own fields', () => {
 // ─────────────────────────────────────────────────────────────────────────────
 describe('patchStep — SPECIALTIES never grants a category', () => {
   it('turns a requested leaf into a PENDING application, not a grant', async () => {
-    const h = build({ categories: [{ id: 'cat-leaf-2', isLeaf: true, isActive: true }] });
+    const h = build({
+      profile: makeCompleteProfile({ serviceCategories: [] }),
+      categories: [{ id: 'cat-leaf-2', isLeaf: true, isActive: true }],
+    });
 
     await h.service.patchStep('u-1', 'SPECIALTIES', {
       version: 3,
@@ -1198,7 +1209,10 @@ describe('patchStep — SPECIALTIES never grants a category', () => {
   it('rejects a PARENT group selected as a specialty', async () => {
     // The bypass the hierarchy could have created. Selectability is read from
     // the stored isLeaf flag, never inferred from having no children.
-    const h = build({ categories: [{ id: 'cat-root-1', isLeaf: false, isActive: true }] });
+    const h = build({
+      profile: makeCompleteProfile({ serviceCategories: [] }),
+      categories: [{ id: 'cat-root-1', isLeaf: false, isActive: true }],
+    });
 
     await expect(
       h.service.patchStep('u-1', 'SPECIALTIES', { version: 3, specialtyLeafIds: ['cat-root-1'] }),
@@ -1207,7 +1221,7 @@ describe('patchStep — SPECIALTIES never grants a category', () => {
   });
 
   it('rejects an inactive or unknown category', async () => {
-    const h = build({ categories: [] });
+    const h = build({ profile: makeCompleteProfile({ serviceCategories: [] }), categories: [] });
 
     await expect(
       h.service.patchStep('u-1', 'SPECIALTIES', { version: 3, specialtyLeafIds: ['cat-gone'] }),
@@ -1230,6 +1244,7 @@ describe('patchStep — SPECIALTIES never grants a category', () => {
   it('does not re-apply for a leaf already awaiting a decision', async () => {
     const h = build({
       profile: makeCompleteProfile({
+        serviceCategories: [],
         categoryApplications: [{ serviceCategory: { id: 'cat-leaf-2' } }],
       } as unknown as Partial<ProviderProfileWithCategories>),
       categories: [{ id: 'cat-leaf-2', isLeaf: true, isActive: true }],
@@ -2452,17 +2467,102 @@ describe('wizard verified account contact', () => {
   });
 });
 
-describe('Annual plan specialty limit in onboarding', () => {
-  it('uses the plan maximum for both the Syrian wizard and its write path', async () => {
-    const h = build({ profile: makeCompleteProfile({ serviceAreaCountryCode: 'SY' }) });
-    const draft = await h.service.get('u-1');
-    expect(draft.data.maxSpecialties).toBe(1);
+describe('Live plan limits in onboarding', () => {
+  it.each([null, 'SA', 'SY'])(
+    'applies Basic even before choosing a market (%s)',
+    async (country) => {
+      const h = build({
+        profile: makeCompleteProfile({
+          serviceAreaCountryCode: country,
+          serviceAreaCountry: null,
+          serviceCategories: [],
+          transportMode: 'MOTORCYCLE',
+        }),
+      });
+      const draft = await h.service.get('u-1');
+      expect(draft.data).toMatchObject({
+        planCode: 'basic',
+        maxSpecialties: 1,
+        matchingRadiusKm: 3,
+        radiusPolicy: { suggestedKm: 3 },
+      });
+      await expect(
+        h.service.patchStep('u-1', 'SPECIALTIES', {
+          version: 3,
+          specialtyLeafIds: ['cat-leaf-1', 'cat-leaf-2'],
+        }),
+      ).rejects.toMatchObject({ status: 400, details: { reason: 'SPECIALTY_LIMIT' } });
+      expect(h.trx.providerCategoryApplication.create).not.toHaveBeenCalled();
+    },
+  );
+
+  it('respects customized paid allowances and preserves a shorter travel preference', async () => {
+    const plan = { code: 'pro', version: 2, maxSpecialties: 4, maxRadiusKm: 13 } as const;
+    for (const [preference, expected] of [
+      [25, 13],
+      [2, 2],
+    ]) {
+      const mock = jest.mocked(resolveAnnualPlan);
+      // GET loads the context once before, then once after drafting defaults.
+      mock.mockResolvedValueOnce(plan as never).mockResolvedValueOnce(plan as never);
+      const h = build({ profile: makeCompleteProfile({ serviceAreaRadiusKm: preference }) });
+      const draft = await h.service.get('u-1');
+      expect(draft.data).toMatchObject({
+        planCode: 'pro',
+        maxSpecialties: 4,
+        matchingRadiusKm: expected,
+        serviceAreaRadiusKm: preference,
+      });
+    }
+  });
+
+  it('counts an existing approval even if omitted from a patch', async () => {
+    const h = build({
+      profile: makeCompleteProfile({
+        serviceCategories: [{ serviceCategoryId: 'approved', serviceCategory: cat('approved') }],
+      } as never),
+    });
     await expect(
       h.service.patchStep('u-1', 'SPECIALTIES', {
         version: 3,
-        specialtyLeafIds: ['cat-leaf-1', 'cat-leaf-2'],
+        specialtyLeafIds: ['cat-leaf-2'],
       }),
-    ).rejects.toMatchObject({ status: 400 });
+    ).rejects.toMatchObject({ status: 400, details: { reason: 'SPECIALTY_LIMIT' } });
+    expect(h.trx.providerCategoryApplication.create).not.toHaveBeenCalled();
+  });
+
+  it('requires an over-limit legacy draft to release excess pending reservations', async () => {
+    const h = build({
+      profile: makeCompleteProfile({
+        primaryServiceCategoryId: 'old',
+        serviceCategories: [],
+        categoryApplications: ['old', 'cat-leaf-2'].map((id) => ({ serviceCategory: cat(id) })),
+      } as never),
+    });
+    const issue = { field: 'specialties', code: 'OUT_OF_RANGE' };
+    expect((await h.service.get('u-1')).missing).toContainEqual(issue);
+    await expect(h.service.submit('u-1', { version: 3 })).rejects.toMatchObject({
+      status: 422,
+      details: { missing: expect.arrayContaining([issue]) },
+    });
+    await h.service.patchStep('u-1', 'SPECIALTIES', {
+      version: 3,
+      specialtyLeafIds: ['cat-leaf-2'],
+    });
+    expect(h.trx.providerCategoryApplication.updateMany).toHaveBeenCalledWith({
+      where: {
+        providerProfileId: 'pp-1',
+        serviceCategoryId: { in: ['old'] },
+        status: 'PENDING',
+        supersededAt: null,
+      },
+      data: { supersededAt: expect.any(Date) },
+    });
+    expect(h.trx.providerProfile.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ primaryServiceCategoryId: null }),
+      }),
+    );
     expect(h.trx.providerCategoryApplication.create).not.toHaveBeenCalled();
   });
 });

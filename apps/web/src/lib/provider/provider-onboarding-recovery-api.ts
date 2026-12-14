@@ -3,8 +3,11 @@ import type {
   DeferredOnboardingData,
   DeferredOnboardingTask,
   ProviderOnboardingDraftView,
+  TechnicalIncidentReportRequest,
 } from '@homeservicemarketplace/contracts';
 import { api } from '../api';
+import { authRequestScope, isLocallySignedOut } from '../auth-session-boundary';
+import { emitTechnicalFailure } from '../technical/technical-events';
 import { PortfolioUploadError } from './provider-portfolio-api';
 
 export interface OnboardingTechnicalFailure {
@@ -12,6 +15,8 @@ export interface OnboardingTechnicalFailure {
   route: string;
   statusCode?: number;
   requestId?: string;
+  /** A proactive photo report. The optional reminder reuses its receipt. */
+  incidentId?: Promise<string | null>;
 }
 
 /** Retain only fixed codes and correlation IDs. Never retain signed URLs, raw
@@ -49,6 +54,53 @@ export function onboardingTechnicalFailure(
   };
 }
 
+const PORTFOLIO_ROUTES = {
+  prepare: '/v1/media/presigned-url',
+  upload: '/v1/media/uploads/portfolio',
+  save: '/v1/me/provider/portfolio',
+} as const;
+export type PortfolioUploadStage = keyof typeof PORTFOLIO_ROUTES;
+
+async function sendIncident(report: TechnicalIncidentReportRequest) {
+  const { data } = await api.post<{ id: string }>('/v1/technical/incidents/report', report, {
+    timeout: 5000,
+  });
+  return data.id;
+}
+
+/** Start the report at failure time even if the user retries, cancels or
+ * navigates away. Only static routes are accepted, never a signed PUT URL.
+ * The API merges the two observations of a 5xx by request ID and actor. */
+export function reportPortfolioFailure(
+  error: unknown,
+  stage: PortfolioUploadStage,
+  screen: 'onboarding' | 'profile',
+): OnboardingTechnicalFailure | null {
+  const failure = onboardingTechnicalFailure(error, PORTFOLIO_ROUTES[stage]);
+  if (!failure) return null;
+  const scope = authRequestScope();
+  const report: TechnicalIncidentReportRequest = {
+    ...failure,
+    source: 'FRONTEND',
+    application: 'PROVIDER',
+    operation: stage === 'save' ? 'portfolio_save' : 'portfolio_upload',
+    onboardingStep: screen === 'onboarding' ? 'PORTFOLIO' : undefined,
+    diagnostics: {
+      method: stage === 'upload' ? 'PUT' : 'POST',
+      page: screen === 'onboarding' ? '/provider/onboarding/PORTFOLIO' : '/provider/profile',
+      online: navigator.onLine,
+    },
+  };
+  const incidentId = sendIncident(report).catch(() => {
+    // The usual observer retries connection failures when back online.
+    // Never queue a report against a different authenticated account.
+    if (!failure.statusCode && scope === authRequestScope() && !isLocallySignedOut())
+      emitTechnicalFailure(report);
+    return null;
+  });
+  return { ...failure, incidentId };
+}
+
 export async function deferOnboardingFailure(input: {
   taskId: DeferredOnboardingTask;
   failure: OnboardingTechnicalFailure;
@@ -61,12 +113,16 @@ export async function deferOnboardingFailure(input: {
       : input.taskId === 'WORKING_HOURS'
         ? 'availability_save'
         : 'public_profile_save';
-  const { data: incident } = await api.post<{ id: string }>('/v1/technical/incidents/report', {
-    source: 'FRONTEND',
-    ...input.failure,
-    onboardingStep: input.taskId,
-    operation,
-  });
+  const { incidentId: receipt, ...failure } = input.failure;
+  const incidentId =
+    (await receipt) ??
+    (await sendIncident({
+      source: 'FRONTEND',
+      ...failure,
+      onboardingStep: input.taskId,
+      operation,
+    }));
+  if (!incidentId) throw new Error('The technical incident was not acknowledged.');
   // The server reporter is asynchronous to protect the original response.
   // Briefly wait for its correlated proof; never accept a client claim alone
   // as authority to defer a required step.
@@ -76,7 +132,7 @@ export async function deferOnboardingFailure(input: {
         '/v1/me/provider/onboarding/deferred-steps',
         {
           taskId: input.taskId,
-          incidentId: incident.id,
+          incidentId,
           version: input.version,
           ...(input.pendingData ? { pendingData: input.pendingData } : {}),
         },
