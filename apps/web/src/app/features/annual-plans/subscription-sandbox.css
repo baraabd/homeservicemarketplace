@@ -182,3 +182,13 @@
     gap: 1.5rem;
   }
 }
+.sb-limits thead bdi {
+  display: inline-block;
+  max-inline-size: min(12rem, 30cqi);
+  overflow-wrap: break-word;
+}
+@container annual (max-width: 24rem) {
+  .sb-limits {
+    padding-inline: 0.5rem;
+  }
+}
