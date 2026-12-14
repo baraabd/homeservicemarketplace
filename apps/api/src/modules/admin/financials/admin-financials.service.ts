@@ -29,6 +29,10 @@ export class AdminFinancialsService {
     private readonly providers: ProviderProfileRepository,
   ) {}
 
+  cashJobs() {
+    return this.bookings.cashJobMonitor();
+  }
+
   async summary(): Promise<AdminFinancialsSummary> {
     const value = summarizeBookedValue(
       await this.bookings.bookedValueGroups({ monthStart: startOfCurrentMonthUtc() }),

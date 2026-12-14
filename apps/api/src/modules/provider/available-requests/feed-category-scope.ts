@@ -20,3 +20,19 @@ export function feedCategoryScope(
   if (!requestedCategoryId) return [...providerCategoryIds];
   return providerCategoryIds.includes(requestedCategoryId) ? [requestedCategoryId] : [];
 }
+
+/** A reduction of the cap never deletes earned approvals. Keep the approved
+ * primary first and use a stable tie-break for any remaining slots. Apply
+ * before a browse filter so a caller cannot choose which skills count. */
+export function eligibleSpecialties(
+  categoryIds: readonly string[],
+  primaryServiceCategoryId: string | null | undefined,
+  maxSpecialties: number | null,
+): string[] {
+  const ids = [...new Set(categoryIds)].sort();
+  if (primaryServiceCategoryId && ids.includes(primaryServiceCategoryId)) {
+    ids.splice(ids.indexOf(primaryServiceCategoryId), 1);
+    ids.unshift(primaryServiceCategoryId);
+  }
+  return maxSpecialties === null ? ids : ids.slice(0, maxSpecialties);
+}

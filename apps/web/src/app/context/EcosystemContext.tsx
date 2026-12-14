@@ -17,6 +17,7 @@ export interface Bid {
 }
 
 export interface ServiceRequest {
+  isDirectBooking?: boolean;
   id: string;
   /** Currency and scale the server assigned to bids on this request. */
   currency?: string;

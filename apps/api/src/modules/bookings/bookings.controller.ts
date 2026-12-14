@@ -68,6 +68,16 @@ export class BookingsController {
   }
 
   @UseGuards(CsrfGuard)
+  @Post(':bookingId/confirm-cash')
+  @HttpCode(HttpStatus.OK)
+  confirmCash(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('bookingId') bookingId: string,
+  ): Promise<BookingDetail> {
+    return this.bookings.confirmCash(user.id, bookingId);
+  }
+
+  @UseGuards(CsrfGuard)
   @Post(':bookingId/cancel')
   @HttpCode(HttpStatus.OK)
   cancel(

@@ -237,6 +237,8 @@ const enabled = process.env.RUN_DB_INTEGRATION === '1';
         id,
         seekerUserId,
         categoryId,
+        // This provider can already open work after the Basic feed delay.
+        createdAt: new Date(Date.now() - 3_600_000),
         description: `R17-E closure fan-out ${id}`,
         scheduleType: 'ASAP',
         status: 'OPEN_FOR_BIDS',

@@ -3,7 +3,7 @@ import { targetFromSummary } from '../../../lib/realtime/notification-target';
 import { resolveAdminRoute } from '../admin/admin-routes';
 
 const PROVIDER_ROUTE =
-  /^\/provider(?:\/(?:jobs|status|activate|profile|wallet|verification|support|my-plan|financial-history|bids(?:\/[A-Za-z0-9_-]{1,100})?|bookings(?:\/[A-Za-z0-9_-]{1,100})?|messages(?:\/[A-Za-z0-9_-]{1,100})?|manual-payments\/[A-Za-z0-9_-]{1,100}|onboarding(?:\/[A-Za-z0-9_-]{1,100})?))?$/;
+  /^\/provider(?:\/(?:jobs|status|activate|profile|wallet|verification|support|my-plan|annual-plans|financial-history|bids(?:\/[A-Za-z0-9_-]{1,100})?|bookings(?:\/[A-Za-z0-9_-]{1,100})?|messages(?:\/[A-Za-z0-9_-]{1,100})?|manual-payments\/[A-Za-z0-9_-]{1,100}|onboarding(?:\/[A-Za-z0-9_-]{1,100})?))?$/;
 
 /** Navigation selects an existing route in this experience. It grants no
  * authority: the normal route and API guards still resolve current access. */

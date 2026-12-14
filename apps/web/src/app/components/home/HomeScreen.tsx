@@ -26,7 +26,6 @@ import type {
 } from '@homeservicemarketplace/contracts';
 import { ServiceCategoryCard } from '../ds/ServiceCategoryCard';
 import { LeadCard, LeadCardProps } from './LeadCard';
-import { AsyncBoundary } from '../../AsyncBoundary';
 import type { JobDetailSource } from './JobDetailView';
 import { AllLeadsView } from './AllLeadsView';
 import { JobListPagination } from './JobListPagination';
@@ -35,7 +34,7 @@ import { flattenNotificationPages } from '../../../lib/notification-pages';
 import { ChatScreen } from '../chat/ChatScreen';
 import { ChatPagination } from '../chat/ChatPagination';
 import { Snackbar } from '../ds/Snackbar';
-import { ProfileTab } from '../profile/ProfileTab';
+import { AsyncBoundary } from '../../AsyncBoundary';
 import { TabSkeleton } from '../ui/SkeletonLoader';
 import { useLang, LangToggle } from '../../i18n/LanguageContext';
 import { formatServiceAddressForDisplay } from '../../../lib/address-display';
@@ -64,6 +63,12 @@ import {
   type NotificationTarget,
 } from '../../../lib/realtime/notification-target';
 import { setNotificationTargetHandler } from '../../../lib/realtime/notification-target-handler';
+
+// Keep profile editing, saved addresses and completed posts off the initial
+// home path. Tab navigation and notification state stay in the mounted shell.
+const ProfileTab = lazy(() =>
+  import('../profile/ProfileTab').then((module) => ({ default: module.ProfileTab })),
+);
 
 // Fetch the offer and request journeys only when the customer opens one.
 // Keep the tab and its scroll position mounted while the overlay loads.
@@ -803,6 +808,13 @@ export function HomeScreen({ isOffline, onServiceSelect }: HomeScreenProps) {
                 >
                   {t('services')}
                 </h3>
+                <Link
+                  to="/home/directory"
+                  className="inline-flex min-h-11 items-center gap-1 rounded-xl bg-amber-100 px-3 text-xs font-bold text-amber-950"
+                >
+                  {lang === 'ar' ? 'دليل المهنيين في سوريا' : 'Syria provider directory'}
+                  <ChevronRight className="rtl:rotate-180" size={16} aria-hidden="true" />
+                </Link>
               </div>
               {catalog.isPending && <p role="status">{t('servicesLoading')}</p>}
               {catalog.isError && (
@@ -1338,19 +1350,21 @@ export function HomeScreen({ isOffline, onServiceSelect }: HomeScreenProps) {
             exit={{ opacity: 0 }}
             transition={{ duration: 0.18 }}
           >
-            <ProfileTab
-              notifications={notifications}
-              onMarkAllRead={markAllRead}
-              onMarkRead={markRead}
-              unreadCount={unreadCount}
-              notificationsStatus={notificationsStatus}
-              onRetryNotifications={retryNotifications}
-              // Sprint 7.12 — Completed Posts → JobDetailView. The
-              // ProfileTab closes its CompletedPostsPage first then
-              // calls this back so the booking-detail overlay slides
-              // in over the Profile list (same flow as Bookings tab).
-              onOpenBooking={(bookingId) => setJobDetail({ kind: 'booking', id: bookingId })}
-            />
+            <AsyncBoundary loading={<TabSkeleton tab="profile" />}>
+              <ProfileTab
+                notifications={notifications}
+                onMarkAllRead={markAllRead}
+                onMarkRead={markRead}
+                unreadCount={unreadCount}
+                notificationsStatus={notificationsStatus}
+                onRetryNotifications={retryNotifications}
+                // Sprint 7.12 — Completed Posts → JobDetailView. The
+                // ProfileTab closes its CompletedPostsPage first then
+                // calls this back so the booking-detail overlay slides
+                // in over the Profile list (same flow as Bookings tab).
+                onOpenBooking={(bookingId) => setJobDetail({ kind: 'booking', id: bookingId })}
+              />
+            </AsyncBoundary>
           </motion.div>
         );
 

@@ -23,7 +23,7 @@ import { useLocation, useNavigate } from 'react-router';
 import { useAuth } from '../../../../lib/auth-provider';
 import { clearIntendedApp } from '../../../../lib/intended-app';
 import { EditProfilePage } from '../../profile/EditProfilePage';
-import type { ProviderAvailability } from '@homeservicemarketplace/contracts';
+import { isAnnualMarket, type ProviderAvailability } from '@homeservicemarketplace/contracts';
 import { useMoneyAccess } from '../../../hooks/provider/useMoneyAccess';
 import {
   User,
@@ -467,6 +467,16 @@ export function ProviderProfileScreen() {
               onClick: () => setView('editProfile'),
               testId: 'provider-menu-edit-profile',
             },
+            ...(profile.status === 'ACTIVE' && isAnnualMarket(profile)
+              ? [
+                  {
+                    icon: <Award size={16} />,
+                    label: lang === 'ar' ? 'باقات الاشتراك السنوي' : 'Annual subscription plans',
+                    onClick: () => navigate('/provider/annual-plans'),
+                    testId: 'provider-menu-annual-plans',
+                  },
+                ]
+              : []),
             ...(moneyAccess.canReadSelf
               ? [
                   {

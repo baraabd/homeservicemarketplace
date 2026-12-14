@@ -6,8 +6,15 @@ import { resolve, join } from 'node:path';
 import { promisify } from 'node:util';
 import { expect, test, type Browser, type BrowserContext } from '@playwright/test';
 
+import type { ProviderAvailableRequestListResponse } from '@homeservicemarketplace/contracts';
 import { api, loginViaUi, REAL_API, type Account } from './real-api';
-import { leafCategoryId, registerSeeker, withDb, workingProvider } from './booking-fixtures';
+import {
+  elapseMapDelay,
+  leafCategoryId,
+  registerSeeker,
+  withDb,
+  workingProvider,
+} from './booking-fixtures';
 import { submittedProvider } from './admin-review-real-api';
 
 // This opt-in test owns a disposable CI database, not a developer/live target.
@@ -185,7 +192,8 @@ test('real Seeker, Provider and Admin startup: five cold/warm pairs on desktop a
       admin:
         'One admin role is granted to a newly registered synthetic account in the disposable database',
       queue: 'A second provider completes and submits onboarding through real public API endpoints',
-      requests: 'A seeker creates one request through the real authenticated public API',
+      requests:
+        'A seeker posts through the real API. Verify the Basic waiting period, age only this synthetic request past it, then verify the same request is visible before measurement.',
     },
     conditions: {
       browserBuild:
@@ -242,11 +250,22 @@ test('real Seeker, Provider and Admin startup: five cold/warm pairs on desktop a
       },
     });
     expect(request.status, 'The readiness lead must be durably created').toBe(201);
+    const readFeed = () =>
+      api<ProviderAvailableRequestListResponse>(provider.jar, '/v1/provider/available-requests');
+    stage = 'verify-basic-map-delay';
+    const waiting = await readFeed();
+    expect(waiting.status).toBe(200);
+    expect(waiting.body.items).toEqual([]);
+    expect(waiting.body.mapAccess?.mapDelayMinutes).toBe(15);
+    expect(waiting.body.mapAccess?.nextVisibleAt).toEqual(expect.any(String));
+
+    // The five cold/warm pairs exercise a genuine visible card. Move the
+    // fixture's publication time outside the delay before issuing sessions,
+    // preserving the seeded catalog, route guards and measurement timings.
+    stage = 'elapse-request-map-delay';
+    await elapseMapDelay(request.body.id, seeker);
     stage = 'verify-provider-feed';
-    const available = await api<{ items: { id: string }[] }>(
-      provider.jar,
-      '/v1/provider/available-requests',
-    );
+    const available = await readFeed();
     expect(available.status).toBe(200);
     expect(available.body.items.map((item) => item.id)).toEqual([request.body.id]);
 

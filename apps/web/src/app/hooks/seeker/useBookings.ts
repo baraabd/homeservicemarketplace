@@ -32,6 +32,14 @@ export function useBookingDetail(bookingId: string | null | undefined) {
       ? seekerQueryKeys.bookings.detail(bookingId)
       : seekerQueryKeys.bookings.root,
     queryFn: () => getBookingDetail(bookingId as string),
+    refetchInterval: (query) => {
+      const state = query.state.data?.execution?.state;
+      return state === 'queued' ||
+        state === 'in_progress' ||
+        state === 'awaiting_customer_confirmation'
+        ? 30_000
+        : false;
+    },
     enabled: typeof bookingId === 'string' && bookingId.length > 0,
     staleTime: 30 * 1000,
   });

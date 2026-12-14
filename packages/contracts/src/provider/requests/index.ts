@@ -72,6 +72,8 @@ export interface ProviderAvailableRequestSeekerPreview {
 // docs/production-readiness/r14/BUDGET_POLICY.md.
 
 export interface ProviderAvailableRequestSummary {
+  /** Private requests are visible to the designated provider alone. */
+  isDirectBooking?: boolean;
   id: string;
   /** Server-snapshotted currency for new bids, independent of provider defaults. */
   currency?: string;
@@ -117,7 +119,24 @@ export interface ProviderAvailableRequestSummary {
 // notes, attachments) without breaking list consumers.
 export type ProviderAvailableRequestDetail = ProviderAvailableRequestSummary;
 
+/** Capacity and the next unlock time only. A waiting request is never
+ * serialized before the server allows this provider to see it. */
+export interface ProviderMapAccess {
+  activeJobs: number;
+  maxConcurrentActiveJobs: number;
+  queuedJobs: number;
+  maxScheduledJobs: number;
+  canStart: boolean;
+  canQueue: boolean;
+  mapDelayMinutes: number;
+  nextVisibleAt: string | null;
+  radiusKm: number | null;
+  directBookingEnabled: boolean;
+  priorityAlerts: boolean;
+}
+
 export interface ProviderAvailableRequestListResponse {
+  mapAccess?: ProviderMapAccess;
   items: ProviderAvailableRequestSummary[];
   nextCursor: string | null;
 }

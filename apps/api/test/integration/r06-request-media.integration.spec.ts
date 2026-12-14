@@ -226,6 +226,7 @@ d(
         new ServiceRequestRepository(prismaSvc),
         new BidRepository(prismaSvc),
         new ServiceCategoryRepository(prismaSvc),
+        prismaSvc,
       );
       seekerBookings = new BookingsService(
         new BookingRepository(prismaSvc),
@@ -388,6 +389,12 @@ d(
       // Seeker: a fresh read is what a hard refresh or a new login performs.
       expect((await requests.detail(SEEKER, created.id)).mediaUrls).toEqual(expected);
 
+      // The Basic feed embargo must also protect media from early access.
+      await expect(feed.detail(PROVIDER_USER, created.id)).rejects.toMatchObject({ status: 404 });
+      await prisma.serviceRequest.update({
+        where: { id: created.id },
+        data: { createdAt: new Date(Date.now() - 3_600_000) },
+      });
       // Provider feed and detail.
       const listed = await feed.list(PROVIDER_USER, {});
       const inFeed = listed.items.find((item: any) => item.id === created.id);

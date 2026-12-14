@@ -7,6 +7,8 @@ import type {
   MoneyPlanVersionWireV1,
   SubscriptionPeriodWireV1,
 } from '@homeservicemarketplace/contracts';
+import { isAnnualMarket } from '@homeservicemarketplace/contracts';
+import { useProviderProfile } from '../../hooks/provider/useProviderProfile';
 import { useAuth } from '../../../lib/auth-provider';
 import { useLang } from '../../i18n/LanguageContext';
 import { isTerminalMoneyRead, useMoneyAccess } from '../../hooks/provider/useMoneyAccess';
@@ -285,6 +287,8 @@ export function MyPlanScreen() {
     };
   }, []);
   const enabled = access.canReadSelf;
+  const profile = useProviderProfile({ enabled: Boolean(user?.roles?.includes('provider')) }).data
+    ?.profile;
   const plan = useQuery({
     queryKey: subscriptionQueryKeys.myPlan(userId, subscriptionId),
     queryFn: ({ signal }) => getMyPlan(subscriptionId, signal),
@@ -398,6 +402,13 @@ export function MyPlanScreen() {
           </div>
         </header>
         <main className="space-y-5" aria-busy={refreshing}>
+          {profile && profile.status === 'ACTIVE' && isAnnualMarket(profile) && (
+            <Button asChild className={controlClass}>
+              <Link to="/provider/annual-plans">
+                {lang === 'ar' ? 'باقات الاشتراك السنوي وشام كاش' : 'Annual plans and ShamCash'}
+              </Link>
+            </Button>
+          )}
           <Alert role="note">
             <ShieldCheck aria-hidden="true" />
             <AlertDescription>{copy.authority}</AlertDescription>

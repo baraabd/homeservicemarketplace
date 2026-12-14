@@ -34,8 +34,8 @@ export async function resolveDistanceOrigin(
       : null;
   }
 
-  // Submit has already loaded and verified the city inside its transaction.
-  // Reuse that result, including a known missing centre, with no second read.
+  // Submit and the canonical marketplace projection can already have
+  // verified the city. Reuse even a known missing centre without another read.
   const center = profile.serviceAreaCityCenter;
   if (center !== undefined) {
     return center && isValidCoordinate(center.lat, center.lng)

@@ -500,6 +500,15 @@ async function run(data) {
     }
     check('restricted mid-session: marketplace gone, bookings readable and manageable');
 
+    // Finish this obligation before the Basic provider accepts another job.
+    const finishObligation = responseTo(
+      `/v1/provider/bookings/${obligation.bookingId}/complete`,
+      'POST',
+    );
+    await page.getByTestId(`provider-booking-complete-${obligation.bookingId}`).click();
+    expect((await finishObligation).status()).toBe(200);
+    expect(await rpc('bookingStatus', { id: obligation.bookingId })).toBe('COMPLETED');
+
     // 11 ── Grant revoked mid-session: the write fails closed, the UI follows.
     const scheduled = await rpc('newBooking');
     await page.goto(`${data.web}/provider/bookings/${scheduled.bookingId}`);
@@ -520,6 +529,9 @@ async function run(data) {
       await rpc('restoreGrant');
     }
     check('grant revoked mid-session: start refused 403, workspace closes, nothing claimed');
+
+    // Free the only active slot after (and only after) restoring access.
+    expect(await rpc('cancelElsewhere', { id: scheduled.bookingId })).toBe(200);
 
     // 12 ── Wallet withdrawal stays disabled and writes nothing (R16).
     const writes = [];

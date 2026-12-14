@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import type { BookingStatus } from '@homeservicemarketplace/contracts';
+import type { BookingStatus, CashExecution } from '@homeservicemarketplace/contracts';
 import { CheckCircle2, Loader2, Play, X } from 'lucide-react';
 
 import { useLang } from '../../../i18n/LanguageContext';
@@ -39,9 +39,11 @@ type Outcome =
 export function BookingActions({
   bookingId,
   status,
+  execution,
 }: {
   bookingId: string;
   status: BookingStatus;
+  execution?: CashExecution;
 }) {
   const { lang, dir } = useLang();
   const copy = BOOKING_COPY[lang === 'ar' ? 'ar' : 'en'];
@@ -75,7 +77,11 @@ export function BookingActions({
   if ((status === 'COMPLETED' || status === 'CANCELLED') && !outcome) return null;
 
   const label = (action: BookingAction) =>
-    pending === action ? copy.pending[action] : copy.action[action];
+    pending === action
+      ? copy.pending[action]
+      : execution && action === 'complete'
+        ? copy.cash.complete
+        : copy.action[action];
   const icon = (action: BookingAction, Idle: typeof Play) =>
     pending === action ? (
       <Loader2 size={16} aria-hidden="true" className="animate-spin motion-reduce:animate-none" />
@@ -85,8 +91,16 @@ export function BookingActions({
 
   return (
     <div className="flex flex-col gap-2" data-testid={`provider-booking-actions-${bookingId}`}>
+      {execution && <p className="text-pv-help text-pv-muted">{copy.cash.commission}</p>}
       {status === 'SCHEDULED' && (
         <>
+          {execution?.state === 'queued' && (
+            <p role="status" className="text-pv-label text-pv-muted">
+              {copy.cash.queued}
+            </p>
+          )}
+          {/* A plan change can open a slot while this booking is still queued.
+              Start checks the current limit and queue order under the provider lock. */}
           <ProviderButton
             size="block"
             onClick={() => run('start')}
@@ -95,7 +109,9 @@ export function BookingActions({
             data-testid={`provider-booking-start-${bookingId}`}
           >
             {icon('start', Play)}
-            {label('start')}
+            {execution?.state === 'queued' && pending !== 'start'
+              ? copy.cash.startIfAvailable
+              : label('start')}
           </ProviderButton>
           <ProviderButton
             ref={cancelTrigger}
@@ -112,7 +128,7 @@ export function BookingActions({
           </ProviderButton>
         </>
       )}
-      {status === 'IN_PROGRESS' && (
+      {status === 'IN_PROGRESS' && execution?.state !== 'awaiting_customer_confirmation' && (
         <ProviderButton
           size="block"
           onClick={() => run('complete')}
@@ -134,7 +150,9 @@ export function BookingActions({
           data-testid={`provider-booking-action-done-${bookingId}`}
           data-action={outcome.action}
         >
-          {copy.done[outcome.action]}
+          {execution && outcome.action === 'complete' && status !== 'COMPLETED'
+            ? copy.cash.awaiting_customer_confirmation
+            : copy.done[outcome.action]}
         </p>
       )}
       {outcome?.kind === 'failed' && (

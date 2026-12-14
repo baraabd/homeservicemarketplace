@@ -1,3 +1,4 @@
+import { instantMapPlan } from '../support/instant-map-plan';
 import { hash as hashPassword } from 'argon2';
 
 import { RequestAvailableDispatchHandler } from '../../src/modules/requests/outbox/request-available.handler';
@@ -6,8 +7,8 @@ import { disputeHttpApp, httpSession, type DisputeHttpApp } from '../support/dis
 
 // R17-E — Provider surface authority through the real AppModule: real
 // password/OTP sessions, real JWT/Roles/capability/CSRF guards, real
-// PostgreSQL and Redis. Nothing between the HTTP request and the database is
-// stubbed; fixtures are test-owned rows under one prefix, and no assertion
+// PostgreSQL and Redis. The instant map plan is scoped to these test providers and
+// fixtures are test-owned rows under one prefix, and no assertion
 // counts a whole table.
 //
 // Both Sprint 9 work-access axes are armed (WORK_ACCESS_ENFORCED,
@@ -173,7 +174,11 @@ const enabled = process.env.RUN_DB_INTEGRATION === '1';
   const allowed = async (s: Session) =>
     (await s.request<{ allowed: string[] }>('/v1/me/provider/capabilities')).body.allowed;
 
+  let restorePlan: (() => void) | undefined;
+  afterAll(() => restorePlan?.());
+
   beforeAll(async () => {
+    restorePlan = instantMapPlan(X, { maxConcurrentActiveJobs: 100, maxSpecialties: null });
     // The harness fixture already holds, for the whole suite, seed and
     // providerLifecycle EXCLUSIVE and outbox and serviceRequests SHARED — every
     // resource this suite produces into (providers, the fan-out case's outbox

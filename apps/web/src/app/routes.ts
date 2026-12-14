@@ -1,22 +1,34 @@
 import { createBrowserRouter, redirect } from 'react-router';
 import { Root } from './Root';
-import { AppSelector } from './pages/AppSelector';
 import { RequireAuth, RequireAdmin, RequireTechnical, GuestOnly } from '../lib/route-guards';
 import { lazyPage } from './lazy-page';
 
-// The selector and shared shell are the initial graph. Each experience loads
+// Authenticated deep links skip the public selector. Each experience loads
 // only when its existing guard permits it to mount. Keep these wrappers stable:
 // the four seeker tab paths share one component, and onboarding keeps its
 // autosave layout above the hub/task routes throughout navigation.
+const AppSelector = lazyPage(() =>
+  import('./pages/AppSelector').then((module) => ({ default: module.AppSelector })),
+);
 const DisputesPage = lazyPage(
   () => import('./pages/DisputesPage').then((module) => ({ default: module.DisputesPage })),
   { standalone: true },
+);
+const CertifiedDirectoryPage = lazyPage(
+  () => import('./features/certified-directory/CertifiedDirectoryAndDirectBooking'),
 );
 const HomePage = lazyPage(() =>
   import('./pages/HomePage').then((module) => ({ default: module.HomePage })),
 );
 const ProviderPage = lazyPage(() =>
   import('./pages/ProviderPage').then((module) => ({ default: module.ProviderPage })),
+);
+const AnnualPlanPage = lazyPage(
+  () =>
+    import('./features/annual-plans/PlanCheckoutShamCashScreen').then((module) => ({
+      default: module.PlanCheckoutShamCashScreen,
+    })),
+  { standalone: true },
 );
 const MyPlanPage = lazyPage(
   () => import('./features/subscriptions').then((module) => ({ default: module.MyPlanScreen })),
@@ -68,11 +80,9 @@ const SignUpPage = lazyPage(() =>
 const ForgotPasswordPage = lazyPage(() =>
   import('./pages/AuthPages').then((module) => ({ default: module.ForgotPasswordPage })),
 );
-const CheckEmailPage = lazyPage(() =>
-  import('./pages/AuthPages').then((module) => ({ default: module.CheckEmailPage })),
-);
+const CheckEmailPage = lazyPage(() => import('./pages/CheckEmailPage'));
 const VerifyEmailPage = lazyPage(() =>
-  import('./pages/AuthPages').then((module) => ({ default: module.VerifyEmailPage })),
+  import('./pages/VerifyEmailPage').then((module) => ({ default: module.VerifyEmailPage })),
 );
 // K02 — public Arabic/English legal, operator, contact and subscription
 // pages. No guard: they must open signed out, on a direct link and on reload.
@@ -139,7 +149,10 @@ export const router = createBrowserRouter([
   // the provider role, money permission and each row's ownership.
   {
     Component: RequireAuth,
-    children: [{ path: 'provider/financial-history', Component: ProviderFinancialHistory }],
+    children: [
+      { path: 'provider/annual-plans', Component: AnnualPlanPage },
+      { path: 'provider/financial-history', Component: ProviderFinancialHistory },
+    ],
   },
   // ── Admin (full-width, no phone container, role-gated) ───────────────────
   {
@@ -181,6 +194,8 @@ export const router = createBrowserRouter([
         Component: RequireAuth,
         children: [
           { path: 'home', Component: HomePage },
+          { path: 'home/directory', Component: CertifiedDirectoryPage },
+          { path: 'home/directory/:handle', Component: CertifiedDirectoryPage },
           { path: 'home/bookings', Component: HomePage },
           { path: 'home/messages', Component: HomePage },
           { path: 'home/profile', Component: HomePage },

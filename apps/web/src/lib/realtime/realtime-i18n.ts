@@ -65,6 +65,8 @@ type RealtimeStringKey =
   | 'realtime.notif.BOOKING_CANCELLED.body'
   | 'realtime.notif.BOOKING_CANCELLED.bySeeker.body'
   | 'realtime.notif.BOOKING_CANCELLED.byProvider.body'
+  | 'realtime.notif.BOOKING_CASH_CONFIRMATION.title'
+  | 'realtime.notif.BOOKING_CASH_CONFIRMATION.body'
   | 'realtime.notif.BOOKING_COMPLETED.title'
   | 'realtime.notif.BOOKING_COMPLETED.body'
   | 'realtime.notif.MESSAGE_RECEIVED.title'
@@ -108,6 +110,9 @@ const STRINGS: Record<RealtimeLang, Record<RealtimeStringKey, string>> = {
     'realtime.notif.BOOKING_CANCELLED.body': 'The booking was cancelled.',
     'realtime.notif.BOOKING_CANCELLED.bySeeker.body': 'The seeker cancelled the booking.',
     'realtime.notif.BOOKING_CANCELLED.byProvider.body': 'The provider cancelled the booking.',
+    'realtime.notif.BOOKING_CASH_CONFIRMATION.title': 'Confirm the work and cash payment',
+    'realtime.notif.BOOKING_CASH_CONFIRMATION.body':
+      'The provider finished the job and reported receiving cash.',
     'realtime.notif.BOOKING_COMPLETED.title': 'Booking completed',
     'realtime.notif.BOOKING_COMPLETED.body': 'The service has been marked as completed.',
     'realtime.notif.MESSAGE_RECEIVED.title': 'New message',
@@ -147,6 +152,9 @@ const STRINGS: Record<RealtimeLang, Record<RealtimeStringKey, string>> = {
     'realtime.notif.BOOKING_CANCELLED.body': 'تم إلغاء الحجز.',
     'realtime.notif.BOOKING_CANCELLED.bySeeker.body': 'قام العميل بإلغاء الحجز.',
     'realtime.notif.BOOKING_CANCELLED.byProvider.body': 'قام مقدم الخدمة بإلغاء الحجز.',
+    'realtime.notif.BOOKING_CASH_CONFIRMATION.title': 'تأكيد إنجاز العمل والدفع نقداً',
+    'realtime.notif.BOOKING_CASH_CONFIRMATION.body':
+      'أبلغ المهني عن إنهاء العمل واستلام المبلغ نقداً.',
     'realtime.notif.BOOKING_COMPLETED.title': 'تم إنجاز الحجز',
     'realtime.notif.BOOKING_COMPLETED.body': 'تم تعليم الخدمة كمنجزة.',
     'realtime.notif.MESSAGE_RECEIVED.title': 'رسالة جديدة',

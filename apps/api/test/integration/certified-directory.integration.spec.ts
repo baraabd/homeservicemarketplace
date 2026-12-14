@@ -1,0 +1,212 @@
+import { randomUUID } from 'node:crypto';
+import type { PrismaTx } from '@homeservicemarketplace/database';
+import type { AppConfigService } from '../../src/config/app-config.service';
+import type { PrismaService } from '../../src/infrastructure/prisma/prisma.service';
+import type { TransactionRunner } from '../../src/infrastructure/prisma/transaction.runner';
+import type { RequestMediaService } from '../../src/modules/media/request-media.service';
+import { OutboxRepository } from '../../src/infrastructure/outbox/outbox.repository';
+import { AddressRepository } from '../../src/infrastructure/persistence/addresses/address.repository';
+import { BidRepository } from '../../src/infrastructure/persistence/bids/bid.repository';
+import { ProviderProfileRepository } from '../../src/infrastructure/persistence/bids/provider-profile.repository';
+import { NotificationRepository } from '../../src/infrastructure/persistence/notifications/notification.repository';
+import { ServiceRequestRepository } from '../../src/infrastructure/persistence/requests/service-request.repository';
+import { ServiceRequestEventRepository } from '../../src/infrastructure/persistence/requests/service-request-event.repository';
+import { ServiceCategoryRepository } from '../../src/infrastructure/persistence/services/service-category.repository';
+import { readAnnualPlan } from '../../src/modules/annual-plans/annual-plan-resolver';
+import { ProviderCapabilityService } from '../../src/modules/provider/capability/provider-capability.service';
+import { AvailableRequestsService } from '../../src/modules/provider/available-requests/available-requests.service';
+import { CertifiedDirectoryService } from '../../src/modules/requests/certified-directory.service';
+import { RequestsService } from '../../src/modules/requests/requests.service';
+import {
+  RequestAvailableAudience,
+  RequestAvailableDispatchHandler,
+} from '../../src/modules/requests/outbox/request-available.handler';
+import { fixturePrefix } from '../support/db-isolation';
+
+const run = process.env.RUN_DB_INTEGRATION === '1' ? it : it.skip;
+
+// Exercise all access checks against the same transaction. The brief, test
+// users, temporary catalog changes and outbox rows never become visible to
+// other workers, even when an assertion fails.
+run(
+  'a private invitation reaches only its intended professional, even on replay, decline and reopen',
+  async () => {
+    const { prisma } = await import('@homeservicemarketplace/database');
+    const rollback = new Error('test rollback');
+    const prefix = fixturePrefix('direct-directory');
+    const customer = prefix + 'customer';
+    const first = prefix + 'one';
+    const second = prefix + 'two';
+    const categoryId = prefix + 'skill';
+    const exercise = async (db: PrismaTx) => {
+      const source = { client: db } as unknown as PrismaService;
+      const tx = { run: <T>(fn: (trx: PrismaTx) => Promise<T>) => fn(db) } as TransactionRunner;
+      const notifications = new NotificationRepository(source);
+      const config = {
+        get: (key: string) => (key === 'OUTBOX_FANOUT_BATCH_SIZE' ? 25 : false),
+      } as unknown as AppConfigService;
+      const capability = new ProviderCapabilityService(source, config);
+      const directory = new CertifiedDirectoryService(source, capability, tx, notifications);
+      const repository = new ServiceRequestRepository(source);
+      const providers = new ProviderProfileRepository(source);
+      const categories = new ServiceCategoryRepository(source);
+      const outbox = new OutboxRepository(source);
+      const requests = new RequestsService(
+        repository,
+        new ServiceRequestEventRepository(source),
+        new AddressRepository(source),
+        categories,
+        tx,
+        outbox,
+        {
+          resolveClaimable: async () => [],
+          claim: async () => undefined,
+        } as unknown as RequestMediaService,
+        undefined,
+        directory,
+      );
+      const feed = new AvailableRequestsService(
+        providers,
+        repository,
+        new BidRepository(source),
+        categories,
+        source,
+      );
+      await db.user.createMany({
+        data: [customer, first, second].map((id) => ({
+          id,
+          firstName: 'Directory',
+          lastName: 'Test',
+          email: id + '@directory.invalid',
+          status: 'ACTIVE' as const,
+        })),
+      });
+      await db.serviceCategory.create({
+        data: {
+          id: categoryId,
+          slug: categoryId,
+          labelAr: 'سباكة',
+          labelEn: 'Plumbing',
+          icon: 'wrench',
+          isLeaf: true,
+          isActive: true,
+        },
+      });
+      const city = await db.city.create({
+        data: { cityKey: 'aleppo', labelEn: 'Aleppo', labelAr: 'حلب', countryCode: 'SY' },
+      });
+      async function addProvider(id: string) {
+        return db.providerProfile.create({
+          data: {
+            userId: id,
+            displayName: 'Test provider',
+            initials: 'TP',
+            status: 'ACTIVE',
+            verificationState: 'VERIFIED',
+            serviceAreaCountryCode: 'SY',
+            serviceAreaCountry: 'Syria',
+            serviceAreaCity: 'Aleppo',
+            serviceAreaCityKey: 'aleppo',
+            serviceAreaCityId: city.id,
+            phoneNumber: '+963999999999',
+            serviceCategories: { create: [{ serviceCategoryId: categoryId }] },
+          },
+        });
+      }
+      const a = await addProvider(first);
+      const b = await addProvider(second);
+      const body = {
+        targetProviderHandle: a.directoryHandle,
+        categoryId,
+        scheduleType: 'ASAP' as const,
+        description: 'Private invitation',
+        manualAddress: { city: 'Aleppo', country: 'SY', line1: 'Private address' },
+        idempotencyKey: randomUUID(),
+      };
+      await expect(requests.create(customer, body)).rejects.toMatchObject({ status: 404 });
+      const basic = await readAnnualPlan(db, 'basic');
+      // Admin-controlled capabilities can be changed independently of the tier name.
+      await db.annualPlan.update({
+        where: { code: 'basic' },
+        data: {
+          value: {
+            ...basic,
+            directoryTier: 'certified_craftsman_plus',
+            directBookingEnabled: true,
+            qrCardEnabled: true,
+          },
+        },
+      });
+      const directoryPage = await directory.list(customer, {
+        group: 'craftsmen',
+        locale: 'ar',
+        city: 'Aleppo',
+      });
+      const item = directoryPage.items.find((p) => p.handle === a.directoryHandle);
+      expect(item).toMatchObject({
+        availability: 'available',
+        specialties: [{ id: categoryId, label: 'سباكة' }],
+      });
+      const profile = await directory.profile(customer, a.directoryHandle, 'ar');
+      expect(JSON.stringify(profile)).not.toContain(a.id);
+      expect(JSON.stringify(profile)).not.toContain(a.phoneNumber);
+      expect(await directory.card(first)).toEqual({ handle: a.directoryHandle });
+      await expect(requests.create(first, body)).rejects.toMatchObject({ status: 404 });
+      await expect(
+        requests.create(customer, { ...body, mediaAssetIds: ['public-asset'] }),
+      ).rejects.toMatchObject({ status: 400 });
+      await expect(
+        requests.create(customer, {
+          ...body,
+          manualAddress: { ...body.manualAddress, city: 'Damascus' },
+        }),
+      ).rejects.toMatchObject({ status: 400 });
+      await db.city.update({ where: { id: city.id }, data: { isActive: false } });
+      await expect(requests.create(customer, body)).rejects.toMatchObject({ status: 404 });
+      await db.city.update({ where: { id: city.id }, data: { isActive: true } });
+      const request = await requests.create(customer, body);
+      expect(request.isDirectBooking).toBe(true);
+      expect((await requests.create(customer, body)).id).toBe(request.id);
+      await expect(
+        requests.create(customer, { ...body, targetProviderHandle: b.directoryHandle }),
+      ).rejects.toMatchObject({ status: 409 });
+      await expect(
+        requests.create(customer, { ...body, targetProviderHandle: undefined }),
+      ).rejects.toMatchObject({ status: 409 });
+      const invitation = await db.outboxEvent.findFirstOrThrow({
+        where: { aggregateId: request.id },
+      });
+      const dispatch = new RequestAvailableDispatchHandler(
+        new RequestAvailableAudience(providers, capability),
+        outbox,
+        config,
+        repository,
+      );
+      await dispatch.handle(invitation, db);
+      const batch = await db.outboxEvent.findFirstOrThrow({
+        where: { aggregateId: request.id, NOT: { id: invitation.id } },
+      });
+      expect(batch.payload).toMatchObject({ recipientUserIds: [first] });
+      expect(await feed.detail(first, request.id)).toMatchObject({ isDirectBooking: true });
+      await expect(feed.detail(second, request.id)).rejects.toMatchObject({ status: 404 });
+      expect((await feed.list(second, {})).items.some((r) => r.id === request.id)).toBe(false);
+      await expect(directory.decline(second, request.id)).rejects.toMatchObject({ status: 404 });
+      await directory.decline(first, request.id);
+      expect((await requests.detail(customer, request.id)).status).toBe('CANCELLED');
+      await requests.reopen(customer, request.id);
+      await expect(feed.detail(second, request.id)).rejects.toMatchObject({ status: 404 });
+      expect((await feed.detail(first, request.id)).isDirectBooking).toBe(true);
+      await db.providerProfile.update({ where: { id: a.id }, data: { status: 'SUSPENDED' } });
+      await expect(directory.profile(customer, a.directoryHandle, 'ar')).rejects.toMatchObject({
+        status: 404,
+      });
+      throw rollback;
+    };
+    try {
+      await prisma.$transaction(exercise, { timeout: 30000 });
+    } catch (error) {
+      if (error !== rollback) throw error;
+    }
+  },
+  60000,
+);

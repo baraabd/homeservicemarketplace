@@ -18,10 +18,6 @@ import { AUTH_CONFIG_QUERY_KEY } from '../../lib/auth-policy-query';
 import { AsyncBoundary } from '../AsyncBoundary';
 
 // Login does not fetch sign-up policy orchestration or recovery-only forms.
-const CheckEmailRoute = lazy(() => import('./CheckEmailPage'));
-const VerifyEmailRoute = lazy(() =>
-  import('./VerifyEmailPage').then((module) => ({ default: module.VerifyEmailPage })),
-);
 const ForgotPasswordScreen = lazy(() =>
   import('../components/auth/ForgotPasswordScreen').then((module) => ({
     default: module.ForgotPasswordScreen,
@@ -248,24 +244,5 @@ export function ForgotPasswordPage() {
         )
       }
     </AuthConfigurationGate>
-  );
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Keep the verification recovery form out of the sign-in entry point.
-export function CheckEmailPage() {
-  return (
-    <AsyncBoundary>
-      <CheckEmailRoute />
-    </AsyncBoundary>
-  );
-}
-
-// Token-link verification loads only when its route is opened.
-export function VerifyEmailPage() {
-  return (
-    <AsyncBoundary>
-      <VerifyEmailRoute />
-    </AsyncBoundary>
   );
 }

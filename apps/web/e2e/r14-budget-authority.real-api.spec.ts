@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 
 import {
   applySession,
+  elapseMapDelay,
   leafCategoryId,
   registerSeeker,
   withDb,
@@ -91,6 +92,7 @@ test.describe('R14 budget authority — real browser, API and PostgreSQL', () =>
       const seeker = await registerSeeker(`r14${lang}`);
       const created = await createRequest(seeker, categoryId);
       expect(created.status, JSON.stringify(created.body)).toBe(201);
+      await elapseMapDelay(created.body.id, seeker);
       const provider = await workingProvider(categoryId, `r14${lang}`);
 
       const context = await browser.newContext({ viewport: { width: 390, height: 844 } });

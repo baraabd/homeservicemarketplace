@@ -1,3 +1,4 @@
+import { elapseMapDelay } from './booking-fixtures';
 import { randomUUID } from 'node:crypto';
 import './marketplace-session-identity.cases';
 import { Client } from 'pg';
@@ -1112,19 +1113,36 @@ test.describe('R09 marketplace — the feed, the detail and the bid agree with t
     }
 
     const seeker = await registerSeeker();
+    // Check the effective radius. The approved work area may be wider
+    // than Basic, but remains unchanged in the approval workflow below.
+    const feed = await api<{ mapAccess: { radiusKm: number; mapDelayMinutes: number } }>(
+      provider.jar,
+      '/v1/provider/available-requests',
+    );
+    const mapRadiusKm = Math.min(radiusKm, 3);
+    expect(feed.status).toBe(200);
+    expect(feed.body.mapAccess).toMatchObject({ radiusKm: mapRadiusKm, mapDelayMinutes: 15 });
     // Half a kilometre inside the radius to the south; half a kilometre
     // outside it to the north. Both are labelled with the same city.
     const south = await createRequest(
       seeker,
       categoryId,
       'south',
-      northOf(point, -(radiusKm - 0.5)),
+      northOf(point, -(mapRadiusKm - 0.5)),
     );
-    const north = await createRequest(seeker, categoryId, 'north', northOf(point, radiusKm + 0.5));
+    const north = await createRequest(
+      seeker,
+      categoryId,
+      'north',
+      northOf(point, mapRadiusKm + 0.5),
+    );
 
+    expect(await reach(provider, south)).toMatchObject({ listed: false, detail: 404 });
+    await elapseMapDelay(south, seeker);
+    await elapseMapDelay(north, seeker);
     const southReach = await reach(provider, south);
     expect(southReach).toMatchObject({ listed: true, detail: 200 });
-    expect(southReach.distanceKm).toBeCloseTo(radiusKm - 0.5, 1);
+    expect(southReach.distanceKm).toBeCloseTo(mapRadiusKm - 0.5, 1);
     expect(await reach(provider, north)).toMatchObject({ listed: false, detail: 404 });
 
     // The bid follows the same line, and a refusal discloses nothing.

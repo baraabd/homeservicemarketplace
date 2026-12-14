@@ -23,13 +23,15 @@ import {
   usesRadiusMatching,
   type ServiceArea,
 } from '../../../shared/geo/service-area';
+import { PrismaService } from '../../../infrastructure/prisma/prisma.service';
+import { loadMapAccess, marketCategories, toMapAccess } from './marketplace-access';
+import { publicMapArea } from '../../../shared/geo/marketplace-window';
 import {
   requestDistance,
   requestPoint,
   resolveDistanceOrigin,
   type DistanceOrigin,
 } from '../request-distance';
-import { feedCategoryScope } from './feed-category-scope';
 
 const DEFAULT_PAGE_SIZE = 20;
 
@@ -70,6 +72,7 @@ export class AvailableRequestsService {
     private readonly requests: ServiceRequestRepository,
     private readonly bids: BidRepository,
     private readonly categories: ServiceCategoryRepository,
+    private readonly database: PrismaService,
   ) {}
 
   async list(
@@ -94,19 +97,13 @@ export class AvailableRequestsService {
       }
     }
 
-    // Sprint 7.x — STRICT category + city filter. The provider must
-    // either pass an explicit override (`category`, `near`) or have
-    // the corresponding profile field set; otherwise the feed is empty.
-    // This replaces the previous "fall back to global feed" behaviour
-    // that surprised providers with mismatched jobs.
-    const providerCategoryIds = profile.serviceCategories.map((link) => link.serviceCategoryId);
-    const effectiveCategoryIds = feedCategoryScope(providerCategoryIds, query.category);
-    // Case-insensitive city match: normalise the provider's city
-    // (or the explicit `near` override) into the same lowercase
-    // trimmed form the snapshot's `cityKey` carries. Without this
-    // step, a provider profile typed as "Aleppo" would silently miss
-    // requests geocoded as "aleppo" / "ALEPPO".
-    const serviceArea = toServiceArea(profile, query.near ?? null);
+    const access = (await loadMapAccess(this.database.client, [profile])).get(profile.id);
+    const effectiveCategoryIds = marketCategories(profile, access, query.category);
+    // A caller-supplied city must never widen a plan's approved work area.
+    const serviceArea = toServiceArea(profile, access ? null : (query.near ?? null));
+    const publicArea = publicMapArea(serviceArea, access?.window);
+    const accessInfo = (nextVisibleAt?: Date | null) =>
+      access ? { mapAccess: toMapAccess(access, publicArea.radiusKm, nextVisibleAt) } : {};
 
     // Strict mode: an empty filter set → empty page, never a global feed.
     //
@@ -115,17 +112,26 @@ export class AvailableRequestsService {
     // radius but never typed a city name is fully onboarded for matching
     // purposes and must get results; under the old check they got an empty
     // feed forever with no indication why.
-    if (effectiveCategoryIds.length === 0 || !constrainsAnything(serviceArea)) {
-      return { items: [], nextCursor: null };
+    if (
+      effectiveCategoryIds.length === 0 ||
+      !constrainsAnything(serviceArea) ||
+      (access && !access.capacity.canStart && !access.capacity.canQueue)
+    ) {
+      return { items: [], nextCursor: null, ...accessInfo() };
     }
 
     const take = Math.min(Math.max(query.limit ?? DEFAULT_PAGE_SIZE, 1), 100);
     // K05 — the repository owns the continuation: only it knows how far it
     // scanned, and a short page is not necessarily the end of the feed.
-    const { rows: page, nextCursor } = await this.requests.listAvailableForProvider({
+    const {
+      rows: page,
+      nextCursor,
+      nextVisibleAt,
+    } = await this.requests.listAvailableForProvider({
       excludeSeekerUserId: profile.userId ?? null,
       categoryIds: effectiveCategoryIds,
       serviceArea,
+      access: access?.window,
       excludeBidsByProviderId: profile.id,
       take,
       cursor: query.cursor,
@@ -136,7 +142,7 @@ export class AvailableRequestsService {
       page.length ? resolveDistanceOrigin(profile, this.providers) : null,
     ]);
     const items = page.map((row) => toSummary(row, bidCountByRequest.get(row.id) ?? 0, origin));
-    return { items, nextCursor };
+    return { items, nextCursor, ...accessInfo(nextVisibleAt) };
   }
 
   async detail(providerUserId: string, requestId: string): Promise<ProviderAvailableRequestDetail> {
@@ -146,10 +152,8 @@ export class AvailableRequestsService {
     }
     // R17-E — no filter on detail: the provider's own categories, through the
     // same scope function the list uses.
-    const providerCategoryIds = feedCategoryScope(
-      profile.serviceCategories.map((link) => link.serviceCategoryId),
-      null,
-    );
+    const access = (await loadMapAccess(this.database.client, [profile])).get(profile.id);
+    const providerCategoryIds = marketCategories(profile, access);
     // Sprint 6 — STRICT detail visibility, driven by the SAME service-area
     // value the list uses. Detail and list must agree exactly: a request the
     // feed hides but the detail endpoint serves is an access-control hole
@@ -166,6 +170,7 @@ export class AvailableRequestsService {
       excludeSeekerUserId: profile.userId ?? null,
       categoryIds: providerCategoryIds,
       serviceArea,
+      access: access?.window,
       excludeBidsByProviderId: profile.id,
     });
     if (!row) {
@@ -206,6 +211,7 @@ function toSummary(
 
   return {
     id: row.id,
+    ...(row.targetProviderId ? { isDirectBooking: true } : {}),
     currency: requestCurrency(row.currency),
     amountScale: APPROVED_CURRENCY_SCALES[requestCurrency(row.currency)],
     category: row.category

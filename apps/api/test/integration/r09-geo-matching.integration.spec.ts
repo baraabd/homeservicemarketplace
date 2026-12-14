@@ -6,6 +6,7 @@
 
 export {};
 
+import { instantMapPlan } from '../support/instant-map-plan';
 import { acquireAdvisoryLocks, fixturePrefix, type HeldLock } from '../support/db-isolation';
 import { makeTestSecret } from '../support/test-secrets';
 import { exactDistanceKm, haversineKm } from '../../src/shared/geo/service-area';
@@ -197,7 +198,11 @@ d('R09 — geographic matching is one rule on every path (real Postgres)', () =>
     await prisma.user.deleteMany({ where: { id: { in: USERS } } });
   }
 
+  let restorePlan: (() => void) | undefined;
+  afterAll(() => restorePlan?.());
+
   beforeAll(async () => {
+    restorePlan = instantMapPlan(P, { maxRadiusKm: null });
     // EXCLUSIVE on the outbox: this suite RUNS the worker, which claims
     // whatever is pending and would otherwise deliver other suites' events.
     locks = await acquireAdvisoryLocks([
@@ -315,7 +320,13 @@ d('R09 — geographic matching is one rule on every path (real Postgres)', () =>
       notifications,
       tx,
     );
-    feed = new AvailableRequestsService(providerRepo, requestRepo, bidRepo, categoryRepo);
+    feed = new AvailableRequestsService(
+      providerRepo,
+      requestRepo,
+      bidRepo,
+      categoryRepo,
+      prismaSvc,
+    );
     // R17-E closure — recipients are decided by the provider capability
     // service, as the feed is (E-13).
     const capabilities = new ProviderCapabilityService(prismaSvc, config);

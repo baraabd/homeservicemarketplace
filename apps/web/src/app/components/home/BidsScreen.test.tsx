@@ -153,6 +153,17 @@ describe('BidsScreen', () => {
     expect(screen.queryByText(/column bids/i)).toBeNull();
   });
 
+  it('discloses subscription placement only on the recommended order', async () => {
+    mock.onGet('/v1/me/requests/req-test-1/bids').reply(200, {
+      items: [{ ...BID_OMAR, isPriorityRanked: true }, BID_KHALID],
+      nextCursor: null,
+    });
+    renderScreen(LEAD);
+    expect(await screen.findAllByText('Subscription placement')).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: /best value/i }));
+    await waitFor(() => expect(screen.queryByText('Subscription placement')).toBeNull());
+  });
+
   it('changing the sort tab refetches with the new sort param', async () => {
     const sortsSeen: string[] = [];
     mock.onGet('/v1/me/requests/req-test-1/bids').reply((config) => {
@@ -254,7 +265,11 @@ describe('BidsScreen', () => {
     expect(screen.queryByText(/booking confirmed/i)).toBeNull();
   });
 
-  it('R17-E: says the provider cannot take bookings when the server refuses with PROVIDER_UNAVAILABLE', async () => {
+  it.each([
+    { reason: 'PROVIDER_UNAVAILABLE', copy: /can’t take new bookings right now/i },
+    { reason: 'ACTIVE_JOB_CAPACITY_EXCEEDED', copy: /fully booked/i },
+    { reason: 'DIRECT_BOOKING_NOT_ALLOWED', copy: /no longer accepts direct/i },
+  ])('explains why this booking is unavailable for $reason', async ({ reason, copy }) => {
     mock.onGet('/v1/me/requests/req-test-1/bids').reply(200, {
       items: [BID_OMAR],
       nextCursor: null,
@@ -264,7 +279,7 @@ describe('BidsScreen', () => {
       error: {
         code: 'CONFLICT',
         message: 'This provider cannot take this booking now.',
-        details: { reason: 'PROVIDER_UNAVAILABLE' },
+        details: { reason },
       },
     });
     renderScreen(LEAD);
@@ -274,7 +289,7 @@ describe('BidsScreen', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /book now/i }));
     await waitFor(() => expect(screen.getByRole('alert')).toBeInTheDocument());
-    expect(screen.getByText(/can’t take new bookings right now/i)).toBeInTheDocument();
+    expect(screen.getByText(copy)).toBeInTheDocument();
     // Not the generic "refresh and try again": retrying would not help.
     expect(screen.queryByText(/refresh and try again/i)).toBeNull();
     expect(screen.queryByText(/booking confirmed/i)).toBeNull();

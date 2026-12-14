@@ -74,13 +74,19 @@ function WizardLoadNotice({
 }
 
 // ─── Shared outlet-context type ───────────────────────────────────────────────
+export interface DirectRequestTarget {
+  handle: string;
+  name: string;
+  queued: boolean;
+}
+
 export interface RootContext {
   isOffline: boolean;
   // `categoryId` is the backend ServiceCategory.id when the wizard is
   // opened from a real catalog tile; null when opened from the
   // free-form CTAs (search bar, "Post a new job" etc.) so the
   // resulting request is created with customServiceText.
-  openWizard: (service: string, categoryId?: string | null) => void;
+  openWizard: (service: string, categoryId?: string | null, target?: DirectRequestTarget) => void;
 }
 
 export function useRootContext() {
@@ -99,15 +105,16 @@ function RootInner() {
   const canPost = user?.customerRoleRevoked !== true;
   // Survives expiry's anonymous interval, but never a different account or
   // deliberate sign-out. The payload exists only in this mounted tab.
-  const [recovery, setRecovery] = useState<(RequestIntakeRecovery & { service: string }) | null>(
-    null,
-  );
+  const [recovery, setRecovery] = useState<
+    (RequestIntakeRecovery & { service: string; target?: DirectRequestTarget }) | null
+  >(null);
   const [wizard, setWizard] = useIdentityState<{
     open: boolean;
     loaded: boolean;
     service: string;
     categoryId: string | null;
     recovery?: RequestIntakeRecovery | null;
+    target?: DirectRequestTarget;
   }>(canPost && user ? user.id : 'signed-out', {
     open: false,
     loaded: false,
@@ -191,9 +198,13 @@ function RootInner() {
     return () => setRealtimeNavigator(null);
   }, [navigate]);
 
-  const openWizard = (service: string, categoryId: string | null = null) => {
+  const openWizard = (
+    service: string,
+    categoryId: string | null = null,
+    target?: DirectRequestTarget,
+  ) => {
     if (!canPost) return;
-    setWizard({ service, categoryId, open: true, loaded: true });
+    setWizard({ service, categoryId, open: true, loaded: true, target });
   };
   const closeWizard = () => setWizard((value) => ({ ...value, open: false }));
   const resumeRecovery = () => {
@@ -201,6 +212,7 @@ function RootInner() {
     setWizard({
       service: recovery.service,
       categoryId: recovery.categoryId,
+      target: recovery.target,
       open: true,
       loaded: true,
       recovery,
@@ -343,13 +355,17 @@ function RootInner() {
               error={<WizardLoadNotice open={wizard.open} onClose={closeWizard} failed />}
             >
               <JobWizardModal
+                key={wizard.target?.handle ?? 'public'}
+                target={wizard.target}
+                onDirectComplete={() => navigate('/home')}
                 service={wizard.service}
                 categoryId={wizard.categoryId}
                 ownerId={user.id}
                 recovery={wizard.recovery}
                 onRecoveryConsumed={() => setWizard((value) => ({ ...value, recovery: null }))}
                 onSessionExpired={(value) => {
-                  if (value.ownerId === user.id) setRecovery({ ...value, service: wizard.service });
+                  if (value.ownerId === user.id)
+                    setRecovery({ ...value, service: wizard.service, target: wizard.target });
                 }}
                 requester={{
                   displayName: deriveDisplayName(user),

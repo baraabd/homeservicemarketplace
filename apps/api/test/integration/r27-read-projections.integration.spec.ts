@@ -442,6 +442,7 @@ async function harness() {
       expect(actual).toEqual({
         id: previous!.id,
         userId: previous!.userId,
+        primaryServiceCategoryId: previous!.primaryServiceCategoryId,
         serviceAreaCountry: previous!.serviceAreaCountry,
         serviceAreaCountryCode: previous!.serviceAreaCountryCode,
         serviceAreaLat: previous!.serviceAreaLat,
@@ -463,6 +464,27 @@ async function harness() {
     expect(
       (await h.providers.findMarketplaceProfileByUserId(`${P}other-user`))?.serviceCategories,
     ).toEqual([]);
+  });
+
+  it('loads all effective plans and active slots in one snapshot regardless of batch size', async () => {
+    const { resolveAnnualMarketplace, resolveAnnualPlans } =
+      await import('../../src/modules/annual-plans/annual-plan-resolver');
+    const { readJobCounts } = await import('../../src/modules/bookings/job-counts');
+    await repeatable(async (tx) => {
+      const ids = [providerId, otherProviderId, providerId];
+      const single = await counted(1, () => resolveAnnualMarketplace(tx, [providerId]));
+      const batch = await counted(1, () => resolveAnnualMarketplace(tx, ids));
+      expect(batch.plans.size).toBe(2);
+      expect(batch.plans.get(providerId)?.code).toBe('basic');
+      expect(batch.counts.get(providerId)).toEqual({ active: 2, queued: 0 });
+      expect(batch.counts.get(otherProviderId)).toEqual({ active: 0, queued: 0 });
+      expect(batch.counts.get(providerId)).toEqual(single.counts.get(providerId));
+      expect(await counted(1, () => readJobCounts(tx, ids))).toEqual(batch.counts);
+      expect(await counted(1, () => resolveAnnualPlans(tx, ids))).toEqual(batch.plans);
+      const empty = await counted(0, () => resolveAnnualMarketplace(tx, []));
+      expect(empty.plans.size).toBe(0);
+      expect(empty.counts.size).toBe(0);
+    });
   });
 
   it('all projections observe caller-owned uncommitted state and do not escape rollback', async () => {

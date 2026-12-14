@@ -101,6 +101,7 @@ export default defineConfig(async ({ mode, command, isPreview }) => {
         'motion/react',
         'next-themes',
         'pdfjs-dist',
+        'qrcode.react',
         'react',
         'react-dom/client',
         'react-leaflet',

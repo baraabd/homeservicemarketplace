@@ -1,4 +1,8 @@
 import { Injectable } from '@nestjs/common';
+import { isAnnualMarket, lockAnnualProvider } from '../../annual-plans/annual-plan-resolver';
+import { cashExecution } from '../../bookings/cash-execution';
+import { beginCashJob, markCashReceived } from '../../bookings/cash-lifecycle';
+import { releaseJobSlot } from '../../bookings/job-capacity';
 import type {
   AddressSnapshot,
   BookingStatusChangedRealtimePayload,
@@ -226,6 +230,18 @@ export class ProviderBookingsService {
       if (!from.includes(existing.status)) {
         throw new AppError('CONFLICT', invalidStateMsg, 409);
       }
+      if (existing.execution && to === BookingStatus.COMPLETED) {
+        await markCashReceived(tx, existing, providerUserId, this.notifications);
+        const reloaded = await this.bookings.findOwnedByProvider(bookingId, profile.id, tx);
+        if (!reloaded) throw new AppError('NOT_FOUND', 'Booking not found.', 404);
+        return { reloaded, prevStatus: existing.status, seekerUserId: existing.seekerUserId };
+      }
+      if (existing.execution && to === BookingStatus.IN_PROGRESS) {
+        await beginCashJob(tx, existing);
+      }
+      if (existing.execution && to === BookingStatus.CANCELLED) {
+        await lockAnnualProvider(tx, profile.id);
+      }
       const flipped = await this.bookings.setStatusOwnedByProvider(
         bookingId,
         profile.id,
@@ -252,6 +268,9 @@ export class ProviderBookingsService {
         // row first (the flip above), provider row second: the order every
         // reputation change takes.
         await this.bookings.recomputeCompletedJobsForProvider(profile.id, tx);
+      }
+      if (to !== BookingStatus.IN_PROGRESS && (existing.execution || isAnnualMarket(profile))) {
+        await releaseJobSlot(tx, profile.id);
       }
       if (notify) {
         // Sprint 7.6 — seeker is the non-actor recipient for this
@@ -300,6 +319,14 @@ export class ProviderBookingsService {
       };
     });
 
+    // The durable confirmation notification refreshes the booking without
+    // announcing a second IN_PROGRESS transition.
+    if (
+      committed.reloaded.execution?.markedFinishedAt &&
+      committed.prevStatus === committed.reloaded.status
+    ) {
+      return { booking: toDetail(committed.reloaded) };
+    }
     // Post-commit realtime fan-out. Targets BOTH parties:
     //   - seeker  → /home/bookings list + active overlays refresh
     //                 (non-actor → toast + sound fire)
@@ -334,6 +361,7 @@ function toSummary(row: ProviderBookingListRow): ProviderBookingSummary {
     requestId: row.requestId,
     bidId: row.bidId,
     status: row.status,
+    ...cashExecution(row.status, row.execution),
     scheduledAt: row.scheduledAt ? row.scheduledAt.toISOString() : null,
     priceAmount: row.priceAmount,
     currency: row.currency,

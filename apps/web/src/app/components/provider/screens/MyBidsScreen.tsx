@@ -22,7 +22,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router';
-import type { BookingStatus, MyBidSummary } from '@homeservicemarketplace/contracts';
+import type { MyBidSummary } from '@homeservicemarketplace/contracts';
 import { motion, useReducedMotion } from 'motion/react';
 import { Briefcase, ChevronRight, Loader2 } from 'lucide-react';
 
@@ -49,6 +49,7 @@ import { BookingMessageButton } from '../bookings/BookingMessageButton';
 import {
   BOOKING_COPY,
   BOOKING_STATUS_TONE,
+  bookingStatusLabel,
   classifyActionError,
   formatOffer,
 } from '../bookings/booking-copy';
@@ -146,7 +147,7 @@ export function MyBidsScreen() {
       const labelAr = b.request.category?.labelAr ?? b.request.customServiceText ?? '';
       // Each ACCEPTED bid carries its booking, whose server state decides
       // which transition the card offers.
-      const linkedBooking: { id: string; status: BookingStatus } | null = b.booking ?? null;
+      const linkedBooking = b.booking ?? null;
       return {
         id: b.id,
         requestService: labelEn,
@@ -162,6 +163,7 @@ export function MyBidsScreen() {
         status: b.status.toLowerCase() as BidView,
         bookingId: linkedBooking?.id ?? null,
         bookingStatus: linkedBooking?.status ?? null,
+        execution: linkedBooking?.execution,
         offer: formatOffer(b.amount, b.currency, b.amountScale, b.pricingType, language),
         executionTime: formatResponseTime(b.responseTimeMinutes, language),
         note: b.note ?? '',
@@ -442,10 +444,18 @@ export function MyBidsScreen() {
                         >
                           <ProviderStatusBadge
                             tone={BOOKING_STATUS_TONE[bid.bookingStatus]}
-                            label={BOOKING_COPY[language].status[bid.bookingStatus]}
+                            label={bookingStatusLabel(
+                              BOOKING_COPY[language],
+                              bid.bookingStatus,
+                              bid.execution,
+                            )}
                           />
                         </span>
-                        <BookingActions bookingId={bid.bookingId} status={bid.bookingStatus} />
+                        <BookingActions
+                          bookingId={bid.bookingId}
+                          status={bid.bookingStatus}
+                          execution={bid.execution}
+                        />
                         <Link
                           to={`/provider/bookings/${bid.bookingId}`}
                           data-testid={`provider-bid-open-booking-${bid.id}`}

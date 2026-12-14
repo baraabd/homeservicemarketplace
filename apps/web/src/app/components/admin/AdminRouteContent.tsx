@@ -46,6 +46,11 @@ const AdminProviderReviewWorkspace = lazy(() =>
 const DashboardOverview = lazy(() =>
   import('./DashboardOverview').then((module) => ({ default: module.DashboardOverview })),
 );
+const AdminPlanBuilderScreen = lazy(() =>
+  import('../../features/annual-plans/AdminPlanBuilderScreen').then((module) => ({
+    default: module.AdminPlanBuilderScreen,
+  })),
+);
 const ManualReviewScreen = lazy(() =>
   import('../../features/manual-payments/ManualReviewScreen').then((module) => ({
     default: module.ManualReviewScreen,
@@ -178,12 +183,17 @@ export function AdminRouteContent({ route }: { route: AdminRoute }) {
     case 'financials':
       return (
         <div className="ar-stack">
-          <Link className="ar-button" to="/admin/financial-operations">
-            {lang === 'ar' ? 'عمليات مدفوعات الاشتراكات' : 'Subscription payment operations'}
-          </Link>
-          <Link className="ar-button" to="/admin/manual-payments">
-            {lang === 'ar' ? 'مراجعة الدفعات اليدوية' : 'Review manual payments'}
-          </Link>
+          <AsyncBoundary>
+            <AdminPlanBuilderScreen />
+          </AsyncBoundary>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Link className="ar-button" to="/admin/financial-operations">
+              {lang === 'ar' ? 'عمليات مدفوعات الاشتراكات' : 'Subscription payment operations'}
+            </Link>
+            <Link className="ar-button" to="/admin/manual-payments">
+              {lang === 'ar' ? 'مراجعة الدفعات اليدوية' : 'Review manual payments'}
+            </Link>
+          </div>
           <FinancialsSection lang={lang} />
         </div>
       );

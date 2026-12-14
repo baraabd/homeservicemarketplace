@@ -8,7 +8,8 @@ import { api } from '../../../lib/api';
 import { AuthProvider, createAuthQueryClient } from '../../../lib/auth-provider';
 import { SIGNUP_CONSENT_COPY } from '../../features/legal/signup-consent';
 import { LanguageProvider } from '../../i18n/LanguageContext';
-import { CheckEmailPage, LoginPage, SignUpPage } from '../../pages/AuthPages';
+import CheckEmailPage from '../../pages/CheckEmailPage';
+import { LoginPage, SignUpPage } from '../../pages/AuthPages';
 
 // End-to-end-ish coverage of the combined email-OTP + session flow.
 // Mocks the HTTP boundary only — every hook, reducer, router guard, and

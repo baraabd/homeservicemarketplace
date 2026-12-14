@@ -12,3 +12,5 @@ export * from './response/service-request-timeline.response';
 export * from './request/create-service-request.request';
 export * from './request/update-service-request.request';
 export * from './request/list-service-requests.query';
+
+export * from './response/certified-directory.response';

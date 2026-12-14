@@ -9,15 +9,55 @@ import { scansOf, seqScanFindings, statementLabel } from './plans.mjs';
 export const FINANCIAL_PATH = '/v1/admin/financials/bookings';
 const CLONE = /^r27c[1-9][0-9]*_/;
 
-export async function completeFinancialFixture(provider, bookingId) {
+// The catalog migration predates customer cash confirmation. Check the
+// independent, read-only cash endpoint before creating any bookings. Only
+// a pinned historical runtime can use the older completion contract.
+export async function supportsCashConfirmation(admin, commit, env = process.env) {
+  const historical =
+    commit !== env.R27_CANDIDATE_SHA &&
+    (commit === env.R27_BASELINE_SHA || commit === env.R27_REPAIR_BASELINE_SHA);
+  const result = expectStatus(
+    await api(admin.jar, '/v1/admin/financials/cash-jobs'),
+    historical ? [200, 404] : 200,
+    'cash jobs capability',
+  );
+  if (result.status === 404) return false;
+  for (const field of ['queued', 'awaiting', 'held', 'autoClosed']) {
+    assert.ok(Number.isSafeInteger(result.body?.[field]) && result.body[field] >= 0, field);
+  }
+  assert.ok(Array.isArray(result.body.deadlines), 'missing cash deadlines');
+  return true;
+}
+
+export async function completeFinancialFixture(provider, bookingId, seeker, cashConfirmation) {
   for (const transition of ['start', 'complete']) {
-    expectStatus(
+    const result = expectStatus(
       await api(provider.jar, `/v1/me/provider/bookings/${bookingId}/${transition}`, {
         method: 'POST',
       }),
       200,
       `financial fixture ${transition}`,
     );
+    const booking = result.body.booking;
+    assert.equal(booking.id, bookingId);
+    if (transition === 'start') {
+      assert.equal(booking.status, 'IN_PROGRESS');
+    } else if (cashConfirmation) {
+      assert.equal(booking.status, 'IN_PROGRESS');
+      assert.equal(booking.execution?.state, 'awaiting_customer_confirmation');
+      const confirmed = expectStatus(
+        await api(seeker.jar, `/v1/me/bookings/${bookingId}/confirm-cash`, { method: 'POST' }),
+        200,
+        'financial fixture confirm cash',
+      );
+      assert.equal(confirmed.body.id, bookingId);
+      assert.equal(confirmed.body.status, 'COMPLETED');
+      assert.equal(confirmed.body.execution.state, 'completed');
+      assert.equal(confirmed.body.execution.commissionAmountSyp, 0);
+    } else {
+      assert.equal(booking.status, 'COMPLETED');
+      assert.equal(booking.execution, undefined);
+    }
   }
 }
 

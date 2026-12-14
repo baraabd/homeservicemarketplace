@@ -7,6 +7,7 @@ import {
   IsEnum,
   IsIn,
   IsInt,
+  IsUUID,
   IsObject,
   IsOptional,
   IsString,
@@ -31,6 +32,10 @@ import { ManualAddressDto } from './manual-address.dto';
 // level — class-validator's cross-field rules are awkward and the
 // service must check ownership of the address anyway.
 export class CreateServiceRequestDto implements CreateServiceRequestRequest {
+  @ValidateIf((_object, value: unknown) => value !== undefined)
+  @IsUUID('4')
+  targetProviderHandle?: string;
+
   @ValidateIf((_object, value: unknown) => value !== undefined)
   @IsString()
   @Length(1, 64)

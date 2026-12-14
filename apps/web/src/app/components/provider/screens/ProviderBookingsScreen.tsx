@@ -20,6 +20,7 @@ import {
 import {
   BOOKING_COPY,
   BOOKING_STATUS_TONE,
+  bookingStatusLabel,
   formatBookingTime,
   formatOffer,
 } from '../bookings/booking-copy';
@@ -187,7 +188,7 @@ export function ProviderBookingsScreen({ canTakeNewWork }: { canTakeNewWork: boo
                       <div className="flex flex-shrink-0 flex-col items-end gap-2">
                         <ProviderStatusBadge
                           tone={BOOKING_STATUS_TONE[b.status]}
-                          label={bookingCopy.status[b.status]}
+                          label={bookingStatusLabel(bookingCopy, b.status, b.execution)}
                         />
                         <span className="inline-flex items-center gap-1 text-pv-label font-semibold text-pv-accent">
                           {c.open}

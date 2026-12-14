@@ -50,8 +50,6 @@ vi.mock('./pages/AuthPages', () => {
     LoginPage: AuthPage,
     SignUpPage: AuthPage,
     ForgotPasswordPage: AuthPage,
-    CheckEmailPage: AuthPage,
-    VerifyEmailPage: AuthPage,
   };
 });
 vi.mock('./pages/ResetPasswordPage', () => {
@@ -171,7 +169,7 @@ afterEach(() => {
 describe('actual route table with deferred pages', () => {
   it('loads no private experience for the selector, an anonymous visit, or an unauthorized admin visit', async () => {
     const router = renderRoute('/select');
-    expect(screen.getByRole('heading', { name: 'App selector' })).toBeVisible();
+    expect(await screen.findByRole('heading', { name: 'App selector' })).toBeVisible();
     expect(state.imports).toEqual({
       admin: 0,
       denial: 0,

@@ -92,6 +92,12 @@ export function useProviderBookingDetail(bookingId: string | null | undefined) {
   return useQuery({
     queryKey: providerQueryKeys.bookings.detail(bookingId ?? ''),
     queryFn: () => getProviderBookingDetail(bookingId!),
+    refetchInterval: (query) => {
+      const state = query.state.data?.execution?.state;
+      return state === 'queued' || state === 'awaiting_customer_confirmation'
+        ? LIST_REFETCH_INTERVAL_MS
+        : false;
+    },
     enabled: Boolean(bookingId),
   });
 }
@@ -121,6 +127,7 @@ function useBookingTransition(
     onSettled: () => {
       void qc.invalidateQueries({ queryKey: providerQueryKeys.bookings.root });
       void qc.invalidateQueries({ queryKey: providerQueryKeys.bids.root });
+      void qc.invalidateQueries({ queryKey: providerQueryKeys.availableRequests.root });
       for (const queryKey of extra) void qc.invalidateQueries({ queryKey });
     },
   });

@@ -1,0 +1,83 @@
+import type { AnnualPlan, ProviderMapAccess } from '@homeservicemarketplace/contracts';
+import type { PrismaTx } from '@homeservicemarketplace/database';
+import type { MarketplaceWindow } from '../../../shared/geo/marketplace-window';
+import { isAnnualMarket, resolveAnnualMarketplace } from '../../annual-plans/annual-plan-resolver';
+import { jobCapacity } from '../../bookings/job-capacity';
+import { eligibleSpecialties, feedCategoryScope } from './feed-category-scope';
+
+interface ProviderScope {
+  id: string;
+  serviceAreaCountryCode?: string | null;
+  serviceAreaCountry?: string | null;
+  primaryServiceCategoryId?: string | null;
+  serviceCategories?: readonly { serviceCategoryId: string }[];
+}
+
+export interface MarketplaceAccess {
+  plan: AnnualPlan;
+  window: MarketplaceWindow;
+  capacity: ReturnType<typeof jobCapacity>;
+}
+
+/** One bounded set of reads per page of fan-out, also used by both feeds
+ * and bid submission (inside the latter's lifecycle transaction). */
+export async function loadMapAccess(
+  db: PrismaTx,
+  profiles: readonly ProviderScope[],
+  now = new Date(),
+): Promise<Map<string, MarketplaceAccess>> {
+  const ids = profiles.filter(isAnnualMarket).map((p) => p.id);
+  const access = new Map<string, MarketplaceAccess>();
+  if (ids.length === 0) return access;
+  const { plans, counts } = await resolveAnnualMarketplace(db, ids, now);
+  for (const id of ids) {
+    const plan = plans.get(id);
+    const jobs = counts.get(id);
+    if (!plan || !jobs) throw new Error('Missing annual marketplace entitlements.');
+    const capacity = jobCapacity(jobs, plan);
+    const window: MarketplaceWindow = {
+      providerId: id,
+      directBookingEnabled: plan.directBookingEnabled,
+      now,
+      mapDelayMinutes: plan.mapDelayMinutes,
+      maxRadiusKm: plan.maxRadiusKm,
+      canStart: capacity.canStart,
+      canQueue: capacity.canQueue,
+    };
+    access.set(id, { plan, window, capacity });
+  }
+  return access;
+}
+
+export function marketCategories(
+  profile: ProviderScope,
+  access: MarketplaceAccess | undefined,
+  requested?: string | null,
+) {
+  const ids = (profile.serviceCategories ?? []).map((link) => link.serviceCategoryId);
+  const effective = access
+    ? eligibleSpecialties(ids, profile.primaryServiceCategoryId, access.plan.maxSpecialties)
+    : ids;
+  return feedCategoryScope(effective, requested);
+}
+
+export function toMapAccess(
+  access: MarketplaceAccess,
+  radiusKm: number | null,
+  nextVisibleAt?: Date | null,
+): ProviderMapAccess {
+  const { capacity, plan } = access;
+  return {
+    activeJobs: capacity.active,
+    maxConcurrentActiveJobs: plan.maxConcurrentActiveJobs,
+    queuedJobs: capacity.queued,
+    maxScheduledJobs: plan.allowScheduledQueueWhenBusy ? plan.maxScheduledJobs : 0,
+    canStart: capacity.canStart,
+    canQueue: capacity.canQueue,
+    mapDelayMinutes: plan.mapDelayMinutes,
+    radiusKm,
+    priorityAlerts: plan.priorityAlerts,
+    directBookingEnabled: plan.directBookingEnabled,
+    nextVisibleAt: nextVisibleAt?.toISOString() ?? null,
+  };
+}

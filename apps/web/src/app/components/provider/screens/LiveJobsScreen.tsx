@@ -22,6 +22,8 @@ import { countryName } from '../../../features/provider-onboarding-v2/copy/marke
 
 import { mapAvailableJobToLegacy } from '../../../../lib/provider/available-jobs-adapter';
 import { RequestMediaGallery } from '../../ds/RequestMediaGallery';
+import { DeclineDirectRequest } from '../../../features/certified-directory/DeclineDirectRequest';
+import { MapAccessBanner } from './MapAccessBanner';
 import { RequestNotes } from '../../ds/RequestNotes';
 import { PullUpControl } from '../PullUpControl';
 import { resolveMediaUrl } from '../../../../lib/media-url';
@@ -504,6 +506,13 @@ function JobDetailOverlay({
           tabIndex={0}
           className="min-h-0 overflow-y-auto overscroll-contain px-5 pb-4 space-y-4 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-600"
         >
+          {req.isDirectBooking && (
+            <p className="rounded-xl bg-amber-100 p-3 text-sm font-bold text-amber-950">
+              {lang === 'ar'
+                ? 'طلب مباشر لك وحدك. أرسل السعر للعميل لتأكيد الحجز.'
+                : 'Private request for you. Send your price for customer approval.'}
+            </p>
+          )}
           <div className="flex flex-wrap gap-2">
             <div className="flex min-w-36 flex-1 items-center rounded-2xl bg-slate-50 px-3 py-2.5 dark:bg-slate-700">
               <RequestDistance
@@ -538,6 +547,7 @@ function JobDetailOverlay({
             description={lang === 'ar' ? req.descriptionAr : req.description}
             lang={lang}
           />
+          {req.isDirectBooking && <DeclineDirectRequest requestId={req.id} onDismiss={onClose} />}
         </div>
 
         {/* Long descriptions scroll independently of both actions. */}
@@ -658,6 +668,7 @@ export function LiveJobsScreen() {
     setGroupIds(null);
     seenRequestIdsRef.current = null;
   }, [workAreaKey]);
+  const mapAccess = availableRequestsQuery.data?.pages[0]?.mapAccess;
   const latestRequests = availableRequestsQuery.data?.pages[0]?.items;
   useEffect(() => {
     if (!latestRequests) return;
@@ -671,10 +682,19 @@ export function LiveJobsScreen() {
     }
     const fresh = ids.filter((id) => !seen.has(id));
     if (fresh.length > 0) {
-      toast.success(lang === 'ar' ? 'طلب خدمة جديد بالقرب منك!' : 'New job nearby!');
+      const priority =
+        mapAccess?.priorityAlerts &&
+        latestRequests.some((item) => fresh.includes(item.id) && item.scheduleType === 'ASAP');
+      if (priority)
+        toast.info(
+          lang === 'ar'
+            ? 'تنبيه أولوية · طلب فوري بالقرب منك'
+            : 'Priority alert · Immediate request nearby',
+        );
+      else toast.success(lang === 'ar' ? 'طلب خدمة جديد بالقرب منك!' : 'New job nearby!');
     }
     seenRequestIdsRef.current = new Set(ids);
-  }, [latestRequests, lang]);
+  }, [latestRequests, lang, mapAccess?.priorityAlerts]);
 
   // Map status pill: the provider's configured service area. With none
   // (or before the profile loads) it says so; it is not a presence claim.
@@ -908,12 +928,26 @@ export function LiveJobsScreen() {
     }
   };
 
+  const mapControlsVisible = !sheetOpen && !detailReq && !biddingReq;
   return (
     // Clip emerging sheets without creating a scroll container. Focusing a
     // note while the sheet enters must never scroll the entire workspace.
     <div className="absolute inset-0 flex flex-col overflow-clip">
-      {/* Map */}
-      <div className="flex-1 relative isolate overflow-hidden" data-testid="provider-jobs-map-area">
+      {/* Reserve space above the map for plan limits. The grouping controls,
+          popups and pin fitting all use coordinates relative to the map. */}
+      {mapAccess && !feedError && mapControlsVisible && (
+        <div className="mx-auto w-full max-w-lg shrink-0 px-4 py-2 [@media(max-height:500px)]:hidden">
+          <MapAccessBanner
+            access={mapAccess}
+            ar={lang === 'ar'}
+            refresh={availableRequestsQuery.refetch}
+          />
+        </div>
+      )}
+      <div
+        className="flex-1 min-h-0 relative isolate overflow-hidden"
+        data-testid="provider-jobs-map-area"
+      >
         {/* Isolate Leaflet panes and map controls below every request sheet. */}
         {dynamicCenter === null ? (
           <div
@@ -982,7 +1016,7 @@ export function LiveJobsScreen() {
           </MapContainer>
         )}
 
-        {tileFailed && (
+        {tileFailed && mapControlsVisible && (
           <div
             role="status"
             className="absolute bottom-28 start-4 end-4 z-[900] rounded-xl bg-white/95 p-3 text-center text-sm text-slate-800 shadow dark:bg-slate-800/95 dark:text-white"
@@ -1038,7 +1072,7 @@ export function LiveJobsScreen() {
           </div>
         </div>
 
-        {dynamicCenter && !sheetOpen && !detailReq && !biddingReq && (
+        {dynamicCenter && mapControlsVisible && (
           <div className="pointer-events-none absolute start-4 end-4 top-[66px] z-[900] flex items-center justify-between gap-2">
             <div className="pointer-events-auto">
               <JobClusterRadiusSelect {...clusterPreference} compact />
@@ -1070,7 +1104,7 @@ export function LiveJobsScreen() {
           </div>
         )}
 
-        {!sheetOpen && !detailReq && !biddingReq && (
+        {mapControlsVisible && (
           <div className="pointer-events-none absolute inset-x-0 bottom-4 z-[1000] flex justify-center px-4">
             <PullUpControl
               label={L.drag}
@@ -1139,6 +1173,15 @@ export function LiveJobsScreen() {
 
             {/* Leads list */}
             <div className="flex-1 overflow-y-auto px-4 pb-4" style={{ scrollbarWidth: 'none' }}>
+              {mapAccess && !feedError && (
+                <div className="mb-3">
+                  <MapAccessBanner
+                    access={mapAccess}
+                    ar={lang === 'ar'}
+                    refresh={availableRequestsQuery.refetch}
+                  />
+                </div>
+              )}
               {!groupIds && (
                 <div className="mb-3 rounded-xl bg-blue-50 p-3 text-xs leading-relaxed text-slate-600 dark:bg-slate-700 dark:text-slate-200">
                   <p>{L.feedScope}</p>
@@ -1182,7 +1225,15 @@ export function LiveJobsScreen() {
                     whileTap={{ scale: 0.98 }}
                     role="button"
                     tabIndex={0}
-                    aria-label={lang === 'ar' ? req.serviceAr : req.service}
+                    aria-label={
+                      req.isDirectBooking
+                        ? lang === 'ar'
+                          ? req.serviceAr + ' · طلب خاص'
+                          : req.service + ' · Private request'
+                        : lang === 'ar'
+                          ? req.serviceAr
+                          : req.service
+                    }
                     data-testid={`job-card-${req.id}`}
                     onClick={() => setDetailReq(req)}
                     onKeyDown={(e: React.KeyboardEvent<HTMLDivElement>) => {
@@ -1202,6 +1253,11 @@ export function LiveJobsScreen() {
                           <p className="wrap-anywhere text-base font-bold text-slate-900 dark:text-white">
                             {lang === 'ar' ? req.serviceAr : req.service}
                           </p>
+                          {req.isDirectBooking && (
+                            <span className="rounded-lg bg-amber-100 px-2 py-1 text-xs font-bold text-amber-950">
+                              {lang === 'ar' ? 'طلب خاص' : 'Private request'}
+                            </span>
+                          )}
                           {req.urgency === 'urgent' && (
                             <span
                               className="px-1.5 py-0.5 rounded-lg bg-red-100 dark:bg-red-900/40 text-red-600 dark:text-red-400"

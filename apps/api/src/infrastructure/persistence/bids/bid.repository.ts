@@ -211,7 +211,7 @@ export class BidRepository {
           },
         },
         // Booking.bidId is unique: one indexed lookup per row, in this query.
-        booking: { select: { id: true, status: true, deletedAt: true } },
+        booking: { select: { id: true, status: true, deletedAt: true, execution: true } },
       },
     });
   }
@@ -239,6 +239,7 @@ export class BidRepository {
       requestId: string;
       providerId: string;
       amount: number;
+      isPriorityRanked?: boolean;
       /** K02 — required; there is no USD (or any) fallback. */
       currency: string;
       /** K02 — the approved minor-unit scale of `currency`. */
@@ -253,6 +254,7 @@ export class BidRepository {
       data: {
         requestId: input.requestId,
         providerId: input.providerId,
+        isPriorityRanked: input.isPriorityRanked ?? false,
         amount: input.amount,
         currency: input.currency,
         amountScale: input.amountScale,
@@ -352,11 +354,10 @@ export function orderByForSort(sort: BidSortKey | undefined): Prisma.BidOrderByW
       return [{ submittedAt: 'desc' }, { id: 'desc' }];
     case 'recommended':
     default:
-      // Badged bids first (BidBadge values sort lexicographically
-      // BEST_MATCH < BEST_VALUE < FASTEST so we use desc to put
-      // null last), then highest-rated, then cheapest, then a stable
-      // id tiebreak.
+      // Priority is captured at submission and only affects the recommended
+      // order. Never override an explicit price, rating or time preference.
       return [
+        { isPriorityRanked: 'desc' },
         { badge: 'asc' },
         { provider: { ratingAvg: 'desc' } },
         { amount: 'asc' },

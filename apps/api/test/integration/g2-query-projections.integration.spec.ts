@@ -176,6 +176,10 @@ dbDescribe('G2 bounded query projections (real PostgreSQL)', () => {
         serviceCategoryId,
       })),
     });
+    await prisma.providerProfile.update({
+      where: { id: provider },
+      data: { primaryServiceCategoryId: category },
+    });
     await prisma.providerCategoryApplication.create({
       data: {
         id: id('application'),
@@ -647,6 +651,7 @@ dbDescribe('G2 bounded query projections (real PostgreSQL)', () => {
         select: {
           id: true,
           userId: true,
+          primaryServiceCategoryId: true,
           serviceAreaCountry: true,
           serviceAreaCountryCode: true,
           serviceAreaLat: true,
@@ -669,6 +674,61 @@ dbDescribe('G2 bounded query projections (real PostgreSQL)', () => {
         pendingCategory,
       );
     });
+  });
+
+  it('reuses verified city centers in one profile read without widening the work area', async () => {
+    const { resolveDistanceOrigin } =
+      require('../../src/modules/provider/request-distance') as typeof import('../../src/modules/provider/request-distance');
+    const rollback = new Error('rollback fixture-only city');
+    await expect(
+      prisma.$transaction(async (tx) => {
+        const cityId = id('display-city');
+        await tx.city.create({
+          data: {
+            id: cityId,
+            cityKey: 'fixture city',
+            labelEn: 'Fixture City',
+            labelAr: 'مدينة تجريبية',
+            countryCode: 'SY',
+            aliases: ['fixture alias'],
+            latitude: 36.2,
+            longitude: 37.1,
+          },
+        });
+        const update = (data: Prisma.ProviderProfileUncheckedUpdateInput) =>
+          tx.providerProfile.update({ where: { id: provider }, data });
+        await update({
+          serviceAreaCity: 'Fixture City',
+          serviceAreaCountryCode: 'SY',
+          serviceAreaCityId: cityId,
+          serviceAreaLat: null,
+          serviceAreaLng: null,
+        });
+        const read = () => profiles.findMarketplaceProfileByUserId(id('provider-user'), tx);
+        const origin = async () => resolveDistanceOrigin((await read())!, profiles, tx);
+        const estimated = { lat: 36.2, lng: 37.1, estimated: true };
+        expect(await countSelects(1, origin)).toEqual(estimated);
+        expect(await read()).toMatchObject({ serviceAreaLat: null, serviceAreaLng: null });
+
+        // An alias still requires the regular catalog validator. Country
+        // and name mismatches must not expose the joined reference point.
+        await update({ serviceAreaCity: 'Fixture Alias' });
+        expect(await countSelects(2, origin)).toEqual(estimated);
+        await update({ serviceAreaCity: 'Other City' });
+        expect(await origin()).toBeNull();
+        await update({ serviceAreaCity: 'Fixture City', serviceAreaCountryCode: 'SA' });
+        expect(await origin()).toBeNull();
+        await update({ serviceAreaCountryCode: 'SY', serviceAreaLat: 36.3, serviceAreaLng: 37.2 });
+        expect(await countSelects(1, origin)).toEqual({ lat: 36.3, lng: 37.2, estimated: false });
+
+        await update({ serviceAreaLat: null, serviceAreaLng: null });
+        await tx.city.update({ where: { id: cityId }, data: { isActive: false } });
+        expect(await origin()).toBeNull();
+        await tx.city.update({ where: { id: cityId }, data: { isActive: true, latitude: null } });
+        expect(await countSelects(1, origin)).toBeNull();
+        throw rollback;
+      }),
+    ).rejects.toBe(rollback);
   });
 
   it('retains missing/deleted/empty profile behavior and nullable area fields', async () => {
@@ -702,6 +762,7 @@ dbDescribe('G2 bounded query projections (real PostgreSQL)', () => {
           id: id('empty-provider'),
           userId: id('empty-user'),
           serviceCategories: [],
+          primaryServiceCategoryId: null,
           serviceAreaCountry: null,
           serviceAreaCountryCode: null,
           serviceAreaCity: null,
@@ -756,19 +817,25 @@ dbDescribe('G2 bounded query projections (real PostgreSQL)', () => {
     try {
       const tables = [
         'User',
+        'City',
         'ProviderProfile',
         'ServiceCategory',
         'ProviderProfileServiceCategory',
         'ServiceRequest',
         'Bid',
         'Booking',
+        'JobExecution',
       ] as const;
       for (const table of tables) {
         // Identifiers are exclusively this constant fixture allowlist. Values
         // remain bound parameters; no request input reaches Prisma.raw.
         const tableName = db.Prisma.raw(`"${table}"`);
         const ownerColumn = db.Prisma.raw(
-          table === 'ProviderProfileServiceCategory' ? '"providerProfileId"' : '"id"',
+          table === 'ProviderProfileServiceCategory'
+            ? '"providerProfileId"'
+            : table === 'JobExecution'
+              ? '"bookingId"'
+              : '"id"',
         );
         await isolated.$executeRaw(
           db.Prisma
@@ -786,6 +853,9 @@ dbDescribe('G2 bounded query projections (real PostgreSQL)', () => {
       await isolated.booking.update({
         where: { id: id('dated-high') },
         data: { priceAmount: 7777, updatedAt: date(15) },
+      });
+      await isolated.jobExecution.create({
+        data: { bookingId: id('dated-high'), markedFinishedAt: date(12), completedAt: date(13) },
       });
       await isolated.serviceRequest.update({
         where: { id: id('empty-request') },
@@ -812,6 +882,12 @@ dbDescribe('G2 bounded query projections (real PostgreSQL)', () => {
         id('provider-user'),
       );
       expect(providerPage.find((row) => row.id === id('dated-high'))?.priceAmount).toBe(7777);
+      expect(providerPage.find((row) => row.id === id('dated-high'))?.execution).toEqual({
+        queued: false,
+        markedFinishedAt: date(12),
+        autoCloseAt: null,
+        autoClosed: false,
+      });
       expect(financialPage.find((row) => row.id === id('dated-high'))?.priceAmount).toBe(7777);
       expect(seekerPage.find((row) => row.id === id('empty-request'))?.customServiceText).toBe(
         'Isolated request',
@@ -929,6 +1005,7 @@ dbDescribe('G2 bounded query projections (real PostgreSQL)', () => {
         'ServiceRequest',
         'Bid',
         'Booking',
+        'JobExecution',
       ] as const;
       for (const table of tables) {
         const name = db.Prisma.raw(`"${table}"`);
@@ -936,6 +1013,8 @@ dbDescribe('G2 bounded query projections (real PostgreSQL)', () => {
           db.Prisma
             .sql`CREATE TEMPORARY TABLE ${name} (LIKE ${sourceSchema}.${name} INCLUDING ALL)`,
         );
+        // This one-to-one relation is populated from the amplified booking IDs below.
+        if (table === 'JobExecution') continue;
         await isolated.$executeRaw(
           db.Prisma
             .sql`INSERT INTO ${name} SELECT * FROM ${sourceSchema}.${name} WHERE "id" LIKE ${`${prefix}%`}`,
@@ -977,6 +1056,10 @@ dbDescribe('G2 bounded query projections (real PostgreSQL)', () => {
         FROM ${sourceSchema}."Bid" source CROSS JOIN generate_series(1, 1600) generation(n)
         WHERE source."id" LIKE ${`${prefix}%`}
       `);
+      await isolated.$executeRaw(db.Prisma.sql`
+        INSERT INTO "JobExecution" ("bookingId")
+        SELECT id FROM "Booking"
+      `);
       for (const table of tables) {
         const name = db.Prisma.raw(`"${table}"`);
         await isolated.$executeRaw(db.Prisma.sql`ANALYZE ${name}`);
@@ -985,7 +1068,7 @@ dbDescribe('G2 bounded query projections (real PostgreSQL)', () => {
         );
         rowCounts[table] = Number(count.count);
       }
-      for (const table of ['ServiceRequest', 'Booking', 'Bid']) {
+      for (const table of ['ServiceRequest', 'Booking', 'Bid', 'JobExecution']) {
         expect(rowCounts[table]).toBeGreaterThan(5_000);
       }
 

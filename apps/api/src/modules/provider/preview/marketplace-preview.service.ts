@@ -107,7 +107,7 @@ export class MarketplacePreviewService {
     const take = Math.min(policy.pageSize, policy.maxItems - offset);
 
     const rows = (await this.prisma.client.serviceRequest.findMany({
-      where: { status: 'OPEN_FOR_BIDS', deletedAt: null },
+      where: { status: 'OPEN_FOR_BIDS', deletedAt: null, targetProviderId: null },
       // Named columns only. See the note at the top of this file: what is not
       // selected cannot leak.
       select: {

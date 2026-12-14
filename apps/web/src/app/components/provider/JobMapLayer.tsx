@@ -60,11 +60,13 @@ function JobMarker({
 }) {
   const ar = lang === 'ar';
   const name = ar ? job.serviceAr : job.service;
+  const privateLabel = ar ? 'طلب خاص' : 'Private request';
+  const pinLabel = job.isDirectBooking ? name + ' · ' + privateLabel : name;
   const count = job.bidsCount ?? job.bids.length;
   const tone = count ? 'bg-amber-600' : job.urgency === 'urgent' ? 'bg-red-600' : 'bg-blue-600';
   const icon = useMemo(
-    () => markerIcon(name, job.serviceIcon, false, tone),
-    [name, job.serviceIcon, tone],
+    () => markerIcon(pinLabel, job.serviceIcon, false, tone),
+    [pinLabel, job.serviceIcon, tone],
   );
   return (
     <Marker position={[job.lat, job.lng]} keyboard={false} icon={icon}>
@@ -88,6 +90,11 @@ function JobMarker({
                   : 'Awaiting bids'}
             </span>
           </div>
+          {job.isDirectBooking && (
+            <p className="mb-2 rounded-lg bg-amber-100 px-2 py-1 text-xs font-bold text-amber-950">
+              {privateLabel}
+            </p>
+          )}
           <RequestDistance
             distanceKm={job.distanceKm}
             estimatedDistanceKm={job.estimatedDistanceKm}

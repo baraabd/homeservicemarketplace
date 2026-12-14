@@ -100,6 +100,7 @@ import { INTAKE_TEST_CATALOG, intakeTestView } from '../../features/request-inta
 // ─────────────────────────────────────────────────────────────────────────────
 
 function renderWizard(opts?: {
+  target?: { handle: string; name: string; queued: boolean };
   categoryId?: string | null;
   service?: string;
   requester?: { displayName: string; isProvider: boolean };
@@ -112,6 +113,7 @@ function renderWizard(opts?: {
     <QueryClientProvider client={qc}>
       <LanguageProvider>
         <JobWizardModal
+          target={opts?.target}
           service={opts?.service ?? 'Plumbing'}
           categoryId={opts?.categoryId === undefined ? 'cat-plumbing' : opts.categoryId}
           requester={opts?.requester ?? { displayName: 'Customer One', isProvider: false }}
@@ -205,6 +207,30 @@ async function advanceToStep2() {
 async function awaitDefaultAddressFilled() {
   await waitFor(() => expect(screen.getByDisplayValue(COMPOSED_DEFAULT)).toBeInTheDocument());
 }
+
+it('sends a private request only to the chosen directory handle without offering public uploads', async () => {
+  const target = { handle: 'de092fa9-1408-4701-9ae3-411bd2baf974', name: 'Ayman', queued: true };
+  mock.onGet('/v1/me/addresses').reply(200, { items: [DEFAULT_ADDRESS] });
+  mock
+    .onPost('/v1/me/requests')
+    .reply(201, { id: 'req-private', isDirectBooking: true, status: 'OPEN_FOR_BIDS' });
+  renderWizard({ target });
+  expect(screen.queryByTestId('job-wizard-media-input')).toBeNull();
+  const next = await screen.findByRole('button', { name: /next step/i });
+  await waitFor(() => expect(next).not.toBeDisabled());
+  fireEvent.click(next);
+  const post = await screen.findByRole('button', { name: 'Send private request' });
+  await awaitDefaultAddressFilled();
+  expect(screen.getByTestId('request-publication-account')).toHaveTextContent(target.name);
+  expect(screen.queryByText(/eligible professionals in your area/i)).toBeNull();
+  fireEvent.click(post);
+  await screen.findByRole('heading', { name: 'Private request sent' });
+  expect(JSON.parse(mock.history.post[0].data as string)).toMatchObject({
+    targetProviderHandle: target.handle,
+    categoryId: 'cat-plumbing',
+    mediaAssetIds: [],
+  });
+});
 
 describe('JobWizardModal — structured publication', () => {
   const intakeRoot = '/v1/me/request-intakes';
@@ -478,6 +504,7 @@ describe('JobWizardModal — ASAP', () => {
     await advanceToStep2();
     const account = screen.getByTestId('request-publication-account');
     expect(account).toHaveTextContent('Customer One');
+    expect(account).toHaveTextContent('Eligible professionals in your area');
     expect(account).not.toHaveTextContent('job opportunities');
   });
 

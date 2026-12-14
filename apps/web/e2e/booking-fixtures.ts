@@ -19,8 +19,8 @@ import {
 //
 // A seeker registers through the public endpoints and posts a request, a
 // provider bids, the seeker accepts, each through its own guarded endpoint.
-// Only the provider's admin approval, which is accepted elsewhere, is written
-// directly, exactly as R07 and R11 do.
+// The fixtures set the provider approval and elapsed map waiting time.
+// Every lifecycle transition still goes through its own guarded endpoint.
 
 export async function withDb<T>(fn: (client: Client) => Promise<T>): Promise<T> {
   const url = process.env.DATABASE_URL;
@@ -32,6 +32,28 @@ export async function withDb<T>(fn: (client: Client) => Promise<T>): Promise<T> 
   } finally {
     await client.end();
   }
+}
+
+/** Advance only this newly published synthetic request past the seeded
+ * Basic delay. Keep eligibility, visibility, bidding and lifecycle writes real. */
+export async function elapseMapDelay(requestId: string, seeker: Account): Promise<void> {
+  if (
+    !seeker.email.endsWith('@itest.local') ||
+    !['127.0.0.1', 'localhost', '[::1]'].includes(new URL(REAL_API).hostname)
+  ) {
+    throw new Error('Only isolated loopback fixtures may advance the map clock.');
+  }
+  await withDb(async (db) => {
+    const result = await db.query(
+      `UPDATE "ServiceRequest" request
+        SET "createdAt" = "createdAt" - INTERVAL '15 minutes 1 second'
+        WHERE request.id = $1 AND status = 'OPEN_FOR_BIDS'
+          AND "targetProviderId" IS NULL
+          AND "seekerUserId" = (SELECT id FROM "User" WHERE email = $2)`,
+      [requestId, seeker.email],
+    );
+    expect(result.rowCount).toBe(1);
+  });
 }
 
 export interface Seeker extends Account {
@@ -136,6 +158,7 @@ export async function scheduledBooking(
   seeker: Seeker,
   provider: Account,
   categoryId: string,
+  options: { waitForAnnouncementDispatch?: boolean } = {},
 ): Promise<string> {
   const request = await api<{ id: string; currency: string; amountScale: number }>(
     seeker.jar,
@@ -159,6 +182,27 @@ export async function scheduledBooking(
     /^[A-Z]{3}$/,
   );
   expect(request.body.amountScale).toBe(2);
+  if (options.waitForAnnouncementDispatch) {
+    // Let the real worker schedule Basic alerts while the new request is
+    // still inside its delay. Advancing its timestamp first could create a
+    // third, unrelated notification just before the provider places the bid.
+    await expect
+      .poll(
+        () =>
+          withDb(async (db) => {
+            const result = await db.query(
+              `SELECT status FROM "OutboxEvent"
+               WHERE "aggregateType" = 'ServiceRequest' AND "aggregateId" = $1
+                 AND "eventType" = 'request.available'`,
+              [request.body.id],
+            );
+            return result.rows.map((row) => row.status);
+          }),
+        { timeout: 30_000 },
+      )
+      .toEqual(['PROCESSED']);
+  }
+  await elapseMapDelay(request.body.id, seeker);
   const bid = await api<{ bid: { id: string } }>(provider.jar, '/v1/provider/bids', {
     method: 'POST',
     body: {
@@ -187,6 +231,18 @@ export async function providerMoves(
     method: 'POST',
   });
   expect(moved.status, `${to}: ${JSON.stringify(moved.body)}`).toBeLessThan(300);
+}
+
+export async function confirmCashPayment(seeker: Account, bookingId: string): Promise<void> {
+  const result = await api<BookingDetail>(seeker.jar, `/v1/me/bookings/${bookingId}/confirm-cash`, {
+    method: 'POST',
+  });
+  expect(result.status, JSON.stringify(result.body)).toBe(200);
+  expect(result.body).toMatchObject({
+    id: bookingId,
+    status: 'COMPLETED',
+    execution: { state: 'completed', commissionAmountSyp: 0, paymentMethod: 'CASH' },
+  });
 }
 
 export async function applySession(context: BrowserContext, jar: Jar): Promise<void> {
@@ -220,6 +276,8 @@ export async function completeBookingAfterApproval(account: Account): Promise<vo
     ['complete', 'COMPLETED'],
   ] as const) {
     await providerMoves(account, bookingId, action);
+    if (action === 'complete' && draft.body.data.serviceAreaCountryCode === 'SY')
+      await confirmCashPayment(seeker, bookingId);
     const observed = await api<BookingDetail>(seeker.jar, `/v1/me/bookings/${bookingId}`);
     expect(observed.status).toBe(200);
     expect(observed.body).toMatchObject({ id: bookingId, status });

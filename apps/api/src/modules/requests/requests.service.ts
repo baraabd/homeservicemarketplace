@@ -33,6 +33,7 @@ import {
   requestCurrency,
 } from '../../shared/geo/market-pricing';
 import { APPROVED_CURRENCY_SCALES } from '@homeservicemarketplace/contracts';
+import { CertifiedDirectoryService } from './certified-directory.service';
 import { RequestIntakeService } from '../request-intake/request-intake.service';
 
 // Default page size when the query carries no explicit limit. Matches
@@ -61,6 +62,7 @@ export class RequestsService {
     // Optional only for existing isolated legacy constructors. RequestsModule
     // always supplies this service; intake-bearing calls fail closed without it.
     @Optional() private readonly intakes?: RequestIntakeService,
+    @Optional() private readonly directory?: CertifiedDirectoryService,
   ) {}
 
   // ─── list ──────────────────────────────────────────────────────────────────
@@ -110,6 +112,23 @@ export class RequestsService {
         503,
       );
     }
+    if (input.targetProviderHandle !== undefined) {
+      this.requireDirectory();
+      // Legacy attachment URLs are anonymously readable. They must never be
+      // used to transmit a private invitation's photographs.
+      if (
+        !input.targetProviderHandle ||
+        input.mediaAssetIds?.length ||
+        !input.categoryId ||
+        input.customServiceText
+      ) {
+        throw new AppError(
+          'VALIDATION_ERROR',
+          'A private request requires one listed specialty and no public attachments.',
+          400,
+        );
+      }
+    }
     this.intakes?.assertPublicationInput(input);
     this.assertHasService(input.categoryId, input.customServiceText);
     this.assertHasLocation(input.addressId, input.manualAddress);
@@ -129,12 +148,14 @@ export class RequestsService {
       const replay = await this.requests.findByIdempotencyKey(seekerUserId, input.idempotencyKey);
       if (replay) {
         await this.intakes?.assertReplayBinding(replay.id, input.intakeId);
+        await this.checkAudience(replay, input);
         return toSummary(replay);
       }
     }
     if (intakeReplayId) {
       const replay = await this.requests.findOwned(intakeReplayId, seekerUserId);
       if (!replay) throw new AppError('NOT_FOUND', 'Request not found.', 404);
+      await this.checkAudience(replay, input);
       return toSummary(replay);
     }
 
@@ -151,11 +172,21 @@ export class RequestsService {
         if (intake?.kind === 'replay') {
           const replay = await this.requests.findOwned(intake.requestId, seekerUserId, tx);
           if (!replay) throw new AppError('NOT_FOUND', 'Request not found.', 404);
+          await this.checkAudience(replay, input, tx);
           return replay;
         }
         const categoryId = await this.resolveCategory(input.categoryId ?? null, tx);
         const { addressId, snapshot } = await this.resolveAddress(seekerUserId, input, tx);
         const pricing = requestMarketPrice(snapshot.country);
+        const direct = input.targetProviderHandle
+          ? await this.requireDirectory().resolveTarget(
+              tx,
+              seekerUserId,
+              { handle: input.targetProviderHandle },
+              categoryId,
+              snapshot,
+            )
+          : null;
 
         // R06 — resolve the attachments from MediaAsset rows the seeker owns.
         // Anything unknown, foreign, unfinished, expired or already attached
@@ -171,6 +202,7 @@ export class RequestsService {
           {
             seekerUserId,
             categoryId,
+            ...(direct ? { targetProviderId: direct.id } : {}),
             customServiceText: intake ? null : (input.customServiceText ?? null),
             description: intake?.description ?? input.description ?? null,
             idempotencyKey: input.idempotencyKey ?? null,
@@ -201,6 +233,7 @@ export class RequestsService {
             requestId: row.id,
             actorUserId: seekerUserId,
             type: ServiceRequestEventType.REQUEST_CREATED,
+            ...(direct ? { metadata: { type: 'direct_booking', mode: direct.mode } } : {}),
           },
           tx,
         );
@@ -254,6 +287,7 @@ export class RequestsService {
         const replay = await this.requests.findByIdempotencyKey(seekerUserId, input.idempotencyKey);
         if (replay) {
           await this.intakes?.assertReplayBinding(replay.id, input.intakeId);
+          await this.checkAudience(replay, input);
           return toSummary(replay);
         }
       }
@@ -387,6 +421,17 @@ export class RequestsService {
         return existing;
       }
 
+      if (existing.targetProviderId) {
+        if (merged.customServiceText)
+          throw new AppError('VALIDATION_ERROR', 'Choose a listed specialty.', 400);
+        await this.requireDirectory().resolveTarget(
+          tx,
+          seekerUserId,
+          { id: existing.targetProviderId },
+          merged.categoryId,
+          merged.addressSnapshot as unknown as AddressSnapshot,
+        );
+      }
       const result = await this.requests.updateOwned(
         requestId,
         seekerUserId,
@@ -470,6 +515,15 @@ export class RequestsService {
       if (existing.status !== ServiceRequestStatus.CANCELLED) {
         throw new AppError('CONFLICT', 'Only cancelled requests can be reopened.', 409);
       }
+      if (existing.targetProviderId) {
+        await this.requireDirectory().resolveTarget(
+          tx,
+          seekerUserId,
+          { id: existing.targetProviderId },
+          existing.categoryId,
+          existing.addressSnapshot as unknown as AddressSnapshot,
+        );
+      }
       const result = await this.requests.setStatusOwned(
         requestId,
         seekerUserId,
@@ -480,7 +534,7 @@ export class RequestsService {
       if (result.count === 0) {
         throw new AppError('CONFLICT', 'Only cancelled requests can be reopened.', 409);
       }
-      await this.events.create(
+      const event = await this.events.create(
         {
           requestId,
           actorUserId: seekerUserId,
@@ -488,6 +542,29 @@ export class RequestsService {
         },
         tx,
       );
+      if (existing.targetProviderId) {
+        const address = existing.addressSnapshot as unknown as AddressSnapshot;
+        await this.outbox.enqueue(
+          {
+            aggregateType: 'ServiceRequest',
+            aggregateId: requestId,
+            eventType: OutboxEventType.REQUEST_AVAILABLE,
+            payload: {
+              requestId,
+              seekerUserId,
+              categoryId: existing.categoryId,
+              categoryLabel: existing.category?.labelEn ?? 'service',
+              city: address.city,
+              cityKey: existing.locationCityKey,
+              lat: existing.locationLat,
+              lng: existing.locationLng,
+              reopenEventId: event.id,
+            },
+            dedupeKey: 'request-available:' + requestId + ':reopen:' + event.id,
+          },
+          tx,
+        );
+      }
       const reloaded = await this.requests.findOwned(requestId, seekerUserId, tx);
       if (!reloaded) {
         throw new AppError('NOT_FOUND', 'Request not found.', 404);
@@ -517,6 +594,26 @@ export class RequestsService {
   }
 
   // ─── invariants ────────────────────────────────────────────────────────────
+  private requireDirectory() {
+    if (!this.directory)
+      throw new AppError('DEPENDENCY_UNAVAILABLE', 'Private requests are unavailable.', 503);
+    return this.directory;
+  }
+
+  private async checkAudience(
+    request: ServiceRequestWithCategory,
+    input: CreateServiceRequestRequest,
+    tx?: Prisma.TransactionClient,
+  ) {
+    if (request.targetProviderId || input.targetProviderHandle) {
+      await this.requireDirectory().assertReplay(
+        request.targetProviderId,
+        input.targetProviderHandle,
+        tx,
+      );
+    }
+  }
+
   private async requirePublicationAccess(userId: string, tx: Prisma.TransactionClient) {
     if (!(await this.requests.lockPublicationAccess(userId, tx))) {
       throw new AppError('FORBIDDEN', 'Customer publication access is unavailable.', 403);
@@ -721,6 +818,7 @@ function toSummary(row: ServiceRequestWithCategory): ServiceRequestSummary {
   const latestBooking = row.bookings && row.bookings.length > 0 ? row.bookings[0] : null;
   return {
     id: row.id,
+    ...(row.targetProviderId ? { isDirectBooking: true } : {}),
     currency: requestCurrency(row.currency),
     amountScale: APPROVED_CURRENCY_SCALES[requestCurrency(row.currency)],
     status: row.status,

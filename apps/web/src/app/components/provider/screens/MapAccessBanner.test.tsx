@@ -1,0 +1,68 @@
+import { act, render, screen } from '@testing-library/react';
+import { MemoryRouter } from 'react-router';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { ProviderMapAccess } from '@homeservicemarketplace/contracts';
+import { MapAccessBanner } from './MapAccessBanner';
+
+const basic: ProviderMapAccess = {
+  activeJobs: 0,
+  maxConcurrentActiveJobs: 1,
+  queuedJobs: 0,
+  maxScheduledJobs: 0,
+  canStart: true,
+  canQueue: false,
+  mapDelayMinutes: 15,
+  nextVisibleAt: null,
+  radiusKm: 3,
+  priorityAlerts: false,
+  directBookingEnabled: false,
+};
+afterEach(() => vi.useRealTimers());
+describe('marketplace plan status', () => {
+  it('counts down in RTL then asks the server for a fresh feed exactly once', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-01-01T00:00:00Z'));
+    const refresh = vi.fn();
+    render(
+      <MemoryRouter>
+        <MapAccessBanner
+          ar
+          access={{ ...basic, nextVisibleAt: '2026-01-01T00:01:02Z' }}
+          refresh={refresh}
+        />
+      </MemoryRouter>,
+    );
+    expect(screen.getByText('1:02')).toHaveAttribute('dir', 'ltr');
+    expect(screen.getByRole('link', { name: 'باقتي' })).toHaveAttribute(
+      'href',
+      '/provider/annual-plans',
+    );
+    act(() => {
+      vi.advanceTimersByTime(61000);
+    });
+    expect(screen.getByText('0:01')).toBeInTheDocument();
+    expect(refresh).not.toHaveBeenCalled();
+    act(() => {
+      vi.advanceTimersByTime(3000);
+    });
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+  it('explains capacity and the remaining kinds of eligible work', () => {
+    const access = { ...basic, activeJobs: 1, canStart: false };
+    const view = (canQueue: boolean, directBookingEnabled: boolean) => (
+      <MemoryRouter>
+        <MapAccessBanner
+          ar={false}
+          access={{ ...access, canQueue, directBookingEnabled }}
+          refresh={vi.fn()}
+        />
+      </MemoryRouter>
+    );
+    const { rerender } = render(view(false, false));
+    expect(screen.getByRole('status')).toHaveTextContent('Finish a job');
+    rerender(view(true, false));
+    expect(screen.getByRole('status')).toHaveTextContent('Scheduled requests only');
+    rerender(view(true, true));
+    expect(screen.getByRole('status')).toHaveTextContent('Scheduled and direct requests only');
+  });
+});

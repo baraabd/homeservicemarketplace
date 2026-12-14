@@ -1,3 +1,4 @@
+import type { CashExecution } from '../../../seeker/bookings/response/booking-list-item';
 import type { AddressSnapshot } from '../../../seeker/requests/response/address-snapshot';
 import type { BookingStatus } from '../../../seeker/bookings/enums/booking-status';
 import type { PricingType } from '../../../seeker/bids/enums/pricing-type';
@@ -26,6 +27,7 @@ export interface ProviderBookingServiceRef {
 // snapshot (line1 included) because acceptance has already happened —
 // the provider needs the precise location to perform the job.
 export interface ProviderBookingSummary {
+  execution?: CashExecution;
   id: string;
   requestId: string;
   bidId: string;

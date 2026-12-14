@@ -21,17 +21,12 @@ import { buildPublicProfile } from './public-profile-projection';
 // nobody edited either. So the preview is built by the same projection a public
 // route would use, and the provider is shown its literal output.
 //
-// Availability is reported separately from the projection. This build has
-// Admin portfolio review, while the customer-facing provider-profile route
-// remains unavailable. Only explicitly approved images enter the projection.
+// The signed-in directory uses the same projection with additional checks
+// for plan, standing and verification. Only approved images can be shown.
 
 /**
- * Whether the platform serves a public provider profile to customers.
- *
- * FALSE, and deliberately a constant rather than a setting: it is a statement
- * about which routes exist in this build, and an operator toggling it would be
- * able to make the UI claim a page that still 404s. The day a public route
- * ships it ships in the same deploy as this constant.
+ * Whether an anonymous public profile route is available. The certified
+ * directory requires authentication and only lists eligible providers.
  */
 export const PUBLIC_PROFILE_ROUTE_AVAILABLE = false;
 

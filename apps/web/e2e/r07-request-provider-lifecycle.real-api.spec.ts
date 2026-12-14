@@ -1,3 +1,4 @@
+import { elapseMapDelay } from './booking-fixtures';
 import { randomUUID } from 'node:crypto';
 import { Client } from 'pg';
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
@@ -225,6 +226,7 @@ test.describe('R07 request-to-provider lifecycle — real browsers, API and Post
     expect(requestRow?.cityKey).toBe('aleppo');
     expect(requestRow.description).toBe(reviewed.review.summary.en);
 
+    await elapseMapDelay(created.id, seeker);
     const eligible = await registerProvider();
     const ineligible = await registerProvider();
     await makeWorkingProvider(eligible, requestRow.categoryId, 'Aleppo', 'aleppo');
@@ -421,6 +423,7 @@ test.describe('R07 request-to-provider lifecycle — real browsers, API and Post
     );
     expect(created.status, JSON.stringify(created.body)).toBe(201);
     const requestId = created.body.id;
+    await elapseMapDelay(requestId, seeker);
 
     const first = await registerProvider();
     const second = await registerProvider();

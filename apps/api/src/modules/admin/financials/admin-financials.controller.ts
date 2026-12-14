@@ -1,4 +1,4 @@
-import { Controller, Get, HttpCode, HttpStatus, Query, UseGuards } from '@nestjs/common';
+import { Controller, Get, Header, HttpCode, HttpStatus, Query, UseGuards } from '@nestjs/common';
 import type {
   AdminFinancialsSummary,
   ListAdminFinancialsBookingsResponse,
@@ -15,7 +15,7 @@ import { ListAdminFinancialsProviderEarningsQueryDto } from './dto/list-financia
 
 // /v1/admin/financials — Sprint 6.4 read-only financials.
 //
-// Three GET routes; no mutations, no CSRF. Class-level
+// Read-only GET routes; no mutations, no CSRF. Class-level
 // JWT and role guards plus live admin membership: an old token cannot
 // keep reading financial records after its administrator role is removed.
 @UseGuards(JwtAuthGuard, RolesGuard, CurrentAdminGuard)
@@ -23,6 +23,12 @@ import { ListAdminFinancialsProviderEarningsQueryDto } from './dto/list-financia
 @Controller({ path: 'admin/financials', version: '1' })
 export class AdminFinancialsController {
   constructor(private readonly financials: AdminFinancialsService) {}
+
+  @Get('cash-jobs')
+  @Header('Cache-Control', 'private, no-store')
+  cashJobs() {
+    return this.financials.cashJobs();
+  }
 
   @Get('summary')
   @HttpCode(HttpStatus.OK)

@@ -21,6 +21,8 @@ export interface BidSummary {
   status: BidStatus;
   responseTimeMinutes: number | null;
   badge: BidBadge | null;
+  /** Subscription placement is distinct from a platform quality assessment. */
+  isPriorityRanked?: boolean;
   submittedAt: string;
   provider: ProviderBidSummary;
 }

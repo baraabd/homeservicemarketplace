@@ -3,9 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createServer, type ViteDevServer } from 'vite';
 
 const CWD = process.cwd();
-const APP_ROOT = CWD.endsWith(path.join('apps', 'web'))
-  ? CWD
-  : path.resolve(CWD, 'apps/web');
+const APP_ROOT = CWD.endsWith(path.join('apps', 'web')) ? CWD : path.resolve(CWD, 'apps/web');
 const CONTRACTS_SOURCE = path.resolve(APP_ROOT, '../../packages/contracts/src/index.ts');
 
 let server: ViteDevServer | undefined;
@@ -59,6 +57,7 @@ describe('browser contracts resolution', () => {
         'recharts',
         'leaflet',
         'pdfjs-dist',
+        'qrcode.react',
       ]),
     );
     expect(optimizer.include).not.toContain('@homeservicemarketplace/contracts');

@@ -171,7 +171,7 @@ d('Service-area matching and fan-out (real Postgres)', () => {
     locks = await acquireAdvisoryLocks([
       { resource: 'providerLifecycle' as const, mode: 'shared' as const },
       { resource: 'outbox' as const, mode: 'shared' as const },
-      { resource: 'serviceRequests' as const, mode: 'shared' as const },
+      { resource: 'serviceRequests' as const, mode: 'exclusive' as const },
     ]);
 
     // SHARED on the outbox, because this suite is a PRODUCER.
@@ -187,11 +187,10 @@ d('Service-area matching and fan-out (real Postgres)', () => {
     // mutual exclusion required: producers may run together, never alongside
     // the consumer.
 
-    // SHARED on ServiceRequest. This suite CREATES open requests, and the
-    // marketplace-preview suite reads the open-request set globally and counts
-    // distinct location cells over it — a row of ours is an extra cell to it.
-    // Shared locks are mutually compatible, so this does not serialise against
-    // any suite except that one.
+    // The global recipient scans count every active provider near Aleppo.
+    // Concurrent request fixtures (including annual cash jobs) also create
+    // eligible providers there. Exclude those writers and the global preview
+    // reader until our requests and providers have been removed.
     //
     // LAST in the canonical order (test/support/db-isolation.ts), released FIRST,
     // and never before this suite has deleted the requests it owns.
