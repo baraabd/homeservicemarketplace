@@ -1,5 +1,5 @@
 import type { AppConfigService } from '../../config/app-config.service';
-import { annualPaymentMode, annualLedgerMode } from './annual-payment-mode';
+import { annualPaymentMode, annualLedgerMode, annualSandboxEnabled } from './annual-payment-mode';
 
 describe('annual deployment and ledger boundaries', () => {
   it.each([
@@ -25,4 +25,32 @@ describe('annual deployment and ledger boundaries', () => {
       expect(annualLedgerMode(app, node)).toBe(ledger);
     },
   );
+});
+
+describe('annual simulation gate', () => {
+  it.each([
+    ['dev', 'development', true],
+    ['test', 'test', true],
+    ['dev', 'production', false],
+    ['staging', 'production', false],
+    ['staging', 'test', false],
+    ['prod', 'development', false],
+    ['prod', 'production', false],
+    ['dev', 'staging', false],
+    ['preview', 'development', false],
+  ] as const)('checks both runtime labels for %s / %s', (app, node, expected) => {
+    const runtime = jest.replaceProperty(process, 'env', {
+      ...process.env,
+      APP_ENV: app,
+      NODE_ENV: node,
+    });
+    try {
+      expect(annualSandboxEnabled()).toBe(expected);
+      expect(annualSandboxEnabled({ get: () => 'production' } as unknown as AppConfigService)).toBe(
+        false,
+      );
+    } finally {
+      runtime.restore();
+    }
+  });
 });

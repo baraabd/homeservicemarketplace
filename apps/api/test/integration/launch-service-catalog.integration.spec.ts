@@ -25,6 +25,7 @@ import { STORAGE_PORT } from '../../src/infrastructure/storage/storage.port';
 import { AdminAuditService } from '../../src/modules/admin/admin-audit.service';
 import { AdminCatalogService } from '../../src/modules/admin/catalog/admin-catalog.service';
 import { AnnualCatalogService } from '../../src/modules/annual-plans/annual-catalog.service';
+import { AnnualSandboxService } from '../../src/modules/annual-plans/annual-sandbox.service';
 import { AuditService } from '../../src/modules/iam/audit/audit.service';
 import { RequestMediaService } from '../../src/modules/media/request-media.service';
 import { ProviderOnboardingWizardService } from '../../src/modules/provider/onboarding/provider-onboarding-wizard.service';
@@ -271,13 +272,20 @@ suite('launch catalog operator and marketplace consumers (PostgreSQL)', () => {
       controllers: [ServicesController],
       providers: [
         { provide: PrismaService, useValue: { client: db } },
-        { provide: AppConfigService, useValue: { get: () => 'catalog-integration-test' } },
+        {
+          provide: AppConfigService,
+          useValue: {
+            get: (key: string) =>
+              key === 'APP_ENV' || key === 'NODE_ENV' ? 'test' : 'catalog-integration-test',
+          },
+        },
         { provide: STORAGE_PORT, useValue: {} },
         ServiceCategoryRepository,
         ServicesService,
         AdminAuditService,
         AdminCatalogService,
         AnnualCatalogService,
+        AnnualSandboxService,
         ProviderProfileRepository,
         ProviderOnboardingDraftRepository,
         ProviderCategoryApplicationRepository,
@@ -356,6 +364,97 @@ suite('launch catalog operator and marketplace consumers (PostgreSQL)', () => {
         serviceAreaRadiusKm: 20,
       });
     } finally {
+      await app.close();
+    }
+  });
+
+  it('refreshes motorcycle coverage on the same draft when the admin grants and revokes a simulated plan', async () => {
+    const app = await buildMarketplace();
+    const env = jest.replaceProperty(process, 'env', {
+      ...process.env,
+      APP_ENV: 'test',
+      NODE_ENV: 'test',
+    });
+    try {
+      const account = (name: string) =>
+        db.user.create({
+          data: {
+            firstName: 'Simulation',
+            lastName: name,
+            email: name + '@example.test',
+            status: 'ACTIVE',
+            userRoles: { create: { role: { create: { name } } } },
+          },
+        });
+      await db.platformSetting.create({
+        data: {
+          key: 'platform_supported_markets',
+          value: [
+            {
+              countryCode: 'SY',
+              enabled: true,
+              displayNameKey: 'market.SY',
+              defaultTimezone: 'Asia/Damascus',
+            },
+          ],
+        },
+      });
+      const admin = await account('admin');
+      const provider = await account('provider');
+      const profile = await db.providerProfile.create({
+        data: {
+          userId: provider.id,
+          displayName: 'Simulation Provider',
+          initials: 'SP',
+          status: 'DRAFT',
+          serviceAreaCountryCode: 'SY',
+          serviceAreaCity: 'Aleppo',
+        },
+      });
+      const wizard = app.get(ProviderOnboardingWizardService);
+      const sandbox = app.get(AnnualSandboxService);
+      const draft = await wizard.get(provider.id);
+      const riding = await wizard.patchStep(provider.id, 'EXPERIENCE', {
+        version: draft.version,
+        transportModes: ['MOTORCYCLE'],
+      });
+      const { plans } = await app.get(AnnualCatalogService).adminCatalog();
+      const basic = plans.find((plan) => plan.code === 'basic')!;
+      const pro = plans.find((plan) => plan.code === 'pro')!;
+      expect(riding.data.matchingRadiusKm).toBe(basic.maxRadiusKm);
+      expect(await sandbox.search(profile.id)).toMatchObject({ items: [{ id: profile.id }] });
+      const simulated = await sandbox.change(admin.id, profile.id, {
+        action: 'GRANT',
+        planCode: pro.code,
+        planVersion: pro.version,
+        durationDays: 1,
+        expectedVersion: 0,
+        reason: 'Test the trial coverage during registration',
+      });
+      const upgraded = await wizard.get(provider.id);
+      expect(upgraded.version).toBe(riding.version);
+      expect(upgraded.editable).toBe(true);
+      await expect(
+        app.get(AnnualCatalogService).providerCatalog(provider.id),
+      ).rejects.toMatchObject({
+        status: 403,
+      });
+      expect(upgraded.data).toMatchObject({
+        planCode: pro.code,
+        planCoverage: { nameAr: pro.nameAr, nameEn: pro.nameEn, maxRadiusKm: pro.maxRadiusKm },
+        matchingRadiusKm: pro.maxRadiusKm,
+      });
+      await sandbox.change(admin.id, profile.id, {
+        action: 'REVERT',
+        expectedVersion: simulated.version,
+        reason: 'Restore the default trial plan',
+      });
+      expect((await wizard.get(provider.id)).data).toMatchObject({
+        planCode: basic.code,
+        matchingRadiusKm: basic.maxRadiusKm,
+      });
+    } finally {
+      env.restore();
       await app.close();
     }
   });

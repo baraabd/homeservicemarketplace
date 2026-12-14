@@ -1,0 +1,194 @@
+.sb-banner {
+  background: var(--pv-waiting-bg);
+  color: var(--pv-waiting);
+  border-inline-start: 0.25rem solid currentColor;
+  border-radius: 0.875rem;
+  gap: 1rem;
+  padding: clamp(0.875rem, 2cqi, 1.25rem);
+  font-size: 0.9rem;
+}
+.sb-banner svg,
+.sb-result svg {
+  flex-shrink: 0;
+}
+.sb-search {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 0.625rem;
+}
+.sb-search .ap-button {
+  min-height: 2.875rem;
+}
+.sb-avatar {
+  display: grid;
+  place-items: center;
+  flex: 0 0 2.75rem;
+  height: 2.75rem;
+  border-radius: 50%;
+  color: var(--pv-accent);
+  background: var(--pv-accent-subtle);
+}
+.sb-id {
+  display: block;
+  font-variant-numeric: tabular-nums;
+}
+.sb-panel .sb-result {
+  flex-wrap: nowrap;
+  border: 1px solid var(--pv-border);
+  background: var(--pv-surface);
+  color: var(--pv-text);
+  border-radius: 0.875rem;
+  text-align: start;
+  padding: 0.875rem;
+  cursor: pointer;
+}
+.sb-panel .sb-result:hover,
+.sb-tier:hover:not(:has(:disabled)) {
+  border-color: var(--pv-accent);
+}
+.sb-state {
+  background: var(--pv-surface-sunken);
+  padding: 0.875rem 1rem;
+  border-radius: 0.875rem;
+}
+.sb-workspace,
+.sb-plans {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.25rem;
+  align-items: start;
+}
+.sb-plans {
+  gap: 0.625rem;
+}
+.ap-surface .sb-tier {
+  display: flex;
+  gap: 0.625rem;
+  align-items: center;
+  cursor: pointer;
+  border: 1px solid var(--pv-border-strong);
+  border-radius: 0.875rem;
+  min-height: 3.75rem;
+  padding: 0.5rem 0.75rem;
+}
+.sb-tier small {
+  display: block;
+  font-weight: 500;
+}
+.sb-tier:has(:disabled) {
+  background: var(--pv-surface-sunken);
+  color: var(--pv-text-muted);
+  cursor: not-allowed;
+}
+.sb-tier:has(:checked),
+.ap-surface .sb-options .ap-button[aria-pressed='true'] {
+  background: var(--pv-accent-subtle);
+  border-color: var(--pv-accent);
+  box-shadow: inset 0 0 0 1px var(--pv-accent);
+}
+.ap-surface .sb-tier input[type='radio'] {
+  appearance: auto;
+  order: 1;
+  flex-shrink: 0;
+  width: 1.125rem;
+  height: 1.125rem;
+  min-height: 0;
+  padding: 0;
+  margin-inline-start: auto;
+  accent-color: var(--pv-accent);
+}
+.sb-tier .ap-medal {
+  width: 2rem;
+  height: 2rem;
+  border-radius: 0.625rem;
+}
+.sb-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 0.5rem;
+}
+.sb-options .ap-button {
+  flex: 1 1 auto;
+  font-variant-numeric: tabular-nums;
+}
+.ap-surface .sb-custom {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex: 1 0 8.5rem;
+  color: var(--pv-text-muted);
+}
+.sb-custom input[type='number'] {
+  flex: 1 1 5rem;
+  max-width: 6.5rem;
+}
+.sb-limits {
+  display: grid;
+  gap: 0.75rem;
+  background: var(--pv-surface-sunken);
+  border-radius: 1rem;
+  padding: 1rem;
+}
+.sb-limits table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+}
+.sb-limits td {
+  overflow-wrap: normal;
+}
+.sb-limits :is(th, td) {
+  text-align: end;
+  padding-block: 0.625rem;
+}
+.sb-limits :is(th, td) + :is(th, td) {
+  padding-inline-start: 0.5rem;
+}
+.sb-limits tbody tr,
+.sb-entry,
+.sb-footer {
+  border-block-start: 1px solid var(--pv-border);
+}
+.sb-limits th:first-child {
+  text-align: start;
+  font-weight: 500;
+  color: var(--pv-text-muted);
+}
+.sb-limits strong {
+  color: var(--pv-waiting);
+}
+.sb-entry {
+  padding-block: 0.875rem;
+}
+.sb-footer {
+  grid-column: 1/-1;
+  padding-block-start: 1rem;
+}
+.sb-panel :is(summary, p) svg {
+  display: inline;
+  vertical-align: middle;
+}
+@container annual (min-width:28rem) {
+  .sb-plans {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@container annual (min-width:54rem) {
+  .sb-workspace {
+    grid-template-columns: minmax(0, 1.35fr) minmax(19rem, 1fr);
+    gap: 1.5rem;
+  }
+}
+.sb-limits thead bdi {
+  display: inline-block;
+  max-inline-size: min(12rem, 30cqi);
+  overflow-wrap: break-word;
+}
+@container annual (max-width: 24rem) {
+  .sb-limits {
+    padding-inline: 0.5rem;
+  }
+}

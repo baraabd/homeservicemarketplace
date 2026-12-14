@@ -44,17 +44,39 @@ async function availablePort(port, host) {
   });
 }
 
-async function missingApiOutputs(root = ROOT) {
-  const missing = [];
-  for (const file of OUTPUTS) {
-    try {
-      await fs.access(path.join(root, 'apps/api/dist', file));
-    } catch (error) {
-      if (error.code === 'ENOENT') missing.push(file);
-      else throw error;
-    }
+// Available before pnpm install. Dirents let us compare two directory trees
+// without loading the compiler, executing modules or stat'ing every file.
+async function relativeFiles(directory, pattern) {
+  let entries;
+  try {
+    entries = await fs.readdir(directory, { recursive: true, withFileTypes: true });
+  } catch (error) {
+    if (error.code === 'ENOENT') return [];
+    throw error;
   }
-  return missing;
+  return entries
+    .filter((entry) => entry.isFile() && pattern.test(entry.name))
+    .map((entry) =>
+      path.relative(directory, path.join(entry.parentPath, entry.name)).split(path.sep).join('/'),
+    );
+}
+
+async function missingApiOutputs(root = ROOT) {
+  // Mirror apps/api/tsconfig.build.json (also inherited by tsconfig.dev.json).
+  // A branch switch can leave all bootstrap files intact but drop a service
+  // that the incremental compiler still considers emitted.
+  const api = path.join(root, 'apps/api');
+  const [sources, emitted] = await Promise.all([
+    relativeFiles(path.join(api, 'src'), /\.ts$/u),
+    relativeFiles(path.join(api, 'dist'), /\.js$/u),
+  ]);
+  const expected = new Set(OUTPUTS);
+  for (const file of sources.sort()) {
+    if (!file.endsWith('.spec.ts') && !file.endsWith('.d.ts'))
+      expected.add(file.slice(0, -3) + '.js');
+  }
+  const present = new Set(emitted);
+  return [...expected].filter((file) => !present.has(file));
 }
 
 async function prepareApiCache(root = ROOT, repair = true) {
@@ -119,7 +141,7 @@ async function main() {
   const result = await prepareApiCache(ROOT, !args.includes('--check-only'));
   if (result.cacheRemoved)
     console.log(
-      'Removed only the generated API incremental cache because bootstrap outputs are incomplete; the next compiler run must re-emit them.',
+      'Removed only the generated API incremental cache because compiled API files are missing. The next compiler run will regenerate them.',
     );
   if (result.cacheNeedsRepair)
     console.log(

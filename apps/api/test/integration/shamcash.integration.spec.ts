@@ -18,6 +18,7 @@ import {
   resolveAnnualPlan,
 } from '../../src/modules/annual-plans/annual-plan-resolver';
 import { ShamCashReceiptService } from '../../src/modules/annual-plans/shamcash-receipt.service';
+import { AnnualSandboxService } from '../../src/modules/annual-plans/annual-sandbox.service';
 import { ShamCashService } from '../../src/modules/annual-plans/shamcash.service';
 import { AuditService } from '../../src/modules/iam/audit/audit.service';
 import { PermissionResolverService } from '../../src/modules/iam/authorization/services/permission-resolver.service';
@@ -94,6 +95,7 @@ dbDescribe('Annual ShamCash submissions and ledger periods', () => {
         EntitlementUsageService,
         PlanVersionService,
         ShamCashReceiptService,
+        AnnualSandboxService,
         ShamCashService,
       ],
     }).compile();
@@ -150,6 +152,22 @@ dbDescribe('Annual ShamCash submissions and ledger periods', () => {
     if (root) await rm(root, { recursive: true, force: true });
   }, 30000);
 
+  async function expectSimulationBlocked() {
+    const sandbox = moduleRef.get(AnnualSandboxService);
+    expect((await sandbox.detail(profile)).blocked).toBe(true);
+    await expect(
+      sandbox.change(reviewer, profile, {
+        action: 'GRANT',
+        planCode: 'business',
+        planVersion: 1,
+        durationDays: 7,
+        expectedVersion: 0,
+        reason: 'Test payment isolation',
+      }),
+    ).rejects.toMatchObject({ status: 409, details: { reason: 'PAYMENT_IN_PROGRESS' } });
+    expect(await h.prisma.annualPlanSimulation.count()).toBe(0);
+  }
+
   async function submit(planCode: 'pro' | 'pro_plus', sequence: number) {
     const plan = await readAnnualPlan(h.prisma, planCode);
     const buffer = await sharp({
@@ -194,6 +212,7 @@ dbDescribe('Annual ShamCash submissions and ledger periods', () => {
     if (!submitted) throw (attempts[0] as PromiseRejectedResult).reason;
     expect(attempts.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
     const { id, transfer, buffer } = submitted.value;
+    await expectSimulationBlocked();
     expect((await service.history(owner)).current).toBeNull();
     expect((await service.queue(owner)).proofs).toHaveLength(0);
     expect((await service.queue(reviewer)).proofs[0]).toMatchObject({
@@ -237,6 +256,7 @@ dbDescribe('Annual ShamCash submissions and ledger periods', () => {
     expect(await h.prisma.moneyPaymentConfirmation.count()).toBe(1);
     expect(await h.prisma.ledgerEntry.count()).toBe(2);
     expect(await h.prisma.subscriptionPeriod.count()).toBe(1);
+    await expectSimulationBlocked();
     expect((await resolveAnnualPlan(h.prisma, profile)).code).toBe('pro');
     await expect(submit('pro', 1)).rejects.toMatchObject({
       details: { reason: 'DUPLICATE_PROOF' },
