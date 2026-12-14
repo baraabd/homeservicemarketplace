@@ -1,6 +1,12 @@
 import type { AnnualPlanCode } from '@homeservicemarketplace/contracts';
 import type { PrismaTx } from '@homeservicemarketplace/database';
-import { canInquireBeforeBid, type MarketplaceAccess } from './marketplace-access';
+import * as annual from '../../annual-plans/annual-plan-resolver';
+import {
+  canInquireBeforeBid,
+  canMessageOnPlan,
+  messagingPlanHolders,
+  type MarketplaceAccess,
+} from './marketplace-access';
 
 const sy = { id: 'provider', serviceAreaCountryCode: 'SY' };
 const now = new Date('2027-01-01T00:00:00Z');
@@ -71,5 +77,49 @@ describe('pre-bid inquiry entitlement', () => {
       },
       select: { id: true },
     });
+  });
+});
+
+describe('paid chat for existing bids and bookings', () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  it('resolves mixed-market bids in two batches and never looks up annual profiles in other subscriptions', async () => {
+    const planBatch = jest.spyOn(annual, 'resolveAnnualPlans').mockResolvedValue(
+      new Map([
+        [sy.id, resolved('pro').plan],
+        ['sy-free', resolved('basic').plan],
+      ]),
+    );
+    const findMany = jest.fn().mockResolvedValue([{ providerProfileId: 'sa-paid' }]);
+    const db = { providerSubscription: { findMany } } as unknown as PrismaTx;
+    const holders = await messagingPlanHolders(
+      db,
+      [
+        sy,
+        { ...sy, id: 'sy-free' },
+        { id: 'sa-paid', serviceAreaCountryCode: 'SA' },
+        sy,
+        { id: 'sa-free' },
+      ],
+      now,
+    );
+    expect(holders).toEqual(new Set([sy.id, 'sa-paid']));
+    expect(planBatch).toHaveBeenCalledTimes(1);
+    expect(planBatch).toHaveBeenCalledWith(db, [sy.id, 'sy-free'], now);
+    expect(findMany).toHaveBeenCalledTimes(1);
+    expect(findMany).toHaveBeenCalledWith({
+      where: expect.objectContaining({ providerProfileId: { in: ['sa-paid', 'sa-free'] } }),
+      select: { providerProfileId: true },
+    });
+  });
+
+  it('checks a single plan on every open and refuses an expired annual term', async () => {
+    jest
+      .spyOn(annual, 'resolveAnnualPlans')
+      .mockResolvedValueOnce(new Map([[sy.id, resolved('pro').plan]]))
+      .mockResolvedValueOnce(new Map([[sy.id, resolved('basic').plan]]));
+    const db = {} as PrismaTx;
+    expect(await canMessageOnPlan(db, sy, now)).toBe(true);
+    expect(await canMessageOnPlan(db, sy, now)).toBe(false);
   });
 });

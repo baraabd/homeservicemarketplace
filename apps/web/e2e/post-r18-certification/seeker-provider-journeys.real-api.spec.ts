@@ -1,3 +1,4 @@
+import { grantPaidChat } from '../paid-chat-fixture';
 import { instantMapFixture } from '../isolated-map-timing';
 import type {
   AdminProviderReview,
@@ -145,9 +146,9 @@ test('R35 marketplace: admin approval joins request bid booking completion and r
   expect(ownRequest.body.status).toBe('OPEN_FOR_BIDS');
 
   const p = provider.page;
-  const restoreMapDelay = await instantMapFixture(
-    <T>(path: string, init?: { method?: string; body?: unknown }) => request<T>(admin, path, init),
-  );
+  const asAdmin = <T>(path: string, init?: { method?: string; body?: unknown }) =>
+    request<T>(admin, path, init);
+  const restoreMapDelay = await instantMapFixture(asAdmin);
   const { bidId, bookingId } = await (async () => {
     await p.goto('/provider/jobs');
     const feed = await request<{ items: { id: string }[] }>(
@@ -194,6 +195,7 @@ test('R35 marketplace: admin approval joins request bid booking completion and r
     [provider, '/v1/provider/bookings/'],
   ] as const)
     expect((await request(actor, endpoint + bookingId)).status).toBe(200);
+  await grantPaidChat(provider.account, 'pro', asAdmin);
   await s.goto('/home/bookings');
   // Establish that the authenticated page has actually restored this booking
   // before the persistence reload; a document load alone does not await bootstrap.

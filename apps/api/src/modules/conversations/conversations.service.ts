@@ -1,7 +1,6 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import type {
   ConversationListResponse,
-  ConversationOtherParticipant,
   ConversationSummary,
   CreateConversationResponse,
   MarkConversationReadResponse,
@@ -10,19 +9,13 @@ import type {
   SendMessageResponse,
 } from '@homeservicemarketplace/contracts';
 import { ConversationParticipantRole, Prisma } from '@homeservicemarketplace/database';
-import type {
-  ConversationParticipant,
-  Message,
-  PrismaTx,
-  ProviderProfile,
-} from '@homeservicemarketplace/database';
+import type { Message, PrismaTx } from '@homeservicemarketplace/database';
 
 import { BookingRepository } from '../../infrastructure/persistence/bookings/booking.repository';
 import { ProviderProfileRepository } from '../../infrastructure/persistence/bids/provider-profile.repository';
 import {
   ConversationRepository,
   type ConversationWithRelations,
-  type ParticipantUserSummary,
 } from '../../infrastructure/persistence/conversations/conversation.repository';
 import {
   ConversationParticipantRepository,
@@ -32,6 +25,7 @@ import { MessageRepository } from '../../infrastructure/persistence/conversation
 import { TransactionRunner } from '../../infrastructure/prisma/transaction.runner';
 import { RealtimeEventsPublisher } from '../realtime/realtime-events.publisher';
 import { AppError } from '../../shared/errors/app-error';
+import { otherParticipant, serviceNames } from './conversation-projection';
 import { RequestInquiryPolicy } from './request-inquiry.policy';
 
 const DEFAULT_PAGE_SIZE = 50;
@@ -48,10 +42,17 @@ const DEFAULT_PAGE_SIZE = 50;
  */
 export type ConversationSide = ConversationParticipantRole;
 
+interface ConversationTarget {
+  requestId: string;
+  providerUserId: string;
+  providerId?: string;
+  seekerUserId?: string;
+  bookingId?: string;
+  bidId?: string;
+}
+
 @Injectable()
 export class ConversationsService {
-  private readonly log = new Logger(ConversationsService.name);
-
   constructor(
     private readonly conversations: ConversationRepository,
     private readonly participants: ConversationParticipantRepository,
@@ -91,167 +92,133 @@ export class ConversationsService {
       ...(args.cursor ? { cursor: args.cursor } : {}),
     });
     const page = rows.slice(0, take);
-    const items = await Promise.all(page.map((row) => toSummary(row, userId, this.messages)));
+    const items = await this.summaries(page, userId);
     const nextCursor = rows.length > take ? items[items.length - 1].id : null;
     return { items, nextCursor };
   }
 
-  async getOrCreateForRequest(
-    providerUserId: string,
-    requestId: string,
-  ): Promise<CreateConversationResponse> {
-    const row = await this.tx.run(async (tx) => {
-      // Check inside the same transaction even for an existing inquiry.
-      // The request lock is held through lookup and creation of both participants.
-      const { providerId, seekerUserId } = await this.inquiries.open(providerUserId, requestId, tx);
-      const existing = await this.conversations.findInquiry(
-        requestId,
-        providerUserId,
-        providerId,
-        seekerUserId,
-        tx,
-      );
-      const id =
-        existing?.id ??
-        (await this.createConversationRows(
-          { bookingId: null, requestId, providerUserId, providerId, seekerUserId },
-          tx,
-        ));
-      return this.conversations.findOwnedByUser(id, providerUserId, tx);
-    });
-    if (!row) throw new AppError('NOT_FOUND', 'Conversation not found.', 404);
-    return { conversation: await toSummary(row, providerUserId, this.messages) };
+  getOrCreateForRequest(providerUserId: string, requestId: string) {
+    return this.openConversation(providerUserId, 'PROVIDER', async () => ({
+      providerUserId,
+      requestId,
+    }));
   }
 
-  // ─── getOrCreateForBooking ─────────────────────────────────────────────────
-  // Idempotent and side-aware (slice 5.5 generalised for providers;
-  // Sprint 7.3 added DB-level race protection).
-  //
-  // If the calling user already has a conversation tied to this booking,
-  // return it. Otherwise create one in a transaction:
-  //   1. resolve the booking — accept either the seeker side
-  //      (booking.seekerUserId === userId) OR the provider side
-  //      (booking.provider.userId === userId). Foreign bookingId → 404,
-  //      identical to "doesn't exist", so an attacker cannot enumerate
-  //      other users' bookings.
-  //   2. create the Conversation
-  //   3. create the seeker participant (userId = booking.seekerUserId,
-  //      role = SEEKER)
-  //   4. create the provider participant (userId = provider.userId
-  //      when set, providerProfileId = booking.providerId, role = PROVIDER)
-  //
-  // Setting both userIds at creation means every existing list /
-  // detail / send-message / mark-read query (which all match by
-  // participants.userId) works for both roles without changes.
-  // If any step fails, the whole thing rolls back.
-  //
-  // Race protection: a partial unique index (Sprint 7.3 migration)
-  // enforces one live conversation per booking at the DB level. If
-  // two requests pass the fast-path existence check concurrently,
-  // one wins and the loser's INSERT raises P2002 — we catch that,
-  // re-fetch the winning row, and return it. The flow is therefore
-  // safe under concurrency without an advisory lock.
-  async getOrCreateForBooking(
-    userId: string,
-    bookingId: string,
-    side: ConversationSide,
-  ): Promise<CreateConversationResponse> {
-    // Fast path: the conversation already exists.
-    const existing = await this.conversations.findExistingForBooking(bookingId, userId, side);
-    if (existing) {
-      return { conversation: await toSummary(existing, userId, this.messages) };
-    }
+  getOrCreateForBid(seekerUserId: string, bidId: string) {
+    return this.openConversation(seekerUserId, 'SEEKER', async (tx) => {
+      const bid = await this.conversations.findOwnedBid(bidId, seekerUserId, tx);
+      if (!bid?.provider.userId) throw new AppError('NOT_FOUND', 'Bid not found.', 404);
+      return {
+        requestId: bid.requestId,
+        bidId,
+        providerId: bid.providerId,
+        providerUserId: bid.provider.userId,
+        seekerUserId,
+      };
+    });
+  }
 
-    let createdId: string;
-    try {
-      createdId = await this.tx.run(async (tx) => {
-        // Only the side this route acts for is looked up (R12).
-        const seekerOwned =
-          side === ConversationParticipantRole.SEEKER
-            ? await this.bookings.findOwned(bookingId, userId, tx)
-            : null;
-        if (seekerOwned) {
-          return this.createConversationRows(
-            {
-              bookingId: seekerOwned.id,
-              requestId: seekerOwned.requestId,
-              seekerUserId: seekerOwned.seekerUserId,
-              providerId: seekerOwned.providerId,
-              providerUserId: seekerOwned.provider.userId ?? null,
-            },
-            tx,
-          );
-        }
-        // Provider side: resolve the calling user's profile, then look
-        // up the booking by providerId. If the profile is missing OR
-        // the booking is not theirs, return 404 (indistinguishable
-        // from "doesn't exist").
-        const profile =
-          side === ConversationParticipantRole.PROVIDER
-            ? await this.providers.findByUserId(userId, tx)
-            : null;
-        if (profile) {
-          const providerOwned = await this.bookings.findOwnedByProvider(bookingId, profile.id, tx);
-          if (providerOwned) {
-            return this.createConversationRows(
-              {
-                bookingId: providerOwned.id,
-                requestId: providerOwned.requestId,
-                seekerUserId: providerOwned.seekerUserId,
-                providerId: providerOwned.providerId,
-                providerUserId: userId,
-              },
-              tx,
-            );
-          }
-        }
+  getOrCreateForBooking(userId: string, bookingId: string, side: ConversationSide) {
+    return this.openConversation(userId, side, async (tx) => {
+      const profile = side === 'PROVIDER' ? await this.providers.findByUserId(userId, tx) : null;
+      const booking =
+        side === 'SEEKER'
+          ? await this.bookings.findOwned(bookingId, userId, tx)
+          : profile && (await this.bookings.findOwnedByProvider(bookingId, profile.id, tx));
+      if (
+        !booking?.provider.userId ||
+        (side === 'PROVIDER' && booking.provider.userId !== userId)
+      ) {
         throw new AppError('NOT_FOUND', 'Booking not found.', 404);
-      });
-    } catch (err) {
-      // Race: another request beat us to inserting the conversation
-      // for the same booking; the partial unique index fires P2002.
-      // Re-fetch the winner — both participants were inserted by the
-      // winning transaction so the requesting user is guaranteed to
-      // see the row through the participant gate.
-      if (isUniqueConversationBookingViolation(err)) {
-        const winner = await this.conversations.findExistingForBooking(bookingId, userId, side);
-        if (winner) {
-          this.log.log({
-            msg: 'conversation.getOrCreate.race_resolved',
+      }
+      return {
+        requestId: booking.requestId,
+        bookingId,
+        providerId: booking.providerId,
+        providerUserId: booking.provider.userId,
+        seekerUserId: booking.seekerUserId,
+      };
+    });
+  }
+
+  // Every entry point rechecks entitlement inside the lifecycle transaction,
+  // even when a room already exists. The lock makes promotion to a booking
+  // atomic with respect to a simultaneous open from either side.
+  private async openConversation(
+    userId: string,
+    side: ConversationSide,
+    resolve: (tx: PrismaTx) => Promise<ConversationTarget>,
+    retry = true,
+  ): Promise<CreateConversationResponse> {
+    let row: ConversationWithRelations | null;
+    try {
+      row = await this.tx.run(async (tx) => {
+        const target = await resolve(tx);
+        const { providerUserId, requestId } = target;
+        const { providerId, seekerUserId, bookingId } = await this.inquiries.open(
+          providerUserId,
+          requestId,
+          tx,
+          target,
+        );
+        if (bookingId) {
+          const booked = await this.conversations.findExistingForBooking(
             bookingId,
             userId,
-            conversationId: winner.id,
-          });
-          return { conversation: await toSummary(winner, userId, this.messages) };
+            side,
+            tx,
+          );
+          if (booked) return booked;
         }
-        // Falling through to the catch is the safe outcome — somehow
-        // the unique fired but the winner row was not visible. Map
-        // to a stable CONFLICT so the client can retry rather than
-        // surface a Prisma-shaped error.
-        throw new AppError('CONFLICT', 'Conversation could not be created at this time.', 409);
-      }
-      throw err;
-    }
 
-    const reloaded = await this.conversations.findOwnedByUser(createdId, userId);
-    if (!reloaded) {
-      // Should be unreachable — we just created it — but defend
-      // against a concurrent race.
-      throw new AppError('INTERNAL_ERROR', 'Conversation could not be loaded.', 500);
+        const room = await this.conversations.findInquiry(
+          requestId,
+          providerUserId,
+          providerId,
+          seekerUserId,
+          tx,
+        );
+        if (room && bookingId) {
+          await this.conversations.attachBooking(room.id, bookingId, tx);
+        }
+        const id =
+          room?.id ??
+          (await this.createConversationRows(
+            { bookingId, requestId, providerUserId, providerId, seekerUserId },
+            tx,
+          ));
+        return this.conversations.findOwnedByUser(id, userId, tx);
+      });
+    } catch (err) {
+      // The database's one-live-room-per-booking constraint is the last
+      // defense during a rolling upgrade. Re-authorize before using a winner.
+      if (!isUniqueConversationBookingViolation(err)) throw err;
+      if (retry) return this.openConversation(userId, side, resolve, false);
+      throw new AppError('CONFLICT', 'Conversation could not be created at this time.', 409);
     }
-    return { conversation: await toSummary(reloaded, userId, this.messages) };
+    if (!row) throw new AppError('NOT_FOUND', 'Conversation not found.', 404);
+    const [conversation] = await this.summaries([row], userId);
+    return { conversation };
   }
 
-  // Creates the conversation + both participants in one place so the
-  // seeker- and provider-initiated branches above can share the writes
-  // (and stay inside the same transaction).
+  private async summaries(rows: ConversationWithRelations[], userId: string) {
+    const unread = await this.messages.countUnreadByConversation(
+      userId,
+      rows.map((row) => ({
+        conversationId: row.id,
+        lastReadAt: row.participants.find((p) => p.userId === userId)?.lastReadAt ?? null,
+      })),
+    );
+    return rows.map((row) => toSummary(row, userId, unread.get(row.id) ?? 0));
+  }
+
   private async createConversationRows(
     args: {
       bookingId: string | null;
       requestId: string;
       seekerUserId: string;
       providerId: string;
-      providerUserId: string | null;
+      providerUserId: string;
     },
     tx: PrismaTx,
   ): Promise<string> {
@@ -271,10 +238,6 @@ export class ConversationsService {
     await this.participants.create(
       {
         conversationId: conversation.id,
-        // Slice 5.5: when the provider has a userId, set it. Existing
-        // (pre-5.5) rows where this is null remain queryable through
-        // the providerProfileId slot but won't surface in /v1/me/
-        // conversations until the Sprint 7.3 backfill migration runs.
         userId: args.providerUserId,
         providerProfileId: args.providerId,
         role: ConversationParticipantRole.PROVIDER,
@@ -308,14 +271,20 @@ export class ConversationsService {
     const oldestFirst = [...page].reverse();
     const items = oldestFirst.map((m) => toMessageSummary(m, userId));
     const nextCursor = rows.length > take ? page[page.length - 1].id : null;
-    const { requestId, bookingId } = participant.conversation;
-    if (requestId && !bookingId) {
+    const { requestId } = participant.conversation;
+    if (requestId) {
       const { inquiry } = await this.tx.run((tx) =>
         this.inquiries.inspect(participant, requestId, 'read', tx),
       );
       return { items, nextCursor, inquiry };
     }
-    return { items, nextCursor };
+    // Unlinked legacy rows are history only. No request means no evidence
+    // of which provider's plan can authorize this conversation.
+    return {
+      items,
+      nextCursor,
+      inquiry: { canReply: false, reason: 'UNAVAILABLE', ...serviceNames(null) },
+    };
   }
 
   // ─── sendMessage ───────────────────────────────────────────────────────────
@@ -350,14 +319,16 @@ export class ConversationsService {
       if (prior) return replayOf(prior, body, userId);
     }
     let created: Message;
-    let inquiryRecipient: string | undefined;
+    let recipientUserId: string | undefined;
     try {
       created = await this.tx.run(async (tx) => {
-        const { requestId, bookingId } = participant.conversation;
-        if (requestId && !bookingId) {
-          const access = await this.inquiries.inspect(participant, requestId, 'write', tx);
-          inquiryRecipient = access.recipientUserId;
+        const { requestId } = participant.conversation;
+        if (!requestId) throw new AppError('FORBIDDEN', 'This conversation is read-only.', 403);
+        const access = await this.inquiries.inspect(participant, requestId, 'write', tx);
+        if (access.attachBookingId) {
+          await this.conversations.attachBooking(conversationId, access.attachBookingId, tx);
         }
+        recipientUserId = access.recipientUserId;
         const message = await this.messages.create(
           {
             conversationId,
@@ -397,8 +368,8 @@ export class ConversationsService {
     });
     // The other party may not have opened the thread yet. Invalidate
     // their inbox without sending any message text outside the chat room.
-    if (inquiryRecipient) {
-      this.realtime.publishFor(inquiryRecipient, 'message.created', { conversationId });
+    if (recipientUserId) {
+      this.realtime.publishFor(recipientUserId, 'message.created', { conversationId });
     }
 
     return { message: toMessageSummary(created, userId) };
@@ -489,94 +460,31 @@ function isUniqueConversationBookingViolation(err: unknown): boolean {
   if (Array.isArray(target)) {
     return target.includes('bookingId');
   }
-  // No metadata — be permissive but conservative: treat as a conflict
-  // so we re-fetch rather than masking a foreign error class. The
-  // re-fetch's null-check still guards against the wrong path.
-  return true;
+  return false;
 }
 
 // ─── DTO mappers ──────────────────────────────────────────────────────────────
 
-async function toSummary(
+function toSummary(
   row: ConversationWithRelations,
   selfUserId: string,
-  messages: MessageRepository,
-): Promise<ConversationSummary> {
+  unreadCount: number,
+): ConversationSummary {
   const self = row.participants.find((p) => p.userId === selfUserId);
   const other = row.participants.find((p) => p.userId !== selfUserId);
   const lastMessage = row.messages[0];
-  const unreadCount = await messages.countUnreadForParticipant(
-    row.id,
-    selfUserId,
-    self?.lastReadAt ?? null,
-  );
   return {
     id: row.id,
     bookingId: row.bookingId,
     requestId: row.requestId,
-    otherParticipant: toOtherParticipant(self, other),
+    ...serviceNames(row.request),
+    otherParticipant: otherParticipant(self?.role ?? 'SEEKER', other),
     lastMessageBody: lastMessage ? lastMessage.body : null,
     lastMessageAt: lastMessage ? lastMessage.createdAt.toISOString() : null,
     unreadCount,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
-}
-
-// Role-aware "other participant" projection.
-//
-//   - When the viewer is a PROVIDER, the counterpart is the seeker —
-//     render the seeker's first name + initial. Email is NOT used as
-//     a fallback (PII boundary; same as the bids surface).
-//   - When the viewer is a SEEKER (or has no participant row — list
-//     fallback only), the counterpart is the provider profile — render
-//     displayName + initials + avatar.
-//
-// Both branches go through the same defensive fallback if the relation
-// is missing, so the wire payload always carries a complete shape.
-function toOtherParticipant(
-  self:
-    | (ConversationParticipant & {
-        provider: ProviderProfile | null;
-        user: ParticipantUserSummary | null;
-      })
-    | undefined,
-  other:
-    | (ConversationParticipant & {
-        provider: ProviderProfile | null;
-        user: ParticipantUserSummary | null;
-      })
-    | undefined,
-): ConversationOtherParticipant {
-  if (self?.role === ConversationParticipantRole.PROVIDER) {
-    return toSeekerOther(other?.user ?? null);
-  }
-  return toProviderOther(other?.provider ?? null);
-}
-
-function toProviderOther(
-  provider: { displayName: string; initials: string; avatarUrl: string | null } | null,
-): ConversationOtherParticipant {
-  if (!provider) {
-    return { displayName: 'Provider', initials: 'P', avatarUrl: null };
-  }
-  return {
-    displayName: provider.displayName,
-    initials: provider.initials,
-    avatarUrl: provider.avatarUrl,
-  };
-}
-
-function toSeekerOther(user: ParticipantUserSummary | null): ConversationOtherParticipant {
-  if (!user) {
-    return { displayName: 'Customer', initials: 'C', avatarUrl: null };
-  }
-  const first = (user.firstName ?? '').trim();
-  const last = (user.lastName ?? '').trim();
-  const lastInitial = last.length > 0 ? `${last[0].toUpperCase()}.` : '';
-  const displayName = [first, lastInitial].filter(Boolean).join(' ') || 'Customer';
-  const initials = `${first[0] ?? 'C'}${last[0] ?? ''}`.toUpperCase().slice(0, 2);
-  return { displayName, initials, avatarUrl: null };
 }
 
 function toMessageSummary(row: Message, selfUserId: string): MessageSummary {

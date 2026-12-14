@@ -1,48 +1,45 @@
 import { Injectable } from '@nestjs/common';
 import type {
   Conversation,
-  ConversationParticipant,
   ConversationParticipantRole,
-  Message,
   Prisma,
   PrismaTx,
-  ProviderProfile,
-  User,
 } from '@homeservicemarketplace/database';
 
 import { PrismaService } from '../../prisma/prisma.service';
 
-// Lightweight User projection eager-loaded onto each participant so the
-// role-aware summary mapper can render a seeker label / initials for
-// the provider-side view without a second fetch. Only the fields needed
-// for the avatar pill are selected — email / passwordHash / status etc.
-// are NOT loaded so the projection cannot leak PII into the wire DTO
-// even if a future mapper change is careless.
-export type ParticipantUserSummary = Pick<User, 'id' | 'firstName' | 'lastName'>;
-
-// Eager-loaded shape returned by the list / detail finders. Carries the
-// participants (so the renderer can find the "other" party for the
-// avatar pill) and the most recent message (for the preview line).
-export type ConversationWithRelations = Conversation & {
-  participants: (ConversationParticipant & {
-    provider: ProviderProfile | null;
-    user: ParticipantUserSummary | null;
-  })[];
-  messages: Message[];
-};
-
-const PARTICIPANT_INCLUDE = {
-  provider: true,
-  user: { select: { id: true, firstName: true, lastName: true } },
+// Shared by inboxes and thread headers. Keep contact details out of both
+// projections, including for participants associated with a booking.
+const PEER = {
+  userId: true,
+  providerProfileId: true,
+  role: true,
+  provider: { select: { displayName: true, initials: true, avatarUrl: true } },
+  user: { select: { firstName: true, lastName: true } },
 } as const;
+const SERVICE = { select: { category: { select: { labelEn: true, labelAr: true } } } } as const;
 
-// Opening the composer is private to the provider. The seeker's inbox,
-// REST participant checks and realtime gate all wait for a sent question.
+const SUMMARY = {
+  participants: { select: { ...PEER, lastReadAt: true } },
+  request: SERVICE,
+  messages: {
+    where: { deletedAt: null },
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    take: 1,
+    select: { body: true, createdAt: true },
+  },
+} satisfies Prisma.ConversationInclude;
+
+export type ConversationWithRelations = Prisma.ConversationGetPayload<{ include: typeof SUMMARY }>;
+export type ConversationPeer = Prisma.ConversationParticipantGetPayload<{ select: typeof PEER }>;
+
+// Opening a request composer alone should not notify the other participant.
+// After a bid, either participant may send the first message.
 export const SENT_OR_NOT_INQUIRY: Prisma.ConversationWhereInput = {
   OR: [
     { bookingId: { not: null } },
     { requestId: null },
-    { messages: { some: { deletedAt: null, senderRole: 'PROVIDER' } } },
+    { messages: { some: { deletedAt: null } } },
   ],
 };
 
@@ -82,16 +79,7 @@ export class ConversationRepository {
         deletedAt: null,
         participants: { some: { userId, conversationId } },
       },
-      include: {
-        participants: { include: PARTICIPANT_INCLUDE },
-        // Most recent message powers the list preview line; only one
-        // is needed.
-        messages: {
-          where: { deletedAt: null },
-          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-          take: 1,
-        },
-      },
+      include: SUMMARY,
     });
   }
 
@@ -107,14 +95,7 @@ export class ConversationRepository {
         deletedAt: null,
         participants: { some: { userId, role } },
       },
-      include: {
-        participants: { include: PARTICIPANT_INCLUDE },
-        messages: {
-          where: { deletedAt: null },
-          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-          take: 1,
-        },
-      },
+      include: SUMMARY,
     });
   }
 
@@ -143,12 +124,65 @@ export class ConversationRepository {
     });
   }
 
+  findLiveBookingRoom(bookingId: string, tx: PrismaTx) {
+    return tx.conversation.findFirst({
+      where: { bookingId, deletedAt: null },
+      select: { id: true },
+    });
+  }
+
+  attachBooking(id: string, bookingId: string, tx: PrismaTx) {
+    return tx.conversation.update({
+      where: { id, bookingId: null, deletedAt: null },
+      data: { bookingId },
+      select: { id: true },
+    });
+  }
+
   inquiryContext(conversationId: string, requestId: string, tx: PrismaTx) {
     return tx.conversation.findFirst({
-      where: { id: conversationId, requestId, bookingId: null, deletedAt: null },
+      where: { id: conversationId, requestId, deletedAt: null },
       select: {
-        participants: { select: { role: true, userId: true, providerProfileId: true } },
-        request: { select: { category: { select: { labelEn: true, labelAr: true } } } },
+        bookingId: true,
+        participants: { select: PEER },
+        request: SERVICE,
+      },
+    });
+  }
+
+  findOwnedBid(bidId: string, seekerUserId: string, tx: PrismaTx) {
+    return tx.bid.findFirst({
+      where: {
+        id: bidId,
+        deletedAt: null,
+        status: { in: ['PENDING', 'ACCEPTED'] },
+        request: { seekerUserId, deletedAt: null },
+      },
+      select: { requestId: true, providerId: true, provider: { select: { userId: true } } },
+    });
+  }
+
+  // A submitted quote leaves the discovery feed. Its owner still has a
+  // relationship to this request. A competitor's quote never counts.
+  requestLink(requestId: string, providerUserId: string, tx: PrismaTx, bookingId?: string) {
+    const provider = { userId: providerUserId, deletedAt: null };
+    return tx.serviceRequest.findFirst({
+      where: { id: requestId, seekerUserId: { not: providerUserId }, deletedAt: null },
+      select: {
+        seekerUserId: true,
+        targetProviderId: true,
+        status: true,
+        bids: {
+          where: { provider, deletedAt: null, status: 'PENDING' },
+          select: { id: true, providerId: true },
+          take: 1,
+        },
+        bookings: {
+          where: { id: bookingId, provider, deletedAt: null },
+          select: { id: true, providerId: true, seekerUserId: true, bidId: true },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+          take: 1,
+        },
       },
     });
   }
@@ -175,14 +209,7 @@ export class ConversationRepository {
       take: args.take,
       ...(args.cursor ? { cursor: { id: args.cursor }, skip: 1 } : {}),
       orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
-      include: {
-        participants: { include: PARTICIPANT_INCLUDE },
-        messages: {
-          where: { deletedAt: null },
-          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-          take: 1,
-        },
-      },
+      include: SUMMARY,
     });
   }
 

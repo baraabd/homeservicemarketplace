@@ -61,7 +61,7 @@ for (const role of ['seeker', 'provider'] as const) {
             conversationId="c-1"
             isVisible
             onBack={() => {}}
-            contact={{ name: 'Provider', initials: 'P', bg: '', textColor: '' }}
+            participant={{ displayName: 'Provider', initials: 'P', avatarUrl: null }}
           />
         ) : (
           <ProviderChatThread conversationId="c-1" />
@@ -105,16 +105,18 @@ for (const role of ['seeker', 'provider'] as const) {
 
       await screen.findByText('Plumbing');
       expect(screen.getByText(/Keep your phone number private/)).toBeInTheDocument();
-      expect(screen.queryByRole('button', { name: 'Back to conversations' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Back to conversations' }) !== null).toBe(
+        role === 'seeker',
+      );
       fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Pipe diameter?' } });
       fireEvent.click(screen.getByRole('button', { name: 'Send' }));
-      await screen.findByText(/This inquiry is closed/);
+      await screen.findByText(/This conversation is closed/);
       expect(screen.queryByRole('textbox')).toBeNull();
       expect(screen.queryByRole('button', { name: 'Send' })).toBeNull();
       fireEvent.click(screen.getByRole('button', { name: 'Load older messages' }));
       await screen.findByText('Persisted message 1');
       expect(screen.getByText('Persisted message 2')).toBeInTheDocument();
-      expect(screen.getByText(/This inquiry is closed/)).toBeInTheDocument();
+      expect(screen.getByText(/This conversation is closed/)).toBeInTheDocument();
       expect(screen.queryByRole('textbox')).toBeNull();
       expect(mock.history.post.filter((r) => r.url === route)).toHaveLength(1);
     });
@@ -178,7 +180,7 @@ for (const role of ['seeker', 'provider'] as const) {
             conversationId="c-1"
             isVisible
             onBack={() => {}}
-            contact={{ name: 'Provider', initials: 'P', bg: '', textColor: '' }}
+            participant={{ displayName: 'Provider', initials: 'P', avatarUrl: null }}
           />
         ) : (
           <MemoryRouter initialEntries={['/provider/messages/c-1']}>

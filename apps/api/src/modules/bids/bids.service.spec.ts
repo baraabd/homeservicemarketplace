@@ -1,3 +1,4 @@
+import * as market from '../provider/available-requests/marketplace-access';
 import type {
   Bid,
   BidStatus,
@@ -248,6 +249,10 @@ function makeService(m: Mocks) {
 }
 
 describe('BidsService', () => {
+  beforeEach(() => {
+    jest.spyOn(market, 'messagingPlanHolders').mockResolvedValue(new Set());
+  });
+  afterEach(() => jest.restoreAllMocks());
   // ─── ownership ────────────────────────────────────────────────────────
   describe('ownership', () => {
     it('list rejects with NOT_FOUND when the request is not owned', async () => {
@@ -278,6 +283,23 @@ describe('BidsService', () => {
 
   // ─── list ─────────────────────────────────────────────────────────────
   describe('list', () => {
+    it('checks one batch of providers and keeps each chat entitlement on its own bid', async () => {
+      const paid = makeProvider({ id: 'paid', userId: 'owner-paid' });
+      const free = makeProvider({ id: 'free', userId: 'owner-free' });
+      const m = makeMocks({
+        bids: {
+          listForRequest: jest
+            .fn()
+            .mockResolvedValue([makeBid({ id: 'a' }, free), makeBid({ id: 'b' }, paid)]),
+        },
+      });
+      jest.mocked(market.messagingPlanHolders).mockResolvedValue(new Set([paid.id]));
+      const out = await makeService(m).listForRequest('user-1', 'req-1');
+      expect(out.items.map((row) => row.canMessage)).toEqual([false, true]);
+      expect(market.messagingPlanHolders).toHaveBeenCalledTimes(1);
+      expect(market.messagingPlanHolders).toHaveBeenCalledWith(undefined, [free, paid]);
+    });
+
     it('returns the items envelope mapped to BidSummary (drops persistence fields)', async () => {
       const m = makeMocks({
         bids: {

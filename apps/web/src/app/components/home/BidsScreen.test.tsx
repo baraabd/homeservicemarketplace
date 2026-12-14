@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import MockAdapter from 'axios-mock-adapter';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -18,6 +18,7 @@ import type { LeadCardProps } from './LeadCard';
 function renderScreen(
   lead: LeadCardProps,
   onBookBid: (name: string, bookingId: string) => void = () => {},
+  onOpenChat?: (target: { conversationId: string }) => void,
 ) {
   // Fresh QueryClient per test so React Query state never leaks.
   const qc = new QueryClient({
@@ -27,7 +28,7 @@ function renderScreen(
     <QueryClientProvider client={qc}>
       <LanguageProvider>
         <EcosystemProvider>
-          <BidsScreen lead={lead} onBack={() => {}} onBookBid={onBookBid} />
+          <BidsScreen lead={lead} onBack={() => {}} onBookBid={onBookBid} onOpenChat={onOpenChat} />
         </EcosystemProvider>
       </LanguageProvider>
     </QueryClientProvider>,
@@ -92,6 +93,40 @@ afterEach(() => {
 });
 
 describe('BidsScreen', () => {
+  it('lets the customer start a chat only on a paid offer and never accepts it implicitly', async () => {
+    mock.onGet('/v1/me/requests/req-test-1/bids').reply(200, {
+      items: [
+        { ...BID_OMAR, canMessage: true },
+        { ...BID_KHALID, canMessage: false },
+      ],
+      nextCursor: null,
+    });
+    mock.onPost('/v1/me/conversations/bids/b-omar').reply(200, {
+      conversation: { id: 'omar-room', requestId: LEAD.id },
+    });
+    const onOpenChat = vi.fn();
+    renderScreen(LEAD, undefined, onOpenChat);
+    fireEvent.click(await screen.findByRole('button', { name: /Message O. Al-Khalid/i }));
+    await waitFor(() => expect(onOpenChat).toHaveBeenCalledWith({ conversationId: 'omar-room' }));
+    expect(screen.queryByRole('button', { name: /Message K. Hassan/i })).toBeNull();
+    expect(mock.history.post).toHaveLength(1);
+  });
+
+  it('refuses to open a room for the wrong request', async () => {
+    mock.onGet('/v1/me/requests/req-test-1/bids').reply(200, {
+      items: [{ ...BID_OMAR, canMessage: true }],
+      nextCursor: null,
+    });
+    mock.onPost('/v1/me/conversations/bids/b-omar').reply(200, {
+      conversation: { id: 'other-room', requestId: 'other-request' },
+    });
+    const onOpenChat = vi.fn();
+    renderScreen(LEAD, undefined, onOpenChat);
+    fireEvent.click(await screen.findByRole('button', { name: /Message O. Al-Khalid/i }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not open chat');
+    expect(onOpenChat).not.toHaveBeenCalled();
+  });
+
   it('loads bids from /v1/me/requests/:id/bids and renders provider names', async () => {
     mock.onGet('/v1/me/requests/req-test-1/bids').reply(200, {
       items: [BID_OMAR, BID_KHALID],

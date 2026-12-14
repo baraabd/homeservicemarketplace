@@ -22,12 +22,7 @@ function renderChat(conversationId: string | null) {
       <LanguageProvider>
         <ChatScreen
           conversationId={conversationId}
-          contact={{
-            name: 'Omar Al-Khalid',
-            initials: 'OK',
-            bg: 'bg-amber-100',
-            textColor: 'text-amber-700',
-          }}
+          participant={{ displayName: 'Omar Al-Khalid', initials: 'OK', avatarUrl: null }}
           onBack={() => {}}
           isVisible
         />
@@ -177,7 +172,8 @@ describe('ChatScreen — R12 header', () => {
   it('claims no presence and offers no call; calling says it is not available', async () => {
     mock.onGet('/v1/me/conversations/conv-1/messages').reply(200, { items: [], nextCursor: null });
     renderChat('conv-1');
-    await screen.findByText('Omar Al-Khalid');
+    await screen.findByRole('heading', { name: 'O. Al-Khalid' });
+    expect(screen.queryByText('Omar Al-Khalid')).toBeNull();
     expect(screen.queryByText(/online/i)).toBeNull();
     const call = screen.getByTestId('chat-call-unavailable');
     expect(call).toBeDisabled();

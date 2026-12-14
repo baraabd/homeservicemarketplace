@@ -1,3 +1,4 @@
+import * as market from '../provider/available-requests/marketplace-access';
 import type {
   Bid,
   Booking,
@@ -298,9 +299,15 @@ describe('BookingsService', () => {
 
   // ─── detail ────────────────────────────────────────────────────────────
   describe('detail', () => {
+    beforeEach(() => {
+      jest.spyOn(market, 'canMessageOnPlan').mockResolvedValue(true);
+    });
+    afterEach(() => jest.restoreAllMocks());
+
     it('returns the eager-loaded BookingDetail when owned', async () => {
       const m = makeMocks();
       const out = await makeService(m).detail('user-1', 'bk-1');
+      expect(out.canMessage).toBe(true);
       expect(out.id).toBe('bk-1');
       expect(out.bidNote).toBe('I can be there in 30 minutes.');
       expect(out.description).toBe('Leaky tap under the kitchen sink');

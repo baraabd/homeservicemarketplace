@@ -16,6 +16,9 @@ export interface ConversationSummary {
   id: string;
   bookingId: string | null;
   requestId: string | null;
+  /** Distinguish requests for the same person without exposing their address. */
+  serviceName?: string;
+  serviceNameAr?: string;
   otherParticipant: ConversationOtherParticipant;
   lastMessageBody: string | null;
   lastMessageAt: string | null;

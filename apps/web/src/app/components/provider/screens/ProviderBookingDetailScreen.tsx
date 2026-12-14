@@ -22,7 +22,7 @@ import {
   type TimelineEntry,
 } from '../../../features/provider-ui';
 import { BookingActions } from '../bookings/BookingActions';
-import { BookingMessageButton } from '../bookings/BookingMessageButton';
+import { ProviderMessageButton } from '../bookings/ProviderMessageButton';
 import { RequestNotes } from '../../ds/RequestNotes';
 import { BidNote } from '../../ds/BidNote';
 import {
@@ -229,7 +229,7 @@ export function ProviderBookingDetailScreen() {
 
         <ProviderSection title={c.actions}>
           <BookingActions bookingId={b.id} status={b.status} execution={b.execution} />
-          <BookingMessageButton bookingId={b.id} lang={language} />
+          <ProviderMessageButton bookingId={b.id} canMessage={b.canMessage} lang={language} />
         </ProviderSection>
 
         <ProviderSection title={c.history}>

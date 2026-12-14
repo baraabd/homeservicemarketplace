@@ -68,7 +68,9 @@ import {
   realtimeTransport,
   MAX_REALTIME_CONNECTIONS_PER_USER,
 } from '../../src/modules/realtime/realtime-socket.adapter';
-import { acquireAdvisoryLocks, fixturePrefix, type HeldLock } from '../support/db-isolation';
+import { fixturePrefix } from '../support/db-isolation';
+import type { IsolatedDatabase } from '../support/isolated-database';
+import { createChatDatabase, grantChatPlan } from '../support/paid-chat';
 import { makeTestSecret } from '../support/test-secrets';
 
 const enabled = process.env.RUN_DB_INTEGRATION === '1' && process.env.RUN_REDIS_INTEGRATION === '1';
@@ -106,7 +108,7 @@ d('R25 two API replicas, real PostgreSQL/Redis and authorized REST recovery', ()
   const startedReplicas = new Set<Replica>();
   const streams = new Set<ClientRequest>();
   let prisma: any;
-  let lock: HeldLock | undefined;
+  let db: IsolatedDatabase;
   let a: Replica;
   let b: Replica;
   let providerId: string;
@@ -259,30 +261,6 @@ d('R25 two API replicas, real PostgreSQL/Redis and authorized REST recovery', ()
     const result = { id, sessionId, token: issued.token, jti: issued.jti, roles };
     actors.set(label, result);
     return result;
-  }
-
-  async function cleanup() {
-    if (!prisma) return;
-    const notifications = await prisma.notification.findMany({
-      where: { userId: { startsWith: P } },
-      select: { id: true },
-    });
-    await prisma.outboxEvent.deleteMany({
-      where: {
-        aggregateType: 'Notification',
-        aggregateId: { in: notifications.map((row: any) => row.id) },
-      },
-    });
-    await prisma.outboxEvent.deleteMany({
-      where: { aggregateType: 'SupportTicket', aggregateId: { startsWith: P } },
-    });
-    await prisma.supportTicket.deleteMany({ where: { id: { startsWith: P } } });
-    await prisma.conversation.deleteMany({ where: { bookingId: { startsWith: P } } });
-    await prisma.booking.deleteMany({ where: { id: { startsWith: P } } });
-    await prisma.bid.deleteMany({ where: { id: { startsWith: P } } });
-    await prisma.serviceRequest.deleteMany({ where: { id: { startsWith: P } } });
-    await prisma.providerProfile.deleteMany({ where: { id: { startsWith: P } } });
-    await prisma.user.deleteMany({ where: { id: { startsWith: P } } });
   }
 
   async function eventually(
@@ -539,13 +517,11 @@ d('R25 two API replicas, real PostgreSQL/Redis and authorized REST recovery', ()
   }
 
   beforeAll(async () => {
-    lock = await acquireAdvisoryLocks([
-      { resource: 'providerLifecycle', mode: 'shared' },
-      { resource: 'outbox', mode: 'shared' },
-      { resource: 'serviceRequests', mode: 'shared' },
-    ]);
-    prisma = require('@homeservicemarketplace/database').prisma;
-    await cleanup();
+    db = await createChatDatabase('r25_chat');
+    prisma = db.prisma;
+    const { seedWithTx } =
+      require('@homeservicemarketplace/database') as typeof import('@homeservicemarketplace/database');
+    await db.prisma.$transaction((tx) => seedWithTx(tx, 'access-only'), { timeout: 30_000 });
     const admin = await prisma.role.findUnique({ where: { name: 'admin' } });
     const provider = await prisma.role.findUnique({ where: { name: 'provider' } });
     if (!admin || !provider)
@@ -580,9 +556,11 @@ d('R25 two API replicas, real PostgreSQL/Redis and authorized REST recovery', ()
         onboardingState: 'ACCEPTED',
         standingState: 'GOOD',
         verificationState: 'VERIFIED',
+        serviceAreaCountryCode: 'SY',
       },
     });
-  });
+    await grantChatPlan(db, providerId, adminActor.id);
+  }, 120_000);
 
   beforeEach(async () => {
     for (const user of actors.values()) {
@@ -628,12 +606,7 @@ d('R25 two API replicas, real PostgreSQL/Redis and authorized REST recovery', ()
     const closed = await Promise.allSettled(
       [...startedReplicas].map((replica) => replica.app.close()),
     );
-    try {
-      await cleanup();
-    } finally {
-      await lock?.release();
-      await prisma?.$disconnect();
-    }
+    await db?.dispose();
     expect(closed.filter((result) => result.status === 'rejected')).toEqual([]);
   });
 

@@ -199,7 +199,9 @@ function mockWorkspace(status: string) {
   mock.onGet('/v1/me/provider/profile').reply(200, { profile: { ...BASE_PROFILE, status } });
   mock.onGet(/\/v1\/me\/notifications/).reply(200, { items: [], nextCursor: null, unreadCount: 0 });
   mock.onGet('/v1/provider/conversations').reply(200, CONVERSATIONS);
-  mock.onGet(/\/v1\/provider\/conversations\/[^/]+\/messages/).reply(200, { items: [] });
+  mock
+    .onGet(/\/v1\/provider\/conversations\/[^/]+\/messages/)
+    .reply(200, { items: [], nextCursor: null });
   mock.onGet('/v1/provider/earnings/summary').reply(200, EMPTY_EARNINGS_SUMMARY);
   mock.onGet('/v1/provider/earnings/transactions').reply(200, { items: [], nextCursor: null });
   mock.onGet('/v1/provider/earnings/chart').reply(200, EMPTY_EARNINGS_CHART);
@@ -275,6 +277,25 @@ describe('provider workspace — every screen has an address', () => {
 });
 
 describe('provider workspace — a conversation is linkable', () => {
+  it('keeps the inbox open on entry and after pressing the active Messages tab', async () => {
+    mockWorkspace('ACTIVE');
+    renderAt('/provider/messages');
+    const customer = await screen.findByRole('button', { name: /Okafor/ }, { timeout: 10_000 });
+    expect(screen.getByTestId('url').textContent).toBe('/provider/messages');
+    expect(mock.history.get.some(({ url }) => url?.endsWith('/messages'))).toBe(false);
+    fireEvent.click(customer);
+    await waitFor(() =>
+      expect(screen.getByTestId('url').textContent).toBe('/provider/messages/conv-older'),
+    );
+    fireEvent.click(screen.getByTestId('provider-nav-messages'));
+    await screen.findByRole('button', { name: /Rivera/ });
+    await waitFor(() => expect(screen.getByTestId('url').textContent).toBe('/provider/messages'));
+    fireEvent.click(screen.getByRole('button', { name: /Rivera/ }));
+    await waitFor(() =>
+      expect(screen.getByTestId('url').textContent).toBe('/provider/messages/conv-newest'),
+    );
+  });
+
   it('opens the thread named in the URL', async () => {
     mockWorkspace('ACTIVE');
     renderAt('/provider/messages/conv-older');
@@ -286,7 +307,9 @@ describe('provider workspace — a conversation is linkable', () => {
     //
     // The list is present and the URL's thread is the selected one — not the
     // most recent, which is what the old auto-select would have chosen.
-    expect(await screen.findByText(/Okafor/, undefined, { timeout: 10_000 })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('button', { name: /Okafor/ }, { timeout: 10_000 }),
+    ).toBeInTheDocument();
     await waitFor(() =>
       expect(screen.getByTestId('url')).toHaveTextContent('/provider/messages/conv-older'),
     );
@@ -296,7 +319,7 @@ describe('provider workspace — a conversation is linkable', () => {
     mockWorkspace('ACTIVE');
     renderAt('/provider/messages/conv-newest');
 
-    fireEvent.click(await screen.findByText(/Okafor/, undefined, { timeout: 10_000 }));
+    fireEvent.click(await screen.findByRole('button', { name: /Okafor/ }, { timeout: 10_000 }));
 
     await waitFor(() =>
       expect(screen.getByTestId('url')).toHaveTextContent('/provider/messages/conv-older'),

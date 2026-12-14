@@ -1,3 +1,4 @@
+import { messagingPlanHolders } from '../provider/available-requests/marketplace-access';
 import { Injectable } from '@nestjs/common';
 import { isAnnualMarket } from '../annual-plans/annual-plan-resolver';
 import { reserveAnnualSlot } from './reserve-annual-slot';
@@ -66,13 +67,13 @@ export class BidsService {
     requestId: string,
     query: ListBidsQuery = {},
   ): Promise<BidListResponse> {
-    await this.assertRequestOwned(seekerUserId, requestId);
+    const request = await this.requireOwnedRequest(seekerUserId, requestId);
     const rows = await this.bids.listForRequest({
       requestId,
       sort: (query.sort ?? 'recommended') as RepoSortKey,
     });
     return {
-      items: rows.map(toSummary),
+      items: await this.withMessageAccess(rows, request.status),
       // Slice 2.1 returns all bids in one envelope; pagination is a
       // future concern.
       nextCursor: null,
@@ -81,12 +82,26 @@ export class BidsService {
 
   // Optional safe detail endpoint — same ownership contract as list.
   async detail(seekerUserId: string, requestId: string, bidId: string): Promise<BidSummary> {
-    await this.assertRequestOwned(seekerUserId, requestId);
+    const request = await this.requireOwnedRequest(seekerUserId, requestId);
     const row = await this.bids.findOwned(requestId, bidId);
     if (!row) {
       throw new AppError('NOT_FOUND', 'Bid not found.', 404);
     }
-    return toSummary(row);
+    const [summary] = await this.withMessageAccess([row], request.status);
+    return summary;
+  }
+
+  private async withMessageAccess(rows: BidWithProvider[], requestStatus: ServiceRequestStatus) {
+    const active = (row: BidWithProvider) =>
+      row.status === 'ACCEPTED' || (row.status === 'PENDING' && requestStatus === 'OPEN_FOR_BIDS');
+    const profiles = rows.filter(active).map((row) => row.provider);
+    const paid = profiles.length
+      ? await this.tx.run((tx) => messagingPlanHolders(tx, profiles))
+      : new Set<string>();
+    return rows.map((row) => ({
+      ...toSummary(row),
+      canMessage: active(row) && paid.has(row.providerId),
+    }));
   }
 
   // ─── accept-bid ─────────────────────────────────────────────────────────────
@@ -390,11 +405,12 @@ export class BidsService {
     };
   }
 
-  private async assertRequestOwned(seekerUserId: string, requestId: string): Promise<void> {
+  private async requireOwnedRequest(seekerUserId: string, requestId: string) {
     const owned = await this.requests.findOwned(requestId, seekerUserId);
     if (!owned) {
       throw new AppError('NOT_FOUND', 'Request not found.', 404);
     }
+    return owned;
   }
 }
 

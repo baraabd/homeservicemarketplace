@@ -63,10 +63,22 @@ describe('ProviderChatScreen — send recovery (R12)', () => {
     mock.onGet(ROUTE).reply(200, { items: [], nextCursor: null });
     renderThread();
     await screen.findByText('Start the conversation by sending the first message.');
-    await screen.findByText('RF');
+    await screen.findByRole('heading', { name: 'Rami F.' });
+    expect(screen.getByTestId('chat-conversation-conv-9')).toHaveTextContent('RF');
     fireEvent.click(screen.getByRole('button', { name: 'Back to conversations' }));
     await waitFor(() => expect(screen.queryByLabelText('Type a message…')).toBeNull());
     expect(screen.getByText('Pick a conversation to open it.')).toBeInTheDocument();
+  });
+
+  it('retries the initial room load without treating it as older history', async () => {
+    mock.onGet(ROUTE).replyOnce(503).onGet(ROUTE).reply(200, { items: [], nextCursor: null });
+    renderThread();
+    await screen.findByText('Could not load messages.');
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(screen.queryByText('Could not load more. Please retry.')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await screen.findByText('Start the conversation by sending the first message.');
+    expect(screen.getByRole('textbox')).toBeEnabled();
   });
 
   it('sending the failed draft again reuses its key; the next message gets a new one', async () => {

@@ -208,6 +208,15 @@ describe('JobDetailView — request source', () => {
 });
 
 describe('JobDetailView — booking source', () => {
+  it('keeps progress available while explaining the provider plan restriction', async () => {
+    mock.onGet('/v1/me/bookings/bk-1').reply(200, { ...BOOKING_DETAIL, canMessage: false });
+    mock.onGet('/v1/me/bookings/bk-1/timeline').reply(200, BOOKING_TIMELINE);
+    renderDetail({ kind: 'booking', id: 'bk-1' });
+    expect(await screen.findByTestId('booking-action-message')).toBeDisabled();
+    expect(screen.getByTestId('booking-action-call-note')).toHaveTextContent(/current plan/i);
+    expect(screen.getByTestId('booking-action-progress')).toBeEnabled();
+  });
+
   it('fetches /v1/me/bookings/:id + timeline and renders real provider data', async () => {
     mock.onGet('/v1/me/bookings/bk-1').reply(200, BOOKING_DETAIL);
     mock.onGet('/v1/me/bookings/bk-1/timeline').reply(200, BOOKING_TIMELINE);

@@ -9,19 +9,41 @@ import { AppError } from '../../shared/errors/app-error';
 import { findVisibleRequest } from '../provider/available-requests/available-requests.service';
 import {
   canInquireBeforeBid,
+  canMessageOnPlan,
   loadMapAccess,
 } from '../provider/available-requests/marketplace-access';
 import { ProviderCapabilityService } from '../provider/capability/provider-capability.service';
+import { otherParticipant, serviceNames } from './conversation-projection';
 
-type InquiryDecision =
-  | { allowed: true; providerId: string; seekerUserId: string }
-  | { allowed: false; reason: 'UNAVAILABLE' | 'PAID_PLAN_REQUIRED' };
+type Phase = 'REQUEST' | 'BID' | 'BOOKING';
+type InquiryDecision = { phase: Phase } & (
+  | { allowed: true; providerId: string; seekerUserId: string; bookingId: string | null }
+  | { allowed: false; reason: 'UNAVAILABLE' | 'PAID_PLAN_REQUIRED' }
+);
 
-const unavailable: InquiryDecision = { allowed: false, reason: 'UNAVAILABLE' };
+/** Values already resolved from an owned bid, booking or room, never from
+ * a client-supplied identity. Revalidated after taking the request lock. */
+interface ExpectedLink {
+  providerId?: string;
+  seekerUserId?: string;
+  bookingId?: string;
+  bidId?: string;
+}
 
-/** A request thread is a private question between one eligible provider
- * and the request owner. Past messages remain readable, but opening the
- * composer never grants a right to send after eligibility changes. */
+const unavailable = (phase: Phase): InquiryDecision => ({
+  allowed: false,
+  phase,
+  reason: 'UNAVAILABLE',
+});
+
+function paidPlanRequired() {
+  return new AppError('FORBIDDEN', 'Messaging requires a paid subscription.', 403, {
+    reason: 'PAID_PLAN_REQUIRED',
+  });
+}
+
+/** Both participants depend on the same provider's current paid plan.
+ * A bid leaves discovery, but its room follows the pair into the booking. */
 @Injectable()
 export class RequestInquiryPolicy {
   constructor(
@@ -31,14 +53,10 @@ export class RequestInquiryPolicy {
     private readonly capabilities: ProviderCapabilityService,
   ) {}
 
-  async open(providerUserId: string, requestId: string, tx: PrismaTx) {
-    const decision = await this.decide(providerUserId, requestId, 'write', tx);
+  async open(providerUserId: string, requestId: string, tx: PrismaTx, expected?: ExpectedLink) {
+    const decision = await this.decide(providerUserId, requestId, 'write', tx, expected);
     if (!decision.allowed) {
-      if (decision.reason === 'PAID_PLAN_REQUIRED') {
-        throw new AppError('FORBIDDEN', 'Inquiries require a paid subscription.', 403, {
-          reason: decision.reason,
-        });
-      }
+      if (decision.reason === 'PAID_PLAN_REQUIRED') throw paidPlanRequired();
       throw new AppError('NOT_FOUND', 'Request not found.', 404);
     }
     return decision;
@@ -57,28 +75,48 @@ export class RequestInquiryPolicy {
     );
     const provider = context?.participants.find((p) => p.role === 'PROVIDER');
     const seeker = context?.participants.find((p) => p.role === 'SEEKER');
-    const self = participant.role === 'PROVIDER' ? provider : seeker;
-    if (!provider?.userId || !seeker?.userId || self?.userId !== participant.userId) {
+    const asProvider = participant.role === 'PROVIDER';
+    const self = asProvider ? provider : seeker;
+    const other = asProvider ? seeker : provider;
+    if (!context || !self?.userId || self.userId !== participant.userId) {
       throw new AppError('NOT_FOUND', 'Conversation not found.', 404);
     }
-    // Even for a seeker reply, eligibility belongs to the provider.
-    const decision = await this.decide(provider.userId, requestId, mode, tx);
-    const canReply =
-      decision.allowed &&
-      decision.providerId === provider.providerProfileId &&
-      decision.seekerUserId === seeker.userId;
-    if (mode === 'write' && !canReply) {
-      throw new AppError('FORBIDDEN', 'This inquiry is read-only.', 403, {
+
+    // A missing provider can never grant access. A removed customer receives
+    // no notifications; paid providers retain their own booking history.
+    let decision =
+      provider?.userId && provider.providerProfileId && (seeker?.userId || context.bookingId)
+        ? await this.decide(provider.userId, requestId, mode, tx, {
+            providerId: provider.providerProfileId,
+            seekerUserId: seeker?.userId ?? undefined,
+            bookingId: context.bookingId ?? undefined,
+          })
+        : unavailable(context.bookingId ? 'BOOKING' : 'REQUEST');
+    // A customer can reply in an already open room just after accepting a
+    // quote. Promote it on that first write. Older deployments could create
+    // a separate booking room; retain their inquiry as read-only history.
+    let attachBookingId: string | undefined;
+    if (decision.allowed && decision.bookingId && !context.bookingId) {
+      const room = await this.conversations.findLiveBookingRoom(decision.bookingId, tx);
+      if (!room && mode === 'write') attachBookingId = decision.bookingId;
+      if (room && room.id !== participant.conversationId) decision = unavailable('BOOKING');
+    }
+    if (mode === 'write' && !decision.allowed) {
+      if (decision.reason === 'PAID_PLAN_REQUIRED') throw paidPlanRequired();
+      throw new AppError('FORBIDDEN', 'This conversation is read-only.', 403, {
         reason: 'INQUIRY_CLOSED',
       });
     }
-    const category = context?.request?.category;
     return {
-      recipientUserId: participant.role === 'PROVIDER' ? seeker.userId : provider.userId,
+      attachBookingId,
+      recipientUserId: other?.userId ?? undefined,
       inquiry: {
-        canReply,
-        serviceName: category?.labelEn ?? 'Service request',
-        serviceNameAr: category?.labelAr ?? 'طلب خدمة',
+        requestId,
+        phase: decision.phase,
+        canReply: decision.allowed,
+        ...(!decision.allowed && { reason: decision.reason }),
+        ...serviceNames(context.request),
+        otherParticipant: otherParticipant(participant.role, other),
       },
     };
   }
@@ -88,28 +126,68 @@ export class RequestInquiryPolicy {
     requestId: string,
     mode: 'read' | 'write',
     tx: PrismaTx,
+    expected: ExpectedLink = {},
   ): Promise<InquiryDecision> {
-    const capability = ProviderCapability.SubmitBid;
-    if (mode === 'write') {
-      // Same lock order as bid acceptance: request → user → profile.
-      // This also serializes concurrent opens for the same request.
-      if (!(await this.requests.lockForLifecycle(requestId, tx))) return unavailable;
-      if (!(await this.capabilities.canInTransaction(providerUserId, capability, tx)))
-        return unavailable;
-    } else {
-      const holders = await this.capabilities.holdersAmong([providerUserId], capability, tx);
-      if (!holders.has(providerUserId)) return unavailable;
+    // Same lock order as bid acceptance: request → user → profile.
+    // The lock spans lookup, any booking attachment and both participants.
+    if (mode === 'write' && !(await this.requests.lockForLifecycle(requestId, tx))) {
+      return unavailable('REQUEST');
     }
+    const link = await this.conversations.requestLink(
+      requestId,
+      providerUserId,
+      tx,
+      expected.bookingId,
+    );
+    const booking = link?.bookings[0];
+    const bid = link?.bids[0];
+    const phase: Phase = booking || expected.bookingId ? 'BOOKING' : bid ? 'BID' : 'REQUEST';
+    if (
+      !link ||
+      (expected.seekerUserId && link.seekerUserId !== expected.seekerUserId) ||
+      (expected.bookingId && booking?.id !== expected.bookingId) ||
+      (expected.bidId && (booking?.bidId ?? bid?.id) !== expected.bidId) ||
+      (booking && booking.seekerUserId !== link.seekerUserId) ||
+      (!booking && link.status !== 'OPEN_FOR_BIDS')
+    )
+      return unavailable(phase);
+
+    const capability = booking ? ProviderCapability.ManageBookings : ProviderCapability.SubmitBid;
+    const eligible =
+      mode === 'write'
+        ? await this.capabilities.canInTransaction(providerUserId, capability, tx)
+        : (await this.capabilities.holdersAmong([providerUserId], capability, tx)).has(
+            providerUserId,
+          );
+    if (!eligible) return unavailable(phase);
 
     const profile = await this.providers.findMarketplaceProfileByUserId(providerUserId, tx);
-    if (!profile) return unavailable;
+    if (
+      !profile ||
+      (expected.providerId && profile.id !== expected.providerId) ||
+      (link.targetProviderId && profile.id !== link.targetProviderId) ||
+      (booking && booking.providerId !== profile.id) ||
+      (bid && bid.providerId !== profile.id)
+    )
+      return unavailable(phase);
+
     const now = new Date();
-    const access = (await loadMapAccess(tx, [profile], now)).get(profile.id);
-    const request = await findVisibleRequest(tx, this.requests, requestId, profile, access);
-    if (!request) return unavailable;
-    if (!(await canInquireBeforeBid(tx, profile, access, now))) {
-      return { allowed: false, reason: 'PAID_PLAN_REQUIRED' };
+    let paid: boolean;
+    if (phase === 'REQUEST') {
+      const access = (await loadMapAccess(tx, [profile], now)).get(profile.id);
+      const request = await findVisibleRequest(tx, this.requests, requestId, profile, access);
+      if (!request || request.seekerUserId !== link.seekerUserId) return unavailable(phase);
+      paid = await canInquireBeforeBid(tx, profile, access, now);
+    } else {
+      paid = await canMessageOnPlan(tx, profile, now);
     }
-    return { allowed: true, providerId: profile.id, seekerUserId: request.seekerUserId };
+    if (!paid) return { allowed: false, reason: 'PAID_PLAN_REQUIRED', phase };
+    return {
+      allowed: true,
+      phase,
+      providerId: profile.id,
+      seekerUserId: link.seekerUserId,
+      bookingId: booking?.id ?? null,
+    };
   }
 }

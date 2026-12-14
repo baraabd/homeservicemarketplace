@@ -5,9 +5,13 @@ import {
 } from '@homeservicemarketplace/contracts';
 import type { PrismaTx } from '@homeservicemarketplace/database';
 import type { MarketplaceWindow } from '../../../shared/geo/marketplace-window';
-import { isAnnualMarket, resolveAnnualMarketplace } from '../../annual-plans/annual-plan-resolver';
+import {
+  isAnnualMarket,
+  resolveAnnualMarketplace,
+  resolveAnnualPlans,
+} from '../../annual-plans/annual-plan-resolver';
 import { jobCapacity } from '../../bookings/job-capacity';
-import { hasPaidMembership } from '../../money/entitlements/paid-membership';
+import { hasPaidMembership, paidMembershipHolders } from '../../money/entitlements/paid-membership';
 import { eligibleSpecialties, feedCategoryScope } from './feed-category-scope';
 
 interface ProviderScope {
@@ -69,6 +73,35 @@ export async function canInquireBeforeBid(
     return access?.window.providerId === profile.id && includesPreBidChat(access.plan);
   }
   return hasPaidMembership(db, profile.id, now);
+}
+
+/** An existing bid or booking is independent of map range, work capacity and
+ * placement. Resolve the current messaging benefit once per market on the page. */
+export async function messagingPlanHolders(
+  db: PrismaTx,
+  profiles: readonly ProviderScope[],
+  now = new Date(),
+): Promise<Set<string>> {
+  const annual = new Set<string>();
+  const other = new Set<string>();
+  for (const profile of profiles) {
+    (isAnnualMarket(profile) ? annual : other).add(profile.id);
+  }
+  const plans = await resolveAnnualPlans(db, [...annual], now);
+  const holders = await paidMembershipHolders(db, [...other], now);
+  for (const [id, plan] of plans) {
+    if (includesPreBidChat(plan)) holders.add(id);
+  }
+  return holders;
+}
+
+export async function canMessageOnPlan(
+  db: PrismaTx,
+  profile: ProviderScope,
+  now = new Date(),
+): Promise<boolean> {
+  if (!isAnnualMarket(profile)) return hasPaidMembership(db, profile.id, now);
+  return (await messagingPlanHolders(db, [profile], now)).has(profile.id);
 }
 
 export function marketCategories(

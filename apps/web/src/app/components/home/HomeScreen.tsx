@@ -1,6 +1,6 @@
 import { lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { LAUNCH_MARKET } from '@homeservicemarketplace/contracts';
-import { Link, useLocation, useNavigate } from 'react-router';
+import { Link, useLocation, useMatch, useNavigate } from 'react-router';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   Bell,
@@ -31,9 +31,8 @@ import { AllLeadsView } from './AllLeadsView';
 import { JobListPagination } from './JobListPagination';
 import { NotificationDrawer, AppNotification } from '../notifications/NotificationDrawer';
 import { flattenNotificationPages } from '../../../lib/notification-pages';
-import { InquiryBadge } from '../chat/ChatInquiry';
+import { ConversationInbox } from '../chat/ConversationInbox';
 import { ChatScreen } from '../chat/ChatScreen';
-import { ChatPagination } from '../chat/ChatPagination';
 import { Snackbar } from '../ds/Snackbar';
 import { AsyncBoundary } from '../../AsyncBoundary';
 import { TabSkeleton } from '../ui/SkeletonLoader';
@@ -88,7 +87,8 @@ const TAB_PATHS: Record<string, string> = {
 
 function tabFromPath(pathname: string): string {
   if (pathname === '/home/bookings') return 'bookings';
-  if (pathname === '/home/messages') return 'messages';
+  if (pathname === TAB_PATHS.messages || pathname.startsWith(`${TAB_PATHS.messages}/`))
+    return 'messages';
   if (pathname === '/home/profile') return 'profile';
   return 'home';
 }
@@ -302,20 +302,15 @@ export function HomeScreen({ isOffline, onServiceSelect }: HomeScreenProps) {
   const { t, lang } = useLang();
   const { showHourlyRate } = useEcosystem();
 
-  // Sprint 7.13 — privacy-safe name for the seeker's chat counterpart
-  // (the provider): given-name initial + full family name.
-  const formatChatName = (displayName: string): string =>
-    formatPrivacyDisplayName(
-      { displayName },
-      { roleFallback: lang === 'ar' ? 'مزود الخدمة' : 'Provider' },
-    );
   // Read the authenticated identity from the existing auth source of truth.
   // Do not duplicate auth state here and do not fall back to hardcoded
   // placeholder copy — we'd rather render nothing than a fake identity.
   const identity = useAuthIdentity();
   const canPost = useAuth().user?.customerRoleRevoked !== true;
   const activeTab = tabFromPath(location.pathname);
-  const prevTab = useRef(activeTab);
+  const [readyTab, setReadyTab] = useState(activeTab);
+  // The inbox has real loading and retry states. Do not mask them with the tab timer.
+  const tabLoading = activeTab !== readyTab && activeTab !== 'messages';
   // Sprint 7.14 — Active Leads carousel. Touch (touch-action: pan-x) and
   // trackpad-horizontal (overflow-x-auto) already scroll it; this ref
   // adds desktop mouse-wheel support (a vertical wheel can't scroll a
@@ -421,7 +416,6 @@ export function HomeScreen({ isOffline, onServiceSelect }: HomeScreenProps) {
   // accept-bid has fired in this session so the snackbar shows
   // without an action button.
   const [bookedBookingId, setBookedBookingId] = useState<string | null>(null);
-  const [tabLoading, setTabLoading] = useState(false);
 
   // ── Overlay state ──────────────────────────────────────────────────────────
   const [notifOpen, setNotifOpen] = useState(false);
@@ -432,24 +426,15 @@ export function HomeScreen({ isOffline, onServiceSelect }: HomeScreenProps) {
   // a synthesized JobData blob here.
   const [jobDetail, setJobDetail] = useState<JobDetailSource | null>(null);
   const [showAllLeads, setShowAllLeads] = useState(false);
-  // Slice 3.3: chatContact carries a conversationId so ChatScreen can
-  // load the persisted message stream via React Query. The visual
-  // contact fields (name / initials / colours) drive the existing
-  // header render and are derived from the conversation's
-  // otherParticipant or — when entering chat from a booking — from
-  // the booking's provider summary.
-  const [chatContact, setChatContact] = useState<null | {
-    conversationId: string;
-    name: string;
-    initials: string;
-    bg: string;
-    textColor: string;
-  }>(null);
-
-  // Slice 3.3: live conversations feed. Drives the messages tab list
-  // and the notification-tap fallback when a 'message' notification
-  // is opened. Empty array on first load / 401 / network error so
-  // every render path treats `conversations` as possibly empty.
+  // The URL remains authoritative even if the notification targets a room
+  // outside the first page. The message response includes its participant.
+  const conversationId = useMatch(`${TAB_PATHS.messages}/:conversationId`)?.params.conversationId;
+  const openConversation = (id: string) => {
+    setShowAllLeads(false);
+    setBidsLead(null);
+    setJobDetail(null);
+    navigate(`${TAB_PATHS.messages}/${encodeURIComponent(id)}`);
+  };
   const conversationsQuery = useConversations({
     live:
       activeTab === 'messages' ||
@@ -459,6 +444,8 @@ export function HomeScreen({ isOffline, onServiceSelect }: HomeScreenProps) {
     () => conversationsQuery.data?.items ?? [],
     [conversationsQuery.data],
   );
+
+  const activeConversation = conversations.find((row) => row.id === conversationId);
 
   // Unread count: prefer the API-served count (one query, faster
   // refresh path) but fall back to deriving from the loaded list when
@@ -499,16 +486,11 @@ export function HomeScreen({ isOffline, onServiceSelect }: HomeScreenProps) {
     markReadMut.mutate(id);
   };
 
-  // ── Tab skeleton loader ────────────────────────────────────────────────────
-  // تم تصحيح الخطأ هنا بإزالة التعبير غير المستخدم وتنظيم الـ effect
   useEffect(() => {
-    if (prevTab.current !== activeTab) {
-      setTabLoading(true);
-      const timer = setTimeout(() => setTabLoading(false), 380);
-      prevTab.current = activeTab;
-      return () => clearTimeout(timer);
-    }
-  }, [activeTab]);
+    if (readyTab === activeTab) return;
+    const timer = setTimeout(() => setReadyTab(activeTab), 380);
+    return () => clearTimeout(timer);
+  }, [readyTab, activeTab]);
 
   // ── Notification tap ────────────────────────────────────────────────────────
   // Sprint 7.12 — delegates to the shared `resolveNotificationTarget`
@@ -558,19 +540,9 @@ export function HomeScreen({ isOffline, onServiceSelect }: HomeScreenProps) {
       case 'seeker-booking-detail':
         setJobDetail({ kind: 'booking', id: target.bookingId });
         return true;
-      case 'seeker-conversation': {
-        const conv = conversations.find((c) => c.id === target.conversationId);
-        if (conv) {
-          setChatContact({
-            conversationId: conv.id,
-            name: formatChatName(conv.otherParticipant?.displayName ?? ''),
-            initials: conv.otherParticipant?.initials ?? '',
-            bg: 'bg-amber-100',
-            textColor: 'text-amber-700',
-          });
-        }
+      case 'seeker-conversation':
+        openConversation(target.conversationId);
         return true;
-      }
       // Provider-kind targets aren't handled by the seeker home; let the
       // toast fall back to URL navigation. Listed exhaustively so a
       // future kind addition becomes a TS error rather than a silent
@@ -584,7 +556,7 @@ export function HomeScreen({ isOffline, onServiceSelect }: HomeScreenProps) {
   };
 
   // Keep a fresh reference so the (mount-once) registered handler always
-  // sees the latest `leads` / `conversations` closures without
+  // sees the latest `leads` / navigation closures without
   // re-registering on every data change. The ref is updated in an effect
   // (never during render) per the rules-of-refs lint.
   const targetHandlerRef = useRef(handleNotificationTarget);
@@ -712,21 +684,8 @@ export function HomeScreen({ isOffline, onServiceSelect }: HomeScreenProps) {
     { id: 'profile', labelKey: 'profile', Icon: User, badge: 0 },
   ];
 
-  // Slice 3.3 removed the local MESSAGES_LIST seed (Omar K. / Sara M.
-  // / FixNow Support). The messages tab now reads from
-  // /v1/me/conversations via useConversations(); see the rendering
-  // below in the 'messages' tab branch.
-
   // ─── Tab content renderer ───────────────────────────────────────────────────
   const renderTab = () => {
-    if (tabLoading) {
-      return (
-        <div className="absolute inset-0 overflow-y-auto" style={{ scrollbarWidth: 'none' }}>
-          <TabSkeleton tab={activeTab} />
-        </div>
-      );
-    }
-
     switch (activeTab) {
       // ── HOME ──────────────────────────────────────────────────────────────
       case 'home':
@@ -1201,151 +1160,14 @@ export function HomeScreen({ isOffline, onServiceSelect }: HomeScreenProps) {
       // ── MESSAGES ─────────────────────────────────────────────────────────
       case 'messages':
         return (
-          <motion.div
-            key="messages"
-            className="absolute inset-0 overflow-y-auto px-4 pt-4"
-            initial={{ opacity: 0, y: 6 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -6 }}
-            transition={{ duration: 0.2 }}
-            style={{ scrollbarWidth: 'none' }}
-          >
-            <h2
-              className="text-slate-900 dark:text-white mb-4"
-              style={{ fontSize: '18px', fontWeight: 800 }}
-            >
-              {t('chat')}
-            </h2>
-            {/* Slice 3.3: Conversations are loaded from /v1/me/conversations.
-                The slice-2 MESSAGES_LIST seed (Omar K. / Sara M. / FixNow
-                Support) was removed entirely from the production path.
-                Loading / empty / error states use the existing slate
-                copy idiom. */}
-            {conversationsQuery.isLoading && !conversationsQuery.data ? (
-              <div
-                className="flex flex-col items-center justify-center py-16 gap-3"
-                role="status"
-                aria-live="polite"
-              >
-                <p className="text-slate-500" style={{ fontSize: '13px' }}>
-                  {lang === 'ar' ? 'جاري تحميل المحادثات...' : 'Loading conversations...'}
-                </p>
-              </div>
-            ) : conversationsQuery.isError && !conversationsQuery.data ? (
-              <div className="flex flex-col items-center justify-center py-16 gap-3" role="alert">
-                <p
-                  className="text-slate-700 dark:text-slate-200 text-center"
-                  style={{ fontSize: '14px', fontWeight: 600 }}
-                >
-                  {lang === 'ar'
-                    ? 'تعذر تحميل المحادثات. حاول مرة أخرى.'
-                    : "We couldn't load conversations. Please try again."}
-                </p>
-                <button
-                  onClick={() => conversationsQuery.refetch()}
-                  className="px-5 py-2.5 rounded-2xl bg-amber-500 text-white active:scale-95 transition-all shadow-sm shadow-amber-200"
-                  style={{ fontSize: '13px', fontWeight: 700 }}
-                >
-                  {lang === 'ar' ? 'إعادة المحاولة' : 'Retry'}
-                </button>
-              </div>
-            ) : conversations.length === 0 ? (
-              <div className="flex flex-col items-center justify-center py-16 gap-3">
-                <p
-                  className="text-slate-700 dark:text-slate-200 text-center"
-                  style={{ fontSize: '14px', fontWeight: 600 }}
-                >
-                  {lang === 'ar' ? 'لا توجد محادثات بعد' : 'No conversations yet'}
-                </p>
-                <p className="text-slate-400 text-center" style={{ fontSize: '12px' }}>
-                  {lang === 'ar'
-                    ? 'ستظهر هنا استفسارات المهنيين عن طلباتك ومحادثات الحجوزات.'
-                    : 'Questions about your requests and booking messages will appear here.'}
-                </p>
-              </div>
-            ) : (
-              conversations.map((c) => {
-                const lastAt = c.lastMessageAt ? new Date(c.lastMessageAt) : null;
-                const timeStr = lastAt
-                  ? lastAt.toLocaleTimeString(lang === 'ar' ? 'ar-SA' : 'en-US', {
-                      hour: '2-digit',
-                      minute: '2-digit',
-                    })
-                  : '';
-                return (
-                  <motion.button
-                    key={c.id}
-                    whileTap={{ scale: 0.98 }}
-                    onClick={() =>
-                      setChatContact({
-                        conversationId: c.id,
-                        name: formatChatName(c.otherParticipant?.displayName ?? ''),
-                        initials: c.otherParticipant?.initials ?? '',
-                        bg: 'bg-amber-100',
-                        textColor: 'text-amber-700',
-                      })
-                    }
-                    className="w-full flex items-center gap-3 bg-white dark:bg-slate-800 rounded-2xl border border-slate-100 dark:border-slate-700 shadow-sm p-4 mb-2 cursor-pointer transition-all text-start"
-                  >
-                    <div className="w-11 h-11 rounded-2xl flex items-center justify-center flex-shrink-0 bg-amber-100">
-                      <span
-                        className="text-amber-700"
-                        style={{ fontSize: '12px', fontWeight: 800 }}
-                      >
-                        {c.otherParticipant?.initials ?? ''}
-                      </span>
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <p
-                        className="text-slate-900 dark:text-white"
-                        style={{ fontSize: '14px', fontWeight: 700 }}
-                      >
-                        {formatChatName(c.otherParticipant?.displayName ?? '')}
-                      </p>
-                      <InquiryBadge conversation={c} />
-                      <p
-                        className="text-slate-500 dark:text-slate-400 truncate"
-                        style={{ fontSize: '12px' }}
-                      >
-                        {c.lastMessageBody ??
-                          (lang === 'ar' ? 'لا توجد رسائل بعد' : 'No messages yet')}
-                      </p>
-                    </div>
-                    <div className="flex flex-col items-end gap-1.5 flex-shrink-0">
-                      <span className="text-slate-400" style={{ fontSize: '10px' }}>
-                        {timeStr}
-                      </span>
-                      {c.unreadCount > 0 && (
-                        <span
-                          className="w-5 h-5 rounded-full bg-amber-500 text-white flex items-center justify-center"
-                          style={{ fontSize: '10px', fontWeight: 700 }}
-                        >
-                          {c.unreadCount}
-                        </span>
-                      )}
-                    </div>
-                  </motion.button>
-                );
-              })
-            )}
-            <ChatPagination
-              kind="conversations"
-              hasMore={conversationsQuery.hasNextPage}
-              loading={conversationsQuery.isFetching}
-              failed={
-                conversationsQuery.isError || Boolean(conversationsQuery.data?.paginationError)
-              }
-              onLoad={() => {
-                if (
-                  conversationsQuery.data?.paginationError ||
-                  (conversationsQuery.isError && !conversationsQuery.isFetchNextPageError)
-                )
-                  void conversationsQuery.refetch();
-                else void conversationsQuery.fetchNextPage({ cancelRefetch: false });
-              }}
-              lang={lang}
+          <div key="messages" className="absolute inset-0" hidden={Boolean(conversationId)}>
+            <ConversationInbox
+              query={conversationsQuery}
+              viewer="seeker"
+              activeId={conversationId}
+              onOpen={openConversation}
             />
-          </motion.div>
+          </div>
         );
 
       // ── PROFILE ──────────────────────────────────────────────────────────
@@ -1383,7 +1205,10 @@ export function HomeScreen({ isOffline, onServiceSelect }: HomeScreenProps) {
   };
 
   return (
-    <div className="flex flex-col bg-slate-50 dark:bg-slate-900" style={{ height: '100svh' }}>
+    <div
+      className="flex flex-col bg-slate-50 dark:bg-slate-900"
+      style={{ height: activeTab === 'messages' ? '100dvh' : '100svh' }}
+    >
       {/* ══ TOP BAR ══════════════════════════════════════════════════════════ */}
       <div className="flex-shrink-0 bg-white/95 dark:bg-slate-800/95 backdrop-blur-md border-b border-slate-100 dark:border-slate-700 shadow-sm z-30 relative">
         <div className="flex items-center justify-between px-5 py-3.5">
@@ -1539,6 +1364,7 @@ export function HomeScreen({ isOffline, onServiceSelect }: HomeScreenProps) {
                 lead={bidsLead}
                 onBack={() => setBidsLead(null)}
                 onBookBid={handleBookBid}
+                onOpenChat={({ conversationId }) => openConversation(conversationId)}
               />
             </AsyncBoundary>
           )}
@@ -1552,30 +1378,20 @@ export function HomeScreen({ isOffline, onServiceSelect }: HomeScreenProps) {
                 source={jobDetail}
                 isVisible={!!jobDetail}
                 onBack={() => setJobDetail(null)}
-                // R12 — the booking's Message action hands over the conversation
-                // the server resolved for it.
-                onOpenChat={(conversation) =>
-                  setChatContact({
-                    conversationId: conversation.conversationId,
-                    name: formatChatName(conversation.name),
-                    initials: conversation.initials,
-                    bg: 'bg-amber-100',
-                    textColor: 'text-amber-700',
-                  })
-                }
+                onOpenChat={({ conversationId }) => openConversation(conversationId)}
               />
             </AsyncBoundary>
           </div>
         )}
 
         {/* Chat Screen */}
-        {chatContact && (
+        {conversationId && (
           <ChatScreen
-            key={chatContact.conversationId}
-            conversationId={chatContact.conversationId}
-            contact={chatContact}
-            onBack={() => setChatContact(null)}
-            isVisible={!!chatContact}
+            key={conversationId}
+            conversationId={conversationId}
+            participant={activeConversation?.otherParticipant}
+            onBack={() => navigate(TAB_PATHS.messages, { replace: true })}
+            isVisible
           />
         )}
 

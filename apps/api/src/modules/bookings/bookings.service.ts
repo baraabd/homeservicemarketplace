@@ -1,3 +1,4 @@
+import { canMessageOnPlan } from '../provider/available-requests/marketplace-access';
 import { Injectable } from '@nestjs/common';
 import { isAnnualMarket, lockAnnualProvider } from '../annual-plans/annual-plan-resolver';
 import { cashExecution } from './cash-execution';
@@ -72,7 +73,8 @@ export class BookingsService {
     if (!row) {
       throw new AppError('NOT_FOUND', 'Booking not found.', 404);
     }
-    return toDetail(row);
+    const canMessage = await this.tx.run((tx) => canMessageOnPlan(tx, row.provider));
+    return { ...toDetail(row), canMessage };
   }
 
   // ─── timeline ──────────────────────────────────────────────────────────────

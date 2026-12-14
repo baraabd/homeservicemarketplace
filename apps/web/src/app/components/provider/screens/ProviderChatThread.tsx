@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { isAxiosError } from 'axios';
-import { ArrowLeft, Send } from 'lucide-react';
+import { Send } from 'lucide-react';
+import type { ConversationSummary } from '@homeservicemarketplace/contracts';
+import { ChatHeader } from '../../chat/ChatHeader';
 import { useLang } from '../../../i18n/LanguageContext';
 import {
   useProviderMessages,
@@ -20,9 +22,11 @@ import { useChatScroll } from '../../chat/useChatScroll';
 // runs.
 export function ProviderChatThread({
   conversationId,
+  participant,
   onBack,
 }: {
   conversationId: string;
+  participant?: ConversationSummary['otherParticipant'];
   /** Omit inside the job sheet, which has its own navigation. */
   onBack?: () => void;
 }) {
@@ -56,13 +60,14 @@ export function ProviderChatThread({
   const L = {
     placeholder: lang === 'ar' ? 'اكتب رسالة…' : 'Type a message…',
     send: lang === 'ar' ? 'إرسال' : 'Send',
-    empty: inquiry
-      ? lang === 'ar'
-        ? 'اسأل العميل عن التفاصيل التي تحتاجها لتحديد السعر.'
-        : 'Ask the customer for the details you need to price the job.'
-      : lang === 'ar'
-        ? 'ابدأ المحادثة بإرسال أول رسالة.'
-        : 'Start the conversation by sending the first message.',
+    empty:
+      inquiry && (!inquiry.phase || inquiry.phase === 'REQUEST')
+        ? lang === 'ar'
+          ? 'اسأل العميل عن التفاصيل التي تحتاجها لتحديد السعر.'
+          : 'Ask the customer for the details you need to price the job.'
+        : lang === 'ar'
+          ? 'ابدأ المحادثة بإرسال أول رسالة.'
+          : 'Start the conversation by sending the first message.',
     loading: lang === 'ar' ? 'جارٍ تحميل الرسائل…' : 'Loading messages…',
     failed: lang === 'ar' ? 'تعذّر تحميل الرسائل.' : 'Could not load messages.',
     sendFailed: lang === 'ar' ? 'تعذّر إرسال الرسالة.' : 'Could not send the message.',
@@ -83,7 +88,7 @@ export function ProviderChatThread({
           setDraft((current) => (current === draft ? '' : current));
         },
         onError: (error) => {
-          if (inquiry && isAxiosError(error) && error.response?.status === 403) {
+          if (isAxiosError(error) && error.response?.status === 403) {
             void messagesQuery.refetch();
           }
         },
@@ -92,24 +97,13 @@ export function ProviderChatThread({
   };
 
   return (
-    <div className="flex flex-col flex-1 min-h-0">
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       {onBack && (
-        <div className="flex items-center gap-3 px-4 py-3 border-b border-slate-100 dark:border-slate-700 bg-white dark:bg-slate-800">
-          <button
-            type="button"
-            onClick={onBack}
-            aria-label={lang === 'ar' ? 'العودة إلى المحادثات' : 'Back to conversations'}
-            className="md:hidden w-11 h-11 rounded-xl bg-slate-100 dark:bg-slate-700 flex items-center justify-center"
-          >
-            <ArrowLeft size={16} className="text-slate-500 rtl:rotate-180" />
-          </button>
-          <p
-            className="text-slate-900 dark:text-white"
-            style={{ fontSize: '14px', fontWeight: 700 }}
-          >
-            {lang === 'ar' ? 'محادثة' : 'Conversation'}
-          </p>
-        </div>
+        <ChatHeader
+          viewer="provider"
+          participant={inquiry?.otherParticipant ?? participant}
+          onBack={onBack}
+        />
       )}
       <InquiryNotice inquiry={inquiry} embedded={!onBack} />
       <div
@@ -118,24 +112,7 @@ export function ProviderChatThread({
         className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-3 space-y-2"
         style={{ scrollbarWidth: 'none' }}
       >
-        <ChatPagination
-          kind="messages"
-          hasMore={messagesQuery.hasNextPage}
-          loading={messagesQuery.isFetching}
-          failed={messagesQuery.isError || Boolean(messagesQuery.data?.paginationError)}
-          onLoad={() => {
-            if (
-              messagesQuery.data?.paginationError ||
-              (messagesQuery.isError && !messagesQuery.isFetchNextPageError)
-            ) {
-              void messagesQuery.refetch();
-              return;
-            }
-            preservePosition();
-            void messagesQuery.fetchNextPage({ cancelRefetch: false });
-          }}
-          lang={lang}
-        />
+        <ChatPagination kind="messages" query={messagesQuery} preservePosition={preservePosition} />
         {messages.length === 0 ? (
           <p
             role="status"
@@ -171,14 +148,12 @@ export function ProviderChatThread({
                       never HTML, so no XSS surface. */}
                   <p
                     dir="auto"
-                    className="[overflow-wrap:anywhere]"
-                    style={{ fontSize: '13px', lineHeight: 1.4 }}
+                    className="whitespace-pre-wrap text-sm leading-relaxed [overflow-wrap:anywhere]"
                   >
                     {m.body}
                   </p>
                   <p
-                    className={`mt-1 ${mine ? 'text-blue-100' : 'text-slate-400'}`}
-                    style={{ fontSize: '10px' }}
+                    className={`mt-1 text-xs ${mine ? 'text-white' : 'text-slate-600 dark:text-slate-300'}`}
                   >
                     {formatRelativeTime(m.createdAt, lang)}
                   </p>
@@ -201,7 +176,7 @@ export function ProviderChatThread({
             placeholder={L.placeholder}
             maxLength={2000}
             aria-label={L.placeholder}
-            className="min-w-0 flex-1 bg-slate-100 dark:bg-slate-700 rounded-2xl px-4 py-2.5 text-slate-900 dark:text-slate-100 placeholder-slate-500 dark:placeholder-slate-300 outline-none focus:ring-2 focus:ring-blue-500"
+            className="min-w-0 min-h-11 flex-1 bg-slate-100 dark:bg-slate-700 rounded-2xl px-4 py-2.5 text-slate-900 dark:text-slate-100 placeholder-slate-500 dark:placeholder-slate-300 outline-none focus:ring-2 focus:ring-blue-500"
             style={{ fontSize: '16px' }}
           />
           <button

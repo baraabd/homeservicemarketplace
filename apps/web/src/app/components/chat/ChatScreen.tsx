@@ -1,31 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import {
-  ChevronLeft,
-  ChevronRight,
-  Send,
-  PhoneOff,
-  Check,
-  CheckCheck,
-  Clock,
-  Loader2,
-} from 'lucide-react';
-import type { MessageSummary } from '@homeservicemarketplace/contracts';
+import { Send, Check, CheckCheck, Clock, Loader2 } from 'lucide-react';
+import type { ConversationSummary, MessageSummary } from '@homeservicemarketplace/contracts';
 import { useLang } from '../../i18n/LanguageContext';
 import { useMarkConversationRead, useMessages, useSendMessage } from '../../hooks/seeker/useChat';
 import { keyForSend, type SendAttempt } from '../../../lib/chat/send-attempt';
+import { ChatHeader } from './ChatHeader';
 import { InquiryNotice } from './ChatInquiry';
 import { ChatPagination } from './ChatPagination';
 import { useChatScroll } from './useChatScroll';
 
-// ─── Render shape ─────────────────────────────────────────────────────────────
-// Slice 3.3 wires ChatScreen to GET /v1/me/conversations/:id/messages.
-// The previous SEED_MESSAGES_EN / SEED_MESSAGES_AR constants and the
-// 1.5s setTimeout fake provider reply have been removed entirely from
-// the production path — there is no fabricated data on this surface.
-//
-// The render shape stays close to the slice-2 placeholder so every
-// existing visual (bubble alignment, time strip, read receipt, typing
-// indicator visual) renders without redesign.
 interface RenderMessage {
   id: string;
   text: string;
@@ -68,18 +51,13 @@ interface ChatScreenProps {
   // the single source of truth — when null/undefined, the screen
   // shows an empty state. There is no SEED fallback.
   conversationId: string | null | undefined;
-  contact: {
-    name: string;
-    initials: string;
-    bg: string;
-    textColor: string;
-  };
+  participant?: ConversationSummary['otherParticipant'];
   onBack: () => void;
   isVisible: boolean;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-export function ChatScreen({ conversationId, contact, onBack, isVisible }: ChatScreenProps) {
+export function ChatScreen({ conversationId, participant, onBack, isVisible }: ChatScreenProps) {
   const { t, dir, lang } = useLang();
   const langKey: 'en' | 'ar' = lang === 'ar' ? 'ar' : 'en';
 
@@ -126,6 +104,7 @@ export function ChatScreen({ conversationId, contact, onBack, isVisible }: ChatS
   }, [isVisible, conversationId, newestShownId]);
 
   const inquiry = messagesQuery.data?.inquiry;
+  const otherParticipant = inquiry?.otherParticipant ?? participant;
   const canReply = messagesQuery.data?.canReply;
   const sendMessage = () => {
     const trimmed = input.trim();
@@ -163,7 +142,7 @@ export function ChatScreen({ conversationId, contact, onBack, isVisible }: ChatS
           setPending((prev) => prev.filter((r) => r.id !== pendingId));
           const status =
             (err as { response?: { status?: number } } | undefined)?.response?.status ?? null;
-          if (inquiry && status === 403) void messagesQuery.refetch();
+          if (status === 403) void messagesQuery.refetch();
           if (status === 400) {
             setSendError(
               langKey === 'ar' ? 'لا يمكن إرسال رسالة فارغة.' : 'Empty message cannot be sent.',
@@ -182,14 +161,14 @@ export function ChatScreen({ conversationId, contact, onBack, isVisible }: ChatS
           // Restore the input so the user can retry without retyping. Sending
           // it unchanged reuses the key, so a send that was stored but whose
           // reply was lost is not stored twice.
-          setInput(trimmed);
+          setInput((value) => value || trimmed);
         },
       },
     );
   };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
+    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
       sendMessage();
     }
@@ -197,7 +176,7 @@ export function ChatScreen({ conversationId, contact, onBack, isVisible }: ChatS
 
   return (
     <div
-      className="absolute inset-0 bg-white flex flex-col z-30 transition-transform duration-300 ease-[cubic-bezier(0.4,0,0.2,1)]"
+      className="absolute inset-0 bg-white dark:bg-slate-900 flex flex-col z-30 motion-safe:transition-transform duration-300 ease-[cubic-bezier(0.4,0,0.2,1)]"
       style={{
         transform: isVisible
           ? 'translateX(0)'
@@ -206,72 +185,14 @@ export function ChatScreen({ conversationId, contact, onBack, isVisible }: ChatS
             : 'translateX(100%)',
       }}
     >
-      {/* ── Header ── */}
-      <div className="flex-shrink-0 bg-white border-b border-slate-100 shadow-sm">
-        <div className="flex items-center gap-3 px-4 py-3.5">
-          <button
-            onClick={onBack}
-            aria-label={langKey === 'ar' ? 'العودة' : 'Back'}
-            className="w-9 h-9 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-center active:scale-90 transition-all flex-shrink-0"
-          >
-            {dir === 'rtl' ? (
-              <ChevronRight size={20} className="text-slate-700" />
-            ) : (
-              <ChevronLeft size={20} className="text-slate-700" />
-            )}
-          </button>
-
-          {/* Avatar */}
-          <div
-            className={`w-10 h-10 rounded-2xl flex items-center justify-center flex-shrink-0 ${contact.bg}`}
-          >
-            <span className={contact.textColor} style={{ fontSize: '12px', fontWeight: 800 }}>
-              {contact.initials}
-            </span>
-          </div>
-
-          <div className="flex-1 min-w-0">
-            <p className="text-slate-900 truncate" style={{ fontSize: '15px', fontWeight: 700 }}>
-              {contact.name}
-            </p>
-          </div>
-
-          {/* R12 — calling is not available and no number is shown. The
-              control says so instead of promising it. There is no presence
-              information, so no "online" status, and the menu that did
-              nothing is gone. docs/production-readiness/r12/COMMUNICATION_POLICY.md */}
-          <button
-            type="button"
-            disabled
-            aria-label={
-              langKey === 'ar'
-                ? 'المكالمات غير متاحة في التطبيق'
-                : 'Calls aren’t available in the app'
-            }
-            title={
-              langKey === 'ar'
-                ? 'المكالمات غير متاحة في التطبيق'
-                : 'Calls aren’t available in the app'
-            }
-            data-testid="chat-call-unavailable"
-            className="w-11 h-11 rounded-xl bg-slate-50 flex items-center justify-center opacity-60 cursor-not-allowed"
-          >
-            <PhoneOff size={16} className="text-slate-600" aria-hidden="true" />
-          </button>
-        </div>
-      </div>
-
+      <ChatHeader viewer="seeker" participant={otherParticipant} onBack={onBack} />
       <InquiryNotice inquiry={inquiry} />
 
       {/* ── Messages ── */}
       <div
         ref={scrollRef}
         data-testid="chat-scroll"
-        className="flex-1 overflow-y-auto px-4 py-4"
-        style={{
-          scrollbarWidth: 'none',
-          background: 'linear-gradient(180deg, #f8fafc 0%, #f1f5f9 100%)',
-        }}
+        className="min-h-0 flex-1 overflow-y-auto overscroll-contain bg-slate-50 px-4 py-4 dark:bg-slate-900"
       >
         {isInitialLoading ? (
           <div
@@ -279,35 +200,34 @@ export function ChatScreen({ conversationId, contact, onBack, isVisible }: ChatS
             role="status"
             aria-live="polite"
           >
-            <Loader2 size={28} className="text-slate-400 animate-spin" />
-            <p className="text-slate-500" style={{ fontSize: '13px' }}>
+            <Loader2 size={28} className="text-slate-500 motion-safe:animate-spin" />
+            <p className="text-sm text-slate-600 dark:text-slate-300">
               {langKey === 'ar' ? 'جاري تحميل المحادثة...' : 'Loading conversation...'}
             </p>
           </div>
         ) : isError ? (
           <div className="flex flex-col items-center justify-center py-16 gap-3" role="alert">
-            <p className="text-slate-700 text-center" style={{ fontSize: '14px', fontWeight: 600 }}>
+            <p className="text-center text-sm font-semibold text-slate-700 dark:text-slate-200">
               {langKey === 'ar'
                 ? 'تعذر تحميل المحادثة. حاول مرة أخرى.'
                 : "We couldn't load this conversation. Please try again."}
             </p>
             <button
               onClick={() => messagesQuery.refetch()}
-              className="px-5 py-2.5 rounded-2xl bg-amber-500 text-white active:scale-95 transition-all shadow-sm shadow-amber-200"
-              style={{ fontSize: '13px', fontWeight: 700 }}
+              className="min-h-11 rounded-xl bg-amber-800 px-5 text-sm font-bold text-white"
             >
               {langKey === 'ar' ? 'إعادة المحاولة' : 'Retry'}
             </button>
           </div>
         ) : !conversationId ? (
           <div className="flex flex-col items-center justify-center py-16 gap-3">
-            <p className="text-slate-500" style={{ fontSize: '13px' }}>
+            <p className="text-sm text-slate-600 dark:text-slate-300">
               {langKey === 'ar' ? 'لا توجد محادثة محددة' : 'No conversation selected'}
             </p>
           </div>
         ) : messages.length === 0 && canReply ? (
           <div className="flex flex-col items-center justify-center py-16 gap-3">
-            <p className="text-slate-500" style={{ fontSize: '13px' }}>
+            <p className="text-sm text-slate-600 dark:text-slate-300">
               {langKey === 'ar'
                 ? 'ابدأ المحادثة بإرسال رسالة'
                 : 'Start the conversation by sending a message'}
@@ -317,21 +237,8 @@ export function ChatScreen({ conversationId, contact, onBack, isVisible }: ChatS
           <>
             <ChatPagination
               kind="messages"
-              hasMore={messagesQuery.hasNextPage}
-              loading={messagesQuery.isFetching}
-              failed={messagesQuery.isError || Boolean(messagesQuery.data?.paginationError)}
-              onLoad={() => {
-                if (
-                  messagesQuery.data?.paginationError ||
-                  (messagesQuery.isError && !messagesQuery.isFetchNextPageError)
-                ) {
-                  void messagesQuery.refetch();
-                  return;
-                }
-                preservePosition();
-                void messagesQuery.fetchNextPage({ cancelRefetch: false });
-              }}
-              lang={langKey}
+              query={messagesQuery}
+              preservePosition={preservePosition}
             />
             {messages.map((msg, idx) => {
               const isUser = msg.sender === 'user';
@@ -347,15 +254,13 @@ export function ChatScreen({ conversationId, contact, onBack, isVisible }: ChatS
                   {/* Pro avatar */}
                   {!isUser && (
                     <div className="flex-shrink-0 mb-1" style={{ width: '32px' }}>
-                      {showAvatar ? (
-                        <div
-                          className={`w-8 h-8 rounded-xl flex items-center justify-center ${contact.bg}`}
-                        >
+                      {showAvatar && otherParticipant?.initials ? (
+                        <div className="w-8 h-8 rounded-xl flex items-center justify-center bg-amber-100">
                           <span
-                            className={contact.textColor}
+                            className="text-amber-900"
                             style={{ fontSize: '10px', fontWeight: 800 }}
                           >
-                            {contact.initials}
+                            {otherParticipant?.initials}
                           </span>
                         </div>
                       ) : null}
@@ -367,10 +272,10 @@ export function ChatScreen({ conversationId, contact, onBack, isVisible }: ChatS
                   >
                     {/* Bubble */}
                     <div
-                      className={`[overflow-wrap:anywhere] px-4 py-2.5 transition-all ${
+                      className={`[overflow-wrap:anywhere] whitespace-pre-wrap px-4 py-2.5 ${
                         isUser
-                          ? `bg-amber-500 text-white rounded-[20px] rounded-br-[6px] ${msg.pending ? 'opacity-70' : ''}`
-                          : 'bg-white border border-slate-200 text-slate-800 rounded-[20px] rounded-bl-[6px] shadow-sm'
+                          ? `bg-amber-100 text-amber-950 rounded-[20px] rounded-ee-[6px] ${msg.pending ? 'opacity-70' : ''}`
+                          : 'bg-white border border-slate-200 text-slate-800 rounded-[20px] rounded-es-[6px] shadow-sm dark:bg-slate-800 dark:border-slate-700 dark:text-slate-100'
                       }`}
                       style={{ fontSize: '14px', lineHeight: '1.5' }}
                       dir="auto"
@@ -382,16 +287,13 @@ export function ChatScreen({ conversationId, contact, onBack, isVisible }: ChatS
                     <div
                       className={`flex items-center gap-1 px-1 ${isUser ? 'flex-row-reverse' : ''}`}
                     >
-                      <span className="text-slate-400" style={{ fontSize: '10px' }}>
-                        {msg.time}
-                      </span>
+                      <span className="text-xs text-slate-600 dark:text-slate-300">{msg.time}</span>
                       {/* R12: a message the server has not acknowledged says
                           so. Only an acknowledged one gets the check. */}
                       {isUser &&
                         (msg.pending ? (
                           <span
-                            className="flex items-center gap-1 text-slate-500"
-                            style={{ fontSize: '10px' }}
+                            className="flex items-center gap-1 text-xs text-slate-600 dark:text-slate-300"
                             data-testid="chat-message-pending"
                           >
                             <Clock size={11} aria-hidden="true" />
@@ -413,7 +315,7 @@ export function ChatScreen({ conversationId, contact, onBack, isVisible }: ChatS
 
       {/* ── Input Bar ── */}
       {canReply && (
-        <div className="flex-shrink-0 bg-white border-t border-slate-100 px-4 py-3 shadow-[0_-4px_20px_rgba(0,0,0,0.06)]">
+        <div className="flex-shrink-0 bg-white dark:bg-slate-800 border-t border-slate-100 dark:border-slate-700 px-4 py-3 shadow-[0_-4px_20px_rgba(0,0,0,0.06)]">
           {sendError && (
             <div
               className="mb-2 px-3 py-2 rounded-xl bg-red-50 border border-red-100 text-red-700"
@@ -424,9 +326,7 @@ export function ChatScreen({ conversationId, contact, onBack, isVisible }: ChatS
             </div>
           )}
           <div className="flex items-end gap-3">
-            {/* R12: the emoji button that opened nothing is gone. */}
-            {/* Text area */}
-            <div className="min-w-0 flex-1 bg-slate-100 rounded-2xl px-4 py-2.5 flex items-end gap-2 min-h-[44px]">
+            <div className="flex min-w-0 flex-1 items-end">
               <textarea
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
@@ -437,7 +337,7 @@ export function ChatScreen({ conversationId, contact, onBack, isVisible }: ChatS
                 dir={input ? 'auto' : dir}
                 rows={1}
                 maxLength={2000}
-                className="min-w-0 flex-1 bg-transparent outline-none text-slate-700 placeholder-slate-500 resize-none"
+                className="min-h-11 min-w-0 flex-1 resize-none rounded-2xl bg-slate-100 px-4 py-2.5 text-slate-900 placeholder-slate-600 outline-none focus:ring-2 focus:ring-amber-700 dark:bg-slate-700 dark:text-slate-100 dark:placeholder-slate-300"
                 style={{ fontSize: '16px', lineHeight: '1.5', maxHeight: '100px' }}
               />
             </div>
@@ -451,7 +351,7 @@ export function ChatScreen({ conversationId, contact, onBack, isVisible }: ChatS
               data-testid="chat-send"
               className={`w-11 h-11 rounded-xl flex items-center justify-center flex-shrink-0 transition-all active:scale-90 ${
                 input.trim() && !sendMut.isPending && conversationId
-                  ? 'bg-amber-500 shadow-md shadow-amber-200'
+                  ? 'bg-amber-800'
                   : 'bg-slate-200'
               }`}
             >

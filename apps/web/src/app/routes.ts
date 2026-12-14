@@ -198,6 +198,7 @@ export const router = createBrowserRouter([
           { path: 'home/directory/:handle', Component: CertifiedDirectoryPage },
           { path: 'home/bookings', Component: HomePage },
           { path: 'home/messages', Component: HomePage },
+          { path: 'home/messages/:conversationId', Component: HomePage },
           { path: 'home/profile', Component: HomePage },
           { path: 'home/support', Component: CustomerSupportPage },
           // K06 — outside the workspace splat and its status gate, like onboarding:

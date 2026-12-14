@@ -45,7 +45,7 @@ import { BookingActions } from '../bookings/BookingActions';
 import { RequestDistance } from '../RequestDistance';
 import { RequestNotes } from '../../ds/RequestNotes';
 import { BidNote } from '../../ds/BidNote';
-import { BookingMessageButton } from '../bookings/BookingMessageButton';
+import { ProviderMessageButton } from '../bookings/ProviderMessageButton';
 import {
   BOOKING_COPY,
   BOOKING_STATUS_TONE,
@@ -150,6 +150,8 @@ export function MyBidsScreen() {
       const linkedBooking = b.booking ?? null;
       return {
         id: b.id,
+        requestId: b.request.id,
+        canMessage: b.canMessage,
         requestService: labelEn,
         requestServiceAr: labelAr,
         description: b.request.description,
@@ -432,7 +434,16 @@ export function MyBidsScreen() {
                     </div>
                   )}
 
-                  {bid.status === 'pending' && <WithdrawBid bidId={bid.id} lang={language} />}
+                  {bid.status === 'pending' && (
+                    <div className="flex flex-col gap-2">
+                      <ProviderMessageButton
+                        requestId={bid.requestId}
+                        canMessage={bid.canMessage}
+                        lang={language}
+                      />
+                      <WithdrawBid bidId={bid.id} lang={language} />
+                    </div>
+                  )}
 
                   {bid.status === 'accepted' &&
                     (bid.bookingId && bid.bookingStatus ? (
@@ -465,7 +476,11 @@ export function MyBidsScreen() {
                           {L.openBooking}
                           <ChevronRight size={16} aria-hidden="true" className="rtl:rotate-180" />
                         </Link>
-                        <BookingMessageButton bookingId={bid.bookingId} lang={language} />
+                        <ProviderMessageButton
+                          bookingId={bid.bookingId}
+                          canMessage={bid.canMessage}
+                          lang={language}
+                        />
                       </div>
                     ) : (
                       <p

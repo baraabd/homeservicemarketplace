@@ -1,3 +1,4 @@
+import { grantPaidChat } from './paid-chat-fixture';
 import { instantMapFixture } from './isolated-map-timing';
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import type { ServiceCategoryListResponse } from '@homeservicemarketplace/contracts';
@@ -464,6 +465,7 @@ test.describe.serial('R18 cross-role lifecycle — real browsers, API and Postgr
   });
 
   test('4 seeker and provider message each other on the booking', async () => {
+    await grantPaidChat(provider);
     const detail = seekerPage.waitForResponse(
       isCall('GET', `${REAL_API}/v1/me/bookings/${bookingId}`),
     );
@@ -504,11 +506,13 @@ test.describe.serial('R18 cross-role lifecycle — real browsers, API and Postgr
     });
     expect(stored).toEqual([hello, reply]);
 
-    // The chat panel is an in-memory overlay, so a hard reload correctly
-    // closes it. Re-enter through the persisted conversations list and then
-    // reload the actual server-backed message stream; this proves durability
-    // without requiring transient overlay state to survive navigation.
+    // A hard reload restores the named thread. The inbox must also lead back
+    // to the same server-backed message stream without opening a new room.
+    const chatUrl = `${BASE_URL}/home/messages/${conversationId}`;
+    await expect(seekerPage).toHaveURL(chatUrl);
     await seekerPage.reload();
+    await expect(seekerPage).toHaveURL(chatUrl);
+    await expect(seekerPage.getByTestId('chat-message').filter({ hasText: reply })).toBeVisible();
     const conversationsReloaded = seekerPage.waitForResponse(
       (r) => r.url() === CONVERSATIONS && r.request().method() === 'GET' && r.status() === 200,
     );

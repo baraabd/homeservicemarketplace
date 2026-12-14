@@ -18,7 +18,9 @@ import {
 } from '@nestjs/common';
 import request from 'supertest';
 
-import { acquireAdvisoryLocks, fixturePrefix, type HeldLock } from '../support/db-isolation';
+import { fixturePrefix } from '../support/db-isolation';
+import type { IsolatedDatabase } from '../support/isolated-database';
+import { createChatDatabase, grantChatPlan } from '../support/paid-chat';
 import { makeTestSecret } from '../support/test-secrets';
 
 // R12 — the conversation behind a booking's Message action, THROUGH THE REAL
@@ -64,7 +66,7 @@ d('R12 - booking conversations (real HTTP, real Postgres)', () => {
   let prisma: any;
   let app: INestApplication;
   let http: any;
-  let locks: HeldLock | undefined;
+  let db: IsolatedDatabase;
 
   const P = fixturePrefix('r12com');
   const SEEKER = `${P}seeker`;
@@ -73,7 +75,8 @@ d('R12 - booking conversations (real HTTP, real Postgres)', () => {
   const PROVIDER = `${P}provider`;
   const OTHER_PROVIDER_USER = `${P}other-provider-user`;
   const OTHER_PROVIDER = `${P}other-provider`;
-  const USERS = [SEEKER, OTHER_SEEKER, PROVIDER_USER, OTHER_PROVIDER_USER];
+  const ADMIN = `${P}admin`;
+  const USERS = [SEEKER, OTHER_SEEKER, PROVIDER_USER, OTHER_PROVIDER_USER, ADMIN];
   const PROFILES = [
     [PROVIDER, PROVIDER_USER],
     [OTHER_PROVIDER, OTHER_PROVIDER_USER],
@@ -175,21 +178,9 @@ d('R12 - booking conversations (real HTTP, real Postgres)', () => {
     await prisma.bid.deleteMany({ where: { id: { startsWith: P } } });
     await prisma.serviceRequest.deleteMany({ where: { id: { startsWith: P } } });
   }
-  async function wipe(): Promise<void> {
-    await clearBookings();
-    await prisma.userProfile.deleteMany({ where: { userId: { in: USERS } } });
-    await prisma.providerProfile.deleteMany({ where: { id: { startsWith: P } } });
-    await prisma.user.deleteMany({ where: { id: { in: USERS } } });
-  }
 
   beforeAll(async () => {
-    locks = await acquireAdvisoryLocks([
-      { resource: 'providerLifecycle' as const, mode: 'shared' as const },
-      { resource: 'serviceRequests' as const, mode: 'shared' as const },
-    ]);
-
-    const db =
-      require('@homeservicemarketplace/database') as typeof import('@homeservicemarketplace/database');
+    db = await createChatDatabase('r12_chat');
     prisma = db.prisma;
     const prismaSvc = { client: prisma, isReady: () => true };
 
@@ -287,7 +278,6 @@ d('R12 - booking conversations (real HTTP, real Postgres)', () => {
     await app.init();
     http = app.getHttpServer();
 
-    await wipe();
     for (const id of USERS) {
       await prisma.user.create({
         data: {
@@ -310,21 +300,19 @@ d('R12 - booking conversations (real HTTP, real Postgres)', () => {
           initials: 'R1',
           status: 'ACTIVE',
           phoneNumber: PROVIDER_PHONE,
+          serviceAreaCountryCode: 'SY',
         },
       });
+      await grantChatPlan(db, id, ADMIN);
     }
   });
 
   afterAll(async () => {
     try {
-      if (prisma) await wipe();
+      await app?.close();
     } finally {
-      try {
-        await app?.close();
-      } finally {
-        currentUser = null;
-        await locks?.release();
-      }
+      currentUser = null;
+      await db?.dispose();
     }
   });
 

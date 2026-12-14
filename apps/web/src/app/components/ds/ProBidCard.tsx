@@ -23,6 +23,7 @@ export interface ProBidCardProps {
   responseTime?: string;
   onBook?: () => void;
   onMessage?: () => void;
+  openingMessage?: boolean;
   trailingSlot?: ReactNode; // for extensibility
   showPrice?: boolean; // admin-controlled visibility
 }
@@ -46,6 +47,7 @@ export function ProBidCard({
   trailingSlot,
   onBook,
   onMessage,
+  openingMessage = false,
   showPrice = true,
 }: ProBidCardProps) {
   return (
@@ -164,12 +166,16 @@ export function ProBidCard({
         {trailingSlot}
 
         {/* ── Action row ── */}
-        <div className="flex gap-3">
+        <div className="flex flex-wrap gap-3">
           {/* Message */}
           {onMessage && (
             <button
+              type="button"
               onClick={onMessage}
-              className="flex items-center justify-center gap-2 flex-1 h-11 rounded-2xl border-2 border-slate-200 text-slate-700 hover:border-slate-300 hover:bg-slate-50 active:scale-95 transition-all"
+              aria-label={lang === 'ar' ? `مراسلة ${name}` : `Message ${name}`}
+              aria-busy={openingMessage}
+              disabled={openingMessage}
+              className="flex items-center justify-center gap-2 flex-1 min-w-24 min-h-11 rounded-2xl border-2 disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-amber-700 border-slate-200 text-slate-700 hover:border-slate-300 hover:bg-slate-50 active:scale-95 transition-all"
               style={{ fontSize: '13px', fontWeight: 600 }}
             >
               <svg
@@ -184,13 +190,19 @@ export function ProBidCard({
               >
                 <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
               </svg>
-              Message
+              {openingMessage
+                ? lang === 'ar'
+                  ? 'جارٍ الفتح…'
+                  : 'Opening…'
+                : lang === 'ar'
+                  ? 'مراسلة'
+                  : 'Message'}
             </button>
           )}
           {/* Book */}
           <button
             onClick={onBook}
-            className="flex items-center justify-center gap-2 flex-[2] h-11 rounded-2xl bg-amber-500 text-white shadow-md shadow-amber-200 hover:bg-amber-600 active:scale-95 transition-all"
+            className="flex items-center justify-center gap-2 flex-[2] min-w-28 min-h-11 rounded-2xl bg-amber-500 text-white shadow-md shadow-amber-200 hover:bg-amber-600 active:scale-95 transition-all"
             style={{ fontSize: '13px', fontWeight: 700 }}
           >
             <svg
@@ -208,7 +220,7 @@ export function ProBidCard({
               <line x1="8" y1="2" x2="8" y2="6" />
               <line x1="3" y1="10" x2="21" y2="10" />
             </svg>
-            Book Now
+            {lang === 'ar' ? 'احجز الآن' : 'Book Now'}
           </button>
         </div>
       </div>

@@ -1,3 +1,4 @@
+import { grantPaidChat } from './paid-chat-fixture';
 import { randomUUID } from 'node:crypto';
 import { expect, test, type Page, type WebSocketRoute } from '@playwright/test';
 
@@ -209,6 +210,7 @@ test('real seeker/provider/admin routes recover across replicas, duplicates, soc
   const seeker = await registerSeeker('r25');
   const provider = await workingProvider(categoryId, 'r25');
   const bookingId = await scheduledBooking(seeker, provider, categoryId);
+  await grantPaidChat(provider);
   const admin = await adminJar();
   const providerContext = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const adminContext = await browser.newContext({ viewport: { width: 1440, height: 900 } });

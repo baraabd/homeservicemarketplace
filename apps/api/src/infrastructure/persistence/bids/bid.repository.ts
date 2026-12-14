@@ -200,6 +200,7 @@ export class BidRepository {
         request: {
           select: {
             id: true,
+            status: true,
             customServiceText: true,
             description: true,
             addressSnapshot: true,

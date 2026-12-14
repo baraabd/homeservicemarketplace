@@ -289,7 +289,7 @@ describe('Provider annual checkout', () => {
     expect(document.documentElement.dir).toBe('rtl');
     expect(screen.getByText('عمولة الخدمات: 0 ليرة سورية')).toBeVisible();
     expect(screen.queryByText('الورش')).toBeNull();
-    const chatBenefits = screen.getAllByText('مراسلة العميل قبل العرض');
+    const chatBenefits = screen.getAllByText('مراسلة العميل قبل العرض وبعده');
     expect(chatBenefits.map((label) => label.nextElementSibling?.textContent)).toEqual([
       'غير متاح',
       'متاح',
