@@ -433,7 +433,10 @@ test('real seeker/provider/admin routes recover across replicas, duplicates, soc
     // Actual admin review controls change permission on B while provider is
     // connected to A. Provider standing and account identity remain separate.
     phase('admin suspension and provider authority');
+    // Both participants have an open, writable room before standing changes.
+    expect(await openSeekerChat(peer, bookingId)).toBe(conversationId);
     await providerPage.goto(`${WEB_A}/provider/messages/${conversationId}`);
+    await expect(providerPage.getByLabel('Type a message…')).toBeVisible();
     await adminPage.goto(`${WEB_B}/admin/providers/${provider.profileId}`);
     const workspace = adminPage.getByTestId('admin-provider-review-workspace');
     await expect(workspace).toBeVisible();
@@ -464,6 +467,23 @@ test('real seeker/provider/admin routes recover across replicas, duplicates, soc
       )
       .toBe(403);
     await expect(providerPage.getByLabel('Type a message…')).toHaveCount(0, { timeout: 30_000 });
+    await expect(peer.getByTestId('chat-input')).toHaveCount(0, { timeout: 30_000 });
+    const denied = await apiAt(
+      B.url,
+      seeker.jar,
+      `/v1/me/conversations/${conversationId}/messages`,
+      {
+        method: 'POST',
+        body: { body: 'R25 blocked after suspension' },
+      },
+    );
+    expect(denied.status).toBe(403);
+    await peer.goto(`${WEB_A}/home/bookings`);
+    await peer.getByTestId(`booking-card-${bookingId}`).click();
+    await expect(peer.getByTestId('booking-action-message')).toBeDisabled();
+    await expect(peer.getByTestId('booking-action-call-note')).toContainText(
+      'Messaging is currently unavailable for this booking.',
+    );
     await adminPage.reload();
     await expect(
       workspace.getByRole('button', { name: 'Reactivate provider', exact: true }),
@@ -488,7 +508,16 @@ test('real seeker/provider/admin routes recover across replicas, duplicates, soc
     // origin tab; no delayed reconnect or queued UX can restore private data.
     phase('logout clears rendered history and pending reconnects');
     await seedLanguage(page, 'en');
-    expect(await openSeekerChat(peer, bookingId)).toBe(conversationId);
+    // A suspended provider cannot authorize another write. The customer can
+    // still open their own history from the inbox until their session ends.
+    await peer.goto(`${WEB_A}/home/messages`);
+    await peer.getByTestId(`chat-conversation-${conversationId}`).click();
+    await expect(peer).toHaveURL(`${WEB_A}/home/messages/${conversationId}`);
+    await expect(
+      peer.getByRole('status').filter({ hasText: 'This conversation is closed.' }),
+    ).toBeVisible();
+    await expect(peer.getByTestId('chat-input')).toHaveCount(0);
+    await expect(peer.getByTestId('chat-message')).toHaveCount(4);
     for (const body of [first, gap, resumed, polling])
       await expect(peer.getByText(body, { exact: true }).filter({ visible: true })).toHaveCount(1);
     await page.goto(`${WEB_A}/home/profile`);

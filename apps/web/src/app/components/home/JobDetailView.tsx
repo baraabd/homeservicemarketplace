@@ -445,6 +445,7 @@ const ACTION_COPY = {
     opening: 'Opening…',
     call: 'Call',
     callNote: 'Calls aren’t available in the app. Use Message to reach your pro.',
+    chatUnavailable: 'Messaging is currently unavailable for this booking.',
     progress: 'Progress',
     progressLabel: 'Booking progress',
     errors: {
@@ -460,6 +461,7 @@ const ACTION_COPY = {
     opening: 'جارٍ الفتح…',
     call: 'اتصال',
     callNote: 'المكالمات غير متاحة في التطبيق. استخدم الرسائل للتواصل مع المحترف.',
+    chatUnavailable: 'المراسلة غير متاحة حاليًا لهذا الحجز.',
     progress: 'التقدّم',
     progressLabel: 'تقدّم الحجز',
     errors: {
@@ -1038,7 +1040,9 @@ export function JobDetailView({ source, isVisible, onBack, onOpenChat }: JobDeta
                       ? (langKey === 'ar'
                           ? 'الاتصال غير متاح في التطبيق. '
                           : 'Calls aren’t available in the app. ') +
-                        actionCopy.errors.PAID_PLAN_REQUIRED
+                        (bookingDetail.data?.messageUnavailableReason === 'UNAVAILABLE'
+                          ? actionCopy.chatUnavailable
+                          : actionCopy.errors.PAID_PLAN_REQUIRED)
                       : actionCopy.callNote}
                   </p>
                 </div>

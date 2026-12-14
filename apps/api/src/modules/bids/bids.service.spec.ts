@@ -1,3 +1,4 @@
+import { ProviderCapability } from '@homeservicemarketplace/contracts';
 import * as market from '../provider/available-requests/marketplace-access';
 import type {
   Bid,
@@ -165,7 +166,7 @@ interface Mocks {
   bookingEvents: { create: jest.Mock };
   notifications: { createForUser: jest.Mock };
   realtime: { publishFor: jest.Mock; publish: jest.Mock; publishToRoom: jest.Mock };
-  capabilities: { canInTransaction: jest.Mock };
+  capabilities: { canInTransaction: jest.Mock; holdersAmong: jest.Mock };
 }
 
 // Deep-partial overrides so a test can replace a single repo method
@@ -229,6 +230,7 @@ function makeMocks(over: MocksOverride = {}): Mocks {
     },
     capabilities: {
       canInTransaction: jest.fn().mockResolvedValue(true),
+      holdersAmong: jest.fn(async (ids: string[]) => new Set(ids)),
       ...(over.capabilities ?? {}),
     },
   };
@@ -286,18 +288,45 @@ describe('BidsService', () => {
     it('checks one batch of providers and keeps each chat entitlement on its own bid', async () => {
       const paid = makeProvider({ id: 'paid', userId: 'owner-paid' });
       const free = makeProvider({ id: 'free', userId: 'owner-free' });
+      const suspended = makeProvider({ id: 'suspended', userId: 'owner-suspended' });
       const m = makeMocks({
         bids: {
           listForRequest: jest
             .fn()
-            .mockResolvedValue([makeBid({ id: 'a' }, free), makeBid({ id: 'b' }, paid)]),
+            .mockResolvedValue([
+              makeBid({ id: 'a' }, free),
+              makeBid({ id: 'b' }, paid),
+              makeBid({ id: 'c' }, suspended),
+              makeBid({ id: 'd' }),
+            ]),
         },
       });
-      jest.mocked(market.messagingPlanHolders).mockResolvedValue(new Set([paid.id]));
+      m.capabilities.holdersAmong.mockResolvedValue(new Set(['owner-free', 'owner-paid']));
+      jest.mocked(market.messagingPlanHolders).mockResolvedValue(new Set([paid.id, suspended.id]));
       const out = await makeService(m).listForRequest('user-1', 'req-1');
-      expect(out.items.map((row) => row.canMessage)).toEqual([false, true]);
+      expect(out.items.map((row) => row.canMessage)).toEqual([false, true, false, false]);
+      expect(m.capabilities.holdersAmong).toHaveBeenCalledTimes(1);
+      expect(m.capabilities.holdersAmong).toHaveBeenCalledWith(
+        ['owner-free', 'owner-paid', 'owner-suspended'],
+        ProviderCapability.SubmitBid,
+      );
       expect(market.messagingPlanHolders).toHaveBeenCalledTimes(1);
       expect(market.messagingPlanHolders).toHaveBeenCalledWith(undefined, [free, paid]);
+    });
+
+    it('uses the booking capability on accepted bids and skips billing when it is denied', async () => {
+      const owner = makeProvider({ userId: 'owner' });
+      const m = makeMocks();
+      m.requests.findOwned.mockResolvedValue(makeRequest({ status: 'BID_ACCEPTED' }));
+      m.bids.findOwned.mockResolvedValue(makeBid({ status: 'ACCEPTED' }, owner));
+      m.capabilities.holdersAmong.mockResolvedValue(new Set());
+      const out = await makeService(m).detail('user-1', 'req-1', 'bid-1');
+      expect(out.canMessage).toBe(false);
+      expect(m.capabilities.holdersAmong).toHaveBeenCalledWith(
+        ['owner'],
+        ProviderCapability.ManageBookings,
+      );
+      expect(market.messagingPlanHolders).not.toHaveBeenCalled();
     });
 
     it('returns the items envelope mapped to BidSummary (drops persistence fields)', async () => {

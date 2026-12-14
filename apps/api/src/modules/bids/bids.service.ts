@@ -92,15 +92,32 @@ export class BidsService {
   }
 
   private async withMessageAccess(rows: BidWithProvider[], requestStatus: ServiceRequestStatus) {
-    const active = (row: BidWithProvider) =>
-      row.status === 'ACCEPTED' || (row.status === 'PENDING' && requestStatus === 'OPEN_FOR_BIDS');
-    const profiles = rows.filter(active).map((row) => row.provider);
-    const paid = profiles.length
-      ? await this.tx.run((tx) => messagingPlanHolders(tx, profiles))
+    // Resolve each lifecycle capability once per page. A current booking
+    // can remain accessible even after new work has been restricted.
+    const eligible = new Set<BidWithProvider>();
+    for (const status of ['PENDING', 'ACCEPTED'] as const) {
+      if (status === 'PENDING' && requestStatus !== 'OPEN_FOR_BIDS') continue;
+      const candidates = rows.filter((row) => row.status === status && !row.provider.deletedAt);
+      const ids = candidates.flatMap(({ provider }) => (provider.userId ? [provider.userId] : []));
+      if (!ids.length) continue;
+      const capability =
+        status === 'ACCEPTED' ? ProviderCapability.ManageBookings : ProviderCapability.SubmitBid;
+      const holders = await this.capabilities.holdersAmong(ids, capability);
+      for (const row of candidates) {
+        if (row.provider.userId && holders.has(row.provider.userId)) eligible.add(row);
+      }
+    }
+    const paid = eligible.size
+      ? await this.tx.run((tx) =>
+          messagingPlanHolders(
+            tx,
+            Array.from(eligible, (row) => row.provider),
+          ),
+        )
       : new Set<string>();
     return rows.map((row) => ({
       ...toSummary(row),
-      canMessage: active(row) && paid.has(row.providerId),
+      canMessage: eligible.has(row) && paid.has(row.providerId),
     }));
   }
 

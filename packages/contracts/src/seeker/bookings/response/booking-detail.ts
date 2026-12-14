@@ -7,6 +7,8 @@ import type { BookingListItem } from './booking-list-item';
 export interface BookingDetail extends BookingListItem {
   /** Paid messaging availability on reads. Opening and sending recheck current access. */
   canMessage?: boolean;
+  /** A generic denial never discloses a provider's account or moderation status. */
+  messageUnavailableReason?: 'UNAVAILABLE' | 'PAID_PLAN_REQUIRED';
   updatedAt: string;
   // Free-form description the seeker added when creating the request.
   description: string | null;

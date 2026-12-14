@@ -3,6 +3,7 @@ import { CashAutoCloseJob } from './cash-auto-close.job';
 
 import { AuthenticationModule } from '../iam/authentication/authentication.module';
 import { NotificationsModule } from '../notifications/notifications.module';
+import { ProviderCapabilityModule } from '../provider/capability/provider-capability.module';
 import { BookingsController } from './bookings.controller';
 import { BookingsService } from './bookings.service';
 
@@ -13,7 +14,7 @@ import { BookingsService } from './bookings.service';
 // JwtAuthGuard / CsrfGuard guards, and NotificationsModule for the
 // createForUser hook used inside the cancel-booking transaction.
 @Module({
-  imports: [AuthenticationModule, NotificationsModule],
+  imports: [AuthenticationModule, NotificationsModule, ProviderCapabilityModule],
   controllers: [BookingsController],
   providers: [BookingsService, CashAutoCloseJob],
   exports: [BookingsService],

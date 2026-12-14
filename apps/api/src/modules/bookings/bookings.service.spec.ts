@@ -1,3 +1,5 @@
+import { ProviderCapability } from '@homeservicemarketplace/contracts';
+import type { ProviderCapabilityService } from '../provider/capability/provider-capability.service';
 import * as market from '../provider/available-requests/marketplace-access';
 import type {
   Bid,
@@ -192,6 +194,7 @@ function makeBooking(over: Partial<Booking> = {}): BookingWithRelations {
 }
 
 interface Mocks {
+  capabilities: { can: jest.Mock };
   bookings: {
     listForSeeker: jest.Mock;
     findOwned: jest.Mock;
@@ -206,6 +209,7 @@ type MocksOverride = { [K in keyof Mocks]?: Partial<Mocks[K]> };
 
 function makeMocks(over: MocksOverride = {}): Mocks {
   return {
+    capabilities: { can: jest.fn().mockResolvedValue(true), ...over.capabilities },
     bookings: {
       listForSeeker: jest.fn().mockResolvedValue([]),
       findOwned: jest.fn().mockResolvedValue(makeBooking()),
@@ -237,6 +241,7 @@ function makeService(m: Mocks) {
     m.notifications as unknown as NotificationsService,
     makeTx(),
     m.realtime as unknown as RealtimeEventsPublisher,
+    m.capabilities as unknown as ProviderCapabilityService,
   );
 }
 
@@ -304,13 +309,46 @@ describe('BookingsService', () => {
     });
     afterEach(() => jest.restoreAllMocks());
 
-    it('returns the eager-loaded BookingDetail when owned', async () => {
+    function linkedBooking() {
       const m = makeMocks();
+      m.bookings.findOwned.mockResolvedValue({
+        ...makeBooking(),
+        provider: makeProvider({ userId: 'owner' }),
+      });
+      return m;
+    }
+
+    it('returns the eager-loaded BookingDetail when owned', async () => {
+      const m = linkedBooking();
       const out = await makeService(m).detail('user-1', 'bk-1');
       expect(out.canMessage).toBe(true);
+      expect(out.messageUnavailableReason).toBeUndefined();
+      expect(m.capabilities.can).toHaveBeenCalledWith('owner', ProviderCapability.ManageBookings);
       expect(out.id).toBe('bk-1');
       expect(out.bidNote).toBe('I can be there in 30 minutes.');
       expect(out.description).toBe('Leaky tap under the kitchen sink');
+    });
+
+    it('withholds messaging and billing information if a provider is suspended or unlinked', async () => {
+      const suspended = linkedBooking();
+      suspended.capabilities.can.mockResolvedValue(false);
+      const unlinked = makeMocks();
+      for (const m of [suspended, unlinked]) {
+        await expect(makeService(m).detail('user-1', 'bk-1')).resolves.toMatchObject({
+          canMessage: false,
+          messageUnavailableReason: 'UNAVAILABLE',
+        });
+      }
+      expect(unlinked.capabilities.can).not.toHaveBeenCalled();
+      expect(market.canMessageOnPlan).not.toHaveBeenCalled();
+    });
+
+    it('shows the plan reason only if the booking provider can manage the booking', async () => {
+      jest.mocked(market.canMessageOnPlan).mockResolvedValue(false);
+      await expect(makeService(linkedBooking()).detail('user-1', 'bk-1')).resolves.toMatchObject({
+        canMessage: false,
+        messageUnavailableReason: 'PAID_PLAN_REQUIRED',
+      });
     });
 
     // Sprint 7.12 — Bug #8: the booking-side JobDetailView's
