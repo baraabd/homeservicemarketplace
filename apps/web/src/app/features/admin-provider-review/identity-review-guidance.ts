@@ -5,6 +5,31 @@ import type {
 } from '@homeservicemarketplace/contracts';
 
 export const IDENTITY_SCAN_REFRESH_MS = 5_000;
+export const IDENTITY_RENEWAL_REFRESH_MS = 20_000;
+
+/** Expiry also records revocation. A revoked grant alone is not a request for new evidence. */
+export function isIdentityRenewal(kase: AdminVerificationCase | null | undefined): boolean {
+  if (!kase) return false;
+  return kase.state === 'EXPIRED'
+    ? !kase.decisions.some((decision) => decision.outcome === 'REVOKED')
+    : kase.isRenewal === true;
+}
+
+/** Only the provider dossier follows a replacement case. An open case ID stays pinned. */
+export function identityRefreshInterval(
+  kase: AdminVerificationCase | null | undefined,
+  followReplacement = false,
+) {
+  if (!kase) return false;
+  if (kase.state === 'EXPIRED') {
+    return followReplacement && isIdentityRenewal(kase) ? IDENTITY_RENEWAL_REFRESH_MS : false;
+  }
+  if (hasPendingIdentityScan(kase)) return IDENTITY_SCAN_REFRESH_MS;
+  if (kase.isRenewal && (kase.state === 'DRAFT' || kase.state === 'ACTION_REQUIRED')) {
+    return IDENTITY_RENEWAL_REFRESH_MS;
+  }
+  return false;
+}
 
 function isCurrentEvidence(document: AdminVerificationDocument) {
   return (
@@ -34,6 +59,7 @@ export type IdentityReviewStep =
   | 'review'
   | 'verified'
   | 'restart'
+  | 'revoked'
   | 'renew';
 
 /** Explain the next actor from server facts. This never grants an action. */
@@ -45,11 +71,15 @@ export function identityReviewStep(review: AdminProviderReview): IdentityReviewS
   // Retention can remove old evidence without undoing the recorded identity decision.
   if (kase.state === 'VERIFIED') return 'verified';
   if (kase.state === 'REJECTED') return 'restart';
-  if (kase.state === 'EXPIRED') return 'renew';
+  if (kase.state === 'EXPIRED') return isIdentityRenewal(kase) ? 'renew' : 'revoked';
   // A submitted case belongs to the reviewer. Optional documents may still
   // be scanning or blocked; the provider cannot replace them until changes
   // are requested. Their individual scan statuses remain visible below.
   if (kase.state === 'SUBMITTED' || kase.state === 'IN_REVIEW') return 'review';
+  return pendingSubmissionStep(kase);
+}
+
+export function pendingSubmissionStep(kase: AdminVerificationCase) {
   const current = kase.documents.filter(isCurrentEvidence);
   // The admin checklist's `satisfied` means received, not scan-cleared.
   // Explain readiness only when each required slot also has current CLEAN
@@ -90,6 +120,7 @@ type GuidanceCopy = Record<IdentityReviewStep, string> & {
   decision: string;
   identityDecision: string;
   reviewWithoutDocuments: string;
+  reviewRenewal: string;
   noDocumentsRequired: string;
   inspectBeforeApproval: string;
   confirmInspection: string;
@@ -125,6 +156,8 @@ export const IDENTITY_REVIEW_GUIDANCE: Record<'en' | 'ar', GuidanceCopy> = {
       'The provider must address the requested changes and choose “Send for review” again. Review the new submission once it arrives.',
     review:
       'Open and inspect the current required documents, then record the identity decision in this section. If a document needs correction, request it from the provider. Identity, the joining application and work access are reviewed separately; approving identity does not resubmit or reopen an accepted application.',
+    reviewRenewal:
+      'Inspect the new documents for validity and a match with the provider. Confirm identity or request a correction below.',
     identityDecision: 'Go to identity review actions',
     reviewWithoutDocuments:
       'Review the case and record the identity decision below. The submitted policy does not require identity documents for this case.',
@@ -146,6 +179,7 @@ export const IDENTITY_REVIEW_GUIDANCE: Record<'en' | 'ar', GuidanceCopy> = {
       'Work access still has separate requirements. Check the application decision below for the current blockers and the next available action.',
     restart:
       'This identity case was rejected. The provider needs to start fresh verification and submit corrected documents. The rejection does not become approval when an old file is viewed.',
+    revoked: 'Work access was revoked. Check the recorded decision before taking further action.',
     renew:
       'Identity verification requires renewal. The provider needs a fresh submission and an administrative review. Work eligibility is checked again after the decision.',
     decision: 'Go to application decision and work eligibility',
@@ -170,6 +204,8 @@ export const IDENTITY_REVIEW_GUIDANCE: Record<'en' | 'ar', GuidanceCopy> = {
       'على المهني معالجة التعديلات المطلوبة ثم اختيار «إرسال للمراجعة» مجددًا. راجع الإرسال الجديد عند وصوله.',
     review:
       'افتح الوثائق الحالية المطلوبة وافحصها، ثم سجّل قرار توثيق الهوية في هذا القسم. إذا احتاجت وثيقة إلى تصحيح، اطلبه من المهني. تُراجع الهوية وطلب الانضمام وصلاحية العمل بشكل مستقل؛ اعتماد الهوية لا يعيد إرسال طلب انضمام مقبول أو يفتحه من جديد.',
+    reviewRenewal:
+      'افحص سريان الوثائق الجديدة ومطابقتها للمهني، ثم أكّد توثيق الهوية أو اطلب تصحيحًا أدناه.',
     identityDecision: 'الانتقال إلى إجراءات مراجعة الهوية',
     reviewWithoutDocuments:
       'راجع الملف وسجّل قرار توثيق الهوية أدناه. لا تتطلب السياسة المثبتة عند الإرسال وثائق هوية لهذا الملف.',
@@ -190,6 +226,7 @@ export const IDENTITY_REVIEW_GUIDANCE: Record<'en' | 'ar', GuidanceCopy> = {
       'ما زالت لصلاحية العمل متطلبات مستقلة. راجع قسم قرار الطلب أدناه لمعرفة الموانع الحالية والإجراء المتاح التالي.',
     restart:
       'رُفض ملف توثيق الهوية هذا. على المهني بدء توثيق جديد وإرسال وثائق مصحّحة. فتح ملف قديم لا يحوّل الرفض إلى موافقة.',
+    revoked: 'سُحبت صلاحية العمل. راجع القرار المسجّل قبل اتخاذ أي إجراء آخر.',
     renew:
       'يتطلب توثيق الهوية التجديد. على المهني إرسال الوثائق مجددًا لتراجعها الإدارة. تُفحص أهلية العمل مجددًا بعد القرار.',
     decision: 'الانتقال إلى قرار الطلب وأهلية العمل',

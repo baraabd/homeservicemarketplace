@@ -10,6 +10,7 @@ import {
   runCaseCommand,
   type CaseCommandInput,
 } from '../queue/verification-queue-api';
+import { useIdentityInspection } from '../../admin-provider-review/evidence/useIdentityInspection';
 import { useEvidenceDownload } from '../evidence/useEvidenceDownload';
 import { CaseActionsPanel } from './CaseActionsPanel';
 import { VerificationEvidencePanel } from './VerificationEvidencePanel';
@@ -17,10 +18,8 @@ import { VerificationQueuePanel } from './VerificationQueuePanel';
 import { WorkAccessPanel } from './WorkAccessPanel';
 import { verificationReasonLabel } from '../../admin-provider-review/evidence/verification-reason-labels';
 import { statusLabel } from '../../admin-provider-review/copy';
-import {
-  hasPendingIdentityScan,
-  IDENTITY_SCAN_REFRESH_MS,
-} from '../../admin-provider-review/identity-review-guidance';
+import { identityRefreshInterval } from '../../admin-provider-review/identity-review-guidance';
+import { IdentityRenewalStatus } from '../../admin-provider-review/components/IdentityRenewalStatus';
 
 // Sprint 9B.12 — the reviewer's workspace: queue on one side, the open case on
 // the other.
@@ -68,9 +67,7 @@ export function AdminVerificationCaseWorkspace({
     // permissions must be revalidated whenever a cached case is reopened.
     staleTime: 0,
     refetchInterval: (query) =>
-      query.state.status !== 'error' && hasPendingIdentityScan(query.state.data)
-        ? IDENTITY_SCAN_REFRESH_MS
-        : false,
+      query.state.status === 'error' ? false : identityRefreshInterval(query.state.data),
   });
 
   const auditQuery = useQuery({
@@ -111,6 +108,13 @@ export function AdminVerificationCaseWorkspace({
     [401, 403, 404].includes(
       (caseQuery.error as { response?: { status?: number } })?.response?.status ?? 0,
     );
+  // The dossier and queue use the same audited preview for renewals. The
+  // per-document viewable flag remains authoritative on this case endpoint.
+  const inspection = useIdentityInspection(
+    kase?.isRenewal && !readDenied ? kase : null,
+    !readDenied,
+    lang,
+  );
   async function refreshCase() {
     const refreshedCaseId = openCaseId;
     const response = await caseQuery.refetch();
@@ -182,6 +186,8 @@ export function AdminVerificationCaseWorkspace({
                 </span>
               </header>
 
+              <IdentityRenewalStatus kase={kase} lang={lang} />
+
               {onOpenProvider && (
                 <div>
                   <button
@@ -208,10 +214,13 @@ export function AdminVerificationCaseWorkspace({
                 isLoading={caseQuery.isLoading}
                 isError={caseQuery.isError}
                 readOnly={readOnly}
-                onView={readOnly ? undefined : evidence.open}
+                onView={
+                  readOnly ? undefined : kase.isRenewal ? inspection.openPreview : evidence.open
+                }
               />
 
-              {evidence.failed && (
+              {inspection.viewer}
+              {!kase.isRenewal && evidence.failed && (
                 <p role="alert" data-testid="evidence-open-error" className="text-sm text-red-600">
                   {t.evidenceOpenFailed}
                 </p>
@@ -220,6 +229,7 @@ export function AdminVerificationCaseWorkspace({
               <CaseActionsPanel
                 key={kase.id}
                 verificationCase={kase}
+                inspection={inspection}
                 pending={commandMut.isPending}
                 readOnly={readOnly}
                 reviewVersion={reviewVersions[kase.id] ?? 0}

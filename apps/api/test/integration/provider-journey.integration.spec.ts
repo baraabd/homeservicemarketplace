@@ -17,6 +17,7 @@ import { join } from 'node:path';
 import { fixtureEmailDomain, acquireAdvisoryLocks, type HeldLock } from '../support/db-isolation';
 import { currentLegalAcceptance } from '../support/legal-acceptance';
 import { withEmailAuthenticationPolicy } from '../support/auth-channel';
+import { RESTRICTED_IDENTITY_PNG } from '../support/memory-restricted-evidence';
 
 // Sprint 9B.13 — the whole provider journey, through the REAL application.
 //
@@ -33,7 +34,7 @@ import { withEmailAuthenticationPolicy } from '../support/auth-channel';
 //
 // So this one boots `AppModule` — the real graph, the real guards, the real
 // routes, real Postgres, real Redis, real storage on disk — and walks one
-// person from "no account" to "suspended", asserting each step at the HTTP
+// person from registration through suspension and renewal, testing the HTTP
 // boundary. Where a step is performed by a background actor (the scanner
 // sweep, the expiry sweep) the suite calls that actor's service directly,
 // because in production a timer does, and there is no route to stand in for it.
@@ -69,14 +70,6 @@ d('Provider journey, flags ON (real AppModule, real Postgres, real Redis)', () =
   const JOURNEY_COUNTRY = 'SE';
   const POLICY_VERSION = '2099.13-provider-journey-v1';
   const LEAF_CATEGORY_ID = 'it-provider-journey-leaf';
-
-  /** The smallest thing that is genuinely a PDF.
-   *
-   *  Real bytes, because the upload route derives the type from the CONTENT
-   *  and would reject a string that merely claims to be one — which is the
-   *  behaviour the MIME-spoofing tests rely on and this journey must not
-   *  bypass. */
-  const PDF = Buffer.from('%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF\n', 'utf8');
 
   let storageRoot: string;
   let restrictedRoot: string;
@@ -680,20 +673,37 @@ d('Provider journey, flags ON (real AppModule, real Postgres, real Redis)', () =
     expect(resumed.body.created).toBe(false);
   });
 
-  it('step 5-6: uploads evidence and finalizes it', async () => {
+  interface IdentityFile {
+    bytes: Buffer;
+    mime: 'application/pdf' | 'image/png';
+    filename: string;
+  }
+
+  // Distinct bytes for each upload let us verify which copy the reviewer gets.
+  function identityPdf(title: string): IdentityFile {
+    return {
+      bytes: Buffer.from(
+        `%PDF-1.4\n1 0 obj\n<</Title (${title})>>\nendobj\ntrailer\n<<>>\n%%EOF\n`,
+      ),
+      mime: 'application/pdf',
+      filename: `${title}.pdf`,
+    };
+  }
+
+  async function uploadIdentity({ bytes, mime, filename }: IdentityFile) {
     const prepared = await as(
       provider,
       request(http).post('/v1/me/provider/verification/evidence/prepare'),
     )
       .send({
         kind: 'INDIVIDUAL_IDENTITY',
-        declaredMimeType: 'application/pdf',
-        sizeBytes: PDF.length,
-        filename: 'passport.pdf',
+        declaredMimeType: mime,
+        sizeBytes: bytes.length,
+        filename,
       })
       .expect(200);
 
-    assetId = prepared.body.assetId;
+    const assetId: string = prepared.body.assetId;
     expect(assetId).toBeTruthy();
     // No signed URL, no storage key: the bytes go to the API, which is what
     // keeps the object store unreachable from a browser (ADR 0009).
@@ -703,8 +713,8 @@ d('Provider journey, flags ON (real AppModule, real Postgres, real Redis)', () =
       provider,
       request(http).put(`/v1/me/provider/verification/evidence/${assetId}/content`),
     )
-      .set('Content-Type', 'application/pdf')
-      .send(PDF)
+      .set('Content-Type', mime)
+      .send(bytes)
       .expect(200);
 
     const finalized = await as(
@@ -714,14 +724,19 @@ d('Provider journey, flags ON (real AppModule, real Postgres, real Redis)', () =
       .send({})
       .expect(200);
 
-    documentId = finalized.body.documentId ?? finalized.body.document?.id;
+    const documentId: string = finalized.body.documentId ?? finalized.body.document?.id;
     expect(documentId).toBeTruthy();
 
     const asset = await prisma.mediaAsset.findUnique({ where: { id: assetId } });
     // Server-derived facts, not the client's claims.
-    expect(asset.sizeBytes).toBe(PDF.length);
-    expect(asset.detectedMimeType).toBe('application/pdf');
+    expect(asset.sizeBytes).toBe(bytes.length);
+    expect(asset.detectedMimeType).toBe(mime);
     expect(asset.visibility).toBe('RESTRICTED');
+    return { assetId, documentId };
+  }
+
+  it('step 5-6: uploads evidence and finalizes it', async () => {
+    ({ assetId, documentId } = await uploadIdentity(identityPdf('passport')));
   });
 
   it('step 7: the scanner clears the document, and only then is it readable', async () => {
@@ -984,9 +999,14 @@ d('Provider journey, flags ON (real AppModule, real Postgres, real Redis)', () =
     });
     expect(grant.status).toBe('EXPIRED');
     await as(provider, request(http).get('/v1/provider/available-requests')).expect(403);
+    const capabilities = await as(
+      provider,
+      request(http).get('/v1/me/provider/capabilities'),
+    ).expect(200);
+    expect(capabilities.body.nextActions[0]).toBe('VERIFY_IDENTITY');
   });
 
-  it('step 17-18: suspension blocks the account, whatever the verification says', async () => {
+  it('step 17-18: suspension blocks work and preserves the verification history', async () => {
     // Final review accepted the application in step 13b. Expiry revoked work
     // access without undoing that account decision; suspension now exercises
     // the independent account axis. The legacy approval route remains closed
@@ -1002,13 +1022,7 @@ d('Provider journey, flags ON (real AppModule, real Postgres, real Redis)', () =
       .send({ reason: 'Journey test suspension' })
       .expect(200);
 
-    const capabilities = await as(
-      provider,
-      request(http).get('/v1/me/provider/capabilities'),
-    ).expect(200);
-    const suspended = allowedCapabilities(capabilities.body);
-    expect(suspended).not.toContain('VIEW_MARKETPLACE');
-    expect(suspended).not.toContain('SUBMIT_BID');
+    await suspendedCapabilities();
     // Not even the consolation prize: a suspended provider is not browsing.
     await as(provider, request(http).get('/v1/me/provider/marketplace-preview')).expect(403);
     await as(provider, request(http).get('/v1/provider/available-requests')).expect(403);
@@ -1026,5 +1040,196 @@ d('Provider journey, flags ON (real AppModule, real Postgres, real Redis)', () =
     expect(decisions.map((dec: { outcome: string }) => dec.outcome)).toContain('APPROVED');
     const asset = await prisma.mediaAsset.findUnique({ where: { id: assetId } });
     expect(asset.scanState).toBe('CLEAN');
+  });
+
+  const ownCase = '/v1/me/provider/verification/case';
+  const adminCases = '/v1/admin/verification/cases';
+
+  async function suspendedCapabilities() {
+    const { body } = await as(provider, request(http).get('/v1/me/provider/capabilities')).expect(
+      200,
+    );
+    expect(body.primaryReason).toBe('PROVIDER_SUSPENDED');
+    const allowed = allowedCapabilities(body);
+    for (const action of [
+      'VIEW_MARKETPLACE',
+      'PREVIEW_MARKETPLACE',
+      'SUBMIT_BID',
+      'MANAGE_BOOKINGS',
+      'VIEW_EARNINGS',
+      'COMPLETE_ONBOARDING',
+    ]) {
+      expect(allowed).not.toContain(action);
+    }
+    return { allowed, nextAction: body.nextActions[0] };
+  }
+
+  async function openRenewal(previousId: string, outcome: 'EXPIRED' | 'REVERIFY_REQUIRED') {
+    const recovery = await suspendedCapabilities();
+    expect(recovery.allowed).toContain('MANAGE_VERIFICATION');
+    expect(recovery.nextAction).toBe('VERIFY_IDENTITY');
+    const expired = await as(provider, request(http).get(ownCase)).expect(200);
+    expect(expired.body.case).toMatchObject({
+      id: previousId,
+      state: 'EXPIRED',
+      latestDecision: { outcome },
+    });
+    expect(JSON.stringify(expired.body)).not.toContain('PRIVATE_REVIEW_NOTE');
+
+    const opened = await as(provider, request(http).post(ownCase)).send({}).expect(200);
+    expect(opened.body.case).toMatchObject({ isRenewal: true, state: 'DRAFT', documents: [] });
+    const id: string = opened.body.case.id;
+    expect(id).not.toBe(previousId);
+    const retry = await as(provider, request(http).post(ownCase)).send({}).expect(200);
+    expect(retry.body).toMatchObject({ created: false, case: { id, isRenewal: true } });
+    return id;
+  }
+
+  async function submitReplacement(
+    id: string,
+    file: IdentityFile,
+    expectedState: 'DRAFT' | 'ACTION_REQUIRED',
+  ) {
+    // Neither a previous clean document nor an unscanned replacement suffices.
+    const submit = () =>
+      as(provider, request(http).post(`${ownCase}/submit`)).send({ expectedState });
+    const unchanged = await submit().expect(422);
+    expect(unchanged.body.error.details.blockers).toContainEqual(
+      expect.objectContaining({ code: 'MISSING_EVIDENCE' }),
+    );
+    const uploaded = await uploadIdentity(file);
+    const content = `/v1/verification/documents/${uploaded.documentId}/content`;
+    await as(reviewer, request(http).get(content)).expect(404);
+    const pending = await submit().expect(422);
+    expect(pending.body.error.details.blockers).toContainEqual(
+      expect.objectContaining({ code: 'EVIDENCE_NOT_CLEAN' }),
+    );
+
+    await scanner.scanPending({ limit: 500 });
+    const ready = await as(provider, request(http).get(ownCase)).expect(200);
+    expect(ready.body.case.availableActions).toContain('submit');
+    const submitted = await submit().expect(200);
+    expect(submitted.body.state).toBe('SUBMITTED');
+    expect((await suspendedCapabilities()).nextAction).toBe('WAIT_FOR_REVIEW');
+    const waiting = await as(provider, request(http).get(ownCase)).expect(200);
+    expect(waiting.body.case).toMatchObject({ id, state: 'SUBMITTED', isRenewal: true });
+    await as(provider, request(http).get('/v1/provider/available-requests')).expect(403);
+    await checkReviewerEvidence(id, uploaded.documentId, file.bytes);
+  }
+
+  async function checkReviewerEvidence(id: string, documentId: string, bytes: Buffer) {
+    const queue = await as(
+      reviewer,
+      request(http).get(adminCases).query({ state: 'SUBMITTED' }),
+    ).expect(200);
+    expect(queue.body.items).toContainEqual(expect.objectContaining({ id, isRenewal: true }));
+    const detail = await as(reviewer, request(http).get(`${adminCases}/${id}`)).expect(200);
+    const review = await as(
+      reviewer,
+      request(http).get(`/v1/admin/providers/${providerProfileId}/review`),
+    ).expect(200);
+    expect(review.body.submission).toMatchObject({ decision: 'ACCEPTED', snapshot: null });
+    for (const current of [detail.body, review.body.verification]) {
+      expect(current).toMatchObject({ id, isRenewal: true, state: 'SUBMITTED' });
+      const active = current.documents.filter(
+        (doc: { supersededAt: string | null }) => !doc.supersededAt,
+      );
+      expect(active).toMatchObject([{ id: documentId, scanState: 'CLEAN', viewable: true }]);
+      expect(current.availableActions).toContain('approve');
+    }
+    const preview = await as(
+      reviewer,
+      request(http).get(`/v1/verification/documents/${documentId}/content`),
+    ).expect(200);
+    expect(preview.headers['cache-control']).toContain('no-store');
+    expect(preview.body).toEqual(bytes);
+  }
+
+  async function approveWhileSuspended(id: string) {
+    const approved = await as(reviewer, request(http).post(`${adminCases}/${id}/approve`))
+      .send({ reasonCode: 'DOCUMENTS_COMPLETE_AND_LEGIBLE', expectedState: 'SUBMITTED' })
+      .expect(200);
+    expect(approved.body.state).toBe('VERIFIED');
+    expect((await suspendedCapabilities()).allowed).not.toContain('MANAGE_VERIFICATION');
+    await as(provider, request(http).post(ownCase)).send({}).expect(403);
+    await as(provider, request(http).get('/v1/provider/available-requests')).expect(403);
+  }
+
+  let renewedId: string;
+  let replacementId: string;
+
+  it('step 19: a suspended provider can renew naturally expired evidence and correct an illegible copy', async () => {
+    // Simulate an accepted application from before full snapshot capture.
+    // Its missing review metadata must not prevent a separate identity decision.
+    const { Prisma } =
+      require('@homeservicemarketplace/database') as typeof import('@homeservicemarketplace/database');
+    await prisma.providerOnboardingSubmission.updateMany({
+      where: { providerProfileId, decision: 'ACCEPTED' },
+      data: { reviewSnapshot: Prisma.DbNull },
+    });
+    renewedId = await openRenewal(caseId, 'EXPIRED');
+    await submitReplacement(renewedId, identityPdf('renewed'), 'DRAFT');
+    await as(reviewer, request(http).post(`${adminCases}/${renewedId}/request-action`))
+      .send({ expectedState: 'SUBMITTED', reasonCode: 'DOCUMENT_ILLEGIBLE' })
+      .expect(200);
+    expect((await suspendedCapabilities()).nextAction).toBe('VERIFY_IDENTITY');
+    const returned = await as(provider, request(http).get(ownCase)).expect(200);
+    expect(returned.body.case).toMatchObject({
+      id: renewedId,
+      state: 'ACTION_REQUIRED',
+      latestDecision: { reasonCode: 'DOCUMENT_ILLEGIBLE' },
+    });
+    expect(returned.body.case.availableActions).not.toContain('submit');
+    await submitReplacement(renewedId, identityPdf('clear-copy'), 'ACTION_REQUIRED');
+    await approveWhileSuspended(renewedId);
+  });
+
+  it('step 20: a reviewer requests fresh proof and approves the new image before a separate reactivation', async () => {
+    await as(reviewer, request(http).post(`${adminCases}/${renewedId}/reverify`))
+      .send({
+        expectedState: 'VERIFIED',
+        reasonCode: 'DOCUMENT_EXPIRED',
+        note: 'PRIVATE_REVIEW_NOTE',
+      })
+      .expect(200);
+    const notice = await prisma.notification.findUnique({
+      where: { dedupeKey: `verification.case.reverify:${renewedId}` },
+    });
+    expect(notice).toMatchObject({
+      userId: provider.userId,
+      resourceId: renewedId,
+      type: 'VERIFICATION_ACTION_REQUIRED',
+      deepLink: '/provider/verification',
+    });
+    expect(JSON.stringify(notice)).not.toContain('PRIVATE_REVIEW_NOTE');
+    replacementId = await openRenewal(renewedId, 'REVERIFY_REQUIRED');
+    await submitReplacement(
+      replacementId,
+      {
+        bytes: RESTRICTED_IDENTITY_PNG,
+        mime: 'image/png',
+        filename: 'replacement.png',
+      },
+      'DRAFT',
+    );
+    await approveWhileSuspended(replacementId);
+    await as(reviewer, request(http).post(`/v1/admin/providers/${providerProfileId}/reactivate`))
+      .send({})
+      .expect(200);
+    await as(provider, request(http).get('/v1/provider/available-requests')).expect(200);
+  });
+
+  it('step 21: a revocation closes the case without inviting a suspended provider to renew', async () => {
+    await as(reviewer, request(http).post(`/v1/admin/providers/${providerProfileId}/suspend`))
+      .send({ reason: 'Separate conduct restriction' })
+      .expect(200);
+    const revoked = await as(reviewer, request(http).post(`${adminCases}/${replacementId}/revoke`))
+      .send({ expectedState: 'VERIFIED', reasonCode: 'TRUST_AND_SAFETY_ACTION' })
+      .expect(200);
+    expect(revoked.body.state).toBe('EXPIRED');
+    const restricted = await suspendedCapabilities();
+    expect(restricted.nextAction).not.toBe('VERIFY_IDENTITY');
+    expect(restricted.allowed).not.toContain('MANAGE_VERIFICATION');
+    await as(provider, request(http).post(ownCase)).send({}).expect(403);
   });
 });

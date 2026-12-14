@@ -11,9 +11,15 @@ import type {
 import { useLang } from '../../../i18n/LanguageContext';
 import { adminProvidersQueryKeys } from '../../../hooks/admin/useAdminProviders';
 import { getProviderReview, requestStatus, reviewQueryKey } from '../api';
+import { CASE_STATE_LABELS } from '../../admin-verification/copy/verification-copy';
 import { REVIEW_COPY, statusLabel } from '../copy';
-import { applicationStatusValue } from '../application-presentation';
-import { hasPendingIdentityScan, IDENTITY_SCAN_REFRESH_MS } from '../identity-review-guidance';
+import {
+  applicationStatusValue,
+  currentReviewBlockers,
+  isAcceptedRenewal,
+} from '../application-presentation';
+import { identityRefreshInterval } from '../identity-review-guidance';
+import { IdentityRenewalStatus } from './IdentityRenewalStatus';
 import { ReviewBadge, ReviewBanner, StatusBadge } from './ReviewPrimitives';
 import { ReviewDossier } from './ReviewDossier';
 import { ReviewTaskTabs } from './ReviewTaskTabs';
@@ -60,6 +66,12 @@ export function AdminProviderReviewWorkspace({
   );
 }
 
+function focusIdentityHeading() {
+  const heading = document.getElementById('review-identity-heading');
+  heading?.focus({ preventScroll: true });
+  heading?.scrollIntoView?.({ block: 'start' });
+}
+
 function ReviewWorkspace({
   providerProfileId,
   onBack,
@@ -73,20 +85,21 @@ function ReviewWorkspace({
   const qc = useQueryClient();
   const taskNavigation = useReviewTaskNavigation();
   const headingRef = useRef<HTMLHeadingElement>(null);
-  const [source, setSource] = useState<'submitted' | 'current'>('submitted');
+  const [source, setSource] = useState<'submitted' | 'current'>();
   const query = useQuery({
     queryKey: reviewQueryKey(providerProfileId),
     queryFn: ({ signal }) => getProviderReview(providerProfileId, signal),
     staleTime: 0,
     refetchOnWindowFocus: false,
     refetchInterval: (query) =>
-      query.state.status !== 'error' && hasPendingIdentityScan(query.state.data?.verification)
-        ? IDENTITY_SCAN_REFRESH_MS
-        : false,
+      query.state.status === 'error'
+        ? false
+        : identityRefreshInterval(query.state.data?.verification, true),
     retry: false,
   });
   const review = query.data;
   const readOnly = query.isError || query.isFetching;
+  const renewal = review?.verification?.isRenewal && review.verification.state !== 'EXPIRED';
   const loadedProviderId = review?.provider.id;
   useEffect(() => {
     if (loadedProviderId) headingRef.current?.focus({ preventScroll: true });
@@ -105,7 +118,22 @@ function ReviewWorkspace({
     void qc.invalidateQueries({ queryKey: ['admin', 'verification'] });
   }
   const BackIcon = dir === 'rtl' ? ArrowRight : ArrowLeft;
-  const selectedSource = !review?.submission ? 'current' : source;
+  const selectedSource = !review?.submission
+    ? 'current'
+    : (source ??
+      (isAcceptedRenewal(review) && !review.submission.snapshot ? 'current' : 'submitted'));
+  const focusIdentity = useRef(false);
+  useEffect(() => {
+    if (!focusIdentity.current || taskNavigation.task !== 'BASICS_IDENTITY') return;
+    focusIdentity.current = false;
+    focusIdentityHeading();
+  }, [taskNavigation.task]);
+
+  function showIdentity() {
+    if (taskNavigation.task === 'BASICS_IDENTITY') return focusIdentityHeading();
+    focusIdentity.current = true;
+    taskNavigation.selectTask('BASICS_IDENTITY');
+  }
   const snapshot =
     selectedSource === 'current'
       ? (review?.current ?? null)
@@ -220,11 +248,18 @@ function ReviewWorkspace({
               />
             </div>
             <div className="ar-status-cell">
-              <span className="ar-muted">{t.identity}</span>
+              <span className="ar-muted">
+                {renewal && review.provider.verificationState === 'EXPIRED'
+                  ? t.previousIdentity
+                  : t.identity}
+              </span>
               <StatusBadge value={review.provider.verificationState ?? 'UNVERIFIED'} lang={lang} />
               {review.verification && (
                 <small className="ar-muted">
-                  {t.identityCaseState}: {statusLabel(review.verification.state, lang)}
+                  {renewal ? t.renewalCase : t.identityCaseState}:{' '}
+                  {renewal
+                    ? CASE_STATE_LABELS[lang][review.verification.state]
+                    : statusLabel(review.verification.state, lang)}
                 </small>
               )}
             </div>
@@ -235,6 +270,11 @@ function ReviewWorkspace({
               </ReviewBadge>
             </div>
           </div>
+          <IdentityRenewalStatus
+            kase={review.verification}
+            lang={lang}
+            onShowIdentity={showIdentity}
+          />
           <a className="ar-button ar-mobile-decision" href="#review-decision-panel">
             {t.reviewPanel}
           </a>
@@ -279,7 +319,7 @@ function ReviewWorkspace({
               <ReviewDeferredSteps snapshot={snapshot} lang={lang} />
               <ReviewTaskTabs
                 lang={lang}
-                blockers={review.blockers}
+                blockers={currentReviewBlockers(review)}
                 value={taskNavigation.task}
                 onValueChange={taskNavigation.selectTask}
                 focusLinkedPanel={taskNavigation.focusLinkedPanel}
@@ -322,6 +362,7 @@ function ReviewWorkspace({
                   }
                   identity={
                     <ReviewIdentity
+                      key="identity"
                       review={review}
                       lang={lang}
                       onChanged={refresh}

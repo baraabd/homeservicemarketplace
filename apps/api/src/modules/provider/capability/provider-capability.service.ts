@@ -11,6 +11,7 @@ import type { Prisma, PrismaTx } from '@homeservicemarketplace/database';
 
 import { AppConfigService } from '../../../config/app-config.service';
 import { PrismaService } from '../../../infrastructure/prisma/prisma.service';
+import { renewalHistory, renewalPhase, type RenewalHistory } from '../verification/policy/renewal';
 
 // Sprint 7 — THE decision point for "what may this provider do".
 // docs/adr/0005 (the axes) · docs/adr/0006 (why one service)
@@ -63,6 +64,9 @@ export interface CapabilityContext {
    *  this row", NOT "verified" — verified on a database that has never seen a
    *  document would be a fabricated audit trail. Treated as UNVERIFIED. */
   verificationState: string | null;
+  /** Derived from the current case and its immediate predecessor. Absent on
+   *  projections that only evaluate work access. */
+  renewal?: ReturnType<typeof renewalPhase>;
   /** Axis 4. True iff a grant exists with revokedAt IS NULL and now() between
    *  its start and end. Computed in SQL, never from a status column, so expiry
    *  needs no writer (docs/adr/0005). */
@@ -84,7 +88,20 @@ type ProfileFacts = {
   onboardingState: string | null;
   standingState: string | null;
   verificationState: string | null;
+  verificationCases?: RenewalHistory;
 };
+
+/** Only verification and the full capability response need case history.
+ *  Keep unrelated guards and marketplace fan-out on their indexed reads. */
+const PROFILE_FACTS = {
+  id: true,
+  userId: true,
+  status: true,
+  onboardingState: true,
+  standingState: true,
+  verificationState: true,
+} satisfies Prisma.ProviderProfileSelect;
+const RENEWAL_FACTS = { ...PROFILE_FACTS, verificationCases: renewalHistory };
 
 /** "Live" grant, evaluated by the database at statement time (docs/adr/0005
  *  axis 4): one definition for the single and the bulk read. */
@@ -128,6 +145,7 @@ function contextFrom(
     standingState: profile?.standingState ?? null,
     legacyStatus: profile?.status ?? null,
     verificationState: profile?.verificationState ?? null,
+    renewal: renewalPhase(profile?.verificationCases),
     hasLiveWorkAccessGrant: profile !== null && hasLiveWorkAccessGrant,
   };
 }
@@ -231,20 +249,12 @@ export class ProviderCapabilityService {
     const eligible = accounts
       .filter((u) => contextFrom(u, null, false).accountEligible)
       .map((u) => u.id);
+    if (eligible.length === 0) return new Set();
+    const where = { userId: { in: eligible }, deletedAt: null };
     const profiles =
-      eligible.length === 0
-        ? []
-        : await db.providerProfile.findMany({
-            where: { userId: { in: eligible }, deletedAt: null },
-            select: {
-              id: true,
-              userId: true,
-              status: true,
-              onboardingState: true,
-              standingState: true,
-              verificationState: true,
-            },
-          });
+      capability === ProviderCapability.ManageVerification
+        ? await db.providerProfile.findMany({ where, select: RENEWAL_FACTS })
+        : await db.providerProfile.findMany({ where, select: PROFILE_FACTS });
     const granted =
       profiles.length === 0
         ? []
@@ -302,7 +312,7 @@ export class ProviderCapabilityService {
 
   /** True when the user holds this capability. The form guards use. */
   async can(userId: string, capability: ProviderCapability): Promise<boolean> {
-    const set = await this.for(userId);
+    const set = this.decide(await this.load(userId, this.prisma.client, capability));
     return set.allowed.includes(capability);
   }
 
@@ -330,7 +340,7 @@ export class ProviderCapabilityService {
       SELECT 1 FROM "ProviderProfile"
       WHERE "userId" = ${userId} AND "deletedAt" IS NULL
       FOR SHARE`;
-    const set = this.decide(await this.load(userId, tx));
+    const set = this.decide(await this.load(userId, tx, capability));
     return set.allowed.includes(capability);
   }
 
@@ -356,6 +366,7 @@ export class ProviderCapabilityService {
   private async load(
     userId: string,
     db: CapabilityReader = this.prisma.client,
+    capability?: ProviderCapability,
   ): Promise<CapabilityContext> {
     // Rank 0 first, and on its own. The account read decides whether the
     // provider read is even relevant, and an ineligible account must produce
@@ -372,16 +383,11 @@ export class ProviderCapabilityService {
       return contextFrom(null, null, false);
     }
 
-    const profile = await db.providerProfile.findFirst({
-      where: { userId, deletedAt: null },
-      select: {
-        id: true,
-        status: true,
-        onboardingState: true,
-        standingState: true,
-        verificationState: true,
-      },
-    });
+    const where = { userId, deletedAt: null };
+    const profile =
+      capability === undefined || capability === ProviderCapability.ManageVerification
+        ? await db.providerProfile.findFirst({ where, select: RENEWAL_FACTS })
+        : await db.providerProfile.findFirst({ where, select: PROFILE_FACTS });
 
     // The grant read is skipped entirely when there is no profile: there is
     // nothing to key it on, and a rule that cannot fire should not cost a
@@ -450,7 +456,20 @@ export class ProviderCapabilityService {
       return this.render(allowed, reasons, nextActions, primaryReason);
     }
 
-    // ── Rank 3 — SUSPENDED. Read + appeal only. ──────────────────────────
+    // An accepted provider can respond to a recorded expiry or request for
+    // fresh evidence. The profile axis alone is insufficient: revocation
+    // also sets EXPIRED. Never infer permission from an old application.
+    const onboarding = ctx.onboardingState ?? this.onboardingFromLegacy(ctx.legacyStatus);
+    const renewal = onboarding === 'ACCEPTED' && ctx.verificationState === 'EXPIRED' && ctx.renewal;
+    if (renewal) {
+      nextActions.push(
+        renewal === 'PENDING'
+          ? ProviderNextAction.WaitForReview
+          : ProviderNextAction.VerifyIdentity,
+      );
+    }
+
+    // ── Rank 3 — SUSPENDED. Read, appeal and scoped renewal only. ─────────
     //
     // Sprint 9B.7 — BOTH axes are consulted, and this is not defensive
     // padding. Admin suspension (`decideIfInStatus`) writes ONLY the legacy
@@ -470,6 +489,7 @@ export class ProviderCapabilityService {
     if (standing === 'SUSPENDED' || ctx.legacyStatus === 'SUSPENDED') {
       primaryReason = ProviderCapabilityDenialReason.ProviderSuspended;
       allowed.add(ProviderCapability.AppealDecision);
+      if (renewal) allowed.add(ProviderCapability.ManageVerification);
       for (const c of ALL_CAPABILITIES) {
         if (!allowed.has(c)) reasons.set(c, primaryReason);
       }
@@ -515,11 +535,6 @@ export class ProviderCapabilityService {
     // COMPLETE_ONBOARDING — that is the one thing they must be able to do,
     // and its absence is what made the onboarding surface unreachable.
     //
-    // Falls back to the legacy status while the axes are being backfilled
-    // (docs/adr/0007): a row the backfill has not reached must not be treated
-    // as having no onboarding state at all.
-    const onboarding = ctx.onboardingState ?? this.onboardingFromLegacy(ctx.legacyStatus);
-
     if (onboarding === 'DRAFT' || onboarding === 'NOT_STARTED' || onboarding === 'RETURNED') {
       primaryReason = ProviderCapabilityDenialReason.OnboardingIncomplete;
       allowed.add(ProviderCapability.CompleteOnboarding);
@@ -577,7 +592,7 @@ export class ProviderCapabilityService {
         for (const c of ALL_CAPABILITIES) {
           if (!allowed.has(c)) reasons.set(c, primaryReason);
         }
-        nextActions.push(ProviderNextAction.CompleteProfile);
+        if (!renewal) nextActions.push(ProviderNextAction.CompleteProfile);
         return this.render(allowed, reasons, nextActions, primaryReason);
       }
     }
@@ -605,7 +620,7 @@ export class ProviderCapabilityService {
       for (const c of ALL_CAPABILITIES) {
         if (!allowed.has(c)) reasons.set(c, primaryReason);
       }
-      nextActions.push(ProviderNextAction.WaitForReview);
+      if (!renewal) nextActions.push(ProviderNextAction.WaitForReview);
       return this.render(allowed, reasons, nextActions, primaryReason);
     }
 

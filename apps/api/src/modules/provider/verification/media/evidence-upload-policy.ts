@@ -70,7 +70,7 @@ export class EvidenceUploadError extends Error {
 export function assertPrepareAllowed(input: {
   declaredMime: string;
   sizeBytes: number;
-  /** Live, non-superseded documents already on the case. */
+  /** Live documents that will remain after replacing this slot. */
   liveDocumentCount: number;
   limits: EvidenceLimits;
 }): void {
@@ -96,7 +96,15 @@ export function assertPrepareAllowed(input: {
     throw new EvidenceUploadError(`Evidence may be at most ${limits.maxBytes} bytes.`, 'TOO_LARGE');
   }
 
-  if (liveDocumentCount >= limits.maxDocumentsPerCase) {
+  assertEvidenceSlotAvailable(liveDocumentCount, limits);
+}
+
+/** Recheck under the case lock before attaching the new document. */
+export function assertEvidenceSlotAvailable(
+  otherLiveDocuments: number,
+  limits: EvidenceLimits,
+): void {
+  if (otherLiveDocuments >= limits.maxDocumentsPerCase) {
     throw new EvidenceUploadError(
       `This case already holds the maximum of ${limits.maxDocumentsPerCase} documents.`,
       'TOO_MANY_DOCUMENTS',

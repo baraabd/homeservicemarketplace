@@ -137,6 +137,12 @@ export const UI: Record<Lang, Record<string, string>> = {
     confirmApprove:
       'This approves the identity documents. A pending application still needs final approval in the full provider profile before work is allowed.',
     confirmReject: 'Rejecting closes this case. The provider must start again.',
+    confirmReverify:
+      'This closes the current identity case and asks the provider to send new, valid documents. Any separate suspension stays in effect.',
+    confirmRenewal:
+      'I checked the new documents for validity, legibility and a match with this provider.',
+    renewal: 'Identity renewal',
+    expiredDocuments: 'Documents from the expired case',
     confirmRevoke: 'Revoking ends this provider’s ability to take work immediately.',
     confirmGeneric: 'This is recorded against your account and cannot be undone.',
     confirm: 'Confirm',
@@ -241,6 +247,11 @@ export const UI: Record<Lang, Record<string, string>> = {
     confirmApprove:
       'هذا القرار يوثّق مستندات الهوية. طلب التسجيل المنتظر يحتاج أيضًا إلى الاعتماد النهائي من ملف المهني قبل السماح بالعمل.',
     confirmReject: 'الرفض يغلق هذا الملف. سيتعيّن على المحترف البدء من جديد.',
+    confirmReverify:
+      'سيُغلق ملف الهوية الحالي ويُطلب من المهني إرسال وثائق جديدة سارية المفعول. يظل أي تعليق مستقل قائمًا.',
+    confirmRenewal: 'تحققت من سريان الوثائق الجديدة ووضوحها ومطابقتها لهذا المهني.',
+    renewal: 'تجديد توثيق الهوية',
+    expiredDocuments: 'وثائق الملف المنتهي الصلاحية',
     confirmRevoke: 'السحب ينهي قدرة هذا المحترف على استلام الأعمال فورًا.',
     confirmGeneric: 'سيُسجَّل هذا على حسابك ولا يمكن التراجع عنه.',
     confirm: 'تأكيد',

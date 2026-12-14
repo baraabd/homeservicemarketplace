@@ -26,6 +26,8 @@ import {
 } from '../policy/case-transitions';
 import { assessSubmissionReadiness } from './submission-readiness';
 import { evidenceSatisfiesRequirement } from './evidence-readiness';
+import { isRenewalCase, renewalHistory } from '../policy/renewal';
+import { latestProviderDecision, needsRenewalReplacement } from './renewal-replacement';
 import {
   EvidenceAvailabilityService,
   type EvidenceAvailabilityProof,
@@ -99,6 +101,7 @@ interface LoadedCase {
     id: string;
     kind: string;
     serviceCategoryId: string | null;
+    uploadedAt: Date;
     supersededAt: Date | null;
     expiresOn: Date | null;
     mediaAsset: {
@@ -170,9 +173,10 @@ export class VerificationCaseWorkflowService {
     if (kase.state === 'SUBMITTED') return this.replay(kase, 'provider');
     this.assertFresh(kase, input.expectedState);
 
+    const requirements = this.requirementsOf(kase);
     const readiness = assessSubmissionReadiness({
       state: kase.state,
-      requirements: this.requirementsOf(kase),
+      requirements,
       documents: kase.documents.map((d) => ({
         kind: d.kind as never,
         serviceCategoryId: d.serviceCategoryId,
@@ -202,6 +206,32 @@ export class VerificationCaseWorkflowService {
         422,
         { blockers: readiness.blockers },
       );
+    }
+
+    // The case is locked. Check the latest return decision here too, so a
+    // direct API call cannot resubmit a previous, unchanged clean document.
+    if (kase.state === 'ACTION_REQUIRED') {
+      const history = await transaction.verificationCase.findMany({
+        ...renewalHistory,
+        where: { providerProfileId: kase.providerProfileId },
+        select: { ...renewalHistory.select, decisions: latestProviderDecision },
+      });
+      if (
+        needsRenewalReplacement({
+          isRenewal: isRenewalCase(kase.id, history),
+          state: kase.state,
+          decision: history[0]?.decisions[0],
+          documents: kase.documents,
+          requirements: requirements.requirements,
+        })
+      ) {
+        throw new AppError(
+          'VALIDATION_ERROR',
+          'Upload the requested replacement before resubmitting this renewal.',
+          422,
+          { reason: 'FRESH_EVIDENCE_REQUIRED', blockers: [{ code: 'MISSING_EVIDENCE' }] },
+        );
+      }
     }
 
     const now = new Date();

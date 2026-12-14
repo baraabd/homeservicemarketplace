@@ -1,3 +1,4 @@
+import { isIdentityRenewal } from '../identity-review-guidance';
 import { formatReviewDate } from '../format-review-date';
 import { ReviewHistory } from './ReviewHistory';
 import { reviewCorrectionFieldLabel } from '../../provider-onboarding-v2/copy/review-correction-fields';
@@ -86,6 +87,7 @@ export function ReviewDossier({
   submittedSource: boolean;
 }) {
   const t = REVIEW_COPY[lang];
+  const identityFirst = isIdentityRenewal(review.verification);
   const evidenceCopy = EVIDENCE_REVIEW_COPY[lang];
   const p = snapshot?.profile;
   const equipment = useEquipmentCatalog();
@@ -118,6 +120,7 @@ export function ReviewDossier({
         'BASICS_IDENTITY',
         1,
         <div className="ar-stack">
+          {identityFirst && identity}
           <dl className="ar-fields">
             <ReviewField label={t.name}>{text(p?.displayName)}</ReviewField>
             <ReviewField label={t.providerType}>
@@ -193,7 +196,7 @@ export function ReviewDossier({
             )}
           </dl>
           {corrections?.BASICS_IDENTITY}
-          {identity}
+          {!identityFirst && identity}
         </div>,
       )}
       {section(

@@ -206,6 +206,51 @@ describe('restricted identity preview', () => {
     expect(mock.history.post).toHaveLength(0);
   });
 
+  it('approves a suspended provider’s inspected renewal without touching the application or suspension', async () => {
+    const review = fixture();
+    review.provider.providerStatus = 'SUSPENDED';
+    review.provider.onboardingState = 'ACCEPTED';
+    review.submission!.snapshot = null;
+    review.submission!.decision = 'ACCEPTED';
+    review.blockers = [{ code: 'PROVIDER_RESTRICTED' }, { code: 'SNAPSHOT_UNAVAILABLE' }];
+    review.availableActions = [];
+    review.verification!.isRenewal = true;
+    review.verification!.id = 'fresh-case';
+    review.verification!.availableActions = ['approve'];
+    review.verification!.requirements = [
+      {
+        kind: 'INDIVIDUAL_IDENTITY',
+        serviceCategoryId: null,
+        serviceCategoryLabelAr: null,
+        serviceCategoryLabelEn: null,
+        satisfied: true,
+      },
+    ];
+    const approve = '/v1/admin/verification/cases/fresh-case/approve';
+    mock.onPost(approve).reply(200, { caseId: 'fresh-case', state: 'VERIFIED', changed: true });
+    setup(review);
+
+    expect(screen.getByTestId('review-case-approve')).toBeDisabled();
+    await open();
+    fireEvent.load(screen.getByTestId('identity-evidence-image'));
+    close();
+    fireEvent.click(screen.getByTestId('review-case-approve'));
+    fireEvent.change(screen.getByRole('combobox'), {
+      target: { value: 'DOCUMENTS_COMPLETE_AND_LEGIBLE' },
+    });
+    expect(screen.getByTestId('review-case-confirm')).toBeDisabled();
+    fireEvent.click(
+      screen.getByRole('checkbox', { name: /checked the new documents for validity/ }),
+    );
+    fireEvent.click(screen.getByTestId('review-case-confirm'));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(mock.history.post.map((request) => request.url)).toEqual([approve]);
+    expect(JSON.parse(mock.history.post[0].data)).toEqual({
+      expectedState: 'SUBMITTED',
+      reasonCode: 'DOCUMENTS_COMPLETE_AND_LEGIBLE',
+    });
+  });
+
   it('never counts a failed image decode as an inspected identity document', async () => {
     const review = fixture();
     review.verification!.availableActions = ['approve'];

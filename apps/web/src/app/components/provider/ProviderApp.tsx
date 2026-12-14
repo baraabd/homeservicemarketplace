@@ -25,6 +25,10 @@ import { useProviderAuthorityRefresh } from '../../hooks/provider/useProviderAut
 import { ProviderAccessUnavailable } from './ProviderAccessUnavailable';
 import { useAuthIdentity } from '../../../lib/use-auth-identity';
 import { useAuth } from '../../../lib/auth-provider';
+import {
+  canManageIdentityRenewal,
+  canManageVerificationCase,
+} from '../../features/provider-verification/verification-access';
 import { ProviderStatusState } from './ProviderStatusState';
 import { ProviderActivationScreen } from '../../features/provider-onboarding-v2/components/ProviderActivationScreen';
 import {
@@ -124,7 +128,7 @@ const ProviderStatusCentreScreen = lazy(() =>
  * alongside it, and a middle-click opens a tab like every other link on the
  * web.
  */
-export const PROVIDER_NAV = [
+const PROVIDER_NAV = [
   { to: '/provider/jobs', icon: Map, labelEn: 'Live Jobs', labelAr: 'الوظائف' },
   { to: '/provider/bids', icon: Briefcase, labelEn: 'My Bids', labelAr: 'عروضي' },
   // R17-E — shown only to a provider who can manage bookings but not take new
@@ -463,13 +467,20 @@ function ProviderAppRoutes({ checksWorkspaceAccess }: { checksWorkspaceAccess: b
 
   // A disabled query retains data. A removed/missing profile cannot inherit
   // that earlier profile's work capabilities from the shared cache.
-  const allowed =
+  const capabilities =
     checksWorkspaceAccess && profile && capsQuery.isSuccess && capsQuery.isFetchedAfterMount
-      ? (capsQuery.data?.allowed ?? [])
-      : [];
+      ? capsQuery.data
+      : null;
+  const allowed = capabilities?.allowed ?? [];
+  const suspended = capabilities?.primaryReason === 'PROVIDER_SUSPENDED';
+  const renewal = canManageIdentityRenewal(capabilities)
+    ? capabilities?.nextActions.includes('WAIT_FOR_REVIEW')
+      ? 'pending'
+      : 'required'
+    : undefined;
   const hasMarketplace = allowed.includes('VIEW_MARKETPLACE');
   const mayOnboard = allowed.includes('COMPLETE_ONBOARDING');
-  const incomplete = capsQuery.data?.primaryReason === 'ONBOARDING_INCOMPLETE';
+  const incomplete = capabilities?.primaryReason === 'ONBOARDING_INCOMPLETE';
   const isActive = profile?.status === 'ACTIVE'; // presentation only
   const home = !profile
     ? '/provider/profile'
@@ -521,7 +532,7 @@ function ProviderAppRoutes({ checksWorkspaceAccess }: { checksWorkspaceAccess: b
           // approved. A DRAFT or RETURNED provider still has work in front of
           // them and belongs on their application, not on a status board that
           // would tell them we are reviewing something they have not sent.
-          onboardingV2 && (profile.status === 'PENDING_REVIEW' || isActive) ? (
+          onboardingV2 && !suspended && (profile.status === 'PENDING_REVIEW' || isActive) ? (
             <Suspense fallback={<ShellSpinner testId="provider-status-loading" />}>
               <ProviderStatusCentreScreen />
             </Suspense>
@@ -530,8 +541,9 @@ function ProviderAppRoutes({ checksWorkspaceAccess }: { checksWorkspaceAccess: b
           ) : (
             <ProviderStatusState
               workAccessDenied={!hasMarketplace}
-              canManageVerification={allowed.includes('MANAGE_VERIFICATION')}
-              status={incomplete && isActive ? 'DRAFT' : (profile?.status ?? 'DRAFT')}
+              canManageVerification={canManageVerificationCase(capabilities)}
+              renewal={renewal}
+              status={suspended ? 'SUSPENDED' : incomplete && isActive ? 'DRAFT' : profile.status}
               onContinueOnboarding={
                 mayOnboard
                   ? () => navigate(onboardingV2 ? '/provider/onboarding' : '/provider/profile')

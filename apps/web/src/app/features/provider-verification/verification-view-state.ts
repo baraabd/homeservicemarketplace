@@ -6,6 +6,10 @@ import type {
   ProviderVerificationRequirement,
 } from '@homeservicemarketplace/contracts';
 
+import { canManageVerificationCase } from './verification-access';
+
+export { canManageIdentityRenewal, canManageVerificationCase } from './verification-access';
+
 // Sprint 9B.11 — which screen the provider sees, decided once, in one place.
 //
 // docs/sprint-09b11/PROVIDER_VERIFICATION_EXPERIENCE.md
@@ -177,7 +181,7 @@ export function deriveVerificationView(input: VerificationInput): VerificationVi
           document.serviceCategoryId === requirement.serviceCategoryId,
       ),
   );
-  const canManageVerification = allowed.has('MANAGE_VERIFICATION');
+  const canManageVerification = canManageVerificationCase(capabilities);
 
   const axes: VerificationAxes = {
     onboardingComplete: reason !== 'ONBOARDING_INCOMPLETE' && reason !== 'NO_PROVIDER_PROFILE',
@@ -186,12 +190,18 @@ export function deriveVerificationView(input: VerificationInput): VerificationVi
     identityVerified: kase ? kase.state === 'VERIFIED' : (profile?.verified ?? false),
     // Effective work eligibility, not the presence of a grant alone. A live
     // grant still cannot unlock a returned application or a restricted account.
-    workAccessActive: allowed.has('SUBMIT_BID'),
+    workAccessActive: reason !== 'PROVIDER_SUSPENDED' && allowed.has('SUBMIT_BID'),
     vip: input.vip ?? false,
     featured: profile?.topPro ?? false,
   };
 
   const reasonCode = kase?.latestDecision?.reasonCode ?? null;
+  const requestedLicence =
+    kase?.state === 'ACTION_REQUIRED' &&
+    kase.isRenewal &&
+    (reasonCode === 'LICENSE_EXPIRED' || reasonCode === 'LICENSE_MISSING_FOR_CATEGORY')
+      ? requirements.find((r) => r.kind === 'CATEGORY_LICENSE')
+      : null;
   // Array.isArray for the same reason the two above are — a server that sent
   // the wrong shape must degrade to "no actions offered", never to a crash,
   // and "no actions" is the safe direction to fail in.
@@ -200,7 +210,7 @@ export function deriveVerificationView(input: VerificationInput): VerificationVi
     axes,
     canManageVerification,
     outstanding,
-    uploadTarget: requiredUnusable[0] ?? missing[0] ?? requirements[0] ?? null,
+    uploadTarget: requiredUnusable[0] ?? missing[0] ?? requestedLicence ?? requirements[0] ?? null,
     unusable,
     scanning,
     scanFailures,
@@ -216,10 +226,20 @@ export function deriveVerificationView(input: VerificationInput): VerificationVi
   if (reason === 'ACCOUNT_INELIGIBLE' || reason === 'PROVIDER_TERMINATED') {
     return { ...base, state: 'ACCOUNT_LOCKED' };
   }
-  // Rank 3 — suspended. Showing an upload button here would invite work that
-  // will be refused, and the honest message is about the suspension.
-  if (reason === 'PROVIDER_SUSPENDED') {
+  // A restricted provider can only respond to an explicit identity request.
+  if (reason === 'PROVIDER_SUSPENDED' && !canManageVerification) {
     return { ...base, state: 'SUSPENDED' };
+  }
+  // A stale case must not expose upload or submit controls after the server
+  // has switched to the review-only next step. Refresh both snapshots.
+  if (
+    reason === 'PROVIDER_SUSPENDED' &&
+    !capabilities?.nextActions.includes('VERIFY_IDENTITY') &&
+    kase?.state !== 'SUBMITTED' &&
+    kase?.state !== 'IN_REVIEW' &&
+    kase?.state !== 'VERIFIED'
+  ) {
+    return { ...base, state: 'UNAVAILABLE' };
   }
   // The primary reason explains work access, not every individual operation.
   // Returned applications retain MANAGE_VERIFICATION on the server so that
@@ -232,6 +252,9 @@ export function deriveVerificationView(input: VerificationInput): VerificationVi
   }
 
   if (!kase) {
+    // A renewal must have a predecessor. Never start a first-time verification
+    // when the server has only authorized a suspended provider to renew.
+    if (reason === 'PROVIDER_SUSPENDED') return { ...base, state: 'UNAVAILABLE' };
     // A policy that requires nothing is not a pending task. Telling a provider
     // to "start verification" that does not apply to them is a dead end with
     // no exit.
@@ -270,6 +293,12 @@ export function deriveVerificationView(input: VerificationInput): VerificationVi
       return { ...base, state: 'UNAVAILABLE' };
   }
 
+  // A required renewal with a missing checklist cannot become ready by
+  // vacuously satisfying zero requirements. Re-fetch the server snapshot.
+  if ((kase.isRenewal || reason === 'PROVIDER_SUSPENDED') && requirements.length === 0) {
+    return { ...base, state: 'UNAVAILABLE' };
+  }
+
   // DRAFT or ACTION_REQUIRED — the provider is the one who has to move.
   //
   // Required unusable files come FIRST: a quarantined required document must
@@ -294,6 +323,46 @@ export function deriveVerificationView(input: VerificationInput): VerificationVi
   // screen also offers the server-authorized resubmission action here.
   if (kase.state === 'ACTION_REQUIRED') return { ...base, state: 'CHANGES_REQUESTED' };
   return { ...base, state: 'READY_TO_SUBMIT' };
+}
+
+/** A valid local file list is necessary but only the server can authorize
+ * submission, especially when a reviewer requires a new replacement file. */
+export function canSubmitVerificationCase(view: VerificationView): boolean {
+  return (
+    view.canManageVerification &&
+    (view.state === 'READY_TO_SUBMIT' || view.state === 'CHANGES_REQUESTED') &&
+    view.outstanding.length === 0 &&
+    view.availableActions.includes('submit')
+  );
+}
+
+export const RENEWAL_STEPS = ['upload', 'scan', 'send', 'review'] as const;
+export type RenewalStep = (typeof RENEWAL_STEPS)[number];
+
+/** Resume the server's actual step on reload, including after a reviewer
+ * requests another file. No local flag may turn a scan into an approval. */
+export function identityRenewalStep(
+  view: VerificationView,
+  isRenewal: boolean,
+): RenewalStep | null {
+  if (view.state === 'REVERIFICATION_REQUIRED') return 'upload';
+  if (!isRenewal) return null;
+  switch (view.state) {
+    case 'EVIDENCE_REQUIRED':
+    case 'EVIDENCE_UNUSABLE':
+      return 'upload';
+    case 'CHANGES_REQUESTED':
+      return canSubmitVerificationCase(view) ? 'send' : 'upload';
+    case 'SCANNING':
+    case 'SCAN_RETRY_PENDING':
+      return 'scan';
+    case 'READY_TO_SUBMIT':
+      return 'send';
+    case 'PENDING_REVIEW':
+      return 'review';
+    default:
+      return null;
+  }
 }
 
 /** The application still needs its own decision after documents are accepted. */

@@ -16,7 +16,7 @@ import { requestIdentitySubmission, requestStatus } from '../api';
 import { ReviewBadge, ReviewBanner, StatusBadge } from './ReviewPrimitives';
 import { ReviewDialog } from './ReviewDialog';
 import { ReviewMutationNotice } from './ReviewMutationNotice';
-import { IdentityEvidenceViewer } from '../evidence/IdentityEvidenceViewer';
+import { useIdentityInspection } from '../evidence/useIdentityInspection';
 import { IDENTITY_PREVIEW_COPY } from '../evidence/identity-preview-copy';
 import { verificationReasonLabel } from '../evidence/verification-reason-labels';
 import { identityReviewStep, IDENTITY_REVIEW_GUIDANCE } from '../identity-review-guidance';
@@ -44,21 +44,6 @@ const REASONS: Partial<Record<VerificationCaseActionCode, string[]>> = {
   revoke: ['TRUST_AND_SAFETY_ACTION', 'PROVIDER_REQUESTED', 'OTHER'],
 };
 
-function inspectionKey(caseId: string, document: AdminVerificationDocument) {
-  return JSON.stringify([
-    caseId,
-    document.id,
-    document.uploadedAt,
-    document.scanState,
-    document.viewable,
-    document.detectedMimeType,
-    document.sizeBytes,
-    document.retentionState,
-    document.evidenceDeletedAt,
-    document.supersededAt,
-  ]);
-}
-
 export function ReviewIdentity({
   review,
   lang,
@@ -85,10 +70,19 @@ export function ReviewIdentity({
   const kase = review.verification;
   const nextStep = identityReviewStep(review);
   const guidance = IDENTITY_REVIEW_GUIDANCE[lang];
+  const expired = kase?.state === 'EXPIRED';
+  const documentsTitle = expired ? UI[lang].expiredDocuments : evidenceCopy.currentDocuments;
   const evidence = useEvidenceDownload();
-  const previewOpenerRef = useRef<HTMLButtonElement | null>(null);
-  const [previewId, setPreviewId] = useState<string | null>(null);
-  const previewDocument = kase?.documents.find((document) => document.id === previewId);
+  const {
+    currentDocuments,
+    previousDocuments,
+    documentsNotRequired,
+    requiresDocumentInspection,
+    evidenceSignature,
+    inspectedAll,
+    openPreview,
+    viewer,
+  } = useIdentityInspection(kase, review.permissions.canViewEvidence, lang);
   const openerRef = useRef<HTMLButtonElement | null>(null);
   const [chosen, setChosen] = useState<{
     caseId: string;
@@ -96,7 +90,6 @@ export function ReviewIdentity({
     expectedState: string;
     evidenceSignature: string;
   } | null>(null);
-  const [inspected, setInspected] = useState<ReadonlySet<string>>(new Set());
   const [inspectionConfirmed, setInspectionConfirmed] = useState(false);
   const [reason, setReason] = useState('');
   const [note, setNote] = useState('');
@@ -116,62 +109,6 @@ export function ReviewIdentity({
   useEffect(() => {
     resetSubmissionRequest();
   }, [submissionCycle, resetSubmissionRequest]);
-  const currentDocuments = kase?.documents.filter((document) => !document.supersededAt) ?? [];
-  const previousDocuments = kase?.documents.filter((document) => !!document.supersededAt) ?? [];
-  const requiredDocuments = currentDocuments.filter(
-    (document) =>
-      !kase?.requirements.length ||
-      kase.requirements.some(
-        (requirement) =>
-          requirement.kind === document.kind &&
-          requirement.serviceCategoryId === document.serviceCategoryId,
-      ),
-  );
-  const requiresDocumentInspection = requiredDocuments.length > 0;
-  // Only the server can authorize an approval under a pinned policy with no
-  // document requirements. Missing evidence for a required slot still fails
-  // the coverage check below.
-  const documentsNotRequired =
-    !!kase &&
-    !kase.requirements.length &&
-    !currentDocuments.length &&
-    kase.availableActions.includes('approve');
-  const requiredReady =
-    requiredDocuments.every(
-      (document) =>
-        document.scanState === 'CLEAN' &&
-        document.viewable &&
-        !document.evidenceDeletedAt &&
-        (!document.retentionState || document.retentionState === 'ACTIVE'),
-    ) &&
-    (kase?.requirements.every((requirement) =>
-      requiredDocuments.some(
-        (document) =>
-          document.kind === requirement.kind &&
-          document.serviceCategoryId === requirement.serviceCategoryId,
-      ),
-    ) ??
-      false);
-  const evidenceKeys = kase
-    ? requiredDocuments.map((document) => inspectionKey(kase.id, document)).sort()
-    : [];
-  const evidenceSignature = JSON.stringify(evidenceKeys);
-  const inspectedAll =
-    review.permissions.canViewEvidence &&
-    requiredReady &&
-    !!kase &&
-    ['SUBMITTED', 'IN_REVIEW'].includes(kase.state) &&
-    evidenceKeys.every((key) => inspected.has(key));
-  const [previousCanView, setPreviousCanView] = useState(review.permissions.canViewEvidence);
-  if (previousCanView !== review.permissions.canViewEvidence) {
-    setPreviousCanView(review.permissions.canViewEvidence);
-    if (!review.permissions.canViewEvidence) setInspected(new Set());
-  }
-  useEffect(() => {
-    const clear = () => setInspected(new Set());
-    window.addEventListener('auth:session-expired', clear);
-    return () => window.removeEventListener('auth:session-expired', clear);
-  }, []);
   async function askForSubmission() {
     if (
       !kase ||
@@ -267,10 +204,7 @@ export function ReviewIdentity({
                   ? `review-evidence-reason-${document.id}`
                   : undefined
               }
-              onClick={(event) => {
-                previewOpenerRef.current = event.currentTarget;
-                setPreviewId(document.id);
-              }}
+              onClick={(event) => openPreview(document.id, event.currentTarget)}
             >
               <ScanSearch size={16} aria-hidden />
               {IDENTITY_PREVIEW_COPY[lang].open}
@@ -344,7 +278,9 @@ export function ReviewIdentity({
     <div className="ar-stack" data-testid="review-identity">
       <div className="ar-divider" />
       <div className="ar-subheader">
-        <h3 className="ar-subheading">{t.evidence}</h3>
+        <h3 className="ar-subheading" id="review-identity-heading" tabIndex={-1}>
+          {t.evidence}
+        </h3>
         <ReviewBadge>
           <LockKeyhole size={14} aria-hidden />
           {evidenceCopy.secure}
@@ -357,7 +293,9 @@ export function ReviewIdentity({
           <p>
             {nextStep === 'review' && documentsNotRequired
               ? guidance.reviewWithoutDocuments
-              : guidance[nextStep]}
+              : nextStep === 'review' && kase?.isRenewal
+                ? guidance.reviewRenewal
+                : guidance[nextStep]}
           </p>
           {nextStep === 'verified' && (
             <p>{review.canWork ? guidance.verifiedWorkAllowed : guidance.verifiedWorkPending}</p>
@@ -389,7 +327,7 @@ export function ReviewIdentity({
                 : evidenceCopy.notSubmitted}
             </span>
           </div>
-          {!!kase.requirements.length && (
+          {!expired && !!kase.requirements.length && (
             <div>
               <h4 className="ar-subheading">{t.requirements}</h4>
               <ul className="ar-list">
@@ -420,12 +358,12 @@ export function ReviewIdentity({
             <ReviewBanner tone="warning">{t.evidenceDenied}</ReviewBanner>
           )}
           <div className="ar-stack">
-            <h4 className="ar-subheading">{evidenceCopy.currentDocuments}</h4>
+            <h4 className="ar-subheading">{documentsTitle}</h4>
             {currentDocuments.length ? (
-              <ul className="ar-list" aria-label={evidenceCopy.currentDocuments}>
-                {currentDocuments.map((document) => documentRow(document))}
+              <ul className="ar-list" aria-label={documentsTitle}>
+                {currentDocuments.map((document) => documentRow(document, expired))}
               </ul>
-            ) : (
+            ) : expired ? null : (
               <ReviewBanner tone={documentsNotRequired ? 'neutral' : 'warning'}>
                 {documentsNotRequired
                   ? guidance.noDocumentsRequired
@@ -569,27 +507,14 @@ export function ReviewIdentity({
           </details>
         </>
       )}
-      {previewDocument && (
-        <IdentityEvidenceViewer
-          key={inspectionKey(kase!.id, previewDocument)}
-          document={previewDocument}
-          allowed={review.permissions.canViewEvidence && previewDocument.viewable}
-          lang={lang}
-          onClose={() => setPreviewId(null)}
-          openerRef={previewOpenerRef}
-          onRendered={() => {
-            const key = inspectionKey(kase!.id, previewDocument);
-            setInspected((current) => (current.has(key) ? current : new Set([...current, key])));
-          }}
-        />
-      )}
+      {viewer}
       <ReviewDialog
         open={!!chosen}
         onClose={() => {
           if (!mutation.isPending) setChosen(null);
         }}
         title={chosen ? actionLabel(chosen.action) : t.caseAction}
-        description={UI[lang].axisNote}
+        description={chosen?.action === 'reverify' ? UI[lang].confirmReverify : UI[lang].axisNote}
         openerRef={openerRef}
       >
         <ReviewMutationNotice lang={lang} paused={readOnly} stale={!!chosen && !selectionCurrent} />
@@ -601,7 +526,7 @@ export function ReviewIdentity({
               onChange={(event) => setInspectionConfirmed(event.target.checked)}
               data-testid="review-identity-inspection-confirm"
             />
-            {guidance.confirmInspection}
+            {kase?.isRenewal ? UI[lang].confirmRenewal : guidance.confirmInspection}
           </label>
         )}
         {chosen?.action !== 'assign' && (

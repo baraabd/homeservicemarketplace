@@ -782,3 +782,36 @@
     display: inline-flex;
   }
 }
+
+.ar-renewal {
+  padding: 16px 20px;
+  border-radius: 16px;
+  border-inline-start: 4px solid currentColor;
+}
+.ar-renewal.ar-banner-info {
+  background: var(--ar-info-fill);
+  color: var(--ar-info);
+}
+.ar-renewal-message {
+  display: flex;
+  align-items: flex-start;
+  flex: 1 1 20rem;
+  gap: 12px;
+}
+.ar-renewal-message > svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+.ar-renewal-message time {
+  font-size: 0.875em;
+}
+#review-identity-heading,
+#review-identity-actions {
+  scroll-margin-block-start: 6rem;
+}
+@media (max-width: 760px) {
+  #review-identity-heading,
+  #review-identity-actions {
+    scroll-margin-block-start: 10rem;
+  }
+}

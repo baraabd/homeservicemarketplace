@@ -195,6 +195,56 @@ describe('ProviderApp — canonical access survives navigation and authenticatio
     },
   );
 
+  it.each([
+    ['true', 'SUSPENDED', 'VERIFY_IDENTITY', 'Renew identity verification'],
+    ['false', 'SUSPENDED', 'WAIT_FOR_REVIEW', 'Track review'],
+    ['true', 'ACTIVE', 'VERIFY_IDENTITY', 'Renew identity verification'],
+  ])(
+    'shows the permitted renewal step for V2 %s, legacy %s, %s',
+    async (flag, status, step, name) => {
+      window.localStorage.setItem(PROVIDER_ONBOARDING_V2_OVERRIDE_KEY, flag);
+      mock.onGet(PROFILE).reply(200, {
+        profile: { ...ACTIVE_PROFILE, status, onboardingState: 'ACCEPTED' },
+      });
+      mock.onGet(CAPS).reply(200, {
+        allowed: ['VIEW_OWN_PROFILE', 'MANAGE_VERIFICATION', 'APPEAL_DECISION'],
+        capabilities: [],
+        primaryReason: 'PROVIDER_SUSPENDED',
+        nextActions: [step, 'APPEAL_DECISION'],
+      });
+      renderProvider('/provider/jobs');
+      const renew = await screen.findByRole('button', { name });
+      expect(screen.getByText(/does not automatically lift the suspension/i)).toBeInTheDocument();
+      expect(screen.getByTestId('provider-status-support')).toBeInTheDocument();
+      expect(screen.queryByText('Application status centre')).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Identity documents' })).toBeNull();
+      expectNoWorkspace();
+      fireEvent.click(renew);
+      expect(await screen.findByText('Identity verification destination')).toBeInTheDocument();
+      expectNoWorkspace();
+    },
+  );
+
+  it.each([
+    [['VIEW_OWN_PROFILE'], ['VERIFY_IDENTITY']],
+    [['VIEW_OWN_PROFILE', 'MANAGE_VERIFICATION'], ['APPEAL_DECISION']],
+  ])(
+    'withholds renewal unless both capability and next action agree (%j)',
+    async (allowed, nextActions) => {
+      mock.onGet(PROFILE).reply(200, { profile: { ...ACTIVE_PROFILE, status: 'SUSPENDED' } });
+      mock.onGet(CAPS).reply(200, {
+        allowed,
+        capabilities: [],
+        primaryReason: 'PROVIDER_SUSPENDED',
+        nextActions,
+      });
+      renderProvider('/provider/status');
+      expect(await screen.findByText('Account suspended')).toBeInTheDocument();
+      expect(screen.queryByTestId('provider-status-verification')).toBeNull();
+      expectNoWorkspace();
+    },
+  );
+
   it('does not request a forbidden provider profile before a new customer activates', async () => {
     mock.onGet('/v1/auth/session').reply(200, { ...ME, roles: ['customer'] });
     renderProvider('/provider');

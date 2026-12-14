@@ -56,6 +56,7 @@ async function fixture() {
     $queryRaw: jest.fn(async () => []),
     verificationCase: { findUnique: jest.fn(async () => ({ state: 'DRAFT' })) },
     verificationDocument: {
+      count: jest.fn(async () => 0),
       findUnique: jest.fn(async () => linkedDocument),
       updateMany: jest.fn(async () => ({ count: 0 })),
       create: jest.fn(async () => {
@@ -218,6 +219,20 @@ describe('restricted evidence content cannot replace a scanned document', () => 
     expect(f.audit.record).not.toHaveBeenCalled();
     expect(await drain(await f.storage.openReadStream(key))).toEqual(REPLACEMENT);
     expect(remove).not.toHaveBeenCalled();
+  });
+
+  it('refuses to supersede evidence when a different slot filled the quota after prepare', async () => {
+    const f = await fixture();
+    roots.push(f.root);
+    await f.service.acceptContent('owner', 'asset-1', Readable.from(FIRST), 'application/pdf');
+    f.client.verificationDocument.count.mockResolvedValue(5);
+    await expect(f.service.finalize('owner', 'asset-1')).rejects.toMatchObject({
+      status: 400,
+      details: { reason: 'TOO_MANY_DOCUMENTS' },
+    });
+    expect(f.client.verificationDocument.updateMany).not.toHaveBeenCalled();
+    expect(f.client.verificationDocument.create).not.toHaveBeenCalled();
+    expect(f.row.uploadCompletedAt).toBeNull();
   });
 
   it('adopts matching legacy bytes and finalizes them once, without body reads on finalized replay', async () => {

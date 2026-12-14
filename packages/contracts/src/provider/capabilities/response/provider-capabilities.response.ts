@@ -31,10 +31,9 @@ export const ProviderCapability = {
    *  not EditOwnProfile: evidence goes to restricted storage and is scanned,
    *  which is a different blast radius from changing a headline.
    *
-   *  Held from rank 4 downward — a RESTRICTED provider may keep their
-   *  verification current — and withheld from SUSPENDED and TERMINATED, who
-   *  should not be uploading documents into a pipeline that will not act on
-   *  them. */
+   *  A restricted provider may keep verification current. Suspended providers
+   *  may only respond to an eligible renewal on an accepted application.
+   *  Terminated providers cannot manage verification. */
   ManageVerification: 'MANAGE_VERIFICATION',
   /** Sprint 9B.9 — see a heavily redacted slice of the marketplace while
    *  waiting for work access.

@@ -140,6 +140,10 @@ const COPY = {
     renewTitle: 'Your verification needs renewing',
     noAccessTitle: 'You cannot take work right now',
     renewCta: 'Renew verification',
+    renewEntry: 'Renew identity verification',
+    renewUpload: 'Upload new document',
+    renewSent: 'Renewal sent for review',
+    trackReview: 'Track review',
   },
   ar: {
     axesHeading: 'حالتك',
@@ -154,6 +158,10 @@ const COPY = {
     renewTitle: 'توثيقك بحاجة إلى تجديد',
     noAccessTitle: 'لا يمكنك استلام أعمال حالياً',
     renewCta: 'تجديد التوثيق',
+    renewEntry: 'تجديد توثيق الهوية',
+    renewUpload: 'رفع وثيقة جديدة',
+    renewSent: 'أُرسل طلب التجديد للمراجعة',
+    trackReview: 'متابعة المراجعة',
   },
 } as const;
 
@@ -164,12 +172,7 @@ interface Options {
   profile?: ReturnType<typeof PROFILE>;
 }
 
-async function openVerification(
-  page: Page,
-  lang: 'en' | 'ar' = 'en',
-  options: Options = {},
-): Promise<void> {
-  await seedLanguage(page, lang);
+async function stubVerification(page: Page, options: Options): Promise<void> {
   await page.route('**/v1/**', async (route) => {
     const url = route.request().url();
     const json = (body: unknown, s = 200) =>
@@ -189,6 +192,15 @@ async function openVerification(
     }
     return json({ items: [], nextCursor: null });
   });
+}
+
+async function openVerification(
+  page: Page,
+  lang: 'en' | 'ar' = 'en',
+  options: Options = {},
+): Promise<void> {
+  await seedLanguage(page, lang);
+  await stubVerification(page, options);
   // Evidence remains reachable independently of workspace admission. Denied
   // personas must not be granted marketplace access merely to reach this page.
   // A working provider's profile-navigation path is covered explicitly below.
@@ -369,6 +381,99 @@ for (const lang of ['en', 'ar'] as const) {
 
       await expect(page.getByTestId('verification-SUSPENDED')).toContainText(c.suspendedTitle);
       await expect(page.getByTestId('verification-EVIDENCE_UNUSABLE')).toHaveCount(0);
+    });
+
+    test('a suspended provider can renew from status and track the new review', async ({
+      page,
+    }) => {
+      const capabilities: ProviderCapabilitiesResponse = {
+        ...SUSPENDED_CAPABILITIES,
+        allowed: [...SUSPENDED_CAPABILITIES.allowed, 'MANAGE_VERIFICATION'],
+        capabilities: SUSPENDED_CAPABILITIES.capabilities.map((decision) =>
+          decision.capability === 'MANAGE_VERIFICATION'
+            ? { capability: decision.capability, allowed: true }
+            : decision,
+        ),
+        nextActions: ['VERIFY_IDENTITY', 'APPEAL_DECISION'],
+      };
+      const options: Options = {
+        profile: PROFILE({ status: 'SUSPENDED' }),
+        capabilities,
+        verificationCase: kase({
+          id: 'expired',
+          state: 'EXPIRED',
+          documents: [doc({ id: 'old' })],
+          latestDecision: {
+            outcome: 'REVERIFY_REQUIRED',
+            reasonCode: 'DOCUMENT_EXPIRED',
+            decidedAt: '2026-08-03T00:00:00.000Z',
+          },
+        }),
+      };
+      await seedLanguage(page, lang);
+      await stubVerification(page, options);
+      // Evolve the same snapshot used by case refetches, scan polling and a fresh visit.
+      const mutations: string[] = [];
+      await page.route('**/v1/me/provider/verification/case**', (route) => {
+        if (route.request().method() !== 'POST') return route.fallback();
+        const submit = route.request().url().endsWith('/submit');
+        mutations.push(submit ? 'submit' : 'create');
+        if (submit) {
+          capabilities.nextActions = ['WAIT_FOR_REVIEW', 'APPEAL_DECISION'];
+          options.verificationCase = kase({
+            isRenewal: true,
+            state: 'SUBMITTED',
+            submittedAt: '2026-08-05T00:00:00.000Z',
+            documents: [doc()],
+          });
+          return route.fulfill({ json: options.verificationCase });
+        }
+        options.verificationCase = kase({ isRenewal: true });
+        return route.fulfill({ json: { ...options.verificationCase, created: true } });
+      });
+      await stubUpload(page, {
+        onFinalize: () => {
+          mutations.push('upload');
+          options.verificationCase = kase({
+            isRenewal: true,
+            documents: [doc({ scanState: 'PENDING' })],
+          });
+        },
+      });
+
+      await page.goto('/provider/status');
+      const entry = page.getByRole('button', { name: c.renewEntry });
+      await expect(entry).toBeVisible();
+      expect((await htmlLangDir(page)).dir).toBe(lang === 'ar' ? 'rtl' : 'ltr');
+      await expectNoHorizontalPageOverflow(page);
+      await entry.click();
+      await expect(page).toHaveURL(/\/provider\/verification$/);
+      await page.getByRole('button', { name: c.renewCta, exact: true }).click();
+      await expect(page.getByTestId('verification-EVIDENCE_REQUIRED')).toBeVisible();
+      await expect(page.getByTestId('document-old')).toHaveCount(0);
+      await expectNoHorizontalPageOverflow(page);
+      const picker = page.waitForEvent('filechooser');
+      await page.getByRole('button', { name: c.renewUpload }).click();
+      await (await picker).setFiles(A_PDF);
+
+      const send = page.getByRole('button', { name: c.readyCta, exact: true });
+      await expect(page.getByTestId('verification-SCANNING')).toBeVisible();
+      await expect(send).toHaveCount(0);
+      options.verificationCase = kase({ isRenewal: true, documents: [doc()] });
+      await expect(send).toBeEnabled();
+      await send.click();
+      const pending = page.getByTestId('verification-PENDING_REVIEW');
+      await expect(pending).toContainText(c.renewSent);
+      await expect(page.getByTestId('axis-workAccessActive')).toHaveAttribute(
+        'data-active',
+        'false',
+      );
+      await expectNoHorizontalPageOverflow(page);
+      await page.goto('/provider/status');
+      await page.getByRole('button', { name: c.trackReview }).click();
+      await expect(pending).toContainText(c.renewSent);
+      await expect(pending.locator('input[type="file"]')).toHaveCount(0);
+      expect(mutations).toEqual(['create', 'upload', 'submit']);
     });
 
     test('pending review can refresh its status without offering a document mutation', async ({

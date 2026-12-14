@@ -10,6 +10,8 @@ import type {
 // them — two copies of one wire format, drifting from the first edit.
 
 export interface AdminVerificationQueueItem {
+  /** The current case follows a request for fresh identity evidence or an expiry. */
+  isRenewal?: boolean;
   id: string;
   providerProfileId: string;
   providerDisplayName: string | null;

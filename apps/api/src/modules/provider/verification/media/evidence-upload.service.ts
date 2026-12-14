@@ -28,6 +28,7 @@ import { buildEvidenceKey, newAssetId } from './evidence-keys';
 import {
   EvidenceUploadError,
   INITIAL_EVIDENCE_SCAN_STATE,
+  assertEvidenceSlotAvailable,
   assertPrepareAllowed,
   decideFinalize,
 } from './evidence-upload-policy';
@@ -140,9 +141,12 @@ export class EvidenceUploadService {
     }
 
     const limits = await this.settings.evidenceLimits();
-    const liveDocumentCount = await this.prisma.client.verificationDocument.count({
-      where: { caseId: kase.id, supersededAt: null },
-    });
+    const liveDocumentCount = await countOtherLiveDocuments(
+      this.prisma.client,
+      kase.id,
+      input.kind,
+      requirement.serviceCategoryId,
+    );
 
     try {
       assertPrepareAllowed({
@@ -626,6 +630,16 @@ export class EvidenceUploadService {
         )
           throw notFound();
 
+        // A different slot could have been filled since preparation. Count
+        // again under the lock before changing the current evidence.
+        const otherLiveDocuments = await countOtherLiveDocuments(
+          trx,
+          asset.verificationCaseId!,
+          asset.pendingDocumentKind!,
+          asset.pendingServiceCategoryId,
+        );
+        assertEvidenceSlotAvailable(otherLiveDocuments, limits);
+
         // Supersede an earlier live document in the same slot. The old row
         // stays: what was originally shown is part of the record.
         await trx.verificationDocument.updateMany({
@@ -681,6 +695,7 @@ export class EvidenceUploadService {
         created: true,
       };
     } catch (err) {
+      if (err instanceof EvidenceUploadError) throw toAppError(err);
       if ((err as { code?: string })?.code === 'P2002') {
         // Two finalize calls raced. The loser reports the winner's result
         // rather than a duplicate-key error.
@@ -850,6 +865,29 @@ export class EvidenceUploadService {
   private async discard(dir: string): Promise<void> {
     await rm(dir, { recursive: true, force: true }).catch(() => undefined);
   }
+}
+
+/** A replacement supersedes exactly one (kind, category) slot. It consumes
+ * no additional capacity, even when the live document limit is one. */
+function countOtherLiveDocuments(
+  db: Pick<PrismaTx, 'verificationDocument'>,
+  caseId: string,
+  kind: VerificationDocumentKind,
+  serviceCategoryId: string | null,
+) {
+  return db.verificationDocument.count({
+    where: {
+      caseId,
+      supersededAt: null,
+      OR: [
+        { kind: { not: kind } },
+        { serviceCategoryId: { not: serviceCategoryId } },
+        // A SQL inequality against a category excludes NULL, so include
+        // uncategorized documents explicitly when replacing a licence.
+        ...(serviceCategoryId === null ? [] : [{ serviceCategoryId: null }]),
+      ],
+    },
+  });
 }
 
 /** Does the case's IMMUTABLE requirement snapshot ask for this document? */

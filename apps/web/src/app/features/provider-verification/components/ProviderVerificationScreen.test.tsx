@@ -8,7 +8,7 @@ import { api } from '../../../../lib/api';
 import * as verificationApi from '../../../../lib/provider/provider-verification-api';
 import { LanguageProvider } from '../../../i18n/LanguageContext';
 import { ProviderVerificationScreen } from './ProviderVerificationScreen';
-import { AXIS_COPY, STATE_COPY, UI_COPY } from '../copy/provider-verification-copy';
+import { AXIS_COPY, RENEWAL_COPY, STATE_COPY, UI_COPY } from '../copy/provider-verification-copy';
 
 // Sprint 9B.11 — the provider verification screen.
 //
@@ -28,7 +28,7 @@ const caps = (
 ) => ({
   capabilities: [],
   allowed,
-  nextActions: [],
+  nextActions: [] as string[],
   primaryReason,
 });
 
@@ -653,7 +653,7 @@ describe('each state gets its own screen', () => {
     expect(mock.history.post).toHaveLength(0);
   });
 
-  it('never offers an upload to a suspended provider', async () => {
+  it('withholds uploads during suspension without a renewal grant', async () => {
     // The precedence, observed at the surface rather than only in the pure
     // function: an upload button here invites work the API will refuse.
     stub({
@@ -793,6 +793,236 @@ describe('documents and what the reviewer said', () => {
 
     const reason = await screen.findByTestId('verification-reason');
     expect(reason).not.toHaveTextContent('SOMETHING_NEW_2027');
+  });
+});
+
+describe('identity renewal', () => {
+  const renewalCaps = (action: 'VERIFY_IDENTITY' | 'WAIT_FOR_REVIEW') => ({
+    ...caps(['MANAGE_VERIFICATION', 'APPEAL_DECISION'], 'PROVIDER_SUSPENDED'),
+    nextActions: [action, 'APPEAL_DECISION'],
+  });
+  const renewalCase = (over: Record<string, unknown> = {}) =>
+    kase({ id: 'renewal', isRenewal: true, ...over });
+
+  it.each(['ar', 'en'] as const)(
+    'renews only the identity of a suspended provider through upload, scan and explicit submission in %s',
+    async (lang) => {
+      const t = RENEWAL_COPY[lang];
+      const evidence = '/v1/me/provider/verification/evidence';
+      const sentAt = '2026-12-14T08:18:45.000Z';
+      const newDoc = doc({ id: 'fresh' });
+      stub({
+        caps: renewalCaps('VERIFY_IDENTITY'),
+        profile: PROFILE({ verified: true }),
+        kase: kase({
+          state: 'EXPIRED',
+          documents: [doc({ id: 'expired' })],
+          latestDecision: { outcome: 'REVERIFY_REQUIRED', reasonCode: 'DOCUMENT_EXPIRED' },
+        }),
+      });
+      mock.onPost(CASE_URL).reply(() => {
+        mock.onGet(CASE_URL).reply(200, renewalCase());
+        return [201, { ...renewalCase(), created: true }];
+      });
+      mock.onPost(evidence + '/prepare').reply(201, { assetId: 'private-id', created: true });
+      mock.onPut(evidence + '/private-id/content').reply(200);
+      mock.onPost(evidence + '/private-id/finalize').reply(() => {
+        mock.onGet(CASE_URL).reply(
+          200,
+          renewalCase({
+            documents: [doc({ id: 'fresh', scanState: 'PENDING' })],
+          }),
+        );
+        return [200, {}];
+      });
+      mock.onPost(CASE_URL + '/submit').reply(() => {
+        mock.onGet(CAPS_URL).reply(200, renewalCaps('WAIT_FOR_REVIEW'));
+        mock.onGet(CASE_URL).reply(
+          200,
+          renewalCase({
+            state: 'SUBMITTED',
+            submittedAt: sentAt,
+            documents: [newDoc],
+          }),
+        );
+        return [200, {}];
+      });
+
+      renderScreen(lang);
+      const expired = await screen.findByTestId('verification-REVERIFICATION_REQUIRED');
+      expect(expired).toHaveAttribute('dir', lang === 'ar' ? 'rtl' : 'ltr');
+      expect(expired).toHaveTextContent(t.suspended);
+      expect(screen.queryByTestId('document-expired')).not.toBeInTheDocument();
+      expect(screen.queryByLabelText(UI_COPY[lang].uploadLabel)).not.toBeInTheDocument();
+      expect(screen.getByTestId('axis-identityVerified')).toHaveAttribute('data-active', 'false');
+      expect(mock.history.post).toHaveLength(0);
+      fireEvent.click(
+        screen.getByRole('button', { name: STATE_COPY[lang].REVERIFICATION_REQUIRED.cta! }),
+      );
+
+      const upload = await screen.findByRole('button', { name: t.states.EVIDENCE_REQUIRED!.cta! });
+      expect(screen.getByRole('listitem', { current: 'step' })).toHaveTextContent(t.steps.upload);
+      expect(screen.queryByTestId('document-expired')).not.toBeInTheDocument();
+      const send = { name: STATE_COPY[lang].READY_TO_SUBMIT.cta! };
+      expect(screen.queryByRole('button', send)).not.toBeInTheDocument();
+      fireEvent.click(upload);
+      const file = new File(['mock jpeg'], 'new.jpg', { type: 'image/jpeg' });
+      fireEvent.change(screen.getByLabelText(UI_COPY[lang].uploadLabel), {
+        target: { files: [file] },
+      });
+
+      await screen.findByTestId('verification-SCANNING');
+      expect(screen.getByRole('listitem', { current: 'step' })).toHaveTextContent(t.steps.scan);
+      expect(mock.history.put.map((req) => req.url)).toEqual([evidence + '/private-id/content']);
+      expect(JSON.parse(mock.history.post[1].data)).toMatchObject({
+        kind: 'INDIVIDUAL_IDENTITY',
+        filename: 'new.jpg',
+        serviceCategoryId: null,
+      });
+      expect(screen.queryByRole('button', send)).not.toBeInTheDocument();
+      mock.onGet(CASE_URL).reply(200, renewalCase({ documents: [newDoc] }));
+      fireEvent.click(screen.getByRole('button', { name: UI_COPY[lang].refresh }));
+
+      const submit = await screen.findByRole('button', send);
+      expect(screen.getByRole('listitem', { current: 'step' })).toHaveTextContent(t.steps.send);
+      expect(screen.getByTestId('document-fresh')).toHaveAttribute('data-scan', 'CLEAN');
+      expect(mock.history.post.map((req) => req.url)).toEqual([
+        CASE_URL,
+        evidence + '/prepare',
+        evidence + '/private-id/finalize',
+      ]);
+      fireEvent.click(submit);
+
+      const pending = await screen.findByTestId('verification-PENDING_REVIEW');
+      expect(pending).toHaveTextContent(t.states.PENDING_REVIEW!.title);
+      expect(pending.querySelector('time')).toHaveAttribute('datetime', sentAt);
+      expect(screen.getByRole('listitem', { current: 'step' })).toHaveTextContent(t.steps.review);
+      expect(screen.getByTestId('axis-workAccessActive')).toHaveAttribute('data-active', 'false');
+      expect(screen.queryByRole('button', send)).not.toBeInTheDocument();
+      expect(screen.queryByLabelText(UI_COPY[lang].uploadLabel)).not.toBeInTheDocument();
+      expect(mock.history.post.filter((req) => req.url === CASE_URL + '/submit')).toHaveLength(1);
+    },
+  );
+
+  it.each([
+    [[], ['VERIFY_IDENTITY']],
+    [['MANAGE_VERIFICATION'], ['APPEAL_DECISION']],
+  ])(
+    'does not open a restricted case with only part of the grant',
+    async (allowed, nextActions) => {
+      stub({ caps: { ...caps(allowed, 'PROVIDER_SUSPENDED'), nextActions } });
+      renderScreen();
+      await screen.findByTestId('verification-SUSPENDED');
+      expect(mock.history.get.some((req) => req.url === CASE_URL)).toBe(false);
+      expect(screen.queryByLabelText(UI_COPY.en.uploadLabel)).not.toBeInTheDocument();
+    },
+  );
+
+  it('does not reuse a stale draft when the server only permits waiting for review', async () => {
+    stub({ caps: renewalCaps('WAIT_FOR_REVIEW'), kase: renewalCase({ documents: [doc()] }) });
+    renderScreen();
+    await screen.findByTestId('verification-UNAVAILABLE');
+    expect(screen.getAllByRole('button')).toHaveLength(1);
+    expect(screen.getByRole('button', { name: UI_COPY.en.refresh })).toBeEnabled();
+  });
+
+  it.each(['ACTION_REQUIRED', 'DRAFT'])(
+    'does not submit a clean renewal without the %s server action',
+    async (state) => {
+      stub({ kase: renewalCase({ state, documents: [doc()], availableActions: [] }) });
+      renderScreen();
+      await screen.findByTestId('document-d1');
+      expect(screen.queryByRole('button', { name: UI_COPY.en.resubmit })).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole('button', { name: STATE_COPY.en.READY_TO_SUBMIT.cta! }),
+      ).not.toBeInTheDocument();
+      if (state === 'ACTION_REQUIRED') {
+        expect(
+          screen.getByRole('button', { name: STATE_COPY.en.CHANGES_REQUESTED.cta! }),
+        ).toBeEnabled();
+      }
+    },
+  );
+
+  it('requires a valid renewal checklist before offering submission', async () => {
+    stub({ kase: renewalCase({ requirements: { stale: true }, documents: [doc()] }) });
+    renderScreen();
+    await screen.findByTestId('verification-UNAVAILABLE');
+    expect(screen.getAllByRole('button')).toHaveLength(1);
+    expect(screen.getByRole('button', { name: UI_COPY.en.refresh })).toBeEnabled();
+  });
+
+  it('does not send a picker selection to a different case after a focus refresh', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    stub({ kase: renewalCase() });
+    renderScreen('en', client);
+    fireEvent.click(
+      await screen.findByRole('button', { name: RENEWAL_COPY.en.states.EVIDENCE_REQUIRED!.cta! }),
+    );
+    mock.onGet(CASE_URL).reply(
+      200,
+      renewalCase({
+        id: 'later-renewal',
+        requirements: [{ kind: 'BUSINESS_REGISTRATION', serviceCategoryId: null }],
+      }),
+    );
+    await act(async () => {
+      await client.refetchQueries();
+    });
+    await screen.findByText('Business registration');
+    const file = new File(['mock jpeg'], 'new.jpg', { type: 'image/jpeg' });
+    fireEvent.change(screen.getByLabelText(UI_COPY.en.uploadLabel), { target: { files: [file] } });
+    expect(screen.getByRole('alert')).toHaveTextContent(UI_COPY.en.fileChanged);
+    expect(mock.history.post).toHaveLength(0);
+  });
+
+  it('targets the requested licence in a returned renewal with more than one document', async () => {
+    const upload = vi.spyOn(verificationApi, 'uploadEvidence').mockResolvedValue({} as never);
+    const licence = { kind: 'CATEGORY_LICENSE', serviceCategoryId: 'plumbing' };
+    stub({
+      kase: renewalCase({
+        state: 'ACTION_REQUIRED',
+        availableActions: [],
+        latestDecision: { outcome: 'ACTION_REQUIRED', reasonCode: 'LICENSE_EXPIRED' },
+        requirements: [{ kind: 'INDIVIDUAL_IDENTITY', serviceCategoryId: null }, licence],
+        documents: [doc(), doc({ id: 'licence', ...licence })],
+      }),
+    });
+    renderScreen();
+    const target = await screen.findByTestId('verification-upload-target');
+    expect(target).toHaveTextContent('Trade licence');
+    fireEvent.click(screen.getByRole('button', { name: STATE_COPY.en.CHANGES_REQUESTED.cta! }));
+    const file = new File(['mock pdf'], 'new.pdf', { type: 'application/pdf' });
+    fireEvent.change(screen.getByLabelText(UI_COPY.en.uploadLabel), { target: { files: [file] } });
+    await waitFor(() =>
+      expect(upload).toHaveBeenCalledWith(expect.objectContaining({ file, ...licence })),
+    );
+  });
+
+  it('retains the saved target on a failed upload and offers a retry without creating another case', async () => {
+    stub({ kase: renewalCase() });
+    mock.onPost('/v1/me/provider/verification/evidence/prepare').replyOnce(413);
+    renderScreen('ar');
+    const upload = await screen.findByRole('button', {
+      name: RENEWAL_COPY.ar.states.EVIDENCE_REQUIRED!.cta!,
+    });
+    const picker = screen.getByLabelText(UI_COPY.ar.uploadLabel);
+    fireEvent.click(upload);
+    fireEvent.change(picker, {
+      target: { files: [new File(['test'], 'id.webp', { type: 'image/webp' })] },
+    });
+    expect(screen.getByRole('alert')).toHaveTextContent(UI_COPY.ar.fileTypes);
+    expect(mock.history.post).toHaveLength(0);
+    fireEvent.click(upload);
+    fireEvent.change(picker, {
+      target: { files: [new File(['test'], 'id.jpg', { type: 'image/jpeg' })] },
+    });
+    await waitFor(() =>
+      expect(screen.getByRole('alert')).toHaveTextContent(UI_COPY.ar.fileTooLarge),
+    );
+    expect(upload).toBeEnabled();
+    expect(mock.history.post).toHaveLength(1);
+    expect(screen.queryByText(RENEWAL_COPY.ar.suspended)).not.toBeInTheDocument();
   });
 });
 

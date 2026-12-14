@@ -8,7 +8,11 @@ import type {
 } from '@homeservicemarketplace/contracts';
 import { approveProviderReview, requestProviderReviewChanges, requestStatus } from '../api';
 import { BLOCKER_LABELS, REVIEW_COPY, TASK_LABELS, type ReviewLanguage } from '../copy';
-import { noReviewActionMessage } from '../application-presentation';
+import {
+  currentReviewBlockers,
+  isAcceptedRenewal,
+  noReviewActionMessage,
+} from '../application-presentation';
 import { ReviewBadge, ReviewBanner, StatusBadge } from './ReviewPrimitives';
 import { formatReviewDate } from '../format-review-date';
 import {
@@ -44,6 +48,7 @@ export function ReviewDecisionPanel({
   onDecided: (response: AdminProviderReviewMutationResponse) => void;
 }) {
   const t = REVIEW_COPY[lang];
+  const blockers = currentReviewBlockers(review);
   const pausedMessage =
     lang === 'ar'
       ? 'القرارات متوقفة حتى نجاح تحديث الملف. النصوص غير المرسلة باقية في هذه الصفحة.'
@@ -171,7 +176,7 @@ export function ReviewDecisionPanel({
           <h2 className="ar-heading">{t.reviewPanel}</h2>
           <ShieldCheck size={22} aria-hidden className="ar-muted" />
         </div>
-        <p className="ar-muted">{t.decisionHint}</p>
+        {!isAcceptedRenewal(review) && <p className="ar-muted">{t.decisionHint}</p>}
         {review.submission?.decision && (
           <div className="ar-stack ar-decision-receipt" data-testid="review-recorded-decision">
             <span className="ar-muted">{t.applicationDecision}</span>
@@ -193,7 +198,7 @@ export function ReviewDecisionPanel({
             {t.decisionSuccess}
           </ReviewBanner>
         )}
-        {review.blockers.length ? (
+        {blockers.length ? (
           <div>
             <h3 className="ar-subheading">
               {review.submission?.decision
@@ -203,7 +208,7 @@ export function ReviewDecisionPanel({
                 : t.blockers}
             </h3>
             <ul className="ar-blockers">
-              {review.blockers.map((blocker, index) => (
+              {blockers.map((blocker, index) => (
                 <li key={`${blocker.code}-${index}`}>
                   {BLOCKER_LABELS[lang][blocker.code] ?? t.blocked}
                   {blocker.taskId && (

@@ -114,6 +114,8 @@ export interface AdminWorkAccessStatus {
 
 /** The case as a reviewer sees it. */
 export interface AdminVerificationCase {
+  /** The current case follows a request for fresh identity evidence or an expiry. */
+  isRenewal?: boolean;
   id: string;
   providerProfileId: string;
   state: VerificationCaseStateCode;

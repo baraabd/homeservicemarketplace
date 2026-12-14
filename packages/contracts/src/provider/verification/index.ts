@@ -43,6 +43,8 @@ export interface ProviderVerificationRequirement {
 export type ProviderVerificationCaseActionCode = 'submit';
 
 export interface ProviderVerificationCase {
+  /** The current case follows a request for fresh identity evidence or an expiry. */
+  isRenewal?: boolean;
   id: string;
   state: VerificationCaseStateCode;
   /** The policy version this case was opened under. Stamped once and never

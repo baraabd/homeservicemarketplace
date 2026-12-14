@@ -52,45 +52,56 @@ Sprint 9B.5 already keeps it off the notification for the same reason.
 
 ## 3. One place decides the screen
 
-`deriveVerificationView` is pure and owns the precedence. Fourteen states, and
-they are **not mutually exclusive** in the raw data: a suspended provider can
-also have a case in review and a quarantined file. Rendering from raw fields
-means every branch re-decides precedence, and two branches eventually
-disagree — which is how a suspended provider gets shown an upload button.
+The provider status screen and verification screen use the same permission
+checks in `verification-access.ts`. The API authorizes each operation.
+`deriveVerificationView` combines these permissions with the current case,
+its available actions and the scan results.
 
-The order mirrors the **server's** ranks (ADR 0006): account → standing →
-onboarding → evidence → work access. A UI ordering these differently from the
-capability service would show someone a screen the API refuses.
+### Renewal during suspension
 
-| State                   | Shown when                                        |
-| ----------------------- | ------------------------------------------------- |
-| `ACCOUNT_LOCKED`        | account ineligible or terminated                  |
-| `SUSPENDED`             | standing suspended                                |
-| `ONBOARDING_INCOMPLETE` | still filling in the form                         |
-| `NOT_REQUIRED`          | policy asks for nothing                           |
-| `NOT_STARTED`           | no case yet                                       |
-| `EVIDENCE_REQUIRED`     | requirements outstanding                          |
-| `SCANNING`              | everything supplied, something still `PENDING`    |
-| `EVIDENCE_UNUSABLE`     | a `QUARANTINED` / `SCAN_FAILED` / `REJECTED` file |
-| `READY_TO_SUBMIT`       | every requirement has a clean document            |
-| `PENDING_REVIEW`        | `SUBMITTED` or `IN_REVIEW`                        |
-| `CHANGES_REQUESTED`     | `ACTION_REQUIRED`                                 |
-| `REJECTED`              | `REJECTED`                                        |
-| `VERIFIED_ACTIVE`       | verified **and** a live grant                     |
-| `VERIFIED_NO_ACCESS`    | verified, grant expired or revoked                |
+A suspended provider with an eligible account and an accepted application
+may respond to a recorded expiry or a request for fresh evidence. An expired
+state by itself is ambiguous because revocation closes a case in that state
+too. The server checks the recorded outcome and the most recent two cases.
 
-Three distinctions it exists to keep:
+- `MANAGE_VERIFICATION` with `VERIFY_IDENTITY` opens renewal. The previous
+  case stays closed. Retrying resumes the current case.
+- A required replacement must clear scanning before resubmission. An upload
+  becomes a review request only when the provider submits it.
+- `WAIT_FOR_REVIEW` with the same permission opens tracking. The admin
+  dossier and queue label the current renewal using `isRenewal`.
+- Approval or rejection ends this exception. Work access still depends on
+  standing, eligibility and grants. An incomplete historical onboarding
+  snapshot does not require the provider to apply again.
 
-**Verified is about the DOCUMENTS; work access is about the GRANT.** A provider
-whose grant lapsed is verified _and_ cannot work. Telling them they are
-unverified sends them to re-upload documents that are perfectly good.
+### Screen states
 
-**`PENDING` is a wait; `QUARANTINED` / `SCAN_FAILED` / `REJECTED` are an act.**
-Unusable files sort above "3 documents required", because burying the one
-actionable fact under a list hides it.
+| State                     | Shown when                                     |
+| ------------------------- | ---------------------------------------------- |
+| `ACCOUNT_LOCKED`          | account ineligible or terminated               |
+| `UNAVAILABLE`             | required server data unavailable               |
+| `SUSPENDED`               | suspension without an authorized renewal       |
+| `REVERIFICATION_REQUIRED` | expiry or request for fresh evidence           |
+| `ONBOARDING_INCOMPLETE`   | still filling in the form                      |
+| `NOT_REQUIRED`            | policy asks for nothing                        |
+| `NOT_STARTED`             | no case yet                                    |
+| `EVIDENCE_REQUIRED`       | requirements outstanding                       |
+| `SCANNING`                | everything supplied, something still `PENDING` |
+| `SCAN_RETRY_PENDING`      | technical scan failure awaiting retry          |
+| `EVIDENCE_UNUSABLE`       | a quarantined or rejected required file        |
+| `READY_TO_SUBMIT`         | every requirement has a clean document         |
+| `PENDING_REVIEW`          | `SUBMITTED` or `IN_REVIEW`                     |
+| `CHANGES_REQUESTED`       | `ACTION_REQUIRED`                              |
+| `REJECTED`                | `REJECTED`                                     |
+| `VERIFIED_ACTIVE`         | verified **and** a live grant                  |
+| `VERIFIED_NO_ACCESS`      | verified, grant expired or revoked             |
 
-**A trade licence is per category.** One category's licence satisfying
-another's reads fine in code and is wrong in the world.
+Work access and identity approval are independent. If the grant lapses while
+verification remains valid, there is no need to re-upload valid documents.
+
+Technical scan failures retry the same file. A quarantined or rejected file
+requires a replacement. A trade licence must match the service category of
+the corresponding requirement.
 
 ## 4. Five axes, five badges
 

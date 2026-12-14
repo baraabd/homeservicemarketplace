@@ -9,6 +9,7 @@ import type { PrismaTx } from '@homeservicemarketplace/database';
 
 import { PrismaService } from '../../../infrastructure/prisma/prisma.service';
 import { AppError } from '../../../shared/errors/app-error';
+import { isRenewalCase, renewalHistory } from '../../provider/verification/policy/renewal';
 import { offerableCaseActions } from '../../provider/verification/policy/case-transitions';
 import { decideEvidenceRead } from '../../provider/verification/media/evidence-read.policy';
 import { evidenceSatisfiesRequirement } from '../../provider/verification/case/evidence-readiness';
@@ -156,6 +157,7 @@ export class AdminVerificationCaseService {
         },
         providerProfile: {
           select: {
+            verificationCases: renewalHistory,
             // Sprint 9B.12 — the grants this provider holds, newest first.
             // A reviewer about to revoke needs to see whether there is
             // anything to revoke, and a reviewer looking at a VERIFIED case
@@ -288,6 +290,7 @@ export class AdminVerificationCaseService {
 
     return {
       id: row.id,
+      ...(isRenewalCase(row.id, row.providerProfile?.verificationCases) ? { isRenewal: true } : {}),
       providerProfileId: row.providerProfileId,
       state: row.state,
       policyVersion: row.policyVersion,

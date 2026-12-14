@@ -3,6 +3,7 @@ import type { VerificationCaseState } from '@homeservicemarketplace/database';
 
 import { PrismaService } from '../../../infrastructure/prisma/prisma.service';
 import { AppError } from '../../../shared/errors/app-error';
+import { isRenewalCase, renewalHistory } from '../../provider/verification/policy/renewal';
 import { offerableCaseActions } from '../../provider/verification/policy/case-transitions';
 
 // Sprint 9B.6 — the reviewer's work list.
@@ -56,6 +57,7 @@ export interface VerificationQueueQuery {
 }
 
 export interface VerificationQueueItem {
+  isRenewal?: boolean;
   id: string;
   providerProfileId: string;
   providerDisplayName: string | null;
@@ -128,7 +130,7 @@ export class AdminVerificationQueueService {
       });
     }
 
-    const rows = (await this.prisma.client.verificationCase.findMany({
+    const rows = await this.prisma.client.verificationCase.findMany({
       where: {
         // A single state when asked for, the live set otherwise. Applied even
         // alongside a search, so searching can only ever NARROW the queue.
@@ -147,7 +149,9 @@ export class AdminVerificationQueueService {
         country: true,
         submittedAt: true,
         assignedToUserId: true,
-        providerProfile: { select: { displayName: true, userId: true } },
+        providerProfile: {
+          select: { displayName: true, userId: true, verificationCases: renewalHistory },
+        },
         _count: { select: { documents: true } },
       },
       // Total order: submittedAt can tie (or be null on a draft), and a cursor
@@ -157,17 +161,7 @@ export class AdminVerificationQueueService {
       // count query over the whole queue.
       take: take + 1,
       ...(query.cursor ? { cursor: { id: query.cursor }, skip: 1 } : {}),
-    })) as Array<{
-      id: string;
-      providerProfileId: string;
-      state: VerificationCaseState;
-      policyVersion: string;
-      country: string | null;
-      submittedAt: Date | null;
-      assignedToUserId: string | null;
-      providerProfile: { displayName: string | null; userId: string | null } | null;
-      _count: { documents: number };
-    }>;
+    });
 
     const page = rows.slice(0, take);
     const items = page.map((row) => {
@@ -177,6 +171,9 @@ export class AdminVerificationQueueService {
 
       return {
         id: row.id,
+        ...(isRenewalCase(row.id, row.providerProfile?.verificationCases)
+          ? { isRenewal: true }
+          : {}),
         providerProfileId: row.providerProfileId,
         providerDisplayName: row.providerProfile?.displayName ?? null,
         state: row.state,

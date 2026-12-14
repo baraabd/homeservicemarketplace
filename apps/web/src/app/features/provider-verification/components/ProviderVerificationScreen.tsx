@@ -2,15 +2,15 @@ import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { isAxiosError } from 'axios';
 import { useNavigate } from 'react-router';
-import type { VerificationDocumentKindCode } from '@homeservicemarketplace/contracts';
+import type { ProviderVerificationRequirement } from '@homeservicemarketplace/contracts';
 
 import { useLang } from '../../../i18n/LanguageContext';
-import { Button } from '../../../components/ds/Button';
-import { Badge } from '../../../components/ui/badge';
+import { ProviderButton } from '../../provider-ui/primitives';
 import { Progress } from '../../../components/ui/progress';
 import { Skeleton } from '../../../components/ui/skeleton';
 import { useProviderCapabilities } from '../../../hooks/provider/useProviderCapabilities';
 import { useProviderProfile } from '../../../hooks/provider/useProviderProfile';
+import { providerQueryKeys } from '../../../../lib/provider/query-keys';
 import { isProviderOnboardingV2Enabled } from '../../../../lib/feature-flags';
 import {
   getVerificationCase,
@@ -19,34 +19,42 @@ import {
   uploadEvidence,
 } from '../../../../lib/provider/provider-verification-api';
 import {
-  DOCUMENT_KIND_LABELS,
-  SCAN_STATE_LABELS,
   NEXT_STEP_COPY,
+  RENEWAL_COPY,
   STATE_COPY,
   UI_COPY,
   reasonText,
 } from '../copy/provider-verification-copy';
-import { deriveVerificationView, verificationApplicationStep } from '../verification-view-state';
+import {
+  canManageIdentityRenewal,
+  canManageVerificationCase,
+  canSubmitVerificationCase,
+  deriveVerificationView,
+  identityRenewalStep,
+  verificationApplicationStep,
+} from '../verification-view-state';
 import { VERIFICATION_CASE_QUERY_KEY, verificationRefreshInterval } from '../verification-query';
+import { IdentityRenewalHeader } from './IdentityRenewalHeader';
+import { VerificationDocuments } from './VerificationDocuments';
 import { VerificationAxisBadges } from './VerificationAxisBadges';
 
-// Sprint 9B.11 — the provider's verification screen.
-//
-// docs/sprint-09b11/PROVIDER_VERIFICATION_EXPERIENCE.md
-//
-// This component RENDERS. It decides nothing: `deriveVerificationView` owns the
-// precedence, and its own test proves all fourteen states are reachable and
-// that a suspended provider is never shown an upload button.
-//
-// REUSED: `ds/Button`, `ui/{badge,progress,skeleton}`, `useLang`, the existing
-// `useProviderProfile` query, and the reviewer surface's DOCUMENT_KIND_LABELS
-// and SCAN_STATE_LABELS. The visual language — gradient header card, rounded
-// corners, Cairo for Arabic — is lifted from ProviderStatusState so this screen
-// belongs to the same app rather than looking like a bolt-on.
-
 const CASE_KEY = VERIFICATION_CASE_QUERY_KEY;
-const CAPS_KEY = ['provider', 'verification', 'capabilities'] as const;
-const ACCEPTED = 'image/jpeg,image/png,application/pdf';
+const CAPS_KEY = providerQueryKeys.capabilities.get();
+const ACCEPTED = ['image/jpeg', 'image/png', 'application/pdf'];
+
+interface UploadSelection {
+  caseId: string;
+  target: ProviderVerificationRequirement;
+}
+
+function uploadError(error: unknown) {
+  if (isAxiosError<{ error?: { details?: { reason?: unknown } } }>(error)) {
+    const reason = error.response?.data?.error?.details?.reason;
+    if (error.response?.status === 413 || reason === 'TOO_LARGE') return 'fileTooLarge';
+    if (reason === 'DISALLOWED_FORMAT') return 'fileTypes';
+  }
+  return 'uploadFailed';
+}
 
 type ApplicationCorrection = 'profileRequired' | 'termsRequired' | 'profileAndTermsRequired';
 
@@ -96,7 +104,7 @@ export function ProviderVerificationScreen({
   const canReadCase =
     capsQuery.isFetchedAfterMount &&
     capsQuery.isSuccess &&
-    capsQuery.data.allowed.includes('MANAGE_VERIFICATION');
+    canManageVerificationCase(capsQuery.data);
   const caseQuery = useQuery({
     queryKey: CASE_KEY,
     queryFn: getVerificationCase,
@@ -113,8 +121,7 @@ export function ProviderVerificationScreen({
 
   const [progress, setProgress] = useState<number | null>(null);
   const [errorText, setErrorText] = useState<string | null>(null);
-  const [pendingKind, setPendingKind] = useState<VerificationDocumentKindCode | null>(null);
-  const [pendingCategory, setPendingCategory] = useState<string | null>(null);
+  const selection = useRef<UploadSelection | null>(null);
   const [offline, setOffline] = useState(
     typeof navigator === 'undefined' ? false : !navigator.onLine,
   );
@@ -134,10 +141,12 @@ export function ProviderVerificationScreen({
     };
   }, []);
 
-  const invalidate = () => {
-    void qc.invalidateQueries({ queryKey: CASE_KEY });
-    void qc.invalidateQueries({ queryKey: CAPS_KEY });
-  };
+  // Keep the action busy until both server snapshots have caught up.
+  const invalidate = () =>
+    Promise.all([
+      qc.invalidateQueries({ queryKey: CASE_KEY }),
+      qc.invalidateQueries({ queryKey: CAPS_KEY }),
+    ]);
 
   const startMut = useMutation({
     mutationFn: startVerificationCase,
@@ -184,9 +193,9 @@ export function ProviderVerificationScreen({
         <p role="alert" className="text-sm text-destructive">
           {t.loadFailed}
         </p>
-        <Button
-          variant="secondary"
-          tone="provider"
+        <ProviderButton
+          shape="onboarding"
+          tone="secondary"
           onClick={() => {
             void capsQuery.refetch();
             // refetch() can execute even a disabled query. Never turn a retry
@@ -195,7 +204,7 @@ export function ProviderVerificationScreen({
           }}
         >
           {t.retry}
-        </Button>
+        </ProviderButton>
       </section>
     );
   }
@@ -246,33 +255,54 @@ export function ProviderVerificationScreen({
         : canContactSupport
           ? '/provider/support'
           : null;
+  const suspendedRenewal = canManageIdentityRenewal(capabilities);
+  const renewalStep = identityRenewalStep(
+    view,
+    verificationCase?.isRenewal === true || suspendedRenewal,
+  );
+  const correctedRenewal = renewalStep === 'send' && view.state === 'CHANGES_REQUESTED';
+  const renewalCopy = renewalStep
+    ? RENEWAL_COPY[lang].states[correctedRenewal ? 'READY_TO_SUBMIT' : view.state]
+    : null;
   const copy = applicationNext
     ? NEXT_STEP_COPY[lang][applicationNext]
     : noDocumentWorkAccess
       ? NEXT_STEP_COPY[lang].workAccess
-      : STATE_COPY[lang][view.state];
-  const primaryLabel = canOpenWorkspace ? t.openWorkspace : copy.cta;
+      : (renewalCopy ?? STATE_COPY[lang][view.state]);
+  const primaryLabel = canOpenWorkspace ? t.openWorkspace : correctedRenewal ? null : copy.cta;
+
+  function chooseDocument(target: ProviderVerificationRequirement) {
+    if (!verificationCase || !canUpload || busy || offline) return;
+    selection.current = { caseId: verificationCase.id, target };
+    fileInput.current?.click();
+  }
 
   async function onFileChosen(file: File) {
-    if (!pendingKind || !view.canManageVerification || busy || offline) return;
+    const selected = selection.current;
+    selection.current = null;
+    if (!selected || !canUpload || busy || offline) return;
+    // The device picker may have been open while a focus refresh changed
+    // the current case. Never transfer that selection to its successor.
+    if (selected.caseId !== verificationCase?.id) {
+      setErrorText(t.fileChanged);
+      return;
+    }
+    if (!ACCEPTED.includes(file.type) || !file.size) {
+      setErrorText(t.fileTypes);
+      return;
+    }
     setErrorText(null);
     setProgress(0);
     try {
       await uploadEvidence({
         file,
-        kind: pendingKind,
-        serviceCategoryId: pendingCategory,
+        kind: selected.target.kind,
+        serviceCategoryId: selected.target.serviceCategoryId,
         onProgress: setProgress,
       });
-      invalidate();
-      setPendingKind(null);
-      setPendingCategory(null);
-    } catch {
-      // Deliberately generic: the upload routes refuse with codes about file
-      // shape, and a provider on a phone needs "try again" far more than a
-      // taxonomy. The specific refusals they CAN act on arrive as scan states
-      // on the document list below.
-      setErrorText(t.uploadFailed);
+      await invalidate();
+    } catch (error) {
+      setErrorText(t[uploadError(error)]);
     } finally {
       setProgress(null);
     }
@@ -297,7 +327,7 @@ export function ProviderVerificationScreen({
         startMut.mutate();
         return;
       case 'READY_TO_SUBMIT':
-        submitMut.mutate();
+        if (canSubmitCase) submitMut.mutate();
         return;
       case 'EVIDENCE_REQUIRED':
       case 'EVIDENCE_UNUSABLE':
@@ -305,9 +335,7 @@ export function ProviderVerificationScreen({
         const first = view.uploadTarget;
         // Never invent a document kind when the server supplied no target.
         if (!first) return;
-        setPendingKind(first.kind);
-        setPendingCategory(first.serviceCategoryId);
-        fileInput.current?.click();
+        chooseDocument(first);
         return;
       }
       default:
@@ -315,23 +343,13 @@ export function ProviderVerificationScreen({
     }
   }
 
-  /**
-   * Sprint 9B.24 — submitting is offered only when the SERVER offers it.
-   *
-   * `READY_TO_SUBMIT` is this client's reading of the evidence; whether the
-   * case may actually move is the transition table's answer, and it now
-   * travels on the case as `availableActions`. Gating on the derived state
-   * alone is the second copy of a rule that case-transitions.ts exists to
-   * prevent — it is how a surface offers a button the API answers with a 409.
-   *
-   * Both conditions, not either: the server's permission AND a local state
-   * where pressing it means something.
-   */
-  const canSubmitCase =
-    view.canManageVerification &&
-    (view.state === 'READY_TO_SUBMIT' || view.state === 'CHANGES_REQUESTED') &&
-    view.outstanding.length === 0 &&
-    view.availableActions.includes('submit');
+  const canSubmitCase = canSubmitVerificationCase(view);
+  const pendingLabel = startMut.isPending
+    ? t.starting
+    : progress !== null
+      ? t.uploading
+      : t.submitting;
+  const refreshing = caseQuery.isFetching || capsQuery.isFetching;
 
   /** Mount the programmatic picker only where uploading is permitted.
    * Visible Add/Replace buttons select the document target before opening it. */
@@ -340,10 +358,11 @@ export function ProviderVerificationScreen({
     view.uploadTarget !== null &&
     (view.state === 'EVIDENCE_REQUIRED' ||
       view.state === 'EVIDENCE_UNUSABLE' ||
-      view.state === 'CHANGES_REQUESTED');
+      view.state === 'CHANGES_REQUESTED' ||
+      (renewalStep === 'send' && view.state === 'READY_TO_SUBMIT' && canSubmitCase));
   const canRunPrimaryAction =
     navigationHref !== null ||
-    canUpload ||
+    (canUpload && view.state !== 'READY_TO_SUBMIT') ||
     (view.canManageVerification &&
       (view.state === 'NOT_STARTED' ||
         view.state === 'REJECTED' ||
@@ -362,27 +381,35 @@ export function ProviderVerificationScreen({
       aria-label={copy.title}
       dir={dir}
       data-testid={`verification-${view.state}`}
-      className="space-y-4 p-5"
+      className={renewalStep ? 'space-y-4 py-2' : 'space-y-4 p-5'}
       style={{ fontFamily: lang === 'ar' ? "'Cairo', 'Inter', sans-serif" : "'Inter', sans-serif" }}
     >
-      {/* The headline card, in the Provider app's existing visual language. */}
-      <header className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-blue-600 via-indigo-600 to-purple-700 px-5 py-6">
-        <div className="absolute -top-6 -end-6 h-28 w-28 rounded-full bg-white/10" />
-        <div className="relative">
-          {/* aria-live so a provider using a screen reader hears the state
+      {renewalStep ? (
+        <IdentityRenewalHeader
+          step={renewalStep}
+          suspended={suspendedRenewal}
+          copy={copy}
+          submittedAt={view.submittedAt}
+        />
+      ) : (
+        <header className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-blue-600 via-indigo-600 to-purple-700 px-5 py-6">
+          <div className="absolute -top-6 -end-6 h-28 w-28 rounded-full bg-white/10" />
+          <div className="relative">
+            {/* aria-live so a provider using a screen reader hears the state
               CHANGE after an upload or a submit, rather than only on load. */}
-          <h2
-            className="text-white"
-            style={{ fontSize: '18px', fontWeight: 800 }}
-            aria-live="polite"
-          >
-            {copy.title}
-          </h2>
-          <p className="mt-1.5 text-white/75" style={{ fontSize: '13px', lineHeight: 1.55 }}>
-            {copy.body}
-          </p>
-        </div>
-      </header>
+            <h2
+              className="text-white"
+              style={{ fontSize: '18px', fontWeight: 800 }}
+              aria-live="polite"
+            >
+              {copy.title}
+            </h2>
+            <p className="mt-1.5 text-white/75" style={{ fontSize: '13px', lineHeight: 1.55 }}>
+              {copy.body}
+            </p>
+          </div>
+        </header>
+      )}
 
       {offline && (
         <p
@@ -424,10 +451,12 @@ export function ProviderVerificationScreen({
         </div>
       )}
 
-      <VerificationAxisBadges axes={view.axes} />
+      {!renewalStep && <VerificationAxisBadges axes={view.axes} />}
 
       {/* What the reviewer said, when there is something to act on. */}
-      {(correctionRequested || view.state === 'REJECTED') && (
+      {(correctionRequested ||
+        view.state === 'REJECTED' ||
+        (view.state === 'REVERIFICATION_REQUIRED' && view.reasonCode)) && (
         <section aria-label={t.reasonHeading} className="rounded-xl border p-3">
           <h3 className="text-sm font-semibold">{t.reasonHeading}</h3>
           <p className="mt-1 text-sm" data-testid="verification-reason">
@@ -436,76 +465,14 @@ export function ProviderVerificationScreen({
         </section>
       )}
 
-      {/* What is still needed. */}
-      {view.outstanding.length > 0 && (
-        <section aria-label={t.requirementsHeading} className="space-y-1">
-          <h3 className="text-sm font-semibold">{t.requirementsHeading}</h3>
-          <ul className="space-y-1" data-testid="verification-requirements">
-            {view.outstanding.map((r, i) => (
-              <li key={`${r.kind}-${r.serviceCategoryId ?? 'none'}-${i}`} className="text-sm">
-                {DOCUMENT_KIND_LABELS[lang][r.kind]}
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-
-      {/* What has been sent, and where each file stands. */}
-      <section aria-label={t.documentsHeading} className="space-y-1">
-        <h3 className="text-sm font-semibold">{t.documentsHeading}</h3>
-        {(verificationCase?.documents ?? []).length === 0 ? (
-          <p className="text-sm text-muted-foreground" data-testid="verification-no-documents">
-            {t.noDocuments}
-          </p>
-        ) : (
-          <ul className="space-y-2" data-testid="verification-documents">
-            {(verificationCase?.documents ?? []).map((d) => (
-              <li key={d.id} className="flex flex-wrap items-center gap-2 text-sm">
-                <span>{DOCUMENT_KIND_LABELS[lang][d.kind]}</span>
-                <Badge
-                  variant={
-                    d.scanState === 'CLEAN'
-                      ? 'default'
-                      : d.scanState === 'PENDING' || d.scanState === 'SCAN_FAILED'
-                        ? 'secondary'
-                        : 'destructive'
-                  }
-                  data-testid={`document-${d.id}`}
-                  data-scan={d.scanState}
-                >
-                  {SCAN_STATE_LABELS[lang][d.scanState]}
-                </Badge>
-                {d.superseded && <span className="text-xs text-muted-foreground">↺</span>}
-                {!d.superseded &&
-                  d.scanState === 'SCAN_FAILED' &&
-                  view.state !== 'SCAN_RETRY_PENDING' && (
-                    <span className="basis-full text-xs text-muted-foreground">
-                      {t.scanRetryNote}
-                    </span>
-                  )}
-                {canUpload &&
-                  !d.superseded &&
-                  d.scanState !== 'PENDING' &&
-                  d.scanState !== 'SCAN_FAILED' && (
-                    <Button
-                      variant="secondary"
-                      tone="provider"
-                      state={busy || offline ? 'disabled' : 'default'}
-                      onClick={() => {
-                        setPendingKind(d.kind);
-                        setPendingCategory(d.serviceCategoryId);
-                        fileInput.current?.click();
-                      }}
-                    >
-                      {t.replace}
-                      <span className="sr-only">: {DOCUMENT_KIND_LABELS[lang][d.kind]}</span>
-                    </Button>
-                  )}
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+      <VerificationDocuments
+        view={view}
+        documents={verificationCase?.documents}
+        renewalStep={renewalStep}
+        disabled={busy || offline}
+        onChoose={canUpload ? chooseDocument : undefined}
+        showFileHint={errorText !== t.fileTypes}
+      />
 
       {progress !== null && (
         <div data-testid="verification-progress">
@@ -518,7 +485,7 @@ export function ProviderVerificationScreen({
         <input
           ref={fileInput}
           type="file"
-          accept={ACCEPTED}
+          accept={ACCEPTED.join(',')}
           // Keyboard and assistive-technology users use the visible buttons,
           // which establish a document target before opening the file picker.
           hidden
@@ -534,61 +501,59 @@ export function ProviderVerificationScreen({
       {/* Submission and resubmission both use the server's action list.
           Opening a case and uploading still require MANAGE_VERIFICATION. */}
       {primaryLabel && canRunPrimaryAction && (
-        <Button
-          variant={view.state === 'CHANGES_REQUESTED' && canSubmitCase ? 'secondary' : 'primary'}
-          tone="provider"
-          fullWidth
-          state={busy ? 'loading' : offline && !navigationHref ? 'disabled' : 'default'}
+        <ProviderButton
+          shape="onboarding"
+          size="block"
+          tone={view.state === 'CHANGES_REQUESTED' && canSubmitCase ? 'secondary' : 'primary'}
+          disabled={busy || (offline && !navigationHref)}
+          aria-busy={busy}
           onClick={primaryAction}
         >
-          {primaryLabel}
-        </Button>
+          {busy ? pendingLabel : primaryLabel}
+        </ProviderButton>
       )}
       {view.state === 'CHANGES_REQUESTED' && canSubmitCase && (
-        <Button
-          tone="provider"
-          fullWidth
-          state={busy ? 'loading' : offline ? 'disabled' : 'default'}
+        <ProviderButton
+          shape="onboarding"
+          size="block"
+          disabled={busy || offline}
+          aria-busy={submitMut.isPending}
           onClick={() => submitMut.mutate()}
         >
-          {t.resubmit}
-        </Button>
+          {submitMut.isPending ? t.submitting : t.resubmit}
+        </ProviderButton>
       )}
       {(view.state === 'SCANNING' ||
         view.state === 'SCAN_RETRY_PENDING' ||
         view.state === 'PENDING_REVIEW' ||
         view.state === 'UNAVAILABLE') && (
         <div className="space-y-2">
-          <Button
-            variant="secondary"
-            tone="provider"
-            fullWidth
-            state={
-              caseQuery.isFetching || capsQuery.isFetching
-                ? 'loading'
-                : offline
-                  ? 'disabled'
-                  : 'default'
-            }
+          <ProviderButton
+            shape="onboarding"
+            tone="secondary"
+            size="block"
+            disabled={refreshing || offline}
+            aria-busy={refreshing}
             onClick={() => {
               void capsQuery.refetch();
               if (canReadCase) void caseQuery.refetch();
             }}
           >
             {t.refresh}
-          </Button>
+          </ProviderButton>
           {(view.state === 'SCANNING' || view.state === 'SCAN_RETRY_PENDING') && (
-            <Button
-              variant="secondary"
-              tone="provider"
-              fullWidth
+            <ProviderButton
+              shape="onboarding"
+              tone="secondary"
+              size="block"
               onClick={() => navigate('/provider/support')}
             >
               {t.contactSupport}
-            </Button>
+            </ProviderButton>
           )}
         </div>
       )}
+      {renewalStep && <VerificationAxisBadges axes={view.axes} />}
     </section>
   );
 }

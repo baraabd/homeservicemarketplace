@@ -100,11 +100,14 @@ async function openCase() {
 beforeEach(() => {
   mock = new MockAdapter(api);
   window.localStorage.clear();
-  vi.stubGlobal('URL', {
-    ...URL,
-    createObjectURL: vi.fn(() => 'blob:mock'),
-    revokeObjectURL: vi.fn(),
-  });
+  const NativeURL = URL;
+  vi.stubGlobal(
+    'URL',
+    class extends NativeURL {
+      static createObjectURL = vi.fn(() => 'blob:mock');
+      static revokeObjectURL = vi.fn();
+    },
+  );
   vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
 });
 
@@ -151,6 +154,39 @@ describe('opening a restricted document', () => {
     mock.onGet(QUEUE_URL).reply(200, { items: [queueItem], nextCursor: null });
     mock.onGet(`${QUEUE_URL}/c1`).reply(200, kase());
     mock.onGet(`${QUEUE_URL}/c1/audit`).reply(200, { items: [], nextCursor: null });
+  });
+
+  it('approves a renewal only after inspecting the current document and confirming its validity', async () => {
+    mock.onGet(`${QUEUE_URL}/c1`).reply(200, kase({ isRenewal: true }));
+    mock
+      .onGet('/v1/verification/documents/doc-1/content')
+      .reply(200, new Blob(['fixture'], { type: 'image/png' }));
+    mock
+      .onPost(`${QUEUE_URL}/c1/approve`)
+      .reply(200, { caseId: 'c1', state: 'VERIFIED', changed: true });
+    renderWorkspace();
+    await openCase();
+    expect(screen.getByTestId('identity-renewal')).toHaveTextContent(
+      'submitted new documents for review',
+    );
+    const approve = screen.getByTestId('case-action-approve');
+    expect(approve).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: `${UI.en.view}: Identity document` }));
+    const image = await screen.findByTestId('identity-evidence-image');
+    expect(approve).toBeDisabled();
+    fireEvent.load(image);
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(approve).toBeEnabled();
+    fireEvent.click(approve);
+    fireEvent.change(screen.getByTestId('case-action-reason'), {
+      target: { value: 'DOCUMENTS_COMPLETE_AND_LEGIBLE' },
+    });
+    const confirm = screen.getByTestId('case-action-confirm');
+    expect(confirm).toBeDisabled();
+    fireEvent.click(screen.getByRole('checkbox', { name: UI.en.confirmRenewal }));
+    fireEvent.click(confirm);
+    await waitFor(() => expect(mock.history.post).toHaveLength(1));
+    expect(mock.history.post[0].url).toBe(`${QUEUE_URL}/c1/approve`);
   });
 
   it('reaches the audited evidence route', async () => {

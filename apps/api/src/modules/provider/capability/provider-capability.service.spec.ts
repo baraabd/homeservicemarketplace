@@ -5,6 +5,7 @@ import {
 } from '@homeservicemarketplace/contracts';
 
 import { ALL_CAPABILITIES, ProviderCapabilityService } from './provider-capability.service';
+import { renewalHistory, type RenewalHistory } from '../verification/policy/renewal';
 import type { AppConfigService } from '../../../config/app-config.service';
 import type { PrismaService } from '../../../infrastructure/prisma/prisma.service';
 
@@ -28,6 +29,7 @@ type ProfileRow = {
   /** Sprint 9, axis 2. Null is a real production value — the Sprint 7 backfill
    *  has not reached every row — and means UNVERIFIED, never "verified". */
   verificationState?: string | null;
+  verificationCases?: RenewalHistory;
 } | null;
 
 const ELIGIBLE: AccountRow = { status: 'ACTIVE', isActive: true, deletedAt: null };
@@ -298,6 +300,100 @@ describe('ProviderCapabilityService — rank 5: onboarding (the DRAFT fix)', () 
     expect(set.allowed).toContain(ProviderCapability.CompleteOnboarding);
     expect(set.allowed).not.toContain(ProviderCapability.SubmitBid);
     expect(set.nextActions).toContain(ProviderNextAction.WaitForReview);
+  });
+});
+
+describe('ProviderCapabilityService — renewal during a provider suspension', () => {
+  const expired: RenewalHistory[number] = {
+    id: 'expired',
+    state: 'EXPIRED',
+    decisions: [{ outcome: 'REVERIFY_REQUIRED' }],
+  };
+  const suspended = {
+    status: 'SUSPENDED',
+    verificationState: 'EXPIRED',
+    verificationCases: [expired],
+  };
+  const flags = { WORK_ACCESS_ENFORCED: true, VERIFICATION_ENFORCED: true };
+
+  it.each([
+    [null, ProviderNextAction.VerifyIdentity],
+    ['DRAFT', ProviderNextAction.VerifyIdentity],
+    ['ACTION_REQUIRED', ProviderNextAction.VerifyIdentity],
+    ['SUBMITTED', ProviderNextAction.WaitForReview],
+    ['IN_REVIEW', ProviderNextAction.WaitForReview],
+  ] as const)(
+    'permits only identity renewal, profile read and appeal at %s',
+    async (state, next) => {
+      const verificationCases = state ? [{ id: 'new', state, decisions: [] }, expired] : [expired];
+      const { service, prisma } = makeService(
+        ELIGIBLE,
+        profile({ ...suspended, verificationCases }),
+        { flags, liveGrant: true },
+      );
+      const set = await service.for('u-1');
+      expect(set.primaryReason).toBe(ProviderCapabilityDenialReason.ProviderSuspended);
+      expect(set.allowed).toEqual([
+        ProviderCapability.ViewOwnProfile,
+        ProviderCapability.ManageVerification,
+        ProviderCapability.AppealDecision,
+      ]);
+      expect(set.nextActions).toEqual([next, ProviderNextAction.AppealDecision]);
+      expect(await service.can('u-1', ProviderCapability.ManageVerification)).toBe(true);
+      expect(
+        prisma.client.providerProfile.findFirst.mock.lastCall[0].select.verificationCases,
+      ).toEqual(renewalHistory);
+      expect(await service.can('u-1', ProviderCapability.SubmitBid)).toBe(false);
+      expect(prisma.client.providerProfile.findFirst.mock.lastCall[0].select).not.toHaveProperty(
+        'verificationCases',
+      );
+    },
+  );
+
+  it('handles a system expiry with the standing axis suspended and the rollout flags off', async () => {
+    const { service } = makeService(
+      ELIGIBLE,
+      profile({
+        standingState: 'SUSPENDED',
+        verificationState: 'EXPIRED',
+        verificationCases: [{ ...expired, decisions: [{ outcome: 'EXPIRED' }] }],
+      }),
+    );
+    const set = await service.for('u-1');
+    expect(set.allowed).toContain(ProviderCapability.ManageVerification);
+    expect(set.allowed).not.toContain(ProviderCapability.ViewMarketplace);
+  });
+
+  it.each([
+    { verificationCases: [] },
+    { verificationCases: [{ ...expired, decisions: [] }] },
+    { verificationCases: [{ ...expired, decisions: [{ outcome: 'REVOKED' }] }] },
+    { verificationCases: [{ id: 'rejected', state: 'REJECTED', decisions: [] }, expired] },
+    { verificationCases: [{ id: 'approved', state: 'VERIFIED', decisions: [] }, expired] },
+    { standingState: 'TERMINATED' },
+    { onboardingState: 'DRAFT' },
+    { verificationState: 'VERIFIED' },
+  ] satisfies Partial<NonNullable<ProfileRow>>[])(
+    'denies a stale or unrelated renewal %o',
+    async (over) => {
+      const { service } = makeService(ELIGIBLE, profile({ ...suspended, ...over }));
+      expect(await service.can('u-1', ProviderCapability.ManageVerification)).toBe(false);
+    },
+  );
+
+  it.each(INELIGIBLE_ACCOUNTS)('never overrides account %s', async (_label, account) => {
+    const { service } = makeService(account, profile(suspended));
+    expect(await service.can('u-1', ProviderCapability.ManageVerification)).toBe(false);
+  });
+
+  it('sends an unrestricted accepted provider directly to renewal, even with a live grant', async () => {
+    const { service } = makeService(ELIGIBLE, profile({ ...suspended, status: 'ACTIVE' }), {
+      flags,
+      liveGrant: true,
+    });
+    const set = await service.for('u-1');
+    expect(set.nextActions).toEqual([ProviderNextAction.VerifyIdentity]);
+    expect(set.allowed).not.toContain(ProviderCapability.ViewMarketplace);
   });
 });
 

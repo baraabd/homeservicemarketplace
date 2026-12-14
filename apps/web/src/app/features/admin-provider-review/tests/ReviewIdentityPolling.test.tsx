@@ -8,7 +8,7 @@ import { api } from '../../../../lib/api';
 import { createAuthQueryClient } from '../../../../lib/auth-provider';
 import { LanguageProvider } from '../../../i18n/LanguageContext';
 import { AdminProviderReviewWorkspace } from '../components/AdminProviderReviewWorkspace';
-import { IDENTITY_SCAN_REFRESH_MS } from '../identity-review-guidance';
+import { IDENTITY_RENEWAL_REFRESH_MS, IDENTITY_SCAN_REFRESH_MS } from '../identity-review-guidance';
 import { reviewQueryKey } from '../api';
 import { reviewFixture, STAMP } from './fixtures';
 
@@ -85,7 +85,7 @@ async function tick(ms: number) {
   });
 }
 
-async function setup() {
+async function renderWorkspace() {
   render(
     <MemoryRouter>
       <QueryClientProvider client={qc}>
@@ -96,6 +96,10 @@ async function setup() {
     </MemoryRouter>,
   );
   await tick(10);
+}
+
+async function setup() {
+  await renderWorkspace();
   expect(screen.getByTestId('review-identity-next-step')).toHaveAttribute('data-step', 'scanning');
   fireEvent.change(screen.getByTestId('review-private-note'), {
     target: { value: 'Keep this private review note' },
@@ -175,5 +179,163 @@ it('revalidates a cached dossier under the application cache defaults before all
   finish([200, { ...review, availableActions: [] }]);
   await tick(10);
   expect(screen.queryByTestId('review-approve')).not.toBeInTheDocument();
+  expect(mock.history.post).toHaveLength(0);
+});
+
+it.each(['en', 'ar'] as const)(
+  'follows a suspended provider from expired evidence to a reviewable renewal in %s',
+  async (lang) => {
+    localStorage.setItem('hsm.lang', lang);
+    const ar = lang === 'ar';
+    review.provider.onboardingState = 'ACCEPTED';
+    review.provider.providerStatus = 'SUSPENDED';
+    review.provider.verificationState = 'EXPIRED';
+    review.submission!.decision = 'ACCEPTED';
+    review.submission!.snapshot = null;
+    review.availableActions = [];
+    review.blockers = [
+      { code: 'PROVIDER_RESTRICTED' },
+      { code: 'SNAPSHOT_UNAVAILABLE' },
+      { code: 'SUBMISSION_ALREADY_DECIDED' },
+      { code: 'VERIFICATION_REQUIRED', taskId: 'BASICS_IDENTITY' },
+    ];
+    const initial = review.verification!;
+    const doc = initial.documents[0];
+    review.verification = {
+      ...initial,
+      state: 'EXPIRED',
+      blockedReason: 'TERMINAL_STATE',
+      decidedAt: STAMP,
+      decisions: [
+        {
+          id: 'renewal-request',
+          fromState: 'VERIFIED',
+          toState: 'EXPIRED',
+          outcome: 'REVERIFY_REQUIRED',
+          reasonCode: 'POLICY_PERIOD_ELAPSED',
+          policyVersion: 'v1',
+          decidedAt: STAMP,
+          decidedByUserId: 'admin',
+        },
+      ],
+      documents: [
+        {
+          ...doc,
+          id: 'expired',
+          displayFilename: 'expired.png',
+          scanState: 'CLEAN',
+          viewable: true,
+        },
+      ],
+    };
+    await renderWorkspace();
+    expect(screen.getByTestId('identity-renewal')).toHaveTextContent(
+      ar ? 'طُلب التجديد' : 'Renewal requested',
+    );
+    expect(
+      screen.getByText(ar ? 'وثائق الملف المنتهي الصلاحية' : 'Documents from the expired case'),
+    ).toBeVisible();
+    expect(screen.getByTestId('review-source-current')).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByTestId('review-next-step')).toHaveTextContent(
+      ar ? 'بقرار منفصل' : 'Work remains restricted',
+    );
+    expect(screen.queryByTestId('review-case-approve')).not.toBeInTheDocument();
+
+    const draft = { ...initial, id: 'renewal', isRenewal: true };
+    review = { ...review, verification: draft };
+    await tick(IDENTITY_RENEWAL_REFRESH_MS + 10);
+    expect(screen.getByTestId('identity-renewal')).toHaveTextContent(
+      ar ? 'يجري فحص أمانه' : 'safety check is in progress',
+    );
+    expect(screen.queryByText('expired.png')).not.toBeInTheDocument();
+    expect(screen.getByTestId('review-evidence-document-1')).toBeDisabled();
+
+    const uploaded = {
+      ...draft,
+      documents: [{ ...doc, scanState: 'CLEAN' as const, viewable: true }],
+    };
+    review = { ...review, verification: uploaded };
+    await tick(IDENTITY_SCAN_REFRESH_MS + 10);
+    expect(screen.getByTestId('identity-renewal')).toHaveTextContent(
+      ar ? 'بانتظار إرسال المهني' : 'Waiting for the provider to send',
+    );
+    expect(screen.queryByTestId('review-case-approve')).not.toBeInTheDocument();
+
+    fireEvent.mouseDown(screen.getByTestId('review-tab-WORKING_HOURS'), { button: 0 });
+    review = {
+      ...review,
+      verification: {
+        ...uploaded,
+        state: 'SUBMITTED',
+        submittedAt: STAMP,
+        availableActions: ['approve', 'requestAction'],
+        blockedReason: null,
+      },
+    };
+    await tick(IDENTITY_RENEWAL_REFRESH_MS + 10);
+    expect(screen.getByTestId('identity-renewal')).toHaveTextContent(
+      ar ? 'أرسل المهني وثائق جديدة للمراجعة' : 'submitted new documents for review',
+    );
+    expect(screen.getByText(ar ? 'التوثيق السابق' : 'Previous verification')).toBeVisible();
+    fireEvent.click(
+      screen.getByRole('button', { name: ar ? 'مراجعة الوثائق الجديدة' : 'Review new documents' }),
+    );
+    expect(screen.getByTestId('review-identity')).toBeVisible();
+    expect(document.getElementById('review-identity-heading')).toHaveFocus();
+    expect(screen.getByTestId('review-case-approve')).toBeDisabled();
+    expect(screen.getByTestId('review-case-requestAction')).toBeEnabled();
+    expect(screen.queryByTestId('review-approve')).not.toBeInTheDocument();
+
+    const requests = mock.history.get.filter((request) => request.url === PATH).length;
+    await tick(IDENTITY_RENEWAL_REFRESH_MS * 2);
+    expect(mock.history.get.filter((request) => request.url === PATH)).toHaveLength(requests);
+    expect(mock.history.get.some((request) => request.url?.endsWith('/content'))).toBe(false);
+    expect(mock.history.post).toHaveLength(0);
+  },
+);
+
+it('does not present a revoked case as an invitation to renew', async () => {
+  review.provider.onboardingState = 'ACCEPTED';
+  review.provider.providerStatus = 'SUSPENDED';
+  review.verification = {
+    ...review.verification!,
+    state: 'EXPIRED',
+    blockedReason: 'TERMINAL_STATE',
+    decisions: [
+      {
+        id: 'revocation',
+        fromState: 'VERIFIED',
+        toState: 'EXPIRED',
+        outcome: 'REVOKED',
+        reasonCode: 'TRUST_AND_SAFETY_ACTION',
+        policyVersion: 'v1',
+        decidedAt: STAMP,
+        decidedByUserId: 'admin',
+      },
+    ],
+  };
+  await renderWorkspace();
+  expect(screen.queryByTestId('identity-renewal')).not.toBeInTheDocument();
+  expect(screen.getByTestId('review-identity-next-step')).toHaveAttribute('data-step', 'revoked');
+  await tick(IDENTITY_RENEWAL_REFRESH_MS * 2);
+  expect(mock.history.get.filter((request) => request.url === PATH)).toHaveLength(1);
+});
+
+it('distinguishes a submitted renewal undergoing scanning from approval', async () => {
+  review.verification = {
+    ...review.verification!,
+    isRenewal: true,
+    state: 'SUBMITTED',
+    submittedAt: STAMP,
+    blockedReason: null,
+    availableActions: ['requestAction'],
+  };
+  await renderWorkspace();
+  expect(screen.getByTestId('identity-renewal')).toHaveTextContent(
+    'Renewal submitted. A required document is awaiting its safety check.',
+  );
+  expect(screen.queryByTestId('review-case-approve')).not.toBeInTheDocument();
+  expect(screen.getByTestId('review-evidence-document-1')).toBeDisabled();
+  expect(screen.getByTestId('review-case-requestAction')).toBeEnabled();
   expect(mock.history.post).toHaveLength(0);
 });

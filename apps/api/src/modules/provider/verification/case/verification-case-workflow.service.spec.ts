@@ -67,6 +67,8 @@ interface CaseRow {
   documents: Array<{
     kind: string;
     serviceCategoryId: string | null;
+    uploadedAt?: Date;
+    supersededAt?: Date | null;
     mediaAsset: {
       scanState: string;
       deletedAt?: Date | null;
@@ -112,6 +114,7 @@ function harness(
   const client = {
     $queryRaw: jest.fn(async () => [{ id: CASE_ID }]),
     verificationCase: {
+      findMany: jest.fn().mockResolvedValue([]),
       findFirst: jest.fn(async (args: { where: Record<string, unknown> }) => {
         ownCaseQueries.push(args.where);
         return current ? { id: current.id } : null;
@@ -217,6 +220,30 @@ describe('submit', () => {
     const h = harness({ row: caseRow({ state: 'ACTION_REQUIRED' }) });
     const out = await h.service.submit(PROVIDER_USER, { caseId: CASE_ID });
     expect(out.state).toBe('SUBMITTED');
+  });
+
+  it('refuses unchanged renewal evidence under lock until the requested identity is replaced', async () => {
+    const decidedAt = new Date();
+    const row = caseRow({ state: 'ACTION_REQUIRED' });
+    row.documents[0].supersededAt = null;
+    row.documents[0].uploadedAt = new Date(decidedAt.getTime() - 1);
+    const h = harness({ row });
+    h.client.verificationCase.findMany.mockResolvedValue([
+      {
+        id: CASE_ID,
+        state: 'ACTION_REQUIRED',
+        decisions: [{ outcome: 'ACTION_REQUIRED', reasonCode: 'DOCUMENT_EXPIRED', decidedAt }],
+      },
+      { id: 'expired', state: 'EXPIRED', decisions: [{ outcome: 'REVERIFY_REQUIRED' }] },
+    ]);
+    const error = await failure(h.service.submit(PROVIDER_USER, { caseId: CASE_ID }));
+    expect(error.status).toBe(422);
+    expect(error.details).toMatchObject({ reason: 'FRESH_EVIDENCE_REQUIRED' });
+    expect(h.updates).toHaveLength(0);
+    expect(h.outbox).toHaveLength(0);
+    row.documents[0].uploadedAt = new Date(decidedAt.getTime() + 1);
+    const result = await h.service.submit(PROVIDER_USER, { caseId: CASE_ID });
+    expect(result.state).toBe('SUBMITTED');
   });
 
   it.each(['DRAFT', 'ACTION_REQUIRED'])(

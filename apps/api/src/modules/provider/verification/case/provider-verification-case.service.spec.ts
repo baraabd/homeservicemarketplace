@@ -286,6 +286,15 @@ describe('resuming', () => {
     updatedAt: new Date(),
     idempotencyKey: null,
   };
+  const expired = {
+    ...open,
+    id: 'expired-case',
+    state: 'EXPIRED',
+    createdAt: new Date('2025-01-01T00:00:00Z'),
+    decisions: [
+      { outcome: 'REVERIFY_REQUIRED', reasonCode: 'DOCUMENT_EXPIRED', decidedAt: new Date() },
+    ],
+  };
 
   it('returns the open case instead of creating a second one', async () => {
     const h = build({ cases: [open] });
@@ -371,11 +380,12 @@ describe('resuming', () => {
   });
 
   it('creates fresh pinned evidence after expiry and resumes the new open case on retry', async () => {
-    const h = build({ cases: [{ ...open, id: 'expired-case', state: 'EXPIRED' }] });
+    const h = build({ cases: [expired] });
     const fresh = await h.service.createOrResume(USER, {});
     expect(fresh.created).toBe(true);
     expect(fresh.case).toMatchObject({
       id: 'case-new',
+      isRenewal: true,
       state: 'DRAFT',
       availableActions: ['submit'],
     });
@@ -383,16 +393,46 @@ describe('resuming', () => {
     // The successful create is now persisted. A timeout retry asks to resume
     // the live case, never to revive the expired evidence or open two cases.
     const resumed = build({
-      cases: [
-        { ...open, id: fresh.case.id, state: 'DRAFT' },
-        { ...open, id: 'expired-case', state: 'EXPIRED' },
-      ],
+      cases: [{ ...open, id: fresh.case.id, state: 'DRAFT' }, expired],
     });
     const retry = await resumed.service.createOrResume(USER, {});
     expect(retry.created).toBe(false);
     expect(retry.case.id).toBe(fresh.case.id);
+    expect(retry.case.isRenewal).toBe(true);
+    expect((await resumed.service.current(USER)).case).toEqual(retry.case);
     expect(resumed.caseCreate).not.toHaveBeenCalled();
   });
+
+  it.each([
+    ['CLEAN', 0, []],
+    ['PENDING', 1, []],
+    ['CLEAN', 1, ['submit']],
+  ] as const)(
+    'offers renewal resubmission only after a fresh scan (%s, +%d)',
+    async (scanState, delta, availableActions) => {
+      const decidedAt = new Date();
+      const requirement = { kind: 'INDIVIDUAL_IDENTITY', serviceCategoryId: null };
+      const returned = {
+        ...open,
+        state: 'ACTION_REQUIRED',
+        requirementsSnapshot: { requirements: [requirement] },
+        documents: [
+          {
+            ...requirement,
+            id: 'replacement',
+            uploadedAt: new Date(decidedAt.getTime() + delta),
+            supersededAt: null,
+            mediaAsset: { scanState },
+          },
+        ],
+        decisions: [{ outcome: 'ACTION_REQUIRED', reasonCode: 'DOCUMENT_ILLEGIBLE', decidedAt }],
+      };
+      const h = build({ cases: [returned, expired] });
+      const current = await h.service.current(USER);
+      expect(current.case).toMatchObject({ isRenewal: true, availableActions });
+      expect((await h.service.createOrResume(USER, {})).case).toEqual(current.case);
+    },
+  );
 
   it('fails closed on corrupt history rather than picking a case', async () => {
     const h = build({

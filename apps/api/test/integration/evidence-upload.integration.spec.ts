@@ -16,13 +16,14 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import request from 'supertest';
 
+import type { VerificationSettingsService } from '../../src/modules/provider/verification/verification-settings.service';
 import { acquireAdvisoryLock, fixturePrefix, type HeldLock } from '../support/db-isolation';
 
 // Sprint 9B.3 — the restricted evidence upload lifecycle, end to end.
 //
 // Real Postgres, real routing, real guards' shape, and the REAL local
-// restricted storage adapter writing to a temp root. The only stub is identity:
-// who is calling. Everything the tests are actually about — ownership, IDOR,
+// restricted storage adapter writing to a temp root. The fixture controls the
+// caller and case limits. Everything the tests are actually about — ownership, IDOR,
 // signature checking, size counting, idempotency, supersession, the
 // unreadability of PENDING — is exercised against the real implementations,
 // because every one of those has already been got wrong somewhere in this
@@ -81,6 +82,7 @@ d('Restricted evidence upload (real Postgres, real storage)', () => {
 
   let storageRoot: string;
   let lifecycleLock: HeldLock;
+  let settings: VerificationSettingsService;
 
   const REQUIREMENTS = {
     policyVersion: POLICY,
@@ -245,6 +247,7 @@ d('Restricted evidence upload (real Postgres, real storage)', () => {
     app.enableVersioning({ type: VersioningType.URI, defaultVersion: '1' });
     await app.init();
     http = app.getHttpServer();
+    settings = app.get(VerificationSettingsService);
 
     await cleanup();
     await prisma.verificationRequirementPolicy.create({
@@ -834,6 +837,49 @@ d('Restricted evidence upload (real Postgres, real storage)', () => {
       expect(docs).toHaveLength(2);
       expect(docs[0].supersededAt).not.toBeNull();
       expect(docs[1].supersededAt).toBeNull();
+    });
+
+    it('allows a requested identity replacement at capacity but refuses an additional slot', async () => {
+      // Scope the cap to this app so parallel suites keep their platform settings.
+      const limits = await settings.evidenceLimits();
+      const cap = jest.spyOn(settings, 'evidenceLimits').mockResolvedValue({
+        ...limits,
+        maxDocumentsPerCase: 1,
+      });
+      try {
+        const license = {
+          kind: 'CATEGORY_LICENSE',
+          serviceCategoryId: CATEGORY,
+          declaredMimeType: 'application/pdf',
+          sizeBytes: PDF.length,
+        };
+        // Both uploads fit when they start. Only one can occupy the last slot.
+        const original = await preparePdf();
+        const pending = await prepare(license).expect(200);
+        await putContent(original, PDF, 'application/pdf').expect(200);
+        await putContent(pending.body.assetId, PDF, 'application/pdf').expect(200);
+        await finalize(original).expect(200);
+        const blocked = await finalize(pending.body.assetId).expect(400);
+        expect(blocked.body.error.details.reason).toBe('TOO_MANY_DOCUMENTS');
+
+        await prisma.mediaAsset.update({ where: { id: original }, data: { scanState: 'CLEAN' } });
+        await prisma.verificationCase.update({
+          where: { id: CASE_A },
+          data: { state: 'ACTION_REQUIRED' },
+        });
+        const replacement = await preparePdf();
+        await putContent(replacement, PDF, 'application/pdf').expect(200);
+        await finalize(replacement).expect(200);
+        const extra = await prepare(license).expect(400);
+        expect(extra.body.error.details.reason).toBe('TOO_MANY_DOCUMENTS');
+        const live = await prisma.verificationDocument.findMany({
+          where: { caseId: CASE_A, supersededAt: null },
+          select: { mediaAssetId: true },
+        });
+        expect(live).toEqual([{ mediaAssetId: replacement }]);
+      } finally {
+        cap.mockRestore();
+      }
     });
   });
 

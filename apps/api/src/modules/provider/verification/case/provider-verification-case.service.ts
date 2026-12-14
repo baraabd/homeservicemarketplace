@@ -1,5 +1,10 @@
 import { Injectable } from '@nestjs/common';
-import type { Prisma, PrismaTx, VerificationCaseState } from '@homeservicemarketplace/database';
+import type {
+  Prisma,
+  PrismaTx,
+  VerificationCaseState,
+  VerificationReasonCode,
+} from '@homeservicemarketplace/database';
 import type {
   MediaScanStateCode,
   ProviderVerificationCase,
@@ -20,7 +25,9 @@ import {
   type CandidatePolicy,
 } from '../policy/requirement-resolver';
 import { offerableCaseActions } from '../policy/case-transitions';
-import { ACTIVE_CASE_STATES, decideCaseCreation, type ExistingCase } from './case-creation-policy';
+import { isRenewalCase, renewalHistory, renewalPhase } from '../policy/renewal';
+import { ACTIVE_CASE_STATES, decideCaseCreation } from './case-creation-policy';
+import { latestProviderDecision, needsRenewalReplacement } from './renewal-replacement';
 
 // Sprint 9B.2 — the provider asks to start verification.
 //
@@ -87,7 +94,11 @@ export class ProviderVerificationCaseService {
     }
 
     if (decision.action === 'RESUME') {
-      const resumed = await this.loadCase(profile.id, decision.caseId);
+      const resumed = await this.loadCase(
+        profile.id,
+        decision.caseId,
+        isRenewalCase(decision.caseId, cases),
+      );
       // A resume is a RETRY, and it is recorded as one. Six CREATED rows for a
       // single case would misrepresent a flaky connection as six attempts to
       // be verified.
@@ -142,7 +153,7 @@ export class ProviderVerificationCaseService {
         trx,
       );
 
-      return { case: toView(row), created: true };
+      return { case: toView(row, renewalPhase(cases) === 'REQUIRED'), created: true };
     });
   }
 
@@ -153,12 +164,12 @@ export class ProviderVerificationCaseService {
     const rows = await this.prisma.client.verificationCase.findMany({
       where: { providerProfileId: profile.id },
       select: PROVIDER_CASE_SELECT,
-      orderBy: [{ createdAt: 'desc' }],
+      orderBy: renewalHistory.orderBy,
     });
     if (rows.length === 0) return { case: null };
 
-    const open = rows.find((r) => ACTIVE_CASE_STATES.includes(r.state));
-    return { case: toView(open ?? rows[0]) };
+    const current = rows.find((r) => ACTIVE_CASE_STATES.includes(r.state)) ?? rows[0];
+    return { case: toView(current, isRenewalCase(current.id, rows)) };
   }
 
   // ── internals ──────────────────────────────────────────────────────────
@@ -185,16 +196,19 @@ export class ProviderVerificationCaseService {
     return profile;
   }
 
-  private async casesFor(providerProfileId: string): Promise<ExistingCase[]> {
-    const rows = await this.prisma.client.verificationCase.findMany({
+  private casesFor(providerProfileId: string) {
+    return this.prisma.client.verificationCase.findMany({
       where: { providerProfileId },
-      select: { id: true, state: true, createdAt: true, idempotencyKey: true },
-      orderBy: [{ createdAt: 'desc' }],
+      select: { ...renewalHistory.select, createdAt: true, idempotencyKey: true },
+      orderBy: renewalHistory.orderBy,
     });
-    return rows;
   }
 
-  private async loadCase(providerProfileId: string, caseId: string): Promise<ProviderCaseView> {
+  private async loadCase(
+    providerProfileId: string,
+    caseId: string,
+    isRenewal: boolean,
+  ): Promise<ProviderCaseView> {
     const row = await this.prisma.client.verificationCase.findFirst({
       // Scoped to the profile, not just the id: a case id is not a capability.
       where: { id: caseId, providerProfileId },
@@ -203,7 +217,7 @@ export class ProviderVerificationCaseService {
       select: PROVIDER_CASE_SELECT,
     });
     if (!row) throw new AppError('NOT_FOUND', 'Verification case not found.', 404);
-    return toView(row);
+    return toView(row, isRenewal);
   }
 
   private async resolveFor(
@@ -349,11 +363,7 @@ export const PROVIDER_CASE_SELECT = {
     },
     orderBy: [{ uploadedAt: 'asc' }],
   },
-  decisions: {
-    select: { outcome: true, reasonCode: true, decidedAt: true },
-    orderBy: [{ decidedAt: 'desc' }],
-    take: 1,
-  },
+  decisions: latestProviderDecision,
   // `satisfies` rather than an annotation or `as const`: it CHECKS the shape
   // against Prisma's select type while leaving the literals narrow enough for
   // Prisma to infer the row type. An annotation widens the result to the whole
@@ -376,7 +386,7 @@ interface CaseRowForView {
     supersededAt: Date | null;
     mediaAsset: { scanState: string };
   }>;
-  decisions?: Array<{ outcome: string; reasonCode: string; decidedAt: Date }>;
+  decisions?: Array<{ outcome: string; reasonCode: VerificationReasonCode; decidedAt: Date }>;
 }
 
 /**
@@ -452,11 +462,19 @@ export function unwrapSnapshot(snapshot: Prisma.JsonValue | null | undefined): {
   };
 }
 
-function toView(row: CaseRowForView): ProviderCaseView {
+function toView(row: CaseRowForView, isRenewal: boolean): ProviderCaseView {
   const decision = row.decisions?.[0];
   const snapshot = unwrapSnapshot(row.requirementsSnapshot);
+  const replacementRequired = needsRenewalReplacement({
+    isRenewal,
+    state: row.state,
+    decision,
+    requirements: snapshot.requirements,
+    documents: row.documents ?? [],
+  });
   return {
     id: row.id,
+    isRenewal,
     // Database enum -> contract union. Narrowing at the LEAF, where the two
     // vocabularies genuinely coincide (a Prisma enum value is one of these by
     // construction), rather than casting the whole object and losing every
@@ -474,9 +492,8 @@ function toView(row: CaseRowForView): ProviderCaseView {
     // this case" rather than one per consumer.
     //
     // `offerable`, not `available`: legal AND backed by a working command.
-    availableActions: offerableCaseActions(
-      row.state,
-      'provider',
+    availableActions: offerableCaseActions(row.state, 'provider').filter(
+      (action) => action !== 'submit' || !replacementRequired,
     ) as ProviderVerificationCaseActionCode[],
     requirements: snapshot.requirements,
     verificationRequired: snapshot.verificationRequired,

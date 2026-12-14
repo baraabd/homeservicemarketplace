@@ -65,6 +65,25 @@ describe('the queue renders what the server returned', () => {
     expect(await screen.findByTestId('queue-row-c1')).toHaveTextContent('Pat Provider');
   });
 
+  it.each(['ar', 'en'] as const)(
+    'labels only the renewal and opens its case in %s',
+    async (lang) => {
+      mock.onGet(QUEUE_URL).reply(200, {
+        items: [
+          item(),
+          item({ id: 'renewal', isRenewal: true, providerDisplayName: 'Renewing provider' }),
+        ],
+        nextCursor: null,
+      });
+      const { onOpenCase } = renderQueue(lang);
+      const renewal = await screen.findByTestId('queue-row-renewal');
+      expect(renewal).toHaveTextContent(UI[lang].renewal);
+      expect(screen.getByTestId('queue-row-c1')).not.toHaveTextContent(UI[lang].renewal);
+      fireEvent.click(screen.getByRole('button', { name: 'Renewing provider' }));
+      expect(onOpenCase).toHaveBeenCalledWith(expect.objectContaining({ id: 'renewal' }));
+    },
+  );
+
   it('says plainly when there is nothing to review', async () => {
     mock.onGet(QUEUE_URL).reply(200, { items: [], nextCursor: null });
     renderQueue();

@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'react';
 import { useNavigate } from 'react-router';
 import { Clock, ShieldAlert, ShieldCheck, ShieldX } from 'lucide-react';
 import type { ProviderProfileStatus } from '@homeservicemarketplace/contracts';
@@ -5,19 +6,7 @@ import { useLang } from '../../i18n/LanguageContext';
 import { useAuth } from '../../../lib/auth-provider';
 import { ProviderButton } from '../../features/provider-ui';
 
-// Sprint 5.1.2 — non-ACTIVE provider state surface.
-//
-// Rendered by <ProviderApp> when the authenticated user has the
-// `provider` role + a ProviderProfile but the profile is not yet ACTIVE
-// (DRAFT, PENDING_REVIEW, SUSPENDED, REJECTED). The live shell (map +
-// bids + wallet) is intentionally NOT mounted in these states so the
-// user cannot accidentally bid before approval.
-//
-// In local/dev the upgrade flow stamps ACTIVE, so this surface only
-// renders in production once admin moderation lands or after an admin
-// suspends/rejects an account. The visual tokens reuse the Provider
-// theme (blue/indigo/purple gradient hero) so the user stays in the
-// same identity they signed up under.
+const ProviderRenewalNotice = lazy(() => import('./ProviderRenewalNotice'));
 
 interface CopyBlock {
   title: string;
@@ -164,6 +153,8 @@ export interface ProviderStatusStateProps {
   workAccessDenied?: boolean;
   /** The latest server capability; status alone never authorizes verification. */
   canManageVerification?: boolean;
+  /** A narrow renewal workflow may be available while work remains suspended. */
+  renewal?: 'required' | 'pending';
 }
 
 export function ProviderStatusState({
@@ -171,6 +162,7 @@ export function ProviderStatusState({
   onContinueOnboarding,
   workAccessDenied = false,
   canManageVerification = false,
+  renewal,
 }: ProviderStatusStateProps) {
   const navigate = useNavigate();
   const { logout } = useAuth();
@@ -210,39 +202,52 @@ export function ProviderStatusState({
 
   return (
     <div
-      className={`flex flex-col items-center justify-center px-6 ${darkMode ? 'dark bg-slate-900' : 'bg-white'}`}
+      className={`flex flex-col items-center justify-center px-5 py-6 ${darkMode ? 'dark bg-slate-900' : 'bg-white'}`}
       style={{ minHeight: '100svh', fontFamily, direction: dir }}
       dir={dir}
       data-testid={`provider-status-${status.toLowerCase()}`}
     >
-      <div className="bg-gradient-to-br from-blue-600 via-indigo-600 to-purple-700 rounded-3xl px-6 py-7 mb-5 w-full max-w-sm relative overflow-hidden">
-        <div className="absolute -top-6 -end-6 w-28 h-28 rounded-full bg-white/10" />
-        <div className="relative flex items-start gap-4">
-          <div
-            className={`w-12 h-12 rounded-2xl ${copy.haloBg} flex items-center justify-center flex-shrink-0`}
-          >
-            <Icon size={24} className={copy.haloText} />
-          </div>
-          <div>
-            <p className="text-white" style={{ fontSize: '18px', fontWeight: 800 }}>
-              {copy.title}
-            </p>
-            <p className="text-white/75 mt-1.5" style={{ fontSize: '13px', lineHeight: '1.55' }}>
-              {copy.body}
-            </p>
+      {renewal ? (
+        <Suspense
+          fallback={<div role="status">{localized === 'ar' ? 'جارٍ التحميل…' : 'Loading…'}</div>}
+        >
+          <ProviderRenewalNotice
+            pending={renewal === 'pending'}
+            lang={localized}
+            onOpen={() => navigate('/provider/verification')}
+          />
+        </Suspense>
+      ) : (
+        <div className="bg-gradient-to-br from-blue-600 via-indigo-600 to-purple-700 rounded-3xl px-6 py-7 mb-5 w-full max-w-sm relative overflow-hidden">
+          <div className="absolute -top-6 -end-6 w-28 h-28 rounded-full bg-white/10" />
+          <div className="relative flex items-start gap-4">
+            <div
+              className={`w-12 h-12 rounded-2xl ${copy.haloBg} flex items-center justify-center flex-shrink-0`}
+            >
+              <Icon size={24} className={copy.haloText} />
+            </div>
+            <div>
+              <p className="text-white" style={{ fontSize: '18px', fontWeight: 800 }}>
+                {copy.title}
+              </p>
+              <p className="text-white/75 mt-1.5" style={{ fontSize: '13px', lineHeight: '1.55' }}>
+                {copy.body}
+              </p>
+            </div>
           </div>
         </div>
-      </div>
+      )}
 
       <div className="w-full max-w-sm flex flex-col gap-3">
-        <button
+        <ProviderButton
+          tone={renewal ? 'secondary' : 'primary'}
+          shape="onboarding"
+          size="block"
           data-testid="provider-status-primary"
           onClick={handlePrimary}
-          className="w-full py-3.5 rounded-2xl bg-blue-600 text-white shadow-md shadow-blue-200 dark:shadow-none active:scale-95 transition-all"
-          style={{ fontSize: '14px', fontWeight: 800 }}
         >
           {copy.ctaLabel}
-        </button>
+        </ProviderButton>
         {/* K06 — every state here tells the provider to contact support, so offer
             it. /provider/support is outside the workspace status gate. */}
         <ProviderButton
@@ -254,7 +259,7 @@ export function ProviderStatusState({
         >
           {lang === 'ar' ? 'تواصل مع الدعم' : 'Contact support'}
         </ProviderButton>
-        {canManageVerification && (
+        {!renewal && canManageVerification && (
           <ProviderButton
             tone="secondary"
             shape="onboarding"
@@ -265,7 +270,10 @@ export function ProviderStatusState({
             {lang === 'ar' ? 'وثائق الهوية' : 'Identity documents'}
           </ProviderButton>
         )}
-        <button
+        <ProviderButton
+          tone={renewal ? 'ghost' : 'secondary'}
+          shape="onboarding"
+          size="block"
           data-testid="provider-status-logout"
           onClick={async () => {
             try {
@@ -274,11 +282,9 @@ export function ProviderStatusState({
               navigate('/login', { replace: true, state: { app: 'provider' } });
             }
           }}
-          className="w-full py-3.5 rounded-2xl border-2 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 active:scale-95 transition-all"
-          style={{ fontSize: '14px', fontWeight: 700 }}
         >
           {lang === 'ar' ? 'تسجيل الخروج' : 'Sign out'}
-        </button>
+        </ProviderButton>
       </div>
     </div>
   );

@@ -8,6 +8,8 @@ import type {
 
 import { useLang } from '../../../i18n/LanguageContext';
 import { CASE_STATE_LABELS, UI } from '../copy/verification-copy';
+import { IDENTITY_RENEWAL_REFRESH_MS } from '../../admin-provider-review/identity-review-guidance';
+import { ReviewBadge } from '../../admin-provider-review/components/ReviewPrimitives';
 import { listVerificationQueue } from '../queue/verification-queue-api';
 import { useCursorHistory } from '../../admin-directory/hooks/useCursorHistory';
 import {
@@ -73,6 +75,9 @@ export function VerificationQueuePanel({
   const query = useQuery({
     queryKey: ['admin', 'verification', 'queue', pageFilters],
     queryFn: () => listVerificationQueue(pageFilters),
+    staleTime: 0,
+    refetchInterval: (query) =>
+      query.state.status === 'error' ? false : IDENTITY_RENEWAL_REFRESH_MS,
   });
 
   const set = (patch: Partial<AdminVerificationQueueQuery>) => {
@@ -274,7 +279,12 @@ export function VerificationQueuePanel({
                       {item.providerDisplayName ?? item.providerProfileId}
                     </button>
                   </td>
-                  <td className="p-2">{CASE_STATE_LABELS[lang][item.state]}</td>
+                  <td className="p-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      {CASE_STATE_LABELS[lang][item.state]}
+                      {item.isRenewal && <ReviewBadge tone="info">{t.renewal}</ReviewBadge>}
+                    </div>
+                  </td>
                   <td className="p-2">
                     <bdi>{item.policyVersion}</bdi>
                   </td>

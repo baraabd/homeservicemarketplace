@@ -3,7 +3,7 @@ import {
   SCAN_STATE_LABELS,
   type Lang,
 } from '../../admin-verification/copy/verification-copy';
-import type { VerificationViewState } from '../verification-view-state';
+import type { RenewalStep, VerificationViewState } from '../verification-view-state';
 
 // Sprint 9B.11 — every string the provider verification surface renders.
 //
@@ -115,7 +115,7 @@ export const STATE_COPY: Record<Lang, Record<VerificationViewState, StateCopy>> 
     },
     REVERIFICATION_REQUIRED: {
       title: 'Your verification needs renewing',
-      body: 'Your documents were accepted before, but that verification has expired. Send fresh documents to start again.',
+      body: 'Your previous verification has expired. Start a new request, upload a valid ID and send it for review after the security check.',
       cta: 'Renew verification',
     },
   },
@@ -202,8 +202,81 @@ export const STATE_COPY: Record<Lang, Record<VerificationViewState, StateCopy>> 
     },
     REVERIFICATION_REQUIRED: {
       title: 'توثيقك بحاجة إلى تجديد',
-      body: 'تم قبول مستنداتك سابقًا، لكن صلاحية ذلك التوثيق انتهت. أرسل مستندات حديثة للبدء من جديد.',
+      body: 'انتهت صلاحية التوثيق السابق. ابدأ طلبًا جديدًا، وارفع هوية سارية، ثم أرسلها للإدارة بعد اجتياز فحص الأمان.',
       cta: 'تجديد التوثيق',
+    },
+  },
+};
+
+/** Renewal is a new case. Keep first-time onboarding copy separate, especially
+ * when explaining whether the new documents have reached a reviewer. */
+interface RenewalCopy {
+  heading: string;
+  steps: Record<RenewalStep, string>;
+  complete: string;
+  suspended: string;
+  submittedAt: string;
+  states: Partial<Record<VerificationViewState, StateCopy>>;
+}
+
+export const RENEWAL_COPY: Record<Lang, RenewalCopy> = {
+  en: {
+    heading: 'Identity renewal',
+    steps: { upload: 'Upload', scan: 'File check', send: 'Send', review: 'Review' },
+    complete: 'Complete',
+    suspended:
+      'Your work access remains suspended. Renewing your identity does not lift the suspension.',
+    submittedAt: 'Sent for review',
+    states: {
+      EVIDENCE_REQUIRED: {
+        title: 'Upload a current document',
+        body: 'Show all four corners and make sure the details and expiry date are easy to read. Previous files are not included in this request.',
+        cta: 'Upload new document',
+      },
+      SCANNING: {
+        title: 'Checking your upload',
+        body: 'Your file is saved. This page updates automatically. Once the security check finishes, send the document for review.',
+        cta: null,
+      },
+      READY_TO_SUBMIT: {
+        title: 'Ready to send your new documents',
+        body: 'The security check passed. Check your files, then send them to an administrator to verify your identity.',
+        cta: 'Send for review',
+      },
+      PENDING_REVIEW: {
+        title: 'Renewal sent for review',
+        body: 'An administrator will review your new documents. No further upload is needed now. You can follow the decision here.',
+        cta: null,
+      },
+    },
+  },
+  ar: {
+    heading: 'تجديد توثيق الهوية',
+    steps: { upload: 'الرفع', scan: 'فحص الأمان', send: 'الإرسال', review: 'المراجعة' },
+    complete: 'مكتمل',
+    suspended: 'تبقى صلاحية العمل معلّقة. تجديد الهوية لا يرفع التعليق تلقائيًا.',
+    submittedAt: 'تاريخ الإرسال',
+    states: {
+      EVIDENCE_REQUIRED: {
+        title: 'ارفع وثيقة سارية الصلاحية',
+        body: 'أظهر زوايا الوثيقة الأربع وتأكد من وضوح البيانات وتاريخ الانتهاء. لن تُرفق الملفات السابقة بهذا الطلب.',
+        cta: 'رفع وثيقة جديدة',
+      },
+      SCANNING: {
+        title: 'جارٍ فحص الملف',
+        body: 'حُفظ ملفك وستتحدّث الصفحة تلقائيًا. بعد اجتياز فحص الأمان، أرسل الوثيقة إلى الإدارة للمراجعة.',
+        cta: null,
+      },
+      READY_TO_SUBMIT: {
+        title: 'وثائقك الجديدة جاهزة للإرسال',
+        body: 'اجتازت الملفات فحص الأمان. تأكّد من اختيار الوثائق الصحيحة، ثم أرسلها إلى الإدارة للتحقق من هويتك.',
+        cta: 'إرسال للمراجعة',
+      },
+      PENDING_REVIEW: {
+        title: 'أُرسل طلب التجديد للمراجعة',
+        body: 'استلمت الإدارة وثائقك الجديدة لمراجعتها. لا يلزم رفعها مرة أخرى. يمكنك متابعة القرار هنا.',
+        cta: null,
+      },
     },
   },
 };
@@ -338,6 +411,9 @@ export const UI_COPY: Record<Lang, Record<string, string>> = {
     applicationNext:
       'Your identity documents are with our team. Return to your application to complete any remaining steps and send it for review.',
     uploadFailed: 'We could not upload this document. Try again.',
+    fileTypes: 'Choose a JPEG, PNG or PDF file.',
+    fileTooLarge: 'The file is too large. Choose a smaller, readable copy.',
+    fileChanged: 'Your request changed. Check the current step and choose the file again.',
     resubmit: 'Send updates for review',
     retry: 'Try again',
     refresh: 'Refresh status',
@@ -349,8 +425,11 @@ export const UI_COPY: Record<Lang, Record<string, string>> = {
     requirementsHeading: 'What we need',
     noDocuments: 'Nothing sent yet.',
     replace: 'Replace',
+    replaced: 'Replaced',
     reasonHeading: 'What our team said',
     submitting: 'Sending',
+    starting: 'Starting verification…',
+    uploading: 'Uploading document…',
     uploadLabel: 'Choose a document file',
   },
   ar: {
@@ -369,6 +448,9 @@ export const UI_COPY: Record<Lang, Record<string, string>> = {
     applicationNext:
       'مستندات هويتك لدى فريقنا. عد إلى طلب الانضمام لاستكمال الخطوات المتبقية وإرساله للمراجعة.',
     uploadFailed: 'تعذر رفع هذا المستند. أعد المحاولة.',
+    fileTypes: 'اختر ملفًا بصيغة JPEG أو PNG أو PDF.',
+    fileTooLarge: 'حجم الملف كبير جدًا. اختر نسخة أصغر مع الحفاظ على وضوحها.',
+    fileChanged: 'تغيّر الطلب. راجع الخطوة الحالية واختر الملف من جديد.',
     resubmit: 'إرسال التعديلات للمراجعة',
     retry: 'أعد المحاولة',
     refresh: 'تحديث الحالة',
@@ -380,8 +462,11 @@ export const UI_COPY: Record<Lang, Record<string, string>> = {
     requirementsHeading: 'ما نحتاجه',
     noDocuments: 'لم يتم إرسال أي شيء بعد.',
     replace: 'استبدال',
+    replaced: 'تم استبداله',
     reasonHeading: 'ما قاله فريقنا',
     submitting: 'جارٍ الإرسال',
+    starting: 'جارٍ بدء التوثيق…',
+    uploading: 'جارٍ رفع الوثيقة…',
     uploadLabel: 'اختر ملف المستند',
   },
 };

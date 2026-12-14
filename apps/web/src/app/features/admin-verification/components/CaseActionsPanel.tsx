@@ -6,6 +6,7 @@ import type {
 
 import { useLang } from '../../../i18n/LanguageContext';
 import { UI } from '../copy/verification-copy';
+import { IDENTITY_REVIEW_GUIDANCE } from '../../admin-provider-review/identity-review-guidance';
 import { verificationReasonLabel } from '../../admin-provider-review/evidence/verification-reason-labels';
 
 // Sprint 9B.12 — the verification-CASE actions.
@@ -63,10 +64,12 @@ const CONFIRM_COPY: Partial<Record<VerificationCaseActionCode, string>> = {
   approve: 'confirmApprove',
   reject: 'confirmReject',
   revoke: 'confirmRevoke',
+  reverify: 'confirmReverify',
 };
 
 export interface CaseActionsPanelProps {
   verificationCase: AdminVerificationCase;
+  inspection?: { inspectedAll: boolean; evidenceSignature: string };
   /** Resolves when the command has been sent. Rejects with the axios error so
    *  this panel can tell a 409 from a 403 — two very different things to show
    *  a reviewer. */
@@ -89,6 +92,7 @@ export interface CaseActionsPanelProps {
 
 export function CaseActionsPanel({
   verificationCase: kase,
+  inspection,
   onRun,
   pending = false,
   readOnly = false,
@@ -104,7 +108,9 @@ export function CaseActionsPanel({
     action: VerificationCaseActionCode;
     expectedState: string;
     reviewVersion: number;
+    evidenceSignature?: string;
   } | null>(null);
+  const [confirmed, setConfirmed] = useState(false);
   const [reasonCode, setReasonCode] = useState('');
   const [note, setNote] = useState('');
   const [validationError, setValidationError] = useState<string | null>(null);
@@ -114,12 +120,19 @@ export function CaseActionsPanel({
   const [submitting, setSubmitting] = useState(false);
   const [reloading, setReloading] = useState(false);
   const actions = kase.availableActions ?? [];
+  const inspectRenewal =
+    kase.isRenewal &&
+    (kase.requirements.length > 0 || kase.documents.some((doc) => !doc.supersededAt));
+  const inspectionPending = inspectRenewal && !inspection?.inspectedAll;
+  const needsConfirmation = inspectRenewal && chosen?.action === 'approve';
   const selectionCurrent =
     !!chosen &&
     chosen.caseId === kase.id &&
     chosen.expectedState === kase.state &&
     chosen.reviewVersion === reviewVersion &&
-    actions.includes(chosen.action);
+    actions.includes(chosen.action) &&
+    (!needsConfirmation ||
+      (!inspectionPending && chosen.evidenceSignature === inspection?.evidenceSignature));
   const busy = pending || submitting || reloading;
   const decisionBlocked = readOnly || busy || errorStatus !== null;
 
@@ -141,6 +154,7 @@ export function CaseActionsPanel({
 
   async function confirm() {
     if (!chosen || !selectionCurrent || decisionBlocked || requestFlight.current) return;
+    if (needsConfirmation && !confirmed) return;
     if (NEEDS_REASON.has(chosen.action) && !reasonCode) {
       setValidationError(t.reasonRequired);
       return;
@@ -237,6 +251,12 @@ export function CaseActionsPanel({
         </p>
       )}
 
+      {actions.includes('approve') && inspectionPending && (
+        <p id="case-inspection-hint" className="ar-muted">
+          {IDENTITY_REVIEW_GUIDANCE[lang].inspectBeforeApproval}
+        </p>
+      )}
+
       {actions.length === 0 ? (
         <p data-testid="case-actions-none" className="text-sm text-slate-600 dark:text-slate-300">
           {/* The server said WHY, in a stable code. Rendering the reason beats
@@ -256,11 +276,21 @@ export function CaseActionsPanel({
               key={action}
               type="button"
               data-testid={`case-action-${action}`}
-              disabled={decisionBlocked}
+              disabled={decisionBlocked || (action === 'approve' && inspectionPending)}
+              aria-describedby={
+                action === 'approve' && inspectionPending ? 'case-inspection-hint' : undefined
+              }
               onClick={(e) => {
                 if (decisionBlocked) return;
                 openerRef.current = e.currentTarget;
-                setChosen({ caseId: kase.id, action, expectedState: kase.state, reviewVersion });
+                setChosen({
+                  caseId: kase.id,
+                  action,
+                  expectedState: kase.state,
+                  reviewVersion,
+                  evidenceSignature: inspection?.evidenceSignature,
+                });
+                setConfirmed(false);
                 setReasonCode('');
                 setNote('');
                 setValidationError(null);
@@ -298,6 +328,18 @@ export function CaseActionsPanel({
             <p role="alert" data-testid="case-action-stale" className="text-sm text-red-600">
               {t.decisionChanged}
             </p>
+          )}
+
+          {needsConfirmation && (
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={confirmed}
+                disabled={busy || !selectionCurrent}
+                onChange={(event) => setConfirmed(event.target.checked)}
+              />
+              {t.confirmRenewal}
+            </label>
           )}
 
           {NEEDS_REASON.has(chosen.action) && (
@@ -352,7 +394,7 @@ export function CaseActionsPanel({
             <button
               type="button"
               data-testid="case-action-confirm"
-              disabled={decisionBlocked || !selectionCurrent}
+              disabled={decisionBlocked || !selectionCurrent || (needsConfirmation && !confirmed)}
               onClick={() => void confirm()}
               className="rounded-lg bg-slate-900 px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-50"
             >

@@ -111,7 +111,7 @@ function DocumentRow({
 }: {
   doc: AdminVerificationDocument;
   lang: Lang;
-  onView?: (documentId: string) => void;
+  onView?: (documentId: string, opener: HTMLButtonElement) => void;
   readOnly?: boolean;
 }) {
   const copy = UI[lang];
@@ -163,7 +163,7 @@ function DocumentRow({
       <button
         type="button"
         disabled={readOnly || !doc.viewable}
-        onClick={() => onView?.(doc.id)}
+        onClick={(event) => onView?.(doc.id, event.currentTarget)}
         // 44x44 minimum touch target (WCAG 2.2 AA target size).
         className="shrink-0 inline-flex items-center justify-center gap-1 px-3 rounded-2xl bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200 disabled:opacity-40 disabled:cursor-not-allowed"
         style={{ fontSize: '11px', fontWeight: 700, minHeight: '44px', minWidth: '44px' }}
@@ -188,7 +188,7 @@ export function VerificationEvidencePanel({
   lang: Lang;
   isLoading?: boolean;
   isError?: boolean;
-  onView?: (documentId: string) => void;
+  onView?: (documentId: string, opener: HTMLButtonElement) => void;
   readOnly?: boolean;
 }) {
   const copy = UI[lang];
@@ -200,7 +200,7 @@ export function VerificationEvidencePanel({
         className="text-slate-500"
         style={{ fontSize: '11px', fontWeight: 700 }}
       >
-        {copy.documents}
+        {verificationCase?.state === 'EXPIRED' ? copy.expiredDocuments : copy.documents}
       </h3>
 
       {/* Reviewers are told their reads are audited. Detection is only a
@@ -242,7 +242,7 @@ export function VerificationEvidencePanel({
               </span>
             </div>
 
-            {verificationCase.requirements.length > 0 ? (
+            {verificationCase.state !== 'EXPIRED' && verificationCase.requirements.length > 0 ? (
               <div>
                 <h4 className="text-slate-500 mb-1" style={{ fontSize: '10px', fontWeight: 700 }}>
                   {copy.requirements}
