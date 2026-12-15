@@ -1,4 +1,5 @@
 import { hash as hashPassword } from 'argon2';
+import type { ListMyBidsResponse } from '@homeservicemarketplace/contracts';
 
 import { normaliseCityKey } from '../../src/shared/geo/service-area';
 import { disputeHttpApp, httpSession, type DisputeHttpApp } from '../support/dispute-http-app';
@@ -30,6 +31,7 @@ const enabled = process.env.RUN_DB_INTEGRATION === '1';
   const ACCEPTED = 60; // more bookings than one bookings page
   const OTHERS = 10; // pending, rejected and withdrawn bids
   const OWNED = ACCEPTED + OTHERS; // 20 + 20 + 20 + 10
+  const OWNER_COUNTS = { ACCEPTED, PENDING: 4, REJECTED: 3, WITHDRAWN: 3 };
 
   const prov = {
     owner: { user: `${X}owner`, profile: `${X}owner-pp` },
@@ -56,12 +58,7 @@ const enabled = process.env.RUN_DB_INTEGRATION === '1';
     await db.user.deleteMany({ where: { id: ids } });
   }
 
-  type Item = {
-    id: string;
-    status: string;
-    booking?: { id: string; status: string } | null;
-  };
-  type Page = { items: Item[]; nextCursor: string | null };
+  type Page = ListMyBidsResponse;
   const listPage = (who: Session, q: Record<string, string | number> = {}) =>
     who.request<Page>(
       `/v1/provider/bids?${new URLSearchParams(
@@ -222,6 +219,8 @@ const enabled = process.env.RUN_DB_INTEGRATION === '1';
     expect(truth).toHaveLength(OWNED);
     const pages = await walk(s('owner'));
     expect(pages.map((pg) => pg.items.length)).toEqual([PAGE, PAGE, PAGE, OWNED - 3 * PAGE]);
+    expect(pages[0].statusCounts).toEqual(OWNER_COUNTS);
+    for (const page of pages.slice(1)) expect(page).not.toHaveProperty('statusCounts');
     const seen = pages.flatMap((pg) => pg.items.map((i) => i.id));
     expect(new Set(seen).size).toBe(seen.length);
     expect(seen).toEqual(truth);
@@ -236,6 +235,7 @@ const enabled = process.env.RUN_DB_INTEGRATION === '1';
     expect(truth).toHaveLength(ACCEPTED);
     const pages = await walk(s('owner'), { status: 'ACCEPTED' });
     expect(pages.map((pg) => pg.items.length)).toEqual([PAGE, PAGE, PAGE]);
+    expect(pages[0].statusCounts).toEqual(OWNER_COUNTS);
     const items = pages.flatMap((pg) => pg.items);
     expect(items.every((i) => i.status === 'ACCEPTED')).toBe(true);
     expect(items.map((i) => ({ id: i.id, booking: i.booking }))).toEqual(
@@ -283,6 +283,18 @@ const enabled = process.env.RUN_DB_INTEGRATION === '1';
   it('M04 owner isolation: another provider never reads these bids, even holding a cursor', async () => {
     const mine = (await walk(s('other'))).flatMap((pg) => pg.items.map((i) => i.id));
     expect(mine.sort()).toEqual((await groundTruth(prov.other.profile)).map((b) => b.id).sort());
+    // Counts ignore the filter but exclude other providers and deleted bids.
+    const empty = await listPage(s('other'), { status: 'REJECTED' });
+    expect(empty.body.items).toEqual([]);
+    expect(empty.body.statusCounts).toEqual({ ACCEPTED: 2, PENDING: 0, REJECTED: 0, WITHDRAWN: 1 });
+    const where = { id: `${X}other-002-bid` };
+    try {
+      await h.fixture.db.bid.update({ where, data: { deletedAt: new Date() } });
+      expect((await listPage(s('other'))).body.statusCounts?.WITHDRAWN).toBe(0);
+    } finally {
+      await h.fixture.db.bid.update({ where, data: { deletedAt: null } });
+    }
+
     const ownerFirst = (await listPage(s('owner'))).body;
     expect(ownerFirst.nextCursor).toBeTruthy();
     // A cursor is a position in the caller's own list. One naming another

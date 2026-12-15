@@ -57,12 +57,12 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function renderBids() {
+function renderBids(url = '/provider/bids') {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={qc}>
       <LanguageProvider>
-        <MemoryRouter initialEntries={['/provider/bids']}>
+        <MemoryRouter initialEntries={[url]}>
           <MyBidsScreen />
         </MemoryRouter>
       </LanguageProvider>
@@ -77,6 +77,127 @@ const cursorsSent = () =>
   mock.history.get
     .filter((r) => r.url === '/v1/provider/bids')
     .map((r) => (r.params as { cursor?: string }).cursor ?? null);
+
+describe('MyBidsScreen status filters', () => {
+  const count = (status: string) => screen.getByTestId(`provider-bids-count-${status}`);
+  const statusCounts = { PENDING: 1, ACCEPTED: 2, REJECTED: 1, WITHDRAWN: 0 };
+
+  beforeEach(() => {
+    // Both accepted bids are beyond the first unfiltered page.
+    const url = '/v1/provider/bids';
+    const firstPage = (items: ReturnType<typeof bid>[], nextCursor: string | null = null) => ({
+      items,
+      nextCursor,
+      statusCounts,
+    });
+    mock.onGet(url, { params: {} }).reply(200, firstPage([bid(1)], 'bid-001'));
+    mock
+      .onGet(url, { params: { status: 'ACCEPTED' } })
+      .reply(200, firstPage([bid(2, 'ACCEPTED')], 'bid-002'));
+    mock.onGet(url, { params: { status: 'ACCEPTED', cursor: 'bid-002' } }).reply(200, {
+      items: [bid(3, 'ACCEPTED')],
+      nextCursor: null,
+    });
+    mock.onGet(url, { params: { status: 'REJECTED' } }).reply(200, firstPage([bid(4, 'REJECTED')]));
+    mock.onGet(url, { params: { status: 'WITHDRAWN' } }).reply(200, firstPage([]));
+  });
+
+  it('uses exact totals, pages within a status and restores the unfiltered list', async () => {
+    renderBids();
+    await screen.findByTestId('provider-bid-bid-001');
+    expect(count('all')).toHaveAttribute('aria-pressed', 'true');
+    expect(count('all')).toHaveTextContent('4');
+    expect(count('accepted')).toHaveTextContent('2');
+    expect(count('accepted')).not.toHaveTextContent('+');
+    expect(cursorsSent()).toEqual([null]);
+
+    fireEvent.click(count('accepted'));
+    await screen.findByTestId('provider-bid-bid-002');
+    expect(count('accepted')).toHaveAttribute('aria-pressed', 'true');
+    expect(count('all')).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+    await screen.findByTestId('provider-bid-bid-003');
+    expect(cardIds()).toEqual(['bid-002', 'bid-003']);
+    expect(cursorsSent()).toEqual([null, null, 'bid-002']);
+    expect(count('pending')).toHaveTextContent('1');
+    expect(count('all')).toHaveTextContent('4');
+
+    fireEvent.click(count('all'));
+    await screen.findByTestId('provider-bid-bid-001');
+    expect(cardIds()).toEqual(['bid-001']);
+    expect(count('all')).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('offers a way back from an empty status even with zero matching bids', async () => {
+    renderBids();
+    await screen.findByTestId('provider-bid-bid-001');
+    expect(count('withdrawn')).toHaveTextContent('0');
+    fireEvent.click(count('withdrawn'));
+    expect(await screen.findByText('No withdrawn bids')).toBeInTheDocument();
+    expect(screen.queryByText('No bids submitted yet')).toBeNull();
+    expect(cards()).toHaveLength(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Show all bids' }));
+    await screen.findByTestId('provider-bid-bid-001');
+    expect(count('all')).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('restores a filtered URL and refreshes the counts when the final pending bid is withdrawn', async () => {
+    const pending = { params: { status: 'PENDING' } };
+    const after = { ...statusCounts, PENDING: 0, WITHDRAWN: 1 };
+    mock
+      .onGet('/v1/provider/bids', pending)
+      .replyOnce(200, {
+        statusCounts,
+        items: [bid(1)],
+        nextCursor: null,
+      })
+      .onGet('/v1/provider/bids', pending)
+      .reply(200, {
+        statusCounts: after,
+        items: [],
+        nextCursor: null,
+      });
+    mock.onPost('/v1/provider/bids/bid-001/withdraw').reply(200, {
+      bid: { ...bid(1), status: 'WITHDRAWN' },
+    });
+    renderBids('/provider/bids?status=PENDING');
+    fireEvent.click(await screen.findByTestId('provider-bid-withdraw-bid-001'));
+    fireEvent.click(screen.getByTestId('provider-bid-withdraw-dialog-bid-001-confirm'));
+    expect(await screen.findByText('No pending bids')).toBeInTheDocument();
+    expect(count('pending')).toHaveAttribute('aria-pressed', 'true');
+    expect(count('pending')).toHaveTextContent('0');
+    expect(count('withdrawn')).toHaveTextContent('1');
+    expect(count('all')).toHaveTextContent('4');
+    expect(cards()).toHaveLength(0);
+  });
+
+  it('keeps filters usable on a failed status request without showing unrelated cards', async () => {
+    mock.onGet('/v1/provider/bids', { params: { status: 'PENDING' } }).reply(503);
+    renderBids('/provider/bids?status=INVALID');
+    await screen.findByTestId('provider-bid-bid-001');
+    expect(count('all')).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(count('pending'));
+    await screen.findByTestId('provider-bids-error');
+    expect(count('accepted')).toHaveTextContent('2');
+    expect(cards()).toHaveLength(0);
+    fireEvent.click(count('accepted'));
+    await screen.findByTestId('provider-bid-bid-002');
+    expect(screen.queryByTestId('provider-bids-error')).toBeNull();
+  });
+
+  it('exposes Arabic status buttons and announces the selected filter', async () => {
+    window.localStorage.setItem('hsm.lang', 'ar');
+    renderBids();
+    await screen.findByTestId('provider-bid-bid-001');
+    expect(screen.getByRole('button', { name: /قيد الانتظار/ })).toBe(count('pending'));
+    expect(screen.getByRole('button', { name: /مقبول/ })).toBe(count('accepted'));
+    expect(screen.getByRole('button', { name: /مسحوب/ })).toBe(count('withdrawn'));
+    fireEvent.click(screen.getByRole('button', { name: /مرفوض/, pressed: false }));
+    await screen.findByTestId('provider-bid-bid-004');
+    expect(screen.getByRole('button', { name: /مرفوض/, pressed: true })).toBe(count('rejected'));
+    expect(cardIds()).toEqual(['bid-004']);
+  });
+});
 
 describe('MyBidsScreen pagination (E-18)', () => {
   it('loads every page through nextCursor, in server order, with partial counts marked', async () => {
