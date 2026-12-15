@@ -36,6 +36,7 @@ export async function reserveAnnualSlot(
     select: {
       id: true,
       verificationState: true,
+      annualEnrolled: true,
       serviceAreaCountryCode: true,
       serviceAreaCountry: true,
       serviceAreaCity: true,
@@ -67,7 +68,7 @@ export async function reserveAnnualSlot(
   // area, or an edit to the customer’s open request may have removed it
   // from the provider's scope. Reuse the submission predicate under both
   // locks, retaining the existing bid and the original terms of old quotes.
-  if (request.currency === 'SYP') {
+  if (request.currency === 'SYP' || (provider.annualEnrolled && request.currency != null)) {
     const window = {
       providerId,
       now,

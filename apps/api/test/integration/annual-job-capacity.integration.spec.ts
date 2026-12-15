@@ -145,20 +145,24 @@ pg('Annual plans and cash jobs, real PostgreSQL transactions', () => {
     }
   });
 
-  async function quote(kind: 'asap' | 'scheduled' | 'direct' = 'asap', categoryId = primary) {
+  async function quote(
+    kind: 'asap' | 'scheduled' | 'direct' = 'asap',
+    categoryId = primary,
+    market = { countryCode: 'SY', currency: 'SYP', city: 'Aleppo', lat: 36.2, lng: 37.16 },
+  ) {
     const requestId = prefix + ++seq;
     const bidId = requestId + '-bid';
     await prisma.serviceRequest.create({
       data: {
         id: requestId,
         seekerUserId: customer,
-        countryCode: 'SY',
-        currency: 'SYP',
-        addressSnapshot: { country: 'SY', city: 'Aleppo' },
+        countryCode: market.countryCode,
+        currency: market.currency,
+        addressSnapshot: { country: market.countryCode, city: market.city },
         categoryId,
-        locationCityKey: 'aleppo',
-        locationLat: 36.2,
-        locationLng: 37.16,
+        locationCityKey: market.city.toLowerCase(),
+        locationLat: market.lat,
+        locationLng: market.lng,
         createdAt: new Date(Date.now() - 3_600_000),
         scheduleType: kind === 'scheduled' ? 'LATER' : 'ASAP',
         scheduledAt: kind === 'scheduled' ? new Date(Date.now() + 3600000) : null,
@@ -171,7 +175,7 @@ pg('Annual plans and cash jobs, real PostgreSQL transactions', () => {
         requestId,
         providerId: profile,
         amount: 12300,
-        currency: 'SYP',
+        currency: market.currency,
         amountScale: 2,
         pricingType: 'FIXED',
       },
@@ -208,6 +212,32 @@ pg('Annual plans and cash jobs, real PostgreSQL transactions', () => {
       .mockResolvedValue(await catalog.readAnnualPlan(prisma, 'pro_plus'));
     await expect(accept()).resolves.toMatchObject({
       booking: { execution: { state: 'reserved' } },
+    });
+  });
+
+  it('reserves Saudi annual slots under the current plan without changing how the job is paid', async () => {
+    const market = { countryCode: 'SA', currency: 'SAR', city: 'Riyadh', lat: 24.7, lng: 46.7 };
+    await prisma.providerProfile.update({
+      where: { id: profile },
+      data: {
+        annualEnrolled: true,
+        serviceAreaCountryCode: market.countryCode,
+        serviceAreaCity: market.city,
+        serviceAreaCityKey: market.city.toLowerCase(),
+        serviceAreaLat: market.lat,
+        serviceAreaLng: market.lng,
+      },
+    });
+    const accept = await quote('asap', secondary, market);
+    await expect(accept()).rejects.toMatchObject({ details: { reason: 'PROVIDER_UNAVAILABLE' } });
+    jest
+      .spyOn(catalog, 'resolveAnnualPlan')
+      .mockResolvedValue(await catalog.readAnnualPlan(prisma, 'pro'));
+    const { booking } = await accept();
+    expect(booking.currency).toBe('SAR');
+    expect(booking.execution).toBeUndefined();
+    await expect((await quote('asap', primary, market))()).rejects.toMatchObject({
+      details: { reason: 'ACTIVE_JOB_CAPACITY_EXCEEDED' },
     });
   });
 

@@ -3,6 +3,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import {
   canonicalJson,
   MONEY_CONTRACT_VERSION,
+  PAYMENT_METHODS,
   fromMoneyWire,
   toMoneyWire,
   type MoneyApiCapability,
@@ -76,7 +77,7 @@ const purchaseSchema = z
   .object({
     contractVersion: versionSchema,
     planVersionId: idSchema,
-    method: z.enum(['STRIPE', 'SHAM_CASH', 'SYRIATEL_CASH', 'CASH_OFFICE']),
+    method: z.enum(PAYMENT_METHODS),
     couponCode: z.string().trim().min(1).max(64).optional(),
   })
   .strict();

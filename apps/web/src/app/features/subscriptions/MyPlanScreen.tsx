@@ -7,7 +7,7 @@ import type {
   MoneyPlanVersionWireV1,
   SubscriptionPeriodWireV1,
 } from '@homeservicemarketplace/contracts';
-import { isAnnualMarket } from '@homeservicemarketplace/contracts';
+import { annualPaymentCountry } from '@homeservicemarketplace/contracts';
 import { useProviderProfile } from '../../hooks/provider/useProviderProfile';
 import { useAuth } from '../../../lib/auth-provider';
 import { useLang } from '../../i18n/LanguageContext';
@@ -402,10 +402,10 @@ export function MyPlanScreen() {
           </div>
         </header>
         <main className="space-y-5" aria-busy={refreshing}>
-          {profile && profile.status === 'ACTIVE' && isAnnualMarket(profile) && (
+          {profile && profile.status === 'ACTIVE' && annualPaymentCountry(profile) && (
             <Button asChild className={controlClass}>
               <Link to="/provider/annual-plans">
-                {lang === 'ar' ? 'باقات الاشتراك السنوي وشام كاش' : 'Annual plans and ShamCash'}
+                {lang === 'ar' ? 'باقات الاشتراك السنوي' : 'Annual subscription plans'}
               </Link>
             </Button>
           )}

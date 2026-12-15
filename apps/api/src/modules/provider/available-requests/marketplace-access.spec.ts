@@ -43,6 +43,14 @@ describe('pre-bid inquiry entitlement', () => {
     expect(findFirst).not.toHaveBeenCalled();
   });
 
+  it('uses the annual term for enrolled Saudi providers even after expiry', async () => {
+    const profile = { id: 'sa-enrolled', serviceAreaCountryCode: 'SA', annualEnrolled: true };
+    expect(await canInquireBeforeBid(db, profile, resolved('pro', profile.id), now)).toBe(true);
+    expect(await canInquireBeforeBid(db, profile, resolved('basic', profile.id), now)).toBe(false);
+    expect(await canInquireBeforeBid(db, profile, undefined, now)).toBe(false);
+    expect(findFirst).not.toHaveBeenCalled();
+  });
+
   it('requires a current paid, unreversed and unrefunded term outside the annual catalogue', async () => {
     const profile = { ...sy, serviceAreaCountryCode: 'SA' };
     findFirst.mockResolvedValue(null);
@@ -88,6 +96,8 @@ describe('paid chat for existing bids and bookings', () => {
       new Map([
         [sy.id, resolved('pro').plan],
         ['sy-free', resolved('basic').plan],
+        ['sa-enrolled', resolved('pro_plus').plan],
+        ['sa-expired', resolved('basic').plan],
       ]),
     );
     const findMany = jest.fn().mockResolvedValue([{ providerProfileId: 'sa-paid' }]);
@@ -97,15 +107,21 @@ describe('paid chat for existing bids and bookings', () => {
       [
         sy,
         { ...sy, id: 'sy-free' },
+        { id: 'sa-enrolled', serviceAreaCountryCode: 'SA', annualEnrolled: true },
+        { id: 'sa-expired', serviceAreaCountryCode: 'SA', annualEnrolled: true },
         { id: 'sa-paid', serviceAreaCountryCode: 'SA' },
         sy,
         { id: 'sa-free' },
       ],
       now,
     );
-    expect(holders).toEqual(new Set([sy.id, 'sa-paid']));
+    expect(holders).toEqual(new Set([sy.id, 'sa-paid', 'sa-enrolled']));
     expect(planBatch).toHaveBeenCalledTimes(1);
-    expect(planBatch).toHaveBeenCalledWith(db, [sy.id, 'sy-free'], now);
+    expect(planBatch).toHaveBeenCalledWith(
+      db,
+      [sy.id, 'sy-free', 'sa-enrolled', 'sa-expired'],
+      now,
+    );
     expect(findMany).toHaveBeenCalledTimes(1);
     expect(findMany).toHaveBeenCalledWith({
       where: expect.objectContaining({ providerProfileId: { in: ['sa-paid', 'sa-free'] } }),

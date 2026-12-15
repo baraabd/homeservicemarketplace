@@ -1,0 +1,227 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import MockAdapter from 'axios-mock-adapter';
+import { MemoryRouter } from 'react-router';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { api } from '../../../lib/api';
+import { LanguageProvider } from '../../i18n/LanguageContext';
+import { directoryReturn } from '../../components/admin/admin-routes';
+import { annualKeys, type Proof } from './annual-plans.api';
+import { PaymentReview } from './PaymentReview';
+import { AdminPlanBuilderScreen } from './AdminPlanBuilderScreen';
+
+vi.mock('../../../lib/auth-provider', () => ({
+  useAuth: () => ({ user: { id: 'admin-1', roles: ['admin'] } }),
+}));
+
+const proof: Proof = {
+  id: 'payment-1',
+  providerName: 'Hala',
+  providerCity: 'Aleppo',
+  providerHeadline: 'Cleaning',
+  providerEmail: 'test@example.test',
+  providerPhone: '+963000000000',
+  providerProfileId: 'profile-1',
+  providerVerified: true,
+  providerCompletedJobs: 18,
+  providerRating: 4.7,
+  countryCode: 'SY',
+  methodNameEn: 'Syriatel Cash',
+  methodNameAr: 'سيرياتل كاش',
+  planCode: 'pro',
+  planVersion: 4,
+  amountUsd: 80,
+  transactionRef: 'TX-147',
+  indicativeSypShown: null,
+  status: 'pending_review',
+  adminNote: null,
+  createdAt: '2026-12-01T10:00:00Z',
+  reviewedAt: null,
+  recipient: 'Official account',
+  settlementRecorded: false,
+  canApprove: false,
+};
+const request = '/v1/admin/annual-plans/payments/' + proof.id;
+let mock: MockAdapter;
+let client: QueryClient;
+beforeEach(() => {
+  localStorage.setItem('hsm.lang', 'en');
+  mock = new MockAdapter(api);
+  mock.onGet(request + '/receipt').reply(200, new Blob(['sample'], { type: 'image/png' }));
+  vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:private');
+  vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined);
+  client = new QueryClient();
+});
+afterEach(() => {
+  cleanup();
+  client.clear();
+  mock.restore();
+  vi.restoreAllMocks();
+});
+
+function mount(item: Proof = proof) {
+  return render(
+    <MemoryRouter>
+      <QueryClientProvider client={client}>
+        <LanguageProvider>
+          <PaymentReview userId="admin-1" proofs={[item]} plans={[]} pendingTotal={60} />
+        </LanguageProvider>
+      </QueryClientProvider>
+    </MemoryRouter>,
+  );
+}
+
+async function inspect(item: Proof = proof) {
+  mount(item);
+  fireEvent.click(screen.getByRole('button', { name: 'Inspect receipt' }));
+  fireEvent.load(await screen.findByAltText('Syriatel Cash transfer receipt'));
+}
+
+describe('Plan purchases in Finance', () => {
+  it('only opens the chosen receipt, links the provider dossier and reuses a single private preview for zoom', async () => {
+    mount();
+    expect(mock.history.get).toHaveLength(0);
+    expect(screen.getByText(/oldest 1 of 60/)).toBeVisible();
+    expect(screen.queryByText('test@example.test')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Inspect receipt' }));
+    expect(screen.getByText('test@example.test')).toBeVisible();
+    expect(screen.getByText('Cleaning')).toBeVisible();
+    expect(screen.getByText('4.7 / 5')).toBeVisible();
+    const profile = new URL(
+      screen.getByRole<HTMLAnchorElement>('link', { name: 'Full profile' }).href,
+    );
+    expect(profile.pathname).toBe('/admin/providers/profile-1');
+    expect(directoryReturn(profile.search)).toBe('/admin/financials');
+    fireEvent.load(await screen.findByAltText('Syriatel Cash transfer receipt'));
+    fireEvent.click(screen.getByRole('button', { name: 'Enlarge receipt' }));
+    const dialog = within(
+      await screen.findByRole('dialog', { name: 'Syriatel Cash transfer receipt' }),
+    );
+    const image = dialog.getByRole('img');
+    expect(image).toHaveAttribute('src', 'blob:private');
+    fireEvent.load(image);
+    fireEvent.click(dialog.getByRole('button', { name: 'Zoom in' }));
+    expect(dialog.getByText('200%')).toBeVisible();
+    fireEvent.click(dialog.getByRole('button', { name: 'Close' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Close review' }));
+    expect(mock.history.get).toHaveLength(1);
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:private');
+  });
+
+  it('prefills editable suggestions, blocks mismatches and requires independent verification', async () => {
+    mock.onPost(request + '/analyze').reply(200, { transactionRef: 'TX-147', amountUsd: 81 });
+    mock.onPost(request + '/settlement').reply(200, { settlementRecorded: true });
+    await inspect();
+    const confirm = screen.getByRole('checkbox', { name: /I checked the receipt/ });
+    fireEvent.click(confirm);
+    fireEvent.click(screen.getByRole('button', { name: 'Read numbers from receipt' }));
+    await screen.findByText(/suggested values/);
+    expect(confirm).not.toBeChecked();
+    expect(screen.getByLabelText('Incoming transfer reference')).toHaveValue('TX-147');
+    const amount = screen.getByLabelText('Amount received in USD');
+    expect(amount).toHaveValue(81);
+    expect(mock.history.post).toHaveLength(1);
+    fireEvent.click(confirm);
+    const settle = screen.getByRole('button', { name: 'Record received transfer' });
+    expect(settle).toBeDisabled();
+    fireEvent.change(amount, { target: { value: '80' } });
+    expect(settle).toBeEnabled();
+    fireEvent.submit(settle.closest('form')!);
+    await screen.findByText('Review action recorded.');
+    expect(mock.history.post.map((req) => req.url)).toEqual([
+      request + '/analyze',
+      request + '/settlement',
+    ]);
+    expect(JSON.parse(mock.history.post[1].data)).toEqual({
+      transactionRef: 'TX-147',
+      amountUsd: 80,
+    });
+  });
+
+  it('keeps entered data and manual settlement available if analysis is unavailable', async () => {
+    mock.onPost(request + '/analyze').reply(503);
+    await inspect();
+    const reference = screen.getByLabelText('Incoming transfer reference');
+    fireEvent.change(reference, { target: { value: 'TX-147' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Read numbers from receipt' }));
+    await screen.findByText(/Enter the details manually/);
+    expect(reference).toHaveValue('TX-147');
+    fireEvent.change(screen.getByLabelText('Amount received in USD'), { target: { value: '80' } });
+    fireEvent.click(screen.getByRole('checkbox', { name: /I checked the receipt/ }));
+    expect(screen.getByRole('button', { name: 'Record received transfer' })).toBeEnabled();
+  });
+
+  it('sends an exclusive UTC end for the selected last day and refreshes the total', async () => {
+    const invalidate = vi.spyOn(client, 'invalidateQueries');
+    mock.onPost(request + '/decision').reply(200, { status: 'approved' });
+    await inspect({ ...proof, canApprove: true, settlementRecorded: true });
+    const day = new Date();
+    day.setUTCMonth(day.getUTCMonth() + 6, 1);
+    fireEvent.change(screen.getByLabelText(/Last covered day/), {
+      target: { value: day.toISOString().slice(0, 10) },
+    });
+    fireEvent.click(screen.getByRole('checkbox', { name: /I checked the receipt/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Approve payment and grant period' }));
+    await screen.findByText('Review action recorded.');
+    day.setUTCDate(day.getUTCDate() + 1);
+    day.setUTCHours(0, 0, 0, 0);
+    expect(JSON.parse(mock.history.post[0].data)).toEqual({
+      decision: 'approve',
+      adminNote: '',
+      expiresAt: day.toISOString(),
+    });
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: annualKeys.pending('admin-1') });
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: annualKeys.queue('admin-1') });
+  });
+});
+
+describe('Finance pagination', () => {
+  it('continues from the last pending request rather than a recent decision and refreshes after review', async () => {
+    const base = '/v1/admin/annual-plans';
+    const queue = base + '/payments';
+    const previous = { ...proof, id: 'previous', status: 'approved' };
+    const next = { ...proof, id: 'payment-2', providerName: 'Ali' };
+    let returned = false;
+    mock.onGet(base).reply(200, { plans: [], history: [], shamCash: { enabled: true } });
+    mock.onGet(queue + '/count').reply(() => [200, { count: returned ? 1 : 2 }]);
+    mock
+      .onGet(queue)
+      .reply(({ params }) => [
+        200,
+        { proofs: params?.after ? (returned ? [] : [next]) : [proof, previous] },
+      ]);
+    mock
+      .onGet(queue + '/payment-2/receipt')
+      .reply(200, new Blob(['sample'], { type: 'image/png' }));
+    mock.onPost(queue + '/payment-2/decision').reply(() => {
+      returned = true;
+      return [200, {}];
+    });
+    render(
+      <MemoryRouter>
+        <QueryClientProvider client={client}>
+          <LanguageProvider>
+            <AdminPlanBuilderScreen initialPanel="payments" />
+          </LanguageProvider>
+        </QueryClientProvider>
+      </MemoryRouter>,
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Load more requests' }));
+    expect(await screen.findByText('Ali')).toBeVisible();
+    expect(mock.history.get.filter((req) => req.url === queue).at(-1)?.params).toEqual({
+      after: proof.id,
+    });
+    expect(screen.queryByRole('button', { name: 'Load more requests' })).toBeNull();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Inspect receipt' })[1]);
+    fireEvent.load(await screen.findByAltText('Syriatel Cash transfer receipt'));
+    fireEvent.click(screen.getByRole('checkbox', { name: /Reject this receipt/ }));
+    fireEvent.change(screen.getByLabelText('Reason shown to the provider'), {
+      target: { value: 'Please attach a clearer receipt' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm rejection' }));
+    expect(await screen.findByText('Review action recorded.')).toHaveFocus();
+    expect(screen.queryByText('Ali')).toBeNull();
+    expect(screen.getAllByRole('button', { name: 'Inspect receipt' })).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: 'Load more requests' })).toBeNull();
+  });
+});

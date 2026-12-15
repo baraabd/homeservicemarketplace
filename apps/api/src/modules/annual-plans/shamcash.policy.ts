@@ -5,9 +5,17 @@ import { billingKeys as ANNUAL_KEYS, planCodes } from './annual-plan-policy';
 import { AppError } from '../../shared/errors/app-error';
 
 export const SHAMCASH_ADAPTER = 'hsm.shamcash.annual';
+export const COUNTRY_ADAPTER = 'hsm.manual.annual';
+export const annualAdapters = [SHAMCASH_ADAPTER, COUNTRY_ADAPTER];
+export const annualRails = [
+  'SHAM_CASH',
+  'SYRIATEL_CASH',
+  'CASH_OFFICE',
+  'MANUAL_EXTERNAL',
+] as const;
 /** Reads and rejections must stay in the local ledger, even while sales are paused. */
 export function annualBindingScope() {
-  return { mode: annualLedgerMode(), adapterId: SHAMCASH_ADAPTER };
+  return { mode: annualLedgerMode(), adapterId: { in: annualAdapters } };
 }
 export const MAX_RECEIPT_BYTES = 5 * 1024 * 1024;
 export { ANNUAL_KEYS };
@@ -39,11 +47,13 @@ const reference = z
   .transform((ref) => ref.toUpperCase());
 const adminNote = z.string().trim().max(500);
 
+export const queueCursor = z.uuid().optional();
 export const proofInput = z
   .object({
     planCode: z.enum(['pro', 'pro_plus', 'business']),
     planVersion: version,
     gatewayVersion: version,
+    methodId: z.union([z.literal('shamcash'), z.uuid()]).default('shamcash'),
     transactionRef: reference,
   })
   .strict();
@@ -54,9 +64,25 @@ export const settlementInput = z
   })
   .strict();
 export const decisionInput = z.discriminatedUnion('decision', [
-  z.object({ decision: z.literal('approve'), adminNote: adminNote.default('') }).strict(),
+  z.strictObject({
+    decision: z.literal('approve'),
+    adminNote: adminNote.default(''),
+    expiresAt: z.iso
+      .datetime()
+      .regex(/T00:00:00(?:\.000)?Z$/u)
+      .optional(),
+  }),
   z.object({ decision: z.literal('reject'), adminNote: adminNote.min(1) }).strict(),
 ]);
+export function selectedExpiry(startsAt: Date, expiresAt?: string) {
+  if (!expiresAt) return undefined;
+  const end = new Date(expiresAt);
+  const ceiling = new Date(startsAt);
+  ceiling.setUTCFullYear(startsAt.getUTCFullYear() + 2);
+  if (!Number.isFinite(end.getTime()) || end <= startsAt || end > ceiling)
+    throw conflict('INVALID_EXPIRY');
+  return end;
+}
 export const returnToBasicInput = z
   .object({ subscriptionId: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/u) })
   .strict();

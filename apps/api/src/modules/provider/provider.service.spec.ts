@@ -342,6 +342,17 @@ describe('ProviderService', () => {
 
   // ─── get ─────────────────────────────────────────────────────────────────
   describe('get', () => {
+    it('sends enrollment to the skills editor independently of the operating country', async () => {
+      const m = makeMocks();
+      m.providers.findByUserIdWithCategories.mockResolvedValue(
+        makeProviderWithCategories({ annualEnrolled: true, serviceAreaCountryCode: 'SA' }),
+      );
+      expect((await makeService(m).get('user-1')).profile).toMatchObject({
+        annualEnrolled: true,
+        serviceAreaCountryCode: 'SA',
+      });
+    });
+
     it('returns the summary for an existing provider', async () => {
       const m = makeMocks({
         providers: {

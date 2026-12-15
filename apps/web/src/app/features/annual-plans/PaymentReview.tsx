@@ -1,218 +1,129 @@
-import { useEffect, useState } from 'react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useState } from 'react';
+import { Link } from 'react-router';
+import { ChevronDown, ExternalLink, ReceiptText } from 'lucide-react';
 import type { AnnualPlan } from '@homeservicemarketplace/contracts';
 import { useLang } from '../../i18n/LanguageContext';
-import { annualKeys, getReceipt, reviewProof, type Proof } from './annual-plans.api';
-import { codeLabel, describeError, usd } from './display';
-import { TransferDetails, TransferStatus } from './PlanCard';
+import type { Proof } from './annual-plans.api';
+import { codeLabel, dateLabel, usd } from './display';
+import { PlanMedal, TransferDetails, TransferStatus } from './PlanCard';
+import { ReceiptInspection } from './ReceiptInspection';
+import './payment-review.css';
 
-function InspectPayment({
-  proof,
-  userId,
-  onSaved,
-}: {
-  proof: Proof;
-  userId: string;
-  onSaved: () => void;
-}) {
+// The review form disappears on success. Keep the result in view on small screens.
+function focusResult(element: HTMLParagraphElement | null) {
+  element?.focus({ preventScroll: true });
+  element?.scrollIntoView?.({ block: 'center' });
+}
+
+function PurchaseDetails({ proof }: { proof: Proof }) {
   const { lang } = useLang();
   const ar = lang === 'ar';
-  const client = useQueryClient();
-  const [url, setUrl] = useState<string>();
-  const [failed, setFailed] = useState(false);
-  const [inspected, setInspected] = useState(false);
-  const [reject, setReject] = useState(false);
-  const [note, setNote] = useState('');
-  const [reference, setReference] = useState('');
-  const [amount, setAmount] = useState('');
-  const [checked, setChecked] = useState(false);
-
-  // The restricted image never enters query storage, local storage or a public URL.
-  useEffect(() => {
-    const request = new AbortController();
-    let preview: string | undefined;
-    getReceipt(proof.id, request.signal)
-      .then((blob) => {
-        if (request.signal.aborted) return;
-        preview = URL.createObjectURL(blob);
-        setUrl(preview);
-      })
-      .catch(() => {
-        if (!request.signal.aborted) setFailed(true);
-      });
-    return () => {
-      request.abort();
-      if (preview) URL.revokeObjectURL(preview);
-    };
-  }, [proof.id]);
-
-  const review = useMutation({
-    mutationFn: () =>
-      reviewProof(
-        proof.id,
-        reject
-          ? { decision: 'reject', adminNote: note.trim() }
-          : proof.settlementRecorded
-            ? { decision: 'approve', adminNote: note.trim() }
-            : { transactionRef: reference.trim(), amountUsd: Number(amount) },
-      ),
-    retry: false,
-    onSuccess: async () => {
-      await client.invalidateQueries({ queryKey: annualKeys.queue(userId) });
-      onSaved();
-    },
-  });
-  const canApprove = !proof.settlementRecorded || proof.canApprove;
-  const valid = reject
-    ? Boolean(note.trim())
-    : canApprove &&
-      checked &&
-      (proof.settlementRecorded || (!!reference.trim() && Number(amount) > 0));
   return (
-    <section className="ap-split">
-      <div>
-        {failed ? (
-          <p role="alert" className="ap-notice ap-bad">
-            {ar
-              ? 'تعذّر فتح الإيصال. أغلق المراجعة وافتحها مجددًا.'
-              : 'Could not load receipt. Close and reopen the review.'}
-          </p>
-        ) : url ? (
-          <img
-            className="ap-receipt"
-            src={url}
-            alt={ar ? 'إيصال تحويل شام كاش' : 'ShamCash transfer receipt'}
-            onLoad={() => setInspected(true)}
-            onError={() => setFailed(true)}
-          />
-        ) : (
-          <p role="status">{ar ? 'جارٍ تحميل الإيصال…' : 'Loading receipt…'}</p>
-        )}
-      </div>
-      <form
-        className="ap-stack"
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (inspected && !failed && valid && !review.isPending) review.mutate();
-        }}
-      >
-        <fieldset disabled={review.isPending || !inspected || failed} className="ap-stack">
-          <legend>{ar ? 'مراجعة الحوالة' : 'Transfer review'}</legend>
-          <label className="ap-check">
-            <input
-              type="checkbox"
-              checked={reject}
-              onChange={(e) => {
-                setReject(e.target.checked);
-                setChecked(false);
-                setNote('');
-                review.reset();
-              }}
-            />
-            {ar ? 'رفض الإيصال مع ذكر السبب' : 'Reject this receipt with a reason'}
-          </label>
-          {!reject &&
-            (!canApprove ? (
-              <p className="ap-notice ap-wait">
-                {ar
-                  ? 'سجّلتَ التحويل. يجب أن يعتمده مسؤول آخر.'
-                  : 'You recorded this transfer. A second administrator must approve it.'}
-              </p>
-            ) : (
-              <>
-                {!proof.settlementRecorded && (
-                  <>
-                    <p className="ap-hint">
-                      {ar
-                        ? 'أدخل البيانات من حساب شام كاش المستلم. سيعتمد الدفعة مسؤول آخر.'
-                        : 'Enter the details from the recipient’s ShamCash account. Another administrator will approve payment.'}
-                    </p>
-                    <label>
-                      {ar ? 'مرجع التحويل الوارد' : 'Incoming transfer reference'}
-                      <input
-                        dir="ltr"
-                        autoComplete="off"
-                        required
-                        maxLength={100}
-                        value={reference}
-                        onChange={(e) => setReference(e.target.value)}
-                      />
-                    </label>
-                    <label>
-                      {ar ? 'المبلغ المستلم بالدولار' : 'Amount received in USD'}
-                      <input
-                        dir="ltr"
-                        type="number"
-                        step="0.01"
-                        min="0.01"
-                        required
-                        value={amount}
-                        onChange={(e) => setAmount(e.target.value)}
-                      />
-                    </label>
-                  </>
-                )}
-                <label className="ap-check">
-                  <input
-                    type="checkbox"
-                    checked={checked}
-                    onChange={(e) => setChecked(e.target.checked)}
-                    required
-                  />
-                  {ar
-                    ? 'تحقّقت من الإيصال ووصول التحويل إلى الحساب الصحيح.'
-                    : 'I checked the receipt and verified the transfer in the recipient account.'}
-                </label>
-              </>
-            ))}
-          {(reject || (proof.settlementRecorded && canApprove)) && (
-            <label>
-              {reject
-                ? ar
-                  ? 'سبب الرفض الظاهر للمهني'
-                  : 'Reason shown to the provider'
-                : ar
-                  ? 'ملاحظة للمهني (اختياري)'
-                  : 'Note to provider (optional)'}
-              <textarea
-                required={reject}
-                maxLength={500}
-                value={note}
-                onChange={(e) => setNote(e.target.value)}
-              />
-            </label>
-          )}
-          {(reject || canApprove) && (
-            <button
-              className={reject ? 'ap-button ap-danger' : 'ap-button ap-primary'}
-              disabled={!valid}
-              type="submit"
+    <div className="ap-grid ap-order-details">
+      <section>
+        <div className="ap-row">
+          <h4>{ar ? 'بيانات المهني' : 'Provider details'}</h4>
+          {proof.providerProfileId && (
+            <Link
+              className="ap-profile-link"
+              to={`/admin/providers/${encodeURIComponent(proof.providerProfileId)}?returnTo=%2Fadmin%2Ffinancials`}
             >
-              {review.isPending
-                ? ar
-                  ? 'جارٍ الحفظ…'
-                  : 'Saving…'
-                : reject
-                  ? ar
-                    ? 'تأكيد رفض الإيصال'
-                    : 'Confirm rejection'
-                  : proof.settlementRecorded
-                    ? ar
-                      ? 'اعتماد الدفعة وتفعيل الفترة'
-                      : 'Approve payment and grant period'
-                    : ar
-                      ? 'تسجيل التحويل المستلم'
-                      : 'Record received transfer'}
-            </button>
+              {ar ? 'الملف الكامل' : 'Full profile'} <ExternalLink size={15} aria-hidden />
+            </Link>
           )}
-        </fieldset>
-        {review.isError && (
-          <p className="ap-notice ap-bad" role="alert">
-            {describeError(review.error, lang)}
-          </p>
-        )}
-      </form>
-    </section>
+        </div>
+        <dl className="ap-list">
+          <div>
+            <dt>{ar ? 'الاسم' : 'Name'}</dt>
+            <dd>
+              <bdi>{proof.providerName}</bdi>
+            </dd>
+          </div>
+          {proof.providerHeadline && (
+            <div>
+              <dt>{ar ? 'المهنة' : 'Profession'}</dt>
+              <dd>
+                <bdi>{proof.providerHeadline}</bdi>
+              </dd>
+            </div>
+          )}
+          {proof.providerCity && (
+            <div>
+              <dt>{ar ? 'المدينة' : 'City'}</dt>
+              <dd>
+                <bdi>{proof.providerCity}</bdi>
+              </dd>
+            </div>
+          )}
+          {proof.providerPhone && (
+            <div>
+              <dt>{ar ? 'الهاتف' : 'Phone'}</dt>
+              <dd>
+                <bdi dir="ltr">{proof.providerPhone}</bdi>
+              </dd>
+            </div>
+          )}
+          {proof.providerEmail && (
+            <div>
+              <dt>{ar ? 'البريد الإلكتروني' : 'Email'}</dt>
+              <dd>
+                <bdi dir="ltr">{proof.providerEmail}</bdi>
+              </dd>
+            </div>
+          )}
+          {proof.providerVerified != null && (
+            <div>
+              <dt>{ar ? 'حالة التوثيق' : 'Verification'}</dt>
+              <dd>
+                {proof.providerVerified
+                  ? ar
+                    ? 'موثّق'
+                    : 'Verified'
+                  : ar
+                    ? 'غير موثّق'
+                    : 'Unverified'}
+              </dd>
+            </div>
+          )}
+          {proof.providerCompletedJobs != null && (
+            <div>
+              <dt>{ar ? 'الأعمال المنجزة' : 'Completed jobs'}</dt>
+              <dd>{proof.providerCompletedJobs}</dd>
+            </div>
+          )}
+          {!!proof.providerRating && (
+            <div>
+              <dt>{ar ? 'التقييم' : 'Rating'}</dt>
+              <dd>
+                <bdi dir="ltr">{proof.providerRating.toFixed(1)} / 5</bdi>
+              </dd>
+            </div>
+          )}
+        </dl>
+      </section>
+      <section>
+        <h4>{ar ? 'بيانات الشراء' : 'Purchase details'}</h4>
+        <dl className="ap-list">
+          <div>
+            <dt>{ar ? 'رقم الطلب' : 'Request ID'}</dt>
+            <dd>
+              <bdi dir="ltr">{proof.id}</bdi>
+            </dd>
+          </div>
+          <div>
+            <dt>{ar ? 'إصدار الباقة' : 'Plan version'}</dt>
+            <dd>{proof.planVersion}</dd>
+          </div>
+          <div>
+            <dt>{ar ? 'المبلغ المطلوب' : 'Amount due'}</dt>
+            <dd>
+              <bdi dir="ltr">{usd(proof.amountUsd)}</bdi>
+            </dd>
+          </div>
+        </dl>
+        <TransferDetails proof={proof} />
+      </section>
+    </div>
   );
 }
 
@@ -220,10 +131,16 @@ export function PaymentReview({
   userId,
   proofs,
   plans,
+  pendingTotal,
+  loadMore,
+  fetching,
 }: {
   userId: string;
   proofs: Proof[];
   plans: AnnualPlan[];
+  pendingTotal?: number;
+  loadMore?: () => void;
+  fetching?: boolean;
 }) {
   const { lang } = useLang();
   const ar = lang === 'ar';
@@ -233,46 +150,67 @@ export function PaymentReview({
   const resolved = proofs.filter((p) => p.status !== 'pending_review');
   const renderItem = (proof: Proof) => {
     const active = selected === proof.id;
+    const plan = plans.find((item) => item.code === proof.planCode);
+    const method = ar ? proof.methodNameAr : proof.methodNameEn;
+    const label = active
+      ? ar
+        ? 'إغلاق المراجعة'
+        : 'Close review'
+      : proof.status === 'pending_review'
+        ? ar
+          ? 'عرض الإيصال ومراجعته'
+          : 'Inspect receipt'
+        : ar
+          ? 'عرض الإيصال'
+          : 'View receipt';
     return (
-      <article className="ap-card ap-stack" key={proof.id}>
-        <div className="ap-row">
-          <h4>
-            <bdi>{proof.providerName}</bdi> · {codeLabel(proof.planCode, plans, lang)} ·{' '}
-            <bdi dir="ltr">{usd(proof.amountUsd)}</bdi>
-          </h4>
+      <article className="ap-card ap-stack ap-purchase" key={proof.id}>
+        <button
+          type="button"
+          className="ap-purchase-toggle"
+          aria-label={label}
+          aria-describedby={`purchase-${proof.id}`}
+          aria-expanded={active}
+          onClick={() => {
+            setSaved(false);
+            setSelected(active ? undefined : proof.id);
+          }}
+        >
+          <span className="ap-name">
+            {plan ? <PlanMedal plan={plan} /> : <ReceiptText aria-hidden />}
+            <span id={`purchase-${proof.id}`}>
+              <strong>
+                <bdi>{proof.providerName}</bdi> · {codeLabel(proof.planCode, plans, lang)} ·{' '}
+                <bdi dir="ltr">{usd(proof.amountUsd)}</bdi>
+              </strong>
+              <span className="ap-hint">
+                {method && (
+                  <>
+                    <bdi>{method}</bdi> ·{' '}
+                  </>
+                )}
+                <time dateTime={proof.createdAt}>{dateLabel(proof.createdAt, lang)}</time>
+              </span>
+            </span>
+          </span>
           <TransferStatus proof={proof} />
-        </div>
-        <TransferDetails proof={proof} />
-        {proof.status === 'pending_review' && (
+          <span className="ap-purchase-label">
+            {label}
+            <ChevronDown size={18} aria-hidden />
+          </span>
+        </button>
+        {active && (
           <>
-            <button
-              type="button"
-              className="ap-button"
-              aria-expanded={active}
-              onClick={() => {
-                setSaved(false);
-                setSelected(active ? undefined : proof.id);
+            <PurchaseDetails proof={proof} />
+            <ReceiptInspection
+              key={`${userId}-${proof.status}-${proof.settlementRecorded}`}
+              proof={proof}
+              userId={userId}
+              onSaved={() => {
+                setSelected(undefined);
+                setSaved(true);
               }}
-            >
-              {active
-                ? ar
-                  ? 'إغلاق المراجعة'
-                  : 'Close review'
-                : ar
-                  ? 'عرض الإيصال ومراجعته'
-                  : 'Inspect receipt'}
-            </button>
-            {active && (
-              <InspectPayment
-                key={String(proof.settlementRecorded)}
-                proof={proof}
-                userId={userId}
-                onSaved={() => {
-                  setSelected(undefined);
-                  setSaved(true);
-                }}
-              />
-            )}
+            />
           </>
         )}
       </article>
@@ -280,9 +218,16 @@ export function PaymentReview({
   };
   return (
     <section className="ap-stack">
-      <h3>{ar ? 'دفعات شام كاش قيد المراجعة' : 'Pending ShamCash payments'}</h3>
+      <h3>{ar ? 'طلبات شراء الباقات' : 'Plan purchase requests'}</h3>
+      {pendingTotal != null && pendingTotal > pending.length && pending.length > 0 && (
+        <p className="ap-hint">
+          {ar
+            ? `تظهر أقدم ${pending.length} من أصل ${pendingTotal} طلبًا.`
+            : `Showing the oldest ${pending.length} of ${pendingTotal} requests.`}
+        </p>
+      )}
       {saved && (
-        <p role="status" className="ap-notice ap-good">
+        <p role="status" ref={focusResult} tabIndex={-1} className="ap-notice ap-good">
           {ar ? 'تم تسجيل الإجراء.' : 'Review action recorded.'}
         </p>
       )}
@@ -292,8 +237,25 @@ export function PaymentReview({
         </p>
       )}
       {pending.map(renderItem)}
+      {loadMore &&
+        (pendingTotal == null ? pending.length >= 50 : pendingTotal > pending.length) && (
+          <button type="button" className="ap-button" disabled={fetching} onClick={loadMore}>
+            {fetching
+              ? ar
+                ? 'جارٍ التحديث…'
+                : 'Refreshing…'
+              : ar
+                ? 'عرض المزيد من الطلبات'
+                : 'Load more requests'}
+          </button>
+        )}
       {resolved.length > 0 && (
-        <details>
+        <details
+          onToggle={(event) => {
+            if (!event.currentTarget.open && resolved.some((item) => item.id === selected))
+              setSelected(undefined);
+          }}
+        >
           <summary>{ar ? 'القرارات الأخيرة' : 'Recent decisions'}</summary>
           <div className="ap-stack">{resolved.map(renderItem)}</div>
         </details>

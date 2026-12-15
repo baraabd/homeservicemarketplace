@@ -634,6 +634,9 @@ model ProviderProfile {
   serviceAreaRadiusKm      Int?
   /// Optimistic version of the approved operating area, not device position.
   serviceAreaRevision      Int                              @default(0)
+  /// Records entry into annual billing, including across approved work area changes.
+  // Postgres supplies false. This lets bootstrap insert profiles before the column exists.
+  annualEnrolled           Boolean                          @default(dbgenerated())
   availability             ProviderAvailability             @default(OFFLINE)
   status                   ProviderProfileStatus            @default(DRAFT)
   // Phase 4 — provider onboarding lifecycle timestamps.
@@ -3356,6 +3359,7 @@ enum MoneyPaymentMethod {
   SHAM_CASH
   SYRIATEL_CASH
   CASH_OFFICE
+  MANUAL_EXTERNAL
 }
 
 enum MoneyPaymentIntentStatus {
@@ -4283,6 +4287,18 @@ model AnnualPlanSimulation {
   @@unique([providerProfileId, version])
 }
 
+/// Country checkout destinations. An inactive destination retains historical identity.
+model AnnualPaymentMethod {
+  id          String   @id
+  countryCode String   @db.Char(2)
+  version     Int
+  enabled     Boolean
+  value       Json
+  updatedAt   DateTime @default(now()) @updatedAt
+
+  @@index([countryCode, enabled])
+}
+
 model ShamCashGatewayConfig {
   id        String   @id
   version   Int
@@ -4337,7 +4353,7 @@ model JobExecution {
   @@index([completedAt, autoCloseAt])
 }
 
-/// Independent ShamCash proof snapshots. Ledger, reviewer identity, inspection,
+/// Annual proof snapshots (including legacy ShamCash). Ledger, reviewer identity, inspection,
 /// settlement and annual periods use the existing financial authority tables.
 model ShamCashPaymentSubmission {
   id                 String   @id
@@ -4345,6 +4361,10 @@ model ShamCashPaymentSubmission {
   transactionRef     String
   receiptDigest      String   @db.Char(64)
   gatewayVersion     Int
+  methodId           String   @default("shamcash")
+  methodNameAr       String   @default("شام كاش")
+  methodNameEn       String   @default("ShamCash")
+  countryCode        String   @default("SY") @db.Char(2)
   recipient          String
   indicativeSypShown BigInt?
   status             String   @default("pending_review")

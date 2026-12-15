@@ -1,5 +1,6 @@
 import type {
   AnnualCatalog,
+  AnnualPaymentMethod,
   AnnualSandboxProvider,
   AnnualSandboxView,
   AnnualSandboxChange,
@@ -22,6 +23,20 @@ interface Period {
 export interface Proof {
   id: string;
   providerName: string;
+  methodId?: string;
+  methodNameAr?: string;
+  methodNameEn?: string;
+  gatewayVersion?: number;
+  countryCode?: string;
+  expiresAt?: string | null;
+  providerProfileId?: string;
+  providerPhone?: string | null;
+  providerCity?: string | null;
+  providerHeadline?: string | null;
+  providerEmail?: string | null;
+  providerVerified?: boolean;
+  providerCompletedJobs?: number;
+  providerRating?: number;
   planCode: AnnualPlanCode;
   planVersion: number;
   transactionRef: string;
@@ -41,18 +56,22 @@ export interface Payments {
   next: Period | null;
   proofs: Proof[];
   scannerReady: boolean;
+  legacyMembershipActive?: boolean;
   blockedByOtherEnvironment?: boolean;
   paymentMode?: AnnualCatalog['paymentMode'];
 }
 
 export type ProviderCatalog = Pick<AnnualCatalog, 'plans' | 'shamCash'> & {
   current: AnnualPlan;
+  methods?: AnnualPaymentMethod[];
+  countryCode?: string;
   simulation?: AnnualSandboxView['simulation'];
 };
 
 export const annualKeys = {
   admin: (id: string) => ['admin', 'annual-plans', id] as const,
   sandbox: (adminId: string) => ['admin', 'annual-sandbox', adminId] as const,
+  pending: (id: string) => ['admin', 'annual-pending-count', id] as const,
   queue: (id: string) => ['admin', 'annual-payments', id] as const,
   mine: (id: string) => ['provider', 'annual-plans', id] as const,
 };
@@ -72,8 +91,30 @@ export async function saveGateway(config: ShamCashConfig, reason: string) {
   return (await api.put<ShamCashConfig>(`${admin}/shamcash`, { config, reason })).data;
 }
 
-export async function getReviewQueue(signal: AbortSignal) {
-  const { data } = await api.get<{ proofs: Proof[] }>(`${admin}/payments`, { signal });
+export async function savePaymentMethod(method: AnnualPaymentMethod, reason: string) {
+  return (await api.put<AnnualPaymentMethod>(`${admin}/methods`, { method, reason })).data;
+}
+
+export async function getPendingPaymentCount(signal: AbortSignal) {
+  const { data } = await api.get<{ count: number }>(`${admin}/payments/count`, { signal });
+  if (!Number.isSafeInteger(data?.count) || data.count < 0) throw new Error('Invalid count');
+  return data.count;
+}
+
+export async function analyzeReceipt(id: string, signal: AbortSignal) {
+  const { data } = await api.post<{ transactionRef: string | null; amountUsd: number | null }>(
+    `${admin}/payments/${encodeURIComponent(id)}/analyze`,
+    {},
+    { signal },
+  );
+  return data;
+}
+
+export async function getReviewQueue(signal: AbortSignal, after?: string) {
+  const { data } = await api.get<{ proofs: Proof[] }>(`${admin}/payments`, {
+    signal,
+    ...(after ? { params: { after } } : {}),
+  });
   if (!Array.isArray(data?.proofs)) throw new Error('Invalid receipt queue');
   return data.proofs;
 }
@@ -89,7 +130,7 @@ export async function getReceipt(id: string, signal: AbortSignal) {
 }
 
 type ReviewAction =
-  | { decision: 'approve' | 'reject'; adminNote: string }
+  | { decision: 'approve' | 'reject'; adminNote: string; expiresAt?: string }
   | { transactionRef: string; amountUsd: number };
 
 export async function reviewProof(id: string, action: ReviewAction) {
@@ -119,12 +160,14 @@ export async function submitProof(
   gatewayVersion: number,
   transactionRef: string,
   receipt: File,
+  methodId?: string,
 ) {
   const body = new FormData();
   body.append('planCode', plan.code);
   body.append('planVersion', String(plan.version));
   body.append('gatewayVersion', String(gatewayVersion));
   body.append('transactionRef', transactionRef.trim());
+  if (methodId) body.append('methodId', methodId);
   body.append('receipt', receipt);
   await api.post(`${provider}/payments`, body);
 }

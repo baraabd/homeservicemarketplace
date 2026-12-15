@@ -80,7 +80,7 @@ export function RequestMediaGallery({
         <RequestPhotoViewer
           lang={previewLang}
           photos={photos}
-          title={previewTitle}
+          title={previewTitle ?? ariaLabel}
           captions={resolvedCaptions}
           initialIndex={preview.index}
           opener={preview.opener}

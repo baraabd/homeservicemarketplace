@@ -1,0 +1,73 @@
+.ap-card.ap-purchase {
+  padding: 0;
+  gap: 0;
+  --purchase-padding: clamp(0.875rem, 2cqi, 1.25rem);
+}
+.ap-purchase:has([aria-expanded='true']) {
+  border-color: var(--pv-accent);
+}
+.ap-purchase-toggle {
+  border-radius: inherit;
+  padding: var(--purchase-padding);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  text-align: start;
+  cursor: pointer;
+}
+.ap-purchase-toggle:is(:hover, [aria-expanded='true']) {
+  background: var(--pv-surface-sunken);
+}
+.ap-purchase-toggle[aria-expanded='true'] {
+  border-end-start-radius: 0;
+  border-end-end-radius: 0;
+}
+.ap-purchase-toggle .ap-name {
+  flex: 1 1 20rem;
+}
+.ap-purchase-toggle .ap-hint {
+  display: block;
+  margin-block-start: 0.2rem;
+}
+.ap-purchase-toggle[aria-expanded='true'] .ap-purchase-label svg {
+  transform: rotate(180deg);
+}
+.ap-purchase-label,
+.ap-profile-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  color: var(--pv-accent);
+  font-size: 0.875rem;
+  font-weight: 700;
+}
+.ap-profile-link {
+  min-height: 2.75rem;
+}
+.ap-purchase .ap-order-details,
+.ap-purchase .ap-inspection {
+  padding: var(--purchase-padding);
+}
+.ap-purchase .ap-order-details h4 {
+  display: flex;
+  align-items: center;
+  min-height: 2.75rem;
+}
+.ap-purchase .ap-inspection {
+  border-block-start: 1px solid var(--pv-border);
+}
+.ap-open-receipt {
+  display: grid;
+  width: 100%;
+  gap: 0.75rem;
+  justify-items: center;
+  padding: 0.75rem;
+  border-radius: 0.875rem;
+  background: var(--pv-surface-sunken);
+  cursor: zoom-in;
+}
+.ap-open-receipt .ap-receipt {
+  min-width: 0;
+  max-height: 55svh;
+}

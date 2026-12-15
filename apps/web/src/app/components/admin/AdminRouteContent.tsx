@@ -9,7 +9,6 @@ import { VerificationPolicyPanel } from '../../features/admin-verification/compo
 import { AdminDisputeInbox } from '../../features/disputes/workspace/AdminDisputeInbox';
 import { WorkspacePanel } from '../../features/disputes/workspace/WorkspacePanel';
 import { WorkDashboard, type DeskContext } from '../../features/admin-approvals/WorkDashboard';
-import { FinancialsSection } from './FinancialsSection';
 import { AuditLogsSection } from './AuditLogsSection';
 import { SupportSection } from './SupportSection';
 import { directoryReturn, type AdminRoute } from './admin-routes';
@@ -42,6 +41,11 @@ const AdminProviderReviewWorkspace = lazy(() =>
   import('../../features/admin-provider-review/components/AdminProviderReviewWorkspace').then(
     (module) => ({ default: module.AdminProviderReviewWorkspace }),
   ),
+);
+// The sidebar only needs the pending count. Fetch the reports alongside
+// the purchase queue when the administrator actually opens Finance.
+const FinancialsSection = lazy(() =>
+  import('./FinancialsSection').then((module) => ({ default: module.FinancialsSection })),
 );
 const AdminPlanBuilderScreen = lazy(() =>
   import('../../features/annual-plans/AdminPlanBuilderScreen').then((module) => ({
@@ -174,7 +178,7 @@ export function AdminRouteContent({ route, desk }: { route: AdminRoute; desk?: D
       return (
         <div className="ar-stack">
           <AsyncBoundary>
-            <AdminPlanBuilderScreen />
+            <AdminPlanBuilderScreen initialPanel="payments" />
           </AsyncBoundary>
           <div className="grid gap-3 sm:grid-cols-2">
             <Link className="ar-button" to="/admin/financial-operations">
@@ -184,7 +188,9 @@ export function AdminRouteContent({ route, desk }: { route: AdminRoute; desk?: D
               {lang === 'ar' ? 'مراجعة الدفعات اليدوية' : 'Review manual payments'}
             </Link>
           </div>
-          <FinancialsSection lang={lang} />
+          <AsyncBoundary>
+            <FinancialsSection lang={lang} />
+          </AsyncBoundary>
         </div>
       );
     case 'disputes':

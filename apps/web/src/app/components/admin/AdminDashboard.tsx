@@ -23,6 +23,7 @@ import {
 import { useLang, LangToggle } from '../../i18n/LanguageContext';
 import { useAuthIdentity } from '../../../lib/use-auth-identity';
 import { useAuth } from '../../../lib/auth-provider';
+import { usePendingPaymentsCount } from '../../features/annual-plans/usePendingPaymentsCount';
 import { useSupportStats } from '../../../lib/support/support-api';
 import { useTechnicalStats } from '../../../lib/technical/technical-api';
 import { AdminRouteContent } from './AdminRouteContent';
@@ -51,7 +52,9 @@ export function AdminDashboard() {
   const { lang, dir, darkMode, toggleDarkMode } = useLang();
   const { shellRef, headerRef } = useAdminHeaderOffset();
   const { logout, user } = useAuth();
-  const supportStats = useSupportStats({ enabled: Boolean(user?.roles?.includes('admin')) });
+  const adminAccess = Boolean(user?.roles?.includes('admin'));
+  const supportStats = useSupportStats({ enabled: adminAccess });
+  const pendingPayments = usePendingPaymentsCount(adminAccess ? user?.id : undefined);
   const technicalAccess = Boolean(user?.roles?.includes('technical'));
   const technicalStats = useTechnicalStats(technicalAccess);
   const showTechnicalStats = technicalAccess && !technicalStats.isError;
@@ -133,6 +136,19 @@ export function AdminDashboard() {
         >
           <Icon aria-hidden="true" size={18} className="shrink-0" />
           <span>{isAr ? ar : en}</span>
+          {id === 'financials' && !!pendingPayments && (
+            <span
+              data-testid={mobile ? 'mobile-annual-pending-count' : 'admin-annual-pending-count'}
+              aria-label={
+                isAr
+                  ? `${pendingPayments} طلب شراء باقة قيد المراجعة`
+                  : `${pendingPayments} pending plan purchases`
+              }
+              className="ms-auto rounded-full bg-sky-100 px-2 py-0.5 text-xs font-bold tabular-nums text-sky-950"
+            >
+              {pendingPayments}
+            </span>
+          )}
           {id === 'technical-errors' && showTechnicalStats && technicalStats.data && (
             <span
               data-testid={

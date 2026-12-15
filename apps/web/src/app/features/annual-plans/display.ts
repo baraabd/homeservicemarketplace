@@ -34,6 +34,22 @@ const reasons: Record<string, [string, string]> = {
     'توجد دفعة معلّقة. تواصل مع الدعم قبل تغيير الباقة أو تحويل أي مبلغ.',
     'A payment is pending. Contact support before changing plans or sending money.',
   ],
+  LEGACY_MEMBERSHIP_ACTIVE: [
+    'لديك اشتراك مدفوع ساري المفعول. يمكنك شراء باقة سنوية بعد انتهائه.',
+    'Your current paid subscription must expire before you buy an annual plan.',
+  ],
+  INVALID_EXPIRY: [
+    'اختر تاريخ انتهاء بعد بداية الاشتراك وفي غضون عامين منها.',
+    'Choose an expiry after the subscription starts and within two years of that date.',
+  ],
+  INDEPENDENT_SETTLEMENT_REQUIRED: [
+    'يلزم تسجيل استلام المبلغ واعتماده من مسؤول آخر.',
+    'A second administrator must approve the recorded payment.',
+  ],
+  OCR_UNAVAILABLE: [
+    'تعذّر تحليل الأرقام. يمكنك إدخالها يدويًا.',
+    'Number recognition is unavailable. You can enter the details manually.',
+  ],
   STALE_TERMS: [
     'تغيّرت الباقة أو بيانات التحويل. حدّث الصفحة وتحقق منها قبل المتابعة.',
     'Plan or transfer details changed. Refresh and verify them before continuing.',

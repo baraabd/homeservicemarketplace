@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { Award, BadgeCheck, Building2, Crown, Leaf, ShieldCheck } from 'lucide-react';
 import type { AnnualPlan } from '@homeservicemarketplace/contracts';
+import { countryName } from '../provider-onboarding-v2/copy/market-copy';
 import { useLang } from '../../i18n/LanguageContext';
 import { dateLabel, planName, usd, directoryLabels } from './display';
 import { planBenefits, portfolioLimit } from './plan-benefits';
@@ -56,6 +57,19 @@ export function TransferDetails({ proof }: { proof: Proof }) {
   return (
     <div className="ap-stack ap-small">
       <dl className="ap-list">
+        {(proof.methodNameAr || proof.methodNameEn) && (
+          <div>
+            <dt>{ar ? 'طريقة الدفع' : 'Payment method'}</dt>
+            <dd>
+              <bdi>
+                {ar
+                  ? proof.methodNameAr || proof.methodNameEn
+                  : proof.methodNameEn || proof.methodNameAr}
+              </bdi>
+              {proof.countryCode && <> · {countryName(proof.countryCode, lang)}</>}
+            </dd>
+          </div>
+        )}
         <div>
           <dt>{ar ? 'مرجع التحويل' : 'Transfer reference'}</dt>
           <dd>
@@ -84,6 +98,14 @@ export function TransferDetails({ proof }: { proof: Proof }) {
           <div>
             <dt>{ar ? 'تاريخ القرار' : 'Reviewed'}</dt>
             <dd>{dateLabel(proof.reviewedAt, lang)}</dd>
+          </div>
+        )}
+        {proof.expiresAt && (
+          <div>
+            <dt>{ar ? 'انتهاء الاشتراك' : 'Subscription ends'}</dt>
+            <dd>
+              <time dateTime={proof.expiresAt}>{dateLabel(proof.expiresAt, lang)}</time>
+            </dd>
           </div>
         )}
       </dl>

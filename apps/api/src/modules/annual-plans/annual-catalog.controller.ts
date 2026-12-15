@@ -20,6 +20,12 @@ export class AnnualCatalogAdminController {
     return this.catalog.adminCatalog();
   }
 
+  @Put('methods')
+  @UseGuards(CsrfGuard)
+  method(@CurrentUser() actor: AuthenticatedUser, @Body() body: unknown) {
+    return this.catalog.saveMethod(actor.id, body);
+  }
+
   @Put('shamcash')
   @UseGuards(CsrfGuard)
   gateway(@CurrentUser() actor: AuthenticatedUser, @Body() body: unknown) {

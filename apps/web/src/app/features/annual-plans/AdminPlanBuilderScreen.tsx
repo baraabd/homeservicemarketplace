@@ -1,11 +1,11 @@
 import { lazy, useState } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Clock3,
   FlaskConical,
   Layers3,
   Pencil,
-  QrCode,
+  WalletCards,
   Receipt,
   RefreshCw,
   ShieldCheck,
@@ -24,6 +24,9 @@ import { dateLabel, describeError, planName } from './display';
 import { PlanEditor } from './PlanEditor';
 import { CommissionBadge, PlanCard } from './PlanCard';
 import { PaymentReview } from './PaymentReview';
+import { usePendingPaymentsCount } from './usePendingPaymentsCount';
+import { PaymentMethods } from './PaymentMethods';
+import { isCountryMethod, methodName } from './payment-settings';
 import './annual-plans.css';
 
 const SpecialtyQueue = lazy(() =>
@@ -47,8 +50,13 @@ function History({ items }: { items: AnnualPlanAudit[] }) {
         return (
           <details className="ap-card" key={item.id}>
             <summary>
-              {'code' in item.next ? planName(item.next, lang) : ar ? 'شام كاش' : 'ShamCash'} ·{' '}
-              {ar ? 'إصدار' : 'Version'} {item.version} · {dateLabel(item.createdAt, lang)}
+              <bdi>
+                {'code' in item.next ? planName(item.next, lang) : methodName(item.next, lang)}
+              </bdi>{' '}
+              {'code' in item.next ? null : (
+                <bdi>{isCountryMethod(item.next) ? item.next.countryCode : 'SY'}</bdi>
+              )}{' '}
+              · {ar ? 'إصدار' : 'Version'} {item.version} · {dateLabel(item.createdAt, lang)}
             </summary>
             <p>
               <bdi>{item.reason}</bdi>
@@ -85,13 +93,18 @@ const SubscriptionSandbox = lazy(() =>
 
 type Panel = 'sandbox' | 'plans' | 'gateway' | 'payments' | 'history' | 'specialties' | 'jobs';
 
-export function AdminPlanBuilderScreen() {
+export function AdminPlanBuilderScreen({
+  initialPanel = 'plans',
+}: {
+  initialPanel?: 'plans' | 'payments';
+}) {
   const { lang, dir } = useLang();
   const ar = lang === 'ar';
   const { user } = useAuth();
   const client = useQueryClient();
   const id = user?.id ?? '';
-  const [panel, setPanel] = useState<Panel>('plans');
+  const [panel, setPanel] = useState<Panel>(initialPanel);
+  const [country, setCountry] = useState('SY');
   const [editing, setEditing] = useState<AnnualPlan | ShamCashConfig>();
   const [saved, setSaved] = useState(false);
   const enabled = !!user?.roles?.includes('admin');
@@ -102,35 +115,46 @@ export function AdminPlanBuilderScreen() {
     retry: false,
     staleTime: 0,
   });
-  const queue = useQuery({
+  const queue = useInfiniteQuery({
     queryKey: annualKeys.queue(id),
-    queryFn: ({ signal }) => getReviewQueue(signal),
-    enabled,
+    initialPageParam: undefined as string | undefined,
+    queryFn: ({ signal, pageParam }) => getReviewQueue(signal, pageParam),
+    // Recent decisions are only on the first page. Always advance from a pending order.
+    getNextPageParam: (page) =>
+      page.filter((entry) => entry.status === 'pending_review').at(-1)?.id,
+    enabled: enabled && panel === 'payments',
     retry: false,
     refetchInterval: (query) => (query.state.error ? false : 30000),
     gcTime: 0,
   });
-  const count = queue.data?.filter((p) => p.status === 'pending_review').length;
+  const pendingTotal = usePendingPaymentsCount(enabled ? id : undefined, false);
+  const proofs = queue.data?.pages.flat();
+  const count = pendingTotal ?? proofs?.filter((p) => p.status === 'pending_review').length;
   const sandboxEnabled =
     catalog.data?.paymentMode === 'SANDBOX' && catalog.data.sandboxEnabled === true;
+  const methods = catalog.data?.methods;
   const tabs = [
     ['plans', Layers3, ar ? 'الباقات' : 'Plans'],
     ['sandbox', FlaskConical, ar ? 'اختبار الاشتراكات' : 'Test subscriptions'],
-    ['payments', Receipt, ar ? 'الإيصالات' : 'Receipts'],
-    ['gateway', QrCode, ar ? 'شام كاش' : 'ShamCash'],
+    ['payments', Receipt, ar ? 'طلبات الشراء' : 'Receipts'],
+    [
+      'gateway',
+      WalletCards,
+      methods ? (ar ? 'وسائل الدفع' : 'Payment methods') : ar ? 'شام كاش' : 'ShamCash',
+    ],
     ['history', Clock3, ar ? 'سجل التغييرات' : 'History'],
     ['specialties', ShieldCheck, ar ? 'التخصصات' : 'Specialties'],
     ['jobs', Clock3, ar ? 'الأعمال النقدية' : 'Cash jobs'],
   ] as const;
   const active = catalog.data?.plans.filter((p) => p.isActive) ?? [];
   const closed = catalog.data?.plans.filter((p) => !p.isActive) ?? [];
-  const edit = (plan: AnnualPlan) => {
+  const edit = (plan: AnnualPlan | ShamCashConfig) => {
     setSaved(false);
     setEditing(plan);
   };
   const cancel = () => {
     setEditing(undefined);
-    setPanel('plans');
+    if (!methods && panel === 'gateway') setPanel('plans');
   };
   const onSaved = async () => {
     await client.invalidateQueries({ queryKey: annualKeys.admin(id) });
@@ -161,9 +185,7 @@ export function AdminPlanBuilderScreen() {
       <div className="ap-row">
         <div>
           <h2>{ar ? 'اشتراكات المهنيين' : 'Provider subscriptions'}</h2>
-          <p className="ap-hint">
-            {ar ? 'سوريا · باقات سنوية بالدولار' : 'Syria · Annual plans in USD'}
-          </p>
+          <p className="ap-hint">{ar ? 'باقات سنوية بالدولار' : 'Annual plans in USD'}</p>
         </div>
         <CommissionBadge />
       </div>
@@ -179,7 +201,7 @@ export function AdminPlanBuilderScreen() {
                 onClick={() => {
                   setPanel(key);
                   setSaved(false);
-                  if (key === 'gateway' && catalog.data) setEditing(catalog.data.shamCash);
+                  if (key === 'gateway' && !methods && catalog.data) edit(catalog.data.shamCash);
                 }}
               >
                 <Icon size={16} aria-hidden />
@@ -191,7 +213,8 @@ export function AdminPlanBuilderScreen() {
             type="button"
             onClick={() => {
               void catalog.refetch();
-              void queue.refetch();
+              if (panel === 'payments') void queue.refetch();
+              void client.invalidateQueries({ queryKey: annualKeys.pending(id) });
               if (panel === 'sandbox')
                 void client.invalidateQueries({ queryKey: annualKeys.sandbox(id) });
             }}
@@ -205,15 +228,22 @@ export function AdminPlanBuilderScreen() {
       {catalog.data?.paymentMode === 'DISABLED' && (
         <p className="ap-notice ap-wait" role="status">
           {ar
-            ? 'التحصيل الفعلي معطّل على الخادم. يمكنك إعداد الباقات وبيانات شام كاش وحفظها.'
+            ? 'التحصيل الفعلي معطّل على الخادم. يمكنك إعداد الباقات ووسائل الدفع وحفظها.'
             : 'Live collection is off on the server. You can still configure plans and payment details.'}
         </p>
       )}
       {catalog.data?.paymentMode === 'SANDBOX' && panel !== 'sandbox' && (
         <p className="ap-notice ap-wait" role="status">
           {ar
-            ? 'بيئة اختبار. استخدم حسابًا وإيصالات تجريبية فقط.'
-            : 'Test environment. Use a test account and sample receipts only.'}
+            ? 'بيئة اختبار. استخدم حسابات وروابط دفع وإيصالات تجريبية فقط.'
+            : 'Test environment. Use only test accounts, test payment links and sample receipts.'}
+        </p>
+      )}
+      {catalog.data?.scannerReady === false && panel === 'gateway' && (
+        <p className="ap-notice ap-wait" role="status">
+          {ar
+            ? 'فحص الإيصالات متوقف على الخادم. يمكنك حفظ الإعدادات، وسيبقى إرسال الإيصالات متوقفًا حتى عودة الفحص.'
+            : 'Receipt scanning is unavailable. You can save settings, but providers cannot submit receipts until scanning is restored.'}
         </p>
       )}
       {saved && (
@@ -237,6 +267,17 @@ export function AdminPlanBuilderScreen() {
         </p>
       ) : !catalog.data ? (
         <p role="status">{ar ? 'جارٍ تحميل الباقات…' : 'Loading plans…'}</p>
+      ) : panel === 'gateway' && methods && !editing ? (
+        <PaymentMethods
+          shamCash={catalog.data.shamCash}
+          methods={methods}
+          country={country}
+          onCountry={(code) => {
+            setCountry(code);
+            setSaved(false);
+          }}
+          onEdit={edit}
+        />
       ) : editing || panel === 'gateway' ? (
         <PlanEditor
           initial={editing ?? catalog.data.shamCash}
@@ -262,20 +303,29 @@ export function AdminPlanBuilderScreen() {
           <p role="alert" className="ap-notice ap-bad">
             {describeError(queue.error, lang)}
           </p>
-        ) : queue.data ? (
-          <PaymentReview userId={id} proofs={queue.data} plans={catalog.data.plans} />
+        ) : proofs ? (
+          <PaymentReview
+            pendingTotal={pendingTotal}
+            loadMore={queue.hasNextPage ? () => void queue.fetchNextPage() : undefined}
+            fetching={queue.isFetching}
+            userId={id}
+            proofs={proofs}
+            plans={catalog.data.plans}
+          />
         ) : (
           <p role="status">{ar ? 'جارٍ تحميل الإيصالات…' : 'Loading receipts…'}</p>
         )
       ) : (
         <>
-          {catalog.data.paymentMode !== 'DISABLED' && !catalog.data.shamCash.enabled && (
-            <p className="ap-notice ap-wait">
-              {ar
-                ? 'الدفع متوقف. اضبط حساب شام كاش ورمز التحويل قبل استقبال الاشتراكات المدفوعة.'
-                : 'Payments are paused. Configure the ShamCash account and QR code to accept paid subscriptions.'}
-            </p>
-          )}
+          {catalog.data.paymentMode !== 'DISABLED' &&
+            !catalog.data.shamCash.enabled &&
+            !methods?.some((method) => method.enabled) && (
+              <p className="ap-notice ap-wait">
+                {ar
+                  ? 'الدفع متوقف. اختر البلد وفعّل وسيلة دفع لاستقبال الاشتراكات المدفوعة.'
+                  : 'Payments are paused. Choose a country and enable a payment method to accept subscriptions.'}
+              </p>
+            )}
           <div className="ap-plans">{active.map(renderPlan)}</div>
           {closed.length > 0 && (
             <details className="ap-card">

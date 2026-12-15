@@ -23,6 +23,7 @@ export const marketplaceProfileFields = {
   profileImageUrl: true,
   avatarUrl: true,
   serviceAreaCity: true,
+  annualEnrolled: true,
   serviceAreaCountry: true,
   serviceAreaCountryCode: true,
   ratingAvg: true,

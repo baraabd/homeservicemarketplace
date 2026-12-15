@@ -74,6 +74,7 @@ async function lockedContext(tx: PrismaTx, providerId: string, categoryId: strin
   const provider = await tx.providerProfile.findFirst({
     where: { id: providerId, deletedAt: null },
     select: {
+      annualEnrolled: true,
       serviceAreaCountryCode: true,
       serviceAreaCountry: true,
       status: true,

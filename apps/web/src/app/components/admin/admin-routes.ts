@@ -78,6 +78,7 @@ export function directoryReturn(search: string) {
   const target = new URLSearchParams(search).get('returnTo');
   return target &&
     (target === '/admin' ||
+      target === '/admin/financials' ||
       /^\/admin\/(providers|reviews|users|identity-cases|work-area-changes)(\?[^#]*)?$/.test(
         target,
       ))

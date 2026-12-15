@@ -1,0 +1,250 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import MockAdapter from 'axios-mock-adapter';
+import type { AnnualPaymentMethod, ShamCashConfig } from '@homeservicemarketplace/contracts';
+import { api } from '../../../lib/api';
+import { LanguageProvider } from '../../i18n/LanguageContext';
+import { AdminPlanBuilderScreen } from './AdminPlanBuilderScreen';
+import { changedFields } from './audit';
+import { newMethod } from './payment-settings';
+
+vi.mock('../../../lib/auth-provider', () => ({
+  useAuth: () => ({ user: { id: 'admin-1', roles: ['admin'] } }),
+}));
+
+const admin = '/v1/admin/annual-plans';
+const shamCash: ShamCashConfig = {
+  version: 3,
+  enabled: false,
+  instructionsAr: '',
+  instructionsEn: '',
+  qrImageUrl: '',
+  recipientLabel: '',
+  sypPerUsd: null,
+};
+const payment = {
+  ...newMethod('SA', 'LINK', 'مدى', 'mada'),
+  id: 'b8b2f232-a280-408b-adc9-d931382537fd',
+  enabled: true,
+  version: 7,
+  recipientLabel: 'Operator',
+  checkoutUrl: 'https://payments.example.test/{plan}?usd={amount}',
+};
+let mock: MockAdapter;
+let client: QueryClient;
+
+beforeEach(() => {
+  mock = new MockAdapter(api);
+  mock.onGet(admin + '/payments').reply(200, { proofs: [] });
+  mock.onGet(admin + '/payments/count').reply(200, { count: 53 });
+  client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+});
+
+afterEach(() => {
+  cleanup();
+  client.clear();
+  mock.restore();
+  localStorage.removeItem('hsm.lang');
+});
+
+function button(name: string) {
+  return screen.getByRole('button', { name });
+}
+
+function fill(label: string, value: string) {
+  fireEvent.change(screen.getByLabelText(label), { target: { value } });
+}
+
+async function start(methods: AnnualPaymentMethod[] = [], lang = 'en') {
+  localStorage.setItem('hsm.lang', lang);
+  const catalog = {
+    plans: [],
+    methods,
+    paymentMode: 'SANDBOX',
+    history: [],
+    shamCash,
+    scannerReady: false,
+  };
+  mock.onGet(admin).reply(200, catalog);
+  mock.onPut(admin + '/methods').reply((request) => {
+    const { method } = JSON.parse(request.data);
+    const saved = { ...method, id: payment.id, version: method.version + 1 };
+    mock.onGet(admin).reply(200, { ...catalog, methods: [saved] });
+    return [200, saved];
+  });
+  render(
+    <QueryClientProvider client={client}>
+      <LanguageProvider>
+        <AdminPlanBuilderScreen initialPanel="payments" />
+      </LanguageProvider>
+    </QueryClientProvider>,
+  );
+  fireEvent.click(
+    await screen.findByRole('button', { name: lang === 'ar' ? 'وسائل الدفع' : 'Payment methods' }),
+  );
+}
+
+function enableAndExplain() {
+  fireEvent.click(screen.getByLabelText('Enable method in this country'));
+  fill('Recipient name or account number', 'Operator');
+  fill('Reason for change', '  Approved for testing  ');
+}
+
+async function save() {
+  const action = button('Save changes');
+  expect(action).toBeEnabled();
+  fireEvent.click(action);
+  await screen.findByText('Changes saved and new version recorded.');
+  expect(mock.history.put).toHaveLength(1);
+  return JSON.parse(mock.history.put[0].data);
+}
+
+describe('Annual payment settings', () => {
+  it('scopes options and Arabic templates by country without activating a gateway', async () => {
+    await start([], 'ar');
+    expect(screen.getByRole('button', { name: /طلبات الشراء.*53/ })).toBeVisible();
+    expect(screen.getByText(/فحص الإيصالات متوقف/)).toBeVisible();
+    expect(button('تعديل شام كاش')).toBeVisible();
+    expect(button('سيريتل كاش')).toBeVisible();
+    expect(button('بايميرا')).toBeVisible();
+    fill('بلد المهني', 'SA');
+    expect(screen.queryByText('شام كاش')).toBeNull();
+    for (const name of [
+      'مدى',
+      'Apple Pay',
+      'STC Pay',
+      'Google Pay',
+      'Samsung Pay',
+      'Visa',
+      'Mastercard',
+      'American Express',
+      'تابي',
+      'تمارا',
+      'سداد',
+      'تحويل بنكي',
+      'الدفع عند الاستلام',
+    ]) {
+      expect(button(name)).toBeVisible();
+    }
+    expect(screen.getByText('Stripe')).toBeVisible();
+    expect(screen.queryByRole('button', { name: /Stripe/ })).toBeNull();
+    expect(mock.history.put).toHaveLength(0);
+  });
+
+  it('disables a Saudi method by id and version and returns to the selected country', async () => {
+    await start([payment]);
+    fill('Provider country', 'SA');
+    fireEvent.click(button('Edit mada'));
+    expect(screen.queryByLabelText('SYP per USD (optional)')).toBeNull();
+    fireEvent.click(screen.getByLabelText('Enable method in this country'));
+    expect(button('Save changes')).toBeDisabled();
+    fill('Reason for change', 'Pending approval');
+    expect(await save()).toEqual({
+      method: { ...payment, enabled: false },
+      reason: 'Pending approval',
+    });
+    expect(screen.getByLabelText('Provider country')).toHaveValue('SA');
+    expect(screen.getByText(/Purchases are paused here/)).toBeVisible();
+  });
+
+  it('protects hosted links and requires an indicative rate for a Syrian pound template', async () => {
+    await start();
+    fireEvent.click(button('Paymera'));
+    expect(screen.getByLabelText('Enable method in this country')).not.toBeChecked();
+    enableAndExplain();
+    for (const invalid of [
+      'http://payments.example.test',
+      'https://{plan}.example.test',
+      'https://user:pass@example.test',
+      'https://buy.stripe.com/x',
+      'https://example.test/{invalid}',
+    ]) {
+      fill('Approved checkout URL', invalid);
+      expect(button('Save changes')).toBeDisabled();
+    }
+    const checkoutUrl = 'https://payments.example.test/{plan}?total={amountSyp}';
+    fill('Approved checkout URL', checkoutUrl);
+    expect(button('Save changes')).toBeDisabled();
+    fill('SYP per USD (optional)', '120');
+    expect(screen.queryByRole('link')).toBeNull();
+    expect(await save()).toEqual({
+      method: {
+        ...newMethod('SY', 'LINK', 'بايميرا', 'Paymera'),
+        enabled: true,
+        recipientLabel: 'Operator',
+        checkoutUrl,
+        sypPerUsd: 120,
+      },
+      reason: 'Approved for testing',
+    });
+  });
+
+  it('requires a loaded QR and preserves the Syriatel rail when its label changes', async () => {
+    await start();
+    fireEvent.click(button('Syriatel Cash'));
+    enableAndExplain();
+    fill('Or HTTPS URL for the QR image', 'https://media.example.test/account.png');
+    expect(button('Save changes')).toBeDisabled();
+    fireEvent.load(screen.getByAltText('Syriatel Cash transfer QR code'));
+    expect(button('Save changes')).toBeEnabled();
+    expect(screen.getByLabelText('Payment type')).toBeDisabled();
+    fill('English method name', 'Syriatel wallet');
+    expect((await save()).method).toMatchObject({
+      kind: 'QR',
+      qrImageUrl: 'https://media.example.test/account.png',
+      nameEn: 'Syriatel wallet',
+      rail: 'SYRIATEL_CASH',
+    });
+  });
+
+  it('requires an address and at least one exterior photo for enabled offices', async () => {
+    await start();
+    fireEvent.click(button('Cash at the office'));
+    enableAndExplain();
+    fill('Office address', 'Aleppo, Main Street');
+    expect(button('Save changes')).toBeDisabled();
+    fireEvent.click(button('Add exterior photo'));
+    fill('Exterior photo URL 1', 'http://media.example.test/broken.png');
+    expect(button('Save changes')).toBeDisabled();
+    const photo = 'https://media.example.test/office.png';
+    fill('Exterior photo URL 1', photo);
+    fireEvent.click(button('Add exterior photo'));
+    expect(button('Save changes')).toBeDisabled();
+    fireEvent.click(button('Remove photo 2'));
+    expect((await save()).method).toMatchObject({
+      kind: 'OFFICE',
+      officeAddress: 'Aleppo, Main Street',
+      officePhotos: [photo],
+    });
+  });
+
+  it('supports saving custom methods as hidden drafts and blocks reserved names', async () => {
+    await start();
+    fill('Provider country', 'JO');
+    fireEvent.click(button('Custom method'));
+    fill('Arabic method name', 'وسيلة محلية');
+    fill('English method name', 'Stripe');
+    fill('Reason for change', 'New draft');
+    expect(button('Save changes')).toBeDisabled();
+    fill('English method name', 'Local method');
+    expect((await save()).method).toMatchObject({
+      countryCode: 'JO',
+      enabled: false,
+      version: 0,
+      id: '',
+      nameEn: 'Local method',
+    });
+  });
+
+  it('keeps link parameters and office media out of the admin history', () => {
+    const fields = changedFields(null, payment, 'en');
+    expect(fields).toContainEqual({
+      key: 'checkoutUrl',
+      label: 'Checkout page',
+      previous: '—',
+      next: 'payments.example.test',
+    });
+    expect(changedFields(payment, { ...payment, officePhotos: [] }, 'en')).toEqual([]);
+  });
+});

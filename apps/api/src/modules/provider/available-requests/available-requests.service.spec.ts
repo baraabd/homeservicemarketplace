@@ -44,6 +44,7 @@ function makeProfile(
   return {
     id: 'pp-provider-1',
     userId: 'user-provider-1',
+    annualEnrolled: false,
     serviceAreaCity: 'Riyadh',
     serviceAreaCountry: 'Saudi Arabia',
     serviceAreaCountryCode: 'SA',

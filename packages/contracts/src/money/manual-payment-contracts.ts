@@ -1,7 +1,7 @@
-import type { MoneyContractVersion, MoneyWire, PaymentMethod } from './index';
+import type { MoneyContractVersion, MoneyWire, PurchasePaymentMethod } from './index';
 
 /** Additive R30 wire surface. Policy, amounts and available actions are server-owned. */
-export type ManualPaymentMethodV1 = Exclude<PaymentMethod, 'STRIPE'>;
+export type ManualPaymentMethodV1 = Exclude<PurchasePaymentMethod, 'STRIPE'>;
 export type ManualPaymentActionV1 =
   | 'UPLOAD_RECEIPT'
   | 'SUBMIT'

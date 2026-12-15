@@ -72,6 +72,7 @@ export function toProviderProfileSummary(
           : { status: 'UNAVAILABLE', reason: 'MARKET_PRICING_UNAVAILABLE' },
     serviceAreaCountry: canonicalCountryName(country) ?? row.serviceAreaCountry,
     serviceAreaCountryCode: country,
+    ...(row.annualEnrolled && { annualEnrolled: true }),
     serviceAreaRevision: row.serviceAreaRevision ?? 0,
     serviceAreaLat: row.serviceAreaLat,
     serviceAreaLng: row.serviceAreaLng,

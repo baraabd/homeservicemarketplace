@@ -240,6 +240,46 @@ run(
       await expect(directory.profile(customer, a.directoryHandle, 'ar')).rejects.toMatchObject({
         status: 404,
       });
+
+      // Reuse the transaction-local catalog to isolate enrollment from payment.
+      // The buyer's city still has to match the request's actual country.
+      const riyadh = await db.city.create({
+        data: { cityKey: 'riyadh', labelEn: 'Riyadh', labelAr: 'الرياض', countryCode: 'SA' },
+      });
+      await db.providerProfile.update({
+        where: { id: b.id },
+        data: {
+          serviceAreaCountryCode: 'SA',
+          serviceAreaCountry: 'Saudi Arabia',
+          serviceAreaCity: riyadh.labelEn,
+          serviceAreaCityKey: riyadh.cityKey,
+          serviceAreaCityId: riyadh.id,
+        },
+      });
+      expect(await directory.card(second)).toEqual({ handle: null });
+      await db.providerProfile.update({ where: { id: b.id }, data: { annualEnrolled: true } });
+      expect(await directory.card(second)).toEqual({ handle: b.directoryHandle });
+      const direct = {
+        ...body,
+        idempotencyKey: randomUUID(),
+        targetProviderHandle: b.directoryHandle,
+      };
+      await expect(requests.create(customer, direct)).rejects.toMatchObject({ status: 400 });
+      const saudi = await requests.create(customer, {
+        ...direct,
+        manualAddress: { ...body.manualAddress, city: 'Riyadh', country: 'SA' },
+      });
+      expect((await feed.detail(second, saudi.id)).isDirectBooking).toBe(true);
+      const audience = new RequestAvailableAudience(providers, capability);
+      const location = { cityKey: 'riyadh', countryCode: 'SA', lat: null, lng: null };
+      const candidates = await audience.candidates(
+        { categoryId, location, excludeSeekerUserId: customer, targetProviderId: b.id, take: 10 },
+        db,
+      );
+      const live = await db.serviceRequest.findUniqueOrThrow({ where: { id: saudi.id } });
+      expect(await audience.decide(candidates, location, customer, db, live)).toMatchObject([
+        { id: b.id, annualEnrolled: true },
+      ]);
       throw rollback;
     };
     try {
