@@ -14,9 +14,13 @@ import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { envSchema } from '../../src/config/env.schema';
+import { makeTestSecret } from '../support/test-secrets';
+import { ensureLocalRootMarker } from '../../src/infrastructure/storage/storage-root';
+import { localRestrictedContent } from '../../src/infrastructure/storage/local-restricted-object';
 import request from 'supertest';
 
-import { acquireAdvisoryLock, fixturePrefix, type HeldLock } from '../support/db-isolation';
+import { acquireAdvisoryLocks, fixturePrefix, type HeldLock } from '../support/db-isolation';
 
 // Sprint 9B.3 — the restricted evidence upload lifecycle, end to end.
 //
@@ -80,6 +84,7 @@ d('Restricted evidence upload (real Postgres, real storage)', () => {
   const POLICY = `2099.02-${P.replace(/-$/, '')}-v1`;
 
   let storageRoot: string;
+  let workspaceConfig: Record<string, unknown> | undefined;
   let lifecycleLock: HeldLock;
 
   const REQUIREMENTS = {
@@ -157,7 +162,11 @@ d('Restricted evidence upload (real Postgres, real storage)', () => {
   }
 
   beforeAll(async () => {
-    lifecycleLock = await acquireAdvisoryLock('providerLifecycle', 'shared');
+    // A global scan sweep must not decide a newly finalized test document.
+    lifecycleLock = await acquireAdvisoryLocks([
+      { resource: 'providerLifecycle', mode: 'shared' },
+      { resource: 'mediaAssets', mode: 'shared' },
+    ]);
 
     const db =
       require('@homeservicemarketplace/database') as typeof import('@homeservicemarketplace/database');
@@ -201,7 +210,10 @@ d('Restricted evidence upload (real Postgres, real storage)', () => {
     // Real config values, except the storage root, which points at a temp dir
     // so the suite writes real files without touching a developer's tree.
     const config = {
-      get: (k: string) => (k === 'RESTRICTED_STORAGE_DIR' ? storageRoot : undefined),
+      get: (k: string) => {
+        if (workspaceConfig) return workspaceConfig[k];
+        return k === 'RESTRICTED_STORAGE_DIR' ? storageRoot : undefined;
+      },
     };
 
     const moduleRef = await Test.createTestingModule({
@@ -484,9 +496,116 @@ d('Restricted evidence upload (real Postgres, real storage)', () => {
       expect(await prisma.verificationDocument.count({ where: { caseId: CASE_A } })).toBe(1);
     });
 
+    it('restarts an unclaimed slot when switching from an invalid PDF to a camera image', async () => {
+      const first = await preparePdf();
+      await putContent(first, EXE, 'application/pdf').expect(400);
+      const next = await prepare({
+        kind: 'INDIVIDUAL_IDENTITY',
+        declaredMimeType: 'image/png',
+        filename: 'identity.png',
+        sizeBytes: PNG.length,
+      }).expect(200);
+      const id = next.body.assetId;
+      expect(id).not.toBe(first);
+      await putContent(first, PDF, 'application/pdf').expect(404);
+      await putContent(id, PNG, 'image/png').expect(200);
+      await finalize(id).expect(200);
+      expect(await prisma.mediaAsset.findUnique({ where: { id } })).toMatchObject({
+        originalFilename: 'identity.png',
+        storageKey: expect.stringMatching(/\.png$/),
+        declaredMimeType: 'image/png',
+        detectedMimeType: 'image/png',
+      });
+    });
+
+    it.each([
+      { mode: 'launcher', native: true },
+      { mode: 'direct', native: undefined },
+      { mode: 'direct-retry', native: false },
+    ])('stores an identity once across two private stores ($mode)', async ({ mode, native }) => {
+      const repo = join(storageRoot, mode);
+      const api = join(repo, 'apps', 'api');
+      const primary = join(repo, '.restricted-uploads');
+      const legacy = join(api, '.restricted-uploads');
+      await mkdir(api, { recursive: true });
+      await writeFile(
+        join(repo, 'package.json'),
+        JSON.stringify({ name: 'homeservicemarketplace' }),
+      );
+      await writeFile(join(repo, 'pnpm-workspace.yaml'), 'packages: []');
+      await ensureLocalRootMarker(primary, 'restricted');
+      await ensureLocalRootMarker(legacy, 'restricted');
+      const previous = join(legacy, 'verification', 'previous', 'old.png');
+      await mkdir(dirname(previous), { recursive: true });
+      await writeFile(previous, PNG);
+      const local = {
+        NODE_ENV: 'development',
+        APP_ENV: 'dev',
+        STORAGE_DRIVER: 'local',
+        DATABASE_URL: 'postgresql://127.0.0.1:5432/local',
+        JWT_ACCESS_SECRET: makeTestSecret('identity-local-recovery'),
+      };
+      const { default: sharp } = await import('sharp');
+      // The XMP padding makes this synthetic PNG match the reported 641,201-byte upload.
+      const image = await sharp({
+        create: { width: 533, height: 400, channels: 3, background: '#376589' },
+      })
+        .withXmp('<x:xmpmeta xmlns:x="adobe:ns:meta/">' + ' '.repeat(50) + '</x:xmpmeta>')
+        .png({ compressionLevel: 0 })
+        .toBuffer();
+      const cwd = jest.spyOn(process, 'cwd').mockReturnValue(api);
+      try {
+        workspaceConfig = envSchema.parse({ ...local, NATIVE_LOCAL_MEDIA: native });
+        const input = {
+          kind: 'INDIVIDUAL_IDENTITY',
+          declaredMimeType: 'image/png',
+          filename: 'identity.png',
+          sizeBytes: image.length,
+        };
+        const {
+          body: { assetId },
+        } = await prepare(input).expect(200);
+        const { storageKey } = await prisma.mediaAsset.findUniqueOrThrow({
+          where: { id: assetId },
+        });
+        if (mode === 'launcher') {
+          const obstruction = join(primary, 'verification');
+          await writeFile(obstruction, 'occupied');
+          const outage = await putContent(assetId, image, 'image/png').expect(503);
+          expect(outage.text).not.toContain(repo);
+          await rm(obstruction);
+        } else if (mode === 'direct-retry') {
+          // Explicit single-store mode reproduces the old ambiguous-root refusal.
+          for (let attempt = 0; attempt < 4; attempt++) {
+            const outage = await putContent(assetId, image, 'image/png').expect(503);
+            expect(outage.body.error.details.reason).toBe('MEDIA_STORAGE_MISCONFIGURED');
+            expect(outage.text).not.toContain(repo);
+            expect((await prepare(input).expect(200)).body.assetId).toBe(assetId);
+          }
+          // Reopen using the actual direct-start defaults, with both stores intact.
+          workspaceConfig = envSchema.parse(local);
+        }
+        const retry = await prepare(input).expect(200);
+        expect(retry.body.assetId).toBe(assetId);
+        await putContent(assetId, image, 'image/png').expect(200);
+        cwd.mockReturnValue(repo);
+        await putContent(assetId, image, 'image/png').expect(200);
+        const saved = await finalize(assetId).expect(200);
+        expect(saved.body.scanState).toBe('PENDING');
+        expect((await finalize(assetId).expect(200)).body.documentId).toBe(saved.body.documentId);
+        expect(await prisma.verificationDocument.count({ where: { caseId: CASE_A } })).toBe(1);
+        const content = await localRestrictedContent(join(primary, storageKey));
+        expect((await readFile(content!)).equals(image)).toBe(true);
+        expect(await readFile(previous)).toEqual(PNG);
+        expect(await localRestrictedContent(join(legacy, storageKey))).toBeNull();
+        expect(existsSync(join(repo, '.media-uploads'))).toBe(false);
+      } finally {
+        workspaceConfig = undefined;
+        cwd.mockRestore();
+      }
+    });
+
     it('two concurrent prepares produce exactly one preparation', async () => {
-      // The read-then-write the service cannot win on its own; the partial
-      // unique index arbitrates.
       const [a, b] = await Promise.all([
         prepare({
           kind: 'INDIVIDUAL_IDENTITY',
@@ -502,6 +621,7 @@ d('Restricted evidence upload (real Postgres, real storage)', () => {
       expect(a.status).toBe(200);
       expect(b.status).toBe(200);
       expect(a.body.assetId).toBe(b.body.assetId);
+      expect([a.body.created, b.body.created].sort()).toEqual([false, true]);
 
       const open = await prisma.mediaAsset.count({
         where: { verificationCaseId: CASE_A, uploadCompletedAt: null, deletedAt: null },

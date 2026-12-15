@@ -125,15 +125,15 @@ export function assertMarkerNamespace(
 
 export interface ResolvedLocalRoot {
   path: string;
-  /** Only the native public adapter may resolve individual keys across both roots. */
-  legacyPublicPath?: string;
+  /** Only adapters that check both stores for each native development key opt in. */
+  legacyPath?: string;
   source: 'configured' | 'workspace-default' | 'legacy-workspace-default' | 'cwd-default';
 }
 
 export function resolveLocalRoot(
   configured: string | undefined,
   defaultDirName: string,
-  options: { nativePublic?: boolean } = {},
+  options: { nativeNamespace?: () => 'public' | 'restricted' | undefined } = {},
 ): ResolvedLocalRoot {
   // A copied Compose setting on native Windows resolves to e.g. C:\var,
   // outside the project. Only ignore the two known Linux container paths
@@ -170,12 +170,16 @@ export function resolveLocalRoot(
     const canonicalEmpty = isEmptyLocalRoot(canonical);
     const legacyEmpty = isEmptyLocalRoot(legacy);
     if (!canonicalEmpty && !legacyEmpty) {
-      // A native developer may have uploaded from both working directories
-      // before roots were anchored. Return BOTH locations only to the caller
-      // that checks both per public key. Identity storage and single-root
-      // consumers (including the storage doctor) must still refuse ambiguity.
-      if (options.nativePublic && defaultDirName === '.media-uploads') {
-        return { path: canonical, legacyPublicPath: legacy, source: 'workspace-default' };
+      // A single-root consumer (including the storage doctor) must still
+      // refuse ambiguity. Native adapters check both stores for each key.
+      // Only ask for dev settings here. Workers with an explicit root use
+      // a strict configuration that deliberately excludes those settings.
+      const namespace = options.nativeNamespace?.();
+      if (
+        (namespace === 'public' && defaultDirName === '.media-uploads') ||
+        (namespace === 'restricted' && defaultDirName === '.restricted-uploads')
+      ) {
+        return { path: canonical, legacyPath: legacy, source: 'workspace-default' };
       }
       throw new LocalStorageRootConfigurationError('ambiguous-default-roots');
     }

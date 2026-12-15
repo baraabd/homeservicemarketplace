@@ -1,11 +1,12 @@
 'use strict';
 
 const assert = require('node:assert/strict');
+const { execFileSync } = require('node:child_process');
 const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
 const { test } = require('node:test');
-const { localApiLaunch } = require('./start-api.cjs');
+const { checkoutSha, localApiLaunch } = require('./start-api.cjs');
 
 async function fixture(t) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'hsm-local-api-'));
@@ -13,6 +14,21 @@ async function fixture(t) {
   t.after(() => fs.rm(root, { recursive: true, force: true }));
   return root;
 }
+
+test('native startup reports this checkout revision and never searches parent directories', async () => {
+  const root = path.resolve(__dirname, '../..');
+  const head = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim();
+  const environment = Object.freeze({
+    NODE_ENV: 'development',
+    APP_ENV: 'dev',
+    PORT: '4000',
+    HSM_SOURCE_SHA: 'stale-revision',
+  });
+  const launch = await localApiLaunch({ root, environment });
+  assert.equal(launch.env.HSM_SOURCE_SHA, head);
+  assert.equal(environment.HSM_SOURCE_SHA, 'stale-revision');
+  assert.equal(checkoutSha(__dirname), undefined);
+});
 
 test('native dev overrides inherited S3 and remote upload URLs without modifying configuration', async (t) => {
   const root = await fixture(t);

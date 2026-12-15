@@ -8,7 +8,12 @@ import { api } from '../../../../lib/api';
 import * as verificationApi from '../../../../lib/provider/provider-verification-api';
 import { LanguageProvider } from '../../../i18n/LanguageContext';
 import { ProviderVerificationScreen } from './ProviderVerificationScreen';
-import { AXIS_COPY, STATE_COPY, UI_COPY } from '../copy/provider-verification-copy';
+import {
+  AXIS_COPY,
+  DOCUMENT_KIND_LABELS,
+  STATE_COPY,
+  UI_COPY,
+} from '../copy/provider-verification-copy';
 
 // Sprint 9B.11 — the provider verification screen.
 //
@@ -1132,6 +1137,81 @@ describe('starting and submitting', () => {
       expect(screen.getByTestId('axis-workAccessActive')).toHaveAttribute('data-active', 'false');
     },
   );
+
+  it.each(['PENDING', 'SCAN_FAILED'] as const)(
+    'shows %s evidence as received and asks only for the other missing document',
+    async (scanState) => {
+      stub({
+        kase: kase({
+          requirements: [
+            { kind: 'INDIVIDUAL_IDENTITY', serviceCategoryId: null },
+            { kind: 'BUSINESS_REGISTRATION', serviceCategoryId: null },
+          ],
+          documents: [doc({ scanState })],
+        }),
+      });
+      renderScreen();
+      const requirements = await screen.findByTestId('verification-requirements');
+      expect(within(requirements).getAllByRole('listitem')).toHaveLength(1);
+      expect(requirements).toHaveTextContent(DOCUMENT_KIND_LABELS.en.BUSINESS_REGISTRATION);
+      expect(requirements).not.toHaveTextContent(DOCUMENT_KIND_LABELS.en.INDIVIDUAL_IDENTITY);
+      expect(screen.getByTestId('document-d1')).toHaveAttribute('data-scan', scanState);
+    },
+  );
+
+  it.each(['en', 'ar'] as const)(
+    'offers explicit draft replacement in %s without granting submit',
+    async (lang) => {
+      stub({ kase: kase({ documents: [doc()], availableActions: [] }) });
+      renderScreen(lang);
+      const list = await screen.findByTestId('verification-documents');
+      expect(screen.queryByTestId('verification-requirements')).toBeNull();
+      expect(
+        screen.queryByRole('button', { name: STATE_COPY[lang].READY_TO_SUBMIT.cta as string }),
+      ).toBeNull();
+      const picker = vi.spyOn(screen.getByLabelText(UI_COPY[lang].uploadLabel), 'click');
+      fireEvent.click(within(list).getByRole('button'));
+      expect(picker).toHaveBeenCalledOnce();
+      expect(mock.history.post).toHaveLength(0);
+    },
+  );
+
+  it('keeps the document and its slot private across a 503 retry, then stops asking for the same file', async () => {
+    const evidence = '/v1/me/provider/verification/evidence';
+    const put = vi.spyOn(api, 'put');
+    const file = new File(['private'], 'not-public.pdf', { type: 'application/pdf' });
+    stub({ kase: kase() });
+    mock.onPost(`${evidence}/prepare`).reply(200, { assetId: 'private' });
+    mock.onPut(`${evidence}/private/content`).replyOnce(503, {
+      error: {
+        message: 'private server detail',
+        details: { reason: 'MEDIA_STORAGE_MISCONFIGURED' },
+      },
+    });
+    mock.onPut(`${evidence}/private/content`).reply(200);
+    mock.onPost(`${evidence}/private/finalize`).reply(() => {
+      mock.onGet(CASE_URL).reply(200, kase({ documents: [doc({ scanState: 'PENDING' })] }));
+      return [201, { documentId: 'd1', scanState: 'PENDING' }];
+    });
+    renderScreen('ar');
+    fireEvent.click(
+      await screen.findByRole('button', { name: STATE_COPY.ar.EVIDENCE_REQUIRED.cta as string }),
+    );
+    fireEvent.change(screen.getByLabelText(UI_COPY.ar.uploadLabel), { target: { files: [file] } });
+    const error = await screen.findByRole('alert');
+    expect(error).toHaveTextContent(UI_COPY.ar.uploadStorageBlocked);
+    expect(error).not.toHaveTextContent(/private server detail|not-public.pdf|MEDIA_STORAGE/);
+    expect(mock.history.put).toHaveLength(1);
+    expect(mock.history.post).toHaveLength(1);
+    fireEvent.click(within(error).getByRole('button', { name: UI_COPY.ar.retry }));
+    await screen.findByTestId('verification-SCANNING');
+    expect(mock.history.put).toHaveLength(2);
+    expect(put.mock.calls[1][1]).toBe(file);
+    expect(mock.history.post[1].data).toEqual(mock.history.post[0].data);
+    expect(screen.queryByTestId('verification-requirements')).toBeNull();
+    expect(screen.queryByTestId('verification-retry')).toBeNull();
+    expect(screen.queryByLabelText(UI_COPY.ar.uploadLabel)).toBeNull();
+  });
 
   it('refreshes a pending required scan and exposes submission when it clears', async () => {
     vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');

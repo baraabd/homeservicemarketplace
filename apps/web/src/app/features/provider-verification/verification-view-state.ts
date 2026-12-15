@@ -72,6 +72,8 @@ export interface VerificationView {
   canManageVerification: boolean;
   /** Requirements with no usable document yet. */
   outstanding: ProviderVerificationRequirement[];
+  /** Only the slots awaiting an upload. Scans can block submission without requiring another file. */
+  needsUpload: ProviderVerificationRequirement[];
   /** The next document the provider can add or replace, excluding an active scan. */
   uploadTarget: ProviderVerificationRequirement | null;
   /** Documents whose scan verdict blocks them, with the verdict kept so the
@@ -200,6 +202,7 @@ export function deriveVerificationView(input: VerificationInput): VerificationVi
     axes,
     canManageVerification,
     outstanding,
+    needsUpload: missing,
     uploadTarget: requiredUnusable[0] ?? missing[0] ?? requirements[0] ?? null,
     unusable,
     scanning,

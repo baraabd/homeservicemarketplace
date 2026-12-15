@@ -166,8 +166,33 @@ export class EvidenceUploadService {
       detectedMime: input.declaredMime as EvidenceMimeType,
     });
 
+    const slot = {
+      verificationCaseId: kase.id,
+      pendingDocumentKind: input.kind,
+      pendingServiceCategoryId: requirement.serviceCategoryId,
+      ownerUserId: userId,
+      visibility: 'RESTRICTED',
+      purpose: null,
+      uploadCompletedAt: null,
+      deletedAt: null,
+      erasureStartedAt: null,
+      retainUntil: null,
+      scanState: 'PENDING',
+      verificationDocument: null,
+    } as const;
+    const select = { id: true, uploadExpiresAt: true } as const;
+    const prepared = (
+      asset: { id: string; uploadExpiresAt: Date | null },
+      created: boolean,
+    ): PreparedUpload => ({
+      assetId: asset.id,
+      expiresAt: (asset.uploadExpiresAt ?? new Date()).toISOString(),
+      maxBytes: limits.maxBytes,
+      created,
+    });
+
     try {
-      const asset = await this.tx.run(async (trx: PrismaTx) => {
+      return await this.tx.run(async (trx: PrismaTx) => {
         await trx.$queryRaw`SELECT "id" FROM "VerificationCase" WHERE "id" = ${kase.id} FOR UPDATE`;
         const current = await trx.verificationCase.findUnique({
           where: { id: kase.id },
@@ -183,25 +208,29 @@ export class EvidenceUploadService {
         const now = new Date();
         const released = await trx.mediaAsset.updateMany({
           where: {
-            verificationCaseId: kase.id,
-            pendingDocumentKind: input.kind,
-            pendingServiceCategoryId: requirement.serviceCategoryId,
-            ownerUserId: userId,
-            visibility: 'RESTRICTED',
-            purpose: null,
-            uploadCompletedAt: null,
-            deletedAt: null,
-            erasureStartedAt: null,
-            retainUntil: null,
-            scanState: 'PENDING',
-            verificationDocument: null,
+            ...slot,
             ...(input.replacePreparedAssetId
               ? { id: input.replacePreparedAssetId, sha256: { not: null } }
-              : { uploadExpiresAt: { lte: now } }),
+              : {
+                  // A rejected or cancelled transfer may have left an empty
+                  // slot for a different file type. Reusing it would bind the
+                  // new bytes to the old extension and fail the later scan.
+                  OR: [
+                    { uploadExpiresAt: { lte: now } },
+                    { sha256: null, declaredMimeType: { not: input.declaredMime } },
+                  ],
+                }),
           },
           data: { verificationCaseId: null, uploadExpiresAt: now, retainUntil: now },
         });
         if (input.replacePreparedAssetId && released.count !== 1) throw notFound();
+
+        // An ordinary retry is a read under the case lock. Avoid deliberately
+        // failing an INSERT (and logging a Prisma error) on each retry.
+        if (released.count === 0) {
+          const existing = await trx.mediaAsset.findFirst({ where: slot, select });
+          if (existing) return prepared(existing, false);
+        }
 
         const created = await trx.mediaAsset.create({
           data: {
@@ -220,7 +249,7 @@ export class EvidenceUploadService {
             pendingDocumentKind: input.kind,
             pendingServiceCategoryId: requirement.serviceCategoryId,
           },
-          select: { id: true, uploadExpiresAt: true },
+          select,
         });
 
         await this.audit.record(
@@ -231,39 +260,15 @@ export class EvidenceUploadService {
           },
           trx,
         );
-        return created;
+        return prepared(created, true);
       });
-
-      return {
-        assetId: asset.id,
-        expiresAt: (asset.uploadExpiresAt ?? expiresAt).toISOString(),
-        maxBytes: limits.maxBytes,
-        created: true,
-      };
     } catch (err) {
+      // The partial unique index remains authoritative if a concurrent writer
+      // acquires this slot. Only return an active preparation owned by this user.
       if ((err as { code?: string })?.code !== 'P2002') throw err;
-
-      // The slot is already held by an open preparation. That is the ordinary
-      // retry, so return the existing one rather than erroring — the partial
-      // unique index is what makes this deterministic under concurrency.
-      const existing = await this.prisma.client.mediaAsset.findFirst({
-        where: {
-          verificationCaseId: kase.id,
-          pendingDocumentKind: input.kind,
-          pendingServiceCategoryId: requirement.serviceCategoryId,
-          uploadCompletedAt: null,
-          deletedAt: null,
-        },
-        select: { id: true, uploadExpiresAt: true },
-      });
+      const existing = await this.prisma.client.mediaAsset.findFirst({ where: slot, select });
       if (!existing) throw err;
-
-      return {
-        assetId: existing.id,
-        expiresAt: (existing.uploadExpiresAt ?? new Date()).toISOString(),
-        maxBytes: limits.maxBytes,
-        created: false,
-      };
+      return prepared(existing, false);
     }
   }
 
@@ -775,11 +780,12 @@ export class EvidenceUploadService {
         }),
         expired,
       ]);
-    } catch {
+    } catch (error) {
       throw new AppError(
         'DEPENDENCY_UNAVAILABLE',
         'Storage is unavailable. Try again shortly.',
         503,
+        { reason: mediaStorageReason(error) },
       );
     } finally {
       settled = true;
@@ -848,7 +854,9 @@ export class EvidenceUploadService {
   /** Remove a staging directory. Never throws: this runs on failure paths, and
    *  a cleanup error must not replace the error that caused it. */
   private async discard(dir: string): Promise<void> {
-    await rm(dir, { recursive: true, force: true }).catch(() => undefined);
+    await rm(dir, { recursive: true, force: true, maxRetries: 3 }).catch(() =>
+      this.log.warn({ msg: 'evidence.upload.stage_cleanup_failed' }),
+    );
   }
 }
 

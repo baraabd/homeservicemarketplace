@@ -1,12 +1,17 @@
 import fs from 'node:fs';
 import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import os, { tmpdir } from 'node:os';
-import { join, sep } from 'node:path';
+import { text } from 'node:stream/consumers';
+import { dirname, join, sep } from 'node:path';
 
 import type { AppConfigService } from '../../config/app-config.service';
 import { LocalDiskRestrictedStorageAdapter } from './local-disk-restricted-storage.adapter';
 import { LocalDiskStorageAdapter, signToken, validateKey } from './local-disk-storage.adapter';
-import { RestrictedObjectIntegrityError } from './restricted-object-storage.port';
+import {
+  RestrictedObjectAlreadyExistsError,
+  RestrictedObjectIntegrityError,
+} from './restricted-object-storage.port';
+import { resolveLocalObject } from './local-storage-key';
 import { StorageFaultError } from './storage-diagnostics';
 import {
   STORAGE_ROOT_MARKER_KEY,
@@ -245,6 +250,164 @@ describe('storage root identity (R20)', () => {
       expect(await readLocalRootMarker(legacy)).toEqual(legacyMarker);
     });
 
+    describe('private identity documents across two native stores', () => {
+      const flags = {
+        NODE_ENV: 'development',
+        APP_ENV: 'dev',
+        NATIVE_LOCAL_MEDIA: true,
+        STORAGE_DRIVER: 'local',
+      };
+      const key = 'verification/owner/photo.png';
+      const adapter = new LocalDiskRestrictedStorageAdapter(config(flags));
+      let canonical: string;
+      let legacy: string;
+      beforeEach(async () => {
+        canonical = join(root, '.restricted-uploads');
+        legacy = join(api, '.restricted-uploads');
+        await ensureLocalRootMarker(canonical, 'restricted');
+        await ensureLocalRootMarker(legacy, 'restricted');
+      });
+
+      const local = {
+        NODE_ENV: 'development',
+        APP_ENV: 'dev',
+        STORAGE_DRIVER: 'local',
+        DATABASE_URL: 'postgresql://localhost:5432/local',
+      };
+
+      it('writes and reads a new private ID from either working directory without launcher flags', async () => {
+        const direct = new LocalDiskRestrictedStorageAdapter(config(local));
+        const sourcePath = join(root, 'staged');
+        const bytes = Buffer.from('synthetic identity');
+        await writeFile(sourcePath, bytes);
+        cwd.mockReturnValue(api);
+        await direct.putObjectFromFile({
+          key,
+          sourcePath,
+          sizeBytes: bytes.length,
+          contentType: 'image/png',
+        });
+        expect(await readdir(legacy)).toHaveLength(1);
+        cwd.mockReturnValue(root);
+        expect(await text(await direct.openReadStream(key))).toBe(bytes.toString());
+        expect(await adapter.head(key)).toEqual({ sizeBytes: bytes.length });
+      });
+
+      it.each([
+        { NATIVE_LOCAL_MEDIA: false },
+        { NODE_ENV: 'test' },
+        { NODE_ENV: 'production' },
+        { APP_ENV: 'staging' },
+        { STORAGE_DRIVER: 's3' },
+        { DATABASE_URL: 'postgresql://remote.example/db' },
+        { DATABASE_URL: 'postgresql://localhost/db?host=remote.example' },
+        { DATABASE_URL: 'postgresql://localhost/db?HostAddr=192.0.2.1' },
+        { DATABASE_URL: 'postgresql://localhost/db?socket=somewhere' },
+        { DATABASE_URL: 'https://localhost/db' },
+        { DATABASE_URL: 'invalid' },
+        { PUBLIC_API_URL: 'https://remote.example' },
+        { PUBLIC_API_URL: 'http://localhost:4000/path' },
+        { PUBLIC_API_URL: 'not-an-origin' },
+        { PUBLIC_API_URL: 'http://user@localhost' },
+      ])(
+        'refuses implicit recovery outside local verification development %#',
+        async (override) => {
+          const strict = new LocalDiskRestrictedStorageAdapter(config({ ...local, ...override }));
+          await expect(strict.head(key)).rejects.toMatchObject({ name: 'ambiguous-default-roots' });
+        },
+      );
+
+      it.each([
+        ['postgres://[::1]:5432/local', 'http://[::1]:4000'],
+        ['postgresql://localhost:5432/local?schema=public', ''],
+        ['postgres://127.0.0.1/local', 'http://localhost:4000'],
+      ])(
+        'allows direct local development with loopback endpoints %#',
+        async (DATABASE_URL, PUBLIC_API_URL) => {
+          const direct = new LocalDiskRestrictedStorageAdapter(
+            config({ ...local, DATABASE_URL, PUBLIC_API_URL }),
+          );
+          expect(await direct.head(key)).toBeNull();
+        },
+      );
+
+      it('never infers permission for public images or other private namespaces', async () => {
+        await ensureLocalRootMarker(join(root, '.media-uploads'), 'public');
+        await ensureLocalRootMarker(join(api, '.media-uploads'), 'public');
+        const strict = new LocalDiskRestrictedStorageAdapter(config(local));
+        await expect(strict.head('financial-receipts/owner/image.png')).rejects.toThrow(
+          StorageFaultError,
+        );
+        expect(() =>
+          resolveLocalObject(config(local), 'public', 'avatars/owner/avatar.png'),
+        ).toThrow(StorageFaultError);
+      });
+
+      it.each(['flat', 'portable'])(
+        'reads, protects and erases a %s legacy object in place',
+        async (layout) => {
+          const path = join(legacy, key);
+          const content = layout === 'flat' ? path : join(path, '.content');
+          await mkdir(dirname(content), { recursive: true });
+          await writeFile(content, 'original');
+          const sourcePath = join(root, 'staged');
+          await writeFile(sourcePath, 'new');
+          await expect(
+            adapter.putObjectFromFile({ key, sourcePath, sizeBytes: 3, contentType: 'image/png' }),
+          ).rejects.toBeInstanceOf(RestrictedObjectAlreadyExistsError);
+          expect(await adapter.head(key)).toEqual({ sizeBytes: 8 });
+          expect(await text(await adapter.openReadStream(key))).toBe('original');
+          expect(await readdir(canonical)).toHaveLength(1);
+          await expect(adapter.eraseObject(key)).resolves.toMatchObject({ verifiedAbsent: true });
+          await expect(readFile(content)).rejects.toMatchObject({ code: 'ENOENT' });
+          expect(await adapter.head(key)).toBeNull();
+        },
+      );
+
+      it('does not open, remove or certify a duplicate key in either private store', async () => {
+        for (const dir of [canonical, legacy]) {
+          await mkdir(dirname(join(dir, key)), { recursive: true });
+          await writeFile(join(dir, key), 'same');
+        }
+        await expect(adapter.head(key)).rejects.toThrow(StorageFaultError);
+        await expect(adapter.openReadStream(key)).rejects.toThrow(StorageFaultError);
+        await expect(adapter.deleteObject(key)).rejects.toThrow(StorageFaultError);
+        await expect(adapter.eraseObject(key)).rejects.toThrow('restricted-erasure-unconfirmed');
+        for (const dir of [canonical, legacy])
+          expect(await readFile(join(dir, key), 'utf8')).toBe('same');
+      });
+
+      it('refuses junctions and a peer marked public even if the requested key is new', async () => {
+        const other = join(root, 'public');
+        await ensureLocalRootMarker(other, 'public');
+        await symlink(other, join(legacy, 'verification'), 'junction');
+        await expect(adapter.head(key)).rejects.toThrow(StorageFaultError);
+        await rm(legacy, { recursive: true });
+        await ensureLocalRootMarker(legacy, 'public');
+        await expect(adapter.head(key)).rejects.toThrow(StorageRootMismatchError);
+        await expect(adapter.eraseObject(key)).rejects.toThrow('restricted-erasure-unconfirmed');
+      });
+
+      it('keeps other namespaces, workers and hosted runtimes on single-root rules', async () => {
+        await expect(adapter.head('financial-receipts/owner/receipt.png')).rejects.toThrow(
+          StorageFaultError,
+        );
+        for (const override of [
+          { NATIVE_LOCAL_MEDIA: false },
+          { NODE_ENV: 'production' },
+          { APP_ENV: 'staging' },
+          { STORAGE_DRIVER: 's3' },
+        ]) {
+          const strict = new LocalDiskRestrictedStorageAdapter(config({ ...flags, ...override }));
+          await expect(strict.head(key)).rejects.toThrow(StorageFaultError);
+        }
+        const explicit = new LocalDiskRestrictedStorageAdapter(
+          config({ ...flags, RESTRICTED_STORAGE_DIR: legacy }),
+        );
+        expect(await explicit.head(key)).toBeNull();
+      });
+    });
+
     it('normalizes a configured trailing separator and keeps relative configuration explicit', () => {
       expect(resolveLocalRoot(root + sep, '.media-uploads').path).toBe(root);
       expect(resolveLocalRoot('configured-media', '.media-uploads')).toEqual({
@@ -368,13 +531,19 @@ describe('storage root identity (R20)', () => {
       await expect(worker.eraseObject(KEY)).rejects.toThrow('restricted-erasure-unconfirmed');
     });
 
-    it('certifies erasure in the root the evidence was written to, from a second instance', async () => {
+    it('certifies erasure from a worker with only the explicit restricted root', async () => {
       const api = new LocalDiskRestrictedStorageAdapter(config({ RESTRICTED_STORAGE_DIR: root }));
-      const worker = new LocalDiskRestrictedStorageAdapter(
-        config({ RESTRICTED_STORAGE_DIR: root }),
-      );
+      // Independent workers reject keys outside their narrow configuration.
+      const worker = new LocalDiskRestrictedStorageAdapter({
+        get: (name: string) => {
+          if (name !== 'RESTRICTED_STORAGE_DIR') throw new Error('unexpected-worker-setting');
+          return root;
+        },
+      } as unknown as AppConfigService);
       await put(api);
       expect((await api.describeRoot()).rootId).toBe((await worker.describeRoot()).rootId);
+      expect(await worker.head(KEY)).toEqual({ sizeBytes: BYTES.length });
+      expect(await text(await worker.openReadStream(KEY))).toBe(BYTES.toString());
       await expect(worker.eraseObject(KEY)).resolves.toEqual({
         scope: 'PRIMARY_OBJECT_AND_VERSIONS',
         verifiedAbsent: true,
@@ -392,10 +561,13 @@ describe('storage root identity (R20)', () => {
       expect((await readLocalRootMarker(root))?.namespace).toBe('restricted');
     });
 
-    it('refuses to write evidence into a root marked public', async () => {
+    it('refuses to write, read or delete evidence in a root marked public', async () => {
       await ensureLocalRootMarker(root, 'public');
       const api = new LocalDiskRestrictedStorageAdapter(config({ RESTRICTED_STORAGE_DIR: root }));
       await expect(put(api)).rejects.toThrow(StorageRootMismatchError);
+      await expect(api.head(KEY)).rejects.toThrow(StorageRootMismatchError);
+      await expect(api.openReadStream(KEY)).rejects.toThrow(StorageRootMismatchError);
+      await expect(api.deleteObject(KEY)).rejects.toThrow(StorageRootMismatchError);
     });
 
     it('refuses a modified object instead of streaming it', async () => {

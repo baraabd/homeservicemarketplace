@@ -1,3 +1,4 @@
+import type { ProviderVerificationCase } from '@homeservicemarketplace/contracts';
 import { expect, test, type Page } from '@playwright/test';
 import { assertFontsReady, serveVendoredAssets } from './prototype-assets';
 
@@ -395,6 +396,136 @@ test.describe('task 1 — the photo, through a real canvas', () => {
     await expect.poll(() => rec.removes).toBe(1);
   });
 });
+
+async function stubIdentityStorageOutage(page: Page) {
+  const slot = { kind: 'INDIVIDUAL_IDENTITY', serviceCategoryId: null } as const;
+  const now = new Date().toISOString();
+  const current: ProviderVerificationCase = {
+    id: 'case-1',
+    state: 'DRAFT',
+    policyVersion: 'v1',
+    createdAt: now,
+    updatedAt: now,
+    submittedAt: null,
+    verificationRequired: true,
+    requirements: [slot],
+    documents: [],
+    latestDecision: null,
+    availableActions: ['submit'],
+  };
+  const assetId = 'private-1';
+  const base = '**/v1/me/provider/verification/evidence';
+  const attempts: Array<Buffer | null> = [];
+  await page.route('**/v1/me/provider/verification/case', (route) =>
+    route.fulfill({ json: { case: current } }),
+  );
+  await page.route(`${base}/prepare`, (route) => {
+    expect(route.request().postDataJSON()).toMatchObject({
+      ...slot,
+      declaredMimeType: 'image/png',
+    });
+    return route.fulfill({
+      json: {
+        assetId,
+        maxBytes: 10485760,
+        expiresAt: '2099-01-01T00:00:00Z',
+        created: !attempts.length,
+      },
+    });
+  });
+  await page.route(`${base}/${assetId}/content`, (route) => {
+    expect(route.request().method()).toBe('PUT');
+    attempts.push(route.request().postDataBuffer());
+    if (attempts.length === 1) {
+      return route.fulfill({
+        status: 503,
+        json: {
+          error: {
+            code: 'DEPENDENCY_UNAVAILABLE',
+            details: { reason: 'MEDIA_STORAGE_UNAVAILABLE' },
+          },
+        },
+      });
+    }
+    return route.fulfill({
+      json: { assetId, sizeBytes: PNG_BYTES.length, detectedMimeType: 'image/png' },
+    });
+  });
+  await page.route(`${base}/${assetId}/finalize`, (route) => {
+    current.documents.push({
+      ...slot,
+      id: 'id-1',
+      scanState: 'PENDING',
+      uploadedAt: now,
+      superseded: false,
+    });
+    return route.fulfill({
+      json: { ...slot, assetId, documentId: 'id-1', scanState: 'PENDING', created: true },
+    });
+  });
+  return { current, attempts };
+}
+
+// Both entry points must recover from a failed private PUT without requiring
+// another file selection. The same case survives navigation and a full reload.
+for (const source of ['basics', 'verification'] as const) {
+  test(`Arabic identity upload from ${source} retries a 503 once and stays attached`, async ({
+    page,
+  }) => {
+    const pageErrors: Error[] = [];
+    page.on('pageerror', (error) => pageErrors.push(error));
+    const recorded = await openTask(page, { lang: 'ar' });
+    await expect(page.getByTestId('identity-choose-file')).toBeVisible();
+
+    const { current, attempts } = await stubIdentityStorageOutage(page);
+
+    if (source === 'verification') await page.goto('/provider/verification');
+    const choose =
+      source === 'basics'
+        ? page.getByTestId('identity-choose-file')
+        : page.getByRole('button', { name: 'إضافة مستند' });
+    const [picker] = await Promise.all([page.waitForEvent('filechooser'), choose.click()]);
+    await picker.setFiles({ name: 'test.png', mimeType: 'image/png', buffer: PNG_BYTES });
+    const error = page.getByTestId('verification-error');
+    await expect(error).toContainText('خدمة رفع المستندات غير متاحة');
+    await expectNoHorizontalPageOverflow(page);
+    expect(attempts).toHaveLength(1);
+    expect(current.documents).toHaveLength(0);
+
+    const retry = error.getByRole('button', { name: 'أعد المحاولة' });
+    await expect(retry).toBeEnabled();
+    expect((await retry.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    await retry.click();
+    await expect(error).toHaveCount(0);
+    if (source === 'basics') {
+      await expect(page.getByTestId('identity-status')).toContainText('بانتظار الفحص الأمني');
+      await expect(page.locator('[data-status="upload-failed"]')).toHaveCount(0);
+      await page.goto('/provider/verification');
+    }
+    await expect(page.getByTestId('verification-SCANNING')).toBeVisible();
+    await expect(page.getByTestId('document-id-1')).toHaveAttribute('data-scan', 'PENDING');
+    await expect(page.getByTestId('verification-requirements')).toHaveCount(0);
+    await expect(page.locator('input[type="file"]')).toHaveCount(0);
+    await expectNoHorizontalPageOverflow(page);
+
+    current.documents[0].scanState = 'CLEAN';
+    await page.reload();
+    await expect(page.getByTestId('verification-READY_TO_SUBMIT')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'إرسال للمراجعة' })).toBeEnabled();
+    await expect(page.getByRole('button', { name: 'إضافة مستند' })).toHaveCount(0);
+    await page.goto('/provider/onboarding/BASICS_IDENTITY');
+    await expect(page.getByTestId('identity-status')).toContainText('اجتازت الفحص الأمني');
+    await expect(page.getByTestId('identity-choose-file')).toHaveCount(0);
+    await expect(page.getByTestId('identity-replace')).toBeEnabled();
+    await expectNoHorizontalPageOverflow(page);
+
+    expect(attempts).toEqual([PNG_BYTES, PNG_BYTES]);
+    expect(current.documents).toHaveLength(1);
+    expect(recorded.presigns).toHaveLength(0);
+    expect(recorded.puts).toBe(0);
+    expect(pageErrors).toEqual([]);
+  });
+}
 
 test.describe('task 1 — geometry and keyboard', () => {
   test('Arabic country selection adds its calling code and saves localized national digits', async ({

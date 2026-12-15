@@ -1,9 +1,27 @@
 'use strict';
 
 const path = require('node:path');
-const { spawn } = require('node:child_process');
+const { execFileSync, spawn } = require('node:child_process');
 const { ROOT } = require('../runtime/toolchain.cjs');
 const { readApiEnvironment, validatedApiPort } = require('./api-endpoint.cjs');
+
+// Snapshot HEAD once when the watcher starts. Explicit .git also handles
+// worktrees and prevents a source archive inheriting a parent checkout's SHA.
+function checkoutSha(root) {
+  try {
+    const sha = execFileSync('git', ['--git-dir=.git', 'rev-parse', '--verify', 'HEAD'], {
+      cwd: root,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+      timeout: 3000,
+      windowsHide: true,
+    }).trim();
+    return /^[a-f0-9]{40}$/u.test(sha) ? sha : undefined;
+  } catch {
+    // Native development also works without Git.
+    return undefined;
+  }
+}
 
 /**
  * Native development always stores media locally. Exporting these values
@@ -24,6 +42,7 @@ async function localApiLaunch({ root = ROOT, environment = process.env, args = [
     throw new Error('Local API development cannot run with a production or staging environment.');
   }
   const port = validatedApiPort(values.PORT);
+  const revision = checkoutSha(root);
   return {
     cwd: path.join(root, 'apps', 'api'),
     args: args.includes('--clean')
@@ -33,6 +52,7 @@ async function localApiLaunch({ root = ROOT, environment = process.env, args = [
     // Never log, rewrite, or forward private file values to the web process.
     env: {
       ...environment,
+      ...(revision && { HSM_SOURCE_SHA: revision }),
       STORAGE_DRIVER: 'local',
       NATIVE_LOCAL_MEDIA: 'true',
       PUBLIC_API_URL: `http://localhost:${port}`,
@@ -69,7 +89,7 @@ async function main() {
   });
 }
 
-module.exports = { localApiLaunch };
+module.exports = { checkoutSha, localApiLaunch };
 
 if (require.main === module) {
   main().catch((error) => {

@@ -1,24 +1,16 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import { lstatSync } from 'node:fs';
 import { mkdir, open, rm, stat } from 'node:fs/promises';
-import { dirname, isAbsolute, join, normalize, relative, sep } from 'node:path';
+import { dirname } from 'node:path';
 import type { Readable } from 'node:stream';
 
+import { resolveLocalObject, validateKey } from './local-storage-key';
 import { AppConfigService } from '../../config/app-config.service';
 import { PresignUploadInput, PresignedUpload, StoragePort } from './storage.port';
-import {
-  StorageFaultError,
-  classifyStorageFault,
-  keyFingerprint,
-  storageFaultEvent,
-} from './storage-diagnostics';
-import {
-  assertMarkerNamespace,
-  ensureLocalRootMarker,
-  readLocalRootMarker,
-  resolveLocalRoot,
-} from './storage-root';
+import { StorageFaultError, keyFingerprint, storageFaultEvent } from './storage-diagnostics';
+import { assertMarkerNamespace, ensureLocalRootMarker, readLocalRootMarker } from './storage-root';
+
+export { validateKey } from './local-storage-key';
 
 // Local-disk dev backend. Used when STORAGE_DRIVER=local (the default).
 // Issues a tamper-resistant presigned PUT URL pointing at the API's own
@@ -36,7 +28,7 @@ import {
 //     the signature.
 //   - Replay after expiry: `exp` is signed, the route compares it
 //     against `Date.now()` and rejects stale tokens.
-//   - Path traversal: the controller calls `validateKey()` (below)
+//   - Path traversal: the controller calls `validateKey()`
 //     to reject `..` segments / leading slashes / NUL / outside the
 //     root.
 //   - Content-type / size mismatch: the route compares the upload
@@ -345,31 +337,7 @@ export class LocalDiskStorageAdapter extends StoragePort {
   // ─── Internals ─────────────────────────────────────────────────────────
 
   private resolveObject(key: string) {
-    validateKey(key);
-    const nativePublic =
-      this.config.get('NATIVE_LOCAL_MEDIA') === true &&
-      this.config.get('NODE_ENV') === 'development' &&
-      this.config.get('APP_ENV') === 'dev' &&
-      this.config.get('STORAGE_DRIVER') === 'local';
-    const { path: canonical, legacyPublicPath: legacy } = resolveLocalRoot(
-      this.config.get('LOCAL_STORAGE_DIR'),
-      '.media-uploads',
-      { nativePublic },
-    );
-    if (!legacy) return { root: canonical, path: keyPathWithinRoot(canonical, key) };
-
-    // Never search arbitrary paths, identity storage or another checkout.
-    // Only server-issued public namespaces can participate in recovery.
-    if (!/^(?:avatars|requests|portfolio|portfolio-staging)\//u.test(key)) {
-      throw new StorageFaultError('misconfigured');
-    }
-    const inCanonical = containsPublicFile(canonical, key);
-    const inLegacy = containsPublicFile(legacy, key);
-    if (inCanonical && inLegacy) throw new StorageFaultError('misconfigured');
-    // New UUID keys go to the project root. If a signed PUT is replayed
-    // against an existing legacy key, 'wx' must reject that same file.
-    const root = inLegacy ? legacy : canonical;
-    return { root, path: keyPathWithinRoot(root, key), peer: inLegacy ? canonical : legacy };
+    return resolveLocalObject(this.config, 'public', key);
   }
 
   private async checkedObject(key: string, operation?: 'write') {
@@ -434,72 +402,13 @@ function timingSafeStringEquals(a: string, b: string): boolean {
   return timingSafeEqual(Buffer.from(a, 'utf8'), Buffer.from(b, 'utf8'));
 }
 
-/** Reject keys that could escape the storage root, hide their nature
- *  in null-byte truncation tricks, or are simply invalid. Throws so a
- *  bad key never silently produces a sensible-looking path. */
-export function validateKey(key: string): void {
-  if (!key || typeof key !== 'string') throw new Error('invalid-key');
-  if (key.length > 200) throw new Error('invalid-key');
-  if (key.includes('\0')) throw new Error('invalid-key');
-  if (key.startsWith('/') || key.startsWith('\\')) throw new Error('invalid-key');
-  // Block aliases before filesystem normalization: empty segments collapse
-  // repeated slashes, and dot segments can change the selected namespace.
-  // This also catches already-decoded `%2e%2e` path traversal.
-  const parts = key.split(/[\\/]/);
-  for (const p of parts) {
-    if (!p || p === '..' || p === '.') throw new Error('invalid-key');
-    // R20 — no dot-leading segment. Server-minted keys never have one, and
-    // refusing them keeps storage-internal files (the root marker, evidence
-    // staging directories) unaddressable from every route and adapter.
-    if (p.startsWith('.')) throw new Error('invalid-key');
-  }
-  // Restrict charset to a portable subset: alnum, dash, underscore,
-  // dot, slash. Stricter than POSIX filename rules and avoids cross-
-  // platform footguns (Windows reserved chars, etc.).
-  if (!/^[A-Za-z0-9._/-]+$/.test(key)) throw new Error('invalid-key');
-}
-
 function encodeKeyForUrl(key: string): string {
   return key.split('/').map(encodeURIComponent).join('/');
-}
-
-/** The key has already passed validateKey at both callers. relative() also
- * handles filesystem roots, where appending a separator would produce '//'. */
-function keyPathWithinRoot(root: string, key: string): string {
-  const joined = normalize(join(root, key));
-  const fromRoot = relative(root, joined);
-  if (fromRoot === '..' || fromRoot.startsWith(`..${sep}`) || isAbsolute(fromRoot)) {
-    throw new Error('path-escape');
-  }
-  return joined;
 }
 
 async function assertPublicRoot(root: string): Promise<void> {
   const marker = await readLocalRootMarker(root);
   if (marker) assertMarkerNamespace(marker, 'public');
-}
-
-// Called only for a validated key across two native development roots.
-// Check each component so junctions, disconnected links and obstructions
-// cannot silently look like missing objects or redirect another store's I/O.
-function containsPublicFile(root: string, key: string): boolean {
-  const segments = key.split('/');
-  let current = root;
-  try {
-    if (!lstatSync(root).isDirectory()) throw new StorageFaultError('misconfigured');
-    for (const [index, segment] of segments.entries()) {
-      current = join(current, segment);
-      const entry = lstatSync(current, { throwIfNoEntry: false });
-      if (!entry) return false;
-      const leaf = index === segments.length - 1;
-      if (!(leaf ? entry.isFile() : entry.isDirectory()))
-        throw new StorageFaultError('misconfigured');
-    }
-    return true;
-  } catch (error) {
-    const outcome = classifyStorageFault(error);
-    throw new StorageFaultError(outcome === 'missing' ? 'misconfigured' : outcome);
-  }
 }
 
 function isInvalidKey(error: unknown): boolean {

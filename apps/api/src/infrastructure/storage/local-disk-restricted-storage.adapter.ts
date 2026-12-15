@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { mkdir, open, rm, stat } from 'node:fs/promises';
-import { dirname, isAbsolute, join, normalize, relative, sep } from 'node:path';
+import { dirname, join, sep } from 'node:path';
 import type { Readable } from 'node:stream';
 
 import { AppConfigService } from '../../config/app-config.service';
@@ -12,14 +12,21 @@ import {
   type RestrictedErasureReceipt,
   type RestrictedReadExpectation,
 } from './restricted-object-storage.port';
-import { validateKey } from './local-disk-storage.adapter';
+import { retryLocalOperation } from './local-publication';
+import { resolveLocalObject } from './local-storage-key';
 import {
   deleteRestrictedObject,
   localRestrictedContent,
   publishRestrictedObject,
 } from './local-restricted-object';
-import { keyFingerprint, storageFaultEvent } from './storage-diagnostics';
 import {
+  classifyStorageFault,
+  keyFingerprint,
+  StorageFaultError,
+  storageFaultEvent,
+} from './storage-diagnostics';
+import {
+  StorageRootMismatchError,
   assertMarkerNamespace,
   ensureLocalRootMarker,
   isDirectory,
@@ -53,8 +60,7 @@ export class LocalDiskRestrictedStorageAdapter extends RestrictedObjectStoragePo
   }): Promise<void> {
     try {
       // Resolve once. Never publish to a different root than the one checked.
-      const root = this.rootDir();
-      const target = this.absolutePathForKey(input.key, root);
+      const { root, path: target } = await this.checkedObject(input.key);
       await ensureLocalRootMarker(root, 'restricted');
       await mkdir(dirname(target), { recursive: true, mode: 0o700 });
       await publishRestrictedObject(input.sourcePath, target);
@@ -66,14 +72,20 @@ export class LocalDiskRestrictedStorageAdapter extends RestrictedObjectStoragePo
       }
       throw err;
     }
-    await rm(input.sourcePath, { force: true });
+    // Publication is complete. A file indexer locking the temporary source
+    // must not report a failed PUT. The caller also removes its staging tree.
+    await retryLocalOperation(() => rm(input.sourcePath, { force: true })).catch((err) => {
+      this.log.warn(
+        storageFaultEvent({ operation: 'stage-cleanup', namespace: 'restricted', err }),
+      );
+    });
 
     // Size only. No key, no filename, no content.
     this.log.log({ msg: 'restricted.storage.put', bytes: input.sizeBytes });
   }
 
   async openReadStream(key: string, expected?: RestrictedReadExpectation): Promise<Readable> {
-    const abs = this.absolutePathForKey(key);
+    const { path: abs } = await this.checkedObject(key);
     // Open, then fstat the DESCRIPTOR, so a missing object is an ordinary error
     // here rather than an async 'error' event the caller has already started
     // piping — and so the size checked below is the size of the bytes streamed.
@@ -108,7 +120,7 @@ export class LocalDiskRestrictedStorageAdapter extends RestrictedObjectStoragePo
     // Swallowing both made a traversal attempt indistinguishable from "not
     // found" here while the S3 adapter rejected it — exactly the divergence
     // one shared contract exists to catch.
-    const abs = this.absolutePathForKey(key);
+    const { path: abs, root } = await this.checkedObject(key);
     try {
       const content = await localRestrictedContent(abs);
       if (!content) throw Object.assign(new Error('missing'), { code: 'ENOENT' });
@@ -123,7 +135,7 @@ export class LocalDiskRestrictedStorageAdapter extends RestrictedObjectStoragePo
       // a directory.
       if (
         (error as NodeJS.ErrnoException).code === 'ENOENT' &&
-        (await nearestExistingAncestorIsDirectory(abs, this.rootDir()))
+        (await nearestExistingAncestorIsDirectory(abs, root))
       )
         return null;
       // eslint-disable-next-line preserve-caught-error -- Privacy boundary: fs causes contain restricted object paths.
@@ -137,9 +149,20 @@ export class LocalDiskRestrictedStorageAdapter extends RestrictedObjectStoragePo
       // R20 — absence is only evidence of erasure in the root the evidence was
       // WRITTEN to. A worker resolving a different root (another cwd, a typo'd
       // RESTRICTED_STORAGE_DIR) would otherwise certify every object absent.
-      await this.assertProvisionedRestrictedRoot();
-      await this.deleteObject(key);
-      if (await this.head(key)) throw new Error('restricted-erasure-incomplete');
+      const { root, path, peer } = await this.checkedObject(key);
+      await this.assertProvisionedRestrictedRoot(root);
+      if (peer) await this.assertProvisionedRestrictedRoot(peer);
+      await deleteRestrictedObject(path);
+      // Verify the same roots, even if a directory disappears during erasure.
+      for (const base of peer ? [root, peer] : [root]) {
+        const target = join(base, key);
+        if (
+          !(await isDirectory(base)) ||
+          !(await nearestExistingAncestorIsDirectory(target, base)) ||
+          (await localRestrictedContent(target))
+        )
+          throw new Error('restricted-erasure-incomplete');
+      }
       return { scope: 'PRIMARY_OBJECT_AND_VERSIONS', verifiedAbsent: true };
     } catch {
       throw new Error('restricted-erasure-unconfirmed');
@@ -147,21 +170,27 @@ export class LocalDiskRestrictedStorageAdapter extends RestrictedObjectStoragePo
   }
 
   async deleteObject(key: string): Promise<void> {
-    await deleteRestrictedObject(this.absolutePathForKey(key));
+    await deleteRestrictedObject((await this.checkedObject(key)).path);
     this.log.log({ msg: 'restricted.storage.delete' });
   }
 
-  /** Resolve a key under the RESTRICTED root, refusing traversal. Exported
-   *  behaviour is identical to the public adapter's, deliberately: one
-   *  key-validation rule, not two that can drift. */
-  private absolutePathForKey(key: string, root = this.rootDir()): string {
-    validateKey(key);
-    const joined = normalize(join(root, key));
-    const fromRoot = relative(root, joined);
-    if (fromRoot === '..' || fromRoot.startsWith(`..${sep}`) || isAbsolute(fromRoot)) {
-      throw new Error('path-escape');
+  private async checkedObject(key: string) {
+    const object = resolveLocalObject(this.config, 'restricted', key);
+    // Never open or remove content through a public marker. With two
+    // stores, an unmarked directory must have a legacy verification tree.
+    try {
+      for (const root of object.peer ? [object.root, object.peer] : [object.root]) {
+        const marker = await readLocalRootMarker(root);
+        if (marker) assertMarkerNamespace(marker, 'restricted');
+        else if (object.peer && !(await isDirectory(join(root, 'verification'))))
+          throw new StorageRootMismatchError();
+      }
+    } catch (error) {
+      if (error instanceof StorageRootMismatchError) throw error;
+      const outcome = classifyStorageFault(error);
+      throw new StorageFaultError(outcome === 'missing' ? 'unavailable' : outcome);
     }
-    return joined;
+    return object;
   }
 
   /**
@@ -190,8 +219,7 @@ export class LocalDiskRestrictedStorageAdapter extends RestrictedObjectStoragePo
    *   (and what a disposable test root looks like); erasure proceeds without
    *   writing a marker, because an erase must not provision anything.
    */
-  private async assertProvisionedRestrictedRoot(): Promise<void> {
-    const root = this.rootDir();
+  private async assertProvisionedRestrictedRoot(root: string): Promise<void> {
     const marker = await readLocalRootMarker(root);
     if (marker) {
       assertMarkerNamespace(marker, 'restricted');
@@ -209,10 +237,6 @@ export class LocalDiskRestrictedStorageAdapter extends RestrictedObjectStoragePo
   private resolvedRoot(): ResolvedLocalRoot {
     // Default sibling of .media-uploads, NOT a child of it. Gitignored.
     return resolveLocalRoot(this.config.get('RESTRICTED_STORAGE_DIR'), '.restricted-uploads');
-  }
-
-  private rootDir(): string {
-    return this.resolvedRoot().path;
   }
 }
 
