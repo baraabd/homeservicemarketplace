@@ -1,3 +1,5 @@
+import { contactLinkIssue } from '../../marketplace-contact';
+
 // Sprint 9B.18 — the professional title, suggested and never assumed.
 //
 // A provider who has told us they lead with plumbing should not then have to
@@ -137,11 +139,6 @@ const PROHIBITED_CLAIMS = [
   'رسمي',
 ];
 
-// Deliberately broad. A title has no legitimate reason to contain a link, an
-// email or a phone number: every one of those is an attempt to move the
-// customer off-platform before the platform can protect either party.
-const URL_PATTERN = /(https?:\/\/|www\.|\.(com|net|org|io|co|me|sy|ae|sa)\b)/i;
-const EMAIL_PATTERN = /[\w.+-]+@[\w-]+\.[\w.]+/;
 // Seven or more digits, ignoring the separators people put in numbers.
 const PHONE_PATTERN = /(?:\+?\d[\s\-().]*){7,}/;
 // Arabic-Indic digits, for the same reason.
@@ -162,8 +159,9 @@ export function validateProfessionalTitle(raw: string): TitleVerdict {
   if (value.length < TITLE_MIN_LENGTH) return { ok: false, code: 'TOO_SHORT' };
   if (value.length > TITLE_MAX_LENGTH) return { ok: false, code: 'TOO_LONG' };
 
-  if (URL_PATTERN.test(value)) return { ok: false, code: 'CONTAINS_URL' };
-  if (EMAIL_PATTERN.test(value) || PHONE_PATTERN.test(value) || ARABIC_DIGITS_PATTERN.test(value)) {
+  const contactIssue = contactLinkIssue(value);
+  if (contactIssue) return { ok: false, code: contactIssue };
+  if (PHONE_PATTERN.test(value) || ARABIC_DIGITS_PATTERN.test(value)) {
     return { ok: false, code: 'CONTAINS_CONTACT' };
   }
 

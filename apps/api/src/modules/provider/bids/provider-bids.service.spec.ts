@@ -1,3 +1,4 @@
+import * as contact from '../../../infrastructure/persistence/conversations/customer-contact';
 import * as market from '../available-requests/marketplace-access';
 import type {
   Bid,
@@ -194,6 +195,21 @@ function makeService(mocks: Mocks): ProviderBidsService {
 }
 
 describe('ProviderBidsService.submit', () => {
+  it('rejects contact details in a bid note without publishing or notifying', async () => {
+    const mocks = makeMocks({});
+    await expect(
+      makeService(mocks).submit('user-provider-1', {
+        requestId: 'req-1',
+        amountDecimal: '45.00',
+        currency: 'SAR',
+        pricingType: 'HOURLY',
+        note: 'تواصل معي واتساب ٠٩١٢٣٤٥٦٧٨',
+      }),
+    ).rejects.toMatchObject({ status: 400, details: { reason: 'EXTERNAL_CONTACT' } });
+    expect(mocks.bids.createForProvider).not.toHaveBeenCalled();
+    expect(mocks.notifications.createForUser).not.toHaveBeenCalled();
+  });
+
   it('creates a PENDING bid and notifies the seeker on the happy path', async () => {
     const created = makeBid({ id: 'bid-new' });
     const mocks = makeMocks({ createdBid: created });
@@ -489,8 +505,20 @@ describe('ProviderBidsService.list', () => {
     expect(paid.items.map((row) => row.canMessage)).toEqual([true, false, false]);
     expect(market.canMessageOnPlan).toHaveBeenCalledTimes(1);
     jest.mocked(market.canMessageOnPlan).mockResolvedValue(false);
+    const conversations = jest
+      .spyOn(contact, 'customerContactedRequests')
+      .mockResolvedValue(new Set());
     const free = await service.list('user-provider-1', {});
     expect(free.items.every((row) => !row.canMessage)).toBe(true);
+    expect(free.items.map((row) => row.messageUnavailableReason)).toEqual([
+      'CUSTOMER_MESSAGE_REQUIRED',
+      undefined,
+      undefined,
+    ]);
+    expect(conversations).toHaveBeenCalledTimes(1);
+    conversations.mockResolvedValue(new Set(['req-1']));
+    const invited = await service.list('user-provider-1', {});
+    expect(invited.items.map((row) => row.canMessage)).toEqual([true, false, false]);
   });
 
   it('publishes the rounded work-pin distance without address or coordinates in My Bids', async () => {

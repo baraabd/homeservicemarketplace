@@ -1,0 +1,27 @@
+import { containsExternalContact } from '@homeservicemarketplace/contracts';
+import { AppError } from '../errors/app-error';
+
+function hasContent(value: string): boolean {
+  return /[^\s\p{Cf}\p{M}ـ]/u.test(value);
+}
+
+/** Omit a whole unsafe field rather than showing fragments of a private contact. */
+export function publicMarketplaceText(value: string | null | undefined): string | null {
+  if (!value || !hasContent(value) || containsExternalContact(value)) return null;
+  return value.trim();
+}
+
+/** A blank or rejected message must never unlock a provider's reply. */
+export function assertInAppMessage(body: string): void {
+  if (!hasContent(body)) {
+    throw new AppError('VALIDATION_ERROR', 'Enter a message.', 400);
+  }
+  if (containsExternalContact(body)) {
+    throw new AppError(
+      'VALIDATION_ERROR',
+      'Keep the conversation in the app. Remove contact details and external links.',
+      400,
+      { reason: 'EXTERNAL_CONTACT' },
+    );
+  }
+}

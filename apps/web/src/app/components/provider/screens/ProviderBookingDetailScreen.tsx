@@ -233,7 +233,12 @@ export function ProviderBookingDetailScreen() {
 
         <ProviderSection title={c.actions}>
           <BookingActions bookingId={b.id} status={b.status} execution={b.execution} />
-          <ProviderMessageButton bookingId={b.id} canMessage={b.canMessage} lang={language} />
+          <ProviderMessageButton
+            bookingId={b.id}
+            canMessage={b.canMessage}
+            messageUnavailableReason={b.messageUnavailableReason}
+            lang={language}
+          />
         </ProviderSection>
 
         <ProviderSection title={c.history}>

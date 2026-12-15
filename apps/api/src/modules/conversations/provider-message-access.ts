@@ -1,0 +1,27 @@
+import type { PrismaTx, ProviderProfile } from '@homeservicemarketplace/database';
+import { customerContactedRequests } from '../../infrastructure/persistence/conversations/customer-contact';
+import { canMessageOnPlan } from '../provider/available-requests/marketplace-access';
+
+type MessagingProvider = Pick<
+  ProviderProfile,
+  'id' | 'userId' | 'serviceAreaCountryCode' | 'serviceAreaCountry'
+>;
+
+/** Callers check ownership and lifecycle. Resolve the entire page with one
+ * plan decision and, for reply-only providers, one request-scoped lookup. */
+export async function providerMessageAccess(
+  tx: PrismaTx,
+  profile: MessagingProvider,
+  requestIds: readonly string[],
+  conversationId?: string,
+): Promise<Set<string>> {
+  if (!profile.userId || !requestIds.length) return new Set();
+  if (await canMessageOnPlan(tx, profile)) return new Set(requestIds);
+  return customerContactedRequests(tx, profile, requestIds, conversationId);
+}
+
+export function providerMessageState(access: ReadonlySet<string>, requestId: string) {
+  return access.has(requestId)
+    ? { canMessage: true }
+    : { canMessage: false, messageUnavailableReason: 'CUSTOMER_MESSAGE_REQUIRED' as const };
+}

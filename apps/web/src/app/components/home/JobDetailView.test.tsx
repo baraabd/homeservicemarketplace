@@ -223,12 +223,12 @@ describe('JobDetailView — booking source', () => {
     expect(screen.getByTestId('booking-action-progress')).toBeEnabled();
   });
 
-  it('keeps progress available while explaining the provider plan restriction', async () => {
+  it('does not infer a subscription restriction when messaging is unavailable without a reason', async () => {
     mock.onGet('/v1/me/bookings/bk-1').reply(200, { ...BOOKING_DETAIL, canMessage: false });
     mock.onGet('/v1/me/bookings/bk-1/timeline').reply(200, BOOKING_TIMELINE);
     renderDetail({ kind: 'booking', id: 'bk-1' });
     expect(await screen.findByTestId('booking-action-message')).toBeDisabled();
-    expect(screen.getByTestId('booking-action-call-note')).toHaveTextContent(/current plan/i);
+    expect(screen.getByTestId('booking-action-call-note')).not.toHaveTextContent(/plan/i);
     expect(screen.getByTestId('booking-action-progress')).toBeEnabled();
   });
 

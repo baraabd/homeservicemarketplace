@@ -1,3 +1,8 @@
+import { assertInAppMessage } from '../../../shared/identity/marketplace-contact';
+import {
+  providerMessageAccess,
+  providerMessageState,
+} from '../../conversations/provider-message-access';
 import { cashExecution } from '../../bookings/cash-execution';
 import { Injectable } from '@nestjs/common';
 import type {
@@ -27,11 +32,7 @@ import {
   constrainsAnything,
   toServiceArea,
 } from '../available-requests/available-requests.service';
-import {
-  canMessageOnPlan,
-  loadMapAccess,
-  marketCategories,
-} from '../available-requests/marketplace-access';
+import { loadMapAccess, marketCategories } from '../available-requests/marketplace-access';
 import { requestCurrency } from '../../../shared/geo/market-pricing';
 import { toProviderProfileSummary } from '../provider-profile.mapper';
 import {
@@ -72,6 +73,7 @@ export class ProviderBidsService {
     // taken. The currency is server policy: only an approved currency is
     // accepted, and the stored scale comes from the policy, not the client.
     const price = parseBidPrice(input.amountDecimal, input.currency);
+    if (input.note?.trim()) assertInAppMessage(input.note);
     return this.tx.run(async (tx) => {
       // Match acceptance's request → provider order to avoid a lock cycle.
       if (!(await this.requests.lockForLifecycle(input.requestId, tx)))
@@ -196,16 +198,24 @@ export class ProviderBidsService {
       cursor: query.cursor,
     });
     const page = rows.slice(0, take);
-    const [origin, paid] = page.length
+    const [origin, access] = page.length
       ? await Promise.all([
           resolveDistanceOrigin(profile, this.providers),
-          this.tx.run((tx) => canMessageOnPlan(tx, profile)),
+          this.tx.run((tx) =>
+            providerMessageAccess(
+              tx,
+              profile,
+              page.map((bid) => bid.requestId),
+            ),
+          ),
         ])
-      : ([null, false] as const);
+      : ([null, new Set<string>()] as const);
     const items = page.map((row) => {
       const summary = myBidSummary(row, row.request, origin, row.booking);
       const active = row.status === 'PENDING' && row.request.status === 'OPEN_FOR_BIDS';
-      return { ...summary, canMessage: paid && (active || summary.booking !== null) };
+      return active || summary.booking !== null
+        ? { ...summary, ...providerMessageState(access, row.requestId) }
+        : { ...summary, canMessage: false };
     });
     const nextCursor = rows.length > take ? items[items.length - 1].id : null;
     return { items, nextCursor };
@@ -230,6 +240,10 @@ export class ProviderBidsService {
         // would either undo a confirmed booking (too risky) or silently
         // mutate a rejected record.
         throw new AppError('CONFLICT', 'Only pending bids can be withdrawn.', 409);
+      }
+      // Serialize withdrawal with sends and acceptance on the same request.
+      if (!(await this.requests.lockForLifecycle(owned.requestId, tx))) {
+        throw new AppError('NOT_FOUND', 'Request not found.', 404);
       }
       const flipped = await this.bids.setStatusIf(bidId, 'PENDING', 'WITHDRAWN', tx);
       if (flipped.count === 0) {

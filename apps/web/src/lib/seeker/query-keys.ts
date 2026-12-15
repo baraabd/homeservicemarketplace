@@ -33,6 +33,8 @@ export const seekerQueryKeys = {
       ['seeker', 'requests', requestId, 'bids', 'list', sort ?? 'recommended'] as const,
     detail: (requestId: string, bidId: string) =>
       ['seeker', 'requests', requestId, 'bids', 'detail', bidId] as const,
+    provider: (requestId: string, bidId: string, locale: string) =>
+      ['seeker', 'requests', requestId, 'bids', 'provider', bidId, locale] as const,
   },
   bookings: {
     // Root for all booking queries — pass to invalidateQueries after a

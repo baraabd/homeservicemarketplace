@@ -2,11 +2,13 @@ import { grantPaidChat } from './paid-chat-fixture';
 import { expect, test, type Page } from '@playwright/test';
 
 import { seedLanguage } from './fixtures';
+import { customerOffers } from './offer-profile';
 import { api, loginViaUi, REAL_API, type Account } from './real-api';
 import {
   applySession,
   confirmCashPayment,
   leafCategoryId,
+  pendingOffer,
   providerMoves,
   registerSeeker,
   scheduledBooking,
@@ -357,6 +359,121 @@ test.describe('R12 booking communication — two browsers, real API and PostgreS
     expect(await pressMessage(page, bookingId)).toBe(conversationId);
   });
 
+  test('a customer checks a previous review and starts an in-app conversation with a free bidder', async ({
+    page,
+    context,
+    browser,
+  }) => {
+    const category = await leafCategoryId();
+    const provider = await workingProvider(category, 'offer');
+    const previous = await registerSeeker('previous');
+    const completed = await scheduledBooking(previous, provider, category);
+    await providerMoves(provider, completed, 'start');
+    await providerMoves(provider, completed, 'complete');
+    await confirmCashPayment(previous, completed);
+    const comment = 'وصل في الموعد وأتم الإصلاح بإتقان.';
+    const review = await api(previous.jar, `/v1/me/bookings/${completed}/review`, {
+      method: 'POST',
+      body: { rating: 5, comment },
+    });
+    expect(review.status).toBe(201);
+
+    const seeker = await registerSeeker('offer');
+    const { requestId, bidId } = await pendingOffer(seeker, provider, category);
+    const path = `/v1/me/requests/${requestId}/bids/${bidId}/provider`;
+    expect((await api(previous.jar, path)).status).toBe(404);
+
+    await applySession(context, seeker.jar);
+    await seedLanguage(page, 'ar');
+    await page.setViewportSize({ width: 390, height: 844 });
+    const offer = await customerOffers(page, requestId, 'ar');
+    await expect(offer.messageOnCard).toBeVisible();
+    const loaded = page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname === path && response.request().method() === 'GET',
+    );
+    await offer.trigger.press('Enter');
+    const profile = await loaded;
+    expect(profile.status()).toBe(200);
+    expect(await profile.json()).toMatchObject({
+      lastCompletedAt: expect.any(String),
+      profile: { standing: { ratingAvg: 5, reviewCount: 1, completedJobs: 1 } },
+      reviews: [{ rating: 5, comment }],
+    });
+    await offer.reviews.click();
+    await expect(offer.dialog.getByText(comment)).toBeVisible();
+    await expect(offer.dialog).not.toContainText(previous.email);
+    await expect(
+      offer.dialog.locator('a[href^="tel:"], a[href*="wa.me"], a[href*="whatsapp"]'),
+    ).toHaveCount(0);
+
+    const opened = page.waitForResponse(
+      (r) => r.url() === `${CONVERSATIONS}/bids/${bidId}` && r.request().method() === 'POST',
+    );
+    await offer.message.click();
+    const response = await opened;
+    expect(response.status()).toBe(200);
+    const { conversation } = (await response.json()) as {
+      conversation: { id: string; requestId: string };
+    };
+    expect(conversation.requestId).toBe(requestId);
+    await expect(page).toHaveURL(`${BASE_URL}/home/messages/${conversation.id}`);
+    await expect(page.getByTestId('chat-input')).toBeVisible();
+
+    // Opening the thread and rejected attempts do not constitute an invitation.
+    const contact = 'https://wa.me/15550100101';
+    await page.getByTestId('chat-input').fill(contact);
+    await page.getByTestId('chat-send').click();
+    await expect(
+      page.getByRole('alert').filter({ hasText: 'التواصل داخل التطبيق فقط' }),
+    ).toBeVisible();
+    await expect(page.getByTestId('chat-input')).toHaveValue(contact);
+    const rejected = await api(seeker.jar, `/v1/me/conversations/${conversation.id}/messages`, {
+      method: 'POST',
+      body: { body: contact },
+    });
+    expect(rejected.status).toBe(400);
+    expect(rejected.body).toMatchObject({ error: { details: { reason: 'EXTERNAL_CONTACT' } } });
+    const refused = await api(
+      provider.jar,
+      `/v1/provider/conversations/${conversation.id}/messages`,
+      {
+        method: 'POST',
+        body: { body: 'Can I start today?' },
+      },
+    );
+    expect(refused.status).toBe(403);
+    expect(refused.body).toMatchObject({
+      error: { details: { reason: 'CUSTOMER_MESSAGE_REQUIRED' } },
+    });
+    expect(await messagesIn(conversation.id)).toEqual([]);
+
+    const question = 'هل يشمل العرض قطع الغيار؟';
+    await seekerSends(page, conversation.id, question);
+    const peer = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    try {
+      await applySession(peer, provider.jar);
+      const pro = await peer.newPage();
+      await seedLanguage(pro, 'en');
+      await pro.goto(`${BASE_URL}/provider/bids`);
+      await pro.getByTestId(`provider-request-message-${requestId}`).click();
+      await expect(pro).toHaveURL(`${BASE_URL}/provider/messages/${conversation.id}`);
+      await expect(pro.getByTestId('chat-message')).toContainText(question);
+      const reply = 'Yes, the quote includes the parts.';
+      await pro.getByLabel('Type a message…').fill(reply);
+      await pro.getByRole('button', { name: 'Send', exact: true }).click();
+      await expect(page.getByTestId('chat-message')).toContainText([question, reply], {
+        timeout: 15_000,
+      });
+      expect((await messagesIn(conversation.id)).map((row) => row.senderRole)).toEqual([
+        'SEEKER',
+        'PROVIDER',
+      ]);
+    } finally {
+      await peer.close();
+    }
+  });
+
   test('paid inbox switches between customers and keeps two requests from one customer separate', async ({
     page,
     context,
@@ -368,25 +485,31 @@ test.describe('R12 booking communication — two browsers, real API and PostgreS
     const provider = await workingProvider(category, 'r12inbox');
     const firstBooking = await scheduledBooking(first, provider, category);
 
-    // A booking alone must not grant free chat to either side.
+    // A booking alone does not let a free provider initiate a conversation.
     await page.setViewportSize({ width: 390, height: 844 });
     await applySession(context, provider.jar);
     await seedLanguage(page, 'en');
     await page.goto(`${BASE_URL}/provider/bids`);
-    await expect(page.getByText('Messaging customers requires an active paid plan.')).toBeVisible();
+    await expect(
+      page.getByText(
+        'On the free plan, you can reply once the customer sends you a message about this job.',
+      ),
+    ).toBeVisible();
     await expect(page.getByTestId(`provider-booking-message-${firstBooking}`)).toHaveCount(0);
-    for (const [actor, path] of [
-      [first, '/v1/me/conversations'],
-      [provider, '/v1/provider/conversations'],
-    ] as const) {
-      const denied = await api(actor.jar, path, {
+    const openBookingRoom = (actor: Account, path: string) =>
+      api(actor.jar, path, {
         method: 'POST',
         body: { bookingId: firstBooking },
       });
-      expect(denied.status).toBe(403);
-      expect(denied.body).toMatchObject({ error: { details: { reason: 'PAID_PLAN_REQUIRED' } } });
-    }
+    const denied = await openBookingRoom(provider, '/v1/provider/conversations');
+    expect(denied.status).toBe(403);
+    expect(denied.body).toMatchObject({
+      error: { details: { reason: 'CUSTOMER_MESSAGE_REQUIRED' } },
+    });
     expect(await conversationsOf(firstBooking)).toEqual([]);
+    expect((await openBookingRoom(first, '/v1/me/conversations')).status).toBe(200);
+    expect((await openBookingRoom(provider, '/v1/provider/conversations')).status).toBe(403);
+    expect(await conversationsOf(firstBooking)).toHaveLength(1);
 
     // Business permits three simultaneous accepted jobs in the seeded catalog.
     await grantPaidChat(provider, 'business');

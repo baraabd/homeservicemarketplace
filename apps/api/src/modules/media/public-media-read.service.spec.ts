@@ -1,6 +1,7 @@
 import { Readable } from 'node:stream';
 import type { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import type { StoragePort } from '../../infrastructure/storage/storage.port';
+import { publicAvatarUrl } from './public-media-key';
 import { PublicMediaReadService } from './public-media-read.service';
 
 const suffix = '0123456789abcdef01234567/12345678-1234-4123-8123-123456789abc.png';
@@ -12,6 +13,30 @@ const profile = {
   profileImageUrl: `https://api.example.test/v1/media/files/${avatarKey}`,
   avatarUrl: null,
 };
+
+describe('marketplace avatar URLs', () => {
+  it('only emits the local media route for an avatar, without query or fragment', () => {
+    const route = '/v1/media/files/' + avatarKey;
+    expect(publicAvatarUrl(route)).toBe(route);
+    expect(
+      publicAvatarUrl('https://cdn.example.test/' + avatarKey + '?contact=private#hidden'),
+    ).toBe(route);
+  });
+
+  it.each([
+    null,
+    'https://other.invalid/tracking.jpg',
+    'tel:123',
+    '/v1/media/files/' + requestKey,
+    '/v1/media/files/' + avatarKey.replace('.png', '.svg'),
+    '/v1/media/files/verification/private',
+    '/v1/media/files/avatars/fake/a.png',
+    'http://%',
+    'https://example.test/?x=' + avatarKey,
+  ])('refuses external or non-avatar data (%s)', (url) => {
+    expect(publicAvatarUrl(url)).toBeNull();
+  });
+});
 
 function fixture(overrides: Record<string, unknown> = {}, request = false) {
   const key = request ? requestKey : avatarKey;

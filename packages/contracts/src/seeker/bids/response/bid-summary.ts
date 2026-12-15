@@ -10,8 +10,10 @@ import type { ProviderBidSummary } from './provider-bid-summary';
 // without a separate lookup. For slice-2.1 the list is always scoped
 // to a single requestId, so consumers can ignore it.
 export interface BidSummary {
-  /** Paid messaging availability on reads. Opening and sending recheck current access. */
+  /** In-app messaging availability on reads. Opening and sending recheck current access. */
   canMessage?: boolean;
+  /** The customer may inspect the public profile in the context of this bid. */
+  canViewProvider?: boolean;
   id: string;
   requestId: string;
   amount: number;

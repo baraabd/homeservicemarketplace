@@ -20,6 +20,9 @@ export interface RequestMediaGalleryProps {
   ariaLabel?: string;
   /** Enable localized, full-screen photo previews on interactive surfaces. */
   previewLang?: Lang;
+  previewTitle?: string;
+  /** Captions indexed by the exact input URL, before resolving the API origin. */
+  captions?: ReadonlyMap<string, string>;
 }
 
 export function RequestMediaGallery({
@@ -29,11 +32,15 @@ export function RequestMediaGallery({
   testId,
   ariaLabel,
   previewLang,
+  previewTitle,
+  captions,
 }: RequestMediaGalleryProps) {
   const [preview, setPreview] = useState<{ index: number; opener: HTMLButtonElement } | null>(null);
   const resolved = [...new Set((urls ?? []).map((u) => resolveMediaUrl(u)).filter(Boolean))];
 
   if (resolved.length === 0) return null;
+  const resolvedCaptions =
+    captions && new Map([...captions].map(([url, text]) => [resolveMediaUrl(url), text]));
   const photos = resolved.filter((url) => !VIDEO_EXTENSION.test(url));
 
   return (
@@ -53,6 +60,7 @@ export function RequestMediaGallery({
             type="button"
             className="group relative shrink-0 cursor-zoom-in rounded-md focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-600"
             aria-haspopup="dialog"
+            title={resolvedCaptions?.get(url)}
             aria-label={
               previewLang === 'ar'
                 ? `تكبير الصورة ${index + 1} من ${photos.length}`
@@ -72,6 +80,8 @@ export function RequestMediaGallery({
         <RequestPhotoViewer
           lang={previewLang}
           photos={photos}
+          title={previewTitle}
+          captions={resolvedCaptions}
           initialIndex={preview.index}
           opener={preview.opener}
           onClose={() => setPreview(null)}

@@ -13,33 +13,38 @@ screens. Each rule is marked with its status:
 - **UNRESOLVED** — a product decision nobody has made. R12 neither implements
   nor forecloses it.
 
-## Paid request conversations
+## In-app request conversations
 
-The current product decision covers messaging before a quote, while an offer
-is pending, and after acceptance, including travel to the job. The provider
-needs an active paid plan. Customers need no separate subscription. The
-existing booking rules below apply subject to that condition.
+A customer can ask a provider about their offer or booking on any plan.
+A provider with an eligible paid plan may initiate contact, including
+before bidding. On the free plan, a provider may only respond after this
+customer sends a message about this request, once a bid or booking exists.
+Opening a room, inspecting a profile or accepting a bid grants no permission
+to initiate contact. The app offers messaging only, without calls or WhatsApp.
 
 - A room belongs to a request and its two participants. Different requests
   with the same people have separate histories, as do competing providers
   on a single request.
-- Before a bid, a provider can open a visible job via
+- Before a bid, a paid provider can open a visible job via
   `POST /v1/provider/conversations/requests/:requestId`. The customer can
   reply after the first message. An empty inquiry stays out of both inboxes.
-- A submitted bid leaves discovery. The provider can still open the room
-  from My Bids. The request owner can initiate a chat from the offer via
+- A submitted bid leaves discovery. The provider can open the room from
+  My Bids when permitted. The request owner can initiate a chat via
   `POST /v1/me/conversations/bids/:bidId`. The API resolves the other party.
 - After acceptance, either booking action reuses the room and its messages.
   The request lifecycle lock serializes simultaneous opens and attachment.
   Another provider cannot use the winning booking to keep messaging.
 - The API checks the provider's current eligibility on each open and each new
-  send from either side. An expired or free plan permits reading existing
-  history only. A replay of an acknowledged send creates no new message.
-  A reactivated plan restores messaging if the relationship is still valid.
+  send from either side. For a provider without paid initiation rights,
+  the server checks for a persisted customer message in this pair's live
+  conversation on this request. A message on a competing offer or another
+  request never grants reply rights. A replay creates no new message.
 - `canMessage` on bid and booking views controls the entry point. The latest
   message page carries the server's reply decision, service, phase, request
   reference and privacy-filtered counterpart. No phone or email lookup is
-  included. The API does not redact text that participants type.
+  included. When the provider must wait, the server reports
+  `CUSTOMER_MESSAGE_REQUIRED`. The chat composer and API reject detected
+  contact details and external links. A rejected draft stays editable.
 
 ## Inbox navigation
 
@@ -62,7 +67,7 @@ recipient.
 | The acting user comes from the session. The client sends only `bookingId`.                                                                                                                                                                                                                                                                                                                                                                               | EXISTING                                          | `CreateConversationDto`; unknown fields are refused.                                                                                                                                                                                                                                      |
 | `/v1/me/conversations` acts for the SEEKER side only, and `/v1/provider/conversations` for the PROVIDER side only.                                                                                                                                                                                                                                                                                                                                       | CONFIRMED (intent); implemented in R12            | The provider controller's documented rule: a DRAFT, PENDING_REVIEW, SUSPENDED or REJECTED provider "must NOT be able to open or post in booking chats". Before R12, the seeker routes served either side, so a provider refused on the provider routes could still post through `/v1/me`. |
 | A non-participant gets 404, the same as for a missing conversation, on open, list, read, send and mark-read.                                                                                                                                                                                                                                                                                                                                             | EXISTING; proven in R12                           | `conversations.service.ts`.                                                                                                                                                                                                                                                               |
-| Paid messaging covers SCHEDULED, IN_PROGRESS, COMPLETED and CANCELLED bookings.                                                                                                                                                                                                                                                                                                                                                                          | EXISTING                                          | The paid-plan requirement applies to every status. Existing booking status behavior is unchanged.                                                                                                                                                                                         |
+| Messaging covers SCHEDULED, IN_PROGRESS, COMPLETED and CANCELLED bookings.                                                                                                                                                                                                                                                                                                                                                                               | EXISTING                                          | Existing booking status behavior is unchanged. The initiation and reply policy above applies to every status.                                                                                                                                                                             |
 | Suspended, locked, deleted or revoked accounts are refused on every conversation route.                                                                                                                                                                                                                                                                                                                                                                  | EXISTING                                          | `JwtAuthGuard` session validation. There is no person-to-person block feature, and none was invented.                                                                                                                                                                                     |
 | The other party is shown by display name, initials and avatar. A seeker appears as first name plus last initial. No phone number, email or address is shown.                                                                                                                                                                                                                                                                                             | CONFIRMED                                         | Provider booking contract: "Direct contact flows through the Conversation surface". The privacy projection in `conversation-projection.ts`. Proven in R12 by a wire-level check.                                                                                                          |
 | A message is shown as sent only once the server has acknowledged it. Until then the bubble says "Sending…".                                                                                                                                                                                                                                                                                                                                              | PROPOSED                                          | Honest delivery state. There are no per-message delivered or read receipts, so none is shown.                                                                                                                                                                                             |
@@ -71,11 +76,11 @@ recipient.
 
 ## Call
 
-| Rule                                                                                                                                                                   | Status     | Source                                                                                                                                                                                                                       |
-| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| No contract gives a booking participant the other party's phone number.                                                                                                | CONFIRMED  | Provider booking contract ("Direct contact flows through the Conversation surface"); public profile contract ("The marketplace introduces people through the platform"); `docs/sprint-09b9/REDACTED_MARKETPLACE_PREVIEW.md`. |
-| The calling model is not decided: an external phone handoff with consent, an in-app calling backend, or no calling.                                                    | UNRESOLVED | No ADR, policy, consent field or telephony provider exists.                                                                                                                                                                  |
-| R12 reveals no number and offers no call. Both the job screen and the chat header show that calling is not available and point to Message. Neither says "coming soon". | PROPOSED   | The honest state while the decision is open. Removing the control would decide "no calling", so R12 does not remove it.                                                                                                      |
+| Rule                                                                    | Status    | Source                                                                                                                                                                                                                       |
+| ----------------------------------------------------------------------- | --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| No contract gives a booking participant the other party's phone number. | CONFIRMED | Provider booking contract ("Direct contact flows through the Conversation surface"); public profile contract ("The marketplace introduces people through the platform"); `docs/sprint-09b9/REDACTED_MARKETPLACE_PREVIEW.md`. |
+| Contact stays inside the app. No phone or WhatsApp handoff is offered.  | CONFIRMED | Customer-led offer and booking conversations.                                                                                                                                                                                |
+| Both the job screen and chat header show that calls are unavailable.    | EXISTING  | JobDetailView and ChatHeader.                                                                                                                                                                                                |
 
 ## Progress (formerly "Track")
 
@@ -109,5 +114,4 @@ recipient.
 ## Decisions the owner needs to make
 
 1. Whether a cancelled or completed booking's conversation stays writable, and for how long.
-2. The calling model. If numbers are ever shared, the consent and revocation rules.
-3. Whether booking progress should gain real lifecycle events such as "on the way". That needs a provider action. For a location, it also needs a consented source and a retention policy.
+2. Whether booking progress should gain real lifecycle events such as "on the way". That needs a provider action. For a location, it also needs a consented source and a retention policy.

@@ -439,17 +439,23 @@ function StatusTimeline({
 // ─── Booking actions (R12) ────────────────────────────────────────────────────
 const openSeekerBookingConversation = (bookingId: string) => getOrCreateConversation({ bookingId });
 
+const CHAT_UNAVAILABLE = {
+  en: 'Messaging is currently unavailable for this booking.',
+  ar: 'المراسلة غير متاحة حاليًا لهذا الحجز.',
+};
+
 const ACTION_COPY = {
   en: {
     message: 'Message',
     opening: 'Opening…',
     call: 'Call',
     callNote: 'Calls aren’t available in the app. Use Message to reach your pro.',
-    chatUnavailable: 'Messaging is currently unavailable for this booking.',
+    chatUnavailable: CHAT_UNAVAILABLE.en,
     progress: 'Progress',
     progressLabel: 'Booking progress',
     errors: {
-      PAID_PLAN_REQUIRED: 'Messaging is unavailable for this provider’s current plan.',
+      PAID_PLAN_REQUIRED: CHAT_UNAVAILABLE.en,
+      CUSTOMER_MESSAGE_REQUIRED: CHAT_UNAVAILABLE.en,
       NETWORK: 'Couldn’t open the conversation. Check your connection and try again.',
       SESSION: 'Your session has ended. Sign in again to send a message.',
       NOT_FOUND: 'This booking’s conversation isn’t available.',
@@ -461,11 +467,12 @@ const ACTION_COPY = {
     opening: 'جارٍ الفتح…',
     call: 'اتصال',
     callNote: 'المكالمات غير متاحة في التطبيق. استخدم الرسائل للتواصل مع المحترف.',
-    chatUnavailable: 'المراسلة غير متاحة حاليًا لهذا الحجز.',
+    chatUnavailable: CHAT_UNAVAILABLE.ar,
     progress: 'التقدّم',
     progressLabel: 'تقدّم الحجز',
     errors: {
-      PAID_PLAN_REQUIRED: 'المراسلة غير متاحة ضمن باقة المهني الحالية.',
+      PAID_PLAN_REQUIRED: CHAT_UNAVAILABLE.ar,
+      CUSTOMER_MESSAGE_REQUIRED: CHAT_UNAVAILABLE.ar,
       NETWORK: 'تعذّر فتح المحادثة. تحقق من اتصالك وحاول مرة أخرى.',
       SESSION: 'انتهت جلستك. سجّل الدخول مرة أخرى لإرسال رسالة.',
       NOT_FOUND: 'محادثة هذا الحجز غير متاحة.',
@@ -1039,10 +1046,7 @@ export function JobDetailView({ source, isVisible, onBack, onOpenChat }: JobDeta
                     {messagingUnavailable
                       ? (langKey === 'ar'
                           ? 'الاتصال غير متاح في التطبيق. '
-                          : 'Calls aren’t available in the app. ') +
-                        (bookingDetail.data?.messageUnavailableReason === 'UNAVAILABLE'
-                          ? actionCopy.chatUnavailable
-                          : actionCopy.errors.PAID_PLAN_REQUIRED)
+                          : 'Calls aren’t available in the app. ') + actionCopy.chatUnavailable
                       : actionCopy.callNote}
                   </p>
                 </div>

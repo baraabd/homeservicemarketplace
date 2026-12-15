@@ -1,3 +1,4 @@
+import * as contact from '../../../infrastructure/persistence/conversations/customer-contact';
 import * as market from '../available-requests/marketplace-access';
 import type {
   Bid,
@@ -312,6 +313,23 @@ describe('ProviderBookingsService', () => {
       jest.spyOn(market, 'canMessageOnPlan').mockResolvedValue(true);
     });
     afterEach(() => jest.restoreAllMocks());
+
+    it('allows a free provider to reply only to the customer who wrote on this job', async () => {
+      const row = makeBookingRow('SCHEDULED');
+      const service = makeService(makeMocks({ ownedRow: row }));
+      jest.mocked(market.canMessageOnPlan).mockResolvedValue(false);
+      const conversations = jest
+        .spyOn(contact, 'customerContactedRequests')
+        .mockResolvedValue(new Set(['another-job']));
+      await expect(service.detail('user-provider-1', row.id)).resolves.toMatchObject({
+        canMessage: false,
+        messageUnavailableReason: 'CUSTOMER_MESSAGE_REQUIRED',
+      });
+      conversations.mockResolvedValue(new Set([row.requestId]));
+      await expect(service.detail('user-provider-1', row.id)).resolves.toMatchObject({
+        canMessage: true,
+      });
+    });
 
     it('returns the eager-loaded detail including the original request media', async () => {
       const row = makeBookingRow('SCHEDULED');
