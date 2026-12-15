@@ -15,6 +15,8 @@ export async function listAdminAuditLogs(
 ): Promise<ListAdminAuditLogsResponse> {
   const params: Record<string, string | number> = {};
   if (query.actor) params.actor = query.actor;
+  if (query.from) params.from = query.from;
+  if (query.until) params.until = query.until;
   if (query.action) params.action = query.action;
   if (query.limit !== undefined) params.limit = query.limit;
   if (query.cursor) params.cursor = query.cursor;

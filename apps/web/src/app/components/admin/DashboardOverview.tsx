@@ -66,7 +66,7 @@ export function DashboardOverview({ lang }: { lang: string }) {
   const [chartCurrency, setChartCurrency] = useState<string | null>(null);
 
   const L = {
-    title: isAr ? 'لوحة التحكم' : 'Dashboard',
+    title: isAr ? 'أداء المنصة' : 'Platform performance',
     range: isAr ? 'النطاق' : 'Range',
     kpis: {
       // R17-D: booked value of completed bookings — not payments, not revenue.
@@ -142,7 +142,7 @@ export function DashboardOverview({ lang }: { lang: string }) {
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap gap-2 items-center justify-between">
         <h2
           className="text-slate-900 dark:text-white"
           style={{ fontSize: '22px', fontWeight: 800 }}
@@ -163,10 +163,10 @@ export function DashboardOverview({ lang }: { lang: string }) {
                 type="button"
                 onClick={() => setRangeKey(r.key)}
                 aria-selected={active}
-                className={`px-3 py-1 rounded-full transition-colors ${
+                className={`min-h-11 px-3 py-1 rounded-full transition-colors ${
                   active ? 'bg-white dark:bg-slate-900 text-blue-600 shadow-sm' : 'text-slate-500'
                 }`}
-                style={{ fontSize: '11px', fontWeight: 700 }}
+                style={{ fontSize: '13px', fontWeight: 700 }}
               >
                 {isAr ? r.ar : r.en}
               </button>
@@ -185,7 +185,7 @@ export function DashboardOverview({ lang }: { lang: string }) {
         </p>
       ) : null}
 
-      <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
         <KpiCard
           icon={<DollarSign size={16} />}
           label={L.kpis.revenue}
@@ -225,7 +225,11 @@ export function DashboardOverview({ lang }: { lang: string }) {
           tone="amber"
         />
       </div>
-      <p className="text-slate-500" style={{ fontSize: '11px' }} data-testid="analytics-value-note">
+      <p
+        className="text-slate-600 dark:text-slate-300"
+        style={{ fontSize: '13px' }}
+        data-testid="analytics-value-note"
+      >
         {L.valueNote}
         {overview && overview.counts.undatedCompletions > 0
           ? ` ${L.undated(overview.counts.undatedCompletions)}`
@@ -252,7 +256,7 @@ export function DashboardOverview({ lang }: { lang: string }) {
         </p>
       ) : null}
 
-      <div className="bg-white dark:bg-slate-800 rounded-3xl border border-slate-100 dark:border-slate-700 shadow-sm p-4">
+      <div className="bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm p-4">
         <div className="flex items-center justify-between gap-2 mb-3">
           <p
             className="text-slate-900 dark:text-white"
@@ -262,8 +266,8 @@ export function DashboardOverview({ lang }: { lang: string }) {
             {activeSeries ? ` (${activeSeries.currency})` : ''}
           </p>
           {series.length > 1 ? (
-            <label className="flex items-center gap-1.5" style={{ fontSize: '11px' }}>
-              <span className="text-slate-500">{L.chartCurrency}</span>
+            <label className="flex items-center gap-1.5" style={{ fontSize: '13px' }}>
+              <span className="text-slate-600 dark:text-slate-300">{L.chartCurrency}</span>
               <select
                 value={activeSeries?.currency ?? ''}
                 onChange={(e) => setChartCurrency(e.target.value)}
@@ -380,7 +384,7 @@ function KpiCard({
 }) {
   return (
     <div
-      className="bg-white dark:bg-slate-800 rounded-3xl border border-slate-100 dark:border-slate-700 shadow-sm p-4 flex items-start gap-3"
+      className="bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm p-4 flex items-start gap-3"
       data-testid={testId}
     >
       <div
@@ -389,7 +393,10 @@ function KpiCard({
         {icon}
       </div>
       <div className="flex-1 min-w-0">
-        <p className="text-slate-500" style={{ fontSize: '11px', fontWeight: 700 }}>
+        <p
+          className="text-slate-600 dark:text-slate-300"
+          style={{ fontSize: '13px', fontWeight: 700 }}
+        >
           {label}
         </p>
         <div
@@ -404,7 +411,7 @@ function KpiCard({
           {value}
         </div>
         {footnote ? (
-          <p className="text-slate-400 mt-0.5" style={{ fontSize: '10px' }}>
+          <p className="text-slate-600 dark:text-slate-300 mt-0.5" style={{ fontSize: '12px' }}>
             {footnote}
           </p>
         ) : null}

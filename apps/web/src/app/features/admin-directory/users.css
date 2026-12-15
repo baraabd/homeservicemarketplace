@@ -1,0 +1,191 @@
+.accounts {
+  container: accounts / inline-size;
+}
+.accounts-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+  padding: var(--ad-padding);
+}
+.accounts-filters form {
+  flex: 2 1 19rem;
+}
+.accounts-filters label {
+  flex: 1 1 10rem;
+}
+.accounts-filters :is(.ar-input, .ar-button) {
+  min-height: 48px;
+  padding-block: 6px;
+}
+.accounts-filters form svg {
+  top: 50%;
+  transform: translateY(-50%);
+}
+.accounts-results {
+  position: relative;
+  overflow-x: auto;
+}
+.accounts-table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: start;
+}
+.accounts-table :is(th, td) {
+  padding: 14px;
+  border-top: 1px solid var(--ar-border);
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.accounts-table th,
+.accounts-label {
+  color: var(--ar-muted);
+  font-size: 12px;
+  font-weight: 650;
+}
+.accounts-table th {
+  background: var(--ar-sunken);
+}
+.accounts-table tbody tr {
+  cursor: pointer;
+}
+.accounts-table tbody tr:is(:hover, :focus-within) {
+  background: var(--ar-bg);
+}
+.accounts-person {
+  width: 30%;
+}
+.accounts-name {
+  text-align: start;
+  font-size: 15px;
+  font-weight: 750;
+  border-radius: 6px;
+  padding-block: 4px;
+  max-width: 100%;
+}
+.accounts-name:focus-visible,
+.accounts-results:focus-visible {
+  outline: 2px solid var(--ar-accent);
+  outline-offset: -2px;
+}
+.accounts-name:hover {
+  text-decoration: underline;
+}
+.accounts-table .ar-badge-declined {
+  background: #f3e8ff;
+  color: #6b21a8;
+}
+.dark .accounts-table .ar-badge-declined {
+  background: #3b0764;
+  color: #e9d5ff;
+}
+.accounts-label {
+  display: none;
+}
+.accounts-table .accounts-action {
+  text-align: end;
+}
+.accounts-action button {
+  white-space: nowrap;
+  font-size: 13px;
+  padding-inline: 12px;
+}
+.accounts-drawer {
+  background: var(--ar-surface);
+}
+.accounts-drawer .ar-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.accounts-security {
+  padding: 16px;
+  border-radius: 16px;
+  background: var(--ar-bg);
+  border: 1px solid var(--ar-border);
+}
+.accounts-security dl > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-block: 8px;
+  font-size: 13px;
+}
+.accounts-security dl > div + div {
+  border-top: 1px solid var(--ar-border);
+}
+.accounts-security dt {
+  min-width: 0;
+}
+.accounts-security dd {
+  max-width: 52%;
+  text-align: end;
+}
+.accounts-security time {
+  font-size: 12px;
+}
+
+/* The same rows reflow into labeled fields when the sidebar or viewport
+   leaves insufficient space for the six columns. */
+@container accounts (max-width: 49rem) {
+  .accounts-table,
+  .accounts-table tbody {
+    display: block;
+  }
+  .accounts-table thead th {
+    position: absolute;
+    inset-inline-start: 0;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    padding: 0;
+    border: 0;
+  }
+  .accounts-table tbody tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    border-top: 1px solid var(--ar-border);
+    padding: var(--ad-padding);
+  }
+  .accounts-table td {
+    border: 0;
+    padding: 0;
+    min-width: 0;
+  }
+  .accounts-label {
+    display: block;
+    margin-bottom: 4px;
+  }
+  .accounts-action,
+  .accounts-person {
+    grid-column: 1 / -1;
+    width: 100%;
+  }
+  .accounts-action button {
+    width: 100%;
+    white-space: normal;
+  }
+}
+
+@container accounts (32rem < width <= 49rem) {
+  .accounts-table tbody tr {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .accounts-person {
+    grid-column: 1 / 4;
+  }
+  .accounts-action {
+    grid-area: 1 / 4;
+  }
+}
+@container accounts (max-width: 24rem) {
+  .accounts-filters label > span {
+    display: none;
+  }
+  .accounts-filters {
+    gap: 8px;
+  }
+}

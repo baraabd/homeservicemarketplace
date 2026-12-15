@@ -177,3 +177,49 @@ it('revalidates a cached dossier under the application cache defaults before all
   expect(screen.queryByTestId('review-approve')).not.toBeInTheDocument();
   expect(mock.history.post).toHaveLength(0);
 });
+
+it('waits for the existing submission after scan clearance without opening content or requesting a duplicate', async () => {
+  review.verification!.submissionRequest = { canRequest: true, requestedAt: null };
+  await setup();
+  expect(screen.queryByTestId('review-identity-request-submission')).not.toBeInTheDocument();
+  review.verification!.submissionQueued = true;
+  Object.assign(review.verification!.documents[0], { scanState: 'CLEAN', viewable: true });
+  await tick(IDENTITY_SCAN_REFRESH_MS + 10);
+  expect(screen.getByTestId('review-identity-next-step')).toHaveAttribute('data-step', 'queued');
+  expect(screen.queryByTestId('review-identity-request-submission')).not.toBeInTheDocument();
+  expect(screen.getByTestId('review-evidence-document-1')).toBeEnabled();
+
+  Object.assign(review.verification!, {
+    state: 'SUBMITTED',
+    submissionQueued: false,
+    submittedAt: STAMP,
+    blockedReason: null,
+    availableActions: ['approve'],
+  });
+  await tick(IDENTITY_SCAN_REFRESH_MS + 10);
+  expect(screen.getByTestId('review-identity-next-step')).toHaveAttribute('data-step', 'review');
+  expect(screen.getByTestId('review-case-approve')).toBeDisabled();
+  expect(screen.getByTestId('review-private-note')).toHaveValue('Keep this private review note');
+  await tick(IDENTITY_SCAN_REFRESH_MS * 3);
+  expect(mock.history.get.filter((request) => request.url === PATH)).toHaveLength(3);
+  expect(mock.history.get.some((request) => request.url?.endsWith('/content'))).toBe(false);
+  expect(mock.history.post).toHaveLength(0);
+});
+
+it('backs off after a failed scan and refreshes the status without resending the file', async () => {
+  await setup();
+  review.verification!.documents[0].scanState = 'SCAN_FAILED';
+  await tick(IDENTITY_SCAN_REFRESH_MS + 10);
+  expect(screen.getByTestId('review-identity-next-step')).toHaveAttribute(
+    'data-step',
+    'scanFailed',
+  );
+  await tick(IDENTITY_SCAN_REFRESH_MS * 3);
+  expect(mock.history.get.filter((request) => request.url === PATH)).toHaveLength(2);
+  Object.assign(review.verification!.documents[0], { scanState: 'CLEAN', viewable: true });
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh scan status' }));
+  await tick(10);
+  expect(screen.getByTestId('review-identity-next-step')).toHaveAttribute('data-step', 'submit');
+  expect(mock.history.get.filter((request) => request.url === PATH)).toHaveLength(3);
+  expect(mock.history.post).toHaveLength(0);
+});

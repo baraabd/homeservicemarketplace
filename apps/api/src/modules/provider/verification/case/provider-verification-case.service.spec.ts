@@ -84,6 +84,8 @@ function build(over: Overrides = {}) {
     providerProfile: { findFirst: profileFindFirst },
     verificationCase: { findMany: caseFindMany, findFirst: caseFindFirst, create: caseCreate },
     verificationRequirementPolicy: { findMany: policyFindMany },
+    providerOnboardingSubmission: { findFirst: jest.fn().mockResolvedValue(null) },
+    outboxEvent: { findFirst: jest.fn().mockResolvedValue(null) },
   };
 
   const txRun = jest.fn(async (fn: (t: unknown) => Promise<unknown>) => fn(client));
@@ -99,6 +101,7 @@ function build(over: Overrides = {}) {
   //  because these doubles implement only what the service touches.
   return {
     service,
+    client,
     profileFindFirst: profileFindFirst as jest.Mock,
     caseFindMany: caseFindMany as jest.Mock,
     caseFindFirst: caseFindFirst as unknown as jest.Mock,
@@ -135,6 +138,55 @@ describe('ownership', () => {
     const h = build();
     await h.service.createOrResume(USER, {});
     expect(h.caseFindMany.mock.calls[0][0].where).toMatchObject({ providerProfileId: PROFILE });
+  });
+
+  it('projects only a queued flag for the provider who submitted the current document', async () => {
+    const now = new Date();
+    const h = build({
+      cases: [
+        {
+          id: 'c-1',
+          state: 'DRAFT',
+          createdAt: now,
+          updatedAt: now,
+          requirementsSnapshot: {
+            joining: { submissionId: 'private-submission', documentId: 'doc-1' },
+            requirements: [{ kind: 'INDIVIDUAL_IDENTITY', serviceCategoryId: null }],
+          },
+          documents: [
+            {
+              id: 'doc-1',
+              kind: 'INDIVIDUAL_IDENTITY',
+              serviceCategoryId: null,
+              mediaAssetId: 'private-asset',
+              mediaAsset: { scanState: 'CLEAN' },
+              uploadedAt: now,
+              supersededAt: null,
+            },
+          ],
+        },
+      ],
+    });
+    h.client.providerOnboardingSubmission.findFirst.mockResolvedValueOnce({
+      id: 'private-submission',
+      submittedAt: now,
+      submittedByUserId: USER,
+      decidedAt: null,
+    });
+    h.client.outboxEvent.findFirst.mockResolvedValue({ id: 'private-event' });
+    const queued = await h.service.current(USER);
+    expect(queued.case?.submissionQueued).toBe(true);
+    expect(JSON.stringify(queued)).not.toMatch(/private-|requirementsSnapshot|mediaAssetId/);
+    expect(h.client.providerOnboardingSubmission.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          providerProfileId: PROFILE,
+          providerProfile: { userId: USER, deletedAt: null, onboardingState: 'DOCUMENTS_REQUIRED' },
+        },
+      }),
+    );
+    expect((await h.service.current(USER)).case?.submissionQueued).toBeUndefined();
+    expect(h.client.outboxEvent.findFirst).toHaveBeenCalledTimes(1);
   });
 
   it('scopes the current-case read to that profile too', async () => {

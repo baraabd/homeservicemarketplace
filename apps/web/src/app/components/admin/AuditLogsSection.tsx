@@ -1,205 +1,243 @@
-import { useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router';
+import { History, RefreshCw, Search } from 'lucide-react';
+import type { AdminAuditLog } from '@homeservicemarketplace/contracts';
 import { useAdminAuditLogs } from '../../hooks/admin/useAdminAuditLogs';
+import { formatReviewDate } from '../../features/admin-provider-review/format-review-date';
+import { auditActions, auditDay, auditLabel, staffRequestLabel } from './audit-display';
+import '../../features/admin-provider-review/admin-review.css';
 
-// Sprint 6.6 — Admin audit log viewer. Real, API-driven table with
-// actor + action filter chips. The metadata column is rendered as
-// pretty-printed JSON; sensitive keys (passwordHash, JWT_SECRET,
-// DATABASE_URL, etc.) are redacted server-side before they leave
-// the API, so the rendered string is always safe.
-
-const ACTION_FILTERS: ReadonlyArray<{ key: string; label: string }> = [
-  { key: '', label: 'All' },
-  { key: 'ADMIN_USER_SUSPENDED', label: 'User suspended' },
-  { key: 'ADMIN_USER_RESTORED', label: 'User restored' },
-  { key: 'ADMIN_PROVIDER_APPROVED', label: 'Provider approved' },
-  { key: 'ADMIN_PROVIDER_REJECTED', label: 'Provider rejected' },
-  { key: 'ADMIN_PROVIDER_SUSPENDED', label: 'Provider suspended' },
-  { key: 'ADMIN_PROVIDER_NOTES_UPDATED', label: 'Provider notes' },
-  { key: 'ADMIN_DISPUTE_OPENED', label: 'Dispute opened' },
-  { key: 'ADMIN_DISPUTE_RESOLVED', label: 'Dispute resolved' },
-  { key: 'ADMIN_DISPUTE_UPDATED', label: 'Dispute updated' },
-  { key: 'ADMIN_SETTING_UPDATED', label: 'Setting changed' },
-];
+function AuditRow({ row, ar }: { row: AdminAuditLog; ar: boolean }) {
+  const request = row.action === 'STAFF_REQUEST';
+  const { route, method, targets } = row.metadata;
+  const label = request
+    ? staffRequestLabel(route, method, ar, row.metadata.intent)
+    : auditLabel(row.action, ar);
+  const related = Array.isArray(targets) ? targets.filter((id) => typeof id === 'string') : [];
+  return (
+    <tr className="grid gap-2 border-b border-slate-200 py-4 last:border-none dark:border-slate-700 lg:table-row">
+      <td className="ar-muted lg:p-3">
+        <time dateTime={row.createdAt}>
+          {formatReviewDate(row.createdAt, ar ? 'ar' : 'en', '—')}
+        </time>
+      </td>
+      <td className="lg:p-3">
+        <span className="ar-muted lg:hidden">{ar ? 'الحساب · ' : 'Account · '}</span>
+        <bdi dir="ltr" className="text-xs">
+          {row.actor ?? '—'}
+        </bdi>
+      </td>
+      <td className="lg:p-3">
+        {label && <strong className="block">{label}</strong>}
+        {request ? (
+          <code dir="ltr" className="ar-muted text-xs">
+            {String(method)} {String(route)}
+          </code>
+        ) : (
+          <bdi dir="ltr" className="ar-muted text-xs">
+            {row.action}
+          </bdi>
+        )}
+      </td>
+      <td className="lg:p-3">
+        {request ? (
+          related.length ? (
+            <bdi dir="ltr" className="text-xs">
+              {related.join(' · ')}
+            </bdi>
+          ) : (
+            '—'
+          )
+        ) : (
+          <details>
+            <summary className="cursor-pointer rounded-lg py-3 font-semibold focus-visible:outline-2">
+              {ar ? 'التفاصيل' : 'Details'}
+            </summary>
+            <code dir="ltr" className="ar-muted block whitespace-pre-wrap text-start text-xs">
+              {JSON.stringify(row.metadata, null, 2)}
+            </code>
+          </details>
+        )}
+      </td>
+    </tr>
+  );
+}
 
 export function AuditLogsSection({ lang }: { lang: string }) {
-  const isAr = lang === 'ar';
-  const [actor, setActor] = useState('');
-  const [committedActor, setCommittedActor] = useState('');
-  const [action, setAction] = useState('');
+  const ar = lang === 'ar';
+  const [params, setParams] = useSearchParams();
+  const day = auditDay(params.get('day'));
+  const actor = params.get('actor')?.trim() || '';
+  const action = auditActions.find((code) => code === params.get('action')) ?? '';
+  const query = useAdminAuditLogs({
+    actor: actor || undefined,
+    action: action || undefined,
+    from: day?.from,
+    until: day?.until,
+    limit: 50,
+  });
+  const status = (query.error as { response?: { status?: number } } | null)?.response?.status;
+  const unavailable =
+    query.isError && (!query.isFetchNextPageError || status === 401 || status === 403);
+  const items = unavailable ? [] : (query.data?.pages.flatMap((page) => page.items) ?? []);
+  const actorLabel = ar ? 'تصفية حسب معرّف المستخدم' : 'Filter by actor user id';
+  const columns = ar
+    ? ['الوقت', 'الحساب', 'الإجراء', 'البيانات']
+    : ['Time', 'Account', 'Action', 'Data'];
 
-  const filters = useMemo(
-    () => ({
-      actor: committedActor.trim() || undefined,
-      action: action || undefined,
-      limit: 50,
-    }),
-    [committedActor, action],
-  );
-
-  const auditQuery = useAdminAuditLogs(filters);
-  const items = auditQuery.data?.pages.flatMap((page) => page.items) ?? [];
-
-  const L = {
-    title: isAr ? 'سجل التدقيق' : 'Audit Logs',
-    actorPlaceholder: isAr ? 'تصفية حسب معرّف المستخدم' : 'Filter by actor user id',
-    actorAction: isAr ? 'بحث' : 'Filter',
-    actionFilter: isAr ? 'الإجراء' : 'Action',
-    columns: {
-      when: isAr ? 'الوقت' : 'When',
-      actor: isAr ? 'الفاعل' : 'Actor',
-      action: isAr ? 'الإجراء' : 'Action',
-      metadata: isAr ? 'البيانات' : 'Metadata',
-    },
-    loading: isAr ? 'جارٍ التحميل…' : 'Loading…',
-    failed: isAr ? 'تعذّر تحميل السجل.' : 'Could not load audit log.',
-    empty: isAr ? 'لا توجد سجلات مطابقة.' : 'No audit events match the current filter.',
-    more: isAr ? 'تحميل المزيد' : 'Load more',
-    loadingMore: isAr ? 'جارٍ تحميل المزيد…' : 'Loading more…',
-    moreFailed: isAr
-      ? 'تعذّر تحميل الصفحة التالية. المعروض أعلاه ما زال صحيحاً.'
-      : 'Could not load the next page. The events above are still accurate.',
-    end: isAr ? 'نهاية السجل.' : 'End of the log.',
-  };
+  function update(key: string, value: string) {
+    const next = new URLSearchParams(params);
+    if (value) next.set(key, value);
+    else next.delete(key);
+    setParams(next, { replace: true });
+  }
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-        <h2
-          className="text-slate-900 dark:text-white"
-          style={{ fontSize: '22px', fontWeight: 800 }}
-        >
-          {L.title}
-        </h2>
-        <div className="flex flex-wrap gap-2 items-center">
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              setCommittedActor(actor.trim());
-            }}
-            className="flex gap-2"
+    <div className="admin-review ar-stack">
+      <section className="ar-card ar-stack">
+        <div className="ar-subheader">
+          <h2 className="ar-heading flex items-center gap-2">
+            <History size={20} aria-hidden />
+            {ar ? 'نشاط الحسابات' : 'Account activity'}
+          </h2>
+          <button
+            type="button"
+            className="ar-button"
+            disabled={query.isFetching}
+            onClick={() => void query.refetch()}
           >
-            <input
-              type="search"
-              value={actor}
-              onChange={(e) => setActor(e.target.value)}
-              placeholder={L.actorPlaceholder}
-              className="px-3 py-2 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100"
-              style={{ fontSize: '13px', minWidth: '220px' }}
-              aria-label={L.actorPlaceholder}
-            />
-            <button
-              type="submit"
-              className="px-3 py-2 rounded-2xl bg-blue-600 text-white"
-              style={{ fontSize: '13px', fontWeight: 700 }}
-            >
-              {L.actorAction}
+            <RefreshCw size={16} aria-hidden />
+            {ar ? 'تحديث' : 'Refresh'}
+          </button>
+        </div>
+        <div className="flex flex-wrap items-end gap-3">
+          <form
+            className="flex min-w-0 flex-auto items-end gap-2"
+            onSubmit={(event) => {
+              event.preventDefault();
+              update('actor', String(new FormData(event.currentTarget).get('actor') ?? '').trim());
+            }}
+          >
+            <label className="ar-label min-w-0 flex-1">
+              {ar ? 'معرّف الحساب' : 'Account ID'}
+              <input
+                key={actor}
+                type="search"
+                dir="auto"
+                name="actor"
+                className="ar-input"
+                aria-label={actorLabel}
+                maxLength={64}
+                defaultValue={actor}
+                placeholder={actorLabel}
+              />
+            </label>
+            <button type="submit" className="ar-button ar-button-primary">
+              <Search aria-hidden size={16} />
+              {ar ? 'بحث' : 'Filter'}
             </button>
           </form>
-          <select
-            value={action}
-            onChange={(e) => setAction(e.target.value)}
-            className="px-3 py-2 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100"
-            style={{ fontSize: '13px' }}
-            aria-label={L.actionFilter}
-          >
-            {ACTION_FILTERS.map((f) => (
-              <option key={f.key} value={f.key}>
-                {f.label}
-              </option>
-            ))}
-          </select>
+          <label className="ar-label min-w-0 flex-auto">
+            {ar ? 'التاريخ المحلي' : 'Local date'}
+            <input
+              type="date"
+              className="ar-input"
+              value={day?.day ?? ''}
+              onChange={(e) => update('day', e.target.value)}
+            />
+          </label>
+          <button type="button" className="ar-button" onClick={() => update('day', 'today')}>
+            {ar ? 'اليوم' : 'Today'}
+          </button>
+          <label className="ar-label min-w-0 flex-auto">
+            {ar ? 'الإجراء' : 'Action'}
+            <select
+              className="ar-input"
+              value={action}
+              onChange={(e) => update('action', e.target.value)}
+            >
+              <option value="">{ar ? 'جميع الإجراءات' : 'All actions'}</option>
+              {auditActions.map((code) => (
+                <option key={code} value={code}>
+                  {auditLabel(code, ar)}
+                </option>
+              ))}
+            </select>
+          </label>
+          {(day || actor || action) && (
+            <button
+              type="button"
+              className="ar-button"
+              onClick={() => setParams({}, { replace: true })}
+            >
+              {ar ? 'مسح الفلاتر' : 'Clear filters'}
+            </button>
+          )}
         </div>
-      </div>
-
-      <div className="bg-white dark:bg-slate-800 rounded-3xl border border-slate-100 dark:border-slate-700 shadow-sm overflow-hidden">
-        {auditQuery.isPending ? (
-          <p
-            className="py-12 text-center text-slate-400"
-            role="status"
-            style={{ fontSize: '13px' }}
-          >
-            {L.loading}
-          </p>
-        ) : auditQuery.isError ? (
-          <p className="py-12 text-center text-rose-600" role="status" style={{ fontSize: '13px' }}>
-            {L.failed}
-          </p>
-        ) : items.length === 0 ? (
-          <p
-            className="py-12 text-center text-slate-400"
-            role="status"
-            style={{ fontSize: '13px' }}
-          >
-            {L.empty}
+        <p className="ar-muted text-xs">
+          {ar
+            ? 'يشمل السجل طلبات الموظفين والقرارات المسجّلة. ظهور الطلب لا يعني نجاحه. تُجمع القراءات الدورية المتطابقة خلال خمس دقائق.'
+            : 'Requests and decisions appear separately. A request can fail. Repeated polling reads are grouped for five minutes.'}
+          {' · '}
+          <bdi>{Intl.DateTimeFormat().resolvedOptions().timeZone}</bdi>
+        </p>
+      </section>
+      <section className="ar-card" aria-busy={query.isFetching}>
+        {query.isPending ? (
+          <p role="status">{ar ? 'جارٍ التحميل…' : 'Loading…'}</p>
+        ) : unavailable ? (
+          <p role="alert">{ar ? 'تعذّر تحميل السجل.' : 'Could not load audit log.'}</p>
+        ) : !items.length ? (
+          <p role="status">
+            {ar ? 'لا توجد سجلات مطابقة.' : 'No audit events match the current filter.'}
           </p>
         ) : (
-          <table className="w-full">
-            <thead>
-              <tr className="border-b border-slate-100 dark:border-slate-700">
-                {[L.columns.when, L.columns.actor, L.columns.action, L.columns.metadata].map(
-                  (h) => (
-                    <th
-                      key={h}
-                      className="px-3 py-2 text-slate-500 text-start"
-                      style={{ fontSize: '11px', fontWeight: 700 }}
-                    >
-                      {h}
-                    </th>
-                  ),
-                )}
+          <table className="block w-full table-fixed text-start text-sm [overflow-wrap:anywhere] lg:table">
+            <thead className="sr-only lg:not-sr-only">
+              <tr className="ar-muted border-b border-slate-200 dark:border-slate-700">
+                {columns.map((column) => (
+                  <th key={column} scope="col" className="p-3 text-start">
+                    {column}
+                  </th>
+                ))}
               </tr>
             </thead>
-            <tbody>
+            <tbody className="block lg:table-row-group">
               {items.map((row) => (
-                <tr key={row.id} className="border-b border-slate-50 dark:border-slate-700">
-                  <td className="px-3 py-2 text-slate-500" style={{ fontSize: '11px' }}>
-                    {new Date(row.createdAt).toLocaleString(isAr ? 'ar' : 'en')}
-                  </td>
-                  <td
-                    className="px-3 py-2 text-slate-700 dark:text-slate-200"
-                    style={{ fontSize: '12px' }}
-                  >
-                    {row.actor ?? '—'}
-                  </td>
-                  <td className="px-3 py-2" style={{ fontSize: '12px', fontWeight: 600 }}>
-                    {row.action}
-                  </td>
-                  <td
-                    className="px-3 py-2 text-slate-500"
-                    style={{ fontSize: '11px', whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}
-                  >
-                    <code>{JSON.stringify(row.metadata, null, 0)}</code>
-                  </td>
-                </tr>
+                <AuditRow row={row} key={row.id} ar={ar} />
               ))}
             </tbody>
           </table>
         )}
-      </div>
-      {items.length > 0 ? (
+      </section>
+      {items.length > 0 && (
         <div className="flex flex-col items-center gap-2">
-          {auditQuery.isFetchNextPageError ? (
-            <p className="text-rose-600" role="alert" style={{ fontSize: '12px' }}>
-              {L.moreFailed}
+          {query.isFetchNextPageError && (
+            <p role="alert">
+              {ar ? 'تعذّر تحميل الصفحة التالية.' : 'Could not load the next page.'}
             </p>
-          ) : null}
-          {auditQuery.hasNextPage ? (
+          )}
+          {query.hasNextPage ? (
             <button
               type="button"
-              onClick={() => void auditQuery.fetchNextPage()}
-              disabled={auditQuery.isFetchingNextPage}
-              className="px-3 py-1.5 rounded-2xl bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200 disabled:opacity-50"
-              style={{ fontSize: '12px', fontWeight: 700, minHeight: 44 }}
+              className="ar-button"
+              onClick={() => void query.fetchNextPage()}
+              disabled={query.isFetching}
             >
-              {auditQuery.isFetchingNextPage ? L.loadingMore : L.more}
+              {query.isFetchingNextPage
+                ? ar
+                  ? 'جارٍ تحميل المزيد…'
+                  : 'Loading more…'
+                : ar
+                  ? 'تحميل المزيد'
+                  : 'Load more'}
             </button>
           ) : (
-            <p className="text-slate-400" role="status" style={{ fontSize: '11px' }}>
-              {L.end}
+            <p className="ar-muted" role="status">
+              {ar ? 'نهاية السجل.' : 'End of the log.'}
             </p>
           )}
         </div>
-      ) : null}
+      )}
     </div>
   );
 }

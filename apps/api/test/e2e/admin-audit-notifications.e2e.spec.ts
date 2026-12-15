@@ -16,7 +16,7 @@ import {
   ValidationPipe,
   VersioningType,
 } from '@nestjs/common';
-import { APP_FILTER, Reflector } from '@nestjs/core';
+import { APP_FILTER, APP_INTERCEPTOR, Reflector } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
 import cookieParser from 'cookie-parser';
 import request from 'supertest';
@@ -24,6 +24,8 @@ import request from 'supertest';
 import { AppConfigService } from '../../src/config/app-config.service';
 import { AllExceptionsFilter } from '../../src/infrastructure/http/all-exceptions.filter';
 import { PrismaService } from '../../src/infrastructure/prisma/prisma.service';
+import { StaffRequestInterceptor } from '../../src/modules/admin/audit/staff-request.interceptor';
+import { AdminAuditService } from '../../src/modules/admin/admin-audit.service';
 import { AdminAuditController } from '../../src/modules/admin/audit/admin-audit.controller';
 import { AdminNotificationsController } from '../../src/modules/admin/notifications/admin-notifications.controller';
 import { AuditEventRepository } from '../../src/infrastructure/persistence/iam/audit-event.repository';
@@ -42,7 +44,7 @@ function makeConfig(): AppConfigService {
   } as unknown as AppConfigService;
 }
 
-const auditRepo = { list: jest.fn() };
+const auditRepo = { list: jest.fn(), write: jest.fn() };
 const notificationsService = { list: jest.fn(), markRead: jest.fn() };
 
 let fakeAuthedUser: { id: string; sessionId: string; jti: string; roles: string[] } | null = null;
@@ -71,6 +73,8 @@ async function bootApp(): Promise<INestApplication> {
     controllers: [AdminAuditController, AdminNotificationsController],
     providers: [
       Reflector,
+      AdminAuditService,
+      { provide: APP_INTERCEPTOR, useClass: StaffRequestInterceptor },
       {
         provide: PrismaService,
         useValue: {
@@ -162,12 +166,14 @@ describe('Admin Audit + Notifications (e2e) — Sprint 6.6', () => {
       expect(res.status).toBe(403);
       expect(res.body?.error?.code).toBe('FORBIDDEN');
       expect(auditRepo.list).not.toHaveBeenCalled();
+      expect(auditRepo.write).not.toHaveBeenCalled();
     },
   );
 
   describe('GET /admin/audit-logs', () => {
+    let session = 0;
     beforeEach(() => {
-      fakeAuthedUser = { id: 'admin-1', sessionId: 's', jti: 'j', roles: ['admin'] };
+      fakeAuthedUser = { id: 'admin-1', sessionId: String(++session), jti: 'j', roles: ['admin'] };
     });
 
     it('returns the canonical { items, nextCursor } envelope with renamed fields', async () => {
@@ -190,6 +196,64 @@ describe('Admin Audit + Notifications (e2e) — Sprint 6.6', () => {
           type: 'ADMIN_PROVIDER_APPROVED',
         }),
       );
+    });
+
+    it('uses the authenticated actor, never the queried subject, and forwards a DST day with its cursor', async () => {
+      auditRepo.list.mockResolvedValue([]);
+      const from = '2026-03-28T23:00:00.000Z';
+      const until = '2026-03-29T22:00:00.000Z';
+      await request(app.getHttpServer())
+        .get('/v1/admin/audit-logs')
+        .query({ actor: 'admin-2', action: 'STAFF_REQUEST', from, until, cursor: 'older' })
+        .expect(200);
+      expect(auditRepo.list).toHaveBeenCalledWith(
+        expect.objectContaining({
+          createdAt: { gte: new Date(from), lt: new Date(until) },
+          cursor: 'older',
+          userId: 'admin-2',
+          type: 'STAFF_REQUEST',
+        }),
+      );
+      expect(auditRepo.write).toHaveBeenCalledWith(
+        {
+          type: 'STAFF_REQUEST',
+          userId: 'admin-1',
+          metadata: { method: 'GET', route: 'admin/audit-logs' },
+          ipAddress: null,
+          requestId: null,
+          userAgent: null,
+        },
+        undefined,
+      );
+    });
+
+    it.each([
+      { from: '2026-01-01T00:00:00.000Z' },
+      { from: '2026-03-01T00:00:00.000Z', until: '2026-02-01T00:00:00.000Z' },
+      { from: '2026-02-30T00:00:00.000Z', until: '2026-03-01T00:00:00.000Z' },
+    ])('refuses incomplete, reversed and invalid day windows', async (query) => {
+      await request(app.getHttpServer()).get('/v1/admin/audit-logs').query(query).expect(400);
+      expect(auditRepo.list).not.toHaveBeenCalled();
+    });
+
+    it('groups only identical list reads, rechecking live membership even during a repeat', async () => {
+      auditRepo.list.mockResolvedValue([]);
+      const load = (cursor: string) =>
+        request(app.getHttpServer()).get('/v1/admin/audit-logs').query({ cursor });
+      await load('first').expect(200);
+      await load('first').expect(200);
+      await load('second').expect(200);
+      liveAdmin = false;
+      await load('second').expect(403);
+      expect(auditRepo.list).toHaveBeenCalledTimes(3);
+      expect(auditRepo.write).toHaveBeenCalledTimes(2);
+      expect(JSON.stringify(auditRepo.write.mock.calls)).not.toContain('second');
+    });
+
+    it('does not disclose records when staff audit persistence fails', async () => {
+      auditRepo.write.mockRejectedValueOnce(new Error('database unavailable'));
+      await request(app.getHttpServer()).get('/v1/admin/audit-logs').expect(503);
+      expect(auditRepo.list).not.toHaveBeenCalled();
     });
 
     it('redacts passwordHash / JWT_SECRET / DATABASE_URL from metadata', async () => {

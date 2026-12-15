@@ -106,7 +106,9 @@ export function ProviderDirectoryRow({
             {provider.initials}
           </span>
           <div className="ad-person-details">
-            <h3>{provider.displayName}</h3>
+            <h3>
+              <bdi>{provider.displayName}</bdi>
+            </h3>
             <p className="ad-email ar-muted" dir="ltr">
               {provider.email ?? t.unknown}
             </p>
@@ -133,6 +135,7 @@ export function ProviderDirectoryRow({
           </div>
         </div>
         <div className="ad-application-summary">
+          <span className="sr-only">{t.onboarding}</span>
           <AxisState value={applicationState} lang={lang} />
           <ProviderSubmission provider={provider} lang={lang} checkedAt={checkedAt} />
         </div>
@@ -147,12 +150,6 @@ export function ProviderDirectoryRow({
                 {lang === 'ar' ? 'الحساب غير مفعّل' : 'Account deactivated'}
               </span>
             ) : null}
-          </dd>
-        </div>
-        <div>
-          <dt>{t.onboarding}</dt>
-          <dd>
-            <AxisState value={applicationState} lang={lang} />
           </dd>
         </div>
         <div>
@@ -243,35 +240,37 @@ export function ProviderDirectoryRow({
         </div>
       </dl>
       <div className="ad-row-footer">
-        <div className="ad-review-context">
-          {reviewQueue ? (
-            <p className="ad-reviewer">
-              <UserRound size={16} aria-hidden />
-              <span>
-                {t.reviewer}:{' '}
-                <strong>
-                  {provider.verificationCase
-                    ? (provider.verificationCase.assignedTo?.name ?? t.unassigned)
-                    : provider.verificationCase === null
-                      ? t.noActiveCase
-                      : t.unknown}
-                </strong>
-              </span>
-            </p>
-          ) : null}
-          {attention.length > 0 ? (
-            <div className="ad-attention">
-              <span>{t.focus}</span>
-              <ul>
-                {attention.map((reason) => (
-                  <li key={reason}>{reason}</li>
-                ))}
-              </ul>
-            </div>
-          ) : reviewQueue ? (
-            <p className="ar-muted">{t.noAttention}</p>
-          ) : null}
-        </div>
+        {(reviewQueue || attention.length > 0) && (
+          <div className="ad-review-context">
+            {reviewQueue ? (
+              <p className="ad-reviewer">
+                <UserRound size={16} aria-hidden />
+                <span>
+                  {t.reviewer}:{' '}
+                  <strong>
+                    {provider.verificationCase
+                      ? (provider.verificationCase.assignedTo?.name ?? t.unassigned)
+                      : provider.verificationCase === null
+                        ? t.noActiveCase
+                        : t.unknown}
+                  </strong>
+                </span>
+              </p>
+            ) : null}
+            {attention.length > 0 ? (
+              <div className="ad-attention">
+                <span>{t.focus}</span>
+                <ul>
+                  {attention.map((reason) => (
+                    <li key={reason}>{reason}</li>
+                  ))}
+                </ul>
+              </div>
+            ) : reviewQueue ? (
+              <p className="ar-muted">{t.noAttention}</p>
+            ) : null}
+          </div>
+        )}
         <Link
           className={`ar-button ad-open-link${reviewQueue ? ' ar-button-primary' : ''}`}
           state={locationState}

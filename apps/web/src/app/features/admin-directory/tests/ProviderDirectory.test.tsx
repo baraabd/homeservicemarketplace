@@ -133,7 +133,7 @@ describe('ProviderDirectory', () => {
   );
 
   it.each(['en', 'ar'] as const)(
-    'uses the same pending application status in both axes after identity is verified in %s',
+    'shows the pending application once, independently of verified identity in %s',
     async (lang) => {
       window.localStorage.setItem('hsm.lang', lang);
       mock.onGet('/v1/admin/providers').reply(200, {
@@ -152,8 +152,12 @@ describe('ProviderDirectory', () => {
       const label = lang === 'ar' ? 'بانتظار المراجعة' : 'Awaiting review';
       const summary = within(row.querySelector('.ad-application-summary')! as HTMLElement);
       expect(summary.getByText(label)).toBeInTheDocument();
-      const axis = within(row.querySelector('.ad-axis-grid')! as HTMLElement);
-      expect(axis.getByText(label)).toBeInTheDocument();
+      expect(within(row).getAllByText(label)).toHaveLength(1);
+      expect(
+        within(row).getByRole('link', {
+          name: lang === 'ar' ? /مراجعة الهوية/ : /Review identity/,
+        }),
+      ).toHaveTextContent(lang === 'ar' ? /موث/ : /Verified/);
       expect(
         within(row).queryByText(lang === 'ar' ? 'الوثائق مطلوبة' : 'Documents required'),
       ).not.toBeInTheDocument();
@@ -174,6 +178,32 @@ describe('ProviderDirectory', () => {
       limit: 50,
     });
     expect(screen.getByRole('searchbox')).toHaveValue('Ada');
+  });
+
+  it('uses a single status selector and resets pagination when picking a draft or suspension', async () => {
+    mock.onGet('/v1/admin/providers').reply(200, {
+      items: [],
+      counts: { all: 8, draft: 3, suspended: 5 },
+      total: 8,
+      nextCursor: null,
+    });
+    renderDirectory('/admin/providers?query=Ada&cursor=p50');
+    await screen.findByText('No profiles match these filters.');
+    expect(screen.queryByRole('combobox', { name: 'Application status' })).toBeNull();
+    for (const status of ['DRAFT', 'SUSPENDED']) {
+      const card = screen.getByTestId('directory-count-' + status);
+      expect(card).toHaveTextContent(status === 'DRAFT' ? '3' : '5');
+      fireEvent.click(card);
+      await waitFor(() =>
+        expect(mock.history.get.at(-1)?.params).toEqual({
+          status,
+          query: 'Ada',
+          sort: 'UPDATED_NEWEST',
+          limit: 50,
+        }),
+      );
+      expect(card.closest('button')).toHaveAttribute('aria-pressed', 'true');
+    }
   });
 
   it('defaults the application queue to awaiting review', async () => {

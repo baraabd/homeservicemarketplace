@@ -7,6 +7,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { test } = require('node:test');
 const { checkoutSha, localApiLaunch } = require('./start-api.cjs');
+const { startReviewScanner } = require('./review-runtime.cjs');
 
 async function fixture(t) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'hsm-local-api-'));
@@ -118,4 +119,144 @@ test('API dev scripts use the local profile while production entry points remain
   }
   assert.equal(pkg.scripts['start:prod'], 'node dist/main');
   assert.equal(pkg.scripts.start, 'node dist/main');
+});
+
+test('native dev activates real scans for the sample config only after ClamAV is ready', async (t) => {
+  const root = await fixture(t);
+  const sample = await fs.readFile(path.join(__dirname, '../../.env.example'), 'utf8');
+  await fs.writeFile(path.join(root, '.env'), sample);
+  const environment = Object.freeze({});
+  let starts = 0;
+  const launch = await localApiLaunch({
+    root,
+    environment,
+    startScanner: () => {
+      starts++;
+    },
+  });
+  assert.equal(starts, 1);
+  assert.equal(launch.env.EVIDENCE_SCANNER_DRIVER, 'clamav');
+  assert.equal(launch.env.EVIDENCE_SCAN_WORKER_ENABLED, 'true');
+  assert.equal(launch.env.EVIDENCE_SCAN_INTERVAL_MS, '5000');
+  assert.equal(launch.env.CLAMAV_HOST, '127.0.0.1');
+  assert.equal(launch.env.CLAMAV_PORT, '3310');
+  assert.equal(launch.env.DATABASE_URL, undefined);
+  assert.equal(launch.env.WORK_ACCESS_ENFORCED, undefined);
+  assert.equal(launch.env.VERIFICATION_ENFORCED, undefined);
+  assert.equal(await fs.readFile(path.join(root, '.env'), 'utf8'), sample);
+});
+
+test('native dev keeps uploads locked and reports recovery when local ClamAV fails', async (t) => {
+  const root = await fixture(t);
+  const messages = [];
+  const launch = await localApiLaunch({
+    root,
+    environment: { DATABASE_URL: 'postgresql://localhost/hsm' },
+    startScanner: () => {
+      throw new Error('private-error');
+    },
+    warn: (message) => messages.push(message),
+  });
+  assert.equal(launch.env.EVIDENCE_SCANNER_DRIVER, undefined);
+  assert.equal(launch.env.EVIDENCE_SCAN_WORKER_ENABLED, undefined);
+  assert.match(messages.join(' '), /Docker Desktop.*restart the API/);
+  assert.doesNotMatch(messages.join(' '), /private-error/);
+});
+
+test('native auto-start respects local opt-out, explicit settings and database boundaries', async (t) => {
+  const root = await fixture(t);
+  await fs.writeFile(path.join(root, '.env'), 'DATABASE_URL=postgresql://localhost/hsm\n');
+  let starts = 0;
+  for (const environment of [
+    { HSM_LOCAL_REVIEW: 'off' },
+    { EVIDENCE_SCAN_WORKER_ENABLED: 'false' },
+    { EVIDENCE_SCANNER_DRIVER: 'none' },
+    { EVIDENCE_SCANNER_DRIVER: 'clamav', CLAMAV_HOST: 'custom.example.test' },
+    { EVIDENCE_SCAN_WORKER_ENABLED: 'invalid' },
+    { APP_ENV: 'test' },
+    { NODE_ENV: 'test' },
+    { STORAGE_DRIVER: 's3' },
+    { DATABASE_URL: 'postgresql://remote.example.test/hsm' },
+    { DATABASE_URL: 'postgresql://localhost/hsm?host=remote.example.test' },
+  ]) {
+    const { env } = await localApiLaunch({
+      root,
+      environment,
+      startScanner: () => {
+        starts++;
+      },
+    });
+    assert.equal(env.EVIDENCE_SCANNER_DRIVER, environment.EVIDENCE_SCANNER_DRIVER);
+    assert.equal(env.EVIDENCE_SCAN_WORKER_ENABLED, environment.EVIDENCE_SCAN_WORKER_ENABLED);
+    assert.equal(env.CLAMAV_HOST, environment.CLAMAV_HOST);
+  }
+  await fs.writeFile(
+    path.join(root, 'apps/api/.env.local'),
+    'DATABASE_URL=postgresql://remote.example.test/hsm\n',
+  );
+  await localApiLaunch({
+    root,
+    environment: {},
+    startScanner: () => {
+      starts++;
+    },
+  });
+  assert.equal(starts, 0);
+});
+
+test('starts only the isolated scanner on a local Docker engine and waits for health', () => {
+  for (const endpoint of [
+    'unix:///var/run/docker.sock',
+    'npipe:////./pipe/dockerDesktopLinuxEngine',
+  ]) {
+    const commands = [];
+    startReviewScanner({
+      environment: {},
+      inspect: () => ({ status: 0, stdout: endpoint }),
+      execute: (command, args) => commands.push([command, ...args]),
+    });
+    assert.deepEqual(commands, [
+      [
+        'docker',
+        'compose',
+        '-p',
+        'hsm-review',
+        '-f',
+        'infra/docker/docker-compose.review.yml',
+        'up',
+        '-d',
+        '--wait',
+        '--wait-timeout',
+        '300',
+        'clamav',
+      ],
+    ]);
+  }
+});
+
+test('refuses remote or unidentified Docker engines before launching a scanner', () => {
+  for (const environment of [
+    {},
+    { DOCKER_HOST: 'tcp://engine.example.test:2376' },
+    { DOCKER_HOST: 'unix:///var/run/docker.sock', DOCKER_CONTEXT: 'remote' },
+  ]) {
+    assert.throws(
+      () =>
+        startReviewScanner({
+          environment,
+          inspect: () => ({ status: 0, stdout: 'ssh://remote.example.test' }),
+          execute: () => assert.fail('must not launch'),
+        }),
+      /local-docker-required/,
+    );
+  }
+  assert.throws(
+    () =>
+      startReviewScanner({
+        environment: {},
+        inspect: () => ({ status: 1, stdout: 'unix:///var/run/docker.sock' }),
+        execute: () => assert.fail('must not launch'),
+      }),
+    /local-docker-required/,
+  );
 });

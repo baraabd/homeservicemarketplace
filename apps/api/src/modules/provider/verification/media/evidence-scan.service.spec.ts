@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { Readable } from 'node:stream';
 
 import { EvidenceScanService } from './evidence-scan.service';
@@ -48,11 +49,12 @@ type Row = {
   detectedMimeType: string | null;
   originalFilename: string | null;
   sizeBytes: number;
+  sha256: string | null;
   ownerUserId: string | null;
   verificationCaseId: string | null;
 };
 
-function row(over: Partial<Row> = {}): Row {
+function row(over: Partial<Row> = {}, bytes: Buffer = PDF): Row {
   return {
     id: 'asset-1',
     purpose: null,
@@ -62,7 +64,8 @@ function row(over: Partial<Row> = {}): Row {
     declaredMimeType: 'application/pdf',
     detectedMimeType: 'application/pdf',
     originalFilename: 'passport.pdf',
-    sizeBytes: PDF.length,
+    sizeBytes: bytes.length,
+    sha256: createHash('sha256').update(bytes).digest('hex'),
     ownerUserId: 'user-1',
     verificationCaseId: 'case-1',
     ...over,
@@ -93,7 +96,7 @@ function harness(options: {
   updateCount?: number;
   maxBytes?: number;
 }) {
-  const rows = options.rows ?? [row()];
+  const rows = options.rows ?? [row({}, Buffer.isBuffer(options.bytes) ? options.bytes : PDF)];
   const updates: Array<{ where: Record<string, unknown>; data: Record<string, unknown> }> = [];
   const audits: Array<{ type: string; metadata: Record<string, unknown> }> = [];
   const outbox: Array<{ eventType: string; payload: Record<string, unknown> }> = [];
@@ -285,6 +288,56 @@ describe('a file we refuse before any scanner sees it', () => {
     const h = harness({ bytes: png });
     const out = await h.service.scanPending();
     expect(out.rejected).toBe(1);
+  });
+});
+
+describe('stored evidence integrity', () => {
+  it.each([
+    ['overlong stream with a valid prefix', () => Readable.from([PDF, Buffer.alloc(20)])],
+    [
+      'same-length substitution',
+      () => Readable.from([Buffer.from(PDF.toString().replace('body', 'edit'))]),
+    ],
+    ['truncated stream', () => Readable.from([PDF.subarray(0, -1)])],
+    ['non-byte stream', () => Readable.from(['unexpected'])],
+  ] as const)('leaves a %s locked without asking the scanner', async (_, makeStream) => {
+    const scanner = new ScriptedScanner(true, { state: 'CLEAN', scannerId: 'scripted' });
+    const stream = makeStream();
+    const h = harness({ bytes: () => stream, maxBytes: PDF.length, scanner });
+    const result = await h.service.scanPending();
+    expect(result).toMatchObject({ cleared: 0, failed: 1 });
+    expect(stateWritten(h.updates)).toEqual(['SCAN_FAILED']);
+    expect(stream.destroyed).toBe(true);
+    expect(scanner.calls).toEqual([]);
+  });
+
+  it('refuses oversized evidence before opening storage', async () => {
+    const h = harness({ maxBytes: PDF.length - 1 });
+    expect(await h.service.scanPending()).toMatchObject({ rejected: 1, cleared: 0 });
+    expect(h.storage.openReadStream).not.toHaveBeenCalled();
+  });
+
+  it('closes a stalled stream and continues to the next upload', async () => {
+    jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] });
+    try {
+      const stalled = new Readable({ read() {} });
+      let first = true;
+      const h = harness({
+        rows: [row(), row({ id: 'asset-2' })],
+        bytes: () => {
+          if (!first) return Readable.from([PDF]);
+          first = false;
+          return stalled;
+        },
+      });
+      const result = h.service.scanPending();
+      await jest.advanceTimersByTimeAsync(5_000);
+      expect(await result).toMatchObject({ cleared: 1, failed: 1 });
+      expect(stalled.destroyed).toBe(true);
+      expect(stateWritten(h.updates)).toEqual(['SCAN_FAILED', 'CLEAN']);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });
 

@@ -139,14 +139,47 @@ transfer with the same file while the screen remains open. Once attached, a
 document waiting for its security check stays in the document list. Reopening
 either screen reads the same case. Only the scanner can decide the outcome.
 
-For a real local security check, start Docker Desktop and the local database
-and Redis, then run the following command **instead of** the normal API
-watcher. It uses the existing local review launcher and a ClamAV container.
-The default development configuration leaves the scanner off, so uploads
-stay pending until a scanner and its worker run.
+## Local identity checks
+
+Start Docker Desktop and run `pnpm docker:up`. For a local PostgreSQL database,
+disk storage and the sample scanner defaults, the native API watcher starts
+the isolated `hsm-review` ClamAV service on `127.0.0.1:3310`. It waits for the
+container health check before enabling the five-second sweep in the API child.
+The first launch may take several minutes. No media folder is mounted into
+ClamAV. The updater runs inside the container.
 
 ```powershell
-node --env-file=.env scripts/dev/review-runtime.cjs
+pnpm --filter @homeservicemarketplace/api dev:clean
+```
+
+The watcher preserves explicit scanner settings in the shell and custom
+scanner configurations. To skip auto-start, put `HSM_LOCAL_REVIEW=off` in
+`apps/api/.env.local`. This does not disable a separately configured scanner.
+The native API rejects the deterministic test driver. Remote databases,
+remote Docker engines, non-local storage and production or staging runtimes
+are outside this local launcher.
+
+If the watcher reports that identity review is paused, uploads remain
+locked. Check Docker Desktop, available memory and port 3310. Stop the
+current API with Ctrl+C and run the strict launcher below from the repository
+root. It requires the scanner to be ready before starting the API and reads
+the normal API environment files without editing them.
+
+```powershell
+node scripts/dev/review-runtime.cjs
+```
+
+Look for `evidence.scan.worker.started` and `evidence.scan.swept` in API logs.
+Existing finalized pending files enter the next batch automatically. Failed
+attempts retry after five minutes. Restore missing or changed private files
+from the intended storage root before requesting replacements. A successful
+scan only opens the protected review path for authorized staff. Identity and
+work approval still follow their own checks.
+
+To stop just the isolated scanner after stopping the API, run:
+
+```powershell
+docker compose -p hsm-review -f infra/docker/docker-compose.review.yml stop clamav
 ```
 
 If an identity PUT still reports `ambiguous-default-roots` after an update,

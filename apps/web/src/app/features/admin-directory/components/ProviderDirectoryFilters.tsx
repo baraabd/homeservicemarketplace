@@ -1,9 +1,9 @@
 import { SlidersHorizontal } from 'lucide-react';
 import type { ListAdminProvidersQuery } from '@homeservicemarketplace/contracts';
 import { statusLabel, type ReviewLanguage } from '../../admin-provider-review/copy';
-import { DIRECTORY_COPY, PROVIDER_STATUS_LABELS } from '../copy';
+import { DIRECTORY_COPY } from '../copy';
 import { DirectorySearch } from './DirectoryPrimitives';
-import { DIRECTORY_STATUSES, IDENTITY_STATES, PORTFOLIO_STATES } from '../filters';
+import { IDENTITY_STATES, PORTFOLIO_STATES } from '../filters';
 
 export function ProviderDirectoryFilters({
   params,
@@ -11,14 +11,12 @@ export function ProviderDirectoryFilters({
   filter,
   clear,
   lang,
-  reviewQueue,
 }: {
   params: URLSearchParams;
   filters: ListAdminProvidersQuery;
   filter: (patch: Record<string, string | undefined>) => void;
   clear: () => void;
   lang: ReviewLanguage;
-  reviewQueue: boolean;
 }) {
   const t = DIRECTORY_COPY[lang];
   const hasFilters = [...params.keys()].some((key) => !['cursor', 'previousCursor'].includes(key));
@@ -43,70 +41,13 @@ export function ProviderDirectoryFilters({
           </select>
         </label>
       </div>
-      <div className="ad-filter-grid">
-        <label className="ad-filter-label">
-          <span>{t.status}</span>
-          <select
-            className="ar-input"
-            value={filters.status}
-            onChange={(event) => filter({ status: event.target.value })}
-          >
-            {(reviewQueue ? ['PENDING_REVIEW', 'REJECTED'] : DIRECTORY_STATUSES).map((value) => (
-              <option key={value} value={value}>
-                {PROVIDER_STATUS_LABELS[value][lang]}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="ad-filter-label">
-          <span>{t.assignment}</span>
-          <select
-            className="ar-input"
-            value={filters.assignment ?? 'ALL'}
-            onChange={(event) =>
-              filter({ assignment: event.target.value === 'ALL' ? undefined : event.target.value })
-            }
-          >
-            <option value="ALL">{t.allReviewers}</option>
-            <option value="UNASSIGNED">{t.unassigned}</option>
-            <option value="MINE">{t.assignedToMe}</option>
-          </select>
-        </label>
-        <label className="ad-filter-label">
-          <span>{t.identity}</span>
-          <select
-            className="ar-input"
-            value={filters.identityState ?? ''}
-            onChange={(event) => filter({ identityState: event.target.value || undefined })}
-          >
-            <option value="">{t.allIdentity}</option>
-            {IDENTITY_STATES.map((value) => (
-              <option key={value} value={value}>
-                {statusLabel(value, lang)}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="ad-filter-label">
-          <span>{t.portfolio}</span>
-          <select
-            className="ar-input"
-            value={filters.portfolioState ?? ''}
-            onChange={(event) => filter({ portfolioState: event.target.value || undefined })}
-          >
-            <option value="">{t.allPortfolio}</option>
-            {PORTFOLIO_STATES.map((value) => (
-              <option key={value} value={value}>
-                {statusLabel(value, lang)}
-              </option>
-            ))}
-          </select>
-        </label>
-      </div>
       <div className="ad-filter-bottom">
         <details
           className="ad-advanced-filters"
           open={
+            params.has('assignment') ||
+            params.has('identityState') ||
+            params.has('portfolioState') ||
             params.has('country') ||
             params.has('submittedFrom') ||
             params.has('submittedTo') ||
@@ -118,6 +59,53 @@ export function ProviderDirectoryFilters({
             {t.advanced}
           </summary>
           <div className="ad-filter-grid ad-date-filters">
+            <label className="ad-filter-label">
+              <span>{t.assignment}</span>
+              <select
+                className="ar-input"
+                value={filters.assignment ?? 'ALL'}
+                onChange={(event) =>
+                  filter({
+                    assignment: event.target.value === 'ALL' ? undefined : event.target.value,
+                  })
+                }
+              >
+                <option value="ALL">{t.allReviewers}</option>
+                <option value="UNASSIGNED">{t.unassigned}</option>
+                <option value="MINE">{t.assignedToMe}</option>
+              </select>
+            </label>
+            <label className="ad-filter-label">
+              <span>{t.identity}</span>
+              <select
+                className="ar-input"
+                value={filters.identityState ?? ''}
+                onChange={(event) => filter({ identityState: event.target.value || undefined })}
+              >
+                <option value="">{t.allIdentity}</option>
+                {IDENTITY_STATES.map((value) => (
+                  <option key={value} value={value}>
+                    {statusLabel(value, lang)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="ad-filter-label">
+              <span>{t.portfolio}</span>
+              <select
+                className="ar-input"
+                value={filters.portfolioState ?? ''}
+                onChange={(event) => filter({ portfolioState: event.target.value || undefined })}
+              >
+                <option value="">{t.allPortfolio}</option>
+                {PORTFOLIO_STATES.map((value) => (
+                  <option key={value} value={value}>
+                    {statusLabel(value, lang)}
+                  </option>
+                ))}
+              </select>
+            </label>
+
             <label className="ad-filter-label">
               <span>{t.country}</span>
               <input

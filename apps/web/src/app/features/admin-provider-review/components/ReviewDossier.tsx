@@ -9,14 +9,6 @@ import type {
   ProviderReviewSnapshot,
 } from '@homeservicemarketplace/contracts';
 import { LEGACY_PUBLICATION_ACK_TEXT } from '@homeservicemarketplace/contracts';
-import {
-  BadgeCheck,
-  BriefcaseBusiness,
-  CalendarDays,
-  ClipboardCheck,
-  Images,
-  MapPin,
-} from 'lucide-react';
 import { REVIEW_COPY, TASK_LABELS, statusLabel, type ReviewLanguage } from '../copy';
 import {
   ReviewBadge,
@@ -27,32 +19,7 @@ import {
 } from './ReviewPrimitives';
 import { EVIDENCE_REVIEW_COPY } from '../evidence/evidence-review-copy';
 
-const TASKS: AdminProviderReviewTaskId[] = [
-  'BASICS_IDENTITY',
-  'SERVICES_EXPERIENCE',
-  'WORK_AREA',
-  'WORKING_HOURS',
-  'PORTFOLIO',
-  'REVIEW_SUBMISSION',
-];
-const ICONS = [BadgeCheck, BriefcaseBusiness, MapPin, CalendarDays, Images, ClipboardCheck];
 const reviewSectionId = (task: AdminProviderReviewTaskId) => `review-section-${task}`;
-
-export function ReviewTaskNavigation({ lang }: { lang: ReviewLanguage }) {
-  return (
-    <nav className="ar-task-nav" aria-label={REVIEW_COPY[lang].submitted}>
-      {TASKS.map((task, i) => {
-        const Icon = ICONS[i];
-        return (
-          <a key={task} href={`#${reviewSectionId(task)}`}>
-            <Icon size={19} aria-hidden />
-            <span>{TASK_LABELS[lang][task]}</span>
-          </a>
-        );
-      })}
-    </nav>
-  );
-}
 
 function minuteLabel(minute: number, lang: ReviewLanguage) {
   if (minute === 1440) return '24:00';
@@ -118,7 +85,9 @@ export function ReviewDossier({
         'BASICS_IDENTITY',
         1,
         <div className="ar-stack">
-          <dl className="ar-fields">
+          {identity}
+          <div className="ar-divider" />
+          <dl className="ar-fields ar-contact-fields">
             <ReviewField label={t.name}>{text(p?.displayName)}</ReviewField>
             <ReviewField label={t.providerType}>
               {p?.providerType
@@ -193,7 +162,6 @@ export function ReviewDossier({
             )}
           </dl>
           {corrections?.BASICS_IDENTITY}
-          {identity}
         </div>,
       )}
       {section(

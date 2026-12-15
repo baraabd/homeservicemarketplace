@@ -8,8 +8,7 @@ import { AdminIdentityCasesPage } from '../../features/admin-verification/compon
 import { VerificationPolicyPanel } from '../../features/admin-verification/components/VerificationPolicyPanel';
 import { AdminDisputeInbox } from '../../features/disputes/workspace/AdminDisputeInbox';
 import { WorkspacePanel } from '../../features/disputes/workspace/WorkspacePanel';
-import { ApprovalCenter } from '../../features/admin-approvals/ApprovalCenter';
-import { FinancialsSection } from './FinancialsSection';
+import { WorkDashboard, type DeskContext } from '../../features/admin-approvals/WorkDashboard';
 import { AuditLogsSection } from './AuditLogsSection';
 import { SupportSection } from './SupportSection';
 import { directoryReturn, type AdminRoute } from './admin-routes';
@@ -43,8 +42,10 @@ const AdminProviderReviewWorkspace = lazy(() =>
     (module) => ({ default: module.AdminProviderReviewWorkspace }),
   ),
 );
-const DashboardOverview = lazy(() =>
-  import('./DashboardOverview').then((module) => ({ default: module.DashboardOverview })),
+// The sidebar only needs the pending count. Fetch the reports alongside
+// the purchase queue when the administrator actually opens Finance.
+const FinancialsSection = lazy(() =>
+  import('./FinancialsSection').then((module) => ({ default: module.FinancialsSection })),
 );
 const AdminPlanBuilderScreen = lazy(() =>
   import('../../features/annual-plans/AdminPlanBuilderScreen').then((module) => ({
@@ -83,7 +84,7 @@ function AdminTechnicalContent({ incidentId }: { incidentId?: string }) {
   );
 }
 
-export function AdminRouteContent({ route }: { route: AdminRoute }) {
+export function AdminRouteContent({ route, desk }: { route: AdminRoute; desk?: DeskContext }) {
   const { lang } = useLang();
   const location = useLocation();
   const navigate = useNavigate();
@@ -164,14 +165,7 @@ export function AdminRouteContent({ route }: { route: AdminRoute }) {
   }
   switch (route.section) {
     case 'dashboard':
-      return (
-        <div className="ar-stack">
-          <ApprovalCenter />
-          <AsyncBoundary>
-            <DashboardOverview lang={lang} />
-          </AsyncBoundary>
-        </div>
-      );
+      return <WorkDashboard desk={desk} />;
     case 'users':
       return <UsersSection lang={lang} />;
     case 'providers':
@@ -194,13 +188,15 @@ export function AdminRouteContent({ route }: { route: AdminRoute }) {
               {lang === 'ar' ? 'مراجعة الدفعات اليدوية' : 'Review manual payments'}
             </Link>
           </div>
-          <FinancialsSection lang={lang} />
+          <AsyncBoundary>
+            <FinancialsSection lang={lang} />
+          </AsyncBoundary>
         </div>
       );
     case 'disputes':
       return <AdminDisputeInbox />;
     case 'support':
-      return <SupportSection lang={lang} />;
+      return <SupportSection key={location.search} lang={lang} initialSearch={location.search} />;
     case 'technical-errors':
       return <AdminTechnicalContent />;
     case 'settings':

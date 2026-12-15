@@ -24,6 +24,11 @@ import { mediaStorageReason } from '../../../../infrastructure/storage/storage-d
 import { AppError } from '../../../../shared/errors/app-error';
 import { AuditService } from '../../../iam/audit/audit.service';
 import { VerificationSettingsService } from '../verification-settings.service';
+import {
+  matchesStoredEvidence,
+  STORED_CONTENT_TIMEOUT_MS,
+  withStorageDeadline,
+} from './evidence-storage';
 import { buildEvidenceKey, newAssetId } from './evidence-keys';
 import {
   EvidenceUploadError,
@@ -67,8 +72,6 @@ const EVIDENCE_ACCEPTING_STATES: readonly VerificationCaseState[] = Object.freez
   'DRAFT',
   'ACTION_REQUIRED',
 ]);
-
-const STORED_CONTENT_TIMEOUT_MS = 5_000;
 
 export interface PrepareInput {
   kind: VerificationDocumentKind;
@@ -513,7 +516,7 @@ export class EvidenceUploadService {
     // One bounded budget covers metadata and content verification. Storage
     // reads happen before the document transaction, never while holding locks.
     const storageDeadline = Date.now() + STORED_CONTENT_TIMEOUT_MS;
-    const head = await this.withStorageDeadline(
+    const head = await withStorageDeadline(
       () => this.objects.head(asset.storageKey),
       storageDeadline,
     );
@@ -720,77 +723,17 @@ export class EvidenceUploadService {
     knownHead?: RestrictedObjectMetadata,
     deadline = Date.now() + STORED_CONTENT_TIMEOUT_MS,
   ): Promise<void> {
-    const matches = await this.withStorageDeadline(async (ownStream) => {
+    const matches = await withStorageDeadline(async (ownStream) => {
       const head = knownHead ?? (await this.objects.head(key));
-      if (
-        !head ||
-        head.sizeBytes !== sizeBytes ||
-        !Number.isSafeInteger(sizeBytes) ||
-        sizeBytes <= 0 ||
-        !sha256 ||
-        !/^[a-f0-9]{64}$/.test(sha256)
-      )
-        return false;
-
+      if (!head || head.sizeBytes !== sizeBytes) return false;
       const stream = ownStream(await this.objects.openReadStream(key));
-      const hash = createHash('sha256');
-      let received = 0;
-      for await (const chunk of stream) {
-        if (!(chunk instanceof Uint8Array)) return false;
-        received += chunk.byteLength;
-        if (received > sizeBytes) return false;
-        hash.update(chunk);
-      }
-      return received === sizeBytes && hash.digest('hex') === sha256;
+      return matchesStoredEvidence(stream, { sizeBytes, sha256 });
     }, deadline);
 
     if (!matches) {
       throw new AppError('CONFLICT', 'The uploaded file is incomplete.', 409, {
         reason: 'OBJECT_MISMATCH',
       });
-    }
-  }
-
-  /** Own acquired streams even when open resolves after the request timed out.
-   * Neither storage coordinates nor backend exception details escape here. */
-  private async withStorageDeadline<T>(
-    operation: (ownStream: (stream: Readable) => Readable) => Promise<T>,
-    deadline: number,
-  ): Promise<T> {
-    let settled = false;
-    let stream: Readable | undefined;
-    let timeout: ReturnType<typeof setTimeout> | undefined;
-    try {
-      const remaining = deadline - Date.now();
-      if (remaining <= 0) throw new Error('evidence-storage-timeout');
-      const expired = new Promise<never>((_resolve, reject) => {
-        timeout = setTimeout(() => reject(new Error('evidence-storage-timeout')), remaining);
-      });
-      return await Promise.race([
-        operation((opened) => {
-          // A late backend stream can fail after the caller has already gone.
-          // The iterator still observes read failures on the active path.
-          opened.on('error', () => undefined);
-          if (settled) {
-            opened.destroy();
-            throw new Error('evidence-storage-timeout');
-          }
-          stream = opened;
-          return opened;
-        }),
-        expired,
-      ]);
-    } catch (error) {
-      throw new AppError(
-        'DEPENDENCY_UNAVAILABLE',
-        'Storage is unavailable. Try again shortly.',
-        503,
-        { reason: mediaStorageReason(error) },
-      );
-    } finally {
-      settled = true;
-      if (timeout) clearTimeout(timeout);
-      stream?.destroy();
     }
   }
 

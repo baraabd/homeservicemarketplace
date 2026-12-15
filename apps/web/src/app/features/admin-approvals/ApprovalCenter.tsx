@@ -1,14 +1,6 @@
+import type { ReactNode } from 'react';
 import { Link } from 'react-router';
-import {
-  ArrowLeft,
-  ArrowRight,
-  ClipboardCheck,
-  FileSearch,
-  Inbox,
-  RefreshCw,
-  ShieldCheck,
-  Users,
-} from 'lucide-react';
+import { ClipboardCheck, FileSearch, Inbox, RefreshCw, ShieldCheck } from 'lucide-react';
 import type { ListAdminProvidersQuery } from '@homeservicemarketplace/contracts';
 import { useLang } from '../../i18n/LanguageContext';
 import { useAdminProviders } from '../../hooks/admin/useAdminProviders';
@@ -25,13 +17,12 @@ const PREVIEW_QUERY: ListAdminProvidersQuery = {
 };
 
 /** The dashboard uses the existing provider query cache and its mutation invalidation. */
-export function ApprovalCenter() {
+export function ApprovalCenter({ children }: { children?: ReactNode }) {
   const { lang, dir } = useLang();
   const t = APPROVAL_COPY[lang];
   const query = useAdminProviders(PREVIEW_QUERY);
   // Never convert failed/old API responses into a false empty queue or stale action links.
   const data = query.isError ? undefined : query.data;
-  const Arrow = dir === 'rtl' ? ArrowLeft : ArrowRight;
   const cards = [
     {
       key: 'pendingReview',
@@ -70,40 +61,33 @@ export function ApprovalCenter() {
       aria-labelledby="approval-center-title"
       data-testid="admin-approval-center"
     >
-      <header className="ac-hero">
-        <div className="ac-hero-copy">
-          <p className="ar-eyebrow">{t.eyebrow}</p>
-          <h2 id="approval-center-title" className="ar-title">
-            {t.title}
-          </h2>
-          <p className="ar-muted">{t.description}</p>
-        </div>
-        <Link className="ar-button ar-button-primary" to="/admin/reviews">
-          <ClipboardCheck size={19} aria-hidden="true" />
-          {t.openQueue}
-          <Arrow size={18} aria-hidden="true" />
-        </Link>
-      </header>
+      <h2 id="approval-center-title" className="ar-heading">
+        {t.title}
+      </h2>
       <div className="ac-metrics" aria-label={t.metrics}>
         {cards.map(({ key, label, hint, to, icon: Icon }) => (
           <Link
             key={key}
             to={to}
+            aria-label={key === 'pendingReview' ? t.openQueue : undefined}
+            aria-describedby={key === 'pendingReview' ? 'pending-total' : undefined}
             className={`ac-metric${key === 'pendingReview' ? ' ac-metric-primary' : ''}`}
           >
             <div className="ac-metric-heading">
               <span>{label}</span>
               <Icon size={20} aria-hidden="true" />
             </div>
-            <strong data-testid={`approval-count-${key}`}>
+            <strong
+              id={key === 'pendingReview' ? 'pending-total' : undefined}
+              data-testid={`approval-count-${key}`}
+            >
               {data?.counts?.[key]?.toLocaleString(lang) ?? t.countUnavailable}
             </strong>
             <span className="ar-muted">{hint}</span>
           </Link>
         ))}
       </div>
-      <p className="ac-count-hint ar-muted">{t.countsHint}</p>
-      <div className="ac-content">
+      <div className={children ? 'ac-content' : undefined}>
         <section
           className="ar-card ac-queue"
           aria-labelledby="approval-queue-title"
@@ -154,51 +138,8 @@ export function ApprovalCenter() {
               ))}
             </ul>
           )}
-          <footer className="ac-queue-footer">
-            <Link className="ar-button" to="/admin/reviews">
-              {t.viewAll}
-              <Arrow size={17} aria-hidden="true" />
-            </Link>
-          </footer>
         </section>
-        <aside className="ac-guidance ar-stack" aria-label={t.flowTitle}>
-          <section className="ar-card ac-guide">
-            <div className="ac-guide-heading">
-              <ShieldCheck size={23} aria-hidden="true" />
-              <h3 className="ar-heading">{t.flowTitle}</h3>
-            </div>
-            <p className="ar-muted">{t.flowHint}</p>
-            <ol className="ac-steps">
-              {t.flow.map((step, index) => (
-                <li key={index}>
-                  <span className="ac-step-number" aria-hidden="true">
-                    {(index + 1).toLocaleString(lang)}
-                  </span>
-                  <div>
-                    <h4>{step.title}</h4>
-                    <p className="ar-muted">{step.hint}</p>
-                  </div>
-                </li>
-              ))}
-            </ol>
-            <Link className="ar-button" to="/admin/identity-cases">
-              {t.identityLink}
-              <Arrow size={17} aria-hidden="true" />
-            </Link>
-          </section>
-          <section className="ar-card ac-help">
-            <h3 className="ar-heading">{t.missingTitle}</h3>
-            <p className="ar-muted">{t.missingHint}</p>
-            <Link className="ar-button" to="/admin/providers">
-              <Users size={17} aria-hidden="true" />
-              {t.allProviders}
-            </Link>
-            <Link className="ac-text-link" to="/admin/providers?status=DRAFT">
-              {t.draftsLink}
-              <Arrow size={16} aria-hidden="true" />
-            </Link>
-          </section>
-        </aside>
+        {children}
       </div>
     </section>
   );

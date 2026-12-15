@@ -70,7 +70,7 @@ export const STATE_COPY: Record<Lang, Record<VerificationViewState, StateCopy>> 
     },
     SCANNING: {
       title: 'We received your documents',
-      body: 'No need to upload them again. This page updates automatically after the security check. Once the files pass, you can send them for review.',
+      body: 'No need to upload them again. This page updates automatically after the security check. If you attached them to your application, we will send them for review once all requirements are met.',
       cta: null,
     },
     SCAN_RETRY_PENDING: {
@@ -82,6 +82,11 @@ export const STATE_COPY: Record<Lang, Record<VerificationViewState, StateCopy>> 
       title: 'One of your files cannot be used',
       body: 'Please send that document again. The details are below.',
       cta: 'Replace the document',
+    },
+    SUBMISSION_QUEUED: {
+      title: 'Sending your identity documents',
+      body: 'The security check passed. We are sending the documents you attached to your application for review. This page updates automatically.',
+      cta: null,
     },
     READY_TO_SUBMIT: {
       title: 'Ready to send',
@@ -157,7 +162,7 @@ export const STATE_COPY: Record<Lang, Record<VerificationViewState, StateCopy>> 
     },
     SCANNING: {
       title: 'استلمنا مستنداتك',
-      body: 'لا حاجة إلى رفعها مجدداً. تتحدّث الحالة تلقائياً بعد الفحص الأمني. عند اجتياز الفحص، يمكنك إرسال المستندات للمراجعة.',
+      body: 'لا حاجة إلى رفعها مجدداً. تتحدّث الحالة تلقائياً بعد الفحص الأمني. إذا أرفقتها بطلب الانضمام فسنرسلها للمراجعة بعد استيفاء المتطلبات.',
       cta: null,
     },
     SCAN_RETRY_PENDING: {
@@ -169,6 +174,11 @@ export const STATE_COPY: Record<Lang, Record<VerificationViewState, StateCopy>> 
       title: 'أحد ملفاتك غير قابل للاستخدام',
       body: 'الرجاء إرسال ذلك المستند مرة أخرى. التفاصيل أدناه.',
       cta: 'استبدال المستند',
+    },
+    SUBMISSION_QUEUED: {
+      title: 'جارٍ إرسال وثائق الهوية',
+      body: 'اجتازت الوثائق فحص الأمان. نرسل الآن الوثائق التي أرفقتها بطلب الانضمام إلى فريق المراجعة. ستتحدّث الحالة تلقائيًا.',
+      cta: null,
     },
     READY_TO_SUBMIT: {
       title: 'جاهز للإرسال',

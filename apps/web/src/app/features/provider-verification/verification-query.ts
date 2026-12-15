@@ -7,7 +7,10 @@ export function verificationRefreshInterval(
   currentCase: ProviderVerificationCase | null | undefined,
 ): number | false {
   const documents = Array.isArray(currentCase?.documents) ? currentCase.documents : [];
-  if (documents.some((document) => !document.superseded && document.scanState === 'PENDING')) {
+  if (
+    (currentCase?.state === 'DRAFT' && currentCase.submissionQueued === true) ||
+    documents.some((document) => !document.superseded && document.scanState === 'PENDING')
+  ) {
     return 2_000;
   }
   return documents.some(

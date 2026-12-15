@@ -42,6 +42,9 @@ export interface ListAuditEventsResponse {
 // is the same — just renamed for the admin lens.
 export interface ListAdminAuditLogsQuery {
   actor?: string;
+  /** UTC instants bounding a local calendar day, inclusive start and exclusive end. */
+  from?: string;
+  until?: string;
   action?: string;
   limit?: number;
   cursor?: string;

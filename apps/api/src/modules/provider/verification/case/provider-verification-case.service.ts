@@ -20,6 +20,7 @@ import {
   type CandidatePolicy,
 } from '../policy/requirement-resolver';
 import { offerableCaseActions } from '../policy/case-transitions';
+import { joiningSubmissionQueued } from './joining-submission';
 import { ACTIVE_CASE_STATES, decideCaseCreation, type ExistingCase } from './case-creation-policy';
 
 // Sprint 9B.2 — the provider asks to start verification.
@@ -87,7 +88,7 @@ export class ProviderVerificationCaseService {
     }
 
     if (decision.action === 'RESUME') {
-      const resumed = await this.loadCase(profile.id, decision.caseId);
+      const resumed = await this.loadCase(profile.id, userId, decision.caseId);
       // A resume is a RETRY, and it is recorded as one. Six CREATED rows for a
       // single case would misrepresent a flaky connection as six attempts to
       // be verified.
@@ -158,7 +159,7 @@ export class ProviderVerificationCaseService {
     if (rows.length === 0) return { case: null };
 
     const open = rows.find((r) => ACTIVE_CASE_STATES.includes(r.state));
-    return { case: toView(open ?? rows[0]) };
+    return { case: await this.project(profile.id, userId, open ?? rows[0]) };
   }
 
   /** Basic details precede market and specialty selection. Keep the policy
@@ -200,7 +201,11 @@ export class ProviderVerificationCaseService {
     return rows;
   }
 
-  private async loadCase(providerProfileId: string, caseId: string): Promise<ProviderCaseView> {
+  private async loadCase(
+    providerProfileId: string,
+    userId: string,
+    caseId: string,
+  ): Promise<ProviderCaseView> {
     const row = await this.prisma.client.verificationCase.findFirst({
       // Scoped to the profile, not just the id: a case id is not a capability.
       where: { id: caseId, providerProfileId },
@@ -209,7 +214,18 @@ export class ProviderVerificationCaseService {
       select: PROVIDER_CASE_SELECT,
     });
     if (!row) throw new AppError('NOT_FOUND', 'Verification case not found.', 404);
-    return toView(row);
+    return this.project(providerProfileId, userId, row);
+  }
+
+  private async project(
+    id: string,
+    userId: string,
+    row: Prisma.VerificationCaseGetPayload<{ select: typeof PROVIDER_CASE_SELECT }>,
+  ): Promise<ProviderCaseView> {
+    const view = toView(row);
+    if (await joiningSubmissionQueued(this.prisma.client, { id, userId }, row))
+      view.submissionQueued = true;
+    return view;
   }
 
   private async resolveFor(
@@ -352,6 +368,7 @@ export const PROVIDER_CASE_SELECT = {
       serviceCategoryId: true,
       uploadedAt: true,
       supersededAt: true,
+      mediaAssetId: true,
       mediaAsset: { select: { scanState: true } },
     },
     orderBy: [{ uploadedAt: 'asc' }],

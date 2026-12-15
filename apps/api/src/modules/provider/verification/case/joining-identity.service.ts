@@ -4,6 +4,7 @@ import type { OutboxEvent, Prisma, PrismaTx } from '@homeservicemarketplace/data
 import type { OutboxHandler } from '../../../../infrastructure/outbox/outbox.handler';
 import { OutboxEventType } from '../../../../infrastructure/outbox/outbox.tokens';
 import { AppError } from '../../../../shared/errors/app-error';
+import { hasCurrentJoiningIntent } from './joining-submission';
 import { ProviderVerificationCaseService } from './provider-verification-case.service';
 import { VerificationCaseWorkflowService } from './verification-case-workflow.service';
 
@@ -97,30 +98,17 @@ export class JoiningIdentityService implements OutboxHandler {
         documents: { where: { supersededAt: null }, select: { id: true, uploadedAt: true } },
       },
     });
-    const joining = (
-      draft?.requirementsSnapshot as {
-        joining?: { submissionId?: unknown; documentId?: unknown };
-      } | null
-    )?.joining;
     const userId = draft?.providerProfile.userId;
     if (
       !draft ||
       !userId ||
-      typeof joining?.submissionId !== 'string' ||
-      !draft.documents.some((doc) => doc.id === joining.documentId)
-    )
-      return;
-    const latest = await tx.providerOnboardingSubmission.findFirst({
-      where: { providerProfileId: draft.providerProfileId },
-      orderBy: [{ submittedAt: 'desc' }, { id: 'desc' }],
-      select: { id: true, submittedByUserId: true, submittedAt: true, decidedAt: true },
-    });
-    if (
-      !latest ||
-      latest.id !== joining.submissionId ||
-      latest.submittedByUserId !== userId ||
-      latest.decidedAt ||
-      draft.documents.some((doc) => doc.uploadedAt > latest.submittedAt)
+      !(await hasCurrentJoiningIntent(
+        tx,
+        draft.providerProfileId,
+        userId,
+        draft.requirementsSnapshot,
+        draft.documents,
+      ))
     )
       return;
     await this.submitIfReady(tx, userId, caseId);

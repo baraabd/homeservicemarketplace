@@ -55,7 +55,11 @@ function IdentityStatus({ lang, identity }: Pick<PreviewProps, 'lang' | 'identit
       return CASE_STATE_LABELS[lang][verificationCase.state];
     }
     if (!document) return copy.identityMissing;
+    if (view.state === 'SUBMISSION_QUEUED') return STATE_COPY[lang].SUBMISSION_QUEUED.title;
     if (view.state === 'READY_TO_SUBMIT') return copy.identityReady;
+    if (document.scanState === 'PENDING' || document.scanState === 'SCAN_FAILED') {
+      return `${SCAN_STATE_LABELS[lang][document.scanState]} · ${copy.identityAfterScan}`;
+    }
     return SCAN_STATE_LABELS[lang][document.scanState];
   }
 

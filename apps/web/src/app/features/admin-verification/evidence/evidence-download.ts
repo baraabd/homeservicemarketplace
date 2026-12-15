@@ -61,7 +61,7 @@ export function filenameFromDisposition(header: string | undefined): string | nu
 export async function downloadEvidenceDocument(documentId: string): Promise<void> {
   const res = await api.get<Blob>(
     `/v1/verification/documents/${encodeURIComponent(documentId)}/content`,
-    { responseType: 'blob' },
+    { responseType: 'blob', headers: { 'X-Evidence-Intent': 'download' } },
   );
 
   const disposition = (res.headers as Record<string, unknown>)?.['content-disposition'];

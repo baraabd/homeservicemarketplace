@@ -40,6 +40,11 @@ export type PersistedScanState =
  */
 export const TERMINAL_SCAN_STATES = ['CLEAN', 'QUARANTINED', 'REJECTED'] as const;
 
+/** Stable outbox key shared by the scan writer and the case status read. */
+export function evidenceScanKey(assetId: string, state: PersistedScanState): string {
+  return `evidence.scanned:${assetId}:${state}`;
+}
+
 export function isTerminalScanState(state: PersistedScanState): boolean {
   return (TERMINAL_SCAN_STATES as readonly string[]).includes(state);
 }

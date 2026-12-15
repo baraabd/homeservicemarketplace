@@ -128,6 +128,11 @@ export interface AdminVerificationCase {
   decidedAt: string | null;
   requirements: AdminVerificationRequirement[];
   documents: AdminVerificationDocument[];
+  /** Configuration on the responding API instance, not a health probe or a
+   * read grant. Older instances may omit this hint. */
+  scanWorkerEnabled?: boolean;
+  /** A recent clean scan is still handing this draft to the submission worker. */
+  submissionQueued?: boolean;
   decisions: AdminVerificationDecision[];
   /** Server-computed. The client renders these and owns no transition rule —
    *  the whole point of D-3. Includes only what THIS reviewer may do, so a

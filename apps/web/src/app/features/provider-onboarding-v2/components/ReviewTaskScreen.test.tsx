@@ -308,6 +308,62 @@ describe('applicant preview', () => {
     });
   });
 
+  it.each(['PENDING', 'SCAN_FAILED'])(
+    'explains delayed review before attaching a %s identity',
+    async (scanState) => {
+      const { command } = renderScreen({
+        part: 'terms',
+        lang: 'ar',
+        verificationCase: {
+          ...cleanCase,
+          documents: [{ ...cleanCase.documents[0], scanState }],
+        },
+      });
+      mock.onPost(/\/onboarding\/submit/).reply(200, {});
+      await waitFor(() => expect(command()?.disabled).toBe(false));
+      const status = screen.getByTestId('review-identity-status');
+      expect(status).toHaveTextContent(AR.identityAfterScan);
+      expect(status).not.toHaveTextContent('secret-id');
+      expect(mock.history.post).toHaveLength(0);
+      act(() => command()!.run());
+      await waitFor(() => expect(mock.history.post).toHaveLength(1));
+      expect(JSON.parse(String(mock.history.post[0]!.data))).toEqual({
+        version: 7,
+        identityDocumentId: 'secret-id',
+      });
+    },
+  );
+
+  it('requires a new confirmation after the reviewed document was replaced elsewhere', async () => {
+    const { command } = renderScreen({ part: 'terms', verificationCase: cleanCase });
+    await waitFor(() => expect(command()?.disabled).toBe(false));
+    mock.onGet('/v1/me/provider/verification/case').reply(200, {
+      case: {
+        ...cleanCase,
+        documents: [
+          { ...cleanCase.documents[0], superseded: true },
+          { ...cleanCase.documents[0], id: 'replacement-id', scanState: 'PENDING' },
+        ],
+      },
+    });
+    mock
+      .onPost(/\/onboarding\/submit/)
+      .replyOnce(409, {})
+      .onPost(/\/onboarding\/submit/)
+      .reply(200, {});
+    act(() => command()!.run());
+    await screen.findByTestId('review-conflict');
+    await screen.findByText(EN.identityAfterScan, { exact: false });
+    expect(mock.history.post).toHaveLength(1);
+    expect(JSON.parse(String(mock.history.post[0]!.data)).identityDocumentId).toBe('secret-id');
+    await waitFor(() => expect(command()?.disabled).toBe(false));
+    act(() => command()!.run());
+    await waitFor(() => expect(mock.history.post).toHaveLength(2));
+    expect(JSON.parse(String(mock.history.post[1]!.data)).identityDocumentId).toBe(
+      'replacement-id',
+    );
+  });
+
   it('separates the customer card from private details, preserving the saved plan range, specialties and all shifts', async () => {
     renderScreen({
       lang: 'ar',

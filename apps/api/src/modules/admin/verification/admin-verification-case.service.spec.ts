@@ -31,6 +31,7 @@ function caseRow(state: 'SUBMITTED' | 'DRAFT' | 'ACTION_REQUIRED' = 'SUBMITTED')
         supersededAt: null as Date | null,
         expiresOn: null as Date | null,
         uploadedAt: now,
+        mediaAssetId: 'private-asset',
         mediaAsset: {
           detectedMimeType: 'image/png',
           originalFilename: null,
@@ -49,7 +50,11 @@ function caseRow(state: 'SUBMITTED' | 'DRAFT' | 'ACTION_REQUIRED' = 'SUBMITTED')
   };
 }
 
-function harness(row = caseRow(), permissionKeys = allPermissions) {
+function harness(
+  row = caseRow(),
+  permissionKeys = allPermissions,
+  scanner = { EVIDENCE_SCAN_WORKER_ENABLED: true, EVIDENCE_SCANNER_DRIVER: 'clamav' },
+) {
   const client = {
     providerProfile: {
       findFirst: jest.fn().mockResolvedValue({ id: 'provider-1', userId: owner }),
@@ -60,12 +65,15 @@ function harness(row = caseRow(), permissionKeys = allPermissions) {
         providerProfile: { id: 'provider-1', userId: owner, deletedAt: null },
       }),
     },
+    providerOnboardingSubmission: { findFirst: jest.fn().mockResolvedValue(null) },
+    outboxEvent: { findFirst: jest.fn().mockResolvedValue(null) },
     notification: { findUnique: jest.fn().mockResolvedValue(null) },
   };
   const resolveFreshForUser = jest.fn().mockResolvedValue(new Set(permissionKeys));
   const service = new AdminVerificationCaseService(
     { client } as never,
     { resolveFreshForUser } as never,
+    { get: (key: keyof typeof scanner) => scanner[key] } as never,
   );
   return { service, client, resolveFreshForUser };
 }
@@ -73,6 +81,26 @@ function harness(row = caseRow(), permissionKeys = allPermissions) {
 describe('admin identity case projection', () => {
   beforeEach(() => jest.useFakeTimers().setSystemTime(now));
   afterEach(() => jest.useRealTimers());
+
+  it.each([
+    [true, 'clamav', true],
+    [true, 'none', false],
+    [false, 'clamav', false],
+  ] as const)(
+    'reports worker=%s and driver=%s without exposing settings or granting access',
+    async (enabled, driver, configured) => {
+      const row = caseRow('DRAFT');
+      row.documents[0].mediaAsset.scanState = 'PENDING';
+      const view = await harness(row, allPermissions, {
+        EVIDENCE_SCAN_WORKER_ENABLED: enabled,
+        EVIDENCE_SCANNER_DRIVER: driver,
+      }).service.forCase('case-1', reviewer);
+      expect(view?.scanWorkerEnabled).toBe(configured);
+      expect(view?.documents[0].viewable).toBe(false);
+      expect(view?.availableActions).not.toContain('approve');
+      expect(JSON.stringify(view)).not.toMatch(/clamav|SCANNER_DRIVER|CLAMAV_HOST/);
+    },
+  );
 
   it('offers a scanned current document and approval to a permitted reviewer', async () => {
     const h = harness();
@@ -111,6 +139,41 @@ describe('admin identity case projection', () => {
     expect(view?.documents[0].viewable).toBe(true);
     expect(view?.availableActions).toEqual([]);
     expect(view?.blockedReason).toBe('SELF_REVIEW');
+  });
+
+  it('avoids a second reminder only during delivery of the matching clean scan', async () => {
+    const row = caseRow('DRAFT');
+    Object.assign(row.requirementsSnapshot, {
+      joining: { submissionId: 'application', documentId: 'document-1' },
+    });
+    const h = harness(row);
+    h.client.providerOnboardingSubmission.findFirst.mockResolvedValue({
+      id: 'application',
+      submittedByUserId: owner,
+      submittedAt: now,
+      decidedAt: null,
+    });
+    h.client.outboxEvent.findFirst.mockResolvedValueOnce({ id: 'private-event' });
+    const queued = await h.service.forProvider('provider-1', reviewer);
+    expect(queued?.submissionQueued).toBe(true);
+    expect(queued?.submissionRequest?.canRequest).toBe(false);
+    expect(queued?.availableActions).not.toContain('approve');
+    expect(JSON.stringify(queued)).not.toMatch(/private-asset|private-event|submissionId/);
+    expect(h.client.outboxEvent.findFirst).toHaveBeenCalledWith({
+      where: {
+        dedupeKey: { in: ['evidence.scanned:private-asset:CLEAN'] },
+        status: { in: ['PENDING', 'PROCESSING'] },
+        createdAt: { gte: new Date(now.getTime() - 120_000) },
+      },
+      select: { id: true },
+    });
+
+    const idle = await h.service.forProvider('provider-1', reviewer);
+    expect(idle?.submissionQueued).toBe(false);
+    expect(idle?.submissionRequest?.canRequest).toBe(true);
+    row.documents[0].supersededAt = now;
+    expect((await h.service.forProvider('provider-1', reviewer))?.submissionQueued).toBe(false);
+    expect(h.client.outboxEvent.findFirst).toHaveBeenCalledTimes(2);
   });
 
   it('offers an independent completion reminder for a draft without offering approval', async () => {
