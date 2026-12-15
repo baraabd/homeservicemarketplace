@@ -1,4 +1,6 @@
-import { messagingPlanHolders } from '../provider/available-requests/marketplace-access';
+import { publicMarketplaceText } from '../../shared/identity/marketplace-contact';
+import { canAccessBidProvider } from './bid-provider-access';
+import { toProviderSummary } from './provider-bid-summary';
 import { Injectable } from '@nestjs/common';
 import { isAnnualMarket } from '../annual-plans/annual-plan-resolver';
 import { reserveAnnualSlot } from './reserve-annual-slot';
@@ -11,7 +13,6 @@ import type {
   BookingCreatedRealtimePayload,
   BookingSummary,
   ListBidsQuery,
-  ProviderBidSummary,
 } from '@homeservicemarketplace/contracts';
 import { ProviderCapability } from '@homeservicemarketplace/contracts';
 import {
@@ -74,7 +75,7 @@ export class BidsService {
       sort: (query.sort ?? 'recommended') as RepoSortKey,
     });
     return {
-      items: await this.withMessageAccess(rows, request.status),
+      items: rows.map((row) => this.seekerBid(row, request.status, seekerUserId)),
       // Slice 2.1 returns all bids in one envelope; pagination is a
       // future concern.
       nextCursor: null,
@@ -88,38 +89,17 @@ export class BidsService {
     if (!row) {
       throw new AppError('NOT_FOUND', 'Bid not found.', 404);
     }
-    const [summary] = await this.withMessageAccess([row], request.status);
-    return summary;
+    return this.seekerBid(row, request.status, seekerUserId);
   }
 
-  private async withMessageAccess(rows: SeekerBid[], requestStatus: ServiceRequestStatus) {
-    // All decision inputs were loaded in the page projection. A booking
-    // can remain accessible even after new work has been restricted.
-    const eligible = new Set(
-      rows.filter(({ provider, status }) => {
-        if (!provider.userId) return false;
-        if (status === 'ACCEPTED') {
-          return this.capabilities.canFromProjection(provider, ProviderCapability.ManageBookings);
-        }
-        return (
-          status === 'PENDING' &&
-          requestStatus === 'OPEN_FOR_BIDS' &&
-          this.capabilities.canFromProjection(provider, ProviderCapability.SubmitBid)
-        );
-      }),
+  private seekerBid(row: SeekerBid, requestStatus: ServiceRequestStatus, seekerUserId: string) {
+    const canViewProvider = canAccessBidProvider(
+      this.capabilities,
+      row,
+      seekerUserId,
+      requestStatus,
     );
-    const paid = eligible.size
-      ? await this.tx.run((tx) =>
-          messagingPlanHolders(
-            tx,
-            Array.from(eligible, (row) => row.provider),
-          ),
-        )
-      : new Set<string>();
-    return rows.map((row) => ({
-      ...toSummary(row),
-      canMessage: eligible.has(row) && paid.has(row.providerId),
-    }));
+    return { ...toSummary(row), canViewProvider, canMessage: canViewProvider };
   }
 
   // ─── accept-bid ─────────────────────────────────────────────────────────────
@@ -443,7 +423,7 @@ function toSummary(row: BidWithProvider): BidSummary {
     currency: row.currency,
     amountScale: row.amountScale,
     pricingType: row.pricingType,
-    note: row.note,
+    note: publicMarketplaceText(row.note),
     status: row.status,
     responseTimeMinutes: row.responseTimeMinutes,
     // R17-E (E-8) — no product code writes a bid badge; only the dev seed
@@ -453,21 +433,6 @@ function toSummary(row: BidWithProvider): BidSummary {
     ...(row.isPriorityRanked ? { isPriorityRanked: true } : {}),
     submittedAt: row.submittedAt.toISOString(),
     provider: toProviderSummary(row.provider),
-  };
-}
-
-function toProviderSummary(p: BidWithProvider['provider']): ProviderBidSummary {
-  return {
-    id: p.id,
-    displayName: p.displayName,
-    initials: p.initials,
-    avatarUrl: p.avatarUrl,
-    ratingAvg: p.ratingAvg,
-    reviewCount: p.reviewCount,
-    completedJobs: p.completedJobs,
-    verified: p.verified,
-    // R17-E (E-8) — "Top Pro" has no authoritative writer (seed data only).
-    topPro: false,
   };
 }
 

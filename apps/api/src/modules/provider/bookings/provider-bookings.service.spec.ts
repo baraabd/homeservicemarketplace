@@ -1,3 +1,4 @@
+import * as contact from '../../../infrastructure/persistence/conversations/customer-contact';
 import * as market from '../available-requests/marketplace-access';
 import type {
   Bid,
@@ -313,6 +314,23 @@ describe('ProviderBookingsService', () => {
     });
     afterEach(() => jest.restoreAllMocks());
 
+    it('allows a free provider to reply only to the customer who wrote on this job', async () => {
+      const row = makeBookingRow('SCHEDULED');
+      const service = makeService(makeMocks({ ownedRow: row }));
+      jest.mocked(market.canMessageOnPlan).mockResolvedValue(false);
+      const conversations = jest
+        .spyOn(contact, 'customerContactedRequests')
+        .mockResolvedValue(new Set(['another-job']));
+      await expect(service.detail('user-provider-1', row.id)).resolves.toMatchObject({
+        canMessage: false,
+        messageUnavailableReason: 'CUSTOMER_MESSAGE_REQUIRED',
+      });
+      conversations.mockResolvedValue(new Set([row.requestId]));
+      await expect(service.detail('user-provider-1', row.id)).resolves.toMatchObject({
+        canMessage: true,
+      });
+    });
+
     it('returns the eager-loaded detail including the original request media', async () => {
       const row = makeBookingRow('SCHEDULED');
       row.request.mediaUrls = ['https://media.example/request-photo.jpg'];
@@ -334,6 +352,17 @@ describe('ProviderBookingsService', () => {
   });
 
   describe('start (SCHEDULED → IN_PROGRESS)', () => {
+    it('keeps external contact details out of booking notifications', async () => {
+      const ownedRow = makeBookingRow('SCHEDULED');
+      ownedRow.provider.displayName = 'Ada wa.me/contact';
+      const mocks = makeMocks({ ownedRow, reloadedRow: makeBookingRow('IN_PROGRESS') });
+      await makeService(mocks).start('user-provider-1', 'bk-1');
+      expect(mocks.notifications.createForUser).toHaveBeenCalledWith(
+        expect.objectContaining({ body: 'A provider started your booking.' }),
+        undefined,
+      );
+    });
+
     it('flips status, emits event, and writes a BOOKING_IN_PROGRESS notification to the seeker (Sprint 7.x)', async () => {
       const owned = makeBookingRow('SCHEDULED');
       const reloaded = makeBookingRow('IN_PROGRESS');

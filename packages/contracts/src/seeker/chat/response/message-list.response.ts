@@ -12,7 +12,7 @@ export interface MessageListResponse {
     canReply: boolean;
     requestId?: string;
     phase?: 'REQUEST' | 'BID' | 'BOOKING';
-    reason?: 'PAID_PLAN_REQUIRED' | 'UNAVAILABLE';
+    reason?: 'PAID_PLAN_REQUIRED' | 'CUSTOMER_MESSAGE_REQUIRED' | 'UNAVAILABLE';
     otherParticipant?: ConversationOtherParticipant;
     serviceName: string;
     serviceNameAr: string;

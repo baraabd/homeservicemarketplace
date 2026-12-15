@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo } from 'react';
 import { Send, Check, CheckCheck, Clock, Loader2 } from 'lucide-react';
 import type { ConversationSummary, MessageSummary } from '@homeservicemarketplace/contracts';
 import { useLang } from '../../i18n/LanguageContext';
 import { useMarkConversationRead, useMessages, useSendMessage } from '../../hooks/seeker/useChat';
-import { keyForSend, type SendAttempt } from '../../../lib/chat/send-attempt';
+import { useMessageComposer } from './useMessageComposer';
 import { ChatHeader } from './ChatHeader';
 import { InquiryNotice } from './ChatInquiry';
 import { ChatPagination } from './ChatPagination';
@@ -20,22 +20,21 @@ interface RenderMessage {
   pending?: boolean;
 }
 
+function messageTime(date: Date, lang: 'en' | 'ar') {
+  if (Number.isNaN(date.getTime())) return '';
+  const locale = lang === 'ar' ? 'ar-SA' : 'en-US';
+  const time = date.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' });
+  return date.toDateString() === new Date().toDateString()
+    ? time
+    : `${date.toLocaleDateString(locale)} · ${time}`;
+}
+
 function apiToRender(row: MessageSummary, lang: 'en' | 'ar'): RenderMessage {
-  const date = new Date(row.createdAt);
-  const time = Number.isNaN(date.getTime())
-    ? ''
-    : date.toLocaleTimeString(lang === 'ar' ? 'ar-SA' : 'en-US', {
-        hour: '2-digit',
-        minute: '2-digit',
-      });
   return {
     id: row.id,
     text: row.body,
     sender: row.sentByMe ? 'user' : 'pro',
-    time:
-      time && date.toDateString() !== new Date().toDateString()
-        ? `${date.toLocaleDateString(lang === 'ar' ? 'ar-SA' : 'en-US')} · ${time}`
-        : time,
+    time: messageTime(new Date(row.createdAt), lang),
     // The contract doesn't expose a per-message read flag yet — it
     // ships at the conversation level via lastReadAt. We render
     // sender messages as "delivered" (single check) for now; a future
@@ -65,23 +64,32 @@ export function ChatScreen({ conversationId, participant, onBack, isVisible }: C
   const sendMut = useSendMessage(conversationId);
   const markReadMut = useMarkConversationRead(conversationId);
 
-  const [pending, setPending] = useState<RenderMessage[]>([]);
-  const [input, setInput] = useState('');
-  const [sendError, setSendError] = useState<string | null>(null);
-  // R12 — the last send that has not been acknowledged, with its key.
-  const unacknowledged = useRef<SendAttempt | null>(null);
+  const canReply = messagesQuery.data?.canReply;
+  const composer = useMessageComposer({
+    conversationId,
+    canReply,
+    mutation: sendMut,
+    refreshAccess: () => void messagesQuery.refetch(),
+    optimistic: true,
+  });
 
-  // Server messages → render shape. Pending optimistic rows are
-  // appended after the server-confirmed list so they always appear at
-  // the bottom; they're removed once the corresponding server row
-  // arrives (the response invalidates the messages query, which
-  // triggers a refetch).
-  const messages: RenderMessage[] = useMemo(() => {
+  // One send can be pending. Use its actual request, never text matching:
+  // two sends with identical text must remain distinct.
+  const pending = sendMut.isPending ? sendMut.variables : undefined;
+  const messages = useMemo(() => {
     const rows = (messagesQuery.data?.items ?? []).map((m) => apiToRender(m, langKey));
-    // R12 — pending rows are removed by their own outcome, never because some
-    // server row has the same text: two identical messages are two messages.
-    return [...rows, ...pending];
-  }, [messagesQuery.data, pending, langKey]);
+    if (pending) {
+      rows.push({
+        id: `pending-${sendMut.submittedAt}`,
+        text: pending.body,
+        sender: 'user',
+        time: messageTime(new Date(sendMut.submittedAt), langKey),
+        read: false,
+        pending: true,
+      });
+    }
+    return rows;
+  }, [messagesQuery.data, pending, sendMut.submittedAt, langKey]);
 
   const isInitialLoading = messagesQuery.isLoading && !messagesQuery.data;
   const isError = messagesQuery.isError && !messagesQuery.data;
@@ -105,72 +113,10 @@ export function ChatScreen({ conversationId, participant, onBack, isVisible }: C
 
   const inquiry = messagesQuery.data?.inquiry;
   const otherParticipant = inquiry?.otherParticipant ?? participant;
-  const canReply = messagesQuery.data?.canReply;
-  const sendMessage = () => {
-    const trimmed = input.trim();
-    if (!canReply || !trimmed || sendMut.isPending || !conversationId) return;
-    setSendError(null);
-
-    // Optimistic-pending row. Reconciled by the messages-list
-    // invalidation that the mutation's onSuccess fires. If the send
-    // fails, we drop the pending row + surface a safe error.
-    const pendingId = `pending-${Date.now()}`;
-    // The same text sent again after a failure is the same logical message.
-    const idempotencyKey = keyForSend(unacknowledged.current, conversationId, trimmed);
-    unacknowledged.current = { conversationId, body: trimmed, idempotencyKey };
-    const now = new Date();
-    const timeStr = now.toLocaleTimeString(langKey === 'ar' ? 'ar-SA' : 'en-US', {
-      hour: '2-digit',
-      minute: '2-digit',
-    });
-    setPending((prev) => [
-      ...prev,
-      { id: pendingId, sender: 'user', text: trimmed, time: timeStr, read: false, pending: true },
-    ]);
-    setInput('');
-
-    sendMut.mutate(
-      { body: trimmed, idempotencyKey },
-      {
-        onSuccess: () => {
-          // The acknowledged row is in the cache now (useSendMessage).
-          if (unacknowledged.current?.idempotencyKey === idempotencyKey)
-            unacknowledged.current = null;
-          setPending((prev) => prev.filter((r) => r.id !== pendingId));
-        },
-        onError: (err) => {
-          setPending((prev) => prev.filter((r) => r.id !== pendingId));
-          const status =
-            (err as { response?: { status?: number } } | undefined)?.response?.status ?? null;
-          if (status === 403) void messagesQuery.refetch();
-          if (status === 400) {
-            setSendError(
-              langKey === 'ar' ? 'لا يمكن إرسال رسالة فارغة.' : 'Empty message cannot be sent.',
-            );
-          } else if (status === 404) {
-            setSendError(
-              langKey === 'ar' ? 'لم يتم العثور على المحادثة.' : 'Conversation not found.',
-            );
-          } else {
-            setSendError(
-              langKey === 'ar'
-                ? 'تعذر إرسال الرسالة. حاول مرة أخرى.'
-                : "Couldn't send message. Please try again.",
-            );
-          }
-          // Restore the input so the user can retry without retyping. Sending
-          // it unchanged reuses the key, so a send that was stored but whose
-          // reply was lost is not stored twice.
-          setInput((value) => value || trimmed);
-        },
-      },
-    );
-  };
-
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
-      sendMessage();
+      composer.send();
     }
   };
 
@@ -227,10 +173,14 @@ export function ChatScreen({ conversationId, participant, onBack, isVisible }: C
           </div>
         ) : messages.length === 0 && canReply ? (
           <div className="flex flex-col items-center justify-center py-16 gap-3">
-            <p className="text-sm text-slate-600 dark:text-slate-300">
-              {langKey === 'ar'
-                ? 'ابدأ المحادثة بإرسال رسالة'
-                : 'Start the conversation by sending a message'}
+            <p className="max-w-xs text-center text-sm leading-relaxed text-slate-600 dark:text-slate-300">
+              {inquiry?.phase === 'BID'
+                ? langKey === 'ar'
+                  ? 'هل لديك سؤال عن العرض؟ أرسل رسالتك ليتمكن المهني من الردّ هنا قبل الحجز.'
+                  : 'Have a question about the quote? Send a message so the provider can reply here before you book.'
+                : langKey === 'ar'
+                  ? 'ابدأ المحادثة بإرسال رسالة'
+                  : 'Start the conversation by sending a message'}
             </p>
           </div>
         ) : (
@@ -316,27 +266,30 @@ export function ChatScreen({ conversationId, participant, onBack, isVisible }: C
       {/* ── Input Bar ── */}
       {canReply && (
         <div className="flex-shrink-0 bg-white dark:bg-slate-800 border-t border-slate-100 dark:border-slate-700 px-4 py-3 shadow-[0_-4px_20px_rgba(0,0,0,0.06)]">
-          {sendError && (
+          {composer.error && (
             <div
               className="mb-2 px-3 py-2 rounded-xl bg-red-50 border border-red-100 text-red-700"
               style={{ fontSize: '12px', fontWeight: 600 }}
               role="alert"
+              id={composer.errorId}
             >
-              {sendError}
+              {composer.error}
             </div>
           )}
           <div className="flex items-end gap-3">
             <div className="flex min-w-0 flex-1 items-end">
               <textarea
-                value={input}
-                onChange={(e) => setInput(e.target.value)}
+                value={composer.draft}
+                aria-describedby={composer.errorId}
+                aria-invalid={composer.invalid}
+                onChange={(e) => composer.edit(e.target.value)}
                 onKeyDown={handleKeyDown}
                 placeholder={t('typeMessage')}
                 aria-label={t('typeMessage')}
                 data-testid="chat-input"
-                dir={input ? 'auto' : dir}
+                dir={composer.draft ? 'auto' : dir}
                 rows={1}
-                maxLength={2000}
+                maxLength={composer.maxLength}
                 className="min-h-11 min-w-0 flex-1 resize-none rounded-2xl bg-slate-100 px-4 py-2.5 text-slate-900 placeholder-slate-600 outline-none focus:ring-2 focus:ring-amber-700 dark:bg-slate-700 dark:text-slate-100 dark:placeholder-slate-300"
                 style={{ fontSize: '16px', lineHeight: '1.5', maxHeight: '100px' }}
               />
@@ -345,19 +298,17 @@ export function ChatScreen({ conversationId, participant, onBack, isVisible }: C
             {/* Send button */}
             <button
               type="button"
-              onClick={sendMessage}
-              disabled={!input.trim() || sendMut.isPending || !conversationId}
+              onClick={composer.send}
+              disabled={!composer.canSend}
               aria-label={langKey === 'ar' ? 'إرسال' : 'Send'}
               data-testid="chat-send"
               className={`w-11 h-11 rounded-xl flex items-center justify-center flex-shrink-0 transition-all active:scale-90 ${
-                input.trim() && !sendMut.isPending && conversationId
-                  ? 'bg-amber-800'
-                  : 'bg-slate-200'
+                composer.canSend ? 'bg-amber-800' : 'bg-slate-200'
               }`}
             >
               <Send
                 size={16}
-                className={input.trim() && !sendMut.isPending ? 'text-white' : 'text-slate-400'}
+                className={composer.canSend ? 'text-white' : 'text-slate-400'}
                 style={dir === 'rtl' ? { transform: 'scaleX(-1)' } : undefined}
               />
             </button>

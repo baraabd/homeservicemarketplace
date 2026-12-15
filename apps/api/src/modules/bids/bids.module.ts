@@ -3,6 +3,8 @@ import { Module } from '@nestjs/common';
 import { AuthenticationModule } from '../iam/authentication/authentication.module';
 import { NotificationsModule } from '../notifications/notifications.module';
 import { ProviderCapabilityModule } from '../provider/capability/provider-capability.module';
+import { BidProviderController } from './bid-provider.controller';
+import { BidProviderService } from './bid-provider.service';
 import { BidsController } from './bids.controller';
 import { BidsService } from './bids.service';
 
@@ -15,8 +17,8 @@ import { BidsService } from './bids.service';
 // re-decides the bidding provider's current authority to take new work.
 @Module({
   imports: [AuthenticationModule, NotificationsModule, ProviderCapabilityModule],
-  controllers: [BidsController],
-  providers: [BidsService],
+  controllers: [BidsController, BidProviderController],
+  providers: [BidsService, BidProviderService],
   exports: [BidsService],
 })
 export class BidsModule {}

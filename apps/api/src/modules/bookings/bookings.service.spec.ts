@@ -344,12 +344,12 @@ describe('BookingsService', () => {
       expect(market.canMessageOnPlan).not.toHaveBeenCalled();
     });
 
-    it('shows the plan reason only if the booking provider can manage the booking', async () => {
+    it('lets the owner initiate in-app chat with a free provider who can manage the booking', async () => {
       jest.mocked(market.canMessageOnPlan).mockResolvedValue(false);
       await expect(makeService(linkedBooking()).detail('user-1', 'bk-1')).resolves.toMatchObject({
-        canMessage: false,
-        messageUnavailableReason: 'PAID_PLAN_REQUIRED',
+        canMessage: true,
       });
+      expect(market.canMessageOnPlan).not.toHaveBeenCalled();
     });
 
     // Sprint 7.12 — Bug #8: the booking-side JobDetailView's

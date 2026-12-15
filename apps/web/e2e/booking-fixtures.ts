@@ -153,13 +153,13 @@ export async function workingProvider(categoryId: string, tag: string): Promise<
   return account;
 }
 
-/** Request -> bid -> accept, through the real endpoints. Returns the booking id. */
-export async function scheduledBooking(
+/** Publish a request and receive a real offer without accepting it. */
+export async function pendingOffer(
   seeker: Seeker,
   provider: Account,
   categoryId: string,
   options: { waitForAnnouncementDispatch?: boolean } = {},
-): Promise<string> {
+): Promise<{ requestId: string; bidId: string }> {
   const request = await api<{ id: string; currency: string; amountScale: number }>(
     seeker.jar,
     '/v1/me/requests',
@@ -213,9 +213,20 @@ export async function scheduledBooking(
     },
   });
   expect(bid.status, JSON.stringify(bid.body)).toBe(201);
+  return { requestId: request.body.id, bidId: bid.body.bid.id };
+}
+
+/** Request -> bid -> accept, through the real endpoints. Returns the booking id. */
+export async function scheduledBooking(
+  seeker: Seeker,
+  provider: Account,
+  categoryId: string,
+  options: { waitForAnnouncementDispatch?: boolean } = {},
+): Promise<string> {
+  const { requestId, bidId } = await pendingOffer(seeker, provider, categoryId, options);
   const accepted = await api<{ booking: { id: string } }>(
     seeker.jar,
-    `/v1/me/requests/${request.body.id}/bids/${bid.body.bid.id}/accept`,
+    `/v1/me/requests/${requestId}/bids/${bidId}/accept`,
     { method: 'POST' },
   );
   expect(accepted.status, JSON.stringify(accepted.body)).toBe(200);

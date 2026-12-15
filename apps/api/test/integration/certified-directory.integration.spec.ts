@@ -142,15 +142,33 @@ run(
           endsAt: new Date(start.getTime() + 86400000),
         },
       });
-      const listed = async () =>
-        (await directory.list(customer, { group: 'craftsmen', city: 'Aleppo' })).items.some(
-          (item) => item.handle === a.directoryHandle,
-        );
-      expect(await listed()).toBe(true);
+      // Other eligible providers can occupy a whole page. Inspect the same
+      // provider across grant, revocation and the subsequent plan change.
+      async function listedProvider(locale?: 'ar' | 'en') {
+        const visited = new Set<string>();
+        let cursor: string | undefined;
+        do {
+          const page = await directory.list(customer, {
+            group: 'craftsmen',
+            city: 'Aleppo',
+            locale,
+            cursor,
+          });
+          const entry = page.items.find((item) => item.handle === a.directoryHandle);
+          if (entry) return entry;
+          cursor = page.nextCursor ?? undefined;
+          if (cursor) {
+            expect(visited.has(cursor)).toBe(false);
+            visited.add(cursor);
+          }
+        } while (cursor);
+        return undefined;
+      }
+      expect(await listedProvider()).toBeDefined();
       await db.annualPlanSimulation.create({
         data: { ...simulated, version: 2, action: 'REVERT' },
       });
-      expect(await listed()).toBe(false);
+      expect(await listedProvider()).toBeUndefined();
       const basic = await readAnnualPlan(db, 'basic');
       // Admin-controlled capabilities can be changed independently of the tier name.
       await db.annualPlan.update({
@@ -164,12 +182,7 @@ run(
           },
         },
       });
-      const directoryPage = await directory.list(customer, {
-        group: 'craftsmen',
-        locale: 'ar',
-        city: 'Aleppo',
-      });
-      const item = directoryPage.items.find((p) => p.handle === a.directoryHandle);
+      const item = await listedProvider('ar');
       expect(item).toMatchObject({
         availability: 'available',
         specialties: [{ id: categoryId, label: 'سباكة' }],

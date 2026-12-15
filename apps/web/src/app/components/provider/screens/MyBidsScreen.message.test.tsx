@@ -136,19 +136,43 @@ describe('MyBidsScreen — Message (R12)', () => {
     expect(mock.history.post).toHaveLength(1);
   });
 
-  it('explains the plan restriction without opening a room or blocking withdrawal', async () => {
+  it('explains that free providers can reply after the customer writes without blocking withdrawal', async () => {
     mock.onGet('/v1/provider/bids').reply(200, {
       items: [bid('bid-1', 'ACCEPTED'), bid('bid-2', 'PENDING')].map((item) => ({
         ...item,
         canMessage: false,
+        messageUnavailableReason: 'CUSTOMER_MESSAGE_REQUIRED',
       })),
       nextCursor: null,
     });
     renderScreen();
-    expect(await screen.findAllByText(/paid plan/i)).toHaveLength(2);
+    expect(await screen.findAllByText(/reply once the customer sends you a message/i)).toHaveLength(
+      2,
+    );
     expect(screen.queryByRole('button', { name: /Message customer/ })).toBeNull();
     expect(screen.getByTestId('provider-bid-withdraw-bid-2')).toBeEnabled();
     expect(mock.history.post).toHaveLength(0);
+  });
+
+  it('does not infer subscription status when a quote is unavailable', async () => {
+    mock.onGet('/v1/provider/bids').reply(200, {
+      items: [{ ...bid('bid-2', 'PENDING'), canMessage: false }],
+      nextCursor: null,
+    });
+    renderScreen();
+    await waitFor(() => expect(screen.getByText(/can’t message this customer/i)).toBeVisible());
+    expect(screen.queryByText(/free plan|paid plan/i)).toBeNull();
+    expect(screen.queryByRole('button', { name: /Message customer/ })).toBeNull();
+  });
+
+  it('uses the latest server decision when a reply is no longer permitted', async () => {
+    mock.onPost('/v1/provider/conversations').reply(403, {
+      error: { code: 'FORBIDDEN', details: { reason: 'CUSTOMER_MESSAGE_REQUIRED' } },
+    });
+    renderScreen();
+    fireEvent.click(await screen.findByTestId('provider-booking-message-bk-1'));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/once the customer sends/);
+    expect(screen.queryByTestId('thread')).toBeNull();
   });
 
   it('does not open a stale conversation when membership expires', async () => {

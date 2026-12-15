@@ -123,6 +123,7 @@ export function MyBidsScreen() {
         id: b.id,
         requestId: b.request.id,
         canMessage: b.canMessage,
+        messageUnavailableReason: b.messageUnavailableReason,
         requestService: labelEn,
         requestServiceAr: labelAr,
         bookingId: b.booking?.id,
@@ -259,6 +260,7 @@ export function MyBidsScreen() {
                       <ProviderMessageButton
                         requestId={bid.requestId}
                         canMessage={bid.canMessage}
+                        messageUnavailableReason={bid.messageUnavailableReason}
                         lang={language}
                       />
                       <WithdrawBid bidId={bid.id} lang={language} />
@@ -301,6 +303,7 @@ export function MyBidsScreen() {
                         <ProviderMessageButton
                           bookingId={bid.bookingId}
                           canMessage={bid.canMessage}
+                          messageUnavailableReason={bid.messageUnavailableReason}
                           lang={language}
                         />
                       </div>

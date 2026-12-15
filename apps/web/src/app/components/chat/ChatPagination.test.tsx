@@ -87,6 +87,42 @@ for (const role of ['seeker', 'provider'] as const) {
       }
     });
 
+    it('preserves a blocked draft without optimistic display, then handles an API rejection in Arabic', async () => {
+      const route = `${base}/c-1/messages`;
+      mock
+        .onGet(route)
+        .reply(200, { items: [], nextCursor: null, inquiry: { ...inquiry, phase: 'BID' } });
+      mock.onPost(route).reply(400, {
+        error: { code: 'VALIDATION_ERROR', details: { reason: 'EXTERNAL_CONTACT' } },
+      });
+      window.localStorage.setItem('hsm.lang', 'ar');
+      try {
+        renderInquiry();
+        const field = await screen.findByRole('textbox');
+        const send = screen.getByRole('button', { name: 'إرسال' });
+        const draft = 'راسلني على https://wa.me/123456789';
+        fireEvent.change(field, { target: { value: draft } });
+        fireEvent.click(send);
+        expect(await screen.findByRole('alert')).toHaveTextContent('التواصل داخل التطبيق فقط');
+        expect(field).toHaveAccessibleDescription(/احذف بيانات الاتصال/);
+        expect(field).toHaveValue(draft);
+        expect(screen.queryByTestId('chat-message')).toBeNull();
+        expect(mock.history.post).toHaveLength(0);
+
+        const edited = 'هل يشمل العرض قطع الغيار؟';
+        fireEvent.change(field, { target: { value: edited } });
+        expect(screen.queryByRole('alert')).toBeNull();
+        fireEvent.click(send);
+        expect(await screen.findByRole('alert')).toHaveTextContent('التواصل داخل التطبيق فقط');
+        expect(field).toHaveValue(edited);
+        expect(mock.history.post).toHaveLength(1);
+        expect(screen.queryByTestId('chat-message')).toBeNull();
+        expect(document.querySelector('a[href^="tel:"], a[href*="wa.me"]')).toBeNull();
+      } finally {
+        window.localStorage.removeItem('hsm.lang');
+      }
+    });
+
     it('keeps inquiry history visible but removes the composer when permission expires', async () => {
       const route = `${base}/c-1/messages`;
       let canReply = true;

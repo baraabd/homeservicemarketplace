@@ -1,3 +1,4 @@
+import { marketplaceTextMarker } from './marketplace-text-marker';
 import { randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -338,7 +339,7 @@ test('M01 100.25 SAR typed in the bid form → 10025 halalas → SAR 100.25 for 
     method: 'POST',
     body: {
       categoryId: plumbing!.id,
-      description: `K02 e2e ${Date.now()}`,
+      description: `K02 e2e ${marketplaceTextMarker()}`,
       scheduleType: 'ASAP',
       manualAddress: {
         line1: 'Olaya St 1',

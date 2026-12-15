@@ -134,8 +134,8 @@ export function ConversationInbox({ query, viewer, activeId, onOpen }: InboxProp
         <p className="mt-1 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
           {provider
             ? lang === 'ar'
-              ? 'لكل طلب محادثة مستقلة. المراسلة للباقات المدفوعة فقط.'
-              : 'Each request has its own chat. Messaging is for paid plans only.'
+              ? 'لكل طلب محادثة مستقلة. في الباقة المجانية، يمكنك الردّ على استفسارات العملاء هنا.'
+              : 'Each request has its own chat. On the free plan, you can reply to customer messages here.'
             : lang === 'ar'
               ? 'لكل طلب محادثة مستقلة مع كل مهني.'
               : 'Each provider has a separate chat for each request.'}

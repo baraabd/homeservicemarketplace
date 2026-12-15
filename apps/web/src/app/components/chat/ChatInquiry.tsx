@@ -1,6 +1,7 @@
 import type { MessageListResponse } from '@homeservicemarketplace/contracts';
 import { LockKeyhole, ShieldCheck } from 'lucide-react';
 import { useLang } from '../../i18n/LanguageContext';
+import { CUSTOMER_MESSAGE_REQUIRED, PAID_PLAN_REQUIRED } from './chat-guidance';
 
 type Context = NonNullable<MessageListResponse['inquiry']>;
 
@@ -25,12 +26,15 @@ function phaseLabel(phase: Context['phase'], ar: boolean) {
 function guidance(context: Context, ar: boolean) {
   if (context.canReply)
     return ar
-      ? 'لحماية خصوصيتك، لا تشارك رقم هاتفك في المحادثة.'
-      : 'Keep your phone number private while discussing the job.';
-  if (context.reason === 'PAID_PLAN_REQUIRED')
-    return ar
-      ? 'المحادثة للقراءة فقط. تتطلب المراسلة اشتراكًا مدفوعًا ساريًا للمهني.'
-      : 'Read only. The provider needs an active paid plan for messaging.';
+      ? 'تواصل داخل التطبيق فقط. لا تشارك رقم هاتفك أو روابط خارجية.'
+      : 'Keep your phone number private. Discuss the job here without external links.';
+  if (context.reason === 'CUSTOMER_MESSAGE_REQUIRED' || context.reason === 'PAID_PLAN_REQUIRED') {
+    const reason =
+      context.reason === 'CUSTOMER_MESSAGE_REQUIRED'
+        ? CUSTOMER_MESSAGE_REQUIRED
+        : PAID_PLAN_REQUIRED;
+    return ar ? 'للقراءة فقط. ' + reason.ar : 'Read only. ' + reason.en;
+  }
   return ar
     ? 'أُغلقت المحادثة. يمكنك مراجعة الرسائل فقط.'
     : 'This conversation is closed. You can still read past messages.';

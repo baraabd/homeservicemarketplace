@@ -1,3 +1,4 @@
+import { marketplaceTextMarker } from './marketplace-text-marker';
 import { randomUUID } from 'node:crypto';
 import { Client } from 'pg';
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
@@ -355,7 +356,7 @@ test.describe('R09 marketplace session identity — real browsers, API and Postg
         // A fresh load reads the new default address through the real API.
         await seekerPage.goto(`${BASE_URL}/home`);
         await expect(seekerPage.getByTestId('home-header-name')).toHaveText('Session Customer');
-        const description = `R09 independent ${service} ${randomUUID()}`;
+        const description = `R09 independent ${service} ${marketplaceTextMarker()}`;
         const id = await publishRequest(seekerPage, service, description, 'Session Customer');
         expect(await requestRow(id)).toMatchObject({
           seekerUserId: seekerId,
@@ -444,13 +445,13 @@ test.describe('R09 marketplace session identity — real browsers, API and Postg
       const seekerRequest = await publishRequest(
         seekerTab,
         'Plumbing',
-        `R09 original customer ${randomUUID()}`,
+        `R09 original customer ${marketplaceTextMarker()}`,
         'Session Customer',
       );
       expect((await requestRow(seekerRequest)).seekerUserId).toBe(seekerId);
       await seekerTab.goto(`${BASE_URL}/home`);
       await expect(seekerTab.getByTestId('lead-card')).toHaveCount(1);
-      const unsent = `R09 must discard unsent draft ${randomUUID()}`;
+      const unsent = `R09 must discard unsent draft ${marketplaceTextMarker()}`;
       await openRequestDraft(seekerTab, 'Plumbing', unsent);
 
       // Real UI logout and OTP login in a peer tab, with no synthetic storage
@@ -485,7 +486,7 @@ test.describe('R09 marketplace session identity — real browsers, API and Postg
       const ownRequest = await publishRequest(
         seekerTab,
         'Electrical',
-        `R09 own request ${randomUUID()}`,
+        `R09 own request ${marketplaceTextMarker()}`,
         'Pat Provider',
       );
       expect(await requestRow(ownRequest)).toMatchObject({

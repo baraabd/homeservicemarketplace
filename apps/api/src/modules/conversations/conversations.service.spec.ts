@@ -391,7 +391,12 @@ describe('ConversationsService', () => {
         'user-prov-2',
         'req-1',
         undefined,
-        expect.objectContaining({ seekerUserId: 'user-1', providerId: 'pp-omar', bidId: 'bid-1' }),
+        expect.objectContaining({
+          side: 'SEEKER',
+          seekerUserId: 'user-1',
+          providerId: 'pp-omar',
+          bidId: 'bid-1',
+        }),
       );
       expect(m.conversations.create).toHaveBeenCalledWith(conversation, undefined);
     });
@@ -559,9 +564,9 @@ describe('ConversationsService', () => {
       expect(m.participants.create).not.toHaveBeenCalled();
     });
 
-    it('checks current plan before re-opening an existing booking', async () => {
+    it('checks eligibility before re-opening an existing booking', async () => {
       const m = makeMocks();
-      m.inquiries.open.mockRejectedValue(new AppError('FORBIDDEN', 'Paid plan required.', 403));
+      m.inquiries.open.mockRejectedValue(new AppError('FORBIDDEN', 'Not eligible.', 403));
       m.conversations.findExistingForBooking.mockResolvedValue(makeConvWithRels());
       await expect(
         makeService(m).getOrCreateForBooking('user-1', 'bk-1', 'SEEKER'),

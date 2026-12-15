@@ -51,3 +51,4 @@ export {
   includesPreBidChat,
   isAnnualMarket,
 } from './annual-plans';
+export { containsExternalContact, publicJobText } from './marketplace-contact';

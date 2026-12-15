@@ -51,6 +51,11 @@ export interface PublicProfileSource {
   approvedServices: readonly string[];
 }
 
+/** Publish the same one-decimal score on profiles, offers and bookings. */
+export function publicRating(average: number): number {
+  return Math.round(average * 10) / 10;
+}
+
 /**
  * Build the customer-facing profile.
  *
@@ -74,7 +79,7 @@ export function buildPublicProfile(source: PublicProfileSource): ProviderPublicP
       // Rounded to the precision the product displays. An un-rounded float is
       // a fingerprint: 4.833333333333333 distinguishes a provider far more
       // precisely than "4.8" does, and nothing public needs the extra digits.
-      ratingAvg: Math.round(source.ratingAvg * 10) / 10,
+      ratingAvg: publicRating(source.ratingAvg),
       reviewCount: source.reviewCount,
       completedJobs: source.completedJobs,
       verified: source.verified,

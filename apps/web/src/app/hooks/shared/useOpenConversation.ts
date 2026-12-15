@@ -13,6 +13,7 @@ export type OpenConversationError =
   /** Nothing reached the server, or no answer came back. */
   | 'NETWORK'
   | 'PAID_PLAN_REQUIRED'
+  | 'CUSTOMER_MESSAGE_REQUIRED'
   | 'SESSION'
   /** The server does not know this resource for this person. */
   | 'NOT_FOUND'
@@ -32,8 +33,9 @@ function classify(error: unknown): OpenConversationError {
       | undefined
   )?.response;
   const status = response?.status;
-  if (status === 403 && response?.data?.error?.details?.reason === 'PAID_PLAN_REQUIRED')
-    return 'PAID_PLAN_REQUIRED';
+  const reason = response?.data?.error?.details?.reason;
+  if (status === 403 && (reason === 'PAID_PLAN_REQUIRED' || reason === 'CUSTOMER_MESSAGE_REQUIRED'))
+    return reason;
   if (status === undefined) return 'NETWORK';
   if (status === 401 || status === 403) return 'SESSION';
   if (status === 404) return 'NOT_FOUND';

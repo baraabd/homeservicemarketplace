@@ -1,15 +1,7 @@
 import { useMemo, useState } from 'react';
-import {
-  ChevronLeft,
-  ChevronRight,
-  TrendingDown,
-  Star,
-  Zap,
-  CheckCircle2,
-  Filter,
-  Loader2,
-} from 'lucide-react';
+import { ChevronLeft, ChevronRight, TrendingDown, Star, CheckCircle2, Loader2 } from 'lucide-react';
 import type { BidBadge, BidSortKey, BidSummary } from '@homeservicemarketplace/contracts';
+import { BidProviderDialog } from '../../features/bid-provider/BidProviderDialog';
 import { ProBidCard } from '../ds/ProBidCard';
 import { BidNote } from '../ds/BidNote';
 import { RequestNotes } from '../ds/RequestNotes';
@@ -71,7 +63,7 @@ function responseTimeText(
 // Takes API bids; visual identical to the slice-1 mock.
 function PriceChart({ bids, selectedId }: { bids: BidSummary[]; selectedId: string | null }) {
   const { t, lang } = useLang();
-  if (bids.length === 0) return null;
+  if (bids.length < 2) return null;
   // Amounts in different currencies or on different bases (hourly vs fixed)
   // cannot be averaged or ranked; the chart is shown only when they agree.
   // K02 — and never across units: a legacy (null-scale) amount cannot be
@@ -105,8 +97,8 @@ function PriceChart({ bids, selectedId }: { bids: BidSummary[]; selectedId: stri
         <span className="text-slate-600" style={{ fontSize: '12px', fontWeight: 600 }}>
           {t('priceComparison')}
         </span>
-        <span className="text-slate-400" style={{ fontSize: '11px' }}>
-          Avg:{' '}
+        <span className="text-slate-600" style={{ fontSize: '11px' }}>
+          {lang === 'ar' ? 'المتوسط ' : 'Avg: '}
           <strong className="text-slate-700">
             <bdi dir="ltr">{money(avg)}</bdi> {basis}
           </strong>
@@ -147,13 +139,13 @@ function PriceChart({ bids, selectedId }: { bids: BidSummary[]; selectedId: stri
 
       <div className="flex justify-between mt-2">
         <span className="text-green-600" style={{ fontSize: '11px', fontWeight: 700 }}>
-          <bdi dir="ltr">{money(min)}</bdi> low
+          <bdi dir="ltr">{money(min)}</bdi> {lang === 'ar' ? 'الأدنى' : 'low'}
         </span>
-        <span className="text-slate-400" style={{ fontSize: '10px' }}>
-          avg <bdi dir="ltr">{money(avg)}</bdi>
+        <span className="text-slate-600" style={{ fontSize: '10px' }}>
+          {lang === 'ar' ? 'المتوسط' : 'avg'} <bdi dir="ltr">{money(avg)}</bdi>
         </span>
         <span className="text-red-400" style={{ fontSize: '11px', fontWeight: 700 }}>
-          <bdi dir="ltr">{money(max)}</bdi> high
+          <bdi dir="ltr">{money(max)}</bdi> {lang === 'ar' ? 'الأعلى' : 'high'}
         </span>
       </div>
     </div>
@@ -179,6 +171,7 @@ interface BidsScreenProps {
 export function BidsScreen({ lead, onBack, onBookBid, onOpenChat }: BidsScreenProps) {
   const { t, lang, dir } = useLang();
   const { showHourlyRate } = useEcosystem();
+  const [profile, setProfile] = useState<{ bidId: string; opener: HTMLButtonElement } | null>(null);
   const [sortKey, setSortKey] = useState<BidSortKey>('recommended');
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [acceptedId, setAcceptedId] = useState<string | null>(null);
@@ -194,7 +187,10 @@ export function BidsScreen({ lead, onBack, onBookBid, onOpenChat }: BidsScreenPr
   const chat = useOpenConversation(
     lead.id,
     (bidId) => openBidConversation(bidId, lead.id),
-    (conversation) => onOpenChat?.({ conversationId: conversation.id }),
+    (conversation) => {
+      setProfile(null);
+      onOpenChat?.({ conversationId: conversation.id });
+    },
   );
 
   const isInitialLoading = bidsQuery.isLoading && !bidsQuery.data;
@@ -324,7 +320,8 @@ export function BidsScreen({ lead, onBack, onBookBid, onOpenChat }: BidsScreenPr
         <div className="flex items-center gap-3 px-4 py-3.5">
           <button
             onClick={onBack}
-            className="w-9 h-9 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-center active:scale-90 transition-all flex-shrink-0"
+            aria-label={lang === 'ar' ? 'رجوع' : 'Back'}
+            className="size-11 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-center active:scale-90 transition-all flex-shrink-0"
           >
             {dir === 'rtl' ? (
               <ChevronRight size={20} className="text-slate-700" />
@@ -334,36 +331,45 @@ export function BidsScreen({ lead, onBack, onBookBid, onOpenChat }: BidsScreenPr
           </button>
           <div className="flex-1">
             <p className="text-slate-900" style={{ fontSize: '16px', fontWeight: 800 }}>
-              {bids.length} {t('bids')} · {lead.service}
+              {lang === 'ar'
+                ? bids.length === 1
+                  ? 'عرض واحد'
+                  : bids.length === 2
+                    ? 'عرضان'
+                    : `العروض (${bids.length})`
+                : `${bids.length} ${bids.length === 1 ? 'Bid' : t('bids')}`}{' '}
+              · {lead.service}
             </p>
-            <p className="text-slate-400" style={{ fontSize: '11px' }}>
+            <p className="text-slate-600" style={{ fontSize: '11px' }}>
               {t('postedAt')} {lead.postedAt}
             </p>
           </div>
-          <button className="w-9 h-9 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-center active:scale-90 transition-all">
-            <Filter size={16} className="text-slate-600" />
-          </button>
         </div>
 
         {/* Sort tabs */}
-        <div className="flex px-4 gap-2 pb-3">
+        <div className="flex flex-wrap px-4 gap-2 pb-3">
           {[
             { id: 'recommended' as const, labelKey: 'bestMatch', icon: <Star size={11} /> },
             { id: 'price' as const, labelKey: 'bestValue', icon: <TrendingDown size={11} /> },
-            { id: 'rating' as const, labelKey: 'fastest', icon: <Zap size={11} /> },
+            { id: 'rating' as const, labelKey: 'rating', icon: <Star size={11} /> },
           ].map((tab) => (
             <button
               key={tab.id}
               onClick={() => setSortKey(tab.id)}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl border transition-all active:scale-95 ${
+              aria-pressed={sortKey === tab.id}
+              className={`flex min-h-11 items-center gap-1.5 px-3 py-1.5 rounded-xl border transition-all active:scale-95 ${
                 sortKey === tab.id
                   ? 'border-amber-500 bg-amber-50 text-amber-700'
-                  : 'border-slate-200 bg-white text-slate-500'
+                  : 'border-slate-200 bg-white text-slate-600'
               }`}
               style={{ fontSize: '11px', fontWeight: 700 }}
             >
               {tab.icon}
-              {t(tab.labelKey)}
+              {tab.id === 'rating'
+                ? lang === 'ar'
+                  ? 'الأعلى تقييمًا'
+                  : 'Top rated'
+                : t(tab.labelKey)}
             </button>
           ))}
         </div>
@@ -435,10 +441,38 @@ export function BidsScreen({ lead, onBack, onBookBid, onOpenChat }: BidsScreenPr
               {bids.map((bid) => {
                 const badgeCfg = bid.badge ? BADGE_CONFIG[bid.badge] : null;
                 const isAccepted = acceptedId === bid.id;
-                const canMessage =
-                  onOpenChat && bid.canMessage === true && bid.status === 'PENDING';
+                const offer = formatOffer(
+                  bid.amount,
+                  bid.currency,
+                  bid.amountScale,
+                  bid.pricingType,
+                  lang,
+                );
+                const name = providerNamePrivacy(bid.provider?.displayName ?? '');
                 const chatState =
                   chat.state.kind !== 'idle' && chat.state.targetId === bid.id ? chat.state : null;
+                const message = {
+                  name,
+                  lang,
+                  onMessage:
+                    onOpenChat && bid.canMessage === true
+                      ? () => void chat.open(bid.id)
+                      : undefined,
+                  openingMessage: chatState?.kind === 'opening',
+                };
+                const unavailable =
+                  chatState?.kind === 'failed' &&
+                  ['PAID_PLAN_REQUIRED', 'NOT_FOUND'].includes(chatState.error);
+                const messageError =
+                  chatState?.kind !== 'failed'
+                    ? undefined
+                    : unavailable
+                      ? lang === 'ar'
+                        ? 'لم تعد المراسلة متاحة لهذا العرض.'
+                        : 'Messaging is no longer available for this quote.'
+                      : lang === 'ar'
+                        ? 'تعذّر فتح المحادثة. حاول مرة أخرى.'
+                        : 'Could not open chat. Try again.';
                 const av = avatarFor(bid.provider?.id ?? '');
                 const respText = responseTimeText(
                   bid.responseTimeMinutes,
@@ -481,7 +515,7 @@ export function BidsScreen({ lead, onBack, onBookBid, onOpenChat }: BidsScreenPr
                       className={`transition-all duration-300 ${badgeCfg ? 'mt-3' : ''} ${isAccepted ? 'scale-95 opacity-60' : ''}`}
                     >
                       <ProBidCard
-                        name={providerNamePrivacy(bid.provider?.displayName ?? '')}
+                        {...message}
                         initials={bid.provider?.initials ?? ''}
                         avatarBg={av.bg}
                         avatarColor={av.color}
@@ -489,26 +523,13 @@ export function BidsScreen({ lead, onBack, onBookBid, onOpenChat }: BidsScreenPr
                         rating={bid.provider?.ratingAvg ?? 0}
                         reviewCount={bid.provider?.reviewCount ?? 0}
                         jobCount={bid.provider?.completedJobs ?? 0}
-                        lang={lang === 'ar' ? 'ar' : 'en'}
-                        price={
-                          formatOffer(
-                            bid.amount,
-                            bid.currency,
-                            bid.amountScale,
-                            bid.pricingType,
-                            lang === 'ar' ? 'ar' : 'en',
-                          ).value
+                        price={offer.value}
+                        unit={offer.basis}
+                        onViewProfile={
+                          bid.canViewProvider
+                            ? (opener) => setProfile({ bidId: bid.id, opener })
+                            : undefined
                         }
-                        unit={
-                          formatOffer(
-                            bid.amount,
-                            bid.currency,
-                            bid.amountScale,
-                            bid.pricingType,
-                            lang === 'ar' ? 'ar' : 'en',
-                          ).basis
-                        }
-                        tags={[]}
                         verified={bid.provider?.verified ?? false}
                         topPro={bid.provider?.topPro ?? false}
                         responseTime={respText}
@@ -519,22 +540,24 @@ export function BidsScreen({ lead, onBack, onBookBid, onOpenChat }: BidsScreenPr
                             viewer="seeker"
                           />
                         }
-                        onMessage={canMessage ? () => void chat.open(bid.id) : undefined}
-                        openingMessage={chatState?.kind === 'opening'}
                         showPrice={showHourlyRate}
-                        onBook={() => handleBook(bid)}
+                        onBook={bid.status === 'PENDING' ? () => handleBook(bid) : undefined}
                       />
-                      {chatState?.kind === 'failed' && (
-                        <p role="alert" className="mt-2 text-sm text-red-700 dark:text-red-300">
-                          {chatState.error === 'PAID_PLAN_REQUIRED' ||
-                          chatState.error === 'NOT_FOUND'
-                            ? lang === 'ar'
-                              ? 'لم تعد المراسلة متاحة لهذا العرض.'
-                              : 'Messaging is no longer available for this quote.'
-                            : lang === 'ar'
-                              ? 'تعذّر فتح المحادثة. حاول مرة أخرى.'
-                              : 'Could not open chat. Try again.'}
-                        </p>
+                      {profile?.bidId === bid.id ? (
+                        <BidProviderDialog
+                          {...message}
+                          requestId={lead.id}
+                          bidId={bid.id}
+                          opener={profile.opener}
+                          messageError={messageError}
+                          onClose={() => setProfile(null)}
+                        />
+                      ) : (
+                        messageError && (
+                          <p role="alert" className="mt-2 text-sm text-red-700 dark:text-red-300">
+                            {messageError}
+                          </p>
+                        )
                       )}
                     </div>
                   </div>
@@ -543,92 +566,96 @@ export function BidsScreen({ lead, onBack, onBookBid, onOpenChat }: BidsScreenPr
             </div>
 
             {/* Comparison table */}
-            <div className="mt-6 bg-white rounded-3xl border border-slate-100 shadow-sm p-4">
-              <p className="text-slate-700 mb-3" style={{ fontSize: '13px', fontWeight: 700 }}>
-                {lang === 'ar' ? 'مقارنة سريعة' : 'Quick Comparison'}
-              </p>
-              <div className="overflow-x-auto" style={{ scrollbarWidth: 'none' }}>
-                <table className="w-full" style={{ fontSize: '11px' }}>
-                  <thead>
-                    <tr className="text-slate-400">
-                      <th className="text-start py-2 pe-3 font-semibold">{t('pro')}</th>
-                      <th className="text-center py-2 px-2 font-semibold">
-                        {lang === 'ar' ? 'التقييم' : 'Rating'}
-                      </th>
-                      {showHourlyRate && (
+            {bids.length > 1 && (
+              <div className="mt-6 bg-white rounded-3xl border border-slate-100 shadow-sm p-4">
+                <p className="text-slate-700 mb-3" style={{ fontSize: '13px', fontWeight: 700 }}>
+                  {lang === 'ar' ? 'مقارنة سريعة' : 'Quick Comparison'}
+                </p>
+                <div className="overflow-x-auto" style={{ scrollbarWidth: 'none' }}>
+                  <table className="w-full" style={{ fontSize: '11px' }}>
+                    <thead>
+                      <tr className="text-slate-400">
+                        <th className="text-start py-2 pe-3 font-semibold">{t('pro')}</th>
                         <th className="text-center py-2 px-2 font-semibold">
-                          {lang === 'ar' ? 'السعر' : 'Price'}
+                          {lang === 'ar' ? 'التقييم' : 'Rating'}
                         </th>
-                      )}
-                      <th className="text-center py-2 px-2 font-semibold">
-                        {lang === 'ar' ? 'الردّ' : 'Response'}
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {bids.slice(0, 4).map((bid) => {
-                      const av = avatarFor(bid.provider?.id ?? '');
-                      const respText = responseTimeText(
-                        bid.responseTimeMinutes,
-                        lang === 'ar' ? 'ar' : 'en',
-                      );
-                      return (
-                        <tr key={bid.id} className="border-t border-slate-50">
-                          <td className="py-2 pe-3">
-                            <div className="flex items-center gap-2">
-                              <div
-                                className={`w-6 h-6 rounded-lg flex items-center justify-center ${av.bg}`}
-                              >
-                                <span
-                                  className={av.color}
-                                  style={{ fontSize: '8px', fontWeight: 800 }}
+                        {showHourlyRate && (
+                          <th className="text-center py-2 px-2 font-semibold">
+                            {lang === 'ar' ? 'السعر' : 'Price'}
+                          </th>
+                        )}
+                        <th className="text-center py-2 px-2 font-semibold">
+                          {lang === 'ar' ? 'الردّ' : 'Response'}
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {bids.slice(0, 4).map((bid) => {
+                        const av = avatarFor(bid.provider?.id ?? '');
+                        const respText = responseTimeText(
+                          bid.responseTimeMinutes,
+                          lang === 'ar' ? 'ar' : 'en',
+                        );
+                        return (
+                          <tr key={bid.id} className="border-t border-slate-50">
+                            <td className="py-2 pe-3">
+                              <div className="flex items-center gap-2">
+                                <div
+                                  className={`w-6 h-6 rounded-lg flex items-center justify-center ${av.bg}`}
                                 >
-                                  {bid.provider?.initials ?? ''}
+                                  <span
+                                    className={av.color}
+                                    style={{ fontSize: '8px', fontWeight: 800 }}
+                                  >
+                                    {bid.provider?.initials ?? ''}
+                                  </span>
+                                </div>
+                                <span
+                                  className="text-slate-700 font-semibold truncate"
+                                  style={{ maxWidth: '70px' }}
+                                >
+                                  {providerNamePrivacy(bid.provider?.displayName ?? '')}
                                 </span>
                               </div>
-                              <span
-                                className="text-slate-700 font-semibold truncate"
-                                style={{ maxWidth: '70px' }}
-                              >
-                                {providerNamePrivacy(bid.provider?.displayName ?? '')}
-                              </span>
-                            </div>
-                          </td>
-                          <td className="text-center py-2 px-2">
-                            {/* No reviews is not a rating of zero. */}
-                            {(bid.provider?.reviewCount ?? 0) > 0 ? (
-                              <span className="text-amber-600 font-bold">
-                                {(bid.provider?.ratingAvg ?? 0).toFixed(1)}
-                              </span>
-                            ) : (
-                              <span className="text-slate-400">—</span>
-                            )}
-                          </td>
-                          {showHourlyRate && (
-                            <td className="text-center py-2 px-2">
-                              <bdi dir="ltr" className="text-slate-900 font-bold">
-                                {
-                                  formatOffer(
-                                    bid.amount,
-                                    bid.currency,
-                                    bid.amountScale,
-                                    bid.pricingType,
-                                    lang === 'ar' ? 'ar' : 'en',
-                                  ).value
-                                }
-                              </bdi>
                             </td>
-                          )}
-                          <td className="text-center py-2 px-2 text-slate-500">
-                            {respText ? respText.replace('within ', '').replace('خلال ', '') : '—'}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
+                            <td className="text-center py-2 px-2">
+                              {/* No reviews is not a rating of zero. */}
+                              {(bid.provider?.reviewCount ?? 0) > 0 ? (
+                                <span className="text-amber-600 font-bold">
+                                  {(bid.provider?.ratingAvg ?? 0).toFixed(1)}
+                                </span>
+                              ) : (
+                                <span className="text-slate-400">—</span>
+                              )}
+                            </td>
+                            {showHourlyRate && (
+                              <td className="text-center py-2 px-2">
+                                <bdi dir="ltr" className="text-slate-900 font-bold">
+                                  {
+                                    formatOffer(
+                                      bid.amount,
+                                      bid.currency,
+                                      bid.amountScale,
+                                      bid.pricingType,
+                                      lang === 'ar' ? 'ar' : 'en',
+                                    ).value
+                                  }
+                                </bdi>
+                              </td>
+                            )}
+                            <td className="text-center py-2 px-2 text-slate-500">
+                              {respText
+                                ? respText.replace('within ', '').replace('خلال ', '')
+                                : '—'}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
               </div>
-            </div>
+            )}
           </>
         )}
 

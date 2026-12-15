@@ -5,8 +5,9 @@ import type { ProviderBookingSummary } from './provider-booking-summary';
 // detail-only fields (long description, photos) without breaking
 // list consumers.
 export type ProviderBookingDetail = ProviderBookingSummary & {
-  /** Paid messaging availability on reads. Opening and sending recheck current access. */
+  /** In-app messaging availability on reads. Opening and sending recheck current access. */
   canMessage?: boolean;
+  messageUnavailableReason?: 'CUSTOMER_MESSAGE_REQUIRED';
   description: string | null;
   // R07 — preserve seeker-provided evidence after bid acceptance.
   requestMediaUrls: string[];

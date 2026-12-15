@@ -18,6 +18,7 @@ interface RequestPhotoViewerProps {
   lang: Lang;
   photos: string[];
   title?: string;
+  captions?: ReadonlyMap<string, string>;
   initialIndex: number;
   opener: HTMLButtonElement;
   onClose: () => void;
@@ -30,8 +31,9 @@ const MAX_ZOOM = 4;
 export function RequestPhotoViewer({
   lang,
   photos,
-  initialIndex,
   title,
+  captions,
+  initialIndex,
   opener,
   onClose,
 }: RequestPhotoViewerProps) {
@@ -159,6 +161,14 @@ export function RequestPhotoViewer({
               />
             )}
           </div>
+          {captions?.get(src) && (
+            <p
+              dir="auto"
+              className="mx-auto max-h-[20dvh] w-full max-w-xl overflow-auto px-4 pt-2 text-center text-sm text-white wrap-anywhere"
+            >
+              {captions.get(src)}
+            </p>
+          )}
           <footer className="flex items-center justify-center gap-3 px-2 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:gap-8">
             {multiple && (
               <button

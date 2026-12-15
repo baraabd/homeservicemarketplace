@@ -1,18 +1,24 @@
-import { canMessageOnPlan } from '../available-requests/marketplace-access';
+import { publicMarketplaceText } from '../../../shared/identity/marketplace-contact';
+import { providerNotificationName } from '../public-profile/marketplace-identity';
+import {
+  providerMessageAccess,
+  providerMessageState,
+} from '../../conversations/provider-message-access';
 import { Injectable } from '@nestjs/common';
 import { isAnnualMarket, lockAnnualProvider } from '../../annual-plans/annual-plan-resolver';
 import { cashExecution } from '../../bookings/cash-execution';
 import { beginCashJob, markCashReceived } from '../../bookings/cash-lifecycle';
 import { releaseJobSlot } from '../../bookings/job-capacity';
-import type {
-  AddressSnapshot,
-  BookingStatusChangedRealtimePayload,
-  ListProviderBookingsQuery,
-  ListProviderBookingsResponse,
-  ProviderBookingDetail,
-  ProviderBookingMutationResponse,
-  ProviderBookingTimelineResponse,
-  ProviderBookingSummary,
+import {
+  publicJobText,
+  type AddressSnapshot,
+  type BookingStatusChangedRealtimePayload,
+  type ListProviderBookingsQuery,
+  type ListProviderBookingsResponse,
+  type ProviderBookingDetail,
+  type ProviderBookingMutationResponse,
+  type ProviderBookingTimelineResponse,
+  type ProviderBookingSummary,
 } from '@homeservicemarketplace/contracts';
 import {
   BookingEventType,
@@ -116,8 +122,8 @@ export class ProviderBookingsService {
     if (!row) {
       throw new AppError('NOT_FOUND', 'Booking not found.', 404);
     }
-    const canMessage = await this.tx.run((tx) => canMessageOnPlan(tx, profile));
-    return { ...toDetail(row), canMessage };
+    const access = await this.tx.run((tx) => providerMessageAccess(tx, profile, [row.requestId]));
+    return { ...toDetail(row), ...providerMessageState(access, row.requestId) };
   }
 
   async timeline(
@@ -160,7 +166,7 @@ export class ProviderBookingsService {
       {
         type: BOOKING_IN_PROGRESS_TYPE,
         title: 'Booking started',
-        body: (booking) => `${booking.provider.displayName} started your booking.`,
+        body: (name) => `${name} started your booking.`,
       },
       'Cannot start a booking that is not scheduled.',
     );
@@ -179,7 +185,7 @@ export class ProviderBookingsService {
       {
         type: NotificationType.BOOKING_COMPLETED,
         title: 'Booking completed',
-        body: (booking) => `${booking.provider.displayName} marked your booking as completed.`,
+        body: (name) => `${name} marked your booking as completed.`,
       },
       'Only an in-progress booking can be marked complete.',
     );
@@ -198,7 +204,7 @@ export class ProviderBookingsService {
       {
         type: NotificationType.BOOKING_CANCELLED,
         title: 'Booking cancelled',
-        body: (booking) => `${booking.provider.displayName} cancelled the booking.`,
+        body: (name) => `${name} cancelled the booking.`,
       },
       'Only a scheduled booking can be cancelled.',
     );
@@ -214,7 +220,7 @@ export class ProviderBookingsService {
     notify: null | {
       type: NotificationType;
       title: string;
-      body: (booking: BookingWithProviderRelations) => string;
+      body: (name: string) => string;
     },
     invalidStateMsg: string,
   ): Promise<ProviderBookingMutationResponse> {
@@ -293,7 +299,7 @@ export class ProviderBookingsService {
             userId: existing.seekerUserId,
             type: notify.type,
             title: notify.title,
-            body: notify.body(existing),
+            body: notify.body(providerNotificationName(existing.provider.displayName)),
             resourceType: NotificationResourceType.BOOKING,
             resourceId: bookingId,
             deepLink: `/home/bookings/${bookingId}`,
@@ -377,10 +383,10 @@ function toSummary(row: ProviderBookingListRow): ProviderBookingSummary {
       categorySlug: row.request.category?.slug ?? null,
       categoryLabelEn: row.request.category?.labelEn ?? null,
       categoryLabelAr: row.request.category?.labelAr ?? null,
-      customServiceText: row.request.customServiceText,
+      customServiceText: publicJobText(row.request.customServiceText),
     },
     seeker: {
-      firstName: row.seeker.firstName,
+      firstName: publicMarketplaceText(row.seeker.firstName) ?? 'Customer',
       city: snapshot.city,
     },
     addressSnapshot: snapshot,
@@ -390,7 +396,7 @@ function toSummary(row: ProviderBookingListRow): ProviderBookingSummary {
 function toDetail(row: BookingWithProviderRelations): ProviderBookingDetail {
   return {
     ...toSummary(row),
-    description: row.request.description,
+    description: publicJobText(row.request.description),
     requestMediaUrls: row.request.mediaUrls ?? [],
   };
 }

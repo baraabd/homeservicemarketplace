@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import MockAdapter from 'axios-mock-adapter';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { api } from '../../../lib/api';
@@ -93,7 +93,52 @@ afterEach(() => {
 });
 
 describe('BidsScreen', () => {
-  it('lets the customer start a chat only on a paid offer and never accepts it implicitly', async () => {
+  it('fetches a profile only on demand and keeps a failed read separate from chat and acceptance', async () => {
+    const path = '/v1/me/requests/req-test-1/bids';
+    mock.onGet(path).reply(200, {
+      items: [
+        { ...BID_OMAR, canViewProvider: true, canMessage: true },
+        { ...BID_KHALID, canViewProvider: false, canMessage: false },
+      ],
+      nextCursor: null,
+    });
+    const details = path + '/b-omar/provider';
+    mock.onGet(details).replyOnce(503, { message: 'private error' });
+    mock.onGet(details).reply(200, {
+      profile: {
+        ...BID_OMAR.provider,
+        area: { city: 'Aleppo', country: 'Syria' },
+        about: { headline: 'Electrician', bio: null },
+        services: ['Electrical repairs'],
+        standing: { ...BID_OMAR.provider, completedJobs: 0, reviewCount: 0, ratingAvg: 0 },
+        portfolio: [],
+      },
+      yearsOfExperience: null,
+      lastCompletedAt: null,
+      reviews: [],
+      nextCursor: null,
+    });
+    const booked = vi.fn();
+    const onOpenChat = vi.fn();
+    renderScreen(LEAD, booked, onOpenChat);
+    const trigger = await screen.findByRole('button', { name: /View profile.*O. Al-Khalid/i });
+    expect(screen.queryByRole('button', { name: /View profile.*K. Hassan/i })).toBeNull();
+    expect(mock.history.get.some((r) => r.url === details)).toBe(false);
+    fireEvent.click(trigger);
+    const view = within(await screen.findByRole('dialog', { name: 'Provider profile' }));
+    expect(await view.findByRole('alert')).not.toHaveTextContent('private error');
+    fireEvent.click(view.getByRole('button', { name: 'Try again' }));
+    expect(await view.findByText('Electrical repairs')).toBeVisible();
+    expect(view.getByText('No date recorded')).toBeVisible();
+    expect(view.getByText('No portfolio photos published yet.')).toBeVisible();
+    expect(view.queryByText('Years of experience')).toBeNull();
+    expect(mock.history.post).toHaveLength(0);
+    fireEvent.click(view.getByRole('button', { name: 'Close' }));
+    expect(onOpenChat).not.toHaveBeenCalled();
+    expect(booked).not.toHaveBeenCalled();
+  });
+
+  it('lets the customer start a chat on an eligible offer without accepting it', async () => {
     mock.onGet('/v1/me/requests/req-test-1/bids').reply(200, {
       items: [
         { ...BID_OMAR, canMessage: true },

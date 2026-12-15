@@ -293,11 +293,11 @@ describe('Provider annual checkout', () => {
     expect(document.documentElement.dir).toBe('rtl');
     expect(screen.getByText('عمولة الخدمات: 0 ليرة سورية')).toBeVisible();
     expect(screen.queryByText('الورش')).toBeNull();
-    const chatBenefits = screen.getAllByText('مراسلة العميل قبل العرض وبعده');
+    const chatBenefits = screen.getAllByText('محادثة العميل');
     expect(chatBenefits.map((label) => label.nextElementSibling?.textContent)).toEqual([
-      'غير متاح',
-      'متاح',
-      'متاح',
+      'الردّ فقط',
+      'قبل العرض وبعده',
+      'قبل العرض وبعده',
     ]);
     fireEvent.click(upgrade);
     expect(screen.getByAltText('رمز التحويل عبر شام كاش')).toHaveAttribute(
