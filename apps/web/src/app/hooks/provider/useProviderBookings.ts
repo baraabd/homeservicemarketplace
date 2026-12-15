@@ -30,7 +30,7 @@ const LIST_REFETCH_INTERVAL_MS = 30_000;
 
 export function useProviderBookings(filters: ListProviderBookingsQuery = {}) {
   return useQuery({
-    queryKey: providerQueryKeys.bookings.list({ status: filters.status }),
+    queryKey: providerQueryKeys.bookings.list(filters),
     queryFn: () => listProviderBookings(filters),
     refetchInterval: LIST_REFETCH_INTERVAL_MS,
     staleTime: 5_000,
@@ -50,15 +50,17 @@ export function useProviderBookings(filters: ListProviderBookingsQuery = {}) {
  *  The key carries the filters, so another filter is another list. The
  *  `signal` lets a sign-out cancel a page in flight (clearAuthSession); a
  *  cancelled page is never written to the cache. */
-export function useProviderBookingPages(filters: Pick<ListProviderBookingsQuery, 'status'> = {}) {
+export function useProviderBookingPages(
+  filters: Pick<ListProviderBookingsQuery, 'status' | 'scope'> = {},
+) {
   return useInfiniteQuery({
-    queryKey: providerQueryKeys.bookings.pages({ status: filters.status }),
+    queryKey: providerQueryKeys.bookings.pages(filters),
     initialPageParam: undefined as string | undefined,
     queryFn: ({ pageParam, signal }) =>
-      listProviderBookings({ status: filters.status, cursor: pageParam }, signal),
+      listProviderBookings({ ...filters, cursor: pageParam }, signal),
     getNextPageParam: (last) => last.nextCursor ?? undefined,
     refetchInterval: LIST_REFETCH_INTERVAL_MS,
-    staleTime: 5_000,
+    staleTime: filters.scope === 'active' ? 0 : 5_000,
   });
 }
 

@@ -32,6 +32,7 @@ describe('marketplace plan status', () => {
         />
       </MemoryRouter>,
     );
+    expect(screen.queryByRole('link', { name: /عرض أعمالي النشطة/ })).toBeNull();
     expect(screen.getByText('1:02')).toHaveAttribute('dir', 'ltr');
     expect(screen.getByRole('link', { name: 'باقتي' })).toHaveAttribute(
       'href',
@@ -47,6 +48,23 @@ describe('marketplace plan status', () => {
     });
     expect(refresh).toHaveBeenCalledTimes(1);
   });
+  it('makes the capacity message itself actionable while keeping the plan link separate', () => {
+    render(
+      <MemoryRouter>
+        <MapAccessBanner
+          ar
+          access={{ ...basic, activeJobs: 1, canStart: false }}
+          refresh={vi.fn()}
+        />
+      </MemoryRouter>,
+    );
+    const link = screen.getByRole('link', { name: /عرض أعمالي النشطة/ });
+    expect(link).toHaveAttribute('href', '/provider/bookings?scope=active');
+    expect(link).toContainElement(screen.getByRole('status'));
+    expect(link).toHaveTextContent('1/1');
+    expect(link).not.toContainElement(screen.getByRole('link', { name: 'باقتي' }));
+  });
+
   it('explains capacity and the remaining kinds of eligible work', () => {
     const access = { ...basic, activeJobs: 1, canStart: false };
     const view = (canQueue: boolean, directBookingEnabled: boolean) => (
@@ -59,7 +77,11 @@ describe('marketplace plan status', () => {
       </MemoryRouter>
     );
     const { rerender } = render(view(false, false));
-    expect(screen.getByRole('status')).toHaveTextContent('Finish a job');
+    expect(screen.getByRole('status')).toHaveTextContent('active job limit');
+    expect(screen.getByRole('link', { name: /View active jobs/ })).toHaveAttribute(
+      'href',
+      '/provider/bookings?scope=active',
+    );
     rerender(view(true, false));
     expect(screen.getByRole('status')).toHaveTextContent('Scheduled requests only');
     rerender(view(true, true));

@@ -14,6 +14,7 @@ import { seedLanguage, expectNoHorizontalPageOverflow } from './fixtures';
 import { LEGAL_ACCEPTANCE } from './legal-acceptance';
 import { api, newJar, otpFor, REAL_API, type Jar } from './real-api';
 import { serveVendoredAssets } from './prototype-assets';
+import { completeMediaStep } from './request-intake-helpers';
 
 type Lang = 'en' | 'ar';
 const ROOT = '/v1/me/request-intakes';
@@ -176,6 +177,9 @@ async function answer(
 ): Promise<IntakeSessionView> {
   expect(question, 'The fixture must answer an active server-owned question').toBeDefined();
   const field = page.locator(`fieldset[data-question-id="${question.id}"]`);
+  if (!(await field.isVisible())) {
+    await page.getByRole('button', { name: copy[lang].showAll, exact: true }).click();
+  }
   await expect(field).toBeVisible();
   const pending = reply(page, `${ROOT}/${draft.id}`, 'PATCH');
   if (question.group === 'safety') {
@@ -231,11 +235,17 @@ async function responsiveEvidence(page: Page, lang: Lang, info: TestInfo) {
   const panel = page.getByTestId('request-intake');
   await expect(panel).toHaveAttribute('lang', lang);
   await expect(panel).toHaveAttribute('dir', lang === 'ar' ? 'rtl' : 'ltr');
+  await expect(panel.getByRole('heading', { name: copy[lang].title, exact: true })).toBeVisible();
+  const questions = panel.getByTestId('intake-questions');
   for (const width of [320, 390, 430, 768, 1024, 1440]) {
     await page.setViewportSize({ width, height: 900 });
-    await panel
-      .getByRole('heading', { name: copy[lang].title, exact: true })
-      .scrollIntoViewIfNeeded();
+    await questions.evaluate((node) =>
+      node.scrollIntoView({ block: 'start', behavior: 'instant' }),
+    );
+    await expect(questions.locator('legend').first()).toBeInViewport();
+    expect(
+      await questions.evaluate((node) => node.scrollWidth - node.clientWidth),
+    ).toBeLessThanOrEqual(1);
     await expectNoHorizontalPageOverflow(page);
     const dimensions = await dialog.evaluate((node) => ({
       width: node.getBoundingClientRect().width,
@@ -292,6 +302,7 @@ async function publish(
   const approved = (await reviewResponse.json()) as IntakeSessionView;
   expect(approved.status).toBe('REVIEWED');
   expect(approved.reviewedRevision).toBe(approved.revision);
+  await completeMediaStep(page);
   const posting = reply(page, '/v1/me/requests', 'POST');
   await page.getByRole('button', { name: copy[lang].publish, exact: true }).click();
   const response = await posting;
@@ -380,6 +391,18 @@ test('English intake resumes persisted answers, reports honest guided AI fallbac
     page.getByTestId('request-intake').getByText(copy.en.guided + ':', { exact: true }),
   ).toBeVisible();
   await responsiveEvidence(page, 'en', info);
+  await page.getByRole('button', { name: copy.en.showAll, exact: true }).click();
+  const assets = page.locator('fieldset[data-question-id="asset"]');
+  for (const name of ['Tap or mixer', 'Washbasin or kitchen sink']) {
+    const saving = reply(page, `${ROOT}/${draft.id}`, 'PATCH');
+    await assets.getByRole('checkbox', { name, exact: true }).check();
+    const response = await saving;
+    expect(response.status(), await response.text()).toBe(200);
+    draft = (await response.json()) as IntakeSessionView;
+    await expect(page.getByTestId('intake-save-status')).toHaveText(copy.en.saved);
+  }
+  expect(draft.workItems![0].answers.asset).toEqual(['faucet', 'sink']);
+  await expect(assets.getByRole('checkbox', { checked: true })).toHaveCount(2);
   draft = await complete(page, 'en', draft);
   await publish(page, 'en', info, account, draft);
 });
@@ -558,7 +581,7 @@ test('all services are available and a mixed electrical request keeps its detail
   }
   const firstId = current.workItems![0]!.id;
   await setAnswer(firstId, 'propertyType', 'apartment');
-  await setAnswer(firstId, 'asset', 'fan');
+  await setAnswer(firstId, 'asset', ['fan']);
   await setAnswer(firstId, 'assetType', 'ceiling');
   await setAnswer(firstId, 'quantity', 1);
   await setAnswer(firstId, 'workArea', ['bedroom']);
@@ -582,7 +605,7 @@ test('all services are available and a mixed electrical request keeps its detail
   await expect(page.locator('fieldset[data-question-id="asset"]')).toContainText(
     'ما الذي تريد تركيبه؟',
   );
-  await setAnswer(secondId, 'asset', 'lighting');
+  await setAnswer(secondId, 'asset', ['lighting']);
   await setAnswer(secondId, 'assetType', 'bulbs');
   await setAnswer(secondId, 'quantity', 4);
   await setAnswer(secondId, 'workArea', ['living_room', 'entrance']);
@@ -596,7 +619,7 @@ test('all services are available and a mixed electrical request keeps its detail
   expect(current.workItems![0]).toMatchObject({
     workType: 'repair',
     answers: {
-      asset: 'fan',
+      asset: ['fan'],
       assetType: 'ceiling',
       quantity: 1,
       workArea: ['bedroom'],
@@ -606,7 +629,7 @@ test('all services are available and a mixed electrical request keeps its detail
   expect(current.workItems![1]).toMatchObject({
     workType: 'install',
     answers: {
-      asset: 'lighting',
+      asset: ['lighting'],
       assetType: 'bulbs',
       quantity: 4,
       workArea: ['living_room', 'entrance'],
@@ -635,10 +658,6 @@ test('all services are available and a mixed electrical request keeps its detail
     }
     return PNG.sync.write(png);
   };
-  await page.getByTestId('job-wizard-media-input').setInputFiles([
-    { name: 'fan.png', mimeType: 'image/png', buffer: imageFixture(180) },
-    { name: 'lights.png', mimeType: 'image/png', buffer: imageFixture(60) },
-  ]);
   await page.getByRole('button', { name: copy.ar.review, exact: true }).click();
   await expect(page.getByTestId('intake-review-item-1')).toContainText('مروحة سقف');
   await expect(page.getByTestId('intake-review-item-1')).toContainText('غرفة نوم');
@@ -649,6 +668,10 @@ test('all services are available and a mixed electrical request keeps its detail
   const confirming = reply(page, `${ROOT}/${current.id}/review`, 'POST');
   await page.getByRole('button', { name: copy.ar.confirm, exact: true }).click();
   const confirmed = (await (await confirming).json()) as IntakeSessionView;
+  await completeMediaStep(page, [
+    { name: 'fan.png', mimeType: 'image/png', buffer: imageFixture(180) },
+    { name: 'lights.png', mimeType: 'image/png', buffer: imageFixture(60) },
+  ]);
   const posting = reply(page, '/v1/me/requests', 'POST');
   await page.getByRole('button', { name: copy.ar.publish, exact: true }).click();
   const response = await posting;

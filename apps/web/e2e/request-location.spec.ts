@@ -1,6 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
-import { seedLanguage, stubApi } from './fixtures';
+import { seedLanguage, stubApi, expectNoHorizontalPageOverflow } from './fixtures';
 import { serveVendoredAssets } from './prototype-assets';
+import { completeMediaStep } from './request-intake-helpers';
+import { intakeCopy } from '../src/app/features/request-intake/copy';
 import { INTAKE_TEST_CATALOG } from '../src/app/features/request-intake/testFixtures';
 
 const TILE = Buffer.from(
@@ -8,7 +10,7 @@ const TILE = Buffer.from(
   'base64',
 );
 
-async function openLocationStep(page: Page) {
+async function openMediaStep(page: Page) {
   const assets = await serveVendoredAssets(page);
   await seedLanguage(page, 'ar');
   await stubApi(page, {
@@ -68,11 +70,48 @@ async function openLocationStep(page: Page) {
     .getByRole('button', { name: 'خدمة اختبار الموقع' })
     .click();
   await page.locator('textarea').fill('أحتاج خدمة في العنوان الذي أحدده على الخريطة.');
-  await page.getByRole('button', { name: 'الخطوة التالية · الموقع والوقت', exact: true }).click();
-  await expect(page.locator('.leaflet-container')).toBeVisible();
-  await expectCenteredPin(page);
+  await page.getByRole('button', { name: intakeCopy.ar.wizardNextPhotos, exact: true }).click();
+  await expect(page.getByTestId('job-wizard-next-location')).toHaveAccessibleName(
+    intakeCopy.ar.wizardLocationSkip,
+  );
   expect(assets.missing).toEqual([]);
 }
+
+test('Arabic camera and gallery open their own pickers and retain previews after returning from location', async ({
+  page,
+}, testInfo) => {
+  await openMediaStep(page);
+  const copy = intakeCopy.ar;
+  const dialog = page.getByRole('dialog');
+  await expectNoHorizontalPageOverflow(page);
+  await page.screenshot({
+    path: testInfo.outputPath('arabic-optional-photos.png'),
+    animations: 'disabled',
+  });
+  const photo = (name: string) => ({ name, mimeType: 'image/png', buffer: TILE });
+  const capture = page.waitForEvent('filechooser');
+  await dialog.getByRole('button', { name: copy.wizardCamera, exact: true }).click();
+  const camera = await capture;
+  expect(camera.isMultiple()).toBe(false);
+  expect(await camera.element().getAttribute('capture')).toBe('environment');
+  await camera.setFiles(photo('camera.png'));
+
+  const browse = page.waitForEvent('filechooser');
+  await dialog.getByRole('button', { name: copy.wizardGallery, exact: true }).click();
+  const gallery = await browse;
+  expect(gallery.isMultiple()).toBe(true);
+  expect(await gallery.element().getAttribute('capture')).toBeNull();
+  await gallery.setFiles([photo('first.png'), photo('second.png')]);
+  const previews = dialog.getByRole('img', { name: /\.png$/ });
+  await expect(previews).toHaveCount(3);
+  await expectNoHorizontalPageOverflow(page);
+  await dialog.getByRole('button', { name: copy.wizardLocationNext, exact: true }).click();
+  await expect(page.locator('.leaflet-container')).toBeVisible();
+  await dialog.getByRole('button', { name: 'رجوع', exact: true }).click();
+  for (const name of ['camera.png', 'first.png', 'second.png']) {
+    await expect(dialog.getByAltText(name, { exact: true })).toBeVisible();
+  }
+});
 
 async function expectCenteredPin(page: Page) {
   await expect
@@ -124,7 +163,14 @@ for (const reducedMotion of ['no-preference', 'reduce'] as const) {
     await page.emulateMedia({ reducedMotion });
     await context.grantPermissions(['geolocation']);
     await context.setGeolocation({ latitude: 57.7089, longitude: 11.9746 });
-    await openLocationStep(page);
+    await openMediaStep(page);
+    await completeMediaStep(page);
+    await expect(page.locator('.leaflet-container')).toBeVisible();
+    await expectCenteredPin(page);
+    const zoom = await page.locator('.leaflet-control-zoom').boundingBox();
+    const locate = await page.getByTestId('job-wizard-locate-me').boundingBox();
+    if (!zoom || !locate) throw new Error('Expected both map controls to be visible');
+    expect(zoom.x + zoom.width).toBeLessThanOrEqual(locate.x);
 
     const first = observeFlight(page);
     await page.getByTestId('job-wizard-locate-me').click();

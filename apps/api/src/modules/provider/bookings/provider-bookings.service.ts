@@ -97,6 +97,7 @@ export class ProviderBookingsService {
     const rows = await this.bookings.listForProviderSummary({
       providerId: profile.id,
       status: query.status,
+      scope: query.scope,
       take: take + 1,
       cursor: query.cursor,
     });

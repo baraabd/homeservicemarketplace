@@ -311,7 +311,7 @@ describe('specific customer scenarios for the complete service catalog', () => {
       expect(result.evaluation.invalidAnswerIds).toEqual([]);
       expect(result.evaluation.unknownQuestionIds).toEqual([]);
       expect(result.evaluation.canPublish).toBe(true);
-      expect(result.answers.asset).toEqual(answers.asset);
+      expect(result.answers.asset).toEqual([answers.asset]);
       if (answers.assetType) expect(result.answers.assetType).toEqual(answers.assetType);
       expect(result.review.summary.ar).toContain(expectedDetail);
       if (workType === 'repair') {

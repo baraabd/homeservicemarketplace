@@ -2,11 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import MockAdapter from 'axios-mock-adapter';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter, Route, Routes } from 'react-router';
 
 import { api } from '../../../../lib/api';
 import { clearAuthSession } from '../../../../lib/auth-session-reset';
 import { LanguageProvider } from '../../../i18n/LanguageContext';
+import { ProviderBookingDetailScreen } from './ProviderBookingDetailScreen';
 import { ProviderBookingsScreen } from './ProviderBookingsScreen';
 
 // R17-E post-merge closure (CLOSURE-1) — the bookings list pages through the
@@ -80,6 +81,76 @@ function deferred<T>() {
   const promise = new Promise<T>((r) => (resolve = r));
   return { promise, resolve };
 }
+
+describe('active jobs from the map', () => {
+  function renderActive() {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <LanguageProvider>
+          <MemoryRouter initialEntries={['/provider/bookings?scope=active']}>
+            <Routes>
+              <Route
+                path="/provider/bookings"
+                element={<ProviderBookingsScreen canTakeNewWork />}
+              />
+              <Route
+                path="/provider/bookings/:bookingId"
+                element={<ProviderBookingDetailScreen />}
+              />
+            </Routes>
+          </MemoryRouter>
+        </LanguageProvider>
+      </QueryClientProvider>,
+    );
+  }
+
+  it('keeps the active scope through pagination and detail, and separates all-bookings cache', async () => {
+    window.localStorage.setItem('hsm.lang', 'ar');
+    const running = { ...booking(1), status: 'IN_PROGRESS' };
+    let finishedElsewhere = false;
+    mock.onGet('/v1/provider/bookings').reply(({ params }) => {
+      if (!params.scope) return [200, { items: [booking(2)], nextCursor: null }];
+      if (params.scope !== 'active') return [400, {}];
+      if (finishedElsewhere) return [200, { items: [booking(0)], nextCursor: null }];
+      return params.cursor
+        ? [200, { items: [running], nextCursor: null }]
+        : [200, { items: [booking(0)], nextCursor: booking(0).id }];
+    });
+    mock.onGet('/v1/provider/bookings/' + running.id).reply(200, running);
+    mock.onGet('/v1/provider/bookings/' + running.id + '/timeline').reply(200, { items: [] });
+    renderActive();
+    expect(await screen.findByText('فتح للبدء')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'عرض المزيد' }));
+    fireEvent.click(await screen.findByText('فتح للإنهاء'));
+    expect(
+      await screen.findByTestId('provider-booking-complete-' + running.id),
+    ).toBeInTheDocument();
+    expect(mock.history.post).toHaveLength(0);
+    finishedElsewhere = true;
+    fireEvent.click(screen.getByRole('link', { name: 'أعمالي النشطة' }));
+    await waitFor(() => expect(rowIds()).toEqual([booking(0).id]));
+    fireEvent.click(screen.getByRole('link', { name: 'كل الحجوزات' }));
+    await waitFor(() => expect(rowIds()).toEqual([booking(2).id]));
+  });
+
+  it('distinguishes a failed lookup from an empty slot after a retry', async () => {
+    mock
+      .onGet('/v1/provider/bookings')
+      .replyOnce(503)
+      .onGet('/v1/provider/bookings')
+      .reply(200, { items: [], nextCursor: null });
+    renderActive();
+    expect(await screen.findByTestId('provider-bookings-error')).toBeInTheDocument();
+    expect(screen.queryByTestId('provider-empty')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('No active jobs now')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Back to map' })).toHaveAttribute(
+      'href',
+      '/provider/jobs',
+    );
+  });
+});
 
 describe('ProviderBookingsScreen pagination', () => {
   it('loads every page through nextCursor, in server order, without repeating a row', async () => {

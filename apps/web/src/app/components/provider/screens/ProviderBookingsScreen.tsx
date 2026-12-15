@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { Link, useNavigate } from 'react-router';
-import { ChevronRight } from 'lucide-react';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 
+import { bookingPath, useBookingScope } from '../bookings/booking-scope';
 import { useLang } from '../../../i18n/LanguageContext';
 import {
   flattenBookingPages,
@@ -43,6 +44,16 @@ import {
 const COPY = {
   en: {
     title: 'Bookings',
+    activeTitle: 'Active jobs',
+    activeSubtitle:
+      'Each job below uses a slot in your plan. Open its booking to start work or mark it finished once the work is done.',
+    activeEmpty: 'No active jobs now',
+    activeEmptyBody:
+      'No booking is using your active job allowance. Return to the map to check for new requests.',
+    map: 'Back to map',
+    all: 'All bookings',
+    openToStart: 'Open to start',
+    openToFinish: 'Open to finish',
     subtitle: 'Jobs customers booked with you',
     loading: 'Loading your bookings…',
     failed: 'Couldn’t load your bookings.',
@@ -65,6 +76,16 @@ const COPY = {
   },
   ar: {
     title: 'الحجوزات',
+    activeTitle: 'أعمالي النشطة',
+    activeSubtitle:
+      'كل حجز هنا يشغل مكانًا في باقتك. افتح الحجز لبدء العمل، وعند إنجازه سجّل انتهاءه لإتاحة مكان لطلب آخر.',
+    activeEmpty: 'لا توجد أعمال نشطة الآن',
+    activeEmptyBody:
+      'لا يشغل أيّ حجز سعة باقتك الآن. ارجع إلى الخريطة للاطّلاع على الطلبات المتاحة.',
+    map: 'العودة إلى الخريطة',
+    all: 'كل الحجوزات',
+    openToStart: 'فتح للبدء',
+    openToFinish: 'فتح للإنهاء',
     subtitle: 'الأعمال التي حجزها العملاء معك',
     loading: 'جارٍ تحميل حجوزاتك…',
     failed: 'تعذّر تحميل حجوزاتك.',
@@ -92,10 +113,15 @@ export function ProviderBookingsScreen({ canTakeNewWork }: { canTakeNewWork: boo
   const c = COPY[language];
   const bookingCopy = BOOKING_COPY[language];
   const navigate = useNavigate();
-  const query = useProviderBookingPages();
+  const scope = useBookingScope();
+  const active = scope === 'active';
+  const query = useProviderBookingPages({ scope });
   const items = useMemo(() => flattenBookingPages(query.data?.pages), [query.data]);
   const loadingMore = query.isFetchingNextPage;
   const moreFailed = query.isFetchNextPageError;
+  // The map may have changed since a previous visit. Avoid showing a cached
+  // booking as work to finish, or a cached empty list, until this read settles.
+  const checkingSlots = active && query.isFetching && !query.isFetchedAfterMount;
 
   // Where focus goes once the requested page lands: the first new row.
   const firstNewIndex = useRef<number | null>(null);
@@ -118,7 +144,29 @@ export function ProviderBookingsScreen({ canTakeNewWork }: { canTakeNewWork: boo
   return (
     <div className="absolute inset-0 overflow-y-auto bg-pv-bg" data-testid="provider-bookings">
       <ProviderContainer width="form" className="flex flex-col gap-4 py-5">
-        <ProviderPageHeader title={c.title} subtitle={c.subtitle} />
+        {active && (
+          <div className="flex flex-wrap items-center justify-between gap-x-3 text-pv-label font-semibold text-pv-accent">
+            {canTakeNewWork && (
+              <Link
+                to="/provider/jobs"
+                className="inline-flex min-h-11 items-center gap-1 rounded-xl focus-visible:outline"
+              >
+                <ChevronLeft size={16} aria-hidden="true" className="rtl:rotate-180" />
+                {c.map}
+              </Link>
+            )}
+            <Link
+              to={bookingPath()}
+              className="inline-flex min-h-11 items-center rounded-xl underline underline-offset-4 focus-visible:outline"
+            >
+              {c.all}
+            </Link>
+          </div>
+        )}
+        <ProviderPageHeader
+          title={active ? c.activeTitle : c.title}
+          subtitle={active ? c.activeSubtitle : c.subtitle}
+        />
         {!canTakeNewWork && (
           <ProviderNotice
             tone="blocked"
@@ -129,9 +177,9 @@ export function ProviderBookingsScreen({ canTakeNewWork }: { canTakeNewWork: boo
             data-testid="provider-bookings-restricted"
           />
         )}
-        {query.isPending ? (
+        {query.isPending || checkingSlots ? (
           <ProviderSkeleton rows={3} label={c.loading} />
-        ) : query.isError && !query.data ? (
+        ) : query.isError && (!query.data || (active && query.isRefetchError)) ? (
           <ProviderErrorState
             title={c.failed}
             retryLabel={c.retry}
@@ -139,7 +187,10 @@ export function ProviderBookingsScreen({ canTakeNewWork }: { canTakeNewWork: boo
             testId="provider-bookings-error"
           />
         ) : items.length === 0 ? (
-          <ProviderEmptyState title={c.empty} description={c.emptyBody} />
+          <ProviderEmptyState
+            title={active ? c.activeEmpty : c.empty}
+            description={active ? (canTakeNewWork ? c.activeEmptyBody : undefined) : c.emptyBody}
+          />
         ) : (
           <>
             <ul className="flex flex-col gap-3">
@@ -162,7 +213,7 @@ export function ProviderBookingsScreen({ canTakeNewWork }: { canTakeNewWork: boo
                         if (node) rowRefs.current.set(b.id, node);
                         else rowRefs.current.delete(b.id);
                       }}
-                      to={`/provider/bookings/${b.id}`}
+                      to={bookingPath(scope, b.id)}
                       data-testid={`provider-booking-row-${b.id}`}
                       data-status={b.status}
                       className="flex min-h-[44px] items-start gap-3 rounded-xl border border-pv-border bg-pv-surface p-4 text-start transition-colors hover:border-pv-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pv-accent"
@@ -191,7 +242,11 @@ export function ProviderBookingsScreen({ canTakeNewWork }: { canTakeNewWork: boo
                           label={bookingStatusLabel(bookingCopy, b.status, b.execution)}
                         />
                         <span className="inline-flex items-center gap-1 text-pv-label font-semibold text-pv-accent">
-                          {c.open}
+                          {active
+                            ? b.status === 'SCHEDULED'
+                              ? c.openToStart
+                              : c.openToFinish
+                            : c.open}
                           <ChevronRight size={16} aria-hidden="true" className="rtl:rotate-180" />
                         </span>
                       </div>

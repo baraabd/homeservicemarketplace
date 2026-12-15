@@ -14,6 +14,15 @@ import type {
 } from '@homeservicemarketplace/database';
 
 import { PrismaService } from '../../prisma/prisma.service';
+import { activeSlot, slotExecutionJoin, unfinishedBooking } from './job-slot.sql';
+
+interface ProviderBookingPage {
+  providerId: string;
+  status?: BookingStatus;
+  scope?: 'active';
+  take: number;
+  cursor?: string;
+}
 
 export interface CreateBookingInput {
   requestId: string;
@@ -209,15 +218,17 @@ export class BookingRepository {
   // The provider summary does not consume the provider profile, the full bid
   // or private seeker fields. Dates remain scalar PostgreSQL values so Prisma
   // decodes them as Date rather than strings nested in a JSON document.
-  listForProvider(
-    args: { providerId: string; status?: BookingStatus; take: number; cursor?: string },
-    tx?: PrismaTx,
-  ): Promise<ProviderBookingListRow[]> {
+  listForProvider(args: ProviderBookingPage, tx?: PrismaTx): Promise<ProviderBookingListRow[]> {
+    const active = args.scope === 'active';
+    const slotJoin = active ? slotExecutionJoin : Prisma.empty;
+    const filter = Prisma.sql`booking."providerId" = ${args.providerId} AND booking."deletedAt" IS NULL
+      ${args.status ? Prisma.sql`AND booking.status = ${args.status}::"BookingStatus"` : Prisma.empty}
+      ${active ? Prisma.sql`AND ${unfinishedBooking} AND ${activeSlot}` : Prisma.empty}`;
     const cursorJoin = args.cursor
       ? Prisma.sql`JOIN (
-          SELECT id, "scheduledAt", "createdAt" FROM "Booking"
-          WHERE id = ${args.cursor} AND "providerId" = ${args.providerId} AND "deletedAt" IS NULL
-            ${args.status ? Prisma.sql`AND status = ${args.status}::"BookingStatus"` : Prisma.empty}
+          SELECT booking.id, booking."scheduledAt", booking."createdAt"
+          FROM "Booking" booking ${slotJoin}
+          WHERE booking.id = ${args.cursor} AND ${filter}
         ) cursor ON TRUE`
       : Prisma.empty;
     const cursorWhere = args.cursor
@@ -245,11 +256,9 @@ export class BookingRepository {
           category."labelAr" AS "categoryLabelAr", bid."pricingType"::text AS "pricingType", bid.note AS "bidNote",
           seeker.id AS "seekerId", seeker."firstName" AS "seekerFirstName"
         FROM (
-          SELECT booking.* FROM "Booking" booking
+          SELECT booking.* FROM "Booking" booking ${slotJoin}
           ${cursorJoin}
-          WHERE booking."providerId" = ${args.providerId} AND booking."deletedAt" IS NULL
-            ${args.status ? Prisma.sql`AND booking.status = ${args.status}::"BookingStatus"` : Prisma.empty}
-            ${cursorWhere}
+          WHERE ${filter} ${cursorWhere}
           ORDER BY booking."scheduledAt" DESC NULLS LAST, booking."createdAt" DESC, booking.id DESC
           LIMIT ${args.take} OFFSET ${args.cursor ? 1 : 0}
         ) page
@@ -300,7 +309,7 @@ export class BookingRepository {
   // Both the booking screen and wallet use one bounded projection. Keep this
   // entry point for existing callers without maintaining a second SQL query.
   listForProviderSummary(
-    args: { providerId: string; status?: BookingStatus; take: number; cursor?: string },
+    args: ProviderBookingPage,
     tx?: PrismaTx,
   ): Promise<ProviderBookingListRow[]> {
     return this.listForProvider(args, tx);

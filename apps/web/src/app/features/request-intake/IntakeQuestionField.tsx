@@ -23,69 +23,82 @@ export function IntakeQuestionField({
   const options = question.options ?? [];
   const knownOptions = options.filter((option) => option.value !== 'unknown');
   const unknown = value === 'unknown';
-  const selected = Array.isArray(value) ? value : [];
+  const multiple = question.kind === 'multi_choice';
+  const hintId = `intake-${question.id}-hint`;
+  const selected = Array.isArray(value)
+    ? value
+    : multiple && typeof value === 'string' && !unknown
+      ? [value]
+      : [];
+  const toggleOption = (option: (typeof options)[number]) => {
+    if (!multiple) return onChange(option.value);
+    if (selected.includes(option.value)) {
+      const remaining = selected.filter((item) => item !== option.value);
+      return onChange(remaining.length ? remaining : null);
+    }
+    const next = option.exclusive
+      ? []
+      : selected.filter(
+          (item) => !options.find((candidate) => candidate.value === item)?.exclusive,
+        );
+    onChange([...next, option.value]);
+  };
   const textValue = typeof value === 'string' && !unknown ? value : '';
   const describedBy =
-    [question.help ? helpId : null, invalid ? errorId : null].filter(Boolean).join(' ') ||
-    undefined;
+    [question.help ? helpId : null, multiple ? hintId : null, invalid ? errorId : null]
+      .filter(Boolean)
+      .join(' ') || undefined;
   return (
-    <fieldset disabled={disabled} className="min-w-0 space-y-3" data-question-id={question.id}>
-      <legend className="mb-2 text-base font-semibold leading-relaxed text-slate-900 dark:text-slate-100">
+    <fieldset
+      disabled={disabled}
+      className="min-w-0 space-y-2 motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-2 duration-200"
+      data-question-id={question.id}
+    >
+      <legend className="mb-2 text-lg font-bold leading-relaxed text-slate-900 dark:text-slate-100">
         {question.label[lang]}
-        {question.required && (
-          <span className="ms-2 text-xs font-normal text-slate-600 dark:text-slate-300">
-            {t('intakeRequired')}
-          </span>
-        )}
+        <span className="ms-2 text-xs font-normal text-slate-600 dark:text-slate-300">
+          {t(question.required ? 'intakeRequired' : 'wizardOptional')}
+        </span>
       </legend>
       {question.help && (
         <p id={helpId} className="text-sm leading-relaxed text-slate-600 dark:text-slate-300">
           {question.help[lang]}
         </p>
       )}
-      {question.kind === 'multi_choice' && (
-        <p className="text-sm text-slate-600 dark:text-slate-300">{t('intakeMultiChoiceHint')}</p>
+      {multiple && (
+        <div className="flex items-center justify-between gap-2 text-sm text-slate-600 dark:text-slate-300">
+          <p id={hintId}>{t('intakeMultiChoiceHint')}</p>
+          <span
+            role="status"
+            className="shrink-0 rounded-full bg-amber-100 px-2.5 py-1 text-xs font-semibold text-amber-950"
+          >
+            {t('wizardSelected')} {selected.length.toLocaleString(lang)}
+          </span>
+        </div>
       )}
       {(question.kind === 'single_choice' || question.kind === 'multi_choice') && (
-        <div className="grid min-w-0 gap-2 sm:grid-cols-2">
-          {knownOptions.map((option) => (
-            <label
-              key={option.value}
-              className={`flex min-h-11 min-w-0 cursor-pointer items-center gap-3 rounded-xl border px-3 py-3 text-base leading-relaxed ${value === option.value || selected.includes(option.value) ? 'border-amber-700 bg-amber-50 text-amber-900 dark:bg-amber-950 dark:text-amber-100' : 'border-slate-300 bg-white text-slate-800 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100'} has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-amber-700`}
-            >
-              <input
-                type={question.kind === 'multi_choice' ? 'checkbox' : 'radio'}
-                name={`intake-${question.id}`}
-                value={option.value}
-                checked={
-                  question.kind === 'multi_choice'
-                    ? selected.includes(option.value)
-                    : value === option.value
-                }
-                aria-describedby={describedBy}
-                aria-invalid={invalid || undefined}
-                className="size-4 shrink-0 accent-amber-700"
-                onChange={(event) =>
-                  onChange(
-                    question.kind === 'single_choice'
-                      ? option.value
-                      : event.target.checked
-                        ? option.exclusive
-                          ? [option.value]
-                          : [
-                              ...selected.filter(
-                                (item) =>
-                                  !options.find((candidate) => candidate.value === item)?.exclusive,
-                              ),
-                              option.value,
-                            ]
-                        : selected.filter((item) => item !== option.value),
-                  )
-                }
-              />
-              <span className="min-w-0 break-words">{option.label[lang]}</span>
-            </label>
-          ))}
+        <div className="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,8.5rem),1fr))] gap-2">
+          {knownOptions.map((option) => {
+            const checked = multiple ? selected.includes(option.value) : value === option.value;
+            return (
+              <label
+                key={option.value}
+                className={`flex min-h-12 cursor-pointer items-center gap-2 rounded-xl border px-2.5 py-2 text-sm font-medium leading-5 motion-safe:transition-colors ${checked ? 'border-amber-700 bg-amber-50 text-amber-950 ring-1 ring-inset ring-amber-700 dark:bg-amber-950 dark:text-amber-100' : 'border-slate-300 bg-white text-slate-800 hover:border-amber-600 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100'} has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-amber-700`}
+              >
+                <input
+                  type={multiple ? 'checkbox' : 'radio'}
+                  name={`intake-${question.id}`}
+                  value={option.value}
+                  checked={checked}
+                  aria-describedby={describedBy}
+                  aria-invalid={invalid || undefined}
+                  className="size-[18px] shrink-0 accent-amber-700"
+                  onChange={() => toggleOption(option)}
+                />
+                <span className="min-w-0 break-words">{option.label[lang]}</span>
+              </label>
+            );
+          })}
         </div>
       )}
       {question.kind === 'text' && (

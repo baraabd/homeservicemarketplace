@@ -203,16 +203,13 @@ test.describe('R06 request media authority — real browser, API, storage and Po
     await page.goto(`${BASE_URL}/home`);
 
     await page.getByTestId('service-categories-grid').getByRole('button').first().click();
-    await page.getByTestId('job-wizard-media-input').setInputFiles({
-      name: 'leak.png',
-      mimeType: 'image/png',
-      buffer: PNG,
-    });
     await page.getByLabel('What would you like done?', { exact: true }).selectOption('inspect');
     await page
       .locator('#intake-description')
       .fill('Please inspect the fixture shown in the attached image.');
-    await completeIntakeQuestions(page);
+    await completeIntakeQuestions(page, 'en', [
+      { name: 'leak.png', mimeType: 'image/png', buffer: PNG },
+    ]);
     const confirm = page.getByRole('button', { name: /confirm job/i });
     await expect(confirm).toBeVisible();
     // The saved default address is loaded from the server into the form.

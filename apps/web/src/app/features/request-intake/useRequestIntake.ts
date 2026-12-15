@@ -580,13 +580,18 @@ export function useRequestIntake({
     ? sessionItems(session).find((item) => item.id === activeWorkItemId)
     : undefined;
   const activeQuestions = activeWorkItem?.questions ?? [];
-  const activeProjectionCurrent =
-    activeWorkItem?.workType === workType && activeWorkItem?.answers.asset === answers.asset;
-  const dependentQuestionsPending =
-    !activeProjectionCurrent ||
-    ['assetType', 'symptom'].some(
-      (id) => JSON.stringify(activeWorkItem?.answers[id]) !== JSON.stringify(answers[id]),
-    );
+  // Do not unmount the checkbox group on each tap. Only later questions
+  // depend on the new server projection. Arrays arrive as fresh JSON values.
+  const activeProjectionCurrent = activeWorkItem?.workType === workType;
+  const branch = ['asset', 'assetType', 'symptom', 'symptomFrequency', 'installationSite'];
+  const pendingIndex = branch.findIndex(
+    (id) => JSON.stringify(activeWorkItem?.answers[id]) !== JSON.stringify(answers[id]),
+  );
+  const dependentQuestionsPending = !activeProjectionCurrent || pendingIndex !== -1;
+  const isPendingFollowup = (id: string) => {
+    const index = branch.indexOf(id);
+    return pendingIndex !== -1 && (index === -1 || index > pendingIndex);
+  };
   return {
     catalog,
     drafts,
@@ -601,6 +606,7 @@ export function useRequestIntake({
     questions: activeQuestions,
     activeProjectionCurrent,
     dependentQuestionsPending,
+    isPendingFollowup,
     saveState,
     error,
     busy,

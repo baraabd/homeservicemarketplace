@@ -1,6 +1,7 @@
 import {
   INTAKE_TEMPLATE_VERSION,
   type IntakeAnswers,
+  type IntakeAnswerValue,
   type IntakeQuestion,
   type IntakeQuestionOption,
   type IntakeSpecialty,
@@ -14,6 +15,8 @@ import {
   text,
   option,
   choice,
+  choiceValues,
+  unknownOption,
   commonStart,
   commonEnd,
   quantity,
@@ -27,6 +30,37 @@ import {
 } from './intake-template-helpers';
 export type { IntakeTemplate, IntakeQuestionRule } from './intake-template-helpers';
 import { EXTENDED_INTAKE_TEMPLATES } from './intake-specialty-extensions';
+
+function cleaningOptions(extra: IntakeQuestionOption[]) {
+  return [
+    option('routine', 'تنظيف دوري', 'Routine cleaning'),
+    ...extra,
+    option('odor', 'معالجة رائحة غير معتادة', 'Address an unusual smell'),
+    option('other', 'تنظيف آخر', 'Other cleaning'),
+  ];
+}
+function cleaningGoal(
+  extra: IntakeQuestionOption[],
+  optionsByAsset?: IntakeQuestionRule['optionsByAsset'],
+) {
+  return choice(
+    'cleaningGoal',
+    'ما المطلوب في التنظيف؟',
+    'What should the cleaning cover?',
+    cleaningOptions(extra),
+    {
+      workTypes: ['clean'],
+      kind: 'multi_choice',
+      dependsOn: ['asset'],
+      optionsByAsset,
+    },
+  );
+}
+const scale = option('scale', 'إزالة التكلّس والترسبات', 'Remove limescale and deposits');
+const drainCleaning = cleaningOptions([
+  scale,
+  option('drainage', 'تسليك مجرى الماء', 'Clear drainage'),
+]);
 
 const baseTemplates: readonly IntakeTemplate[] = [
   {
@@ -44,19 +78,28 @@ const baseTemplates: readonly IntakeTemplate[] = [
     ],
     questions: [
       ...commonStart,
-      choice('asset', 'ما الجزء المطلوب العمل عليه؟', 'What needs work?', [
-        option('faucet', 'حنفية أو خلاط', 'Tap or mixer'),
-        option('sink', 'حوض مغسلة أو مطبخ', 'Washbasin or kitchen sink'),
-        option('toilet', 'مرحاض أو صندوق طرد', 'Toilet or cistern'),
-        option('shower', 'دش أو بانيو', 'Shower or bathtub'),
-        option('tank', 'خزان ماء', 'Water tank'),
-        option('sink_toilet', 'حوض أو مرحاض (طلب سابق)', 'Sink or toilet (existing scope)'),
-        option('drain', 'مصرف أو مجرى ماء', 'Drain'),
-        option('water_heater', 'سخان ماء', 'Water heater'),
-        option('pump', 'مضخة أو خزان', 'Pump or tank'),
-        option('pipes', 'أنابيب أو شبكة تمديدات', 'Pipes or plumbing network'),
-        option('other', 'جزء آخر', 'Another item'),
-      ]),
+      choice(
+        'asset',
+        'ما الجزء المطلوب العمل عليه؟',
+        'What needs work?',
+        [
+          option('faucet', 'حنفية أو خلاط', 'Tap or mixer'),
+          option('sink', 'حوض مغسلة أو مطبخ', 'Washbasin or kitchen sink'),
+          option('toilet', 'مرحاض أو صندوق طرد', 'Toilet or cistern'),
+          option('shower', 'دش أو بانيو', 'Shower or bathtub'),
+          option('tank', 'خزان ماء', 'Water tank'),
+          {
+            ...option('sink_toilet', 'حوض أو مرحاض (طلب سابق)', 'Sink or toilet (existing scope)'),
+            exclusive: true,
+          },
+          option('drain', 'مصرف أو مجرى ماء', 'Drain'),
+          option('water_heater', 'سخان ماء', 'Water heater'),
+          option('pump', 'مضخة أو مجموعة ضغط', 'Pump or pressure system'),
+          option('pipes', 'أنابيب أو شبكة تمديدات', 'Pipes or plumbing network'),
+          option('other', 'جزء آخر', 'Another item'),
+        ],
+        { retiredValues: ['sink_toilet'] },
+      ),
       quantity,
       choice(
         'symptom',
@@ -73,7 +116,7 @@ const baseTemplates: readonly IntakeTemplate[] = [
         ],
         {
           kind: 'multi_choice',
-          workTypes: [...repairWork, 'clean'],
+          workTypes: repairWork,
           dependsOn: ['asset', 'assetType'],
         },
       ),
@@ -88,7 +131,23 @@ const baseTemplates: readonly IntakeTemplate[] = [
         ],
         { when: { questionId: 'symptom', values: ['leak'] }, dependsOn: ['symptom'] },
       ),
-      connections,
+      cleaningGoal([scale], {
+        drain: drainCleaning,
+        sink: drainCleaning,
+        toilet: drainCleaning,
+        shower: drainCleaning,
+        pipes: drainCleaning,
+        tank: cleaningOptions([
+          option('sediment', 'إزالة الرواسب من الخزان', 'Remove tank sediment'),
+        ]),
+      }),
+      {
+        ...connections,
+        label: text(
+          'هل توجد وصلات مياه أو صرف في مكان العمل؟',
+          'Are water or drain connections already in place?',
+        ),
+      },
       { ...brandModel, when: { questionId: 'asset', values: ['water_heater', 'pump'] } },
       ...commonEnd,
     ],
@@ -147,7 +206,13 @@ const baseTemplates: readonly IntakeTemplate[] = [
           inspectionValues: ['multiple_rooms', 'whole_property'],
         },
       ),
-      connections,
+      {
+        ...connections,
+        label: text(
+          'هل توجد نقطة كهرباء في المكان المطلوب؟',
+          'Is there already an electrical point at the requested location?',
+        ),
+      },
       ...commonEnd,
     ],
   },
@@ -183,6 +248,7 @@ const baseTemplates: readonly IntakeTemplate[] = [
       ),
       quantity,
       brandModel,
+      cleaningGoal([option('deep', 'تنظيف عميق', 'Deep cleaning')]),
       choice(
         'symptom',
         'ما المشكلة التي تلاحظها؟',
@@ -460,15 +526,15 @@ export function questionApplies(
   answers: IntakeAnswers,
 ): boolean {
   if (question.workTypes && !question.workTypes.includes(workType)) return false;
-  if (!question.when) return true;
-  const value = answers[question.when.questionId];
-  return (Array.isArray(value) ? value : [value]).some(
-    (part) => typeof part === 'string' && question.when!.values.includes(part),
-  );
+  if (workType === 'inspect' && question.group === 'supply') return false;
+  if (question.id === 'faultExtent' && choiceValues(answers.symptom).includes('none')) return false;
+  const { when } = question;
+  return !when || choiceValues(answers[when.questionId]).some((part) => when.values.includes(part));
 }
 export function publicIntakeQuestion(rule: IntakeQuestionRule): IntakeQuestion {
   const {
     workTypes: _workTypes,
+    retiredValues: _retiredValues,
     when: _when,
     dependsOn: _dependsOn,
     inspectionWhenUnknown: _inspectionWhenUnknown,
@@ -501,26 +567,71 @@ const assetActionLabels: Record<IntakeWorkType, { ar: string; en: string }> = {
   project: text('ما الجزء المطلوب تنفيذه في المشروع؟', 'What part of the project needs work?'),
 };
 
+/**
+ * A shared observation has one stable value even when several selected parts
+ * support it. Use the template's neutral wording for such shared symptoms.
+ * A part with no subtype must not expose another part's list of subtypes.
+ */
+function selectedOptions(rule: IntakeQuestionRule, assets: string[]) {
+  const { optionsByAsset, options } = rule;
+  if (!optionsByAsset || !assets.length) return options;
+  const choices = new Map<string, IntakeQuestionOption>();
+  const defaults = new Map(options?.map((entry) => [entry.value, entry]));
+  for (const asset of assets) {
+    const group =
+      optionsByAsset[asset] ??
+      (rule.id === 'assetType' || (asset === 'other' && assets.length > 1) ? [] : options);
+    for (const entry of group ?? []) {
+      if (entry.value === 'unknown') continue;
+      const prior = choices.get(entry.value);
+      choices.set(entry.value, prior ? (defaults.get(entry.value) ?? prior) : entry);
+    }
+  }
+  return [...choices.values(), unknownOption];
+}
+
 export function resolveIntakeQuestion(
   rule: IntakeQuestionRule,
   workType: IntakeWorkType,
   answers: IntakeAnswers,
+  currentAnswer: IntakeAnswerValue | undefined = answers[rule.id],
 ): IntakeQuestionRule {
-  const deviceOptions =
-    typeof answers.asset === 'string' ? rule.optionsByAsset?.[answers.asset] : undefined;
-  const options = deviceOptions
-    ? [...deviceOptions, { ...option('unknown', 'لا أعرف', 'I do not know'), exclusive: true }]
-    : rule.options;
-  const applicableOptions =
-    rule.id === 'symptom' && workType === 'repair'
-      ? options?.filter((entry) => entry.value !== 'none')
-      : options;
-  return {
-    ...rule,
-    ...(rule.id === 'asset' ? { label: assetActionLabels[workType] } : {}),
-    ...(rule.labelsByWorkType?.[workType] ? { label: rule.labelsByWorkType[workType]! } : {}),
-    ...(applicableOptions ? { options: applicableOptions } : {}),
-  };
+  const assets = choiceValues(answers.asset);
+  const label =
+    rule.labelsByWorkType?.[workType] ??
+    (rule.id === 'asset' ? assetActionLabels[workType] : rule.label);
+  const result = { ...rule, label };
+  let options = selectedOptions(rule, assets);
+  const retired = rule.retiredValues;
+  if (options && retired) {
+    const selected = choiceValues(currentAnswer);
+    options = options.filter(({ value }) => !retired.includes(value) || selected.includes(value));
+  }
+  if (options && rule.id === 'symptom') {
+    if (workType === 'repair') {
+      options = options.filter(({ value }) => value !== 'none');
+    } else if (!options.some(({ value }) => value === 'none')) {
+      options = [
+        { ...option('none', 'لم ألاحظ عطلًا', 'No visible fault'), exclusive: true },
+        ...options,
+      ];
+    }
+  }
+  if (options) result.options = options;
+  if (assets.length > 1 && rule.id === 'assetType') {
+    result.kind = 'multi_choice';
+    result.label = text(
+      'ما الأنواع التي تنطبق على اختياراتك؟',
+      'Which types match your selections?',
+    );
+  }
+  if (assets.length > 1 && rule.id === 'quantity') {
+    result.help = text(
+      'أدخل العدد الإجمالي للقطع المشمولة بهذا العمل.',
+      'Enter the total number of items covered by this task.',
+    );
+  }
+  return result;
 }
 
 const electricalSymptoms: Record<string, IntakeQuestionOption[]> = {
@@ -786,6 +897,7 @@ function enrichBaseTemplate(template: IntakeTemplate): IntakeTemplate {
                   when: { questionId: 'asset', values: Object.keys(subtypeOptions) },
                   dependsOn: ['asset'],
                   optionsByAsset: subtypeOptions,
+                  ...(template.specialty === 'plumbing' ? { retiredValues: ['tank'] } : {}),
                 },
               ),
             ]
@@ -935,35 +1047,94 @@ function withSpecialtyWording(template: IntakeTemplate): IntakeTemplate {
   const labels = specialtyActionPrompts[template.specialty];
   return {
     ...template,
-    questions: template.questions.flatMap((question): IntakeQuestionRule[] => {
-      if (question.id === 'materialsProvider') return [...installationScope, question];
-      if (question.id === 'asset' && labels)
-        return [{ ...question, labelsByWorkType: { ...question.labelsByWorkType, ...labels } }];
-      if (question.id === 'scopeDetails')
-        return [
-          {
-            ...question,
-            labelsByWorkType: {
-              install: text(
-                'صف العمل الجديد والنتيجة التي تريد الوصول إليها',
-                'Describe the new work and the result you would like',
+    questions: template.questions
+      .flatMap((question): IntakeQuestionRule[] => {
+        if (question.id === 'materialsProvider') return [...installationScope, question];
+        if (question.id === 'brandModel')
+          return [
+            question,
+            choice(
+              'lastMaintenance',
+              'متى أُجريت آخر صيانة؟',
+              'When was the equipment last serviced?',
+              [
+                option('recent', 'خلال الأشهر الستة الماضية', 'Within the past six months'),
+                option('year', 'منذ ستة أشهر إلى سنة', 'Six to twelve months ago'),
+                option('older', 'منذ أكثر من سنة', 'Over a year ago'),
+                option('never', 'هذه أول صيانة', 'First service'),
+              ],
+              {
+                workTypes: ['maintenance'],
+                required: false,
+                when: question.when,
+                dependsOn: ['asset'],
+              },
+            ),
+          ];
+        if (question.id === 'asset')
+          return [
+            {
+              ...question,
+              kind: 'multi_choice',
+              help: text(
+                'أضف عملًا منفصلًا إذا اختلفت التفاصيل.',
+                'Use separate items for different details.',
               ),
-              replace: text(
-                'حدد ما تريد استبداله والنتيجة المطلوبة',
-                'Describe what should be replaced and the desired result',
-              ),
-              repair: text(
-                'صف العطل أو المشكلة التي لاحظتها في هذه القطعة',
-                'Describe the fault or problem you have observed with this item',
-              ),
-              ...question.labelsByWorkType,
+              labelsByWorkType: { ...question.labelsByWorkType, ...labels },
             },
-          },
-        ];
-      return [question];
-    }),
+          ];
+        if (question.id === 'symptom')
+          return [
+            {
+              ...question,
+              labelsByWorkType: {
+                maintenance: text(
+                  'هل لاحظت شيئًا يستدعي الانتباه أثناء الصيانة؟',
+                  'Have you noticed anything that needs attention during maintenance?',
+                ),
+                inspect: text(
+                  'هل لاحظت ما يدفعك لطلب المعاينة؟',
+                  'Have you noticed anything that prompted this inspection?',
+                ),
+                ...question.labelsByWorkType,
+              },
+            },
+          ];
+        if (question.id === 'scopeDetails')
+          return [
+            {
+              ...question,
+              labelsByWorkType: {
+                install: text(
+                  'صف العمل الجديد والنتيجة التي تريد الوصول إليها',
+                  'Describe the new work and the result you would like',
+                ),
+                replace: text(
+                  'حدد ما تريد استبداله والنتيجة المطلوبة',
+                  'Describe what should be replaced and the desired result',
+                ),
+                repair: text(
+                  'صف العطل أو المشكلة التي لاحظتها في هذه القطعة',
+                  'Describe the fault or problem you have observed with this item',
+                ),
+                ...question.labelsByWorkType,
+              },
+            },
+          ];
+        return [question];
+      })
+      .sort((a, b) => questionOrder[a.group] - questionOrder[b.group]),
   };
 }
+// Start with the requested work. The server still places applicable safety
+// questions first, before any work or property details.
+const questionOrder: Record<IntakeQuestion['group'], number> = {
+  safety: 0,
+  scope: 1,
+  property: 2,
+  supply: 3,
+  urgency: 4,
+};
 const templates: readonly IntakeTemplate[] = [
   ...baseTemplates.map(enrichBaseTemplate),
   ...EXTENDED_INTAKE_TEMPLATES.map(enrichAdditionalTemplate),

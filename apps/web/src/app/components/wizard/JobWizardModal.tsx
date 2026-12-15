@@ -1,10 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  X,
-  ChevronLeft,
-  ChevronRight,
-  Camera,
-  Upload,
   MapPin,
   Calendar,
   Clock,
@@ -13,7 +8,6 @@ import {
   Wind,
   Hammer,
   Sparkles,
-  Image as ImageIcon,
   FileText,
   ArrowRight,
   Zap,
@@ -47,11 +41,8 @@ import {
 import { RequestIntakePanel } from '../../features/request-intake/RequestIntakePanel';
 import { IntakeReviewCard } from '../../features/request-intake/IntakeReviewCard';
 import { useRequestDialogFocus } from '../../features/request-intake/useRequestDialogFocus';
-// Web-safe local constant — NOT imported from contracts. A runtime value
-// import from the CJS contracts package would force its dist into the
-// browser bundle and throw `exports is not defined`. The backend mirrors
-// this cap independently. See lib/request-media/constants.ts.
-import { MAX_REQUEST_MEDIA_ITEMS } from '../../../lib/request-media/constants';
+import { JobWizardHeader, type WizardStage } from './JobWizardHeader';
+import { JobMediaStep, type RequestAttachment } from './JobMediaStep';
 
 // The map is needed only after the customer reviews the detailed work scope.
 // Keep its renderer and Leaflet out of the initial question step.
@@ -75,82 +66,6 @@ const SERVICE_CONFIG: Record<string, { icon: React.ReactNode; color: string; bg:
   كهرباء: { icon: <Zap size={20} />, color: 'text-amber-600', bg: 'bg-amber-100' },
   دهانات: { icon: <PaintBucket size={20} />, color: 'text-purple-600', bg: 'bg-purple-100' },
 };
-
-// ─── Extracted Components (Moved outside to prevent re-creation during render) ─
-const BackChevron = ({ dir }: { dir: string }) =>
-  dir === 'rtl' ? (
-    <ChevronRight size={20} className="text-slate-700" />
-  ) : (
-    <ChevronLeft size={20} className="text-slate-700" />
-  );
-
-// ─── Step Progress ────────────────────────────────────────────────────────────
-function StepProgress({
-  current,
-  total,
-  labels,
-}: {
-  current: number;
-  total: number;
-  labels: string[];
-}) {
-  return (
-    <div className="px-5 py-4">
-      <div className="h-1.5 bg-slate-100 rounded-full mb-3 overflow-hidden">
-        <div
-          className="h-full bg-gradient-to-r from-amber-500 to-orange-500 rounded-full transition-all duration-500"
-          style={{ width: `${(current / total) * 100}%` }}
-        />
-      </div>
-      <div className="flex items-center justify-between">
-        {labels.map((label, i) => (
-          <div key={label} className="flex items-center gap-1.5">
-            <div
-              className={`w-5 h-5 rounded-full flex items-center justify-center flex-shrink-0 transition-all ${
-                i + 1 < current
-                  ? 'bg-amber-500'
-                  : i + 1 === current
-                    ? 'bg-amber-500 ring-2 ring-amber-200'
-                    : 'bg-slate-200'
-              }`}
-            >
-              {i + 1 < current ? (
-                <svg
-                  width="10"
-                  height="10"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="white"
-                  strokeWidth="3.5"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
-                  <polyline points="20 6 9 17 4 12" />
-                </svg>
-              ) : (
-                <span
-                  className={i + 1 === current ? 'text-white' : 'text-slate-400'}
-                  style={{ fontSize: '9px', fontWeight: 800 }}
-                >
-                  {i + 1}
-                </span>
-              )}
-            </div>
-            <span
-              style={{
-                fontSize: '10px',
-                fontWeight: i + 1 === current ? 700 : 500,
-                color: i + 1 <= current ? '#F59E0B' : '#94a3b8',
-              }}
-            >
-              {label}
-            </span>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 // Comma-split heuristic — same as SavedAddressesPage's. Used when the
@@ -189,41 +104,6 @@ type GeoState =
   | { status: 'success'; lat: number; lng: number }
   | { status: 'error'; reason: 'denied' | 'unsupported' | 'failed' };
 
-// ─── Phase 3: media upload ────────────────────────────────────────────────────
-//
-// Each picked file gets an object URL so we can render a thumbnail
-// before the actual upload pipeline ships. The URL MUST be revoked
-// when the item is removed (and en-masse when the modal closes /
-// unmounts) — otherwise every File hangs around in browser memory
-// for the lifetime of the document.
-//
-// `id` is a synthetic key for React reconciliation; File names are
-// not unique (a user can pick "IMG_001.jpg" twice from different
-// folders) so we don't use them as keys.
-interface MediaItem {
-  id: string;
-  file: File;
-  previewUrl: string;
-  isVideo: boolean;
-}
-
-// Shared cap (single source of truth in @homeservicemarketplace/contracts),
-// enforced identically by the backend presign + create-request DTOs.
-const MAX_MEDIA_ITEMS = MAX_REQUEST_MEDIA_ITEMS;
-const ACCEPTED_MEDIA = 'image/*,video/*';
-
-function makeMediaItem(file: File): MediaItem {
-  return {
-    // crypto.randomUUID would be cleaner but is gated behind secure
-    // contexts in older browsers; this is a fine collision-free key
-    // for a per-modal list capped at MAX_MEDIA_ITEMS.
-    id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-    file,
-    previewUrl: URL.createObjectURL(file),
-    isVideo: file.type.startsWith('video/'),
-  };
-}
-
 // ─── Props ────────────────────────────────────────────────────────────────────
 interface JobWizardModalProps {
   target?: DirectRequestTarget;
@@ -260,7 +140,7 @@ export function JobWizardModal({
   const { t, dir, lang } = useIntakeLang();
   const langKey: 'en' | 'ar' = lang === 'ar' ? 'ar' : 'en';
 
-  const [step, setStep] = useState(1);
+  const [step, setStep] = useState<WizardStage>('details');
   const [notes, setNotes] = useState('');
   const [chosenCategoryId, setChosenCategoryId] = useState('');
   const catalog = useServiceCategories();
@@ -336,12 +216,7 @@ export function JobWizardModal({
   // fully-retyped "Damascus, Syria" doesn't silently keep routing to
   // the previously-resolved Aleppo.
   const [geocoded, setGeocoded] = useState<{ city: string; country: string } | null>(null);
-  // Phase 3 — real native HTML5 media upload. `uploads` was previously a
-  // string[] of mock CSS class names; it now holds File objects + their
-  // object-URL previews. Object URLs are revoked when an item is removed
-  // OR when the modal closes / unmounts so we never leak memory.
-  const [uploads, setUploads] = useState<MediaItem[]>([]);
-  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [uploads, setUploads] = useState<RequestAttachment[]>([]);
   // R07 — one logical submit keeps one replay key across HTTP retries.
   const createIdempotencyKeyRef = useRef<string | null>(null);
   const publicationInFlightRef = useRef(false);
@@ -436,74 +311,6 @@ export function JobWizardModal({
         ...SERVICE_CONFIG.General,
         icon: <span aria-hidden="true">{iconForCategorySlug(activeCategory?.slug ?? null)}</span>,
       };
-
-  // Phase 3 — open the system file picker. The hidden <input> below
-  // (in the JSX) carries `accept="image/*,video/*"` + `capture="environment"`
-  // so mobile browsers prompt the user to take a photo / record a
-  // video OR pick from the gallery. Desktop browsers ignore `capture`
-  // and just open the file dialog.
-  const openFilePicker = () => {
-    fileInputRef.current?.click();
-  };
-
-  const handleFilesPicked = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const list = e.target.files;
-    if (!list || list.length === 0) return;
-    // Snapshot NOW. The FileList is live: resetting the input below empties
-    // it, and React may run the updater after that reset when other state
-    // updates are pending, which silently dropped the selected files.
-    const selected = Array.from(list);
-    setUploads((prev) => {
-      const remaining = Math.max(0, MAX_MEDIA_ITEMS - prev.length);
-      if (remaining === 0) {
-        toast.warning(
-          lang === 'ar'
-            ? `الحد الأقصى ${MAX_MEDIA_ITEMS} ملفات.`
-            : `You can attach up to ${MAX_MEDIA_ITEMS} files.`,
-        );
-        return prev;
-      }
-      // Truncate to the remaining slots and warn when the picked batch
-      // would have exceeded the cap, so the user understands why not
-      // every selected file appeared.
-      if (selected.length > remaining) {
-        toast.warning(
-          lang === 'ar'
-            ? `الحد الأقصى ${MAX_MEDIA_ITEMS} ملفات.`
-            : `You can attach up to ${MAX_MEDIA_ITEMS} files.`,
-        );
-      }
-      const picked = selected.slice(0, remaining).map(makeMediaItem);
-      return [...prev, ...picked];
-    });
-    // Reset the input so picking the same file twice still triggers
-    // a change event.
-    e.target.value = '';
-  };
-
-  const removeUpload = (id: string) => {
-    setUploads((prev) => {
-      const target = prev.find((m) => m.id === id);
-      if (target) URL.revokeObjectURL(target.previewUrl);
-      return prev.filter((m) => m.id !== id);
-    });
-  };
-
-  // Memory hygiene: revoke every outstanding object URL when the
-  // component unmounts. We deliberately use a ref-style "current
-  // uploads" snapshot via the cleanup closure so the effect doesn't
-  // need `uploads` in its dep array (which would re-run cleanup on
-  // every keystroke and prematurely revoke live URLs).
-  useEffect(() => {
-    return () => {
-      // `uploads` is captured from the latest render via the closure
-      // setter trick — we read it imperatively right before unmount.
-      setUploads((current) => {
-        for (const item of current) URL.revokeObjectURL(item.previewUrl);
-        return [];
-      });
-    };
-  }, []);
 
   // Slice 4.1: real browser geolocation. Triggered by user click on
   // "Use my current location" — never auto-fires because browsers
@@ -655,13 +462,13 @@ export function JobWizardModal({
     // A generic/search entry must resolve to an explicitly selected active
     // leaf. Uncategorized requests never enter a provider's matching feed.
     if (!categoryReady || !effectiveCategoryId) {
-      setStep(1);
+      setStep('details');
       return;
     }
 
     if (!intake.resolved || (intake.supported && !intake.reviewed)) {
       setPostError(t('intakeDescriptionReviewNeeded'));
-      setStep(1);
+      setStep('details');
       return;
     }
 
@@ -811,7 +618,7 @@ export function JobWizardModal({
           publicationInFlightRef.current = false;
           setIsPublishing(false);
           dismissUploadErrorToast();
-          setStep(3);
+          setStep('success');
         },
         onError: (err) => {
           publicationInFlightRef.current = false;
@@ -842,12 +649,8 @@ export function JobWizardModal({
     uploadFeedbackActiveRef.current = false;
     dismissUploadErrorToast();
     locationGenerationRef.current += 1;
-    setStep(1);
+    setStep('details');
     setNotes('');
-    // Phase 3 — revoke every object URL before clearing the list.
-    // Skipping this would leave the picked Files (potentially many MB
-    // each) anchored in memory until the document unloads.
-    for (const item of uploads) URL.revokeObjectURL(item.previewUrl);
     setUploads([]);
     setSchedule('asap');
     setScheduleDate('');
@@ -863,7 +666,7 @@ export function JobWizardModal({
     setIntakeReviewMode(false);
     intake.reset();
     onClose();
-    if (target && step === 3) onDirectComplete?.();
+    if (target && step === 'success') onDirectComplete?.();
   };
 
   const handleClose = async () => {
@@ -884,20 +687,34 @@ export function JobWizardModal({
 
   const handleFirstNext = async () => {
     if (!intakeCanAdvance) return;
-    if (!intake.supported) {
-      setStep(2);
-      return;
-    }
-    if (!intakeReviewMode) {
+    if (intake.supported && !intakeReviewMode) {
       if (await intake.flush()) setIntakeReviewMode(true);
       return;
     }
-    if (await intake.review()) setStep(2);
+    if (intake.supported && !intake.reviewed && !(await intake.review())) return;
+    setStep(target ? 'location' : 'media');
   };
 
+  const locationLabel = t(
+    geo.status === 'success'
+      ? 'locationCaptured'
+      : geo.status === 'pending'
+        ? 'detectingLocation'
+        : 'useMyCurrentLocation',
+  );
   const dialogRef = useRequestDialogFocus(isOpen, handleClose, step);
 
-  const stepLabels = [t('mediaAndBrief'), t('locationAndTime'), t('confirm')];
+  const goBack = () => {
+    if (publicationInFlightRef.current || isPosting) return;
+    setPostError(null);
+    dismissUploadErrorToast();
+    if (step === 'location' && !target) {
+      setStep('media');
+    } else {
+      setIntakeReviewMode(false);
+      setStep('details');
+    }
+  };
 
   // Format the user-selected date+time for the success summary so it
   // reflects what they actually picked, not the legacy hardcoded
@@ -929,12 +746,12 @@ export function JobWizardModal({
       aria-hidden={!isOpen}
       aria-label={t('postJob')}
       dir={dir}
-      className={`absolute inset-0 z-50 flex flex-col justify-end transition-all duration-300 ${
+      className={`absolute inset-0 z-50 flex flex-col justify-end motion-safe:transition-all duration-300 ${
         isOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
       }`}
     >
       {/* Backdrop */}
-      {step < 3 && (
+      {step !== 'success' && (
         <div
           className="absolute inset-0 bg-slate-900/60 backdrop-blur-sm"
           onClick={expanded ? undefined : handleClose}
@@ -943,23 +760,23 @@ export function JobWizardModal({
 
       {/* Sheet */}
       <div
-        className={`relative bg-white flex flex-col transition-all duration-400 ease-[cubic-bezier(0.32,0.72,0,1)] ${
-          step === 3 ? 'rounded-none h-full' : expanded ? 'rounded-none h-full' : 'rounded-t-3xl'
+        className={`relative bg-white flex flex-col overflow-hidden motion-safe:transition-[height,transform] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] ${
+          step === 'success' || expanded ? 'rounded-none' : 'rounded-t-3xl'
         } ${isOpen ? 'translate-y-0' : 'translate-y-full'}`}
         style={{
-          maxHeight: step === 3 || expanded ? '100%' : '90vh',
+          height: step === 'success' || expanded ? '100%' : '94%',
           transform: isOpen ? `translateY(${Math.min(dragY * 0.15, 0)}px)` : 'translateY(100%)',
         }}
       >
-        {step < 3 && (
+        {step !== 'success' && (
           <div
-            className="flex flex-col items-center pt-3 pb-0 flex-shrink-0 cursor-grab active:cursor-grabbing"
+            className="flex flex-col items-center pt-2 pb-0 flex-shrink-0 cursor-grab active:cursor-grabbing"
             onTouchStart={handleTouchStart}
             onTouchMove={handleTouchMove}
             onTouchEnd={handleTouchEnd}
           >
             <div className="w-12 h-1.5 rounded-full bg-slate-200 mb-1" />
-            <div className="flex items-center gap-1 text-slate-400 pb-1">
+            <div className="flex items-center gap-1 text-slate-600 pb-1">
               {expanded ? (
                 <>
                   <ChevronDown size={12} />
@@ -976,35 +793,27 @@ export function JobWizardModal({
           </div>
         )}
 
-        {/* ── STEP 1: MEDIA & BRIEF ────────────────────────────────────────── */}
-        {step === 1 && (
-          <>
-            <div className="flex items-center justify-between px-5 pt-4 pb-3 flex-shrink-0">
-              <div className="flex items-center gap-3">
-                <div className={`w-9 h-9 rounded-xl flex items-center justify-center ${cfg.bg}`}>
-                  <span className={cfg.color}>{cfg.icon}</span>
-                </div>
-                <div>
-                  <p className="text-slate-900" style={{ fontSize: '16px', fontWeight: 800 }}>
-                    {t('postJob')}
-                  </p>
-                  <p className="text-slate-400" style={{ fontSize: '12px' }}>
-                    {serviceLabel}
-                  </p>
-                </div>
-              </div>
-              <button
-                onClick={handleClose}
-                aria-label={t('cancel')}
-                className="min-w-11 min-h-11 rounded-full bg-slate-100 flex items-center justify-center active:scale-90 focus-visible:outline-2 focus-visible:outline-amber-700"
+        {step !== 'success' && (
+          <JobWizardHeader
+            stage={step}
+            direct={Boolean(target)}
+            service={serviceLabel}
+            icon={
+              <span
+                aria-hidden
+                className={`grid size-11 shrink-0 place-items-center rounded-2xl ${cfg.bg} ${cfg.color}`}
               >
-                <X size={16} className="text-slate-600" />
-              </button>
-            </div>
-
-            <StepProgress current={1} total={3} labels={stepLabels} />
-
-            <div className="flex-1 overflow-y-auto px-5" style={{ scrollbarWidth: 'none' }}>
+                {cfg.icon}
+              </span>
+            }
+            onBack={goBack}
+            onClose={handleClose}
+            disabled={isPosting}
+          />
+        )}
+        {step === 'details' && (
+          <>
+            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain scroll-pb-20 px-4 pt-2 motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-3 duration-300">
               {!categoryId && (
                 <JobServicePicker
                   categories={categories}
@@ -1025,125 +834,13 @@ export function JobWizardModal({
                   onCloseWithoutSaving={handleCloseWithoutSaving}
                 />
               )}
-              {target ? (
+              {target && (
                 <p className="mb-4 rounded-xl bg-amber-50 p-3 text-sm font-semibold text-amber-950">
                   {lang === 'ar' ? 'طلب خاص إلى ' : 'Private request to '}
                   <bdi>{target.name}</bdi>
                   {target.queued &&
                     (lang === 'ar' ? ' · انتظار الدور التالي' : ' · Next available slot')}
                 </p>
-              ) : (
-                <>
-                  {/* Phase 3 — hidden native file picker. `capture="environment"`
-                  hints to mobile browsers that the rear camera is the
-                  preferred source, but every modern mobile browser
-                  honours this as a HINT, still surfacing the
-                  "Take Photo / Record Video / Photo Library" sheet so
-                  the user can choose. Desktop browsers ignore `capture`
-                  and open the file dialog. The input stays in the DOM
-                  (display:none) so React can manage focus + onChange. */}
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    accept={ACCEPTED_MEDIA}
-                    capture="environment"
-                    multiple
-                    onChange={handleFilesPicked}
-                    style={{ display: 'none' }}
-                    aria-hidden="true"
-                    tabIndex={-1}
-                    data-testid="job-wizard-media-input"
-                  />
-
-                  {/* Upload zone */}
-                  <p
-                    className="text-slate-700 mb-2.5"
-                    style={{ fontSize: '13px', fontWeight: 600 }}
-                  >
-                    {t('uploadPhotos')}
-                  </p>
-                  <button
-                    type="button"
-                    onClick={openFilePicker}
-                    disabled={uploads.length >= MAX_MEDIA_ITEMS}
-                    className="w-full rounded-2xl border-2 border-dashed border-amber-300 bg-amber-50/50 p-6 flex flex-col items-center gap-3 text-center active:bg-amber-50 transition-all mb-3 disabled:opacity-50 disabled:cursor-not-allowed"
-                  >
-                    <div className="w-14 h-14 rounded-2xl bg-amber-100 flex items-center justify-center">
-                      <Camera size={24} className="text-amber-500" />
-                    </div>
-                    <div>
-                      <p className="text-slate-700" style={{ fontSize: '13px', fontWeight: 600 }}>
-                        {t('tapToUpload')}
-                      </p>
-                      <p className="text-slate-400 mt-0.5" style={{ fontSize: '11px' }}>
-                        {t('uploadTypes')}
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-amber-500 text-white">
-                      <Upload size={13} />
-                      <span style={{ fontSize: '12px', fontWeight: 600 }}>{t('browseFiles')}</span>
-                    </div>
-                  </button>
-
-                  {uploads.length > 0 && (
-                    <div className="flex gap-2 mb-4 flex-wrap">
-                      {uploads.map((item) => (
-                        <div
-                          key={item.id}
-                          className="w-16 h-16 rounded-xl bg-slate-100 overflow-hidden relative"
-                        >
-                          {item.isVideo ? (
-                            <>
-                              {/* Video thumbnail: muted/playsInline so iOS
-                              doesn't auto-pause + a play-icon overlay
-                              so the visual rhythm stays clear at the
-                              16x16 thumbnail size. */}
-                              <video
-                                src={item.previewUrl}
-                                className="w-full h-full object-cover"
-                                muted
-                                playsInline
-                                preload="metadata"
-                              />
-                              <div className="absolute inset-0 bg-black/30 flex items-center justify-center pointer-events-none">
-                                <ImageIcon size={20} className="text-white opacity-90" />
-                              </div>
-                            </>
-                          ) : (
-                            <img
-                              src={item.previewUrl}
-                              alt={item.file.name}
-                              className="w-full h-full object-cover"
-                            />
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => removeUpload(item.id)}
-                            aria-label={lang === 'ar' ? 'حذف' : 'Remove'}
-                            className="absolute -top-1.5 -end-1.5 w-5 h-5 rounded-full bg-red-500 text-white flex items-center justify-center shadow-sm"
-                          >
-                            <X size={9} />
-                          </button>
-                        </div>
-                      ))}
-                      {uploads.length < MAX_MEDIA_ITEMS && (
-                        <button
-                          type="button"
-                          onClick={openFilePicker}
-                          className="w-16 h-16 rounded-xl border-2 border-dashed border-slate-200 flex items-center justify-center active:bg-slate-50"
-                          aria-label={lang === 'ar' ? 'إضافة' : 'Add more'}
-                        >
-                          <span
-                            className="text-slate-400"
-                            style={{ fontSize: '22px', lineHeight: 1 }}
-                          >
-                            +
-                          </span>
-                        </button>
-                      )}
-                    </div>
-                  )}
-                </>
               )}
               {!intake.supported && intake.resolved && (
                 <div className="mb-4">
@@ -1172,78 +869,49 @@ export function JobWizardModal({
               <div className="h-2" />
             </div>
 
-            <div className="flex-shrink-0 border-t border-slate-100 px-5 py-4 bg-white">
-              <Button
-                variant="primary"
-                fullWidth
-                state={categoryReady && intakeCanAdvance ? 'default' : 'disabled'}
-                onClick={() => void handleFirstNext()}
-                leadingIcon={<ArrowRight size={16} />}
-              >
-                {intake.supported
-                  ? t(intakeReviewMode ? 'intakeReviewConfirm' : 'intakeReview')
-                  : t('nextStep')}
-              </Button>
-            </div>
+            {(!intake.supported ||
+              intakeReviewMode ||
+              intake.session?.evaluation.canPublish ||
+              intake.error ||
+              intake.session?.evaluation.readiness === 'safety_hold') && (
+              <div className="shrink-0 border-t border-slate-100 px-5 py-3 bg-white">
+                <Button
+                  contrast="strong"
+                  variant="primary"
+                  fullWidth
+                  state={categoryReady && intakeCanAdvance ? 'default' : 'disabled'}
+                  onClick={() => void handleFirstNext()}
+                  leadingIcon={<ArrowRight size={16} className="rtl:rotate-180" aria-hidden />}
+                >
+                  {intake.supported
+                    ? t(intakeReviewMode ? 'intakeReviewConfirm' : 'intakeReview')
+                    : t(target ? 'nextStep' : 'wizardNextPhotos')}
+                </Button>
+              </div>
+            )}
           </>
         )}
 
-        {/* ── STEP 2: LOCATION & TIME ──────────────────────────────────────── */}
-        {step === 2 && (
+        {step === 'media' && !target && (
+          <JobMediaStep
+            attachments={uploads}
+            onChange={setUploads}
+            onNext={() => setStep('location')}
+          />
+        )}
+
+        {step === 'location' && (
           <>
-            <div className="flex items-center justify-between px-5 pt-4 pb-3 flex-shrink-0">
-              <button
-                onClick={() => {
-                  if (!publicationInFlightRef.current) {
-                    setIntakeReviewMode(false);
-                    setStep(1);
-                  }
-                }}
-                disabled={isPosting}
-                aria-label={t('intakeEdit')}
-                className="min-w-11 min-h-11 rounded-xl bg-slate-50 border border-slate-100 flex items-center justify-center active:scale-90 focus-visible:outline-2 focus-visible:outline-amber-700 disabled:opacity-50"
-              >
-                <BackChevron dir={dir} />
-              </button>
-              <p className="text-slate-900" style={{ fontSize: '16px', fontWeight: 800 }}>
-                {t('locationAndTime')}
-              </p>
-              <button
-                onClick={handleClose}
-                disabled={isPosting}
-                aria-label={t('cancel')}
-                className="min-w-11 min-h-11 rounded-full bg-slate-100 flex items-center justify-center active:scale-90 focus-visible:outline-2 focus-visible:outline-amber-700 disabled:opacity-50"
-              >
-                <X size={16} className="text-slate-600" />
-              </button>
-            </div>
-
-            <StepProgress current={2} total={3} labels={stepLabels} />
-
-            <div className="flex-1 overflow-y-auto px-5" style={{ scrollbarWidth: 'none' }}>
+            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pt-3 motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-4 duration-300">
               <fieldset
                 disabled={isPosting}
                 aria-label={t('locationAndTime')}
                 className="min-w-0 border-0 p-0"
               >
-                {intake.supported && intake.session && (
-                  <IntakeReviewCard session={intake.session} compact />
-                )}
-                <p className="text-slate-700 mb-2.5" style={{ fontSize: '13px', fontWeight: 600 }}>
-                  {t('serviceLocation')}
+                <h2 className="text-lg font-bold text-slate-950">{t('serviceLocation')}</h2>
+                <p className="mb-3 mt-1 text-sm leading-relaxed text-slate-600">
+                  {t('wizardLocationHint')}
                 </p>
-                {/* Phase 4 Feature 4 (refined) — interactive map.
-                  The map now ALWAYS renders: real captured coords win,
-                  otherwise the Aleppo fallback so the user can drop
-                  a pin manually even when geolocation is denied. The
-                  category-specific divIcon makes the pin visually
-                  match the requested service. Drag-end fires
-                  handleMapCoordsChange which BOTH captures the new
-                  lat/lng AND re-runs reverse-geocode so the address
-                  text input below stays bi-directionally synced.
-                  The floating "Locate Me" button (LocateFixed icon,
-                  z-[1000] over the Leaflet panes) is the in-map
-                  shortcut for triggering geolocation. */}
                 <div
                   className={`relative ${isPosting ? 'pointer-events-none' : ''}`}
                   ref={(element) => {
@@ -1268,25 +936,20 @@ export function JobWizardModal({
                       onCoordsChange={isPosting ? undefined : handleMapCoordsChange}
                       ariaLabel={t('serviceLocation')}
                       placeholderLabel={
-                        geo.status === 'success' ? t('locationCaptured') : t('gpsDetected')
+                        geo.status === 'success' ? t('locationCaptured') : t('wizardLocationHint')
                       }
                       centerFallback={ALEPPO_FALLBACK}
                       height={250}
                     />
                   </Suspense>
+                  {/* Leaflet's zoom controls are physically left-aligned even in RTL. */}
                   <button
                     type="button"
                     onClick={handleRequestLocation}
                     disabled={isPosting || geo.status === 'pending'}
-                    aria-label={
-                      geo.status === 'success'
-                        ? t('locationCaptured')
-                        : geo.status === 'pending'
-                          ? t('detectingLocation')
-                          : t('useMyCurrentLocation')
-                    }
+                    aria-label={locationLabel}
                     data-testid="job-wizard-locate-me"
-                    className="absolute top-3 end-3 z-[1000] w-10 h-10 rounded-full bg-white shadow-lg border border-slate-200 flex items-center justify-center active:scale-90 transition-all disabled:opacity-60"
+                    className="absolute top-3 right-3 z-[1000] min-h-11 max-w-[75%] rounded-2xl bg-white shadow-lg border border-slate-200 flex gap-2 px-3 items-center justify-center motion-safe:active:scale-95 motion-safe:transition disabled:opacity-80"
                   >
                     {geo.status === 'pending' ? (
                       <Loader2 size={16} className="animate-spin text-amber-600" />
@@ -1296,6 +959,9 @@ export function JobWizardModal({
                         className={geo.status === 'success' ? 'text-amber-600' : 'text-slate-600'}
                       />
                     )}
+                    <span role="status" className="text-xs font-semibold text-slate-800">
+                      {locationLabel}
+                    </span>
                   </button>
                 </div>
 
@@ -1338,7 +1004,7 @@ export function JobWizardModal({
                     onFocus={() => setAddressFocused(true)}
                     onBlur={() => setAddressFocused(false)}
                     leadingIcon={<MapPin size={16} />}
-                    hint={t('addressHint')}
+                    hint={t('wizardAddressHint')}
                   />
                 </div>
 
@@ -1349,6 +1015,7 @@ export function JobWizardModal({
                   {(['asap', 'later'] as const).map((opt) => (
                     <button
                       key={opt}
+                      aria-pressed={schedule === opt}
                       onClick={() => setSchedule(opt)}
                       className={`flex-1 py-3 rounded-2xl border-2 flex items-center justify-center gap-2 transition-all active:scale-95 ${
                         schedule === opt
@@ -1443,11 +1110,10 @@ export function JobWizardModal({
                     </p>
                   </div>
                 )}
-                <div className="h-2" />
+                {intake.supported && intake.session && (
+                  <IntakeReviewCard session={intake.session} compact />
+                )}
               </fieldset>
-            </div>
-
-            <div className="flex-shrink-0 border-t border-slate-100 px-5 py-4 bg-white">
               <div
                 className="mb-3 rounded-xl bg-slate-50 p-3 text-start text-xs leading-relaxed text-slate-600"
                 data-testid="request-publication-account"
@@ -1484,6 +1150,8 @@ export function JobWizardModal({
                   </p>
                 )}
               </div>
+            </div>
+            <div className="shrink-0 border-t border-slate-100 px-5 py-3 bg-white">
               {postError && (
                 <p
                   className="mb-3 text-red-600"
@@ -1495,6 +1163,7 @@ export function JobWizardModal({
               )}
               <Button
                 variant="primary"
+                contrast="strong"
                 state={
                   isPosting
                     ? 'loading'
@@ -1515,9 +1184,8 @@ export function JobWizardModal({
           </>
         )}
 
-        {/* ── STEP 3: SUCCESS ───────────────────────────────────────────────── */}
-        {step === 3 && (
-          <div className="flex-1 flex flex-col bg-white" style={{ minHeight: '100svh' }}>
+        {step === 'success' && (
+          <div className="min-h-0 flex-1 flex flex-col overflow-y-auto bg-white">
             <div className="flex-1 flex flex-col items-center justify-center px-6 py-8 text-center">
               {/* Success icon */}
               <div className="relative mb-6">

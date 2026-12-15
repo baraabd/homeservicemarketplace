@@ -240,7 +240,7 @@ test.describe.serial('R18 cross-role lifecycle — real browsers, API and Postgr
     await seekerPage.getByTestId('job-service-category').selectOption(categoryId);
     await expect(
       seekerPage.getByRole('button', { name: 'Review request description', exact: true }),
-    ).toBeDisabled();
+    ).toHaveCount(0);
     await seekerPage
       .getByLabel('What would you like done?', { exact: true })
       .selectOption('inspect');

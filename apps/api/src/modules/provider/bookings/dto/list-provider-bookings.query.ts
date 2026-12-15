@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { IsEnum, IsInt, IsOptional, IsString, Length, Max, Min } from 'class-validator';
+import { Equals, IsEnum, IsInt, IsOptional, IsString, Length, Max, Min } from 'class-validator';
 import type { ListProviderBookingsQuery } from '@homeservicemarketplace/contracts';
 import { BookingStatus } from '@homeservicemarketplace/database';
 
@@ -10,6 +10,10 @@ export class ListProviderBookingsQueryDto implements ListProviderBookingsQuery {
   @IsOptional()
   @IsEnum(BookingStatus)
   status?: BookingStatus;
+
+  @IsOptional()
+  @Equals('active')
+  scope?: 'active';
 
   @IsOptional()
   @Type(() => Number)

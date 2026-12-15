@@ -170,10 +170,25 @@ export class RequestIntakeService {
       this.assertWritable(row, expectedRevision);
       await this.assertCategoryCurrent(row, tx);
       const evaluated = this.evaluate(this.policyInput(row));
-      this.assertPublishable(row, evaluated);
+      this.assertReady(evaluated);
+      // A saved scope can be reviewed under the current questions. Upgrade only
+      // on that explicit review and invalidate any old publication reference.
+      const upgrade = row.templateVersion !== evaluated.templateVersion;
       const changed = await tx.requestIntakeDraft.updateMany({
         where: { id, userId, revision: expectedRevision, status: { in: ['DRAFT', 'REVIEWED'] } },
-        data: { status: 'REVIEWED', reviewedRevision: expectedRevision, reviewedAt: new Date() },
+        data: {
+          status: 'REVIEWED',
+          reviewedRevision: upgrade ? expectedRevision + 1 : expectedRevision,
+          reviewedAt: new Date(),
+          ...(upgrade
+            ? {
+                revision: { increment: 1 },
+                templateVersion: evaluated.templateVersion,
+                answers: evaluated.answers as Prisma.InputJsonValue,
+                workItems: this.storedItems(evaluated),
+              }
+            : {}),
+        },
       });
       if (changed.count !== 1)
         this.writeConflict(await this.owned(userId, id, tx), expectedRevision);
@@ -412,7 +427,14 @@ export class RequestIntakeService {
     }
     await this.assertCategoryCurrent(row, tx);
     const evaluated = this.evaluate(this.policyInput(row));
-    this.assertPublishable(row, evaluated);
+    if (row.templateVersion !== evaluated.templateVersion)
+      throw new AppError(
+        'CONFLICT',
+        'The questions have changed. Save and review the current draft.',
+        409,
+        { reason: 'INTAKE_TEMPLATE_CHANGED' },
+      );
+    this.assertReady(evaluated);
     // Conditional UPDATE locks the draft until request+snapshot+event+outbox
     // commit. A concurrent patch cannot invalidate a successfully claimed scope.
     const claimed = await tx.requestIntakeDraft.updateMany({
@@ -585,14 +607,7 @@ export class RequestIntakeService {
       });
   }
 
-  private assertPublishable(row: Draft, evaluated: Evaluated): void {
-    if (row.templateVersion !== evaluated.templateVersion)
-      throw new AppError(
-        'CONFLICT',
-        'The questions have changed. Save and review the current draft.',
-        409,
-        { reason: 'INTAKE_TEMPLATE_CHANGED' },
-      );
+  private assertReady(evaluated: Evaluated): void {
     if (!evaluated.evaluation.canPublish)
       throw new AppError(
         'CONFLICT',
@@ -643,12 +658,14 @@ export class RequestIntakeService {
 
   private view(row: Draft): IntakeSessionView {
     const evaluated = this.evaluate(this.policyInput(row));
+    const staleReview =
+      row.status === 'REVIEWED' && row.templateVersion !== evaluated.templateVersion;
     return {
       id: row.id,
       revision: row.revision,
-      status: row.status,
-      reviewedRevision: row.reviewedRevision,
-      reviewedAt: row.reviewedAt?.toISOString() ?? null,
+      status: staleReview ? 'DRAFT' : row.status,
+      reviewedRevision: staleReview ? null : row.reviewedRevision,
+      reviewedAt: staleReview ? null : (row.reviewedAt?.toISOString() ?? null),
       templateVersion: row.templateVersion,
       specialty: evaluated.specialty,
       categoryId: row.categoryId,

@@ -113,7 +113,8 @@ function parseAnswers(input: unknown): IntakeAnswers {
     }
     if (
       Array.isArray(value) &&
-      value.length <= 16 &&
+      // A union of several fixtures' details can exceed a single item's choices.
+      value.length <= (id === 'assetType' || id === 'symptom' ? 64 : 16) &&
       value.every((part) => typeof part === 'string' && part.length <= 120)
     ) {
       if (value.length) answers[id] = value.map((part) => part.trim());
@@ -151,7 +152,7 @@ export function normalizeIntakeAnswer(
       ? { valid: true, value: value.trim() }
       : { valid: false };
   }
-  // Older drafts used a scalar for places and symptoms. Normalize these
+  // Older drafts used a scalar for assets, places and symptoms. Normalize these
   // observations into the multi-choice contract without dropping saved answers.
   if (question.kind === 'multi_choice' && typeof value === 'string') value = [value];
   const options = question.options ?? [];
@@ -170,6 +171,7 @@ export function normalizeIntakeAnswer(
     (value.length > 1 && options.some((entry) => entry.exclusive && value.includes(entry.value)))
   )
     return { valid: false };
+  if (value[0] === 'unknown') return { valid: true, value: 'unknown' };
   return {
     valid: true,
     value: [...value].sort((a, b) => validValues.indexOf(a) - validValues.indexOf(b)),
@@ -181,7 +183,15 @@ const isUnknown = (value: IntakeAnswerValue | undefined): boolean =>
 const answerEquals = (
   a: IntakeAnswerValue | undefined,
   b: IntakeAnswerValue | undefined,
-): boolean => JSON.stringify(a) === JSON.stringify(b);
+): boolean => {
+  if (a === b) return true;
+  if (!Array.isArray(a) && !Array.isArray(b)) return false;
+  // Existing scalar drafts and reordered checkbox selections describe the
+  // same scope. Do not clear their saved descendants on an unrelated edit.
+  const left = Array.isArray(a) ? a : [a];
+  const right = Array.isArray(b) ? b : [b];
+  return left.length === right.length && left.every((part) => right.includes(part));
+};
 
 function invalidateChangedBranches(
   rules: readonly IntakeQuestionRule[],
@@ -307,7 +317,7 @@ function evaluateSingleIntake(
   for (const definition of template.questions) {
     // Safety is selected from validated, active observations after scope evaluation.
     if (definition.id === 'hazards') continue;
-    const rule = resolveIntakeQuestion(definition, workType, answers);
+    const rule = resolveIntakeQuestion(definition, workType, answers, rawAnswers[definition.id]);
     if (!questionApplies(rule, workType, answers)) {
       if (Object.hasOwn(rawAnswers, rule.id)) invalidated.add(rule.id);
       continue;

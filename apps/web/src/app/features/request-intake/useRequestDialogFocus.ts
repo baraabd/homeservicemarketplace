@@ -4,7 +4,7 @@ import { useEffect, useRef } from 'react';
 export function useRequestDialogFocus(
   open: boolean,
   close: () => void | Promise<void>,
-  step: number,
+  step: string,
 ) {
   const ref = useRef<HTMLDivElement>(null);
   const closeRef = useRef(close);
