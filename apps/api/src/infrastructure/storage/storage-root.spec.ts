@@ -11,6 +11,7 @@ import {
   RestrictedObjectAlreadyExistsError,
   RestrictedObjectIntegrityError,
 } from './restricted-object-storage.port';
+import { resolveLocalObject } from './local-storage-key';
 import { StorageFaultError } from './storage-diagnostics';
 import {
   STORAGE_ROOT_MARKER_KEY,
@@ -265,6 +266,81 @@ describe('storage root identity (R20)', () => {
         legacy = join(api, '.restricted-uploads');
         await ensureLocalRootMarker(canonical, 'restricted');
         await ensureLocalRootMarker(legacy, 'restricted');
+      });
+
+      const local = {
+        NODE_ENV: 'development',
+        APP_ENV: 'dev',
+        STORAGE_DRIVER: 'local',
+        DATABASE_URL: 'postgresql://localhost:5432/local',
+      };
+
+      it('writes and reads a new private ID from either working directory without launcher flags', async () => {
+        const direct = new LocalDiskRestrictedStorageAdapter(config(local));
+        const sourcePath = join(root, 'staged');
+        const bytes = Buffer.from('synthetic identity');
+        await writeFile(sourcePath, bytes);
+        cwd.mockReturnValue(api);
+        await direct.putObjectFromFile({
+          key,
+          sourcePath,
+          sizeBytes: bytes.length,
+          contentType: 'image/png',
+        });
+        expect(await readdir(legacy)).toHaveLength(1);
+        cwd.mockReturnValue(root);
+        expect(await text(await direct.openReadStream(key))).toBe(bytes.toString());
+        expect(await adapter.head(key)).toEqual({ sizeBytes: bytes.length });
+      });
+
+      it.each([
+        { NATIVE_LOCAL_MEDIA: false },
+        { NODE_ENV: 'test' },
+        { NODE_ENV: 'production' },
+        { APP_ENV: 'staging' },
+        { STORAGE_DRIVER: 's3' },
+        { DATABASE_URL: 'postgresql://remote.example/db' },
+        { DATABASE_URL: 'postgresql://localhost/db?host=remote.example' },
+        { DATABASE_URL: 'postgresql://localhost/db?HostAddr=192.0.2.1' },
+        { DATABASE_URL: 'postgresql://localhost/db?socket=somewhere' },
+        { DATABASE_URL: 'https://localhost/db' },
+        { DATABASE_URL: 'invalid' },
+        { PUBLIC_API_URL: 'https://remote.example' },
+        { PUBLIC_API_URL: 'http://localhost:4000/path' },
+        { PUBLIC_API_URL: 'not-an-origin' },
+        { PUBLIC_API_URL: 'http://user@localhost' },
+      ])(
+        'refuses implicit recovery outside local verification development %#',
+        async (override) => {
+          const strict = new LocalDiskRestrictedStorageAdapter(config({ ...local, ...override }));
+          await expect(strict.head(key)).rejects.toMatchObject({ name: 'ambiguous-default-roots' });
+        },
+      );
+
+      it.each([
+        ['postgres://[::1]:5432/local', 'http://[::1]:4000'],
+        ['postgresql://localhost:5432/local?schema=public', ''],
+        ['postgres://127.0.0.1/local', 'http://localhost:4000'],
+      ])(
+        'allows direct local development with loopback endpoints %#',
+        async (DATABASE_URL, PUBLIC_API_URL) => {
+          const direct = new LocalDiskRestrictedStorageAdapter(
+            config({ ...local, DATABASE_URL, PUBLIC_API_URL }),
+          );
+          expect(await direct.head(key)).toBeNull();
+        },
+      );
+
+      it('never infers permission for public images or other private namespaces', async () => {
+        await ensureLocalRootMarker(join(root, '.media-uploads'), 'public');
+        await ensureLocalRootMarker(join(api, '.media-uploads'), 'public');
+        const strict = new LocalDiskRestrictedStorageAdapter(config(local));
+        await expect(strict.head('financial-receipts/owner/image.png')).rejects.toThrow(
+          StorageFaultError,
+        );
+        expect(() =>
+          resolveLocalObject(config(local), 'public', 'avatars/owner/avatar.png'),
+        ).toThrow(StorageFaultError);
       });
 
       it.each(['flat', 'portable'])(

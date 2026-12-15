@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const http = require('node:http');
 const { test } = require('node:test');
 const { runDoctor } = require('./api-runtime-doctor.cjs');
+const { localApiLaunch } = require('./start-api.cjs');
 
 const PRIVATE = 'private_runtime_fixture_do_not_print';
 const AREA = '/v1/me/provider/work-area-change';
@@ -72,6 +73,59 @@ test('real HTTP distinguishes current protected routes from missing routes, with
     assert.equal(call.headers.authorization, undefined);
     assert.equal(call.headers.cookie, undefined);
   }
+});
+
+test('--expect-local accepts a matching native launch revision over HTTP', async (t) => {
+  const launch = await localApiLaunch({
+    environment: { NODE_ENV: 'development', APP_ENV: 'dev', PORT: '4000' },
+  });
+  const server = await fixture(t, (request, response) => {
+    if (request.url !== '/health/live') return false;
+    response.end(JSON.stringify({ status: 'ok', sourceSha: launch.env.HSM_SOURCE_SHA }));
+    return true;
+  });
+  const result = await server.inspect({ args: ['--mode', 'development', '--expect-local'] });
+  assert.equal(result.exitCode, 0);
+  assert.equal(server.calls.length, 5);
+  assert.ok(server.calls.every((call) => call.method === 'GET'));
+});
+
+for (const [label, sourceSha, issue] of [
+  ['stale', '0'.repeat(40), 'revision-mismatch'],
+  ['missing', null, 'revision-missing'],
+  ['malformed', PRIVATE, 'revision-missing'],
+]) {
+  test(`--expect-local reports a ${label} revision even when the API is healthy`, async (t) => {
+    const server = await fixture(t, (request, response) => {
+      if (request.url !== '/health/live') return false;
+      response.end(JSON.stringify({ status: 'ok', sourceSha }));
+      return true;
+    });
+    const result = await server.inspect({ args: ['--expect-local'] });
+    assert.equal(result.exitCode, 1);
+    assert.equal(result.results.find((entry) => entry.path === '/health/live').issue, issue);
+    assert.match(result.output, /dev:clean/u);
+    assert.equal((await server.inspect()).exitCode, 0);
+  });
+}
+
+test('--expect-local requires a loopback origin and a checkout before probing', async (t) => {
+  const server = await fixture(t);
+  const args = ['--expect-local'];
+  const absent = await server.inspect({ args, root: __dirname });
+  assert.equal(absent.checked, false);
+  assert.equal(server.calls.length, 0);
+  let requests = 0;
+  const remote = await server.inspect({
+    args,
+    loadWebEnvironmentImpl: async () => ({ VITE_API_URL: 'https://remote.example.test' }),
+    fetchImpl: async () => {
+      requests++;
+      throw new Error(PRIVATE);
+    },
+  });
+  assert.equal(remote.checked, false);
+  assert.equal(requests, 0);
 });
 
 for (const status of [404, 403, 200, 500, 302]) {
@@ -147,6 +201,7 @@ test('invalid options and failed environment loading do not issue HTTP or expose
     ['--mode', 'local'],
     ['--mode'],
     ['--mode', '../secret'],
+    ['--expect-local', '--expect-local'],
   ]) {
     assert.equal((await server.inspect({ args })).checked, false);
   }
