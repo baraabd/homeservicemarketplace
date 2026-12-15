@@ -187,6 +187,9 @@ dbDescribe('Annual ShamCash submissions and ledger periods', () => {
     );
     if (decisions.every((r) => r.status === 'rejected')) throw decisions[0].reason;
     expect(decisions.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+    expect(await h.prisma.providerProfile.findUnique({ where: { id: profile } })).toMatchObject({
+      annualEnrolled: true,
+    });
     expect(await h.prisma.moneyPaymentConfirmation.count()).toBe(1);
     expect(await h.prisma.ledgerEntry.count()).toBe(2);
     expect(await h.prisma.subscriptionPeriod.count()).toBe(1);

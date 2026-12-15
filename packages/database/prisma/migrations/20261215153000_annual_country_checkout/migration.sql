@@ -2,6 +2,14 @@
 ALTER TYPE "MoneyPaymentMethod" ADD VALUE IF NOT EXISTS 'MANUAL_EXTERNAL';
 ALTER TABLE "ProviderProfile" ADD COLUMN "annualEnrolled" BOOLEAN NOT NULL DEFAULT false;
 
+-- Keep enrollment when an approved subscriber later moves to a different market.
+-- Membership dates and payment validity are still resolved independently.
+UPDATE "ProviderProfile" p SET "annualEnrolled"=true
+WHERE EXISTS (
+  SELECT 1 FROM "ShamCashPaymentSubmission" s
+  WHERE s."providerProfileId"=p.id AND s.status='approved'
+);
+
 CREATE TABLE "AnnualPaymentMethod" (
   "id" TEXT PRIMARY KEY,
   "countryCode" CHAR(2) NOT NULL,
@@ -41,6 +49,10 @@ ALTER TABLE "ShamCashPaymentSubmission"
 -- Different payment systems issue overlapping reference numbers. The global receipt
 -- hash and one-open-request indexes still apply across all methods.
 CREATE UNIQUE INDEX "annual_transfer_once" ON "ShamCashPaymentSubmission"("methodId",upper("transactionRef")) WHERE "status"<>'rejected';
+-- One account may be offered under several display methods or replaced by a
+-- new configuration. A second photograph cannot make a transfer spendable twice.
+CREATE UNIQUE INDEX "annual_recipient_transfer_once" ON "ShamCashPaymentSubmission"
+  ("countryCode", upper(btrim("recipient")), upper("transactionRef")) WHERE "status"<>'rejected';
 DROP INDEX "shamcash_transfer_once";
 
 CREATE OR REPLACE FUNCTION shamcash_evidence_guard() RETURNS trigger LANGUAGE plpgsql AS $$

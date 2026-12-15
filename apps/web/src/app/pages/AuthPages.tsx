@@ -23,9 +23,9 @@ const ForgotPasswordScreen = lazy(() =>
     default: module.ForgotPasswordScreen,
   })),
 );
-const SignUpScreen = lazy(() =>
-  import('../components/auth/SignUpScreen').then((module) => ({ default: module.SignUpScreen })),
-);
+// Fetch channel policy in parallel with the form. Registration callbacks
+// travel with the form, so ordinary login does not load them.
+const SignUpFlow = lazy(() => import('./SignUpFlow'));
 
 // ─────────────────────────────────────────────────────────────────────────────
 // LOGIN PAGE  /login
@@ -44,7 +44,7 @@ export function LoginPage() {
   const queryClient = useQueryClient();
   const location = useLocation();
   const [searchParams] = useSearchParams();
-  const { login, user } = useAuth();
+  const { login, user, verifyOtp, resendOtp } = useAuth();
   const state = location.state as {
     registered?: boolean;
     returnTo?: string;
@@ -60,8 +60,6 @@ export function LoginPage() {
   // GuestOnly uses the same resolver so its authenticated rerender cannot win
   // the OTP navigation race and drop a valid deep link.
   const returnTo = selectAuthReturnTo(state?.returnTo, searchParams.get('returnTo'));
-
-  const { verifyOtp, resendOtp } = useAuth();
 
   // Theme decision happens at render time — explicit state.app wins,
   // then returnTo prefix, then sessionStorage intent, then default.
@@ -138,9 +136,7 @@ export function LoginPage() {
 // /v1/auth/verify-otp and — on success — the session cookies are issued.
 // ─────────────────────────────────────────────────────────────────────────────
 export function SignUpPage() {
-  const navigate = useNavigate();
   const location = useLocation();
-  const { register: doRegister, verifyOtp, resendOtp, user } = useAuth();
   const state = location.state as {
     app?: 'seeker' | 'provider' | 'admin';
     returnTo?: string;
@@ -155,55 +151,13 @@ export function SignUpPage() {
     <AuthConfigurationGate experience={experience}>
       {(channel, whatsappAvailable, configuration) => (
         <AsyncBoundary>
-          <SignUpScreen
+          <SignUpFlow
             configuration={configuration}
             channel={channel}
             whatsappAvailable={whatsappAvailable}
             experience={experience}
             initialPhoneNumber={signupPhone}
-            onRecoverVerification={(email) =>
-              navigate('/check-email', { state: { app: experience.id, returnTo, email } })
-            }
-            onBack={() => navigate('/login', { state: { app: experience.id, returnTo } })}
-            onCredentialsSubmit={async (data) => {
-              const [firstName, ...rest] = data.name.trim().split(' ');
-              const lastName = rest.join(' ') || firstName;
-              const challenge = await doRegister({
-                ...(data.phoneNumber ? { phoneNumber: data.phoneNumber } : { email: data.email }),
-                password: data.password,
-                firstName,
-                lastName,
-                legalAcceptance: data.legalAcceptance,
-              });
-              return challenge;
-            }}
-            onOtpVerify={async (challengeId: string, code: string) => {
-              await verifyOtp(challengeId, code);
-              // Registration OTP success issues the session and lands the
-              // new user in the authed area. The destination resolver picks
-              // the strongest signal:
-              //   returnTo > intent > experienceId > role inference > /home.
-              // experienceId is the load-bearing fallback for the original
-              // patch-2 regression: a brand-new customer-only user signing
-              // up from a Provider-themed flow must land on /provider, not
-              // /home.
-              //
-              // Sprint 7.x — DO NOT call clearIntendedApp() here. The intent
-              // is per-tab sessionStorage; the canonical consumption point
-              // is `useAuth().logout`. Clearing it in-flight introduced a
-              // render race where GuestOnly re-rendered after /me populated
-              // but before navigate landed, found intent already null, fell
-              // through to customer role inference, and sent the user to
-              // /home instead of the intended /provider.
-              const dest = resolvePostAuthDestination({
-                returnTo,
-                intentApp: getIntendedApp(),
-                experienceId: experience.id,
-                userRoles: user?.roles ?? null,
-              });
-              navigate(dest, { replace: true });
-            }}
-            onOtpResend={resendOtp}
+            returnTo={returnTo}
           />
         </AsyncBoundary>
       )}

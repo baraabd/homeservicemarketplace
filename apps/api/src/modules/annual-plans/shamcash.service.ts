@@ -386,7 +386,8 @@ export class ShamCashService {
     const { intent, proof, binding, ownerUserId, receipt } = review;
     const owner = await annualOwner(tx, ownerUserId, true);
     const providerProfileId = owner.id;
-    if (owner.countryCode !== proof.countryCode) throw conflict('STALE_TERMS');
+    // Checkout validated and froze the country under the provider lock. An
+    // approved move changes future options, never the transfer already received.
     if (await legacyMembershipActive(tx, owner)) throw conflict('LEGACY_MEMBERSHIP_ACTIVE');
     if (providerProfileId !== proof.providerProfileId) throw forbidden();
     const confirmedAt = new Date();
@@ -421,12 +422,10 @@ export class ShamCashService {
       },
       tx,
     );
-    if (owner.countryCode !== 'SY') {
-      await tx.providerProfile.update({
-        where: { id: providerProfileId },
-        data: { annualEnrolled: true },
-      });
-    }
+    await tx.providerProfile.updateMany({
+      where: { id: providerProfileId, annualEnrolled: false },
+      data: { annualEnrolled: true },
+    });
     await this.periods.activatePeriod(
       { ...result, providerProfileId, planVersionId: intent.planVersionId },
       tx,

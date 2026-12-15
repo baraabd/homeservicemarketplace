@@ -322,6 +322,16 @@ describeDatabase('Country-specific annual purchases (HTTP, private storage and P
     });
     const retry = (await submit(sy, syria, replacement).expect(201)).body.id;
     await pending(2);
+    // A work area approved after payment affects future methods only. The
+    // original receipt retains its country and may still be verified.
+    await db.prisma.providerProfile.update({
+      where: { id: sy },
+      data: { serviceAreaCountryCode: 'SA', serviceAreaCountry: 'Saudi Arabia' },
+    });
+    expect((await catalog(sy)).methods).not.toContainEqual(syria);
+    expect(
+      await db.prisma.shamCashPaymentSubmission.findUnique({ where: { id: retry } }),
+    ).toMatchObject({ countryCode: 'SY' });
     const end = new Date();
     end.setUTCDate(end.getUTCDate() + 90);
     end.setUTCHours(0, 0, 0, 0);
@@ -367,10 +377,17 @@ describeDatabase('Country-specific annual purchases (HTTP, private storage and P
       const profile = await db.prisma.providerProfile.findUniqueOrThrow({
         where: { id: provider },
       });
+      expect(profile.annualEnrolled).toBe(true);
       const access = await loadMapAccess(db.prisma, [profile]);
       expect(access.get(profile.id)?.plan.code).toBe('pro');
       expect((await catalog(provider)).current.code).toBe('pro');
     }
+    await pending(0);
+    // Renaming / recreating a method and using a fresh image must not
+    // allow reuse of the same receiving account's transfer number.
+    const alias = await save({ ...link, nameEn: 'Visa', recipientLabel: 'TEST DESTINATION' });
+    const duplicate = await submit(sa, alias, receipt).expect(409);
+    expect(duplicate.body.error.details.reason).toBe('DUPLICATE_PROOF');
     await pending(0);
     expect(await db.prisma.moneyPaymentConfirmation.count()).toBe(2);
     expect(await db.prisma.ledgerEntry.count()).toBe(4);

@@ -634,8 +634,9 @@ model ProviderProfile {
   serviceAreaRadiusKm      Int?
   /// Optimistic version of the approved operating area, not device position.
   serviceAreaRevision      Int                              @default(0)
-  /// Activated by a reviewed annual purchase outside the original Syrian market.
-  annualEnrolled           Boolean                          @default(false)
+  /// Records entry into annual billing, including across approved work area changes.
+  // Postgres supplies false. This lets bootstrap insert profiles before the column exists.
+  annualEnrolled           Boolean                          @default(dbgenerated())
   availability             ProviderAvailability             @default(OFFLINE)
   status                   ProviderProfileStatus            @default(DRAFT)
   // Phase 4 — provider onboarding lifecycle timestamps.
