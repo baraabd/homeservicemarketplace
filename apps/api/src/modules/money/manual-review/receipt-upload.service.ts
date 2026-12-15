@@ -37,6 +37,26 @@ import {
   manualNotFound,
 } from './manual-review.service';
 
+// Receipts have already been bounded and validated in memory. Use the buffer
+// directly on B2. A rejected cloud write must never fall back to another store.
+export async function writeReceiptBytes(
+  objects: RestrictedObjectStoragePort,
+  key: string,
+  contentType: string,
+  body: Buffer,
+) {
+  const metadata = { key, contentType, sizeBytes: body.length };
+  if (objects.putObjectFromBuffer) return objects.putObjectFromBuffer({ ...metadata, body });
+  const directory = await mkdtemp(join(tmpdir(), 'hsm-receipt-'));
+  try {
+    const sourcePath = join(directory, 'receipt');
+    await writeFile(sourcePath, body, { mode: 0o600, flag: 'wx' });
+    await objects.putObjectFromFile({ ...metadata, sourcePath });
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+}
+
 /** Bounded reads use the backend's expected size and verify the full digest before
  * a clean receipt may be inspected. A timeout or truncated stream is no evidence. */
 export async function readReceiptBytes(
@@ -236,49 +256,37 @@ export class ReceiptUploadService {
     });
     if (!validation.ok) throw manualInvalid(validation.code);
     const digest = createHash('sha256').update(bytes).digest('hex');
-    const directory = await mkdtemp(join(tmpdir(), 'hsm-r30-upload-'));
     try {
-      const sourcePath = join(directory, 'receipt');
-      await writeFile(sourcePath, bytes, { mode: 0o600, flag: 'wx' });
-      try {
-        await this.objects.putObjectFromFile({
-          key: asset.storageKey,
-          sourcePath,
-          contentType: validation.detected,
-          sizeBytes: count,
-        });
-      } catch (error) {
-        if (!(error instanceof RestrictedObjectAlreadyExistsError)) throw error;
-        // Crash after write-before-metadata and concurrent identical PUT are
-        // recoverable without overwriting even one immutable byte.
-        const existing = await readReceiptBytes(this.objects, { ...asset, sha256: digest });
-        if (!existing.equals(bytes)) throw manualConflict('IMMUTABLE_RECEIPT_CONTENT');
-      }
-      await this.transactions.run(async (tx) => {
-        await this.review.lockIntent(initial.receipt.paymentIntentId, tx);
-        const current = await this.reservation(userId, assetId, tx);
-        if (current.receipt.mediaAsset.sha256 && current.receipt.mediaAsset.sha256 !== digest)
-          throw manualConflict('IMMUTABLE_RECEIPT_CONTENT');
-        await tx.mediaAsset.update({
-          where: { id: assetId },
-          data: { sha256: digest, detectedMimeType: validation.detected, sizeBytes: count },
-        });
-        await this.audit.record(
-          {
-            type: 'MONEY_RECEIPT_UPLOADED',
-            userId,
-            metadata: {
-              paymentIntentId: initial.receipt.paymentIntentId,
-              receiptVersionId: initial.receipt.id,
-            },
-          },
-          tx,
-        );
-      }, MANUAL_TX_OPTIONS);
-      return { mediaAssetId: assetId };
-    } finally {
-      await rm(directory, { recursive: true, force: true });
+      await writeReceiptBytes(this.objects, asset.storageKey, validation.detected, bytes);
+    } catch (error) {
+      if (!(error instanceof RestrictedObjectAlreadyExistsError)) throw error;
+      // Crash after write-before-metadata and concurrent identical PUT are
+      // recoverable without overwriting even one immutable byte.
+      const existing = await readReceiptBytes(this.objects, { ...asset, sha256: digest });
+      if (!existing.equals(bytes)) throw manualConflict('IMMUTABLE_RECEIPT_CONTENT');
     }
+    await this.transactions.run(async (tx) => {
+      await this.review.lockIntent(initial.receipt.paymentIntentId, tx);
+      const current = await this.reservation(userId, assetId, tx);
+      if (current.receipt.mediaAsset.sha256 && current.receipt.mediaAsset.sha256 !== digest)
+        throw manualConflict('IMMUTABLE_RECEIPT_CONTENT');
+      await tx.mediaAsset.update({
+        where: { id: assetId },
+        data: { sha256: digest, detectedMimeType: validation.detected, sizeBytes: count },
+      });
+      await this.audit.record(
+        {
+          type: 'MONEY_RECEIPT_UPLOADED',
+          userId,
+          metadata: {
+            paymentIntentId: initial.receipt.paymentIntentId,
+            receiptVersionId: initial.receipt.id,
+          },
+        },
+        tx,
+      );
+    }, MANUAL_TX_OPTIONS);
+    return { mediaAssetId: assetId };
   }
 
   async finalize(userId: string, assetId: string): Promise<ManualPaymentDetailV1> {

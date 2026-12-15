@@ -77,7 +77,15 @@ test('real HTTP distinguishes current protected routes from missing routes, with
 
 test('--expect-local accepts a matching native launch revision over HTTP', async (t) => {
   const launch = await localApiLaunch({
-    environment: { NODE_ENV: 'development', APP_ENV: 'dev', PORT: '4000' },
+    environment: {
+      NODE_ENV: 'development',
+      APP_ENV: 'dev',
+      PORT: '4000',
+      DATABASE_URL: 'postgresql://localhost/hsm',
+      B2_BUCKET: 'test-bucket',
+      B2_KEY_ID: 'fixture-id',
+      B2_APPLICATION_KEY: PRIVATE,
+    },
   });
   const server = await fixture(t, (request, response) => {
     if (request.url !== '/health/live') return false;

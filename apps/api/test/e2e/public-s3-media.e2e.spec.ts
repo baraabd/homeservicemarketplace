@@ -57,7 +57,7 @@ function published(key: string) {
   };
 }
 
-describe('private S3 public read route', () => {
+describe.each(['s3', 'b2'])('private %s public read route', (driver) => {
   let app: INestApplication;
   beforeAll(async () => {
     const module = await Test.createTestingModule({
@@ -72,7 +72,7 @@ describe('private S3 public read route', () => {
         { provide: RequestMediaService, useValue: {} },
         {
           provide: AppConfigService,
-          useValue: { get: (key: string) => (key === 'STORAGE_DRIVER' ? 's3' : 'test') },
+          useValue: { get: (key: string) => (key === 'STORAGE_DRIVER' ? driver : 'test') },
         },
         { provide: APP_FILTER, useClass: AllExceptionsFilter },
       ],

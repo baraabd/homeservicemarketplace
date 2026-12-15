@@ -6,6 +6,7 @@ import {
   type ShamCashConfig,
 } from '@homeservicemarketplace/contracts';
 import { z } from 'zod';
+import { qrReference } from './annual-qr-reference';
 
 export const planCodes = [
   'basic',
@@ -67,7 +68,7 @@ export const annualPlanSchema: z.ZodType<AnnualPlan> = z
     'An enabled queue must have at least one slot.',
   );
 
-function validQrImage(value: string) {
+export function validQrImage(value: string) {
   if (!value) return true;
   if (value.startsWith('data:')) {
     const match = /^data:image\/(png|jpeg);base64,([A-Za-z0-9+/]+={0,2})$/u.exec(value);
@@ -94,18 +95,18 @@ const destinationFields = {
   instructionsEn: z.string().trim().max(1000),
   sypPerUsd: z.number().positive().max(10000000).nullable(),
 };
-export const gatewaySchema: z.ZodType<ShamCashConfig> = z
+export const gatewaySchema = z
   .strictObject({ version, ...destinationFields })
   .refine(
     (g) => !g.enabled || Boolean(g.qrImageUrl && g.recipientLabel),
     'An enabled payment destination requires a QR image and recipient.',
-  );
+  ) satisfies z.ZodType<ShamCashConfig>;
 
 const reason = z.string().trim().min(3).max(500);
 export const planChange = z.strictObject({ plan: annualPlanSchema, reason });
 export const gatewayChange = z.strictObject({ config: gatewaySchema, reason });
 
-export const methodSchema: z.ZodType<AnnualPaymentMethod> = z
+export const methodSchema = z
   .strictObject({
     ...destinationFields,
     id: z.union([z.literal(''), z.uuid()]),
@@ -124,5 +125,15 @@ export const methodSchema: z.ZodType<AnnualPaymentMethod> = z
       (m.id === '') === (m.version === 0) &&
       (!m.rail || (m.countryCode === 'SY' && m.kind === 'QR')) &&
       validAnnualPaymentMethod(m),
-  );
+  ) satisfies z.ZodType<AnnualPaymentMethod>;
 export const methodChange = z.strictObject({ method: methodSchema, reason });
+
+// A private reference is valid only when loading a server-owned database row.
+const storedQr = destinationFields.qrImageUrl.or(
+  z
+    .string()
+    .max(160)
+    .refine((value) => qrReference(value) !== null),
+);
+export const storedGatewaySchema = gatewaySchema.safeExtend({ qrImageUrl: storedQr });
+export const storedMethodSchema = methodSchema.safeExtend({ qrImageUrl: storedQr });

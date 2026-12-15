@@ -8,6 +8,7 @@ const OPERATIONS: Readonly<Record<string, string>> = {
   HeadBucketCommand: 'head_bucket',
   DeleteObjectCommand: 'delete_object',
   ListObjectVersionsCommand: 'list_versions',
+  GetBucketAclCommand: 'bucket_privacy',
   GetPublicAccessBlockCommand: 'bucket_privacy',
   GetBucketPolicyStatusCommand: 'bucket_privacy',
   GetBucketPolicyCommand: 'bucket_privacy',

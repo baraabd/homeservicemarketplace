@@ -7,11 +7,22 @@ const os = require('node:os');
 const path = require('node:path');
 const { test } = require('node:test');
 const { checkoutSha, localApiLaunch } = require('./start-api.cjs');
-const { startReviewScanner } = require('./review-runtime.cjs');
+const b2 = {
+  DATABASE_URL: 'postgresql://localhost/hsm',
+  B2_BUCKET: 'test-bucket',
+  B2_KEY_ID: 'fixture-id',
+  B2_APPLICATION_KEY: 'fixture-only',
+};
 
 async function fixture(t) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'hsm-local-api-'));
   await fs.mkdir(path.join(root, 'apps', 'api'), { recursive: true });
+  await fs.writeFile(
+    path.join(root, '.env.local'),
+    Object.entries(b2)
+      .map(([k, v]) => k + '=' + v)
+      .join('\n'),
+  );
   t.after(() => fs.rm(root, { recursive: true, force: true }));
   return root;
 }
@@ -20,6 +31,7 @@ test('native startup reports this checkout revision and never searches parent di
   const root = path.resolve(__dirname, '../..');
   const head = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim();
   const environment = Object.freeze({
+    ...b2,
     NODE_ENV: 'development',
     APP_ENV: 'dev',
     PORT: '4000',
@@ -48,8 +60,10 @@ test('native dev overrides inherited S3 and remote upload URLs without modifying
   const launch = await localApiLaunch({ root, environment });
   assert.equal(launch.cwd, path.join(root, 'apps', 'api'));
   assert.deepEqual(launch.env, {
-    STORAGE_DRIVER: 'local',
-    NATIVE_LOCAL_MEDIA: 'true',
+    STORAGE_DRIVER: 'b2',
+    NATIVE_LOCAL_MEDIA: 'false',
+    EVIDENCE_SCANNER_DRIVER: 'none',
+    EVIDENCE_SCAN_WORKER_ENABLED: 'false',
     PATH: 'unchanged',
     PUBLIC_API_URL: 'http://localhost:4010',
   });
@@ -58,7 +72,7 @@ test('native dev overrides inherited S3 and remote upload URLs without modifying
   assert.equal(environment.STORAGE_DRIVER, 's3');
 });
 
-test('the actual process port wins and explicit disk roots remain authoritative', async (t) => {
+test('legacy disk paths cannot change the B2 driver or process port', async (t) => {
   const root = await fixture(t);
   await fs.writeFile(path.join(root, '.env'), 'PORT=4020\n');
   const diskRoot = path.join(root, 'existing-media');
@@ -67,7 +81,8 @@ test('the actual process port wins and explicit disk roots remain authoritative'
     environment: { PORT: '4030', LOCAL_STORAGE_DIR: diskRoot },
   });
   assert.equal(launch.env.PUBLIC_API_URL, 'http://localhost:4030');
-  assert.equal(launch.env.LOCAL_STORAGE_DIR, diskRoot);
+  assert.equal(launch.env.STORAGE_DRIVER, 'b2');
+  assert.equal(launch.env.NATIVE_LOCAL_MEDIA, 'false');
   assert.equal(launch.env.PORT, '4030');
 });
 
@@ -110,7 +125,7 @@ test('production and staging declarations cannot silently switch to a local dev 
   }
 });
 
-test('API dev scripts use the local profile while production entry points remain explicit', async () => {
+test('API dev scripts use the B2 profile while production entry points remain explicit', async () => {
   const pkg = JSON.parse(
     await fs.readFile(path.join(__dirname, '../../apps/api/package.json'), 'utf8'),
   );
@@ -121,142 +136,45 @@ test('API dev scripts use the local profile while production entry points remain
   assert.equal(pkg.scripts.start, 'node dist/main');
 });
 
-test('native dev activates real scans for the sample config only after ClamAV is ready', async (t) => {
+test('native dev uses only the online scanner for both watch modes, without exposing file secrets', async (t) => {
   const root = await fixture(t);
   const sample = await fs.readFile(path.join(__dirname, '../../.env.example'), 'utf8');
   await fs.writeFile(path.join(root, '.env'), sample);
-  const environment = Object.freeze({});
-  let starts = 0;
-  const launch = await localApiLaunch({
-    root,
-    environment,
-    startScanner: () => {
-      starts++;
-    },
-  });
-  assert.equal(starts, 1);
-  assert.equal(launch.env.EVIDENCE_SCANNER_DRIVER, 'clamav');
-  assert.equal(launch.env.EVIDENCE_SCAN_WORKER_ENABLED, 'true');
-  assert.equal(launch.env.EVIDENCE_SCAN_INTERVAL_MS, '5000');
-  assert.equal(launch.env.CLAMAV_HOST, '127.0.0.1');
-  assert.equal(launch.env.CLAMAV_PORT, '3310');
-  assert.equal(launch.env.DATABASE_URL, undefined);
-  assert.equal(launch.env.WORK_ACCESS_ENFORCED, undefined);
-  assert.equal(launch.env.VERIFICATION_ENFORCED, undefined);
-  assert.equal(await fs.readFile(path.join(root, '.env'), 'utf8'), sample);
-});
-
-test('native dev keeps uploads locked and reports recovery when local ClamAV fails', async (t) => {
-  const root = await fixture(t);
-  const messages = [];
-  const launch = await localApiLaunch({
-    root,
-    environment: { DATABASE_URL: 'postgresql://localhost/hsm' },
-    startScanner: () => {
-      throw new Error('private-error');
-    },
-    warn: (message) => messages.push(message),
-  });
-  assert.equal(launch.env.EVIDENCE_SCANNER_DRIVER, undefined);
-  assert.equal(launch.env.EVIDENCE_SCAN_WORKER_ENABLED, undefined);
-  assert.match(messages.join(' '), /Docker Desktop.*restart the API/);
-  assert.doesNotMatch(messages.join(' '), /private-error/);
-});
-
-test('native auto-start respects local opt-out, explicit settings and database boundaries', async (t) => {
-  const root = await fixture(t);
-  await fs.writeFile(path.join(root, '.env'), 'DATABASE_URL=postgresql://localhost/hsm\n');
-  let starts = 0;
-  for (const environment of [
-    { HSM_LOCAL_REVIEW: 'off' },
-    { EVIDENCE_SCAN_WORKER_ENABLED: 'false' },
-    { EVIDENCE_SCANNER_DRIVER: 'none' },
-    { EVIDENCE_SCANNER_DRIVER: 'clamav', CLAMAV_HOST: 'custom.example.test' },
-    { EVIDENCE_SCAN_WORKER_ENABLED: 'invalid' },
-    { APP_ENV: 'test' },
-    { NODE_ENV: 'test' },
-    { STORAGE_DRIVER: 's3' },
-    { DATABASE_URL: 'postgresql://remote.example.test/hsm' },
-    { DATABASE_URL: 'postgresql://localhost/hsm?host=remote.example.test' },
-  ]) {
+  const file = path.join(root, 'apps/api/.env.local');
+  const contents =
+    'CLAMAV_HOST=scanner.example.test\nCLAMAV_TLS_DIR=/private/tls\nCLAMAV_PORT=8443\n';
+  await fs.writeFile(file, contents);
+  for (const args of [[], ['--clean']]) {
     const { env } = await localApiLaunch({
       root,
-      environment,
-      startScanner: () => {
-        starts++;
-      },
+      args,
+      environment: { STORAGE_DRIVER: 'local', EVIDENCE_SCANNER_DRIVER: 'none' },
     });
-    assert.equal(env.EVIDENCE_SCANNER_DRIVER, environment.EVIDENCE_SCANNER_DRIVER);
-    assert.equal(env.EVIDENCE_SCAN_WORKER_ENABLED, environment.EVIDENCE_SCAN_WORKER_ENABLED);
-    assert.equal(env.CLAMAV_HOST, environment.CLAMAV_HOST);
+    assert.equal(env.STORAGE_DRIVER, 'b2');
+    assert.equal(env.NATIVE_LOCAL_MEDIA, 'false');
+    assert.equal(env.EVIDENCE_SCANNER_DRIVER, 'clamav');
+    assert.equal(env.EVIDENCE_SCAN_WORKER_ENABLED, 'true');
+    assert.equal(env.CLAMAV_PORT, '8443');
+    assert.equal(env.CLAMAV_TLS_DIR, undefined);
+    assert.equal(env.B2_APPLICATION_KEY, undefined);
+    assert.equal(env.DATABASE_URL, undefined);
+    assert.equal(env.WORK_ACCESS_ENFORCED, undefined);
+    assert.equal(env.VERIFICATION_ENFORCED, undefined);
   }
-  await fs.writeFile(
-    path.join(root, 'apps/api/.env.local'),
-    'DATABASE_URL=postgresql://remote.example.test/hsm\n',
-  );
-  await localApiLaunch({
-    root,
-    environment: {},
-    startScanner: () => {
-      starts++;
-    },
-  });
-  assert.equal(starts, 0);
+  assert.equal(await fs.readFile(file, 'utf8'), contents);
 });
 
-test('starts only the isolated scanner on a local Docker engine and waits for health', () => {
-  for (const endpoint of [
-    'unix:///var/run/docker.sock',
-    'npipe:////./pipe/dockerDesktopLinuxEngine',
-  ]) {
-    const commands = [];
-    startReviewScanner({
-      environment: {},
-      inspect: () => ({ status: 0, stdout: endpoint }),
-      execute: (command, args) => commands.push([command, ...args]),
-    });
-    assert.deepEqual(commands, [
-      [
-        'docker',
-        'compose',
-        '-p',
-        'hsm-review',
-        '-f',
-        'infra/docker/docker-compose.review.yml',
-        'up',
-        '-d',
-        '--wait',
-        '--wait-timeout',
-        '300',
-        'clamav',
-      ],
-    ]);
-  }
-});
-
-test('refuses remote or unidentified Docker engines before launching a scanner', () => {
+test('native dev never selects disk when B2 is incomplete or changes a remote database', async (t) => {
+  const root = await fixture(t);
   for (const environment of [
-    {},
-    { DOCKER_HOST: 'tcp://engine.example.test:2376' },
-    { DOCKER_HOST: 'unix:///var/run/docker.sock', DOCKER_CONTEXT: 'remote' },
+    { B2_KEY_ID: '' },
+    { B2_BUCKET: '' },
+    { B2_APPLICATION_KEY: '' },
+    { CLAMAV_HOST: 'scanner.example.test' },
+    { DATABASE_URL: 'postgresql://remote.example.test/hsm' },
+    { DATABASE_URL: 'postgresql://localhost/hsm?hostaddr=198.51.100.1' },
+    { NODE_ENV: 'test' },
   ]) {
-    assert.throws(
-      () =>
-        startReviewScanner({
-          environment,
-          inspect: () => ({ status: 0, stdout: 'ssh://remote.example.test' }),
-          execute: () => assert.fail('must not launch'),
-        }),
-      /local-docker-required/,
-    );
+    await assert.rejects(localApiLaunch({ root, environment }), /B2 settings|review-runtime-/);
   }
-  assert.throws(
-    () =>
-      startReviewScanner({
-        environment: {},
-        inspect: () => ({ status: 1, stdout: 'unix:///var/run/docker.sock' }),
-        execute: () => assert.fail('must not launch'),
-      }),
-    /local-docker-required/,
-  );
 });

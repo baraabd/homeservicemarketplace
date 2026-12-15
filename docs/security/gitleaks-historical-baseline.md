@@ -697,3 +697,11 @@ existing tracked-tree scanner policy tests passed with no failures or skips.
 
 Final committed-tree scanning and current-head CI remain required before
 integration. The original failed run is retained.
+
+## 19. B2 log redaction test (2026-12-15)
+
+GitHub Actions run 49627333161 reported one generic-api-key match in both the history and tracked-tree scans for PR #309, job 152843305873. The affected source is `apps/api/src/infrastructure/logger/redaction.spec.ts`, line 20 of `b59258965b797a98f3559c7bfea12268bfebb1e6`.
+
+The author and an independent reviewer inspected the original test. Its 14-character marker was deliberately written as a human-readable logging fixture. The assertion passes a synthetic assignment to scrubText and checks that the marker has disappeared. There is no environment lookup, B2 client, network access or signing operation in this test. The marker has no provider credential prefix and is shorter than the minimum B2 key accepted by this project. A pickaxe search of all 1,745 locally reachable commits after fetching the complete branch history found only the introduction of the marker in this test. No private environment file was present in the checkout. The finding is synthetic and requires no key rotation.
+
+The current spec derives its sample through makeTestSecret. The only history exception is the exact original commit, path, rule and line listed above. Apply section 5 at release review and remove that fingerprint when the source commit becomes unreachable. The tracked-tree scan, detection rules and blocking behavior stay unchanged.

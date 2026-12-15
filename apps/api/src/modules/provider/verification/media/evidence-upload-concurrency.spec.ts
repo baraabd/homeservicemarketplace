@@ -8,6 +8,7 @@ import type { PrismaService } from '../../../../infrastructure/prisma/prisma.ser
 import type { TransactionRunner } from '../../../../infrastructure/prisma/transaction.runner';
 import type { AppConfigService } from '../../../../config/app-config.service';
 import { LocalDiskRestrictedStorageAdapter } from '../../../../infrastructure/storage/local-disk-restricted-storage.adapter';
+import { StorageFaultError } from '../../../../infrastructure/storage/storage-diagnostics';
 import type { AuditService } from '../../../iam/audit/audit.service';
 import type { VerificationSettingsService } from '../verification-settings.service';
 import { EvidenceUploadService } from './evidence-upload.service';
@@ -54,8 +55,17 @@ async function fixture() {
   let linkedDocument: typeof document | null = null;
   const client = {
     $queryRaw: jest.fn(async () => []),
-    verificationCase: { findUnique: jest.fn(async () => ({ state: 'DRAFT' })) },
+    verificationCase: {
+      findUnique: jest.fn(async () => ({ state: 'DRAFT' })),
+      findFirst: jest.fn(async () => ({
+        id: row.verificationCaseId,
+        state: row.verificationCase.state,
+        providerProfileId: 'provider-1',
+        requirementsSnapshot: { requirements: [{ kind: document.kind }] },
+      })),
+    },
     verificationDocument: {
+      count: jest.fn(async () => 0),
       findUnique: jest.fn(async () => linkedDocument),
       updateMany: jest.fn(async () => ({ count: 0 })),
       create: jest.fn(async () => {
@@ -64,7 +74,10 @@ async function fixture() {
       }),
     },
     mediaAsset: {
-      findFirst: jest.fn(async () => structuredClone(row)),
+      create: jest.fn(async ({ data }: { data: { id: string; storageKey: string } }) =>
+        Object.assign(row, data),
+      ),
+      findFirst: jest.fn(async (): Promise<typeof row | null> => structuredClone(row)),
       findUnique: jest.fn(async () => structuredClone(row)),
       // The database suite covers SQL isolation. This unit harness controls
       // the exact ordering while retaining the REAL immutable disk adapter.
@@ -115,12 +128,106 @@ async function fixture() {
   return { service, storage, client, row, root, tx, audit, seedObject };
 }
 
-describe('restricted evidence content cannot replace a scanned document', () => {
+describe('restricted evidence upload concurrency', () => {
   const roots: string[] = [];
   afterEach(async () => {
     jest.useRealTimers();
     jest.restoreAllMocks();
     await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
+  });
+
+  describe('storage reservations', () => {
+    const input = {
+      kind: 'INDIVIDUAL_IDENTITY',
+      declaredMime: 'application/pdf',
+      sizeBytes: FIRST.length,
+    } as const;
+
+    async function reservationFixture(existing = false) {
+      const f = await fixture();
+      roots.push(f.root);
+      f.client.mediaAsset.updateMany.mockResolvedValueOnce({ count: 0 });
+      if (!existing) f.client.mediaAsset.findFirst.mockResolvedValueOnce(null);
+      const hooks = {
+        assertReservationReady: jest.fn(async () => undefined),
+        reserveObject: jest.fn(async () => undefined),
+      };
+      Object.assign(f.storage, hooks);
+      return { ...f, ...hooks, assets: f.client.mediaAsset };
+    }
+
+    it('checks readiness before changing a slot and binds only the committed server key', async () => {
+      const f = await reservationFixture();
+      f.tx.run.mockImplementationOnce(async (callback) => {
+        expect(f.assertReservationReady).toHaveBeenCalledTimes(1);
+        const result = await callback(f.client);
+        expect(f.reserveObject).not.toHaveBeenCalled();
+        return result;
+      });
+      const result = await f.service.prepare('owner', input);
+      const issued = f.assets.create.mock.calls[0][0].data;
+      expect(f.reserveObject).toHaveBeenCalledWith(issued.storageKey, false);
+      expect(result).toMatchObject({ assetId: issued.id, created: true });
+      expect(result).not.toHaveProperty('storageKey');
+    });
+
+    it.each(['retry', 'unique conflict'])('checks the winning binding on %s', async (mode) => {
+      const f = await reservationFixture(mode === 'retry');
+      if (mode === 'unique conflict') f.assets.create.mockRejectedValueOnce({ code: 'P2002' });
+      await expect(f.service.prepare('owner', input)).resolves.toMatchObject({
+        assetId: f.row.id,
+        created: false,
+      });
+      expect(f.reserveObject).toHaveBeenCalledTimes(1);
+      expect(f.reserveObject).toHaveBeenCalledWith(key, true);
+    });
+
+    it('keeps the original slot intact when the storage origin cannot be verified', async () => {
+      const f = await reservationFixture();
+      f.assertReservationReady.mockRejectedValueOnce(new StorageFaultError('denied'));
+      await expect(f.service.prepare('owner', input)).rejects.toMatchObject({
+        status: 503,
+        details: { reason: 'MEDIA_STORAGE_ACCESS_DENIED' },
+      });
+      expect(f.tx.run).not.toHaveBeenCalled();
+      expect(f.reserveObject).not.toHaveBeenCalled();
+    });
+
+    it('never expires or rebinds an existing slot on a failed origin check', async () => {
+      const f = await reservationFixture(true);
+      f.reserveObject.mockRejectedValueOnce(new StorageFaultError('misconfigured'));
+      await expect(f.service.prepare('owner', input)).rejects.toMatchObject({
+        status: 503,
+        details: { reason: 'MEDIA_STORAGE_MISCONFIGURED' },
+      });
+      expect(f.assets.updateMany).toHaveBeenCalledTimes(1);
+      expect(f.assets.create).not.toHaveBeenCalled();
+      expect(f.reserveObject).toHaveBeenCalledTimes(1);
+      expect(f.reserveObject).toHaveBeenCalledWith(key, true);
+    });
+
+    it('expires only a freshly allocated unclaimed slot when binding fails', async () => {
+      const f = await reservationFixture();
+      f.reserveObject.mockRejectedValueOnce(new Error('private storage details'));
+      await expect(f.service.prepare('owner', input)).rejects.toMatchObject({
+        code: 'DEPENDENCY_UNAVAILABLE',
+        status: 503,
+        message: 'Storage is unavailable. Try again shortly.',
+        details: { reason: 'MEDIA_STORAGE_UNAVAILABLE' },
+      });
+      const { id, storageKey } = f.assets.create.mock.calls[0][0].data;
+      expect(f.assets.updateMany).toHaveBeenLastCalledWith({
+        where: expect.objectContaining({ id, storageKey, ownerUserId: 'owner', sha256: null }),
+        data: { uploadExpiresAt: expect.any(Date) },
+      });
+      const retry = await f.service.prepare('owner', input);
+      expect(retry.created).toBe(true);
+      expect(retry.assetId).not.toBe(id);
+      expect(f.reserveObject).toHaveBeenLastCalledWith(
+        `verification/case-1/${retry.assetId}.pdf`,
+        false,
+      );
+    });
   });
 
   it('refuses a slow PUT admitted before another upload finalizes and becomes CLEAN', async () => {

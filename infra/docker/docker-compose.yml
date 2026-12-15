@@ -7,11 +7,8 @@
 #   mongo      adds MongoDB. OPT-IN: the API no longer needs it. See
 #              docs/adr/0002-mongodb.md.
 #
-# Every value below is a LOCAL DEVELOPMENT value. There are no production
-# secrets in this file and none may be added - the JWT and media signing
-# values are fixed, published, non-secret strings whose only job is to satisfy
-# the length checks in apps/api/src/config/env.schema.ts. Production
-# configuration comes from the deployment environment, never from this file.
+# Only the app profile needs developer credentials. Bind individual variables
+# to the API at runtime. Never pass the whole .env to a service or build.
 
 services:
   postgres:
@@ -148,12 +145,7 @@ services:
       MONGODB_ENABLED: 'false'
 
       # -- auth ------------------------------------------------------------
-      # LOCAL DEVELOPMENT VALUE, NOT A SECRET. It is committed, identical on
-      # every machine, and worthless: it signs tokens only for a throwaway
-      # database on localhost. It exists because the env schema requires >= 32
-      # characters, and a placeholder that fails validation would just push
-      # people to invent their own.
-      JWT_ACCESS_SECRET: dev-only-insecure-not-a-real-secret-000000
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:-}
       # Local dev is plain HTTP on localhost. A Secure cookie is never sent
       # over HTTP, so with the production default of true the browser silently
       # drops the session cookie and every login "succeeds" then fails.
@@ -183,19 +175,29 @@ services:
       SMTP_FROM: noreply@homeservicemarketplace.local
 
       # -- media uploads ---------------------------------------------------
-      # Local disk driver. The directory is created and chowned to the non-root
-      # runtime user in the image (see apps/api/Dockerfile) and is backed by
-      # the media_data volume below so uploads survive a container rebuild.
-      STORAGE_DRIVER: local
-      LOCAL_STORAGE_DIR: /var/lib/hsm/media
-      # Keep private evidence outside both the public volume and /app.
-      RESTRICTED_STORAGE_DIR: /var/lib/hsm/restricted
-      # Dev-only, same status as JWT_ACCESS_SECRET above: it HMAC-signs upload
-      # URLs valid only against this local stack.
-      MEDIA_SIGNING_SECRET: dev-only-insecure-media-signing-000000
+      # The API validates credentials at boot. Empty defaults keep backing
+      # services and migration-only commands independent of developer secrets.
+      STORAGE_DRIVER: b2
+      B2_BUCKET: ${B2_BUCKET:-}
+      B2_KEY_ID: ${B2_KEY_ID:-}
+      B2_APPLICATION_KEY: ${B2_APPLICATION_KEY:-}
+      MEDIA_SIGNING_SECRET: ${MEDIA_SIGNING_SECRET:-}
+
+      EVIDENCE_SCANNER_DRIVER: clamav
+      EVIDENCE_SCAN_WORKER_ENABLED: 'true'
+      EVIDENCE_SCAN_INTERVAL_MS: 5000
+      CLAMAV_HOST: ${CLAMAV_HOST:-}
+      CLAMAV_PORT: ${CLAMAV_PORT:-443}
+      CLAMAV_TLS_DIR: /run/secrets/clamav-client
     volumes:
-      - media_data:/var/lib/hsm/media
-      - restricted_data:/var/lib/hsm/restricted
+      # Bind only the dedicated client certificate directory. A missing
+      # source must fail before boot without creating a host directory.
+      - type: bind
+        source: ${CLAMAV_TLS_DIR:-/__hsm_missing_clamav_tls_dir__}
+        target: /run/secrets/clamav-client
+        read_only: true
+        bind:
+          create_host_path: false
     ports:
       # API_HOST_PORT overrides the published port for anyone who already runs
       # something on 4000 — a second checkout, or a local API started from
@@ -211,5 +213,3 @@ volumes:
   postgres_data:
   mongo_data:
   redis_data:
-  media_data:
-  restricted_data:

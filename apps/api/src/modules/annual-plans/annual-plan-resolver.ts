@@ -5,7 +5,12 @@ import { jobCountsJoin, type JobCounts } from '../bookings/job-counts';
 import { annualLedgerMode, annualSandboxEnabled } from './annual-payment-mode';
 import { annualAdapters, annualRails } from './shamcash.policy';
 import { AppError } from '../../shared/errors/app-error';
-import { annualPlanSchema, billingKeys, gatewaySchema, planCodes } from './annual-plan-policy';
+import {
+  annualPlanSchema,
+  billingKeys,
+  storedGatewaySchema,
+  planCodes,
+} from './annual-plan-policy';
 
 export { isAnnualMarket } from '@homeservicemarketplace/contracts';
 
@@ -37,7 +42,7 @@ function decodeCatalog(rows: PlanRow[]): AnnualPlan[] {
 
 export async function getShamCashConfig(tx: PrismaTx): Promise<ShamCashConfig> {
   const row = await tx.shamCashGatewayConfig.findUnique({ where: { id: 'shamcash' } });
-  const result = gatewaySchema.safeParse(row?.value);
+  const result = storedGatewaySchema.safeParse(row?.value);
   if (!result.success || result.data.version !== row?.version) return invalidCatalog();
   return result.data;
 }

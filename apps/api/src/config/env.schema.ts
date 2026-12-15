@@ -1,3 +1,4 @@
+import { b2Fields, validateB2 } from './backblaze.config';
 import { z } from 'zod';
 
 import { isGreenApiOrigin } from './green-api.config';
@@ -470,19 +471,20 @@ const baseEnvSchema = z.object({
   MAIL_FEEDBACK_SIGNING_SECRET: z.string().min(32).optional(),
 
   // --- Storage / Media uploads ---------------------------------------------
-  // STORAGE_DRIVER=local (default) → LocalDiskStorageAdapter writes to
+  // The API development profile selects private B2 before parsing.
+  // Isolated local fixtures use LocalDiskStorageAdapter which writes to
   //   LOCAL_STORAGE_DIR (absolute preferred; defaults to a stable workspace
   //   root while preserving a sole legacy apps/api/.media-uploads). The
   //   API serves uploads via signed PUT + public GET routes the controller
-  //   exposes — no external dependency, suitable for dev / CI.
+  //   exposes in disk-based test fixtures.
   // STORAGE_DRIVER=s3                → S3StorageAdapter, browser PUTs go
   //   directly to S3-compatible storage (AWS, R2, MinIO, DO Spaces). The
   //   adapter requires S3_BUCKET + S3_REGION at minimum; credentials follow
   //   the AWS SDK provider chain unless S3_ACCESS_KEY_ID + _SECRET are set.
-  STORAGE_DRIVER: z.enum(['local', 's3']).default('local'),
+  ...b2Fields,
+  STORAGE_DRIVER: z.enum(['local', 's3', 'b2']).default('local'),
   LOCAL_STORAGE_DIR: z.string().optional(),
-  // The native launcher opts in. Direct development may infer local
-  // verification storage only when unset. Explicit false stays strict.
+  // Native B2 always sets this false. Legacy disk fixtures can opt in.
   NATIVE_LOCAL_MEDIA: trueish.optional(),
   // Sprint 9B.3 — restricted evidence lives under its OWN root, not a
   // subdirectory of the public media root. ADR 0009 asks for the split to be
@@ -514,7 +516,7 @@ const baseEnvSchema = z.object({
   //           clears everything else. REFUSED AT BOOT when the process
   //           believes it is production — it is the one adapter that can mark
   //           a file CLEAN without scanning it.
-  //   clamav  ClamAvMalwareScanner, speaking clamd INSTREAM over TCP.
+  //   clamav  ClamAvMalwareScanner, using mTLS for the B2 profile.
   //
   // An unrecognised value is a boot error, not a fallback: falling back to
   // 'none' on a typo would silently disable scanning.
@@ -523,8 +525,9 @@ const baseEnvSchema = z.object({
   // clamd connection. Required only when EVIDENCE_SCANNER_DRIVER=clamav; the
   // adapter refuses to construct without a host rather than failing later on
   // the one path where "not scanned" and "clean" must never be confusable.
+  CLAMAV_TLS_DIR: z.string().optional(),
   CLAMAV_HOST: z.string().optional(),
-  CLAMAV_PORT: z.coerce.number().int().positive().default(3310),
+  CLAMAV_PORT: z.coerce.number().int().min(1).max(65535).default(3310),
   // A scan that never returns must not hold a worker forever.
   CLAMAV_TIMEOUT_MS: z.coerce.number().int().positive().default(30_000),
 
@@ -562,9 +565,10 @@ const baseEnvSchema = z.object({
 // onto the object literal: chaining re-indents all 200+ lines of the object
 // and buries a four-line behaviour change in a whole-file diff.
 export const envSchema = baseEnvSchema.superRefine((env, ctx) => {
+  validateB2(env, ctx);
   const issue = (path: string, message: string) =>
     ctx.addIssue({ code: z.ZodIssueCode.custom, path: [path], message });
-  if (env.S3_PORTFOLIO_PRIVACY_MODE === 'minio') {
+  if (env.STORAGE_DRIVER !== 'b2' && env.S3_PORTFOLIO_PRIVACY_MODE === 'minio') {
     let validEndpoint = false;
     try {
       const endpoint = new URL(env.S3_ENDPOINT ?? '');
@@ -580,7 +584,10 @@ export const envSchema = baseEnvSchema.superRefine((env, ctx) => {
     if (!validEndpoint)
       issue('S3_ENDPOINT', 'MinIO privacy mode requires an explicit HTTP(S) endpoint');
   }
-  if (env.STORAGE_DRIVER === 's3' && env.S3_UPLOAD_TRANSPORT === 'api') {
+  if (
+    env.STORAGE_DRIVER === 'b2' ||
+    (env.STORAGE_DRIVER === 's3' && env.S3_UPLOAD_TRANSPORT === 'api')
+  ) {
     let valid = false;
     try {
       const url = new URL(env.PUBLIC_API_URL ?? '');

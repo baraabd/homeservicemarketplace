@@ -1,6 +1,7 @@
 import type { S3Client } from '@aws-sdk/client-s3';
 import type { AppConfigService } from '../../../config/app-config.service';
 import { S3RestrictedStorageAdapter } from '../../../infrastructure/storage/s3-restricted-storage.adapter';
+import { ClamAvMalwareScanner } from '../../provider/verification/media/clamav-scanner.adapter';
 import { workspaceWorkerConfig } from './workspace-worker.config';
 
 describe('independent dispute worker S3 configuration', () => {
@@ -22,6 +23,31 @@ describe('independent dispute worker S3 configuration', () => {
   afterEach(() => {
     if (previousChecksum === undefined) delete process.env.AWS_REQUEST_CHECKSUM_CALCULATION;
     else process.env.AWS_REQUEST_CHECKSUM_CALCULATION = previousChecksum;
+  });
+
+  it('starts the independent ClamAV client when an internal endpoint omits TLS settings', () => {
+    const values: Record<string, unknown> = workspaceWorkerConfig({
+      ...s3,
+      DISPUTE_WORKER_MODE: 'enforce',
+      DISPUTE_WORKER_APPROVAL_REF: 'CI.POLICY',
+      DISPUTE_WORKER_INFRA_REF: 'CI.DISPOSABLE',
+      EVIDENCE_SCANNER_DRIVER: 'clamav',
+      CLAMAV_HOST: 'scanner.fixture.invalid',
+    });
+    const config = {
+      get: (key: string) => {
+        if (!(key in values)) throw new Error('dispute-worker-unexpected-config');
+        return values[key];
+      },
+    } as AppConfigService;
+    expect(new ClamAvMalwareScanner(config).isRealScanner).toBe(true);
+    expect(values.CLAMAV_PORT).toBe(3310);
+  });
+
+  it('defaults the mutual TLS gateway to 443 and respects an explicit port', () => {
+    const settings = { ...s3, CLAMAV_TLS_DIR: '/fixture/client' };
+    expect(workspaceWorkerConfig(settings).CLAMAV_PORT).toBe(443);
+    expect(workspaceWorkerConfig({ ...settings, CLAMAV_PORT: '9443' }).CLAMAV_PORT).toBe(9443);
   });
 
   it.each([undefined, 'aws', 'minio'])(

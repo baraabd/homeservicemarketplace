@@ -1,3 +1,4 @@
+import { b2Fields, validateB2 } from '../../../../config/backblaze.config';
 import { z } from 'zod';
 import { retentionPolicySchema } from './retention-policy';
 
@@ -5,7 +6,8 @@ const schema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'staging', 'production']).default('development'),
   EVIDENCE_RETENTION_MODE: z.enum(['off', 'shadow', 'enforce']).default('off'),
   DATABASE_URL: z.string().url(),
-  STORAGE_DRIVER: z.enum(['local', 's3']).default('local'),
+  ...b2Fields,
+  STORAGE_DRIVER: z.enum(['local', 's3', 'b2']).default('local'),
   RESTRICTED_STORAGE_DIR: z.string().default(''),
   S3_ENDPOINT: z.string().url().optional(),
   // The restricted adapter also needs the explicit provider selection. Keep
@@ -32,7 +34,7 @@ const schema = z.object({
 
 /** Independent process: no JWT, email, public storage or payment credentials. */
 export function retentionWorkerConfig(env: NodeJS.ProcessEnv) {
-  const parsed = schema.safeParse(env);
+  const parsed = schema.superRefine(validateB2).safeParse(env);
   if (!parsed.success) throw new Error('retention-worker-invalid-configuration');
   const c = parsed.data;
   if (c.S3_PORTFOLIO_PRIVACY_MODE === 'minio') {

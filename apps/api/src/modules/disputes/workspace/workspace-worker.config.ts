@@ -1,3 +1,4 @@
+import { b2Fields, validateB2 } from '../../../config/backblaze.config';
 import { z } from 'zod';
 const schema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'staging', 'production']).default('development'),
@@ -11,7 +12,8 @@ const schema = z.object({
   DISPUTE_WORKER_APPROVAL_REF: z.string().default(''),
   DISPUTE_WORKER_INFRA_REF: z.string().default(''),
   METRICS_TOKEN: z.string().default(''),
-  STORAGE_DRIVER: z.enum(['local', 's3']).default('local'),
+  ...b2Fields,
+  STORAGE_DRIVER: z.enum(['local', 's3', 'b2']).default('local'),
   RESTRICTED_STORAGE_DIR: z.string().default(''),
   S3_ENDPOINT: z.string().url().optional(),
   // Shared restricted storage reads this provider setting at construction.
@@ -23,13 +25,14 @@ const schema = z.object({
   S3_SECRET_ACCESS_KEY: z.string().default(''),
   S3_FORCE_PATH_STYLE: z.enum(['true', 'false']).default('true'),
   EVIDENCE_SCANNER_DRIVER: z.enum(['none', 'test', 'clamav']).default('none'),
+  CLAMAV_TLS_DIR: z.string().optional(),
   CLAMAV_HOST: z.string().default(''),
   CLAMAV_PORT: z.coerce.number().int().min(1).max(65535).default(3310),
   CLAMAV_TIMEOUT_MS: z.coerce.number().int().min(100).max(60000).default(15000),
 });
 /** References are operator inputs, not evidence of Product/Privacy approval. */
 export function workspaceWorkerConfig(env: NodeJS.ProcessEnv) {
-  const p = schema.safeParse(env);
+  const p = schema.superRefine(validateB2).safeParse(env);
   if (!p.success) throw new Error('dispute-worker-invalid-configuration');
   const c = p.data;
   if (c.S3_PORTFOLIO_PRIVACY_MODE === 'minio') {
@@ -69,7 +72,12 @@ export function workspaceWorkerConfig(env: NodeJS.ProcessEnv) {
     if (Boolean(c.S3_ACCESS_KEY_ID) !== Boolean(c.S3_SECRET_ACCESS_KEY))
       throw new Error('dispute-worker-storage-credentials-incomplete');
   }
-  // An absent override selects native AWS, but is still a declared config key.
-  // Keep the strict bootstrap getter compatible without a permissive fallback.
-  return { ...c, S3_ENDPOINT: c.S3_ENDPOINT };
+  // The strict worker getter distinguishes an omitted optional value from
+  // an undeclared setting. Keep both keys present for the shared adapters.
+  return {
+    ...c,
+    S3_ENDPOINT: c.S3_ENDPOINT,
+    CLAMAV_TLS_DIR: c.CLAMAV_TLS_DIR,
+    CLAMAV_PORT: env.CLAMAV_PORT === undefined && c.CLAMAV_TLS_DIR ? 443 : c.CLAMAV_PORT,
+  };
 }

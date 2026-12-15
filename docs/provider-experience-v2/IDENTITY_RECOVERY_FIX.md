@@ -1,5 +1,7 @@
 # Provider identity verification: recovery and local acceptance
 
+> Historical repair record. For current setup use [B2 and online ClamAV](../development/backblaze-b2.md). The old local scanner instructions below are superseded.
+
 ## Scope and baseline
 
 Mode A — Integration and Bug-Fix. This change repairs the provider's route into

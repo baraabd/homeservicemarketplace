@@ -5,22 +5,27 @@ const { spawnSync } = require('node:child_process');
 const { readApiEnvironment } = require('./api-endpoint.cjs');
 const ROOT = path.resolve(__dirname, '../..');
 
-const LOCAL_SCANNER = Object.freeze({
-  EVIDENCE_SCANNER_DRIVER: 'clamav',
-  EVIDENCE_SCAN_WORKER_ENABLED: 'true',
-  EVIDENCE_SCAN_INTERVAL_MS: '5000',
-  CLAMAV_HOST: '127.0.0.1',
-  CLAMAV_PORT: '3310',
-});
+// All native entry points use the API file precedence. Do not copy secrets
+// from those files into other processes or trust a stale shell storage override.
+async function nativeApiEnvironment(root, environment) {
+  const files = await readApiEnvironment(root, {});
+  for (const source of [files, environment]) {
+    if (
+      ['production', 'staging'].includes(source.NODE_ENV) ||
+      ['prod', 'production', 'staging'].includes(source.APP_ENV)
+    ) {
+      throw new Error('Local API development cannot run with a production or staging environment.');
+    }
+  }
+  return { ...files, ...environment, STORAGE_DRIVER: 'b2' };
+}
 
-/** This launcher is for native local development, never production or remote databases. */
-function reviewEnvironment(input) {
+function assertLocalDevelopmentTarget(input) {
   if (
     (input.NODE_ENV && input.NODE_ENV !== 'development') ||
     (input.APP_ENV && input.APP_ENV !== 'dev')
-  ) {
+  )
     throw new Error('review-runtime-local-development-only');
-  }
   let database;
   try {
     database = new URL(input.DATABASE_URL);
@@ -31,20 +36,47 @@ function reviewEnvironment(input) {
     !['postgres:', 'postgresql:'].includes(database.protocol) ||
     !['localhost', '127.0.0.1', '[::1]'].includes(database.hostname) ||
     [...database.searchParams.keys()].some((key) => /^(host|hostaddr)$/i.test(key))
-  ) {
+  )
     throw new Error('review-runtime-local-database-required');
+}
+
+function nativeSettings(values, requireScanner = false) {
+  assertLocalDevelopmentTarget(values);
+  const missing = ['B2_BUCKET', 'B2_KEY_ID', 'B2_APPLICATION_KEY'].filter(
+    (key) => !values[key]?.trim(),
+  );
+  if (missing.length)
+    throw new Error(
+      'Local API requires private Backblaze B2 settings. Missing ' + missing.join(', '),
+    );
+  const storage = { STORAGE_DRIVER: 'b2', NATIVE_LOCAL_MEDIA: 'false' };
+  const host = values.CLAMAV_HOST?.trim();
+  const directory = values.CLAMAV_TLS_DIR?.trim();
+  if (!requireScanner && !host && !directory) {
+    // All non-review features can continue using B2 while a server is provisioned.
+    return { ...storage, EVIDENCE_SCANNER_DRIVER: 'none', EVIDENCE_SCAN_WORKER_ENABLED: 'false' };
   }
-  if (input.STORAGE_DRIVER && input.STORAGE_DRIVER !== 'local') {
-    throw new Error('review-runtime-local-storage-required');
-  }
-  return { ...input, NODE_ENV: 'development', APP_ENV: 'dev', ...LOCAL_SCANNER };
+  if (!host || !directory)
+    throw new Error(
+      'review-runtime-online-scanner-required. Configure CLAMAV_HOST and CLAMAV_TLS_DIR.',
+    );
+  return {
+    ...storage,
+    EVIDENCE_SCANNER_DRIVER: 'clamav',
+    EVIDENCE_SCAN_WORKER_ENABLED: 'true',
+    EVIDENCE_SCAN_INTERVAL_MS: values.EVIDENCE_SCAN_INTERVAL_MS || '5000',
+    CLAMAV_PORT: values.CLAMAV_PORT || '443',
+  };
+}
+
+function reviewEnvironment(input, inherited = input) {
+  return { ...inherited, NODE_ENV: 'development', APP_ENV: 'dev', ...nativeSettings(input, true) };
 }
 
 function run(command, args, env) {
-  // Only constant repository commands go through cmd.exe, never user input or secrets.
   const options = { cwd: ROOT, env, stdio: 'inherit' };
   const result =
-    process.platform === 'win32' && command === 'pnpm'
+    process.platform === 'win32'
       ? spawnSync(
           'cmd.exe',
           ['/d', '/s', '/c', 'pnpm --filter @homeservicemarketplace/api dev:clean'],
@@ -55,95 +87,68 @@ function run(command, args, env) {
     throw new Error('review-runtime-command-failed');
 }
 
-function startReviewScanner({
+// Probe the same compiled transport used by the API, with synthetic bytes only.
+// This command never starts a local scanner or sends B2 credentials to ClamAV.
+async function verifyOnline(values) {
+  const build = path.join(ROOT, 'apps/api/dist');
+  let Scanner, access, checkAccess;
+  try {
+    Scanner = require(
+      path.join(build, 'modules/provider/verification/media/clamav-scanner.adapter.js'),
+    ).ClamAvMalwareScanner;
+    access = require(path.join(build, 'infrastructure/storage/b2-connection.js'));
+    checkAccess = require('./check-b2.cjs').checkAccess;
+  } catch {
+    throw new Error('review-runtime-build-required. Run pnpm b2:prepare.');
+  }
+  const config = { get: (name) => values[name] };
+  try {
+    const scanner = new Scanner(config);
+    if ((await scanner.ping(AbortSignal.timeout(8000))) !== 'PONG\0') throw new Error();
+    const verdict = await scanner.scan({
+      assetId: 'readiness',
+      bytes: Buffer.from('HSM scanner readiness check'),
+    });
+    if (verdict.state !== 'CLEAN') throw new Error();
+  } catch {
+    throw new Error(
+      'review-runtime-online-scanner-unavailable. Check CLAMAV_HOST, CLAMAV_PORT, CLAMAV_TLS_DIR and server health.',
+    );
+  }
+  try {
+    await checkAccess(config, access);
+  } catch {
+    throw new Error('review-runtime-b2-unavailable. Run node scripts/dev/check-b2.cjs --access.');
+  }
+  console.log('Online ClamAV scan passed. Private B2 bucket access verified.');
+}
+
+async function runReview({
+  root = ROOT,
   environment = process.env,
-  inspect = spawnSync,
-  execute = run,
+  verify = verifyOnline,
+  launch = run,
 } = {}) {
-  // A remote Docker engine could report a healthy remote container while an
-  // unrelated process owns the local port. Only use a local Docker socket.
-  let endpoint = environment.DOCKER_HOST;
-  if (!endpoint || environment.DOCKER_CONTEXT) {
-    const context = inspect(
-      'docker',
-      ['context', 'inspect', '--format', '{{.Endpoints.docker.Host}}'],
-      { encoding: 'utf8', windowsHide: true, timeout: 5000, env: environment },
-    );
-    endpoint = context.status === 0 ? context.stdout?.trim() : undefined;
-  }
-  if (!endpoint || !/^(?:unix|npipe):\/\//i.test(endpoint)) {
-    throw new Error('review-runtime-local-docker-required');
-  }
-  // Start only this project's scanner. Never trust a listener just because port
-  // 3310 is open, or pass API env file values to Compose as process variables.
-  console.log('Waiting for local ClamAV. The first launch may take several minutes.');
-  execute(
-    'docker',
-    [
-      'compose',
-      '-p',
-      'hsm-review',
-      '-f',
-      'infra/docker/docker-compose.review.yml',
-      'up',
-      '-d',
-      '--wait',
-      '--wait-timeout',
-      '300',
-      'clamav',
-    ],
-    environment,
-  );
-  console.log('Local ClamAV ready. Identity scans are enabled.');
+  const values = await nativeApiEnvironment(root, environment);
+  const api = reviewEnvironment(values, environment);
+  await verify({ ...values, ...api });
+  launch('pnpm', ['--filter', '@homeservicemarketplace/api', 'dev:clean'], api);
 }
 
-/** Upgrade the legacy sample's none/false defaults only on native development.
- * Preserve explicit shell overrides and custom scanner configurations. */
-function nativeScannerSettings(values, environment, start, warn = console.warn) {
-  if (
-    !start ||
-    (values.HSM_LOCAL_REVIEW ?? 'auto') !== 'auto' ||
-    environment.EVIDENCE_SCANNER_DRIVER !== undefined ||
-    environment.EVIDENCE_SCAN_WORKER_ENABLED !== undefined ||
-    (values.EVIDENCE_SCANNER_DRIVER ?? 'none') !== 'none' ||
-    (values.EVIDENCE_SCAN_WORKER_ENABLED ?? 'false') !== 'false' ||
-    values.CLAMAV_HOST ||
-    values.CLAMAV_PORT ||
-    (values.EVIDENCE_SCAN_INTERVAL_MS && values.EVIDENCE_SCAN_INTERVAL_MS !== '60000')
-  )
-    return {};
-  try {
-    reviewEnvironment(values);
-  } catch {
-    // Includes tests, remote databases and non-local storage configurations.
-    return {};
-  }
-  try {
-    start();
-    return LOCAL_SCANNER;
-  } catch {
-    warn(
-      'Identity review paused. Check Docker Desktop and port 3310, then restart the API. Pending documents stay locked.',
-    );
-    return {};
-  }
-}
-
-async function main() {
-  // The explicit launcher requires a healthy scanner. It reads the same file
-  // precedence as the native watcher, including apps/api/.env.local.
-  reviewEnvironment(await readApiEnvironment(ROOT));
-  startReviewScanner();
-  run('pnpm', ['--filter', '@homeservicemarketplace/api', 'dev:clean'], {
-    ...process.env,
-    ...LOCAL_SCANNER,
-  });
-}
-
-module.exports = { reviewEnvironment, nativeScannerSettings, startReviewScanner };
+module.exports = {
+  assertLocalDevelopmentTarget,
+  nativeApiEnvironment,
+  nativeSettings,
+  reviewEnvironment,
+  runReview,
+  verifyOnline,
+};
 if (require.main === module) {
-  main().catch((error) => {
-    console.error(error instanceof Error ? error.message : 'review-runtime-failed');
+  runReview().catch((error) => {
+    const controlled = /^(review-runtime-|Local API |An API environment file)/u.test(
+      error?.message,
+    );
+    console.error(controlled ? error.message : 'review-runtime-failed');
     process.exitCode = 1;
   });
 }

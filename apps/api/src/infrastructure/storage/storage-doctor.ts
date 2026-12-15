@@ -26,7 +26,7 @@ export const STORAGE_DOCTOR_SCHEMA = 'hsm.storage-doctor/v1';
 
 export interface NamespaceDiagnosis {
   namespace: StorageNamespace;
-  driver: 'local' | 's3';
+  driver: 'local' | 's3' | 'b2';
   /** Local: how the root was resolved. S3: a bucket fingerprint. */
   rootSource?: ResolvedLocalRoot['source'];
   /** Relative explicit configuration still depends on the launch directory. */
@@ -59,7 +59,11 @@ const S3_BUCKETS: Array<{ namespace: StorageNamespace; env: string }> = [
 
 export async function diagnoseStorage(config: ConfigLike): Promise<StorageDiagnosis> {
   const namespaces =
-    config.get('STORAGE_DRIVER') === 's3' ? await diagnoseS3(config) : await diagnoseLocal(config);
+    config.get('STORAGE_DRIVER') === 'b2'
+      ? await diagnoseB2(config)
+      : config.get('STORAGE_DRIVER') === 's3'
+        ? await diagnoseS3(config)
+        : await diagnoseLocal(config);
   return {
     schema: STORAGE_DOCTOR_SCHEMA,
     namespaces,
@@ -153,5 +157,35 @@ async function diagnoseS3(config: ConfigLike): Promise<NamespaceDiagnosis[]> {
     return out;
   } finally {
     client.destroy();
+  }
+}
+
+// B2 has a pinned bucket identity and deterministic logical roots. Inspect its
+// authenticated ACL, without writing markers or listing customer documents.
+async function diagnoseB2(config: ConfigLike): Promise<NamespaceDiagnosis[]> {
+  const { connectB2, assertB2Private } = await import('./b2-connection');
+  const driver = 'b2' as const;
+  try {
+    const target = await connectB2(config);
+    try {
+      await assertB2Private(target);
+      return S3_BUCKETS.map(({ namespace }) => ({
+        namespace,
+        driver,
+        marker: 'verified',
+        bucketRef: bucketRef(target.bucketId),
+        rootId: bucketRef(target.bucketId + '/' + namespace),
+      }));
+    } finally {
+      target.client.destroy();
+    }
+  } catch (error) {
+    return S3_BUCKETS.map(({ namespace }) => ({
+      namespace,
+      driver,
+      marker: 'unverifiable',
+      rootId: null,
+      outcome: classifyStorageFault(error),
+    }));
   }
 }

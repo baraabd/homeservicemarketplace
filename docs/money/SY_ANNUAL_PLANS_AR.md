@@ -48,17 +48,17 @@
 
 ## تجربة محلية على Windows
 
-من جذر المستودع وفي بيئة التطوير المحلية فقط، بعد التحقق من أن ملفات البيئة تشير إلى قاعدة التطوير نفسها، شغّل PostgreSQL وRedis ثم طبّق الهجرات المعلّقة. أوقف نسخة API السابقة أولًا لتحرير المنفذ. يشغّل الأمر الأخير فاحص ClamAV عبر Docker ونسخة API بتخزين محلي. إن كنت تستخدم تخزينًا مختلفًا، اضبط اتصال الفاحص في بيئتك الحالية بدل تغيير موقع الملفات.
+أوقف نسخة API السابقة وPrisma Studio، ثم راجع [إعداد B2 وفاحص ClamAV البعيد](../development/backblaze-b2.md). يستخدم الفحص خادمًا مستقلًا بشهادات متبادلة. تبقى PostgreSQL وRedis على جهازك. إذا كنت تبدأ من قاعدة عليها جميع الترحيلات الـ99 حتى تحديث الباقات، شغّل الأوامر التالية من جذر المشروع.
 
 ```powershell
 pnpm install --frozen-lockfile
 pnpm docker:up
-pnpm --filter @homeservicemarketplace/database generate
-pnpm --filter @homeservicemarketplace/database migrate:deploy
-node --env-file=.env scripts/dev/review-runtime.cjs
+pnpm b2:prepare
+pnpm b2:migrate
+pnpm dev:review
 ```
 
-في نافذة ثانية شغّل `pnpm --filter @homeservicemarketplace/web dev`. لاستخدام زر تحليل الأرقام، ثبّت Tesseract مع نموذجَي `eng` و`ara` وأتح الأمر `tesseract` لعملية API قبل تشغيلها. تعمل المراجعة اليدوية حتى عند تعذّر التحليل. لا تُرسل صور الإيصالات إلى خدمة خارجية.
+في نافذة ثانية شغّل `pnpm --filter @homeservicemarketplace/web dev`. لاستخدام زر تحليل الأرقام، ثبّت Tesseract مع نموذجَي `eng` و`ara` وأتح الأمر `tesseract` لعملية API قبل تشغيلها. تعمل المراجعة اليدوية حتى عند تعذّر التحليل. يعمل تحليل الأرقام على خادم API. يُرسل الإيصال إلى خادم الفحص الموثوق، وتُحفظ النسخة المقبولة في الحاوية الخاصة على B2.
 
 ## مراجعة الطلب
 

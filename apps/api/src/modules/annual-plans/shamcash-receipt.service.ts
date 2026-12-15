@@ -1,9 +1,6 @@
 import { Injectable, Inject } from '@nestjs/common';
 import type { PrismaTx } from '@homeservicemarketplace/database';
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 
 import { TransactionRunner } from '../../infrastructure/prisma/transaction.runner';
 import {
@@ -13,7 +10,7 @@ import {
 import { AppError } from '../../shared/errors/app-error';
 import { AuditService } from '../iam/audit/audit.service';
 import { hasCurrentAdminMembership } from '../iam/authorization/current-admin';
-import { readReceiptBytes } from '../money/manual-review/receipt-upload.service';
+import { readReceiptBytes, writeReceiptBytes } from '../money/manual-review/receipt-upload.service';
 import { validateEvidenceBytes } from '../provider/verification/media/evidence-validation';
 import {
   MALWARE_SCANNER_PORT,
@@ -116,22 +113,10 @@ export class ShamCashReceiptService {
       sizeBytes: evidence.length,
       sha256: createHash('sha256').update(evidence).digest('hex'),
     };
-    const directory = await mkdtemp(join(tmpdir(), 'hsm-shamcash-'));
     try {
-      const sourcePath = join(directory, 'receipt');
-      await writeFile(sourcePath, evidence, { mode: 0o600, flag: 'wx' });
-      await this.objects
-        .putObjectFromFile({
-          key: receipt.storageKey,
-          sourcePath,
-          sizeBytes: receipt.sizeBytes,
-          contentType: receipt.declaredMimeType,
-        })
-        .catch(() => {
-          throw unavailable('STORAGE_UNAVAILABLE');
-        });
-    } finally {
-      await rm(directory, { force: true, recursive: true });
+      await writeReceiptBytes(this.objects, receipt.storageKey, receipt.declaredMimeType, evidence);
+    } catch {
+      throw unavailable('STORAGE_UNAVAILABLE');
     }
     return receipt;
   }

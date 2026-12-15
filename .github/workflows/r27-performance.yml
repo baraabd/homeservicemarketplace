@@ -34,7 +34,7 @@ concurrency:
 # The QR card dependency is matched on both historical runtimes. See
 # docs/performance/post-r18/ANNUAL_CONTROLS_20261213.md.
 env:
-  R27_BASELINE_SHA: 97afcc9837a9074058bda2fc351c5af03aa4add1
+  R27_BASELINE_SHA: 09c4bdc2d22fcfe8599d74e7f1b9b69cd79fd589
   R27_CANDIDATE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
 
 jobs:

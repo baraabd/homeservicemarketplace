@@ -114,6 +114,16 @@ services:
 
       DATABASE_URL: postgresql://postgres:postgres@postgres:5432/hsm_prodsmoke
 
+      # This isolated scanner test must never inherit development B2 keys
+      # or mount the developer's remote scanner credentials.
+      STORAGE_DRIVER: local
+      LOCAL_STORAGE_DIR: /var/lib/hsm/media
+      RESTRICTED_STORAGE_DIR: /var/lib/hsm/restricted
+      B2_BUCKET: !reset null
+      B2_KEY_ID: !reset null
+      B2_APPLICATION_KEY: !reset null
+      CLAMAV_TLS_DIR: !reset null
+
       # A real scanner. `test` is rejected at boot when NODE_ENV=production —
       # asserted by the smoke rather than assumed.
       EVIDENCE_SCANNER_DRIVER: clamav
@@ -156,8 +166,12 @@ services:
       # supplies its own.
       JWT_ACCESS_SECRET: prod-smoke-only-not-a-real-secret-00000000
       MEDIA_SIGNING_SECRET: prod-smoke-only-media-signing-00000000
+    volumes: !override
+      - media_data:/var/lib/hsm/media
+      - restricted_data:/var/lib/hsm/restricted
     ports: !override
       - '4000'
 
 volumes:
   media_data:
+  restricted_data:

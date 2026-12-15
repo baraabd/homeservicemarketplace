@@ -1,3 +1,4 @@
+import { B2RestrictedStorageAdapter } from './infrastructure/storage/b2-storage.adapter';
 import { MetricsService } from './infrastructure/telemetry/metrics.service';
 import { TelemetryService } from './infrastructure/telemetry/telemetry.service';
 import 'reflect-metadata';
@@ -54,9 +55,11 @@ export async function runDisputeWorker(env: NodeJS.ProcessEnv = process.env) {
   const cipher = new WorkspaceCipher(config);
   if (c.DISPUTE_WORKER_MODE === 'enforce') cipher.ready();
   const objects =
-    c.STORAGE_DRIVER === 's3'
-      ? new S3RestrictedStorageAdapter(config, telemetry)
-      : new LocalDiskRestrictedStorageAdapter(config);
+    c.STORAGE_DRIVER === 'b2'
+      ? new B2RestrictedStorageAdapter(config, db, telemetry)
+      : c.STORAGE_DRIVER === 's3'
+        ? new S3RestrictedStorageAdapter(config, telemetry)
+        : new LocalDiskRestrictedStorageAdapter(config);
   const scanner =
     c.DISPUTE_WORKER_MODE === 'shadow'
       ? new UnconfiguredMalwareScanner()

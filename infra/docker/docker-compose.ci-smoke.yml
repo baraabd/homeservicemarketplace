@@ -1,0 +1,27 @@
+# Disposable smoke fixture. scripts/ci/compose-smoke.sh checks the hosted
+# runner context before loading this override or removing its test volumes.
+services:
+  api:
+    environment:
+      NODE_ENV: test
+      APP_ENV: test
+      JWT_ACCESS_SECRET: disposable-smoke-only-jwt-secret-000000
+      MEDIA_SIGNING_SECRET: disposable-smoke-only-media-secret-000000
+      STORAGE_DRIVER: local
+      LOCAL_STORAGE_DIR: /var/lib/hsm/media
+      RESTRICTED_STORAGE_DIR: /var/lib/hsm/restricted
+      B2_BUCKET: !reset null
+      B2_KEY_ID: !reset null
+      B2_APPLICATION_KEY: !reset null
+      EVIDENCE_SCANNER_DRIVER: none
+      EVIDENCE_SCAN_WORKER_ENABLED: 'false'
+      CLAMAV_HOST: !reset null
+      CLAMAV_PORT: !reset null
+      CLAMAV_TLS_DIR: !reset null
+    volumes: !override
+      - media_data:/var/lib/hsm/media
+      - restricted_data:/var/lib/hsm/restricted
+
+volumes:
+  media_data:
+  restricted_data:

@@ -1,6 +1,7 @@
 import { Global, Module } from '@nestjs/common';
 import { ConfigModule as NestConfigModule } from '@nestjs/config';
 
+import { applicationStorage } from './application-storage';
 import { AppConfigService } from './app-config.service';
 import { validateEnv } from './env.validation';
 
@@ -11,7 +12,7 @@ import { validateEnv } from './env.validation';
       isGlobal: true,
       cache: true,
       envFilePath: ['.env.local', '.env', '../../.env.local', '../../.env'],
-      validate: (raw) => validateEnv(raw),
+      validate: (raw) => validateEnv(applicationStorage(raw)),
     }),
   ],
   providers: [AppConfigService],
