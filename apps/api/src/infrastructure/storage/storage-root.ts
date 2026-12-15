@@ -133,7 +133,7 @@ export interface ResolvedLocalRoot {
 export function resolveLocalRoot(
   configured: string | undefined,
   defaultDirName: string,
-  options: { nativeNamespace?: 'public' | 'restricted' } = {},
+  options: { nativeNamespace?: () => 'public' | 'restricted' | undefined } = {},
 ): ResolvedLocalRoot {
   // A copied Compose setting on native Windows resolves to e.g. C:\var,
   // outside the project. Only ignore the two known Linux container paths
@@ -172,9 +172,12 @@ export function resolveLocalRoot(
     if (!canonicalEmpty && !legacyEmpty) {
       // A single-root consumer (including the storage doctor) must still
       // refuse ambiguity. Native adapters check both stores for each key.
+      // Only ask for dev settings here. Workers with an explicit root use
+      // a strict configuration that deliberately excludes those settings.
+      const namespace = options.nativeNamespace?.();
       if (
-        (options.nativeNamespace === 'public' && defaultDirName === '.media-uploads') ||
-        (options.nativeNamespace === 'restricted' && defaultDirName === '.restricted-uploads')
+        (namespace === 'public' && defaultDirName === '.media-uploads') ||
+        (namespace === 'restricted' && defaultDirName === '.restricted-uploads')
       ) {
         return { path: canonical, legacyPath: legacy, source: 'workspace-default' };
       }

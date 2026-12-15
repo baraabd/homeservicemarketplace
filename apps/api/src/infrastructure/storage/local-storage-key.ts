@@ -42,11 +42,6 @@ export function resolveLocalObject(
   key: string,
 ) {
   validateKey(key);
-  const native =
-    config.get('NATIVE_LOCAL_MEDIA') === true &&
-    config.get('NODE_ENV') === 'development' &&
-    config.get('APP_ENV') === 'dev' &&
-    config.get('STORAGE_DRIVER') === 'local';
   const restricted = namespace === 'restricted';
   const eligible = restricted
     ? /^verification\/[^/]+\/[^/]+$/u.test(key)
@@ -54,7 +49,16 @@ export function resolveLocalObject(
   const { path: canonical, legacyPath: legacy } = resolveLocalRoot(
     config.get(restricted ? 'RESTRICTED_STORAGE_DIR' : 'LOCAL_STORAGE_DIR'),
     restricted ? '.restricted-uploads' : '.media-uploads',
-    { nativeNamespace: native && eligible ? namespace : undefined },
+    {
+      nativeNamespace: () =>
+        eligible &&
+        config.get('NATIVE_LOCAL_MEDIA') === true &&
+        config.get('NODE_ENV') === 'development' &&
+        config.get('APP_ENV') === 'dev' &&
+        config.get('STORAGE_DRIVER') === 'local'
+          ? namespace
+          : undefined,
+    },
   );
   if (!legacy) return { root: canonical, path: keyPathWithinRoot(canonical, key) };
 

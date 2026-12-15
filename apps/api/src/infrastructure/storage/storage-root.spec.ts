@@ -455,13 +455,19 @@ describe('storage root identity (R20)', () => {
       await expect(worker.eraseObject(KEY)).rejects.toThrow('restricted-erasure-unconfirmed');
     });
 
-    it('certifies erasure in the root the evidence was written to, from a second instance', async () => {
+    it('certifies erasure from a worker with only the explicit restricted root', async () => {
       const api = new LocalDiskRestrictedStorageAdapter(config({ RESTRICTED_STORAGE_DIR: root }));
-      const worker = new LocalDiskRestrictedStorageAdapter(
-        config({ RESTRICTED_STORAGE_DIR: root }),
-      );
+      // Independent workers reject keys outside their narrow configuration.
+      const worker = new LocalDiskRestrictedStorageAdapter({
+        get: (name: string) => {
+          if (name !== 'RESTRICTED_STORAGE_DIR') throw new Error('unexpected-worker-setting');
+          return root;
+        },
+      } as unknown as AppConfigService);
       await put(api);
       expect((await api.describeRoot()).rootId).toBe((await worker.describeRoot()).rootId);
+      expect(await worker.head(KEY)).toEqual({ sizeBytes: BYTES.length });
+      expect(await text(await worker.openReadStream(KEY))).toBe(BYTES.toString());
       await expect(worker.eraseObject(KEY)).resolves.toEqual({
         scope: 'PRIMARY_OBJECT_AND_VERSIONS',
         verifiedAbsent: true,
