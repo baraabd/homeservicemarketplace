@@ -18,16 +18,16 @@ const WORK_DATE =
 const QUOTE = /^(?:[1-9]\d{0,6}|[1-9]\d{0,2}(?:[,٬. ]\d{3}){1,2})(?:[.,]\d{1,2})?$/;
 const CURRENCY = /^(?:SAR|SYP|SEK|CAD|USD|ليرة|ل\.س|ريال|ر\.س|kr|\$)(?!\p{L})/iu;
 
-function isQuotedPrice(match: RegExpExecArray): boolean {
-  const amounts = match[0].split(/\p{Pd}/u);
+function isQuotedPrice(value: string, index: number, input: string): boolean {
+  const amounts = normalizeDigits(value).split(/\p{Pd}/u);
   if (amounts.length > 2 || !amounts.every((amount) => QUOTE.test(amount.trim()))) return false;
-  const end = match.index + match[0].length;
+  const end = index + value.length;
   // Only inspect the adjacent token, even in a long list of prices.
   const windowSize = 16;
-  const suffix = match.input.slice(end, end + windowSize).trimStart();
+  const suffix = input.slice(end, end + windowSize).trimStart();
   const prefix =
-    match.input
-      .slice(Math.max(0, match.index - windowSize), match.index)
+    input
+      .slice(Math.max(0, index - windowSize), index)
       .trimEnd()
       .split(/\s/u)
       .pop() ?? '';
@@ -44,7 +44,25 @@ export function containsExternalContact(raw: string): boolean {
   // legitimately have seven digits. Don't exempt a national or +prefix number.
   const withoutTimes = value.replace(/\b(?:[01]?\d|2[0-3]):[0-5]\d\b/gu, '#');
   for (const match of withoutTimes.matchAll(PHONE_CANDIDATE)) {
-    if (!WORK_DATE.test(match[0]) && !isQuotedPrice(match)) return true;
+    if (!WORK_DATE.test(match[0]) && !isQuotedPrice(match[0], match.index, match.input))
+      return true;
   }
   return false;
+}
+
+/** Keep usable work instructions on provider-facing previews of existing
+ * customer requests. Never change the owner's original request. */
+export function publicJobText(value: string | null): string | null {
+  if (!value || !containsExternalContact(value)) return value;
+  const masked = value
+    .replace(PHONE_CANDIDATE, (candidate, index: number) =>
+      isQuotedPrice(candidate, index, value) || !containsExternalContact(candidate)
+        ? candidate
+        : '…',
+    )
+    .replace(/\S+/gu, (word) =>
+      contactLinkIssue(word) || CONTACT_CHANNEL.test(word) ? '…' : word,
+    );
+  // Disguised contacts can span several words or include invisible separators.
+  return containsExternalContact(masked) ? null : masked;
 }

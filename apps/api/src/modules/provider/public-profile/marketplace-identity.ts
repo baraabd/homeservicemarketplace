@@ -14,3 +14,8 @@ export function publicProviderIdentity(
     avatarUrl: publicAvatarUrl(provider.profileImageUrl ?? provider.avatarUrl),
   };
 }
+
+/** Persist a safe name before notification fan-out to the customer's devices. */
+export function providerNotificationName(displayName: string): string {
+  return publicMarketplaceText(displayName) ?? 'A provider';
+}

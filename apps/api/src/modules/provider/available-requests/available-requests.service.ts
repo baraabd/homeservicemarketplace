@@ -1,6 +1,7 @@
+import { publicCustomerIdentity } from '../../../shared/identity/marketplace-contact';
 import { Injectable } from '@nestjs/common';
 import type { PrismaTx } from '@homeservicemarketplace/database';
-import { APPROVED_CURRENCY_SCALES } from '@homeservicemarketplace/contracts';
+import { APPROVED_CURRENCY_SCALES, publicJobText } from '@homeservicemarketplace/contracts';
 import { providerCountry, requestCurrency } from '../../../shared/geo/market-pricing';
 import type {
   ProviderAvailableRequestDetail,
@@ -246,8 +247,8 @@ function toSummary(
           labelAr: row.category.labelAr,
         }
       : null,
-    customServiceText: row.customServiceText,
-    description: row.description,
+    customServiceText: publicJobText(row.customServiceText),
+    description: publicJobText(row.description),
     media,
     scheduleType: row.scheduleType,
     scheduledAt: row.scheduledAt ? row.scheduledAt.toISOString() : null,
@@ -272,10 +273,7 @@ function toSummary(
 function toSeekerPreview(
   user: ServiceRequestForProvider['seeker'],
 ): ProviderAvailableRequestSeekerPreview {
-  const first = (user.firstName ?? '').trim();
-  const last = (user.lastName ?? '').trim();
-  const lastInitial = last.length > 0 ? `${last[0].toUpperCase()}.` : '';
-  const publicLabel = [first, lastInitial].filter(Boolean).join(' ') || 'Customer';
+  const { displayName: publicLabel } = publicCustomerIdentity(user);
   return {
     publicLabel,
     // Reputation source not implemented yet — explicit null on the

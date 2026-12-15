@@ -1,4 +1,4 @@
-import { containsExternalContact } from '@homeservicemarketplace/contracts';
+import { containsExternalContact, publicJobText } from '@homeservicemarketplace/contracts';
 import { assertInAppMessage, publicMarketplaceText } from './marketplace-contact';
 
 describe('marketplace contact policy', () => {
@@ -25,6 +25,7 @@ describe('marketplace contact policy', () => {
     'https://example.test/contact',
   ])('does not publish or accept external contact %j', (body) => {
     expect(containsExternalContact(body)).toBe(true);
+    expect(containsExternalContact(publicJobText(body) ?? '')).toBe(false);
     expect(publicMarketplaceText(body)).toBeNull();
     expect(() => assertInAppMessage(body)).toThrow(
       expect.objectContaining({
@@ -56,7 +57,12 @@ describe('marketplace contact policy', () => {
   ])('preserves ordinary work details %j', (body) => {
     expect(containsExternalContact(body)).toBe(false);
     expect(() => assertInAppMessage(body)).not.toThrow();
+    expect(publicJobText(body)).toBe(body);
     expect(publicMarketplaceText(' ' + body + ' ')).toBe(body);
+  });
+
+  it('preserves the quoted price in a description with a phone number', () => {
+    expect(publicJobText('السعر ١٬٠٠٠٬٠٠٠ ل.س رقم ٠٩١٢٣٤٥٦٧٨')).toBe('السعر ١٬٠٠٠٬٠٠٠ ل.س رقم …');
   });
 
   it('omits absent optional profile fields', () => {

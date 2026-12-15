@@ -1,3 +1,4 @@
+import { publicRating } from '../provider/public-profile/public-profile-projection';
 import type { ProviderBidSummary } from '@homeservicemarketplace/contracts';
 import type { ProviderProfile } from '@homeservicemarketplace/database';
 import { publicProviderIdentity } from '../provider/public-profile/marketplace-identity';
@@ -7,7 +8,7 @@ export function toProviderSummary(p: ProviderProfile): ProviderBidSummary {
   return {
     id: p.id,
     ...publicProviderIdentity(p),
-    ratingAvg: p.ratingAvg,
+    ratingAvg: publicRating(p.ratingAvg),
     reviewCount: p.reviewCount,
     completedJobs: p.completedJobs,
     verified: p.verificationState === 'VERIFIED',

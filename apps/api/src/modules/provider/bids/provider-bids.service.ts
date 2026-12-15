@@ -1,3 +1,4 @@
+import { providerNotificationName } from '../public-profile/marketplace-identity';
 import { assertInAppMessage } from '../../../shared/identity/marketplace-contact';
 import {
   providerMessageAccess,
@@ -26,7 +27,11 @@ import { ServiceRequestRepository } from '../../../infrastructure/persistence/re
 import { ServiceRequestEventRepository } from '../../../infrastructure/persistence/requests/service-request-event.repository';
 import { TransactionRunner } from '../../../infrastructure/prisma/transaction.runner';
 import { AppError } from '../../../shared/errors/app-error';
-import { AmountUnitError, parseApprovedBidAmount } from '@homeservicemarketplace/contracts';
+import {
+  AmountUnitError,
+  parseApprovedBidAmount,
+  publicJobText,
+} from '@homeservicemarketplace/contracts';
 import { NotificationsService } from '../../notifications/notifications.service';
 import {
   constrainsAnything,
@@ -163,7 +168,7 @@ export class ProviderBidsService {
           userId: request.seekerUserId,
           type: NotificationType.BID_RECEIVED,
           title: 'New bid received',
-          body: `${profile.displayName} bid on your request.`,
+          body: `${providerNotificationName(profile.displayName)} bid on your request.`,
           resourceType: NotificationResourceType.BID,
           resourceId: created.id,
           deepLink: `/home/requests/${input.requestId}/bids/${created.id}`,
@@ -308,8 +313,8 @@ function myBidSummary(
             labelAr: request.category.labelAr,
           }
         : null,
-      customServiceText: request.customServiceText,
-      description: request.description,
+      customServiceText: publicJobText(request.customServiceText),
+      description: publicJobText(request.description),
       city: snapshot.city ?? '',
       country: snapshot.country ?? '',
       ...requestDistance(origin, requestPoint(request)),

@@ -25,3 +25,17 @@ export function assertInAppMessage(body: string): void {
     );
   }
 }
+
+/** The request preview and chat header use the same abbreviated customer identity. */
+export function publicCustomerIdentity(
+  user?: { firstName: string | null; lastName: string | null } | null,
+) {
+  const first = publicMarketplaceText(user?.firstName) ?? '';
+  const last = publicMarketplaceText(user?.lastName) ?? '';
+  const lastInitial = last.length > 0 ? `${last[0].toUpperCase()}.` : '';
+  return {
+    displayName: [first, lastInitial].filter(Boolean).join(' ') || 'Customer',
+    initials: `${first[0] ?? 'C'}${last[0] ?? ''}`.toUpperCase().slice(0, 2),
+    avatarUrl: null,
+  };
+}

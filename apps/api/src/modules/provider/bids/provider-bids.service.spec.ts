@@ -210,6 +210,20 @@ describe('ProviderBidsService.submit', () => {
     expect(mocks.notifications.createForUser).not.toHaveBeenCalled();
   });
 
+  it('does not deliver an external contact through a provider name in a notification', async () => {
+    const mocks = makeMocks({ profile: makeProfile({ displayName: 'Ada +963 912 345 678' }) });
+    await makeService(mocks).submit('user-provider-1', {
+      requestId: 'req-1',
+      amountDecimal: '45.00',
+      currency: 'SAR',
+      pricingType: 'HOURLY',
+    });
+    expect(mocks.notifications.createForUser).toHaveBeenCalledWith(
+      expect.objectContaining({ body: 'A provider bid on your request.' }),
+      undefined,
+    );
+  });
+
   it('creates a PENDING bid and notifies the seeker on the happy path', async () => {
     const created = makeBid({ id: 'bid-new' });
     const mocks = makeMocks({ createdBid: created });

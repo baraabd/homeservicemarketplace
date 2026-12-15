@@ -406,6 +406,13 @@ describe('BidsService', () => {
   });
 
   // ─── provider summary mapping ─────────────────────────────────────────
+  it('rounds the same half-tenth average as the bidder profile', async () => {
+    const row = makeBid({}, makeProvider({ ratingAvg: 91 / 20, reviewCount: 20 }));
+    const mocks = makeMocks({ bids: { findSeekerBid: jest.fn().mockResolvedValue(row) } });
+    const bid = await makeService(mocks).detail('user-1', 'req-1', row.id);
+    expect(bid.provider.ratingAvg).toBe(4.6);
+  });
+
   it('provider summary maps every public field and excludes private ones', async () => {
     const provider = makeProvider({
       userId: 'leaky-user-id', // must NOT show up on the wire

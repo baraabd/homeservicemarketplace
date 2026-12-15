@@ -9,7 +9,11 @@ import type {
   ListProviderEarningsTransactionsResponse,
 } from '@homeservicemarketplace/contracts';
 
-import { APPROVED_CURRENCY_SCALES, isApprovedCurrency } from '@homeservicemarketplace/contracts';
+import {
+  APPROVED_CURRENCY_SCALES,
+  isApprovedCurrency,
+  publicJobText,
+} from '@homeservicemarketplace/contracts';
 
 import { summarizeBookedValue } from '../../../infrastructure/persistence/bookings/booked-value';
 import {
@@ -160,7 +164,7 @@ function toTransaction(row: ProviderBookingListRow): EarningsTransaction {
       categorySlug: row.request.category?.slug ?? null,
       categoryLabelEn: row.request.category?.labelEn ?? null,
       categoryLabelAr: row.request.category?.labelAr ?? null,
-      customServiceText: row.request.customServiceText,
+      customServiceText: publicJobText(row.request.customServiceText),
     },
     city: snapshot.city ?? '',
   };

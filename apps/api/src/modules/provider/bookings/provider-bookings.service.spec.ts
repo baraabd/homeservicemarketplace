@@ -352,6 +352,17 @@ describe('ProviderBookingsService', () => {
   });
 
   describe('start (SCHEDULED → IN_PROGRESS)', () => {
+    it('keeps external contact details out of booking notifications', async () => {
+      const ownedRow = makeBookingRow('SCHEDULED');
+      ownedRow.provider.displayName = 'Ada wa.me/contact';
+      const mocks = makeMocks({ ownedRow, reloadedRow: makeBookingRow('IN_PROGRESS') });
+      await makeService(mocks).start('user-provider-1', 'bk-1');
+      expect(mocks.notifications.createForUser).toHaveBeenCalledWith(
+        expect.objectContaining({ body: 'A provider started your booking.' }),
+        undefined,
+      );
+    });
+
     it('flips status, emits event, and writes a BOOKING_IN_PROGRESS notification to the seeker (Sprint 7.x)', async () => {
       const owned = makeBookingRow('SCHEDULED');
       const reloaded = makeBookingRow('IN_PROGRESS');

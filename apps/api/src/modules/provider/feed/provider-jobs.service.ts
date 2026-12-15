@@ -1,9 +1,10 @@
 import { Injectable } from '@nestjs/common';
-import type {
-  AddressSnapshot,
-  AvailableJobSummary,
-  ListAvailableJobsQuery,
-  ListAvailableJobsResponse,
+import {
+  publicJobText,
+  type AddressSnapshot,
+  type AvailableJobSummary,
+  type ListAvailableJobsQuery,
+  type ListAvailableJobsResponse,
 } from '@homeservicemarketplace/contracts';
 
 import { BidRepository } from '../../../infrastructure/persistence/bids/bid.repository';
@@ -134,8 +135,8 @@ function toSummary(
           labelAr: row.category.labelAr,
         }
       : null,
-    customServiceText: row.customServiceText,
-    description: row.description,
+    customServiceText: publicJobText(row.customServiceText),
+    description: publicJobText(row.description),
     scheduleType: row.scheduleType,
     scheduledAt: row.scheduledAt ? row.scheduledAt.toISOString() : null,
     location: {

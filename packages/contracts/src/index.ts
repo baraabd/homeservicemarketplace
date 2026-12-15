@@ -44,4 +44,4 @@ export {
 export type * from './technical-monitor';
 export type * from './annual-plans';
 export { includesPreBidChat, isAnnualMarket } from './annual-plans';
-export { containsExternalContact } from './marketplace-contact';
+export { containsExternalContact, publicJobText } from './marketplace-contact';
