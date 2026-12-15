@@ -14,7 +14,9 @@ const PEER = {
   userId: true,
   providerProfileId: true,
   role: true,
-  provider: { select: { displayName: true, initials: true, avatarUrl: true } },
+  provider: {
+    select: { displayName: true, initials: true, avatarUrl: true, profileImageUrl: true },
+  },
   user: { select: { firstName: true, lastName: true } },
 } as const;
 const SERVICE = { select: { category: { select: { labelEn: true, labelAr: true } } } } as const;
@@ -34,7 +36,7 @@ export type ConversationWithRelations = Prisma.ConversationGetPayload<{ include:
 export type ConversationPeer = Prisma.ConversationParticipantGetPayload<{ select: typeof PEER }>;
 
 // Opening a request composer alone should not notify the other participant.
-// After a bid, either participant may send the first message.
+// Entitlement to send the first message is checked by RequestInquiryPolicy.
 export const SENT_OR_NOT_INQUIRY: Prisma.ConversationWhereInput = {
   OR: [
     { bookingId: { not: null } },

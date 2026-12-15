@@ -1,3 +1,4 @@
+import * as contact from '../../../infrastructure/persistence/conversations/customer-contact';
 import * as market from '../available-requests/marketplace-access';
 import type {
   Bid,
@@ -157,11 +158,9 @@ function makeMocks(
       findOwnedByProvider: jest.fn().mockResolvedValue(ownedBid ?? null),
       setStatusIf: jest.fn().mockResolvedValue({ count: setStatusCount }),
       listForProvider: jest.fn().mockResolvedValue([]),
-      countByStatusForProvider: jest.fn().mockResolvedValue({
-        PENDING: 0,
-        ACCEPTED: 0,
-        REJECTED: 0,
-        WITHDRAWN: 0,
+      providerPageSummary: jest.fn().mockResolvedValue({
+        statusCounts: { PENDING: 0, ACCEPTED: 0, REJECTED: 0, WITHDRAWN: 0 },
+        contacted: new Set(),
       }),
       isCursorOwnedByProvider: jest.fn().mockResolvedValue(true),
     } as unknown as BidRepository,
@@ -201,6 +200,35 @@ function makeService(mocks: Mocks): ProviderBidsService {
 }
 
 describe('ProviderBidsService.submit', () => {
+  it('rejects contact details in a bid note without publishing or notifying', async () => {
+    const mocks = makeMocks({});
+    await expect(
+      makeService(mocks).submit('user-provider-1', {
+        requestId: 'req-1',
+        amountDecimal: '45.00',
+        currency: 'SAR',
+        pricingType: 'HOURLY',
+        note: 'تواصل معي واتساب ٠٩١٢٣٤٥٦٧٨',
+      }),
+    ).rejects.toMatchObject({ status: 400, details: { reason: 'EXTERNAL_CONTACT' } });
+    expect(mocks.bids.createForProvider).not.toHaveBeenCalled();
+    expect(mocks.notifications.createForUser).not.toHaveBeenCalled();
+  });
+
+  it('does not deliver an external contact through a provider name in a notification', async () => {
+    const mocks = makeMocks({ profile: makeProfile({ displayName: 'Ada +963 912 345 678' }) });
+    await makeService(mocks).submit('user-provider-1', {
+      requestId: 'req-1',
+      amountDecimal: '45.00',
+      currency: 'SAR',
+      pricingType: 'HOURLY',
+    });
+    expect(mocks.notifications.createForUser).toHaveBeenCalledWith(
+      expect.objectContaining({ body: 'A provider bid on your request.' }),
+      undefined,
+    );
+  });
+
   it('creates a PENDING bid and notifies the seeker on the happy path', async () => {
     const created = makeBid({ id: 'bid-new' });
     const mocks = makeMocks({ createdBid: created });
@@ -496,8 +524,29 @@ describe('ProviderBidsService.list', () => {
     expect(paid.items.map((row) => row.canMessage)).toEqual([true, false, false]);
     expect(market.canMessageOnPlan).toHaveBeenCalledTimes(1);
     jest.mocked(market.canMessageOnPlan).mockResolvedValue(false);
+    const conversations = jest
+      .spyOn(contact, 'customerContactedRequests')
+      .mockResolvedValue(new Set());
     const free = await service.list('user-provider-1', {});
     expect(free.items.every((row) => !row.canMessage)).toBe(true);
+    expect(free.items.map((row) => row.messageUnavailableReason)).toEqual([
+      'CUSTOMER_MESSAGE_REQUIRED',
+      undefined,
+      undefined,
+    ]);
+    jest.mocked(m.bids.providerPageSummary).mockResolvedValue({
+      statusCounts: { PENDING: 2, ACCEPTED: 0, REJECTED: 0, WITHDRAWN: 1 },
+      contacted: new Set(['req-1']),
+    });
+    const invited = await service.list('user-provider-1', {});
+    expect(invited.items.map((row) => row.canMessage)).toEqual([true, false, false]);
+    expect(conversations).not.toHaveBeenCalled();
+
+    conversations.mockResolvedValue(new Set(['req-1']));
+    const more = await service.list('user-provider-1', { cursor: 'owned' });
+    expect(more.items.map((row) => row.canMessage)).toEqual([true, false, false]);
+    expect(conversations).toHaveBeenCalledTimes(1);
+    expect(more).not.toHaveProperty('statusCounts');
   });
 
   it('publishes the rounded work-pin distance without address or coordinates in My Bids', async () => {
@@ -604,10 +653,16 @@ describe('ProviderBidsService.list', () => {
   it('returns owner-wide totals even when the selected status has no bids', async () => {
     const mocks = makeMocks();
     const counts = { PENDING: 0, ACCEPTED: 20, REJECTED: 2, WITHDRAWN: 1 };
-    jest.mocked(mocks.bids.countByStatusForProvider).mockResolvedValue(counts);
+    jest
+      .mocked(mocks.bids.providerPageSummary)
+      .mockResolvedValue({ statusCounts: counts, contacted: new Set() });
     const out = await makeService(mocks).list('user-provider-1', { status: 'PENDING', limit: 1 });
     expect(out).toEqual({ items: [], nextCursor: null, statusCounts: counts });
-    expect(mocks.bids.countByStatusForProvider).toHaveBeenCalledWith('pp-1', undefined);
+    expect(mocks.bids.providerPageSummary).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'pp-1' }),
+      [],
+      undefined,
+    );
   });
 
   it('emits nextCursor when more rows exist beyond the page', async () => {
@@ -645,9 +700,10 @@ describe('ProviderBidsService.list', () => {
     const mocks = makeMocks({});
     const out = await makeService(mocks).list('user-provider-1', { cursor: 'mine' });
     expect(out).not.toHaveProperty('statusCounts');
-    expect(mocks.bids.countByStatusForProvider).not.toHaveBeenCalled();
+    expect(mocks.bids.providerPageSummary).not.toHaveBeenCalled();
     expect(mocks.bids.listForProvider).toHaveBeenCalledWith(
       expect.objectContaining({ providerId: 'pp-1', cursor: 'mine' }),
+      undefined,
     );
   });
 

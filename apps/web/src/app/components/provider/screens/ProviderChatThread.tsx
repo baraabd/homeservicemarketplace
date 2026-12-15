@@ -1,5 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
-import { isAxiosError } from 'axios';
+import { useEffect } from 'react';
 import { Send } from 'lucide-react';
 import type { ConversationSummary } from '@homeservicemarketplace/contracts';
 import { ChatHeader } from '../../chat/ChatHeader';
@@ -10,7 +9,7 @@ import {
   useMarkProviderConversationRead,
 } from '../../../hooks/provider/useProviderChat';
 import { formatRelativeTime } from '../../../../lib/provider/available-jobs-adapter';
-import { keyForSend, type SendAttempt } from '../../../../lib/chat/send-attempt';
+import { useMessageComposer } from '../../chat/useMessageComposer';
 import { ChatPagination } from '../../chat/ChatPagination';
 import { InquiryNotice } from '../../chat/ChatInquiry';
 import { useChatScroll } from '../../chat/useChatScroll';
@@ -34,10 +33,6 @@ export function ProviderChatThread({
   const messagesQuery = useProviderMessages(conversationId);
   const sendMessage = useSendProviderMessage(conversationId);
   const markRead = useMarkProviderConversationRead();
-  const [draft, setDraft] = useState('');
-  // R12 — the last send that has not been acknowledged, with its key. A failed
-  // send keeps the draft; sending it unchanged reuses the key.
-  const unacknowledged = useRef<SendAttempt | null>(null);
   const messages = messagesQuery.data?.items ?? [];
   const newestShownId = messages.at(-1)?.id;
   const { scrollRef, preservePosition } = useChatScroll(
@@ -53,9 +48,12 @@ export function ProviderChatThread({
 
   const inquiry = messagesQuery.data?.inquiry;
   const canReply = messagesQuery.data?.canReply;
-  const trimmed = draft.trim();
-  const canSend =
-    canReply && trimmed.length > 0 && trimmed.length <= 2000 && !sendMessage.isPending;
+  const composer = useMessageComposer({
+    conversationId,
+    canReply,
+    mutation: sendMessage,
+    refreshAccess: () => void messagesQuery.refetch(),
+  });
 
   const L = {
     placeholder: lang === 'ar' ? 'اكتب رسالة…' : 'Type a message…',
@@ -70,30 +68,11 @@ export function ProviderChatThread({
           : 'Start the conversation by sending the first message.',
     loading: lang === 'ar' ? 'جارٍ تحميل الرسائل…' : 'Loading messages…',
     failed: lang === 'ar' ? 'تعذّر تحميل الرسائل.' : 'Could not load messages.',
-    sendFailed: lang === 'ar' ? 'تعذّر إرسال الرسالة.' : 'Could not send the message.',
   };
 
   const handleSend = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!canSend) return;
-    const idempotencyKey = keyForSend(unacknowledged.current, conversationId, trimmed);
-    unacknowledged.current = { conversationId, body: trimmed, idempotencyKey };
-    sendMessage.mutate(
-      { body: trimmed, idempotencyKey },
-      {
-        onSuccess: () => {
-          if (unacknowledged.current?.idempotencyKey === idempotencyKey) {
-            unacknowledged.current = null;
-          }
-          setDraft((current) => (current === draft ? '' : current));
-        },
-        onError: (error) => {
-          if (isAxiosError(error) && error.response?.status === 403) {
-            void messagesQuery.refetch();
-          }
-        },
-      },
-    );
+    composer.send();
   };
 
   return (
@@ -170,18 +149,20 @@ export function ProviderChatThread({
         >
           <input
             type="text"
-            dir={draft ? 'auto' : dir}
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
+            dir={composer.draft ? 'auto' : dir}
+            value={composer.draft}
+            aria-describedby={composer.errorId}
+            aria-invalid={composer.invalid}
+            onChange={(e) => composer.edit(e.target.value)}
             placeholder={L.placeholder}
-            maxLength={2000}
+            maxLength={composer.maxLength}
             aria-label={L.placeholder}
             className="min-w-0 min-h-11 flex-1 bg-slate-100 dark:bg-slate-700 rounded-2xl px-4 py-2.5 text-slate-900 dark:text-slate-100 placeholder-slate-500 dark:placeholder-slate-300 outline-none focus:ring-2 focus:ring-blue-500"
             style={{ fontSize: '16px' }}
           />
           <button
             type="submit"
-            disabled={!canSend}
+            disabled={!composer.canSend}
             className="w-11 h-11 shrink-0 rounded-2xl bg-blue-600 text-white flex items-center justify-center disabled:opacity-60 disabled:cursor-not-allowed active:scale-95"
             aria-label={L.send}
           >
@@ -189,9 +170,13 @@ export function ProviderChatThread({
           </button>
         </form>
       )}
-      {canReply && sendMessage.isError && (
-        <p role="alert" className="text-red-600 text-center pb-2" style={{ fontSize: '12px' }}>
-          {L.sendFailed}
+      {canReply && composer.error && (
+        <p
+          role="alert"
+          id={composer.errorId}
+          className="px-4 pb-2 text-center text-sm text-red-700 dark:text-red-300"
+        >
+          {composer.error}
         </p>
       )}
     </div>

@@ -1,5 +1,5 @@
 import { grantPaidChat } from './paid-chat-fixture';
-import { randomUUID } from 'node:crypto';
+import { marketplaceTextMarker } from './marketplace-text-marker';
 import { expect, test, type Page, type WebSocketRoute } from '@playwright/test';
 
 import { replica } from './api-replicas';
@@ -263,7 +263,7 @@ test('real seeker/provider/admin routes recover across replicas, duplicates, soc
     phase('provider message across replicas');
     await providerPage.goto(`${WEB_B}/provider/messages/${conversationId}`);
     await expect(providerPage.getByLabel('Type a message…')).toBeVisible();
-    const first = `R25 cross-replica message ${randomUUID()}`;
+    const first = `R25 cross-replica message ${marketplaceTextMarker()}`;
     await sendProviderMessage(providerPage, conversationId, first);
     await expect.poll(() => transport.probe.messages, { timeout: 15_000 }).toBeGreaterThan(0);
     expect(transport.probe.repeated).toBeGreaterThan(0);
@@ -290,7 +290,7 @@ test('real seeker/provider/admin routes recover across replicas, duplicates, soc
     phase('replica restart recovery');
     const oldPid = A.pid();
     await A.stop();
-    const gap = `R25 while replica A was stopped ${randomUUID()}`;
+    const gap = `R25 while replica A was stopped ${marketplaceTextMarker()}`;
     await sendProviderMessage(providerPage, conversationId, gap);
     await A.start();
     expect(A.pid()).not.toBe(oldPid);
@@ -299,7 +299,7 @@ test('real seeker/provider/admin routes recover across replicas, duplicates, soc
     });
     await expect.poll(() => transport.probe.connected, { timeout: 75_000 }).toBeGreaterThan(1);
     const framesAfterRestart = transport.probe.messages;
-    const resumed = `R25 new socket delivery after restart ${randomUUID()}`;
+    const resumed = `R25 new socket delivery after restart ${marketplaceTextMarker()}`;
     await sendProviderMessage(providerPage, conversationId, resumed);
     await expect
       .poll(() => transport.probe.messages, { timeout: 15_000 })
@@ -311,7 +311,7 @@ test('real seeker/provider/admin routes recover across replicas, duplicates, soc
     phase('socket-only failure and REST fallback');
     await transport.block();
     const attemptsBefore = transport.probe.attempts;
-    const polling = `R25 authoritative REST fallback ${randomUUID()}`;
+    const polling = `R25 authoritative REST fallback ${marketplaceTextMarker()}`;
     await sendProviderMessage(providerPage, conversationId, polling);
     await expect(page.getByText(polling, { exact: true }).filter({ visible: true })).toHaveCount(
       1,

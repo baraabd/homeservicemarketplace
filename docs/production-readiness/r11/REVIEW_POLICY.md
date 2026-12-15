@@ -76,10 +76,26 @@ who qualified for expansion only because of seeded figures no longer does
 until real reviews accumulate. This is the confirmed policy, stated here so
 that nobody meets it by surprise.
 
+## Customer access from an offer (after R11)
+
+A signed-in customer can inspect a bidder through
+`GET /v1/me/requests/:requestId/bids/:bidId/provider`. Each page checks
+request ownership, the bid relationship and the provider’s current capability.
+A pending offer must still be open for bids. An accepted offer uses the
+existing booking capability. This read is independent of paid directory
+membership and never opens a conversation.
+
+The customer sees the provider’s public profile, approved live portfolio,
+experience, most recent completed job date and published feedback. Each
+review exposes only its rating, displayable comment and date. Comments
+containing detected contact details are omitted. Hidden reviews, authors,
+booking links and moderation notes stay private. The cursor for older
+reviews is scoped to the same provider’s published reviews.
+
 ## NOT IN R11
 
 - A public or provider-facing list of reviews, and any display of who wrote a
-  review. Only the author reads a review back, on their own booking.
+  review. The author still has the separate review read on their own booking.
 - A notification to the provider when a review arrives.
 - Provider replies, reporting a review, and appeals.
 - An administrator screen for moderation.

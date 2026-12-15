@@ -137,13 +137,13 @@ describe.each(['customer', 'provider'] as const)('%s conversation list journey',
     expect(mock.history.post.some(({ url }) => url?.endsWith('/conversation-1/read'))).toBe(false);
   });
 
-  it('supports direct links outside the first page with the current plan decision and Arabic service', async () => {
+  it('supports direct links outside the first page with the current reply decision and Arabic service', async () => {
     mock.onGet(base).reply(200, { items: [conversation(1)], nextCursor: null });
     mock.onGet(`${base}/outside/messages`).reply(200, {
       items: [olderMessage],
       inquiry: {
         canReply: false,
-        reason: 'PAID_PLAN_REQUIRED',
+        reason: role === 'provider' ? 'CUSTOMER_MESSAGE_REQUIRED' : 'UNAVAILABLE',
         phase: 'BID',
         requestId: 'job-42',
         otherParticipant: conversation(42).otherParticipant,
@@ -160,7 +160,10 @@ describe.each(['customer', 'provider'] as const)('%s conversation list journey',
       expect(screen.getByText('تنظيف')).toBeVisible();
       expect(screen.getByText('عرض السعر')).toBeVisible();
       expect(screen.getByText('#job-42')).toBeVisible();
-      expect(screen.getByText(/اشتراكًا مدفوعًا/)).toBeVisible();
+      expect(
+        screen.getByText(role === 'provider' ? /عندما يرسل لك العميل/ : /أُغلقت المحادثة/),
+      ).toBeVisible();
+      expect(screen.queryByText(/اشتراكًا مدفوعًا/)).toBeNull();
       expect(screen.queryByRole('textbox')).toBeNull();
       fireEvent.click(screen.getByRole('button', { name: 'العودة إلى المحادثات' }));
       expect(screen.getByTestId('chat-conversation-conversation-1')).toBeVisible();

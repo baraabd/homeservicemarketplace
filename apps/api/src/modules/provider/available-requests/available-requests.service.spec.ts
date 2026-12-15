@@ -477,6 +477,22 @@ describe('AvailableRequestsService.list', () => {
     expect(dto.seeker.rating).toBeNull();
   });
 
+  it('omits contact details in customer fields while preserving work instructions', async () => {
+    const cat = makeCategory();
+    const row = makeRequest('r-contact', cat, {
+      seeker: makeSeeker({ firstName: 'wa.me/contact', lastName: '٠٩١٢٣٤٥٦٧٨' }),
+      description: 'إصلاح الصنبور ٠٩١٢ ٣٤٥ ٦٧٨',
+      customServiceText: 'Plumbing customer@example.com',
+    });
+    const m = makeMocks({ profile: makeProfile([cat]), rows: [row], catalog: [cat] });
+    const out = await makeService(m).list('user-provider-1', {});
+    expect(out.items[0]).toMatchObject({
+      seeker: { publicLabel: 'Customer' },
+      description: 'إصلاح الصنبور …',
+      customServiceText: 'Plumbing …',
+    });
+  });
+
   it('SEEKER LABEL: privacy-safe label is first name + last initial', async () => {
     const cat = makeCategory();
     const row = makeRequest('r1', cat, {

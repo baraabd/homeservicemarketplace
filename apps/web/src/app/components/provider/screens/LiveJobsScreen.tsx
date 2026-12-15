@@ -13,6 +13,7 @@ import {
 import { useSubmitBid } from '../../../hooks/provider/useMyBids';
 import {
   APPROVED_CURRENCY_SCALES,
+  containsExternalContact,
   isApprovedCurrency,
   isAnnualMarket,
   normalizeDigits,
@@ -34,6 +35,7 @@ import { hasMapPoint } from '../../../../lib/provider/job-clusters';
 import { useJobClusterRadius } from '../../../hooks/provider/useJobClusterRadius';
 import { JobClusterRadiusSelect } from '../JobClusterRadiusSelect';
 import { JobMapLayer, DEFAULT_MAP_ZOOM, MAX_JOB_MAP_ZOOM } from '../JobMapLayer';
+import { IN_APP_ONLY } from '../../chat/chat-guidance';
 import { JobInquiry } from './JobInquiry';
 import { RequestDistance } from '../RequestDistance';
 
@@ -82,6 +84,7 @@ function BiddingModal({
   const [priceTouched, setPriceTouched] = useState(false);
   const [time, setTime] = useState('');
   const [note, setNote] = useState('');
+  const invalidNote = containsExternalContact(note);
   const [sending, setSending] = useState(false);
   const [done, setDone] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -141,6 +144,7 @@ function BiddingModal({
   const handleSubmit = async () => {
     setPriceTouched(true);
     if (
+      invalidNote ||
       !pricingAvailable ||
       !price ||
       !time ||
@@ -362,20 +366,33 @@ function BiddingModal({
               </p>
               <textarea
                 value={note}
+                aria-label={L.noteLabel}
+                maxLength={1024}
+                aria-invalid={invalidNote}
+                aria-describedby={invalidNote ? 'bid-note-error' : undefined}
                 onChange={(e) => setNote(e.target.value)}
                 placeholder={L.notePlh}
                 rows={2}
                 className="w-full bg-slate-100 dark:bg-slate-700 rounded-2xl px-4 py-3 text-slate-700 dark:text-slate-200 placeholder-slate-400 outline-none focus:ring-2 focus:ring-blue-300 resize-none"
-                style={{ fontSize: '13px' }}
+                style={{ fontSize: '16px' }}
               />
+              {invalidNote && (
+                <p
+                  id="bid-note-error"
+                  role="alert"
+                  className="mt-1 text-sm text-red-700 dark:text-red-300"
+                >
+                  {IN_APP_ONLY[lang]}
+                </p>
+              )}
             </div>
 
             {/* Submit */}
             <button
               onClick={handleSubmit}
-              disabled={!pricingAvailable || !price || !time || sending}
+              disabled={invalidNote || !pricingAvailable || !price || !time || sending}
               className={`w-full flex items-center justify-center gap-2 py-4 rounded-2xl transition-all active:scale-95 ${
-                !price || !time
+                invalidNote || !price || !time
                   ? 'bg-slate-200 dark:bg-slate-700 text-slate-400 cursor-not-allowed'
                   : 'bg-blue-600 text-white shadow-lg shadow-blue-300/40'
               }`}

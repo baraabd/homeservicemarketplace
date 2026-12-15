@@ -1,4 +1,5 @@
-import { canMessageOnPlan } from '../provider/available-requests/marketplace-access';
+import { publicMarketplaceText } from '../../shared/identity/marketplace-contact';
+import { toProviderSummary } from '../bids/provider-bid-summary';
 import { Injectable } from '@nestjs/common';
 import { ProviderCapability } from '@homeservicemarketplace/contracts';
 import { ProviderCapabilityService } from '../provider/capability/provider-capability.service';
@@ -14,7 +15,6 @@ import type {
   BookingTimelineEvent,
   BookingTimelineResponse,
   ListBookingsQuery,
-  ProviderBidSummary,
 } from '@homeservicemarketplace/contracts';
 import {
   BookingEventType,
@@ -22,7 +22,7 @@ import {
   NotificationResourceType,
   NotificationType,
 } from '@homeservicemarketplace/database';
-import type { BookingEvent, ProviderProfile } from '@homeservicemarketplace/database';
+import type { BookingEvent } from '@homeservicemarketplace/database';
 
 import {
   BookingRepository,
@@ -87,10 +87,7 @@ export class BookingsService {
     ) {
       return { ...detail, canMessage: false, messageUnavailableReason: 'UNAVAILABLE' };
     }
-    const paid = await this.tx.run((tx) => canMessageOnPlan(tx, provider));
-    return paid
-      ? { ...detail, canMessage: true }
-      : { ...detail, canMessage: false, messageUnavailableReason: 'PAID_PLAN_REQUIRED' };
+    return { ...detail, canMessage: true };
   }
 
   // ─── timeline ──────────────────────────────────────────────────────────────
@@ -332,7 +329,7 @@ function toDetail(row: BookingWithRelations): BookingDetail {
     ...toListItem(row),
     updatedAt: row.updatedAt.toISOString(),
     description: row.request.description,
-    bidNote: row.bid.note,
+    bidNote: publicMarketplaceText(row.bid.note),
     // Sprint 7.12 — surface the parent request's createdAt so the
     // booking-side JobDetailView "Posted" step shows the original
     // post time. The eager-loaded `request` relation already carries
@@ -342,21 +339,6 @@ function toDetail(row: BookingWithRelations): BookingDetail {
     // eager-loaded relation so the booking-side detail shows the
     // seeker's photos after a hard refresh.
     requestMediaUrls: row.request.mediaUrls ?? [],
-  };
-}
-
-function toProviderSummary(p: ProviderProfile): ProviderBidSummary {
-  return {
-    id: p.id,
-    displayName: p.displayName,
-    initials: p.initials,
-    avatarUrl: p.avatarUrl,
-    ratingAvg: p.ratingAvg,
-    reviewCount: p.reviewCount,
-    completedJobs: p.completedJobs,
-    verified: p.verified,
-    // R17-E (E-8) — "Top Pro" has no authoritative writer (seed data only).
-    topPro: false,
   };
 }
 

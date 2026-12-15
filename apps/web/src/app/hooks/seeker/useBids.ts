@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
   AcceptBidResponse,
   BidListResponse,
@@ -6,7 +6,12 @@ import type {
   BidSummary,
 } from '@homeservicemarketplace/contracts';
 
-import { acceptBid, getBidDetail, listBidsForRequest } from '../../../lib/seeker/bids-api';
+import {
+  acceptBid,
+  getBidDetail,
+  getBidProvider,
+  listBidsForRequest,
+} from '../../../lib/seeker/bids-api';
 import { providerQueryKeys } from '../../../lib/provider/query-keys';
 import { seekerQueryKeys } from '../../../lib/seeker/query-keys';
 
@@ -42,6 +47,19 @@ export function useBidDetail(
       typeof bidId === 'string' &&
       bidId.length > 0,
     staleTime: 15 * 1000,
+  });
+}
+
+// Mounted only for the open dialog. Drop private, per-request results on
+// close so removed media and expired access are rechecked on the next visit.
+export function useBidProvider(requestId: string, bidId: string, locale: 'ar' | 'en') {
+  return useInfiniteQuery({
+    queryKey: seekerQueryKeys.bids.provider(requestId, bidId, locale),
+    queryFn: ({ pageParam, signal }) => getBidProvider(requestId, bidId, locale, pageParam, signal),
+    initialPageParam: null as string | null,
+    getNextPageParam: (last) => last.nextCursor,
+    gcTime: 0,
+    retry: false,
   });
 }
 
