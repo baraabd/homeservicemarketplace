@@ -148,6 +148,7 @@ function makeMocks(
       lockByUserId: jest.fn().mockResolvedValue(undefined),
       resolveOperatingCity: jest.fn().mockResolvedValue(riyadhCity()),
       findByUserId: jest.fn().mockResolvedValue(profile),
+      findMarketplaceProfileByUserId: jest.fn().mockResolvedValue(profileWithCategories),
       findByUserIdWithCategories: jest.fn().mockResolvedValue(profileWithCategories),
     } as unknown as ProviderProfileRepository,
     bids: {
@@ -529,6 +530,23 @@ describe('ProviderBidsService.list', () => {
     expect(JSON.stringify(out)).not.toMatch(
       /locationLat|locationLng|lat|lng|Private|addressSnapshot|seekerUserId|serviceArea/,
     );
+  });
+
+  it('uses the joined work city for estimates without a second city query', async () => {
+    const m = makeMocks();
+    const city = riyadhCity();
+    jest.mocked(m.providers.findMarketplaceProfileByUserId).mockResolvedValue({
+      ...makeProfile({ serviceAreaCityId: city.id }),
+      serviceAreaCityCenter: { lat: city.latitude!, lng: city.longitude! },
+      serviceCategories: [],
+    });
+    const request = makeRequest({ locationLat: 24.7, locationLng: 46.7 });
+    (m.bids.listForProvider as jest.Mock).mockResolvedValue([{ ...makeBid(), request }]);
+    const out = await makeService(m).list('user-provider-1', {});
+    expect(out.items[0].request).toMatchObject({ distanceKm: null, estimatedDistanceKm: 2.6 });
+    expect(m.providers.findMarketplaceProfileByUserId).toHaveBeenCalledWith('user-provider-1');
+    expect(m.providers.findByUserId).not.toHaveBeenCalled();
+    expect(m.providers.resolveOperatingCity).not.toHaveBeenCalled();
   });
 
   it('keeps city-centre estimates distinct from actual distances on My Bids', async () => {

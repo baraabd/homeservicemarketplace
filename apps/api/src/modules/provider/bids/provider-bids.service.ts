@@ -179,7 +179,9 @@ export class ProviderBidsService {
 
   // ─── list mine ──────────────────────────────────────────────────────────────
   async list(providerUserId: string, query: ListMyBidsQuery): Promise<ListMyBidsResponse> {
-    const profile = await this.providers.findByUserId(providerUserId);
+    // Reuse the validated city centre from the marketplace projection so
+    // the first-page totals do not cost an extra round trip for distance.
+    const profile = await this.providers.findMarketplaceProfileByUserId(providerUserId);
     if (!profile) {
       throw new AppError('NOT_FOUND', 'Provider profile not found.', 404);
     }
