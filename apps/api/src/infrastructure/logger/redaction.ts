@@ -37,6 +37,9 @@ const SENSITIVE_KEYS = new Set([
   'passwordhash',
   'secret',
   'clientsecret',
+  'b2applicationkey',
+  'b2keyid',
+  'clamavtlsdir',
   'token',
   'accesstoken',
   'refreshtoken',
@@ -153,7 +156,7 @@ const TEXT_RULES: ReadonlyArray<[RegExp, string | ((...m: string[]) => string)]>
   // key=value / key: value pairs whose key is sensitive. Covers query strings,
   // form bodies, connection-string options and "token: abc" in messages.
   [
-    /(^|[?&;,\s{("'])((?:x-amz-)?(?:password|passwd|pwd|secret|client_secret|token|access_token|refresh_token|id_token|reset_token|api[_-]?key|apikey|otp|signature|credential|security-token|session(?:_?id)?|authorization|cookie))(["']?\s*[=:]\s*["']?)([^&\s"',;})]+)/giu,
+    /(^|[?&;,\s{("'])((?:x-amz-)?(?:password|passwd|pwd|secret|client_secret|b2_application_key|b2_key_id|clamav_tls_dir|token|access_token|refresh_token|id_token|reset_token|api[_-]?key|apikey|otp|signature|credential|security-token|session(?:_?id)?|authorization|cookie))(["']?\s*[=:]\s*["']?)([^&\s"',;})]+)/giu,
     (_m, lead, key, sep) => `${lead}${key}${sep}${REDACTED}`,
   ],
   // Email addresses.

@@ -1,11 +1,25 @@
 'use strict';
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { reviewEnvironment } = require('./review-runtime.cjs');
-const base = { DATABASE_URL: 'postgresql://local:fixture@localhost:5432/hsm', NODE_ENV: 'development', APP_ENV: 'dev' };
+const { reviewEnvironment, runReview } = require('./review-runtime.cjs');
+const base = {
+  CLAMAV_HOST: 'scanner.example.test',
+  CLAMAV_TLS_DIR: '/private/tls',
+  B2_BUCKET: 'test-bucket',
+  B2_KEY_ID: 'fixture',
+  B2_APPLICATION_KEY: 'fixture-only',
+  DATABASE_URL: 'postgresql://local:fixture@localhost:5432/hsm',
+  NODE_ENV: 'development',
+  APP_ENV: 'dev',
+};
 
 test('uses a real scanner without modifying input or enforcement flags', () => {
-  const input = { ...base, EVIDENCE_SCANNER_DRIVER: 'none', WORK_ACCESS_ENFORCED: 'true', VERIFICATION_ENFORCED: 'true' };
+  const input = {
+    ...base,
+    EVIDENCE_SCANNER_DRIVER: 'none',
+    WORK_ACCESS_ENFORCED: 'true',
+    VERIFICATION_ENFORCED: 'true',
+  };
   const output = reviewEnvironment(input);
   assert.equal(input.EVIDENCE_SCANNER_DRIVER, 'none');
   assert.equal(output.EVIDENCE_SCANNER_DRIVER, 'clamav');
@@ -18,11 +32,6 @@ test('does not enable enforcement flags by implication', () => {
   assert.equal(output.WORK_ACCESS_ENFORCED, undefined);
   assert.equal(output.VERIFICATION_ENFORCED, undefined);
 });
-test('preserves configured storage locations', () => {
-  const output = reviewEnvironment({ ...base, LOCAL_STORAGE_DIR: '/safe/media', RESTRICTED_STORAGE_DIR: '/safe/private' });
-  assert.equal(output.LOCAL_STORAGE_DIR, '/safe/media');
-  assert.equal(output.RESTRICTED_STORAGE_DIR, '/safe/private');
-});
 test('refuses production and staging rather than overriding their identity', () => {
   for (const mode of ['production', 'staging', 'test']) {
     assert.throws(() => reviewEnvironment({ ...base, NODE_ENV: mode }), /local-development-only/);
@@ -32,20 +41,104 @@ test('refuses production and staging rather than overriding their identity', () 
   }
 });
 test('refuses non-local databases without printing credentials', () => {
-  assert.throws(() => reviewEnvironment({ ...base, DATABASE_URL: 'postgresql://user:secret@db.example.test/hsm' }), {
-    message: 'review-runtime-local-database-required',
-  });
+  assert.throws(
+    () =>
+      reviewEnvironment({ ...base, DATABASE_URL: 'postgresql://user:secret@db.example.test/hsm' }),
+    {
+      message: 'review-runtime-local-database-required',
+    },
+  );
 });
 test('refuses missing and malformed database URLs', () => {
   assert.throws(() => reviewEnvironment({}), /database-url-required/);
-  assert.throws(() => reviewEnvironment({ DATABASE_URL: 'not-a-url-secret' }), /database-url-required/);
-});
-test('refuses S3 instead of silently moving the storage root', () => {
-  assert.throws(() => reviewEnvironment({ ...base, STORAGE_DRIVER: 's3' }), /local-storage-required/);
+  assert.throws(
+    () => reviewEnvironment({ DATABASE_URL: 'not-a-url-secret' }),
+    /database-url-required/,
+  );
 });
 test('accepts loopback IPv4 and IPv6 PostgreSQL URLs only', () => {
   for (const host of ['127.0.0.1', '[::1]']) {
-    assert.equal(reviewEnvironment({ ...base, DATABASE_URL: `postgresql://local:fixture@${host}/hsm` }).CLAMAV_HOST, '127.0.0.1');
+    assert.equal(
+      reviewEnvironment({ ...base, DATABASE_URL: `postgresql://local:fixture@${host}/hsm` })
+        .CLAMAV_HOST,
+      base.CLAMAV_HOST,
+    );
   }
-  assert.throws(() => reviewEnvironment({ ...base, DATABASE_URL: 'https://localhost/hsm' }), /local-database-required/);
+  assert.throws(
+    () => reviewEnvironment({ ...base, DATABASE_URL: 'https://localhost/hsm' }),
+    /local-database-required/,
+  );
+});
+
+test('forces B2 with remote scanning even if an old shell selected local or S3', () => {
+  for (const driver of [undefined, 'local', 's3', 'b2']) {
+    const result = reviewEnvironment({ ...base, STORAGE_DRIVER: driver });
+    assert.equal(result.STORAGE_DRIVER, 'b2');
+    assert.equal(result.NATIVE_LOCAL_MEDIA, 'false');
+    assert.equal(result.CLAMAV_PORT, '443');
+    assert.equal(result.CLAMAV_HOST, base.CLAMAV_HOST);
+    assert.equal(result.EVIDENCE_SCANNER_DRIVER, 'clamav');
+  }
+});
+
+test('refuses incomplete B2 or online scanner configuration without revealing data', () => {
+  for (const key of [
+    'B2_BUCKET',
+    'B2_KEY_ID',
+    'B2_APPLICATION_KEY',
+    'CLAMAV_HOST',
+    'CLAMAV_TLS_DIR',
+  ]) {
+    assert.throws(
+      () => reviewEnvironment({ ...base, [key]: '' }),
+      (error) => error.message.includes(key) && !error.message.includes('fixture'),
+    );
+  }
+});
+
+test('the explicit review command launches only the API after online and B2 checks succeed', async (t) => {
+  const fs = require('node:fs/promises');
+  const path = require('node:path');
+  const root = await fs.mkdtemp(path.join(require('node:os').tmpdir(), 'hsm-review-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  await fs.mkdir(path.join(root, 'apps/api'), { recursive: true });
+  await fs.writeFile(path.join(root, '.env'), 'STORAGE_DRIVER=local\n');
+  await fs.writeFile(
+    path.join(root, 'apps/api/.env.local'),
+    Object.entries(base)
+      .map(([k, v]) => k + '=' + v)
+      .join('\n'),
+  );
+  const commands = [];
+  const launch = (...args) => commands.push(args);
+  await assert.rejects(
+    runReview({
+      root,
+      environment: {},
+      verify: async () => {
+        throw new Error('unavailable');
+      },
+      launch,
+    }),
+    /unavailable/,
+  );
+  assert.equal(commands.length, 0);
+  await runReview({
+    root,
+    environment: {},
+    launch,
+    verify: async (settings) => {
+      assert.equal(settings.STORAGE_DRIVER, 'b2');
+      assert.equal(settings.CLAMAV_HOST, base.CLAMAV_HOST);
+      assert.equal(settings.B2_APPLICATION_KEY, base.B2_APPLICATION_KEY);
+    },
+  });
+  assert.equal(commands.length, 1);
+  const [[program, args, env]] = commands;
+  assert.equal(program, 'pnpm');
+  assert.equal(args.at(-1), 'dev:clean');
+  assert.equal(env.STORAGE_DRIVER, 'b2');
+  assert.equal(env.EVIDENCE_SCANNER_DRIVER, 'clamav');
+  assert.equal(env.B2_APPLICATION_KEY, undefined);
+  assert.equal(env.CLAMAV_TLS_DIR, undefined);
 });

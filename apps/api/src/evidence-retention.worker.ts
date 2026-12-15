@@ -1,3 +1,4 @@
+import { B2RestrictedStorageAdapter } from './infrastructure/storage/b2-storage.adapter';
 import { MetricsService } from './infrastructure/telemetry/metrics.service';
 import { TelemetryService } from './infrastructure/telemetry/telemetry.service';
 import 'reflect-metadata';
@@ -33,9 +34,11 @@ export async function runRetentionWorker(env: NodeJS.ProcessEnv = process.env) {
   const telemetry = new TelemetryService(sharedMetrics);
   const db = new PrismaClient({ datasources: { db: { url: c.DATABASE_URL } }, log: [] });
   const storage =
-    c.STORAGE_DRIVER === 's3'
-      ? new S3RestrictedStorageAdapter(config, telemetry)
-      : new LocalDiskRestrictedStorageAdapter(config);
+    c.STORAGE_DRIVER === 'b2'
+      ? new B2RestrictedStorageAdapter(config, db, telemetry)
+      : c.STORAGE_DRIVER === 's3'
+        ? new S3RestrictedStorageAdapter(config, telemetry)
+        : new LocalDiskRestrictedStorageAdapter(config);
   const repo = new EvidenceRetentionRepository(
     db,
     new OutboxRepository({ client: db } as PrismaService),

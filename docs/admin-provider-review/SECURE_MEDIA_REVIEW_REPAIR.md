@@ -1,5 +1,7 @@
 # Secure media review and provider correction messages
 
+> Historical repair record. For current setup use [B2 and online ClamAV](../development/backblaze-b2.md). The old local scanner instructions below are superseded.
+
 ## Scope and baseline
 
 Mode A (bounded integration/bug fix), with a small provider-visible correction action.

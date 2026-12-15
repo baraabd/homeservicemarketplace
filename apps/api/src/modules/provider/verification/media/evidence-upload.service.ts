@@ -105,6 +105,12 @@ function notFound(): AppError {
   return new AppError('NOT_FOUND', 'Not found.', 404);
 }
 
+function storageUnavailable(error: unknown): AppError {
+  return new AppError('DEPENDENCY_UNAVAILABLE', 'Storage is unavailable. Try again shortly.', 503, {
+    reason: mediaStorageReason(error),
+  });
+}
+
 @Injectable()
 export class EvidenceUploadService {
   private readonly log = new Logger(EvidenceUploadService.name);
@@ -158,6 +164,13 @@ export class EvidenceUploadService {
       throw toAppError(err);
     }
 
+    // Validate the storage origin before allocating or replacing a slot.
+    try {
+      await this.objects.assertReservationReady?.();
+    } catch (error) {
+      throw storageUnavailable(error);
+    }
+
     const assetId = newAssetId();
     const expiresAt = new Date(Date.now() + limits.uploadTtlSeconds * 1000);
     // Built entirely from server values. The declared type only chooses the
@@ -183,19 +196,14 @@ export class EvidenceUploadService {
       scanState: 'PENDING',
       verificationDocument: null,
     } as const;
-    const select = { id: true, uploadExpiresAt: true } as const;
-    const prepared = (
-      asset: { id: string; uploadExpiresAt: Date | null },
-      created: boolean,
-    ): PreparedUpload => ({
-      assetId: asset.id,
-      expiresAt: (asset.uploadExpiresAt ?? new Date()).toISOString(),
-      maxBytes: limits.maxBytes,
-      created,
-    });
+    const select = { id: true, storageKey: true, uploadExpiresAt: true } as const;
+    let result: {
+      asset: { id: string; storageKey: string; uploadExpiresAt: Date | null };
+      created: boolean;
+    };
 
     try {
-      return await this.tx.run(async (trx: PrismaTx) => {
+      result = await this.tx.run(async (trx: PrismaTx) => {
         await trx.$queryRaw`SELECT "id" FROM "VerificationCase" WHERE "id" = ${kase.id} FOR UPDATE`;
         const current = await trx.verificationCase.findUnique({
           where: { id: kase.id },
@@ -232,7 +240,7 @@ export class EvidenceUploadService {
         // failing an INSERT (and logging a Prisma error) on each retry.
         if (released.count === 0) {
           const existing = await trx.mediaAsset.findFirst({ where: slot, select });
-          if (existing) return prepared(existing, false);
+          if (existing) return { asset: existing, created: false };
         }
 
         const created = await trx.mediaAsset.create({
@@ -263,7 +271,7 @@ export class EvidenceUploadService {
           },
           trx,
         );
-        return prepared(created, true);
+        return { asset: created, created: true };
       });
     } catch (err) {
       // The partial unique index remains authoritative if a concurrent writer
@@ -271,8 +279,33 @@ export class EvidenceUploadService {
       if ((err as { code?: string })?.code !== 'P2002') throw err;
       const existing = await this.prisma.client.mediaAsset.findFirst({ where: slot, select });
       if (!existing) throw err;
-      return prepared(existing, false);
+      result = { asset: existing, created: false };
     }
+
+    // Keep storage I/O outside the case lock. Retries must verify the original
+    // binding, even if a concurrent preparation won the unique slot.
+    const { asset, created } = result;
+    try {
+      await this.objects.reserveObject?.(asset.storageKey, !created);
+    } catch (error) {
+      if (created) {
+        // An unbound slot cannot safely be adopted on retry. Expire only this
+        // fresh, unclaimed slot so the next attempt can mint a different key.
+        await this.prisma.client.mediaAsset
+          .updateMany({
+            where: { ...slot, id: asset.id, storageKey: asset.storageKey, sha256: null },
+            data: { uploadExpiresAt: new Date() },
+          })
+          .catch(() => this.log.warn({ msg: 'evidence.upload.reservation_expiry_failed' }));
+      }
+      throw storageUnavailable(error);
+    }
+    return {
+      assetId: asset.id,
+      expiresAt: (asset.uploadExpiresAt ?? new Date()).toISOString(),
+      maxBytes: limits.maxBytes,
+      created,
+    };
   }
 
   // ── 2. content ─────────────────────────────────────────────────────────
@@ -453,12 +486,7 @@ export class EvidenceUploadService {
           // alone does not establish that its bytes match the claimed digest.
           // Never delete an existing object from this losing request's error path.
         } else {
-          throw new AppError(
-            'DEPENDENCY_UNAVAILABLE',
-            'Storage is unavailable. Try again shortly.',
-            503,
-            { reason: mediaStorageReason(error) },
-          );
+          throw storageUnavailable(error);
         }
       }
 

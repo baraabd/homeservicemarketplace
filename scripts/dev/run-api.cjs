@@ -18,8 +18,7 @@ const http = require('node:http');
 const net = require('node:net');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
-const { localApiLaunch } = require('./start-api.cjs');
-const { startReviewScanner } = require('./review-runtime.cjs');
+const { localApiLaunch, mediaStartupMessage } = require('./start-api.cjs');
 
 const ROOT = path.resolve(__dirname, '../..');
 const POLL_MS = 1_000;
@@ -106,7 +105,7 @@ async function watchMilestones(port, child, log) {
 }
 
 async function main({ log = console.log } = {}) {
-  const launch = await localApiLaunch({ root: ROOT, startScanner: startReviewScanner });
+  const launch = await localApiLaunch({ root: ROOT });
   const port = Number(new URL(launch.env.PUBLIC_API_URL).port || '80');
   let nest;
   try {
@@ -118,7 +117,7 @@ async function main({ log = console.log } = {}) {
     process.exitCode = 1;
     return;
   }
-  log('Local media enabled: project disk storage; no S3/CDN is required.');
+  log(mediaStartupMessage(launch.env));
   const child = spawn(process.execPath, [nest, ...launch.args], {
     cwd: launch.cwd,
     env: launch.env,
@@ -144,7 +143,7 @@ module.exports = { canConnect, readiness, watchMilestones };
 
 if (require.main === module) {
   main().catch((error) => {
-    const safe = /^(API |An API |Local API )/u.test(error.message);
+    const safe = /^(API |An API |Local API |review-runtime-)/u.test(error.message);
     console.error(`FAIL ${safe ? error.message : 'The API dev server could not be started.'}`);
     process.exitCode = 1;
   });

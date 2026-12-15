@@ -18,3 +18,10 @@ packages/database/.test-fixtures
 **/playwright-report
 **/vite.config.js
 **/vite.config.d.ts
+
+# Private scanner credentials
+**/client.key
+**/client.pem
+**/ca.pem
+**/server.key
+**/ca.key

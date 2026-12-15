@@ -17,6 +17,7 @@ describe('scrubText', () => {
     ['a query token', '/reset?token=t0k3nvalue&x=1', 't0k3nvalue'],
     ['an AWS signature', '?X-Amz-Signature=abcdef0123&X-Amz-Credential=AKIAXX', 'abcdef0123'],
     ['an AWS credential', '?X-Amz-Signature=a&X-Amz-Credential=AKIAXXSECRET', 'AKIAXXSECRET'],
+    ['a B2 application key', 'B2_APPLICATION_KEY=fixture-hidden', 'fixture-hidden'],
     ['a key: value secret', 'password: s3cr3t!', 's3cr3t!'],
     ['a JSON-quoted secret', '{"refresh_token":"rt-123456"}', 'rt-123456'],
     ['an email', 'user Jane.Doe+x@example.org failed', 'Jane.Doe+x@example.org'],
@@ -130,6 +131,9 @@ describe('scrubLogArgument', () => {
   });
 
   it('classifies keys case- and separator-insensitively', () => {
+    expect(classifyKey('B2_APPLICATION_KEY')).toBe('secret');
+    expect(classifyKey('B2_KEY_ID')).toBe('secret');
+    expect(classifyKey('CLAMAV_TLS_DIR')).toBe('secret');
     expect(classifyKey('API_KEY')).toBe('secret');
     expect(classifyKey('Set-Cookie')).toBe('secret');
     expect(classifyKey('requestId')).toBe('plain');

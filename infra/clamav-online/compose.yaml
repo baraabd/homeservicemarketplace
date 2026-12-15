@@ -1,0 +1,85 @@
+name: hsm-online-scanner
+x-clamav-image: &clamav-image clamav/clamav:stable@sha256:cc5dfc094ba3afcec914ce00a860e9263d24ac6625131fc69c943cdd2bae5f56
+
+services:
+  # Only the updater needs Internet access. Never attach it to the scan network.
+  updates:
+    image: *clamav-image
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        chown clamav:clamav /var/lib/clamav
+        exec freshclam --config-file=/etc/clamav/freshclam.conf --daemon --foreground
+    restart: unless-stopped
+    networks: [updates]
+    volumes:
+      - signatures:/var/lib/clamav
+      - ./freshclam.conf:/etc/clamav/freshclam.conf:ro
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          (test -s /var/lib/clamav/daily.cvd || test -s /var/lib/clamav/daily.cld) &&
+          (test -s /var/lib/clamav/main.cvd || test -s /var/lib/clamav/main.cld)
+      interval: 30s
+      timeout: 5s
+      retries: 20
+
+  clamav:
+    image: *clamav-image
+    entrypoint: [clamd, --config-file=/etc/clamav/clamd.conf]
+    user: clamav
+    restart: unless-stopped
+    depends_on:
+      updates:
+        condition: service_healthy
+    networks: [scanner]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    logging:
+      driver: none
+    volumes:
+      - signatures:/var/lib/clamav:ro
+      - ./clamd.conf:/etc/clamav/clamd.conf:ro
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=1024m,mode=1777
+    healthcheck:
+      test: [CMD, clamdscan, --config-file=/etc/clamav/clamd.conf, --ping=1]
+      interval: 15s
+      timeout: 5s
+      retries: 8
+      start_period: 120s
+
+  gateway:
+    image: node:24.21.0-alpine
+    entrypoint: [node, /gateway.mjs]
+    user: '1000:1000'
+    restart: unless-stopped
+    depends_on:
+      clamav:
+        condition: service_healthy
+    networks: [ingress, scanner]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    ports:
+      - '443:8443/tcp'
+    volumes:
+      - ./gateway.mjs:/gateway.mjs:ro
+      - type: bind
+        source: ${SCANNER_TLS_DIR:?Set SCANNER_TLS_DIR to the absolute server credential directory}
+        target: /run/scanner
+        read_only: true
+        bind:
+          create_host_path: false
+
+volumes:
+  signatures:
+
+networks:
+  scanner:
+    internal: true
+  ingress:
+  updates:

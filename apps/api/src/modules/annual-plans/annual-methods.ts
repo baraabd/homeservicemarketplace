@@ -1,7 +1,7 @@
 import type { AnnualPaymentMethod, ShamCashConfig } from '@homeservicemarketplace/contracts';
 import type { PrismaTx } from '@homeservicemarketplace/database';
 import { AppError } from '../../shared/errors/app-error';
-import { methodSchema } from './annual-plan-policy';
+import { storedMethodSchema } from './annual-plan-policy';
 import { getShamCashConfig } from './annual-plan-resolver';
 import { conflict } from './shamcash.policy';
 
@@ -26,7 +26,7 @@ export function readDestination(row: {
   version: number;
   value: unknown;
 }) {
-  const result = methodSchema.safeParse(row.value);
+  const result = storedMethodSchema.safeParse(row.value);
   if (
     !result.success ||
     result.data.id !== row.id ||

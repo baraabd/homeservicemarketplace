@@ -3,8 +3,8 @@
 const path = require('node:path');
 const { execFileSync, spawn } = require('node:child_process');
 const { ROOT } = require('../runtime/toolchain.cjs');
-const { nativeScannerSettings, startReviewScanner } = require('./review-runtime.cjs');
-const { readApiEnvironment, validatedApiPort } = require('./api-endpoint.cjs');
+const { nativeApiEnvironment, nativeSettings } = require('./review-runtime.cjs');
+const { validatedApiPort } = require('./api-endpoint.cjs');
 
 // Snapshot HEAD once when the watcher starts. Explicit .git also handles
 // worktrees and prevents a source archive inheriting a parent checkout's SHA.
@@ -24,30 +24,19 @@ function checkoutSha(root) {
   }
 }
 
-/**
- * Native development always stores media locally. Exporting these values
- * to the Nest child overrides old .env S3/CDN settings without rewriting any
- * private env file. Explicit disk roots keep their authority; the adapter
- * otherwise selects the project root and preserves a sole legacy store.
- * Production and storage integration commands do not use this launcher.
- */
-async function localApiLaunch({
-  root = ROOT,
-  environment = process.env,
-  args = [],
-  startScanner,
-  warn,
-} = {}) {
+function mediaStartupMessage(settings) {
+  const scanner =
+    settings.EVIDENCE_SCANNER_DRIVER === 'clamav'
+      ? 'Online ClamAV configured.'
+      : 'Review paused. Configure CLAMAV_HOST and CLAMAV_TLS_DIR to enable online scanning.';
+  return 'Backblaze B2 storage selected. ' + scanner;
+}
+
+async function localApiLaunch({ root = ROOT, environment = process.env, args = [] } = {}) {
   if (args.length > 1 || (args.length === 1 && args[0] !== '--clean')) {
     throw new Error('Usage: start-api.cjs [--clean]');
   }
-  const values = await readApiEnvironment(root, environment);
-  if (
-    ['production', 'staging'].includes(values.NODE_ENV) ||
-    ['prod', 'production', 'staging'].includes(values.APP_ENV)
-  ) {
-    throw new Error('Local API development cannot run with a production or staging environment.');
-  }
+  const values = await nativeApiEnvironment(root, environment);
   const port = validatedApiPort(values.PORT);
   const revision = checkoutSha(root);
   return {
@@ -59,10 +48,8 @@ async function localApiLaunch({
     // Never log, rewrite, or forward private file values to the web process.
     env: {
       ...environment,
-      ...nativeScannerSettings(values, environment, startScanner, warn),
+      ...nativeSettings(values),
       ...(revision && { HSM_SOURCE_SHA: revision }),
-      STORAGE_DRIVER: 'local',
-      NATIVE_LOCAL_MEDIA: 'true',
       PUBLIC_API_URL: `http://localhost:${port}`,
     },
   };
@@ -71,12 +58,9 @@ async function localApiLaunch({
 async function main() {
   const launch = await localApiLaunch({
     args: process.argv.slice(2),
-    startScanner: startReviewScanner,
   });
   const nest = require.resolve('@nestjs/cli/bin/nest.js', { paths: [launch.cwd] });
-  console.log(
-    'Local media enabled: project disk storage, served by this API; no S3/CDN is required. Existing explicit or legacy disk roots are preserved.',
-  );
+  console.log(mediaStartupMessage(launch.env));
   const child = spawn(process.execPath, [nest, ...launch.args], {
     cwd: launch.cwd,
     env: launch.env,
@@ -100,13 +84,14 @@ async function main() {
   });
 }
 
-module.exports = { checkoutSha, localApiLaunch };
+module.exports = { checkoutSha, localApiLaunch, mediaStartupMessage };
 
 if (require.main === module) {
   main().catch((error) => {
-    const controlled = /^(Usage: |Local API |API PORT |An API environment file)/u.test(
-      error.message,
-    );
+    const controlled =
+      /^(Usage: |Local API |review-runtime-|API PORT |An API environment file)/u.test(
+        error.message,
+      );
     console.error(
       controlled ? error.message : 'Local API startup failed. Check dependencies and permissions.',
     );

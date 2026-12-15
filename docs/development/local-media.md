@@ -1,67 +1,6 @@
-# Local image storage during development
+# Legacy disk media recovery and isolated tests
 
-Native development saves uploaded images on this computer inside the project.
-It does not require an S3 account, MinIO, or a CDN. The existing reservation,
-signed upload, and finalization endpoints are used by request images, provider
-portfolio images, and avatars.
-
-## Start after pulling the change
-
-Stop the existing API watcher with Ctrl+C, pull `develop`, then use the pinned
-Node and pnpm versions from the repository:
-
-```powershell
-git pull --ff-only origin develop
-pnpm install --frozen-lockfile
-pnpm --filter @homeservicemarketplace/api dev
-```
-
-In a second terminal:
-
-```powershell
-pnpm --filter @homeservicemarketplace/web dev
-```
-
-`pnpm dev` also uses the same API launcher. API `dev`, `dev:fast`, and
-`dev:clean` explicitly set `STORAGE_DRIVER=local` and set `PUBLIC_API_URL` to
-`http://localhost:<PORT>` for the API process. The port follows the same API
-environment precedence as the web dev server. The launcher enables
-`NATIVE_LOCAL_MEDIA` for public images and private verification documents. Old S3 or remote URL settings in
-an env file cannot redirect this native development upload to a cloud service.
-The launcher does not edit env files, databases, or saved images.
-
-The Windows `scripts/dev/start-api.ps1` readiness launcher uses this same local
-media profile through `scripts/dev/run-api.cjs`.
-
-## Where images are saved
-
-For a new checkout, the folder is:
-
-```text
-<project>/.media-uploads/
-```
-
-For example, a Windows checkout can use:
-
-```text
-C:/Projects/Homeservicesmarketplace/.media-uploads/
-```
-
-The API creates the directory on the first upload. Within it, server-generated
-keys group request images, avatars, and portfolio staging images. Successful
-`PUT /v1/media/uploads/...` writes the actual image bytes; local GET routes
-serve those files. Refreshing or restarting the API does not delete them.
-
-Identity documents use the separate `.restricted-uploads/` directory and
-continue to require the existing authenticated review routes. They are never
-exposed by the public image endpoint. Both upload directories are gitignored;
-the code is committed to GitHub, while uploaded user files remain local.
-
-The Compose app profile uses two persistent volumes. The API stores public
-uploads in `media_data` and private identity evidence in `restricted_data`.
-Both are writable by the non-root API user. Native Windows development ignores
-a copied Compose value of `/var/lib/hsm/media` or `/var/lib/hsm/restricted`
-only when that Windows directory does not exist.
+For current customer, professional and admin applications, follow [B2 and online ClamAV](backblaze-b2.md). Native development now requires B2. Keep any existing disk stores intact until their contents have been reconciled. The rules below describe historic disk profiles and test fixtures only.
 
 ## Existing images and explicit directories
 
@@ -139,70 +78,6 @@ transfer with the same file while the screen remains open. Once attached, a
 document waiting for its security check stays in the document list. Reopening
 either screen reads the same case. Only the scanner can decide the outcome.
 
-## Local identity checks
-
-Start Docker Desktop and run `pnpm docker:up`. For a local PostgreSQL database,
-disk storage and the sample scanner defaults, the native API watcher starts
-the isolated `hsm-review` ClamAV service on `127.0.0.1:3310`. It waits for the
-container health check before enabling the five-second sweep in the API child.
-The first launch may take several minutes. No media folder is mounted into
-ClamAV. The updater runs inside the container.
-
-```powershell
-pnpm --filter @homeservicemarketplace/api dev:clean
-```
-
-The watcher preserves explicit scanner settings in the shell and custom
-scanner configurations. To skip auto-start, put `HSM_LOCAL_REVIEW=off` in
-`apps/api/.env.local`. This does not disable a separately configured scanner.
-The native API rejects the deterministic test driver. Remote databases,
-remote Docker engines, non-local storage and production or staging runtimes
-are outside this local launcher.
-
-If the watcher reports that identity review is paused, uploads remain
-locked. Check Docker Desktop, available memory and port 3310. Stop the
-current API with Ctrl+C and run the strict launcher below from the repository
-root. It requires the scanner to be ready before starting the API and reads
-the normal API environment files without editing them.
-
-```powershell
-node scripts/dev/review-runtime.cjs
-```
-
-Look for `evidence.scan.worker.started` and `evidence.scan.swept` in API logs.
-Existing finalized pending files enter the next batch automatically. Failed
-attempts retry after five minutes. Restore missing or changed private files
-from the intended storage root before requesting replacements. A successful
-scan only opens the protected review path for authorized staff. Identity and
-work approval still follow their own checks.
-
-To stop just the isolated scanner after stopping the API, run:
-
-```powershell
-docker compose -p hsm-review -f infra/docker/docker-compose.review.yml stop clamav
-```
-
-If an identity PUT still reports `ambiguous-default-roots` after an update,
-keep both private folders intact. Stop the old API and web watchers, update
-the checkout, run `pnpm install --frozen-lockfile`, and start the review
-launcher above or `pnpm --filter @homeservicemarketplace/api dev:clean`.
-From the same checkout in another terminal, run:
-
-```powershell
-node scripts/dev/api-runtime-doctor.cjs --expect-local
-pnpm --filter @homeservicemarketplace/web dev
-```
-
-The optional check compares Git HEAD with the commit recorded when the native
-watcher started. It cannot verify uncommitted changes or the built files.
-Reload the page and retry the original file. A successful upload should be
-listed once, including while its security scan is pending.
-
-For a persistent HTTP 503 check the API's `storage.fault` event. Use its
-`kind` and `outcome` to distinguish a permission problem, a conflicting
-location and a temporary outage. Keep private documents and file paths out
-of support reports.
-
 ## Verification
 
 The project-folder HTTP regression is:
@@ -218,16 +93,3 @@ directory, and reads/uploads again without losing the root identity. It also
 checks legacy-image preservation and the restricted-media boundary. Its
 authentication and reservation ledger are isolated fixtures; real PostgreSQL
 integration suites cover database claims and provider portfolio uploads.
-
-## Production and CDN later
-
-`start` and `start:prod`, production storage scripts, and S3 integration tests
-do not use the native development launcher. Production retains its explicit
-durable S3-compatible storage configuration and media access controls. Moving
-existing images into that storage and configuring CDN delivery is a separate
-release step; changing the driver alone does not migrate local files.
-
-Git pushes and merges run CI. Vercel releases require an explicit manual
-workflow dispatch; native Vercel Git deployment is disabled in the repository.
-See [deployment policy](../deployment/VERCEL_CD.md) for the future release
-procedure and the separate Railway Git integration setting.

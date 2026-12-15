@@ -1,6 +1,8 @@
 import { TelemetryService } from '../../../../infrastructure/telemetry/telemetry.service';
 import { Injectable, Optional } from '@nestjs/common';
 import { connect, type Socket } from 'node:net';
+import { connect as connectTLS, type ConnectionOptions } from 'node:tls';
+import { onlineScannerOptions } from '../../../../config/online-clamav';
 
 import { AppConfigService } from '../../../../config/app-config.service';
 import { MalwareScannerPort, type ScanVerdict } from './malware-scanner.port';
@@ -47,6 +49,7 @@ export class ClamAvMalwareScanner extends MalwareScannerPort {
   readonly scannerId = 'clamav';
   readonly isRealScanner = true;
 
+  private readonly tls?: ConnectionOptions;
   private readonly host: string;
   private readonly port: number;
   private readonly timeoutMs: number;
@@ -65,8 +68,17 @@ export class ClamAvMalwareScanner extends MalwareScannerPort {
       throw new Error('CLAMAV_HOST is required when the clamav scanner driver is selected.');
     }
     this.host = host.trim();
-    this.port = Number(config.get('CLAMAV_PORT') ?? DEFAULT_PORT);
+    const directory = config.get('CLAMAV_TLS_DIR');
+    if (config.get('STORAGE_DRIVER') === 'b2' || directory) {
+      this.tls = onlineScannerOptions(this.host, directory);
+    }
+    this.port = Number(config.get('CLAMAV_PORT') ?? (this.tls ? 443 : DEFAULT_PORT));
     this.timeoutMs = Number(config.get('CLAMAV_TIMEOUT_MS') ?? DEFAULT_TIMEOUT_MS);
+  }
+
+  private openSocket(): Socket {
+    const target = { host: this.host, port: this.port };
+    return this.tls ? connectTLS({ ...target, ...this.tls }) : connect(target);
   }
 
   /**
@@ -95,10 +107,10 @@ export class ClamAvMalwareScanner extends MalwareScannerPort {
         reject(new Error('ScannerDiagnosticAborted'));
         return;
       }
-      const socket = connect({ host: this.host, port: this.port });
+      const socket = this.openSocket();
       const abort = () => socket.destroy(new Error('ScannerDiagnosticAborted'));
       signal.addEventListener('abort', abort, { once: true });
-      socket.once('connect', () => socket.write('zPING\0'));
+      socket.once(this.tls ? 'secureConnect' : 'connect', () => socket.write('zPING\0'));
       socket.setTimeout(3000, () => socket.destroy(new Error('ScannerDiagnosticTimeout')));
       let reply = '';
       socket.on('data', (chunk) => {
@@ -123,7 +135,7 @@ export class ClamAvMalwareScanner extends MalwareScannerPort {
 
   private converse(bytes: Uint8Array): Promise<string> {
     return new Promise<string>((resolve, reject) => {
-      const socket: Socket = connect({ host: this.host, port: this.port });
+      const socket: Socket = this.openSocket();
       const out: Buffer[] = [];
       let receivedBytes = 0;
       let settled = false;
@@ -162,7 +174,7 @@ export class ClamAvMalwareScanner extends MalwareScannerPort {
         }),
       );
 
-      socket.on('connect', () => {
+      socket.once(this.tls ? 'secureConnect' : 'connect', () => {
         if (settled) return;
         socket.write(Buffer.from('zINSTREAM\0'));
         for (let at = 0; at < bytes.length; at += CHUNK_BYTES) {

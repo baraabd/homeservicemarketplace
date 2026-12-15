@@ -146,3 +146,10 @@ apps/web/e2e/__artifacts__/
 # (`_diagnostic-visual.real-api.spec.ts`), regenerated on demand.
 apps/web/visual-diagnostic.json
 apps/web/visual-diagnostic.txt
+
+# Private scanner credentials
+**/client.key
+**/client.pem
+**/ca.pem
+**/server.key
+**/ca.key

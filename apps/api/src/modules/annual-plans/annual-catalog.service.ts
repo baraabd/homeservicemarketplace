@@ -2,7 +2,7 @@ import { activeAnnualProvider } from './annual-provider';
 import { AppConfigService } from '../../config/app-config.service';
 import { annualPaymentMode, annualSandboxEnabled } from './annual-payment-mode';
 import { randomUUID } from 'node:crypto';
-import { Injectable, Optional } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import {
   annualPaymentCountry,
   type AnnualCatalog,
@@ -12,6 +12,15 @@ import {
 } from '@homeservicemarketplace/contracts';
 import { Prisma, type PrismaTx } from '@homeservicemarketplace/database';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
+import {
+  RESTRICTED_OBJECT_STORAGE,
+  type RestrictedObjectStoragePort,
+} from '../../infrastructure/storage/restricted-object-storage.port';
+import {
+  MALWARE_SCANNER_PORT,
+  type MalwareScannerPort,
+} from '../provider/verification/media/malware-scanner.port';
+import { AnnualQrStorage } from './annual-qr-storage';
 import { AppError } from '../../shared/errors/app-error';
 import { hasCurrentAdminMembership } from '../iam/authorization/current-admin';
 import { listDestinations, readDestination, shamCashMethod } from './annual-methods';
@@ -40,6 +49,12 @@ function stale(): never {
   });
 }
 
+function auditSnapshot<T extends AnnualPlan | ShamCashConfig | null>(value: T): T {
+  if (value && 'qrImageUrl' in value && /^(?:b2-annual-qr|data):/u.test(value.qrImageUrl))
+    return { ...value, qrImageUrl: '' };
+  return value;
+}
+
 async function audit(
   tx: PrismaTx,
   changedByAdminId: string,
@@ -53,8 +68,8 @@ async function audit(
       key,
       changedByAdminId,
       version: next.version,
-      previous: previous ? { ...previous } : Prisma.JsonNull,
-      next: { ...next },
+      previous: previous ? { ...auditSnapshot(previous) } : Prisma.JsonNull,
+      next: { ...auditSnapshot(next) },
       reason,
     },
   });
@@ -62,14 +77,26 @@ async function audit(
 
 @Injectable()
 export class AnnualCatalogService {
+  private readonly qr: AnnualQrStorage;
+
   constructor(
     private readonly db: PrismaService,
     private readonly config: AppConfigService,
     @Optional() private readonly receipts?: ShamCashReceiptService,
-  ) {}
+    @Optional() @Inject(RESTRICTED_OBJECT_STORAGE) objects?: RestrictedObjectStoragePort,
+    @Optional() @Inject(MALWARE_SCANNER_PORT) scanner?: MalwareScannerPort,
+  ) {
+    if (config.get('STORAGE_DRIVER') === 'b2' && (!objects || !scanner)) {
+      throw new Error('B2 payment images require restricted storage and a scanner.');
+    }
+    this.qr = new AnnualQrStorage(
+      config.get('STORAGE_DRIVER') === 'b2' ? objects : undefined,
+      scanner,
+    );
+  }
 
-  adminCatalog(): Promise<AnnualCatalog> {
-    return this.db.client.$transaction(
+  async adminCatalog(): Promise<AnnualCatalog> {
+    const catalog = await this.db.client.$transaction(
       async (tx) => {
         const [plans, shamCash, methods, rows] = await Promise.all([
           readAnnualPlans(tx),
@@ -90,17 +117,18 @@ export class AnnualCatalogService {
           history: rows.map((row) => ({
             ...row,
             createdAt: row.createdAt.toISOString(),
-            previous: row.previous as unknown as AnnualPlan | ShamCashConfig,
-            next: row.next as unknown as AnnualPlan | ShamCashConfig,
+            previous: auditSnapshot(row.previous as unknown as AnnualPlan | ShamCashConfig | null),
+            next: auditSnapshot(row.next as unknown as AnnualPlan | ShamCashConfig),
           })),
         };
       },
       { isolationLevel: 'RepeatableRead' },
     );
+    return this.qr.hydrate(catalog);
   }
 
-  providerCatalog(userId: string) {
-    return this.db.client.$transaction(
+  async providerCatalog(userId: string) {
+    const catalog = await this.db.client.$transaction(
       async (tx) => {
         const provider = await tx.providerProfile.findFirst({
           where: { ...activeAnnualProvider, userId },
@@ -142,6 +170,7 @@ export class AnnualCatalogService {
       },
       { isolationLevel: 'RepeatableRead' },
     );
+    return this.qr.hydrate(catalog);
   }
 
   updatePlan(actorId: string, code: string, body: unknown): Promise<AnnualPlan> {
@@ -167,24 +196,10 @@ export class AnnualCatalogService {
     const input = methodChange.safeParse(body);
     if (!input.success) return invalidChange();
     const { method, reason } = input.data;
-    return this.db.client.$transaction(async (tx) => {
-      if (!(await hasCurrentAdminMembership(tx, actorId))) return denied();
-      const { countryCode, enabled, version } = method;
-      const id = method.id || randomUUID();
-      const next = { ...method, id, version: version + 1 };
-      const data = { value: next, enabled, version: next.version };
-      let previous: AnnualPaymentMethod | null = null;
-      if (version === 0) {
-        await tx.annualPaymentMethod.create({ data: { id, countryCode, ...data } });
-      } else {
-        const where = { id, countryCode, version };
-        const row = await tx.annualPaymentMethod.findUnique({ where });
-        if (!row) return stale();
-        previous = readDestination(row);
-        if ((await tx.annualPaymentMethod.updateMany({ where, data })).count !== 1) return stale();
-      }
-      await audit(tx, actorId, 'method:' + id, previous, next, reason);
-      return next;
+    const id = method.id || randomUUID();
+    return this.saveDestination(actorId, { ...method, id }, reason, {
+      id,
+      countryCode: method.countryCode,
     });
   }
 
@@ -192,18 +207,75 @@ export class AnnualCatalogService {
     const input = gatewayChange.safeParse(body);
     if (!input.success) return invalidChange();
     const { config, reason } = input.data;
-    return this.db.client.$transaction(async (tx) => {
+    return this.saveDestination(actorId, config, reason);
+  }
+
+  private async saveDestination<T extends ShamCashConfig>(
+    actorId: string,
+    input: T,
+    reason: string,
+    method?: { id: string; countryCode: string },
+  ): Promise<T> {
+    const { version, enabled, qrImageUrl } = input;
+    const current = async (tx: PrismaTx) => {
+      if (!method) return getShamCashConfig(tx);
+      const row = await tx.annualPaymentMethod.findUnique({ where: method });
+      return row ? readDestination(row) : null;
+    };
+    const check = async (tx: PrismaTx) => {
       if (!(await hasCurrentAdminMembership(tx, actorId))) return denied();
-      const previous = await getShamCashConfig(tx);
-      if (previous.version !== config.version) return stale();
-      const next = { ...config, version: config.version + 1 };
-      const { count } = await tx.shamCashGatewayConfig.updateMany({
-        where: { id: 'shamcash', version: config.version },
-        data: { version: next.version, value: next },
+      const previous = version === 0 ? null : await current(tx);
+      if ((previous?.version ?? 0) !== version) return stale();
+      return previous;
+    };
+
+    // Recheck access and revision in the committing transaction after remote I/O.
+    const upload = this.config.get('STORAGE_DRIVER') === 'b2' && qrImageUrl.startsWith('data:');
+    const before = upload ? await check(this.db.client) : null;
+    const stored = upload ? await this.qr.upload(qrImageUrl, before?.qrImageUrl) : qrImageUrl;
+    const next = { ...input, version: version + 1 };
+    const value: ShamCashConfig | AnnualPaymentMethod = { ...next, qrImageUrl: stored };
+    let replaced: string | undefined;
+    try {
+      replaced = await this.db.client.$transaction(async (tx) => {
+        const previous = await check(tx);
+        const data = { value: { ...value }, version: next.version };
+        if (!method) {
+          const where = { id: 'shamcash', version };
+          if ((await tx.shamCashGatewayConfig.updateMany({ where, data })).count !== 1)
+            return stale();
+        } else if (version === 0) {
+          await tx.annualPaymentMethod.create({ data: { ...method, ...data, enabled } });
+        } else {
+          const where = { ...method, version };
+          const update = await tx.annualPaymentMethod.updateMany({
+            where,
+            data: { ...data, enabled },
+          });
+          if (update.count !== 1) return stale();
+        }
+        await audit(
+          tx,
+          actorId,
+          method ? 'method:' + method.id : 'shamcash',
+          previous,
+          value,
+          reason,
+        );
+        return previous?.qrImageUrl;
       });
-      if (count !== 1) return stale();
-      await audit(tx, actorId, 'shamcash', previous, next, reason);
-      return next;
-    });
+    } catch (error) {
+      // A lost commit response must never delete a published image.
+      if (upload && stored !== before?.qrImageUrl) {
+        const linked = await current(this.db.client).then(
+          (row) => row?.qrImageUrl === stored,
+          () => true,
+        );
+        if (!linked) await this.qr.discard(stored);
+      }
+      throw error;
+    }
+    if (replaced && replaced !== stored) await this.qr.discard(replaced);
+    return next;
   }
 }

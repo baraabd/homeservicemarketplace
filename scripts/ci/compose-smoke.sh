@@ -33,9 +33,26 @@ COMPOSE_FILE="infra/docker/docker-compose.yml"
 # COMPOSE_PROJECT_NAME, is what keeps this script's `down -v` away from the
 # developer's data volumes. Empty by default, so CI is unchanged.
 COMPOSE_EXTRA_FILE="${COMPOSE_EXTRA_FILE:-}"
-DC=(docker compose -f "$COMPOSE_FILE")
+DC=(docker compose --env-file /dev/null -f "$COMPOSE_FILE")
 if [ -n "$COMPOSE_EXTRA_FILE" ]; then DC+=(-f "$COMPOSE_EXTRA_FILE"); fi
-DC+=(--profile app)
+# The final override strips developer credentials and the remote scanner
+# certificate mount. Only disposable test volumes may hold smoke media.
+DC+=(-f infra/docker/docker-compose.ci-smoke.yml --profile app)
+
+# Check the merged configuration before creating a container or installing
+# destructive cleanup. Never echo interpolated environment values to CI logs.
+"${DC[@]}" config --format json | node -e '
+  const { services } = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
+  const api = services.api;
+  const credentials = Object.values(services).some((service) =>
+    Object.keys(service.environment || {}).some((key) => /^(B2_|CLAMAV_)/.test(key))
+  );
+  if (credentials || api.environment.APP_ENV !== "test" ||
+      api.environment.STORAGE_DRIVER !== "local" ||
+      api.volumes.some((volume) => volume.type !== "volume")) {
+    throw new Error("Compose smoke requires isolated test media and no cloud credentials");
+  }
+'
 # Overridable so the test can run on a machine that already has something on
 # 4000. Compose reads the same variable for the published port AND for
 # PUBLIC_API_URL, so the presigned upload URLs the API mints stay reachable.
