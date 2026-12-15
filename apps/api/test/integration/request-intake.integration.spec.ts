@@ -379,6 +379,70 @@ database('Adaptive request intake — real HTTP and PostgreSQL', () => {
     expect(draft.answers.symptom).toBeUndefined();
   });
 
+  it('persists every selected plumbing part through review and publication', async () => {
+    const draft = await create({
+      answers: {
+        asset: ['sink', 'faucet'],
+        assetType: ['kitchen'],
+        propertyType: 'apartment',
+        workArea: ['kitchen'],
+        quantity: 2,
+        symptom: ['blocked', 'leak'],
+        leakWhen: 'during_use',
+        symptomSince: 'today',
+        symptomFrequency: 'constant',
+        materialsProvider: 'provider',
+        urgency: 'regular',
+      },
+    });
+    expect(draft.evaluation.canPublish).toBe(true);
+    const resumed = (await call('get', `${ROOT}/${draft.id}`).expect(200)).body;
+    expect(resumed.workItems[0].answers.asset).toEqual(['faucet', 'sink']);
+    expect(resumed.answers.symptom).toEqual(['leak', 'blocked']);
+    await call('post', `${ROOT}/${draft.id}/review`, { expectedRevision: draft.revision }).expect(
+      200,
+    );
+    const published = await call('post', '/v1/me/requests', payload(draft)).expect(201);
+    expect(published.body.description).toContain('Tap or mixer, Washbasin or kitchen sink');
+    const snapshot = await prisma.serviceRequestIntakeSnapshot.findUniqueOrThrow({
+      where: { requestId: published.body.id },
+    });
+    expect(snapshot.snapshot.answers.asset).toEqual(resumed.answers.asset);
+    expect(snapshot.snapshot.workItems[0].answers).toEqual(resumed.workItems[0].answers);
+  });
+
+  it('requires explicit review of a legacy scalar draft before upgrading its version', async () => {
+    const draft = await ready({ answers: { asset: 'sink' } });
+    await prisma.requestIntakeDraft.update({
+      where: { id: draft.id },
+      data: {
+        templateVersion: '2026-12-12.1',
+        answers: { ...draft.answers, asset: 'sink' },
+        workItems: [],
+        status: 'REVIEWED',
+        reviewedAt: new Date(),
+        reviewedRevision: draft.revision,
+      },
+    });
+    const resumed = (await call('get', `${ROOT}/${draft.id}`).expect(200)).body;
+    expect(resumed.status).toBe('DRAFT');
+    expect(resumed.reviewedRevision).toBeNull();
+    expect(resumed.answers.asset).toEqual(['sink']);
+    expect(reason(await call('post', '/v1/me/requests', payload(draft)))).toBe(
+      'INTAKE_TEMPLATE_CHANGED',
+    );
+    const upgraded = (
+      await call('post', `${ROOT}/${draft.id}/review`, {
+        expectedRevision: draft.revision,
+      }).expect(200)
+    ).body;
+    expect(upgraded.templateVersion).toBe(draft.templateVersion);
+    expect(upgraded.reviewedRevision).toBe(draft.revision + 1);
+    expect(upgraded.workItems[0].answers.asset).toEqual(['sink']);
+    await call('post', '/v1/me/requests', payload(draft)).expect(409);
+    await call('post', '/v1/me/requests', payload(upgraded)).expect(201);
+  });
+
   it('blocks incomplete and dangerous requests and never invokes AI on a safety hold', async () => {
     const draft = await create({ answers: { hazards: ['gas_smell'] } });
     expect(draft.evaluation.readiness).toBe('safety_hold');
@@ -861,7 +925,7 @@ database('Adaptive request intake — real HTTP and PostgreSQL', () => {
       id: 'repair-fan',
       workType: 'repair',
       answers: {
-        asset: 'fan',
+        asset: ['fan'],
         assetType: 'ceiling',
         quantity: 1,
         workArea: ['bedroom'],
@@ -877,7 +941,7 @@ database('Adaptive request intake — real HTTP and PostgreSQL', () => {
       id: 'install-lights',
       workType: 'install',
       answers: {
-        asset: 'lighting',
+        asset: ['lighting'],
         assetType: 'spotlights',
         quantity: 4,
         workArea: ['living_room', 'entrance'],
@@ -981,7 +1045,7 @@ database('Adaptive request intake — real HTTP and PostgreSQL', () => {
     expect(ai.suggest).toHaveBeenCalledWith(
       expect.objectContaining({
         workType: 'install',
-        answers: expect.objectContaining({ asset: 'lighting', quantity: 4 }),
+        answers: expect.objectContaining({ asset: ['lighting'], quantity: 4 }),
       }),
     );
     expect(ai.suggest.mock.calls[0][0].answers.symptom).toBeUndefined();

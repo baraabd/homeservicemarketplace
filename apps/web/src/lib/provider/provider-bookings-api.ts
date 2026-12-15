@@ -22,6 +22,7 @@ export async function listProviderBookings(
 ): Promise<ListProviderBookingsResponse> {
   const params: Record<string, string | number> = {};
   if (query.status) params.status = query.status;
+  if (query.scope) params.scope = query.scope;
   if (query.limit !== undefined) params.limit = query.limit;
   if (query.cursor) params.cursor = query.cursor;
   const { data } = await api.get<ListProviderBookingsResponse>('/v1/provider/bookings', {

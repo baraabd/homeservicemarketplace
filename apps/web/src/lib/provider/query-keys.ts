@@ -1,5 +1,6 @@
 import type {
   ListAvailableJobsQuery,
+  ListProviderBookingsQuery,
   ProviderAvailableRequestsQuery,
 } from '@homeservicemarketplace/contracts';
 
@@ -80,10 +81,11 @@ export const providerQueryKeys = {
     // call. Bids invalidate too so the My Bids 'Start Job' button
     // (rendered on ACCEPTED bids) reflects the new booking state.
     root: ['provider', 'bookings'] as const,
-    list: (filters: { status?: string } = {}) => ['provider', 'bookings', 'list', filters] as const,
+    list: (filters: ListProviderBookingsQuery = {}) =>
+      ['provider', 'bookings', 'list', filters] as const,
     // R17-E closure — every page loaded so far, cursor by cursor. Under the
     // same root, so a transition's invalidation refetches these pages too.
-    pages: (filters: { status?: string } = {}) =>
+    pages: (filters: Pick<ListProviderBookingsQuery, 'status' | 'scope'> = {}) =>
       ['provider', 'bookings', 'pages', filters] as const,
     detail: (bookingId: string) => ['provider', 'bookings', 'detail', bookingId] as const,
     timeline: (bookingId: string) => ['provider', 'bookings', 'timeline', bookingId] as const,

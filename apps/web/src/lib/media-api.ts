@@ -41,6 +41,9 @@ export type AllowedUploadType = (typeof ALLOWED_UPLOAD_TYPES)[number];
 export function isAllowedUploadType(value: string): value is AllowedUploadType {
   return (ALLOWED_UPLOAD_TYPES as readonly string[]).includes(value);
 }
+export function isSupportedRequestMedia(file: File): boolean {
+  return isAllowedUploadType(file.type) && file.size > 0 && file.size <= MAX_REQUEST_UPLOAD_BYTES;
+}
 interface PresignItemRequest {
   contentType: AllowedUploadType;
   sizeBytes: number;
@@ -166,10 +169,7 @@ export async function uploadAll(files: File[], signal?: AbortSignal): Promise<st
   if (!current()) throw new DOMException('Media upload cancelled.', 'AbortError');
   if (
     files.length > MAX_REQUEST_MEDIA_ITEMS ||
-    files.some(
-      (file) =>
-        !isAllowedUploadType(file.type) || file.size < 1 || file.size > MAX_REQUEST_UPLOAD_BYTES,
-    )
+    files.some((file) => !isSupportedRequestMedia(file))
   ) {
     throw new Error('Selected media exceeds the supported type, size or file-count limits.');
   }

@@ -94,7 +94,7 @@ import { INTAKE_TEST_CATALOG, intakeTestView } from '../../features/request-inta
 //   • navigator.geolocation success attaches lat/lng to manualAddress
 //   • navigator.geolocation denied surfaces a safe inline error and the
 //     post still succeeds (without lat/lng)
-//   • Step-3 success appears only after the backend returns 200
+//   • Success appears only after the backend returns 200
 //   • Backend 400 surfaces friendly copy; raw payload never reaches DOM
 //   • Legacy hardcoded "Mar 15, 2026" / "10:00 AM" strings never appear
 // ─────────────────────────────────────────────────────────────────────────────
@@ -192,18 +192,23 @@ afterEach(() => {
   }
 });
 
-// Click "Next Step" on step 1 to land on step 2 (where location/time
-// inputs live).
-async function advanceToStep2() {
+async function advanceToMedia() {
   const next = await screen.findByRole('button', { name: /next step/i });
   await waitFor(() => expect(next).not.toBeDisabled());
   fireEvent.click(next);
-  await screen.findByRole('button', { name: /confirm job/i });
+  return screen.findByTestId<HTMLInputElement>('job-wizard-media-input');
 }
 
-// Wait for the saved default address to populate the address field.
-// Must be called AFTER advancing to step 2 because the field only
-// renders there.
+async function finishMedia() {
+  fireEvent.click(await screen.findByTestId('job-wizard-next-location'));
+  return screen.findByRole('button', { name: /confirm job/i });
+}
+
+async function advanceToLocation() {
+  await advanceToMedia();
+  await finishMedia();
+}
+
 async function awaitDefaultAddressFilled() {
   await waitFor(() => expect(screen.getByDisplayValue(COMPOSED_DEFAULT)).toBeInTheDocument());
 }
@@ -275,7 +280,7 @@ describe('JobWizardModal — structured publication', () => {
     const start = screen.getByRole('button', { name: 'Start guided questions' });
     await waitFor(() => expect(start).not.toBeDisabled());
     fireEvent.click(start);
-    const review = screen.getByRole('button', { name: 'Review request description' });
+    const review = await screen.findByRole('button', { name: 'Review request description' });
     await waitFor(() => expect(review).not.toBeDisabled());
     fireEvent.click(review);
     await screen.findByRole('heading', {
@@ -287,6 +292,7 @@ describe('JobWizardModal — structured publication', () => {
       expect(mock.history.post.filter((item) => item.url?.endsWith('/review'))).toHaveLength(1),
     );
     expect(screen.queryByRole('button', { name: /confirm job/i })).toBeNull();
+    expect(screen.queryByTestId('job-wizard-media-input')).toBeNull();
     await act(async () => {
       acknowledgeReview([
         200,
@@ -298,13 +304,13 @@ describe('JobWizardModal — structured publication', () => {
         },
       ]);
     });
-    const confirmJob = await screen.findByRole('button', { name: /confirm job/i });
+    const confirmJob = await finishMedia();
     await awaitDefaultAddressFilled();
     fireEvent.click(confirmJob);
     await waitFor(() =>
       expect(mock.history.post.filter((item) => item.url === '/v1/me/requests')).toHaveLength(1),
     );
-    const back = screen.getByRole('button', { name: 'Back to questions' });
+    const back = screen.getByRole('button', { name: 'Back' });
     expect(back).toBeDisabled();
     expect(screen.getByDisplayValue(COMPOSED_DEFAULT)).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Schedule Later' })).toBeDisabled();
@@ -380,7 +386,7 @@ describe('JobWizardModal — structured publication', () => {
     mock.onGet('/v1/me/addresses').reply(200, { items: [DEFAULT_ADDRESS] });
     mock.onPost('/v1/me/requests').reply(503, {});
     renderWizard();
-    await advanceToStep2();
+    await advanceToLocation();
     await awaitDefaultAddressFilled();
     fireEvent.click(screen.getByTestId('job-wizard-locate-me'));
     expect(screen.getByTestId('job-wizard-locate-me')).toBeDisabled();
@@ -414,7 +420,7 @@ describe('JobWizardModal — generic and search entry', () => {
       expect(screen.queryByRole('button', { name: /confirm job/i })).toBeNull();
 
       fireEvent.change(picker, { target: { value: 'cat-plumbing' } });
-      await advanceToStep2();
+      await advanceToLocation();
       await awaitDefaultAddressFilled();
       fireEvent.click(screen.getByRole('button', { name: /confirm job/i }));
       await screen.findByRole('heading', { name: /job posted/i });
@@ -485,7 +491,7 @@ describe('JobWizardModal — ASAP', () => {
       return [200, { id: 'provider-owned-request', status: 'OPEN_FOR_BIDS' }];
     });
     renderWizard({ requester: { displayName: 'Provider1 Provider', isProvider: true } });
-    await advanceToStep2();
+    await advanceToLocation();
     await awaitDefaultAddressFilled();
     const account = screen.getByTestId('request-publication-account');
     expect(account).toHaveTextContent('Provider1 Provider');
@@ -501,7 +507,7 @@ describe('JobWizardModal — ASAP', () => {
   it('shows the customer account without a provider-only explanation', async () => {
     mock.onGet('/v1/me/addresses').reply(200, { items: [DEFAULT_ADDRESS] });
     renderWizard();
-    await advanceToStep2();
+    await advanceToLocation();
     const account = screen.getByTestId('request-publication-account');
     expect(account).toHaveTextContent('Customer One');
     expect(account).toHaveTextContent('Eligible professionals in your area');
@@ -517,7 +523,7 @@ describe('JobWizardModal — ASAP', () => {
     });
 
     renderWizard();
-    await advanceToStep2();
+    await advanceToLocation();
     await awaitDefaultAddressFilled();
 
     fireEvent.click(screen.getByRole('button', { name: /confirm job/i }));
@@ -541,7 +547,7 @@ describe('JobWizardModal — LATER', () => {
     });
 
     renderWizard();
-    await advanceToStep2();
+    await advanceToLocation();
     await awaitDefaultAddressFilled();
 
     fireEvent.click(screen.getByRole('button', { name: /schedule later/i }));
@@ -564,7 +570,7 @@ describe('JobWizardModal — LATER', () => {
     });
 
     renderWizard();
-    await advanceToStep2();
+    await advanceToLocation();
     await awaitDefaultAddressFilled();
 
     fireEvent.click(screen.getByRole('button', { name: /schedule later/i }));
@@ -605,7 +611,7 @@ describe('JobWizardModal — LATER', () => {
     });
 
     renderWizard();
-    await advanceToStep2();
+    await advanceToLocation();
     await awaitDefaultAddressFilled();
 
     fireEvent.click(screen.getByRole('button', { name: /schedule later/i }));
@@ -639,7 +645,7 @@ describe('JobWizardModal — address routing', () => {
     });
 
     renderWizard();
-    await advanceToStep2();
+    await advanceToLocation();
     await awaitDefaultAddressFilled();
 
     fireEvent.click(screen.getByRole('button', { name: /confirm job/i }));
@@ -657,7 +663,7 @@ describe('JobWizardModal — address routing', () => {
     });
 
     renderWizard();
-    await advanceToStep2();
+    await advanceToLocation();
     await awaitDefaultAddressFilled();
 
     // User edits the address — it no longer matches the saved default
@@ -718,7 +724,7 @@ describe('JobWizardModal — geolocation', () => {
       return [201, { id: 'request-retained-pin', status: 'PENDING' }];
     });
     renderWizard();
-    await advanceToStep2();
+    await advanceToLocation();
     fireEvent.click(screen.getByTestId('job-wizard-locate-me'));
     await act(async () =>
       callbacks[0].success({
@@ -784,7 +790,7 @@ describe('JobWizardModal — geolocation', () => {
     });
     mock.onGet('/v1/me/addresses').reply(200, { items: [] });
     renderWizard();
-    await advanceToStep2();
+    await advanceToLocation();
     fireEvent.click(screen.getByTestId('job-wizard-locate-me'));
     await waitFor(() => expect(geocoder).toHaveBeenCalledTimes(1));
     fireEvent.click(screen.getByTestId('job-wizard-locate-me'));
@@ -825,7 +831,7 @@ describe('JobWizardModal — geolocation', () => {
     });
     mock.onGet('/v1/me/addresses').reply(200, { items: [] });
     renderWizard();
-    await advanceToStep2();
+    await advanceToLocation();
     fireEvent.click(screen.getByTestId('job-wizard-locate-me'));
     await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledTimes(1));
     fireEvent.change(screen.getByLabelText('Address'), {
@@ -865,7 +871,7 @@ describe('JobWizardModal — geolocation', () => {
     });
 
     renderWizard();
-    await advanceToStep2();
+    await advanceToLocation();
 
     fireEvent.click(screen.getByRole('button', { name: /use my current location/i }));
 
@@ -941,7 +947,7 @@ describe('JobWizardModal — geolocation', () => {
       });
 
       renderWizard();
-      await advanceToStep2();
+      await advanceToLocation();
       fireEvent.click(screen.getByRole('button', { name: /use my current location/i }));
 
       // Wait for the auto-fill to land. Sprint 7.14 — the field now
@@ -1001,7 +1007,7 @@ describe('JobWizardModal — geolocation', () => {
       });
 
       renderWizard();
-      await advanceToStep2();
+      await advanceToLocation();
       fireEvent.click(screen.getByRole('button', { name: /use my current location/i }));
       // Sprint 7.14 — compact display strips the city; wait on the
       // retained street part to confirm the geocode auto-fill landed.
@@ -1053,7 +1059,7 @@ describe('JobWizardModal — geolocation', () => {
     try {
       mock.onGet('/v1/me/addresses').reply(200, { items: [] });
       renderWizard();
-      await advanceToStep2();
+      await advanceToLocation();
       fireEvent.click(screen.getByRole('button', { name: /use my current location/i }));
 
       // At rest: compact neighbourhood only, no administrative tiers.
@@ -1094,7 +1100,7 @@ describe('JobWizardModal — geolocation', () => {
     });
 
     renderWizard();
-    await advanceToStep2();
+    await advanceToLocation();
 
     const addressInput = screen.getAllByRole('textbox')[0] as HTMLInputElement;
     fireEvent.change(addressInput, {
@@ -1121,7 +1127,7 @@ describe('JobWizardModal — geolocation', () => {
     expect(manual).not.toHaveProperty('lng');
   });
 
-  // Sprint 7.x — Step 2 now mounts a Leaflet MapContainer
+  // Sprint 7.x — The location step mounts a Leaflet MapContainer
   // unconditionally with an Aleppo `[36.2012, 37.1612]` fallback when
   // no coords have been captured. The marker is draggable and its
   // drag-end handler updates the wizard's geo state. The mocked
@@ -1130,7 +1136,7 @@ describe('JobWizardModal — geolocation', () => {
   it('mounts a map with the Aleppo fallback when no coords are captured', async () => {
     mock.onGet('/v1/me/addresses').reply(200, { items: [] });
     renderWizard();
-    await advanceToStep2();
+    await advanceToLocation();
 
     const map = await screen.findByTestId('leaflet-map');
     expect(map.getAttribute('data-center')).toBe(JSON.stringify([36.2012, 37.1612]));
@@ -1162,7 +1168,7 @@ describe('JobWizardModal — geolocation', () => {
     });
 
     renderWizard();
-    await advanceToStep2();
+    await advanceToLocation();
 
     // 1. Capture initial coords via the Locate-Me button.
     fireEvent.click(screen.getByRole('button', { name: /use my current location/i }));
@@ -1215,13 +1221,12 @@ describe('JobWizardModal — backend response', () => {
     mock.onPost('/v1/me/requests').reply(() => pending);
 
     renderWizard();
-    await advanceToStep2();
+    await advanceToLocation();
     await awaitDefaultAddressFilled();
 
     fireEvent.click(screen.getByRole('button', { name: /confirm job/i }));
 
-    // While the POST is in flight, the success step is NOT visible —
-    // there is no h1 heading anywhere in steps 1/2.
+    // The success heading must stay hidden until the POST succeeds.
     expect(screen.queryByRole('heading', { name: /job posted/i })).toBeNull();
 
     resolve?.([200, { id: 'req-pending-1', status: 'PENDING' }]);
@@ -1234,7 +1239,7 @@ describe('JobWizardModal — backend response', () => {
     mock.onGet('/v1/me/addresses').reply(200, { items: [DEFAULT_ADDRESS] });
     mock.onPost('/v1/me/requests').reply(201, { id: 'req-copy-1', status: 'PENDING' });
     renderWizard({ categoryId: 'cat-plumbing' });
-    await advanceToStep2();
+    await advanceToLocation();
     await awaitDefaultAddressFilled();
     fireEvent.click(screen.getByRole('button', { name: /confirm job/i }));
     await screen.findByRole('heading', { name: /job posted/i });
@@ -1254,7 +1259,7 @@ describe('JobWizardModal — backend response', () => {
     });
 
     renderWizard();
-    await advanceToStep2();
+    await advanceToLocation();
     await awaitDefaultAddressFilled();
 
     fireEvent.click(screen.getByRole('button', { name: /confirm job/i }));
@@ -1265,7 +1270,7 @@ describe('JobWizardModal — backend response', () => {
     // Raw backend / Prisma error must NEVER reach the DOM.
     expect(screen.queryByText(/PrismaClient/i)).toBeNull();
     expect(screen.queryByText(/scheduledAt must match scheduleType/i)).toBeNull();
-    // Still on step 2; success step's heading is not rendered.
+    // Still on the location step; success step's heading is not rendered.
     expect(screen.queryByRole('heading', { name: /job posted/i })).toBeNull();
   });
 });
@@ -1277,7 +1282,7 @@ describe('JobWizardModal — no legacy hardcoded display strings', () => {
     mock.onGet('/v1/me/addresses').reply(200, { items: [DEFAULT_ADDRESS] });
 
     renderWizard();
-    await advanceToStep2();
+    await advanceToLocation();
     await awaitDefaultAddressFilled();
 
     fireEvent.click(screen.getByRole('button', { name: /schedule later/i }));
@@ -1307,7 +1312,7 @@ describe('JobWizardModal — segmented time picker', () => {
     mock.onGet('/v1/me/addresses').reply(200, { items: [DEFAULT_ADDRESS] });
 
     renderWizard();
-    await advanceToStep2();
+    await advanceToLocation();
     await awaitDefaultAddressFilled();
     fireEvent.click(screen.getByRole('button', { name: /schedule later/i }));
 
@@ -1328,147 +1333,125 @@ describe('JobWizardModal — segmented time picker', () => {
   });
 });
 
-// Phase 3 — native HTML5 media upload (Sprint 7.x).
-//
-// Pins the regression contract that:
-//   1. The hidden <input type="file"> is configured for both gallery
-//      and camera (`accept="image/*,video/*"`, `capture="environment"`,
-//      `multiple`).
-//   2. Picking N files renders N thumbnails AND N <img> previews
-//      backed by object URLs (URL.createObjectURL).
-//   3. Clicking the per-thumbnail X button calls URL.revokeObjectURL
-//      and removes the row.
-//   4. The MAX_MEDIA_ITEMS=6 cap is enforced (excess files are dropped
-//      and the toast surface is exercised).
-describe('JobWizardModal — Phase 3 native media upload', () => {
+describe('JobWizardModal — optional media step', () => {
   beforeEach(() => {
     mock.onGet('/v1/me/addresses').reply(200, { items: [] });
+    vi.spyOn(URL, 'createObjectURL').mockImplementation((file) => 'blob:' + (file as File).name);
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
   });
 
-  function getMediaInput(): HTMLInputElement {
-    return screen.getByTestId('job-wizard-media-input') as HTMLInputElement;
-  }
+  afterEach(() => {
+    vi.mocked(URL.createObjectURL).mockRestore();
+    vi.mocked(URL.revokeObjectURL).mockRestore();
+  });
 
   function makeFile(name: string, type: string, size = 1024): File {
     const blob = new Blob(['x'.repeat(size)], { type });
     return new File([blob], name, { type });
   }
 
-  it('renders a hidden multi-select file input wired for camera + gallery', async () => {
+  it('separates the camera and multi-select gallery from both details and location', async () => {
     renderWizard();
-    const input = await waitFor(() => getMediaInput());
-    expect(input.type).toBe('file');
-    expect(input.accept).toBe('image/*,video/*');
-    expect(input.multiple).toBe(true);
-    // `capture` is the camera-source hint. jsdom returns it via the
-    // attribute API rather than a typed property.
-    expect(input.getAttribute('capture')).toBe('environment');
-    expect(input.style.display).toBe('none');
+    expect(screen.queryByTestId('job-wizard-media-input')).toBeNull();
+    expect(screen.queryByTestId('job-wizard-camera-input')).toBeNull();
+    const gallery = await advanceToMedia();
+    expect(gallery.type).toBe('file');
+    expect(gallery.accept).toBe('image/*,video/*');
+    expect(gallery.multiple).toBe(true);
+    expect(gallery).not.toHaveAttribute('capture');
+    const camera = screen.getByTestId<HTMLInputElement>('job-wizard-camera-input');
+    expect(camera.type).toBe('file');
+    expect(camera.accept).toBe('image/*');
+    expect(camera.multiple).toBe(false);
+    expect(camera).toHaveAttribute('capture', 'environment');
+    const capture = vi.spyOn(camera, 'click');
+    const browse = vi.spyOn(gallery, 'click');
+    fireEvent.click(screen.getByRole('button', { name: 'Take a photo' }));
+    expect(capture).toHaveBeenCalledOnce();
+    expect(browse).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Choose from gallery' }));
+    expect(browse).toHaveBeenCalledOnce();
+    expect(capture).toHaveBeenCalledOnce();
+    expect(screen.queryByTestId('job-wizard-locate-me')).toBeNull();
+    expect(screen.getByTestId('job-wizard-next-location')).toHaveAccessibleName('Skip to location');
+    await finishMedia();
+    expect(screen.queryByTestId('job-wizard-media-input')).toBeNull();
+    expect(screen.queryByTestId('job-wizard-camera-input')).toBeNull();
+    expect(screen.getByTestId('job-wizard-locate-me')).toBeInTheDocument();
   });
 
-  it('previews picked images with real <img> object-URL thumbnails', async () => {
-    // Stable createObjectURL stub so we can assert exact URLs.
-    let counter = 0;
-    const created: string[] = [];
-    const origCreate = URL.createObjectURL;
-    const origRevoke = URL.revokeObjectURL;
-    URL.createObjectURL = (() => {
-      counter += 1;
-      const u = `blob:mock-${counter}`;
-      created.push(u);
-      return u;
-    }) as typeof URL.createObjectURL;
-    URL.revokeObjectURL = (() => {}) as typeof URL.revokeObjectURL;
-
-    try {
-      renderWizard();
-      const input = await waitFor(() => getMediaInput());
-      const files = [makeFile('a.jpg', 'image/jpeg'), makeFile('b.png', 'image/png')];
-      fireEvent.change(input, { target: { files } });
-
-      await waitFor(() => {
-        const previews = document.querySelectorAll<HTMLImageElement>('img[src^="blob:mock-"]');
-        expect(previews).toHaveLength(2);
-      });
-      const srcs = Array.from(
-        document.querySelectorAll<HTMLImageElement>('img[src^="blob:mock-"]'),
-      ).map((n) => n.src);
-      expect(srcs).toEqual(expect.arrayContaining(['blob:mock-1', 'blob:mock-2']));
-    } finally {
-      URL.createObjectURL = origCreate;
-      URL.revokeObjectURL = origRevoke;
-    }
-  });
-
-  it('accepts up to 6 files', async () => {
-    URL.createObjectURL = (() => 'blob:mock') as typeof URL.createObjectURL;
-    URL.revokeObjectURL = (() => {}) as typeof URL.revokeObjectURL;
-
+  it('keeps camera and gallery previews on back navigation and preserves the entered location', async () => {
     renderWizard();
-    const input = await waitFor(() => getMediaInput());
-    const files = Array.from({ length: 6 }, (_, i) => makeFile(`${i}.jpg`, 'image/jpeg'));
-    fireEvent.change(input, { target: { files } });
-
-    await waitFor(() => {
-      const previews = document.querySelectorAll('img[src^="blob:mock"]');
-      expect(previews.length).toBe(6);
+    const gallery = await advanceToMedia();
+    fireEvent.change(screen.getByTestId('job-wizard-camera-input'), {
+      target: { files: [makeFile('camera.jpg', 'image/jpeg')] },
     });
+    fireEvent.change(gallery, { target: { files: [makeFile('gallery.png', 'image/png')] } });
+    expect(screen.getByTestId('job-wizard-next-location')).toHaveAccessibleName(
+      'Continue to location',
+    );
+    await finishMedia();
+    const address = '10 Citadel Street, Aleppo, Syria';
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: address } });
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    expect(await screen.findByAltText('camera.jpg')).toHaveAttribute('src', 'blob:camera.jpg');
+    expect(screen.getByAltText('gallery.png')).toHaveAttribute('src', 'blob:gallery.png');
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    await advanceToMedia();
+    expect(screen.getByAltText('camera.jpg')).toHaveAttribute('src', 'blob:camera.jpg');
+    expect(screen.getByAltText('gallery.png')).toHaveAttribute('src', 'blob:gallery.png');
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:camera.jpg');
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:gallery.png');
+    await finishMedia();
+    expect(screen.getByDisplayValue(address)).toBeInTheDocument();
+    expect(mock.history.post).toHaveLength(0);
   });
 
-  it('caps the total at 6 files (a 7th is dropped)', async () => {
-    URL.createObjectURL = (() => 'blob:mock') as typeof URL.createObjectURL;
-    URL.revokeObjectURL = (() => {}) as typeof URL.revokeObjectURL;
-
+  it('previews valid files and explains why some selections were excluded', async () => {
     renderWizard();
-    const input = await waitFor(() => getMediaInput());
-    const files = Array.from({ length: 7 }, (_, i) => makeFile(`${i}.jpg`, 'image/jpeg'));
-    fireEvent.change(input, { target: { files } });
-
-    await waitFor(() => {
-      const previews = document.querySelectorAll('img[src^="blob:mock"]');
-      expect(previews.length).toBe(6);
-    });
+    const gallery = await advanceToMedia();
+    const files = [
+      makeFile('a.jpg', 'image/jpeg'),
+      makeFile('b.png', 'image/png'),
+      makeFile('blank.jpg', 'image/jpeg', 0),
+      makeFile('document.pdf', 'application/pdf'),
+    ];
+    fireEvent.change(gallery, { target: { files } });
+    expect(screen.getByAltText('a.jpg')).toHaveAttribute('src', 'blob:a.jpg');
+    expect(screen.getByAltText('b.png')).toHaveAttribute('src', 'blob:b.png');
+    expect(URL.createObjectURL).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole('alert')).toHaveTextContent('Some files could not be added');
   });
 
-  it('removes a thumbnail and revokes its object URL when X is clicked', async () => {
-    let counter = 0;
-    const revoked: string[] = [];
-    const origCreate = URL.createObjectURL;
-    const origRevoke = URL.revokeObjectURL;
-    URL.createObjectURL = (() => {
-      counter += 1;
-      return `blob:mock-${counter}`;
-    }) as typeof URL.createObjectURL;
-    URL.revokeObjectURL = ((u: string) => {
-      revoked.push(u);
-    }) as typeof URL.revokeObjectURL;
-
-    try {
-      renderWizard();
-      const input = await waitFor(() => getMediaInput());
-      fireEvent.change(input, {
-        target: { files: [makeFile('a.jpg', 'image/jpeg')] },
-      });
-      await waitFor(() => expect(document.querySelector('img[src="blob:mock-1"]')).not.toBeNull());
-
-      const remove = screen.getByRole('button', { name: /^remove$/i });
-      fireEvent.click(remove);
-
-      await waitFor(() => {
-        expect(document.querySelector('img[src="blob:mock-1"]')).toBeNull();
-      });
-      expect(revoked).toContain('blob:mock-1');
-    } finally {
-      URL.createObjectURL = origCreate;
-      URL.revokeObjectURL = origRevoke;
-    }
+  it.each([6, 7])('keeps six files out of %i and allows another after removal', async (count) => {
+    renderWizard();
+    const gallery = await advanceToMedia();
+    const files = Array.from({ length: count }, (_, i) => makeFile(`${i}.jpg`, 'image/jpeg'));
+    fireEvent.change(gallery, { target: { files } });
+    expect(screen.getAllByRole('img')).toHaveLength(6);
+    expect(screen.queryByAltText('6.jpg')).toBeNull();
+    if (count > 6) expect(screen.getByRole('alert')).toBeInTheDocument();
+    else expect(screen.queryByRole('alert')).toBeNull();
+    const cameraButton = screen.getByRole('button', { name: 'Take a photo' });
+    const galleryButton = screen.getByRole('button', { name: 'Choose from gallery' });
+    expect(cameraButton).toBeDisabled();
+    expect(galleryButton).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove 0.jpg' }));
+    expect(screen.queryByAltText('0.jpg')).toBeNull();
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:0.jpg');
+    expect(cameraButton).toBeEnabled();
+    expect(galleryButton).toBeEnabled();
+    expect(screen.queryByRole('alert')).toBeNull();
+    fireEvent.change(gallery, { target: { files: [files[0]] } });
+    expect(screen.getByAltText('0.jpg')).toBeInTheDocument();
+    expect(screen.getAllByRole('img')).toHaveLength(6);
   });
 });
 
 // Phase 7 (frontend wire) — pre-upload pipeline pinned by tests.
 //
 // Pipeline:
-//   pick files in step 1 → step 2 (location + time) → Confirm Job →
+//   pick files → location + time → Confirm Job →
 //   POST /v1/media/presigned-url → PUT each file via native fetch →
 //   POST /v1/media/request-attachments/finalize →
 //   POST /v1/me/requests with mediaAssetIds[] (R06: ids, never URLs).
@@ -1566,13 +1549,12 @@ describe('JobWizardModal — Phase 7 media upload', () => {
     });
 
     renderWizard();
-    // Pick two files in step 1.
-    const input = (await screen.findByTestId('job-wizard-media-input')) as HTMLInputElement;
+    const input = await advanceToMedia();
     fireEvent.change(input, {
       target: { files: [makeImageFile('a.png'), makeImageFile('b.png')] },
     });
 
-    await advanceToStep2();
+    await finishMedia();
     await awaitDefaultAddressFilled();
     fireEvent.click(screen.getByRole('button', { name: /confirm job/i }));
 
@@ -1632,12 +1614,12 @@ describe('JobWizardModal — Phase 7 media upload', () => {
     });
 
     renderWizard();
-    const input = (await screen.findByTestId('job-wizard-media-input')) as HTMLInputElement;
+    const input = await advanceToMedia();
     fireEvent.change(input, {
       target: { files: [makeImageFile('a.png'), makeImageFile('b.png')] },
     });
 
-    await advanceToStep2();
+    await finishMedia();
     await awaitDefaultAddressFilled();
     fireEvent.click(screen.getByRole('button', { name: /confirm job/i }));
 
@@ -1681,10 +1663,10 @@ describe('JobWizardModal — Phase 7 media upload', () => {
         .onPost('/v1/media/request-attachments/finalize')
         .reply(400, { error: { code: 'VALIDATION_ERROR', details: { reason } } });
       renderWizard();
-      fireEvent.change(await screen.findByTestId('job-wizard-media-input'), {
+      fireEvent.change(await advanceToMedia(), {
         target: { files: [makeImageFile('photo.png')] },
       });
-      await advanceToStep2();
+      await finishMedia();
       await awaitDefaultAddressFilled();
       fireEvent.click(screen.getByRole('button', { name: /confirm job/i }));
       await screen.findByText(expected);
@@ -1717,10 +1699,10 @@ describe('JobWizardModal — Phase 7 media upload', () => {
       .reply(200, { items: [{ assetId: 'asset00000000000000000000', state: 'UPLOADED' }] });
     mock.onPost('/v1/me/requests').reply(201, { id: 'request-photo-retry', status: 'PENDING' });
     renderWizard();
-    fireEvent.change(await screen.findByTestId('job-wizard-media-input'), {
+    fireEvent.change(await advanceToMedia(), {
       target: { files: [makeImageFile('retained.png')] },
     });
-    await advanceToStep2();
+    await finishMedia();
     await awaitDefaultAddressFilled();
     fireEvent.click(screen.getByRole('button', { name: /confirm job/i }));
     await screen.findByText(/Photo storage is temporarily unavailable/);
@@ -1772,10 +1754,10 @@ describe('JobWizardModal — Phase 7 media upload', () => {
       });
       const onClose = vi.fn();
       const wizard = renderWizard({ onClose });
-      fireEvent.change(await screen.findByTestId('job-wizard-media-input'), {
+      fireEvent.change(await advanceToMedia(), {
         target: { files: [makeImageFile('retained.png')] },
       });
-      await advanceToStep2();
+      await finishMedia();
       await awaitDefaultAddressFilled();
       fireEvent.click(screen.getByRole('button', { name: /confirm job/i }));
       await screen.findByText(/Photo storage is temporarily unavailable/);
@@ -1812,10 +1794,10 @@ describe('JobWizardModal — Phase 7 media upload', () => {
         }),
     );
     const wizard = renderWizard();
-    fireEvent.change(await screen.findByTestId('job-wizard-media-input'), {
+    fireEvent.change(await advanceToMedia(), {
       target: { files: [makeImageFile('retained.png')] },
     });
-    await advanceToStep2();
+    await finishMedia();
     await awaitDefaultAddressFilled();
     fireEvent.click(screen.getByRole('button', { name: /confirm job/i }));
     await waitFor(() => expect(finishReservation).toBeTypeOf('function'));
@@ -1842,7 +1824,7 @@ describe('JobWizardModal — Phase 7 media upload', () => {
     });
 
     renderWizard();
-    await advanceToStep2();
+    await advanceToLocation();
     await awaitDefaultAddressFilled();
     fireEvent.click(screen.getByRole('button', { name: /confirm job/i }));
 
@@ -1866,7 +1848,7 @@ describe('JobWizardModal — R07 submission key', () => {
     });
 
     renderWizard();
-    await advanceToStep2();
+    await advanceToLocation();
     await awaitDefaultAddressFilled();
     fireEvent.click(screen.getByRole('button', { name: /confirm job/i }));
     await waitFor(() => expect(keys).toHaveLength(1));

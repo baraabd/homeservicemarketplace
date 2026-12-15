@@ -1,4 +1,9 @@
 import { Prisma, type PrismaTx } from '@homeservicemarketplace/database';
+import {
+  activeSlot,
+  slotExecutionJoin,
+  unfinishedBooking,
+} from '../../infrastructure/persistence/bookings/job-slot.sql';
 
 export type JobCounts = { active: number; queued: number };
 
@@ -11,12 +16,11 @@ export type JobCounts = { active: number; queued: number };
  */
 export const jobCountsJoin = Prisma.sql`
   CROSS JOIN LATERAL (
-    SELECT count(*) FILTER (WHERE e.queued IS NOT TRUE)::int AS active,
-           count(*) FILTER (WHERE e.queued IS TRUE)::int AS queued
-    FROM "Booking" b LEFT JOIN "JobExecution" e ON e."bookingId" = b.id
-    WHERE b."providerId" = provider.id
-      AND b."deletedAt" IS NULL AND b.status IN ('SCHEDULED', 'IN_PROGRESS')
-      AND e."markedFinishedAt" IS NULL
+    SELECT count(*) FILTER (WHERE ${activeSlot})::int AS active,
+           count(*) FILTER (WHERE slot.queued IS TRUE)::int AS queued
+    FROM "Booking" booking ${slotExecutionJoin}
+    WHERE booking."providerId" = provider.id
+      AND booking."deletedAt" IS NULL AND ${unfinishedBooking}
   ) jobs
 `;
 

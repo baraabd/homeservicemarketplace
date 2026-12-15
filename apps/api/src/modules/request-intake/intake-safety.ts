@@ -4,7 +4,7 @@ import type {
   IntakeWorkType,
 } from '@homeservicemarketplace/contracts';
 
-import type { IntakeQuestionRule } from './intake-template-helpers';
+import { choiceValues, type IntakeQuestionRule } from './intake-template-helpers';
 
 export const INTAKE_DANGER_VALUES = new Set([
   'smoke_or_fire',
@@ -129,7 +129,9 @@ export function contextualHazardQuestion(
   for (const value of Array.isArray(reportedHazards) ? reportedHazards : [reportedHazards]) {
     if (typeof value === 'string' && INTAKE_DANGER_VALUES.has(value)) relevant.add(value);
   }
-  const symptoms = new Set(Array.isArray(answers.symptom) ? answers.symptom : [answers.symptom]);
+  const symptoms = new Set(choiceValues(answers.symptom));
+  const assets = choiceValues(answers.asset);
+  const types = choiceValues(answers.assetType);
   if (['repair', 'maintenance', 'inspect'].includes(workType)) {
     if (
       specialty === 'electrical' &&
@@ -147,13 +149,13 @@ export function contextualHazardQuestion(
       relevant.add('water_near_power');
     if (
       specialty === 'plumbing' &&
-      ['water_heater', 'pump'].includes(String(answers.asset)) &&
+      assets.some((asset) => ['water_heater', 'pump'].includes(asset)) &&
       ['leak', 'water_leak'].some((symptom) => symptoms.has(symptom))
     )
       relevant.add('water_near_power');
     if (
       ['heaters', 'appliance-repair', 'plumbing'].includes(specialty) &&
-      ['gas', 'gas_oven', 'mixed_oven'].includes(String(answers.assetType)) &&
+      types.some((type) => ['gas', 'gas_oven', 'mixed_oven'].includes(type)) &&
       ['not_heating', 'not_starting', 'stops', 'no_hot_water'].some((symptom) =>
         symptoms.has(symptom),
       )
@@ -166,7 +168,7 @@ export function contextualHazardQuestion(
       relevant.add('person_trapped');
     if (
       (specialty === 'masonry' && symptoms.has('loose_surface')) ||
-      (specialty === 'heaters' && answers.asset === 'flue' && symptoms.has('loose'))
+      (specialty === 'heaters' && assets.includes('flue') && symptoms.has('loose'))
     )
       relevant.add('unstable_structure');
   }

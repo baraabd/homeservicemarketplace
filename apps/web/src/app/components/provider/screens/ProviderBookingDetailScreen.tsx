@@ -21,6 +21,7 @@ import {
   ProviderStatusTimeline,
   type TimelineEntry,
 } from '../../../features/provider-ui';
+import { bookingPath, useBookingScope } from '../bookings/booking-scope';
 import { BookingActions } from '../bookings/BookingActions';
 import { ProviderMessageButton } from '../bookings/ProviderMessageButton';
 import { RequestNotes } from '../../ds/RequestNotes';
@@ -47,6 +48,7 @@ import {
 const COPY = {
   en: {
     back: 'Bookings',
+    backActive: 'Active jobs',
     loading: 'Loading the booking…',
     failed: 'Couldn’t load this booking.',
     retry: 'Try again',
@@ -65,6 +67,7 @@ const COPY = {
   },
   ar: {
     back: 'الحجوزات',
+    backActive: 'أعمالي النشطة',
     loading: 'جارٍ تحميل الحجز…',
     failed: 'تعذّر تحميل هذا الحجز.',
     retry: 'إعادة المحاولة',
@@ -123,6 +126,7 @@ function timelineEntries(
 
 export function ProviderBookingDetailScreen() {
   const { bookingId = '' } = useParams();
+  const scope = useBookingScope();
   const { lang } = useLang();
   const language: 'en' | 'ar' = lang === 'ar' ? 'ar' : 'en';
   const c = COPY[language];
@@ -133,12 +137,12 @@ export function ProviderBookingDetailScreen() {
 
   const back = (
     <Link
-      to="/provider/bookings"
+      to={bookingPath(scope)}
       data-testid="provider-booking-back"
       className="inline-flex min-h-[44px] items-center gap-1 self-start rounded-xl px-2 text-pv-label font-semibold text-pv-accent hover:bg-pv-accent-subtle focus-visible:outline focus-visible:outline-2 focus-visible:outline-pv-accent"
     >
       <ChevronLeft size={16} aria-hidden="true" className="rtl:rotate-180" />
-      {c.back}
+      {scope === 'active' ? c.backActive : c.back}
     </Link>
   );
 

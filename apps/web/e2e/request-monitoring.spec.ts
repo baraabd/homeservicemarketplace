@@ -13,6 +13,7 @@ import {
 } from '../src/app/features/request-intake/testFixtures';
 import { expectNoHorizontalPageOverflow, seedLanguage, stubApi } from './fixtures';
 import { assertFontsReady, serveVendoredAssets } from './prototype-assets';
+import { completeMediaStep } from './request-intake-helpers';
 
 const ROOT = '/v1/me/request-intakes';
 const DRAFT_ID = 'private-draft-identifier';
@@ -313,11 +314,7 @@ test('Arabic mobile: request faults report safe application diagnostics once and
   await page.getByTestId('service-categories-grid').getByRole('button').first().click();
   await page.getByLabel(copy.intakeWorkType, { exact: true }).selectOption('repair');
   await page.getByLabel(copy.intakeDescriptionRepair, { exact: true }).fill(PRIVATE_DESCRIPTION);
-  await page.getByTestId('job-wizard-media-input').setInputFiles({
-    name: PRIVATE_FILENAME,
-    mimeType: 'image/png',
-    buffer: PNG,
-  });
+  await expect(page.getByTestId('job-wizard-media-input')).toHaveCount(0);
   await page.getByRole('button', { name: copy.intakeStart, exact: true }).click();
   const question = page.locator('fieldset[data-question-id="fixture.location"]');
   await expect(question).toBeVisible();
@@ -344,6 +341,7 @@ test('Arabic mobile: request faults report safe application diagnostics once and
 
   await page.getByRole('button', { name: copy.intakeReview, exact: true }).click();
   await page.getByRole('button', { name: copy.intakeReviewConfirm, exact: true }).click();
+  await completeMediaStep(page, [{ name: PRIVATE_FILENAME, mimeType: 'image/png', buffer: PNG }]);
   const publish = page.getByRole('button', { name: 'تأكيد الطلب · نشر الآن', exact: true });
   const uploadFailureToast = page
     .locator('[data-sonner-toast][data-type="error"]:not([data-removed="true"])')

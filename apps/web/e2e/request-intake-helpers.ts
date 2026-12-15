@@ -2,11 +2,28 @@ import { expect, type Page } from '@playwright/test';
 import type { IntakeSessionView } from '@homeservicemarketplace/contracts';
 import { intakeCopy } from '../src/app/features/request-intake/copy';
 
+type MediaFile = { name: string; mimeType: string; buffer: Buffer };
+
+export async function completeMediaStep(page: Page, files: MediaFile[] = []) {
+  const next = page.getByTestId('job-wizard-next-location');
+  await expect(next).toBeVisible();
+  await expect(page.getByTestId('request-intake')).toHaveCount(0);
+  await expect(page.getByTestId('job-wizard-locate-me')).toHaveCount(0);
+  if (files.length) {
+    await page.getByTestId('job-wizard-media-input').setInputFiles(files);
+    for (const file of files)
+      await expect(page.getByAltText(file.name, { exact: true })).toBeVisible();
+  }
+  await next.click();
+  await expect(page.getByTestId('job-wizard-locate-me')).toBeVisible();
+}
+
 /** Complete only the questions projected by the real server. Synthetic fixtures explicitly
  * declare no observed hazards; unknown scope is left for the professional's inspection. */
 export async function completeIntakeQuestions(
   page: Page,
   locale: 'en' | 'ar' = 'en',
+  files: MediaFile[] = [],
 ): Promise<IntakeSessionView> {
   const copy = intakeCopy[locale];
   const created = page.waitForResponse(
@@ -66,5 +83,6 @@ export async function completeIntakeQuestions(
   await page.getByRole('button', { name: copy.intakeReviewConfirm, exact: true }).click();
   const confirmation = await reviewed;
   expect(confirmation.status(), await confirmation.text()).toBe(200);
+  await completeMediaStep(page, files);
   return (await confirmation.json()) as IntakeSessionView;
 }

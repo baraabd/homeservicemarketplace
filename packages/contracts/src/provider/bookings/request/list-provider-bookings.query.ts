@@ -8,6 +8,8 @@ import type { BookingStatus } from '../../../seeker/bookings/enums/booking-statu
 // own.
 export interface ListProviderBookingsQuery {
   status?: BookingStatus;
+  /** Only work occupying a slot in the provider's map counter. */
+  scope?: 'active';
   limit?: number;
   cursor?: string;
 }

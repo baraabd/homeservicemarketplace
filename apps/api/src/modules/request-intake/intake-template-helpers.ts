@@ -1,5 +1,6 @@
 import {
   SERVICE_SPECIALTIES,
+  type IntakeAnswerValue,
   type IntakeLocalizedText,
   type IntakeQuestion,
   type IntakeQuestionOption,
@@ -10,6 +11,8 @@ import {
 
 export interface IntakeQuestionRule extends IntakeQuestion {
   workTypes?: readonly IntakeWorkType[];
+  /** A saved draft can still display and clear a retired choice. */
+  retiredValues?: readonly string[];
   when?: { questionId: string; values: readonly string[] };
   dependsOn?: readonly string[];
   inspectionWhenUnknown?: boolean;
@@ -27,10 +30,14 @@ export const specialtyLabel = (slug: IntakeSpecialty): IntakeLocalizedText => {
   if (!entry) throw new Error('Unsupported intake specialty');
   return text(entry.labelAr, entry.labelEn);
 };
+export function choiceValues(value: IntakeAnswerValue | undefined): string[] {
+  return typeof value === 'string' ? [value] : Array.isArray(value) ? value : [];
+}
 export const option = (value: string, ar: string, en: string): IntakeQuestionOption => ({
   value,
   label: text(ar, en),
 });
+export const unknownOption = { ...option('unknown', 'لا أعرف', 'I do not know'), exclusive: true };
 export function choice(
   id: string,
   ar: string,
@@ -45,7 +52,7 @@ export function choice(
     label: text(ar, en),
     required: true,
     allowUnknown: true,
-    options: [...options, { ...option('unknown', 'لا أعرف', 'I do not know'), exclusive: true }],
+    options: [...options, unknownOption],
     inspectionWhenUnknown: true,
     ...extra,
   };
@@ -156,6 +163,29 @@ export const commonStart: readonly IntakeQuestionRule[] = [
 ];
 export const commonEnd: readonly IntakeQuestionRule[] = [
   choice(
+    'inspectionGoal',
+    'ما الذي تريد معرفته من المعاينة؟',
+    'What should the inspection establish?',
+    [
+      option('condition', 'تقييم الحالة الحالية', 'Current condition'),
+      option('cause', 'سبب المشكلة', 'Cause of a problem'),
+      option('feasibility', 'إمكانية تنفيذ عمل جديد', 'Feasibility of new work'),
+      option('estimate', 'نطاق العمل وتكلفته المتوقعة', 'Scope and estimated cost'),
+    ],
+    { workTypes: ['inspect'], kind: 'multi_choice', required: false, dependsOn: ['asset'] },
+  ),
+  choice(
+    'projectStage',
+    'إلى أي مرحلة وصل المشروع؟',
+    'What stage has the project reached?',
+    [
+      option('planning', 'ما زلت أحدد احتياجاتي', 'Still defining the requirements'),
+      option('ready', 'أعرف المطلوب وأريد بدء التنفيذ', 'Ready to start with a defined scope'),
+      option('started', 'بدأ العمل وأحتاج إلى استكماله', 'Work has started and needs completing'),
+    ],
+    { workTypes: ['project'], required: false },
+  ),
+  choice(
     'materialsProvider',
     'من سيؤمن المواد أو القطع المطلوبة؟',
     'Who will supply materials or replacement parts?',
@@ -171,6 +201,12 @@ export const commonEnd: readonly IntakeQuestionRule[] = [
       group: 'supply',
       inspectionWhenUnknown: false,
       labelsByWorkType: {
+        clean: text('من سيوفر مواد التنظيف؟', 'Who will supply the cleaning products?'),
+        maintenance: text(
+          'من سيوفر مستلزمات الصيانة؟',
+          'Who will supply the maintenance materials?',
+        ),
+        project: text('من سيوفر مواد المشروع؟', 'Who will supply the project materials?'),
         install: text(
           'من سيوفر القطع أو مواد التركيب الجديد؟',
           'Who will supply the new items or installation materials?',
@@ -211,6 +247,9 @@ export const quantity = number(
     integer: true,
     dependsOn: ['asset', 'assetType'],
     labelsByWorkType: {
+      inspect: text('كم قطعة تريد فحصها؟', 'How many items should be inspected?'),
+      maintenance: text('كم قطعة تحتاج إلى صيانة؟', 'How many items need maintenance?'),
+      clean: text('كم قطعة تريد تنظيفها؟', 'How many items need cleaning?'),
       install: text(
         'كم عدد القطع أو النقاط التي تريد تركيبها؟',
         'How many items or points would you like installed?',

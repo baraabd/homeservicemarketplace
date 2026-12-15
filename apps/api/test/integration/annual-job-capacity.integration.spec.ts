@@ -226,6 +226,33 @@ pg('Annual plans and cash jobs, real PostgreSQL transactions', () => {
     });
   });
 
+  it('pages only bookings occupying active slots, including legacy jobs and excluding pending confirmations', async () => {
+    jest
+      .spyOn(catalog, 'resolveAnnualPlan')
+      .mockResolvedValue(await catalog.readAnnualPlan(prisma, 'business'));
+    const legacy = (await (await quote())()).booking;
+    await prisma.jobExecution.delete({ where: { bookingId: legacy.id } });
+    const running = (await (await quote())()).booking;
+    await worker.start(user, running.id);
+    const reserved = (await (await quote('scheduled'))()).booking;
+    const queued = (await (await quote('scheduled'))()).booking;
+    expect(queued.execution?.state).toBe('queued');
+
+    const first = await worker.list(user, { scope: 'active', limit: 1 });
+    expect(first.items.map((row) => row.id)).toEqual([reserved.id]);
+    expect(first.nextCursor).toBe(reserved.id);
+    const rest = await worker.list(user, { scope: 'active', cursor: reserved.id });
+    expect(rest.items.map((row) => row.id).sort()).toEqual([legacy.id, running.id].sort());
+    expect(rest.nextCursor).toBeNull();
+
+    await worker.complete(user, running.id);
+    const next = await worker.list(user, { scope: 'active' });
+    expect(next.items.map((row) => row.id).sort()).toEqual(
+      [legacy.id, reserved.id, queued.id].sort(),
+    );
+    expect((await worker.list(user, {})).items).toHaveLength(4);
+  });
+
   it('queues a private job, blocks start, promotes it after cash receipt, then confirms exactly once', async () => {
     // Use the migrated paid rules without creating payment or ledger fixtures.
     const plan = await catalog.readAnnualPlan(prisma, 'pro_plus');

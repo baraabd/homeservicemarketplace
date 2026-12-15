@@ -55,13 +55,13 @@ describe('independently scoped work items', () => {
     expect(result.evaluation.canPublish).toBe(true);
     expect(result.workItems).toHaveLength(2);
     expect(result.workItems[0]!.answers).toMatchObject({
-      asset: 'fan',
+      asset: ['fan'],
       quantity: 1,
       workArea: ['bedroom'],
       symptom: ['no_power', 'noise'],
     });
     expect(result.workItems[1]!.answers).toMatchObject({
-      asset: 'lighting',
+      asset: ['lighting'],
       quantity: 4,
       workArea: ['living_room', 'entrance'],
     });

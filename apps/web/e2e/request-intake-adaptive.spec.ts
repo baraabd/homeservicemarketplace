@@ -15,6 +15,7 @@ import {
 } from '../src/app/features/request-intake/testFixtures';
 import { seedLanguage, stubApi, expectNoHorizontalPageOverflow } from './fixtures';
 import { serveVendoredAssets } from './prototype-assets';
+import { completeMediaStep } from './request-intake-helpers';
 
 const ROOT = '/v1/me/request-intakes';
 const PNG = Buffer.from(
@@ -60,7 +61,7 @@ async function intakeFixture(
       {
         id: 'asset',
         group: 'scope',
-        kind: 'single_choice',
+        kind: 'multi_choice',
         required: true,
         allowUnknown: true,
         label:
@@ -75,6 +76,9 @@ async function intakeFixture(
                 ? text('Wardrobe', 'خزانة ملابس')
                 : text('Electrical socket', 'مقبس كهربائي'),
           },
+          ...(specialty === 'carpentry'
+            ? [{ value: 'shelves', label: text('Shelves', 'رفوف') }]
+            : []),
         ],
       },
     ];
@@ -375,9 +379,7 @@ test('Arabic mobile: automatic questions, unknown, reviewed scope and retained u
   const copy = intakeCopy.ar;
   await page.getByLabel(copy.intakeWorkType, { exact: true }).selectOption('install');
   await expect(page.getByLabel(copy.intakeDescriptionInstall, { exact: true })).toHaveValue('');
-  await page
-    .getByTestId('job-wizard-media-input')
-    .setInputFiles({ name: 'installation.png', mimeType: 'image/png', buffer: PNG });
+  await expect(page.getByTestId('job-wizard-media-input')).toHaveCount(0);
   await page.getByRole('button', { name: copy.intakeStart, exact: true }).click();
   await expect.poll(() => record.assists.length).toBeGreaterThan(0);
   expect(record.creates[0].description).toBe('');
@@ -404,6 +406,7 @@ test('Arabic mobile: automatic questions, unknown, reviewed scope and retained u
   await expect(page.getByTestId('intake-review')).toContainText('تركيب خزانة ملابس');
   await expect(page.getByTestId('intake-review')).toContainText(copy.intakeUnknowns);
   await page.getByRole('button', { name: copy.intakeReviewConfirm, exact: true }).click();
+  await completeMediaStep(page, [{ name: 'installation.png', mimeType: 'image/png', buffer: PNG }]);
   const publish = page.getByRole('button', { name: 'تأكيد الطلب · نشر الآن', exact: true });
   const uploadFailureToast = page
     .locator('[data-sonner-toast][data-type="error"]:not([data-removed="true"])')
@@ -441,6 +444,34 @@ test('Arabic mobile: automatic questions, unknown, reviewed scope and retained u
     body: await page.screenshot(),
     contentType: 'image/png',
   });
+});
+
+test('Arabic repair keeps several selections and replaces them with an explicit unknown', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 700 });
+  const record = await intakeFixture(page, 'ar');
+  const copy = intakeCopy.ar;
+  await page.getByLabel(copy.intakeWorkType, { exact: true }).selectOption('repair');
+  await page.getByRole('button', { name: copy.intakeStart, exact: true }).click();
+  await page.getByRole('button', { name: copy.intakeShowAll, exact: true }).click();
+  const field = page.locator('fieldset[data-question-id="asset"]');
+  const wardrobe = field.getByRole('checkbox', { name: 'خزانة ملابس', exact: true });
+  const shelves = field.getByRole('checkbox', { name: 'رفوف', exact: true });
+  await wardrobe.check();
+  await shelves.check();
+  await expect.poll(() => record.view?.answers.asset).toEqual(['wardrobe', 'shelves']);
+  await expect(wardrobe).toBeChecked();
+  await expect(shelves).toBeChecked();
+  await expectNoHorizontalPageOverflow(page);
+  await field.getByRole('button', { name: copy.intakeUnknown, exact: true }).click();
+  await expect.poll(() => record.view?.answers.asset).toBe('unknown');
+  await expect(wardrobe).not.toBeChecked();
+  await expect(shelves).not.toBeChecked();
+  await shelves.check();
+  await expect.poll(() => record.view?.answers.asset).toEqual(['shelves']);
+  await expect(wardrobe).not.toBeChecked();
+  await expect(shelves).toBeChecked();
 });
 
 test('English desktop: changing installation to repair changes labels and projected fault questions', async ({

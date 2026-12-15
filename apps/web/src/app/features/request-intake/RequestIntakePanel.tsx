@@ -3,7 +3,7 @@ import { CheckCircle2, Loader2, Sparkles } from 'lucide-react';
 import {
   INTAKE_MAX_WORK_ITEMS,
   INTAKE_SHARED_QUESTION_IDS,
-  type IntakeAiSuggestion,
+  type IntakeAnswerValue,
   type IntakeAnswers,
   type IntakeQuestion,
   type IntakeReadiness,
@@ -15,21 +15,21 @@ import { IntakeQuestionField } from './IntakeQuestionField';
 import { IntakeReviewCard } from './IntakeReviewCard';
 import type { RequestIntakeController } from './useRequestIntake';
 
-function suggestionLabel(
-  suggestion: IntakeAiSuggestion,
+function answerLabel(
+  answer: IntakeAnswerValue,
   question: IntakeQuestion,
   lang: 'ar' | 'en',
   unknown: string,
 ): string {
-  if (suggestion.value === 'unknown') return unknown;
-  const values = Array.isArray(suggestion.value) ? suggestion.value : [suggestion.value];
+  if (answer === 'unknown') return unknown;
+  const values = Array.isArray(answer) ? answer : [answer];
   return values
     .map(
       (value) =>
         question.options?.find((option) => option.value === value)?.label[lang] ??
         String(value ?? ''),
     )
-    .join('، ');
+    .join(lang === 'ar' ? '، ' : ', ');
 }
 function questionUnanswered(question: IntakeQuestion, answers: IntakeAnswers): boolean {
   const answer = answers[question.id];
@@ -56,6 +56,7 @@ export function RequestIntakePanel({
   const [showAll, setShowAll] = useState(false);
   const [discardId, setDiscardId] = useState<string | null>(null);
   const questionFocus = useRef<HTMLDivElement>(null);
+  const workTypeSelect = useRef<HTMLSelectElement>(null);
   const errorFocus = useRef<HTMLDivElement>(null);
   const safetyFocus = useRef<HTMLDivElement>(null);
   const automaticRequest = useRef<string | null>(null);
@@ -157,7 +158,15 @@ export function RequestIntakePanel({
   const moveQuestion = (index: number) => {
     navigationVersion.current += 1;
     setQuestionId(questions[index]?.id ?? null);
-    questionFocus.current?.focus();
+    focusQuestion();
+  };
+  const focusQuestion = () => {
+    questionFocus.current?.focus({ preventScroll: true });
+    questionFocus.current?.scrollIntoView?.({
+      block: 'start',
+      inline: 'nearest',
+      behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+    });
   };
   const requestAssistance = async () => {
     automaticRequest.current = assistantKey;
@@ -170,7 +179,7 @@ export function RequestIntakePanel({
       questions.some((question) => question.id === nextId)
     ) {
       setQuestionId(nextId);
-      if (!showAll) questionFocus.current?.focus();
+      if (!showAll) focusQuestion();
     }
   };
   // Every acknowledged edit gives the assistant the current task and answers.
@@ -259,6 +268,21 @@ export function RequestIntakePanel({
       </div>
     );
   if (!intake.template) return null;
+  const saveStatus = (
+    <p
+      role="status"
+      aria-live="polite"
+      className="flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-300"
+      data-testid="intake-save-status"
+    >
+      {intake.saveState === 'saving' ? (
+        <Loader2 className="size-4 motion-safe:animate-spin" aria-hidden />
+      ) : intake.saved ? (
+        <CheckCircle2 className="size-4 text-green-700 dark:text-green-400" aria-hidden />
+      ) : null}
+      {intake.error ? t(errorKey) : t(stateKey)}
+    </p>
+  );
   return (
     <section
       className="mb-5 min-w-0 space-y-4 text-start [&_button]:h-auto [&_button]:min-h-11 [&_button]:max-w-full [&_button]:py-2 [&_button:focus-visible]:outline-2 [&_button:focus-visible]:outline-offset-2 [&_button:focus-visible]:outline-amber-700"
@@ -318,23 +342,9 @@ export function RequestIntakePanel({
           )}
         </div>
       )}
-      {session && (
-        <p
-          role="status"
-          aria-live="polite"
-          className="flex items-center gap-2 text-sm text-slate-600 dark:text-slate-300"
-          data-testid="intake-save-status"
-        >
-          {intake.saveState === 'saving' ? (
-            <Loader2 className="size-4 animate-spin" aria-hidden />
-          ) : intake.saved ? (
-            <CheckCircle2 className="size-4 text-green-700 dark:text-green-400" aria-hidden />
-          ) : null}
-          {intake.error ? t(errorKey) : t(stateKey)}
-        </p>
-      )}
       {reviewMode && session ? (
         <>
+          {saveStatus}
           <IntakeReviewCard session={session} focusHeading />
           <Button variant="secondary" contrast="strong" fullWidth onClick={onEdit}>
             {t('intakeEdit')}
@@ -342,13 +352,197 @@ export function RequestIntakePanel({
         </>
       ) : (
         <>
+          {session && (
+            <div className="space-y-3" data-testid="intake-questions">
+              {!isFirstItem && (
+                <p className="rounded-xl bg-slate-50 p-3 text-sm leading-relaxed text-slate-600 dark:bg-slate-900 dark:text-slate-300">
+                  {t('intakeSharedNotice')}
+                </p>
+              )}
+              <div
+                ref={questionFocus}
+                tabIndex={-1}
+                className="flex scroll-mt-2 flex-wrap items-center justify-between gap-1 outline-none"
+              >
+                <div className="min-w-0">
+                  <p
+                    className="text-sm font-semibold text-slate-700 dark:text-slate-200"
+                    aria-live="polite"
+                  >
+                    {intake.workItems.length > 1 && (
+                      <>
+                        {t('intakeItem')}{' '}
+                        {(
+                          intake.workItems.findIndex(
+                            (item) => item.id === intake.activeWorkItemId,
+                          ) + 1
+                        ).toLocaleString(lang)}{' '}
+                        ·{' '}
+                      </>
+                    )}
+                    {t('intakeQuestionCount')}{' '}
+                    {(questions.length ? selectedIndex + 1 : 0).toLocaleString(lang)}{' '}
+                    {t('intakeOf')} {questions.length.toLocaleString(lang)}
+                  </p>
+                  {saveStatus}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowAll((value) => !value)}
+                  className="min-h-11 rounded-xl px-2 py-2 text-sm text-amber-800 underline focus-visible:outline-2 focus-visible:outline-amber-700 dark:text-amber-200"
+                >
+                  {t(showAll ? 'intakeShowOne' : 'intakeShowAll')}
+                </button>
+              </div>
+              <div className="space-y-6">
+                {(intake.activeProjectionCurrent
+                  ? showAll
+                    ? questions
+                    : currentQuestion
+                      ? [currentQuestion]
+                      : []
+                  : []
+                ).map((question) => (
+                  <IntakeQuestionField
+                    key={question.id}
+                    question={question}
+                    value={intake.answers[question.id]}
+                    disabled={
+                      disabled ||
+                      (intake.isPendingFollowup(question.id) && question.group === 'scope')
+                    }
+                    invalid={
+                      intake.activeWorkItem?.evaluation.invalidAnswerIds.includes(question.id) ??
+                      false
+                    }
+                    onChange={(value) => {
+                      navigationVersion.current += 1;
+                      setQuestionId(question.id);
+                      intake.answer(question.id, value);
+                    }}
+                  />
+                ))}
+              </div>
+              {intake.dependentQuestionsPending && (
+                <p
+                  role="status"
+                  className={
+                    intake.activeProjectionCurrent
+                      ? 'sr-only'
+                      : 'text-sm text-slate-600 dark:text-slate-300'
+                  }
+                >
+                  {t('intakeUpdatingQuestions')}
+                </p>
+              )}
+              {!showAll && (
+                <div className="sticky bottom-0 z-10 grid grid-cols-2 gap-2 border-t border-slate-100 bg-white py-2.5 dark:border-slate-700 dark:bg-slate-900 [&_button]:px-2">
+                  <Button
+                    variant="secondary"
+                    contrast="strong"
+                    state={
+                      selectedIndex <= 0 || intake.dependentQuestionsPending
+                        ? 'disabled'
+                        : 'default'
+                    }
+                    onClick={() => moveQuestion(selectedIndex - 1)}
+                  >
+                    {t('intakePrevious')}
+                  </Button>
+                  <Button
+                    variant="primary"
+                    contrast="strong"
+                    state={
+                      (currentQuestion?.required &&
+                        questionUnanswered(currentQuestion, intake.answers)) ||
+                      (selectedIndex >= questions.length - 1 && !hasOtherUnansweredQuestions) ||
+                      intake.dependentQuestionsPending ||
+                      disabled ||
+                      Boolean(safetyQuestion)
+                        ? 'disabled'
+                        : 'default'
+                    }
+                    onClick={() => void nextQuestion()}
+                  >
+                    {t('intakeNext')}
+                  </Button>
+                </div>
+              )}
+            </div>
+          )}
+          {session && (
+            <div
+              ref={safetyFocus}
+              tabIndex={session.evaluation.readiness === 'safety_hold' ? -1 : undefined}
+              data-testid={
+                session.evaluation.readiness === 'safety_hold' ? 'intake-safety-alert' : undefined
+              }
+              role={session.evaluation.readiness === 'safety_hold' ? 'alert' : 'status'}
+              className={`rounded-xl border p-3 text-sm leading-relaxed outline-none ${session.evaluation.readiness === 'safety_hold' ? 'border-red-300 bg-red-50 text-red-900 dark:border-red-800 dark:bg-red-950 dark:text-red-100' : 'border-slate-200 bg-slate-50 text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200'}`}
+            >
+              {session.evaluation.readiness === 'safety_hold' ? (
+                <>
+                  <p className="font-bold">{t('intakeSafetyHold')}</p>
+                  <p className="mt-1">
+                    {session.evaluation.safetyMessage?.[lang] ?? t('intakeSafetyPause')}
+                  </p>
+                </>
+              ) : session.evaluation.canPublish ? (
+                t(
+                  session.evaluation.readiness === 'inspection'
+                    ? 'intakeInspection'
+                    : 'intakeReady',
+                )
+              ) : (
+                t('intakeIncomplete')
+              )}
+              <p className="mt-1">
+                {t('intakeProgress')}{' '}
+                <bdi dir="ltr">
+                  {session.evaluation.answeredCount.toLocaleString(lang)} /{' '}
+                  {session.evaluation.totalRequired.toLocaleString(lang)}
+                </bdi>
+              </p>
+              {session.evaluation.readiness === 'incomplete' && (
+                <Button
+                  variant="text"
+                  contrast="strong"
+                  state={disabled || !intake.saved ? 'disabled' : 'default'}
+                  onClick={() => {
+                    const missing =
+                      session.evaluation.invalidAnswerIds[0] ??
+                      session.evaluation.missingRequiredIds[0];
+                    if (!missing) return;
+                    const separator = missing.indexOf('.');
+                    const itemId =
+                      separator > 0 &&
+                      intake.workItems.some((item) => item.id === missing.slice(0, separator))
+                        ? missing.slice(0, separator)
+                        : intake.workItems[0]?.id;
+                    if (itemId) intake.selectWorkItem(itemId);
+                    setQuestionId(
+                      itemId && missing.startsWith(`${itemId}.`)
+                        ? missing.slice(itemId.length + 1)
+                        : missing,
+                    );
+                    setShowAll(false);
+                    focusQuestion();
+                  }}
+                >
+                  {t('intakeCompleteNext')}
+                </Button>
+              )}
+            </div>
+          )}
           <div>
             <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
               {t('intakeTitle')}
             </h2>
-            <p className="mt-1 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
-              {t('intakeIntro')}
-            </p>
+            {!session && (
+              <p className="mt-1 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
+                {t('intakeIntro')}
+              </p>
+            )}
           </div>
           {!session && intake.drafts.isPending && (
             <p role="status" className="text-sm text-slate-600">
@@ -448,9 +642,13 @@ export function RequestIntakePanel({
               <ol className="space-y-2">
                 {intake.workItems.map((item, index) => {
                   const projection = session.workItems?.find((entry) => entry.id === item.id);
-                  const asset = projection?.questions
-                    .find((question) => question.id === 'asset')
-                    ?.options?.find((option) => option.value === item.answers.asset)?.label[lang];
+                  const assetQuestion = (projection ?? intake.activeWorkItem)?.questions.find(
+                    (question) => question.id === 'asset',
+                  );
+                  const asset =
+                    assetQuestion && item.answers.asset
+                      ? answerLabel(item.answers.asset, assetQuestion, lang, t('intakeUnknown'))
+                      : null;
                   return (
                     <li key={item.id}>
                       <button
@@ -461,6 +659,7 @@ export function RequestIntakePanel({
                         onClick={() => {
                           intake.selectWorkItem(item.id);
                           setQuestionId(null);
+                          focusQuestion();
                         }}
                         className={`w-full rounded-xl border p-3 text-start ${item.id === intake.activeWorkItemId ? 'border-amber-700 bg-amber-50 text-amber-950 dark:bg-amber-950 dark:text-amber-50' : 'border-slate-200 bg-white text-slate-800 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100'}`}
                       >
@@ -495,6 +694,7 @@ export function RequestIntakePanel({
                   onClick={() => {
                     intake.addWorkItem();
                     setQuestionId(null);
+                    workTypeSelect.current?.focus();
                   }}
                 >
                   {t('intakeAddItem')}
@@ -527,9 +727,17 @@ export function RequestIntakePanel({
             </label>
             <select
               id="intake-work-type"
+              ref={workTypeSelect}
               disabled={disabled}
               value={intake.workType}
-              onChange={(event) => intake.changeWorkType(event.target.value as IntakeWorkType)}
+              onChange={(event) => {
+                if (session) {
+                  navigationVersion.current += 1;
+                  setQuestionId(null);
+                  if (!showAll) focusQuestion();
+                }
+                intake.changeWorkType(event.target.value as IntakeWorkType);
+              }}
               className="min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-base text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-700 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100"
             >
               <option value="" disabled>
@@ -543,12 +751,17 @@ export function RequestIntakePanel({
             </select>
           </div>
           <div>
-            <label
-              htmlFor="intake-description"
-              className="mb-2 block text-sm font-semibold text-slate-800 dark:text-slate-100"
-            >
-              {t(descriptionKey)}
-            </label>
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <label
+                htmlFor="intake-description"
+                className="block text-sm font-semibold text-slate-800 dark:text-slate-100"
+              >
+                {t(descriptionKey)}
+              </label>
+              <span className="shrink-0 rounded-full bg-slate-100 px-2 py-1 text-xs text-slate-600">
+                {t('wizardOptional')}
+              </span>
+            </div>
             <textarea
               id="intake-description"
               disabled={disabled}
@@ -599,7 +812,7 @@ export function RequestIntakePanel({
                   state={
                     disabled ||
                     Boolean(intake.busy) ||
-                    !intake.activeProjectionCurrent ||
+                    intake.dependentQuestionsPending ||
                     Boolean(safetyQuestion)
                       ? 'disabled'
                       : 'default'
@@ -634,7 +847,7 @@ export function RequestIntakePanel({
                           <p className="text-sm text-slate-800 dark:text-slate-100">
                             {question.label[lang]}{' '}
                             <strong>
-                              {suggestionLabel(suggestion, question, lang, t('intakeUnknown'))}
+                              {answerLabel(suggestion.value, question, lang, t('intakeUnknown'))}
                             </strong>
                           </p>
                           <p className="break-words text-sm text-slate-600 dark:text-slate-300">
@@ -654,155 +867,6 @@ export function RequestIntakePanel({
                   </div>
                 )}
               </div>
-              <div
-                ref={safetyFocus}
-                tabIndex={session.evaluation.readiness === 'safety_hold' ? -1 : undefined}
-                data-testid={
-                  session.evaluation.readiness === 'safety_hold' ? 'intake-safety-alert' : undefined
-                }
-                role={session.evaluation.readiness === 'safety_hold' ? 'alert' : 'status'}
-                className={`rounded-xl border p-3 text-sm leading-relaxed outline-none ${session.evaluation.readiness === 'safety_hold' ? 'border-red-300 bg-red-50 text-red-900 dark:border-red-800 dark:bg-red-950 dark:text-red-100' : 'border-slate-200 bg-slate-50 text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200'}`}
-              >
-                {session.evaluation.readiness === 'safety_hold' ? (
-                  <>
-                    <p className="font-bold">{t('intakeSafetyHold')}</p>
-                    <p className="mt-1">
-                      {session.evaluation.safetyMessage?.[lang] ?? t('intakeSafetyPause')}
-                    </p>
-                  </>
-                ) : session.evaluation.canPublish ? (
-                  t(
-                    session.evaluation.readiness === 'inspection'
-                      ? 'intakeInspection'
-                      : 'intakeReady',
-                  )
-                ) : (
-                  t('intakeIncomplete')
-                )}
-                <p className="mt-1">
-                  {t('intakeProgress')}: {session.evaluation.answeredCount.toLocaleString(lang)} /{' '}
-                  {session.evaluation.totalRequired.toLocaleString(lang)}
-                </p>
-                {session.evaluation.readiness === 'incomplete' && (
-                  <Button
-                    variant="text"
-                    contrast="strong"
-                    state={disabled || !intake.saved ? 'disabled' : 'default'}
-                    onClick={() => {
-                      const missing =
-                        session.evaluation.invalidAnswerIds[0] ??
-                        session.evaluation.missingRequiredIds[0];
-                      if (!missing) return;
-                      const separator = missing.indexOf('.');
-                      const itemId =
-                        separator > 0 &&
-                        intake.workItems.some((item) => item.id === missing.slice(0, separator))
-                          ? missing.slice(0, separator)
-                          : intake.workItems[0]?.id;
-                      if (itemId) intake.selectWorkItem(itemId);
-                      setQuestionId(
-                        itemId && missing.startsWith(`${itemId}.`)
-                          ? missing.slice(itemId.length + 1)
-                          : missing,
-                      );
-                      setShowAll(false);
-                      questionFocus.current?.focus();
-                      questionFocus.current?.scrollIntoView?.({
-                        block: 'start',
-                        behavior: 'smooth',
-                      });
-                    }}
-                  >
-                    {t('intakeCompleteNext')}
-                  </Button>
-                )}
-              </div>
-              {!isFirstItem && (
-                <p className="rounded-xl bg-slate-50 p-3 text-sm leading-relaxed text-slate-600 dark:bg-slate-900 dark:text-slate-300">
-                  {t('intakeSharedNotice')}
-                </p>
-              )}
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-sm text-slate-600 dark:text-slate-300">
-                  {t('intakeQuestionCount')}{' '}
-                  {(questions.length ? selectedIndex + 1 : 0).toLocaleString(lang)} {t('intakeOf')}{' '}
-                  {questions.length.toLocaleString(lang)}
-                </p>
-                <button
-                  type="button"
-                  onClick={() => setShowAll((value) => !value)}
-                  className="min-h-11 rounded-xl px-2 py-2 text-sm text-amber-800 underline focus-visible:outline-2 focus-visible:outline-amber-700 dark:text-amber-200"
-                >
-                  {t(showAll ? 'intakeShowOne' : 'intakeShowAll')}
-                </button>
-              </div>
-              <div ref={questionFocus} tabIndex={-1} className="space-y-6 focus:outline-none">
-                {intake.dependentQuestionsPending && (
-                  <p role="status" className="text-sm text-slate-600 dark:text-slate-300">
-                    {t('intakeUpdatingQuestions')}
-                  </p>
-                )}
-                {(intake.activeProjectionCurrent
-                  ? showAll
-                    ? questions
-                    : currentQuestion
-                      ? [currentQuestion]
-                      : []
-                  : []
-                ).map((question) => (
-                  <IntakeQuestionField
-                    key={question.id}
-                    question={question}
-                    value={intake.answers[question.id]}
-                    disabled={
-                      disabled ||
-                      (intake.dependentQuestionsPending &&
-                        question.group === 'scope' &&
-                        !['asset', 'assetType', 'symptom'].includes(question.id))
-                    }
-                    invalid={
-                      intake.activeWorkItem?.evaluation.invalidAnswerIds.includes(question.id) ??
-                      false
-                    }
-                    onChange={(value) => {
-                      navigationVersion.current += 1;
-                      setQuestionId(question.id);
-                      intake.answer(question.id, value);
-                    }}
-                  />
-                ))}
-              </div>
-              {!showAll && (
-                <div className="flex flex-wrap justify-between gap-2">
-                  <Button
-                    variant="secondary"
-                    contrast="strong"
-                    state={
-                      selectedIndex <= 0 || intake.dependentQuestionsPending
-                        ? 'disabled'
-                        : 'default'
-                    }
-                    onClick={() => moveQuestion(selectedIndex - 1)}
-                  >
-                    {t('intakePrevious')}
-                  </Button>
-                  <Button
-                    variant="secondary"
-                    contrast="strong"
-                    state={
-                      (selectedIndex >= questions.length - 1 && !hasOtherUnansweredQuestions) ||
-                      intake.dependentQuestionsPending ||
-                      disabled ||
-                      Boolean(safetyQuestion)
-                        ? 'disabled'
-                        : 'default'
-                    }
-                    onClick={() => void nextQuestion()}
-                  >
-                    {t('intakeNext')}
-                  </Button>
-                </div>
-              )}
               <p className="text-sm leading-relaxed text-slate-600 dark:text-slate-300">
                 {t('intakeDraftNote')}
               </p>
