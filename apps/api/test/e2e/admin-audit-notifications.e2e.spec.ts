@@ -171,8 +171,9 @@ describe('Admin Audit + Notifications (e2e) — Sprint 6.6', () => {
   );
 
   describe('GET /admin/audit-logs', () => {
+    let session = 0;
     beforeEach(() => {
-      fakeAuthedUser = { id: 'admin-1', sessionId: 's', jti: 'j', roles: ['admin'] };
+      fakeAuthedUser = { id: 'admin-1', sessionId: String(++session), jti: 'j', roles: ['admin'] };
     });
 
     it('returns the canonical { items, nextCursor } envelope with renamed fields', async () => {
@@ -233,6 +234,20 @@ describe('Admin Audit + Notifications (e2e) — Sprint 6.6', () => {
     ])('refuses incomplete, reversed and invalid day windows', async (query) => {
       await request(app.getHttpServer()).get('/v1/admin/audit-logs').query(query).expect(400);
       expect(auditRepo.list).not.toHaveBeenCalled();
+    });
+
+    it('groups only identical list reads, rechecking live membership even during a repeat', async () => {
+      auditRepo.list.mockResolvedValue([]);
+      const load = (cursor: string) =>
+        request(app.getHttpServer()).get('/v1/admin/audit-logs').query({ cursor });
+      await load('first').expect(200);
+      await load('first').expect(200);
+      await load('second').expect(200);
+      liveAdmin = false;
+      await load('second').expect(403);
+      expect(auditRepo.list).toHaveBeenCalledTimes(3);
+      expect(auditRepo.write).toHaveBeenCalledTimes(2);
+      expect(JSON.stringify(auditRepo.write.mock.calls)).not.toContain('second');
     });
 
     it('does not disclose records when staff audit persistence fails', async () => {

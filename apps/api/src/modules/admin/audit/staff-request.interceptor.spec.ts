@@ -31,11 +31,12 @@ function harness() {
     sessionId = 's',
     roles = ['admin'],
     intent?: string,
+    query = { email: 'private' },
   ) {
     const req = {
       user: { id: 'actor', sessionId, roles },
       params: { ticketId: id, documentId: id },
-      query: { email: 'private' },
+      query,
       headers: { authorization: 'private', 'x-evidence-intent': intent },
       body: { message: 'private', actor: 'spoofed' },
       url: 'untrusted',
@@ -68,6 +69,23 @@ describe('StaffRequestInterceptor', () => {
       type: 'STAFF_REQUEST',
       metadata: { method: 'GET', route: 'admin/support/tickets/:ticketId', targets: [first] },
     });
+  });
+
+  it('distinguishes filters in memory without storing search terms and expires repeat reads', async () => {
+    const { run, record, handle } = harness();
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(1_000);
+    try {
+      await run('detail');
+      await run('detail', first, 's', ['admin'], undefined, { email: 'another-private' });
+      await run('detail');
+      clock.mockReturnValue(1_000 + 5 * 60_000);
+      await run('detail');
+      expect(handle).toHaveBeenCalledTimes(4);
+      expect(record).toHaveBeenCalledTimes(3);
+      expect(JSON.stringify(record.mock.calls)).not.toContain('private');
+    } finally {
+      clock.mockRestore();
+    }
   });
 
   it('never coalesces writes or restricted staff document reads, and excludes owner reads and heartbeats', async () => {

@@ -7,14 +7,19 @@ import {
 } from '@nestjs/common';
 import { METHOD_METADATA, PATH_METADATA } from '@nestjs/common/constants';
 import { Reflector } from '@nestjs/core';
+import { createHash } from 'node:crypto';
 import type { Request } from 'express';
 import { AppError } from '../../../shared/errors/app-error';
 import type { AuthenticatedUser } from '../../iam/authentication/types/authenticated-user';
 import { AdminAuditService } from '../admin-audit.service';
 
-// Only these GETs have periodic refreshes. Collapse a burst for a single
-// session/target. A restart or eviction can add an entry, never suppress one.
-const POLLED = new Set([
+// Group repeat loads of the same list page or polled view. The first read
+// must be persisted. Authorization and the actual read still run every time.
+// A restart or eviction can add an entry, never suppress one.
+const REPEATABLE_READS = new Set([
+  'admin/audit',
+  'admin/audit-logs',
+  'admin/category-applications',
   'admin/users',
   'admin/roles',
   'admin/providers',
@@ -38,7 +43,7 @@ const POLLED = new Set([
   'technical/incidents/:id',
   'technical/incidents/stats',
 ]);
-const POLL_WINDOW_MS = 5 * 60_000;
+const READ_WINDOW_MS = 5 * 60_000;
 const CACHE_LIMIT = 4096;
 
 // Identifiers only. Never copy a URL, query, header, body, file or free-text key.
@@ -59,7 +64,7 @@ function targetIds(route: string, params: Request['params']) {
  */
 @Injectable()
 export class StaffRequestInterceptor implements NestInterceptor {
-  private readonly lastPoll = new Map<string, number>();
+  private readonly lastRead = new Map<string, number>();
 
   constructor(
     private readonly reflector: Reflector,
@@ -96,12 +101,16 @@ export class StaffRequestInterceptor implements NestInterceptor {
     // access or attests that a person saved or viewed the returned bytes.
     const hint = reviewerRead ? req.headers['x-evidence-intent'] : undefined;
     const intent = hint === 'preview' || hint === 'download' ? hint : undefined;
-    const pollKey =
-      method === 'GET' && POLLED.has(route) && (!route.includes(':') || targets.length)
-        ? JSON.stringify([actor.id, actor.sessionId, route, targets])
+    // Distinguish searches, date ranges and cursors without retaining a raw
+    // query or its fingerprint in the audit trail. The cache is bounded.
+    const readKey =
+      method === 'GET' && REPEATABLE_READS.has(route) && (!route.includes(':') || targets.length)
+        ? createHash('sha256')
+            .update(JSON.stringify([actor.id, actor.sessionId, route, targets, req.query]))
+            .digest('hex')
         : undefined;
     const now = Date.now();
-    if (pollKey && (this.lastPoll.get(pollKey) ?? 0) > now) return next.handle();
+    if (readKey && (this.lastRead.get(readKey) ?? 0) > now) return next.handle();
 
     try {
       await this.audit.record({
@@ -117,13 +126,13 @@ export class StaffRequestInterceptor implements NestInterceptor {
     } catch {
       throw new AppError('DEPENDENCY_UNAVAILABLE', 'Staff activity recording unavailable.', 503);
     }
-    if (pollKey) {
-      this.lastPoll.delete(pollKey);
-      if (this.lastPoll.size >= CACHE_LIMIT) {
-        const oldest = this.lastPoll.keys().next().value;
-        if (oldest) this.lastPoll.delete(oldest);
+    if (readKey) {
+      this.lastRead.delete(readKey);
+      if (this.lastRead.size >= CACHE_LIMIT) {
+        const oldest = this.lastRead.keys().next().value;
+        if (oldest) this.lastRead.delete(oldest);
       }
-      this.lastPoll.set(pollKey, now + POLL_WINDOW_MS);
+      this.lastRead.set(readKey, now + READ_WINDOW_MS);
     }
     return next.handle();
   }
