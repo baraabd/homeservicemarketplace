@@ -186,7 +186,9 @@ export class ProviderBidsService {
 
   // ─── list mine ──────────────────────────────────────────────────────────────
   async list(providerUserId: string, query: ListMyBidsQuery): Promise<ListMyBidsResponse> {
-    const profile = await this.providers.findByUserId(providerUserId);
+    // Load the verified city centre with the profile. Legacy city aliases
+    // still go through resolveDistanceOrigin's normal validation.
+    const profile = await this.providers.findMarketplaceProfileByUserId(providerUserId);
     if (!profile) {
       throw new AppError('NOT_FOUND', 'Provider profile not found.', 404);
     }
