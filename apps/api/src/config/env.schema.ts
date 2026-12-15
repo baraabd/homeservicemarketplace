@@ -481,15 +481,15 @@ const baseEnvSchema = z.object({
   //   the AWS SDK provider chain unless S3_ACCESS_KEY_ID + _SECRET are set.
   STORAGE_DRIVER: z.enum(['local', 's3']).default('local'),
   LOCAL_STORAGE_DIR: z.string().optional(),
-  // Opted in only by the native development launcher. The public adapter
-  // separately checks the driver and both environment labels before use.
+  // Opted in only by the native development launcher. Both local adapters
+  // check the driver and both environment labels before resolving a key.
   NATIVE_LOCAL_MEDIA: trueish.default(false),
   // Sprint 9B.3 — restricted evidence lives under its OWN root, not a
   // subdirectory of the public media root. ADR 0009 asks for the split to be
   // enforced twice, by configuration AND by code; a shared root would leave
   // only the code half, so a public route that lost its isRestrictedKey check
-  // could still resolve a passport. Defaults to <API package>/.restricted-uploads
-  // with the same historic-root resolution policy as public storage.
+  // could still resolve a passport. Defaults to <workspace>/.restricted-uploads
+  // while preserving existing local evidence under the historical API root.
   RESTRICTED_STORAGE_DIR: z.string().optional(),
 
   // Used by the LocalDiskStorageAdapter to HMAC-sign upload tokens.

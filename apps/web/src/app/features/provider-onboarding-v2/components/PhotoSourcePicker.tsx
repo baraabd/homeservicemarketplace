@@ -1,6 +1,7 @@
 import { useRef, type ChangeEvent } from 'react';
 import { Camera, Images } from 'lucide-react';
 import { ProviderButton } from '../../provider-ui';
+import { EVIDENCE_PHOTOS } from '../../provider-verification/useEvidenceUpload';
 import { AVATAR_COPY, type Lang } from '../copy/basics-copy';
 
 interface PhotoSourcePickerProps {
@@ -25,7 +26,7 @@ export function PhotoSourcePicker({
   const camera = useRef<HTMLInputElement>(null);
   const gallery = useRef<HTMLInputElement>(null);
   const copy = AVATAR_COPY[lang];
-  const accept = purpose === 'identity' ? 'image/jpeg,image/png' : 'image/*';
+  const accept = purpose === 'identity' ? EVIDENCE_PHOTOS.join(',') : 'image/*';
 
   function select(event: ChangeEvent<HTMLInputElement>) {
     const file = event.currentTarget.files?.[0];
