@@ -1,5 +1,5 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, render, screen, within } from '@testing-library/react';
 import MockAdapter from 'axios-mock-adapter';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes } from 'react-router';
@@ -105,6 +105,34 @@ describe('ProviderBookingDetailScreen', () => {
     expect(entries[1]).toContain('In progress');
     // Coordinates are in the projection, but this surface does not show them.
     expect(document.body.textContent).not.toMatch(/36\.2021|37\.1343/);
+  });
+
+  it('enables a reply when the server confirms the customer has sent the first message', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    window.localStorage.setItem('hsm.lang', 'ar');
+    try {
+      mock
+        .onGet('/v1/provider/bookings/bk-1')
+        .replyOnce(200, {
+          ...DETAIL,
+          canMessage: false,
+          messageUnavailableReason: 'CUSTOMER_MESSAGE_REQUIRED',
+        })
+        .onGet('/v1/provider/bookings/bk-1')
+        .reply(200, { ...DETAIL, canMessage: true });
+      mock.onGet('/v1/provider/bookings/bk-1/timeline').reply(200, TIMELINE);
+      renderDetail();
+      expect(await screen.findByText(/عندما يرسل لك العميل/)).toBeVisible();
+      expect(screen.queryByTestId('provider-booking-message-bk-1')).toBeNull();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(30_100);
+      });
+      expect(await screen.findByRole('button', { name: 'مراسلة العميل' })).toBeEnabled();
+      expect(mock.history.post).toHaveLength(0);
+    } finally {
+      vi.useRealTimers();
+      window.localStorage.removeItem('hsm.lang');
+    }
   });
 
   it('a booking the server does not give this provider is "not available", with no actions', async () => {

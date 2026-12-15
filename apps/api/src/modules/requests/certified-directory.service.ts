@@ -6,13 +6,11 @@ import {
   type CertifiedDirectoryPage,
   type CertifiedProvider,
   type ProviderDirectoryCardResponse,
-  type PublicPortfolioImage,
 } from '@homeservicemarketplace/contracts';
 import type { Prisma, PrismaTx } from '@homeservicemarketplace/database';
 import { NotificationRepository } from '../../infrastructure/persistence/notifications/notification.repository';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import { TransactionRunner } from '../../infrastructure/prisma/transaction.runner';
-import { isPortfolioStorageKey } from '../../infrastructure/storage/portfolio-storage-policy';
 import { AppError } from '../../shared/errors/app-error';
 import { explicitAddressCountry } from '../../shared/geo/market-pricing';
 import { matchServiceArea, normaliseCityKey } from '../../shared/geo/service-area';
@@ -31,11 +29,14 @@ import {
   readJobCapacity,
   readJobCounts,
 } from '../bookings/job-capacity';
-import { LIVE_PORTFOLIO_ASSET } from '../media/portfolio-media.service';
 import { toServiceArea } from '../provider/available-requests/available-requests.service';
-import { eligibleSpecialties } from '../provider/available-requests/feed-category-scope';
 import { ProviderCapabilityService } from '../provider/capability/provider-capability.service';
-import { buildPublicProfile } from '../provider/public-profile/public-profile-projection';
+import {
+  approvedPortfolio,
+  marketplaceProfile,
+  marketplaceProfileFields,
+  specialties,
+} from '../provider/public-profile/marketplace-profile';
 
 type Locale = 'ar' | 'en';
 type DirectoryFilters = {
@@ -47,54 +48,10 @@ type DirectoryFilters = {
 type Tier = CertifiedProvider['tier'];
 const PAGE_SIZE = 20;
 const directoryFields = {
-  id: true,
-  userId: true,
+  ...marketplaceProfileFields,
   directoryHandle: true,
-  displayName: true,
-  initials: true,
-  headline: true,
-  bio: true,
-  profileImageUrl: true,
-  avatarUrl: true,
-  serviceAreaCity: true,
-  serviceAreaCountry: true,
-  serviceAreaCountryCode: true,
-  ratingAvg: true,
-  reviewCount: true,
-  completedJobs: true,
-  primaryServiceCategoryId: true,
-  serviceCategories: {
-    select: {
-      serviceCategory: {
-        select: {
-          id: true,
-          labelAr: true,
-          labelEn: true,
-          isLeaf: true,
-          isActive: true,
-          deletedAt: true,
-        },
-      },
-    },
-  },
 } satisfies Prisma.ProviderProfileSelect;
 type Candidate = Prisma.ProviderProfileGetPayload<{ select: typeof directoryFields }>;
-
-function specialties(profile: Candidate, plan: AnnualPlan, locale: Locale) {
-  const categories = profile.serviceCategories.map((link) => link.serviceCategory);
-  const approved = eligibleSpecialties(
-    categories.map((c) => c.id),
-    profile.primaryServiceCategoryId,
-    plan.maxSpecialties,
-  );
-  const byId = new Map(categories.map((c) => [c.id, c]));
-  return approved.flatMap((id) => {
-    const category = byId.get(id);
-    return category?.isActive && category.isLeaf && !category.deletedAt
-      ? [{ id, label: locale === 'ar' ? category.labelAr || category.labelEn : category.labelEn }]
-      : [];
-  });
-}
 
 function unavailable() {
   return new AppError('NOT_FOUND', 'Directory provider unavailable.', 404);
@@ -242,21 +199,7 @@ export class CertifiedDirectoryService {
         directBookingEnabled: plan.directBookingEnabled,
         availability: capacity.canStart ? 'available' : capacity.canQueue ? 'queue' : 'full',
         specialties: approved,
-        profile: buildPublicProfile({
-          displayName: row.displayName,
-          initials: row.initials,
-          avatarUrl: row.profileImageUrl ?? row.avatarUrl,
-          headline: row.headline,
-          bio: row.bio,
-          serviceAreaCity: row.serviceAreaCity,
-          serviceAreaCountry: row.serviceAreaCountry,
-          ratingAvg: row.ratingAvg,
-          reviewCount: row.reviewCount,
-          completedJobs: row.completedJobs,
-          verified: true,
-          approvedPortfolio: [],
-          approvedServices: approved.map((s) => s.label),
-        }),
+        profile: marketplaceProfile(row, approved),
       });
     }
     return result;
@@ -274,30 +217,8 @@ export class CertifiedDirectoryService {
     const plan = await resolveAnnualPlan(db, row.id);
     if (plan.directoryTier !== entry.tier) throw unavailable();
     entry.directBookingEnabled = entry.directBookingEnabled && row.userId !== viewerId;
-    entry.profile.portfolio = await this.portfolio(row.id, plan.maxPortfolioItems);
+    entry.profile.portfolio = await approvedPortfolio(db, row, plan.maxPortfolioItems);
     return entry;
-  }
-
-  private async portfolio(id: string, limit: number): Promise<PublicPortfolioImage[]> {
-    if (limit <= 0) return [];
-    const rows = await this.prisma.client.providerPortfolioItem.findMany({
-      where: {
-        providerProfileId: id,
-        deletedAt: null,
-        moderationState: 'APPROVED',
-        mediaAsset: LIVE_PORTFOLIO_ASSET,
-      },
-      orderBy: [{ position: 'asc' }, { createdAt: 'asc' }],
-      take: limit,
-      select: { title: true, description: true, mediaAsset: { select: { storageKey: true } } },
-    });
-    return rows
-      .filter((row) => isPortfolioStorageKey(row.mediaAsset.storageKey))
-      .map((row) => ({
-        title: row.title,
-        description: row.description,
-        url: '/v1/media/files/' + row.mediaAsset.storageKey,
-      }));
   }
 
   async card(userId: string): Promise<ProviderDirectoryCardResponse> {

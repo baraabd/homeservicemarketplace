@@ -4,6 +4,9 @@ import type {
   ConversationWithRelations,
 } from '../../infrastructure/persistence/conversations/conversation.repository';
 
+import { publicCustomerIdentity } from '../../shared/identity/marketplace-contact';
+import { publicProviderIdentity } from '../provider/public-profile/marketplace-identity';
+
 export function serviceNames(request: ConversationWithRelations['request']) {
   return {
     serviceName: request?.category?.labelEn ?? 'Service request',
@@ -19,15 +22,8 @@ export function otherParticipant(
 ): ConversationOtherParticipant {
   if (selfRole === 'SEEKER') {
     if (!other?.provider) return { displayName: 'Provider', initials: 'P', avatarUrl: null };
-    const { displayName, initials, avatarUrl } = other.provider;
-    return { displayName, initials, avatarUrl };
+    const { displayName, initials, avatarUrl } = publicProviderIdentity(other.provider);
+    return { displayName: displayName || 'Provider', initials: initials || 'P', avatarUrl };
   }
-  const first = (other?.user?.firstName ?? '').trim();
-  const last = (other?.user?.lastName ?? '').trim();
-  const lastInitial = last.length > 0 ? `${last[0].toUpperCase()}.` : '';
-  return {
-    displayName: [first, lastInitial].filter(Boolean).join(' ') || 'Customer',
-    initials: `${first[0] ?? 'C'}${last[0] ?? ''}`.toUpperCase().slice(0, 2),
-    avatarUrl: null,
-  };
+  return publicCustomerIdentity(other?.user);
 }

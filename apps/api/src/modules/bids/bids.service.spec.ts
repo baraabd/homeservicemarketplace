@@ -290,7 +290,7 @@ describe('BidsService', () => {
 
   // ─── list ─────────────────────────────────────────────────────────────
   describe('list', () => {
-    it('checks one batch of providers and keeps each chat entitlement on its own bid', async () => {
+    it('allows a customer to contact free and paid bidders without exposing plan details', async () => {
       const paid = makeProvider({ id: 'paid', userId: 'owner-paid' });
       const free = makeProvider({ id: 'free', userId: 'owner-free' });
       const suspended = makeProvider({ id: 'suspended', userId: 'owner-suspended' });
@@ -309,16 +309,15 @@ describe('BidsService', () => {
       m.capabilities.canFromProjection.mockImplementation(
         (profile: ProviderProfile) => profile.id !== suspended.id,
       );
-      jest.mocked(market.messagingPlanHolders).mockResolvedValue(new Set([paid.id, suspended.id]));
       const out = await makeService(m).listForRequest('user-1', 'req-1');
-      expect(out.items.map((row) => row.canMessage)).toEqual([false, true, false, false]);
+      expect(out.items.map((row) => row.canMessage)).toEqual([true, true, false, false]);
+      expect(out.items.map((row) => row.canViewProvider)).toEqual([true, true, false, false]);
       expect(m.capabilities.canFromProjection).toHaveBeenCalledTimes(3);
       expect(m.capabilities.canFromProjection).toHaveBeenCalledWith(
         suspended,
         ProviderCapability.SubmitBid,
       );
-      expect(market.messagingPlanHolders).toHaveBeenCalledTimes(1);
-      expect(market.messagingPlanHolders).toHaveBeenCalledWith(undefined, [free, paid]);
+      expect(market.messagingPlanHolders).not.toHaveBeenCalled();
     });
 
     it('uses the booking capability on accepted bids and skips billing when it is denied', async () => {
@@ -390,11 +389,35 @@ describe('BidsService', () => {
     });
   });
 
+  it('does not publish external contact information in legacy quotes', async () => {
+    const row = makeBid(
+      { note: 'WhatsApp +46 70 123 45 67' },
+      makeProvider({
+        displayName: 'wa.me/46701234567',
+        userId: 'user-1',
+      }),
+    );
+    const m = makeMocks({ bids: { findSeekerBid: jest.fn().mockResolvedValue(row) } });
+    const bid = await makeService(m).detail('user-1', 'req-1', row.id);
+    expect(bid.note).toBeNull();
+    expect(bid.provider.verified).toBe(false);
+    expect(bid.provider.displayName).not.toContain('wa.me');
+    expect(bid.canMessage).toBe(false);
+  });
+
   // ─── provider summary mapping ─────────────────────────────────────────
+  it('rounds the same half-tenth average as the bidder profile', async () => {
+    const row = makeBid({}, makeProvider({ ratingAvg: 91 / 20, reviewCount: 20 }));
+    const mocks = makeMocks({ bids: { findSeekerBid: jest.fn().mockResolvedValue(row) } });
+    const bid = await makeService(mocks).detail('user-1', 'req-1', row.id);
+    expect(bid.provider.ratingAvg).toBe(4.6);
+  });
+
   it('provider summary maps every public field and excludes private ones', async () => {
     const provider = makeProvider({
       userId: 'leaky-user-id', // must NOT show up on the wire
       avatarUrl: 'https://cdn/x.png',
+      verificationState: 'VERIFIED',
     });
     const m = makeMocks({
       bids: {
@@ -407,7 +430,7 @@ describe('BidsService', () => {
       id: 'pp-1',
       displayName: 'Omar Al-Khalid',
       initials: 'OK',
-      avatarUrl: 'https://cdn/x.png',
+      avatarUrl: null,
       ratingAvg: 4.9,
       reviewCount: 312,
       completedJobs: 540,

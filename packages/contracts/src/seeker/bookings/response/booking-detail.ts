@@ -5,7 +5,7 @@ import type { BookingListItem } from './booking-list-item';
 // an extension of BookingListItem rather than a separate shape so the
 // frontend detail screen can reuse the same render code as a card.
 export interface BookingDetail extends BookingListItem {
-  /** Paid messaging availability on reads. Opening and sending recheck current access. */
+  /** In-app messaging availability on reads. Opening and sending recheck current access. */
   canMessage?: boolean;
   /** A generic denial never discloses a provider's account or moderation status. */
   messageUnavailableReason?: 'UNAVAILABLE' | 'PAID_PLAN_REQUIRED';

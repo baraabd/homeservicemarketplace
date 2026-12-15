@@ -1,6 +1,7 @@
 import { ProviderCapability } from '@homeservicemarketplace/contracts';
 import type { ConversationParticipant, PrismaTx } from '@homeservicemarketplace/database';
 
+import * as contact from '../../infrastructure/persistence/conversations/customer-contact';
 import * as market from '../provider/available-requests/marketplace-access';
 import { RequestInquiryPolicy } from './request-inquiry.policy';
 
@@ -46,6 +47,9 @@ function fixture() {
     providers as never,
     capabilities as never,
   );
+  const contacted = jest
+    .spyOn(contact, 'customerContactedRequests')
+    .mockResolvedValue(new Set<string>());
   const access = jest.spyOn(market, 'loadMapAccess');
   const messaging = jest.spyOn(market, 'canMessageOnPlan');
   function setPlan(annualPriceUsd: number) {
@@ -55,7 +59,7 @@ function fixture() {
     access.mockResolvedValue(new Map([['p', { plan, window } as market.MarketplaceAccess]]));
   }
   setPlan(80);
-  return { policy, requests, capabilities, conversations, setPlan };
+  return { policy, requests, capabilities, conversations, setPlan, contacted, messaging };
 }
 
 describe('RequestInquiryPolicy', () => {
@@ -63,7 +67,7 @@ describe('RequestInquiryPolicy', () => {
 
   it('uses the bid capability and the same strict visibility scope as request detail', async () => {
     const { policy, requests, capabilities } = fixture();
-    await expect(policy.open('provider', 'r', tx)).resolves.toMatchObject({
+    await expect(policy.open('provider', 'r', tx, { side: 'PROVIDER' })).resolves.toMatchObject({
       providerId: 'p',
       seekerUserId: 'seeker',
     });
@@ -85,18 +89,22 @@ describe('RequestInquiryPolicy', () => {
       tx,
     );
     capabilities.canInTransaction.mockResolvedValue(false);
-    await expect(policy.open('provider', 'r', tx)).rejects.toMatchObject({ status: 404 });
+    await expect(policy.open('provider', 'r', tx, { side: 'PROVIDER' })).rejects.toMatchObject({
+      status: 404,
+    });
   });
 
   it('does not disclose hidden requests to free users', async () => {
     const { policy, requests, setPlan } = fixture();
     setPlan(0);
-    await expect(policy.open('provider', 'r', tx)).rejects.toMatchObject({
+    await expect(policy.open('provider', 'r', tx, { side: 'PROVIDER' })).rejects.toMatchObject({
       status: 403,
       details: { reason: 'PAID_PLAN_REQUIRED' },
     });
     requests.findAvailableForProvider.mockResolvedValue(null);
-    await expect(policy.open('provider', 'r', tx)).rejects.toMatchObject({ status: 404 });
+    await expect(policy.open('provider', 'r', tx, { side: 'PROVIDER' })).rejects.toMatchObject({
+      status: 404,
+    });
   });
 
   it.each([provider, seeker])(
@@ -133,7 +141,7 @@ describe('RequestInquiryPolicy', () => {
   it.each([provider, seeker])(
     'continues the same conversation for $role after bid and acceptance',
     async (side) => {
-      const { policy, requests, capabilities, conversations, setPlan } = fixture();
+      const { policy, requests, capabilities, conversations } = fixture();
       const participant = { ...side, conversationId: 'c' } as ConversationParticipant;
       const pending = { id: 'bid', providerId: 'p' };
       const accepted = { id: 'booking', providerId: 'p', seekerUserId: 'seeker', bidId: 'bid' };
@@ -152,19 +160,15 @@ describe('RequestInquiryPolicy', () => {
         ProviderCapability.SubmitBid,
         tx,
       );
-      setPlan(0);
-      await expect(policy.inspect(participant, 'r', 'write', tx)).rejects.toMatchObject({
-        status: 403,
-        details: { reason: 'PAID_PLAN_REQUIRED' },
-      });
-      setPlan(100);
       conversations.requestLink.mockResolvedValue({
         seekerUserId: 'seeker',
         status: 'BOOKED',
         bids: [],
         bookings: [accepted],
       });
-      await expect(policy.open('provider', 'r', tx, { bidId: 'bid' })).resolves.toMatchObject({
+      await expect(
+        policy.open('provider', 'r', tx, { side: 'SEEKER', seekerUserId: 'seeker', bidId: 'bid' }),
+      ).resolves.toMatchObject({
         bookingId: 'booking',
         phase: 'BOOKING',
       });
@@ -177,13 +181,65 @@ describe('RequestInquiryPolicy', () => {
         ProviderCapability.ManageBookings,
         tx,
       );
+    },
+  );
+
+  it.each(['BID', 'BOOKING'] as const)(
+    'lets only the customer start a free %s conversation, then permits replies in that room',
+    async (phase) => {
+      const { policy, conversations, setPlan, contacted, messaging, capabilities } = fixture();
+      const booked = phase === 'BOOKING';
+      conversations.requestLink.mockResolvedValue({
+        seekerUserId: 'seeker',
+        status: booked ? 'BOOKED' : 'OPEN_FOR_BIDS',
+        bids: booked ? [] : [{ id: 'bid', providerId: 'p' }],
+        bookings: booked
+          ? [{ id: 'booking', providerId: 'p', seekerUserId: 'seeker', bidId: 'bid' }]
+          : [],
+      });
       setPlan(0);
-      await expect(policy.inspect(participant, 'r', 'read', tx)).resolves.toMatchObject({
-        inquiry: { canReply: false, phase: 'BOOKING', reason: 'PAID_PLAN_REQUIRED' },
+      const customer = { ...seeker, conversationId: 'c' } as ConversationParticipant;
+      const bidder = { ...provider, conversationId: 'c' } as ConversationParticipant;
+      const denied = { status: 403, details: { reason: 'CUSTOMER_MESSAGE_REQUIRED' } };
+      await expect(
+        policy.open('provider', 'r', tx, {
+          side: 'SEEKER',
+          seekerUserId: 'seeker',
+          bidId: 'bid',
+        }),
+      ).resolves.toMatchObject({ allowed: true, phase });
+      await expect(policy.inspect(customer, 'r', 'write', tx)).resolves.toMatchObject({
+        inquiry: { canReply: true, phase },
       });
-      await expect(policy.inspect(participant, 'r', 'write', tx)).rejects.toMatchObject({
-        status: 403,
+      expect(messaging).not.toHaveBeenCalled();
+      expect(contacted).not.toHaveBeenCalled();
+      await expect(
+        policy.open('provider', 'r', tx, {
+          side: 'PROVIDER',
+          ...(booked && { bookingId: 'booking', seekerUserId: 'seeker' }),
+        }),
+      ).rejects.toMatchObject(denied);
+      await expect(policy.inspect(bidder, 'r', 'read', tx)).resolves.toMatchObject({
+        inquiry: { canReply: false, phase, reason: 'CUSTOMER_MESSAGE_REQUIRED' },
       });
+      await expect(policy.inspect(bidder, 'r', 'write', tx)).rejects.toMatchObject(denied);
+      expect(contacted).toHaveBeenLastCalledWith(
+        tx,
+        expect.objectContaining({ id: 'p', userId: 'provider' }),
+        ['r'],
+        'c',
+      );
+      contacted.mockResolvedValue(new Set(['r']));
+      await expect(policy.inspect(bidder, 'r', 'write', tx)).resolves.toMatchObject({
+        inquiry: { canReply: true, phase },
+      });
+      capabilities.canInTransaction.mockResolvedValue(false);
+      for (const participant of [bidder, customer]) {
+        await expect(policy.inspect(participant, 'r', 'write', tx)).rejects.toMatchObject({
+          status: 403,
+          details: { reason: 'INQUIRY_CLOSED' },
+        });
+      }
     },
   );
 
@@ -214,18 +270,26 @@ describe('RequestInquiryPolicy', () => {
 
   it('refuses stale bid opens, losing providers, and a participant mismatch', async () => {
     const { policy, conversations } = fixture();
-    await expect(policy.open('provider', 'r', tx, { bidId: 'withdrawn' })).rejects.toMatchObject({
+    await expect(
+      policy.open('provider', 'r', tx, {
+        side: 'SEEKER',
+        seekerUserId: 'seeker',
+        bidId: 'withdrawn',
+      }),
+    ).rejects.toMatchObject({
       status: 404,
     });
-    await expect(policy.open('provider', 'r', tx, { seekerUserId: 'other' })).rejects.toMatchObject(
-      { status: 404 },
-    );
+    await expect(
+      policy.open('provider', 'r', tx, { side: 'SEEKER', seekerUserId: 'other' }),
+    ).rejects.toMatchObject({ status: 404 });
     conversations.requestLink.mockResolvedValue({
       seekerUserId: 'seeker',
       status: 'BOOKED',
       bids: [],
       bookings: [],
     });
-    await expect(policy.open('provider', 'r', tx)).rejects.toMatchObject({ status: 404 });
+    await expect(policy.open('provider', 'r', tx, { side: 'PROVIDER' })).rejects.toMatchObject({
+      status: 404,
+    });
   });
 });

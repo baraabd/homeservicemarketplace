@@ -24,6 +24,7 @@ import {
 import { MessageRepository } from '../../infrastructure/persistence/conversations/message.repository';
 import { TransactionRunner } from '../../infrastructure/prisma/transaction.runner';
 import { RealtimeEventsPublisher } from '../realtime/realtime-events.publisher';
+import { assertInAppMessage } from '../../shared/identity/marketplace-contact';
 import { AppError } from '../../shared/errors/app-error';
 import { otherParticipant, serviceNames } from './conversation-projection';
 import { RequestInquiryPolicy } from './request-inquiry.policy';
@@ -159,7 +160,7 @@ export class ConversationsService {
           providerUserId,
           requestId,
           tx,
-          target,
+          { ...target, side },
         );
         if (bookingId) {
           const booked = await this.conversations.findExistingForBooking(
@@ -325,6 +326,7 @@ export class ConversationsService {
         const { requestId } = participant.conversation;
         if (!requestId) throw new AppError('FORBIDDEN', 'This conversation is read-only.', 403);
         const access = await this.inquiries.inspect(participant, requestId, 'write', tx);
+        assertInAppMessage(body);
         if (access.attachBookingId) {
           await this.conversations.attachBooking(conversationId, access.attachBookingId, tx);
         }

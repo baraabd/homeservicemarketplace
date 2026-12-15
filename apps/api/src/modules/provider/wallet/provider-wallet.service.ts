@@ -1,9 +1,10 @@
 import { Injectable } from '@nestjs/common';
-import type {
-  ListEarningsTransactionsQuery,
-  ListEarningsTransactionsResponse,
-  ProviderEarningsSummary,
-  ProviderEarningsTransaction,
+import {
+  publicJobText,
+  type ListEarningsTransactionsQuery,
+  type ListEarningsTransactionsResponse,
+  type ProviderEarningsSummary,
+  type ProviderEarningsTransaction,
 } from '@homeservicemarketplace/contracts';
 import type { BookingStatus } from '@homeservicemarketplace/database';
 
@@ -95,7 +96,7 @@ function toTransaction(row: ProviderBookingListRow): ProviderEarningsTransaction
       categorySlug: row.request.category?.slug ?? null,
       categoryLabelEn: row.request.category?.labelEn ?? null,
       categoryLabelAr: row.request.category?.labelAr ?? null,
-      customServiceText: row.request.customServiceText,
+      customServiceText: publicJobText(row.request.customServiceText),
     },
     city: snapshot.city ?? '',
   };

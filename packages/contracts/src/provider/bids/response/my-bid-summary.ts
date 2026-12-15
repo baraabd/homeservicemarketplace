@@ -22,8 +22,9 @@ export interface MyBidRequestRef {
 
 // One row as the Provider sees it on their My Bids screen.
 export interface MyBidSummary {
-  /** Paid messaging availability on reads. Opening and sending recheck current access. */
+  /** In-app messaging availability on reads. Opening and sending recheck current access. */
   canMessage?: boolean;
+  messageUnavailableReason?: 'CUSTOMER_MESSAGE_REQUIRED';
   id: string;
   amount: number;
   currency: string;

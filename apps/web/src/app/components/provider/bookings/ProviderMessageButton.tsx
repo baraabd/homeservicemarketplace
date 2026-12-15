@@ -1,7 +1,7 @@
 import { useCallback } from 'react';
 import { useNavigate } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
-import type { ConversationSummary } from '@homeservicemarketplace/contracts';
+import type { ConversationSummary, MyBidSummary } from '@homeservicemarketplace/contracts';
 import { Loader2, LockKeyhole, MessageCircle } from 'lucide-react';
 
 import {
@@ -13,6 +13,7 @@ import {
   openRequestConversation,
 } from '../../../../lib/provider/provider-chat-api';
 import { providerQueryKeys } from '../../../../lib/provider/query-keys';
+import { CUSTOMER_MESSAGE_REQUIRED, PAID_PLAN_REQUIRED } from '../../chat/chat-guidance';
 
 const openProviderBookingConversation = (bookingId: string) =>
   getOrCreateProviderConversation({ bookingId });
@@ -22,7 +23,8 @@ const MESSAGE_COPY = {
     message: 'Message customer',
     opening: 'Opening…',
     errors: {
-      PAID_PLAN_REQUIRED: 'Messaging customers requires an active paid plan.',
+      PAID_PLAN_REQUIRED: PAID_PLAN_REQUIRED.en,
+      CUSTOMER_MESSAGE_REQUIRED: CUSTOMER_MESSAGE_REQUIRED.en,
       NETWORK: 'Couldn’t open the conversation. Check your connection and try again.',
       SESSION: 'You can’t message this customer right now.',
       NOT_FOUND: 'This conversation is no longer available.',
@@ -33,7 +35,8 @@ const MESSAGE_COPY = {
     message: 'مراسلة العميل',
     opening: 'جارٍ الفتح…',
     errors: {
-      PAID_PLAN_REQUIRED: 'مراسلة العميل متاحة باشتراك مدفوع ساري المفعول فقط.',
+      PAID_PLAN_REQUIRED: PAID_PLAN_REQUIRED.ar,
+      CUSTOMER_MESSAGE_REQUIRED: CUSTOMER_MESSAGE_REQUIRED.ar,
       NETWORK: 'تعذّر فتح المحادثة. تحقق من اتصالك وحاول مرة أخرى.',
       SESSION: 'لا يمكنك مراسلة هذا العميل الآن.',
       NOT_FOUND: 'لم تعد هذه المحادثة متاحة.',
@@ -45,10 +48,17 @@ const MESSAGE_COPY = {
 type Props = {
   lang: 'en' | 'ar';
   canMessage?: boolean;
+  messageUnavailableReason?: MyBidSummary['messageUnavailableReason'];
 } & ({ bookingId: string; requestId?: never } | { requestId: string; bookingId?: never });
 
 /** A pending quote and its subsequent booking resolve to the same room. */
-export function ProviderMessageButton({ bookingId, requestId, canMessage, lang }: Props) {
+export function ProviderMessageButton({
+  bookingId,
+  requestId,
+  canMessage,
+  messageUnavailableReason,
+  lang,
+}: Props) {
   const id = bookingId ?? requestId;
   const navigate = useNavigate();
   const qc = useQueryClient();
@@ -65,15 +75,13 @@ export function ProviderMessageButton({ bookingId, requestId, canMessage, lang }
     onOpened,
   );
   const copy = MESSAGE_COPY[lang];
-  if (canMessage === false) {
+  if (canMessage !== true) {
     return (
-      <p className="flex items-center justify-center gap-2 rounded-2xl bg-pv-surface-sunken p-3 text-center text-pv-label text-pv-muted">
-        <LockKeyhole className="shrink-0" size={16} aria-hidden />
-        {requestId
-          ? lang === 'ar'
-            ? 'المراسلة متاحة للباقات المدفوعة ما دام الطلب مفتوحًا.'
-            : 'Messaging is available on paid plans while this request is open.'
-          : copy.errors.PAID_PLAN_REQUIRED}
+      <p className="flex items-start gap-2 rounded-2xl bg-pv-surface-sunken p-3 text-start text-sm leading-relaxed text-pv-text">
+        <LockKeyhole className="mt-0.5 shrink-0 text-pv-muted" size={16} aria-hidden />
+        {messageUnavailableReason === 'CUSTOMER_MESSAGE_REQUIRED'
+          ? copy.errors.CUSTOMER_MESSAGE_REQUIRED
+          : copy.errors.SESSION}
       </p>
     );
   }

@@ -36,8 +36,14 @@ export function planBenefits(plan: AnnualPlan, lang: Lang) {
       value: plan.allowScheduledQueueWhenBusy ? plan.maxScheduledJobs : 0,
     },
     {
-      label: ar ? 'مراسلة العميل قبل العرض وبعده' : 'Messaging before and after bidding',
-      value: availability(includesPreBidChat(plan)),
+      label: ar ? 'محادثة العميل' : 'Customer chat',
+      value: includesPreBidChat(plan)
+        ? ar
+          ? 'قبل العرض وبعده'
+          : 'Before and after bidding'
+        : ar
+          ? 'الردّ فقط'
+          : 'Reply only',
     },
     {
       label: ar ? 'الحجز المباشر' : 'Direct booking',

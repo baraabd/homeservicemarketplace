@@ -46,11 +46,12 @@ import { createChatDatabase, grantChatPlan } from '../support/paid-chat';
 // Use the real HTTP guards after session resolution, real visibility queries and
 // the local annual-plan simulator. Its immutable rows live only in this test DB.
 const dbDescribe = process.env.RUN_DB_INTEGRATION === '1' ? describe : describe.skip;
-dbDescribe('Paid request conversations (HTTP and PostgreSQL)', () => {
+dbDescribe('Request conversations (HTTP and PostgreSQL)', () => {
   let db: IsolatedDatabase;
   let app: INestApplication;
   const customers = ['owner', 'other', 'guest'];
-  const providers = ['free', 'first', 'second', 'expired', 'team', 'renewal'];
+  const freeProviders = ['free', 'free-booked'];
+  const providers = [...freeProviders, 'first', 'second', 'expired', 'team', 'renewal'];
   const provider = '/v1/provider/conversations';
   const customer = '/v1/me/conversations';
   const inbox = jest.fn();
@@ -155,7 +156,7 @@ dbDescribe('Paid request conversations (HTTP and PostgreSQL)', () => {
           serviceCategories: { create: { serviceCategoryId: 'pipes' } },
         },
       });
-      if (id !== 'free') await grantChatPlan(db, id, 'admin');
+      if (!freeProviders.includes(id)) await grantChatPlan(db, id, 'admin');
     }
     const jobs = [
       'visible',
@@ -168,6 +169,8 @@ dbDescribe('Paid request conversations (HTTP and PostgreSQL)', () => {
       'bathroom',
       'neighbor',
       'free-bid',
+      'free-other',
+      'free-booking',
       'renewal',
     ];
     await db.prisma.serviceRequest.createMany({
@@ -226,14 +229,15 @@ dbDescribe('Paid request conversations (HTTP and PostgreSQL)', () => {
   ) => {
     const customerBids = await get('owner', `/v1/me/requests/${requestId}/bids`).expect(200);
     const providerBids = await get(actor, '/v1/provider/bids').expect(200);
-    for (const result of [customerBids, providerBids]) {
-      expect(result.body.items).toContainEqual(expect.objectContaining({ id, canMessage }));
-    }
+    expect(customerBids.body.items).toContainEqual(
+      expect.objectContaining({ id, canMessage: true }),
+    );
+    expect(providerBids.body.items).toContainEqual(expect.objectContaining({ id, canMessage }));
   };
   const expectBookingAccess = async (actor: string, bookingId: string, canMessage: boolean) => {
     const forOwner = await get('owner', `/v1/me/bookings/${bookingId}`).expect(200);
     const forProvider = await get(actor, `/v1/me/provider/bookings/${bookingId}`).expect(200);
-    expect(forOwner.body.canMessage).toBe(canMessage);
+    expect(forOwner.body.canMessage).toBe(true);
     expect(forProvider.body.canMessage).toBe(canMessage);
   };
   const expire = (providerProfileId: string) =>
@@ -450,21 +454,112 @@ dbDescribe('Paid request conversations (HTTP and PostgreSQL)', () => {
     ]);
   });
 
-  it('permits a free quote and booking without granting either participant chat access', async () => {
+  it('unlocks a free reply only after a real customer message to that bidder on that request', async () => {
     const bidId = await quote('free', 'free-bid');
+    const otherBid = await quote('free', 'free-other');
+    const otherRoom = (await forBid(otherBid).expect(200)).body.conversation.id;
+    const rivalBid = await quote('second', 'free-bid');
+    const rival = (await forBid(rivalBid).expect(200)).body.conversation.id;
+    await post('owner', messages(rival, true)).send({ body: 'Which materials?' }).expect(201);
+
+    await forBid(bidId, 'other').expect(404);
+    const room = (await forBid(bidId).expect(200)).body.conversation.id;
     await expectBidAccess('free', 'free-bid', bidId, false);
-    await open('free', 'free-bid').expect(403);
-    const denied = await forBid(bidId).send({ isPaid: true, providerId: 'first' }).expect(403);
-    expect(denied.body.error.details.reason).toBe('PAID_PLAN_REQUIRED');
+    expect((await get('free', provider).expect(200)).body.items).toEqual([]);
+    const denied = await open('free', 'free-bid')
+      .send({ side: 'SEEKER', isPaid: true })
+      .expect(403);
+    expect(denied.body.error.details.reason).toBe('CUSTOMER_MESSAGE_REQUIRED');
+    await post('free', messages(room, true)).send({ body: 'Wrong side' }).expect(404);
+    await post('other', messages(room, true)).send({ body: 'Wrong customer' }).expect(404);
+    await post('free', messages(room)).send({ body: 'Uninvited' }).expect(403);
+    await post('owner', messages(room, true)).send({ body: '   ' }).expect(400);
+    await post('owner', messages(room, true)).send({ body: '\u200b\u200d' }).expect(400);
+    const blocked = await post('owner', messages(room, true))
+      .send({ body: 'https://wa.me/1234567890' })
+      .expect(400);
+    expect(blocked.body.error.details.reason).toBe('EXTERNAL_CONTACT');
+    await post('free', messages(room)).send({ body: 'Still uninvited' }).expect(403);
+    expect(await db.prisma.message.count({ where: { conversationId: room } })).toBe(0);
+    expect(inbox).not.toHaveBeenCalledWith('free', 'message.created', { conversationId: room });
+
+    const question = { body: 'هل يشمل العرض تكلفة المواد؟', idempotencyKey: randomUUID() };
+    await post('owner', messages(room, true)).send(question).expect(201);
+    expect(
+      (await post('owner', messages(room, true)).send(question).expect(201)).body.replayed,
+    ).toBe(true);
+    expect(inbox).toHaveBeenCalledWith('free', 'message.created', { conversationId: room });
+    expect((await open('free', 'free-bid').expect(200)).body.conversation.id).toBe(room);
+    await expectBidAccess('free', 'free-bid', bidId, true);
+    await expectBidAccess('free', 'free-other', otherBid, false);
+    await post('free', messages(otherRoom)).send({ body: 'Wrong request' }).expect(403);
+    await post('free', messages(rival)).send({ body: 'Wrong provider' }).expect(404);
+    await post('owner', messages(otherRoom, true)).send({ body: 'Is this available?' }).expect(201);
+    await post('free', '/v1/provider/bids/' + otherBid + '/withdraw').expect(200);
+    await forBid(otherBid).expect(404);
+    await post('free', messages(otherRoom)).send({ body: 'After withdrawal' }).expect(403);
+    await post('free', messages(room)).send({ body: 'اتصل بي على ٠٩١٢٣٤٥٦٧٨' }).expect(400);
+    await post('free', messages(room)).send({ body: 'نعم، المواد مشمولة.' }).expect(201);
+
     const bookingId = await accept('free-bid', bidId);
+    await expectBookingAccess('free', bookingId, true);
+    expect(
+      (await post('free', provider).send({ bookingId }).expect(200)).body.conversation.id,
+    ).toBe(room);
+    await post('free', messages(room)).send({ body: 'Ready to visit.' }).expect(201);
+    expect((await get('owner', messages(room, true)).expect(200)).body.items).toMatchObject([
+      { senderRole: 'SEEKER', body: question.body },
+      { senderRole: 'PROVIDER', body: 'نعم، المواد مشمولة.' },
+      { senderRole: 'PROVIDER', body: 'Ready to visit.' },
+    ]);
+
+    // A provider's own saved messages never grant permission by themselves.
+    await db.prisma.message.updateMany({
+      where: { conversationId: room, senderRole: 'SEEKER' },
+      data: { deletedAt: new Date() },
+    });
     await expectBookingAccess('free', bookingId, false);
-    await post('owner', customer).send({ bookingId }).expect(403);
-    await post('free', provider).send({ bookingId }).expect(403);
-    await forBid(bidId).expect(403);
-    expect(await db.prisma.conversation.count({ where: { requestId: 'free-bid' } })).toBe(0);
+    await post('free', messages(room)).send({ body: 'No active invitation' }).expect(403);
   });
 
-  it('makes a booked room read-only on expiry and resumes the same room on renewal', async () => {
+  it('keeps an untouched free booking reply-only even if the customer opens it repeatedly', async () => {
+    const bidId = await quote('free-booked', 'free-booking');
+    const bookingId = await accept('free-booking', bidId);
+    await expectBookingAccess('free-booked', bookingId, false);
+    await post('free-booked', provider).send({ bookingId }).expect(403);
+    const room = (await post('owner', customer).send({ bookingId }).expect(200)).body.conversation
+      .id;
+    expect((await forBid(bidId).expect(200)).body.conversation.id).toBe(room);
+    await post('free-booked', provider).send({ bookingId }).expect(403);
+    await open('free-booked', 'free-booking').expect(403);
+    await post('free-booked', messages(room)).send({ body: 'Before contact' }).expect(403);
+
+    // Older versions could create separate inquiry and booking rooms.
+    // The superseded inquiry must not authorize the live booking room.
+    const legacy = await db.prisma.conversation.create({
+      data: {
+        requestId: 'free-booking',
+        participants: {
+          create: [
+            { role: 'PROVIDER', userId: 'free-booked', providerProfileId: 'free-booked' },
+            { role: 'SEEKER', userId: 'owner' },
+          ],
+        },
+        messages: { create: { senderRole: 'SEEKER', senderUserId: 'owner', body: 'Old question' } },
+      },
+    });
+    await expectBookingAccess('free-booked', bookingId, false);
+    await post('free-booked', provider).send({ bookingId }).expect(403);
+    await post('free-booked', messages(legacy.id)).send({ body: 'Superseded room' }).expect(403);
+    await post('free-booked', messages(room))
+      .send({ body: 'History is not an invitation' })
+      .expect(403);
+    await post('owner', messages(room, true)).send({ body: 'When can you come?' }).expect(201);
+    await expectBookingAccess('free-booked', bookingId, true);
+    await post('free-booked', messages(room)).send({ body: 'In twenty minutes.' }).expect(201);
+  });
+
+  it('revokes initiation on expiry while preserving customer access and history on renewal', async () => {
     const bidId = await quote('renewal', 'renewal');
     const id = (await forBid(bidId).expect(200)).body.conversation.id;
     const bookingId = await accept('renewal', bidId);
@@ -474,21 +569,17 @@ dbDescribe('Paid request conversations (HTTP and PostgreSQL)', () => {
     ]);
     expect(seekerOpen.body.conversation).toMatchObject({ id, bookingId });
     expect(providerOpen.body.conversation).toMatchObject({ id, bookingId });
-    await post('owner', messages(id, true)).send({ body: 'First message' }).expect(201);
+    await post('renewal', messages(id)).send({ body: 'First message' }).expect(201);
     await expire('renewal');
     await expectBookingAccess('renewal', bookingId, false);
-    await forBid(bidId).expect(403);
-    await post('owner', customer).send({ bookingId }).expect(403);
+    await forBid(bidId).expect(200);
+    await post('owner', customer).send({ bookingId }).expect(200);
     await post('renewal', provider).send({ bookingId }).expect(403);
-    for (const [actor, path] of [
-      ['owner', messages(id, true)],
-      ['renewal', messages(id)],
-    ]) {
-      await post(actor, path).send({ body: 'Blocked' }).expect(403);
-      const history = (await get(actor, path).expect(200)).body;
-      expect(history.inquiry).toMatchObject({ canReply: false, reason: 'PAID_PLAN_REQUIRED' });
-      expect(history.items).toMatchObject([{ body: 'First message' }]);
-    }
+    await post('renewal', messages(id)).send({ body: 'Blocked' }).expect(403);
+    const history = (await get('renewal', messages(id)).expect(200)).body;
+    expect(history.inquiry).toMatchObject({ canReply: false, reason: 'CUSTOMER_MESSAGE_REQUIRED' });
+    expect(history.items).toMatchObject([{ body: 'First message' }]);
+    expect((await get('owner', messages(id, true)).expect(200)).body.inquiry.canReply).toBe(true);
     await grantChatPlan(db, 'renewal', 'admin', 3);
     await expectBookingAccess('renewal', bookingId, true);
     expect((await forBid(bidId).expect(200)).body.conversation.id).toBe(id);

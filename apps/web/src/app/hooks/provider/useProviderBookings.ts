@@ -20,7 +20,8 @@ import {
 //
 // Polling cadence: 30 s for the list (slower than the available-jobs
 // feed because new bookings only land on bid acceptance), 0 for the
-// detail (refetched explicitly after a transition mutation).
+// detail except for queued jobs, pending confirmations, or a customer’s
+// first message, which can change while the provider stays on the page.
 //
 // Each transition mutation invalidates BOTH provider/bookings AND
 // provider/bids — the My Bids 'Start Job' button on ACCEPTED bids
@@ -96,7 +97,9 @@ export function useProviderBookingDetail(bookingId: string | null | undefined) {
     queryFn: () => getProviderBookingDetail(bookingId!),
     refetchInterval: (query) => {
       const state = query.state.data?.execution?.state;
-      return state === 'queued' || state === 'awaiting_customer_confirmation'
+      return state === 'queued' ||
+        state === 'awaiting_customer_confirmation' ||
+        query.state.data?.messageUnavailableReason === 'CUSTOMER_MESSAGE_REQUIRED'
         ? LIST_REFETCH_INTERVAL_MS
         : false;
     },

@@ -17,6 +17,8 @@ import type { Lang } from '../../i18n/translations';
 interface RequestPhotoViewerProps {
   lang: Lang;
   photos: string[];
+  title?: string;
+  captions?: ReadonlyMap<string, string>;
   initialIndex: number;
   opener: HTMLButtonElement;
   onClose: () => void;
@@ -29,6 +31,8 @@ const MAX_ZOOM = 4;
 export function RequestPhotoViewer({
   lang,
   photos,
+  title,
+  captions,
   initialIndex,
   opener,
   onClose,
@@ -90,7 +94,9 @@ export function RequestPhotoViewer({
           }}
         >
           <header className="flex items-center gap-3 px-4 pb-2 pt-[max(0.5rem,env(safe-area-inset-top))]">
-            <Dialog.Title className="font-bold">{ar ? 'صور الطلب' : 'Request photos'}</Dialog.Title>
+            <Dialog.Title className="font-bold">
+              {title ?? (ar ? 'صور الطلب' : 'Request photos')}
+            </Dialog.Title>
             <span className="text-sm text-slate-300 tabular-nums" aria-live="polite">
               {position}
             </span>
@@ -155,6 +161,14 @@ export function RequestPhotoViewer({
               />
             )}
           </div>
+          {captions?.get(src) && (
+            <p
+              dir="auto"
+              className="mx-auto max-h-[20dvh] w-full max-w-xl overflow-auto px-4 pt-2 text-center text-sm text-white wrap-anywhere"
+            >
+              {captions.get(src)}
+            </p>
+          )}
           <footer className="flex items-center justify-center gap-3 px-2 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:gap-8">
             {multiple && (
               <button

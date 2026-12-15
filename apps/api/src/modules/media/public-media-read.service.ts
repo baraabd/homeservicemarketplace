@@ -13,6 +13,7 @@ import {
   verifyMediaSignature,
 } from '../../infrastructure/storage/media-signature';
 import { AppError } from '../../shared/errors/app-error';
+import { PUBLIC_KEY } from './public-media-key';
 import { AVATAR_MAX_BYTES } from '../provider/onboarding/avatar/avatar-policy';
 
 export interface PublicMediaStream {
@@ -20,12 +21,6 @@ export interface PublicMediaStream {
   contentType: string;
   sizeBytes: number;
 }
-
-// Only current server-minted avatar/request keys can use this read authority.
-// Legacy objects without a durable finalized claim must be reuploaded or
-// migrated with verified provenance; a matching prefix alone is not publication.
-const PUBLIC_KEY =
-  /^(avatars|requests)\/[a-f0-9]{24}\/[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}\.[a-z0-9]+$/;
 
 /** Anonymous reads from private S3 use publication facts, never bucket ACLs. */
 @Injectable()

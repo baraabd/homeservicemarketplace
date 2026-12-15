@@ -1,3 +1,9 @@
+import { providerNotificationName } from '../public-profile/marketplace-identity';
+import { assertInAppMessage } from '../../../shared/identity/marketplace-contact';
+import {
+  providerMessageAccess,
+  providerMessageState,
+} from '../../conversations/provider-message-access';
 import { cashExecution } from '../../bookings/cash-execution';
 import { Injectable } from '@nestjs/common';
 import type {
@@ -21,17 +27,17 @@ import { ServiceRequestRepository } from '../../../infrastructure/persistence/re
 import { ServiceRequestEventRepository } from '../../../infrastructure/persistence/requests/service-request-event.repository';
 import { TransactionRunner } from '../../../infrastructure/prisma/transaction.runner';
 import { AppError } from '../../../shared/errors/app-error';
-import { AmountUnitError, parseApprovedBidAmount } from '@homeservicemarketplace/contracts';
+import {
+  AmountUnitError,
+  parseApprovedBidAmount,
+  publicJobText,
+} from '@homeservicemarketplace/contracts';
 import { NotificationsService } from '../../notifications/notifications.service';
 import {
   constrainsAnything,
   toServiceArea,
 } from '../available-requests/available-requests.service';
-import {
-  canMessageOnPlan,
-  loadMapAccess,
-  marketCategories,
-} from '../available-requests/marketplace-access';
+import { loadMapAccess, marketCategories } from '../available-requests/marketplace-access';
 import { requestCurrency } from '../../../shared/geo/market-pricing';
 import { toProviderProfileSummary } from '../provider-profile.mapper';
 import {
@@ -72,6 +78,7 @@ export class ProviderBidsService {
     // taken. The currency is server policy: only an approved currency is
     // accepted, and the stored scale comes from the policy, not the client.
     const price = parseBidPrice(input.amountDecimal, input.currency);
+    if (input.note?.trim()) assertInAppMessage(input.note);
     return this.tx.run(async (tx) => {
       // Match acceptance's request → provider order to avoid a lock cycle.
       if (!(await this.requests.lockForLifecycle(input.requestId, tx)))
@@ -161,7 +168,7 @@ export class ProviderBidsService {
           userId: request.seekerUserId,
           type: NotificationType.BID_RECEIVED,
           title: 'New bid received',
-          body: `${profile.displayName} bid on your request.`,
+          body: `${providerNotificationName(profile.displayName)} bid on your request.`,
           resourceType: NotificationResourceType.BID,
           resourceId: created.id,
           deepLink: `/home/requests/${input.requestId}/bids/${created.id}`,
@@ -197,31 +204,34 @@ export class ProviderBidsService {
       take: take + 1,
       cursor: query.cursor,
     };
-    // The first page and its totals must agree even if a bid changes status
-    // mid-read. Additional pages only need the list query.
-    const [rows, statusCounts] = query.cursor
-      ? ([await this.bids.listForProvider(args)] as const)
-      : await this.tx.run(
-          (tx) =>
-            Promise.all([
-              this.bids.listForProvider(args, tx),
-              this.bids.countByStatusForProvider(profile.id, tx),
-            ]),
-          { isolationLevel: 'RepeatableRead' },
-        );
-    const page = rows.slice(0, take);
-    const [origin, paid] = page.length
-      ? await Promise.all([
-          resolveDistanceOrigin(profile, this.providers),
-          this.tx.run((tx) => canMessageOnPlan(tx, profile)),
-        ])
-      : ([null, false] as const);
+    // Keep the first page, its owner-wide counts and message permissions on
+    // the same snapshot. Cursor pages don't need to recompute the totals.
+    const { page, statusCounts, access, nextCursor } = await this.tx.run(
+      async (tx) => {
+        const rows = await this.bids.listForProvider(args, tx);
+        const page = rows.slice(0, take);
+        const ids = page.map((bid) => bid.requestId);
+        const summary = query.cursor
+          ? undefined
+          : await this.bids.providerPageSummary(profile, ids, tx);
+        const access = await providerMessageAccess(tx, profile, ids, summary);
+        return {
+          page,
+          statusCounts: summary?.statusCounts,
+          access,
+          nextCursor: rows.length > take ? page[page.length - 1].id : null,
+        };
+      },
+      query.cursor ? undefined : { isolationLevel: 'RepeatableRead' },
+    );
+    const origin = page.length ? await resolveDistanceOrigin(profile, this.providers) : null;
     const items = page.map((row) => {
       const summary = myBidSummary(row, row.request, origin, row.booking);
       const active = row.status === 'PENDING' && row.request.status === 'OPEN_FOR_BIDS';
-      return { ...summary, canMessage: paid && (active || summary.booking !== null) };
+      return active || summary.booking !== null
+        ? { ...summary, ...providerMessageState(access, row.requestId) }
+        : { ...summary, canMessage: false };
     });
-    const nextCursor = rows.length > take ? items[items.length - 1].id : null;
     return { items, nextCursor, ...(statusCounts && { statusCounts }) };
   }
 
@@ -244,6 +254,10 @@ export class ProviderBidsService {
         // would either undo a confirmed booking (too risky) or silently
         // mutate a rejected record.
         throw new AppError('CONFLICT', 'Only pending bids can be withdrawn.', 409);
+      }
+      // Serialize withdrawal with sends and acceptance on the same request.
+      if (!(await this.requests.lockForLifecycle(owned.requestId, tx))) {
+        throw new AppError('NOT_FOUND', 'Request not found.', 404);
       }
       const flipped = await this.bids.setStatusIf(bidId, 'PENDING', 'WITHDRAWN', tx);
       if (flipped.count === 0) {
@@ -308,8 +322,8 @@ function myBidSummary(
             labelAr: request.category.labelAr,
           }
         : null,
-      customServiceText: request.customServiceText,
-      description: request.description,
+      customServiceText: publicJobText(request.customServiceText),
+      description: publicJobText(request.description),
       city: snapshot.city ?? '',
       country: snapshot.country ?? '',
       ...requestDistance(origin, requestPoint(request)),

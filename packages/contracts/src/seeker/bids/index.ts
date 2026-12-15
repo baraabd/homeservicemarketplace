@@ -11,3 +11,4 @@ export * from './response/bid-summary';
 export * from './response/bid-list.response';
 export * from './response/accept-bid.response';
 export * from './request/list-bids.query';
+export type * from './response/bid-provider.response';
