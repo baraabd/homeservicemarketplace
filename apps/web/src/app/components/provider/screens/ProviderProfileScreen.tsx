@@ -24,7 +24,7 @@ import { useLocation, useNavigate } from 'react-router';
 import { useAuth } from '../../../../lib/auth-provider';
 import { clearIntendedApp } from '../../../../lib/intended-app';
 import { EditProfilePage } from '../../profile/EditProfilePage';
-import { isAnnualMarket, type ProviderAvailability } from '@homeservicemarketplace/contracts';
+import { annualPaymentCountry, type ProviderAvailability } from '@homeservicemarketplace/contracts';
 import { useMoneyAccess } from '../../../hooks/provider/useMoneyAccess';
 import {
   User,
@@ -479,7 +479,7 @@ export function ProviderProfileScreen() {
               onClick: () => setView('editProfile'),
               testId: 'provider-menu-edit-profile',
             },
-            ...(profile.status === 'ACTIVE' && isAnnualMarket(profile)
+            ...(profile.status === 'ACTIVE' && annualPaymentCountry(profile)
               ? [
                   {
                     icon: <Award size={16} />,

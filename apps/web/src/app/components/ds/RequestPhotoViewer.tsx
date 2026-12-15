@@ -17,6 +17,7 @@ import type { Lang } from '../../i18n/translations';
 interface RequestPhotoViewerProps {
   lang: Lang;
   photos: string[];
+  title?: string;
   initialIndex: number;
   opener: HTMLButtonElement;
   onClose: () => void;
@@ -30,6 +31,7 @@ export function RequestPhotoViewer({
   lang,
   photos,
   initialIndex,
+  title,
   opener,
   onClose,
 }: RequestPhotoViewerProps) {
@@ -90,7 +92,9 @@ export function RequestPhotoViewer({
           }}
         >
           <header className="flex items-center gap-3 px-4 pb-2 pt-[max(0.5rem,env(safe-area-inset-top))]">
-            <Dialog.Title className="font-bold">{ar ? 'صور الطلب' : 'Request photos'}</Dialog.Title>
+            <Dialog.Title className="font-bold">
+              {title ?? (ar ? 'صور الطلب' : 'Request photos')}
+            </Dialog.Title>
             <span className="text-sm text-slate-300 tabular-nums" aria-live="polite">
               {position}
             </span>

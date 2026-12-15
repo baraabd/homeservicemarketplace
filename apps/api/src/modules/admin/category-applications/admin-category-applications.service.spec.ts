@@ -73,7 +73,12 @@ function makeRow(
     status: 'PENDING' as ProviderCategoryApplicationStatus,
     createdAt: new Date('2026-05-01T00:00:00.000Z'),
     updatedAt: new Date('2026-05-01T00:00:00.000Z'),
-    providerProfile: { id: 'pp-1', displayName: 'Ada Lovelace', userId: 'user-1' },
+    providerProfile: {
+      id: 'pp-1',
+      displayName: 'Ada Lovelace',
+      userId: 'user-1',
+      annualEnrolled: false,
+    },
     serviceCategory: {
       id: 'cat-plumbing',
       slug: 'plumbing',
@@ -148,7 +153,14 @@ const ADMIN = 'admin-user-1';
 describe('AdminCategoryApplicationsService', () => {
   it('refuses self-review before granting a specialty', async () => {
     const m = makeMocks(
-      makeRow({ providerProfile: { id: 'pp-1', displayName: 'Admin provider', userId: ADMIN } }),
+      makeRow({
+        providerProfile: {
+          id: 'pp-1',
+          displayName: 'Admin provider',
+          userId: ADMIN,
+          annualEnrolled: false,
+        },
+      }),
     );
     await expect(
       makeService(m).review(ADMIN, 'app-1', { action: 'APPROVE' }),

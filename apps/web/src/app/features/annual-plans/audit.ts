@@ -1,8 +1,19 @@
-import type { AnnualPlan, ShamCashConfig } from '@homeservicemarketplace/contracts';
+import type {
+  AnnualPlan,
+  AnnualPaymentMethod,
+  ShamCashConfig,
+} from '@homeservicemarketplace/contracts';
+import { kindLabel } from './payment-settings';
 import { directoryLabels, usd, type Lang } from './display';
 
-type Field = Exclude<keyof AnnualPlan | keyof ShamCashConfig, 'code' | 'version'>;
+type Field = Exclude<keyof AnnualPlan | keyof AnnualPaymentMethod, 'code' | 'version' | 'id'>;
 const labels: Record<Field, [string, string]> = {
+  rail: ['شبكة الدفع', 'Payment network'],
+  countryCode: ['البلد', 'Country'],
+  kind: ['طريقة الدفع', 'Payment type'],
+  checkoutUrl: ['صفحة الدفع', 'Checkout page'],
+  officeAddress: ['عنوان المكتب', 'Office address'],
+  officePhotos: ['صور المكتب', 'Office photos'],
   nameAr: ['الاسم بالعربية', 'Arabic name'],
   nameEn: ['الاسم بالإنجليزية', 'English name'],
   isActive: ['متاحة للاشتراك', 'Open for subscription'],
@@ -38,6 +49,10 @@ export function changedFields(
 ) {
   const ar = lang === 'ar';
   const format = (key: Field, value: unknown) => {
+    if (key === 'kind' && value) return kindLabel(value as AnnualPaymentMethod['kind'], lang);
+    if (key === 'officePhotos' && Array.isArray(value)) return value.length.toLocaleString(lang);
+    if (key === 'checkoutUrl' && typeof value === 'string' && URL.canParse(value))
+      return new URL(value).host;
     if (key === 'qrImageUrl' && value) return ar ? 'صورة QR' : 'QR image';
     if (key === 'annualPriceUsd' && typeof value === 'number') return usd(value);
     if (key === 'maxRadiusKm' && value === null) return ar ? 'كامل المدينة' : 'Citywide';
@@ -60,7 +75,8 @@ export function changedFields(
   return Object.entries(next)
     .filter(
       ([key, value]) =>
-        Object.prototype.hasOwnProperty.call(labels, key) && oldFields.get(key) !== value,
+        Object.prototype.hasOwnProperty.call(labels, key) &&
+        JSON.stringify(oldFields.get(key)) !== JSON.stringify(value),
     )
     .map(([key, value]) => ({
       key,

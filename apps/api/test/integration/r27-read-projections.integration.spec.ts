@@ -443,6 +443,7 @@ async function harness() {
         id: previous!.id,
         userId: previous!.userId,
         primaryServiceCategoryId: previous!.primaryServiceCategoryId,
+        annualEnrolled: previous!.annualEnrolled,
         serviceAreaCountry: previous!.serviceAreaCountry,
         serviceAreaCountryCode: previous!.serviceAreaCountryCode,
         serviceAreaLat: previous!.serviceAreaLat,

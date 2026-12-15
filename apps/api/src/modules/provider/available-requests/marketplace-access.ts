@@ -16,6 +16,7 @@ import { eligibleSpecialties, feedCategoryScope } from './feed-category-scope';
 
 interface ProviderScope {
   id: string;
+  annualEnrolled?: boolean;
   serviceAreaCountryCode?: string | null;
   serviceAreaCountry?: string | null;
   primaryServiceCategoryId?: string | null;

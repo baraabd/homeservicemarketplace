@@ -3,7 +3,11 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { MemoryRouter } from 'react-router';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import MockAdapter from 'axios-mock-adapter';
-import type { AnnualPlan, ShamCashConfig } from '@homeservicemarketplace/contracts';
+import type {
+  AnnualPaymentMethod,
+  AnnualPlan,
+  ShamCashConfig,
+} from '@homeservicemarketplace/contracts';
 import { api } from '../../../lib/api';
 import { LanguageProvider } from '../../i18n/LanguageContext';
 import { AdminPlanBuilderScreen } from './AdminPlanBuilderScreen';
@@ -428,6 +432,187 @@ describe('Provider annual checkout', () => {
     mount();
     expect(screen.getByRole('alert')).toHaveTextContent('A provider account is required.');
     expect(mock.history.get).toHaveLength(0);
+  });
+});
+
+describe('Provider country payments', () => {
+  const mobile: AnnualPaymentMethod = {
+    ...shamCash,
+    id: 'sy-mobile',
+    kind: 'QR',
+    countryCode: 'SY',
+    nameEn: 'Syriatel Cash',
+    nameAr: 'سيرياتيل كاش',
+    checkoutUrl: '',
+    officeAddress: '',
+    officePhotos: [],
+  };
+  const bank: AnnualPaymentMethod = {
+    ...mobile,
+    id: 'sa-transfer',
+    countryCode: 'SA',
+    kind: 'TRANSFER',
+    qrImageUrl: '',
+    nameEn: 'Bank transfer',
+    nameAr: 'تحويل بنكي',
+    instructionsEn: 'Include the reference',
+    sypPerUsd: null,
+  };
+  const paymera: AnnualPaymentMethod = {
+    ...mobile,
+    id: 'sy-link',
+    kind: 'LINK',
+    nameEn: 'Paymera',
+    nameAr: 'بايميرا',
+    checkoutUrl: 'https://payments.example.test/{plan}?usd={amount}&syp={amountSyp}',
+    qrImageUrl: '',
+  };
+  const office: AnnualPaymentMethod = {
+    ...mobile,
+    id: 'sy-office',
+    nameEn: 'Aleppo Office',
+    nameAr: 'مكتب حلب',
+    kind: 'OFFICE',
+    qrImageUrl: '',
+    officeAddress: 'Test Building 12',
+    officePhotos: ['https://example.test/office.png', 'https://example.test/entrance.jpg'],
+  };
+  function offer(countryCode: string, methods: AnnualPaymentMethod[]) {
+    mock.onGet(catalog).reply(200, { plans, current: basic, shamCash, countryCode, methods });
+  }
+  function attach(camera = false) {
+    const input = screen.getByLabelText(camera ? 'Take a photo' : 'Receipt image');
+    if (camera) expect(input).toHaveAttribute('capture', 'environment');
+    fireEvent.change(input, {
+      target: { files: [new File(['jpeg'], 'proof.jpg', { type: 'image/jpeg' })] },
+    });
+  }
+
+  it('only offers enabled methods in the provider country and submits the method version with a camera receipt', async () => {
+    offer('SA', [mobile, { ...bank, id: 'off', enabled: false }, bank]);
+    mock.onPost(payments).reply(201, {});
+    mount();
+    fireEvent.click(await screen.findByRole('button', { name: 'Upgrade to Gold' }));
+    expect(screen.getAllByRole('radio')).toHaveLength(1);
+    expect(screen.getByRole('radio', { name: /Bank transfer/ })).toBeChecked();
+    expect(screen.getByText('Include the reference')).toBeVisible();
+    expect(screen.queryByRole('img')).toBeNull();
+    fireEvent.change(screen.getByLabelText('Transfer reference'), { target: { value: 'A-٠۹٨' } });
+    attach(true);
+    fireEvent.click(screen.getByRole('checkbox'));
+    fireEvent.click(screen.getByRole('button', { name: 'Submit receipt for review' }));
+    await waitFor(() => expect(mock.history.post).toHaveLength(1));
+    const data = mock.history.post[0].data as FormData;
+    expect(data.get('methodId')).toBe(bank.id);
+    expect(data.get('gatewayVersion')).toBe(String(bank.version));
+    expect(data.get('transactionRef')).toBe('A-098');
+    expect(data.get('countryCode')).toBeNull();
+    expect(data.get('amountUsd')).toBeNull();
+    expect((data.get('receipt') as File).name).toBe('proof.jpg');
+    await screen.findByText(/Receipt submitted/);
+  });
+
+  it('clears entered payment details when switching methods and opens the office gallery', async () => {
+    offer('SY', [mobile, office, paymera]);
+    const revoke = vi.spyOn(URL, 'revokeObjectURL');
+    mount();
+    fireEvent.click(await screen.findByRole('button', { name: 'Upgrade to Silver' }));
+    expect(screen.queryByRole('img')).toBeNull();
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    fireEvent.click(screen.getByRole('radio', { name: /Syriatel/ }));
+    expect(screen.getByAltText('Syriatel Cash transfer QR code')).toBeVisible();
+    fireEvent.change(screen.getByLabelText('Transfer reference'), { target: { value: 'ABC' } });
+    attach();
+    fireEvent.click(screen.getByRole('checkbox'));
+    expect(screen.getByRole('button', { name: 'Submit receipt for review' })).toBeEnabled();
+    fireEvent.click(screen.getByRole('radio', { name: /Aleppo Office/ }));
+    expect(revoke).toHaveBeenCalledOnce();
+    expect(screen.queryByText('proof.jpg')).toBeNull();
+    expect(screen.getByLabelText('Office receipt number')).toHaveValue('');
+    expect(screen.getByRole('checkbox')).not.toBeChecked();
+    expect(screen.getByText(office.officeAddress)).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Submit receipt for review' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Open photo 2 of 2' }));
+    expect(screen.getByRole('dialog', { name: 'Office photos' })).toBeVisible();
+    expect(screen.getByRole('img')).toHaveAttribute('src', office.officePhotos[1]);
+  });
+
+  it('requires sandbox confirmation for a hosted payment and binds the plan without exposing the user', async () => {
+    offer('SY', [paymera]);
+    mock.onGet(payments).reply(200, { ...account, paymentMode: 'SANDBOX' });
+    mount();
+    fireEvent.click(await screen.findByRole('button', { name: 'Upgrade to Silver' }));
+    expect(screen.queryByRole('link', { name: 'Open payment page' })).toBeNull();
+    fireEvent.click(screen.getByRole('checkbox', { name: /test destination/ }));
+    const link = screen.getByRole('link', { name: 'Open payment page' });
+    expect(link).toHaveAttribute('href', 'https://payments.example.test/pro?usd=80.00&syp=8000');
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+    expect(link).toHaveAttribute('referrerpolicy', 'no-referrer');
+    expect(screen.getByRole('button', { name: 'Submit receipt for review' })).toBeDisabled();
+    expect(mock.history.post).toHaveLength(0);
+  });
+
+  it.each([
+    { methods: [] },
+    { methods: [{ ...paymera, checkoutUrl: 'javascript:alert(0)' }] },
+    { methods: [{ ...mobile, enabled: false }] },
+  ])(
+    'does not restore the old ShamCash gateway when the current catalog is unavailable %#',
+    async ({ methods }) => {
+      offer('SY', methods);
+      mount();
+      expect(await screen.findByRole('button', { name: 'Upgrade to Gold' })).toBeDisabled();
+      expect(screen.getByText(/No payment method is available in Syria/)).toBeVisible();
+      expect(screen.queryByRole('img')).toBeNull();
+    },
+  );
+
+  it('stops an in-progress checkout when the method has been edited', async () => {
+    offer('SY', [mobile]);
+    mount();
+    fireEvent.click(await screen.findByRole('button', { name: 'Upgrade to Silver' }));
+    expect(screen.getByAltText('Syriatel Cash transfer QR code')).toBeVisible();
+    offer('SY', [{ ...mobile, version: mobile.version + 1 }]);
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/details changed/);
+    expect(screen.queryByRole('img')).toBeNull();
+    expect(screen.queryByRole('checkbox')).toBeNull();
+  });
+
+  it('resubmits a rejected receipt without initiating another payment', async () => {
+    offer('SY', [paymera, office]);
+    const rejected = {
+      ...proof,
+      id: 'rejected-1',
+      status: 'rejected',
+      adminNote: 'Send a clearer image',
+      methodId: paymera.id,
+      gatewayVersion: paymera.version,
+    };
+    mock.onGet(payments).reply(200, { ...account, proofs: [rejected] });
+    mock.onPost(payments).reply(() => {
+      mock.onGet(payments).reply(200, { ...account, proofs: [proof, rejected] });
+      return [201, {}];
+    });
+    mount();
+    fireEvent.click(await screen.findByRole('button', { name: 'Resubmit receipt' }));
+    expect(screen.getByText(/Do not pay again/)).toBeVisible();
+    expect(screen.queryByRole('link', { name: 'Open payment page' })).toBeNull();
+    expect(screen.getByLabelText('Transfer reference')).toHaveValue(proof.transactionRef);
+    attach();
+    fireEvent.click(screen.getByRole('checkbox'));
+    fireEvent.click(screen.getByRole('button', { name: 'Submit receipt for review' }));
+    await waitFor(() => expect(mock.history.post).toHaveLength(1));
+    expect(mock.history.post[0].data.get('methodId')).toBe(paymera.id);
+    expect(await screen.findByRole('button', { name: 'Upgrade to Silver' })).toBeDisabled();
+  });
+
+  it('explains why a previous billing subscription prevents an overlapping purchase', async () => {
+    offer('SA', [bank]);
+    mock.onGet(payments).reply(200, { ...account, legacyMembershipActive: true });
+    mount();
+    expect(await screen.findByRole('button', { name: 'Upgrade to Gold' })).toBeDisabled();
+    expect(screen.getByText(/previous system/)).toBeVisible();
   });
 });
 

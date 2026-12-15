@@ -4,8 +4,11 @@ export type Money = Readonly<{ amountMinor: bigint; currency: CurrencyCode }>;
 export const BILLING_INTERVALS = ['MONTHLY', 'ANNUAL'] as const;
 export type BillingInterval = (typeof BILLING_INTERVALS)[number];
 
+/** The generic purchase endpoint accepts only these configured rails. */
 export const PAYMENT_METHODS = ['STRIPE', 'SHAM_CASH', 'SYRIATEL_CASH', 'CASH_OFFICE'] as const;
-export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
+export type PurchasePaymentMethod = (typeof PAYMENT_METHODS)[number];
+/** Only the annual review flow can create external manual intents. */
+export type PaymentMethod = PurchasePaymentMethod | 'MANUAL_EXTERNAL';
 
 export const PAYMENT_INTENT_STATUSES = [
   'CREATED',

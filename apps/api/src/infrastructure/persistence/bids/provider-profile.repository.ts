@@ -37,6 +37,7 @@ import {
  *  predicate per provider, and nothing else. Loading whole profile rows for a
  *  ten-thousand-recipient fan-out is a lot of bytes for four numbers. */
 export interface EligibleRecipient {
+  annualEnrolled: boolean;
   primaryServiceCategoryId?: string | null;
   serviceCategories?: { serviceCategoryId: string }[];
   id: string;
@@ -127,6 +128,7 @@ export type ProviderMarketplaceProfile = Pick<
   ProviderProfile,
   | 'id'
   | 'userId'
+  | 'annualEnrolled'
   | 'serviceAreaLat'
   | 'serviceAreaLng'
   | 'serviceAreaRadiusKm'
@@ -280,7 +282,7 @@ export class ProviderProfileRepository {
     // recipients" and "every provider on the platform".
     if (geoCandidates.length === 0 || !args.location.countryCode) return [];
 
-    return (await this.db(tx).providerProfile.findMany({
+    return this.db(tx).providerProfile.findMany({
       where: {
         AND: [
           args.authority,
@@ -316,12 +318,11 @@ export class ProviderProfileRepository {
         serviceAreaCityId: true,
         serviceAreaCountryCode: true,
         serviceAreaCountry: true,
-        ...(args.location.countryCode === 'SY'
-          ? {
-              primaryServiceCategoryId: true,
-              serviceCategories: { select: { serviceCategoryId: true } },
-            }
-          : {}),
+        // Providers in the same city may have different billing models.
+        // The exact audience check applies each annual buyer's specialty cap.
+        annualEnrolled: true,
+        primaryServiceCategoryId: true,
+        serviceCategories: { select: { serviceCategoryId: true } },
       },
       // Keyset pagination on the primary key. `skip`-based paging would drift
       // as rows are inserted mid-fan-out and could deliver twice or skip a
@@ -329,7 +330,7 @@ export class ProviderProfileRepository {
       orderBy: { id: 'asc' },
       ...(args.cursorId ? { cursor: { id: args.cursorId }, skip: 1 } : {}),
       take: args.take,
-    })) as EligibleRecipient[];
+    });
   }
 
   // Single source of truth for "the provider profile attached to this
@@ -381,7 +382,8 @@ export class ProviderProfileRepository {
         centerLng: number | null;
       })[]
     >(Prisma.sql`
-      SELECT profile.id, profile."userId", profile."primaryServiceCategoryId", profile."serviceAreaLat", profile."serviceAreaLng",
+      SELECT profile.id, profile."userId", profile."annualEnrolled",
+        profile."primaryServiceCategoryId", profile."serviceAreaLat", profile."serviceAreaLng",
         profile."serviceAreaRadiusKm", profile."serviceAreaCity", profile."serviceAreaCityKey",
         profile."serviceAreaCountryCode", profile."serviceAreaCountry", profile."serviceAreaCityId",
         city."countryCode" AS "centerCountry", city."labelEn" AS "centerName",

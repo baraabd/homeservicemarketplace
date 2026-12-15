@@ -1,0 +1,45 @@
+.ap-admin-methods select {
+  max-inline-size: 21rem;
+}
+.ap-method-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.ap-method-list li {
+  border-block-start: 1px solid var(--pv-border);
+  padding-block: 0.75rem;
+}
+.ap-method-list li:last-child {
+  padding-block-end: 0;
+}
+.ap-admin-method-icon {
+  display: grid;
+  flex: 0 0 2.75rem;
+  height: 2.75rem;
+  place-items: center;
+  background: var(--pv-surface-sunken);
+  color: var(--pv-accent);
+  border-radius: 0.875rem;
+}
+.ap-method-presets {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+.ap-payment-photos label {
+  flex: 1;
+}
+@container annual (width < 32rem) {
+  .ap-admin-methods label,
+  .ap-admin-methods select,
+  .ap-method-list .ap-name:last-child {
+    width: 100%;
+    max-inline-size: none;
+    justify-content: space-between;
+  }
+  .ap-method-presets {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

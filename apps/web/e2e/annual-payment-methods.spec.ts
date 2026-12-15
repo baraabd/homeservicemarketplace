@@ -1,0 +1,81 @@
+import { expect, test } from '@playwright/test';
+import type { AnnualCatalog, AnnualPaymentMethod } from '@homeservicemarketplace/contracts';
+import { expectNoHorizontalPageOverflow, seedLanguage, signedInAdmin, stubApi } from './fixtures';
+
+test('Arabic Finance configures and pauses an approved Saudi checkout link', async ({ page }) => {
+  const catalog: AnnualCatalog = {
+    paymentMode: 'SANDBOX',
+    scannerReady: true,
+    plans: [],
+    methods: [],
+    history: [],
+    shamCash: {
+      enabled: false,
+      version: 1,
+      qrImageUrl: '',
+      recipientLabel: '',
+      instructionsAr: '',
+      instructionsEn: '',
+      sypPerUsd: null,
+    },
+  };
+  await seedLanguage(page, 'ar');
+  await stubApi(page, {
+    me: signedInAdmin(),
+    extra: {
+      '/admin/financials/summary': {
+        byCurrency: [],
+        excluded: [],
+        completedBookingsCount: 0,
+        platformFeeRateBps: null,
+      },
+      '/admin/annual-plans/payments/count': { count: 0 },
+      '/admin/annual-plans/payments': { proofs: [] },
+      '/admin/annual-plans': catalog,
+    },
+  });
+  const updates: AnnualPaymentMethod[] = [];
+  await page.route('**/v1/admin/annual-plans/methods', async (route) => {
+    const { method } = route.request().postDataJSON() as { method: AnnualPaymentMethod };
+    updates.push(method);
+    const saved = {
+      ...method,
+      id: 'a61c9408-afb4-40ed-bff8-9905741fc877',
+      version: method.version + 1,
+    };
+    catalog.methods = [saved];
+    await route.fulfill({ json: saved });
+  });
+  await page.goto('/admin/financials');
+  const action = (name: string) => page.getByRole('button', { name, exact: true });
+  await action('وسائل الدفع').click();
+  await expect(action('تعديل شام كاش')).toBeVisible();
+  await page.getByLabel('بلد المهني').selectOption('SA');
+  await expect(action('تعديل شام كاش')).toHaveCount(0);
+  await expectNoHorizontalPageOverflow(page);
+  await action('مدى').click();
+  const url = 'https://test.example.org/{plan}?usd={amount}';
+  await page.getByLabel('رابط الدفع المعتمد').fill(url);
+  await page.getByLabel('اسم أو رقم حساب المستلم').fill('حساب اختبار');
+  await page.getByLabel('تفعيل الوسيلة في هذا البلد').check();
+  await page.getByLabel('سبب التعديل').fill('بيئة اختبار');
+  await expectNoHorizontalPageOverflow(page);
+  await action('حفظ التغييرات').click();
+  await expect(action('تعديل مدى')).toBeVisible();
+  await expect(page.getByLabel('بلد المهني')).toHaveValue('SA');
+  await action('تعديل مدى').click();
+  await page.getByLabel('تفعيل الوسيلة في هذا البلد').uncheck();
+  await page.getByLabel('سبب التعديل').fill('إيقاف مؤقت');
+  await action('حفظ التغييرات').click();
+  await expect(page.getByText('لا يمكن شراء باقة هنا حتى تفعيل وسيلة دفع.')).toBeVisible();
+  expect(updates).toMatchObject([
+    { countryCode: 'SA', kind: 'LINK', version: 0, id: '', enabled: true, checkoutUrl: url },
+    {
+      countryCode: 'SA',
+      kind: 'LINK',
+      version: 1,
+      id: 'a61c9408-afb4-40ed-bff8-9905741fc877',
+      enabled: false,
+    },
+  ]);
+});

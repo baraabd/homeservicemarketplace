@@ -1,0 +1,91 @@
+import type {
+  AnnualPaymentMethod,
+  AnnualPlan,
+  AnnualPlanCode,
+} from '@homeservicemarketplace/contracts';
+import type { Payments, ProviderCatalog, Proof } from './annual-plans.api';
+import { paymentHoldMessage, type Lang } from './display';
+import { countryName } from '../provider-onboarding-v2/copy/market-copy';
+import { imageSource } from './payment-method-media';
+import { newMethod, validDestination } from './payment-settings';
+
+export const rank: Record<AnnualPlanCode, number> = { basic: 0, pro: 1, pro_plus: 2, business: 3 };
+export type Account = ProviderCatalog & { payments: Payments };
+export type Choice = {
+  plan: AnnualPlan;
+  method?: AnnualPaymentMethod;
+  countryCode?: string;
+  correction?: Proof;
+  subscriptionId?: string;
+  paymentMode: Payments['paymentMode'];
+};
+
+function configured(method: AnnualPaymentMethod) {
+  return method.enabled && validDestination(method, imageSource(method.qrImageUrl));
+}
+
+export function checkoutMethods({ methods, countryCode, shamCash }: ProviderCatalog) {
+  // A legacy API exposed only Syrian ShamCash. Never fall back for an empty
+  // country catalog, including after its last method has been switched off.
+  if (methods === undefined && !countryCode) {
+    const legacy: AnnualPaymentMethod = {
+      ...newMethod('SY', 'QR', 'شام كاش', 'ShamCash'),
+      ...shamCash,
+      id: 'shamcash',
+    };
+    return configured(legacy) ? [legacy] : [];
+  }
+  return (methods ?? []).filter(
+    (method) => method.countryCode === countryCode && configured(method),
+  );
+}
+
+/** Holds apply to all changes, including immediate return to free. A payment
+ * outage alone must not prevent cancelling a subscription. */
+export function planHold({ payments, current, simulation }: Account, lang: Lang) {
+  const ar = lang === 'ar';
+  if (payments.blockedByOtherEnvironment) return paymentHoldMessage(lang);
+  if (simulation)
+    return ar
+      ? 'يدير المسؤول الباقة خلال الاختبار. لا تحوّل أي مبلغ.'
+      : 'An administrator manages this test. Do not send funds.';
+  if (payments.legacyMembershipActive)
+    return ar
+      ? 'لديك اشتراك نشط في النظام السابق. يمكنك اختيار باقة سنوية بعد انتهاء الاشتراك الحالي. لا تحوّل أي مبلغ الآن.'
+      : 'You have an active subscription on the previous system. Choose an annual plan after it expires. Do not send funds now.';
+  if (payments.proofs.some((proof) => proof.status === 'pending_review'))
+    return ar
+      ? 'انتظر قرار الإدارة بشأن إيصالك قبل تغيير الباقة. لا تدفع مرة أخرى.'
+      : 'Wait for the receipt review before changing plans. Do not pay again.';
+  if (payments.next)
+    return ar
+      ? 'لديك فترة اشتراك قادمة. يمكنك تغيير الباقة بعد بدء تلك الفترة.'
+      : 'You can change plans once your scheduled subscription begins.';
+  if ((payments.current?.planCode ?? 'basic') !== current.code)
+    return ar
+      ? 'تغيّرت حالة الباقة. حدّث الصفحة للتحقق منها قبل الاختيار.'
+      : 'Your subscription status changed. Refresh before choosing a plan.';
+}
+
+export function paymentBlock(
+  payments: Payments,
+  methods: AnnualPaymentMethod[],
+  countryCode: string | undefined,
+  lang: Lang,
+) {
+  const ar = lang === 'ar';
+  if (payments.paymentMode !== 'SANDBOX' && payments.paymentMode !== 'LIVE')
+    return ar
+      ? 'تحصيل رسوم الاشتراكات متوقف حاليًا. لا تحوّل أي مبلغ.'
+      : 'Subscription payments are paused. Do not send funds.';
+  if (!payments.scannerReady)
+    return ar
+      ? 'فحص الإيصالات متوقف مؤقتًا. لا تحوّل أي مبلغ. إن كنت قد دفعت، احتفظ بالإيصال وأعد المحاولة لاحقًا.'
+      : 'Receipt scanning is temporarily unavailable. Do not send funds. If you already paid, keep your receipt and try again later.';
+  if (!methods.length) {
+    const country = countryCode ? countryName(countryCode, lang) : ar ? 'بلدك' : 'your country';
+    return ar
+      ? `لا توجد طريقة دفع مفعّلة في ${country}. لا تحوّل أي مبلغ قبل إتاحة طريقة دفع.`
+      : `No payment method is available in ${country}. Do not send funds until a method is enabled.`;
+  }
+}

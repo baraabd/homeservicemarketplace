@@ -2,10 +2,12 @@ import { useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import type { AnnualPlan, ShamCashConfig } from '@homeservicemarketplace/contracts';
 import { useLang } from '../../i18n/LanguageContext';
-import { saveGateway, savePlan } from './annual-plans.api';
+import { saveGateway, savePaymentMethod, savePlan } from './annual-plans.api';
 import { describeError, directoryLabels, planName } from './display';
 import { PlanCard } from './PlanCard';
 import { GatewayFields } from './GatewayFields';
+import { isCountryMethod, methodName, validDestination } from './payment-settings';
+import { countryName } from '../provider-onboarding-v2/copy/market-copy';
 
 function NumberField({
   label,
@@ -294,6 +296,7 @@ export function PlanEditor({
   const save = useMutation({
     mutationFn: async () => {
       if ('code' in draft) await savePlan(draft, reason.trim());
+      else if (isCountryMethod(draft)) await savePaymentMethod(draft, reason.trim());
       else await saveGateway(draft, reason.trim());
     },
     onSuccess: onSaved,
@@ -303,7 +306,7 @@ export function PlanEditor({
     reason.trim().length < 3 ||
     ('code' in draft
       ? !draft.nameAr.trim() || !draft.nameEn.trim()
-      : draft.enabled && (!draft.recipientLabel.trim() || !qrValid));
+      : !validDestination(draft, qrValid));
   return (
     <form
       className="ap-card ap-stack"
@@ -314,12 +317,25 @@ export function PlanEditor({
     >
       <div className="ap-row">
         <h3 tabIndex={-1} autoFocus>
-          {'code' in initial
-            ? `${ar ? 'تعديل' : 'Edit'} ${planName(initial, lang)}`
-            : ar
-              ? 'إعدادات شام كاش'
-              : 'ShamCash settings'}{' '}
-          · {ar ? 'إصدار' : 'Version'} {initial.version}
+          {'code' in initial ? (
+            `${ar ? 'تعديل' : 'Edit'} ${planName(initial, lang)}`
+          ) : isCountryMethod(initial) ? (
+            <>
+              {initial.version ? (ar ? 'تعديل' : 'Edit') : ar ? 'إضافة' : 'Add'}{' '}
+              <bdi>{methodName(initial, lang) || (ar ? 'وسيلة دفع' : 'payment method')}</bdi> ·{' '}
+              {countryName(initial.countryCode, lang)}
+            </>
+          ) : ar ? (
+            'إعدادات شام كاش'
+          ) : (
+            'ShamCash settings'
+          )}
+          {initial.version > 0 && (
+            <>
+              {' '}
+              · {ar ? 'إصدار' : 'Version'} {initial.version}
+            </>
+          )}
         </h3>
         <button type="button" className="ap-button" onClick={onCancel} disabled={save.isPending}>
           {ar ? 'إلغاء' : 'Cancel'}
@@ -327,11 +343,14 @@ export function PlanEditor({
       </div>
       <fieldset className="ap-stack" disabled={save.isPending}>
         {'code' in draft ? (
-          <PlanFields plan={draft} patch={(values) => setDraft({ ...draft, ...values })} />
+          <PlanFields
+            plan={draft}
+            patch={(values) => setDraft((current) => ({ ...current, ...values }))}
+          />
         ) : (
           <GatewayFields
             config={draft}
-            patch={(values) => setDraft({ ...draft, ...values })}
+            patch={(values) => setDraft((current) => ({ ...current, ...values }))}
             onValidityChange={setQrValid}
           />
         )}

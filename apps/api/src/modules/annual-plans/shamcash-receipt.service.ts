@@ -19,7 +19,13 @@ import {
   MALWARE_SCANNER_PORT,
   MalwareScannerPort,
 } from '../provider/verification/media/malware-scanner.port';
-import { annualBindingScope, MAX_RECEIPT_BYTES, missingProof } from './shamcash.policy';
+import {
+  conflict,
+  annualRails,
+  annualBindingScope,
+  MAX_RECEIPT_BYTES,
+  missingProof,
+} from './shamcash.policy';
 
 export interface ReceiptUpload {
   buffer: Buffer;
@@ -185,7 +191,7 @@ export class ShamCashReceiptService {
         revision: 1,
         submittedAt: { not: null },
         paymentIntent: {
-          method: 'SHAM_CASH',
+          method: { in: [...annualRails] },
           binding: annualBindingScope(),
           shamCashSubmission: { isNot: null },
         },
@@ -221,7 +227,7 @@ export class ShamCashReceiptService {
     };
   }
 
-  async inspect(reviewerUserId: string, id: string) {
+  async inspect(reviewerUserId: string, id: string, purpose: 'preview' | 'analysis' = 'preview') {
     const initial = await this.transactions.run((tx) => this.readable(tx, reviewerUserId, id));
     const bytes = await readReceiptBytes(this.objects, initial.asset).catch(() => {
       throw missingProof();
@@ -231,6 +237,16 @@ export class ShamCashReceiptService {
       const current = await this.readable(tx, reviewerUserId, id);
       if (current.sha256 !== initial.sha256 || current.receiptId !== initial.receiptId)
         throw missingProof();
+      if (purpose === 'analysis') {
+        // Recognition is never a substitute for opening the image. A failed
+        // OCR request must not record a financial inspection for approval.
+        const viewed = await tx.moneyManualReceiptInspection.findFirst({
+          where: { reviewerUserId, receiptId: current.receiptId, sha256: current.sha256 },
+          select: { id: true },
+        });
+        if (!viewed) throw conflict('INSPECTION_REQUIRED');
+        return;
+      }
       const inspection = await tx.moneyManualReceiptInspection.create({
         data: { reviewerUserId, receiptId: current.receiptId, sha256: current.sha256 },
       });

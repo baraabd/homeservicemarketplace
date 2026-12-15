@@ -1,18 +1,19 @@
 import { annualSandboxEnabled } from './annual-payment-mode';
+import { lockDestination } from './annual-methods';
+import { hasPaidMembership } from '../money/entitlements/paid-membership';
 import { activeAnnualProvider } from './annual-provider';
 import { createHash } from 'node:crypto';
-import type { AnnualPlan } from '@homeservicemarketplace/contracts';
+import { annualPaymentCountry, type AnnualPlan } from '@homeservicemarketplace/contracts';
 import type { Prisma, PrismaTx } from '@homeservicemarketplace/database';
 import { hasCurrentAdminMembership } from '../iam/authorization/current-admin';
 import {
-  getShamCashConfig,
-  isAnnualMarket,
   lockAnnualProvider,
   resolveAnnualMembership,
   readAnnualPlan,
 } from './annual-plan-resolver';
 import {
   ANNUAL_KEYS,
+  annualRails,
   annualBindingScope,
   annualCode,
   conflict,
@@ -31,13 +32,17 @@ export async function annualOwner(tx: PrismaTx, userId: string, lock = false) {
       select: { id: true, serviceAreaCountry: true, serviceAreaCountryCode: true },
     });
   const owner = await read();
-  if (!owner || !isAnnualMarket(owner)) throw forbidden();
+  if (!owner) throw forbidden();
+  let profile = owner;
   if (lock) {
     await lockAnnualProvider(tx, owner.id);
     const current = await read();
-    if (!current || current.id !== owner.id || !isAnnualMarket(current)) throw forbidden();
+    if (!current || current.id !== owner.id) throw forbidden();
+    profile = current;
   }
-  return owner.id;
+  const countryCode = annualPaymentCountry(profile);
+  if (!countryCode) throw forbidden();
+  return { id: profile.id, countryCode };
 }
 
 export async function paymentPeriods(tx: PrismaTx, providerProfileId: string, now: Date) {
@@ -55,7 +60,7 @@ export async function paymentPeriods(tx: PrismaTx, providerProfileId: string, no
       paymentConfirmation: {
         paymentIntent: {
           status: 'SUCCEEDED',
-          method: 'SHAM_CASH',
+          method: { in: [...annualRails] },
           binding: annualBindingScope(),
           shamCashSubmission: { status: 'approved' },
         },
@@ -95,7 +100,7 @@ export async function pendingReviewProblem(tx: PrismaTx, providerProfileId: stri
   if (!pending) return null;
   const { mode, adapterId } = annualBindingScope();
   const binding = pending.paymentIntent.binding;
-  return binding?.mode === mode && binding.adapterId === adapterId
+  return binding?.mode === mode && adapterId.in.includes(binding.adapterId)
     ? 'PENDING_REVIEW'
     : 'PENDING_OTHER_ENVIRONMENT';
 }
@@ -110,22 +115,30 @@ export async function canChange(tx: PrismaTx, providerProfileId: string) {
   return periods.current;
 }
 
+export async function legacyMembershipActive(
+  tx: PrismaTx,
+  owner: { id: string; countryCode: string },
+) {
+  return owner.countryCode !== 'SY' && hasPaidMembership(tx, owner.id, new Date());
+}
+
 /** Never accept annual amounts, exchange rates or account identity from the client. */
 export async function terms(
   tx: PrismaTx,
+  owner: { id: string; countryCode: string },
   input: {
+    methodId: string;
     planCode: AnnualPlan['code'];
     planVersion: number;
     gatewayVersion: number;
   },
 ) {
   await tx.$queryRaw`SELECT "code" FROM "AnnualPlan" WHERE "code"=${input.planCode} FOR SHARE`;
-  await tx.$queryRaw`SELECT "id" FROM "ShamCashGatewayConfig" FOR SHARE`;
+  if (await legacyMembershipActive(tx, owner)) throw conflict('LEGACY_MEMBERSHIP_ACTIVE');
   const plan = await readAnnualPlan(tx, input.planCode);
-  const gateway = await getShamCashConfig(tx);
+  const gateway = await lockDestination(tx, input.methodId, owner.countryCode);
   if (
     !gateway.enabled ||
-    !gateway.qrImageUrl ||
     !gateway.recipientLabel.trim() ||
     gateway.version !== input.gatewayVersion ||
     !plan.isActive ||
@@ -194,18 +207,37 @@ export async function proofList(
   where: Prisma.ShamCashPaymentSubmissionWhereInput,
   reviewerUserId?: string,
   oldestFirst = false,
+  after?: string,
 ) {
   const order = oldestFirst ? 'asc' : 'desc';
   const rows = await tx.shamCashPaymentSubmission.findMany({
     where: { AND: [where, { paymentIntent: { binding: annualBindingScope() } }] },
     orderBy: [{ createdAt: order }, { id: order }],
     take: 50,
+    ...(after ? { cursor: { id: after }, skip: 1 } : {}),
     include: {
       paymentIntent: {
         select: {
           totalMinor: true,
           planVersion: { select: { planKey: true, version: true } },
-          providerProfile: { select: { displayName: true, userId: true } },
+          confirmation: { select: { period: { select: { endsAt: true } } } },
+          providerProfile: {
+            select: {
+              displayName: true,
+              userId: true,
+              ...(reviewerUserId
+                ? ({
+                    serviceAreaCity: true,
+                    headline: true,
+                    verified: true,
+                    completedJobs: true,
+                    ratingAvg: true,
+                    phoneNumber: true,
+                    user: { select: { email: true, phoneNumber: true } },
+                  } as const)
+                : {}),
+            },
+          },
           manualDecisions: {
             select: { createdAt: true, providerMessage: true },
             orderBy: { createdAt: 'desc' },
@@ -227,6 +259,25 @@ export async function proofList(
       recipient: row.recipient,
       transactionRef: row.transactionRef,
       providerName: intent.providerProfile.displayName,
+      countryCode: row.countryCode,
+      methodId: row.methodId,
+      methodNameAr: row.methodNameAr,
+      methodNameEn: row.methodNameEn,
+      gatewayVersion: row.gatewayVersion,
+      expiresAt: intent.confirmation?.period?.endsAt ?? null,
+      ...(reviewerUserId
+        ? {
+            providerProfileId: row.providerProfileId,
+            providerPhone:
+              intent.providerProfile.user?.phoneNumber ?? intent.providerProfile.phoneNumber,
+            providerEmail: intent.providerProfile.user?.email ?? null,
+            providerCity: intent.providerProfile.serviceAreaCity,
+            providerHeadline: intent.providerProfile.headline,
+            providerVerified: intent.providerProfile.verified,
+            providerCompletedJobs: intent.providerProfile.completedJobs,
+            providerRating: intent.providerProfile.ratingAvg,
+          }
+        : {}),
       amountUsd: Number(intent.totalMinor) / 100,
       indicativeSypShown: row.indicativeSypShown === null ? null : Number(row.indicativeSypShown),
       reviewedAt: decision?.createdAt ?? null,

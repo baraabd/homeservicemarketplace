@@ -14,7 +14,7 @@ import { useSubmitBid } from '../../../hooks/provider/useMyBids';
 import {
   APPROVED_CURRENCY_SCALES,
   isApprovedCurrency,
-  isAnnualMarket,
+  annualPaymentCountry,
   normalizeDigits,
 } from '@homeservicemarketplace/contracts';
 import { bidPriceError } from '../../../../lib/money/bid-price';
@@ -1376,7 +1376,7 @@ export function LiveJobsScreen() {
             canInquire={
               !feedError && availableRequestsQuery.data?.pages[0]?.canInquireBeforeBid === true
             }
-            annualMarket={Boolean(approvedProfile && isAnnualMarket(approvedProfile))}
+            annualMarket={Boolean(approvedProfile && annualPaymentCountry(approvedProfile))}
             lang={lang}
             onClose={() => setDetailReq(null)}
             onPlaceBid={(r) => {

@@ -70,6 +70,7 @@ export function RequestMediaGallery({
       })}
       {previewLang && preview && photos.length > 0 && (
         <RequestPhotoViewer
+          title={ariaLabel}
           lang={previewLang}
           photos={photos}
           initialIndex={preview.index}

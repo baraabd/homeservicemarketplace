@@ -21,7 +21,7 @@ import {
 } from '../../../hooks/provider/useProviderEarnings';
 import {
   minorToDecimal,
-  isAnnualMarket,
+  annualPaymentCountry,
   type CurrencyBookedValue,
   type EarningsChartRange,
 } from '@homeservicemarketplace/contracts';
@@ -46,7 +46,7 @@ export function WalletScreen() {
   const moneyAccess = useMoneyAccess();
   const profileQuery = useProviderProfile();
   const profile = profileQuery.data?.profile;
-  const annualMarket = profile?.status === 'ACTIVE' && isAnnualMarket(profile);
+  const annualCountry = profile?.status === 'ACTIVE' && annualPaymentCountry(profile);
   const pricing = profile?.pricing;
   const approvedPricing = pricing?.status === 'AVAILABLE' ? pricing : null;
 
@@ -221,7 +221,7 @@ export function WalletScreen() {
       className="absolute inset-0 flex flex-col bg-slate-50 dark:bg-slate-900 overflow-y-auto"
       style={{ scrollbarWidth: 'none' }}
     >
-      {annualMarket && (
+      {annualCountry && (
         <Link
           to="/provider/annual-plans"
           className="mx-4 mt-4 inline-flex min-h-11 shrink-0 items-center justify-between gap-3 rounded-xl bg-slate-950 px-4 py-2 text-sm font-bold text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 dark:bg-slate-800"
@@ -274,7 +274,7 @@ export function WalletScreen() {
           )}
           {summary ? (
             <p className="text-white/80 mt-1" style={{ fontSize: '12px' }}>
-              {annualMarket
+              {annualCountry === 'SY'
                 ? lang === 'ar'
                   ? 'قيمة الحجوزات بسعر ثابت. يدفع العميل لك نقدًا، وعمولة الخدمات 0 ليرة سورية.'
                   : 'Fixed-price booking values. Customers pay you directly in cash. Service commission is 0 SYP.'

@@ -46,6 +46,8 @@ export interface ProviderProfileSummary {
   serviceAreaCountry: string | null;
   /** Approved operating country; absent only in an older API response. */
   serviceAreaCountryCode?: string | null;
+  /** Selects annual catalog rules for this account, independent of the current paid term. */
+  annualEnrolled?: boolean;
   /** Changes only when an operating-area request is approved. */
   serviceAreaRevision?: number;
   serviceAreaLat: number | null;

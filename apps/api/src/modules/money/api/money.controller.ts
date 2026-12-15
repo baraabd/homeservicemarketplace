@@ -31,7 +31,7 @@ import {
   MoneyWireError,
   type MoneyContractVersion,
   type MoneyPurchaseRequestV1,
-  type PaymentMethod,
+  type PurchasePaymentMethod,
 } from '@homeservicemarketplace/contracts';
 
 import { CurrentUser } from '../../iam/authentication/decorators/current-user.decorator';
@@ -57,7 +57,7 @@ export class MoneyPurchaseDto extends MoneyVersionDto implements MoneyPurchaseRe
   planVersionId!: string;
 
   @IsIn(PAYMENT_METHODS)
-  method!: PaymentMethod;
+  method!: PurchasePaymentMethod;
 
   @IsOptional()
   @IsString()

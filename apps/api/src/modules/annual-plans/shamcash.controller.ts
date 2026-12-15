@@ -5,6 +5,7 @@ import {
   Header,
   HttpCode,
   Param,
+  Query,
   Post,
   Res,
   StreamableFile,
@@ -23,6 +24,7 @@ import type { AuthenticatedUser } from '../iam/authentication/types/authenticate
 import { Roles } from '../iam/authorization/decorators/roles.decorator';
 import { CurrentAdminGuard } from '../iam/authorization/guards/current-admin.guard';
 import { RolesGuard } from '../iam/authorization/guards/roles.guard';
+import { analyzeReceiptNumbers } from './receipt-ocr';
 import { ShamCashService } from './shamcash.service';
 import { ShamCashReceiptService, type ReceiptUpload } from './shamcash-receipt.service';
 import { MAX_RECEIPT_BYTES } from './shamcash.policy';
@@ -46,7 +48,7 @@ export class ShamCashProviderController {
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @UseInterceptors(
     FileInterceptor('receipt', {
-      limits: { fileSize: MAX_RECEIPT_BYTES, files: 1, fields: 4, parts: 6, fieldSize: 1024 },
+      limits: { fileSize: MAX_RECEIPT_BYTES, files: 1, fields: 5, parts: 7, fieldSize: 1024 },
     }),
   )
   submit(
@@ -76,8 +78,24 @@ export class ShamCashAdminController {
 
   @Get()
   @Header('Cache-Control', PRIVATE)
-  queue(@CurrentUser() user: AuthenticatedUser) {
-    return this.payments.queue(user.id);
+  queue(@CurrentUser() user: AuthenticatedUser, @Query('after') after?: string) {
+    return this.payments.queue(user.id, after);
+  }
+
+  @Get('count')
+  @Header('Cache-Control', PRIVATE)
+  count(@CurrentUser() user: AuthenticatedUser) {
+    return this.payments.pendingCount(user.id);
+  }
+
+  @Post(':id/analyze')
+  @UseGuards(CsrfGuard)
+  @HttpCode(200)
+  @Header('Cache-Control', PRIVATE)
+  @Throttle({ default: { limit: 6, ttl: 60_000 } })
+  async analyze(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
+    const { bytes } = await this.receipts.inspect(user.id, id, 'analysis');
+    return analyzeReceiptNumbers(bytes);
   }
 
   @Get(':id/receipt')

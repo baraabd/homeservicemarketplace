@@ -87,6 +87,13 @@ const plans: AnnualPlan[] = [
   },
 ];
 
+const financialsSummary = {
+  byCurrency: [],
+  excluded: [],
+  completedBookingsCount: 0,
+  platformFeeRateBps: null,
+};
+
 test('Arabic financial dashboard edits a versioned plan with native price validation', async ({
   page,
 }) => {
@@ -94,12 +101,8 @@ test('Arabic financial dashboard edits a versioned plan with native price valida
   await stubApi(page, {
     me: signedInAdmin(),
     extra: {
-      '/admin/financials/summary': {
-        byCurrency: [],
-        excluded: [],
-        completedBookingsCount: 0,
-        platformFeeRateBps: null,
-      },
+      '/admin/financials/summary': financialsSummary,
+      '/admin/annual-plans/payments/count': { count: 0 },
       '/admin/annual-plans/payments': { proofs: [] },
       '/admin/annual-plans': { paymentMode: 'DISABLED', plans, shamCash, history: [] },
     },
@@ -113,6 +116,8 @@ test('Arabic financial dashboard edits a versioned plan with native price valida
   await expect(page.getByRole('heading', { name: 'اشتراكات المهنيين' })).toBeVisible();
   await expect(page.getByText(/التحصيل الفعلي معطّل/)).toBeVisible();
   await expectNoHorizontalPageOverflow(page);
+  await expect(page.getByRole('heading', { name: 'طلبات شراء الباقات' })).toBeVisible();
+  await page.getByRole('button', { name: 'الباقات', exact: true }).click();
   await page.getByRole('button', { name: 'تعديل الفضية' }).click();
   await page.getByLabel('السعر السنوي بالدولار').fill('12.50');
   await page.getByLabel('سبب التعديل').fill('تحديث السعر');
@@ -191,5 +196,168 @@ test('Arabic provider checkout submits a multipart receipt and waits for review'
   expect(submitted).toContain('BROWSER-123');
   expect(submitted).toContain('filename="proof.png"');
   expect(submitted).not.toContain('amountUsd');
+  await expectNoHorizontalPageOverflow(page);
+});
+
+test('Arabic Finance shows country purchases, enlarges the private receipt and verifies OCR suggestions', async ({
+  page,
+}) => {
+  await seedLanguage(page, 'ar');
+  const proof = {
+    id: 'receipt-1',
+    providerName: 'هالة',
+    providerHeadline: 'خدمات التنظيف',
+    providerProfileId: 'profile-1',
+    providerCity: 'حلب',
+    providerPhone: '+963000000000',
+    providerVerified: true,
+    providerEmail: 'long.email.address.for.mobile.layout@example.test',
+    providerRating: 4.7,
+    providerCompletedJobs: 10,
+    methodNameAr: 'سيرياتل كاش',
+    methodNameEn: 'Syriatel Cash',
+    countryCode: 'SY',
+    planCode: silver.code,
+    planVersion: silver.version,
+    transactionRef: 'BROWSER-321',
+    amountUsd: silver.annualPriceUsd,
+    indicativeSypShown: 8000,
+    status: 'pending_review',
+    adminNote: null,
+    createdAt: '2026-12-01T10:00:00Z',
+    reviewedAt: null,
+    recipient: 'حساب التحصيل',
+    settlementRecorded: false,
+    canApprove: false,
+  };
+  await stubApi(page, {
+    me: signedInAdmin(),
+    extra: {
+      '/admin/financials/summary': financialsSummary,
+      '/admin/annual-plans/payments/count': { count: 1 },
+      '/admin/annual-plans/payments/receipt-1/analyze': {
+        transactionRef: proof.transactionRef,
+        amountUsd: 82,
+      },
+      '/admin/annual-plans/payments': { proofs: [proof] },
+      '/admin/annual-plans': { paymentMode: 'SANDBOX', plans, shamCash, history: [] },
+    },
+  });
+  await page.route('**/v1/admin/annual-plans/payments/receipt-1/receipt', (route) =>
+    route.fulfill({ contentType: 'image/png', body: Buffer.from(image, 'base64') }),
+  );
+  let settlement: unknown;
+  await page.route('**/v1/admin/annual-plans/payments/receipt-1/settlement', async (route) => {
+    settlement = route.request().postDataJSON();
+    await route.fulfill({ json: { settlementRecorded: true } });
+  });
+  await page.goto('/admin/financials');
+  await expect(page.getByTestId('admin-annual-pending-count')).toHaveText('1');
+  await page.getByRole('button', { name: 'عرض الإيصال ومراجعته' }).click();
+  await expect(page.getByText(proof.providerHeadline)).toBeVisible();
+  await expectNoHorizontalPageOverflow(page);
+  await page.getByRole('button', { name: 'تكبير الإيصال' }).click();
+  const viewer = page.getByRole('dialog', { name: 'إيصال الدفع عبر سيرياتل كاش' });
+  await viewer.getByRole('button', { name: 'تكبير', exact: true }).click();
+  await expect(viewer.getByText('200%')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(viewer).toBeHidden();
+  await page.getByRole('button', { name: 'استخراج الأرقام من الإيصال' }).click();
+  await expect(page.getByLabel('مرجع الدفعة الواردة')).toHaveValue(proof.transactionRef);
+  const amount = page.getByLabel('المبلغ المستلم بالدولار');
+  await expect(amount).toHaveValue('82');
+  const submit = page.getByRole('button', { name: 'تسجيل الدفعة المستلمة' });
+  await expect(submit).toBeDisabled();
+  await amount.fill('80');
+  await expect(submit).toBeDisabled();
+  await page.getByLabel(/راجعت الإيصال/).check();
+  await expectNoHorizontalPageOverflow(page);
+  await submit.click();
+  await expect(page.getByText('تم تسجيل الإجراء.')).toBeVisible();
+  expect(settlement).toEqual({ transactionRef: proof.transactionRef, amountUsd: 80 });
+});
+
+test('Arabic provider switches country payment methods and confirms the destination before leaving', async ({
+  page,
+}) => {
+  await seedLanguage(page, 'ar');
+  const qr = {
+    ...shamCash,
+    id: 'sy-qr',
+    nameAr: 'سيرياتيل كاش',
+    nameEn: 'Syriatel Cash',
+    countryCode: 'SY',
+    kind: 'QR',
+    checkoutUrl: '',
+    officeAddress: '',
+    officePhotos: [],
+  };
+  const office = {
+    ...qr,
+    id: 'sy-office',
+    nameAr: 'مكتب حلب',
+    nameEn: 'Aleppo Office',
+    kind: 'OFFICE',
+    officeAddress: 'مكتب الاستقبال في الطابق الأول',
+    officePhotos: ['https://example.test/office.png'],
+    qrImageUrl: '',
+    instructionsAr: 'احتفظ بالإيصال.',
+  };
+  const link = {
+    ...qr,
+    id: 'sy-link',
+    nameAr: 'بايميرا',
+    nameEn: 'Paymera',
+    kind: 'LINK',
+    checkoutUrl: 'https://payments.example.test/{plan}?amount={amountSyp}',
+    qrImageUrl: '',
+    instructionsAr: 'تحقق من مبلغ الدفع.',
+  };
+  await stubApi(page, {
+    me: { ...signedInAdmin(), id: 'provider-1', roles: ['provider'] },
+    extra: {
+      '/me/provider/annual-plans': {
+        countryCode: 'SY',
+        current,
+        plans,
+        shamCash: { ...shamCash, enabled: false },
+        methods: [qr, office, link],
+      },
+      '/me/annual-plans/payments': {
+        paymentMode: 'SANDBOX',
+        current: null,
+        next: null,
+        scannerReady: true,
+        proofs: [],
+      },
+    },
+  });
+  await page.route(office.officePhotos[0], (route) =>
+    route.fulfill({ contentType: 'image/png', body: Buffer.from(image, 'base64') }),
+  );
+  await page.goto('/provider/annual-plans');
+  await page.getByRole('button', { name: 'ترقية إلى الذهبية' }).click();
+  await expect(page.getByRole('radio')).toHaveCount(3);
+  await page.getByRole('radio', { name: /سيرياتيل كاش/ }).check();
+  await expect(page.getByRole('img', { name: 'رمز التحويل عبر سيرياتيل كاش' })).toBeVisible();
+  await page.getByLabel('مرجع التحويل').fill('٠١٢٣');
+  await expect(page.getByLabel('مرجع التحويل')).toHaveValue('0123');
+  await expectNoHorizontalPageOverflow(page);
+  await page.getByRole('radio', { name: /مكتب حلب/ }).check();
+  await expect(page.getByLabel('رقم إيصال المكتب')).toHaveValue('');
+  await expect(page.getByText(office.officeAddress)).toBeVisible();
+  await expectNoHorizontalPageOverflow(page);
+  await page.getByRole('button', { name: /تكبير الصورة/ }).click();
+  await expect(page.getByRole('dialog', { name: 'صور المكتب' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.getByRole('radio', { name: /بايميرا/ }).check();
+  const destination = page.getByRole('link', { name: 'فتح صفحة الدفع' });
+  await expect(destination).toHaveCount(0);
+  await page.getByRole('checkbox', { name: /تحقّقت من أن هذا الرابط/ }).check();
+  await expect(destination).toHaveAttribute(
+    'href',
+    'https://payments.example.test/pro_plus?amount=10000',
+  );
+  await expect(page.getByRole('button', { name: 'إرسال الإيصال للمراجعة' })).toBeDisabled();
   await expectNoHorizontalPageOverflow(page);
 });

@@ -50,6 +50,7 @@ function makeProvider(over: Partial<ProviderProfile> = {}): ProviderProfile {
     serviceAreaCity: null,
     serviceAreaCityKey: null,
     serviceAreaRevision: 0,
+    annualEnrolled: false,
     directoryHandle: 'de092fa9-1408-4701-9ae3-411bd2baf974',
     // Sprint 7 — lifecycle axes; null until the backfill runs.
     onboardingState: null,

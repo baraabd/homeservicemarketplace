@@ -31,6 +31,7 @@ export type ProviderCategoryApplicationWithJoins = ProviderCategoryApplication &
     id: string;
     displayName: string;
     userId: string | null;
+    annualEnrolled: boolean;
     serviceAreaCountryCode?: string | null;
     serviceAreaCountry?: string | null;
   };
@@ -57,6 +58,7 @@ const ADMIN_INCLUDE = {
       id: true,
       displayName: true,
       userId: true,
+      annualEnrolled: true,
       serviceAreaCountryCode: true,
       serviceAreaCountry: true,
     },

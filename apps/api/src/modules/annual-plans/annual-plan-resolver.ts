@@ -3,7 +3,7 @@ import type { AnnualPlan, AnnualPlanCode, ShamCashConfig } from '@homeservicemar
 import { Prisma, type PrismaTx } from '@homeservicemarketplace/database';
 import { jobCountsJoin, type JobCounts } from '../bookings/job-counts';
 import { annualLedgerMode, annualSandboxEnabled } from './annual-payment-mode';
-import { SHAMCASH_ADAPTER } from './shamcash.policy';
+import { annualAdapters, annualRails } from './shamcash.policy';
 import { AppError } from '../../shared/errors/app-error';
 import { annualPlanSchema, billingKeys, gatewaySchema, planCodes } from './annual-plan-policy';
 
@@ -106,8 +106,8 @@ async function readAnnualSnapshot(
             AND version."billingInterval" = 'ANNUAL'
             AND version."planKey" = ANY(${Object.values(billingKeys)}::text[])
             AND term."startsAt" <= ${at}::timestamp AND term."endsAt" > ${at}::timestamp
-            AND intent.status = 'SUCCEEDED' AND intent.method = 'SHAM_CASH'
-            AND binding."adapterId" = ${SHAMCASH_ADAPTER}
+            AND intent.status = 'SUCCEEDED' AND intent.method::text = ANY(${[...annualRails]}::text[])
+            AND binding."adapterId" = ANY(${annualAdapters}::text[])
             AND binding.mode = ${annualLedgerMode()}::"MoneyAdapterMode"
             AND proof.status = 'approved'
             AND ledger.status = 'POSTED' AND ledger.kind = 'STANDARD'

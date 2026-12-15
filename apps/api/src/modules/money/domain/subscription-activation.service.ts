@@ -27,9 +27,8 @@ import { nextSubscriptionEnd, normalizeCurrency } from '../money-domain';
 //
 // Everything commits together or not at all, in the caller's transaction when
 // one is passed. Nothing here calls a network service; rail adapters (later
-// waves) verify a webhook or a receipt review BEFORE calling this, outside any
-// database lock. There is no live caller: nothing in the application invokes
-// this yet, and no HTTP route exists.
+// waves) verify a webhook or a receipt review BEFORE calling this. The annual
+// review writes its decision and activates the period in a single transaction.
 //
 // Not decided, so never defaulted: which ledger accounts a subscription
 // payment posts to (account purposes), and whether a zero-total purchase
@@ -53,6 +52,8 @@ export interface ConfirmAndActivateCommand {
   /** A prepaid annual plan change may take effect after the existing paid term.
    * This is set only by server policy. The settlement keeps its real timestamp. */
   periodStartsAt?: Date;
+  /** Exclusive end chosen by the independent reviewer of an annual purchase. */
+  periodEndsAt?: Date;
   receiptMediaAssetId?: string | null;
   reviewerUserId?: string | null;
   /** Renew this subscription; omit to start a new one. */
@@ -82,6 +83,7 @@ function digestOf(command: ConfirmAndActivateCommand): string {
         currency: command.currency,
         confirmedAt: command.confirmedAt.toISOString(),
         ...(command.periodStartsAt ? { periodStartsAt: command.periodStartsAt.toISOString() } : {}),
+        ...(command.periodEndsAt ? { periodEndsAt: command.periodEndsAt.toISOString() } : {}),
         receiptMediaAssetId: command.receiptMediaAssetId ?? null,
         reviewerUserId: command.reviewerUserId ?? null,
         subscriptionId: command.subscriptionId ?? null,
@@ -124,6 +126,16 @@ function validate(command: ConfirmAndActivateCommand): ConfirmAndActivateCommand
     throw invalid('The period cannot begin before payment confirmation.');
   }
   const manual = command.source === 'MANUAL_REVIEW';
+  if (
+    command.periodEndsAt !== undefined &&
+    (!manual ||
+      command.subscriptionId != null ||
+      !(command.periodEndsAt instanceof Date) ||
+      !Number.isFinite(command.periodEndsAt.getTime()) ||
+      command.periodEndsAt <= (command.periodStartsAt ?? command.confirmedAt))
+  ) {
+    throw invalid('An annual review must set an expiry after the effective start.');
+  }
   if (manual !== Boolean(command.receiptMediaAssetId && command.reviewerUserId)) {
     throw invalid('A manual confirmation names its receipt and reviewer; a webhook names neither.');
   }
@@ -211,6 +223,25 @@ export class SubscriptionActivationService implements SubscriptionActivationPort
     }
     if (intent.currency !== command.currency || intent.totalMinor !== command.amountMinor) {
       throw invalid('The confirmed amount must equal the payment intent total in its currency.');
+    }
+    if (command.periodEndsAt) {
+      // Only a new annual term can override the computed duration. Its approval,
+      // independent settlement and receipt must all belong to this locked intent.
+      const approval = await tx.moneyManualReviewDecision.findFirst({
+        where: {
+          paymentIntentId: intent.id,
+          action: 'APPROVED',
+          reviewerUserId: command.reviewerUserId!,
+          receipt: { paymentIntentId: intent.id, mediaAssetId: command.receiptMediaAssetId! },
+          paymentIntent: { planVersion: { billingInterval: 'ANNUAL' } },
+          settlement: {
+            recordedByUserId: { not: command.reviewerUserId! },
+            shamCashSubmissions: { some: { id: intent.id, status: 'pending_review' } },
+          },
+        },
+        select: { id: true },
+      });
+      if (!approval) throw invalid('A custom expiry requires a verified annual approval.');
     }
 
     await tx.moneyPaymentIntent.update({ where: { id: intent.id }, data: { status: 'SUCCEEDED' } });
@@ -300,7 +331,7 @@ export class SubscriptionActivationService implements SubscriptionActivationPort
         subscriptionId,
         paymentConfirmationId: confirmation.id,
         startsAt,
-        endsAt: nextSubscriptionEnd(startsAt, plan.billingInterval),
+        endsAt: command.periodEndsAt ?? nextSubscriptionEnd(startsAt, plan.billingInterval),
       },
     });
     const subscription = await tx.providerSubscription.update({

@@ -84,6 +84,7 @@ const ITEM_SELECT = {
 
 interface GalleryProfile {
   id: string;
+  annualEnrolled: boolean;
   serviceAreaCountryCode: string | null;
   serviceAreaCountry: string | null;
 }
@@ -517,7 +518,7 @@ export class ProviderPortfolioService {
     tx: PrismaTx,
   ): Promise<GalleryProfile> {
     const profiles = await tx.$queryRaw<GalleryProfile[]>`
-      SELECT "id", "serviceAreaCountryCode","serviceAreaCountry" FROM "ProviderProfile"
+      SELECT "id", "annualEnrolled", "serviceAreaCountryCode", "serviceAreaCountry" FROM "ProviderProfile"
       WHERE "id" = ${profileId} AND "userId" = ${userId} AND "deletedAt" IS NULL
       FOR UPDATE
     `;
@@ -535,7 +536,12 @@ export class ProviderPortfolioService {
   private async requireProfile(userId: string): Promise<GalleryProfile> {
     const profile = await this.prisma.client.providerProfile.findFirst({
       where: { userId, deletedAt: null },
-      select: { id: true, serviceAreaCountryCode: true, serviceAreaCountry: true },
+      select: {
+        id: true,
+        annualEnrolled: true,
+        serviceAreaCountryCode: true,
+        serviceAreaCountry: true,
+      },
     });
     if (!profile) throw notFound();
     return profile;

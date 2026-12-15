@@ -248,6 +248,8 @@ describe('R24 money command boundary (contract components)', () => {
     { total: { amountMinor: '1', currency: 'XTS' } },
     { contractVersion: 'hsm.money.v2' },
     { method: 'toString' },
+    { method: 'MANUAL_EXTERNAL' },
+    { periodEndsAt: '2029-01-01' },
     { planVersionId: '' },
   ])('rejects an untrusted purchase selector %j before opening a transaction', async (change) => {
     const h = harness();

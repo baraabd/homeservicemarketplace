@@ -38,17 +38,31 @@ export interface ShamCashConfig {
   instructionsEn: string;
   sypPerUsd: number | null;
 }
+/** Public checkout instructions only. Gateway secrets never belong in the catalogue. */
+export interface AnnualPaymentMethod extends ShamCashConfig {
+  rail?: 'SYRIATEL_CASH';
+  id: string;
+  countryCode: string;
+  nameAr: string;
+  nameEn: string;
+  kind: 'QR' | 'TRANSFER' | 'LINK' | 'OFFICE';
+  checkoutUrl: string;
+  officeAddress: string;
+  officePhotos: string[];
+}
 export interface AnnualPlanAudit {
   id: string;
   changedByAdminId: string;
   key: string;
   version: number;
-  previous: AnnualPlan | ShamCashConfig | null;
-  next: AnnualPlan | ShamCashConfig;
+  previous: AnnualPlan | ShamCashConfig | AnnualPaymentMethod | null;
+  next: AnnualPlan | ShamCashConfig | AnnualPaymentMethod;
   reason: string;
   createdAt: string;
 }
 export interface AnnualCatalog {
+  methods?: AnnualPaymentMethod[];
+  scannerReady?: boolean;
   sandboxEnabled?: boolean;
   paymentMode?: 'SANDBOX' | 'LIVE' | 'DISABLED';
   plans: AnnualPlan[];
@@ -57,21 +71,34 @@ export interface AnnualCatalog {
 }
 
 /** The machine-readable country, when present, takes precedence over legacy display text. */
-export function isAnnualMarket(provider: {
+interface ProviderMarket {
+  annualEnrolled?: boolean;
   serviceAreaCountryCode?: string | null;
   serviceAreaCountry?: string | null;
-}): boolean {
+}
+
+export function annualPaymentCountry(provider: ProviderMarket): string | null {
   const code = provider.serviceAreaCountryCode?.trim().toUpperCase();
-  if (code) return code === 'SY';
+  if (code) return /^[A-Z]{2}$/u.test(code) ? code : null;
   const country = provider.serviceAreaCountry?.trim().toLowerCase();
-  return (
-    country === 'sy' ||
+  if (country && /^[a-z]{2}$/u.test(country)) return country.toUpperCase();
+  if (
+    ['saudi arabia', 'saudi', 'ksa', 'المملكة العربية السعودية', 'السعودية'].includes(country ?? '')
+  )
+    return 'SA';
+  return country === 'sy' ||
     country === 'syria' ||
     country === 'syrian arab republic' ||
     country === 'الجمهورية العربية السورية' ||
     country === 'سوريا' ||
     country === 'سورية'
-  );
+    ? 'SY'
+    : null;
+}
+
+/** Preserve existing marketplace rules until an annual purchase enrolls the provider. */
+export function isAnnualMarket(provider: ProviderMarket): boolean {
+  return provider.annualEnrolled === true || annualPaymentCountry(provider) === 'SY';
 }
 
 export interface AnnualSandboxProvider {
@@ -105,4 +132,57 @@ export interface AnnualSandboxView {
   simulation: { endsAt: string } | null;
   blocked: boolean;
   history: AnnualSandboxEvent[];
+}
+
+/** Only render destinations on HTTPS. Template values must stay out of the authority. */
+export function securePaymentUrl(value: string) {
+  if (
+    typeof value !== 'string' ||
+    value.length > 2048 ||
+    !/^https:\/\/[^@/?#{}]+(?:[/?#]|$)/i.test(value) ||
+    /[\s\\]/u.test(value) ||
+    /[{}]/u.test(value.replace(/\{(?:amount|amountSyp|plan)\}/gu, ''))
+  )
+    return false;
+  try {
+    const url = new URL(value);
+    return !url.username && !url.password && url.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+export function isReservedAnnualGateway(method: AnnualPaymentMethod): boolean {
+  if (/stripe|سترايب/iu.test(method.nameEn + ' ' + method.nameAr)) return true;
+  return (
+    securePaymentUrl(method.checkoutUrl) &&
+    /(^|\.)stripe\.(com|network)\.?$/iu.test(new URL(method.checkoutUrl).hostname)
+  );
+}
+
+/** Shared after field parsing. The server verifies QR bytes, the editor also waits for image decoding. */
+export function validAnnualPaymentMethod(method: AnnualPaymentMethod, qrValid = true): boolean {
+  if (!method.nameAr.trim() || !method.nameEn.trim() || isReservedAnnualGateway(method))
+    return false;
+  if (method.kind !== 'OFFICE' && (method.officeAddress || method.officePhotos.length))
+    return false;
+  if (method.kind !== 'LINK' && method.checkoutUrl) return false;
+  if (method.kind !== 'QR' && method.qrImageUrl) return false;
+  if (method.checkoutUrl && !securePaymentUrl(method.checkoutUrl)) return false;
+  if (method.checkoutUrl.includes('{amountSyp}') && !method.sypPerUsd) return false;
+  if (method.officePhotos.some((url) => !securePaymentUrl(url) || url.includes('{'))) return false;
+  if (!method.enabled) return true;
+  if (!method.recipientLabel.trim()) return false;
+  switch (method.kind) {
+    case 'QR':
+      return Boolean(method.qrImageUrl && qrValid);
+    case 'TRANSFER':
+      return Boolean(method.instructionsAr.trim() || method.instructionsEn.trim());
+    case 'LINK':
+      return Boolean(method.checkoutUrl);
+    case 'OFFICE':
+      return Boolean(method.officeAddress.trim() && method.officePhotos.length);
+    default:
+      return false;
+  }
 }

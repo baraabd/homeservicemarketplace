@@ -43,4 +43,11 @@ export {
 } from './technical-monitor';
 export type * from './technical-monitor';
 export type * from './annual-plans';
-export { includesPreBidChat, isAnnualMarket } from './annual-plans';
+export {
+  isReservedAnnualGateway,
+  validAnnualPaymentMethod,
+  securePaymentUrl,
+  annualPaymentCountry,
+  includesPreBidChat,
+  isAnnualMarket,
+} from './annual-plans';

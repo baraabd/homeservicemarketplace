@@ -2,7 +2,7 @@
 // states retain their R19 meaning; transport knowledge is a separate field.
 // These capability definitions are registered but granted to no role.
 import type { MoneyContractVersion, PaymentAttemptWireV1 } from './financial-contracts';
-import type { PaymentMethod } from './index';
+import type { PurchasePaymentMethod } from './index';
 import type { MoneyWire } from './wire';
 
 export const MONEY_API_CAPABILITIES = [
@@ -21,7 +21,7 @@ export type MoneyApiCapability = (typeof MONEY_API_CAPABILITIES)[number];
 export interface MoneyPurchaseRequestV1 {
   contractVersion: MoneyContractVersion;
   planVersionId: string;
-  method: PaymentMethod;
+  method: PurchasePaymentMethod;
   couponCode?: string;
 }
 

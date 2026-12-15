@@ -184,7 +184,7 @@ export function AdminRouteContent({ route }: { route: AdminRoute }) {
       return (
         <div className="ar-stack">
           <AsyncBoundary>
-            <AdminPlanBuilderScreen />
+            <AdminPlanBuilderScreen initialPanel="payments" />
           </AsyncBoundary>
           <div className="grid gap-3 sm:grid-cols-2">
             <Link className="ar-button" to="/admin/financial-operations">

@@ -14,7 +14,7 @@ import { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import { TransactionRunner } from '../../infrastructure/prisma/transaction.runner';
 import { isPortfolioStorageKey } from '../../infrastructure/storage/portfolio-storage-policy';
 import { AppError } from '../../shared/errors/app-error';
-import { explicitAddressCountry } from '../../shared/geo/market-pricing';
+import { explicitAddressCountry, providerCountry } from '../../shared/geo/market-pricing';
 import { matchServiceArea, normaliseCityKey } from '../../shared/geo/service-area';
 import { resolveWorkAreaCity } from '../../shared/geo/work-area-city';
 import {
@@ -57,6 +57,7 @@ const directoryFields = {
   profileImageUrl: true,
   avatarUrl: true,
   serviceAreaCity: true,
+  annualEnrolled: true,
   serviceAreaCountry: true,
   serviceAreaCountryCode: true,
   ratingAvg: true,
@@ -152,7 +153,13 @@ export class CertifiedDirectoryService {
         this.capabilities.marketplaceCandidateWhere(),
         // Paying never confers an identity credential.
         { verificationState: 'VERIFIED' },
-        { OR: [{ serviceAreaCountryCode: 'SY' }, { serviceAreaCountryCode: null }] },
+        {
+          OR: [
+            { annualEnrolled: true },
+            { serviceAreaCountryCode: 'SY' },
+            { serviceAreaCountryCode: null },
+          ],
+        },
       ],
     };
   }
@@ -378,10 +385,11 @@ export class CertifiedDirectoryService {
       throw unavailable();
     // A provider with an invalid or retired operating city cannot submit
     // quotes. Refuse the invitation before disclosing the customer's brief.
-    if (!provider.serviceAreaCity) throw unavailable();
+    const countryCode = providerCountry(provider);
+    if (!countryCode || !provider.serviceAreaCity) throw unavailable();
     try {
       await resolveWorkAreaCity(db, {
-        countryCode: 'SY',
+        countryCode,
         cityId: provider.serviceAreaCityId,
         city: provider.serviceAreaCity,
       });

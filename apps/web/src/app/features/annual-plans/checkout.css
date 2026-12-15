@@ -1,0 +1,85 @@
+.ap-methods {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(13rem, 100%), 1fr));
+  gap: 0.75rem;
+}
+.ap-surface .ap-method {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  align-content: center;
+  gap: 0.75rem;
+  padding: 0.875rem;
+  border: 1px solid var(--pv-border-strong);
+  border-radius: 0.875rem;
+  cursor: pointer;
+}
+.ap-method > svg,
+.ap-surface .ap-method:has(input:checked) bdi {
+  color: var(--pv-accent);
+}
+.ap-method small {
+  display: block;
+  font-weight: 500;
+}
+.ap-surface .ap-method:has(input:checked) {
+  border-color: var(--pv-accent);
+  box-shadow: inset 0 0 0 1px var(--pv-accent);
+  background: color-mix(in srgb, var(--pv-accent) 6%, var(--pv-surface));
+}
+.ap-surface .ap-method input[type='radio'] {
+  appearance: auto;
+  accent-color: var(--pv-accent);
+  min-height: auto;
+  width: 1.125rem;
+  height: 1.125rem;
+  padding: 0;
+  cursor: pointer;
+}
+.ap-surface .ap-method:focus-within,
+.ap-surface .ap-file:focus-within {
+  outline: 3px solid var(--pv-focus);
+  outline-offset: 3px;
+}
+.ap-attachments {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+.ap-surface .ap-file {
+  flex: 1 1 8rem;
+  position: relative;
+  overflow: hidden;
+}
+.ap-file input[type='file'] {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.ap-checkout .ap-transfer {
+  justify-items: stretch;
+}
+.ap-checkout .ap-transfer .ap-check {
+  text-align: start;
+}
+.ap-checkout .ap-split {
+  align-items: start;
+}
+@container annual (min-width: 46rem) {
+  .ap-checkout .ap-split {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.ap-surface .ap-why {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 2.75rem;
+  color: var(--pv-accent);
+  text-decoration: underline;
+  text-underline-offset: 0.25em;
+  font-size: 0.875rem;
+  font-weight: 600;
+}

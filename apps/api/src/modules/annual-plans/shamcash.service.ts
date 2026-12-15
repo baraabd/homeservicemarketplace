@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import type { AnnualPaymentMethod } from '@homeservicemarketplace/contracts';
+import { paymentRail } from './annual-methods';
 import { AppConfigService } from '../../config/app-config.service';
 import { annualPaymentMode } from './annual-payment-mode';
 import { Injectable } from '@nestjs/common';
@@ -20,15 +22,19 @@ import {
   forbidden,
   parseInput,
   proofInput,
+  queueCursor,
   returnToBasicInput,
   settlementInput,
   SHAMCASH_ADAPTER,
+  COUNTRY_ADAPTER,
+  selectedExpiry,
 } from './shamcash.policy';
 import {
   annualOwner,
   canChange,
   digest,
   paymentPeriods,
+  legacyMembershipActive,
   pendingProof,
   pendingReviewProblem,
   priceSnapshot,
@@ -36,6 +42,11 @@ import {
   terms,
 } from './shamcash.repository';
 
+function otherProviders(userId: string) {
+  return {
+    paymentIntent: { providerProfile: { userId: { not: userId } }, binding: annualBindingScope() },
+  };
+}
 const LIMITS = { maxWait: 10000, timeout: 20000 };
 type Review = Awaited<ReturnType<typeof pendingProof>>;
 
@@ -66,12 +77,14 @@ export class ShamCashService {
   history(userId: string) {
     return this.transactions.run(
       async (tx) => {
-        const providerProfileId = await annualOwner(tx, userId);
+        const owner = await annualOwner(tx, userId);
+        const providerProfileId = owner.id;
         return {
           ...(await paymentPeriods(tx, providerProfileId, new Date())),
           proofs: await proofList(tx, { providerProfileId }),
           blockedByOtherEnvironment:
             (await pendingReviewProblem(tx, providerProfileId)) === 'PENDING_OTHER_ENVIRONMENT',
+          legacyMembershipActive: await legacyMembershipActive(tx, owner),
           scannerReady: this.receipts.ready,
           paymentMode: annualPaymentMode(this.config),
         };
@@ -80,17 +93,32 @@ export class ShamCashService {
     );
   }
 
-  queue(userId: string) {
+  pendingCount(userId: string) {
+    return this.transactions.run(async (tx) => {
+      if (!(await hasCurrentAdminMembership(tx, userId))) throw forbidden();
+      const count = await tx.shamCashPaymentSubmission.count({
+        where: { ...otherProviders(userId), status: 'pending_review' },
+      });
+      return { count };
+    });
+  }
+
+  queue(userId: string, cursor?: unknown) {
+    const after = parseInput(queueCursor, cursor);
     return this.transactions.run(
       async (tx) => {
         if (!(await hasCurrentAdminMembership(tx, userId))) throw forbidden();
-        const others = { paymentIntent: { providerProfile: { userId: { not: userId } } } };
-        const pending = await proofList(tx, { ...others, status: 'pending_review' }, userId, true);
-        const recent = await proofList(
+        const others = otherProviders(userId);
+        const pending = await proofList(
           tx,
-          { ...others, status: { not: 'pending_review' } },
+          { ...others, status: 'pending_review' },
           userId,
+          true,
+          after,
         );
+        const recent = after
+          ? []
+          : await proofList(tx, { ...others, status: { not: 'pending_review' } }, userId);
         return { proofs: pending.concat(recent) };
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
@@ -103,24 +131,28 @@ export class ShamCashService {
     const request = parseInput(proofInput, input);
     await this.transactions.run(async (tx) => {
       const owner = await annualOwner(tx, userId);
-      await canChange(tx, owner);
-      await terms(tx, request);
+      await canChange(tx, owner.id);
+      await terms(tx, owner, request);
     });
     const asset = await this.receipts.store(file);
     try {
       return await this.transactions.run(async (tx) => {
-        const providerProfileId = await annualOwner(tx, userId, true);
+        const owner = await annualOwner(tx, userId, true);
+        const providerProfileId = owner.id;
         await canChange(tx, providerProfileId);
-        const { gateway, plan, amountMinor, indicativeSypShown } = await terms(tx, request);
+        const { gateway, plan, amountMinor, indicativeSypShown } = await terms(tx, owner, request);
         const duplicate = await tx.shamCashPaymentSubmission.findFirst({
           where: {
             status: { not: 'rejected' },
-            OR: [{ transactionRef: request.transactionRef }, { receiptDigest: asset.sha256 }],
+            OR: [
+              { methodId: gateway.id, transactionRef: request.transactionRef },
+              { receiptDigest: asset.sha256 },
+            ],
           },
           select: { id: true },
         });
         if (duplicate) throw conflict('DUPLICATE_PROOF');
-        const binding = await this.ledgerBinding(tx, gateway.version, gateway.recipientLabel);
+        const binding = await this.ledgerBinding(tx, gateway);
         const planVersionId = await priceSnapshot(tx, plan, amountMinor);
         const id = randomUUID();
         await tx.moneyPaymentIntent.create({
@@ -128,7 +160,7 @@ export class ShamCashService {
             id,
             providerProfileId,
             planVersionId,
-            method: 'SHAM_CASH',
+            method: paymentRail(gateway),
             status: 'PROCESSING',
             currency: 'USD',
             subtotalMinor: amountMinor,
@@ -149,6 +181,10 @@ export class ShamCashService {
             transactionRef: request.transactionRef,
             receiptDigest: asset.sha256,
             gatewayVersion: gateway.version,
+            methodId: gateway.id,
+            methodNameAr: gateway.nameAr,
+            methodNameEn: gateway.nameEn,
+            countryCode: gateway.countryCode,
             recipient: gateway.recipientLabel,
             indicativeSypShown,
           },
@@ -163,24 +199,26 @@ export class ShamCashService {
     }
   }
 
-  private async ledgerBinding(tx: PrismaTx, version: number, recipient: string) {
+  private async ledgerBinding(tx: PrismaTx, method: AnnualPaymentMethod) {
+    const { id, version, recipientLabel: recipient } = method;
+    const legacy = id === 'shamcash';
     const open = async (key: string) => {
       const current = await tx.ledgerAccount.findUnique({ where: { key } });
       if (!current) await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))`;
       const { account } = await this.ledger.openAccount(
-        { kind: 'SYSTEM', system: 'annual.shamcash' },
+        { kind: 'SYSTEM', system: legacy ? 'annual.shamcash' : 'annual.manual' },
         { key, ownerType: 'PLATFORM', currency: 'USD' },
         tx,
       );
       return account.id;
     };
     return {
-      debitAccountId: await open('annual:shamcash:usd'),
+      debitAccountId: await open('annual:' + id + ':usd'),
       creditAccountId: await open('annual:subscription:usd'),
       currency: 'USD',
       mode: this.requireMode(),
-      adapterId: SHAMCASH_ADAPTER,
-      accountReference: digest(recipient),
+      adapterId: legacy ? SHAMCASH_ADAPTER : COUNTRY_ADAPTER,
+      accountReference: digest(legacy ? recipient : [id, recipient]),
       configVersion: 'annual-' + version,
     };
   }
@@ -189,7 +227,7 @@ export class ShamCashService {
     const { subscriptionId } = parseInput(returnToBasicInput, input);
     return this.transactions.run(async (tx) => {
       const owner = await annualOwner(tx, userId, true);
-      const current = await canChange(tx, owner);
+      const current = await canChange(tx, owner.id);
       if (!current || current.subscriptionId !== subscriptionId) throw conflict('STALE_TERMS');
       await this.cancel(tx, subscriptionId, userId, 'ANNUAL_RETURN_TO_BASIC');
       return { planCode: 'basic' };
@@ -254,7 +292,10 @@ export class ShamCashService {
             currency: intent.currency,
             occurredAt: new Date(),
             recordedByUserId: userId,
-            evidenceSource: 'SHAMCASH_ACCOUNT_VERIFICATION',
+            evidenceSource:
+              proof.methodId === 'shamcash'
+                ? 'SHAMCASH_ACCOUNT_VERIFICATION'
+                : 'ANNUAL_MANUAL_VERIFICATION',
             policyVersion: binding.configVersion,
             idempotencyKey: 'annual_settlement_' + id,
             requestDigest: digest([id, received, userId]),
@@ -306,7 +347,7 @@ export class ShamCashService {
         },
       });
       if (approve && proof.settlementId) {
-        await this.activate(tx, userId, review);
+        await this.activate(tx, userId, review, request.expiresAt);
         await tx.moneyManualSettlementClaim.create({
           data: { paymentIntentId: id, settlementId: proof.settlementId, decisionId: decision.id },
         });
@@ -331,7 +372,7 @@ export class ShamCashService {
           title: 'مراجعة دفعة الاشتراك السنوي',
           body: approve
             ? 'تم اعتماد دفعتك. راجع تاريخ بدء الباقة.'
-            : 'رُفض الإيصال. راجع السبب وأعد الإرسال.',
+            : 'يرجى تصحيح الإيصال وإعادة إرساله. ' + request.adminNote,
           deepLink: '/provider/annual-plans',
           actorUserId: userId,
         },
@@ -341,9 +382,12 @@ export class ShamCashService {
     }, LIMITS);
   }
 
-  private async activate(tx: PrismaTx, reviewerUserId: string, review: Review) {
+  private async activate(tx: PrismaTx, reviewerUserId: string, review: Review, expiresAt?: string) {
     const { intent, proof, binding, ownerUserId, receipt } = review;
-    const providerProfileId = await annualOwner(tx, ownerUserId, true);
+    const owner = await annualOwner(tx, ownerUserId, true);
+    const providerProfileId = owner.id;
+    if (owner.countryCode !== proof.countryCode) throw conflict('STALE_TERMS');
+    if (await legacyMembershipActive(tx, owner)) throw conflict('LEGACY_MEMBERSHIP_ACTIVE');
     if (providerProfileId !== proof.providerProfileId) throw forbidden();
     const confirmedAt = new Date();
     const { current, next } = await paymentPeriods(tx, providerProfileId, confirmedAt);
@@ -356,13 +400,20 @@ export class ShamCashService {
         paymentIntentId: intent.id,
         idempotencyKey: 'annual_confirmation_' + intent.id,
         source: 'MANUAL_REVIEW',
-        externalConfirmationId: 'annual_' + digest(proof.transactionRef),
+        externalConfirmationId:
+          'annual_' +
+          digest(
+            proof.methodId === 'shamcash'
+              ? proof.transactionRef
+              : [proof.methodId, proof.transactionRef],
+          ),
         currency: intent.currency,
         amountMinor: intent.totalMinor,
         reviewerUserId,
         receiptMediaAssetId: receipt.mediaAssetId,
         confirmedAt,
         periodStartsAt: change.startsAt,
+        periodEndsAt: selectedExpiry(change.startsAt, expiresAt),
         ledgerAccounts: {
           debitAccountId: binding.debitAccountId,
           creditAccountId: binding.creditAccountId,
@@ -370,6 +421,12 @@ export class ShamCashService {
       },
       tx,
     );
+    if (owner.countryCode !== 'SY') {
+      await tx.providerProfile.update({
+        where: { id: providerProfileId },
+        data: { annualEnrolled: true },
+      });
+    }
     await this.periods.activatePeriod(
       { ...result, providerProfileId, planVersionId: intent.planVersionId },
       tx,

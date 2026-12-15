@@ -1,4 +1,10 @@
-import type { AnnualPlan, AnnualPlanCode, ShamCashConfig } from '@homeservicemarketplace/contracts';
+import {
+  validAnnualPaymentMethod,
+  type AnnualPaymentMethod,
+  type AnnualPlan,
+  type AnnualPlanCode,
+  type ShamCashConfig,
+} from '@homeservicemarketplace/contracts';
 import { z } from 'zod';
 
 export const planCodes = [
@@ -80,16 +86,16 @@ function validQrImage(value: string) {
   return url.protocol === 'https:' && !url.username && !url.password;
 }
 
+const destinationFields = {
+  enabled: z.boolean(),
+  qrImageUrl: z.string().trim().max(65000).refine(validQrImage),
+  recipientLabel: z.string().trim().max(128),
+  instructionsAr: z.string().trim().max(1000),
+  instructionsEn: z.string().trim().max(1000),
+  sypPerUsd: z.number().positive().max(10000000).nullable(),
+};
 export const gatewaySchema: z.ZodType<ShamCashConfig> = z
-  .strictObject({
-    version,
-    enabled: z.boolean(),
-    qrImageUrl: z.string().trim().max(65000).refine(validQrImage),
-    recipientLabel: z.string().trim().max(128),
-    instructionsAr: z.string().trim().max(1000),
-    instructionsEn: z.string().trim().max(1000),
-    sypPerUsd: z.number().positive().max(10000000).nullable(),
-  })
+  .strictObject({ version, ...destinationFields })
   .refine(
     (g) => !g.enabled || Boolean(g.qrImageUrl && g.recipientLabel),
     'An enabled payment destination requires a QR image and recipient.',
@@ -98,3 +104,25 @@ export const gatewaySchema: z.ZodType<ShamCashConfig> = z
 const reason = z.string().trim().min(3).max(500);
 export const planChange = z.strictObject({ plan: annualPlanSchema, reason });
 export const gatewayChange = z.strictObject({ config: gatewaySchema, reason });
+
+export const methodSchema: z.ZodType<AnnualPaymentMethod> = z
+  .strictObject({
+    ...destinationFields,
+    id: z.union([z.literal(''), z.uuid()]),
+    version: z.union([z.literal(0), version]),
+    countryCode: z.string().regex(/^[A-Z]{2}$/u),
+    nameAr: name,
+    nameEn: name,
+    kind: z.enum(['QR', 'TRANSFER', 'LINK', 'OFFICE']),
+    rail: z.literal('SYRIATEL_CASH').optional(),
+    checkoutUrl: z.string().trim().max(2048),
+    officeAddress: z.string().trim().max(500),
+    officePhotos: z.array(z.string().trim().max(2048)).max(6),
+  })
+  .refine(
+    (m) =>
+      (m.id === '') === (m.version === 0) &&
+      (!m.rail || (m.countryCode === 'SY' && m.kind === 'QR')) &&
+      validAnnualPaymentMethod(m),
+  );
+export const methodChange = z.strictObject({ method: methodSchema, reason });
