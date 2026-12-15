@@ -31,8 +31,11 @@ export function useAdminAuditLogs(filters: Omit<ListAdminAuditLogsQuery, 'cursor
       listAdminAuditLogs({ ...filters, ...(pageParam ? { cursor: pageParam } : {}) }),
     initialPageParam: null as string | null,
     getNextPageParam: (last) => last.nextCursor ?? null,
-    refetchInterval: REFETCH_MS,
-    staleTime: 15_000,
+    // Reading the audit trail is itself audited. Only refresh explicitly.
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    staleTime: 0,
+    gcTime: 0,
   });
 }
 

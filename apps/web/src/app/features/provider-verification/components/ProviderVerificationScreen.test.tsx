@@ -1213,6 +1213,25 @@ describe('starting and submitting', () => {
     expect(screen.queryByLabelText(UI_COPY.ar.uploadLabel)).toBeNull();
   });
 
+  it('follows a queued application attachment after the clean scan without asking for a second submission', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+    stub({ kase: kase({ documents: [doc()], submissionQueued: true }) });
+    renderScreen('ar');
+    const status = await screen.findByTestId('verification-SUBMISSION_QUEUED');
+    expect(status).toHaveTextContent(STATE_COPY.ar.SUBMISSION_QUEUED.body);
+    expect(
+      screen.queryByRole('button', { name: STATE_COPY.ar.READY_TO_SUBMIT.cta as string }),
+    ).toBeNull();
+    expect(screen.queryByLabelText(UI_COPY.ar.uploadLabel)).toBeNull();
+    mock.onGet(CASE_URL).reply(200, kase({ state: 'SUBMITTED', documents: [doc()] }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2_000);
+    });
+    await screen.findByTestId('verification-PENDING_REVIEW');
+    expect(mock.history.post).toHaveLength(0);
+  });
+
   it('refreshes a pending required scan and exposes submission when it clears', async () => {
     vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
     stub({});

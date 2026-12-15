@@ -1,0 +1,113 @@
+import { Controller, Get, Post, type ExecutionContext } from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
+import { of } from 'rxjs';
+import type { AdminAuditService } from '../admin-audit.service';
+import { StaffRequestInterceptor } from './staff-request.interceptor';
+
+@Controller('admin/support/tickets')
+class Tickets {
+  @Get(':ticketId') detail() {}
+  @Post(':ticketId/messages') reply() {}
+  @Post('availability') heartbeat() {}
+}
+
+@Controller('verification/documents')
+class Documents {
+  @Get(':documentId/content') read() {}
+}
+
+const first = 'c123456789012345678901234';
+const second = 'c123456789012345678901235';
+
+function harness() {
+  const record = jest.fn().mockResolvedValue(undefined);
+  const interceptor = new StaffRequestInterceptor(new Reflector(), {
+    record,
+  } as unknown as AdminAuditService);
+  const handle = jest.fn(() => of(null));
+  function run(
+    action: keyof Tickets | 'read',
+    id = first,
+    sessionId = 's',
+    roles = ['admin'],
+    intent?: string,
+  ) {
+    const req = {
+      user: { id: 'actor', sessionId, roles },
+      params: { ticketId: id, documentId: id },
+      query: { email: 'private' },
+      headers: { authorization: 'private', 'x-evidence-intent': intent },
+      body: { message: 'private', actor: 'spoofed' },
+      url: 'untrusted',
+    };
+    return interceptor.intercept(
+      {
+        getType: () => 'http',
+        switchToHttp: () => ({ getRequest: () => req }),
+        getClass: () => (action === 'read' ? Documents : Tickets),
+        getHandler: () =>
+          action === 'read' ? Documents.prototype.read : Tickets.prototype[action],
+      } as unknown as ExecutionContext,
+      { handle },
+    );
+  }
+  return { record, run, handle };
+}
+
+describe('StaffRequestInterceptor', () => {
+  it('coalesces periodic reads only for the same session and target, with no content copied', async () => {
+    const { run, record, handle } = harness();
+    await run('detail');
+    await run('detail');
+    await run('detail', second);
+    await run('detail', first, 'other');
+    expect(handle).toHaveBeenCalledTimes(4);
+    expect(record).toHaveBeenCalledTimes(3);
+    expect(record.mock.calls[0][0]).toEqual({
+      adminUserId: 'actor',
+      type: 'STAFF_REQUEST',
+      metadata: { method: 'GET', route: 'admin/support/tickets/:ticketId', targets: [first] },
+    });
+  });
+
+  it('never coalesces writes or restricted staff document reads, and excludes owner reads and heartbeats', async () => {
+    const { run, record } = harness();
+    await run('reply');
+    await run('reply');
+    await run('read');
+    await run('read');
+    await run('read', first, 'owner', ['provider']);
+    await run('heartbeat');
+    expect(record).toHaveBeenCalledTimes(4);
+    expect(record.mock.calls[0][0].metadata.method).toBe('POST');
+    expect(record.mock.calls[3][0].metadata.route).toBe(
+      'verification/documents/:documentId/content',
+    );
+  });
+
+  it('records only known document intents, without trusting arbitrary client labels', async () => {
+    const { run, record } = harness();
+    for (const intent of ['preview', 'download', 'untrusted']) {
+      await run('read', first, 'session', ['admin'], intent);
+    }
+    await run('reply', first, 'session', ['admin'], 'preview');
+    expect(record.mock.calls.map(([event]) => event.metadata.intent)).toEqual([
+      'preview',
+      'download',
+      undefined,
+      undefined,
+    ]);
+    expect(JSON.stringify(record.mock.calls)).not.toContain('untrusted');
+  });
+
+  it('does not dispatch or suppress a retry when the initial write fails', async () => {
+    const { run, record, handle } = harness();
+    record.mockRejectedValueOnce(new Error('sensitive database failure'));
+    await expect(run('detail')).rejects.toMatchObject({ status: 503 });
+    expect(handle).not.toHaveBeenCalled();
+    await run('detail');
+    await run('reply', 'private@example.test');
+    expect(record).toHaveBeenCalledTimes(3);
+    expect(JSON.stringify(record.mock.calls)).not.toContain('private');
+  });
+});

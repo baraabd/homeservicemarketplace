@@ -1,3 +1,8 @@
+import {
+  canOpenIdentityDocument,
+  identityScanRefreshInterval,
+  IDENTITY_REVIEW_GUIDANCE,
+} from '../../admin-provider-review/identity-review-guidance';
 import { EvidenceRetentionNotice } from '../../case-ui/EvidenceRetentionNotice';
 import { AlertTriangle, Check, FileText, Lock, ShieldAlert, ShieldCheck, X } from 'lucide-react';
 import type {
@@ -116,6 +121,7 @@ function DocumentRow({
 }) {
   const copy = UI[lang];
   const kind = DOCUMENT_KIND_LABELS[lang][doc.kind];
+  const available = canOpenIdentityDocument(doc);
   const category = lang === 'ar' ? doc.serviceCategoryLabelAr : doc.serviceCategoryLabelEn;
 
   return (
@@ -157,17 +163,15 @@ function DocumentRow({
         />
       </div>
 
-      {/* `viewable` is computed SERVER-side. The client does not decide from
-          scanState — that would put an authorization rule in React and make
-          every future scan state viewable by default. */}
+      {/* Inconsistent metadata always disables access. Server permission is required. */}
       <button
         type="button"
-        disabled={readOnly || !doc.viewable}
+        disabled={readOnly || !available}
         onClick={() => onView?.(doc.id)}
         // 44x44 minimum touch target (WCAG 2.2 AA target size).
         className="shrink-0 inline-flex items-center justify-center gap-1 px-3 rounded-2xl bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200 disabled:opacity-40 disabled:cursor-not-allowed"
         style={{ fontSize: '11px', fontWeight: 700, minHeight: '44px', minWidth: '44px' }}
-        aria-label={doc.viewable ? `${copy.view}: ${kind}` : `${copy.notViewable}: ${kind}`}
+        aria-label={available ? `${copy.view}: ${kind}` : `${copy.notViewable}: ${kind}`}
       >
         <Lock size={11} aria-hidden />
         {doc.viewable ? copy.view : copy.notViewable}
@@ -242,6 +246,14 @@ export function VerificationEvidencePanel({
               </span>
             </div>
 
+            {verificationCase.submissionQueued ? (
+              <p className="ar-muted">{IDENTITY_REVIEW_GUIDANCE[lang].queued}</p>
+            ) : verificationCase.scanWorkerEnabled === false &&
+              identityScanRefreshInterval(verificationCase) ? (
+              <p className="ar-banner ar-banner-warning">
+                {IDENTITY_REVIEW_GUIDANCE[lang].scannerOff}
+              </p>
+            ) : null}
             {verificationCase.requirements.length > 0 ? (
               <div>
                 <h4 className="text-slate-500 mb-1" style={{ fontSize: '10px', fontWeight: 700 }}>
@@ -274,7 +286,7 @@ export function VerificationEvidencePanel({
             {/* Why an action a reviewer expects is absent. Stable codes, no
                 policy detail — the same discipline as capability denial
                 reasons. */}
-            {verificationCase.blockedReason ? (
+            {verificationCase.blockedReason && !verificationCase.submissionQueued ? (
               <p className="text-amber-600 dark:text-amber-400" style={{ fontSize: '11px' }}>
                 {verificationCase.blockedReason === 'SELF_REVIEW'
                   ? copy.selfReview

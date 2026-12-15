@@ -19,6 +19,7 @@ const net = require('node:net');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { localApiLaunch } = require('./start-api.cjs');
+const { startReviewScanner } = require('./review-runtime.cjs');
 
 const ROOT = path.resolve(__dirname, '../..');
 const POLL_MS = 1_000;
@@ -105,7 +106,7 @@ async function watchMilestones(port, child, log) {
 }
 
 async function main({ log = console.log } = {}) {
-  const launch = await localApiLaunch({ root: ROOT });
+  const launch = await localApiLaunch({ root: ROOT, startScanner: startReviewScanner });
   const port = Number(new URL(launch.env.PUBLIC_API_URL).port || '80');
   let nest;
   try {

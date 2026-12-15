@@ -6,29 +6,47 @@ import type {
 
 export const IDENTITY_SCAN_REFRESH_MS = 5_000;
 
-function isCurrentEvidence(document: AdminVerificationDocument) {
+const IDENTITY_RETRY_REFRESH_MS = 30_000;
+
+function retained(document: AdminVerificationDocument) {
   return (
-    !document.supersededAt &&
     !document.evidenceDeletedAt &&
     (!document.retentionState || document.retentionState === 'ACTIVE')
   );
 }
 
-/** Refresh metadata only while a current upload is waiting for its scan. */
-export function hasPendingIdentityScan(kase: AdminVerificationCase | null | undefined): boolean {
-  return !!kase?.documents.some(
-    (document) => isCurrentEvidence(document) && document.scanState === 'PENDING',
-  );
+/** Server permission is mandatory even for clean, retained evidence. */
+export function canOpenIdentityDocument(document: AdminVerificationDocument) {
+  return document.viewable && document.scanState === 'CLEAN' && retained(document);
+}
+
+function isCurrentEvidence(document: AdminVerificationDocument) {
+  return !document.supersededAt && retained(document);
+}
+
+/** Refresh metadata only. Back off during service outages and automatic retries. */
+export function identityScanRefreshInterval(kase?: AdminVerificationCase | null): number | false {
+  if (!kase) return false;
+  const current = kase.documents.filter(isCurrentEvidence);
+  if (current.some((document) => document.scanState === 'PENDING')) {
+    return kase.scanWorkerEnabled === false ? IDENTITY_RETRY_REFRESH_MS : IDENTITY_SCAN_REFRESH_MS;
+  }
+  if (current.some((document) => document.scanState === 'SCAN_FAILED')) {
+    return IDENTITY_RETRY_REFRESH_MS;
+  }
+  return kase.submissionQueued ? IDENTITY_SCAN_REFRESH_MS : false;
 }
 
 export type IdentityReviewStep =
   | 'start'
   | 'permission'
   | 'selfReview'
+  | 'scannerOff'
   | 'scanning'
   | 'scanFailed'
   | 'replace'
   | 'upload'
+  | 'queued'
   | 'submit'
   | 'changes'
   | 'review'
@@ -46,10 +64,6 @@ export function identityReviewStep(review: AdminProviderReview): IdentityReviewS
   if (kase.state === 'VERIFIED') return 'verified';
   if (kase.state === 'REJECTED') return 'restart';
   if (kase.state === 'EXPIRED') return 'renew';
-  // A submitted case belongs to the reviewer. Optional documents may still
-  // be scanning or blocked; the provider cannot replace them until changes
-  // are requested. Their individual scan statuses remain visible below.
-  if (kase.state === 'SUBMITTED' || kase.state === 'IN_REVIEW') return 'review';
   const current = kase.documents.filter(isCurrentEvidence);
   // The admin checklist's `satisfied` means received, not scan-cleared.
   // Explain readiness only when each required slot also has current CLEAN
@@ -73,11 +87,19 @@ export function identityReviewStep(review: AdminProviderReview): IdentityReviewS
   );
   // An unrelated optional upload must not hide the submission step when
   // every required slot has cleared evidence.
+  if (
+    kase.scanWorkerEnabled === false &&
+    blocking.some((document) => ['PENDING', 'SCAN_FAILED'].includes(document.scanState))
+  )
+    return 'scannerOff';
   if (blocking.some((document) => document.scanState === 'PENDING')) return 'scanning';
   if (blocking.some((document) => document.scanState === 'SCAN_FAILED')) return 'scanFailed';
+  // A submitted case belongs to the reviewer, including any requests for corrections.
+  if (kase.state === 'SUBMITTED' || kase.state === 'IN_REVIEW') return 'review';
   if (blocking.some((document) => ['QUARANTINED', 'REJECTED'].includes(document.scanState))) {
     return 'replace';
   }
+  if (kase.submissionQueued && !outstanding.length) return 'queued';
   if (kase.state === 'ACTION_REQUIRED') return 'changes';
   if (outstanding.length) {
     return 'upload';
@@ -85,8 +107,16 @@ export function identityReviewStep(review: AdminProviderReview): IdentityReviewS
   return 'submit';
 }
 
+export function awaitingIdentityProcessing(step: IdentityReviewStep) {
+  return ['scannerOff', 'scanning', 'scanFailed', 'queued'].includes(step);
+}
+
 type GuidanceCopy = Record<IdentityReviewStep, string> & {
   title: string;
+  otherActions: string;
+  reverifyWarning: string;
+  refreshScan: string;
+  inspected: string;
   decision: string;
   identityDecision: string;
   reviewWithoutDocuments: string;
@@ -105,6 +135,15 @@ type GuidanceCopy = Record<IdentityReviewStep, string> & {
 export const IDENTITY_REVIEW_GUIDANCE: Record<'en' | 'ar', GuidanceCopy> = {
   en: {
     title: 'Next step for identity review',
+    queued:
+      'The file passed the safety check. The provider already requested submission. This page will update once the submission is processed.',
+    otherActions: 'Other identity actions',
+    reverifyWarning:
+      'This ends the current case and requires a new submission. It does not retry the safety check.',
+    refreshScan: 'Refresh scan status',
+    inspected: 'Preview opened',
+    scannerOff:
+      'Automatic safety checks are disabled on this server. Ask technical support to enable scanning. Keep the existing upload. Preview and download stay locked until it passes.',
     start:
       'The provider needs to open Identity verification and upload the required documents, then send them for review.',
     permission:
@@ -112,9 +151,9 @@ export const IDENTITY_REVIEW_GUIDANCE: Record<'en' | 'ar', GuidanceCopy> = {
     selfReview:
       'Another authorised reviewer must review this identity. You cannot review your own application.',
     scanning:
-      'This upload is awaiting completion of the automatic safety check. The scan result updates here automatically. Viewing a document for review becomes available only after the check allows it. If this status persists, ask support to check the scanning service.',
+      'Wait for the automatic safety check. No new upload is needed. If the status does not change, ask technical support to check the scanner.',
     scanFailed:
-      'The automatic safety check did not complete. The document remains closed. Ask support to restore the scanning service and retry the check, then refresh this case before continuing the review.',
+      'The automatic safety check could not finish. The system retries this file automatically. If this persists, ask technical support to check the scanner.',
     replace:
       'This upload cannot be opened. The provider needs to replace the blocked document with a valid file and send the documents for review after the safety check completes.',
     upload:
@@ -124,7 +163,7 @@ export const IDENTITY_REVIEW_GUIDANCE: Record<'en' | 'ar', GuidanceCopy> = {
     changes:
       'The provider must address the requested changes and choose “Send for review” again. Review the new submission once it arrives.',
     review:
-      'Open and inspect the current required documents, then record the identity decision in this section. If a document needs correction, request it from the provider. Identity, the joining application and work access are reviewed separately; approving identity does not resubmit or reopen an accepted application.',
+      'Inspect the required documents, then confirm the identity or request a correction. The application decision is separate.',
     identityDecision: 'Go to identity review actions',
     reviewWithoutDocuments:
       'Review the case and record the identity decision below. The submitted policy does not require identity documents for this case.',
@@ -137,7 +176,7 @@ export const IDENTITY_REVIEW_GUIDANCE: Record<'en' | 'ar', GuidanceCopy> = {
     requestingSubmission: 'Sending request…',
     submissionRequested: 'The provider was asked to complete and submit identity verification.',
     submissionRequestHint:
-      'This sends the provider a request to their Identity verification page. Current uploaded documents are kept. Approval becomes available only after the provider submits the case and the review requirements are met.',
+      'The provider receives a link to complete verification using the existing uploads.',
     submissionRequestRefresh:
       'The request was recorded, but the case could not be refreshed. Refresh the page before taking another action.',
     verified: 'Identity verification is complete.',
@@ -152,14 +191,23 @@ export const IDENTITY_REVIEW_GUIDANCE: Record<'en' | 'ar', GuidanceCopy> = {
   },
   ar: {
     title: 'الخطوة التالية لمراجعة الهوية',
+    queued:
+      'اجتاز الملف فحص الأمان. طلب المهني إرساله بالفعل وستتحدّث الصفحة تلقائيًا عند اكتمال الإرسال.',
+    otherActions: 'إجراءات أخرى للهوية',
+    reverifyWarning:
+      'سيُنهي هذا الإجراء الملف الحالي ويتطلّب إرسال ملف جديد. لن يُعيد فحص الوثيقة.',
+    refreshScan: 'تحديث حالة الفحص',
+    inspected: 'تم فتح المعاينة',
+    scannerOff:
+      'الفحص الآلي غير مفعّل على هذا الخادم. اطلب من الدعم التقني تفعيل خدمة الفحص. لا حاجة إلى رفع الملف مجددًا. يظل العرض والتنزيل مقفلين حتى يجتاز الملف الفحص.',
     start: 'على المهني فتح توثيق الهوية ورفع الوثائق المطلوبة ثم إرسالها للمراجعة.',
     permission:
       'لا يملك حسابك صلاحية إكمال مراجعة الهوية. يجب أن يفتح الوثائق مراجع مخوّل ويسجّل القرار.',
     selfReview: 'يجب أن يراجع هذه الهوية مراجع مخوّل آخر. لا يمكنك مراجعة طلبك الخاص.',
     scanning:
-      'الملف بانتظار اكتمال الفحص الآلي لأمانه. تُحدّث نتيجته هنا تلقائيًا. يتاح عرض الوثيقة للمراجعة فقط بعد سماح الفحص بذلك. إذا استمرت هذه الحالة، اطلب من الدعم التحقق من خدمة الفحص.',
+      'انتظر انتهاء الفحص الآلي دون طلب رفع الملف مجددًا. إذا طال الانتظار، اطلب من الدعم التقني التحقق من خدمة الفحص.',
     scanFailed:
-      'لم يكتمل الفحص الآلي لأمان الملف، وتبقى الوثيقة مغلقة. اطلب من الدعم استعادة خدمة الفحص وإعادة المحاولة، ثم حدّث الملف قبل متابعة المراجعة.',
+      'تعذّر إكمال الفحص الآلي. يعيد النظام فحص الملف نفسه تلقائيًا. إذا استمرت المشكلة، اطلب من الدعم التقني التحقق من خدمة الفحص.',
     replace:
       'لا يمكن فتح هذا الملف. على المهني استبدال الوثيقة المحجوبة بملف صالح ثم إرسال الوثائق للمراجعة بعد اكتمال فحص الأمان.',
     upload:
@@ -168,8 +216,7 @@ export const IDENTITY_REVIEW_GUIDANCE: Record<'en' | 'ar', GuidanceCopy> = {
       'اكتملت الوثائق المطلوبة، لكن ملف توثيق الهوية ما زال مسودة. على المهني اختيار «إرسال للمراجعة» في صفحة توثيق الهوية قبل أن تتمكن من تسجيل القرار.',
     changes:
       'على المهني معالجة التعديلات المطلوبة ثم اختيار «إرسال للمراجعة» مجددًا. راجع الإرسال الجديد عند وصوله.',
-    review:
-      'افتح الوثائق الحالية المطلوبة وافحصها، ثم سجّل قرار توثيق الهوية في هذا القسم. إذا احتاجت وثيقة إلى تصحيح، اطلبه من المهني. تُراجع الهوية وطلب الانضمام وصلاحية العمل بشكل مستقل؛ اعتماد الهوية لا يعيد إرسال طلب انضمام مقبول أو يفتحه من جديد.',
+    review: 'عاين الوثائق المطلوبة، ثم أكّد الهوية أو اطلب تصحيحًا. لطلب الانضمام قرار مستقل.',
     identityDecision: 'الانتقال إلى إجراءات مراجعة الهوية',
     reviewWithoutDocuments:
       'راجع الملف وسجّل قرار توثيق الهوية أدناه. لا تتطلب السياسة المثبتة عند الإرسال وثائق هوية لهذا الملف.',
@@ -180,8 +227,7 @@ export const IDENTITY_REVIEW_GUIDANCE: Record<'en' | 'ar', GuidanceCopy> = {
     requestSubmission: 'طلب استكمال توثيق الهوية وإرساله من المهني',
     requestingSubmission: 'جارٍ إرسال الطلب…',
     submissionRequested: 'أُرسل إلى المهني طلب استكمال توثيق الهوية وإرساله للمراجعة.',
-    submissionRequestHint:
-      'يُرسل إلى المهني طلب يوجّهه إلى صفحة توثيق الهوية مع الاحتفاظ بالوثائق المرفوعة حاليًا. تتاح الموافقة بعد أن يرسل المهني الملف وتُستوفى متطلبات المراجعة.',
+    submissionRequestHint: 'سيتلقى المهني رابطًا لاستكمال التوثيق مع الاحتفاظ بالوثائق المرفوعة.',
     submissionRequestRefresh:
       'تم تسجيل الطلب لكن تعذر تحديث ملف الهوية. حدّث الصفحة قبل اتخاذ إجراء آخر.',
     verified: 'اكتمل توثيق الهوية.',

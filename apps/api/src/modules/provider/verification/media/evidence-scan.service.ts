@@ -13,8 +13,9 @@ import {
 } from '../../../../infrastructure/storage/restricted-object-storage.port';
 import { VerificationSettingsService } from '../verification-settings.service';
 import { MALWARE_SCANNER_PORT, MalwareScannerPort } from './malware-scanner.port';
+import { matchesStoredEvidence, withStorageDeadline } from './evidence-storage';
 import { validateEvidenceBytes } from './evidence-validation';
-import { decideScanWrite, type PersistedScanState } from './scan-decision';
+import { decideScanWrite, evidenceScanKey, type PersistedScanState } from './scan-decision';
 
 // Sprint 9B.4 — turning stored bytes into a scan state.
 //
@@ -69,6 +70,7 @@ interface ScannableAsset {
   detectedMimeType: string | null;
   originalFilename: string | null;
   sizeBytes: number;
+  sha256: string | null;
   ownerUserId: string | null;
   verificationCaseId: string | null;
 }
@@ -136,6 +138,7 @@ export class EvidenceScanService {
         detectedMimeType: true,
         originalFilename: true,
         sizeBytes: true,
+        sha256: true,
         ownerUserId: true,
         verificationCaseId: true,
       },
@@ -175,7 +178,7 @@ export class EvidenceScanService {
         // A defect in one asset's handling must not abandon the batch. The
         // asset keeps its current state and is picked up next sweep.
         result.failed += 1;
-        this.log.warn({ msg: 'evidence.scan.unhandled', assetId: asset.id });
+        this.log.warn({ msg: 'evidence.scan.unhandled' });
       }
     }
 
@@ -202,9 +205,13 @@ export class EvidenceScanService {
   ): Promise<void> {
     // 1. Read the object. An unreadable object is a scan FAILURE, never a
     //    clean file and never a rejection — nobody judged the bytes.
+    if (asset.sizeBytes > maxBytes) {
+      await this.write(asset, 'REJECTED', attemptTime(), result, { reason: 'TOO_LARGE' });
+      return;
+    }
     let bytes: Buffer;
     try {
-      bytes = await this.readObject(asset.storageKey, maxBytes);
+      bytes = await this.readObject(asset);
     } catch {
       await this.write(asset, 'SCAN_FAILED', attemptTime(), result, {
         reason: 'STORAGE_UNREADABLE',
@@ -262,27 +269,19 @@ export class EvidenceScanService {
     });
   }
 
-  /**
-   * Read at most `maxBytes + 1`.
-   *
-   * The extra byte is what makes "too large" detectable: reading exactly the
-   * ceiling cannot distinguish a file that fits from one that was cut off at
-   * it. Bounded because this runs against objects chosen by strangers.
-   */
-  private async readObject(key: string, maxBytes: number): Promise<Buffer> {
-    const stream = await this.objects.openReadStream(key);
-    const chunks: Buffer[] = [];
-    let total = 0;
-    for await (const chunk of stream) {
-      const buf = Buffer.from(chunk as Buffer);
-      total += buf.length;
-      if (total > maxBytes + 1) {
-        stream.destroy();
-        break;
-      }
-      chunks.push(buf);
-    }
-    return Buffer.concat(chunks);
+  /** A stalled store must not strand every later document in the batch. */
+  private readObject(asset: ScannableAsset): Promise<Buffer> {
+    return withStorageDeadline(async (ownStream) => {
+      const stream = ownStream(
+        await this.objects.openReadStream(asset.storageKey, { sizeBytes: asset.sizeBytes }),
+      );
+      const chunks: Buffer[] = [];
+      const matches = await matchesStoredEvidence(stream, asset, (chunk) => {
+        chunks.push(Buffer.from(chunk));
+      });
+      if (!matches) throw new Error('evidence-content-mismatch');
+      return Buffer.concat(chunks);
+    });
   }
 
   /**
@@ -319,6 +318,11 @@ export class EvidenceScanService {
         where: {
           id: asset.id,
           purpose: null,
+          visibility: 'RESTRICTED',
+          uploadCompletedAt: { not: null },
+          storageKey: asset.storageKey,
+          sizeBytes: asset.sizeBytes,
+          sha256: asset.sha256,
           scanState: asset.scanState as MediaScanState,
           deletedAt: null,
           erasureStartedAt: null,
@@ -365,7 +369,7 @@ export class EvidenceScanService {
             caseId: asset.verificationCaseId,
             scanState: next,
           },
-          dedupeKey: `evidence.scanned:${asset.id}:${next}`,
+          dedupeKey: evidenceScanKey(asset.id, next),
         },
         trx,
       );

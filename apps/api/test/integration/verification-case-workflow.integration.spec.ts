@@ -252,6 +252,7 @@ d('Verification case workflow (real Postgres, real routes)', () => {
       PermissionResolverService,
     } = require('../../src/modules/iam/authorization/services/permission-resolver.service');
 
+    const { AppConfigService } = require('../../src/config/app-config.service');
     const config = { get: () => undefined, isProduction: false };
 
     const moduleRef = await Test.createTestingModule({
@@ -293,7 +294,7 @@ d('Verification case workflow (real Postgres, real routes)', () => {
             can: async (_u: string, c: string) => new Set(['MANAGE_VERIFICATION']).has(c),
           },
         },
-        { provide: 'AppConfigService', useValue: config },
+        { provide: AppConfigService, useValue: config },
         { provide: AllExceptionsFilter, useValue: new AllExceptionsFilter(config) },
         { provide: APP_FILTER, useExisting: AllExceptionsFilter },
       ],

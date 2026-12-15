@@ -38,12 +38,19 @@ export class AuditEventRepository {
   // (the actor). Soft-deleted users still surface their events so
   // the audit history is preserved.
   list(
-    args: { type?: string; userId?: string; take: number; cursor?: string },
+    args: {
+      type?: AuditEventType;
+      userId?: string;
+      take: number;
+      cursor?: string;
+      createdAt?: { gte: Date; lt: Date };
+    },
     tx?: PrismaTx,
   ): Promise<AuditEvent[]> {
     return this.db(tx).auditEvent.findMany({
       where: {
-        ...(args.type ? { type: args.type as AuditEventType } : {}),
+        ...(args.type ? { type: args.type } : {}),
+        ...(args.createdAt ? { createdAt: args.createdAt } : {}),
         ...(args.userId ? { userId: args.userId } : {}),
       },
       take: args.take,

@@ -342,3 +342,51 @@ test.describe('Admin dashboard — dialogs and actions stay reachable', () => {
     });
   }
 });
+
+test.describe('Staff activity from the account drawer', () => {
+  for (const lang of ['en', 'ar'] as const) {
+    test(`opens the employee’s local day without horizontal overflow (${lang})`, async ({
+      page,
+    }) => {
+      await seedLanguage(page, lang);
+      await stubApi(page, {
+        me: signedInAdmin(),
+        extra: {
+          '/admin/audit-logs': {
+            items: [
+              {
+                id: 'a1',
+                actor: 'u-real-admin',
+                action: 'STAFF_REQUEST',
+                metadata: {
+                  method: 'GET',
+                  route: 'verification/documents/:documentId/content',
+                  targets: ['c123456789012345678901234'],
+                },
+                createdAt: new Date().toISOString(),
+              },
+            ],
+            nextCursor: null,
+          },
+        },
+      });
+      await page.goto('/admin/users');
+      await page.getByRole('button', { name: 'Ada Operator', exact: true }).click();
+      const request = page.waitForRequest(
+        (req) => req.method() === 'GET' && req.url().includes('/admin/audit-logs'),
+      );
+      await page.getByRole('link', { name: /عرض نشاط اليوم|View today’s activity/ }).click();
+      const query = new URL((await request).url()).searchParams;
+      expect(query.get('actor')).toBe('u-real-admin');
+      expect(query.get('from')).toBeTruthy();
+      expect(query.get('until')).toBeTruthy();
+      await expect(
+        page.getByText(
+          lang === 'ar' ? 'طلب فتح وثيقة الهوية' : 'Identity document access requested',
+        ),
+      ).toBeVisible();
+      await expect(page.getByRole('searchbox')).toHaveValue('u-real-admin');
+      await expectResponsiveAdminLayout(page, 'staff activity');
+    });
+  }
+});

@@ -199,6 +199,12 @@ export function ProviderStatusCentreScreen() {
         return { status: copy.valueScanning, tone: 'waiting', needsProviderAttention: false };
       case 'SCAN_RETRY_PENDING':
         return { status: copy.valueScanRetry, tone: 'waiting', needsProviderAttention: false };
+      case 'SUBMISSION_QUEUED':
+        return {
+          status: STATE_COPY[lang].SUBMISSION_QUEUED.title,
+          tone: 'waiting',
+          needsProviderAttention: false,
+        };
       case 'READY_TO_SUBMIT':
         return { status: copy.valueReadyToSubmit, tone: 'blocked', needsProviderAttention: true };
       case 'EVIDENCE_REQUIRED':

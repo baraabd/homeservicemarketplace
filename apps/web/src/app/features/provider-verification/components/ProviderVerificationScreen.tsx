@@ -489,6 +489,7 @@ export function ProviderVerificationScreen({
       )}
       {(view.state === 'SCANNING' ||
         view.state === 'SCAN_RETRY_PENDING' ||
+        view.state === 'SUBMISSION_QUEUED' ||
         view.state === 'PENDING_REVIEW' ||
         view.state === 'UNAVAILABLE') && (
         <div className="space-y-2">

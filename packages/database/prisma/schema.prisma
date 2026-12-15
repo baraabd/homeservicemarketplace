@@ -1393,6 +1393,8 @@ enum AuditEventType {
   BOOKING_REVIEW_SUBMITTED
   ADMIN_REVIEW_HIDDEN
   ADMIN_REVIEW_RESTORED
+  /// Authenticated staff request, recorded before handling. Not a decision.
+  STAFF_REQUEST
 }
 
 enum AddressType {

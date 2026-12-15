@@ -5,6 +5,7 @@ import type {
 } from '@homeservicemarketplace/contracts';
 
 import { useLang } from '../../../i18n/LanguageContext';
+import { ACTION_LABEL, REASONS, needsCaseReason } from '../copy/case-actions';
 import { UI } from '../copy/verification-copy';
 import { verificationReasonLabel } from '../../admin-provider-review/evidence/verification-reason-labels';
 
@@ -28,36 +29,6 @@ import { verificationReasonLabel } from '../../admin-provider-review/evidence/ve
 // documents; suspending an account is a judgement about conduct. A single
 // merged action list would have to pick one verb for two decisions, and a
 // reviewer would eventually make one meaning the other.
-
-const ACTION_LABEL: Record<VerificationCaseActionCode, string> = {
-  assign: 'actionAssign',
-  requestAction: 'actionRequestAction',
-  approve: 'actionApprove',
-  reject: 'actionReject',
-  reverify: 'actionReverify',
-  revoke: 'actionRevoke',
-};
-
-/** Which actions need a reason on the record. Mirrors the server's
- *  `requiresReason`; the server refuses without one regardless, so this only
- *  decides whether to ASK rather than whether to allow. */
-const NEEDS_REASON: ReadonlySet<VerificationCaseActionCode> = new Set([
-  'requestAction',
-  'approve',
-  'reject',
-  'reverify',
-  'revoke',
-]);
-
-/** Reason codes worth offering per action. A shortlist for the common case —
- *  never a restriction, because the server owns the enum. */
-const REASON_CHOICES: Partial<Record<VerificationCaseActionCode, string[]>> = {
-  approve: ['DOCUMENTS_COMPLETE_AND_LEGIBLE'],
-  requestAction: ['DOCUMENT_MISSING', 'DOCUMENT_ILLEGIBLE', 'DOCUMENT_EXPIRED', 'OTHER'],
-  reject: ['DOCUMENT_MISMATCH', 'SUSPECTED_FORGERY', 'DUPLICATE_IDENTITY', 'OTHER'],
-  reverify: ['POLICY_PERIOD_ELAPSED', 'OTHER'],
-  revoke: ['TRUST_AND_SAFETY_ACTION', 'PROVIDER_REQUESTED', 'OTHER'],
-};
 
 const CONFIRM_COPY: Partial<Record<VerificationCaseActionCode, string>> = {
   approve: 'confirmApprove',
@@ -141,7 +112,7 @@ export function CaseActionsPanel({
 
   async function confirm() {
     if (!chosen || !selectionCurrent || decisionBlocked || requestFlight.current) return;
-    if (NEEDS_REASON.has(chosen.action) && !reasonCode) {
+    if (needsCaseReason(chosen.action) && !reasonCode) {
       setValidationError(t.reasonRequired);
       return;
     }
@@ -300,7 +271,7 @@ export function CaseActionsPanel({
             </p>
           )}
 
-          {NEEDS_REASON.has(chosen.action) && (
+          {needsCaseReason(chosen.action) && (
             <>
               <label className="block text-sm" htmlFor="case-action-reason">
                 {t.reasonLabel}
@@ -317,7 +288,7 @@ export function CaseActionsPanel({
                 className="w-full rounded-lg border px-2 py-1.5 text-sm"
               >
                 <option value="">—</option>
-                {(REASON_CHOICES[chosen.action] ?? ['OTHER']).map((code) => (
+                {REASONS[chosen.action].map((code) => (
                   <option key={code} value={code}>
                     {verificationReasonLabel(code, lang)}
                   </option>

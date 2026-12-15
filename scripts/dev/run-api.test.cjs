@@ -13,6 +13,7 @@ async function fixture(t) {
   for (const relative of [
     'scripts/dev/run-api.cjs',
     'scripts/dev/start-api.cjs',
+    'scripts/dev/review-runtime.cjs',
     'scripts/dev/api-endpoint.cjs',
     'scripts/runtime/toolchain.cjs',
   ]) {

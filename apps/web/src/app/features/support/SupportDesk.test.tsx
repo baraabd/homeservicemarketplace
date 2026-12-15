@@ -99,14 +99,14 @@ afterEach(() => {
   localStorage.removeItem('hsm.lang');
 });
 
-function renderDesk(admin = true) {
+function renderDesk(admin = true, initialSearch = '') {
   return render(
     <QueryClientProvider
       client={new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })}
     >
       <LanguageProvider>
         {admin ? (
-          <SupportSection lang="en" />
+          <SupportSection lang="en" initialSearch={initialSearch} />
         ) : (
           <HelpSupportPage initialTicketId="ticket-1" experience="provider" onBack={() => {}} />
         )}
@@ -116,6 +116,21 @@ function renderDesk(admin = true) {
 }
 
 describe('Support desk workflow', () => {
+  it('resumes the selected ticket without claiming it or sending a message', async () => {
+    renderDesk(true, '?ticket=ticket-1&status=OPEN');
+    expect(await screen.findByText('Please help')).toBeVisible();
+    expect(screen.getByRole('combobox')).toHaveValue('OPEN');
+    expect(mock.history.post).toHaveLength(0);
+  });
+
+  it('ignores malformed dashboard ticket and filter values', async () => {
+    renderDesk(true, '?ticket=../summary&status=ALLX');
+    await screen.findByTestId('admin-support-ticket-ticket-1');
+    expect(screen.getByRole('combobox')).toHaveValue('ALL');
+    expect(mock.history.get.every((request) => !request.url?.includes('..'))).toBe(true);
+    expect(screen.queryByText('Please help')).toBeNull();
+  });
+
   it('uses whole-inbox counts, names the assignee, and follows claim, message and resolution decisions', async () => {
     vi.spyOn(window, 'matchMedia').mockReturnValue({ matches: true } as MediaQueryList);
     let claim: unknown;

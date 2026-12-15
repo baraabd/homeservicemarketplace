@@ -359,7 +359,17 @@ export function AdminDashboard() {
                   </Link>
                 </div>
               )}
-            <AdminRouteContent route={route} />
+            <AdminRouteContent
+              route={route}
+              desk={{
+                userId: user?.id,
+                name: identity.displayName,
+                support:
+                  user?.roles.includes('admin') && !supportStats.isError
+                    ? supportStats.data
+                    : undefined,
+              }}
+            />
           </main>
         </div>
       </div>

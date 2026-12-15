@@ -533,3 +533,46 @@ describe('field-specific correction commands', () => {
     expect(JSON.stringify(payload.feedback)).not.toContain('Internal context');
   });
 });
+
+it('provides one navigation target for all prerequisites in the same section', () => {
+  const review = reviewFixture();
+  review.availableActions = ['requestChanges'];
+  review.blockers = [
+    { code: 'CATEGORY_REVIEW_REQUIRED', taskId: 'SERVICES_EXPERIENCE' },
+    { code: 'NO_APPROVED_SPECIALTY', taskId: 'SERVICES_EXPERIENCE' },
+  ];
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <LanguageProvider>
+        <ReviewDecisionPanel review={review} lang="ar" onChanged={vi.fn()} onDecided={vi.fn()} />
+      </LanguageProvider>
+    </QueryClientProvider>,
+  );
+  expect(screen.getByRole('link')).toHaveAttribute('href', '#review-section-SERVICES_EXPERIENCE');
+  expect(screen.getByText('راجع طلبات الخدمات المعلّقة.')).toBeVisible();
+  expect(screen.getByText('يلزم اعتماد خدمة واحدة على الأقل.')).toBeVisible();
+});
+
+it('blocks an open approval when a background refresh changes the dossier revision', () => {
+  const review = reviewFixture();
+  const client = new QueryClient();
+  const panel = (revision: string) => (
+    <QueryClientProvider client={client}>
+      <LanguageProvider>
+        <ReviewDecisionPanel
+          review={{ ...review, revision }}
+          lang="en"
+          onChanged={vi.fn()}
+          onDecided={vi.fn()}
+        />
+      </LanguageProvider>
+    </QueryClientProvider>
+  );
+  const { rerender } = render(panel(review.revision));
+  fireEvent.click(screen.getByTestId('review-approve'));
+  fireEvent.click(screen.getByTestId('review-approval-ack'));
+  rerender(panel('b'.repeat(64)));
+  expect(screen.getByTestId('review-confirm')).toBeDisabled();
+  fireEvent.click(screen.getByTestId('review-confirm'));
+  expect(mock.history.post).toHaveLength(0);
+});

@@ -308,3 +308,47 @@ it('matches a missing required licence by category rather than treating an optio
   expect(screen.getByTestId('review-identity-next-step')).toHaveAttribute('data-step', 'upload');
   expect(screen.getByTestId('review-evidence-optional-license')).toBeDisabled();
 });
+
+it.each(['en', 'ar'] as const)(
+  'reports a disabled worker and keeps resubmission out of the scan recovery path in %s',
+  (lang) => {
+    setup(lang, {
+      scanWorkerEnabled: false,
+      documents: [{ ...doc, scanState: 'PENDING', viewable: false }],
+      availableActions: ['reverify'],
+      submissionRequest: { requestedAt: null, canRequest: true },
+    });
+    const guidance = screen.getByTestId('review-identity-next-step');
+    expect(guidance).toHaveAttribute('data-step', 'scannerOff');
+    expect(guidance).toHaveTextContent(lang === 'ar' ? 'غير مفعّل' : 'disabled on this server');
+    expect(screen.queryByTestId('review-identity-request-submission')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('review-identity-request-replacement')).not.toBeInTheDocument();
+    expect(screen.getByTestId('review-case-reverify').closest('details')).not.toHaveAttribute(
+      'open',
+    );
+    expect(screen.getByTestId('review-evidence-document-1')).toBeDisabled();
+    expect(screen.getByTestId('review-evidence-download-document-1')).toBeDisabled();
+    expect(mock.history.get).toHaveLength(0);
+    expect(mock.history.post).toHaveLength(0);
+  },
+);
+
+it.each(['PENDING', 'SCAN_FAILED', 'QUARANTINED', 'REJECTED'] as const)(
+  'fails closed for inconsistent authorization metadata on a %s document',
+  (scanState) => {
+    setup('en', {
+      state: 'IN_REVIEW',
+      documents: [{ ...doc, scanState, viewable: true }],
+      availableActions: ['approve'],
+    });
+    const preview = screen.getByTestId('review-evidence-document-1');
+    const download = screen.getByTestId('review-evidence-download-document-1');
+    expect(preview).toBeDisabled();
+    expect(download).toBeDisabled();
+    fireEvent.click(preview);
+    fireEvent.click(download);
+    expect(screen.getByTestId('review-case-approve')).toBeDisabled();
+    expect(mock.history.get).toHaveLength(0);
+    expect(mock.history.post).toHaveLength(0);
+  },
+);

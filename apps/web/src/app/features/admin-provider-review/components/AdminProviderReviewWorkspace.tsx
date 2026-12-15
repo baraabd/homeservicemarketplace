@@ -1,8 +1,8 @@
 import { formatReviewDate } from '../format-review-date';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { matchQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router';
-import { ArrowLeft, ArrowRight, Mail, RefreshCw, ShieldCheck } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Mail, RefreshCw } from 'lucide-react';
 import type {
   AdminProviderReviewMutationResponse,
   AdminProviderReviewTaskId,
@@ -13,7 +13,7 @@ import { adminProvidersQueryKeys } from '../../../hooks/admin/useAdminProviders'
 import { getProviderReview, requestStatus, reviewQueryKey } from '../api';
 import { REVIEW_COPY, statusLabel } from '../copy';
 import { applicationStatusValue } from '../application-presentation';
-import { hasPendingIdentityScan, IDENTITY_SCAN_REFRESH_MS } from '../identity-review-guidance';
+import { identityScanRefreshInterval } from '../identity-review-guidance';
 import { ReviewBadge, ReviewBanner, StatusBadge } from './ReviewPrimitives';
 import { ReviewDossier } from './ReviewDossier';
 import { ReviewTaskTabs } from './ReviewTaskTabs';
@@ -80,9 +80,9 @@ function ReviewWorkspace({
     staleTime: 0,
     refetchOnWindowFocus: false,
     refetchInterval: (query) =>
-      query.state.status !== 'error' && hasPendingIdentityScan(query.state.data?.verification)
-        ? IDENTITY_SCAN_REFRESH_MS
-        : false,
+      query.state.status === 'error'
+        ? false
+        : identityScanRefreshInterval(query.state.data?.verification),
     retry: false,
   });
   const review = query.data;
@@ -96,7 +96,13 @@ function ReviewWorkspace({
     const response = await query.refetch();
     // Keep a failed refresh in the error surface, never pretend stale facts are current.
     if (response.isError) throw response.error;
-    void qc.invalidateQueries({ queryKey: adminProvidersQueryKeys.detail(providerProfileId) });
+    // The dossier is nested under the detail key. Refresh its siblings without
+    // requesting the same dossier twice or interrupting a new inspection.
+    void qc.invalidateQueries({
+      queryKey: adminProvidersQueryKeys.detail(providerProfileId),
+      predicate: (entry) =>
+        !matchQuery({ queryKey: reviewQueryKey(providerProfileId), exact: true }, entry),
+    });
     return response.data;
   }
   function decided(response: AdminProviderReviewMutationResponse) {
@@ -112,7 +118,7 @@ function ReviewWorkspace({
       : (review?.submission?.snapshot ?? null);
   return (
     <div
-      className="admin-review ar-stack"
+      className="admin-review ar-stack ar-workspace"
       dir={dir}
       lang={lang}
       data-testid="admin-provider-review-workspace"
@@ -196,10 +202,22 @@ function ReviewWorkspace({
                 </div>
               </div>
             </div>
-            <ReviewBadge tone={review.canWork ? 'success' : 'warning'}>
-              <ShieldCheck size={16} aria-hidden />
-              {review.canWork ? t.allowed : t.blocked}
-            </ReviewBadge>
+            {review.submission && (
+              <div className="ar-tabs" role="group" aria-label={t.application}>
+                {(['submitted', 'current'] as const).map((value) => (
+                  <button
+                    type="button"
+                    className="ar-button"
+                    key={value}
+                    data-testid={`review-source-${value}`}
+                    aria-pressed={selectedSource === value}
+                    onClick={() => setSource(value)}
+                  >
+                    {value === 'submitted' ? t.submitted : t.current}
+                  </button>
+                ))}
+              </div>
+            )}
           </header>
           <div className="ar-status-grid">
             <div className="ar-status-cell">
@@ -240,42 +258,22 @@ function ReviewWorkspace({
           </a>
           <div className="ar-layout">
             <div className="ar-stack">
-              {review.submission && (
-                <div className="ar-tabs" role="group" aria-label={t.application}>
-                  {(['submitted', 'current'] as const).map((value) => (
-                    <button
-                      type="button"
-                      className="ar-button"
-                      key={value}
-                      data-testid={`review-source-${value}`}
-                      aria-pressed={selectedSource === value}
-                      onClick={() => setSource(value)}
-                    >
-                      {value === 'submitted' ? t.submitted : t.current}
-                    </button>
-                  ))}
-                </div>
+              {review.submission && snapshot ? (
+                <p className="ar-muted">
+                  {selectedSource === 'current' ? t.currentHint : t.sourceHint}
+                </p>
+              ) : (
+                <ReviewBanner tone={review.submission ? 'warning' : 'neutral'}>
+                  {review.submission
+                    ? t.historicalMissing
+                    : applicationStatusValue(
+                          review.provider.onboardingState,
+                          review.provider.providerStatus,
+                        ) === 'ACCEPTED'
+                      ? t.acceptedWithoutSnapshot
+                      : t.noSubmission}
+                </ReviewBanner>
               )}
-              <ReviewBanner
-                tone={
-                  review.submission && selectedSource === 'submitted' && !snapshot
-                    ? 'warning'
-                    : 'neutral'
-                }
-              >
-                {!review.submission
-                  ? applicationStatusValue(
-                      review.provider.onboardingState,
-                      review.provider.providerStatus,
-                    ) === 'ACCEPTED'
-                    ? t.acceptedWithoutSnapshot
-                    : t.noSubmission
-                  : selectedSource === 'current'
-                    ? t.currentHint
-                    : snapshot
-                      ? t.sourceHint
-                      : t.historicalMissing}
-              </ReviewBanner>
               <ReviewDeferredSteps snapshot={snapshot} lang={lang} />
               <ReviewTaskTabs
                 lang={lang}
