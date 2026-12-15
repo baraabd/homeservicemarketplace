@@ -1,6 +1,16 @@
 import { Controller, Get, HttpCode, HttpStatus, Query, UseGuards } from '@nestjs/common';
 import { Type } from 'class-transformer';
-import { IsEnum, IsInt, IsOptional, IsString, Length, Max, Min } from 'class-validator';
+import {
+  IsEnum,
+  IsInt,
+  IsISO8601,
+  Matches,
+  IsOptional,
+  IsString,
+  Length,
+  Max,
+  Min,
+} from 'class-validator';
 import type {
   AdminAuditEvent,
   AdminAuditLog,
@@ -9,6 +19,7 @@ import type {
 } from '@homeservicemarketplace/contracts';
 import { AuditEventType } from '@homeservicemarketplace/database';
 
+import { AppError } from '../../../shared/errors/app-error';
 import { AuditEventRepository } from '../../../infrastructure/persistence/iam/audit-event.repository';
 import { JwtAuthGuard } from '../../iam/authentication/guards/jwt-auth.guard';
 import { Roles } from '../../iam/authorization/decorators/roles.decorator';
@@ -48,6 +59,16 @@ class ListAdminAuditLogsQueryDto {
   @IsString()
   @Length(1, 64)
   actor?: string;
+
+  @IsOptional()
+  @IsISO8601({ strict: true })
+  @Matches(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/)
+  from?: string;
+
+  @IsOptional()
+  @IsISO8601({ strict: true })
+  @Matches(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/)
+  until?: string;
 
   @IsOptional()
   @IsEnum(AuditEventType)
@@ -103,8 +124,13 @@ export class AdminAuditController {
   @HttpCode(HttpStatus.OK)
   async list(@Query() query: ListAdminAuditLogsQueryDto): Promise<ListAdminAuditLogsResponse> {
     const take = Math.min(Math.max(query.limit ?? DEFAULT_PAGE_SIZE, 1), 100);
+    const { from, until } = query;
+    if ((from || until) && (!from || !until || Date.parse(from) >= Date.parse(until))) {
+      throw new AppError('VALIDATION_ERROR', 'Expected a start and a later end.', 400);
+    }
     const rows = await this.events.list({
       type: query.action,
+      createdAt: from && until ? { gte: new Date(from), lt: new Date(until) } : undefined,
       userId: query.actor,
       take: take + 1,
       cursor: query.cursor,

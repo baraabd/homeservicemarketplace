@@ -108,7 +108,11 @@ export class SupportRepository {
       where: status ? { status } : {},
       take,
       ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
-      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      // Keep the open inbox and its preview consistent with queuePosition, including reopens.
+      orderBy:
+        status === 'OPEN'
+          ? [{ queueEnteredAt: 'asc' }, { ticketNumber: 'asc' }]
+          : [{ createdAt: 'desc' }, { id: 'desc' }],
       include: {
         ...relations,
         requester: { select: { id: true, email: true, firstName: true, lastName: true } },

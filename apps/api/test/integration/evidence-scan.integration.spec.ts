@@ -5,6 +5,7 @@
 
 export {};
 
+import { createHash } from 'node:crypto';
 import { Test } from '@nestjs/testing';
 import { APP_FILTER } from '@nestjs/core';
 import {
@@ -91,7 +92,7 @@ d('Evidence scanning (real Postgres, real bytes)', () => {
         declaredMimeType: 'application/pdf',
         detectedMimeType: 'application/pdf',
         sizeBytes: bytes.length,
-        sha256: 'a'.repeat(64),
+        sha256: createHash('sha256').update(bytes).digest('hex'),
         scanState: 'PENDING',
         ownerUserId: OWNER,
         originalFilename: filename,
@@ -344,6 +345,25 @@ d('Evidence scanning (real Postgres, real bytes)', () => {
     const res = await readDoc(doc);
     expect(res.status).toBe(200);
     expect(Buffer.from(res.body)).toEqual(CLEAN_PDF);
+  });
+
+  it('refuses replaced bytes and retries the original upload after storage recovery', async () => {
+    const id = await seedAsset(`${P}restored`, CLEAN_PDF);
+    const doc = await attachDocument(id, `${P}restored-doc`);
+    const path = join(storageRoot, 'verification', CASE_ID, `${id}.pdf`);
+    const changed = Buffer.from(CLEAN_PDF);
+    changed[PDF_HEAD.length] ^= 1;
+    writeFileSync(path, changed);
+
+    const now = new Date();
+    await scanService.scanPending({ now });
+    expect(await stateOf(id)).toBe('SCAN_FAILED');
+    expect((await readDoc(doc)).status).toBe(404);
+
+    writeFileSync(path, CLEAN_PDF);
+    await scanService.scanPending({ now: new Date(now.getTime() + 301_000) });
+    expect(await stateOf(id)).toBe('CLEAN');
+    expect((await readDoc(doc)).status).toBe(200);
   });
 
   // ── quarantine, enforced by the route and not just the rule ─────────────

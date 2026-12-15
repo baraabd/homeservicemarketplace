@@ -78,6 +78,29 @@ describe('S03 runtime safety', () => {
   it('does not permit APP_ENV to disguise a local runtime as production', () => {
     expect(() => validateEnv({ ...base, APP_ENV: 'prod' })).toThrow(/NODE_ENV/);
   });
+  it('refuses deterministic clearance on the native development media store', () => {
+    const config = {
+      ...base,
+      NODE_ENV: 'development',
+      APP_ENV: 'dev',
+      NATIVE_LOCAL_MEDIA: 'true',
+      EVIDENCE_SCAN_WORKER_ENABLED: 'true',
+      EVIDENCE_SCANNER_DRIVER: 'test',
+    };
+    expect(() => validateEnv(config)).toThrow(/EVIDENCE_SCANNER_DRIVER/);
+    const development = { ...config, NATIVE_LOCAL_MEDIA: 'false' };
+    expect(() => validateEnv(development)).toThrow(/EVIDENCE_SCANNER_DRIVER/);
+    expect(() => validateEnv({ ...development, CI: 'true' })).toThrow(/EVIDENCE_SCANNER_DRIVER/);
+    const ci = { CI: 'true', GITHUB_ACTIONS: 'true' };
+    expect(() => validateEnv({ ...development, ...ci })).not.toThrow();
+    expect(() => validateEnv({ ...config, ...ci })).toThrow(/EVIDENCE_SCANNER_DRIVER/);
+    expect(() => validateEnv({ ...deployed, ...ci, EVIDENCE_SCANNER_DRIVER: 'test' })).toThrow(
+      /EVIDENCE_SCANNER_DRIVER/,
+    );
+    expect(() =>
+      validateEnv({ ...config, EVIDENCE_SCANNER_DRIVER: 'clamav', CLAMAV_HOST: '127.0.0.1' }),
+    ).not.toThrow();
+  });
   it('keeps plain HTTP cookies available locally, but not SameSite=None without Secure', () => {
     expect(validateEnv({ ...base, COOKIE_SECURE: false }).COOKIE_SECURE).toBe(false);
     expect(() => validateEnv({ ...base, COOKIE_SECURE: false, COOKIE_SAMESITE: 'none' })).toThrow(

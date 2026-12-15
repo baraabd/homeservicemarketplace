@@ -66,6 +66,7 @@ export const EVIDENCE_REVIEW_COPY = {
       'These documents were replaced. Review the current evidence above; previous records are retained for history.',
     noCurrentDocuments: 'No current documents. Ask the provider to upload the required evidence.',
     uploaded: 'Uploaded',
+    paused: 'Access is locked until the scanner is enabled and clears the file.',
     notSubmitted: 'Verification case has not been submitted',
     pending:
       'Opening becomes available after the automatic safety check completes. Its status updates automatically.',
@@ -92,6 +93,7 @@ export const EVIDENCE_REVIEW_COPY = {
       'استُبدلت هذه الوثائق. راجع الوثائق الحالية أعلاه؛ تُحفظ السجلات السابقة ضمن تاريخ الملف.',
     noCurrentDocuments: 'لا توجد وثائق حالية. اطلب من المهني رفع الوثائق المطلوبة.',
     uploaded: 'تاريخ الرفع',
+    paused: 'يبقى الملف مقفلًا حتى تفعيل الفحص واجتيازه بنجاح.',
     notSubmitted: 'لم يُرسل طلب توثيق الهوية',
     pending: 'يتاح فتح الوثيقة بعد اكتمال الفحص الآلي لأمان الملف. تُحدّث حالته تلقائيًا.',
     quarantined: 'لم يجتز هذا الملف فحص الأمان. اطلب من المهني رفع بديل.',

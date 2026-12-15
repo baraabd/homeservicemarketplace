@@ -66,6 +66,7 @@ export interface ReviewCopy {
   applicationDetails: string;
   identityMissing: string;
   identityReady: string;
+  identityAfterScan: string;
   identityPrivate: string;
   applicationPreview: string;
   galleryHint: string;
@@ -208,6 +209,8 @@ const EN: ReviewCopy = {
   applicationPreview: 'Preview your application',
   identityMissing: 'No document attached',
   identityReady: 'Your documents are ready and will be sent for review with your application.',
+  identityAfterScan:
+    'Submitting your application also sends this document for review once it passes the security check and all requirements are met.',
   identityPrivate: 'Your phone number and identity documents are private.',
   galleryHint: 'Only approved photos can appear on your public profile.',
   editRow: 'Edit',
@@ -321,6 +324,8 @@ const AR: ReviewCopy = {
   applicationPreview: 'معاينة طلب الانضمام',
   identityMissing: 'لم تُرفق وثيقة بعد',
   identityReady: 'مستنداتك جاهزة وستُرسل للمراجعة مع طلب الانضمام.',
+  identityAfterScan:
+    'عند إرسال طلب الانضمام، سنرسل هذه الوثيقة للمراجعة تلقائيًا بعد اجتياز فحص الأمان واستيفاء المتطلبات.',
   identityPrivate: 'يبقى رقم هاتفك ووثائق هويتك خاصة ولا تظهر للعملاء.',
   galleryHint: 'تظهر في ملفك العام صور الأعمال المعتمدة فقط.',
   editRow: 'تعديل',

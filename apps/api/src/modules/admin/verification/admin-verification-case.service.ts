@@ -7,10 +7,12 @@ import type {
 } from '@homeservicemarketplace/contracts';
 import type { PrismaTx } from '@homeservicemarketplace/database';
 
+import { AppConfigService } from '../../../config/app-config.service';
 import { PrismaService } from '../../../infrastructure/prisma/prisma.service';
 import { AppError } from '../../../shared/errors/app-error';
 import { offerableCaseActions } from '../../provider/verification/policy/case-transitions';
 import { decideEvidenceRead } from '../../provider/verification/media/evidence-read.policy';
+import { joiningSubmissionQueued } from '../../provider/verification/case/joining-submission';
 import { evidenceSatisfiesRequirement } from '../../provider/verification/case/evidence-readiness';
 import { PermissionResolverService } from '../../iam/authorization/services/permission-resolver.service';
 import { verificationSubmissionRequestKey } from './verification-submission-request-key';
@@ -40,6 +42,7 @@ export class AdminVerificationCaseService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly permissions: PermissionResolverService,
+    private readonly config: AppConfigService,
   ) {}
 
   /**
@@ -126,6 +129,7 @@ export class AdminVerificationCaseService {
             // Only the columns a reviewer needs to decide whether to OPEN the
             // document. storageKey is deliberately absent from this select —
             // absent, not filtered, so it cannot reach a serializer at all.
+            mediaAssetId: true,
             mediaAsset: {
               select: {
                 detectedMimeType: true,
@@ -278,6 +282,9 @@ export class AdminVerificationCaseService {
           : ('TERMINAL_STATE' as const)
         : null;
 
+    const submissionQueued =
+      evidenceReady &&
+      (await joiningSubmissionQueued(transaction ?? this.prisma.client, profile, row));
     const awaitsSubmission = row.state === 'DRAFT' || row.state === 'ACTION_REQUIRED';
     const submissionRequest = awaitsSubmission
       ? await (transaction ?? this.prisma.client).notification.findUnique({
@@ -299,6 +306,10 @@ export class AdminVerificationCaseService {
       decidedAt: row.decidedAt?.toISOString() ?? null,
       requirements,
       documents,
+      submissionQueued,
+      scanWorkerEnabled:
+        this.config.get('EVIDENCE_SCAN_WORKER_ENABLED') === true &&
+        this.config.get('EVIDENCE_SCANNER_DRIVER') !== 'none',
       decisions: row.decisions.map((x) => ({
         id: x.id,
         outcome: x.outcome,
@@ -313,6 +324,7 @@ export class AdminVerificationCaseService {
       submissionRequest: {
         canRequest: Boolean(
           awaitsSubmission &&
+          !submissionQueued &&
           profile.userId &&
           !isSelfReview &&
           granted.has('verification:decide') &&

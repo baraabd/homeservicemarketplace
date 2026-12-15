@@ -1,4 +1,6 @@
 import { Module } from '@nestjs/common';
+import { APP_INTERCEPTOR } from '@nestjs/core';
+import { StaffRequestInterceptor } from './audit/staff-request.interceptor';
 import { AuthChannelModule } from '../../infrastructure/auth-channel/auth-channel.module';
 
 import { AdminAccessModule } from '../iam/admin-access/admin-access.module';
@@ -123,6 +125,7 @@ import { PortfolioMediaModule } from '../media/portfolio-media.module';
     AdminCatalogController,
   ],
   providers: [
+    { provide: APP_INTERCEPTOR, useClass: StaffRequestInterceptor },
     AdminVerificationQueueService,
     AdminProviderReviewRepository,
     AdminProviderReviewService,

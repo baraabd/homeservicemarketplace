@@ -81,12 +81,12 @@ export class EvidenceScanJob implements OnModuleInit, OnModuleDestroy {
     if (this.stopped) return;
     this.timer = setTimeout(() => {
       void this.runOnce()
-        .catch((err) =>
+        .catch(() =>
           // A failed pass is logged and retried on the next tick. It must never
           // reject into the timer, which would leave the chain unscheduled and
           // silently stop the sweep for the lifetime of the process — putting
           // every later upload back in the state this job exists to prevent.
-          this.log.warn({ msg: 'evidence.scan.sweep.failed', err: String(err) }),
+          this.log.warn({ msg: 'evidence.scan.sweep.failed' }),
         )
         .finally(() => this.schedule());
     }, this.config.get('EVIDENCE_SCAN_INTERVAL_MS'));

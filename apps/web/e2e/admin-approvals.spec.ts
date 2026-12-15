@@ -127,3 +127,60 @@ test('home never treats failed application loading as an empty successful queue'
   await expect(page.getByTestId('approval-count-pendingReview')).toHaveText('—');
   await expect(page.getByText('No applications awaiting review', { exact: true })).toHaveCount(0);
 });
+
+for (const lang of ['en', 'ar'] as const) {
+  test(`support dashboard isolates the operator and opens the matching inbox (${lang})`, async ({
+    page,
+  }) => {
+    await seedLanguage(page, lang);
+    const me = signedInAdmin();
+    const counts = { open: 5, inProgress: 3, pending: 7, resolved: 42, unclosed: 15 };
+    await stubApi(page, {
+      me,
+      extra: {
+        '/admin/support/tickets/summary': {
+          canRespond: true,
+          counts,
+          byAssignee: [
+            { user: { id: 'someone-else' }, pending: 100, resolved: 700, inProgress: 0 },
+            { user: { id: me.id }, pending: 2, resolved: 33, inProgress: 1 },
+          ],
+          myAvailability: { effectiveAvailable: false, activeTicketId: 'active-1' },
+        },
+        '/admin/support/tickets?': {
+          items: [
+            {
+              id: 'next-1',
+              subject: 'Synthetic ticket',
+              ticketNumber: 38,
+              createdAt: '2026-09-17T08:00:00Z',
+              status: 'OPEN',
+              requester: { firstName: 'A', lastName: 'B' },
+            },
+          ],
+          nextCursor: null,
+          counts,
+        },
+      },
+    });
+    const otherRequests: string[] = [];
+    page.on('request', (req) => {
+      if (/\/admin\/(providers|analytics)/.test(req.url())) otherRequests.push(req.url());
+    });
+    await page.goto('/admin?focus=support');
+    await expect(page.getByRole('link', { name: /Synthetic ticket/ })).toHaveAttribute(
+      'href',
+      '/admin/support?status=OPEN&ticket=next-1',
+    );
+    await expect(
+      page.getByRole('link', { name: /Resume my ticket|متابعة تذكرتي الحالية/ }),
+    ).toHaveAttribute('href', '/admin/support?ticket=active-1');
+    await expect(page.locator('main dd').last()).toHaveText((33).toLocaleString(lang));
+    expect(otherRequests).toEqual([]);
+    await expectNoHorizontalPageOverflow(page);
+    await page.locator('main a[href="/admin/support?status=PENDING"]').click();
+    await expect(page.getByRole('combobox', { name: /Ticket status|حالة التذكرة/ })).toHaveValue(
+      'PENDING',
+    );
+  });
+}

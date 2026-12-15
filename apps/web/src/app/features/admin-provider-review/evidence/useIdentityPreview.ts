@@ -37,6 +37,7 @@ export function useIdentityPreview(documentId: string, allowed: boolean, attempt
     void api
       .get<Blob>(`/v1/verification/documents/${encodeURIComponent(request.documentId)}/content`, {
         responseType: 'blob',
+        headers: { 'X-Evidence-Intent': 'preview' },
         signal: controller.signal,
         timeout: 30000,
       })

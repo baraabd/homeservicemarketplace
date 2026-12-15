@@ -66,9 +66,18 @@ export function runtimeSafetyProblems(env: AppEnv, raw: Record<string, unknown>)
       'CORS_ORIGINS: use exact origins without wildcards, credentials, paths or query strings; hardened origins require HTTPS',
     );
   }
-  if (hardened && env.EVIDENCE_SCANNER_DRIVER === 'test') {
+  // Browser acceptance runs a development build on disposable GitHub runners.
+  // Never permit deterministic clearance on the native project media store.
+  const scannerFixture =
+    env.NODE_ENV === 'test' ||
+    env.APP_ENV === 'test' ||
+    (raw.CI === 'true' && raw.GITHUB_ACTIONS === 'true');
+  if (
+    env.EVIDENCE_SCANNER_DRIVER === 'test' &&
+    (hardened || env.NATIVE_LOCAL_MEDIA || !scannerFixture)
+  ) {
     issues.push(
-      'EVIDENCE_SCANNER_DRIVER: a deterministic test scanner is forbidden in production and staging',
+      'EVIDENCE_SCANNER_DRIVER: the deterministic test scanner cannot be used in production, staging or ordinary development',
     );
   }
   if (hardened && (env.EVIDENCE_SCAN_WORKER_ENABLED || env.VERIFICATION_ENFORCED)) {

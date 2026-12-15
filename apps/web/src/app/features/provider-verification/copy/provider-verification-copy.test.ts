@@ -86,7 +86,7 @@ describe('both languages say the same things', () => {
 
 describe('a state cannot exist without copy', () => {
   it('covers every state the derivation can produce', () => {
-    // The derivation's own test proves all 15 are reachable. This proves each
+    // The derivation's own test proves all states are reachable. This proves each
     // reachable one has something to say — a screen that renders `undefined`
     // is worse than one that renders nothing.
     const reachable = [
@@ -100,6 +100,7 @@ describe('a state cannot exist without copy', () => {
       'EVIDENCE_REQUIRED',
       'SCANNING',
       'SCAN_RETRY_PENDING',
+      'SUBMISSION_QUEUED',
       'EVIDENCE_UNUSABLE',
       'READY_TO_SUBMIT',
       'PENDING_REVIEW',
@@ -125,6 +126,7 @@ describe('a state cannot exist without copy', () => {
         'UNAVAILABLE',
         'SCANNING',
         'SCAN_RETRY_PENDING',
+        'SUBMISSION_QUEUED',
         'PENDING_REVIEW',
         'VERIFIED_ACTIVE',
         'NOT_REQUIRED',

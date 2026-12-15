@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import MockAdapter from 'axios-mock-adapter';
@@ -39,7 +39,7 @@ beforeEach(() => {
 });
 afterEach(() => mock.restore());
 
-async function openDrawer(lang: 'en' | 'ar' = 'en') {
+async function openDrawer(lang: 'en' | 'ar' = 'en', expectRoles = true) {
   render(
     <MemoryRouter>
       <QueryClientProvider
@@ -58,7 +58,7 @@ async function openDrawer(lang: 'en' | 'ar' = 'en') {
     }),
   );
   const dialog = within(await screen.findByRole('dialog'));
-  await dialog.findByRole('heading', { name: /Account roles|أدوار الحساب/ });
+  if (expectRoles) await dialog.findByRole('heading', { name: /Account roles|أدوار الحساب/ });
   return dialog;
 }
 
@@ -280,3 +280,63 @@ it.each(['ar', 'en'] as const)(
     expect(mock.history.patch).toHaveLength(1);
   },
 );
+
+it.each(['admin', 'technical'])(
+  'links an administrator directly to the selected %s account’s current day without preloading the audit log',
+  async (role) => {
+    target = { ...target, roles: [role] };
+    const dialog = await openDrawer('ar');
+    expect(dialog.getByRole('link', { name: 'عرض نشاط اليوم' })).toHaveAttribute(
+      'href',
+      '/admin/audit?actor=target&day=today',
+    );
+    expect(dialog.getByRole('heading', { name: 'أدوار الحساب' })).toHaveFocus();
+    expect(mock.history.get.some((request) => request.url?.includes('/audit'))).toBe(false);
+  },
+);
+
+it('keeps staff activity private from a non-admin viewer', async () => {
+  viewer.roles = ['customer'];
+  const dialog = await openDrawer();
+  expect(dialog.queryByRole('link', { name: /activity/ })).toBeNull();
+  expect(dialog.queryByRole('button', { name: /Suspend|Activate/ })).toBeNull();
+});
+
+it('separates provider sign-in security from profile review and staff actions', async () => {
+  target = {
+    ...target,
+    phoneNumber: '+12025550124',
+    phoneVerifiedAt: null,
+    roles: ['provider'],
+    roleChanges: [],
+  };
+  const dialog = await openDrawer();
+  const security = within(dialog.getByRole('region', { name: 'Account security' }));
+  expect(security.getByText('Verified')).toBeInTheDocument();
+  expect(security.getByText('Not verified')).toBeInTheDocument();
+  expect(security.getByText('+12025550124')).toHaveAttribute('dir', 'ltr');
+  expect(security.getByText('Disabled')).toBeInTheDocument();
+  expect(dialog.getByRole('link', { name: 'Find linked provider profile' })).toHaveAttribute(
+    'href',
+    '/admin/providers?userId=target',
+  );
+  expect(dialog.queryByRole('link', { name: /activity/ })).toBeNull();
+  expect(dialog.queryByRole('button', { name: /Approve|Review profile/ })).toBeNull();
+});
+
+it('withholds account data and actions if the detail response belongs to a different person', async () => {
+  mock.onGet(path).reply(200, { ...target, id: 'mismatched-id', email: 'different@example.com' });
+  const dialog = await openDrawer('en', false);
+  await dialog.findByRole('alert');
+  expect(dialog.queryByText('different@example.com')).toBeNull();
+  expect(dialog.queryByRole('link')).toBeNull();
+  expect(dialog.queryByRole('button', { name: /Suspend|Activate|Add |Remove / })).toBeNull();
+});
+
+it('returns keyboard focus to the same roles button after closing the drawer', async () => {
+  const dialog = await openDrawer();
+  fireEvent.click(dialog.getByRole('button', { name: 'Close' }));
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: 'Manage roles · Lina Ahmad' })).toHaveFocus(),
+  );
+});

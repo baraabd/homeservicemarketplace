@@ -8,7 +8,7 @@ import { AdminIdentityCasesPage } from '../../features/admin-verification/compon
 import { VerificationPolicyPanel } from '../../features/admin-verification/components/VerificationPolicyPanel';
 import { AdminDisputeInbox } from '../../features/disputes/workspace/AdminDisputeInbox';
 import { WorkspacePanel } from '../../features/disputes/workspace/WorkspacePanel';
-import { ApprovalCenter } from '../../features/admin-approvals/ApprovalCenter';
+import { WorkDashboard, type DeskContext } from '../../features/admin-approvals/WorkDashboard';
 import { FinancialsSection } from './FinancialsSection';
 import { AuditLogsSection } from './AuditLogsSection';
 import { SupportSection } from './SupportSection';
@@ -42,9 +42,6 @@ const AdminProviderReviewWorkspace = lazy(() =>
   import('../../features/admin-provider-review/components/AdminProviderReviewWorkspace').then(
     (module) => ({ default: module.AdminProviderReviewWorkspace }),
   ),
-);
-const DashboardOverview = lazy(() =>
-  import('./DashboardOverview').then((module) => ({ default: module.DashboardOverview })),
 );
 const AdminPlanBuilderScreen = lazy(() =>
   import('../../features/annual-plans/AdminPlanBuilderScreen').then((module) => ({
@@ -83,7 +80,7 @@ function AdminTechnicalContent({ incidentId }: { incidentId?: string }) {
   );
 }
 
-export function AdminRouteContent({ route }: { route: AdminRoute }) {
+export function AdminRouteContent({ route, desk }: { route: AdminRoute; desk?: DeskContext }) {
   const { lang } = useLang();
   const location = useLocation();
   const navigate = useNavigate();
@@ -164,14 +161,7 @@ export function AdminRouteContent({ route }: { route: AdminRoute }) {
   }
   switch (route.section) {
     case 'dashboard':
-      return (
-        <div className="ar-stack">
-          <ApprovalCenter />
-          <AsyncBoundary>
-            <DashboardOverview lang={lang} />
-          </AsyncBoundary>
-        </div>
-      );
+      return <WorkDashboard desk={desk} />;
     case 'users':
       return <UsersSection lang={lang} />;
     case 'providers':
@@ -200,7 +190,7 @@ export function AdminRouteContent({ route }: { route: AdminRoute }) {
     case 'disputes':
       return <AdminDisputeInbox />;
     case 'support':
-      return <SupportSection lang={lang} />;
+      return <SupportSection key={location.search} lang={lang} initialSearch={location.search} />;
     case 'technical-errors':
       return <AdminTechnicalContent />;
     case 'settings':

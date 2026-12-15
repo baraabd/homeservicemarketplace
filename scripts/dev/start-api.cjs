@@ -3,6 +3,7 @@
 const path = require('node:path');
 const { execFileSync, spawn } = require('node:child_process');
 const { ROOT } = require('../runtime/toolchain.cjs');
+const { nativeScannerSettings, startReviewScanner } = require('./review-runtime.cjs');
 const { readApiEnvironment, validatedApiPort } = require('./api-endpoint.cjs');
 
 // Snapshot HEAD once when the watcher starts. Explicit .git also handles
@@ -30,7 +31,13 @@ function checkoutSha(root) {
  * otherwise selects the project root and preserves a sole legacy store.
  * Production and storage integration commands do not use this launcher.
  */
-async function localApiLaunch({ root = ROOT, environment = process.env, args = [] } = {}) {
+async function localApiLaunch({
+  root = ROOT,
+  environment = process.env,
+  args = [],
+  startScanner,
+  warn,
+} = {}) {
   if (args.length > 1 || (args.length === 1 && args[0] !== '--clean')) {
     throw new Error('Usage: start-api.cjs [--clean]');
   }
@@ -52,6 +59,7 @@ async function localApiLaunch({ root = ROOT, environment = process.env, args = [
     // Never log, rewrite, or forward private file values to the web process.
     env: {
       ...environment,
+      ...nativeScannerSettings(values, environment, startScanner, warn),
       ...(revision && { HSM_SOURCE_SHA: revision }),
       STORAGE_DRIVER: 'local',
       NATIVE_LOCAL_MEDIA: 'true',
@@ -61,7 +69,10 @@ async function localApiLaunch({ root = ROOT, environment = process.env, args = [
 }
 
 async function main() {
-  const launch = await localApiLaunch({ args: process.argv.slice(2) });
+  const launch = await localApiLaunch({
+    args: process.argv.slice(2),
+    startScanner: startReviewScanner,
+  });
   const nest = require.resolve('@nestjs/cli/bin/nest.js', { paths: [launch.cwd] });
   console.log(
     'Local media enabled: project disk storage, served by this API; no S3/CDN is required. Existing explicit or legacy disk roots are preserved.',

@@ -45,6 +45,8 @@ export type ProviderVerificationCaseActionCode = 'submit';
 export interface ProviderVerificationCase {
   id: string;
   state: VerificationCaseStateCode;
+  /** A recent clean scan is still handing this draft to the submission worker. */
+  submissionQueued?: boolean;
   /** The policy version this case was opened under. Stamped once and never
    *  changed: a policy published tomorrow does not move the goalposts for a
    *  case opened today. */

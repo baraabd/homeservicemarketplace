@@ -17,10 +17,7 @@ import { VerificationQueuePanel } from './VerificationQueuePanel';
 import { WorkAccessPanel } from './WorkAccessPanel';
 import { verificationReasonLabel } from '../../admin-provider-review/evidence/verification-reason-labels';
 import { statusLabel } from '../../admin-provider-review/copy';
-import {
-  hasPendingIdentityScan,
-  IDENTITY_SCAN_REFRESH_MS,
-} from '../../admin-provider-review/identity-review-guidance';
+import { identityScanRefreshInterval } from '../../admin-provider-review/identity-review-guidance';
 
 // Sprint 9B.12 — the reviewer's workspace: queue on one side, the open case on
 // the other.
@@ -68,9 +65,7 @@ export function AdminVerificationCaseWorkspace({
     // permissions must be revalidated whenever a cached case is reopened.
     staleTime: 0,
     refetchInterval: (query) =>
-      query.state.status !== 'error' && hasPendingIdentityScan(query.state.data)
-        ? IDENTITY_SCAN_REFRESH_MS
-        : false,
+      query.state.status === 'error' ? false : identityScanRefreshInterval(query.state.data),
   });
 
   const auditQuery = useQuery({

@@ -87,3 +87,25 @@ it('localizes Arabic roles and account states while preserving canonical API fil
     ).toMatchObject({ role: 'provider', status: 'SUSPENDED' }),
   );
 });
+
+it('resets the account search, role, status and pagination together', async () => {
+  mock.onGet('/v1/admin/roles').reply(200, { items: [{ id: 'r-admin', name: 'admin' }] });
+  mock.onGet('/v1/admin/users').reply(200, { items: [], nextCursor: null });
+  render(
+    <MemoryRouter initialEntries={['/admin/users?role=admin&status=LOCKED&query=Ali&cursor=123']}>
+      <QueryClientProvider
+        client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+      >
+        <UsersSection lang="en" />
+      </QueryClientProvider>
+    </MemoryRouter>,
+  );
+  await screen.findByText('No users match the current filters.');
+  const latest = () =>
+    mock.history.get.filter((request) => request.url === '/v1/admin/users').at(-1)?.params;
+  expect(latest()).toMatchObject({ role: 'admin', status: 'LOCKED', query: 'Ali', cursor: '123' });
+  fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+  await waitFor(() => expect(latest()).toEqual({ limit: 50 }));
+  expect(screen.getByRole('searchbox')).toHaveValue('');
+  expect(screen.getByRole('button', { name: 'Previous' })).toBeDisabled();
+});

@@ -51,6 +51,7 @@ export type VerificationViewState =
   | 'SCANNING'
   | 'SCAN_RETRY_PENDING'
   | 'EVIDENCE_UNUSABLE'
+  | 'SUBMISSION_QUEUED'
   | 'READY_TO_SUBMIT'
   | 'PENDING_REVIEW'
   | 'CHANGES_REQUESTED'
@@ -296,6 +297,8 @@ export function deriveVerificationView(input: VerificationInput): VerificationVi
   // scanning alone does not mean a legibility correction has been made; the
   // screen also offers the server-authorized resubmission action here.
   if (kase.state === 'ACTION_REQUIRED') return { ...base, state: 'CHANGES_REQUESTED' };
+  // A clean verdict can arrive one poll before the attached case is handed in.
+  if (kase.submissionQueued === true) return { ...base, state: 'SUBMISSION_QUEUED' };
   return { ...base, state: 'READY_TO_SUBMIT' };
 }
 

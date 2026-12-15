@@ -316,11 +316,25 @@ function OperatorTicket({
   );
 }
 
-export function SupportSection({ lang }: { lang: 'en' | 'ar' }) {
+const ticketStates = ['OPEN', 'IN_PROGRESS', 'PENDING', 'CLOSED'] as const;
+
+export function SupportSection({
+  lang,
+  initialSearch = '',
+}: {
+  lang: 'en' | 'ar';
+  initialSearch?: string;
+}) {
   const ar = lang === 'ar';
   const queryClient = useQueryClient();
-  const [status, setStatus] = useState<SupportTicketStatus | undefined>();
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [status, setStatus] = useState<SupportTicketStatus | undefined>(() => {
+    const value = new URLSearchParams(initialSearch).get('status');
+    return ticketStates.find((state) => state === value);
+  });
+  const [selectedId, setSelectedId] = useState<string | null>(() => {
+    const value = new URLSearchParams(initialSearch).get('ticket');
+    return value && /^[a-zA-Z0-9_-]{1,128}$/.test(value) ? value : null;
+  });
   const [availabilityBusy, setAvailabilityBusy] = useState(false);
   const [availabilityError, setAvailabilityError] = useState('');
   const summaryQuery = useSupportStats();
@@ -536,7 +550,7 @@ export function SupportSection({ lang }: { lang: 'en' | 'ar' }) {
               className="mt-1 min-h-11 w-full rounded-xl border border-slate-300 bg-transparent px-3"
             >
               <option value="ALL">{ar ? 'الكل' : 'All'}</option>
-              {(['OPEN', 'IN_PROGRESS', 'PENDING', 'CLOSED'] as const).map((value) => (
+              {ticketStates.map((value) => (
                 <option key={value} value={value}>
                   {supportStatusLabel(value, ar)}
                 </option>

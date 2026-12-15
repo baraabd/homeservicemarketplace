@@ -4,6 +4,7 @@ import { Check, Plus, Send, ShieldCheck, Trash2 } from 'lucide-react';
 import type {
   AdminProviderReview,
   AdminProviderReviewFeedbackInput,
+  AdminProviderReviewTaskId,
   AdminProviderReviewMutationResponse,
 } from '@homeservicemarketplace/contracts';
 import { approveProviderReview, requestProviderReviewChanges, requestStatus } from '../api';
@@ -17,6 +18,7 @@ import {
   type EvidenceConflictReason,
 } from '../evidence/evidence-review-copy';
 import { ReviewDialog } from './ReviewDialog';
+import { ReviewMutationNotice } from './ReviewMutationNotice';
 import { reviewCorrectionFieldLabel } from '../../provider-onboarding-v2/copy/review-correction-fields';
 import {
   WEB_ADMIN_PROVIDER_REVIEW_TASK_IDS,
@@ -28,6 +30,41 @@ const blankCorrection = (): AdminProviderReviewFeedbackInput => ({
   reasonCode: 'INFORMATION_INCORRECT',
   providerMessage: '',
 });
+
+function ReviewBlockers({
+  blockers,
+  lang,
+}: {
+  blockers: AdminProviderReview['blockers'];
+  lang: ReviewLanguage;
+}) {
+  const groups = new Map<AdminProviderReviewTaskId | null, Set<string>>();
+  for (const { code, taskId } of blockers) {
+    const task = taskId ?? null;
+    const messages = groups.get(task) ?? new Set<string>();
+    messages.add(BLOCKER_LABELS[lang][code] ?? REVIEW_COPY[lang].blocked);
+    groups.set(task, messages);
+  }
+  return (
+    <ul className="ar-blockers">
+      {Array.from(groups, ([task, messages]) => (
+        <li key={task ?? 'general'}>
+          {task && (
+            <a href={`#review-section-${task}`}>
+              {TASK_LABELS[lang][task]}
+              <span className="ar-badge ar-badge-warning">
+                {messages.size.toLocaleString(lang)}
+              </span>
+            </a>
+          )}
+          {Array.from(messages, (message) => (
+            <p key={message}>{message}</p>
+          ))}
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 export function ReviewDecisionPanel({
   review,
@@ -131,8 +168,14 @@ export function ReviewDecisionPanel({
         }));
     return [];
   }
+  const staleSelection =
+    !!selection &&
+    (selection.submissionId !== review.submission?.id ||
+      selection.revision !== review.revision ||
+      !review.permissions.canDecide ||
+      !review.availableActions.includes(selection.action));
   async function confirm() {
-    if (!selection || readOnly) return;
+    if (!selection || readOnly || staleSelection || mutation.isPending) return;
     if (
       selection.action === 'requestChanges' &&
       corrections.some((item) => !item.providerMessage.trim())
@@ -202,18 +245,7 @@ export function ReviewDecisionPanel({
                   : 'Current review status'
                 : t.blockers}
             </h3>
-            <ul className="ar-blockers">
-              {review.blockers.map((blocker, index) => (
-                <li key={`${blocker.code}-${index}`}>
-                  {BLOCKER_LABELS[lang][blocker.code] ?? t.blocked}
-                  {blocker.taskId && (
-                    <a href={`#review-section-${blocker.taskId}`}>
-                      {TASK_LABELS[lang][blocker.taskId]}
-                    </a>
-                  )}
-                </li>
-              ))}
-            </ul>
+            <ReviewBlockers blockers={review.blockers} lang={lang} />
           </div>
         ) : (
           review.availableActions.includes('approve') && (
@@ -228,7 +260,7 @@ export function ReviewDecisionPanel({
             {t.privateNote}
             <textarea
               data-testid="review-private-note"
-              rows={4}
+              rows={2}
               maxLength={2000}
               className="ar-input"
               value={note}
@@ -314,6 +346,7 @@ export function ReviewDecisionPanel({
             {pausedMessage}
           </ReviewBanner>
         )}
+        {staleSelection && <ReviewMutationNotice lang={lang} paused={false} stale />}
         {selection?.action === 'approve' ? (
           <label className="ar-check">
             <input
@@ -513,7 +546,7 @@ export function ReviewDecisionPanel({
               className="ar-button ar-button-primary"
               type="button"
               data-testid="review-confirm"
-              disabled={readOnly || mutation.isPending || error === 403}
+              disabled={readOnly || staleSelection || mutation.isPending || error === 403}
               onClick={() => void confirm()}
             >
               {mutation.isPending ? t.saving : t.confirm}

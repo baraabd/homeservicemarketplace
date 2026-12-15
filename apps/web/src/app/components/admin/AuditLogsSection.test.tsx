@@ -47,9 +47,9 @@ const NOTIFICATION = {
   createdAt: '2026-05-02T00:00:00.000Z',
 };
 
-function renderAdmin() {
+function renderAdmin(path = '/') {
   return render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={[path]}>
       <AuthProvider client={qc}>
         <LanguageProvider>
           <EcosystemProvider>
@@ -92,6 +92,55 @@ describe('AdminDashboard — Audit Logs (Sprint 6.6)', () => {
     expect(screen.getByText('u-admin-1')).toBeInTheDocument();
     // Metadata is rendered as JSON.
     expect(screen.getByText(/providerProfileId/)).toBeInTheDocument();
+  });
+
+  it('keeps the selected account and local-day bounds through paging and changes dates without a stale cursor', async () => {
+    mock.onGet('/v1/auth/session').reply(200, ADMIN_ME);
+    const calls: Record<string, string>[] = [];
+    mock.onGet('/v1/admin/audit-logs').reply((config) => {
+      const params = config.params as Record<string, string>;
+      calls.push(params);
+      return [
+        200,
+        {
+          items: [
+            {
+              ...AUDIT_LOG,
+              id: params.cursor || 'newest',
+              action: 'STAFF_REQUEST',
+              metadata: { method: 'GET', route: 'verification/documents/:documentId/content' },
+            },
+          ],
+          nextCursor: params.cursor ? null : 'older',
+        },
+      ];
+    });
+    const now = new Date();
+    renderAdmin('/admin/audit?actor=staff-2&day=today');
+    const more = await screen.findByRole('button', { name: /Load more|تحميل المزيد/ });
+    expect(
+      screen.getByText(/Identity document access requested|طلب فتح وثيقة الهوية/),
+    ).toBeVisible();
+    const bounds = {
+      actor: 'staff-2',
+      from: new Date(now.getFullYear(), now.getMonth(), now.getDate()).toISOString(),
+      until: new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).toISOString(),
+    };
+    expect(calls[0]).toMatchObject(bounds);
+    fireEvent.click(more);
+    await waitFor(() => expect(calls.at(-1)).toMatchObject({ ...bounds, cursor: 'older' }));
+    const day = screen.getByLabelText(/Local date|التاريخ المحلي/);
+    fireEvent.change(day, { target: { value: '2025-03-30' } });
+    await waitFor(() =>
+      expect(calls.at(-1)).toMatchObject({
+        actor: 'staff-2',
+        from: new Date(2025, 2, 30).toISOString(),
+        until: new Date(2025, 2, 31).toISOString(),
+      }),
+    );
+    expect(calls.at(-1)).not.toHaveProperty('cursor');
+    fireEvent.click(screen.getByRole('button', { name: /Clear filters|مسح الفلاتر/ }));
+    await waitFor(() => expect(calls.at(-1)).toEqual({ limit: 50 }));
   });
 
   it('action filter triggers a new /v1/admin/audit-logs request', async () => {

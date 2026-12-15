@@ -191,9 +191,19 @@ function RoleConfirmation({
   );
 }
 
-export function UserRoles({ user, isAr, canEdit, busy, mutation }: UserRolesProps) {
+export function UserRoles({
+  user,
+  isAr,
+  canEdit,
+  busy,
+  mutation,
+  focusRoles,
+}: UserRolesProps & { focusRoles: boolean }) {
   const [intent, setIntent] = useState<RoleReview | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (focusRoles) heading.current?.focus();
+  }, [focusRoles]);
   const admin = user.roles.includes('admin');
   const technical = user.roles.includes('technical');
   const dedicated = technical && !admin;

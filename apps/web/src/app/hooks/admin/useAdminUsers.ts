@@ -66,13 +66,9 @@ export function useUpdateAdminUserStatus() {
       updateAdminUserStatus(userId, body),
     // R17-D: read back after ANY outcome — a refused or conflicting change
     // must show the server's current status, not the stale one.
-    onSettled: (_data, _error, vars) => {
-      // The list view + the detail drawer for THIS user both need to
-      // refresh; invalidating the root catches every cached filter
-      // permutation in one call.
-      qc.invalidateQueries({ queryKey: adminUsersQueryKeys.root });
-      qc.invalidateQueries({ queryKey: adminUsersQueryKeys.detail(vars.userId) });
-    },
+    // The root covers the open detail and all list variants. Await that one
+    // refresh so a second click cannot act on a stale status.
+    onSettled: () => qc.invalidateQueries({ queryKey: adminUsersQueryKeys.root }),
   });
 }
 
