@@ -29,6 +29,10 @@ export interface ListBidsArgs {
   sort?: BidSortKey;
 }
 
+function providerBidScope(providerId: string) {
+  return { providerId, deletedAt: null } satisfies Prisma.BidWhereInput;
+}
+
 export interface CreateBidInput {
   // Slice 2.1 doesn't expose this through any HTTP surface — the seed
   // script is the only call site. Keeping the shape aligned with the
@@ -197,6 +201,25 @@ export class BidRepository {
     });
   }
 
+  async countByStatusForProvider(
+    providerId: string,
+    tx: PrismaTx,
+  ): Promise<Record<BidStatus, number>> {
+    const groups = await this.db(tx).bid.groupBy({
+      by: ['status'],
+      where: providerBidScope(providerId),
+      _count: { _all: true },
+    });
+    const counts: Record<BidStatus, number> = {
+      PENDING: 0,
+      ACCEPTED: 0,
+      REJECTED: 0,
+      WITHDRAWN: 0,
+    };
+    for (const group of groups) counts[group.status] = group._count._all;
+    return counts;
+  }
+
   // Provider-side cursor-paginated listing. Includes the linked
   // ServiceRequest (with category) so the my-bids screen renders
   // without an extra round-trip per row.
@@ -210,8 +233,7 @@ export class BidRepository {
     tx?: PrismaTx,
   ) {
     const where: Prisma.BidWhereInput = {
-      providerId: args.providerId,
-      deletedAt: null,
+      ...providerBidScope(args.providerId),
       ...(args.status ? { status: args.status } : {}),
     };
     return this.db(tx).bid.findMany({

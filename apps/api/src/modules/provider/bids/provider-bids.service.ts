@@ -179,7 +179,9 @@ export class ProviderBidsService {
 
   // ─── list mine ──────────────────────────────────────────────────────────────
   async list(providerUserId: string, query: ListMyBidsQuery): Promise<ListMyBidsResponse> {
-    const profile = await this.providers.findByUserId(providerUserId);
+    // Reuse the validated city centre from the marketplace projection so
+    // the first-page totals do not cost an extra round trip for distance.
+    const profile = await this.providers.findMarketplaceProfileByUserId(providerUserId);
     if (!profile) {
       throw new AppError('NOT_FOUND', 'Provider profile not found.', 404);
     }
@@ -189,12 +191,24 @@ export class ProviderBidsService {
       throw new AppError('VALIDATION_ERROR', 'Invalid cursor.', 400);
     }
     const take = Math.min(Math.max(query.limit ?? DEFAULT_PAGE_SIZE, 1), 100);
-    const rows = await this.bids.listForProvider({
+    const args = {
       providerId: profile.id,
       status: query.status,
       take: take + 1,
       cursor: query.cursor,
-    });
+    };
+    // The first page and its totals must agree even if a bid changes status
+    // mid-read. Additional pages only need the list query.
+    const [rows, statusCounts] = query.cursor
+      ? ([await this.bids.listForProvider(args)] as const)
+      : await this.tx.run(
+          (tx) =>
+            Promise.all([
+              this.bids.listForProvider(args, tx),
+              this.bids.countByStatusForProvider(profile.id, tx),
+            ]),
+          { isolationLevel: 'RepeatableRead' },
+        );
     const page = rows.slice(0, take);
     const [origin, paid] = page.length
       ? await Promise.all([
@@ -208,7 +222,7 @@ export class ProviderBidsService {
       return { ...summary, canMessage: paid && (active || summary.booking !== null) };
     });
     const nextCursor = rows.length > take ? items[items.length - 1].id : null;
-    return { items, nextCursor };
+    return { items, nextCursor, ...(statusCounts && { statusCounts }) };
   }
 
   // ─── withdraw ────────────────────────────────────────────────────────────────
