@@ -43,7 +43,10 @@ dbSuite('Backblaze private bucket via the signed API transport', () => {
         B2_RECOVER_LOCAL_PENDING: 'true',
       })[k],
   } as unknown as AppConfigService;
+  const objectName = /^hsm\/(public|portfolio-staging|restricted)\/[a-f0-9]{64}$/u;
   const server = createServer(async (req, res) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Type', 'application/octet-stream');
     const url = new URL(req.url!, 'http://127.0.0.1');
     const key = url.pathname.slice(bucket.length + 2);
     const query = url.searchParams;
@@ -69,23 +72,34 @@ dbSuite('Backblaze private bucket via the signed API transport', () => {
       return;
     }
     if (query.has('versions')) {
-      const prefix = query.get('prefix')!;
-      const entries = [...(storage.get(prefix)?.keys() ?? [])]
-        .map(
-          (id) => '<Version><Key>' + prefix + '</Key><VersionId>' + id + '</VersionId></Version>',
-        )
-        .join('');
+      const requested = query.get('prefix');
+      if (!requested || !objectName.test(requested)) {
+        res.statusCode = 400;
+        xml('<Error><Code>InvalidArgument</Code></Error>');
+        return;
+      }
+      // Never interpolate a request parameter into the XML response. Keys
+      // come only from the fixture's allowlisted, stored object names.
+      const entries: string[] = [];
+      for (const [storedName, versions] of storage) {
+        if (storedName !== requested) continue;
+        for (const id of versions.keys())
+          entries.push(
+            '<Version><Key>' + storedName + '</Key><VersionId>' + id + '</VersionId></Version>',
+          );
+      }
       xml(
-        '<ListVersionsResult><Name>MixedCaseBucket</Name><Prefix>' +
-          prefix +
-          '</Prefix><IsTruncated>false</IsTruncated>' +
-          entries +
+        '<ListVersionsResult><Name>MixedCaseBucket</Name><IsTruncated>false</IsTruncated>' +
+          entries.join('') +
           '</ListVersionsResult>',
       );
       return;
     }
-    if (!/^hsm\/(public|portfolio-staging|restricted)\/[a-f0-9]{64}$/u.test(key))
+    if (!objectName.test(key)) {
       faults.push('key');
+      res.writeHead(400).end();
+      return;
+    }
     if (req.method === 'PUT') {
       const data = await buffer(req);
       if (unavailable) {
@@ -165,6 +179,20 @@ dbSuite('Backblaze private bucket via the signed API transport', () => {
     noVersion = false;
     storage.clear();
     expect(faults).toEqual([]);
+  });
+  it('rejects invalid version filters without echoing them into XML', async () => {
+    const marker = 'invalid-filter-marker';
+    const response = await fetch(
+      'http://127.0.0.1:' +
+        (server.address() as AddressInfo).port +
+        '/' +
+        bucket +
+        '/?versions&prefix=' +
+        encodeURIComponent(marker),
+      { headers: { authorization: 'fixture/' + region + '/s3/aws4_request' } },
+    );
+    expect(response.status).toBe(400);
+    expect(await response.text()).not.toContain(marker);
   });
   async function grant(prefix: string) {
     const input = {

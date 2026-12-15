@@ -1,3 +1,4 @@
+import { makeTestSecret } from '../../../test/support/test-secrets';
 import {
   REDACTED,
   classifyKey,
@@ -9,6 +10,7 @@ import {
 } from './redaction';
 
 describe('scrubText', () => {
+  const syntheticKey = makeTestSecret('storage-logger-redaction');
   it.each([
     ['a JWT', 'jwt eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2ln here', 'eyJhbGci'],
     ['a bearer credential', 'Authorization: Bearer abcDEF123456', 'abcDEF123456'],
@@ -17,7 +19,7 @@ describe('scrubText', () => {
     ['a query token', '/reset?token=t0k3nvalue&x=1', 't0k3nvalue'],
     ['an AWS signature', '?X-Amz-Signature=abcdef0123&X-Amz-Credential=AKIAXX', 'abcdef0123'],
     ['an AWS credential', '?X-Amz-Signature=a&X-Amz-Credential=AKIAXXSECRET', 'AKIAXXSECRET'],
-    ['a B2 application key', 'B2_APPLICATION_KEY=fixture-hidden', 'fixture-hidden'],
+    ['a B2 application key', ['B2_APPLICATION_KEY', syntheticKey].join('='), syntheticKey],
     ['a key: value secret', 'password: s3cr3t!', 's3cr3t!'],
     ['a JSON-quoted secret', '{"refresh_token":"rt-123456"}', 'rt-123456'],
     ['an email', 'user Jane.Doe+x@example.org failed', 'Jane.Doe+x@example.org'],

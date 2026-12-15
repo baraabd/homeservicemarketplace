@@ -72,7 +72,12 @@ export function workspaceWorkerConfig(env: NodeJS.ProcessEnv) {
     if (Boolean(c.S3_ACCESS_KEY_ID) !== Boolean(c.S3_SECRET_ACCESS_KEY))
       throw new Error('dispute-worker-storage-credentials-incomplete');
   }
-  // An absent override selects native AWS, but is still a declared config key.
-  // Keep the strict bootstrap getter compatible without a permissive fallback.
-  return { ...c, S3_ENDPOINT: c.S3_ENDPOINT };
+  // The strict worker getter distinguishes an omitted optional value from
+  // an undeclared setting. Keep both keys present for the shared adapters.
+  return {
+    ...c,
+    S3_ENDPOINT: c.S3_ENDPOINT,
+    CLAMAV_TLS_DIR: c.CLAMAV_TLS_DIR,
+    CLAMAV_PORT: env.CLAMAV_PORT === undefined && c.CLAMAV_TLS_DIR ? 443 : c.CLAMAV_PORT,
+  };
 }
