@@ -46,11 +46,13 @@ default across repository/API/worker launches:
 4. If both are empty directories, new writes use `<repo>/.media-uploads`.
 5. If only one contains entries, that existing store is retained. Any entry,
    including a root marker or unfinished write, counts as existing storage.
-6. The single-root doctor and non-native runtimes report
+6. The single-root doctor and hosted runtimes report
    `ambiguous-default-roots` when both contain entries. Native development
    resolves eligible public images and private verification documents by
-   checking each key in both stores of its own namespace. Keep both
-   directories intact. See [local image storage](local-media.md) for details.
+   checking each key in both stores of its own namespace. Direct local
+   development can also resolve verification keys with loopback database
+   and API settings. Keep both directories intact. See
+   [local image storage](local-media.md) for details.
 
 The restricted `.restricted-uploads` namespace follows the same selection
 rules independently. It never falls back to public media. Only these two
@@ -97,7 +99,7 @@ Read the `public` namespace result when investigating portfolio photos:
 | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `marker: verified`                     | The configured root identity and namespace match. This does not certify that every database image still exists on disk.                                                                          |
 | `rootSource: legacy-workspace-default` | The existing `apps/api` root was retained; no files were moved.                                                                                                                                  |
-| `reason: ambiguous-default-roots`      | Both historical roots contain entries. Configure the intended existing absolute root. Preserve the other root until its contents are accounted for.                                              |
+| `reason: ambiguous-default-roots`      | Preserve both stores. For local IDs, [check the API revision and recovery conditions](local-media.md). Confirm the intended root before configuring a single store.                              |
 | `reason: not-a-directory`              | The configured/default path is a regular file or otherwise is not a storage directory. Correct the path without deleting user data.                                                              |
 | `reason: unavailable-default-root`     | An existing default symlink/junction no longer resolves. Reconnect or correct that location; do not silently replace it with an empty store.                                                     |
 | `outcome: denied`                      | Check the account running Node, directory permissions, read-only mounts and controlled-folder protection. Repeated browser retries cannot grant filesystem permission.                           |

@@ -14,6 +14,8 @@ import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { envSchema } from '../../src/config/env.schema';
+import { makeTestSecret } from '../support/test-secrets';
 import { ensureLocalRootMarker } from '../../src/infrastructure/storage/storage-root';
 import { localRestrictedContent } from '../../src/infrastructure/storage/local-restricted-object';
 import request from 'supertest';
@@ -82,7 +84,7 @@ d('Restricted evidence upload (real Postgres, real storage)', () => {
   const POLICY = `2099.02-${P.replace(/-$/, '')}-v1`;
 
   let storageRoot: string;
-  let nativeDevelopment = false;
+  let workspaceConfig: Record<string, unknown> | undefined;
   let lifecycleLock: HeldLock;
 
   const REQUIREMENTS = {
@@ -207,15 +209,11 @@ d('Restricted evidence upload (real Postgres, real storage)', () => {
     const prismaSvc = { client: prisma, isReady: () => true, ping: async () => true };
     // Real config values, except the storage root, which points at a temp dir
     // so the suite writes real files without touching a developer's tree.
-    const native: Record<string, unknown> = {
-      NODE_ENV: 'development',
-      APP_ENV: 'dev',
-      STORAGE_DRIVER: 'local',
-      NATIVE_LOCAL_MEDIA: true,
-    };
     const config = {
-      get: (k: string) =>
-        nativeDevelopment ? native[k] : k === 'RESTRICTED_STORAGE_DIR' ? storageRoot : undefined,
+      get: (k: string) => {
+        if (workspaceConfig) return workspaceConfig[k];
+        return k === 'RESTRICTED_STORAGE_DIR' ? storageRoot : undefined;
+      },
     };
 
     const moduleRef = await Test.createTestingModule({
@@ -520,8 +518,12 @@ d('Restricted evidence upload (real Postgres, real storage)', () => {
       });
     });
 
-    it('resumes the same identity after a 503 with two native private stores and finalizes once', async () => {
-      const repo = join(storageRoot, 'checkout');
+    it.each([
+      { mode: 'launcher', native: true },
+      { mode: 'direct', native: undefined },
+      { mode: 'direct-retry', native: false },
+    ])('stores an identity once across two private stores ($mode)', async ({ mode, native }) => {
+      const repo = join(storageRoot, mode);
       const api = join(repo, 'apps', 'api');
       const primary = join(repo, '.restricted-uploads');
       const legacy = join(api, '.restricted-uploads');
@@ -533,13 +535,27 @@ d('Restricted evidence upload (real Postgres, real storage)', () => {
       await writeFile(join(repo, 'pnpm-workspace.yaml'), 'packages: []');
       await ensureLocalRootMarker(primary, 'restricted');
       await ensureLocalRootMarker(legacy, 'restricted');
+      const previous = join(legacy, 'verification', 'previous', 'old.png');
+      await mkdir(dirname(previous), { recursive: true });
+      await writeFile(previous, PNG);
+      const local = {
+        NODE_ENV: 'development',
+        APP_ENV: 'dev',
+        STORAGE_DRIVER: 'local',
+        DATABASE_URL: 'postgresql://127.0.0.1:5432/local',
+        JWT_ACCESS_SECRET: makeTestSecret('identity-local-recovery'),
+      };
+      const { default: sharp } = await import('sharp');
+      // The XMP padding makes this synthetic PNG match the reported 641,201-byte upload.
+      const image = await sharp({
+        create: { width: 533, height: 400, channels: 3, background: '#376589' },
+      })
+        .withXmp('<x:xmpmeta xmlns:x="adobe:ns:meta/">' + ' '.repeat(50) + '</x:xmpmeta>')
+        .png({ compressionLevel: 0 })
+        .toBuffer();
       const cwd = jest.spyOn(process, 'cwd').mockReturnValue(api);
-      nativeDevelopment = true;
       try {
-        const image = Buffer.from(
-          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
-          'base64',
-        );
+        workspaceConfig = envSchema.parse({ ...local, NATIVE_LOCAL_MEDIA: native });
         const input = {
           kind: 'INDIVIDUAL_IDENTITY',
           declaredMimeType: 'image/png',
@@ -552,11 +568,23 @@ d('Restricted evidence upload (real Postgres, real storage)', () => {
         const { storageKey } = await prisma.mediaAsset.findUniqueOrThrow({
           where: { id: assetId },
         });
-        const obstruction = join(primary, 'verification');
-        await writeFile(obstruction, 'occupied');
-        const outage = await putContent(assetId, image, 'image/png').expect(503);
-        expect(outage.text).not.toContain(repo);
-        await rm(obstruction);
+        if (mode === 'launcher') {
+          const obstruction = join(primary, 'verification');
+          await writeFile(obstruction, 'occupied');
+          const outage = await putContent(assetId, image, 'image/png').expect(503);
+          expect(outage.text).not.toContain(repo);
+          await rm(obstruction);
+        } else if (mode === 'direct-retry') {
+          // Explicit single-store mode reproduces the old ambiguous-root refusal.
+          for (let attempt = 0; attempt < 4; attempt++) {
+            const outage = await putContent(assetId, image, 'image/png').expect(503);
+            expect(outage.body.error.details.reason).toBe('MEDIA_STORAGE_MISCONFIGURED');
+            expect(outage.text).not.toContain(repo);
+            expect((await prepare(input).expect(200)).body.assetId).toBe(assetId);
+          }
+          // Reopen using the actual direct-start defaults, with both stores intact.
+          workspaceConfig = envSchema.parse(local);
+        }
         const retry = await prepare(input).expect(200);
         expect(retry.body.assetId).toBe(assetId);
         await putContent(assetId, image, 'image/png').expect(200);
@@ -567,11 +595,12 @@ d('Restricted evidence upload (real Postgres, real storage)', () => {
         expect((await finalize(assetId).expect(200)).body.documentId).toBe(saved.body.documentId);
         expect(await prisma.verificationDocument.count({ where: { caseId: CASE_A } })).toBe(1);
         const content = await localRestrictedContent(join(primary, storageKey));
-        expect(await readFile(content!)).toEqual(image);
+        expect((await readFile(content!)).equals(image)).toBe(true);
+        expect(await readFile(previous)).toEqual(PNG);
         expect(await localRestrictedContent(join(legacy, storageKey))).toBeNull();
         expect(existsSync(join(repo, '.media-uploads'))).toBe(false);
       } finally {
-        nativeDevelopment = false;
+        workspaceConfig = undefined;
         cwd.mockRestore();
       }
     });

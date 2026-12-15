@@ -6,6 +6,55 @@ import { resolveLocalRoot } from './storage-root';
 
 type LocalNamespace = 'public' | 'restricted';
 
+const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+// A direct Nest start does not receive the launcher's flags. Infer local
+// development only for verification documents, never for a remote database
+// or a database URL whose query can override the host.
+function hasLocalEndpoints(config: AppConfigService): boolean {
+  try {
+    const database = new URL(config.get('DATABASE_URL'));
+    if (
+      !['postgres:', 'postgresql:'].includes(database.protocol) ||
+      !LOOPBACK.has(database.hostname) ||
+      [...database.searchParams.keys()].some((key) => /^(?:host|hostaddr|socket)$/iu.test(key))
+    )
+      return false;
+    const origin = config.get('PUBLIC_API_URL');
+    if (!origin) return true;
+    const api = new URL(origin);
+    return (
+      ['http:', 'https:'].includes(api.protocol) &&
+      LOOPBACK.has(api.hostname) &&
+      !api.username &&
+      !api.password &&
+      api.pathname === '/' &&
+      !api.search &&
+      !api.hash
+    );
+  } catch {
+    return false;
+  }
+}
+
+function nativeNamespace(
+  config: AppConfigService,
+  namespace: LocalNamespace,
+): LocalNamespace | undefined {
+  if (
+    config.get('NODE_ENV') !== 'development' ||
+    config.get('APP_ENV') !== 'dev' ||
+    config.get('STORAGE_DRIVER') !== 'local'
+  )
+    return undefined;
+  const native = config.get('NATIVE_LOCAL_MEDIA');
+  if (native === true) return namespace;
+  if (native === undefined && namespace === 'restricted' && hasLocalEndpoints(config)) {
+    return namespace;
+  }
+  return undefined;
+}
+
 /** Reject keys that could escape the storage root, hide their nature
  *  in null-byte truncation tricks, or are simply invalid. Throws so a
  *  bad key never silently produces a sensible-looking path. */
@@ -50,14 +99,7 @@ export function resolveLocalObject(
     config.get(restricted ? 'RESTRICTED_STORAGE_DIR' : 'LOCAL_STORAGE_DIR'),
     restricted ? '.restricted-uploads' : '.media-uploads',
     {
-      nativeNamespace: () =>
-        eligible &&
-        config.get('NATIVE_LOCAL_MEDIA') === true &&
-        config.get('NODE_ENV') === 'development' &&
-        config.get('APP_ENV') === 'dev' &&
-        config.get('STORAGE_DRIVER') === 'local'
-          ? namespace
-          : undefined,
+      nativeNamespace: () => (eligible ? nativeNamespace(config, namespace) : undefined),
     },
   );
   if (!legacy) return { root: canonical, path: keyPathWithinRoot(canonical, key) };

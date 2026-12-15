@@ -94,8 +94,15 @@ The API checks both locations on reads, retries and erasure. Duplicate keys,
 links in the object path or conflicting markers block the operation. Existing
 files stay in place. No identity bytes enter a public directory.
 
-The single-root doctor, non-native runtimes and other private namespaces
-still reject ambiguous roots. Regular `desktop.ini`, `Thumbs.db`, `.DS_Store`
+Direct API starts without the launcher also recover private verification keys
+when `NATIVE_LOCAL_MEDIA` is absent, the driver is local, the environment is
+`development` / `dev`, PostgreSQL is on loopback and `PUBLIC_API_URL` is
+empty or a loopback HTTP(S) origin. An explicit `false` on direct startup
+keeps the single-root rule. A configured private directory still takes
+precedence. This inference never enables public media or other private keys.
+
+The single-root doctor and hosted runtimes still reject ambiguous roots.
+Regular `desktop.ini`, `Thumbs.db`, `.DS_Store`
 and `.gitkeep` files alone do not make a second store. Valid legacy JSON
 markers with a UTF-8 byte order mark remain readable.
 
@@ -141,6 +148,22 @@ stay pending until a scanner and its worker run.
 ```powershell
 node --env-file=.env scripts/dev/review-runtime.cjs
 ```
+
+If an identity PUT still reports `ambiguous-default-roots` after an update,
+keep both private folders intact. Stop the old API and web watchers, update
+the checkout, run `pnpm install --frozen-lockfile`, and start the review
+launcher above or `pnpm --filter @homeservicemarketplace/api dev:clean`.
+From the same checkout in another terminal, run:
+
+```powershell
+node scripts/dev/api-runtime-doctor.cjs --expect-local
+pnpm --filter @homeservicemarketplace/web dev
+```
+
+The optional check compares Git HEAD with the commit recorded when the native
+watcher started. It cannot verify uncommitted changes or the built files.
+Reload the page and retry the original file. A successful upload should be
+listed once, including while its security scan is pending.
 
 For a persistent HTTP 503 check the API's `storage.fault` event. Use its
 `kind` and `outcome` to distinguish a permission problem, a conflicting
