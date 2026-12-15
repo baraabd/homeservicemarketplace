@@ -8,9 +8,16 @@ interface RequestNotesProps {
   lang: 'ar' | 'en';
   /** Bid lists only mount the full notes when the reader opens them. */
   collapsible?: boolean;
+  /** Render inside an existing card without a second panel. */
+  compact?: boolean;
 }
 
-export function RequestNotes({ description, lang, collapsible = false }: RequestNotesProps) {
+export function RequestNotes({
+  description,
+  lang,
+  collapsible = false,
+  compact = false,
+}: RequestNotesProps) {
   const headingId = useId();
   const bodyId = useId();
   const [expanded, setExpanded] = useState(false);
@@ -31,7 +38,11 @@ export function RequestNotes({ description, lang, collapsible = false }: Request
       aria-labelledby={headingId}
       data-testid="request-notes"
       dir={lang === 'ar' ? 'rtl' : 'ltr'}
-      className={`@container min-w-0 rounded-2xl border border-slate-200 bg-white px-4 text-start wrap-anywhere shadow-sm dark:border-slate-700 dark:bg-slate-900 ${collapsible ? 'mb-3 py-1.5' : 'py-3'}`}
+      className={
+        compact
+          ? '@container min-w-0 text-start wrap-anywhere'
+          : `@container min-w-0 rounded-2xl border border-slate-200 bg-white px-4 text-start wrap-anywhere shadow-sm dark:border-slate-700 dark:bg-slate-900 ${collapsible ? 'mb-3 py-1.5' : 'py-3'}`
+      }
     >
       <h2 id={headingId} className="text-base font-bold text-slate-900 dark:text-slate-50">
         {collapsible ? (
@@ -41,7 +52,7 @@ export function RequestNotes({ description, lang, collapsible = false }: Request
             aria-controls={bodyId}
             data-testid="request-notes-toggle"
             onClick={() => setExpanded(!expanded)}
-            className="flex min-h-11 w-full items-center gap-2 rounded-lg text-start text-base font-bold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
+            className={`flex min-h-11 w-full items-center gap-2 rounded-lg text-start font-bold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 ${compact ? 'text-pv-body hover:bg-pv-bg' : 'text-base'}`}
           >
             {heading}
             <ChevronDown

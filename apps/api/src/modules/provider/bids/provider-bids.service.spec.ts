@@ -148,6 +148,7 @@ function makeMocks(
       lockByUserId: jest.fn().mockResolvedValue(undefined),
       resolveOperatingCity: jest.fn().mockResolvedValue(riyadhCity()),
       findByUserId: jest.fn().mockResolvedValue(profile),
+      findMarketplaceProfileByUserId: jest.fn().mockResolvedValue(profileWithCategories),
       findByUserIdWithCategories: jest.fn().mockResolvedValue(profileWithCategories),
     } as unknown as ProviderProfileRepository,
     bids: {
@@ -156,6 +157,12 @@ function makeMocks(
       findOwnedByProvider: jest.fn().mockResolvedValue(ownedBid ?? null),
       setStatusIf: jest.fn().mockResolvedValue({ count: setStatusCount }),
       listForProvider: jest.fn().mockResolvedValue([]),
+      countByStatusForProvider: jest.fn().mockResolvedValue({
+        PENDING: 0,
+        ACCEPTED: 0,
+        REJECTED: 0,
+        WITHDRAWN: 0,
+      }),
       isCursorOwnedByProvider: jest.fn().mockResolvedValue(true),
     } as unknown as BidRepository,
     requests: {
@@ -525,6 +532,23 @@ describe('ProviderBidsService.list', () => {
     );
   });
 
+  it('uses the joined work city for estimates without a second city query', async () => {
+    const m = makeMocks();
+    const city = riyadhCity();
+    jest.mocked(m.providers.findMarketplaceProfileByUserId).mockResolvedValue({
+      ...makeProfile({ serviceAreaCityId: city.id }),
+      serviceAreaCityCenter: { lat: city.latitude!, lng: city.longitude! },
+      serviceCategories: [],
+    });
+    const request = makeRequest({ locationLat: 24.7, locationLng: 46.7 });
+    (m.bids.listForProvider as jest.Mock).mockResolvedValue([{ ...makeBid(), request }]);
+    const out = await makeService(m).list('user-provider-1', {});
+    expect(out.items[0].request).toMatchObject({ distanceKm: null, estimatedDistanceKm: 2.6 });
+    expect(m.providers.findMarketplaceProfileByUserId).toHaveBeenCalledWith('user-provider-1');
+    expect(m.providers.findByUserId).not.toHaveBeenCalled();
+    expect(m.providers.resolveOperatingCity).not.toHaveBeenCalled();
+  });
+
   it('keeps city-centre estimates distinct from actual distances on My Bids', async () => {
     const m = makeMocks();
     const request = makeRequest({
@@ -577,6 +601,15 @@ describe('ProviderBidsService.list', () => {
     expect(out.nextCursor).toBeNull();
   });
 
+  it('returns owner-wide totals even when the selected status has no bids', async () => {
+    const mocks = makeMocks();
+    const counts = { PENDING: 0, ACCEPTED: 20, REJECTED: 2, WITHDRAWN: 1 };
+    jest.mocked(mocks.bids.countByStatusForProvider).mockResolvedValue(counts);
+    const out = await makeService(mocks).list('user-provider-1', { status: 'PENDING', limit: 1 });
+    expect(out).toEqual({ items: [], nextCursor: null, statusCounts: counts });
+    expect(mocks.bids.countByStatusForProvider).toHaveBeenCalledWith('pp-1', undefined);
+  });
+
   it('emits nextCursor when more rows exist beyond the page', async () => {
     const mocks = makeMocks({});
     const rows = ['a', 'b', 'c'].map((id) => ({
@@ -610,7 +643,9 @@ describe('ProviderBidsService.list', () => {
 
   it('passes an owned cursor through to the repository', async () => {
     const mocks = makeMocks({});
-    await makeService(mocks).list('user-provider-1', { cursor: 'mine' });
+    const out = await makeService(mocks).list('user-provider-1', { cursor: 'mine' });
+    expect(out).not.toHaveProperty('statusCounts');
+    expect(mocks.bids.countByStatusForProvider).not.toHaveBeenCalled();
     expect(mocks.bids.listForProvider).toHaveBeenCalledWith(
       expect.objectContaining({ providerId: 'pp-1', cursor: 'mine' }),
     );
