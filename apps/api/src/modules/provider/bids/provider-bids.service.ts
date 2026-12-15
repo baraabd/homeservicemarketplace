@@ -186,8 +186,8 @@ export class ProviderBidsService {
 
   // ─── list mine ──────────────────────────────────────────────────────────────
   async list(providerUserId: string, query: ListMyBidsQuery): Promise<ListMyBidsResponse> {
-    // Load the verified city centre with the profile. Legacy city aliases
-    // still go through resolveDistanceOrigin's normal validation.
+    // Reuse the validated city centre from the marketplace projection so
+    // the first-page totals do not cost an extra round trip for distance.
     const profile = await this.providers.findMarketplaceProfileByUserId(providerUserId);
     if (!profile) {
       throw new AppError('NOT_FOUND', 'Provider profile not found.', 404);
@@ -198,25 +198,33 @@ export class ProviderBidsService {
       throw new AppError('VALIDATION_ERROR', 'Invalid cursor.', 400);
     }
     const take = Math.min(Math.max(query.limit ?? DEFAULT_PAGE_SIZE, 1), 100);
-    const rows = await this.bids.listForProvider({
+    const args = {
       providerId: profile.id,
       status: query.status,
       take: take + 1,
       cursor: query.cursor,
-    });
-    const page = rows.slice(0, take);
-    const [origin, access] = page.length
-      ? await Promise.all([
-          resolveDistanceOrigin(profile, this.providers),
-          this.tx.run((tx) =>
-            providerMessageAccess(
-              tx,
-              profile,
-              page.map((bid) => bid.requestId),
-            ),
-          ),
-        ])
-      : ([null, new Set<string>()] as const);
+    };
+    // Keep the first page, its owner-wide counts and message permissions on
+    // the same snapshot. Cursor pages don't need to recompute the totals.
+    const { page, statusCounts, access, nextCursor } = await this.tx.run(
+      async (tx) => {
+        const rows = await this.bids.listForProvider(args, tx);
+        const page = rows.slice(0, take);
+        const ids = page.map((bid) => bid.requestId);
+        const summary = query.cursor
+          ? undefined
+          : await this.bids.providerPageSummary(profile, ids, tx);
+        const access = await providerMessageAccess(tx, profile, ids, summary);
+        return {
+          page,
+          statusCounts: summary?.statusCounts,
+          access,
+          nextCursor: rows.length > take ? page[page.length - 1].id : null,
+        };
+      },
+      query.cursor ? undefined : { isolationLevel: 'RepeatableRead' },
+    );
+    const origin = page.length ? await resolveDistanceOrigin(profile, this.providers) : null;
     const items = page.map((row) => {
       const summary = myBidSummary(row, row.request, origin, row.booking);
       const active = row.status === 'PENDING' && row.request.status === 'OPEN_FOR_BIDS';
@@ -224,8 +232,7 @@ export class ProviderBidsService {
         ? { ...summary, ...providerMessageState(access, row.requestId) }
         : { ...summary, canMessage: false };
     });
-    const nextCursor = rows.length > take ? items[items.length - 1].id : null;
-    return { items, nextCursor };
+    return { items, nextCursor, ...(statusCounts && { statusCounts }) };
   }
 
   // ─── withdraw ────────────────────────────────────────────────────────────────

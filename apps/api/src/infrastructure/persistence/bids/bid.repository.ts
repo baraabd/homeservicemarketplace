@@ -7,6 +7,7 @@ import type {
   ProviderProfile,
 } from '@homeservicemarketplace/database';
 
+import { customerContactQuery } from '../conversations/customer-contact';
 import { capabilityInclude } from '../provider/provider-capability.query';
 import { PrismaService } from '../../prisma/prisma.service';
 
@@ -195,6 +196,27 @@ export class BidRepository {
       where: { id: bidId, providerId, deletedAt: null },
       include: { provider: true },
     });
+  }
+
+  // The totals cover every live bid by this provider, regardless of filter.
+  // The independent subquery reads contact evidence for this page only.
+  async providerPageSummary(
+    provider: Pick<ProviderProfile, 'id' | 'userId'>,
+    requestIds: readonly string[],
+    tx: PrismaTx,
+  ) {
+    type Summary = Record<BidStatus, number> & { contacted: string[] };
+    const [row] = await tx.$queryRaw<Summary[]>`
+      SELECT count(*) FILTER (WHERE status = 'PENDING')::int AS "PENDING",
+             count(*) FILTER (WHERE status = 'ACCEPTED')::int AS "ACCEPTED",
+             count(*) FILTER (WHERE status = 'REJECTED')::int AS "REJECTED",
+             count(*) FILTER (WHERE status = 'WITHDRAWN')::int AS "WITHDRAWN",
+             ARRAY(${customerContactQuery(provider, requestIds)}) AS contacted
+        FROM "Bid"
+       WHERE "providerId" = ${provider.id} AND "deletedAt" IS NULL
+    `;
+    const { contacted, ...statusCounts } = row;
+    return { statusCounts, contacted: new Set(contacted) };
   }
 
   // Provider-side cursor-paginated listing. Includes the linked

@@ -13,11 +13,13 @@ export async function providerMessageAccess(
   tx: PrismaTx,
   profile: MessagingProvider,
   requestIds: readonly string[],
-  conversationId?: string,
+  scope: { conversationId?: string; contacted?: never } | { contacted: Set<string> } = {},
 ): Promise<Set<string>> {
   if (!profile.userId || !requestIds.length) return new Set();
   if (await canMessageOnPlan(tx, profile)) return new Set(requestIds);
-  return customerContactedRequests(tx, profile, requestIds, conversationId);
+  // First-page bid totals already include this page's contact evidence.
+  if (scope.contacted) return scope.contacted;
+  return customerContactedRequests(tx, profile, requestIds, scope.conversationId);
 }
 
 export function providerMessageState(access: ReadonlySet<string>, requestId: string) {

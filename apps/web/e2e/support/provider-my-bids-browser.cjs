@@ -193,14 +193,27 @@ async function run(data) {
     await login();
     check('real password/OTP provider session');
 
-    // 2 ── The first page is the server's first page; counts say "at least".
+    // 2 ── The first page is the server's first page; totals include later pages.
     const first = await openList();
     expect(first.items).toHaveLength(data.pageSize);
     expect(first.nextCursor).toBeTruthy();
     await expect(loadMore).toHaveText('Load more');
-    await expect(page.getByTestId('provider-bids-count-accepted')).toContainText('20+');
+    expect(first.statusCounts).toEqual({ ACCEPTED: 60, PENDING: 5, REJECTED: 0, WITHDRAWN: 0 });
+    await expect(page.getByTestId('provider-bids-count-accepted')).toContainText('60');
+    await expect(page.getByTestId('provider-bids-count-all')).toContainText('65');
+    const pendingFilter = page.getByTestId('provider-bids-count-pending');
+    await expect(pendingFilter).toContainText('5');
+    await pendingFilter.focus();
+    await page.keyboard.press('Enter');
+    await expect(pendingFilter).toHaveAttribute('aria-pressed', 'true');
+    await expect(cards).toHaveCount(5);
+    await expect(page.locator('[data-status="pending"]')).toHaveCount(5);
+    await expect(loadMore).toHaveCount(0);
+    await expect(page.getByTestId('provider-bids-count-accepted')).toContainText('60');
+    await page.getByTestId('provider-bids-count-all').click();
+    await expect(cards).toHaveCount(data.pageSize);
     await layoutEvidence('en-390-first-page');
-    check('first page: 20 real bids, partial counts marked, a Load more control');
+    check('first page: 20 real bids, global totals, keyboard access to all pending bids and reset');
 
     // 3 ── An accepted bid whose booking is NOT on the first bookings page
     //      still shows its booking and opens it (before: "Waiting for booking…").

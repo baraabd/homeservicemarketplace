@@ -188,12 +188,9 @@ export class RequestInquiryPolicy {
         return { allowed: false, reason: 'PAID_PLAN_REQUIRED', phase };
       }
     } else if (expected.side !== 'SEEKER') {
-      const writable = await providerMessageAccess(
-        tx,
-        profile,
-        [requestId],
-        expected.conversationId,
-      );
+      const writable = await providerMessageAccess(tx, profile, [requestId], {
+        conversationId: expected.conversationId,
+      });
       if (!writable.has(requestId)) {
         return { allowed: false, reason: 'CUSTOMER_MESSAGE_REQUIRED', phase };
       }
