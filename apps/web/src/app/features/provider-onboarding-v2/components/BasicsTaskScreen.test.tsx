@@ -68,6 +68,7 @@ afterEach(() => {
   mock.restore();
   window.localStorage.clear();
   vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
 /** The chrome's save line, mounted exactly as `OnboardingTaskScreen` mounts it. */
@@ -604,6 +605,72 @@ describe('BasicsTaskScreen — private identity photo', () => {
     expect(mock.history.post).toHaveLength(0);
   });
 
+  it('does not request another image when a saved ID exists, unless replacement is explicit', async () => {
+    const saved = { ...identity, id: 'existing', scanState: 'CLEAN', superseded: false };
+    mock.onGet(caseUrl).reply(200, { case: { ...draftCase, documents: [saved] } });
+    renderScreen(DRAFT(), 'ar');
+    expect(await screen.findByText(IDENTITY_COPY.ar.scanned)).toBeInTheDocument();
+    expect(screen.queryByTestId('identity-input-gallery')).toBeNull();
+    fireEvent.click(screen.getByTestId('identity-replace'));
+    expect(screen.getByTestId('identity-input-gallery')).toBeEnabled();
+    expect(mock.history.post).toHaveLength(0);
+  });
+
+  it('reconciles an interrupted finalize against the saved document before offering a retry', async () => {
+    mock.onGet(caseUrl).reply(200, { case: draftCase });
+    mock.onPost(`${evidence}/private/finalize`).reply(() => {
+      const uploaded = { ...identity, id: 'saved', scanState: 'PENDING', superseded: false };
+      mock.onGet(caseUrl).reply(200, { case: { ...draftCase, documents: [uploaded] } });
+      return [503, {}];
+    });
+    renderScreen();
+    await screen.findByTestId('identity-input-gallery');
+    pick();
+    expect(await screen.findByText(SCAN_STATE_LABELS.en.PENDING)).toBeInTheDocument();
+    expect(screen.getByTestId('tracked-uploads')).toHaveTextContent('idle');
+    expect(screen.queryByTestId('identity-retry')).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(mock.history.put).toHaveLength(1);
+  });
+
+  it('retries the same private image once after a storage outage during PUT', async () => {
+    mock.onPost(caseUrl).reply(() => {
+      mock.onGet(caseUrl).reply(200, { case: draftCase });
+      return [201, { case: draftCase, created: true }];
+    });
+    const put = vi.spyOn(api, 'put');
+    let count = 0;
+    mock.onPut(`${evidence}/private/content`).reply(() => {
+      if (++count === 1)
+        return [
+          503,
+          {
+            error: { message: 'internal path', details: { reason: 'MEDIA_STORAGE_UNAVAILABLE' } },
+          },
+        ];
+      return [200, {}];
+    });
+    mock.onPost(`${evidence}/private/finalize`).reply(() => {
+      const uploaded = { ...identity, id: 'saved', scanState: 'PENDING', superseded: false };
+      mock.onGet(caseUrl).reply(200, { case: { ...draftCase, documents: [uploaded] } });
+      return [201, { documentId: uploaded.id, scanState: 'PENDING' }];
+    });
+    renderScreen(DRAFT(), 'ar');
+    await screen.findByTestId('identity-input-gallery');
+    pick();
+    expect(await screen.findByRole('alert')).toHaveTextContent(UI_COPY.ar.uploadUnavailable);
+    expect(document.body.textContent).not.toContain('internal path');
+    expect(mock.history.put).toHaveLength(1);
+    expect(mock.history.post.filter((r) => r.url?.endsWith('/finalize'))).toHaveLength(0);
+    fireEvent.click(screen.getByTestId('identity-retry'));
+    expect(await screen.findByText(SCAN_STATE_LABELS.ar.PENDING)).toBeInTheDocument();
+    expect(mock.history.post.filter((r) => r.url === caseUrl)).toHaveLength(1);
+    expect(mock.history.put).toHaveLength(2);
+    expect(put.mock.calls[1][1]).toBe(photo);
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByTestId('identity-input-gallery')).toBeNull();
+  });
+
   it('keeps failure visible until a successful retry and never presents a clean scan as approval', async () => {
     mock.onGet(caseUrl).reply(200, { case: draftCase });
     mock.onPost(`${evidence}/private/finalize`).replyOnce(503);
@@ -616,7 +683,7 @@ describe('BasicsTaskScreen — private identity photo', () => {
     await screen.findByTestId('identity-input-gallery');
     pick();
     await waitFor(() => expect(screen.getByTestId('tracked-uploads')).toHaveTextContent('failed'));
-    expect(screen.getByRole('alert')).toHaveTextContent(UI_COPY.en.uploadFailed);
+    expect(screen.getByRole('alert')).toHaveTextContent(UI_COPY.en.uploadUnavailable);
     const retry = screen.getByTestId('identity-retry');
     await waitFor(() => expect(retry).toBeEnabled());
     fireEvent.click(retry);

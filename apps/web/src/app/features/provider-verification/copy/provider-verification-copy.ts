@@ -69,8 +69,8 @@ export const STATE_COPY: Record<Lang, Record<VerificationViewState, StateCopy>> 
       cta: 'Add a document',
     },
     SCANNING: {
-      title: 'Files awaiting a security check',
-      body: 'Your files are waiting for the security check. This page updates automatically. After the check succeeds, send your documents for review. If the status does not change, contact support.',
+      title: 'We received your documents',
+      body: 'No need to upload them again. This page updates automatically after the security check. Once the files pass, you can send them for review.',
       cta: null,
     },
     SCAN_RETRY_PENDING: {
@@ -156,8 +156,8 @@ export const STATE_COPY: Record<Lang, Record<VerificationViewState, StateCopy>> 
       cta: 'إضافة مستند',
     },
     SCANNING: {
-      title: 'ملفاتك بانتظار فحص الأمان',
-      body: 'ملفاتك بانتظار فحص الأمان. تُحدّث هذه الصفحة تلقائيًا. بعد نجاح الفحص، أرسل مستنداتك للمراجعة. إذا لم تتغير الحالة، تواصل مع الدعم.',
+      title: 'استلمنا مستنداتك',
+      body: 'لا حاجة إلى رفعها مجدداً. تتحدّث الحالة تلقائياً بعد الفحص الأمني. عند اجتياز الفحص، يمكنك إرسال المستندات للمراجعة.',
       cta: null,
     },
     SCAN_RETRY_PENDING: {
@@ -338,6 +338,16 @@ export const UI_COPY: Record<Lang, Record<string, string>> = {
     applicationNext:
       'Your identity documents are with our team. Return to your application to complete any remaining steps and send it for review.',
     uploadFailed: 'We could not upload this document. Try again.',
+    uploadUnavailable:
+      'Document uploads are temporarily unavailable. You can try again with the same file.',
+    uploadStorageBlocked:
+      'We couldn’t save your document in private storage. Keep your file and contact support if this continues.',
+    uploadInvalid: 'Choose a readable JPG, PNG or PDF file.',
+    uploadTooLarge: 'Choose a smaller JPG, PNG or PDF file.',
+    uploadLimit: 'You reached the document limit. Contact support if another file is required.',
+    uploadRestricted: 'This document can no longer be uploaded. Check your verification status.',
+    uploadHint: 'JPG, PNG or PDF. Only the verification team can review your document.',
+    savingUpload: 'Saving your document…',
     resubmit: 'Send updates for review',
     retry: 'Try again',
     refresh: 'Refresh status',
@@ -369,6 +379,15 @@ export const UI_COPY: Record<Lang, Record<string, string>> = {
     applicationNext:
       'مستندات هويتك لدى فريقنا. عد إلى طلب الانضمام لاستكمال الخطوات المتبقية وإرساله للمراجعة.',
     uploadFailed: 'تعذر رفع هذا المستند. أعد المحاولة.',
+    uploadUnavailable: 'خدمة رفع المستندات غير متاحة حالياً. يمكنك إعادة المحاولة بالملف نفسه.',
+    uploadStorageBlocked:
+      'تعذّر حفظ المستند في مساحة التخزين الخاصة. احتفظ بالملف وتواصل مع الدعم إذا استمر الخطأ.',
+    uploadInvalid: 'اختر ملفاً واضحاً بصيغة JPG أو PNG أو PDF.',
+    uploadTooLarge: 'اختر ملفاً أصغر بصيغة JPG أو PNG أو PDF.',
+    uploadLimit: 'بلغت الحد الأقصى للمستندات. تواصل مع الدعم إذا طُلب منك مستند آخر.',
+    uploadRestricted: 'لم يعد رفع هذا المستند متاحاً. راجع حالة التوثيق.',
+    uploadHint: 'اختر ملفاً بصيغة JPG أو PNG أو PDF. يراجع مستندك فريق التوثيق فقط.',
+    savingUpload: 'جارٍ حفظ المستند…',
     resubmit: 'إرسال التعديلات للمراجعة',
     retry: 'أعد المحاولة',
     refresh: 'تحديث الحالة',

@@ -1,8 +1,7 @@
 import { join, parse, sep } from 'node:path';
 import { tmpdir } from 'node:os';
 import type { AppConfigService } from '../../config/app-config.service';
-import { LocalDiskStorageAdapter } from './local-disk-storage.adapter';
-import { LocalDiskRestrictedStorageAdapter } from './local-disk-restricted-storage.adapter';
+import { resolveLocalObject } from './local-storage-key';
 
 /** Path resolution only: no files or markers are written at the filesystem root. */
 describe.each(['public', 'restricted'] as const)('%s local storage path containment', (kind) => {
@@ -13,10 +12,7 @@ describe.each(['public', 'restricted'] as const)('%s local storage path containm
           ? root
           : undefined,
     } as unknown as AppConfigService;
-    if (kind === 'public') return new LocalDiskStorageAdapter(config).absolutePathForKey(key);
-    const adapter = new LocalDiskRestrictedStorageAdapter(config);
-    const resolve = Reflect.get(adapter, 'absolutePathForKey') as (key: string) => string;
-    return resolve.call(adapter, key);
+    return resolveLocalObject(config, kind, key).path;
   }
 
   it('resolves a valid key under the native filesystem root without doubling its separator', () => {

@@ -25,8 +25,8 @@ pnpm --filter @homeservicemarketplace/web dev
 `pnpm dev` also uses the same API launcher. API `dev`, `dev:fast`, and
 `dev:clean` explicitly set `STORAGE_DRIVER=local` and set `PUBLIC_API_URL` to
 `http://localhost:<PORT>` for the API process. The port follows the same API
-environment precedence as the web dev server. The launcher also enables
-`NATIVE_LOCAL_MEDIA` for the public adapter. Old S3 or remote URL settings in
+environment precedence as the web dev server. The launcher enables
+`NATIVE_LOCAL_MEDIA` for public images and private verification documents. Old S3 or remote URL settings in
 an env file cannot redirect this native development upload to a cloud service.
 The launcher does not edit env files, databases, or saved images.
 
@@ -86,8 +86,16 @@ folders, cross a junction, or use a store marked for restricted documents.
 A conflict on one file does not prevent independent uploads. No files are
 moved or merged.
 
-Restricted identity storage, single-root diagnostics and non-native runtimes
-still reject two populated roots. Regular `desktop.ini`, `Thumbs.db`, `.DS_Store`
+Identity uploads use the same local-only rule within their own two locations,
+`<project>/.restricted-uploads` and `<project>/apps/api/.restricted-uploads`.
+When both contain data, each must carry a valid restricted marker or a legacy
+`verification/` directory. A new verification file goes to the project root.
+The API checks both locations on reads, retries and erasure. Duplicate keys,
+links in the object path or conflicting markers block the operation. Existing
+files stay in place. No identity bytes enter a public directory.
+
+The single-root doctor, non-native runtimes and other private namespaces
+still reject ambiguous roots. Regular `desktop.ini`, `Thumbs.db`, `.DS_Store`
 and `.gitkeep` files alone do not make a second store. Valid legacy JSON
 markers with a UTF-8 byte order mark remain readable.
 
@@ -112,10 +120,32 @@ up a local environment. Existing flat files remain readable. Transient Windows
 sharing errors during publication receive up to three short retries.
 
 The API retires expired preparations when a provider starts another upload.
+Selecting a different file type after a cancelled or invalid transfer also
+renews an empty preparation so the scanner sees the correct extension.
 If an earlier attempt reserved different bytes for the same document, the
 client requests one replacement for that exact pending upload. The API checks
 ownership and the case state under a lock. Previously finalized documents
 remain protected. Failures carry a bounded storage reason for technical review.
+
+In both the basics and verification screens the provider can retry a failed
+transfer with the same file while the screen remains open. Once attached, a
+document waiting for its security check stays in the document list. Reopening
+either screen reads the same case. Only the scanner can decide the outcome.
+
+For a real local security check, start Docker Desktop and the local database
+and Redis, then run the following command **instead of** the normal API
+watcher. It uses the existing local review launcher and a ClamAV container.
+The default development configuration leaves the scanner off, so uploads
+stay pending until a scanner and its worker run.
+
+```powershell
+node --env-file=.env scripts/dev/review-runtime.cjs
+```
+
+For a persistent HTTP 503 check the API's `storage.fault` event. Use its
+`kind` and `outcome` to distinguish a permission problem, a conflicting
+location and a temporary outage. Keep private documents and file paths out
+of support reports.
 
 ## Verification
 

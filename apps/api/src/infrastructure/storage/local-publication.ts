@@ -6,11 +6,15 @@ import { setTimeout as delay } from 'node:timers/promises';
  * briefly. Always retry the *same* atomic rename, never remove the destination
  * or fall back to writing into it. Callers verify any concurrent winner.
  */
-export async function publishLocalDirectory(staged: string, target: string): Promise<void> {
+export function publishLocalDirectory(staged: string, target: string): Promise<void> {
+  return retryLocalOperation(() => rename(staged, target));
+}
+
+/** Only for idempotent operations or an atomic, exclusive publication. */
+export async function retryLocalOperation<T>(run: () => Promise<T>): Promise<T> {
   for (let attempt = 0; ; attempt++) {
     try {
-      await rename(staged, target);
-      return;
+      return await run();
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code;
       if (attempt >= 3 || (code !== 'EPERM' && code !== 'EBUSY')) throw error;

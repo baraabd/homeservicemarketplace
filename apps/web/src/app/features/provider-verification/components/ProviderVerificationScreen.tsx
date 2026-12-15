@@ -2,19 +2,21 @@ import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { isAxiosError } from 'axios';
 import { useNavigate } from 'react-router';
-import type { VerificationDocumentKindCode } from '@homeservicemarketplace/contracts';
+import type { ProviderVerificationRequirement } from '@homeservicemarketplace/contracts';
 
 import { useLang } from '../../../i18n/LanguageContext';
 import { Button } from '../../../components/ds/Button';
 import { Badge } from '../../../components/ui/badge';
-import { Progress } from '../../../components/ui/progress';
+import { LockKeyhole } from 'lucide-react';
+import { EvidenceUploadFeedback } from './EvidenceUploadFeedback';
+import { EVIDENCE_FILES, useEvidenceUpload } from '../useEvidenceUpload';
 import { Skeleton } from '../../../components/ui/skeleton';
 import { useProviderProfile } from '../../../hooks/provider/useProviderProfile';
 import { isProviderOnboardingV2Enabled } from '../../../../lib/feature-flags';
+import { providerQueryKeys } from '../../../../lib/provider/query-keys';
 import {
   startVerificationCase,
   submitVerificationCase,
-  uploadEvidence,
 } from '../../../../lib/provider/provider-verification-api';
 import {
   DOCUMENT_KIND_LABELS,
@@ -37,15 +39,14 @@ import { VerificationAxisBadges } from './VerificationAxisBadges';
 // precedence, and its own test proves all fourteen states are reachable and
 // that a suspended provider is never shown an upload button.
 //
-// REUSED: `ds/Button`, `ui/{badge,progress,skeleton}`, `useLang`, the existing
+// REUSED: `ds/Button`, `ui/{badge,skeleton}`, `useLang`, the existing
 // `useProviderProfile` query, and the reviewer surface's DOCUMENT_KIND_LABELS
 // and SCAN_STATE_LABELS. The visual language — gradient header card, rounded
 // corners, Cairo for Arabic — is lifted from ProviderStatusState so this screen
 // belongs to the same app rather than looking like a bolt-on.
 
 const CASE_KEY = VERIFICATION_CASE_QUERY_KEY;
-const CAPS_KEY = ['provider', 'verification', 'capabilities'] as const;
-const ACCEPTED = 'image/jpeg,image/png,application/pdf';
+const CAPS_KEY = providerQueryKeys.capabilities.get();
 
 type ApplicationCorrection = 'profileRequired' | 'termsRequired' | 'profileAndTermsRequired';
 
@@ -92,10 +93,18 @@ export function ProviderVerificationScreen({
   const { capsQuery, caseQuery, canReadCase, loading, failed, verificationCase, view, retry } =
     useVerificationCase(profileQuery.data?.profile ?? null);
 
-  const [progress, setProgress] = useState<number | null>(null);
+  /** Mount the programmatic picker only where uploading is permitted.
+   * Visible Add/Replace buttons select the document target before opening it. */
+  const canUpload =
+    view.canManageVerification &&
+    view.uploadTarget !== null &&
+    (view.state === 'EVIDENCE_REQUIRED' ||
+      view.state === 'EVIDENCE_UNUSABLE' ||
+      view.state === 'CHANGES_REQUESTED' ||
+      view.state === 'READY_TO_SUBMIT');
+  const upload = useEvidenceUpload({ current: verificationCase, enabled: canUpload });
   const [errorText, setErrorText] = useState<string | null>(null);
-  const [pendingKind, setPendingKind] = useState<VerificationDocumentKindCode | null>(null);
-  const [pendingCategory, setPendingCategory] = useState<string | null>(null);
+  const pending = useRef<{ caseId: string; slot: ProviderVerificationRequirement } | null>(null);
   const [offline, setOffline] = useState(
     typeof navigator === 'undefined' ? false : !navigator.onLine,
   );
@@ -133,7 +142,7 @@ export function ProviderVerificationScreen({
     onError: (error) => setErrorText(t[applicationCorrectionFrom(error) ?? 'submitFailed']),
   });
 
-  const busy = startMut.isPending || submitMut.isPending || progress !== null;
+  const busy = startMut.isPending || submitMut.isPending || upload.progress !== null;
   useEffect(() => {
     onBusyChange?.(busy);
   }, [busy, onBusyChange]);
@@ -203,29 +212,10 @@ export function ProviderVerificationScreen({
       : STATE_COPY[lang][view.state];
   const primaryLabel = canOpenWorkspace ? t.openWorkspace : copy.cta;
 
-  async function onFileChosen(file: File) {
-    if (!pendingKind || !view.canManageVerification || busy || offline) return;
-    setErrorText(null);
-    setProgress(0);
-    try {
-      await uploadEvidence({
-        file,
-        kind: pendingKind,
-        serviceCategoryId: pendingCategory,
-        onProgress: setProgress,
-      });
-      invalidate();
-      setPendingKind(null);
-      setPendingCategory(null);
-    } catch {
-      // Deliberately generic: the upload routes refuse with codes about file
-      // shape, and a provider on a phone needs "try again" far more than a
-      // taxonomy. The specific refusals they CAN act on arrive as scan states
-      // on the document list below.
-      setErrorText(t.uploadFailed);
-    } finally {
-      setProgress(null);
-    }
+  function openPicker(slot: ProviderVerificationRequirement) {
+    if (!verificationCase || !canUpload || busy || offline) return;
+    pending.current = { caseId: verificationCase.id, slot };
+    fileInput.current?.click();
   }
 
   function primaryAction() {
@@ -255,9 +245,7 @@ export function ProviderVerificationScreen({
         const first = view.uploadTarget;
         // Never invent a document kind when the server supplied no target.
         if (!first) return;
-        setPendingKind(first.kind);
-        setPendingCategory(first.serviceCategoryId);
-        fileInput.current?.click();
+        openPicker(first);
         return;
       }
       default:
@@ -283,17 +271,9 @@ export function ProviderVerificationScreen({
     view.outstanding.length === 0 &&
     view.availableActions.includes('submit');
 
-  /** Mount the programmatic picker only where uploading is permitted.
-   * Visible Add/Replace buttons select the document target before opening it. */
-  const canUpload =
-    view.canManageVerification &&
-    view.uploadTarget !== null &&
-    (view.state === 'EVIDENCE_REQUIRED' ||
-      view.state === 'EVIDENCE_UNUSABLE' ||
-      view.state === 'CHANGES_REQUESTED');
   const canRunPrimaryAction =
     navigationHref !== null ||
-    canUpload ||
+    (canUpload && view.state !== 'READY_TO_SUBMIT') ||
     (view.canManageVerification &&
       (view.state === 'NOT_STARTED' ||
         view.state === 'REJECTED' ||
@@ -316,7 +296,7 @@ export function ProviderVerificationScreen({
       style={{ fontFamily: lang === 'ar' ? "'Cairo', 'Inter', sans-serif" : "'Inter', sans-serif" }}
     >
       {/* The headline card, in the Provider app's existing visual language. */}
-      <header className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-blue-600 via-indigo-600 to-purple-700 px-5 py-6">
+      <header className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-blue-700 via-indigo-700 to-purple-800 px-5 py-6">
         <div className="absolute -top-6 -end-6 h-28 w-28 rounded-full bg-white/10" />
         <div className="relative">
           {/* aria-live so a provider using a screen reader hears the state
@@ -328,9 +308,7 @@ export function ProviderVerificationScreen({
           >
             {copy.title}
           </h2>
-          <p className="mt-1.5 text-white/75" style={{ fontSize: '13px', lineHeight: 1.55 }}>
-            {copy.body}
-          </p>
+          <p className="mt-2 text-sm leading-6 text-white">{copy.body}</p>
         </div>
       </header>
 
@@ -387,11 +365,14 @@ export function ProviderVerificationScreen({
       )}
 
       {/* What is still needed. */}
-      {view.outstanding.length > 0 && (
-        <section aria-label={t.requirementsHeading} className="space-y-1">
-          <h3 className="text-sm font-semibold">{t.requirementsHeading}</h3>
-          <ul className="space-y-1" data-testid="verification-requirements">
-            {view.outstanding.map((r, i) => (
+      {canUpload && view.needsUpload.length > 0 && (
+        <section
+          aria-label={t.requirementsHeading}
+          className="space-y-2 rounded-xl border border-pv-border bg-pv-surface p-4"
+        >
+          <h3 className="text-sm font-semibold text-pv-muted">{t.requirementsHeading}</h3>
+          <ul className="space-y-1 font-bold text-pv-text" data-testid="verification-requirements">
+            {view.needsUpload.map((r, i) => (
               <li key={`${r.kind}-${r.serviceCategoryId ?? 'none'}-${i}`} className="text-sm">
                 {DOCUMENT_KIND_LABELS[lang][r.kind]}
               </li>
@@ -441,11 +422,7 @@ export function ProviderVerificationScreen({
                       variant="secondary"
                       tone="provider"
                       state={busy || offline ? 'disabled' : 'default'}
-                      onClick={() => {
-                        setPendingKind(d.kind);
-                        setPendingCategory(d.serviceCategoryId);
-                        fileInput.current?.click();
-                      }}
+                      onClick={() => openPicker(d)}
                     >
                       {t.replace}
                       <span className="sr-only">: {DOCUMENT_KIND_LABELS[lang][d.kind]}</span>
@@ -457,26 +434,32 @@ export function ProviderVerificationScreen({
         )}
       </section>
 
-      {progress !== null && (
-        <div data-testid="verification-progress">
-          <Progress value={progress} aria-label={t.submitting} />
-          <p className="text-xs text-muted-foreground">{progress}%</p>
-        </div>
+      {canUpload && view.state !== 'READY_TO_SUBMIT' && (
+        <p className="flex items-start gap-2 text-pv-label leading-pv-panel text-pv-muted">
+          <LockKeyhole className="mt-1 shrink-0" size={16} aria-hidden="true" />
+          {t.uploadHint}
+        </p>
       )}
+      <EvidenceUploadFeedback lang={lang} upload={upload} disabled={busy || offline} />
 
       {canUpload && (
         <input
           ref={fileInput}
           type="file"
-          accept={ACCEPTED}
+          accept={EVIDENCE_FILES.join(',')}
           // Keyboard and assistive-technology users use the visible buttons,
           // which establish a document target before opening the file picker.
           hidden
           aria-label={t.uploadLabel}
           onChange={(e) => {
             const file = e.target.files?.[0];
-            if (file) void onFileChosen(file);
+            const selection = pending.current;
+            pending.current = null;
             e.target.value = '';
+            if (!file || !selection || selection.caseId !== verificationCase?.id || busy || offline)
+              return;
+            setErrorText(null);
+            upload.pick(file, selection.slot);
           }}
         />
       )}

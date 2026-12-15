@@ -21,13 +21,23 @@ export function identityRequirement(current: ProviderVerificationCase | null) {
     : null;
 }
 
+export function currentDocument(
+  current: ProviderVerificationCase | null,
+  target: ProviderVerificationRequirement | null,
+) {
+  if (!target || !Array.isArray(current?.documents)) return null;
+  return (
+    current.documents.find(
+      (doc) =>
+        !doc.superseded &&
+        doc.kind === target.kind &&
+        doc.serviceCategoryId === target.serviceCategoryId,
+    ) ?? null
+  );
+}
+
 export function currentIdentityDocument(current: ProviderVerificationCase | null) {
-  const target = identityRequirement(current);
-  return target && Array.isArray(current?.documents)
-    ? (current.documents.find(
-        (doc) => !doc.superseded && doc.kind === target.kind && isIdentity(doc),
-      ) ?? null)
-    : null;
+  return currentDocument(current, identityRequirement(current));
 }
 
 /** Never reveal a cached case or issue a restricted request until this visit's

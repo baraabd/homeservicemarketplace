@@ -46,9 +46,11 @@ default across repository/API/worker launches:
 4. If both are empty directories, new writes use `<repo>/.media-uploads`.
 5. If only one contains entries, that existing store is retained. Any entry,
    including a root marker or unfinished write, counts as existing storage.
-6. If both contain entries in different directories, resolution refuses with
-   `ambiguous-default-roots`. Set the intended absolute directory explicitly
-   after inspecting the existing files; do not delete either location.
+6. The single-root doctor and non-native runtimes report
+   `ambiguous-default-roots` when both contain entries. Native development
+   resolves eligible public images and private verification documents by
+   checking each key in both stores of its own namespace. Keep both
+   directories intact. See [local image storage](local-media.md) for details.
 
 The restricted `.restricted-uploads` namespace follows the same selection
 rules independently. It never falls back to public media. Only these two

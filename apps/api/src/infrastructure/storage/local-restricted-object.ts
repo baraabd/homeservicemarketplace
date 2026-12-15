@@ -1,6 +1,6 @@
 import { copyFile, link, lstat, mkdtemp, rm, rmdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { publishLocalDirectory } from './local-publication';
+import { publishLocalDirectory, retryLocalOperation } from './local-publication';
 import { RestrictedObjectAlreadyExistsError } from './restricted-object-storage.port';
 
 // Some Windows and mounted development volumes support atomic directory
@@ -33,7 +33,7 @@ export async function publishRestrictedObject(source: string, target: string): P
   if (await localRestrictedContent(target)) throw new RestrictedObjectAlreadyExistsError();
   const staged = await mkdtemp(join(dirname(target), '.evidence-stage-'));
   try {
-    await copyFile(source, join(staged, CONTENT));
+    await retryLocalOperation(() => copyFile(source, join(staged, CONTENT)));
     try {
       await publishLocalDirectory(staged, target);
     } catch (error) {

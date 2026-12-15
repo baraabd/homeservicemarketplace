@@ -18,6 +18,8 @@ import {
 jest.mock('node:fs/promises', () => ({
   ...jest.requireActual('node:fs/promises'),
   readFile: jest.fn(jest.requireActual('node:fs/promises').readFile),
+  rm: jest.fn(jest.requireActual('node:fs/promises').rm),
+  copyFile: jest.fn(jest.requireActual('node:fs/promises').copyFile),
   rename: jest.fn(jest.requireActual('node:fs/promises').rename),
   link: jest.fn(async () => {
     throw Object.assign(new Error('unsupported-volume'), { code: 'ENOTSUP' });
@@ -81,6 +83,31 @@ describe('portable local root provisioning', () => {
       expect(await fs.readdir(join(root, 'verification', 'owner'))).toEqual([]);
     },
   );
+
+  it('survives a temporary camera-file lock and does not report a false failure after publication', async () => {
+    const storage = new LocalDiskRestrictedStorageAdapter({ get: () => root } as never);
+    const key = 'verification/owner/photo.png';
+    const sourcePath = join(root, 'temporary');
+    await ensureLocalRootMarker(root, 'restricted');
+    await fs.writeFile(sourcePath, 'original');
+    jest
+      .mocked(fs.copyFile)
+      .mockRejectedValueOnce(Object.assign(new Error('busy'), { code: 'EBUSY' }));
+    const realRm = jest.requireActual<typeof fs>('node:fs/promises').rm;
+    const cleanup = jest.spyOn(fs, 'rm').mockImplementation(async (path, options) => {
+      if (path === sourcePath) throw Object.assign(new Error('temporary lock'), { code: 'EPERM' });
+      return realRm(path, options);
+    });
+    try {
+      await storage.putObjectFromFile({ key, sourcePath, sizeBytes: 8, contentType: 'image/png' });
+      expect(await storage.head(key)).toEqual({ sizeBytes: 8 });
+      expect(jest.mocked(fs.copyFile)).toHaveBeenCalledTimes(2);
+      expect(cleanup.mock.calls.filter(([path]) => path === sourcePath)).toHaveLength(4);
+      expect(await fs.readFile(join(root, key, '.content'), 'utf8')).toBe('original');
+    } finally {
+      cleanup.mockImplementation(realRm);
+    }
+  });
 
   it('does not replace legacy flat files on a non-linking volume', async () => {
     const storage = new LocalDiskRestrictedStorageAdapter({ get: () => root } as never);
