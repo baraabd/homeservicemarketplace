@@ -25,7 +25,16 @@ function decodePlan(row: PlanRow | null): AnnualPlan {
   const result = annualPlanSchema.safeParse(row.value);
   if (!result.success || row.version !== result.data.version || row.code !== result.data.code)
     return invalidCatalog();
-  return result.data;
+  // Version 1 is the factory catalog. Every admin edit increments the revision,
+  // so even an explicit one-slot override takes precedence over these defaults.
+  const plan = result.data;
+  if (
+    plan.version === 1 &&
+    (plan.code === 'pro' || plan.code === 'pro_plus') &&
+    plan.maxConcurrentActiveJobs === 1
+  )
+    return { ...plan, maxConcurrentActiveJobs: 3 };
+  return plan;
 }
 
 export async function readAnnualPlan(tx: PrismaTx, code: AnnualPlanCode): Promise<AnnualPlan> {

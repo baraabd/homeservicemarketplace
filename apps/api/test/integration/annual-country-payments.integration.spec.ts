@@ -442,6 +442,10 @@ describeDatabase('Country-specific annual purchases (HTTP, private storage and P
       await renew(gold.simulation!.endsAt).expect(409);
       const silver = await grant('pro', silverVersion, gold.version);
       const end = silver.simulation!.endsAt;
+      const profile = await db.prisma.providerProfile.findUniqueOrThrow({ where: { id: trial } });
+      const access = (await loadMapAccess(db.prisma, [profile])).get(trial);
+      expect(access?.plan).toMatchObject({ code: 'pro', maxConcurrentActiveJobs: 3 });
+      expect((await catalog(trial)).current).toEqual(access?.plan);
       await renew().expect(409);
       await renew('2099-01-01T00:00:00.000Z').expect(409);
       process.env.APP_ENV = 'staging';

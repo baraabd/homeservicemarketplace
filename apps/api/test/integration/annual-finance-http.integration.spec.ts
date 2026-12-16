@@ -136,6 +136,24 @@ gated('Annual finance REST round trip', () => {
       }),
     ).rejects.toThrow('append only');
   });
+  it('keeps an explicit single-slot admin override on top of the original Gold catalog', async () => {
+    const { plans } = (await request(http).get(admin).set(headers).expect(200))
+      .body as AnnualCatalog;
+    const gold = plans.find((plan) => plan.code === 'pro_plus')!;
+    expect(gold.maxConcurrentActiveJobs).toBe(3);
+    const updated = await request(http)
+      .put(admin + '/pro_plus')
+      .set(headers)
+      .send({ plan: { ...gold, maxConcurrentActiveJobs: 1 }, reason: 'One job per provider' })
+      .expect(200);
+    expect(updated.body).toMatchObject({ version: gold.version + 1, maxConcurrentActiveJobs: 1 });
+    const provider = await request(http).get(mine).set('x-test-actor', 'provider').expect(200);
+    expect(provider.body.plans).toContainEqual(updated.body);
+    expect((await request(http).get(admin).set(headers).expect(200)).body.plans).toContainEqual(
+      updated.body,
+    );
+  });
+
   it('protects unpublished recipient details and publishes only an enabled version', async () => {
     const { shamCash } = (await request(http).get(admin).set(headers).expect(200))
       .body as AnnualCatalog;
