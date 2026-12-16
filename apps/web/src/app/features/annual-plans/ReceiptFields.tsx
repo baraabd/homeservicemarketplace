@@ -1,4 +1,3 @@
-import { useEffect, useState } from 'react';
 import { Camera, ImagePlus } from 'lucide-react';
 import { normalizeDecimalDigits } from '../../../lib/normalize-decimal-digits';
 import { RequestMediaGallery } from '../../components/ds/RequestMediaGallery';
@@ -11,6 +10,7 @@ interface ReceiptFieldsProps {
   invalidFile: boolean;
   onFile: (value: File) => void;
   file?: File;
+  preview?: string;
   office: boolean;
 }
 
@@ -19,20 +19,13 @@ export function ReceiptFields({
   onReference,
   invalidRef,
   file,
+  preview,
   onFile,
   invalidFile,
   office,
 }: ReceiptFieldsProps) {
   const { lang } = useLang();
   const ar = lang === 'ar';
-  const [preview, setPreview] = useState<string>();
-  useEffect(
-    () => () => {
-      if (preview) URL.revokeObjectURL(preview);
-    },
-    [preview],
-  );
-
   return (
     <>
       <label>
@@ -80,7 +73,6 @@ export function ReceiptFields({
                 const attachment = event.target.files?.[0];
                 if (!attachment) return;
                 onFile(attachment);
-                setPreview(URL.createObjectURL(attachment));
                 event.target.value = '';
               }}
             />

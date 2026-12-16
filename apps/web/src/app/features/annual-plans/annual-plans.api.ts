@@ -60,6 +60,7 @@ export interface Payments {
   proofs: Proof[];
   scannerReady: boolean;
   manualReviewEnabled?: boolean;
+  manualReviewBlocked?: boolean;
   legacyMembershipActive?: boolean;
   blockedByOtherEnvironment?: boolean;
   paymentMode?: AnnualCatalog['paymentMode'];

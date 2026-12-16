@@ -86,7 +86,7 @@ describeDatabase('Country-specific annual purchases (HTTP, private storage and P
   let replacement: Buffer;
   let other: Buffer;
 
-  async function createApp(manual?: { scan: () => void }) {
+  async function createApp(manual?: { scan: () => void; onWrite?: () => void }) {
     const builder = Test.createTestingModule({
       controllers: [
         AnnualCatalogAdminController,
@@ -121,6 +121,7 @@ describeDatabase('Country-specific annual purchases (HTTP, private storage and P
       builder.overrideProvider(RESTRICTED_OBJECT_STORAGE).useValue({
         async putObjectFromBuffer({ key, body }: { key: string; body: Buffer }) {
           if (objects.has(key)) throw new Error('Already stored');
+          manual.onWrite?.();
           objects.set(key, Buffer.from(body));
         },
         async openReadStream(key: string) {
@@ -257,9 +258,12 @@ describeDatabase('Country-specific annual purchases (HTTP, private storage and P
     await write({ ...link, rail: 'SYRIATEL_CASH' }).expect(400);
     await write({ ...link, checkoutUrl: 'https://checkout.stripe.com/payment' }).expect(400);
     await write({ ...qr, qrImageUrl: '' }).expect(400);
-    await write({ ...qr, kind: 'OFFICE', qrImageUrl: '', officeAddress: 'Test office' }).expect(
-      400,
-    );
+    await write({
+      ...qr,
+      kind: 'OFFICE',
+      qrImageUrl: '',
+      officeAddress: 'Test office',
+    }).expect(400);
     await write({ ...qr, kind: 'TRANSFER', qrImageUrl: '' }).expect(400);
   });
 
@@ -437,7 +441,11 @@ describeDatabase('Country-specific annual purchases (HTTP, private storage and P
     await pending(0);
     // Renaming / recreating a method and using a fresh image must not
     // allow reuse of the same receiving account's transfer number.
-    const alias = await save({ ...link, nameEn: 'Visa', recipientLabel: 'TEST DESTINATION' });
+    const alias = await save({
+      ...link,
+      nameEn: 'Visa',
+      recipientLabel: 'TEST DESTINATION',
+    });
     const duplicate = await submit(sa, alias, receipt).expect(409);
     expect(duplicate.body.error.details.reason).toBe('DUPLICATE_PROOF');
     await pending(0);
@@ -478,7 +486,9 @@ describeDatabase('Country-specific annual purchases (HTTP, private storage and P
       await renew(gold.simulation!.endsAt).expect(409);
       const silver = await grant('pro', silverVersion, gold.version);
       const end = silver.simulation!.endsAt;
-      const profile = await db.prisma.providerProfile.findUniqueOrThrow({ where: { id: trial } });
+      const profile = await db.prisma.providerProfile.findUniqueOrThrow({
+        where: { id: trial },
+      });
       const access = (await loadMapAccess(db.prisma, [profile])).get(trial);
       expect(access?.plan).toMatchObject({ code: 'pro', maxConcurrentActiveJobs: 3 });
       expect((await catalog(trial)).current).toEqual(access?.plan);
@@ -533,7 +543,8 @@ describeDatabase('Country-specific annual purchases (HTTP, private storage and P
     const scan = jest.fn(() => {
       throw new Error('A manual transfer must not invoke a scanner');
     });
-    const manual = await createApp({ scan });
+    const write = jest.fn();
+    const manual = await createApp({ scan, onWrite: write });
     try {
       const api = request(manual.getHttpServer());
       const current = (await api.get(admin).set(actor(reviewer)).expect(200)).body;
@@ -562,7 +573,10 @@ describeDatabase('Country-specific annual purchases (HTTP, private storage and P
         reason: 'Manual upgrade from Silver',
       });
       const catalog = (await api.get(mine).set(owner).expect(200)).body;
-      expect(catalog.methods[0]).toMatchObject({ id: 'shamcash', qrImageUrl: gateway.qrImageUrl });
+      expect(catalog.methods[0]).toMatchObject({
+        id: 'shamcash',
+        qrImageUrl: gateway.qrImageUrl,
+      });
       const gold = await readAnnualPlan(db.prisma, 'pro_plus');
       const upload = (reference: string, image: Buffer, trialEnds?: string) => {
         const form = api
@@ -585,11 +599,49 @@ describeDatabase('Country-specific annual purchases (HTTP, private storage and P
         sharp({ create: { width: 32, height: 24, channels: 3, background } })
           .png()
           .toBuffer();
-      const transactionRef = 'S-CASH-77';
+      const transactionRef = '7000000123456';
       const first = await photo('#fd1234');
       const end = grant.simulation!.endsAt;
+      // Only this test's disposable database is touched. A stale database
+      // still has both triggers, but lacks the manual image predicate.
+      write.mockClear();
+      await db.prisma
+        .$executeRaw`ALTER FUNCTION annual_rendered_shamcash_receipt(text,text,integer,text)
+        RENAME TO unavailable_annual_receipt`;
+      try {
+        const hidden = (await api.get(mine).set(owner).expect(200)).body;
+        expect(hidden.shamCash).toMatchObject({
+          enabled: false,
+          qrImageUrl: '',
+          recipientLabel: '',
+        });
+        expect(hidden.methods).not.toContainEqual(expect.objectContaining({ id: 'shamcash' }));
+        const summary = (await api.get(history).set(owner).expect(200)).body;
+        expect(summary).toMatchObject({ manualReviewBlocked: true, proofs: [] });
+        expect(
+          (await api.get(admin).set(actor(reviewer)).expect(200)).body.manualReviewBlocked,
+        ).toBe(true);
+        expect((await api.get(history).set(actor(sa)).expect(200)).body.manualReviewBlocked).toBe(
+          false,
+        );
+        const blocked = await upload(transactionRef, first, end).expect(503);
+        expect(blocked.body.error.details.reason).toBe('SHAMCASH_REVIEW_UNAVAILABLE');
+        expect(write).not.toHaveBeenCalled();
+        await paused(0);
+      } finally {
+        await db.prisma
+          .$executeRaw`ALTER FUNCTION unavailable_annual_receipt(text,text,integer,text)
+          RENAME TO annual_rendered_shamcash_receipt`;
+      }
+
+      // Recovery takes effect on the next read, without a new server or a new transfer.
+      expect((await api.get(history).set(owner).expect(200)).body.manualReviewBlocked).toBe(false);
+      expect((await api.get(mine).set(owner).expect(200)).body.shamCash.qrImageUrl).toBe(
+        gateway.qrImageUrl,
+      );
       await upload(transactionRef, first).expect(409);
       const { id } = (await upload(transactionRef, first, end).expect(201)).body;
+      expect(write).toHaveBeenCalledTimes(1);
       await upload(transactionRef, first, end).expect(409);
       await paused(1);
       const list = (await api.get(queue).set(actor(reviewer)).expect(200)).body.proofs;

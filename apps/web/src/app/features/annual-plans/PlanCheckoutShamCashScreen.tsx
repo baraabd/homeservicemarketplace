@@ -1,5 +1,6 @@
 import { lazy, useState } from 'react';
 import { Link } from 'react-router';
+import { isAxiosError } from 'axios';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowLeft,
@@ -14,7 +15,7 @@ import type { AnnualPlan } from '@homeservicemarketplace/contracts';
 import { useAuth } from '../../../lib/auth-provider';
 import { AsyncBoundary } from '../../AsyncBoundary';
 import { LanguageProvider, useLang, LangToggle } from '../../i18n/LanguageContext';
-import { annualKeys, getMyPlans, type Proof } from './annual-plans.api';
+import { annualKeys, getMyPlans, type Payments, type Proof } from './annual-plans.api';
 import { codeLabel, dateLabel, describeError, planName, usd } from './display';
 import { CommissionBadge, PlanCard, TransferStatus } from './PlanCard';
 import {
@@ -22,6 +23,7 @@ import {
   collectionHold,
   defaultMethod,
   missingMethod,
+  manualReviewHold,
   planHold,
   rank,
   type Account,
@@ -38,7 +40,17 @@ const ProviderDirectoryCard = lazy(() =>
     default: module.ProviderDirectoryCard,
   })),
 );
-function SubscriptionView({ account, userId }: { account: Account; userId: string }) {
+function SubscriptionView({
+  account,
+  userId,
+  refreshFailed,
+  refresh,
+}: {
+  account: Account;
+  userId: string;
+  refreshFailed: boolean;
+  refresh: () => Promise<Payments | undefined>;
+}) {
   const { lang } = useLang();
   const ar = lang === 'ar';
   const { current, plans, payments, countryCode } = account;
@@ -48,15 +60,23 @@ function SubscriptionView({ account, userId }: { account: Account; userId: strin
   const pending = payments.proofs.find((p) => p.status === 'pending_review');
   const latest = payments.proofs[0];
   const methods = checkoutMethods(account, choice?.plan);
-  const hold = planHold(account, lang);
+  const hold = refreshFailed
+    ? ar
+      ? 'تعذّر تحديث حالة الاشتراك. حدّث الصفحة قبل المتابعة.'
+      : 'Unable to refresh your subscription. Refresh before continuing.'
+    : planHold(account, lang);
   const paymentHold = hold ?? collectionHold(payments, lang);
-  const blocked = paymentHold ?? (!methods.length ? missingMethod(countryCode, lang) : undefined);
+  const shamCashHold = payments.manualReviewBlocked ? manualReviewHold(lang) : undefined;
+  const blocked =
+    paymentHold ??
+    (!methods.length ? (shamCashHold ?? missingMethod(countryCode, lang)) : undefined);
   const blockFor = (plan: AnnualPlan) => {
     const trialUpgrade = payments.manualReviewEnabled && rank[plan.code] > rank[current.code];
     if (account.simulation && plan.code !== current.code && !trialUpgrade) return 'ap-simulation';
     // Manual checkout remains discoverable while the administrator sets up
     // ShamCash. Never show a destination or accept a receipt until it is ready.
-    const unavailable = payments.manualReviewEnabled ? paymentHold : blocked;
+    if (!blocked && shamCashHold && account.simulation && trialUpgrade) return 'ap-shamcash-block';
+    const unavailable = payments.manualReviewEnabled && !shamCashHold ? paymentHold : blocked;
     if (plan.code === 'basic' ? hold : unavailable) return 'ap-payment-block';
   };
   const retryPlan =
@@ -108,9 +128,16 @@ function SubscriptionView({ account, userId }: { account: Account; userId: strin
         methods={methods}
         blocked={choice.plan.code === 'basic' ? hold : blocked}
         onCancel={() => setChoice(undefined)}
+        onRefresh={refresh}
         onBlocked={onBlocked}
         onSubmitted={onSubmitted}
       />
+    );
+  if (refreshFailed)
+    return (
+      <p role="alert" className="ap-notice ap-bad">
+        {hold}
+      </p>
     );
   return (
     <>
@@ -228,6 +255,11 @@ function SubscriptionView({ account, userId }: { account: Account; userId: strin
           {ar ? 'مدفوعاتي وإيصالاتي' : 'My payments and receipts'}
         </a>
       </div>
+      {!blocked && shamCashHold && (
+        <p id="ap-shamcash-block" className="ap-notice ap-wait" role="status" tabIndex={-1}>
+          {shamCashHold}
+        </p>
+      )}
       {blocked ? (
         <p
           id="ap-payment-block"
@@ -321,6 +353,8 @@ function AnnualSubscription() {
           ? 10000
           : 60000,
   });
+  const status = isAxiosError(query.error) ? query.error.response?.status : undefined;
+  const accessLost = status === 401 || status === 403;
   return (
     <div dir={dir} lang={lang} className={`ap-page${darkMode ? ' dark' : ''}`}>
       <main className="ap-surface ap-stack">
@@ -360,7 +394,7 @@ function AnnualSubscription() {
           <p role="alert">
             {ar ? 'هذه الصفحة مخصصة للمهنيين.' : 'A provider account is required.'}
           </p>
-        ) : query.isError ? (
+        ) : query.isError && (!query.data || accessLost) ? (
           <p role="alert" className="ap-notice ap-bad">
             {describeError(query.error, lang)}
           </p>
@@ -368,6 +402,11 @@ function AnnualSubscription() {
           <SubscriptionView
             key={`${userId}-${query.data.simulation?.endsAt ?? ''}`}
             account={query.data}
+            refreshFailed={query.isError}
+            refresh={async () => {
+              const result = await query.refetch({ throwOnError: false });
+              return result.isSuccess ? result.data.payments : undefined;
+            }}
             userId={userId}
           />
         ) : (

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { AnnualPaymentMethod } from '@homeservicemarketplace/contracts';
+import { shamCashSchemaReady } from './shamcash-readiness';
 import { paymentRail } from './annual-methods';
 import { AppConfigService } from '../../config/app-config.service';
 import { annualPaymentMode, annualSandboxEnabled } from './annual-payment-mode';
@@ -15,6 +16,7 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { ShamCashReceiptService, type ReceiptUpload } from './shamcash-receipt.service';
 import {
   annualBindingScope,
+  reviewUnavailable,
   annualCode,
   changeSchedule,
   conflict,
@@ -32,6 +34,7 @@ import {
 } from './shamcash.policy';
 import {
   annualOwner,
+  isAnnualProofMismatch,
   canChange,
   digest,
   paymentPeriods,
@@ -47,7 +50,10 @@ import {
 
 function otherProviders(userId: string) {
   return {
-    paymentIntent: { providerProfile: { userId: { not: userId } }, binding: annualBindingScope() },
+    paymentIntent: {
+      providerProfile: { userId: { not: userId } },
+      binding: annualBindingScope(),
+    },
   };
 }
 const LIMITS = { maxWait: 10000, timeout: 20000 };
@@ -104,6 +110,10 @@ export class ShamCashService {
           legacyMembershipActive: await legacyMembershipActive(tx, owner),
           scannerReady: this.receipts.ready,
           manualReviewEnabled: this.receipts.manualReviewEnabled,
+          manualReviewBlocked:
+            owner.countryCode === 'SY' &&
+            this.receipts.manualReviewEnabled &&
+            !(await shamCashSchemaReady(tx)),
           paymentMode: annualPaymentMode(this.config),
         };
       },
@@ -149,12 +159,13 @@ export class ShamCashService {
     const mode = this.requireMode();
     const request = parseInput(proofInput, input);
     const shamCash = request.methodId === 'shamcash';
-    const allowTrialUpgrade = shamCash && this.receipts.manualReviewEnabled;
+    const manual = shamCash && this.receipts.manualReviewEnabled;
     if (request.simulationEndsAt && (mode !== 'SANDBOX' || !annualSandboxEnabled(this.config)))
       throw conflict('STALE_TERMS');
     await this.transactions.run(async (tx) => {
       const owner = await annualOwner(tx, userId);
-      await canChange(tx, owner.id, request, allowTrialUpgrade);
+      if (manual && !(await shamCashSchemaReady(tx))) throw reviewUnavailable();
+      await canChange(tx, owner.id, request, manual);
       await terms(tx, owner, request);
     });
     const asset = await this.receipts.store(file, shamCash);
@@ -162,7 +173,8 @@ export class ShamCashService {
       return await this.transactions.run(async (tx) => {
         const owner = await annualOwner(tx, userId, true);
         const providerProfileId = owner.id;
-        await canChange(tx, providerProfileId, request, allowTrialUpgrade);
+        if (manual && !(await shamCashSchemaReady(tx))) throw reviewUnavailable();
+        await canChange(tx, providerProfileId, request, manual);
         const { gateway, plan, amountMinor, indicativeSypShown } = await terms(tx, owner, request);
         const duplicate = await tx.shamCashPaymentSubmission.findFirst({
           where: {
@@ -216,6 +228,7 @@ export class ShamCashService {
       }, LIMITS);
     } catch (error) {
       await this.receipts.discardUncommitted(asset).catch(() => undefined);
+      if (isAnnualProofMismatch(error)) throw conflict('ANNUAL_PROOF_MISMATCH');
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002')
         throw conflict('DUPLICATE_PROOF');
       throw error;
@@ -366,6 +379,7 @@ export class ShamCashService {
     return this.transactions.run(async (tx) => {
       const review = await pendingProof(tx, userId, id);
       const { proof, receipt, ownerUserId } = review;
+      if (review.manual && !(await shamCashSchemaReady(tx))) throw reviewUnavailable();
       const approve = request.decision === 'approve';
       if (approve) this.requireMode(review.binding);
       const inspection = await tx.moneyManualReceiptInspection.findFirst({

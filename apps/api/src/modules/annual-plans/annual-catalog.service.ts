@@ -21,6 +21,7 @@ import {
   type MalwareScannerPort,
 } from '../provider/verification/media/malware-scanner.port';
 import { manualShamCashEnabled } from './annual-image';
+import { shamCashSchemaReady } from './shamcash-readiness';
 import { AnnualQrStorage } from './annual-qr-storage';
 import { AppError } from '../../shared/errors/app-error';
 import { hasCurrentAdminMembership } from '../iam/authorization/current-admin';
@@ -116,6 +117,7 @@ export class AnnualCatalogService {
           methods,
           scannerReady: this.receipts?.ready ?? false,
           manualReviewEnabled: this.manualReviewEnabled,
+          manualReviewBlocked: this.manualReviewEnabled && !(await shamCashSchemaReady(tx)),
           paymentMode: annualPaymentMode(this.config),
           sandboxEnabled: annualSandboxEnabled(this.config),
           history: rows.map((row) => ({
@@ -150,7 +152,10 @@ export class AnnualCatalogService {
         ]);
         // Do not publish incomplete recipient details from an unpublished draft.
         const shamCash: ShamCashConfig =
-          countryCode === 'SY' && config.enabled && selling
+          countryCode === 'SY' &&
+          config.enabled &&
+          selling &&
+          (!this.manualReviewEnabled || (await shamCashSchemaReady(tx)))
             ? config
             : {
                 version: config.version,

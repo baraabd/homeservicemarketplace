@@ -61,6 +61,7 @@ function fixture(driver = 'b2', manual = false) {
     isRealScanner: true,
   };
   const db = {
+    $queryRaw: jest.fn().mockResolvedValue([{ ready: true }]),
     userRole: { findFirst: jest.fn().mockResolvedValue({ roleId: 'admin' }) },
     providerProfile: {
       findFirst: jest.fn().mockResolvedValue({ id: 'provider', serviceAreaCountryCode: 'SY' }),
@@ -225,8 +226,19 @@ describe('private annual QR destinations', () => {
     db.shamCashGatewayConfig.findUnique.mockResolvedValue(
       db.shamCashGatewayConfig.updateMany.mock.calls[0][0].data,
     );
+    db.$queryRaw.mockResolvedValueOnce([{ ready: false }]);
+    objects.openReadStream.mockClear();
+    const hidden = await service.providerCatalog('provider');
+    expect(hidden.shamCash).toMatchObject({
+      enabled: false,
+      qrImageUrl: '',
+      recipientLabel: '',
+    });
+    expect(hidden.methods).toEqual([]);
+    expect(objects.openReadStream).not.toHaveBeenCalled();
     expect((await service.providerCatalog('provider')).shamCash).toEqual(saved);
     expect(await service.adminCatalog()).toMatchObject({
+      manualReviewBlocked: false,
       manualReviewEnabled: true,
       scannerReady: false,
     });
