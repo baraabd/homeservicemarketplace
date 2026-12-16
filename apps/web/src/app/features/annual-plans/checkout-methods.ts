@@ -45,10 +45,6 @@ export function checkoutMethods({ methods, countryCode, shamCash }: ProviderCata
 export function planHold({ payments, current, simulation }: Account, lang: Lang) {
   const ar = lang === 'ar';
   if (payments.blockedByOtherEnvironment) return paymentHoldMessage(lang);
-  if (simulation)
-    return ar
-      ? 'يدير المسؤول الباقة خلال الاختبار. لا تحوّل أي مبلغ.'
-      : 'An administrator manages this test. Do not send funds.';
   if (payments.legacyMembershipActive)
     return ar
       ? 'لديك اشتراك نشط في النظام السابق. يمكنك اختيار باقة سنوية بعد انتهاء الاشتراك الحالي. لا تحوّل أي مبلغ الآن.'
@@ -61,6 +57,19 @@ export function planHold({ payments, current, simulation }: Account, lang: Lang)
     return ar
       ? 'لديك فترة اشتراك قادمة. يمكنك تغيير الباقة بعد بدء تلك الفترة.'
       : 'You can change plans once your scheduled subscription begins.';
+  if (simulation) {
+    if (
+      payments.paymentMode === 'SANDBOX' &&
+      !payments.current &&
+      current.code !== 'basic' &&
+      current.isActive &&
+      Date.parse(simulation.endsAt) > Date.now()
+    )
+      return;
+    return ar
+      ? 'يدير المسؤول الباقة خلال الاختبار. لا تحوّل أي مبلغ.'
+      : 'An administrator manages this test. Do not send funds.';
+  }
   if ((payments.current?.planCode ?? 'basic') !== current.code)
     return ar
       ? 'تغيّرت حالة الباقة. حدّث الصفحة للتحقق منها قبل الاختيار.'

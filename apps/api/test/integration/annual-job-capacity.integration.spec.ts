@@ -236,6 +236,11 @@ pg('Annual plans and cash jobs, real PostgreSQL transactions', () => {
     const { booking } = await accept();
     expect(booking.currency).toBe('SAR');
     expect(booking.execution).toBeUndefined();
+    for (let i = 0; i < 2; i++) {
+      await expect((await quote('asap', primary, market))()).resolves.toMatchObject({
+        booking: { currency: 'SAR' },
+      });
+    }
     await expect((await quote('asap', primary, market))()).rejects.toMatchObject({
       details: { reason: 'ACTIVE_JOB_CAPACITY_EXCEEDED' },
     });
@@ -284,8 +289,11 @@ pg('Annual plans and cash jobs, real PostgreSQL transactions', () => {
   });
 
   it('queues a private job, blocks start, promotes it after cash receipt, then confirms exactly once', async () => {
-    // Use the migrated paid rules without creating payment or ledger fixtures.
-    const plan = await catalog.readAnnualPlan(prisma, 'pro_plus');
+    // Exercise an administrator-configured single active slot.
+    const plan = {
+      ...(await catalog.readAnnualPlan(prisma, 'pro_plus')),
+      maxConcurrentActiveJobs: 1,
+    };
     jest.spyOn(catalog, 'resolveAnnualPlan').mockResolvedValue(plan);
     const first = (await (await quote())()).booking;
     const second = (await (await quote('direct'))()).booking;
@@ -320,24 +328,31 @@ pg('Annual plans and cash jobs, real PostgreSQL transactions', () => {
     ).toBe(1);
   });
 
-  it('reserves three workshop slots and promotes scheduled work after customer cancellation', async () => {
-    const plan = await catalog.readAnnualPlan(prisma, 'business');
-    jest.spyOn(catalog, 'resolveAnnualPlan').mockResolvedValue(plan);
-    const offers = await Promise.all([quote(), quote(), quote(), quote()]);
-    const results = await Promise.allSettled(offers.map((accept) => accept()));
-    expect(results.filter((x) => x.status === 'fulfilled')).toHaveLength(3);
-    const queued = (await (await quote('scheduled'))()).booking;
-    expect(queued.execution?.state).toBe('queued');
-    const chosen = results.find((r) => r.status === 'fulfilled');
-    if (!chosen || chosen.status !== 'fulfilled') throw new Error('Expected accepted quote');
-    await bookings.cancel(customer, chosen.value.booking.id);
-    expect((await worker.detail(user, queued.id)).execution?.state).toBe('reserved');
-  });
+  it.each(['pro', 'pro_plus', 'business'] as const)(
+    'reserves three %s slots and promotes scheduled work after customer cancellation',
+    async (code) => {
+      const plan = await catalog.readAnnualPlan(prisma, code);
+      expect(plan.maxConcurrentActiveJobs).toBe(3);
+      jest.spyOn(catalog, 'resolveAnnualPlan').mockResolvedValue(plan);
+      const offers = await Promise.all([quote(), quote(), quote(), quote()]);
+      const results = await Promise.allSettled(offers.map((accept) => accept()));
+      expect(results.filter((x) => x.status === 'fulfilled')).toHaveLength(3);
+      const queued = (await (await quote('scheduled'))()).booking;
+      expect(queued.execution?.state).toBe('queued');
+      const chosen = results.find((r) => r.status === 'fulfilled');
+      if (!chosen || chosen.status !== 'fulfilled') throw new Error('Expected accepted quote');
+      await bookings.cancel(customer, chosen.value.booking.id);
+      expect((await worker.detail(user, queued.id)).execution?.state).toBe('reserved');
+    },
+  );
 
   it('starts a queued direct booking immediately after an upgrade without finishing the first job', async () => {
     const resolve = jest
       .spyOn(catalog, 'resolveAnnualPlan')
-      .mockResolvedValue(await catalog.readAnnualPlan(prisma, 'pro_plus'));
+      .mockResolvedValue({
+        ...(await catalog.readAnnualPlan(prisma, 'pro_plus')),
+        maxConcurrentActiveJobs: 1,
+      });
     const first = (await (await quote())()).booking;
     await worker.start(user, first.id);
     const queued = (await (await quote('direct'))()).booking;
@@ -359,7 +374,11 @@ pg('Annual plans and cash jobs, real PostgreSQL transactions', () => {
   });
 
   it('respects queue order and the revised cap when queued jobs race for one new slot', async () => {
-    const plan = { ...(await catalog.readAnnualPlan(prisma, 'pro')), maxScheduledJobs: 2 };
+    const plan = {
+      ...(await catalog.readAnnualPlan(prisma, 'pro')),
+      maxConcurrentActiveJobs: 1,
+      maxScheduledJobs: 2,
+    };
     const resolve = jest.spyOn(catalog, 'resolveAnnualPlan').mockResolvedValue(plan);
     const active = (await (await quote())()).booking;
     await worker.start(user, active.id);

@@ -132,21 +132,26 @@ export function PlanCard({
   const { lang } = useLang();
   const ar = lang === 'ar';
   const yes = ar ? 'متاح' : 'Included';
+  const name = planName(plan, lang);
   const portfolio = portfolioLimit(plan, lang);
   const no = ar ? 'غير متاح' : 'Unavailable';
   return (
-    <article className={`ap-card ap-plan ap-${plan.code}${current ? ' ap-current' : ''}`}>
+    <article
+      className={`ap-card ap-plan ap-${plan.code}`}
+      aria-label={name}
+      aria-current={current || undefined}
+    >
       <div className="ap-row">
         <div className="ap-name">
           <PlanMedal plan={plan} />
           <h3>
-            <bdi>{planName(plan, lang)}</bdi>
+            <bdi>{name}</bdi>
           </h3>
         </div>
         {current && (
-          <span className="ap-chip ap-good">
-            <BadgeCheck size={15} aria-hidden />
-            {ar ? 'الحالية' : 'Current'}
+          <span className="ap-chip ap-current-badge">
+            <BadgeCheck size={17} aria-hidden />
+            {ar ? 'الباقة الحالية' : 'Current plan'}
           </span>
         )}
         {showVersion && (

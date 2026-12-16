@@ -161,6 +161,7 @@ export async function submitProof(
   transactionRef: string,
   receipt: File,
   methodId?: string,
+  simulationEndsAt?: string,
 ) {
   const body = new FormData();
   body.append('planCode', plan.code);
@@ -168,6 +169,7 @@ export async function submitProof(
   body.append('gatewayVersion', String(gatewayVersion));
   body.append('transactionRef', transactionRef.trim());
   if (methodId) body.append('methodId', methodId);
+  if (simulationEndsAt) body.append('simulationEndsAt', simulationEndsAt);
   body.append('receipt', receipt);
   await api.post(`${provider}/payments`, body);
 }

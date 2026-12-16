@@ -13,6 +13,7 @@
 // identifying field. Provider learns the seeker's identity via the
 // Conversation surface only AFTER a bid is accepted. The seeker
 // preview here is a privacy-safe label only ("Layla M.").
+import type { AnnualPlan } from '../../annual-plans';
 import type { ScheduleType } from '../../seeker/requests/enums/schedule-type';
 
 export interface ProviderAvailableRequestsQuery {
@@ -119,9 +120,11 @@ export interface ProviderAvailableRequestSummary {
 // notes, attachments) without breaking list consumers.
 export type ProviderAvailableRequestDetail = ProviderAvailableRequestSummary;
 
-/** Capacity and the next unlock time only. A waiting request is never
+/** Current plan, capacity and next unlock time. A waiting request is never
  * serialized before the server allows this provider to see it. */
 export interface ProviderMapAccess {
+  /** The plan ceiling can exceed the effective radius of the approved work area. */
+  plan?: Pick<AnnualPlan, 'nameAr' | 'nameEn' | 'maxRadiusKm'>;
   activeJobs: number;
   maxConcurrentActiveJobs: number;
   queuedJobs: number;

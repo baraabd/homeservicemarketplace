@@ -39,6 +39,10 @@ function SubscriptionView({ account, userId }: { account: Account; userId: strin
   const methods = checkoutMethods(account);
   const hold = planHold(account, lang);
   const blocked = hold ?? paymentBlock(payments, methods, countryCode, lang);
+  const blockFor = (plan: AnnualPlan) => {
+    if (account.simulation && plan.code !== current.code) return 'ap-simulation';
+    if (plan.code === 'basic' ? hold : blocked) return 'ap-payment-block';
+  };
   const retryPlan =
     latest?.status === 'rejected' &&
     plans.find(
@@ -79,7 +83,7 @@ function SubscriptionView({ account, userId }: { account: Account; userId: strin
     await client.invalidateQueries({ queryKey: annualKeys.mine(userId) });
     setChoice(undefined);
   };
-  if (choice && !account.simulation)
+  if (choice && (!account.simulation || choice.plan.code === current.code))
     return (
       <PlanCheckoutForm
         account={account}
@@ -93,7 +97,7 @@ function SubscriptionView({ account, userId }: { account: Account; userId: strin
     );
   return (
     <>
-      <section className="ap-card ap-stack">
+      <section className="ap-card ap-stack ap-current-summary">
         <div className="ap-row">
           <div>
             <p className="ap-hint">{ar ? 'باقتك الحالية' : 'Your current plan'}</p>
@@ -108,11 +112,14 @@ function SubscriptionView({ account, userId }: { account: Account; userId: strin
           )}
         </div>
         {account.simulation ? (
-          <p role="status" className="ap-notice ap-wait">
+          <p role="status" id="ap-simulation" tabIndex={-1} className="ap-notice ap-wait">
             {ar ? 'اشتراك تجريبي بلا رسوم حتى' : 'No-charge simulation until'}{' '}
             <time dateTime={account.simulation.endsAt}>
               {dateLabel(account.simulation.endsAt, lang)}
             </time>
+            {ar
+              ? ' · يتولّى المسؤول تغيير الباقة أثناء التجربة.'
+              : ' · Only an administrator can switch plans during a simulation.'}
           </p>
         ) : payments.current ? (
           <p>
@@ -127,6 +134,13 @@ function SubscriptionView({ account, userId }: { account: Account; userId: strin
                 : 'You keep the entire service fee in cash from your customer.'}
             </p>
           )
+        )}
+        {!current.isActive && (
+          <p className="ap-notice ap-wait">
+            {ar
+              ? 'تستمر مزاياك حتى نهاية الفترة الحالية. التجديد مغلق لهذه الباقة.'
+              : 'Your benefits continue until the end of this period. Renewal is closed for this plan.'}
+          </p>
         )}
         {payments.next && (
           <p className="ap-notice ap-good">
@@ -152,7 +166,7 @@ function SubscriptionView({ account, userId }: { account: Account; userId: strin
                   : 'Receipt rejected. Correct the details and resubmit.'}{' '}
                 <bdi>{latest.adminNote}</bdi>
               </p>
-              {!blocked && retryPlan && retryMethod && (
+              {retryPlan && !blockFor(retryPlan) && retryMethod && (
                 <button
                   className="ap-button"
                   type="button"
@@ -217,7 +231,7 @@ function SubscriptionView({ account, userId }: { account: Account; userId: strin
           .filter((plan) => plan.isActive)
           .map((plan) => {
             const same = plan.code === current.code;
-            const disabled = Boolean(plan.code === 'basic' ? hold : blocked);
+            const reasonId = blockFor(plan);
             const upgrade = rank[plan.code] > rank[current.code];
             const Icon = same ? RefreshCw : upgrade ? ArrowUpRight : ArrowDownRight;
             const label = same
@@ -238,15 +252,15 @@ function SubscriptionView({ account, userId }: { account: Account; userId: strin
                     <button
                       className="ap-button ap-primary"
                       type="button"
-                      disabled={disabled}
-                      aria-describedby={disabled ? 'ap-payment-block' : undefined}
+                      disabled={!!reasonId}
+                      aria-describedby={reasonId}
                       onClick={() => beginCheckout(plan)}
                     >
                       <Icon size={16} aria-hidden />
                       {label} {planName(plan, lang)}
                     </button>
-                    {disabled && (
-                      <a className="ap-why" href="#ap-payment-block">
+                    {reasonId && (
+                      <a className="ap-why" href={'#' + reasonId}>
                         {ar ? 'لماذا لا يمكنني تغيير الباقة؟' : 'Why can’t I change plans?'}
                       </a>
                     )}

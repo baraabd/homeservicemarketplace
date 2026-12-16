@@ -63,6 +63,7 @@ export function PlanCheckoutForm({
           reference,
           file,
           account.methods ? method.id : undefined,
+          account.simulation?.endsAt,
         );
       else throw new Error('Missing checkout information');
     },
@@ -77,7 +78,10 @@ export function PlanCheckoutForm({
     approved &&
     !submit.isPending &&
     (basic ? !!subscriptionId : !!method && !!file && !invalidFile && !invalidRef);
-  const renewOrLower = payments.current && rank[plan.code] <= rank[current.code];
+  const renewsAfter =
+    rank[plan.code] <= rank[current.code]
+      ? (payments.current?.expiresAt ?? account.simulation?.endsAt)
+      : undefined;
   return (
     <form
       className="ap-stack ap-card ap-checkout"
@@ -118,11 +122,11 @@ export function PlanCheckoutForm({
           ) : (
             <>
               <p className="ap-notice">
-                {renewOrLower && payments.current
+                {renewsAfter
                   ? (ar
                       ? 'تبدأ السنة الجديدة بعد انتهاء الفترة الحالية في '
                       : 'The new year starts when this period ends on ') +
-                    dateLabel(payments.current.expiresAt, lang)
+                    dateLabel(renewsAfter, lang)
                   : payments.current
                     ? ar
                       ? 'تبدأ الترقية عند الاعتماد وتحل محل المدة الحالية دون استرداد.'

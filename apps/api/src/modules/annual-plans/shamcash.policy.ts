@@ -53,6 +53,7 @@ export const proofInput = z
     planCode: z.enum(['pro', 'pro_plus', 'business']),
     planVersion: version,
     gatewayVersion: version,
+    simulationEndsAt: z.iso.datetime().optional(),
     methodId: z.union([z.literal('shamcash'), z.uuid()]).default('shamcash'),
     transactionRef: reference,
   })

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { AnnualPaymentMethod } from '@homeservicemarketplace/contracts';
 import { paymentRail } from './annual-methods';
 import { AppConfigService } from '../../config/app-config.service';
-import { annualPaymentMode } from './annual-payment-mode';
+import { annualPaymentMode, annualSandboxEnabled } from './annual-payment-mode';
 import { Injectable } from '@nestjs/common';
 import { Prisma, type PrismaTx } from '@homeservicemarketplace/database';
 import { TransactionRunner } from '../../infrastructure/prisma/transaction.runner';
@@ -39,6 +39,7 @@ import {
   pendingReviewProblem,
   priceSnapshot,
   proofList,
+  simulationTerm,
   terms,
 } from './shamcash.repository';
 
@@ -127,11 +128,13 @@ export class ShamCashService {
 
   /** A validated transfer remains unconfirmed until a second administrator verifies it. */
   async submit(userId: string, input: unknown, file: ReceiptUpload | undefined) {
-    this.requireMode();
+    const mode = this.requireMode();
     const request = parseInput(proofInput, input);
+    if (request.simulationEndsAt && (mode !== 'SANDBOX' || !annualSandboxEnabled(this.config)))
+      throw conflict('STALE_TERMS');
     await this.transactions.run(async (tx) => {
       const owner = await annualOwner(tx, userId);
-      await canChange(tx, owner.id);
+      await canChange(tx, owner.id, request);
       await terms(tx, owner, request);
     });
     const asset = await this.receipts.store(file);
@@ -139,7 +142,7 @@ export class ShamCashService {
       return await this.transactions.run(async (tx) => {
         const owner = await annualOwner(tx, userId, true);
         const providerProfileId = owner.id;
-        await canChange(tx, providerProfileId);
+        await canChange(tx, providerProfileId, request);
         const { gateway, plan, amountMinor, indicativeSypShown } = await terms(tx, owner, request);
         const duplicate = await tx.shamCashPaymentSubmission.findFirst({
           where: {
@@ -393,7 +396,12 @@ export class ShamCashService {
     const confirmedAt = new Date();
     const { current, next } = await paymentPeriods(tx, providerProfileId, confirmedAt);
     if (next) throw conflict('ALREADY_SCHEDULED');
-    const change = changeSchedule(current, annualCode(intent.planVersion.planKey), confirmedAt);
+    // A pending receipt freezes admin simulation changes. If the grant expires
+    // during review the next term starts at confirmation, without backdating.
+    const trial = current ? null : await simulationTerm(tx, providerProfileId, confirmedAt);
+    const planCode = annualCode(intent.planVersion.planKey);
+    if (trial && trial.planCode !== planCode) throw conflict('STALE_TERMS');
+    const change = changeSchedule(current ?? trial, planCode, confirmedAt);
     if (change.replaceCurrent && current)
       await this.cancel(tx, current.subscriptionId, reviewerUserId, 'ANNUAL_UPGRADE');
     const result = await this.activation.confirmAndActivate(

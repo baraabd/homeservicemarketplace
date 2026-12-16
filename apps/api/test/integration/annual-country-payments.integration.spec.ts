@@ -13,6 +13,11 @@ import {
   AnnualCatalogAdminController,
   AnnualCatalogProviderController,
 } from '../../src/modules/annual-plans/annual-catalog.controller';
+import { AnnualSandboxService } from '../../src/modules/annual-plans/annual-sandbox.service';
+import {
+  readAnnualPlan,
+  resolveAnnualPlan,
+} from '../../src/modules/annual-plans/annual-plan-resolver';
 import { AnnualCatalogService } from '../../src/modules/annual-plans/annual-catalog.service';
 import {
   ShamCashAdminController,
@@ -31,6 +36,8 @@ const reviewer = 'reviewer';
 const recorder = 'recorder';
 const sy = 'aleppo-provider';
 const sa = 'riyadh-provider';
+const trial = 'trial-provider';
+const providers = [sy, sa, trial];
 
 function actor(id: string) {
   return { 'x-test-actor': id, Cookie: 'hsm_csrf=annual-test', 'x-csrf-token': 'annual-test' };
@@ -70,12 +77,14 @@ describeDatabase('Country-specific annual purchases (HTTP, private storage and P
   let root: string;
   let app: INestApplication;
   let http: ReturnType<INestApplication['getHttpServer']>;
+  let silverVersion: number;
   let receipt: Buffer;
   let replacement: Buffer;
   let other: Buffer;
 
   beforeAll(async () => {
     db = await createIsolatedDatabase('annual_countries');
+    silverVersion = (await readAnnualPlan(db.prisma, 'pro')).version;
     root = await mkdtemp(join(tmpdir(), 'annual-countries-'));
     const moduleRef = await Test.createTestingModule({
       controllers: [
@@ -91,7 +100,7 @@ describeDatabase('Country-specific annual purchases (HTTP, private storage and P
         canActivate(context: ExecutionContext) {
           const req = context.switchToHttp().getRequest();
           const id = req.header('x-test-actor');
-          req.user = { id, roles: [id === sy || id === sa ? 'provider' : 'admin'] };
+          req.user = { id, roles: [providers.includes(id) ? 'provider' : 'admin'] };
           req.authTransport = 'cookie';
           return Boolean(id);
         },
@@ -107,8 +116,8 @@ describeDatabase('Country-specific annual purchases (HTTP, private storage and P
     for (const name of ['admin', 'provider']) {
       await db.prisma.role.upsert({ where: { name }, create: { name }, update: {} });
     }
-    for (const id of [recorder, reviewer, sy, sa]) {
-      const provider = id === sy || id === sa;
+    for (const id of [recorder, reviewer, ...providers]) {
+      const provider = providers.includes(id);
       const name = provider ? 'provider' : 'admin';
       await db.prisma.user.create({
         data: {
@@ -130,8 +139,8 @@ describeDatabase('Country-specific annual purchases (HTTP, private storage and P
             status: 'ACTIVE',
             // Stale free-text country must not override the approved ISO code.
             serviceAreaCountry: 'Syria',
-            serviceAreaCountryCode: id === sy ? 'SY' : 'SA',
-            serviceAreaCity: id === sy ? 'Aleppo' : 'Riyadh',
+            serviceAreaCountryCode: id === sa ? 'SA' : 'SY',
+            serviceAreaCity: id === sa ? 'Riyadh' : 'Aleppo',
           },
         });
       }
@@ -169,16 +178,23 @@ describeDatabase('Country-specific annual purchases (HTTP, private storage and P
     return (await request(http).get(mine).set(actor(id)).expect(200)).body;
   }
 
-  function submit(id: string, method: AnnualPaymentMethod, image: Buffer, reference = 'T-102') {
-    return request(http)
+  function submit(
+    id: string,
+    method: AnnualPaymentMethod,
+    image: Buffer,
+    reference = 'T-102',
+    simulationEndsAt?: string,
+  ) {
+    const upload = request(http)
       .post(history)
       .set(actor(id))
       .field('planCode', 'pro')
-      .field('planVersion', '1')
+      .field('planVersion', String(silverVersion))
       .field('methodId', method.id)
       .field('gatewayVersion', String(method.version))
-      .field('transactionRef', reference)
-      .attach('receipt', image, 'proof.png');
+      .field('transactionRef', reference);
+    if (simulationEndsAt) upload.field('simulationEndsAt', simulationEndsAt);
+    return upload.attach('receipt', image, 'proof.png');
   }
 
   function pending(count: number) {
@@ -391,5 +407,80 @@ describeDatabase('Country-specific annual purchases (HTTP, private storage and P
     await pending(0);
     expect(await db.prisma.moneyPaymentConfirmation.count()).toBe(2);
     expect(await db.prisma.ledgerEntry.count()).toBe(4);
+  }, 30000);
+
+  it('renews only the matching sandbox grant after review without consuming remaining time', async () => {
+    const env = jest.replaceProperty(process, 'env', {
+      ...process.env,
+      APP_ENV: 'test',
+      NODE_ENV: 'test',
+    });
+    try {
+      const sandbox = app.get(AnnualSandboxService);
+      const method = await save({ ...qr, recipientLabel: 'Renewal fixture' });
+      const grant = (planCode: 'pro' | 'pro_plus', planVersion: number, expectedVersion: number) =>
+        sandbox.change(reviewer, trial, {
+          action: 'GRANT',
+          planCode,
+          planVersion,
+          expectedVersion,
+          durationDays: 7,
+          reason: 'Check renewal boundaries',
+        });
+      const image = await sharp({
+        create: { width: 24, height: 24, channels: 3, background: '#2c429f' },
+      })
+        .png()
+        .toBuffer();
+      const transactionRef = 'TRIAL-001';
+      const renew = (endsAt?: string) => submit(trial, method, image, transactionRef, endsAt);
+      const gold = await grant(
+        'pro_plus',
+        (await readAnnualPlan(db.prisma, 'pro_plus')).version,
+        0,
+      );
+      await renew(gold.simulation!.endsAt).expect(409);
+      const silver = await grant('pro', silverVersion, gold.version);
+      const end = silver.simulation!.endsAt;
+      await renew().expect(409);
+      await renew('2099-01-01T00:00:00.000Z').expect(409);
+      process.env.APP_ENV = 'staging';
+      await renew(end).expect(409);
+      process.env.APP_ENV = 'test';
+      const { id } = (await renew(end).expect(201)).body;
+      await renew(end).expect(409);
+      expect((await sandbox.detail(trial)).blocked).toBe(true);
+      const periods = async () =>
+        (await request(http).get(history).set(actor(trial)).expect(200)).body;
+      expect(await periods()).toMatchObject({ current: null, next: null });
+      const route = queue + '/' + id;
+      await request(http)
+        .get(route + '/receipt')
+        .set(actor(recorder))
+        .expect(200);
+      await request(http)
+        .post(route + '/settlement')
+        .set(actor(recorder))
+        .send({ transactionRef, amountUsd: 80 })
+        .expect(201);
+      await request(http)
+        .get(route + '/receipt')
+        .set(actor(reviewer))
+        .expect(200);
+      await request(http)
+        .post(route + '/decision')
+        .set(actor(reviewer))
+        .send({ decision: 'approve' })
+        .expect(200);
+      expect(await periods()).toMatchObject({
+        current: null,
+        next: { planCode: 'pro', startsAt: end },
+      });
+      expect((await catalog(trial)).simulation.endsAt).toBe(end);
+      expect((await resolveAnnualPlan(db.prisma, trial, new Date(end))).code).toBe('pro');
+      await renew(end).expect(409);
+    } finally {
+      env.restore();
+    }
   }, 30000);
 });
