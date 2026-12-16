@@ -7,7 +7,10 @@ import { useSupportStats, useSupportTicket, useSupportTickets } from './support-
 
 const transport = vi.hoisted(() => ({ get: vi.fn(), ready: false }));
 vi.mock('../api', () => ({ api: { get: transport.get } }));
-vi.mock('../realtime/socket-client', () => ({ isRealtimeSocketReady: () => transport.ready }));
+vi.mock('../realtime/socket-client', () => ({
+  isRealtimeSocketReady: () => transport.ready,
+  subscribeRealtimeSocket: () => () => {},
+}));
 
 let client: QueryClient;
 function wrapper({ children }: PropsWithChildren) {
@@ -66,7 +69,7 @@ describe('support query recovery and pagination', () => {
 
   it('recovers mounted queries every five seconds when live transport is absent and relaxes to thirty seconds when connected', async () => {
     transport.get.mockResolvedValue({ data: { id: 'ticket' } });
-    const { result } = renderHook(() => useSupportTicket('ticket', false), { wrapper });
+    const { result, rerender } = renderHook(() => useSupportTicket('ticket', false), { wrapper });
     await settle();
     expect(result.current.data?.id).toBe('ticket');
     expect(transport.get).toHaveBeenCalledTimes(1);
@@ -75,18 +78,39 @@ describe('support query recovery and pagination', () => {
     });
     expect(transport.get).toHaveBeenCalledTimes(2);
     transport.ready = true;
+    rerender();
     await act(async () => {
       await vi.advanceTimersByTimeAsync(5_001);
     });
-    expect(transport.get).toHaveBeenCalledTimes(3);
+    expect(transport.get).toHaveBeenCalledTimes(2);
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(29_000);
+      await vi.advanceTimersByTimeAsync(24_000);
     });
-    expect(transport.get).toHaveBeenCalledTimes(3);
+    expect(transport.get).toHaveBeenCalledTimes(2);
     await act(async () => {
       await vi.advanceTimersByTimeAsync(1_002);
     });
-    expect(transport.get).toHaveBeenCalledTimes(4);
+    expect(transport.get).toHaveBeenCalledTimes(3);
+  });
+
+  it('uses the slower badge cadence outside the support desk', async () => {
+    transport.get.mockResolvedValue({ data: {} });
+    const badge = renderHook(() => useSupportStats({ badge: true }), { wrapper });
+    await settle();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(19_000);
+    });
+    expect(transport.get).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1_001);
+    });
+    expect(transport.get).toHaveBeenCalledTimes(2);
+    transport.ready = true;
+    badge.rerender();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_001);
+    });
+    expect(transport.get).toHaveBeenCalledTimes(3);
   });
 
   it.each([401, 403, 404])(

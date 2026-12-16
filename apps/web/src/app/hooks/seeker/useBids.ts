@@ -1,4 +1,5 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useRealtimeInterval } from '../../../lib/realtime/use-realtime-interval';
 import type {
   AcceptBidResponse,
   BidListResponse,
@@ -22,6 +23,7 @@ import { seekerQueryKeys } from '../../../lib/seeker/query-keys';
 // any bids submitted since last view.
 export function useBids(requestId: string | null | undefined, sort?: BidSortKey) {
   return useQuery<BidListResponse>({
+    ...useRealtimeInterval(20_000),
     queryKey: requestId
       ? seekerQueryKeys.bids.list(requestId, sort)
       : ['seeker', 'requests', '__noop__', 'bids', 'list', sort ?? 'recommended'],
@@ -76,8 +78,7 @@ export function useBidProvider(requestId: string, bidId: string, locale: 'ar' | 
 // contexts so the same-browser provider session (when a single user
 // is both seeker and provider) also reflects the change without a
 // manual refetch. The seeker-side roots:
-//   - bids root for THIS request  → list refetch (ACCEPTED + siblings)
-//   - requests root               → list/detail refetch (BID_ACCEPTED)
+//   - requests root               → requests and their nested bids
 //   - bookings root               → new booking appears in Bookings tab
 //   - notifications root          → seeker BID_ACCEPTED + BOOKING_CREATED rows
 //   - conversations root          → /v1/me/conversations rows
@@ -105,8 +106,7 @@ export function useAcceptBid(requestId: string | null | undefined) {
     },
     onSuccess: () => {
       if (!requestId) return;
-      // Seeker bounded context.
-      qc.invalidateQueries({ queryKey: seekerQueryKeys.bids.root(requestId) });
+      // Bid keys are nested under requests. One invalidation covers both.
       qc.invalidateQueries({ queryKey: seekerQueryKeys.requests.root });
       qc.invalidateQueries({ queryKey: seekerQueryKeys.bookings.root });
       qc.invalidateQueries({ queryKey: seekerQueryKeys.notifications.root });

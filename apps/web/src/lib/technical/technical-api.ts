@@ -24,14 +24,17 @@ export const technicalKeys = {
   accounts: ['technical', 'accounts'] as const,
 };
 
-export function useTechnicalStats(enabled = true) {
+export function useTechnicalStats({
+  enabled = true,
+  badge = false,
+}: { enabled?: boolean; badge?: boolean } = {}) {
   return useQuery({
     queryKey: technicalKeys.stats,
     queryFn: async ({ signal }) =>
       (await api.get<TechnicalIncidentStats>(`${ROOT}/incidents/stats`, { signal })).data,
     enabled,
     staleTime: 10_000,
-    refetchInterval: 15_000,
+    refetchInterval: badge ? 60_000 : 15_000,
     refetchIntervalInBackground: false,
   });
 }

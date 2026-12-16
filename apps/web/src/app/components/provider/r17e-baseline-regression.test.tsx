@@ -10,7 +10,7 @@ import { MemoryRouter, Route, Routes } from 'react-router';
 
 import { api } from '../../../lib/api';
 import { providerQueryKeys } from '../../../lib/provider/query-keys';
-import { dispatchInvalidations } from '../../../lib/realtime/use-realtime-socket';
+import { dispatchInvalidations } from '../../../lib/realtime/query-invalidation';
 import { LanguageProvider } from '../../i18n/LanguageContext';
 import { MyBidsScreen } from './screens/MyBidsScreen';
 

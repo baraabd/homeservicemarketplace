@@ -4,25 +4,21 @@ import type { ProviderOnboardingHubView } from '@homeservicemarketplace/contract
 
 import { getOnboardingHub } from '../../../lib/provider/provider-onboarding-hub-api';
 import { providerQueryKeys } from '../../../lib/provider/query-keys';
-
-// Sprint 9B.16 — the hub read-model.
-//
-// Mirrors `useOnboardingDraft` deliberately, including its retry rule: 401,
-// 403 and 404 are ANSWERS, not transient failures, and retrying them holds the
-// screen on a spinner through several seconds of backoff before showing the
-// same thing. The difference from the wizard hook is that this query has no
-// local writer to protect, so it MAY refetch on window focus — a provider who
-// finished a task in another tab should come back to a hub that agrees.
+import {
+  isTerminalQueryError,
+  useRealtimeInterval,
+} from '../../../lib/realtime/use-realtime-interval';
 
 export function useProviderOnboardingHub(options: { enabled?: boolean } = {}) {
+  const refresh = useRealtimeInterval(30_000, { readyMs: 60_000 });
   return useQuery<ProviderOnboardingHubView, AxiosError>({
     queryKey: providerQueryKeys.onboarding.hub(),
     queryFn: getOnboardingHub,
     enabled: options.enabled ?? true,
-    retry: (failureCount, err) => {
-      const status = err.response?.status;
-      if (status === 401 || status === 403 || status === 404) return false;
-      return failureCount < 2;
-    },
+    ...refresh,
+    // A waiting provider can miss a review notification while offline.
+    refetchInterval: (query) =>
+      query.state.data?.status === 'SUBMITTED' ? refresh.refetchInterval(query) : false,
+    retry: (failureCount, err) => !isTerminalQueryError(err) && failureCount < 2,
   });
 }

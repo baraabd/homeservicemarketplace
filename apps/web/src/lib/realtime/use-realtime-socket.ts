@@ -1,10 +1,9 @@
 import { useEffect, useRef } from 'react';
-import { useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { useQueryClient, type Query, type QueryClient } from '@tanstack/react-query';
 import type { MeResponse, RealtimeEvent } from '@homeservicemarketplace/contracts';
 
-import { providerQueryKeys } from '../provider/query-keys';
-import { seekerQueryKeys } from '../seeker/query-keys';
-import { supportQueryKeys } from '../support/query-keys';
+import { canReadNow, dispatchInvalidations, refreshAfterRead } from './query-invalidation';
+import { isTerminalQueryError } from './use-realtime-interval';
 import { authRequestScope, isLocallySignedOut } from '../auth-session-boundary';
 import { dispatchRealtimeSideEffects } from './side-effects';
 import { notificationFingerprint } from './notification-baseline';
@@ -15,16 +14,9 @@ import {
   type OpenRealtimeSocketOptions,
 } from './socket-client';
 
-// Sprint 7.0 (refined) — connect a Socket.IO client when authenticated
-// and translate every `realtime.event` into the right React Query
-// invalidation. Polling cadences (Sprint 5.5: 15s/20s/4s) stay in
-// place; realtime is purely additive — when the socket is offline,
-// polling alone keeps the UI converging.
-//
-// The hook listens for the SAME event taxonomy the gateway emits and
-// invalidates BOTH seeker and provider query roots (the user can be
-// either / both — invalidating an unused root is a cheap no-op).
-
+// One authenticated connection per page. Each resource owns its own
+// fallback interval. This bridge synchronizes the whole workspace only
+// after a gap, a cross-tab change or a return to the foreground.
 interface UseRealtimeSocketOptions {
   // Pass `true` to connect; `false` to disconnect. Typically driven
   // by `useAuth().isAuthenticated`.
@@ -60,8 +52,12 @@ export function useRealtimeSocket({
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
     let recoveryTimer: ReturnType<typeof setTimeout> | undefined;
     let recoveryDueAt = Infinity;
-    let recoveryRequested = false;
+    // A foreground hint may race TanStack's own focus handlers. A real
+    // gap takes precedence over that optimization.
+    let recoveryRequested: RecoveryRequest | null = null;
     let recoveryFlight: Promise<boolean> | null = null;
+    let eventTimer: ReturnType<typeof setTimeout> | undefined;
+    const pendingEvents: RealtimeEvent[] = [];
     let lastRecoveryAt = 0;
     const replayWindow = createRealtimeEventWindow();
     let socket: ReturnType<typeof openRealtimeSocket> | null = null;
@@ -78,10 +74,13 @@ export function useRealtimeSocket({
     // Both the initial handshake and every reconnect are a possible gap.
     // Classic Redis Pub/Sub does not retain missed messages. We invalidate
     // existing caches and ask the same authorized REST queries used by UI.
-    const recover = (): Promise<boolean> => {
+    const recover = (request: RecoveryRequest | null): Promise<boolean> => {
       if (recoveryFlight) return recoveryFlight;
-      if (!isCurrent()) return Promise.resolve(false);
-      recoveryFlight = resyncAuthoritativeState(qc, currentUserId, isCurrent)
+      if (!isCurrent() || !canReadNow()) return Promise.resolve(false);
+      const read = request
+        ? resyncAuthoritativeState(qc, currentUserId, isCurrent, request)
+        : verifySession(qc, currentUserId, isCurrent);
+      recoveryFlight = read
         .then((ok) => {
           failures = ok ? 0 : Math.min(failures + 1, 3);
           lastRecoveryAt = Date.now();
@@ -102,42 +101,69 @@ export function useRealtimeSocket({
         recoveryTimer = undefined;
         recoveryDueAt = Infinity;
         if (!active) return;
-        const canRead = document.visibilityState !== 'hidden' && navigator.onLine !== false;
+        const canRead = canReadNow();
         if (canRead) {
           // A hint received during a read may describe a later commit. Keep
           // it pending until one subsequent authoritative read completes.
           if (recoveryFlight) await recoveryFlight;
           else {
-            recoveryRequested = false;
-            await recover();
+            const request = recoveryRequested;
+            recoveryRequested = null;
+            const ok = await recover(request);
+            if (!ok && request && isCurrent()) recoveryRequested = {};
           }
         }
         if (active)
           scheduleRecovery(
-            canRead && recoveryRequested
+            canRead && recoveryRequested && failures === 0
               ? Math.max(100, 1_000 - (Date.now() - lastRecoveryAt))
               : recoveryDelayMs(connected, failures),
           );
       }, delay);
     };
-    const requestRecovery = () => {
+    const requestRecovery = (resumedAt?: number) => {
       if (!isCurrent()) return;
-      recoveryRequested = true;
+      if (!recoveryRequested || resumedAt === undefined) {
+        // A read started by focus during the debounce already covers this hint.
+        recoveryRequested = { resumedAt, pending: pendingPrivateReads(qc) };
+      }
       // Coalesce bursts without dropping the trailing hint or indefinitely
       // postponing a queued read when more hints arrive.
       scheduleRecovery(Math.max(100, 1_000 - (Date.now() - lastRecoveryAt)));
     };
     const scheduleRetry = () => {
-      if (!socket || retryTimer || !active) return;
+      if (!socket || retryTimer !== undefined || !isCurrent() || !canReadNow()) return;
       retryTimer = setTimeout(async () => {
         retryTimer = undefined;
-        if (!active || !socket || connected) return;
-        // /auth/me may refresh an expired cookie. Never reconnect a stale
-        // account merely because a transport retry timer fired.
-        const ok = navigator.onLine !== false && (await recover());
-        if (ok && isCurrent()) socket.connect();
-        else if (active) scheduleRetry();
+        if (!isCurrent() || !socket || connected || !canReadNow()) return;
+        // Reuse a recent verified identity during a burst of failed handshakes.
+        // A transport failure alone never warrants reloading the workspace.
+        const session = qc.getQueryState(['auth', 'me']);
+        const recent = session?.status === 'success' && Date.now() - session.dataUpdatedAt < 15_000;
+        const ok = recent || (await recover(null));
+        if (ok && isCurrent() && canReadNow() && !connected) socket.connect();
+        else if (!connected) scheduleRetry();
       }, reconnectDelayMs(retryAttempt++));
+    };
+    const enqueueEvent = (event: RealtimeEvent) => {
+      if (!canReadNow()) return;
+      if (recoveryRequested && !failures) {
+        recoveryRequested = {};
+        return;
+      }
+      if (pendingEvents.length >= 200) {
+        pendingEvents.length = 0;
+        requestRecovery();
+        return;
+      }
+      pendingEvents.push(event);
+      if (eventTimer !== undefined) return;
+      eventTimer = setTimeout(() => {
+        eventTimer = undefined;
+        const batch = pendingEvents.splice(0);
+        if (!isCurrent() || !canReadNow() || (recoveryRequested && !failures)) return;
+        dispatchInvalidations(qc, batch);
+      }, 50);
     };
     const subscribeActiveConversations = async () => {
       if (!connected || !isCurrent() || subscribingGeneration === socketGeneration) return;
@@ -195,15 +221,15 @@ export function useRealtimeSocket({
               requestRecovery();
             },
             onDisconnect: () => {
+              const wasReady = connected;
               connected = false;
               socketGeneration += 1;
               subscribedConversations.clear();
-              requestRecovery();
+              if (wasReady) requestRecovery();
               scheduleRetry();
             },
             onConnectError: () => {
               connected = false;
-              requestRecovery();
               scheduleRetry();
             },
             onEvent: (raw) => {
@@ -217,8 +243,8 @@ export function useRealtimeSocket({
               if (event.type === 'support.typing') return;
               const disposition = replayWindow.observe(event);
               if (disposition === 'duplicate') return;
-              dispatchInvalidations(qc, event);
-              if (disposition === 'resync' || disposition === 'stale') requestRecovery();
+              if (disposition === 'fresh') enqueueEvent(event);
+              else requestRecovery();
               if (disposition !== 'stale') {
                 dispatchRealtimeSideEffects(event, {
                   currentUserId,
@@ -265,18 +291,19 @@ export function useRealtimeSocket({
       if (event.type === 'observerAdded') void subscribeActiveConversations();
     });
     const onResume = () => {
-      if (document.visibilityState === 'hidden') return;
-      requestRecovery();
+      if (!canReadNow()) return;
+      requestRecovery(Date.now());
       if (!connected) scheduleRetry();
     };
     globalThis.window.addEventListener('online', onResume);
     globalThis.window.addEventListener('focus', onResume);
     document.addEventListener('visibilitychange', onResume);
-    // A periodic safety read also covers undetectable Pub/Sub gaps and
-    // server capability changes while the socket appears healthy.
+    // Idle ticks only validate the identity. Never race query-owned timers
+    // by refetching the whole page on every tick.
     scheduleRecovery(recoveryDelayMs(false, 0));
     return () => {
       active = false;
+      clearTimeout(eventTimer);
       clearTimeout(retryTimer);
       clearTimeout(recoveryTimer);
       channel?.close();
@@ -308,17 +335,13 @@ export function recoveryDelayMs(connected: boolean, failures: number): number {
   return Math.min((connected ? 60_000 : 20_000) * 2 ** Math.min(failures, 2), 60_000);
 }
 
-const isPrivateQuery = (query: { queryKey: readonly unknown[] }) =>
-  ['seeker', 'provider', 'admin'].includes(String(query.queryKey[0]));
-
-export async function resyncAuthoritativeState(
+async function verifySession(
   qc: QueryClient,
   userId: string,
   isCurrent: () => boolean,
 ): Promise<boolean> {
   if (!isCurrent()) return false;
   try {
-    await qc.invalidateQueries({ predicate: isPrivateQuery, refetchType: 'none' });
     await qc.refetchQueries(
       { queryKey: ['auth', 'me'], exact: true, type: 'active' },
       { cancelRefetch: false, throwOnError: true },
@@ -334,11 +357,63 @@ export async function resyncAuthoritativeState(
     }
     return false;
   }
+  return true;
+}
+
+interface RecoveryRequest {
+  resumedAt?: number;
+  pending?: Map<Query, Promise<unknown>>;
+}
+
+function isPrivateQuery(query: Query): boolean {
+  const [role, resource] = query.queryKey;
+  return (
+    ['seeker', 'provider', 'admin'].includes(String(role)) &&
+    !(role === 'admin' && resource === 'audit-logs')
+  );
+}
+
+function pendingPrivateReads(qc: QueryClient) {
+  const reads = new Map<Query, Promise<unknown>>();
+  for (const query of qc
+    .getQueryCache()
+    .findAll({ predicate: isPrivateQuery, fetchStatus: 'fetching' })) {
+    if (query.promise) reads.set(query, query.promise);
+  }
+  return reads;
+}
+
+export async function resyncAuthoritativeState(
+  qc: QueryClient,
+  userId: string,
+  isCurrent: () => boolean,
+  request: RecoveryRequest = {},
+): Promise<boolean> {
+  if (!isCurrent() || !canReadNow()) return false;
+  const { resumedAt, pending = pendingPrivateReads(qc) } = request;
+  await qc.invalidateQueries({
+    predicate: (query) =>
+      isPrivateQuery(query) && (resumedAt === undefined || query.state.dataUpdatedAt < resumedAt),
+    refetchType: 'none',
+  });
+  if (!(await verifySession(qc, userId, isCurrent)) || !canReadNow()) return false;
   try {
-    await qc.refetchQueries(
-      { predicate: isPrivateQuery, type: 'active' },
-      { cancelRefetch: false, throwOnError: true },
-    );
+    // A slow pre-gap GET must not delay unrelated reads or overwrite recovery.
+    // Only start follow-ups after the session has been verified.
+    await Promise.all([
+      qc.refetchQueries(
+        {
+          type: 'active',
+          predicate: (query) =>
+            isPrivateQuery(query) &&
+            !isTerminalQueryError(query.state.error) &&
+            query.state.isInvalidated &&
+            !(query.promise && pending.get(query) === query.promise),
+        },
+        { cancelRefetch: false, throwOnError: true },
+      ),
+      ...Array.from(pending, ([query, read]) => refreshAfterRead(qc, query, read, isCurrent, true)),
+    ]);
     return isCurrent();
   } catch {
     if (!isCurrent()) return false;
@@ -346,9 +421,7 @@ export async function resyncAuthoritativeState(
     // Remove denied stale resource data; the refreshed server capabilities
     // and existing route guards decide what the account can still access.
     for (const query of qc.getQueryCache().findAll({ predicate: isPrivateQuery })) {
-      const status = (query.state.error as { response?: { status?: number } } | null)?.response
-        ?.status;
-      if (status === 401 || status === 403 || status === 404) {
+      if (isTerminalQueryError(query.state.error)) {
         qc.removeQueries({ queryKey: query.queryKey, exact: true });
       }
     }
@@ -396,6 +469,9 @@ export function createRealtimeEventWindow(capacity = 200) {
   const seen = new Set<string>();
   const revisions = new Map<string, number>();
   const limit = Math.max(1, Math.min(capacity, 200));
+  // Keep the entire rolling duplicate window. After the first eviction,
+  // reconcile once per window rather than once for every subsequent event.
+  let evictionsUntilSync = 1;
   return {
     observe(event: RecoveryEvent): 'fresh' | 'duplicate' | 'stale' | 'resync' {
       const payload = event.payload as Record<string, unknown>;
@@ -429,157 +505,12 @@ export function createRealtimeEventWindow(capacity = 200) {
           overflow = true;
         }
       }
-      return !eventId || overflow ? 'resync' : 'fresh';
+      if (overflow && --evictionsUntilSync === 0) {
+        evictionsUntilSync = limit;
+        return 'resync';
+      }
+      return eventId ? 'fresh' : 'resync';
     },
     size: () => ({ events: seen.size, revisions: revisions.size }),
   };
-}
-
-// Pure function exported for the unit test — given an event, fire
-// the right invalidations against a given QueryClient. Tests can
-// drive this directly instead of standing up a real socket.
-// Sprint 7.x — Active Leads sync. The Seeker's "Active Leads"
-// carousel is backed by `seekerQueryKeys.requests.root`. Booking
-// lifecycle events (start / complete / cancel / created) all need
-// to invalidate that root so the lead-card status display stays in
-// sync with the underlying booking — even when the parent
-// ServiceRequest row keeps its `BID_ACCEPTED` status. The cost of
-// one extra refetch per transition is negligible vs. the UX bug
-// where the card visibly lies until the user reloads.
-export function dispatchInvalidations(qc: QueryClient, event: RealtimeEvent): void {
-  switch (event.type) {
-    case 'support.ticket.updated':
-      qc.invalidateQueries({ queryKey: supportQueryKeys.mine });
-      qc.invalidateQueries({ queryKey: supportQueryKeys.admin });
-      break;
-    case 'support.typing':
-      break;
-    case 'notification.created': {
-      // Always-on: refresh the drawer + unread badge.
-      qc.invalidateQueries({ queryKey: seekerQueryKeys.notifications.root });
-      qc.invalidateQueries({ queryKey: providerQueryKeys.notifications.root });
-      qc.invalidateQueries({ queryKey: ['admin', 'notifications'] });
-      // R17-E — verification and account notices announce authority changes;
-      // re-asking costs one GET and only runs while a workspace observes it.
-      qc.invalidateQueries({ queryKey: providerQueryKeys.capabilities.get() });
-      // Sprint 7.x universal domain safety net — if the backend
-      // forgets to publish a paired domain event, the notification's
-      // resourceType still drives the right domain invalidation so
-      // Active Leads / Bookings / Bids feeds converge.
-      invalidateForNotificationResource(qc, event.payload);
-      break;
-    }
-    case 'message.created': {
-      // Payload may carry a conversationId; if it does, target only
-      // that conversation's messages slot. Otherwise invalidate the
-      // entire chat root on both sides.
-      const conversationId = (event.payload as { conversationId?: string })?.conversationId;
-      if (conversationId) {
-        qc.invalidateQueries({ queryKey: seekerQueryKeys.conversations.messages(conversationId) });
-        qc.invalidateQueries({ queryKey: providerQueryKeys.chat.messages(conversationId) });
-      }
-      qc.invalidateQueries({ queryKey: seekerQueryKeys.conversations.root });
-      qc.invalidateQueries({ queryKey: providerQueryKeys.chat.root });
-      break;
-    }
-    case 'request.available':
-      qc.invalidateQueries({ queryKey: providerQueryKeys.availableRequests.root });
-      break;
-    case 'bid.created':
-    case 'bid.status_changed':
-      // Seeker side: bids are nested under requests — invalidate the
-      // requests root so both list and detail re-fetch.
-      qc.invalidateQueries({ queryKey: seekerQueryKeys.requests.root });
-      qc.invalidateQueries({ queryKey: providerQueryKeys.bids.root });
-      break;
-    case 'bid.accepted':
-      qc.invalidateQueries({ queryKey: providerQueryKeys.bids.root });
-      qc.invalidateQueries({ queryKey: providerQueryKeys.bookings.root });
-      qc.invalidateQueries({ queryKey: seekerQueryKeys.bookings.root });
-      // Sprint 7.x — Active Leads sync. The accepted-bid transition
-      // flips the parent request from OPEN_FOR_BIDS → BID_ACCEPTED;
-      // the lead card must refresh to show "active" instead of
-      // "pending".
-      qc.invalidateQueries({ queryKey: seekerQueryKeys.requests.root });
-      break;
-    case 'booking.created':
-      // Sprint 7.5 publishes booking.created alongside bid.accepted on
-      // a successful accept-bid. Invalidate both sides' bookings roots
-      // so the new row appears without a manual refetch.
-      qc.invalidateQueries({ queryKey: seekerQueryKeys.bookings.root });
-      qc.invalidateQueries({ queryKey: providerQueryKeys.bookings.root });
-      // Sprint 7.x — Active Leads sync (same reason as bid.accepted).
-      qc.invalidateQueries({ queryKey: seekerQueryKeys.requests.root });
-      break;
-    case 'booking.status_changed':
-      qc.invalidateQueries({ queryKey: seekerQueryKeys.bookings.root });
-      qc.invalidateQueries({ queryKey: providerQueryKeys.bookings.root });
-      qc.invalidateQueries({ queryKey: providerQueryKeys.wallet.root });
-      // Sprint 7.x — Active Leads sync. The parent ServiceRequest
-      // intentionally stays at BID_ACCEPTED across booking
-      // transitions (no auto-revert; see useBookings.ts comments),
-      // but the seeker's Active Leads carousel still needs a
-      // refetch so derived UI (e.g. bidsCount, lifecycle-driven
-      // copy) stays current.
-      qc.invalidateQueries({ queryKey: seekerQueryKeys.requests.root });
-      break;
-    case 'provider.status_changed':
-      qc.invalidateQueries({ queryKey: ['admin', 'providers'] });
-      qc.invalidateQueries({ queryKey: providerQueryKeys.profile.root });
-      qc.invalidateQueries({ queryKey: ['auth', 'me'] });
-      // R17-E — a status change is an authority change. The workspace renders
-      // what the capability decision allows, so that is what must refetch.
-      qc.invalidateQueries({ queryKey: providerQueryKeys.capabilities.get() });
-      break;
-    default: {
-      // Forward-compat: an unknown event MUST NOT crash the bridge.
-      // Drop it on the floor — polling will still close the gap.
-      const _exhaustive: string = event.type;
-      void _exhaustive;
-    }
-  }
-}
-
-// Sprint 7.x — universal safety net. Reads the
-// NotificationSummary-shaped payload and invalidates the domain
-// query roots that match its resourceType. This means even if the
-// backend publishes ONLY `notification.created` (and forgets the
-// paired domain event), the Seeker's Active Leads still refreshes
-// when a relevant notification lands.
-//
-// Mapping:
-//   REQUEST  → seeker requests root + provider available-requests root
-//   BID      → seeker requests root (bids are nested under requests)
-//              + provider bids root
-//   BOOKING  → seeker bookings + provider bookings + seeker requests
-//              (Active Leads card status follows the booking
-//              lifecycle even when ServiceRequest.status doesn't
-//              change)
-//   CONVERSATION → conversations root on both sides
-//   SYSTEM / null → notifications root only (handled by the caller)
-function invalidateForNotificationResource(qc: QueryClient, payload: unknown): void {
-  const p = payload as { resourceType?: string | null } | null | undefined;
-  switch (p?.resourceType ?? null) {
-    case 'REQUEST':
-      qc.invalidateQueries({ queryKey: seekerQueryKeys.requests.root });
-      qc.invalidateQueries({ queryKey: providerQueryKeys.availableRequests.root });
-      break;
-    case 'BID':
-      qc.invalidateQueries({ queryKey: seekerQueryKeys.requests.root });
-      qc.invalidateQueries({ queryKey: providerQueryKeys.bids.root });
-      break;
-    case 'BOOKING':
-      qc.invalidateQueries({ queryKey: seekerQueryKeys.bookings.root });
-      qc.invalidateQueries({ queryKey: providerQueryKeys.bookings.root });
-      qc.invalidateQueries({ queryKey: seekerQueryKeys.requests.root });
-      break;
-    case 'CONVERSATION':
-      qc.invalidateQueries({ queryKey: seekerQueryKeys.conversations.root });
-      qc.invalidateQueries({ queryKey: providerQueryKeys.chat.root });
-      break;
-    default:
-      // SYSTEM / null / unknown — no domain refetch needed; the
-      // notifications root + unread count cover the visible state.
-      break;
-  }
 }

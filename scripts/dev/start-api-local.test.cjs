@@ -6,6 +6,7 @@ const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
 const { test } = require('node:test');
+const { webRealtimeDefines } = require('./api-endpoint.cjs');
 const { checkoutSha, localApiLaunch } = require('./start-api.cjs');
 const b2 = {
   DATABASE_URL: 'postgresql://localhost/hsm',
@@ -62,6 +63,7 @@ test('native dev overrides inherited S3 and remote upload URLs without modifying
   assert.deepEqual(launch.env, {
     STORAGE_DRIVER: 'b2',
     NATIVE_LOCAL_MEDIA: 'false',
+    REALTIME_SOCKET_IO: 'true',
     EVIDENCE_SCANNER_DRIVER: 'none',
     EVIDENCE_SCAN_WORKER_ENABLED: 'false',
     PATH: 'unchanged',
@@ -103,6 +105,63 @@ test('default and clean watch modes both run in the API directory without a shel
   for (const args of [['--prod'], ['--clean', '--clean']]) {
     await assert.rejects(localApiLaunch({ root, environment: {}, args }), /Usage:/u);
   }
+});
+
+test('local Vite and Nest share one default and shell opt-out despite legacy file flags', async (t) => {
+  const root = await fixture(t);
+  const file = path.join(root, 'apps/api/.env');
+  const contents = 'REALTIME_SOCKET_IO=false\nREALTIME_ALLOW_SINGLE_INSTANCE=false\n';
+  await fs.writeFile(file, contents);
+  for (const [environment, expected] of [
+    [{}, 'true'],
+    [{ REALTIME_SOCKET_IO: 'false' }, 'false'],
+    [{ REALTIME_SOCKET_IO: 'false', VITE_REALTIME_SOCKET_IO: 'true' }, 'false'],
+    [{ REALTIME_SOCKET_IO: 'true' }, 'true'],
+    [{ CI: 'true' }, undefined],
+  ]) {
+    const { env } = await localApiLaunch({ root, environment });
+    assert.equal(env.REALTIME_SOCKET_IO, expected);
+    assert.equal(env.REALTIME_ALLOW_SINGLE_INSTANCE, undefined);
+    for (const host of ['localhost', '127.0.0.1', '[::1]']) {
+      const defines = webRealtimeDefines({
+        origin: `http://${host}:4010`,
+        command: 'serve',
+        mode: 'development',
+        environment,
+      });
+      assert.deepEqual(
+        defines,
+        expected ? { 'import.meta.env.VITE_REALTIME_SOCKET_IO': JSON.stringify(expected) } : {},
+      );
+    }
+  }
+  assert.equal(await fs.readFile(file, 'utf8'), contents);
+});
+
+test('Vite keeps explicit shell overrides and never enables sockets for other targets', () => {
+  const dev = {
+    command: 'serve',
+    mode: 'development',
+    origin: 'http://localhost:4000',
+    environment: {},
+  };
+  assert.deepEqual(
+    webRealtimeDefines({ ...dev, environment: { VITE_REALTIME_SOCKET_IO: 'false' } }),
+    {
+      'import.meta.env.VITE_REALTIME_SOCKET_IO': JSON.stringify('false'),
+    },
+  );
+  for (const settings of [
+    { command: 'build' },
+    { isPreview: true },
+    { mode: 'test' },
+    { mode: 'staging' },
+    { environment: { NODE_ENV: 'production' } },
+    { environment: { APP_ENV: 'prod' } },
+    { origin: 'https://localhost.example.test' },
+    { origin: undefined },
+  ])
+    assert.deepEqual(webRealtimeDefines({ ...dev, ...settings }), {});
 });
 
 test('production and staging declarations cannot silently switch to a local dev backend', async (t) => {

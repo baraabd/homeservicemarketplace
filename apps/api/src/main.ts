@@ -127,11 +127,8 @@ async function bootstrap(): Promise<void> {
       new ValidationPipe({ whitelist: true, transform: true, forbidNonWhitelisted: true }),
     );
 
-    // Sprint 7.0 (refined) — Socket.IO gateway. The adapter is wired
-    // before listen() so the WS upgrade path is ready by the time the
-    // first client connects. Redis adapter wiring is best-effort:
-    // when Redis is not ready (or REALTIME_SOCKET_IO=off) the gateway
-    // still serves the local instance.
+    // Register the managed adapter before listening. The gateway rejects
+    // unready transports and keeps session and origin checks on every handshake.
     if (config.get('REALTIME_SOCKET_IO')) {
       // The adapter owns its own pub/sub connections rather than borrowing the
       // shared RedisService: this runs BEFORE app.listen() triggers Nest's

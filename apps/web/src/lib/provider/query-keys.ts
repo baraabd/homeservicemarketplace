@@ -58,7 +58,7 @@ export const providerQueryKeys = {
     // the feed reflects already-bid hides + scheduled-now-disappears
     // without a manual refetch.
     root: ['provider', 'available-requests'] as const,
-    list: (filters: Pick<ProviderAvailableRequestsQuery, 'category' | 'near'> = {}) =>
+    list: (filters: ProviderAvailableRequestsQuery = {}) =>
       ['provider', 'available-requests', 'list', filters] as const,
     pages: (filters: Pick<ProviderAvailableRequestsQuery, 'category' | 'near' | 'limit'> = {}) =>
       ['provider', 'available-requests', 'pages', filters] as const,

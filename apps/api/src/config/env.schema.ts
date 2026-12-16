@@ -384,13 +384,10 @@ const baseEnvSchema = z.object({
   // single-instance local runs without Redis; production rejects false.
   THROTTLE_REDIS_REQUIRED: trueish.default(true),
 
-  // Sprint 7.0 (refined) — Socket.IO realtime gateway feature flag.
-  // When `off`, the gateway closes every handshake at the door and
-  // the polling fallback (Sprint 5.5 cadences) is the sole channel.
-  // When `on`, the gateway accepts JWT-authed handshakes and (if a
-  // Redis client is healthy) wires @socket.io/redis-adapter for
-  // multi-instance fan-out. Default: off in dev/test so existing
-  // suites are unaffected; flip to on once REDIS is provisioned.
+  // The native dev launcher opts into authenticated Socket.IO by default.
+  // Tests, direct starts and hosted environments retain explicit opt-in.
+  // Without a ready transport the gateway rejects handshakes and the web
+  // client recovers through authorized REST reads.
   REALTIME_SOCKET_IO: trueish.default(false),
 
   // D-4 — cross-instance realtime security.

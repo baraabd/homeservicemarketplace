@@ -7,6 +7,7 @@ import {
   __resetNotificationArrivalWatcherForTests,
   useNotificationArrivalWatcher,
 } from './notification-arrival-watcher';
+import { dispatchInvalidations } from './query-invalidation';
 import { readNotificationBaseline, writeNotificationBaseline } from './notification-baseline';
 import type { NotificationExperience } from './notification-target';
 import { __resetSideEffectsForTests } from './side-effects';
@@ -156,6 +157,34 @@ function setupExp(args: {
 }
 
 describe('NotificationArrivalWatcher — REGRESSION TARGET', () => {
+  it('does not request the list that just delivered a batch, or repeat a push refresh', () => {
+    const handle = setup({ userId: 'u-1', initial: { items: [], nextCursor: null } });
+    const first = notif({
+      id: 'first',
+      resourceType: 'BOOKING',
+      createdAt: '2026-05-30T12:00:00Z',
+    });
+    const second = { ...first, id: 'second' };
+    const seen = vi.spyOn(handle.qc, 'invalidateQueries');
+    handle.pushPoll({ items: [first, second], nextCursor: null });
+    const keys = seen.mock.calls.map(([filters]) => filters?.queryKey);
+    expect(keys).not.toContainEqual(['seeker', 'notifications']);
+    expect(keys).toContainEqual(['seeker', 'notifications', 'unread-count']);
+    expect(keys.filter((key) => key?.[0] === 'seeker' && key?.[1] === 'bookings')).toHaveLength(1);
+    const pushed = { ...first, id: 'third' };
+    dispatchInvalidations(handle.qc, {
+      v: 1,
+      type: 'notification.created',
+      userId: 'u-1',
+      occurredAt: pushed.createdAt,
+      payload: pushed,
+    });
+    seen.mockClear();
+    handle.pushPoll({ items: [pushed], nextCursor: null });
+    expect(seen).not.toHaveBeenCalled();
+    handle.unmount();
+  });
+
   it('R25 announces distinct notification ids at equal or out-of-order timestamps once', () => {
     const handle = setup({ userId: 'u-1', initial: { items: [], nextCursor: null } });
     const rows = [

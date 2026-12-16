@@ -1,4 +1,5 @@
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import { useRealtimeInterval } from '../../../lib/realtime/use-realtime-interval';
 import type {
   ProviderAvailableRequestsQuery,
   ProviderAvailableRequestListResponse,
@@ -11,25 +12,13 @@ import {
   listAvailableRequests,
 } from '../../../lib/provider/available-requests-api';
 
-// Sprint 5.2 (canonical) — provider available-requests feed hook.
-//
-// Polling cadence is 20 s — between the legacy useAvailableJobs hook
-// (15 s for a more "live" feed feel) and the slower bids / bookings
-// feeds (30 s). React Query pauses the interval when the tab is
-// backgrounded; refetchOnWindowFocus = true ensures the screen
-// catches up the moment the operator comes back.
-
 const REFETCH_INTERVAL_MS = 20_000;
 
 export function useAvailableRequests(filters: ProviderAvailableRequestsQuery = {}) {
   return useQuery({
-    queryKey: providerQueryKeys.availableRequests.list({
-      category: filters.category,
-      near: filters.near,
-    }),
-    queryFn: () => listAvailableRequests(filters),
-    refetchInterval: REFETCH_INTERVAL_MS,
-    refetchOnWindowFocus: true,
+    queryKey: providerQueryKeys.availableRequests.list(filters),
+    queryFn: ({ signal }) => listAvailableRequests(filters, signal),
+    ...useRealtimeInterval(REFETCH_INTERVAL_MS),
     staleTime: 5_000,
   });
 }
@@ -52,8 +41,7 @@ export function useAvailableRequestPages(
       listAvailableRequests({ ...filters, cursor: pageParam }, signal),
     getNextPageParam: (last, _pages, _lastParam, params) =>
       last.nextCursor && !params.includes(last.nextCursor) ? last.nextCursor : undefined,
-    refetchInterval: REFETCH_INTERVAL_MS,
-    refetchOnWindowFocus: true,
+    ...useRealtimeInterval(REFETCH_INTERVAL_MS),
     // Returning from My Plan must recheck the effective limits even after a short visit.
     staleTime: 0,
   });

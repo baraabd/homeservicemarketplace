@@ -4,7 +4,7 @@ const path = require('node:path');
 const { execFileSync, spawn } = require('node:child_process');
 const { ROOT } = require('../runtime/toolchain.cjs');
 const { nativeApiEnvironment, nativeSettings } = require('./review-runtime.cjs');
-const { validatedApiPort } = require('./api-endpoint.cjs');
+const { localRealtimeFlag, validatedApiPort } = require('./api-endpoint.cjs');
 
 // Snapshot HEAD once when the watcher starts. Explicit .git also handles
 // worktrees and prevents a source archive inheriting a parent checkout's SHA.
@@ -47,6 +47,7 @@ async function localApiLaunch({ root = ROOT, environment = process.env, args = [
   const values = await nativeApiEnvironment(root, environment);
   const port = validatedApiPort(values.PORT);
   const revision = checkoutSha(root);
+  const realtime = localRealtimeFlag(environment);
   return {
     cwd: path.join(root, 'apps', 'api'),
     args: args.includes('--clean')
@@ -57,6 +58,7 @@ async function localApiLaunch({ root = ROOT, environment = process.env, args = [
     env: {
       ...environment,
       ...nativeSettings(values),
+      ...(realtime !== undefined && { REALTIME_SOCKET_IO: realtime }),
       ...(revision && { HSM_SOURCE_SHA: revision }),
       PUBLIC_API_URL: `http://localhost:${port}`,
     },

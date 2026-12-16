@@ -1,4 +1,5 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useRealtimeInterval } from '../../../lib/realtime/use-realtime-interval';
 import type {
   ListProviderBookingsQuery,
   ListProviderBookingsResponse,
@@ -16,24 +17,13 @@ import {
   startProviderBooking,
 } from '../../../lib/provider/provider-bookings-api';
 
-// Sprint 5 slice 5.4 — provider booking lifecycle hooks.
-//
-// Polling cadence: 30 s for the list (slower than the available-jobs
-// feed because new bookings only land on bid acceptance), 0 for the
-// detail except for queued jobs, pending confirmations, or a customer’s
-// first message, which can change while the provider stays on the page.
-//
-// Each transition mutation invalidates BOTH provider/bookings AND
-// provider/bids — the My Bids 'Start Job' button on ACCEPTED bids
-// reflects the booking state, so the bid cache must refresh too.
-
 const LIST_REFETCH_INTERVAL_MS = 30_000;
 
 export function useProviderBookings(filters: ListProviderBookingsQuery = {}) {
   return useQuery({
     queryKey: providerQueryKeys.bookings.list(filters),
     queryFn: () => listProviderBookings(filters),
-    refetchInterval: LIST_REFETCH_INTERVAL_MS,
+    ...useRealtimeInterval(LIST_REFETCH_INTERVAL_MS),
     staleTime: 5_000,
   });
 }
@@ -60,7 +50,7 @@ export function useProviderBookingPages(
     queryFn: ({ pageParam, signal }) =>
       listProviderBookings({ ...filters, cursor: pageParam }, signal),
     getNextPageParam: (last) => last.nextCursor ?? undefined,
-    refetchInterval: LIST_REFETCH_INTERVAL_MS,
+    ...useRealtimeInterval(LIST_REFETCH_INTERVAL_MS),
     staleTime: filters.scope === 'active' ? 0 : 5_000,
   });
 }
@@ -91,8 +81,11 @@ export function flattenBookingPages(
   return items;
 }
 
+// Detail reads cover queued work, confirmation and the first customer message.
 export function useProviderBookingDetail(bookingId: string | null | undefined) {
+  const refresh = useRealtimeInterval(30_000, { readyMs: 30_000 });
   return useQuery({
+    ...refresh,
     queryKey: providerQueryKeys.bookings.detail(bookingId ?? ''),
     queryFn: () => getProviderBookingDetail(bookingId!),
     refetchInterval: (query) => {
@@ -100,7 +93,7 @@ export function useProviderBookingDetail(bookingId: string | null | undefined) {
       return state === 'queued' ||
         state === 'awaiting_customer_confirmation' ||
         query.state.data?.messageUnavailableReason === 'CUSTOMER_MESSAGE_REQUIRED'
-        ? LIST_REFETCH_INTERVAL_MS
+        ? refresh.refetchInterval(query)
         : false;
     },
     enabled: Boolean(bookingId),

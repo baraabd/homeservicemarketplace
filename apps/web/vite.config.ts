@@ -7,7 +7,9 @@ import { csrfCookieName } from './src/lib/auth-cookie-names';
 import { buildWebCsp, injectWebCsp } from '../../scripts/production/security-app/web-csp.cjs';
 // Keep filesystem-backed development configuration in Node; Vite's bundled
 // ESM config must not inline this CommonJS helper's require calls.
-const { webApiEndpoint } = createRequire(import.meta.url)('../../scripts/dev/api-endpoint.cjs');
+const { webApiEndpoint, webRealtimeDefines } = createRequire(import.meta.url)(
+  '../../scripts/dev/api-endpoint.cjs',
+);
 const { productionWebOrigin } = createRequire(import.meta.url)(
   '../../scripts/deploy/production-web-origin.mjs',
 );
@@ -33,6 +35,7 @@ export default defineConfig(async ({ mode, command, isPreview }) => {
     // Derive only a missing development origin from the same PORT contract as
     // Nest. An explicit VITE_API_URL always wins; production still requires it.
     define: {
+      ...webRealtimeDefines({ origin: endpoint.origin, command, mode, isPreview }),
       'import.meta.env.VITE_CANONICAL_WEB_ORIGIN': JSON.stringify(
         productionWebOrigin(env, command),
       ),

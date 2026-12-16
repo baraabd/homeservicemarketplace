@@ -26,6 +26,10 @@ import {
   upgradeToProvider,
 } from '../../../lib/provider/provider-profile-api';
 import { providerQueryKeys } from '../../../lib/provider/query-keys';
+import {
+  isTerminalQueryError,
+  useRealtimeInterval,
+} from '../../../lib/realtime/use-realtime-interval';
 import { getMe, refresh as refreshSession } from '../../../lib/auth-api';
 
 // React Query hook for the authenticated user's Provider profile. A
@@ -34,18 +38,20 @@ import { getMe, refresh as refreshSession } from '../../../lib/auth-api';
 // caller as "needs upgrade", so we don't retry either; the upgrade
 // mutation is the deliberate next step. A 401 is also terminal here: the
 // HTTP client already attempted session recovery before this hook sees it.
-function isTerminalProfileError(err: unknown): boolean {
-  const status = (err as AxiosError | undefined)?.response?.status;
-  return status === 401 || status === 403 || status === 404;
-}
-
 export function useProviderProfile(options: { enabled?: boolean } = {}) {
+  const refresh = useRealtimeInterval(30_000, { readyMs: 60_000 });
   return useQuery<GetProviderProfileResponse, AxiosError>({
     queryKey: providerQueryKeys.profile.get(),
     queryFn: getProviderProfile,
     enabled: options.enabled ?? true,
+    ...refresh,
+    // A waiting provider can miss a review notification while offline.
+    refetchInterval: (query) =>
+      query.state.data?.profile?.status === 'PENDING_REVIEW'
+        ? refresh.refetchInterval(query)
+        : false,
     staleTime: 60 * 1000,
-    retry: (failureCount, err) => !isTerminalProfileError(err) && failureCount < 2,
+    retry: (failureCount, err) => !isTerminalQueryError(err) && failureCount < 2,
   });
 }
 

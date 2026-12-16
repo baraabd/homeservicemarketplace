@@ -152,7 +152,15 @@ export class RealtimeGateway
       SESSION_RECHECK_INTERVAL_MS,
     );
     this.recheckTimer.unref();
-    this.log.log('Socket.IO initialized; connection state always recovers through authorized REST');
+    if (!this.config.get('REALTIME_SOCKET_IO')) {
+      this.log.log('Socket.IO disabled. Clients use REST recovery.');
+    } else if (!this.transportReady()) {
+      this.log.warn('Socket.IO transport unavailable. Clients use REST recovery.');
+    } else if (!this.config.get('FRONTEND_URL') && !this.config.get('CORS_ORIGINS')?.length) {
+      this.log.warn('Socket.IO has no allowed browser origin. Set FRONTEND_URL or CORS_ORIGINS.');
+    } else {
+      this.log.log('Socket.IO transport ready for authenticated handshakes.');
+    }
   }
 
   onModuleDestroy(): void {

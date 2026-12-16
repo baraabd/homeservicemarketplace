@@ -467,6 +467,33 @@ describe('RealtimeGateway', () => {
       expect(m.tokens.verifyAccessToken).not.toHaveBeenCalled();
     });
 
+    it('acknowledges a browser session only after the managed transport recovers', async () => {
+      const m = makeMocks();
+      const gw = makeGateway(m);
+      const server = gw.server as unknown as ReturnType<typeof makeServer>['server'];
+      const browser = () => {
+        const socket = makeSocket('');
+        socket.handshake.headers.cookie = 'hsm_at=jwt-from-cookie';
+        return socket;
+      };
+      server[REALTIME_TRANSPORT].isReady.mockReturnValue(false);
+      const unavailable = browser();
+      await gw.handleConnection(unavailable as never);
+      expect(unavailable.emitted).toEqual([
+        { event: 'error', payload: { code: 'REALTIME_UNAVAILABLE' } },
+      ]);
+      expect(unavailable.disconnected).toBe(true);
+      expect(m.tokens.verifyAccessToken).not.toHaveBeenCalled();
+
+      server[REALTIME_TRANSPORT].isReady.mockReturnValue(true);
+      const restored = browser();
+      await gw.handleConnection(restored as never);
+      expect(m.tokens.verifyAccessToken).toHaveBeenCalledWith('jwt-from-cookie');
+      expect(restored.emitted).toMatchObject([
+        { event: 'connection.ack', payload: { userId: 'u-1', recovery: { required: true } } },
+      ]);
+    });
+
     it('authenticates via auth.token when present (mobile / native clients)', async () => {
       const m = makeMocks();
       const gw = makeGateway(m);

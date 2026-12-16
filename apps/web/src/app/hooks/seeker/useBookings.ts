@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useRealtimeInterval } from '../../../lib/realtime/use-realtime-interval';
 import type {
   BookingDetail,
   BookingStatus,
@@ -27,7 +28,9 @@ export function useBookings(filter?: { status?: BookingStatus }) {
 }
 
 export function useBookingDetail(bookingId: string | null | undefined) {
+  const refresh = useRealtimeInterval(30_000, { readyMs: 30_000 });
   return useQuery<BookingDetail>({
+    ...refresh,
     queryKey: bookingId
       ? seekerQueryKeys.bookings.detail(bookingId)
       : seekerQueryKeys.bookings.root,
@@ -37,7 +40,7 @@ export function useBookingDetail(bookingId: string | null | undefined) {
       return state === 'queued' ||
         state === 'in_progress' ||
         state === 'awaiting_customer_confirmation'
-        ? 30_000
+        ? refresh.refetchInterval(query)
         : false;
     },
     enabled: typeof bookingId === 'string' && bookingId.length > 0,
