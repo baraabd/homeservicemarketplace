@@ -4,7 +4,7 @@ import * as authApi from '../../lib/auth-api';
 import { sanitizeAuthReturnTo } from '../../lib/auth-return-to';
 import { useAuthExperience } from '../../lib/use-auth-experience';
 import { Mail, RefreshCcw } from 'lucide-react';
-import { recoveryRequestErrorMessage } from '../../lib/auth-errors';
+import { recoveryRequestErrorMessage } from '../../lib/password-recovery-errors';
 import { useLang } from '../i18n/LanguageContext';
 import { Button } from '../components/ds/Button';
 import { TextField } from '../components/ds/TextField';

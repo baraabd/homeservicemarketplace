@@ -1,11 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { AxiosError } from 'axios';
-import {
-  extractAuthError,
-  loginErrorMessage,
-  otpErrorMessage,
-  resetPasswordErrorMessage,
-} from './auth-errors';
+import { extractAuthError, loginErrorMessage, otpErrorMessage } from './auth-errors';
+import { resetPasswordErrorMessage } from './password-recovery-errors';
 import { registrationErrorMessage } from './registration-errors';
 
 // Build an axios-style error envelope.
