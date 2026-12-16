@@ -60,6 +60,7 @@ async function start(
   methods: AnnualPaymentMethod[] = [],
   lang = 'en',
   manualReviewEnabled = false,
+  manualReviewBlocked = false,
 ) {
   localStorage.setItem('hsm.lang', lang);
   const catalog = {
@@ -70,6 +71,7 @@ async function start(
     shamCash,
     scannerReady: false,
     manualReviewEnabled,
+    manualReviewBlocked,
   };
   mock.onGet(admin).reply(200, catalog);
   mock.onPut(admin + '/methods').reply((request) => {
@@ -86,7 +88,9 @@ async function start(
     </QueryClientProvider>,
   );
   fireEvent.click(
-    await screen.findByRole('button', { name: lang === 'ar' ? 'وسائل الدفع' : 'Payment methods' }),
+    await screen.findByRole('button', {
+      name: lang === 'ar' ? 'وسائل الدفع' : 'Payment methods',
+    }),
   );
 }
 
@@ -113,6 +117,14 @@ describe('Annual payment settings', () => {
     fireEvent.click(button('تعديل شام كاش'));
     expect(screen.getByLabelText(/صورة QR/)).toBeEnabled();
     expect(screen.getByLabelText('إتاحة الدفع عبر شام كاش')).toBeEnabled();
+  });
+
+  it('explains a missing review migration without asking for another payment or scanner', async () => {
+    await start([], 'ar', true, true);
+    expect(screen.getByText('مراجعة شام كاش متوقفة مؤقتًا')).toBeVisible();
+    expect(screen.getByText(/لا تطلب تحويلًا جديدًا/)).toBeVisible();
+    expect(screen.queryByText(/مراجعة شام كاش يدوية|فحص الإيصالات متوقف/)).toBeNull();
+    expect(button('تعديل شام كاش')).toBeEnabled();
   });
 
   it('scopes options and Arabic templates by country without activating a gateway', async () => {

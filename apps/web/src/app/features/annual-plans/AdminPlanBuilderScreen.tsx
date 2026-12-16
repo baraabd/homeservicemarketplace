@@ -30,7 +30,9 @@ import { isCountryMethod, methodName } from './payment-settings';
 import './annual-plans.css';
 
 const SpecialtyQueue = lazy(() =>
-  import('../specialties/SpecialtyQueue').then((module) => ({ default: module.SpecialtyQueue })),
+  import('../specialties/SpecialtyQueue').then((module) => ({
+    default: module.SpecialtyQueue,
+  })),
 );
 const CashJobsMonitor = lazy(() =>
   import('./CashJobsMonitor').then((module) => ({ default: module.CashJobsMonitor })),
@@ -240,7 +242,18 @@ export function AdminPlanBuilderScreen({
             : 'Test environment. Use only test accounts, test payment links and sample receipts.'}
         </p>
       )}
-      {manualShamCash && panel === 'gateway' && (
+      {catalog.data?.manualReviewBlocked &&
+        (panel === 'payments' || (manualShamCash && panel === 'gateway')) && (
+          <p className="ap-notice ap-wait" role="alert">
+            <strong>{ar ? 'مراجعة شام كاش متوقفة مؤقتًا' : 'ShamCash review is paused'}</strong>
+            <span className="ap-lines">
+              {ar
+                ? ' رمز الدفع مخفي عن المهنيين. اطلب من المسؤول التقني التحقق من تحديث قاعدة بيانات الاشتراكات، ثم حدّث الصفحة. لا تطلب تحويلًا جديدًا.'
+                : ' Providers cannot see the QR code. Ask your technical administrator to check the subscription database migration, then refresh. Do not request another transfer.'}
+            </span>
+          </p>
+        )}
+      {manualShamCash && !catalog.data?.manualReviewBlocked && panel === 'gateway' && (
         <p className="ap-notice" role="status">
           {ar
             ? 'مراجعة شام كاش يدوية. ارفع رمز حساب الشركة وتحقّق من المستلم قبل التفعيل. طابق كل تحويل مع كشف الحساب قبل اعتماد الاشتراك.'

@@ -279,6 +279,73 @@ test('Arabic ShamCash checkout submits a multipart receipt for manual review wit
   await expectNoHorizontalPageOverflow(page);
 });
 
+test('Arabic ShamCash recovery retains the draft and checks availability without replaying payment', async ({
+  page,
+}) => {
+  await seedLanguage(page, 'ar');
+  await stubApi(page, {
+    me: { ...signedInAdmin(), id: 'provider-1', roles: ['provider'] },
+    extra: {
+      '/me/provider/annual-plans': {
+        current,
+        plans,
+        shamCash,
+        countryCode: 'SY',
+        methods: [shamCashMethod],
+      },
+    },
+  });
+  let blocked = true;
+  let submissions = 0;
+  await page.route('**/v1/me/annual-plans/payments', async (route) => {
+    if (route.request().method() === 'POST') {
+      submissions += 1;
+      return route.fulfill({
+        status: 503,
+        json: { error: { details: { reason: 'SHAMCASH_REVIEW_UNAVAILABLE' } } },
+      });
+    }
+    return route.fulfill({
+      json: {
+        paymentMode: 'SANDBOX',
+        current: null,
+        next: null,
+        scannerReady: false,
+        manualReviewEnabled: true,
+        manualReviewBlocked: blocked,
+        proofs: [],
+      },
+    });
+  });
+  await page.goto('/provider/annual-plans');
+  const upgrade = page.getByRole('button', { name: 'ترقية إلى الذهبية' });
+  const qr = page.getByRole('img', { name: 'رمز التحويل عبر شام كاش' });
+  await expect(upgrade).toBeDisabled();
+  await expect(qr).toHaveCount(0);
+  blocked = false;
+  await page.getByRole('button', { name: 'تحديث', exact: true }).click();
+  await upgrade.click();
+  await expect(qr).toBeVisible();
+  await page.getByLabel(/صورة الإيصال/).setInputFiles({
+    name: 'proof.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from(image, 'base64'),
+  });
+  await expect(page.getByText(/أدخل مرجعًا صحيحًا، ثم حدّد خانة التأكيد/)).toBeVisible();
+  await page.getByLabel('مرجع التحويل').fill('7000000123456');
+  await page.getByRole('checkbox').check();
+  await page.getByRole('button', { name: 'إرسال الإيصال للمراجعة' }).click();
+  await expect(page.getByRole('alert')).toContainText('استقبال إيصالات شام كاش متوقف');
+  await expect(qr).toHaveCount(0);
+  await expectNoHorizontalPageOverflow(page);
+  await page.getByRole('button', { name: 'تحقّق من حالة الدفعة' }).click();
+  await expect(page.getByLabel('مرجع التحويل')).toHaveValue('7000000123456');
+  await expect(page.getByRole('checkbox')).not.toBeChecked();
+  await expect(qr).toHaveCount(0);
+  expect(submissions).toBe(1);
+  await expectNoHorizontalPageOverflow(page);
+});
+
 test('Arabic Finance shows country purchases, enlarges the private receipt and verifies OCR suggestions', async ({
   page,
 }) => {
