@@ -31,16 +31,41 @@ import { MAX_RECEIPT_BYTES } from './shamcash.policy';
 
 const PRIVATE = 'private, no-store, max-age=0, must-revalidate';
 
+function privateReceipt(
+  response: Response,
+  { bytes, contentType }: { bytes: Buffer; contentType: string },
+) {
+  response.setHeader('Content-Disposition', 'attachment; filename="receipt"');
+  return new StreamableFile(bytes, { type: contentType, length: bytes.length });
+}
+
 @Controller({ path: 'me/annual-plans', version: '1' })
 @UseGuards(JwtAuthGuard, RolesGuard)
 @Roles('provider')
 export class ShamCashProviderController {
-  constructor(private readonly payments: ShamCashService) {}
+  constructor(
+    private readonly payments: ShamCashService,
+    private readonly receipts: ShamCashReceiptService,
+  ) {}
 
   @Get('payments')
   @Header('Cache-Control', PRIVATE)
-  history(@CurrentUser() user: AuthenticatedUser) {
-    return this.payments.history(user.id);
+  history(@CurrentUser() user: AuthenticatedUser, @Query('after') after?: string) {
+    return this.payments.history(user.id, after);
+  }
+
+  @Get('payments/:id/receipt')
+  @Header('Cache-Control', PRIVATE)
+  @Header('X-Content-Type-Options', 'nosniff')
+  @Header('Content-Security-Policy', "default-src 'none'; sandbox")
+  @Header('Referrer-Policy', 'no-referrer')
+  @Throttle({ default: { limit: 60, ttl: 60_000 } })
+  async receipt(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    return privateReceipt(response, await this.receipts.readOwn(user.id, id));
   }
 
   @Post('payments')
@@ -109,9 +134,7 @@ export class ShamCashAdminController {
     @Param('id') id: string,
     @Res({ passthrough: true }) response: Response,
   ) {
-    const { bytes, contentType } = await this.receipts.inspect(user.id, id);
-    response.setHeader('Content-Disposition', 'attachment; filename="receipt"');
-    return new StreamableFile(bytes, { type: contentType, length: bytes.length });
+    return privateReceipt(response, await this.receipts.inspect(user.id, id));
   }
 
   @Post(':id/settlement')

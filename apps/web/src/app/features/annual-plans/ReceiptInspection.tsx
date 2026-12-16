@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { ScanText, ZoomIn } from 'lucide-react';
-import { RequestPhotoViewer } from '../../components/ds/RequestPhotoViewer';
+import { ScanText, ShieldCheck } from 'lucide-react';
+import { ReceiptPreview } from './ReceiptPreview';
 import { useLang } from '../../i18n/LanguageContext';
 import {
   analyzeReceipt,
@@ -12,89 +12,18 @@ import {
 } from './annual-plans.api';
 import { describeError } from './display';
 
-type ReviewProps = { proof: Proof; userId: string; onSaved: () => void };
+type ReviewProps = { proof: Proof; userId: string; onSaved: (activated: boolean) => void };
 
 export function ReceiptInspection(props: ReviewProps) {
   const { proof } = props;
-  const { lang } = useLang();
-  const ar = lang === 'ar';
-  const [url, setUrl] = useState<string>();
-  const [failed, setFailed] = useState(false);
   const [inspected, setInspected] = useState(false);
-  const [opener, setOpener] = useState<HTMLButtonElement>();
-  const method = ar ? proof.methodNameAr : proof.methodNameEn;
-  const title = ar
-    ? `إيصال الدفع عبر ${method ?? 'شام كاش'}`
-    : `${method ?? 'ShamCash'} transfer receipt`;
-
-  // Never put this private blob into a public URL, query cache or browser storage.
-  useEffect(() => {
-    const request = new AbortController();
-    let preview: string | undefined;
-    getReceipt(proof.id, request.signal)
-      .then((blob) => {
-        if (request.signal.aborted) return;
-        preview = URL.createObjectURL(blob);
-        setUrl(preview);
-      })
-      .catch(() => {
-        if (!request.signal.aborted) setFailed(true);
-      });
-    return () => {
-      request.abort();
-      if (preview) URL.revokeObjectURL(preview);
-    };
-  }, [proof.id]);
-
   const pending = proof.status === 'pending_review';
   return (
     <div className={`ap-inspection ${pending ? 'ap-split' : 'ap-stack'}`}>
       <div>
-        {failed ? (
-          <p role="alert" className="ap-notice ap-bad">
-            {ar
-              ? 'تعذّر فتح الإيصال. أغلق المراجعة وافتحها مجددًا.'
-              : 'Could not load receipt. Close and reopen the review.'}
-          </p>
-        ) : url ? (
-          <>
-            <button
-              type="button"
-              className="ap-open-receipt"
-              disabled={!inspected}
-              aria-haspopup="dialog"
-              aria-label={ar ? 'تكبير الإيصال' : 'Enlarge receipt'}
-              onClick={(event) => setOpener(event.currentTarget)}
-            >
-              <img
-                className="ap-receipt"
-                src={url}
-                alt={title}
-                referrerPolicy="no-referrer"
-                onLoad={() => setInspected(true)}
-                onError={() => setFailed(true)}
-              />
-              <span className="ap-purchase-label">
-                <ZoomIn size={18} aria-hidden />
-                {ar ? 'تكبير الإيصال' : 'Enlarge receipt'}
-              </span>
-            </button>
-            {opener && (
-              <RequestPhotoViewer
-                title={title}
-                lang={lang}
-                photos={[url]}
-                initialIndex={0}
-                opener={opener}
-                onClose={() => setOpener(undefined)}
-              />
-            )}
-          </>
-        ) : (
-          <p role="status">{ar ? 'جارٍ تحميل الإيصال…' : 'Loading receipt…'}</p>
-        )}
+        <ReceiptPreview proof={proof} fetchImage={getReceipt} onInspected={setInspected} />
       </div>
-      {pending && <ReviewForm {...props} inspected={inspected && !failed} />}
+      {pending && <ReviewForm {...props} inspected={inspected} />}
     </div>
   );
 }
@@ -106,6 +35,15 @@ function exclusiveEnd(lastDay: string) {
   return end.toISOString();
 }
 
+// datetime-local has no offset. Use the submitting device's zone for both the
+// input bound and the conversion to the exact UTC instant sent to the server.
+function localDateTime(iso: string) {
+  const instant = new Date(iso);
+  return new Date(instant.getTime() - instant.getTimezoneOffset() * 60000)
+    .toISOString()
+    .slice(0, 19);
+}
+
 function ReviewForm({ proof, userId, onSaved, inspected }: ReviewProps & { inspected: boolean }) {
   const { lang } = useLang();
   const ar = lang === 'ar';
@@ -115,6 +53,8 @@ function ReviewForm({ proof, userId, onSaved, inspected }: ReviewProps & { inspe
   const [reference, setReference] = useState('');
   const [amount, setAmount] = useState('');
   const [checked, setChecked] = useState(false);
+  const manual = proof.manualApproval === true && !proof.settlementRecorded;
+  const [paymentTime, setPaymentTime] = useState('');
   const [lastDay, setLastDay] = useState('');
   const [analysis, setAnalysis] = useState<'idle' | 'reading' | 'filled' | 'empty' | 'error'>(
     'idle',
@@ -141,29 +81,56 @@ function ReviewForm({ proof, userId, onSaved, inspected }: ReviewProps & { inspe
     }
   }
 
+  const paidAt = Date.parse(paymentTime);
+  const invalidTime = !Number.isFinite(paidAt) || paidAt > Date.parse(proof.createdAt);
+  const activation = proof.settlementRecorded || manual;
+
+  function submit() {
+    const adminNote = note.trim();
+    if (reject) return reviewProof(proof.id, { decision: 'reject', adminNote });
+    if (proof.settlementRecorded) {
+      return reviewProof(proof.id, {
+        decision: 'approve',
+        adminNote,
+        ...(lastDay ? { expiresAt: exclusiveEnd(lastDay) } : {}),
+      });
+    }
+    const transfer = { transactionRef: reference.trim(), amountUsd: Number(amount) };
+    if (!manual) return reviewProof(proof.id, transfer);
+    return reviewProof(proof.id, {
+      ...transfer,
+      decision: 'approve',
+      adminNote,
+      paidAt: new Date(paidAt).toISOString(),
+      companyAccountVerified: true,
+    });
+  }
+
   const review = useMutation({
-    mutationFn: () =>
-      reviewProof(
-        proof.id,
-        reject
-          ? { decision: 'reject', adminNote: note.trim() }
-          : proof.settlementRecorded
-            ? {
-                decision: 'approve',
-                adminNote: note.trim(),
-                ...(lastDay ? { expiresAt: exclusiveEnd(lastDay) } : {}),
-              }
-            : { transactionRef: reference.trim(), amountUsd: Number(amount) },
-      ),
+    mutationFn: submit,
     retry: false,
     onSuccess: async () => {
       await Promise.all([
         client.invalidateQueries({ queryKey: annualKeys.queue(userId) }),
         client.invalidateQueries({ queryKey: annualKeys.pending(userId) }),
       ]);
-      onSaved();
+      onSaved(!reject && activation);
     },
   });
+
+  function submitLabel() {
+    if (review.isPending) return ar ? 'جارٍ الحفظ…' : 'Saving…';
+    if (reject) return ar ? 'رفض الإيصال وإرسال الرسالة' : 'Confirm rejection';
+    if (manual)
+      return ar
+        ? 'تأكيد استلام الدفعة واعتماد الاشتراك'
+        : 'Verify transfer and approve subscription';
+    if (proof.settlementRecorded)
+      return ar ? 'اعتماد الدفعة وتفعيل الفترة' : 'Approve payment and grant period';
+    return ar ? 'تسجيل الدفعة المستلمة' : 'Record received transfer';
+  }
+
+  const enterTransfer = !reject && !proof.settlementRecorded;
   const canApprove = !proof.settlementRecorded || proof.canApprove;
   const mismatch =
     !proof.settlementRecorded &&
@@ -175,6 +142,7 @@ function ReviewForm({ proof, userId, onSaved, inspected }: ReviewProps & { inspe
     : canApprove &&
       checked &&
       !mismatch &&
+      (!manual || !invalidTime) &&
       (proof.settlementRecorded || (!!reference.trim() && Number(amount) > 0));
   return (
     <form
@@ -186,6 +154,16 @@ function ReviewForm({ proof, userId, onSaved, inspected }: ReviewProps & { inspe
     >
       <fieldset disabled={busy} className="ap-stack">
         <legend>{ar ? 'مراجعة الدفعة' : 'Payment review'}</legend>
+        {manual && !reject && (
+          <div className="ap-company-check">
+            <ShieldCheck aria-hidden size={20} />
+            <p>
+              {ar
+                ? 'افتح حساب الشركة في شام كاش، وتحقّق من وصول التحويل إلى الحساب الصحيح. أدخل بيانات الحركة من كشف الحساب.'
+                : 'Open the company ShamCash account. Verify the destination and enter the incoming transfer details from the statement.'}
+            </p>
+          </div>
+        )}
         <label className="ap-check">
           <input
             type="checkbox"
@@ -199,119 +177,163 @@ function ReviewForm({ proof, userId, onSaved, inspected }: ReviewProps & { inspe
           />
           {ar ? 'طلب إيصال جديد مع توضيح السبب' : 'Reject this receipt and request a replacement'}
         </label>
-        {!reject &&
-          (!canApprove ? (
-            <p className="ap-notice ap-wait">
+        {!reject && !canApprove && (
+          <p className="ap-notice ap-wait">
+            {ar
+              ? 'سجّلتَ الدفعة. يجب أن يعتمدها مسؤول آخر.'
+              : 'You recorded this transfer. A second administrator must approve it.'}
+          </p>
+        )}
+        {!reject && canApprove && proof.settlementRecorded && (
+          <>
+            <label>
               {ar
-                ? 'سجّلتَ الدفعة. يجب أن يعتمدها مسؤول آخر.'
-                : 'You recorded this transfer. A second administrator must approve it.'}
+                ? 'آخر يوم للاشتراك بالتوقيت العالمي (اختياري)'
+                : 'Last covered day in UTC (optional)'}
+              <input
+                type="date"
+                min={new Date().toISOString().slice(0, 10)}
+                value={lastDay}
+                onChange={(e) => {
+                  setLastDay(e.target.value);
+                  setChecked(false);
+                }}
+              />
+            </label>
+            <p className="ap-hint">
+              {ar
+                ? 'اترك التاريخ فارغًا لاعتماد سنة كاملة. تبدأ الترقية فور الاعتماد والتجديد عند انتهاء الباقة الحالية.'
+                : 'Leave blank for one full year. Upgrades start on approval. Renewals start at current expiry.'}
             </p>
-          ) : (
-            <>
-              {proof.settlementRecorded ? (
-                <>
-                  <label>
-                    {ar
-                      ? 'آخر يوم للاشتراك بالتوقيت العالمي (اختياري)'
-                      : 'Last covered day in UTC (optional)'}
-                    <input
-                      type="date"
-                      min={new Date().toISOString().slice(0, 10)}
-                      value={lastDay}
-                      onChange={(e) => {
-                        setLastDay(e.target.value);
-                        setChecked(false);
-                      }}
-                    />
-                  </label>
-                  <p className="ap-hint">
-                    {ar
-                      ? 'اترك التاريخ فارغًا لاعتماد سنة كاملة. تبدأ الترقية فور الاعتماد والتجديد عند انتهاء الباقة الحالية.'
-                      : 'Leave blank for one full year. Upgrades start on approval. Renewals start at current expiry.'}
-                  </p>
-                </>
-              ) : (
-                <>
-                  <p className="ap-hint">
-                    {ar
-                      ? 'طابق بيانات الإيصال مع سجل المدفوعات الفعلي. سيعتمد الدفعة مسؤول آخر.'
-                      : 'Check the receipt against your payment records. Another administrator will approve payment.'}
-                  </p>
-                  <button
-                    className="ap-button"
-                    type="button"
-                    disabled={!!(reference.trim() && amount)}
-                    onClick={() => void readNumbers()}
-                  >
-                    <ScanText size={18} aria-hidden />
-                    {analysis === 'reading'
-                      ? ar
-                        ? 'جارٍ قراءة الإيصال…'
-                        : 'Reading receipt…'
-                      : ar
-                        ? 'استخراج الأرقام من الإيصال'
-                        : 'Read numbers from receipt'}
-                  </button>
-                  {analysis === 'filled' && (
-                    <p className="ap-notice ap-wait" role="status">
-                      {ar
-                        ? 'الأرقام المقترحة قابلة للتعديل. راجعها قبل التأكيد.'
-                        : 'Check and correct the suggested values before confirming.'}
-                    </p>
-                  )}
-                  {(analysis === 'empty' || analysis === 'error') && (
-                    <p className="ap-notice ap-wait" role="status">
-                      {ar
-                        ? 'تعذّرت قراءة الأرقام. أدخل البيانات يدويًا.'
-                        : 'No suggestions available. Enter the details manually.'}
-                    </p>
-                  )}
-                  <label>
-                    {ar ? 'مرجع الدفعة الواردة' : 'Incoming transfer reference'}
-                    <input
-                      dir="ltr"
-                      autoComplete="off"
-                      required
-                      maxLength={100}
-                      value={reference}
-                      onChange={(e) => setReference(e.target.value)}
-                    />
-                  </label>
-                  <label>
-                    {ar ? 'المبلغ المستلم بالدولار' : 'Amount received in USD'}
-                    <input
-                      dir="ltr"
-                      type="number"
-                      step="0.01"
-                      min="0.01"
-                      required
-                      value={amount}
-                      onChange={(e) => setAmount(e.target.value)}
-                    />
-                  </label>
-                  {mismatch && (
-                    <p className="ap-notice ap-wait" role="status">
-                      {ar
-                        ? 'راجع الرقم والمبلغ. القيم لا تطابق بيانات الطلب.'
-                        : 'Reference or amount differs from this purchase request.'}
-                    </p>
-                  )}
-                </>
-              )}
-              <label className="ap-check">
-                <input
-                  type="checkbox"
-                  checked={checked}
-                  onChange={(e) => setChecked(e.target.checked)}
-                  required
-                />
+          </>
+        )}
+        {enterTransfer && !manual && (
+          <>
+            <p className="ap-hint">
+              {ar
+                ? 'طابق بيانات الإيصال مع سجل المدفوعات الفعلي. سيعتمد الدفعة مسؤول آخر.'
+                : 'Check the receipt against your payment records. Another administrator will approve payment.'}
+            </p>
+            <button
+              className="ap-button"
+              type="button"
+              disabled={!!(reference.trim() && amount)}
+              onClick={() => void readNumbers()}
+            >
+              <ScanText size={18} aria-hidden />
+              {analysis === 'reading'
+                ? ar
+                  ? 'جارٍ قراءة الإيصال…'
+                  : 'Reading receipt…'
+                : ar
+                  ? 'استخراج الأرقام من الإيصال'
+                  : 'Read numbers from receipt'}
+            </button>
+            {analysis === 'filled' && (
+              <p className="ap-notice ap-wait" role="status">
                 {ar
-                  ? 'راجعت الإيصال وتحقّقت من استلام المبلغ في سجل المدفوعات.'
-                  : 'I checked the receipt and verified the funds in the payment records.'}
-              </label>
-            </>
-          ))}
-        {(reject || (proof.settlementRecorded && canApprove)) && (
+                  ? 'الأرقام المقترحة قابلة للتعديل. راجعها قبل التأكيد.'
+                  : 'Check and correct the suggested values before confirming.'}
+              </p>
+            )}
+            {(analysis === 'empty' || analysis === 'error') && (
+              <p className="ap-notice ap-wait" role="status">
+                {ar
+                  ? 'تعذّرت قراءة الأرقام. أدخل البيانات يدويًا.'
+                  : 'No suggestions available. Enter the details manually.'}
+              </p>
+            )}
+          </>
+        )}
+        {enterTransfer && (
+          <>
+            <label>
+              {ar ? 'مرجع الدفعة الواردة' : 'Incoming transfer reference'}
+              <input
+                dir="ltr"
+                autoComplete="off"
+                required
+                maxLength={100}
+                value={reference}
+                onChange={(e) => {
+                  setReference(e.target.value);
+                  if (manual) setChecked(false);
+                }}
+              />
+            </label>
+            <label>
+              {ar ? 'المبلغ المستلم بالدولار' : 'Amount received in USD'}
+              <input
+                dir="ltr"
+                type="number"
+                step="0.01"
+                min="0.01"
+                required
+                value={amount}
+                onChange={(e) => {
+                  setAmount(e.target.value);
+                  if (manual) setChecked(false);
+                }}
+              />
+            </label>
+            {manual && (
+              <>
+                <label>
+                  {ar
+                    ? 'تاريخ ووقت الدفع بتوقيت جهازك'
+                    : 'Payment date and time in your local timezone'}
+                  <bdi dir="ltr" className="ap-hint">
+                    {Intl.DateTimeFormat().resolvedOptions().timeZone}
+                  </bdi>
+                  <input
+                    dir="ltr"
+                    type="datetime-local"
+                    required
+                    step="1"
+                    max={localDateTime(proof.createdAt)}
+                    value={paymentTime}
+                    onChange={(e) => {
+                      setPaymentTime(e.target.value);
+                      setChecked(false);
+                    }}
+                  />
+                </label>
+                {paymentTime && invalidTime && (
+                  <p role="status" className="ap-notice ap-wait">
+                    {ar
+                      ? 'تحقّق من التوقيت. يجب ألّا يتجاوز وقت الدفع وقت إرسال الإيصال.'
+                      : 'Check the timezone. Payment cannot be later than receipt submission.'}
+                  </p>
+                )}
+              </>
+            )}
+            {mismatch && (
+              <p className="ap-notice ap-wait" role="status">
+                {ar
+                  ? 'راجع الرقم والمبلغ. القيم لا تطابق بيانات الطلب.'
+                  : 'Reference or amount differs from this purchase request.'}
+              </p>
+            )}
+          </>
+        )}
+        {!reject && canApprove && (
+          <label className="ap-check">
+            <input
+              type="checkbox"
+              checked={checked}
+              onChange={(e) => setChecked(e.target.checked)}
+              required
+            />
+            {manual
+              ? ar
+                ? 'راجعت الإيصال وطابقت المرجع والمبلغ ووقت الدفع مع التحويل الوارد إلى حساب الشركة في شام كاش.'
+                : 'I matched the receipt reference, amount and time to the incoming transfer in the company ShamCash account.'
+              : ar
+                ? 'راجعت الإيصال وتحقّقت من استلام المبلغ في سجل المدفوعات.'
+                : 'I checked the receipt and verified the funds in the payment records.'}
+          </label>
+        )}
+        {(reject || (activation && canApprove)) && (
           <label>
             {reject
               ? ar
@@ -328,27 +350,20 @@ function ReviewForm({ proof, userId, onSaved, inspected }: ReviewProps & { inspe
             />
           </label>
         )}
+        {manual && !reject && (
+          <p className="ap-hint">
+            {ar
+              ? 'يمنح الاعتماد سنة كاملة. تبدأ الترقية فورًا، ويبدأ التجديد عند انتهاء الفترة الحالية.'
+              : 'Approval grants a full year. Upgrades start immediately and renewals start at current expiry.'}
+          </p>
+        )}
         {(reject || canApprove) && (
           <button
             className={reject ? 'ap-button ap-danger' : 'ap-button ap-primary'}
             disabled={!valid}
             type="submit"
           >
-            {review.isPending
-              ? ar
-                ? 'جارٍ الحفظ…'
-                : 'Saving…'
-              : reject
-                ? ar
-                  ? 'رفض الإيصال وإرسال الرسالة'
-                  : 'Confirm rejection'
-                : proof.settlementRecorded
-                  ? ar
-                    ? 'اعتماد الدفعة وتفعيل الفترة'
-                    : 'Approve payment and grant period'
-                  : ar
-                    ? 'تسجيل الدفعة المستلمة'
-                    : 'Record received transfer'}
+            {submitLabel()}
           </button>
         )}
       </fieldset>

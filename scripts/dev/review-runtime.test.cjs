@@ -142,3 +142,48 @@ test('the explicit review command launches only the API after online and B2 chec
   assert.equal(env.B2_APPLICATION_KEY, undefined);
   assert.equal(env.CLAMAV_TLS_DIR, undefined);
 });
+
+test('manual ShamCash command verifies private storage without scanner credentials or a live database', async () => {
+  const environment = { ...base, CLAMAV_HOST: '', CLAMAV_TLS_DIR: '' };
+  const launches = [];
+  const verify = async (settings, manual) => {
+    assert.equal(manual, true);
+    assert.equal(settings.STORAGE_DRIVER, 'b2');
+    assert.equal(settings.ANNUAL_SHAMCASH_MANUAL_REVIEW, 'true');
+    assert.equal(settings.EVIDENCE_SCANNER_DRIVER, 'none');
+    assert.equal(settings.EVIDENCE_SCAN_WORKER_ENABLED, 'false');
+  };
+  const launch = (...args) => launches.push(args);
+  await runReview({ manual: true, environment, verify, launch });
+  assert.equal(launches.length, 1);
+  assert.equal(launches[0][2].ANNUAL_SHAMCASH_MANUAL_REVIEW, 'true');
+  assert.equal(environment.ANNUAL_SHAMCASH_MANUAL_REVIEW, undefined);
+  await assert.rejects(
+    runReview({
+      manual: true,
+      environment,
+      verify: async () => {
+        throw new Error('B2 failed');
+      },
+      launch,
+    }),
+    /B2 failed/,
+  );
+  assert.equal(launches.length, 1);
+  for (const change of [
+    { B2_BUCKET: '' },
+    { APP_ENV: 'prod' },
+    { DATABASE_URL: 'postgres://host/db' },
+  ]) {
+    assert.throws(() => reviewEnvironment({ ...environment, ...change }, {}, true));
+  }
+});
+
+test('manual checkout tolerates incomplete scanner settings but scanned review never falls back', () => {
+  const partial = { ...base, CLAMAV_TLS_DIR: '', ANNUAL_SHAMCASH_MANUAL_REVIEW: 'true' };
+  assert.equal(reviewEnvironment(partial, {}, true).EVIDENCE_SCANNER_DRIVER, 'none');
+  assert.throws(() => reviewEnvironment(partial), /online-scanner-required/);
+  const scanned = reviewEnvironment({ ...base, ANNUAL_SHAMCASH_MANUAL_REVIEW: 'true' });
+  assert.equal(scanned.ANNUAL_SHAMCASH_MANUAL_REVIEW, 'false');
+  assert.equal(scanned.EVIDENCE_SCANNER_DRIVER, 'clamav');
+});

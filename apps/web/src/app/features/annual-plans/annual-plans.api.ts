@@ -29,6 +29,9 @@ export interface Proof {
   gatewayVersion?: number;
   countryCode?: string;
   expiresAt?: string | null;
+  startsAt?: string | null;
+  paidAt?: string | null;
+  manualApproval?: boolean;
   providerProfileId?: string;
   providerPhone?: string | null;
   providerCity?: string | null;
@@ -56,6 +59,7 @@ export interface Payments {
   next: Period | null;
   proofs: Proof[];
   scannerReady: boolean;
+  manualReviewEnabled?: boolean;
   legacyMembershipActive?: boolean;
   blockedByOtherEnvironment?: boolean;
   paymentMode?: AnnualCatalog['paymentMode'];
@@ -119,8 +123,20 @@ export async function getReviewQueue(signal: AbortSignal, after?: string) {
   return data.proofs;
 }
 
-export async function getReceipt(id: string, signal: AbortSignal) {
-  const { data } = await api.get<Blob>(`${admin}/payments/${encodeURIComponent(id)}/receipt`, {
+export function getReceipt(id: string, signal: AbortSignal) {
+  return receiptImage(admin, id, signal);
+}
+
+export function getMyReceipt(id: string, signal: AbortSignal) {
+  return receiptImage(provider, id, signal);
+}
+
+async function receiptImage(
+  scope: typeof admin | typeof provider,
+  id: string,
+  signal: AbortSignal,
+) {
+  const { data } = await api.get<Blob>(`${scope}/payments/${encodeURIComponent(id)}/receipt`, {
     signal,
     responseType: 'blob',
   });
@@ -131,6 +147,14 @@ export async function getReceipt(id: string, signal: AbortSignal) {
 
 type ReviewAction =
   | { decision: 'approve' | 'reject'; adminNote: string; expiresAt?: string }
+  | {
+      decision: 'approve';
+      transactionRef: string;
+      amountUsd: number;
+      paidAt: string;
+      companyAccountVerified: true;
+      adminNote: string;
+    }
   | { transactionRef: string; amountUsd: number };
 
 export async function reviewProof(id: string, action: ReviewAction) {
@@ -138,6 +162,15 @@ export async function reviewProof(id: string, action: ReviewAction) {
     `${admin}/payments/${encodeURIComponent(id)}/${'decision' in action ? 'decision' : 'settlement'}`,
     action,
   );
+}
+
+export async function getMyPaymentHistory(signal: AbortSignal, after: string) {
+  const { data } = await api.get<{ proofs: Proof[] }>(`${provider}/payments`, {
+    signal,
+    params: { after },
+  });
+  if (!Array.isArray(data?.proofs)) throw new Error('Invalid payment history');
+  return data.proofs;
 }
 
 export async function getMyPlans(signal: AbortSignal) {

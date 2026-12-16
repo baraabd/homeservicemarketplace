@@ -78,6 +78,104 @@ async function inspect(item: Proof = proof) {
 }
 
 describe('Plan purchases in Finance', () => {
+  const manual: Proof = {
+    ...proof,
+    methodId: 'shamcash',
+    methodNameEn: 'ShamCash',
+    methodNameAr: 'شام كاش',
+    manualApproval: true,
+  };
+
+  it('requires an exact company statement match and explicit confirmation before one-step approval', async () => {
+    mock.onPost(request + '/decision').reply(200, { status: 'approved' });
+    mount(manual);
+    expect(screen.getByText('Providers awaiting activation')).toHaveTextContent('60');
+    fireEvent.click(screen.getByRole('button', { name: 'Inspect receipt' }));
+    const verify = screen.getByRole('checkbox', { name: /I matched the receipt/ });
+    expect(verify).toBeDisabled();
+    fireEvent.load(await screen.findByAltText('ShamCash transfer receipt'));
+    expect(screen.queryByText('Read numbers from receipt')).toBeNull();
+    expect(screen.queryByLabelText(/Last covered day/)).toBeNull();
+    const approve = screen.getByRole('button', {
+      name: 'Verify transfer and approve subscription',
+    });
+    const amount = screen.getByLabelText('Amount received in USD');
+    const time = screen.getByLabelText(/Payment date and time/);
+    const ref = screen.getByLabelText('Incoming transfer reference');
+    fireEvent.change(ref, { target: { value: 'TX-147' } });
+    fireEvent.change(amount, { target: { value: '79' } });
+    fireEvent.change(time, { target: { value: '2026-11-30T12:23:54' } });
+    fireEvent.click(verify);
+    expect(approve).toBeDisabled();
+    fireEvent.change(amount, { target: { value: '80' } });
+    expect(verify).not.toBeChecked();
+    fireEvent.change(ref, { target: { value: 'TX-146' } });
+    fireEvent.click(verify);
+    expect(approve).toBeDisabled();
+    fireEvent.change(ref, { target: { value: 'TX-147' } });
+    fireEvent.change(time, { target: { value: '2026-12-03T00:01' } });
+    expect(screen.getByText(/Payment cannot be later/)).toBeVisible();
+    fireEvent.click(verify);
+    expect(approve).toBeDisabled();
+    fireEvent.change(time, { target: { value: '2026-11-30T12:23:54' } });
+    expect(verify).not.toBeChecked();
+    expect(approve).toBeDisabled();
+    fireEvent.click(verify);
+    expect(approve).toBeEnabled();
+    fireEvent.submit(approve.closest('form')!);
+    expect(await screen.findByText(/Transfer verified and subscription approved/)).toHaveFocus();
+    expect(mock.history.post).toHaveLength(1);
+    expect(mock.history.post[0].url).toBe(request + '/decision');
+    expect(JSON.parse(mock.history.post[0].data)).toEqual({
+      decision: 'approve',
+      transactionRef: 'TX-147',
+      amountUsd: 80,
+      paidAt: new Date('2026-11-30T12:23:54').toISOString(),
+      companyAccountVerified: true,
+      adminNote: '',
+    });
+  });
+
+  it('lets a reviewer return a ShamCash receipt in Arabic without recording a transfer', async () => {
+    localStorage.setItem('hsm.lang', 'ar');
+    mock.onPost(request + '/decision').reply(200, { status: 'rejected' });
+    mount(manual);
+    fireEvent.click(screen.getByRole('button', { name: 'عرض الإيصال ومراجعته' }));
+    fireEvent.load(await screen.findByAltText('إيصال الدفع عبر شام كاش'));
+    fireEvent.click(screen.getByRole('checkbox', { name: /طلب إيصال جديد/ }));
+    const reject = screen.getByRole('button', { name: 'رفض الإيصال وإرسال الرسالة' });
+    expect(reject).toBeDisabled();
+    fireEvent.change(screen.getByLabelText(/رسالة للمهني/), {
+      target: { value: 'الصورة غير واضحة' },
+    });
+    fireEvent.click(reject);
+    await screen.findByText('تم تسجيل الإجراء.');
+    expect(JSON.parse(mock.history.post[0].data)).toEqual({
+      decision: 'reject',
+      adminNote: 'الصورة غير واضحة',
+    });
+  });
+
+  it('shows verified payment time and subscription dates independently from receipt upload', () => {
+    const paidAt = '2026-11-30T10:27:00Z';
+    const startsAt = '2026-12-02T00:00:00Z';
+    const expiresAt = '2027-12-02T00:00:00Z';
+    mount({ ...manual, status: 'approved', paidAt, startsAt, expiresAt });
+    fireEvent.click(screen.getByText('Recent decisions'));
+    fireEvent.click(screen.getByRole('button', { name: 'View receipt' }));
+    for (const [label, value] of [
+      ['Payment date and time', paidAt],
+      ['Subscription starts', startsAt],
+      ['Subscription ends', expiresAt],
+    ]) {
+      expect(screen.getByText(label).nextElementSibling?.querySelector('time')).toHaveAttribute(
+        'dateTime',
+        value,
+      );
+    }
+    expect(screen.queryByLabelText('Incoming transfer reference')).toBeNull();
+  });
+
   it('only opens the chosen receipt, links the provider dossier and reuses a single private preview for zoom', async () => {
     mount();
     expect(mock.history.get).toHaveLength(0);

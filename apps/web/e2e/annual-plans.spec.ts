@@ -15,6 +15,17 @@ const shamCash: ShamCashConfig = {
   instructionsEn: 'Verify recipient',
   sypPerUsd: 100,
 };
+const shamCashMethod = {
+  ...shamCash,
+  id: 'shamcash',
+  countryCode: 'SY',
+  nameAr: 'شام كاش',
+  nameEn: 'ShamCash',
+  kind: 'QR',
+  checkoutUrl: '',
+  officeAddress: '',
+  officePhotos: [],
+};
 const current: AnnualPlan = {
   code: 'basic',
   version: 1,
@@ -88,6 +99,27 @@ const plans: AnnualPlan[] = [
   },
 ];
 
+const pendingShamCash = {
+  id: 'receipt-1',
+  providerName: 'هالة',
+  methodId: shamCashMethod.id,
+  methodNameAr: shamCashMethod.nameAr,
+  methodNameEn: shamCashMethod.nameEn,
+  countryCode: shamCashMethod.countryCode,
+  planCode: silver.code,
+  planVersion: silver.version,
+  transactionRef: 'BROWSER-123',
+  amountUsd: silver.annualPriceUsd,
+  indicativeSypShown: 8000,
+  status: 'pending_review',
+  adminNote: null,
+  createdAt: '2026-12-01T10:00:00Z',
+  reviewedAt: null,
+  recipient: shamCash.recipientLabel,
+  settlementRecorded: false,
+  canApprove: false,
+};
+
 const financialsSummary = {
   byCurrency: [],
   excluded: [],
@@ -137,13 +169,16 @@ test('Arabic comparison distinguishes the current Silver plan in both themes', a
         current: silver,
         plans,
         shamCash,
+        countryCode: 'SY',
+        methods: [shamCashMethod],
         simulation: { endsAt: '2035-02-01T12:00:00Z' },
       },
       '/me/annual-plans/payments': {
         paymentMode: 'SANDBOX',
         current: null,
         next: null,
-        scannerReady: true,
+        scannerReady: false,
+        manualReviewEnabled: true,
         proofs: [],
       },
     },
@@ -151,7 +186,10 @@ test('Arabic comparison distinguishes the current Silver plan in both themes', a
   await page.goto('/provider/annual-plans');
   const active = page.getByRole('article', { name: 'الفضية' });
   const free = page.getByRole('article', { name: 'المجانية' });
+  await expect(page.getByText('الأيام المتبقية')).toBeVisible();
   await expect(active).toHaveAttribute('aria-current', 'true');
+  await expect(page.getByRole('button', { name: 'ترقية إلى الذهبية' })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'ترقية إلى الورش والشركات' })).toBeEnabled();
   await expect(active.getByText('الباقة الحالية')).toBeVisible();
   await expect(page.locator('article[aria-current="true"]')).toHaveCount(1);
   const theme = page.getByRole('button', { name: 'الوضع الداكن' });
@@ -168,45 +206,42 @@ test('Arabic comparison distinguishes the current Silver plan in both themes', a
   await expectNoHorizontalPageOverflow(page);
 });
 
-test('Arabic provider checkout submits a multipart receipt and waits for review', async ({
+test('Arabic ShamCash checkout submits a multipart receipt for manual review without ClamAV', async ({
   page,
 }) => {
   await seedLanguage(page, 'ar');
   await stubApi(page, {
     me: { ...signedInAdmin(), id: 'provider-1', roles: ['provider'] },
     extra: {
-      '/me/provider/annual-plans': { current, plans, shamCash },
+      '/me/provider/annual-plans': {
+        current,
+        plans,
+        shamCash,
+        countryCode: 'SY',
+        methods: [shamCashMethod],
+      },
     },
   });
   let submitted = '';
+  await page.route('**/v1/me/annual-plans/payments/receipt-1/receipt', (route) =>
+    route.fulfill({ contentType: 'image/png', body: Buffer.from(image, 'base64') }),
+  );
   await page.route('**/v1/me/annual-plans/payments', async (route) => {
     if (route.request().method() === 'POST') {
       submitted = route.request().postDataBuffer()?.toString() ?? '';
-      return route.fulfill({ status: 201, json: { id: 'receipt-1', status: 'pending_review' } });
+      return route.fulfill({
+        status: 201,
+        json: { id: pendingShamCash.id, status: pendingShamCash.status },
+      });
     }
-    const proof = {
-      id: 'receipt-1',
-      providerName: 'Test',
-      planCode: 'pro',
-      planVersion: 1,
-      transactionRef: 'BROWSER-123',
-      amountUsd: 80,
-      indicativeSypShown: 8000,
-      status: 'pending_review',
-      adminNote: null,
-      createdAt: '2026-12-01T10:00:00Z',
-      reviewedAt: null,
-      recipient: shamCash.recipientLabel,
-      settlementRecorded: false,
-      canApprove: false,
-    };
     return route.fulfill({
       json: {
         paymentMode: 'SANDBOX',
         current: null,
         next: null,
-        scannerReady: true,
-        proofs: submitted ? [proof] : [],
+        scannerReady: false,
+        manualReviewEnabled: true,
+        proofs: submitted ? [pendingShamCash] : [],
       },
     });
   });
@@ -220,7 +255,7 @@ test('Arabic provider checkout submits a multipart receipt and waits for review'
   await upgrade.click();
   await expect(page.getByText(/استخدم إيصالًا تجريبيًا/)).toBeVisible();
   await expect(page.getByRole('img', { name: 'رمز التحويل عبر شام كاش' })).toBeVisible();
-  await page.getByLabel('مرجع التحويل').fill('BROWSER-123');
+  await page.getByLabel('مرجع التحويل').fill(pendingShamCash.transactionRef);
   await page.getByLabel(/صورة الإيصال/).setInputFiles({
     name: 'proof.png',
     mimeType: 'image/png',
@@ -234,9 +269,13 @@ test('Arabic provider checkout submits a multipart receipt and waits for review'
   await page.getByRole('button', { name: 'إرسال الإيصال للمراجعة' }).click();
   await expect(page.getByText('قيد المراجعة').first()).toBeVisible();
   await expect(upgrade).toBeDisabled();
-  expect(submitted).toContain('BROWSER-123');
+  expect(submitted).toContain(pendingShamCash.transactionRef);
+  expect(submitted).toContain('name="methodId"\r\n\r\nshamcash');
   expect(submitted).toContain('filename="proof.png"');
   expect(submitted).not.toContain('amountUsd');
+  await page.getByRole('button', { name: 'عرض الإيصال', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'تكبير الإيصال' })).toBeEnabled();
+  await expect(page.getByText(pendingShamCash.transactionRef).first()).toBeVisible();
   await expectNoHorizontalPageOverflow(page);
 });
 
@@ -245,8 +284,8 @@ test('Arabic Finance shows country purchases, enlarges the private receipt and v
 }) => {
   await seedLanguage(page, 'ar');
   const proof = {
-    id: 'receipt-1',
-    providerName: 'هالة',
+    ...pendingShamCash,
+    methodId: 'sy-qr',
     providerHeadline: 'خدمات التنظيف',
     providerProfileId: 'profile-1',
     providerCity: 'حلب',
@@ -257,19 +296,8 @@ test('Arabic Finance shows country purchases, enlarges the private receipt and v
     providerCompletedJobs: 10,
     methodNameAr: 'سيرياتل كاش',
     methodNameEn: 'Syriatel Cash',
-    countryCode: 'SY',
-    planCode: silver.code,
-    planVersion: silver.version,
     transactionRef: 'BROWSER-321',
-    amountUsd: silver.annualPriceUsd,
-    indicativeSypShown: 8000,
-    status: 'pending_review',
-    adminNote: null,
-    createdAt: '2026-12-01T10:00:00Z',
-    reviewedAt: null,
     recipient: 'حساب التحصيل',
-    settlementRecorded: false,
-    canApprove: false,
   };
   await stubApi(page, {
     me: signedInAdmin(),
@@ -401,4 +429,67 @@ test('Arabic provider switches country payment methods and confirms the destinat
   );
   await expect(page.getByRole('button', { name: 'إرسال الإيصال للمراجعة' })).toBeDisabled();
   await expectNoHorizontalPageOverflow(page);
+});
+
+test('Arabic Finance verifies ShamCash against the company statement and approves once', async ({
+  page,
+}) => {
+  await seedLanguage(page, 'ar');
+  const proof = { ...pendingShamCash, manualApproval: true };
+  await stubApi(page, {
+    me: signedInAdmin(),
+    extra: {
+      '/admin/financials/summary': financialsSummary,
+      '/admin/annual-plans': {
+        paymentMode: 'SANDBOX',
+        manualReviewEnabled: true,
+        scannerReady: false,
+        plans,
+        shamCash,
+        history: [],
+      },
+    },
+  });
+  const queue = '**/v1/admin/annual-plans/payments';
+  const decisions: unknown[] = [];
+  await page.route(queue + '/count', (route) =>
+    route.fulfill({ json: { count: decisions.length ? 0 : 1 } }),
+  );
+  await page.route(queue, (route) =>
+    route.fulfill({ json: { proofs: decisions.length ? [] : [proof] } }),
+  );
+  const path = queue + '/' + proof.id + '/';
+  await page.route(path + 'receipt', (route) =>
+    route.fulfill({ contentType: 'image/png', body: Buffer.from(image, 'base64') }),
+  );
+  await page.route(path + 'decision', async (route) => {
+    decisions.push(route.request().postDataJSON());
+    await route.fulfill({ json: { status: 'approved' } });
+  });
+  await page.goto('/admin/financials');
+  await expect(page.getByText('المهنيون بانتظار التفعيل')).toContainText('1');
+  await page.getByRole('button', { name: 'عرض الإيصال ومراجعته' }).click();
+  await page.getByLabel('مرجع الدفعة الواردة').fill(proof.transactionRef);
+  await page.getByLabel('المبلغ المستلم بالدولار').fill('80');
+  const button = page.getByRole('button', { name: 'تأكيد استلام الدفعة واعتماد الاشتراك' });
+  await expect(button).toBeDisabled();
+  const paidAt = '2026-11-30T12:23:54';
+  await page.getByLabel(/تاريخ ووقت الدفع بتوقيت جهازك/).fill(paidAt);
+  await expect(button).toBeDisabled();
+  await page.getByLabel(/راجعت الإيصال وطابقت/).check();
+  await expectNoHorizontalPageOverflow(page);
+  await button.click();
+  await expect(page.getByText(/تم تأكيد استلام الدفعة واعتماد الاشتراك/)).toBeVisible();
+  await expect(page.getByText('المهنيون بانتظار التفعيل')).toContainText('0');
+  await expect(page.getByRole('button', { name: 'عرض الإيصال ومراجعته' })).toHaveCount(0);
+  expect(decisions).toEqual([
+    {
+      decision: 'approve',
+      transactionRef: proof.transactionRef,
+      amountUsd: proof.amountUsd,
+      paidAt: await page.evaluate((value) => new Date(value).toISOString(), paidAt),
+      companyAccountVerified: true,
+      adminNote: '',
+    },
+  ]);
 });

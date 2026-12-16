@@ -93,6 +93,12 @@ const account: Payments = {
   next: null,
   proofs: [],
 };
+const manualAccount: Payments = {
+  ...account,
+  paymentMode: 'SANDBOX',
+  scannerReady: false,
+  manualReviewEnabled: true,
+};
 const proof: Proof = {
   id: 'proof-1',
   providerName: 'Omar',
@@ -448,6 +454,12 @@ describe('Provider country payments', () => {
     officeAddress: '',
     officePhotos: [],
   };
+  const shamCashMethod: AnnualPaymentMethod = {
+    ...mobile,
+    id: 'shamcash',
+    nameAr: 'شام كاش',
+    nameEn: 'ShamCash',
+  };
   const bank: AnnualPaymentMethod = {
     ...mobile,
     id: 'sa-transfer',
@@ -488,6 +500,149 @@ describe('Provider country payments', () => {
       target: { files: [new File(['jpeg'], 'proof.jpg', { type: 'image/jpeg' })] },
     });
   }
+
+  it('preselects the official ShamCash QR even when the catalog lists another method first', async () => {
+    offer('SY', [mobile, shamCashMethod]);
+    mock.onGet(payments).reply(200, { ...manualAccount, scannerReady: true });
+    mount();
+    fireEvent.click(await screen.findByRole('button', { name: 'Upgrade to Silver' }));
+    expect(screen.getByRole('radio', { name: /ShamCash/ })).toBeChecked();
+    expect(screen.getByAltText('ShamCash transfer QR code')).toHaveAttribute(
+      'src',
+      shamCash.qrImageUrl,
+    );
+    expect(screen.queryByAltText('Syriatel Cash transfer QR code')).toBeNull();
+  });
+
+  it('allows a simulated upgrade by manual ShamCash only and sends the selected terms once', async () => {
+    const simulation = { endsAt: '2035-02-01T12:00:00Z' };
+    mock.onGet(catalog).reply(200, {
+      plans,
+      current: silver,
+      countryCode: 'SY',
+      simulation,
+      shamCash,
+      methods: [mobile, shamCashMethod],
+    });
+    mock.onGet(payments).reply(200, manualAccount);
+    mock.onPost(payments).reply(() => {
+      mock
+        .onGet(payments)
+        .reply(200, { ...manualAccount, proofs: [{ ...proof, planCode: gold.code }] });
+      return [201, { id: proof.id, status: proof.status }];
+    });
+    mount();
+    const upgrade = await screen.findByRole('button', { name: 'Upgrade to Gold' });
+    expect(upgrade).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Renew Silver' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Switch to Free' })).toBeDisabled();
+    fireEvent.click(upgrade);
+    expect(screen.queryByRole('radio', { name: /Syriatel/ })).toBeNull();
+    expect(screen.getByAltText('ShamCash transfer QR code')).toBeVisible();
+    fireEvent.change(screen.getByLabelText('Transfer reference'), { target: { value: 'SH-٠١٢٣' } });
+    attach();
+    fireEvent.click(screen.getByRole('checkbox', { name: /sample receipt/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Submit receipt for review' }));
+    expect(await screen.findByRole('button', { name: 'Upgrade to Gold' })).toBeDisabled();
+    expect(mock.history.post).toHaveLength(1);
+    const body = mock.history.post[0].data as FormData;
+    expect(body.get('methodId')).toBe(shamCashMethod.id);
+    expect(body.get('simulationEndsAt')).toBe(simulation.endsAt);
+    expect(body.get('planCode')).toBe(gold.code);
+    expect(body.get('transactionRef')).toBe('SH-0123');
+    expect(body.get('amountUsd')).toBeNull();
+    expect(body.get('paidAt')).toBeNull();
+  });
+
+  it.each([
+    { methods: [] },
+    { methods: [mobile] },
+    { methods: [{ ...shamCashMethod, qrImageUrl: '' }] },
+  ])(
+    'does not offer an unconfigured or unrelated destination for manual review %#',
+    async ({ methods }) => {
+      offer('SY', methods);
+      mock.onGet(payments).reply(200, manualAccount);
+      mount();
+      const upgrade = await screen.findByRole('button', { name: 'Upgrade to Silver' });
+      expect(upgrade).toBeEnabled();
+      fireEvent.click(upgrade);
+      expect(screen.queryByRole('img')).toBeNull();
+      expect(screen.queryByRole('checkbox')).toBeNull();
+      expect(mock.history.post).toHaveLength(0);
+    },
+  );
+
+  it('loads older payments once using the last receipt ID and deduplicates overlapping pages', async () => {
+    const newest = Array.from({ length: 50 }, (_, index) => ({
+      ...proof,
+      id: 'proof-' + index,
+      transactionRef: 'TX-' + index,
+      status: 'approved',
+    }));
+    const older = { ...proof, id: 'proof-50', transactionRef: 'TX-50', status: 'approved' };
+    mock
+      .onGet(payments)
+      .reply((req) => [
+        200,
+        { ...manualAccount, proofs: req.params?.after ? [newest[49], older] : newest },
+      ]);
+    mount();
+    const more = await screen.findByRole('button', { name: /Load older payments/ });
+    expect(screen.queryByText(older.transactionRef)).toBeNull();
+    expect(mock.history.get.filter((row) => row.url === payments)).toHaveLength(1);
+    fireEvent.click(more);
+    await screen.findByText(older.transactionRef);
+    expect(mock.history.get.filter((row) => row.url === payments).map((row) => row.params)).toEqual(
+      [undefined, { after: newest[49].id }],
+    );
+    expect(screen.getAllByText(newest[49].transactionRef)).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: /Load older payments/ })).toBeNull();
+  });
+
+  it('shows remaining days and loads the provider’s own receipt only on demand', async () => {
+    const paidAt = '2026-11-30T09:30:00Z';
+    const expiresAt = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+    const subscription = { ...current, expiresAt };
+    const approved: Proof = {
+      ...proof,
+      methodId: 'shamcash',
+      methodNameEn: 'ShamCash',
+      methodNameAr: 'شام كاش',
+      countryCode: 'SY',
+      planCode: gold.code,
+      amountUsd: gold.annualPriceUsd,
+      paidAt,
+      startsAt: current.startsAt,
+      expiresAt,
+      reviewedAt: current.startsAt,
+      settlementRecorded: true,
+      status: 'approved',
+    };
+    const imagePath = payments + '/' + proof.id + '/receipt';
+    const create = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:private-receipt');
+    const revoke = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined);
+    mock.onGet(catalog).reply(200, { plans, current: gold, shamCash });
+    mock
+      .onGet(payments)
+      .reply(200, { ...manualAccount, current: subscription, proofs: [approved] });
+    mock.onGet(imagePath).reply(200, new Blob(['receipt'], { type: 'image/png' }));
+    const { unmount } = mount();
+    expect((await screen.findByText('Days remaining')).nextElementSibling).toHaveTextContent(/^1$/);
+    expect(mock.history.get.some((row) => row.url === imagePath)).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: /View receipt/ }));
+    await waitFor(() => expect(create).toHaveBeenCalledOnce());
+    expect(mock.history.get.filter((row) => row.url === imagePath)).toHaveLength(1);
+    expect(screen.getAllByText(proof.transactionRef).length).toBeGreaterThan(0);
+    expect(
+      screen.getByText('Payment date and time').nextElementSibling?.querySelector('time'),
+    ).toHaveAttribute('datetime', paidAt);
+    expect(
+      screen.getByText('Subscription starts').nextElementSibling?.querySelector('time'),
+    ).toHaveAttribute('datetime', current.startsAt);
+    unmount();
+    expect(revoke).toHaveBeenCalledWith('blob:private-receipt');
+  });
 
   it('only offers enabled methods in the provider country and submits the method version with a camera receipt', async () => {
     offer('SA', [mobile, { ...bank, id: 'off', enabled: false }, bank]);

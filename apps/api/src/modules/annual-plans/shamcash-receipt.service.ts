@@ -1,7 +1,8 @@
-import { Injectable, Inject } from '@nestjs/common';
+import { Injectable, Inject, Optional } from '@nestjs/common';
 import type { PrismaTx } from '@homeservicemarketplace/database';
 import { createHash, randomUUID } from 'node:crypto';
 
+import { AppConfigService } from '../../config/app-config.service';
 import { TransactionRunner } from '../../infrastructure/prisma/transaction.runner';
 import {
   RestrictedObjectStoragePort,
@@ -11,7 +12,15 @@ import { AppError } from '../../shared/errors/app-error';
 import { AuditService } from '../iam/audit/audit.service';
 import { hasCurrentAdminMembership } from '../iam/authorization/current-admin';
 import { readReceiptBytes, writeReceiptBytes } from '../money/manual-review/receipt-upload.service';
-import { validateEvidenceBytes } from '../provider/verification/media/evidence-validation';
+import {
+  invalidAnnualImage,
+  isAnnualReceiptReadable,
+  MANUAL_RECEIPT_PREFIX,
+  manualShamCashEnabled,
+  renderAnnualImage,
+  validateAnnualImage,
+} from './annual-image';
+import { activeAnnualProvider } from './annual-provider';
 import {
   MALWARE_SCANNER_PORT,
   MalwareScannerPort,
@@ -37,11 +46,6 @@ export interface StoredReceipt {
   declaredMimeType: string;
 }
 
-function invalid() {
-  return new AppError('VALIDATION_ERROR', 'A valid JPEG or PNG receipt is required.', 400, {
-    reason: 'INVALID_RECEIPT',
-  });
-}
 function unavailable(reason: string) {
   return new AppError('DEPENDENCY_UNAVAILABLE', 'Private receipt processing is unavailable.', 503, {
     reason,
@@ -55,7 +59,12 @@ export class ShamCashReceiptService {
     private readonly audit: AuditService,
     @Inject(RESTRICTED_OBJECT_STORAGE) private readonly objects: RestrictedObjectStoragePort,
     @Inject(MALWARE_SCANNER_PORT) private readonly scanner: MalwareScannerPort,
+    @Optional() private readonly config?: AppConfigService,
   ) {}
+
+  get manualReviewEnabled() {
+    return manualShamCashEnabled(this.config, this.objects);
+  }
 
   get ready() {
     return this.scanner.isRealScanner && this.scanner.scannerId !== 'deterministic-test';
@@ -63,53 +72,32 @@ export class ShamCashReceiptService {
 
   private async requireClean(assetId: string, bytes: Buffer) {
     const result = await this.scanner.scan({ assetId, bytes }).catch(() => null);
-    if (result?.state === 'INFECTED') throw invalid();
+    if (result?.state === 'INFECTED') throw invalidAnnualImage();
     if (result?.state !== 'CLEAN' || result.scannerId !== this.scanner.scannerId)
       throw unavailable('SCANNER_UNAVAILABLE');
   }
 
   /** No external scanner or object-store work inside the payment transaction. */
-  async store(file: ReceiptUpload | undefined): Promise<StoredReceipt> {
-    if (!file || !Buffer.isBuffer(file.buffer)) throw invalid();
-    const validation = validateEvidenceBytes({
+  async store(file: ReceiptUpload | undefined, isShamCash = false): Promise<StoredReceipt> {
+    if (!file || !Buffer.isBuffer(file.buffer)) throw invalidAnnualImage();
+    const mime = validateAnnualImage({
       declaredMime: file.mimetype,
       bytes: file.buffer,
       filename: file.originalname,
       maxBytes: MAX_RECEIPT_BYTES,
     });
-    if (!validation.ok || validation.detected === 'application/pdf') throw invalid();
-    if (!this.ready) throw unavailable('SCANNER_UNAVAILABLE');
+    // Select the policy before processing. A failed scan never retries in manual mode.
+    const manual = isShamCash && this.manualReviewEnabled;
+    if (!manual && !this.ready) throw unavailable('SCANNER_UNAVAILABLE');
     const id = randomUUID();
-    await this.requireClean(id, file.buffer);
-    const sharp = await import('sharp').then((mod) => mod.default).catch(() => null);
-    if (!sharp) throw unavailable('DECODER_UNAVAILABLE');
-
-    // Only the server-rendered, single-frame receipt becomes immutable evidence.
-    // Preserve orientation but discard original metadata and embedded content.
-    const image = sharp(file.buffer, {
-      limitInputPixels: 16_000_000,
-      failOn: 'warning',
-      animated: true,
-    });
-    const extension = validation.detected === 'image/png' ? 'png' : 'jpg';
-    const metadata = await image.metadata().catch(() => null);
-    if (
-      !metadata ||
-      (metadata.pages ?? 1) !== 1 ||
-      metadata.format !== (extension === 'png' ? 'png' : 'jpeg')
-    )
-      throw invalid();
-    const pixels = image.timeout({ seconds: 3 }).autoOrient();
-    const encoded =
-      extension === 'png' ? pixels.png() : pixels.jpeg({ quality: 95, chromaSubsampling: '4:4:4' });
-    const evidence = await encoded.toBuffer().catch(() => null);
-    if (!evidence?.length || evidence.length > MAX_RECEIPT_BYTES) throw invalid();
-    if (!evidence.equals(file.buffer)) await this.requireClean(id, evidence);
-
+    if (!manual) await this.requireClean(id, file.buffer);
+    const evidence = await renderAnnualImage(file.buffer, mime, MAX_RECEIPT_BYTES);
+    if (!manual && !evidence.equals(file.buffer)) await this.requireClean(id, evidence);
+    const prefix = manual ? MANUAL_RECEIPT_PREFIX : 'financial-receipts/annual/';
     const receipt = {
       id,
-      storageKey: 'financial-receipts/annual/' + id + '.' + extension,
-      declaredMimeType: validation.detected,
+      storageKey: prefix + id + (mime === 'image/png' ? '.png' : '.jpg'),
+      declaredMimeType: mime,
       sizeBytes: evidence.length,
       sha256: createHash('sha256').update(evidence).digest('hex'),
     };
@@ -151,31 +139,37 @@ export class ShamCashReceiptService {
         mediaAssetId: receipt.id,
       },
     });
+    const manual = receipt.storageKey.startsWith(MANUAL_RECEIPT_PREFIX);
     await tx.mediaAsset.update({
       where: { id: receipt.id },
       data: {
         uploadCompletedAt: submittedAt,
-        scanState: 'CLEAN',
-        scannedAt: submittedAt,
+        scanState: manual ? 'PENDING' : 'CLEAN',
+        scannedAt: manual ? null : submittedAt,
         detectedMimeType: receipt.declaredMimeType,
       },
     });
-    for (const type of ['MONEY_RECEIPT_UPLOADED', 'MONEY_RECEIPT_SCANNED'] as const) {
-      await this.audit.record(
-        { type, userId, metadata: { paymentIntentId, receiptVersionId: version.id } },
-        tx,
-      );
-    }
+    const metadata = { paymentIntentId, receiptVersionId: version.id };
+    await this.audit.record(
+      {
+        type: 'MONEY_RECEIPT_UPLOADED',
+        userId,
+        metadata: manual ? { ...metadata, reason: 'SHAMCASH_RENDERED_IMAGE' } : metadata,
+      },
+      tx,
+    );
+    if (!manual) await this.audit.record({ type: 'MONEY_RECEIPT_SCANNED', userId, metadata }, tx);
   }
 
-  private async readable(tx: PrismaTx, reviewerUserId: string, id: string) {
-    if (!(await hasCurrentAdminMembership(tx, reviewerUserId))) throw missingProof();
+  private async readable(tx: PrismaTx, userId: string, own: boolean, id: string) {
+    if (!own && !(await hasCurrentAdminMembership(tx, userId))) throw missingProof();
     const receipt = await tx.moneyManualReceiptVersion.findFirst({
       where: {
         paymentIntentId: id,
         revision: 1,
         submittedAt: { not: null },
         paymentIntent: {
+          ...(own ? { providerProfile: { ...activeAnnualProvider, userId } } : {}),
           method: { in: [...annualRails] },
           binding: annualBindingScope(),
           shamCashSubmission: { isNot: null },
@@ -183,7 +177,7 @@ export class ShamCashReceiptService {
         mediaAsset: {
           visibility: 'RESTRICTED',
           purpose: 'FINANCIAL_RECEIPT',
-          scanState: 'CLEAN',
+          scanState: { in: ['CLEAN', 'PENDING'] },
           uploadCompletedAt: { not: null },
           deletedAt: null,
           erasureStartedAt: null,
@@ -192,15 +186,24 @@ export class ShamCashReceiptService {
       },
       include: {
         mediaAsset: true,
-        paymentIntent: { select: { providerProfile: { select: { userId: true } } } },
+        paymentIntent: {
+          select: {
+            providerProfile: { select: { userId: true } },
+            shamCashSubmission: { select: { methodId: true, receiptDigest: true } },
+          },
+        },
       },
     });
     const asset = receipt?.mediaAsset;
+    const proof = receipt?.paymentIntent.shamCashSubmission;
     if (
       !asset?.sha256 ||
       !asset.detectedMimeType ||
       !asset.ownerUserId ||
-      asset.ownerUserId === reviewerUserId ||
+      !proof ||
+      proof.receiptDigest !== asset.sha256 ||
+      !isAnnualReceiptReadable(asset, proof.methodId) ||
+      (asset.ownerUserId === userId) !== own ||
       receipt?.paymentIntent.providerProfile.userId !== asset.ownerUserId
     )
       throw missingProof();
@@ -213,32 +216,57 @@ export class ShamCashReceiptService {
   }
 
   async inspect(reviewerUserId: string, id: string, purpose: 'preview' | 'analysis' = 'preview') {
-    const initial = await this.transactions.run((tx) => this.readable(tx, reviewerUserId, id));
+    return this.read(reviewerUserId, id, purpose);
+  }
+
+  readOwn(userId: string, id: string) {
+    return this.read(userId, id, 'owner');
+  }
+
+  private async read(userId: string, id: string, purpose: 'preview' | 'analysis' | 'owner') {
+    const own = purpose === 'owner';
+    const initial = await this.transactions.run((tx) => this.readable(tx, userId, own, id));
     const bytes = await readReceiptBytes(this.objects, initial.asset).catch(() => {
       throw missingProof();
     });
     await this.transactions.run(async (tx) => {
       // Re-read live membership and the evidence after a possibly slow private storage read.
-      const current = await this.readable(tx, reviewerUserId, id);
+      const current = await this.readable(tx, userId, own, id);
       if (current.sha256 !== initial.sha256 || current.receiptId !== initial.receiptId)
         throw missingProof();
+      // A provider opening their own proof can never satisfy reviewer inspection.
+      if (own) {
+        await this.audit.record(
+          {
+            type: 'MONEY_RECEIPT_VIEWED',
+            userId,
+            metadata: {
+              paymentIntentId: id,
+              receiptVersionId: current.receiptId,
+              purpose: 'OWNER',
+            },
+          },
+          tx,
+        );
+        return;
+      }
       if (purpose === 'analysis') {
         // Recognition is never a substitute for opening the image. A failed
         // OCR request must not record a financial inspection for approval.
         const viewed = await tx.moneyManualReceiptInspection.findFirst({
-          where: { reviewerUserId, receiptId: current.receiptId, sha256: current.sha256 },
+          where: { reviewerUserId: userId, receiptId: current.receiptId, sha256: current.sha256 },
           select: { id: true },
         });
         if (!viewed) throw conflict('INSPECTION_REQUIRED');
         return;
       }
       const inspection = await tx.moneyManualReceiptInspection.create({
-        data: { reviewerUserId, receiptId: current.receiptId, sha256: current.sha256 },
+        data: { reviewerUserId: userId, receiptId: current.receiptId, sha256: current.sha256 },
       });
       await this.audit.record(
         {
           type: 'MONEY_RECEIPT_VIEWED',
-          userId: reviewerUserId,
+          userId,
           metadata: {
             paymentIntentId: id,
             receiptVersionId: current.receiptId,

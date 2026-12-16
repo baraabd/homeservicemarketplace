@@ -50,10 +50,13 @@ function nativeSettings(values, requireScanner = false) {
       'Local API requires private Backblaze B2 settings. Missing ' + missing.join(', '),
     );
   const storage = { STORAGE_DRIVER: 'b2', NATIVE_LOCAL_MEDIA: 'false' };
+  if (values.ANNUAL_SHAMCASH_MANUAL_REVIEW === 'true')
+    storage.ANNUAL_SHAMCASH_MANUAL_REVIEW = 'true';
   const host = values.CLAMAV_HOST?.trim();
   const directory = values.CLAMAV_TLS_DIR?.trim();
-  if (!requireScanner && !host && !directory) {
-    // All non-review features can continue using B2 while a server is provisioned.
+  const manual = storage.ANNUAL_SHAMCASH_MANUAL_REVIEW === 'true';
+  if (!requireScanner && ((!host && !directory) || (manual && (!host || !directory)))) {
+    // A manual ShamCash session never marks unrelated documents as scanned.
     return { ...storage, EVIDENCE_SCANNER_DRIVER: 'none', EVIDENCE_SCAN_WORKER_ENABLED: 'false' };
   }
   if (!host || !directory)
@@ -69,8 +72,18 @@ function nativeSettings(values, requireScanner = false) {
   };
 }
 
-function reviewEnvironment(input, inherited = input) {
-  return { ...inherited, NODE_ENV: 'development', APP_ENV: 'dev', ...nativeSettings(input, true) };
+function reviewEnvironment(input, inherited = input, manual = false) {
+  if (manual) {
+    const settings = nativeSettings({ ...input, ANNUAL_SHAMCASH_MANUAL_REVIEW: 'true' });
+    return { ...inherited, NODE_ENV: 'development', APP_ENV: 'dev', ...settings };
+  }
+  return {
+    ...inherited,
+    NODE_ENV: 'development',
+    APP_ENV: 'dev',
+    ...nativeSettings(input, true),
+    ANNUAL_SHAMCASH_MANUAL_REVIEW: 'false',
+  };
 }
 
 function run(command, args, env) {
@@ -89,49 +102,57 @@ function run(command, args, env) {
 
 // Probe the same compiled transport used by the API, with synthetic bytes only.
 // This command never starts a local scanner or sends B2 credentials to ClamAV.
-async function verifyOnline(values) {
+async function verifyOnline(values, manual = false) {
   const build = path.join(ROOT, 'apps/api/dist');
   let Scanner, access, checkAccess;
   try {
-    Scanner = require(
-      path.join(build, 'modules/provider/verification/media/clamav-scanner.adapter.js'),
-    ).ClamAvMalwareScanner;
+    if (!manual)
+      Scanner = require(
+        path.join(build, 'modules/provider/verification/media/clamav-scanner.adapter.js'),
+      ).ClamAvMalwareScanner;
     access = require(path.join(build, 'infrastructure/storage/b2-connection.js'));
     checkAccess = require('./check-b2.cjs').checkAccess;
   } catch {
     throw new Error('review-runtime-build-required. Run pnpm b2:prepare.');
   }
   const config = { get: (name) => values[name] };
-  try {
-    const scanner = new Scanner(config);
-    if ((await scanner.ping(AbortSignal.timeout(8000))) !== 'PONG\0') throw new Error();
-    const verdict = await scanner.scan({
-      assetId: 'readiness',
-      bytes: Buffer.from('HSM scanner readiness check'),
-    });
-    if (verdict.state !== 'CLEAN') throw new Error();
-  } catch {
-    throw new Error(
-      'review-runtime-online-scanner-unavailable. Check CLAMAV_HOST, CLAMAV_PORT, CLAMAV_TLS_DIR and server health.',
-    );
+  if (!manual) {
+    try {
+      const scanner = new Scanner(config);
+      if ((await scanner.ping(AbortSignal.timeout(8000))) !== 'PONG\0') throw new Error();
+      const verdict = await scanner.scan({
+        assetId: 'readiness',
+        bytes: Buffer.from('HSM scanner readiness check'),
+      });
+      if (verdict.state !== 'CLEAN') throw new Error();
+    } catch {
+      throw new Error(
+        'review-runtime-online-scanner-unavailable. Check CLAMAV_HOST, CLAMAV_PORT, CLAMAV_TLS_DIR and server health.',
+      );
+    }
   }
   try {
     await checkAccess(config, access);
   } catch {
     throw new Error('review-runtime-b2-unavailable. Run node scripts/dev/check-b2.cjs --access.');
   }
-  console.log('Online ClamAV scan passed. Private B2 bucket access verified.');
+  console.log(
+    manual
+      ? 'ShamCash manual review enabled. Private B2 bucket access verified.'
+      : 'Online ClamAV scan passed. Private B2 bucket access verified.',
+  );
 }
 
 async function runReview({
   root = ROOT,
   environment = process.env,
+  manual = false,
   verify = verifyOnline,
   launch = run,
 } = {}) {
   const values = await nativeApiEnvironment(root, environment);
-  const api = reviewEnvironment(values, environment);
-  await verify({ ...values, ...api });
+  const api = reviewEnvironment(values, environment, manual);
+  await verify({ ...values, ...api }, manual);
   launch('pnpm', ['--filter', '@homeservicemarketplace/api', 'dev:clean'], api);
 }
 
@@ -144,7 +165,7 @@ module.exports = {
   verifyOnline,
 };
 if (require.main === module) {
-  runReview().catch((error) => {
+  runReview({ manual: process.argv[2] === '--manual-shamcash' }).catch((error) => {
     const controlled = /^(review-runtime-|Local API |An API environment file)/u.test(
       error?.message,
     );

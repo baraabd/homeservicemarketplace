@@ -25,14 +25,17 @@ export function annualCode(key: string): AnnualPlanCode {
   return match;
 }
 
+export function isUpgrade(from: AnnualPlanCode, to: AnnualPlanCode) {
+  return planCodes.indexOf(to) > planCodes.indexOf(from);
+}
+
 export function changeSchedule(
   current: { planCode: AnnualPlanCode; expiresAt: Date } | null,
   planCode: AnnualPlanCode,
   now: Date,
 ) {
   const active = current && current.expiresAt > now ? current : null;
-  const upgrade =
-    active !== null && planCodes.indexOf(planCode) > planCodes.indexOf(active.planCode);
+  const upgrade = active !== null && isUpgrade(active.planCode, planCode);
   return { replaceCurrent: upgrade, startsAt: active && !upgrade ? active.expiresAt : now };
 }
 
@@ -64,7 +67,15 @@ export const settlementInput = z
     amountUsd: z.number().positive().max(100000).multipleOf(0.01),
   })
   .strict();
-export const decisionInput = z.discriminatedUnion('decision', [
+export const statementInput = z.strictObject({
+  ...settlementInput.shape,
+  decision: z.literal('approve'),
+  companyAccountVerified: z.literal(true),
+  paidAt: z.iso.datetime(),
+  adminNote: adminNote.default(''),
+});
+export const decisionInput = z.union([
+  statementInput,
   z.strictObject({
     decision: z.literal('approve'),
     adminNote: adminNote.default(''),

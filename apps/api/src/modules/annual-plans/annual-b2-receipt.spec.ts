@@ -14,6 +14,8 @@ import { B2Objects } from '../../infrastructure/storage/b2-objects';
 import { B2RestrictedStorageAdapter } from '../../infrastructure/storage/b2-storage.adapter';
 import type { B2VersionStore } from '../../infrastructure/storage/b2-version-store';
 import { readReceiptBytes } from '../money/manual-review/receipt-upload.service';
+import { UnconfiguredMalwareScanner } from '../provider/verification/media/malware-scanner.port';
+import { isAnnualReceiptReadable } from './annual-image';
 import { ClamAvMalwareScanner } from '../provider/verification/media/clamav-scanner.adapter';
 import { ShamCashReceiptService, type ReceiptUpload } from './shamcash-receipt.service';
 
@@ -149,6 +151,76 @@ describe('Annual receipt scanning with a private B2 bucket', () => {
     await expect(
       readReceiptBytes(objects, { ...saved, sha256: '0'.repeat(64) }),
     ).rejects.toMatchObject({ status: 404 });
+  });
+
+  function manualFixture(driver = 'b2') {
+    const { objects, send } = fixture();
+    const flags: Record<string, unknown> = {
+      STORAGE_DRIVER: driver,
+      ANNUAL_SHAMCASH_MANUAL_REVIEW: true,
+    };
+    const audit = { record: jest.fn() };
+    const service = new ShamCashReceiptService(
+      {} as never,
+      audit as never,
+      objects,
+      new UnconfiguredMalwareScanner(),
+      { get: (name: string) => flags[name] } as AppConfigService,
+    );
+    return { service, audit, objects, send };
+  }
+
+  it('retains only a normalized ShamCash image and never claims the manual image was scanned', async () => {
+    const { service, audit, objects } = manualFixture();
+    expect(service.ready).toBe(false);
+    expect(service.manualReviewEnabled).toBe(true);
+    const saved = await service.store(receipt, true);
+    const rendered = await readReceiptBytes(objects, saved);
+    expect(rendered).not.toEqual(receipt.buffer);
+    const metadata = await sharp(rendered).metadata();
+    expect(metadata).toMatchObject({ width: 12, height: 20 });
+    expect(metadata.exif).toBeUndefined();
+    const db = {
+      mediaAsset: { create: jest.fn(), update: jest.fn() },
+      moneyManualReceiptVersion: { create: jest.fn().mockResolvedValue({ id: 'revision' }) },
+    };
+    await service.bind(db as never, 'owner', 'payment', saved);
+    expect(db.mediaAsset.update.mock.calls[0][0].data).toMatchObject({
+      scanState: 'PENDING',
+      scannedAt: null,
+    });
+    expect(audit.record).toHaveBeenCalledTimes(1);
+    expect(audit.record.mock.calls[0][0].type).toBe('MONEY_RECEIPT_UPLOADED');
+    const asset = {
+      ...saved,
+      scanState: 'PENDING' as const,
+      scanSignature: null,
+      scannedAt: null,
+      detectedMimeType: 'image/png',
+    };
+    expect(isAnnualReceiptReadable(asset, 'shamcash')).toBe(true);
+    expect(isAnnualReceiptReadable(asset, 'different')).toBe(false);
+    expect(isAnnualReceiptReadable({ ...asset, id: 'other' }, 'shamcash')).toBe(false);
+    expect(isAnnualReceiptReadable({ ...asset, scanState: 'QUARANTINED' }, 'shamcash')).toBe(false);
+    expect(isAnnualReceiptReadable({ ...asset, scannedAt: new Date() }, 'shamcash')).toBe(false);
+  });
+
+  it('blocks other methods, malformed images and non-B2 storage with no scanner', async () => {
+    const { service, send } = manualFixture();
+    const local = manualFixture('local');
+    expect(local.service.manualReviewEnabled).toBe(false);
+    await expect(local.service.store(receipt, true)).rejects.toMatchObject({ status: 503 });
+    await expect(service.store(receipt, false)).rejects.toMatchObject({ status: 503 });
+    const png = receipt.buffer;
+    const animationChunk = Buffer.concat([Buffer.alloc(4), Buffer.from('acTL'), Buffer.alloc(4)]);
+    const animated = Buffer.concat([png.subarray(0, 8), animationChunk, png.subarray(8)]);
+    for (const buffer of [png.subarray(0, 16), Buffer.concat([png, Buffer.alloc(1)]), animated]) {
+      await expect(service.store({ ...receipt, buffer }, true)).rejects.toMatchObject({
+        status: 400,
+      });
+    }
+    expect(send).not.toHaveBeenCalled();
+    expect(local.send).not.toHaveBeenCalled();
   });
 
   it('refuses to store a clean receipt when B2 bucket privacy cannot be verified', async () => {
