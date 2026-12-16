@@ -501,6 +501,119 @@ describe('Provider country payments', () => {
     });
   }
 
+  it('hides even a cached ShamCash destination while preserving history and free cancellation', async () => {
+    mock.onGet(catalog).reply(200, {
+      plans,
+      current: gold,
+      shamCash,
+      countryCode: 'SY',
+      methods: [shamCashMethod],
+    });
+    mock.onGet(payments).reply(200, {
+      ...manualAccount,
+      current,
+      manualReviewBlocked: true,
+      proofs: [{ ...proof, status: 'approved' }],
+    });
+    mount();
+    expect(
+      await screen.findByText(/ShamCash receipt review is temporarily unavailable/),
+    ).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Renew Gold' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Switch to Free' })).toBeEnabled();
+    expect(screen.getByRole('link', { name: 'My payments and receipts' })).toBeVisible();
+    expect(screen.queryByAltText('ShamCash transfer QR code')).toBeNull();
+    expect(mock.history.post).toHaveLength(0);
+  });
+
+  it('keeps scanned methods available without falling back to ShamCash', async () => {
+    offer('SY', [shamCashMethod, mobile]);
+    mock
+      .onGet(payments)
+      .reply(200, { ...manualAccount, scannerReady: true, manualReviewBlocked: true });
+    mount();
+    fireEvent.click(await screen.findByRole('button', { name: 'Upgrade to Gold' }));
+    expect(screen.getByAltText('Syriatel Cash transfer QR code')).toBeVisible();
+    expect(screen.queryByAltText('ShamCash transfer QR code')).toBeNull();
+  });
+
+  async function submitGold() {
+    offer('SY', [shamCashMethod]);
+    mock.onGet(payments).reply(200, manualAccount);
+    mount();
+    fireEvent.click(await screen.findByRole('button', { name: 'Upgrade to Gold' }));
+    const submit = screen.getByRole('button', { name: 'Submit receipt for review' });
+    attach();
+    expect(submit).toHaveAccessibleDescription(
+      /Enter a valid reference. Tick the confirmation box/,
+    );
+    fireEvent.change(screen.getByLabelText('Transfer reference'), {
+      target: { value: '7000000123456' },
+    });
+    fireEvent.click(screen.getByRole('checkbox'));
+    fireEvent.click(submit);
+    return screen.findByRole('button', { name: 'Check payment status' });
+  }
+
+  it.each([
+    { status: 503, reason: 'SHAMCASH_REVIEW_UNAVAILABLE', copy: /temporarily unavailable/ },
+    { status: 409, reason: 'ANNUAL_PROOF_MISMATCH', copy: /could not link/ },
+  ])(
+    'rechecks the account without replaying a receipt after $reason',
+    async ({ status, reason, copy }) => {
+      mock.onPost(payments).reply(status, { error: { details: { reason } } });
+      const check = await submitGold();
+      expect(screen.getByRole('alert')).toHaveTextContent(copy);
+      expect(screen.queryByAltText('ShamCash transfer QR code')).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Submit receipt for review' })).toBeNull();
+      mock.onGet(payments).reply(200, { ...manualAccount, manualReviewBlocked: true });
+      fireEvent.click(check);
+      await screen.findByText(/still unavailable/);
+      mock.onGet(payments).reply(200, manualAccount);
+      fireEvent.click(check);
+      expect(await screen.findByLabelText('Transfer reference')).toHaveValue('7000000123456');
+      expect(screen.getByText('proof.jpg')).toBeVisible();
+      expect(screen.getByRole('checkbox')).not.toBeChecked();
+      expect(screen.getByRole('button', { name: 'Submit receipt for review' })).toBeDisabled();
+      expect(screen.queryByAltText('ShamCash transfer QR code')).toBeNull();
+      expect(mock.history.post).toHaveLength(1);
+    },
+  );
+
+  it('retains the draft when the payment status check itself fails', async () => {
+    mock.onPost(payments).timeout();
+    const check = await submitGold();
+    mock.onGet(payments).reply(503);
+    fireEvent.click(check);
+    await screen.findByText(/Unable to refresh the payment/);
+    expect(screen.getByText('proof.jpg')).toBeVisible();
+    mock.onGet(payments).reply(200, manualAccount);
+    fireEvent.click(check);
+    expect(await screen.findByLabelText('Transfer reference')).toHaveValue('7000000123456');
+    expect(mock.history.post).toHaveLength(1);
+  });
+
+  it('drops the private draft if the provider loses access during recovery', async () => {
+    mock.onPost(payments).reply(500);
+    const check = await submitGold();
+    mock.onGet(payments).reply(403);
+    fireEvent.click(check);
+    await screen.findByText(/not authorized/);
+    expect(screen.queryByText('proof.jpg')).toBeNull();
+    expect(screen.queryByText('7000000123456')).toBeNull();
+    expect(mock.history.post).toHaveLength(1);
+  });
+
+  it('reconciles an uncertain failure with a pending receipt and never repeats the POST', async () => {
+    mock.onPost(payments).reply(500);
+    const check = await submitGold();
+    expect(screen.getByRole('alert')).toHaveTextContent(/could not confirm/);
+    mock.onGet(payments).reply(200, { ...manualAccount, proofs: [proof] });
+    fireEvent.click(check);
+    expect(await screen.findByRole('button', { name: 'Upgrade to Gold' })).toBeDisabled();
+    expect(mock.history.post).toHaveLength(1);
+  });
+
   it('preselects the official ShamCash QR even when the catalog lists another method first', async () => {
     offer('SY', [mobile, shamCashMethod]);
     mock.onGet(payments).reply(200, { ...manualAccount, scannerReady: true });

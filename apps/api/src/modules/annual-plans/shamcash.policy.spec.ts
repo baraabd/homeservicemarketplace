@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import sharp from 'sharp';
+import { Prisma } from '@homeservicemarketplace/database';
 import type { TransactionRunner } from '../../infrastructure/prisma/transaction.runner';
 import type { RestrictedObjectStoragePort } from '../../infrastructure/storage/restricted-object-storage.port';
 import type { AuditService } from '../iam/audit/audit.service';
@@ -11,6 +12,7 @@ import {
   DeterministicTestScanner,
   UnconfiguredMalwareScanner,
 } from '../provider/verification/media/malware-scanner.port';
+import { isAnnualProofMismatch } from './shamcash.repository';
 import { ShamCashReceiptService } from './shamcash-receipt.service';
 import {
   annualCode,
@@ -24,6 +26,16 @@ describe('Annual plan payments', () => {
   const now = new Date('2027-01-02T00:00:00Z');
   const expiresAt = new Date('2027-05-01T00:00:00Z');
   const current = { planCode: 'pro_plus' as const, expiresAt };
+  it('recognizes only the annual evidence guard violation, never another database failure', () => {
+    const message = 'Annual proof lacks matching receipt, payment or decision';
+    const failure = (text: string) =>
+      new Prisma.PrismaClientUnknownRequestError(text, { clientVersion: 'test' });
+    expect(isAnnualProofMismatch(failure('code: "23514", message: "' + message + '"'))).toBe(true);
+    expect(isAnnualProofMismatch(failure('23514: a different check'))).toBe(false);
+    expect(isAnnualProofMismatch(failure('23505: ' + message))).toBe(false);
+    expect(isAnnualProofMismatch(new Error('23514: ' + message))).toBe(false);
+  });
+
   it('preserves paid time on renewal or downgrade and starts expired terms immediately', () => {
     for (const plan of ['pro', 'pro_plus'] as const) {
       expect(changeSchedule(current, plan, now)).toEqual({

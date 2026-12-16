@@ -1,11 +1,12 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import type { AnnualPaymentMethod, AnnualPlan } from '@homeservicemarketplace/contracts';
 import { useLang } from '../../i18n/LanguageContext';
-import { submitProof, switchToBasic } from './annual-plans.api';
+import { submitProof, switchToBasic, type Payments } from './annual-plans.api';
 import { dateLabel, describeError, errorReason, planName, usd } from './display';
-import { rank, type Account, type Choice } from './checkout-methods';
+import { rank, receiptIssue, type Account, type Choice } from './checkout-methods';
 import { PaymentInstructions, MethodPicker } from './PaymentInstructions';
+import { ReceiptRecovery } from './ReceiptRecovery';
 import { ReceiptFields } from './ReceiptFields';
 import { methodName } from './payment-settings';
 import { TransferInstructions } from './GatewayFields';
@@ -70,6 +71,7 @@ export function PlanCheckoutForm({
   blocked,
   onCancel,
   onBlocked,
+  onRefresh,
   onSubmitted,
 }: {
   choice: Choice;
@@ -78,6 +80,7 @@ export function PlanCheckoutForm({
   blocked?: string;
   onCancel: () => void;
   onBlocked: () => void;
+  onRefresh: () => Promise<Payments | undefined>;
   onSubmitted: () => Promise<void>;
 }) {
   const { lang } = useLang();
@@ -89,7 +92,16 @@ export function PlanCheckoutForm({
   const method =
     selected && methods.find((m) => m.id === selected.id && m.version === selected.version);
   const [reference, setReference] = useState(correction?.transactionRef ?? '');
-  const [file, setFile] = useState<File>();
+  // The draft stays in this form while the status panel replaces the receipt fields.
+  const [attachment, setAttachment] = useState<{ file: File; preview: string }>();
+  const file = attachment?.file;
+  useEffect(
+    () => () => {
+      if (attachment) URL.revokeObjectURL(attachment.preview);
+    },
+    [attachment],
+  );
+  const [receiptOnly, setReceiptOnly] = useState(Boolean(correction));
   const [approved, setApproved] = useState(false);
   const invalidFile =
     !!file &&
@@ -125,7 +137,15 @@ export function PlanCheckoutForm({
     },
     onSuccess: onSubmitted,
   });
+  const issue = !basic && submit.isError && receiptIssue(submit.error, lang);
+  const missing = [
+    invalidRef && (ar ? 'أدخل مرجعًا صحيحًا' : 'Enter a valid reference'),
+    (!file || invalidFile) && (ar ? 'أرفق صورة الإيصال' : 'Attach a receipt image'),
+    !approved && (ar ? 'حدّد خانة التأكيد' : 'Tick the confirmation box'),
+  ].filter(Boolean);
+  const showMissing = !basic && missing.length > 0;
   const ready =
+    !issue &&
     !stale &&
     approved &&
     !submit.isPending &&
@@ -150,13 +170,30 @@ export function PlanCheckoutForm({
           type="button"
           className="ap-button"
           disabled={submit.isPending}
-          onClick={onCancel}
+          onClick={async () => {
+            if (issue) await onRefresh();
+            onCancel();
+          }}
           autoFocus
         >
           {ar ? 'العودة للباقات' : 'Back to plans'}
         </button>
       </div>
-      {stale || errorReason(submit.error) === 'STALE_TERMS' ? (
+      {issue && file ? (
+        <ReceiptRecovery
+          message={issue}
+          methodId={selected?.id}
+          reference={reference}
+          fileName={file.name}
+          onRefresh={onRefresh}
+          onHistory={onCancel}
+          onResume={() => {
+            setReceiptOnly(true);
+            setApproved(false);
+            submit.reset();
+          }}
+        />
+      ) : stale || errorReason(submit.error) === 'STALE_TERMS' ? (
         <p role="alert" className="ap-notice ap-wait">
           {blocked ??
             (ar
@@ -198,19 +235,21 @@ export function PlanCheckoutForm({
                         ? 'يبدأ الاشتراك عند اعتماد الدفعة.'
                         : 'Your subscription starts when payment is approved.'}
               </p>
-              {correction && method ? (
+              {receiptOnly && method ? (
                 <div className="ap-notice ap-wait">
                   <strong>
                     {ar
-                      ? 'تصحيح الإيصال فقط. لا تدفع مرة أخرى.'
-                      : 'Replace your receipt only. Do not pay again.'}
+                      ? 'راجع الإيصال فقط. لا تدفع مرة أخرى.'
+                      : 'Review your receipt only. Do not pay again.'}
                   </strong>
                   <p>
                     <bdi>{methodName(method, lang)}</bdi> · <bdi>{method.recipientLabel}</bdi>
                   </p>
-                  <p>
-                    <bdi>{correction.adminNote}</bdi>
-                  </p>
+                  {correction?.adminNote && (
+                    <p>
+                      <bdi>{correction.adminNote}</bdi>
+                    </p>
+                  )}
                 </div>
               ) : (
                 (methods.length !== 1 || method?.kind !== 'QR') && (
@@ -220,7 +259,7 @@ export function PlanCheckoutForm({
                     onSelect={(next) => {
                       setSelected(next);
                       setReference('');
-                      setFile(undefined);
+                      setAttachment(undefined);
                       setApproved(false);
                       submit.reset();
                     }}
@@ -228,8 +267,8 @@ export function PlanCheckoutForm({
                 )
               )}
               {method && (
-                <div key={method.id} className={correction ? 'ap-stack' : 'ap-split'}>
-                  {!correction && (
+                <div key={method.id} className={receiptOnly ? 'ap-stack' : 'ap-split'}>
+                  {!receiptOnly && (
                     <CheckoutDestination
                       method={method}
                       plan={plan}
@@ -238,7 +277,7 @@ export function PlanCheckoutForm({
                   )}
                   <section className="ap-stack ap-pay-step">
                     <h3 className="ap-step">
-                      {!correction && <span aria-hidden>2</span>}
+                      {!receiptOnly && <span aria-hidden>2</span>}
                       {ar ? 'إرسال إيصال الدفع' : 'Submit payment receipt'}
                     </h3>
                     <div className="ap-order-amount">
@@ -261,7 +300,10 @@ export function PlanCheckoutForm({
                       onReference={setReference}
                       invalidRef={invalidRef}
                       file={file}
-                      onFile={setFile}
+                      preview={attachment?.preview}
+                      onFile={(next) =>
+                        setAttachment({ file: next, preview: URL.createObjectURL(next) })
+                      }
                       invalidFile={invalidFile}
                       office={method.kind === 'OFFICE'}
                     />
@@ -271,7 +313,7 @@ export function PlanCheckoutForm({
               {method && (
                 <section className="ap-confirmation">
                   <h3 className="ap-step">
-                    {!correction && <span aria-hidden>3</span>}
+                    {!receiptOnly && <span aria-hidden>3</span>}
                     {ar ? 'المراجعة والتفعيل' : 'Review and activation'}
                   </h3>
                   <p>
@@ -309,7 +351,13 @@ export function PlanCheckoutForm({
                   {describeError(submit.error, lang)}
                 </p>
               )}
+              {showMissing && (
+                <p id="ap-missing" className="ap-hint" role="status">
+                  {missing.join(ar ? '، ثم ' : '. ')}.
+                </p>
+              )}
               <button
+                aria-describedby={showMissing ? 'ap-missing' : undefined}
                 type="submit"
                 className={basic ? 'ap-button ap-danger' : 'ap-button ap-primary'}
                 disabled={!ready}

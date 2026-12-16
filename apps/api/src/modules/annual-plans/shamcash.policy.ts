@@ -111,6 +111,12 @@ export function conflict(reason: string) {
     reason,
   });
 }
+export function reviewUnavailable() {
+  return new AppError('DEPENDENCY_UNAVAILABLE', 'Manual receipt review is unavailable.', 503, {
+    reason: 'SHAMCASH_REVIEW_UNAVAILABLE',
+  });
+}
+
 export function forbidden(reason = 'PAYMENT_ACCESS_DENIED') {
   return new AppError('FORBIDDEN', 'Annual payment access denied.', 403, { reason });
 }

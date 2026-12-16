@@ -5,7 +5,7 @@ import { hasPaidMembership } from '../money/entitlements/paid-membership';
 import { activeAnnualProvider } from './annual-provider';
 import { createHash } from 'node:crypto';
 import { annualPaymentCountry, type AnnualPlan } from '@homeservicemarketplace/contracts';
-import type { Prisma, PrismaTx } from '@homeservicemarketplace/database';
+import { Prisma, type PrismaTx } from '@homeservicemarketplace/database';
 import { hasCurrentAdminMembership } from '../iam/authorization/current-admin';
 import {
   lockAnnualProvider,
@@ -24,6 +24,16 @@ import {
 } from './shamcash.policy';
 
 export const STATEMENT_SOURCE = 'SHAMCASH_STATEMENT_MATCH';
+
+// Prisma 6 exposes the trigger's PostgreSQL check violation as an unknown
+// request error. Never classify unrelated constraints or connectivity failures.
+export function isAnnualProofMismatch(error: unknown) {
+  return (
+    error instanceof Prisma.PrismaClientUnknownRequestError &&
+    /\b23514\b/u.test(error.message) &&
+    error.message.includes('Annual proof lacks matching receipt, payment or decision')
+  );
+}
 
 export function digest(value: unknown) {
   return createHash('sha256').update(JSON.stringify(value)).digest('hex');

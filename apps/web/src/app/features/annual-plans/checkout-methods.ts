@@ -4,7 +4,8 @@ import type {
   AnnualPlanCode,
 } from '@homeservicemarketplace/contracts';
 import type { Payments, ProviderCatalog, Proof } from './annual-plans.api';
-import { paymentHoldMessage, type Lang } from './display';
+import { isAxiosError } from 'axios';
+import { errorReason, paymentHoldMessage, type Lang } from './display';
 import { countryName } from '../provider-onboarding-v2/copy/market-copy';
 import { imageSource } from './payment-method-media';
 import { newMethod, validDestination } from './payment-settings';
@@ -46,7 +47,9 @@ function isShamCash(method: AnnualPaymentMethod) {
 
 export function checkoutMethods(account: Account, target?: AnnualPlan) {
   const { current, payments, simulation } = account;
-  const methods = countryMethods(account);
+  const methods = countryMethods(account).filter(
+    (method) => !payments.manualReviewBlocked || !isShamCash(method),
+  );
   // Only the platform's ShamCash destination accepts manually reviewed receipts
   // without a scanner. Do not select by display name, custom QR type or rail.
   const trialUpgrade = simulation && target && rank[target.code] > rank[current.code];
@@ -113,4 +116,23 @@ export function missingMethod(countryCode: string | undefined, lang: Lang) {
   return ar
     ? `لا توجد طريقة دفع مفعّلة في ${country}. لا تحوّل أي مبلغ قبل إتاحة طريقة دفع.`
     : `No payment method is available in ${country}. Do not send funds until a method is enabled.`;
+}
+
+export function manualReviewHold(lang: Lang) {
+  return lang === 'ar'
+    ? 'استقبال إيصالات شام كاش متوقف مؤقتًا. لا ترسل حوالة عبر هذه الوسيلة. إن كنت قد دفعت، احتفظ بالإيصال ولا تدفع مرة أخرى.'
+    : 'ShamCash receipt review is temporarily unavailable. Do not transfer funds via ShamCash. If you already paid, keep your receipt and do not pay again.';
+}
+
+export function receiptIssue(error: unknown, lang: Lang) {
+  const reason = errorReason(error);
+  if (reason === 'SHAMCASH_REVIEW_UNAVAILABLE') return manualReviewHold(lang);
+  if (reason === 'ANNUAL_PROOF_MISMATCH')
+    return lang === 'ar'
+      ? 'تعذّر ربط الإيصال بطلب الاشتراك. احتفظ بالإيصال ولا تدفع مرة أخرى. تحقّق من حالة الدفعة، وإذا تكررت المشكلة فتواصل مع الدعم.'
+      : 'We could not link the receipt to this subscription. Keep your receipt and do not pay again. Check the payment status and contact support if this continues.';
+  if (isAxiosError(error) && (!error.response || error.response.status >= 500))
+    return lang === 'ar'
+      ? 'لم نتمكن من تأكيد وصول الإيصال. لا تدفع مرة أخرى. تحقّق من حالة الدفعة قبل إعادة إرسال الإيصال.'
+      : 'We could not confirm receipt submission. Do not pay again. Check the payment status before resubmitting your receipt.';
 }

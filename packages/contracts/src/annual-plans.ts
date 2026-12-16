@@ -64,6 +64,7 @@ export interface AnnualCatalog {
   methods?: AnnualPaymentMethod[];
   scannerReady?: boolean;
   manualReviewEnabled?: boolean;
+  manualReviewBlocked?: boolean;
   sandboxEnabled?: boolean;
   paymentMode?: 'SANDBOX' | 'LIVE' | 'DISABLED';
   plans: AnnualPlan[];

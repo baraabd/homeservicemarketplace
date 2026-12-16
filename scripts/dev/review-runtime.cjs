@@ -138,21 +138,73 @@ async function verifyOnline(values, manual = false) {
   }
   console.log(
     manual
-      ? 'ShamCash manual review enabled. Private B2 bucket access verified.'
+      ? 'Private B2 bucket access verified.'
       : 'Online ClamAV scan passed. Private B2 bucket access verified.',
   );
+}
+
+// The compiled API owns the schema contract. A successful B2 check alone
+// cannot establish whether the database accepts manually reviewed evidence.
+async function verifyManualDatabase(values, apply, root) {
+  const { checkLocalMigration, DatabaseProblem } = require('./local-migration.cjs');
+  let client, readiness;
+  try {
+    const { PrismaClient } = require('./check-b2.cjs').loadRuntime(root);
+    readiness = require(
+      path.join(root, 'apps/api/dist/modules/annual-plans/shamcash-readiness.js'),
+    );
+    if (!readiness.SHAMCASH_MIGRATION || typeof readiness.shamCashSchemaReady !== 'function')
+      throw new Error();
+    client = new PrismaClient({ datasourceUrl: values.DATABASE_URL, log: [] });
+  } catch {
+    throw new Error('review-runtime-build-required. Stop the API and run pnpm b2:prepare.');
+  }
+  try {
+    await checkLocalMigration(
+      client,
+      values,
+      {
+        migration: readiness.SHAMCASH_MIGRATION,
+        probe: readiness.shamCashSchemaReady,
+        label: 'ShamCash manual review schema',
+        command: 'pnpm dev:review --manual-shamcash --migrate',
+      },
+      { apply },
+    );
+  } catch (error) {
+    if (error instanceof DatabaseProblem)
+      throw new Error('review-runtime-database-not-ready. ' + error.message);
+    throw error;
+  } finally {
+    await client.$disconnect();
+  }
+}
+
+function reviewOptions(args) {
+  if (!args.length) return {};
+  if (
+    args[0] !== '--manual-shamcash' ||
+    args.length > 2 ||
+    (args.length === 2 && args[1] !== '--migrate')
+  )
+    throw new Error('review-runtime-usage. Run pnpm dev:review [--manual-shamcash [--migrate]]');
+  return { manual: true, apply: args.length === 2 };
 }
 
 async function runReview({
   root = ROOT,
   environment = process.env,
   manual = false,
+  apply = false,
   verify = verifyOnline,
+  verifyDatabase = verifyManualDatabase,
   launch = run,
 } = {}) {
   const values = await nativeApiEnvironment(root, environment);
   const api = reviewEnvironment(values, environment, manual);
-  await verify({ ...values, ...api }, manual);
+  const settings = { ...values, ...api };
+  await verify(settings, manual);
+  if (manual) await verifyDatabase(settings, apply, root);
   launch('pnpm', ['--filter', '@homeservicemarketplace/api', 'dev:clean'], api);
 }
 
@@ -161,15 +213,18 @@ module.exports = {
   nativeApiEnvironment,
   nativeSettings,
   reviewEnvironment,
+  reviewOptions,
   runReview,
   verifyOnline,
 };
 if (require.main === module) {
-  runReview({ manual: process.argv[2] === '--manual-shamcash' }).catch((error) => {
-    const controlled = /^(review-runtime-|Local API |An API environment file)/u.test(
-      error?.message,
-    );
-    console.error(controlled ? error.message : 'review-runtime-failed');
-    process.exitCode = 1;
-  });
+  Promise.resolve()
+    .then(() => runReview(reviewOptions(process.argv.slice(2))))
+    .catch((error) => {
+      const controlled = /^(review-runtime-|Local API |An API environment file)/u.test(
+        error?.message,
+      );
+      console.error(controlled ? error.message : 'review-runtime-failed');
+      process.exitCode = 1;
+    });
 }

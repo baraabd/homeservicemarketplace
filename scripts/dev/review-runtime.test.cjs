@@ -1,7 +1,7 @@
 'use strict';
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { reviewEnvironment, runReview } = require('./review-runtime.cjs');
+const { reviewEnvironment, reviewOptions, runReview } = require('./review-runtime.cjs');
 const base = {
   CLAMAV_HOST: 'scanner.example.test',
   CLAMAV_TLS_DIR: '/private/tls',
@@ -154,7 +154,14 @@ test('manual ShamCash command verifies private storage without scanner credentia
     assert.equal(settings.EVIDENCE_SCAN_WORKER_ENABLED, 'false');
   };
   const launch = (...args) => launches.push(args);
-  await runReview({ manual: true, environment, verify, launch });
+  const verified = [];
+  const verifyDatabase = async (settings, apply) => {
+    assert.equal(settings.DATABASE_URL, environment.DATABASE_URL);
+    verified.push(apply);
+  };
+  const runtime = { manual: true, environment, verify, verifyDatabase, launch };
+  await runReview(runtime);
+  assert.deepEqual(verified, [false]);
   assert.equal(launches.length, 1);
   assert.equal(launches[0][2].ANNUAL_SHAMCASH_MANUAL_REVIEW, 'true');
   assert.equal(environment.ANNUAL_SHAMCASH_MANUAL_REVIEW, undefined);
@@ -169,7 +176,19 @@ test('manual ShamCash command verifies private storage without scanner credentia
     }),
     /B2 failed/,
   );
+  await assert.rejects(
+    runReview({
+      ...runtime,
+      verifyDatabase: async () => {
+        throw new Error('schema missing');
+      },
+    }),
+    /schema missing/,
+  );
   assert.equal(launches.length, 1);
+  await runReview({ ...runtime, ...reviewOptions(['--manual-shamcash', '--migrate']) });
+  assert.deepEqual(verified, [false, true]);
+  assert.equal(launches.length, 2);
   for (const change of [
     { B2_BUCKET: '' },
     { APP_ENV: 'prod' },
@@ -186,4 +205,97 @@ test('manual checkout tolerates incomplete scanner settings but scanned review n
   const scanned = reviewEnvironment({ ...base, ANNUAL_SHAMCASH_MANUAL_REVIEW: 'true' });
   assert.equal(scanned.ANNUAL_SHAMCASH_MANUAL_REVIEW, 'false');
   assert.equal(scanned.EVIDENCE_SCANNER_DRIVER, 'clamav');
+});
+
+test('only an explicit local manual command may request migration', () => {
+  assert.deepEqual(reviewOptions([]), {});
+  assert.deepEqual(reviewOptions(['--manual-shamcash']), { manual: true, apply: false });
+  for (const args of [
+    ['--migrate'],
+    ['--manual-shamcash', '--unknown'],
+    ['--manual-shamcash', '--migrate', '--migrate'],
+  ])
+    assert.throws(() => reviewOptions(args), /review-runtime-usage/u);
+});
+
+test('manual review repairs only its sole pending migration and probes the result', async () => {
+  const { checkLocalMigration } = require('./local-migration.cjs');
+  const fs = require('node:fs/promises');
+  const path = require('node:path');
+  const migration = '20261216190000_annual_shamcash_statement_review';
+  const dirs = await fs.readdir(
+    path.resolve(__dirname, '../../packages/database/prisma/migrations'),
+    { withFileTypes: true },
+  );
+  const clean = dirs
+    .filter((dir) => dir.isDirectory() && dir.name !== migration)
+    .map(({ name }) => ({ name }));
+  let history = clean;
+  let ready = false;
+  const calls = [];
+  const client = {
+    $queryRaw: async () => history,
+    $connect: async () => calls.push('connect'),
+    $disconnect: async () => calls.push('disconnect'),
+  };
+  const requirement = {
+    migration,
+    label: 'ShamCash',
+    command: 'pnpm dev:review --manual-shamcash --migrate',
+    probe: async () => ready,
+  };
+  const settings = { ...base, DATABASE_URL: base.DATABASE_URL + '?schema=review' };
+  const check = (apply, migrate = () => calls.push('deploy'), target = settings) =>
+    checkLocalMigration(client, target, requirement, {
+      apply,
+      migrate,
+      log: (line) => assert.ok(!line.includes('fixture')),
+    });
+
+  for (const option of ['&host=remote', '&PORT=6432', '&schema=public'])
+    await assert.rejects(
+      check(true, undefined, { ...settings, DATABASE_URL: settings.DATABASE_URL + option }),
+    );
+  assert.deepEqual(calls, []);
+  await assert.rejects(check(false), /pnpm dev:review --manual-shamcash --migrate/u);
+  for (const invalidHistory of [
+    [],
+    clean.slice(1),
+    [...clean, { name: migration }],
+    [...clean, { name: 'another_branch' }],
+    [...clean, { name: migration, unfinished: true }],
+    [...clean, clean[0]],
+  ]) {
+    history = invalidHistory;
+    await assert.rejects(check(true), /pending|drift|unfinished/u);
+  }
+  assert.ok(!calls.includes('deploy'));
+  history = clean;
+  await assert.rejects(check(true), /still missing/u);
+  calls.length = 0;
+  await check(true, (url) => {
+    assert.equal(url, settings.DATABASE_URL);
+    calls.push('deploy');
+    ready = true;
+  });
+  assert.deepEqual(calls, ['connect', 'disconnect', 'deploy', 'connect']);
+  await check(true);
+  assert.equal(calls.filter((call) => call === 'deploy').length, 1);
+});
+
+test('manual startup on an unbuilt checkout gives a safe recovery command', async (t) => {
+  const fs = require('node:fs/promises');
+  const path = require('node:path');
+  const root = await fs.mkdtemp(path.join(require('node:os').tmpdir(), 'hsm-review-build-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  await assert.rejects(
+    runReview({
+      root,
+      environment: base,
+      manual: true,
+      verify: async () => {},
+      launch: () => assert.fail('API must not launch without the compiled check'),
+    }),
+    { message: 'review-runtime-build-required. Stop the API and run pnpm b2:prepare.' },
+  );
 });
