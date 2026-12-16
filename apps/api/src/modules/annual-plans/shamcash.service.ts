@@ -16,7 +16,6 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { ShamCashReceiptService, type ReceiptUpload } from './shamcash-receipt.service';
 import {
   annualBindingScope,
-  isAnnualProofMismatch,
   reviewUnavailable,
   annualCode,
   changeSchedule,
@@ -35,6 +34,7 @@ import {
 } from './shamcash.policy';
 import {
   annualOwner,
+  isAnnualProofMismatch,
   canChange,
   digest,
   paymentPeriods,

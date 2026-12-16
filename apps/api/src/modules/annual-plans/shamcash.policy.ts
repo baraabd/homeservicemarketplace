@@ -1,5 +1,4 @@
 import type { AnnualPlanCode } from '@homeservicemarketplace/contracts';
-import { Prisma } from '@homeservicemarketplace/database';
 import { z } from 'zod';
 import { annualLedgerMode } from './annual-payment-mode';
 import { billingKeys as ANNUAL_KEYS, planCodes } from './annual-plan-policy';
@@ -116,16 +115,6 @@ export function reviewUnavailable() {
   return new AppError('DEPENDENCY_UNAVAILABLE', 'Manual receipt review is unavailable.', 503, {
     reason: 'SHAMCASH_REVIEW_UNAVAILABLE',
   });
-}
-
-// Prisma 6 exposes the trigger's PostgreSQL check violation as an unknown
-// request error. Never classify unrelated constraints or connectivity failures.
-export function isAnnualProofMismatch(error: unknown) {
-  return (
-    error instanceof Prisma.PrismaClientUnknownRequestError &&
-    /\b23514\b/u.test(error.message) &&
-    error.message.includes('Annual proof lacks matching receipt, payment or decision')
-  );
 }
 
 export function forbidden(reason = 'PAYMENT_ACCESS_DENIED') {

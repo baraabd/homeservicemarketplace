@@ -12,10 +12,10 @@ import {
   DeterministicTestScanner,
   UnconfiguredMalwareScanner,
 } from '../provider/verification/media/malware-scanner.port';
+import { isAnnualProofMismatch } from './shamcash.repository';
 import { ShamCashReceiptService } from './shamcash-receipt.service';
 import {
   annualCode,
-  isAnnualProofMismatch,
   changeSchedule,
   decisionInput,
   proofInput,
