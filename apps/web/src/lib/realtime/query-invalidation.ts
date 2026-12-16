@@ -1,4 +1,10 @@
-import { hashKey, partialMatchKey, type QueryClient, type QueryKey } from '@tanstack/react-query';
+import {
+  hashKey,
+  partialMatchKey,
+  type Query,
+  type QueryClient,
+  type QueryKey,
+} from '@tanstack/react-query';
 import type { NotificationSummary, RealtimeEvent } from '@homeservicemarketplace/contracts';
 import { providerQueryKeys as provider } from '../provider/query-keys';
 import { seekerQueryKeys as seeker } from '../seeker/query-keys';
@@ -89,10 +95,31 @@ export function canReadNow(): boolean {
   return document.visibilityState !== 'hidden' && navigator.onLine !== false;
 }
 
-// An event arriving during a GET can be newer than that GET's snapshot.
-// Join the in-flight read and schedule at most one follow-up per promise.
-// Keep the original query object and auth boundary so this cannot fetch
-// for a replacement session or a screen which has since unmounted.
+// A successful GET clears isInvalidated even when it predates the change.
+// Only follow up if the original session, query and request are still current.
+// Any newer GET (including one triggered by another hint) supersedes this one.
+export async function refreshAfterRead(
+  qc: QueryClient,
+  query: Query,
+  pending: Promise<unknown>,
+  isCurrent: () => boolean,
+  throwOnError = false,
+): Promise<void> {
+  await pending.catch(() => undefined);
+  if (
+    !isCurrent() ||
+    qc.getQueryCache().get(query.queryHash) !== query ||
+    query.promise !== pending ||
+    query.state.fetchStatus !== 'idle' ||
+    isTerminalQueryError(query.state.error)
+  )
+    return;
+  await qc.invalidateQueries(
+    { queryKey: query.queryKey, exact: true, refetchType: canReadNow() ? 'active' : 'none' },
+    { cancelRefetch: false, throwOnError },
+  );
+}
+
 const trailing = new WeakSet<Promise<unknown>>();
 function afterPendingRead(qc: QueryClient, queryKey: QueryKey): void {
   const cache = qc.getQueryCache();
@@ -101,21 +128,12 @@ function afterPendingRead(qc: QueryClient, queryKey: QueryKey): void {
     if (!pending || trailing.has(pending)) continue;
     trailing.add(pending);
     const scope = authRequestScope();
-    const refresh = () => {
-      if (
-        cache.get(query.queryHash) !== query ||
-        query.state.fetchStatus !== 'idle' ||
-        isTerminalQueryError(query.state.error) ||
-        scope !== authRequestScope() ||
-        isLocallySignedOut()
-      )
-        return;
-      void qc.invalidateQueries(
-        { queryKey: query.queryKey, exact: true, refetchType: canReadNow() ? 'active' : 'none' },
-        { cancelRefetch: false },
-      );
-    };
-    void pending.then(refresh, refresh);
+    void refreshAfterRead(
+      qc,
+      query,
+      pending,
+      () => scope === authRequestScope() && !isLocallySignedOut(),
+    );
   }
 }
 

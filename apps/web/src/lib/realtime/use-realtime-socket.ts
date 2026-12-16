@@ -1,8 +1,8 @@
 import { useEffect, useRef } from 'react';
-import { useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { useQueryClient, type Query, type QueryClient } from '@tanstack/react-query';
 import type { MeResponse, RealtimeEvent } from '@homeservicemarketplace/contracts';
 
-import { canReadNow, dispatchInvalidations } from './query-invalidation';
+import { canReadNow, dispatchInvalidations, refreshAfterRead } from './query-invalidation';
 import { isTerminalQueryError } from './use-realtime-interval';
 import { authRequestScope, isLocallySignedOut } from '../auth-session-boundary';
 import { dispatchRealtimeSideEffects } from './side-effects';
@@ -54,7 +54,7 @@ export function useRealtimeSocket({
     let recoveryDueAt = Infinity;
     // A foreground hint may race TanStack's own focus handlers. A real
     // gap takes precedence over that optimization.
-    let recoveryRequested: { resumedAt?: number } | null = null;
+    let recoveryRequested: RecoveryRequest | null = null;
     let recoveryFlight: Promise<boolean> | null = null;
     let eventTimer: ReturnType<typeof setTimeout> | undefined;
     const pendingEvents: RealtimeEvent[] = [];
@@ -74,11 +74,11 @@ export function useRealtimeSocket({
     // Both the initial handshake and every reconnect are a possible gap.
     // Classic Redis Pub/Sub does not retain missed messages. We invalidate
     // existing caches and ask the same authorized REST queries used by UI.
-    const recover = (request: { resumedAt?: number } | null): Promise<boolean> => {
+    const recover = (request: RecoveryRequest | null): Promise<boolean> => {
       if (recoveryFlight) return recoveryFlight;
       if (!isCurrent() || !canReadNow()) return Promise.resolve(false);
       const read = request
-        ? resyncAuthoritativeState(qc, currentUserId, isCurrent, request.resumedAt)
+        ? resyncAuthoritativeState(qc, currentUserId, isCurrent, request)
         : verifySession(qc, currentUserId, isCurrent);
       recoveryFlight = read
         .then((ok) => {
@@ -123,7 +123,10 @@ export function useRealtimeSocket({
     };
     const requestRecovery = (resumedAt?: number) => {
       if (!isCurrent()) return;
-      if (!recoveryRequested || resumedAt === undefined) recoveryRequested = { resumedAt };
+      if (!recoveryRequested || resumedAt === undefined) {
+        // A read started by focus during the debounce already covers this hint.
+        recoveryRequested = { resumedAt, pending: pendingPrivateReads(qc) };
+      }
       // Coalesce bursts without dropping the trailing hint or indefinitely
       // postponing a queued read when more hints arrive.
       scheduleRecovery(Math.max(100, 1_000 - (Date.now() - lastRecoveryAt)));
@@ -357,16 +360,37 @@ async function verifySession(
   return true;
 }
 
+interface RecoveryRequest {
+  resumedAt?: number;
+  pending?: Map<Query, Promise<unknown>>;
+}
+
+function isPrivateQuery(query: Query): boolean {
+  const [role, resource] = query.queryKey;
+  return (
+    ['seeker', 'provider', 'admin'].includes(String(role)) &&
+    !(role === 'admin' && resource === 'audit-logs')
+  );
+}
+
+function pendingPrivateReads(qc: QueryClient) {
+  const reads = new Map<Query, Promise<unknown>>();
+  for (const query of qc
+    .getQueryCache()
+    .findAll({ predicate: isPrivateQuery, fetchStatus: 'fetching' })) {
+    if (query.promise) reads.set(query, query.promise);
+  }
+  return reads;
+}
+
 export async function resyncAuthoritativeState(
   qc: QueryClient,
   userId: string,
   isCurrent: () => boolean,
-  resumedAt?: number,
+  request: RecoveryRequest = {},
 ): Promise<boolean> {
   if (!isCurrent() || !canReadNow()) return false;
-  const isPrivateQuery = (query: { queryKey: readonly unknown[] }) =>
-    ['seeker', 'provider', 'admin'].includes(String(query.queryKey[0])) &&
-    !(query.queryKey[0] === 'admin' && query.queryKey[1] === 'audit-logs');
+  const { resumedAt, pending = pendingPrivateReads(qc) } = request;
   await qc.invalidateQueries({
     predicate: (query) =>
       isPrivateQuery(query) && (resumedAt === undefined || query.state.dataUpdatedAt < resumedAt),
@@ -374,17 +398,22 @@ export async function resyncAuthoritativeState(
   });
   if (!(await verifySession(qc, userId, isCurrent)) || !canReadNow()) return false;
   try {
-    await qc.refetchQueries(
-      {
-        type: 'active',
-        predicate: (query) =>
-          isPrivateQuery(query) &&
-          !isTerminalQueryError(query.state.error) &&
-          // A focus refetch or a mounted observer may already have caught up.
-          query.state.isInvalidated,
-      },
-      { cancelRefetch: false, throwOnError: true },
-    );
+    // A slow pre-gap GET must not delay unrelated reads or overwrite recovery.
+    // Only start follow-ups after the session has been verified.
+    await Promise.all([
+      qc.refetchQueries(
+        {
+          type: 'active',
+          predicate: (query) =>
+            isPrivateQuery(query) &&
+            !isTerminalQueryError(query.state.error) &&
+            query.state.isInvalidated &&
+            !(query.promise && pending.get(query) === query.promise),
+        },
+        { cancelRefetch: false, throwOnError: true },
+      ),
+      ...Array.from(pending, ([query, read]) => refreshAfterRead(qc, query, read, isCurrent, true)),
+    ]);
     return isCurrent();
   } catch {
     if (!isCurrent()) return false;

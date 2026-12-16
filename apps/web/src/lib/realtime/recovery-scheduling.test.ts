@@ -8,7 +8,7 @@ import {
 } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RealtimeEvent } from '@homeservicemarketplace/contracts';
-import { useRealtimeSocket } from './use-realtime-socket';
+import { resyncAuthoritativeState, useRealtimeSocket } from './use-realtime-socket';
 import { openRealtimeSocket } from './socket-client';
 import { dispatchInvalidations } from './query-invalidation';
 import { seekerQueryKeys as seeker } from '../seeker/query-keys';
@@ -133,6 +133,115 @@ describe('authenticated recovery scheduling', () => {
     await tick(150);
     expect(unrelated).toHaveBeenCalledTimes(1);
     expect(bookings).toHaveBeenCalledTimes(1);
+  });
+
+  it('joins a slow GET started after focus during the debounce without another read', async () => {
+    const { identity, bookings } = mount();
+    const key = seeker.bookings.list();
+    const fresh = Promise.withResolvers<{ id: string }>();
+    bookings.mockReturnValueOnce(fresh.promise);
+    await tick(1_000);
+    window.dispatchEvent(new Event('focus'));
+    await tick(5);
+    const focused = client.refetchQueries({ queryKey: key });
+    await tick(150);
+    expect(identity).toHaveBeenCalledTimes(1);
+    expect(bookings).toHaveBeenCalledTimes(1);
+
+    fresh.resolve({ id: 'fresh' });
+    await focused;
+    await tick(150);
+    expect(bookings).toHaveBeenCalledTimes(1);
+    expect(client.getQueryData(key)).toEqual({ id: 'fresh' });
+  });
+
+  it('refreshes a GET started before focus that completed inside the debounce', async () => {
+    const { identity, bookings } = mount();
+    const key = seeker.bookings.list();
+    const stale = Promise.withResolvers<{ id: string }>();
+    const session = Promise.withResolvers<{ id: string }>();
+    bookings.mockReturnValueOnce(stale.promise).mockResolvedValue({ id: 'fresh' });
+    identity.mockReturnValueOnce(session.promise);
+    const prior = client.refetchQueries({ queryKey: key });
+    await tick(1_000);
+    window.dispatchEvent(new Event('focus'));
+    await tick(5);
+    stale.resolve({ id: 'old' });
+    await prior;
+    await tick(150);
+    expect(identity).toHaveBeenCalledTimes(1);
+    expect(bookings).toHaveBeenCalledTimes(1);
+    expect(client.getQueryData(key)).toEqual({ id: 'old' });
+
+    session.resolve({ id });
+    await tick(150);
+    expect(bookings).toHaveBeenCalledTimes(2);
+    expect(client.getQueryData(key)).toEqual({ id: 'fresh' });
+  });
+
+  it('re-reads a pre-recovery snapshot that finishes while the session is being verified', async () => {
+    const session = Promise.withResolvers<{ id: string }>();
+    const identity = observe(['auth', 'me']).mockReturnValueOnce(session.promise);
+    const key = seeker.bookings.list();
+    const stale = Promise.withResolvers<{ id: string }>();
+    const read = observe(key).mockReturnValueOnce(stale.promise).mockResolvedValue({ id: 'fresh' });
+    const prior = client.refetchQueries({ queryKey: key });
+    const recovery = resyncAuthoritativeState(client, id, () => true);
+    await tick(1);
+    expect(identity).toHaveBeenCalledTimes(1);
+    stale.resolve({ id: 'old' });
+    await prior;
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(client.getQueryData(key)).toEqual({ id: 'old' });
+
+    session.resolve({ id });
+    expect(await recovery).toBe(true);
+    await tick(1);
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(client.getQueryData(key)).toEqual({ id: 'fresh' });
+  });
+
+  it('queues one fresh read when an uncached initial GET outlives session verification', async () => {
+    const identity = observe(['auth', 'me']);
+    const key = seeker.bookings.list();
+    const stale = Promise.withResolvers<{ id: string }>();
+    const read = vi.fn(async () => ({ id: 'fresh' })).mockReturnValueOnce(stale.promise);
+    const observer = new QueryObserver(client, { queryKey: key, queryFn: read });
+    detach.push(observer.subscribe(() => undefined));
+    expect(client.getQueryData(key)).toBeUndefined();
+    expect(read).toHaveBeenCalledTimes(1);
+
+    const recovery = resyncAuthoritativeState(client, id, () => true);
+    await tick(1);
+    expect(identity).toHaveBeenCalledTimes(1);
+    expect(client.getQueryState(['auth', 'me'])?.fetchStatus).toBe('idle');
+    expect(read).toHaveBeenCalledTimes(1);
+    stale.resolve({ id: 'old' });
+    expect(await recovery).toBe(true);
+    await tick(1);
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(client.getQueryData(key)).toEqual({ id: 'fresh' });
+  });
+
+  it('does not launch a trailing GET if the verified identity changes during a slow read', async () => {
+    const identity = observe(['auth', 'me']);
+    const key = seeker.bookings.list();
+    const stale = Promise.withResolvers<{ id: string }>();
+    const read = observe(key).mockReturnValueOnce(stale.promise);
+    const prior = client.refetchQueries({ queryKey: key });
+    const isCurrent = () => client.getQueryData<{ id: string }>(['auth', 'me'])?.id === id;
+    const recovery = resyncAuthoritativeState(client, id, isCurrent);
+    await tick(1);
+    expect(identity).toHaveBeenCalledTimes(1);
+    expect(client.getQueryState(['auth', 'me'])?.fetchStatus).toBe('idle');
+    expect(read).toHaveBeenCalledTimes(1);
+
+    client.setQueryData(['auth', 'me'], { id: 'replacement' });
+    stale.resolve({ id: 'old' });
+    await prior;
+    expect(await recovery).toBe(false);
+    await tick(1);
+    expect(read).toHaveBeenCalledTimes(1);
   });
 
   it('leaves other tickets and terminal failures alone when a support event arrives', async () => {
