@@ -7,13 +7,13 @@ import type { RealtimeEvent } from '@homeservicemarketplace/contracts';
 import {
   createRealtimeEventWindow,
   activeConversationId,
-  dispatchInvalidations,
   reconnectDelayMs,
   recoveryDelayMs,
   resyncAuthoritativeState,
   useRealtimeSocket,
   validateRealtimeEvent,
 } from './use-realtime-socket';
+import { dispatchInvalidations } from './query-invalidation';
 import { closeRealtimeSocket, openRealtimeSocket } from './socket-client';
 import { providerQueryKeys } from '../provider/query-keys';
 import { seekerQueryKeys } from '../seeker/query-keys';
@@ -55,8 +55,11 @@ describe('dispatchInvalidations', () => {
     const { qc, spy } = makeQc();
     dispatchInvalidations(qc, event('support.ticket.updated', { ticketId: 'ticket', revision: 3 }));
     expect(spy.mock.calls.map((call) => call[0]?.queryKey)).toEqual([
-      supportQueryKeys.mine,
-      supportQueryKeys.admin,
+      [...supportQueryKeys.mine, 'list'],
+      [...supportQueryKeys.admin, 'list'],
+      supportQueryKeys.stats,
+      supportQueryKeys.detail(true, 'ticket'),
+      supportQueryKeys.detail(false, 'ticket'),
     ]);
   });
 
@@ -81,10 +84,11 @@ describe('dispatchInvalidations', () => {
     const calls = spy.mock.calls.map((c) => c[0]?.queryKey);
     expect(calls).toContainEqual(seekerQueryKeys.conversations.messages('c-7'));
     expect(calls).toContainEqual(providerQueryKeys.chat.messages('c-7'));
-    // Plus the root invalidations so the conversation-list ordering
-    // and unread counts refresh.
-    expect(calls).toContainEqual(seekerQueryKeys.conversations.root);
-    expect(calls).toContainEqual(providerQueryKeys.chat.root);
+    // Update inboxes without refreshing unrelated conversations.
+    expect(calls).toContainEqual(seekerQueryKeys.conversations.list());
+    expect(calls).toContainEqual(providerQueryKeys.chat.conversations());
+    expect(calls).not.toContainEqual(seekerQueryKeys.conversations.root);
+    expect(calls).not.toContainEqual(providerQueryKeys.chat.root);
   });
 
   it('message.created without conversationId → only invalidates roots', () => {
@@ -181,6 +185,19 @@ describe('dispatchInvalidations', () => {
     const calls = spy.mock.calls.map((c) => c[0]?.queryKey);
     expect(calls).toContainEqual(seekerQueryKeys.bookings.root);
     expect(calls).toContainEqual(providerQueryKeys.bookings.root);
+  });
+
+  it('refreshes provider onboarding, profile and verification for an admin review decision', () => {
+    const { qc, spy } = makeQc();
+    dispatchInvalidations(
+      qc,
+      event('notification.created', { id: 'notice-1', resourceType: 'REVIEW' }),
+    );
+    const keys = spy.mock.calls.map(([filter]) => filter.queryKey);
+    expect(keys).toContainEqual(providerQueryKeys.profile.root);
+    expect(keys).toContainEqual(providerQueryKeys.onboarding.root);
+    expect(keys).toContainEqual(['provider', 'verification']);
+    expect(keys).not.toContainEqual(providerQueryKeys.capabilities.get());
   });
 
   it('provider.status_changed → invalidates provider profile + auth/me', () => {
@@ -348,6 +365,22 @@ describe('R25 immutable event window and bounded recovery', () => {
     expect(window.observe({ ...legacy, payload: { id: 'provider-1', status: 'SUSPENDED' } })).toBe(
       'resync',
     );
+  });
+
+  it('keeps targeted delivery after rotating the bounded duplicate window', () => {
+    const replay = createRealtimeEventWindow(3);
+    const observe = (id: string) => replay.observe(event('message.created', { id }));
+    expect(['1', '2', '3', '4', '5', '5', '6', '7'].map(observe)).toEqual([
+      'fresh',
+      'fresh',
+      'fresh',
+      'resync',
+      'fresh',
+      'duplicate',
+      'fresh',
+      'resync',
+    ]);
+    expect(replay.size().events).toBe(3);
   });
 
   it('caps socket attempts and failed polling with jitter, without zero-delay retries', () => {

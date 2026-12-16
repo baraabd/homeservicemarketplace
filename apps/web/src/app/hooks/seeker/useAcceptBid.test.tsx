@@ -6,7 +6,7 @@ import MockAdapter from 'axios-mock-adapter';
 import { api } from '../../../lib/api';
 import { providerQueryKeys } from '../../../lib/provider/query-keys';
 import { seekerQueryKeys } from '../../../lib/seeker/query-keys';
-import { useAcceptBid } from './useBids';
+import { useAcceptBid, useBids } from './useBids';
 
 // ─────────────────────────────────────────────────────────────────────
 // Sprint 7.5 — useAcceptBid cache invalidation.
@@ -118,6 +118,22 @@ describe('useAcceptBid', () => {
     expect(isInvalidated(qc, seekerQueryKeys.bookings.root)).toBe(true);
     expect(isInvalidated(qc, seekerQueryKeys.notifications.root)).toBe(true);
     expect(isInvalidated(qc, seekerQueryKeys.conversations.root)).toBe(true);
+  });
+
+  it('refreshes an open bid list once after accepting a bid', async () => {
+    mock.onPost('/v1/me/requests/req-1/bids/b-omar/accept').reply(200, ACCEPT_OK);
+    mock.onGet('/v1/me/requests/req-1/bids').reply(200, { items: [ACCEPT_OK.bid] });
+    const { wrapper } = setup();
+    const { result } = renderHook(
+      () => ({
+        bids: useBids('req-1'),
+        accept: useAcceptBid('req-1'),
+      }),
+      { wrapper },
+    );
+    result.current.accept.mutate('b-omar');
+    await waitFor(() => expect(result.current.bids.data?.items[0]?.status).toBe('ACCEPTED'));
+    expect(mock.history.get).toHaveLength(1);
   });
 
   it('also invalidates provider-side caches (available-requests, bids, bookings, notifications) on success', async () => {

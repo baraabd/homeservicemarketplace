@@ -53,11 +53,8 @@ export function AdminDashboard() {
   const { shellRef, headerRef } = useAdminHeaderOffset();
   const { logout, user } = useAuth();
   const adminAccess = Boolean(user?.roles?.includes('admin'));
-  const supportStats = useSupportStats({ enabled: adminAccess });
   const pendingPayments = usePendingPaymentsCount(adminAccess ? user?.id : undefined);
   const technicalAccess = Boolean(user?.roles?.includes('technical'));
-  const technicalStats = useTechnicalStats(technicalAccess);
-  const showTechnicalStats = technicalAccess && !technicalStats.isError;
   const identity = useAuthIdentity();
   const location = useLocation();
   const navigate = useNavigate();
@@ -71,6 +68,17 @@ export function AdminDashboard() {
   const isAr = lang === 'ar';
   const route = resolveAdminRoute(location.pathname);
   const activeSection = 'section' in route ? route.section : undefined;
+  // A mounted desk owns its polling cadence. The shell still observes the
+  // same cache entry for the badge without starting a second timer.
+  const supportStats = useSupportStats({
+    enabled: adminAccess && activeSection !== 'support',
+    badge: true,
+  });
+  const technicalStats = useTechnicalStats({
+    enabled: technicalAccess && activeSection !== 'technical-errors',
+    badge: true,
+  });
+  const showTechnicalStats = technicalAccess && !technicalStats.isError;
   const active = NAV_ITEMS.find((item) => item.id === activeSection);
   const title =
     route.kind === 'provider'

@@ -37,12 +37,8 @@ import { useRealtimeSocket } from './realtime/use-realtime-socket';
 //     on top of that would only flood the network log without changing
 //     the outcome. 5xx / network errors are also not retried so the UI
 //     shows the safe error copy promptly instead of spinning twice.
-//   - refetchOnWindowFocus: OFF. Every protected hook (notifications,
-//     bookings, available-requests, chat, earnings, audit-logs, …)
-//     polls at fixed cadences (4 s — 30 s) so a focus-triggered refetch
-//     storm adds no information and makes a 401 cascade noisier than it
-//     needs to be when the access token has just expired.
-//
+//   - The authenticated realtime bridge owns foreground recovery. A
+//     resource can still opt into a stricter check for its own permissions.
 // Why a factory (not a module-level singleton):
 //   The earlier design exported a single QueryClient instance for the
 //   whole module. Vitest workers reuse module imports across test
@@ -211,16 +207,8 @@ function AuthProviderInner({ children }: { children: ReactNode }) {
     return () => window.removeEventListener('storage', onStorage);
   }, [qc]);
 
-  // Sprint 7.0 — connect the realtime Socket.IO bridge whenever a user
-  // is authenticated. Mounted at the auth-provider scope so a SINGLE
-  // socket serves both Seeker and Provider experiences (the dispatcher
-  // invalidates both query roots on every event — see
-  // dispatchInvalidations). The CSRF cookie is mirrored into the
-  // handshake `auth.token` field so the gateway can bind the connection
-  // to the same session that issued the cookie. When the user is not
-  // authenticated, the hook closes any open socket and returns early —
-  // a logout therefore tears the connection down without any extra
-  // wiring here.
+  // The page shares one authenticated socket. The httpOnly access cookie
+  // is attached by the browser and the server must acknowledge the user.
   useRealtimeSocket({
     enabled: !!user && !technicalUser,
     // Sprint 7.x — the web access JWT lives in the httpOnly `hsm_at`

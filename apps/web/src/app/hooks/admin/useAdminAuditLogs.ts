@@ -1,4 +1,5 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useRealtimeInterval } from '../../../lib/realtime/use-realtime-interval';
 import type { ListAdminAuditLogsQuery } from '@homeservicemarketplace/contracts';
 import { useNotificationPages } from '../useNotificationPages';
 
@@ -51,8 +52,7 @@ export function useAdminUnreadNotificationsCount() {
   return useQuery({
     queryKey: adminNotificationsQueryKeys.unreadCount(),
     queryFn: () => getAdminUnreadNotificationsCount(),
-    refetchInterval: REFETCH_MS,
-    refetchOnWindowFocus: true,
+    ...useRealtimeInterval(REFETCH_MS),
     staleTime: 5_000,
   });
 }

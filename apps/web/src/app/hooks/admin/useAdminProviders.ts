@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ListAdminProvidersQuery } from '@homeservicemarketplace/contracts';
 
 import {
+  adminProviderListParams,
   approveAdminProvider,
   getAdminProvider,
   getAdminProviderAudit,
@@ -12,17 +13,12 @@ import {
   updateAdminProviderReviewNotes,
 } from '../../../lib/admin/admin-providers-api';
 
-// Admin provider verification hooks (Sprint 6.2 refined). Polling
-// kept slow — the verification queue is event-driven from the
-// admin's perspective, not a real-time surface. Mutations always
-// invalidate the providers root + the specific profile's detail
-// and audit keys, so the detail drawer + history feed reconcile in
-// one round-trip.
 const LIST_REFETCH_MS = 60_000;
 
 export const adminProvidersQueryKeys = {
   root: ['admin', 'providers'] as const,
-  list: (filters: ListAdminProvidersQuery) => ['admin', 'providers', 'list', filters] as const,
+  list: (filters: ListAdminProvidersQuery) =>
+    ['admin', 'providers', 'list', adminProviderListParams(filters)] as const,
   detail: (providerProfileId: string) =>
     ['admin', 'providers', 'detail', providerProfileId] as const,
   audit: (providerProfileId: string) => ['admin', 'providers', 'audit', providerProfileId] as const,
@@ -31,7 +27,7 @@ export const adminProvidersQueryKeys = {
 export function useAdminProviders(filters: ListAdminProvidersQuery = {}) {
   return useQuery({
     queryKey: adminProvidersQueryKeys.list(filters),
-    queryFn: () => listAdminProviders(filters),
+    queryFn: ({ queryKey, signal }) => listAdminProviders(queryKey[3], signal),
     refetchInterval: LIST_REFETCH_MS,
     refetchOnWindowFocus: true,
     staleTime: 15_000,
@@ -56,10 +52,10 @@ export function useAdminProviderAudit(providerProfileId: string | null | undefin
   });
 }
 
-function invalidateProvider(qc: ReturnType<typeof useQueryClient>, providerProfileId: string) {
-  qc.invalidateQueries({ queryKey: adminProvidersQueryKeys.root });
-  qc.invalidateQueries({ queryKey: adminProvidersQueryKeys.detail(providerProfileId) });
-  qc.invalidateQueries({ queryKey: adminProvidersQueryKeys.audit(providerProfileId) });
+function invalidateProviders(qc: ReturnType<typeof useQueryClient>) {
+  // The prefix already covers detail and audit. Invalidating those again
+  // would cancel and restart their reads after each write.
+  void qc.invalidateQueries({ queryKey: adminProvidersQueryKeys.root });
 }
 
 export function useUpdateAdminProviderReviewNotes() {
@@ -67,7 +63,7 @@ export function useUpdateAdminProviderReviewNotes() {
   return useMutation({
     mutationFn: ({ providerProfileId, notes }: { providerProfileId: string; notes: string }) =>
       updateAdminProviderReviewNotes(providerProfileId, notes),
-    onSuccess: (_data, vars) => invalidateProvider(qc, vars.providerProfileId),
+    onSuccess: () => invalidateProviders(qc),
   });
 }
 
@@ -91,6 +87,6 @@ export function useAdminProviderDecision() {
           return reactivateAdminProvider(id);
       }
     },
-    onSuccess: (_data, vars) => invalidateProvider(qc, vars.providerProfileId),
+    onSuccess: () => invalidateProviders(qc),
   });
 }

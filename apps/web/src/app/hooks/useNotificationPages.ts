@@ -1,11 +1,12 @@
 import { useInfiniteQuery, type QueryKey } from '@tanstack/react-query';
+import { useRealtimeInterval } from '../../lib/realtime/use-realtime-interval';
 import type { NotificationListResponse } from '@homeservicemarketplace/contracts';
 import { validateNotificationPage } from '../../lib/notification-pages';
 
 export function useNotificationPages(
   key: QueryKey,
   fetchPage: (cursor: string | undefined, signal: AbortSignal) => Promise<NotificationListResponse>,
-  refetchInterval: number,
+  fallbackMs: number,
 ) {
   const query = useInfiniteQuery({
     // Separate paged data from old flat cache entries; keep the notification
@@ -16,8 +17,7 @@ export function useNotificationPages(
       validateNotificationPage(await fetchPage(pageParam, signal)),
     getNextPageParam: (last, _pages, _lastParam, params) =>
       last.nextCursor && !params.includes(last.nextCursor) ? last.nextCursor : undefined,
-    refetchInterval,
-    refetchOnWindowFocus: true,
+    ...useRealtimeInterval(fallbackMs),
     staleTime: 5_000,
   });
   const paginationError = Boolean(

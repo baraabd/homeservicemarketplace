@@ -12,10 +12,10 @@ import { api } from '../api';
 // Admin provider verification API client (Sprint 6.2 refined).
 // Targets the canonical /v1/admin/providers/* surface.
 
-export async function listAdminProviders(
-  query: ListAdminProvidersQuery = {},
-): Promise<ListAdminProvidersResponse> {
-  const params: Record<string, string | number> = {};
+// Share the exact request parameters with the cache key. Empty controls
+// don't produce extra reads, while assignments and cursors stay distinct.
+export function adminProviderListParams(query: ListAdminProvidersQuery): ListAdminProvidersQuery {
+  const params: ListAdminProvidersQuery = {};
   if (query.status) params.status = query.status;
   if (query.query) params.query = query.query;
   if (query.userId) params.userId = query.userId;
@@ -28,7 +28,17 @@ export async function listAdminProviders(
   if (query.submittedTo) params.submittedTo = query.submittedTo;
   if (query.limit !== undefined) params.limit = query.limit;
   if (query.cursor) params.cursor = query.cursor;
-  const { data } = await api.get<ListAdminProvidersResponse>('/v1/admin/providers', { params });
+  return params;
+}
+
+export async function listAdminProviders(
+  params: ListAdminProvidersQuery = {},
+  signal?: AbortSignal,
+): Promise<ListAdminProvidersResponse> {
+  const { data } = await api.get<ListAdminProvidersResponse>('/v1/admin/providers', {
+    params,
+    signal,
+  });
   return data;
 }
 

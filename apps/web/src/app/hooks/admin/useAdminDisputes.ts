@@ -15,7 +15,7 @@ import {
 // Admin disputes hooks (Sprint 6.3 refined). Same polling cadence
 // as the verification queue — the list polls at 60 s; the detail
 // drawer polls at 30 s while open. Mutations always invalidate the
-// disputes root + the row's detail key so the timeline reconciles
+// disputes root, including the detail key, so the timeline reconciles
 // in one round-trip.
 const LIST_REFETCH_MS = 60_000;
 const DETAIL_REFETCH_MS = 30_000;
@@ -46,9 +46,8 @@ export function useAdminDisputeDetail(disputeId: string | null | undefined) {
   });
 }
 
-function invalidateDispute(qc: ReturnType<typeof useQueryClient>, disputeId: string) {
+function invalidateDisputes(qc: ReturnType<typeof useQueryClient>) {
   qc.invalidateQueries({ queryKey: adminDisputesQueryKeys.root });
-  qc.invalidateQueries({ queryKey: adminDisputesQueryKeys.detail(disputeId) });
 }
 
 export function useUpdateAdminDispute() {
@@ -58,7 +57,7 @@ export function useUpdateAdminDispute() {
       updateAdminDispute(disputeId, body),
     // Read back after any outcome: a 409 means another admin changed the
     // dispute, and the drawer must show that state, not the stale one.
-    onSettled: (_data, _error, vars) => invalidateDispute(qc, vars.disputeId),
+    onSettled: () => invalidateDisputes(qc),
   });
 }
 
@@ -67,6 +66,6 @@ export function useResolveAdminDispute() {
   return useMutation({
     mutationFn: ({ disputeId, body }: { disputeId: string; body: ResolveDisputeRequest }) =>
       resolveAdminDispute(disputeId, body),
-    onSettled: (_data, _error, vars) => invalidateDispute(qc, vars.disputeId),
+    onSettled: () => invalidateDisputes(qc),
   });
 }

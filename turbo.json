@@ -7,7 +7,7 @@
     },
     "dev": {
       "cache": false,
-      "passThroughEnv": ["PORT"],
+      "passThroughEnv": ["PORT", "REALTIME_SOCKET_IO", "VITE_REALTIME_SOCKET_IO"],
       "persistent": true
     },
     "lint": {

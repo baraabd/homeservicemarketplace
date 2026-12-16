@@ -13,10 +13,8 @@
 // What: this hook observes the matching notifications query for the
 // chosen experience, detects newly-arrived unread rows since the
 // previous poll, synthesises a `notification.created` realtime
-// envelope for each, and pumps them through the SAME
-// `dispatchRealtimeSideEffects` + `dispatchInvalidations` pair the
-// socket uses. Same dedupe map → same toast collapses across socket
-// and polling.
+// envelope for each and reconciles the related data once per batch.
+// The socket and polling paths share presentation deduplication.
 //
 // Storm protection (Sprint 7.12):
 //   1. On first poll after login, capture every notification id +
@@ -43,7 +41,7 @@ import { providerQueryKeys } from '../provider/query-keys';
 import { newestNotificationPage } from '../notification-pages';
 import { seekerQueryKeys } from '../seeker/query-keys';
 import { authRequestScope, isLocallySignedOut } from '../auth-session-boundary';
-import { dispatchInvalidations } from './use-realtime-socket';
+import { reconcileNotifications } from './query-invalidation';
 import {
   dispatchRealtimeSideEffects,
   emitAggregateNotificationToast,
@@ -371,21 +369,7 @@ function processNotificationBatch(
 
   if (fresh.length === 0) return;
 
-  // Always invalidate domain caches — even when we collapse to an
-  // aggregate toast, the underlying data needs to refresh. Synthesize
-  // the envelope per item so domain-specific invalidations (Active
-  // Leads, bookings, conversations) all fan out correctly.
-  for (const n of fresh) {
-    const event: RealtimeEvent = {
-      v: 1,
-      type: 'notification.created',
-      userId,
-      actorUserId: null,
-      occurredAt: n.createdAt,
-      payload: n,
-    };
-    dispatchInvalidations(qc, event);
-  }
+  reconcileNotifications(qc, fresh, experience);
 
   // Sprint 7.12 — set the experience on the bridge so the toast(s)
   // fire with the right brand variant. RootInner re-pushes the

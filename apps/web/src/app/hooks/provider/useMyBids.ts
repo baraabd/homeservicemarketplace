@@ -1,4 +1,5 @@
 import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useRealtimeInterval } from '../../../lib/realtime/use-realtime-interval';
 import type {
   ListMyBidsQuery,
   ListMyBidsResponse,
@@ -8,17 +9,6 @@ import type {
 
 import { providerQueryKeys } from '../../../lib/provider/query-keys';
 import { listMyBids, submitBid, withdrawBid } from '../../../lib/provider/provider-bids-api';
-
-// Sprint 5 slice 5.3 — provider's own bids surface.
-//
-// `useMyBidPages` is a polling-friendly query (default 30 s) so the My Bids
-// screen reflects acceptance / rejection without realtime; the
-// available-jobs hook polls faster (15 s) because that's where the
-// provider expects new rows to arrive.
-//
-// The mutations invalidate both `provider/bids` (so the list refetches)
-// AND `provider/jobs` (so the hasOwnBid flag in the feed flips
-// correctly without a stale render).
 
 const REFETCH_INTERVAL_MS = 30_000;
 
@@ -37,7 +27,7 @@ export function useMyBidPages(filters: Pick<ListMyBidsQuery, 'status'> = {}) {
     queryFn: ({ pageParam, signal }) =>
       listMyBids({ status: filters.status, cursor: pageParam }, signal),
     getNextPageParam: (last) => last.nextCursor ?? undefined,
-    refetchInterval: REFETCH_INTERVAL_MS,
+    ...useRealtimeInterval(REFETCH_INTERVAL_MS),
     staleTime: 5_000,
   });
 }

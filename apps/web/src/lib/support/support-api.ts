@@ -17,7 +17,7 @@ import type {
 } from '@homeservicemarketplace/contracts';
 
 import { api } from '../api';
-import { isRealtimeSocketReady } from '../realtime/socket-client';
+import { useRealtimeInterval } from '../realtime/use-realtime-interval';
 import { supportQueryKeys } from './query-keys';
 
 export { supportQueryKeys } from './query-keys';
@@ -34,17 +34,12 @@ function retrySupport(failures: number, error: unknown): boolean {
   return !(status && status >= 400 && status < 500) && failures < 1;
 }
 
-/** Push is the normal accelerator. These mounted, visible queries provide a
- * bounded recovery path when it is disabled, disconnected or misses a hint. */
-function supportInterval(query: {
-  state: { error: unknown; fetchFailureCount: number };
-}): number | false {
-  const status = supportResponseStatus(query.state.error);
-  if (status === 401 || status === 403 || status === 404) return false;
-  return Math.min(
-    (isRealtimeSocketReady() ? 30_000 : 5_000) * 2 ** Math.min(query.state.fetchFailureCount, 2),
-    60_000,
-  );
+// The navigation badge can wait longer than an open conversation.
+function useSupportRefresh(badge = false) {
+  return {
+    ...useRealtimeInterval(badge ? 20_000 : 5_000, { readyMs: badge ? 60_000 : 30_000 }),
+    retry: retrySupport,
+  };
 }
 
 export function useSupportTickets<Admin extends boolean>({
@@ -74,9 +69,7 @@ export function useSupportTickets<Admin extends boolean>({
     getNextPageParam: (last) => last.nextCursor ?? undefined,
     enabled,
     staleTime: 2_000,
-    refetchOnWindowFocus: true,
-    refetchInterval: supportInterval,
-    retry: retrySupport,
+    ...useSupportRefresh(),
   });
 }
 
@@ -88,13 +81,14 @@ export function useSupportTicket<Admin extends boolean>(ticketId: string | null,
       (await api.get<Response>(detail(admin, ticketId!), { signal })).data,
     enabled: Boolean(ticketId),
     staleTime: 1_000,
-    refetchOnWindowFocus: true,
-    refetchInterval: supportInterval,
-    retry: retrySupport,
+    ...useSupportRefresh(),
   });
 }
 
-export function useSupportStats({ enabled = true }: { enabled?: boolean } = {}) {
+export function useSupportStats({
+  enabled = true,
+  badge = false,
+}: { enabled?: boolean; badge?: boolean } = {}) {
   return useQuery({
     queryKey: supportQueryKeys.stats,
     queryFn: async ({ signal }) =>
@@ -102,9 +96,7 @@ export function useSupportStats({ enabled = true }: { enabled?: boolean } = {}) 
         .data,
     enabled,
     staleTime: 2_000,
-    refetchOnWindowFocus: true,
-    refetchInterval: supportInterval,
-    retry: retrySupport,
+    ...useSupportRefresh(badge),
   });
 }
 

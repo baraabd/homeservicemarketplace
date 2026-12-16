@@ -7,7 +7,11 @@ import type { ProviderAvailableRequestSummary } from '@homeservicemarketplace/co
 
 import { api } from '../../../lib/api';
 import { providerQueryKeys } from '../../../lib/provider/query-keys';
-import { flattenAvailableRequestPages, useAvailableRequestPages } from './useAvailableRequests';
+import {
+  flattenAvailableRequestPages,
+  useAvailableRequestPages,
+  useAvailableRequests,
+} from './useAvailableRequests';
 
 const endpoint = '/v1/provider/available-requests';
 const item = (id: string): ProviderAvailableRequestSummary => ({
@@ -42,6 +46,33 @@ afterEach(() => {
 });
 
 describe('provider available request pages', () => {
+  it('shares identical requests and keeps each limit and cursor in its own cache entry', async () => {
+    mock
+      .onGet(endpoint)
+      .reply(({ params }) => [
+        200,
+        { items: [item([params.limit, params.cursor ?? 'first'].join('-'))], nextCursor: null },
+      ]);
+    const { result } = renderHook(
+      () => [
+        useAvailableRequests({ limit: 10, category: 'plumbing' }),
+        useAvailableRequests({ category: 'plumbing', limit: 10 }),
+        useAvailableRequests({ category: 'plumbing', limit: 20 }),
+        useAvailableRequests({ category: 'plumbing', limit: 20, cursor: 'next' }),
+      ],
+      { wrapper },
+    );
+    await waitFor(() =>
+      expect(result.current.map((q) => q.data?.items[0]?.id)).toEqual([
+        '10-first',
+        '10-first',
+        '20-first',
+        '20-next',
+      ]),
+    );
+    expect(mock.history.get).toHaveLength(3);
+  });
+
   it('continues through short and empty scan pages using the opaque server cursor', async () => {
     mock.onGet(endpoint).reply(({ params }) => {
       if (!params.cursor) return [200, { items: [item('newest')], nextCursor: 'scan-a' }];

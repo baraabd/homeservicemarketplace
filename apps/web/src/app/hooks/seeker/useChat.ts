@@ -4,6 +4,10 @@ import {
   useQueryClient,
   type InfiniteData,
 } from '@tanstack/react-query';
+import {
+  useMessageInterval,
+  useRealtimeInterval,
+} from '../../../lib/realtime/use-realtime-interval';
 import type {
   ConversationListResponse,
   CreateConversationResponse,
@@ -37,26 +41,17 @@ export function useConversations({ live = false } = {}) {
       last.nextCursor && !params.includes(last.nextCursor) ? last.nextCursor : undefined,
     select: conversationsFromPages,
     staleTime: 30 * 1000,
-    refetchInterval: (query) => (live && query.state.status !== 'error' ? 30_000 : false),
-    refetchIntervalInBackground: false,
+    ...useRealtimeInterval(live ? 30_000 : 120_000),
   });
 }
 
-// R12 — while the conversation is on screen (`live`), it is read again every
-// 4 s, the cadence the provider thread already uses, so a reply appears
-// without reopening the chat. It stops when the chat is closed or hidden, when
-// the conversation is gone, and after an error such as lost access (the read
-// is then not repeated until the person reopens it). No socket is involved.
-const LIVE_MESSAGES_REFETCH_MS = 4_000;
-
+// A closed thread ignores event invalidation as well as periodic reads.
 export function useMessages(
   conversationId: string | null | undefined,
   options: { live?: boolean } = {},
 ) {
   return useInfiniteQuery({
-    refetchInterval: (query) =>
-      options.live && query.state.status !== 'error' ? LIVE_MESSAGES_REFETCH_MS : false,
-    refetchIntervalInBackground: false,
+    ...useMessageInterval(Boolean(options.live)),
     queryKey: conversationId
       ? seekerQueryKeys.conversations.messages(conversationId)
       : seekerQueryKeys.conversations.root,
@@ -66,7 +61,7 @@ export function useMessages(
     getNextPageParam: (last: MessageListResponse, _pages, _lastParam, params) =>
       last.nextCursor && !params.includes(last.nextCursor) ? last.nextCursor : undefined,
     select: messagesFromPages,
-    enabled: typeof conversationId === 'string' && conversationId.length > 0,
+    enabled: options.live !== false && Boolean(conversationId),
     // Shorter stale time on messages so re-opening a conversation
     // picks up anything sent since last view.
     staleTime: 10 * 1000,

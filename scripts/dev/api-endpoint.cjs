@@ -83,7 +83,38 @@ async function webApiEndpoint({
   };
 }
 
+// Only the native launchers apply this default. Read the shell, not a copied
+// .env template whose disabled flag belongs to non-development entry points.
+function localRealtimeFlag(environment) {
+  if (
+    environment.CI ||
+    (environment.NODE_ENV && environment.NODE_ENV !== 'development') ||
+    (environment.APP_ENV && environment.APP_ENV !== 'dev')
+  )
+    return undefined;
+  const flag = environment.REALTIME_SOCKET_IO;
+  return flag === undefined || /^(1|true|yes|on)$/iu.test(flag) ? 'true' : 'false';
+}
+
+function webRealtimeDefines({ origin, command, mode, isPreview, environment = process.env }) {
+  if (
+    command !== 'serve' ||
+    mode !== 'development' ||
+    isPreview ||
+    !origin ||
+    !['localhost', '127.0.0.1', '[::1]'].includes(new URL(origin).hostname)
+  )
+    return {};
+  const flag = localRealtimeFlag(environment);
+  if (flag === undefined) return {};
+  // Either shell opt-out wins. Vite treats only the literal 'true' as enabled.
+  const enabled = flag === 'true' && (environment.VITE_REALTIME_SOCKET_IO ?? 'true') === 'true';
+  return { 'import.meta.env.VITE_REALTIME_SOCKET_IO': JSON.stringify(String(enabled)) };
+}
+
 module.exports = {
+  localRealtimeFlag,
+  webRealtimeDefines,
   API_ENV_PATHS,
   readApiEnvironment,
   validatedApiPort,
