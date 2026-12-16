@@ -6,6 +6,9 @@ import { type ExecutionContext, type INestApplication, VersioningType } from '@n
 import { Test } from '@nestjs/testing';
 import cookieParser from 'cookie-parser';
 import sharp from 'sharp';
+import { Readable } from 'node:stream';
+import { RESTRICTED_OBJECT_STORAGE } from '../../src/infrastructure/storage/restricted-object-storage.port';
+import { MALWARE_SCANNER_PORT } from '../../src/modules/provider/verification/media/malware-scanner.port';
 import request from 'supertest';
 import { AppConfigService } from '../../src/config/app-config.service';
 import { AllExceptionsFilter } from '../../src/infrastructure/http/all-exceptions.filter';
@@ -37,7 +40,8 @@ const recorder = 'recorder';
 const sy = 'aleppo-provider';
 const sa = 'riyadh-provider';
 const trial = 'trial-provider';
-const providers = [sy, sa, trial];
+const manualOwner = 'shamcash-owner';
+const providers = [sy, sa, trial, manualOwner];
 
 function actor(id: string) {
   return { 'x-test-actor': id, Cookie: 'hsm_csrf=annual-test', 'x-csrf-token': 'annual-test' };
@@ -82,11 +86,8 @@ describeDatabase('Country-specific annual purchases (HTTP, private storage and P
   let replacement: Buffer;
   let other: Buffer;
 
-  beforeAll(async () => {
-    db = await createIsolatedDatabase('annual_countries');
-    silverVersion = (await readAnnualPlan(db.prisma, 'pro')).version;
-    root = await mkdtemp(join(tmpdir(), 'annual-countries-'));
-    const moduleRef = await Test.createTestingModule({
+  async function createApp(manual?: { scan: () => void }) {
+    const builder = Test.createTestingModule({
       controllers: [
         AnnualCatalogAdminController,
         AnnualCatalogProviderController,
@@ -104,13 +105,48 @@ describeDatabase('Country-specific annual purchases (HTTP, private storage and P
           req.authTransport = 'cookie';
           return Boolean(id);
         },
-      })
-      .compile();
-    app = moduleRef.createNestApplication();
-    app.use(cookieParser());
-    app.useGlobalFilters(new AllExceptionsFilter(moduleRef.get(AppConfigService)));
-    app.enableVersioning({ type: VersioningType.URI });
-    await app.init();
+      });
+    if (manual) {
+      const objects = new Map<string, Buffer>();
+      builder.overrideProvider(AppConfigService).useValue({
+        get: (key: string) => {
+          if (key === 'STORAGE_DRIVER') return 'b2';
+          if (key === 'ANNUAL_SHAMCASH_MANUAL_REVIEW') return true;
+          return process.env[key];
+        },
+      });
+      builder
+        .overrideProvider(MALWARE_SCANNER_PORT)
+        .useValue({ isRealScanner: false, scan: manual.scan });
+      builder.overrideProvider(RESTRICTED_OBJECT_STORAGE).useValue({
+        async putObjectFromBuffer({ key, body }: { key: string; body: Buffer }) {
+          if (objects.has(key)) throw new Error('Already stored');
+          objects.set(key, Buffer.from(body));
+        },
+        async openReadStream(key: string) {
+          const bytes = objects.get(key);
+          if (!bytes) throw new Error('Not found');
+          return Readable.from([bytes]);
+        },
+        async deleteObject(key: string) {
+          objects.delete(key);
+        },
+      });
+    }
+    const moduleRef = await builder.compile();
+    const instance = moduleRef.createNestApplication();
+    instance.use(cookieParser());
+    instance.useGlobalFilters(new AllExceptionsFilter(moduleRef.get(AppConfigService)));
+    instance.enableVersioning({ type: VersioningType.URI });
+    await instance.init();
+    return instance;
+  }
+
+  beforeAll(async () => {
+    db = await createIsolatedDatabase('annual_countries');
+    silverVersion = (await readAnnualPlan(db.prisma, 'pro')).version;
+    root = await mkdtemp(join(tmpdir(), 'annual-countries-'));
+    app = await createApp();
     http = app.getHttpServer();
 
     for (const name of ['admin', 'provider']) {
@@ -484,6 +520,182 @@ describeDatabase('Country-specific annual purchases (HTTP, private storage and P
       expect((await resolveAnnualPlan(db.prisma, trial, new Date(end))).code).toBe('pro');
       await renew(end).expect(409);
     } finally {
+      env.restore();
+    }
+  }, 30000);
+
+  it('reconciles ShamCash against one inspected statement and protects owner history without a scanner', async () => {
+    const env = jest.replaceProperty(process, 'env', {
+      ...process.env,
+      APP_ENV: 'test',
+      NODE_ENV: 'test',
+    });
+    const scan = jest.fn(() => {
+      throw new Error('A manual transfer must not invoke a scanner');
+    });
+    const manual = await createApp({ scan });
+    try {
+      const api = request(manual.getHttpServer());
+      const current = (await api.get(admin).set(actor(reviewer)).expect(200)).body;
+      expect(current).toMatchObject({ manualReviewEnabled: true, scannerReady: false });
+      const config = {
+        ...current.shamCash,
+        enabled: true,
+        recipientLabel: 'Company test account',
+        qrImageUrl: 'data:image/png;base64,' + receipt.toString('base64'),
+      };
+      const gateway = (
+        await api
+          .put(admin + '/shamcash')
+          .set(actor(reviewer))
+          .send({ config, reason: 'Enable test destination' })
+          .expect(200)
+      ).body;
+      const owner = actor(manualOwner);
+      const sandbox = manual.get(AnnualSandboxService);
+      const grant = await sandbox.change(reviewer, manualOwner, {
+        action: 'GRANT',
+        planCode: 'pro',
+        durationDays: 7,
+        planVersion: silverVersion,
+        expectedVersion: 0,
+        reason: 'Manual upgrade from Silver',
+      });
+      const catalog = (await api.get(mine).set(owner).expect(200)).body;
+      expect(catalog.methods[0]).toMatchObject({ id: 'shamcash', qrImageUrl: gateway.qrImageUrl });
+      const gold = await readAnnualPlan(db.prisma, 'pro_plus');
+      const upload = (reference: string, image: Buffer, trialEnds?: string) => {
+        const form = api
+          .post(history)
+          .set(owner)
+          .field('planCode', gold.code)
+          .field('planVersion', String(gold.version))
+          .field('gatewayVersion', String(gateway.version))
+          .field('transactionRef', reference)
+          .field('methodId', 'shamcash');
+        if (trialEnds) form.field('simulationEndsAt', trialEnds);
+        return form.attach('receipt', image, 'proof.png');
+      };
+      const paused = async (count: number) =>
+        api
+          .get(queue + '/count')
+          .set(actor(reviewer))
+          .expect(200, { count });
+      const photo = async (background: string) =>
+        sharp({ create: { width: 32, height: 24, channels: 3, background } })
+          .png()
+          .toBuffer();
+      const transactionRef = 'S-CASH-77';
+      const first = await photo('#fd1234');
+      const end = grant.simulation!.endsAt;
+      await upload(transactionRef, first).expect(409);
+      const { id } = (await upload(transactionRef, first, end).expect(201)).body;
+      await upload(transactionRef, first, end).expect(409);
+      await paused(1);
+      const list = (await api.get(queue).set(actor(reviewer)).expect(200)).body.proofs;
+      expect(list).toContainEqual(
+        expect.objectContaining({
+          id,
+          manualApproval: true,
+          status: 'pending_review',
+          providerProfileId: manualOwner,
+        }),
+      );
+      const view = history + '/' + id + '/receipt';
+      const path = queue + '/' + id;
+      await api.get(view).set(actor(sa)).expect(404);
+      await api
+        .get(view)
+        .set(owner)
+        .expect('Cache-Control', /no-store/)
+        .expect('Content-Type', /image\/png/)
+        .expect(200);
+      const pending = (await api.get(history).set(owner).expect(200)).body;
+      expect(pending).toMatchObject({
+        scannerReady: false,
+        manualReviewEnabled: true,
+        current: null,
+        next: null,
+        proofs: [{ id, paidAt: null }],
+      });
+      expect(JSON.stringify(pending)).not.toContain('financial-receipts/');
+      const paidAt = new Date(Date.now() - 120000).toISOString();
+      const match = {
+        decision: 'approve',
+        amountUsd: gold.annualPriceUsd,
+        transactionRef,
+        paidAt,
+        companyAccountVerified: true,
+      };
+      const approve = (patch: Record<string, unknown> = {}) =>
+        api
+          .post(path + '/decision')
+          .set(actor(reviewer))
+          .send({ ...match, ...patch });
+      await approve().expect(409);
+      await api
+        .get(path + '/receipt')
+        .set(actor(reviewer))
+        .expect(200);
+      await approve({ companyAccountVerified: false }).expect(400);
+      await approve({ paidAt: new Date(Date.now() + 3600000).toISOString() }).expect(409);
+      await approve({ amountUsd: 0.01 }).expect(409);
+      await approve({ transactionRef: 'OTHER' }).expect(409);
+      await api
+        .post(path + '/settlement')
+        .set(actor(reviewer))
+        .send({ amountUsd: gold.annualPriceUsd, transactionRef })
+        .expect(409);
+      expect(
+        await db.prisma.moneyManualSettlement.count({
+          where: { referenceCanonical: transactionRef },
+        }),
+      ).toBe(0);
+      const competing = await Promise.all([approve(), approve()]);
+      expect(competing.map((r) => r.status).sort()).toEqual([200, 409]);
+      await paused(0);
+      const approved = (await api.get(history).set(owner).expect(200)).body;
+      expect(approved).toMatchObject({
+        current: { planCode: 'pro_plus' },
+        proofs: [
+          {
+            id,
+            methodId: 'shamcash',
+            transactionRef,
+            paidAt,
+            amountUsd: gold.annualPriceUsd,
+            status: 'approved',
+            startsAt: approved.current.startsAt,
+            expiresAt: approved.current.expiresAt,
+          },
+        ],
+      });
+      expect((await sandbox.detail(manualOwner)).simulation).toBeNull();
+      const nextImage = await photo('#246813');
+      await upload(transactionRef, nextImage).expect(409);
+      const nextRef = 'S-CASH-78';
+      const second = (await upload(nextRef, nextImage).expect(201)).body.id;
+      const route = queue + '/' + second;
+      await api
+        .get(route + '/receipt')
+        .set(actor(recorder))
+        .expect(200);
+      await api
+        .post(route + '/decision')
+        .set(actor(recorder))
+        .send({ ...match, transactionRef: nextRef })
+        .expect(200);
+      const renewed = (await api.get(history).set(owner).expect(200)).body;
+      expect(renewed.next.startsAt).toBe(approved.current.expiresAt);
+      expect(renewed.proofs).toHaveLength(2);
+      const older = (await api.get(history).query({ after: second }).set(owner).expect(200)).body;
+      expect(older.proofs).toMatchObject([{ id }]);
+      await api.get(history).query({ after: second }).set(actor(sa)).expect(409);
+      await api.get(view).set(owner).expect(200);
+      await paused(0);
+      expect(scan).not.toHaveBeenCalled();
+    } finally {
+      await manual.close();
       env.restore();
     }
   }, 30000);

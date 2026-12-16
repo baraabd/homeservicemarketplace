@@ -57,17 +57,56 @@
 .ap-purchase .ap-inspection {
   border-block-start: 1px solid var(--pv-border);
 }
-.ap-open-receipt {
-  display: grid;
-  width: 100%;
-  gap: 0.75rem;
-  justify-items: center;
-  padding: 0.75rem;
-  border-radius: 0.875rem;
-  background: var(--pv-surface-sunken);
-  cursor: zoom-in;
+.ap-queue-summary,
+.ap-company-check {
+  border-radius: 1rem;
+  padding: clamp(0.75rem, 2cqi, 1.125rem);
+  background: var(--pv-accent-subtle);
+  color: var(--pv-text);
 }
-.ap-open-receipt .ap-receipt {
-  min-width: 0;
-  max-height: 55svh;
+.ap-queue-summary p,
+.ap-company-check {
+  display: flex;
+  gap: 0.75rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+.ap-queue-summary p {
+  align-items: center;
+}
+.ap-queue-summary strong {
+  display: inline-grid;
+  place-items: center;
+  font-size: 1.25rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  background: var(--pv-accent-hover);
+  color: var(--pv-surface);
+  min-width: 2.5rem;
+  min-height: 2.5rem;
+  border-radius: 0.875rem;
+  padding-inline: 0.5rem;
+}
+.ap-company-check svg {
+  color: var(--pv-accent);
+  flex-shrink: 0;
+  margin-block-start: 0.15rem;
+}
+.ap-inspection input[type='datetime-local'] {
+  max-width: 100%;
+}
+@container annual (min-width: 54rem) {
+  .ap-inspection > div:first-child {
+    position: sticky;
+    top: 5rem;
+  }
+}
+@container annual (min-width: 32rem) {
+  .ap-purchase .ap-order-details {
+    column-gap: clamp(1.25rem, 3cqi, 2rem);
+  }
+  .ap-purchase .ap-order-details > section + section {
+    border-inline-start: 1px solid var(--pv-border);
+    padding-inline-start: clamp(1.25rem, 3cqi, 2rem);
+  }
 }

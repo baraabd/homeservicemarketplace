@@ -1,4 +1,5 @@
 import { Readable } from 'node:stream';
+import sharp from 'sharp';
 import type { AppConfigService } from '../../config/app-config.service';
 import type { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import type { RestrictedObjectStoragePort } from '../../infrastructure/storage/restricted-object-storage.port';
@@ -38,15 +39,17 @@ const method = {
 };
 const reason = 'Update QR image';
 
-function fixture(driver = 'b2') {
+function fixture(driver = 'b2', manual = false) {
+  let stored: Buffer = bytes;
   let inTransaction = false;
   const objects = {
-    putObjectFromBuffer: jest.fn(async () => {
+    putObjectFromBuffer: jest.fn(async ({ body }: { body: Buffer }) => {
+      stored = body;
       expect(inTransaction).toBe(false);
     }),
     openReadStream: jest.fn(async () => {
       expect(inTransaction).toBe(false);
-      return Readable.from([bytes]);
+      return Readable.from([stored]);
     }),
     deleteObject: jest.fn(async () => {
       expect(inTransaction).toBe(false);
@@ -84,9 +87,11 @@ function fixture(driver = 'b2') {
       }
     },
   };
-  const env = {
-    get: (name: string) => (name === 'STORAGE_DRIVER' ? driver : undefined),
-  } as AppConfigService;
+  const flags: Record<string, unknown> = {
+    STORAGE_DRIVER: driver,
+    ANNUAL_SHAMCASH_MANUAL_REVIEW: manual,
+  };
+  const env = { get: (name: string) => flags[name] } as AppConfigService;
   const service = new AnnualCatalogService(
     { client } as unknown as PrismaService,
     env,
@@ -202,6 +207,43 @@ describe('private annual QR destinations', () => {
     await expect(save()).rejects.toMatchObject({ status: 503 });
     expect(objects.deleteObject).toHaveBeenCalledTimes(1);
     expect(db.shamCashGatewayConfig.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('renders only the ShamCash QR without a scanner under an explicit manual policy', async () => {
+    const { service, db, objects, scanner } = fixture('b2', true);
+    scanner.isRealScanner = false;
+    const source = await sharp(bytes).withMetadata({ orientation: 6 }).png().toBuffer();
+    const image = 'data:image/png;base64,' + source.toString('base64');
+    const saved = await service.updateGateway('admin', {
+      config: { ...config, qrImageUrl: image },
+      reason,
+    });
+    const output = objects.putObjectFromBuffer.mock.calls[0][0].body;
+    expect(output).not.toEqual(source);
+    expect((await sharp(output).metadata()).exif).toBeUndefined();
+    expect(saved.qrImageUrl).toEqual('data:image/png;base64,' + output.toString('base64'));
+    db.shamCashGatewayConfig.findUnique.mockResolvedValue(
+      db.shamCashGatewayConfig.updateMany.mock.calls[0][0].data,
+    );
+    expect((await service.providerCatalog('provider')).shamCash).toEqual(saved);
+    expect(await service.adminCatalog()).toMatchObject({
+      manualReviewEnabled: true,
+      scannerReady: false,
+    });
+    await expect(service.saveMethod('admin', { method, reason })).rejects.toMatchObject({
+      status: 503,
+    });
+    expect(scanner.scan).not.toHaveBeenCalled();
+    expect(objects.putObjectFromBuffer).toHaveBeenCalledTimes(1);
+  });
+
+  it('blocks malformed QR bytes before manual publication', async () => {
+    const { service, objects } = fixture('b2', true);
+    const image = 'data:image/png;base64,' + bytes.subarray(0, 40).toString('base64');
+    await expect(
+      service.updateGateway('admin', { config: { ...config, qrImageUrl: image }, reason }),
+    ).rejects.toMatchObject({ status: 400 });
+    expect(objects.putObjectFromBuffer).not.toHaveBeenCalled();
   });
 
   it('preserves legacy inline images with non-B2 drivers', async () => {

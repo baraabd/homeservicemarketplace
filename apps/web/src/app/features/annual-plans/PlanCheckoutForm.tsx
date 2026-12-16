@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
-import type { AnnualPaymentMethod } from '@homeservicemarketplace/contracts';
+import type { AnnualPaymentMethod, AnnualPlan } from '@homeservicemarketplace/contracts';
 import { useLang } from '../../i18n/LanguageContext';
 import { submitProof, switchToBasic } from './annual-plans.api';
 import { dateLabel, describeError, errorReason, planName, usd } from './display';
@@ -9,6 +9,59 @@ import { PaymentInstructions, MethodPicker } from './PaymentInstructions';
 import { ReceiptFields } from './ReceiptFields';
 import { methodName } from './payment-settings';
 import { TransferInstructions } from './GatewayFields';
+
+function CheckoutDestination({
+  method,
+  plan,
+  sandbox,
+}: {
+  method: AnnualPaymentMethod;
+  plan: AnnualPlan;
+  sandbox: boolean;
+}) {
+  const { lang } = useLang();
+  const ar = lang === 'ar';
+  const [qrLoaded, setQrLoaded] = useState(false);
+  return (
+    <section className="ap-stack ap-pay-step">
+      <h3 className="ap-step">
+        <span aria-hidden>1</span>
+        {method.kind === 'QR'
+          ? ar
+            ? 'رمز الدفع'
+            : 'Payment QR code'
+          : ar
+            ? 'بيانات الدفع'
+            : 'Payment details'}
+      </h3>
+      {method.kind === 'QR' ? (
+        <>
+          <TransferInstructions
+            config={method}
+            methodLabel={methodName(method, lang)}
+            onValidityChange={setQrLoaded}
+          />
+          {!sandbox &&
+            (qrLoaded ? (
+              <p className="ap-hint">
+                {ar
+                  ? `امسح الرمز من تطبيق ${methodName(method, lang)} على هاتفك. تحقّق من اسم المستلم والمبلغ، ثم احتفظ بصورة التحويل.`
+                  : `Scan from the ${methodName(method, lang)} app on your phone. Verify the recipient and amount, then save an image of the transfer.`}
+              </p>
+            ) : (
+              <p className="ap-notice ap-wait" role="status">
+                {ar
+                  ? 'لا تحوّل المال قبل ظهور رمز QR.'
+                  : 'Wait for the QR image before transferring funds.'}
+              </p>
+            ))}
+        </>
+      ) : (
+        <PaymentInstructions method={method} plan={plan} sandbox={sandbox} />
+      )}
+    </section>
+  );
+}
 
 export function PlanCheckoutForm({
   choice,
@@ -38,7 +91,6 @@ export function PlanCheckoutForm({
   const [reference, setReference] = useState(correction?.transactionRef ?? '');
   const [file, setFile] = useState<File>();
   const [approved, setApproved] = useState(false);
-  const [qrLoaded, setQrLoaded] = useState(false);
   const invalidFile =
     !!file &&
     (file.size === 0 ||
@@ -121,25 +173,6 @@ export function PlanCheckoutForm({
             </p>
           ) : (
             <>
-              <p className="ap-notice">
-                {renewsAfter
-                  ? (ar
-                      ? 'تبدأ السنة الجديدة بعد انتهاء الفترة الحالية في '
-                      : 'The new year starts when this period ends on ') +
-                    dateLabel(renewsAfter, lang)
-                  : payments.current
-                    ? ar
-                      ? 'تبدأ الترقية عند الاعتماد وتحل محل المدة الحالية دون استرداد.'
-                      : 'The upgrade starts on approval and replaces the current period without a refund.'
-                    : ar
-                      ? 'يبدأ الاشتراك عند اعتماد الدفعة.'
-                      : 'Your subscription starts when payment is approved.'}
-              </p>
-              <p className="ap-hint">
-                {ar
-                  ? 'تحدّد الإدارة تاريخ الانتهاء عند الاعتماد. سيظهر في سجلّ الدفعات.'
-                  : 'The team sets the end date on approval. You can see it in your payment history.'}
-              </p>
               {payments.paymentMode === 'SANDBOX' && (
                 <p className="ap-notice ap-wait" role="alert">
                   {ar
@@ -147,6 +180,24 @@ export function PlanCheckoutForm({
                     : 'Test environment. Use a sample receipt only. Do not send real funds.'}
                 </p>
               )}
+              <p className="ap-notice">
+                {renewsAfter
+                  ? (ar
+                      ? 'تبدأ السنة الجديدة بعد انتهاء الفترة الحالية في '
+                      : 'The new year starts when this period ends on ') +
+                    dateLabel(renewsAfter, lang)
+                  : account.simulation
+                    ? ar
+                      ? 'عند اعتماد الترقية تنتهي الفترة التجريبية وتبدأ الباقة الجديدة.'
+                      : 'Approving the upgrade ends your trial and starts the new plan.'
+                    : payments.current
+                      ? ar
+                        ? 'تبدأ الترقية عند الاعتماد وتحل محل المدة الحالية دون استرداد.'
+                        : 'The upgrade starts on approval and replaces the current period without a refund.'
+                      : ar
+                        ? 'يبدأ الاشتراك عند اعتماد الدفعة.'
+                        : 'Your subscription starts when payment is approved.'}
+              </p>
               {correction && method ? (
                 <div className="ap-notice ap-wait">
                   <strong>
@@ -162,67 +213,49 @@ export function PlanCheckoutForm({
                   </p>
                 </div>
               ) : (
-                <MethodPicker
-                  methods={methods}
-                  selected={method}
-                  onSelect={(next) => {
-                    setSelected(next);
-                    setReference('');
-                    setFile(undefined);
-                    setApproved(false);
-                    setQrLoaded(false);
-                    submit.reset();
-                  }}
-                />
+                (methods.length !== 1 || method?.kind !== 'QR') && (
+                  <MethodPicker
+                    methods={methods}
+                    selected={method}
+                    onSelect={(next) => {
+                      setSelected(next);
+                      setReference('');
+                      setFile(undefined);
+                      setApproved(false);
+                      submit.reset();
+                    }}
+                  />
+                )
               )}
               {method && (
                 <div key={method.id} className={correction ? 'ap-stack' : 'ap-split'}>
-                  {!correction &&
-                    (method.kind === 'QR' ? (
-                      <TransferInstructions
-                        config={method}
-                        methodLabel={methodName(method, lang)}
-                        onValidityChange={setQrLoaded}
-                      />
-                    ) : (
-                      <PaymentInstructions
-                        method={method}
-                        plan={plan}
-                        sandbox={payments.paymentMode === 'SANDBOX'}
-                      />
-                    ))}
-                  <div className="ap-stack">
-                    <h3>{ar ? 'إرسال إيصال الدفع' : 'Submit payment receipt'}</h3>
-                    <p>
-                      {ar ? 'المبلغ المطلوب' : 'Amount due'} ·{' '}
-                      <strong>
-                        <bdi dir="ltr">{usd(plan.annualPriceUsd)}</bdi>
-                      </strong>
-                    </p>
-                    {method.sypPerUsd !== null && (
-                      <p className="ap-hint">
-                        {ar ? 'ما يعادل تقريبًا' : 'Approximately'}{' '}
-                        {Math.round(plan.annualPriceUsd * method.sypPerUsd).toLocaleString(lang)}{' '}
-                        {ar ? 'ليرة سورية' : 'SYP'}
+                  {!correction && (
+                    <CheckoutDestination
+                      method={method}
+                      plan={plan}
+                      sandbox={payments.paymentMode === 'SANDBOX'}
+                    />
+                  )}
+                  <section className="ap-stack ap-pay-step">
+                    <h3 className="ap-step">
+                      {!correction && <span aria-hidden>2</span>}
+                      {ar ? 'إرسال إيصال الدفع' : 'Submit payment receipt'}
+                    </h3>
+                    <div className="ap-order-amount">
+                      <p className="ap-row">
+                        {ar ? 'المبلغ المطلوب' : 'Amount due'}{' '}
+                        <strong>
+                          <bdi dir="ltr">{usd(plan.annualPriceUsd)}</bdi>
+                        </strong>
                       </p>
-                    )}
-                    {!correction && payments.paymentMode === 'LIVE' && (
-                      <p className="ap-hint">
-                        {ar
-                          ? 'تحقّق من اسم المستلم والمبلغ قبل الدفع. ستراجع الإدارة الإيصال قبل تفعيل الباقة.'
-                          : 'Check the recipient and amount before paying. The team will verify the receipt before activation.'}
-                      </p>
-                    )}
-                    {!correction &&
-                      !qrLoaded &&
-                      method.kind === 'QR' &&
-                      payments.paymentMode === 'LIVE' && (
-                        <p className="ap-notice ap-wait" role="status">
-                          {ar
-                            ? 'لا تحوّل المال قبل ظهور رمز QR.'
-                            : 'Wait for the QR image before transferring funds.'}
+                      {method.sypPerUsd !== null && (
+                        <p className="ap-hint">
+                          {ar ? 'ما يعادل تقريبًا' : 'Approximately'}{' '}
+                          {Math.round(plan.annualPriceUsd * method.sypPerUsd).toLocaleString(lang)}{' '}
+                          {ar ? 'ليرة سورية' : 'SYP'}
                         </p>
                       )}
+                    </div>
                     <ReceiptFields
                       reference={reference}
                       onReference={setReference}
@@ -232,8 +265,21 @@ export function PlanCheckoutForm({
                       invalidFile={invalidFile}
                       office={method.kind === 'OFFICE'}
                     />
-                  </div>
+                  </section>
                 </div>
+              )}
+              {method && (
+                <section className="ap-confirmation">
+                  <h3 className="ap-step">
+                    {!correction && <span aria-hidden>3</span>}
+                    {ar ? 'المراجعة والتفعيل' : 'Review and activation'}
+                  </h3>
+                  <p>
+                    {ar
+                      ? 'يطابق فريق المراجعة مرجع التحويل والمبلغ مع حساب الشركة. يمكنك متابعة القرار في سجل دفعات الاشتراك.'
+                      : 'The team checks the transfer reference and amount against the company account. Track the decision in your payment history.'}
+                  </p>
+                </section>
               )}
             </>
           )}

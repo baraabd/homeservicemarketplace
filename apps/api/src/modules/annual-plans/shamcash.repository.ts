@@ -1,3 +1,4 @@
+import { isAnnualReceiptReadable, isManualAnnualReceipt } from './annual-image';
 import { annualSandboxEnabled } from './annual-payment-mode';
 import { lockDestination } from './annual-methods';
 import { hasPaidMembership } from '../money/entitlements/paid-membership';
@@ -18,8 +19,11 @@ import {
   annualCode,
   conflict,
   forbidden,
+  isUpgrade,
   missingProof,
 } from './shamcash.policy';
+
+export const STATEMENT_SOURCE = 'SHAMCASH_STATEMENT_MATCH';
 
 export function digest(value: unknown) {
   return createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -117,14 +121,15 @@ export async function canChange(
   tx: PrismaTx,
   providerProfileId: string,
   request?: { planCode: AnnualPlan['code']; simulationEndsAt?: string },
+  allowTrialUpgrade = false,
 ) {
   const now = new Date();
   const trial = await simulationTerm(tx, providerProfileId, now);
   if (request?.simulationEndsAt) {
     if (
       !trial ||
-      trial.planCode === 'basic' ||
-      trial.planCode !== request.planCode ||
+      (trial.planCode !== request.planCode &&
+        !(allowTrialUpgrade && isUpgrade(trial.planCode, request.planCode))) ||
       trial.expiresAt.toISOString() !== request.simulationEndsAt
     )
       throw conflict('STALE_TERMS');
@@ -241,7 +246,24 @@ export async function proofList(
         select: {
           totalMinor: true,
           planVersion: { select: { planKey: true, version: true } },
-          confirmation: { select: { period: { select: { endsAt: true } } } },
+          confirmation: { select: { period: { select: { startsAt: true, endsAt: true } } } },
+          manualReceipts: {
+            where: { revision: 1 },
+            select: {
+              mediaAsset: {
+                select: {
+                  id: true,
+                  storageKey: true,
+                  declaredMimeType: true,
+                  detectedMimeType: true,
+                  sizeBytes: true,
+                  scanState: true,
+                  scannedAt: true,
+                  scanSignature: true,
+                },
+              },
+            },
+          },
           providerProfile: {
             select: {
               displayName: true,
@@ -266,7 +288,7 @@ export async function proofList(
           },
         },
       },
-      settlement: { select: { recordedByUserId: true } },
+      settlement: { select: { recordedByUserId: true, occurredAt: true, evidenceSource: true } },
     },
   });
   return rows.map(({ paymentIntent: intent, settlement, ...row }) => {
@@ -285,9 +307,18 @@ export async function proofList(
       methodNameAr: row.methodNameAr,
       methodNameEn: row.methodNameEn,
       gatewayVersion: row.gatewayVersion,
+      // Earlier operators recorded review time, not the timestamp on the statement.
+      paidAt: settlement?.evidenceSource === STATEMENT_SOURCE ? settlement.occurredAt : null,
+      startsAt: intent.confirmation?.period?.startsAt ?? null,
       expiresAt: intent.confirmation?.period?.endsAt ?? null,
       ...(reviewerUserId
         ? {
+            manualApproval:
+              row.methodId === 'shamcash' &&
+              row.status === 'pending_review' &&
+              !settlement &&
+              !!intent.manualReceipts[0] &&
+              isManualAnnualReceipt(intent.manualReceipts[0].mediaAsset),
             providerProfileId: row.providerProfileId,
             providerPhone:
               intent.providerProfile.user?.phoneNumber ?? intent.providerProfile.phoneNumber,
@@ -306,10 +337,10 @@ export async function proofList(
       settlementRecorded: Boolean(settlement),
       canApprove: Boolean(
         reviewerUserId &&
-        row.status === 'pending_review' &&
-        settlement &&
-        settlement.recordedByUserId !== reviewerUserId &&
-        intent.providerProfile.userId !== reviewerUserId,
+          row.status === 'pending_review' &&
+          settlement &&
+          settlement.recordedByUserId !== reviewerUserId &&
+          intent.providerProfile.userId !== reviewerUserId,
       ),
     };
   });
@@ -347,11 +378,18 @@ export async function pendingProof(tx: PrismaTx, userId: string, id: string) {
     asset.deletedAt ||
     asset.erasureStartedAt ||
     asset.ownerUserId !== ownerUserId ||
-    asset.scanState !== 'CLEAN' ||
+    !isAnnualReceiptReadable(asset, proof.methodId) ||
     asset.sha256 !== proof.receiptDigest ||
     asset.visibility !== 'RESTRICTED' ||
     asset.purpose !== 'FINANCIAL_RECEIPT'
   )
     throw missingProof();
-  return { proof, intent, ownerUserId, receipt, binding: intent.binding };
+  return {
+    proof,
+    intent,
+    ownerUserId,
+    receipt,
+    binding: intent.binding,
+    manual: proof.methodId === 'shamcash' && isManualAnnualReceipt(asset),
+  };
 }

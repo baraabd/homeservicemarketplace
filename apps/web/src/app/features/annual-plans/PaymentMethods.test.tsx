@@ -56,7 +56,11 @@ function fill(label: string, value: string) {
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
 }
 
-async function start(methods: AnnualPaymentMethod[] = [], lang = 'en') {
+async function start(
+  methods: AnnualPaymentMethod[] = [],
+  lang = 'en',
+  manualReviewEnabled = false,
+) {
   localStorage.setItem('hsm.lang', lang);
   const catalog = {
     plans: [],
@@ -65,6 +69,7 @@ async function start(methods: AnnualPaymentMethod[] = [], lang = 'en') {
     history: [],
     shamCash,
     scannerReady: false,
+    manualReviewEnabled,
   };
   mock.onGet(admin).reply(200, catalog);
   mock.onPut(admin + '/methods').reply((request) => {
@@ -101,6 +106,15 @@ async function save() {
 }
 
 describe('Annual payment settings', () => {
+  it('explains company verification and keeps QR controls available in manual mode', async () => {
+    await start([], 'ar', true);
+    expect(screen.queryByText(/فحص الإيصالات متوقف/)).toBeNull();
+    expect(screen.getByText(/مراجعة شام كاش يدوية/)).toBeVisible();
+    fireEvent.click(button('تعديل شام كاش'));
+    expect(screen.getByLabelText(/صورة QR/)).toBeEnabled();
+    expect(screen.getByLabelText('إتاحة الدفع عبر شام كاش')).toBeEnabled();
+  });
+
   it('scopes options and Arabic templates by country without activating a gateway', async () => {
     await start([], 'ar');
     expect(screen.getByRole('button', { name: /طلبات الشراء.*53/ })).toBeVisible();
@@ -245,6 +259,7 @@ describe('Annual payment settings', () => {
       previous: '—',
       next: 'payments.example.test',
     });
-    expect(changedFields(payment, { ...payment, officePhotos: [] }, 'en')).toEqual([]);
+    const noMedia: AnnualPaymentMethod = { ...payment, officePhotos: [] };
+    expect(changedFields(payment, noMedia, 'en')).toEqual([]);
   });
 });

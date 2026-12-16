@@ -1,22 +1,33 @@
 import { lazy, useState } from 'react';
 import { Link } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, ArrowUpRight, ArrowDownRight, Moon, RefreshCw, Sun } from 'lucide-react';
+import {
+  ArrowLeft,
+  ArrowUpRight,
+  ArrowDownRight,
+  Moon,
+  RefreshCw,
+  Sun,
+  ReceiptText,
+} from 'lucide-react';
 import type { AnnualPlan } from '@homeservicemarketplace/contracts';
 import { useAuth } from '../../../lib/auth-provider';
 import { AsyncBoundary } from '../../AsyncBoundary';
 import { LanguageProvider, useLang, LangToggle } from '../../i18n/LanguageContext';
 import { annualKeys, getMyPlans, type Proof } from './annual-plans.api';
 import { codeLabel, dateLabel, describeError, planName, usd } from './display';
-import { CommissionBadge, PlanCard, TransferDetails, TransferStatus } from './PlanCard';
+import { CommissionBadge, PlanCard, TransferStatus } from './PlanCard';
 import {
   checkoutMethods,
-  paymentBlock,
+  collectionHold,
+  defaultMethod,
+  missingMethod,
   planHold,
   rank,
   type Account,
   type Choice,
 } from './checkout-methods';
+import { SubscriptionHistory, SubscriptionPeriod } from './SubscriptionActivity';
 import { PlanCheckoutForm } from './PlanCheckoutForm';
 import { methodName } from './payment-settings';
 import { countryName } from '../provider-onboarding-v2/copy/market-copy';
@@ -36,12 +47,17 @@ function SubscriptionView({ account, userId }: { account: Account; userId: strin
   const [message, setMessage] = useState<'basic' | 'proof'>();
   const pending = payments.proofs.find((p) => p.status === 'pending_review');
   const latest = payments.proofs[0];
-  const methods = checkoutMethods(account);
+  const methods = checkoutMethods(account, choice?.plan);
   const hold = planHold(account, lang);
-  const blocked = hold ?? paymentBlock(payments, methods, countryCode, lang);
+  const paymentHold = hold ?? collectionHold(payments, lang);
+  const blocked = paymentHold ?? (!methods.length ? missingMethod(countryCode, lang) : undefined);
   const blockFor = (plan: AnnualPlan) => {
-    if (account.simulation && plan.code !== current.code) return 'ap-simulation';
-    if (plan.code === 'basic' ? hold : blocked) return 'ap-payment-block';
+    const trialUpgrade = payments.manualReviewEnabled && rank[plan.code] > rank[current.code];
+    if (account.simulation && plan.code !== current.code && !trialUpgrade) return 'ap-simulation';
+    // Manual checkout remains discoverable while the administrator sets up
+    // ShamCash. Never show a destination or accept a receipt until it is ready.
+    const unavailable = payments.manualReviewEnabled ? paymentHold : blocked;
+    if (plan.code === 'basic' ? hold : unavailable) return 'ap-payment-block';
   };
   const retryPlan =
     latest?.status === 'rejected' &&
@@ -54,7 +70,8 @@ function SubscriptionView({ account, userId }: { account: Account; userId: strin
     );
   const retryMethod =
     latest?.status === 'rejected' &&
-    methods.find(
+    retryPlan &&
+    checkoutMethods(account, retryPlan).find(
       (method) => method.id === latest.methodId && method.version === latest.gatewayVersion,
     );
   function beginCheckout(plan: AnnualPlan, correction?: Proof) {
@@ -64,7 +81,7 @@ function SubscriptionView({ account, userId }: { account: Account; userId: strin
       countryCode,
       correction,
       method:
-        correction && retryMethod ? retryMethod : methods.length === 1 ? methods[0] : undefined,
+        correction && retryMethod ? retryMethod : defaultMethod(checkoutMethods(account, plan)),
       paymentMode: payments.paymentMode,
       subscriptionId: payments.current?.subscriptionId,
     });
@@ -83,7 +100,7 @@ function SubscriptionView({ account, userId }: { account: Account; userId: strin
     await client.invalidateQueries({ queryKey: annualKeys.mine(userId) });
     setChoice(undefined);
   };
-  if (choice && (!account.simulation || choice.plan.code === current.code))
+  if (choice && blockFor(choice.plan) !== 'ap-simulation')
     return (
       <PlanCheckoutForm
         account={account}
@@ -112,20 +129,24 @@ function SubscriptionView({ account, userId }: { account: Account; userId: strin
           )}
         </div>
         {account.simulation ? (
-          <p role="status" id="ap-simulation" tabIndex={-1} className="ap-notice ap-wait">
-            {ar ? 'اشتراك تجريبي بلا رسوم حتى' : 'No-charge simulation until'}{' '}
-            <time dateTime={account.simulation.endsAt}>
-              {dateLabel(account.simulation.endsAt, lang)}
-            </time>
-            {ar
-              ? ' · يتولّى المسؤول تغيير الباقة أثناء التجربة.'
-              : ' · Only an administrator can switch plans during a simulation.'}
-          </p>
+          <>
+            <SubscriptionPeriod expiresAt={account.simulation.endsAt} />
+            <p role="status" id="ap-simulation" tabIndex={-1} className="ap-notice ap-wait">
+              {ar ? 'اشتراك تجريبي بلا رسوم' : 'No-charge simulation'} ·{' '}
+              {payments.manualReviewEnabled
+                ? ar
+                  ? 'استخدم إيصالًا تجريبيًا للترقية أو التجديد. لتخفيض الباقة راجع المسؤول.'
+                  : 'Use a sample receipt to upgrade or renew. Contact an administrator to downgrade.'
+                : ar
+                  ? 'يتولّى المسؤول تغيير الباقة أثناء التجربة.'
+                  : 'Only an administrator can switch plans during a simulation.'}
+            </p>
+          </>
         ) : payments.current ? (
-          <p>
-            {ar ? 'من' : 'From'} {dateLabel(payments.current.startsAt, lang)} {ar ? 'حتى' : 'to'}{' '}
-            {dateLabel(payments.current.expiresAt, lang)}
-          </p>
+          <SubscriptionPeriod
+            startsAt={payments.current.startsAt}
+            expiresAt={payments.current.expiresAt}
+          />
         ) : (
           (!countryCode || countryCode === 'SY') && (
             <p className="ap-hint">
@@ -200,7 +221,13 @@ function SubscriptionView({ account, userId }: { account: Account; userId: strin
           </AsyncBoundary>
         )}
       </section>
-      <h2>{ar ? 'مقارنة الباقات السنوية' : 'Compare annual plans'}</h2>
+      <div className="ap-row">
+        <h2>{ar ? 'مقارنة الباقات السنوية' : 'Compare annual plans'}</h2>
+        <a className="ap-button" href="#ap-payment-history">
+          <ReceiptText size={17} aria-hidden />
+          {ar ? 'مدفوعاتي وإيصالاتي' : 'My payments and receipts'}
+        </a>
+      </div>
       {blocked ? (
         <p
           id="ap-payment-block"
@@ -270,20 +297,7 @@ function SubscriptionView({ account, userId }: { account: Account; userId: strin
             );
           })}
       </div>
-      {!!payments.proofs.length && (
-        <section className="ap-stack">
-          <h2>{ar ? 'سجل دفعات الاشتراك' : 'Subscription payment history'}</h2>
-          {payments.proofs.map((proof) => (
-            <details className="ap-card" key={proof.id}>
-              <summary>
-                {codeLabel(proof.planCode, plans, lang)} ·{' '}
-                <bdi dir="ltr">{usd(proof.amountUsd)}</bdi> <TransferStatus proof={proof} />
-              </summary>
-              <TransferDetails proof={proof} />
-            </details>
-          ))}
-        </section>
-      )}
+      <SubscriptionHistory userId={userId} plans={plans} proofs={payments.proofs} />
     </>
   );
 }
@@ -352,7 +366,7 @@ function AnnualSubscription() {
           </p>
         ) : query.data ? (
           <SubscriptionView
-            key={query.data.simulation?.endsAt ?? userId}
+            key={`${userId}-${query.data.simulation?.endsAt ?? ''}`}
             account={query.data}
             userId={userId}
           />

@@ -24,7 +24,7 @@ function configured(method: AnnualPaymentMethod) {
   return method.enabled && validDestination(method, imageSource(method.qrImageUrl));
 }
 
-export function checkoutMethods({ methods, countryCode, shamCash }: ProviderCatalog) {
+function countryMethods({ methods, countryCode, shamCash }: ProviderCatalog) {
   // A legacy API exposed only Syrian ShamCash. Never fall back for an empty
   // country catalog, including after its last method has been switched off.
   if (methods === undefined && !countryCode) {
@@ -38,6 +38,25 @@ export function checkoutMethods({ methods, countryCode, shamCash }: ProviderCata
   return (methods ?? []).filter(
     (method) => method.countryCode === countryCode && configured(method),
   );
+}
+
+function isShamCash(method: AnnualPaymentMethod) {
+  return method.id === 'shamcash' && method.countryCode === 'SY' && method.kind === 'QR';
+}
+
+export function checkoutMethods(account: Account, target?: AnnualPlan) {
+  const { current, payments, simulation } = account;
+  const methods = countryMethods(account);
+  // Only the platform's ShamCash destination accepts manually reviewed receipts
+  // without a scanner. Do not select by display name, custom QR type or rail.
+  const trialUpgrade = simulation && target && rank[target.code] > rank[current.code];
+  if (trialUpgrade || !payments.scannerReady)
+    return payments.manualReviewEnabled ? methods.filter(isShamCash) : [];
+  return methods;
+}
+
+export function defaultMethod(methods: AnnualPaymentMethod[]) {
+  return methods.length === 1 ? methods[0] : methods.find(isShamCash);
 }
 
 /** Holds apply to all changes, including immediate return to free. A payment
@@ -61,7 +80,7 @@ export function planHold({ payments, current, simulation }: Account, lang: Lang)
     if (
       payments.paymentMode === 'SANDBOX' &&
       !payments.current &&
-      current.code !== 'basic' &&
+      (current.code !== 'basic' || payments.manualReviewEnabled) &&
       current.isActive &&
       Date.parse(simulation.endsAt) > Date.now()
     )
@@ -76,25 +95,22 @@ export function planHold({ payments, current, simulation }: Account, lang: Lang)
       : 'Your subscription status changed. Refresh before choosing a plan.';
 }
 
-export function paymentBlock(
-  payments: Payments,
-  methods: AnnualPaymentMethod[],
-  countryCode: string | undefined,
-  lang: Lang,
-) {
+export function collectionHold(payments: Payments, lang: Lang) {
   const ar = lang === 'ar';
   if (payments.paymentMode !== 'SANDBOX' && payments.paymentMode !== 'LIVE')
     return ar
       ? 'تحصيل رسوم الاشتراكات متوقف حاليًا. لا تحوّل أي مبلغ.'
       : 'Subscription payments are paused. Do not send funds.';
-  if (!payments.scannerReady)
+  if (!payments.scannerReady && !payments.manualReviewEnabled)
     return ar
       ? 'فحص الإيصالات متوقف مؤقتًا. لا تحوّل أي مبلغ. إن كنت قد دفعت، احتفظ بالإيصال وأعد المحاولة لاحقًا.'
       : 'Receipt scanning is temporarily unavailable. Do not send funds. If you already paid, keep your receipt and try again later.';
-  if (!methods.length) {
-    const country = countryCode ? countryName(countryCode, lang) : ar ? 'بلدك' : 'your country';
-    return ar
-      ? `لا توجد طريقة دفع مفعّلة في ${country}. لا تحوّل أي مبلغ قبل إتاحة طريقة دفع.`
-      : `No payment method is available in ${country}. Do not send funds until a method is enabled.`;
-  }
+}
+
+export function missingMethod(countryCode: string | undefined, lang: Lang) {
+  const ar = lang === 'ar';
+  const country = countryCode ? countryName(countryCode, lang) : ar ? 'بلدك' : 'your country';
+  return ar
+    ? `لا توجد طريقة دفع مفعّلة في ${country}. لا تحوّل أي مبلغ قبل إتاحة طريقة دفع.`
+    : `No payment method is available in ${country}. Do not send funds until a method is enabled.`;
 }

@@ -145,13 +145,17 @@ export function PaymentReview({
   const { lang } = useLang();
   const ar = lang === 'ar';
   const [selected, setSelected] = useState<string>();
-  const [saved, setSaved] = useState(false);
+  const [saved, setSaved] = useState<'approved' | 'recorded'>();
   const pending = proofs.filter((p) => p.status === 'pending_review');
+  // One pending submission per provider. The backend total spans every page.
+  const waiting = pendingTotal ?? new Set(pending.map((p) => p.providerProfileId ?? p.id)).size;
   const resolved = proofs.filter((p) => p.status !== 'pending_review');
   const renderItem = (proof: Proof) => {
     const active = selected === proof.id;
     const plan = plans.find((item) => item.code === proof.planCode);
-    const method = ar ? proof.methodNameAr : proof.methodNameEn;
+    const method = ar
+      ? proof.methodNameAr || proof.methodNameEn
+      : proof.methodNameEn || proof.methodNameAr;
     const label = active
       ? ar
         ? 'إغلاق المراجعة'
@@ -172,7 +176,7 @@ export function PaymentReview({
           aria-describedby={`purchase-${proof.id}`}
           aria-expanded={active}
           onClick={() => {
-            setSaved(false);
+            setSaved(undefined);
             setSelected(active ? undefined : proof.id);
           }}
         >
@@ -189,6 +193,11 @@ export function PaymentReview({
                     <bdi>{method}</bdi> ·{' '}
                   </>
                 )}
+                {!active && (
+                  <>
+                    <bdi dir="ltr">{proof.transactionRef}</bdi> ·{' '}
+                  </>
+                )}
                 <time dateTime={proof.createdAt}>{dateLabel(proof.createdAt, lang)}</time>
               </span>
             </span>
@@ -203,12 +212,12 @@ export function PaymentReview({
           <>
             <PurchaseDetails proof={proof} />
             <ReceiptInspection
-              key={`${userId}-${proof.status}-${proof.settlementRecorded}`}
+              key={`${userId}-${proof.status}-${proof.settlementRecorded}-${proof.manualApproval}`}
               proof={proof}
               userId={userId}
-              onSaved={() => {
+              onSaved={(activated) => {
                 setSelected(undefined);
-                setSaved(true);
+                setSaved(activated && proof.manualApproval ? 'approved' : 'recorded');
               }}
             />
           </>
@@ -218,7 +227,13 @@ export function PaymentReview({
   };
   return (
     <section className="ap-stack">
-      <h3>{ar ? 'طلبات شراء الباقات' : 'Plan purchase requests'}</h3>
+      <header className="ap-row ap-queue-summary">
+        <h3>{ar ? 'طلبات شراء الباقات' : 'Plan purchase requests'}</h3>
+        <p aria-live="polite" aria-atomic="true">
+          <strong>{waiting}</strong>
+          {ar ? 'المهنيون بانتظار التفعيل' : 'Providers awaiting activation'}
+        </p>
+      </header>
       {pendingTotal != null && pendingTotal > pending.length && pending.length > 0 && (
         <p className="ap-hint">
           {ar
@@ -228,7 +243,13 @@ export function PaymentReview({
       )}
       {saved && (
         <p role="status" ref={focusResult} tabIndex={-1} className="ap-notice ap-good">
-          {ar ? 'تم تسجيل الإجراء.' : 'Review action recorded.'}
+          {saved === 'approved'
+            ? ar
+              ? 'تم تأكيد استلام الدفعة واعتماد الاشتراك. يمكنك مراجعة الفترة في القرارات الأخيرة.'
+              : 'Transfer verified and subscription approved. See recent decisions for the coverage period.'
+            : ar
+              ? 'تم تسجيل الإجراء.'
+              : 'Review action recorded.'}
         </p>
       )}
       {pending.length === 0 && (

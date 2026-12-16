@@ -90,6 +90,14 @@ export function TransferDetails({ proof }: { proof: Proof }) {
             </dd>
           </div>
         )}
+        {proof.paidAt && (
+          <div>
+            <dt>{ar ? 'تاريخ الدفع ووقته' : 'Payment date and time'}</dt>
+            <dd>
+              <time dateTime={proof.paidAt}>{dateLabel(proof.paidAt, lang)}</time>
+            </dd>
+          </div>
+        )}
         <div>
           <dt>{ar ? 'تاريخ الإرسال' : 'Submitted'}</dt>
           <dd>{dateLabel(proof.createdAt, lang)}</dd>
@@ -98,6 +106,14 @@ export function TransferDetails({ proof }: { proof: Proof }) {
           <div>
             <dt>{ar ? 'تاريخ القرار' : 'Reviewed'}</dt>
             <dd>{dateLabel(proof.reviewedAt, lang)}</dd>
+          </div>
+        )}
+        {proof.startsAt && (
+          <div>
+            <dt>{ar ? 'بدء الاشتراك' : 'Subscription starts'}</dt>
+            <dd>
+              <time dateTime={proof.startsAt}>{dateLabel(proof.startsAt, lang)}</time>
+            </dd>
           </div>
         )}
         {proof.expiresAt && (

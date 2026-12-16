@@ -20,6 +20,7 @@ import {
   MALWARE_SCANNER_PORT,
   type MalwareScannerPort,
 } from '../provider/verification/media/malware-scanner.port';
+import { manualShamCashEnabled } from './annual-image';
 import { AnnualQrStorage } from './annual-qr-storage';
 import { AppError } from '../../shared/errors/app-error';
 import { hasCurrentAdminMembership } from '../iam/authorization/current-admin';
@@ -50,7 +51,7 @@ function stale(): never {
 }
 
 function auditSnapshot<T extends AnnualPlan | ShamCashConfig | null>(value: T): T {
-  if (value && 'qrImageUrl' in value && /^(?:b2-annual-qr|data):/u.test(value.qrImageUrl))
+  if (value && 'qrImageUrl' in value && /^(?:(?:s3|b2)-annual-qr|data):/u.test(value.qrImageUrl))
     return { ...value, qrImageUrl: '' };
   return value;
 }
@@ -78,6 +79,7 @@ async function audit(
 @Injectable()
 export class AnnualCatalogService {
   private readonly qr: AnnualQrStorage;
+  private readonly manualReviewEnabled: boolean;
 
   constructor(
     private readonly db: PrismaService,
@@ -86,13 +88,14 @@ export class AnnualCatalogService {
     @Optional() @Inject(RESTRICTED_OBJECT_STORAGE) objects?: RestrictedObjectStoragePort,
     @Optional() @Inject(MALWARE_SCANNER_PORT) scanner?: MalwareScannerPort,
   ) {
-    if (config.get('STORAGE_DRIVER') === 'b2' && (!objects || !scanner)) {
-      throw new Error('B2 payment images require restricted storage and a scanner.');
+    this.manualReviewEnabled = manualShamCashEnabled(config, objects);
+    if (
+      config.get('STORAGE_DRIVER') === 'b2' &&
+      (!objects || (!scanner && !this.manualReviewEnabled))
+    ) {
+      throw new Error('Missing private B2 payment image dependencies.');
     }
-    this.qr = new AnnualQrStorage(
-      config.get('STORAGE_DRIVER') === 'b2' ? objects : undefined,
-      scanner,
-    );
+    this.qr = new AnnualQrStorage(config.get('STORAGE_DRIVER'), objects, scanner);
   }
 
   async adminCatalog(): Promise<AnnualCatalog> {
@@ -112,6 +115,7 @@ export class AnnualCatalogService {
           shamCash,
           methods,
           scannerReady: this.receipts?.ready ?? false,
+          manualReviewEnabled: this.manualReviewEnabled,
           paymentMode: annualPaymentMode(this.config),
           sandboxEnabled: annualSandboxEnabled(this.config),
           history: rows.map((row) => ({
@@ -230,10 +234,15 @@ export class AnnualCatalogService {
     };
 
     // Recheck access and revision in the committing transaction after remote I/O.
-    const upload = this.config.get('STORAGE_DRIVER') === 'b2' && qrImageUrl.startsWith('data:');
+    const driver = this.config.get('STORAGE_DRIVER');
+    const manualShamCash = !method && this.manualReviewEnabled;
+    const upload = (driver === 'b2' || manualShamCash) && qrImageUrl.startsWith('data:');
     const before = upload ? await check(this.db.client) : null;
-    const stored = upload ? await this.qr.upload(qrImageUrl, before?.qrImageUrl) : qrImageUrl;
-    const next = { ...input, version: version + 1 };
+    const image = upload
+      ? await this.qr.upload(qrImageUrl, before?.qrImageUrl, manualShamCash)
+      : { value: qrImageUrl, uri: qrImageUrl };
+    const stored = image.value;
+    const next = { ...input, qrImageUrl: image.uri, version: version + 1 };
     const value: ShamCashConfig | AnnualPaymentMethod = { ...next, qrImageUrl: stored };
     let replaced: string | undefined;
     try {

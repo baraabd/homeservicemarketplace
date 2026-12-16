@@ -83,3 +83,123 @@
   font-size: 0.875rem;
   font-weight: 600;
 }
+.ap-term {
+  display: grid;
+  gap: 0.875rem;
+  padding: clamp(0.75rem, 2cqi, 1rem);
+  border-radius: 0.875rem;
+  background: var(--pv-surface);
+}
+.ap-term dl {
+  display: grid;
+  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
+  gap: 0.625rem 0.875rem;
+  align-items: center;
+}
+.ap-term dt {
+  color: var(--pv-text-muted);
+  font-size: 0.8125rem;
+}
+.ap-term dd {
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  font-size: 0.875rem;
+}
+.ap-term dl > div:first-child {
+  text-align: center;
+  border-inline-end: 1px solid var(--pv-border);
+  padding-inline-end: 0.875rem;
+}
+.ap-term dl:has(> :nth-child(3)) > div:first-child {
+  grid-row: span 2;
+}
+.ap-term dl > div:first-child dd {
+  color: var(--pv-accent);
+  font-size: 1.75rem;
+  font-weight: 800;
+  line-height: 1.3;
+}
+.ap-term progress {
+  appearance: none;
+  width: 100%;
+  height: 0.5rem;
+  border: 0;
+  border-radius: 1rem;
+  overflow: hidden;
+  color: var(--pv-accent);
+  background: var(--pv-border);
+}
+.ap-term progress::-webkit-progress-bar {
+  background: var(--pv-border);
+}
+.ap-term progress::-webkit-progress-value {
+  background: var(--pv-accent);
+  border-radius: 1rem;
+}
+.ap-term progress::-moz-progress-bar {
+  background: var(--pv-accent);
+  border-radius: 1rem;
+}
+@container annual (min-width: 40rem) {
+  .ap-term dl:has(> :nth-child(3)) {
+    grid-template-columns: minmax(0, 0.75fr) repeat(2, minmax(0, 1fr));
+  }
+  .ap-term dl:has(> :nth-child(3)) > div:first-child {
+    grid-row: auto;
+  }
+}
+.ap-step {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+}
+.ap-step > span {
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 1.875rem;
+  height: 1.875rem;
+  border-radius: 50%;
+  font-size: 0.875rem;
+  color: var(--pv-accent-hover);
+  background: var(--pv-accent-subtle);
+}
+.ap-pay-step {
+  gap: 0.875rem;
+}
+.ap-checkout .ap-qr {
+  width: min(100%, 16rem);
+  padding: 0.75rem;
+  border: 1px solid var(--pv-border);
+}
+.ap-order-amount,
+.ap-confirmation {
+  border-radius: 1rem;
+  padding: 0.875rem 1rem;
+}
+.ap-order-amount {
+  border: 1px solid var(--pv-border);
+  background: var(--pv-surface-sunken);
+}
+.ap-order-amount strong {
+  font-size: 1.375rem;
+  font-weight: 800;
+}
+.ap-confirmation {
+  display: grid;
+  gap: 0.625rem;
+  border: 1px solid var(--pv-border);
+}
+#ap-payment-history {
+  scroll-margin-block-start: 1rem;
+}
+.ap-history .ap-name > span {
+  min-width: 0;
+}
+.ap-history .ap-name > svg {
+  color: var(--pv-accent);
+  flex-shrink: 0;
+}
+.ap-history .ap-order-details {
+  align-items: start;
+}

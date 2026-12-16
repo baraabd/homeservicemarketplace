@@ -133,6 +133,7 @@ export function AdminPlanBuilderScreen({
   const sandboxEnabled =
     catalog.data?.paymentMode === 'SANDBOX' && catalog.data.sandboxEnabled === true;
   const methods = catalog.data?.methods;
+  const manualShamCash = country === 'SY' && catalog.data?.manualReviewEnabled;
   const tabs = [
     ['plans', Layers3, ar ? 'الباقات' : 'Plans'],
     ['sandbox', FlaskConical, ar ? 'اختبار الاشتراكات' : 'Test subscriptions'],
@@ -239,7 +240,21 @@ export function AdminPlanBuilderScreen({
             : 'Test environment. Use only test accounts, test payment links and sample receipts.'}
         </p>
       )}
-      {catalog.data?.scannerReady === false && panel === 'gateway' && (
+      {manualShamCash && panel === 'gateway' && (
+        <p className="ap-notice" role="status">
+          {ar
+            ? 'مراجعة شام كاش يدوية. ارفع رمز حساب الشركة وتحقّق من المستلم قبل التفعيل. طابق كل تحويل مع كشف الحساب قبل اعتماد الاشتراك.'
+            : 'Manual ShamCash review. Upload the company QR and verify the recipient before enabling it. Check each payment against the account statement before approval.'}
+          {catalog.data?.scannerReady === false && (
+            <span className="ap-lines">
+              {ar
+                ? ' تتطلب وسائل الدفع الأخرى تشغيل فاحص الإيصالات.'
+                : ' Other payment methods require receipt scanning.'}
+            </span>
+          )}
+        </p>
+      )}
+      {!manualShamCash && catalog.data?.scannerReady === false && panel === 'gateway' && (
         <p className="ap-notice ap-wait" role="status">
           {ar
             ? 'فحص الإيصالات متوقف على الخادم. يمكنك حفظ الإعدادات، وسيبقى إرسال الإيصالات متوقفًا حتى عودة الفحص.'

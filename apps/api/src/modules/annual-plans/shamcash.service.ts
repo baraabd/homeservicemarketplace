@@ -18,6 +18,7 @@ import {
   annualCode,
   changeSchedule,
   conflict,
+  isUpgrade,
   decisionInput,
   forbidden,
   parseInput,
@@ -40,6 +41,7 @@ import {
   priceSnapshot,
   proofList,
   simulationTerm,
+  STATEMENT_SOURCE,
   terms,
 } from './shamcash.repository';
 
@@ -75,18 +77,33 @@ export class ShamCashService {
     return mode;
   }
 
-  history(userId: string) {
+  history(userId: string, cursor?: unknown) {
+    const after = parseInput(queueCursor, cursor);
     return this.transactions.run(
       async (tx) => {
         const owner = await annualOwner(tx, userId);
         const providerProfileId = owner.id;
+        // Never allow a cursor from another owner or ledger to affect the page.
+        if (
+          after &&
+          !(await tx.shamCashPaymentSubmission.findFirst({
+            where: {
+              id: after,
+              providerProfileId,
+              paymentIntent: { binding: annualBindingScope() },
+            },
+            select: { id: true },
+          }))
+        )
+          throw conflict('STALE_TERMS');
         return {
           ...(await paymentPeriods(tx, providerProfileId, new Date())),
-          proofs: await proofList(tx, { providerProfileId }),
+          proofs: await proofList(tx, { providerProfileId }, undefined, false, after),
           blockedByOtherEnvironment:
             (await pendingReviewProblem(tx, providerProfileId)) === 'PENDING_OTHER_ENVIRONMENT',
           legacyMembershipActive: await legacyMembershipActive(tx, owner),
           scannerReady: this.receipts.ready,
+          manualReviewEnabled: this.receipts.manualReviewEnabled,
           paymentMode: annualPaymentMode(this.config),
         };
       },
@@ -97,6 +114,7 @@ export class ShamCashService {
   pendingCount(userId: string) {
     return this.transactions.run(async (tx) => {
       if (!(await hasCurrentAdminMembership(tx, userId))) throw forbidden();
+      // shamcash_pending_profile enforces one pending purchase per professional.
       const count = await tx.shamCashPaymentSubmission.count({
         where: { ...otherProviders(userId), status: 'pending_review' },
       });
@@ -126,23 +144,25 @@ export class ShamCashService {
     );
   }
 
-  /** A validated transfer remains unconfirmed until a second administrator verifies it. */
+  /** An upload is only a request for review. It can never activate a subscription. */
   async submit(userId: string, input: unknown, file: ReceiptUpload | undefined) {
     const mode = this.requireMode();
     const request = parseInput(proofInput, input);
+    const shamCash = request.methodId === 'shamcash';
+    const allowTrialUpgrade = shamCash && this.receipts.manualReviewEnabled;
     if (request.simulationEndsAt && (mode !== 'SANDBOX' || !annualSandboxEnabled(this.config)))
       throw conflict('STALE_TERMS');
     await this.transactions.run(async (tx) => {
       const owner = await annualOwner(tx, userId);
-      await canChange(tx, owner.id, request);
+      await canChange(tx, owner.id, request, allowTrialUpgrade);
       await terms(tx, owner, request);
     });
-    const asset = await this.receipts.store(file);
+    const asset = await this.receipts.store(file, shamCash);
     try {
       return await this.transactions.run(async (tx) => {
         const owner = await annualOwner(tx, userId, true);
         const providerProfileId = owner.id;
-        await canChange(tx, providerProfileId, request);
+        await canChange(tx, providerProfileId, request, allowTrialUpgrade);
         const { gateway, plan, amountMinor, indicativeSypShown } = await terms(tx, owner, request);
         const duplicate = await tx.shamCashPaymentSubmission.findFirst({
           where: {
@@ -252,73 +272,93 @@ export class ShamCashService {
   settlement(userId: string, id: string, input: unknown) {
     const received = parseInput(settlementInput, input);
     return this.transactions.run(async (tx) => {
-      const { intent, proof, binding } = await pendingProof(tx, userId, id);
-      this.requireMode(binding);
-      if (
-        received.transactionRef !== proof.transactionRef ||
-        BigInt(Math.round(received.amountUsd * 100)) !== intent.totalMinor
-      ) {
-        throw conflict('PAYMENT_MISMATCH');
-      }
-      if (proof.settlementId) return { settlementRecorded: true };
-      const identity = {
-        adapterId: binding.adapterId,
-        mode: binding.mode,
-        accountReference: binding.accountReference,
-        referenceCanonical: received.transactionRef,
-      };
-      // A replacement for rejected evidence may still refer to the same unclaimed settlement.
-      let settlement = await tx.moneyManualSettlement.findFirst({ where: identity });
-      if (settlement) {
-        const previous = await tx.shamCashPaymentSubmission.findFirst({
-          where: {
-            settlementId: settlement.id,
-            providerProfileId: intent.providerProfileId,
-            status: 'rejected',
-          },
-          select: { id: true },
-        });
-        if (
-          !previous ||
-          settlement.amountMinor !== intent.totalMinor ||
-          settlement.currency !== intent.currency ||
-          (await tx.moneyManualSettlementClaim.findUnique({
-            where: { settlementId: settlement.id },
-          }))
-        )
-          throw conflict('PAYMENT_MISMATCH');
-      } else {
-        settlement = await tx.moneyManualSettlement.create({
-          data: {
-            ...identity,
-            amountMinor: intent.totalMinor,
-            currency: intent.currency,
-            occurredAt: new Date(),
-            recordedByUserId: userId,
-            evidenceSource:
-              proof.methodId === 'shamcash'
-                ? 'SHAMCASH_ACCOUNT_VERIFICATION'
-                : 'ANNUAL_MANUAL_VERIFICATION',
-            policyVersion: binding.configVersion,
-            idempotencyKey: 'annual_settlement_' + id,
-            requestDigest: digest([id, received, userId]),
-          },
-        });
-      }
-      await tx.shamCashPaymentSubmission.update({
-        where: { id },
-        data: { settlementId: settlement.id },
-      });
-      await this.audit.record(
-        {
-          type: 'MONEY_MANUAL_SETTLEMENT_RECORDED',
-          userId,
-          metadata: { paymentIntentId: id, manualSettlementId: settlement.id },
-        },
-        tx,
-      );
+      const review = await pendingProof(tx, userId, id);
+      this.requireMode(review.binding);
+      // A manual ShamCash match must include the statement timestamp and a decision.
+      if (review.manual) throw conflict('PAYMENT_MISMATCH');
+      await this.recordSettlement(tx, userId, review, received);
       return { settlementRecorded: true };
     }, LIMITS);
+  }
+
+  private async recordSettlement(
+    tx: PrismaTx,
+    userId: string,
+    { intent, proof, binding }: Review,
+    received: { transactionRef: string; amountUsd: number },
+    paidAt?: Date,
+  ) {
+    const id = proof.id;
+    if (
+      received.transactionRef !== proof.transactionRef ||
+      BigInt(Math.round(received.amountUsd * 100)) !== intent.totalMinor
+    ) {
+      throw conflict('PAYMENT_MISMATCH');
+    }
+    if (proof.settlementId) return proof.settlementId;
+    if (paidAt && (paidAt > proof.createdAt || paidAt.getTime() > Date.now()))
+      throw conflict('PAYMENT_MISMATCH');
+    const identity = {
+      adapterId: binding.adapterId,
+      mode: binding.mode,
+      accountReference: binding.accountReference,
+      referenceCanonical: received.transactionRef,
+    };
+    // A replacement for rejected evidence may still refer to the same unclaimed settlement.
+    let settlement = await tx.moneyManualSettlement.findFirst({ where: identity });
+    if (settlement) {
+      const previous = await tx.shamCashPaymentSubmission.findFirst({
+        where: {
+          settlementId: settlement.id,
+          providerProfileId: intent.providerProfileId,
+          status: 'rejected',
+        },
+        select: { id: true },
+      });
+      if (
+        !previous ||
+        (paidAt &&
+          (settlement.evidenceSource !== STATEMENT_SOURCE ||
+            settlement.occurredAt.getTime() !== paidAt.getTime())) ||
+        settlement.amountMinor !== intent.totalMinor ||
+        settlement.currency !== intent.currency ||
+        (await tx.moneyManualSettlementClaim.findUnique({
+          where: { settlementId: settlement.id },
+        }))
+      )
+        throw conflict('PAYMENT_MISMATCH');
+    } else {
+      settlement = await tx.moneyManualSettlement.create({
+        data: {
+          ...identity,
+          amountMinor: intent.totalMinor,
+          currency: intent.currency,
+          occurredAt: paidAt ?? new Date(),
+          recordedByUserId: userId,
+          evidenceSource: paidAt
+            ? STATEMENT_SOURCE
+            : proof.methodId === 'shamcash'
+              ? 'SHAMCASH_ACCOUNT_VERIFICATION'
+              : 'ANNUAL_MANUAL_VERIFICATION',
+          policyVersion: binding.configVersion,
+          idempotencyKey: 'annual_settlement_' + id,
+          requestDigest: digest([id, received, userId]),
+        },
+      });
+    }
+    await tx.shamCashPaymentSubmission.update({
+      where: { id },
+      data: { settlementId: settlement.id },
+    });
+    await this.audit.record(
+      {
+        type: 'MONEY_MANUAL_SETTLEMENT_RECORDED',
+        userId,
+        metadata: { paymentIntentId: id, manualSettlementId: settlement.id },
+      },
+      tx,
+    );
+    return settlement.id;
   }
 
   decide(userId: string, id: string, input: unknown) {
@@ -333,8 +373,24 @@ export class ShamCashService {
         orderBy: { createdAt: 'desc' },
       });
       if (!inspection) throw conflict('INSPECTION_REQUIRED');
-      if (approve && (!proof.settlement || proof.settlement.recordedByUserId === userId))
+      let settlementId = proof.settlementId;
+      if ('companyAccountVerified' in request) {
+        if (!review.manual || settlementId || !this.receipts.manualReviewEnabled)
+          throw conflict('PAYMENT_MISMATCH');
+        // One locked transaction covers statement, inspection, posting and activation.
+        settlementId = await this.recordSettlement(
+          tx,
+          userId,
+          review,
+          request,
+          new Date(request.paidAt),
+        );
+      } else if (
+        approve &&
+        (review.manual || !proof.settlement || proof.settlement.recordedByUserId === userId)
+      ) {
         throw conflict('INDEPENDENT_SETTLEMENT_REQUIRED');
+      }
       const decision = await tx.moneyManualReviewDecision.create({
         data: {
           paymentIntentId: id,
@@ -342,17 +398,22 @@ export class ShamCashService {
           inspectionId: inspection.id,
           reviewerUserId: userId,
           action: approve ? 'APPROVED' : 'REJECTED',
-          settlementId: proof.settlementId,
+          settlementId,
           expectedVersion: 1,
           providerMessage: request.adminNote || 'تم اعتماد الدفعة السنوية.',
           idempotencyKey: 'annual_decision_' + id,
           requestDigest: digest([id, request, userId]),
         },
       });
-      if (approve && proof.settlementId) {
-        await this.activate(tx, userId, review, request.expiresAt);
+      if (approve && settlementId) {
+        await this.activate(
+          tx,
+          userId,
+          review,
+          'expiresAt' in request ? request.expiresAt : undefined,
+        );
         await tx.moneyManualSettlementClaim.create({
-          data: { paymentIntentId: id, settlementId: proof.settlementId, decisionId: decision.id },
+          data: { paymentIntentId: id, settlementId, decisionId: decision.id },
         });
       } else {
         await tx.moneyPaymentIntent.update({ where: { id }, data: { status: 'FAILED' } });
@@ -400,7 +461,25 @@ export class ShamCashService {
     // during review the next term starts at confirmation, without backdating.
     const trial = current ? null : await simulationTerm(tx, providerProfileId, confirmedAt);
     const planCode = annualCode(intent.planVersion.planKey);
-    if (trial && trial.planCode !== planCode) throw conflict('STALE_TERMS');
+    if (trial && trial.planCode !== planCode) {
+      if (!review.manual || !isUpgrade(trial.planCode, planCode)) throw conflict('STALE_TERMS');
+      // Don't let a replaced grant return if the provider later chooses Free.
+      const grant = await tx.annualPlanSimulation.findFirstOrThrow({
+        where: { providerProfileId },
+        orderBy: { version: 'desc' },
+        select: { version: true },
+      });
+      await tx.annualPlanSimulation.create({
+        data: {
+          providerProfileId,
+          version: grant.version + 1,
+          action: 'EXPIRE',
+          startsAt: confirmedAt,
+          changedByAdminId: reviewerUserId,
+          reason: 'Replaced by approved annual ShamCash upgrade',
+        },
+      });
+    }
     const change = changeSchedule(current ?? trial, planCode, confirmedAt);
     if (change.replaceCurrent && current)
       await this.cancel(tx, current.subscriptionId, reviewerUserId, 'ANNUAL_UPGRADE');
