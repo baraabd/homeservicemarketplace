@@ -11,11 +11,18 @@ type JobLimits = Pick<
   'maxConcurrentActiveJobs' | 'maxScheduledJobs' | 'allowScheduledQueueWhenBusy'
 >;
 
+function pendingPromotions(counts: JobCounts, plan: JobLimits) {
+  return Math.min(counts.queued, Math.max(0, plan.maxConcurrentActiveJobs - counts.active));
+}
+
 export function jobCapacity(counts: JobCounts, plan: JobLimits) {
+  // Display the actual bookings. For new requests, reserve any newly opened
+  // slots for older queued work just as acceptance does under the provider lock.
+  const reserved = pendingPromotions(counts, plan);
   return {
     ...counts,
-    canStart: counts.active < plan.maxConcurrentActiveJobs,
-    canQueue: plan.allowScheduledQueueWhenBusy && counts.queued < plan.maxScheduledJobs,
+    canStart: counts.active + reserved < plan.maxConcurrentActiveJobs,
+    canQueue: plan.allowScheduledQueueWhenBusy && counts.queued - reserved < plan.maxScheduledJobs,
   };
 }
 
@@ -48,11 +55,12 @@ export function assertDirectBooking(target: string | null, providerId: string, e
  * job on behalf of the provider. The provider still explicitly starts it. */
 export async function promoteQueuedJobs(tx: PrismaTx, providerId: string, plan: JobLimits) {
   const capacity = await readJobCapacity(tx, providerId, plan);
-  if (!capacity.canStart || !capacity.queued) return capacity;
+  const take = pendingPromotions(capacity, plan);
+  if (!take) return capacity;
   const next = await tx.booking.findMany({
     where: { providerId, status: 'SCHEDULED', deletedAt: null, execution: { queued: true } },
     orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-    take: plan.maxConcurrentActiveJobs - capacity.active,
+    take,
     select: { id: true },
   });
   if (!next.length) return capacity;

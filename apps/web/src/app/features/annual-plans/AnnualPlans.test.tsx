@@ -53,6 +53,7 @@ const silver: AnnualPlan = {
   nameAr: 'الفضية',
   annualPriceUsd: 80,
   maxSpecialties: 3,
+  maxConcurrentActiveJobs: 3,
   specialtyApprovalMode: 'ai_auto',
   mapDelayMinutes: 0,
   maxRadiusKm: 10,
@@ -747,13 +748,54 @@ describe('Annual plan simulation', () => {
     await screen.findByText(/A payment or subscription/);
     expect(mock.history.post).toHaveLength(1);
   });
-  it('shows a simulated plan in Arabic without enabling checkout', async () => {
+  it('allows only a reviewed test renewal of the same simulated tier in Arabic', async () => {
     localStorage.setItem('hsm.lang', 'ar');
     mock.onGet(catalog).reply(200, { plans, current: silver, simulation, shamCash });
     mock.onGet(payments).reply(200, { ...account, paymentMode: 'SANDBOX' });
+    mock.onPost(payments).reply(() => {
+      mock.onGet(payments).reply(200, { ...account, paymentMode: 'SANDBOX', proofs: [proof] });
+      return [201, { id: proof.id, status: proof.status }];
+    });
     mount();
     expect(await screen.findByText(/اشتراك تجريبي بلا رسوم/)).toBeVisible();
     expect(screen.getByRole('button', { name: 'ترقية إلى الذهبية' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'انتقال إلى المجانية' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'تجديد الفضية' }));
+    expect(screen.getByText(/تبدأ السنة الجديدة بعد انتهاء/)).toBeVisible();
+    expect(screen.getByRole('alert')).toHaveTextContent('إيصالًا تجريبيًا فقط');
+    fireEvent.change(screen.getByLabelText('مرجع التحويل'), { target: { value: 'TEST-001' } });
+    fireEvent.change(screen.getByLabelText(/صورة الإيصال/), {
+      target: { files: [new File(['png'], 'proof.png', { type: 'image/png' })] },
+    });
+    fireEvent.click(screen.getByRole('checkbox'));
+    fireEvent.submit(
+      screen.getByRole('button', { name: 'إرسال الإيصال للمراجعة' }).closest('form')!,
+    );
+    expect(await screen.findByRole('button', { name: 'تجديد الفضية' })).toBeDisabled();
+    expect(mock.history.post).toHaveLength(1);
+    const data = mock.history.post[0].data as FormData;
+    expect(data.get('simulationEndsAt')).toBe(simulation.endsAt);
+    expect(data.get('planCode')).toBe(silver.code);
+  });
+  it.each([
+    { paymentMode: 'LIVE' },
+    { paymentMode: 'SANDBOX', scannerReady: false },
+    { paymentMode: 'SANDBOX', next: current },
+    { paymentMode: 'SANDBOX', blockedByOtherEnvironment: true },
+    { paymentMode: 'SANDBOX', current },
+  ])('protects simulated renewals when payment is blocked (%j)', async (state) => {
+    mock.onGet(catalog).reply(200, { plans, current: silver, simulation, shamCash });
+    mock.onGet(payments).reply(200, { ...account, ...state });
+    mount();
+    expect(await screen.findByRole('button', { name: 'Renew Silver' })).toBeDisabled();
+    expect(mock.history.post).toHaveLength(0);
+  });
+  it('keeps the active paid period when renewing the same tier', async () => {
+    mock.onGet(catalog).reply(200, { plans, current: gold, shamCash });
+    mock.onGet(payments).reply(200, { ...account, current });
+    mount();
+    fireEvent.click(await screen.findByRole('button', { name: 'Renew Gold' }));
+    expect(screen.getByText(/new year starts when this period ends/)).toBeVisible();
+    expect(screen.getByRole('checkbox', { name: /I completed payment/ })).toBeVisible();
   });
 });

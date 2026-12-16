@@ -105,12 +105,33 @@ export async function pendingReviewProblem(tx: PrismaTx, providerProfileId: stri
     : 'PENDING_OTHER_ENVIRONMENT';
 }
 
-export async function canChange(tx: PrismaTx, providerProfileId: string) {
-  if (annualSandboxEnabled() && (await resolveAnnualMembership(tx, providerProfileId)).simulation)
-    throw conflict('SIMULATION_ACTIVE');
+/** Read the effective grant, never a duration supplied by the browser. The
+ * provider lock serializes the final check with grants, reversions and approval. */
+export async function simulationTerm(tx: PrismaTx, providerProfileId: string, now: Date) {
+  if (!annualSandboxEnabled()) return null;
+  const { current, simulation } = await resolveAnnualMembership(tx, providerProfileId, now);
+  return simulation ? { planCode: current.code, expiresAt: new Date(simulation.endsAt) } : null;
+}
+
+export async function canChange(
+  tx: PrismaTx,
+  providerProfileId: string,
+  request?: { planCode: AnnualPlan['code']; simulationEndsAt?: string },
+) {
+  const now = new Date();
+  const trial = await simulationTerm(tx, providerProfileId, now);
+  if (request?.simulationEndsAt) {
+    if (
+      !trial ||
+      trial.planCode === 'basic' ||
+      trial.planCode !== request.planCode ||
+      trial.expiresAt.toISOString() !== request.simulationEndsAt
+    )
+      throw conflict('STALE_TERMS');
+  } else if (trial) throw conflict('SIMULATION_ACTIVE');
   const pending = await pendingReviewProblem(tx, providerProfileId);
   if (pending) throw conflict(pending);
-  const periods = await paymentPeriods(tx, providerProfileId, new Date());
+  const periods = await paymentPeriods(tx, providerProfileId, now);
   if (periods.next) throw conflict('ALREADY_SCHEDULED');
   return periods.current;
 }

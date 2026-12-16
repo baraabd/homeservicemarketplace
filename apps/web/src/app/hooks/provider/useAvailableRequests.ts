@@ -54,7 +54,8 @@ export function useAvailableRequestPages(
       last.nextCursor && !params.includes(last.nextCursor) ? last.nextCursor : undefined,
     refetchInterval: REFETCH_INTERVAL_MS,
     refetchOnWindowFocus: true,
-    staleTime: 5_000,
+    // Returning from My Plan must recheck the effective limits even after a short visit.
+    staleTime: 0,
   });
   const paginationError = Boolean(
     query.data?.pages.some(

@@ -24,6 +24,20 @@ describe('annual job capacity', () => {
       ).toBe('active');
     },
   );
+  it('reserves newly available slots for waiting jobs without changing the displayed counts', () => {
+    const waiting = { active: 1, queued: 1 };
+    const plan = { ...professional, maxConcurrentActiveJobs: 2 };
+    const capacity = jobCapacity(waiting, plan);
+    expect(capacity).toMatchObject({ ...waiting, canStart: false, canQueue: true });
+    expect(() => assignJobSlot(capacity, false, false)).toThrow('no available job slots');
+    expect(assignJobSlot(capacity, true, false)).toBe('queued');
+    expect(assignJobSlot(jobCapacity(waiting, workshop), false, false)).toBe('active');
+    expect(jobCapacity({ ...waiting, queued: 2 }, plan).canQueue).toBe(false);
+    expect(jobCapacity(waiting, { ...plan, allowScheduledQueueWhenBusy: false })).toMatchObject({
+      canStart: false,
+      canQueue: false,
+    });
+  });
   it('distinguishes scheduled work and direct requests from public ASAP requests', () => {
     const busy = { active: 1, queued: 0 };
     expect(() => assignJobSlot(jobCapacity(busy, basic), true, false)).toThrow();

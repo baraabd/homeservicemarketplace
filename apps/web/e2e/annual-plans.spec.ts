@@ -46,6 +46,7 @@ const silver: AnnualPlan = {
   nameEn: 'Silver',
   annualPriceUsd: 80,
   maxSpecialties: 3,
+  maxConcurrentActiveJobs: 3,
   specialtyApprovalMode: 'ai_auto',
   mapDelayMinutes: 0,
   maxRadiusKm: 10,
@@ -125,6 +126,46 @@ test('Arabic financial dashboard edits a versioned plan with native price valida
   await page.getByRole('button', { name: 'حفظ التغييرات' }).click();
   await expect(page.getByText('تم حفظ التغييرات وتسجيل الإصدار الجديد.')).toBeVisible();
   expect(update).toEqual({ plan: { ...silver, annualPriceUsd: 12.5 }, reason: 'تحديث السعر' });
+});
+
+test('Arabic comparison distinguishes the current Silver plan in both themes', async ({ page }) => {
+  await seedLanguage(page, 'ar');
+  await stubApi(page, {
+    me: { ...signedInAdmin(), id: 'provider-1', roles: ['provider'] },
+    extra: {
+      '/me/provider/annual-plans': {
+        current: silver,
+        plans,
+        shamCash,
+        simulation: { endsAt: '2035-02-01T12:00:00Z' },
+      },
+      '/me/annual-plans/payments': {
+        paymentMode: 'SANDBOX',
+        current: null,
+        next: null,
+        scannerReady: true,
+        proofs: [],
+      },
+    },
+  });
+  await page.goto('/provider/annual-plans');
+  const active = page.getByRole('article', { name: 'الفضية' });
+  const free = page.getByRole('article', { name: 'المجانية' });
+  await expect(active).toHaveAttribute('aria-current', 'true');
+  await expect(active.getByText('الباقة الحالية')).toBeVisible();
+  await expect(page.locator('article[aria-current="true"]')).toHaveCount(1);
+  const theme = page.getByRole('button', { name: 'الوضع الداكن' });
+  for (const dark of [false, true]) {
+    if (dark) await theme.click();
+    await expect(theme).toHaveAttribute('aria-pressed', String(dark));
+    const background = await free.evaluate((el) => getComputedStyle(el).backgroundColor);
+    await expect(active).not.toHaveCSS('background-color', background);
+    await expectNoHorizontalPageOverflow(page);
+  }
+  await active.getByRole('button', { name: 'تجديد الفضية' }).click();
+  await expect(page.getByText(/تبدأ السنة الجديدة بعد انتهاء/)).toBeVisible();
+  await expect(page.getByText(/استخدم إيصالًا تجريبيًا/)).toBeVisible();
+  await expectNoHorizontalPageOverflow(page);
 });
 
 test('Arabic provider checkout submits a multipart receipt and waits for review', async ({

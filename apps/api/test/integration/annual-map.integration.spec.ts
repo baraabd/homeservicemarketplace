@@ -203,6 +203,24 @@ const enabled = process.env.RUN_DB_INTEGRATION === '1';
           const busy = await feed.list(user, {});
           expect(busy.mapAccess).toMatchObject({ canStart: false, canQueue: true, activeJobs: 1 });
           expect(busy.items.map((row) => row.id).sort()).toEqual([P + 'private', P + 'scheduled']);
+          // Change capacity independently of the specialty count. Keep the approved
+          // radius narrower than the plan to exercise both values in one response.
+          await tx.annualPlan.update({
+            where: { code: 'basic' },
+            data: { value: { ...plan, maxConcurrentActiveJobs: 3, maxRadiusKm: 40 } },
+          });
+          const expanded = await feed.list(user, {});
+          expect(expanded.mapAccess).toMatchObject({
+            plan: { nameAr: plan.nameAr, nameEn: plan.nameEn, maxRadiusKm: 40 },
+            radiusKm: 30,
+            activeJobs: 1,
+            maxConcurrentActiveJobs: 3,
+            canStart: true,
+            maxScheduledJobs: 0,
+            canQueue: false,
+          });
+          expect(expanded.items.map((row) => row.id)).toContain(P + 'too-far');
+
           await tx.annualPlan.update({ where: { code: 'basic' }, data: { value: { ...plan } } });
           expect((await feed.list(user, {})).items).toEqual([]);
           await expect(bidFor('scheduled')).rejects.toMatchObject({ status: 404 });

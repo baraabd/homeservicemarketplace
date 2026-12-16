@@ -2,7 +2,7 @@ import { useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router';
 import { CheckCircle2, Eye, EyeOff, Lock } from 'lucide-react';
 import * as authApi from '../../lib/auth-api';
-import { resetPasswordErrorMessage } from '../../lib/auth-errors';
+import { resetPasswordErrorMessage } from '../../lib/password-recovery-errors';
 import { sanitizeAuthReturnTo } from '../../lib/auth-return-to';
 import { useAuthExperience } from '../../lib/use-auth-experience';
 import { Button } from '../components/ds/Button';

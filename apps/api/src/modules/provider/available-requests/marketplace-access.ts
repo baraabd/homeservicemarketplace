@@ -124,6 +124,7 @@ export function toMapAccess(
 ): ProviderMapAccess {
   const { capacity, plan } = access;
   return {
+    plan: { nameAr: plan.nameAr, nameEn: plan.nameEn, maxRadiusKm: plan.maxRadiusKm },
     activeJobs: capacity.active,
     maxConcurrentActiveJobs: plan.maxConcurrentActiveJobs,
     queuedJobs: capacity.queued,

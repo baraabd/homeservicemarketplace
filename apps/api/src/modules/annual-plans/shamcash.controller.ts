@@ -48,7 +48,7 @@ export class ShamCashProviderController {
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @UseInterceptors(
     FileInterceptor('receipt', {
-      limits: { fileSize: MAX_RECEIPT_BYTES, files: 1, fields: 5, parts: 7, fieldSize: 1024 },
+      limits: { fileSize: MAX_RECEIPT_BYTES, files: 1, fields: 6, parts: 8, fieldSize: 1024 },
     }),
   )
   submit(

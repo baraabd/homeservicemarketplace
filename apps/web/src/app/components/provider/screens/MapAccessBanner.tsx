@@ -41,6 +41,7 @@ interface Props {
  * clock reaches zero only a fresh server response can reveal the request. */
 export function MapAccessBanner({ access, ar, refresh }: Props) {
   const {
+    plan,
     activeJobs,
     maxConcurrentActiveJobs,
     canStart,
@@ -52,6 +53,9 @@ export function MapAccessBanner({ access, ar, refresh }: Props) {
     nextVisibleAt,
     directBookingEnabled,
   } = access;
+  const planName = ar ? plan?.nameAr : plan?.nameEn;
+  const planRadius = plan?.maxRadiusKm;
+  const limitedByArea = radiusKm != null && planRadius != null && radiusKm < planRadius;
   const Icon = !canStart ? LockKeyhole : mapDelayMinutes ? Clock3 : Layers;
   const busy = canQueue
     ? directBookingEnabled
@@ -73,7 +77,12 @@ export function MapAccessBanner({ access, ar, refresh }: Props) {
         className={canStart ? 'shrink-0 text-pv-accent' : 'shrink-0 text-pv-blocked'}
       />
       <div className="min-w-0 flex-1">
-        <p className="flex flex-wrap gap-x-3 font-semibold">
+        {planName && (
+          <p className="truncate font-bold text-pv-accent" title={planName}>
+            <bdi>{planName}</bdi>
+          </p>
+        )}
+        <p className="flex flex-wrap gap-x-3 font-semibold tabular-nums">
           <span>
             {ar ? 'أعمال نشطة' : 'Active jobs'}{' '}
             <bdi dir="ltr">
@@ -88,14 +97,24 @@ export function MapAccessBanner({ access, ar, refresh }: Props) {
               </bdi>
             </span>
           )}
-          {radiusKm != null && (
+          {radiusKm != null && !limitedByArea && (
             <span>
               {radiusKm} {ar ? 'كم' : 'km'}
             </span>
           )}
         </p>
+        {limitedByArea && (
+          <p className="text-pv-muted">
+            {ar
+              ? `النطاق المعتمد ${radiusKm} كم · حدّ الباقة ${planRadius} كم`
+              : `Approved area ${radiusKm} km · Plan limit ${planRadius} km`}
+          </p>
+        )}
         {!canStart && (
           <p role="status" className="text-pv-blocked">
+            {activeJobs < maxConcurrentActiveJobs && queuedJobs > 0 && (
+              <>{ar ? 'الأولوية للأعمال المنتظرة' : 'Queued jobs have priority'} · </>
+            )}
             {busy}
           </p>
         )}

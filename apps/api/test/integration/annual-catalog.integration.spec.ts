@@ -27,8 +27,8 @@ import {
         ]),
       ).toEqual([
         ['basic', 0, true, 1, 0, 3, 15, false, 1, 0],
-        ['pro', 80, true, 1, 1, 10, 0, false, 3, 0],
-        ['pro_plus', 100, true, 1, 1, 15, 0, true, 3, 0],
+        ['pro', 80, true, 3, 1, 10, 0, false, 3, 0],
+        ['pro_plus', 100, true, 3, 1, 15, 0, true, 3, 0],
         ['business', 120, true, 3, 1, null, 0, true, null, 0],
       ]);
       expect(plans.map((p) => p.specialtyApprovalMode)).toEqual([

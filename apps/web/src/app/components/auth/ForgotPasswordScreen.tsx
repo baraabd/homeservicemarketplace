@@ -3,7 +3,7 @@ import { AlertCircle, CheckCircle2, Lock, Mail, Send } from 'lucide-react';
 import { Button } from '../ds/Button';
 import { TextField } from '../ds/TextField';
 import { useLang } from '../../i18n/LanguageContext';
-import { recoveryRequestErrorMessage } from '../../../lib/auth-errors';
+import { recoveryRequestErrorMessage } from '../../../lib/password-recovery-errors';
 import {
   type AuthExperience,
   AUTH_EXPERIENCES,
