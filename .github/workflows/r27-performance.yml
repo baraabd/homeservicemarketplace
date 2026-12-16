@@ -33,8 +33,9 @@ concurrency:
 # docs/performance/post-r18/LOCAL_MEDIA_CONTROLS_20261212.md.
 # The QR card dependency is matched on both historical runtimes. See
 # docs/performance/post-r18/ANNUAL_CONTROLS_20261213.md.
+# Both controls use Vite 6.4.6 with their original application sources.
 env:
-  R27_BASELINE_SHA: fa6b6197f1c22af77846868469e5c4f09fa3ff0c
+  R27_BASELINE_SHA: 0e889d823deaab21bcc46e16609ff664546ff8bd
   R27_CANDIDATE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
 
 jobs:
