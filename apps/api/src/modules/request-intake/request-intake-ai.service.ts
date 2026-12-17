@@ -1,3 +1,4 @@
+import { readBoundedResponse } from '../../shared/read-bounded-response';
 import { Injectable, Logger } from '@nestjs/common';
 import { z } from 'zod';
 import type {
@@ -196,28 +197,6 @@ function structuredOutput(payload: unknown): unknown {
     }
   }
   return JSON.parse(texts.join('\n')) as unknown;
-}
-
-async function readBoundedResponse(response: Response): Promise<unknown> {
-  if (!response.body) throw new Error('invalid_response');
-  const reader = response.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let bytes = 0;
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      bytes += value.byteLength;
-      if (bytes > MAX_RESPONSE_BYTES) {
-        await reader.cancel();
-        throw new Error('invalid_response');
-      }
-      chunks.push(value);
-    }
-  } finally {
-    reader.releaseLock();
-  }
-  return JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown;
 }
 
 const instructions = `You help describe a home-service request, not diagnose or repair it.
@@ -436,7 +415,7 @@ export class RequestIntakeAiService {
         );
       }
       const parsed = proposalSchema.safeParse(
-        structuredOutput(await readBoundedResponse(response)),
+        structuredOutput(await readBoundedResponse(response, MAX_RESPONSE_BYTES)),
       );
       if (!parsed.success) return this.guided('invalid_response');
       const seen = new Set<string>();

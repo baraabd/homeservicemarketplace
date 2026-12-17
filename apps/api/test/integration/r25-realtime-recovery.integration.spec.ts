@@ -126,7 +126,8 @@ d('R25 two API replicas, real PostgreSQL/Redis and authorized REST recovery', ()
     APP_ENV: 'test',
     REALTIME_SOCKET_IO: true,
     VOICE_TURN_URLS: ['turns:relay.test.invalid'],
-    VOICE_TURN_SECRET: makeTestSecret('r25-turn'),
+    VOICE_TURN_TOKEN: makeTestSecret('r25-turn'),
+    VOICE_TURN_CREDENTIALS_URL: 'https://issuer.example.test/ice',
     REALTIME_ALLOW_SINGLE_INSTANCE: false,
     FRONTEND_URL: 'http://r25.test.invalid',
     CORS_ORIGINS: [],
@@ -772,38 +773,60 @@ d('R25 two API replicas, real PostgreSQL/Redis and authorized REST recovery', ()
     const conversationId = await conversation();
     const ice = (replica: Replica) =>
       request(replica.app.getHttpServer()).get('/v1/voice/ice').query({ conversationId });
-    await ice(a).expect(401);
-    await ice(b)
-      .set('Authorization', bearer(actors.get('other')!))
-      .expect(404);
-    for (const [replica, user] of [
-      [a, 'seeker'],
-      [b, 'provider'],
-    ] as const) {
-      const result = await ice(replica)
-        .set('Authorization', bearer(actors.get(user)!))
-        .expect(200);
-      expect(result.headers['cache-control']).toContain('no-store');
-      expect(result.body).toEqual({
-        iceTransportPolicy: 'relay',
+    const originalFetch = globalThis.fetch;
+    const issued: Request[] = [];
+    const issuer = jest.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = input instanceof Request ? input.url : String(input);
+      if (url !== values.VOICE_TURN_CREDENTIALS_URL) return originalFetch(input, init);
+      issued.push(new Request(input, init));
+      return Response.json({
         iceServers: [
-          {
-            urls: values.VOICE_TURN_URLS,
-            username: expect.any(String),
-            credential: expect.any(String),
-          },
+          { urls: values.VOICE_TURN_URLS, username: randomUUID(), credential: randomUUID() },
         ],
       });
-      expect(result.text).not.toContain(values.VOICE_TURN_SECRET);
+    });
+    try {
+      await ice(a).expect(401);
+      await ice(b)
+        .set('Authorization', bearer(actors.get('other')!))
+        .expect(404);
+      for (const [replica, user] of [
+        [a, 'seeker'],
+        [b, 'provider'],
+      ] as const) {
+        const result = await ice(replica)
+          .set('Authorization', bearer(actors.get(user)!))
+          .expect(200);
+        expect(result.headers['cache-control']).toContain('no-store');
+        expect(result.body).toEqual({
+          iceTransportPolicy: 'relay',
+          iceServers: [
+            {
+              urls: values.VOICE_TURN_URLS,
+              username: expect.any(String),
+              credential: expect.any(String),
+            },
+          ],
+        });
+        expect(result.text).not.toContain(values.VOICE_TURN_TOKEN);
+      }
+      const room = await prisma.conversation.findUniqueOrThrow({ where: { id: conversationId } });
+      await prisma.booking.update({ where: { id: room.bookingId }, data: { status: 'COMPLETED' } });
+      await ice(a)
+        .set('Authorization', bearer(actors.get('seeker')!))
+        .expect(404);
+      await ice(b)
+        .set('Authorization', bearer(actors.get('provider')!))
+        .expect(404);
+      expect(issued).toHaveLength(2);
+      for (const post of issued) {
+        expect(post.method).toBe('POST');
+        expect(post.headers.get('Authorization')).toBe('Bearer ' + values.VOICE_TURN_TOKEN);
+        expect(post.headers.get('Content-Type')).toContain('application/json');
+      }
+    } finally {
+      issuer.mockRestore();
     }
-    const room = await prisma.conversation.findUniqueOrThrow({ where: { id: conversationId } });
-    await prisma.booking.update({ where: { id: room.bookingId }, data: { status: 'COMPLETED' } });
-    await ice(a)
-      .set('Authorization', bearer(actors.get('seeker')!))
-      .expect(404);
-    await ice(b)
-      .set('Authorization', bearer(actors.get('provider')!))
-      .expect(404);
   });
 
   it('reserves both accounts atomically and never extends a missing peer’s lease', async () => {

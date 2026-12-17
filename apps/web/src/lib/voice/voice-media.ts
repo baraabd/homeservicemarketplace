@@ -23,7 +23,8 @@ export class VoiceMediaError extends Error {
       | 'microphone-unavailable'
       | 'forbidden'
       | 'unavailable'
-      | 'relay-required',
+      | 'relay-required'
+      | 'relay-unavailable',
   ) {
     super(reason);
   }
@@ -87,6 +88,8 @@ async function iceConfiguration(conversationId: string, signal: AbortSignal) {
     const status = response?.status;
     if (status === 503 && response?.data?.error?.details?.reason === 'VOICE_RELAY_REQUIRED')
       throw new VoiceMediaError('relay-required');
+    if (status === 503 && response?.data?.error?.details?.reason === 'VOICE_RELAY_UNAVAILABLE')
+      throw new VoiceMediaError('relay-unavailable');
     throw new VoiceMediaError(status === 403 || status === 404 ? 'forbidden' : 'unavailable');
   }
 }

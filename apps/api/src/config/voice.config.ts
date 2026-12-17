@@ -31,12 +31,25 @@ export const voiceFields = {
       (urls) => urls.length <= 4 && urls.every((url) => validEndpoint(url, 'turn')),
       'Configure at most four valid TURN endpoints.',
     ),
-  VOICE_TURN_SECRET: z
+  VOICE_TURN_CREDENTIALS_URL: z
+    .string()
+    .trim()
+    .max(1024)
+    .default('')
+    .refine((value) => {
+      if (!value) return true;
+      if (!URL.canParse(value)) return false;
+      const url = new URL(value);
+      return (
+        url.protocol === 'https:' && !url.username && !url.password && !url.search && !url.hash
+      );
+    }, 'Configure an HTTPS TURN credential endpoint without embedded credentials or query.'),
+  VOICE_TURN_TOKEN: z
     .string()
     .default('')
     .refine(
-      (value) => !value || /^\S{32,256}$/u.test(value),
-      'Configure a private TURN secret of at least 32 characters.',
+      (value) => !value || /^[!-~]{32,2048}$/u.test(value),
+      'Configure a private TURN issuer token of at least 32 characters.',
     ),
   VOICE_STUN_URL: z
     .string()

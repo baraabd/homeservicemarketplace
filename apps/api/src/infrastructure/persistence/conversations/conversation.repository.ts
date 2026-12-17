@@ -198,7 +198,7 @@ export class ConversationRepository {
         targetProviderId: true,
         status: true,
         // A withdrawn or removed quote must not fall back to a paid pre-bid inquiry.
-        _count: { select: { bids: { where: { provider } } } },
+        _count: { select: { bids: { where: { provider, requestId } } } },
         bids: {
           where: { provider, deletedAt: null, status: 'PENDING' },
           select: { id: true, providerId: true },

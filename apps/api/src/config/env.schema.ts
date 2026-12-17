@@ -567,11 +567,13 @@ const baseEnvSchema = z.object({
 // and buries a four-line behaviour change in a whole-file diff.
 export const envSchema = baseEnvSchema.superRefine((env, ctx) => {
   validateB2(env, ctx);
-  if (Boolean(env.VOICE_TURN_URLS.length) !== Boolean(env.VOICE_TURN_SECRET)) {
+  const relay = [env.VOICE_TURN_URLS.length, env.VOICE_TURN_CREDENTIALS_URL, env.VOICE_TURN_TOKEN];
+  if (relay.some(Boolean) && !relay.every(Boolean)) {
     ctx.addIssue({
       code: 'custom',
       path: ['VOICE_TURN_URLS'],
-      message: 'Configure VOICE_TURN_URLS and VOICE_TURN_SECRET together.',
+      message:
+        'Configure VOICE_TURN_URLS, VOICE_TURN_CREDENTIALS_URL and VOICE_TURN_TOKEN together.',
     });
   }
   const issue = (path: string, message: string) =>

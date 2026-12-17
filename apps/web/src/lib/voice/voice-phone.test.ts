@@ -307,17 +307,20 @@ describe('authenticated voice call lifecycle', () => {
     }
   });
 
-  it('does not send an invitation after capture denial or relay unavailability', async () => {
+  it.each([
+    ['VOICE_RELAY_REQUIRED', 'relay-required'],
+    ['VOICE_RELAY_UNAVAILABLE', 'relay-unavailable'],
+  ])('does not send an invitation after capture denial or %s', async (reason, expected) => {
     capture.mockRejectedValueOnce(new DOMException('sensitive device', 'NotAllowedError'));
     phone.start(conversationId);
     await flush();
     expect(phone.snapshot().reason).toBe('microphone-denied');
     credentials.mockRejectedValueOnce({
-      response: { status: 503, data: { error: { details: { reason: 'VOICE_RELAY_REQUIRED' } } } },
+      response: { status: 503, data: { error: { details: { reason } } } },
     });
     phone.start(conversationId);
     await flush();
-    expect(phone.snapshot().reason).toBe('relay-required');
+    expect(phone.snapshot().reason).toBe(expected);
     expect(microphone.tracks[0].stop).toHaveBeenCalledOnce();
     expect(socket.commands()).toHaveLength(0);
   });

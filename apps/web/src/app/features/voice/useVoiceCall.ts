@@ -7,12 +7,14 @@ export interface VoiceCallControls {
   startCall(peer: { conversationId: string; participantName: string }): void;
 }
 
-export const VoiceCallContext = createContext<VoiceCallControls>({
+export const idleControls: VoiceCallControls = {
   available: false,
   supported: true,
   busy: false,
   startCall: () => {},
-});
+};
+
+export const VoiceCallContext = createContext(idleControls);
 
 export function useVoiceCall() {
   return useContext(VoiceCallContext);

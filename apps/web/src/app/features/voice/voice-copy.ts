@@ -52,6 +52,7 @@ export const voiceCopy: Record<Lang, CallCopy> = {
       offline: 'انقطع الاتصال بالخادم. تحقّق من الإنترنت وحاول مجددًا.',
       busy: 'الطرف الآخر مشغول. حاول بعد قليل.',
       unavailable: 'الطرف الآخر غير متاح حاليًا.',
+      'relay-unavailable': 'تعذّر الاتصال بخادم المكالمات. أعد المحاولة لاحقًا أو أرسل رسالة.',
       'relay-required': 'خادم المكالمات غير مهيّأ بعد. يمكنك استخدام الرسائل حاليًا.',
       forbidden: 'لم تعد المكالمات متاحة لهذا الطلب.',
       'microphone-denied': 'اسمح باستخدام الميكروفون من إعدادات الموقع في المتصفح، ثم أعد الاتصال.',
@@ -94,6 +95,7 @@ export const voiceCopy: Record<Lang, CallCopy> = {
       offline: 'Connection lost. Check your internet connection and try again.',
       busy: 'The other person is busy. Try again later.',
       unavailable: 'The other person is unavailable right now.',
+      'relay-unavailable': 'The call relay is unavailable. Try again later or send a message.',
       'relay-required': 'The call relay is not set up yet. You can still send a message.',
       forbidden: 'Calls are no longer available for this request.',
       'microphone-denied':

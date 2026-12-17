@@ -23,6 +23,7 @@ export type VoiceReason =
   | 'busy'
   | 'unavailable'
   | 'relay-required'
+  | 'relay-unavailable'
   | 'forbidden'
   | 'microphone-denied'
   | 'microphone-unavailable'

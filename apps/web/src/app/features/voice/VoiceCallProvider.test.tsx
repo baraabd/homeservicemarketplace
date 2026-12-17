@@ -35,7 +35,7 @@ function Surface({ enabled = true }: { enabled?: boolean }) {
   );
 }
 
-beforeEach(() => {
+beforeEach(async () => {
   call = {
     phase: 'idle',
     conversationId: 'conversation',
@@ -54,6 +54,11 @@ beforeEach(() => {
     dismiss: vi.fn(),
   };
   vi.mocked(useVoiceCalls).mockImplementation(() => call);
+  // Let the real signed-in chunk finish loading before using fake timers.
+  const warmup = render(<Surface />);
+  await waitFor(() => expect(screen.getByTestId('start')).toBeEnabled());
+  warmup.unmount();
+  vi.mocked(useVoiceCalls).mockClear();
 });
 
 afterEach(() => {
@@ -69,6 +74,7 @@ describe('voice call controls', () => {
     const { rerender } = render(<Surface enabled={false} />);
     const button = screen.getByTestId('start');
     expect(button).toBeDisabled();
+    expect(useVoiceCalls).not.toHaveBeenCalled();
     call.ready = false;
     rerender(<Surface />);
     expect(button).toBeDisabled();
