@@ -1,7 +1,12 @@
 'use strict';
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { reviewEnvironment, reviewOptions, runReview } = require('./review-runtime.cjs');
+const {
+  probeScanner,
+  reviewEnvironment,
+  reviewOptions,
+  runReview,
+} = require('./review-runtime.cjs');
 const base = {
   CLAMAV_HOST: 'scanner.example.test',
   CLAMAV_TLS_DIR: '/private/tls',
@@ -81,7 +86,7 @@ test('forces B2 with remote scanning even if an old shell selected local or S3',
   }
 });
 
-test('refuses incomplete B2 or online scanner configuration without revealing data', () => {
+test('strict mode refuses incomplete B2 or online scanner configuration without revealing data', () => {
   for (const key of [
     'B2_BUCKET',
     'B2_KEY_ID',
@@ -90,7 +95,7 @@ test('refuses incomplete B2 or online scanner configuration without revealing da
     'CLAMAV_TLS_DIR',
   ]) {
     assert.throws(
-      () => reviewEnvironment({ ...base, [key]: '' }),
+      () => reviewEnvironment({ ...base, [key]: '' }, {}, { requireScanner: true }),
       (error) => error.message.includes(key) && !error.message.includes('fixture'),
     );
   }
@@ -146,8 +151,8 @@ test('the explicit review command launches only the API after online and B2 chec
 test('manual ShamCash command verifies private storage without scanner credentials or a live database', async () => {
   const environment = { ...base, CLAMAV_HOST: '', CLAMAV_TLS_DIR: '' };
   const launches = [];
-  const verify = async (settings, manual) => {
-    assert.equal(manual, true);
+  const verify = async (settings, skipScanner) => {
+    assert.equal(skipScanner, true);
     assert.equal(settings.STORAGE_DRIVER, 'b2');
     assert.equal(settings.ANNUAL_SHAMCASH_MANUAL_REVIEW, 'true');
     assert.equal(settings.EVIDENCE_SCANNER_DRIVER, 'none');
@@ -194,14 +199,17 @@ test('manual ShamCash command verifies private storage without scanner credentia
     { APP_ENV: 'prod' },
     { DATABASE_URL: 'postgres://host/db' },
   ]) {
-    assert.throws(() => reviewEnvironment({ ...environment, ...change }, {}, true));
+    assert.throws(() => reviewEnvironment({ ...environment, ...change }, {}, { manual: true }));
   }
 });
 
-test('manual checkout tolerates incomplete scanner settings but scanned review never falls back', () => {
+test('manual checkout tolerates incomplete scanner settings and strict review never falls back', () => {
   const partial = { ...base, CLAMAV_TLS_DIR: '', ANNUAL_SHAMCASH_MANUAL_REVIEW: 'true' };
-  assert.equal(reviewEnvironment(partial, {}, true).EVIDENCE_SCANNER_DRIVER, 'none');
-  assert.throws(() => reviewEnvironment(partial), /online-scanner-required/);
+  assert.equal(reviewEnvironment(partial, {}, { manual: true }).EVIDENCE_SCANNER_DRIVER, 'none');
+  assert.throws(
+    () => reviewEnvironment(partial, {}, { requireScanner: true }),
+    /online-scanner-required/,
+  );
   const scanned = reviewEnvironment({ ...base, ANNUAL_SHAMCASH_MANUAL_REVIEW: 'true' });
   assert.equal(scanned.ANNUAL_SHAMCASH_MANUAL_REVIEW, 'false');
   assert.equal(scanned.EVIDENCE_SCANNER_DRIVER, 'clamav');
@@ -209,9 +217,12 @@ test('manual checkout tolerates incomplete scanner settings but scanned review n
 
 test('only an explicit local manual command may request migration', () => {
   assert.deepEqual(reviewOptions([]), {});
+  assert.deepEqual(reviewOptions(['--require-scanner']), { requireScanner: true });
   assert.deepEqual(reviewOptions(['--manual-shamcash']), { manual: true, apply: false });
   for (const args of [
     ['--migrate'],
+    ['--require-scanner', '--manual-shamcash'],
+    ['--require-scanner', '--migrate'],
     ['--manual-shamcash', '--unknown'],
     ['--manual-shamcash', '--migrate', '--migrate'],
   ])
@@ -298,4 +309,167 @@ test('manual startup on an unbuilt checkout gives a safe recovery command', asyn
     }),
     { message: 'review-runtime-build-required. Stop the API and run pnpm b2:prepare.' },
   );
+});
+
+test('default review checks B2 and pauses only scanning across the dev:clean restart', async (t) => {
+  const fs = require('node:fs/promises');
+  const path = require('node:path');
+  const { localApiLaunch } = require('./start-api.cjs');
+  const root = await fs.mkdtemp(path.join(require('node:os').tmpdir(), 'hsm-scan-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  await fs.mkdir(path.join(root, 'apps/api'), { recursive: true });
+  const file = path.join(root, 'apps/api/.env.local');
+  const contents = Object.entries(base)
+    .map(([k, v]) => k + '=' + v)
+    .join('\n');
+  await fs.writeFile(file, contents);
+  for (const overrides of [
+    { CLAMAV_HOST: '', CLAMAV_TLS_DIR: '' },
+    { CLAMAV_HOST: '  ' },
+    { CLAMAV_TLS_DIR: '' },
+  ]) {
+    const environment = Object.freeze({
+      ...overrides,
+      EVIDENCE_SCANNER_DRIVER: 'clamav',
+      EVIDENCE_SCAN_WORKER_ENABLED: 'true',
+      VERIFICATION_ENFORCED: 'true',
+      WORK_ACCESS_ENFORCED: 'true',
+      ANNUAL_SHAMCASH_MANUAL_REVIEW: 'true',
+    });
+    let child;
+    const steps = [];
+    const runtime = {
+      root,
+      environment,
+      verify: async (settings, skipScanner) => {
+        assert.equal(skipScanner, true);
+        assert.equal(settings.STORAGE_DRIVER, 'b2');
+        assert.equal(settings.B2_APPLICATION_KEY, base.B2_APPLICATION_KEY);
+        steps.push('storage');
+      },
+      verifyDatabase: () => assert.fail('Manual review was not requested'),
+      warn: (message) => {
+        assert.match(message, /Unscanned identity documents stay locked/);
+        assert.doesNotMatch(message, /fixture|private|example\.test/);
+        for (const key of Object.keys(overrides)) assert.ok(message.includes(key));
+        steps.push('notice');
+      },
+      launch: (_command, _args, env) => {
+        child = env;
+        steps.push('launch');
+      },
+    };
+    await runReview(runtime);
+    assert.deepEqual(steps, ['storage', 'notice', 'launch']);
+    const { env } = await localApiLaunch({ root, environment: child, args: ['--clean'] });
+    assert.equal(env.CLAMAV_HOST, '');
+    assert.equal(env.CLAMAV_TLS_DIR, '');
+    assert.equal(env.EVIDENCE_SCANNER_DRIVER, 'none');
+    assert.equal(env.EVIDENCE_SCAN_WORKER_ENABLED, 'false');
+    assert.equal(env.STORAGE_DRIVER, 'b2');
+    assert.equal(env.B2_APPLICATION_KEY, undefined);
+    assert.equal(env.ANNUAL_SHAMCASH_MANUAL_REVIEW, 'false');
+    assert.equal(env.VERIFICATION_ENFORCED, 'true');
+    assert.equal(env.WORK_ACCESS_ENFORCED, 'true');
+    assert.equal(await fs.readFile(file, 'utf8'), contents);
+    await assert.rejects(
+      runReview({ ...runtime, requireScanner: true }),
+      /online-scanner-required/,
+    );
+    await assert.rejects(
+      runReview({
+        ...runtime,
+        verify: async () => {
+          throw new Error('B2 denied');
+        },
+      }),
+      /B2 denied/,
+    );
+    assert.equal(steps.length, 3);
+  }
+});
+
+test('bad client setup pauses scanning, transient outages leave retries enabled, strict startup stops on either', async () => {
+  class InvalidClient {
+    constructor() {
+      throw new Error('secret file path');
+    }
+  }
+  class Unavailable {
+    async ping() {
+      throw new Error('secret gateway');
+    }
+  }
+  class FailedScan {
+    async ping() {
+      return 'PONG\0';
+    }
+    async scan() {
+      return { state: 'FAILED' };
+    }
+  }
+  class FlaggedSample extends FailedScan {
+    async scan() {
+      return { state: 'INFECTED', signature: 'secret' };
+    }
+  }
+  for (const [Scanner, override, paused] of [
+    [FlaggedSample, {}, true],
+    [InvalidClient, {}, true],
+    [Unavailable, { CLAMAV_PORT: '65536' }, true],
+    [Unavailable, { CLAMAV_TIMEOUT_MS: '-1' }, true],
+    [Unavailable, {}, false],
+    [FailedScan, {}, false],
+  ]) {
+    const launches = [];
+    const warnings = [];
+    const runtime = {
+      environment: { ...base, ...override },
+      verify: async (values, skipScanner) => {
+        assert.equal(skipScanner, false);
+        return probeScanner(values, Scanner);
+      },
+      launch: (_command, _args, env) => launches.push(env),
+      warn: (message) => warnings.push(message),
+    };
+    await runReview(runtime);
+    assert.equal(warnings.length, 1);
+    assert.doesNotMatch(warnings[0], /secret|fixture|example\.test/);
+    assert.match(warnings[0], paused ? /Scanning paused/ : /will retry/);
+    assert.equal(launches[0].EVIDENCE_SCANNER_DRIVER, paused ? 'none' : 'clamav');
+    assert.equal(launches[0].EVIDENCE_SCAN_WORKER_ENABLED, String(!paused));
+    assert.equal(launches[0].CLAMAV_HOST, paused ? '' : base.CLAMAV_HOST);
+    assert.equal(launches[0].CLAMAV_TLS_DIR, paused ? '' : base.CLAMAV_TLS_DIR);
+    assert.equal(launches[0].ANNUAL_SHAMCASH_MANUAL_REVIEW, 'false');
+    await assert.rejects(
+      runReview({ ...runtime, requireScanner: true }),
+      /online-scanner-(invalid|unavailable|alert)/,
+    );
+    assert.equal(launches.length, 1);
+  }
+});
+
+test('strict launch requires a successful ping and a clean synthetic scan', async () => {
+  const events = [];
+  class Ready {
+    async ping() {
+      events.push('ping');
+      return 'PONG\0';
+    }
+    async scan({ assetId, bytes }) {
+      events.push([assetId, bytes.toString()]);
+      return { state: 'CLEAN' };
+    }
+  }
+  await runReview({
+    environment: base,
+    requireScanner: true,
+    verify: async (values, skipScanner) => {
+      assert.equal(skipScanner, false);
+      return probeScanner(values, Ready);
+    },
+    warn: () => assert.fail('Unexpected warning'),
+    launch: (_command, _args, env) => events.push(env.EVIDENCE_SCANNER_DRIVER),
+  });
+  assert.deepEqual(events, ['ping', ['readiness', 'HSM scanner readiness check'], 'clamav']);
 });
