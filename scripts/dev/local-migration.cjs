@@ -13,7 +13,7 @@ class DatabaseProblem extends Error {}
 
 // Prisma deploy applies ALL pending migrations. Never use this shortcut to
 // apply other schema changes, initialize an empty DB or repair failed history.
-async function assertOnlyPending(client, migration) {
+async function assertOnlyPending(client, migration, prerequisite) {
   let rows;
   try {
     rows = await client.$queryRaw`
@@ -30,10 +30,12 @@ async function assertOnlyPending(client, migration) {
       'PostgreSQL migration history contains an unfinished migration. Check Prisma migrate status.',
     );
   const applied = new Set(rows.map((row) => row.name));
-  if (applied.has(migration))
+  if (
+    applied.has(migration) ||
+    (prerequisite && applied.has(prerequisite.migration) && !(await prerequisite.probe(client)))
+  )
     throw new DatabaseProblem(
-      migration +
-        ' is recorded but its database check failed. Inspect the database and schema for drift.',
+      'A migration is recorded but its database check failed. Inspect the database and schema for drift.',
     );
   const dirs = await fs.readdir(path.join(DATABASE, 'prisma/migrations'), { withFileTypes: true });
   const names = new Set(dirs.filter((dir) => dir.isDirectory()).map((dir) => dir.name));
@@ -42,14 +44,16 @@ async function assertOnlyPending(client, migration) {
     !applied.size ||
     applied.size !== rows.length ||
     [...applied].some((name) => !names.has(name)) ||
-    pending.length !== 1 ||
-    pending[0] !== migration
+    !pending.includes(migration) ||
+    pending.some((name) => name !== migration && name !== prerequisite?.migration)
   )
     throw new DatabaseProblem(
       'Expected only ' +
         migration +
+        (prerequisite ? ' and optionally its prerequisite ' + prerequisite.migration : '') +
         ' to be pending. Review Prisma migrate status and the API database before deploying.',
     );
+  return pending.sort().join(', ');
 }
 
 function deploy(databaseUrl) {
@@ -84,7 +88,7 @@ function deploy(databaseUrl) {
 async function checkLocalMigration(
   client,
   settings,
-  { migration, probe, label, command, code },
+  { migration, prerequisite, probe, label, command, code },
   { apply = false, log = console.log, migrate = deploy } = {},
 ) {
   assertLocalDevelopmentTarget(settings);
@@ -113,12 +117,12 @@ async function checkLocalMigration(
         ')',
     );
     if (!(await probe(client))) {
-      await assertOnlyPending(client, migration);
+      const pending = await assertOnlyPending(client, migration, prerequisite);
       if (!apply)
         throw new DatabaseProblem(
-          `${code ? code + '. ' : ''}${label} is missing. Only ${migration} is pending. Run ${command}.`,
+          `${code ? code + '. ' : ''}${label} is missing. Pending: ${pending}. Run ${command}.`,
         );
-      log('Applying ' + migration + ' to local PostgreSQL.');
+      log('Applying ' + pending + ' to local PostgreSQL.');
       await client.$disconnect();
       await migrate(settings.DATABASE_URL);
       await client.$connect();

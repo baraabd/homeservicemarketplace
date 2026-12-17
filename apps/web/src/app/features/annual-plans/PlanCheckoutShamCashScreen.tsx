@@ -22,6 +22,7 @@ import {
   checkoutMethods,
   collectionHold,
   defaultMethod,
+  manualReviewConfirmation,
   missingMethod,
   manualReviewHold,
   planHold,
@@ -56,7 +57,7 @@ function SubscriptionView({
   const { current, plans, payments, countryCode } = account;
   const client = useQueryClient();
   const [choice, setChoice] = useState<Choice>();
-  const [message, setMessage] = useState<'basic' | 'proof'>();
+  const [message, setMessage] = useState<'basic' | 'proof' | 'manual'>();
   const pending = payments.proofs.find((p) => p.status === 'pending_review');
   const latest = payments.proofs[0];
   const methods = checkoutMethods(account, choice?.plan);
@@ -115,8 +116,8 @@ function SubscriptionView({
     );
     setChoice(undefined);
   };
-  const onSubmitted = async () => {
-    setMessage(choice?.plan.code === 'basic' ? 'basic' : 'proof');
+  const onSubmitted = async (manualReview?: boolean) => {
+    setMessage(choice?.plan.code === 'basic' ? 'basic' : manualReview ? 'manual' : 'proof');
     await client.invalidateQueries({ queryKey: annualKeys.mine(userId) });
     setChoice(undefined);
   };
@@ -135,9 +136,16 @@ function SubscriptionView({
     );
   if (refreshFailed)
     return (
-      <p role="alert" className="ap-notice ap-bad">
-        {hold}
-      </p>
+      <>
+        {message === 'manual' && (
+          <p role="status" className="ap-notice ap-good">
+            {manualReviewConfirmation(lang)}
+          </p>
+        )}
+        <p role="alert" className="ap-notice ap-bad">
+          {hold}
+        </p>
+      </>
     );
   return (
     <>

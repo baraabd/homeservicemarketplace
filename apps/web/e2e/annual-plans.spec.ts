@@ -241,7 +241,7 @@ test('Arabic ShamCash checkout submits a multipart receipt for manual review wit
         next: null,
         scannerReady: false,
         manualReviewEnabled: true,
-        proofs: submitted ? [pendingShamCash] : [],
+        proofs: submitted ? [{ ...pendingShamCash, manualReview: true }] : [],
       },
     });
   });
@@ -254,6 +254,7 @@ test('Arabic ShamCash checkout submits a multipart receipt for manual review wit
   await expectNoHorizontalPageOverflow(page);
   await upgrade.click();
   await expect(page.getByText(/استخدم إيصالًا تجريبيًا/)).toBeVisible();
+  await expect(page.getByText('مراجعة يدوية للإيصال')).toBeVisible();
   await expect(page.getByRole('img', { name: 'رمز التحويل عبر شام كاش' })).toBeVisible();
   await page.getByLabel('مرجع التحويل').fill(pendingShamCash.transactionRef);
   await page.getByLabel(/صورة الإيصال/).setInputFiles({
@@ -267,7 +268,8 @@ test('Arabic ShamCash checkout submits a multipart receipt for manual review wit
   await expect(confirmation).toBeChecked();
   await expectNoHorizontalPageOverflow(page);
   await page.getByRole('button', { name: 'إرسال الإيصال للمراجعة' }).click();
-  await expect(page.getByText('قيد المراجعة').first()).toBeVisible();
+  await expect(page.getByText('قيد المراجعة اليدوية').first()).toBeVisible();
+  await expect(page.getByText(/استلمنا إيصالك للمراجعة اليدوية/)).toContainText('لا تدفع مرة أخرى');
   await expect(upgrade).toBeDisabled();
   expect(submitted).toContain(pendingShamCash.transactionRef);
   expect(submitted).toContain('name="methodId"\r\n\r\nshamcash');
@@ -502,7 +504,7 @@ test('Arabic Finance verifies ShamCash against the company statement and approve
   page,
 }) => {
   await seedLanguage(page, 'ar');
-  const proof = { ...pendingShamCash, manualApproval: true };
+  const proof = { ...pendingShamCash, manualApproval: true, manualReview: true };
   await stubApi(page, {
     me: signedInAdmin(),
     extra: {
@@ -510,6 +512,7 @@ test('Arabic Finance verifies ShamCash against the company statement and approve
       '/admin/annual-plans': {
         paymentMode: 'SANDBOX',
         manualReviewEnabled: true,
+        manualFallbackAvailable: true,
         scannerReady: false,
         plans,
         shamCash,
@@ -535,6 +538,8 @@ test('Arabic Finance verifies ShamCash against the company statement and approve
   });
   await page.goto('/admin/financials');
   await expect(page.getByText('المهنيون بانتظار التفعيل')).toContainText('1');
+  await expect(page.getByText('المراجعة اليدوية مفعّلة تلقائيًا')).toBeVisible();
+  await expect(page.getByText('قيد المراجعة اليدوية')).toBeVisible();
   await page.getByRole('button', { name: 'عرض الإيصال ومراجعته' }).click();
   await page.getByLabel('مرجع الدفعة الواردة').fill(proof.transactionRef);
   await page.getByLabel('المبلغ المستلم بالدولار').fill('80');

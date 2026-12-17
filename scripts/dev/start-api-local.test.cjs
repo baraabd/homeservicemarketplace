@@ -229,11 +229,23 @@ test('native dev never selects disk when B2 is incomplete or changes a remote da
     { B2_KEY_ID: '' },
     { B2_BUCKET: '' },
     { B2_APPLICATION_KEY: '' },
-    { CLAMAV_HOST: 'scanner.example.test' },
     { DATABASE_URL: 'postgresql://remote.example.test/hsm' },
     { DATABASE_URL: 'postgresql://localhost/hsm?hostaddr=198.51.100.1' },
     { NODE_ENV: 'test' },
   ]) {
     await assert.rejects(localApiLaunch({ root, environment }), /B2 settings|review-runtime-/);
+  }
+});
+
+test('development startup keeps B2 and suspends the scan worker on partial scanner configuration', async (t) => {
+  const root = await fixture(t);
+  for (const environment of [
+    { CLAMAV_HOST: 'scanner.example.test' },
+    { CLAMAV_TLS_DIR: '/private' },
+  ]) {
+    const { env } = await localApiLaunch({ root, environment });
+    assert.equal(env.STORAGE_DRIVER, 'b2');
+    assert.equal(env.EVIDENCE_SCANNER_DRIVER, 'none');
+    assert.equal(env.EVIDENCE_SCAN_WORKER_ENABLED, 'false');
   }
 });

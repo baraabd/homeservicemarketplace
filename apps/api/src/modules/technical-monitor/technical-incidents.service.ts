@@ -24,6 +24,7 @@ import { NotificationsService } from '../notifications/notifications.service';
 import {
   canDeferFromOccurrence,
   normalizeTechnicalApplication,
+  RECEIPT_SCANNER_DIAGNOSTICS,
   resolveTechnicalApplication,
   sanitizeDiagnostics,
   sanitizeServerDiagnosticCode,
@@ -53,6 +54,7 @@ type IncidentRow = TechnicalIncident & { assignee?: MemberRow | null; occurrence
 export class TechnicalIncidentsService implements OnModuleDestroy {
   private readonly logger = new Logger(TechnicalIncidentsService.name);
   private readonly pendingCaptures = new Set<Promise<void>>();
+  private readonly lastEventKeys = new Map<string, string>();
   private stopping = false;
 
   constructor(
@@ -61,12 +63,37 @@ export class TechnicalIncidentsService implements OnModuleDestroy {
     private readonly notifications: NotificationsService,
   ) {}
 
+  /** An outage can be observed on a successful checkout. Do not report the
+   * provider's identity, payment, receipt, raw scanner response or an HTTP error. */
+  captureReceiptScannerFailure(
+    reason: keyof typeof RECEIPT_SCANNER_DIAGNOSTICS = 'UNAVAILABLE',
+  ): void {
+    this.captureBestEffort({
+      source: 'SERVER',
+      application: 'PROVIDER',
+      route: '/v1/me/annual-plans/payments',
+      code: 'DEPENDENCY_UNAVAILABLE',
+      diagnosticCode: RECEIPT_SCANNER_DIAGNOSTICS[reason],
+    });
+  }
+
   /** Reporting never replaces an original application response or recursively reports itself. */
   captureBestEffort(input: TechnicalFailureInput): void {
-    if (this.stopping || this.pendingCaptures.size >= 32 || !sanitizeFailure(input)) return;
+    if (this.stopping || this.pendingCaptures.size >= 32) return;
+    const safe = sanitizeFailure(input);
+    if (!safe) return;
+    // Avoid a database write for every readiness poll. Only server-allowlisted
+    // scanner codes can occupy a slot. Retry on the next poll if recording fails.
+    const { coalesceBy, eventKey } = safe;
+    if (coalesceBy) {
+      if (this.lastEventKeys.get(coalesceBy) === eventKey) return;
+      this.lastEventKeys.set(coalesceBy, eventKey);
+    }
     const pending = this.record(input)
       .then(() => undefined)
       .catch(() => {
+        if (coalesceBy && this.lastEventKeys.get(coalesceBy) === eventKey)
+          this.lastEventKeys.delete(coalesceBy);
         this.logger.warn({ msg: 'technical.incident.capture_unavailable' });
       })
       .finally(() => {

@@ -77,12 +77,12 @@ function nativeSettings(values, { requireScanner = false, review = false } = {})
     storage.ANNUAL_SHAMCASH_MANUAL_REVIEW = 'true';
   const missingScanner = missingScannerSettings(values);
   if (missingScanner.length) {
-    const canPause = review || storage.ANNUAL_SHAMCASH_MANUAL_REVIEW === 'true';
-    if (requireScanner || (!canPause && missingScanner.length === 1))
+    if (requireScanner)
       throw new Error(
         'review-runtime-online-scanner-required. ' + scannerSetupMessage(missingScanner),
       );
-    if (canPause) return { ...storage, ...pausedScanner };
+    if (review || missingScanner.length === 1 || storage.ANNUAL_SHAMCASH_MANUAL_REVIEW === 'true')
+      return { ...storage, ...pausedScanner };
     return { ...storage, EVIDENCE_SCANNER_DRIVER: 'none', EVIDENCE_SCAN_WORKER_ENABLED: 'false' };
   }
   return {
@@ -173,7 +173,7 @@ async function probeScanner(values, Scanner) {
   };
 }
 
-async function verifyOnline(values, skipScanner = false) {
+function loadChecks(skipScanner) {
   const build = path.join(ROOT, 'apps/api/dist');
   let Scanner, access, checkAccess;
   try {
@@ -188,8 +188,16 @@ async function verifyOnline(values, skipScanner = false) {
   } catch {
     throw new Error('review-runtime-build-required. Run pnpm b2:prepare.');
   }
+  return { Scanner, verifyStorage: (config) => checkAccess(config, access) };
+}
+
+async function verifyOnline(
+  values,
+  skipScanner = false,
+  { Scanner, verifyStorage } = loadChecks(skipScanner),
+) {
   try {
-    await checkAccess({ get: (name) => values[name] }, access);
+    await verifyStorage({ get: (name) => values[name] });
   } catch {
     throw new Error('review-runtime-b2-unavailable. Run node scripts/dev/check-b2.cjs --access.');
   }
@@ -210,7 +218,12 @@ async function verifyManualDatabase(values, apply, root) {
     readiness = require(
       path.join(root, 'apps/api/dist/modules/annual-plans/shamcash-readiness.js'),
     );
-    if (!readiness.SHAMCASH_MIGRATION || typeof readiness.shamCashSchemaReady !== 'function')
+    if (
+      !readiness.SHAMCASH_MIGRATION ||
+      typeof readiness.shamCashSchemaReady !== 'function' ||
+      !readiness.ANNUAL_RECEIPT_MIGRATION ||
+      typeof readiness.annualReceiptSchemaReady !== 'function'
+    )
       throw new Error();
     client = new PrismaClient({ datasourceUrl: values.DATABASE_URL, log: [] });
   } catch {
@@ -221,10 +234,14 @@ async function verifyManualDatabase(values, apply, root) {
       client,
       values,
       {
-        migration: readiness.SHAMCASH_MIGRATION,
-        probe: readiness.shamCashSchemaReady,
-        label: 'ShamCash manual review schema',
-        command: 'pnpm dev:review --manual-shamcash --migrate',
+        migration: readiness.ANNUAL_RECEIPT_MIGRATION,
+        prerequisite: {
+          migration: readiness.SHAMCASH_MIGRATION,
+          probe: readiness.shamCashSchemaReady,
+        },
+        probe: readiness.annualReceiptSchemaReady,
+        label: 'Annual receipt review schema',
+        command: 'pnpm dev:review --migrate-receipts',
       },
       { apply },
     );
@@ -239,6 +256,7 @@ async function verifyManualDatabase(values, apply, root) {
 
 function reviewOptions(args) {
   if (!args.length) return {};
+  if (args.length === 1 && args[0] === '--migrate-receipts') return { apply: true };
   if (args.length === 1 && args[0] === '--require-scanner') return { requireScanner: true };
   if (
     args[0] !== '--manual-shamcash' ||
@@ -246,7 +264,7 @@ function reviewOptions(args) {
     (args.length === 2 && args[1] !== '--migrate')
   )
     throw new Error(
-      'review-runtime-usage. Run pnpm dev:review [--require-scanner | --manual-shamcash [--migrate]]',
+      'review-runtime-usage. Run pnpm dev:review [--require-scanner | --migrate-receipts | --manual-shamcash [--migrate]]',
     );
   return { manual: true, apply: args.length === 2 };
 }
@@ -274,9 +292,14 @@ async function runReview({
       api.EVIDENCE_SCAN_WORKER_ENABLED === 'true'
         ? 'The worker will retry pending documents.'
         : 'Scanning paused. Configure online ClamAV and restart with pnpm dev:review --require-scanner.';
-    warn('WARN ' + reason + ' Unscanned identity documents stay locked. ' + recovery);
+    warn(
+      'WARN ' +
+        reason +
+        ' Unscanned identity documents stay locked. Eligible annual receipts go to manual review. ' +
+        recovery,
+    );
   }
-  if (manual) await verifyDatabase({ ...values, ...api }, apply, root);
+  await verifyDatabase({ ...values, ...api }, apply, root);
   launch('pnpm', ['--filter', '@homeservicemarketplace/api', 'dev:clean'], api);
 }
 

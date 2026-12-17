@@ -61,6 +61,7 @@ async function start(
   lang = 'en',
   manualReviewEnabled = false,
   manualReviewBlocked = false,
+  manualFallbackAvailable = false,
 ) {
   localStorage.setItem('hsm.lang', lang);
   const catalog = {
@@ -72,6 +73,7 @@ async function start(
     scannerReady: false,
     manualReviewEnabled,
     manualReviewBlocked,
+    manualFallbackAvailable,
   };
   mock.onGet(admin).reply(200, catalog);
   mock.onPut(admin + '/methods').reply((request) => {
@@ -110,6 +112,19 @@ async function save() {
 }
 
 describe('Annual payment settings', () => {
+  it('shows the automatic review notice across countries with a shortcut to receipts', async () => {
+    await start([payment], 'ar', true, false, true);
+    expect(screen.getByText('المراجعة اليدوية مفعّلة تلقائيًا')).toBeVisible();
+    fill('بلد المهني', 'SA');
+    expect(screen.queryByText(/فحص الإيصالات متوقف/)).toBeNull();
+    expect(screen.getByText(/مراقبة الأخطاء/)).toBeVisible();
+    expect(screen.queryByRole('link', { name: 'فتح مراقبة الأخطاء' })).toBeNull();
+    fireEvent.click(button('مراجعة طلبات الشراء'));
+    expect(await screen.findByText('طلبات شراء الباقات')).toBeVisible();
+    expect(screen.getByText('المراجعة اليدوية مفعّلة تلقائيًا')).toBeVisible();
+    expect(mock.history.post).toHaveLength(0);
+  });
+
   it('explains company verification and keeps QR controls available in manual mode', async () => {
     await start([], 'ar', true);
     expect(screen.queryByText(/فحص الإيصالات متوقف/)).toBeNull();

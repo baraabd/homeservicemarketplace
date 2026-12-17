@@ -3,6 +3,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import type { TechnicalIncidentOccurrence } from '@homeservicemarketplace/contracts';
 import { LanguageProvider } from '../../i18n/LanguageContext';
 import { IncidentDiagnostics } from './IncidentDiagnostics';
+import { diagnosticGuidance } from './technical-copy';
 
 const occurrence: TechnicalIncidentOccurrence = {
   id: 'occurrence-1',
@@ -23,6 +24,38 @@ afterEach(() => {
 });
 
 describe('technical occurrence diagnostics', () => {
+  it.each(['DISABLED', 'UNAVAILABLE', 'TIMEOUT'])(
+    'guides staff to manual review when scanner reports %s',
+    (reason) => {
+      const diagnosticCode = 'RECEIPT_SCANNER_' + reason;
+      render(
+        <IncidentDiagnostics
+          incident={{
+            code: 'DEPENDENCY_UNAVAILABLE',
+            route: '/v1/me/annual-plans/payments',
+            occurrences: [
+              {
+                ...occurrence,
+                application: 'PROVIDER',
+                statusCode: null,
+                requestId: null,
+                diagnostics: undefined,
+                diagnosticCode,
+              },
+            ],
+            hasMoreOccurrences: false,
+          }}
+        />,
+      );
+      expect(screen.getByText(diagnosticCode)).toBeVisible();
+      expect(screen.getByText(/ClamAV.*manual review.*Financials.*Receipts/)).toBeVisible();
+      expect(
+        diagnosticGuidance('DEPENDENCY_UNAVAILABLE', { ...occurrence, diagnosticCode }, 'ar'),
+      ).toMatch(/ClamAV.*المراجعة اليدوية.*الماليات.*طلبات الشراء/);
+      expect(screen.queryByText('HTTP status')).not.toBeInTheDocument();
+    },
+  );
+
   it('connects network details to the exact occurrence and copies only its reference', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     vi.stubGlobal('navigator', { clipboard: { writeText } });

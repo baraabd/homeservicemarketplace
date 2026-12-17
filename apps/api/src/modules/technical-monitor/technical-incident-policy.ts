@@ -96,6 +96,7 @@ const ROUTE_SEGMENTS = new Set([
   'money',
   'subscriptions',
   'payments',
+  'annual-plans',
   'plans',
   'invoices',
   'refunds',
@@ -228,10 +229,17 @@ export function resolveTechnicalApplication(
   return 'UNKNOWN';
 }
 
+export const RECEIPT_SCANNER_DIAGNOSTICS = {
+  DISABLED: 'RECEIPT_SCANNER_DISABLED',
+  UNAVAILABLE: 'RECEIPT_SCANNER_UNAVAILABLE',
+  TIMEOUT: 'RECEIPT_SCANNER_TIMEOUT',
+} as const;
+
 /** Only authored, bounded fault categories are useful outside server logs. */
 export function sanitizeServerDiagnosticCode(value: unknown): string | null {
   return typeof value === 'string' &&
     [
+      ...Object.values(RECEIPT_SCANNER_DIAGNOSTICS),
       'MEDIA_STORAGE_MISCONFIGURED',
       'MEDIA_STORAGE_ACCESS_DENIED',
       'MEDIA_STORAGE_UNAVAILABLE',
@@ -373,17 +381,24 @@ export function sanitizeFailure(input: TechnicalFailureInput) {
   const release = input.release && /^[a-f0-9]{7,64}$/i.test(input.release) ? input.release : null;
   const diagnosticCode =
     input.source === 'SERVER' ? sanitizeServerDiagnosticCode(input.diagnosticCode) : null;
+  // Keep the scanner outage separate from other errors on the payments route.
+  // All replicas observing a given cause share a single event per five minutes.
+  const scanner = diagnosticCode?.startsWith('RECEIPT_SCANNER_');
   const fingerprint = createHash('sha256')
-    .update(JSON.stringify([route, code]))
+    .update(JSON.stringify(scanner ? [route, code, 'receipt-scanner'] : [route, code]))
     .digest('hex');
-  const eventKey = createHash('sha256')
-    .update(JSON.stringify([input.actorUserId ?? null, requestId ?? randomUUID()]))
-    .digest('hex');
+  const event = scanner
+    ? [diagnosticCode, Math.floor(Date.now() / 300_000)]
+    : [input.actorUserId ?? null, requestId ?? randomUUID()];
+  const eventKey = createHash('sha256').update(JSON.stringify(event)).digest('hex');
   const priority: TechnicalIncidentPriority =
     onboardingStep || route.includes('/provider/onboarding') ? 'CRITICAL' : 'HIGH';
-  const title = `${failureTitle(route, operation, onboardingStep)} · ${code}`;
+  const title = scanner
+    ? `تعطل الفحص الآلي لإيصالات الباقات السنوية · ${code}`
+    : `${failureTitle(route, operation, onboardingStep)} · ${code}`;
   return {
     route,
+    coalesceBy: scanner ? diagnosticCode : null,
     application,
     code,
     onboardingStep,

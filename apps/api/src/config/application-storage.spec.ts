@@ -1,5 +1,5 @@
 import { applicationStorage } from './application-storage';
-import { onlineScannerOptions } from './online-clamav';
+import * as clamav from './online-clamav';
 import { ClamAvMalwareScanner } from '../modules/provider/verification/media/clamav-scanner.adapter';
 import { envSchema } from './env.schema';
 
@@ -29,7 +29,8 @@ describe('Private storage for all native application entry points', () => {
     },
   );
 
-  it('uses the remote scanner on direct API starts and rejects the test scanner', () => {
+  it('uses a configured remote scanner on direct API starts without a network dependency', () => {
+    const validate = jest.spyOn(clamav, 'onlineScannerOptions').mockReturnValue({});
     expect(
       applicationStorage({ CLAMAV_HOST: 'scanner.example.test', CLAMAV_TLS_DIR: '/private' }),
     ).toMatchObject({
@@ -38,8 +39,39 @@ describe('Private storage for all native application entry points', () => {
       EVIDENCE_SCAN_WORKER_ENABLED: 'true',
       CLAMAV_PORT: '443',
     });
+    expect(validate).toHaveBeenCalledWith('scanner.example.test', '/private');
+    validate.mockRestore();
+  });
+  it('still rejects a test scanner in B2 development', () => {
     expect(() => applicationStorage({ EVIDENCE_SCANNER_DRIVER: 'test' })).toThrow('real scanner');
   });
+  it.each([
+    { CLAMAV_HOST: 'scanner.example.test' },
+    { CLAMAV_TLS_DIR: process.cwd() },
+    { CLAMAV_HOST: 'scanner.example.test', CLAMAV_TLS_DIR: process.cwd() },
+    { CLAMAV_HOST: 'localhost', CLAMAV_TLS_DIR: process.cwd() },
+    { CLAMAV_PORT: 'invalid' },
+    { CLAMAV_TIMEOUT_MS: '-1' },
+  ])(
+    'keeps private storage and disables evidence clearance for invalid scanner settings %j',
+    (input) => {
+      expect(
+        applicationStorage({
+          ...input,
+          EVIDENCE_SCANNER_DRIVER: 'clamav',
+          EVIDENCE_SCAN_WORKER_ENABLED: 'true',
+          VERIFICATION_ENFORCED: 'true',
+        }),
+      ).toMatchObject({
+        EVIDENCE_SCANNER_DRIVER: 'none',
+        EVIDENCE_SCAN_WORKER_ENABLED: 'false',
+        VERIFICATION_ENFORCED: 'true',
+        STORAGE_DRIVER: 'b2',
+        CLAMAV_PORT: '443',
+        CLAMAV_TIMEOUT_MS: '30000',
+      });
+    },
+  );
   it.each([
     { NODE_ENV: 'production' },
     { APP_ENV: 'staging' },
@@ -58,7 +90,7 @@ describe('Private storage for all native application entry points', () => {
     'example.test:443',
     '127.1',
   ])('rejects local or malformed endpoints %s', (host) => {
-    expect(() => onlineScannerOptions(host, process.cwd())).toThrow('remote DNS');
+    expect(() => clamav.onlineScannerOptions(host, process.cwd())).toThrow('remote DNS');
   });
   it('never sends bytes over plaintext when client credentials are missing or unreadable', () => {
     for (const dir of [undefined, 'relative-path', process.cwd()]) {

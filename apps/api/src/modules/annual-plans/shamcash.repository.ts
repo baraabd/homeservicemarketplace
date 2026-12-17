@@ -303,6 +303,8 @@ export async function proofList(
   });
   return rows.map(({ paymentIntent: intent, settlement, ...row }) => {
     const decision = intent.manualDecisions[0];
+    const manualReview =
+      !!intent.manualReceipts[0] && isManualAnnualReceipt(intent.manualReceipts[0].mediaAsset);
     return {
       id: row.id,
       status: row.status,
@@ -317,6 +319,7 @@ export async function proofList(
       methodNameAr: row.methodNameAr,
       methodNameEn: row.methodNameEn,
       gatewayVersion: row.gatewayVersion,
+      manualReview,
       // Earlier operators recorded review time, not the timestamp on the statement.
       paidAt: settlement?.evidenceSource === STATEMENT_SOURCE ? settlement.occurredAt : null,
       startsAt: intent.confirmation?.period?.startsAt ?? null,
@@ -327,8 +330,7 @@ export async function proofList(
               row.methodId === 'shamcash' &&
               row.status === 'pending_review' &&
               !settlement &&
-              !!intent.manualReceipts[0] &&
-              isManualAnnualReceipt(intent.manualReceipts[0].mediaAsset),
+              manualReview,
             providerProfileId: row.providerProfileId,
             providerPhone:
               intent.providerProfile.user?.phoneNumber ?? intent.providerProfile.phoneNumber,
@@ -347,10 +349,10 @@ export async function proofList(
       settlementRecorded: Boolean(settlement),
       canApprove: Boolean(
         reviewerUserId &&
-          row.status === 'pending_review' &&
-          settlement &&
-          settlement.recordedByUserId !== reviewerUserId &&
-          intent.providerProfile.userId !== reviewerUserId,
+        row.status === 'pending_review' &&
+        settlement &&
+        settlement.recordedByUserId !== reviewerUserId &&
+        intent.providerProfile.userId !== reviewerUserId,
       ),
     };
   });

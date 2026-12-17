@@ -20,8 +20,8 @@ import {
   MALWARE_SCANNER_PORT,
   type MalwareScannerPort,
 } from '../provider/verification/media/malware-scanner.port';
-import { manualShamCashEnabled } from './annual-image';
-import { shamCashSchemaReady } from './shamcash-readiness';
+import { canRenderPrivateReceipt } from './annual-image';
+import { receiptAvailability } from './shamcash-readiness';
 import { AnnualQrStorage } from './annual-qr-storage';
 import { AppError } from '../../shared/errors/app-error';
 import { hasCurrentAdminMembership } from '../iam/authorization/current-admin';
@@ -80,7 +80,7 @@ async function audit(
 @Injectable()
 export class AnnualCatalogService {
   private readonly qr: AnnualQrStorage;
-  private readonly manualReviewEnabled: boolean;
+  private readonly privateReceiptStorage: boolean;
 
   constructor(
     private readonly db: PrismaService,
@@ -89,10 +89,10 @@ export class AnnualCatalogService {
     @Optional() @Inject(RESTRICTED_OBJECT_STORAGE) objects?: RestrictedObjectStoragePort,
     @Optional() @Inject(MALWARE_SCANNER_PORT) scanner?: MalwareScannerPort,
   ) {
-    this.manualReviewEnabled = manualShamCashEnabled(config, objects);
+    this.privateReceiptStorage = canRenderPrivateReceipt(config, objects);
     if (
       config.get('STORAGE_DRIVER') === 'b2' &&
-      (!objects || (!scanner && !this.manualReviewEnabled))
+      (!objects || (!scanner && !this.privateReceiptStorage))
     ) {
       throw new Error('Missing private B2 payment image dependencies.');
     }
@@ -100,6 +100,7 @@ export class AnnualCatalogService {
   }
 
   async adminCatalog(): Promise<AnnualCatalog> {
+    const scannerReady = (await this.receipts?.checkScanner()) ?? false;
     const catalog = await this.db.client.$transaction(
       async (tx) => {
         const [plans, shamCash, methods, rows] = await Promise.all([
@@ -115,9 +116,7 @@ export class AnnualCatalogService {
           plans,
           shamCash,
           methods,
-          scannerReady: this.receipts?.ready ?? false,
-          manualReviewEnabled: this.manualReviewEnabled,
-          manualReviewBlocked: this.manualReviewEnabled && !(await shamCashSchemaReady(tx)),
+          ...(await receiptAvailability(tx, this.privateReceiptStorage, scannerReady)),
           paymentMode: annualPaymentMode(this.config),
           sandboxEnabled: annualSandboxEnabled(this.config),
           history: rows.map((row) => ({
@@ -134,6 +133,7 @@ export class AnnualCatalogService {
   }
 
   async providerCatalog(userId: string) {
+    const scannerReady = (await this.receipts?.checkScanner()) ?? false;
     const catalog = await this.db.client.$transaction(
       async (tx) => {
         const provider = await tx.providerProfile.findFirst({
@@ -144,18 +144,28 @@ export class AnnualCatalogService {
         const countryCode = annualPaymentCountry(provider);
         if (!countryCode) return denied();
         const selling = annualPaymentMode(this.config) !== 'DISABLED';
+        // Keep the scanner probe outside the transaction. An unavailable receipt
+        // route must never expose an unusable transfer destination.
+        const availability = await receiptAvailability(
+          tx,
+          this.privateReceiptStorage,
+          scannerReady,
+          countryCode,
+        );
         const [plans, membership, config, destinations] = await Promise.all([
           readAnnualPlans(tx),
           resolveAnnualMembership(tx, provider.id),
           getShamCashConfig(tx),
-          selling ? listDestinations(tx, countryCode) : [],
+          selling && (scannerReady || availability.manualFallbackAvailable)
+            ? listDestinations(tx, countryCode)
+            : [],
         ]);
         // Do not publish incomplete recipient details from an unpublished draft.
         const shamCash: ShamCashConfig =
           countryCode === 'SY' &&
           config.enabled &&
           selling &&
-          (!this.manualReviewEnabled || (await shamCashSchemaReady(tx)))
+          (scannerReady || availability.manualReviewEnabled)
             ? config
             : {
                 version: config.version,
@@ -240,7 +250,11 @@ export class AnnualCatalogService {
 
     // Recheck access and revision in the committing transaction after remote I/O.
     const driver = this.config.get('STORAGE_DRIVER');
-    const manualShamCash = !method && this.manualReviewEnabled;
+    // The existing opt-in for publishing a QR is separate from receipt intake.
+    const manualShamCash =
+      !method &&
+      this.privateReceiptStorage &&
+      this.config.get('ANNUAL_SHAMCASH_MANUAL_REVIEW') === true;
     const upload = (driver === 'b2' || manualShamCash) && qrImageUrl.startsWith('data:');
     const before = upload ? await check(this.db.client) : null;
     const image = upload

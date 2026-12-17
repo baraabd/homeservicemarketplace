@@ -208,12 +208,14 @@ function ReviewForm({ proof, userId, onSaved, inspected }: ReviewProps & { inspe
           </>
         )}
         {enterTransfer && !manual && (
+          <p className="ap-hint">
+            {ar
+              ? 'طابق بيانات الإيصال مع سجل المدفوعات الفعلي. سيعتمد الدفعة مسؤول آخر.'
+              : 'Check the receipt against your payment records. Another administrator will approve payment.'}
+          </p>
+        )}
+        {enterTransfer && !manual && !proof.manualReview && (
           <>
-            <p className="ap-hint">
-              {ar
-                ? 'طابق بيانات الإيصال مع سجل المدفوعات الفعلي. سيعتمد الدفعة مسؤول آخر.'
-                : 'Check the receipt against your payment records. Another administrator will approve payment.'}
-            </p>
             <button
               className="ap-button"
               type="button"
@@ -257,7 +259,7 @@ function ReviewForm({ proof, userId, onSaved, inspected }: ReviewProps & { inspe
                 value={reference}
                 onChange={(e) => {
                   setReference(e.target.value);
-                  if (manual) setChecked(false);
+                  if (manual || proof.manualReview) setChecked(false);
                 }}
               />
             </label>
@@ -272,7 +274,7 @@ function ReviewForm({ proof, userId, onSaved, inspected }: ReviewProps & { inspe
                 value={amount}
                 onChange={(e) => {
                   setAmount(e.target.value);
-                  if (manual) setChecked(false);
+                  if (manual || proof.manualReview) setChecked(false);
                 }}
               />
             </label>

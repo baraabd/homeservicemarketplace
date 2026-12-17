@@ -2450,11 +2450,11 @@ enum MediaVisibility {
   RESTRICTED
 }
 
-/// Where an object sits in the malware pipeline. The read path serves CLEAN
-/// and nothing else, so an unscanned file is unreadable rather than trusted.
+/// Where an object sits in the malware pipeline. General read paths require CLEAN.
 enum MediaScanState {
-  /// Not yet scanned. Unreadable. This is the state a no-op development
-  /// scanner leaves an object in, which is why the failure is closed.
+  /// No scan verdict. Only the audited annual receipt path can show a private,
+  /// re-rendered image after verifying its evidence binding and digest.
+  /// An unscanned original remains unreadable.
   PENDING
   CLEAN
   /// Failed the scan. Terminal but RETAINED — deleting malware destroys the

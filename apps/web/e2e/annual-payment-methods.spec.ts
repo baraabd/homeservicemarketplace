@@ -5,7 +5,8 @@ import { expectNoHorizontalPageOverflow, seedLanguage, signedInAdmin, stubApi } 
 test('Arabic Finance configures and pauses an approved Saudi checkout link', async ({ page }) => {
   const catalog: AnnualCatalog = {
     paymentMode: 'SANDBOX',
-    scannerReady: true,
+    scannerReady: false,
+    manualFallbackAvailable: true,
     plans: [],
     methods: [],
     history: [],
@@ -51,8 +52,13 @@ test('Arabic Finance configures and pauses an approved Saudi checkout link', asy
   await action('وسائل الدفع').click();
   await expect(action('تعديل شام كاش')).toBeVisible();
   await page.getByLabel('بلد المهني').selectOption('SA');
+  await expect(page.getByText('المراجعة اليدوية مفعّلة تلقائيًا')).toBeVisible();
+  await expect(action('مراجعة طلبات الشراء')).toBeVisible();
   await expect(action('تعديل شام كاش')).toHaveCount(0);
   await expectNoHorizontalPageOverflow(page);
+  catalog.scannerReady = true;
+  await action('تحديث بيانات الاشتراك').click();
+  await expect(page.getByText('المراجعة اليدوية مفعّلة تلقائيًا')).toHaveCount(0);
   await action('مدى').click();
   const url = 'https://test.example.org/{plan}?usd={amount}';
   await page.getByLabel('رابط الدفع المعتمد').fill(url);

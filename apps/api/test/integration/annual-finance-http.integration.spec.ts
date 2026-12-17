@@ -7,6 +7,7 @@ import { createIsolatedDatabase, type IsolatedDatabase } from '../support/isolat
 import { AppConfigService } from '../../src/config/app-config.service';
 import { PrismaService } from '../../src/infrastructure/prisma/prisma.service';
 import { AllExceptionsFilter } from '../../src/infrastructure/http/all-exceptions.filter';
+import { ShamCashReceiptService } from '../../src/modules/annual-plans/shamcash-receipt.service';
 import { AnnualCatalogService } from '../../src/modules/annual-plans/annual-catalog.service';
 import {
   AnnualCatalogAdminController,
@@ -18,6 +19,7 @@ import { JwtAuthGuard } from '../../src/modules/iam/authentication/guards/jwt-au
 // CSRF, controller, price validation, transaction and provider queries run together.
 const gated = process.env.RUN_DB_INTEGRATION === '1' ? describe : describe.skip;
 gated('Annual finance REST round trip', () => {
+  const checkScanner = jest.fn().mockResolvedValue(true);
   let h: IsolatedDatabase;
   let app: INestApplication;
   let http: ReturnType<INestApplication['getHttpServer']>;
@@ -35,6 +37,7 @@ gated('Annual finance REST round trip', () => {
       controllers: [AnnualCatalogAdminController, AnnualCatalogProviderController],
       providers: [
         AnnualCatalogService,
+        { provide: ShamCashReceiptService, useValue: { checkScanner } },
         { provide: PrismaService, useValue: { client: h.prisma } },
         { provide: AppConfigService, useValue: config },
       ],
@@ -174,6 +177,10 @@ gated('Annual finance REST round trip', () => {
     expect(await read()).toMatchObject({ enabled: false, recipientLabel: '', qrImageUrl: '' });
     await write({ ...draft, enabled: true }).expect(409);
     const published = (await write({ ...draft, version: 2, enabled: true }).expect(200)).body;
+    expect(await read()).toEqual(published);
+    // This catalog-only fixture has no private storage for a fallback.
+    checkScanner.mockResolvedValueOnce(false);
+    expect(await read()).toMatchObject({ enabled: false, recipientLabel: '', qrImageUrl: '' });
     expect(await read()).toEqual(published);
   });
 });

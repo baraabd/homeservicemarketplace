@@ -118,8 +118,16 @@ describe('Annual plan payments', () => {
       const stored = await service.store(file);
       const staged: Buffer = await putObjectFromFile.mock.results[0]!.value;
       expect(staged).not.toEqual(buffer);
-      expect(scanner.scan).toHaveBeenNthCalledWith(1, { assetId: stored.id, bytes: buffer });
-      expect(scanner.scan).toHaveBeenNthCalledWith(2, { assetId: stored.id, bytes: staged });
+      expect(scanner.scan).toHaveBeenNthCalledWith(1, {
+        assetId: stored.id,
+        bytes: buffer,
+        signal: expect.any(AbortSignal),
+      });
+      expect(scanner.scan).toHaveBeenNthCalledWith(2, {
+        assetId: stored.id,
+        bytes: staged,
+        signal: expect.any(AbortSignal),
+      });
       const metadata = await sharp(staged).metadata();
       expect(metadata).toMatchObject({ format, width: 24, height: 18 });
       expect(metadata.exif).toBeUndefined();
@@ -150,7 +158,7 @@ describe('Annual plan payments', () => {
         { putObjectFromFile } as unknown as RestrictedObjectStoragePort,
         scanner,
       );
-      expect(service.ready).toBe(false);
+      expect(service.scannerConfigured).toBe(false);
       await expect(service.store(file)).rejects.toMatchObject({ status: 503 });
       await expect(service.store({ ...file, buffer: Buffer.from('broken') })).rejects.toMatchObject(
         { status: 400 },

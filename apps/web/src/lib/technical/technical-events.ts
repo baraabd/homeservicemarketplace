@@ -102,6 +102,7 @@ const SEGMENTS = new Set([
   'money',
   'subscriptions',
   'payments',
+  'annual-plans',
   'plans',
   'invoices',
   'refunds',

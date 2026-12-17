@@ -367,7 +367,7 @@ describe('Provider annual checkout', () => {
       expect(screen.getByText(/Do not send funds/)).toBeVisible();
     },
   );
-  it('blocks transfers and conceals the QR when receipt scanning is unavailable', async () => {
+  it('blocks transfers and conceals the QR when scanning and manual review are unavailable', async () => {
     mock.onGet(payments).reply(200, { ...account, scannerReady: false });
     mount();
     expect(await screen.findByRole('button', { name: 'Upgrade to Gold' })).toBeDisabled();
@@ -500,6 +500,78 @@ describe('Provider country payments', () => {
       target: { files: [new File(['jpeg'], 'proof.jpg', { type: 'image/jpeg' })] },
     });
   }
+
+  it('keeps an open bank transfer draft on scanner failure and shows the persisted review after recovery', async () => {
+    offer('SA', [mobile, { ...bank, id: 'off', enabled: false }, bank]);
+    mock.onPost(payments).reply(() => {
+      mock.onGet(payments).reply(200, {
+        ...account,
+        proofs: [{ ...proof, methodId: bank.id, manualReview: true }],
+      });
+      return [201, { id: proof.id, status: proof.status }];
+    });
+    mount();
+    fireEvent.click(await screen.findByRole('button', { name: 'Upgrade to Silver' }));
+    expect(screen.queryByText('Manual receipt review')).toBeNull();
+    fireEvent.change(screen.getByLabelText('Transfer reference'), {
+      target: { value: proof.transactionRef },
+    });
+    attach();
+    mock.onGet(payments).reply(200, {
+      ...account,
+      scannerReady: false,
+      manualFallbackAvailable: true,
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    expect(await screen.findByText('Manual receipt review')).toBeVisible();
+    expect(screen.getAllByRole('radio')).toHaveLength(1);
+    expect(screen.getByLabelText('Transfer reference')).toHaveValue(proof.transactionRef);
+    expect(screen.getByText('proof.jpg')).toBeVisible();
+    fireEvent.click(screen.getByRole('checkbox'));
+    fireEvent.click(screen.getByRole('button', { name: 'Submit receipt for review' }));
+    expect(await screen.findByText(/We received your receipt for manual review/)).toHaveTextContent(
+      /Do not pay again/,
+    );
+    expect(screen.getByRole('button', { name: 'Upgrade to Silver' })).toBeDisabled();
+    expect(mock.history.post).toHaveLength(1);
+    const data = mock.history.post[0].data as FormData;
+    expect(data.get('methodId')).toBe(bank.id);
+    expect(data.has('manualReview')).toBe(false);
+  });
+
+  it('honors the ShamCash hold even when other methods have automatic fallback', async () => {
+    offer('SY', [shamCashMethod, mobile]);
+    mock.onGet(payments).reply(200, {
+      ...manualAccount,
+      manualReviewBlocked: true,
+      manualFallbackAvailable: true,
+    });
+    mount();
+    fireEvent.click(await screen.findByRole('button', { name: 'Upgrade to Gold' }));
+    expect(screen.getByText('Manual receipt review')).toBeVisible();
+    expect(screen.getByAltText('Syriatel Cash transfer QR code')).toBeVisible();
+    expect(screen.queryByAltText('ShamCash transfer QR code')).toBeNull();
+  });
+
+  it('confirms a server-side switch at upload time even when the subsequent refresh fails', async () => {
+    offer('SA', [bank]);
+    mock.onPost(payments).reply(() => {
+      mock.onGet(payments).reply(503);
+      return [201, { id: proof.id, status: proof.status, manualReview: true }];
+    });
+    mount();
+    fireEvent.click(await screen.findByRole('button', { name: 'Upgrade to Silver' }));
+    fireEvent.change(screen.getByLabelText('Transfer reference'), {
+      target: { value: proof.transactionRef },
+    });
+    attach();
+    fireEvent.click(screen.getByRole('checkbox'));
+    fireEvent.click(screen.getByRole('button', { name: 'Submit receipt for review' }));
+    expect(await screen.findByText(/We received your receipt for manual review/)).toBeVisible();
+    expect(screen.getByRole('alert')).toHaveTextContent(/Unable to refresh your subscription/);
+    expect(screen.queryByRole('button', { name: 'Submit receipt for review' })).toBeNull();
+    expect(mock.history.post).toHaveLength(1);
+  });
 
   it('hides even a cached ShamCash destination while preserving history and free cancellation', async () => {
     mock.onGet(catalog).reply(200, {

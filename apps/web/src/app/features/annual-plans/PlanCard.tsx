@@ -38,9 +38,13 @@ export function TransferStatus({ proof }: { proof: Proof }) {
       ? ar
         ? 'بانتظار الاعتماد الثاني'
         : 'Awaiting second review'
-      : ar
-        ? 'قيد المراجعة'
-        : 'Under review',
+      : proof.manualReview
+        ? ar
+          ? 'قيد المراجعة اليدوية'
+          : 'Under manual review'
+        : ar
+          ? 'قيد المراجعة'
+          : 'Under review',
   };
   return (
     <span

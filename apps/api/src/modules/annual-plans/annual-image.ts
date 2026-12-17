@@ -3,13 +3,13 @@ import type { AppConfigService } from '../../config/app-config.service';
 import type { RestrictedObjectStoragePort } from '../../infrastructure/storage/restricted-object-storage.port';
 import { AppError } from '../../shared/errors/app-error';
 import { validateEvidenceBytes } from '../provider/verification/media/evidence-validation';
-import { MAX_RECEIPT_BYTES } from './shamcash.policy';
+import { annualMethodId, MAX_RECEIPT_BYTES } from './shamcash.policy';
 
-export function manualShamCashEnabled(
+export function canRenderPrivateReceipt(
   config?: AppConfigService,
   storage?: RestrictedObjectStoragePort,
 ) {
-  if (config?.get('ANNUAL_SHAMCASH_MANUAL_REVIEW') !== true || !storage) return false;
+  if (!config || !storage) return false;
   const driver = config.get('STORAGE_DRIVER');
   if (driver === 'b2') return typeof storage.putObjectFromBuffer === 'function';
   if (driver !== 's3' || typeof storage.putObjectFromFile !== 'function') return false;
@@ -28,8 +28,8 @@ export function manualShamCashEnabled(
   return url.protocol === 'https:' && !url.username && !url.password && !url.search && !url.hash;
 }
 
-// This namespace is reserved for freshly rendered pixels from the manual
-// ShamCash flow. It never contains an original file or a scanner verdict.
+// This namespace is reserved for freshly rendered pixels from annual
+// receipt review. It never contains an original file or a scanner verdict.
 export const MANUAL_RECEIPT_PREFIX = 'financial-receipts/annual-rendered/';
 
 type ReceiptAsset = Pick<
@@ -61,7 +61,10 @@ export function isManualAnnualReceipt(asset: ReceiptAsset) {
 /** Read the persisted policy, not the current rollout switch. Existing proofs
  * stay available after the administrator returns to scanned submissions. */
 export function isAnnualReceiptReadable(asset: ReceiptAsset, methodId: string) {
-  return asset.scanState === 'CLEAN' || (methodId === 'shamcash' && isManualAnnualReceipt(asset));
+  return (
+    asset.scanState === 'CLEAN' ||
+    (annualMethodId.safeParse(methodId).success && isManualAnnualReceipt(asset))
+  );
 }
 
 export function invalidAnnualImage() {

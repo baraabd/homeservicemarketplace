@@ -6,6 +6,7 @@ const {
   reviewEnvironment,
   reviewOptions,
   runReview,
+  verifyOnline,
 } = require('./review-runtime.cjs');
 const base = {
   CLAMAV_HOST: 'scanner.example.test',
@@ -101,7 +102,7 @@ test('strict mode refuses incomplete B2 or online scanner configuration without 
   }
 });
 
-test('the explicit review command launches only the API after online and B2 checks succeed', async (t) => {
+test('the default command verifies storage and the receipt schema without applying migrations', async (t) => {
   const fs = require('node:fs/promises');
   const path = require('node:path');
   const root = await fs.mkdtemp(path.join(require('node:os').tmpdir(), 'hsm-review-'));
@@ -132,6 +133,10 @@ test('the explicit review command launches only the API after online and B2 chec
     root,
     environment: {},
     launch,
+    verifyDatabase: async (settings, apply) => {
+      assert.equal(settings.DATABASE_URL, base.DATABASE_URL);
+      assert.equal(apply, false);
+    },
     verify: async (settings) => {
       assert.equal(settings.STORAGE_DRIVER, 'b2');
       assert.equal(settings.CLAMAV_HOST, base.CLAMAV_HOST);
@@ -215,7 +220,22 @@ test('manual checkout tolerates incomplete scanner settings and strict review ne
   assert.equal(scanned.EVIDENCE_SCANNER_DRIVER, 'clamav');
 });
 
-test('only an explicit local manual command may request migration', () => {
+test('the receipt migration command keeps automatic scanning and the default QR policy', async () => {
+  const calls = [];
+  await runReview({
+    ...reviewOptions(['--migrate-receipts']),
+    environment: base,
+    verify: async (settings) => {
+      assert.equal(settings.ANNUAL_SHAMCASH_MANUAL_REVIEW, 'false');
+      assert.equal(settings.EVIDENCE_SCANNER_DRIVER, 'clamav');
+    },
+    verifyDatabase: async (_settings, apply) => calls.push(apply),
+    launch: () => calls.push('launch'),
+  });
+  assert.deepEqual(calls, [true, 'launch']);
+});
+
+test('only explicit local receipt commands may request migration', () => {
   assert.deepEqual(reviewOptions([]), {});
   assert.deepEqual(reviewOptions(['--require-scanner']), { requireScanner: true });
   assert.deepEqual(reviewOptions(['--manual-shamcash']), { manual: true, apply: false });
@@ -223,17 +243,20 @@ test('only an explicit local manual command may request migration', () => {
     ['--migrate'],
     ['--require-scanner', '--manual-shamcash'],
     ['--require-scanner', '--migrate'],
+    ['--require-scanner', '--migrate-receipts'],
+    ['--migrate-receipts', '--unknown'],
     ['--manual-shamcash', '--unknown'],
     ['--manual-shamcash', '--migrate', '--migrate'],
   ])
     assert.throws(() => reviewOptions(args), /review-runtime-usage/u);
 });
 
-test('manual review repairs only its sole pending migration and probes the result', async () => {
+test('annual review applies only the pending receipt migration and its prerequisite, then rechecks', async () => {
   const { checkLocalMigration } = require('./local-migration.cjs');
   const fs = require('node:fs/promises');
   const path = require('node:path');
-  const migration = '20261216190000_annual_shamcash_statement_review';
+  const migration = '20261217070000_annual_receipt_fallback';
+  const prerequisite = '20261216190000_annual_shamcash_statement_review';
   const dirs = await fs.readdir(
     path.resolve(__dirname, '../../packages/database/prisma/migrations'),
     { withFileTypes: true },
@@ -242,6 +265,7 @@ test('manual review repairs only its sole pending migration and probes the resul
     .filter((dir) => dir.isDirectory() && dir.name !== migration)
     .map(({ name }) => ({ name }));
   let history = clean;
+  let prerequisiteReady = true;
   let ready = false;
   const calls = [];
   const client = {
@@ -251,8 +275,9 @@ test('manual review repairs only its sole pending migration and probes the resul
   };
   const requirement = {
     migration,
-    label: 'ShamCash',
-    command: 'pnpm dev:review --manual-shamcash --migrate',
+    prerequisite: { migration: prerequisite, probe: async () => prerequisiteReady },
+    label: 'Annual receipt review',
+    command: 'pnpm dev:review --migrate-receipts',
     probe: async () => ready,
   };
   const settings = { ...base, DATABASE_URL: base.DATABASE_URL + '?schema=review' };
@@ -268,7 +293,7 @@ test('manual review repairs only its sole pending migration and probes the resul
       check(true, undefined, { ...settings, DATABASE_URL: settings.DATABASE_URL + option }),
     );
   assert.deepEqual(calls, []);
-  await assert.rejects(check(false), /pnpm dev:review --manual-shamcash --migrate/u);
+  await assert.rejects(check(false), /pnpm dev:review --migrate-receipts/u);
   for (const invalidHistory of [
     [],
     clean.slice(1),
@@ -280,8 +305,11 @@ test('manual review repairs only its sole pending migration and probes the resul
     history = invalidHistory;
     await assert.rejects(check(true), /pending|drift|unfinished/u);
   }
-  assert.ok(!calls.includes('deploy'));
   history = clean;
+  prerequisiteReady = false;
+  await assert.rejects(check(true), /drift/u);
+  assert.ok(!calls.includes('deploy'));
+  prerequisiteReady = true;
   await assert.rejects(check(true), /still missing/u);
   calls.length = 0;
   await check(true, (url) => {
@@ -292,6 +320,15 @@ test('manual review repairs only its sole pending migration and probes the resul
   assert.deepEqual(calls, ['connect', 'disconnect', 'deploy', 'connect']);
   await check(true);
   assert.equal(calls.filter((call) => call === 'deploy').length, 1);
+
+  history = clean.filter((row) => row.name !== prerequisite);
+  ready = false;
+  await assert.rejects(check(false), new RegExp(prerequisite + ', ' + migration, 'u'));
+  await check(true, () => {
+    calls.push('deploy');
+    ready = true;
+  });
+  assert.equal(calls.filter((call) => call === 'deploy').length, 2);
 });
 
 test('manual startup on an unbuilt checkout gives a safe recovery command', async (t) => {
@@ -347,9 +384,14 @@ test('default review checks B2 and pauses only scanning across the dev:clean res
         assert.equal(settings.B2_APPLICATION_KEY, base.B2_APPLICATION_KEY);
         steps.push('storage');
       },
-      verifyDatabase: () => assert.fail('Manual review was not requested'),
+      verifyDatabase: (settings, apply) => {
+        assert.equal(apply, false);
+        assert.equal(settings.EVIDENCE_SCANNER_DRIVER, 'none');
+        steps.push('schema');
+      },
       warn: (message) => {
         assert.match(message, /Unscanned identity documents stay locked/);
+        assert.match(message, /annual receipts go to manual review/);
         assert.doesNotMatch(message, /fixture|private|example\.test/);
         for (const key of Object.keys(overrides)) assert.ok(message.includes(key));
         steps.push('notice');
@@ -360,7 +402,7 @@ test('default review checks B2 and pauses only scanning across the dev:clean res
       },
     };
     await runReview(runtime);
-    assert.deepEqual(steps, ['storage', 'notice', 'launch']);
+    assert.deepEqual(steps, ['storage', 'notice', 'schema', 'launch']);
     const { env } = await localApiLaunch({ root, environment: child, args: ['--clean'] });
     assert.equal(env.CLAMAV_HOST, '');
     assert.equal(env.CLAMAV_TLS_DIR, '');
@@ -385,7 +427,17 @@ test('default review checks B2 and pauses only scanning across the dev:clean res
       }),
       /B2 denied/,
     );
-    assert.equal(steps.length, 3);
+    assert.equal(steps.length, 4);
+    await assert.rejects(
+      runReview({
+        ...runtime,
+        verifyDatabase: async () => {
+          throw new Error('schema missing');
+        },
+      }),
+      /schema missing/,
+    );
+    assert.deepEqual(steps.slice(4), ['storage', 'notice']);
   }
 });
 
@@ -427,7 +479,14 @@ test('bad client setup pauses scanning, transient outages leave retries enabled,
       environment: { ...base, ...override },
       verify: async (values, skipScanner) => {
         assert.equal(skipScanner, false);
-        return probeScanner(values, Scanner);
+        return verifyOnline(values, skipScanner, {
+          Scanner,
+          verifyStorage: async (config) => assert.equal(config.get('STORAGE_DRIVER'), 'b2'),
+        });
+      },
+      verifyDatabase: (settings, apply) => {
+        assert.equal(apply, false);
+        assert.equal(settings.EVIDENCE_SCANNER_DRIVER, paused ? 'none' : 'clamav');
       },
       launch: (_command, _args, env) => launches.push(env),
       warn: (message) => warnings.push(message),
@@ -468,8 +527,31 @@ test('strict launch requires a successful ping and a clean synthetic scan', asyn
       assert.equal(skipScanner, false);
       return probeScanner(values, Ready);
     },
+    verifyDatabase: (_settings, apply) => {
+      assert.equal(apply, false);
+      events.push('schema');
+    },
     warn: () => assert.fail('Unexpected warning'),
     launch: (_command, _args, env) => events.push(env.EVIDENCE_SCANNER_DRIVER),
   });
-  assert.deepEqual(events, ['ping', ['readiness', 'HSM scanner readiness check'], 'clamav']);
+  assert.deepEqual(events, [
+    'ping',
+    ['readiness', 'HSM scanner readiness check'],
+    'schema',
+    'clamav',
+  ]);
+});
+
+test('B2 access remains mandatory regardless of scanner availability', async () => {
+  for (const paused of [true, false]) {
+    const settings = reviewEnvironment(paused ? { ...base, CLAMAV_HOST: '' } : base);
+    await assert.rejects(
+      verifyOnline(settings, paused, {
+        verifyStorage: async () => {
+          throw new Error('private storage error');
+        },
+      }),
+      /^Error: review-runtime-b2-unavailable\. Run node scripts\/dev\/check-b2\.cjs --access\.$/u,
+    );
+  }
 });

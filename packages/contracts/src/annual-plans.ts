@@ -65,6 +65,8 @@ export interface AnnualCatalog {
   scannerReady?: boolean;
   manualReviewEnabled?: boolean;
   manualReviewBlocked?: boolean;
+  /** A restricted re-rendered receipt can be reviewed for country-specific methods. */
+  manualFallbackAvailable?: boolean;
   sandboxEnabled?: boolean;
   paymentMode?: 'SANDBOX' | 'LIVE' | 'DISABLED';
   plans: AnnualPlan[];

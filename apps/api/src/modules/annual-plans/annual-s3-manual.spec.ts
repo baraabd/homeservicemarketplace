@@ -74,14 +74,19 @@ describe('Manual ShamCash on restricted S3', () => {
     expect(result.uri).toEqual('data:image/jpeg;base64,' + image.toString('base64'));
   });
 
+  it('can fall back for receipt uploads without the legacy QR switch', () => {
+    expect(fixture({ ANNUAL_SHAMCASH_MANUAL_REVIEW: false }).receipts.manualReviewEnabled).toBe(
+      true,
+    );
+  });
+
   it.each([
-    { ANNUAL_SHAMCASH_MANUAL_REVIEW: false },
     { S3_RESTRICTED_BUCKET: '' },
     { S3_RESTRICTED_BUCKET: 'public' },
     { S3_RESTRICTED_BUCKET: 'portfolio' },
     { S3_ENDPOINT: 'http://example.test' },
     { S3_ENDPOINT: 'https://test@example.test' },
-  ])('refuses disabled or unprotected S3 profiles %o', (overrides) => {
+  ])('refuses unprotected S3 profiles %o', (overrides) => {
     const { receipts, send } = fixture(overrides);
     expect(receipts.manualReviewEnabled).toBe(false);
     expect(send).not.toHaveBeenCalled();
