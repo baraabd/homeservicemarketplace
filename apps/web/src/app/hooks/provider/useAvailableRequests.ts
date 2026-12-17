@@ -1,5 +1,5 @@
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
-import { useRealtimeInterval } from '../../../lib/realtime/use-realtime-interval';
+import { useDomainInterval } from '../../../lib/realtime/use-realtime-interval';
 import type {
   ProviderAvailableRequestsQuery,
   ProviderAvailableRequestListResponse,
@@ -12,13 +12,11 @@ import {
   listAvailableRequests,
 } from '../../../lib/provider/available-requests-api';
 
-const REFETCH_INTERVAL_MS = 20_000;
-
 export function useAvailableRequests(filters: ProviderAvailableRequestsQuery = {}) {
   return useQuery({
     queryKey: providerQueryKeys.availableRequests.list(filters),
     queryFn: ({ signal }) => listAvailableRequests(filters, signal),
-    ...useRealtimeInterval(REFETCH_INTERVAL_MS),
+    ...useDomainInterval('jobs'),
     staleTime: 5_000,
   });
 }
@@ -41,7 +39,7 @@ export function useAvailableRequestPages(
       listAvailableRequests({ ...filters, cursor: pageParam }, signal),
     getNextPageParam: (last, _pages, _lastParam, params) =>
       last.nextCursor && !params.includes(last.nextCursor) ? last.nextCursor : undefined,
-    ...useRealtimeInterval(REFETCH_INTERVAL_MS),
+    ...useDomainInterval('jobs'),
     // Returning from My Plan must recheck the effective limits even after a short visit.
     staleTime: 0,
   });

@@ -1,5 +1,5 @@
 import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { useRealtimeInterval } from '../../../lib/realtime/use-realtime-interval';
+import { useDomainInterval } from '../../../lib/realtime/use-realtime-interval';
 import type {
   ListMyBidsQuery,
   ListMyBidsResponse,
@@ -9,8 +9,6 @@ import type {
 
 import { providerQueryKeys } from '../../../lib/provider/query-keys';
 import { listMyBids, submitBid, withdrawBid } from '../../../lib/provider/provider-bids-api';
-
-const REFETCH_INTERVAL_MS = 30_000;
 
 /** E-18 — every bid, one server page at a time (20 a page by default).
  *
@@ -27,7 +25,7 @@ export function useMyBidPages(filters: Pick<ListMyBidsQuery, 'status'> = {}) {
     queryFn: ({ pageParam, signal }) =>
       listMyBids({ status: filters.status, cursor: pageParam }, signal),
     getNextPageParam: (last) => last.nextCursor ?? undefined,
-    ...useRealtimeInterval(REFETCH_INTERVAL_MS),
+    ...useDomainInterval('jobs'),
     staleTime: 5_000,
   });
 }

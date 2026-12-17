@@ -6,7 +6,8 @@ import {
   providerMessageState,
 } from '../../conversations/provider-message-access';
 import { cashExecution } from '../../bookings/cash-execution';
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
+import { ResourceChangeService } from '../../resource-change.service';
 import type {
   ListMyBidsQuery,
   ListMyBidsResponse,
@@ -71,6 +72,7 @@ export class ProviderBidsService {
     private readonly events: ServiceRequestEventRepository,
     private readonly notifications: NotificationsService,
     private readonly tx: TransactionRunner,
+    @Optional() private readonly changes?: ResourceChangeService,
   ) {}
 
   // ─── submit ──────────────────────────────────────────────────────────────────
@@ -80,7 +82,7 @@ export class ProviderBidsService {
     // accepted, and the stored scale comes from the policy, not the client.
     const price = parseBidPrice(input.amountDecimal, input.currency);
     if (input.note?.trim()) assertInAppMessage(input.note);
-    return this.tx.run(async (tx) => {
+    const committed = await this.tx.run(async (tx) => {
       // Match acceptance's request → provider order to avoid a lock cycle.
       if (!(await this.requests.lockForLifecycle(input.requestId, tx)))
         throw new AppError('NOT_FOUND', 'Request not found.', 404);
@@ -183,6 +185,8 @@ export class ProviderBidsService {
       const origin = await resolveDistanceOrigin(summary, this.providers, tx);
       return { bid: myBidSummary(created, request, origin, null) };
     });
+    this.changes?.notify('jobs', providerUserId);
+    return committed;
   }
 
   // ─── list mine ──────────────────────────────────────────────────────────────
@@ -242,7 +246,7 @@ export class ProviderBidsService {
 
   // ─── withdraw ────────────────────────────────────────────────────────────────
   async withdraw(providerUserId: string, bidId: string): Promise<WithdrawBidResponse> {
-    return this.tx.run(async (tx) => {
+    const committed = await this.tx.run(async (tx) => {
       const profile = await this.providers.findByUserId(providerUserId, tx);
       if (!profile) {
         throw new AppError('NOT_FOUND', 'Provider profile not found.', 404);
@@ -291,8 +295,13 @@ export class ProviderBidsService {
         throw new AppError('INTERNAL_ERROR', 'Failed to load request for bid response.', 500);
       }
       const origin = await resolveDistanceOrigin(profile, this.providers, tx);
-      return { bid: myBidSummary(reloaded, request, origin, null) };
+      return {
+        bid: myBidSummary(reloaded, request, origin, null),
+        seekerUserId: request.seekerUserId,
+      };
     });
+    this.changes?.notify('jobs', providerUserId, committed.seekerUserId);
+    return { bid: committed.bid };
   }
 }
 

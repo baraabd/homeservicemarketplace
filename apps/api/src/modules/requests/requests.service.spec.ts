@@ -14,6 +14,8 @@ import type {
 import type { ServiceRequestEventRepository } from '../../infrastructure/persistence/requests/service-request-event.repository';
 import type { TransactionRunner } from '../../infrastructure/prisma/transaction.runner';
 import { AppError } from '../../shared/errors/app-error';
+import type { RequestAvailableAudience } from './outbox/request-available.handler';
+import type { ResourceChangeService } from '../resource-change.service';
 import { RequestsService } from './requests.service';
 import type { RequestMediaService } from '../media/request-media.service';
 import { OutboxRepository } from '../../infrastructure/outbox/outbox.repository';
@@ -174,7 +176,11 @@ function makeMocks(over: Partial<Mocks> = {}): Mocks {
   };
 }
 
-function makeService(m: Mocks) {
+function makeService(
+  m: Mocks,
+  changes?: ResourceChangeService,
+  audience?: RequestAvailableAudience,
+) {
   return new RequestsService(
     m.requests as unknown as ServiceRequestRepository,
     m.events as unknown as ServiceRequestEventRepository,
@@ -185,6 +191,10 @@ function makeService(m: Mocks) {
     // recipients and writing notifications inline.
     m.outbox as unknown as OutboxRepository,
     m.requestMedia as unknown as RequestMediaService,
+    undefined,
+    undefined,
+    changes,
+    audience,
   );
 }
 
@@ -522,6 +532,37 @@ describe('RequestsService', () => {
         TX_SENTINEL,
       );
     });
+
+    it.each([
+      { patch: { description: 'new' }, stored: { description: 'new' }, rematch: false },
+      { patch: { addressId: 'addr-2' }, stored: { addressId: 'addr-2' }, rematch: false },
+      { patch: { addressId: 'addr-2' }, stored: { locationCityKey: 'riyadh' }, rematch: true },
+      { patch: { categoryId: 'cat-2' }, stored: { categoryId: 'cat-2' }, rematch: true },
+    ])(
+      'rechecks eligibility only on changed matching columns for $stored',
+      async ({ patch, stored, rematch }) => {
+        const m = makeMocks();
+        m.categories.findById.mockResolvedValue(makeCategory({ id: 'cat-2' }));
+        m.requests.findOwned
+          .mockResolvedValueOnce(makeRequest())
+          .mockResolvedValueOnce(makeRequest(stored));
+        m.requests.updateOwned.mockResolvedValue({ count: 1 });
+        const changes = { notify: jest.fn(), requestChanged: jest.fn() };
+        const audience = {} as RequestAvailableAudience;
+        await makeService(m, changes as unknown as ResourceChangeService, audience).update(
+          'user-1',
+          'req-1',
+          patch,
+        );
+        expect(changes.requestChanged).toHaveBeenCalledWith(
+          'req-1',
+          ['user-1'],
+          rematch ? audience : undefined,
+          expect.objectContaining({ eventId: 'evt-1', matcher: audience }),
+        );
+        expect(m.outbox.enqueue).not.toHaveBeenCalled();
+      },
+    );
 
     it('rejects update when the request is not OPEN_FOR_BIDS (CANCELLED)', async () => {
       const m = makeMocks();

@@ -1,10 +1,11 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { createHash, randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { Observable } from 'rxjs';
 import type { RealtimeEvent, RealtimeEventType } from '@homeservicemarketplace/contracts';
 
 import { RealtimeGateway } from './realtime.gateway';
+import { RealtimeChangesService } from './realtime-changes.service';
 import {
   MAX_REALTIME_CONNECTIONS_PER_INSTANCE,
   MAX_REALTIME_CONNECTIONS_PER_USER,
@@ -24,7 +25,10 @@ export class RealtimeEventsPublisher {
   private pendingSse = 0;
   private pendingSseBytes = 0;
 
-  constructor(private readonly gateway: RealtimeGateway) {
+  constructor(
+    private readonly gateway: RealtimeGateway,
+    @Optional() private readonly changes?: RealtimeChangesService,
+  ) {
     this.bus.setMaxListeners(MAX_REALTIME_CONNECTIONS_PER_USER);
   }
 
@@ -33,6 +37,7 @@ export class RealtimeEventsPublisher {
       const delivered = deliveryEnvelope(event, event.userId ? `user:${event.userId}` : '');
       if (!delivered) return;
       if (event.userId) {
+        void this.changes?.mark(delivered);
         this.bus.emit(this.userChannel(event.userId), delivered);
         this.gateway.emitToRoom(`user:${event.userId}`, delivered);
       }

@@ -23,6 +23,8 @@ import {
   recordSessionEnded,
 } from './auth-session-boundary';
 import { useNotificationArrivalWatcher } from './realtime/notification-arrival-watcher';
+import { useSessionRenewal } from './use-session-renewal';
+import { readRealtimeRuntime } from './realtime/runtime';
 import { useRealtimeSocket } from './realtime/use-realtime-socket';
 
 // ─── Query client factory ────────────────────────────────────────────────────
@@ -138,6 +140,7 @@ function AuthProviderInner({ children }: { children: ReactNode }) {
   });
 
   const technicalUser = isTechnicalOnlySession(user?.roles);
+  useSessionRenewal(user?.id);
   useEffect(() => {
     if (!user?.id || technicalUser) return;
     let active = true;
@@ -211,6 +214,7 @@ function AuthProviderInner({ children }: { children: ReactNode }) {
   // is attached by the browser and the server must acknowledge the user.
   useRealtimeSocket({
     enabled: !!user && !technicalUser,
+    loadRuntime: readRealtimeRuntime,
     // Sprint 7.x — the web access JWT lives in the httpOnly `hsm_at`
     // cookie that JS cannot read. The Socket.IO handshake re-uses
     // the underlying HTTP CONNECT with `withCredentials: true`, so

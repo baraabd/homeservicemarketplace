@@ -1,4 +1,5 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
+import { ResourceChangeService } from '../resource-change.service';
 import {
   ProviderCapability,
   type AddressSnapshot,
@@ -101,6 +102,7 @@ export class CertifiedDirectoryService {
     private readonly capabilities: ProviderCapabilityService,
     private readonly transactions: TransactionRunner,
     private readonly notifications: NotificationRepository,
+    @Optional() private readonly changes?: ResourceChangeService,
   ) {}
 
   private scope(): Prisma.ProviderProfileWhereInput {
@@ -335,7 +337,7 @@ export class CertifiedDirectoryService {
   /** A refusal closes only this private invitation. It never republishes
    * the customer's brief or invalidates a quote that has already been sent. */
   async decline(userId: string, requestId: string): Promise<void> {
-    await this.transactions.run(async (db) => {
+    const seekerUserId = await this.transactions.run(async (db) => {
       const [row] = await db.$queryRaw<{ seekerUserId: string }[]>`
         SELECT r."seekerUserId" FROM "ServiceRequest" r
         JOIN "ProviderProfile" p ON p.id = r."targetProviderId"
@@ -376,6 +378,9 @@ export class CertifiedDirectoryService {
         },
         db,
       );
+      return row.seekerUserId;
     });
+    this.changes?.notify('jobs', userId, seekerUserId);
+    this.changes?.notify('notifications', seekerUserId);
   }
 }

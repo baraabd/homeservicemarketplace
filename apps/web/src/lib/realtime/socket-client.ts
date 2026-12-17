@@ -1,4 +1,5 @@
 import { io, type Socket } from 'socket.io-client';
+import { currentTechnicalApplication } from '../technical/technical-events';
 import type {
   RealtimeConnectionAck,
   RealtimeEvent,
@@ -65,10 +66,13 @@ export interface OpenRealtimeSocketOptions {
   onDisconnect?: (reason: string) => void;
   onConnectError?: (error: Error & { data?: { code?: string } }) => void;
   onEvent?: (event: RealtimeEvent) => void;
+  onPolicy?: (value: unknown) => void;
+  onRecovery?: () => void;
 }
 
 export function openRealtimeSocket(opts: OpenRealtimeSocketOptions): Socket {
   closeRealtimeSocket();
+  let reconnect = false;
   const sock = io(opts.url ?? resolveSocketUrl(), {
     autoConnect: false,
     // One owner of retry/backoff: the authenticated recovery hook. Running
@@ -84,7 +88,15 @@ export function openRealtimeSocket(opts: OpenRealtimeSocketOptions): Socket {
     withCredentials: true,
     // Socket.IO invokes an auth *callback*. Returning an object here leaves
     // the namespace handshake waiting forever (including cookie sessions).
-    auth: (callback) => callback({ token: opts.getToken() ?? '' }),
+    auth: (callback) => {
+      const packet = {
+        token: opts.getToken() ?? '',
+        application: currentTechnicalApplication(),
+        reconnect,
+      };
+      reconnect = true;
+      callback(packet);
+    },
   });
 
   let handshakeTimer: ReturnType<typeof setTimeout> | undefined;
@@ -131,6 +143,12 @@ export function openRealtimeSocket(opts: OpenRealtimeSocketOptions): Socket {
     opts.onDisconnect?.(reason);
   });
   sock.on('connect_error', (error) => opts.onConnectError?.(error));
+  sock.on('realtime.recover', () => {
+    if (ready && activeSocket === sock && sock.connected) opts.onRecovery?.();
+  });
+  sock.on('realtime.policy', (value: unknown) => {
+    if (ready && activeSocket === sock && sock.connected) opts.onPolicy?.(value);
+  });
   sock.on('realtime.event', (event: RealtimeEvent) => {
     if (ready) opts.onEvent?.(event);
   });

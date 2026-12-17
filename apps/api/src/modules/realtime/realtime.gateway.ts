@@ -22,6 +22,7 @@ import type { Server, Socket } from 'socket.io';
 import type {
   RealtimeConnectionAck,
   RealtimeEvent,
+  RealtimePolicy,
   SubscribeToConversationPayload,
   SubscribeToSupportTicketPayload,
   SupportTypingRequest,
@@ -34,6 +35,8 @@ import { SecurityEventsBus } from '../../shared/security-events/security-events.
 import { TokenService, AccessTokenClaims } from '../iam/authentication/services/token.service';
 import { SessionValidationService } from '../iam/authentication/services/session-validation.service';
 import { authCookieNames } from '../iam/authentication/helpers/cookies';
+import { RealtimePolicyChannel } from './realtime-policy-channel';
+import { RealtimeMetricsService } from './realtime-metrics.service';
 import { VoiceChannel } from './voice-channel';
 import { VoiceSignalingService } from './voice-signaling.service';
 import { ConversationParticipantGate } from './conversation-participant.gate';
@@ -129,6 +132,8 @@ export class RealtimeGateway
   private readonly log = new Logger(RealtimeGateway.name);
   private readonly clients = new Map<string, Socket>();
   private voice?: VoiceChannel;
+  private policies?: RealtimePolicyChannel;
+  private readonly pendingRecovery = new WeakSet<Socket>();
   private readonly expiryTimers = new Map<string, NodeJS.Timeout>();
   private readonly pendingBySocket = new Map<string, number>();
   private readonly busySockets = new Set<string>();
@@ -151,23 +156,25 @@ export class RealtimeGateway
     private readonly securityEvents: SecurityEventsBus,
     private readonly supportGate: SupportParticipantGate,
     @Optional() private readonly calls?: VoiceSignalingService,
+    @Optional() private readonly metrics?: RealtimeMetricsService,
   ) {}
 
   afterInit(server: Server): void {
     this.server = server;
+    this.metrics?.bind(server, this.config.get('REALTIME_SOCKET_IO'));
+    const authenticated = async (client: Socket) => {
+      if (!client.connected || !this.transportReady()) return false;
+      try {
+        await this.assertSocketSession(client);
+        return client.connected && this.transportReady() && this.clients.get(client.id) === client;
+      } catch {
+        this.reject(client, 'AUTH_INVALID_CREDENTIALS');
+        return false;
+      }
+    };
+    this.policies = new RealtimePolicyChannel(server, this.clients, authenticated);
     if (this.calls) {
-      this.voice = new VoiceChannel(this.calls, server, this.clients, async (client) => {
-        if (!client.connected || !this.transportReady()) return false;
-        try {
-          await this.assertSocketSession(client);
-          return (
-            client.connected && this.transportReady() && this.clients.get(client.id) === client
-          );
-        } catch {
-          this.reject(client, 'AUTH_INVALID_CREDENTIALS');
-          return false;
-        }
-      });
+      this.voice = new VoiceChannel(this.calls, server, this.clients, authenticated);
     }
     server.on(INTERNAL_DELIVERY_EVENT, (room: unknown, event: unknown) => {
       this.enqueueLocal(room, event);
@@ -193,7 +200,10 @@ export class RealtimeGateway
     if (this.recheckTimer) clearInterval(this.recheckTimer);
     for (const timer of this.expiryTimers.values()) clearTimeout(timer);
     this.expiryTimers.clear();
-    for (const client of this.clients.values()) client.disconnect(true);
+    for (const client of this.clients.values()) {
+      this.metrics?.disconnected(client);
+      client.disconnect(true);
+    }
     this.clients.clear();
     this.deliveries.length = 0;
     this.pendingBytes = 0;
@@ -269,6 +279,7 @@ export class RealtimeGateway
     ) {
       return this.reject(client, 'AUTH_INVALID_CREDENTIALS');
     }
+    this.metrics?.handshake(client);
     // Increment before the first await so concurrent handshakes cannot evade
     // the per-process budget while their database checks are in flight.
     if (this.clients.size + this.pendingHandshakes >= MAX_REALTIME_CONNECTIONS_PER_INSTANCE) {
@@ -351,7 +362,9 @@ export class RealtimeGateway
       }
       if (hasAdminAccess(identity.roles, identity.permissions)) await join(ADMIN_ROOM);
       if (hasSupportRead(identity.roles, identity.permissions)) await join(SUPPORT_STAFF_ROOM);
+      if (!client.connected || !this.transportReady()) throw new Error('Connection unavailable');
       this.clients.set(client.id, client);
+      this.metrics?.connected(client);
       const timer = setTimeout(
         () => this.reject(client, 'AUTH_INVALID_CREDENTIALS'),
         Math.min(data.expiresAt - Date.now(), 2_147_483_647),
@@ -380,6 +393,7 @@ export class RealtimeGateway
 
   handleDisconnect(client: Socket): void {
     this.clients.delete(client.id);
+    this.metrics?.disconnected(client);
     this.voice?.disconnect(client);
     const timer = this.expiryTimers.get(client.id);
     if (timer) clearTimeout(timer);
@@ -606,6 +620,17 @@ export class RealtimeGateway
    * request, never an event recipient or a client-supplied room. */
   async mayReceiveEvent(userId: string, room: string, event: RealtimeEvent): Promise<boolean> {
     if (event.userId !== null && event.userId !== userId) return false;
+    if (event.type === 'resource.changed') {
+      const payload = event.payload as { domain?: unknown } | null;
+      return (
+        room === userRoom(userId) &&
+        event.userId === userId &&
+        !!payload &&
+        Object.keys(payload).length === 1 &&
+        typeof payload.domain === 'string' &&
+        ['jobs', 'notifications', 'chat', 'capabilities'].includes(payload.domain)
+      );
+    }
     if (room === SUPPORT_STAFF_ROOM) {
       const identity = await this.identities.resolve(userId);
       return (
@@ -682,6 +707,16 @@ export class RealtimeGateway
     return receipt;
   }
 
+  emitPolicy(policy: RealtimePolicy): void {
+    if (!this.transportReady()) return;
+    try {
+      this.policies?.publish(policy);
+    } catch {
+      // The settings transaction already committed. REST recovers missed changes.
+      this.log.warn({ msg: 'socket.policy.delivery.failed' });
+    }
+  }
+
   emitToRoom(room: string, event: RealtimeEvent): void {
     if (!this.transportReady() || !validEnvelope(room, event)) return;
     this.enqueueLocal(room, event);
@@ -747,8 +782,17 @@ export class RealtimeGateway
       // the original signed token, including access-token expiration.
       await this.assertSocketSession(client);
       if (!client.connected || !this.transportReady() || !client.rooms.has(room)) return;
-      // Volatile events do not pile up in an unwritable Engine.IO transport;
-      // the bounded REST recovery cadence covers missed accelerations.
+      // A stalled transport must not accumulate private events or silently
+      // miss durable changes in event-only mode. Queue one empty signal to
+      // re-read authorized state after drain, coalescing any further misses.
+      if (client.conn?.transport?.writable === false) {
+        if (event.type !== 'support.typing' && !this.pendingRecovery.has(client)) {
+          this.pendingRecovery.add(client);
+          client.conn.once('drain', () => this.pendingRecovery.delete(client));
+          client.emit('realtime.recover');
+        }
+        return;
+      }
       client.volatile.emit('realtime.event', event);
     } catch {
       this.reject(client, 'AUTH_INVALID_CREDENTIALS');

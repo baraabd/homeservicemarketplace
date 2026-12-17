@@ -5,6 +5,7 @@ import { NotificationsModule } from '../notifications/notifications.module';
 import { ProviderCapabilityModule } from '../provider/capability/provider-capability.module';
 import { BidProviderController } from './bid-provider.controller';
 import { BidProviderService } from './bid-provider.service';
+import { RequestOutboxModule } from '../requests/outbox/request-outbox.module';
 import { BidsController } from './bids.controller';
 import { BidsService } from './bids.service';
 
@@ -16,7 +17,12 @@ import { BidsService } from './bids.service';
 // inside the accept-bid transaction. R17-E adds ProviderCapabilityModule: accept
 // re-decides the bidding provider's current authority to take new work.
 @Module({
-  imports: [AuthenticationModule, NotificationsModule, ProviderCapabilityModule],
+  imports: [
+    AuthenticationModule,
+    NotificationsModule,
+    ProviderCapabilityModule,
+    RequestOutboxModule,
+  ],
   controllers: [BidsController, BidProviderController],
   providers: [BidsService, BidProviderService],
   exports: [BidsService],

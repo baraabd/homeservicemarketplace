@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useRealtimeInterval } from '../../../lib/realtime/use-realtime-interval';
+import { useDomainInterval } from '../../../lib/realtime/use-realtime-interval';
 import type {
   ListServiceRequestsQuery,
   ServiceRequestDetail,
@@ -38,7 +38,7 @@ export function useRequests(query: ListServiceRequestsQuery = {}) {
 
 export function useRequestDetail(requestId: string | null | undefined) {
   return useQuery<ServiceRequestDetail>({
-    ...useRealtimeInterval(20_000),
+    ...useDomainInterval('jobs'),
     queryKey: requestId
       ? seekerQueryKeys.requests.detail(requestId)
       : ['seeker', 'requests', 'detail', '__noop__'],
@@ -50,7 +50,7 @@ export function useRequestDetail(requestId: string | null | undefined) {
 
 export function useRequestTimeline(requestId: string | null | undefined) {
   return useQuery<ServiceRequestTimelineResponse>({
-    ...useRealtimeInterval(20_000),
+    ...useDomainInterval('jobs'),
     queryKey: requestId
       ? seekerQueryKeys.requests.timeline(requestId)
       : ['seeker', 'requests', 'timeline', '__noop__'],

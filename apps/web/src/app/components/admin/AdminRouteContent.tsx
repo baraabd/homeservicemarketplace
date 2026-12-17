@@ -27,6 +27,7 @@ const TechnicalMonitor = lazy(() =>
     default: module.TechnicalMonitor,
   })),
 );
+const RealtimeDashboard = lazy(() => import('../../features/technical-monitor/RealtimeDashboard'));
 const TechnicalAccounts = lazy(() =>
   import('../../features/technical-monitor/TechnicalAccounts').then((module) => ({
     default: module.TechnicalAccounts,
@@ -58,7 +59,13 @@ const ManualReviewScreen = lazy(() =>
   })),
 );
 
-function AdminTechnicalContent({ incidentId }: { incidentId?: string }) {
+function AdminTechnicalContent({
+  incidentId,
+  realtime = false,
+}: {
+  incidentId?: string;
+  realtime?: boolean;
+}) {
   const { lang } = useLang();
   const { user } = useAuth();
   if (!user?.roles.includes('technical'))
@@ -69,8 +76,8 @@ function AdminTechnicalContent({ incidentId }: { incidentId?: string }) {
         </h2>
         <p>
           {lang === 'ar'
-            ? 'يلزم الدور التقني لعرض الأعطال وتفاصيلها. دور الأدمن وحده لا يمنح هذه الصلاحية.'
-            : 'A technical role is required to view incidents. An administrator role alone does not grant this access.'}
+            ? 'يلزم الدور التقني لفتح هذه الصفحة. دور الأدمن وحده لا يمنح هذه الصلاحية.'
+            : 'A technical role is required to open this page. An administrator role alone does not grant this access.'}
         </p>
         <Link className="ar-button" to="/admin">
           {lang === 'ar' ? 'العودة إلى لوحة الإدارة' : 'Back to dashboard'}
@@ -79,7 +86,7 @@ function AdminTechnicalContent({ incidentId }: { incidentId?: string }) {
     );
   return (
     <AsyncBoundary>
-      <TechnicalMonitor incidentId={incidentId} admin />
+      {realtime ? <RealtimeDashboard /> : <TechnicalMonitor incidentId={incidentId} admin />}
     </AsyncBoundary>
   );
 }
@@ -199,6 +206,8 @@ export function AdminRouteContent({ route, desk }: { route: AdminRoute; desk?: D
       return <SupportSection key={location.search} lang={lang} initialSearch={location.search} />;
     case 'technical-errors':
       return <AdminTechnicalContent />;
+    case 'realtime':
+      return <AdminTechnicalContent realtime />;
     case 'settings':
       return (
         <AsyncBoundary>

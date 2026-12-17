@@ -398,10 +398,10 @@ describe('R25 immutable event window and bounded recovery', () => {
   it('caps socket attempts and failed polling with jitter, without zero-delay retries', () => {
     expect(reconnectDelayMs(0, 0)).toBe(1_600);
     expect(reconnectDelayMs(0, 1)).toBe(2_000);
-    expect(reconnectDelayMs(50, 1)).toBe(60_000);
+    expect(reconnectDelayMs(50, 1)).toBe(120_000);
     expect(recoveryDelayMs(false, 0)).toBe(20_000);
     expect(recoveryDelayMs(false, 3)).toBe(60_000);
-    expect(recoveryDelayMs(true, 0)).toBe(60_000);
+    expect(recoveryDelayMs(true, 0)).toBe(120_000);
   });
 });
 
@@ -634,6 +634,7 @@ describe('R25 Socket.IO client transport contract', () => {
     const client = await vi.importActual<typeof import('./socket-client')>('./socket-client');
     const handlers = new Map<string, (...args: unknown[]) => void>();
     const socket = {
+      connected: true,
       on: vi.fn((name: string, handler: (...args: unknown[]) => void) => {
         handlers.set(name, handler);
       }),
@@ -642,6 +643,8 @@ describe('R25 Socket.IO client transport contract', () => {
       disconnect: vi.fn(),
     };
     socketIo.mockReturnValue(socket);
+    const policy = vi.fn();
+    const recover = vi.fn();
     const ready = vi.fn();
     const received = vi.fn();
     const failed = vi.fn();
@@ -649,14 +652,24 @@ describe('R25 Socket.IO client transport contract', () => {
       url: 'http://127.0.0.1:4325',
       getToken: () => null,
       onReady: ready,
+      onPolicy: policy,
+      onRecovery: recover,
       onEvent: received,
       onConnectError: failed,
     });
     handlers.get('connect')!();
     handlers.get('realtime.event')!(event('message.created', { id: 'before-auth' }));
+    handlers.get('realtime.policy')!({ version: 1 });
+    handlers.get('realtime.recover')!();
+    expect(policy).not.toHaveBeenCalled();
+    expect(recover).not.toHaveBeenCalled();
     expect(received).not.toHaveBeenCalled();
     handlers.get('connection.ack')!({ userId: 'u-1', joinedRooms: ['user:u-1'] });
     expect(ready).toHaveBeenCalledTimes(1);
+    handlers.get('realtime.policy')!({ version: 2 });
+    handlers.get('realtime.recover')!();
+    expect(policy).toHaveBeenCalledWith({ version: 2 });
+    expect(recover).toHaveBeenCalledTimes(1);
     handlers.get('realtime.event')!(event('message.created', { id: 'after-auth' }));
     expect(received).toHaveBeenCalledTimes(1);
     handlers.get('disconnect')!('transport close');
@@ -687,10 +700,18 @@ describe('R25 Socket.IO client transport contract', () => {
     });
     const answer = vi.fn();
     options.auth(answer);
-    expect(answer).toHaveBeenLastCalledWith({ token: 'first-token' });
+    expect(answer).toHaveBeenLastCalledWith({
+      token: 'first-token',
+      application: expect.any(String),
+      reconnect: false,
+    });
     token = 'rotated-token';
     options.auth(answer);
-    expect(answer).toHaveBeenLastCalledWith({ token: 'rotated-token' });
+    expect(answer).toHaveBeenLastCalledWith({
+      token: 'rotated-token',
+      application: expect.any(String),
+      reconnect: true,
+    });
     expect(socket.connect).toHaveBeenCalledTimes(1);
     client.closeRealtimeSocket();
   });

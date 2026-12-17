@@ -1,3 +1,4 @@
+import type { ResourceChangeService } from '../../resource-change.service';
 import * as contact from '../../../infrastructure/persistence/conversations/customer-contact';
 import * as market from '../available-requests/marketplace-access';
 import type {
@@ -188,7 +189,7 @@ function makeMocks(
   };
 }
 
-function makeService(mocks: Mocks): ProviderBidsService {
+function makeService(mocks: Mocks, changes?: ResourceChangeService): ProviderBidsService {
   return new ProviderBidsService(
     mocks.providers,
     mocks.bids,
@@ -196,6 +197,7 @@ function makeService(mocks: Mocks): ProviderBidsService {
     mocks.events,
     mocks.notifications,
     makeTx(),
+    changes,
   );
 }
 
@@ -438,6 +440,19 @@ describe('ProviderBidsService.submit', () => {
 });
 
 describe('ProviderBidsService.withdraw', () => {
+  it('does not notify either participant if withdrawal rolls back', async () => {
+    const mocks = makeMocks({ ownedBid: makeBid({ status: 'PENDING' }) });
+    jest.mocked(mocks.events.create).mockRejectedValue(new Error('transaction failed'));
+    const notify = jest.fn();
+    await expect(
+      makeService(mocks, { notify } as unknown as ResourceChangeService).withdraw(
+        'user-provider-1',
+        'bid-1',
+      ),
+    ).rejects.toThrow('transaction failed');
+    expect(notify).not.toHaveBeenCalled();
+  });
+
   it('flips PENDING → WITHDRAWN and emits a timeline event', async () => {
     const ownedAfter = makeBid({ status: 'WITHDRAWN' });
     // First findOwnedByProvider returns PENDING; second (after flip) returns WITHDRAWN.
@@ -456,7 +471,13 @@ describe('ProviderBidsService.withdraw', () => {
     jest
       .mocked(mocks.providers.resolveOperatingCity)
       .mockRejectedValue(cityError('CITY_NOT_IN_CATALOG'));
-    const out = await makeService(mocks).withdraw('user-provider-1', 'bid-1');
+    const notify = jest.fn();
+    const out = await makeService(mocks, { notify } as unknown as ResourceChangeService).withdraw(
+      'user-provider-1',
+      'bid-1',
+    );
+    expect(notify).toHaveBeenCalledWith('jobs', 'user-provider-1', 'user-seeker-1');
+    expect(out).not.toHaveProperty('seekerUserId');
     expect(out.bid.status).toBe('WITHDRAWN');
     expect(out.bid.request).toMatchObject({ distanceKm: null, estimatedDistanceKm: null });
     expect(mocks.bids.setStatusIf).toHaveBeenCalledWith('bid-1', 'PENDING', 'WITHDRAWN', undefined);

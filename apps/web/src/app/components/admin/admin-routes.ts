@@ -10,6 +10,7 @@ export const ADMIN_SECTIONS = [
   'disputes',
   'support',
   'technical-errors',
+  'realtime',
   'settings',
   'audit',
 ] as const;
