@@ -57,6 +57,7 @@ export function useRealtimeSocket({
     }
     let active = true;
     let connected = false;
+    let disconnectedAt = -Infinity;
     let failures = 0;
     let retryAttempt = 0;
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
@@ -103,7 +104,10 @@ export function useRealtimeSocket({
     const recover = (request: RecoveryRequest | null): Promise<boolean> => {
       if (recoveryFlight) return recoveryFlight;
       if (!isCurrent() || (request ? !canReadNow() : !canVerify())) return Promise.resolve(false);
-      if (!request && !connected && canReadNow()) runtime?.refresh();
+      // A brief transport drop needs an immediate security check. Read the
+      // revision snapshot once on the next ACK, or during a lasting outage.
+      if (!request && !connected && canReadNow() && Date.now() - disconnectedAt >= 15_000)
+        runtime?.refresh();
       const read = request ? repair(request) : verifySession(qc, currentUserId, isCurrent);
       recoveryFlight = read
         .then((ok) => {
@@ -255,6 +259,7 @@ export function useRealtimeSocket({
             },
             onDisconnect: () => {
               const wasReady = connected;
+              if (wasReady) disconnectedAt = Date.now();
               connected = false;
               socketGeneration += 1;
               subscribedConversations.clear();

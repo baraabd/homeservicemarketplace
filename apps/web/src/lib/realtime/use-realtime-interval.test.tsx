@@ -7,7 +7,8 @@ import { DEFAULT_REALTIME_POLICY } from '@homeservicemarketplace/contracts';
 import { applyRealtimePolicy, getRealtimePolicy, resetRealtimePolicy } from './policy';
 import { useProviderCapabilities } from '../../app/hooks/provider/useProviderCapabilities';
 import { useProviderBookingDetail } from '../../app/hooks/provider/useProviderBookings';
-import { useMessages } from '../../app/hooks/seeker/useChat';
+import { useProviderMessages } from '../../app/hooks/provider/useProviderChat';
+import { useConversations, useMessages } from '../../app/hooks/seeker/useChat';
 import { useNotifications } from '../../app/hooks/seeker/useNotifications';
 import { useBookingDetail } from '../../app/hooks/seeker/useBookings';
 
@@ -134,6 +135,60 @@ describe('socket-aware query intervals', () => {
     await client.invalidateQueries({ queryKey: ['seeker', 'conversations'] });
     await advance(120_000);
     expect(transport.get).toHaveBeenCalledTimes(4);
+  });
+
+  it.each([useMessages, useProviderMessages])(
+    'rechecks writable threads on a healthy socket until the server revokes access (%#)',
+    async (useThread) => {
+      setReady(true);
+      const page = (allowed: boolean) => ({
+        data: {
+          items: [],
+          nextCursor: null,
+          inquiry: { canReply: allowed, canCall: allowed },
+        },
+      });
+      transport.get
+        .mockResolvedValueOnce(page(true))
+        .mockResolvedValueOnce(page(true))
+        .mockResolvedValue(page(false));
+      const { result } = renderHook(() => useThread('room', { live: true }), { wrapper });
+      await advance(14_999);
+      expect(transport.get).toHaveBeenCalledTimes(1);
+      await advance(2);
+      expect(transport.get).toHaveBeenCalledTimes(2);
+      act(() => focusManager.setFocused(false));
+      await advance(30_000);
+      expect(transport.get).toHaveBeenCalledTimes(2);
+      act(() => {
+        applyRealtimePolicy({
+          ...DEFAULT_REALTIME_POLICY,
+          version: 1,
+          chat: { mode: 'events', intervalSeconds: 6 },
+        });
+        focusManager.setFocused(true);
+      });
+      await advance(5_999);
+      expect(transport.get).toHaveBeenCalledTimes(2);
+      await advance(10);
+      expect(result.current.data?.canReply).toBe(false);
+      expect(result.current.data?.inquiry?.canCall).toBe(false);
+      await advance(300_000);
+      expect(transport.get).toHaveBeenCalledTimes(3);
+    },
+  );
+
+  it('does not recheck an inbox or an unmounted writable thread', async () => {
+    setReady(true);
+    transport.get.mockResolvedValue({
+      data: { items: [], nextCursor: null, inquiry: { canReply: true } },
+    });
+    renderHook(() => useConversations(), { wrapper });
+    const thread = renderHook(() => useMessages('room', { live: true }), { wrapper });
+    await advance(1_000);
+    thread.unmount();
+    await advance(120_000);
+    expect(transport.get).toHaveBeenCalledTimes(2);
   });
 
   it('recovers after a transient chat failure without waiting for another socket event', async () => {

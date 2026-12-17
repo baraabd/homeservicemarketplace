@@ -10,7 +10,6 @@ import { AdminDisputeInbox } from '../../features/disputes/workspace/AdminDisput
 import { WorkspacePanel } from '../../features/disputes/workspace/WorkspacePanel';
 import { WorkDashboard, type DeskContext } from '../../features/admin-approvals/WorkDashboard';
 import { AuditLogsSection } from './AuditLogsSection';
-import { SupportSection } from './SupportSection';
 import { directoryReturn, type AdminRoute } from './admin-routes';
 import { useAuth } from '../../../lib/auth-provider';
 
@@ -19,6 +18,10 @@ import { useAuth } from '../../../lib/auth-provider';
 // charts must not wait for, or download, that chunk. A failed load keeps the
 // approval queue usable and offers a reload in place of the charts.
 // Settings and contact enrollment are fetched when their route is opened.
+// The support room and its typing controls are only used inside the desk.
+const SupportSection = lazy(() =>
+  import('./SupportSection').then((module) => ({ default: module.SupportSection })),
+);
 const SettingsSection = lazy(() =>
   import('./SettingsSection').then((module) => ({ default: module.SettingsSection })),
 );
@@ -203,7 +206,11 @@ export function AdminRouteContent({ route, desk }: { route: AdminRoute; desk?: D
     case 'disputes':
       return <AdminDisputeInbox />;
     case 'support':
-      return <SupportSection key={location.search} lang={lang} initialSearch={location.search} />;
+      return (
+        <AsyncBoundary>
+          <SupportSection key={location.search} lang={lang} initialSearch={location.search} />
+        </AsyncBoundary>
+      );
     case 'technical-errors':
       return <AdminTechnicalContent />;
     case 'realtime':

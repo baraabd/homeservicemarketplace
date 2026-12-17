@@ -1,6 +1,8 @@
 import { isTechnicalOnlySession } from './technical-access';
 import {
   createContext,
+  lazy,
+  Suspense,
   useCallback,
   useContext,
   useEffect,
@@ -22,10 +24,9 @@ import {
   recordLocalLogout,
   recordSessionEnded,
 } from './auth-session-boundary';
-import { useNotificationArrivalWatcher } from './realtime/notification-arrival-watcher';
-import { useSessionRenewal } from './use-session-renewal';
-import { readRealtimeRuntime } from './realtime/runtime';
-import { useRealtimeSocket } from './realtime/use-realtime-socket';
+// Keep authenticated transport, polling and renewal out of the public selector.
+// Its startup must also work in workspaces with a legacy CommonJS Vite config.
+const SessionRealtime = lazy(() => import('./realtime/SessionRealtime'));
 
 // ─── Query client factory ────────────────────────────────────────────────────
 //
@@ -140,7 +141,6 @@ function AuthProviderInner({ children }: { children: ReactNode }) {
   });
 
   const technicalUser = isTechnicalOnlySession(user?.roles);
-  useSessionRenewal(user?.id);
   useEffect(() => {
     if (!user?.id || technicalUser) return;
     let active = true;
@@ -209,61 +209,6 @@ function AuthProviderInner({ children }: { children: ReactNode }) {
     window.addEventListener('storage', onStorage);
     return () => window.removeEventListener('storage', onStorage);
   }, [qc]);
-
-  // The page shares one authenticated socket. The httpOnly access cookie
-  // is attached by the browser and the server must acknowledge the user.
-  useRealtimeSocket({
-    enabled: !!user && !technicalUser,
-    loadRuntime: readRealtimeRuntime,
-    // Sprint 7.x — the web access JWT lives in the httpOnly `hsm_at`
-    // cookie that JS cannot read. The Socket.IO handshake re-uses
-    // the underlying HTTP CONNECT with `withCredentials: true`, so
-    // the cookie is sent to the gateway automatically and parsed
-    // server-side via the ACCESS_COOKIE helper. We DO NOT send the
-    // CSRF token here — CSRF is a REST-mutation defence, not a
-    // bearer credential, and the gateway would (correctly) reject
-    // it as a malformed JWT.
-    //
-    // `null` here means "no in-memory bearer token" — the client
-    // falls back to the cookie. Mobile / native clients that hold a
-    // real access JWT in memory can swap this to `() => myJwt` to
-    // use the auth.token transport instead.
-    getToken: () => null,
-    // Sprint 7.6 — anti-echo: surface the authenticated user's id so
-    // the side-effects bridge can suppress UX feedback for events
-    // the user themselves triggered. Cache invalidation still runs
-    // regardless (so cross-tab convergence works), and `null` is the
-    // safe default — when no user is loaded the bridge treats every
-    // recipient as a non-actor.
-    currentUserId: user?.id ?? null,
-  });
-
-  // Sprint 7.x — polling-parity notification arrival watcher.
-  // Sprint 7.12 — TWO mounts, one per experience. Mounted here
-  // (above the Router) so each watcher survives page navigation
-  // and user-switch cleanup.
-  //
-  //   - seeker watcher: observes the seeker notifications list cache.
-  //   - provider watcher: observes the provider notifications list cache.
-  //
-  // Each fires the matching brand variant toast (orange/amber for
-  // seeker, light-blue for provider). The active experience is
-  // determined by the active route, bridged into realtime-experience
-  // by RootInner; the watcher's own batch processor also pushes its
-  // own experience before emitting so a toast that fires AT login
-  // time (before RootInner's effect has run) still picks the right
-  // brand. Shared dedupe collapses socket+polling duplicates into
-  // one UX event.
-  useNotificationArrivalWatcher({
-    enabled: !!user && !technicalUser,
-    currentUserId: user?.id ?? null,
-    experience: 'seeker',
-  });
-  useNotificationArrivalWatcher({
-    enabled: !!user && !technicalUser,
-    currentUserId: user?.id ?? null,
-    experience: 'provider',
-  });
 
   const completeSignIn = useCallback(
     async (authenticate: () => Promise<void>) => {
@@ -344,6 +289,11 @@ function AuthProviderInner({ children }: { children: ReactNode }) {
         logoutState,
       }}
     >
+      {user?.id && (
+        <Suspense fallback={null}>
+          <SessionRealtime userId={user.id} technicalOnly={technicalUser} />
+        </Suspense>
+      )}
       {children}
     </AuthContext.Provider>
   );

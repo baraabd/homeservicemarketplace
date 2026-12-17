@@ -129,9 +129,24 @@ export function RealtimePolicyFields({ section, value, onChange }: FieldsProps) 
                   ? 'يقرأ التطبيق البيانات دوريًا. تبقى بقية الخدمات المتصلة متاحة.'
                   : 'The app checks at the chosen interval. Other live services remain available.'}
           </p>
-          {rule.mode !== 'events' && (
+          {section === 'chat' && rule.mode === 'events' && (
+            <p className="tm-muted">
+              {ar
+                ? 'تُفحص صلاحية الرد في المحادثة المفتوحة القابلة للرد لأن مزايا الباقة قد تنتهي أثناء استخدامها.'
+                : 'Open writable threads recheck reply access because a plan benefit may expire during the conversation.'}
+            </p>
+          )}
+          {(rule.mode !== 'events' || section === 'chat') && (
             <Timing
-              label={ar ? 'الفاصل بين القراءات' : 'Polling interval'}
+              label={
+                rule.mode === 'events'
+                  ? ar
+                    ? 'فاصل التحقق من صلاحية الرد'
+                    : 'Reply permission check interval'
+                  : ar
+                    ? 'الفاصل بين القراءات'
+                    : 'Polling interval'
+              }
               bounds={section}
               value={rule.intervalSeconds}
               set={(intervalSeconds) => patch(section, { intervalSeconds })}

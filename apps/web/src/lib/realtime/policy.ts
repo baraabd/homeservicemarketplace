@@ -1,9 +1,11 @@
 import { useSyncExternalStore } from 'react';
+// This pure leaf is safe for authenticated session restoration, even if an
+// older dev config resolves the main contracts entry to server CommonJS.
 import {
   DEFAULT_REALTIME_POLICY,
   isRealtimePolicy,
   type RealtimePolicy,
-} from '@homeservicemarketplace/contracts';
+} from '../../../../../packages/contracts/src/realtime/policy';
 
 let policy = DEFAULT_REALTIME_POLICY;
 const listeners = new Set<() => void>();

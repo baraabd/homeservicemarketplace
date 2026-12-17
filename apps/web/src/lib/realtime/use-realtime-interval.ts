@@ -1,6 +1,7 @@
-import { focusManager, type QueryState } from '@tanstack/react-query';
+import { focusManager, type InfiniteData, type QueryState } from '@tanstack/react-query';
 import type {
   BookingDetail,
+  MessageListResponse,
   RealtimeDomain,
   RealtimePolicy,
 } from '@homeservicemarketplace/contracts';
@@ -92,7 +93,14 @@ export function useDomainInterval(
       if (domain === 'capabilities') return configured;
       const { mode } = policy[domain];
       if (mode === 'polling' || (ready && mode === 'hybrid')) return configured;
-      if (ready && !state.fetchFailureCount) return false;
+      if (ready && !state.fetchFailureCount) {
+        if (!thread) return false;
+        // A paid messaging term can expire without a write or socket event.
+        // Only page zero can authorize the composer and call action. Older
+        // pages and read-only history must not keep this check running.
+        const messages = state.data as InfiniteData<MessageListResponse> | undefined;
+        return messages?.pages[0]?.inquiry?.canReply === true ? configured : false;
+      }
       const elapsed = outageAge?.() ?? 0;
       return fallbackInterval(policy.offline, elapsed, state.fetchFailureCount, thread, idle);
     },

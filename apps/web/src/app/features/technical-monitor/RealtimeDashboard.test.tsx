@@ -106,6 +106,10 @@ describe('technical realtime dashboard', () => {
     section('Notifications');
     fireEvent.click(screen.getByLabelText('Polling only'));
     section('Conversations');
+    expect(screen.getByLabelText('Reply permission check interval')).toHaveValue(15);
+    fill('Reply permission check interval', '26');
+    expect(save).toBeDisabled();
+    fill('Reply permission check interval', '20');
     fireEvent.click(screen.getByLabelText('Events and polling'));
     section('Provider permissions');
     fill('Permission check interval', '45');
@@ -132,7 +136,7 @@ describe('technical realtime dashboard', () => {
         version: 5,
         jobs: { mode: 'hybrid', intervalSeconds: 90 },
         notifications: { ...DEFAULT_REALTIME_POLICY.notifications, mode: 'polling' },
-        chat: { ...DEFAULT_REALTIME_POLICY.chat, mode: 'hybrid' },
+        chat: { intervalSeconds: 20, mode: 'hybrid' },
         capabilities: { ...DEFAULT_REALTIME_POLICY.capabilities, intervalSeconds: 45 },
         session: { ...DEFAULT_REALTIME_POLICY.session, leadSeconds: 30 },
         resync: { ...DEFAULT_REALTIME_POLICY.resync, mode: 'all' },

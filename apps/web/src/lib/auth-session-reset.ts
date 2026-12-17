@@ -2,10 +2,13 @@ import { toast } from 'sonner';
 import type { QueryClient } from '@tanstack/react-query';
 import { invalidateAuthRequests } from './auth-session-boundary';
 import { isAuthConfigurationQuery } from './auth-policy-query';
+import { closeRealtimeSocket } from './realtime/socket-client';
 
 /** Cancel before clearing: an earlier /me response must not restore a session. */
 export async function clearAuthSession(client: QueryClient): Promise<void> {
   invalidateAuthRequests();
+  // Drop the authenticated transport before any pending cache cleanup can yield.
+  closeRealtimeSocket();
   toast.dismiss();
   try {
     // Cancel every private request, not only /me. In-flight mutation responses

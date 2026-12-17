@@ -308,6 +308,25 @@ describe('live scheduling and gap repair', () => {
     policy: DEFAULT_REALTIME_POLICY,
     revisions: { epoch: 'session', jobs: '', notifications: '', chat: '', capabilities: '' },
   };
+  it('checks security on a brief drop but reads the recovery markers only after rejoining', async () => {
+    const load = vi.fn(async () => initial);
+    const { identity, bookings } = mount(load);
+    callbacks().onReady?.(ack);
+    await tick(65_000);
+    callbacks().onDisconnect?.('transport close');
+    await tick(500);
+    expect(identity).toHaveBeenCalledTimes(2);
+    expect(load).toHaveBeenCalledTimes(1);
+    callbacks().onReady?.(ack);
+    await tick(1_500);
+    expect(load).toHaveBeenCalledTimes(2);
+    expect(bookings).toHaveBeenCalledTimes(1);
+    await tick(65_000);
+    callbacks().onDisconnect?.('transport close');
+    await tick(21_000);
+    expect(load).toHaveBeenCalledTimes(3);
+  });
+
   it('only repairs affected domains on return and recovers conservatively after eviction', async () => {
     const load = vi.fn(async () => initial);
     const { bookings, unrelated, audit } = mount(load);
