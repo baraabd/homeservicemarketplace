@@ -25,6 +25,7 @@ import {
 import { MessageRepository } from '../../infrastructure/persistence/conversations/message.repository';
 import { TransactionRunner } from '../../infrastructure/prisma/transaction.runner';
 import { RealtimeEventsPublisher } from '../realtime/realtime-events.publisher';
+import { invalidateUsers } from '../resource-change.service';
 import { assertInAppMessage } from '../../shared/identity/marketplace-contact';
 import { AppError } from '../../shared/errors/app-error';
 import { canPlaceCall, isClosedInboxRoom, type InquiryPhase } from './conversation-lifecycle';
@@ -160,6 +161,7 @@ export class ConversationsService {
     retry = true,
   ): Promise<CreateConversationResponse> {
     let row: OpenConversation | null;
+    let bookingInboxChanged = false;
     let phase: InquiryPhase = 'REQUEST';
     try {
       row = await this.tx.run(async (tx) => {
@@ -188,6 +190,10 @@ export class ConversationsService {
           seekerUserId,
           tx,
         );
+        // SENT_OR_NOT_INQUIRY hides empty request composers. Opening one
+        // changes neither inbox until the first message is actually sent.
+        // An existing booking room already returned above.
+        bookingInboxChanged = !!bookingId;
         if (room && bookingId) {
           await this.conversations.attachBooking(room.id, bookingId, tx);
         }
@@ -207,6 +213,12 @@ export class ConversationsService {
       throw new AppError('CONFLICT', 'Conversation could not be created at this time.', 409);
     }
     if (!row) throw new AppError('NOT_FOUND', 'Conversation not found.', 404);
+    if (bookingInboxChanged)
+      invalidateUsers(
+        this.realtime,
+        'chat',
+        row.participants.map((p) => p.userId),
+      );
     const [conversation] = await this.summaries([row], userId);
     const canCall = !!row.requestId && canPlaceCall(phase, row.participants);
     return { conversation: { ...conversation, canReply: !!row.requestId, canCall } };
@@ -384,6 +396,8 @@ export class ConversationsService {
       this.realtime.publishFor(recipientUserId, 'message.created', { conversationId });
     }
 
+    // The sender's other devices may be displaying only their inbox.
+    invalidateUsers(this.realtime, 'chat', [userId]);
     return { message: toMessageSummary(created, userId) };
   }
 
@@ -405,6 +419,11 @@ export class ConversationsService {
       at = seen.createdAt;
     }
     const stored = await this.participants.advanceLastReadAt(participant.id, at);
+    if (
+      stored.lastReadAt &&
+      (!participant.lastReadAt || stored.lastReadAt > participant.lastReadAt)
+    )
+      invalidateUsers(this.realtime, 'chat', [userId]);
     return { lastReadAt: (stored.lastReadAt ?? at).toISOString() };
   }
 

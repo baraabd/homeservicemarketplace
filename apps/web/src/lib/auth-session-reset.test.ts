@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { QueryClient } from '@tanstack/react-query';
+import { closeRealtimeSocket } from './realtime/socket-client';
 import { clearAuthSession } from './auth-session-reset';
 
 function deferred<T>() {
@@ -25,7 +26,9 @@ describe('S04 authenticated query cancellation', () => {
       })
       .catch(() => undefined);
     expect(client.isFetching({ queryKey: ['auth', 'me'] })).toBe(1);
-    await clearAuthSession(client);
+    const cleanup = clearAuthSession(client);
+    expect(closeRealtimeSocket).toHaveBeenCalled();
+    await cleanup;
     response.resolve(oldUser);
     await fetch;
     await Promise.resolve();

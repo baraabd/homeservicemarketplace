@@ -7,12 +7,16 @@ import { ValidationPipe, VersioningType } from '@nestjs/common';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import cookieParser from 'cookie-parser';
 import { initAccessReferences, type PrismaClient } from '@homeservicemarketplace/database';
+import { DEFAULT_REALTIME_POLICY } from '@homeservicemarketplace/contracts';
 import type {
+  RealtimeMonitorSnapshot,
+  RealtimeRuntime,
   TechnicalAccountSummary,
   TechnicalIncidentDetail,
   TechnicalIncidentReportResponse,
   TechnicalIncidentStats,
 } from '@homeservicemarketplace/contracts';
+import { REALTIME_POLICY_KEY } from '../../src/infrastructure/persistence/settings/platform-setting.repository';
 import { PrismaService } from '../../src/infrastructure/prisma/prisma.service';
 import { SessionService } from '../../src/modules/iam/authentication/services/session.service';
 import { PasswordService } from '../../src/modules/iam/authentication/services/password.service';
@@ -341,7 +345,7 @@ run('Technical monitor through real AppModule, JWT cookies, PostgreSQL and Redis
     });
   });
 
-  it('limits technical sessions to the incident console and session lifecycle', async () => {
+  it('limits technical sessions to the technical console and session lifecycle', async () => {
     for (const path of [
       '/v1/admin/users',
       '/v1/me/support/tickets',
@@ -349,6 +353,7 @@ run('Technical monitor through real AppModule, JWT cookies, PostgreSQL and Redis
       '/v1/me/provider/onboarding/draft',
       '/v1/technical/accounts',
       '/v1/me/events',
+      '/v1/me/realtime-policy',
     ]) {
       expect((await send(path, { cookie: true })).status).toBe(403);
     }
@@ -366,6 +371,7 @@ run('Technical monitor through real AppModule, JWT cookies, PostgreSQL and Redis
       '/v1/technical/incidents',
       '/v1/technical/incidents/stats',
       '/v1/technical/incidents/assignees',
+      '/v1/technical/realtime',
     ]) {
       expect((await send(path, { token: adminToken })).status).toBe(403);
       expect(
@@ -388,6 +394,77 @@ run('Technical monitor through real AppModule, JWT cookies, PostgreSQL and Redis
     expect(assignees.body.items.map((item) => item.id)).not.toContain(adminId);
   });
 
+  it('isolates runtime state and serializes audited technical changes across sessions', async () => {
+    const monitor = '/v1/technical/realtime';
+    const runtime = '/v1/me/realtime-policy';
+    const path = monitor + '/policy';
+    const body = {
+      policy: { ...DEFAULT_REALTIME_POLICY, jobs: { mode: 'hybrid', intervalSeconds: 240 } },
+      reason: 'Observe scheduling on active devices',
+    };
+    expect((await send(runtime)).status).toBe(401);
+    expect((await send(monitor)).status).toBe(401);
+    expect((await send(path, { method: 'PUT', body })).status).toBe(401);
+    const epochs = new Set<string>();
+    for (const token of [adminToken, providerToken, customerToken]) {
+      const session = await send<RealtimeRuntime>(runtime, { token });
+      expect(session.status).toBe(200);
+      expect(session.body.policy).toEqual(DEFAULT_REALTIME_POLICY);
+      expect(session.body.revisions?.epoch).toEqual(expect.any(String));
+      epochs.add(session.body.revisions!.epoch);
+      expect(Object.keys(session.body).sort()).toEqual(['policy', 'revisions']);
+      expect((await send(monitor, { token })).status).toBe(403);
+      expect((await send(path, { method: 'PUT', body, token })).status).toBe(403);
+    }
+    expect(epochs.size).toBe(3);
+    const save = { method: 'PUT', body, cookie: true };
+    expect((await send(path, { ...save, csrf: false })).status).toBe(403);
+    for (const invalid of [
+      { ...body, reason: '       ' },
+      { ...body, actorId: adminId },
+      { ...body, policy: { ...body.policy, tokenTtl: 9999 } },
+      { ...body, policy: { ...body.policy, jobs: { mode: 'hybrid', intervalSeconds: 0 } } },
+    ])
+      expect((await send(path, { ...save, body: invalid })).status).toBe(400);
+
+    const contender = { ...body, reason: 'Lower polling frequency for this area' };
+    const responses = await Promise.all([
+      send(path, save),
+      send(path, { method: 'PUT', body: contender, token: dualToken }),
+    ]);
+    expect(responses.map((response) => response.status).sort()).toEqual([200, 409]);
+    const winner = responses[0].status === 200;
+    const updated = { ...body.policy, version: 1 };
+    const actor = winner ? technical.id : dualId;
+    const operatorReason = winner ? body.reason : contender.reason;
+    expect(responses.find((response) => response.status === 200)?.body).toEqual(updated);
+    const dashboard = await send<RealtimeMonitorSnapshot>(monitor, { cookie: true });
+    expect(dashboard.status).toBe(200);
+    expect(dashboard.headers.get('cache-control')).toContain('no-store');
+    expect(dashboard.body.metrics.status).toBe('disabled');
+    expect(dashboard.body.policy).toEqual(updated);
+    expect(dashboard.body.history).toEqual([
+      { changedBy: actor, changedAt: expect.any(String), version: 1, reason: operatorReason },
+    ]);
+    const visible = await send(runtime, { token: customerToken });
+    expect(visible.headers.get('cache-control')).toContain('no-store');
+    expect(visible.body.policy).toEqual(updated);
+    expect(Object.keys(visible.body).sort()).toEqual(['policy', 'revisions']);
+    const stored = await db.platformSettingHistory.findMany({
+      where: { key: REALTIME_POLICY_KEY },
+    });
+    expect(stored).toMatchObject([{ previousValue: DEFAULT_REALTIME_POLICY, newValue: updated }]);
+    const audit = await db.auditEvent.findFirstOrThrow({
+      where: { type: 'ADMIN_SETTING_UPDATED', userId: actor },
+    });
+    expect(audit.metadata).toMatchObject({ reason: REALTIME_POLICY_KEY, policyVersion: 1 });
+    expect(JSON.stringify(audit.metadata)).not.toContain(operatorReason);
+    for (const suffix of ['', '/history']) {
+      const legacy = '/v1/admin/settings/' + REALTIME_POLICY_KEY + suffix;
+      expect((await send(legacy, { token: adminToken })).status).toBe(404);
+    }
+  });
+
   it('re-reads staff membership instead of trusting an old technical token', async () => {
     const membership = await db.userRole.findFirstOrThrow({ where: { userId: technical.id } });
     await db.userRole.delete({
@@ -395,6 +472,16 @@ run('Technical monitor through real AppModule, JWT cookies, PostgreSQL and Redis
     });
     try {
       expect((await send('/v1/technical/incidents/stats', { cookie: true })).status).toBe(403);
+      expect((await send('/v1/technical/realtime', { cookie: true })).status).toBe(403);
+      expect(
+        (
+          await send('/v1/technical/realtime/policy', {
+            method: 'PUT',
+            cookie: true,
+            body: { policy: DEFAULT_REALTIME_POLICY, reason: 'Reset active defaults' },
+          })
+        ).status,
+      ).toBe(403);
     } finally {
       await db.userRole.create({ data: { userId: membership.userId, roleId: membership.roleId } });
     }

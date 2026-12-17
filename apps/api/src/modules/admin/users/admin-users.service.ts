@@ -1,4 +1,5 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
+import { ResourceChangeService } from '../../resource-change.service';
 import type {
   AdminUserMutationResponse,
   AdminUserSummary,
@@ -56,6 +57,7 @@ export class AdminUsersService {
     // bus is still needed for is tearing down live WebSockets, which have no
     // per-message re-auth.
     private readonly securityEvents: SecurityEventsBus,
+    @Optional() private readonly changes?: ResourceChangeService,
   ) {}
 
   async list(query: ListAdminUsersQuery): Promise<ListAdminUsersResponse> {
@@ -198,6 +200,8 @@ export class AdminUsersService {
         userId: targetUserId,
         reason: 'account-suspended',
       });
+    } else {
+      this.changes?.accessChanged(targetUserId);
     }
     return { user: await this.toSummary(updated) };
   }
@@ -284,6 +288,8 @@ export class AdminUsersService {
         userId: targetUserId,
         reason: 'account-suspended',
       });
+    } else {
+      this.changes?.accessChanged(targetUserId);
     }
     return { user: await this.toSummary(updated) };
   }

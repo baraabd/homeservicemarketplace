@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useRealtimeInterval } from '../../../lib/realtime/use-realtime-interval';
+import { useDomainInterval } from '../../../lib/realtime/use-realtime-interval';
 
 import { providerQueryKeys } from '../../../lib/provider/query-keys';
 import { useNotificationPages } from '../useNotificationPages';
@@ -10,14 +10,10 @@ import {
   markProviderNotificationRead,
 } from '../../../lib/provider/provider-notifications-api';
 
-const LIST_REFETCH_MS = 20_000;
-const COUNT_REFETCH_MS = 15_000;
-
 export function useProviderNotifications(filters: { unread?: boolean } = {}) {
   return useNotificationPages(
     providerQueryKeys.notifications.list({ unread: filters.unread }),
     (cursor, signal) => listProviderNotifications({ ...filters, cursor }, signal),
-    LIST_REFETCH_MS,
   );
 }
 
@@ -25,7 +21,7 @@ export function useProviderUnreadNotificationsCount() {
   return useQuery({
     queryKey: providerQueryKeys.notifications.unreadCount(),
     queryFn: getProviderUnreadNotificationsCount,
-    ...useRealtimeInterval(COUNT_REFETCH_MS),
+    ...useDomainInterval('notifications'),
     staleTime: 5_000,
   });
 }

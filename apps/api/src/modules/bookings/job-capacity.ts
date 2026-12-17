@@ -53,7 +53,12 @@ export function assertDirectBooking(target: string | null, providerId: string, e
 
 /** Caller holds the provider lock. Promotion reserves a slot, never starts a
  * job on behalf of the provider. The provider still explicitly starts it. */
-export async function promoteQueuedJobs(tx: PrismaTx, providerId: string, plan: JobLimits) {
+export async function promoteQueuedJobs(
+  tx: PrismaTx,
+  providerId: string,
+  plan: JobLimits,
+  promotedSeekers: Set<string>,
+) {
   const capacity = await readJobCapacity(tx, providerId, plan);
   const take = pendingPromotions(capacity, plan);
   if (!take) return capacity;
@@ -61,7 +66,7 @@ export async function promoteQueuedJobs(tx: PrismaTx, providerId: string, plan: 
     where: { providerId, status: 'SCHEDULED', deletedAt: null, execution: { queued: true } },
     orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     take,
-    select: { id: true },
+    select: { id: true, seekerUserId: true },
   });
   if (!next.length) return capacity;
   const ids = next.map(({ id }) => id);
@@ -76,13 +81,19 @@ export async function promoteQueuedJobs(tx: PrismaTx, providerId: string, plan: 
       metadata: { execution: 'promoted' },
     })),
   });
+  // Collect only. The caller publishes after its entire mutation commits.
+  for (const row of next) promotedSeekers.add(row.seekerUserId);
   return jobCapacity(
     { active: capacity.active + ids.length, queued: capacity.queued - ids.length },
     plan,
   );
 }
 
-export async function releaseJobSlot(tx: PrismaTx, providerId: string) {
+export async function releaseJobSlot(
+  tx: PrismaTx,
+  providerId: string,
+  promotedSeekers: Set<string>,
+) {
   await lockAnnualProvider(tx, providerId);
-  await promoteQueuedJobs(tx, providerId, await resolveAnnualPlan(tx, providerId));
+  await promoteQueuedJobs(tx, providerId, await resolveAnnualPlan(tx, providerId), promotedSeekers);
 }

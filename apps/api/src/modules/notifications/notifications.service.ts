@@ -1,4 +1,5 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
+import { ResourceChangeService } from '../resource-change.service';
 import type {
   ListNotificationsQuery,
   MarkAllNotificationsReadResponse,
@@ -51,6 +52,7 @@ export class NotificationsService {
     private readonly notifications: NotificationRepository,
     private readonly outbox: OutboxRepository,
     private readonly tx: TransactionRunner,
+    @Optional() private readonly changes?: ResourceChangeService,
   ) {}
 
   // ─── list ──────────────────────────────────────────────────────────────────
@@ -97,7 +99,7 @@ export class NotificationsService {
       const result = await this.notifications.markReadOwned(notificationId, userId);
       // result.count: 0 means a concurrent writer marked it between our
       // findOwned and updateMany; harmless — we re-read below.
-      void result;
+      if (result.count) this.changes?.notify('notifications', userId);
     }
     const reloaded = await this.notifications.findOwned(notificationId, userId);
     if (!reloaded) {
@@ -126,6 +128,7 @@ export class NotificationsService {
       ids,
       experienceToDeepLinkPrefix(experience),
     );
+    if (result.count) this.changes?.notify('notifications', userId);
     return { updatedCount: result.count };
   }
 
@@ -138,6 +141,7 @@ export class NotificationsService {
     if (result.count === 0) {
       throw new AppError('NOT_FOUND', 'Notification not found.', 404);
     }
+    this.changes?.notify('notifications', userId);
   }
 
   // ─── createForUser (internal) ──────────────────────────────────────────────

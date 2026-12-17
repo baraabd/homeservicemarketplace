@@ -15,11 +15,7 @@ import { InquiryNotice } from '../../chat/ChatInquiry';
 import { chatAccess } from '../../../../lib/chat/contact';
 import { useChatScroll } from '../../chat/useChatScroll';
 
-// Active thread (Sprint 5.5): polls /v1/provider/conversations/:id/
-// messages every 4 s, sends new messages via the canonical send
-// endpoint. Trims body, enforces 1..2000 chars on the client too so
-// the user gets immediate feedback before the wire-side validator
-// runs.
+// Both chat surfaces share the same event delivery and outage schedule.
 export function ProviderChatThread({
   conversationId,
   participant,

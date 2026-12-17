@@ -1,4 +1,5 @@
 import { UnauthorizedException } from '@nestjs/common';
+import { DEFAULT_REALTIME_POLICY } from '@homeservicemarketplace/contracts';
 import type { RealtimeEvent, SupportTypingPayload } from '@homeservicemarketplace/contracts';
 
 import type { AppConfigService } from '../../config/app-config.service';
@@ -1363,5 +1364,75 @@ describe('R25 realtime authorization and budgets', () => {
     release?.();
     await flush();
     expect(packets(sock)).toEqual([]);
+  });
+});
+
+describe('live scheduling and authenticated recovery', () => {
+  it('only pushes validated policies to current sessions, ignoring stale or malformed replica messages', async () => {
+    const m = makeMocks();
+    const gateway = makeGateway(m);
+    const { server } = makeServer();
+    gateway.afterInit(server as never);
+    const authorized = makeSocket('jwt');
+    await gateway.handleConnection(authorized as never);
+    const policy = { ...DEFAULT_REALTIME_POLICY, version: 1 };
+    const handler = server.on.mock.calls.find(([key]) => key === 'hsm.realtime.policy.v1')?.[1];
+    gateway.emitPolicy(policy);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(server.serverSideEmit).toHaveBeenCalledWith('hsm.realtime.policy.v1', policy);
+    expect(authorized.emitted.at(-1)).toEqual({ event: 'realtime.policy', payload: policy });
+    handler({ ...policy, version: 2, reason: 'sensitive' });
+    handler(DEFAULT_REALTIME_POLICY);
+    handler(policy);
+    m.sessionValidation.assertSessionActive.mockRejectedValueOnce(revoked());
+    handler({ ...policy, version: 2 });
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(authorized.disconnected).toBe(true);
+    expect(authorized.emitted.filter(({ event }) => event === 'realtime.policy')).toHaveLength(1);
+  });
+
+  it('confines data-free change hints to the authenticated recipient', async () => {
+    const gateway = makeGateway(makeMocks());
+    const event: RealtimeEvent = {
+      v: 1,
+      type: 'resource.changed',
+      userId: 'u-1',
+      occurredAt: new Date().toISOString(),
+      payload: { domain: 'jobs' },
+    };
+    expect(await gateway.mayReceiveEvent('u-1', 'user:u-1', event)).toBe(true);
+    expect(await gateway.mayReceiveEvent('u-2', 'user:u-1', event)).toBe(false);
+    expect(await gateway.mayReceiveEvent('u-1', 'provider:u-1', event)).toBe(false);
+    expect(
+      await gateway.mayReceiveEvent('u-1', 'user:u-1', {
+        ...event,
+        payload: { domain: 'chat', private: true },
+      }),
+    ).toBe(false);
+  });
+
+  it('queues just one empty recovery signal per stalled socket instead of buffering private events', async () => {
+    const gateway = makeGateway(makeMocks());
+    const conn = { transport: { writable: false }, once: jest.fn() };
+    const socket = Object.assign(makeSocket('jwt'), { conn });
+    await gateway.handleConnection(socket as never);
+    const send = () =>
+      gateway.emitToRoom('user:u-1', {
+        v: 1,
+        type: 'notification.created',
+        userId: 'u-1',
+        occurredAt: new Date().toISOString(),
+        payload: { title: 'private' },
+      });
+    send();
+    send();
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(conn.once).toHaveBeenCalledTimes(1);
+    expect(socket.emitted.slice(1)).toEqual([{ event: 'realtime.recover', payload: undefined }]);
+    conn.once.mock.calls[0][1]();
+    conn.transport.writable = true;
+    send();
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(socket.emitted.at(-1)?.event).toBe('realtime.event');
   });
 });

@@ -4,6 +4,7 @@
  * is the production class. This is two real Nest API instances, not two OS
  * processes; the R25 process/browser harness supplies that separate evidence.
  */
+import { DEFAULT_REALTIME_POLICY } from '@homeservicemarketplace/contracts';
 import { randomUUID } from 'node:crypto';
 import { get as httpGet, type ClientRequest, type IncomingMessage } from 'node:http';
 import { Test } from '@nestjs/testing';
@@ -32,6 +33,7 @@ import { ConversationParticipantRepository } from '../../src/infrastructure/pers
 import { MessageRepository } from '../../src/infrastructure/persistence/conversations/message.repository';
 import { NotificationRepository } from '../../src/infrastructure/persistence/notifications/notification.repository';
 import { SecurityEventsBus } from '../../src/shared/security-events/security-events.bus';
+import { ResourceChangeService } from '../../src/modules/resource-change.service';
 import { TokenService } from '../../src/modules/iam/authentication/services/token.service';
 import { SessionValidationService } from '../../src/modules/iam/authentication/services/session-validation.service';
 import { JwtStrategy } from '../../src/modules/iam/authentication/strategies/jwt.strategy';
@@ -66,6 +68,10 @@ import {
   RealtimeGateway,
   MAX_PENDING_REALTIME_DELIVERIES,
 } from '../../src/modules/realtime/realtime.gateway';
+import {
+  RealtimeMetricsService,
+  RealtimeMetricsMiddleware,
+} from '../../src/modules/realtime/realtime-metrics.service';
 import { RealtimeEventsPublisher } from '../../src/modules/realtime/realtime-events.publisher';
 import { RealtimeEventsController } from '../../src/modules/realtime/realtime-events.controller';
 import {
@@ -186,6 +192,7 @@ d('R25 two API replicas, real PostgreSQL/Redis and authorized REST recovery', ()
         ProviderCapabilityGuard,
         ProviderCapabilityService,
         SecurityEventsBus,
+        ResourceChangeService,
         UserRepository,
         RoleRepository,
         SessionRepository,
@@ -202,6 +209,7 @@ d('R25 two API replicas, real PostgreSQL/Redis and authorized REST recovery', ()
         RealtimeIdentityResolver,
         SupportParticipantGate,
         RealtimeGateway,
+        RealtimeMetricsService,
         RedisService,
         ConversationVoiceAccess,
         VoiceRegistry,
@@ -218,6 +226,8 @@ d('R25 two API replicas, real PostgreSQL/Redis and authorized REST recovery', ()
       ],
     }).compile();
     const app = module.createNestApplication({ logger: false });
+    const metrics = new RealtimeMetricsMiddleware(app.get(RealtimeMetricsService));
+    app.use(metrics.use.bind(metrics));
     app.use(cookieParser());
     app.enableVersioning({ type: VersioningType.URI, defaultVersion: '1' });
     app.useGlobalPipes(
@@ -294,7 +304,14 @@ d('R25 two API replicas, real PostgreSQL/Redis and authorized REST recovery', ()
     replica: Replica,
     user: Actor,
     transport: 'websocket' | 'polling' = 'websocket',
-    options: { cookie?: boolean; origin?: string; expectedFailure?: boolean; token?: string } = {},
+    options: {
+      cookie?: boolean;
+      origin?: string;
+      expectedFailure?: boolean;
+      token?: string;
+      application?: string;
+      reconnect?: boolean;
+    } = {},
   ): Promise<Connection> {
     const socket = io(replica.url, {
       autoConnect: false,
@@ -303,7 +320,11 @@ d('R25 two API replicas, real PostgreSQL/Redis and authorized REST recovery', ()
       transports: [transport],
       upgrade: false,
       timeout: 5_000,
-      auth: options.cookie ? {} : { token: options.token ?? user.token },
+      auth: {
+        ...(!options.cookie && { token: options.token ?? user.token }),
+        application: options.application,
+        reconnect: options.reconnect,
+      },
       extraHeaders: {
         Origin: options.origin ?? (values.FRONTEND_URL as string),
         ...(options.cookie ? { Cookie: `hsm_at=${options.token ?? user.token}` } : {}),
@@ -622,6 +643,77 @@ d('R25 two API replicas, real PostgreSQL/Redis and authorized REST recovery', ()
     );
     await db?.dispose();
     expect(closed.filter((result) => result.status === 'rejected')).toEqual([]);
+  });
+
+  it('pushes a policy update to live authenticated connections and counts API traffic across replicas', async () => {
+    const local = await connect(a, actors.get('seeker')!, 'websocket', { application: 'SEEKER' });
+    const remote = await connect(b, actors.get('provider')!, 'websocket', {
+      application: 'PROVIDER',
+      reconnect: true,
+    });
+    const policy = { ...DEFAULT_REALTIME_POLICY, version: 1 };
+    const received: unknown[] = [];
+    for (const { socket } of [local, remote]) {
+      socket.once('realtime.policy', (value) => received.push(value));
+    }
+    a.gateway.emitPolicy(policy);
+    await eventually(() => received.length === 2, 'Local or remote policy delivery missed');
+    expect(received).toEqual([policy, policy]);
+    await request(b.app.getHttpServer())
+      .get('/v1/me/notifications')
+      .set('X-HSM-Application', 'PROVIDER')
+      .set('Authorization', bearer(actors.get('provider')!))
+      .expect(200);
+    const snapshot = await a.app.get(RealtimeMetricsService).snapshot();
+    expect(snapshot).toMatchObject({
+      status: 'ready',
+      scope: 'cluster',
+      instances: 2,
+      applications: {
+        SEEKER: { active: 1, reconnectAttempts: 0 },
+        PROVIDER: { active: 1, httpRequests: 1, reconnectAttempts: 1 },
+      },
+    });
+    remote.socket.disconnect();
+    await eventually(async () => {
+      const row = (await a.app.get(RealtimeMetricsService).snapshot()).applications.PROVIDER;
+      return row.active === 0 && row.disconnects === 1;
+    }, 'Cross-instance disconnect not observed');
+  });
+
+  it('refreshes only linked accounts on bid and access changes across replicas', async () => {
+    const id = await conversation();
+    const room = await prisma.conversation.findUniqueOrThrow({ where: { id } });
+    const seeker = actors.get('seeker')!;
+    const provider = actors.get('provider')!;
+    const customer = await connect(a, seeker, 'websocket');
+    const worker = await connect(a, provider, 'websocket');
+    const other = await connect(a, actors.get('other')!, 'websocket');
+    const hints = (target: Connection) =>
+      target.events
+        .filter((event) => event.type === 'resource.changed')
+        .map((event) => event.payload);
+
+    b.app.get(ResourceChangeService).requestChanged(room.requestId!, [seeker.id]);
+    await eventually(() => hints(worker).some((item) => item.domain === 'jobs'), 'Lost bid hint');
+    await prisma.providerProfile.update({
+      where: { id: providerId },
+      data: { status: 'SUSPENDED', standingState: 'SUSPENDED' },
+    });
+    b.app.get(SecurityEventsBus).emitProviderStatusChanged({
+      userId: provider.id,
+      providerProfileId: providerId,
+      status: 'SUSPENDED',
+    });
+    await eventually(
+      () =>
+        hints(customer).some((item) => item.domain === 'jobs') &&
+        hints(worker).some((item) => item.domain === 'capabilities'),
+      'Lost access change hint',
+    );
+    expect(hints(customer)).toEqual([{ domain: 'jobs' }]);
+    expect(hints(worker)).toEqual([{ domain: 'jobs' }, { domain: 'capabilities' }]);
+    expect(hints(other)).toEqual([]);
   });
 
   it('delivers committed support updates across replicas only to owner and currently authorized staff', async () => {

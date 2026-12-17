@@ -1,12 +1,23 @@
-import { useState, type FormEvent } from 'react';
-import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router';
+import { lazy, useState, type FormEvent } from 'react';
+import {
+  Link,
+  NavLink,
+  Navigate,
+  useMatch,
+  useLocation,
+  useNavigate,
+  useParams,
+} from 'react-router';
 import { isAxiosError } from 'axios';
-import { Activity, LockKeyhole, LogOut, ShieldCheck } from 'lucide-react';
+import { Activity, LockKeyhole, LogOut, Radio, ShieldCheck } from 'lucide-react';
+import { AsyncBoundary } from '../../AsyncBoundary';
 import { useAuth } from '../../../lib/auth-provider';
 import { sanitizeAuthReturnTo } from '../../../lib/auth-return-to';
 import { LanguageProvider, LangToggle, useLang } from '../../i18n/LanguageContext';
 import { TechnicalMonitor } from './TechnicalMonitor';
 import './technical-monitor.css';
+
+const RealtimeDashboard = lazy(() => import('./RealtimeDashboard'));
 
 const signInErrors = {
   credentials: {
@@ -32,7 +43,8 @@ function signInIssue(failure: unknown): keyof typeof signInErrors {
 
 function safeTechnicalTarget(raw: unknown) {
   const target = sanitizeAuthReturnTo(raw);
-  return target && /^\/technical\/incidents(?:\/[a-zA-Z0-9_-]+)?(?:\?[^#]*)?$/u.test(target)
+  return target &&
+    /^\/technical\/(?:realtime|incidents(?:\/[a-zA-Z0-9_-]+)?)(?:\?[^#]*)?$/u.test(target)
     ? target
     : '/technical/incidents';
 }
@@ -209,6 +221,7 @@ function TechnicalPortal() {
   const { user, logout, logoutState } = useAuth();
   const navigate = useNavigate();
   const { incidentId } = useParams();
+  const realtime = useMatch('/technical/realtime');
   const [pending, setPending] = useState(false);
   const ar = lang === 'ar';
   return (
@@ -228,7 +241,10 @@ function TechnicalPortal() {
         </div>
         <div className="tm-row">
           {user?.roles.includes('admin') && (
-            <Link className="text-sm underline" to="/admin/technical-errors">
+            <Link
+              className="text-sm underline"
+              to={realtime ? '/admin/realtime' : '/admin/technical-errors'}
+            >
               {ar ? 'لوحة الإدارة' : 'Admin dashboard'}
             </Link>
           )}
@@ -255,7 +271,26 @@ function TechnicalPortal() {
             {ar ? 'تعذر تأكيد تسجيل الخروج على الخادم.' : 'Server sign-out was not confirmed.'}
           </p>
         )}
-        <TechnicalMonitor incidentId={incidentId} basePath="/technical/incidents" />
+        <nav
+          className="tm-sections"
+          aria-label={ar ? 'مساحة الفريق التقني' : 'Technical workspace'}
+        >
+          <NavLink to="/technical/incidents">
+            <Activity size={18} aria-hidden="true" />
+            {ar ? 'مراقبة الأخطاء' : 'Error monitor'}
+          </NavLink>
+          <NavLink to="/technical/realtime">
+            <Radio size={18} aria-hidden="true" />
+            {ar ? 'لوحة المراقبة' : 'Monitoring dashboard'}
+          </NavLink>
+        </nav>
+        {realtime ? (
+          <AsyncBoundary>
+            <RealtimeDashboard />
+          </AsyncBoundary>
+        ) : (
+          <TechnicalMonitor incidentId={incidentId} basePath="/technical/incidents" />
+        )}
       </main>
     </div>
   );

@@ -28,6 +28,7 @@ export async function reserveAnnualSlot(
   userId: string,
   request: ServiceRequest,
   requests: ServiceRequestRepository,
+  promotedSeekers: Set<string>,
 ) {
   await tx.$queryRaw`SELECT 1 FROM "User" WHERE "id" = ${userId} FOR SHARE`;
   await lockAnnualProvider(tx, providerId);
@@ -57,7 +58,7 @@ export async function reserveAnnualSlot(
     providerId,
     plan.directBookingEnabled && provider.verificationState === 'VERIFIED',
   );
-  const capacity = await promoteQueuedJobs(tx, providerId, plan);
+  const capacity = await promoteQueuedJobs(tx, providerId, plan, promotedSeekers);
   const slot = assignJobSlot(
     capacity,
     request.currency === 'SYP' && Boolean(request.scheduledAt),

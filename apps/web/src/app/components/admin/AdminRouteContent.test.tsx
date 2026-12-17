@@ -10,6 +10,9 @@ vi.mock('../../../lib/auth-provider', () => ({ useAuth: () => ({ user: identity 
 vi.mock('../../features/technical-monitor/TechnicalMonitor', () => ({
   TechnicalMonitor: () => <p>Protected incident data</p>,
 }));
+vi.mock('../../features/technical-monitor/RealtimeDashboard', () => ({
+  default: () => <p>Protected realtime monitoring</p>,
+}));
 vi.mock('../../features/technical-monitor/TechnicalAccounts', () => ({
   TechnicalAccounts: () => <p>Administrator team account settings</p>,
 }));
@@ -114,6 +117,16 @@ describe('technical monitor authorization inside the admin shell', () => {
       expect(screen.queryByText('Administrator team account settings')).not.toBeInTheDocument();
     },
   );
+
+  it('requires an explicit technical role before the monitoring dashboard is mounted', async () => {
+    const page = showPath('/admin/realtime');
+    expect(screen.getByRole('alert')).toHaveTextContent('Access not authorized');
+    expect(screen.queryByText('Protected realtime monitoring')).toBeNull();
+    page.unmount();
+    identity.roles = ['admin', 'technical'];
+    showPath('/admin/realtime');
+    expect(await screen.findByText('Protected realtime monitoring')).toBeVisible();
+  });
 
   it('lets a dual-role administrator open incidents', async () => {
     identity.roles = ['admin', 'technical'];

@@ -7,7 +7,12 @@ import {
   type QueryKey,
 } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { RealtimeEvent } from '@homeservicemarketplace/contracts';
+import { getRealtimePolicy } from './policy';
+import {
+  DEFAULT_REALTIME_POLICY,
+  type RealtimeEvent,
+  type RealtimeRuntime,
+} from '@homeservicemarketplace/contracts';
 import { resyncAuthoritativeState, useRealtimeSocket } from './use-realtime-socket';
 import { openRealtimeSocket } from './socket-client';
 import { dispatchInvalidations } from './query-invalidation';
@@ -32,16 +37,20 @@ function observe(key: QueryKey, read = vi.fn(async () => ({ id }))) {
   detach.push(observer.subscribe(() => undefined));
   return read;
 }
-function mount() {
+function mount(loadRuntime?: (signal: AbortSignal) => Promise<RealtimeRuntime>) {
   const identity = observe(['auth', 'me']);
   const bookings = observe(seeker.bookings.list());
   const audit = observe(['admin', 'audit-logs', 'list', {}]);
   const unrelated = observe(['admin', 'analytics', 'overview']);
   const wrapper = ({ children }: PropsWithChildren) =>
     createElement(QueryClientProvider, { client }, children);
-  renderHook(() => useRealtimeSocket({ currentUserId: id, enabled: true, getToken: () => null }), {
-    wrapper,
-  });
+  renderHook(
+    () =>
+      useRealtimeSocket({ currentUserId: id, enabled: true, getToken: () => null, loadRuntime }),
+    {
+      wrapper,
+    },
+  );
   return { identity, bookings, audit, unrelated };
 }
 const callbacks = () => vi.mocked(openRealtimeSocket).mock.calls.at(-1)![0];
@@ -98,6 +107,8 @@ describe('authenticated recovery scheduling', () => {
     callbacks().onEvent?.(changed('one'));
     callbacks().onEvent?.(changed('two'));
     callbacks().onEvent?.(changed('two'));
+    await tick(60_000);
+    expect(identity).toHaveBeenCalledTimes(1);
     await tick(60_000);
     expect(identity).toHaveBeenCalledTimes(2);
     expect(unrelated).toHaveBeenCalledTimes(1);
@@ -288,5 +299,91 @@ describe('authenticated recovery scheduling', () => {
     pending.resolve({ id: 'old' });
     await tick(1);
     expect(newSession).not.toHaveBeenCalled();
+  });
+});
+
+describe('live scheduling and gap repair', () => {
+  const ack = { userId: id, joinedRooms: [] };
+  const initial = {
+    policy: DEFAULT_REALTIME_POLICY,
+    revisions: { epoch: 'session', jobs: '', notifications: '', chat: '', capabilities: '' },
+  };
+  it('checks security on a brief drop but reads the recovery markers only after rejoining', async () => {
+    const load = vi.fn(async () => initial);
+    const { identity, bookings } = mount(load);
+    callbacks().onReady?.(ack);
+    await tick(65_000);
+    callbacks().onDisconnect?.('transport close');
+    await tick(500);
+    expect(identity).toHaveBeenCalledTimes(2);
+    expect(load).toHaveBeenCalledTimes(1);
+    callbacks().onReady?.(ack);
+    await tick(1_500);
+    expect(load).toHaveBeenCalledTimes(2);
+    expect(bookings).toHaveBeenCalledTimes(1);
+    await tick(65_000);
+    callbacks().onDisconnect?.('transport close');
+    await tick(21_000);
+    expect(load).toHaveBeenCalledTimes(3);
+  });
+
+  it('only repairs affected domains on return and recovers conservatively after eviction', async () => {
+    const load = vi.fn(async () => initial);
+    const { bookings, unrelated, audit } = mount(load);
+    const inbox = observe(seeker.conversations.list());
+    callbacks().onReady?.(ack);
+    await tick(1500);
+    expect(bookings).toHaveBeenCalledTimes(1);
+    load.mockResolvedValue({ ...initial, revisions: { ...initial.revisions, chat: 'changed' } });
+    window.dispatchEvent(new Event('focus'));
+    await tick(1500);
+    expect(inbox).toHaveBeenCalledTimes(2);
+    expect(bookings).toHaveBeenCalledTimes(1);
+    expect(unrelated).toHaveBeenCalledTimes(1);
+    window.dispatchEvent(new Event('focus'));
+    await tick(1500);
+    expect(inbox).toHaveBeenCalledTimes(2);
+    load.mockResolvedValue({ ...initial, revisions: { ...initial.revisions, epoch: 'new' } });
+    window.dispatchEvent(new Event('focus'));
+    await tick(1500);
+    expect(bookings).toHaveBeenCalledTimes(2);
+    expect(audit).not.toHaveBeenCalled();
+  });
+
+  it('applies live changes to the existing timer, rejects invalid and stale policies and rotates one connection', async () => {
+    const { identity } = mount(async () => initial);
+    callbacks().onReady?.(ack);
+    await tick(200);
+    const next = {
+      ...initial.policy,
+      version: 2,
+      session: { ...initial.policy.session, verifySeconds: 30 },
+    };
+    callbacks().onPolicy?.(next);
+    callbacks().onPolicy?.({ ...initial.policy, version: 1 });
+    callbacks().onPolicy?.({ ...initial.policy, version: 3, session: { verifySeconds: 0 } });
+    expect(getRealtimePolicy()).toEqual(next);
+    await tick(29_999);
+    expect(identity).toHaveBeenCalledTimes(1);
+    await tick(2);
+    expect(identity).toHaveBeenCalledTimes(2);
+    expect(openRealtimeSocket).toHaveBeenCalledTimes(1);
+    window.dispatchEvent(new Event('auth:session-renewed'));
+    expect(vi.mocked(openRealtimeSocket).mock.results[0].value.disconnect).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(openRealtimeSocket).mock.results[0].value.connect).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not trust an unchanged revision after a recovery hint or a failed snapshot', async () => {
+    const load = vi.fn(async () => initial);
+    const { bookings } = mount(load);
+    callbacks().onReady?.(ack);
+    await tick(1500);
+    callbacks().onRecovery?.();
+    await tick(1500);
+    expect(bookings).toHaveBeenCalledTimes(2);
+    load.mockRejectedValueOnce(new Error('unavailable'));
+    window.dispatchEvent(new Event('focus'));
+    await tick(1500);
+    expect(bookings).toHaveBeenCalledTimes(3);
   });
 });
