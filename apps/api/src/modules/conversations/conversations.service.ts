@@ -161,7 +161,7 @@ export class ConversationsService {
     retry = true,
   ): Promise<CreateConversationResponse> {
     let row: OpenConversation | null;
-    let changed = false;
+    let bookingInboxChanged = false;
     let phase: InquiryPhase = 'REQUEST';
     try {
       row = await this.tx.run(async (tx) => {
@@ -190,7 +190,10 @@ export class ConversationsService {
           seekerUserId,
           tx,
         );
-        changed = !room || !!bookingId;
+        // SENT_OR_NOT_INQUIRY hides empty request composers. Opening one
+        // changes neither inbox until the first message is actually sent.
+        // An existing booking room already returned above.
+        bookingInboxChanged = !!bookingId;
         if (room && bookingId) {
           await this.conversations.attachBooking(room.id, bookingId, tx);
         }
@@ -210,7 +213,7 @@ export class ConversationsService {
       throw new AppError('CONFLICT', 'Conversation could not be created at this time.', 409);
     }
     if (!row) throw new AppError('NOT_FOUND', 'Conversation not found.', 404);
-    if (changed)
+    if (bookingInboxChanged)
       invalidateUsers(
         this.realtime,
         'chat',

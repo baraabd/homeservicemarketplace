@@ -371,6 +371,7 @@ describe('ConversationsService', () => {
       m.conversations.findInquiry.mockResolvedValue({ id: 'conv-1' });
       await expect(service.getOrCreateForRequest('user-prov-2', 'req-1')).resolves.toEqual(opened);
       expect(m.inquiries.open).toHaveBeenCalledTimes(2);
+      expect(m.realtime.publishFor).not.toHaveBeenCalled();
       expect(m.conversations.create).toHaveBeenCalledTimes(1);
       expect(m.messages.create).not.toHaveBeenCalled();
     });
@@ -562,6 +563,7 @@ describe('ConversationsService', () => {
         ConversationParticipantRole.SEEKER,
       );
       expect(out.conversation.id).toBe('conv-1');
+      expect(m.realtime.publishFor).not.toHaveBeenCalled();
       expect(m.conversations.create).not.toHaveBeenCalled();
       expect(m.participants.create).not.toHaveBeenCalled();
     });
@@ -582,6 +584,13 @@ describe('ConversationsService', () => {
       m.conversations.findInquiry.mockResolvedValue({ id: 'conv-1' });
       const opened = await makeService(m).getOrCreateForBooking('user-1', 'bk-1', 'SEEKER');
       expect(opened.conversation).toMatchObject({ bookingId: 'bk-1', id: 'conv-1' });
+      expect(m.realtime.publishFor).toHaveBeenCalledTimes(2);
+      expect(m.realtime.publishFor).toHaveBeenCalledWith('user-1', 'resource.changed', {
+        domain: 'chat',
+      });
+      expect(m.realtime.publishFor).toHaveBeenCalledWith('user-prov-2', 'resource.changed', {
+        domain: 'chat',
+      });
       expect(m.conversations.findInquiry).toHaveBeenCalledWith(
         'req-1',
         'user-prov-2',
