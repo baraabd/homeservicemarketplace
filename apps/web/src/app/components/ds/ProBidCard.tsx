@@ -24,6 +24,7 @@ export interface ProBidCardProps extends BidMessageProps {
   onBook?: () => void;
   onViewProfile?: (opener: HTMLButtonElement) => void;
   trailingSlot?: ReactNode;
+  callAction?: ReactNode;
   showPrice: boolean;
 }
 
@@ -41,6 +42,7 @@ export function ProBidCard({
   topPro,
   responseTime,
   trailingSlot,
+  callAction,
   onBook,
   onViewProfile,
   showPrice,
@@ -120,6 +122,7 @@ export function ProBidCard({
       )}
       <div className="flex flex-wrap gap-2">
         <BidMessageButton {...message} />
+        {callAction}
         {onBook && (
           <button
             type="button"

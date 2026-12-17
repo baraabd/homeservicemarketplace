@@ -14,6 +14,12 @@ import { ProviderChatScreen } from './ProviderChatScreen';
 
 const ROUTE = '/v1/provider/conversations/conv-9/messages';
 
+const inquiry = {
+  canReply: true,
+  phase: 'BOOKING',
+  serviceName: 'Plumbing',
+  serviceNameAr: 'سباكة',
+};
 let mock: MockAdapter;
 beforeEach(() => {
   mock = new MockAdapter(api);
@@ -60,7 +66,7 @@ const posted = () =>
 
 describe('ProviderChatScreen — send recovery (R12)', () => {
   it('returns from a direct thread link to the list without selecting the same conversation again', async () => {
-    mock.onGet(ROUTE).reply(200, { items: [], nextCursor: null });
+    mock.onGet(ROUTE).reply(200, { items: [], nextCursor: null, inquiry });
     renderThread();
     await screen.findByText('Start the conversation by sending the first message.');
     await screen.findByRole('heading', { name: 'Rami F.' });
@@ -71,7 +77,11 @@ describe('ProviderChatScreen — send recovery (R12)', () => {
   });
 
   it('retries the initial room load without treating it as older history', async () => {
-    mock.onGet(ROUTE).replyOnce(503).onGet(ROUTE).reply(200, { items: [], nextCursor: null });
+    mock
+      .onGet(ROUTE)
+      .replyOnce(503)
+      .onGet(ROUTE)
+      .reply(200, { items: [], nextCursor: null, inquiry });
     renderThread();
     await screen.findByText('Could not load messages.');
     expect(screen.queryByRole('textbox')).toBeNull();
@@ -95,6 +105,7 @@ describe('ProviderChatScreen — send recovery (R12)', () => {
           createdAt: '2026-10-04T10:00:00.000Z',
         })),
         nextCursor: null,
+        inquiry,
       },
     ]);
     mock.onPost(ROUTE).reply((config) => {

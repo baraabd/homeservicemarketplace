@@ -6,6 +6,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { api } from '../../../lib/api';
 import { LanguageProvider } from '../../i18n/LanguageContext';
 import { EcosystemProvider } from '../../context/EcosystemContext';
+import { VoiceCallContext } from '../../features/voice/useVoiceCall';
 import { JobDetailView, type JobDetailSource } from './JobDetailView';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -310,13 +311,86 @@ describe('Message — ordering', () => {
 });
 
 describe('Call and Progress', () => {
-  it('Call is not available and says so; no number appears', async () => {
+  it.each(['COMPLETED', 'CANCELLED'])(
+    'closes contact on a %s booking even if the cached permission was true',
+    async (status) => {
+      mock
+        .onGet('/v1/me/bookings/bk-1')
+        .reply(200, { ...booking('bk-1'), status, canMessage: true });
+      mock.onGet('/v1/me/bookings/bk-1/timeline').reply(200, { items: [] });
+      render(tree({ kind: 'booking', id: 'bk-1' }));
+      expect(await screen.findByTestId('booking-contact-closed')).toHaveTextContent(/new offer/);
+      expect(screen.queryByTestId('booking-action-message')).toBeNull();
+      expect(screen.queryByTestId('booking-action-call')).toBeNull();
+      expect(screen.getByTestId('booking-action-progress')).toBeEnabled();
+    },
+  );
+
+  it.each([true, false])(
+    'checks the server-resolved room before dialing (canCall=%s)',
+    async (canCall) => {
+      mockBooking('bk-1');
+      const room = conversation('bk-1').conversation;
+      mock.onPost('/v1/me/conversations').reply(200, {
+        conversation: {
+          ...room,
+          canCall,
+          canReply: true,
+          otherParticipant: { ...room.otherParticipant, displayName: 'Omar Al-Khalid' },
+        },
+      });
+      const startCall = vi.fn();
+      render(
+        <VoiceCallContext.Provider
+          value={{ available: true, supported: true, busy: false, startCall }}
+        >
+          {tree({ kind: 'booking', id: 'bk-1' })}
+        </VoiceCallContext.Provider>,
+      );
+      const call = await screen.findByTestId('booking-action-call');
+      expect(call).toBeEnabled();
+      fireEvent.click(call);
+      if (canCall) {
+        await waitFor(() =>
+          expect(startCall).toHaveBeenCalledWith({
+            conversationId: room.id,
+            participantName: 'O. Al-Khalid',
+          }),
+        );
+      } else {
+        expect(await screen.findByRole('alert')).toHaveTextContent('You can no longer call');
+        expect(startCall).not.toHaveBeenCalled();
+      }
+      expect(onOpenChat).not.toHaveBeenCalled();
+      expect(creates()).toHaveLength(1);
+    },
+  );
+
+  it('rejects a call if a mismatched booking room is returned', async () => {
+    mockBooking('bk-1');
+    mock.onPost('/v1/me/conversations').reply(200, {
+      conversation: { ...conversation('bk-2').conversation, canCall: true, canReply: true },
+    });
+    const startCall = vi.fn();
+    render(
+      <VoiceCallContext.Provider
+        value={{ available: true, supported: true, busy: false, startCall }}
+      >
+        {tree({ kind: 'booking', id: 'bk-1' })}
+      </VoiceCallContext.Provider>,
+    );
+    fireEvent.click(await screen.findByTestId('booking-action-call'));
+    expect(await screen.findByRole('alert')).toHaveTextContent('You can no longer call');
+    expect(startCall).not.toHaveBeenCalled();
+  });
+
+  it('Call explains the missing live connection without exposing a phone number', async () => {
     mockBooking('bk-1');
     render(tree({ kind: 'booking', id: 'bk-1' }));
     const call = await screen.findByTestId('booking-action-call');
     expect(call).toBeDisabled();
     expect(call).toHaveAccessibleDescription(
-      'Calls aren’t available in the app. Use Message to reach your pro.',
+      'Waiting for a live connection for calls. You can still send a message.',
     );
     expect(document.querySelector('a[href^="tel:"]')).toBeNull();
   });
@@ -336,7 +410,7 @@ describe('Call and Progress', () => {
     expect(await screen.findByRole('button', { name: 'رسالة' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'التقدّم' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'اتصال' })).toHaveAccessibleDescription(
-      'المكالمات غير متاحة في التطبيق. استخدم الرسائل للتواصل مع المحترف.',
+      'المكالمات بانتظار الاتصال بالخادم. يمكنك إرسال رسالة الآن.',
     );
   });
 });

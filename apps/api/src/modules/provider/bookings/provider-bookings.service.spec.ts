@@ -314,6 +314,18 @@ describe('ProviderBookingsService', () => {
     });
     afterEach(() => jest.restoreAllMocks());
 
+    it.each(['COMPLETED', 'CANCELLED'] as const)(
+      'closes contact on a %s booking',
+      async (status) => {
+        const row = makeBookingRow(status);
+        const service = makeService(makeMocks({ ownedRow: row }));
+        await expect(service.detail('user-provider-1', row.id)).resolves.toMatchObject({
+          canMessage: false,
+        });
+        expect(market.canMessageOnPlan).not.toHaveBeenCalled();
+      },
+    );
+
     it('allows a free provider to reply only to the customer who wrote on this job', async () => {
       const row = makeBookingRow('SCHEDULED');
       const service = makeService(makeMocks({ ownedRow: row }));

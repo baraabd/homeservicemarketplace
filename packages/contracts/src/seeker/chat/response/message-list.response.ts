@@ -10,6 +10,7 @@ export interface MessageListResponse {
   /** Current server decision for the request, including any bid or booking. */
   inquiry?: {
     canReply: boolean;
+    canCall?: boolean;
     requestId?: string;
     phase?: 'REQUEST' | 'BID' | 'BOOKING';
     reason?: 'PAID_PLAN_REQUIRED' | 'CUSTOMER_MESSAGE_REQUIRED' | 'UNAVAILABLE';

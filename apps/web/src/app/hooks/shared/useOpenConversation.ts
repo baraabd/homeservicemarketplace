@@ -12,6 +12,7 @@ import type {
 export type OpenConversationError =
   /** Nothing reached the server, or no answer came back. */
   | 'NETWORK'
+  | 'CALL_UNAVAILABLE'
   | 'PAID_PLAN_REQUIRED'
   | 'CUSTOMER_MESSAGE_REQUIRED'
   | 'SESSION'
@@ -21,7 +22,7 @@ export type OpenConversationError =
 
 export type OpenConversationState =
   | { kind: 'idle' }
-  | { kind: 'opening'; targetId: string }
+  | { kind: 'opening'; targetId: string; calling: boolean }
   | { kind: 'failed'; targetId: string; error: OpenConversationError };
 
 function classify(error: unknown): OpenConversationError {
@@ -73,12 +74,12 @@ export function useOpenConversation(
     scoped && scoped.scopeId === scopeId ? scoped.state : { kind: 'idle' };
 
   const open = useCallback(
-    async (target = scopeId) => {
+    async (target = scopeId, dial?: (room: ConversationSummary) => void) => {
       if (!scopeId || !target || inFlight.current === target) return;
       const mine = (attempt.current += 1);
       const madeBy = signedInUserId(qc);
       inFlight.current = target;
-      setScoped({ scopeId, state: { kind: 'opening', targetId: target } });
+      setScoped({ scopeId, state: { kind: 'opening', targetId: target, calling: !!dial } });
       const stillWanted = () =>
         mounted.current &&
         attempt.current === mine &&
@@ -94,8 +95,24 @@ export function useOpenConversation(
       try {
         const { conversation } = await request(target);
         if (!stillWanted()) return settle();
+        // Recheck the room returned for this specific bid or booking before
+        // asking for the microphone. The card may have become stale.
+        if (
+          dial &&
+          (!conversation?.id ||
+            (conversation.bookingId !== scopeId && conversation.requestId !== scopeId) ||
+            conversation.canCall !== true ||
+            conversation.canReply !== true)
+        ) {
+          setScoped({
+            scopeId,
+            state: { kind: 'failed', targetId: target, error: 'CALL_UNAVAILABLE' },
+          });
+          return;
+        }
         setScoped({ scopeId, state: { kind: 'idle' } });
-        onOpened(conversation, target);
+        if (dial) dial(conversation);
+        else onOpened(conversation, target);
       } catch (error) {
         if (!stillWanted()) return settle();
         setScoped({ scopeId, state: { kind: 'failed', targetId: target, error: classify(error) } });

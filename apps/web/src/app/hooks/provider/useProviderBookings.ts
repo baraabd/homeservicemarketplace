@@ -125,6 +125,7 @@ function useBookingTransition(
     onSettled: () => {
       void qc.invalidateQueries({ queryKey: providerQueryKeys.bookings.root });
       void qc.invalidateQueries({ queryKey: providerQueryKeys.bids.root });
+      void qc.invalidateQueries({ queryKey: providerQueryKeys.chat.root });
       void qc.invalidateQueries({ queryKey: providerQueryKeys.availableRequests.root });
       for (const queryKey of extra) void qc.invalidateQueries({ queryKey });
     },

@@ -18,6 +18,7 @@ export function CashConfirmation({ lang, bookingId, execution }: Props) {
     onSettled: async () => {
       await Promise.all([
         client.invalidateQueries({ queryKey: seekerQueryKeys.bookings.root }),
+        client.invalidateQueries({ queryKey: seekerQueryKeys.conversations.root }),
         client.invalidateQueries({ queryKey: seekerQueryKeys.requests.root }),
       ]);
     },

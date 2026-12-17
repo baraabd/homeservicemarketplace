@@ -1,3 +1,4 @@
+import { voiceFields } from './voice.config';
 import { b2Fields, validateB2 } from './backblaze.config';
 import { z } from 'zod';
 
@@ -389,6 +390,7 @@ const baseEnvSchema = z.object({
   // Without a ready transport the gateway rejects handshakes and the web
   // client recovers through authorized REST reads.
   REALTIME_SOCKET_IO: trueish.default(false),
+  ...voiceFields,
 
   // D-4 — cross-instance realtime security.
   //
@@ -565,6 +567,15 @@ const baseEnvSchema = z.object({
 // and buries a four-line behaviour change in a whole-file diff.
 export const envSchema = baseEnvSchema.superRefine((env, ctx) => {
   validateB2(env, ctx);
+  const relay = [env.VOICE_TURN_URLS.length, env.VOICE_TURN_CREDENTIALS_URL, env.VOICE_TURN_TOKEN];
+  if (relay.some(Boolean) && !relay.every(Boolean)) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['VOICE_TURN_URLS'],
+      message:
+        'Configure VOICE_TURN_URLS, VOICE_TURN_CREDENTIALS_URL and VOICE_TURN_TOKEN together.',
+    });
+  }
   const issue = (path: string, message: string) =>
     ctx.addIssue({ code: z.ZodIssueCode.custom, path: [path], message });
   if (env.STORAGE_DRIVER !== 'b2' && env.S3_PORTFOLIO_PRIVACY_MODE === 'minio') {

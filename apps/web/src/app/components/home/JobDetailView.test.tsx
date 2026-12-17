@@ -328,8 +328,8 @@ describe('JobDetailView — booking source', () => {
 
   // R12 replaced the three "coming soon" placeholders. Still no fake actions:
   // Message opens the server's conversation (BookingActions.test.tsx), Call
-  // says it is not available, and Progress is the recorded timeline.
-  it('Message and Progress work; Call says it is not available; nothing promises "coming soon"', async () => {
+  // reflects the live connection, and Progress is the recorded timeline.
+  it('Message and Progress work while Call waits for a live connection', async () => {
     mock.onGet('/v1/me/bookings/bk-1').reply(200, BOOKING_DETAIL);
     mock.onGet('/v1/me/bookings/bk-1/timeline').reply(200, BOOKING_TIMELINE);
 
@@ -342,7 +342,7 @@ describe('JobDetailView — booking source', () => {
     const call = screen.getByRole('button', { name: 'Call' });
     expect(call).toBeDisabled();
     expect(call).toHaveAccessibleDescription(
-      'Calls aren’t available in the app. Use Message to reach your pro.',
+      'Waiting for a live connection for calls. You can still send a message.',
     );
     expect(screen.queryByText(/coming soon/i)).toBeNull();
     expect(screen.queryByRole('button', { name: /Track/ })).toBeNull();

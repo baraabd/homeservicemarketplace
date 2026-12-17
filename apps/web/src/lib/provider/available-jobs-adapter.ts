@@ -63,6 +63,9 @@ export function mapAvailableJobToLegacy(job: AdaptableJob): ServiceRequest {
 
   return {
     id: job.id,
+    ...('inquiryRequiresNewBid' in job && job.inquiryRequiresNewBid
+      ? { inquiryRequiresNewBid: true }
+      : {}),
     ...('isDirectBooking' in job && job.isDirectBooking ? { isDirectBooking: true } : {}),
     currency: 'currency' in job ? job.currency : undefined,
     amountScale: 'amountScale' in job ? job.amountScale : undefined,

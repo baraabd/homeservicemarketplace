@@ -11,6 +11,8 @@ import { useSwipe } from '../../hooks/useSwipe';
 import { useLang } from '../../i18n/LanguageContext';
 import { useEcosystem } from '../../context/EcosystemContext';
 import { useOpenConversation } from '../../hooks/shared/useOpenConversation';
+import { useConversationCall } from '../../hooks/shared/useConversationCall';
+import { CallIconButton } from '../chat/CallIconButton';
 import { openBidConversation } from '../../../lib/seeker/chat-api';
 import { useAcceptBid, useBids } from '../../hooks/seeker/useBids';
 import { formatPrivacyDisplayName } from '../../../lib/privacy-name';
@@ -184,8 +186,9 @@ export function BidsScreen({ lead, onBack, onBookBid, onOpenChat }: BidsScreenPr
   const bidsQuery = useBids(lead.id, sortKey);
   const bids: BidSummary[] = useMemo(() => bidsQuery.data?.items ?? [], [bidsQuery.data]);
   const acceptMut = useAcceptBid(lead.id);
+  const voice = useConversationCall('seeker');
   const chat = useOpenConversation(
-    lead.id,
+    acceptedId ? null : lead.id,
     (bidId) => openBidConversation(bidId, lead.id),
     (conversation) => {
       setProfile(null);
@@ -458,7 +461,8 @@ export function BidsScreen({ lead, onBack, onBookBid, onOpenChat }: BidsScreenPr
                     onOpenChat && bid.canMessage === true
                       ? () => void chat.open(bid.id)
                       : undefined,
-                  openingMessage: chatState?.kind === 'opening',
+                  openingMessage: chatState?.kind === 'opening' && !chatState.calling,
+                  openingCall: chatState?.kind === 'opening' && chatState.calling,
                 };
                 const unavailable =
                   chatState?.kind === 'failed' &&
@@ -466,13 +470,17 @@ export function BidsScreen({ lead, onBack, onBookBid, onOpenChat }: BidsScreenPr
                 const messageError =
                   chatState?.kind !== 'failed'
                     ? undefined
-                    : unavailable
+                    : chatState.error === 'CALL_UNAVAILABLE'
                       ? lang === 'ar'
-                        ? 'لم تعد المراسلة متاحة لهذا العرض.'
-                        : 'Messaging is no longer available for this quote.'
-                      : lang === 'ar'
-                        ? 'تعذّر فتح المحادثة. حاول مرة أخرى.'
-                        : 'Could not open chat. Try again.';
+                        ? 'لم يعد الاتصال متاحًا لهذا العرض.'
+                        : 'Calling is no longer available for this quote.'
+                      : unavailable
+                        ? lang === 'ar'
+                          ? 'لم تعد المراسلة متاحة لهذا العرض.'
+                          : 'Messaging is no longer available for this quote.'
+                        : lang === 'ar'
+                          ? 'تعذّر فتح المحادثة. حاول مرة أخرى.'
+                          : 'Could not open chat. Try again.';
                 const av = avatarFor(bid.provider?.id ?? '');
                 const respText = responseTimeText(
                   bid.responseTimeMinutes,
@@ -516,6 +524,22 @@ export function BidsScreen({ lead, onBack, onBookBid, onOpenChat }: BidsScreenPr
                     >
                       <ProBidCard
                         {...message}
+                        callAction={
+                          bid.status === 'PENDING' &&
+                          bid.canMessage === true &&
+                          !acceptedId && (
+                            <CallIconButton
+                              testId={`bid-call-${bid.id}`}
+                              label={lang === 'ar' ? `اتصال بـ ${name}` : `Call ${name}`}
+                              note={voice.note}
+                              disabled={
+                                !!voice.reason || message.openingMessage || acceptMut.isPending
+                              }
+                              loading={message.openingCall}
+                              onCall={() => void chat.open(bid.id, voice.callRoom)}
+                            />
+                          )
+                        }
                         initials={bid.provider?.initials ?? ''}
                         avatarBg={av.bg}
                         avatarColor={av.color}

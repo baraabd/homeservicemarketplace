@@ -1,3 +1,4 @@
+import { isActiveBooking } from '../conversations/conversation-lifecycle';
 import { publicMarketplaceText } from '../../shared/identity/marketplace-contact';
 import { toProviderSummary } from '../bids/provider-bid-summary';
 import { Injectable } from '@nestjs/common';
@@ -79,6 +80,7 @@ export class BookingsService {
     const detail = toDetail(row);
     const provider = row.provider;
     if (
+      !isActiveBooking(row.status, row.request.status) ||
       !provider.userId ||
       provider.userId === seekerUserId ||
       provider.deletedAt ||

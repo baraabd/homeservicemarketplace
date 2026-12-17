@@ -1,3 +1,4 @@
+import { isActiveBooking } from '../../conversations/conversation-lifecycle';
 import { publicMarketplaceText } from '../../../shared/identity/marketplace-contact';
 import { providerNotificationName } from '../public-profile/marketplace-identity';
 import {
@@ -121,6 +122,14 @@ export class ProviderBookingsService {
     const row = await this.bookings.findOwnedByProvider(bookingId, profile.id);
     if (!row) {
       throw new AppError('NOT_FOUND', 'Booking not found.', 404);
+    }
+    if (
+      !isActiveBooking(row.status, row.request.status) ||
+      row.request.deletedAt ||
+      !row.seekerUserId ||
+      row.seekerUserId === providerUserId
+    ) {
+      return { ...toDetail(row), canMessage: false };
     }
     const access = await this.tx.run((tx) => providerMessageAccess(tx, profile, [row.requestId]));
     return { ...toDetail(row), ...providerMessageState(access, row.requestId) };

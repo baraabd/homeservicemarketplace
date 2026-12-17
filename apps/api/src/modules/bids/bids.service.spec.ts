@@ -321,6 +321,27 @@ describe('BidsService', () => {
       expect(market.messagingPlanHolders).not.toHaveBeenCalled();
     });
 
+    it.each([
+      ['SCHEDULED', true],
+      ['IN_PROGRESS', true],
+      ['COMPLETED', false],
+      ['CANCELLED', false],
+    ] as const)(
+      'keeps accepted bid history independent of contact for %s',
+      async (status, canMessage) => {
+        const m = makeMocks();
+        m.bids.findOwnedRequestStatus.mockResolvedValue({ status: 'BID_ACCEPTED' });
+        m.bids.findSeekerBid.mockResolvedValue({
+          ...makeBid({ status: 'ACCEPTED' }, makeProvider({ userId: 'owner' })),
+          booking: { status, deletedAt: null },
+        });
+        await expect(makeService(m).detail('user-1', 'req-1', 'bid-1')).resolves.toMatchObject({
+          canViewProvider: true,
+          canMessage,
+        });
+      },
+    );
+
     it('uses the booking capability on accepted bids and skips billing when it is denied', async () => {
       const owner = makeProvider({ userId: 'owner' });
       const m = makeMocks();

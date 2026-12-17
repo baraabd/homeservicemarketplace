@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import type {
+  BookingStatus,
   Conversation,
   ConversationParticipantRole,
   Prisma,
@@ -19,7 +20,22 @@ const PEER = {
   },
   user: { select: { firstName: true, lastName: true } },
 } as const;
-const SERVICE = { select: { category: { select: { labelEn: true, labelAr: true } } } } as const;
+const CALL_PEER = {
+  ...PEER,
+  user: {
+    select: {
+      ...PEER.user.select,
+      status: true,
+      isActive: true,
+      deletedAt: true,
+      customerRoleRevokedAt: true,
+      _count: { select: { userRoles: { where: { role: { name: 'provider', deletedAt: null } } } } },
+    },
+  },
+} as const;
+const SERVICE = {
+  select: { status: true, deletedAt: true, category: { select: { labelEn: true, labelAr: true } } },
+} as const;
 
 const SUMMARY = {
   participants: { select: { ...PEER, lastReadAt: true } },
@@ -32,6 +48,13 @@ const SUMMARY = {
   },
 } satisfies Prisma.ConversationInclude;
 
+const OPEN_ROOM = {
+  ...SUMMARY,
+  participants: { select: { ...CALL_PEER, lastReadAt: true } },
+} satisfies Prisma.ConversationInclude;
+
+export type OpenConversation = Prisma.ConversationGetPayload<{ include: typeof OPEN_ROOM }>;
+export type CallPeer = Prisma.ConversationParticipantGetPayload<{ select: typeof CALL_PEER }>;
 export type ConversationWithRelations = Prisma.ConversationGetPayload<{ include: typeof SUMMARY }>;
 export type ConversationPeer = Prisma.ConversationParticipantGetPayload<{ select: typeof PEER }>;
 
@@ -74,14 +97,14 @@ export class ConversationRepository {
     conversationId: string,
     userId: string,
     tx?: PrismaTx,
-  ): Promise<ConversationWithRelations | null> {
+  ): Promise<OpenConversation | null> {
     return this.db(tx).conversation.findFirst({
       where: {
         id: conversationId,
         deletedAt: null,
         participants: { some: { userId, conversationId } },
       },
-      include: SUMMARY,
+      include: OPEN_ROOM,
     });
   }
 
@@ -90,14 +113,14 @@ export class ConversationRepository {
     userId: string,
     role: ConversationParticipantRole,
     tx?: PrismaTx,
-  ): Promise<ConversationWithRelations | null> {
+  ): Promise<OpenConversation | null> {
     return this.db(tx).conversation.findFirst({
       where: {
         bookingId,
         deletedAt: null,
         participants: { some: { userId, role } },
       },
-      include: SUMMARY,
+      include: OPEN_ROOM,
     });
   }
 
@@ -146,7 +169,7 @@ export class ConversationRepository {
       where: { id: conversationId, requestId, deletedAt: null },
       select: {
         bookingId: true,
-        participants: { select: PEER },
+        participants: { select: CALL_PEER },
         request: SERVICE,
       },
     });
@@ -174,6 +197,8 @@ export class ConversationRepository {
         seekerUserId: true,
         targetProviderId: true,
         status: true,
+        // A withdrawn or removed quote must not fall back to a paid pre-bid inquiry.
+        _count: { select: { bids: { where: { provider, requestId } } } },
         bids: {
           where: { provider, deletedAt: null, status: 'PENDING' },
           select: { id: true, providerId: true },
@@ -181,12 +206,24 @@ export class ConversationRepository {
         },
         bookings: {
           where: { id: bookingId, provider, deletedAt: null },
-          select: { id: true, providerId: true, seekerUserId: true, bidId: true },
+          select: { id: true, providerId: true, seekerUserId: true, bidId: true, status: true },
           orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
           take: 1,
         },
       },
     });
+  }
+
+  // Booking transitions can update the booking independently of its request.
+  // Keep the shared lock through message insertion. Fail closed if a writer
+  // already holds the booking to avoid a booking/profile lock inversion.
+  async lockBookingStatus(bookingId: string, requestId: string, tx: PrismaTx) {
+    const rows = await tx.$queryRaw<{ status: BookingStatus }[]>`
+      SELECT status FROM "Booking"
+      WHERE id = ${bookingId} AND "requestId" = ${requestId} AND "deletedAt" IS NULL
+      FOR SHARE SKIP LOCKED
+    `;
+    return rows[0]?.status;
   }
 
   // List every non-deleted conversation the user participates in, in
@@ -212,6 +249,33 @@ export class ConversationRepository {
       ...(args.cursor ? { cursor: { id: args.cursor }, skip: 1 } : {}),
       orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
       include: SUMMARY,
+    });
+  }
+
+  // Fetch only the exact request/provider pairs on this inbox page. Include
+  // old quotes to distinguish a withdrawn bid from a first paid inquiry.
+  async inboxBids(rooms: readonly ConversationWithRelations[]) {
+    const pairs = rooms.flatMap(({ requestId, participants }) => {
+      const providerId = participants.find((p) => p.role === 'PROVIDER')?.providerProfileId;
+      return requestId && providerId ? [{ requestId, providerId }] : [];
+    });
+    if (!pairs.length) return [];
+    return this.db().bid.findMany({
+      where: { OR: pairs },
+      select: {
+        providerId: true,
+        requestId: true,
+        status: true,
+        deletedAt: true,
+        booking: {
+          select: {
+            id: true,
+            status: true,
+            deletedAt: true,
+            conversations: { where: { deletedAt: null }, select: { id: true }, take: 1 },
+          },
+        },
+      },
     });
   }
 
