@@ -45,21 +45,36 @@ function isShamCash(method: AnnualPaymentMethod) {
   return method.id === 'shamcash' && method.countryCode === 'SY' && method.kind === 'QR';
 }
 
+// Only the server can authorize a fallback. Older servers advertised it for
+// the platform's ShamCash destination alone, independently of other methods.
+export function canReceiveReceipt(payments: Payments, methodId: string | undefined) {
+  if (!methodId) return false;
+  if (methodId === 'shamcash')
+    return (
+      !payments.manualReviewBlocked &&
+      (payments.scannerReady || payments.manualReviewEnabled === true)
+    );
+  return payments.scannerReady || payments.manualFallbackAvailable === true;
+}
+
 export function checkoutMethods(account: Account, target?: AnnualPlan) {
   const { current, payments, simulation } = account;
-  const methods = countryMethods(account).filter(
-    (method) => !payments.manualReviewBlocked || !isShamCash(method),
-  );
-  // Only the platform's ShamCash destination accepts manually reviewed receipts
-  // without a scanner. Do not select by display name, custom QR type or rail.
   const trialUpgrade = simulation && target && rank[target.code] > rank[current.code];
-  if (trialUpgrade || !payments.scannerReady)
-    return payments.manualReviewEnabled ? methods.filter(isShamCash) : [];
-  return methods;
+  return countryMethods(account).filter((method) => {
+    if (method.id === 'shamcash' && !isShamCash(method)) return false;
+    if (trialUpgrade && !(isShamCash(method) && payments.manualReviewEnabled)) return false;
+    return canReceiveReceipt(payments, method.id);
+  });
 }
 
 export function defaultMethod(methods: AnnualPaymentMethod[]) {
   return methods.length === 1 ? methods[0] : methods.find(isShamCash);
+}
+
+export function manualReviewConfirmation(lang: Lang) {
+  return lang === 'ar'
+    ? 'استلمنا إيصالك للمراجعة اليدوية. تابع القرار في «مدفوعاتي وإيصالاتي». لا تدفع مرة أخرى.'
+    : 'We received your receipt for manual review. Track the decision in My payments and receipts. Do not pay again.';
 }
 
 /** Holds apply to all changes, including immediate return to free. A payment
@@ -71,7 +86,9 @@ export function planHold({ payments, current, simulation }: Account, lang: Lang)
     return ar
       ? 'لديك اشتراك نشط في النظام السابق. يمكنك اختيار باقة سنوية بعد انتهاء الاشتراك الحالي. لا تحوّل أي مبلغ الآن.'
       : 'You have an active subscription on the previous system. Choose an annual plan after it expires. Do not send funds now.';
-  if (payments.proofs.some((proof) => proof.status === 'pending_review'))
+  const pending = payments.proofs.find((proof) => proof.status === 'pending_review');
+  if (pending?.manualReview) return manualReviewConfirmation(lang);
+  if (pending)
     return ar
       ? 'انتظر قرار الإدارة بشأن إيصالك قبل تغيير الباقة. لا تدفع مرة أخرى.'
       : 'Wait for the receipt review before changing plans. Do not pay again.';
@@ -104,10 +121,10 @@ export function collectionHold(payments: Payments, lang: Lang) {
     return ar
       ? 'تحصيل رسوم الاشتراكات متوقف حاليًا. لا تحوّل أي مبلغ.'
       : 'Subscription payments are paused. Do not send funds.';
-  if (!payments.scannerReady && !payments.manualReviewEnabled)
+  if (!payments.scannerReady && !payments.manualReviewEnabled && !payments.manualFallbackAvailable)
     return ar
-      ? 'فحص الإيصالات متوقف مؤقتًا. لا تحوّل أي مبلغ. إن كنت قد دفعت، احتفظ بالإيصال وأعد المحاولة لاحقًا.'
-      : 'Receipt scanning is temporarily unavailable. Do not send funds. If you already paid, keep your receipt and try again later.';
+      ? 'تعذّر استقبال الإيصالات حاليًا. لا تحوّل أي مبلغ. إن كنت قد دفعت، احتفظ بالإيصال وأعد إرساله لاحقًا دون تكرار الدفع.'
+      : 'Receipt submission is temporarily unavailable. Do not send funds. If you already paid, keep the receipt and submit it later without paying again.';
 }
 
 export function missingMethod(countryCode: string | undefined, lang: Lang) {

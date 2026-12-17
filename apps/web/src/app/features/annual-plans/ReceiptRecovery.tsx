@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { FileImage, RefreshCw } from 'lucide-react';
 import { useLang } from '../../i18n/LanguageContext';
 import type { Payments } from './annual-plans.api';
+import { canReceiveReceipt } from './checkout-methods';
 
 interface RecoveryProps {
   message: string;
@@ -47,7 +48,7 @@ export function ReceiptRecovery({
       onHistory();
       return;
     }
-    if (methodId === 'shamcash' && payments.manualReviewBlocked) {
+    if (!canReceiveReceipt(payments, methodId)) {
       setState('blocked');
       return;
     }

@@ -115,7 +115,7 @@ describe('Annual receipt scanning with a private B2 bucket', () => {
       versions,
     }));
     const objects = new B2RestrictedStorageAdapter(config, {} as never, undefined, store);
-    const service = new ShamCashReceiptService({} as never, {} as never, objects, scanner);
+    const service = new ShamCashReceiptService({} as never, {} as never, objects, scanner, config);
     return { service, objects, send, versions };
   }
 
@@ -172,7 +172,7 @@ describe('Annual receipt scanning with a private B2 bucket', () => {
 
   it('retains only a normalized ShamCash image and never claims the manual image was scanned', async () => {
     const { service, audit, objects } = manualFixture();
-    expect(service.ready).toBe(false);
+    expect(service.scannerConfigured).toBe(false);
     expect(service.manualReviewEnabled).toBe(true);
     const saved = await service.store(receipt, true);
     const rendered = await readReceiptBytes(objects, saved);
@@ -205,7 +205,7 @@ describe('Annual receipt scanning with a private B2 bucket', () => {
     expect(isAnnualReceiptReadable({ ...asset, scannedAt: new Date() }, 'shamcash')).toBe(false);
   });
 
-  it('blocks other methods, malformed images and non-B2 storage with no scanner', async () => {
+  it('blocks unauthorized fallback, malformed images and local storage with no scanner', async () => {
     const { service, send } = manualFixture();
     const local = manualFixture('local');
     expect(local.service.manualReviewEnabled).toBe(false);
@@ -222,6 +222,28 @@ describe('Annual receipt scanning with a private B2 bucket', () => {
     expect(send).not.toHaveBeenCalled();
     expect(local.send).not.toHaveBeenCalled();
   });
+
+  it.each([
+    ['interrupted', ''],
+    ['failed', 'stream: scanner ERROR\0'],
+  ])(
+    'keeps one normalized private version on an %s scan and automatically resumes scanning',
+    async (_reason, reply) => {
+      const { service, objects, send } = fixture();
+      replies.push(reply, clean, clean);
+      const pending = await service.store(receipt, true);
+      expect(await service.checkScanner()).toBe(false);
+      expect(pending.storageKey).toMatch(/^financial-receipts\/annual-rendered\//u);
+      const rendered = await readReceiptBytes(objects, pending);
+      expect(rendered).not.toEqual(receipt.buffer);
+      expect((await sharp(rendered).metadata()).exif).toBeUndefined();
+      expect(send.mock.calls.filter(([cmd]) => cmd instanceof PutObjectCommand)).toHaveLength(1);
+      const scanned = await service.store(receipt, true);
+      expect(scanned.storageKey).toMatch(/^financial-receipts\/annual\//u);
+      expect(await service.checkScanner()).toBe(true);
+      expect(scans).toHaveLength(3);
+    },
+  );
 
   it('refuses to store a clean receipt when B2 bucket privacy cannot be verified', async () => {
     const { service, send, versions } = fixture();
@@ -249,7 +271,10 @@ describe('Annual receipt scanning with a private B2 bucket', () => {
   ])('does not contact B2 when the $step scan fails', async ({ answers, status, reason }) => {
     const { service, send } = fixture();
     replies.push(...answers);
-    await expect(service.store(receipt)).rejects.toMatchObject({ status, details: { reason } });
+    await expect(service.store(receipt, status === 400)).rejects.toMatchObject({
+      status,
+      details: { reason },
+    });
     expect(scans).toHaveLength(answers.length);
     expect(send).not.toHaveBeenCalled();
   });

@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { TechnicalIncidentsModule } from '../technical-monitor/technical-incidents.module';
 import { AuthenticationModule } from '../iam/authentication/authentication.module';
 import { AuthorizationModule } from '../iam/authorization/authorization.module';
 import { CurrentAdminGuard } from '../iam/authorization/guards/current-admin.guard';
@@ -25,6 +26,7 @@ import { ShamCashReceiptService } from './shamcash-receipt.service';
     AuthenticationModule,
     AuthorizationModule,
     StorageModule,
+    TechnicalIncidentsModule,
     AuditModule,
     LedgerModule,
     SubscriptionsModule,

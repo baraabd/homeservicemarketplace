@@ -27,17 +27,13 @@ function checkoutSha(root) {
 function mediaStartupMessage(settings) {
   const scanner =
     settings.EVIDENCE_SCANNER_DRIVER === 'clamav'
-      ? 'Online ClamAV configured.'
-      : 'Review paused. Configure CLAMAV_HOST and CLAMAV_TLS_DIR to enable online scanning.';
-  if (settings.ANNUAL_SHAMCASH_MANUAL_REVIEW === 'true') {
-    return (
-      'Backblaze B2 storage selected. Manual ShamCash review enabled. ' +
-      (settings.EVIDENCE_SCANNER_DRIVER === 'clamav'
-        ? 'Other uploads use online scanning.'
-        : 'Other scan-required uploads remain paused.')
-    );
-  }
-  return 'Backblaze B2 storage selected. ' + scanner;
+      ? 'The API will check online ClamAV.'
+      : 'Online ClamAV is not configured. Other scan-required uploads remain paused.';
+  return (
+    'Backblaze B2 storage selected. ' +
+    scanner +
+    ' Eligible annual receipts use manual review if scanning is unavailable.'
+  );
 }
 
 async function localApiLaunch({ root = ROOT, environment = process.env, args = [] } = {}) {

@@ -9,6 +9,8 @@ import {
   RESTRICTED_OBJECT_STORAGE,
 } from '../../infrastructure/storage/restricted-object-storage.port';
 import { AppError } from '../../shared/errors/app-error';
+import { TechnicalIncidentsService } from '../technical-monitor/technical-incidents.service';
+import { AnnualReceiptScanner } from './annual-receipt-scanner';
 import { AuditService } from '../iam/audit/audit.service';
 import { hasCurrentAdminMembership } from '../iam/authorization/current-admin';
 import { readReceiptBytes, writeReceiptBytes } from '../money/manual-review/receipt-upload.service';
@@ -16,7 +18,7 @@ import {
   invalidAnnualImage,
   isAnnualReceiptReadable,
   MANUAL_RECEIPT_PREFIX,
-  manualShamCashEnabled,
+  canRenderPrivateReceipt,
   renderAnnualImage,
   validateAnnualImage,
 } from './annual-image';
@@ -54,31 +56,41 @@ function unavailable(reason: string) {
 
 @Injectable()
 export class ShamCashReceiptService {
+  private readonly screening: AnnualReceiptScanner;
+
   constructor(
     private readonly transactions: TransactionRunner,
     private readonly audit: AuditService,
     @Inject(RESTRICTED_OBJECT_STORAGE) private readonly objects: RestrictedObjectStoragePort,
-    @Inject(MALWARE_SCANNER_PORT) private readonly scanner: MalwareScannerPort,
+    @Inject(MALWARE_SCANNER_PORT) scanner: MalwareScannerPort,
     @Optional() private readonly config?: AppConfigService,
-  ) {}
+    @Optional() incidents?: TechnicalIncidentsService,
+  ) {
+    this.screening = new AnnualReceiptScanner(scanner, incidents);
+  }
 
   get manualReviewEnabled() {
-    return manualShamCashEnabled(this.config, this.objects);
+    return canRenderPrivateReceipt(this.config, this.objects);
   }
 
-  get ready() {
-    return this.scanner.isRealScanner && this.scanner.scannerId !== 'deterministic-test';
+  get scannerConfigured() {
+    return this.screening.configured;
   }
 
-  private async requireClean(assetId: string, bytes: Buffer) {
-    const result = await this.scanner.scan({ assetId, bytes }).catch(() => null);
-    if (result?.state === 'INFECTED') throw invalidAnnualImage();
-    if (result?.state !== 'CLEAN' || result.scannerId !== this.scanner.scannerId)
-      throw unavailable('SCANNER_UNAVAILABLE');
+  checkScanner() {
+    return this.screening.check();
+  }
+
+  private async needsReview(assetId: string, bytes: Buffer, allowFallback: boolean) {
+    const result = await this.screening.inspect(assetId, bytes);
+    if (result === 'INFECTED') throw invalidAnnualImage();
+    if (result === 'CLEAN') return false;
+    if (!allowFallback || !this.manualReviewEnabled) throw unavailable('SCANNER_UNAVAILABLE');
+    return true;
   }
 
   /** No external scanner or object-store work inside the payment transaction. */
-  async store(file: ReceiptUpload | undefined, isShamCash = false): Promise<StoredReceipt> {
+  async store(file: ReceiptUpload | undefined, allowFallback = false): Promise<StoredReceipt> {
     if (!file || !Buffer.isBuffer(file.buffer)) throw invalidAnnualImage();
     const mime = validateAnnualImage({
       declaredMime: file.mimetype,
@@ -86,13 +98,13 @@ export class ShamCashReceiptService {
       filename: file.originalname,
       maxBytes: MAX_RECEIPT_BYTES,
     });
-    // Select the policy before processing. A failed scan never retries in manual mode.
-    const manual = isShamCash && this.manualReviewEnabled;
-    if (!manual && !this.ready) throw unavailable('SCANNER_UNAVAILABLE');
     const id = randomUUID();
-    if (!manual) await this.requireClean(id, file.buffer);
+    let manual = await this.needsReview(id, file.buffer, allowFallback);
+    // Always decode and reconstruct. The original is never persisted, even
+    // when the scanner goes offline between the two representations.
     const evidence = await renderAnnualImage(file.buffer, mime, MAX_RECEIPT_BYTES);
-    if (!manual && !evidence.equals(file.buffer)) await this.requireClean(id, evidence);
+    if (!manual && !evidence.equals(file.buffer))
+      manual = await this.needsReview(id, evidence, allowFallback);
     const prefix = manual ? MANUAL_RECEIPT_PREFIX : 'financial-receipts/annual/';
     const receipt = {
       id,
@@ -154,7 +166,7 @@ export class ShamCashReceiptService {
       {
         type: 'MONEY_RECEIPT_UPLOADED',
         userId,
-        metadata: manual ? { ...metadata, reason: 'SHAMCASH_RENDERED_IMAGE' } : metadata,
+        metadata: manual ? { ...metadata, reason: 'ANNUAL_RENDERED_IMAGE' } : metadata,
       },
       tx,
     );
@@ -251,6 +263,7 @@ export class ShamCashReceiptService {
         return;
       }
       if (purpose === 'analysis') {
+        if (current.asset.scanState !== 'CLEAN') throw conflict('MANUAL_REVIEW_REQUIRED');
         // Recognition is never a substitute for opening the image. A failed
         // OCR request must not record a financial inspection for approval.
         const viewed = await tx.moneyManualReceiptInspection.findFirst({

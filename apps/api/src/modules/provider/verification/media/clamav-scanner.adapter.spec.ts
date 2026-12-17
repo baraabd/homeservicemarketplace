@@ -117,6 +117,18 @@ describe('ClamAvMalwareScanner', () => {
     return port;
   }
 
+  it('closes a silent socket at the receipt deadline without delaying unrelated scans', async () => {
+    const controller = new AbortController();
+    const port = await start({ silent: true, onChunks: () => controller.abort() });
+    const adapter = scanner(port, { CLAMAV_TIMEOUT_MS: 30000 });
+    await expect(
+      adapter.scan({ bytes: BYTES, assetId: 'receipt', signal: controller.signal }),
+    ).resolves.toMatchObject({ state: 'FAILED', reason: 'timeout' });
+    await expect(
+      scanner(await start({})).scan({ bytes: BYTES, assetId: 'other' }),
+    ).resolves.toMatchObject({ state: 'CLEAN' });
+  });
+
   it('identifies itself and claims to be real', () => {
     const s = scanner(1);
     expect(s.scannerId).toBe('clamav');

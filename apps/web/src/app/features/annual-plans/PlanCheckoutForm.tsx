@@ -81,7 +81,7 @@ export function PlanCheckoutForm({
   onCancel: () => void;
   onBlocked: () => void;
   onRefresh: () => Promise<Payments | undefined>;
-  onSubmitted: () => Promise<void>;
+  onSubmitted: (manualReview?: boolean) => Promise<void>;
 }) {
   const { lang } = useLang();
   const ar = lang === 'ar';
@@ -121,7 +121,7 @@ export function PlanCheckoutForm({
     mutationFn: async () => {
       if (basic && subscriptionId) await switchToBasic(subscriptionId);
       else if (!basic && file && method)
-        await submitProof(
+        return submitProof(
           plan,
           method.version,
           reference,
@@ -215,6 +215,14 @@ export function PlanCheckoutForm({
                   {ar
                     ? 'بيئة اختبار. استخدم إيصالًا تجريبيًا فقط ولا تحوّل أموالًا حقيقية.'
                     : 'Test environment. Use a sample receipt only. Do not send real funds.'}
+                </p>
+              )}
+              {!payments.scannerReady && !receiptOnly && (
+                <p className="ap-notice" role="status">
+                  <strong>{ar ? 'مراجعة يدوية للإيصال' : 'Manual receipt review'}</strong>{' '}
+                  {ar
+                    ? 'تحقّق من المستلم والمبلغ، ثم أدخل رقم العملية وأرفق صورة واضحة للإيصال. إذا سبق أن دفعت، أرسل الإيصال فقط.'
+                    : 'Check the recipient and amount, then enter the reference and attach a clear receipt image. If you already paid, just submit the receipt.'}
                 </p>
               )}
               <p className="ap-notice">

@@ -8,6 +8,7 @@ import cookieParser from 'cookie-parser';
 import sharp from 'sharp';
 import { Readable } from 'node:stream';
 import { RESTRICTED_OBJECT_STORAGE } from '../../src/infrastructure/storage/restricted-object-storage.port';
+import { TechnicalIncidentsService } from '../../src/modules/technical-monitor/technical-incidents.service';
 import { MALWARE_SCANNER_PORT } from '../../src/modules/provider/verification/media/malware-scanner.port';
 import request from 'supertest';
 import { AppConfigService } from '../../src/config/app-config.service';
@@ -41,7 +42,8 @@ const sy = 'aleppo-provider';
 const sa = 'riyadh-provider';
 const trial = 'trial-provider';
 const manualOwner = 'shamcash-owner';
-const providers = [sy, sa, trial, manualOwner];
+const fallbackOwner = 'annual-fallback';
+const providers = [sy, sa, trial, manualOwner, fallbackOwner];
 
 function actor(id: string) {
   return { 'x-test-actor': id, Cookie: 'hsm_csrf=annual-test', 'x-csrf-token': 'annual-test' };
@@ -86,7 +88,11 @@ describeDatabase('Country-specific annual purchases (HTTP, private storage and P
   let replacement: Buffer;
   let other: Buffer;
 
-  async function createApp(manual?: { scan: () => void; onWrite?: () => void }) {
+  async function createApp(manual?: {
+    scan: () => unknown;
+    onWrite?: () => void;
+    configured?: boolean;
+  }) {
     const builder = Test.createTestingModule({
       controllers: [
         AnnualCatalogAdminController,
@@ -94,7 +100,11 @@ describeDatabase('Country-specific annual purchases (HTTP, private storage and P
         ShamCashProviderController,
         ShamCashAdminController,
       ],
-      providers: [AnnualCatalogService, ...annualPaymentProviders(db.prisma, root)],
+      providers: [
+        AnnualCatalogService,
+        TechnicalIncidentsService,
+        ...annualPaymentProviders(db.prisma, root),
+      ],
     })
       .overrideGuard(JwtAuthGuard)
       .useValue({
@@ -111,13 +121,13 @@ describeDatabase('Country-specific annual purchases (HTTP, private storage and P
       builder.overrideProvider(AppConfigService).useValue({
         get: (key: string) => {
           if (key === 'STORAGE_DRIVER') return 'b2';
-          if (key === 'ANNUAL_SHAMCASH_MANUAL_REVIEW') return true;
+          if (key === 'ANNUAL_SHAMCASH_MANUAL_REVIEW') return !manual.configured;
           return process.env[key];
         },
       });
       builder
         .overrideProvider(MALWARE_SCANNER_PORT)
-        .useValue({ isRealScanner: false, scan: manual.scan });
+        .useValue({ scannerId: 'fixture', isRealScanner: !!manual.configured, scan: manual.scan });
       builder.overrideProvider(RESTRICTED_OBJECT_STORAGE).useValue({
         async putObjectFromBuffer({ key, body }: { key: string; body: Buffer }) {
           if (objects.has(key)) throw new Error('Already stored');
@@ -531,6 +541,123 @@ describeDatabase('Country-specific annual purchases (HTTP, private storage and P
       await renew(end).expect(409);
     } finally {
       env.restore();
+    }
+  }, 30000);
+
+  it('routes a country receipt to Finance during a mid-upload outage and resumes scanning without losing the proof', async () => {
+    const method = await save({ ...qr, recipientLabel: 'Fallback account' });
+    const clean = { state: 'CLEAN', scannerId: 'fixture' };
+    const scan = jest.fn().mockResolvedValue(clean);
+    const write = jest.fn();
+    const instance = await createApp({ configured: true, scan, onWrite: write });
+    try {
+      const api = request(instance.getHttpServer());
+      const owner = actor(fallbackOwner);
+      const status = async () => (await api.get(history).set(owner).expect(200)).body;
+      expect(await status()).toMatchObject({
+        scannerReady: true,
+        manualFallbackAvailable: true,
+        current: null,
+      });
+      const transactionRef = 'FALLBACK-2026';
+      const upload = (photo: Buffer, reference: string) =>
+        api
+          .post(history)
+          .set(owner)
+          .field('planCode', 'pro')
+          .field('planVersion', String(silverVersion))
+          .field('gatewayVersion', String(method.version))
+          .field('methodId', method.id)
+          .field('transactionRef', reference)
+          .attach('receipt', photo, 'receipt.png');
+      const original = await sharp(receipt)
+        .withMetadata({ orientation: 6 })
+        .resize(36, 24)
+        .png()
+        .toBuffer();
+      scan
+        .mockResolvedValueOnce(clean)
+        .mockRejectedValueOnce(new Error('private scanner transport error'));
+      const {
+        id,
+        manualReview,
+        status: state,
+      } = (await upload(original, transactionRef).expect(201)).body;
+      expect(manualReview).toBe(true);
+      expect(state).toBe('pending_review');
+      expect(write).toHaveBeenCalledTimes(1);
+      expect(await status()).toMatchObject({
+        scannerReady: false,
+        manualFallbackAvailable: true,
+        current: null,
+        proofs: [{ id, manualReview: true, status: 'pending_review' }],
+      });
+      expect((await api.get(mine).set(owner).expect(200)).body.methods).toContainEqual(method);
+      const receiptRow = await db.prisma.moneyManualReceiptVersion.findFirstOrThrow({
+        where: { paymentIntentId: id },
+        include: { mediaAsset: true },
+      });
+      expect(receiptRow.mediaAsset).toMatchObject({
+        scanState: 'PENDING',
+        scannedAt: null,
+        scanSignature: null,
+        visibility: 'RESTRICTED',
+      });
+      const monitored = await instance.get(TechnicalIncidentsService).list({ scope: 'active' });
+      expect(monitored.items).toContainEqual(
+        expect.objectContaining({ priority: 'HIGH', route: history }),
+      );
+      expect(JSON.stringify(monitored)).not.toContain(transactionRef);
+      expect(JSON.stringify(monitored)).not.toContain('private scanner transport error');
+      await upload(original, transactionRef).expect(409);
+      expect(write).toHaveBeenCalledTimes(1);
+      const row = (await api.get(queue).set(actor(reviewer)).expect(200)).body.proofs.find(
+        (p: { id: string }) => p.id === id,
+      );
+      expect(row).toMatchObject({ manualReview: true, manualApproval: false, canApprove: false });
+      const route = queue + '/' + id;
+      const inspect = (user: string) => api.get(route + '/receipt').set(actor(user));
+      const approve = (user: string) =>
+        api
+          .post(route + '/decision')
+          .set(actor(user))
+          .send({ decision: 'approve' });
+      const rendered = (await inspect(recorder).expect(200)).body;
+      expect(rendered).not.toEqual(original);
+      expect((await sharp(rendered).metadata()).exif).toBeUndefined();
+      await api
+        .post(route + '/analyze')
+        .set(actor(recorder))
+        .expect(409);
+      await api
+        .post(route + '/settlement')
+        .set(actor(recorder))
+        .send({ transactionRef, amountUsd: 80 })
+        .expect(201);
+      await approve(recorder).expect(409);
+      await approve(reviewer).expect(409);
+      await inspect(reviewer).expect(200);
+      await approve(reviewer).expect(200);
+      expect((await status()).current.planCode).toBe('pro');
+      const next = await sharp(other).resize(25, 30).png().toBuffer();
+      expect((await upload(next, 'RECOVERED-2026').expect(201)).body.manualReview).toBe(false);
+      expect((await status()).scannerReady).toBe(true);
+      await api
+        .get(history + '/' + id + '/receipt')
+        .set(owner)
+        .expect(200);
+      const pendingId = (await status()).proofs[0].id;
+      await api
+        .get(queue + '/' + pendingId + '/receipt')
+        .set(actor(reviewer))
+        .expect(200);
+      await api
+        .post(queue + '/' + pendingId + '/decision')
+        .set(actor(reviewer))
+        .send({ decision: 'reject', adminNote: 'Test correction' })
+        .expect(200);
+    } finally {
+      await instance.close();
     }
   }, 30000);
 

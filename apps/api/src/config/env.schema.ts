@@ -27,7 +27,7 @@ const baseEnvSchema = z.object({
   OPENAI_API_KEY: optionalProviderSetting(z.string().min(1).max(512)),
   OPENAI_MODEL: optionalProviderSetting(z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:/-]{1,199}$/u)),
   REQUEST_INTAKE_AI_TIMEOUT_MS: z.coerce.number().int().min(500).max(20_000).default(8_000),
-  // Single-operator reconciliation is limited to dedicated, re-rendered ShamCash receipts.
+  // The legacy opt-in controls re-rendering of the admin QR. Receipt fallback is automatic.
   ANNUAL_SHAMCASH_MANUAL_REVIEW: trueish.default(false),
   MONEY_ANNUAL_SHAMCASH_LIVE_ENABLED: trueish.default(false),
   MONEY_REFUND_AUTHORIZATION_ENABLED: trueish.default(false),

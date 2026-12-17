@@ -31,6 +31,7 @@ export interface Proof {
   expiresAt?: string | null;
   startsAt?: string | null;
   paidAt?: string | null;
+  manualReview?: boolean;
   manualApproval?: boolean;
   providerProfileId?: string;
   providerPhone?: string | null;
@@ -54,16 +55,16 @@ export interface Proof {
   canApprove: boolean;
 }
 
-export interface Payments {
+export interface Payments extends Pick<
+  AnnualCatalog,
+  'manualReviewEnabled' | 'manualReviewBlocked' | 'manualFallbackAvailable' | 'paymentMode'
+> {
   current: Period | null;
   next: Period | null;
   proofs: Proof[];
   scannerReady: boolean;
-  manualReviewEnabled?: boolean;
-  manualReviewBlocked?: boolean;
   legacyMembershipActive?: boolean;
   blockedByOtherEnvironment?: boolean;
-  paymentMode?: AnnualCatalog['paymentMode'];
 }
 
 export type ProviderCatalog = Pick<AnnualCatalog, 'plans' | 'shamCash'> & {
@@ -205,7 +206,8 @@ export async function submitProof(
   if (methodId) body.append('methodId', methodId);
   if (simulationEndsAt) body.append('simulationEndsAt', simulationEndsAt);
   body.append('receipt', receipt);
-  await api.post(`${provider}/payments`, body);
+  const { data } = await api.post<{ manualReview?: boolean }>(`${provider}/payments`, body);
+  return data?.manualReview === true;
 }
 
 export async function switchToBasic(subscriptionId: string) {

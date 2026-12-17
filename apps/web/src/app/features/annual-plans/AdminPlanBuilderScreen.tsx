@@ -23,6 +23,7 @@ import { changedFields } from './audit';
 import { dateLabel, describeError, planName } from './display';
 import { PlanEditor } from './PlanEditor';
 import { CommissionBadge, PlanCard } from './PlanCard';
+import { ReceiptAvailability } from './ReceiptAvailability';
 import { PaymentReview } from './PaymentReview';
 import { usePendingPaymentsCount } from './usePendingPaymentsCount';
 import { PaymentMethods } from './PaymentMethods';
@@ -135,7 +136,6 @@ export function AdminPlanBuilderScreen({
   const sandboxEnabled =
     catalog.data?.paymentMode === 'SANDBOX' && catalog.data.sandboxEnabled === true;
   const methods = catalog.data?.methods;
-  const manualShamCash = country === 'SY' && catalog.data?.manualReviewEnabled;
   const tabs = [
     ['plans', Layers3, ar ? 'الباقات' : 'Plans'],
     ['sandbox', FlaskConical, ar ? 'اختبار الاشتراكات' : 'Test subscriptions'],
@@ -242,37 +242,21 @@ export function AdminPlanBuilderScreen({
             : 'Test environment. Use only test accounts, test payment links and sample receipts.'}
         </p>
       )}
-      {catalog.data?.manualReviewBlocked &&
-        (panel === 'payments' || (manualShamCash && panel === 'gateway')) && (
-          <p className="ap-notice ap-wait" role="alert">
-            <strong>{ar ? 'مراجعة شام كاش متوقفة مؤقتًا' : 'ShamCash review is paused'}</strong>
-            <span className="ap-lines">
-              {ar
-                ? ' رمز الدفع مخفي عن المهنيين. اطلب من المسؤول التقني التحقق من تحديث قاعدة بيانات الاشتراكات، ثم حدّث الصفحة. لا تطلب تحويلًا جديدًا.'
-                : ' Providers cannot see the QR code. Ask your technical administrator to check the subscription database migration, then refresh. Do not request another transfer.'}
-            </span>
-          </p>
-        )}
-      {manualShamCash && !catalog.data?.manualReviewBlocked && panel === 'gateway' && (
-        <p className="ap-notice" role="status">
-          {ar
-            ? 'مراجعة شام كاش يدوية. ارفع رمز حساب الشركة وتحقّق من المستلم قبل التفعيل. طابق كل تحويل مع كشف الحساب قبل اعتماد الاشتراك.'
-            : 'Manual ShamCash review. Upload the company QR and verify the recipient before enabling it. Check each payment against the account statement before approval.'}
-          {catalog.data?.scannerReady === false && (
-            <span className="ap-lines">
-              {ar
-                ? ' تتطلب وسائل الدفع الأخرى تشغيل فاحص الإيصالات.'
-                : ' Other payment methods require receipt scanning.'}
-            </span>
-          )}
-        </p>
-      )}
-      {!manualShamCash && catalog.data?.scannerReady === false && panel === 'gateway' && (
-        <p className="ap-notice ap-wait" role="status">
-          {ar
-            ? 'فحص الإيصالات متوقف على الخادم. يمكنك حفظ الإعدادات، وسيبقى إرسال الإيصالات متوقفًا حتى عودة الفحص.'
-            : 'Receipt scanning is unavailable. You can save settings, but providers cannot submit receipts until scanning is restored.'}
-        </p>
+      {catalog.data && !catalog.isError && (panel === 'payments' || panel === 'gateway') && (
+        <ReceiptAvailability
+          catalog={catalog.data}
+          panel={panel}
+          country={country}
+          canMonitor={!editing && user?.roles?.includes('technical') === true}
+          onReview={
+            !editing && panel === 'gateway'
+              ? () => {
+                  setSaved(false);
+                  setPanel('payments');
+                }
+              : undefined
+          }
+        />
       )}
       {saved && (
         <p role="status" className="ap-notice ap-good">

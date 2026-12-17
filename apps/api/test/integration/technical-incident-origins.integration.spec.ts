@@ -32,6 +32,49 @@ run('Technical incident origin persistence in real PostgreSQL', () => {
     await isolated?.dispose();
   });
 
+  it('shows one scanner outage in the active monitor across replicas without attaching any payment or owner', async () => {
+    const database = { client: db } as PrismaService;
+    const reporters = Array.from(
+      { length: 2 },
+      () =>
+        new TechnicalIncidentsService(
+          database,
+          new TransactionRunner(database),
+          {} as NotificationsService,
+        ),
+    );
+    // Both replicas observe the same polling window even on a clock boundary.
+    const now = jest.spyOn(Date, 'now').mockReturnValue(Date.now());
+    try {
+      for (const reporter of reporters) reporter.captureReceiptScannerFailure('DISABLED');
+    } finally {
+      now.mockRestore();
+    }
+    await Promise.all(reporters.map((reporter) => reporter.onModuleDestroy()));
+    const inbox = await incidents.list({ scope: 'active', search: 'الفحص الآلي لإيصالات الباقات' });
+    expect(inbox.total).toBe(1);
+    const detail = await incidents.detail(inbox.items[0].id);
+    expect(detail).toMatchObject({
+      status: 'OPEN',
+      priority: 'HIGH',
+      occurrenceCount: 1,
+      occurrences: [
+        {
+          source: 'SERVER',
+          application: 'PROVIDER',
+          diagnosticCode: 'RECEIPT_SCANNER_DISABLED',
+          requestId: null,
+          statusCode: null,
+        },
+      ],
+    });
+    const stored = await db.technicalIncidentOccurrence.findUniqueOrThrow({
+      where: { id: detail.occurrences[0].id },
+    });
+    expect(stored.actorUserId).toBeNull();
+    expect(stored.diagnostics).toBeNull();
+  });
+
   it('stores the bounded initiating application per occurrence while grouping a shared outage', async () => {
     const reports = [];
     for (const application of TECHNICAL_APPLICATIONS) {

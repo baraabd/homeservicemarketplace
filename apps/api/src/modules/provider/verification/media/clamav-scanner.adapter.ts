@@ -88,11 +88,18 @@ export class ClamAvMalwareScanner extends MalwareScannerPort {
    * adapter that threw would abandon every remaining asset in it because one
    * socket was refused.
    */
-  async scan({ bytes }: { bytes: Uint8Array; assetId: string }): Promise<ScanVerdict> {
+  async scan({
+    bytes,
+    signal,
+  }: {
+    bytes: Uint8Array;
+    assetId: string;
+    signal?: AbortSignal;
+  }): Promise<ScanVerdict> {
     try {
       const reply = await (this.telemetry
-        ? this.telemetry.callDependency('scanner', 'scan', () => this.converse(bytes))
-        : this.converse(bytes));
+        ? this.telemetry.callDependency('scanner', 'scan', () => this.converse(bytes, signal))
+        : this.converse(bytes, signal));
       return this.interpret(reply);
     } catch (err) {
       // Classify, never describe. `reason` is logged, so it carries no host,
@@ -133,8 +140,9 @@ export class ClamAvMalwareScanner extends MalwareScannerPort {
     });
   }
 
-  private converse(bytes: Uint8Array): Promise<string> {
+  private converse(bytes: Uint8Array, signal?: AbortSignal): Promise<string> {
     return new Promise<string>((resolve, reject) => {
+      if (signal?.aborted) return reject(new TimeoutError());
       const socket: Socket = this.openSocket();
       const out: Buffer[] = [];
       let receivedBytes = 0;
@@ -143,6 +151,7 @@ export class ClamAvMalwareScanner extends MalwareScannerPort {
       const done = (fn: () => void): void => {
         if (settled) return;
         settled = true;
+        signal?.removeEventListener('abort', abort);
         clearTimeout(deadline);
         socket.destroy();
         fn();
@@ -151,6 +160,8 @@ export class ClamAvMalwareScanner extends MalwareScannerPort {
       // Socket timeouts measure inactivity. A peer sending occasional bytes
       // must not hold a whole evidence sweep open indefinitely.
       const deadline = setTimeout(() => done(() => reject(new TimeoutError())), this.timeoutMs);
+      const abort = () => done(() => reject(new TimeoutError()));
+      signal?.addEventListener('abort', abort, { once: true });
       deadline.unref();
       socket.setTimeout(this.timeoutMs);
       socket.on('timeout', () => done(() => reject(new TimeoutError())));

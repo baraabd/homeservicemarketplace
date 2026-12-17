@@ -42,7 +42,26 @@ export const resolutionLabels: Record<TechnicalResolutionCode, { ar: string; en:
   NOT_REPRODUCIBLE: { ar: 'لم يتكرر بعد التحقيق', en: 'Not reproducible after investigation' },
 };
 
+function receiptScannerGuidance(ar: string, en: string) {
+  return {
+    ar: ar + ' تابع المراجعة اليدوية في «الماليات» ضمن «طلبات الشراء».',
+    en: en + ' The manual review queue is under Financials → Receipts.',
+  };
+}
+
 const serviceDiagnosticLabels: Record<string, { ar: string; en: string }> = {
+  RECEIPT_SCANNER_DISABLED: receiptScannerGuidance(
+    'فاحص الإيصالات غير مفعّل على الخادم. تحقّق من إعدادات ClamAV.',
+    'Receipt scanning is disabled on the server. Check the ClamAV configuration.',
+  ),
+  RECEIPT_SCANNER_UNAVAILABLE: receiptScannerGuidance(
+    'تعذّر فحص الإيصالات تلقائيًا. تحقّق من اتصال الخادم بخدمة ClamAV.',
+    'Automatic receipt scanning failed. Check connectivity to ClamAV.',
+  ),
+  RECEIPT_SCANNER_TIMEOUT: receiptScannerGuidance(
+    'انتهت مهلة فحص الإيصالات. تحقّق من زمن استجابة ClamAV.',
+    'Receipt scanning timed out. Check ClamAV response times.',
+  ),
   MEDIA_STORAGE_MISCONFIGURED: {
     ar: 'تحتاج إعدادات تخزين الصور إلى التصحيح. راجع مزوّد التخزين واسم الحاوية ونقطة الاتصال في بيئة الخادم.',
     en: 'Image storage configuration needs correction. Check the configured storage driver, bucket and endpoint.',

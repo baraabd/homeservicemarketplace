@@ -51,13 +51,14 @@ const reference = z
 const adminNote = z.string().trim().max(500);
 
 export const queueCursor = z.uuid().optional();
+export const annualMethodId = z.union([z.literal('shamcash'), z.uuid()]);
 export const proofInput = z
   .object({
     planCode: z.enum(['pro', 'pro_plus', 'business']),
     planVersion: version,
     gatewayVersion: version,
     simulationEndsAt: z.iso.datetime().optional(),
-    methodId: z.union([z.literal('shamcash'), z.uuid()]).default('shamcash'),
+    methodId: annualMethodId.default('shamcash'),
     transactionRef: reference,
   })
   .strict();
@@ -111,9 +112,9 @@ export function conflict(reason: string) {
     reason,
   });
 }
-export function reviewUnavailable() {
+export function reviewUnavailable(shamCash = true) {
   return new AppError('DEPENDENCY_UNAVAILABLE', 'Manual receipt review is unavailable.', 503, {
-    reason: 'SHAMCASH_REVIEW_UNAVAILABLE',
+    reason: shamCash ? 'SHAMCASH_REVIEW_UNAVAILABLE' : 'SCANNER_UNAVAILABLE',
   });
 }
 

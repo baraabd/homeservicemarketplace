@@ -84,6 +84,7 @@ describe('Plan purchases in Finance', () => {
     methodNameEn: 'ShamCash',
     methodNameAr: 'شام كاش',
     manualApproval: true,
+    manualReview: true,
   };
 
   it('requires an exact company statement match and explicit confirmation before one-step approval', async () => {
@@ -204,6 +205,28 @@ describe('Plan purchases in Finance', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Close review' }));
     expect(mock.history.get).toHaveLength(1);
     expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:private');
+  });
+
+  it('keeps independent settlement for a manually reviewed country receipt without invoking OCR', async () => {
+    mock.onPost(request + '/settlement').reply(200, { settlementRecorded: true });
+    await inspect({ ...proof, manualReview: true });
+    expect(screen.getByText('Under manual review')).toBeVisible();
+    expect(screen.queryByText('Read numbers from receipt')).toBeNull();
+    expect(screen.getByText(/Another administrator will approve/)).toBeVisible();
+    const ref = screen.getByLabelText('Incoming transfer reference');
+    const amount = screen.getByLabelText('Amount received in USD');
+    const confirm = screen.getByRole('checkbox', { name: /I checked the receipt/ });
+    const settle = screen.getByRole('button', { name: 'Record received transfer' });
+    fireEvent.change(ref, { target: { value: proof.transactionRef } });
+    fireEvent.change(amount, { target: { value: '81' } });
+    fireEvent.click(confirm);
+    expect(settle).toBeDisabled();
+    fireEvent.change(amount, { target: { value: '80' } });
+    expect(confirm).not.toBeChecked();
+    fireEvent.click(confirm);
+    fireEvent.submit(settle.closest('form')!);
+    await screen.findByText('Review action recorded.');
+    expect(mock.history.post.map((req) => req.url)).toEqual([request + '/settlement']);
   });
 
   it('prefills editable suggestions, blocks mismatches and requires independent verification', async () => {

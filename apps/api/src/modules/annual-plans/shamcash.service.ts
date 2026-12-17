@@ -1,6 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import type { AnnualPaymentMethod } from '@homeservicemarketplace/contracts';
-import { shamCashSchemaReady } from './shamcash-readiness';
+import { MANUAL_RECEIPT_PREFIX } from './annual-image';
+import {
+  annualReceiptSchemaReady,
+  receiptAvailability,
+  shamCashSchemaReady,
+} from './shamcash-readiness';
 import { paymentRail } from './annual-methods';
 import { AppConfigService } from '../../config/app-config.service';
 import { annualPaymentMode, annualSandboxEnabled } from './annual-payment-mode';
@@ -83,8 +88,9 @@ export class ShamCashService {
     return mode;
   }
 
-  history(userId: string, cursor?: unknown) {
+  async history(userId: string, cursor?: unknown) {
     const after = parseInput(queueCursor, cursor);
+    const scannerReady = await this.receipts.checkScanner();
     return this.transactions.run(
       async (tx) => {
         const owner = await annualOwner(tx, userId);
@@ -108,12 +114,12 @@ export class ShamCashService {
           blockedByOtherEnvironment:
             (await pendingReviewProblem(tx, providerProfileId)) === 'PENDING_OTHER_ENVIRONMENT',
           legacyMembershipActive: await legacyMembershipActive(tx, owner),
-          scannerReady: this.receipts.ready,
-          manualReviewEnabled: this.receipts.manualReviewEnabled,
-          manualReviewBlocked:
-            owner.countryCode === 'SY' &&
-            this.receipts.manualReviewEnabled &&
-            !(await shamCashSchemaReady(tx)),
+          ...(await receiptAvailability(
+            tx,
+            this.receipts.manualReviewEnabled,
+            scannerReady,
+            owner.countryCode,
+          )),
           paymentMode: annualPaymentMode(this.config),
         };
       },
@@ -159,22 +165,31 @@ export class ShamCashService {
     const mode = this.requireMode();
     const request = parseInput(proofInput, input);
     const shamCash = request.methodId === 'shamcash';
-    const manual = shamCash && this.receipts.manualReviewEnabled;
+    const schemaReady = shamCash ? shamCashSchemaReady : annualReceiptSchemaReady;
     if (request.simulationEndsAt && (mode !== 'SANDBOX' || !annualSandboxEnabled(this.config)))
       throw conflict('STALE_TERMS');
-    await this.transactions.run(async (tx) => {
+    const allowFallback = await this.transactions.run(async (tx) => {
       const owner = await annualOwner(tx, userId);
-      if (manual && !(await shamCashSchemaReady(tx))) throw reviewUnavailable();
-      await canChange(tx, owner.id, request, manual);
+      const eligible = this.receipts.manualReviewEnabled && (await schemaReady(tx));
+      if (
+        shamCash &&
+        !this.receipts.scannerConfigured &&
+        this.receipts.manualReviewEnabled &&
+        !eligible
+      )
+        throw reviewUnavailable();
+      await canChange(tx, owner.id, request, shamCash && eligible);
       await terms(tx, owner, request);
+      return eligible;
     });
-    const asset = await this.receipts.store(file, shamCash);
+    const asset = await this.receipts.store(file, allowFallback);
+    const manualReview = asset.storageKey.startsWith(MANUAL_RECEIPT_PREFIX);
     try {
       return await this.transactions.run(async (tx) => {
         const owner = await annualOwner(tx, userId, true);
         const providerProfileId = owner.id;
-        if (manual && !(await shamCashSchemaReady(tx))) throw reviewUnavailable();
-        await canChange(tx, providerProfileId, request, manual);
+        if (manualReview && !(await schemaReady(tx))) throw reviewUnavailable(shamCash);
+        await canChange(tx, providerProfileId, request, shamCash && allowFallback);
         const { gateway, plan, amountMinor, indicativeSypShown } = await terms(tx, owner, request);
         const duplicate = await tx.shamCashPaymentSubmission.findFirst({
           where: {
@@ -224,7 +239,7 @@ export class ShamCashService {
             indicativeSypShown,
           },
         });
-        return { id, status: row.status };
+        return { id, status: row.status, manualReview };
       }, LIMITS);
     } catch (error) {
       await this.receipts.discardUncommitted(asset).catch(() => undefined);
@@ -389,8 +404,7 @@ export class ShamCashService {
       if (!inspection) throw conflict('INSPECTION_REQUIRED');
       let settlementId = proof.settlementId;
       if ('companyAccountVerified' in request) {
-        if (!review.manual || settlementId || !this.receipts.manualReviewEnabled)
-          throw conflict('PAYMENT_MISMATCH');
+        if (!review.manual || settlementId) throw conflict('PAYMENT_MISMATCH');
         // One locked transaction covers statement, inspection, posting and activation.
         settlementId = await this.recordSettlement(
           tx,
@@ -476,7 +490,8 @@ export class ShamCashService {
     const trial = current ? null : await simulationTerm(tx, providerProfileId, confirmedAt);
     const planCode = annualCode(intent.planVersion.planKey);
     if (trial && trial.planCode !== planCode) {
-      if (!review.manual || !isUpgrade(trial.planCode, planCode)) throw conflict('STALE_TERMS');
+      if (proof.methodId !== 'shamcash' || !isUpgrade(trial.planCode, planCode))
+        throw conflict('STALE_TERMS');
       // Don't let a replaced grant return if the provider later chooses Free.
       const grant = await tx.annualPlanSimulation.findFirstOrThrow({
         where: { providerProfileId },

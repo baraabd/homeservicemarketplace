@@ -40,7 +40,7 @@ function assertLocalDevelopmentTarget(input) {
     throw new Error('review-runtime-local-database-required');
 }
 
-function nativeSettings(values, requireScanner = false) {
+function nativeSettings(values) {
   assertLocalDevelopmentTarget(values);
   const missing = ['B2_BUCKET', 'B2_KEY_ID', 'B2_APPLICATION_KEY'].filter(
     (key) => !values[key]?.trim(),
@@ -54,15 +54,11 @@ function nativeSettings(values, requireScanner = false) {
     storage.ANNUAL_SHAMCASH_MANUAL_REVIEW = 'true';
   const host = values.CLAMAV_HOST?.trim();
   const directory = values.CLAMAV_TLS_DIR?.trim();
-  const manual = storage.ANNUAL_SHAMCASH_MANUAL_REVIEW === 'true';
-  if (!requireScanner && ((!host && !directory) || (manual && (!host || !directory)))) {
-    // A manual ShamCash session never marks unrelated documents as scanned.
+  if (!host || !directory) {
+    // The API validates the mTLS files at boot. Incomplete configuration
+    // must never enable scanning of unrelated documents.
     return { ...storage, EVIDENCE_SCANNER_DRIVER: 'none', EVIDENCE_SCAN_WORKER_ENABLED: 'false' };
   }
-  if (!host || !directory)
-    throw new Error(
-      'review-runtime-online-scanner-required. Configure CLAMAV_HOST and CLAMAV_TLS_DIR.',
-    );
   return {
     ...storage,
     EVIDENCE_SCANNER_DRIVER: 'clamav',
@@ -81,7 +77,7 @@ function reviewEnvironment(input, inherited = input, manual = false) {
     ...inherited,
     NODE_ENV: 'development',
     APP_ENV: 'dev',
-    ...nativeSettings(input, true),
+    ...nativeSettings(input),
     ANNUAL_SHAMCASH_MANUAL_REVIEW: 'false',
   };
 }
@@ -102,45 +98,44 @@ function run(command, args, env) {
 
 // Probe the same compiled transport used by the API, with synthetic bytes only.
 // This command never starts a local scanner or sends B2 credentials to ClamAV.
-async function verifyOnline(values, manual = false) {
+function loadChecks() {
   const build = path.join(ROOT, 'apps/api/dist');
-  let Scanner, access, checkAccess;
   try {
-    if (!manual)
-      Scanner = require(
-        path.join(build, 'modules/provider/verification/media/clamav-scanner.adapter.js'),
-      ).ClamAvMalwareScanner;
-    access = require(path.join(build, 'infrastructure/storage/b2-connection.js'));
-    checkAccess = require('./check-b2.cjs').checkAccess;
+    const { ClamAvMalwareScanner } = require(
+      path.join(build, 'modules/provider/verification/media/clamav-scanner.adapter.js'),
+    );
+    const { AnnualReceiptScanner } = require(
+      path.join(build, 'modules/annual-plans/annual-receipt-scanner.js'),
+    );
+    const access = require(path.join(build, 'infrastructure/storage/b2-connection.js'));
+    const { checkAccess } = require('./check-b2.cjs');
+    return {
+      verifyStorage: (config) => checkAccess(config, access),
+      probe: async (config) => {
+        const scanner = new ClamAvMalwareScanner(config);
+        if ((await scanner.ping(AbortSignal.timeout(3000))) !== 'PONG\0') return false;
+        return new AnnualReceiptScanner(scanner).check();
+      },
+    };
   } catch {
     throw new Error('review-runtime-build-required. Run pnpm b2:prepare.');
   }
+}
+
+async function verifyOnline(values, { probe, verifyStorage } = loadChecks(), log = console.log) {
   const config = { get: (name) => values[name] };
-  if (!manual) {
-    try {
-      const scanner = new Scanner(config);
-      if ((await scanner.ping(AbortSignal.timeout(8000))) !== 'PONG\0') throw new Error();
-      const verdict = await scanner.scan({
-        assetId: 'readiness',
-        bytes: Buffer.from('HSM scanner readiness check'),
-      });
-      if (verdict.state !== 'CLEAN') throw new Error();
-    } catch {
-      throw new Error(
-        'review-runtime-online-scanner-unavailable. Check CLAMAV_HOST, CLAMAV_PORT, CLAMAV_TLS_DIR and server health.',
-      );
-    }
-  }
+  // Only scanner outages are recoverable. Keep a configured driver active
+  // so every new upload can detect recovery without restarting the API.
+  const scanned =
+    values.EVIDENCE_SCANNER_DRIVER === 'clamav' && (await probe(config).catch(() => false));
   try {
-    await checkAccess(config, access);
+    await verifyStorage(config);
   } catch {
     throw new Error('review-runtime-b2-unavailable. Run node scripts/dev/check-b2.cjs --access.');
   }
-  console.log(
-    manual
-      ? 'Private B2 bucket access verified.'
-      : 'Online ClamAV scan passed. Private B2 bucket access verified.',
-  );
+  log('Private B2 bucket access verified.');
+  if (scanned) log('Online ClamAV scan passed.');
+  else log('Online ClamAV unavailable. Eligible annual receipts will go to manual review.');
 }
 
 // The compiled API owns the schema contract. A successful B2 check alone
@@ -153,7 +148,12 @@ async function verifyManualDatabase(values, apply, root) {
     readiness = require(
       path.join(root, 'apps/api/dist/modules/annual-plans/shamcash-readiness.js'),
     );
-    if (!readiness.SHAMCASH_MIGRATION || typeof readiness.shamCashSchemaReady !== 'function')
+    if (
+      !readiness.SHAMCASH_MIGRATION ||
+      typeof readiness.shamCashSchemaReady !== 'function' ||
+      !readiness.ANNUAL_RECEIPT_MIGRATION ||
+      typeof readiness.annualReceiptSchemaReady !== 'function'
+    )
       throw new Error();
     client = new PrismaClient({ datasourceUrl: values.DATABASE_URL, log: [] });
   } catch {
@@ -164,16 +164,20 @@ async function verifyManualDatabase(values, apply, root) {
       client,
       values,
       {
-        migration: readiness.SHAMCASH_MIGRATION,
-        probe: readiness.shamCashSchemaReady,
-        label: 'ShamCash manual review schema',
-        command: 'pnpm dev:review --manual-shamcash --migrate',
+        migration: readiness.ANNUAL_RECEIPT_MIGRATION,
+        prerequisite: {
+          migration: readiness.SHAMCASH_MIGRATION,
+          probe: readiness.shamCashSchemaReady,
+        },
+        probe: readiness.annualReceiptSchemaReady,
+        label: 'Annual receipt review schema',
+        command: 'pnpm dev:review --migrate-receipts',
       },
       { apply },
     );
   } catch (error) {
     if (error instanceof DatabaseProblem)
-      throw new Error('review-runtime-database-not-ready. ' + error.message);
+      throw new Error('review-runtime-database-not-ready. ' + error.message, { cause: error });
     throw error;
   } finally {
     await client.$disconnect();
@@ -182,12 +186,15 @@ async function verifyManualDatabase(values, apply, root) {
 
 function reviewOptions(args) {
   if (!args.length) return {};
+  if (args.length === 1 && args[0] === '--migrate-receipts') return { apply: true };
   if (
     args[0] !== '--manual-shamcash' ||
     args.length > 2 ||
     (args.length === 2 && args[1] !== '--migrate')
   )
-    throw new Error('review-runtime-usage. Run pnpm dev:review [--manual-shamcash [--migrate]]');
+    throw new Error(
+      'review-runtime-usage. Run pnpm dev:review [--migrate-receipts | --manual-shamcash [--migrate]]',
+    );
   return { manual: true, apply: args.length === 2 };
 }
 
@@ -203,8 +210,8 @@ async function runReview({
   const values = await nativeApiEnvironment(root, environment);
   const api = reviewEnvironment(values, environment, manual);
   const settings = { ...values, ...api };
-  await verify(settings, manual);
-  if (manual) await verifyDatabase(settings, apply, root);
+  await verify(settings);
+  await verifyDatabase(settings, apply, root);
   launch('pnpm', ['--filter', '@homeservicemarketplace/api', 'dev:clean'], api);
 }
 

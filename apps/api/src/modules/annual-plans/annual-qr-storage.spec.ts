@@ -3,6 +3,7 @@ import sharp from 'sharp';
 import type { AppConfigService } from '../../config/app-config.service';
 import type { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import type { RestrictedObjectStoragePort } from '../../infrastructure/storage/restricted-object-storage.port';
+import { ShamCashReceiptService } from './shamcash-receipt.service';
 import { AnnualCatalogService } from './annual-catalog.service';
 import { gatewaySchema, methodSchema } from './annual-plan-policy';
 import { qrReference } from './annual-qr-reference';
@@ -96,7 +97,7 @@ function fixture(driver = 'b2', manual = false) {
   const service = new AnnualCatalogService(
     { client } as unknown as PrismaService,
     env,
-    undefined,
+    { checkScanner: async () => scanner.isRealScanner } as ShamCashReceiptService,
     objects as unknown as RestrictedObjectStoragePort,
     scanner,
   );
