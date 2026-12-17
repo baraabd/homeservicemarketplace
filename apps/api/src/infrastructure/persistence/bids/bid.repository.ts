@@ -17,12 +17,20 @@ import { PrismaService } from '../../prisma/prisma.service';
 export type BidWithProvider = Bid & { provider: ProviderProfile };
 
 function seekerBidInclude() {
-  return { provider: { include: capabilityInclude(new Date()) } } satisfies Prisma.BidInclude;
+  return {
+    provider: { include: capabilityInclude(new Date()) },
+    booking: { select: { status: true, deletedAt: true } },
+  } satisfies Prisma.BidInclude;
 }
 
 export type SeekerBid = Prisma.BidGetPayload<{ include: ReturnType<typeof seekerBidInclude> }>;
 
 export type BidSortKey = 'recommended' | 'price' | 'rating' | 'submittedAt';
+
+export interface AvailableRequestBidStats {
+  bidsCount: number;
+  hasPriorBid: boolean;
+}
 
 export interface ListBidsArgs {
   requestId: string;
@@ -117,6 +125,22 @@ export class BidRepository {
     const map = new Map<string, number>();
     for (const r of rows) map.set(r.requestId, r._count._all);
     return map;
+  }
+
+  // Count live bids and detect this provider's prior offers in one read
+  // bounded to the authorized page. Withdrawn and removed offers close the
+  // paid inquiry without increasing the public bid count.
+  async availableRequestBidStats(providerId: string, requestIds: string[], tx?: PrismaTx) {
+    if (!requestIds.length) return new Map<string, AvailableRequestBidStats>();
+    const rows = await this.db(tx).$queryRaw<(AvailableRequestBidStats & { requestId: string })[]>`
+      SELECT "requestId",
+        COUNT(*) FILTER (WHERE "deletedAt" IS NULL AND status IN ('PENDING','ACCEPTED'))::int AS "bidsCount",
+        BOOL_OR("providerId" = ${providerId}) AS "hasPriorBid"
+      FROM "Bid"
+      WHERE "requestId" = ANY(${requestIds}::text[])
+      GROUP BY "requestId"
+    `;
+    return new Map(rows.map(({ requestId, ...stats }) => [requestId, stats]));
   }
 
   // Returns the set of requestIds in `requestIds` for which the given
@@ -246,6 +270,7 @@ export class BidRepository {
           select: {
             id: true,
             status: true,
+            deletedAt: true,
             customServiceText: true,
             description: true,
             addressSnapshot: true,

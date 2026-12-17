@@ -679,10 +679,18 @@ d('R12 - booking conversations (real HTTP, real Postgres)', () => {
       expect(await prisma.message.count({ where: { conversationId: conv } })).toBe(0);
     });
 
-    // EXISTING behaviour, recorded rather than decided: no booking status
-    // closes or opens a conversation. See the policy's open decisions.
-    it.each(['SCHEDULED', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED'] as const)(
-      'a %s booking can be messaged (no lifecycle rule exists)',
+    it.each(['COMPLETED', 'CANCELLED'] as const)(
+      'neither side may create a room for a %s booking',
+      async (status) => {
+        const id = await booking(status);
+        expect((await open(SEEKER_BASE, id, SEEKER)).status).toBe(404);
+        expect((await open(PROVIDER_BASE, id, PROVIDER_USER)).status).toBe(404);
+        expect(await conversationsFor(id)).toHaveLength(0);
+      },
+    );
+
+    it.each(['SCHEDULED', 'IN_PROGRESS'] as const)(
+      'a %s booking can be messaged',
       async (bookingStatus) => {
         const id = await booking(bookingStatus);
         const conv = await open(SEEKER_BASE, id);

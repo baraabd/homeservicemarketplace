@@ -16,6 +16,7 @@ import { ProviderProfileRepository } from '../../infrastructure/persistence/bids
 import {
   ConversationRepository,
   type ConversationWithRelations,
+  type OpenConversation,
 } from '../../infrastructure/persistence/conversations/conversation.repository';
 import {
   ConversationParticipantRepository,
@@ -26,6 +27,7 @@ import { TransactionRunner } from '../../infrastructure/prisma/transaction.runne
 import { RealtimeEventsPublisher } from '../realtime/realtime-events.publisher';
 import { assertInAppMessage } from '../../shared/identity/marketplace-contact';
 import { AppError } from '../../shared/errors/app-error';
+import { canPlaceCall, isClosedInboxRoom, type InquiryPhase } from './conversation-lifecycle';
 import { otherParticipant, serviceNames } from './conversation-projection';
 import { RequestInquiryPolicy } from './request-inquiry.policy';
 
@@ -93,7 +95,13 @@ export class ConversationsService {
       ...(args.cursor ? { cursor: args.cursor } : {}),
     });
     const page = rows.slice(0, take);
-    const items = await this.summaries(page, userId);
+    const [summaries, bids] = await Promise.all([
+      this.summaries(page, userId),
+      this.conversations.inboxBids(page),
+    ]);
+    const items = summaries.map((item, index) =>
+      isClosedInboxRoom(page[index], bids) ? { ...item, canReply: false, canCall: false } : item,
+    );
     const nextCursor = rows.length > take ? items[items.length - 1].id : null;
     return { items, nextCursor };
   }
@@ -151,17 +159,18 @@ export class ConversationsService {
     resolve: (tx: PrismaTx) => Promise<ConversationTarget>,
     retry = true,
   ): Promise<CreateConversationResponse> {
-    let row: ConversationWithRelations | null;
+    let row: OpenConversation | null;
+    let phase: InquiryPhase = 'REQUEST';
     try {
       row = await this.tx.run(async (tx) => {
         const target = await resolve(tx);
         const { providerUserId, requestId } = target;
-        const { providerId, seekerUserId, bookingId } = await this.inquiries.open(
-          providerUserId,
-          requestId,
-          tx,
-          { ...target, side },
-        );
+        const access = await this.inquiries.open(providerUserId, requestId, tx, {
+          ...target,
+          side,
+        });
+        const { providerId, seekerUserId, bookingId } = access;
+        phase = access.phase;
         if (bookingId) {
           const booked = await this.conversations.findExistingForBooking(
             bookingId,
@@ -199,7 +208,8 @@ export class ConversationsService {
     }
     if (!row) throw new AppError('NOT_FOUND', 'Conversation not found.', 404);
     const [conversation] = await this.summaries([row], userId);
-    return { conversation };
+    const canCall = !!row.requestId && canPlaceCall(phase, row.participants);
+    return { conversation: { ...conversation, canReply: !!row.requestId, canCall } };
   }
 
   private async summaries(rows: ConversationWithRelations[], userId: string) {
@@ -284,7 +294,7 @@ export class ConversationsService {
     return {
       items,
       nextCursor,
-      inquiry: { canReply: false, reason: 'UNAVAILABLE', ...serviceNames(null) },
+      inquiry: { canReply: false, canCall: false, reason: 'UNAVAILABLE', ...serviceNames(null) },
     };
   }
 

@@ -512,6 +512,19 @@ describe('ProviderBidsService.list', () => {
   });
   afterEach(() => jest.restoreAllMocks());
 
+  it('closes accepted bid contact when the linked booking ends before the request updates', async () => {
+    const m = makeMocks({});
+    (m.bids.listForProvider as jest.Mock).mockResolvedValue(
+      ['SCHEDULED', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED'].map((status) => ({
+        ...makeBid({ id: status, status: 'ACCEPTED' }),
+        request: makeRequest({ status: 'BID_ACCEPTED' }),
+        booking: { id: status, status, deletedAt: null, execution: null },
+      })),
+    );
+    const out = await makeService(m).list('user-provider-1', {});
+    expect(out.items.map((row) => row.canMessage)).toEqual([true, true, false, false]);
+  });
+
   it('distinguishes open requests from cancelled and withdrawn bids without querying each row', async () => {
     const m = makeMocks({});
     (m.bids.listForProvider as jest.Mock).mockResolvedValue([

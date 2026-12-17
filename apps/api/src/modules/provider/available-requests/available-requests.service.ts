@@ -11,7 +11,10 @@ import type {
   ProviderAvailableRequestsQuery,
 } from '@homeservicemarketplace/contracts';
 
-import { BidRepository } from '../../../infrastructure/persistence/bids/bid.repository';
+import {
+  BidRepository,
+  type AvailableRequestBidStats,
+} from '../../../infrastructure/persistence/bids/bid.repository';
 import {
   ProviderProfileRepository,
   type ProviderMarketplaceProfile,
@@ -149,14 +152,14 @@ export class AvailableRequestsService {
       cursor: query.cursor,
     });
     const requestIds = page.map((r) => r.id);
-    const [bidCountByRequest, origin, mayInquire] = await Promise.all([
-      this.bids.countActiveByRequestIds(requestIds),
+    const [bidStats, origin, mayInquire] = await Promise.all([
+      this.bids.availableRequestBidStats(profile.id, requestIds),
       page.length ? resolveDistanceOrigin(profile, this.providers) : null,
       page.length || nextCursor
         ? canInquireBeforeBid(this.database.client, profile, access, now)
         : false,
     ]);
-    const items = page.map((row) => toSummary(row, bidCountByRequest.get(row.id) ?? 0, origin));
+    const items = page.map((row) => toSummary(row, bidStats.get(row.id), origin));
     return { items, nextCursor, canInquireBeforeBid: mayInquire, ...accessInfo(nextVisibleAt) };
   }
 
@@ -179,11 +182,11 @@ export class AvailableRequestsService {
       // distinguish "not visible to me" from "doesn't exist".
       throw new AppError('NOT_FOUND', 'Request not found.', 404);
     }
-    const [bidCountByRequest, origin] = await Promise.all([
-      this.bids.countActiveByRequestIds([row.id]),
+    const [bidStats, origin] = await Promise.all([
+      this.bids.availableRequestBidStats(profile.id, [row.id]),
       resolveDistanceOrigin(profile, this.providers),
     ]);
-    return toSummary(row, bidCountByRequest.get(row.id) ?? 0, origin);
+    return toSummary(row, bidStats.get(row.id), origin);
   }
 }
 
@@ -214,7 +217,7 @@ export async function findVisibleRequest(
 
 function toSummary(
   row: ServiceRequestForProvider,
-  bidsCount: number,
+  bids: AvailableRequestBidStats | undefined,
   origin: DistanceOrigin,
 ): ProviderAvailableRequestSummary {
   const point = requestPoint(row);
@@ -236,6 +239,7 @@ function toSummary(
 
   return {
     id: row.id,
+    ...(bids?.hasPriorBid ? { inquiryRequiresNewBid: true } : {}),
     ...(row.targetProviderId ? { isDirectBooking: true } : {}),
     currency: requestCurrency(row.currency),
     amountScale: APPROVED_CURRENCY_SCALES[requestCurrency(row.currency)],
@@ -260,7 +264,7 @@ function toSummary(
     },
     ...requestDistance(origin, point),
     seeker,
-    bidsCount,
+    bidsCount: bids?.bidsCount ?? 0,
     createdAt: row.createdAt.toISOString(),
   };
 }

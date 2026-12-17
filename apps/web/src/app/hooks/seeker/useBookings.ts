@@ -71,6 +71,7 @@ export function useCancelBooking() {
     mutationFn: (bookingId: string) => cancelBooking(bookingId),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: seekerQueryKeys.bookings.root });
+      void qc.invalidateQueries({ queryKey: seekerQueryKeys.conversations.root });
     },
   });
 }

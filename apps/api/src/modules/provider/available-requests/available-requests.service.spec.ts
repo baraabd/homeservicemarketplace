@@ -9,7 +9,10 @@ import type { ServiceCategory, ServiceRequest, User } from '@homeservicemarketpl
 
 import { riyadhCity } from '../../../../test/support/provider-city-fixture';
 import { cityError } from '../../../shared/geo/work-area-city';
-import type { BidRepository } from '../../../infrastructure/persistence/bids/bid.repository';
+import type {
+  BidRepository,
+  AvailableRequestBidStats,
+} from '../../../infrastructure/persistence/bids/bid.repository';
 import type {
   ProviderProfileRepository,
   ProviderMarketplaceProfile,
@@ -127,7 +130,7 @@ function makeMocks(
     profile?: ProviderMarketplaceProfile | null;
     rows?: ServiceRequestForProvider[];
     detailRow?: ServiceRequestForProvider | null;
-    bidCounts?: Map<string, number>;
+    bidStats?: Map<string, AvailableRequestBidStats>;
     catalog?: ServiceCategory[];
   } = {},
 ) {
@@ -149,7 +152,7 @@ function makeMocks(
         .mockResolvedValue(args.detailRow === undefined ? null : args.detailRow),
     } as unknown as ServiceRequestRepository,
     bids: {
-      countActiveByRequestIds: jest.fn().mockResolvedValue(args.bidCounts ?? new Map()),
+      availableRequestBidStats: jest.fn().mockResolvedValue(args.bidStats ?? new Map()),
     } as unknown as BidRepository,
     categories: {
       findById: jest.fn(
@@ -173,9 +176,9 @@ describe('AvailableRequestsService.list', () => {
     const m = makeMocks({
       profile: makeProfile([cat]),
       rows: [r1, r2],
-      bidCounts: new Map([
-        ['r1', 3],
-        ['r2', 0],
+      bidStats: new Map([
+        ['r1', { bidsCount: 3, hasPriorBid: false }],
+        ['r2', { bidsCount: 0, hasPriorBid: true }],
       ]),
       catalog: [cat],
     });
@@ -185,6 +188,9 @@ describe('AvailableRequestsService.list', () => {
     expect(m.client.providerSubscription.findFirst).toHaveBeenCalledTimes(1);
     expect(out.nextCursor).toBeNull();
     expect(out.items[0]).toMatchObject({ id: 'r1', bidsCount: 3 });
+    expect(out.items[0]).not.toHaveProperty('inquiryRequiresNewBid');
+    expect(out.items[1]).toMatchObject({ id: 'r2', bidsCount: 0, inquiryRequiresNewBid: true });
+    expect(m.bids.availableRequestBidStats).toHaveBeenCalledWith('pp-provider-1', ['r1', 'r2']);
     expect(m.providers.findMarketplaceProfileByUserId).toHaveBeenCalledWith('user-provider-1');
     expect(m.providers.findByUserIdWithCategories).not.toHaveBeenCalled();
   });
@@ -676,12 +682,13 @@ describe('AvailableRequestsService.detail', () => {
     const m = makeMocks({
       profile: makeProfile([cat]),
       detailRow: row,
-      bidCounts: new Map([['r1', 2]]),
+      bidStats: new Map([['r1', { bidsCount: 2, hasPriorBid: true }]]),
       catalog: [cat],
     });
     const out = await makeService(m).detail('user-provider-1', 'r1');
     expect(out.id).toBe('r1');
     expect(out.bidsCount).toBe(2);
+    expect(out.inquiryRequiresNewBid).toBe(true);
     // Sprint 7.4 — detail carries the same enriched shape.
     expect(out.seeker.publicLabel).toBe('Layla M.');
     expect(out).not.toHaveProperty('budget');

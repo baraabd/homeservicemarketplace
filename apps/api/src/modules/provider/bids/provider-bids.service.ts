@@ -1,3 +1,4 @@
+import { isActiveBooking } from '../../conversations/conversation-lifecycle';
 import { providerNotificationName } from '../public-profile/marketplace-identity';
 import { assertInAppMessage } from '../../../shared/identity/marketplace-contact';
 import {
@@ -228,7 +229,11 @@ export class ProviderBidsService {
     const items = page.map((row) => {
       const summary = myBidSummary(row, row.request, origin, row.booking);
       const active = row.status === 'PENDING' && row.request.status === 'OPEN_FOR_BIDS';
-      return active || summary.booking !== null
+      const booked =
+        row.status === 'ACCEPTED' &&
+        summary.booking &&
+        isActiveBooking(summary.booking.status, row.request.status);
+      return !row.request.deletedAt && (active || booked)
         ? { ...summary, ...providerMessageState(access, row.requestId) }
         : { ...summary, canMessage: false };
     });

@@ -330,6 +330,22 @@ describe('BookingsService', () => {
       expect(out.description).toBe('Leaky tap under the kitchen sink');
     });
 
+    it.each(['COMPLETED', 'CANCELLED'] as const)(
+      'closes contact on a %s booking',
+      async (status) => {
+        const m = makeMocks();
+        m.bookings.findOwned.mockResolvedValue({
+          ...makeBooking({ status }),
+          provider: makeProvider({ userId: 'owner' }),
+        });
+        await expect(makeService(m).detail('user-1', 'bk-1')).resolves.toMatchObject({
+          canMessage: false,
+          messageUnavailableReason: 'UNAVAILABLE',
+        });
+        expect(m.capabilities.can).not.toHaveBeenCalled();
+      },
+    );
+
     it('withholds messaging and billing information if a provider is suspended or unlinked', async () => {
       const suspended = linkedBooking();
       suspended.capabilities.can.mockResolvedValue(false);

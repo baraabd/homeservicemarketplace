@@ -4,6 +4,7 @@ import MockAdapter from 'axios-mock-adapter';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { api } from '../../../lib/api';
 import { LanguageProvider } from '../../i18n/LanguageContext';
+import { VoiceCallContext } from '../../features/voice/useVoiceCall';
 import { ChatScreen } from './ChatScreen';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -13,24 +14,34 @@ import { ChatScreen } from './ChatScreen';
 // are gone — there is no fabricated data in the production path.
 // ─────────────────────────────────────────────────────────────────────────────
 
-function renderChat(conversationId: string | null) {
+function renderChat(conversationId: string | null, startCall = vi.fn()) {
   const qc = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
   return render(
     <QueryClientProvider client={qc}>
-      <LanguageProvider>
-        <ChatScreen
-          conversationId={conversationId}
-          participant={{ displayName: 'Omar Al-Khalid', initials: 'OK', avatarUrl: null }}
-          onBack={() => {}}
-          isVisible
-        />
-      </LanguageProvider>
+      <VoiceCallContext.Provider
+        value={{ available: true, supported: true, busy: false, startCall }}
+      >
+        <LanguageProvider>
+          <ChatScreen
+            conversationId={conversationId}
+            participant={{ displayName: 'Omar Al-Khalid', initials: 'OK', avatarUrl: null }}
+            onBack={() => {}}
+            isVisible
+          />
+        </LanguageProvider>
+      </VoiceCallContext.Provider>
     </QueryClientProvider>,
   );
 }
 
+const inquiry = {
+  canReply: true,
+  phase: 'BOOKING',
+  serviceName: 'Plumbing',
+  serviceNameAr: 'سباكة',
+};
 let mock: MockAdapter;
 beforeEach(() => {
   mock = new MockAdapter(api);
@@ -93,7 +104,9 @@ describe('ChatScreen — slice 3.3', () => {
   });
 
   it('renders the empty state when the conversation has no messages', async () => {
-    mock.onGet('/v1/me/conversations/conv-1/messages').reply(200, { items: [], nextCursor: null });
+    mock
+      .onGet('/v1/me/conversations/conv-1/messages')
+      .reply(200, { items: [], nextCursor: null, inquiry });
     renderChat('conv-1');
 
     await waitFor(() => {
@@ -102,7 +115,9 @@ describe('ChatScreen — slice 3.3', () => {
   });
 
   it('send button calls POST /v1/me/conversations/:id/messages — no fake provider reply', async () => {
-    mock.onGet('/v1/me/conversations/conv-1/messages').reply(200, { items: [], nextCursor: null });
+    mock
+      .onGet('/v1/me/conversations/conv-1/messages')
+      .reply(200, { items: [], nextCursor: null, inquiry });
     mock.onPost('/v1/me/conversations/conv-1/read').reply(200, { lastReadAt: 'x' });
     let postedUrl: string | null = null;
     let postedBody: Record<string, unknown> = {};
@@ -169,15 +184,60 @@ describe('ChatScreen — slice 3.3', () => {
 });
 
 describe('ChatScreen — R12 header', () => {
-  it('claims no presence and offers no call; calling says it is not available', async () => {
+  it('calls the participant of an eligible offer without sharing their full name', async () => {
+    mock.onGet('/v1/me/conversations/conv-1/messages').reply(200, {
+      items: [],
+      nextCursor: null,
+      inquiry: {
+        canCall: true,
+        canReply: true,
+        phase: 'BID',
+        serviceName: 'Plumbing',
+        serviceNameAr: 'سباكة',
+      },
+    });
+    const startCall = vi.fn();
+    renderChat('conv-1', startCall);
+    fireEvent.click(await screen.findByTestId('chat-call'));
+    expect(startCall).toHaveBeenCalledWith({
+      conversationId: 'conv-1',
+      participantName: 'O. Al-Khalid',
+    });
+  });
+
+  it('keeps history read-only when the server closes the booking', async () => {
+    mock.onGet('/v1/me/conversations/conv-1/messages').reply(200, {
+      items: [
+        { id: 'm-1', body: 'Earlier message', sentByMe: true, createdAt: '2026-10-04T10:00:00Z' },
+      ],
+      nextCursor: null,
+      inquiry: {
+        canCall: false,
+        canReply: false,
+        phase: 'BOOKING',
+        reason: 'UNAVAILABLE',
+        serviceName: 'Plumbing',
+        serviceNameAr: 'سباكة',
+      },
+    });
+    mock.onPost('/v1/me/conversations/conv-1/read').reply(200, { lastReadAt: 'x' });
+    renderChat('conv-1');
+    expect(await screen.findByText('Earlier message')).toBeVisible();
+    expect(screen.getByText(/This conversation is closed/)).toBeVisible();
+    expect(screen.queryByTestId('chat-call')).toBeNull();
+    expect(screen.queryByTestId('chat-input')).toBeNull();
+    expect(screen.queryByTestId('chat-send')).toBeNull();
+  });
+
+  it('claims no presence and only enables a call with explicit server permission', async () => {
     mock.onGet('/v1/me/conversations/conv-1/messages').reply(200, { items: [], nextCursor: null });
     renderChat('conv-1');
     await screen.findByRole('heading', { name: 'O. Al-Khalid' });
+    await screen.findByText(/permission could not be verified/);
+    expect(screen.queryByTestId('chat-input')).toBeNull();
     expect(screen.queryByText('Omar Al-Khalid')).toBeNull();
     expect(screen.queryByText(/online/i)).toBeNull();
-    const call = screen.getByTestId('chat-call-unavailable');
-    expect(call).toBeDisabled();
-    expect(call).toHaveAccessibleName('Calls aren’t available in the app');
+    expect(screen.queryByTestId('chat-call')).toBeNull();
     expect(screen.queryByText(/coming soon/i)).toBeNull();
     expect(document.querySelector('a[href^="tel:"]')).toBeNull();
   });
@@ -208,7 +268,7 @@ describe('ChatScreen — R12 send recovery and replies', () => {
     // lost; the second, with the same key, is answered with the stored row.
     const stored: Array<ReturnType<typeof serverRow> & { key: string }> = [];
     let loseReply = true;
-    mock.onGet(ROUTE).reply(() => [200, { items: [...stored], nextCursor: null }]);
+    mock.onGet(ROUTE).reply(() => [200, { items: [...stored], nextCursor: null, inquiry }]);
     mock.onPost(ROUTE).reply((config) => {
       const { body, idempotencyKey } = JSON.parse(config.data as string);
       let row = stored.find((m) => m.key === idempotencyKey);
@@ -240,7 +300,7 @@ describe('ChatScreen — R12 send recovery and replies', () => {
   it('two messages with the same text are two sends with two keys, and both are shown', async () => {
     // A server that stores every keyed send it has not seen.
     const stored: Array<ReturnType<typeof serverRow>> = [];
-    mock.onGet(ROUTE).reply(() => [200, { items: [...stored], nextCursor: null }]);
+    mock.onGet(ROUTE).reply(() => [200, { items: [...stored], nextCursor: null, inquiry }]);
     mock.onPost(ROUTE).reply((config) => {
       const row = serverRow(`m-${stored.length + 1}`, JSON.parse(config.data as string).body);
       stored.push(row);

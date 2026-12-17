@@ -52,6 +52,11 @@ function ConversationPreview({
         >
           <bdi className="truncate">{service}</bdi>
           <RequestReference id={conversation.requestId} />
+          {conversation.canReply === false && (
+            <span className="shrink-0 rounded-md bg-slate-100 px-1.5 py-0.5 text-slate-700 dark:bg-slate-700 dark:text-slate-200">
+              {ar ? 'للقراءة فقط' : 'Read only'}
+            </span>
+          )}
         </span>
         <span className="flex items-center justify-between gap-2">
           <bdi

@@ -12,10 +12,15 @@ import {
   loadMapAccess,
 } from '../provider/available-requests/marketplace-access';
 import { ProviderCapabilityService } from '../provider/capability/provider-capability.service';
+import {
+  canPlaceCall,
+  isActiveBooking,
+  type InquiryPhase as Phase,
+} from './conversation-lifecycle';
 import { otherParticipant, serviceNames } from './conversation-projection';
 import { providerMessageAccess } from './provider-message-access';
 
-type Phase = 'REQUEST' | 'BID' | 'BOOKING';
+type InquiryMode = 'read' | 'write' | 'call' | 'answer';
 type MessagingRestriction = 'PAID_PLAN_REQUIRED' | 'CUSTOMER_MESSAGE_REQUIRED';
 type InquiryDecision = { phase: Phase } & (
   | { allowed: true; providerId: string; seekerUserId: string; bookingId: string | null }
@@ -70,7 +75,7 @@ export class RequestInquiryPolicy {
   async inspect(
     participant: ConversationParticipant,
     requestId: string,
-    mode: 'read' | 'write',
+    mode: InquiryMode,
     tx: PrismaTx,
   ) {
     const context = await this.conversations.inquiryContext(
@@ -117,10 +122,13 @@ export class RequestInquiryPolicy {
     return {
       attachBookingId,
       recipientUserId: other?.userId ?? undefined,
+      bookingId: decision.allowed ? decision.bookingId : null,
+      callerName: other ? otherParticipant(other.role, self).displayName : undefined,
       inquiry: {
         requestId,
         phase: decision.phase,
         canReply: decision.allowed,
+        canCall: decision.allowed && canPlaceCall(decision.phase, context.participants),
         ...(!decision.allowed && { reason: decision.reason }),
         ...serviceNames(context.request),
         otherParticipant: otherParticipant(participant.role, other),
@@ -131,13 +139,14 @@ export class RequestInquiryPolicy {
   private async decide(
     providerUserId: string,
     requestId: string,
-    mode: 'read' | 'write',
+    mode: InquiryMode,
     tx: PrismaTx,
     expected: ExpectedLink,
   ): Promise<InquiryDecision> {
     // Same lock order as bid acceptance: request → user → profile.
     // The lock spans lookup, any booking attachment and both participants.
-    if (mode === 'write' && !(await this.requests.lockForLifecycle(requestId, tx))) {
+    const lock = mode !== 'read';
+    if (lock && !(await this.requests.lockForLifecycle(requestId, tx))) {
       return unavailable('REQUEST');
     }
     const link = await this.conversations.requestLink(
@@ -156,17 +165,18 @@ export class RequestInquiryPolicy {
       (expected.bookingId && booking?.id !== expected.bookingId) ||
       (expected.bidId && (booking?.bidId ?? bid?.id) !== expected.bidId) ||
       (booking && booking.seekerUserId !== link.seekerUserId) ||
-      (!booking && link.status !== 'OPEN_FOR_BIDS')
+      (booking && !isActiveBooking(booking.status, link.status)) ||
+      (!booking && link.status !== 'OPEN_FOR_BIDS') ||
+      (phase === 'REQUEST' && (link._count.bids > 0 || mode === 'answer' || mode === 'call'))
     )
       return unavailable(phase);
 
     const capability = booking ? ProviderCapability.ManageBookings : ProviderCapability.SubmitBid;
-    const eligible =
-      mode === 'write'
-        ? await this.capabilities.canInTransaction(providerUserId, capability, tx)
-        : (await this.capabilities.holdersAmong([providerUserId], capability, tx)).has(
-            providerUserId,
-          );
+    const eligible = lock
+      ? await this.capabilities.canInTransaction(providerUserId, capability, tx)
+      : (await this.capabilities.holdersAmong([providerUserId], capability, tx)).has(
+          providerUserId,
+        );
     if (!eligible) return unavailable(phase);
 
     const profile = await this.providers.findMarketplaceProfileByUserId(providerUserId, tx);
@@ -179,6 +189,11 @@ export class RequestInquiryPolicy {
     )
       return unavailable(phase);
 
+    if (booking && lock) {
+      const current = await this.conversations.lockBookingStatus(booking.id, requestId, tx);
+      if (!current || !isActiveBooking(current, link.status)) return unavailable(phase);
+    }
+
     if (phase === 'REQUEST') {
       const now = new Date();
       const access = (await loadMapAccess(tx, [profile], now)).get(profile.id);
@@ -187,7 +202,9 @@ export class RequestInquiryPolicy {
       if (!(await canInquireBeforeBid(tx, profile, access, now))) {
         return { allowed: false, reason: 'PAID_PLAN_REQUIRED', phase };
       }
-    } else if (expected.side !== 'SEEKER') {
+    } else if (expected.side !== 'SEEKER' && mode !== 'answer') {
+      // A reply-only provider may answer a call the customer initiated.
+      // Answering never grants permission to start a new call or message.
       const writable = await providerMessageAccess(tx, profile, [requestId], {
         conversationId: expected.conversationId,
       });

@@ -12,6 +12,7 @@ import { formatRelativeTime } from '../../../../lib/provider/available-jobs-adap
 import { useMessageComposer } from '../../chat/useMessageComposer';
 import { ChatPagination } from '../../chat/ChatPagination';
 import { InquiryNotice } from '../../chat/ChatInquiry';
+import { chatAccess } from '../../../../lib/chat/contact';
 import { useChatScroll } from '../../chat/useChatScroll';
 
 // Active thread (Sprint 5.5): polls /v1/provider/conversations/:id/
@@ -46,8 +47,7 @@ export function ProviderChatThread({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [conversationId, newestShownId]);
 
-  const inquiry = messagesQuery.data?.inquiry;
-  const canReply = messagesQuery.data?.canReply;
+  const { inquiry, accessUnknown, canReply, canCall } = chatAccess(messagesQuery);
   const composer = useMessageComposer({
     conversationId,
     canReply,
@@ -80,11 +80,12 @@ export function ProviderChatThread({
       {onBack && (
         <ChatHeader
           viewer="provider"
+          callConversationId={canCall ? conversationId : undefined}
           participant={inquiry?.otherParticipant ?? participant}
           onBack={onBack}
         />
       )}
-      <InquiryNotice inquiry={inquiry} embedded={!onBack} />
+      <InquiryNotice inquiry={inquiry} accessUnknown={accessUnknown} embedded={!onBack} />
       <div
         ref={scrollRef}
         data-testid="chat-scroll"

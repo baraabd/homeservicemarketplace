@@ -1,12 +1,32 @@
 import { ProviderCapability } from '@homeservicemarketplace/contracts';
-import type { ConversationParticipant, PrismaTx } from '@homeservicemarketplace/database';
+import type { PrismaTx } from '@homeservicemarketplace/database';
 
 import * as contact from '../../infrastructure/persistence/conversations/customer-contact';
 import * as market from '../provider/available-requests/marketplace-access';
 import { RequestInquiryPolicy } from './request-inquiry.policy';
 
-const provider = { userId: 'provider', role: 'PROVIDER', providerProfileId: 'p' };
-const seeker = { userId: 'seeker', role: 'SEEKER', providerProfileId: null };
+const user = {
+  _count: { userRoles: 1 },
+  status: 'ACTIVE',
+  isActive: true,
+  deletedAt: null,
+  customerRoleRevokedAt: null,
+};
+const common = { user, createdAt: new Date(), lastReadAt: null };
+const provider = {
+  ...common,
+  id: 'p1',
+  userId: 'provider',
+  role: 'PROVIDER',
+  providerProfileId: 'p',
+} as const;
+const seeker = {
+  ...common,
+  id: 's1',
+  userId: 'seeker',
+  role: 'SEEKER',
+  providerProfileId: null,
+} as const;
 const context = {
   participants: [provider, seeker],
   request: { category: { labelEn: 'Plumbing', labelAr: 'السباكة' } },
@@ -17,7 +37,9 @@ function fixture() {
   const conversations = {
     inquiryContext: jest.fn().mockResolvedValue(context),
     findLiveBookingRoom: jest.fn().mockResolvedValue(null),
+    lockBookingStatus: jest.fn().mockResolvedValue('SCHEDULED'),
     requestLink: jest.fn().mockResolvedValue({
+      _count: { bids: 0 },
       seekerUserId: 'seeker',
       status: 'OPEN_FOR_BIDS',
       bids: [],
@@ -111,7 +133,7 @@ describe('RequestInquiryPolicy', () => {
     'rechecks the provider when $role writes and keeps the history readable after expiry',
     async (side) => {
       const { policy, capabilities, requests, setPlan } = fixture();
-      const participant = { ...side, conversationId: 'c' } as ConversationParticipant;
+      const participant = { ...side, conversationId: 'c' };
       await expect(policy.inspect(participant, 'r', 'write', tx)).resolves.toMatchObject({
         inquiry: { canReply: true },
         recipientUserId: side.role === 'PROVIDER' ? 'seeker' : 'provider',
@@ -142,9 +164,15 @@ describe('RequestInquiryPolicy', () => {
     'continues the same conversation for $role after bid and acceptance',
     async (side) => {
       const { policy, requests, capabilities, conversations } = fixture();
-      const participant = { ...side, conversationId: 'c' } as ConversationParticipant;
+      const participant = { ...side, conversationId: 'c' };
       const pending = { id: 'bid', providerId: 'p' };
-      const accepted = { id: 'booking', providerId: 'p', seekerUserId: 'seeker', bidId: 'bid' };
+      const accepted = {
+        id: 'booking',
+        providerId: 'p',
+        seekerUserId: 'seeker',
+        bidId: 'bid',
+        status: 'SCHEDULED',
+      };
       conversations.requestLink.mockResolvedValue({
         seekerUserId: 'seeker',
         status: 'OPEN_FOR_BIDS',
@@ -152,7 +180,7 @@ describe('RequestInquiryPolicy', () => {
         bookings: [],
       });
       await expect(policy.inspect(participant, 'r', 'write', tx)).resolves.toMatchObject({
-        inquiry: { requestId: 'r', phase: 'BID', canReply: true },
+        inquiry: { requestId: 'r', phase: 'BID', canReply: true, canCall: true },
       });
       expect(requests.findAvailableForProvider).not.toHaveBeenCalled();
       expect(capabilities.canInTransaction).toHaveBeenCalledWith(
@@ -173,7 +201,7 @@ describe('RequestInquiryPolicy', () => {
         phase: 'BOOKING',
       });
       await expect(policy.inspect(participant, 'r', 'write', tx)).resolves.toMatchObject({
-        inquiry: { canReply: true, phase: 'BOOKING' },
+        inquiry: { canReply: true, canCall: true, phase: 'BOOKING' },
         attachBookingId: 'booking',
       });
       expect(capabilities.canInTransaction).toHaveBeenCalledWith(
@@ -194,12 +222,20 @@ describe('RequestInquiryPolicy', () => {
         status: booked ? 'BOOKED' : 'OPEN_FOR_BIDS',
         bids: booked ? [] : [{ id: 'bid', providerId: 'p' }],
         bookings: booked
-          ? [{ id: 'booking', providerId: 'p', seekerUserId: 'seeker', bidId: 'bid' }]
+          ? [
+              {
+                id: 'booking',
+                providerId: 'p',
+                seekerUserId: 'seeker',
+                bidId: 'bid',
+                status: 'SCHEDULED',
+              },
+            ]
           : [],
       });
       setPlan(0);
-      const customer = { ...seeker, conversationId: 'c' } as ConversationParticipant;
-      const bidder = { ...provider, conversationId: 'c' } as ConversationParticipant;
+      const customer = { ...seeker, conversationId: 'c' };
+      const bidder = { ...provider, conversationId: 'c' };
       const denied = { status: 403, details: { reason: 'CUSTOMER_MESSAGE_REQUIRED' } };
       await expect(
         policy.open('provider', 'r', tx, {
@@ -220,7 +256,13 @@ describe('RequestInquiryPolicy', () => {
         }),
       ).rejects.toMatchObject(denied);
       await expect(policy.inspect(bidder, 'r', 'read', tx)).resolves.toMatchObject({
-        inquiry: { canReply: false, phase, reason: 'CUSTOMER_MESSAGE_REQUIRED' },
+        inquiry: { canReply: false, canCall: false, phase, reason: 'CUSTOMER_MESSAGE_REQUIRED' },
+      });
+      await expect(policy.inspect(bidder, 'r', 'call', tx)).resolves.toMatchObject({
+        inquiry: { canCall: false },
+      });
+      await expect(policy.inspect(bidder, 'r', 'answer', tx)).resolves.toMatchObject({
+        inquiry: { canCall: true },
       });
       await expect(policy.inspect(bidder, 'r', 'write', tx)).rejects.toMatchObject(denied);
       expect(contacted).toHaveBeenLastCalledWith(
@@ -243,14 +285,89 @@ describe('RequestInquiryPolicy', () => {
     },
   );
 
+  it.each([
+    ['COMPLETED', 'BID_ACCEPTED'],
+    ['CANCELLED', 'BOOKED'],
+    ['IN_PROGRESS', 'CANCELLED'],
+    ['SCHEDULED', 'COMPLETED'],
+  ])('closes both sides when booking is %s and request is %s', async (status, requestStatus) => {
+    const { policy, conversations } = fixture();
+    conversations.requestLink.mockResolvedValue({
+      seekerUserId: 'seeker',
+      status: requestStatus,
+      bids: [],
+      bookings: [{ id: 'booking', providerId: 'p', seekerUserId: 'seeker', bidId: 'bid', status }],
+    });
+    for (const side of [provider, seeker]) {
+      const participant = { ...side, conversationId: 'c' };
+      for (const mode of ['read', 'call', 'answer'] as const) {
+        await expect(policy.inspect(participant, 'r', mode, tx)).resolves.toMatchObject({
+          inquiry: { canReply: false, canCall: false, reason: 'UNAVAILABLE' },
+        });
+      }
+      await expect(policy.inspect(participant, 'r', 'write', tx)).rejects.toMatchObject({
+        status: 403,
+        details: { reason: 'INQUIRY_CLOSED' },
+      });
+    }
+    await expect(
+      policy.open('provider', 'r', tx, { side: 'PROVIDER', bookingId: 'booking' }),
+    ).rejects.toMatchObject({ status: 404 });
+  });
+
+  it('does not grant a paid pre-bid inquiry after a withdrawn offer', async () => {
+    const { policy, conversations, requests } = fixture();
+    conversations.requestLink.mockResolvedValue({
+      _count: { bids: 1 },
+      seekerUserId: 'seeker',
+      status: 'OPEN_FOR_BIDS',
+      bookings: [],
+      bids: [],
+    });
+    await expect(policy.open('provider', 'r', tx, { side: 'PROVIDER' })).rejects.toMatchObject({
+      status: 404,
+    });
+    expect(requests.findAvailableForProvider).not.toHaveBeenCalled();
+  });
+
+  it('denies a voice call when the peer has lost access or the room is not one-to-one', async () => {
+    const { policy, conversations } = fixture();
+    const participant = { ...provider, conversationId: 'c' };
+    conversations.requestLink.mockResolvedValue({
+      seekerUserId: 'seeker',
+      status: 'OPEN_FOR_BIDS',
+      bookings: [],
+      bids: [{ id: 'bid', providerId: 'p' }],
+    });
+    for (const participants of [
+      [provider, { ...seeker, user: { ...user, isActive: false } }],
+      [{ ...provider, user: { ...user, _count: { userRoles: 0 } } }, seeker],
+      [provider, { ...seeker, user: { ...user, customerRoleRevokedAt: new Date() } }],
+      [provider, seeker, { ...seeker, userId: 'other' }],
+    ]) {
+      conversations.inquiryContext.mockResolvedValue({ ...context, participants });
+      await expect(policy.inspect(participant, 'r', 'call', tx)).resolves.toMatchObject({
+        inquiry: { canCall: false },
+      });
+    }
+  });
+
   it('keeps a legacy split inquiry read-only when another room already serves the booking', async () => {
     const { policy, conversations } = fixture();
-    const participant = { ...seeker, conversationId: 'original' } as ConversationParticipant;
+    const participant = { ...seeker, conversationId: 'original' };
     conversations.requestLink.mockResolvedValue({
       seekerUserId: 'seeker',
       status: 'BOOKED',
       bids: [],
-      bookings: [{ id: 'booking', providerId: 'p', seekerUserId: 'seeker', bidId: 'bid' }],
+      bookings: [
+        {
+          id: 'booking',
+          providerId: 'p',
+          seekerUserId: 'seeker',
+          bidId: 'bid',
+          status: 'SCHEDULED',
+        },
+      ],
     });
     conversations.findLiveBookingRoom.mockResolvedValue({ id: 'booking-room' });
     await expect(policy.inspect(participant, 'r', 'read', tx)).resolves.toMatchObject({

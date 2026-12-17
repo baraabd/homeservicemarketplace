@@ -13,6 +13,8 @@ export interface ConversationOtherParticipant {
 // so the list can show a preview line. `unreadCount` is derived from
 // the participant's `lastReadAt` against the message stream.
 export interface ConversationSummary {
+  canReply?: boolean;
+  canCall?: boolean;
   id: string;
   bookingId: string | null;
   requestId: string | null;

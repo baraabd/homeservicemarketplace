@@ -40,7 +40,30 @@ function assertLocalDevelopmentTarget(input) {
     throw new Error('review-runtime-local-database-required');
 }
 
-function nativeSettings(values) {
+// dev:clean and Nest each read the API files again. Override stale scanner
+// values only in the child so a partial configuration cannot re-arm the worker.
+const pausedScanner = {
+  CLAMAV_HOST: '',
+  CLAMAV_TLS_DIR: '',
+  CLAMAV_PORT: '443',
+  CLAMAV_TIMEOUT_MS: '30000',
+  EVIDENCE_SCANNER_DRIVER: 'none',
+  EVIDENCE_SCAN_WORKER_ENABLED: 'false',
+};
+
+function missingScannerSettings(values) {
+  return ['CLAMAV_HOST', 'CLAMAV_TLS_DIR'].filter((key) => !values[key]?.trim());
+}
+
+function scannerSetupMessage(missing) {
+  return (
+    'Missing ' +
+    missing.join(', ') +
+    '. Check PowerShell overrides and apps/api/.env.local. See docs/development/backblaze-b2.md.'
+  );
+}
+
+function nativeSettings(values, { requireScanner = false, review = false } = {}) {
   assertLocalDevelopmentTarget(values);
   const missing = ['B2_BUCKET', 'B2_KEY_ID', 'B2_APPLICATION_KEY'].filter(
     (key) => !values[key]?.trim(),
@@ -52,11 +75,14 @@ function nativeSettings(values) {
   const storage = { STORAGE_DRIVER: 'b2', NATIVE_LOCAL_MEDIA: 'false' };
   if (values.ANNUAL_SHAMCASH_MANUAL_REVIEW === 'true')
     storage.ANNUAL_SHAMCASH_MANUAL_REVIEW = 'true';
-  const host = values.CLAMAV_HOST?.trim();
-  const directory = values.CLAMAV_TLS_DIR?.trim();
-  if (!host || !directory) {
-    // The API validates the mTLS files at boot. Incomplete configuration
-    // must never enable scanning of unrelated documents.
+  const missingScanner = missingScannerSettings(values);
+  if (missingScanner.length) {
+    if (requireScanner)
+      throw new Error(
+        'review-runtime-online-scanner-required. ' + scannerSetupMessage(missingScanner),
+      );
+    if (review || missingScanner.length === 1 || storage.ANNUAL_SHAMCASH_MANUAL_REVIEW === 'true')
+      return { ...storage, ...pausedScanner };
     return { ...storage, EVIDENCE_SCANNER_DRIVER: 'none', EVIDENCE_SCAN_WORKER_ENABLED: 'false' };
   }
   return {
@@ -68,17 +94,18 @@ function nativeSettings(values) {
   };
 }
 
-function reviewEnvironment(input, inherited = input, manual = false) {
-  if (manual) {
-    const settings = nativeSettings({ ...input, ANNUAL_SHAMCASH_MANUAL_REVIEW: 'true' });
-    return { ...inherited, NODE_ENV: 'development', APP_ENV: 'dev', ...settings };
-  }
+function reviewEnvironment(
+  input,
+  inherited = input,
+  { manual = false, requireScanner = false } = {},
+) {
+  const values = { ...input, ANNUAL_SHAMCASH_MANUAL_REVIEW: String(manual) };
   return {
     ...inherited,
     NODE_ENV: 'development',
     APP_ENV: 'dev',
-    ...nativeSettings(input),
-    ANNUAL_SHAMCASH_MANUAL_REVIEW: 'false',
+    ...nativeSettings(values, { review: true, requireScanner }),
+    ANNUAL_SHAMCASH_MANUAL_REVIEW: values.ANNUAL_SHAMCASH_MANUAL_REVIEW,
   };
 }
 
@@ -96,46 +123,89 @@ function run(command, args, env) {
     throw new Error('review-runtime-command-failed');
 }
 
-// Probe the same compiled transport used by the API, with synthetic bytes only.
-// This command never starts a local scanner or sends B2 credentials to ClamAV.
-function loadChecks() {
-  const build = path.join(ROOT, 'apps/api/dist');
-  try {
-    const { ClamAvMalwareScanner } = require(
-      path.join(build, 'modules/provider/verification/media/clamav-scanner.adapter.js'),
-    );
-    const { AnnualReceiptScanner } = require(
-      path.join(build, 'modules/annual-plans/annual-receipt-scanner.js'),
-    );
-    const access = require(path.join(build, 'infrastructure/storage/b2-connection.js'));
-    const { checkAccess } = require('./check-b2.cjs');
+// Probe only synthetic content through the API's authenticated transport.
+// A transport with usable credentials can recover through the existing worker.
+async function probeScanner(values, Scanner) {
+  const port = Number(values.CLAMAV_PORT);
+  const timeout = Number(values.CLAMAV_TIMEOUT_MS ?? 30000);
+  if (
+    !Number.isInteger(port) ||
+    port < 1 ||
+    port > 65535 ||
+    !Number.isSafeInteger(timeout) ||
+    timeout < 1 ||
+    timeout > 2147483647
+  )
     return {
-      verifyStorage: (config) => checkAccess(config, access),
-      probe: async (config) => {
-        const scanner = new ClamAvMalwareScanner(config);
-        if ((await scanner.ping(AbortSignal.timeout(3000))) !== 'PONG\0') return false;
-        return new AnnualReceiptScanner(scanner).check();
-      },
+      pause: true,
+      message: 'review-runtime-online-scanner-invalid. Check CLAMAV_PORT and CLAMAV_TIMEOUT_MS.',
     };
+  let scanner;
+  try {
+    scanner = new Scanner({ get: (name) => values[name] });
+  } catch {
+    return {
+      pause: true,
+      message:
+        'review-runtime-online-scanner-invalid. Check the DNS name in CLAMAV_HOST and the absolute CLAMAV_TLS_DIR containing ca.pem, client.pem and client.key.',
+    };
+  }
+  try {
+    if ((await scanner.ping(AbortSignal.timeout(8000))) !== 'PONG\0') throw new Error();
+    const verdict = await scanner.scan({
+      assetId: 'readiness',
+      bytes: Buffer.from('HSM scanner readiness check'),
+    });
+    if (verdict.state === 'CLEAN') return;
+    if (verdict.state === 'INFECTED')
+      return {
+        pause: true,
+        message:
+          'review-runtime-online-scanner-alert. The gateway flagged the readiness sample. Investigate before resuming scans.',
+      };
+  } catch {
+    // Network and TLS errors may contain private hostnames or file paths.
+  }
+  return {
+    pause: false,
+    message:
+      'review-runtime-online-scanner-unavailable. Check the gateway, port, certificates and server health.',
+  };
+}
+
+function loadChecks(skipScanner) {
+  const build = path.join(ROOT, 'apps/api/dist');
+  let Scanner, access, checkAccess;
+  try {
+    if (!skipScanner) {
+      Scanner = require(
+        path.join(build, 'modules/provider/verification/media/clamav-scanner.adapter.js'),
+      ).ClamAvMalwareScanner;
+      if (typeof Scanner !== 'function') throw new Error();
+    }
+    access = require(path.join(build, 'infrastructure/storage/b2-connection.js'));
+    checkAccess = require('./check-b2.cjs').checkAccess;
   } catch {
     throw new Error('review-runtime-build-required. Run pnpm b2:prepare.');
   }
+  return { Scanner, verifyStorage: (config) => checkAccess(config, access) };
 }
 
-async function verifyOnline(values, { probe, verifyStorage } = loadChecks(), log = console.log) {
-  const config = { get: (name) => values[name] };
-  // Only scanner outages are recoverable. Keep a configured driver active
-  // so every new upload can detect recovery without restarting the API.
-  const scanned =
-    values.EVIDENCE_SCANNER_DRIVER === 'clamav' && (await probe(config).catch(() => false));
+async function verifyOnline(
+  values,
+  skipScanner = false,
+  { Scanner, verifyStorage } = loadChecks(skipScanner),
+) {
   try {
-    await verifyStorage(config);
+    await verifyStorage({ get: (name) => values[name] });
   } catch {
     throw new Error('review-runtime-b2-unavailable. Run node scripts/dev/check-b2.cjs --access.');
   }
-  log('Private B2 bucket access verified.');
-  if (scanned) log('Online ClamAV scan passed.');
-  else log('Online ClamAV unavailable. Eligible annual receipts will go to manual review.');
+  console.log('Private B2 bucket access verified.');
+  if (skipScanner) return;
+  const issue = await probeScanner(values, Scanner);
+  if (!issue) console.log('Online ClamAV scan passed.');
+  return issue;
 }
 
 // The compiled API owns the schema contract. A successful B2 check alone
@@ -187,13 +257,14 @@ async function verifyManualDatabase(values, apply, root) {
 function reviewOptions(args) {
   if (!args.length) return {};
   if (args.length === 1 && args[0] === '--migrate-receipts') return { apply: true };
+  if (args.length === 1 && args[0] === '--require-scanner') return { requireScanner: true };
   if (
     args[0] !== '--manual-shamcash' ||
     args.length > 2 ||
     (args.length === 2 && args[1] !== '--migrate')
   )
     throw new Error(
-      'review-runtime-usage. Run pnpm dev:review [--migrate-receipts | --manual-shamcash [--migrate]]',
+      'review-runtime-usage. Run pnpm dev:review [--require-scanner | --migrate-receipts | --manual-shamcash [--migrate]]',
     );
   return { manual: true, apply: args.length === 2 };
 }
@@ -203,15 +274,32 @@ async function runReview({
   environment = process.env,
   manual = false,
   apply = false,
+  requireScanner = false,
+  warn = console.warn,
   verify = verifyOnline,
   verifyDatabase = verifyManualDatabase,
   launch = run,
 } = {}) {
   const values = await nativeApiEnvironment(root, environment);
-  const api = reviewEnvironment(values, environment, manual);
-  const settings = { ...values, ...api };
-  await verify(settings);
-  await verifyDatabase(settings, apply, root);
+  const api = reviewEnvironment(values, environment, { manual, requireScanner });
+  const paused = api.EVIDENCE_SCANNER_DRIVER === 'none';
+  const issue = await verify({ ...values, ...api }, paused);
+  if (issue && requireScanner) throw new Error(issue.message);
+  if (issue?.pause) Object.assign(api, pausedScanner);
+  if (paused || issue) {
+    const reason = paused ? scannerSetupMessage(missingScannerSettings(values)) : issue.message;
+    const recovery =
+      api.EVIDENCE_SCAN_WORKER_ENABLED === 'true'
+        ? 'The worker will retry pending documents.'
+        : 'Scanning paused. Configure online ClamAV and restart with pnpm dev:review --require-scanner.';
+    warn(
+      'WARN ' +
+        reason +
+        ' Unscanned identity documents stay locked. Eligible annual receipts go to manual review. ' +
+        recovery,
+    );
+  }
+  await verifyDatabase({ ...values, ...api }, apply, root);
   launch('pnpm', ['--filter', '@homeservicemarketplace/api', 'dev:clean'], api);
 }
 
@@ -219,6 +307,7 @@ module.exports = {
   assertLocalDevelopmentTarget,
   nativeApiEnvironment,
   nativeSettings,
+  probeScanner,
   reviewEnvironment,
   reviewOptions,
   runReview,

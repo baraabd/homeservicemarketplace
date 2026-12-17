@@ -1,4 +1,11 @@
-import { ArgumentsHost, Catch, Logger, OnModuleDestroy, UseFilters } from '@nestjs/common';
+import {
+  ArgumentsHost,
+  Catch,
+  Logger,
+  OnModuleDestroy,
+  Optional,
+  UseFilters,
+} from '@nestjs/common';
 import {
   ConnectedSocket,
   MessageBody,
@@ -19,6 +26,7 @@ import type {
   SubscribeToSupportTicketPayload,
   SupportTypingRequest,
   SupportTypingPayload,
+  VoiceAck,
 } from '@homeservicemarketplace/contracts';
 
 import { AppConfigService } from '../../config/app-config.service';
@@ -26,6 +34,8 @@ import { SecurityEventsBus } from '../../shared/security-events/security-events.
 import { TokenService, AccessTokenClaims } from '../iam/authentication/services/token.service';
 import { SessionValidationService } from '../iam/authentication/services/session-validation.service';
 import { authCookieNames } from '../iam/authentication/helpers/cookies';
+import { VoiceChannel } from './voice-channel';
+import { VoiceSignalingService } from './voice-signaling.service';
 import { ConversationParticipantGate } from './conversation-participant.gate';
 import type { ConversationReceipt } from './conversation-participant.gate';
 import {
@@ -118,6 +128,7 @@ export class RealtimeGateway
 {
   private readonly log = new Logger(RealtimeGateway.name);
   private readonly clients = new Map<string, Socket>();
+  private voice?: VoiceChannel;
   private readonly expiryTimers = new Map<string, NodeJS.Timeout>();
   private readonly pendingBySocket = new Map<string, number>();
   private readonly busySockets = new Set<string>();
@@ -139,10 +150,25 @@ export class RealtimeGateway
     private readonly identities: RealtimeIdentityResolver,
     private readonly securityEvents: SecurityEventsBus,
     private readonly supportGate: SupportParticipantGate,
+    @Optional() private readonly calls?: VoiceSignalingService,
   ) {}
 
   afterInit(server: Server): void {
     this.server = server;
+    if (this.calls) {
+      this.voice = new VoiceChannel(this.calls, server, this.clients, async (client) => {
+        if (!client.connected || !this.transportReady()) return false;
+        try {
+          await this.assertSocketSession(client);
+          return (
+            client.connected && this.transportReady() && this.clients.get(client.id) === client
+          );
+        } catch {
+          this.reject(client, 'AUTH_INVALID_CREDENTIALS');
+          return false;
+        }
+      });
+    }
     server.on(INTERNAL_DELIVERY_EVENT, (room: unknown, event: unknown) => {
       this.enqueueLocal(room, event);
     });
@@ -354,6 +380,7 @@ export class RealtimeGateway
 
   handleDisconnect(client: Socket): void {
     this.clients.delete(client.id);
+    this.voice?.disconnect(client);
     const timer = this.expiryTimers.get(client.id);
     if (timer) clearTimeout(timer);
     this.expiryTimers.delete(client.id);
@@ -388,6 +415,15 @@ export class RealtimeGateway
     if (data.expiresAt <= Date.now() || data.leaseValidUntil <= Date.now()) {
       throw new Error('Invalid credential');
     }
+  }
+
+  @SubscribeMessage('voice.command')
+  async handleVoiceCommand(
+    @ConnectedSocket() client: Socket,
+    @MessageBody() input: unknown,
+  ): Promise<VoiceAck> {
+    if (!this.voice || !this.transportReady()) return { ok: false, code: 'UNAVAILABLE' };
+    return this.voice.handle(client, input);
   }
 
   @SubscribeMessage('subscribe:conversation')

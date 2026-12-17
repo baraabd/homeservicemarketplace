@@ -7,6 +7,7 @@ import { useMessageComposer } from './useMessageComposer';
 import { ChatHeader } from './ChatHeader';
 import { InquiryNotice } from './ChatInquiry';
 import { ChatPagination } from './ChatPagination';
+import { chatAccess } from '../../../lib/chat/contact';
 import { useChatScroll } from './useChatScroll';
 
 interface RenderMessage {
@@ -64,7 +65,7 @@ export function ChatScreen({ conversationId, participant, onBack, isVisible }: C
   const sendMut = useSendMessage(conversationId);
   const markReadMut = useMarkConversationRead(conversationId);
 
-  const canReply = messagesQuery.data?.canReply;
+  const { inquiry, accessUnknown, canReply, canCall } = chatAccess(messagesQuery);
   const composer = useMessageComposer({
     conversationId,
     canReply,
@@ -111,7 +112,6 @@ export function ChatScreen({ conversationId, participant, onBack, isVisible }: C
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isVisible, conversationId, newestShownId]);
 
-  const inquiry = messagesQuery.data?.inquiry;
   const otherParticipant = inquiry?.otherParticipant ?? participant;
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
@@ -131,8 +131,13 @@ export function ChatScreen({ conversationId, participant, onBack, isVisible }: C
             : 'translateX(100%)',
       }}
     >
-      <ChatHeader viewer="seeker" participant={otherParticipant} onBack={onBack} />
-      <InquiryNotice inquiry={inquiry} />
+      <ChatHeader
+        viewer="seeker"
+        participant={otherParticipant}
+        onBack={onBack}
+        callConversationId={isVisible && canCall ? (conversationId ?? undefined) : undefined}
+      />
+      <InquiryNotice inquiry={inquiry} accessUnknown={accessUnknown} />
 
       {/* ── Messages ── */}
       <div

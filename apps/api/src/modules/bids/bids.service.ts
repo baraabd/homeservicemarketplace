@@ -1,3 +1,4 @@
+import { isActiveBooking } from '../conversations/conversation-lifecycle';
 import { publicMarketplaceText } from '../../shared/identity/marketplace-contact';
 import { canAccessBidProvider } from './bid-provider-access';
 import { toProviderSummary } from './provider-bid-summary';
@@ -99,7 +100,14 @@ export class BidsService {
       seekerUserId,
       requestStatus,
     );
-    return { ...toSummary(row), canViewProvider, canMessage: canViewProvider };
+    // A profile may remain visible in bid history after contact closes.
+    const canMessage =
+      canViewProvider &&
+      (row.status === 'PENDING' ||
+        (row.status === 'ACCEPTED' &&
+          row.booking?.deletedAt === null &&
+          isActiveBooking(row.booking.status, requestStatus)));
+    return { ...toSummary(row), canViewProvider, canMessage };
   }
 
   // ─── accept-bid ─────────────────────────────────────────────────────────────

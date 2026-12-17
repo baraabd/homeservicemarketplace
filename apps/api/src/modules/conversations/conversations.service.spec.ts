@@ -224,6 +224,7 @@ interface Mocks {
     findOwnedByUser: jest.Mock;
     findExistingForBooking: jest.Mock;
     listForUser: jest.Mock;
+    inboxBids: jest.Mock;
     bumpUpdatedAt: jest.Mock;
   };
   participants: {
@@ -275,6 +276,7 @@ function makeMocks(over: MocksOverride = {}): Mocks {
       findOwnedByUser: jest.fn().mockResolvedValue(makeConvWithRels()),
       findExistingForBooking: jest.fn().mockResolvedValue(null),
       listForUser: jest.fn().mockResolvedValue([]),
+      inboxBids: jest.fn().mockResolvedValue([]),
       bumpUpdatedAt: jest.fn().mockResolvedValue(makeConversation()),
       ...(over.conversations ?? {}),
     },

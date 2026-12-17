@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import MockAdapter from 'axios-mock-adapter';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -6,6 +6,7 @@ import { MemoryRouter, Route, Routes, useParams } from 'react-router';
 
 import { api } from '../../../../lib/api';
 import { LanguageProvider } from '../../../i18n/LanguageContext';
+import { VoiceCallContext } from '../../../features/voice/useVoiceCall';
 import { MyBidsScreen } from './MyBidsScreen';
 
 // R12 — the provider's Message action on an accepted booking opens the
@@ -74,25 +75,78 @@ beforeEach(() => {
 });
 afterEach(() => mock.restore());
 
-function renderScreen() {
+function renderScreen(startCall = vi.fn()) {
   const qc = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
   return render(
     <QueryClientProvider client={qc}>
-      <LanguageProvider>
-        <MemoryRouter initialEntries={['/provider/bids']}>
-          <Routes>
-            <Route path="/provider/bids" element={<MyBidsScreen />} />
-            <Route path="/provider/messages/:threadId" element={<Thread />} />
-          </Routes>
-        </MemoryRouter>
-      </LanguageProvider>
+      <VoiceCallContext.Provider
+        value={{ available: true, supported: true, busy: false, startCall }}
+      >
+        <LanguageProvider>
+          <MemoryRouter initialEntries={['/provider/bids']}>
+            <Routes>
+              <Route path="/provider/bids" element={<MyBidsScreen />} />
+              <Route path="/provider/messages/:threadId" element={<Thread />} />
+            </Routes>
+          </MemoryRouter>
+        </LanguageProvider>
+      </VoiceCallContext.Provider>
     </QueryClientProvider>,
   );
 }
 
 describe('MyBidsScreen — Message (R12)', () => {
+  it.each(['COMPLETED', 'CANCELLED'])(
+    'closes the %s booking and keeps a separate new offer available',
+    async (status) => {
+      mock.onGet('/v1/provider/bids').reply(200, {
+        items: [
+          { ...bid('bid-1', 'ACCEPTED'), booking: { id: 'bk-1', status } },
+          bid('bid-2', 'PENDING'),
+        ],
+        nextCursor: null,
+      });
+      renderScreen();
+      expect(await screen.findByTestId('booking-contact-closed')).toHaveTextContent(/new offer/);
+      expect(screen.queryByTestId('provider-booking-message-bk-1')).toBeNull();
+      expect(screen.queryByTestId('provider-booking-call-bk-1')).toBeNull();
+      expect(screen.getByTestId('provider-request-message-req-bid-2')).toBeEnabled();
+      expect(screen.getByTestId('provider-request-call-req-bid-2')).toBeInTheDocument();
+    },
+  );
+
+  it.each([
+    ['provider-booking-call-bk-1', '/v1/provider/conversations'],
+    ['provider-request-call-req-bid-2', '/v1/provider/conversations/requests/req-bid-2'],
+  ])(
+    'uses the room and projected customer name from the server for %s',
+    async (action, endpoint) => {
+      mock.onPost(endpoint).reply(200, {
+        conversation: {
+          id: 'server-room',
+          bookingId: action.includes('booking') ? 'bk-1' : null,
+          requestId: action.includes('booking') ? 'req-bid-1' : 'req-bid-2',
+          canReply: true,
+          canCall: true,
+          otherParticipant: { displayName: 'Rami F.', initials: 'RF', avatarUrl: null },
+        },
+      });
+      const startCall = vi.fn();
+      renderScreen(startCall);
+      fireEvent.click(await screen.findByTestId(action));
+      await waitFor(() =>
+        expect(startCall).toHaveBeenCalledWith({
+          conversationId: 'server-room',
+          participantName: 'Rami F.',
+        }),
+      );
+      expect(screen.queryByTestId('thread')).toBeNull();
+      expect(mock.history.post).toHaveLength(1);
+    },
+  );
+
   it('opens the server-resolved conversation of the accepted booking', async () => {
     mock.onPost('/v1/provider/conversations').reply(200, {
       conversation: {
@@ -150,6 +204,7 @@ describe('MyBidsScreen — Message (R12)', () => {
       2,
     );
     expect(screen.queryByRole('button', { name: /Message customer/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Call' })).toBeNull();
     expect(screen.getByTestId('provider-bid-withdraw-bid-2')).toBeEnabled();
     expect(mock.history.post).toHaveLength(0);
   });

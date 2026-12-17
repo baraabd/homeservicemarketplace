@@ -73,7 +73,7 @@ async function openBooking(page: Page, bookingId: string): Promise<void> {
   await page.goto(`${BASE_URL}/home/bookings`);
   await page.getByTestId(`booking-card-${bookingId}`).click();
   expect((await detail).status()).toBe(200);
-  await expect(page.getByTestId('booking-action-message')).toBeVisible();
+  await expect(page.getByTestId('booking-action-progress')).toBeVisible();
 }
 
 /** Press Message and return the conversation the server answered with. */
@@ -134,10 +134,10 @@ test.describe('R12 booking communication — two browsers, real API and PostgreS
     await seedLanguage(page, 'en');
     await openBooking(page, bookingId);
 
-    // Call is not available and says so; nothing offers a number.
-    await expect(page.getByTestId('booking-action-call')).toBeDisabled();
-    await expect(page.getByTestId('booking-action-call-note')).toHaveText(
-      'Calls aren’t available in the app. Use Message to reach your pro.',
+    // The in-app action explains how to connect without disclosing phone numbers.
+    await expect(page.getByTestId('booking-action-call')).toHaveAccessibleName('Call');
+    await expect(page.getByTestId('booking-action-call')).toHaveAccessibleDescription(
+      /In-app voice calls keep your phone number private|Waiting for a live connection|microphone support/,
     );
     await expect(page.locator('a[href^="tel:"]')).toHaveCount(0);
     await expect(page.getByText(/coming soon/i)).toHaveCount(0);
@@ -149,9 +149,9 @@ test.describe('R12 booking communication — two browsers, real API and PostgreS
 
     const conversationId = await pressMessage(page, bookingId);
     expect(await conversationsOf(bookingId)).toEqual([conversationId]);
-    // The chat claims no presence and offers no call.
+    // The room supports voice calls without claiming presence.
     await expect(page.getByText(/online/i)).toHaveCount(0);
-    await expect(page.getByTestId('chat-call-unavailable')).toBeDisabled();
+    await expect(page.getByTestId('chat-call')).toHaveAccessibleName('Call');
 
     const first = 'Hello, is ten tomorrow still good for you?';
     await seekerSends(page, conversationId, first);
@@ -355,8 +355,32 @@ test.describe('R12 booking communication — two browsers, real API and PostgreS
     await page.getByTestId('booking-review-submit').click();
     expect((await reviewed).status()).toBe(201);
     await expect(page.getByTestId('booking-review-saved')).toBeVisible();
-    // And Message still opens the same conversation after completion.
-    expect(await pressMessage(page, bookingId)).toBe(conversationId);
+    // Completion preserves the original history but closes contact in either direction.
+    await expect(page.getByTestId('booking-contact-closed')).toContainText('new offer');
+    await expect(page.getByTestId('booking-action-message')).toHaveCount(0);
+    await expect(page.getByTestId('booking-action-call')).toHaveCount(0);
+    await page.goto(`${BASE_URL}/home/messages`);
+    await page.getByTestId(`chat-conversation-${conversationId}`).click();
+    await expect(page.getByText('This conversation is closed.', { exact: false })).toBeVisible();
+    await expect(page.getByTestId('chat-message')).toHaveCount(2);
+    await expect(page.getByTestId('chat-input')).toHaveCount(0);
+    await expect(page.getByTestId('chat-call')).toHaveCount(0);
+    for (const [participant, role] of [
+      [seeker, 'me'],
+      [provider, 'provider'],
+    ] as const) {
+      const messages = `/v1/${role}/conversations/${conversationId}/messages`;
+      const history = await api(participant.jar, messages);
+      expect(history.status).toBe(200);
+      expect(history.body).toMatchObject({ inquiry: { canReply: false, canCall: false } });
+      const rejected = await api(participant.jar, messages, {
+        method: 'POST',
+        body: { body: 'After completion' },
+      });
+      expect(rejected.status).toBe(403);
+      expect(rejected.body).toMatchObject({ error: { details: { reason: 'INQUIRY_CLOSED' } } });
+    }
+    expect(await messagesIn(conversationId)).toHaveLength(2);
   });
 
   test('a customer checks a previous review and starts an in-app conversation with a free bidder', async ({
@@ -827,8 +851,9 @@ test.describe('R12 booking communication — two browsers, real API and PostgreS
       await page.setViewportSize(size);
       await openBooking(page, bookingId);
       await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
-      await expect(page.getByTestId('booking-action-call-note')).toHaveText(
-        'المكالمات غير متاحة في التطبيق. استخدم الرسائل للتواصل مع المحترف.',
+      await expect(page.getByTestId('booking-action-call')).toHaveAccessibleName('اتصال');
+      await expect(page.getByTestId('booking-action-call')).toHaveAccessibleDescription(
+        /مكالمة صوتية داخل التطبيق|المكالمات بانتظار الاتصال بالخادم|متصفحًا يدعم الميكروفون/,
       );
       const layout = await page.evaluate(() => {
         const box = (id: string) => {

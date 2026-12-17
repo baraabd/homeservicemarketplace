@@ -1,5 +1,7 @@
 # R12 — Action authority matrix
 
+> Historical acceptance snapshot. For the current closed-job and voice controls see the [communication policy](COMMUNICATION_POLICY.md) and [call setup](../../development/job-voice-calls.md).
+
 Every Message, Call and Progress entry point, and every transport that reaches
 a booking conversation. For each one: who acts, what the server decides, what
 the screen shows, and the proof.
