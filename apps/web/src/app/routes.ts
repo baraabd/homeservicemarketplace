@@ -142,18 +142,6 @@ export const router = createBrowserRouter([
       { path: 'technical', loader: () => redirect('/technical/incidents') },
     ],
   },
-  // A participant may need help with a past booking even when work access is restricted.
-  // Authentication is required here; current booking ownership is enforced by the API.
-  { Component: RequireAuth, children: [{ path: 'disputes/*', Component: DisputesPage }] },
-  // Subscription history grants no work access. The API freshly verifies
-  // the provider role, money permission and each row's ownership.
-  {
-    Component: RequireAuth,
-    children: [
-      { path: 'provider/annual-plans', Component: AnnualPlanPage },
-      { path: 'provider/financial-history', Component: ProviderFinancialHistory },
-    ],
-  },
   // ── Admin (full-width, no phone container, role-gated) ───────────────────
   {
     Component: RequireAdmin,
@@ -193,6 +181,19 @@ export const router = createBrowserRouter([
       {
         Component: RequireAuth,
         children: [
+          // Retain the same call session across these full-width destinations.
+          // Their existing guards and API ownership checks are independent of work access.
+          { path: 'disputes/*', Component: DisputesPage, handle: { standalone: true } },
+          {
+            path: 'provider/annual-plans',
+            Component: AnnualPlanPage,
+            handle: { standalone: true },
+          },
+          {
+            path: 'provider/financial-history',
+            Component: ProviderFinancialHistory,
+            handle: { standalone: true },
+          },
           { path: 'home', Component: HomePage },
           { path: 'home/directory', Component: CertifiedDirectoryPage },
           { path: 'home/directory/:handle', Component: CertifiedDirectoryPage },

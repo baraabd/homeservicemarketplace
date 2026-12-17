@@ -36,15 +36,27 @@ function guidance(context: Context, ar: boolean) {
     return ar ? 'للقراءة فقط. ' + reason.ar : 'Read only. ' + reason.en;
   }
   return ar
-    ? 'أُغلقت المحادثة. يمكنك مراجعة الرسائل فقط.'
-    : 'This conversation is closed. You can still read past messages.';
+    ? 'أُغلقت المحادثة. يمكنك مراجعة الرسائل فقط. يتاح التواصل مجددًا عند وجود عرض جديد.'
+    : 'This conversation is closed. You can still read past messages and get in touch again with a new offer.';
 }
 
 export function InquiryNotice({
   inquiry,
   embedded = false,
-}: Pick<MessageListResponse, 'inquiry'> & { embedded?: boolean }) {
+  accessUnknown = false,
+}: Pick<MessageListResponse, 'inquiry'> & { embedded?: boolean; accessUnknown?: boolean }) {
   const { lang } = useLang();
+  if (accessUnknown)
+    return (
+      <p
+        role="status"
+        className="shrink-0 bg-amber-50 px-4 py-2 text-sm text-amber-950 dark:bg-amber-950 dark:text-amber-50"
+      >
+        {lang === 'ar'
+          ? 'تعذّر تأكيد صلاحية التواصل. المحادثة للقراءة فقط.'
+          : 'Contact permission could not be verified. This conversation is read only.'}
+      </p>
+    );
   if (!inquiry) return null;
 
   const ar = lang === 'ar';

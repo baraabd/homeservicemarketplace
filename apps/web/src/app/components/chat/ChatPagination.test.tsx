@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import MockAdapter from 'axios-mock-adapter';
@@ -7,6 +7,8 @@ import type { ReactNode } from 'react';
 import type { MessageSummary } from '@homeservicemarketplace/contracts';
 import { api } from '../../../lib/api';
 import { LanguageProvider } from '../../i18n/LanguageContext';
+import { VoiceCallContext } from '../../features/voice/useVoiceCall';
+import { dispatchInvalidations } from '../../../lib/realtime/query-invalidation';
 import { ChatScreen } from './ChatScreen';
 import { ProviderChatThread } from '../provider/screens/ProviderChatThread';
 import { ProviderChatScreen } from '../provider/screens/ProviderChatScreen';
@@ -121,6 +123,68 @@ for (const role of ['seeker', 'provider'] as const) {
       } finally {
         window.localStorage.removeItem('hsm.lang');
       }
+    });
+
+    it('explains why calling is disabled when the live connection is down', async () => {
+      mock.onGet(`${base}/c-1/messages`).reply(200, {
+        items: [],
+        nextCursor: null,
+        inquiry: { ...inquiry, phase: 'BID', canCall: true },
+      });
+      render(
+        role === 'seeker' ? (
+          <ChatScreen conversationId="c-1" onBack={() => {}} isVisible />
+        ) : (
+          <ProviderChatThread conversationId="c-1" onBack={() => {}} />
+        ),
+        { wrapper },
+      );
+      const call = await screen.findByTestId('chat-call');
+      expect(call).toBeDisabled();
+      expect(call).toHaveAccessibleDescription(/Waiting for a live connection/);
+      expect(screen.getByRole('textbox')).toBeEnabled();
+    });
+
+    it('closes messaging and voice together when a booking finishes while the thread is open', async () => {
+      const startCall = vi.fn();
+      let active = true;
+      mock.onGet(`${base}/c-1/messages`).reply(() => [
+        200,
+        {
+          items: [message(1)],
+          nextCursor: null,
+          inquiry: { ...inquiry, phase: 'BOOKING', canReply: active, canCall: active },
+        },
+      ]);
+      render(
+        <VoiceCallContext.Provider
+          value={{ available: true, supported: true, busy: false, startCall }}
+        >
+          {role === 'seeker' ? (
+            <ChatScreen conversationId="c-1" onBack={() => {}} isVisible />
+          ) : (
+            <ProviderChatThread conversationId="c-1" onBack={() => {}} />
+          )}
+        </VoiceCallContext.Provider>,
+        { wrapper },
+      );
+      fireEvent.click(await screen.findByTestId('chat-call'));
+      expect(startCall).toHaveBeenCalledWith(expect.objectContaining({ conversationId: 'c-1' }));
+      expect(screen.getByRole('textbox')).toBeEnabled();
+      active = false;
+      act(() =>
+        dispatchInvalidations(qc, {
+          v: 1,
+          type: 'booking.status_changed',
+          userId: 'actor',
+          occurredAt: new Date().toISOString(),
+          payload: { bookingId: 'b-1', to: 'COMPLETED' },
+        }),
+      );
+      expect(await screen.findByText(/This conversation is closed/)).toBeVisible();
+      expect(screen.queryByTestId('chat-call')).toBeNull();
+      expect(screen.queryByRole('textbox')).toBeNull();
+      expect(screen.getByText('Persisted message 1')).toBeVisible();
     });
 
     it('keeps inquiry history visible but removes the composer when permission expires', async () => {

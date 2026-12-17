@@ -302,6 +302,7 @@ export function MyBidsScreen() {
                         />
                         <ProviderMessageButton
                           bookingId={bid.bookingId}
+                          bookingStatus={bid.bookingStatus}
                           canMessage={bid.canMessage}
                           messageUnavailableReason={bid.messageUnavailableReason}
                           lang={language}

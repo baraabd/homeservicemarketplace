@@ -1,6 +1,13 @@
 import { lazy, useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { Outlet, useLocation, useNavigate, useNavigation, useOutletContext } from 'react-router';
+import {
+  Outlet,
+  useLocation,
+  useMatches,
+  useNavigate,
+  useNavigation,
+  useOutletContext,
+} from 'react-router';
 import { AsyncBoundary } from './AsyncBoundary';
 import { ASYNC_COPY } from './async-copy';
 import { buttonVariants } from './components/ui/button-variants';
@@ -9,6 +16,7 @@ import { Toaster } from './components/ui/sonner';
 import { LanguageProvider, useLang } from './i18n/LanguageContext';
 import { EcosystemProvider } from './context/EcosystemContext';
 import { useAuth } from '../lib/auth-provider';
+import { VoiceCallProvider } from './features/voice/VoiceCallProvider';
 import { deriveDisplayName } from '../lib/use-auth-identity';
 import { useIdentityState } from '../lib/use-identity-state';
 import { AUTH_BOUNDARY_KEY } from '../lib/auth-session-boundary';
@@ -124,6 +132,13 @@ function RootInner() {
 
   const location = useLocation();
   const navigation = useNavigation();
+  const standalone = useMatches().some(
+    ({ handle }) =>
+      typeof handle === 'object' &&
+      handle !== null &&
+      'standalone' in handle &&
+      handle.standalone === true,
+  );
   const showRequestUI = canPost && location.pathname.startsWith('/home');
   const isSelect = location.pathname === '/select';
   // K02 — public policy pages read on a full-width, readable column.
@@ -230,6 +245,7 @@ function RootInner() {
     </button>
   );
   const ctx: RootContext = { isOffline, openWizard };
+  if (standalone) return <Outlet context={ctx} />;
 
   const fontFamily =
     lang === 'ar'
@@ -420,7 +436,9 @@ export function Root() {
   return (
     <LanguageProvider>
       <EcosystemProvider identityKey={user?.id ?? 'signed-out'}>
-        <RootInner />
+        <VoiceCallProvider enabled={!!user}>
+          <RootInner />
+        </VoiceCallProvider>
       </EcosystemProvider>
     </LanguageProvider>
   );

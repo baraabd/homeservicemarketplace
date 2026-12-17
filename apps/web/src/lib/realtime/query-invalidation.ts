@@ -12,14 +12,16 @@ import { supportQueryKeys } from '../support/query-keys';
 import { authRequestScope, isLocallySignedOut } from '../auth-session-boundary';
 import { isTerminalQueryError } from './use-realtime-interval';
 
-const bookings = [seeker.bookings.root, provider.bookings.root, seeker.requests.root];
-const bids = [seeker.requests.root, provider.bids.root];
+// Contact access belongs to the job. A bid or booking transition can
+// change it in a thread that is already open for either participant.
 const conversations = [seeker.conversations.root, provider.chat.root];
+const bids = [seeker.requests.root, provider.bids.root, ...conversations];
+const bookings = [seeker.bookings.root, provider.bookings.root, ...bids];
 
 function notificationTargets(payload: unknown): QueryKey[] {
   switch ((payload as { resourceType?: string } | null)?.resourceType) {
     case 'REQUEST':
-      return [seeker.requests.root, provider.availableRequests.root];
+      return [seeker.requests.root, provider.availableRequests.root, ...conversations];
     case 'BID':
       return bids;
     case 'REVIEW':
@@ -74,7 +76,6 @@ function eventTargets(event: RealtimeEvent): QueryKey[] {
     case 'bid.status_changed':
       return bids;
     case 'bid.accepted':
-      return [...bookings, provider.bids.root];
     case 'booking.created':
       return bookings;
     case 'booking.status_changed':
@@ -82,6 +83,7 @@ function eventTargets(event: RealtimeEvent): QueryKey[] {
     case 'provider.status_changed':
       return [
         ['admin', 'providers'],
+        ...conversations,
         provider.profile.root,
         ['auth', 'me'],
         provider.capabilities.get(),

@@ -236,6 +236,7 @@ function toSummary(
 
   return {
     id: row.id,
+    ...(row._count?.bids ? { inquiryRequiresNewBid: true } : {}),
     ...(row.targetProviderId ? { isDirectBooking: true } : {}),
     currency: requestCurrency(row.currency),
     amountScale: APPROVED_CURRENCY_SCALES[requestCurrency(row.currency)],

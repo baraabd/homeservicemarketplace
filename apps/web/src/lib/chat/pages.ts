@@ -24,7 +24,8 @@ export function messagesFromPages(
   const inquiry = data.pages[0]?.inquiry;
   return {
     ...(inquiry && { inquiry }),
-    canReply: inquiry ? inquiry.canReply : true,
+    // A missing or malformed access decision cannot authorize a new message.
+    canReply: inquiry?.canReply === true,
     items,
     nextCursor: data.pages.at(-1)?.nextCursor ?? null,
     paginationError: hasCursorCycle(data),

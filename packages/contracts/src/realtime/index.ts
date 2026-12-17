@@ -184,3 +184,5 @@ export interface RealtimeConnectionAck {
   userId: string;
   joinedRooms: string[];
 }
+
+export type * from './voice';

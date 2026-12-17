@@ -8,6 +8,7 @@ import {
   Calendar,
   Clock,
   MessageCircle,
+  Phone,
   PhoneOff,
   ListChecks,
   MoreVertical,
@@ -56,6 +57,9 @@ import {
   useOpenConversation,
   type OpenConversationError,
 } from '../../hooks/shared/useOpenConversation';
+import { isClosedBooking } from '../../../lib/chat/contact';
+import { ClosedContactNotice } from '../chat/ClosedContactNotice';
+import { useConversationCall } from '../../hooks/shared/useConversationCall';
 import { getOrCreateConversation } from '../../../lib/seeker/chat-api';
 import { seekerQueryKeys } from '../../../lib/seeker/query-keys';
 import { formatOffer } from '../provider/bookings/booking-copy';
@@ -448,12 +452,11 @@ const ACTION_COPY = {
   en: {
     message: 'Message',
     opening: 'Opening…',
-    call: 'Call',
-    callNote: 'Calls aren’t available in the app. Use Message to reach your pro.',
     chatUnavailable: CHAT_UNAVAILABLE.en,
     progress: 'Progress',
     progressLabel: 'Booking progress',
     errors: {
+      CALL_UNAVAILABLE: 'You can no longer call about this booking.',
       PAID_PLAN_REQUIRED: CHAT_UNAVAILABLE.en,
       CUSTOMER_MESSAGE_REQUIRED: CHAT_UNAVAILABLE.en,
       NETWORK: 'Couldn’t open the conversation. Check your connection and try again.',
@@ -465,12 +468,11 @@ const ACTION_COPY = {
   ar: {
     message: 'رسالة',
     opening: 'جارٍ الفتح…',
-    call: 'اتصال',
-    callNote: 'المكالمات غير متاحة في التطبيق. استخدم الرسائل للتواصل مع المحترف.',
     chatUnavailable: CHAT_UNAVAILABLE.ar,
     progress: 'التقدّم',
     progressLabel: 'تقدّم الحجز',
     errors: {
+      CALL_UNAVAILABLE: 'لم يعد الاتصال متاحًا لهذا الحجز.',
       PAID_PLAN_REQUIRED: CHAT_UNAVAILABLE.ar,
       CUSTOMER_MESSAGE_REQUIRED: CHAT_UNAVAILABLE.ar,
       NETWORK: 'تعذّر فتح المحادثة. تحقق من اتصالك وحاول مرة أخرى.',
@@ -723,13 +725,19 @@ export function JobDetailView({ source, isVisible, onBack, onOpenChat }: JobDeta
     },
     [onOpenChat, qc],
   );
+  const closed = isClosedBooking(bookingDetail.data?.status);
+  const messagingUnavailable = bookingDetail.data?.canMessage === false;
+  const voice = useConversationCall('seeker');
   const messageAction = useOpenConversation(
-    bookingId,
+    isVisible && !closed && !messagingUnavailable ? bookingId : null,
     openSeekerBookingConversation,
     handleConversationOpened,
   );
-  const messagingUnavailable = bookingDetail.data?.canMessage === false;
-  const messageOpening = messageAction.state.kind === 'opening';
+  const opening = messageAction.state.kind === 'opening';
+  const calling = messageAction.state.kind === 'opening' && messageAction.state.calling;
+  const messageOpening = opening && !calling;
+  const callDisabled = messagingUnavailable || !!voice.reason;
+  const CallIcon = calling ? Loader2 : callDisabled ? PhoneOff : Phone;
   const callNoteId = useId();
   const progressRef = useRef<HTMLDivElement>(null);
   // R12 — Progress: the booking's recorded status and events, brought into
@@ -965,52 +973,60 @@ export function JobDetailView({ source, isVisible, onBack, onOpenChat }: JobDeta
                     </div>
                   )}
 
-                  {/* Actions (R12). Message opens this booking's conversation as the
-                      server resolves it. Calling is not available, and the
-                      control says so rather than promising it. Progress shows
-                      the booking's recorded status; there is no live location.
-                      docs/production-readiness/r12/COMMUNICATION_POLICY.md */}
                   <div className="grid grid-cols-3 gap-2">
-                    <button
-                      type="button"
-                      onClick={() => void messageAction.open()}
-                      disabled={messageOpening || messagingUnavailable}
-                      aria-describedby={messagingUnavailable ? callNoteId : undefined}
-                      aria-busy={messageOpening}
-                      data-testid="booking-action-message"
-                      className="flex flex-col items-center gap-1.5 min-h-[44px] py-3 bg-amber-50 border border-amber-100 rounded-2xl active:scale-95 transition-all disabled:opacity-60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-500"
-                    >
-                      {messageOpening ? (
-                        <Loader2
-                          size={18}
-                          className="text-amber-600 animate-spin"
-                          aria-hidden="true"
-                        />
-                      ) : (
-                        <MessageCircle size={18} className="text-amber-600" aria-hidden="true" />
-                      )}
-                      <span
-                        className="text-amber-700"
-                        style={{ fontSize: '11px', fontWeight: 700 }}
-                      >
-                        {messageOpening ? actionCopy.opening : actionCopy.message}
-                      </span>
-                    </button>
-                    <button
-                      type="button"
-                      disabled
-                      aria-describedby={callNoteId}
-                      data-testid="booking-action-call"
-                      className="flex flex-col items-center gap-1.5 min-h-[44px] py-3 bg-slate-50 border border-slate-100 rounded-2xl opacity-60 cursor-not-allowed"
-                    >
-                      <PhoneOff size={18} className="text-slate-500" aria-hidden="true" />
-                      <span
-                        className="text-slate-600"
-                        style={{ fontSize: '11px', fontWeight: 700 }}
-                      >
-                        {actionCopy.call}
-                      </span>
-                    </button>
+                    {closed ? (
+                      <ClosedContactNotice />
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => void messageAction.open()}
+                          disabled={opening || messagingUnavailable}
+                          aria-describedby={messagingUnavailable ? callNoteId : undefined}
+                          aria-busy={messageOpening}
+                          data-testid="booking-action-message"
+                          className="flex flex-col items-center gap-1.5 min-h-[44px] py-3 bg-amber-50 border border-amber-100 rounded-2xl active:scale-95 transition-all disabled:opacity-60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-500"
+                        >
+                          {messageOpening ? (
+                            <Loader2
+                              size={18}
+                              className="text-amber-600 animate-spin"
+                              aria-hidden="true"
+                            />
+                          ) : (
+                            <MessageCircle
+                              size={18}
+                              className="text-amber-600"
+                              aria-hidden="true"
+                            />
+                          )}
+                          <span
+                            className="text-amber-700"
+                            style={{ fontSize: '11px', fontWeight: 700 }}
+                          >
+                            {messageOpening ? actionCopy.opening : actionCopy.message}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void messageAction.open(bookingId, voice.callRoom)}
+                          disabled={opening || callDisabled}
+                          aria-busy={calling}
+                          aria-describedby={callNoteId}
+                          data-testid="booking-action-call"
+                          className="flex flex-col items-center gap-1.5 min-h-[44px] py-3 bg-teal-50 border border-teal-100 text-teal-800 rounded-2xl active:scale-95 transition-all disabled:cursor-not-allowed disabled:bg-slate-50 disabled:border-slate-100 disabled:text-slate-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-600"
+                        >
+                          <CallIcon
+                            size={18}
+                            className={calling ? 'motion-safe:animate-spin' : undefined}
+                            aria-hidden="true"
+                          />
+                          <span className="text-[11px] font-bold">
+                            {calling ? actionCopy.opening : voice.label}
+                          </span>
+                        </button>
+                      </>
+                    )}
                     <button
                       type="button"
                       onClick={showProgress}
@@ -1037,18 +1053,15 @@ export function JobDetailView({ source, isVisible, onBack, onOpenChat }: JobDeta
                       {actionCopy.errors[messageAction.state.error]}
                     </p>
                   )}
-                  <p
-                    id={callNoteId}
-                    className="text-slate-500 mt-2 text-center"
-                    style={{ fontSize: '11px' }}
-                    data-testid="booking-action-call-note"
-                  >
-                    {messagingUnavailable
-                      ? (langKey === 'ar'
-                          ? 'الاتصال غير متاح في التطبيق. '
-                          : 'Calls aren’t available in the app. ') + actionCopy.chatUnavailable
-                      : actionCopy.callNote}
-                  </p>
+                  {!closed && (
+                    <p
+                      id={callNoteId}
+                      className="text-slate-600 mt-2 text-center text-xs leading-relaxed"
+                      data-testid="booking-action-call-note"
+                    >
+                      {messagingUnavailable ? actionCopy.chatUnavailable : voice.note}
+                    </p>
+                  )}
                 </div>
               )}
 

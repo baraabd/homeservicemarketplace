@@ -17,7 +17,10 @@ import { PrismaService } from '../../prisma/prisma.service';
 export type BidWithProvider = Bid & { provider: ProviderProfile };
 
 function seekerBidInclude() {
-  return { provider: { include: capabilityInclude(new Date()) } } satisfies Prisma.BidInclude;
+  return {
+    provider: { include: capabilityInclude(new Date()) },
+    booking: { select: { status: true, deletedAt: true } },
+  } satisfies Prisma.BidInclude;
 }
 
 export type SeekerBid = Prisma.BidGetPayload<{ include: ReturnType<typeof seekerBidInclude> }>;
@@ -246,6 +249,7 @@ export class BidRepository {
           select: {
             id: true,
             status: true,
+            deletedAt: true,
             customServiceText: true,
             description: true,
             addressSnapshot: true,

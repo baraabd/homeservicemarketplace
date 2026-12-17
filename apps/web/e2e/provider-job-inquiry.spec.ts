@@ -11,7 +11,12 @@ const photos = ['red', 'blue', 'green'].map((color) => {
 const job = { ...SYRIAN_REQUEST, media: photos };
 const chats = '/v1/provider/conversations';
 
-async function openFeed(page: Page, lang: 'ar' | 'en', canInquireBeforeBid: boolean) {
+async function openFeed(
+  page: Page,
+  lang: 'ar' | 'en',
+  canInquireBeforeBid: boolean,
+  inquiryRequiresNewBid = false,
+) {
   const fixture = await installProviderMarketWorkspace(page, lang, {
     profile: {
       ...verifiedWorkArea(WORK_AREA_CITIES.Aleppo),
@@ -21,7 +26,9 @@ async function openFeed(page: Page, lang: 'ar' | 'en', canInquireBeforeBid: bool
     },
   });
   await page.route('**/v1/provider/available-requests*', (route) =>
-    route.fulfill({ json: { items: [job], nextCursor: null, canInquireBeforeBid } }),
+    route.fulfill({
+      json: { items: [{ ...job, inquiryRequiresNewBid }], nextCursor: null, canInquireBeforeBid },
+    }),
   );
   await page.goto('/provider/jobs');
   await page.getByTestId('pull-up-control').press('Enter');
@@ -129,4 +136,15 @@ test('free providers keep photo and bid access but see a plan link instead of ch
   await expect(page.locator('#bid-price-input')).toBeVisible();
   expect(fixture.writes.some(({ path }) => path.startsWith(chats))).toBe(false);
   await expectNoHorizontalPageOverflow(page);
+});
+
+test('a withdrawn offer requires a new bid even on a paid plan', async ({ page }) => {
+  await openFeed(page, 'ar', true, true);
+  await page.getByTestId(`job-card-${job.id}`).press('Enter');
+  const detail = page.getByTestId('job-detail-overlay');
+  await expect(detail).toContainText('أُغلقت المحادثة السابقة');
+  await expect(detail.getByTestId('job-inquiry-open')).toHaveCount(0);
+  await expect(detail.getByTestId('job-inquiry-locked')).toHaveCount(0);
+  await detail.getByTestId('job-detail-place-bid').click();
+  await expect(page.locator('#bid-price-input')).toBeVisible();
 });

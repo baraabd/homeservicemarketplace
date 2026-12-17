@@ -22,18 +22,21 @@ import { MessageRepository } from '../../src/infrastructure/persistence/conversa
 import { NotificationRepository } from '../../src/infrastructure/persistence/notifications/notification.repository';
 import { ServiceRequestEventRepository } from '../../src/infrastructure/persistence/requests/service-request-event.repository';
 import { ServiceRequestRepository } from '../../src/infrastructure/persistence/requests/service-request.repository';
+import { ServiceCategoryRepository } from '../../src/infrastructure/persistence/services/service-category.repository';
 import { PrismaService } from '../../src/infrastructure/prisma/prisma.service';
 import { TransactionRunner } from '../../src/infrastructure/prisma/transaction.runner';
 import { BidsController } from '../../src/modules/bids/bids.controller';
 import { BidsService } from '../../src/modules/bids/bids.service';
 import { BookingsController } from '../../src/modules/bookings/bookings.controller';
 import { BookingsService } from '../../src/modules/bookings/bookings.service';
+import { ConversationVoiceAccess } from '../../src/modules/conversations/conversation-voice-access';
 import { ConversationsController } from '../../src/modules/conversations/conversations.controller';
 import { ConversationsService } from '../../src/modules/conversations/conversations.service';
 import { ProviderConversationsController } from '../../src/modules/conversations/provider-conversations.controller';
 import { RequestInquiryPolicy } from '../../src/modules/conversations/request-inquiry.policy';
 import { JwtAuthGuard } from '../../src/modules/iam/authentication/guards/jwt-auth.guard';
 import { NotificationsService } from '../../src/modules/notifications/notifications.service';
+import { AvailableRequestsService } from '../../src/modules/provider/available-requests/available-requests.service';
 import { ProviderBidsController } from '../../src/modules/provider/bids/provider-bids.controller';
 import { ProviderBidsService } from '../../src/modules/provider/bids/provider-bids.service';
 import { ProviderBookingsController } from '../../src/modules/provider/bookings/provider-bookings.controller';
@@ -68,6 +71,8 @@ dbDescribe('Request conversations (HTTP and PostgreSQL)', () => {
         ProviderBookingsController,
       ],
       providers: [
+        AvailableRequestsService,
+        ServiceCategoryRepository,
         BidsService,
         ProviderBidsService,
         BidRepository,
@@ -79,6 +84,7 @@ dbDescribe('Request conversations (HTTP and PostgreSQL)', () => {
         NotificationRepository,
         OutboxRepository,
         ConversationsService,
+        ConversationVoiceAccess,
         RequestInquiryPolicy,
         ProviderCapabilityService,
         ConversationRepository,
@@ -130,6 +136,14 @@ dbDescribe('Request conversations (HTTP and PostgreSQL)', () => {
         status: 'ACTIVE' as const,
       })),
     });
+    const role = await db.prisma.role.upsert({
+      where: { name: 'provider' },
+      create: { name: 'provider' },
+      update: {},
+    });
+    await db.prisma.userRole.createMany({
+      data: providers.map((userId) => ({ userId, roleId: role.id })),
+    });
     await db.prisma.serviceCategory.create({
       data: { id: 'pipes', slug: 'pipes', labelEn: 'Plumbing', labelAr: 'السباكة', icon: 'wrench' },
     });
@@ -165,6 +179,10 @@ dbDescribe('Request conversations (HTTP and PostgreSQL)', () => {
       'expiry',
       'quoted',
       'new-bid',
+      'completed',
+      'cancelled',
+      'fresh-job',
+      'withdrawn',
       'kitchen',
       'bathroom',
       'neighbor',
@@ -272,6 +290,8 @@ dbDescribe('Request conversations (HTTP and PostgreSQL)', () => {
     const [one, again, other] = results.map((r) => r.body.conversation);
     expect(one).toMatchObject({ bookingId: null, requestId: 'visible', id: again.id });
     expect(JSON.stringify(one)).not.toContain('@example.invalid');
+    expect(one.canCall).toBe(false);
+    expect(await app.get(ConversationVoiceAccess).authorize('first', one.id)).toBeNull();
     expect(other.id).not.toBe(one.id);
     expect((await get('guest', customer).expect(200)).body.items).toEqual([]);
     await post('guest', messages(one.id, true)).send({ body: 'Not invited yet' }).expect(404);
@@ -288,6 +308,7 @@ dbDescribe('Request conversations (HTTP and PostgreSQL)', () => {
       phase: 'REQUEST',
       requestId: 'visible',
       canReply: true,
+      canCall: false,
       serviceName: 'Plumbing',
       serviceNameAr: 'السباكة',
     });
@@ -454,6 +475,91 @@ dbDescribe('Request conversations (HTTP and PostgreSQL)', () => {
     ]);
   });
 
+  it.each(['COMPLETED', 'CANCELLED'] as const)(
+    'closes an existing room and calls for both sides on %s, even with a stale request',
+    async (status) => {
+      const job = status.toLowerCase();
+      const access = app.get(ConversationVoiceAccess);
+      const bidId = await quote('first', job);
+      const bookingId = await accept(job, bidId);
+      const room = (await forBid(bidId).expect(200)).body.conversation;
+      expect(room).toMatchObject({ bookingId, canCall: true });
+      await post('owner', messages(room.id, true)).send({ body: 'Welcome' }).expect(201);
+      expect(await access.authorize('first', room.id)).toMatchObject({
+        callerName: 'first',
+        peerUserId: 'owner',
+        peerName: 'owner F.',
+        role: 'PROVIDER',
+        bookingId,
+      });
+      // A concurrent completion holds the booking row without writing to ServiceRequest.
+      await db.prisma.$transaction(async (tx) => {
+        await tx.booking.update({ where: { id: bookingId }, data: { status } });
+        await post('first', messages(room.id)).send({ body: 'Concurrent send' }).expect(403);
+      });
+
+      await forBid(bidId).expect(404);
+      await open('first', job).expect(404);
+      for (const [actor, base] of [
+        ['first', provider],
+        ['owner', customer],
+      ]) {
+        const url = messages(room.id, actor === 'owner');
+        expect((await get(actor, base).expect(200)).body.items).toContainEqual(
+          expect.objectContaining({ id: room.id, canReply: false, canCall: false }),
+        );
+        await post(actor, base).send({ bookingId }).expect(404);
+        await post(actor, url).send({ body: 'Late message' }).expect(403);
+        const history = (await get(actor, url).expect(200)).body;
+        expect(history.inquiry).toMatchObject({
+          canReply: false,
+          canCall: false,
+          reason: 'UNAVAILABLE',
+        });
+        expect(history.items).toMatchObject([{ body: 'Welcome' }]);
+        expect(await access.authorize(actor, room.id)).toBeNull();
+        expect(await access.authorize(actor, room.id, { answering: true })).toBeNull();
+      }
+
+      if (status === 'COMPLETED') {
+        const another = await quote('first', 'fresh-job');
+        const next = (await forBid(another).expect(200)).body.conversation;
+        expect(next.id).not.toBe(room.id);
+        expect(next.canCall).toBe(true);
+        await post('first', messages(next.id)).send({ body: 'New offer' }).expect(201);
+        await post('first', messages(room.id)).send({ body: 'Old job' }).expect(403);
+      }
+    },
+  );
+
+  it('requires a new offer after a paid bidder withdraws', async () => {
+    const access = app.get(ConversationVoiceAccess);
+    const bidId = await quote('first', 'withdrawn');
+    const room = (await forBid(bidId).expect(200)).body.conversation.id;
+    await post('first', messages(room)).send({ body: 'First quote' }).expect(201);
+    await post('first', '/v1/provider/bids/' + bidId + '/withdraw').expect(200);
+    const feed = app.get(AvailableRequestsService);
+    expect((await feed.list('first', {})).items).toContainEqual(
+      expect.objectContaining({ id: 'withdrawn', inquiryRequiresNewBid: true }),
+    );
+    expect((await feed.detail('first', 'withdrawn')).inquiryRequiresNewBid).toBe(true);
+    expect((await feed.detail('second', 'withdrawn')).inquiryRequiresNewBid).toBeUndefined();
+    await open('first', 'withdrawn').expect(404);
+    await post('first', messages(room)).send({ body: 'Removed' }).expect(403);
+    await post('owner', messages(room, true)).send({ body: 'Please respond' }).expect(403);
+    expect(await access.authorize('owner', room)).toBeNull();
+    expect((await get('first', provider).expect(200)).body.items).toContainEqual(
+      expect.objectContaining({ id: room, canReply: false, canCall: false }),
+    );
+    const next = await quote('first', 'withdrawn');
+    expect((await forBid(next).expect(200)).body.conversation).toMatchObject({
+      id: room,
+      canCall: true,
+    });
+    await forBid(bidId).expect(404);
+    await post('first', messages(room)).send({ body: 'Revised quote' }).expect(201);
+  });
+
   it('unlocks a free reply only after a real customer message to that bidder on that request', async () => {
     const bidId = await quote('free', 'free-bid');
     const otherBid = await quote('free', 'free-other');
@@ -464,6 +570,19 @@ dbDescribe('Request conversations (HTTP and PostgreSQL)', () => {
 
     await forBid(bidId, 'other').expect(404);
     const room = (await forBid(bidId).expect(200)).body.conversation.id;
+    const access = app.get(ConversationVoiceAccess);
+    expect(await access.authorize('owner', room)).toMatchObject({
+      role: 'SEEKER',
+      callerName: 'owner F.',
+      peerUserId: 'free',
+      requestId: 'free-bid',
+    });
+    expect(await access.authorize('other', room)).toBeNull();
+    expect(await access.authorize('free', room)).toBeNull();
+    expect(await access.authorize('free', room, { answering: true })).toMatchObject({
+      role: 'PROVIDER',
+      peerUserId: 'owner',
+    });
     await expectBidAccess('free', 'free-bid', bidId, false);
     expect((await get('free', provider).expect(200)).body.items).toEqual([]);
     const denied = await open('free', 'free-bid')

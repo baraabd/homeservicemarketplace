@@ -1,8 +1,10 @@
-import { useEffect, useRef } from 'react';
-import { ArrowLeft, PhoneOff, UserRound } from 'lucide-react';
+import { useEffect, useId, useRef } from 'react';
+import { ArrowLeft, UserRound } from 'lucide-react';
 import type { ConversationSummary } from '@homeservicemarketplace/contracts';
 import { useLang } from '../../i18n/LanguageContext';
-import { formatPrivacyDisplayName } from '../../../lib/privacy-name';
+import { CallIconButton } from './CallIconButton';
+import { participantLabel } from '../../../lib/chat/contact';
+import { useConversationCall } from '../../hooks/shared/useConversationCall';
 
 interface ParticipantProps {
   viewer: 'provider' | 'seeker';
@@ -26,47 +28,25 @@ export function ParticipantAvatar({ viewer, participant }: ParticipantProps) {
 
 export function ParticipantName({ viewer, participant }: ParticipantProps) {
   const { lang } = useLang();
-  const fallback =
-    viewer === 'provider'
-      ? lang === 'ar'
-        ? 'العميل'
-        : 'Customer'
-      : lang === 'ar'
-        ? 'المهني'
-        : 'Provider';
-  const displayName = participant?.displayName?.trim();
-  // Providers already receive a privacy projection such as “Rami F.” or “سارة أ.”.
-  // Leave that exact shape readable, and abbreviate unprojected names as usual.
-  const projected =
-    viewer === 'provider' && displayName && /^[\p{L}\p{M}’'-]+ \p{L}\.$/u.test(displayName);
-  const placeholder = displayName === (viewer === 'provider' ? 'Customer' : 'Provider');
-  return (
-    <bdi className="truncate">
-      {projected
-        ? displayName
-        : formatPrivacyDisplayName(
-            { displayName: placeholder ? undefined : displayName },
-            { roleFallback: fallback },
-          )}
-    </bdi>
-  );
+  return <bdi className="truncate">{participantLabel(viewer, participant, lang)}</bdi>;
 }
 
 export function ChatHeader({
   viewer,
   participant,
   onBack,
-}: ParticipantProps & { onBack: () => void }) {
+  callConversationId,
+}: ParticipantProps & { onBack: () => void; callConversationId?: string }) {
+  const voice = useConversationCall(viewer);
+  const noteId = useId();
   const { lang } = useLang();
   const backButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     backButton.current?.focus({ preventScroll: true });
   }, []);
   const back = lang === 'ar' ? 'العودة إلى المحادثات' : 'Back to conversations';
-  const unavailable =
-    lang === 'ar' ? 'المكالمات غير متاحة في التطبيق' : 'Calls aren’t available in the app';
   return (
-    <header className="flex shrink-0 items-center gap-3 border-b border-slate-200 bg-white px-3 py-2.5 dark:border-slate-700 dark:bg-slate-800">
+    <header className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-slate-200 bg-white px-3 py-2.5 dark:border-slate-700 dark:bg-slate-800">
       <button
         ref={backButton}
         type="button"
@@ -81,17 +61,23 @@ export function ChatHeader({
       <h2 className="flex min-w-0 flex-1 text-base font-bold text-slate-900 dark:text-white">
         <ParticipantName viewer={viewer} participant={participant} />
       </h2>
-      {viewer === 'seeker' && (
-        <button
-          type="button"
-          disabled
-          aria-label={unavailable}
-          title={unavailable}
-          data-testid="chat-call-unavailable"
-          className="flex size-11 shrink-0 cursor-not-allowed items-center justify-center rounded-xl bg-slate-50 text-slate-500 dark:bg-slate-700 dark:text-slate-300"
+      {callConversationId && (
+        <CallIconButton
+          testId="chat-call"
+          label={voice.label}
+          note={voice.note}
+          noteId={voice.reason ? noteId : undefined}
+          disabled={!!voice.reason}
+          onCall={() => voice.call(callConversationId, participant)}
+        />
+      )}
+      {callConversationId && voice.reason && (
+        <p
+          id={noteId}
+          className="w-full text-center text-xs leading-relaxed text-slate-600 dark:text-slate-300"
         >
-          <PhoneOff size={16} aria-hidden="true" />
-        </button>
+          {voice.reason}
+        </p>
       )}
     </header>
   );

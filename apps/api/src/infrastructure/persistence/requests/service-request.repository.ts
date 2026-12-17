@@ -88,8 +88,8 @@ export type ServiceRequestWithCategory = ServiceRequest & {
   // Sprint 7.12 — Prisma `_count` projection. The seeker finders
   // request `_count.bids` with a relational `where` so the wire DTO
   // can expose `bidsCount` (drives the Active Leads "X bids" label)
-  // without N+1. Provider-side finders skip this projection — the
-  // provider feed has its own bid filter.
+  // without N+1. The provider feed filters the count to the current
+  // provider's own offers, including historical withdrawals.
   _count?: { bids: number };
 };
 
@@ -101,6 +101,12 @@ export type ServiceRequestWithCategory = ServiceRequest & {
 export type ServiceRequestForProvider = ServiceRequestWithCategory & {
   seeker: ServiceRequestSeekerPreview;
 };
+
+// A request reappears after withdrawal. Let the provider submit another
+// quote without promising the paid pre-bid inquiry again.
+function ownOfferCount(providerId?: string) {
+  return providerId ? { _count: { select: { bids: { where: { providerId } } } } } : {};
+}
 
 /** One page of the provider feed.
  *
@@ -345,6 +351,7 @@ export class ServiceRequestRepository {
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         include: {
           category: true,
+          ...ownOfferCount(args.excludeBidsByProviderId),
           // Sprint 7.4 — narrow projection: id + first + last only. Email /
           // phone / status / MFA cannot reach the mapper.
           seeker: { select: { id: true, firstName: true, lastName: true } },
@@ -444,6 +451,7 @@ export class ServiceRequestRepository {
       },
       include: {
         category: true,
+        ...ownOfferCount(args.excludeBidsByProviderId),
         // Same narrow projection as the list variant.
         seeker: { select: { id: true, firstName: true, lastName: true } },
       },

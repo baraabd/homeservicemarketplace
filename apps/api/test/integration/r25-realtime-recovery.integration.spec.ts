@@ -40,6 +40,11 @@ import { CsrfGuard } from '../../src/modules/iam/authentication/guards/csrf.guar
 import { RolesGuard } from '../../src/modules/iam/authorization/guards/roles.guard';
 import { ProviderCapabilityService } from '../../src/modules/provider/capability/provider-capability.service';
 import { ProviderCapabilityGuard } from '../../src/modules/provider/guards/provider-capability.guard';
+import { RedisService } from '../../src/infrastructure/redis/redis.service';
+import { ConversationVoiceAccess } from '../../src/modules/conversations/conversation-voice-access';
+import { VoiceIceController } from '../../src/modules/voice/voice-ice.controller';
+import { VoiceRegistry, type VoiceCall } from '../../src/modules/realtime/voice-registry';
+import { VoiceSignalingService } from '../../src/modules/realtime/voice-signaling.service';
 import { RequestInquiryPolicy } from '../../src/modules/conversations/request-inquiry.policy';
 import { ConversationsService } from '../../src/modules/conversations/conversations.service';
 import { ConversationsController } from '../../src/modules/conversations/conversations.controller';
@@ -120,6 +125,8 @@ d('R25 two API replicas, real PostgreSQL/Redis and authorized REST recovery', ()
     NODE_ENV: 'test',
     APP_ENV: 'test',
     REALTIME_SOCKET_IO: true,
+    VOICE_TURN_URLS: ['turns:relay.test.invalid'],
+    VOICE_TURN_SECRET: makeTestSecret('r25-turn'),
     REALTIME_ALLOW_SINGLE_INSTANCE: false,
     FRONTEND_URL: 'http://r25.test.invalid',
     CORS_ORIGINS: [],
@@ -129,6 +136,7 @@ d('R25 two API replicas, real PostgreSQL/Redis and authorized REST recovery', ()
     REDIS_PASSWORD: process.env.REDIS_PASSWORD,
     REDIS_TLS: process.env.REDIS_TLS === 'true',
     REDIS_CONNECT_TIMEOUT_MS: 2_000,
+    STARTUP_MAX_RETRIES: 1,
     JWT_ACCESS_SECRET: makeTestSecret('r25-realtime'),
     JWT_ACCESS_TTL_SECONDS: 600,
     JWT_ISSUER: 'hsm-r25-tests',
@@ -164,6 +172,7 @@ d('R25 two API replicas, real PostgreSQL/Redis and authorized REST recovery', ()
         ConversationsController,
         ProviderConversationsController,
         RealtimeEventsController,
+        VoiceIceController,
       ],
       providers: [
         Reflector,
@@ -192,6 +201,10 @@ d('R25 two API replicas, real PostgreSQL/Redis and authorized REST recovery', ()
         RealtimeIdentityResolver,
         SupportParticipantGate,
         RealtimeGateway,
+        RedisService,
+        ConversationVoiceAccess,
+        VoiceRegistry,
+        VoiceSignalingService,
         RealtimeEventsPublisher,
         ConversationsService,
         RequestInquiryPolicy,
@@ -507,7 +520,7 @@ d('R25 two API replicas, real PostgreSQL/Redis and authorized REST recovery', ()
     await effect?.afterCommit?.();
   }
 
-  function supportCommand(connection: Connection, event: string, payload: object) {
+  function socketCommand(connection: Connection, event: string, payload: object) {
     return new Promise<any>((resolve, reject) => {
       connection.socket.timeout(5_000).emit(event, payload, (error: Error | null, ack: unknown) => {
         if (error) reject(error);
@@ -664,9 +677,10 @@ d('R25 two API replicas, real PostgreSQL/Redis and authorized REST recovery', ()
     ).toHaveLength(1);
     const reconnected = await connect(b, admin);
     expect(reconnected.result.ack.joinedRooms).not.toContain('support:staff');
-    expect(await supportCommand(reconnected, 'subscribe:support', { ticketId: ticket.id })).toEqual(
-      { ok: false, code: 'FORBIDDEN' },
-    );
+    expect(await socketCommand(reconnected, 'subscribe:support', { ticketId: ticket.id })).toEqual({
+      ok: false,
+      code: 'FORBIDDEN',
+    });
   });
 
   it('delivers bidirectional support typing and denies foreign ownership, role spoofing and revoked assignment', async () => {
@@ -674,27 +688,27 @@ d('R25 two API replicas, real PostgreSQL/Redis and authorized REST recovery', ()
     const owner = await connect(a, actors.get('seeker')!);
     const admin = await connect(b, actors.get('admin')!);
     const foreign = await connect(b, actors.get('other')!);
-    expect(await supportCommand(owner, 'subscribe:support', { ticketId: ticket.id })).toEqual({
+    expect(await socketCommand(owner, 'subscribe:support', { ticketId: ticket.id })).toEqual({
       ok: true,
       room: `support:ticket:${ticket.id}`,
     });
-    expect(await supportCommand(admin, 'subscribe:support', { ticketId: ticket.id })).toEqual({
+    expect(await socketCommand(admin, 'subscribe:support', { ticketId: ticket.id })).toEqual({
       ok: true,
       room: `support:ticket:${ticket.id}`,
     });
-    expect(await supportCommand(foreign, 'subscribe:support', { ticketId: ticket.id })).toEqual({
+    expect(await socketCommand(foreign, 'subscribe:support', { ticketId: ticket.id })).toEqual({
       ok: false,
       code: 'FORBIDDEN',
     });
     expect(
-      await supportCommand(owner, 'support:typing', {
+      await socketCommand(owner, 'support:typing', {
         ticketId: ticket.id,
         authorRole: 'SUPPORT',
         isTyping: true,
       }),
     ).toEqual({ ok: false, code: 'FORBIDDEN' });
     expect(
-      await supportCommand(owner, 'support:typing', {
+      await socketCommand(owner, 'support:typing', {
         ticketId: ticket.id,
         authorRole: 'REQUESTER',
         isTyping: true,
@@ -708,7 +722,7 @@ d('R25 two API replicas, real PostgreSQL/Redis and authorized REST recovery', ()
       'Support agent missed requester typing',
     );
     expect(
-      await supportCommand(admin, 'support:typing', {
+      await socketCommand(admin, 'support:typing', {
         ticketId: ticket.id,
         authorRole: 'SUPPORT',
         isTyping: true,
@@ -733,7 +747,7 @@ d('R25 two API replicas, real PostgreSQL/Redis and authorized REST recovery', ()
       data: { status: 'OPEN', assignedToUserId: null },
     });
     expect(
-      await supportCommand(admin, 'support:typing', {
+      await socketCommand(admin, 'support:typing', {
         ticketId: ticket.id,
         authorRole: 'SUPPORT',
         isTyping: true,
@@ -744,12 +758,194 @@ d('R25 two API replicas, real PostgreSQL/Redis and authorized REST recovery', ()
       data: { status: 'CLOSED', closedAt: new Date() },
     });
     expect(
-      await supportCommand(owner, 'support:typing', {
+      await socketCommand(owner, 'support:typing', {
         ticketId: ticket.id,
         authorRole: 'REQUESTER',
         isTyping: true,
       }),
     ).toEqual({ ok: false, code: 'FORBIDDEN' });
+  });
+
+  const voice = (socket: Connection, body: object) => socketCommand(socket, 'voice.command', body);
+
+  it('issues uncached voice relay credentials only to current participants in an eligible job', async () => {
+    const conversationId = await conversation();
+    const ice = (replica: Replica) =>
+      request(replica.app.getHttpServer()).get('/v1/voice/ice').query({ conversationId });
+    await ice(a).expect(401);
+    await ice(b)
+      .set('Authorization', bearer(actors.get('other')!))
+      .expect(404);
+    for (const [replica, user] of [
+      [a, 'seeker'],
+      [b, 'provider'],
+    ] as const) {
+      const result = await ice(replica)
+        .set('Authorization', bearer(actors.get(user)!))
+        .expect(200);
+      expect(result.headers['cache-control']).toContain('no-store');
+      expect(result.body).toEqual({
+        iceTransportPolicy: 'relay',
+        iceServers: [
+          {
+            urls: values.VOICE_TURN_URLS,
+            username: expect.any(String),
+            credential: expect.any(String),
+          },
+        ],
+      });
+      expect(result.text).not.toContain(values.VOICE_TURN_SECRET);
+    }
+    const room = await prisma.conversation.findUniqueOrThrow({ where: { id: conversationId } });
+    await prisma.booking.update({ where: { id: room.bookingId }, data: { status: 'COMPLETED' } });
+    await ice(a)
+      .set('Authorization', bearer(actors.get('seeker')!))
+      .expect(404);
+    await ice(b)
+      .set('Authorization', bearer(actors.get('provider')!))
+      .expect(404);
+  });
+
+  it('reserves both accounts atomically and never extends a missing peer’s lease', async () => {
+    const first = a.app.get(VoiceRegistry);
+    const second = b.app.get(VoiceRegistry);
+    const dial: VoiceCall = {
+      id: randomUUID(),
+      conversationId: randomUUID(),
+      caller: randomUUID(),
+      callee: randomUUID(),
+      callerSocket: randomUUID(),
+      calleeSocket: null,
+      phase: 'ringing',
+    };
+    const reverse = { ...dial, id: randomUUID(), caller: dial.callee, callee: dial.caller };
+    const results = await Promise.all([first.claim(dial), second.claim(reverse)]);
+    expect(results.filter(Boolean)).toHaveLength(1);
+    const winner = results[0] ? dial : reverse;
+    const accept = (): VoiceCall => ({ ...winner, phase: 'accepted', calleeSocket: randomUUID() });
+    const pickups = await Promise.all([
+      first.advance(winner, accept()),
+      second.advance(winner, accept()),
+    ]);
+    expect(pickups.filter(Boolean)).toHaveLength(1);
+    expect(await first.release(winner, true)).toBe(false);
+    const active = await second.find(winner.id);
+    expect(active?.phase).toBe('accepted');
+
+    // Simulate expiration of just the callee lease after a replica crash.
+    const redis = a.app.get(RedisService).getClient();
+    const lease = 'hsm:{voice}:busy:' + winner.callee;
+    expect(await redis.ttl(lease)).toBeGreaterThan(0);
+    await redis.expire(lease, 0);
+    expect(await first.advance(active!, undefined, 'caller')).toBe(false);
+    const next = { ...dial, id: randomUUID(), caller: winner.callee, callee: randomUUID() };
+    expect(await second.claim(next)).toBe(true);
+    expect(await first.release(winner)).toBe(true);
+    expect(await second.advance(next)).toBe(true);
+    expect(await second.release(next)).toBe(true);
+    const limit = await Promise.all(
+      Array.from({ length: 7 }, (_, i) => (i % 2 ? first : second).withinLimit(dial.caller, true)),
+    );
+    expect(limit.filter(Boolean)).toHaveLength(6);
+  });
+
+  it('binds voice to the accepting device across replicas and stops both endpoints on completion', async () => {
+    const id = await conversation();
+    const seeker = await connect(a, actors.get('seeker')!, 'websocket', { cookie: true });
+    const provider = await connect(b, actors.get('provider')!);
+    const secondTab = await connect(a, actors.get('provider')!);
+    const foreign = await connect(b, actors.get('other')!);
+    for (const socket of [seeker, provider, secondTab, foreign]) {
+      socket.socket.on('voice.event', (event) => socket.events.push(event));
+    }
+    const start = { type: 'start', conversationId: id };
+    expect(await voice(foreign, start)).toEqual({ ok: false, code: 'FORBIDDEN' });
+    const started = await voice(seeker, start);
+    expect(started.ok).toBe(true);
+    const callId = started.callId;
+    await eventually(
+      () =>
+        [provider, secondTab].every((client) =>
+          client.events.some(
+            (event) =>
+              event.type === 'incoming' && event.callId === callId && event.conversationId === id,
+          ),
+        ),
+      'Both eligible devices should ring',
+    );
+    expect(await voice(provider, start)).toEqual({ ok: false, code: 'BUSY' });
+    const accept = { type: 'accept', callId };
+    expect(await voice(foreign, accept)).toEqual({ ok: false, code: 'NOT_ACTIVE' });
+    const sdp = 'v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n';
+    const offer = { type: 'offer', callId, sdp };
+    expect(await voice(seeker, offer)).toEqual({ ok: false, code: 'NOT_ACTIVE' });
+    expect(await voice(provider, accept)).toEqual({ ok: true, callId });
+    await eventually(
+      () => secondTab.events.some((event) => event.reason === 'ANSWERED_ELSEWHERE'),
+      'The other tab should stop ringing',
+    );
+    expect(await voice(secondTab, accept)).toEqual({ ok: false, code: 'NOT_ACTIVE' });
+    expect(await voice(secondTab, { type: 'end', callId })).toEqual({
+      ok: false,
+      code: 'NOT_ACTIVE',
+    });
+    expect(await voice(seeker, offer)).toEqual({ ok: true, callId });
+    expect(await voice(seeker, offer)).toEqual({ ok: false, code: 'NOT_ACTIVE' });
+    expect(await voice(provider, { type: 'answer', callId, sdp })).toEqual({ ok: true, callId });
+    const ice = {
+      type: 'ice',
+      callId,
+      candidate: 'candidate:1 1 udp 1 192.0.2.1 5000 typ host',
+      sdpMid: '0',
+    };
+    expect(await voice(seeker, ice)).toEqual({ ok: false, code: 'INVALID' });
+    const relay = { ...ice, candidate: 'candidate:123 1 udp 1 198.51.100.1 5000 typ relay' };
+    expect(await voice(seeker, relay)).toEqual({ ok: true, callId });
+    await eventually(
+      () =>
+        seeker.events.some((event) => event.type === 'answer') &&
+        provider.events.some((event) => event.type === 'ice'),
+      'The selected devices must receive each other’s signals',
+    );
+    expect(await voice(provider, { type: 'heartbeat', callId })).toEqual({ ok: true, callId });
+    const room = await prisma.conversation.findUniqueOrThrow({ where: { id } });
+    await prisma.booking.update({ where: { id: room.bookingId }, data: { status: 'COMPLETED' } });
+    expect(await voice(seeker, { type: 'heartbeat', callId })).toEqual({
+      ok: false,
+      code: 'FORBIDDEN',
+    });
+    await eventually(
+      () => provider.events.some((event) => event.type === 'ended' && event.reason === 'FORBIDDEN'),
+      'Completion must stop the other device',
+    );
+    expect(await voice(provider, ice)).toEqual({ ok: false, code: 'NOT_ACTIVE' });
+    expect(await voice(seeker, start)).toEqual({ ok: false, code: 'FORBIDDEN' });
+    expect(await voice(provider, start)).toEqual({ ok: false, code: 'FORBIDDEN' });
+    expect(secondTab.events.map((event) => event.type)).toEqual(['incoming', 'ended']);
+    expect(foreign.events).toEqual([]);
+    expect(await prisma.message.count({ where: { conversationId: id } })).toBe(0);
+  });
+
+  it('releases the remote account on disconnect, decline and offline delivery', async () => {
+    const conversationId = await conversation();
+    const caller = await connect(a, actors.get('provider')!);
+    const callee = await connect(b, actors.get('seeker')!);
+    caller.socket.on('voice.event', (event) => caller.events.push(event));
+    const start = { type: 'start', conversationId };
+    const first = await voice(caller, start);
+    expect(first.ok).toBe(true);
+    expect(await voice(callee, { type: 'decline', callId: first.callId })).toEqual(first);
+    const second = await voice(caller, start);
+    expect(second.ok).toBe(true);
+    expect(await voice(callee, { type: 'accept', callId: second.callId })).toEqual(second);
+    callee.socket.disconnect();
+    await eventually(
+      () =>
+        caller.events.some((event) => event.type === 'ended' && event.reason === 'DISCONNECTED'),
+      'Remote disconnect did not end the call',
+    );
+    expect(await voice(caller, start)).toEqual({ ok: false, code: 'UNAVAILABLE' });
+    expect(await voice(caller, start)).toEqual({ ok: false, code: 'UNAVAILABLE' });
   });
 
   it('delivers B to A over websocket and polling, preserves one history row and monotonic read state after reload', async () => {

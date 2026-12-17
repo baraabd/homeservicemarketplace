@@ -135,6 +135,18 @@ describe('dispatchInvalidations', () => {
     expect(calls).toContainEqual(seekerQueryKeys.requests.root);
   });
 
+  it.each(['booking.status_changed', 'bid.status_changed', 'bid.created', 'bid.accepted'] as const)(
+    '%s rechecks contact permissions on both sides',
+    (type) => {
+      const { qc, spy } = makeQc();
+      dispatchInvalidations(qc, event(type));
+      const calls = spy.mock.calls.map((c) => c[0]?.queryKey);
+      expect(calls).toContainEqual(providerQueryKeys.chat.root);
+      expect(calls).toContainEqual(seekerQueryKeys.conversations.root);
+      expect(calls).toContainEqual(providerQueryKeys.bids.root);
+    },
+  );
+
   it('request.available → invalidates the provider available-requests feed', () => {
     const { qc, spy } = makeQc();
     dispatchInvalidations(qc, event('request.available'));

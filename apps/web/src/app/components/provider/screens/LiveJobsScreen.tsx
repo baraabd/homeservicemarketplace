@@ -560,12 +560,20 @@ function JobDetailOverlay({
 
           <RequestMediaGallery urls={req.mediaUrls} testId="job-detail-media" previewLang={lang} />
 
-          <JobInquiry
-            requestId={req.id}
-            lang={lang}
-            canInquire={canInquire}
-            annualMarket={annualMarket}
-          />
+          {req.inquiryRequiresNewBid ? (
+            <p className="text-sm text-slate-700 dark:text-slate-200">
+              {lang === 'ar'
+                ? 'أُغلقت المحادثة السابقة. قدّم عرضًا جديدًا ليتمكن العميل من التواصل معك.'
+                : 'The previous chat is closed. Submit a new bid so the customer can contact you.'}
+            </p>
+          ) : (
+            <JobInquiry
+              requestId={req.id}
+              lang={lang}
+              canInquire={canInquire}
+              annualMarket={annualMarket}
+            />
+          )}
 
           <RequestNotes
             description={lang === 'ar' ? req.descriptionAr : req.description}
@@ -1389,7 +1397,7 @@ export function LiveJobsScreen() {
         {detailReq && (
           <JobDetailOverlay
             key={detailReq.id}
-            req={detailReq}
+            req={apiRequests.find((req) => req.id === detailReq.id) ?? detailReq}
             canInquire={
               !feedError && availableRequestsQuery.data?.pages[0]?.canInquireBeforeBid === true
             }

@@ -4,6 +4,11 @@ import { ConfigModule } from '../../config/config.module';
 import { PersistenceModule } from '../../infrastructure/persistence/persistence.module';
 import { AuthenticationModule } from '../iam/authentication/authentication.module';
 import { ProviderCapabilityModule } from '../provider/capability/provider-capability.module';
+import { VoiceIceController } from '../voice/voice-ice.controller';
+import { ConversationVoiceAccess } from '../conversations/conversation-voice-access';
+import { RequestInquiryPolicy } from '../conversations/request-inquiry.policy';
+import { VoiceRegistry } from './voice-registry';
+import { VoiceSignalingService } from './voice-signaling.service';
 import { ConversationParticipantGate } from './conversation-participant.gate';
 import { RealtimeIdentityResolver } from './realtime-identity.resolver';
 import { RealtimeEventsController } from './realtime-events.controller';
@@ -22,10 +27,14 @@ import { SupportParticipantGate } from './support-participant.gate';
 @Global()
 @Module({
   imports: [AuthenticationModule, ConfigModule, PersistenceModule, ProviderCapabilityModule],
-  controllers: [RealtimeEventsController],
+  controllers: [RealtimeEventsController, VoiceIceController],
   providers: [
     RealtimeEventsPublisher,
     RealtimeGateway,
+    RequestInquiryPolicy,
+    ConversationVoiceAccess,
+    VoiceRegistry,
+    VoiceSignalingService,
     ConversationParticipantGate,
     SupportParticipantGate,
     // Current roles, grants and provider capabilities are resolved again at

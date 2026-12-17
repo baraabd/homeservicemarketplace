@@ -63,6 +63,7 @@ export function useSubmitBid() {
     // the canonical feed (availableRequests) must drop or regain the request.
     onSettled: () => {
       void qc.invalidateQueries({ queryKey: providerQueryKeys.bids.root });
+      void qc.invalidateQueries({ queryKey: providerQueryKeys.chat.root });
       void qc.invalidateQueries({ queryKey: providerQueryKeys.jobs.root });
       void qc.invalidateQueries({ queryKey: providerQueryKeys.availableRequests.root });
     },
@@ -77,6 +78,7 @@ export function useWithdrawBid() {
     // the canonical feed (availableRequests) must drop or regain the request.
     onSettled: () => {
       void qc.invalidateQueries({ queryKey: providerQueryKeys.bids.root });
+      void qc.invalidateQueries({ queryKey: providerQueryKeys.chat.root });
       void qc.invalidateQueries({ queryKey: providerQueryKeys.jobs.root });
       void qc.invalidateQueries({ queryKey: providerQueryKeys.availableRequests.root });
     },

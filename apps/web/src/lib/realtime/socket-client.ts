@@ -19,9 +19,9 @@ import type {
 //   - on('realtime.event') is the single event the React hook listens
 //     to for query invalidation
 //
-// Durable mutations stay on REST. The only client emits request an
-// authorized conversation/support subscription or publish a short-lived,
-// authorized support typing hint. They never carry message content.
+// Durable mutations stay on REST. Client emits request authorized subscriptions,
+// publish short-lived typing hints or signal an in-app voice call. They never
+// carry message text or audio samples.
 
 let activeSocket: Socket | null = null;
 let clearActiveHandshake: (() => void) | null = null;

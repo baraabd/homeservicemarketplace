@@ -92,6 +92,7 @@ export function useCancelServiceRequest() {
   return useMutation<ServiceRequestDetail, Error, string>({
     mutationFn: cancelServiceRequest,
     onSuccess: (detail) => {
+      void qc.invalidateQueries({ queryKey: seekerQueryKeys.conversations.root });
       qc.setQueryData(seekerQueryKeys.requests.detail(detail.id), detail);
       return invalidate();
     },
@@ -104,6 +105,7 @@ export function useReopenServiceRequest() {
   return useMutation<ServiceRequestDetail, Error, string>({
     mutationFn: reopenServiceRequest,
     onSuccess: (detail) => {
+      void qc.invalidateQueries({ queryKey: seekerQueryKeys.conversations.root });
       qc.setQueryData(seekerQueryKeys.requests.detail(detail.id), detail);
       return invalidate();
     },

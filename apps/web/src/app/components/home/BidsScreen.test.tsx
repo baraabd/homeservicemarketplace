@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { api } from '../../../lib/api';
 import { LanguageProvider } from '../../i18n/LanguageContext';
 import { EcosystemProvider } from '../../context/EcosystemContext';
+import { VoiceCallContext } from '../../features/voice/useVoiceCall';
 import { BidsScreen } from './BidsScreen';
 import type { LeadCardProps } from './LeadCard';
 
@@ -19,6 +20,7 @@ function renderScreen(
   lead: LeadCardProps,
   onBookBid: (name: string, bookingId: string) => void = () => {},
   onOpenChat?: (target: { conversationId: string }) => void,
+  startCall = vi.fn(),
 ) {
   // Fresh QueryClient per test so React Query state never leaks.
   const qc = new QueryClient({
@@ -26,11 +28,20 @@ function renderScreen(
   });
   return render(
     <QueryClientProvider client={qc}>
-      <LanguageProvider>
-        <EcosystemProvider>
-          <BidsScreen lead={lead} onBack={() => {}} onBookBid={onBookBid} onOpenChat={onOpenChat} />
-        </EcosystemProvider>
-      </LanguageProvider>
+      <VoiceCallContext.Provider
+        value={{ available: true, supported: true, busy: false, startCall }}
+      >
+        <LanguageProvider>
+          <EcosystemProvider>
+            <BidsScreen
+              lead={lead}
+              onBack={() => {}}
+              onBookBid={onBookBid}
+              onOpenChat={onOpenChat}
+            />
+          </EcosystemProvider>
+        </LanguageProvider>
+      </VoiceCallContext.Provider>
     </QueryClientProvider>,
   );
 }
@@ -154,6 +165,44 @@ describe('BidsScreen', () => {
     fireEvent.click(await screen.findByRole('button', { name: /Message O. Al-Khalid/i }));
     await waitFor(() => expect(onOpenChat).toHaveBeenCalledWith({ conversationId: 'omar-room' }));
     expect(screen.queryByRole('button', { name: /Message K. Hassan/i })).toBeNull();
+    expect(mock.history.post).toHaveLength(1);
+  });
+
+  it('calls a pending bidder from the card without accepting the offer or opening chat', async () => {
+    mock.onGet('/v1/me/requests/req-test-1/bids').reply(200, {
+      items: [
+        { ...BID_OMAR, canMessage: true },
+        { ...BID_KHALID, canMessage: false },
+      ],
+      nextCursor: null,
+    });
+    mock.onPost('/v1/me/conversations/bids/b-omar').reply(200, {
+      conversation: {
+        id: 'omar-room',
+        requestId: LEAD.id,
+        canReply: true,
+        canCall: true,
+        otherParticipant: {
+          displayName: BID_OMAR.provider.displayName,
+          initials: 'OK',
+          avatarUrl: null,
+        },
+      },
+    });
+    const onOpenChat = vi.fn();
+    const accept = vi.fn();
+    const startCall = vi.fn();
+    renderScreen(LEAD, accept, onOpenChat, startCall);
+    fireEvent.click(await screen.findByRole('button', { name: 'Call O. Al-Khalid' }));
+    await waitFor(() =>
+      expect(startCall).toHaveBeenCalledWith({
+        conversationId: 'omar-room',
+        participantName: 'O. Al-Khalid',
+      }),
+    );
+    expect(screen.queryByTestId('bid-call-b-khalid')).toBeNull();
+    expect(onOpenChat).not.toHaveBeenCalled();
+    expect(accept).not.toHaveBeenCalled();
     expect(mock.history.post).toHaveLength(1);
   });
 
