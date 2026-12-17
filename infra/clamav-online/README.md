@@ -50,7 +50,9 @@ CLAMAV_TLS_DIR=/secure/scanner-v1/client
 CLAMAV_TIMEOUT_MS=60000
 ```
 
-From the application repository root, after building the API and configuring B2, run `node --env-file=.env scripts/dev/review-runtime.cjs`. Its readiness check uses synthetic content. Test without a client key separately and confirm that the connection is rejected. Never send identity documents or real receipts to a test endpoint.
+From the application repository root, configure [private B2 storage](../../docs/development/backblaze-b2.md), run `pnpm b2:prepare`, then run `pnpm dev:review --require-scanner`. This starts the development API only after B2 access, a gateway ping and a synthetic scan succeed. The launcher reads the shell first, followed by `apps/api/.env.local`, `apps/api/.env`, `.env.local` and `.env`. Avoid preloading a root file with `--env-file`, which can override API-specific values.
+
+For daily use, `pnpm dev:review` warns and pauses scanning when settings are missing or the client cannot initialize. If the client initializes but the gateway probe fails, the worker keeps retrying pending documents. Unscanned identity documents stay locked. After changing credentials, restart with `--require-scanner` to verify the connection. Test without a client key separately and confirm that the connection is rejected. Never send identity documents or real receipts to a test endpoint.
 
 ## Operation
 
