@@ -21,26 +21,12 @@ export class PermissionsGuard implements CanActivate {
     const user = ctx.switchToHttp().getRequest<{ user?: AuthenticatedUser }>().user;
     if (!user) throw new ForbiddenException({ code: 'FORBIDDEN' });
 
-    const sensitive = required.some(
-      (key) =>
-        key.startsWith('verification:') ||
-        key.startsWith('portfolio:') ||
-        key.startsWith('support:') ||
-        // R24: money revocation and regrant must reach current user authority.
-        key.startsWith('money:') ||
-        key === 'user:read:any' ||
-        // R17-D: a revoked user-write grant must stop status changes at once.
-        key === 'user:write:any' ||
-        key === 'role:write' ||
-        // K06: approving admin access mints an administrator; a removed admin
-        // membership must not keep this grant through an unexpired token.
-        key === 'admin:access:grant',
-    );
-    const granted = sensitive
-      ? await this.resolver.resolveFreshForUser(user.id)
-      : await this.resolver.resolveForRoles(user.roles);
-    const missing = required.filter((p) => !granted.has(p));
-    if (missing.length > 0) throw new ForbiddenException({ code: 'FORBIDDEN' });
+    // Authorization must observe role removal and re-grants on the next request.
+    // Apply this to new permission keys by default, with one lookup for all keys.
+    const granted = await this.resolver.resolveFreshForUser(user.id);
+    if (!required.every((permission) => granted.has(permission))) {
+      throw new ForbiddenException({ code: 'FORBIDDEN' });
+    }
     return true;
   }
 }

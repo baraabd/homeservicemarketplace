@@ -52,12 +52,19 @@ function makeSessionRow(overrides: Partial<Session> = {}): Session {
   };
 }
 
+function standing() {
+  return {
+    ...makeSessionRow(),
+    user: { id: 'user-1', status: 'ACTIVE' as const, isActive: true, deletedAt: null },
+  };
+}
+
 function makeHarness() {
   const sessions = {
     create: jest.fn(),
     findByTokenHash: jest.fn(),
     findById: jest.fn(),
-    findByIdWithUserStanding: jest.fn().mockResolvedValue({ user: { status: 'ACTIVE', isActive: true, deletedAt: null } }),
+    findByIdWithUserStanding: jest.fn().mockResolvedValue(standing()),
     listActiveByUser: jest.fn(),
     listActiveFamilyIds: jest.fn().mockResolvedValue([{ id: 'sess-new' }]),
     markRevokedIfActive: jest.fn(),
@@ -75,7 +82,10 @@ function makeHarness() {
   const tokens = new TokenService(jwt, makeConfig());
 
   // The tx param is used by the service to call session.update inline.
-  const fakeTx = { $queryRaw: jest.fn().mockResolvedValue([]), session: { update: jest.fn().mockResolvedValue(undefined) } };
+  const fakeTx = {
+    $queryRaw: jest.fn().mockResolvedValue([]),
+    session: { update: jest.fn().mockResolvedValue(undefined) },
+  };
 
   // A transaction double that models ROLLBACK.
   //
@@ -129,7 +139,6 @@ function makeHarness() {
   const svc = new SessionService(sessions, tokens, tx, audit, securityEvents);
   return { svc, sessions, tokens, tx, audit, securityEvents, fakeTx, committedWrites };
 }
-
 
 describe('SessionService', () => {
   describe('createForLogin', () => {
@@ -276,6 +285,30 @@ describe('SessionService', () => {
   });
 
   describe('rotate — unknown / expired', () => {
+    it.each([
+      ['owner changed', { user: { ...standing().user, id: 'other' } }],
+      ['session revoked', { revokedAt: new Date() }],
+      ['token rotated', { currentJti: 'new-token' }],
+      ['session expired', { expiresAt: new Date(0) }],
+    ] as const)('rejects a stale session snapshot before minting (%s)', async (_label, change) => {
+      const h = makeHarness();
+      h.sessions.findByTokenHash.mockResolvedValue(makeSessionRow());
+      h.sessions.findByIdWithUserStanding.mockResolvedValue({ ...standing(), ...change });
+      h.sessions.markRevokedIfActive.mockResolvedValueOnce(1);
+      h.sessions.create.mockResolvedValueOnce(makeSessionRow({ id: 'new-session' }));
+      await expect(
+        h.svc.rotate({
+          presentedRefreshRaw: 'synthetic-refresh',
+          roles: ['customer'],
+          device: { ipAddress: '127.0.0.1', userAgent: 'test', clientKind: 'WEB' },
+          requestId: null,
+        }),
+      ).rejects.toMatchObject({ response: { code: 'AUTH_REFRESH_INVALID' } });
+      expect(h.sessions.markRevokedIfActive).not.toHaveBeenCalled();
+      expect(h.sessions.create).not.toHaveBeenCalled();
+      expect(h.committedWrites()).toEqual([]);
+    });
+
     it('unknown refresh token → 401 and no audit entry for replay', async () => {
       const h = makeHarness();
       h.sessions.findByTokenHash.mockResolvedValue(null);

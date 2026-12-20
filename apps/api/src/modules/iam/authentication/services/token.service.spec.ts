@@ -1,3 +1,4 @@
+import { UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 
 import type { AppConfigService } from '../../../../config/app-config.service';
@@ -39,6 +40,28 @@ describe('TokenService', () => {
     expect(claims.jti).toBe(issued.jti);
     expect(claims.iss).toBe('hsm-api');
     expect(claims.aud).toBe('hsm-clients');
+  });
+
+  it.each([
+    ['missing expiration', { exp: undefined }],
+    ['blank session identifier', { sid: ' ' }],
+    ['missing role list', { roles: undefined }],
+    ['malformed role', { roles: ['customer', null] }],
+    ['non-string subject', { sub: 17 }],
+    ['blank token identifier', { jti: '' }],
+  ] as const)('rejects an invalid signed claim set (%s)', (_label, change) => {
+    const payload = {
+      sub: 'u1',
+      sid: 's1',
+      jti: 'j1',
+      roles: ['customer'],
+      exp: Math.floor(Date.now() / 1000) + 60,
+      ...change,
+    };
+    const token = jwt.sign(
+      Object.fromEntries(Object.entries(payload).filter(([, value]) => value !== undefined)),
+    );
+    expect(() => svc.verifyAccessToken(token)).toThrow(UnauthorizedException);
   });
 
   it('rejects a tampered access token', () => {

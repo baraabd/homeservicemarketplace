@@ -1,7 +1,4 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import type { Readable } from 'node:stream';
 import { Inject, Injectable } from '@nestjs/common';
 import type {
@@ -10,9 +7,11 @@ import type {
   ManualPaymentDetailV1,
 } from '@homeservicemarketplace/contracts';
 import type { PrismaTx } from '@homeservicemarketplace/database';
+import { AppError } from '../../../shared/errors/app-error';
 import { PrismaService } from '../../../infrastructure/prisma/prisma.service';
 import { TransactionRunner } from '../../../infrastructure/prisma/transaction.runner';
 import {
+  RECEIPT_BYTE_LIMIT,
   RESTRICTED_OBJECT_STORAGE,
   RestrictedObjectAlreadyExistsError,
   RestrictedObjectStoragePort,
@@ -45,16 +44,10 @@ export async function writeReceiptBytes(
   contentType: string,
   body: Buffer,
 ) {
-  const metadata = { key, contentType, sizeBytes: body.length };
-  if (objects.putObjectFromBuffer) return objects.putObjectFromBuffer({ ...metadata, body });
-  const directory = await mkdtemp(join(tmpdir(), 'hsm-receipt-'));
-  try {
-    const sourcePath = join(directory, 'receipt');
-    await writeFile(sourcePath, body, { mode: 0o600, flag: 'wx' });
-    await objects.putObjectFromFile({ ...metadata, sourcePath });
-  } finally {
-    await rm(directory, { recursive: true, force: true });
+  if (!objects.putObjectFromBuffer) {
+    throw new AppError('DEPENDENCY_UNAVAILABLE', 'Private receipt storage unavailable.', 503);
   }
+  await objects.putObjectFromBuffer({ key, contentType, sizeBytes: body.length, body });
 }
 
 /** Bounded reads use the backend's expected size and verify the full digest before
@@ -67,7 +60,15 @@ export async function readReceiptBytes(
     sha256: string | null;
   },
 ): Promise<Buffer> {
-  if (asset.sizeBytes <= 0 || asset.sizeBytes > 10 * 1024 * 1024) throw manualNotFound();
+  if (
+    !asset.storageKey.startsWith('financial-receipts/') ||
+    !Number.isSafeInteger(asset.sizeBytes) ||
+    asset.sizeBytes <= 0 ||
+    asset.sizeBytes > RECEIPT_BYTE_LIMIT ||
+    !asset.sha256 ||
+    !/^[0-9a-f]{64}$/u.test(asset.sha256)
+  )
+    throw manualNotFound();
   const stream = await objects.openReadStream(asset.storageKey, { sizeBytes: asset.sizeBytes });
   const chunks: Buffer[] = [];
   let total = 0;
@@ -82,7 +83,7 @@ export async function readReceiptBytes(
     const bytes = Buffer.concat(chunks);
     if (
       total !== asset.sizeBytes ||
-      (asset.sha256 && createHash('sha256').update(bytes).digest('hex') !== asset.sha256)
+      createHash('sha256').update(bytes).digest('hex') !== asset.sha256
     )
       throw manualNotFound();
     return bytes;

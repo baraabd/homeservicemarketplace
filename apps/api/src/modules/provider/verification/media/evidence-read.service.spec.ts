@@ -43,6 +43,10 @@ function doc(
     case: { id: 'case-1', providerProfile: { userId: OWNER } },
     mediaAsset: {
       id: 'asset-1',
+      verificationCaseId: 'case-1' as string | null,
+      ownerUserId: OWNER as string | null,
+      purpose: null as string | null,
+      uploadCompletedAt: new Date() as Date | null,
       storageKey: 'verification/case-1/asset-1.pdf',
       visibility: over.visibility ?? 'RESTRICTED',
       scanState: over.scanState ?? 'CLEAN',
@@ -279,5 +283,40 @@ describe('durable audit before identity disclosure', () => {
         actorHasEvidenceViewPermission: false,
       }),
     ).rejects.toMatchObject({ status: 404 });
+  });
+});
+
+describe('identity upload binding', () => {
+  it.each([
+    { verificationCaseId: 'other-case' },
+    { ownerUserId: 'other-owner' },
+    { purpose: 'FINANCIAL_RECEIPT' },
+    { uploadCompletedAt: null },
+  ])('audits a refusal without exposing mismatched upload facts (%#)', async (change) => {
+    const row = doc();
+    Object.assign(row.mediaAsset, change);
+    const { service, create } = makeService(row);
+    for (const actorUserId of [OWNER, REVIEWER]) {
+      await expect(
+        service.authorizeRead({
+          ...base,
+          actorUserId,
+          actorHasEvidenceViewPermission: actorUserId === REVIEWER,
+        }),
+      ).rejects.toMatchObject({ status: 404, code: 'NOT_FOUND' });
+      expect(create).toHaveBeenLastCalledWith({
+        data: expect.objectContaining({ actorUserId, outcome: 'DENIED_EVIDENCE_BINDING' }),
+      });
+    }
+  });
+
+  it('retains the document relationship for legacy uploads without preparation metadata', async () => {
+    const row = doc();
+    row.mediaAsset.verificationCaseId = null;
+    row.mediaAsset.ownerUserId = null;
+    const { service } = makeService(row);
+    await expect(
+      service.authorizeRead({ ...base, actorUserId: OWNER, actorHasEvidenceViewPermission: false }),
+    ).resolves.toMatchObject({ storageKey: row.mediaAsset.storageKey });
   });
 });

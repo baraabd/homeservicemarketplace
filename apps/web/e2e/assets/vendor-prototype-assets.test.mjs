@@ -25,7 +25,19 @@ const urls = [
 const bytes = '/* inert vendoring fixture, never executed */';
 const digest = createHash('sha256').update(bytes).digest('hex');
 
-function run(t, { manifest, acceptNew = false } = {}) {
+const font = 'https://fonts.gstatic.com/s/cairo/v31/test.woff2';
+const css = `@font-face { src: url(${font}) }`;
+
+function run(
+  t,
+  {
+    manifest,
+    acceptNew = false,
+    stylesheet = bytes,
+    oversized = false,
+    fontBytes = 'wOF2test',
+  } = {},
+) {
   const dir = mkdtempSync(join(tmpdir(), 'hsm-vendor-pins-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const script = join(dir, 'vendor-prototype-assets.mjs');
@@ -44,10 +56,15 @@ function run(t, { manifest, acceptNew = false } = {}) {
       '--eval',
       `
     import { pathToFileURL } from 'node:url';
-    const allowed = new Set(${JSON.stringify(urls)});
-    globalThis.fetch = async (url) => {
-      if (!allowed.has(String(url))) throw new Error('Unexpected fixture network source');
-      return { ok: true, arrayBuffer: async () => new TextEncoder().encode(${JSON.stringify(bytes)}).buffer };
+    const allowed = new Set(${JSON.stringify([...urls, font])});
+    globalThis.fetch = async (url, options) => {
+      if (!allowed.has(url)) throw new Error('Unexpected fixture network source');
+      if (options.redirect !== 'error' || !options.signal) throw new Error('Unbounded fetch');
+      if (url === ${JSON.stringify(font)}) return new Response(${JSON.stringify(fontBytes)});
+      if (url === ${JSON.stringify(urls[3])}) {
+        return new Response(${oversized} ? 'a'.repeat(512 * 1024 + 1) : ${JSON.stringify(stylesheet)});
+      }
+      return new Response(${JSON.stringify(bytes)});
     };
     await import(pathToFileURL(process.argv[1]).href);
   `,
@@ -113,4 +130,53 @@ test('first-time pin creation requires the existing explicit operator opt-in', (
   const { result, out } = run(t, { acceptNew: true });
   assert.equal(result.status, 0, result.stderr);
   assert.equal(JSON.parse(readFileSync(join(out, 'manifest.json'), 'utf8')).entries.length, 4);
+});
+
+test('a late stylesheet mismatch leaves every script and the inventory untouched', (t) => {
+  const manifest = JSON.stringify({ entries: urls.map((source) => ({ source, sha256: digest })) });
+  const { result, out } = run(t, { manifest, stylesheet: css, acceptNew: true });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /Refusing to overwrite/u);
+  assert.deepEqual(readdirSync(out).sort(), ['manifest.json', 'untouched.txt']);
+  assert.equal(readFileSync(join(out, 'manifest.json'), 'utf8'), manifest);
+});
+
+test('first use cannot repair an ambiguous pin by silently trusting new downloads', (t) => {
+  const pin = { source: urls[0], sha256: digest };
+  const manifest = JSON.stringify({ entries: [pin, pin] });
+  const { result, out } = run(t, { manifest, acceptNew: true });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /malformed pin inventory/u);
+  assert.equal(readFileSync(join(out, 'manifest.json'), 'utf8'), manifest);
+});
+
+for (const [label, opts, error] of [
+  [
+    'unapproved font reference',
+    { stylesheet: 'url(https://example.test/fixture.woff2)' },
+    /Unapproved font reference/u,
+  ],
+  ['unsupported font format', { stylesheet: css, fontBytes: bytes }, /Invalid WOFF2 font/u],
+  ['oversized stylesheet', { oversized: true }, /size limit/u],
+  ['empty stylesheet', { stylesheet: '' }, /Empty asset/u],
+]) {
+  test(`rejects ${label} before publishing any asset`, (t) => {
+    const { result, out } = run(t, { acceptNew: true, ...opts });
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, error);
+    assert.deepEqual(readdirSync(out), ['untouched.txt']);
+  });
+}
+
+test('verified fonts keep their deterministic filename and original stylesheet references', (t) => {
+  const { result, out } = run(t, { acceptNew: true, stylesheet: css });
+  assert.equal(result.status, 0, result.stderr);
+  const { entries } = JSON.parse(readFileSync(join(out, 'manifest.json'), 'utf8'));
+  const entry = entries.find((item) => item.source === font);
+  assert.equal(
+    entry.file,
+    `font-${createHash('sha256').update(font).digest('hex').slice(0, 20)}.woff2`,
+  );
+  assert.equal(readFileSync(join(out, entry.file), 'utf8'), 'wOF2test');
+  assert.equal(readFileSync(join(out, 'fonts.css'), 'utf8'), css);
 });

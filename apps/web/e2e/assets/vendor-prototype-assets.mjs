@@ -23,13 +23,23 @@
 // request time in the spec.
 
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const OUT = join(HERE, 'vendor');
 mkdirSync(OUT, { recursive: true });
+if (!lstatSync(OUT).isDirectory()) throw new Error('Expected a local vendor directory');
 
 // ── integrity: what is already pinned ──────────────────────────────────────
 //
@@ -50,46 +60,26 @@ mkdirSync(OUT, { recursive: true });
 const MANIFEST_PATH = join(OUT, 'manifest.json');
 const ACCEPT_NEW = process.env.REVENDOR_ACCEPT_NEW_HASHES === '1';
 
-/** source URL -> pinned sha256, from the manifest already in the repository. */
+// A damaged inventory cannot silently downgrade an existing pin to first use.
 const pinned = new Map();
 if (existsSync(MANIFEST_PATH)) {
   try {
-    for (const e of JSON.parse(readFileSync(MANIFEST_PATH, 'utf8')).entries ?? []) {
-      if (e?.source && e?.sha256) pinned.set(e.source, e.sha256);
+    const { entries } = JSON.parse(readFileSync(MANIFEST_PATH, 'utf8'));
+    if (!Array.isArray(entries)) throw new Error('Missing entries');
+    for (const { source, sha256 } of entries) {
+      if (
+        typeof source !== 'string' ||
+        !source ||
+        pinned.has(source) ||
+        !/^[0-9a-f]{64}$/u.test(sha256)
+      ) {
+        throw new Error('Invalid or duplicate pin');
+      }
+      pinned.set(source, sha256);
     }
   } catch {
-    // A manifest that will not parse pins nothing; the guard below then refuses
-    // every write unless the operator has explicitly opted in.
+    throw new Error('integrity: asset not in the existing manifest or malformed pin inventory');
   }
-}
-
-/**
- * Write downloaded bytes only if they match what is already pinned.
- *
- * Throws — rather than warning — because a mismatch means the vendored set and
- * the committed baselines no longer describe the same third-party code, and
- * continuing would silently replace both.
- */
-function writeVerified(file, buf, source) {
-  const digest = sha256(buf);
-  const expected = pinned.get(source);
-
-  if (expected && expected !== digest) {
-    throw new Error(
-      `integrity: ${source}\n  pinned   ${expected}\n  received ${digest}\n` +
-        '  Refusing to overwrite. The upstream bytes changed under a pinned ' +
-        'URL. Review the change, then re-run with REVENDOR_ACCEPT_NEW_HASHES=1.',
-    );
-  }
-  if (!expected && !ACCEPT_NEW) {
-    throw new Error(
-      `integrity: ${source} is not in the existing manifest.\n` +
-        '  Re-run with REVENDOR_ACCEPT_NEW_HASHES=1 to pin it for the first time.',
-    );
-  }
-
-  writeFileSync(join(OUT, file), buf);
-  return digest;
 }
 
 /** A modern Chrome UA, so Google Fonts serves woff2 rather than ttf. The
@@ -99,17 +89,63 @@ const UA =
 
 const sha256 = (buf) => createHash('sha256').update(buf).digest('hex');
 
-async function fetchBuffer(url, headers = {}) {
-  const res = await fetch(url, { headers: { 'User-Agent': UA, ...headers } });
-  if (!res.ok) throw new Error(`${url} -> ${res.status}`);
-  return Buffer.from(await res.arrayBuffer());
+// Bound the decoded body as it arrives, even when Content-Length is absent.
+// No file is published until every member of this small set has been verified.
+async function fetchVerified({ source, file, kind, licence }) {
+  const expected = pinned.get(source);
+  if (!expected && !ACCEPT_NEW) {
+    throw new Error(
+      `integrity: ${source} is not in the existing manifest.\n` +
+        '  Re-run with REVENDOR_ACCEPT_NEW_HASHES=1 to pin it for the first time.',
+    );
+  }
+  const res = await fetch(source, {
+    headers: { 'User-Agent': UA },
+    redirect: 'error',
+    signal: AbortSignal.timeout(20_000),
+  });
+  if (!res.ok || !res.body) throw new Error(`${source} -> ${res.status}`);
+  const limit = kind === 'script' ? 2 * 1024 * 1024 : 512 * 1024;
+  const chunks = [];
+  let bytes = 0;
+  for await (const chunk of res.body) {
+    bytes += chunk.byteLength;
+    if (bytes > limit) throw new Error('Asset exceeds size limit');
+    chunks.push(chunk);
+  }
+  if (!bytes) throw new Error('Empty asset');
+  const contents = Buffer.concat(chunks, bytes);
+  const digest = sha256(contents);
+  if (expected && expected !== digest) {
+    throw new Error(`integrity: ${source} changed under a pinned URL. Refusing to overwrite.`);
+  }
+  if (kind === 'font' && contents.toString('latin1', 0, 4) !== 'wOF2') {
+    throw new Error('Invalid WOFF2 font');
+  }
+  return { entry: { kind, source, file, licence, bytes, sha256: digest }, contents };
 }
 
-const manifest = [];
-
-function record(entry) {
-  manifest.push(entry);
-  console.log(`  ${entry.file.padEnd(46)} ${entry.sha256.slice(0, 16)}…  ${entry.bytes} B`);
+// Replace each path by rename, never by opening a pre-existing destination.
+// Publish the manifest last so an interrupted update cannot claim success.
+function publish(assets) {
+  const staging = mkdtempSync(join(OUT, '.verified-'));
+  try {
+    const entries = [];
+    for (const { entry, contents } of assets) {
+      writeFileSync(join(staging, entry.file), contents, { flag: 'wx' });
+      entries.push(entry);
+    }
+    const manifest = join(staging, 'manifest.json');
+    writeFileSync(
+      manifest,
+      JSON.stringify({ generated: new Date().toISOString(), entries }, null, 2),
+      { flag: 'wx' },
+    );
+    for (const { file } of entries) renameSync(join(staging, file), join(OUT, file));
+    renameSync(manifest, MANIFEST_PATH);
+  } finally {
+    rmSync(staging, { recursive: true, force: true });
+  }
 }
 
 // ── 1. the prototype's pinned scripts ──────────────────────────────────────
@@ -134,18 +170,9 @@ const SCRIPTS = [
   },
 ];
 
-console.log('scripts:');
-for (const s of SCRIPTS) {
-  const buf = await fetchBuffer(s.url);
-  const digest = writeVerified(s.file, buf, s.url);
-  record({
-    kind: 'script',
-    source: s.url,
-    file: s.file,
-    licence: s.licence,
-    bytes: buf.length,
-    sha256: digest,
-  });
+const assets = [];
+for (const { url, file, licence } of SCRIPTS) {
+  assets.push(await fetchVerified({ kind: 'script', source: url, file, licence }));
 }
 
 // ── 2. Inter and Cairo, and the CSS that names them ────────────────────────
@@ -155,29 +182,28 @@ for (const s of SCRIPTS) {
 const FONT_CSS_URL =
   'https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=Cairo:wght@300;400;500;600;700;800;900&display=swap';
 
-console.log('fonts:');
-const cssBuf = await fetchBuffer(FONT_CSS_URL);
-let css = cssBuf.toString('utf8');
-
-const fontUrls = [
-  ...new Set([...css.matchAll(/url\((https:\/\/fonts\.gstatic\.com\/[^)]+)\)/g)].map((m) => m[1])),
-];
-console.log(`  ${fontUrls.length} font files referenced`);
-
-for (const url of fontUrls) {
-  // Deterministic local name derived from the remote path, so a re-run
-  // produces identical filenames.
-  const file = `font-${sha256(Buffer.from(url)).slice(0, 20)}.woff2`;
-  const buf = await fetchBuffer(url);
-  const digest = writeVerified(file, buf, url);
-  record({
-    kind: 'font',
-    source: url,
-    file,
-    licence: 'SIL Open Font License 1.1',
-    bytes: buf.length,
-    sha256: digest,
-  });
+// Verify the stylesheet before trusting any of its font references.
+const stylesheet = await fetchVerified({
+  kind: 'stylesheet',
+  source: FONT_CSS_URL,
+  file: 'fonts.css',
+  licence: 'SIL Open Font License 1.1 (font data)',
+});
+const css = stylesheet.contents.toString('utf8');
+const fontUrls = new Set([...css.matchAll(/url\(([^)]+)\)/gu)].map((m) => m[1]));
+if (fontUrls.size > 32) throw new Error('Too many fonts');
+for (const source of fontUrls) {
+  if (
+    !/^https:\/\/fonts\.gstatic\.com\/s\/(?:cairo|inter)\/v\d+\/[a-zA-Z0-9_-]+\.woff2$/u.test(
+      source,
+    )
+  ) {
+    throw new Error('Unapproved font reference');
+  }
+  const file = `font-${sha256(source).slice(0, 20)}.woff2`;
+  assets.push(
+    await fetchVerified({ kind: 'font', source, file, licence: 'SIL Open Font License 1.1' }),
+  );
 }
 
 // The stylesheet keeps its ORIGINAL fonts.gstatic.com URLs, deliberately.
@@ -193,19 +219,6 @@ for (const url of fontUrls) {
 // interceptable, so the URLs stay as they are and the manifest maps each one to
 // its local copy.
 
-const cssDigest = writeVerified('fonts.css', Buffer.from(css), FONT_CSS_URL);
-record({
-  kind: 'stylesheet',
-  source: FONT_CSS_URL,
-  file: 'fonts.css',
-  licence: 'SIL Open Font License 1.1 (font data)',
-  bytes: Buffer.byteLength(css),
-  sha256: cssDigest,
-});
-
-writeFileSync(
-  join(OUT, 'manifest.json'),
-  JSON.stringify({ generated: new Date().toISOString(), entries: manifest }, null, 2),
-);
-
-console.log(`\n${manifest.length} assets vendored into e2e/assets/vendor/`);
+assets.push(stylesheet);
+publish(assets);
+console.log(`${assets.length} assets vendored into e2e/assets/vendor/`);

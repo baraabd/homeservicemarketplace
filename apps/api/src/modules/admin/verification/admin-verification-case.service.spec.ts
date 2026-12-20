@@ -33,6 +33,9 @@ function caseRow(state: 'SUBMITTED' | 'DRAFT' | 'ACTION_REQUIRED' = 'SUBMITTED')
         uploadedAt: now,
         mediaAssetId: 'private-asset',
         mediaAsset: {
+          verificationCaseId: 'case-1',
+          ownerUserId: owner,
+          purpose: null,
           detectedMimeType: 'image/png',
           originalFilename: null,
           sizeBytes: 2048,
@@ -239,8 +242,22 @@ describe('admin identity case projection', () => {
     },
   );
 
+  it.each([
+    { verificationCaseId: 'different-case' },
+    { ownerUserId: 'different-owner' },
+    { purpose: 'FINANCIAL_RECEIPT' },
+    { uploadCompletedAt: null },
+  ])('withholds preview and approval for an inconsistent upload (%#)', async (change) => {
+    const row = caseRow();
+    Object.assign(row.documents[0].mediaAsset, change);
+    const view = await harness(row).service.forProvider('provider-1', reviewer);
+    expect(view?.documents[0].viewable).toBe(false);
+    expect(view?.availableActions).not.toContain('approve');
+    expect(view?.availableActions).toContain('requestAction');
+  });
+
   it.each(['replaced', 'expired', 'incomplete'])(
-    'does not count %s evidence toward approval even while clean bytes remain readable',
+    'does not count %s evidence toward approval',
     async (condition) => {
       const row = caseRow();
       if (condition === 'replaced') row.documents[0].supersededAt = now;

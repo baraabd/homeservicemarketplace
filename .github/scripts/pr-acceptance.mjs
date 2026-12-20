@@ -175,6 +175,29 @@ export async function collectSnapshot(prNumber, token, fetchImpl = fetch) {
   return { schemaVersion: 1, repository: REPOSITORY, capturedAt: new Date().toISOString(), complete: true, pr, after, comparison, runs, runsAfter, details, codeScanning, codeScanningAfter };
 }
 
+// Keep API payloads in memory. Persist only the operator's target, local
+// policy diagnostics and verdict. The CLI receipt is not a replayable snapshot.
+export async function writeAcceptanceReport(output, snapshot, prNumber, headSha, now = Date.now()) {
+  if (!positiveId(prNumber) || !SHA.test(headSha) || path.extname(output) !== '.json') {
+    throw new Error('Invalid acceptance report target');
+  }
+  const errors = acceptanceProblems(snapshot, {
+    repository: REPOSITORY, prNumber, headSha, baseSha: snapshot.pr?.base?.sha, now,
+  });
+  const report = {
+    schemaVersion: 2,
+    repository: REPOSITORY,
+    prNumber,
+    headSha,
+    evaluatedAt: new Date(now).toISOString(),
+    technicalAcceptance: errors.length ? 'BLOCKED' : 'PASS',
+    protectionAcceptance: 'NOT_EVALUATED',
+    errors,
+  };
+  await writeFile(output, `${JSON.stringify(report, null, 2)}\n`, { flag: 'wx', mode: 0o600 });
+  return report;
+}
+
 async function main() {
   const [command, arg, head, output, ...extra] = process.argv.slice(2);
   if (command === 'metadata' && arg && !head && !output && !extra.length) {
@@ -190,10 +213,9 @@ async function main() {
   }
   if (command !== 'collect' || !/^\d+$/u.test(arg ?? '') || !SHA.test(head ?? '') || !output || extra.length) throw new Error('Usage: pr-acceptance.mjs metadata <event.json> | collect <PR> <expected-head-SHA> <report.json>');
   const snapshot = await collectSnapshot(Number(arg), process.env.GITHUB_TOKEN);
-  const errors = acceptanceProblems(snapshot, { repository: REPOSITORY, prNumber: Number(arg), headSha: head, baseSha: snapshot.pr.base.sha, now: Date.now() });
-  await writeFile(output, `${JSON.stringify({ technicalAcceptance: errors.length ? 'BLOCKED' : 'PASS', protectionAcceptance: 'NOT_EVALUATED', errors, snapshot }, null, 2)}\n`, { mode: 0o600 });
-  console.log(`${errors.length ? 'BLOCKED' : 'PASS'} technical PR evidence; protection and sprint-specific acceptance remain separate`);
-  if (errors.length) process.exitCode = 1;
+  const report = await writeAcceptanceReport(output, snapshot, Number(arg), head);
+  console.log(`${report.technicalAcceptance} technical PR evidence; protection and sprint-specific acceptance remain separate`);
+  if (report.errors.length) process.exitCode = 1;
 }
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   main().catch(() => { console.error('FAIL acceptance inputs or GitHub evidence could not be validated'); process.exitCode = 1; });

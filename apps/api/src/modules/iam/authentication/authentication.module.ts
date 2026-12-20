@@ -20,6 +20,7 @@ import { VerificationService } from './services/verification.service';
 import { CsrfGuard } from './guards/csrf.guard';
 import { JwtAuthGuard } from './guards/jwt-auth.guard';
 import { OptionalSessionAuthGuard } from './guards/optional-session-auth.guard';
+import { ACCESS_TOKEN_ALGORITHM } from './helpers/session-policy';
 import { JwtStrategy } from './strategies/jwt.strategy';
 
 @Module({
@@ -31,12 +32,12 @@ import { JwtStrategy } from './strategies/jwt.strategy';
       useFactory: (config: AppConfigService) => ({
         secret: config.get('JWT_ACCESS_SECRET'),
         signOptions: {
-          algorithm: 'HS256',
+          algorithm: ACCESS_TOKEN_ALGORITHM,
           issuer: config.get('JWT_ISSUER'),
           audience: config.get('JWT_AUDIENCE'),
         },
         verifyOptions: {
-          algorithms: ['HS256'],
+          algorithms: [ACCESS_TOKEN_ALGORITHM],
           issuer: config.get('JWT_ISSUER'),
           audience: config.get('JWT_AUDIENCE'),
         },
