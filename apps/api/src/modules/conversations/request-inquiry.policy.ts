@@ -187,12 +187,24 @@ export class RequestInquiryPolicy {
     if (lock && !(await this.requests.lockForLifecycle(requestId, tx))) {
       return unavailable('REQUEST');
     }
-    const link = await this.conversations.requestLink(
-      requestId,
-      providerUserId,
-      tx,
-      expected.bookingId,
-    );
+    let link;
+    if (mode === 'write' && expected.bookingId && expected.conversationId) {
+      await this.capabilities.lockProvidersForShare([providerUserId], tx);
+      link = await this.conversations.bookedMessageLink(
+        requestId,
+        providerUserId,
+        expected.bookingId,
+        expected.conversationId,
+        tx,
+      );
+    } else {
+      link = await this.conversations.requestLink(
+        requestId,
+        providerUserId,
+        tx,
+        expected.bookingId,
+      );
+    }
     const booking = link?.bookings[0];
     const bid = link?.bids?.[0];
     const phase: Phase = booking || expected.bookingId ? 'BOOKING' : bid ? 'BID' : 'REQUEST';
@@ -210,14 +222,26 @@ export class RequestInquiryPolicy {
       return unavailable(phase);
 
     const capability = booking ? ProviderCapability.ManageBookings : ProviderCapability.SubmitBid;
-    const eligible = lock
-      ? await this.capabilities.canInTransaction(providerUserId, capability, tx)
-      : (await this.capabilities.holdersAmong([providerUserId], capability, tx)).has(
-          providerUserId,
-        );
+    // Even in an established room, resolve live grants after taking the
+    // locks. Only the account and profile facts come from the locked join.
+    const { lockedProfile } = link;
+    const eligible =
+      lock && !lockedProfile
+        ? await this.capabilities.canInTransaction(providerUserId, capability, tx)
+        : (
+            await this.capabilities.holdersAmong(
+              [providerUserId],
+              capability,
+              tx,
+              lockedProfile ? [lockedProfile] : undefined,
+            )
+          ).has(providerUserId);
     if (!eligible) return unavailable(phase);
 
-    const profile = await this.providers.findMarketplaceProfileByUserId(providerUserId, tx);
+    const marketplace = lockedProfile
+      ? null
+      : await this.providers.findMarketplaceProfileByUserId(providerUserId, tx);
+    const profile = lockedProfile ?? marketplace;
     if (
       !profile ||
       (expected.providerId && profile.id !== expected.providerId) ||
@@ -227,17 +251,18 @@ export class RequestInquiryPolicy {
     )
       return unavailable(phase);
 
-    if (booking && lock) {
+    if (booking && lock && !lockedProfile) {
       const current = await this.conversations.lockBookingStatus(booking.id, requestId, tx);
       if (!current || !isActiveBooking(current, link.status)) return unavailable(phase);
     }
 
     if (phase === 'REQUEST') {
+      if (!marketplace) return unavailable(phase);
       const now = new Date();
-      const access = (await loadMapAccess(tx, [profile], now)).get(profile.id);
-      const request = await findVisibleRequest(tx, this.requests, requestId, profile, access);
+      const access = (await loadMapAccess(tx, [marketplace], now)).get(marketplace.id);
+      const request = await findVisibleRequest(tx, this.requests, requestId, marketplace, access);
       if (!request || request.seekerUserId !== link.seekerUserId) return unavailable(phase);
-      if (!(await canInquireBeforeBid(tx, profile, access, now))) {
+      if (!(await canInquireBeforeBid(tx, marketplace, access, now))) {
         return { allowed: false, reason: 'PAID_PLAN_REQUIRED', phase };
       }
     } else if (expected.side !== 'SEEKER' && mode !== 'answer') {

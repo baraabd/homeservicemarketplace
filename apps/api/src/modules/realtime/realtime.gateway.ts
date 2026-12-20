@@ -66,6 +66,7 @@ export const MAX_SUPPORT_ROOMS = 8;
 export const SUPPORT_TYPING_TTL_MS = 6_000;
 const MAX_PENDING_DELIVERY_BYTES = 16 * 1024 * 1024;
 const DELIVERY_CONCURRENCY = 8;
+const BATCHED_DELIVERY_CONCURRENCY = 32;
 const SESSION_RECHECK_INTERVAL_MS = 10_000;
 const SESSION_RECHECK_BATCH = 64;
 const LOCAL_LEASE_VALIDITY_MS = 30_000;
@@ -768,11 +769,22 @@ export class RealtimeGateway
   }
 
   private drainDeliveries(): void {
-    while (this.activeDeliveries < DELIVERY_CONCURRENCY) {
+    while (this.activeDeliveries < BATCHED_DELIVERY_CONCURRENCY) {
       const index = this.deliveries.findIndex(
         (delivery) => !this.busySockets.has(delivery.client.id),
       );
       if (index < 0) break;
+      // Allow more independent sockets to share a fresh session, room or
+      // role query. Keep the smaller limit for unbatched paths like support.
+      // Never skip an earlier event on the same socket to fill these slots.
+      const { type } = this.deliveries[index]!.event;
+      if (
+        this.activeDeliveries >= DELIVERY_CONCURRENCY &&
+        type !== 'message.created' &&
+        type !== 'notification.created' &&
+        type !== 'resource.changed'
+      )
+        break;
       const delivery = this.deliveries.splice(index, 1)[0]!;
       this.busySockets.add(delivery.client.id);
       this.activeDeliveries += 1;

@@ -224,7 +224,28 @@ export function dispatchInvalidations(
     ids.push(id);
   }
   socketNotifications.set(qc, pending);
-  const targets = batch.flatMap(eventTargets);
+  // Only a batch of identified arrivals can use a narrow read. A simultaneous
+  // booking or capability transition always forces a full feed recheck.
+  const arrivals = new Set<string>();
+  let scoped = true;
+  const targets = batch.flatMap((event) => {
+    const keys = eventTargets(event);
+    if (scoped && keys.includes(provider.availableRequests.root)) {
+      const payload = event.payload as
+        | (Partial<NotificationSummary> & { requestId?: unknown })
+        | null;
+      const id =
+        event.type === 'request.available'
+          ? payload?.requestId
+          : event.type === 'notification.created' && payload?.type === 'REQUEST_AVAILABLE'
+            ? payload.resourceId
+            : null;
+      if (typeof id === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(id)) arrivals.add(id);
+      else scoped = false;
+    }
+    return keys;
+  });
+  const changes = scoped && arrivals.size && arrivals.size <= 32 ? [...arrivals] : undefined;
   if (batch.some((event) => event.type === 'message.created')) {
     // A customer's first message can unlock a free provider's reply action.
     // Avoid loading every booking each time another chat receives a message.
@@ -236,29 +257,6 @@ export function dispatchInvalidations(
         targets.push(query.queryKey);
     }
   }
-  // An unscoped jobs, access or booking change always wins over a narrower
-  // arrival hint. An unrelated event in the same socket batch is harmless.
-  const arrivals = new Set<string>();
-  for (const event of batch) {
-    if (!eventTargets(event).includes(provider.availableRequests.root)) continue;
-    const payload = event.payload as {
-      requestId?: unknown;
-      resourceId?: unknown;
-      type?: unknown;
-    } | null;
-    const id =
-      event.type === 'request.available'
-        ? payload?.requestId
-        : event.type === 'notification.created' && payload?.type === 'REQUEST_AVAILABLE'
-          ? payload.resourceId
-          : null;
-    if (typeof id !== 'string' || !/^[a-zA-Z0-9_-]{1,64}$/.test(id)) {
-      arrivals.clear();
-      break;
-    }
-    arrivals.add(id);
-  }
-  const changes = arrivals.size && arrivals.size <= 32 ? [...arrivals] : undefined;
   void invalidateTargets(qc, targets, true, changes).finally(() => {
     for (const id of ids) pending.delete(id);
   });

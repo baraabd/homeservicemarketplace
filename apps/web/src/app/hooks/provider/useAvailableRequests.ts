@@ -1,5 +1,9 @@
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
-import { useDomainInterval } from '../../../lib/realtime/use-realtime-interval';
+import { isAxiosError } from 'axios';
+import {
+  useDomainInterval,
+  isTerminalQueryError,
+} from '../../../lib/realtime/use-realtime-interval';
 import type {
   ProviderAvailableRequestsQuery,
   ProviderAvailableRequestListResponse,
@@ -52,12 +56,18 @@ export function useAvailableRequestPages(
         const previous = client.getQueryData<RequestPages>(queryKey);
         const ids = previous && availableRequestHints(previous);
         if (previous && ids && previous.pages.length > 1) {
-          const delta = await listAvailableRequests(
-            { ...filters, ids: ids.join(','), limit: ids.length },
-            signal,
-          );
-          const pages = applyAvailableRequestChanges(previous, ids, delta);
-          if (pages) refreshedPages.set(signal, pages);
+          try {
+            const delta = await listAvailableRequests(
+              { ...filters, ids: ids.join(','), limit: ids.length },
+              signal,
+            );
+            const pages = applyAvailableRequestChanges(previous, ids, delta);
+            if (pages) refreshedPages.set(signal, pages);
+          } catch (error) {
+            // An older API rejects unknown query parameters during rollout.
+            // Never mask a denial, throttling response or cancellation.
+            if (!isAxiosError(error) || error.response?.status !== 400) throw error;
+          }
         }
       }
       const cached = refreshedPages.get(signal)?.get(pageParam);
@@ -80,7 +90,8 @@ export function useAvailableRequestPages(
         query.data!.pageParams.slice(0, index + 1).includes(page.nextCursor),
     ),
   );
-  return { ...query, paginationError };
+  const accessLost = isTerminalQueryError(query.error);
+  return { ...query, paginationError, accessLost, data: accessLost ? undefined : query.data };
 }
 
 export function flattenAvailableRequestPages(

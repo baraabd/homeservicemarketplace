@@ -10,7 +10,10 @@ import {
 import type { Prisma, PrismaTx } from '@homeservicemarketplace/database';
 
 import { AppConfigService } from '../../../config/app-config.service';
-import { liveGrantWhere } from '../../../infrastructure/persistence/provider/provider-capability.query';
+import {
+  liveGrantWhere,
+  type ProfileAccountFacts,
+} from '../../../infrastructure/persistence/provider/provider-capability.query';
 import { PrismaService } from '../../../infrastructure/prisma/prisma.service';
 
 // Sprint 7 — THE decision point for "what may this provider do".
@@ -215,17 +218,53 @@ export class ProviderCapabilityService {
 
   /** R17-E closure (E-13) — which of these users hold `capability` now.
    *
-   *  The same decision as `for()`, for a page of users at once: three reads
+   *  The same decision as `for()`, for a page of users at once: at most three reads
    *  in total (accounts, profiles, live grants), never one per user, through
    *  `contextFrom` and `decide`. Pass `db` to read inside a transaction. */
   async holdersAmong(
     userIds: readonly string[],
     capability: ProviderCapability,
     db: CapabilityReader = this.prisma.client,
+    projected?: readonly ProfileAccountFacts[],
   ): Promise<Set<string>> {
     const ids = [...new Set(userIds)];
     if (ids.length === 0) return new Set();
-    const now = new Date();
+    // A bounded fan-out can bring fresh account/profile facts from the same
+    // transaction. The batch stage loads them only after taking share locks.
+    const { accounts, profiles } =
+      projected?.length === ids.length && projected.every((p, i) => p.userId === ids[i])
+        ? {
+            accounts: projected.map(({ user, userId }) => ({ ...user, id: userId })),
+            profiles: projected.filter((profile) => !profile.deletedAt),
+          }
+        : await this.loadProfiles(ids, db);
+    const granted =
+      profiles.length === 0
+        ? []
+        : await db.providerWorkAccessGrant.findMany({
+            where: {
+              providerProfileId: { in: profiles.map((p) => p.id) },
+              ...liveGrantWhere(new Date()),
+            },
+            select: { providerProfileId: true },
+          });
+    const grantedProfiles = new Set(granted.map((g) => g.providerProfileId));
+    const accountById = new Map(accounts.map((u) => [u.id, u]));
+    const profileByUser = new Map(profiles.map((p) => [p.userId, p]));
+    const holders = new Set<string>();
+    for (const id of ids) {
+      const profile = profileByUser.get(id) ?? null;
+      const ctx = contextFrom(
+        accountById.get(id) ?? null,
+        profile,
+        profile !== null && grantedProfiles.has(profile.id),
+      );
+      if (this.decide(ctx).allowed.includes(capability)) holders.add(id);
+    }
+    return holders;
+  }
+
+  private async loadProfiles(ids: string[], db: CapabilityReader) {
     const accounts = await db.user.findMany({
       where: { id: { in: ids } },
       select: {
@@ -253,27 +292,7 @@ export class ProviderCapabilityService {
               verificationState: true,
             },
           });
-    const granted =
-      profiles.length === 0
-        ? []
-        : await db.providerWorkAccessGrant.findMany({
-            where: { providerProfileId: { in: profiles.map((p) => p.id) }, ...liveGrantWhere(now) },
-            select: { providerProfileId: true },
-          });
-    const accountById = new Map(accounts.map((u) => [u.id, u]));
-    const profileByUser = new Map(profiles.map((p) => [p.userId, p]));
-    const grantedProfiles = new Set(granted.map((g) => g.providerProfileId));
-    const holders = new Set<string>();
-    for (const id of ids) {
-      const profile = profileByUser.get(id) ?? null;
-      const ctx = contextFrom(
-        accountById.get(id) ?? null,
-        profile,
-        profile !== null && grantedProfiles.has(profile.id),
-      );
-      if (this.decide(ctx).allowed.includes(capability)) holders.add(id);
-    }
-    return holders;
+    return { accounts, profiles };
   }
 
   /** The candidate rule under the flags in force (see MarketplaceCandidateRule). */

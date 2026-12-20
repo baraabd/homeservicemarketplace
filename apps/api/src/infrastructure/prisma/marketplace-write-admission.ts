@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { Injectable, Optional } from '@nestjs/common';
 import { Prisma } from '@homeservicemarketplace/database';
 
@@ -6,6 +7,14 @@ import { AppError } from '../../shared/errors/app-error';
 import { configuredPoolSize, marketplaceWriteLimit } from './connection-pool';
 
 export type WriteKey = `${'request' | 'room' | 'booking' | 'bid' | 'target' | 'seeker'}:${string}`;
+
+// The queue stays process-wide. The recheck belongs only to the original
+// authenticated request, even when another caller releases its slot.
+const writeRecheck = new AsyncLocalStorage<() => Promise<void>>();
+
+export function withWriteRecheck<T>(check: () => Promise<void>, task: () => T): T {
+  return writeRecheck.run(check, task);
+}
 
 const MAX_WAITING = 1_024;
 const MAX_WAIT_MS = 30_000;
@@ -45,9 +54,14 @@ export class MarketplaceWriteAdmission {
   }
 
   async run<T>(key: WriteKey, write: () => Promise<T>): Promise<T> {
-    if (this.available(key)) this.reserve(key);
-    else await this.wait(key);
+    const delayed = !this.available(key);
+    const recheck = delayed ? writeRecheck.getStore() : undefined;
+    if (delayed) await this.wait(key);
+    else this.reserve(key);
     try {
+      // A caller may have logged out or rotated credentials while queued.
+      // Keep this inside the slot and before acquiring transaction locks.
+      if (recheck) await recheck();
       return await write();
     } catch (error) {
       // Only a failed acquisition is known not to have committed. Never

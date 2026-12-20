@@ -449,6 +449,59 @@ d('Service-area matching and fan-out (real Postgres)', () => {
       await prisma.user.deleteMany({ where: { id: { startsWith: PROVIDER_USER_PREFIX } } });
     });
 
+    it('reads the whole small category and falls back without dropping any overflow', async () => {
+      const {
+        RequestAvailableAudience,
+      } = require('../../src/modules/requests/outbox/request-available.handler');
+      const {
+        ProviderCapabilityService,
+      } = require('../../src/modules/provider/capability/provider-capability.service');
+      const capabilities = new ProviderCapabilityService({ client: prisma }, { get: () => false });
+      const audience = new RequestAvailableAudience(providerRepo, capabilities);
+      const args = {
+        categoryId,
+        location: { countryCode: 'SY', ...CENTRE, cityKey: 'aleppo' },
+        excludeSeekerUserId: seekerUserId,
+        take: 100,
+      };
+      const link = (i: number) => ({
+        providerProfileId: `${PROVIDER_PREFIX}${i}`,
+        serviceCategoryId: categoryId,
+      });
+      await prisma.providerProfileServiceCategory.createMany({ data: [link(0), link(1)] });
+      const small = await audience.candidates(args, prisma);
+      expect(small).toMatchObject(
+        [0, 1].map((i) => ({
+          id: `${PROVIDER_PREFIX}${i}`,
+          facts: {
+            userId: `${PROVIDER_USER_PREFIX}${i}`,
+            status: 'ACTIVE',
+            user: { isActive: true },
+          },
+          serviceCategories: [{ serviceCategoryId: categoryId }],
+        })),
+      );
+      expect(
+        await audience.candidates(
+          { ...args, onlyUserIds: [`${PROVIDER_USER_PREFIX}1`], take: 1 },
+          prisma,
+        ),
+      ).toEqual([small[1]]);
+      expect(await audience.candidates({ ...args, targetProviderId: small[0].id }, prisma)).toEqual(
+        [small[0]],
+      );
+      await prisma.providerProfileServiceCategory.createMany({
+        data: Array.from({ length: 15 }, (_, i) => link(i + 2)),
+      });
+      const dense = await audience.candidates(
+        { ...args, excludeSeekerUserId: small[0].userId },
+        prisma,
+      );
+      expect(dense).toHaveLength(16);
+      expect(dense[0]).not.toHaveProperty('facts');
+      expect(dense).not.toContainEqual(expect.objectContaining({ id: small[0].id }));
+    });
+
     it('pages recipients without loading them all at once', async () => {
       const seen = new Set<string>();
       let cursorId: string | undefined;

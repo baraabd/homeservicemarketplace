@@ -15,7 +15,9 @@ function assertLocalLoadTarget(env = process.env) {
       (key) => !['connection_limit', 'pool_timeout', 'schema'].includes(key),
     ) ||
     !['localhost', '127.0.0.1'].includes(env.REDIS_HOST) ||
-    !env.REDIS_PORT ||
+    !/^\d{1,5}$/.test(env.REDIS_PORT ?? '') ||
+    Number(env.REDIS_PORT) < 1 ||
+    Number(env.REDIS_PORT) > 65535 ||
     !env.JWT_ACCESS_SECRET ||
     [env.NODE_ENV, env.APP_ENV].some((v) => v && v !== 'test')
   ) {
@@ -34,6 +36,11 @@ async function startLocalApi() {
     APP_ENV: 'test',
     LOG_LEVEL: 'error',
     MAIL_DISPATCHER_ENABLED: 'false',
+    SMTP_HOST: '',
+    OTEL_TRACES_SAMPLER_RATIO: '0',
+    VERIFICATION_EXPIRY_WORKER_ENABLED: 'false',
+    EVIDENCE_SCAN_WORKER_ENABLED: 'false',
+    PUBLIC_MEDIA_CLEANUP_WORKER_ENABLED: 'false',
     STORAGE_DRIVER: 'local',
     MONGODB_ENABLED: 'false',
     EVIDENCE_SCANNER_DRIVER: 'test',

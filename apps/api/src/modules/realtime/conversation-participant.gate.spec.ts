@@ -120,4 +120,100 @@ describe('Concurrent room authorization', () => {
       ProviderCapability.ManageBookings,
     );
   });
+
+  it('lets a booking proceed independently of a slow, failing private inquiry check', async () => {
+    let fail!: (reason: Error) => void;
+    const pending = new Promise<never>((_, reject) => {
+      fail = reject;
+    });
+    const participants = {
+      realtimeParticipants: jest.fn().mockResolvedValue([
+        {
+          userId: 'owner',
+          conversationId: 'booked',
+          role: 'SEEKER',
+          conversation: { bookingId: 'b1', requestId: 'r1' },
+        },
+        {
+          userId: 'other',
+          conversationId: 'draft',
+          role: 'SEEKER',
+          conversation: { bookingId: null, requestId: 'r2' },
+        },
+      ]),
+      findByConversationAndUser: jest.fn().mockReturnValue(pending),
+    };
+    const gate = new ConversationParticipantGate(
+      {} as never,
+      participants as never,
+      {} as never,
+      {} as never,
+    );
+    const inquiry = gate.mayReceiveConversation('other', 'draft');
+    const booking = gate.mayReceiveConversation('owner', 'booked');
+    await expect(booking).resolves.toEqual({ allowed: true, side: 'SEEKER' });
+    expect(participants.realtimeParticipants).toHaveBeenCalledTimes(1);
+    expect(participants.findByConversationAndUser).toHaveBeenCalledTimes(1);
+    expect(participants.findByConversationAndUser).toHaveBeenCalledWith('draft', 'other');
+    const error = new Error('inquiry lookup failed');
+    fail(error);
+    await expect(inquiry).rejects.toBe(error);
+  });
+
+  it('bounds individual inquiry lookups and transfers slots even on failure', async () => {
+    const rows = Array.from({ length: 24 }, (_, i) => ({
+      userId: 'owner',
+      conversationId: 'draft-' + i,
+      role: 'SEEKER',
+      conversation: { bookingId: null, requestId: 'r' + i },
+    }));
+    let active = 0;
+    let peak = 0;
+    const participants = {
+      realtimeParticipants: jest.fn().mockResolvedValue(rows),
+      findByConversationAndUser: jest.fn(async (id: string) => {
+        peak = Math.max(peak, ++active);
+        await new Promise((resolve) => setImmediate(resolve));
+        active--;
+        if (id === 'draft-0') throw new Error('inquiry lookup failed');
+        return { role: 'SEEKER' };
+      }),
+    };
+    const gate = new ConversationParticipantGate(
+      {} as never,
+      participants as never,
+      {} as never,
+      {} as never,
+    );
+    const checks = await Promise.allSettled(
+      rows.map(({ userId, conversationId }) => gate.mayReceiveConversation(userId, conversationId)),
+    );
+    expect(peak).toBe(8);
+    expect(checks[0]).toMatchObject({ status: 'rejected' });
+    expect(checks.slice(1)).toEqual(
+      Array(23).fill({ status: 'fulfilled', value: { allowed: true, side: 'SEEKER' } }),
+    );
+    expect(participants.findByConversationAndUser).toHaveBeenCalledTimes(24);
+  });
+
+  it('fails closed for all callers when the shared membership read itself fails', async () => {
+    const error = new Error('shared lookup failed');
+    const participants = {
+      realtimeParticipants: jest.fn().mockRejectedValue(error),
+      findByConversationAndUser: jest.fn(),
+    };
+    const gate = new ConversationParticipantGate(
+      {} as never,
+      participants as never,
+      {} as never,
+      {} as never,
+    );
+    await Promise.all(
+      ['one', 'two'].map((id) =>
+        expect(gate.mayReceiveConversation(id, 'room')).rejects.toBe(error),
+      ),
+    );
+    expect(participants.realtimeParticipants).toHaveBeenCalledTimes(1);
+    expect(participants.findByConversationAndUser).not.toHaveBeenCalled();
+  });
 });

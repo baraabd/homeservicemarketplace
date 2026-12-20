@@ -1470,6 +1470,41 @@ describe('R25 realtime authorization and budgets', () => {
     await flush();
     expect(packets(sock)).toEqual([]);
   });
+
+  it.each([
+    ['message.created', 32],
+    ['notification.created', 32],
+    ['support.ticket.updated', 8],
+  ] as const)(
+    'batches independent sockets and preserves per-socket order for %s',
+    async (type, limit) => {
+      const m = makeMocks();
+      const gw = makeGateway(m);
+      const clients = Array.from({ length: 40 }, () => makeSocket('jwt'));
+      await Promise.all(clients.map((client) => gw.handleConnection(client as never)));
+      m.participantGate.mayReceiveConversation.mockResolvedValue({ allowed: true, side: 'SEEKER' });
+      m.supportGate.mayRead.mockResolvedValue(true);
+      let release!: () => void;
+      m.sessionValidation.assertSessionActive.mockClear().mockReturnValue(
+        new Promise<void>((resolve) => {
+          release = resolve;
+        }),
+      );
+      const events = [1, 2].map((id) =>
+        event({ type, payload: { id, conversationId: 'room', ticketId: 'ticket' } }),
+      );
+      for (const item of events) gw.emitToRoom('user:u-1', item);
+      await flush();
+      expect(m.sessionValidation.assertSessionActive).toHaveBeenCalledTimes(limit);
+      release();
+      await flush();
+      expect(m.sessionValidation.assertSessionActive).toHaveBeenCalledTimes(80);
+      for (const client of clients) {
+        expect(packets(client).map(({ payload }) => payload)).toEqual(events);
+        expect(client.connected).toBe(true);
+      }
+    },
+  );
 });
 
 describe('live scheduling and authenticated recovery', () => {

@@ -623,12 +623,8 @@ export function LiveJobsScreen() {
     approvedProfile?.serviceAreaValidation,
     approvedProfile?.serviceAreaCityCenter,
   ]);
-  // Sprint 5.2 (canonical): live feed of OPEN_FOR_BIDS service
-  // requests against /v1/provider/available-requests, polled every
-  // 20s with refetchOnWindowFocus. The hook scopes to the provider's
-  // approved categories server-side (empty when none are approved)
-  // and hides every request the provider already has an
-  // active bid on.
+  // Both full scans and live changes use the same server-side eligibility
+  // rules for the profile, approved categories, plan, area and prior bids.
   const availableRequestsQuery = useAvailableRequestPages(
     {},
     {
@@ -670,8 +666,8 @@ export function LiveJobsScreen() {
   // Sprint 7.0 — "new job nearby" toast.
   //
   // The realtime socket invalidates the available-requests cache on
-  // `request.available` events (see dispatchInvalidations); polling at
-  // 20 s also surfaces new rows. Either way, the next refetch lands
+  // `request.available` events. Policy-driven fallback reads can
+  // also surface new rows. Either way, the next refetch lands
   // a fresh items list. We compare it against the previous render's
   // ids to detect FRESH rows (not just refetch noise) and toast once
   // per arrival batch.
@@ -689,7 +685,7 @@ export function LiveJobsScreen() {
   useEffect(() => {
     // Initial state already belongs to this area. Resetting on mount can
     // overwrite a click made before the first passive effects have run.
-    if (previousWorkAreaKey.current === workAreaKey) return;
+    if (previousWorkAreaKey.current === workAreaKey && !availableRequestsQuery.accessLost) return;
     previousWorkAreaKey.current = workAreaKey;
     // A detail/offer selected in the previous area must not survive approval
     // of a new one. Existing bookings live on their separate route.
@@ -698,7 +694,7 @@ export function LiveJobsScreen() {
     setSheetOpen(false);
     setGroupIds(null);
     seenRequestIdsRef.current = null;
-  }, [workAreaKey]);
+  }, [workAreaKey, availableRequestsQuery.accessLost]);
   const mapAccess = availableRequestsQuery.data?.pages[0]?.mapAccess;
   const latestRequests = availableRequestsQuery.data?.pages[0]?.items;
   useEffect(() => {
@@ -763,6 +759,7 @@ export function LiveJobsScreen() {
     ? filteredReqs.filter((job) => groupIds.has(job.id))
     : filteredReqs;
   function closeSheet() {
+    setFirstNewIndex(null);
     setSheetOpen(false);
     setGroupIds(null);
   }
@@ -770,9 +767,14 @@ export function LiveJobsScreen() {
   const rowRefs = useRef(new Map<string, HTMLDivElement>());
   useEffect(() => {
     if (firstNewIndex === null) return;
-    const next = filteredReqs[firstNewIndex];
-    if (next) rowRefs.current.get(next.id)?.focus();
-    setFirstNewIndex(null);
+    // Give the newly mounted window a layout pass before scrolling to the
+    // first additional result. Closing or filtering cancels a stale focus.
+    const frame = requestAnimationFrame(() => {
+      const next = filteredReqs[firstNewIndex];
+      if (next) rowRefs.current.get(next.id)?.focus();
+      setFirstNewIndex(null);
+    });
+    return () => cancelAnimationFrame(frame);
   }, [filteredReqs, firstNewIndex]);
   const loadMore = () => {
     if (!availableRequestsQuery.hasNextPage || availableRequestsQuery.isFetching) return;
@@ -1035,7 +1037,12 @@ export function LiveJobsScreen() {
               lang={lang}
               bidLabel={L.bid}
               radiusKm={clusterPreference.radiusKm}
-              reset={resetView}
+              reset={JSON.stringify([
+                resetView,
+                filterStatus,
+                workAreaKey,
+                availableRequestsQuery.data?.pages.length,
+              ])}
               onOpen={(job) => {
                 closeSheet();
                 setDetailReq(job);
@@ -1189,7 +1196,10 @@ export function LiveJobsScreen() {
                       key={f}
                       type="button"
                       aria-pressed={filterStatus === f}
-                      onClick={() => setFilterStatus(f)}
+                      onClick={() => {
+                        setFirstNewIndex(null);
+                        setFilterStatus(f);
+                      }}
                       className={`min-h-11 flex-1 rounded-xl text-sm font-bold transition-all ${
                         filterStatus === f
                           ? 'bg-blue-700 text-white'
@@ -1408,7 +1418,7 @@ export function LiveJobsScreen() {
 
       {/* Job detail overlay (Phase 6) — sits between feed and bidding */}
       <AnimatePresence>
-        {detailReq && (
+        {detailReq && !availableRequestsQuery.accessLost && (
           <JobDetailOverlay
             key={detailReq.id}
             req={apiRequests.find((req) => req.id === detailReq.id) ?? detailReq}
@@ -1435,7 +1445,7 @@ export function LiveJobsScreen() {
 
       {/* Bidding modal */}
       <AnimatePresence>
-        {biddingReq && (
+        {biddingReq && !availableRequestsQuery.accessLost && (
           <BiddingModal
             request={biddingReq}
             onClose={() => setBiddingReq(null)}

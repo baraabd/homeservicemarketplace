@@ -3,13 +3,24 @@ import { SessionRepository } from './iam/session.repository';
 import { SessionValidationService } from '../../modules/iam/authentication/services/session-validation.service';
 
 describe('Concurrent authoritative reads', () => {
+  it('combines arrivals across separate promise continuations before dispatch', async () => {
+    const read = jest.fn(async (keys: string[]) => keys);
+    const batch = new FreshReadBatch(read);
+    const first = batch.get('first');
+    await Promise.resolve();
+    const second = batch.get('second');
+    expect(await Promise.all([first, second])).toEqual(['first', 'second']);
+    expect(read.mock.calls).toEqual([[['first', 'second']]]);
+  });
+
   it('bounds each query and never reuses a positive result already in flight', async () => {
     let finish!: (values: number[]) => void;
     const read = jest.fn(async (keys: string[]) => keys.map(() => 0));
     read.mockImplementationOnce(() => new Promise<number[]>((resolve) => (finish = resolve)));
     const batch = new FreshReadBatch(read);
     const first = batch.get('same');
-    await Promise.resolve();
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(read).toHaveBeenCalledTimes(1);
     const next = await Promise.all(Array.from({ length: 130 }, () => batch.get('same')));
     expect(read.mock.calls.map(([keys]) => keys.length)).toEqual([1, 64, 64, 2]);
     expect(next).toEqual(Array(130).fill(0));

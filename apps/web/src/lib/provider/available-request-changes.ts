@@ -31,8 +31,8 @@ function newestFirst(left: Item, right: Item) {
 
 /** Preserve every scan cursor, including cursors for empty pages. Insert an
  * arrival at its natural position, replace existing rows by ID and drop
- * changes the server no longer allows. Older, not-yet-loaded rows belong
- * to a future page. Access changes and ambiguous boundaries force a rescan. */
+ * changes the server no longer allows. Access changes and ambiguous
+ * boundaries force a rescan. */
 export function applyAvailableRequestChanges(
   previous: RequestPages,
   ids: readonly string[],
@@ -47,7 +47,7 @@ export function applyAvailableRequestChanges(
     delta.items.some((item) => !changed.has(item.id)) ||
     new Set(delta.items.map((row) => row.id)).size !== delta.items.length ||
     hashKey([first.mapAccess]) !== hashKey([delta.mapAccess]) ||
-    (delta.items.length && first.canInquireBeforeBid !== delta.canInquireBeforeBid)
+    first.canInquireBeforeBid !== delta.canInquireBeforeBid
   )
     return null;
 

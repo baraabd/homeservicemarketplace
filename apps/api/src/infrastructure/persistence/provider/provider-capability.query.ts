@@ -1,4 +1,53 @@
-import type { Prisma } from '@homeservicemarketplace/database';
+import type { Prisma, ProviderProfile, User } from '@homeservicemarketplace/database';
+
+export type ProfileAccountFacts = Pick<
+  ProviderProfile,
+  | 'id'
+  | 'userId'
+  | 'status'
+  | 'deletedAt'
+  | 'onboardingState'
+  | 'standingState'
+  | 'verificationState'
+> & {
+  user: Pick<User, 'status' | 'isActive' | 'deletedAt' | 'providerRoleRevokedAt'>;
+};
+
+// Flat columns shared by the narrow SQL projections. A left join can
+// include a detached provider, which must never produce account facts.
+export type ProfileAccountRow = Omit<ProfileAccountFacts, 'user'> & {
+  accountStatus: User['status'] | null;
+  isActive: boolean | null;
+  accountDeletedAt: Date | null;
+  providerRoleRevokedAt: Date | null;
+};
+
+export function splitAccountFacts<T extends ProfileAccountRow>(row: T) {
+  const {
+    status,
+    deletedAt,
+    onboardingState,
+    standingState,
+    verificationState,
+    accountStatus,
+    isActive,
+    accountDeletedAt,
+    providerRoleRevokedAt,
+    ...profile
+  } = row;
+  if (!profile.userId || deletedAt || !accountStatus || isActive == null) return null;
+  const facts: ProfileAccountFacts = {
+    id: profile.id,
+    userId: profile.userId,
+    status,
+    deletedAt,
+    onboardingState,
+    standingState,
+    verificationState,
+    user: { status: accountStatus, isActive, deletedAt: accountDeletedAt, providerRoleRevokedAt },
+  };
+  return { facts, profile };
+}
 
 /** "Live" grant, evaluated by the database at statement time (docs/adr/0005
  *  axis 4): one definition for the single and the bulk read. */

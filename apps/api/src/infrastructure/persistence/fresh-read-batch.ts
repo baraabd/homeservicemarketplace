@@ -1,7 +1,9 @@
 /**
- * Group concurrent reads up to the next microtask. Detach the group BEFORE
- * its query starts: even another read of the same key during that query must
- * observe any newly committed revocation. No retained results or TTL.
+ * Collect reads through this turn's I/O callbacks. Redis deliveries and
+ * database completions each run their own microtasks, so flushing within
+ * one callback would fragment a burst into individual queries.
+ * Detach BEFORE starting the query. A later caller, even for the same key,
+ * must get a fresh snapshot of revocations. No retained results or TTL.
  */
 export class FreshReadBatch<Key, Value> {
   private pending: Array<{
@@ -17,7 +19,7 @@ export class FreshReadBatch<Key, Value> {
       const group = this.pending;
       group.push({ key, resolve, reject });
       if (group.length === 1) {
-        void Promise.resolve().then(async () => {
+        setImmediate(async () => {
           if (this.pending === group) this.pending = [];
           try {
             const values = await this.read(group.map((entry) => entry.key));

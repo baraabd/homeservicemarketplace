@@ -348,3 +348,35 @@ describe('scoped map refresh', () => {
     expect(ids(result.current.data)).toEqual(['new-area']);
   });
 });
+
+describe('map permissions during rollout', () => {
+  it.each([400, 403])(
+    'handles status %s on a scoped refresh without trusting stale authority',
+    async (status) => {
+      mock.onGet(endpoint).reply(({ params }) => {
+        if (params.ids) return [status, {}];
+        return params.cursor
+          ? [200, { items: [item('a')], nextCursor: null }]
+          : [200, { items: [item('b')], nextCursor: 'more' }];
+      });
+      const { result } = renderHook(() => useAvailableRequestPages(), { wrapper });
+      await waitFor(() => expect(ids(result.current.data)).toEqual(['b']));
+      await act(async () => {
+        await result.current.fetchNextPage();
+      });
+      await waitFor(() => expect(ids(result.current.data)).toEqual(['b', 'a']));
+      act(() => dispatchInvalidations(client, arrival('z')));
+      await waitFor(() => expect(mock.history.get[2]?.params.ids).toBe('z'));
+      if (status === 403) {
+        await waitFor(() => expect(result.current.accessLost).toBe(true));
+        expect(result.current.data).toBeUndefined();
+        expect(mock.history.get).toHaveLength(3);
+      } else {
+        await waitFor(() => expect(mock.history.get).toHaveLength(5));
+        await waitFor(() => expect(result.current.isFetching).toBe(false));
+        expect(result.current.accessLost).toBe(false);
+        expect(ids(result.current.data)).toEqual(['b', 'a']);
+      }
+    },
+  );
+});

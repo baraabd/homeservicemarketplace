@@ -169,18 +169,25 @@ export function JobMapLayer({
   lang: Lang;
   bidLabel: string;
   radiusKm: number;
-  reset: number;
+  reset: string;
   onOpen: OpenJob;
   onChoose: (ids: Set<string>) => void;
 }) {
   const map = useMap();
   const fitting = useRef(false);
+  const exploring = useRef(false);
   const [popupOpen, setPopupOpen] = useState(false);
   const [view, setView] = useState<{ zoom: number; overview: number; bounds?: LatLngBounds }>({
     zoom: DEFAULT_MAP_ZOOM,
     overview: DEFAULT_MAP_ZOOM,
   });
   useMapEvents({
+    dragstart: () => {
+      exploring.current = true;
+    },
+    zoomstart: () => {
+      if (!fitting.current) exploring.current = true;
+    },
     popupopen: () => setPopupOpen(true),
     popupclose: () => setPopupOpen(false),
     moveend: () => {
@@ -197,9 +204,14 @@ export function JobMapLayer({
     return () => observer.disconnect();
   }, [map]);
 
-  // A polling refresh with identical locations must not cancel exploration.
-  const key = jobs.map((job) => `${job.lat},${job.lng}`).join('|');
+  // New arrivals must not pull the map out from under a user exploring
+  // another district. A deliberate fit, filter, page or area change resets it.
   useEffect(() => {
+    exploring.current = false;
+  }, [reset, radiusKm]);
+  const key = useMemo(() => jobs.map((job) => `${job.lat},${job.lng}`).join('|'), [jobs]);
+  useEffect(() => {
+    if (exploring.current) return;
     // Non-animated Leaflet fits emit moveend synchronously. Capture their
     // zoom as the baseline for this provider, filter and loaded page set.
     fitting.current = true;

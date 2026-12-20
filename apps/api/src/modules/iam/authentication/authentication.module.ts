@@ -1,5 +1,6 @@
 import { AuthChannelModule } from '../../../infrastructure/auth-channel/auth-channel.module';
 import { Module } from '@nestjs/common';
+import { APP_INTERCEPTOR } from '@nestjs/core';
 import { JwtModule } from '@nestjs/jwt';
 import { PassportModule } from '@nestjs/passport';
 
@@ -21,6 +22,7 @@ import { CsrfGuard } from './guards/csrf.guard';
 import { JwtAuthGuard } from './guards/jwt-auth.guard';
 import { OptionalSessionAuthGuard } from './guards/optional-session-auth.guard';
 import { JwtStrategy } from './strategies/jwt.strategy';
+import { QueuedWriteSessionInterceptor } from './queued-write-session.interceptor';
 
 @Module({
   imports: [
@@ -56,6 +58,7 @@ import { JwtStrategy } from './strategies/jwt.strategy';
     OtpService,
     LoginAttemptService,
     SessionValidationService,
+    { provide: APP_INTERCEPTOR, useClass: QueuedWriteSessionInterceptor },
     JwtStrategy,
     JwtAuthGuard,
     OptionalSessionAuthGuard,
