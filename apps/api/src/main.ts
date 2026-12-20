@@ -17,7 +17,9 @@ import { AppConfigService } from './config/app-config.service';
 import { privateApiCacheControl } from './infrastructure/http/cache-control';
 import { configuredCorsOrigins } from './infrastructure/http/cors-policy';
 import { buildRequestBodyParser } from './infrastructure/http/request-body';
+import { REQUEST_ID_HEADER } from './infrastructure/http/request-id.middleware';
 import { PERMISSIONS_POLICY, buildHelmetOptions } from './infrastructure/http/security-headers';
+import { RealtimeIncidentReporter } from './modules/realtime/realtime-incident-reporter';
 import { RealtimeSocketAdapter } from './modules/realtime/realtime-socket.adapter';
 
 async function bootstrap(): Promise<void> {
@@ -117,7 +119,14 @@ async function bootstrap(): Promise<void> {
       credentials: true,
       // The authenticated evidence reader preserves the server-sanitized
       // filename when the Admin app is served from a different origin.
-      exposedHeaders: ['Content-Disposition', 'X-Receipt-Inspection-Id', 'X-Access-TTL-Seconds'],
+      // A cross-origin browser can also distinguish an observed API failure
+      // from an uncorrelated upstream gateway response, including binary reads.
+      exposedHeaders: [
+        'Content-Disposition',
+        'X-Receipt-Inspection-Id',
+        'X-Access-TTL-Seconds',
+        REQUEST_ID_HEADER,
+      ],
     });
     bootstrapLogger.log(
       `CORS: ${origins.length > 0 ? `allowlist=[${origins.join(', ')}]` : corsOrigin === false ? 'blocked (production, no allowlist)' : 'reflect-any (dev fallback)'}`,
@@ -134,7 +143,7 @@ async function bootstrap(): Promise<void> {
       // shared RedisService: this runs BEFORE app.listen() triggers Nest's
       // onModuleInit, so RedisService has not connected yet and any readiness
       // check against it would always be false here.
-      const wsAdapter = new RealtimeSocketAdapter(app, config);
+      const wsAdapter = new RealtimeSocketAdapter(app, config, app.get(RealtimeIncidentReporter));
       await wsAdapter.connectToRedis();
       app.useWebSocketAdapter(wsAdapter);
       // Close the pub/sub pair on a graceful shutdown so SIGTERM does not

@@ -6,6 +6,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 import { api } from '../../../../lib/api';
 import * as portfolioApi from '../../../../lib/provider/provider-portfolio-api';
+import { observeHandledFailures } from '../../../../lib/technical/technical-handled';
 import { providerQueryKeys } from '../../../../lib/provider/query-keys';
 import { LanguageProvider } from '../../../i18n/LanguageContext';
 import { PublicProfileTaskScreen } from './PublicProfileTaskScreen';
@@ -484,6 +485,32 @@ describe('the portfolio', () => {
     expect(screen.getByText(EN.previewLoadFailed)).toBeVisible();
     expect(screen.getByRole('checkbox')).not.toBeChecked();
     expect(mock.history.post).toHaveLength(0);
+  });
+
+  it('reports a local object URL failure without exposing selected file data or starting an upload', async () => {
+    stubPreviews();
+    vi.mocked(URL.createObjectURL).mockImplementationOnce(() => {
+      throw new Error('private');
+    });
+    renderScreen(DRAFT(), 'en', true, 'portfolio');
+    const input = await screen.findByTestId('portfolio-file-input');
+    await waitFor(() => expect(input).toBeEnabled());
+    const observe = vi.fn();
+    const detach = observeHandledFailures(observe);
+    try {
+      fireEvent.change(input, {
+        target: { files: [new File(['private'], 'private.jpg', { type: 'image/jpeg' })] },
+      });
+    } finally {
+      detach();
+    }
+    expect(screen.getByText(EN.previewLoadFailed)).toBeVisible();
+    expect(mock.history.post).toHaveLength(0);
+    expect(observe).toHaveBeenCalledWith(
+      expect.objectContaining({ operation: 'asset_load' }),
+      expect.any(Object),
+    );
+    expect(JSON.stringify(observe.mock.calls)).not.toContain('private');
   });
 
   it('shows transfer progress and releases the local preview only after attachment succeeds', async () => {

@@ -7,6 +7,7 @@ import type {
   SubmitBidRequest,
 } from '@homeservicemarketplace/contracts';
 
+import { flattenProviderPages } from '../../../lib/provider/flatten-provider-pages';
 import { providerQueryKeys } from '../../../lib/provider/query-keys';
 import { listMyBids, submitBid, withdrawBid } from '../../../lib/provider/provider-bids-api';
 
@@ -36,23 +37,7 @@ export function useMyBidPages(filters: Pick<ListMyBidsQuery, 'status'> = {}) {
  *  once and reported: the cursor contract (owner-scoped, id-keyed, stable
  *  order — provider-my-bids.integration.spec.ts) says it cannot happen. */
 export function flattenBidPages(pages: readonly ListMyBidsResponse[] | undefined): MyBidSummary[] {
-  const seen = new Set<string>();
-  const items: MyBidSummary[] = [];
-  let duplicates = 0;
-  for (const page of pages ?? []) {
-    for (const item of page.items) {
-      if (seen.has(item.id)) {
-        duplicates += 1;
-        continue;
-      }
-      seen.add(item.id);
-      items.push(item);
-    }
-  }
-  if (duplicates > 0) {
-    console.error('provider bids: the server returned overlapping pages', { duplicates });
-  }
-  return items;
+  return flattenProviderPages(pages, 'bids');
 }
 
 export function useSubmitBid() {

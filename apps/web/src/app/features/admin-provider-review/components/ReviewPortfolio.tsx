@@ -245,7 +245,10 @@ export function ReviewPortfolio({
             alt={selected?.description || selected?.title || t.openImage}
             className="ar-inspected-image"
             onLoad={() => setRenderedImage({ url: image.url!, failed: false })}
-            onError={() => setRenderedImage({ url: image.url!, failed: true })}
+            onError={() => {
+              image.reportDecodeFailure?.();
+              setRenderedImage({ url: image.url!, failed: true });
+            }}
           />
         ) : image?.failed || imageRenderFailed ? (
           <ReviewBanner role="alert" tone="danger">

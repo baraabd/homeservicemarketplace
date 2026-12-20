@@ -1,3 +1,4 @@
+import { onActionFailure } from '../../../lib/technical/technical-handled';
 import { useEffect, useState } from 'react';
 import { ZoomIn } from 'lucide-react';
 import { RequestPhotoViewer } from '../../components/ds/RequestPhotoViewer';
@@ -38,9 +39,12 @@ function PrivateImage({ proof, fetchImage, onInspected }: PreviewProps) {
         preview = URL.createObjectURL(blob);
         setUrl(preview);
       })
-      .catch(() => {
-        if (!request.signal.aborted) setFailed(true);
-      });
+      .catch(
+        onActionFailure(
+          () => !request.signal.aborted,
+          () => setFailed(true),
+        ),
+      );
     return () => {
       request.abort();
       if (preview) URL.revokeObjectURL(preview);

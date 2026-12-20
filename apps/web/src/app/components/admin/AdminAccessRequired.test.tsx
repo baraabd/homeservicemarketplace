@@ -76,7 +76,8 @@ it('shows Arabic provider status and safely retries a read without posting', asy
   localStorage.setItem('hsm.lang', 'ar');
   mock
     .onGet(path)
-    .replyOnce(503)
+    // This failure reached the API. Its incident already has a server reference.
+    .replyOnce(503, { error: { code: 'DEPENDENCY_UNAVAILABLE', requestId: 'access-read' } })
     .onGet(path)
     .reply(200, { hasAdminRole: false, isPending: true, canSubmit: false });
   open('provider');

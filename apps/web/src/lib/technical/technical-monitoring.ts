@@ -1,77 +1,48 @@
 import type {
   TechnicalIncidentDiagnostics,
   TechnicalIncidentReportRequest,
-  TechnicalOnboardingStep,
   TechnicalOperation,
 } from '@homeservicemarketplace/contracts';
 import { isAxiosError } from 'axios';
-import { api } from '../api';
+import { postTechnicalReport } from '../api';
 import { authRequestScope, isLocallySignedOut } from '../auth-session-boundary';
 import {
   TECHNICAL_FAILURE_EVENT,
   currentOnboardingStep,
   currentTechnicalApplication,
   technicalApplication,
-  observeRenderFailures,
+  technicalMetadata,
   technicalRoute,
   type TechnicalFailureEvent,
 } from './technical-events';
+import { observeHandledFailures } from './technical-handled';
+import { observeRuntimeFailures } from './technical-runtime';
+import { observeAssetFailures } from './technical-assets';
 import { runtimeDiagnostics, transportDiagnostics } from './technical-diagnostics';
 
 export function technicalOperation(route: string, method?: string): TechnicalOperation {
-  if (route.startsWith('/v1/me/request-intakes')) {
-    if (route.endsWith('/assist')) return 'request_intake_assist';
-    if (route.endsWith('/review')) return 'request_intake_review';
-    if (['post', 'patch'].includes(method?.toLowerCase() ?? '')) return 'request_intake_save';
-  }
-  if (['/v1/requests', '/v1/me/requests'].includes(route) && method?.toLowerCase() === 'post')
-    return 'request_publish';
-  if (route === '/v1/media/request-attachments/finalize') return 'request_media_confirm';
-  if (route === '/v1/media/presigned-url' || route === '/v1/media/request-attachments/upload')
-    return 'request_media_upload';
-  return 'api_request';
+  // The uploader supplies an explicit operation for portfolio and avatar presigns.
+  if (route === '/v1/media/presigned-url') return 'request_media_upload';
+  return technicalMetadata.routes[`${method?.toUpperCase()} ${route}`] ?? 'api_request';
 }
 
 const MAX_PENDING = 20;
 const DUPLICATE_WINDOW = 60_000;
+const FAILURE_CODES = new Set([
+  'NETWORK_ERROR',
+  'REQUEST_TIMEOUT',
+  'UPLOAD_NETWORK_ERROR',
+  'UPLOAD_FAILED',
+  'CLIENT_RUNTIME_ERROR',
+  'CLIENT_UNHANDLED_REJECTION',
+  'DEPENDENCY_UNAVAILABLE',
+]);
 
-// This observer also starts on the public selector after session restoration.
-// Keep its runtime independent of the server's CommonJS contracts barrel. The
-// exhaustive records make a changed shared union require an explicit review of
-// this browser metadata boundary; only own keys are accepted from CustomEvents.
-const ONBOARDING_STEPS = {
-  BASIC_INFO: true,
-  SERVICES: true,
-  WORK_AREA: true,
-  WORKING_HOURS: true,
-  PORTFOLIO: true,
-  PUBLIC_PROFILE: true,
-  REVIEW_SUBMISSION: true,
-  IDENTITY: true,
-  LOCATION: true,
-  SPECIALTIES: true,
-  EXPERIENCE: true,
-  AVAILABILITY: true,
-  PROFILE: true,
-  CONSENT: true,
-  REVIEW: true,
-} as const satisfies Record<TechnicalOnboardingStep, true>;
-const OPERATIONS = {
-  portfolio_upload: true,
-  portfolio_save: true,
-  availability_save: true,
-  public_profile_save: true,
-  onboarding_save: true,
-  onboarding_submit: true,
-  api_request: true,
-  page_render: true,
-  request_intake_save: true,
-  request_intake_assist: true,
-  request_intake_review: true,
-  request_publish: true,
-  request_media_upload: true,
-  request_media_confirm: true,
-} as const satisfies Record<TechnicalOperation, true>;
+function serverStatus(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 500 && value <= 599
+    ? value
+    : undefined;
+}
 
 /**
  * One bounded observer per authenticated identity. Only fixed diagnostic metadata
@@ -96,25 +67,24 @@ export function attachTechnicalMonitoring(): () => void {
     sending = true;
     const controller = abort;
     const currentFlight = () => controller === abort && current();
-    let delivered = false;
+    let advance = false;
     try {
       const report = pending[0];
-      await api.post('/v1/technical/incidents/report', report, {
-        timeout: 5000,
-        signal: controller.signal,
-      });
+      await postTechnicalReport(report, 'background', controller.signal);
       if (currentFlight()) {
         pending.shift();
-        delivered = true;
+        advance = true;
       }
     } catch (failure) {
       if (
         currentFlight() &&
         isAxiosError(failure) &&
         failure.response &&
-        [400, 403, 404, 422].includes(failure.response.status)
-      )
+        [400, 401, 403, 404, 422].includes(failure.response.status)
+      ) {
         pending.shift();
+        advance = true;
+      }
       // The next online/timer event retries a bounded metadata item. Never report
       // the reporting endpoint, expose its failure, or interfere with navigation.
     } finally {
@@ -122,7 +92,7 @@ export function attachTechnicalMonitoring(): () => void {
       // restored page's queue or release its newer request's send lock.
       if (controller === abort) {
         sending = false;
-        if (delivered && pending.length) void flush();
+        if (advance && pending.length) void flush();
       }
     }
   };
@@ -137,16 +107,18 @@ export function attachTechnicalMonitoring(): () => void {
       technicalApplication(candidate.application) ?? currentTechnicalApplication();
     const operation =
       typeof candidate.operation === 'string' &&
-      Object.prototype.hasOwnProperty.call(OPERATIONS, candidate.operation)
+      technicalMetadata.operations.includes(candidate.operation)
         ? candidate.operation === 'api_request'
           ? technicalOperation(route, diagnostics.method)
           : candidate.operation
         : undefined;
     const onboardingStep =
       typeof candidate.onboardingStep === 'string' &&
-      Object.prototype.hasOwnProperty.call(ONBOARDING_STEPS, candidate.onboardingStep)
+      technicalMetadata.steps.includes(candidate.onboardingStep)
         ? candidate.onboardingStep
         : undefined;
+    const statusCode = serverStatus(candidate.statusCode);
+    if (candidate.code === 'DEPENDENCY_UNAVAILABLE' && !statusCode) return;
     const key = [
       application,
       candidate.code,
@@ -159,6 +131,7 @@ export function attachTechnicalMonitoring(): () => void {
       diagnostics.script,
       diagnostics.line,
       diagnostics.column,
+      statusCode,
     ].join(':');
     if (seen.has(key) || pending.length >= MAX_PENDING || seen.size >= 100) return;
     seen.set(key, now);
@@ -171,36 +144,27 @@ export function attachTechnicalMonitoring(): () => void {
       operation,
       diagnostics,
       onboardingStep,
-      requestId: crypto.randomUUID(),
-      statusCode:
-        Number.isInteger(candidate.statusCode) &&
-        candidate.statusCode! >= 500 &&
-        candidate.statusCode! <= 599
-          ? candidate.statusCode
-          : undefined,
+      requestId: crypto.randomUUID?.(),
+      statusCode,
     });
     void flush();
   };
 
   const reportFailure = (event: Event) => {
     const detail = (event as CustomEvent<TechnicalFailureEvent>).detail;
-    if (
-      detail &&
-      [
-        'NETWORK_ERROR',
-        'REQUEST_TIMEOUT',
-        'UPLOAD_NETWORK_ERROR',
-        'UPLOAD_FAILED',
-        'CLIENT_RUNTIME_ERROR',
-        'CLIENT_UNHANDLED_REJECTION',
-      ].includes(detail.code)
-    )
-      queue(detail, transportDiagnostics(detail));
+    if (detail && FAILURE_CODES.has(detail.code)) queue(detail, transportDiagnostics(detail));
   };
+  // A caught query error can also surface at a render boundary or as a rejected
+  // promise. Weak identity tracking ends with this observer's session.
+  const reported = new WeakSet<object>();
   const reportRuntime = (error: unknown, source: 'boundary' | 'rejection' | ErrorEvent) => {
     if (!current()) return;
     const diagnostics = runtimeDiagnostics(error, source);
     if (!diagnostics?.page) return;
+    if (error && typeof error === 'object') {
+      if (reported.has(error)) return;
+      reported.add(error);
+    }
     queue(
       {
         source: 'FRONTEND',
@@ -212,9 +176,9 @@ export function attachTechnicalMonitoring(): () => void {
       diagnostics,
     );
   };
-  const detachBoundary = observeRenderFailures((error) => reportRuntime(error, 'boundary'));
-  const runtimeError = (event: ErrorEvent) => reportRuntime(event.error, event);
-  const rejection = (event: PromiseRejectionEvent) => reportRuntime(event.reason, 'rejection');
+  const detachRuntime = observeRuntimeFailures(reportRuntime);
+  const detachHandled = observeHandledFailures(queue, reported);
+  const detachAssets = observeAssetFailures(queue);
   const retry = () => {
     void flush();
   };
@@ -272,8 +236,6 @@ export function attachTechnicalMonitoring(): () => void {
     });
   };
   window.addEventListener(TECHNICAL_FAILURE_EVENT, reportFailure);
-  window.addEventListener('error', runtimeError);
-  window.addEventListener('unhandledrejection', rejection);
   window.addEventListener('online', retry);
   // WebKit can reject pending GETs before pagehide. Fence their diagnostics at
   // the earlier event without preventing navigation or requesting a dialog.
@@ -285,15 +247,15 @@ export function attachTechnicalMonitoring(): () => void {
   const timer = window.setInterval(retry, 30_000);
   return () => {
     active = false;
-    detachBoundary();
+    detachRuntime();
+    detachHandled();
+    detachAssets();
     cancelResumeFrame();
     abort.abort();
     pending.length = 0;
     seen.clear();
     window.clearInterval(timer);
     window.removeEventListener(TECHNICAL_FAILURE_EVENT, reportFailure);
-    window.removeEventListener('error', runtimeError);
-    window.removeEventListener('unhandledrejection', rejection);
     window.removeEventListener('online', retry);
     window.removeEventListener('beforeunload', suspend);
     window.removeEventListener('pagehide', pagehide);

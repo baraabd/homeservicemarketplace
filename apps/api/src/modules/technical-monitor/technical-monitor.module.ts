@@ -10,11 +10,17 @@ import {
   TechnicalAuthController,
   TechnicalIncidentsController,
 } from './technical-monitor.controller';
+import { TechnicalStartupController } from './technical-startup.controller';
 import { TechnicalStaffGuard } from './technical-staff.guard';
 
 @Module({
   imports: [AuthenticationModule, AuthorizationModule, AuditModule, TechnicalIncidentsModule],
-  controllers: [TechnicalAuthController, TechnicalIncidentsController, TechnicalAccountsController],
+  controllers: [
+    TechnicalAuthController,
+    TechnicalIncidentsController,
+    TechnicalAccountsController,
+    TechnicalStartupController,
+  ],
   providers: [TechnicalAuthService, TechnicalStaffGuard, CurrentAdminGuard],
 })
 export class TechnicalMonitorModule {}

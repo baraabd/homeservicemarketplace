@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
+import { watchClientAction } from '../../../lib/technical/technical-handled';
 import type {
   ConversationSummary,
   CreateConversationResponse,
@@ -92,6 +93,7 @@ export function useOpenConversation(
           setScoped({ scopeId, state: { kind: 'idle' } });
         }
       };
+      const report = watchClientAction();
       try {
         const { conversation } = await request(target);
         if (!stillWanted()) return settle();
@@ -115,6 +117,7 @@ export function useOpenConversation(
         else onOpened(conversation, target);
       } catch (error) {
         if (!stillWanted()) return settle();
+        report(error);
         setScoped({ scopeId, state: { kind: 'failed', targetId: target, error: classify(error) } });
       } finally {
         if (attempt.current === mine) inFlight.current = null;

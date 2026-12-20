@@ -1,3 +1,4 @@
+import { onActionFailure } from '../../../../lib/technical/technical-handled';
 import { useEffect, useMemo, useState } from 'react';
 import { api } from '../../../../lib/api';
 import { requestStatus } from '../api';
@@ -63,10 +64,13 @@ export function useIdentityPreview(documentId: string, allowed: boolean, attempt
           publish({ status: 'expired' });
         }, IDENTITY_PREVIEW_LIFETIME_MS);
       })
-      .catch((failure: unknown) => {
-        if (controller.signal.aborted) return;
-        publish({ status: requestStatus(failure) === 401 ? 'sessionExpired' : 'unavailable' });
-      });
+      .catch(
+        onActionFailure(
+          () => !controller.signal.aborted,
+          (failure) =>
+            publish({ status: requestStatus(failure) === 401 ? 'sessionExpired' : 'unavailable' }),
+        ),
+      );
     return () => {
       window.removeEventListener('auth:session-expired', expired);
       release();

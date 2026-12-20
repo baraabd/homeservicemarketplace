@@ -1,3 +1,4 @@
+import { onActionFailure } from '../../../../lib/technical/technical-handled';
 import { useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { CaseModal } from '../../case-ui/CaseModal';
@@ -41,9 +42,12 @@ export function EvidenceViewer({
         setBlob(data);
         setUrl(objectUrl);
       })
-      .catch(() => {
-        if (!disposed) setError(true);
-      });
+      .catch(
+        onActionFailure(
+          () => !disposed,
+          () => setError(true),
+        ),
+      );
     return () => {
       disposed = true;
       if (objectUrl) URL.revokeObjectURL(objectUrl);

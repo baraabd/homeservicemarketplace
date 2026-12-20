@@ -1,6 +1,7 @@
 import type { ProviderOnboardingDraftView } from '@homeservicemarketplace/contracts';
 
 import { api } from '../api';
+import { putSignedImage } from '../signed-upload';
 
 // Sprint 9B.17 — the avatar upload pipeline, client side.
 //
@@ -68,42 +69,19 @@ export function putAvatarBytes(
   uploadUrl: string,
   options: { onProgress?: (fraction: number) => void; signal?: AbortSignal } = {},
 ): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    xhr.open('PUT', uploadUrl, true);
-    // The presigned URL was issued for THIS exact content type; both backends
-    // reject a PUT whose header disagrees with the signed value.
-    xhr.setRequestHeader('Content-Type', blob.type);
-    xhr.setRequestHeader('If-None-Match', '*');
-
-    xhr.upload.onprogress = (event) => {
-      if (!event.lengthComputable) return;
-      options.onProgress?.(event.loaded / event.total);
-    };
-
-    xhr.onload = () => {
-      if (xhr.status >= 200 && xhr.status < 300) {
-        options.onProgress?.(1);
-        resolve();
-        return;
-      }
-      // The body is an XML envelope on S3 and JSON locally. Neither is useful
-      // to a provider, and echoing it would put backend detail on screen.
-      reject(new Error(`upload-failed-${xhr.status}`));
-    };
-    xhr.onerror = () => reject(new Error('upload-network'));
-    xhr.onabort = () => reject(new DOMException('aborted', 'AbortError'));
-
-    if (options.signal) {
-      if (options.signal.aborted) {
-        xhr.abort();
-        return;
-      }
-      options.signal.addEventListener('abort', () => xhr.abort(), { once: true });
-    }
-
-    xhr.send(blob);
-  });
+  return putSignedImage(
+    'avatar_upload',
+    uploadUrl,
+    blob,
+    (outcome) => {
+      if (outcome.kind === 'cancel') return new DOMException('aborted', 'AbortError');
+      const message =
+        outcome.kind === 'http' ? `upload-failed-${outcome.status}` : `upload-${outcome.kind}`;
+      return Object.assign(new Error(message), { name: 'AvatarUploadError' });
+    },
+    options.onProgress,
+    options.signal,
+  ).then(() => options.onProgress?.(1));
 }
 
 /**

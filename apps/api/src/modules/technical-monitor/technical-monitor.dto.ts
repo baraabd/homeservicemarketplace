@@ -122,7 +122,7 @@ export class ReportTechnicalIncidentDto implements TechnicalIncidentReportReques
   @IsIn(TECHNICAL_APPLICATIONS)
   application?: TechnicalIncidentReportRequest['application'];
   @IsIn(TECHNICAL_ERROR_CODES) code!: TechnicalIncidentReportRequest['code'];
-  @IsString() @Length(1, 240) @Matches(/^\/(?!\/)/) route!: string;
+  @IsString() @Length(1, 240) @Matches(/^\/(?!\/|startup(?:[/?#]|$))/) route!: string;
   @IsOptional() @IsIn(TECHNICAL_OPERATIONS) operation?: TechnicalIncidentReportRequest['operation'];
   @IsOptional()
   @IsIn(TECHNICAL_ONBOARDING_STEPS)

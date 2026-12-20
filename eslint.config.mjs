@@ -5,6 +5,9 @@ import reactHooks from 'eslint-plugin-react-hooks';
 import reactRefresh from 'eslint-plugin-react-refresh';
 import eslintConfigPrettier from 'eslint-config-prettier';
 
+const transportMessage =
+  'Use the monitored API or realtime client. Register and test new direct transports in their adapter.';
+
 export default tseslint.config(
   {
     ignores: [
@@ -102,6 +105,47 @@ export default tseslint.config(
       'react-hooks/exhaustive-deps': 'warn',
 
       'react-refresh/only-export-components': ['warn', { allowConstantExport: true }],
+    },
+  },
+
+  // Keep the incident observers on the path of future app requests.
+  // Startup reporting deliberately uses an isolated, non-recursive transport.
+  {
+    files: ['apps/web/src/**/*.{ts,tsx}'],
+    ignores: [
+      '**/*.test.{ts,tsx}',
+      '**/__tests__/**',
+      'apps/web/src/lib/api.ts',
+      'apps/web/src/lib/media-api.ts',
+      'apps/web/src/lib/signed-upload.ts',
+      'apps/web/src/lib/reverse-geocode.ts',
+      'apps/web/src/lib/realtime/socket-client.ts',
+      'apps/web/src/lib/voice/voice-media.ts',
+      'apps/web/src/lib/technical/technical-startup.ts',
+    ],
+    rules: {
+      'no-restricted-globals': [
+        'error',
+        {
+          checkGlobalObject: true,
+          globals: ['fetch', 'XMLHttpRequest', 'WebSocket', 'EventSource', 'RTCPeerConnection'].map(
+            (name) => ({ name, message: transportMessage }),
+          ),
+        },
+      ],
+      '@typescript-eslint/no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            {
+              name: 'axios',
+              importNames: ['default', 'Axios', 'create', 'request'],
+              message: transportMessage,
+            },
+            { name: 'socket.io-client', allowTypeImports: true, message: transportMessage },
+          ],
+        },
+      ],
     },
   },
 

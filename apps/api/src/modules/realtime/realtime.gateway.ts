@@ -5,6 +5,7 @@ import {
   OnModuleDestroy,
   Optional,
   UseFilters,
+  UnauthorizedException,
 } from '@nestjs/common';
 import {
   ConnectedSocket,
@@ -36,6 +37,7 @@ import { SessionValidationService } from '../iam/authentication/services/session
 import { authCookieNames } from '../iam/authentication/helpers/cookies';
 import { VoiceChannel } from './voice-channel';
 import { VoiceSignalingService } from './voice-signaling.service';
+import { RealtimeIncidentReporter } from './realtime-incident-reporter';
 import { ConversationParticipantGate } from './conversation-participant.gate';
 import type { ConversationReceipt } from './conversation-participant.gate';
 import {
@@ -70,7 +72,12 @@ const INTERNAL_DELIVERY_EVENT = 'hsm.realtime.delivery.v1';
 @Catch()
 class GatewayExceptionFilter extends BaseWsExceptionFilter {
   private readonly log = new Logger('RealtimeGateway.exception');
+  constructor(@Optional() private readonly incidents?: RealtimeIncidentReporter) {
+    super();
+  }
+
   catch(exception: unknown, host: ArgumentsHost): void {
+    this.incidents?.capture('delivery', exception);
     const client = host.switchToWs().getClient<Socket>();
     const code =
       exception instanceof WsException
@@ -121,7 +128,7 @@ export const providerConversationsRoom = (providerProfileId: string): string =>
  * internal signal: EACH receiving replica authorizes its local recipients
  * before writing a packet. Ordinary room broadcasts would bypass async auth
  * on the receiving replica after a missed revocation notification. */
-@UseFilters(new GatewayExceptionFilter())
+@UseFilters(GatewayExceptionFilter)
 @WebSocketGateway({ transports: ['websocket', 'polling'] })
 export class RealtimeGateway
   implements OnGatewayInit, OnGatewayConnection, OnGatewayDisconnect, OnModuleDestroy
@@ -151,12 +158,13 @@ export class RealtimeGateway
     private readonly securityEvents: SecurityEventsBus,
     private readonly supportGate: SupportParticipantGate,
     @Optional() private readonly calls?: VoiceSignalingService,
+    @Optional() private readonly incidents?: RealtimeIncidentReporter,
   ) {}
 
   afterInit(server: Server): void {
     this.server = server;
     if (this.calls) {
-      this.voice = new VoiceChannel(this.calls, server, this.clients, async (client) => {
+      const authenticated = async (client: Socket) => {
         if (!client.connected || !this.transportReady()) return false;
         try {
           await this.assertSocketSession(client);
@@ -167,7 +175,14 @@ export class RealtimeGateway
           this.reject(client, 'AUTH_INVALID_CREDENTIALS');
           return false;
         }
-      });
+      };
+      this.voice = new VoiceChannel(
+        this.calls,
+        server,
+        this.clients,
+        authenticated,
+        this.incidents,
+      );
     }
     server.on(INTERNAL_DELIVERY_EVENT, (room: unknown, event: unknown) => {
       this.enqueueLocal(room, event);
@@ -223,6 +238,7 @@ export class RealtimeGateway
       await this.server.in(room).disconnectSockets(true);
     } catch {
       // The mutation already committed. Per-delivery DB auth is the backstop.
+      this.incidents?.capture('delivery');
       this.log.warn({ msg: 'socket.room.disconnect.failed' });
     }
   }
@@ -238,6 +254,7 @@ export class RealtimeGateway
         await socket.leave(marker);
       }
     } catch {
+      this.incidents?.capture('delivery');
       this.log.warn({ msg: 'socket.provider-conversations.leave.failed' });
     }
   }
@@ -247,6 +264,7 @@ export class RealtimeGateway
     try {
       await this.server.in(room).socketsLeave(room);
     } catch {
+      this.incidents?.capture('delivery');
       this.log.warn({ msg: 'socket.room.leave.failed' });
     }
   }
@@ -365,16 +383,25 @@ export class RealtimeGateway
         recovery: { mode: 'rest', required: true, maxWindow: 200 },
       };
       client.emit('connection.ack', ack);
-    } catch {
+    } catch (error) {
+      if (client.connected) this.incidents?.capture('connection', error);
       await transport.release(data.userId, client.id);
       this.reject(client, 'AUTH_INVALID_CREDENTIALS');
     }
   }
 
   private reject(client: Socket, code: string): void {
+    if (code === 'REALTIME_BACKPRESSURE') this.incidents?.capture('delivery');
     client.emit('error', { code });
     client.disconnect(true);
     this.handleDisconnect(client);
+  }
+
+  private rejectFailedDelivery(client: Socket, error: unknown) {
+    this.incidents?.capture('delivery', error);
+    const code = 'AUTH_INVALID_CREDENTIALS';
+    this.reject(client, code);
+    return { ok: false, code } as const;
   }
 
   handleDisconnect(client: Socket): void {
@@ -402,7 +429,7 @@ export class RealtimeGateway
       !data.leaseValidUntil ||
       data.leaseValidUntil <= Date.now()
     ) {
-      throw new Error('Invalid credential');
+      throw new UnauthorizedException();
     }
     await this.sessionValidation.assertSessionActive({
       userId: data.userId,
@@ -412,7 +439,7 @@ export class RealtimeGateway
     // A database wait can cross a deadline before the event-loop timer runs.
     // Recheck the signed deadline immediately after that asynchronous gate.
     if (data.expiresAt <= Date.now() || data.leaseValidUntil <= Date.now()) {
-      throw new Error('Invalid credential');
+      throw new UnauthorizedException();
     }
   }
 
@@ -471,9 +498,8 @@ export class RealtimeGateway
         await client.join(providerConversationsRoom(receipt.providerProfileId));
       }
       return { ok: true, room };
-    } catch {
-      this.reject(client, 'AUTH_INVALID_CREDENTIALS');
-      return { ok: false, code: 'AUTH_INVALID_CREDENTIALS' };
+    } catch (error) {
+      return this.rejectFailedDelivery(client, error);
     } finally {
       data.subscriptionBusy = false;
     }
@@ -520,9 +546,8 @@ export class RealtimeGateway
       }
       if (!data.joinedRooms.includes(room)) data.joinedRooms.push(room);
       return { ok: true, room };
-    } catch {
-      this.reject(client, 'AUTH_INVALID_CREDENTIALS');
-      return { ok: false, code: 'AUTH_INVALID_CREDENTIALS' };
+    } catch (error) {
+      return this.rejectFailedDelivery(client, error);
     } finally {
       if (data.pendingSupportJoin === pendingJoin) data.pendingSupportJoin = undefined;
       data.subscriptionBusy = false;
@@ -593,9 +618,8 @@ export class RealtimeGateway
       };
       this.emitToRoom(room, event);
       return { ok: true };
-    } catch {
-      this.reject(client, 'AUTH_INVALID_CREDENTIALS');
-      return { ok: false, code: 'AUTH_INVALID_CREDENTIALS' };
+    } catch (error) {
+      return this.rejectFailedDelivery(client, error);
     } finally {
       data.typingBusy = false;
     }
@@ -746,8 +770,8 @@ export class RealtimeGateway
       // Volatile events do not pile up in an unwritable Engine.IO transport;
       // the bounded REST recovery cadence covers missed accelerations.
       client.volatile.emit('realtime.event', event);
-    } catch {
-      this.reject(client, 'AUTH_INVALID_CREDENTIALS');
+    } catch (error) {
+      this.rejectFailedDelivery(client, error);
     }
   }
 
@@ -780,7 +804,8 @@ export class RealtimeGateway
                 await client.leave(providerRoom(data.providerProfileId));
               }
               // Membership/capability is additionally checked on every packet.
-            } catch {
+            } catch (error) {
+              this.incidents?.capture('connection', error);
               this.reject(client, 'AUTH_INVALID_CREDENTIALS');
             }
           }),

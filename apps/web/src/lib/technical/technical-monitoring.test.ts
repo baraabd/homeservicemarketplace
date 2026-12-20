@@ -65,6 +65,15 @@ describe('technical diagnostic metadata boundaries', () => {
     );
     expect(currentOnboardingStep('/provider/onboarding/WORKING_HOURS')).toBe('WORKING_HOURS');
     expect(currentOnboardingStep('/home')).toBeUndefined();
+    for (const step of ['BASICS_IDENTITY', 'SERVICES_EXPERIENCE']) {
+      const path = `/provider/onboarding/${step}`;
+      expect(technicalRoute(path)).toBe(path);
+      expect(currentOnboardingStep(path)).toBe(step);
+    }
+    expect(
+      technicalRoute('/v1/media/uploads/avatars/account/avatar.png?sig=' + 'x'.repeat(2300)),
+    ).toBe('/v1/media/uploads/avatar');
+    expect(technicalRoute('/v1/technical/incidents/startup')).toBeNull();
     expect(technicalRoute('/v1/me/request-intakes/private-draft-id/assist?key=private')).toBe(
       '/v1/me/request-intakes/:id/assist',
     );
@@ -156,7 +165,9 @@ describe('authenticated best-effort reporting', () => {
   it('retains every shared operation and onboarding step through the browser metadata boundary', async () => {
     mock.onPost('/v1/technical/incidents/report').reply(202, { incidentId: 'incident-metadata' });
     detach = attachTechnicalMonitoring();
-    for (const [index, onboardingStep] of TECHNICAL_ONBOARDING_STEPS.entries()) {
+    const count = Math.max(TECHNICAL_ONBOARDING_STEPS.length, TECHNICAL_OPERATIONS.length);
+    for (let index = 0; index < count; index++) {
+      const onboardingStep = TECHNICAL_ONBOARDING_STEPS[index % TECHNICAL_ONBOARDING_STEPS.length];
       emitTechnicalFailure({
         source: 'FRONTEND',
         code: 'NETWORK_ERROR',
@@ -164,10 +175,15 @@ describe('authenticated best-effort reporting', () => {
         operation: TECHNICAL_OPERATIONS[index % TECHNICAL_OPERATIONS.length],
         onboardingStep,
       });
+      // Submit in batches smaller than the bounded offline queue.
+      if ((index + 1) % 10 === 0)
+        await waitFor(() => expect(mock.history.post).toHaveLength(index + 1));
     }
-    await waitFor(() => expect(mock.history.post).toHaveLength(TECHNICAL_ONBOARDING_STEPS.length));
+    await waitFor(() => expect(mock.history.post).toHaveLength(count));
     const reports = mock.history.post.map((request) => JSON.parse(request.data));
-    expect(reports.map((report) => report.onboardingStep)).toEqual([...TECHNICAL_ONBOARDING_STEPS]);
+    expect(new Set(reports.map((report) => report.onboardingStep))).toEqual(
+      new Set(TECHNICAL_ONBOARDING_STEPS),
+    );
     expect(new Set(reports.map((report) => report.operation))).toEqual(
       new Set(TECHNICAL_OPERATIONS),
     );
@@ -295,6 +311,56 @@ describe('authenticated best-effort reporting', () => {
     expect(body.diagnostics).toEqual({ page: '/home/:id', online: true });
     expect(JSON.stringify(body)).not.toContain('private');
   });
+  it('continues past a refused diagnostic without refreshing credentials or ending the session', async () => {
+    const expired = vi.fn();
+    window.addEventListener('auth:session-expired', expired);
+    try {
+      mock
+        .onPost('/v1/technical/incidents/report')
+        .replyOnce(401)
+        .onPost('/v1/technical/incidents/report')
+        .reply(202, {});
+      detach = attachTechnicalMonitoring();
+      for (const route of ['/v1/technical/accounts', '/v1/me/bookings'])
+        captureTechnicalTransportFailure({ url: route, hasResponse: false, cancelled: false });
+      await waitFor(() => expect(mock.history.post).toHaveLength(2));
+      expect(mock.history.post.map((request) => JSON.parse(request.data).route)).toEqual([
+        '/v1/technical/accounts',
+        '/v1/me/bookings',
+      ]);
+      expect(expired).not.toHaveBeenCalled();
+    } finally {
+      window.removeEventListener('auth:session-expired', expired);
+    }
+  });
+
+  it('captures only first-party resource failures and never sends file names, signed URLs or DOM text', async () => {
+    mock.onPost('/v1/technical/incidents/report').reply(202, {});
+    detach = attachTechnicalMonitoring();
+    const image = document.createElement('img');
+    document.body.append(image);
+    try {
+      for (const src of [
+        'https://tiles.invalid/assets/tile.png',
+        'blob:private',
+        '/assets/private-file.png?sig=private',
+      ]) {
+        image.src = src;
+        image.dispatchEvent(new Event('error'));
+      }
+      await waitFor(() => expect(mock.history.post).toHaveLength(1));
+      expect(JSON.parse(mock.history.post[0].data)).toMatchObject({
+        operation: 'asset_load',
+        route: '/assets',
+        diagnostics: { page: '/home' },
+        application: 'SEEKER',
+      });
+      expect(mock.history.post[0].data).not.toMatch(/private|file|sig=|tiles/);
+    } finally {
+      image.remove();
+    }
+  });
+
   it('does not create a recursive incident when the reporting service fails', async () => {
     mock.onPost('/v1/technical/incidents/report').networkError();
     detach = attachTechnicalMonitoring();

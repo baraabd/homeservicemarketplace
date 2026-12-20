@@ -1,9 +1,13 @@
+import { attachTechnicalMonitoring } from './technical/technical-monitoring';
+import { attachCredentialFreeMonitoring } from './technical/technical-guest';
 import { isTechnicalOnlySession } from './technical-access';
+import { monitorQueryFailures } from './technical/technical-handled';
 import {
   createContext,
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type ReactNode,
@@ -49,7 +53,7 @@ import { useRealtimeSocket } from './realtime/use-realtime-socket';
 //   render its own cache by construction, eliminating the leak class
 //   without per-test `queryClient.clear()` plumbing.
 export function createAuthQueryClient(): QueryClient {
-  return new QueryClient({
+  const client = new QueryClient({
     defaultOptions: {
       queries: {
         staleTime: 5 * 60 * 1000, // 5 min
@@ -61,6 +65,8 @@ export function createAuthQueryClient(): QueryClient {
       },
     },
   });
+  monitorQueryFailures(client);
+  return client;
 }
 
 // ─── Auth context ────────────────────────────────────────────────────────────
@@ -143,18 +149,15 @@ function AuthProviderInner({ children }: { children: ReactNode }) {
   });
 
   const technicalUser = isTechnicalOnlySession(user?.roles);
-  useEffect(() => {
-    if (!user?.id || technicalUser) return;
-    let active = true;
-    let detach: (() => void) | undefined;
-    void import('./technical/technical-monitoring')
-      .then((module) => {
-        if (active) detach = module.attachTechnicalMonitoring();
-      })
-      .catch(() => undefined);
+  // Attach before child effects can fail their first request. A change of
+  // identity disposes the previous observer and its pending diagnostics.
+  useLayoutEffect(() => {
+    if (technicalUser) return;
+    const detachAuth = attachCredentialFreeMonitoring(user?.id ? 'authenticated' : 'guest');
+    const detachApp = user?.id ? attachTechnicalMonitoring() : undefined;
     return () => {
-      active = false;
-      detach?.();
+      detachAuth();
+      detachApp?.();
     };
   }, [user?.id, technicalUser]);
 

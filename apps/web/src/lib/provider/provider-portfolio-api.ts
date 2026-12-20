@@ -7,6 +7,8 @@ import type {
 } from '@homeservicemarketplace/contracts';
 
 import { api } from '../api';
+import { putSignedImage } from '../signed-upload';
+import { watchClientAction } from '../technical/technical-handled';
 
 // Sprint 9B.10 — typed wrappers around /v1/me/provider/portfolio.
 //
@@ -124,10 +126,12 @@ function uploadFailureCode(status: number, responseText: string): PortfolioUploa
  * the whole reason the upload path is not a path-traversal vector.
  */
 export async function preparePortfolioUpload(file: File): Promise<PreparedPortfolioUpload> {
+  const route = '/v1/media/presigned-url';
+  const report = watchClientAction('portfolio_upload', route);
   const { data } = await api.post<{
     items: Array<{ uploadUrl: string; fileUrl: string; expiresAt: string }>;
   }>(
-    '/v1/media/presigned-url',
+    route,
     {
       purpose: 'portfolio',
       items: [{ contentType: file.type, sizeBytes: file.size }],
@@ -135,7 +139,12 @@ export async function preparePortfolioUpload(file: File): Promise<PreparedPortfo
     { headers: { 'X-Onboarding-Step': 'PORTFOLIO' } },
   );
 
-  const item = data.items[0];
+  const item = data?.items?.[0];
+  if (!item || typeof item.fileUrl !== 'string' || typeof item.uploadUrl !== 'string') {
+    const error = new Error('Invalid portfolio upload reservation.');
+    report(error);
+    throw error;
+  }
   return {
     uploadUrl: item.uploadUrl,
     storageKey: storageKeyFromFileUrl(item.fileUrl),
@@ -157,60 +166,24 @@ export function uploadPortfolioFile(
   onProgress?: (percent: number) => void,
   signal?: AbortSignal,
 ): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    let settled = false;
-    const finish = (error?: PortfolioUploadError) => {
-      if (settled) return;
-      settled = true;
-      signal?.removeEventListener('abort', cancel);
-      xhr.onload = xhr.onerror = xhr.onabort = xhr.ontimeout = null;
-      xhr.upload.onprogress = null;
-      if (error) reject(error);
-      else resolve();
-    };
-    const cancel = () => {
-      xhr.abort();
-      // Aborting before send does not necessarily emit an abort event.
-      finish(new PortfolioUploadError('UPLOAD_CANCELLED'));
-    };
-    if (signal?.aborted) {
-      finish(new PortfolioUploadError('UPLOAD_CANCELLED'));
-      return;
-    }
-
-    try {
-      xhr.open('PUT', uploadUrl, true);
-      // A stalled PUT must release the onboarding work gate and offer a retry.
-      xhr.timeout = 120_000;
-      xhr.setRequestHeader('Content-Type', file.type);
-      // Included in the S3 signature: uploaded portfolio bytes cannot be
-      // overwritten by replaying a still-valid signed PUT after moderation.
-      xhr.setRequestHeader('If-None-Match', '*');
-      xhr.upload.onprogress = (e) => {
-        if (e.lengthComputable && onProgress) {
-          onProgress(Math.round((e.loaded / e.total) * 100));
-        }
-      };
-      xhr.onload = () =>
-        xhr.status >= 200 && xhr.status < 300
-          ? finish()
-          : finish(
-              new PortfolioUploadError(
-                uploadFailureCode(xhr.status, xhr.responseText ?? ''),
-                xhr.status,
-              ),
-            );
-      xhr.onerror = () => finish(new PortfolioUploadError('UPLOAD_FAILED'));
-      xhr.onabort = () => finish(new PortfolioUploadError('UPLOAD_CANCELLED'));
-      xhr.ontimeout = () => finish(new PortfolioUploadError('UPLOAD_TIMEOUT'));
-      signal?.addEventListener('abort', cancel, { once: true });
-      xhr.send(file);
-    } catch {
-      // Even native XHR errors can contain the signed URL.
-      finish(new PortfolioUploadError('UPLOAD_FAILED'));
-    }
-  });
+  return putSignedImage(
+    'portfolio_upload',
+    uploadUrl,
+    file,
+    (outcome) => {
+      if (outcome.kind === 'http')
+        return new PortfolioUploadError(
+          uploadFailureCode(outcome.status, outcome.responseText),
+          outcome.status,
+        );
+      if (outcome.kind === 'cancel') return new PortfolioUploadError('UPLOAD_CANCELLED');
+      return new PortfolioUploadError(
+        outcome.kind === 'timeout' ? 'UPLOAD_TIMEOUT' : 'UPLOAD_FAILED',
+      );
+    },
+    (fraction) => onProgress?.(Math.round(fraction * 100)),
+    signal,
+  );
 }
 
 /** `fileUrl` is `<origin>/v1/media/files/<key>` for the local backend and an

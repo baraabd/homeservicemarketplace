@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState, type ImgHTMLAttributes } from 'react';
 import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { api } from '../../../../lib/api';
+import {
+  createPortfolioPreviewUrl,
+  watchPortfolioPreview,
+} from '../../../../lib/provider/portfolio-preview';
 import { resolveMediaUrl } from '../../../../lib/media-url';
 import { useLang } from '../../../i18n/LanguageContext';
 import { PORTFOLIO_COPY, type Lang } from './portfolio-copy';
@@ -8,7 +12,6 @@ import { PORTFOLIO_COPY, type Lang } from './portfolio-copy';
 const MISSING_IMAGES_KEY = ['provider', 'portfolio-media-missing'] as const;
 const MISSING_IMAGE_TTL_MS = 30_000;
 const MAX_MISSING_IMAGES = 64;
-const IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/avif', 'image/gif']);
 
 function rememberMissing(client: QueryClient, resource: string) {
   // Only short-lived failure timestamps enter the existing session cache.
@@ -43,6 +46,7 @@ type Preview = {
   attempt: number;
   available?: boolean;
   url?: string;
+  reportDecodeFailure?: () => void;
   failedStatus?: number;
   failed?: boolean;
 };
@@ -99,6 +103,7 @@ export function PortfolioImage({
       if (!forceRetry && missingUntil > Date.now())
         return { ...identity, failed: true, failedStatus: 404 };
       client.removeQueries({ queryKey: missingKey, exact: true });
+      const report = watchPortfolioPreview('owner', abort.signal);
       try {
         const { data } = await api.get<Blob>(identity.resource, {
           responseType: 'blob',
@@ -106,16 +111,11 @@ export function PortfolioImage({
           timeout: 30_000,
         });
         if (abort.signal.aborted) return null;
-        if (
-          !IMAGE_TYPES.has(data.type.split(';')[0].trim().toLowerCase()) ||
-          data.size === 0 ||
-          data.size > 20 * 1024 * 1024
-        )
-          throw new Error('Unsupported image response');
-        objectUrl = URL.createObjectURL(data);
-        return { ...identity, url: objectUrl };
+        objectUrl = createPortfolioPreviewUrl(data);
+        return { ...identity, url: objectUrl, reportDecodeFailure: report };
       } catch (error: unknown) {
         if (abort.signal.aborted) return null;
+        report(error);
         const status = (error as { response?: { status?: number } })?.response?.status;
         if (status === 404) rememberMissing(client, identity.resource);
         return { ...identity, failed: true, failedStatus: status };
@@ -172,6 +172,7 @@ export function PortfolioImage({
       src={url}
       alt={alt ?? ''}
       onError={(event) => {
+        current?.reportDecodeFailure?.();
         setImage({ resource: src ?? '', attempt: retryKey, available, failed: true });
         onReadError?.();
         onError?.(event);

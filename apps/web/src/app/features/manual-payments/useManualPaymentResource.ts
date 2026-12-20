@@ -1,3 +1,4 @@
+import { onActionFailure } from '../../../lib/technical/technical-handled';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AUTH_BOUNDARY_KEY, authRequestScope } from '../../../lib/auth-session-boundary';
 
@@ -39,10 +40,10 @@ export function useManualPaymentResource<T>(
         if (current && !controller.signal.aborted && activeKey.current === requestKey)
           setState({ key: requestKey, data, error: null });
       },
-      (error: unknown) => {
-        if (current && !controller.signal.aborted && activeKey.current === requestKey)
-          setState({ key: requestKey, data: null, error });
-      },
+      onActionFailure(
+        () => current && !controller.signal.aborted && activeKey.current === requestKey,
+        (error) => setState({ key: requestKey, data: null, error }),
+      ),
     );
     return () => {
       current = false;

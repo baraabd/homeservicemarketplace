@@ -1,6 +1,7 @@
 import type { VoiceAck } from '@homeservicemarketplace/contracts';
 import type { Server, Socket } from 'socket.io';
 
+import type { RealtimeIncidentReporter } from './realtime-incident-reporter';
 import { parseVoiceCommand } from './voice-command';
 import type { VoiceDelivery, VoiceSignalingService } from './voice-signaling.service';
 
@@ -25,6 +26,7 @@ export class VoiceChannel {
     private readonly server: Server,
     private readonly clients: Map<string, Socket>,
     private readonly authenticated: (client: Socket) => Promise<boolean>,
+    private readonly incidents?: RealtimeIncidentReporter,
   ) {
     server.on(INTERNAL_VOICE_EVENT, (packet: VoiceDelivery, reply: (ok: boolean) => void) => {
       void this.deliver(packet).then(reply, () => reply(false));
@@ -52,7 +54,10 @@ export class VoiceChannel {
       }
       return result;
     });
-    const bounded = work.catch(() => unavailable);
+    const bounded = work.catch((error) => {
+      this.incidents?.capture('voice', error);
+      return unavailable;
+    });
     queue.tail = bounded.then(() => {
       queue.pending--;
     });
@@ -68,7 +73,7 @@ export class VoiceChannel {
       .then(async () => {
         if (queue.active) await this.calls.disconnect(endpoint(client), queue.active, this.publish);
       })
-      .catch(() => undefined); // Independent lease expiry covers an unavailable registry.
+      .catch((error) => this.incidents?.capture('voice', error));
   }
 
   private readonly publish = async (packet: VoiceDelivery): Promise<boolean> => {
@@ -83,14 +88,18 @@ export class VoiceChannel {
     // Bound a lost count response too, so disconnect cleanup can still run.
     let timer: NodeJS.Timeout | undefined;
     const timeout = new Promise<boolean>((resolve) => {
-      timer = setTimeout(() => resolve(false), REMOTE_ACK_TIMEOUT_MS);
+      timer = setTimeout(() => {
+        this.incidents?.capture('voice');
+        resolve(false);
+      }, REMOTE_ACK_TIMEOUT_MS);
     });
     try {
       const delivery = this.server
         .serverSideEmitWithAck(INTERNAL_VOICE_EVENT, packet)
         .then((replies) => replies.some((reply: unknown) => reply === true));
       return await Promise.race([delivery, timeout]);
-    } catch {
+    } catch (error) {
+      this.incidents?.capture('voice', error);
       return false;
     } finally {
       clearTimeout(timer);
@@ -118,6 +127,9 @@ export class VoiceChannel {
         return true;
       }),
     );
+    for (const result of delivered) {
+      if (result.status === 'rejected') this.incidents?.capture('voice', result.reason);
+    }
     return delivered.some((result) => result.status === 'fulfilled' && result.value);
   }
 }

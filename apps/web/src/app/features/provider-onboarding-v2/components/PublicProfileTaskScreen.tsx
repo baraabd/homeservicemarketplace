@@ -1,4 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
+import { watchClientAction } from '../../../../lib/technical/technical-handled';
 import { providerQueryKeys } from '../../../../lib/provider/query-keys';
 import {
   completeDeferredPortfolio,
@@ -168,7 +169,8 @@ export function PublicProfileTaskScreen({
     setSelection(file);
     try {
       setPreviewUrl(file ? URL.createObjectURL(file) : null);
-    } catch {
+    } catch (error) {
+      watchClientAction('asset_load')(error);
       setPreviewUrl(null);
     }
   }, []);

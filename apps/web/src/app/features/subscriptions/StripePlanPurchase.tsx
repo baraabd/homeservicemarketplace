@@ -5,6 +5,7 @@ import type {
   MoneyStripeSessionV1,
   PaymentIntentWireV1,
 } from '@homeservicemarketplace/contracts';
+import { onActionFailure } from '../../../lib/technical/technical-handled';
 import { Button } from '../../components/ui/button';
 import {
   createStripePurchase,
@@ -100,6 +101,13 @@ export function StripePlanPurchase({
     if (!session?.clientSecret || !session.publishableKey) return;
     let disposed = false;
     let unmount: (() => void) | undefined;
+    const fail = onActionFailure(
+      () => !disposed,
+      () => {
+        setReadyContext(undefined);
+        setFailed(true);
+      },
+    );
     void import('@stripe/stripe-js/pure')
       .then(async ({ loadStripe }) => {
         const stripe = await loadStripe(session.publishableKey!);
@@ -111,22 +119,12 @@ export function StripePlanPurchase({
         payment.on('ready', () => {
           if (!disposed) setReadyContext(elementContext);
         });
-        payment.on('loaderror', () => {
-          if (!disposed) {
-            setReadyContext(undefined);
-            setFailed(true);
-          }
-        });
+        payment.on('loaderror', () => fail(new Error('CHECKOUT_UNAVAILABLE')));
         payment.mount(target.current);
         checkout.current = { stripe, elements };
         unmount = () => payment.destroy();
       })
-      .catch(() => {
-        if (!disposed) {
-          setReadyContext(undefined);
-          setFailed(true);
-        }
-      });
+      .catch(fail);
     return () => {
       disposed = true;
       unmount?.();
@@ -139,10 +137,14 @@ export function StripePlanPurchase({
     setBusy(true);
     setFailed(false);
     setUnresolved(false);
+    const fail = onActionFailure(
+      () => active.current,
+      () => setFailed(true),
+    );
     try {
       await task();
-    } catch {
-      if (active.current) setFailed(true);
+    } catch (error) {
+      fail(error);
     } finally {
       inFlight.current = false;
       if (active.current) setBusy(false);
@@ -263,7 +265,16 @@ export function StripePlanPurchase({
                     },
                     redirect: 'if_required',
                   });
-                  if (result.error) throw new Error('PAYMENT_NOT_CONFIRMED');
+                  // An expected decline or validation failure belongs to the customer flow.
+                  if (result.error) {
+                    if (
+                      result.error.type !== 'card_error' &&
+                      result.error.type !== 'validation_error'
+                    )
+                      throw new Error('CHECKOUT_UNAVAILABLE');
+                    if (active.current) setFailed(true);
+                    return;
+                  }
                   await loadSession(attempt);
                 })
               }

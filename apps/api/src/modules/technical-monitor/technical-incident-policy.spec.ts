@@ -49,6 +49,42 @@ describe('technical incident privacy and deferral policy', () => {
       }),
     ).toBeNull();
   });
+  it('separates runtime actions while retaining one incident for repetitions of the same action', () => {
+    const base = {
+      source: 'FRONTEND' as const,
+      code: 'CLIENT_RUNTIME_ERROR',
+      route: '/admin/users',
+    };
+    const load = sanitizeFailure({ ...base, operation: 'query_load' })!;
+    const write = sanitizeFailure({ ...base, operation: 'mutation_execute' })!;
+    expect(load.fingerprint).not.toEqual(write.fingerprint);
+    expect(load.fingerprint).toEqual(
+      sanitizeFailure({ ...base, operation: 'query_load', diagnostics: { line: 42 } })?.fingerprint,
+    );
+    expect(load.title).toContain('تحميل');
+    expect(sanitizeFailure({ ...base, route: '/v1/technical/incidents/startup' })).toBeNull();
+    expect(sanitizeFailure({ ...base, route: '/v1/technical/accounts/xyz' })).toMatchObject({
+      route: '/v1/technical/accounts/:id',
+      application: 'ADMIN',
+    });
+  });
+
+  it.each([
+    ['avatar_upload', '/v1/media/uploads/avatar'],
+    ['reverse_geocode', '/location'],
+    ['realtime_connection', '/realtime/connection'],
+    ['request_media_upload', '/v1/media/presigned-url'],
+    ['api_request', '/v1/me/provider/portfolio'],
+  ])('does not use a %s failure as portfolio proof', (operation, route) => {
+    const failure = {
+      source: 'FRONTEND',
+      statusCode: null,
+      onboardingStep: 'PORTFOLIO',
+      operation,
+    };
+    expect(canDeferFromOccurrence('PORTFOLIO', failure, route, 'NETWORK_ERROR')).toBe(false);
+  });
+
   it('allows only known codes, steps, operations, trace identities and source-bound diagnostics', () => {
     const safe = sanitizeFailure({
       source: 'FRONTEND',
@@ -187,7 +223,7 @@ describe('technical incident privacy and deferral policy', () => {
     const avatar = sanitizeFailure({ ...shared, mediaPurpose: 'avatar' })!;
     expect(request).toMatchObject({ application: 'SEEKER', operation: 'request_media_upload' });
     expect(portfolio).toMatchObject({ application: 'PROVIDER', operation: 'portfolio_upload' });
-    expect(avatar).toMatchObject({ application: 'UNKNOWN', operation: null });
+    expect(avatar).toMatchObject({ application: 'UNKNOWN', operation: 'avatar_upload' });
     expect(new Set([request.title, portfolio.title, avatar.title])).toEqual(
       new Set(['تعذر تجهيز رفع الصور والوسائط · DEPENDENCY_UNAVAILABLE']),
     );

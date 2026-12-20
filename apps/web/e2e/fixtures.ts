@@ -285,6 +285,9 @@ export async function stubApi(page: Page, options: StubOptions = {}): Promise<vo
       });
     }
     if (url.includes('/admin/access-requests')) return json({ items: [], nextCursor: null });
+    // The Admin shell reads the pending annual payment count on every page.
+    if (new URL(url).pathname === '/v1/admin/annual-plans/payments/count')
+      return json({ count: 0 });
     if (new URL(url).pathname === '/v1/admin/support/tickets/summary')
       return json(EMPTY_SUPPORT_SUMMARY);
     if (url.includes('/notifications/unread-count')) return json({ count: 0 });

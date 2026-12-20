@@ -1,3 +1,4 @@
+import { watchClientAction } from '../../../lib/technical/technical-handled';
 import { useCallback, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import type {
@@ -72,6 +73,7 @@ function ManualPaymentBody({ paymentIntentId }: { paymentIntentId: string }) {
     setFailure(null);
     setNotice(null);
     setBusy('upload');
+    const report = watchClientAction();
     try {
       const key = manualCommandKey(attempt, {
         operation: 'upload',
@@ -87,6 +89,7 @@ function ManualPaymentBody({ paymentIntentId }: { paymentIntentId: string }) {
       attempt.current = null;
       setNotice('uploadDone');
     } catch (error) {
+      report(error);
       setFailure(error);
     } finally {
       setBusy(null);
@@ -97,6 +100,7 @@ function ManualPaymentBody({ paymentIntentId }: { paymentIntentId: string }) {
     setFailure(null);
     setNotice(null);
     setBusy('submit');
+    const report = watchClientAction();
     try {
       const key = manualCommandKey(attempt, {
         operation: 'submit',
@@ -107,6 +111,7 @@ function ManualPaymentBody({ paymentIntentId }: { paymentIntentId: string }) {
       attempt.current = null;
       setNotice('submitted');
     } catch (error) {
+      report(error);
       setFailure(error);
     } finally {
       setBusy(null);

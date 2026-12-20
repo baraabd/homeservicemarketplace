@@ -1,3 +1,4 @@
+import { onActionFailure } from '../../../lib/technical/technical-handled';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ManualReceiptVersionV1 } from '@homeservicemarketplace/contracts';
 import type { PDFDocumentProxy, RenderTask } from 'pdfjs-dist';
@@ -83,9 +84,12 @@ export function ReceiptPreview({
         }
         expiry = setTimeout(expire, 5 * 60 * 1000);
       })
-      .catch(() => {
-        if (!controller.signal.aborted) setPreview({ identity, kind: 'error' });
-      });
+      .catch(
+        onActionFailure(
+          () => !controller.signal.aborted,
+          () => setPreview({ identity, kind: 'error' }),
+        ),
+      );
     return () => {
       release();
       window.removeEventListener('auth:session-expired', expire);
@@ -160,9 +164,12 @@ function ReceiptPdf({
       .then((pdf) => {
         if (!controller.signal.aborted) setDocument(pdf);
       })
-      .catch(() => {
-        if (!controller.signal.aborted) onFailure();
-      });
+      .catch(
+        onActionFailure(
+          () => !controller.signal.aborted,
+          () => onFailure(),
+        ),
+      );
     return () => controller.abort();
   }, [blob, onFailure]);
   useEffect(() => {
@@ -200,9 +207,12 @@ function ReceiptPdf({
           pdfPage.cleanup();
         }
       })
-      .catch(() => {
-        if (!stopped) onFailure();
-      });
+      .catch(
+        onActionFailure(
+          () => !stopped,
+          () => onFailure(),
+        ),
+      );
     return () => {
       stopped = true;
       task?.cancel();
