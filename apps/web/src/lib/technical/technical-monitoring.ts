@@ -4,7 +4,7 @@ import type {
   TechnicalOperation,
 } from '@homeservicemarketplace/contracts';
 import { isAxiosError } from 'axios';
-import { api } from '../api';
+import { postTechnicalReport } from '../api';
 import { authRequestScope, isLocallySignedOut } from '../auth-session-boundary';
 import {
   TECHNICAL_FAILURE_EVENT,
@@ -70,10 +70,7 @@ export function attachTechnicalMonitoring(): () => void {
     let advance = false;
     try {
       const report = pending[0];
-      await api.post('/v1/technical/incidents/report', report, {
-        timeout: 5000,
-        signal: controller.signal,
-      });
+      await postTechnicalReport(report, 'background', controller.signal);
       if (currentFlight()) {
         pending.shift();
         advance = true;

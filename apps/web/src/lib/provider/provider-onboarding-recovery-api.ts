@@ -5,7 +5,8 @@ import type {
   ProviderOnboardingDraftView,
   TechnicalIncidentReportRequest,
 } from '@homeservicemarketplace/contracts';
-import { api } from '../api';
+import { technicalHttpFailureCode } from '@homeservicemarketplace/contracts';
+import { api, postTechnicalReport } from '../api';
 import { authRequestScope, isLocallySignedOut } from '../auth-session-boundary';
 import { emitTechnicalFailure } from '../technical/technical-events';
 import { PortfolioUploadError } from './provider-portfolio-api';
@@ -37,15 +38,12 @@ export function onboardingTechnicalFailure(
   if (status !== undefined && status < 500) return null;
   if (!error.response && !['ERR_NETWORK', 'ECONNABORTED', 'ETIMEDOUT'].includes(error.code ?? ''))
     return null;
-  const requestId = (error.response?.data as { error?: { requestId?: unknown } } | undefined)?.error
-    ?.requestId;
+  const detail = (
+    error.response?.data as { error?: { requestId?: unknown; code?: unknown } } | undefined
+  )?.error;
+  const requestId = detail?.requestId;
   return {
-    code:
-      status === undefined
-        ? 'NETWORK_ERROR'
-        : status === 503
-          ? 'DEPENDENCY_UNAVAILABLE'
-          : 'INTERNAL_ERROR',
+    code: status === undefined ? 'NETWORK_ERROR' : technicalHttpFailureCode(status, detail?.code),
     route,
     ...(status !== undefined ? { statusCode: status } : {}),
     ...(typeof requestId === 'string' && /^[A-Za-z0-9._-]{1,128}$/.test(requestId)
@@ -61,10 +59,11 @@ const PORTFOLIO_ROUTES = {
 } as const;
 export type PortfolioUploadStage = keyof typeof PORTFOLIO_ROUTES;
 
-async function sendIncident(report: TechnicalIncidentReportRequest) {
-  const { data } = await api.post<{ id: string }>('/v1/technical/incidents/report', report, {
-    timeout: 5000,
-  });
+async function sendIncident(
+  report: TechnicalIncidentReportRequest,
+  delivery: 'background' | 'recovery',
+) {
+  const { data } = await postTechnicalReport(report, delivery);
   return data.id;
 }
 
@@ -91,7 +90,7 @@ export function reportPortfolioFailure(
       online: navigator.onLine,
     },
   };
-  const incidentId = sendIncident(report).catch(() => {
+  const incidentId = sendIncident(report, 'background').catch(() => {
     // The usual observer retries connection failures when back online.
     // Never queue a report against a different authenticated account.
     if (!failure.statusCode && scope === authRequestScope() && !isLocallySignedOut())
@@ -116,12 +115,15 @@ export async function deferOnboardingFailure(input: {
   const { incidentId: receipt, ...failure } = input.failure;
   const incidentId =
     (await receipt) ??
-    (await sendIncident({
-      source: 'FRONTEND',
-      ...failure,
-      onboardingStep: input.taskId,
-      operation,
-    }));
+    (await sendIncident(
+      {
+        source: 'FRONTEND',
+        ...failure,
+        onboardingStep: input.taskId,
+        operation,
+      },
+      'recovery',
+    ));
   if (!incidentId) throw new Error('The technical incident was not acknowledged.');
   // The server reporter is asynchronous to protect the original response.
   // Briefly wait for its correlated proof; never accept a client claim alone

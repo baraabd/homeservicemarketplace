@@ -6,12 +6,21 @@ import {
   type TechnicalFailureEvent,
 } from './technical-events';
 
+function resourceUrl(value: string) {
+  try {
+    return new URL(value, window.location.origin);
+  } catch {
+    return undefined;
+  }
+}
+
 // Element errors do not bubble. Report owned static assets and media only,
 // never external tiles, blob previews, file names, signed URLs or DOM text.
 // Chunk/import failures use the React boundary or the startup observer.
 export function observeAssetFailures(
   queue: (failure: TechnicalFailureEvent, diagnostics: TechnicalIncidentDiagnostics) => void,
 ) {
+  const apiOrigin = resourceUrl(API_BASE_URL)?.origin;
   const failed = ({ target }: Event) => {
     const src =
       target instanceof HTMLImageElement
@@ -20,14 +29,13 @@ export function observeAssetFailures(
           ? target.href
           : undefined;
     if (!src) return;
-    const url = URL.parse(src, window.location.origin);
+    const url = resourceUrl(src);
     if (!url) return;
     const page = technicalRoute(window.location.pathname);
     if (!page) return;
     const localAsset = url.origin === window.location.origin && url.pathname.startsWith('/assets/');
     const apiMedia =
-      url.origin === URL.parse(API_BASE_URL, window.location.origin)?.origin &&
-      /^\/v1\/(?:media\/|.*\/(?:media|avatar)$)/u.test(url.pathname);
+      url.origin === apiOrigin && /^\/v1\/(?:media\/|.*\/(?:media|avatar)$)/u.test(url.pathname);
     const route = localAsset ? '/assets' : apiMedia ? technicalRoute(url.pathname) : null;
     if (!route) return;
     queue(

@@ -23,7 +23,8 @@ export async function sendStartupSignal(
   }
 }
 
-type AuthFailureObserver = (application: unknown, restoringSession: boolean) => void;
+type AuthTransport = 'session' | 'auth' | 'signup-policy';
+type AuthFailureObserver = (application: unknown, transport: AuthTransport) => void;
 const observers = new Set<AuthFailureObserver>();
 
 export function observeAuthTransportFailures(observer: AuthFailureObserver) {
@@ -31,6 +32,6 @@ export function observeAuthTransportFailures(observer: AuthFailureObserver) {
   return () => observers.delete(observer);
 }
 
-export function signalAuthTransportFailure(application: unknown, restoringSession: boolean): void {
-  for (const observer of observers) observer(application, restoringSession);
+export function signalAuthTransportFailure(application: unknown, transport: AuthTransport): void {
+  for (const observer of observers) observer(application, transport);
 }

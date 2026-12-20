@@ -40,6 +40,18 @@ describe('onboarding failure classification', () => {
       route: ROUTE,
     });
   });
+  it.each([502, 503, 504])(
+    'correlates dependency failures with the same code as the server (%i)',
+    (status) => {
+      expect(onboardingTechnicalFailure(error(status), ROUTE)?.code).toBe('DEPENDENCY_UNAVAILABLE');
+    },
+  );
+  it('recognizes a known dependency code even on a 500 and ignores other server text', () => {
+    const response = error(500);
+    Object.assign(response.response.data.error, { code: 'DEPENDENCY_UNAVAILABLE' });
+    expect(onboardingTechnicalFailure(response, ROUTE)?.code).toBe('DEPENDENCY_UNAVAILABLE');
+  });
+
   it('does not classify a signed upload validation rejection as an outage', () => {
     expect(
       onboardingTechnicalFailure(new PortfolioUploadError('UPLOAD_FAILED', 403), ROUTE),
@@ -70,6 +82,27 @@ describe('durable follow-up command', () => {
       timezone: 'Asia/Damascus',
     },
   };
+
+  it('allows the explicit provider recovery command to refresh an expired session', async () => {
+    document.cookie = 'hsm_csrf=synthetic-csrf; Path=/';
+    const report = '/v1/technical/incidents/report';
+    const refresh = '/v1/auth/refresh';
+    const defer = '/v1/me/provider/onboarding/deferred-steps';
+    try {
+      mock.onPost(report).replyOnce(401).onPost(report).reply(202, { id: 'incident-1' });
+      mock.onPost(refresh).reply(200, {});
+      mock.onPost(defer).reply(200, { version: 4 });
+      expect(await deferOnboardingFailure(input)).toMatchObject({ version: 4 });
+      expect(mock.history.post.map((request) => request.url)).toEqual([
+        report,
+        refresh,
+        report,
+        defer,
+      ]);
+    } finally {
+      document.cookie = 'hsm_csrf=; Path=/; Max-Age=0';
+    }
+  });
 
   it('puts retained private values only in the authenticated deferral command, never incident telemetry', async () => {
     mock.onPost('/v1/technical/incidents/report').reply(202, { id: 'incident-1' });

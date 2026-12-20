@@ -2,6 +2,7 @@ import {
   TECHNICAL_APPLICATION_HEADER,
   TECHNICAL_ONBOARDING_STEPS,
   TECHNICAL_PAGE_HEADER,
+  technicalHttpFailureCode,
 } from '@homeservicemarketplace/contracts';
 import type { Request } from 'express';
 import {
@@ -68,10 +69,7 @@ export function captureHttpFailure(
         diagnostics?.page,
       ),
       diagnostics,
-      code:
-        code === 'DEPENDENCY_UNAVAILABLE' || [502, 503, 504].includes(statusCode)
-          ? 'DEPENDENCY_UNAVAILABLE'
-          : 'INTERNAL_ERROR',
+      code: technicalHttpFailureCode(statusCode, code),
       route,
       method: diagnostics?.method,
       mediaPurpose,

@@ -1,4 +1,8 @@
 import axios from 'axios';
+import type {
+  TechnicalIncidentReportRequest,
+  TechnicalIncidentReportResponse,
+} from '@homeservicemarketplace/contracts';
 import { AUTH_CONFIG_PATH } from './auth-policy-query';
 import type { AxiosError, InternalAxiosRequestConfig } from 'axios';
 import { authRequestScope, isLocallySignedOut } from './auth-session-boundary';
@@ -17,6 +21,7 @@ const CSRF_COOKIE_NAME = csrfCookieName(import.meta.env.VITE_AUTH_COOKIE_PREFIX)
 
 interface RetryableConfig extends InternalAxiosRequestConfig {
   _retry?: boolean;
+  _passiveIncident?: boolean;
   _authScope?: string;
   _refreshGeneration?: number;
   _csrfAtDispatch?: string;
@@ -60,6 +65,25 @@ export const api = axios.create({
     'X-Client-Kind': 'web',
   },
 });
+
+// Background reports cannot start a login refresh or end a session.
+// An explicit recovery command, however, requires an authenticated receipt.
+export function postTechnicalReport(
+  report: TechnicalIncidentReportRequest,
+  delivery: 'background' | 'recovery',
+  signal?: AbortSignal,
+) {
+  const config = {
+    timeout: 5000,
+    signal,
+    _passiveIncident: delivery === 'background',
+  };
+  return api.post<TechnicalIncidentReportResponse>(
+    '/v1/technical/incidents/report',
+    report,
+    config,
+  );
+}
 
 // ─── CSRF: echo the configured environment cookie on mutations ─────────────
 // Exported so the realtime socket-client can mirror it into the
@@ -147,8 +171,6 @@ api.interceptors.request.use(async (config: RetryableConfig) => {
 // refresh is logically wrong (login with wrong password should not trigger a
 // refresh attempt).
 const NO_RETRY_PATHS = new Set([
-  // A diagnostic refusal must never initiate refresh or sign the user out.
-  '/v1/technical/incidents/report',
   '/v1/technical/auth/login',
   '/v1/auth/config',
   '/v1/auth/forgot-password-otp',
@@ -282,7 +304,12 @@ api.interceptors.response.use(
         cancelled: axios.isCancel(error),
       });
 
-    if (error.response?.status !== 401 || !config || NO_RETRY_PATHS.has(url)) {
+    if (
+      error.response?.status !== 401 ||
+      !config ||
+      config._passiveIncident ||
+      NO_RETRY_PATHS.has(url)
+    ) {
       return Promise.reject(error);
     }
 

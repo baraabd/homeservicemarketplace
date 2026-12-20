@@ -1,5 +1,5 @@
 import { attachTechnicalMonitoring } from './technical/technical-monitoring';
-import { attachGuestMonitoring } from './technical/technical-guest';
+import { attachCredentialFreeMonitoring } from './technical/technical-guest';
 import { isTechnicalOnlySession } from './technical-access';
 import { monitorQueryFailures } from './technical/technical-handled';
 import {
@@ -148,7 +148,12 @@ function AuthProviderInner({ children }: { children: ReactNode }) {
   // identity disposes the previous observer and its pending diagnostics.
   useLayoutEffect(() => {
     if (technicalUser) return;
-    return user?.id ? attachTechnicalMonitoring() : attachGuestMonitoring();
+    const detachAuth = attachCredentialFreeMonitoring(user?.id ? 'authenticated' : 'guest');
+    const detachApp = user?.id ? attachTechnicalMonitoring() : undefined;
+    return () => {
+      detachAuth();
+      detachApp?.();
+    };
   }, [user?.id, technicalUser]);
 
   // Listen for the session-expired event from the 401 interceptor.

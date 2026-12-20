@@ -295,3 +295,10 @@ export const TECHNICAL_ROUTE_OPERATIONS: Readonly<Record<string, TechnicalOperat
   'PATCH /v1/me/provider/onboarding/steps/AVAILABILITY': 'availability_save',
   'PATCH /v1/me/provider/onboarding/steps/PROFILE': 'public_profile_save',
 };
+
+/** Server and recovery receipts must use the same incident fingerprint. */
+export function technicalHttpFailureCode(status: number, code: unknown) {
+  return code === 'DEPENDENCY_UNAVAILABLE' || [502, 503, 504].includes(status)
+    ? 'DEPENDENCY_UNAVAILABLE'
+    : 'INTERNAL_ERROR';
+}

@@ -2,7 +2,7 @@ import type {
   TechnicalApplication,
   TechnicalStartupReport,
 } from '@homeservicemarketplace/contracts';
-import { authRequestScope } from '../auth-session-boundary';
+import { authRequestScope, isLocallySignedOut } from '../auth-session-boundary';
 import {
   currentTechnicalApplication,
   isAuthenticationPage,
@@ -22,8 +22,10 @@ function guestPage(pathname = window.location.pathname) {
   );
 }
 
-/** Only fixed labels survive, even while a guest waits for connectivity. */
-export function attachGuestMonitoring(): () => void {
+/** Session recovery must never depend on the failing credential or trigger a refresh.
+ * Only guests need runtime coverage here. Signed-in pages use the detailed observer. */
+export function attachCredentialFreeMonitoring(mode: 'guest' | 'authenticated'): () => void {
+  const guest = mode === 'guest';
   let scope = authRequestScope();
   const recent = new Map<string, number>();
   const pending = new Map<string, TechnicalStartupReport>();
@@ -43,6 +45,7 @@ export function attachGuestMonitoring(): () => void {
   };
   const report = (signal: TechnicalStartupReport['signal'], application: TechnicalApplication) => {
     const currentScope = authRequestScope();
+    if (!guest && (scope !== currentScope || isLocallySignedOut())) return;
     if (scope !== currentScope) {
       scope = currentScope;
       pending.clear();
@@ -56,18 +59,22 @@ export function attachGuestMonitoring(): () => void {
     pending.set(key, { signal, application });
     flush();
   };
-  const detachAuth = observeAuthTransportFailures((app, restoringSession) => {
-    if (restoringSession || guestPage())
+  const detachAuth = observeAuthTransportFailures((app, transport) => {
+    if (transport === 'session' || (guest ? guestPage() : transport === 'auth'))
       report('AUTH_NETWORK', technicalApplication(app) ?? currentTechnicalApplication());
   });
-  const detachRuntime = observeRuntimeFailures((error, source) => {
-    if (guestPage() && runtimeDiagnostics(error, source))
-      report('GUEST_RUNTIME', currentTechnicalApplication());
-  });
-  const detachHandled = observeHandledFailures((failure, diagnostics) => {
-    if (diagnostics.page && guestPage(diagnostics.page))
-      report('GUEST_RUNTIME', failure.application ?? currentTechnicalApplication());
-  });
+  const detachRuntime = guest
+    ? observeRuntimeFailures((error, source) => {
+        if (guestPage() && runtimeDiagnostics(error, source))
+          report('GUEST_RUNTIME', currentTechnicalApplication());
+      })
+    : undefined;
+  const detachHandled = guest
+    ? observeHandledFailures((failure, diagnostics) => {
+        if (diagnostics.page && guestPage(diagnostics.page))
+          report('GUEST_RUNTIME', failure.application ?? currentTechnicalApplication());
+      })
+    : undefined;
   const clear = () => {
     if (frame !== undefined) window.cancelAnimationFrame(frame);
     frame = undefined;
@@ -78,8 +85,8 @@ export function attachGuestMonitoring(): () => void {
   return () => {
     clear();
     detachAuth();
-    detachRuntime();
-    detachHandled();
+    detachRuntime?.();
+    detachHandled?.();
     window.removeEventListener('online', flush);
     window.removeEventListener('pagehide', clear);
   };

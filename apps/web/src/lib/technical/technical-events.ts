@@ -105,12 +105,14 @@ export function captureTechnicalTransportFailure(input: {
     status <= 599;
   if (input.hasResponse && !gateway) return;
   if (/^\/v1\/auth\//u.test(input.url)) {
-    signalAuthTransportFailure(input.application, input.url === '/v1/auth/session');
+    const session = /^\/v1\/auth\/(?:session|refresh)(?:[?#]|$)/u.test(input.url);
+    signalAuthTransportFailure(input.application, session ? 'session' : 'auth');
     return;
   }
   // Sign-up also needs the public consent policy. Authenticated requests
   // retain the ordinary route-aware observer for this same endpoint.
-  if (input.url === '/v1/legal/documents') signalAuthTransportFailure(input.application, false);
+  if (input.url === '/v1/legal/documents')
+    signalAuthTransportFailure(input.application, 'signup-policy');
   const route = technicalRoute(input.url);
   if (!route) return;
   const page = input.page === undefined ? technicalRoute(window.location.pathname) : input.page;

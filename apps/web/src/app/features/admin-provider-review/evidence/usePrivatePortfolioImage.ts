@@ -1,4 +1,7 @@
-import { onActionFailure } from '../../../../lib/technical/technical-handled';
+import {
+  createPortfolioPreviewUrl,
+  watchPortfolioPreview,
+} from '../../../../lib/provider/portfolio-preview';
 import { useEffect, useState } from 'react';
 import type { AdminPortfolioItem } from '@homeservicemarketplace/contracts';
 import { api } from '../../../../lib/api';
@@ -10,10 +13,10 @@ type Preview = {
   revision: number;
   openId: number;
   url?: string;
+  reportDecodeFailure?: () => void;
   failed?: boolean;
   failedStatus?: number;
 };
-const IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/avif', 'image/gif']);
 
 /** Explicit authenticated reads only. Bytes never enter query caches or browser storage. */
 export function usePrivatePortfolioImage(
@@ -44,26 +47,21 @@ export function usePrivatePortfolioImage(
     }
     window.addEventListener('auth:session-expired', sessionExpired);
     const path = `/v1/admin/providers/${encodeURIComponent(providerId)}/portfolio/${encodeURIComponent(item.id)}/media`;
+    const report = watchPortfolioPreview('review', controller.signal);
     void api
       .get<Blob>(path, { responseType: 'blob', signal: controller.signal, timeout: 30000 })
       .then(({ data }) => {
         if (controller.signal.aborted) return;
-        const mime = data.type.split(';')[0].trim().toLowerCase();
-        if (!IMAGE_TYPES.has(mime) || data.size === 0 || data.size > 20 * 1024 * 1024) {
-          throw new Error('Unsupported image response');
-        }
-        objectUrl = URL.createObjectURL(data);
-        setState({ ...identity, url: objectUrl });
+        objectUrl = createPortfolioPreviewUrl(data);
+        setState({ ...identity, url: objectUrl, reportDecodeFailure: report });
         // Like identity previews, retained bytes expire; reopening requires a new authorized read.
         expiry = setTimeout(expire, 5 * 60 * 1000);
       })
-      .catch(
-        onActionFailure(
-          () => !controller.signal.aborted,
-          (failure) =>
-            setState({ ...identity, failed: true, failedStatus: requestStatus(failure) }),
-        ),
-      );
+      .catch((failure: unknown) => {
+        if (controller.signal.aborted) return;
+        report(failure);
+        setState({ ...identity, failed: true, failedStatus: requestStatus(failure) });
+      });
     return () => {
       window.removeEventListener('auth:session-expired', sessionExpired);
       release();

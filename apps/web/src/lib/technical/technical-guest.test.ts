@@ -1,3 +1,5 @@
+import MockAdapter from 'axios-mock-adapter';
+import { api } from '../api';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   recordLocalLogout,
@@ -10,10 +12,10 @@ import {
   captureTechnicalTransportFailure,
 } from './technical-events';
 import { watchClientAction } from './technical-handled';
-import { attachGuestMonitoring } from './technical-guest';
+import { attachCredentialFreeMonitoring } from './technical-guest';
 import { sendStartupSignal } from './technical-startup';
 
-describe('pre-session browser reporting', () => {
+describe('credential-free browser reporting', () => {
   const post = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
   let detach: () => void;
   let unbind: () => void;
@@ -25,7 +27,7 @@ describe('pre-session browser reporting', () => {
     vi.stubGlobal('fetch', post.mockClear());
     window.history.replaceState(null, '', '/login?token=private#secret');
     unbind = bindAuthApplication('provider');
-    detach = attachGuestMonitoring();
+    detach = attachCredentialFreeMonitoring('guest');
   });
   afterEach(() => {
     detach();
@@ -94,6 +96,67 @@ describe('pre-session browser reporting', () => {
       signal: 'AUTH_NETWORK',
       application: 'ADMIN',
     });
+  });
+
+  it.each(['guest', 'authenticated'] as const)(
+    'reports an interrupted refresh for a %s deep link without replaying the request or changing the session',
+    async (mode) => {
+      const guest = mode === 'guest';
+      const original = guest ? '/v1/auth/session' : '/v1/me/bookings';
+      window.history.replaceState(null, '', '/admin/users/private');
+      if (!guest) {
+        detach();
+        recordVerifiedLogin();
+        detach = attachCredentialFreeMonitoring(mode);
+      }
+      const expired = vi.fn();
+      window.addEventListener('auth:session-expired', expired);
+      const mock = new MockAdapter(api);
+      document.cookie = 'hsm_csrf=private; Path=/';
+      try {
+        mock.onGet(original).reply(guest ? 200 : 401, null);
+        mock.onPost('/v1/auth/refresh').networkError();
+        post.mockResolvedValueOnce(new Response(null, { status: 401 }));
+        await expect(api.get(original)).rejects.toThrow('Network Error');
+        await vi.advanceTimersByTimeAsync(50);
+        expect(mock.history.get).toHaveLength(1);
+        expect(mock.history.post.map((entry) => entry.url)).toEqual(['/v1/auth/refresh']);
+        expect(expired).not.toHaveBeenCalled();
+        expect(post).toHaveBeenCalledTimes(1);
+        expect(post.mock.calls[0][1].credentials).toBe('omit');
+        expect(JSON.parse(post.mock.calls[0][1].body)).toEqual({
+          signal: 'AUTH_NETWORK',
+          application: 'ADMIN',
+        });
+      } finally {
+        document.cookie = 'hsm_csrf=; Max-Age=0; Path=/';
+        window.removeEventListener('auth:session-expired', expired);
+        mock.restore();
+      }
+    },
+  );
+
+  it('keeps signed-in runtime and policy failures with the detailed observer and forgets offline auth signals on logout', () => {
+    detach();
+    recordVerifiedLogin();
+    detach = attachCredentialFreeMonitoring('authenticated');
+    captureTechnicalRenderFailure(new Error('private data'));
+    watchClientAction('query_load')(new Error('private data'));
+    authNetwork('/v1/legal/documents');
+    vi.advanceTimersToNextFrame();
+    expect(post).not.toHaveBeenCalled();
+    window.history.replaceState(null, '', '/provider');
+    authNetwork('/v1/auth/me');
+    vi.advanceTimersToNextFrame();
+    expect(post).toHaveBeenCalledTimes(1);
+    const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    window.history.replaceState(null, '', '/home');
+    authNetwork('/v1/auth/refresh');
+    recordLocalLogout();
+    online.mockReturnValue(true);
+    window.dispatchEvent(new Event('online'));
+    vi.advanceTimersToNextFrame();
+    expect(post).toHaveBeenCalledTimes(1);
   });
 
   it('never replays pending guest events after login, page departure or detaching', () => {
