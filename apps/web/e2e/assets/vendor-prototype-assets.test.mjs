@@ -33,6 +33,8 @@ function run(
   {
     manifest,
     remote = false,
+    requireHandle = false,
+    directoryInsteadOfFile = false,
     acceptNew = false,
     stylesheet = bytes,
     oversized = false,
@@ -57,7 +59,9 @@ function run(
     ]) {
       writeFileSync(join(input, scriptFile), bytes);
     }
-    writeFileSync(join(input, 'fonts.css'), oversized ? 'a'.repeat(512 * 1024 + 1) : stylesheet);
+    if (directoryInsteadOfFile) mkdirSync(join(input, 'fonts.css'));
+    else
+      writeFileSync(join(input, 'fonts.css'), oversized ? 'a'.repeat(512 * 1024 + 1) : stylesheet);
     writeFileSync(
       join(input, `font-${createHash('sha256').update(font).digest('hex').slice(0, 20)}.woff2`),
       fontBytes,
@@ -73,6 +77,16 @@ function run(
       '--eval',
       `
     import { pathToFileURL } from 'node:url';
+    import fs from 'node:fs';
+    import { syncBuiltinESMExports } from 'node:module';
+    if (${requireHandle}) {
+      const read = fs.readFileSync;
+      fs.readFileSync = (file, ...args) => {
+        if(typeof file === 'string' && file.includes('reviewed')) throw new Error('Opened reviewed asset by path');
+        return read(file, ...args);
+      };
+      syncBuiltinESMExports();
+    }
     const allowed = new Set(${JSON.stringify([...urls, font])});
     globalThis.fetch = async (url, options) => {
       if (!${remote}) throw new Error('Offline imports must never fetch');
@@ -250,4 +264,16 @@ test('every installed visual fixture matches its reviewed byte length and SHA-25
     assert.equal(createHash('sha256').update(contents).digest('hex'), sha256, file);
   }
   assert.deepEqual([...files, 'manifest.json'].sort(), readdirSync(vendor).sort());
+});
+
+test('offline validation and reading use the same open file handle', (t) => {
+  const { result, out } = run(t, { acceptNew: true, requireHandle: true });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(readFileSync(join(out, 'fonts.css'), 'utf8'), bytes);
+});
+
+test('rejects a directory supplied in place of a reviewed file before publishing', (t) => {
+  const { result, out } = run(t, { acceptNew: true, directoryInsteadOfFile: true });
+  assert.notEqual(result.status, 0);
+  assert.deepEqual(readdirSync(out), ['untouched.txt']);
 });

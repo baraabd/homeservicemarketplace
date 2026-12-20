@@ -28,11 +28,16 @@
 
 import { createHash } from 'node:crypto';
 import {
+  closeSync,
+  constants,
   existsSync,
+  fstatSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
+  openSync,
   readFileSync,
+  readSync,
   renameSync,
   rmSync,
   writeFileSync,
@@ -132,12 +137,34 @@ async function verifyUpstream(asset) {
 function readReviewed(asset) {
   const expected = expectedHash(asset.source, ACCEPT_NEW);
   const path = join(INPUT, asset.file);
-  const stat = lstatSync(path);
-  if (!stat.isFile()) throw new Error('Expected a regular asset file');
-  if (stat.size > sizeLimit(asset.kind)) throw new Error('Asset exceeds size limit');
-  const contents = readFileSync(path);
-  const digest = checkAsset(asset, contents, expected);
-  return { entry: { ...asset, bytes: contents.length, sha256: digest }, contents };
+  // Check and consume one handle. Bound memory even if the file grows during
+  // the read and reject truncated or extended inputs before computing a pin.
+  const flags = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0);
+  const fd = openSync(path, flags);
+  try {
+    const stat = fstatSync(fd);
+    if (!stat.isFile()) throw new Error('Expected a regular asset file');
+    if (!constants.O_NOFOLLOW) {
+      const named = lstatSync(path);
+      if (!named.isFile() || named.dev !== stat.dev || named.ino !== stat.ino) {
+        throw new Error('Expected the original regular asset file');
+      }
+    }
+    if (stat.size > sizeLimit(asset.kind)) throw new Error('Asset exceeds size limit');
+    const buffer = Buffer.alloc(stat.size + 1);
+    let offset = 0;
+    while (offset < buffer.length) {
+      const count = readSync(fd, buffer, offset, buffer.length - offset, null);
+      if (!count) break;
+      offset += count;
+    }
+    if (offset !== stat.size) throw new Error('Asset size changed during import');
+    const contents = buffer.subarray(0, offset);
+    const digest = checkAsset(asset, contents, expected);
+    return { entry: { ...asset, bytes: contents.length, sha256: digest }, contents };
+  } finally {
+    closeSync(fd);
+  }
 }
 
 // Replace each path by rename, never by opening a pre-existing destination.
