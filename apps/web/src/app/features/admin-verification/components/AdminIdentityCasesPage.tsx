@@ -1,4 +1,4 @@
-import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
+import { useLocation, useNavigate, useSearchParams } from 'react-router';
 import type { AdminVerificationQueueQuery } from '@homeservicemarketplace/contracts';
 import { useDirectoryLocation } from '../../admin-directory/hooks/useDirectoryLocation';
 import './admin-identity-cases.css';
@@ -24,9 +24,6 @@ export function AdminIdentityCasesPage() {
     <div className="admin-review ar-stack" dir={dir}>
       <header className="ar-header">
         <div>
-          <span className="ar-eyebrow">
-            {lang === 'ar' ? 'مراجعة متخصصة' : 'Specialist review'}
-          </span>
           <h2 className="ar-title">{lang === 'ar' ? 'قضايا الهوية' : 'Identity cases'}</h2>
           <p className="ar-muted">
             {lang === 'ar'
@@ -34,9 +31,6 @@ export function AdminIdentityCasesPage() {
               : 'Follow documents, reverification and work grants. Review the full application before approving a provider.'}
           </p>
         </div>
-        <Link to="/admin/reviews" className="ar-button">
-          {lang === 'ar' ? 'مراجعة طلبات التسجيل' : 'Review applications'}
-        </Link>
       </header>
       <AdminVerificationCaseWorkspace
         key={caseId ?? 'queue'}

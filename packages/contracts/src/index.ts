@@ -65,3 +65,4 @@ export {
   technicalHttpFailureCode,
 } from './technical-routing';
 export type * from './technical-startup';
+export { ADMIN_AUDIT_CATEGORIES, adminAuditCategory } from './admin/audit';

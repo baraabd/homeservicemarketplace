@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { HELP_FAQS } from './HelpSupportPage';
+import { HELP_FAQS } from '../../features/support/help-faqs';
 
 describe('HelpSupportPage static FAQ — no fabricated support behaviour', () => {
   it('keeps FAQ answers as static content instead of support-agent messages', () => {

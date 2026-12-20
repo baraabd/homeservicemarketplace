@@ -316,6 +316,13 @@ export function UserRoles({
                 : 'No changes are available for this account.'}
             </p>
           )}
+          {admin && user.roles.some((role) => role.startsWith('dispute_')) && (
+            <p>
+              {isAr
+                ? 'أزل صلاحية الأدلة ثم دور النزاعات قبل تغيير نطاق المراجعة أو إزالة الإدارة.'
+                : 'Remove evidence access and then the dispute role before changing scope or removing administrator access.'}
+            </p>
+          )}
           {admin && technical && (
             <p>
               {isAr

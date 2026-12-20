@@ -4,7 +4,7 @@ import { DISPUTE_WORKSPACE_STATES } from '@homeservicemarketplace/contracts';
 import { useLang } from '../../../i18n/LanguageContext';
 import { CaseBadge, CaseDate, CaseEmpty, CaseNotice } from '../../case-ui/CasePrimitives';
 import { DisputeSection } from '../../../components/admin/DisputesSection';
-import { useAdminDisputeQueue, useAdminDisputeQueueAccess } from './api';
+import { useAdminDisputeQueue, useAdminDisputeQueueAccess, useDisputeActivation } from './api';
 import { WORKSPACE_COPY, WORKSPACE_STATES } from './copy';
 import '../../case-ui/case-ui.css';
 import '../../admin-provider-review/admin-review.css';
@@ -61,6 +61,7 @@ export function AdminDisputeInbox() {
           )}
         </>
       )}
+      <ActivationCheck />
       <details
         className="case-card cw-disclosure"
         onToggle={(e) => setLegacy(e.currentTarget.open)}
@@ -72,6 +73,70 @@ export function AdminDisputeInbox() {
         </div>
       </details>
     </div>
+  );
+}
+
+function ActivationCheck() {
+  const { lang } = useLang();
+  const ar = lang === 'ar';
+  const query = useDisputeActivation();
+  const rows = [
+    ['intake', ar ? 'استقبال طلبات فتح النزاع' : 'Participant intake'],
+    ['workspace', ar ? 'إدارة النزاعات الجديدة' : 'New case workflow'],
+    ['sharedCohort', ar ? 'مستخدمون مؤهلون في السياستين' : 'Overlapping pilot groups'],
+    [
+      'privateStorage',
+      ar ? 'إعداد حماية البيانات الخاصة' : 'Private data protection configuration',
+    ],
+  ] as const;
+  return (
+    <section className="case-card case-stack">
+      <div>
+        <button
+          type="button"
+          className="case-button"
+          disabled={query.isFetching}
+          onClick={() => void query.refetch()}
+        >
+          {ar ? 'تحقّق من تفعيل النزاعات' : 'Check dispute activation'}
+        </button>
+      </div>
+      {query.isFetching ? (
+        <p role="status">{WORKSPACE_COPY[lang].loading}</p>
+      ) : query.isError ? (
+        <p role="alert">
+          {ar
+            ? 'تعذّر فحص الإعدادات. تحقق من صلاحياتك وأعد المحاولة.'
+            : 'Could not check the policies. Check your permissions and retry.'}
+        </p>
+      ) : (
+        query.data && (
+          <div role="status" className="case-stack">
+            <ul>
+              {rows.map(([key, label]) => (
+                <li key={key} className="flex flex-wrap justify-between gap-2 py-1">
+                  {label}
+                  <strong>
+                    {query.data[key]
+                      ? ar
+                        ? 'جاهز'
+                        : 'Ready'
+                      : ar
+                        ? 'يتطلب إعدادًا'
+                        : 'Needs configuration'}
+                  </strong>
+                </li>
+              ))}
+            </ul>
+            <p className="case-muted">
+              {ar
+                ? 'فتح قضايا جديدة متاح للمجموعة التجريبية المؤهلة فقط. تخضع القضايا القائمة لصلاحياتها وسياساتها المسجّلة.'
+                : 'New cases are limited to eligible pilot accounts. Existing cases retain their recorded policies and access checks.'}
+            </p>
+          </div>
+        )
+      )}
+    </section>
   );
 }
 

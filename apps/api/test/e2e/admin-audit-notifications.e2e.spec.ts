@@ -31,6 +31,7 @@ import { AdminNotificationsController } from '../../src/modules/admin/notificati
 import { AuditEventRepository } from '../../src/infrastructure/persistence/iam/audit-event.repository';
 import { NotificationsService } from '../../src/modules/notifications/notifications.service';
 import { CsrfGuard } from '../../src/modules/iam/authentication/guards/csrf.guard';
+import { PermissionResolverService } from '../../src/modules/iam/authorization/services/permission-resolver.service';
 import { JwtAuthGuard } from '../../src/modules/iam/authentication/guards/jwt-auth.guard';
 
 jest.setTimeout(15_000);
@@ -49,6 +50,7 @@ const notificationsService = { list: jest.fn(), markRead: jest.fn() };
 
 let fakeAuthedUser: { id: string; sessionId: string; jti: string; roles: string[] } | null = null;
 let liveAdmin = true;
+let auditGranted = true;
 
 class FakeJwtAuthGuard {
   canActivate(ctx: ExecutionContext): boolean {
@@ -81,6 +83,13 @@ async function bootApp(): Promise<INestApplication> {
           client: {
             userRole: { findFirst: async () => (liveAdmin ? { roleId: 'admin' } : null) },
           },
+        },
+      },
+      {
+        provide: PermissionResolverService,
+        useValue: {
+          resolveFreshForUser: async () =>
+            new Set(auditGranted ? ['audit:read', 'user:read:any'] : ['user:read:any']),
         },
       },
       { provide: AuditEventRepository, useValue: auditRepo },
@@ -134,6 +143,7 @@ describe('Admin Audit + Notifications (e2e) — Sprint 6.6', () => {
     jest.clearAllMocks();
     fakeAuthedUser = null;
     liveAdmin = true;
+    auditGranted = true;
   });
 
   describe('auth / role gating', () => {
@@ -170,6 +180,16 @@ describe('Admin Audit + Notifications (e2e) — Sprint 6.6', () => {
     },
   );
 
+  it.each(['/v1/admin/audit', '/v1/admin/audit-logs'])(
+    'requires fresh audit access on %s even for a current admin',
+    async (path) => {
+      fakeAuthedUser = { id: 'admin-1', sessionId: 's', jti: 'j', roles: ['admin'] };
+      auditGranted = false;
+      await request(app.getHttpServer()).get(path).expect(403);
+      expect(auditRepo.list).not.toHaveBeenCalled();
+    },
+  );
+
   describe('GET /admin/audit-logs', () => {
     let session = 0;
     beforeEach(() => {
@@ -184,6 +204,46 @@ describe('Admin Audit + Notifications (e2e) — Sprint 6.6', () => {
       expect(res.body.items[0].action).toBe('ADMIN_SETTING_UPDATED'); // renamed from type
       expect(res.body.nextCursor).toBeNull();
     });
+
+    it('filters by category and correlation before cursor paging and limits actor data', async () => {
+      const user = {
+        firstName: 'Ada',
+        lastName: 'Example',
+        email: 'hidden@example.test',
+        userRoles: [{ role: { name: 'admin' } }],
+      };
+      auditRepo.list.mockResolvedValue([
+        { ...AUDIT_ROW, user, type: 'MONEY_LEDGER_POSTED' },
+        { ...AUDIT_ROW, user: { ...user, deletedAt: new Date() }, type: 'MONEY_LEDGER_REVERSED' },
+      ]);
+      const res = await request(app.getHttpServer())
+        .get('/v1/admin/audit-logs')
+        .query({ category: 'FINANCE', requestId: 'req-1', cursor: 'older' })
+        .expect(200);
+      expect(auditRepo.list).toHaveBeenCalledWith(
+        expect.objectContaining({
+          types: expect.arrayContaining(['MONEY_LEDGER_POSTED']),
+          requestId: 'req-1',
+          cursor: 'older',
+        }),
+      );
+      expect(auditRepo.list.mock.calls[0][0].types).not.toContain('STAFF_REQUEST');
+      expect(res.body.items[0]).toMatchObject({
+        actorName: 'Ada Example',
+        actorRoles: ['admin'],
+        category: 'FINANCE',
+      });
+      expect(res.body.items[1]).toMatchObject({ actorName: null, actorRoles: [] });
+      expect(JSON.stringify(res.body)).not.toContain('hidden@example.test');
+    });
+
+    it.each([{ category: 'UNKNOWN' }, { requestId: 'not valid' }])(
+      'refuses invalid advanced filters',
+      async (query) => {
+        await request(app.getHttpServer()).get('/v1/admin/audit-logs').query(query).expect(400);
+        expect(auditRepo.list).not.toHaveBeenCalled();
+      },
+    );
 
     it('forwards actor/action to the repo as userId/type', async () => {
       auditRepo.list.mockResolvedValue([]);

@@ -109,7 +109,8 @@ afterEach(() => {
 });
 
 async function openDisputesTab() {
-  fireEvent.click(screen.getByRole('button', { name: /Dispute Center|مركز النزاعات/i }));
+  fireEvent.click(screen.getByRole('button', { name: /Support & disputes|الدعم والنزاعات/i }));
+  fireEvent.click(await screen.findByRole('link', { name: /^(Disputes|النزاعات)$/i }));
   await screen.findByTestId('admin-dispute-inbox');
   await screen.findByText(WORKSPACE_COPY.en.empty);
   const disclosure = screen.getByText(WORKSPACE_COPY.en.legacy).closest('details');

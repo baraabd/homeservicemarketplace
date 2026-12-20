@@ -326,6 +326,8 @@ d('Phase 3 — submission-stamping semantic audit (real Postgres)', () => {
     const FLAGS: Record<string, unknown> = {
       JWT_ACCESS_SECRET: SECRET,
       // Compatibility endpoint stamping; enforced final approval has its own suite.
+      NODE_ENV: 'test',
+      APP_ENV: 'test',
       WORK_ACCESS_ENFORCED: false,
       VERIFICATION_ENFORCED: false,
     };

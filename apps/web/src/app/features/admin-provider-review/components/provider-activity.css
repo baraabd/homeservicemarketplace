@@ -1,0 +1,51 @@
+.pa-panel .ar-button[aria-pressed='true'] {
+  background: var(--ar-accent-fill);
+  color: var(--ar-accent);
+  border-color: var(--ar-accent);
+}
+.pa-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.pa-entry {
+  display: grid;
+  gap: 8px;
+  padding-block: 16px;
+  overflow-wrap: anywhere;
+}
+.pa-entry + .pa-entry {
+  border-top: 1px solid var(--ar-border);
+}
+.pa-entry p {
+  white-space: pre-wrap;
+}
+.pa-entry .ar-muted,
+.pa-scope {
+  font-size: 13px;
+}
+.pa-entry .ar-actions:empty {
+  display: none;
+}
+.pa-scope {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.pa-scope svg {
+  flex: none;
+}
+@media (max-width: 620px) {
+  .pa-panel {
+    padding: 14px;
+  }
+  .pa-panel > .ar-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .pa-panel > .ar-actions > .ar-button {
+    justify-content: center;
+    padding-inline: 8px;
+  }
+}

@@ -333,12 +333,21 @@ test('real Seeker, Provider and Admin startup: five cold/warm pairs on desktop a
           path: '/admin',
           readySelectors: [
             '[data-testid="admin-approval-center"]',
-            `[data-testid="approval-preview-${pending.profileId}"]`,
+            '[data-testid="approval-count-pendingReview"]:not(:text-is("—"))',
           ],
           interactions: [
             {
               type: 'click',
-              selector: `[data-testid="approval-preview-${pending.profileId}"] a`,
+              selector:
+                'a[href="/admin/reviews"]:has([data-testid="approval-count-pendingReview"])',
+              acknowledge: {
+                selector: `[data-testid="provider-row-${pending.profileId}"] a.ad-open-link`,
+                state: 'visible',
+              },
+            },
+            {
+              type: 'click',
+              selector: `[data-testid="provider-row-${pending.profileId}"] a.ad-open-link`,
               acknowledge: {
                 // On mobile the task tabs are below the loaded profile header.
                 // Keep their presence required, but measure presentation of the

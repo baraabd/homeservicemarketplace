@@ -105,6 +105,8 @@ export function CaseListScreen() {
 export function BookingPickerScreen() {
   const { lang } = useLang();
   const t = DISPUTE_COPY[lang];
+  const [params] = useSearchParams();
+  const ticket = params.get('ticket');
   const query = useCaseBookings();
   const items = query.isError ? [] : (query.data?.pages.flatMap((page) => page.items) ?? []);
   return (
@@ -133,7 +135,7 @@ export function BookingPickerScreen() {
               </div>
               <Link
                 className="case-button"
-                to={`/disputes/new?bookingId=${encodeURIComponent(item.id)}`}
+                to={`/disputes/new?bookingId=${encodeURIComponent(item.id)}${ticket ? '&ticket=' + encodeURIComponent(ticket) : ''}`}
               >
                 {t.choose}
               </Link>
@@ -166,6 +168,8 @@ export function NewCaseScreen() {
 function IntakeScreen({ bookingId }: { bookingId: string }) {
   const { lang } = useLang();
   const t = DISPUTE_COPY[lang];
+  const [params] = useSearchParams();
+  const supportTicketId = params.get('ticket') || undefined;
   const query = useIntakeContext(bookingId);
   const denied = query.isError && [401, 403, 404].includes(caseErrorStatus(query.error) ?? 0);
   // Preserve an already-entered form on transient refresh failure, but pause submission.
@@ -178,6 +182,8 @@ function IntakeScreen({ bookingId }: { bookingId: string }) {
       {data && (
         <div className="case-layout">
           <HydratedIntake
+            key={supportTicketId}
+            supportTicketId={supportTicketId}
             context={data}
             lang={lang}
             readOnly={query.isError || query.isFetching}

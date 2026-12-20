@@ -1,3 +1,4 @@
+import { SupportRealtimeOutbox } from '../support/support-realtime.outbox';
 import { WorkspacePreferences } from './workspace/workspace-preferences.service';
 import { Module } from '@nestjs/common';
 import { AuthenticationModule } from '../iam/authentication/authentication.module';
@@ -14,7 +15,7 @@ import {
   AdminDisputeWorkspaceController,
 } from './workspace/workspace.controller';
 import { WorkspaceRepository } from './workspace/workspace.repository';
-import { WorkspaceCipher } from './workspace/workspace-cipher.service';
+import { DisputeActivationModule } from './dispute-activation';
 import { WorkspaceEvents } from './workspace/workspace-events.service';
 import { WorkspaceEventsHandler } from './workspace/workspace-events.handler';
 import { WorkspaceRequests } from './workspace/workspace-requests.service';
@@ -25,16 +26,22 @@ import { WorkspaceDrafts } from './workspace/workspace-drafts.service';
 import { WorkspaceEvidence } from './workspace/workspace-evidence.service';
 import { DisputeWorkspaceService } from './workspace/workspace.service';
 @Module({
-  imports: [AuthenticationModule, AuthorizationModule, StorageModule, ProviderVerificationModule],
+  imports: [
+    DisputeActivationModule,
+    AuthenticationModule,
+    AuthorizationModule,
+    StorageModule,
+    ProviderVerificationModule,
+  ],
   controllers: [
     DisputeWorkspaceController,
     AdminDisputeWorkspaceController,
     DisputeIntakeController,
   ],
   providers: [
+    SupportRealtimeOutbox,
     WorkspacePreferences,
     WorkspaceRepository,
-    WorkspaceCipher,
     WorkspaceEvents,
     WorkspaceEventsHandler,
     WorkspaceRequests,

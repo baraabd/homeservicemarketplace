@@ -47,6 +47,13 @@ export class AdminVerificationController {
     private readonly cases: AdminVerificationCaseService,
   ) {}
 
+  @UseGuards(PermissionsGuard, CurrentAdminGuard)
+  @Permissions('user:read:any')
+  @Get('stats/counts')
+  counts() {
+    return this.verification.counts();
+  }
+
   @UseGuards(PermissionsGuard)
   @Permissions('user:read:any')
   @Get()
@@ -66,8 +73,8 @@ export class AdminVerificationController {
     return this.verification.detail(providerProfileId);
   }
 
-  // K06 — no fresh permission on these actions; require live admin membership.
-  @UseGuards(CsrfGuard, CurrentAdminGuard)
+  @UseGuards(CsrfGuard, CurrentAdminGuard, PermissionsGuard)
+  @Permissions('user:read:any', 'verification:decide')
   @Post(':providerProfileId/approve')
   @HttpCode(HttpStatus.OK)
   approve(
@@ -78,8 +85,8 @@ export class AdminVerificationController {
     return this.verification.approve(admin.id, providerProfileId, body.note ?? null);
   }
 
-  // K06 — no fresh permission on these actions; require live admin membership.
-  @UseGuards(CsrfGuard, CurrentAdminGuard)
+  @UseGuards(CsrfGuard, CurrentAdminGuard, PermissionsGuard)
+  @Permissions('user:read:any', 'verification:decide')
   @Post(':providerProfileId/reject')
   @HttpCode(HttpStatus.OK)
   reject(

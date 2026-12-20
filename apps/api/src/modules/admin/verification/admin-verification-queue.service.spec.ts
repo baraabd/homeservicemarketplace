@@ -224,3 +224,30 @@ describe('what it does not do', () => {
     expect(out).toEqual({ items: [], nextCursor: null });
   });
 });
+
+describe('identity submission window', () => {
+  it('includes the whole last UTC day, including leap day', async () => {
+    const h = harness();
+    await h.service.list({ submittedFrom: '2028-02-29', submittedTo: '2028-02-29' }, REVIEWER);
+    expect(lastQuery(h).where.submittedAt).toEqual({
+      gte: new Date('2028-02-29T00:00:00.000Z'),
+      lte: new Date('2028-02-29T23:59:59.999Z'),
+    });
+  });
+
+  it('does not widen an explicit timestamp', async () => {
+    const h = harness();
+    await h.service.list({ submittedTo: '2026-04-04T15:00:00+03:00' }, REVIEWER);
+    expect(lastQuery(h).where.submittedAt).toEqual({ lte: new Date('2026-04-04T12:00:00Z') });
+  });
+
+  it.each([
+    { submittedTo: '2026-02-29' },
+    { submittedFrom: '2026-01-03', submittedTo: '2026-01-02' },
+    { submittedTo: 'invalid' },
+  ])('refuses invalid dates before reading cases %j', async (window) => {
+    const h = harness();
+    await expect(h.service.list(window, REVIEWER)).rejects.toMatchObject({ status: 400 });
+    expect(h.queries).toHaveLength(0);
+  });
+});

@@ -270,19 +270,16 @@ export async function stubApi(page: Page, options: StubOptions = {}): Promise<vo
       const rows = providers as Array<{ status: string }>;
       const count = (status: string) =>
         rows.filter((provider) => provider.status === status).length;
-      return json({
-        items: providers,
-        total: providers.length,
-        counts: {
-          all: providers.length,
-          pendingReview: count('PENDING_REVIEW'),
-          active: count('ACTIVE'),
-          returned: count('REJECTED'),
-          suspended: count('SUSPENDED'),
-          draft: count('DRAFT'),
-        },
-        nextCursor: null,
-      });
+      const counts = {
+        all: providers.length,
+        pendingReview: count('PENDING_REVIEW'),
+        active: count('ACTIVE'),
+        returned: count('REJECTED'),
+        suspended: count('SUSPENDED'),
+        draft: count('DRAFT'),
+      };
+      if (path === '/v1/admin/providers/stats/counts') return json(counts);
+      return json({ items: providers, total: providers.length, counts, nextCursor: null });
     }
     if (url.includes('/admin/access-requests')) return json({ items: [], nextCursor: null });
     // The Admin shell reads the pending annual payment count on every page.

@@ -110,6 +110,8 @@ d('Phase 3 Journey C — legacy admin approval compatibility (real Postgres)', (
   const LEAF = `${P}leaf`;
   const FLAGS: Record<string, unknown> = {
     JWT_ACCESS_SECRET: SECRET,
+    NODE_ENV: 'test',
+    APP_ENV: 'test',
     WORK_ACCESS_ENFORCED: false,
     VERIFICATION_ENFORCED: false,
   };

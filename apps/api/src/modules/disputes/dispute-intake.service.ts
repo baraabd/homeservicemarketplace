@@ -1,6 +1,7 @@
 import { DisputeWorkspaceService } from './workspace/workspace.service';
 import { Injectable, Optional } from '@nestjs/common';
-import { Prisma } from '@homeservicemarketplace/database';
+import { SupportRealtimeOutbox } from '../support/support-realtime.outbox';
+import { Prisma, type PrismaTx } from '@homeservicemarketplace/database';
 import {
   DISPUTE_ISSUE_CODES,
   DISPUTE_REQUESTED_OUTCOMES,
@@ -38,6 +39,7 @@ export class DisputeIntakeService {
     private readonly transactions: TransactionRunner,
     private readonly outbox: OutboxRepository,
     @Optional() private readonly workspace?: DisputeWorkspaceService,
+    @Optional() private readonly support?: SupportRealtimeOutbox,
   ) {}
 
   async bookings(
@@ -272,6 +274,11 @@ export class DisputeIntakeService {
         const workspace = this.workspace
           ? await this.workspace.initialize(tx, id, actorUserId)
           : null;
+        if (input.supportTicketId) {
+          // A ticket link must never fall back to a legacy case if the pilot changes.
+          if (!workspace) throw notFound();
+          await this.linkTicket(tx, actorUserId, input.supportTicketId, id);
+        }
         const recipient = this.counterparty(booking, actorUserId);
         let notificationId: string | null = null;
         if (recipient && !workspace) {
@@ -318,6 +325,38 @@ export class DisputeIntakeService {
       throw error;
     }
   }
+  private async linkTicket(tx: PrismaTx, owner: string, ticketId: string, disputeId: string) {
+    if (!this.support) throw notFound();
+    const linked = await tx.supportTicket.updateMany({
+      where: {
+        id: ticketId,
+        requesterUserId: owner,
+        status: { not: 'CLOSED' },
+        escalationRequestedAt: { not: null },
+        escalatedDisputeId: null,
+      },
+      data: { escalatedDisputeId: disputeId, revision: { increment: 1 } },
+    });
+    if (linked.count !== 1) throw notFound();
+    const { revision } = await tx.supportTicket.findUniqueOrThrow({
+      where: { id: ticketId },
+      select: { revision: true },
+    });
+    await tx.auditEvent.create({
+      data: {
+        type: 'SUPPORT_ESCALATED',
+        userId: owner,
+        metadata: { supportTicketId: ticketId, disputeId },
+      },
+    });
+    await this.support.enqueue(tx, {
+      ticketId,
+      requesterUserId: owner,
+      actorUserId: owner,
+      revision,
+    });
+  }
+
   private counterparty(booking: IntakeBooking, actorUserId: string): string | null {
     const id =
       booking.seekerUserId === actorUserId ? booking.provider.userId : booking.seekerUserId;

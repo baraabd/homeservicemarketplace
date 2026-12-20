@@ -91,7 +91,8 @@ export async function findSubmittedProvider(
   account: Account,
   lang: 'en' | 'ar' = 'en',
 ) {
-  await adminNavigation(page, 'reviews');
+  await adminNavigation(page, 'providers');
+  await page.getByTestId('section-nav-reviews').click();
   const directory = page.getByTestId('admin-review-directory');
   await expect(directory).toBeVisible();
   await directory.getByRole('searchbox').fill(account.email);

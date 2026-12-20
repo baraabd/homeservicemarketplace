@@ -60,6 +60,24 @@ afterEach(() => {
 });
 
 describe('Admin navigation scroll and focus', () => {
+  it.each([
+    ['/admin/reviews', 'providers'],
+    ['/admin/verification', 'providers'],
+    ['/admin/identity-cases?status=RETURNED', 'providers'],
+    ['/admin/providers/p1', 'providers'],
+    ['/admin/work-area-changes', 'providers'],
+    ['/admin/disputes', 'support'],
+    ['/admin/disputes/appeal', 'support'],
+    ['/admin/manual-payments/receipt', 'financials'],
+  ])('highlights only the owning sidebar item for %s', (path, section) => {
+    open(path);
+    expect(screen.getByTestId(`nav-${section}`)).toHaveAttribute('aria-current', 'page');
+    expect(document.querySelectorAll('[data-testid^="nav-"][aria-current="page"]')).toHaveLength(1);
+    for (const nested of ['reviews', 'identity-cases', 'disputes']) {
+      expect(screen.queryByTestId(`nav-${nested}`)).not.toBeInTheDocument();
+    }
+  });
+
   it('hides cached protected counts and alerts immediately when the same account loses its technical role', () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     client.setQueryData(technicalKeys.stats, {

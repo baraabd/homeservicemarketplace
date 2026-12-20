@@ -590,6 +590,8 @@ d('Phase 3 Journey C (reopened) — complete canonical activation (real Postgres
     const redisUrl = new URL(process.env.REDIS_URL ?? 'redis://127.0.0.1:6379');
     const FLAGS: Record<string, unknown> = {
       JWT_ACCESS_SECRET: SECRET,
+      NODE_ENV: 'test',
+      APP_ENV: 'test',
       WORK_ACCESS_ENFORCED: true,
       VERIFICATION_ENFORCED: true,
       REDIS_HOST: redisUrl.hostname,

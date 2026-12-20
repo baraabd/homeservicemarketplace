@@ -3,8 +3,9 @@ import { Link, Navigate, useLocation, useNavigate } from 'react-router';
 import { AsyncBoundary } from '../../AsyncBoundary';
 import { useLang } from '../../i18n/LanguageContext';
 import { UsersSection } from '../../features/admin-directory/components/UsersSection';
-import { ProviderDirectory } from '../../features/admin-directory/components/ProviderDirectory';
-import { AdminIdentityCasesPage } from '../../features/admin-verification/components/AdminIdentityCasesPage';
+import { Headset, Scale } from 'lucide-react';
+import { AdminProviderCenter } from '../../features/admin-directory/AdminProviderCenter';
+import { AdminSectionNav } from './AdminSectionNav';
 import { VerificationPolicyPanel } from '../../features/admin-verification/components/VerificationPolicyPanel';
 import { AdminDisputeInbox } from '../../features/disputes/workspace/AdminDisputeInbox';
 import { WorkspacePanel } from '../../features/disputes/workspace/WorkspacePanel';
@@ -13,12 +14,7 @@ import { AuditLogsSection } from './AuditLogsSection';
 import { directoryReturn, type AdminRoute } from './admin-routes';
 import { useAuth } from '../../../lib/auth-provider';
 
-// R27 — the overview's charts pull recharts (about 500 KiB before
-// minification). Every other admin section and the approval queue above the
-// charts must not wait for, or download, that chunk. A failed load keeps the
-// approval queue usable and offers a reload in place of the charts.
-// Settings and contact enrollment are fetched when their route is opened.
-// The support room and its typing controls are only used inside the desk.
+// Load each operational area only when selected.
 const SupportSection = lazy(() =>
   import('./SupportSection').then((module) => ({ default: module.SupportSection })),
 );
@@ -34,11 +30,6 @@ const RealtimeDashboard = lazy(() => import('../../features/technical-monitor/Re
 const TechnicalAccounts = lazy(() =>
   import('../../features/technical-monitor/TechnicalAccounts').then((module) => ({
     default: module.TechnicalAccounts,
-  })),
-);
-const AdminWorkAreaChanges = lazy(() =>
-  import('../../features/provider-work-area/AdminWorkAreaChanges').then((module) => ({
-    default: module.AdminWorkAreaChanges,
   })),
 );
 const AdminProviderReviewWorkspace = lazy(() =>
@@ -111,12 +102,7 @@ export function AdminRouteContent({ route, desk }: { route: AdminRoute; desk?: D
     );
   if (route.kind === 'technicalIncident')
     return <AdminTechnicalContent incidentId={route.incidentId} />;
-  if (route.kind === 'workAreaChanges')
-    return (
-      <AsyncBoundary>
-        <AdminWorkAreaChanges />
-      </AsyncBoundary>
-    );
+  if (route.kind === 'workAreaChanges') return <AdminProviderCenter section="work-area-changes" />;
   if (route.kind === 'manualPayments' || route.kind === 'manualPayment') {
     return (
       <AsyncBoundary>
@@ -175,15 +161,17 @@ export function AdminRouteContent({ route, desk }: { route: AdminRoute; desk?: D
   }
   switch (route.section) {
     case 'dashboard':
-      return <WorkDashboard desk={desk} />;
+      return new URLSearchParams(location.search).get('focus') === 'support' ? (
+        <Navigate to="/admin/support" replace />
+      ) : (
+        <WorkDashboard desk={desk} />
+      );
     case 'users':
       return <UsersSection lang={lang} />;
     case 'providers':
-      return <ProviderDirectory key="providers" />;
     case 'reviews':
-      return <ProviderDirectory key="reviews" reviewQueue />;
     case 'identity-cases':
-      return <AdminIdentityCasesPage />;
+      return <AdminProviderCenter section={route.section} />;
     case 'financials':
       return (
         <div className="ar-stack">
@@ -204,12 +192,35 @@ export function AdminRouteContent({ route, desk }: { route: AdminRoute; desk?: D
         </div>
       );
     case 'disputes':
-      return <AdminDisputeInbox />;
     case 'support':
       return (
-        <AsyncBoundary>
-          <SupportSection key={location.search} lang={lang} initialSearch={location.search} />
-        </AsyncBoundary>
+        <div className="ar-stack">
+          <AdminSectionNav
+            label={lang === 'ar' ? 'قنوات الدعم' : 'Support areas'}
+            activeId={route.section}
+            items={[
+              {
+                id: 'support',
+                to: '/admin/support',
+                label: lang === 'ar' ? 'تذاكر الدعم' : 'Support tickets',
+                icon: Headset,
+              },
+              {
+                id: 'disputes',
+                to: '/admin/disputes',
+                label: lang === 'ar' ? 'النزاعات' : 'Disputes',
+                icon: Scale,
+              },
+            ]}
+          />
+          <AsyncBoundary>
+            {route.section === 'disputes' ? (
+              <AdminDisputeInbox />
+            ) : (
+              <SupportSection key={location.search} lang={lang} initialSearch={location.search} />
+            )}
+          </AsyncBoundary>
+        </div>
       );
     case 'technical-errors':
       return <AdminTechnicalContent />;

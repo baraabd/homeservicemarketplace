@@ -2,6 +2,7 @@ import { Controller, Get, HttpCode, HttpStatus, Query, UseGuards } from '@nestjs
 import { Type } from 'class-transformer';
 import {
   IsEnum,
+  IsIn,
   IsInt,
   IsISO8601,
   Matches,
@@ -11,6 +12,11 @@ import {
   Max,
   Min,
 } from 'class-validator';
+import {
+  ADMIN_AUDIT_CATEGORIES,
+  adminAuditCategory,
+  type AdminAuditCategory,
+} from '@homeservicemarketplace/contracts';
 import type {
   AdminAuditEvent,
   AdminAuditLog,
@@ -22,6 +28,8 @@ import { AuditEventType } from '@homeservicemarketplace/database';
 import { AppError } from '../../../shared/errors/app-error';
 import { AuditEventRepository } from '../../../infrastructure/persistence/iam/audit-event.repository';
 import { JwtAuthGuard } from '../../iam/authentication/guards/jwt-auth.guard';
+import { Permissions } from '../../iam/authorization/decorators/permissions.decorator';
+import { PermissionsGuard } from '../../iam/authorization/guards/permissions.guard';
 import { Roles } from '../../iam/authorization/decorators/roles.decorator';
 import { CurrentAdminGuard } from '../../iam/authorization/guards/current-admin.guard';
 import { RolesGuard } from '../../iam/authorization/guards/roles.guard';
@@ -56,6 +64,14 @@ class ListAuditEventsQueryDto {
 
 class ListAdminAuditLogsQueryDto {
   @IsOptional()
+  @IsIn([...ADMIN_AUDIT_CATEGORIES])
+  category?: AdminAuditCategory;
+
+  @IsOptional()
+  @Matches(/^[A-Za-z0-9._-]{1,128}$/)
+  requestId?: string;
+
+  @IsOptional()
   @IsString()
   @Length(1, 64)
   actor?: string;
@@ -89,7 +105,8 @@ class ListAdminAuditLogsQueryDto {
 
 const DEFAULT_PAGE_SIZE = 50;
 
-@UseGuards(JwtAuthGuard, RolesGuard, CurrentAdminGuard)
+@UseGuards(JwtAuthGuard, RolesGuard, CurrentAdminGuard, PermissionsGuard)
+@Permissions('audit:read', 'user:read:any')
 @Roles('admin')
 @Controller({ path: 'admin', version: '1' })
 export class AdminAuditController {
@@ -130,6 +147,12 @@ export class AdminAuditController {
     }
     const rows = await this.events.list({
       type: query.action,
+      types: query.category
+        ? Object.values(AuditEventType).filter(
+            (type) => adminAuditCategory(type) === query.category,
+          )
+        : undefined,
+      requestId: query.requestId,
       createdAt: from && until ? { gte: new Date(from), lt: new Date(until) } : undefined,
       userId: query.actor,
       take: take + 1,
@@ -139,6 +162,13 @@ export class AdminAuditController {
     const items: AdminAuditLog[] = page.map((row) => ({
       id: row.id,
       actor: row.userId,
+      actorName:
+        row.user && !row.user.deletedAt
+          ? [row.user.firstName, row.user.lastName].join(' ').trim() || null
+          : null,
+      actorRoles:
+        row.user && !row.user.deletedAt ? row.user.userRoles.map(({ role }) => role.name) : [],
+      category: adminAuditCategory(row.type),
       action: row.type,
       metadata: redactSensitive((row.metadata as Record<string, unknown> | null) ?? {}),
       ipAddress: row.ipAddress,

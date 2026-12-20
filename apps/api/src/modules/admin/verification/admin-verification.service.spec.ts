@@ -103,7 +103,12 @@ function makeMocks(
   };
 }
 
-function makeService(m: Mocks, enforced = false): AdminVerificationService {
+function makeService(
+  m: Mocks,
+  enforced = false,
+  nodeEnv = 'test',
+  appEnv = 'test',
+): AdminVerificationService {
   return new AdminVerificationService(
     m.providers,
     m.notifications,
@@ -111,7 +116,13 @@ function makeService(m: Mocks, enforced = false): AdminVerificationService {
     m.auditEvents,
     tx,
     m.securityEvents,
-    { get: () => enforced } as unknown as AppConfigService,
+    {
+      get: (key: string) => {
+        if (key === 'NODE_ENV') return nodeEnv;
+        if (key === 'APP_ENV') return appEnv;
+        return enforced;
+      },
+    } as unknown as AppConfigService,
     new ProviderCapabilityService(
       {} as PrismaService,
       { get: () => enforced } as unknown as AppConfigService,
@@ -120,6 +131,51 @@ function makeService(m: Mocks, enforced = false): AdminVerificationService {
 }
 
 describe('AdminVerificationService', () => {
+  it('counts all provider statuses without loading account or profile details', async () => {
+    const m = makeMocks(null);
+    m.providers.countForAdmin = jest.fn().mockResolvedValue([
+      { status: 'ACTIVE', _count: { _all: 4 } },
+      { status: 'PENDING_REVIEW', _count: { _all: 3 } },
+      { status: 'REJECTED', _count: { _all: 1 } },
+    ]);
+
+    await expect(makeService(m).counts()).resolves.toEqual({
+      all: 8,
+      active: 4,
+      pendingReview: 3,
+      returned: 1,
+      suspended: 0,
+      draft: 0,
+    });
+    expect(m.providers.countForAdmin).toHaveBeenCalledWith({});
+    expect(m.providers.listForAdmin).not.toHaveBeenCalled();
+    expect(m.providers.findByIdForAdmin).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['development', 'dev'],
+    ['staging', 'staging'],
+    ['production', 'prod'],
+    ['test', 'prod'],
+    ['production', 'test'],
+    ['test', 'dev'],
+  ])('refuses unversioned application decisions for %s / %s', async (nodeEnv, appEnv) => {
+    for (const action of ['approve', 'reject'] as const) {
+      const m = makeMocks(makeProfile());
+      const service = makeService(m, false, nodeEnv, appEnv);
+      await expect(service[action]('admin-1', 'pp-1', null)).rejects.toMatchObject({
+        status: 409,
+        details: { reason: 'USE_REVIEW_WORKSPACE' },
+      });
+      const { items } = await service.list({});
+      expect(items[0].availableActions).not.toContain(action);
+      expect(m.providers.decideIfInStatus).not.toHaveBeenCalled();
+      expect(m.providers.stampSubmissionDecision).not.toHaveBeenCalled();
+      expect(m.audit.record).not.toHaveBeenCalled();
+      expect(m.notifications.createForUser).not.toHaveBeenCalled();
+    }
+  });
+
   it('refuses legacy approval while a required technical step is still deferred', async () => {
     const m = makeMocks({
       ...makeProfile(),
@@ -140,14 +196,17 @@ describe('AdminVerificationService', () => {
     expect((await makeService(m, true).detail('pp-1')).availableActions).not.toContain('approve');
   });
 
-  it('requires the complete review workspace under evidence or work enforcement', async () => {
-    const m = makeMocks(makeProfile());
-    await expect(makeService(m, true).approve('admin-1', 'pp-1', null)).rejects.toMatchObject({
-      status: 409,
-      details: { reason: 'USE_REVIEW_WORKSPACE' },
-    });
-    expect(m.providers.decideIfInStatus).not.toHaveBeenCalled();
-  });
+  it.each(['approve', 'reject'] as const)(
+    'blocks legacy %s even in fixtures when enforcement is active',
+    async (action) => {
+      const m = makeMocks(makeProfile());
+      await expect(makeService(m, true)[action]('admin-1', 'pp-1', null)).rejects.toMatchObject({
+        status: 409,
+        details: { reason: 'USE_REVIEW_WORKSPACE' },
+      });
+      expect(m.providers.decideIfInStatus).not.toHaveBeenCalled();
+    },
+  );
   // K06 — the profile's own user is never its decider.
   it.each([
     [

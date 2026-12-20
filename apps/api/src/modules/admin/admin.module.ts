@@ -50,6 +50,8 @@ import { AdminAccessRequestsController } from './access-requests/admin-access-re
 import { AdminCatalogController } from './catalog/admin-catalog.controller';
 import { AdminCatalogService } from './catalog/admin-catalog.service';
 import { ProviderCapabilityModule } from '../provider/capability/provider-capability.module';
+import { ProviderActivityController } from './provider-review/provider-activity.controller';
+import { ProviderActivityService } from './provider-review/provider-activity.service';
 import { AdminProviderReviewController } from './provider-review/provider-review.controller';
 import { AdminProviderReviewService } from './provider-review/provider-review.service';
 import { AdminProviderReviewRepository } from './provider-review/provider-review.repository';
@@ -94,6 +96,7 @@ import { PortfolioMediaModule } from '../media/portfolio-media.module';
   controllers: [
     AdminController,
     AdminProviderReviewController,
+    ProviderActivityController,
     AdminPortfolioController,
     AdminUsersController,
     AdminRolesController,
@@ -129,6 +132,7 @@ import { PortfolioMediaModule } from '../media/portfolio-media.module';
     AdminVerificationQueueService,
     AdminProviderReviewRepository,
     AdminProviderReviewService,
+    ProviderActivityService,
     AdminPortfolioService,
     AdminAuditService,
     AdminUsersService,

@@ -2,10 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 import * as Dialog from '@radix-ui/react-dialog';
 import {
-  AlertTriangle,
   Activity,
   BriefcaseBusiness,
-  ClipboardCheck,
   DollarSign,
   FileText,
   LayoutDashboard,
@@ -15,7 +13,6 @@ import {
   Radio,
   Moon,
   Settings,
-  ShieldCheck,
   Sun,
   Users,
   X,
@@ -28,7 +25,7 @@ import { usePendingPaymentsCount } from '../../features/annual-plans/usePendingP
 import { useSupportStats } from '../../../lib/support/support-api';
 import { useTechnicalStats } from '../../../lib/technical/technical-api';
 import { AdminRouteContent } from './AdminRouteContent';
-import { resolveAdminRoute, sectionPath } from './admin-routes';
+import { resolveAdminRoute, sectionPath, navigationSection } from './admin-routes';
 import '../../features/admin-provider-review/admin-review.css';
 import { AdminNotificationsBell } from './AdminNotificationsBell';
 import { useAdminHeaderOffset } from './useAdminHeaderOffset';
@@ -36,12 +33,9 @@ import { useAdminHeaderOffset } from './useAdminHeaderOffset';
 const NAV_ITEMS = [
   { id: 'dashboard', icon: LayoutDashboard, en: 'Dashboard', ar: 'لوحة التحكم' },
   { id: 'users', icon: Users, en: 'User Control', ar: 'إدارة المستخدمين' },
-  { id: 'providers', icon: BriefcaseBusiness, en: 'Providers', ar: 'المهنيون' },
-  { id: 'reviews', icon: ClipboardCheck, en: 'Application review', ar: 'مراجعة الطلبات' },
-  { id: 'identity-cases', icon: ShieldCheck, en: 'Identity cases', ar: 'قضايا الهوية' },
+  { id: 'providers', icon: BriefcaseBusiness, en: 'Providers', ar: 'إدارة المهنيين' },
   { id: 'financials', icon: DollarSign, en: 'Financials', ar: 'الماليات' },
-  { id: 'disputes', icon: AlertTriangle, en: 'Dispute Center', ar: 'مركز النزاعات' },
-  { id: 'support', icon: LifeBuoy, en: 'Support', ar: 'الدعم' },
+  { id: 'support', icon: LifeBuoy, en: 'Support & disputes', ar: 'الدعم والنزاعات' },
   { id: 'technical-errors', icon: Activity, en: 'Error monitor', ar: 'مراقبة الأخطاء' },
   { id: 'realtime', icon: Radio, en: 'Monitoring dashboard', ar: 'لوحة المراقبة' },
   { id: 'settings', icon: Settings, en: 'Settings', ar: 'الإعدادات' },
@@ -69,11 +63,11 @@ export function AdminDashboard() {
   const previousPath = useRef(location.pathname);
   const isAr = lang === 'ar';
   const route = resolveAdminRoute(location.pathname);
-  const activeSection = 'section' in route ? route.section : undefined;
+  const activeSection = navigationSection(route);
   // A mounted desk owns its polling cadence. The shell still observes the
   // same cache entry for the badge without starting a second timer.
   const supportStats = useSupportStats({
-    enabled: adminAccess && activeSection !== 'support',
+    enabled: adminAccess && !(route.kind === 'section' && route.section === 'support'),
     badge: true,
   });
   const technicalStats = useTechnicalStats({
@@ -330,7 +324,7 @@ export function AdminDashboard() {
               >
                 <Menu size={20} />
               </button>
-              <h1 className="text-lg font-extrabold">{title}</h1>
+              <h1 className="min-w-0 text-sm font-extrabold sm:text-lg">{title}</h1>
             </div>
             <div className="flex items-center gap-2 [&>button]:min-h-11 [&>button]:min-w-11">
               <button
@@ -389,11 +383,10 @@ export function AdminDashboard() {
             <AdminRouteContent
               route={route}
               desk={{
-                userId: user?.id,
-                name: identity.displayName,
+                pendingPayments,
                 support:
                   user?.roles.includes('admin') && !supportStats.isError
-                    ? supportStats.data
+                    ? supportStats.data?.counts.unclosed
                     : undefined,
               }}
             />

@@ -254,6 +254,18 @@ export class AdminSupportController {
     return this.support.reopenAdmin(user.id, ticketId, body);
   }
 
+  @Post(':ticketId/escalate')
+  @UseGuards(CsrfGuard)
+  @Permissions('support:read', 'support:respond')
+  @HttpCode(HttpStatus.OK)
+  escalate(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('ticketId') ticketId: string,
+    @Body() body: SupportTicketActionDto,
+  ) {
+    return this.support.escalateAdmin(user.id, ticketId, body);
+  }
+
   @Post(':ticketId/claim')
   @UseGuards(CsrfGuard)
   @Permissions('support:read', 'support:respond')

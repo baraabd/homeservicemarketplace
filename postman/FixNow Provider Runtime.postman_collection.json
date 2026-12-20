@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "FixNow Provider Runtime",
-    "description": "End-to-end Provider Core Loop (Sprint 5.7).\n\nDrives the full multi-actor narrative:\n  1. Auth — login each of seeker / provider / admin (mobile mode, bearer tokens captured in env vars)\n  2. Admin Provider Approval — approve the provider profile so it can bid\n  3. Seeker Request Creation — the seeker creates a service request\n  4. Provider Available Requests — the provider sees the request in the feed\n  5. Provider Bids — the provider submits a bid\n  6. Seeker Accept Bid — the seeker accepts, which spawns a booking\n  7. Provider Bookings — provider starts and completes the booking\n  8. Notifications — seeker has new notifications, provider can mark-read\n  9. Chat — round-trip: provider opens conversation, sends message, reads back\n  10. Earnings — wallet aggregates reflect the completed booking\n  11. Negative Security — cross-role 403, missing-token 401\n\nBefore running:\n  - Boot the API at http://localhost:4000 (pnpm --filter api dev) with Mailpit running for OTP delivery.\n  - Pre-seed three accounts: seeker, provider (upgraded), admin. The seeded admin user is a project pre-requisite — see docs/testing/provider-runtime-loop.md for the one-time bootstrap recipe.\n  - Copy postman/local.postman_environment.example.json → postman/local.postman_environment.json and fill in the email/password fields for all three accounts.\n  - Run the Auth folder once at the start of every Newman session — it captures seekerToken / providerToken / adminToken into the environment.\n\nEvery response runs the collection-level guard that rejects Prisma / SQL / secret strings.",
+    "description": "End-to-end Provider Core Loop (Sprint 5.7).\n\nDrives the full multi-actor narrative:\n  1. Auth — login each of seeker / provider / admin (mobile mode, bearer tokens captured in env vars)\n  2. Admin Provider Access — check current eligibility for a pre-approved provider\n  3. Seeker Request Creation — the seeker creates a service request\n  4. Provider Available Requests — the provider sees the request in the feed\n  5. Provider Bids — the provider submits a bid\n  6. Seeker Accept Bid — the seeker accepts, which spawns a booking\n  7. Provider Bookings — provider starts and completes the booking\n  8. Notifications — seeker has new notifications, provider can mark-read\n  9. Chat — round-trip: provider opens conversation, sends message, reads back\n  10. Earnings — wallet aggregates reflect the completed booking\n  11. Negative Security — cross-role 403, missing-token 401\n\nBefore running:\n  - Boot the API at http://localhost:4000 (pnpm --filter api dev) with Mailpit running for OTP delivery.\n  - Pre-seed three accounts: seeker, provider (approved through full review), admin. The seeded admin user is a project pre-requisite — see docs/testing/provider-runtime-loop.md for the one-time bootstrap recipe.\n  - Copy postman/local.postman_environment.example.json → postman/local.postman_environment.json and fill in the email/password fields for all three accounts.\n  - Run the Auth folder once at the start of every Newman session — it captures seekerToken / providerToken / adminToken into the environment.\n\nEvery response runs the collection-level guard that rejects Prisma / SQL / secret strings.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
     "_postman_id": "fixnow-provider-runtime"
   },
@@ -201,8 +201,8 @@
       ]
     },
     {
-      "name": "02 — Admin Provider Approval",
-      "description": "Admin approves the provider profile so it can bid (ProviderActiveGuard requires status=ACTIVE). Idempotent — re-runs that hit an already-ACTIVE profile accept 409 as success.",
+      "name": "02 — Admin Provider Access",
+      "description": "Verify that an independently reviewed provider is active and eligible to bid.",
       "item": [
         {
           "name": "GET /v1/admin/providers (admin)",
@@ -230,22 +230,15 @@
           ]
         },
         {
-          "name": "POST /v1/admin/providers/:id/approve (admin)",
+          "name": "GET /v1/admin/providers/:id (admin)",
           "request": {
-            "method": "POST",
+            "method": "GET",
             "auth": {
               "type": "bearer",
               "bearer": [{ "key": "token", "value": "{{adminToken}}" }]
             },
-            "header": [
-              { "key": "Content-Type", "value": "application/json" },
-              { "key": "X-Client-Kind", "value": "mobile" }
-            ],
-            "url": "{{apiUrl}}/{{apiVersion}}/admin/providers/{{providerProfileId}}/approve",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"note\": \"runtime approval\"\n}"
-            }
+            "header": [{ "key": "X-Client-Kind", "value": "mobile" }],
+            "url": "{{apiUrl}}/{{apiVersion}}/admin/providers/{{providerProfileId}}"
           },
           "event": [
             {
@@ -253,10 +246,11 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "// Idempotent — first run flips DRAFT/PENDING → ACTIVE; re-runs hit",
-                  "// 409 because the profile is already ACTIVE. Both are acceptable.",
-                  "pm.test('status 200 or 409', () => {",
-                  "  pm.expect([200, 201, 204, 409]).to.include(pm.response.code);",
+                  "pm.test('profile is active and authorised to bid', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  const profile = pm.response.json();",
+                  "  pm.expect(profile.status).to.equal('ACTIVE');",
+                  "  pm.expect(profile.workAccess.canWork).to.equal(true);",
                   "});"
                 ]
               }

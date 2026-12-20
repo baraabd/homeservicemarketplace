@@ -1,7 +1,7 @@
 import { formatReviewDate } from '../format-review-date';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { matchQuery, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useNavigate } from 'react-router';
+import { useLocation, useNavigate } from 'react-router';
 import { ArrowLeft, ArrowRight, Mail, RefreshCw } from 'lucide-react';
 import type {
   AdminProviderReviewMutationResponse,
@@ -27,6 +27,8 @@ import { ReviewProfileCorrections } from './ReviewProfileCorrections';
 import { ReviewEvidenceCorrection } from './ReviewEvidenceCorrection';
 import { ReviewDeferredSteps } from './ReviewDeferredSteps';
 import '../admin-review.css';
+
+const ProviderActivity = lazy(() => import('./ProviderActivity'));
 
 const AdminWorkAreaChanges = lazy(() =>
   import('../../provider-work-area/AdminWorkAreaChanges').then((module) => ({
@@ -70,6 +72,22 @@ function ReviewWorkspace({
   const { lang, dir } = useLang();
   const t = REVIEW_COPY[lang];
   const navigate = useNavigate();
+  const location = useLocation();
+  const params = new URLSearchParams(location.search);
+  const activity = params.get('tab') === 'activity';
+
+  function showActivity(show: boolean) {
+    const next = new URLSearchParams(location.search);
+    if (show) next.set('tab', 'activity');
+    else next.delete('tab');
+    void navigate(
+      { search: next.toString(), hash: '' },
+      {
+        state: location.state,
+        preventScrollReset: true,
+      },
+    );
+  }
   const qc = useQueryClient();
   const taskNavigation = useReviewTaskNavigation();
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -80,7 +98,7 @@ function ReviewWorkspace({
     staleTime: 0,
     refetchOnWindowFocus: false,
     refetchInterval: (query) =>
-      query.state.status === 'error'
+      activity || query.state.status === 'error'
         ? false
         : identityScanRefreshInterval(query.state.data?.verification),
     retry: false,
@@ -202,7 +220,7 @@ function ReviewWorkspace({
                 </div>
               </div>
             </div>
-            {review.submission && (
+            {review.submission && !activity && (
               <div className="ar-tabs" role="group" aria-label={t.application}>
                 {(['submitted', 'current'] as const).map((value) => (
                   <button
@@ -253,122 +271,152 @@ function ReviewWorkspace({
               </ReviewBadge>
             </div>
           </div>
-          <a className="ar-button ar-mobile-decision" href="#review-decision-panel">
-            {t.reviewPanel}
-          </a>
-          <div className="ar-layout">
-            <div className="ar-stack">
-              {review.submission && snapshot ? (
-                <p className="ar-muted">
-                  {selectedSource === 'current' ? t.currentHint : t.sourceHint}
-                </p>
-              ) : (
-                <ReviewBanner tone={review.submission ? 'warning' : 'neutral'}>
-                  {review.submission
-                    ? t.historicalMissing
-                    : applicationStatusValue(
+          <div
+            className="ar-tabs"
+            role="group"
+            aria-label={lang === 'ar' ? 'ملف المهني' : 'Professional details'}
+          >
+            <button
+              type="button"
+              className="ar-button"
+              aria-pressed={!activity}
+              onClick={() => showActivity(false)}
+            >
+              {lang === 'ar' ? 'ملف الانضمام' : 'Application dossier'}
+            </button>
+            <button
+              type="button"
+              className="ar-button"
+              aria-pressed={activity}
+              onClick={() => showActivity(true)}
+            >
+              {lang === 'ar' ? 'نشاط المهني' : 'Professional activity'}
+            </button>
+          </div>
+          {activity ? (
+            <Suspense fallback={<p role="status">{t.loading}</p>}>
+              {!query.isError && <ProviderActivity review={review} lang={lang} />}
+            </Suspense>
+          ) : (
+            <>
+              <a className="ar-button ar-mobile-decision" href="#review-decision-panel">
+                {t.reviewPanel}
+              </a>
+              <div className="ar-layout">
+                <div className="ar-stack">
+                  {review.submission && snapshot ? (
+                    <p className="ar-muted">
+                      {selectedSource === 'current' ? t.currentHint : t.sourceHint}
+                    </p>
+                  ) : (
+                    <ReviewBanner tone={review.submission ? 'warning' : 'neutral'}>
+                      {review.submission
+                        ? t.historicalMissing
+                        : applicationStatusValue(
+                              review.provider.onboardingState,
+                              review.provider.providerStatus,
+                            ) === 'ACCEPTED'
+                          ? t.acceptedWithoutSnapshot
+                          : t.noSubmission}
+                    </ReviewBanner>
+                  )}
+                  <ReviewDeferredSteps snapshot={snapshot} lang={lang} />
+                  <ReviewTaskTabs
+                    lang={lang}
+                    blockers={review.blockers}
+                    value={taskNavigation.task}
+                    onValueChange={taskNavigation.selectTask}
+                    focusLinkedPanel={taskNavigation.focusLinkedPanel}
+                  >
+                    <ReviewDossier
+                      submittedSource={selectedSource === 'submitted'}
+                      review={review}
+                      snapshot={snapshot}
+                      lang={lang}
+                      corrections={
+                        applicationStatusValue(
                           review.provider.onboardingState,
                           review.provider.providerStatus,
                         ) === 'ACCEPTED'
-                      ? t.acceptedWithoutSnapshot
-                      : t.noSubmission}
-                </ReviewBanner>
-              )}
-              <ReviewDeferredSteps snapshot={snapshot} lang={lang} />
-              <ReviewTaskTabs
-                lang={lang}
-                blockers={review.blockers}
-                value={taskNavigation.task}
-                onValueChange={taskNavigation.selectTask}
-                focusLinkedPanel={taskNavigation.focusLinkedPanel}
-              >
-                <ReviewDossier
-                  submittedSource={selectedSource === 'submitted'}
+                          ? Object.fromEntries(
+                              CORRECTION_SECTIONS.map(({ task, fields }) => [
+                                task,
+                                <ReviewProfileCorrections
+                                  key={task}
+                                  providerProfileId={providerProfileId}
+                                  fields={fields}
+                                  lang={lang}
+                                  readOnly={readOnly}
+                                  active={taskNavigation.task === task}
+                                  onChanged={refresh}
+                                />,
+                              ]),
+                            )
+                          : {
+                              SERVICES_EXPERIENCE: (
+                                <ReviewEvidenceCorrection
+                                  review={review}
+                                  lang={lang}
+                                  readOnly={readOnly}
+                                  onChanged={refresh}
+                                  kind="experience"
+                                />
+                              ),
+                            }
+                      }
+                      identity={
+                        <ReviewIdentity
+                          review={review}
+                          lang={lang}
+                          onChanged={refresh}
+                          readOnly={readOnly}
+                        />
+                      }
+                      categories={
+                        <ReviewCategories
+                          review={review}
+                          lang={lang}
+                          onChanged={refresh}
+                          readOnly={readOnly}
+                        />
+                      }
+                      portfolio={
+                        <ReviewPortfolio
+                          review={review}
+                          lang={lang}
+                          onChanged={refresh}
+                          readOnly={readOnly}
+                        />
+                      }
+                      workArea={
+                        <Suspense fallback={<p role="status">{t.loading}</p>}>
+                          <AdminWorkAreaChanges
+                            key={providerProfileId}
+                            providerProfileId={providerProfileId}
+                            readOnly={readOnly}
+                            active={taskNavigation.task === 'WORK_AREA'}
+                          />
+                        </Suspense>
+                      }
+                    />
+                  </ReviewTaskTabs>
+                  <ReviewAccountActions
+                    providerProfileId={providerProfileId}
+                    lang={lang}
+                    onChanged={refresh}
+                    readOnly={readOnly}
+                  />
+                </div>
+                <ReviewDecisionPanel
                   review={review}
-                  snapshot={snapshot}
                   lang={lang}
-                  corrections={
-                    applicationStatusValue(
-                      review.provider.onboardingState,
-                      review.provider.providerStatus,
-                    ) === 'ACCEPTED'
-                      ? Object.fromEntries(
-                          CORRECTION_SECTIONS.map(({ task, fields }) => [
-                            task,
-                            <ReviewProfileCorrections
-                              key={task}
-                              providerProfileId={providerProfileId}
-                              fields={fields}
-                              lang={lang}
-                              readOnly={readOnly}
-                              active={taskNavigation.task === task}
-                              onChanged={refresh}
-                            />,
-                          ]),
-                        )
-                      : {
-                          SERVICES_EXPERIENCE: (
-                            <ReviewEvidenceCorrection
-                              review={review}
-                              lang={lang}
-                              readOnly={readOnly}
-                              onChanged={refresh}
-                              kind="experience"
-                            />
-                          ),
-                        }
-                  }
-                  identity={
-                    <ReviewIdentity
-                      review={review}
-                      lang={lang}
-                      onChanged={refresh}
-                      readOnly={readOnly}
-                    />
-                  }
-                  categories={
-                    <ReviewCategories
-                      review={review}
-                      lang={lang}
-                      onChanged={refresh}
-                      readOnly={readOnly}
-                    />
-                  }
-                  portfolio={
-                    <ReviewPortfolio
-                      review={review}
-                      lang={lang}
-                      onChanged={refresh}
-                      readOnly={readOnly}
-                    />
-                  }
-                  workArea={
-                    <Suspense fallback={<p role="status">{t.loading}</p>}>
-                      <AdminWorkAreaChanges
-                        key={providerProfileId}
-                        providerProfileId={providerProfileId}
-                        readOnly={readOnly}
-                        active={taskNavigation.task === 'WORK_AREA'}
-                      />
-                    </Suspense>
-                  }
+                  onChanged={refresh}
+                  onDecided={decided}
+                  readOnly={readOnly}
                 />
-              </ReviewTaskTabs>
-              <ReviewAccountActions
-                providerProfileId={providerProfileId}
-                lang={lang}
-                onChanged={refresh}
-                readOnly={readOnly}
-              />
-            </div>
-            <ReviewDecisionPanel
-              review={review}
-              lang={lang}
-              onChanged={refresh}
-              onDecided={decided}
-              readOnly={readOnly}
-            />
-          </div>
+              </div>
+            </>
+          )}
         </>
       )}
     </div>

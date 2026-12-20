@@ -40,8 +40,8 @@ vi.mock('./DashboardOverview', async () => {
     },
   };
 });
-vi.mock('../../features/admin-approvals/ApprovalCenter', () => ({
-  ApprovalCenter: () => <button type="button">Approval queue remains usable</button>,
+vi.mock('../../hooks/admin/useAdminProviders', () => ({
+  useProviderCounts: () => ({ isSuccess: true, data: { pendingReview: 3 } }),
 }));
 vi.mock('../../features/admin-directory/components/UsersSection', () => ({
   UsersSection: () => <p>User directory</p>,
@@ -58,12 +58,15 @@ function view(section: 'users' | 'dashboard') {
 }
 
 describe('admin chart isolation', () => {
-  it('does not request charts for users and keeps approvals visible while charts load', async () => {
+  it('does not request charts for users and keeps application statistics visible while charts load', async () => {
     const page = render(view('users'));
     expect(screen.getByText('User directory')).toBeInTheDocument();
     expect(charts.requested).toBe(false);
     page.rerender(view('dashboard'));
-    expect(screen.getByRole('button', { name: 'Approval queue remains usable' })).toBeEnabled();
+    expect(screen.getByTestId('approval-count-pendingReview').closest('a')).toHaveAttribute(
+      'href',
+      '/admin/reviews',
+    );
     expect(screen.getByRole('status')).toHaveTextContent('Loading the page');
     await act(async () => {
       charts.release();
@@ -73,7 +76,7 @@ describe('admin chart isolation', () => {
   });
 
   it.each(['en', 'ar'])(
-    'keeps approvals and localized recovery after chart failure (%s)',
+    'keeps application statistics and localized recovery after chart failure (%s)',
     async (lang) => {
       localStorage.setItem('hsm.lang', lang);
       charts.failed = true;
@@ -87,7 +90,10 @@ describe('admin chart isolation', () => {
         expect(retry).toBeEnabled();
         retry.focus();
         expect(retry).toHaveFocus();
-        expect(screen.getByRole('button', { name: 'Approval queue remains usable' })).toBeEnabled();
+        expect(screen.getByTestId('approval-count-pendingReview').closest('a')).toHaveAttribute(
+          'href',
+          '/admin/reviews',
+        );
         expect(document.documentElement.dir).toBe(lang === 'ar' ? 'rtl' : 'ltr');
       } finally {
         charts.failed = false;

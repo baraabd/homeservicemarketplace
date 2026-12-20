@@ -9,6 +9,7 @@ import type {
 import { useLang } from '../../../i18n/LanguageContext';
 import { CASE_STATE_LABELS, UI } from '../copy/verification-copy';
 import { listVerificationQueue } from '../queue/verification-queue-api';
+import { DIRECTORY_COPY } from '../../admin-directory/copy';
 import { useCursorHistory } from '../../admin-directory/hooks/useCursorHistory';
 import {
   DirectoryPagination,
@@ -85,7 +86,7 @@ export function VerificationQueuePanel({
     setFilters(next);
   };
 
-  const items = query.data?.items ?? [];
+  const items = query.isError ? [] : (query.data?.items ?? []);
   const failureStatus = (query.error as { response?: { status?: number } } | null)?.response
     ?.status;
 
@@ -107,6 +108,7 @@ export function VerificationQueuePanel({
           <input
             id="queue-search"
             data-testid="queue-search"
+            maxLength={120}
             value={searchDraft}
             onChange={(e) => setSearchDraft(e.target.value)}
             onKeyDown={(e) => {
@@ -146,6 +148,7 @@ export function VerificationQueuePanel({
           <input
             id="queue-policy"
             data-testid="queue-policy"
+            maxLength={120}
             value={filters.policyVersion ?? ''}
             onChange={(e) => set({ policyVersion: e.target.value || undefined })}
             className={`${directoryControl} max-w-full`}
@@ -160,6 +163,7 @@ export function VerificationQueuePanel({
             id="queue-from"
             type="date"
             data-testid="queue-from"
+            max={filters.submittedTo}
             value={filters.submittedFrom ?? ''}
             onChange={(e) => set({ submittedFrom: e.target.value || undefined })}
             className={`${directoryControl} max-w-full`}
@@ -174,32 +178,36 @@ export function VerificationQueuePanel({
             id="queue-to"
             type="date"
             data-testid="queue-to"
+            min={filters.submittedFrom}
             value={filters.submittedTo ?? ''}
             onChange={(e) => set({ submittedTo: e.target.value || undefined })}
             className={`${directoryControl} max-w-full`}
           />
         </div>
 
-        <button
-          type="button"
-          className={directoryButton}
-          onClick={() => set({ search: searchDraft.trim() || undefined })}
-        >
-          {lang === 'ar' ? 'بحث' : 'Search'}
-        </button>
-        <button
-          type="button"
-          data-testid="queue-clear"
-          onClick={() => {
-            pagination.reset();
-            setFilters({});
-            setSearchDraft('');
-          }}
-          className={directoryButton}
-        >
-          {t.clearFilters}
-        </button>
+        <div className="ar-case-controls">
+          <button
+            type="button"
+            className="ar-button ar-button-primary"
+            onClick={() => set({ search: searchDraft.trim() || undefined })}
+          >
+            {lang === 'ar' ? 'بحث' : 'Search'}
+          </button>
+          <button
+            type="button"
+            data-testid="queue-clear"
+            onClick={() => {
+              pagination.reset();
+              setFilters({});
+              setSearchDraft('');
+            }}
+            className={directoryButton}
+          >
+            {t.clearFilters}
+          </button>
+        </div>
       </div>
+      <p className="ar-muted">{DIRECTORY_COPY[lang].datesTimezone}</p>
 
       {/* ── the list ─────────────────────────────────────────────────────── */}
       {query.isLoading && (
@@ -279,7 +287,9 @@ export function VerificationQueuePanel({
                     <bdi>{item.policyVersion}</bdi>
                   </td>
                   <td className="p-2">
-                    {item.submittedAt ? new Date(item.submittedAt).toLocaleDateString(lang) : '—'}
+                    {item.submittedAt
+                      ? new Date(item.submittedAt).toLocaleDateString(lang, { timeZone: 'UTC' })
+                      : '—'}
                   </td>
                   <td className="p-2">{item.documentCount}</td>
                 </tr>

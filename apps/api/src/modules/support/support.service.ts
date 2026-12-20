@@ -33,6 +33,8 @@ import { AppError } from '../../shared/errors/app-error';
 import { AuditService } from '../iam/audit/audit.service';
 import { PermissionResolverService } from '../iam/authorization/services/permission-resolver.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { DisputeActivation } from '../disputes/dispute-activation';
+import { WORKSPACE_PERMISSIONS } from '../disputes/workspace/workspace.policy';
 import { SupportRealtimeOutbox } from './support-realtime.outbox';
 
 const SUPPORT_READ = 'support:read';
@@ -43,11 +45,12 @@ const KEY_RE = /^[A-Za-z0-9_-]{16,128}$/;
 export const SUPPORT_SERVICE_MINUTES = 10;
 export const SUPPORT_HEARTBEAT_TTL_MS = 90_000;
 const SNAPSHOT = { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead };
-type DeskAction = 'claim' | 'release' | 'pending' | 'resume' | 'close' | 'reopen';
+type DeskAction = 'escalate' | 'claim' | 'release' | 'pending' | 'resume' | 'close' | 'reopen';
 
 @Injectable()
 export class SupportService {
   constructor(
+    private readonly rollout: DisputeActivation,
     private readonly repo: SupportRepository,
     private readonly tx: TransactionRunner,
     private readonly audit: AuditService,
@@ -178,7 +181,7 @@ export class SupportService {
       const rights = await this.requireSupport(actorUserId, SUPPORT_READ, tx);
       const row = await this.repo.findAdminDetail(ticketId, tx);
       if (!row) throw notFound();
-      return this.adminView(row, actorUserId, rights.has(SUPPORT_RESPOND), tx);
+      return this.adminView(row, actorUserId, rights, tx);
     }, SNAPSHOT);
   }
 
@@ -242,6 +245,10 @@ export class SupportService {
   }
   resumeAdmin(actorUserId: string, ticketId: string, input: SupportTicketActionRequest = {}) {
     return this.changeState(actorUserId, ticketId, 'resume', input);
+  }
+
+  escalateAdmin(actorUserId: string, ticketId: string, input: SupportTicketActionRequest) {
+    return this.changeState(actorUserId, ticketId, 'escalate', input);
   }
 
   async rateMine(
@@ -434,12 +441,27 @@ export class SupportService {
           throw conflict('Only your active ticket can be paused.', 'SUPPORT_NOT_ASSIGNED');
         Object.assign(data, { status: 'PENDING' });
         auditType = AuditEventType.ADMIN_SUPPORT_PENDING;
+      } else if (action === 'escalate') {
+        if (
+          input.expectedRevision === undefined ||
+          !canInviteDispute(ticket, actorUserId) ||
+          !(await this.rollout.accepts(tx, ticket.requesterUserId))
+        ) {
+          throw conflict(
+            'Escalation is unavailable for this ticket.',
+            'SUPPORT_ESCALATION_UNAVAILABLE',
+          );
+        }
+        // A support operator can invite the owner to submit, never speak on their behalf.
+        data.escalationRequestedAt = new Date();
+        auditType = AuditEventType.ADMIN_SUPPORT_ESCALATION_REQUESTED;
       } else if (action === 'close') {
         if (ticket.status === 'CLOSED')
           throw conflict('This support ticket is already closed.', 'SUPPORT_TICKET_CLOSED');
         assertAssignedOrUnclaimed(ticket, actorUserId);
         Object.assign(data, {
           status: 'CLOSED',
+          escalationRequestedAt: ticket.escalatedDisputeId ? ticket.escalationRequestedAt : null,
           closedAt: new Date(),
           closedByUserId: actorUserId,
           assignedToUserId: actorUserId,
@@ -480,6 +502,8 @@ export class SupportService {
         },
         tx,
       );
+      if (action === 'escalate')
+        await this.notifyRequester(ticket, 'SUPPORT_ESCALATION_INVITED', actorUserId, tx);
       if (action === 'close' || action === 'reopen')
         await this.notifyRequester(
           ticket,
@@ -544,6 +568,7 @@ export class SupportService {
   ): Promise<SupportTicketDetailView> {
     return {
       ...(await this.summary(row, await this.queueContext(tx), tx)),
+      escalation: escalationView(row, true),
       messages: row.messages.map(toMessage),
       resolutions: row.resolutions.map(toResolution),
       actions: {
@@ -557,9 +582,10 @@ export class SupportService {
   private async adminView(
     row: AdminSupportTicket,
     actorUserId: string,
-    canRespond: boolean,
+    rights: ReadonlySet<string>,
     tx: PrismaTx,
   ): Promise<AdminSupportTicketDetailView> {
+    const canRespond = rights.has(SUPPORT_RESPOND);
     const active = canRespond ? await this.repo.activeAssignment(actorUserId, tx) : null;
     const free = !active || active.id === row.id;
     const own = row.assignedToUserId === actorUserId;
@@ -570,9 +596,14 @@ export class SupportService {
     return {
       ...(await this.summary(row, await this.queueContext(tx), tx)),
       requester: row.requester,
+      escalation: escalationView(row, rights.has(WORKSPACE_PERMISSIONS.READ)),
       messages: row.messages.map(toMessage),
       resolutions: row.resolutions.map(toResolution),
       actions: {
+        canInviteDispute:
+          canRespond &&
+          canInviteDispute(row, actorUserId) &&
+          (await this.rollout.accepts(tx, row.requesterUserId)),
         canReply: canRespond && open && (own || unclaimed) && free,
         canClaim: canRespond && open && unclaimed && free,
         canRelease: canRespond && open && Boolean(row.assignedToUserId),
@@ -646,9 +677,39 @@ export class SupportService {
   }
 }
 
-type SupportNotificationEvent = 'SUPPORT_REPLIED' | 'SUPPORT_CLOSED' | 'SUPPORT_REOPENED';
+function canInviteDispute(ticket: SupportTicket, operator: string) {
+  return (
+    ticket.assignedToUserId === operator &&
+    ticket.requesterUserId !== operator &&
+    ticket.status === 'IN_PROGRESS' &&
+    !ticket.escalationRequestedAt &&
+    !ticket.escalatedDisputeId
+  );
+}
+
+function escalationView(
+  ticket: SupportTicket,
+  canRead: boolean,
+): SupportTicketDetailView['escalation'] {
+  if (ticket.escalatedDisputeId)
+    return {
+      status: 'LINKED',
+      ...(canRead ? { disputeId: ticket.escalatedDisputeId } : {}),
+    };
+  return ticket.escalationRequestedAt ? { status: 'INVITED' } : undefined;
+}
+
+type SupportNotificationEvent =
+  | 'SUPPORT_ESCALATION_INVITED'
+  | 'SUPPORT_REPLIED'
+  | 'SUPPORT_CLOSED'
+  | 'SUPPORT_REOPENED';
 const SUPPORT_NOTIFICATION_COPY: Record<SupportNotificationEvent, { title: string; body: string }> =
   {
+    SUPPORT_ESCALATION_INVITED: {
+      title: 'Review your support request',
+      body: 'Open your ticket to choose whether to submit a booking dispute.',
+    },
     SUPPORT_REPLIED: {
       title: 'Support replied to your request',
       body: 'Open your support ticket to read the reply.',

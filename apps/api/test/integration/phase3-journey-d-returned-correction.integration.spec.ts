@@ -316,6 +316,8 @@ d('Phase 3 Journey D — a returned application is correctable (real Postgres)',
       JWT_ACCESS_SECRET: SECRET,
       // Legacy return/approval compatibility only. The enforced structured
       // correction loop is covered by admin-provider-review.integration.spec.ts.
+      NODE_ENV: 'test',
+      APP_ENV: 'test',
       WORK_ACCESS_ENFORCED: false,
       VERIFICATION_ENFORCED: false,
     };

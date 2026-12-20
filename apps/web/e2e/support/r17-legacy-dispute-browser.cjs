@@ -109,7 +109,7 @@ async function run(data) {
     }
 
     // 1. The legacy ticket opens with decision wording, never the raw enum.
-    const row = await openTicket('Earlier support tickets');
+    const row = await openTicket('Legacy disputes');
     await row.click();
     const drawer = page.getByRole('dialog');
     await expect(drawer.getByText('Record a decision', { exact: true })).toBeVisible();
@@ -151,13 +151,13 @@ async function run(data) {
 
     // 3. A hard reload shows the same committed state.
     await page.reload();
-    const reloaded = await openTicket('Earlier support tickets');
+    const reloaded = await openTicket('Legacy disputes');
     await expect(reloaded.getByText('Decision: declined', { exact: true })).toBeVisible();
     check('hard reload shows the committed decision');
 
     // 4. Arabic/RTL and the responsive matrix on the real ticket list and drawer.
     await page.evaluate(() => localStorage.setItem('hsm.lang', 'ar'));
-    const arRow = await openTicket('تذاكر الدعم السابقة');
+    const arRow = await openTicket('النزاعات بالنظام السابق');
     await expect(arRow.getByText('قرار: مرفوض', { exact: true })).toBeVisible();
     await arRow.click();
     await expect(page.getByRole('dialog').getByText('قرار: مرفوض', { exact: true })).toBeVisible();

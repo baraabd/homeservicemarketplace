@@ -15,20 +15,18 @@ export async function verifyApprovalHome(page: Page) {
   const pending = page.waitForResponse((response) => {
     const url = new URL(response.url());
     return (
-      url.pathname === '/v1/admin/providers' &&
-      url.searchParams.get('limit') === '3' &&
-      response.request().method() === 'GET'
+      url.pathname === '/v1/admin/providers/stats/counts' && response.request().method() === 'GET'
     );
   });
   await refresh.click();
   const response = await pending;
   expect(response.status()).toBe(200);
-  const body = (await response.json()) as ListAdminProvidersResponse;
-  expect(body.counts).toBeDefined();
+  const body = (await response.json()) as NonNullable<ListAdminProvidersResponse['counts']>;
+  expect(body).not.toHaveProperty('items');
   await expect(page.getByTestId('approval-count-pendingReview')).toHaveText(
-    body.counts!.pendingReview.toLocaleString('en'),
+    body.pendingReview.toLocaleString('en'),
   );
-  await expect(center.locator('.ac-request')).toHaveCount(body.items.length);
+  await expect(center.locator('a[href^="/admin/providers/"]')).toHaveCount(0);
   await expect(refresh).toBeEnabled();
   await expect(center.getByTestId('review-approve')).toHaveCount(0);
   await expectNoHorizontalPageOverflow(page);
@@ -50,7 +48,7 @@ export async function verifyApprovalHome(page: Page) {
       JSON.stringify({
         route: '/admin',
         responseStatus: response.status(),
-        counts: body.counts,
+        counts: body,
         transport: 'real HTTP; no route interception',
         commit: process.env.GITHUB_SHA ?? null,
         viewport: page.viewportSize(),

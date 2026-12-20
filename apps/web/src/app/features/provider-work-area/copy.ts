@@ -76,7 +76,6 @@ const en = {
   decisionFailed: 'The decision could not be saved. Refresh the request and retry.',
   previousPage: 'Previous page',
   nextPage: 'Next page',
-  backToProviders: 'Back to providers',
   openProvider: 'Open provider profile',
 };
 
@@ -147,7 +146,6 @@ const ar: typeof en = {
   decisionFailed: 'تعذر حفظ القرار. حدّث الطلب وحاول مرة أخرى.',
   previousPage: 'الصفحة السابقة',
   nextPage: 'الصفحة التالية',
-  backToProviders: 'العودة إلى المهنيين',
   openProvider: 'فتح ملف المهني',
 };
 

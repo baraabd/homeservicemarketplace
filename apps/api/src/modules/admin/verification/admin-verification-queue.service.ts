@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import type { VerificationCaseState } from '@homeservicemarketplace/database';
 
+import { adminSubmissionDate } from '../../../infrastructure/persistence/bids/admin-provider-directory.query';
 import { PrismaService } from '../../../infrastructure/prisma/prisma.service';
 import { AppError } from '../../../shared/errors/app-error';
 import { offerableCaseActions } from '../../provider/verification/policy/case-transitions';
@@ -78,7 +79,7 @@ export interface VerificationQueuePage {
  *  given. Throws on anything it cannot parse. */
 function parseRange(from?: string, to?: string): { gte?: Date; lte?: Date } | null {
   const parse = (value: string, field: string): Date => {
-    const d = new Date(value);
+    const d = adminSubmissionDate(value, field === 'submittedTo');
     if (Number.isNaN(d.getTime())) {
       throw new AppError('VALIDATION_ERROR', 'Unusable date filter.', 400, {
         reason: 'UNPARSEABLE_DATE',

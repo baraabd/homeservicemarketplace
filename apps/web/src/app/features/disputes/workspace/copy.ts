@@ -58,7 +58,7 @@ export const WORKSPACE_COPY = {
     subtitle: 'A clear record of the issue, what is needed, and what happens next.',
     queue: 'Dispute review inbox',
     queueRestricted:
-      'This inbox requires dispute review access. You can still open earlier support tickets below.',
+      'Ask another authorized administrator to assign a dispute role under Users. Reader access is sufficient to view this inbox.',
     queueAccessFailed: 'We could not check your access to this inbox.',
     queueHint: 'Prioritize the next action. Open the full case before a decision.',
     reference: 'Case reference',
@@ -303,16 +303,15 @@ export const WORKSPACE_COPY = {
       'After submission, you can attach private evidence and respond to information requests.',
     olderEvents: 'Load older events',
     event: 'Case update',
-    legacy: 'Earlier support tickets',
-    legacyHint:
-      'Older tickets use the previous workflow and are not silently converted into new decisions.',
+    legacy: 'Legacy disputes',
+    legacyHint: 'These cases follow the previous review process.',
   },
   ar: {
     title: 'مساحة متابعة النزاع',
     subtitle: 'سجل واضح للمشكلة والمعلومات المطلوبة والخطوة التالية.',
     queue: 'صندوق مراجعة النزاعات',
     queueRestricted:
-      'تحتاج إلى صلاحية مراجعة النزاعات لعرض هذه القائمة. يمكنك فتح تذاكر الدعم السابقة أدناه.',
+      'اطلب من مسؤول مخوّل آخر إضافة دور النزاعات من إدارة المستخدمين. يكفي دور قارئ النزاعات لعرض القائمة.',
     queueAccessFailed: 'تعذّر التحقق من صلاحية عرض النزاعات.',
     queueHint: 'ابدأ بالحالات التي تحتاج إجراءً. افتح الملف الكامل قبل اتخاذ قرار.',
     reference: 'الرقم المرجعي',
@@ -541,8 +540,8 @@ export const WORKSPACE_COPY = {
     draftEvidence: 'بعد الإرسال، يمكنك إرفاق أدلة خاصة والرد على طلبات المعلومات.',
     olderEvents: 'تحميل أحداث أقدم',
     event: 'تحديث النزاع',
-    legacy: 'تذاكر الدعم السابقة',
-    legacyHint: 'تستخدم التذاكر السابقة المسار القديم، ولا تُحوّل بصمت إلى قرارات جديدة.',
+    legacy: 'النزاعات بالنظام السابق',
+    legacyHint: 'تُراجع هذه القضايا وفق إجراءات النظام السابق.',
   },
 } as const;
 export const EVENT_LABELS: Record<'en' | 'ar', Record<string, string>> = {

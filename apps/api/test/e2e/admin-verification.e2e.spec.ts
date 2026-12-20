@@ -41,6 +41,7 @@ function makeConfig(): AppConfigService {
 }
 
 const verificationService = {
+  counts: jest.fn(),
   list: jest.fn(),
   detail: jest.fn(),
   approve: jest.fn(),
@@ -172,6 +173,7 @@ describe('AdminVerification (e2e) — /v1/admin/providers/* (Sprint 6.2 refined)
   describe('auth gating', () => {
     it.each([
       '/v1/admin/providers',
+      '/v1/admin/providers/stats/counts',
       '/v1/admin/providers/pp-1',
       '/v1/admin/providers/pp-1/audit',
       '/v1/admin/providers/pp-1/verification',
@@ -180,6 +182,7 @@ describe('AdminVerification (e2e) — /v1/admin/providers/* (Sprint 6.2 refined)
       canReadDirectory = false;
       const res = await request(app.getHttpServer()).get(path);
       expect(res.status).toBe(403);
+      expect(verificationService.counts).not.toHaveBeenCalled();
       expect(verificationService.list).not.toHaveBeenCalled();
       expect(verificationService.detail).not.toHaveBeenCalled();
     });
@@ -230,6 +233,17 @@ describe('AdminVerification (e2e) — /v1/admin/providers/* (Sprint 6.2 refined)
   describe('list + filter', () => {
     beforeEach(() => {
       fakeAuthedUser = { id: 'admin-1', sessionId: 's', jti: 'j', roles: ['admin'] };
+    });
+
+    it('GET stats/counts returns only aggregate totals', async () => {
+      const counts = { all: 5, active: 2, pendingReview: 1, returned: 1, draft: 1, suspended: 0 };
+      verificationService.counts.mockResolvedValue(counts);
+      const res = await request(app.getHttpServer()).get('/v1/admin/providers/stats/counts');
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual(counts);
+      expect(verificationService.counts).toHaveBeenCalledWith();
+      expect(verificationService.list).not.toHaveBeenCalled();
+      expect(verificationService.detail).not.toHaveBeenCalled();
     });
 
     it('returns the items envelope', async () => {
@@ -390,6 +404,18 @@ describe('AdminVerification (e2e) — /v1/admin/providers/* (Sprint 6.2 refined)
     });
   });
 
+  it.each(['approve', 'reject'] as const)(
+    'refuses a live admin with directory-only access on legacy %s',
+    async (action) => {
+      fakeAuthedUser = { id: 'admin-1', sessionId: 's', jti: 'j', roles: ['admin'] };
+      const res = await request(app.getHttpServer())
+        .post(`/v1/admin/providers/pp-1/${action}`)
+        .send({});
+      expect(res.status).toBe(403);
+      expect(verificationService[action]).not.toHaveBeenCalled();
+    },
+  );
+
   // K06 — a token that still claims admin after the membership was removed.
   describe('stale admin claim', () => {
     beforeEach(() => {
@@ -398,6 +424,10 @@ describe('AdminVerification (e2e) — /v1/admin/providers/* (Sprint 6.2 refined)
     });
     afterEach(() => {
       liveAdmin = true;
+    });
+    it('GET stats/counts refuses a revoked admin before querying totals', async () => {
+      await request(app.getHttpServer()).get('/v1/admin/providers/stats/counts').expect(403);
+      expect(verificationService.counts).not.toHaveBeenCalled();
     });
     it.each(['approve', 'reject', 'suspend', 'reactivate'])(
       'POST %s → 403 without calling the service',

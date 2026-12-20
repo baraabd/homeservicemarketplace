@@ -610,13 +610,15 @@ export class ProviderOnboardingWizardService {
         throw new AppError('CONFLICT', 'There is no submitted application to withdraw.', 409);
       }
 
-      // Scoped in the WHERE clause: if a reviewer decided the application
-      // between the read and the write, they win and the provider is told,
-      // rather than the decision being silently undone.
+      // Match the exact persisted state behind lifecycleState(). V1 submissions
+      // can have a null axis and PENDING_REVIEW. They still need to withdraw
+      // before resubmitting through the wizard for a versioned review.
       const moved = await trx.providerProfile.updateMany({
         where: {
           id: ctx.profile.id,
-          onboardingState: { in: ['SUBMITTED', 'DOCUMENTS_REQUIRED'] },
+          deletedAt: null,
+          status: 'PENDING_REVIEW',
+          onboardingState: ctx.profile.onboardingState,
         },
         data: {
           onboardingState: 'DRAFT',

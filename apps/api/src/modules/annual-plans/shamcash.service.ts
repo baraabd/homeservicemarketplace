@@ -9,7 +9,7 @@ import {
 import { paymentRail } from './annual-methods';
 import { AppConfigService } from '../../config/app-config.service';
 import { annualPaymentMode, annualSandboxEnabled } from './annual-payment-mode';
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { Prisma, type PrismaTx } from '@homeservicemarketplace/database';
 import { TransactionRunner } from '../../infrastructure/prisma/transaction.runner';
 import { AuditService } from '../iam/audit/audit.service';
@@ -18,6 +18,8 @@ import { SubscriptionActivationService } from '../money/domain/subscription-acti
 import { LedgerService } from '../money/ledger/ledger.service';
 import { SubscriptionActivationParticipant } from '../money/subscriptions/subscription-activation.participant';
 import { NotificationsService } from '../notifications/notifications.service';
+import { RealtimeEventsPublisher } from '../realtime/realtime-events.publisher';
+import { ADMIN_ROOM } from '../realtime/realtime.gateway';
 import { ShamCashReceiptService, type ReceiptUpload } from './shamcash-receipt.service';
 import {
   annualBindingScope,
@@ -75,7 +77,14 @@ export class ShamCashService {
     private readonly audit: AuditService,
     private readonly notifications: NotificationsService,
     private readonly config: AppConfigService,
+    @Optional() private readonly realtime?: RealtimeEventsPublisher,
   ) {}
+
+  // Only after commit. The count excludes a reviewer's own submissions and
+  // must be read through the authorized endpoint, never broadcast as a total.
+  private queueChanged(countChanged: boolean) {
+    this.realtime?.publishToRoom(ADMIN_ROOM, 'annual.payments.changed', { countChanged });
+  }
 
   private requireMode(binding?: { mode: string }) {
     const mode = annualPaymentMode(this.config);
@@ -184,8 +193,9 @@ export class ShamCashService {
     });
     const asset = await this.receipts.store(file, allowFallback);
     const manualReview = asset.storageKey.startsWith(MANUAL_RECEIPT_PREFIX);
+    let submitted;
     try {
-      return await this.transactions.run(async (tx) => {
+      submitted = await this.transactions.run(async (tx) => {
         const owner = await annualOwner(tx, userId, true);
         const providerProfileId = owner.id;
         if (manualReview && !(await schemaReady(tx))) throw reviewUnavailable(shamCash);
@@ -248,6 +258,8 @@ export class ShamCashService {
         throw conflict('DUPLICATE_PROOF');
       throw error;
     }
+    this.queueChanged(true);
+    return submitted;
   }
 
   private async ledgerBinding(tx: PrismaTx, method: AnnualPaymentMethod) {
@@ -297,16 +309,18 @@ export class ShamCashService {
     );
   }
 
-  settlement(userId: string, id: string, input: unknown) {
+  async settlement(userId: string, id: string, input: unknown) {
     const received = parseInput(settlementInput, input);
-    return this.transactions.run(async (tx) => {
+    const changed = await this.transactions.run(async (tx) => {
       const review = await pendingProof(tx, userId, id);
       this.requireMode(review.binding);
       // A manual ShamCash match must include the statement timestamp and a decision.
       if (review.manual) throw conflict('PAYMENT_MISMATCH');
       await this.recordSettlement(tx, userId, review, received);
-      return { settlementRecorded: true };
+      return !review.proof.settlementId;
     }, LIMITS);
+    if (changed) this.queueChanged(false);
+    return { settlementRecorded: true };
   }
 
   private async recordSettlement(
@@ -389,9 +403,9 @@ export class ShamCashService {
     return settlement.id;
   }
 
-  decide(userId: string, id: string, input: unknown) {
+  async decide(userId: string, id: string, input: unknown) {
     const request = parseInput(decisionInput, input);
-    return this.transactions.run(async (tx) => {
+    const result = await this.transactions.run(async (tx) => {
       const review = await pendingProof(tx, userId, id);
       const { proof, receipt, ownerUserId } = review;
       if (review.manual && !(await shamCashSchemaReady(tx))) throw reviewUnavailable();
@@ -472,6 +486,8 @@ export class ShamCashService {
       );
       return { id, status };
     }, LIMITS);
+    this.queueChanged(true);
+    return result;
   }
 
   private async activate(tx: PrismaTx, reviewerUserId: string, review: Review, expiresAt?: string) {

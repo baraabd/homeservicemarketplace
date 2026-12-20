@@ -1,5 +1,5 @@
 import { useId, useState } from 'react';
-import { Link } from 'react-router';
+import { Link, useLocation } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
   ProviderWorkArea,
@@ -8,6 +8,8 @@ import type {
 } from '@homeservicemarketplace/contracts';
 import { useLang } from '../../i18n/LanguageContext';
 import { adminProvidersQueryKeys } from '../../hooks/admin/useAdminProviders';
+import { useCursorHistory } from '../admin-directory/hooks/useCursorHistory';
+import { useDirectoryLocation } from '../admin-directory/hooks/useDirectoryLocation';
 import { reviewQueryKey } from '../admin-provider-review/api';
 import {
   decideProviderWorkAreaChange,
@@ -37,10 +39,16 @@ export function AdminWorkAreaChanges({
   const { lang, dir } = useLang();
   const copy = WORK_AREA_COPY[lang];
   const client = useQueryClient();
-  const [status, setStatus] = useState<ProviderWorkAreaChangeStatus>('PENDING');
-  const [pages, setPages] = useState<Array<string | undefined>>([undefined]);
+  // Only the global queue owns the URL. The dossier keeps its own tab and return target.
+  const directory = useDirectoryLocation();
+  const localPages = useCursorHistory();
+  const pages = providerProfileId ? localPages : directory;
+  const [localStatus, setLocalStatus] = useState<ProviderWorkAreaChangeStatus>('PENDING');
+  const status = providerProfileId
+    ? localStatus
+    : (statuses.find((value) => value === directory.params.get('status')) ?? 'PENDING');
   const [notice, setNotice] = useState('');
-  const cursor = pages[pages.length - 1];
+  const { cursor } = pages;
   const query = useQuery({
     queryKey: [...queueKey, providerProfileId ?? 'all', status, cursor],
     queryFn: ({ signal }) => listProviderWorkAreaChanges(status, cursor, signal, providerProfileId),
@@ -84,12 +92,13 @@ export function AdminWorkAreaChanges({
       data-testid={providerProfileId ? 'review-work-area-requests' : 'admin-work-area-requests'}
     >
       <header className="ar-subheader">
-        <Link
-          className="ar-button"
-          to={providerProfileId ? '/admin/work-area-changes' : '/admin/providers'}
-        >
-          {providerProfileId ? copy.allRequests : copy.backToProviders}
-        </Link>
+        {providerProfileId ? (
+          <Link className="ar-button" to="/admin/work-area-changes">
+            {copy.allRequests}
+          </Link>
+        ) : (
+          <h2 className="ar-title">{copy.queueTitle}</h2>
+        )}
         <button
           type="button"
           className="ar-button"
@@ -99,11 +108,7 @@ export function AdminWorkAreaChanges({
           {copy.refresh}
         </button>
       </header>
-      {providerProfileId ? (
-        <h3 className="ar-subheading">{copy.queueTitle}</h3>
-      ) : (
-        <h1 className="ar-title">{copy.queueTitle}</h1>
-      )}
+      {providerProfileId && <h3 className="ar-subheading">{copy.queueTitle}</h3>}
       <p className="ar-muted">{copy.queueHint}</p>
       {providerProfileId ? <p className="ar-muted">{copy.providerQueueHint}</p> : null}
       <label className="ar-stack">
@@ -115,8 +120,12 @@ export function AdminWorkAreaChanges({
           onChange={(event) => {
             const next = statuses.find((value) => value === event.target.value);
             if (next) {
-              setStatus(next);
-              setPages([undefined]);
+              if (providerProfileId) {
+                setLocalStatus(next);
+                localPages.reset();
+              } else {
+                directory.filter({ status: next });
+              }
               setNotice('');
               mutation.reset();
             }
@@ -175,8 +184,8 @@ export function AdminWorkAreaChanges({
         <button
           className="ar-button"
           type="button"
-          disabled={busy || pages.length <= 1}
-          onClick={() => setPages((current) => current.slice(0, -1))}
+          disabled={busy || !pages.hasPrevious}
+          onClick={pages.previousPage}
         >
           {copy.previousPage}
         </button>
@@ -185,7 +194,7 @@ export function AdminWorkAreaChanges({
           type="button"
           disabled={busy || !data?.nextCursor}
           onClick={() => {
-            if (data?.nextCursor) setPages((current) => [...current, data.nextCursor!]);
+            if (data?.nextCursor) pages.nextPage(data.nextCursor);
           }}
         >
           {copy.nextPage}
@@ -212,6 +221,7 @@ function WorkAreaReviewCard({
 }) {
   const copy = WORK_AREA_COPY[lang];
   const id = useId();
+  const location = useLocation();
   const [reason, setReason] = useState('');
   const actions = canDecide && request.status === 'PENDING' ? (request.availableActions ?? []) : [];
   return (
@@ -220,13 +230,14 @@ function WorkAreaReviewCard({
       aria-label={`${request.providerDisplayName} — ${workAreaName(request.requested, lang)}`}
     >
       <header className="ar-subheader">
-        <h2>{request.providerDisplayName}</h2>
+        <h3>{request.providerDisplayName}</h3>
         <span>{WORK_AREA_STATUS[request.status][lang]}</span>
       </header>
       {!embedded && (
         <Link
           className="ar-button"
-          to={`/admin/providers/${encodeURIComponent(request.providerProfileId)}?reviewTab=WORK_AREA&returnTo=${encodeURIComponent('/admin/work-area-changes')}`}
+          state={location.state}
+          to={`/admin/providers/${encodeURIComponent(request.providerProfileId)}?reviewTab=WORK_AREA&returnTo=${encodeURIComponent('/admin/work-area-changes' + location.search)}`}
         >
           {copy.openProvider}
         </Link>

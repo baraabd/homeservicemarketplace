@@ -86,3 +86,18 @@ export function directoryReturn(search: string) {
     ? target
     : '/admin/reviews';
 }
+
+/** Deep links keep their own URLs, but always highlight the owning navigation item. */
+export function navigationSection(route: AdminRoute) {
+  if (route.kind === 'legacy') return 'providers';
+  if (!('section' in route)) return undefined;
+  switch (route.section) {
+    case 'reviews':
+    case 'identity-cases':
+      return 'providers';
+    case 'disputes':
+      return 'support';
+    default:
+      return route.section;
+  }
+}

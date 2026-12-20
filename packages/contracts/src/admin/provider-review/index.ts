@@ -3,7 +3,9 @@ import type { ProviderReviewSnapshot } from '../../provider/onboarding/response/
 import type { ProviderOnboardingFeedback } from '../../provider/onboarding/response/provider-onboarding-feedback';
 import type { AdminVerificationCase } from '../verification/response/admin-verification-case';
 import type { PendingCategorySummary } from '../category-applications/response/pending-category-summary';
+import type { ProviderActivitySection } from './activity';
 export * from './history';
+export * from './activity';
 
 export const ADMIN_PROVIDER_REVIEW_TASK_IDS = [
   'BASICS_IDENTITY',
@@ -74,6 +76,7 @@ export interface AdminProviderReview {
   availableActions: AdminProviderReviewAction[];
   blockers: AdminProviderReviewBlocker[];
   permissions: {
+    activity?: ProviderActivitySection[];
     canViewEvidence: boolean;
     canDecide: boolean;
     canModeratePortfolio: boolean;

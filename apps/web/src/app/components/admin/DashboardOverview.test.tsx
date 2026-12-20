@@ -146,12 +146,13 @@ let qc: QueryClient;
 beforeEach(() => {
   mock = new MockAdapter(api);
   qc = createAuthQueryClient();
-  // Admin home now composes approvals and analytics; their API data is independent.
-  mock.onGet('/v1/admin/providers').reply(200, {
-    items: [],
-    nextCursor: null,
-    total: 0,
-    counts: { all: 30, pendingReview: 0, draft: 3, active: 27, returned: 0, suspended: 0 },
+  mock.onGet('/v1/admin/providers/stats/counts').reply(200, {
+    all: 30,
+    pendingReview: 0,
+    draft: 3,
+    active: 27,
+    returned: 0,
+    suspended: 0,
   });
 });
 afterEach(() => {
@@ -269,6 +270,8 @@ describe('AdminDashboard — DashboardOverview (Sprint 6.4)', () => {
     expect(kpi('Users').getByText('142')).toBeInTheDocument();
     expect(kpi('Providers').getByText('27')).toBeInTheDocument();
     expect(kpi('Bookings completed').getByText('19')).toBeInTheDocument();
+    expect(kpi('Bookings cancelled').getByText('3')).toBeInTheDocument();
+    expect(kpi('Total service requests').getByText('88')).toBeInTheDocument();
     expect(kpi('Open disputes').getByText('2')).toBeInTheDocument();
     // R17-D: no fee is claimed; the note says what the figures are.
     expect(document.body.textContent).not.toMatch(/platform fee d|After d+%/i);

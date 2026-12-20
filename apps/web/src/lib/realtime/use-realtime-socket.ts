@@ -3,6 +3,7 @@ import { useQueryClient, type Query, type QueryClient } from '@tanstack/react-qu
 import type { MeResponse, RealtimeEvent, RealtimeDomain } from '@homeservicemarketplace/contracts';
 
 import { realtimeDomainForKey } from './domains';
+import { isPaymentReviewKey } from '../annual-payment-keys';
 import {
   getRealtimePolicy,
   resetRealtimePolicy,
@@ -539,7 +540,7 @@ export async function resyncAuthoritativeState(
     if (query.queryKey[0] === 'provider' && query.queryKey[1] === 'profile')
       return affected.has('capabilities');
     // Staff room broadcasts do not carry individual recipient cursors.
-    return query.queryKey.includes('support');
+    return query.queryKey.includes('support') || isPaymentReviewKey(query.queryKey);
   };
   await qc.invalidateQueries({
     predicate: needsRepair,

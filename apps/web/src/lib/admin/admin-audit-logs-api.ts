@@ -12,15 +12,21 @@ import { api } from '../api';
 
 export async function listAdminAuditLogs(
   query: ListAdminAuditLogsQuery = {},
+  signal?: AbortSignal,
 ): Promise<ListAdminAuditLogsResponse> {
   const params: Record<string, string | number> = {};
+  if (query.category) params.category = query.category;
+  if (query.requestId) params.requestId = query.requestId;
   if (query.actor) params.actor = query.actor;
   if (query.from) params.from = query.from;
   if (query.until) params.until = query.until;
   if (query.action) params.action = query.action;
   if (query.limit !== undefined) params.limit = query.limit;
   if (query.cursor) params.cursor = query.cursor;
-  const { data } = await api.get<ListAdminAuditLogsResponse>('/v1/admin/audit-logs', { params });
+  const { data } = await api.get<ListAdminAuditLogsResponse>('/v1/admin/audit-logs', {
+    params,
+    signal,
+  });
   return data;
 }
 

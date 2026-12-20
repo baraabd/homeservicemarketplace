@@ -9,6 +9,7 @@ import type {
   ShamCashConfig,
 } from '@homeservicemarketplace/contracts';
 import { api } from '../../../lib/api';
+import { paymentCountKey, paymentQueueKey } from '../../../lib/annual-payment-keys';
 
 const admin = '/v1/admin/annual-plans';
 const provider = '/v1/me/annual-plans';
@@ -77,8 +78,8 @@ export type ProviderCatalog = Pick<AnnualCatalog, 'plans' | 'shamCash'> & {
 export const annualKeys = {
   admin: (id: string) => ['admin', 'annual-plans', id] as const,
   sandbox: (adminId: string) => ['admin', 'annual-sandbox', adminId] as const,
-  pending: (id: string) => ['admin', 'annual-pending-count', id] as const,
-  queue: (id: string) => ['admin', 'annual-payments', id] as const,
+  pending: (id: string) => [...paymentCountKey, id] as const,
+  queue: (id: string) => [...paymentQueueKey, id] as const,
   mine: (id: string) => ['provider', 'annual-plans', id] as const,
 };
 

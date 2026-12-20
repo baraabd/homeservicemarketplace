@@ -9,7 +9,8 @@
 // /password|token|secret|apikey|jwt|bearer|cookie/i (case-insensitive)
 // in nested metadata gets its value replaced with "<redacted>".
 
-const SENSITIVE_KEY_RE = /password|token|secret|apikey|jwt|bearer|cookie|database_url/i;
+const SENSITIVE_KEY_RE =
+  /password|token|secret|api[_-]?key|jwt|bearer|cookie|database_url|authorization|privatekey|otp|signedurl|storagekey/i;
 const REDACTED = '<redacted>' as const;
 
 export function redactSensitive<T>(value: T): T {

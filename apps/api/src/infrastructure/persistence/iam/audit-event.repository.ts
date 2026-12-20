@@ -40,16 +40,34 @@ export class AuditEventRepository {
   list(
     args: {
       type?: AuditEventType;
+      types?: AuditEventType[];
+      requestId?: string;
       userId?: string;
       take: number;
       cursor?: string;
       createdAt?: { gte: Date; lt: Date };
     },
     tx?: PrismaTx,
-  ): Promise<AuditEvent[]> {
+  ) {
     return this.db(tx).auditEvent.findMany({
+      include: {
+        user: {
+          select: {
+            deletedAt: true,
+            firstName: true,
+            lastName: true,
+            userRoles: {
+              where: { role: { deletedAt: null } },
+              select: { role: { select: { name: true } } },
+              orderBy: { role: { name: 'asc' } },
+            },
+          },
+        },
+      },
       where: {
         ...(args.type ? { type: args.type } : {}),
+        ...(args.types ? { AND: { type: { in: args.types } } } : {}),
+        ...(args.requestId ? { requestId: args.requestId } : {}),
         ...(args.createdAt ? { createdAt: args.createdAt } : {}),
         ...(args.userId ? { userId: args.userId } : {}),
       },

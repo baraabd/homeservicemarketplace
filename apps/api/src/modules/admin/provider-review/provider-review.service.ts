@@ -30,6 +30,7 @@ import {
   AdminProviderReviewRepository,
   type AdminProviderReviewData,
 } from './provider-review.repository';
+import { activitySections } from './provider-activity.policy';
 import { validateReviewFeedback } from './provider-review-feedback';
 import {
   canRequestChanges,
@@ -147,6 +148,7 @@ export class AdminProviderReviewService {
       blockers,
       availableActions,
       permissions: {
+        activity: activitySections(granted),
         canDecide,
         canViewEvidence: granted.has('verification:evidence:view'),
         canModeratePortfolio: granted.has('portfolio:review'),

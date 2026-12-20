@@ -19,7 +19,7 @@ export function inspectAdminReview(root) {
   const workspace = read(WORKSPACE);
   const route = read(ROUTE);
   const checks = {
-    approvalHomeEntry: /<ApprovalCenter\s*\/>/.test(route),
+    approvalHomeEntry: /<WorkDashboard\s/.test(route) && /<AdminProviderCenter\s/.test(route),
     providerReviewRoute: /<AdminProviderReviewWorkspace\s/.test(route),
     tabbedWorkspace: /<ReviewTaskTabs\s/.test(workspace),
     runtimeMarker: workspace.includes('data-admin-review-layout="tabbed-v1"'),

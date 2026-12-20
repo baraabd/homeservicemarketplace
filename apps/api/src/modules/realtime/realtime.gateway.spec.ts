@@ -328,6 +328,31 @@ function makeGateway(m: Mocks): RealtimeGateway {
 
 const revoked = () => new UnauthorizedException({ code: 'AUTH_INVALID_CREDENTIALS' });
 
+describe('Annual payment hints', () => {
+  it('only delivers the minimal hint to a currently authorized admin room', async () => {
+    const m = makeMocks();
+    const gateway = makeGateway(m);
+    const hint: RealtimeEvent = {
+      v: 1,
+      type: 'annual.payments.changed',
+      occurredAt: new Date().toISOString(),
+      userId: null,
+      payload: { countChanged: true },
+    };
+    const allowed = (event: RealtimeEvent) => gateway.mayReceiveEvent('u-1', 'admin', event);
+    expect(await allowed(hint)).toBe(false);
+    m.identities.resolve.mockResolvedValue({ roles: ['admin'], permissions: ['user:read:any'] });
+    expect(await allowed(hint)).toBe(true);
+    expect(await allowed({ ...hint, actorUserId: 'private' })).toBe(false);
+    expect(await allowed({ ...hint, payload: { countChanged: true, count: 8 } })).toBe(false);
+    expect(await gateway.mayReceiveEvent('u-1', 'user:u-1', { ...hint, userId: 'u-1' })).toBe(
+      false,
+    );
+    m.identities.resolve.mockResolvedValue({ roles: ['admin'], permissions: [] });
+    expect(await allowed(hint)).toBe(false);
+  });
+});
+
 describe('Support realtime subscriptions and typing', () => {
   it('joins the support staff room from its own current permission rather than the unrelated admin directory grant', async () => {
     const m = makeMocks();

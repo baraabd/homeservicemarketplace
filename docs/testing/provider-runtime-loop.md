@@ -113,7 +113,7 @@ it themselves (`npm i -g newman newman-reporter-htmlextra` or use
 | Folder                           | Step                                                     | Endpoint(s)                                                                  |
 | -------------------------------- | -------------------------------------------------------- | ---------------------------------------------------------------------------- |
 | 01 — Auth                        | Login each of the three roles, capture bearer tokens     | `POST /v1/auth/login` × 3, `GET /v1/auth/me`, `GET /v1/me/provider/profile`  |
-| 02 — Admin Provider Approval     | Provider profile flips to ACTIVE                         | `GET /v1/admin/providers`, `POST /v1/admin/providers/:id/approve`            |
+| 02 — Admin Provider Access       | Approved profile is ACTIVE and allowed to bid            | `GET /v1/admin/providers`, `GET /v1/admin/providers/:id`                     |
 | 03 — Seeker Request Creation     | Service request created                                  | `GET /v1/services`, `POST /v1/me/requests`                                   |
 | 04 — Provider Available Requests | Provider sees the request                                | `GET /v1/provider/available-requests`                                        |
 | 05 — Provider Bids               | Bid submitted                                            | `POST /v1/me/provider/bids`                                                  |
@@ -135,7 +135,7 @@ Every response runs the collection-level guard: no
 
 The collection and the CLI harness both tolerate re-runs:
 
-- The admin approve step accepts `409` (already-ACTIVE) as success.
+- The admin check reads current access. Approve the provider through the full review workspace before starting the harness.
 - The provider bid step uses `requestId` from the _current_ run,
   so a previous run's stale request is irrelevant.
 - The booking start/complete steps use the freshly-captured
@@ -160,7 +160,7 @@ Common failure modes:
   token expired. Re-run `01 — Auth`.
 - **403 on `04 — Provider Available Requests`** —
   `ProviderActiveGuard` rejected the call because the profile is
-  still in `DRAFT` / `PENDING_REVIEW` / `SUSPENDED`. Re-run
-  `02 — Admin Provider Approval`.
+  still in `DRAFT` / `PENDING_REVIEW` / `SUSPENDED`, or work access is unavailable.
+  Review the profile and run `02 — Admin Provider Access` again.
 - **Bid submitted but seeker can't see it** — the request status
   flipped (e.g., expired). Pick a fresh request via folder `03`.

@@ -26,8 +26,8 @@ export const adminNotificationsQueryKeys = {
 export function useAdminAuditLogs(filters: Omit<ListAdminAuditLogsQuery, 'cursor'> = {}) {
   return useInfiniteQuery({
     queryKey: adminAuditQueryKeys.list(filters),
-    queryFn: ({ pageParam }) =>
-      listAdminAuditLogs({ ...filters, ...(pageParam ? { cursor: pageParam } : {}) }),
+    queryFn: ({ pageParam, signal }) =>
+      listAdminAuditLogs({ ...filters, ...(pageParam ? { cursor: pageParam } : {}) }, signal),
     initialPageParam: null as string | null,
     getNextPageParam: (last) => last.nextCursor ?? null,
     // Reading the audit trail is itself audited. Only refresh explicitly.
