@@ -1,9 +1,10 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { createHash, randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { Observable } from 'rxjs';
 import type { RealtimeEvent, RealtimeEventType } from '@homeservicemarketplace/contracts';
 
+import { RealtimeIncidentReporter } from './realtime-incident-reporter';
 import { RealtimeGateway } from './realtime.gateway';
 import {
   MAX_REALTIME_CONNECTIONS_PER_INSTANCE,
@@ -24,20 +25,24 @@ export class RealtimeEventsPublisher {
   private pendingSse = 0;
   private pendingSseBytes = 0;
 
-  constructor(private readonly gateway: RealtimeGateway) {
+  constructor(
+    private readonly gateway: RealtimeGateway,
+    @Optional() private readonly incidents?: RealtimeIncidentReporter,
+  ) {
     this.bus.setMaxListeners(MAX_REALTIME_CONNECTIONS_PER_USER);
   }
 
   publish<T>(event: RealtimeEvent<T>): void {
     try {
       const delivered = deliveryEnvelope(event, event.userId ? `user:${event.userId}` : '');
-      if (!delivered) return;
+      if (!delivered) return this.incidents?.capture('delivery');
       if (event.userId) {
         this.bus.emit(this.userChannel(event.userId), delivered);
         this.gateway.emitToRoom(`user:${event.userId}`, delivered);
       }
     } catch {
       // Transport failures never roll back the already committed domain work.
+      this.incidents?.capture('delivery');
       this.log.warn({ msg: 'realtime.publish.failed' });
     }
   }
@@ -77,7 +82,9 @@ export class RealtimeEventsPublisher {
         room,
       );
       if (delivered) this.gateway.emitToRoom(room, delivered);
+      else this.incidents?.capture('delivery');
     } catch {
+      this.incidents?.capture('delivery');
       this.log.warn({ msg: 'realtime.publishToRoom.failed' });
     }
   }

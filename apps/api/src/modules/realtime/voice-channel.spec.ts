@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Server, Socket } from 'socket.io';
 
+import { RealtimeIncidentReporter } from './realtime-incident-reporter';
 import { VoiceChannel } from './voice-channel';
 import type { PublishVoice, VoiceSignalingService } from './voice-signaling.service';
 
@@ -26,18 +27,50 @@ function setup() {
     disconnect: jest.fn(),
     mayReceive: jest.fn().mockResolvedValue(true),
   };
+  const captureBestEffort = jest.fn();
   const channel = new VoiceChannel(
     calls as unknown as VoiceSignalingService,
     server as unknown as Server,
     clients,
     authorized,
+    new RealtimeIncidentReporter({ captureBestEffort } as never),
   );
-  return { caller, first, second, other, clients, calls, channel, authorized, server };
+  return {
+    caller,
+    first,
+    second,
+    other,
+    clients,
+    calls,
+    channel,
+    authorized,
+    server,
+    captureBestEffort,
+  };
 }
 
 describe('voice endpoint delivery', () => {
   const start = { type: 'start', conversationId: 'conversation-id' };
   const callId = randomUUID();
+
+  it('reports registry failures without disclosing calls or the error payload', async () => {
+    const { caller, channel, calls, captureBestEffort } = setup();
+    calls.command.mockRejectedValueOnce(new Error('private ICE data'));
+    await expect(channel.handle(caller, start)).resolves.toEqual({
+      ok: false,
+      code: 'UNAVAILABLE',
+    });
+    expect(captureBestEffort.mock.calls).toEqual([
+      [
+        {
+          source: 'SERVER',
+          route: '/voice',
+          operation: 'voice_connection',
+          code: 'DEPENDENCY_UNAVAILABLE',
+        },
+      ],
+    ]);
+  });
 
   it('only rings eligible tabs, even when a sibling tab fails authorization', async () => {
     const { caller, first, second, other, channel, calls } = setup();
@@ -59,7 +92,7 @@ describe('voice endpoint delivery', () => {
   it('bounds a lost Redis response so pending commands still complete', async () => {
     jest.useFakeTimers();
     try {
-      const { caller, channel, calls, server } = setup();
+      const { caller, channel, calls, server, captureBestEffort } = setup();
       server.serverSideEmitWithAck.mockReturnValue(new Promise(() => {}));
       calls.command.mockImplementation(async (_actor, _command, publish: PublishVoice) => {
         const sent = await publish({ userId: 'remote', event: { type: 'accepted', callId } });
@@ -68,6 +101,7 @@ describe('voice endpoint delivery', () => {
       const result = channel.handle(caller, { type: 'accept', callId });
       await jest.advanceTimersByTimeAsync(2_500);
       expect(await result).toEqual({ ok: false, code: 'UNAVAILABLE' });
+      expect(captureBestEffort).toHaveBeenCalledTimes(1);
     } finally {
       jest.useRealTimers();
     }

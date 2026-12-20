@@ -1,161 +1,57 @@
 import type {
   TECHNICAL_APPLICATION_HEADER as SHARED_APPLICATION_HEADER,
   TECHNICAL_PAGE_HEADER as SHARED_PAGE_HEADER,
-  TechnicalApplication,
   TechnicalIncidentReportRequest,
   TechnicalOnboardingStep,
+  TechnicalOperation,
 } from '@homeservicemarketplace/contracts';
-import { getIntendedApp, type IntendedApp } from '../intended-app';
+import { currentTechnicalApplication, technicalApplication } from './technical-application';
+import { signalAuthTransportFailure } from './technical-startup';
 
 // This metadata boundary is loaded before sign-in. Keep runtime constants local
 // and bind their shape to shared types without importing the CommonJS barrel.
 export const TECHNICAL_APPLICATION_HEADER =
   'X-HSM-Application' satisfies typeof SHARED_APPLICATION_HEADER;
 export const TECHNICAL_PAGE_HEADER = 'X-HSM-Page' satisfies typeof SHARED_PAGE_HEADER;
-const APPLICATIONS = {
-  SEEKER: true,
-  PROVIDER: true,
-  ADMIN: true,
-  TECHNICAL: true,
-  UNKNOWN: true,
-} as const satisfies Record<TechnicalApplication, true>;
 
-export function technicalApplication(value: unknown): TechnicalApplication | undefined {
-  return typeof value === 'string' && Object.prototype.hasOwnProperty.call(APPLICATIONS, value)
-    ? (value as TechnicalApplication)
-    : undefined;
-}
+export {
+  currentTechnicalApplication,
+  technicalApplication,
+  bindAuthApplication,
+} from './technical-application';
 
 export const TECHNICAL_FAILURE_EVENT = 'hsm:technical-failure';
-const SEGMENTS = new Set([
-  'v1',
-  'auth',
-  'select',
-  'login',
-  'signup',
-  'verify-email',
-  'check-email',
-  'forgot-password',
-  'reset-password',
-  'me',
-  'provider',
-  'providers',
-  'onboarding',
-  'draft',
-  'step',
-  'steps',
-  'review',
-  'submit',
-  'submit-for-review',
-  'withdraw',
-  'profile',
-  'portfolio',
-  'media',
-  'presigned-url',
-  'complete',
-  'confirm',
-  'upload',
-  'uploads',
-  'download',
-  'public',
-  'private',
-  'avatar',
-  'images',
-  'reorder',
-  'working-hours',
-  'availability',
-  'services',
-  'specialties',
-  'categories',
-  'equipment',
-  'experience',
-  'location',
-  'identity',
-  'work-area',
-  'work-area-change',
-  'verification',
-  'evidence',
-  'documents',
-  'consent',
-  'admin',
-  'users',
-  'technical-team',
-  'disputes',
-  'manual-payments',
-  'my-plan',
-  'financial-operations',
-  'financial-history',
-  'home',
-  'requests',
-  'jobs',
-  'bids',
-  'bookings',
-  'notifications',
-  'unread-count',
-  'support',
-  'tickets',
-  'messages',
-  'conversations',
-  'addresses',
-  'countries',
-  'cities',
-  'money',
-  'subscriptions',
-  'payments',
-  'annual-plans',
-  'plans',
-  'invoices',
-  'refunds',
-  'settings',
-  'dashboard',
-  'stats',
-  'request-intake',
-  'request-intakes',
-  'request-attachments',
-  'finalize',
-  'assist',
-  'discard',
-  'templates',
-  'intake',
-  'catalog',
-  'hub',
-  'status',
-  'feedback',
-  'BASIC_INFO',
-  'SERVICES',
-  'WORK_AREA',
-  'WORKING_HOURS',
-  'PORTFOLIO',
-  'PUBLIC_PROFILE',
-  'REVIEW_SUBMISSION',
-  'IDENTITY',
-  'LOCATION',
-  'SPECIALTIES',
-  'EXPERIENCE',
-  'AVAILABILITY',
-  'PROFILE',
-  'CONSENT',
-  'REVIEW',
-  'PROVIDER_TYPE',
-  'TERMS',
-]);
-const ONBOARDING_STEPS = new Set([
-  'BASIC_INFO',
-  'SERVICES',
-  'WORK_AREA',
-  'WORKING_HOURS',
-  'PORTFOLIO',
-  'PUBLIC_PROFILE',
-  'REVIEW_SUBMISSION',
-]);
+interface TechnicalMetadata {
+  segments: readonly string[];
+  operations: readonly TechnicalOperation[];
+  steps: readonly TechnicalOnboardingStep[];
+  routes: Readonly<Record<string, TechnicalOperation>>;
+}
+declare const __HSM_DIAGNOSTICS__: TechnicalMetadata;
+// An older development config may omit the metadata. Fail closed: no
+// unreviewed route components, operations or onboarding values can escape.
+export const technicalMetadata: TechnicalMetadata =
+  typeof __HSM_DIAGNOSTICS__ === 'undefined'
+    ? { segments: [], operations: [], steps: [], routes: {} }
+    : __HSM_DIAGNOSTICS__;
+const SEGMENTS = new Set(technicalMetadata.segments);
+const ONBOARDING_STEPS = new Set<string>(technicalMetadata.steps);
 
 /** Redact identifiers and discard every query/hash before data leaves the browser. */
 export function technicalRoute(raw: string): string | null {
-  if (typeof raw !== 'string' || !raw.startsWith('/') || raw.startsWith('//') || raw.length > 2048)
-    return null;
+  if (typeof raw !== 'string' || !raw.startsWith('/') || raw.startsWith('//')) return null;
   const path = raw.split(/[?#]/u, 1)[0];
-  if (/^\/(?:v1\/)?(?:technical|auth)(?:\/|$)/u.test(path) || path.includes('technical-errors'))
+  if (
+    path.length > 2048 ||
+    /^\/(?:v1\/)?(?:technical(?!\/accounts(?:\/|$))|auth)(?:\/|$)/u.test(path) ||
+    path.includes('technical-errors')
+  )
     return null;
+  if (/^\/v1\/media\/uploads\/requests(?:\/|$)/u.test(path))
+    return '/v1/media/request-attachments/upload';
+  if (/^\/v1\/media\/uploads\/portfolio(?:-staging)?(?:\/|$)/u.test(path))
+    return '/v1/media/uploads/portfolio';
+  if (/^\/v1\/media\/uploads\/avatars?(?:\/|$)/u.test(path)) return '/v1/media/uploads/avatar';
   return (
     '/' +
     path
@@ -174,40 +70,6 @@ export function currentOnboardingStep(pathname: string): TechnicalOnboardingStep
     : undefined;
 }
 
-// Only the current branded auth screen may override a launcher choice.
-// The return URL and any router state stay outside incident metadata.
-let renderedAuthApp: IntendedApp | undefined;
-export function bindAuthApplication(app: IntendedApp) {
-  renderedAuthApp = app;
-  return () => {
-    renderedAuthApp = undefined;
-  };
-}
-
-/** Fixed UI context, independent of roles and never used to authorize a request. */
-export function currentTechnicalApplication(
-  pathname = window.location.pathname,
-): TechnicalApplication {
-  if (/^\/admin(?:\/|$)/u.test(pathname)) return 'ADMIN';
-  if (/^\/technical(?:\/|$)/u.test(pathname)) return 'TECHNICAL';
-  if (/^\/provider(?:\/|$)/u.test(pathname)) return 'PROVIDER';
-  // Only authentication screens follow the explicit app chosen in this tab.
-  // A stale intent cannot label the shared selector or disputes workspace.
-  if (
-    /^\/(?:login|signup|verify-email|check-email|forgot-password|reset-password)\/?$/u.test(
-      pathname,
-    )
-  )
-    return technicalApplication((renderedAuthApp ?? getIntendedApp())?.toUpperCase()) ?? 'UNKNOWN';
-  if (
-    /^\/(?:home|requests|leads|jobs|bids|bookings|profile|notifications|support)(?:\/|$)/u.test(
-      pathname,
-    )
-  )
-    return 'SEEKER';
-  return 'UNKNOWN';
-}
-
 export interface TechnicalFailureEvent extends TechnicalIncidentReportRequest {
   method?: string;
 }
@@ -220,10 +82,12 @@ export function technicalDuration(startedAt: number): number {
   return Math.max(0, Math.min(600_000, Math.round(performance.now() - startedAt)));
 }
 
-/** Server responses are recorded server-side; this only observes missing transport replies. */
+/** The API records its own responses. Observe transport and upstream gateway failures. */
 export function captureTechnicalTransportFailure(input: {
   url?: string;
   code?: string;
+  gatewayStatus?: number;
+  operation?: TechnicalFailureEvent['operation'];
   method?: string;
   application?: unknown;
   page?: string | null;
@@ -231,19 +95,36 @@ export function captureTechnicalTransportFailure(input: {
   hasResponse: boolean;
   cancelled: boolean;
 }): void {
-  if (input.hasResponse || input.cancelled || !input.url) return;
+  if (input.cancelled || !input.url) return;
+  const status = input.gatewayStatus;
+  const gateway =
+    input.hasResponse &&
+    status !== undefined &&
+    Number.isInteger(status) &&
+    status >= 500 &&
+    status <= 599;
+  if (input.hasResponse && !gateway) return;
+  if (/^\/v1\/auth\//u.test(input.url)) {
+    signalAuthTransportFailure(input.application, input.url === '/v1/auth/session');
+    return;
+  }
+  // Sign-up also needs the public consent policy. Authenticated requests
+  // retain the ordinary route-aware observer for this same endpoint.
+  if (input.url === '/v1/legal/documents') signalAuthTransportFailure(input.application, false);
   const route = technicalRoute(input.url);
   if (!route) return;
   const page = input.page === undefined ? technicalRoute(window.location.pathname) : input.page;
   emitTechnicalFailure({
     source: 'FRONTEND',
     application: technicalApplication(input.application) ?? currentTechnicalApplication(),
-    code:
-      input.code === 'ECONNABORTED' || input.code === 'ETIMEDOUT'
+    code: gateway
+      ? 'DEPENDENCY_UNAVAILABLE'
+      : input.code === 'ECONNABORTED' || input.code === 'ETIMEDOUT'
         ? 'REQUEST_TIMEOUT'
         : 'NETWORK_ERROR',
+    statusCode: gateway ? status : undefined,
     route,
-    operation: 'api_request',
+    operation: input.operation ?? 'api_request',
     method: input.method,
     onboardingStep: page ? currentOnboardingStep(page) : undefined,
     diagnostics: {
@@ -254,7 +135,7 @@ export function captureTechnicalTransportFailure(input: {
 }
 
 // Keep caught exceptions in-process. Raw errors must never be attached to a
-// CustomEvent, even temporarily. Only the authenticated observer parses them.
+// CustomEvent, even temporarily. Only the active observer parses them.
 const renderObservers = new Set<(error: unknown) => void>();
 export function observeRenderFailures(observer: (error: unknown) => void) {
   renderObservers.add(observer);

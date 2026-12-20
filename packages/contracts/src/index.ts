@@ -52,3 +52,6 @@ export {
   isAnnualMarket,
 } from './annual-plans';
 export { containsExternalContact, publicJobText } from './marketplace-contact';
+export { TECHNICAL_OPERATION_TITLES } from './technical-operations';
+export { TECHNICAL_ROUTE_SEGMENTS, TECHNICAL_ROUTE_OPERATIONS } from './technical-routing';
+export type * from './technical-startup';

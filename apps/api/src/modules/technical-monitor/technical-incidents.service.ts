@@ -47,7 +47,11 @@ const LATEST_FIRST = [
   { id: 'desc' },
 ] satisfies Prisma.TechnicalIncidentOccurrenceOrderByWithRelationInput[];
 type MemberRow = { id: string; firstName: string; lastName: string };
-type OriginRow = { application: string | null; onboardingStep: string | null };
+type OriginRow = {
+  application: string | null;
+  onboardingStep: string | null;
+  operation: string | null;
+};
 type IncidentRow = TechnicalIncident & { assignee?: MemberRow | null; occurrences?: OriginRow[] };
 
 @Injectable()
@@ -301,7 +305,7 @@ export class TechnicalIncidentsService implements OnModuleDestroy {
           occurrences: {
             orderBy: LATEST_FIRST,
             take: 1,
-            select: { application: true, onboardingStep: true },
+            select: { application: true, onboardingStep: true, operation: true },
           },
         },
       }),
@@ -494,6 +498,7 @@ function member(row: MemberRow | null | undefined): TechnicalTeamMember | null {
 function summary(row: IncidentRow): TechnicalIncidentSummary {
   const latest = row.occurrences?.[0];
   return {
+    operation: (latest?.operation ?? null) as TechnicalIncidentSummary['operation'],
     application: resolveTechnicalApplication(
       latest?.application,
       row.route,

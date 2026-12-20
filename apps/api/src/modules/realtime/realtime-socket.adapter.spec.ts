@@ -4,6 +4,7 @@ import { EventEmitter } from 'node:events';
 import type Redis from 'ioredis';
 import type { ServerOptions } from 'socket.io';
 
+import { RealtimeIncidentReporter } from './realtime-incident-reporter';
 import type { AppConfigService } from '../../config/app-config.service';
 import {
   MAX_REALTIME_PAYLOAD_BYTES,
@@ -32,6 +33,7 @@ const UNREACHABLE_PORT = 9;
 
 function build(
   over: { nodeEnv?: string; realtime?: boolean; allowSingle?: boolean } = {},
+  incidents?: RealtimeIncidentReporter,
 ): RealtimeSocketAdapter {
   const values: Record<string, unknown> = {
     NODE_ENV: over.nodeEnv ?? 'production',
@@ -48,7 +50,7 @@ function build(
     CORS_ORIGINS: [],
   };
   const config = { get: (k: string) => values[k] } as unknown as AppConfigService;
-  return new RealtimeSocketAdapter({} as INestApplicationContext, config);
+  return new RealtimeSocketAdapter({} as INestApplicationContext, config, incidents);
 }
 
 jest.setTimeout(30_000);
@@ -117,7 +119,8 @@ describe('R25 runtime Redis failure and transport bounds', () => {
     });
   }
   async function runtime() {
-    const adapter = build();
+    const captureBestEffort = jest.fn();
+    const adapter = build({}, new RealtimeIncidentReporter({ captureBestEffort } as never));
     const pub = fakeClient();
     const sub = fakeClient();
     const transport = adapter as unknown as { buildClient(): Redis };
@@ -135,6 +138,7 @@ describe('R25 runtime Redis failure and transport bounds', () => {
     create.mockRestore();
     return {
       adapter,
+      captureBestEffort,
       pub,
       sub,
       server,
@@ -178,7 +182,7 @@ describe('R25 runtime Redis failure and transport bounds', () => {
   });
 
   it('makes a failed cluster reservation close local sockets and block subsequent handshakes', async () => {
-    const { adapter, pub, server, control } = await runtime();
+    const { adapter, pub, server, control, captureBestEffort } = await runtime();
     expect(control.isReady()).toBe(true);
     pub.eval.mockRejectedValueOnce(new Error('private redis address must not be logged'));
     expect(await control.reserve('u-1', 'socket-1')).toBe(false);
@@ -186,6 +190,16 @@ describe('R25 runtime Redis failure and transport bounds', () => {
     expect(server.local.disconnectSockets).toHaveBeenCalledWith(true);
     expect(await control.reserve('u-1', 'socket-2')).toBe(false);
     await adapter.close();
+    expect(captureBestEffort.mock.calls).toEqual([
+      [
+        {
+          source: 'SERVER',
+          route: '/realtime/connection',
+          operation: 'realtime_connection',
+          code: 'DEPENDENCY_UNAVAILABLE',
+        },
+      ],
+    ]);
   });
 
   it('uses one atomic Redis lease with a bounded expiry and opaque user key', async () => {

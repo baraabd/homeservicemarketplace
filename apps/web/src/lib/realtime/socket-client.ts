@@ -4,6 +4,8 @@ import type {
   RealtimeEvent,
   SupportTypingRequest,
 } from '@homeservicemarketplace/contracts';
+import { authRequestScope } from '../auth-session-boundary';
+import { observeDirectTransport } from '../direct-transport';
 
 // Sprint 7.0 (refined) — thin Socket.IO client wrapper.
 //
@@ -89,6 +91,11 @@ export function openRealtimeSocket(opts: OpenRealtimeSocketOptions): Socket {
 
   let handshakeTimer: ReturnType<typeof setTimeout> | undefined;
   let ready = false;
+  const scope = authRequestScope();
+  const connectionFailure = (code: 'NETWORK_ERROR' | 'REQUEST_TIMEOUT') => {
+    if (activeSocket === sock && scope === authRequestScope())
+      observeDirectTransport('realtime_connection').report(code);
+  };
   clearActiveHandshake = () => {
     clearTimeout(handshakeTimer);
     ready = false;
@@ -97,6 +104,7 @@ export function openRealtimeSocket(opts: OpenRealtimeSocketOptions): Socket {
     ready = false;
     clearTimeout(handshakeTimer);
     handshakeTimer = setTimeout(() => {
+      connectionFailure('REQUEST_TIMEOUT');
       opts.onConnectError?.(
         Object.assign(new Error('Realtime authorization timed out'), {
           data: { code: 'ACK_TIMEOUT' },
@@ -116,6 +124,7 @@ export function openRealtimeSocket(opts: OpenRealtimeSocketOptions): Socket {
       ack.joinedRooms.length > 40 ||
       !ack.joinedRooms.every((room) => typeof room === 'string' && room.length <= 128)
     ) {
+      connectionFailure('NETWORK_ERROR');
       sock.disconnect();
       return;
     }
@@ -127,10 +136,17 @@ export function openRealtimeSocket(opts: OpenRealtimeSocketOptions): Socket {
   sock.on('disconnect', (reason) => {
     ready = false;
     clearTimeout(handshakeTimer);
+    // Both endpoints can disconnect deliberately (role change, logout, room recycling).
+    if (reason === 'ping timeout') connectionFailure('REQUEST_TIMEOUT');
+    else if (reason === 'transport error' || reason === 'transport close')
+      connectionFailure('NETWORK_ERROR');
     if (activeSocket === sock) publishReadiness(null);
     opts.onDisconnect?.(reason);
   });
-  sock.on('connect_error', (error) => opts.onConnectError?.(error));
+  sock.on('connect_error', (error) => {
+    connectionFailure('NETWORK_ERROR');
+    opts.onConnectError?.(error);
+  });
   sock.on('realtime.event', (event: RealtimeEvent) => {
     if (ready) opts.onEvent?.(event);
   });
@@ -172,20 +188,7 @@ export async function subscribeToConversation(
   if (!/^[A-Za-z0-9_-]{1,64}$/.test(conversationId)) {
     return { ok: false, code: 'INVALID_CONVERSATION' };
   }
-  return new Promise((resolve) => {
-    // The server may disappear after emit. A bounded acknowledgement also
-    // bounds Socket.IO's ack callback queue while REST remains available.
-    sock
-      .timeout(5_000)
-      .emit(
-        'subscribe:conversation',
-        { conversationId },
-        (error: Error | null, ack?: SubscribeConversationAck) =>
-          resolve(
-            error ? { ok: false, code: 'ACK_TIMEOUT' } : (ack ?? { ok: false, code: 'NO_ACK' }),
-          ),
-      );
-  });
+  return acknowledgedCommand(sock, 'subscribe:conversation', { conversationId });
 }
 
 export function subscribeToSupportTicket(
@@ -223,10 +226,24 @@ function supportCommand(
     return Promise.resolve({ ok: false, code: 'NOT_CONNECTED' });
   if (!/^[A-Za-z0-9_-]{1,128}$/.test(input.ticketId))
     return Promise.resolve({ ok: false, code: 'INVALID_TICKET' });
+  return acknowledgedCommand(socket, event, input);
+}
+
+function acknowledgedCommand(
+  socket: Socket,
+  event: string,
+  input: { ticketId: string } | { conversationId: string },
+): Promise<SubscribeConversationAck> {
+  const transport = observeDirectTransport('realtime_delivery');
   return new Promise((resolve) => {
+    // A disconnect fails all outstanding callbacks. Its single connection report
+    // already covers those commands. Business refusals are valid acknowledgements.
     socket
       .timeout(5_000)
       .emit(event, input, (error: Error | null, ack?: SubscribeConversationAck) => {
+        if (socket === activeSocket && socket.connected && (error || !ack)) {
+          transport.report(error ? 'REQUEST_TIMEOUT' : 'NETWORK_ERROR');
+        }
         resolve(
           error ? { ok: false, code: 'ACK_TIMEOUT' } : (ack ?? { ok: false, code: 'NO_ACK' }),
         );

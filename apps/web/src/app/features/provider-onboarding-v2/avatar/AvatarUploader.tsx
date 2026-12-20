@@ -1,3 +1,4 @@
+import { watchClientAction } from '../../../../lib/technical/technical-handled';
 import { publicMediaCrossOrigin } from '../../../../lib/media-url';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { RotateCw, Trash2, UserRound } from 'lucide-react';
@@ -159,6 +160,7 @@ export function AvatarUploader({
       abort.current?.abort();
       const controller = new AbortController();
       abort.current = controller;
+      const report = watchClientAction('avatar_upload');
 
       try {
         setState({ kind: 'processing' });
@@ -195,6 +197,7 @@ export function AvatarUploader({
         setState({ kind: 'idle' });
       } catch (err) {
         if (controller.signal.aborted) return;
+        if (!(err instanceof ImageProcessingError) || err.code === 'ENCODE_FAILED') report(err);
         const code =
           err instanceof ImageProcessingError
             ? err.code
@@ -250,6 +253,7 @@ export function AvatarUploader({
   }, [run, track, turns]);
 
   const onRemove = useCallback(async () => {
+    const report = watchClientAction();
     try {
       setState({ kind: 'finalizing' });
       const view = await removeAvatar(versionRef.current);
@@ -260,6 +264,7 @@ export function AvatarUploader({
       onSaved(view);
       setState({ kind: 'idle' });
     } catch (error) {
+      report(error);
       setState({ kind: 'failed', code: 'REMOVE_FAILED', retry: () => removeRef.current?.() });
       throw error;
     }

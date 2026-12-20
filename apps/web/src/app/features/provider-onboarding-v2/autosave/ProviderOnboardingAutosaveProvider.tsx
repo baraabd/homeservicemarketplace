@@ -1,3 +1,4 @@
+import { watchClientAction } from '../../../../lib/technical/technical-handled';
 import {
   onboardingTechnicalFailure,
   type OnboardingTechnicalFailure,
@@ -321,6 +322,8 @@ export function ProviderOnboardingAutosaveProvider({ children }: { children: Rea
       setStatus(step, { kind: 'saving' });
       syncBusy();
 
+      const route = `/v1/me/provider/onboarding/steps/${step}`;
+      const report = watchClientAction('onboarding_save', route);
       try {
         const view = await patchOnboardingStep(step, { ...patch, version });
         // Unconditional. The coordinator outlives the task component, so a
@@ -350,12 +353,10 @@ export function ProviderOnboardingAutosaveProvider({ children }: { children: Rea
           });
         });
       } catch (error) {
+        report(error);
         const axiosError = error as AxiosError<{ details?: { expectedVersion?: number } }>;
         const httpStatus = axiosError.response?.status;
-        const technicalFailure = onboardingTechnicalFailure(
-          error,
-          `/v1/me/provider/onboarding/steps/${step}`,
-        );
+        const technicalFailure = onboardingTechnicalFailure(error, route);
         if (technicalFailure) failures.current.set(step, technicalFailure);
         else failures.current.delete(step);
 

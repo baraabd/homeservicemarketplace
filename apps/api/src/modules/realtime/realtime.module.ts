@@ -10,6 +10,7 @@ import { RequestInquiryPolicy } from '../conversations/request-inquiry.policy';
 import { VoiceRegistry } from './voice-registry';
 import { VoiceSignalingService } from './voice-signaling.service';
 import { ConversationParticipantGate } from './conversation-participant.gate';
+import { RealtimeIncidentReporter } from './realtime-incident-reporter';
 import { RealtimeIdentityResolver } from './realtime-identity.resolver';
 import { RealtimeEventsController } from './realtime-events.controller';
 import { RealtimeEventsPublisher } from './realtime-events.publisher';
@@ -36,6 +37,7 @@ import { SupportParticipantGate } from './support-participant.gate';
     VoiceRegistry,
     VoiceSignalingService,
     ConversationParticipantGate,
+    RealtimeIncidentReporter,
     SupportParticipantGate,
     // Current roles, grants and provider capabilities are resolved again at
     // sensitive delivery/subscription and periodic connection rechecks.

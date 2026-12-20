@@ -1,3 +1,4 @@
+import { watchClientAction } from '../../../lib/technical/technical-handled';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -35,6 +36,14 @@ export interface RequestIntakeRecovery {
 }
 export type IntakeSaveState = 'idle' | 'dirty' | 'saving' | 'saved' | 'error' | 'conflict';
 export type IntakeError = 'save' | 'conflict' | 'auth' | 'missing' | null;
+
+const intakeOperations = {
+  create: 'request_intake_save',
+  resume: 'query_load',
+  discard: 'client_action',
+  review: 'request_intake_review',
+  assist: 'request_intake_assist',
+} as const;
 
 const isSharedQuestion = (id: string) =>
   (INTAKE_SHARED_QUESTION_IDS as readonly string[]).includes(id);
@@ -150,9 +159,7 @@ export function useRequestIntake({
   const [activeWorkItemId, setActiveWorkItemId] = useState<string | null>(null);
   const [saveState, setSaveState] = useState<IntakeSaveState>('idle');
   const [error, setError] = useState<IntakeError>(null);
-  const [busy, setBusy] = useState<'create' | 'resume' | 'discard' | 'review' | 'assist' | null>(
-    null,
-  );
+  const [busy, setBusy] = useState<keyof typeof intakeOperations | null>(null);
   const [aiResult, setAiResult] = useState<IntakeAiResult | null>(null);
   const [changeNumber, setChangeNumber] = useState(0);
   const sessionRef = useRef<IntakeSessionView | null>(null);
@@ -300,6 +307,7 @@ export function useRequestIntake({
         pendingRef.current = {};
         dispatchedRef.current = patch;
         setSaveState('saving');
+        const report = watchClientAction('request_intake_save');
         try {
           const next = await updateIntakeDraft(current.id, {
             expectedRevision: current.revision,
@@ -316,6 +324,7 @@ export function useRequestIntake({
           install(next);
         } catch (failure) {
           if (generation !== generationRef.current) return false;
+          report(failure);
           pendingRef.current = mergePatches(patch, pendingRef.current);
           setFailure(errorKind(failure));
           return false;
@@ -430,11 +439,13 @@ export function useRequestIntake({
     busyRef.current = true;
     setBusy(kind);
     const generation = generationRef.current;
+    const report = watchClientAction(intakeOperations[kind]);
     try {
       const result = await action();
       return activeRef.current && generation === generationRef.current ? result : null;
     } catch (failure) {
       if (generation === generationRef.current) {
+        report(failure);
         const failureType = errorKind(failure);
         if (kind === 'assist' && failureType !== 'auth' && failureType !== 'conflict') {
           setAiResult({

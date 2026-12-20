@@ -1,3 +1,4 @@
+import { onActionFailure } from '../../../../lib/technical/technical-handled';
 import { useEffect, useState } from 'react';
 import type { AdminPortfolioItem } from '@homeservicemarketplace/contracts';
 import { api } from '../../../../lib/api';
@@ -56,10 +57,13 @@ export function usePrivatePortfolioImage(
         // Like identity previews, retained bytes expire; reopening requires a new authorized read.
         expiry = setTimeout(expire, 5 * 60 * 1000);
       })
-      .catch((failure: unknown) => {
-        if (!controller.signal.aborted)
-          setState({ ...identity, failed: true, failedStatus: requestStatus(failure) });
-      });
+      .catch(
+        onActionFailure(
+          () => !controller.signal.aborted,
+          (failure) =>
+            setState({ ...identity, failed: true, failedStatus: requestStatus(failure) }),
+        ),
+      );
     return () => {
       window.removeEventListener('auth:session-expired', sessionExpired);
       release();

@@ -83,6 +83,8 @@ export interface TechnicalIncidentDiagnostics {
   online?: boolean;
 }
 export const TECHNICAL_ONBOARDING_STEPS = [
+  'BASICS_IDENTITY',
+  'SERVICES_EXPERIENCE',
   'BASIC_INFO',
   'SERVICES',
   'WORK_AREA',
@@ -115,6 +117,16 @@ export const TECHNICAL_OPERATIONS = [
   'request_publish',
   'request_media_upload',
   'request_media_confirm',
+  'realtime_connection',
+  'realtime_delivery',
+  'voice_connection',
+  'avatar_upload',
+  'reverse_geocode',
+  'query_load',
+  'mutation_execute',
+  'client_action',
+  'pagination_overlap',
+  'asset_load',
 ] as const;
 export type TechnicalOperation = (typeof TECHNICAL_OPERATIONS)[number];
 
@@ -141,6 +153,8 @@ export interface TechnicalTeamMember {
   displayName: string;
 }
 export interface TechnicalIncidentSummary {
+  /** Most recent operation when available, including on shared API routes. */
+  operation?: TechnicalOperation | null;
   /** App of the latest occurrence. A shared endpoint may affect other apps too. */
   application?: TechnicalApplication;
   id: string;

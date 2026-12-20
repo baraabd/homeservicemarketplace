@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-vi.mock('../api', () => ({ api: { post: vi.fn() } }));
+vi.mock('../api', () => ({ api: { post: vi.fn() }, API_BASE_URL: 'https://api.example.test' }));
 import { putAvatarBytes } from './provider-avatar-api';
 afterEach(() => vi.unstubAllGlobals());
 describe('avatar write-once upload', () => {

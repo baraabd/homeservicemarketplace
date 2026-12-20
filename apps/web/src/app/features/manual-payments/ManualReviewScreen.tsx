@@ -1,3 +1,4 @@
+import { watchClientAction } from '../../../lib/technical/technical-handled';
 import { useCallback, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
 import {
@@ -287,6 +288,7 @@ function RetryConfirmation({
     if (busy) return;
     setBusy(true);
     setFailure(null);
+    const report = watchClientAction();
     try {
       const key = manualCommandKey(attempt, {
         paymentIntentId: detail.paymentIntentId,
@@ -296,6 +298,7 @@ function RetryConfirmation({
       onChanged(await retryManualConfirmation(detail.paymentIntentId, detail.version, key));
       attempt.current = null;
     } catch (error) {
+      report(error);
       setFailure(error);
     } finally {
       setBusy(false);
@@ -364,6 +367,7 @@ function DecisionForm({
       ...(note.trim() ? { internalNote: note.trim() } : {}),
       ...(action === 'APPROVE' ? { settlementId } : {}),
     };
+    const report = watchClientAction();
     try {
       const key = manualCommandKey(attempt, {
         paymentIntentId: detail.paymentIntentId,
@@ -373,6 +377,7 @@ function DecisionForm({
       attempt.current = null;
       onChanged(next);
     } catch (error) {
+      report(error);
       setFailure(error);
     } finally {
       setBusy(false);
@@ -524,6 +529,7 @@ function SettlementForm({
       occurredAt: date.toISOString(),
       evidenceSource: 'SANDBOX_OPERATOR_SIMULATION' as const,
     };
+    const report = watchClientAction();
     try {
       const key = manualCommandKey(attempt, {
         paymentIntentId: detail.paymentIntentId,
@@ -533,6 +539,7 @@ function SettlementForm({
       attempt.current = null;
       onChanged(next);
     } catch (error) {
+      report(error);
       setFailure(error);
     } finally {
       setBusy(false);

@@ -4,15 +4,9 @@
 // and asks the server to verify; what it hands back are server-issued asset
 // ids, never URLs. Whether an asset may be attached is decided by the API from
 // its own records when the request is created.
-import { api, API_BASE_URL } from './api';
-import {
-  currentTechnicalApplication,
-  emitTechnicalFailure,
-  technicalDuration,
-  technicalRoute,
-  TECHNICAL_APPLICATION_HEADER,
-  TECHNICAL_PAGE_HEADER,
-} from './technical/technical-events';
+import { api } from './api';
+import { signedUpload } from './signed-upload';
+import { watchClientAction } from './technical/technical-handled';
 import { authRequestScope, isLocallySignedOut } from './auth-session-boundary';
 import { MAX_REQUEST_MEDIA_ITEMS } from './request-media/constants';
 import {
@@ -56,30 +50,48 @@ export interface PresignedItem {
   expiresAt: string;
 }
 
-/** Auth and CSRF apply to reservation; binary PUTs carry only the signature. */
-export async function requestPresignedUploads(
+const REQUEST_MEDIA_STAGES = {
+  reserve: { route: '/v1/media/presigned-url', operation: 'request_media_upload' },
+  finalize: { route: '/v1/media/request-attachments/finalize', operation: 'request_media_confirm' },
+} as const;
+
+/** The API observer handles transport failures. A 2xx reply may still break
+ * the upload contract, in which case the parser is the only observer. */
+async function requestMedia<T>(
+  stage: keyof typeof REQUEST_MEDIA_STAGES,
+  body: { items: PresignItemRequest[] } | { assetIds: string[] },
+  signal: AbortSignal | undefined,
+  parse: (value: unknown) => T,
+): Promise<T> {
+  const { route, operation } = REQUEST_MEDIA_STAGES[stage];
+  const report = watchClientAction(operation, route);
+  const { data } = await api.post<unknown>(route, body, { signal }).catch((error: unknown) => {
+    throw mediaUploadTransportError(error, stage);
+  });
+  try {
+    return parse(data);
+  } catch (error) {
+    if (!signal?.aborted) report(error);
+    throw error;
+  }
+}
+
+export function requestPresignedUploads(
   items: PresignItemRequest[],
   signal?: AbortSignal,
 ): Promise<PresignedItem[]> {
-  const { data } = await api
-    .post<unknown>('/v1/media/presigned-url', { items }, { signal })
-    .catch((error: unknown) => {
-      throw mediaUploadTransportError(error, 'reserve');
-    });
-  return validateUploadReservations(data, items.length);
+  return requestMedia('reserve', { items }, signal, (value) =>
+    validateUploadReservations(value, items.length),
+  );
 }
 
-/** Ask the server to verify the stored objects. Auth and CSRF apply. */
-export async function finalizeRequestAttachments(
+export function finalizeRequestAttachments(
   assetIds: string[],
   signal?: AbortSignal,
 ): Promise<string[]> {
-  const { data } = await api
-    .post<unknown>('/v1/media/request-attachments/finalize', { assetIds }, { signal })
-    .catch((error: unknown) => {
-      throw mediaUploadTransportError(error, 'finalize');
-    });
-  return validateFinalizedAttachments(data, assetIds);
+  return requestMedia('finalize', { assetIds }, signal, (value) =>
+    validateFinalizedAttachments(value, assetIds),
+  );
 }
 
 export async function uploadFileToPresignedUrl(
@@ -87,39 +99,13 @@ export async function uploadFileToPresignedUrl(
   uploadUrl: string,
   signal?: AbortSignal,
 ): Promise<void> {
-  const application = currentTechnicalApplication();
-  const page = technicalRoute(window.location.pathname);
-  const scope = authRequestScope();
-  const current = () => scope === authRequestScope() && !isLocallySignedOut();
-  if (!current()) throw new DOMException('Media upload cancelled.', 'AbortError');
-  let localApiUpload = false;
-  try {
-    const target = new URL(uploadUrl);
-    localApiUpload =
-      target.origin === new URL(API_BASE_URL).origin &&
-      target.pathname.startsWith('/v1/media/uploads/');
-  } catch {
-    // URL authority is validated by the reservation policy. Diagnostics never copy it.
-  }
+  const upload = signedUpload('request_media_upload', uploadUrl, file.type, signal);
+  if (!upload.current()) throw new DOMException('Media upload cancelled.', 'AbortError');
   let response: Response;
-  const startedAt = performance.now();
-  const diagnostics = () => ({
-    method: 'PUT' as const,
-    page: page ?? undefined,
-    durationMs: technicalDuration(startedAt),
-  });
   try {
     response = await fetch(uploadUrl, {
       method: 'PUT',
-      // R06 write-once request uploads are presigned with If-None-Match: *.
-      // The browser must send every signed header or S3 rejects the PUT with
-      // SignatureDoesNotMatch. Local storage accepts the same defensive header.
-      headers: {
-        'Content-Type': file.type,
-        'If-None-Match': '*',
-        ...(localApiUpload ? { [TECHNICAL_APPLICATION_HEADER]: application } : {}),
-        ...(localApiUpload && page ? { [TECHNICAL_PAGE_HEADER]: page } : {}),
-      },
+      headers: upload.headers,
       body: file,
       signal,
       credentials: 'omit',
@@ -127,33 +113,15 @@ export async function uploadFileToPresignedUrl(
       referrerPolicy: 'no-referrer',
     });
   } catch {
-    if (signal?.aborted || !current())
-      throw new DOMException('Media upload cancelled.', 'AbortError');
-    emitTechnicalFailure({
-      source: 'FRONTEND',
-      application,
-      code: 'UPLOAD_NETWORK_ERROR',
-      diagnostics: diagnostics(),
-      route: '/v1/media/request-attachments/upload',
-      operation: 'request_media_upload',
-    });
+    if (!upload.current()) throw new DOMException('Media upload cancelled.', 'AbortError');
+    upload.failed();
     throw new MediaUploadError('upload', 'MEDIA_NETWORK_ERROR');
   }
-  if (!current()) throw new DOMException('Media upload cancelled.', 'AbortError');
-  // The API records its own 5xx. Object-storage responses do not pass through
-  // that filter, so report their safe fixed context without the signed URL.
-  if (!localApiUpload && response.status >= 500)
-    emitTechnicalFailure({
-      source: 'FRONTEND',
-      application,
-      code: 'UPLOAD_FAILED',
-      diagnostics: diagnostics(),
-      route: '/v1/media/request-attachments/upload',
-      operation: 'request_media_upload',
-      statusCode: response.status,
-    });
-  if (!response.ok)
+  if (!upload.current()) throw new DOMException('Media upload cancelled.', 'AbortError');
+  if (!response.ok) {
+    upload.failed(response.status);
     throw mediaUploadHttpError('upload', response.status, response.headers.get('x-request-id'));
+  }
 }
 
 /**

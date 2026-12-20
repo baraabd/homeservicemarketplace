@@ -21,6 +21,7 @@ interface RetryableConfig extends InternalAxiosRequestConfig {
   _refreshGeneration?: number;
   _csrfAtDispatch?: string;
   _technicalPage?: string | null;
+  _technicalOperation?: 'avatar_upload';
   _startedAt?: number;
 }
 function requireCurrentScope(config?: RetryableConfig): void {
@@ -86,6 +87,10 @@ api.interceptors.request.use(async (config: RetryableConfig) => {
     config.headers.set(TECHNICAL_APPLICATION_HEADER, currentTechnicalApplication());
   if (config._technicalPage === undefined)
     config._technicalPage = technicalRoute(window.location.pathname);
+  // Capture the fixed purpose before Axios serializes the shared reservation.
+  // Never decode or copy a request body to diagnose an error.
+  if (config.url === '/v1/media/presigned-url' && config.data?.purpose === 'avatar')
+    config._technicalOperation = 'avatar_upload';
   if (config.baseURL === API_BASE_URL && config.url?.startsWith('/v1/'))
     config.headers.set(TECHNICAL_PAGE_HEADER, config._technicalPage);
   const method = (config.method ?? 'get').toUpperCase();
@@ -142,6 +147,8 @@ api.interceptors.request.use(async (config: RetryableConfig) => {
 // refresh is logically wrong (login with wrong password should not trigger a
 // refresh attempt).
 const NO_RETRY_PATHS = new Set([
+  // A diagnostic refusal must never initiate refresh or sign the user out.
+  '/v1/technical/incidents/report',
   '/v1/technical/auth/login',
   '/v1/auth/config',
   '/v1/auth/forgot-password-otp',
@@ -198,6 +205,16 @@ async function restoreSession(config: RetryableConfig, optional = false): Promis
   }
 }
 
+/** A gateway can fail before the API receives a request. The API sets a request
+ * ID and uses a JSON error envelope; leave those failures to its own observer. */
+function gatewayStatus(response: AxiosError['response']): number | undefined {
+  if (!response || response.status < 500 || response.status > 599) return;
+  if (response.headers?.['x-request-id']) return;
+  const body = response.data;
+  if (body && typeof body === 'object' && 'error' in body) return;
+  return response.status;
+}
+
 api.interceptors.response.use(
   async (response) => {
     const config = response.config as RetryableConfig;
@@ -250,11 +267,13 @@ api.interceptors.response.use(
       config?.method === 'post' &&
       config.headers.get('X-Onboarding-Step') === 'PORTFOLIO' &&
       (url === '/v1/media/presigned-url' || url === '/v1/me/provider/portfolio') &&
-      ['ERR_NETWORK', 'ECONNABORTED', 'ETIMEDOUT'].includes(error.code ?? '');
-    if (!portfolioPost)
+      (error.response || ['ERR_NETWORK', 'ECONNABORTED', 'ETIMEDOUT'].includes(error.code ?? ''));
+    if (!portfolioPost && config?.baseURL === API_BASE_URL)
       captureTechnicalTransportFailure({
         url,
         code: error.code,
+        gatewayStatus: gatewayStatus(error.response),
+        operation: config._technicalOperation,
         method: config?.method,
         application: config?.headers.get(TECHNICAL_APPLICATION_HEADER),
         page: config?._technicalPage,
