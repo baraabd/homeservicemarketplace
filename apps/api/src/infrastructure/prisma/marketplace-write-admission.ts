@@ -19,6 +19,17 @@ export function withWriteRecheck<T>(check: () => Promise<void>, task: () => T): 
 const MAX_WAITING = 1_024;
 const MAX_WAIT_MS = 30_000;
 
+class InterruptedAuthorization extends Error {}
+
+/** Catch only on the read-only authorization step before any mutation.
+ * The marker must escape the transaction so Prisma rolls it back first. */
+export function onWriteAuthorizationFailure(error: unknown): never {
+  if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2028') {
+    throw new InterruptedAuthorization('Transaction lost during authorization', { cause: error });
+  }
+  throw error;
+}
+
 interface Waiter {
   key: WriteKey;
   deadline: number;
@@ -53,19 +64,37 @@ export class MarketplaceWriteAdmission {
     this.limit = marketplaceWriteLimit(configuredPoolSize(config?.get('DATABASE_URL')));
   }
 
-  async run<T>(key: WriteKey, write: () => Promise<T>): Promise<T> {
+  async run<T>(
+    key: WriteKey,
+    write: () => Promise<T>,
+    options?: { retryAuthorization?: boolean },
+  ): Promise<T> {
     const delayed = !this.available(key);
-    const recheck = delayed ? writeRecheck.getStore() : undefined;
+    const recheck = writeRecheck.getStore();
     if (delayed) await this.wait(key);
     else this.reserve(key);
     try {
       // A caller may have logged out or rotated credentials while queued.
       // Keep this inside the slot and before acquiring transaction locks.
-      if (recheck) await recheck();
-      return await write();
+      if (delayed && recheck) await recheck();
+      try {
+        return await write();
+      } catch (error) {
+        if (
+          !(error instanceof InterruptedAuthorization) ||
+          !options?.retryAuthorization ||
+          !recheck
+        )
+          throw error;
+        // Stay in this slot. Revalidate the original session and rerun the
+        // entire keyed operation once, including fresh access and replay checks.
+        await recheck();
+        return await write();
+      }
     } catch (error) {
-      // Only a failed acquisition is known not to have committed. Never
-      // automatically retry a transaction or reclassify an uncertain result.
+      // Neither failed acquisition nor interrupted authorization made a
+      // change. Preserve uncertain write and commit errors verbatim.
+      if (error instanceof InterruptedAuthorization) throw busy();
       if (
         error instanceof Prisma.PrismaClientKnownRequestError &&
         error.code === 'P2028' &&

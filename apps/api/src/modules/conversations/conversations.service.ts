@@ -25,6 +25,7 @@ import {
 import { MessageRepository } from '../../infrastructure/persistence/conversations/message.repository';
 import {
   MarketplaceWriteAdmission,
+  onWriteAuthorizationFailure,
   type WriteKey,
 } from '../../infrastructure/prisma/marketplace-write-admission';
 import { TransactionRunner } from '../../infrastructure/prisma/transaction.runner';
@@ -347,8 +348,10 @@ export class ConversationsService {
     side: ConversationSide,
     idempotencyKey?: string,
   ): Promise<SendMessageResponse> {
-    return this.writes.run(`room:${conversationId}`, () =>
-      this.storeMessage(userId, conversationId, body, side, idempotencyKey),
+    return this.writes.run(
+      `room:${conversationId}`,
+      () => this.storeMessage(userId, conversationId, body, side, idempotencyKey),
+      { retryAuthorization: Boolean(idempotencyKey) },
     );
   }
 
@@ -374,7 +377,9 @@ export class ConversationsService {
       created = await this.tx.run(async (tx) => {
         const { requestId } = participant.conversation;
         if (!requestId) throw new AppError('FORBIDDEN', 'This conversation is read-only.', 403);
-        const access = await this.inquiries.authorizeSend(participant, requestId, tx);
+        const access = await this.inquiries
+          .authorizeSend(participant, requestId, tx)
+          .catch(onWriteAuthorizationFailure);
         assertInAppMessage(body);
         if (access.attachBookingId) {
           await this.conversations.attachBooking(conversationId, access.attachBookingId, tx);
