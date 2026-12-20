@@ -31,7 +31,6 @@ import { AdminNotificationsController } from '../../src/modules/admin/notificati
 import { AuditEventRepository } from '../../src/infrastructure/persistence/iam/audit-event.repository';
 import { NotificationsService } from '../../src/modules/notifications/notifications.service';
 import { CsrfGuard } from '../../src/modules/iam/authentication/guards/csrf.guard';
-import { PermissionResolverService } from '../../src/modules/iam/authorization/services/permission-resolver.service';
 import { JwtAuthGuard } from '../../src/modules/iam/authentication/guards/jwt-auth.guard';
 
 jest.setTimeout(15_000);
@@ -50,7 +49,8 @@ const notificationsService = { list: jest.fn(), markRead: jest.fn() };
 
 let fakeAuthedUser: { id: string; sessionId: string; jti: string; roles: string[] } | null = null;
 let liveAdmin = true;
-let auditGranted = true;
+let accessGranted = true;
+const membership = jest.fn(async () => (liveAdmin && accessGranted ? { roleId: 'admin' } : null));
 
 class FakeJwtAuthGuard {
   canActivate(ctx: ExecutionContext): boolean {
@@ -80,16 +80,7 @@ async function bootApp(): Promise<INestApplication> {
       {
         provide: PrismaService,
         useValue: {
-          client: {
-            userRole: { findFirst: async () => (liveAdmin ? { roleId: 'admin' } : null) },
-          },
-        },
-      },
-      {
-        provide: PermissionResolverService,
-        useValue: {
-          resolveFreshForUser: async () =>
-            new Set(auditGranted ? ['audit:read', 'user:read:any'] : ['user:read:any']),
+          client: { userRole: { findFirst: membership } },
         },
       },
       { provide: AuditEventRepository, useValue: auditRepo },
@@ -143,7 +134,7 @@ describe('Admin Audit + Notifications (e2e) — Sprint 6.6', () => {
     jest.clearAllMocks();
     fakeAuthedUser = null;
     liveAdmin = true;
-    auditGranted = true;
+    accessGranted = true;
   });
 
   describe('auth / role gating', () => {
@@ -184,8 +175,28 @@ describe('Admin Audit + Notifications (e2e) — Sprint 6.6', () => {
     'requires fresh audit access on %s even for a current admin',
     async (path) => {
       fakeAuthedUser = { id: 'admin-1', sessionId: 's', jti: 'j', roles: ['admin'] };
-      auditGranted = false;
+      accessGranted = false;
       await request(app.getHttpServer()).get(path).expect(403);
+      expect(membership).toHaveBeenCalledWith({
+        where: {
+          userId: 'admin-1',
+          role: { name: 'admin', deletedAt: null },
+          user: {
+            deletedAt: null,
+            status: 'ACTIVE',
+            isActive: true,
+            AND: ['audit:read', 'user:read:any'].map((key) => ({
+              userRoles: {
+                some: {
+                  role: { deletedAt: null, rolePermissions: { some: { permission: { key } } } },
+                },
+              },
+            })),
+          },
+        },
+        select: { roleId: true },
+      });
+      expect(auditRepo.write).not.toHaveBeenCalled();
       expect(auditRepo.list).not.toHaveBeenCalled();
     },
   );
@@ -206,15 +217,15 @@ describe('Admin Audit + Notifications (e2e) — Sprint 6.6', () => {
     });
 
     it('filters by category and correlation before cursor paging and limits actor data', async () => {
-      const user = {
-        firstName: 'Ada',
-        lastName: 'Example',
-        email: 'hidden@example.test',
-        userRoles: [{ role: { name: 'admin' } }],
-      };
       auditRepo.list.mockResolvedValue([
-        { ...AUDIT_ROW, user, type: 'MONEY_LEDGER_POSTED' },
-        { ...AUDIT_ROW, user: { ...user, deletedAt: new Date() }, type: 'MONEY_LEDGER_REVERSED' },
+        {
+          ...AUDIT_ROW,
+          actorName: 'Ada Example',
+          actorRoles: ['admin'],
+          email: 'hidden@example.test',
+          type: 'MONEY_LEDGER_POSTED',
+        },
+        { ...AUDIT_ROW, actorName: null, actorRoles: [], type: 'MONEY_LEDGER_REVERSED' },
       ]);
       const res = await request(app.getHttpServer())
         .get('/v1/admin/audit-logs')

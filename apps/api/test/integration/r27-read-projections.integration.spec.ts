@@ -4,7 +4,7 @@ import type {
   BookingWithAdminRelations,
   ProviderBookingListRow,
 } from '../../src/infrastructure/persistence/bookings/booking.repository';
-import { acquireAdvisoryLocks, fixturePrefix, type HeldLock } from '../support/db-isolation';
+import { fixturePrefix, registerLockedFixture } from '../support/db-isolation';
 
 // Real PostgreSQL repository equivalence and statement accounting. These are
 // component assertions, not HTTP/auth or hosted capacity acceptance: R27's
@@ -47,7 +47,6 @@ async function harness() {
 
 (enabled ? describe : describe.skip)('R27 read projections on real PostgreSQL', () => {
   let h: Awaited<ReturnType<typeof harness>>;
-  let locks: HeldLock | undefined;
 
   async function clean() {
     const owned = { startsWith: P };
@@ -60,11 +59,17 @@ async function harness() {
     await h.db.user.deleteMany({ where: { id: owned } });
   }
 
-  beforeAll(async () => {
-    locks = await acquireAdvisoryLocks([
+  registerLockedFixture(
+    [
       { resource: 'providerLifecycle', mode: 'shared' },
       { resource: 'serviceRequests', mode: 'shared' },
-    ]);
+    ],
+    30_000,
+    setup,
+    teardown,
+  );
+
+  async function setup() {
     h = await harness();
     await clean();
     await h.db.user.createMany({
@@ -160,16 +165,15 @@ async function harness() {
         deletedAt: i === 17 ? stamp : null,
       })),
     });
-  }, 30_000);
+  }
 
-  afterAll(async () => {
+  async function teardown() {
     try {
       if (h) await clean();
     } finally {
       await h?.db.$disconnect();
-      await locks?.release();
     }
-  });
+  }
 
   const repeatable = (fn: (tx: PrismaTx) => Promise<void>) =>
     h.db.$transaction(fn, { isolationLevel: 'RepeatableRead' });
@@ -336,6 +340,79 @@ async function harness() {
       });
     },
   );
+
+  it('checks live split grants and pages redacted actor projections in one statement each', async () => {
+    const { hasCurrentAdminMembership } =
+      await import('../../src/modules/iam/authorization/current-admin');
+    const { AuditEventRepository } =
+      await import('../../src/infrastructure/persistence/iam/audit-event.repository');
+    const events = new AuditEventRepository({ client: h.db } as unknown as PrismaService);
+    const rollback = new Error('rollback isolated audit fixture');
+    await expect(
+      h.db.$transaction(async (tx) => {
+        await tx.$executeRaw`SET LOCAL TIME ZONE 'Europe/Stockholm'`;
+        const admin =
+          (await tx.role.findUnique({ where: { name: 'admin' } })) ??
+          (await tx.role.create({ data: { name: 'admin' } }));
+        await tx.userRole.create({ data: { userId: seekerId, roleId: admin.id } });
+        const keys = [P + 'history', P + 'users'];
+        const authorized = () => counted(1, () => hasCurrentAdminMembership(tx, seekerId, keys));
+        for (const key of keys) {
+          expect(await authorized()).toBe(false);
+          await tx.role.create({
+            data: {
+              name: key,
+              userRoles: { create: { userId: seekerId } },
+              rolePermissions: { create: { permission: { create: { key } } } },
+            },
+          });
+        }
+        expect(await authorized()).toBe(true);
+        await tx.auditEvent.createMany({
+          data: [0, 1, 2].map((i) => ({
+            id: idAt('event', i),
+            userId: seekerId,
+            requestId: P,
+            type: 'STAFF_REQUEST' as const,
+            createdAt: new Date(stamp.getTime() + (i === 2 ? 1 : 0)),
+            metadata: {},
+          })),
+        });
+        const filters = {
+          requestId: P,
+          userId: seekerId,
+          type: 'STAFF_REQUEST' as const,
+          types: ['STAFF_REQUEST' as const],
+          take: 1,
+          createdAt: { gte: stamp, lt: new Date(stamp.getTime() + 1) },
+        };
+        const [first] = await counted(1, () => events.list(filters, tx));
+        expect(first).toMatchObject({
+          id: idAt('event', 1),
+          actorName: 'Synthetic Private',
+          actorRoles: ['admin', ...keys].sort(),
+        });
+        expect(await events.list({ ...filters, types: [] }, tx)).toEqual([]);
+        expect(await events.list({ ...filters, types: ['ADMIN_SETTING_UPDATED'] }, tx)).toEqual([]);
+        expect(await events.list({ ...filters, cursor: P + 'missing' }, tx)).toEqual([]);
+        await tx.role.update({ where: { name: keys[0] }, data: { deletedAt: stamp } });
+        expect(await authorized()).toBe(false);
+        const older = { ...filters, cursor: first.id };
+        const [second] = await counted(1, () => events.list(older, tx));
+        expect(second).toMatchObject({
+          id: idAt('event', 0),
+          actorRoles: ['admin', keys[1]].sort(),
+        });
+        await tx.user.update({ where: { id: seekerId }, data: { deletedAt: stamp } });
+        expect(await hasCurrentAdminMembership(tx, seekerId)).toBe(false);
+        expect((await events.list(older, tx))[0]).toMatchObject({
+          actorName: null,
+          actorRoles: [],
+        });
+        throw rollback;
+      }),
+    ).rejects.toBe(rollback);
+  });
 
   it('financial invented cursor returns no rows and remains parameterized', async () => {
     expect(

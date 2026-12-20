@@ -231,6 +231,7 @@ test('real Seeker, Provider and Admin startup: five cold/warm pairs on desktop a
     });
     stage = 'submit-pending-provider';
     const pending = await submittedProvider();
+    const pendingLink = `[data-testid="provider-row-${pending.profileId}"] a.ad-open-link`;
     stage = 'register-admin';
     const admin = await registerSeeker('startup-admin');
     stage = 'grant-admin-role';
@@ -341,13 +342,16 @@ test('real Seeker, Provider and Admin startup: five cold/warm pairs on desktop a
               selector:
                 'a[href="/admin/reviews"]:has([data-testid="approval-count-pendingReview"])',
               acknowledge: {
-                selector: `[data-testid="provider-row-${pending.profileId}"] a.ad-open-link`,
+                // The card footer is below the fold on a phone. Require both the
+                // exact row and its loaded queue total before the next click
+                // scrolls the application's own review link into view.
+                selector: `[data-testid="admin-review-directory"]:has(${pendingLink}) [data-testid="directory-count-PENDING_REVIEW"]:not(:text-is("—"))`,
                 state: 'visible',
               },
             },
             {
               type: 'click',
-              selector: `[data-testid="provider-row-${pending.profileId}"] a.ad-open-link`,
+              selector: pendingLink,
               acknowledge: {
                 // On mobile the task tabs are below the loaded profile header.
                 // Keep their presence required, but measure presentation of the

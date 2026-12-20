@@ -479,13 +479,15 @@ test('real pnpm dev renders public and Admin routes with the stale config still 
             await expectNoHorizontalPageOverflow(page);
             await capture(`after-${label}`);
             if (admin) {
-              await page
-                .getByTestId('admin-approval-center')
-                .getByRole('link', {
-                  name: lang === 'ar' ? 'مراجعة طلبات التسجيل' : 'Review applications',
-                  exact: true,
-                })
-                .click();
+              const applications = page.getByTestId('admin-approval-center').getByRole('link', {
+                name:
+                  lang === 'ar'
+                    ? 'طلبات الانضمام المعلّقة · مراجعة طلبات التسجيل'
+                    : 'Pending applications · Review applications',
+                exact: true,
+              });
+              await expect(applications).toHaveAttribute('href', '/admin/reviews');
+              await applications.click();
               await expect(page.getByTestId('admin-review-directory')).toBeVisible();
               await capture(`after-reviews-${lang}-${size}`);
             }

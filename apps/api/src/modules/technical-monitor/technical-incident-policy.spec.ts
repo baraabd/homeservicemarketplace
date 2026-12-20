@@ -32,6 +32,22 @@ describe('technical incident privacy and deferral policy', () => {
     );
   });
   it.each([
+    ['/v1/admin/dispute-workspaces/activation', '/v1/admin/dispute-workspaces/activation'],
+    ['/v1/admin/support/tickets/private-ticket/escalate', '/v1/admin/support/tickets/:id/escalate'],
+    [
+      '/v1/admin/providers/private-provider/activity/unknown',
+      '/v1/admin/providers/:id/activity/:id',
+    ],
+    [
+      '/v1/admin/providers/private-provider/activity/conversations/private-room/messages',
+      '/v1/admin/providers/:id/activity/conversations/:id/messages',
+    ],
+    ['/v1/admin/providers/stats/counts', '/v1/admin/providers/stats/counts'],
+  ])('keeps admin operations and redacts identifiers in %s', (route, expected) => {
+    expect(sanitizeIncidentRoute(route + '?query=private#hidden')).toBe(expected);
+    expect(sanitizeIncidentRoute(expected)).toBe(expected);
+  });
+  it.each([
     'chrome-extension://id/classifier.js',
     '/classifier.js',
     '/content.js',

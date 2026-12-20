@@ -16,7 +16,7 @@ import request from 'supertest';
 import type { CreateProviderWorkAreaChangeRequest } from '@homeservicemarketplace/contracts';
 import type { ProviderWorkAreaChangeService } from '../../src/modules/provider/work-area/work-area-change.service';
 import { matchServiceArea } from '../../src/shared/geo/service-area';
-import { acquireAdvisoryLocks, fixturePrefix, type HeldLock } from '../support/db-isolation';
+import { fixturePrefix, registerLockedFixture } from '../support/db-isolation';
 
 const d = process.env.RUN_DB_INTEGRATION === '1' ? describe : describe.skip;
 const P = fixturePrefix('workarea');
@@ -66,7 +66,8 @@ class PassGuard implements CanActivate {
   }
 }
 
-jest.setTimeout(60_000);
+const fixtureTimeoutMs = 60_000;
+jest.setTimeout(fixtureTimeoutMs);
 
 d('provider work-area review (real HTTP and PostgreSQL)', () => {
   let prisma: any;
@@ -76,7 +77,6 @@ d('provider work-area review (real HTTP and PostgreSQL)', () => {
   let defaults: any;
   let app: INestApplication;
   let http: any;
-  let locks: HeldLock | undefined;
   let originalRegistry: any;
   let providerRole: any;
   let adminRole: any;
@@ -306,13 +306,19 @@ d('provider work-area review (real HTTP and PostgreSQL)', () => {
     await prisma.serviceCategory.deleteMany({ where: { id: { startsWith: P } } });
   }
 
-  beforeAll(async () => {
-    locks = await acquireAdvisoryLocks([
+  registerLockedFixture(
+    [
       { resource: 'providerLifecycle', mode: 'shared' },
       { resource: 'outbox', mode: 'shared' },
       { resource: 'serviceRequests', mode: 'shared' },
       { resource: 'marketRegistry', mode: 'exclusive' },
-    ]);
+    ],
+    fixtureTimeoutMs,
+    setup,
+    teardown,
+  );
+
+  async function setup() {
     prisma = require('@homeservicemarketplace/database').prisma;
     const { PrismaService } = require('../../src/infrastructure/prisma/prisma.service');
     const { TransactionRunner } = require('../../src/infrastructure/prisma/transaction.runner');
@@ -518,7 +524,7 @@ d('provider work-area review (real HTTP and PostgreSQL)', () => {
     ).value;
     providerRole = await prisma.role.findUniqueOrThrow({ where: { name: 'provider' } });
     adminRole = await prisma.role.findUniqueOrThrow({ where: { name: 'admin' } });
-  });
+  }
 
   beforeEach(async () => {
     instantMapPlan(P);
@@ -614,7 +620,8 @@ d('provider work-area review (real HTTP and PostgreSQL)', () => {
   });
 
   afterEach(() => jest.restoreAllMocks());
-  afterAll(async () => {
+
+  async function teardown() {
     try {
       await clean();
       if (originalRegistry)
@@ -623,11 +630,13 @@ d('provider work-area review (real HTTP and PostgreSQL)', () => {
           data: { value: originalRegistry },
         });
     } finally {
-      await app?.close();
-      await prisma?.$disconnect();
-      await locks?.release();
+      try {
+        await app?.close();
+      } finally {
+        await prisma?.$disconnect();
+      }
     }
-  });
+  }
 
   it('keeps the approved area and matching until review, then commits the approved area, timezone, audit and notification together', async () => {
     const req = await prisma.serviceRequest.create({

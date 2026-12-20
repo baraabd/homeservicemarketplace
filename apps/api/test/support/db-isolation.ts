@@ -149,6 +149,8 @@ const CANONICAL_ORDER: readonly LockResource[] = [
 ];
 export type LockMode = 'exclusive' | 'shared';
 
+const ADVISORY_LOCK_TIMEOUT_MS = 120_000;
+
 export interface HeldLock {
   release(): Promise<void>;
 }
@@ -288,7 +290,7 @@ export interface LockSpec {
  */
 export async function acquireAdvisoryLocks(
   specs: readonly LockSpec[],
-  timeoutMs = 120_000,
+  timeoutMs = ADVISORY_LOCK_TIMEOUT_MS,
 ): Promise<HeldLock> {
   const databaseUrl = process.env.DATABASE_URL;
   if (!databaseUrl) {
@@ -397,7 +399,7 @@ export async function acquireAdvisoryLocks(
 export async function acquireAdvisoryLock(
   resource: LockResource,
   mode: LockMode = 'exclusive',
-  timeoutMs = 120_000,
+  timeoutMs = ADVISORY_LOCK_TIMEOUT_MS,
 ): Promise<HeldLock> {
   const databaseUrl = process.env.DATABASE_URL;
   if (!databaseUrl) {
@@ -465,4 +467,39 @@ export async function acquireAdvisoryLock(
       await client.$disconnect().catch(() => undefined);
     },
   };
+}
+
+/**
+ * Register a Jest fixture whose setup budget is shorter than lock acquisition.
+ * Jest does not cancel timed-out hooks. Keep setup separate so a late lock
+ * cannot start fixture writes after teardown, and release it even in that case.
+ */
+export function registerLockedFixture(
+  specs: readonly LockSpec[],
+  setupTimeoutMs: number,
+  setup: () => Promise<void>,
+  teardown: () => Promise<void>,
+): void {
+  let locks: HeldLock | undefined;
+  let tornDown = false;
+
+  beforeAll(async () => {
+    const acquired = await acquireAdvisoryLocks(specs);
+    if (tornDown) return acquired.release();
+    locks = acquired;
+  }, ADVISORY_LOCK_TIMEOUT_MS + setupTimeoutMs);
+
+  beforeAll(async () => {
+    if (locks) await setup();
+  }, setupTimeoutMs);
+
+  afterAll(async () => {
+    tornDown = true;
+    if (!locks) return;
+    try {
+      await teardown();
+    } finally {
+      await locks.release();
+    }
+  });
 }

@@ -14,11 +14,16 @@ import { hasCurrentAdminMembership } from '../current-admin';
  */
 @Injectable()
 export class CurrentAdminGuard implements CanActivate {
+  protected readonly requiredPermissions: readonly string[] = [];
+
   constructor(private readonly prisma: PrismaService) {}
 
   async canActivate(ctx: ExecutionContext): Promise<boolean> {
     const user = ctx.switchToHttp().getRequest<{ user?: AuthenticatedUser }>().user;
-    if (!user || !(await hasCurrentAdminMembership(this.prisma.client, user.id))) {
+    if (
+      !user ||
+      !(await hasCurrentAdminMembership(this.prisma.client, user.id, this.requiredPermissions))
+    ) {
       throw new ForbiddenException({ code: 'FORBIDDEN' });
     }
     return true;

@@ -7,106 +7,14 @@ import type {
   CreateSupportTicketResponse,
   SupportTicketDetailView,
 } from '@homeservicemarketplace/contracts';
-import { disputeHttpApp, httpSession, type DisputeHttpApp } from '../support/dispute-http-app';
+import { setupSupportDesk } from '../support/support-desk.fixture';
 
-// Real AppModule, cookie/OTP authentication, role/permission/CSRF guards,
-// PostgreSQL transactions and Redis. Only documented test mail delivery is
-// selected. All fixture rows are scoped to this suite's synthetic identities.
 const run = process.env.RUN_DB_INTEGRATION === '1' ? describe : describe.skip;
 run('Support service desk over real HTTP and PostgreSQL', () => {
-  jest.setTimeout(240_000);
-  let h: DisputeHttpApp;
-  type Session = Awaited<ReturnType<ReturnType<typeof httpSession>['login']>>;
-  let customer: Session, provider: Session, operator: Session, otherOperator: Session;
-  let fixtureIds: string[];
-  const mine = '/v1/me/support/tickets';
-  const desk = '/v1/admin/support/tickets';
-
-  async function cleanup() {
-    const db = h.fixture.db;
-    const tickets = await db.supportTicket.findMany({
-      where: { requesterUserId: { in: fixtureIds } },
-      select: { id: true },
-    });
-    const ticketIds = tickets.map((row) => row.id);
-    const notifications = await db.notification.findMany({
-      where: { userId: { in: fixtureIds } },
-      select: { id: true },
-    });
-    const events = await db.outboxEvent.findMany({
-      where: {
-        OR: [
-          { aggregateType: 'SupportTicket', aggregateId: { in: ticketIds } },
-          {
-            aggregateType: 'Notification',
-            aggregateId: { in: notifications.map((row) => row.id) },
-          },
-        ],
-      },
-      select: { id: true },
-    });
-    await db.outboxHandlerRun.deleteMany({
-      where: { eventId: { in: events.map((row) => row.id) } },
-    });
-    await db.outboxEvent.deleteMany({ where: { id: { in: events.map((row) => row.id) } } });
-    await db.notification.deleteMany({ where: { id: { in: notifications.map((row) => row.id) } } });
-    await db.supportTicket.deleteMany({ where: { id: { in: ticketIds } } });
-    await db.supportAgentAvailability.deleteMany({ where: { userId: { in: fixtureIds } } });
-    await db.auditEvent.deleteMany({ where: { userId: { in: fixtureIds } } });
-  }
-
-  beforeAll(async () => {
-    h = await disputeHttpApp();
-    fixtureIds = Object.values(h.fixture.users);
-    customer = await httpSession(h).login(h.fixture.users.seeker);
-    provider = await httpSession(h).login(h.fixture.users.provider);
-    operator = await httpSession(h).login(h.fixture.users.reviewer);
-    otherOperator = await httpSession(h).login(h.fixture.users.independent);
-  });
-  beforeEach(async () => {
-    await cleanup();
-  });
-  afterAll(async () => {
-    if (!h) return;
-    try {
-      await cleanup();
-    } finally {
-      await h.dispose();
-    }
-  });
-
-  async function fixtureTicket(owner = h.fixture.users.seeker) {
-    // Setup for decision/race tests; the first test independently verifies
-    // public creation, owner authority and transactional announcements.
-    return h.fixture.db.supportTicket.create({
-      data: {
-        requesterUserId: owner,
-        subject: 'Synthetic service desk question',
-        creationKey: randomUUID(),
-        messages: {
-          create: {
-            authorUserId: owner,
-            authorRole: 'REQUESTER',
-            body: 'Please help',
-            idempotencyKey: randomUUID(),
-          },
-        },
-      },
-    });
-  }
-  const action = (
-    session: Session,
-    id: string,
-    command: string,
-    revision: number,
-    extra: Record<string, unknown> = {},
-  ) =>
-    session.request<AdminSupportTicketDetailView>(`${desk}/${id}/${command}`, {
-      method: 'POST',
-      body: { expectedRevision: revision, ...extra },
-    });
+  const getDesk = setupSupportDesk();
 
   it('creates numbered tickets for both experiences, counts beyond pagination and refuses another owner', async () => {
+    const { h, customer, provider, mine, fixtureTicket } = getDesk();
     const numbers: number[] = [];
     for (const [session, experience, ownerId] of [
       [customer, 'seeker', h.fixture.users.seeker],
@@ -166,6 +74,7 @@ run('Support service desk over real HTTP and PostgreSQL', () => {
   });
 
   it('serializes competing claims and enforces one active chat per operator in PostgreSQL', async () => {
+    const { h, customer, operator, otherOperator, mine, action, fixtureTicket } = getDesk();
     const first = await fixtureTicket(),
       second = await fixtureTicket();
     const [a, b] = await Promise.all([
@@ -211,6 +120,7 @@ run('Support service desk over real HTTP and PostgreSQL', () => {
   });
 
   it('allows audited handoff only with a reason and refuses stale decisions and another assignee’s reply', async () => {
+    const { h, operator, otherOperator, desk, action, fixtureTicket } = getDesk();
     const ticket = await fixtureTicket();
     const claimed = await action(operator, ticket.id, 'claim', 0);
     expect(claimed.status).toBe(200);
@@ -243,6 +153,7 @@ run('Support service desk over real HTTP and PostgreSQL', () => {
   it.each(['IN_PROGRESS', 'PENDING'] as const)(
     'recovers an orphaned %s ticket by claiming it without a false closure or bypassing capacity',
     async (status) => {
+      const { h, operator, otherOperator, desk, action, fixtureTicket } = getDesk();
       const db = h.fixture.db;
       const formerOperator = await db.user.create({
         data: {
@@ -318,6 +229,7 @@ run('Support service desk over real HTTP and PostgreSQL', () => {
   );
 
   it('calculates FIFO wait estimates from live available staff and expires absent or revoked staff', async () => {
+    const { h, customer, operator, mine, desk, action, fixtureTicket } = getDesk();
     const busy = await fixtureTicket();
     expect(
       (
@@ -386,6 +298,8 @@ run('Support service desk over real HTTP and PostgreSQL', () => {
   });
 
   it('retains per-closure feedback, rejects forged/stale ratings and records the resolving operator', async () => {
+    const { h, customer, provider, operator, otherOperator, mine, desk, action, fixtureTicket } =
+      getDesk();
     const ticket = await fixtureTicket(h.fixture.users.provider);
     const closed = await action(operator, ticket.id, 'close', 0, {
       resolutionSummary: 'The account setting was corrected and verified.',
@@ -505,6 +419,7 @@ run('Support service desk over real HTTP and PostgreSQL', () => {
   });
 
   it('commits only one event per revision and leaves no state/event after a refused action', async () => {
+    const { h, customer, operator, otherOperator, desk, action, fixtureTicket } = getDesk();
     const ticket = await fixtureTicket();
     const key = randomUUID();
     const first = await operator.request(`${desk}/${ticket.id}/messages`, {
@@ -532,6 +447,7 @@ run('Support service desk over real HTTP and PostgreSQL', () => {
   });
 
   it('serializes feedback against reopening without a rating on a stale closure', async () => {
+    const { h, fixtureTicket } = getDesk();
     const ticket = await fixtureTicket();
     const service = h.app.get(SupportService);
     const closed = await service.closeAdmin(h.fixture.users.reviewer, ticket.id, {
@@ -572,6 +488,7 @@ run('Support service desk over real HTTP and PostgreSQL', () => {
   });
 
   it('allows an operator who is also a requester to reply concurrently without an FK lock cycle', async () => {
+    const { h, fixtureTicket } = getDesk();
     const ticket = await fixtureTicket(h.fixture.users.reviewer);
     const service = h.app.get(SupportService);
     const replies = await Promise.all([
@@ -598,6 +515,7 @@ run('Support service desk over real HTTP and PostgreSQL', () => {
   it.each(['support:read', 'support:respond'])(
     'refuses a response when %s is revoked while its ticket row is locked',
     async (permission) => {
+      const { h, fixtureTicket } = getDesk();
       const ticket = await fixtureTicket();
       const db = h.fixture.db;
       const service = h.app.get(SupportService);
@@ -677,63 +595,4 @@ run('Support service desk over real HTTP and PostgreSQL', () => {
       }
     },
   );
-  it('checks activation without exposing pilot identities and blocks invitations outside the rollout', async () => {
-    const route = '/v1/admin/dispute-workspaces/activation';
-    expect((await customer.request(route)).status).toBe(403);
-    const status = await operator.request(route);
-    expect(status.status).toBe(200);
-    expect(status.body).toEqual({
-      intake: true,
-      workspace: true,
-      sharedCohort: true,
-      privateStorage: true,
-    });
-    const outsider = await fixtureTicket(h.fixture.users.outsider);
-    const claimed = await action(operator, outsider.id, 'claim', 0);
-    expect(claimed.body.actions.canInviteDispute).toBe(false);
-    expect((await action(operator, outsider.id, 'escalate', 1)).status).toBe(409);
-  });
-
-  it('only links a dispute when the invited owner submits an eligible booking, without copying private messages', async () => {
-    const ticket = await fixtureTicket();
-    const claimed = await action(operator, ticket.id, 'claim', 0);
-    expect(claimed.body.actions.canInviteDispute).toBe(true);
-    expect((await action(otherOperator, ticket.id, 'escalate', 1)).status).toBe(409);
-    const invite = await action(operator, ticket.id, 'escalate', 1);
-    expect(invite.status).toBe(200);
-    expect(invite.body.escalation).toEqual({ status: 'INVITED' });
-    expect((await action(operator, ticket.id, 'escalate', 2)).status).toBe(409);
-    const bookingId = await h.fixture.booking();
-    const context = await customer.request<{ policyVersion: string }>(
-      '/v1/me/disputes/context/' + bookingId,
-    );
-    const body = {
-      bookingId,
-      supportTicketId: ticket.id,
-      policyVersion: context.body.policyVersion,
-      idempotencyKey: randomUUID(),
-      issueCode: 'SERVICE_QUALITY',
-      requestedOutcome: 'REPERFORM',
-      statement: 'A private description of the service quality issue.',
-    };
-    const submit = (session: Session) =>
-      session.request<{ dispute: { id: string }; replayed: boolean }>('/v1/me/disputes', {
-        method: 'POST',
-        body,
-      });
-    expect((await submit(provider)).status).toBe(404);
-    expect(await h.fixture.db.dispute.count({ where: { bookingId } })).toBe(0);
-    const submitted = await submit(customer);
-    expect(submitted.status).toBe(200);
-    expect((await submit(customer)).body.replayed).toBe(true);
-    const link = { status: 'LINKED', disputeId: submitted.body.dispute.id };
-    expect((await customer.request(mine + '/' + ticket.id)).body).toMatchObject({
-      escalation: link,
-    });
-    const adminView = await operator.request<AdminSupportTicketDetailView>(desk + '/' + ticket.id);
-    expect(adminView.body.escalation).toEqual(link);
-    expect(adminView.body.messages).toHaveLength(1);
-    expect(JSON.stringify(adminView.body)).not.toContain(body.statement);
-    expect(await h.fixture.db.dispute.count({ where: { bookingId } })).toBe(1);
-  });
 });

@@ -12,11 +12,29 @@ import type { PrismaTx } from '@homeservicemarketplace/database';
 export async function hasCurrentAdminMembership(
   db: Pick<PrismaTx, 'userRole'>,
   userId: string,
+  required: readonly string[] = [],
 ): Promise<boolean> {
   const membership = await db.userRole.findFirst({
     where: {
       userId,
-      user: { deletedAt: null, status: 'ACTIVE', isActive: true },
+      user: {
+        deletedAt: null,
+        status: 'ACTIVE',
+        isActive: true,
+        // A separate EXISTS per key preserves grants split across live roles.
+        // Match them in the same snapshot as the admin membership.
+        ...(required.length
+          ? {
+              AND: required.map((key) => ({
+                userRoles: {
+                  some: {
+                    role: { deletedAt: null, rolePermissions: { some: { permission: { key } } } },
+                  },
+                },
+              })),
+            }
+          : {}),
+      },
       role: { name: 'admin', deletedAt: null },
     },
     select: { roleId: true },

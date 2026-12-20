@@ -1,4 +1,12 @@
-import { Controller, Get, HttpCode, HttpStatus, Query, UseGuards } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Injectable,
+  Query,
+  UseGuards,
+} from '@nestjs/common';
 import { Type } from 'class-transformer';
 import {
   IsEnum,
@@ -29,7 +37,6 @@ import { AppError } from '../../../shared/errors/app-error';
 import { AuditEventRepository } from '../../../infrastructure/persistence/iam/audit-event.repository';
 import { JwtAuthGuard } from '../../iam/authentication/guards/jwt-auth.guard';
 import { Permissions } from '../../iam/authorization/decorators/permissions.decorator';
-import { PermissionsGuard } from '../../iam/authorization/guards/permissions.guard';
 import { Roles } from '../../iam/authorization/decorators/roles.decorator';
 import { CurrentAdminGuard } from '../../iam/authorization/guards/current-admin.guard';
 import { RolesGuard } from '../../iam/authorization/guards/roles.guard';
@@ -105,8 +112,15 @@ class ListAdminAuditLogsQueryDto {
 
 const DEFAULT_PAGE_SIZE = 50;
 
-@UseGuards(JwtAuthGuard, RolesGuard, CurrentAdminGuard, PermissionsGuard)
-@Permissions('audit:read', 'user:read:any')
+const AUDIT_ACCESS = ['audit:read', 'user:read:any'] as const;
+
+@Injectable()
+class AuditReadGuard extends CurrentAdminGuard {
+  protected override readonly requiredPermissions = AUDIT_ACCESS;
+}
+
+@UseGuards(JwtAuthGuard, RolesGuard, AuditReadGuard)
+@Permissions(...AUDIT_ACCESS)
 @Roles('admin')
 @Controller({ path: 'admin', version: '1' })
 export class AdminAuditController {
@@ -162,12 +176,8 @@ export class AdminAuditController {
     const items: AdminAuditLog[] = page.map((row) => ({
       id: row.id,
       actor: row.userId,
-      actorName:
-        row.user && !row.user.deletedAt
-          ? [row.user.firstName, row.user.lastName].join(' ').trim() || null
-          : null,
-      actorRoles:
-        row.user && !row.user.deletedAt ? row.user.userRoles.map(({ role }) => role.name) : [],
+      actorName: row.actorName,
+      actorRoles: row.actorRoles,
       category: adminAuditCategory(row.type),
       action: row.type,
       metadata: redactSensitive((row.metadata as Record<string, unknown> | null) ?? {}),
