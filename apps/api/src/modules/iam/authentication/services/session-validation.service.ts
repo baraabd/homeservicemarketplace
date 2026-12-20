@@ -1,7 +1,7 @@
 import { Injectable, Logger, UnauthorizedException } from '@nestjs/common';
 
 import { SessionRepository } from '../../../../infrastructure/persistence/iam/session.repository';
-import { isInGoodStanding } from '../helpers/account-standing';
+import { isActiveSession, isIdentifier, type SessionIdentity } from '../helpers/session-policy';
 
 // D-2 — immediate access-token revocation.
 //
@@ -71,39 +71,23 @@ export class SessionValidationService {
    * able to tell "that session was revoked" from "that session never existed"
    * from "that account is suspended" — each distinction is an oracle.
    */
-  async assertSessionActive(params: {
-    userId: string;
-    sessionId: string;
-    jti: string;
-  }): Promise<void> {
+  async assertSessionActive(params: SessionIdentity): Promise<void> {
     const { userId, sessionId, jti } = params;
 
-    if (!userId || !sessionId || !jti) {
+    if (!isIdentifier(userId) || !isIdentifier(sessionId) || !isIdentifier(jti)) {
       throw unauthorized();
     }
 
     let session;
     try {
       session = await this.sessions.findByIdWithUserStanding(sessionId);
-    } catch (err) {
-      // FAIL CLOSED. Never admit on infrastructure failure.
-      this.logger.error({
-        msg: 'session-validation.lookup.failed.fail-closed',
-        sessionId,
-        err: (err as Error).message,
-      });
+    } catch {
+      // Keep session identifiers and raw database errors out of diagnostics.
+      this.logger.error({ msg: 'session-validation.lookup.failed.fail-closed' });
       throw unauthorized();
     }
 
-    if (!session) throw unauthorized(); // session row gone (hard-deleted user, bogus sid)
-    if (session.id !== sessionId) throw unauthorized(); // invariant guard
-    if (session.userId !== userId) throw unauthorized(); // token/session owner mismatch
-    if (session.currentJti !== jti) throw unauthorized(); // superseded by refresh rotation
-    if (session.revokedAt !== null) throw unauthorized(); // logout / logout-all / reset / suspend
-    if (session.expiresAt.getTime() <= Date.now()) throw unauthorized(); // session lifetime over
-    if (!isInGoodStanding(session.user)) throw unauthorized(); // deleted/inactive/suspended/locked
-
-    return;
+    if (!isActiveSession(session, params)) throw unauthorized();
   }
 }
 

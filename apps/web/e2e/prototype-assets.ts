@@ -52,7 +52,7 @@ function manifest(): ManifestEntry[] {
   const p = join(VENDOR, 'manifest.json');
   if (!existsSync(p)) {
     throw new Error(
-      `Vendored assets are missing (${p}). Run: node e2e/assets/vendor-prototype-assets.mjs`,
+      `Vendored assets are missing (${p}). Restore e2e/assets/vendor/ from Git or set REVENDOR_SOURCE_DIR to a reviewed bundle before running node e2e/assets/vendor-prototype-assets.mjs`,
     );
   }
   return (JSON.parse(readFileSync(p, 'utf8')) as { entries: ManifestEntry[] }).entries;

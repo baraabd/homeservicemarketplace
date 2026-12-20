@@ -18,6 +18,12 @@ function ctx(over: Partial<EvidenceReadContext> = {}): EvidenceReadContext {
     actorUserId: REVIEWER,
     actorHasEvidenceViewPermission: true,
     ownerUserId: OWNER,
+    upload: {
+      verificationCaseId: 'case-1',
+      ownerUserId: OWNER,
+      purpose: null,
+      uploadCompletedAt: new Date(),
+    },
     visibility: 'RESTRICTED',
     scanState: 'CLEAN',
     evidenceDeletedAt: null,

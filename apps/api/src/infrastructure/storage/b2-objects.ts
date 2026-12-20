@@ -27,6 +27,18 @@ type Entry = B2Session & { Key: string; digest: string };
 type Source = { body: Buffer } | { sourcePath: string };
 const log = new Logger('B2Storage');
 
+// Version IDs are opaque header values. Never normalize a corrupt pin or
+// turn a missing version into an unversioned read or deletion.
+function isPinnedVersion(value: string | undefined): value is string {
+  return typeof value === 'string' && value !== 'null' && /^[\x21-\x7e]{1,1024}$/u.test(value);
+}
+
+async function lookupVersion(versions: B2VersionStore, digest: string) {
+  const version = await versions.lookup(digest);
+  if (version !== null && !isPinnedVersion(version)) throw new RestrictedObjectIntegrityError();
+  return version;
+}
+
 export function b2Session(
   config: AppConfigService,
   db: PrismaClient,
@@ -152,7 +164,7 @@ export class B2Objects {
             }),
             { abortSignal: AbortSignal.timeout(30_000) },
           );
-          if (!VersionId || VersionId === 'null') throw new StorageFaultError('misconfigured');
+          if (!isPinnedVersion(VersionId)) throw new StorageFaultError('misconfigured');
           if (!(await versions.commit(digest, token, VersionId))) {
             // A late writer lost its lease. It can remove only its own version.
             await client.send(new DeleteObjectCommand({ Bucket, Key, VersionId }), {
@@ -181,8 +193,8 @@ export class B2Objects {
       namespace,
       key,
       async ({ client, versions, bucket: Bucket, Key, digest }) => {
-        const VersionId = await versions.lookup(digest);
-        if (!VersionId) return null;
+        const VersionId = await lookupVersion(versions, digest);
+        if (VersionId === null) return null;
         const result = await client.send(new GetObjectCommand({ Bucket, Key, VersionId }), {
           abortSignal: AbortSignal.timeout(30_000),
         });
@@ -190,6 +202,8 @@ export class B2Objects {
         if (!(body instanceof Readable)) throw new StorageFaultError('unavailable');
         if (
           result.VersionId !== VersionId ||
+          result.DeleteMarker ||
+          result.ContentRange !== undefined ||
           (expectedSize !== undefined && result.ContentLength !== expectedSize)
         ) {
           body.destroy();
@@ -212,8 +226,8 @@ export class B2Objects {
       namespace,
       key,
       async ({ client, versions, bucket: Bucket, Key, digest }) => {
-        const VersionId = await versions.lookup(digest);
-        if (!VersionId) return null;
+        const VersionId = await lookupVersion(versions, digest);
+        if (VersionId === null) return null;
         const result = await client.send(
           new GetObjectCommand({ Bucket, Key, VersionId, Range: 'bytes=0-' + (bytes - 1) }),
           { abortSignal: AbortSignal.timeout(8000) },
@@ -226,6 +240,7 @@ export class B2Objects {
           const count = Math.min(bytes, sizeBytes);
           if (
             result.VersionId !== VersionId ||
+            result.DeleteMarker ||
             !Number.isSafeInteger(sizeBytes) ||
             sizeBytes < 1 ||
             (result.ContentRange && !range) ||
@@ -274,8 +289,7 @@ export class B2Objects {
             return;
           }
           for (const item of exact) {
-            if (!item.VersionId || item.VersionId === 'null')
-              throw new StorageFaultError('unavailable');
+            if (!isPinnedVersion(item.VersionId)) throw new StorageFaultError('unavailable');
             await client.send(new DeleteObjectCommand({ Bucket, Key, VersionId: item.VersionId }), {
               abortSignal,
             });

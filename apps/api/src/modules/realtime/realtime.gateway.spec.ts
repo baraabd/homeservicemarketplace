@@ -1246,6 +1246,67 @@ describe('R25 realtime authorization and budgets', () => {
     expect(packets(sock)).toHaveLength(2);
   });
 
+  it('enforces the technical account boundary again when a role change notification was missed', async () => {
+    jest.useFakeTimers();
+    try {
+      const { m, gw, sock } = await connected();
+      gw.afterInit(gw.server);
+      const identity = {
+        roles: ['technical', 'admin'],
+        permissions: [],
+        providerProfileId: null,
+        providerStatus: null,
+        mayViewMarketplace: false,
+      };
+      m.identities.resolve.mockResolvedValue(identity);
+      await jest.advanceTimersByTimeAsync(10_000);
+      expect(sock.disconnected).toBe(false);
+
+      m.identities.resolve.mockResolvedValue({ ...identity, roles: ['technical'] });
+      await jest.advanceTimersByTimeAsync(10_000);
+      expect(sock.disconnected).toBe(true);
+      expect(m.identities.resolve).toHaveBeenCalledTimes(3);
+      expect(sock.emitted).toContainEqual({
+        event: 'error',
+        payload: { code: 'AUTH_INVALID_CREDENTIALS' },
+      });
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('binds chat delivery to its thread and keeps the personal feed limited to inbox hints', async () => {
+    const { m, gw, sock } = await connected();
+    m.participantGate.mayReceiveConversation.mockResolvedValue({ allowed: true, side: 'SEEKER' });
+    const conversationId = 'c-private';
+    const room = `conversation:${conversationId}`;
+    await gw.handleSubscribeConversation(sock as never, { conversationId });
+    m.participantGate.mayReceiveConversation.mockClear();
+
+    const message = { id: 'm-1', body: 'Test message' };
+    const broadcast = event({
+      userId: null,
+      type: 'message.created',
+      payload: { conversationId, message },
+    });
+    const hint = event({ type: 'message.created', payload: { conversationId } });
+
+    gw.emitToRoom(room, { ...broadcast, payload: { conversationId: 'different', message } });
+    gw.emitToRoom(room, event({ userId: null }));
+    gw.emitToRoom('user:u-1', { ...broadcast, userId: 'u-1' });
+    await flush();
+    expect(packets(sock)).toEqual([]);
+    expect(m.participantGate.mayReceiveConversation).not.toHaveBeenCalled();
+    expect(sock.rooms.has(room)).toBe(true);
+
+    gw.emitToRoom(room, broadcast);
+    gw.emitToRoom('user:u-1', hint);
+    await flush();
+    expect(packets(sock).map((entry) => entry.payload)).toEqual([broadcast, hint]);
+    expect(m.participantGate.mayReceiveConversation).toHaveBeenCalledTimes(2);
+    expect(m.participantGate.mayReceiveConversation).toHaveBeenCalledWith('u-1', conversationId);
+  });
+
   it('revalidates an established conversation before delivery without relying on revocation fan-out', async () => {
     const { m, gw, sock } = await connected();
     m.participantGate.mayReceiveConversation.mockResolvedValue({ allowed: true, side: 'SEEKER' });
@@ -1253,7 +1314,11 @@ describe('R25 realtime authorization and budgets', () => {
     m.participantGate.mayReceiveConversation.mockResolvedValue({ allowed: false });
     gw.emitToRoom(
       'conversation:c-private',
-      event({ userId: null, type: 'message.created' }) as never,
+      event({
+        userId: null,
+        type: 'message.created',
+        payload: { conversationId: 'c-private' },
+      }),
     );
     await flush();
     expect(packets(sock)).toEqual([]);
@@ -1272,7 +1337,11 @@ describe('R25 realtime authorization and budgets', () => {
     );
     gw.emitToRoom(
       'conversation:c-private',
-      event({ userId: null, type: 'message.created' }) as never,
+      event({
+        userId: null,
+        type: 'message.created',
+        payload: { conversationId: 'c-private' },
+      }),
     );
     m.sessionValidation.assertSessionActive.mockRejectedValue(revoked());
     release({ allowed: true, side: 'SEEKER' });

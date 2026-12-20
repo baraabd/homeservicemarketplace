@@ -1,4 +1,3 @@
-import { readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import sharp from 'sharp';
 import { Prisma } from '@homeservicemarketplace/database';
@@ -89,7 +88,7 @@ describe('Annual plan payments', () => {
   });
 
   it.each(['jpeg', 'png'] as const)(
-    'only stages scanned, re-encoded %s pixels and binds their digest',
+    'only stores scanned, re-encoded %s pixels and binds their digest',
     async (format) => {
       const buffer = await sharp({
         create: { width: 18, height: 24, channels: 3, background: '#126732' },
@@ -106,17 +105,15 @@ describe('Annual plan payments', () => {
           state: 'CLEAN' as const,
         })),
       };
-      const putObjectFromFile = jest.fn(async ({ sourcePath }: { sourcePath: string }) =>
-        readFile(sourcePath),
-      );
+      const putObjectFromBuffer = jest.fn(async ({ body }: { body: Buffer }) => Buffer.from(body));
       const service = new ShamCashReceiptService(
         {} as TransactionRunner,
         {} as AuditService,
-        { putObjectFromFile } as unknown as RestrictedObjectStoragePort,
+        { putObjectFromBuffer } as unknown as RestrictedObjectStoragePort,
         scanner,
       );
       const stored = await service.store(file);
-      const staged: Buffer = await putObjectFromFile.mock.results[0]!.value;
+      const staged: Buffer = await putObjectFromBuffer.mock.results[0]!.value;
       expect(staged).not.toEqual(buffer);
       expect(scanner.scan).toHaveBeenNthCalledWith(1, {
         assetId: stored.id,
@@ -140,12 +137,12 @@ describe('Annual plan payments', () => {
         .mockResolvedValueOnce({ scannerId: 'fixture', state: 'CLEAN' })
         .mockRejectedValueOnce(new Error('scanner unavailable'));
       await expect(service.store(file)).rejects.toMatchObject({ status: 503 });
-      expect(putObjectFromFile).toHaveBeenCalledTimes(1);
+      expect(putObjectFromBuffer).toHaveBeenCalledTimes(1);
     },
   );
 
   it('never sends a malformed image or an untrusted verdict to private storage', async () => {
-    const putObjectFromFile = jest.fn();
+    const putObjectFromBuffer = jest.fn();
     const file = {
       mimetype: 'image/jpeg',
       originalname: 'proof.jpeg',
@@ -155,7 +152,7 @@ describe('Annual plan payments', () => {
       const service = new ShamCashReceiptService(
         {} as TransactionRunner,
         {} as AuditService,
-        { putObjectFromFile } as unknown as RestrictedObjectStoragePort,
+        { putObjectFromBuffer } as unknown as RestrictedObjectStoragePort,
         scanner,
       );
       expect(service.scannerConfigured).toBe(false);
@@ -167,7 +164,7 @@ describe('Annual plan payments', () => {
         status: 400,
       });
     }
-    expect(putObjectFromFile).not.toHaveBeenCalled();
+    expect(putObjectFromBuffer).not.toHaveBeenCalled();
   });
 
   it('does not backdate an annual period before the independent confirmation', async () => {
