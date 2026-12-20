@@ -1,11 +1,13 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { mkdir, open, rm, stat } from 'node:fs/promises';
+import { mkdir, mkdtemp, open, rm, stat } from 'node:fs/promises';
 import { dirname, join, sep } from 'node:path';
 import type { Readable } from 'node:stream';
 
 import { AppConfigService } from '../../config/app-config.service';
 import {
   RestrictedObjectStoragePort,
+  assertReceiptBuffer,
+  type RestrictedReceiptBuffer,
   RestrictedObjectAlreadyExistsError,
   RestrictedObjectIntegrityError,
   type RestrictedObjectMetadata,
@@ -50,6 +52,30 @@ export class LocalDiskRestrictedStorageAdapter extends RestrictedObjectStoragePo
 
   constructor(private readonly config: AppConfigService) {
     super();
+  }
+
+  // Only for the explicitly selected local adapter (e.g. isolated R30 tests).
+  // Stage in the private root, on the same volume as the immutable target.
+  async putObjectFromBuffer(input: RestrictedReceiptBuffer): Promise<void> {
+    assertReceiptBuffer(input);
+    const { root, path: target } = await this.checkedObject(input.key);
+    await ensureLocalRootMarker(root, 'restricted');
+    await mkdir(dirname(target), { recursive: true, mode: 0o700 });
+    const stage = await mkdtemp(join(dirname(target), '.receipt-'));
+    try {
+      const path = join(stage, 'receipt');
+      const handle = await open(path, 'wx', 0o600);
+      try {
+        await handle.writeFile(input.body);
+        if ((await handle.stat()).size !== input.sizeBytes)
+          throw new RestrictedObjectIntegrityError();
+      } finally {
+        await handle.close();
+      }
+      await publishRestrictedObject(path, target);
+    } finally {
+      await rm(stage, { recursive: true, force: true, maxRetries: 3 });
+    }
   }
 
   async putObjectFromFile(input: {

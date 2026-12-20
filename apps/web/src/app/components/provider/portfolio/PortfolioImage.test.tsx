@@ -4,12 +4,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import MockAdapter from 'axios-mock-adapter';
 import { api } from '../../../../lib/api';
+import { observeHandledFailures } from '../../../../lib/technical/technical-handled';
 import { clearAuthSession } from '../../../../lib/auth-session-reset';
 import { PortfolioImage } from './PortfolioImage';
 import { PORTFOLIO_COPY, type Lang } from './portfolio-copy';
 
 const resource = '/v1/me/provider/portfolio/item-1/media';
 const photo = new Blob(['image bytes'], { type: 'image/png' });
+const observe = vi.fn();
+let detach: () => void;
 let mock: MockAdapter;
 let client: QueryClient;
 let createUrl: ReturnType<typeof vi.fn>;
@@ -55,6 +58,7 @@ function show(locale: Lang = 'en') {
 }
 
 beforeEach(() => {
+  detach = observeHandledFailures(observe);
   mock = new MockAdapter(api);
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   createUrl = vi.fn(() => 'blob:portfolio-preview');
@@ -69,6 +73,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  detach();
+  observe.mockClear();
   mock.restore();
   client.clear();
   vi.unstubAllGlobals();
@@ -263,6 +269,7 @@ describe('portfolio image recovery', () => {
     show();
     await screen.findByAltText('Kitchen');
     expect(mock.history.get).toHaveLength(2);
+    expect(observe).not.toHaveBeenCalled();
   });
 
   it('removes missing-image metadata with the existing authentication session reset', async () => {
@@ -299,12 +306,43 @@ describe('portfolio image recovery', () => {
     expect(revokeUrl).toHaveBeenCalledWith('blob:portfolio-preview');
   });
 
-  it('refuses a success-shaped response that does not contain an image', async () => {
-    mock.onGet(resource).reply(200, new Blob(['login or proxy response'], { type: 'text/html' }));
-    show();
-    await screen.findByText(PORTFOLIO_COPY.en.imageLoadFailed);
-    expect(createUrl).not.toHaveBeenCalled();
-  });
+  it.each(['invalid body', 'object URL', 'decode'])(
+    'reports a private preview %s failure without exposing the photo or inhibiting retry',
+    async (stage) => {
+      const invalid = new Blob(['private'], { type: 'text/html' });
+      mock
+        .onGet(resource)
+        .replyOnce(200, stage === 'invalid body' ? invalid : photo)
+        .onGet(resource)
+        .reply(200, photo);
+      if (stage === 'object URL')
+        createUrl.mockImplementationOnce(() => {
+          throw new TypeError('private');
+        });
+      show();
+      if (stage === 'decode') fireEvent.error(await screen.findByAltText('Kitchen'));
+      await screen.findByText(PORTFOLIO_COPY.en.imageLoadFailed);
+      if (stage === 'invalid body') expect(createUrl).not.toHaveBeenCalled();
+      expect(observe).toHaveBeenCalledOnce();
+      expect(observe).toHaveBeenCalledWith(
+        expect.objectContaining({
+          route: '/v1/me/provider/portfolio/:id/media',
+          code: 'CLIENT_RUNTIME_ERROR',
+          operation: 'asset_load',
+        }),
+        expect.objectContaining({ errorType: stage === 'object URL' ? 'TypeError' : 'Error' }),
+      );
+      expect(JSON.stringify(observe.mock.calls)).not.toMatch(
+        /item-1|blob:|private|Kitchen|image bytes/,
+      );
+      fireEvent.click(screen.getByRole('button', { name: PORTFOLIO_COPY.en.retryImages }));
+      expect(await screen.findByAltText('Kitchen')).toHaveAttribute(
+        'src',
+        'blob:portfolio-preview',
+      );
+      expect(observe).toHaveBeenCalledOnce();
+    },
+  );
 
   it('does not retain late image bytes after navigation', async () => {
     let finish!: (value: [number, Blob]) => void;
@@ -321,5 +359,6 @@ describe('portfolio image recovery', () => {
       finish([200, photo]);
     });
     expect(createUrl).not.toHaveBeenCalled();
+    expect(observe).not.toHaveBeenCalled();
   });
 });

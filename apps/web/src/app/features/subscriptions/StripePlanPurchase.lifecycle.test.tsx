@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { MoneyPlanVersionWireV1 } from '@homeservicemarketplace/contracts';
+import { observeHandledFailures } from '../../../lib/technical/technical-handled';
 import { StripePlanPurchase } from './StripePlanPurchase';
 import * as requests from './stripe-purchase.api';
 
@@ -185,6 +186,30 @@ describe('G3 Payment Element readiness and asynchronous lifecycle', () => {
       expect(screen.queryByText(/confirmed by the server/u)).toBeNull();
     },
   );
+
+  it.each([
+    ['card_error', 0],
+    ['validation_error', 0],
+    ['api_connection_error', 1],
+  ] as const)('reports only technical payment errors (%s)', async (type, reports) => {
+    const observer = vi.fn();
+    const detach = observeHandledFailures(observer);
+    try {
+      const current = stripeDouble();
+      loader.loadStripe.mockResolvedValue(current.stripe);
+      current.stripe.confirmPayment.mockResolvedValue({ error: { type, message: 'private' } });
+      render(<StripePlanPurchase plan={plan} userId={owner} lang="en" />);
+      const pay = await openPayment();
+      await waitFor(() => expect(current.payment.mount).toHaveBeenCalledTimes(1));
+      current.emit('ready');
+      fireEvent.click(pay);
+      expect(await screen.findByRole('alert')).toHaveTextContent('Payment is unavailable');
+      expect(observer).toHaveBeenCalledTimes(reports);
+      expect(JSON.stringify(observer.mock.calls)).not.toMatch(/private|synthetic/u);
+    } finally {
+      detach();
+    }
+  });
 
   it('does not mount an obsolete SDK response after a language change', async () => {
     const first = stripeDouble();

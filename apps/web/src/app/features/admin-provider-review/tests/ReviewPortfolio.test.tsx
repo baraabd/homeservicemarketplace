@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import MockAdapter from 'axios-mock-adapter';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { AdminPortfolioItem } from '@homeservicemarketplace/contracts';
+import { observeHandledFailures } from '../../../../lib/technical/technical-handled';
 import { api } from '../../../../lib/api';
 import { LanguageProvider } from '../../../i18n/LanguageContext';
 import { ReviewPortfolio } from '../components/ReviewPortfolio';
@@ -94,7 +95,22 @@ describe('private portfolio inspection', () => {
   it('blocks approval for undecodable bytes and requires a fresh displayed preview after retry', async () => {
     setup();
     fireEvent.click(await screen.findByTestId('review-portfolio-open-image-1'));
-    fireEvent.error(await screen.findByRole('img'));
+    const imageBeforeRetry = await screen.findByRole('img');
+    const observe = vi.fn();
+    const detach = observeHandledFailures(observe);
+    try {
+      fireEvent.error(imageBeforeRetry);
+    } finally {
+      detach();
+    }
+    expect(observe).toHaveBeenCalledWith(
+      expect.objectContaining({
+        operation: 'asset_load',
+        route: '/v1/admin/providers/:id/portfolio/:id/media',
+      }),
+      expect.any(Object),
+    );
+    expect(JSON.stringify(observe.mock.calls)).not.toMatch(/blob:|image-1|provider-1|Kitchen/);
     expect(screen.queryByRole('img')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Approve image' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Reject image' })).toBeEnabled();

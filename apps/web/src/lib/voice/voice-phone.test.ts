@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { VoiceAck, VoiceCommand, VoiceEvent } from '@homeservicemarketplace/contracts';
 import { AUTH_BOUNDARY_KEY } from '../auth-session-boundary';
+import { TECHNICAL_FAILURE_EVENT } from '../technical/technical-events';
 import { VoicePhone } from './voice-phone';
 
 const { credentials, subscribe } = vi.hoisted(() => ({ credentials: vi.fn(), subscribe: vi.fn() }));
@@ -130,6 +131,41 @@ async function dial() {
 }
 
 describe('authenticated voice call lifecycle', () => {
+  it.each(['failed', 'timeout', 'hangup'])(
+    'reports only technical peer connection failures (%s)',
+    async (mode) => {
+      const observed = vi.fn();
+      window.addEventListener(TECHNICAL_FAILURE_EVENT, observed);
+      try {
+        phone.start(conversationId);
+        await flush();
+        socket.receive({ type: 'accepted', callId });
+        await flush();
+        if (mode === 'timeout') await vi.advanceTimersByTimeAsync(32_000);
+        else if (mode === 'hangup') phone.hangUp();
+        else {
+          sessions[0].connectionState = 'failed';
+          sessions[0].onconnectionstatechange?.();
+        }
+        if (mode === 'hangup') expect(observed).not.toHaveBeenCalled();
+        else {
+          expect(observed).toHaveBeenCalledOnce();
+          const report = (observed.mock.calls[0][0] as CustomEvent).detail;
+          expect(report).toMatchObject({
+            code: mode === 'failed' ? 'NETWORK_ERROR' : 'REQUEST_TIMEOUT',
+            operation: 'voice_connection',
+            route: '/voice',
+          });
+          expect(JSON.stringify(report)).not.toMatch(
+            /thread-1|c-1|turns:|media.example|local-offer/u,
+          );
+        }
+      } finally {
+        window.removeEventListener(TECHNICAL_FAILURE_EVENT, observed);
+      }
+    },
+  );
+
   it('only captures audio on explicit user action and never opens a peer until consent', async () => {
     socket.receive(incoming);
     expect(phone.snapshot()).toMatchObject({ phase: 'incoming', peerName: 'Alex' });

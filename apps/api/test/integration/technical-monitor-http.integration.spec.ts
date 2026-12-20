@@ -3,6 +3,9 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Test } from '@nestjs/testing';
+import { ModulesContainer, MetadataScanner } from '@nestjs/core';
+import { METHOD_METADATA, PATH_METADATA } from '@nestjs/common/constants';
+import { sanitizeIncidentRoute } from '../../src/modules/technical-monitor/technical-incident-policy';
 import { ValidationPipe, VersioningType } from '@nestjs/common';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import cookieParser from 'cookie-parser';
@@ -242,6 +245,31 @@ run('Technical monitor through real AppModule, JWT cookies, PostgreSQL and Redis
       for (const key of Object.keys(process.env)) if (!(key in previous)) delete process.env[key];
       Object.assign(process.env, previous);
     }
+  });
+
+  it('retains the static words of every registered business endpoint after redaction', () => {
+    const scanner = new MetadataScanner();
+    const routes = new Set<string>();
+    for (const module of app.get(ModulesContainer).values()) {
+      for (const { metatype } of module.controllers.values()) {
+        if (!metatype) continue;
+        const root = Reflect.getMetadata(PATH_METADATA, metatype) as string;
+        if (!root || !module.metatype || !root.match(/^[a-z]/u)) continue;
+        for (const name of scanner.getAllMethodNames(metatype.prototype)) {
+          const method = metatype.prototype[name];
+          if (!Reflect.hasMetadata(METHOD_METADATA, method)) continue;
+          for (const path of [Reflect.getMetadata(PATH_METADATA, method)].flat()) {
+            const parts = [root, path].join('/').split('/').filter(Boolean);
+            routes.add(
+              '/v1/' +
+                parts.map((part) => (/^[a-z][a-z0-9-]*$/u.test(part) ? part : ':id')).join('/'),
+            );
+          }
+        }
+      }
+    }
+    expect(routes.size).toBeGreaterThan(100);
+    expect([...routes].filter((route) => sanitizeIncidentRoute(route) !== route)).toEqual([]);
   });
 
   it('requires administrator provisioning and initializes only a missing technical role', async () => {

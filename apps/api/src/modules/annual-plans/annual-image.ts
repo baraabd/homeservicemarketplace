@@ -9,10 +9,10 @@ export function canRenderPrivateReceipt(
   config?: AppConfigService,
   storage?: RestrictedObjectStoragePort,
 ) {
-  if (!config || !storage) return false;
+  if (!config || !storage?.putObjectFromBuffer) return false;
   const driver = config.get('STORAGE_DRIVER');
-  if (driver === 'b2') return typeof storage.putObjectFromBuffer === 'function';
-  if (driver !== 's3' || typeof storage.putObjectFromFile !== 'function') return false;
+  if (driver === 'b2') return true;
+  if (driver !== 's3') return false;
 
   // Unlike general development storage, manual receipts never use a shared bucket.
   const buckets = [

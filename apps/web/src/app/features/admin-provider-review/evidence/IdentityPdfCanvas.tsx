@@ -1,3 +1,4 @@
+import { onActionFailure } from '../../../../lib/technical/technical-handled';
 import { useEffect, useRef, useState } from 'react';
 import type { PDFDocumentProxy, PDFPageProxy, RenderTask } from 'pdfjs-dist';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
@@ -37,9 +38,12 @@ export function IdentityPdfCanvas({
       .then((document) => {
         if (!controller.signal.aborted) setPdf(document);
       })
-      .catch(() => {
-        if (!controller.signal.aborted) onFailure();
-      });
+      .catch(
+        onActionFailure(
+          () => !controller.signal.aborted,
+          () => onFailure(),
+        ),
+      );
     return () => controller.abort();
   }, [blob, onFailure]);
   useEffect(() => {
@@ -83,9 +87,12 @@ export function IdentityPdfCanvas({
           onRendered?.();
         }
       })
-      .catch(() => {
-        if (!cancelled) onFailure();
-      });
+      .catch(
+        onActionFailure(
+          () => !cancelled,
+          () => onFailure(),
+        ),
+      );
     return () => {
       cancelled = true;
       task?.cancel();

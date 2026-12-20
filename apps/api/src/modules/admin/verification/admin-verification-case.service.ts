@@ -11,7 +11,10 @@ import { AppConfigService } from '../../../config/app-config.service';
 import { PrismaService } from '../../../infrastructure/prisma/prisma.service';
 import { AppError } from '../../../shared/errors/app-error';
 import { offerableCaseActions } from '../../provider/verification/policy/case-transitions';
-import { decideEvidenceRead } from '../../provider/verification/media/evidence-read.policy';
+import {
+  decideEvidenceRead,
+  matchesEvidenceUpload,
+} from '../../provider/verification/media/evidence-read.policy';
 import { joiningSubmissionQueued } from '../../provider/verification/case/joining-submission';
 import { evidenceSatisfiesRequirement } from '../../provider/verification/case/evidence-readiness';
 import { PermissionResolverService } from '../../iam/authorization/services/permission-resolver.service';
@@ -132,6 +135,9 @@ export class AdminVerificationCaseService {
             mediaAssetId: true,
             mediaAsset: {
               select: {
+                verificationCaseId: true,
+                ownerUserId: true,
+                purpose: true,
                 detectedMimeType: true,
                 sizeBytes: true,
                 originalFilename: true,
@@ -203,6 +209,7 @@ export class AdminVerificationCaseService {
             actorUserId: reviewerUserId,
             actorHasEvidenceViewPermission: granted.has('verification:evidence:view'),
             ownerUserId: profile.userId,
+            upload: d.mediaAsset,
             visibility: d.mediaAsset.visibility,
             scanState: d.mediaAsset.scanState,
             evidenceDeletedAt: d.mediaAsset.deletedAt,
@@ -264,7 +271,12 @@ export class AdminVerificationCaseService {
       typeof snapshot.verificationRequired === 'boolean' &&
       (!snapshot.verificationRequired || pinnedRequirements.length > 0) &&
       pinnedRequirements.every((required) =>
-        row.documents.some((doc) => evidenceSatisfiesRequirement(doc, required, observedAt)),
+        row.documents.some(
+          (doc) =>
+            doc.mediaAsset &&
+            matchesEvidenceUpload(doc.mediaAsset, row.id, profile.userId) &&
+            evidenceSatisfiesRequirement(doc, required, observedAt),
+        ),
       );
     const actions =
       isSelfReview || !granted.has('verification:decide')

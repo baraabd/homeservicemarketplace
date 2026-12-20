@@ -11,6 +11,7 @@ import type {
   ProviderBookingDetail,
 } from '@homeservicemarketplace/contracts';
 
+import { flattenProviderPages } from '../../../lib/provider/flatten-provider-pages';
 import { providerQueryKeys } from '../../../lib/provider/query-keys';
 import {
   cancelProviderBooking,
@@ -64,23 +65,7 @@ export function useProviderBookingPages(
 export function flattenBookingPages(
   pages: readonly ListProviderBookingsResponse[] | undefined,
 ): ProviderBookingSummary[] {
-  const seen = new Set<string>();
-  const items: ProviderBookingSummary[] = [];
-  let duplicates = 0;
-  for (const page of pages ?? []) {
-    for (const item of page.items) {
-      if (seen.has(item.id)) {
-        duplicates += 1;
-        continue;
-      }
-      seen.add(item.id);
-      items.push(item);
-    }
-  }
-  if (duplicates > 0) {
-    console.error('provider bookings: the server returned overlapping pages', { duplicates });
-  }
-  return items;
+  return flattenProviderPages(pages, 'bookings');
 }
 
 // Detail reads cover queued work, confirmation and the first customer message.

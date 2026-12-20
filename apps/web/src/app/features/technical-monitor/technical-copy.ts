@@ -1,5 +1,7 @@
+import { TECHNICAL_OPERATION_TITLES } from '@homeservicemarketplace/contracts';
 import type {
   TechnicalErrorCode,
+  TechnicalOperation,
   TechnicalIncidentOccurrence,
   TechnicalIncidentPriority,
   TechnicalIncidentStatus,
@@ -104,6 +106,26 @@ export function diagnosticGuidance(
     return ar
       ? 'تحقق من توفر ملفات الإصدار على خادم الويب ومن توافقها مع النسخة المخزنة في المتصفح.'
       : 'Check that the deployed scripts are available and match the cached page.';
+  if (entry.operation === 'realtime_connection' || entry.operation === 'realtime_delivery')
+    return ar
+      ? 'تحقق من اتصال Socket.IO ومن وصول تأكيد الاستلام، ثم راجع حالة Redis وسجل إعادة الاتصال في وقت العطل.'
+      : 'Check the Socket.IO connection and acknowledgements, then inspect Redis and reconnect logs at the time of failure.';
+  if (entry.operation === 'voice_connection')
+    return ar
+      ? 'تحقق من تبادل إشارات المكالمة، وإمكانية الوصول إلى خوادم ICE وTURN من شبكة المستخدم.'
+      : 'Check call signalling and whether the client network can reach the ICE and TURN servers.';
+  if (entry.operation === 'asset_load')
+    return ar
+      ? 'تحقق من توفر الملف وصلاحية رابط الوسائط وتوافق ملفات الإصدار مع الصفحة.'
+      : 'Check the asset, the media link lifetime and whether the page and deployed files match.';
+  if (entry.operation === 'pagination_overlap')
+    return ar
+      ? 'راجع ترتيب النتائج ومؤشر الصفحة التالية. تأكد من ثبات الترتيب عند تساوي التواريخ.'
+      : 'Inspect pagination order and the next cursor. Check for a stable tie-breaker when dates match.';
+  if (entry.operation === 'query_load' || entry.operation === 'mutation_execute')
+    return ar
+      ? 'قارن بنية الاستجابة بما تتوقعه الصفحة وراجع معالجة البيانات بعد وصول الرد.'
+      : 'Compare the response shape with the page contract and inspect client processing after the response.';
   if (code === 'CLIENT_UNHANDLED_REJECTION')
     return ar
       ? 'لم يُعالج فشل عملية غير متزامنة. راجع معالجة الأخطاء في العملية التي بدأت من هذه الصفحة.'
@@ -133,8 +155,26 @@ export function diagnosticGuidance(
     : 'Match the time and route to server logs, using the request reference when available.';
 }
 
-export function incidentTitle(code: string, route: string, lang: 'ar' | 'en') {
+export function incidentTitle(
+  code: string,
+  route: string,
+  lang: 'ar' | 'en',
+  operation?: TechnicalOperation | null,
+) {
   const ar = lang === 'ar';
+  if (route === '/startup') return ar ? 'تعذر بدء التطبيق' : 'Application startup failed';
+  if (route === '/startup/auth')
+    return ar ? 'انقطع الاتصال أثناء المصادقة' : 'Authentication connection failed';
+  if (route === '/startup/select')
+    return ar ? 'تعطّلت الصفحة قبل تسجيل الدخول' : 'Signed-out page error';
+  if (
+    operation &&
+    operation !== 'api_request' &&
+    route !== '/v1/media/presigned-url' &&
+    Object.prototype.hasOwnProperty.call(TECHNICAL_OPERATION_TITLES, operation)
+  )
+    return TECHNICAL_OPERATION_TITLES[operation][lang];
+
   if (route.includes('/request-intakes')) {
     if (route.endsWith('/assist'))
       return ar ? 'تعطل مساعد وصف الطلب' : 'Request assistant unavailable';
@@ -143,7 +183,7 @@ export function incidentTitle(code: string, route: string, lang: 'ar' | 'en') {
     return ar ? 'تعذر حفظ أو تحميل وصف الطلب' : 'Request description could not be saved or loaded';
   }
   if (route === '/v1/requests' || route === '/v1/me/requests')
-    return ar ? 'تعذر نشر طلب الخدمة' : 'Service request publication failed';
+    return ar ? 'تعذر الوصول إلى طلبات الخدمة' : 'Service requests unavailable';
   if (route.includes('/request-attachments/finalize'))
     return ar ? 'تعذر تأكيد مرفقات الطلب' : 'Request attachments could not be confirmed';
   if (route.includes('/request-attachments/upload'))

@@ -5,6 +5,7 @@ import {
   OnModuleDestroy,
   Optional,
   UseFilters,
+  UnauthorizedException,
 } from '@nestjs/common';
 import {
   ConnectedSocket,
@@ -39,6 +40,7 @@ import { RealtimePolicyChannel } from './realtime-policy-channel';
 import { RealtimeMetricsService } from './realtime-metrics.service';
 import { VoiceChannel } from './voice-channel';
 import { VoiceSignalingService } from './voice-signaling.service';
+import { RealtimeIncidentReporter } from './realtime-incident-reporter';
 import { ConversationParticipantGate } from './conversation-participant.gate';
 import type { ConversationReceipt } from './conversation-participant.gate';
 import {
@@ -75,7 +77,12 @@ const INTERNAL_DELIVERY_EVENT = 'hsm.realtime.delivery.v1';
 @Catch()
 class GatewayExceptionFilter extends BaseWsExceptionFilter {
   private readonly log = new Logger('RealtimeGateway.exception');
+  constructor(@Optional() private readonly incidents?: RealtimeIncidentReporter) {
+    super();
+  }
+
   catch(exception: unknown, host: ArgumentsHost): void {
+    this.incidents?.capture('delivery', exception);
     const client = host.switchToWs().getClient<Socket>();
     const code =
       exception instanceof WsException
@@ -127,7 +134,7 @@ export const providerConversationsRoom = (providerProfileId: string): string =>
  * internal signal: EACH receiving replica authorizes its local recipients
  * before writing a packet. Ordinary room broadcasts would bypass async auth
  * on the receiving replica after a missed revocation notification. */
-@UseFilters(new GatewayExceptionFilter())
+@UseFilters(GatewayExceptionFilter)
 @WebSocketGateway({ transports: ['websocket', 'polling'] })
 export class RealtimeGateway
   implements OnGatewayInit, OnGatewayConnection, OnGatewayDisconnect, OnModuleDestroy
@@ -160,6 +167,7 @@ export class RealtimeGateway
     private readonly supportGate: SupportParticipantGate,
     @Optional() private readonly calls?: VoiceSignalingService,
     @Optional() private readonly metrics?: RealtimeMetricsService,
+    @Optional() private readonly incidents?: RealtimeIncidentReporter,
   ) {}
 
   afterInit(server: Server): void {
@@ -170,14 +178,20 @@ export class RealtimeGateway
       try {
         await this.assertSocketSession(client);
         return client.connected && this.transportReady() && this.clients.get(client.id) === client;
-      } catch {
-        this.reject(client, 'AUTH_INVALID_CREDENTIALS');
+      } catch (error) {
+        this.rejectFailedDelivery(client, error);
         return false;
       }
     };
     this.policies = new RealtimePolicyChannel(server, this.clients, authenticated);
     if (this.calls) {
-      this.voice = new VoiceChannel(this.calls, server, this.clients, authenticated);
+      this.voice = new VoiceChannel(
+        this.calls,
+        server,
+        this.clients,
+        authenticated,
+        this.incidents,
+      );
     }
     server.on(INTERNAL_DELIVERY_EVENT, (room: unknown, event: unknown) => {
       this.enqueueLocal(room, event);
@@ -236,6 +250,7 @@ export class RealtimeGateway
       await this.server.in(room).disconnectSockets(true);
     } catch {
       // The mutation already committed. Per-delivery DB auth is the backstop.
+      this.incidents?.capture('delivery');
       this.log.warn({ msg: 'socket.room.disconnect.failed' });
     }
   }
@@ -251,6 +266,7 @@ export class RealtimeGateway
         await socket.leave(marker);
       }
     } catch {
+      this.incidents?.capture('delivery');
       this.log.warn({ msg: 'socket.provider-conversations.leave.failed' });
     }
   }
@@ -260,6 +276,7 @@ export class RealtimeGateway
     try {
       await this.server.in(room).socketsLeave(room);
     } catch {
+      this.incidents?.capture('delivery');
       this.log.warn({ msg: 'socket.room.leave.failed' });
     }
   }
@@ -319,8 +336,7 @@ export class RealtimeGateway
     const identity = await this.identities.resolve(claims.sub);
     // Current technical-only membership stays in the isolated console. Dual
     // administrators still need fresh permissions before joining admin rooms.
-    if (identity.roles.includes('technical') && !identity.roles.includes('admin'))
-      throw new Error('Forbidden technical session');
+    if (isTechnicalWithoutAdmin(identity.roles)) throw new Error('Forbidden technical session');
     const transport = realtimeTransport(this.server);
     if (!transport?.isReady()) return this.reject(client, 'REALTIME_UNAVAILABLE');
     if (!(await transport.reserve(claims.sub, client.id))) {
@@ -382,16 +398,31 @@ export class RealtimeGateway
         recovery: { mode: 'rest', required: true, maxWindow: 200 },
       };
       client.emit('connection.ack', ack);
-    } catch {
+    } catch (error) {
+      if (client.connected) this.incidents?.capture('connection', error);
       await transport.release(data.userId, client.id);
       this.reject(client, 'AUTH_INVALID_CREDENTIALS');
     }
   }
 
   private reject(client: Socket, code: string): void {
+    if (code === 'REALTIME_BACKPRESSURE') this.incidents?.capture('delivery');
     client.emit('error', { code });
     client.disconnect(true);
     this.handleDisconnect(client);
+  }
+
+  private rejectFailedDelivery(client: Socket, error: unknown) {
+    this.incidents?.capture('delivery', error);
+    const code = 'AUTH_INVALID_CREDENTIALS';
+    this.reject(client, code);
+    return { ok: false, code } as const;
+  }
+
+  private rejectFailedRecheck(client: Socket, error: unknown): void {
+    if (!this.isCurrent(client)) return;
+    this.incidents?.capture('connection', error);
+    this.reject(client, 'AUTH_INVALID_CREDENTIALS');
   }
 
   handleDisconnect(client: Socket): void {
@@ -420,7 +451,7 @@ export class RealtimeGateway
       !data.leaseValidUntil ||
       data.leaseValidUntil <= Date.now()
     ) {
-      throw new Error('Invalid credential');
+      throw new UnauthorizedException();
     }
     await this.sessionValidation.assertSessionActive({
       userId: data.userId,
@@ -430,7 +461,7 @@ export class RealtimeGateway
     // A database wait can cross a deadline before the event-loop timer runs.
     // Recheck the signed deadline immediately after that asynchronous gate.
     if (data.expiresAt <= Date.now() || data.leaseValidUntil <= Date.now()) {
-      throw new Error('Invalid credential');
+      throw new UnauthorizedException();
     }
   }
 
@@ -454,7 +485,7 @@ export class RealtimeGateway
     }
     if (!this.transportReady()) return { ok: false, code: 'REALTIME_UNAVAILABLE' };
     const conversationId = body?.conversationId;
-    if (typeof conversationId !== 'string' || !/^[a-zA-Z0-9_-]{1,128}$/.test(conversationId)) {
+    if (!validRoomId(conversationId)) {
       return { ok: false, code: 'VALIDATION_ERROR' };
     }
     if (Date.now() - data.subscriptionWindowAt >= 60_000) {
@@ -489,9 +520,8 @@ export class RealtimeGateway
         await client.join(providerConversationsRoom(receipt.providerProfileId));
       }
       return { ok: true, room };
-    } catch {
-      this.reject(client, 'AUTH_INVALID_CREDENTIALS');
-      return { ok: false, code: 'AUTH_INVALID_CREDENTIALS' };
+    } catch (error) {
+      return this.rejectFailedDelivery(client, error);
     } finally {
       data.subscriptionBusy = false;
     }
@@ -505,7 +535,7 @@ export class RealtimeGateway
     const data = client.data as SocketData | undefined;
     if (!data?.userId) return { ok: false, code: 'AUTH_INVALID_CREDENTIALS' };
     if (!this.transportReady()) return { ok: false, code: 'REALTIME_UNAVAILABLE' };
-    if (!validSupportId(body?.ticketId)) return { ok: false, code: 'VALIDATION_ERROR' };
+    if (!validRoomId(body?.ticketId)) return { ok: false, code: 'VALIDATION_ERROR' };
     if (Date.now() - data.subscriptionWindowAt >= 60_000) {
       data.subscriptionWindowAt = Date.now();
       data.subscriptionCount = 0;
@@ -538,9 +568,8 @@ export class RealtimeGateway
       }
       if (!data.joinedRooms.includes(room)) data.joinedRooms.push(room);
       return { ok: true, room };
-    } catch {
-      this.reject(client, 'AUTH_INVALID_CREDENTIALS');
-      return { ok: false, code: 'AUTH_INVALID_CREDENTIALS' };
+    } catch (error) {
+      return this.rejectFailedDelivery(client, error);
     } finally {
       if (data.pendingSupportJoin === pendingJoin) data.pendingSupportJoin = undefined;
       data.subscriptionBusy = false;
@@ -552,7 +581,7 @@ export class RealtimeGateway
     @ConnectedSocket() client: Socket,
     @MessageBody() body: SubscribeToSupportTicketPayload,
   ): Promise<{ ok: boolean }> {
-    if (!validSupportId(body?.ticketId)) return { ok: false };
+    if (!validRoomId(body?.ticketId)) return { ok: false };
     const room = supportTicketRoom(body.ticketId);
     const data = client.data as Partial<SocketData>;
     // A client may navigate away before authorization/ACK completes. Cancel
@@ -574,7 +603,7 @@ export class RealtimeGateway
     if (!data?.userId) return { ok: false, code: 'AUTH_INVALID_CREDENTIALS' };
     if (!this.transportReady()) return { ok: false, code: 'REALTIME_UNAVAILABLE' };
     if (
-      !validSupportId(body?.ticketId) ||
+      !validRoomId(body?.ticketId) ||
       typeof body.isTyping !== 'boolean' ||
       !['REQUESTER', 'SUPPORT'].includes(body.authorRole)
     )
@@ -611,9 +640,8 @@ export class RealtimeGateway
       };
       this.emitToRoom(room, event);
       return { ok: true };
-    } catch {
-      this.reject(client, 'AUTH_INVALID_CREDENTIALS');
-      return { ok: false, code: 'AUTH_INVALID_CREDENTIALS' };
+    } catch (error) {
+      return this.rejectFailedDelivery(client, error);
     } finally {
       data.typingBusy = false;
     }
@@ -645,7 +673,7 @@ export class RealtimeGateway
       const value = event.payload as Partial<SupportTypingPayload> | null;
       if (
         !value ||
-        !validSupportId(value.ticketId) ||
+        !validRoomId(value.ticketId) ||
         room !== supportTicketRoom(value.ticketId) ||
         typeof value.isTyping !== 'boolean' ||
         !['REQUESTER', 'SUPPORT'].includes(value.authorRole ?? '') ||
@@ -666,12 +694,13 @@ export class RealtimeGateway
       return (
         room === userRoom(userId) &&
         event.userId === userId &&
-        validSupportId(ticketId) &&
+        validRoomId(ticketId) &&
         this.supportGate.mayRead(userId, ticketId)
       );
     }
-    if (room.startsWith('conversation:')) {
-      return (await this.conversationReceipt(userId, room.slice(13))).allowed;
+    if (event.type === 'message.created' || room.startsWith('conversation:')) {
+      const id = conversationDeliveryId(room, event);
+      return id !== null && (await this.conversationReceipt(userId, id)).allowed;
     }
     if (room === ADMIN_ROOM) {
       const identity = await this.identities.resolve(userId);
@@ -687,10 +716,6 @@ export class RealtimeGateway
     if (room !== userRoom(userId) || event.userId !== userId) return false;
     if (event.type === 'request.available')
       return (await this.identities.resolve(userId)).mayViewMarketplace;
-    if (event.type === 'message.created') {
-      const id = (event.payload as { conversationId?: unknown } | null)?.conversationId;
-      return typeof id === 'string' && (await this.conversationReceipt(userId, id)).allowed;
-    }
     // Notifications remain the owner's durable feed, including decisions that
     // explain lost provider access; this mirrors NotificationsController.
     return true;
@@ -714,8 +739,9 @@ export class RealtimeGateway
     if (!this.transportReady()) return;
     try {
       this.policies?.publish(policy);
-    } catch {
+    } catch (error) {
       // The settings transaction already committed. REST recovers missed changes.
+      this.incidents?.capture('delivery', error);
       this.log.warn({ msg: 'socket.policy.delivery.failed' });
     }
   }
@@ -828,8 +854,8 @@ export class RealtimeGateway
       }
       client.volatile.emit('realtime.event', event);
       this.metrics?.delivered(performance.now() - enqueuedAt);
-    } catch {
-      this.reject(client, 'AUTH_INVALID_CREDENTIALS');
+    } catch (error) {
+      this.rejectFailedDelivery(client, error);
     }
   }
 
@@ -873,8 +899,8 @@ export class RealtimeGateway
                 data.expiresAt,
                 requestedAt + LOCAL_LEASE_VALIDITY_MS,
               );
-            } catch {
-              if (this.isCurrent(client)) this.reject(client, 'AUTH_INVALID_CREDENTIALS');
+            } catch (error) {
+              this.rejectFailedRecheck(client, error);
             }
           }),
         );
@@ -886,15 +912,19 @@ export class RealtimeGateway
             // them. Every subscription and protected event still reads fresh
             // authority, including for personal and conversation rooms.
             const profileRoom = data.providerProfileId && providerRoom(data.providerProfileId);
-            if (
-              !client.rooms.has(ADMIN_ROOM) &&
-              !client.rooms.has(SUPPORT_STAFF_ROOM) &&
-              !(profileRoom && client.rooms.has(profileRoom))
-            )
-              return;
+            const needsGrants =
+              client.rooms.has(ADMIN_ROOM) ||
+              client.rooms.has(SUPPORT_STAFF_ROOM) ||
+              (profileRoom && client.rooms.has(profileRoom));
             try {
-              const identity = await this.identities.resolve(data.userId);
+              // Even personal-only sockets must enforce the same technical
+              // account boundary when a role-change notification was missed.
+              const identity = needsGrants ? await this.identities.resolve(data.userId) : null;
+              const { roles } = identity ?? (await this.identities.resolve(data.userId, 'roles'));
               if (!this.isCurrent(client)) return;
+              if (isTechnicalWithoutAdmin(roles))
+                return this.reject(client, 'AUTH_INVALID_CREDENTIALS');
+              if (!identity) return;
               if (!hasAdminAccess(identity.roles, identity.permissions))
                 await client.leave(ADMIN_ROOM);
               if (!hasSupportRead(identity.roles, identity.permissions))
@@ -905,8 +935,8 @@ export class RealtimeGateway
                   !identity.mayViewMarketplace)
               )
                 await client.leave(profileRoom);
-            } catch {
-              if (this.isCurrent(client)) this.reject(client, 'AUTH_INVALID_CREDENTIALS');
+            } catch (error) {
+              this.rejectFailedRecheck(client, error);
             }
           }),
         );
@@ -918,7 +948,24 @@ export class RealtimeGateway
   }
 }
 
-function validSupportId(value: unknown): value is string {
+function isTechnicalWithoutAdmin(roles: readonly string[]): boolean {
+  return roles.includes('technical') && !roles.includes('admin');
+}
+
+// The conversation publisher sends message content only to the thread.
+// Personal Socket.IO and SSE feeds receive an ID-only inbox refresh hint.
+function conversationDeliveryId(room: string, event: Partial<RealtimeEvent>): string | null {
+  if (event.type !== 'message.created') return null;
+  const payload = event.payload as Partial<SubscribeToConversationPayload> | null;
+  if (!payload || !validRoomId(payload.conversationId)) return null;
+  const id = payload.conversationId;
+  if (event.userId === null) return room === `conversation:${id}` ? id : null;
+  if (!event.userId || room !== userRoom(event.userId)) return null;
+  const keys = Object.keys(payload);
+  return keys.length === 1 && keys[0] === 'conversationId' ? id : null;
+}
+
+function validRoomId(value: unknown): value is string {
   return typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value);
 }
 
@@ -927,6 +974,13 @@ function envelopeBytes(room: string, event: unknown): number {
     return 0;
   const envelope = event as Partial<RealtimeEvent>;
   if (envelope.v !== 1 || typeof envelope.type !== 'string') return 0;
+  // Drop misrouted broadcasts before queueing. They say nothing about a
+  // recipient's membership and must not evict an authorized subscriber.
+  if (
+    (room.startsWith('conversation:') || envelope.type === 'message.created') &&
+    conversationDeliveryId(room, envelope) === null
+  )
+    return 0;
   try {
     const bytes = Buffer.byteLength(JSON.stringify(event));
     return bytes <= MAX_REALTIME_PAYLOAD_BYTES ? bytes : 0;

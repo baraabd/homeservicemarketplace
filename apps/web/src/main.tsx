@@ -1,4 +1,6 @@
 import { canonicalProductionDestination } from './lib/canonical-web-origin';
+import { currentTechnicalApplication } from './lib/technical/technical-application';
+import { sendStartupSignal } from './lib/technical/technical-startup';
 
 const canonicalDestination = canonicalProductionDestination(
   window.location.href,
@@ -13,6 +15,7 @@ if (canonicalDestination) {
   void import('./bootstrap')
     .then(({ mountApp }) => mountApp())
     .catch((error: unknown) => {
+      void sendStartupSignal('WEB_BOOT', currentTechnicalApplication());
       console.error('[startup] Application could not start', error);
       document.getElementById('startup-loading')?.setAttribute('hidden', '');
       document.getElementById('startup-error')?.removeAttribute('hidden');

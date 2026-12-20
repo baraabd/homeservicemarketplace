@@ -1,4 +1,8 @@
 import axios from 'axios';
+import type {
+  TechnicalIncidentReportRequest,
+  TechnicalIncidentReportResponse,
+} from '@homeservicemarketplace/contracts';
 import { AUTH_CONFIG_PATH } from './auth-policy-query';
 import type { AxiosError, InternalAxiosRequestConfig } from 'axios';
 import { authRequestScope, isLocallySignedOut } from './auth-session-boundary';
@@ -18,10 +22,12 @@ const CSRF_COOKIE_NAME = csrfCookieName(import.meta.env.VITE_AUTH_COOKIE_PREFIX)
 
 interface RetryableConfig extends InternalAxiosRequestConfig {
   _retry?: boolean;
+  _passiveIncident?: boolean;
   _authScope?: string;
   _refreshGeneration?: number;
   _csrfAtDispatch?: string;
   _technicalPage?: string | null;
+  _technicalOperation?: 'avatar_upload';
   _startedAt?: number;
 }
 type RefreshContext = Pick<RetryableConfig, '_authScope' | '_csrfAtDispatch'>;
@@ -64,6 +70,25 @@ export const api = axios.create({
   },
 });
 
+// Background reports cannot start a login refresh or end a session.
+// An explicit recovery command, however, requires an authenticated receipt.
+export function postTechnicalReport(
+  report: TechnicalIncidentReportRequest,
+  delivery: 'background' | 'recovery',
+  signal?: AbortSignal,
+) {
+  const config = {
+    timeout: 5000,
+    signal,
+    _passiveIncident: delivery === 'background',
+  };
+  return api.post<TechnicalIncidentReportResponse>(
+    '/v1/technical/incidents/report',
+    report,
+    config,
+  );
+}
+
 // ─── CSRF: echo the configured environment cookie on mutations ─────────────
 // Exported so the realtime socket-client can mirror it into the
 // handshake `auth.token` field. Cookie auth carries the session over
@@ -87,6 +112,10 @@ api.interceptors.request.use(async (config: RetryableConfig) => {
     config.headers.set(TECHNICAL_APPLICATION_HEADER, currentTechnicalApplication());
   if (config._technicalPage === undefined)
     config._technicalPage = technicalRoute(window.location.pathname);
+  // Capture the fixed purpose before Axios serializes the shared reservation.
+  // Never decode or copy a request body to diagnose an error.
+  if (config.url === '/v1/media/presigned-url' && config.data?.purpose === 'avatar')
+    config._technicalOperation = 'avatar_upload';
   if (config.baseURL === API_BASE_URL && config.url?.startsWith('/v1/'))
     config.headers.set(TECHNICAL_PAGE_HEADER, config._technicalPage);
   const method = (config.method ?? 'get').toUpperCase();
@@ -223,6 +252,16 @@ async function restoreSession(
   }
 }
 
+/** A gateway can fail before the API receives a request. The API sets a request
+ * ID and uses a JSON error envelope; leave those failures to its own observer. */
+function gatewayStatus(response: AxiosError['response']): number | undefined {
+  if (!response || response.status < 500 || response.status > 599) return;
+  if (response.headers?.['x-request-id']) return;
+  const body = response.data;
+  if (body && typeof body === 'object' && 'error' in body) return;
+  return response.status;
+}
+
 api.interceptors.response.use(
   async (response) => {
     const config = response.config as RetryableConfig;
@@ -275,11 +314,13 @@ api.interceptors.response.use(
       config?.method === 'post' &&
       config.headers.get('X-Onboarding-Step') === 'PORTFOLIO' &&
       (url === '/v1/media/presigned-url' || url === '/v1/me/provider/portfolio') &&
-      ['ERR_NETWORK', 'ECONNABORTED', 'ETIMEDOUT'].includes(error.code ?? '');
-    if (!portfolioPost)
+      (error.response || ['ERR_NETWORK', 'ECONNABORTED', 'ETIMEDOUT'].includes(error.code ?? ''));
+    if (!portfolioPost && config?.baseURL === API_BASE_URL)
       captureTechnicalTransportFailure({
         url,
         code: error.code,
+        gatewayStatus: gatewayStatus(error.response),
+        operation: config._technicalOperation,
         method: config?.method,
         application: config?.headers.get(TECHNICAL_APPLICATION_HEADER),
         page: config?._technicalPage,
@@ -288,7 +329,12 @@ api.interceptors.response.use(
         cancelled: axios.isCancel(error),
       });
 
-    if (error.response?.status !== 401 || !config || NO_RETRY_PATHS.has(url)) {
+    if (
+      error.response?.status !== 401 ||
+      !config ||
+      config._passiveIncident ||
+      NO_RETRY_PATHS.has(url)
+    ) {
       return Promise.reject(error);
     }
 

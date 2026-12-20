@@ -3,7 +3,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import type { TechnicalIncidentOccurrence } from '@homeservicemarketplace/contracts';
 import { LanguageProvider } from '../../i18n/LanguageContext';
 import { IncidentDiagnostics } from './IncidentDiagnostics';
-import { diagnosticGuidance } from './technical-copy';
+import { incidentTitle, diagnosticGuidance } from './technical-copy';
 
 const occurrence: TechnicalIncidentOccurrence = {
   id: 'occurrence-1',
@@ -55,6 +55,28 @@ describe('technical occurrence diagnostics', () => {
       expect(screen.queryByText('HTTP status')).not.toBeInTheDocument();
     },
   );
+
+  it('distinguishes actionable operations on the same page in both languages', () => {
+    expect(incidentTitle('CLIENT_RUNTIME_ERROR', '/admin/users', 'ar', 'query_load')).toBe(
+      'تعذر تحميل بيانات الصفحة',
+    );
+    expect(incidentTitle('CLIENT_RUNTIME_ERROR', '/admin/users', 'en', 'mutation_execute')).toBe(
+      'Change could not be completed',
+    );
+    expect(incidentTitle('NETWORK_ERROR', '/startup/auth', 'ar')).toContain('المصادقة');
+    expect(incidentTitle('INTERNAL_ERROR', '/v1/me/requests', 'en', null)).not.toContain(
+      'publication',
+    );
+    for (const language of ['ar', 'en'] as const) {
+      expect(
+        diagnosticGuidance(
+          'NETWORK_ERROR',
+          { ...occurrence, operation: 'realtime_connection', diagnosticCode: null },
+          language,
+        ),
+      ).toContain('Socket.IO');
+    }
+  });
 
   it('connects network details to the exact occurrence and copies only its reference', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);

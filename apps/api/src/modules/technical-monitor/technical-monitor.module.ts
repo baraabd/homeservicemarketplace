@@ -12,6 +12,7 @@ import {
   TechnicalAuthController,
   TechnicalIncidentsController,
 } from './technical-monitor.controller';
+import { TechnicalStartupController } from './technical-startup.controller';
 import { TechnicalStaffGuard } from './technical-staff.guard';
 
 @Module({
@@ -20,6 +21,7 @@ import { TechnicalStaffGuard } from './technical-staff.guard';
     TechnicalAuthController,
     TechnicalIncidentsController,
     TechnicalAccountsController,
+    TechnicalStartupController,
     RealtimeMonitorController,
     RuntimePolicyController,
   ],

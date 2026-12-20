@@ -80,6 +80,9 @@ describe('PermissionsGuard', () => {
     'user:read:any',
     'user:write:any',
     'role:write',
+    'reviews:read',
+    'reviews:moderate',
+    'new-domain:read',
     // K06: the grant that mints administrators.
     'admin:access:grant',
     ...MONEY_API_CAPABILITIES,
@@ -91,6 +94,22 @@ describe('PermissionsGuard', () => {
       guard.canActivate(ctxWith({ id: 'revoked', sessionId: 's', jti: 'j', roles: ['admin'] })),
     ).rejects.toThrow(ForbiddenException);
     expect(resolver.resolveFreshForUser).toHaveBeenCalledWith('revoked');
+    expect(resolver.resolveForRoles).not.toHaveBeenCalled();
+  });
+
+  it('uses one live lookup per decision across revocation and re-grant', async () => {
+    const resolver = resolverReturning(['reviews:read', 'reviews:moderate']);
+    const fresh = jest.spyOn(resolver, 'resolveFreshForUser');
+    const guard = new PermissionsGuard(
+      reflectorWith(['reviews:read', 'reviews:moderate']),
+      resolver,
+    );
+    const ctx = ctxWith({ id: 'actor', sessionId: 's', jti: 'j', roles: ['admin'] });
+    await expect(guard.canActivate(ctx)).resolves.toBe(true);
+    fresh.mockResolvedValueOnce(new Set(['reviews:read']));
+    await expect(guard.canActivate(ctx)).rejects.toThrow(ForbiddenException);
+    await expect(guard.canActivate(ctx)).resolves.toBe(true);
+    expect(fresh).toHaveBeenCalledTimes(3);
     expect(resolver.resolveForRoles).not.toHaveBeenCalled();
   });
 

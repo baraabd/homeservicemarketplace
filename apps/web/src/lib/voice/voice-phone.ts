@@ -8,6 +8,7 @@ import type {
 import type { Socket } from 'socket.io-client';
 
 import { AUTH_BOUNDARY_KEY } from '../auth-session-boundary';
+import { observeDirectTransport } from '../direct-transport';
 import { subscribeRealtimeSocket } from '../realtime/socket-client';
 import {
   prepareVoice,
@@ -92,13 +93,15 @@ interface Call {
 
 async function command(socket: Socket, input: VoiceCommand): Promise<VoiceAck> {
   if (!socket.connected) return { ok: false, code: 'UNAVAILABLE' };
+  const transport = observeDirectTransport('realtime_delivery');
   try {
     const ack: VoiceAck = await socket.timeout(5_000).emitWithAck('voice.command', input);
     if (ack?.ok === false) return ack;
     if (ack?.ok && ack.callId && (input.type === 'start' || input.callId === ack.callId))
       return ack;
+    if (socket.connected) transport.report('NETWORK_ERROR');
   } catch {
-    // Never log a transport error containing session descriptions or ICE.
+    if (socket.connected) transport.report('REQUEST_TIMEOUT');
   }
   return { ok: false, code: 'UNAVAILABLE' };
 }
@@ -218,13 +221,14 @@ export class VoicePhone {
     this.update({ muted });
   };
 
-  private deadline(call: Call, reason: VoiceReason) {
+  private deadline(call: Call, reason: VoiceReason, onTimeout?: () => void) {
     clearTimeout(call.deadline);
     // An unanswered tab should not decline on behalf of other devices.
-    call.deadline = setTimeout(
-      () => this.finish(call, reason, call.caller || !!call.accepting),
-      32_000,
-    );
+    call.deadline = setTimeout(() => {
+      if (call !== this.call) return;
+      onTimeout?.();
+      this.finish(call, reason, call.caller || !!call.accepting);
+    }, 32_000);
   }
 
   private async prepare(call: Call) {
@@ -308,8 +312,14 @@ export class VoicePhone {
 
   private negotiate(call: Call, callId: string) {
     if (!call.media) return;
+    const transport = observeDirectTransport('voice_connection', call.controller.signal);
+    const failed = () => {
+      if (call !== this.call) return;
+      transport.report('NETWORK_ERROR');
+      this.finish(call, 'failed');
+    };
     this.update({ phase: 'connecting' });
-    this.deadline(call, 'failed');
+    this.deadline(call, 'failed', () => transport.report('REQUEST_TIMEOUT'));
     const send = async (input: VoiceCommand) => {
       if (call !== this.call) return;
       const ack = await command(call.socket, input);
@@ -332,12 +342,12 @@ export class VoicePhone {
             clearTimeout(call.deadline);
             this.update({ phase: 'active', connectedAt: this.state.connectedAt ?? Date.now() });
           },
-          failed: () => this.finish(call, 'failed'),
+          failed,
         },
         call.controller.signal,
       );
     } catch {
-      this.finish(call, 'failed');
+      failed();
     }
   }
 

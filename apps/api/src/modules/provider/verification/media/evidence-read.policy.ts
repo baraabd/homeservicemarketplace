@@ -12,9 +12,34 @@
 // matched allow rule overturns it. A fact added to the input and forgotten here
 // denies, which is the direction an omission should fail in.
 
+interface EvidenceUpload {
+  verificationCaseId: string | null;
+  ownerUserId: string | null;
+  purpose: string | null;
+  uploadCompletedAt: Date | null;
+}
+
+/** Legacy documents can predate the optional preparation links. The
+ * document's own case is authoritative and any recorded links must agree.
+ * Receipts and other purpose-specific uploads cannot act as identity media. */
+export function matchesEvidenceUpload(
+  upload: EvidenceUpload,
+  caseId: string,
+  ownerUserId: string | null,
+): boolean {
+  return (
+    upload.purpose === null &&
+    upload.uploadCompletedAt instanceof Date &&
+    Number.isFinite(upload.uploadCompletedAt.getTime()) &&
+    (upload.verificationCaseId === null || upload.verificationCaseId === caseId) &&
+    (upload.ownerUserId === null || upload.ownerUserId === ownerUserId)
+  );
+}
+
 /** Everything the decision reads. Assembled by the caller so no rule can
  *  smuggle in an extra query. */
 export interface EvidenceReadContext {
+  upload: EvidenceUpload;
   /** The signed-in caller. */
   actorUserId: string;
   /** True when the actor holds the dedicated evidence-view permission. NOT the
@@ -34,9 +59,7 @@ export interface EvidenceReadContext {
   erasureStartedAt?: Date | null;
   retainUntil?: Date | null;
   now?: Date;
-  /** The case the document hangs off. Used only for the audit trail; a
-   *  reviewer's right to read does not depend on assignment (assignment is
-   *  workflow, not authorization — ADR 0013 §1), but it IS recorded. */
+  /** The case used to verify the upload binding and record the audit. */
   caseId: string;
 }
 
@@ -52,6 +75,7 @@ export type EvidenceReadDenial =
   /** Sprint 9B.4 — we refused the file itself. Separate from QUARANTINED so
    *  the access log distinguishes "malware" from "malformed". */
   | 'REJECTED'
+  | 'EVIDENCE_BINDING'
   | 'EVIDENCE_DELETED'
   | 'EVIDENCE_RETENTION_BLOCKED';
 
@@ -131,6 +155,10 @@ export function decideEvidenceRead(ctx: EvidenceReadContext): EvidenceReadDecisi
   }
   if (ctx.scanState !== 'CLEAN') {
     return { allowed: false, reason: 'NOT_SCANNED' };
+  }
+
+  if (!matchesEvidenceUpload(ctx.upload, ctx.caseId, ctx.ownerUserId)) {
+    return { allowed: false, reason: 'EVIDENCE_BINDING' };
   }
 
   return { allowed: true, as: isOwner ? 'owner' : 'reviewer' };

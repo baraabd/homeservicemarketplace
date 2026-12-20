@@ -1,10 +1,15 @@
-import { BadRequestException, Injectable, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { PassportStrategy } from '@nestjs/passport';
 import { Strategy } from 'passport-jwt';
 import type { Request } from 'express';
 
 import { AppConfigService } from '../../../../config/app-config.service';
 import { ACCESS_COOKIE, authCookieNames } from '../helpers/cookies';
+import {
+  ACCESS_TOKEN_ALGORITHM,
+  assertAccessTokenClaims,
+  type AccessTokenClaims,
+} from '../helpers/session-policy';
 import { SessionValidationService } from '../services/session-validation.service';
 import type { AuthenticatedUser } from '../types/authenticated-user';
 // The global Express.Request augmentation in ../types/express.d.ts is
@@ -13,15 +18,6 @@ import type { AuthenticatedUser } from '../types/authenticated-user';
 // module=commonjs, a side-effect import of a pure declaration file is
 // preserved as `require("../types/express")` at runtime, and since no
 // .js is emitted for a .d.ts, Node throws "Cannot find module" at boot.
-
-interface JwtPayload {
-  sub: string;
-  sid: string;
-  jti: string;
-  roles: string[];
-  iat: number;
-  exp: number;
-}
 
 @Injectable()
 export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
@@ -33,6 +29,7 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
       // Single authoritative extractor. See precedence rules in docs/iam.md.
       jwtFromRequest: (req: Request) => resolveAccessToken(req, authCookieNames(config).access),
       ignoreExpiration: false,
+      algorithms: [ACCESS_TOKEN_ALGORITHM],
       secretOrKey: config.get('JWT_ACCESS_SECRET'),
       issuer: config.get('JWT_ISSUER'),
       audience: config.get('JWT_AUDIENCE'),
@@ -53,12 +50,8 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
   // expired. It now validates the specific Session row the token was minted
   // for, so those revocations take effect on the very next request. See
   // SessionValidationService for the full rule set and the fail-closed policy.
-  async validate(payload: JwtPayload): Promise<AuthenticatedUser> {
-    // Claim-shape gate. A token missing sub/sid/jti cannot be tied to a
-    // session, so there is nothing to validate against.
-    if (!payload?.sub || !payload?.sid || !payload?.jti) {
-      throw new UnauthorizedException({ code: 'AUTH_INVALID_CREDENTIALS' });
-    }
+  async validate(payload: AccessTokenClaims): Promise<AuthenticatedUser> {
+    assertAccessTokenClaims(payload);
     await this.sessionValidation.assertSessionActive({
       userId: payload.sub,
       sessionId: payload.sid,
@@ -73,7 +66,7 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
       // role change only reaches REST authorization once the session is
       // re-issued — which is why every role mutation revokes the user's
       // sessions (see AdminUsersService / ProviderService).
-      roles: Array.isArray(payload.roles) ? payload.roles : [],
+      roles: payload.roles,
     };
   }
 }

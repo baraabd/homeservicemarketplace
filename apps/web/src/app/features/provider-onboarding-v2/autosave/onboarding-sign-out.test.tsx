@@ -148,6 +148,9 @@ describe('provider sign-out', () => {
   });
 
   it('keeps unsaved changes until the provider explicitly discards them', async () => {
+    // A bare 500 represents an upstream failure with no server incident ID.
+    const reportUrl = '/v1/technical/incidents/report';
+    mock.onPost(reportUrl).reply(202);
     mock.onPatch(identityUrl).reply(500);
     openProvider(basics, 'ar');
     const field = await screen.findByTestId('field-displayName');
@@ -156,11 +159,19 @@ describe('provider sign-out', () => {
     const discard = await screen.findByRole('button', { name: EXIT_COPY.ar.signOutUnsaved });
     expect(screen.getByTestId('onboarding-exit-blocked')).toHaveFocus();
     expect(field).toHaveValue('رامي');
-    expect(mock.history.post).toHaveLength(0);
+    await waitFor(() =>
+      expect(mock.history.post.map((request) => request.url)).toEqual([reportUrl]),
+    );
+    expect(JSON.parse(mock.history.post[0].data)).toMatchObject({
+      code: 'DEPENDENCY_UNAVAILABLE',
+      route: identityUrl,
+      statusCode: 500,
+    });
+    expect(mock.history.post[0].data).not.toContain('رامي');
     fireEvent.click(discard);
     await screen.findByTestId('app-card-seeker');
     await waitFor(() =>
-      expect(mock.history.post.map((request) => request.url)).toEqual([logoutUrl]),
+      expect(mock.history.post.map((request) => request.url)).toEqual([reportUrl, logoutUrl]),
     );
   });
 });

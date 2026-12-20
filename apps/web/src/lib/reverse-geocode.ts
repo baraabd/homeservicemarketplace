@@ -1,3 +1,4 @@
+import { observeDirectTransport } from './direct-transport';
 import { parseGeocodeAddress } from './reverse-geocode-payload';
 
 // Reverse geocoding utility — coordinates → human-readable address.
@@ -141,23 +142,24 @@ export async function reverseGeocodeViaNominatim(
     'User-Agent': NOMINATIM_USER_AGENT,
   };
 
+  const transport = observeDirectTransport('reverse_geocode', signal);
   let res: Response;
   try {
     res = await fetch(url, { signal, headers });
   } catch {
     // A fetch error can include the requested precise-location URL.
-    console.warn('[reverse-geocode/nominatim] fetch failed');
+    transport.report('NETWORK_ERROR');
     return partial(lat, lng, 'network');
   }
   if (!res.ok) {
-    console.warn(`[reverse-geocode/nominatim] HTTP ${res.status}`);
+    transport.report('DEPENDENCY_UNAVAILABLE', res.status);
     return partial(lat, lng, 'network');
   }
   let body: unknown;
   try {
     body = await res.json();
   } catch {
-    console.warn('[reverse-geocode/nominatim] response was not JSON');
+    transport.report('CLIENT_RUNTIME_ERROR');
     return partial(lat, lng, 'network');
   }
   const address = parseGeocodeAddress(body);

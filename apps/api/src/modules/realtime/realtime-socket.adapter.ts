@@ -7,6 +7,7 @@ import { createAdapter } from '@socket.io/redis-adapter';
 import Redis, { type RedisOptions } from 'ioredis';
 import { Server, type ServerOptions } from 'socket.io';
 
+import type { RealtimeIncidentReporter } from './realtime-incident-reporter';
 import { AppConfigService } from '../../config/app-config.service';
 
 export const MAX_REALTIME_PAYLOAD_BYTES = 64 * 1024;
@@ -80,6 +81,7 @@ export class RealtimeSocketAdapter extends IoAdapter {
   constructor(
     app: INestApplicationContext,
     private readonly config: AppConfigService,
+    private readonly incidents?: RealtimeIncidentReporter,
   ) {
     super(app);
   }
@@ -237,6 +239,7 @@ export class RealtimeSocketAdapter extends IoAdapter {
       server.local.disconnectSockets(true);
     }
     if (wasReady && !this.stopped) {
+      this.incidents?.capture('connection');
       this.log.warn('Socket.IO Redis unavailable; socket delivery closed, REST recovery required');
     }
   }
@@ -274,6 +277,7 @@ export class RealtimeSocketAdapter extends IoAdapter {
   }
 
   private failOrDegrade(): void {
+    this.incidents?.capture('connection');
     const hardened =
       this.config.isProduction || ['production', 'staging'].includes(this.config.get('NODE_ENV'));
     const acknowledged = this.config.get('REALTIME_ALLOW_SINGLE_INSTANCE');

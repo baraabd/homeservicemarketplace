@@ -7,6 +7,9 @@ import {
   TECHNICAL_SCRIPTS,
   TECHNICAL_ONBOARDING_STEPS,
   TECHNICAL_OPERATIONS,
+  TECHNICAL_OPERATION_TITLES,
+  TECHNICAL_ROUTE_SEGMENTS,
+  TECHNICAL_ROUTE_OPERATIONS,
   type TechnicalApplication,
   type TechnicalErrorCode,
   type TechnicalIncidentDiagnostics,
@@ -16,133 +19,7 @@ import {
 } from '@homeservicemarketplace/contracts';
 import { isSafeCorrelationId } from '../../infrastructure/telemetry/trace-context';
 
-const ROUTE_SEGMENTS = new Set([
-  'v1',
-  'auth',
-  'login',
-  'register',
-  'disputes',
-  'signup',
-  'verify-email',
-  'forgot-password',
-  'check-email',
-  'reset-password',
-  'select',
-  'manual-payments',
-  'my-plan',
-  'financial-operations',
-  'financial-history',
-  'technical-team',
-  'verify-otp',
-  'resend-otp',
-  'refresh',
-  'logout',
-  'session',
-  'me',
-  'provider',
-  'providers',
-  'onboarding',
-  'draft',
-  'step',
-  'steps',
-  'review',
-  'submit',
-  'submit-for-review',
-  'withdraw',
-  'profile',
-  'portfolio',
-  'media',
-  'presigned-url',
-  'complete',
-  'confirm',
-  'upload',
-  'uploads',
-  'download',
-  'public',
-  'private',
-  'avatar',
-  'images',
-  'reorder',
-  'working-hours',
-  'availability',
-  'services',
-  'specialties',
-  'categories',
-  'equipment',
-  'experience',
-  'location',
-  'identity',
-  'work-area',
-  'work-area-change',
-  'verification',
-  'evidence',
-  'documents',
-  'consent',
-  'admin',
-  'home',
-  'requests',
-  'jobs',
-  'bids',
-  'bookings',
-  'notifications',
-  'unread-count',
-  'support',
-  'tickets',
-  'messages',
-  'conversations',
-  'addresses',
-  'countries',
-  'cities',
-  'money',
-  'subscriptions',
-  'payments',
-  'annual-plans',
-  'plans',
-  'invoices',
-  'refunds',
-  'settings',
-  'dashboard',
-  'stats',
-  'health',
-  'ready',
-  'live',
-  'request-intake',
-  'request-intakes',
-  'request-attachments',
-  'assist',
-  'discard',
-  'templates',
-  'finalize',
-  'intake',
-  'catalog',
-  'BASIC_INFO',
-  'SERVICES',
-  'WORK_AREA',
-  'WORKING_HOURS',
-  'PORTFOLIO',
-  'PUBLIC_PROFILE',
-  'REVIEW_SUBMISSION',
-  'IDENTITY',
-  'LOCATION',
-  'SPECIALTIES',
-  'EXPERIENCE',
-  'AVAILABILITY',
-  'PROFILE',
-  'CONSENT',
-  'REVIEW',
-  'PROVIDER_TYPE',
-  'TERMS',
-  'hub',
-  'status',
-  'feedback',
-  'user',
-  'users',
-  'technical',
-  'incidents',
-  'report',
-  'accounts',
-  'assignees',
-]);
+const ROUTE_SEGMENTS = new Set<string>(TECHNICAL_ROUTE_SEGMENTS);
 
 export interface TechnicalFailureInput {
   source: 'SERVER' | 'FRONTEND';
@@ -178,6 +55,7 @@ export function sanitizeIncidentRoute(raw: string): string | null {
     return '/v1/media/request-attachments/upload';
   if (/^\/v1\/media\/uploads\/portfolio(?:-staging)?(?:\/|$)/.test(path))
     return '/v1/media/uploads/portfolio';
+  if (/^\/v1\/media\/uploads\/avatars?(?:\/|$)/.test(path)) return '/v1/media/uploads/avatar';
   return (
     '/' +
     path
@@ -211,6 +89,7 @@ export function resolveTechnicalApplication(
   }
   if (route === '/v1/media/uploads/portfolio') return 'PROVIDER';
   if (/^\/(?:v1\/)?admin(?:\/|$)/.test(route)) return 'ADMIN';
+  if (/^\/v1\/technical\/accounts(?:\/|$)/.test(route)) return 'ADMIN';
   if (/^\/(?:v1\/)?technical(?:\/|$)/.test(route)) return 'TECHNICAL';
   if (/^\/(?:v1\/(?:me\/)?)?provider(?:\/|$)/.test(route)) return 'PROVIDER';
   if (
@@ -284,55 +163,27 @@ export function sanitizeDiagnostics(
 }
 
 function inferOperation(
-  input: TechnicalFailureInput,
   route: string,
+  method: TechnicalIncidentDiagnostics['method'],
+  mediaPurpose: TechnicalFailureInput['mediaPurpose'],
   onboardingStep: TechnicalOnboardingStep | null,
 ): TechnicalOperation | null {
-  const method = input.method?.toUpperCase();
-  const post = method === undefined || method === 'POST';
-  if (post && /^\/v1\/me\/request-intakes\/[^/]+\/assist$/.test(route))
-    return 'request_intake_assist';
-  if (post && /^\/v1\/me\/request-intakes\/[^/]+\/review$/.test(route))
-    return 'request_intake_review';
-  if (
-    (method === 'POST' && route === '/v1/me/request-intakes') ||
-    (method === 'PATCH' && /^\/v1\/me\/request-intakes\/[^/]+$/.test(route))
-  )
-    return 'request_intake_save';
-  if (method === 'POST' && route === '/v1/me/requests') return 'request_publish';
-  if (post && route === '/v1/media/request-attachments/finalize') return 'request_media_confirm';
-  if (
-    (method === undefined || method === 'PUT') &&
-    route === '/v1/media/request-attachments/upload'
-  )
-    return 'request_media_upload';
-  if ((method === undefined || method === 'PUT') && route === '/v1/media/uploads/portfolio')
-    return 'portfolio_upload';
-  if (method === 'POST' && route === '/v1/me/provider/portfolio') return 'portfolio_save';
-  if (post && route === '/v1/media/presigned-url') {
-    if (input.mediaPurpose === 'portfolio' || onboardingStep === 'PORTFOLIO')
-      return 'portfolio_upload';
-    if (input.mediaPurpose === 'request') return 'request_media_upload';
+  const exact = TECHNICAL_ROUTE_OPERATIONS[`${method} ${route}`];
+  if (exact) return exact;
+  // Older clients supplied only a route for a small set of write-only operations.
+  if (!method) {
+    if (route.startsWith('/v1/media/uploads/') || route === '/v1/media/request-attachments/upload')
+      return TECHNICAL_ROUTE_OPERATIONS[`PUT ${route}`] ?? null;
+    if (route.endsWith('/assist') || route.endsWith('/review') || route.endsWith('/finalize'))
+      return TECHNICAL_ROUTE_OPERATIONS[`POST ${route}`] ?? null;
+  }
+  if ((!method || method === 'POST') && route === '/v1/media/presigned-url') {
+    if (mediaPurpose === 'portfolio' || onboardingStep === 'PORTFOLIO') return 'portfolio_upload';
+    if (mediaPurpose === 'request') return 'request_media_upload';
+    if (mediaPurpose === 'avatar') return 'avatar_upload';
   }
   return null;
 }
-
-const OPERATION_TITLES: Record<TechnicalOperation, string> = {
-  portfolio_upload: 'تعذر رفع صور أعمال المهني',
-  portfolio_save: 'تعذر حفظ معرض أعمال المهني',
-  availability_save: 'تعذر حفظ أوقات عمل المهني',
-  public_profile_save: 'تعذر حفظ الملف العام للمهني',
-  onboarding_save: 'تعذر حفظ بيانات تسجيل المهني',
-  onboarding_submit: 'تعذر إرسال تسجيل المهني للمراجعة',
-  api_request: 'خطأ تقني في الاتصال بالخدمة',
-  page_render: 'تعذر عرض صفحة التطبيق',
-  request_intake_save: 'تعذر حفظ وصف الطلب',
-  request_intake_assist: 'تعذر تشغيل المساعد الذكي للطلب',
-  request_intake_review: 'تعذر مراجعة وصف الطلب',
-  request_publish: 'تعذر نشر طلب الخدمة',
-  request_media_upload: 'تعذر رفع صور الطلب',
-  request_media_confirm: 'تعذر تأكيد رفع صور الطلب',
-};
 
 function failureTitle(
   route: string,
@@ -342,7 +193,7 @@ function failureTitle(
   // This route is shared by requests, portfolio and avatar uploads. Keep the
   // grouped incident title correct when the outage affects several surfaces.
   if (route === '/v1/media/presigned-url') return 'تعذر تجهيز رفع الصور والوسائط';
-  if (operation && operation !== 'api_request') return OPERATION_TITLES[operation];
+  if (operation && operation !== 'api_request') return TECHNICAL_OPERATION_TITLES[operation].ar;
   if (/^\/v1\/me\/request-intakes(?:\/|$)/.test(route)) return 'تعذر معالجة مسودة الطلب';
   if (/^\/v1\/media\/uploads(?:\/|$)/.test(route)) return 'تعذر رفع الوسائط';
   return onboardingStep ? 'تعطل في تسجيل المهني' : 'خطأ تقني';
@@ -350,8 +201,7 @@ function failureTitle(
 
 export function sanitizeFailure(input: TechnicalFailureInput) {
   const route = sanitizeIncidentRoute(input.route);
-  if (!route || route.startsWith('/v1/technical/') || route.startsWith('/technical/incidents'))
-    return null;
+  if (!route || /^\/(?:v1\/)?technical\/incidents(?:\/|$)/u.test(route)) return null;
   const code: TechnicalErrorCode = (TECHNICAL_ERROR_CODES as readonly string[]).includes(input.code)
     ? (input.code as TechnicalErrorCode)
     : 'INTERNAL_ERROR';
@@ -360,12 +210,12 @@ export function sanitizeFailure(input: TechnicalFailureInput) {
   )
     ? (input.onboardingStep as TechnicalOnboardingStep)
     : null;
+  const diagnostics = sanitizeDiagnostics(input.diagnostics, input.method);
   const operation =
-    inferOperation(input, route, onboardingStep) ??
+    inferOperation(route, diagnostics?.method, input.mediaPurpose, onboardingStep) ??
     ((TECHNICAL_OPERATIONS as readonly string[]).includes(input.operation ?? '')
       ? (input.operation as TechnicalOperation)
       : null);
-  const diagnostics = sanitizeDiagnostics(input.diagnostics, input.method);
   const application = resolveTechnicalApplication(
     input.application,
     route,
@@ -384,9 +234,13 @@ export function sanitizeFailure(input: TechnicalFailureInput) {
   // Keep the scanner outage separate from other errors on the payments route.
   // All replicas observing a given cause share a single event per five minutes.
   const scanner = diagnosticCode?.startsWith('RECEIPT_SCANNER_');
-  const fingerprint = createHash('sha256')
-    .update(JSON.stringify(scanner ? [route, code, 'receipt-scanner'] : [route, code]))
-    .digest('hex');
+  // A page can fail while reading or writing. Keep each actionable operation
+  // separate without creating groups from user IDs or arbitrary coordinates.
+  const group = [route, code];
+  if (scanner) group.push('receipt-scanner');
+  else if (code === 'CLIENT_RUNTIME_ERROR' && operation && operation !== 'page_render')
+    group.push(operation);
+  const fingerprint = createHash('sha256').update(JSON.stringify(group)).digest('hex');
   const event = scanner
     ? [diagnosticCode, Math.floor(Date.now() / 300_000)]
     : [input.actorUserId ?? null, requestId ?? randomUUID()];
@@ -448,9 +302,18 @@ export function canDeferFromOccurrence(
   route: string,
   code: string,
 ): boolean {
-  const step = occurrence.onboardingStep;
   if (taskId === 'PORTFOLIO') {
-    const matches = step === 'PORTFOLIO' || /\/(?:portfolio|media)(?:\/|$)/.test(route);
+    // A failed map lookup or avatar upload on the same screen is unrelated.
+    const portfolio =
+      occurrence.operation === 'portfolio_upload' || occurrence.operation === 'portfolio_save';
+    const matches =
+      (portfolio || (!occurrence.operation && occurrence.onboardingStep === 'PORTFOLIO')) &&
+      [
+        '/v1/media/presigned-url',
+        '/v1/media/uploads/portfolio',
+        '/v1/media/uploads/:id',
+        '/v1/me/provider/portfolio',
+      ].includes(route);
     return (
       matches &&
       ((occurrence.source === 'SERVER' && (occurrence.statusCode ?? 0) >= 500) ||

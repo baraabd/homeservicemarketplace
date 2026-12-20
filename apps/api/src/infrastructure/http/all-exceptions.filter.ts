@@ -8,25 +8,15 @@ import {
   Optional,
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
-import {
-  TECHNICAL_APPLICATION_HEADER,
-  TECHNICAL_PAGE_HEADER,
-  TECHNICAL_ONBOARDING_STEPS,
-} from '@homeservicemarketplace/contracts';
 
 import { AppConfigService } from '../../config/app-config.service';
 import { AppError, type AppErrorCode } from '../../shared/errors/app-error';
 import { pathOnly } from '../logger/redaction';
 import { elapsedRequestMs } from '../telemetry/http-telemetry.middleware';
-import { isSafeCorrelationId } from '../telemetry/trace-context';
-import { REQUEST_ID_HEADER } from './request-id.middleware';
+import { safeRequestId } from './request-id.middleware';
+import { captureHttpFailure } from './capture-http-failure';
 import { TechnicalIncidentsService } from '../../modules/technical-monitor/technical-incidents.service';
-import {
-  resolveTechnicalApplication,
-  sanitizeIncidentRoute,
-  sanitizeDiagnostics,
-  sanitizeServerDiagnosticCode,
-} from '../../modules/technical-monitor/technical-incident-policy';
+import { sanitizeServerDiagnosticCode } from '../../modules/technical-monitor/technical-incident-policy';
 
 interface ErrorBody {
   success: false;
@@ -71,14 +61,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
     const res = ctx.getResponse<Response>();
 
     const { status, code, message, details, detailsAreAuthored } = this.normalize(exception);
-    const headerId = req.header(REQUEST_ID_HEADER);
-    // Parser errors can arrive before RequestIdMiddleware; never reflect an
-    // unbounded/unvalidated header just because that middleware did not run.
-    const requestId = isSafeCorrelationId(req.id)
-      ? req.id
-      : isSafeCorrelationId(headerId)
-        ? headerId
-        : undefined;
+    const requestId = safeRequestId(req);
 
     const body: ErrorBody = {
       success: false,
@@ -93,64 +76,17 @@ export class AllExceptionsFilter implements ExceptionFilter {
     };
 
     if (status >= 500) {
-      const path = pathOnly(req.originalUrl ?? req.url);
-      const bodyPurpose = (req.body as { purpose?: unknown } | undefined)?.purpose;
-      // The upload purpose is a fixed protocol enum. Never forward the body,
-      // filename, storage URL, signed parameters or arbitrary error text.
-      const mediaPurpose =
-        path === '/v1/media/presigned-url' && req.method === 'POST'
-          ? bodyPurpose === 'portfolio' || bodyPurpose === 'avatar' || bodyPurpose === 'request'
-            ? bodyPurpose
-            : bodyPurpose == null
-              ? 'request'
-              : undefined
-          : undefined;
-      const stepCandidate =
-        /\/(?:step|steps)\/([A-Z_]+)(?:\/|$)/.exec(path)?.[1] ??
-        (path === '/v1/media/presigned-url' && bodyPurpose === 'portfolio'
-          ? 'PORTFOLIO'
-          : undefined);
-      const onboardingStep = (TECHNICAL_ONBOARDING_STEPS as readonly string[]).includes(
-        stepCandidate ?? '',
-      )
-        ? stepCandidate
-        : undefined;
-      // The incident allowlist can recognize the request-upload namespace
-      // before the general log scrubber removes every signed object segment.
-      const incidentRoute = sanitizeIncidentRoute(req.originalUrl ?? req.url);
-      const diagnostics = sanitizeDiagnostics(
-        {
-          page: req.header(TECHNICAL_PAGE_HEADER),
-          durationMs: elapsedRequestMs(req),
-        },
-        req.method,
-      );
-      if (incidentRoute)
-        this.incidents?.captureBestEffort({
-          source: 'SERVER',
-          application: resolveTechnicalApplication(
-            req.header(TECHNICAL_APPLICATION_HEADER),
-            incidentRoute,
-            onboardingStep,
-            mediaPurpose,
-            diagnostics?.page,
-          ),
-          diagnostics,
-          code,
-          route: incidentRoute,
-          method: req.method,
-          mediaPurpose,
-          statusCode: status,
-          actorUserId: (req.user as { id?: string } | undefined)?.id,
-          requestId,
-          onboardingStep,
-          diagnosticCode:
-            sanitizeServerDiagnosticCode(
-              typeof details === 'object' && details !== null && 'reason' in details
-                ? details.reason
-                : undefined,
-            ) ?? this.diagnosticFromException(exception),
-        });
+      captureHttpFailure(this.incidents, req, {
+        statusCode: status,
+        code,
+        durationMs: elapsedRequestMs(req),
+        diagnosticCode:
+          sanitizeServerDiagnosticCode(
+            typeof details === 'object' && details !== null && 'reason' in details
+              ? details.reason
+              : undefined,
+          ) ?? this.diagnosticFromException(exception),
+      });
       this.logger.error({
         msg: 'Unhandled exception',
         status,

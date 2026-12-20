@@ -350,7 +350,7 @@ function IncidentInbox({ basePath }: { basePath: string }) {
               to={`${basePath}/${encodeURIComponent(incident.id)}`}
               state={{ inboxSearch: params.toString() }}
             >
-              {incidentTitle(incident.code, incident.route, lang)}
+              {incidentTitle(incident.code, incident.route, lang, incident.operation)}
             </Link>
           </h3>
           <p className="tm-code" dir="ltr">
@@ -500,7 +500,7 @@ function IncidentDetail({ id, basePath }: { id: string; basePath: string }) {
               </button>
             </div>
             <h2 id="technical-ticket-title" className="tm-heading">
-              {incidentTitle(incident.code, incident.route, lang)}
+              {incidentTitle(incident.code, incident.route, lang, incident.operation)}
             </h2>
             <p className="tm-code" dir="ltr">
               {incident.code} · {incident.route}

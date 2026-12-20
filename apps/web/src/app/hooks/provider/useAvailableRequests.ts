@@ -15,6 +15,7 @@ import {
   availableRequestHints,
   type RequestPages,
 } from '../../../lib/provider/available-request-changes';
+import { flattenProviderPages } from '../../../lib/provider/flatten-provider-pages';
 import { providerQueryKeys } from '../../../lib/provider/query-keys';
 import {
   getAvailableRequestDetail,
@@ -97,25 +98,7 @@ export function useAvailableRequestPages(
 export function flattenAvailableRequestPages(
   pages: readonly ProviderAvailableRequestListResponse[] | undefined,
 ): ProviderAvailableRequestSummary[] {
-  const items: ProviderAvailableRequestSummary[] = [];
-  const seen = new Set<string>();
-  let duplicates = 0;
-  for (const page of pages ?? []) {
-    for (const item of page.items) {
-      if (seen.has(item.id)) {
-        duplicates += 1;
-        continue;
-      }
-      seen.add(item.id);
-      items.push(item);
-    }
-  }
-  if (duplicates > 0) {
-    console.error('provider available requests: the server returned overlapping pages', {
-      duplicates,
-    });
-  }
-  return items;
+  return flattenProviderPages(pages, 'available requests');
 }
 
 export function useAvailableRequestDetail(requestId: string | null | undefined) {

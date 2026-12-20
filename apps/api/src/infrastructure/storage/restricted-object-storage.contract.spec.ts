@@ -178,6 +178,34 @@ afterAll(() => {
 });
 
 describe.each(BACKENDS)('$name restricted object storage', (backend) => {
+  it('stores receipt bytes once, in their own namespace, without replacing an earlier version', async () => {
+    const { port, cleanup } = backend.make();
+    const receipt = {
+      key: 'financial-receipts/intent/proof.pdf',
+      body: BYTES,
+      sizeBytes: BYTES.length,
+      contentType: 'application/pdf',
+    };
+    try {
+      expect(port.putObjectFromBuffer).toEqual(expect.any(Function));
+      await expect(port.putObjectFromBuffer!({ ...receipt, key: KEY })).rejects.toThrow();
+      await expect(
+        port.putObjectFromBuffer!({ ...receipt, sizeBytes: BYTES.length - 1 }),
+      ).rejects.toThrow();
+      await expect(
+        port.putObjectFromBuffer!({ ...receipt, contentType: 'text/html' }),
+      ).rejects.toThrow();
+      expect(await port.head(receipt.key)).toBeNull();
+      await port.putObjectFromBuffer!(receipt);
+      await expect(
+        port.putObjectFromBuffer!({ ...receipt, body: Buffer.from('%PDF-1.4 other') }),
+      ).rejects.toBeInstanceOf(RestrictedObjectAlreadyExistsError);
+      expect(await drain(await port.openReadStream(receipt.key))).toEqual(BYTES);
+    } finally {
+      cleanup();
+    }
+  });
+
   it('refuses to overwrite evidence with another complete object', async () => {
     const { port, cleanup } = backend.make();
     try {

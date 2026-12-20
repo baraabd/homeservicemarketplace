@@ -1,3 +1,11 @@
+import {
+  TECHNICAL_ROUTE_OPERATIONS,
+  TECHNICAL_ROUTE_SEGMENTS,
+} from '../../packages/contracts/src/technical-routing';
+import {
+  TECHNICAL_ONBOARDING_STEPS,
+  TECHNICAL_OPERATIONS,
+} from '../../packages/contracts/src/technical-monitor';
 import { defineConfig, loadEnv } from 'vite';
 import path from 'path';
 import { createRequire } from 'node:module';
@@ -35,6 +43,13 @@ export default defineConfig(async ({ mode, command, isPreview }) => {
     // Derive only a missing development origin from the same PORT contract as
     // Nest. An explicit VITE_API_URL always wins; production still requires it.
     define: {
+      // Only data, no CommonJS or runtime contracts dependency during session restore.
+      __HSM_DIAGNOSTICS__: JSON.stringify({
+        segments: TECHNICAL_ROUTE_SEGMENTS,
+        operations: TECHNICAL_OPERATIONS,
+        steps: TECHNICAL_ONBOARDING_STEPS,
+        routes: TECHNICAL_ROUTE_OPERATIONS,
+      }),
       ...webRealtimeDefines({ origin: endpoint.origin, command, mode, isPreview }),
       'import.meta.env.VITE_CANONICAL_WEB_ORIGIN': JSON.stringify(
         productionWebOrigin(env, command),

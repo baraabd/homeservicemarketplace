@@ -3,17 +3,9 @@ import { JwtService } from '@nestjs/jwt';
 import { createHash, randomBytes } from 'node:crypto';
 
 import { AppConfigService } from '../../../../config/app-config.service';
+import { assertAccessTokenClaims, type AccessTokenClaims } from '../helpers/session-policy';
 
-export interface AccessTokenClaims {
-  sub: string; // userId
-  sid: string; // sessionId
-  jti: string; // token id
-  roles: string[];
-  iat: number;
-  exp: number;
-  iss: string;
-  aud: string;
-}
+export type { AccessTokenClaims } from '../helpers/session-policy';
 
 export interface IssuedAccessToken {
   token: string;
@@ -62,10 +54,12 @@ export class TokenService {
   }
 
   verifyAccessToken(token: string): AccessTokenClaims {
-    return this.jwt.verify<AccessTokenClaims>(token, {
+    const claims = this.jwt.verify<AccessTokenClaims>(token, {
       issuer: this.config.get('JWT_ISSUER'),
       audience: this.config.get('JWT_AUDIENCE'),
     });
+    assertAccessTokenClaims(claims);
+    return claims;
   }
 
   mintRefreshToken(): IssuedRefreshToken {

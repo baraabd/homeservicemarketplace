@@ -1,6 +1,8 @@
-import { Injectable, NestMiddleware } from '@nestjs/common';
+import { Injectable, NestMiddleware, Optional } from '@nestjs/common';
 import type { NextFunction, Request, Response } from 'express';
 
+import { TechnicalIncidentsService } from '../../modules/technical-monitor/technical-incidents.service';
+import { captureHttpFailure } from '../http/capture-http-failure';
 import { httpRouteLabel } from './label-bounds';
 import { TelemetryService } from './telemetry.service';
 import {
@@ -33,7 +35,10 @@ export function elapsedRequestMs(req: Request): number | undefined {
 
 @Injectable()
 export class HttpTelemetryMiddleware implements NestMiddleware {
-  constructor(private readonly telemetry: TelemetryService) {}
+  constructor(
+    private readonly telemetry: TelemetryService,
+    @Optional() private readonly incidents?: TechnicalIncidentsService,
+  ) {}
 
   use(req: Request, res: Response, next: NextFunction): void {
     // originalUrl, not path: inside a mounted middleware `req.path` is
@@ -65,6 +70,14 @@ export class HttpTelemetryMiddleware implements NestMiddleware {
       if (recorded) return;
       recorded = true;
       const durationSeconds = Number(process.hrtime.bigint() - start) / 1e9;
+      // Controllers and adapters can send a direct response without throwing.
+      // The exception filter already covered thrown errors, including streams.
+      if (!aborted && res.statusCode >= 500) {
+        captureHttpFailure(this.incidents, req, {
+          statusCode: res.statusCode,
+          durationMs: Math.floor(durationSeconds * 1000),
+        });
+      }
       this.telemetry.recordHttp(
         {
           method: req.method,
