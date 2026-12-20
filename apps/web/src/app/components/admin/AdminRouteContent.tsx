@@ -10,7 +10,6 @@ import { AdminDisputeInbox } from '../../features/disputes/workspace/AdminDisput
 import { WorkspacePanel } from '../../features/disputes/workspace/WorkspacePanel';
 import { WorkDashboard, type DeskContext } from '../../features/admin-approvals/WorkDashboard';
 import { AuditLogsSection } from './AuditLogsSection';
-import { SupportSection } from './SupportSection';
 import { directoryReturn, type AdminRoute } from './admin-routes';
 import { useAuth } from '../../../lib/auth-provider';
 
@@ -19,6 +18,10 @@ import { useAuth } from '../../../lib/auth-provider';
 // charts must not wait for, or download, that chunk. A failed load keeps the
 // approval queue usable and offers a reload in place of the charts.
 // Settings and contact enrollment are fetched when their route is opened.
+// The support room and its typing controls are only used inside the desk.
+const SupportSection = lazy(() =>
+  import('./SupportSection').then((module) => ({ default: module.SupportSection })),
+);
 const SettingsSection = lazy(() =>
   import('./SettingsSection').then((module) => ({ default: module.SettingsSection })),
 );
@@ -27,6 +30,7 @@ const TechnicalMonitor = lazy(() =>
     default: module.TechnicalMonitor,
   })),
 );
+const RealtimeDashboard = lazy(() => import('../../features/technical-monitor/RealtimeDashboard'));
 const TechnicalAccounts = lazy(() =>
   import('../../features/technical-monitor/TechnicalAccounts').then((module) => ({
     default: module.TechnicalAccounts,
@@ -58,7 +62,13 @@ const ManualReviewScreen = lazy(() =>
   })),
 );
 
-function AdminTechnicalContent({ incidentId }: { incidentId?: string }) {
+function AdminTechnicalContent({
+  incidentId,
+  realtime = false,
+}: {
+  incidentId?: string;
+  realtime?: boolean;
+}) {
   const { lang } = useLang();
   const { user } = useAuth();
   if (!user?.roles.includes('technical'))
@@ -69,8 +79,8 @@ function AdminTechnicalContent({ incidentId }: { incidentId?: string }) {
         </h2>
         <p>
           {lang === 'ar'
-            ? 'يلزم الدور التقني لعرض الأعطال وتفاصيلها. دور الأدمن وحده لا يمنح هذه الصلاحية.'
-            : 'A technical role is required to view incidents. An administrator role alone does not grant this access.'}
+            ? 'يلزم الدور التقني لفتح هذه الصفحة. دور الأدمن وحده لا يمنح هذه الصلاحية.'
+            : 'A technical role is required to open this page. An administrator role alone does not grant this access.'}
         </p>
         <Link className="ar-button" to="/admin">
           {lang === 'ar' ? 'العودة إلى لوحة الإدارة' : 'Back to dashboard'}
@@ -79,7 +89,7 @@ function AdminTechnicalContent({ incidentId }: { incidentId?: string }) {
     );
   return (
     <AsyncBoundary>
-      <TechnicalMonitor incidentId={incidentId} admin />
+      {realtime ? <RealtimeDashboard /> : <TechnicalMonitor incidentId={incidentId} admin />}
     </AsyncBoundary>
   );
 }
@@ -196,9 +206,15 @@ export function AdminRouteContent({ route, desk }: { route: AdminRoute; desk?: D
     case 'disputes':
       return <AdminDisputeInbox />;
     case 'support':
-      return <SupportSection key={location.search} lang={lang} initialSearch={location.search} />;
+      return (
+        <AsyncBoundary>
+          <SupportSection key={location.search} lang={lang} initialSearch={location.search} />
+        </AsyncBoundary>
+      );
     case 'technical-errors':
       return <AdminTechnicalContent />;
+    case 'realtime':
+      return <AdminTechnicalContent realtime />;
     case 'settings':
       return (
         <AsyncBoundary>

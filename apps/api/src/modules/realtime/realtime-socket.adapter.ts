@@ -21,6 +21,7 @@ const CHANNEL_PREFIX = 'socketio:hsm';
 /** Transport health belongs to the actual server. An unregistered adapter
  * cannot silently claim to enforce cross-instance authorization. */
 export interface RealtimeTransportControl {
+  readonly clustered?: boolean;
   isReady(): boolean;
   reserve(userId: string, socketId: string): Promise<boolean>;
   release(userId: string, socketId: string): Promise<void>;
@@ -330,6 +331,7 @@ export class RealtimeSocketAdapter extends IoAdapter {
     if (this.redisAdapterFactory) server.adapter(this.redisAdapterFactory);
     this.servers.add(server);
     server[REALTIME_TRANSPORT] = {
+      clustered: Boolean(this.redisAdapterFactory),
       isReady: () => !this.stopped && (this.ready || this.singleInstance),
       reserve: (userId, socketId) => this.reserve(userId, socketId),
       release: (userId, socketId) => this.release(userId, socketId),

@@ -288,6 +288,7 @@ d('R09 — geographic matching is one rule on every path (real Postgres)', () =>
         outboxEventDurationSeconds: { startTimer: jest.fn(() => jest.fn()) },
         outboxQueueDepth: noop,
         outboxOldestPendingAgeSeconds: noop,
+        outboxDueEvents: noop,
         outboxClaimedTotal: { inc: jest.fn() },
         outboxReclaimedTotal: { inc: jest.fn() },
       };
@@ -312,6 +313,7 @@ d('R09 — geographic matching is one rule on every path (real Postgres)', () =>
       outbox,
       new RequestMediaService(prismaSvc, config, throwingStorage),
     );
+    const capabilities = new ProviderCapabilityService(prismaSvc, config);
     providerBids = new ProviderBidsService(
       providerRepo,
       bidRepo,
@@ -319,6 +321,7 @@ d('R09 — geographic matching is one rule on every path (real Postgres)', () =>
       requestEvents,
       notifications,
       tx,
+      capabilities,
     );
     feed = new AvailableRequestsService(
       providerRepo,
@@ -329,7 +332,6 @@ d('R09 — geographic matching is one rule on every path (real Postgres)', () =>
     );
     // R17-E closure — recipients are decided by the provider capability
     // service, as the feed is (E-13).
-    const capabilities = new ProviderCapabilityService(prismaSvc, config);
     const audience = new RequestAvailableAudience(providerRepo, capabilities);
     makeWorker = () =>
       new OutboxWorker(outbox, prismaSvc, config, metrics(), [

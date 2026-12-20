@@ -3,6 +3,10 @@ import { Prisma, type OutboxEvent, type PrismaTx } from '@homeservicemarketplace
 
 import { PrismaService } from '../prisma/prisma.service';
 
+// Prisma stores UTC in timestamp WITHOUT time zone. Leave the indexed column
+// untouched and convert the database clock, including on non-UTC replicas.
+export const outboxUtcNow = Prisma.sql`timezone('UTC', statement_timestamp())`;
+
 /** What a producer supplies. The producer never picks a status, an attempt
  *  count, or a claim — those belong to the worker's state machine. */
 export interface EnqueueOutboxEvent {
@@ -45,7 +49,7 @@ export class OutboxRepository {
           payload: input.payload,
           dedupeKey: input.dedupeKey ?? null,
           ...(input.maxAttempts != null ? { maxAttempts: input.maxAttempts } : {}),
-          ...(input.availableAt ? { availableAt: input.availableAt } : {}),
+          availableAt: input.availableAt ?? new Date(),
         },
       });
     } catch (err) {
@@ -101,16 +105,16 @@ export class OutboxRepository {
         SELECT c."id"
         FROM "OutboxEvent" AS c
         WHERE c."status" = 'PENDING'::"OutboxStatus"
-          AND c."availableAt" <= NOW()
+          AND c."availableAt" <= ${outboxUtcNow}
         ORDER BY c."availableAt" ASC, c."id" ASC
         LIMIT ${limit}
         FOR UPDATE SKIP LOCKED
       )
       UPDATE "OutboxEvent" AS e
       SET "status"    = 'PROCESSING'::"OutboxStatus",
-          "claimedAt" = NOW(),
+          "claimedAt" = ${outboxUtcNow},
           "claimedBy" = ${workerId},
-          "updatedAt" = NOW()
+          "updatedAt" = ${outboxUtcNow}
       FROM claimed
       WHERE e."id" = claimed."id"
         AND e."status" = 'PENDING'::"OutboxStatus"
@@ -169,28 +173,24 @@ export class OutboxRepository {
     return result.count;
   }
 
-  /** Queue depth by status — the gauge the worker publishes each tick. */
-  async countByStatus(): Promise<Record<string, number>> {
-    const rows = await this.prisma.client.outboxEvent.groupBy({
-      by: ['status'],
-      _count: { _all: true },
-    });
-    return Object.fromEntries(rows.map((r) => [r.status, r._count._all]));
-  }
-
-  /** Age of the oldest claimable event, in seconds.
-   *
-   *  The single most useful outbox alarm. Queue DEPTH is ambiguous — a big
-   *  backlog draining fast is fine — but a rising oldest-age means throughput
-   *  has fallen behind arrivals, which is always worth waking someone for. */
-  async oldestPendingAgeSeconds(): Promise<number> {
-    const oldest = await this.prisma.client.outboxEvent.findFirst({
-      where: { status: 'PENDING', availableAt: { lte: new Date() } },
-      orderBy: { availableAt: 'asc' },
-      select: { availableAt: true },
-    });
-    if (!oldest) return 0;
-    return Math.max(0, (Date.now() - oldest.availableAt.getTime()) / 1000);
+  /** One snapshot for depth and lag. Future reminders and embargoed
+   * notifications count towards PENDING, never towards the due backlog. */
+  async queueSnapshot() {
+    const rows = await this.prisma.client.$queryRaw<
+      { status: string; total: bigint; due: bigint; age: number | null }[]
+    >`
+      SELECT "status", COUNT(*) AS total,
+             COUNT(*) FILTER (WHERE "availableAt" <= ${outboxUtcNow}) AS due,
+             EXTRACT(EPOCH FROM ${outboxUtcNow} - MIN("availableAt"))::float8 AS age
+      FROM "OutboxEvent"
+      GROUP BY "status"
+    `;
+    const pending = rows.find((row) => row.status === 'PENDING');
+    return {
+      byStatus: Object.fromEntries(rows.map((row) => [row.status, Number(row.total)])),
+      due: Number(pending?.due ?? 0),
+      oldestDueAgeSeconds: Math.max(0, pending?.age ?? 0),
+    };
   }
 
   /** Claim the handler-run marker for (event, handler).
@@ -212,8 +212,8 @@ export class OutboxRepository {
    *  the marker exactly as before. */
   async claimHandlerRun(eventId: string, handler: string, tx: PrismaTx): Promise<boolean> {
     const inserted = await tx.$executeRaw`
-      INSERT INTO "OutboxHandlerRun" ("eventId", "handler")
-      VALUES (${eventId}, ${handler})
+      INSERT INTO "OutboxHandlerRun" ("eventId", "handler", "createdAt")
+      VALUES (${eventId}, ${handler}, ${outboxUtcNow})
       ON CONFLICT ("eventId", "handler") DO NOTHING
     `;
     return inserted === 1;
@@ -228,10 +228,8 @@ export class OutboxRepository {
   // overwrite the NEW owner's result — turning a PROCESSED event back into
   // PENDING, or dead-lettering an event someone else had just delivered.
   //
-  // All lease timing uses the DATABASE clock (NOW()). `claimBatch` already
-  // stamps `claimedAt` with NOW(); comparing it against an application-side
-  // `Date.now()` meant a replica whose clock ran ahead of Postgres reclaimed
-  // live claims early. One clock removes the skew class entirely.
+  // All leases use the same UTC database clock. Comparing a lease stamp
+  // against an application clock risks reclaiming live claims early.
 
   /** Return orphaned claims to the queue, judged by the database clock.
    *  Supersedes `reclaimStale` for the worker; attempts are not charged. */
@@ -241,9 +239,9 @@ export class OutboxRepository {
       SET "status" = 'PENDING'::"OutboxStatus",
           "claimedAt" = NULL,
           "claimedBy" = NULL,
-          "updatedAt" = NOW()
+          "updatedAt" = ${outboxUtcNow}
       WHERE "status" = 'PROCESSING'::"OutboxStatus"
-        AND "claimedAt" < NOW() - make_interval(secs => ${timeoutMs / 1000}::double precision)
+        AND "claimedAt" < ${outboxUtcNow} - make_interval(secs => ${timeoutMs / 1000}::double precision)
     `;
   }
 
@@ -253,7 +251,7 @@ export class OutboxRepository {
   heartbeat(workerId: string): Promise<number> {
     return this.prisma.client.$executeRaw`
       UPDATE "OutboxEvent"
-      SET "claimedAt" = NOW(), "updatedAt" = NOW()
+      SET "claimedAt" = ${outboxUtcNow}, "updatedAt" = ${outboxUtcNow}
       WHERE "status" = 'PROCESSING'::"OutboxStatus"
         AND "claimedBy" = ${workerId}
     `;
@@ -269,11 +267,11 @@ export class OutboxRepository {
     const updated = await tx.$executeRaw`
       UPDATE "OutboxEvent"
       SET "status" = 'PROCESSED'::"OutboxStatus",
-          "processedAt" = NOW(),
+          "processedAt" = ${outboxUtcNow},
           "claimedAt" = NULL,
           "claimedBy" = NULL,
           "lastError" = NULL,
-          "updatedAt" = NOW()
+          "updatedAt" = ${outboxUtcNow}
       WHERE "id" = ${id}
         AND "status" = 'PROCESSING'::"OutboxStatus"
         AND "claimedBy" = ${workerId}
@@ -299,10 +297,10 @@ export class OutboxRepository {
       SET "status" = ${dead ? 'DEAD' : 'PENDING'}::"OutboxStatus",
           "attempts" = ${attempts},
           "lastError" = ${error.slice(0, 2000)},
-          "availableAt" = NOW() + make_interval(secs => ${(delayMs ?? 0) / 1000}::double precision),
+          "availableAt" = ${outboxUtcNow} + make_interval(secs => ${(delayMs ?? 0) / 1000}::double precision),
           "claimedAt" = NULL,
           "claimedBy" = NULL,
-          "updatedAt" = NOW()
+          "updatedAt" = ${outboxUtcNow}
       WHERE "id" = ${id}
         AND "status" = 'PROCESSING'::"OutboxStatus"
         AND "claimedBy" = ${workerId}
@@ -321,7 +319,7 @@ export class OutboxRepository {
       SET "status" = 'PENDING'::"OutboxStatus",
           "claimedAt" = NULL,
           "claimedBy" = NULL,
-          "updatedAt" = NOW()
+          "updatedAt" = ${outboxUtcNow}
       WHERE "status" = 'PROCESSING'::"OutboxStatus"
         AND "claimedBy" = ${workerId}
     `;

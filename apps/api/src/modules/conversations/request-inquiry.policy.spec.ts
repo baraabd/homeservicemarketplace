@@ -36,6 +36,15 @@ const tx = {} as PrismaTx;
 function fixture() {
   const conversations = {
     inquiryContext: jest.fn().mockResolvedValue(context),
+    messageContext: jest.fn().mockResolvedValue({
+      bookingId: 'booking',
+      participants: context.participants.map(({ role, userId, providerProfileId }) => ({
+        role,
+        userId,
+        providerProfileId,
+      })),
+    }),
+    bookedMessageLink: jest.fn(),
     findLiveBookingRoom: jest.fn().mockResolvedValue(null),
     lockBookingStatus: jest.fn().mockResolvedValue('SCHEDULED'),
     requestLink: jest.fn().mockResolvedValue({
@@ -61,6 +70,7 @@ function fixture() {
   };
   const capabilities = {
     canInTransaction: jest.fn().mockResolvedValue(true),
+    lockProvidersForShare: jest.fn(),
     holdersAmong: jest.fn().mockResolvedValue(new Set([provider.userId])),
   };
   const policy = new RequestInquiryPolicy(
@@ -81,11 +91,104 @@ function fixture() {
     access.mockResolvedValue(new Map([['p', { plan, window } as market.MarketplaceAccess]]));
   }
   setPlan(80);
-  return { policy, requests, capabilities, conversations, setPlan, contacted, messaging };
+  return {
+    policy,
+    requests,
+    capabilities,
+    conversations,
+    providers,
+    setPlan,
+    contacted,
+    messaging,
+  };
 }
 
 describe('RequestInquiryPolicy', () => {
   afterEach(() => jest.restoreAllMocks());
+
+  it('authorizes a reply from live room evidence without loading profiles for display or subscription history', async () => {
+    const { policy, conversations, capabilities, requests, contacted, messaging, providers } =
+      fixture();
+    const participant = { ...provider, conversationId: 'c' };
+    const lockedProfile = { id: 'p', userId: 'provider', user };
+    const booking = {
+      id: 'booking',
+      providerId: 'p',
+      seekerUserId: 'seeker',
+      status: 'IN_PROGRESS',
+    };
+    const link = {
+      seekerUserId: 'seeker',
+      status: 'BID_ACCEPTED',
+      bookings: [booking],
+      lockedProfile,
+    };
+    conversations.bookedMessageLink.mockResolvedValue(link);
+    contacted.mockResolvedValue(new Set(['r']));
+    await expect(policy.authorizeSend(participant, 'r', tx)).resolves.toEqual({
+      recipientUserId: 'seeker',
+    });
+    expect(conversations.inquiryContext).not.toHaveBeenCalled();
+    expect(messaging).not.toHaveBeenCalled();
+    expect(requests.lockForLifecycle).toHaveBeenCalledWith('r', tx);
+    expect(capabilities.lockProvidersForShare).toHaveBeenCalledWith(['provider'], tx);
+    expect(conversations.bookedMessageLink).toHaveBeenCalledWith(
+      'r',
+      'provider',
+      'booking',
+      'c',
+      tx,
+    );
+    expect(capabilities.holdersAmong).toHaveBeenCalledWith(
+      ['provider'],
+      ProviderCapability.ManageBookings,
+      tx,
+      [lockedProfile],
+    );
+    const order = [
+      requests.lockForLifecycle,
+      capabilities.lockProvidersForShare,
+      conversations.bookedMessageLink,
+      capabilities.holdersAmong,
+    ].map((fn) => fn.mock.invocationCallOrder[0]);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    expect(capabilities.canInTransaction).not.toHaveBeenCalled();
+    expect(providers.findMarketplaceProfileByUserId).not.toHaveBeenCalled();
+    expect(conversations.lockBookingStatus).not.toHaveBeenCalled();
+    expect(contacted).toHaveBeenCalledWith(tx, expect.objectContaining({ id: 'p' }), ['r'], 'c');
+
+    contacted.mockResolvedValue(new Set());
+    messaging.mockResolvedValue(false);
+    await expect(policy.authorizeSend(participant, 'r', tx)).rejects.toMatchObject({
+      status: 403,
+      details: { reason: 'CUSTOMER_MESSAGE_REQUIRED' },
+    });
+    messaging.mockResolvedValue(true);
+    await expect(policy.authorizeSend(participant, 'r', tx)).resolves.toMatchObject({
+      recipientUserId: 'seeker',
+    });
+    const closed = { status: 403, details: { reason: 'INQUIRY_CLOSED' } };
+    for (const invalid of [
+      null, // the booking is missing or concurrently being updated
+      { ...link, bookings: [{ ...booking, status: 'COMPLETED' }] },
+      { ...link, bookings: [{ ...booking, id: 'another' }] },
+      { ...link, bookings: [{ ...booking, seekerUserId: 'another' }] },
+      { ...link, lockedProfile: { ...lockedProfile, id: 'another' } },
+      { ...link, targetProviderId: 'another' },
+    ]) {
+      conversations.bookedMessageLink.mockResolvedValueOnce(invalid);
+      await expect(policy.authorizeSend(participant, 'r', tx)).rejects.toMatchObject(closed);
+    }
+    expect(conversations.requestLink).not.toHaveBeenCalled();
+    capabilities.holdersAmong.mockResolvedValue(new Set());
+    for (const side of [provider, seeker]) {
+      await expect(
+        policy.authorizeSend({ ...side, conversationId: 'c' }, 'r', tx),
+      ).rejects.toMatchObject(closed);
+    }
+    conversations.messageContext.mockResolvedValue(null);
+    await expect(policy.authorizeSend(participant, 'r', tx)).rejects.toMatchObject({ status: 404 });
+  });
 
   it('uses the bid capability and the same strict visibility scope as request detail', async () => {
     const { policy, requests, capabilities } = fixture();

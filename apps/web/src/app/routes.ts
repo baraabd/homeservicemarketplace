@@ -137,6 +137,7 @@ export const router = createBrowserRouter([
   {
     Component: RequireTechnical,
     children: [
+      { path: 'technical/realtime', Component: TechnicalPortalPage },
       { path: 'technical/incidents', Component: TechnicalPortalPage },
       { path: 'technical/incidents/:incidentId', Component: TechnicalPortalPage },
       { path: 'technical', loader: () => redirect('/technical/incidents') },

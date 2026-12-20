@@ -1,5 +1,5 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useRealtimeInterval } from '../../../lib/realtime/use-realtime-interval';
+import { useDomainInterval } from '../../../lib/realtime/use-realtime-interval';
 import type { ListAdminAuditLogsQuery } from '@homeservicemarketplace/contracts';
 import { useNotificationPages } from '../useNotificationPages';
 
@@ -9,8 +9,6 @@ import {
   listAdminNotifications,
   markAdminNotificationRead,
 } from '../../../lib/admin/admin-audit-logs-api';
-
-const REFETCH_MS = 60_000;
 
 export const adminAuditQueryKeys = {
   root: ['admin', 'audit-logs'] as const,
@@ -41,10 +39,8 @@ export function useAdminAuditLogs(filters: Omit<ListAdminAuditLogsQuery, 'cursor
 }
 
 export function useAdminNotifications(filters: { unread?: boolean } = {}) {
-  return useNotificationPages(
-    adminNotificationsQueryKeys.list(filters),
-    (cursor, signal) => listAdminNotifications({ ...filters, cursor }, signal),
-    REFETCH_MS,
+  return useNotificationPages(adminNotificationsQueryKeys.list(filters), (cursor, signal) =>
+    listAdminNotifications({ ...filters, cursor }, signal),
   );
 }
 
@@ -52,7 +48,7 @@ export function useAdminUnreadNotificationsCount() {
   return useQuery({
     queryKey: adminNotificationsQueryKeys.unreadCount(),
     queryFn: () => getAdminUnreadNotificationsCount(),
-    ...useRealtimeInterval(REFETCH_MS),
+    ...useDomainInterval('notifications'),
     staleTime: 5_000,
   });
 }

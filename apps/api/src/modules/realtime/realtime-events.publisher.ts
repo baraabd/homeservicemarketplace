@@ -6,6 +6,7 @@ import type { RealtimeEvent, RealtimeEventType } from '@homeservicemarketplace/c
 
 import { RealtimeIncidentReporter } from './realtime-incident-reporter';
 import { RealtimeGateway } from './realtime.gateway';
+import { RealtimeChangesService } from './realtime-changes.service';
 import {
   MAX_REALTIME_CONNECTIONS_PER_INSTANCE,
   MAX_REALTIME_CONNECTIONS_PER_USER,
@@ -28,6 +29,7 @@ export class RealtimeEventsPublisher {
   constructor(
     private readonly gateway: RealtimeGateway,
     @Optional() private readonly incidents?: RealtimeIncidentReporter,
+    @Optional() private readonly changes?: RealtimeChangesService,
   ) {
     this.bus.setMaxListeners(MAX_REALTIME_CONNECTIONS_PER_USER);
   }
@@ -37,6 +39,7 @@ export class RealtimeEventsPublisher {
       const delivered = deliveryEnvelope(event, event.userId ? `user:${event.userId}` : '');
       if (!delivered) return this.incidents?.capture('delivery');
       if (event.userId) {
+        void this.changes?.mark(delivered);
         this.bus.emit(this.userChannel(event.userId), delivered);
         this.gateway.emitToRoom(`user:${event.userId}`, delivered);
       }

@@ -4,10 +4,7 @@ import {
   useQueryClient,
   type InfiniteData,
 } from '@tanstack/react-query';
-import {
-  useMessageInterval,
-  useRealtimeInterval,
-} from '../../../lib/realtime/use-realtime-interval';
+import { useMessageInterval, useDomainInterval } from '../../../lib/realtime/use-realtime-interval';
 import type {
   ConversationListResponse,
   CreateConversationResponse,
@@ -41,7 +38,7 @@ export function useConversations({ live = false } = {}) {
       last.nextCursor && !params.includes(last.nextCursor) ? last.nextCursor : undefined,
     select: conversationsFromPages,
     staleTime: 30 * 1000,
-    ...useRealtimeInterval(live ? 30_000 : 120_000),
+    ...useDomainInterval('chat', { idle: !live }),
   });
 }
 

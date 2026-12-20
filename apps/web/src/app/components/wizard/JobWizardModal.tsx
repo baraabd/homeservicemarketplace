@@ -1,3 +1,4 @@
+import { isWriteCapacityError, writeCapacityCopy } from '../../../lib/write-capacity';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   MapPin,
@@ -625,6 +626,7 @@ export function JobWizardModal({
           setIsPublishing(false);
           const status =
             (err as { response?: { status?: number } } | undefined)?.response?.status ?? null;
+          if (isWriteCapacityError(err)) return setPostError(writeCapacityCopy[langKey]);
           if (target && (status === 409 || status === 404)) {
             setPostError(
               lang === 'ar'

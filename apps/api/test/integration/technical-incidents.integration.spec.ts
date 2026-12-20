@@ -4,7 +4,7 @@ import { TechnicalIncidentsService } from '../../src/modules/technical-monitor/t
 import { TechnicalAuthService } from '../../src/modules/technical-monitor/technical-auth.service';
 import type { PrismaService } from '../../src/infrastructure/prisma/prisma.service';
 import { TransactionRunner } from '../../src/infrastructure/prisma/transaction.runner';
-import { NotificationsService } from '../../src/modules/notifications/notifications.service';
+import { NotificationWriter } from '../../src/modules/notifications/notification-writer';
 import { NotificationRepository } from '../../src/infrastructure/persistence/notifications/notification.repository';
 import { OutboxRepository } from '../../src/infrastructure/outbox/outbox.repository';
 import { AuditEventRepository } from '../../src/infrastructure/persistence/iam/audit-event.repository';
@@ -50,7 +50,7 @@ run('Technical incidents and staff lifecycle in real PostgreSQL', () => {
     await initAccessReferences(db, { apply: true });
     const database = { client: db } as PrismaService;
     const transactions = new TransactionRunner(database);
-    const notifications = new NotificationsService(
+    const notifications = new NotificationWriter(
       new NotificationRepository(database),
       new OutboxRepository(database),
       transactions,
@@ -348,7 +348,7 @@ run('Technical incidents and staff lifecycle in real PostgreSQL', () => {
     const reporter = new TechnicalIncidentsService(
       database,
       transactions,
-      new NotificationsService(
+      new NotificationWriter(
         new NotificationRepository(database),
         new OutboxRepository(database),
         transactions,

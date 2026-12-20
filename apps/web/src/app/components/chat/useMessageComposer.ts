@@ -1,3 +1,4 @@
+import { isWriteCapacityError, writeCapacityCopy } from '../../../lib/write-capacity';
 import { IN_APP_ONLY } from './chat-guidance';
 import { useId, useRef, useState } from 'react';
 import { isAxiosError } from 'axios';
@@ -12,12 +13,14 @@ const MAX_LENGTH = 2000;
 
 const errors = {
   en: {
+    capacity: writeCapacityCopy.en,
     contact: IN_APP_ONLY.en,
     invalid: 'Enter a message with visible text.',
     missing: 'Conversation not found.',
     failed: 'Could not send the message. Please try again.',
   },
   ar: {
+    capacity: writeCapacityCopy.ar,
     contact: IN_APP_ONLY.ar,
     invalid: 'اكتب رسالة تحتوي على نص ظاهر.',
     missing: 'لم يتم العثور على المحادثة.',
@@ -26,6 +29,7 @@ const errors = {
 };
 
 function failureReason(error: unknown) {
+  if (isWriteCapacityError(error)) return 'capacity';
   const response = isAxiosError<{ error?: { details?: { reason?: unknown } } }>(error)
     ? error.response
     : undefined;

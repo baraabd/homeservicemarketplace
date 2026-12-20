@@ -5,7 +5,7 @@ export interface AuthenticatedUser {
   sessionId: string;
   jti: string;
   roles: string[];
-  /** Verified JWT expiry, used only to hint when web clients should refresh. */
+  /** Verified JWT expiry for session refresh hints and delayed write checks. */
   accessExpiresAtSeconds?: number;
 }
 

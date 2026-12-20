@@ -1,4 +1,5 @@
 import { UnauthorizedException } from '@nestjs/common';
+import { DEFAULT_REALTIME_POLICY } from '@homeservicemarketplace/contracts';
 import type { RealtimeEvent, SupportTypingPayload } from '@homeservicemarketplace/contracts';
 
 import type { AppConfigService } from '../../config/app-config.service';
@@ -68,6 +69,66 @@ describe('R25 current database identity resolution', () => {
       providerStatus: 'ACTIVE',
       mayViewMarketplace: false,
     });
+  });
+
+  it('keeps projected permissions and capabilities bound to the correct account on each fresh wave', async () => {
+    const row = {
+      id: 'provider',
+      userRoles: [
+        { role: { name: 'provider', rolePermissions: [{ permission: { key: 'bid:write' } }] } },
+      ],
+      providerProfile: { id: 'p1', status: 'ACTIVE', deletedAt: null },
+    };
+    const users = {
+      realtimeIdentities: jest
+        .fn()
+        .mockResolvedValueOnce([row])
+        .mockResolvedValueOnce([{ ...row, userRoles: [] }]),
+    };
+    const capabilities = { canFromProjection: jest.fn().mockReturnValue(true) };
+    const resolver = new RealtimeIdentityResolver(
+      users as never,
+      {} as never,
+      {} as never,
+      capabilities as never,
+    );
+    const wave = () => Promise.all(['missing', 'provider'].map((id) => resolver.resolve(id)));
+    expect(await wave()).toMatchObject([
+      { roles: [], permissions: [], providerProfileId: null, mayViewMarketplace: false },
+      {
+        roles: ['provider'],
+        permissions: ['bid:write'],
+        providerProfileId: 'p1',
+        mayViewMarketplace: true,
+      },
+    ]);
+    expect((await wave())[1]).toMatchObject({
+      roles: [],
+      permissions: [],
+      mayViewMarketplace: false,
+    });
+    expect(users.realtimeIdentities).toHaveBeenCalledTimes(2);
+    expect(capabilities.canFromProjection).toHaveBeenCalledTimes(1);
+  });
+
+  it('re-reads only role grants for participants whose profile authorization already ran', async () => {
+    const users = {
+      listRoleNamesForUsers: jest
+        .fn()
+        .mockResolvedValueOnce([{ userId: 'owner', role: { name: 'provider' } }])
+        .mockResolvedValueOnce([]),
+    };
+    const resolver = new RealtimeIdentityResolver(
+      users as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+    expect(
+      await Promise.all(['other', 'owner'].map((id) => resolver.resolve(id, 'roles'))),
+    ).toEqual([{ roles: [] }, { roles: ['provider'] }]);
+    expect(await resolver.resolve('owner', 'roles')).toEqual({ roles: [] });
+    expect(users.listRoleNamesForUsers).toHaveBeenCalledTimes(2);
   });
 
   it('fails closed when the current permission authority is unavailable', async () => {
@@ -1409,6 +1470,53 @@ describe('R25 realtime authorization and budgets', () => {
     );
   });
 
+  it('intersects local room indexes with current authenticated members before any delivery checks', async () => {
+    const { gw, m, sock } = await connected();
+    const rooms = new Map<string, Set<string>>();
+    Object.assign(gw.server, { sockets: { adapter: { rooms } } });
+    const lookup = jest.spyOn(sock.rooms, 'has');
+    m.sessionValidation.assertSessionActive.mockClear();
+    gw.emitToRoom('user:remote', event({ userId: 'remote' }));
+    rooms.set('user:remote', new Set(['unknown', sock.id]));
+    gw.emitToRoom('user:remote', event({ userId: 'remote' }));
+    await flush();
+    expect(lookup).toHaveBeenCalledTimes(1);
+    expect(m.sessionValidation.assertSessionActive).not.toHaveBeenCalled();
+    rooms.set('user:u-1', new Set([sock.id]));
+    gw.emitToRoom('user:u-1', event());
+    await flush();
+    expect(m.sessionValidation.assertSessionActive).toHaveBeenCalledTimes(1);
+    expect(packets(sock)).toHaveLength(1);
+  });
+
+  it('checks sessions in bounded waves and never renews a socket after its local lease expires during a Redis wait', async () => {
+    const { gw, sock, m } = await connected();
+    const refresh = () =>
+      (gw as unknown as { recheckConnections(): Promise<void> }).recheckConnections();
+    const lease = (gw.server as unknown as ReturnType<typeof makeServer>['server'])[
+      REALTIME_TRANSPORT
+    ];
+    const others = Array.from({ length: 69 }, () => makeSocket('jwt'));
+    await Promise.all(others.map((other) => gw.handleConnection(other as never)));
+    lease.reserve.mockClear().mockImplementationOnce(async () => {
+      (sock.data as { leaseValidUntil: number }).leaseValidUntil = Date.now();
+      return true;
+    });
+    m.sessionValidation.assertSessionActive.mockClear();
+    m.identities.resolve.mockClear();
+    const first = refresh();
+    await refresh();
+    expect(m.sessionValidation.assertSessionActive).toHaveBeenCalledTimes(64);
+    await first;
+    expect(m.sessionValidation.assertSessionActive).toHaveBeenCalledTimes(70);
+    expect(lease.reserve).toHaveBeenCalledTimes(70);
+    // The failed lease is excluded. All other personal-only sockets
+    // recheck live roles without loading a full permission projection.
+    expect(m.identities.resolve.mock.calls).toEqual(others.map(() => ['u-1', 'roles']));
+    expect(sock.disconnected).toBe(true);
+    expect(others.every((other) => other.connected)).toBe(true);
+  });
+
   it('bounds slow authorization queues and closes a client instead of retaining unlimited packets', async () => {
     const { m, gw, sock } = await connected();
     let release!: () => void;
@@ -1432,5 +1540,116 @@ describe('R25 realtime authorization and budgets', () => {
     release?.();
     await flush();
     expect(packets(sock)).toEqual([]);
+  });
+
+  it.each([
+    ['message.created', 32],
+    ['notification.created', 32],
+    ['support.ticket.updated', 8],
+  ] as const)(
+    'batches independent sockets and preserves per-socket order for %s',
+    async (type, limit) => {
+      const m = makeMocks();
+      const gw = makeGateway(m);
+      const clients = Array.from({ length: 40 }, () => makeSocket('jwt'));
+      await Promise.all(clients.map((client) => gw.handleConnection(client as never)));
+      m.participantGate.mayReceiveConversation.mockResolvedValue({ allowed: true, side: 'SEEKER' });
+      m.supportGate.mayRead.mockResolvedValue(true);
+      let release!: () => void;
+      m.sessionValidation.assertSessionActive.mockClear().mockReturnValue(
+        new Promise<void>((resolve) => {
+          release = resolve;
+        }),
+      );
+      const events = [1, 2].map((id) => {
+        const payload =
+          type === 'message.created'
+            ? { conversationId: `room-${id}` }
+            : type === 'support.ticket.updated'
+              ? { ticketId: `ticket-${id}` }
+              : { id };
+        return event({ type, payload });
+      });
+      for (const item of events) gw.emitToRoom('user:u-1', item);
+      await flush();
+      expect(m.sessionValidation.assertSessionActive).toHaveBeenCalledTimes(limit);
+      release();
+      await flush();
+      expect(m.sessionValidation.assertSessionActive).toHaveBeenCalledTimes(80);
+      for (const client of clients) {
+        expect(packets(client).map(({ payload }) => payload)).toEqual(events);
+        expect(client.connected).toBe(true);
+      }
+    },
+  );
+});
+
+describe('live scheduling and authenticated recovery', () => {
+  it('only pushes validated policies to current sessions, ignoring stale or malformed replica messages', async () => {
+    const m = makeMocks();
+    const gateway = makeGateway(m);
+    const { server } = makeServer();
+    gateway.afterInit(server as never);
+    const authorized = makeSocket('jwt');
+    await gateway.handleConnection(authorized as never);
+    const policy = { ...DEFAULT_REALTIME_POLICY, version: 1 };
+    const handler = server.on.mock.calls.find(([key]) => key === 'hsm.realtime.policy.v1')?.[1];
+    gateway.emitPolicy(policy);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(server.serverSideEmit).toHaveBeenCalledWith('hsm.realtime.policy.v1', policy);
+    expect(authorized.emitted.at(-1)).toEqual({ event: 'realtime.policy', payload: policy });
+    handler({ ...policy, version: 2, reason: 'sensitive' });
+    handler(DEFAULT_REALTIME_POLICY);
+    handler(policy);
+    m.sessionValidation.assertSessionActive.mockRejectedValueOnce(revoked());
+    handler({ ...policy, version: 2 });
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(authorized.disconnected).toBe(true);
+    expect(authorized.emitted.filter(({ event }) => event === 'realtime.policy')).toHaveLength(1);
+  });
+
+  it('confines data-free change hints to the authenticated recipient', async () => {
+    const gateway = makeGateway(makeMocks());
+    const event: RealtimeEvent = {
+      v: 1,
+      type: 'resource.changed',
+      userId: 'u-1',
+      occurredAt: new Date().toISOString(),
+      payload: { domain: 'jobs' },
+    };
+    expect(await gateway.mayReceiveEvent('u-1', 'user:u-1', event)).toBe(true);
+    expect(await gateway.mayReceiveEvent('u-2', 'user:u-1', event)).toBe(false);
+    expect(await gateway.mayReceiveEvent('u-1', 'provider:u-1', event)).toBe(false);
+    expect(
+      await gateway.mayReceiveEvent('u-1', 'user:u-1', {
+        ...event,
+        payload: { domain: 'chat', private: true },
+      }),
+    ).toBe(false);
+  });
+
+  it('queues just one empty recovery signal per stalled socket instead of buffering private events', async () => {
+    const gateway = makeGateway(makeMocks());
+    const conn = { transport: { writable: false }, once: jest.fn() };
+    const socket = Object.assign(makeSocket('jwt'), { conn });
+    await gateway.handleConnection(socket as never);
+    const send = () =>
+      gateway.emitToRoom('user:u-1', {
+        v: 1,
+        type: 'notification.created',
+        userId: 'u-1',
+        occurredAt: new Date().toISOString(),
+        payload: { title: 'private' },
+      });
+    send();
+    send();
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(conn.once).toHaveBeenCalledTimes(1);
+    expect(socket.emitted.slice(1)).toEqual([{ event: 'realtime.recover', payload: undefined }]);
+    conn.once.mock.calls[0][1]();
+    conn.transport.writable = true;
+    send();
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(socket.emitted.at(-1)?.event).toBe('realtime.event');
   });
 });

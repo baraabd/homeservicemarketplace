@@ -144,3 +144,69 @@ test('100 co-located jobs across cursor pages keep one marker and every job rema
   );
   await expectNoHorizontalPageOverflow(page);
 });
+
+test('500 spread jobs have reachable marker centres and a scrollable window of cards', async ({
+  page,
+}) => {
+  await installProviderMarketWorkspace(page, 'ar', { profile });
+  const requests = Array.from({ length: 500 }, (_, i) => {
+    const row = job(i, ((i % 25) - 12) * 0.011);
+    return {
+      ...row,
+      location: { ...row.location, lng: 37.16 + (Math.floor(i / 25) - 10) * 0.014 },
+    };
+  });
+  const starts: number[] = [];
+  await page.route('**/v1/provider/available-requests*', (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    const start = Number(params.get('cursor') ?? 0);
+    const end = start + Number(params.get('limit') ?? 20);
+    starts.push(start);
+    return route.fulfill({
+      json: {
+        items: requests.slice(start, end),
+        nextCursor: end < requests.length ? String(end) : null,
+      },
+    });
+  });
+  await page.goto('/provider/jobs');
+  const more = page.getByRole('button', { name: 'عرض المزيد', exact: true });
+  for (const count of [20, 120, 220, 320, 420]) {
+    await expect(page.getByTestId('job-count-badge')).toHaveText(count + '+');
+    await more.click();
+  }
+  await expect(page.getByTestId('job-count-badge')).toHaveText('500');
+  expect(starts).toEqual([0, 20, 120, 220, 320, 420]);
+  const markers = page.locator('.job-pin-icon button,.job-cluster-icon button');
+  await expect
+    .poll(() =>
+      markers.evaluateAll((buttons) =>
+        buttons.reduce((count, button) => {
+          const rect = button.getBoundingClientRect();
+          const hit = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+          return count + (button.contains(hit) ? Number(button.textContent) || 1 : 0);
+        }, 0),
+      ),
+    )
+    .toBe(500);
+  await page.getByTestId('pull-up-control').click();
+  const first = page.getByTestId('job-card-job-0');
+  await expect(first).toBeVisible();
+  expect(await page.locator('[data-testid^="job-card-job-"]').count()).toBeLessThan(100);
+  await page.getByRole('button', { name: 'آخر طلب محمّل' }).click();
+  const last = page.getByTestId('job-card-job-499');
+  await expect(last).toBeFocused();
+  await last.press('Enter');
+  await expect(page.getByTestId('job-detail-overlay')).toContainText(
+    'Pipe leak under kitchen sink',
+  );
+  await page.getByTestId('job-detail-close').click();
+  await page.getByRole('button', { name: 'أول طلب' }).click();
+  await expect(first).toBeFocused();
+  await first.evaluate((node) => {
+    const scroll = node.closest('[data-testid="provider-jobs-scroll"]')!;
+    scroll.scrollTop = scroll.scrollHeight / 2;
+  });
+  await expect(page.getByTestId('job-card-job-250')).toBeAttached();
+  await expectNoHorizontalPageOverflow(page);
+});

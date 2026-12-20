@@ -115,6 +115,7 @@ d('R17-B notifications (real Postgres)', () => {
       outboxEventDurationSeconds: { startTimer: jest.fn(() => jest.fn()) },
       outboxQueueDepth: noop,
       outboxOldestPendingAgeSeconds: noop,
+      outboxDueEvents: noop,
       outboxClaimedTotal: { inc: jest.fn() },
       outboxReclaimedTotal: { inc: jest.fn() },
     };

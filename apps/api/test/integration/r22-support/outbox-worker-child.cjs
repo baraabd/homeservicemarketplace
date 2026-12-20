@@ -39,6 +39,7 @@ const metrics = {
   outboxEventDurationSeconds: { startTimer: () => () => undefined },
   outboxQueueDepth: noop,
   outboxOldestPendingAgeSeconds: noop,
+  outboxDueEvents: noop,
   outboxClaimedTotal: noop,
   outboxReclaimedTotal: noop,
 };

@@ -6,6 +6,7 @@ import type {
 import { AUTH_CONFIG_PATH } from './auth-policy-query';
 import type { AxiosError, InternalAxiosRequestConfig } from 'axios';
 import { authRequestScope, isLocallySignedOut } from './auth-session-boundary';
+import { accessWindow, recordAccessWindow } from './auth-access-window';
 import { withAuthCookieLock } from './auth-cookie-lock';
 import { csrfCookieName, readCsrfCookie } from './auth-cookie-names';
 import {
@@ -29,7 +30,10 @@ interface RetryableConfig extends InternalAxiosRequestConfig {
   _technicalOperation?: 'avatar_upload';
   _startedAt?: number;
 }
-function requireCurrentScope(config?: RetryableConfig): void {
+type RefreshContext = Pick<RetryableConfig, '_authScope' | '_csrfAtDispatch'>;
+function requireCurrentScope(
+  config?: Pick<RetryableConfig, '_authScope' | 'url' | 'method'>,
+): void {
   // This exact GET returns public delivery policy, never an account identity.
   if (config?.url === AUTH_CONFIG_PATH && (config.method ?? 'get').toLowerCase() === 'get') return;
   if (config?._authScope !== undefined && config._authScope !== authRequestScope()) {
@@ -96,9 +100,6 @@ export function getCsrfToken(): string | undefined {
 }
 
 let refreshGeneration = 0;
-// Memory only. The server reports remaining lifetime, never a readable JWT.
-// Match the CSRF rotation so a new login cannot inherit an old deadline.
-let accessDeadline: { csrf: string; refreshAt: number } | undefined;
 const sessionResponses = new Set(['/v1/auth/session', '/v1/auth/verify-otp', '/v1/auth/refresh']);
 const documentReads = createDocumentReadGate();
 if (import.meta.hot) import.meta.hot.dispose(() => documentReads.dispose());
@@ -130,16 +131,13 @@ api.interceptors.request.use(async (config: RetryableConfig) => {
   }
   config._refreshGeneration = refreshGeneration;
   config._csrfAtDispatch = getCsrfToken();
-  // Long forms can sit idle past the access cookie's lifetime. Refresh on the
-  // next protected action, without a timer keeping idle sessions alive.
+  // A suspended document may resume after expiry. Protect the first
+  // action even when the proactive timer was paused or disabled.
   if (
     !config._retry &&
     config.baseURL === API_BASE_URL &&
     (config.url?.startsWith('/v1/me/') || config.url === '/v1/media/presigned-url') &&
-    accessDeadline &&
-    config._csrfAtDispatch === accessDeadline.csrf &&
-    Date.now() >= accessDeadline.refreshAt &&
-    !isLocallySignedOut()
+    Date.now() >= (accessWindow(config._csrfAtDispatch)?.protectAt ?? Infinity)
   ) {
     if (!(await restoreSession(config))) {
       window.dispatchEvent(new Event('auth:session-expired'));
@@ -192,22 +190,49 @@ const NO_RETRY_PATHS = new Set([
   '/v1/auth/resend-verification',
 ]);
 
-let refreshFlight: { scope: string; promise: Promise<boolean> } | null = null;
+interface RefreshFlight {
+  scope: string;
+  promise: Promise<boolean>;
+  scheduled: { allowed?: () => boolean };
+}
+let refreshFlight: RefreshFlight | null = null;
 
-async function restoreSession(config: RetryableConfig, optional = false): Promise<boolean> {
+// The timer and protected requests share the same in-page flight and
+// cross-tab cookie-write lock, including the CSRF comparison under lock.
+export async function renewAccess(allowed: () => boolean): Promise<void> {
+  const csrf = getCsrfToken();
+  if (!accessWindow(csrf)) return;
+  const restored = await restoreSession(
+    { _authScope: authRequestScope(), _csrfAtDispatch: csrf },
+    false,
+    allowed,
+  );
+  if (!restored) window.dispatchEvent(new Event('auth:session-expired'));
+}
+
+async function restoreSession(
+  config: RefreshContext,
+  optional = false,
+  allowed?: () => boolean,
+): Promise<boolean> {
   const scope = authRequestScope();
   if (!refreshFlight || refreshFlight.scope !== scope) {
+    const scheduled = { allowed };
     const promise = withAuthCookieLock(scope, async () => {
       // Another tab may have rotated cookies while we waited for the lock.
       // Replaying is still server-verified; this marker grants no identity.
       if (config._csrfAtDispatch !== getCsrfToken()) return true;
+      // The timer may have been cancelled while queued behind another tab.
+      if (scheduled.allowed && !scheduled.allowed()) return true;
       const body = optional ? { intent: 'restore-session' } : undefined;
       const { status } = await api.post('/v1/auth/refresh', body, { timeout: 15_000 });
       if (status === 204) return false;
-      refreshGeneration += 1;
       return true;
     });
-    refreshFlight = { scope, promise };
+    refreshFlight = { scope, promise, scheduled };
+  } else if (refreshFlight.scheduled.allowed) {
+    // A real protected request joining a queued timer must still be served.
+    refreshFlight.scheduled.allowed = allowed;
   }
   const flight = refreshFlight;
   try {
@@ -250,13 +275,13 @@ api.interceptors.response.use(
       const csrf = getCsrfToken();
       // Discard a delayed bootstrap response after another tab rotated cookies.
       if (config.url !== '/v1/auth/session' || config._csrfAtDispatch === csrf) {
-        accessDeadline =
-          csrf && Number.isSafeInteger(ttl) && ttl >= 0
-            ? {
-                csrf,
-                refreshAt: Date.now() + Math.max(0, ttl - Math.min(15, Math.ceil(ttl / 10))) * 1000,
-              }
-            : undefined;
+        const rotated = config.url === '/v1/auth/refresh';
+        recordAccessWindow(csrf, ttl, config.url !== '/v1/auth/session');
+        if (rotated) {
+          refreshGeneration += 1;
+          if (csrf && !isLocallySignedOut())
+            window.dispatchEvent(new Event('auth:session-renewed'));
+        }
       }
     }
     if (config.url === '/v1/auth/session' && response.data === null) {

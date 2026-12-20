@@ -6,9 +6,7 @@ export function TechnicalAccessRequired() {
   return (
     <section className="mx-auto my-16 max-w-lg space-y-4 rounded-2xl border p-8" role="alert">
       <h1 className="text-xl font-bold">غير مصرح لك بالدخول · Access not authorized</h1>
-      <p>
-        يلزم الدور التقني لعرض الأعطال وتفاصيلها. · A technical role is required to view incidents.
-      </p>
+      <p>يلزم الدور التقني لفتح هذه الصفحة. · A technical role is required to open this page.</p>
       <button
         className="min-h-11 rounded-xl border px-4"
         type="button"

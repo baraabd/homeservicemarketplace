@@ -1,10 +1,14 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useRealtimeInterval } from '../../../lib/realtime/use-realtime-interval';
+import {
+  useBookingDetailInterval,
+  useDomainInterval,
+} from '../../../lib/realtime/use-realtime-interval';
 import type {
   ListProviderBookingsQuery,
   ListProviderBookingsResponse,
   ProviderBookingMutationResponse,
   ProviderBookingSummary,
+  ProviderBookingDetail,
 } from '@homeservicemarketplace/contracts';
 
 import { flattenProviderPages } from '../../../lib/provider/flatten-provider-pages';
@@ -18,13 +22,11 @@ import {
   startProviderBooking,
 } from '../../../lib/provider/provider-bookings-api';
 
-const LIST_REFETCH_INTERVAL_MS = 30_000;
-
 export function useProviderBookings(filters: ListProviderBookingsQuery = {}) {
   return useQuery({
     queryKey: providerQueryKeys.bookings.list(filters),
     queryFn: () => listProviderBookings(filters),
-    ...useRealtimeInterval(LIST_REFETCH_INTERVAL_MS),
+    ...useDomainInterval('jobs'),
     staleTime: 5_000,
   });
 }
@@ -51,7 +53,7 @@ export function useProviderBookingPages(
     queryFn: ({ pageParam, signal }) =>
       listProviderBookings({ ...filters, cursor: pageParam }, signal),
     getNextPageParam: (last) => last.nextCursor ?? undefined,
-    ...useRealtimeInterval(LIST_REFETCH_INTERVAL_MS),
+    ...useDomainInterval('jobs'),
     staleTime: filters.scope === 'active' ? 0 : 5_000,
   });
 }
@@ -68,19 +70,10 @@ export function flattenBookingPages(
 
 // Detail reads cover queued work, confirmation and the first customer message.
 export function useProviderBookingDetail(bookingId: string | null | undefined) {
-  const refresh = useRealtimeInterval(30_000, { readyMs: 30_000 });
-  return useQuery({
-    ...refresh,
+  return useQuery<ProviderBookingDetail>({
+    ...useBookingDetailInterval(),
     queryKey: providerQueryKeys.bookings.detail(bookingId ?? ''),
     queryFn: () => getProviderBookingDetail(bookingId!),
-    refetchInterval: (query) => {
-      const state = query.state.data?.execution?.state;
-      return state === 'queued' ||
-        state === 'awaiting_customer_confirmation' ||
-        query.state.data?.messageUnavailableReason === 'CUSTOMER_MESSAGE_REQUIRED'
-        ? refresh.refetchInterval(query)
-        : false;
-    },
     enabled: Boolean(bookingId),
   });
 }

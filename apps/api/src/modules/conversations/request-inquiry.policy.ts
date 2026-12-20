@@ -72,6 +72,22 @@ export class RequestInquiryPolicy {
     return decision;
   }
 
+  async authorizeSend(participant: ConversationParticipant, requestId: string, tx: PrismaTx) {
+    const context = await this.conversations.messageContext(
+      participant.conversationId,
+      requestId,
+      tx,
+    );
+    const { attachBookingId, other } = await this.authorizeRoom(
+      participant,
+      requestId,
+      'write',
+      tx,
+      context,
+    );
+    return { attachBookingId, recipientUserId: other?.userId ?? undefined };
+  }
+
   async inspect(
     participant: ConversationParticipant,
     requestId: string,
@@ -83,6 +99,42 @@ export class RequestInquiryPolicy {
       requestId,
       tx,
     );
+    if (!context) throw new AppError('NOT_FOUND', 'Conversation not found.', 404);
+    const { self, other, decision, attachBookingId } = await this.authorizeRoom(
+      participant,
+      requestId,
+      mode,
+      tx,
+      context,
+    );
+    return {
+      attachBookingId,
+      recipientUserId: other?.userId ?? undefined,
+      bookingId: decision.allowed ? decision.bookingId : null,
+      callerName: other ? otherParticipant(other.role, self).displayName : undefined,
+      inquiry: {
+        requestId,
+        phase: decision.phase,
+        canReply: decision.allowed,
+        canCall: decision.allowed && canPlaceCall(decision.phase, context.participants),
+        ...(!decision.allowed && { reason: decision.reason }),
+        ...serviceNames(context.request),
+        otherParticipant: otherParticipant(participant.role, other),
+      },
+    };
+  }
+
+  // The write projection intentionally omits presentation and voice data.
+  // Both projections go through the same authority and booking checks.
+  private async authorizeRoom<
+    T extends Pick<ConversationParticipant, 'role' | 'providerProfileId' | 'userId'>,
+  >(
+    participant: ConversationParticipant,
+    requestId: string,
+    mode: InquiryMode,
+    tx: PrismaTx,
+    context: { bookingId: string | null; participants: readonly T[] } | null,
+  ) {
     const provider = context?.participants.find((p) => p.role === 'PROVIDER');
     const seeker = context?.participants.find((p) => p.role === 'SEEKER');
     const asProvider = participant.role === 'PROVIDER';
@@ -119,21 +171,7 @@ export class RequestInquiryPolicy {
         reason: 'INQUIRY_CLOSED',
       });
     }
-    return {
-      attachBookingId,
-      recipientUserId: other?.userId ?? undefined,
-      bookingId: decision.allowed ? decision.bookingId : null,
-      callerName: other ? otherParticipant(other.role, self).displayName : undefined,
-      inquiry: {
-        requestId,
-        phase: decision.phase,
-        canReply: decision.allowed,
-        canCall: decision.allowed && canPlaceCall(decision.phase, context.participants),
-        ...(!decision.allowed && { reason: decision.reason }),
-        ...serviceNames(context.request),
-        otherParticipant: otherParticipant(participant.role, other),
-      },
-    };
+    return { self, other, decision, attachBookingId };
   }
 
   private async decide(
@@ -149,14 +187,26 @@ export class RequestInquiryPolicy {
     if (lock && !(await this.requests.lockForLifecycle(requestId, tx))) {
       return unavailable('REQUEST');
     }
-    const link = await this.conversations.requestLink(
-      requestId,
-      providerUserId,
-      tx,
-      expected.bookingId,
-    );
+    let link;
+    if (mode === 'write' && expected.bookingId && expected.conversationId) {
+      await this.capabilities.lockProvidersForShare([providerUserId], tx);
+      link = await this.conversations.bookedMessageLink(
+        requestId,
+        providerUserId,
+        expected.bookingId,
+        expected.conversationId,
+        tx,
+      );
+    } else {
+      link = await this.conversations.requestLink(
+        requestId,
+        providerUserId,
+        tx,
+        expected.bookingId,
+      );
+    }
     const booking = link?.bookings[0];
-    const bid = link?.bids[0];
+    const bid = link?.bids?.[0];
     const phase: Phase = booking || expected.bookingId ? 'BOOKING' : bid ? 'BID' : 'REQUEST';
     if (
       !link ||
@@ -167,19 +217,31 @@ export class RequestInquiryPolicy {
       (booking && booking.seekerUserId !== link.seekerUserId) ||
       (booking && !isActiveBooking(booking.status, link.status)) ||
       (!booking && link.status !== 'OPEN_FOR_BIDS') ||
-      (phase === 'REQUEST' && (link._count.bids > 0 || mode === 'answer' || mode === 'call'))
+      (phase === 'REQUEST' && (link._count?.bids !== 0 || mode === 'answer' || mode === 'call'))
     )
       return unavailable(phase);
 
     const capability = booking ? ProviderCapability.ManageBookings : ProviderCapability.SubmitBid;
-    const eligible = lock
-      ? await this.capabilities.canInTransaction(providerUserId, capability, tx)
-      : (await this.capabilities.holdersAmong([providerUserId], capability, tx)).has(
-          providerUserId,
-        );
+    // Even in an established room, resolve live grants after taking the
+    // locks. Only the account and profile facts come from the locked join.
+    const { lockedProfile } = link;
+    const eligible =
+      lock && !lockedProfile
+        ? await this.capabilities.canInTransaction(providerUserId, capability, tx)
+        : (
+            await this.capabilities.holdersAmong(
+              [providerUserId],
+              capability,
+              tx,
+              lockedProfile ? [lockedProfile] : undefined,
+            )
+          ).has(providerUserId);
     if (!eligible) return unavailable(phase);
 
-    const profile = await this.providers.findMarketplaceProfileByUserId(providerUserId, tx);
+    const marketplace = lockedProfile
+      ? null
+      : await this.providers.findMarketplaceProfileByUserId(providerUserId, tx);
+    const profile = lockedProfile ?? marketplace;
     if (
       !profile ||
       (expected.providerId && profile.id !== expected.providerId) ||
@@ -189,17 +251,18 @@ export class RequestInquiryPolicy {
     )
       return unavailable(phase);
 
-    if (booking && lock) {
+    if (booking && lock && !lockedProfile) {
       const current = await this.conversations.lockBookingStatus(booking.id, requestId, tx);
       if (!current || !isActiveBooking(current, link.status)) return unavailable(phase);
     }
 
     if (phase === 'REQUEST') {
+      if (!marketplace) return unavailable(phase);
       const now = new Date();
-      const access = (await loadMapAccess(tx, [profile], now)).get(profile.id);
-      const request = await findVisibleRequest(tx, this.requests, requestId, profile, access);
+      const access = (await loadMapAccess(tx, [marketplace], now)).get(marketplace.id);
+      const request = await findVisibleRequest(tx, this.requests, requestId, marketplace, access);
       if (!request || request.seekerUserId !== link.seekerUserId) return unavailable(phase);
-      if (!(await canInquireBeforeBid(tx, profile, access, now))) {
+      if (!(await canInquireBeforeBid(tx, marketplace, access, now))) {
         return { allowed: false, reason: 'PAID_PLAN_REQUIRED', phase };
       }
     } else if (expected.side !== 'SEEKER' && mode !== 'answer') {

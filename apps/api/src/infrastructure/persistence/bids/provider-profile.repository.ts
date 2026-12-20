@@ -11,6 +11,11 @@ import type {
   ServiceCategory,
 } from '@homeservicemarketplace/database';
 
+import {
+  splitAccountFacts,
+  type ProfileAccountFacts,
+  type ProfileAccountRow,
+} from '../provider/provider-capability.query';
 import { PrismaService } from '../../prisma/prisma.service';
 import {
   resolveWorkAreaCity,
@@ -37,6 +42,7 @@ import {
  *  predicate per provider, and nothing else. Loading whole profile rows for a
  *  ten-thousand-recipient fan-out is a lot of bytes for four numbers. */
 export interface EligibleRecipient {
+  facts?: ProfileAccountFacts;
   annualEnrolled: boolean;
   primaryServiceCategoryId?: string | null;
   serviceCategories?: { serviceCategoryId: string }[];
@@ -174,6 +180,44 @@ export class ProviderProfileRepository {
   findById(id: string, tx?: PrismaTx): Promise<ProviderProfile | null> {
     return this.db(tx).providerProfile.findFirst({
       where: { id, deletedAt: null },
+    });
+  }
+
+  /** For a whole category that fits on one small page, follow the indexed
+   * category links directly. Fetch the exact account/profile inputs with
+   * the service areas. The caller still resolves grants, plan and geography.
+   * Check overflow BEFORE filtering anyone, including detached profiles. */
+  async smallCategoryRecipients(categoryId: string, take: number, tx: PrismaTx) {
+    type Row = EligibleRecipient & ProfileAccountRow & { categoryIds: string[] };
+    const rows = await tx.$queryRaw<Row[]>`
+      SELECT p.*, u.status AS "accountStatus",
+        u."isActive", u."deletedAt" AS "accountDeletedAt", u."providerRoleRevokedAt",
+        ARRAY(SELECT other."serviceCategoryId" FROM "ProviderProfileServiceCategory" other
+              WHERE other."providerProfileId" = p.id) AS "categoryIds"
+      FROM (SELECT "providerProfileId" FROM "ProviderProfileServiceCategory"
+            WHERE "serviceCategoryId" = ${categoryId} LIMIT ${take + 1}) link
+      JOIN LATERAL (
+        SELECT id, "userId", "annualEnrolled", "primaryServiceCategoryId",
+          "serviceAreaLat", "serviceAreaLng", "serviceAreaRadiusKm", "serviceAreaCityKey",
+          "serviceAreaCityId", "serviceAreaCountryCode", "serviceAreaCountry",
+          status, "deletedAt", "onboardingState", "standingState", "verificationState"
+        FROM "ProviderProfile" WHERE id = link."providerProfileId" LIMIT 1
+      ) p ON TRUE
+      LEFT JOIN LATERAL (SELECT status, "isActive", "deletedAt", "providerRoleRevokedAt"
+                         FROM "User" WHERE id = p."userId" LIMIT 1) u ON TRUE
+      ORDER BY p.id`;
+    if (rows.length > take) return undefined;
+    return rows.flatMap((row) => {
+      const joined = splitAccountFacts(row);
+      if (!joined) return [];
+      const { categoryIds, ...recipient } = joined.profile;
+      return [
+        {
+          ...recipient,
+          serviceCategories: categoryIds.map((serviceCategoryId) => ({ serviceCategoryId })),
+          facts: joined.facts,
+        },
+      ];
     });
   }
 

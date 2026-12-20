@@ -3,6 +3,10 @@ import type { Prisma, PrismaTx } from '@homeservicemarketplace/database';
 
 import { PrismaService } from '../../prisma/prisma.service';
 
+// Dedicated technical policy. Only the authenticated runtime view and
+// technical console expose it. It is not a general administrator setting.
+export const REALTIME_POLICY_KEY = 'technical.realtime.policy';
+
 // Sprint 6.5: platform settings persistence. Like the dispute
 // repository, uses an inline typed stub so we don't depend on a
 // fresh `prisma generate` (Windows DLL lock from running nest watch).

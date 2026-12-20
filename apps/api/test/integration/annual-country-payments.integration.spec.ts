@@ -8,6 +8,7 @@ import cookieParser from 'cookie-parser';
 import sharp from 'sharp';
 import { Readable } from 'node:stream';
 import { RESTRICTED_OBJECT_STORAGE } from '../../src/infrastructure/storage/restricted-object-storage.port';
+import { NotificationWriter } from '../../src/modules/notifications/notification-writer';
 import { TechnicalIncidentsService } from '../../src/modules/technical-monitor/technical-incidents.service';
 import { MALWARE_SCANNER_PORT } from '../../src/modules/provider/verification/media/malware-scanner.port';
 import request from 'supertest';
@@ -102,6 +103,7 @@ describeDatabase('Country-specific annual purchases (HTTP, private storage and P
       ],
       providers: [
         AnnualCatalogService,
+        NotificationWriter,
         TechnicalIncidentsService,
         ...annualPaymentProviders(db.prisma, root),
       ],

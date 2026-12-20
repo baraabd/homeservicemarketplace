@@ -4,10 +4,7 @@ import {
   useQueryClient,
   type InfiniteData,
 } from '@tanstack/react-query';
-import {
-  useMessageInterval,
-  useRealtimeInterval,
-} from '../../../lib/realtime/use-realtime-interval';
+import { useMessageInterval, useDomainInterval } from '../../../lib/realtime/use-realtime-interval';
 import type {
   ConversationListResponse,
   MessageListResponse,
@@ -35,7 +32,7 @@ export function useProviderConversations() {
     getNextPageParam: (last: ConversationListResponse, _pages, _lastParam, params) =>
       last.nextCursor && !params.includes(last.nextCursor) ? last.nextCursor : undefined,
     select: conversationsFromPages,
-    ...useRealtimeInterval(20_000),
+    ...useDomainInterval('chat'),
     staleTime: 5_000,
   });
 }

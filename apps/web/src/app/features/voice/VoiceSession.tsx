@@ -1,4 +1,5 @@
 import { useLayoutEffect } from 'react';
+import { setVoiceBusy } from '../../../lib/auth-access-window';
 import { useVoiceCalls } from '../../../lib/voice/use-voice-calls';
 import { idleControls, type VoiceCallControls } from './useVoiceCall';
 import { VoiceCallSurface } from './VoiceCallSurface';
@@ -12,6 +13,11 @@ export default function VoiceSession({
   const { phase, supported, ready, start } = calls;
   const available = supported && ready;
   const busy = phase !== 'idle' && phase !== 'ended';
+
+  useLayoutEffect(() => {
+    setVoiceBusy(busy);
+    return () => setVoiceBusy(false);
+  }, [busy]);
 
   useLayoutEffect(() => {
     publish({

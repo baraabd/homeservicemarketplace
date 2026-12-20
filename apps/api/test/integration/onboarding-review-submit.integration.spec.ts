@@ -270,9 +270,7 @@ d('Onboarding review and submission (real Postgres)', () => {
     const {
       TechnicalIncidentsController,
     } = require('../../src/modules/technical-monitor/technical-monitor.controller');
-    const {
-      NotificationsService,
-    } = require('../../src/modules/notifications/notifications.service');
+    const { NotificationWriter } = require('../../src/modules/notifications/notification-writer');
     const { RateLimitStore } = require('../../src/infrastructure/throttle/rate-limit.store');
     const moduleRef = await Test.createTestingModule({
       controllers: [
@@ -285,7 +283,7 @@ d('Onboarding review and submission (real Postgres)', () => {
         ProviderOnboardingDeferralService,
         TechnicalIncidentsService,
         {
-          provide: NotificationsService,
+          provide: NotificationWriter,
           useValue: { createForUser: jest.fn().mockResolvedValue(undefined) },
         },
         {

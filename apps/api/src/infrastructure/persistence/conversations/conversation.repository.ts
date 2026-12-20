@@ -1,20 +1,44 @@
 import { Injectable } from '@nestjs/common';
 import type {
+  Booking,
   BookingStatus,
   Conversation,
+  ConversationParticipant,
   ConversationParticipantRole,
   Prisma,
   PrismaTx,
+  ProviderProfile,
+  ServiceRequest,
 } from '@homeservicemarketplace/database';
 
 import { PrismaService } from '../../prisma/prisma.service';
+import {
+  splitAccountFacts,
+  type ProfileAccountFacts,
+  type ProfileAccountRow,
+} from '../provider/provider-capability.query';
+
+type MessageCountry = Pick<ProviderProfile, 'serviceAreaCountryCode' | 'serviceAreaCountry'>;
+type RequestLink = Pick<ServiceRequest, 'seekerUserId' | 'targetProviderId' | 'status'> & {
+  bookings: Pick<Booking, 'id' | 'providerId' | 'seekerUserId' | 'bidId' | 'status'>[];
+  bids?: { id: string; providerId: string }[];
+  _count?: { bids: number };
+  lockedProfile?: ProfileAccountFacts & MessageCountry;
+};
+type BookingMessageRow = ProfileAccountRow &
+  MessageCountry &
+  Pick<ServiceRequest, 'seekerUserId' | 'targetProviderId'> & {
+    requestStatus: ServiceRequest['status'];
+    bookingStatus: BookingStatus;
+    bookingSeekerId: string;
+    bidId: string;
+  };
 
 // Shared by inboxes and thread headers. Keep contact details out of both
 // projections, including for participants associated with a booking.
+const PARTICIPANT = { userId: true, providerProfileId: true, role: true } as const;
 const PEER = {
-  userId: true,
-  providerProfileId: true,
-  role: true,
+  ...PARTICIPANT,
   provider: {
     select: { displayName: true, initials: true, avatarUrl: true, profileImageUrl: true },
   },
@@ -164,6 +188,74 @@ export class ConversationRepository {
     });
   }
 
+  // Sending needs the current room binding and both participants, not
+  // profile photos, category names, user names or call-specific role counts.
+  async messageContext(conversationId: string, requestId: string, tx: PrismaTx) {
+    type Participant = Pick<ConversationParticipant, 'role' | 'userId' | 'providerProfileId'>;
+    const rows = await tx.$queryRaw<Array<Participant & Pick<Conversation, 'bookingId'>>>`
+      SELECT c."bookingId", p.role, p."userId", p."providerProfileId"
+      FROM "Conversation" c
+      JOIN "ConversationParticipant" p ON p."conversationId" = c.id
+      WHERE c.id = ${conversationId} AND c."requestId" = ${requestId} AND c."deletedAt" IS NULL
+    `;
+    return rows.length ? { bookingId: rows[0].bookingId, participants: rows } : null;
+  }
+
+  // The caller already holds the request, account and profile locks. Read
+  // their current facts with the exact room's booking, taking the final
+  // share lock here. As in lockBookingStatus, a busy booking fails closed.
+  async bookedMessageLink(
+    requestId: string,
+    providerUserId: string,
+    bookingId: string,
+    conversationId: string,
+    tx: PrismaTx,
+  ): Promise<RequestLink | null> {
+    const [row] = await tx.$queryRaw<BookingMessageRow[]>`
+      SELECT r."seekerUserId", r."targetProviderId", r.status AS "requestStatus",
+             b."seekerUserId" AS "bookingSeekerId", b."bidId", b.status AS "bookingStatus",
+             p.id, p."userId", p.status, p."deletedAt", p."onboardingState",
+             p."standingState", p."verificationState", p."serviceAreaCountryCode",
+             p."serviceAreaCountry", u.status AS "accountStatus", u."isActive",
+             u."deletedAt" AS "accountDeletedAt", u."providerRoleRevokedAt"
+      FROM "Conversation" c
+      JOIN "ServiceRequest" r ON r.id = c."requestId" AND r."deletedAt" IS NULL
+      JOIN "Booking" b ON b.id = c."bookingId" AND b."requestId" = r.id AND b."deletedAt" IS NULL
+      JOIN "ProviderProfile" p ON p.id = b."providerId" AND p."deletedAt" IS NULL
+      JOIN "User" u ON u.id = p."userId"
+      WHERE c.id = ${conversationId} AND c."deletedAt" IS NULL AND c."bookingId" = ${bookingId}
+        AND c."requestId" = ${requestId} AND u.id = ${providerUserId} AND r."seekerUserId" <> u.id
+      FOR SHARE OF b SKIP LOCKED
+    `;
+    const joined = row && splitAccountFacts(row);
+    if (!joined) return null;
+    const {
+      seekerUserId,
+      targetProviderId,
+      requestStatus,
+      bookingSeekerId,
+      bidId,
+      bookingStatus,
+      serviceAreaCountry,
+      serviceAreaCountryCode,
+    } = joined.profile;
+    return {
+      seekerUserId,
+      targetProviderId,
+      status: requestStatus,
+      bookings: [
+        {
+          id: bookingId,
+          providerId: joined.facts.id,
+          seekerUserId: bookingSeekerId,
+          bidId,
+          status: bookingStatus,
+        },
+      ],
+      lockedProfile: { ...joined.facts, serviceAreaCountry, serviceAreaCountryCode },
+    };
+  }
+
   inquiryContext(conversationId: string, requestId: string, tx: PrismaTx) {
     return tx.conversation.findFirst({
       where: { id: conversationId, requestId, deletedAt: null },
@@ -189,7 +281,12 @@ export class ConversationRepository {
 
   // A submitted quote leaves the discovery feed. Its owner still has a
   // relationship to this request. A competitor's quote never counts.
-  requestLink(requestId: string, providerUserId: string, tx: PrismaTx, bookingId?: string) {
+  requestLink(
+    requestId: string,
+    providerUserId: string,
+    tx: PrismaTx,
+    bookingId?: string,
+  ): Promise<RequestLink | null> {
     const provider = { userId: providerUserId, deletedAt: null };
     return tx.serviceRequest.findFirst({
       where: { id: requestId, seekerUserId: { not: providerUserId }, deletedAt: null },
@@ -197,13 +294,18 @@ export class ConversationRepository {
         seekerUserId: true,
         targetProviderId: true,
         status: true,
-        // A withdrawn or removed quote must not fall back to a paid pre-bid inquiry.
-        _count: { select: { bids: { where: { provider, requestId } } } },
-        bids: {
-          where: { provider, deletedAt: null, status: 'PENDING' },
-          select: { id: true, providerId: true },
-          take: 1,
-        },
+        // A room bound to a booking must verify that exact booking and can
+        // never fall back to an older offer. Avoid loading the offer and
+        // its history on every message in those rooms.
+        ...(!bookingId && {
+          // A withdrawn quote rules out a new paid pre-bid inquiry.
+          _count: { select: { bids: { where: { provider, requestId } } } },
+          bids: {
+            where: { provider, deletedAt: null, status: 'PENDING' as const },
+            select: { id: true, providerId: true },
+            take: 1,
+          },
+        }),
         bookings: {
           where: { id: bookingId, provider, deletedAt: null },
           select: { id: true, providerId: true, seekerUserId: true, bidId: true, status: true },

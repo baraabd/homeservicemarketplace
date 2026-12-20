@@ -108,6 +108,20 @@ describe('ProviderCapabilityService.canInTransaction', () => {
     for (const sql of statements) expect(sql).toMatch(/FOR SHARE/);
   });
 
+  it('takes a single exclusive profile lock after the user lock for bid submission', async () => {
+    const { service, tx, order } = setup(STATES[0]![1]);
+    await service.canInTransaction(
+      'user-1',
+      ProviderCapability.SubmitBid,
+      tx as unknown as PrismaTx,
+      'update',
+    );
+    expect(order).toEqual(['lock:user', 'lock:profile', 'read:user', 'read:profile', 'read:grant']);
+    const statements = tx.$queryRaw.mock.calls.map(([sql]) => sql.join('?'));
+    expect(statements[0]).toMatch(/FOR SHARE/);
+    expect(statements[1]).toMatch(/FOR UPDATE/);
+  });
+
   it('reads through the transaction, never the pool', async () => {
     const { service, tx, pool } = setup(STATES[0]![1]);
     await service.canInTransaction(

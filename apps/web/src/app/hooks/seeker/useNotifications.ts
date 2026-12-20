@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useRealtimeInterval } from '../../../lib/realtime/use-realtime-interval';
+import { useDomainInterval } from '../../../lib/realtime/use-realtime-interval';
 import type {
   MarkAllNotificationsReadResponse,
   MarkNotificationReadResponse,
@@ -17,10 +17,8 @@ import { seekerQueryKeys } from '../../../lib/seeker/query-keys';
 import { useNotificationPages } from '../useNotificationPages';
 
 export function useNotifications(filter?: { unread?: boolean }) {
-  return useNotificationPages(
-    seekerQueryKeys.notifications.list(filter),
-    (cursor, signal) => listNotifications({ ...filter, cursor }, signal),
-    20_000,
+  return useNotificationPages(seekerQueryKeys.notifications.list(filter), (cursor, signal) =>
+    listNotifications({ ...filter, cursor }, signal),
   );
 }
 
@@ -30,7 +28,7 @@ export function useUnreadNotificationsCount() {
     queryKey: seekerQueryKeys.notifications.unreadCount(),
     queryFn: () => getUnreadNotificationsCount(),
     staleTime: 5 * 1000,
-    ...useRealtimeInterval(15_000),
+    ...useDomainInterval('notifications'),
   });
 }
 

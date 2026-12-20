@@ -18,6 +18,7 @@ import {
 import type { AuditEventType, Prisma, PrismaTx } from '@homeservicemarketplace/database';
 
 import {
+  REALTIME_POLICY_KEY,
   PlatformSettingRepository,
   type PlatformSettingRow,
 } from '../../../infrastructure/persistence/settings/platform-setting.repository';
@@ -25,6 +26,7 @@ import {
   PlatformSettingHistoryRepository,
   type PlatformSettingHistoryRow,
 } from '../../../infrastructure/persistence/settings/platform-setting-history.repository';
+import { lockPlatformSettings } from '../../../infrastructure/persistence/settings/platform-setting-lock';
 import { TransactionRunner } from '../../../infrastructure/prisma/transaction.runner';
 import { AppError } from '../../../shared/errors/app-error';
 import { hasCurrentAdminMembership } from '../../iam/authorization/current-admin';
@@ -105,7 +107,7 @@ export class AdminSettingsService {
     const changedKeys: string[] = [];
     await this.tx.run(async (tx) => {
       await this.requireCurrentAdmin(adminUserId, tx);
-      await this.lockKeys([...normalised.keys()], tx);
+      await lockPlatformSettings(tx, [...normalised.keys()]);
       for (const [key, newValue] of normalised) {
         if (key === AUTH_OTP_CHANNEL_SETTING)
           await this.channels.assertSelectable(newValue, adminUserId, tx);
@@ -166,10 +168,11 @@ export class AdminSettingsService {
 
   async list(): Promise<ListSettingsResponse> {
     const rows = await this.settings.list();
-    return { items: rows.map(toSummary) };
+    return { items: rows.filter((row) => row.key !== REALTIME_POLICY_KEY).map(toSummary) };
   }
 
   async detail(key: string): Promise<AdminSettingValue> {
+    if (key === REALTIME_POLICY_KEY) throw new AppError('NOT_FOUND', 'Setting not found.', 404);
     const row = await this.settings.findByKey(key);
     if (!row) throw new AppError('NOT_FOUND', 'Setting not found.', 404);
     return toSummary(row);
@@ -182,7 +185,7 @@ export class AdminSettingsService {
    * was made?", which the current-value row cannot: it is overwritten by the
    * next write, and the next write is usually the one someone is disputing.
    *
-   * Readable for ANY key, including ones not in the whitelist. The trail of a
+   * Readable for general keys, including legacy ones outside the whitelist. The trail of a
    * key that has since been removed from the schema is exactly the trail most
    * worth keeping readable.
    */
@@ -190,6 +193,7 @@ export class AdminSettingsService {
     key: string,
     args: { limit: number; cursor?: string },
   ): Promise<AdminSettingHistoryResponse> {
+    if (key === REALTIME_POLICY_KEY) throw new AppError('NOT_FOUND', 'Setting not found.', 404);
     // Over-fetch by one to decide whether another page exists, rather than
     // issuing a second COUNT over an append-only table that only grows.
     const rows = await this.history.listByKey({
@@ -215,7 +219,7 @@ export class AdminSettingsService {
     const newValue = validateSettingValue(entry, value) as Prisma.JsonValue;
     const result = await this.tx.run(async (tx) => {
       await this.requireCurrentAdmin(adminUserId, tx);
-      await this.lockKeys([key], tx);
+      await lockPlatformSettings(tx, [key]);
       if (key === AUTH_OTP_CHANNEL_SETTING)
         await this.channels.assertSelectable(newValue, adminUserId, tx);
       const previous = await this.settings.findByKey(key, tx);
@@ -267,7 +271,7 @@ export class AdminSettingsService {
     assertWritable(settingEntry(key));
     await this.tx.run(async (tx) => {
       await this.requireCurrentAdmin(adminUserId, tx);
-      await this.lockKeys([key], tx);
+      await lockPlatformSettings(tx, [key]);
       if (key === AUTH_OTP_CHANNEL_SETTING)
         await this.channels.assertSelectable(DEFAULT_AUTH_OTP_CHANNEL, adminUserId, tx);
       const previous = await this.settings.findByKey(key, tx);
@@ -300,16 +304,6 @@ export class AdminSettingsService {
         tx,
       );
     });
-  }
-
-  /**
-   * Serialises writers of the same keys for the rest of the transaction, so
-   * each history row's previousValue is what the earlier write left. Sorted,
-   * so two multi-key writes always lock in the same order.
-   */
-  private async lockKeys(keys: string[], tx: PrismaTx): Promise<void> {
-    for (const key of [...keys].sort())
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`platform_setting:${key}`}))`;
   }
 }
 

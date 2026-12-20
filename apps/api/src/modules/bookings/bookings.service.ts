@@ -2,6 +2,7 @@ import { isActiveBooking } from '../conversations/conversation-lifecycle';
 import { publicMarketplaceText } from '../../shared/identity/marketplace-contact';
 import { toProviderSummary } from '../bids/provider-bid-summary';
 import { Injectable } from '@nestjs/common';
+import { invalidateUsers } from '../resource-change.service';
 import { ProviderCapability } from '@homeservicemarketplace/contracts';
 import { ProviderCapabilityService } from '../provider/capability/provider-capability.service';
 import { isAnnualMarket, lockAnnualProvider } from '../annual-plans/annual-plan-resolver';
@@ -115,7 +116,7 @@ export class BookingsService {
   }
 
   private async closeCash(bookingId: string, closure: CashClosure) {
-    return this.tx.run(async (tx) => {
+    const committed = await this.tx.run(async (tx) => {
       if (!(await lockCashClosure(tx, bookingId, closure, new Date()))) return null;
       const updated = await tx.booking.update({
         where: { id: bookingId },
@@ -164,8 +165,11 @@ export class BookingsService {
           tx,
         );
       }
-      return toDetail(row);
+      return { detail: toDetail(row), recipients: [row.seekerUserId, row.provider.userId] };
     });
+    if (!committed) return null;
+    invalidateUsers(this.realtime, 'jobs', committed.recipients);
+    return committed.detail;
   }
 
   // ─── cancel ────────────────────────────────────────────────────────────────
@@ -179,6 +183,7 @@ export class BookingsService {
   // user action that belongs to a future "cancel + repost" flow. Keeping
   // the request at BID_ACCEPTED preserves the original transition record.
   async cancel(seekerUserId: string, bookingId: string): Promise<BookingDetail> {
+    const promotedSeekers = new Set<string>();
     const committed = await this.tx.run(async (tx) => {
       const existing = await this.bookings.findOwned(bookingId, seekerUserId, tx);
       if (!existing) {
@@ -204,7 +209,7 @@ export class BookingsService {
         throw new AppError('CONFLICT', 'This booking can no longer be cancelled.', 409);
       }
       if (existing.execution || isAnnualMarket(existing.provider)) {
-        await releaseJobSlot(tx, existing.providerId);
+        await releaseJobSlot(tx, existing.providerId, promotedSeekers);
       }
       await this.events.create(
         {
@@ -295,6 +300,7 @@ export class BookingsService {
       );
     }
 
+    invalidateUsers(this.realtime, 'jobs', promotedSeekers);
     return toDetail(committed.reloaded);
   }
 }

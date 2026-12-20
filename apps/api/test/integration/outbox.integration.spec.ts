@@ -38,6 +38,7 @@
 // sibling integration specs.
 export {};
 
+import type { PrismaTx } from '@homeservicemarketplace/database';
 import { acquireAdvisoryLock, type HeldLock } from '../support/db-isolation';
 
 const shouldRun = process.env.RUN_DB_INTEGRATION === '1';
@@ -78,6 +79,7 @@ d('Outbox delivery guarantees (real Postgres)', () => {
       outboxEventDurationSeconds: { startTimer: jest.fn(() => jest.fn()) },
       outboxQueueDepth: noop,
       outboxOldestPendingAgeSeconds: noop,
+      outboxDueEvents: noop,
       outboxClaimedTotal: { inc: jest.fn() },
       outboxReclaimedTotal: { inc: jest.fn() },
     };
@@ -166,7 +168,7 @@ d('Outbox delivery guarantees (real Postgres)', () => {
     for (let i = 0; i < 200; i++) {
       const rows = await prisma.$queryRawUnsafe(
         `SELECT 1 FROM "OutboxEvent"
-          WHERE "id" = $1 AND "status" = 'PENDING'::"OutboxStatus" AND "availableAt" <= NOW()`,
+          WHERE "id" = $1 AND "status" = 'PENDING'::"OutboxStatus" AND "availableAt" <= timezone('UTC', statement_timestamp())`,
         id,
       );
       if (rows.length > 0) return;
@@ -247,6 +249,46 @@ d('Outbox delivery guarantees (real Postgres)', () => {
       expect(row.status).toBe('PROCESSING');
       expect(row.claimedBy).toBe('worker-1');
     });
+
+    it.each(['UTC', 'Europe/Vienna', 'America/New_York'])(
+      'honours UTC embargoes, retries and leases in %s sessions',
+      async (zone) => {
+        await prisma.$transaction(async (tx: PrismaTx) => {
+          // A local setting on one connection cannot leak into other suites.
+          await tx.$queryRaw`SELECT set_config('TimeZone', ${zone}, true)`;
+          const local = new OutboxRepository({ client: tx });
+          const [{ now }] = await tx.$queryRaw<{ now: Date }[]>`
+            SELECT timezone('UTC', statement_timestamp()) AS now
+          `;
+          const schedule = (minutes: number) =>
+            local.enqueue({
+              aggregateType: OWNED.aggregateType,
+              aggregateId: 'clock',
+              eventType: 'test.clock',
+              payload: {},
+              availableAt: new Date(now.getTime() + minutes * 60_000),
+            });
+          const due = await schedule(-15);
+          await schedule(15);
+          const snapshot = await local.queueSnapshot();
+          expect(snapshot.due).toBe(1);
+          expect(snapshot.oldestDueAgeSeconds).toBeGreaterThanOrEqual(899);
+          expect(snapshot.oldestDueAgeSeconds).toBeLessThan(930);
+          expect(await local.claimBatch('worker-clock', 2)).toMatchObject([{ id: due.id }]);
+          expect(await local.heartbeat('worker-clock')).toBe(1);
+          await tx.$queryRaw`SELECT set_config('TimeZone', 'UTC', true)`;
+          expect(await local.reclaimExpired(120_000)).toBe(0);
+          await tx.$queryRaw`SELECT set_config('TimeZone', ${zone}, true)`;
+          expect(await local.failLeased(due.id, 'worker-clock', 1, 'retry', 60_000)).toBe(true);
+          await tx.$queryRaw`SELECT set_config('TimeZone', 'UTC', true)`;
+          const retry = await local.findById(due.id);
+          expect(retry.availableAt.getTime() - now.getTime()).toBeGreaterThanOrEqual(59_000);
+          expect(retry.availableAt.getTime() - now.getTime()).toBeLessThan(90_000);
+          expect(await local.queueSnapshot()).toMatchObject({ due: 0, oldestDueAgeSeconds: 0 });
+          expect(await local.claimBatch('worker-utc', 2)).toEqual([]);
+        });
+      },
+    );
 
     it('claims no more than the requested batch size', async () => {
       // Regression guard for a real defect. Written as
@@ -350,7 +392,7 @@ d('Outbox delivery guarantees (real Postgres)', () => {
       // Simulate the crash: the row stays PROCESSING with nobody to finish it.
       // Backdate the claim past the visibility timeout.
       await prisma.$executeRawUnsafe(
-        `UPDATE "OutboxEvent" SET "claimedAt" = NOW() - INTERVAL '10 minutes' WHERE "id" = $1`,
+        `UPDATE "OutboxEvent" SET "claimedAt" = timezone('UTC', statement_timestamp()) - INTERVAL '10 minutes' WHERE "id" = $1`,
         e.id,
       );
 
@@ -369,7 +411,7 @@ d('Outbox delivery guarantees (real Postgres)', () => {
       const e = await enqueue('test.a');
       await repo.claimBatch('dead-worker', 10);
       await prisma.$executeRawUnsafe(
-        `UPDATE "OutboxEvent" SET "claimedAt" = NOW() - INTERVAL '10 minutes' WHERE "id" = $1`,
+        `UPDATE "OutboxEvent" SET "claimedAt" = timezone('UTC', statement_timestamp()) - INTERVAL '10 minutes' WHERE "id" = $1`,
         e.id,
       );
       await repo.reclaimStale(new Date(Date.now() - 120_000));

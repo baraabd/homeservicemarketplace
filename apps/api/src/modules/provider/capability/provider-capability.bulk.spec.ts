@@ -1,4 +1,5 @@
 import { ProviderCapability } from '@homeservicemarketplace/contracts';
+import type { ProfileAccountFacts } from '../../../infrastructure/persistence/provider/provider-capability.query';
 
 import {
   ProviderCapabilityService,
@@ -132,6 +133,19 @@ describe('ProviderCapabilityService — bulk decision for the fan-out (R17-E clo
     expect(JSON.stringify(legacy.AND)).not.toContain('verificationState');
   });
 
+  it('keeps the profile filters when deferring account and grant checks to the page', () => {
+    const svc = service({ work: true, verification: true });
+    const page = svc.marketplaceCandidateWhere(new Date(), 'profile');
+    expect(page).toMatchObject({
+      deletedAt: null,
+      userId: { not: null },
+      status: { in: ['DRAFT', 'PENDING_REVIEW', 'ACTIVE', 'REJECTED'] },
+    });
+    expect(page).not.toHaveProperty('user');
+    expect(JSON.stringify(page.AND)).toContain('"verificationState":"VERIFIED"');
+    expect(JSON.stringify(page.AND)).not.toContain('workAccessGrants');
+  });
+
   describe('holdersAmong', () => {
     // Five providers, one per way of losing the marketplace, plus one holder.
     const accounts = [
@@ -209,6 +223,31 @@ describe('ProviderCapabilityService — bulk decision for the fan-out (R17-E clo
             expect(projected.canFromProjection({ ...facts, user: null }, capability)).toBe(false);
           }
         }
+      },
+    );
+
+    it.each(FLAGS)(
+      'uses the same rules and fresh grants for a projected page %o',
+      async (flags) => {
+        const db = client();
+        const svc = service(flags, db);
+        const page = profiles.map((profile) => ({
+          ...profile,
+          deletedAt: null,
+          user: { ...accounts.find((u) => u.id === profile.userId)!, providerRoleRevokedAt: null },
+        })) as ProfileAccountFacts[];
+        const ids = profiles.map((p) => p.userId);
+        const capability = ProviderCapability.ViewMarketplace;
+        const expected = await service(flags, client()).holdersAmong(ids, capability);
+        expect(await svc.holdersAmong(ids, capability, undefined, page)).toEqual(expected);
+        expect(db.user.findMany).not.toHaveBeenCalled();
+        expect(db.providerProfile.findMany).not.toHaveBeenCalled();
+        expect(db.providerWorkAccessGrant.findMany).toHaveBeenCalledTimes(1);
+
+        db.providerWorkAccessGrant.findMany.mockResolvedValueOnce([]);
+        const now = await svc.holdersAmong(ids, capability, undefined, page);
+        expect(now).toEqual(flags.work ? new Set() : expected);
+        expect(db.providerWorkAccessGrant.findMany).toHaveBeenCalledTimes(2);
       },
     );
 

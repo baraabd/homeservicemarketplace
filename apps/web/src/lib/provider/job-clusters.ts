@@ -100,3 +100,58 @@ export function mapGroupingKm(
   const kmPerPixel = (2 * Math.PI * EARTH_KM * Math.cos(latitude * RAD)) / (256 * 2 ** zoom);
   return Math.min(radiusKm, 56 * kmPerPixel);
 }
+
+// A provider's distance preference alone cannot keep markers reachable at
+// overview zoom. Merge colliding hit areas in projected CSS pixels, never in
+// degrees. Fixed anchors keep a dense neighbourhood from pulling an already
+// placed marker over a neighbouring one as more jobs join. The source groups
+// are left intact so a closer zoom can always split them again.
+export const JOB_PIN_SIZE = 42;
+export const JOB_GROUP_SIZE = 56;
+
+export function separateJobMarkers<T extends JobPoint>(
+  groups: readonly JobCluster<T>[],
+  project: (position: [number, number]) => { x: number; y: number },
+): JobCluster<T>[] {
+  if (groups.length < 2) return [...groups];
+  const points = groups.map((group) => ({ ...project(group.position), group }));
+  function place(size: number) {
+    type Anchor = { x: number; y: number; group: JobCluster<T> };
+    const grid = new Map<string, Anchor>();
+    const placed: JobCluster<T>[] = [];
+    for (const { x, y, group } of points) {
+      const col = Math.floor(x / size);
+      const row = Math.floor(y / size);
+      let nearest: JobCluster<T> | undefined;
+      let distance = Infinity;
+      for (let i = col - 1; i <= col + 1; i++) {
+        for (let j = row - 1; j <= row + 1; j++) {
+          const anchor = grid.get(`${i}:${j}`);
+          if (!anchor) continue;
+          const dx = Math.abs(anchor.x - x);
+          const dy = Math.abs(anchor.y - y);
+          const d = dx * dx + dy * dy;
+          if (dx < size && dy < size && d < distance) {
+            nearest = anchor.group;
+            distance = d;
+          }
+        }
+      }
+      if (nearest) {
+        for (const job of group.jobs) nearest.jobs.push(job);
+      } else {
+        const marker = { jobs: [...group.jobs], position: group.position };
+        grid.set(`${col}:${row}`, { x, y, group: marker });
+        placed.push(marker);
+      }
+    }
+    return placed;
+  }
+
+  // Keep the tighter spacing for individual pins once all counts disappear.
+  if (groups.every((group) => group.jobs.length === 1)) {
+    const pins = place(JOB_PIN_SIZE);
+    if (pins.length === groups.length) return pins;
+  }
+  return place(JOB_GROUP_SIZE);
+}

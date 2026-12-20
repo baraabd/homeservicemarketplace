@@ -18,6 +18,7 @@ import type {
   ParticipantWithContext,
 } from '../../infrastructure/persistence/conversations/conversation-participant.repository';
 import type { MessageRepository } from '../../infrastructure/persistence/conversations/message.repository';
+import { withWriteRecheck } from '../../infrastructure/prisma/marketplace-write-admission';
 import type { TransactionRunner } from '../../infrastructure/prisma/transaction.runner';
 import type { RealtimeEventsPublisher } from '../realtime/realtime-events.publisher';
 import { AppError } from '../../shared/errors/app-error';
@@ -215,6 +216,7 @@ interface Mocks {
   inquiries: {
     open: jest.Mock;
     inspect: jest.Mock;
+    authorizeSend: jest.Mock;
   };
   conversations: {
     create: jest.Mock;
@@ -234,6 +236,7 @@ interface Mocks {
   };
   messages: {
     create: jest.Mock;
+    findByIdempotencyKey: jest.Mock;
     listForConversation: jest.Mock;
     countUnreadByConversation: jest.Mock;
     findInConversation: jest.Mock;
@@ -262,6 +265,7 @@ function makeMocks(over: MocksOverride = {}): Mocks {
         seekerUserId: 'user-1',
         bookingId: target.bookingId ?? null,
       })),
+      authorizeSend: jest.fn().mockResolvedValue({ recipientUserId: 'user-prov-2' }),
       inspect: jest.fn().mockResolvedValue({
         inquiry: { canReply: true, phase: 'BOOKING' },
         recipientUserId: 'user-prov-2',
@@ -287,6 +291,7 @@ function makeMocks(over: MocksOverride = {}): Mocks {
       ...(over.participants ?? {}),
     },
     messages: {
+      findByIdempotencyKey: jest.fn().mockResolvedValue(null),
       create: jest.fn().mockResolvedValue({
         id: 'msg-1',
         conversationId: 'conv-1',
@@ -322,14 +327,14 @@ function makeMocks(over: MocksOverride = {}): Mocks {
   };
 }
 
-function makeService(m: Mocks) {
+function makeService(m: Mocks, tx = makeTx()) {
   return new ConversationsService(
     m.conversations as unknown as ConversationRepository,
     m.participants as unknown as ConversationParticipantRepository,
     m.messages as unknown as MessageRepository,
     m.bookings as unknown as BookingRepository,
     m.providers as unknown as ProviderProfileRepository,
-    makeTx(),
+    tx,
     m.realtime as unknown as RealtimeEventsPublisher,
     m.inquiries as unknown as RequestInquiryPolicy,
   );
@@ -371,6 +376,7 @@ describe('ConversationsService', () => {
       m.conversations.findInquiry.mockResolvedValue({ id: 'conv-1' });
       await expect(service.getOrCreateForRequest('user-prov-2', 'req-1')).resolves.toEqual(opened);
       expect(m.inquiries.open).toHaveBeenCalledTimes(2);
+      expect(m.realtime.publishFor).not.toHaveBeenCalled();
       expect(m.conversations.create).toHaveBeenCalledTimes(1);
       expect(m.messages.create).not.toHaveBeenCalled();
     });
@@ -406,7 +412,7 @@ describe('ConversationsService', () => {
     it('attaches a just-accepted booking and stores the first subsequent message atomically', async () => {
       const m = makeMocks();
       m.participants.findByConversationAndUser.mockResolvedValue(makeParticipant({ conversation }));
-      m.inquiries.inspect.mockResolvedValue({ inquiry, attachBookingId: 'bk-1' });
+      m.inquiries.authorizeSend.mockResolvedValue({ attachBookingId: 'bk-1' });
       await makeService(m).sendMessage('user-1', 'conv-1', 'See you soon', 'SEEKER');
       expect(m.conversations.attachBooking).toHaveBeenCalledWith('conv-1', 'bk-1', undefined);
       expect(m.messages.create).toHaveBeenCalledTimes(1);
@@ -424,14 +430,14 @@ describe('ConversationsService', () => {
         nextCursor: null,
         inquiry,
       });
-      m.inquiries.inspect.mockRejectedValueOnce(new AppError('FORBIDDEN', 'Closed.', 403));
+      m.inquiries.authorizeSend.mockRejectedValueOnce(new AppError('FORBIDDEN', 'Closed.', 403));
       await expect(service.sendMessage('user-1', 'conv-1', 'hi', 'SEEKER')).rejects.toMatchObject({
         status: 403,
       });
       expect(m.messages.create).not.toHaveBeenCalled();
       expect(m.realtime.publishFor).not.toHaveBeenCalled();
       await service.sendMessage('user-1', 'conv-1', 'hi', 'SEEKER');
-      expect(m.inquiries.inspect).toHaveBeenCalledWith(participant, 'req-1', 'write', undefined);
+      expect(m.inquiries.authorizeSend).toHaveBeenCalledWith(participant, 'req-1', undefined);
       expect(m.realtime.publishFor).toHaveBeenCalledWith('user-prov-2', 'message.created', {
         conversationId: 'conv-1',
       });
@@ -562,6 +568,7 @@ describe('ConversationsService', () => {
         ConversationParticipantRole.SEEKER,
       );
       expect(out.conversation.id).toBe('conv-1');
+      expect(m.realtime.publishFor).not.toHaveBeenCalled();
       expect(m.conversations.create).not.toHaveBeenCalled();
       expect(m.participants.create).not.toHaveBeenCalled();
     });
@@ -582,6 +589,13 @@ describe('ConversationsService', () => {
       m.conversations.findInquiry.mockResolvedValue({ id: 'conv-1' });
       const opened = await makeService(m).getOrCreateForBooking('user-1', 'bk-1', 'SEEKER');
       expect(opened.conversation).toMatchObject({ bookingId: 'bk-1', id: 'conv-1' });
+      expect(m.realtime.publishFor).toHaveBeenCalledTimes(2);
+      expect(m.realtime.publishFor).toHaveBeenCalledWith('user-1', 'resource.changed', {
+        domain: 'chat',
+      });
+      expect(m.realtime.publishFor).toHaveBeenCalledWith('user-prov-2', 'resource.changed', {
+        domain: 'chat',
+      });
       expect(m.conversations.findInquiry).toHaveBeenCalledWith(
         'req-1',
         'user-prov-2',
@@ -833,6 +847,118 @@ describe('ConversationsService', () => {
 
   // ─── sendMessage ───────────────────────────────────────────────────────
   describe('sendMessage', () => {
+    describe('transaction interruption', () => {
+      const lost = new Prisma.PrismaClientKnownRequestError('Transaction not found.', {
+        code: 'P2028',
+        clientVersion: 'test',
+      });
+      const busy = { status: 503, details: { reason: 'WRITE_CAPACITY', retryAfterSeconds: 2 } };
+      const send = (m: Mocks, tx = makeTx()) =>
+        makeService(m, tx).sendMessage('user-1', 'conv-1', 'hi', 'SEEKER', 'key-1');
+
+      it('rechecks the session, membership and key before one fresh authorization', async () => {
+        const m = makeMocks();
+        m.inquiries.authorizeSend.mockRejectedValueOnce(lost);
+        const recheck = jest.fn(async () => {
+          expect(m.participants.findByConversationAndUser).toHaveBeenCalledTimes(1);
+          expect(m.messages.create).not.toHaveBeenCalled();
+        });
+        await withWriteRecheck(recheck, () => send(m));
+        expect(recheck).toHaveBeenCalledTimes(1);
+        expect(m.participants.findByConversationAndUser).toHaveBeenCalledTimes(2);
+        expect(m.messages.findByIdempotencyKey).toHaveBeenCalledTimes(2);
+        expect(m.inquiries.authorizeSend).toHaveBeenCalledTimes(2);
+        expect(m.messages.create).toHaveBeenCalledTimes(1);
+        expect(m.messages.create).toHaveBeenCalledWith(
+          expect.objectContaining({ idempotencyKey: 'key-1' }),
+          undefined,
+        );
+        expect(m.realtime.publishToRoom).toHaveBeenCalledTimes(1);
+      });
+
+      it('returns a concurrent winner without a second insert or broadcast', async () => {
+        const m = makeMocks();
+        m.inquiries.authorizeSend.mockRejectedValueOnce(lost);
+        const prior = { id: 'm', body: 'hi', senderUserId: 'user-1', createdAt: new Date() };
+        m.messages.findByIdempotencyKey.mockResolvedValueOnce(null).mockResolvedValueOnce(prior);
+        await expect(
+          withWriteRecheck(
+            async () => {},
+            () => send(m),
+          ),
+        ).resolves.toMatchObject({
+          replayed: true,
+          message: { id: 'm' },
+        });
+        expect(m.messages.create).not.toHaveBeenCalled();
+        expect(m.realtime.publishToRoom).not.toHaveBeenCalled();
+      });
+
+      it('stops if the original session or room access was revoked', async () => {
+        const m = makeMocks();
+        const revoked = new AppError('FORBIDDEN', 'Revoked.', 403);
+        m.inquiries.authorizeSend.mockRejectedValueOnce(lost);
+        await expect(
+          withWriteRecheck(jest.fn().mockRejectedValue(revoked), () => send(m)),
+        ).rejects.toBe(revoked);
+        expect(m.inquiries.authorizeSend).toHaveBeenCalledTimes(1);
+        m.inquiries.authorizeSend.mockRejectedValueOnce(lost).mockRejectedValueOnce(revoked);
+        await expect(
+          withWriteRecheck(
+            async () => {},
+            () => send(m),
+          ),
+        ).rejects.toBe(revoked);
+        expect(m.messages.create).not.toHaveBeenCalled();
+        expect(m.realtime.publishToRoom).not.toHaveBeenCalled();
+      });
+
+      it('bounds recovery and never retries without a key and session recheck', async () => {
+        const m = makeMocks();
+        m.inquiries.authorizeSend.mockRejectedValue(lost);
+        const recheck = jest.fn().mockResolvedValue(undefined);
+        await expect(send(m)).rejects.toMatchObject(busy);
+        await expect(
+          withWriteRecheck(recheck, () =>
+            makeService(m).sendMessage('user-1', 'conv-1', 'hi', 'SEEKER'),
+          ),
+        ).rejects.toMatchObject(busy);
+        expect(m.inquiries.authorizeSend).toHaveBeenCalledTimes(2);
+        expect(recheck).not.toHaveBeenCalled();
+        await expect(withWriteRecheck(recheck, () => send(m))).rejects.toMatchObject(busy);
+        expect(recheck).toHaveBeenCalledTimes(1);
+        expect(m.inquiries.authorizeSend).toHaveBeenCalledTimes(4);
+        expect(m.messages.create).not.toHaveBeenCalled();
+      });
+
+      it.each(['attachBooking', 'create', 'bumpUpdatedAt', 'commit'])(
+        'does not retry or relabel a lost %s',
+        async (phase) => {
+          const m = makeMocks();
+          const tx = makeTx();
+          if (phase === 'attachBooking') {
+            m.inquiries.authorizeSend.mockResolvedValueOnce({ attachBookingId: 'bk-1' });
+            m.conversations.attachBooking.mockRejectedValueOnce(lost);
+          } else if (phase === 'create') m.messages.create.mockRejectedValueOnce(lost);
+          else if (phase === 'bumpUpdatedAt')
+            m.conversations.bumpUpdatedAt.mockRejectedValueOnce(lost);
+          else {
+            const run = tx.run;
+            tx.run = async (fn) => {
+              await run(fn);
+              throw lost;
+            };
+          }
+          const recheck = jest.fn().mockResolvedValue(undefined);
+          await expect(withWriteRecheck(recheck, () => send(m, tx))).rejects.toBe(lost);
+          expect(recheck).not.toHaveBeenCalled();
+          expect(m.inquiries.authorizeSend).toHaveBeenCalledTimes(1);
+          expect(m.messages.create).toHaveBeenCalledTimes(phase === 'attachBooking' ? 0 : 1);
+          expect(m.realtime.publishToRoom).not.toHaveBeenCalled();
+        },
+      );
+    });
+
     it('rejects with NOT_FOUND when the user is not a participant', async () => {
       const m = makeMocks({
         participants: { findByConversationAndUser: jest.fn().mockResolvedValue(null) },

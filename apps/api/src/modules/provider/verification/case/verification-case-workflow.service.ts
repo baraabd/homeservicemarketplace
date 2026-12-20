@@ -3,7 +3,8 @@ import {
   hasVerifiedAuthenticationContact,
   type AuthenticationContacts,
 } from '../../../../shared/identity/verified-contact';
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
+import { ResourceChangeService } from '../../../resource-change.service';
 import { Prisma } from '@homeservicemarketplace/database';
 import type {
   PrismaTx,
@@ -127,6 +128,7 @@ export class VerificationCaseWorkflowService {
     private readonly outbox: OutboxRepository,
     private readonly settings: VerificationSettingsService,
     private readonly evidenceAvailability: EvidenceAvailabilityService,
+    @Optional() private readonly changes?: ResourceChangeService,
   ) {}
 
   // ── submit ──────────────────────────────────────────────────────────────
@@ -453,11 +455,14 @@ export class VerificationCaseWorkflowService {
         requirements: this.requirementsOf(preflightCase).requirements,
       });
       try {
-        return await this.tx.run(
+        const result = await this.tx.run(
           (transaction) =>
             this.approve(reviewerUserId, input, { transaction, evidenceAvailability }),
           { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
         );
+        if (result.changed && preflightCase.providerProfile.userId)
+          this.changes?.accessChanged(preflightCase.providerProfile.userId);
+        return result;
       } catch (error) {
         if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2034') {
           throw new AppError(
@@ -928,6 +933,9 @@ export class VerificationCaseWorkflowService {
       return this.afterLostRace(kase, toState, input.actor);
     }
 
+    // Nested decisions are announced by the outer review only after it commits.
+    if (!transaction && input.grant && kase.providerProfile.userId)
+      this.changes?.accessChanged(kase.providerProfile.userId);
     return {
       caseId: kase.id,
       state: toState,

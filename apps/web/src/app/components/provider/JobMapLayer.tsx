@@ -5,6 +5,9 @@ import { Marker, Popup, useMap, useMapEvents } from 'react-leaflet';
 import type { ServiceRequest } from '../../context/EcosystemContext';
 import {
   clusterJobs,
+  JOB_GROUP_SIZE,
+  JOB_PIN_SIZE,
+  separateJobMarkers,
   mapGroupingKm,
   type JobCluster,
   type JobPoint,
@@ -37,7 +40,8 @@ function markerIcon(label: string, text: string, isGroup: boolean, tone = 'bg-bl
   button.setAttribute('aria-label', label);
   button.className = `grid h-full w-full cursor-pointer place-items-center border-2 border-white text-lg font-bold tabular-nums text-white shadow-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-900 ${isGroup ? 'rounded-full bg-blue-700 ring-4 ring-blue-500/25' : 'rounded-2xl ' + tone}`;
   button.textContent = text;
-  const size = isGroup ? Math.max(48, 16 + text.length * 12) : 44;
+  const size = isGroup ? JOB_GROUP_SIZE : JOB_PIN_SIZE;
+  if (isGroup && text.length > 3) button.style.fontSize = text.length > 4 ? '0.75rem' : '0.875rem';
   return divIcon({
     className: isGroup ? 'job-cluster-icon' : 'job-pin-icon',
     html: button,
@@ -165,18 +169,25 @@ export function JobMapLayer({
   lang: Lang;
   bidLabel: string;
   radiusKm: number;
-  reset: number;
+  reset: string;
   onOpen: OpenJob;
   onChoose: (ids: Set<string>) => void;
 }) {
   const map = useMap();
   const fitting = useRef(false);
+  const exploring = useRef(false);
   const [popupOpen, setPopupOpen] = useState(false);
   const [view, setView] = useState<{ zoom: number; overview: number; bounds?: LatLngBounds }>({
     zoom: DEFAULT_MAP_ZOOM,
     overview: DEFAULT_MAP_ZOOM,
   });
   useMapEvents({
+    dragstart: () => {
+      exploring.current = true;
+    },
+    zoomstart: () => {
+      if (!fitting.current) exploring.current = true;
+    },
     popupopen: () => setPopupOpen(true),
     popupclose: () => setPopupOpen(false),
     moveend: () => {
@@ -193,9 +204,14 @@ export function JobMapLayer({
     return () => observer.disconnect();
   }, [map]);
 
-  // A polling refresh with identical locations must not cancel exploration.
-  const key = jobs.map((job) => `${job.lat},${job.lng}`).join('|');
+  // New arrivals must not pull the map out from under a user exploring
+  // another district. A deliberate fit, filter, page or area change resets it.
   useEffect(() => {
+    exploring.current = false;
+  }, [reset, radiusKm]);
+  const key = useMemo(() => jobs.map((job) => `${job.lat},${job.lng}`).join('|'), [jobs]);
+  useEffect(() => {
+    if (exploring.current) return;
     // Non-animated Leaflet fits emit moveend synchronously. Capture their
     // zoom as the baseline for this provider, filter and loaded page set.
     fitting.current = true;
@@ -213,7 +229,15 @@ export function JobMapLayer({
   }, [map, key, center[0], center[1], reset, radiusKm]);
 
   const radius = mapGroupingKm(radiusKm, view.zoom, view.overview, center[0]);
-  const groups = useMemo(() => clusterJobs(jobs, radius), [jobs, radius]);
+  const geographic = useMemo(() => clusterJobs(jobs, radius), [jobs, radius]);
+  const ready = Boolean(view.bounds);
+  const groups = useMemo(
+    () =>
+      ready
+        ? separateJobMarkers(geographic, (position) => map.project(position, view.zoom))
+        : geographic,
+    [geographic, map, ready, view.zoom],
+  );
   return (
     <>
       <div

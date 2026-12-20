@@ -15,6 +15,7 @@ import type { BookingSummary } from '../seeker/bookings/response/booking-summary
 
 export type RealtimeEventType =
   | 'notification.created'
+  | 'resource.changed'
   | 'support.ticket.updated'
   | 'support.typing'
   | 'message.created'
@@ -186,3 +187,7 @@ export interface RealtimeConnectionAck {
 }
 
 export type * from './voice';
+
+export interface ResourceChangedRealtimePayload {
+  domain: import('./policy').RealtimeDomain;
+}

@@ -3,6 +3,8 @@ import { AuditModule } from '../iam/audit/audit.module';
 import { AuthenticationModule } from '../iam/authentication/authentication.module';
 import { AuthorizationModule } from '../iam/authorization/authorization.module';
 import { CurrentAdminGuard } from '../iam/authorization/guards/current-admin.guard';
+import { RealtimeMonitorController, RuntimePolicyController } from './realtime-policy.controller';
+import { RealtimePolicyService } from './realtime-policy.service';
 import { TechnicalAuthService } from './technical-auth.service';
 import { TechnicalIncidentsModule } from './technical-incidents.module';
 import {
@@ -20,7 +22,9 @@ import { TechnicalStaffGuard } from './technical-staff.guard';
     TechnicalIncidentsController,
     TechnicalAccountsController,
     TechnicalStartupController,
+    RealtimeMonitorController,
+    RuntimePolicyController,
   ],
-  providers: [TechnicalAuthService, TechnicalStaffGuard, CurrentAdminGuard],
+  providers: [TechnicalAuthService, TechnicalStaffGuard, CurrentAdminGuard, RealtimePolicyService],
 })
 export class TechnicalMonitorModule {}

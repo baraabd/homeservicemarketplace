@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { useInfiniteQuery, type QueryKey } from '@tanstack/react-query';
-import { useRealtimeInterval } from '../../../lib/realtime/use-realtime-interval';
+import { useDomainInterval } from '../../../lib/realtime/use-realtime-interval';
 
 interface Page<T> {
   items: T[];
@@ -16,7 +16,7 @@ export function useOwnedListPages<T extends { id: string }>(
   initialCursor?: string,
 ) {
   const query = useInfiniteQuery({
-    ...useRealtimeInterval(20_000),
+    ...useDomainInterval('jobs'),
     queryKey: key,
     initialPageParam: initialCursor,
     queryFn: async ({ pageParam, signal }) => {

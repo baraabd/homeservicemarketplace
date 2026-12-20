@@ -150,6 +150,7 @@ export class AvailableRequestsService {
       excludeBidsByProviderId: profile.id,
       take,
       cursor: query.cursor,
+      ids: query.ids?.split(','),
     });
     const requestIds = page.map((r) => r.id);
     const [bidStats, origin, mayInquire] = await Promise.all([

@@ -1,4 +1,4 @@
-import { Global, Module } from '@nestjs/common';
+import { Global, Module, type MiddlewareConsumer, type NestModule } from '@nestjs/common';
 
 import { ConfigModule } from '../../config/config.module';
 import { PersistenceModule } from '../../infrastructure/persistence/persistence.module';
@@ -14,6 +14,9 @@ import { RealtimeIncidentReporter } from './realtime-incident-reporter';
 import { RealtimeIdentityResolver } from './realtime-identity.resolver';
 import { RealtimeEventsController } from './realtime-events.controller';
 import { RealtimeEventsPublisher } from './realtime-events.publisher';
+import { RealtimeMetricsService, RealtimeMetricsMiddleware } from './realtime-metrics.service';
+import { RealtimeChangesModule } from './realtime-changes.module';
+import { ResourceChangeService } from '../resource-change.service';
 import { RealtimeGateway } from './realtime.gateway';
 import { SupportParticipantGate } from './support-participant.gate';
 
@@ -27,11 +30,19 @@ import { SupportParticipantGate } from './support-participant.gate';
 // dev fallback; the gateway is the production channel.
 @Global()
 @Module({
-  imports: [AuthenticationModule, ConfigModule, PersistenceModule, ProviderCapabilityModule],
+  imports: [
+    AuthenticationModule,
+    ConfigModule,
+    PersistenceModule,
+    ProviderCapabilityModule,
+    RealtimeChangesModule,
+  ],
   controllers: [RealtimeEventsController, VoiceIceController],
   providers: [
     RealtimeEventsPublisher,
     RealtimeGateway,
+    RealtimeMetricsService,
+    ResourceChangeService,
     RequestInquiryPolicy,
     ConversationVoiceAccess,
     VoiceRegistry,
@@ -43,6 +54,15 @@ import { SupportParticipantGate } from './support-participant.gate';
     // sensitive delivery/subscription and periodic connection rechecks.
     RealtimeIdentityResolver,
   ],
-  exports: [RealtimeEventsPublisher, RealtimeGateway],
+  exports: [
+    RealtimeEventsPublisher,
+    RealtimeGateway,
+    RealtimeMetricsService,
+    ResourceChangeService,
+  ],
 })
-export class RealtimeModule {}
+export class RealtimeModule implements NestModule {
+  configure(consumer: MiddlewareConsumer): void {
+    consumer.apply(RealtimeMetricsMiddleware).forRoutes('*');
+  }
+}

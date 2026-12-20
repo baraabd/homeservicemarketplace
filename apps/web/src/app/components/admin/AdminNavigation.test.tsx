@@ -71,17 +71,20 @@ describe('Admin navigation scroll and focus', () => {
     });
     authority.roles = ['admin', 'technical'];
     const page = open('/admin/reviews', client);
+    expect(screen.getByTestId('nav-realtime')).toBeVisible();
     expect(screen.getByTestId('admin-technical-active-count')).toHaveTextContent('7');
     expect(screen.getByText('3 critical technical incidents need attention')).toBeVisible();
     authority.roles = ['admin'];
     page.rerender(<AdminDashboard />);
     expect(client.getQueryData(technicalKeys.stats)).toBeDefined();
+    expect(screen.queryByTestId('nav-realtime')).toBeNull();
     expect(screen.queryByTestId('admin-technical-active-count')).toBeNull();
     expect(screen.queryByText('3 critical technical incidents need attention')).toBeNull();
     expect(screen.queryByRole('link', { name: 'Review incidents' })).toBeNull();
     expect(screen.getByTestId('nav-technical-errors')).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Open navigation' }));
     expect(screen.getByTestId('mobile-nav-technical-errors')).toBeVisible();
+    expect(screen.queryByTestId('mobile-nav-realtime')).toBeNull();
     expect(screen.queryByTestId('mobile-technical-active-count')).toBeNull();
   });
 

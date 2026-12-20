@@ -7,7 +7,11 @@ import { promoteQueuedJobs } from './job-capacity';
 
 /** Start and finish are protected by the same per-provider lock as acceptance.
  * A reservation survives downgrade. Queued work must first be promoted. */
-export async function beginCashJob(tx: PrismaTx, booking: BookingWithProviderRelations) {
+export async function beginCashJob(
+  tx: PrismaTx,
+  booking: BookingWithProviderRelations,
+  promotedSeekers: Set<string>,
+) {
   await lockAnnualProvider(tx, booking.providerId);
   const plan = await resolveAnnualPlan(tx, booking.providerId);
   // A workshop can lose capacity while it has several jobs reserved. Keep
@@ -26,7 +30,7 @@ export async function beginCashJob(tx: PrismaTx, booking: BookingWithProviderRel
     });
   }
   if (booking.execution?.queued) {
-    await promoteQueuedJobs(tx, booking.providerId, plan);
+    await promoteQueuedJobs(tx, booking.providerId, plan, promotedSeekers);
   }
   const changed = await tx.jobExecution.updateMany({
     where: { bookingId: booking.id, queued: false, startedAt: null, markedFinishedAt: null },
@@ -46,6 +50,7 @@ export async function markCashReceived(
   booking: BookingWithProviderRelations,
   actorUserId: string,
   notifications: NotificationsService,
+  promotedSeekers: Set<string>,
 ) {
   const { id: bookingId, providerId } = booking;
   await lockAnnualProvider(tx, providerId);
@@ -78,7 +83,7 @@ export async function markCashReceived(
       },
     },
   });
-  await promoteQueuedJobs(tx, providerId, plan);
+  await promoteQueuedJobs(tx, providerId, plan, promotedSeekers);
   await notifications.createForUser(
     {
       userId: booking.seekerUserId,

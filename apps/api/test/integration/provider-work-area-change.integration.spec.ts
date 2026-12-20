@@ -362,6 +362,9 @@ d('provider work-area review (real HTTP and PostgreSQL)', () => {
       ProviderOnboardingService,
     } = require('../../src/modules/provider/onboarding/provider-onboarding.service');
     const {
+      ProviderCapabilityService,
+    } = require('../../src/modules/provider/capability/provider-capability.service');
+    const {
       ProviderCapabilityGuard,
     } = require('../../src/modules/provider/guards/provider-capability.guard');
     const { JwtAuthGuard } = require('../../src/modules/iam/authentication/guards/jwt-auth.guard');
@@ -461,6 +464,7 @@ d('provider work-area review (real HTTP and PostgreSQL)', () => {
       events,
       notifications,
       tx,
+      new ProviderCapabilityService(db, { get: () => false }),
     );
     earnings = new ProviderEarningsService(providers, new BookingRepository(db));
     const moduleRef = await Test.createTestingModule({

@@ -1,5 +1,5 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useRealtimeInterval } from '../../../lib/realtime/use-realtime-interval';
+import { useDomainInterval } from '../../../lib/realtime/use-realtime-interval';
 import type {
   AcceptBidResponse,
   BidListResponse,
@@ -23,7 +23,7 @@ import { seekerQueryKeys } from '../../../lib/seeker/query-keys';
 // any bids submitted since last view.
 export function useBids(requestId: string | null | undefined, sort?: BidSortKey) {
   return useQuery<BidListResponse>({
-    ...useRealtimeInterval(20_000),
+    ...useDomainInterval('jobs'),
     queryKey: requestId
       ? seekerQueryKeys.bids.list(requestId, sort)
       : ['seeker', 'requests', '__noop__', 'bids', 'list', sort ?? 'recommended'],

@@ -2,7 +2,9 @@ import { isActiveBooking } from '../conversations/conversation-lifecycle';
 import { publicMarketplaceText } from '../../shared/identity/marketplace-contact';
 import { canAccessBidProvider } from './bid-provider-access';
 import { toProviderSummary } from './provider-bid-summary';
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
+import { RequestAvailableAudience } from '../requests/outbox/request-available.handler';
+import { ResourceChangeService, invalidateUsers } from '../resource-change.service';
 import { isAnnualMarket } from '../annual-plans/annual-plan-resolver';
 import { reserveAnnualSlot } from './reserve-annual-slot';
 import { cashExecution } from '../bookings/cash-execution';
@@ -35,6 +37,7 @@ import { BookingEventRepository } from '../../infrastructure/persistence/booking
 import { BookingRepository } from '../../infrastructure/persistence/bookings/booking.repository';
 import { ServiceRequestRepository } from '../../infrastructure/persistence/requests/service-request.repository';
 import { ServiceRequestEventRepository } from '../../infrastructure/persistence/requests/service-request-event.repository';
+import { MarketplaceWriteAdmission } from '../../infrastructure/prisma/marketplace-write-admission';
 import { TransactionRunner } from '../../infrastructure/prisma/transaction.runner';
 import { AppError } from '../../shared/errors/app-error';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -59,6 +62,10 @@ export class BidsService {
     // R17-E — the provider's CURRENT authority to take new work, decided by
     // the one capability service inside the accept transaction.
     private readonly capabilities: ProviderCapabilityService,
+    @Optional() private readonly changes?: ResourceChangeService,
+    @Optional() private readonly audience?: RequestAvailableAudience,
+    @Optional()
+    private readonly writes: MarketplaceWriteAdmission = new MarketplaceWriteAdmission(),
   ) {}
 
   // List active bids on a Seeker-owned request. Ownership is checked
@@ -129,7 +136,18 @@ export class BidsService {
   // Any failure in steps 2–6 rolls the whole thing back, so the system
   // can never end up with an accepted bid + no booking, or a booking
   // with no event row, or two accepted bids.
-  async accept(seekerUserId: string, requestId: string, bidId: string): Promise<AcceptBidResponse> {
+  accept(seekerUserId: string, requestId: string, bidId: string): Promise<AcceptBidResponse> {
+    return this.writes.run(`request:${requestId}`, () =>
+      this.acceptBid(seekerUserId, requestId, bidId),
+    );
+  }
+
+  private async acceptBid(
+    seekerUserId: string,
+    requestId: string,
+    bidId: string,
+  ): Promise<AcceptBidResponse> {
+    const promotedSeekers = new Set<string>();
     const result = await this.tx.run(async (tx) => {
       // R07 — take the lifecycle lock before reading anything.
       //
@@ -187,7 +205,14 @@ export class BidsService {
           request.targetProviderId ||
           request.countryCode === 'SY' ||
           request.currency === 'SYP')
-          ? await reserveAnnualSlot(tx, bid.providerId, bidder, request, this.requests)
+          ? await reserveAnnualSlot(
+              tx,
+              bid.providerId,
+              bidder,
+              request,
+              this.requests,
+              promotedSeekers,
+            )
           : null;
       if (
         !bidder ||
@@ -343,7 +368,7 @@ export class BidsService {
       if (!reloaded) {
         throw new AppError('NOT_FOUND', 'Bid not found.', 404);
       }
-      return { bid: reloaded, booking, providerUserId, execution };
+      return { bid: reloaded, booking, providerUserId, execution, request };
     });
 
     // 8. Realtime fan-out — POST-COMMIT. The events fire only after the
@@ -403,6 +428,15 @@ export class BidsService {
         actorMeta,
       );
     }
+
+    invalidateUsers(this.realtime, 'jobs', promotedSeekers);
+    // Losing bids and pre-bid conversations close too. Never share the chosen bid with them.
+    this.changes?.requestChanged(
+      requestId,
+      [seekerUserId, result.providerUserId],
+      undefined,
+      this.audience && { scope: result.request, matcher: this.audience },
+    );
 
     return {
       bid: bidSummary,

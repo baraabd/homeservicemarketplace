@@ -19,6 +19,7 @@ export async function listAvailableRequests(
   if (query.near) params.near = query.near;
   if (query.limit !== undefined) params.limit = query.limit;
   if (query.cursor) params.cursor = query.cursor;
+  if (query.ids) params.ids = query.ids;
   const { data } = await api.get<ProviderAvailableRequestListResponse>(
     '/v1/provider/available-requests',
     { params, signal },

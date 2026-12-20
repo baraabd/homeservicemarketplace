@@ -56,6 +56,7 @@ export function makeMetrics() {
     outboxEventDurationSeconds: { startTimer: () => () => undefined },
     outboxQueueDepth: noop,
     outboxOldestPendingAgeSeconds: noop,
+    outboxDueEvents: noop,
     outboxClaimedTotal: noop,
     outboxReclaimedTotal: noop,
   };
@@ -82,7 +83,7 @@ export async function waitUntilClaimable(prisma: any, id: string): Promise<void>
   for (let i = 0; i < 300; i++) {
     const rows = await prisma.$queryRawUnsafe(
       `SELECT 1 FROM "OutboxEvent"
-        WHERE "id" = $1 AND "status" = 'PENDING'::"OutboxStatus" AND "availableAt" <= NOW()`,
+        WHERE "id" = $1 AND "status" = 'PENDING'::"OutboxStatus" AND "availableAt" <= timezone('UTC', statement_timestamp())`,
       id,
     );
     if (rows.length > 0) return;

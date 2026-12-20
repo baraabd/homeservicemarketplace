@@ -254,6 +254,7 @@ export class ServiceRequestRepository {
       access?: MarketplaceWindow;
       take: number;
       cursor?: string;
+      ids?: string[];
       // Sprint 5.2 (canonical): when set, hide every request the
       // calling provider has already submitted a non-WITHDRAWN bid
       // on. Implemented via the relational `bids: { none: ... }`
@@ -334,9 +335,11 @@ export class ServiceRequestRepository {
       ...pageOf(rows, args.take),
       ...(nextVisibleAt ? { nextVisibleAt } : {}),
     });
+    // A changed-ID scan narrows the regular eligible feed. Leave the global
+    // countdown above unfiltered so an ID probe cannot reveal a waiting job.
     const fetchBatch = (take: number, cursor: string | undefined) =>
       this.db(tx).serviceRequest.findMany({
-        where,
+        where: args.ids ? { ...where, id: { in: args.ids } } : where,
         take,
         ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
         // createdAt alone is not a total order; id makes the keyset stable
@@ -546,6 +549,26 @@ export class ServiceRequestRepository {
       FOR UPDATE
     `;
     return rows.length === 1;
+  }
+
+  /** Notification dispatch and delivery both re-read the live request.
+   * Neither needs media, the description or another category lookup. */
+  findForFanout(requestId: string, tx: PrismaTx) {
+    return tx.serviceRequest.findFirst({
+      where: { id: requestId, deletedAt: null },
+      select: {
+        status: true,
+        categoryId: true,
+        createdAt: true,
+        scheduledAt: true,
+        targetProviderId: true,
+        locationLat: true,
+        locationLng: true,
+        locationCityKey: true,
+        countryCode: true,
+        addressSnapshot: true,
+      },
+    });
   }
 
   // Plain non-ownership-scoped finder. Used on the provider side

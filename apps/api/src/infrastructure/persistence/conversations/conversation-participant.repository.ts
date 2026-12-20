@@ -7,6 +7,7 @@ import type {
 } from '@homeservicemarketplace/database';
 
 import { PrismaService } from '../../prisma/prisma.service';
+import { capabilityInclude } from '../provider/provider-capability.query';
 import { SENT_OR_NOT_INQUIRY } from './conversation.repository';
 
 export type ParticipantWithContext = ConversationParticipant & {
@@ -39,6 +40,33 @@ export class ConversationParticipantRepository {
     });
   }
 
+  /** Only the requested identities in live rooms. Request-only seeker rooms
+   * still require the complete inquiry visibility rule below. */
+  realtimeParticipants(pairs: Array<{ conversationId: string; userId: string }>) {
+    return this.db().conversationParticipant.findMany({
+      where: { OR: pairs, conversation: { deletedAt: null } },
+      select: {
+        userId: true,
+        conversationId: true,
+        providerProfileId: true,
+        role: true,
+        conversation: { select: { bookingId: true, requestId: true } },
+        provider: {
+          select: {
+            id: true,
+            userId: true,
+            deletedAt: true,
+            status: true,
+            onboardingState: true,
+            standingState: true,
+            verificationState: true,
+            ...capabilityInclude(new Date()),
+          },
+        },
+      },
+    });
+  }
+
   // Primary ownership gate. Returns null if the user is not a
   // participant of the conversation; service maps that to 404.
   /**
@@ -47,12 +75,33 @@ export class ConversationParticipantRepository {
    * for the PROVIDER side (R12). Without it, either side, which only the
    * realtime room gate uses.
    */
-  findByConversationAndUser(
+  async findByConversationAndUser(
     conversationId: string,
     userId: string,
     role?: ConversationParticipantRole,
     tx?: PrismaTx,
   ): Promise<ParticipantWithContext | null> {
+    // A provider, a booked room or a room without a request satisfies a
+    // direct visibility branch below. Avoid planning the offer/history
+    // subqueries on every send. Seeker inquiries still need the full rule.
+    if (role && !tx) {
+      const [row] = await this.db().$queryRaw<
+        Array<ConversationParticipant & ParticipantWithContext['conversation']>
+      >`
+        SELECT p.id, p."conversationId", p."userId", p."providerProfileId", p.role,
+               p."lastReadAt", p."createdAt", c."requestId", c."bookingId"
+        FROM "ConversationParticipant" p
+        JOIN "Conversation" c ON c.id = p."conversationId"
+        WHERE p."conversationId" = ${conversationId} AND p."userId" = ${userId}
+          AND p.role = ${role}::"ConversationParticipantRole"
+          AND c."deletedAt" IS NULL
+      `;
+      if (!row) return null;
+      if (role === 'PROVIDER' || row.bookingId !== null || row.requestId === null) {
+        const { requestId, bookingId, ...participant } = row;
+        return { ...participant, conversation: { requestId, bookingId } };
+      }
+    }
     return this.db(tx).conversationParticipant.findFirst({
       where: {
         conversationId,

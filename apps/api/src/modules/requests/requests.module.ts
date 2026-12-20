@@ -4,6 +4,7 @@ import { AuthenticationModule } from '../iam/authentication/authentication.modul
 import { ProviderCapabilityModule } from '../provider/capability/provider-capability.module';
 import { CertifiedDirectoryController } from './certified-directory.controller';
 import { CertifiedDirectoryService } from './certified-directory.service';
+import { RequestOutboxModule } from './outbox/request-outbox.module';
 import { RequestsController } from './requests.controller';
 import { RequestsService } from './requests.service';
 import { RequestMediaModule } from '../media/request-media.module';
@@ -24,6 +25,7 @@ import { RequestIntakeModule } from '../request-intake/request-intake.module';
     AuthenticationModule,
     RequestMediaModule,
     RequestIntakeModule,
+    RequestOutboxModule,
     ProviderCapabilityModule,
   ],
   controllers: [RequestsController, CertifiedDirectoryController],

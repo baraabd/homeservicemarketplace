@@ -1,3 +1,4 @@
+import { isWriteCapacityError, writeCapacityCopy } from '../../../lib/write-capacity';
 import { useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight, TrendingDown, Star, CheckCircle2, Loader2 } from 'lucide-react';
 import type { BidBadge, BidSortKey, BidSummary } from '@homeservicemarketplace/contracts';
@@ -248,6 +249,7 @@ export function BidsScreen({ lead, onBack, onBookBid, onOpenChat }: BidsScreenPr
         }, 900);
       },
       onError: (err) => {
+        if (isWriteCapacityError(err)) return setAcceptError(writeCapacityCopy[lang]);
         const response = (
           err as
             | {

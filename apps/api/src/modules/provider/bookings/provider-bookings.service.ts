@@ -6,6 +6,7 @@ import {
   providerMessageState,
 } from '../../conversations/provider-message-access';
 import { Injectable } from '@nestjs/common';
+import { invalidateUsers } from '../../resource-change.service';
 import { isAnnualMarket, lockAnnualProvider } from '../../annual-plans/annual-plan-resolver';
 import { cashExecution } from '../../bookings/cash-execution';
 import { beginCashJob, markCashReceived } from '../../bookings/cash-lifecycle';
@@ -236,6 +237,7 @@ export class ProviderBookingsService {
     // Transition runs inside one transaction; the post-commit realtime
     // publish is deliberately OUTSIDE so a rolled-back transition can
     // never leak a booking.status_changed event to connected sockets.
+    const promotedSeekers = new Set<string>();
     const committed = await this.tx.run(async (tx) => {
       const profile = await this.providers.findByUserId(providerUserId, tx);
       if (!profile) {
@@ -249,13 +251,13 @@ export class ProviderBookingsService {
         throw new AppError('CONFLICT', invalidStateMsg, 409);
       }
       if (existing.execution && to === BookingStatus.COMPLETED) {
-        await markCashReceived(tx, existing, providerUserId, this.notifications);
+        await markCashReceived(tx, existing, providerUserId, this.notifications, promotedSeekers);
         const reloaded = await this.bookings.findOwnedByProvider(bookingId, profile.id, tx);
         if (!reloaded) throw new AppError('NOT_FOUND', 'Booking not found.', 404);
         return { reloaded, prevStatus: existing.status, seekerUserId: existing.seekerUserId };
       }
       if (existing.execution && to === BookingStatus.IN_PROGRESS) {
-        await beginCashJob(tx, existing);
+        await beginCashJob(tx, existing, promotedSeekers);
       }
       if (existing.execution && to === BookingStatus.CANCELLED) {
         await lockAnnualProvider(tx, profile.id);
@@ -288,7 +290,7 @@ export class ProviderBookingsService {
         await this.bookings.recomputeCompletedJobsForProvider(profile.id, tx);
       }
       if (to !== BookingStatus.IN_PROGRESS && (existing.execution || isAnnualMarket(profile))) {
-        await releaseJobSlot(tx, profile.id);
+        await releaseJobSlot(tx, profile.id, promotedSeekers);
       }
       if (notify) {
         // Sprint 7.6 — seeker is the non-actor recipient for this
@@ -337,12 +339,14 @@ export class ProviderBookingsService {
       };
     });
 
+    invalidateUsers(this.realtime, 'jobs', promotedSeekers);
     // The durable confirmation notification refreshes the booking without
     // announcing a second IN_PROGRESS transition.
     if (
       committed.reloaded.execution?.markedFinishedAt &&
       committed.prevStatus === committed.reloaded.status
     ) {
+      invalidateUsers(this.realtime, 'jobs', [providerUserId, committed.seekerUserId]);
       return { booking: toDetail(committed.reloaded) };
     }
     // Post-commit realtime fan-out. Targets BOTH parties:

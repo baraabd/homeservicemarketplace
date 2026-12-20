@@ -83,9 +83,9 @@ const REQUEST_AVAILABLE: NotificationType =
 // own categories, their service area, not their own request. The notification
 // may be narrower than the feed; it must never be broader.
 //
-// Both stages use this one class. The SQL reads a SUPERSET (geo box, category,
-// and the capability service's candidate predicate on indexed columns); every
-// row is then decided exactly — the feed's geo function, and the capability
+// Both stages use this one class. The SQL reads a SUPERSET (a whole small
+// category, or a keyset page with geo and profile filters); every row
+// is then decided exactly — the feed's geo function, and the capability
 // precedence table through one bulk read per page. Before, the query read the
 // legacy `status = 'ACTIVE'` column and nothing else: a suspended account, a
 // RESTRICTED or unverified provider and one without a live grant were all
@@ -99,7 +99,7 @@ export class RequestAvailableAudience {
   ) {}
 
   /** One keyset page of candidates (a superset; see `decide`). */
-  candidates(
+  async candidates(
     args: {
       categoryId: string;
       location: RequestLocation;
@@ -111,8 +111,24 @@ export class RequestAvailableAudience {
     },
     tx: PrismaTx,
   ): Promise<EligibleRecipient[]> {
+    if (!args.location.countryCode) return [];
+    // A small category needs no city-alias scan. Only use this shortcut
+    // when the entire audience fits, so filtering cannot truncate a page.
+    const limit = 16;
+    if (!args.cursorId && (!args.onlyUserIds || args.onlyUserIds.length <= limit)) {
+      const small = await this.providers.smallCategoryRecipients(args.categoryId, limit, tx);
+      if (small) {
+        const candidates = small.filter(
+          ({ id, userId }) =>
+            userId !== args.excludeSeekerUserId &&
+            (!args.targetProviderId || id === args.targetProviderId) &&
+            (!args.onlyUserIds || args.onlyUserIds.includes(userId!)),
+        );
+        if (candidates.length <= args.take) return candidates;
+      }
+    }
     return this.providers.listEligibleRecipientsPage(
-      { ...args, authority: this.capabilities.marketplaceCandidateWhere() },
+      { ...args, authority: this.capabilities.marketplaceCandidateWhere(new Date(), 'profile') },
       tx,
     );
   }
@@ -162,6 +178,7 @@ export class RequestAvailableAudience {
       inArea.map((provider) => provider.userId!),
       ProviderCapability.ViewMarketplace,
       tx,
+      inArea[0]?.facts ? inArea.flatMap(({ facts }) => facts ?? []) : undefined,
     );
     return inArea.filter((provider) => holders.has(provider.userId!));
   }
@@ -203,7 +220,7 @@ export class RequestAvailableDispatchHandler implements OutboxHandler {
 
   async handle(event: OutboxEvent, tx: PrismaTx): Promise<OutboxHandlerResult> {
     const payload = event.payload as unknown as RequestAvailablePayload;
-    const live = await this.requests.findById(payload.requestId, tx);
+    const live = await this.requests.findForFanout(payload.requestId, tx);
     if (!live || live.status !== ServiceRequestStatus.OPEN_FOR_BIDS) {
       this.log.log({ msg: 'request.fanout.skipped_not_open', requestId: payload.requestId });
       return { stats: { scanned: 0, matched: 0, batches: 0 } };
@@ -360,7 +377,7 @@ export class RequestAvailableBatchHandler implements OutboxHandler {
     if (!(await this.requests.lockForLifecycle(payload.requestId, tx))) {
       return { stats: { recipients: sliced, written: 0, skipped: 1 } };
     }
-    const live = await this.requests.findById(payload.requestId, tx);
+    const live = await this.requests.findForFanout(payload.requestId, tx);
     if (!live || live.status !== ServiceRequestStatus.OPEN_FOR_BIDS) {
       return { stats: { recipients: sliced, written: 0, skipped: 1 } };
     }

@@ -12,6 +12,7 @@ import {
   LifeBuoy,
   LogOut,
   Menu,
+  Radio,
   Moon,
   Settings,
   ShieldCheck,
@@ -42,6 +43,7 @@ const NAV_ITEMS = [
   { id: 'disputes', icon: AlertTriangle, en: 'Dispute Center', ar: 'مركز النزاعات' },
   { id: 'support', icon: LifeBuoy, en: 'Support', ar: 'الدعم' },
   { id: 'technical-errors', icon: Activity, en: 'Error monitor', ar: 'مراقبة الأخطاء' },
+  { id: 'realtime', icon: Radio, en: 'Monitoring dashboard', ar: 'لوحة المراقبة' },
   { id: 'settings', icon: Settings, en: 'Settings', ar: 'الإعدادات' },
   { id: 'audit', icon: FileText, en: 'Audit Logs', ar: 'سجل التدقيق' },
 ] as const;
@@ -79,7 +81,8 @@ export function AdminDashboard() {
     badge: true,
   });
   const showTechnicalStats = technicalAccess && !technicalStats.isError;
-  const active = NAV_ITEMS.find((item) => item.id === activeSection);
+  const navigationItems = NAV_ITEMS.filter((item) => item.id !== 'realtime' || technicalAccess);
+  const active = navigationItems.find((item) => item.id === activeSection);
   const title =
     route.kind === 'provider'
       ? isAr
@@ -130,7 +133,7 @@ export function AdminDashboard() {
       aria-label={isAr ? 'التنقل في الإدارة' : 'Admin navigation'}
       className="flex flex-1 flex-col gap-1 px-3 py-4"
     >
-      {NAV_ITEMS.map(({ id, icon: Icon, en, ar }) => (
+      {navigationItems.map(({ id, icon: Icon, en, ar }) => (
         <button
           key={id}
           type="button"

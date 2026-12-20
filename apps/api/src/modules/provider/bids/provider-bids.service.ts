@@ -6,7 +6,8 @@ import {
   providerMessageState,
 } from '../../conversations/provider-message-access';
 import { cashExecution } from '../../bookings/cash-execution';
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
+import { ResourceChangeService } from '../../resource-change.service';
 import type {
   ListMyBidsQuery,
   ListMyBidsResponse,
@@ -23,12 +24,15 @@ import {
 import type { Bid } from '@homeservicemarketplace/database';
 
 import { BidRepository } from '../../../infrastructure/persistence/bids/bid.repository';
+import { ProviderCapabilityService } from '../capability/provider-capability.service';
 import { ProviderProfileRepository } from '../../../infrastructure/persistence/bids/provider-profile.repository';
 import { ServiceRequestRepository } from '../../../infrastructure/persistence/requests/service-request.repository';
 import { ServiceRequestEventRepository } from '../../../infrastructure/persistence/requests/service-request-event.repository';
+import { MarketplaceWriteAdmission } from '../../../infrastructure/prisma/marketplace-write-admission';
 import { TransactionRunner } from '../../../infrastructure/prisma/transaction.runner';
 import { AppError } from '../../../shared/errors/app-error';
 import {
+  ProviderCapability,
   AmountUnitError,
   parseApprovedBidAmount,
   publicJobText,
@@ -71,21 +75,44 @@ export class ProviderBidsService {
     private readonly events: ServiceRequestEventRepository,
     private readonly notifications: NotificationsService,
     private readonly tx: TransactionRunner,
+    private readonly capabilities: ProviderCapabilityService,
+    @Optional() private readonly changes?: ResourceChangeService,
+    @Optional()
+    private readonly writes: MarketplaceWriteAdmission = new MarketplaceWriteAdmission(),
   ) {}
 
   // ─── submit ──────────────────────────────────────────────────────────────────
-  async submit(providerUserId: string, input: SubmitBidRequest): Promise<SubmitBidResponse> {
+  submit(providerUserId: string, input: SubmitBidRequest): Promise<SubmitBidResponse> {
+    return this.writes.run(`request:${input.requestId}`, () =>
+      this.submitBid(providerUserId, input),
+    );
+  }
+
+  private async submitBid(
+    providerUserId: string,
+    input: SubmitBidRequest,
+  ): Promise<SubmitBidResponse> {
     // K02 — the one decimal → minor-unit conversion, before any lock is
     // taken. The currency is server policy: only an approved currency is
     // accepted, and the stored scale comes from the policy, not the client.
     const price = parseBidPrice(input.amountDecimal, input.currency);
     if (input.note?.trim()) assertInAppMessage(input.note);
-    return this.tx.run(async (tx) => {
+    const committed = await this.tx.run(async (tx) => {
       // Match acceptance's request → provider order to avoid a lock cycle.
       if (!(await this.requests.lockForLifecycle(input.requestId, tx)))
         throw new AppError('NOT_FOUND', 'Request not found.', 404);
-      // Serializes the effective area with administrator approval.
-      await this.providers.lockByUserId(providerUserId, tx);
+      // The guard ran before admission. Recheck a possible suspension or
+      // lapse under the same exclusive profile lock as the area decision.
+      if (
+        !(await this.capabilities.canInTransaction(
+          providerUserId,
+          ProviderCapability.SubmitBid,
+          tx,
+          'update',
+        ))
+      ) {
+        throw new AppError('FORBIDDEN', 'You cannot submit a bid right now.', 403);
+      }
       const profile = await this.providers.findByUserIdWithCategories(providerUserId, tx);
       if (!profile) {
         throw new AppError('NOT_FOUND', 'Provider profile not found.', 404);
@@ -183,6 +210,8 @@ export class ProviderBidsService {
       const origin = await resolveDistanceOrigin(summary, this.providers, tx);
       return { bid: myBidSummary(created, request, origin, null) };
     });
+    this.changes?.notify('jobs', providerUserId);
+    return committed;
   }
 
   // ─── list mine ──────────────────────────────────────────────────────────────
@@ -242,7 +271,7 @@ export class ProviderBidsService {
 
   // ─── withdraw ────────────────────────────────────────────────────────────────
   async withdraw(providerUserId: string, bidId: string): Promise<WithdrawBidResponse> {
-    return this.tx.run(async (tx) => {
+    const committed = await this.tx.run(async (tx) => {
       const profile = await this.providers.findByUserId(providerUserId, tx);
       if (!profile) {
         throw new AppError('NOT_FOUND', 'Provider profile not found.', 404);
@@ -291,8 +320,13 @@ export class ProviderBidsService {
         throw new AppError('INTERNAL_ERROR', 'Failed to load request for bid response.', 500);
       }
       const origin = await resolveDistanceOrigin(profile, this.providers, tx);
-      return { bid: myBidSummary(reloaded, request, origin, null) };
+      return {
+        bid: myBidSummary(reloaded, request, origin, null),
+        seekerUserId: request.seekerUserId,
+      };
     });
+    this.changes?.notify('jobs', providerUserId, committed.seekerUserId);
+    return { bid: committed.bid };
   }
 }
 

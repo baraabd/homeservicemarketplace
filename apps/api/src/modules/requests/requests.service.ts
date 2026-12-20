@@ -20,6 +20,7 @@ import { AddressRepository } from '../../infrastructure/persistence/addresses/ad
 import { ServiceCategoryRepository } from '../../infrastructure/persistence/services/service-category.repository';
 import { ServiceRequestRepository } from '../../infrastructure/persistence/requests/service-request.repository';
 import { ServiceRequestEventRepository } from '../../infrastructure/persistence/requests/service-request-event.repository';
+import { MarketplaceWriteAdmission } from '../../infrastructure/prisma/marketplace-write-admission';
 import { TransactionRunner } from '../../infrastructure/prisma/transaction.runner';
 import { AppError } from '../../shared/errors/app-error';
 import type { ServiceRequestWithCategory } from '../../infrastructure/persistence/requests/service-request.repository';
@@ -35,6 +36,8 @@ import {
 import { APPROVED_CURRENCY_SCALES } from '@homeservicemarketplace/contracts';
 import { CertifiedDirectoryService } from './certified-directory.service';
 import { RequestIntakeService } from '../request-intake/request-intake.service';
+import { RequestAvailableAudience } from './outbox/request-available.handler';
+import { ResourceChangeService } from '../resource-change.service';
 
 // Default page size when the query carries no explicit limit. Matches
 // the upper bound on the addresses module for consistency.
@@ -63,6 +66,10 @@ export class RequestsService {
     // always supplies this service; intake-bearing calls fail closed without it.
     @Optional() private readonly intakes?: RequestIntakeService,
     @Optional() private readonly directory?: CertifiedDirectoryService,
+    @Optional() private readonly changes?: ResourceChangeService,
+    @Optional() private readonly audience?: RequestAvailableAudience,
+    @Optional()
+    private readonly writes: MarketplaceWriteAdmission = new MarketplaceWriteAdmission(),
   ) {}
 
   // ─── list ──────────────────────────────────────────────────────────────────
@@ -96,7 +103,16 @@ export class RequestsService {
   // timeline event happen atomically. If any step fails the whole thing
   // rolls back, so a request never lives without a REQUEST_CREATED event
   // and never references an address the seeker doesn't own.
-  async create(
+  create(seekerUserId: string, input: CreateServiceRequestRequest): Promise<ServiceRequestSummary> {
+    return this.writes.run(
+      input.targetProviderHandle
+        ? `target:${input.targetProviderHandle.toLowerCase()}`
+        : `seeker:${seekerUserId}`,
+      () => this.publishRequest(seekerUserId, input),
+    );
+  }
+
+  private async publishRequest(
     seekerUserId: string,
     input: CreateServiceRequestRequest,
   ): Promise<ServiceRequestSummary> {
@@ -162,6 +178,7 @@ export class RequestsService {
     this.assertNotInThePast(input.scheduledAt ?? null);
 
     let created: ServiceRequestWithCategory;
+    let inserted = false;
     try {
       created = await this.tx.run(async (tx) => {
         await this.requirePublicationAccess(seekerUserId, tx);
@@ -278,6 +295,7 @@ export class RequestsService {
           tx,
         );
 
+        inserted = true;
         return row;
       });
     } catch (error) {
@@ -294,6 +312,7 @@ export class RequestsService {
       throw error;
     }
 
+    if (inserted) this.changes?.notify('jobs', seekerUserId);
     return toSummary(created);
   }
 
@@ -328,6 +347,8 @@ export class RequestsService {
     // request whose time has already passed must still be possible.
     if (input.scheduledAt !== undefined) this.assertNotInThePast(input.scheduledAt);
 
+    let prior: { scope: ServiceRequestWithCategory; eventId: string } | undefined;
+    let rematch = false;
     const updated = await this.tx.run(async (tx) => {
       // K04 — lock, THEN read. The state checked below must be the state the
       // write lands on: an acceptance or cancellation that commits between an
@@ -444,21 +465,44 @@ export class RequestsService {
         // database-level backstop if a future writer skips the lock.
         throw new AppError('CONFLICT', 'This request is no longer editable.', 409);
       }
-      await this.events.create(
-        {
-          requestId,
-          actorUserId: seekerUserId,
-          type: ServiceRequestEventType.REQUEST_UPDATED,
-          metadata: { changed: changedFields },
-        },
-        tx,
-      );
       const reloaded = await this.requests.findOwned(requestId, seekerUserId, tx);
       if (!reloaded) {
         throw new AppError('NOT_FOUND', 'Request not found.', 404);
       }
+      // Compare stored matching columns, not patch keys. Editing an address
+      // label or rescheduling an already scheduled job does not widen its feed.
+      rematch =
+        !reloaded.targetProviderId &&
+        !!reloaded.categoryId &&
+        (existing.categoryId !== reloaded.categoryId ||
+          existing.locationCityKey !== reloaded.locationCityKey ||
+          existing.locationLat !== reloaded.locationLat ||
+          existing.locationLng !== reloaded.locationLng ||
+          (!existing.scheduledAt && !!reloaded.scheduledAt));
+      const event = await this.events.create(
+        {
+          requestId,
+          actorUserId: seekerUserId,
+          type: ServiceRequestEventType.REQUEST_UPDATED,
+          metadata: {
+            changed: changedFields,
+            ...(rematch ? { marketplaceScopeChanged: true } : {}),
+          },
+        },
+        tx,
+      );
+      prior = { scope: existing, eventId: event.id };
       return reloaded;
     });
+    if (prior) {
+      this.changes?.notify('jobs', seekerUserId);
+      this.changes?.requestChanged(
+        requestId,
+        [seekerUserId],
+        rematch ? this.audience : undefined,
+        this.audience && { ...prior, matcher: this.audience },
+      );
+    }
     return toSummary(updated);
   }
 
@@ -502,6 +546,13 @@ export class RequestsService {
       }
       return reloaded;
     });
+    this.changes?.notify('jobs', seekerUserId);
+    this.changes?.requestChanged(
+      requestId,
+      [seekerUserId],
+      undefined,
+      this.audience && { scope: updated, matcher: this.audience },
+    );
     return toSummary(updated);
   }
 
@@ -571,6 +622,13 @@ export class RequestsService {
       }
       return reloaded;
     });
+    this.changes?.notify('jobs', seekerUserId);
+    this.changes?.requestChanged(
+      requestId,
+      [seekerUserId],
+      undefined,
+      this.audience && { scope: updated, matcher: this.audience },
+    );
     return toSummary(updated);
   }
 
