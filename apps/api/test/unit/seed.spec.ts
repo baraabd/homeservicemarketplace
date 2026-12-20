@@ -82,8 +82,7 @@ describe('seed() production guard', () => {
 //     ADVICE AND NOT A COUNTRY REQUIREMENT, against which real providers would
 //     then be judged.
 //
-// `isProductionSeedTarget` gates both on NODE_ENV alone. There is now no
-// combination of environment variables that puts either into production.
+// Either deployment label disables both kinds of development fixtures.
 
 describe('isProductionSeedTarget — the second gate', () => {
   it('is true in production even WITH ALLOW_PROD_SEED set', () => {
@@ -98,14 +97,21 @@ describe('isProductionSeedTarget — the second gate', () => {
   });
 
   it('is false everywhere the dev data belongs', () => {
-    for (const NODE_ENV of ['development', 'test', 'staging', undefined]) {
+    for (const NODE_ENV of ['development', 'test', undefined]) {
       expect(isProductionSeedTarget({ NODE_ENV } as NodeJS.ProcessEnv)).toBe(false);
     }
   });
 
-  it('reads NODE_ENV and nothing else', () => {
-    // Not the database URL, not a hostname, not a branch name. One input, so
-    // there is one thing to get right when deploying.
+  it.each([
+    { NODE_ENV: 'staging' },
+    { APP_ENV: 'staging', NODE_ENV: 'development' },
+    { APP_ENV: 'prod', NODE_ENV: 'test' },
+    { APP_ENV: 'production' },
+  ])('does not seed active fixture accounts for %p', (env) => {
+    expect(isProductionSeedTarget({ ...env, ALLOW_PROD_SEED: 'true' })).toBe(true);
+  });
+
+  it('ignores a local-looking database URL', () => {
     expect(
       isProductionSeedTarget({
         NODE_ENV: 'production',

@@ -35,6 +35,18 @@ afterEach(() => {
 });
 
 describe('Provider activity', () => {
+  it('opens decision history without querying activity if no sections were granted', async () => {
+    const history = '/v1/admin/providers/provider-1/review/history';
+    mock.onGet(history).reply(200, empty);
+    setup([]);
+    expect(screen.getByRole('button', { name: 'Decision history' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await waitFor(() => expect(mock.history.get.map((r) => r.url)).toEqual([history]));
+    expect(screen.queryByRole('button', { name: 'Bookings' })).not.toBeInTheDocument();
+  });
+
   it('only requests the selected section and routes portfolio to the original dossier', async () => {
     setup(['bookings', 'bids']);
     expect(await screen.findByText('No records in this section.')).toBeInTheDocument();
@@ -49,27 +61,23 @@ describe('Provider activity', () => {
 
   it('loads one conversation on explicit selection and removes its content on denial', async () => {
     const createdAt = '2026-01-01T12:00:00Z';
-    mock
-      .onGet(path + 'conversations')
-      .reply(200, {
-        ...empty,
-        items: [{ id: 'room', kind: 'conversations', messageCount: 1, createdAt }],
-      });
+    mock.onGet(path + 'conversations').reply(200, {
+      ...empty,
+      items: [{ id: 'room', kind: 'conversations', messageCount: 1, createdAt }],
+    });
     const room = path + 'conversations/room/messages';
-    mock
-      .onGet(room)
-      .replyOnce(200, {
-        ...empty,
-        items: [
-          {
-            id: 'message',
-            kind: 'messages',
-            body: 'Private message',
-            senderRole: 'PROVIDER',
-            createdAt,
-          },
-        ],
-      });
+    mock.onGet(room).replyOnce(200, {
+      ...empty,
+      items: [
+        {
+          id: 'message',
+          kind: 'messages',
+          body: 'Private message',
+          senderRole: 'PROVIDER',
+          createdAt,
+        },
+      ],
+    });
     mock.onGet(room).reply(403);
     const client = setup(['bookings', 'conversations']);
     fireEvent.click(screen.getByRole('button', { name: 'Conversations' }));

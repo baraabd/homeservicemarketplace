@@ -32,8 +32,8 @@ const NBSP = String.fromCharCode(0xa0);
 
 const RANGE_OPTIONS: ReadonlyArray<{ key: string; days: number; en: string; ar: string }> = [
   { key: '7d', days: 7, en: '7d', ar: '٧ أيام' },
-  { key: '30d', days: 30, en: '30d', ar: '٣٠ يوم' },
-  { key: '90d', days: 90, en: '90d', ar: '٩٠ يوم' },
+  { key: '30d', days: 30, en: '30d', ar: '٣٠ يومًا' },
+  { key: '90d', days: 90, en: '90d', ar: '٩٠ يومًا' },
 ];
 
 function rangeFor(days: number): AnalyticsDateRangeQuery {
@@ -151,7 +151,7 @@ export function DashboardOverview({ lang }: { lang: string }) {
         </h2>
         <div
           className="flex bg-slate-100 dark:bg-slate-700 rounded-full p-0.5"
-          role="tablist"
+          role="group"
           aria-label={L.range}
         >
           {RANGE_OPTIONS.map((r) => {
@@ -159,12 +159,13 @@ export function DashboardOverview({ lang }: { lang: string }) {
             return (
               <button
                 key={r.key}
-                role="tab"
                 type="button"
                 onClick={() => setRangeKey(r.key)}
-                aria-selected={active}
+                aria-pressed={active}
                 className={`min-h-11 px-3 py-1 rounded-full transition-colors ${
-                  active ? 'bg-white dark:bg-slate-900 text-blue-600 shadow-sm' : 'text-slate-500'
+                  active
+                    ? 'bg-white dark:bg-slate-900 text-blue-700 dark:text-blue-300 shadow-sm'
+                    : 'text-slate-600 dark:text-slate-200'
                 }`}
                 style={{ fontSize: '13px', fontWeight: 700 }}
               >

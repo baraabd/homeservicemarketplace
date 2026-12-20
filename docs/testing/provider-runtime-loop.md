@@ -34,21 +34,12 @@ elsewhere in the repo's e2e + integration suites).
      <http://localhost:8025> → `POST /v1/auth/verify-email`). When
      `AUTH_REQUIRE_EMAIL_VERIFICATION=false` in `.env`, registration
      auto-activates.
-   - **Provider:** same sign-up, then
-     `POST /v1/me/provider/upgrade` with the seeker's bearer to add
-     the `provider` role.
-   - **Admin:** the `admin` role is not exposed via a public
-     endpoint. Run a one-time Prisma update against your local DB:
+   - **Provider:** create a separate account, upgrade to the provider role, complete the onboarding wizard and submit the application. An independent administrator must complete the full review. The provider also needs current work access and a paid subscription for the test market.
+   - **Admin:** use an existing local administrator. To bootstrap a separate verified operator on a disposable development database, build the database package and run the operator command with the actual email address. Sign in again after the grant.
 
      ```sh
-     # from packages/database, with .env DATABASE_URL set
-     pnpm prisma db execute --stdin <<'SQL'
-       INSERT INTO "UserRole" ("userId", "roleId")
-       SELECT u.id, r.id
-       FROM "User" u, "Role" r
-       WHERE u.email = '<your-admin-email>' AND r.name = 'admin'
-       ON CONFLICT DO NOTHING;
-     SQL
+     pnpm --filter @homeservicemarketplace/database build
+     pnpm --filter @homeservicemarketplace/database grant:admin operator@example.test
      ```
 
 3. **Three bearer tokens** captured. The Postman collection's

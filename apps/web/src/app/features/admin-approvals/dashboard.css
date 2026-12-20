@@ -20,7 +20,7 @@
 .stats-grid {
   display: grid;
   gap: 14px;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 .stats-link {
   display: grid;
@@ -69,6 +69,7 @@
 .stats-link span:not(.stats-icon) {
   grid-column: 1/-1;
   align-self: start;
+  overflow-wrap: anywhere;
 }
 .stats-link:hover {
   border-color: var(--ar-accent);
@@ -92,9 +93,13 @@
 .admin-stats a.stats-value:hover {
   border-color: var(--ar-accent);
 }
+@media (min-width: 960px) {
+  .stats-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
 @media (max-width: 520px) {
   .stats-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px;
   }
   .stats-link {

@@ -224,7 +224,7 @@ export default function ProviderActivity({
   review: AdminProviderReview;
   lang: ReviewLanguage;
 }) {
-  const [selected, setSelected] = useState<Section>('bookings');
+  const [selected, setSelected] = useState<Section>(review.permissions.activity?.[0] ?? 'history');
   const location = useLocation();
   const params = new URLSearchParams(location.search);
   params.delete('tab');

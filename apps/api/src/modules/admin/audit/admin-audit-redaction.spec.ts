@@ -56,6 +56,22 @@ describe('redactSensitive', () => {
     expect(out).toEqual([{ token: '<redacted>' }, { ok: 'v' }]);
   });
 
+  it('covers storage key variants, signed links and primitive strings in nested arrays', () => {
+    const data = {
+      storage_key: 'private',
+      'private-key': 'sensitive',
+      signed_url: 'private',
+      attempts: [['Bearer abc', 'https://example.test/a?X-Amz-Signature=example', 'ok']],
+    };
+    expect(redactSensitive(data)).toEqual({
+      storage_key: '<redacted>',
+      'private-key': '<redacted>',
+      signed_url: '<redacted>',
+      attempts: [['<redacted>', '<redacted>', 'ok']],
+    });
+    expect(data.storage_key).toBe('private');
+  });
+
   it('passes through primitives unchanged', () => {
     expect(redactSensitive(42)).toBe(42);
     expect(redactSensitive('hello')).toBe('hello');
@@ -68,10 +84,6 @@ describe('redactSensitive', () => {
       authorization: 'Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.foo.bar',
       shortSafe: 'Bearer',
     });
-    // The bearer-prefixed long string must be redacted (the key
-    // doesn't match the sensitive regex on its own, but the value
-    // does — long form). The short "Bearer" string passes through
-    // because it's < 32 chars (doesn't look like an actual token).
     expect((out as Record<string, string>).authorization).toBe('<redacted>');
     expect((out as Record<string, string>).shortSafe).toBe('Bearer');
   });

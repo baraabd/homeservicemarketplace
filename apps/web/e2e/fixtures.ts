@@ -319,9 +319,10 @@ export async function stubApi(page: Page, options: StubOptions = {}): Promise<vo
         series: [
           {
             currency: 'SAR',
+            amountScale: 2,
             buckets: [
-              { date: '2026-08-01', bookedValue: 100, completedBookings: 1 },
-              { date: '2026-08-02', bookedValue: 250, completedBookings: 2 },
+              { date: '2026-08-01', bookedValue: 10_000, completedBookings: 1 },
+              { date: '2026-08-02', bookedValue: 25_000, completedBookings: 4 },
             ],
           },
         ],
@@ -356,9 +357,10 @@ const ANALYTICS_OVERVIEW = {
   revenueByCurrency: [
     {
       currency: 'SAR',
-      bookedValueLifetime: 1200,
+      amountScale: 2,
+      bookedValueLifetime: 120_000,
       completedLifetime: 12,
-      bookedValueWithinRange: 350,
+      bookedValueWithinRange: 35_000,
       completedWithinRange: 5,
     },
   ],

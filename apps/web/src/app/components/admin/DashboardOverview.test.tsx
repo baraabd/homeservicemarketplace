@@ -291,7 +291,9 @@ describe('AdminDashboard — DashboardOverview (Sprint 6.4)', () => {
     renderAdmin();
     await waitFor(() => expect(overviewParams.length).toBeGreaterThanOrEqual(1));
     const initial = overviewParams.length;
-    fireEvent.click(screen.getByRole('tab', { name: /^7d|^٧ أيام/i }));
+    const week = screen.getByRole('button', { name: /^7d|^٧ أيام/i });
+    fireEvent.click(week);
+    expect(week).toHaveAttribute('aria-pressed', 'true');
     await waitFor(() => expect(overviewParams.length).toBeGreaterThan(initial));
     // The new request must carry distinct `from` and `to` strings.
     const last = overviewParams[overviewParams.length - 1];

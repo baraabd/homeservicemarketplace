@@ -1,6 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, type TestInfo } from '@playwright/test';
 import {
+  adminProviderRows,
   EMPTY_SUPPORT_SUMMARY,
   expectNoHorizontalPageOverflow,
   seedLanguage,
@@ -13,7 +14,25 @@ import {
 const COUNTS = { all: 8, pendingReview: 2, draft: 1, active: 3, returned: 1, suspended: 1 };
 async function prepare(page: Page, lang: 'en' | 'ar') {
   await seedLanguage(page, lang);
-  await stubApi(page, { me: signedInAdmin() });
+  const template = adminProviderRows().find((row) => row.status === 'PENDING_REVIEW')!;
+  const names =
+    lang === 'ar' ? ['أحمد الخطيب', 'نور الحسن'] : ['Ahmad Al Khatib', 'Nour Al Hassan'];
+  const items = names.map((displayName, index) => ({
+    ...template,
+    displayName,
+    id: `applicant-${index}`,
+    initials: displayName
+      .split(' ')
+      .map((word) => word[0])
+      .join(''),
+    email: `applicant${index}@example.test`,
+  }));
+  await stubApi(page, {
+    me: signedInAdmin(),
+    extra: {
+      '/admin/providers?': { items, counts: COUNTS, total: items.length, nextCursor: null },
+    },
+  });
   let failed = false;
   const queueReads: string[] = [];
   page.on('request', (request) => {
@@ -40,6 +59,12 @@ async function prepare(page: Page, lang: 'en' | 'ar') {
       failed = true;
     },
   };
+}
+
+async function capture(page: Page, info: TestInfo, name: string) {
+  const path = info.outputPath(`${name}.png`);
+  await page.screenshot({ path, fullPage: true, animations: 'disabled' });
+  await info.attach(name, { path, contentType: 'image/png' });
 }
 
 for (const lang of ['en', 'ar'] as const) {
@@ -87,17 +112,13 @@ for (const lang of ['en', 'ar'] as const) {
         const size = await primary.boundingBox();
         expect(size?.height).toBeGreaterThanOrEqual(44);
         await page.evaluate(() => window.scrollTo(0, 0));
-        const path = testInfo.outputPath(`approval-center-${lang}-${theme}-${width}.png`);
-        await page.screenshot({ path, fullPage: true, animations: 'disabled' });
-        await testInfo.attach(`approval-center-${lang}-${theme}-${width}`, {
-          path,
-          contentType: 'image/png',
-        });
+        await capture(page, testInfo, `approval-center-${lang}-${theme}-${width}`);
       }
       expect(queueReads).toEqual([]);
       await primary.click();
       await expect(page).toHaveURL(/\/admin\/reviews$/);
       await expect(page.getByTestId('admin-review-directory')).toBeVisible();
+      await expect(page.getByTestId('provider-row-applicant-0')).toBeVisible();
       await page.setViewportSize({ width: widths[0], height: 900 });
       await expect(page.getByTestId('section-nav-reviews')).toHaveAttribute('aria-current', 'page');
       const navigation = page.getByRole('navigation', {
@@ -109,10 +130,7 @@ for (const lang of ['en', 'ar'] as const) {
       await expect(activity).toBeFocused();
       expect((await activity.boundingBox())?.height).toBeGreaterThanOrEqual(44);
       await expectNoHorizontalPageOverflow(page);
-      await testInfo.attach(`provider-center-${lang}-${theme}-${widths[0]}`, {
-        body: await page.screenshot({ animations: 'disabled' }),
-        contentType: 'image/png',
-      });
+      await capture(page, testInfo, `provider-center-${lang}-${theme}-${widths[0]}`);
       await page.goBack();
       await expect(center).toBeVisible();
       await page.reload();
