@@ -305,8 +305,7 @@ export class RealtimeGateway
     const identity = await this.identities.resolve(claims.sub);
     // Current technical-only membership stays in the isolated console. Dual
     // administrators still need fresh permissions before joining admin rooms.
-    if (identity.roles.includes('technical') && !identity.roles.includes('admin'))
-      throw new Error('Forbidden technical session');
+    if (isTechnicalWithoutAdmin(identity.roles)) throw new Error('Forbidden technical session');
     const transport = realtimeTransport(this.server);
     if (!transport?.isReady()) return this.reject(client, 'REALTIME_UNAVAILABLE');
     if (!(await transport.reserve(claims.sub, client.id))) {
@@ -437,7 +436,7 @@ export class RealtimeGateway
     }
     if (!this.transportReady()) return { ok: false, code: 'REALTIME_UNAVAILABLE' };
     const conversationId = body?.conversationId;
-    if (typeof conversationId !== 'string' || !/^[a-zA-Z0-9_-]{1,128}$/.test(conversationId)) {
+    if (!validRoomId(conversationId)) {
       return { ok: false, code: 'VALIDATION_ERROR' };
     }
     if (Date.now() - data.subscriptionWindowAt >= 60_000) {
@@ -488,7 +487,7 @@ export class RealtimeGateway
     const data = client.data as SocketData | undefined;
     if (!data?.userId) return { ok: false, code: 'AUTH_INVALID_CREDENTIALS' };
     if (!this.transportReady()) return { ok: false, code: 'REALTIME_UNAVAILABLE' };
-    if (!validSupportId(body?.ticketId)) return { ok: false, code: 'VALIDATION_ERROR' };
+    if (!validRoomId(body?.ticketId)) return { ok: false, code: 'VALIDATION_ERROR' };
     if (Date.now() - data.subscriptionWindowAt >= 60_000) {
       data.subscriptionWindowAt = Date.now();
       data.subscriptionCount = 0;
@@ -535,7 +534,7 @@ export class RealtimeGateway
     @ConnectedSocket() client: Socket,
     @MessageBody() body: SubscribeToSupportTicketPayload,
   ): Promise<{ ok: boolean }> {
-    if (!validSupportId(body?.ticketId)) return { ok: false };
+    if (!validRoomId(body?.ticketId)) return { ok: false };
     const room = supportTicketRoom(body.ticketId);
     const data = client.data as Partial<SocketData>;
     // A client may navigate away before authorization/ACK completes. Cancel
@@ -557,7 +556,7 @@ export class RealtimeGateway
     if (!data?.userId) return { ok: false, code: 'AUTH_INVALID_CREDENTIALS' };
     if (!this.transportReady()) return { ok: false, code: 'REALTIME_UNAVAILABLE' };
     if (
-      !validSupportId(body?.ticketId) ||
+      !validRoomId(body?.ticketId) ||
       typeof body.isTyping !== 'boolean' ||
       !['REQUESTER', 'SUPPORT'].includes(body.authorRole)
     )
@@ -617,7 +616,7 @@ export class RealtimeGateway
       const value = event.payload as Partial<SupportTypingPayload> | null;
       if (
         !value ||
-        !validSupportId(value.ticketId) ||
+        !validRoomId(value.ticketId) ||
         room !== supportTicketRoom(value.ticketId) ||
         typeof value.isTyping !== 'boolean' ||
         !['REQUESTER', 'SUPPORT'].includes(value.authorRole ?? '') ||
@@ -638,12 +637,13 @@ export class RealtimeGateway
       return (
         room === userRoom(userId) &&
         event.userId === userId &&
-        validSupportId(ticketId) &&
+        validRoomId(ticketId) &&
         this.supportGate.mayRead(userId, ticketId)
       );
     }
-    if (room.startsWith('conversation:')) {
-      return (await this.conversationReceipt(userId, room.slice(13))).allowed;
+    if (event.type === 'message.created' || room.startsWith('conversation:')) {
+      const id = conversationDeliveryId(room, event);
+      return id !== null && (await this.conversationReceipt(userId, id)).allowed;
     }
     if (room === ADMIN_ROOM) {
       const identity = await this.identities.resolve(userId);
@@ -659,10 +659,6 @@ export class RealtimeGateway
     if (room !== userRoom(userId) || event.userId !== userId) return false;
     if (event.type === 'request.available')
       return (await this.identities.resolve(userId)).mayViewMarketplace;
-    if (event.type === 'message.created') {
-      const id = (event.payload as { conversationId?: unknown } | null)?.conversationId;
-      return typeof id === 'string' && (await this.conversationReceipt(userId, id)).allowed;
-    }
     // Notifications remain the owner's durable feed, including decisions that
     // explain lost provider access; this mirrors NotificationsController.
     return true;
@@ -772,6 +768,10 @@ export class RealtimeGateway
               }
               data.leaseValidUntil = Date.now() + LOCAL_LEASE_VALIDITY_MS;
               const identity = await this.identities.resolve(data.userId);
+              // Apply the same account boundary as admission even when a
+              // replica missed the role-change disconnect notification.
+              if (isTechnicalWithoutAdmin(identity.roles))
+                return this.reject(client, 'AUTH_INVALID_CREDENTIALS');
               if (!hasAdminAccess(identity.roles, identity.permissions))
                 await client.leave(ADMIN_ROOM);
               if (!hasSupportRead(identity.roles, identity.permissions))
@@ -792,7 +792,24 @@ export class RealtimeGateway
   }
 }
 
-function validSupportId(value: unknown): value is string {
+function isTechnicalWithoutAdmin(roles: readonly string[]): boolean {
+  return roles.includes('technical') && !roles.includes('admin');
+}
+
+// The conversation publisher sends message content only to the thread.
+// Personal Socket.IO and SSE feeds receive an ID-only inbox refresh hint.
+function conversationDeliveryId(room: string, event: Partial<RealtimeEvent>): string | null {
+  if (event.type !== 'message.created') return null;
+  const payload = event.payload as Partial<SubscribeToConversationPayload> | null;
+  if (!payload || !validRoomId(payload.conversationId)) return null;
+  const id = payload.conversationId;
+  if (event.userId === null) return room === `conversation:${id}` ? id : null;
+  if (!event.userId || room !== userRoom(event.userId)) return null;
+  const keys = Object.keys(payload);
+  return keys.length === 1 && keys[0] === 'conversationId' ? id : null;
+}
+
+function validRoomId(value: unknown): value is string {
   return typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value);
 }
 
@@ -801,6 +818,10 @@ function validEnvelope(room: unknown, event: unknown): room is string {
     return false;
   const envelope = event as Partial<RealtimeEvent>;
   if (envelope.v !== 1 || typeof envelope.type !== 'string') return false;
+  // Drop misrouted broadcasts before queueing. They say nothing about a
+  // recipient's membership and must not evict an authorized subscriber.
+  if (room.startsWith('conversation:') && conversationDeliveryId(room, envelope) === null)
+    return false;
   try {
     return Buffer.byteLength(JSON.stringify(event)) <= MAX_REALTIME_PAYLOAD_BYTES;
   } catch {

@@ -48,6 +48,8 @@ export interface StoredReceipt {
   declaredMimeType: string;
 }
 
+type ReceiptReadPurpose = 'preview' | 'analysis' | 'owner';
+
 function unavailable(reason: string) {
   return new AppError('DEPENDENCY_UNAVAILABLE', 'Private receipt processing is unavailable.', 503, {
     reason,
@@ -173,7 +175,8 @@ export class ShamCashReceiptService {
     if (!manual) await this.audit.record({ type: 'MONEY_RECEIPT_SCANNED', userId, metadata }, tx);
   }
 
-  private async readable(tx: PrismaTx, userId: string, own: boolean, id: string) {
+  private async readable(tx: PrismaTx, userId: string, purpose: ReceiptReadPurpose, id: string) {
+    const own = purpose === 'owner';
     if (!own && !(await hasCurrentAdminMembership(tx, userId))) throw missingProof();
     const receipt = await tx.moneyManualReceiptVersion.findFirst({
       where: {
@@ -219,6 +222,16 @@ export class ShamCashReceiptService {
       receipt?.paymentIntent.providerProfile.userId !== asset.ownerUserId
     )
       throw missingProof();
+    // Authorize OCR before opening a private stream and again before releasing
+    // its bytes. Recognition never counts as a financial inspection.
+    if (purpose === 'analysis') {
+      if (asset.scanState !== 'CLEAN') throw conflict('MANUAL_REVIEW_REQUIRED');
+      const viewed = await tx.moneyManualReceiptInspection.findFirst({
+        where: { reviewerUserId: userId, receiptId: receipt.id, sha256: asset.sha256 },
+        select: { id: true },
+      });
+      if (!viewed) throw conflict('INSPECTION_REQUIRED');
+    }
     return {
       receiptId: receipt.id,
       asset,
@@ -235,19 +248,28 @@ export class ShamCashReceiptService {
     return this.read(userId, id, 'owner');
   }
 
-  private async read(userId: string, id: string, purpose: 'preview' | 'analysis' | 'owner') {
-    const own = purpose === 'owner';
-    const initial = await this.transactions.run((tx) => this.readable(tx, userId, own, id));
+  private async read(userId: string, id: string, purpose: ReceiptReadPurpose) {
+    const initial = await this.transactions.run((tx) => this.readable(tx, userId, purpose, id));
     const bytes = await readReceiptBytes(this.objects, initial.asset).catch(() => {
       throw missingProof();
     });
     await this.transactions.run(async (tx) => {
       // Re-read live membership and the evidence after a possibly slow private storage read.
-      const current = await this.readable(tx, userId, own, id);
-      if (current.sha256 !== initial.sha256 || current.receiptId !== initial.receiptId)
+      const current = await this.readable(tx, userId, purpose, id);
+      if (
+        current.sha256 !== initial.sha256 ||
+        current.receiptId !== initial.receiptId ||
+        current.asset.id !== initial.asset.id ||
+        current.asset.ownerUserId !== initial.asset.ownerUserId ||
+        current.asset.storageKey !== initial.asset.storageKey ||
+        current.asset.sizeBytes !== initial.asset.sizeBytes ||
+        current.asset.scanState !== initial.asset.scanState ||
+        current.contentType !== initial.contentType
+      )
         throw missingProof();
+      if (purpose === 'analysis') return;
       // A provider opening their own proof can never satisfy reviewer inspection.
-      if (own) {
+      if (purpose === 'owner') {
         await this.audit.record(
           {
             type: 'MONEY_RECEIPT_VIEWED',
@@ -260,17 +282,6 @@ export class ShamCashReceiptService {
           },
           tx,
         );
-        return;
-      }
-      if (purpose === 'analysis') {
-        if (current.asset.scanState !== 'CLEAN') throw conflict('MANUAL_REVIEW_REQUIRED');
-        // Recognition is never a substitute for opening the image. A failed
-        // OCR request must not record a financial inspection for approval.
-        const viewed = await tx.moneyManualReceiptInspection.findFirst({
-          where: { reviewerUserId: userId, receiptId: current.receiptId, sha256: current.sha256 },
-          select: { id: true },
-        });
-        if (!viewed) throw conflict('INSPECTION_REQUIRED');
         return;
       }
       const inspection = await tx.moneyManualReceiptInspection.create({

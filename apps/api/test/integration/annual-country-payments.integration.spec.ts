@@ -832,6 +832,33 @@ describeDatabase('Country-specific annual purchases (HTTP, private storage and P
       ).toBe(0);
       const competing = await Promise.all([approve(), approve()]);
       expect(competing.map((r) => r.status).sort()).toEqual([200, 409]);
+      // The one successful response must correspond to one inspected decision,
+      // one claimed settlement and a posted subscription for the actual owner.
+      const purchase = await db.prisma.moneyPaymentIntent.findUniqueOrThrow({
+        where: { id },
+        select: {
+          manualDecisions: { select: { id: true, action: true, reviewerUserId: true } },
+          manualSettlementClaim: { select: { decisionId: true } },
+          confirmation: {
+            select: {
+              amountMinor: true,
+              currency: true,
+              ledgerTransaction: { select: { status: true } },
+              period: { select: { subscription: { select: { providerProfileId: true } } } },
+            },
+          },
+        },
+      });
+      expect(purchase.manualDecisions).toEqual([
+        { id: expect.any(String), action: 'APPROVED', reviewerUserId: reviewer },
+      ]);
+      expect(purchase.manualSettlementClaim?.decisionId).toBe(purchase.manualDecisions[0]!.id);
+      expect(purchase.confirmation).toEqual({
+        amountMinor: BigInt(Math.round(gold.annualPriceUsd * 100)),
+        currency: 'USD',
+        ledgerTransaction: { status: 'POSTED' },
+        period: { subscription: { providerProfileId: manualOwner } },
+      });
       await paused(0);
       const approved = (await api.get(history).set(owner).expect(200)).body;
       expect(approved).toMatchObject({

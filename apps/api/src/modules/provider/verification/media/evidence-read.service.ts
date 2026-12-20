@@ -72,6 +72,10 @@ export class EvidenceReadService {
           select: {
             id: true,
             storageKey: true,
+            verificationCaseId: true,
+            ownerUserId: true,
+            purpose: true,
+            uploadCompletedAt: true,
             visibility: true,
             scanState: true,
             deletedAt: true,
@@ -101,6 +105,7 @@ export class EvidenceReadService {
       actorUserId: input.actorUserId,
       actorHasEvidenceViewPermission: input.actorHasEvidenceViewPermission,
       ownerUserId: doc.case.providerProfile?.userId ?? null,
+      upload: doc.mediaAsset,
       visibility: doc.mediaAsset.visibility,
       scanState: doc.mediaAsset.scanState,
       evidenceDeletedAt: doc.mediaAsset.deletedAt,

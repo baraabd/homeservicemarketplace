@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { spawnSync } from 'node:child_process';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { REPOSITORY, POLICY, FIELDS, metadataProblems, acceptanceProblems, allPages, collectSnapshot } from './pr-acceptance.mjs';
+import { REPOSITORY, POLICY, FIELDS, metadataProblems, acceptanceProblems, allPages, collectSnapshot, writeAcceptanceReport } from './pr-acceptance.mjs';
 
 const headSha = 'a'.repeat(40);
 const baseSha = 'b'.repeat(40);
@@ -225,4 +225,31 @@ test('unrelated similarly named checks cannot replace the official security resu
   const snapshot = fixture();
   snapshot.codeScanning.push({ ...snapshot.codeScanning[0], id: 999, app: { id: 42, slug: 'unrelated-app' }, conclusion: 'failure' });
   assert.deepEqual(check(snapshot), []);
+});
+
+test('CLI receipts contain only the local target and decision, including for blocked runs', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'hsm-receipt-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const snapshot = fixture();
+  snapshot.pr.body += '\nPRIVATE_PR_TEXT';
+  snapshot.after.body = snapshot.pr.body;
+  snapshot.details[1].jobs[0].extra = 'PRIVATE_JOB_METADATA';
+  const file = join(directory, 'report.json');
+  const passed = await writeAcceptanceReport(file, snapshot, 17, headSha, now);
+  assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), {
+    schemaVersion: 2, repository: REPOSITORY, prNumber: 17, headSha,
+    evaluatedAt: new Date(now).toISOString(), technicalAcceptance: 'PASS',
+    protectionAcceptance: 'NOT_EVALUATED', errors: [],
+  });
+  if (process.platform !== 'win32') assert.equal((await stat(file)).mode & 0o077, 0);
+  snapshot.runs[0].conclusion = 'failure';
+  await assert.rejects(writeAcceptanceReport(file, snapshot, 17, headSha, now), { code: 'EEXIST' });
+  assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), passed);
+  const blocked = join(directory, 'blocked.json');
+  await writeAcceptanceReport(blocked, snapshot, 17, headSha, now);
+  const raw = await readFile(blocked, 'utf8');
+  assert.doesNotMatch(raw, /PRIVATE_|"snapshot"/u);
+  assert.equal(JSON.parse(raw).technicalAcceptance, 'BLOCKED');
+  assert.ok(JSON.parse(raw).errors.length > 0);
+  await assert.rejects(writeAcceptanceReport(join(directory, 'invalid.txt'), snapshot, 17, headSha, now));
 });

@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import type { AccountStatus } from '@homeservicemarketplace/database';
 
 import type {
@@ -104,6 +105,11 @@ describe('SessionValidationService.assertSessionActive', () => {
       await expect(service.assertSessionActive(claims)).rejects.toMatchObject(OPAQUE_401);
     });
 
+    it('rejects an invalid expiration value', async () => {
+      const { service } = build(makeSession({ expiresAt: new Date(Number.NaN) }));
+      await expect(service.assertSessionActive(claims)).rejects.toMatchObject(OPAQUE_401);
+    });
+
     it('rejects a session expiring exactly now (boundary is exclusive)', async () => {
       const { service } = build(makeSession({ expiresAt: new Date(NOW) }));
       await expect(service.assertSessionActive(claims)).rejects.toMatchObject(OPAQUE_401);
@@ -143,6 +149,11 @@ describe('SessionValidationService.assertSessionActive', () => {
       await expect(service.assertSessionActive(claims)).rejects.toMatchObject(OPAQUE_401);
     });
 
+    it('binds the standing record to the authenticated session owner', async () => {
+      const { service } = build(makeSession({ user: { ...makeSession().user!, id: 'other' } }));
+      await expect(service.assertSessionActive(claims)).rejects.toMatchObject(OPAQUE_401);
+    });
+
     it('rejects when the owning user row is missing entirely', async () => {
       const { service } = build(makeSession({ user: null }));
       await expect(service.assertSessionActive(claims)).rejects.toMatchObject(OPAQUE_401);
@@ -154,6 +165,7 @@ describe('SessionValidationService.assertSessionActive', () => {
       ['missing userId', { ...claims, userId: '' }],
       ['missing sessionId', { ...claims, sessionId: '' }],
       ['missing jti', { ...claims, jti: '' }],
+      ['blank sessionId', { ...claims, sessionId: '   ' }],
     ])('rejects a token with %s without touching the database', async (_label, bad) => {
       const { service, findByIdWithUserStanding } = build(makeSession());
       await expect(service.assertSessionActive(bad)).rejects.toMatchObject(OPAQUE_401);
@@ -167,6 +179,17 @@ describe('SessionValidationService.assertSessionActive', () => {
       // refused it was unavailable — that turns a DB blip into an authz bypass.
       const { service } = build(new Error('connection terminated'));
       await expect(service.assertSessionActive(claims)).rejects.toMatchObject(OPAQUE_401);
+    });
+
+    it('logs only the failure category, without a session identifier or database message', async () => {
+      const log = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+      try {
+        const { service } = build(new Error('private database details'));
+        await expect(service.assertSessionActive(claims)).rejects.toMatchObject(OPAQUE_401);
+        expect(log.mock.calls).toEqual([[{ msg: 'session-validation.lookup.failed.fail-closed' }]]);
+      } finally {
+        log.mockRestore();
+      }
     });
 
     it('does not leak the infrastructure failure reason to the caller', async () => {

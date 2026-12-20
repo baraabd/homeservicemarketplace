@@ -142,6 +142,24 @@ describe('optional session discovery with the real JWT boundary', () => {
     });
   });
 
+  it.each(['/v1/auth/session', '/v1/session-boundary-test'])(
+    'requires exp before a session lookup on %s',
+    async (url) => {
+      const credential = jwt.sign({
+        sub: row.id,
+        sid: 'session-1',
+        jti: 'jwt-1',
+        roles: ['customer'],
+      });
+      const response = await request(app.getHttpServer())
+        .get(url)
+        .set('Authorization', `Bearer ${credential}`);
+      expect(response.status).toBe(401);
+      expect(response.body.error.code).toBe('AUTH_INVALID_CREDENTIALS');
+      expect(sessionValidation.assertSessionActive).not.toHaveBeenCalled();
+    },
+  );
+
   it.each(['invalid', 'expired', 'empty', 'wrong-scheme'])(
     'refuses presented %s credentials rather than declaring a guest',
     async (kind) => {

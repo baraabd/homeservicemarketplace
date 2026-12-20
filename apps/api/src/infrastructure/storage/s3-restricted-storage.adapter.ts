@@ -10,11 +10,13 @@ import {
   S3Client,
 } from '@aws-sdk/client-s3';
 import { createReadStream } from 'node:fs';
-import type { Readable } from 'node:stream';
+import { Readable } from 'node:stream';
 
 import { AppConfigService } from '../../config/app-config.service';
 import {
   RestrictedObjectStoragePort,
+  assertReceiptBuffer,
+  type RestrictedReceiptBuffer,
   RestrictedObjectAlreadyExistsError,
   RestrictedObjectIntegrityError,
   type RestrictedObjectMetadata,
@@ -110,6 +112,13 @@ export class S3RestrictedStorageAdapter extends RestrictedObjectStoragePort {
     });
   }
 
+  async putObjectFromBuffer(input: RestrictedReceiptBuffer): Promise<void> {
+    assertReceiptBuffer(input);
+    validateKey(input.key);
+    await this.assertRestrictedBucket();
+    await this.putStream(input, Readable.from([input.body]));
+  }
+
   async putObjectFromFile(input: {
     key: string;
     sourcePath: string;
@@ -135,8 +144,13 @@ export class S3RestrictedStorageAdapter extends RestrictedObjectStoragePort {
     // e2e suite, blamed for a storage adapter's file handle.
     //
     // Pinned by s3-restricted-storage.stream-ownership.spec.ts.
-    const body = createReadStream(input.sourcePath);
+    await this.putStream(input, createReadStream(input.sourcePath));
+  }
 
+  private async putStream(
+    input: Omit<RestrictedReceiptBuffer, 'body'>,
+    body: Readable,
+  ): Promise<void> {
     // A backstop for the orphaned case ONLY. It cannot hide a real failure: if
     // the stream breaks while the SDK is reading it, that surfaces as send()
     // rejecting, which `guarded` turns into the sanitised error below. This
@@ -151,10 +165,7 @@ export class S3RestrictedStorageAdapter extends RestrictedObjectStoragePort {
             new PutObjectCommand({
               Bucket: this.bucket(),
               Key: input.key,
-              // A file stream with an explicit length, so a 10 MiB upload never
-              // becomes a 10 MiB Buffer. ContentLength is required because the
-              // SDK cannot infer it from a stream, and it is the SERVER-counted
-              // value, not anything the client claimed.
+              // Use the server-counted length for both upload sources.
               Body: body,
               ContentLength: input.sizeBytes,
               ContentType: input.contentType,

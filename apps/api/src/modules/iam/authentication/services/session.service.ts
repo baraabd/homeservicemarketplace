@@ -1,7 +1,7 @@
 import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { randomBytes } from 'node:crypto';
 import { lockAuthAccount } from '../../../../infrastructure/persistence/iam/auth-account-lock';
-import { isInGoodStanding } from '../helpers/account-standing';
+import { isActiveSession } from '../helpers/session-policy';
 import type { ClientKind, Session, PrismaTx } from '@homeservicemarketplace/database';
 
 import { TransactionRunner } from '../../../../infrastructure/prisma/transaction.runner';
@@ -48,12 +48,15 @@ export class SessionService {
   ) {}
 
   // Brand-new login = new family + first session row in the family.
-  async createForLogin(params: {
-    userId: string;
-    roles: string[];
-    device: DeviceMetadata;
-    requestId: string | null;
-  }, tx?: PrismaTx): Promise<IssuedSession> {
+  async createForLogin(
+    params: {
+      userId: string;
+      roles: string[];
+      device: DeviceMetadata;
+      requestId: string | null;
+    },
+    tx?: PrismaTx,
+  ): Promise<IssuedSession> {
     const familyId = randomBytes(16).toString('base64url');
     const input = { ...params, familyId, parentJti: null };
     return tx ? this.mintAndStoreWithinTx({ ...input, tx }) : this.mintAndStore(input);
@@ -106,7 +109,15 @@ export class SessionService {
 
       if (row.expiresAt.getTime() <= Date.now()) return { kind: 'invalid' };
       const standing = await this.sessions.findByIdWithUserStanding(row.id, trx);
-      if (!isInGoodStanding(standing?.user)) return { kind: 'invalid' };
+      if (
+        !isActiveSession(standing, {
+          sessionId: row.id,
+          userId: row.userId,
+          jti: row.currentJti,
+        })
+      ) {
+        return { kind: 'invalid' };
+      }
 
       // Atomic revoke-if-active closes the concurrent-refresh race: two
       // parallel callers with the same refresh token will have exactly one

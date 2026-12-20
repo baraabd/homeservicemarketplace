@@ -13,7 +13,7 @@ import { CanceledError, isCancel, type AxiosError } from 'axios';
 import type { MeResponse, OtpChallengeResponse } from '@homeservicemarketplace/contracts';
 import * as authApi from './auth-api';
 import { clearIntendedApp } from './intended-app';
-import { clearAuthSession } from './auth-session-reset';
+import { clearAuthSession, clearPreviousAccountData } from './auth-session-reset';
 import {
   AUTH_BOUNDARY_KEY,
   authRequestScope,
@@ -120,11 +120,16 @@ function AuthProviderInner({ children }: { children: ReactNode }) {
         if (signal.aborted || scope !== authRequestScope()) {
           throw new CanceledError('Authentication changed before session restoration finished');
         }
-        if (session === null && qc.getQueryData<MeResponse | null>(['auth', 'me'])?.id) {
+        const previousId = qc.getQueryData<MeResponse | null>(['auth', 'me'])?.id;
+        if (session === null && previousId) {
           // A verified transition from a known user to anonymous must purge
           // private caches just like a refused protected request. A fresh
           // guest has no cached identity and never emits an expiry event.
           window.dispatchEvent(new Event('auth:session-expired'));
+        } else if (previousId && session && session.id !== previousId) {
+          // A foreground recheck can observe a different account even if the
+          // storage event was missed. Purge before publishing the identity.
+          clearPreviousAccountData(qc);
         }
         return session;
       } catch (err) {

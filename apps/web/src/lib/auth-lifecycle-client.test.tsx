@@ -141,6 +141,77 @@ describe('R04 mounted account boundary with actual query observers and mock HTTP
     client.clear();
   });
 
+  it('discards the previous account before a session recheck publishes a different identity', async () => {
+    let current = first;
+    mock.onGet('/v1/auth/session').reply(() => [200, current]);
+    const client = createAuthQueryClient();
+    render(
+      <AuthProvider client={client}>
+        <Probe />
+      </AuthProvider>,
+    );
+    await screen.findByText(first.id);
+
+    const policy = { otpChannel: 'email' };
+    client.setQueryData(['auth', 'config'], policy);
+    const namespaces = ['seeker', 'provider', 'admin', 'technical', 'auth'];
+    for (const app of namespaces) client.setQueryData([app, 'private'], { owner: first.id });
+    const mutation = client
+      .getMutationCache()
+      .build(client, { mutationFn: async (owner: string) => owner });
+    await mutation.execute(first.id);
+    const pending = deferred<string>();
+    const read = client
+      .fetchQuery({ queryKey: ['messages'], queryFn: () => pending.promise })
+      .catch(() => undefined);
+    const initialScope = authRequestScope();
+    const marker = localStorage.getItem(AUTH_BOUNDARY_KEY);
+    const snapshots: number[] = [];
+    current = { ...first, id: 'synthetic-b', roles: ['provider'] };
+    const unsubscribe = client.getQueryCache().subscribe(() => {
+      if (client.getQueryData<typeof first>(['auth', 'me'])?.id === current.id) {
+        snapshots.push(client.getQueryCache().getAll().length);
+      }
+    });
+    await act(async () => {
+      await client.refetchQueries({ queryKey: ['auth', 'me'], exact: true });
+    });
+    unsubscribe();
+    await screen.findByText(current.id);
+    expect(snapshots[0]).toBe(2);
+    expect(authRequestScope()).not.toBe(initialScope);
+    expect(localStorage.getItem(AUTH_BOUNDARY_KEY)).toBe(marker);
+    expect(client.getMutationCache().getAll()).toHaveLength(0);
+    expect(client.getQueryData(['auth', 'config'])).toEqual(policy);
+    for (const app of namespaces) expect(client.getQueryData([app, 'private'])).toBeUndefined();
+    client.setQueryData(['messages'], [current.id]);
+    pending.resolve(first.id);
+    await read;
+    expect(client.getQueryData(['messages'])).toEqual([current.id]);
+    client.clear();
+  });
+
+  it('keeps private drafts and ongoing work on ordinary same-account session refresh', async () => {
+    mock.onGet('/v1/auth/session').reply(200, first);
+    const client = createAuthQueryClient();
+    render(
+      <AuthProvider client={client}>
+        <Probe />
+      </AuthProvider>,
+    );
+    await screen.findByText(first.id);
+    const scope = authRequestScope();
+    client.setQueryData(['seeker', 'draft'], { owner: first.id });
+    mock.onGet('/v1/auth/session').reply(200, { ...first, firstName: 'Updated' });
+    await act(async () => {
+      await client.refetchQueries({ queryKey: ['auth', 'me'], exact: true });
+    });
+    expect(client.getQueryData(['auth', 'me'])).toMatchObject({ firstName: 'Updated' });
+    expect(client.getQueryData(['seeker', 'draft'])).toEqual({ owner: first.id });
+    expect(authRequestScope()).toBe(scope);
+    client.clear();
+  });
+
   it('a cross-tab notification supplies no identity; only a fresh server response may replace it', async () => {
     let current = first;
     mock.onGet('/v1/auth/session').reply(() => [200, current]);

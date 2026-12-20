@@ -73,6 +73,29 @@ export interface RestrictedErasureReceipt {
   verifiedAbsent: true;
 }
 
+export const RECEIPT_BYTE_LIMIT = 10 * 1024 * 1024;
+
+export interface RestrictedReceiptBuffer {
+  key: string;
+  body: Buffer;
+  contentType: string;
+  sizeBytes: number;
+}
+
+/** Restricted buffers are for already validated financial evidence only.
+ * Verification documents must keep using their separate streaming pipeline. */
+export function assertReceiptBuffer(input: RestrictedReceiptBuffer): void {
+  if (
+    !input.key.startsWith('financial-receipts/') ||
+    !['application/pdf', 'image/jpeg', 'image/png'].includes(input.contentType) ||
+    !Buffer.isBuffer(input.body) ||
+    input.body.length !== input.sizeBytes ||
+    input.sizeBytes < 1 ||
+    input.sizeBytes > RECEIPT_BYTE_LIMIT
+  )
+    throw new RestrictedObjectIntegrityError();
+}
+
 export abstract class RestrictedObjectStoragePort {
   close(): void {}
 
@@ -92,12 +115,7 @@ export abstract class RestrictedObjectStoragePort {
   }
 
   /** Bounded bytes already in memory, e.g. a scanned, re-encoded receipt. */
-  putObjectFromBuffer?(input: {
-    key: string;
-    body: Buffer;
-    contentType: string;
-    sizeBytes: number;
-  }): Promise<void>;
+  putObjectFromBuffer?(input: RestrictedReceiptBuffer): Promise<void>;
 
   /**
    * Write an object from a file already staged on local disk.

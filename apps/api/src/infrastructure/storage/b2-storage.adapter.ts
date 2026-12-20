@@ -8,8 +8,10 @@ import { StorageFaultError } from './storage-diagnostics';
 import { LocalDiskRestrictedStorageAdapter } from './local-disk-restricted-storage.adapter';
 import { validateKey } from './local-disk-storage.adapter';
 import {
+  assertReceiptBuffer,
   RestrictedObjectStoragePort,
   type RestrictedReadExpectation,
+  type RestrictedReceiptBuffer,
   type RestrictedErasureReceipt,
 } from './restricted-object-storage.port';
 import { StoragePort, type PresignUploadInput, type SignedUploadInput } from './storage.port';
@@ -122,11 +124,8 @@ export class B2RestrictedStorageAdapter extends RestrictedObjectStoragePort {
     await this.store.reserve('restricted', checked);
   }
 
-  async putObjectFromBuffer(
-    input: Parameters<NonNullable<RestrictedObjectStoragePort['putObjectFromBuffer']>>[0],
-  ) {
-    if (input.body.length !== input.sizeBytes || !input.key.startsWith('financial-receipts/'))
-      throw new Error('invalid-buffer');
+  async putObjectFromBuffer(input: RestrictedReceiptBuffer): Promise<void> {
+    assertReceiptBuffer(input);
     await this.store.write('restricted', restrictedKey(input.key), input);
   }
 
