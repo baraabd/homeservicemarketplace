@@ -16,10 +16,20 @@ export async function providerMessageAccess(
   scope: { conversationId?: string; contacted?: never } | { contacted: Set<string> } = {},
 ): Promise<Set<string>> {
   if (!profile.userId || !requestIds.length) return new Set();
+  // A live customer message in this exact room independently grants a
+  // reply. Check it before resolving the full subscription ledger on every
+  // reply. Initiating a thread still requires a current paid entitlement.
+  const conversationId = 'conversationId' in scope ? scope.conversationId : undefined;
+  const reply =
+    conversationId && requestIds.length === 1
+      ? await customerContactedRequests(tx, profile, requestIds, conversationId)
+      : undefined;
+  if (reply?.has(requestIds[0])) return reply;
   if (await canMessageOnPlan(tx, profile)) return new Set(requestIds);
   // First-page bid totals already include this page's contact evidence.
-  if (scope.contacted) return scope.contacted;
-  return customerContactedRequests(tx, profile, requestIds, scope.conversationId);
+  return (
+    reply ?? scope.contacted ?? customerContactedRequests(tx, profile, requestIds, conversationId)
+  );
 }
 
 export function providerMessageState(access: ReadonlySet<string>, requestId: string) {

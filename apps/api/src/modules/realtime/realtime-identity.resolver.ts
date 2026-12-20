@@ -3,6 +3,7 @@ import type { ProviderProfileStatus } from '@homeservicemarketplace/database';
 import { ProviderCapability } from '@homeservicemarketplace/contracts';
 
 import { ProviderProfileRepository } from '../../infrastructure/persistence/bids/provider-profile.repository';
+import { FreshReadBatch } from '../../infrastructure/persistence/fresh-read-batch';
 import { UserRepository } from '../../infrastructure/persistence/iam/user.repository';
 import { RoleRepository } from '../../infrastructure/persistence/iam/role.repository';
 import { ProviderCapabilityService } from '../provider/capability/provider-capability.service';
@@ -29,7 +30,59 @@ export class RealtimeIdentityResolver {
     private readonly capabilities: ProviderCapabilityService,
   ) {}
 
-  async resolve(userId: string): Promise<RealtimeIdentity> {
+  private readonly identities = new FreshReadBatch<string, RealtimeIdentity>(async (ids) => {
+    if (ids.length === 1) return [await this.resolveOne(ids[0]!)];
+    const rows = await this.users.realtimeIdentities(ids);
+    const byId = new Map(rows.map((row) => [row.id, row]));
+    return ids.map((id) => {
+      const account = byId.get(id);
+      const grants = account?.userRoles ?? [];
+      const roles = grants.map(({ role }) => role.name);
+      const permissions = grants.flatMap(({ role }) =>
+        role.rolePermissions.map(({ permission }) => permission.key),
+      );
+      const profile = account?.providerProfile;
+      const live = profile && !profile.deletedAt ? profile : null;
+      return {
+        roles,
+        permissions,
+        providerProfileId: live?.id ?? null,
+        providerStatus: live?.status ?? null,
+        mayViewMarketplace: Boolean(
+          account &&
+          live &&
+          roles.includes('provider') &&
+          this.capabilities.canFromProjection(
+            { ...live, user: account },
+            ProviderCapability.ViewMarketplace,
+          ),
+        ),
+      };
+    });
+  });
+
+  // A chat participant gate has already checked current profile ownership and
+  // booking access. The remaining lookup needs current role names only.
+  private readonly memberships = new FreshReadBatch<string, Pick<RealtimeIdentity, 'roles'>>(
+    async (ids) => {
+      const rows = await this.users.listRoleNamesForUsers(ids);
+      const roles = new Map<string, string[]>();
+      for (const { userId, role } of rows) {
+        const names = roles.get(userId) ?? [];
+        names.push(role.name);
+        roles.set(userId, names);
+      }
+      return ids.map((id) => ({ roles: roles.get(id) ?? [] }));
+    },
+  );
+
+  resolve(userId: string): Promise<RealtimeIdentity>;
+  resolve(userId: string, scope: 'roles'): Promise<Pick<RealtimeIdentity, 'roles'>>;
+  resolve(userId: string, scope?: 'roles'): Promise<Pick<RealtimeIdentity, 'roles'>> {
+    return scope === 'roles' ? this.memberships.get(userId) : this.identities.get(userId);
+  }
+
+  private async resolveOne(userId: string): Promise<RealtimeIdentity> {
     const [roleRows, profile, permissions, mayViewMarketplace] = await Promise.all([
       this.users.listRoles(userId),
       this.providerProfiles.findByUserId(userId),

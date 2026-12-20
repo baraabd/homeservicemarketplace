@@ -1,3 +1,4 @@
+import { isWriteCapacityError, writeCapacityCopy } from '../../../../lib/write-capacity';
 import { Link } from 'react-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
@@ -34,6 +35,7 @@ import 'leaflet/dist/leaflet.css';
 import { hasMapPoint } from '../../../../lib/provider/job-clusters';
 import { useJobClusterRadius } from '../../../hooks/provider/useJobClusterRadius';
 import { JobClusterRadiusSelect } from '../JobClusterRadiusSelect';
+import { JobListWindow } from '../JobListWindow';
 import { JobMapLayer, DEFAULT_MAP_ZOOM, MAX_JOB_MAP_ZOOM } from '../JobMapLayer';
 import { IN_APP_ONLY } from '../../chat/chat-guidance';
 import { JobInquiry } from './JobInquiry';
@@ -169,12 +171,9 @@ function BiddingModal({
         onClose();
         setDone(false);
       }, 1600);
-    } catch {
-      // Error message comes from the mutation; the wire body never
-      // contains internal stack traces — the API maps everything to
-      // safe envelopes.
+    } catch (error) {
       setSending(false);
-      setSubmitError(L.failed);
+      setSubmitError(isWriteCapacityError(error) ? writeCapacityCopy[lang] : L.failed);
     }
   };
 
@@ -767,19 +766,20 @@ export function LiveJobsScreen() {
     setSheetOpen(false);
     setGroupIds(null);
   }
-  const firstNewIndex = useRef<number | null>(null);
+  const [firstNewIndex, setFirstNewIndex] = useState<number | null>(null);
   const rowRefs = useRef(new Map<string, HTMLDivElement>());
   useEffect(() => {
-    const index = firstNewIndex.current;
-    if (index === null || availableRequestsQuery.isFetchingNextPage) return;
-    firstNewIndex.current = null;
-    const next = filteredReqs[index];
+    if (firstNewIndex === null) return;
+    const next = filteredReqs[firstNewIndex];
     if (next) rowRefs.current.get(next.id)?.focus();
-  }, [filteredReqs, availableRequestsQuery.isFetchingNextPage]);
+    setFirstNewIndex(null);
+  }, [filteredReqs, firstNewIndex]);
   const loadMore = () => {
     if (!availableRequestsQuery.hasNextPage || availableRequestsQuery.isFetching) return;
-    firstNewIndex.current = filteredReqs.length;
-    void availableRequestsQuery.fetchNextPage({ cancelRefetch: false });
+    const index = filteredReqs.length;
+    void availableRequestsQuery.fetchNextPage({ cancelRefetch: false }).then((result) => {
+      if (result.isSuccess) setFirstNewIndex(index);
+    });
   };
 
   // Only requests with real coordinates render as map pins. Rows with
@@ -1204,7 +1204,11 @@ export function LiveJobsScreen() {
             </div>
 
             {/* Leads list */}
-            <div className="flex-1 overflow-y-auto px-4 pb-4" style={{ scrollbarWidth: 'none' }}>
+            <div
+              data-testid="provider-jobs-scroll"
+              className="flex-1 overflow-y-auto px-4 pb-4"
+              style={{ scrollbarWidth: 'none' }}
+            >
               {mapAccess && !feedError && (
                 <div className="mb-3">
                   <MapAccessBanner
@@ -1247,100 +1251,110 @@ export function LiveJobsScreen() {
                   </p>
                 </div>
               ) : (
-                sheetRequests.map((req) => (
-                  <div key={req.id} className="mb-3 rounded-3xl bg-slate-50 dark:bg-slate-700">
-                    <motion.div
-                      ref={(node) => {
-                        if (node) rowRefs.current.set(req.id, node);
-                        else rowRefs.current.delete(req.id);
-                      }}
-                      whileTap={{ scale: 0.98 }}
-                      role="button"
-                      tabIndex={0}
-                      aria-label={
-                        req.isDirectBooking
-                          ? lang === 'ar'
-                            ? req.serviceAr + ' · طلب خاص'
-                            : req.service + ' · Private request'
-                          : lang === 'ar'
-                            ? req.serviceAr
-                            : req.service
-                      }
-                      data-testid={`job-card-${req.id}`}
-                      onClick={() => setDetailReq(req)}
-                      onKeyDown={(e: React.KeyboardEvent<HTMLDivElement>) => {
-                        if (e.key === 'Enter' || e.key === ' ') {
-                          e.preventDefault();
-                          setDetailReq(req);
-                        }
-                      }}
-                      className="rounded-3xl p-4 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                <JobListWindow
+                  items={sheetRequests}
+                  ar={lang === 'ar'}
+                  focusIndex={firstNewIndex}
+                  focus={(job) => rowRefs.current.get(job.id)?.focus()}
+                >
+                  {(req) => (
+                    <div
+                      key={req.id}
+                      className="mb-3 rounded-3xl bg-slate-50 dark:bg-slate-700 [content-visibility:auto] [contain-intrinsic-size:auto_140px]"
                     >
-                      <div className="flex items-start gap-3">
-                        <div className="w-12 h-12 rounded-2xl bg-blue-100 dark:bg-blue-900/30 flex items-center justify-center flex-shrink-0 text-2xl">
-                          {req.serviceIcon}
-                        </div>
-                        <div className="flex-1 min-w-0">
-                          <div className="flex items-center gap-2 flex-wrap mb-0.5">
-                            <p className="wrap-anywhere text-base font-bold text-slate-900 dark:text-white">
-                              {lang === 'ar' ? req.serviceAr : req.service}
-                            </p>
-                            {req.isDirectBooking && (
-                              <span className="rounded-lg bg-amber-100 px-2 py-1 text-xs font-bold text-amber-950">
-                                {lang === 'ar' ? 'طلب خاص' : 'Private request'}
-                              </span>
-                            )}
-                            {req.urgency === 'urgent' && (
+                      <motion.div
+                        ref={(node) => {
+                          if (node) rowRefs.current.set(req.id, node);
+                          else rowRefs.current.delete(req.id);
+                        }}
+                        whileTap={{ scale: 0.98 }}
+                        role="button"
+                        tabIndex={0}
+                        aria-label={
+                          req.isDirectBooking
+                            ? lang === 'ar'
+                              ? req.serviceAr + ' · طلب خاص'
+                              : req.service + ' · Private request'
+                            : lang === 'ar'
+                              ? req.serviceAr
+                              : req.service
+                        }
+                        data-testid={`job-card-${req.id}`}
+                        onClick={() => setDetailReq(req)}
+                        onKeyDown={(e: React.KeyboardEvent<HTMLDivElement>) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            setDetailReq(req);
+                          }
+                        }}
+                        className="rounded-3xl p-4 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                      >
+                        <div className="flex items-start gap-3">
+                          <div className="w-12 h-12 rounded-2xl bg-blue-100 dark:bg-blue-900/30 flex items-center justify-center flex-shrink-0 text-2xl">
+                            {req.serviceIcon}
+                          </div>
+                          <div className="flex-1 min-w-0">
+                            <div className="flex items-center gap-2 flex-wrap mb-0.5">
+                              <p className="wrap-anywhere text-base font-bold text-slate-900 dark:text-white">
+                                {lang === 'ar' ? req.serviceAr : req.service}
+                              </p>
+                              {req.isDirectBooking && (
+                                <span className="rounded-lg bg-amber-100 px-2 py-1 text-xs font-bold text-amber-950">
+                                  {lang === 'ar' ? 'طلب خاص' : 'Private request'}
+                                </span>
+                              )}
+                              {req.urgency === 'urgent' && (
+                                <span
+                                  className="px-1.5 py-0.5 rounded-lg bg-red-100 dark:bg-red-900/40 text-red-600 dark:text-red-400"
+                                  style={{ fontSize: '12px', fontWeight: 700 }}
+                                >
+                                  {L.urgentTag}
+                                </span>
+                              )}
                               <span
-                                className="px-1.5 py-0.5 rounded-lg bg-red-100 dark:bg-red-900/40 text-red-600 dark:text-red-400"
+                                className={`px-1.5 py-0.5 rounded-lg ${
+                                  req.status === 'pending'
+                                    ? 'bg-blue-100 text-blue-700'
+                                    : 'bg-amber-100 text-amber-700'
+                                }`}
                                 style={{ fontSize: '12px', fontWeight: 700 }}
                               >
-                                {L.urgentTag}
+                                {req.status === 'pending'
+                                  ? L.pending
+                                  : lang === 'ar'
+                                    ? `العروض: ${req.bidsCount ?? req.bids.length}`
+                                    : `${req.bidsCount ?? req.bids.length} bids`}
                               </span>
-                            )}
-                            <span
-                              className={`px-1.5 py-0.5 rounded-lg ${
-                                req.status === 'pending'
-                                  ? 'bg-blue-100 text-blue-700'
-                                  : 'bg-amber-100 text-amber-700'
-                              }`}
-                              style={{ fontSize: '12px', fontWeight: 700 }}
-                            >
-                              {req.status === 'pending'
-                                ? L.pending
-                                : lang === 'ar'
-                                  ? `العروض: ${req.bidsCount ?? req.bids.length}`
-                                  : `${req.bidsCount ?? req.bids.length} bids`}
-                            </span>
-                          </div>
-                          <p className="text-xs text-slate-600 dark:text-slate-300">
-                            {lang === 'ar' ? req.locationAr : req.location}
-                          </p>
-                          <div className="mt-2 flex flex-wrap items-center gap-2">
-                            <RequestDistance
-                              distanceKm={req.distanceKm}
-                              estimatedDistanceKm={req.estimatedDistanceKm}
-                              lang={lang}
-                            />
-                            {req.seekerName.trim().length > 0 && (
-                              <span className="inline-flex items-center gap-1 text-xs text-slate-600 dark:text-slate-200">
-                                <Star size={13} className="text-amber-500 fill-amber-500" />
-                                <bdi>{req.seekerName}</bdi>
-                              </span>
-                            )}
+                            </div>
+                            <p className="text-xs text-slate-600 dark:text-slate-300">
+                              {lang === 'ar' ? req.locationAr : req.location}
+                            </p>
+                            <div className="mt-2 flex flex-wrap items-center gap-2">
+                              <RequestDistance
+                                distanceKm={req.distanceKm}
+                                estimatedDistanceKm={req.estimatedDistanceKm}
+                                lang={lang}
+                              />
+                              {req.seekerName.trim().length > 0 && (
+                                <span className="inline-flex items-center gap-1 text-xs text-slate-600 dark:text-slate-200">
+                                  <Star size={13} className="text-amber-500 fill-amber-500" />
+                                  <bdi>{req.seekerName}</bdi>
+                                </span>
+                              )}
+                            </div>
                           </div>
                         </div>
-                      </div>
-                    </motion.div>
-                    <RequestMediaGallery
-                      urls={req.mediaUrls}
-                      previewLang={lang}
-                      className="flex gap-2 overflow-x-auto px-4 pb-4"
-                      thumbClassName="size-12 shrink-0 rounded-lg border border-slate-200 object-cover dark:border-slate-600"
-                      testId={`job-preview-media-${req.id}`}
-                    />
-                  </div>
-                ))
+                      </motion.div>
+                      <RequestMediaGallery
+                        urls={req.mediaUrls}
+                        previewLang={lang}
+                        className="flex gap-2 overflow-x-auto px-4 pb-4"
+                        thumbClassName="size-12 shrink-0 rounded-lg border border-slate-200 object-cover dark:border-slate-600"
+                        testId={`job-preview-media-${req.id}`}
+                      />
+                    </div>
+                  )}
+                </JobListWindow>
               )}
               {feedError && filteredReqs.length > 0 && (
                 <p role="alert" className="mt-3 text-sm text-rose-700 dark:text-rose-300">

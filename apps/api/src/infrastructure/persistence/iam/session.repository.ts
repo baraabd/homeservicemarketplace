@@ -8,6 +8,7 @@ import {
 } from '@homeservicemarketplace/database';
 
 import { PrismaService } from '../../prisma/prisma.service';
+import { FreshReadBatch } from '../fresh-read-batch';
 
 // Narrow projection used by the per-request session check (D-2).
 export interface SessionWithUserStanding {
@@ -75,36 +76,49 @@ export class SessionRepository {
   // The user selection is deliberately narrow — only the columns that decide
   // standing — so this hot path never drags passwordHash / mfaSecret into
   // memory on every authenticated request.
-  async findByIdWithUserStanding(
-    id: string,
+  private readonly standing = new FreshReadBatch<string, SessionWithUserStanding | null>((ids) =>
+    this.readStanding(ids),
+  );
+
+  findByIdWithUserStanding(id: string, tx?: PrismaTx): Promise<SessionWithUserStanding | null> {
+    // Transactional reads must never share a snapshot with another caller.
+    if (tx) return this.readStanding([id], tx).then(([row]) => row);
+    return this.standing.get(id);
+  }
+
+  private async readStanding(
+    ids: string[],
     tx?: PrismaTx,
-  ): Promise<SessionWithUserStanding | null> {
-    const [row] = await this.db(tx).$queryRaw<SessionStandingRow[]>(Prisma.sql`
+  ): Promise<Array<SessionWithUserStanding | null>> {
+    const rows = await this.db(tx).$queryRaw<SessionStandingRow[]>(Prisma.sql`
       SELECT s."id", s."userId", s."currentJti", s."revokedAt", s."expiresAt",
              u."id" AS "standingUserId", u."status" AS "standingStatus",
              u."isActive" AS "standingIsActive", u."deletedAt" AS "standingDeletedAt"
       FROM "Session" s
       LEFT JOIN "User" u ON u."id" = s."userId"
-      WHERE s."id" = ${id}
-      LIMIT 1
+      WHERE s."id" = ANY(${ids}::text[])
     `);
-    if (!row) return null;
-    return {
-      id: row.id,
-      userId: row.userId,
-      currentJti: row.currentJti,
-      revokedAt: row.revokedAt,
-      expiresAt: row.expiresAt,
-      user:
-        row.standingUserId === null
-          ? null
-          : {
-              id: row.standingUserId,
-              status: row.standingStatus,
-              isActive: row.standingIsActive,
-              deletedAt: row.standingDeletedAt,
-            },
-    };
+    const byId = new Map(rows.map((row) => [row.id, row]));
+    return ids.map((id) => {
+      const row = byId.get(id);
+      if (!row) return null;
+      return {
+        id: row.id,
+        userId: row.userId,
+        currentJti: row.currentJti,
+        revokedAt: row.revokedAt,
+        expiresAt: row.expiresAt,
+        user:
+          row.standingUserId === null
+            ? null
+            : {
+                id: row.standingUserId,
+                status: row.standingStatus,
+                isActive: row.standingIsActive,
+                deletedAt: row.standingDeletedAt,
+              },
+      };
+    });
   }
 
   listActiveByUser(userId: string, tx?: PrismaTx): Promise<Session[]> {

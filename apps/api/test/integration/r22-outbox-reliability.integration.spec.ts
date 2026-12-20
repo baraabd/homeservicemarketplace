@@ -258,7 +258,7 @@ d('R22 outbox reliability (real Postgres)', () => {
       // event (what a reclaim + successful redelivery leaves behind).
       await prisma.$executeRawUnsafe(
         `UPDATE "OutboxEvent" SET "status" = 'PROCESSED'::"OutboxStatus", "claimedBy" = NULL,
-           "claimedAt" = NULL, "processedAt" = NOW() WHERE "id" = $1`,
+           "claimedAt" = NULL, "processedAt" = timezone('UTC', statement_timestamp()) WHERE "id" = $1`,
         e.id,
       );
       const newer = await row(e.id);
@@ -295,7 +295,7 @@ d('R22 outbox reliability (real Postgres)', () => {
 
       // A looks dead: its claim is far past the visibility timeout.
       await prisma.$executeRawUnsafe(
-        `UPDATE "OutboxEvent" SET "claimedAt" = NOW() - INTERVAL '10 minutes' WHERE "id" = $1`,
+        `UPDATE "OutboxEvent" SET "claimedAt" = timezone('UTC', statement_timestamp()) - INTERVAL '10 minutes' WHERE "id" = $1`,
         e.id,
       );
       const b = worker([handler]);
@@ -334,7 +334,7 @@ d('R22 outbox reliability (real Postgres)', () => {
       const running = a.w.runOnce();
       await entered.promise;
       await prisma.$executeRawUnsafe(
-        `UPDATE "OutboxEvent" SET "claimedBy" = 'worker-b', "claimedAt" = NOW() WHERE "id" = $1`,
+        `UPDATE "OutboxEvent" SET "claimedBy" = 'worker-b', "claimedAt" = timezone('UTC', statement_timestamp()) WHERE "id" = $1`,
         e.id,
       );
       gate.resolve();
@@ -374,7 +374,7 @@ d('R22 outbox reliability (real Postgres)', () => {
       const theirs = await enqueue(prisma, repo, 'r22.hb');
       await repo.claimBatch('other-worker', 10);
       await prisma.$executeRawUnsafe(
-        `UPDATE "OutboxEvent" SET "claimedAt" = NOW() - INTERVAL '10 minutes' WHERE "id" = ANY($1)`,
+        `UPDATE "OutboxEvent" SET "claimedAt" = timezone('UTC', statement_timestamp()) - INTERVAL '10 minutes' WHERE "id" = ANY($1)`,
         [mine.id, theirs.id],
       );
       expect(await repo.heartbeat('hb-worker')).toBe(1);
@@ -454,7 +454,7 @@ d('R22 outbox reliability (real Postgres)', () => {
       );
       await w.runOnce();
       const [{ delay }] = await prisma.$queryRawUnsafe(
-        `SELECT EXTRACT(EPOCH FROM ("availableAt" - NOW()))::float AS delay FROM "OutboxEvent" WHERE "id" = $1`,
+        `SELECT EXTRACT(EPOCH FROM ("availableAt" - timezone('UTC', statement_timestamp())))::float AS delay FROM "OutboxEvent" WHERE "id" = $1`,
         e.id,
       );
       expect((await row(e.id)).status).toBe('PENDING');

@@ -3,6 +3,7 @@ import { ProviderCapability } from '@homeservicemarketplace/contracts';
 import { ConversationParticipantRole } from '@homeservicemarketplace/database';
 
 import { ConversationParticipantRepository } from '../../infrastructure/persistence/conversations/conversation-participant.repository';
+import { FreshReadBatch } from '../../infrastructure/persistence/fresh-read-batch';
 import { ProviderProfileRepository } from '../../infrastructure/persistence/bids/provider-profile.repository';
 import { SessionRepository } from '../../infrastructure/persistence/iam/session.repository';
 import { ProviderCapabilityService } from '../provider/capability/provider-capability.service';
@@ -47,7 +48,45 @@ export class ConversationParticipantGate {
    * to be allowed to manage bookings; the realtime room must not be a way
    * round that. Both participants may share the room.
    */
-  async mayReceiveConversation(
+  mayReceiveConversation(userId: string, conversationId: string): Promise<ConversationReceipt> {
+    return this.receipts.get({ userId, conversationId });
+  }
+
+  private readonly receipts = new FreshReadBatch<
+    { userId: string; conversationId: string },
+    ConversationReceipt
+  >(async (pairs) => {
+    if (pairs.length === 1)
+      return [await this.receiptForOne(pairs[0]!.userId, pairs[0]!.conversationId)];
+    const rows = await this.participants.realtimeParticipants(pairs);
+    return Promise.all(
+      pairs.map(async ({ userId, conversationId }): Promise<ConversationReceipt> => {
+        const row = rows.find(
+          (item) => item.userId === userId && item.conversationId === conversationId,
+        );
+        if (!row) return { allowed: false };
+        if (row.role === ConversationParticipantRole.SEEKER) {
+          // Unlike a booking thread, an empty request composer may be private.
+          // Leave those decisions to the full bid + first-message predicate.
+          if (row.conversation.requestId !== null && row.conversation.bookingId === null)
+            return this.receiptForOne(userId, conversationId);
+          return { allowed: true, side: 'SEEKER' };
+        }
+        const profile = row.provider;
+        if (
+          row.role !== ConversationParticipantRole.PROVIDER ||
+          !profile ||
+          profile.userId !== userId ||
+          profile.id !== row.providerProfileId ||
+          !this.capabilities.canFromProjection(profile, ProviderCapability.ManageBookings)
+        )
+          return { allowed: false };
+        return { allowed: true, side: 'PROVIDER', providerProfileId: profile.id };
+      }),
+    );
+  });
+
+  private async receiptForOne(
     userId: string,
     conversationId: string,
   ): Promise<ConversationReceipt> {

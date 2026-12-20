@@ -6,6 +6,7 @@ import type { PrismaService } from '../prisma/prisma.service';
 import type { MetricsService } from '../telemetry/metrics.service';
 import type { OutboxHandler } from './outbox.handler';
 import type { OutboxRepository } from './outbox.repository';
+import { OutboxEventType } from './outbox.tokens';
 import { OutboxWorker } from './outbox.worker';
 
 // Contract doubles only: these pin callback scheduling, not PostgreSQL atomicity.
@@ -20,7 +21,11 @@ function deferred() {
   return { promise, resolve, reject };
 }
 
-function harness(handlers: OutboxHandler[], eventCount = 1) {
+function harness(
+  handlers: OutboxHandler[],
+  eventCount = 1,
+  overrides: Record<string, unknown> = {},
+) {
   const events = Array.from({ length: eventCount }, (_, i) => ({
     id: `event-${i}`,
     eventType: 'r22.callback',
@@ -31,11 +36,11 @@ function harness(handlers: OutboxHandler[], eventCount = 1) {
     reclaimExpired: jest.fn(async () => 0),
     claimBatch: jest.fn(async () => events),
     heartbeat: jest.fn(async () => 0),
+    releaseClaims: jest.fn(async () => 0),
     claimHandlerRun: jest.fn(async () => true),
     completeLeased: jest.fn(async () => true),
     failLeased: jest.fn(async () => true),
-    countByStatus: jest.fn(async () => ({})),
-    oldestPendingAgeSeconds: jest.fn(async () => 0),
+    queueSnapshot: jest.fn(async () => ({ byStatus: {}, due: 0, oldestDueAgeSeconds: 0 })),
   };
   const committed: number[] = [];
   const transaction = jest.fn(async (callback: (tx: PrismaTx) => Promise<void>) => {
@@ -49,6 +54,7 @@ function harness(handlers: OutboxHandler[], eventCount = 1) {
     outboxEventDurationSeconds: { startTimer: () => () => undefined },
     outboxQueueDepth: noop,
     outboxOldestPendingAgeSeconds: noop,
+    outboxDueEvents: noop,
     outboxClaimedTotal: noop,
     outboxReclaimedTotal: noop,
   };
@@ -59,6 +65,7 @@ function harness(handlers: OutboxHandler[], eventCount = 1) {
     OUTBOX_DELIVERY_DEADLINE_MS: 100,
     OUTBOX_RETRY_BASE_MS: 1_000,
     OUTBOX_RETRY_CAP_MS: 300_000,
+    ...overrides,
   };
   const worker = new OutboxWorker(
     repo as unknown as OutboxRepository,
@@ -67,7 +74,7 @@ function harness(handlers: OutboxHandler[], eventCount = 1) {
     metrics as unknown as MetricsService,
     handlers,
   );
-  return { worker, repo, committed, transaction, outcomes };
+  return { worker, repo, committed, transaction, outcomes, events, settings };
 }
 
 function handler(name: string, afterCommit: () => Promise<void>): OutboxHandler {
@@ -83,6 +90,64 @@ describe('outbox post-commit callback isolation (contract doubles)', () => {
   afterEach(() => {
     jest.useRealTimers();
     jest.restoreAllMocks();
+  });
+
+  it.each([
+    { OUTBOX_FANOUT_CONCURRENCY: 2 },
+    { OUTBOX_FANOUT_CONCURRENCY: 8, DATABASE_URL: 'postgresql://localhost/db?connection_limit=9' },
+  ])(
+    'bounds fan-out concurrency, serializing each request and unrelated events %j',
+    async (settings) => {
+      const gate = deferred();
+      const seen: string[] = [];
+      let active = 0;
+      let peak = 0;
+      const dispatch = OutboxEventType.REQUEST_AVAILABLE;
+      const batch = OutboxEventType.REQUEST_AVAILABLE_BATCH;
+      const h = harness(
+        [
+          {
+            name: 'test.fanout',
+            eventTypes: [dispatch, batch, 'r22.callback'],
+            async handle(event) {
+              seen.push(event.id);
+              peak = Math.max(peak, ++active);
+              await gate.promise;
+              active--;
+            },
+          },
+        ],
+        6,
+        settings,
+      );
+      ['a', 'a', 'b', 'c', 'other', 'd'].forEach((aggregateId, i) => {
+        h.events[i].aggregateId = aggregateId;
+        if (i !== 4) h.events[i].eventType = i === 0 ? dispatch : batch;
+      });
+      const running = h.worker.runOnce();
+      await jest.advanceTimersByTimeAsync(0);
+      expect(seen).toEqual(['event-0', 'event-2']);
+      gate.resolve();
+      await running;
+      expect(peak).toBe(2);
+      expect(seen.slice(-2)).toEqual(['event-4', 'event-5']);
+      expect(h.committed).toHaveLength(6);
+      expect(h.repo.failLeased).not.toHaveBeenCalled();
+    },
+  );
+
+  it('drains a partial batch immediately before backing off on an empty queue', async () => {
+    const h = harness([handler('r22.callback', async () => undefined)]);
+    h.settings.OUTBOX_WORKER_ENABLED = true;
+    h.settings.OUTBOX_POLL_INTERVAL_MS = 2_000;
+    h.repo.claimBatch.mockResolvedValueOnce(h.events).mockResolvedValue([]);
+    h.worker.onModuleInit();
+    await jest.advanceTimersByTimeAsync(5);
+    expect(h.repo.claimBatch).toHaveBeenCalledTimes(2);
+    expect(h.repo.queueSnapshot).toHaveBeenCalledTimes(1);
+    await jest.advanceTimersByTimeAsync(100);
+    expect(h.repo.claimBatch).toHaveBeenCalledTimes(3);
+    await h.worker.onModuleDestroy();
   });
 
   it('bounds a hung callback and continues the claimed batch without retrying committed work', async () => {

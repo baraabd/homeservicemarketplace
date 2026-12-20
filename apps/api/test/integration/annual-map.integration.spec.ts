@@ -1,3 +1,4 @@
+import type { AppConfigService } from '../../src/config/app-config.service';
 import type { PrismaTx } from '@homeservicemarketplace/database';
 import type { PrismaService } from '../../src/infrastructure/prisma/prisma.service';
 import type { TransactionRunner } from '../../src/infrastructure/prisma/transaction.runner';
@@ -24,6 +25,8 @@ const enabled = process.env.RUN_DB_INTEGRATION === '1';
       await import('../../src/modules/provider/available-requests/available-requests.service');
     const { ProviderJobsService } =
       await import('../../src/modules/provider/feed/provider-jobs.service');
+    const { ProviderCapabilityService: Capabilities } =
+      await import('../../src/modules/provider/capability/provider-capability.service');
     const { ProviderBidsService } =
       await import('../../src/modules/provider/bids/provider-bids.service');
     const { RequestAvailableAudience } =
@@ -125,6 +128,7 @@ const enabled = process.env.RUN_DB_INTEGRATION === '1';
             new ServiceRequestEventRepository(db),
             { createForUser: jest.fn() } as unknown as NotificationsService,
             { run: <T>(fn: (client: PrismaTx) => Promise<T>) => fn(tx) } as TransactionRunner,
+            new Capabilities(db, { get: () => false } as unknown as AppConfigService),
           );
           const bidFor = (id: string) =>
             submit.submit(user, {
@@ -143,6 +147,16 @@ const enabled = process.env.RUN_DB_INTEGRATION === '1';
             canQueue: false,
             nextVisibleAt: new Date(current.getTime() + 900_000).toISOString(),
           });
+          const scoped = await feed.list(user, {
+            ids: ['eligible', 'too-far', 'secondary', 'private', 'foreign']
+              .map((id) => P + id)
+              .join(','),
+          });
+          expect(scoped.items.map((row) => row.id)).toEqual([P + 'eligible']);
+          expect(scoped.mapAccess).toEqual(page.mapAccess);
+          const waiting = await feed.list(user, { ids: P + 'delayed' });
+          expect(waiting.items).toEqual([]);
+          expect(waiting.mapAccess).toEqual(page.mapAccess);
           expect((await legacy.listAvailable(user, {})).items.map((row) => row.id).sort()).toEqual(
             expected,
           );

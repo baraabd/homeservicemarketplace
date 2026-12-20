@@ -112,7 +112,7 @@ export class RequestAvailableAudience {
     tx: PrismaTx,
   ): Promise<EligibleRecipient[]> {
     return this.providers.listEligibleRecipientsPage(
-      { ...args, authority: this.capabilities.marketplaceCandidateWhere() },
+      { ...args, authority: this.capabilities.marketplaceCandidateWhere(new Date(), 'profile') },
       tx,
     );
   }
@@ -203,7 +203,7 @@ export class RequestAvailableDispatchHandler implements OutboxHandler {
 
   async handle(event: OutboxEvent, tx: PrismaTx): Promise<OutboxHandlerResult> {
     const payload = event.payload as unknown as RequestAvailablePayload;
-    const live = await this.requests.findById(payload.requestId, tx);
+    const live = await this.requests.findForFanout(payload.requestId, tx);
     if (!live || live.status !== ServiceRequestStatus.OPEN_FOR_BIDS) {
       this.log.log({ msg: 'request.fanout.skipped_not_open', requestId: payload.requestId });
       return { stats: { scanned: 0, matched: 0, batches: 0 } };
@@ -360,7 +360,7 @@ export class RequestAvailableBatchHandler implements OutboxHandler {
     if (!(await this.requests.lockForLifecycle(payload.requestId, tx))) {
       return { stats: { recipients: sliced, written: 0, skipped: 1 } };
     }
-    const live = await this.requests.findById(payload.requestId, tx);
+    const live = await this.requests.findForFanout(payload.requestId, tx);
     if (!live || live.status !== ServiceRequestStatus.OPEN_FOR_BIDS) {
       return { stats: { recipients: sliced, written: 0, skipped: 1 } };
     }

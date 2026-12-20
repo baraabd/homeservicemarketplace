@@ -7,6 +7,7 @@ import type {
 } from '@homeservicemarketplace/database';
 
 import { PrismaService } from '../../prisma/prisma.service';
+import { capabilityInclude } from '../provider/provider-capability.query';
 import { SENT_OR_NOT_INQUIRY } from './conversation.repository';
 
 export type ParticipantWithContext = ConversationParticipant & {
@@ -35,6 +36,33 @@ export class ConversationParticipantRepository {
         userId: input.userId,
         providerProfileId: input.providerProfileId,
         role: input.role,
+      },
+    });
+  }
+
+  /** Only the requested identities in live rooms. Request-only seeker rooms
+   * still require the complete inquiry visibility rule below. */
+  realtimeParticipants(pairs: Array<{ conversationId: string; userId: string }>) {
+    return this.db().conversationParticipant.findMany({
+      where: { OR: pairs, conversation: { deletedAt: null } },
+      select: {
+        userId: true,
+        conversationId: true,
+        providerProfileId: true,
+        role: true,
+        conversation: { select: { bookingId: true, requestId: true } },
+        provider: {
+          select: {
+            id: true,
+            userId: true,
+            deletedAt: true,
+            status: true,
+            onboardingState: true,
+            standingState: true,
+            verificationState: true,
+            ...capabilityInclude(new Date()),
+          },
+        },
       },
     });
   }

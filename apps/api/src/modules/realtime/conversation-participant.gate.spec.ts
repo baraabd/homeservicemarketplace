@@ -60,3 +60,64 @@ describe('ConversationParticipantGate.mayReceiveConversation (R12)', () => {
     expect(capabilities.can).not.toHaveBeenCalled();
   });
 });
+
+describe('Concurrent room authorization', () => {
+  it('pairs each user and room, checks current provider facts, and rechecks private inquiry visibility', async () => {
+    const booking = { bookingId: 'b1', requestId: 'r1' };
+    const seeker = {
+      conversationId: 'c1',
+      userId: 'seeker',
+      role: 'SEEKER',
+      conversation: booking,
+    };
+    const provider = {
+      conversationId: 'c1',
+      userId: 'owner',
+      role: 'PROVIDER',
+      providerProfileId: 'p1',
+      provider: { id: 'p1', userId: 'owner' },
+      conversation: booking,
+    };
+    const participants = {
+      realtimeParticipants: jest.fn().mockResolvedValue([
+        provider,
+        seeker,
+        {
+          ...seeker,
+          conversationId: 'draft',
+          conversation: { bookingId: null, requestId: 'r2' },
+        },
+        { ...provider, userId: 'former' },
+        { ...provider, userId: 'suspended', provider: { id: 'p1', userId: 'suspended' } },
+      ]),
+      findByConversationAndUser: jest.fn().mockResolvedValue(null),
+    };
+    const capabilities = { canFromProjection: jest.fn(({ userId }) => userId === 'owner') };
+    const gate = new ConversationParticipantGate(
+      {} as never,
+      participants as never,
+      {} as never,
+      capabilities as never,
+    );
+    const result = await Promise.all([
+      gate.mayReceiveConversation('seeker', 'c1'),
+      gate.mayReceiveConversation('owner', 'c1'),
+      gate.mayReceiveConversation('former', 'c1'),
+      gate.mayReceiveConversation('suspended', 'c1'),
+      gate.mayReceiveConversation('owner', 'draft'),
+      gate.mayReceiveConversation('seeker', 'draft'),
+    ]);
+    expect(result).toEqual([
+      { allowed: true, side: 'SEEKER' },
+      { allowed: true, side: 'PROVIDER', providerProfileId: 'p1' },
+      ...Array(4).fill({ allowed: false }),
+    ]);
+    expect(participants.realtimeParticipants).toHaveBeenCalledTimes(1);
+    expect(participants.findByConversationAndUser).toHaveBeenCalledWith('draft', 'seeker');
+    expect(capabilities.canFromProjection).toHaveBeenCalledTimes(2);
+    expect(capabilities.canFromProjection).toHaveBeenCalledWith(
+      provider.provider,
+      ProviderCapability.ManageBookings,
+    );
+  });
+});

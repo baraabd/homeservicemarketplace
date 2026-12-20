@@ -36,6 +36,14 @@ const tx = {} as PrismaTx;
 function fixture() {
   const conversations = {
     inquiryContext: jest.fn().mockResolvedValue(context),
+    messageContext: jest.fn().mockResolvedValue({
+      bookingId: 'booking',
+      participants: context.participants.map(({ role, userId, providerProfileId }) => ({
+        role,
+        userId,
+        providerProfileId,
+      })),
+    }),
     findLiveBookingRoom: jest.fn().mockResolvedValue(null),
     lockBookingStatus: jest.fn().mockResolvedValue('SCHEDULED'),
     requestLink: jest.fn().mockResolvedValue({
@@ -86,6 +94,47 @@ function fixture() {
 
 describe('RequestInquiryPolicy', () => {
   afterEach(() => jest.restoreAllMocks());
+
+  it('authorizes a reply from live room evidence without loading profiles for display or subscription history', async () => {
+    const { policy, conversations, capabilities, requests, contacted, messaging } = fixture();
+    const participant = { ...provider, conversationId: 'c' };
+    conversations.requestLink.mockResolvedValue({
+      seekerUserId: 'seeker',
+      status: 'BID_ACCEPTED',
+      bookings: [{ id: 'booking', providerId: 'p', seekerUserId: 'seeker', status: 'IN_PROGRESS' }],
+    });
+    contacted.mockResolvedValue(new Set(['r']));
+    await expect(policy.authorizeSend(participant, 'r', tx)).resolves.toEqual({
+      recipientUserId: 'seeker',
+    });
+    expect(conversations.inquiryContext).not.toHaveBeenCalled();
+    expect(messaging).not.toHaveBeenCalled();
+    expect(requests.lockForLifecycle).toHaveBeenCalledWith('r', tx);
+    expect(capabilities.canInTransaction).toHaveBeenCalledWith(
+      'provider',
+      ProviderCapability.ManageBookings,
+      tx,
+    );
+    expect(contacted).toHaveBeenCalledWith(tx, expect.objectContaining({ id: 'p' }), ['r'], 'c');
+
+    contacted.mockResolvedValue(new Set());
+    messaging.mockResolvedValue(false);
+    await expect(policy.authorizeSend(participant, 'r', tx)).rejects.toMatchObject({
+      status: 403,
+      details: { reason: 'CUSTOMER_MESSAGE_REQUIRED' },
+    });
+    messaging.mockResolvedValue(true);
+    await expect(policy.authorizeSend(participant, 'r', tx)).resolves.toMatchObject({
+      recipientUserId: 'seeker',
+    });
+    conversations.lockBookingStatus.mockResolvedValue('COMPLETED');
+    await expect(policy.authorizeSend(participant, 'r', tx)).rejects.toMatchObject({
+      status: 403,
+      details: { reason: 'INQUIRY_CLOSED' },
+    });
+    conversations.messageContext.mockResolvedValue(null);
+    await expect(policy.authorizeSend(participant, 'r', tx)).rejects.toMatchObject({ status: 404 });
+  });
 
   it('uses the bid capability and the same strict visibility scope as request detail', async () => {
     const { policy, requests, capabilities } = fixture();

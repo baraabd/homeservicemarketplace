@@ -1,6 +1,7 @@
 import { TECHNICAL_APPLICATION_HEADER } from '@homeservicemarketplace/contracts';
 import type { Socket } from 'socket.io';
 import { RealtimeMetricsMiddleware, RealtimeMetricsService } from './realtime-metrics.service';
+import { MetricsService } from '../../infrastructure/telemetry/metrics.service';
 import { REALTIME_TRANSPORT } from './realtime-socket.adapter';
 
 function fixture(enabled = true, ready = true, clustered = false) {
@@ -20,6 +21,20 @@ function socket(application: string, reconnect: unknown = false) {
 
 describe('technical realtime counters', () => {
   afterEach(() => jest.useRealTimers());
+
+  it('exports elapsed seconds and only the bounded pressure reasons to the local registry', async () => {
+    const telemetry = new MetricsService();
+    const metrics = new RealtimeMetricsService(telemetry);
+    metrics.rechecked(1500);
+    metrics.delivered(125);
+    metrics.pressured('bytes');
+    const text = await telemetry.metrics();
+    expect(text).toContain('realtime_recheck_duration_seconds_sum 1.5');
+    expect(text).toContain('realtime_delivery_duration_seconds_sum 0.125');
+    expect(text).toContain('realtime_backpressure_total{limit="bytes"} 1');
+    expect(text).toContain('realtime_backpressure_total{limit="queue"} 0');
+    expect(text).toContain('realtime_backpressure_total{limit="socket"} 0');
+  });
 
   it('counts attempts, admitted connections, and disconnects independently with fixed retention', async () => {
     jest.useFakeTimers();

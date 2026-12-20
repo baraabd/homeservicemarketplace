@@ -473,6 +473,7 @@ describe('validateEnv', () => {
 describe('G1 outbox deadlines and default-off trace export', () => {
   it('defaults to bounded outbox execution and disabled export', () => {
     const env = validateEnv(baseEnv);
+    expect(env.OUTBOX_FANOUT_CONCURRENCY).toBe(4);
     expect(env.OUTBOX_DELIVERY_TX_TIMEOUT_MS).toBe(15000);
     expect(env.OUTBOX_DELIVERY_DEADLINE_MS).toBe(20000);
     expect(env.OUTBOX_SHUTDOWN_GRACE_MS).toBe(20000);
@@ -480,6 +481,8 @@ describe('G1 outbox deadlines and default-off trace export', () => {
     expect(env.OTEL_TRACES_SAMPLER_RATIO).toBe(0);
   });
   it.each([
+    { OUTBOX_FANOUT_CONCURRENCY: '0' },
+    { OUTBOX_FANOUT_CONCURRENCY: '9' },
     { OUTBOX_DELIVERY_TX_TIMEOUT_MS: '0' },
     { OUTBOX_DELIVERY_DEADLINE_MS: '15000' },
     { OUTBOX_CLAIM_TIMEOUT_MS: '10000' },

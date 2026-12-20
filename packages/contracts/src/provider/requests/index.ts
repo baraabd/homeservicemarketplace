@@ -30,6 +30,8 @@ export interface ProviderAvailableRequestsQuery {
   near?: string;
   limit?: number;
   cursor?: string;
+  /** Up to 32 comma-separated request IDs to recheck within this provider's existing scope. */
+  ids?: string;
 }
 
 export interface ProviderAvailableRequestCategoryRef {

@@ -215,6 +215,7 @@ interface Mocks {
   inquiries: {
     open: jest.Mock;
     inspect: jest.Mock;
+    authorizeSend: jest.Mock;
   };
   conversations: {
     create: jest.Mock;
@@ -262,6 +263,7 @@ function makeMocks(over: MocksOverride = {}): Mocks {
         seekerUserId: 'user-1',
         bookingId: target.bookingId ?? null,
       })),
+      authorizeSend: jest.fn().mockResolvedValue({ recipientUserId: 'user-prov-2' }),
       inspect: jest.fn().mockResolvedValue({
         inquiry: { canReply: true, phase: 'BOOKING' },
         recipientUserId: 'user-prov-2',
@@ -407,7 +409,7 @@ describe('ConversationsService', () => {
     it('attaches a just-accepted booking and stores the first subsequent message atomically', async () => {
       const m = makeMocks();
       m.participants.findByConversationAndUser.mockResolvedValue(makeParticipant({ conversation }));
-      m.inquiries.inspect.mockResolvedValue({ inquiry, attachBookingId: 'bk-1' });
+      m.inquiries.authorizeSend.mockResolvedValue({ attachBookingId: 'bk-1' });
       await makeService(m).sendMessage('user-1', 'conv-1', 'See you soon', 'SEEKER');
       expect(m.conversations.attachBooking).toHaveBeenCalledWith('conv-1', 'bk-1', undefined);
       expect(m.messages.create).toHaveBeenCalledTimes(1);
@@ -425,14 +427,14 @@ describe('ConversationsService', () => {
         nextCursor: null,
         inquiry,
       });
-      m.inquiries.inspect.mockRejectedValueOnce(new AppError('FORBIDDEN', 'Closed.', 403));
+      m.inquiries.authorizeSend.mockRejectedValueOnce(new AppError('FORBIDDEN', 'Closed.', 403));
       await expect(service.sendMessage('user-1', 'conv-1', 'hi', 'SEEKER')).rejects.toMatchObject({
         status: 403,
       });
       expect(m.messages.create).not.toHaveBeenCalled();
       expect(m.realtime.publishFor).not.toHaveBeenCalled();
       await service.sendMessage('user-1', 'conv-1', 'hi', 'SEEKER');
-      expect(m.inquiries.inspect).toHaveBeenCalledWith(participant, 'req-1', 'write', undefined);
+      expect(m.inquiries.authorizeSend).toHaveBeenCalledWith(participant, 'req-1', undefined);
       expect(m.realtime.publishFor).toHaveBeenCalledWith('user-prov-2', 'message.created', {
         conversationId: 'conv-1',
       });

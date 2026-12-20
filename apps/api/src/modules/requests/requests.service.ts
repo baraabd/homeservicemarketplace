@@ -20,6 +20,7 @@ import { AddressRepository } from '../../infrastructure/persistence/addresses/ad
 import { ServiceCategoryRepository } from '../../infrastructure/persistence/services/service-category.repository';
 import { ServiceRequestRepository } from '../../infrastructure/persistence/requests/service-request.repository';
 import { ServiceRequestEventRepository } from '../../infrastructure/persistence/requests/service-request-event.repository';
+import { MarketplaceWriteAdmission } from '../../infrastructure/prisma/marketplace-write-admission';
 import { TransactionRunner } from '../../infrastructure/prisma/transaction.runner';
 import { AppError } from '../../shared/errors/app-error';
 import type { ServiceRequestWithCategory } from '../../infrastructure/persistence/requests/service-request.repository';
@@ -67,6 +68,8 @@ export class RequestsService {
     @Optional() private readonly directory?: CertifiedDirectoryService,
     @Optional() private readonly changes?: ResourceChangeService,
     @Optional() private readonly audience?: RequestAvailableAudience,
+    @Optional()
+    private readonly writes: MarketplaceWriteAdmission = new MarketplaceWriteAdmission(),
   ) {}
 
   // ─── list ──────────────────────────────────────────────────────────────────
@@ -100,7 +103,16 @@ export class RequestsService {
   // timeline event happen atomically. If any step fails the whole thing
   // rolls back, so a request never lives without a REQUEST_CREATED event
   // and never references an address the seeker doesn't own.
-  async create(
+  create(seekerUserId: string, input: CreateServiceRequestRequest): Promise<ServiceRequestSummary> {
+    return this.writes.run(
+      input.targetProviderHandle
+        ? `target:${input.targetProviderHandle.toLowerCase()}`
+        : `seeker:${seekerUserId}`,
+      () => this.publishRequest(seekerUserId, input),
+    );
+  }
+
+  private async publishRequest(
     seekerUserId: string,
     input: CreateServiceRequestRequest,
   ): Promise<ServiceRequestSummary> {

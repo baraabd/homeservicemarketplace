@@ -75,6 +75,16 @@ export function useRealtimeSocket({
     const subscribedConversations = new Set<string>();
     let socketGeneration = 0;
     let subscribingGeneration = -1;
+    const missedSubscriptions = new Set<string>();
+    let roomRetry: ReturnType<typeof setTimeout> | undefined;
+    let roomAttempt = 0;
+    const resetRooms = () => {
+      clearTimeout(roomRetry);
+      roomRetry = undefined;
+      roomAttempt = 0;
+      subscribedConversations.clear();
+      missedSubscriptions.clear();
+    };
     const scope = authRequestScope();
     const isCurrent = () =>
       active &&
@@ -199,11 +209,12 @@ export function useRealtimeSocket({
       }, 50);
     };
     const subscribeActiveConversations = async () => {
-      if (!connected || !isCurrent() || subscribingGeneration === socketGeneration) return;
+      if (!connected || !isCurrent() || !canReadNow() || subscribingGeneration === socketGeneration)
+        return;
       const generation = socketGeneration;
       subscribingGeneration = generation;
       try {
-        while (connected && isCurrent() && generation === socketGeneration) {
+        while (connected && isCurrent() && canReadNow() && generation === socketGeneration) {
           const id = qc
             .getQueryCache()
             .getAll()
@@ -219,11 +230,46 @@ export function useRealtimeSocket({
           }
           subscribedConversations.add(id);
           // Serialize acks: the gateway permits one membership check in flight.
-          const ack = await subscribeToConversation(id);
-          if (!ack.ok && isCurrent()) requestRecovery();
+          const ack = await subscribeToConversation(id).catch(() => ({
+            ok: false,
+            code: 'NO_ACK',
+          }));
+          if (!isCurrent() || generation !== socketGeneration || !connected) return;
+          if (
+            !ack.ok &&
+            [
+              'ACK_TIMEOUT',
+              'NO_ACK',
+              'REALTIME_UNAVAILABLE',
+              'REALTIME_RATE_LIMIT',
+              'NOT_CONNECTED',
+            ].includes(ack.code ?? '')
+          ) {
+            // An unanswered subscribe is not a membership. Keep it out of
+            // this pass, then retry only rooms still observed in this tab.
+            missedSubscriptions.add(id);
+            if (roomRetry === undefined) {
+              roomRetry = setTimeout(() => {
+                roomRetry = undefined;
+                if (!isCurrent() || generation !== socketGeneration || !connected) return;
+                for (const room of missedSubscriptions) subscribedConversations.delete(room);
+                missedSubscriptions.clear();
+                void subscribeActiveConversations();
+              }, reconnectDelayMs(roomAttempt++));
+            }
+          }
+          if (!ack.ok) {
+            void qc.invalidateQueries(
+              {
+                predicate: (query) =>
+                  activeConversationId(query.queryKey) === id &&
+                  !isTerminalQueryError(query.state.error),
+                refetchType: canReadNow() ? 'active' : 'none',
+              },
+              { cancelRefetch: false },
+            );
+          } else if (missedSubscriptions.size === 0) roomAttempt = 0;
         }
-      } catch {
-        if (isCurrent()) requestRecovery();
       } finally {
         if (subscribingGeneration === generation) subscribingGeneration = -1;
       }
@@ -253,7 +299,7 @@ export function useRealtimeSocket({
               retryAttempt = 0;
               clearTimeout(retryTimer);
               retryTimer = undefined;
-              subscribedConversations.clear();
+              resetRooms();
               void subscribeActiveConversations();
               requestRecovery();
             },
@@ -262,7 +308,7 @@ export function useRealtimeSocket({
               if (wasReady) disconnectedAt = Date.now();
               connected = false;
               socketGeneration += 1;
-              subscribedConversations.clear();
+              resetRooms();
               if (wasReady && canReadNow()) {
                 // Check revocation promptly, then repair missed domains once on acknowledgement.
                 scheduleRecovery(getRealtimePolicy().resync.debounceMs);
@@ -346,6 +392,7 @@ export function useRealtimeSocket({
       requestRecovery(Date.now());
       if (renewOnResume) reconnectWithCookie();
       else if (!connected) scheduleRetry();
+      else void subscribeActiveConversations();
     };
     const unsubscribePolicy = subscribeRealtimePolicy(() => {
       if (!isCurrent()) return;
@@ -377,6 +424,7 @@ export function useRealtimeSocket({
       runtime?.abort();
       resetRealtimePolicy();
       globalThis.window.removeEventListener('auth:session-renewed', reconnectWithCookie);
+      resetRooms();
       clearTimeout(eventTimer);
       clearTimeout(retryTimer);
       clearTimeout(recoveryTimer);

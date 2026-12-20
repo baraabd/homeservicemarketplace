@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { Prisma, type PrismaTx } from '@homeservicemarketplace/database';
 
 import { PrismaService } from '../prisma/prisma.service';
+import { outboxUtcNow } from './outbox.repository';
 
 // R22 — operator replay of dead-lettered outbox events.
 // Runbook: infra/production/workers/OUTBOX_PLAYBOOKS.md ("Dead letters").
@@ -170,10 +171,10 @@ export class OutboxReplayService {
           UPDATE "OutboxEvent"
           SET "status" = 'PENDING'::"OutboxStatus",
               "attempts" = 0,
-              "availableAt" = NOW(),
+              "availableAt" = ${outboxUtcNow},
               "claimedAt" = NULL,
               "claimedBy" = NULL,
-              "updatedAt" = NOW()
+              "updatedAt" = ${outboxUtcNow}
           WHERE "id" = ANY(${ids})
             AND "status" = 'DEAD'::"OutboxStatus"
           RETURNING "id"
@@ -215,7 +216,7 @@ export class OutboxReplayService {
     const s = req.scope;
     const conditions: Prisma.Sql[] = [
       Prisma.sql`"status" = 'DEAD'::"OutboxStatus"`,
-      Prisma.sql`"updatedAt" >= NOW() - make_interval(days => ${REPLAY_MAX_DEAD_AGE_DAYS}::int)`,
+      Prisma.sql`"updatedAt" >= ${outboxUtcNow} - make_interval(days => ${REPLAY_MAX_DEAD_AGE_DAYS}::int)`,
     ];
     if (s.eventIds?.length) conditions.push(Prisma.sql`"id" = ANY(${s.eventIds})`);
     if (s.eventType) conditions.push(Prisma.sql`"eventType" = ${s.eventType}`);
@@ -274,7 +275,7 @@ export class OutboxReplayService {
       FROM "AuditEvent"
       WHERE "userId" = ${operatorUserId}
         AND "type"::text = ${OUTBOX_REPLAY_AUDIT_TYPE}
-        AND "createdAt" > NOW() - INTERVAL '1 hour'
+        AND "createdAt" > ${outboxUtcNow} - INTERVAL '1 hour'
     `;
     const calls = Number(rows[0]?.calls ?? 0);
     const events = Number(rows[0]?.events ?? 0);
@@ -325,7 +326,7 @@ export class OutboxReplayService {
         ${OUTBOX_REPLAY_AUDIT_TYPE}::"AuditEventType",
         ${JSON.stringify(metadata)}::jsonb,
         ${req.requestId ?? null},
-        NOW()
+        ${outboxUtcNow}
       )
     `;
     return id;

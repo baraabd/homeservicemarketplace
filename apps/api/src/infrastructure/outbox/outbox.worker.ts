@@ -11,9 +11,10 @@ import { randomUUID } from 'node:crypto';
 import type { OutboxEvent } from '@homeservicemarketplace/database';
 
 import { AppConfigService } from '../../config/app-config.service';
+import { configuredPoolSize, marketplaceWriteLimit } from '../prisma/connection-pool';
 import { PrismaService } from '../prisma/prisma.service';
 import { MetricsService } from '../telemetry/metrics.service';
-import { OUTBOX_HANDLERS } from './outbox.tokens';
+import { OUTBOX_HANDLERS, OutboxEventType } from './outbox.tokens';
 import { OutboxRepository } from './outbox.repository';
 import { nextAttemptDelayMs, type RetryPolicy } from './outbox.retry';
 import {
@@ -75,6 +76,8 @@ export class OutboxWorker implements OnModuleInit, OnModuleDestroy {
 
   private timer: NodeJS.Timeout | null = null;
   private running = false;
+  private idleDelayMs: number | undefined;
+  private nextGaugeAt = 0;
   private stopped = false;
   /** Resolves when an in-flight tick finishes — shutdown awaits it so a
    *  SIGTERM cannot tear down the process mid-handler and orphan a claim. */
@@ -86,6 +89,7 @@ export class OutboxWorker implements OnModuleInit, OnModuleDestroy {
   private hasClaimed = false;
 
   private readonly byEventType = new Map<string, OutboxHandler[]>();
+  private readonly fanoutConcurrency: number;
 
   constructor(
     private readonly repo: OutboxRepository,
@@ -95,6 +99,13 @@ export class OutboxWorker implements OnModuleInit, OnModuleDestroy {
     @Inject(OUTBOX_HANDLERS) private readonly handlers: OutboxHandler[],
     @Optional() private readonly telemetry?: TelemetryService,
   ) {
+    // Leave room for admitted HTTP writes and a lease renewal or auth read.
+    // Even the smallest pool can drain sequentially.
+    const pool = configuredPoolSize(config.get('DATABASE_URL'));
+    const requested = config.get('OUTBOX_FANOUT_CONCURRENCY') ?? 1;
+    this.fanoutConcurrency = pool
+      ? Math.max(1, Math.min(requested, pool - marketplaceWriteLimit(pool) - 1))
+      : requested;
     // R22 — fail the boot on a registration that would silently lose work
     // (duplicate marker names, a handler that consumes nothing).
     const problems = validateHandlerRegistry(this.handlers);
@@ -127,6 +138,7 @@ export class OutboxWorker implements OnModuleInit, OnModuleDestroy {
       `Outbox worker started (id=${this.workerId}, ` +
         `batch=${this.config.get('OUTBOX_BATCH_SIZE')}, ` +
         `poll=${this.config.get('OUTBOX_POLL_INTERVAL_MS')}ms, ` +
+        `fanoutConcurrency=${this.fanoutConcurrency}, ` +
         `handlers=${this.handlers.map((h) => h.name).join(',') || 'none'})`,
     );
     this.scheduleNext(0);
@@ -207,11 +219,11 @@ export class OutboxWorker implements OnModuleInit, OnModuleDestroy {
       this.log.error({ msg: 'outbox.tick.failed', err: String(err) });
     } finally {
       this.running = false;
-      // Drain fast while there is a backlog, idle slowly when there is not.
-      // A full batch almost certainly means more is waiting, so going straight
-      // back round beats sleeping a poll interval per batch.
-      const full = claimed >= this.config.get('OUTBOX_BATCH_SIZE');
-      this.scheduleNext(full ? 0 : this.config.get('OUTBOX_POLL_INTERVAL_MS'));
+      // Even a single dispatch may just have created due slices. Drain
+      // immediately, then back off to the idle interval on empty polls.
+      const idle = this.config.get('OUTBOX_POLL_INTERVAL_MS');
+      this.idleDelayMs = claimed ? 0 : Math.min(idle, Math.max(50, (this.idleDelayMs ?? idle) * 2));
+      this.scheduleNext(this.idleDelayMs);
     }
   }
 
@@ -228,20 +240,10 @@ export class OutboxWorker implements OnModuleInit, OnModuleDestroy {
     if (events.length > 0) {
       this.hasClaimed = true;
       this.metrics.outboxClaimedTotal.inc(events.length);
-      // R22 — the batch is processed sequentially, so the LAST event in it
-      // waits for every earlier one. Without renewal its claim could expire
-      // while it is still queued here and a second worker would take it.
+      // Renew all leases, including events still awaiting a free slot.
       const stopHeartbeat = this.startHeartbeat();
       try {
-        // Sequential, not Promise.all. These handlers fan out to hundreds of
-        // recipients each; running a whole batch concurrently multiplies the
-        // connection-pool demand by the batch size and starves the HTTP path
-        // sharing that pool. Throughput comes from more REPLICAS, which the
-        // claim statement already supports safely.
-        for (const event of events) {
-          if (this.stopped) break;
-          await this.processEvent(event);
-        }
+        await this.processBatch(events);
       } finally {
         stopHeartbeat();
       }
@@ -249,6 +251,48 @@ export class OutboxWorker implements OnModuleInit, OnModuleDestroy {
 
     await this.publishGauges();
     return events.length;
+  }
+
+  /** Request delivery takes a lifecycle lock. Serialize slices of the
+   * same request, but process distinct requests on a bounded number of
+   * connections. Unrelated handlers retain their sequential execution. */
+  private async processBatch(events: readonly OutboxEvent[]): Promise<void> {
+    const limit = this.fanoutConcurrency;
+    let index = 0;
+    while (index < events.length && !this.stopped) {
+      const byRequest = new Map<string, OutboxEvent[]>();
+      while (limit > 1 && index < events.length) {
+        const event = events[index];
+        if (
+          event.eventType !== OutboxEventType.REQUEST_AVAILABLE &&
+          event.eventType !== OutboxEventType.REQUEST_AVAILABLE_BATCH
+        )
+          break;
+        const queue = byRequest.get(event.aggregateId) ?? [];
+        queue.push(event);
+        byRequest.set(event.aggregateId, queue);
+        index++;
+      }
+      if (!byRequest.size) {
+        await this.processEvent(events[index++]);
+        continue;
+      }
+
+      const requests = byRequest.values();
+      const deliver = async () => {
+        for (const queue of requests) {
+          for (const event of queue) {
+            if (this.stopped) return;
+            await this.processEvent(event);
+          }
+        }
+      };
+      // A repository error must not end the heartbeat while siblings run.
+      const results = await Promise.allSettled(
+        Array.from({ length: Math.min(limit, byRequest.size) }, deliver),
+      );
+      for (const result of results) if (result.status === 'rejected') throw result.reason;
+    }
   }
 
   private startHeartbeat(): () => void {
@@ -532,7 +576,10 @@ export class OutboxWorker implements OnModuleInit, OnModuleDestroy {
 
   private async publishGauges(): Promise<void> {
     try {
-      const byStatus = await this.repo.countByStatus();
+      // Aggregate retained history at most once per second while draining.
+      if (performance.now() < this.nextGaugeAt) return;
+      this.nextGaugeAt = performance.now() + 1_000;
+      const { byStatus, due, oldestDueAgeSeconds } = await this.repo.queueSnapshot();
       // Reset first: a status that drops to zero rows disappears from the
       // groupBy entirely, and without a reset its gauge would keep reporting
       // the last non-zero value forever — a permanently stuck "3 DEAD" long
@@ -541,7 +588,8 @@ export class OutboxWorker implements OnModuleInit, OnModuleDestroy {
       for (const status of ['PENDING', 'PROCESSING', 'PROCESSED', 'DEAD']) {
         this.metrics.outboxQueueDepth.set({ status }, byStatus[status] ?? 0);
       }
-      this.metrics.outboxOldestPendingAgeSeconds.set(await this.repo.oldestPendingAgeSeconds());
+      this.metrics.outboxOldestPendingAgeSeconds.set(oldestDueAgeSeconds);
+      this.metrics.outboxDueEvents.set(due);
     } catch (err) {
       // Metrics must never take the worker down.
       this.log.warn({ msg: 'outbox.gauges_failed', err: String(err) });

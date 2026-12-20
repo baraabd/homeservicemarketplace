@@ -72,6 +72,22 @@ export class RequestInquiryPolicy {
     return decision;
   }
 
+  async authorizeSend(participant: ConversationParticipant, requestId: string, tx: PrismaTx) {
+    const context = await this.conversations.messageContext(
+      participant.conversationId,
+      requestId,
+      tx,
+    );
+    const { attachBookingId, other } = await this.authorizeRoom(
+      participant,
+      requestId,
+      'write',
+      tx,
+      context,
+    );
+    return { attachBookingId, recipientUserId: other?.userId ?? undefined };
+  }
+
   async inspect(
     participant: ConversationParticipant,
     requestId: string,
@@ -83,6 +99,42 @@ export class RequestInquiryPolicy {
       requestId,
       tx,
     );
+    if (!context) throw new AppError('NOT_FOUND', 'Conversation not found.', 404);
+    const { self, other, decision, attachBookingId } = await this.authorizeRoom(
+      participant,
+      requestId,
+      mode,
+      tx,
+      context,
+    );
+    return {
+      attachBookingId,
+      recipientUserId: other?.userId ?? undefined,
+      bookingId: decision.allowed ? decision.bookingId : null,
+      callerName: other ? otherParticipant(other.role, self).displayName : undefined,
+      inquiry: {
+        requestId,
+        phase: decision.phase,
+        canReply: decision.allowed,
+        canCall: decision.allowed && canPlaceCall(decision.phase, context.participants),
+        ...(!decision.allowed && { reason: decision.reason }),
+        ...serviceNames(context.request),
+        otherParticipant: otherParticipant(participant.role, other),
+      },
+    };
+  }
+
+  // The write projection intentionally omits presentation and voice data.
+  // Both projections go through the same authority and booking checks.
+  private async authorizeRoom<
+    T extends Pick<ConversationParticipant, 'role' | 'providerProfileId' | 'userId'>,
+  >(
+    participant: ConversationParticipant,
+    requestId: string,
+    mode: InquiryMode,
+    tx: PrismaTx,
+    context: { bookingId: string | null; participants: readonly T[] } | null,
+  ) {
     const provider = context?.participants.find((p) => p.role === 'PROVIDER');
     const seeker = context?.participants.find((p) => p.role === 'SEEKER');
     const asProvider = participant.role === 'PROVIDER';
@@ -119,21 +171,7 @@ export class RequestInquiryPolicy {
         reason: 'INQUIRY_CLOSED',
       });
     }
-    return {
-      attachBookingId,
-      recipientUserId: other?.userId ?? undefined,
-      bookingId: decision.allowed ? decision.bookingId : null,
-      callerName: other ? otherParticipant(other.role, self).displayName : undefined,
-      inquiry: {
-        requestId,
-        phase: decision.phase,
-        canReply: decision.allowed,
-        canCall: decision.allowed && canPlaceCall(decision.phase, context.participants),
-        ...(!decision.allowed && { reason: decision.reason }),
-        ...serviceNames(context.request),
-        otherParticipant: otherParticipant(participant.role, other),
-      },
-    };
+    return { self, other, decision, attachBookingId };
   }
 
   private async decide(
@@ -156,7 +194,7 @@ export class RequestInquiryPolicy {
       expected.bookingId,
     );
     const booking = link?.bookings[0];
-    const bid = link?.bids[0];
+    const bid = link?.bids?.[0];
     const phase: Phase = booking || expected.bookingId ? 'BOOKING' : bid ? 'BID' : 'REQUEST';
     if (
       !link ||
@@ -167,7 +205,7 @@ export class RequestInquiryPolicy {
       (booking && booking.seekerUserId !== link.seekerUserId) ||
       (booking && !isActiveBooking(booking.status, link.status)) ||
       (!booking && link.status !== 'OPEN_FOR_BIDS') ||
-      (phase === 'REQUEST' && (link._count.bids > 0 || mode === 'answer' || mode === 'call'))
+      (phase === 'REQUEST' && (link._count?.bids !== 0 || mode === 'answer' || mode === 'call'))
     )
       return unavailable(phase);
 

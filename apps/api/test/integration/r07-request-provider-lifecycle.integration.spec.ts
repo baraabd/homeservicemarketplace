@@ -177,6 +177,7 @@ d('R07 — request-to-provider lifecycle hardening (real Postgres)', () => {
     const notificationStub = {
       createForUser: async () => undefined,
     };
+    const capabilities = new ProviderCapabilityService(prismaSvc, { get: () => false });
     providerBids = new ProviderBidsService(
       providers,
       bids,
@@ -184,6 +185,7 @@ d('R07 — request-to-provider lifecycle hardening (real Postgres)', () => {
       requestEvents,
       notificationStub,
       txRunner,
+      capabilities,
     );
 
     providerBookings = new ProviderBookingsService(
@@ -196,7 +198,6 @@ d('R07 — request-to-provider lifecycle hardening (real Postgres)', () => {
     );
 
     notificationCreateMany = jest.fn().mockResolvedValue(0);
-    const capabilities = new ProviderCapabilityService(prismaSvc, { get: () => false });
     batchHandler = new RequestAvailableBatchHandler(
       { createMany: notificationCreateMany },
       { publishFor: jest.fn() },
@@ -220,6 +221,8 @@ d('R07 — request-to-provider lifecycle hardening (real Postgres)', () => {
           passwordHash: 'x',
           firstName,
           lastName: 'R07',
+          // Both providers must be entitled to bid. Visibility differs by area and specialty.
+          status: 'ACTIVE',
         },
       });
     }

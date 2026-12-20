@@ -6,6 +6,7 @@ import {
   type QueryKey,
 } from '@tanstack/react-query';
 import type { NotificationSummary, RealtimeEvent } from '@homeservicemarketplace/contracts';
+import { withAvailableRequestHints } from '../provider/available-request-changes';
 import { providerQueryKeys as provider } from '../provider/query-keys';
 import { seekerQueryKeys as seeker } from '../seeker/query-keys';
 import { supportQueryKeys } from '../support/query-keys';
@@ -167,6 +168,7 @@ function invalidateTargets(
   qc: QueryClient,
   keys: QueryKey[],
   fromSocket: boolean,
+  requestIds?: readonly string[],
 ): Promise<void[]> {
   // Filter each target independently. A booking can change message access
   // even when the jobs list is configured for HTTP alone. Match each actual
@@ -180,14 +182,25 @@ function invalidateTargets(
   return Promise.all(
     prefixes.map((queryKey) => {
       if (fromSocket && canReadNow()) afterPendingRead(qc, queryKey);
-      return qc.invalidateQueries(
-        {
-          queryKey,
-          predicate: (query) => accepts(query.queryKey) && !isTerminalQueryError(query.state.error),
-          refetchType: canReadNow() ? 'active' : 'none',
-        },
-        { cancelRefetch: false },
-      );
+      const invalidate = () =>
+        qc.invalidateQueries(
+          {
+            queryKey,
+            predicate: (query) =>
+              accepts(query.queryKey) && !isTerminalQueryError(query.state.error),
+            refetchType: canReadNow() ? 'active' : 'none',
+          },
+          { cancelRefetch: false },
+        );
+      if (!requestIds || queryKey !== provider.availableRequests.root || !canReadNow())
+        return invalidate();
+      const snapshots = qc
+        .getQueryCache()
+        .findAll({ queryKey: [...queryKey, 'pages'], type: 'active', fetchStatus: 'idle' })
+        .filter((query) => query.state.status === 'success' && !query.state.isInvalidated)
+        .map((query) => query.state.data)
+        .filter((data): data is object => typeof data === 'object' && data !== null);
+      return withAvailableRequestHints(snapshots, requestIds, invalidate);
     }),
   );
 }
@@ -223,7 +236,30 @@ export function dispatchInvalidations(
         targets.push(query.queryKey);
     }
   }
-  void invalidateTargets(qc, targets, true).finally(() => {
+  // An unscoped jobs, access or booking change always wins over a narrower
+  // arrival hint. An unrelated event in the same socket batch is harmless.
+  const arrivals = new Set<string>();
+  for (const event of batch) {
+    if (!eventTargets(event).includes(provider.availableRequests.root)) continue;
+    const payload = event.payload as {
+      requestId?: unknown;
+      resourceId?: unknown;
+      type?: unknown;
+    } | null;
+    const id =
+      event.type === 'request.available'
+        ? payload?.requestId
+        : event.type === 'notification.created' && payload?.type === 'REQUEST_AVAILABLE'
+          ? payload.resourceId
+          : null;
+    if (typeof id !== 'string' || !/^[a-zA-Z0-9_-]{1,64}$/.test(id)) {
+      arrivals.clear();
+      break;
+    }
+    arrivals.add(id);
+  }
+  const changes = arrivals.size && arrivals.size <= 32 ? [...arrivals] : undefined;
+  void invalidateTargets(qc, targets, true, changes).finally(() => {
     for (const id of ids) pending.delete(id);
   });
 }

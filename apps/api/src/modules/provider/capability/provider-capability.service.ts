@@ -286,15 +286,30 @@ export class ProviderCapabilityService {
 
   /** The candidate rule as a ProviderProfile predicate. A SUPERSET of the
    *  providers holding VIEW_MARKETPLACE: callers must still decide each one
-   *  (holdersAmong) before acting on it. */
-  marketplaceCandidateWhere(now = new Date()): Prisma.ProviderProfileWhereInput {
+   *  (holdersAmong) before acting on it. For a keyset fan-out scan, defer
+   *  account and grant joins to that bounded bulk check. Joining accounts
+   *  ahead of the page limit can scan the whole user table per profile
+   *  after a burst of registrations, before statistics have caught up. */
+  marketplaceCandidateWhere(
+    now = new Date(),
+    scope: 'full' | 'profile' = 'full',
+  ): Prisma.ProviderProfileWhereInput {
     const rule = this.marketplaceCandidateRule();
     const standing = rule.standingStates.filter((s): s is 'GOOD' | 'UNDER_REVIEW' => s !== null);
     return {
       deletedAt: null,
       userId: { not: null },
       status: { in: [...rule.legacyStatuses] },
-      user: { status: 'ACTIVE', isActive: true, deletedAt: null, providerRoleRevokedAt: null },
+      ...(scope === 'full'
+        ? {
+            user: {
+              status: 'ACTIVE' as const,
+              isActive: true,
+              deletedAt: null,
+              providerRoleRevokedAt: null,
+            },
+          }
+        : {}),
       AND: [
         {
           OR: [
@@ -303,7 +318,9 @@ export class ProviderCapabilityService {
           ],
         },
         ...(rule.requireVerified ? [{ verificationState: 'VERIFIED' as const }] : []),
-        ...(rule.requireLiveGrant ? [{ workAccessGrants: { some: liveGrantWhere(now) } }] : []),
+        ...(scope === 'full' && rule.requireLiveGrant
+          ? [{ workAccessGrants: { some: liveGrantWhere(now) } }]
+          : []),
       ],
     };
   }
@@ -332,12 +349,22 @@ export class ProviderCapabilityService {
     userId: string,
     capability: ProviderCapability,
     tx: PrismaTx,
+    profileLock: 'share' | 'update' = 'share',
   ): Promise<boolean> {
     await tx.$queryRaw`SELECT 1 FROM "User" WHERE "id" = ${userId} FOR SHARE`;
-    await tx.$queryRaw`
-      SELECT 1 FROM "ProviderProfile"
-      WHERE "userId" = ${userId} AND "deletedAt" IS NULL
-      FOR SHARE`;
+    // A quote already needs an exclusive profile lock. Acquire it directly
+    // to avoid a deadlock between concurrent attempts to upgrade shared locks.
+    if (profileLock === 'update') {
+      await tx.$queryRaw`
+        SELECT 1 FROM "ProviderProfile"
+        WHERE "userId" = ${userId} AND "deletedAt" IS NULL
+        FOR UPDATE`;
+    } else {
+      await tx.$queryRaw`
+        SELECT 1 FROM "ProviderProfile"
+        WHERE "userId" = ${userId} AND "deletedAt" IS NULL
+        FOR SHARE`;
+    }
     const set = this.decide(await this.load(userId, tx));
     return set.allowed.includes(capability);
   }

@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import type { Prisma, PrismaTx, User } from '@homeservicemarketplace/database';
 
 import { PrismaService } from '../../prisma/prisma.service';
+import { capabilityInclude } from '../provider/provider-capability.query';
 
 export interface CreateUserInput {
   email?: string | null;
@@ -128,6 +129,40 @@ export class UserRepository {
     return this.db(tx)
       .userRole.deleteMany({ where: { userId, roleId } })
       .then(() => undefined);
+  }
+
+  /** Fresh, narrow role + capability projection for a group of live sockets. */
+  realtimeIdentities(userIds: string[]) {
+    const { user, _count } = capabilityInclude(new Date());
+    return this.db().user.findMany({
+      where: { id: { in: userIds }, status: 'ACTIVE', isActive: true, deletedAt: null },
+      select: {
+        id: true,
+        ...user.select,
+        userRoles: {
+          where: { role: { deletedAt: null } },
+          select: {
+            role: {
+              select: {
+                name: true,
+                rolePermissions: { select: { permission: { select: { key: true } } } },
+              },
+            },
+          },
+        },
+        providerProfile: {
+          select: {
+            id: true,
+            deletedAt: true,
+            status: true,
+            onboardingState: true,
+            standingState: true,
+            verificationState: true,
+            _count,
+          },
+        },
+      },
+    });
   }
 
   listRoleNamesForUsers(userIds: string[], tx?: PrismaTx) {

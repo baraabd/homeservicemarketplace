@@ -11,10 +11,9 @@ import { PrismaService } from '../../prisma/prisma.service';
 
 // Shared by inboxes and thread headers. Keep contact details out of both
 // projections, including for participants associated with a booking.
+const PARTICIPANT = { userId: true, providerProfileId: true, role: true } as const;
 const PEER = {
-  userId: true,
-  providerProfileId: true,
-  role: true,
+  ...PARTICIPANT,
   provider: {
     select: { displayName: true, initials: true, avatarUrl: true, profileImageUrl: true },
   },
@@ -164,6 +163,15 @@ export class ConversationRepository {
     });
   }
 
+  // Sending needs the current room binding and both participants, not
+  // profile photos, category names, user names or call-specific role counts.
+  messageContext(conversationId: string, requestId: string, tx: PrismaTx) {
+    return tx.conversation.findFirst({
+      where: { id: conversationId, requestId, deletedAt: null },
+      select: { bookingId: true, participants: { select: PARTICIPANT } },
+    });
+  }
+
   inquiryContext(conversationId: string, requestId: string, tx: PrismaTx) {
     return tx.conversation.findFirst({
       where: { id: conversationId, requestId, deletedAt: null },
@@ -197,13 +205,18 @@ export class ConversationRepository {
         seekerUserId: true,
         targetProviderId: true,
         status: true,
-        // A withdrawn or removed quote must not fall back to a paid pre-bid inquiry.
-        _count: { select: { bids: { where: { provider, requestId } } } },
-        bids: {
-          where: { provider, deletedAt: null, status: 'PENDING' },
-          select: { id: true, providerId: true },
-          take: 1,
-        },
+        // A room bound to a booking must verify that exact booking and can
+        // never fall back to an older offer. Avoid loading the offer and
+        // its history on every message in those rooms.
+        ...(!bookingId && {
+          // A withdrawn quote rules out a new paid pre-bid inquiry.
+          _count: { select: { bids: { where: { provider, requestId } } } },
+          bids: {
+            where: { provider, deletedAt: null, status: 'PENDING' as const },
+            select: { id: true, providerId: true },
+            take: 1,
+          },
+        }),
         bookings: {
           where: { id: bookingId, provider, deletedAt: null },
           select: { id: true, providerId: true, seekerUserId: true, bidId: true, status: true },

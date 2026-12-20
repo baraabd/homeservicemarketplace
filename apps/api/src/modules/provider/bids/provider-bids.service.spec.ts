@@ -1,3 +1,4 @@
+import type { ProviderCapabilityService } from '../capability/provider-capability.service';
 import type { ResourceChangeService } from '../../resource-change.service';
 import * as contact from '../../../infrastructure/persistence/conversations/customer-contact';
 import * as market from '../available-requests/marketplace-access';
@@ -105,6 +106,7 @@ function makeBid(over: Partial<Bid> = {}): Bid {
 }
 
 interface Mocks {
+  capabilities: ProviderCapabilityService;
   providers: ProviderProfileRepository;
   bids: BidRepository;
   requests: ServiceRequestRepository;
@@ -146,8 +148,10 @@ function makeMocks(
     request && request.status === ('OPEN_FOR_BIDS' as ServiceRequestStatus) ? request : null;
   const visibleRequest = over.visibleRequest === undefined ? defaultVisible : over.visibleRequest;
   return {
+    capabilities: {
+      canInTransaction: jest.fn().mockResolvedValue(true),
+    } as unknown as ProviderCapabilityService,
     providers: {
-      lockByUserId: jest.fn().mockResolvedValue(undefined),
       resolveOperatingCity: jest.fn().mockResolvedValue(riyadhCity()),
       findByUserId: jest.fn().mockResolvedValue(profile),
       findMarketplaceProfileByUserId: jest.fn().mockResolvedValue(profileWithCategories),
@@ -197,11 +201,27 @@ function makeService(mocks: Mocks, changes?: ResourceChangeService): ProviderBid
     mocks.events,
     mocks.notifications,
     makeTx(),
+    mocks.capabilities,
     changes,
   );
 }
 
 describe('ProviderBidsService.submit', () => {
+  it('refuses to create a bid after provider access lapses while waiting', async () => {
+    const mocks = makeMocks();
+    (mocks.capabilities.canInTransaction as jest.Mock).mockResolvedValue(false);
+    await expect(
+      makeService(mocks).submit('user-provider-1', {
+        requestId: 'req-1',
+        amountDecimal: '45.00',
+        currency: 'SAR',
+        pricingType: 'HOURLY',
+      }),
+    ).rejects.toMatchObject({ status: 403, code: 'FORBIDDEN' });
+    expect(mocks.bids.createForProvider).not.toHaveBeenCalled();
+    expect(mocks.notifications.createForUser).not.toHaveBeenCalled();
+  });
+
   it('rejects contact details in a bid note without publishing or notifying', async () => {
     const mocks = makeMocks({});
     await expect(

@@ -110,8 +110,9 @@ const baseEnvSchema = z.object({
   // smaller ones spread work more evenly across replicas and shorten the
   // window a crash can orphan.
   OUTBOX_BATCH_SIZE: z.coerce.number().int().positive().max(1000).default(50),
-  // Idle poll interval. A full batch skips the wait entirely and re-polls
-  // immediately, so this bounds LATENCY WHEN IDLE, not throughput.
+  // Per replica. Only independent requests may fan out in parallel.
+  OUTBOX_FANOUT_CONCURRENCY: z.coerce.number().int().min(1).max(8).default(4),
+  // Only an empty queue waits for this interval.
   OUTBOX_POLL_INTERVAL_MS: z.coerce.number().int().positive().default(2_000),
   // How long a PROCESSING row may sit before it is presumed orphaned by a
   // dead worker and returned to the queue. MUST exceed the slowest handler:

@@ -6,6 +6,11 @@ import type {
   ProviderAvailableRequestSummary,
 } from '@homeservicemarketplace/contracts';
 
+import {
+  applyAvailableRequestChanges,
+  availableRequestHints,
+  type RequestPages,
+} from '../../../lib/provider/available-request-changes';
 import { providerQueryKeys } from '../../../lib/provider/query-keys';
 import {
   getAvailableRequestDetail,
@@ -21,11 +26,18 @@ export function useAvailableRequests(filters: ProviderAvailableRequestsQuery = {
   });
 }
 
+// TanStack passes the same signal to each page in a single infinite-query
+// refresh. Reuse unchanged pages only within that cancellable read.
+const refreshedPages = new WeakMap<
+  AbortSignal,
+  Map<string | undefined, ProviderAvailableRequestListResponse>
+>();
+
 /** Follow every server scan page, including empty pages with a continuation.
  * Polling and bid invalidation re-walk loaded pages from fresh cursors, while
  * cancellation prevents a late page entering another filter/session. */
 export function useAvailableRequestPages(
-  filters: Omit<ProviderAvailableRequestsQuery, 'cursor'> = {},
+  filters: Omit<ProviderAvailableRequestsQuery, 'cursor' | 'ids'> = {},
   options: { workAreaKey?: string; enabled?: boolean } = {},
 ) {
   const pagesKey = providerQueryKeys.availableRequests.pages(filters);
@@ -35,8 +47,26 @@ export function useAvailableRequestPages(
     queryKey: options.workAreaKey ? [...pagesKey, options.workAreaKey] : pagesKey,
     enabled: options.enabled ?? true,
     initialPageParam: undefined as string | undefined,
-    queryFn: ({ pageParam, signal }) =>
-      listAvailableRequests({ ...filters, cursor: pageParam }, signal),
+    queryFn: async ({ client, queryKey, pageParam, signal }) => {
+      if (!pageParam) {
+        const previous = client.getQueryData<RequestPages>(queryKey);
+        const ids = previous && availableRequestHints(previous);
+        if (previous && ids && previous.pages.length > 1) {
+          const delta = await listAvailableRequests(
+            { ...filters, ids: ids.join(','), limit: ids.length },
+            signal,
+          );
+          const pages = applyAvailableRequestChanges(previous, ids, delta);
+          if (pages) refreshedPages.set(signal, pages);
+        }
+      }
+      const cached = refreshedPages.get(signal)?.get(pageParam);
+      if (cached) return cached;
+      // Keep the quick initial 20. Once more are requested, use the API's
+      // full supported batch size unless this caller specified a limit.
+      const limit = filters.limit ?? (pageParam ? 100 : undefined);
+      return listAvailableRequests({ ...filters, limit, cursor: pageParam }, signal);
+    },
     getNextPageParam: (last, _pages, _lastParam, params) =>
       last.nextCursor && !params.includes(last.nextCursor) ? last.nextCursor : undefined,
     ...useDomainInterval('jobs'),

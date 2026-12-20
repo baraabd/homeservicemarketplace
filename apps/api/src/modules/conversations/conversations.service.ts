@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import type {
   ConversationListResponse,
   ConversationSummary,
@@ -23,6 +23,10 @@ import {
   type ParticipantWithContext,
 } from '../../infrastructure/persistence/conversations/conversation-participant.repository';
 import { MessageRepository } from '../../infrastructure/persistence/conversations/message.repository';
+import {
+  MarketplaceWriteAdmission,
+  type WriteKey,
+} from '../../infrastructure/prisma/marketplace-write-admission';
 import { TransactionRunner } from '../../infrastructure/prisma/transaction.runner';
 import { RealtimeEventsPublisher } from '../realtime/realtime-events.publisher';
 import { invalidateUsers } from '../resource-change.service';
@@ -71,6 +75,8 @@ export class ConversationsService {
     // being present at runtime via the @Global RealtimeModule.
     private readonly realtime: RealtimeEventsPublisher,
     private readonly inquiries: RequestInquiryPolicy,
+    @Optional()
+    private readonly writes: MarketplaceWriteAdmission = new MarketplaceWriteAdmission(),
   ) {}
 
   // ─── list ──────────────────────────────────────────────────────────────────
@@ -108,14 +114,14 @@ export class ConversationsService {
   }
 
   getOrCreateForRequest(providerUserId: string, requestId: string) {
-    return this.openConversation(providerUserId, 'PROVIDER', async () => ({
+    return this.openConversation(`request:${requestId}`, providerUserId, 'PROVIDER', async () => ({
       providerUserId,
       requestId,
     }));
   }
 
   getOrCreateForBid(seekerUserId: string, bidId: string) {
-    return this.openConversation(seekerUserId, 'SEEKER', async (tx) => {
+    return this.openConversation(`bid:${bidId}`, seekerUserId, 'SEEKER', async (tx) => {
       const bid = await this.conversations.findOwnedBid(bidId, seekerUserId, tx);
       if (!bid?.provider.userId) throw new AppError('NOT_FOUND', 'Bid not found.', 404);
       return {
@@ -129,7 +135,7 @@ export class ConversationsService {
   }
 
   getOrCreateForBooking(userId: string, bookingId: string, side: ConversationSide) {
-    return this.openConversation(userId, side, async (tx) => {
+    return this.openConversation(`booking:${bookingId}`, userId, side, async (tx) => {
       const profile = side === 'PROVIDER' ? await this.providers.findByUserId(userId, tx) : null;
       const booking =
         side === 'SEEKER'
@@ -151,10 +157,19 @@ export class ConversationsService {
     });
   }
 
+  private openConversation(
+    key: WriteKey,
+    userId: string,
+    side: ConversationSide,
+    resolve: (tx: PrismaTx) => Promise<ConversationTarget>,
+  ) {
+    return this.writes.run(key, () => this.openRoom(userId, side, resolve));
+  }
+
   // Every entry point rechecks entitlement inside the lifecycle transaction,
   // even when a room already exists. The lock makes promotion to a booking
   // atomic with respect to a simultaneous open from either side.
-  private async openConversation(
+  private async openRoom(
     userId: string,
     side: ConversationSide,
     resolve: (tx: PrismaTx) => Promise<ConversationTarget>,
@@ -209,7 +224,7 @@ export class ConversationsService {
       // The database's one-live-room-per-booking constraint is the last
       // defense during a rolling upgrade. Re-authorize before using a winner.
       if (!isUniqueConversationBookingViolation(err)) throw err;
-      if (retry) return this.openConversation(userId, side, resolve, false);
+      if (retry) return this.openRoom(userId, side, resolve, false);
       throw new AppError('CONFLICT', 'Conversation could not be created at this time.', 409);
     }
     if (!row) throw new AppError('NOT_FOUND', 'Conversation not found.', 404);
@@ -325,7 +340,19 @@ export class ConversationsService {
   // with a different body is refused rather than replacing anything. Two
   // concurrent sends with one key race on the unique index; the loser reads
   // the winner. No other database error is treated as a replay.
-  async sendMessage(
+  sendMessage(
+    userId: string,
+    conversationId: string,
+    body: string,
+    side: ConversationSide,
+    idempotencyKey?: string,
+  ): Promise<SendMessageResponse> {
+    return this.writes.run(`room:${conversationId}`, () =>
+      this.storeMessage(userId, conversationId, body, side, idempotencyKey),
+    );
+  }
+
+  private async storeMessage(
     userId: string,
     conversationId: string,
     body: string,
@@ -347,7 +374,7 @@ export class ConversationsService {
       created = await this.tx.run(async (tx) => {
         const { requestId } = participant.conversation;
         if (!requestId) throw new AppError('FORBIDDEN', 'This conversation is read-only.', 403);
-        const access = await this.inquiries.inspect(participant, requestId, 'write', tx);
+        const access = await this.inquiries.authorizeSend(participant, requestId, tx);
         assertInAppMessage(body);
         if (access.attachBookingId) {
           await this.conversations.attachBooking(conversationId, access.attachBookingId, tx);

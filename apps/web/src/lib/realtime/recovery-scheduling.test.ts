@@ -14,7 +14,7 @@ import {
   type RealtimeRuntime,
 } from '@homeservicemarketplace/contracts';
 import { resyncAuthoritativeState, useRealtimeSocket } from './use-realtime-socket';
-import { openRealtimeSocket } from './socket-client';
+import { openRealtimeSocket, subscribeToConversation } from './socket-client';
 import { dispatchInvalidations } from './query-invalidation';
 import { seekerQueryKeys as seeker } from '../seeker/query-keys';
 
@@ -308,6 +308,47 @@ describe('live scheduling and gap repair', () => {
     policy: DEFAULT_REALTIME_POLICY,
     revisions: { epoch: 'session', jobs: '', notifications: '', chat: '', capabilities: '' },
   };
+  it('retries a lost room acknowledgement without restarting the socket or refreshing unrelated jobs', async () => {
+    const join = vi
+      .mocked(subscribeToConversation)
+      .mockClear()
+      .mockResolvedValueOnce({ ok: false, code: 'ACK_TIMEOUT' })
+      .mockResolvedValueOnce({ ok: true, room: 'conversation:thread' });
+    const { bookings } = mount(async () => initial);
+    callbacks().onReady?.(ack);
+    await tick(1500);
+    const messages = observe(seeker.conversations.messages('thread'));
+    await tick(100);
+    expect(messages).toHaveBeenCalledTimes(1);
+    expect(join).toHaveBeenCalledTimes(1);
+    visible = false;
+    await tick(5000);
+    expect(join).toHaveBeenCalledTimes(1);
+    visible = true;
+    document.dispatchEvent(new Event('visibilitychange'));
+    await tick(15000);
+    expect(join).toHaveBeenCalledTimes(2);
+    expect(join).toHaveBeenLastCalledWith('thread');
+    expect(openRealtimeSocket).toHaveBeenCalledTimes(1);
+    expect(bookings).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not retry a refused subscription or a retry scheduled by an old socket', async () => {
+    const join = vi
+      .mocked(subscribeToConversation)
+      .mockClear()
+      .mockResolvedValueOnce({ ok: false, code: 'ACK_TIMEOUT' })
+      .mockResolvedValueOnce({ ok: false, code: 'FORBIDDEN' });
+    mount(async () => initial);
+    observe(seeker.conversations.messages('thread'));
+    callbacks().onReady?.(ack);
+    await tick(150);
+    callbacks().onDisconnect?.('transport close');
+    callbacks().onReady?.(ack);
+    await tick(30000);
+    expect(join).toHaveBeenCalledTimes(2);
+  });
+
   it('checks security on a brief drop but reads the recovery markers only after rejoining', async () => {
     const load = vi.fn(async () => initial);
     const { identity, bookings } = mount(load);

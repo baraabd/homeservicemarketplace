@@ -263,6 +263,24 @@ describe('ChatScreen — R12 send recovery and replies', () => {
     mock.onPost('/v1/me/conversations/conv-1/read').reply(200, { lastReadAt: 'x' });
   });
 
+  it('keeps the draft and the same key on a refused write without retrying automatically', async () => {
+    mock.onGet(ROUTE).reply(200, { items: [], nextCursor: null, inquiry });
+    mock.onPost(ROUTE).replyOnce(503, {
+      error: { code: 'DEPENDENCY_UNAVAILABLE', details: { reason: 'WRITE_CAPACITY' } },
+    });
+    mock.onPost(ROUTE).reply(201, { message: serverRow('m-1', 'Tomorrow?') });
+    renderChat('conv-1');
+    await screen.findByText(/Start the conversation/i);
+    fireEvent.change(input(), { target: { value: 'Tomorrow?' } });
+    fireEvent.click(sendBtn());
+    expect(await screen.findByRole('alert')).toHaveTextContent(/busy/i);
+    expect(input()).toHaveValue('Tomorrow?');
+    expect(posted()).toHaveLength(1);
+    fireEvent.click(sendBtn());
+    await waitFor(() => expect(posted()).toHaveLength(2));
+    expect(posted()[1]).toEqual(posted()[0]);
+  });
+
   it('sending the failed message again reuses its key, so it is stored once', async () => {
     // A server that stores by key. The first send IS stored but its reply is
     // lost; the second, with the same key, is answered with the stored row.

@@ -71,6 +71,66 @@ describe('R25 current database identity resolution', () => {
     });
   });
 
+  it('keeps projected permissions and capabilities bound to the correct account on each fresh wave', async () => {
+    const row = {
+      id: 'provider',
+      userRoles: [
+        { role: { name: 'provider', rolePermissions: [{ permission: { key: 'bid:write' } }] } },
+      ],
+      providerProfile: { id: 'p1', status: 'ACTIVE', deletedAt: null },
+    };
+    const users = {
+      realtimeIdentities: jest
+        .fn()
+        .mockResolvedValueOnce([row])
+        .mockResolvedValueOnce([{ ...row, userRoles: [] }]),
+    };
+    const capabilities = { canFromProjection: jest.fn().mockReturnValue(true) };
+    const resolver = new RealtimeIdentityResolver(
+      users as never,
+      {} as never,
+      {} as never,
+      capabilities as never,
+    );
+    const wave = () => Promise.all(['missing', 'provider'].map((id) => resolver.resolve(id)));
+    expect(await wave()).toMatchObject([
+      { roles: [], permissions: [], providerProfileId: null, mayViewMarketplace: false },
+      {
+        roles: ['provider'],
+        permissions: ['bid:write'],
+        providerProfileId: 'p1',
+        mayViewMarketplace: true,
+      },
+    ]);
+    expect((await wave())[1]).toMatchObject({
+      roles: [],
+      permissions: [],
+      mayViewMarketplace: false,
+    });
+    expect(users.realtimeIdentities).toHaveBeenCalledTimes(2);
+    expect(capabilities.canFromProjection).toHaveBeenCalledTimes(1);
+  });
+
+  it('re-reads only role grants for participants whose profile authorization already ran', async () => {
+    const users = {
+      listRoleNamesForUsers: jest
+        .fn()
+        .mockResolvedValueOnce([{ userId: 'owner', role: { name: 'provider' } }])
+        .mockResolvedValueOnce([]),
+    };
+    const resolver = new RealtimeIdentityResolver(
+      users as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+    expect(
+      await Promise.all(['other', 'owner'].map((id) => resolver.resolve(id, 'roles'))),
+    ).toEqual([{ roles: [] }, { roles: ['provider'] }]);
+    expect(await resolver.resolve('owner', 'roles')).toEqual({ roles: [] });
+    expect(users.listRoleNamesForUsers).toHaveBeenCalledTimes(2);
+  });
+
   it('fails closed when the current permission authority is unavailable', async () => {
     const f = identityFixture();
     f.roles.listPermissionKeysForUser.mockRejectedValue(
@@ -1339,6 +1399,51 @@ describe('R25 realtime authorization and budgets', () => {
     expect([...sock.rooms].filter((room) => room.startsWith('conversation:'))).toHaveLength(
       MAX_CONVERSATION_ROOMS,
     );
+  });
+
+  it('intersects local room indexes with current authenticated members before any delivery checks', async () => {
+    const { gw, m, sock } = await connected();
+    const rooms = new Map<string, Set<string>>();
+    Object.assign(gw.server, { sockets: { adapter: { rooms } } });
+    const lookup = jest.spyOn(sock.rooms, 'has');
+    m.sessionValidation.assertSessionActive.mockClear();
+    gw.emitToRoom('user:remote', event({ userId: 'remote' }));
+    rooms.set('user:remote', new Set(['unknown', sock.id]));
+    gw.emitToRoom('user:remote', event({ userId: 'remote' }));
+    await flush();
+    expect(lookup).toHaveBeenCalledTimes(1);
+    expect(m.sessionValidation.assertSessionActive).not.toHaveBeenCalled();
+    rooms.set('user:u-1', new Set([sock.id]));
+    gw.emitToRoom('user:u-1', event());
+    await flush();
+    expect(m.sessionValidation.assertSessionActive).toHaveBeenCalledTimes(1);
+    expect(packets(sock)).toHaveLength(1);
+  });
+
+  it('checks sessions in bounded waves and never renews a socket after its local lease expires during a Redis wait', async () => {
+    const { gw, sock, m } = await connected();
+    const refresh = () =>
+      (gw as unknown as { recheckConnections(): Promise<void> }).recheckConnections();
+    const lease = (gw.server as unknown as ReturnType<typeof makeServer>['server'])[
+      REALTIME_TRANSPORT
+    ];
+    const others = Array.from({ length: 69 }, () => makeSocket('jwt'));
+    await Promise.all(others.map((other) => gw.handleConnection(other as never)));
+    lease.reserve.mockClear().mockImplementationOnce(async () => {
+      (sock.data as { leaseValidUntil: number }).leaseValidUntil = Date.now();
+      return true;
+    });
+    m.sessionValidation.assertSessionActive.mockClear();
+    m.identities.resolve.mockClear();
+    const first = refresh();
+    await refresh();
+    expect(m.sessionValidation.assertSessionActive).toHaveBeenCalledTimes(64);
+    await first;
+    expect(m.sessionValidation.assertSessionActive).toHaveBeenCalledTimes(70);
+    expect(lease.reserve).toHaveBeenCalledTimes(70);
+    expect(m.identities.resolve).not.toHaveBeenCalled();
+    expect(sock.disconnected).toBe(true);
+    expect(others.every((other) => other.connected)).toBe(true);
   });
 
   it('bounds slow authorization queues and closes a client instead of retaining unlimited packets', async () => {

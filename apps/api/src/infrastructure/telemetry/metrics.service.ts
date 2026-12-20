@@ -65,6 +65,12 @@ export class MetricsService implements OnModuleInit {
     registers: [this.registry],
   });
 
+  readonly outboxDueEvents = new Gauge({
+    name: 'outbox_due_events',
+    help: 'Pending events due for delivery, excluding scheduled future work',
+    registers: [this.registry],
+  });
+
   readonly outboxOldestPendingAgeSeconds = new Gauge({
     name: 'outbox_oldest_pending_age_seconds',
     help: 'Age of the oldest claimable outbox event; the primary staleness alarm',

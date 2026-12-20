@@ -1,4 +1,4 @@
-import { Injectable, type NestMiddleware } from '@nestjs/common';
+import { Injectable, type NestMiddleware, Optional } from '@nestjs/common';
 import {
   TECHNICAL_APPLICATION_HEADER,
   TECHNICAL_APPLICATIONS,
@@ -11,8 +11,10 @@ import {
   normalizeTechnicalApplication,
   resolveTechnicalApplication,
 } from '../technical-monitor/technical-incident-policy';
+import { MetricsService } from '../../infrastructure/telemetry/metrics.service';
 import { realtimeTransport } from './realtime-socket.adapter';
 
+const PRESSURE_LIMITS = ['socket', 'queue', 'bytes'] as const;
 const SNAPSHOT_EVENT = 'hsm.realtime.metrics.v1';
 const WINDOW_SECONDS = 300;
 const SNAPSHOT_TIMEOUT_MS = 2_200;
@@ -61,6 +63,44 @@ export class RealtimeMetricsService {
   private server?: Server;
   private enabled = false;
   private pending?: Promise<RealtimeMetrics>;
+
+  private readonly rechecks;
+  private readonly deliveries;
+  private readonly backpressure;
+
+  constructor(@Optional() telemetry?: MetricsService) {
+    this.rechecks = telemetry?.domainHistogram({
+      domain: 'realtime',
+      name: 'realtime_recheck_duration_seconds',
+      help: 'Duration of a full local socket session and lease sweep',
+      buckets: [0.005, 0.025, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 20, 30, 45],
+    });
+    this.deliveries = telemetry?.domainHistogram({
+      domain: 'realtime',
+      name: 'realtime_delivery_duration_seconds',
+      help: 'Time from local enqueue to authorized socket emit, excluding network receipt',
+      buckets: [0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 20, 30],
+    });
+    this.backpressure = telemetry?.domainCounter({
+      domain: 'realtime',
+      name: 'realtime_backpressure_total',
+      help: 'Socket delivery attempts refused by the first exceeded queue limit',
+      labels: { limit: PRESSURE_LIMITS },
+    });
+    for (const limit of PRESSURE_LIMITS) this.backpressure?.inc({ limit }, 0);
+  }
+
+  rechecked(milliseconds: number): void {
+    this.rechecks?.observe({}, milliseconds / 1000);
+  }
+
+  delivered(milliseconds: number): void {
+    this.deliveries?.observe({}, milliseconds / 1000);
+  }
+
+  pressured(limit: (typeof PRESSURE_LIMITS)[number]): void {
+    this.backpressure?.inc({ limit });
+  }
 
   bind(server: Server, enabled: boolean): void {
     this.server = server;

@@ -5,6 +5,9 @@ import { Marker, Popup, useMap, useMapEvents } from 'react-leaflet';
 import type { ServiceRequest } from '../../context/EcosystemContext';
 import {
   clusterJobs,
+  JOB_GROUP_SIZE,
+  JOB_PIN_SIZE,
+  separateJobMarkers,
   mapGroupingKm,
   type JobCluster,
   type JobPoint,
@@ -37,7 +40,8 @@ function markerIcon(label: string, text: string, isGroup: boolean, tone = 'bg-bl
   button.setAttribute('aria-label', label);
   button.className = `grid h-full w-full cursor-pointer place-items-center border-2 border-white text-lg font-bold tabular-nums text-white shadow-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-900 ${isGroup ? 'rounded-full bg-blue-700 ring-4 ring-blue-500/25' : 'rounded-2xl ' + tone}`;
   button.textContent = text;
-  const size = isGroup ? Math.max(48, 16 + text.length * 12) : 44;
+  const size = isGroup ? JOB_GROUP_SIZE : JOB_PIN_SIZE;
+  if (isGroup && text.length > 3) button.style.fontSize = text.length > 4 ? '0.75rem' : '0.875rem';
   return divIcon({
     className: isGroup ? 'job-cluster-icon' : 'job-pin-icon',
     html: button,
@@ -213,7 +217,15 @@ export function JobMapLayer({
   }, [map, key, center[0], center[1], reset, radiusKm]);
 
   const radius = mapGroupingKm(radiusKm, view.zoom, view.overview, center[0]);
-  const groups = useMemo(() => clusterJobs(jobs, radius), [jobs, radius]);
+  const geographic = useMemo(() => clusterJobs(jobs, radius), [jobs, radius]);
+  const ready = Boolean(view.bounds);
+  const groups = useMemo(
+    () =>
+      ready
+        ? separateJobMarkers(geographic, (position) => map.project(position, view.zoom))
+        : geographic,
+    [geographic, map, ready, view.zoom],
+  );
   return (
     <>
       <div

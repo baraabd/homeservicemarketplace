@@ -67,6 +67,7 @@ export const SUPPORT_TYPING_TTL_MS = 6_000;
 const MAX_PENDING_DELIVERY_BYTES = 16 * 1024 * 1024;
 const DELIVERY_CONCURRENCY = 8;
 const SESSION_RECHECK_INTERVAL_MS = 10_000;
+const SESSION_RECHECK_BATCH = 64;
 const LOCAL_LEASE_VALIDITY_MS = 30_000;
 const INTERNAL_DELIVERY_EVENT = 'hsm.realtime.delivery.v1';
 
@@ -111,6 +112,7 @@ interface Delivery {
   room: string;
   event: RealtimeEvent;
   bytes: number;
+  enqueuedAt: number;
 }
 
 export const userRoom = (userId: string): string => `user:${userId}`;
@@ -701,7 +703,7 @@ export class RealtimeGateway
     if (receipt.allowed && receipt.side === 'PROVIDER') {
       // Provider REST also requires the provider role. A current capability
       // cannot replace that role after it has been removed from the account.
-      const identity = await this.identities.resolve(userId);
+      const identity = await this.identities.resolve(userId, 'roles');
       if (!identity.roles.includes('provider')) return { allowed: false };
     }
     return receipt;
@@ -718,30 +720,49 @@ export class RealtimeGateway
   }
 
   emitToRoom(room: string, event: RealtimeEvent): void {
-    if (!this.transportReady() || !validEnvelope(room, event)) return;
-    this.enqueueLocal(room, event);
+    if (!this.transportReady()) return;
+    const bytes = envelopeBytes(room, event);
+    if (!bytes) return;
+    this.enqueueRecipients(room, event, bytes);
     // serverSideEmit has no business acknowledgement: committed REST history
     // handles loss, duplicate delivery, process death and recovery.
     this.server.serverSideEmit(INTERNAL_DELIVERY_EVENT, room, event);
   }
 
   private enqueueLocal(room: unknown, event: unknown): void {
-    if (!this.transportReady() || !validEnvelope(room, event)) return;
-    const bytes = Buffer.byteLength(JSON.stringify(event));
-    for (const client of this.clients.values()) {
-      if (!client.connected || !client.rooms.has(room)) continue;
+    if (!this.transportReady() || typeof room !== 'string') return;
+    if (this.server.sockets?.adapter?.rooms?.has(room) === false) return;
+    const bytes = envelopeBytes(room, event);
+    if (bytes) this.enqueueRecipients(room, event as RealtimeEvent, bytes);
+  }
+
+  private enqueueRecipients(room: string, event: RealtimeEvent, bytes: number): void {
+    // Socket.IO's local namespace already indexes rooms. Do not iterate every
+    // user on each replica for a message that concerns only two accounts.
+    // Always intersect membership with the fully authenticated socket map.
+    const rooms = this.server.sockets?.adapter?.rooms;
+    const members = rooms ? rooms.get(room) : this.clients.keys();
+    if (!members) return;
+    for (const id of members) {
+      const client = this.clients.get(id);
+      if (!client?.connected || !client.rooms.has(room)) continue;
       const pending = this.pendingBySocket.get(client.id) ?? 0;
-      if (
-        pending >= MAX_PENDING_DELIVERIES_PER_SOCKET ||
-        this.deliveries.length + this.activeDeliveries >= MAX_PENDING_REALTIME_DELIVERIES ||
-        this.pendingBytes + bytes > MAX_PENDING_DELIVERY_BYTES
-      ) {
+      const pressure =
+        pending >= MAX_PENDING_DELIVERIES_PER_SOCKET
+          ? 'socket'
+          : this.deliveries.length + this.activeDeliveries >= MAX_PENDING_REALTIME_DELIVERIES
+            ? 'queue'
+            : this.pendingBytes + bytes > MAX_PENDING_DELIVERY_BYTES
+              ? 'bytes'
+              : null;
+      if (pressure) {
+        this.metrics?.pressured(pressure);
         this.reject(client, 'REALTIME_BACKPRESSURE');
         continue;
       }
       this.pendingBySocket.set(client.id, pending + 1);
       this.pendingBytes += bytes;
-      this.deliveries.push({ client, room, event: event as RealtimeEvent, bytes });
+      this.deliveries.push({ client, room, event, bytes, enqueuedAt: performance.now() });
     }
     this.drainDeliveries();
   }
@@ -767,7 +788,7 @@ export class RealtimeGateway
     }
   }
 
-  private async deliverAuthorized({ client, room, event }: Delivery): Promise<void> {
+  private async deliverAuthorized({ client, room, event, enqueuedAt }: Delivery): Promise<void> {
     try {
       if (!client.connected || !this.transportReady() || !client.rooms.has(room)) return;
       const data = client.data as SocketData;
@@ -794,44 +815,93 @@ export class RealtimeGateway
         return;
       }
       client.volatile.emit('realtime.event', event);
+      this.metrics?.delivered(performance.now() - enqueuedAt);
     } catch {
       this.reject(client, 'AUTH_INVALID_CREDENTIALS');
     }
   }
 
+  private isCurrent(client: Socket): boolean {
+    return client.connected && this.clients.get(client.id) === client;
+  }
+
   private async recheckConnections(): Promise<void> {
     if (this.recheckRunning) return;
     this.recheckRunning = true;
+    const started = performance.now();
     try {
       const clients = [...this.clients.values()];
-      for (let offset = 0; offset < clients.length; offset += DELIVERY_CONCURRENCY) {
+      for (let offset = 0; offset < clients.length; offset += SESSION_RECHECK_BATCH) {
+        const batch = clients.slice(offset, offset + SESSION_RECHECK_BATCH);
+        // Keep renewal independent of the heavier grant projection. Group
+        // sessions at the start of the wave and grants after Redis replies.
         await Promise.all(
-          clients.slice(offset, offset + DELIVERY_CONCURRENCY).map(async (client) => {
+          batch.map(async (client) => {
+            if (!this.isCurrent(client)) return;
             try {
               const data = client.data as SocketData;
-              if (!this.transportReady()) return this.reject(client, 'REALTIME_UNAVAILABLE');
+              const transport = realtimeTransport(this.server);
+              if (!transport?.isReady() || !this.transportReady())
+                return this.reject(client, 'REALTIME_UNAVAILABLE');
               await this.assertSocketSession(client);
-              if (!(await realtimeTransport(this.server)!.reserve(data.userId, client.id))) {
+              if (!this.isCurrent(client)) return;
+              const requestedAt = Date.now();
+              if (!(await transport.reserve(data.userId, client.id))) {
                 return this.reject(client, 'REALTIME_CONNECTION_LIMIT');
               }
-              data.leaseValidUntil = Date.now() + LOCAL_LEASE_VALIDITY_MS;
+              if (!this.isCurrent(client)) {
+                await transport.release(data.userId, client.id);
+                return;
+              }
+              // Never revive an expired lease or advance beyond signed expiry.
+              if (data.expiresAt <= Date.now() || data.leaseValidUntil <= Date.now()) {
+                return this.reject(client, 'AUTH_INVALID_CREDENTIALS');
+              }
+              data.leaseValidUntil = Math.min(
+                data.expiresAt,
+                requestedAt + LOCAL_LEASE_VALIDITY_MS,
+              );
+            } catch {
+              if (this.isCurrent(client)) this.reject(client, 'AUTH_INVALID_CREDENTIALS');
+            }
+          }),
+        );
+        await Promise.all(
+          batch.map(async (client) => {
+            if (!this.isCurrent(client)) return;
+            const data = client.data as SocketData;
+            // Idle rechecks can remove privileged memberships, never grant
+            // them. Every subscription and protected event still reads fresh
+            // authority, including for personal and conversation rooms.
+            const profileRoom = data.providerProfileId && providerRoom(data.providerProfileId);
+            if (
+              !client.rooms.has(ADMIN_ROOM) &&
+              !client.rooms.has(SUPPORT_STAFF_ROOM) &&
+              !(profileRoom && client.rooms.has(profileRoom))
+            )
+              return;
+            try {
               const identity = await this.identities.resolve(data.userId);
+              if (!this.isCurrent(client)) return;
               if (!hasAdminAccess(identity.roles, identity.permissions))
                 await client.leave(ADMIN_ROOM);
               if (!hasSupportRead(identity.roles, identity.permissions))
                 await client.leave(SUPPORT_STAFF_ROOM);
-              if (data.providerProfileId && !identity.mayViewMarketplace) {
-                await client.leave(providerRoom(data.providerProfileId));
-              }
-              // Membership/capability is additionally checked on every packet.
+              if (
+                profileRoom &&
+                (data.providerProfileId !== identity.providerProfileId ||
+                  !identity.mayViewMarketplace)
+              )
+                await client.leave(profileRoom);
             } catch {
-              this.reject(client, 'AUTH_INVALID_CREDENTIALS');
+              if (this.isCurrent(client)) this.reject(client, 'AUTH_INVALID_CREDENTIALS');
             }
           }),
         );
       }
     } finally {
       this.recheckRunning = false;
+      this.metrics?.rechecked(performance.now() - started);
     }
   }
 }
@@ -840,15 +910,16 @@ function validSupportId(value: unknown): value is string {
   return typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value);
 }
 
-function validEnvelope(room: unknown, event: unknown): room is string {
+function envelopeBytes(room: string, event: unknown): number {
   if (typeof room !== 'string' || room.length > 256 || !event || typeof event !== 'object')
-    return false;
+    return 0;
   const envelope = event as Partial<RealtimeEvent>;
-  if (envelope.v !== 1 || typeof envelope.type !== 'string') return false;
+  if (envelope.v !== 1 || typeof envelope.type !== 'string') return 0;
   try {
-    return Buffer.byteLength(JSON.stringify(event)) <= MAX_REALTIME_PAYLOAD_BYTES;
+    const bytes = Buffer.byteLength(JSON.stringify(event));
+    return bytes <= MAX_REALTIME_PAYLOAD_BYTES ? bytes : 0;
   } catch {
-    return false;
+    return 0;
   }
 }
 

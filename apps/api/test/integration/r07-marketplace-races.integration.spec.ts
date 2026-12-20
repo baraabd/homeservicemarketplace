@@ -247,6 +247,7 @@ d('R07 — marketplace races and delivery recovery (real Postgres, real outbox w
         outboxEventDurationSeconds: { startTimer: jest.fn(() => jest.fn()) },
         outboxQueueDepth: noop,
         outboxOldestPendingAgeSeconds: noop,
+        outboxDueEvents: noop,
         outboxClaimedTotal: { inc: jest.fn() },
         outboxReclaimedTotal: { inc: jest.fn() },
       };
@@ -273,6 +274,7 @@ d('R07 — marketplace races and delivery recovery (real Postgres, real outbox w
       outbox,
       new RequestMediaService(prismaSvc, config, throwingStorage),
     );
+    const capabilities = new ProviderCapabilityService(prismaSvc, config);
     providerBids = new ProviderBidsService(
       providerRepo,
       bidRepo,
@@ -280,8 +282,8 @@ d('R07 — marketplace races and delivery recovery (real Postgres, real outbox w
       requestEvents,
       notifications,
       tx,
+      capabilities,
     );
-    const capabilities = new ProviderCapabilityService(prismaSvc, config);
     // R17-E closure — the fan-out decides recipients with the same service.
     const audience = new RequestAvailableAudience(providerRepo, capabilities);
     seekerBids = new BidsService(

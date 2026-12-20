@@ -132,6 +132,19 @@ describe('ProviderCapabilityService — bulk decision for the fan-out (R17-E clo
     expect(JSON.stringify(legacy.AND)).not.toContain('verificationState');
   });
 
+  it('keeps the profile filters when deferring account and grant checks to the page', () => {
+    const svc = service({ work: true, verification: true });
+    const page = svc.marketplaceCandidateWhere(new Date(), 'profile');
+    expect(page).toMatchObject({
+      deletedAt: null,
+      userId: { not: null },
+      status: { in: ['DRAFT', 'PENDING_REVIEW', 'ACTIVE', 'REJECTED'] },
+    });
+    expect(page).not.toHaveProperty('user');
+    expect(JSON.stringify(page.AND)).toContain('"verificationState":"VERIFIED"');
+    expect(JSON.stringify(page.AND)).not.toContain('workAccessGrants');
+  });
+
   describe('holdersAmong', () => {
     // Five providers, one per way of losing the marketplace, plus one holder.
     const accounts = [
