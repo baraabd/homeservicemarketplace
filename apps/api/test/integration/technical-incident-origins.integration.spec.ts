@@ -6,7 +6,7 @@ import {
 } from '@homeservicemarketplace/contracts';
 import type { PrismaService } from '../../src/infrastructure/prisma/prisma.service';
 import { TransactionRunner } from '../../src/infrastructure/prisma/transaction.runner';
-import type { NotificationsService } from '../../src/modules/notifications/notifications.service';
+import type { NotificationWriter } from '../../src/modules/notifications/notification-writer';
 import { TechnicalIncidentsService } from '../../src/modules/technical-monitor/technical-incidents.service';
 import { createIsolatedDatabase, type IsolatedDatabase } from '../support/isolated-database';
 
@@ -25,7 +25,7 @@ run('Technical incident origin persistence in real PostgreSQL', () => {
     incidents = new TechnicalIncidentsService(
       database,
       new TransactionRunner(database),
-      {} as NotificationsService,
+      {} as NotificationWriter,
     );
   });
   afterAll(async () => {
@@ -40,7 +40,7 @@ run('Technical incident origin persistence in real PostgreSQL', () => {
         new TechnicalIncidentsService(
           database,
           new TransactionRunner(database),
-          {} as NotificationsService,
+          {} as NotificationWriter,
         ),
     );
     // Both replicas observe the same polling window even on a clock boundary.

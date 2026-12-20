@@ -20,7 +20,7 @@ import type {
 import type { Prisma, PrismaTx, TechnicalIncident } from '@homeservicemarketplace/database';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import { TransactionRunner } from '../../infrastructure/prisma/transaction.runner';
-import { NotificationsService } from '../notifications/notifications.service';
+import { NotificationWriter } from '../notifications/notification-writer';
 import {
   canDeferFromOccurrence,
   normalizeTechnicalApplication,
@@ -64,7 +64,7 @@ export class TechnicalIncidentsService implements OnModuleDestroy {
   constructor(
     private readonly prisma: PrismaService,
     private readonly transactions: TransactionRunner,
-    private readonly notifications: NotificationsService,
+    private readonly notifications: NotificationWriter,
   ) {}
 
   /** An outage can be observed on a successful checkout. Do not report the
