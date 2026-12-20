@@ -16,7 +16,11 @@
 // are served the SAME pinned font files, and the icon script is pinned to the
 // exact version the prototype names.
 //
-// Run once:  node e2e/assets/vendor-prototype-assets.mjs
+// Verify CDN pins (read-only): node e2e/assets/vendor-prototype-assets.mjs
+// Install reviewed files (offline): set REVENDOR_SOURCE_DIR to a separate
+// directory containing the filenames in vendor/manifest.json. New font files
+// use font-<first 20 hex characters of SHA-256 of the source URL>.woff2.
+// Only an offline import can create a pin, with REVENDOR_ACCEPT_NEW_HASHES=1.
 // Output:    e2e/assets/vendor/  + manifest.json (source, version, licence, sha256)
 //
 // The immutable reference files are never touched — interception happens at
@@ -38,27 +42,12 @@ import { fileURLToPath } from 'node:url';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const OUT = join(HERE, 'vendor');
-mkdirSync(OUT, { recursive: true });
-if (!lstatSync(OUT).isDirectory()) throw new Error('Expected a local vendor directory');
-
-// ── integrity: what is already pinned ──────────────────────────────────────
-//
-// Every byte below arrives over the network from a third-party CDN, and this
-// script's whole job is to put those bytes on disk. That is only safe while
-// the bytes are the ones already reviewed and pinned.
-//
-// So a re-run is a VERIFICATION, not a refresh: the previous manifest's
-// SHA-256 is the expected value, and a download that does not match it is
-// never written. Without this, a compromised or silently-updated CDN would
-// rewrite the visual baselines and the change would show up as an unexplained
-// pixel diff rather than as the supply-chain event it is.
-//
-// Deliberately opt-IN to accept new bytes, so bumping a pinned version is an
-// explicit act that shows up in review:
-//
-//   REVENDOR_ACCEPT_NEW_HASHES=1 node e2e/assets/vendor-prototype-assets.mjs
+const INPUT = process.env.REVENDOR_SOURCE_DIR;
 const MANIFEST_PATH = join(OUT, 'manifest.json');
 const ACCEPT_NEW = process.env.REVENDOR_ACCEPT_NEW_HASHES === '1';
+
+if (existsSync(OUT) && !lstatSync(OUT).isDirectory())
+  throw new Error('Expected a local vendor directory');
 
 // A damaged inventory cannot silently downgrade an existing pin to first use.
 const pinned = new Map();
@@ -89,32 +78,22 @@ const UA =
 
 const sha256 = (buf) => createHash('sha256').update(buf).digest('hex');
 
-// Bound the decoded body as it arrives, even when Content-Length is absent.
-// No file is published until every member of this small set has been verified.
-async function fetchVerified({ source, file, kind, licence }) {
+const sizeLimit = (kind) => (kind === 'script' ? 2 * 1024 * 1024 : 512 * 1024);
+
+function expectedHash(source, allowNew) {
   const expected = pinned.get(source);
-  if (!expected && !ACCEPT_NEW) {
+  if (!expected && !allowNew) {
     throw new Error(
       `integrity: ${source} is not in the existing manifest.\n` +
-        '  Re-run with REVENDOR_ACCEPT_NEW_HASHES=1 to pin it for the first time.',
+        '  To add a new pin, supply reviewed local files and set REVENDOR_ACCEPT_NEW_HASHES=1.',
     );
   }
-  const res = await fetch(source, {
-    headers: { 'User-Agent': UA },
-    redirect: 'error',
-    signal: AbortSignal.timeout(20_000),
-  });
-  if (!res.ok || !res.body) throw new Error(`${source} -> ${res.status}`);
-  const limit = kind === 'script' ? 2 * 1024 * 1024 : 512 * 1024;
-  const chunks = [];
-  let bytes = 0;
-  for await (const chunk of res.body) {
-    bytes += chunk.byteLength;
-    if (bytes > limit) throw new Error('Asset exceeds size limit');
-    chunks.push(chunk);
-  }
-  if (!bytes) throw new Error('Empty asset');
-  const contents = Buffer.concat(chunks, bytes);
+  return expected;
+}
+
+function checkAsset({ source, kind }, contents, expected) {
+  if (!contents.length) throw new Error('Empty asset');
+  if (contents.length > sizeLimit(kind)) throw new Error('Asset exceeds size limit');
   const digest = sha256(contents);
   if (expected && expected !== digest) {
     throw new Error(`integrity: ${source} changed under a pinned URL. Refusing to overwrite.`);
@@ -122,12 +101,49 @@ async function fetchVerified({ source, file, kind, licence }) {
   if (kind === 'font' && contents.toString('latin1', 0, 4) !== 'wOF2') {
     throw new Error('Invalid WOFF2 font');
   }
-  return { entry: { kind, source, file, licence, bytes, sha256: digest }, contents };
+  return digest;
+}
+
+// CDN verification is read-only. Even a matching download cannot be installed.
+async function verifyUpstream(asset) {
+  const { source, kind } = asset;
+  const expected = expectedHash(source, false);
+  const res = await fetch(source, {
+    headers: { 'User-Agent': UA },
+    redirect: 'error',
+    signal: AbortSignal.timeout(20_000),
+  });
+  if (!res.ok || !res.body) throw new Error(`${source} -> ${res.status}`);
+  const limit = sizeLimit(kind);
+  const chunks = [];
+  let bytes = 0;
+  for await (const chunk of res.body) {
+    bytes += chunk.byteLength;
+    if (bytes > limit) throw new Error('Asset exceeds size limit');
+    chunks.push(chunk);
+  }
+  const contents = Buffer.concat(chunks, bytes);
+  checkAsset(asset, contents, expected);
+  return kind === 'stylesheet' ? contents.toString('utf8') : undefined;
+}
+
+// Only regular files from the explicitly provided offline bundle can be installed.
+// Names are fixed or derived locally from approved font URLs, never from paths in a manifest.
+function readReviewed(asset) {
+  const expected = expectedHash(asset.source, ACCEPT_NEW);
+  const path = join(INPUT, asset.file);
+  const stat = lstatSync(path);
+  if (!stat.isFile()) throw new Error('Expected a regular asset file');
+  if (stat.size > sizeLimit(asset.kind)) throw new Error('Asset exceeds size limit');
+  const contents = readFileSync(path);
+  const digest = checkAsset(asset, contents, expected);
+  return { entry: { ...asset, bytes: contents.length, sha256: digest }, contents };
 }
 
 // Replace each path by rename, never by opening a pre-existing destination.
 // Publish the manifest last so an interrupted update cannot claim success.
 function publish(assets) {
+  mkdirSync(OUT, { recursive: true });
   const staging = mkdtempSync(join(OUT, '.verified-'));
   try {
     const entries = [];
@@ -154,26 +170,24 @@ function publish(assets) {
 // lucide version draws different icons, which is a silent baseline change.
 const SCRIPTS = [
   {
-    url: 'https://unpkg.com/lucide@1.17.0/dist/umd/lucide.js',
+    kind: 'script',
+    source: 'https://unpkg.com/lucide@1.17.0/dist/umd/lucide.js',
     file: 'lucide-1.17.0.umd.js',
     licence: 'ISC (lucide)',
   },
   {
-    url: 'https://unpkg.com/@floating-ui/core@1.7.3/dist/floating-ui.core.umd.min.js',
+    kind: 'script',
+    source: 'https://unpkg.com/@floating-ui/core@1.7.3/dist/floating-ui.core.umd.min.js',
     file: 'floating-ui.core-1.7.3.umd.min.js',
     licence: 'MIT (@floating-ui/core)',
   },
   {
-    url: 'https://unpkg.com/@floating-ui/dom@1.7.4/dist/floating-ui.dom.umd.min.js',
+    kind: 'script',
+    source: 'https://unpkg.com/@floating-ui/dom@1.7.4/dist/floating-ui.dom.umd.min.js',
     file: 'floating-ui.dom-1.7.4.umd.min.js',
     licence: 'MIT (@floating-ui/dom)',
   },
 ];
-
-const assets = [];
-for (const { url, file, licence } of SCRIPTS) {
-  assets.push(await fetchVerified({ kind: 'script', source: url, file, licence }));
-}
 
 // ── 2. Inter and Cairo, and the CSS that names them ────────────────────────
 //
@@ -182,28 +196,28 @@ for (const { url, file, licence } of SCRIPTS) {
 const FONT_CSS_URL =
   'https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=Cairo:wght@300;400;500;600;700;800;900&display=swap';
 
-// Verify the stylesheet before trusting any of its font references.
-const stylesheet = await fetchVerified({
+const stylesheet = {
   kind: 'stylesheet',
   source: FONT_CSS_URL,
   file: 'fonts.css',
   licence: 'SIL Open Font License 1.1 (font data)',
-});
-const css = stylesheet.contents.toString('utf8');
-const fontUrls = new Set([...css.matchAll(/url\(([^)]+)\)/gu)].map((m) => m[1]));
-if (fontUrls.size > 32) throw new Error('Too many fonts');
-for (const source of fontUrls) {
-  if (
-    !/^https:\/\/fonts\.gstatic\.com\/s\/(?:cairo|inter)\/v\d+\/[a-zA-Z0-9_-]+\.woff2$/u.test(
-      source,
-    )
-  ) {
-    throw new Error('Unapproved font reference');
-  }
-  const file = `font-${sha256(source).slice(0, 20)}.woff2`;
-  assets.push(
-    await fetchVerified({ kind: 'font', source, file, licence: 'SIL Open Font License 1.1' }),
-  );
+};
+
+// Verify the stylesheet before trusting any of its font references.
+function fontAssets(css) {
+  const fontUrls = new Set([...css.matchAll(/url\(([^)]+)\)/gu)].map((m) => m[1]));
+  if (fontUrls.size > 32) throw new Error('Too many fonts');
+  return Array.from(fontUrls, (source) => {
+    if (
+      !/^https:\/\/fonts\.gstatic\.com\/s\/(?:cairo|inter)\/v\d+\/[a-zA-Z0-9_-]+\.woff2$/u.test(
+        source,
+      )
+    ) {
+      throw new Error('Unapproved font reference');
+    }
+    const file = `font-${sha256(source).slice(0, 20)}.woff2`;
+    return { kind: 'font', source, file, licence: 'SIL Open Font License 1.1' };
+  });
 }
 
 // The stylesheet keeps its ORIGINAL fonts.gstatic.com URLs, deliberately.
@@ -219,6 +233,18 @@ for (const source of fontUrls) {
 // interceptable, so the URLs stay as they are and the manifest maps each one to
 // its local copy.
 
-assets.push(stylesheet);
-publish(assets);
-console.log(`${assets.length} assets vendored into e2e/assets/vendor/`);
+if (INPUT) {
+  if (!lstatSync(INPUT).isDirectory()) throw new Error('Expected a reviewed input directory');
+  const assets = SCRIPTS.map(readReviewed);
+  const css = readReviewed(stylesheet);
+  assets.push(...fontAssets(css.contents.toString('utf8')).map(readReviewed), css);
+  publish(assets);
+  console.log(`${assets.length} reviewed assets vendored into e2e/assets/vendor/`);
+} else {
+  for (const script of SCRIPTS) await verifyUpstream(script);
+  const fonts = fontAssets(await verifyUpstream(stylesheet));
+  for (const font of fonts) await verifyUpstream(font);
+  console.log(
+    `${SCRIPTS.length + fonts.length + 1} upstream assets verified without writing files`,
+  );
+}
