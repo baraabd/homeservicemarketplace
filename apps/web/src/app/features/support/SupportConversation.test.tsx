@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { SupportMessageView } from '@homeservicemarketplace/contracts';
 
@@ -22,7 +22,10 @@ const base = {
   typing: false,
 };
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 
 describe('Support conversation interaction', () => {
   it('sends on desktop Enter, preserves Shift+Enter and ignores repeats and IME composition', () => {
@@ -97,6 +100,67 @@ describe('Support conversation interaction', () => {
     );
     await waitFor(() => expect(list.scrollTop).toBe(1000));
     expect(list.contains(screen.getByTestId('support-composer'))).toBe(false);
+  });
+
+  it('keeps the last reply in view when the rating panel shrinks the log before resize delivery', async () => {
+    let resize!: () => void;
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(callback: () => void) {
+          resize = callback;
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    const view = render(<SupportConversation {...base} />);
+    const list = screen.getByTestId('support-message-list');
+    let height = 505;
+    let top = 0;
+    Object.defineProperties(list, {
+      scrollHeight: { value: 591 },
+      clientHeight: { get: () => height },
+      scrollTop: {
+        get: () => top,
+        set: (value: number) => {
+          top = Math.min(value, 591 - height);
+        },
+      },
+    });
+    await waitFor(() => expect(list.scrollTop).toBe(86));
+
+    // Chromium adjusts the scroll offset before reporting the smaller
+    // viewport. That downward shift was not a request to read history.
+    height = 276;
+    list.scrollTop = 194;
+    fireEvent.scroll(list);
+    act(() => resize());
+    expect(list.scrollTop).toBe(315);
+
+    // An intentional upward scroll must still survive a ticket transition.
+    list.scrollTop = 35;
+    fireEvent.scroll(list);
+    view.rerender(<SupportConversation {...base} canReply={false} />);
+    act(() => resize());
+    expect(list.scrollTop).toBe(35);
+  });
+
+  it('counts an incoming reply once when a status refresh supersedes the pending frame', async () => {
+    const view = render(<SupportConversation {...base} />);
+    const list = screen.getByTestId('support-message-list');
+    Object.defineProperties(list, {
+      scrollHeight: { value: 1000 },
+      clientHeight: { value: 300 },
+    });
+    await waitFor(() => expect(list.scrollTop).toBe(1000));
+    list.scrollTop = 100;
+    fireEvent.scroll(list);
+    const reply = { ...first, id: 'm2', authorRole: 'SUPPORT' as const };
+    view.rerender(<SupportConversation {...base} messages={[first, reply]} />);
+    view.rerender(<SupportConversation {...base} messages={[first, reply]} canReply={false} />);
+    expect(await screen.findByRole('button', { name: 'New messages (1)' })).toBeVisible();
+    expect(list.scrollTop).toBe(100);
   });
 
   it('shows typing in the opposite role’s language and removes the composer when replying is unavailable', () => {

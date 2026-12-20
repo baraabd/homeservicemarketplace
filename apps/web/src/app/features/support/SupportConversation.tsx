@@ -34,6 +34,7 @@ export function SupportConversation({
   const viewport = useRef<HTMLDivElement>(null);
   const previousIds = useRef(new Set<string>());
   const nearBottom = useRef(true);
+  const lastScrollTop = useRef(0);
   const [unread, setUnread] = useState(0);
   const sendLabel = ar ? 'إرسال' : 'Send';
   const inputLabel =
@@ -45,25 +46,37 @@ export function SupportConversation({
         ? 'صف المشكلة أو السؤال'
         : 'Describe the problem or question';
 
-  const scrollToLatest = useCallback(() => {
-    if (viewport.current) viewport.current.scrollTop = viewport.current.scrollHeight;
+  const followLatest = useCallback(() => {
+    const element = viewport.current;
+    if (!element) return;
+    element.scrollTop = element.scrollHeight;
+    lastScrollTop.current = element.scrollTop;
     nearBottom.current = true;
-    setUnread(0);
   }, []);
+
+  const scrollToLatest = useCallback(() => {
+    followLatest();
+    setUnread(0);
+  }, [followLatest]);
 
   useLayoutEffect(() => {
     const added = messages.filter((message) => !previousIds.current.has(message.id));
     const firstLoad = previousIds.current.size === 0;
-    previousIds.current = new Set(messages.map((message) => message.id));
-    if (!firstLoad && added.length === 0) return;
     const follow =
       firstLoad || nearBottom.current || added.some((message) => message.authorRole === ownRole);
+    // Replacing the composer with the resolution changes the scroll range
+    // even if no message was added. Pin the latest reply before paint.
+    if (follow) followLatest();
+    if (!firstLoad && added.length === 0) return;
     const frame = requestAnimationFrame(() => {
-      if (follow) scrollToLatest();
-      else setUnread((value) => value + added.length);
+      // A newer refresh can cancel this frame. Only consume IDs when the
+      // corresponding scroll or unread update actually takes effect.
+      previousIds.current = new Set(messages.map((message) => message.id));
+      if (nearBottom.current) scrollToLatest();
+      else if (!follow) setUnread((value) => value + added.length);
     });
     return () => cancelAnimationFrame(frame);
-  }, [messages, ownRole, scrollToLatest]);
+  }, [messages, ownRole, canReply, followLatest, scrollToLatest]);
 
   useEffect(() => () => onTyping(false), [onTyping]);
 
@@ -92,8 +105,14 @@ export function SupportConversation({
         onScroll={() => {
           const element = viewport.current;
           if (!element) return;
-          nearBottom.current = element.scrollHeight - element.scrollTop - element.clientHeight < 72;
-          if (nearBottom.current) setUnread(0);
+          // A shrinking log can trigger a downward scroll before the resize
+          // observer runs. Only scrolling up can leave follow mode.
+          const movedUp = element.scrollTop < lastScrollTop.current;
+          lastScrollTop.current = element.scrollTop;
+          if (element.scrollHeight - element.scrollTop - element.clientHeight < 72) {
+            nearBottom.current = true;
+            setUnread(0);
+          } else if (movedUp) nearBottom.current = false;
         }}
         className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-1 py-3"
       >
