@@ -34,5 +34,6 @@ jobs:
       - run: pnpm --filter @homeservicemarketplace/database generate
       - run: pnpm --filter @homeservicemarketplace/api build
       - run: pnpm b2:test
+      - run: node --test scripts/dev/clamav-local.test.cjs
       - name: Verify the isolated gateway, clean verdict and EICAR detection
         run: node scripts/dev/clamav-local.cjs --smoke
