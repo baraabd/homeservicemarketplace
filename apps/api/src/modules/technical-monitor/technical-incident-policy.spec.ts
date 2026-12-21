@@ -32,6 +32,16 @@ describe('technical incident privacy and deferral policy', () => {
     );
   });
   it.each([
+    ['/v1/admin/verification/scan-settings', '/v1/admin/verification/scan-settings'],
+    ['/v1/admin/verification/scan-settings/test', '/v1/admin/verification/scan-settings/test'],
+    [
+      '/v1/admin/verification/documents/private-document/manual-preview',
+      '/v1/admin/verification/documents/:id/manual-preview',
+    ],
+    [
+      '/v1/admin/verification/documents/private-document/manual-confirm',
+      '/v1/admin/verification/documents/:id/manual-confirm',
+    ],
     ['/v1/admin/dispute-workspaces/activation', '/v1/admin/dispute-workspaces/activation'],
     ['/v1/admin/support/tickets/private-ticket/escalate', '/v1/admin/support/tickets/:id/escalate'],
     [
