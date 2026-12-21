@@ -31,6 +31,7 @@ import { toAdminProviderSummary } from './admin-provider-summary';
 import {
   adminSubmissionDate,
   type AdminProviderDirectoryRow,
+  type AdminProviderDirectoryFilters,
 } from '../../../infrastructure/persistence/bids/admin-provider-directory.query';
 
 const DEFAULT_PAGE_SIZE = 50;
@@ -64,6 +65,14 @@ const ONBOARDING_AXIS_FOR: Partial<Record<ProviderProfileStatus, ProviderOnboard
   REJECTED: 'RETURNED',
 };
 
+const COUNT_KEY = {
+  PENDING_REVIEW: 'pendingReview',
+  ACTIVE: 'active',
+  REJECTED: 'returned',
+  SUSPENDED: 'suspended',
+  DRAFT: 'draft',
+} as const;
+
 @Injectable()
 export class AdminVerificationService {
   constructor(
@@ -78,6 +87,18 @@ export class AdminVerificationService {
     private readonly config: AppConfigService,
     private readonly capabilities: ProviderCapabilityService,
   ) {}
+
+  // Old payloads have no review revision or idempotency key. Neither a
+  // rollout rollback nor ordinary local development may restore them.
+  // Only the isolated historical lifecycle fixtures exercise this contract.
+  private permitsLegacyDecisions(): boolean {
+    return (
+      this.config.get('NODE_ENV') === 'test' &&
+      this.config.get('APP_ENV') === 'test' &&
+      this.config.get('VERIFICATION_ENFORCED') === false &&
+      this.config.get('WORK_ACCESS_ENFORCED') === false
+    );
+  }
 
   private summary(row: AdminProviderDirectoryRow): AdminProviderSummary {
     const capabilitySet = this.capabilities.forContext({
@@ -95,10 +116,22 @@ export class AdminVerificationService {
       hasLiveWorkAccessGrant: (row.workAccessGrants?.length ?? 0) > 0,
     });
     const summary = toAdminProviderSummary(row, capabilitySet);
-    if (this.config.get('VERIFICATION_ENFORCED') || this.config.get('WORK_ACCESS_ENFORCED')) {
-      summary.availableActions = summary.availableActions?.filter((action) => action !== 'approve');
+    if (!this.permitsLegacyDecisions()) {
+      summary.availableActions = summary.availableActions?.filter(
+        (action) => action !== 'approve' && action !== 'reject',
+      );
     }
     return summary;
+  }
+
+  async counts(filters: AdminProviderDirectoryFilters = {}) {
+    const grouped = await this.providers.countForAdmin(filters);
+    const counts = { all: 0, pendingReview: 0, active: 0, returned: 0, suspended: 0, draft: 0 };
+    for (const group of grouped) {
+      counts.all += group._count._all;
+      counts[COUNT_KEY[group.status]] = group._count._all;
+    }
+    return counts;
   }
 
   async list(
@@ -133,27 +166,15 @@ export class AdminVerificationService {
       submittedFrom: query.submittedFrom,
       submittedTo: query.submittedTo,
     };
-    const [rows, grouped] = await Promise.all([
+    const [rows, counts] = await Promise.all([
       this.providers.listForAdmin({ ...filters, status, take: take + 1, cursor: query.cursor }),
-      this.providers.countForAdmin(filters),
+      this.counts(filters),
     ]);
-    const counts = { all: 0, pendingReview: 0, active: 0, returned: 0, suspended: 0, draft: 0 };
-    const keys = {
-      PENDING_REVIEW: 'pendingReview',
-      ACTIVE: 'active',
-      REJECTED: 'returned',
-      SUSPENDED: 'suspended',
-      DRAFT: 'draft',
-    } as const;
-    for (const group of grouped) {
-      counts.all += group._count._all;
-      counts[keys[group.status]] = group._count._all;
-    }
     const items = rows.slice(0, take).map((row) => this.summary(row));
     return {
       items,
       nextCursor: rows.length > take ? items[items.length - 1].id : null,
-      total: status ? counts[keys[status]] : counts.all,
+      total: status ? counts[COUNT_KEY[status]] : counts.all,
       counts,
     };
   }
@@ -169,14 +190,6 @@ export class AdminVerificationService {
     providerProfileId: string,
     note: string | null | undefined,
   ): Promise<AdminProviderMutationResponse> {
-    if (this.config.get('VERIFICATION_ENFORCED') || this.config.get('WORK_ACCESS_ENFORCED')) {
-      throw new AppError(
-        'CONFLICT',
-        'Review the complete application before approving this provider.',
-        409,
-        { reason: 'USE_REVIEW_WORKSPACE' },
-      );
-    }
     return this.transition({
       adminUserId,
       providerProfileId,
@@ -320,6 +333,14 @@ export class AdminVerificationService {
       if (!existing) throw new AppError('NOT_FOUND', 'Provider profile not found.', 404);
       // K06 — read under this transaction, so the refusal and the write agree.
       if (existing.user?.id === args.adminUserId) throw selfReview();
+      if (args.stampsSubmissionAs && !this.permitsLegacyDecisions()) {
+        throw new AppError(
+          'CONFLICT',
+          'Use the complete application review to approve or request changes.',
+          409,
+          { reason: 'USE_REVIEW_WORKSPACE' },
+        );
+      }
       if (!args.from.includes(existing.status as ProviderProfileStatus)) {
         throw new AppError('CONFLICT', args.conflictMessage, 409);
       }

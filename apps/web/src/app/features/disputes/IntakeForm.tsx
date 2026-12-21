@@ -21,7 +21,9 @@ export function IntakeForm({
   readOnly,
   refresh,
   initialDraft,
+  supportTicketId,
 }: {
+  supportTicketId?: string;
   initialDraft?: DisputeDraftView;
   context: DisputeIntakeContext;
   lang: CaseLanguage;
@@ -100,6 +102,7 @@ export function IntakeForm({
       return;
     }
     const input = {
+      ...(supportTicketId ? { supportTicketId } : {}),
       bookingId: context.booking.id,
       policyVersion: context.policyVersion,
       issueCode: issue,
@@ -138,6 +141,13 @@ export function IntakeForm({
         }}
         aria-busy={pending}
       >
+        {supportTicketId && (
+          <CaseNotice>
+            {lang === 'ar'
+              ? 'عند الإرسال سيُربط النزاع بالتذكرة دون مشاركة محادثة الدعم. اختر الحجز المرتبط بالمشكلة فقط.'
+              : 'Submitting links this dispute to your ticket without sharing its messages. Select only the affected booking.'}
+          </CaseNotice>
+        )}
         <ol
           className="case-steps"
           aria-label={lang === 'ar' ? 'خطوات الإرسال' : 'Submission steps'}

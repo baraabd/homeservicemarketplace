@@ -34,21 +34,12 @@ elsewhere in the repo's e2e + integration suites).
      <http://localhost:8025> → `POST /v1/auth/verify-email`). When
      `AUTH_REQUIRE_EMAIL_VERIFICATION=false` in `.env`, registration
      auto-activates.
-   - **Provider:** same sign-up, then
-     `POST /v1/me/provider/upgrade` with the seeker's bearer to add
-     the `provider` role.
-   - **Admin:** the `admin` role is not exposed via a public
-     endpoint. Run a one-time Prisma update against your local DB:
+   - **Provider:** create a separate account, upgrade to the provider role, complete the onboarding wizard and submit the application. An independent administrator must complete the full review. The provider also needs current work access and a paid subscription for the test market.
+   - **Admin:** use an existing local administrator. To bootstrap a separate verified operator on a disposable development database, build the database package and run the operator command with the actual email address. Sign in again after the grant.
 
      ```sh
-     # from packages/database, with .env DATABASE_URL set
-     pnpm prisma db execute --stdin <<'SQL'
-       INSERT INTO "UserRole" ("userId", "roleId")
-       SELECT u.id, r.id
-       FROM "User" u, "Role" r
-       WHERE u.email = '<your-admin-email>' AND r.name = 'admin'
-       ON CONFLICT DO NOTHING;
-     SQL
+     pnpm --filter @homeservicemarketplace/database build
+     pnpm --filter @homeservicemarketplace/database grant:admin operator@example.test
      ```
 
 3. **Three bearer tokens** captured. The Postman collection's
@@ -113,7 +104,7 @@ it themselves (`npm i -g newman newman-reporter-htmlextra` or use
 | Folder                           | Step                                                     | Endpoint(s)                                                                  |
 | -------------------------------- | -------------------------------------------------------- | ---------------------------------------------------------------------------- |
 | 01 — Auth                        | Login each of the three roles, capture bearer tokens     | `POST /v1/auth/login` × 3, `GET /v1/auth/me`, `GET /v1/me/provider/profile`  |
-| 02 — Admin Provider Approval     | Provider profile flips to ACTIVE                         | `GET /v1/admin/providers`, `POST /v1/admin/providers/:id/approve`            |
+| 02 — Admin Provider Access       | Approved profile is ACTIVE and allowed to bid            | `GET /v1/admin/providers`, `GET /v1/admin/providers/:id`                     |
 | 03 — Seeker Request Creation     | Service request created                                  | `GET /v1/services`, `POST /v1/me/requests`                                   |
 | 04 — Provider Available Requests | Provider sees the request                                | `GET /v1/provider/available-requests`                                        |
 | 05 — Provider Bids               | Bid submitted                                            | `POST /v1/me/provider/bids`                                                  |
@@ -135,7 +126,7 @@ Every response runs the collection-level guard: no
 
 The collection and the CLI harness both tolerate re-runs:
 
-- The admin approve step accepts `409` (already-ACTIVE) as success.
+- The admin check reads current access. Approve the provider through the full review workspace before starting the harness.
 - The provider bid step uses `requestId` from the _current_ run,
   so a previous run's stale request is irrelevant.
 - The booking start/complete steps use the freshly-captured
@@ -160,7 +151,7 @@ Common failure modes:
   token expired. Re-run `01 — Auth`.
 - **403 on `04 — Provider Available Requests`** —
   `ProviderActiveGuard` rejected the call because the profile is
-  still in `DRAFT` / `PENDING_REVIEW` / `SUSPENDED`. Re-run
-  `02 — Admin Provider Approval`.
+  still in `DRAFT` / `PENDING_REVIEW` / `SUSPENDED`, or work access is unavailable.
+  Review the profile and run `02 — Admin Provider Access` again.
 - **Bid submitted but seeker can't see it** — the request status
   flipped (e.g., expired). Pick a fresh request via folder `03`.

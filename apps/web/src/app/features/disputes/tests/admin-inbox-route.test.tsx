@@ -66,6 +66,20 @@ describe('Sprint 12 Admin dispute route', () => {
     expect(mock.history.get.map((r) => r.url)).toEqual([path + '/access']);
   });
 
+  it('inspects activation on demand without obtaining access to restricted cases', async () => {
+    mock.onGet(path + '/access').reply(200, { canRead: false });
+    mock
+      .onGet(path + '/activation')
+      .reply(200, { intake: true, workspace: false, sharedCohort: false, privateStorage: true });
+    setup();
+    await screen.findByText(WORKSPACE_COPY.en.queueRestricted);
+    expect(mock.history.get.map((r) => r.url)).toEqual([path + '/access']);
+    fireEvent.click(screen.getByRole('button', { name: 'Check dispute activation' }));
+    await screen.findByText('Participant intake');
+    expect(screen.getAllByText('Needs configuration')).toHaveLength(2);
+    expect(mock.history.get.map((r) => r.url)).toEqual([path + '/access', path + '/activation']);
+  });
+
   it('does not request the queue until a failed access check succeeds', async () => {
     mock.onGet(path + '/access').reply(503);
     mock.onGet(path).reply(200, fixture);

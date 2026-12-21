@@ -1,3 +1,4 @@
+import { DisputeActivation } from '../dispute-activation';
 import { WorkspacePreferences } from './workspace-preferences.service';
 import {
   Body,
@@ -17,6 +18,9 @@ import {
 import { FileInterceptor } from '@nestjs/platform-express';
 import { Throttle } from '@nestjs/throttler';
 import type { Response } from 'express';
+import { CurrentAdminGuard } from '../../iam/authorization/guards/current-admin.guard';
+import { PermissionsGuard } from '../../iam/authorization/guards/permissions.guard';
+import { Permissions } from '../../iam/authorization/decorators/permissions.decorator';
 import { CurrentUser } from '../../iam/authentication/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../../iam/authentication/guards/jwt-auth.guard';
 import { CsrfGuard } from '../../iam/authentication/guards/csrf.guard';
@@ -138,6 +142,7 @@ export class DisputeWorkspaceController {
 @UseInterceptors(DisputePrivacyInterceptor)
 export class AdminDisputeWorkspaceController {
   constructor(
+    private readonly rollout: DisputeActivation,
     private readonly cases: DisputeWorkspaceService,
     private readonly commands: WorkspaceCommands,
     private readonly evidence: WorkspaceEvidence,
@@ -151,6 +156,13 @@ export class AdminDisputeWorkspaceController {
     @Query('mine') mine?: string,
   ) {
     return this.cases.queue(user.id, { state, cursor, mine: mine === 'true' });
+  }
+  @Get('activation')
+  @UseGuards(CurrentAdminGuard, PermissionsGuard)
+  @Permissions('permission:read')
+  @Header('Cache-Control', 'private, no-store')
+  activation() {
+    return this.rollout.status();
   }
   @Get('access')
   @Header('Cache-Control', 'private, no-store')

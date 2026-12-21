@@ -137,13 +137,13 @@ async function run(data) {
     // ── Audit: the new settings change is visible; paging reaches the end.
     await page.goto(`${data.web}/admin/audit`);
     await expect(page.getByText('ADMIN_SETTING_UPDATED').first()).toBeVisible();
-    await page.getByPlaceholder('Filter by actor user id').fill(data.auditActor);
+    await page.getByRole('searchbox', { name: 'Filter by actor user id' }).fill(data.auditActor);
     await page.getByRole('button', { name: 'Filter', exact: true }).click();
-    await expect(page.locator('tbody tr')).toHaveCount(50);
+    await expect(page.locator('.audit-feed > li')).toHaveCount(50);
     await page.getByRole('button', { name: 'Load more' }).click();
     await expect(page.getByText('End of the log.')).toBeVisible();
-    await expect(page.locator('tbody tr')).toHaveCount(data.auditRows);
-    expect(await page.locator('tbody').innerText()).not.toContain('not-for-display');
+    await expect(page.locator('.audit-feed > li')).toHaveCount(data.auditRows);
+    expect(await page.locator('.audit-feed').textContent()).not.toContain('not-for-display');
     check('audit: past 50 rows to the end, secrets redacted');
 
     // ── Users: suspend persists; a revoked write grant is refused and said so.

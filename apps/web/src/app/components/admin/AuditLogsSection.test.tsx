@@ -143,6 +143,46 @@ describe('AdminDashboard — Audit Logs (Sprint 6.6)', () => {
     await waitFor(() => expect(calls.at(-1)).toEqual({ limit: 50 }));
   });
 
+  it('combines category, correlation and an inclusive local end date, showing current roles and entity links', async () => {
+    mock.onGet('/v1/auth/session').reply(200, ADMIN_ME);
+    mock.onGet('/v1/admin/notifications').reply(200, { items: [], nextCursor: null });
+    const calls: Record<string, string>[] = [];
+    mock.onGet('/v1/admin/audit-logs').reply((config) => {
+      calls.push(config.params as Record<string, string>);
+      return [
+        200,
+        {
+          items: [
+            {
+              ...AUDIT_LOG,
+              actorName: 'Ada Example',
+              actorRoles: ['admin'],
+              category: 'ADMINISTRATION',
+              requestId: 'req-1',
+            },
+          ],
+          nextCursor: null,
+        },
+      ];
+    });
+    renderAdmin('/admin/audit?requestId=req-1&day=2026-03-28&end=2026-03-30');
+    expect(await screen.findByText('Ada Example')).toBeVisible();
+    expect(screen.getByText(/Current roles|الأدوار الحالية/)).toBeVisible();
+    expect(screen.getByRole('link', { name: /Provider|ملف المهني/ })).toHaveAttribute(
+      'href',
+      '/admin/providers/pp-1',
+    );
+    fireEvent.click(screen.getByRole('button', { name: /Administration|^الإدارة$/ }));
+    await waitFor(() =>
+      expect(calls.at(-1)).toMatchObject({
+        requestId: 'req-1',
+        category: 'ADMINISTRATION',
+        from: new Date(2026, 2, 28).toISOString(),
+        until: new Date(2026, 2, 31).toISOString(),
+      }),
+    );
+  });
+
   it('action filter triggers a new /v1/admin/audit-logs request', async () => {
     mock.onGet('/v1/auth/session').reply(200, ADMIN_ME);
     mock.onGet('/v1/admin/notifications').reply(200, { items: [], nextCursor: null });

@@ -372,10 +372,11 @@ async function openVerification(page: Page, options: Options = {}): Promise<void
   const menu = page.getByRole('button', { name: /Open navigation|فتح القائمة/ });
   if (await menu.isVisible()) {
     await menu.click();
-    await page.getByTestId('mobile-nav-identity-cases').click();
+    await page.getByTestId('mobile-nav-providers').click();
   } else {
-    await page.getByTestId('nav-identity-cases').click();
+    await page.getByTestId('nav-providers').click();
   }
+  await page.getByTestId('section-nav-identity-cases').click();
 }
 
 async function openPolicySettings(page: Page, lang: 'en' | 'ar' = 'en'): Promise<void> {

@@ -1,3 +1,4 @@
+import { ensureDisputeRole, isDisputeRole } from './dispute-roles';
 import { Injectable } from '@nestjs/common';
 import type {
   AdminUserMutationResponse,
@@ -98,7 +99,9 @@ export class AdminUserRolesService {
         const grant =
           role === 'technical'
             ? await ensureTechnicalRole(tx)
-            : await this.roles.findByName(role, tx);
+            : isDisputeRole(role)
+              ? await ensureDisputeRole(tx, role)
+              : await this.roles.findByName(role, tx);
         if (!grant) throw new AppError('CONFLICT', 'This role is unavailable.', 409);
         if (role === 'provider') {
           // A role never approves a profile, restores deleted data or changes

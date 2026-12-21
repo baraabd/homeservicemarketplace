@@ -1,0 +1,109 @@
+.audit-log {
+  container: audit-log / inline-size;
+}
+.audit-categories,
+.audit-links {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.audit-categories [aria-pressed='true'] {
+  background: var(--ar-accent-fill);
+  border-color: var(--ar-accent);
+  color: var(--ar-accent);
+}
+.audit-filters,
+.audit-entry {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(110px, auto);
+}
+.audit-filters {
+  align-items: end;
+}
+.audit-filters .ar-label,
+.audit-filters .ar-input {
+  min-width: 0;
+  width: 100%;
+}
+.audit-feed {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.audit-entry {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) minmax(0, 1.5fr) auto;
+  align-items: start;
+  overflow-wrap: anywhere;
+  padding: 18px 0;
+}
+.audit-entry:first-child {
+  padding-top: 0;
+}
+.audit-entry:last-child {
+  padding-bottom: 0;
+}
+.audit-entry + .audit-entry {
+  border-top: 1px solid var(--ar-border);
+}
+.audit-entry > div {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  min-width: 0;
+  gap: 5px;
+}
+.audit-entry a,
+.audit-entry summary {
+  color: var(--ar-accent);
+  cursor: pointer;
+  font-weight: 650;
+  font-size: 13px;
+  padding-block: 4px;
+}
+.audit-entry summary {
+  min-height: 44px;
+}
+.audit-entry a:hover {
+  text-decoration: underline;
+}
+.audit-entry summary:focus-visible {
+  outline: 2px solid currentColor;
+}
+.audit-entry time {
+  color: var(--ar-muted);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.audit-entry details[open] {
+  grid-column: 1 / -1;
+  background: var(--ar-sunken);
+  padding: 10px 16px;
+  border-radius: 12px;
+}
+.audit-entry details code {
+  display: block;
+  white-space: pre-wrap;
+  text-align: start;
+  font-size: 12px;
+}
+@container audit-log (max-width: 840px) {
+  .audit-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .audit-entry {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+  }
+  .audit-entry .audit-timing {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+  }
+}
+@container audit-log (max-width: 460px) {
+  .audit-filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

@@ -20,7 +20,11 @@ const OPEN_CASE_STATES: VerificationCaseState[] = [
 /** Date-only filters denote UTC calendar days; a full ISO timestamp stays exact. */
 export function adminSubmissionDate(value: string, endOfDay = false): Date {
   const date = new Date(value);
-  if (endOfDay && /^\d{4}-\d{2}-\d{2}$/.test(value)) date.setUTCHours(23, 59, 59, 999);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(date.getTime())) {
+    // JavaScript normalizes e.g. February 30 into March. Reject a shifted calendar day.
+    if (date.toISOString().slice(0, 10) !== value) return new Date(NaN);
+    if (endOfDay) date.setUTCHours(23, 59, 59, 999);
+  }
   return date;
 }
 

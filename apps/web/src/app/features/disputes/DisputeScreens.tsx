@@ -1,6 +1,7 @@
-import { useEffect, useRef } from 'react';
+import { lazy, useEffect, useRef, type ComponentProps } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { ArrowLeft, ArrowRight, Plus, RefreshCw } from 'lucide-react';
+import { AsyncBoundary } from '../../AsyncBoundary';
 import { useLang } from '../../i18n/LanguageContext';
 import {
   useCaseBookings,
@@ -12,9 +13,13 @@ import {
 import { DISPUTE_COPY } from './copy';
 import { CaseBadge, CaseDate, CaseEmpty, CaseNotice } from '../case-ui/CasePrimitives';
 import { WorkspacePanel } from './workspace/WorkspacePanel';
-import { IntakeForm } from './IntakeForm';
 import { useSavedDraft } from './workspace/api';
 import { WORKSPACE_STATES, WORKSPACE_COPY } from './workspace/copy';
+
+// Existing cases and the inbox never need the private submission editor.
+const IntakeForm = lazy(() =>
+  import('./IntakeForm').then((module) => ({ default: module.IntakeForm })),
+);
 
 function Failure({ error, retry }: { error: unknown; retry: () => void }) {
   const { lang } = useLang();
@@ -105,6 +110,8 @@ export function CaseListScreen() {
 export function BookingPickerScreen() {
   const { lang } = useLang();
   const t = DISPUTE_COPY[lang];
+  const [params] = useSearchParams();
+  const ticket = params.get('ticket');
   const query = useCaseBookings();
   const items = query.isError ? [] : (query.data?.pages.flatMap((page) => page.items) ?? []);
   return (
@@ -133,7 +140,7 @@ export function BookingPickerScreen() {
               </div>
               <Link
                 className="case-button"
-                to={`/disputes/new?bookingId=${encodeURIComponent(item.id)}`}
+                to={`/disputes/new?bookingId=${encodeURIComponent(item.id)}${ticket ? '&ticket=' + encodeURIComponent(ticket) : ''}`}
               >
                 {t.choose}
               </Link>
@@ -166,6 +173,8 @@ export function NewCaseScreen() {
 function IntakeScreen({ bookingId }: { bookingId: string }) {
   const { lang } = useLang();
   const t = DISPUTE_COPY[lang];
+  const [params] = useSearchParams();
+  const supportTicketId = params.get('ticket') || undefined;
   const query = useIntakeContext(bookingId);
   const denied = query.isError && [401, 403, 404].includes(caseErrorStatus(query.error) ?? 0);
   // Preserve an already-entered form on transient refresh failure, but pause submission.
@@ -178,6 +187,8 @@ function IntakeScreen({ bookingId }: { bookingId: string }) {
       {data && (
         <div className="case-layout">
           <HydratedIntake
+            key={supportTicketId}
+            supportTicketId={supportTicketId}
             context={data}
             lang={lang}
             readOnly={query.isError || query.isFetching}
@@ -310,13 +321,15 @@ export function CaseBackLink() {
   );
 }
 
-function HydratedIntake(props: Parameters<typeof IntakeForm>[0]) {
+function HydratedIntake(props: ComponentProps<typeof IntakeForm>) {
   const draft = useSavedDraft(props.context.booking.id, !!props.context.serverDrafts);
   if (props.context.serverDrafts && draft.isPending)
     return <CaseNotice>{WORKSPACE_COPY[props.lang].draftLoading}</CaseNotice>;
   if (props.context.serverDrafts && draft.isError)
     return <Failure error={draft.error} retry={() => void draft.refetch()} />;
   return (
-    <IntakeForm {...props} initialDraft={props.context.serverDrafts ? draft.data : undefined} />
+    <AsyncBoundary>
+      <IntakeForm {...props} initialDraft={props.context.serverDrafts ? draft.data : undefined} />
+    </AsyncBoundary>
   );
 }

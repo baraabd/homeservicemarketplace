@@ -46,7 +46,15 @@ export interface DisputeIntakeContext {
   issueCodes: readonly DisputeIssueCode[];
   requestedOutcomes: readonly DisputeRequestedOutcome[];
 }
+export interface DisputeActivationStatus {
+  intake: boolean;
+  workspace: boolean;
+  sharedCohort: boolean;
+  privateStorage: boolean;
+}
+
 export interface CreateParticipantDisputeRequest {
+  supportTicketId?: string;
   bookingId: string;
   idempotencyKey: string;
   policyVersion: string;

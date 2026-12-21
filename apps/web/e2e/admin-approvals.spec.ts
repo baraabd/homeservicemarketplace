@@ -1,7 +1,8 @@
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, type TestInfo } from '@playwright/test';
 import {
   adminProviderRows,
+  EMPTY_SUPPORT_SUMMARY,
   expectNoHorizontalPageOverflow,
   seedLanguage,
   signedInAdmin,
@@ -10,57 +11,82 @@ import {
 
 // Actual /admin route renders with deterministic HTTP fixtures. Backend claims
 // and real-API screenshots remain in the separate un-stubbed acceptance suite.
-const COUNTS = { all: 127, pendingReview: 24, draft: 18, active: 73, returned: 9, suspended: 3 };
+const COUNTS = { all: 8, pendingReview: 2, draft: 1, active: 3, returned: 1, suspended: 1 };
 async function prepare(page: Page, lang: 'en' | 'ar') {
   await seedLanguage(page, lang);
-  await stubApi(page, { me: signedInAdmin() });
   const template = adminProviderRows().find((row) => row.status === 'PENDING_REVIEW')!;
   const names =
-    lang === 'ar'
-      ? ['أحمد الخطيب', 'نور الحسن', 'سامر العلي']
-      : ['Ahmad Al Khatib', 'Nour Al Hassan', 'Samer Al Ali'];
-  const items = names.map((name, i) => ({
+    lang === 'ar' ? ['أحمد الخطيب', 'نور الحسن'] : ['Ahmad Al Khatib', 'Nour Al Hassan'];
+  const items = names.map((displayName, index) => ({
     ...template,
-    id: `applicant-${i}`,
-    displayName: name,
-    initials: lang === 'ar' ? ['أخ', 'نح', 'سع'][i] : ['AK', 'NH', 'SA'][i],
-    email: `applicant${i}@example.test`,
-    serviceAreaCity: lang === 'ar' ? 'دمشق' : 'Damascus',
-    serviceAreaCountry: lang === 'ar' ? 'سوريا' : 'Syria',
-    submittedForReviewAt: '2026-09-17T08:00:00.000Z',
+    displayName,
+    id: `applicant-${index}`,
+    initials: displayName
+      .split(' ')
+      .map((word) => word[0])
+      .join(''),
+    email: `applicant${index}@example.test`,
   }));
+  await stubApi(page, {
+    me: signedInAdmin(),
+    extra: {
+      '/admin/providers?': { items, counts: COUNTS, total: items.length, nextCursor: null },
+    },
+  });
   let failed = false;
-  await page.route('**/v1/admin/providers**', async (route) => {
-    if (new URL(route.request().url()).pathname !== '/v1/admin/providers') return route.fallback();
+  const queueReads: string[] = [];
+  page.on('request', (request) => {
+    const { pathname } = new URL(request.url());
+    if (
+      [
+        '/v1/admin/providers',
+        '/v1/admin/support/tickets',
+        '/v1/admin/annual-plans/payments',
+      ].includes(pathname)
+    ) {
+      queueReads.push(pathname);
+    }
+  });
+  await page.route('**/v1/admin/providers/stats/counts', async (route) => {
     return route.fulfill({
       status: failed ? 500 : 200,
-      contentType: 'application/json',
-      body: JSON.stringify(
-        failed
-          ? { error: { code: 'INTERNAL_ERROR' } }
-          : { items, counts: COUNTS, total: 24, nextCursor: null },
-      ),
+      json: failed ? { error: { code: 'INTERNAL_ERROR' } } : COUNTS,
     });
   });
   return {
+    queueReads,
     fail: () => {
       failed = true;
     },
   };
 }
 
+async function capture(page: Page, info: TestInfo, name: string) {
+  const path = info.outputPath(`${name}.png`);
+  await page.screenshot({ path, fullPage: true, animations: 'disabled' });
+  await info.attach(name, { path, contentType: 'image/png' });
+}
+
 for (const lang of ['en', 'ar'] as const) {
   for (const theme of ['light', 'dark'] as const) {
-    test(`approval center is discoverable and accessible in ${lang} ${theme}`, async ({
-      page,
-    }, testInfo) => {
-      await prepare(page, lang);
+    test(`dashboard statistics are accessible in ${lang} ${theme}`, async ({ page }, testInfo) => {
+      const { queueReads } = await prepare(page, lang);
       await page.goto('/admin');
       const center = page.getByTestId('admin-approval-center');
       await expect(center).toBeVisible();
       await expect(page.getByTestId('approval-count-pendingReview')).toHaveText(
-        (24).toLocaleString(lang),
+        COUNTS.pendingReview.toLocaleString(lang),
       );
+      await expect(page.getByTestId('approval-count-active')).toHaveText(
+        COUNTS.active.toLocaleString(lang),
+      );
+      const primary = center.getByRole('link', {
+        name: lang === 'ar' ? /مراجعة طلبات التسجيل/ : /Review applications/,
+      });
+      await expect(primary).toHaveAttribute('href', '/admin/reviews');
+      await expect(center.locator('a[href="/admin/providers?status=ACTIVE"]')).toBeVisible();
+      await expect(center.locator('a[href="/admin/financials"]')).toBeVisible();
+      await expect(center.locator('a[href="/admin/support"]')).toBeVisible();
       if (theme === 'dark')
         await page
           .getByRole('button', { name: lang === 'ar' ? 'الوضع الداكن' : 'Dark theme', exact: true })
@@ -73,10 +99,6 @@ for (const lang of ['en', 'ar'] as const) {
       for (const width of widths) {
         await page.setViewportSize({ width, height: 900 });
         await expect(center).toHaveAttribute('dir', lang === 'ar' ? 'rtl' : 'ltr');
-        const primary = center.getByRole('link', {
-          name: lang === 'ar' ? 'مراجعة طلبات التسجيل' : 'Review applications',
-          exact: true,
-        });
         await expect(primary).toBeVisible();
         await expectNoHorizontalPageOverflow(page);
         await page.evaluate(() => document.fonts.ready);
@@ -90,21 +112,25 @@ for (const lang of ['en', 'ar'] as const) {
         const size = await primary.boundingBox();
         expect(size?.height).toBeGreaterThanOrEqual(44);
         await page.evaluate(() => window.scrollTo(0, 0));
-        const path = testInfo.outputPath(`approval-center-${lang}-${theme}-${width}.png`);
-        await page.screenshot({ path, fullPage: true, animations: 'disabled' });
-        await testInfo.attach(`approval-center-${lang}-${theme}-${width}`, {
-          path,
-          contentType: 'image/png',
-        });
+        await capture(page, testInfo, `approval-center-${lang}-${theme}-${width}`);
       }
-      await center
-        .getByRole('link', {
-          name: lang === 'ar' ? 'مراجعة طلبات التسجيل' : 'Review applications',
-          exact: true,
-        })
-        .click();
+      expect(queueReads).toEqual([]);
+      await primary.click();
       await expect(page).toHaveURL(/\/admin\/reviews$/);
       await expect(page.getByTestId('admin-review-directory')).toBeVisible();
+      await expect(page.getByTestId('provider-row-applicant-0')).toBeVisible();
+      await page.setViewportSize({ width: widths[0], height: 900 });
+      await expect(page.getByTestId('section-nav-reviews')).toHaveAttribute('aria-current', 'page');
+      const navigation = page.getByRole('navigation', {
+        name: lang === 'ar' ? 'إدارة المهنيين' : 'Provider management',
+      });
+      await expect(navigation.getByRole('link')).toHaveCount(5);
+      const activity = navigation.getByTestId('section-nav-activity');
+      await activity.focus();
+      await expect(activity).toBeFocused();
+      expect((await activity.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+      await expectNoHorizontalPageOverflow(page);
+      await capture(page, testInfo, `provider-center-${lang}-${theme}-${widths[0]}`);
       await page.goBack();
       await expect(center).toBeVisible();
       await page.reload();
@@ -113,23 +139,27 @@ for (const lang of ['en', 'ar'] as const) {
   }
 }
 
-test('home never treats failed application loading as an empty successful queue', async ({
+test('a failed refresh hides stale statistics without presenting zero as a result', async ({
   page,
 }) => {
   const state = await prepare(page, 'en');
   await page.goto('/admin');
-  await expect(page.getByTestId('approval-preview-applicant-0')).toBeVisible();
+  const refresh = page.getByTestId('approval-refresh');
+  await expect(page.getByTestId('approval-count-pendingReview')).toHaveText(
+    String(COUNTS.pendingReview),
+  );
   state.fail();
-  await page.getByTestId('approval-refresh').click();
-  await expect(page.getByTestId('approval-preview-applicant-0')).toHaveCount(0, {
-    timeout: 20_000,
-  });
-  await expect(page.getByTestId('approval-count-pendingReview')).toHaveText('—');
-  await expect(page.getByText('No applications awaiting review', { exact: true })).toHaveCount(0);
+  await refresh.click();
+  await expect(page.getByText('Provider statistics unavailable.')).toBeVisible();
+  for (const id of ['pendingReview', 'active']) {
+    await expect(page.getByTestId(`approval-count-${id}`)).toHaveText('—');
+  }
+  await expect(refresh).toBeEnabled();
+  expect(state.queueReads).toEqual([]);
 });
 
 for (const lang of ['en', 'ar'] as const) {
-  test(`support dashboard isolates the operator and opens the matching inbox (${lang})`, async ({
+  test(`legacy support shortcut opens the support center without loading dashboard data (${lang})`, async ({
     page,
   }) => {
     await seedLanguage(page, lang);
@@ -139,13 +169,24 @@ for (const lang of ['en', 'ar'] as const) {
       me,
       extra: {
         '/admin/support/tickets/summary': {
-          canRespond: true,
+          ...EMPTY_SUPPORT_SUMMARY,
           counts,
           byAssignee: [
-            { user: { id: 'someone-else' }, pending: 100, resolved: 700, inProgress: 0 },
-            { user: { id: me.id }, pending: 2, resolved: 33, inProgress: 1 },
+            {
+              user: { id: 'someone-else', displayName: 'Another agent' },
+              open: 1,
+              pending: 5,
+              resolved: 9,
+              inProgress: 2,
+            },
+            {
+              user: { id: me.id, displayName: 'Ada Operator' },
+              open: 4,
+              pending: 2,
+              resolved: 33,
+              inProgress: 1,
+            },
           ],
-          myAvailability: { effectiveAvailable: false, activeTicketId: 'active-1' },
         },
         '/admin/support/tickets?': {
           items: [
@@ -165,20 +206,26 @@ for (const lang of ['en', 'ar'] as const) {
     });
     const otherRequests: string[] = [];
     page.on('request', (req) => {
-      if (/\/admin\/(providers|analytics)/.test(req.url())) otherRequests.push(req.url());
+      const { pathname } = new URL(req.url());
+      if (/^\/v1\/admin\/(providers|analytics)(?:\/|$)/.test(pathname))
+        otherRequests.push(pathname);
     });
     await page.goto('/admin?focus=support');
-    await expect(page.getByRole('link', { name: /Synthetic ticket/ })).toHaveAttribute(
+    await expect(page).toHaveURL(/\/admin\/support$/);
+    await expect(page.getByTestId('section-nav-support')).toHaveAttribute('aria-current', 'page');
+    await expect(page.getByTestId('section-nav-disputes')).toHaveAttribute(
       'href',
-      '/admin/support?status=OPEN&ticket=next-1',
+      '/admin/disputes',
     );
+    await expect(page.getByTestId('admin-support-ticket-next-1')).toContainText('Synthetic ticket');
+    await expect(page.getByTestId('support-stat-pending')).toContainText('7');
+    await page.getByText(/Workload by support agent|المتابعة حسب موظف الدعم/).click();
     await expect(
-      page.getByRole('link', { name: /Resume my ticket|متابعة تذكرتي الحالية/ }),
-    ).toHaveAttribute('href', '/admin/support?ticket=active-1');
-    await expect(page.locator('main dd').last()).toHaveText((33).toLocaleString(lang));
+      page.getByTestId(`support-agent-row-${me.id}`).getByRole('cell').last(),
+    ).toHaveText('33');
     expect(otherRequests).toEqual([]);
     await expectNoHorizontalPageOverflow(page);
-    await page.locator('main a[href="/admin/support?status=PENDING"]').click();
+    await page.goto('/admin/support?status=PENDING');
     await expect(page.getByRole('combobox', { name: /Ticket status|حالة التذكرة/ })).toHaveValue(
       'PENDING',
     );

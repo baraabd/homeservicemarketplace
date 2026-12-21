@@ -1,6 +1,7 @@
 import { Controller, Get, Post, type ExecutionContext } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { of } from 'rxjs';
+import { EventEmitter } from 'node:events';
 import type { AdminAuditService } from '../admin-audit.service';
 import { StaffRequestInterceptor } from './staff-request.interceptor';
 
@@ -11,6 +12,11 @@ class Tickets {
   @Post('availability') heartbeat() {}
 }
 
+@Controller('admin/annual-plans/payments')
+class Payments {
+  @Get('count') count() {}
+}
+
 @Controller('verification/documents')
 class Documents {
   @Get(':documentId/content') read() {}
@@ -19,14 +25,15 @@ class Documents {
 const first = 'c123456789012345678901234';
 const second = 'c123456789012345678901235';
 
-function harness() {
+function harness(requestId?: string) {
+  const response = Object.assign(new EventEmitter(), { statusCode: 200 });
   const record = jest.fn().mockResolvedValue(undefined);
   const interceptor = new StaffRequestInterceptor(new Reflector(), {
     record,
   } as unknown as AdminAuditService);
   const handle = jest.fn(() => of(null));
   function run(
-    action: keyof Tickets | 'read',
+    action: keyof Tickets | 'read' | 'count',
     id = first,
     sessionId = 's',
     roles = ['admin'],
@@ -34,6 +41,7 @@ function harness() {
     query = { email: 'private' },
   ) {
     const req = {
+      id: requestId,
       user: { id: 'actor', sessionId, roles },
       params: { ticketId: id, documentId: id },
       query,
@@ -44,18 +52,45 @@ function harness() {
     return interceptor.intercept(
       {
         getType: () => 'http',
-        switchToHttp: () => ({ getRequest: () => req }),
-        getClass: () => (action === 'read' ? Documents : Tickets),
+        switchToHttp: () => ({ getRequest: () => req, getResponse: () => response }),
+        getClass: () => (action === 'read' ? Documents : action === 'count' ? Payments : Tickets),
         getHandler: () =>
-          action === 'read' ? Documents.prototype.read : Tickets.prototype[action],
+          action === 'read'
+            ? Documents.prototype.read
+            : action === 'count'
+              ? Payments.prototype.count
+              : Tickets.prototype[action],
       } as unknown as ExecutionContext,
       { handle },
     );
   }
-  return { record, run, handle };
+  return { record, run, handle, response };
 }
 
 describe('StaffRequestInterceptor', () => {
+  it('links action responses to attempts without gathering request or response content', async () => {
+    const { run, record, response } = harness('req-7');
+    await run('reply');
+    expect(record.mock.calls[0][0].metadata).not.toHaveProperty('httpStatus');
+    response.statusCode = 409;
+    response.emit('finish');
+    expect(record.mock.calls[1][0]).toMatchObject({
+      requestId: 'req-7',
+      metadata: { method: 'POST', httpStatus: 409 },
+    });
+    expect(JSON.stringify(record.mock.calls)).not.toContain('private');
+  });
+
+  it('groups the payment badge only within the same authenticated session', async () => {
+    const { run, record, handle } = harness();
+    await run('count');
+    await run('count');
+    await run('count', first, 'other');
+    expect(handle).toHaveBeenCalledTimes(3);
+    expect(record).toHaveBeenCalledTimes(2);
+    expect(record.mock.calls[0][0].metadata.route).toBe('admin/annual-plans/payments/count');
+  });
+
   it('coalesces periodic reads only for the same session and target, with no content copied', async () => {
     const { run, record, handle } = harness();
     await run('detail');

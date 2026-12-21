@@ -16,6 +16,7 @@ import type { BookingSummary } from '../seeker/bookings/response/booking-summary
 export type RealtimeEventType =
   | 'notification.created'
   | 'resource.changed'
+  | 'annual.payments.changed'
   | 'support.ticket.updated'
   | 'support.typing'
   | 'message.created'

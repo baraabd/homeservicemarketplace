@@ -4,8 +4,9 @@ export const DIRECTORY_COPY = {
   en: {
     directory: 'Provider directory',
     queue: 'Review requests',
-    directoryEyebrow: 'PROVIDER MANAGEMENT',
-    queueEyebrow: 'REVIEW WORKSPACE',
+    activity: 'Provider activity',
+    activityDescription: 'Select a provider to view their activity and records.',
+    openActivity: 'View activity',
     directoryDescription:
       'Check identity, portfolio and work eligibility. Open a file to make a decision.',
     queueDescription:
@@ -73,8 +74,9 @@ export const DIRECTORY_COPY = {
   ar: {
     directory: 'دليل المهنيين',
     queue: 'طلبات المراجعة',
-    directoryEyebrow: 'إدارة المهنيين',
-    queueEyebrow: 'مساحة المراجعة',
+    activity: 'نشاط المهني',
+    activityDescription: 'اختر مهنيًا للاطلاع على نشاطه وسجلاته.',
+    openActivity: 'عرض النشاط',
     directoryDescription: 'تابع الهوية ومعرض الأعمال وصلاحية العمل. افتح ملف المهني لاتخاذ القرار.',
     queueDescription: 'راجع خطوات الطلب الست والوثائق، ثم سجّل قرارك من ملف المهني.',
     refresh: 'تحديث',

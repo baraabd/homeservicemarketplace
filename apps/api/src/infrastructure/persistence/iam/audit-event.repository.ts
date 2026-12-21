@@ -1,5 +1,10 @@
 import { Injectable } from '@nestjs/common';
-import type { AuditEvent, AuditEventType, PrismaTx } from '@homeservicemarketplace/database';
+import {
+  Prisma,
+  type AuditEvent,
+  type AuditEventType,
+  type PrismaTx,
+} from '@homeservicemarketplace/database';
 
 import { PrismaService } from '../../prisma/prisma.service';
 
@@ -33,30 +38,64 @@ export class AuditEventRepository {
     });
   }
 
-  // Sprint 6.6: admin-side cursor-paginated read. Filters: optional
-  // `type` (exact match against AuditEventType) and optional `userId`
-  // (the actor). Soft-deleted users still surface their events so
-  // the audit history is preserved.
+  // Page first, then project only the permitted actor fields in the same
+  // snapshot. An archived user keeps their history without a name or roles.
   list(
     args: {
       type?: AuditEventType;
+      types?: AuditEventType[];
+      requestId?: string;
       userId?: string;
       take: number;
       cursor?: string;
       createdAt?: { gte: Date; lt: Date };
     },
     tx?: PrismaTx,
-  ): Promise<AuditEvent[]> {
-    return this.db(tx).auditEvent.findMany({
-      where: {
-        ...(args.type ? { type: args.type } : {}),
-        ...(args.createdAt ? { createdAt: args.createdAt } : {}),
-        ...(args.userId ? { userId: args.userId } : {}),
-      },
-      take: args.take,
-      ...(args.cursor ? { cursor: { id: args.cursor }, skip: 1 } : {}),
-      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-    });
+  ) {
+    const filters: Prisma.Sql[] = [];
+    if (args.type) filters.push(Prisma.sql`a."type" = ${args.type}::"AuditEventType"`);
+    if (args.types) {
+      filters.push(
+        args.types.length
+          ? Prisma.sql`a."type" IN (${Prisma.join(args.types.map((type) => Prisma.sql`${type}::"AuditEventType"`))})`
+          : Prisma.sql`FALSE`,
+      );
+    }
+    if (args.requestId) filters.push(Prisma.sql`a."requestId" = ${args.requestId}`);
+    if (args.userId) filters.push(Prisma.sql`a."userId" = ${args.userId}`);
+    if (args.createdAt) {
+      // Prisma stores DateTime as UTC timestamp without time zone. Convert the
+      // bound instants, never the indexed column or the server's local day.
+      filters.push(Prisma.sql`a."createdAt" >= (${args.createdAt.gte}::timestamptz AT TIME ZONE 'UTC')
+        AND a."createdAt" < (${args.createdAt.lt}::timestamptz AT TIME ZONE 'UTC')`);
+    }
+    if (args.cursor) {
+      filters.push(Prisma.sql`(a."createdAt", a.id) < (
+        SELECT c."createdAt", c.id FROM "AuditEvent" c WHERE c.id = ${args.cursor}
+      )`);
+    }
+
+    return this.db(tx).$queryRaw<
+      Array<AuditEvent & { actorName: string | null; actorRoles: string[] }>
+    >(Prisma.sql`
+      SELECT page.*,
+             NULLIF(trim(concat_ws(' ', u."firstName", u."lastName")), '') AS "actorName",
+             ARRAY(
+               SELECT r.name FROM "UserRole" ur
+               JOIN "Role" r ON r.id = ur."roleId" AND r."deletedAt" IS NULL
+               WHERE ur."userId" = u.id ORDER BY r.name
+             ) AS "actorRoles"
+      FROM (
+        SELECT a.id, a."userId", a."type", a.metadata, a."ipAddress", a."userAgent",
+               a."requestId", a."createdAt"
+        FROM "AuditEvent" a
+        ${filters.length ? Prisma.sql`WHERE ${Prisma.join(filters, ' AND ')}` : Prisma.empty}
+        ORDER BY a."createdAt" DESC, a.id DESC
+        LIMIT ${args.take}
+      ) page
+      LEFT JOIN "User" u ON u.id = page."userId" AND u."deletedAt" IS NULL
+      ORDER BY page."createdAt" DESC, page.id DESC
+    `);
   }
 
   // Sprint 6.2: provider-scoped audit history. Uses Prisma's JSON

@@ -270,19 +270,16 @@ export async function stubApi(page: Page, options: StubOptions = {}): Promise<vo
       const rows = providers as Array<{ status: string }>;
       const count = (status: string) =>
         rows.filter((provider) => provider.status === status).length;
-      return json({
-        items: providers,
-        total: providers.length,
-        counts: {
-          all: providers.length,
-          pendingReview: count('PENDING_REVIEW'),
-          active: count('ACTIVE'),
-          returned: count('REJECTED'),
-          suspended: count('SUSPENDED'),
-          draft: count('DRAFT'),
-        },
-        nextCursor: null,
-      });
+      const counts = {
+        all: providers.length,
+        pendingReview: count('PENDING_REVIEW'),
+        active: count('ACTIVE'),
+        returned: count('REJECTED'),
+        suspended: count('SUSPENDED'),
+        draft: count('DRAFT'),
+      };
+      if (path === '/v1/admin/providers/stats/counts') return json(counts);
+      return json({ items: providers, total: providers.length, counts, nextCursor: null });
     }
     if (url.includes('/admin/access-requests')) return json({ items: [], nextCursor: null });
     // The Admin shell reads the pending annual payment count on every page.
@@ -322,9 +319,10 @@ export async function stubApi(page: Page, options: StubOptions = {}): Promise<vo
         series: [
           {
             currency: 'SAR',
+            amountScale: 2,
             buckets: [
-              { date: '2026-08-01', bookedValue: 100, completedBookings: 1 },
-              { date: '2026-08-02', bookedValue: 250, completedBookings: 2 },
+              { date: '2026-08-01', bookedValue: 10_000, completedBookings: 1 },
+              { date: '2026-08-02', bookedValue: 25_000, completedBookings: 4 },
             ],
           },
         ],
@@ -359,9 +357,10 @@ const ANALYTICS_OVERVIEW = {
   revenueByCurrency: [
     {
       currency: 'SAR',
-      bookedValueLifetime: 1200,
+      amountScale: 2,
+      bookedValueLifetime: 120_000,
       completedLifetime: 12,
-      bookedValueWithinRange: 350,
+      bookedValueWithinRange: 35_000,
       completedWithinRange: 5,
     },
   ],

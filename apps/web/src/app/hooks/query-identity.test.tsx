@@ -1,14 +1,17 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import type { PropsWithChildren } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
-  useAdminProviderAudit,
   useAdminProviderDecision,
   useAdminProviderDetail,
   useAdminProviders,
 } from './admin/useAdminProviders';
+import {
+  getProviderReviewHistory,
+  reviewHistoryQueryKey,
+} from '../features/admin-provider-review/api';
 import { useProviderNotifications } from './provider/useProviderNotifications';
 import { useNotifications } from './seeker/useNotifications';
 
@@ -55,25 +58,32 @@ describe('shared reads', () => {
     expect(api.get.mock.calls.map(([, config]) => config.params)).toEqual(filters);
   });
 
-  it('refreshes detail and audit once each after a provider decision', async () => {
+  it('refreshes detail and review history once each after suspension', async () => {
     const { result } = renderHook(
       () => ({
         detail: useAdminProviderDetail('p1'),
-        audit: useAdminProviderAudit('p1'),
+        history: useQuery({
+          queryKey: reviewHistoryQueryKey('p1'),
+          queryFn: () => getProviderReviewHistory('p1', undefined),
+        }),
         decision: useAdminProviderDecision(),
       }),
       { wrapper },
     );
     await waitFor(() =>
-      expect(result.current.detail.isSuccess && result.current.audit.isSuccess).toBe(true),
+      expect(result.current.detail.isSuccess && result.current.history.isSuccess).toBe(true),
     );
     api.get.mockClear();
     await act(async () => {
-      await result.current.decision.mutateAsync({ providerProfileId: 'p1', action: 'approve' });
+      await result.current.decision.mutateAsync({
+        providerProfileId: 'p1',
+        action: 'suspend',
+        reason: 'Policy review',
+      });
     });
     expect(api.get.mock.calls.map(([url]) => url).sort()).toEqual([
       '/v1/admin/providers/p1',
-      '/v1/admin/providers/p1/audit',
+      '/v1/admin/providers/p1/review/history',
     ]);
   });
 

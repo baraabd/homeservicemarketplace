@@ -9,7 +9,7 @@ function fixture(t, options = {}) {
   const root = mkdtempSync(join(tmpdir(), 'admin-review-source-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const files = {
-    'apps/web/src/app/components/admin/AdminRouteContent.tsx': '<ApprovalCenter /><AdminProviderReviewWorkspace providerProfileId="p" />',
+    'apps/web/src/app/components/admin/AdminRouteContent.tsx': '<WorkDashboard desk={desk} /><AdminProviderCenter section={route.section} /><AdminProviderReviewWorkspace providerProfileId="p" />',
     'apps/web/src/app/features/admin-provider-review/components/AdminProviderReviewWorkspace.tsx': '<ReviewTaskTabs value="BASICS_IDENTITY" /><div data-admin-review-layout="tabbed-v1" />',
     'packages/contracts/src/index.ts': "export * from './money';\n",
     ...options,

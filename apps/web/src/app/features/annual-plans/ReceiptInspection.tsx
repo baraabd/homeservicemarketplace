@@ -112,7 +112,10 @@ function ReviewForm({ proof, userId, onSaved, inspected }: ReviewProps & { inspe
     onSuccess: async () => {
       await Promise.all([
         client.invalidateQueries({ queryKey: annualKeys.queue(userId) }),
-        client.invalidateQueries({ queryKey: annualKeys.pending(userId) }),
+        // A settlement alone leaves the proof pending for the independent reviewer.
+        reject || activation
+          ? client.invalidateQueries({ queryKey: annualKeys.pending(userId) })
+          : undefined,
       ]);
       onSaved(!reject && activation);
     },

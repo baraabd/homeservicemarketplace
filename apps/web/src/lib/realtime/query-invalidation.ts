@@ -10,6 +10,7 @@ import { withAvailableRequestHints } from '../provider/available-request-changes
 import { providerQueryKeys as provider } from '../provider/query-keys';
 import { seekerQueryKeys as seeker } from '../seeker/query-keys';
 import { supportQueryKeys } from '../support/query-keys';
+import { paymentCountKey, paymentQueueKey } from '../annual-payment-keys';
 import { authRequestScope, isLocallySignedOut } from '../auth-session-boundary';
 import { acceptsSocketUpdate } from './domains';
 import { getRealtimePolicy } from './policy';
@@ -53,6 +54,10 @@ function notificationTargets(payload: unknown): QueryKey[] {
 // mapping pure so each cache prefix is scheduled only once per burst.
 function eventTargets(event: RealtimeEvent): QueryKey[] {
   switch (event.type) {
+    case 'annual.payments.changed':
+      return (event.payload as { countChanged?: boolean } | null)?.countChanged
+        ? [paymentQueueKey, paymentCountKey]
+        : [paymentQueueKey];
     case 'resource.changed':
       switch ((event.payload as { domain?: unknown } | null)?.domain) {
         case 'jobs':

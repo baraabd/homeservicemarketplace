@@ -123,6 +123,11 @@ d('Phase 3 Journey A — pending specialty permits submission (real Postgres)', 
   const postSubmit = (body: Record<string, unknown>) =>
     request(http).post('/v1/me/provider/onboarding/submit').send(body);
   const postV1Submit = () => request(http).post('/v1/me/provider/submit-for-review');
+  const acceptCurrentTerms = (review: ProviderOnboardingReview) =>
+    patchStep('CONSENT', {
+      acceptedConsentVersion: review.terms.version,
+      version: review.draftVersion,
+    }).expect(200);
 
   const task = (
     body: ProviderOnboardingHubView,
@@ -523,11 +528,7 @@ d('Phase 3 Journey A — pending specialty permits submission (real Postgres)', 
       expect(before.body.blockedReason?.field).toBe('consent');
 
       // Accept the LIVE published version through the real CONSENT step.
-      const live = before.body.terms.version as string;
-      const res = await patchStep('CONSENT', {
-        acceptedConsentVersion: live,
-        version: before.body.draftVersion,
-      }).expect(200);
+      const res = await acceptCurrentTerms(before.body);
       version = res.body.version as number;
 
       const after = await getReview().expect(200);
@@ -740,6 +741,31 @@ d('Phase 3 Journey A — pending specialty permits submission (real Postgres)', 
         where: { providerProfileId: v1ProfileId, revokedAt: null },
       });
       expect(grants).toBe(0);
+    });
+
+    it('allows the owner to withdraw a V1 submission and submit a full review snapshot', async () => {
+      asUser(USER_V1);
+      const legacy = await getReview().expect(200);
+      expect(legacy.body.canWithdraw).toBe(true);
+      await request(http).post('/v1/me/provider/onboarding/withdraw').send({}).expect(200);
+      const editable = await getReview().expect(200);
+      expect(editable.body.lifecycleState).toBe('DRAFT');
+      expect(editable.body.blockedReason?.field).toBe('consent');
+      await postSubmit({ version: editable.body.draftVersion }).expect(422);
+      const accepted = await acceptCurrentTerms(editable.body);
+      await postSubmit({ version: accepted.body.version }).expect(200);
+
+      const submission = await prisma.providerOnboardingSubmission.findFirstOrThrow({
+        where: { providerProfileId: v1ProfileId },
+        orderBy: { submittedAt: 'desc' },
+      });
+      expect(submission.reviewSnapshot).toMatchObject({ schemaVersion: 1 });
+      expect(submission.decision).toBeNull();
+      const profile = await prisma.providerProfile.findUniqueOrThrow({
+        where: { id: v1ProfileId },
+      });
+      expect(profile.status).toBe('PENDING_REVIEW');
+      expect(profile.onboardingState).toBe('DOCUMENTS_REQUIRED');
     });
   });
 });

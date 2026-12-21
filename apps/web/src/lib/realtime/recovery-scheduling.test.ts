@@ -17,6 +17,7 @@ import { resyncAuthoritativeState, useRealtimeSocket } from './use-realtime-sock
 import { openRealtimeSocket, subscribeToConversation } from './socket-client';
 import { dispatchInvalidations } from './query-invalidation';
 import { seekerQueryKeys as seeker } from '../seeker/query-keys';
+import { paymentCountKey, paymentQueueKey } from '../annual-payment-keys';
 
 vi.mock('./side-effects', () => ({ dispatchRealtimeSideEffects: vi.fn() }));
 
@@ -88,6 +89,31 @@ afterEach(() => {
 });
 
 describe('authenticated recovery scheduling', () => {
+  it('coalesces payment changes and repairs missed room hints on resume without a user revision', async () => {
+    const { bookings, audit } = mount();
+    const count = observe([...paymentCountKey, id]);
+    const queue = observe([...paymentQueueKey, id]);
+    const update: RealtimeEvent = {
+      ...changed('queue'),
+      type: 'annual.payments.changed',
+      userId: null,
+      payload: { countChanged: true },
+    };
+    dispatchInvalidations(client, [update, update]);
+    await tick(1);
+    expect(count).toHaveBeenCalledTimes(1);
+    expect(queue).toHaveBeenCalledTimes(1);
+    dispatchInvalidations(client, { ...update, payload: { countChanged: false } });
+    await tick(1);
+    expect(count).toHaveBeenCalledTimes(1);
+    expect(queue).toHaveBeenCalledTimes(2);
+    await resyncAuthoritativeState(client, id, () => true, { affected: new Set() });
+    expect(count).toHaveBeenCalledTimes(2);
+    expect(queue).toHaveBeenCalledTimes(3);
+    expect(bookings).not.toHaveBeenCalled();
+    expect(audit).not.toHaveBeenCalled();
+  });
+
   it('does not reload every resource on disconnected session ticks or repeated handshake failures', async () => {
     const { identity, bookings, unrelated } = mount();
     for (let n = 0; n < 4; n++) callbacks().onConnectError?.(new Error('offline'));

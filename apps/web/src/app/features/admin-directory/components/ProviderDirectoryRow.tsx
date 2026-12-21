@@ -71,6 +71,7 @@ export function ProviderDirectoryRow({
   provider,
   lang,
   reviewQueue,
+  activity,
   returnTo,
   locationState,
   checkedAt,
@@ -78,6 +79,7 @@ export function ProviderDirectoryRow({
   provider: AdminProviderSummary;
   lang: ReviewLanguage;
   reviewQueue: boolean;
+  activity?: boolean;
   returnTo: string;
   locationState: unknown;
   checkedAt: number;
@@ -95,6 +97,32 @@ export function ProviderDirectoryRow({
   const returnSearch = `?returnTo=${encodeURIComponent(returnTo)}`;
   const taskLink = (task: AdminProviderReviewTaskId) =>
     `${profilePath}${reviewTaskSearch(returnSearch, task)}`;
+  if (activity) {
+    return (
+      <li className="ad-provider-row ad-activity-row" data-testid={`provider-row-${provider.id}`}>
+        <Link
+          className="ad-activity-link"
+          to={`${profilePath}${returnSearch}&tab=activity`}
+          state={locationState}
+        >
+          <span className="ad-avatar" aria-hidden>
+            {provider.initials}
+          </span>
+          <span className="ad-activity-person">
+            <strong>
+              <bdi>{provider.displayName}</bdi>
+            </strong>
+            <bdi className="ar-muted" dir="ltr">
+              {provider.email ?? t.unknown}
+            </bdi>
+          </span>
+          <span className="ad-activity-cta">
+            {t.openActivity} <DirectionArrow size={17} aria-hidden />
+          </span>
+        </Link>
+      </li>
+    );
+  }
   return (
     <li
       className={`ad-provider-row${reviewQueue ? ' ad-request-row' : ''}`}

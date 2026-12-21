@@ -1,5 +1,5 @@
-import { Link, useLocation } from 'react-router';
-import { BriefcaseBusiness, ClipboardCheck, Inbox, RefreshCw } from 'lucide-react';
+import { useLocation } from 'react-router';
+import { Inbox, RefreshCw } from 'lucide-react';
 import type {
   ListAdminProvidersQuery,
   ListAdminProvidersResponse,
@@ -35,7 +35,13 @@ const COUNT_KEYS: Record<string, keyof NonNullable<ListAdminProvidersResponse['c
 };
 
 /** Separate lifecycle and operational views share only the factual rows and query boundary. */
-export function ProviderDirectory({ reviewQueue = false }: { reviewQueue?: boolean }) {
+export function ProviderDirectory({
+  reviewQueue = false,
+  activity = false,
+}: {
+  reviewQueue?: boolean;
+  activity?: boolean;
+}) {
   const { lang, dir, darkMode } = useLang();
   const t = DIRECTORY_COPY[lang];
   const location = useLocation();
@@ -62,10 +68,11 @@ export function ProviderDirectory({ reviewQueue = false }: { reviewQueue?: boole
   const query = useAdminProviders(filters);
   const data = query.isError ? undefined : query.data;
   const items = data?.items ?? [];
-  const title = reviewQueue ? t.queue : t.directory;
+  const title = activity ? t.activity : reviewQueue ? t.queue : t.directory;
+  const filterKeys = [...list.params.keys()].filter((key) => key !== 'view');
   const returnTo = `${location.pathname}${location.search}`;
   function clearFilters() {
-    list.filter(Object.fromEntries([...list.params.keys()].map((key) => [key, undefined])));
+    list.filter(Object.fromEntries(filterKeys.map((key) => [key, undefined])));
   }
   return (
     <section
@@ -76,22 +83,17 @@ export function ProviderDirectory({ reviewQueue = false }: { reviewQueue?: boole
       data-testid={reviewQueue ? 'admin-review-directory' : 'admin-provider-directory'}
     >
       <header className="ad-page-header">
-        <div className="ad-header-main">
-          <span className="ad-header-icon" aria-hidden>
-            {reviewQueue ? <ClipboardCheck size={26} /> : <BriefcaseBusiness size={26} />}
-          </span>
-          <div>
-            <p className="ar-eyebrow">{reviewQueue ? t.queueEyebrow : t.directoryEyebrow}</p>
-            <h2 className="ar-title">{title}</h2>
-            <p className="ad-description ar-muted">
-              {reviewQueue ? t.queueDescription : t.directoryDescription}
-            </p>
-          </div>
+        <div>
+          <h2 className="ar-title">{title}</h2>
+          <p className="ad-description ar-muted">
+            {activity
+              ? t.activityDescription
+              : reviewQueue
+                ? t.queueDescription
+                : t.directoryDescription}
+          </p>
         </div>
         <div className="ad-header-actions">
-          <Link className="ar-button" to="/admin/work-area-changes">
-            {lang === 'ar' ? 'طلبات تغيير منطقة العمل' : 'Work area change requests'}
-          </Link>
           <button
             type="button"
             className="ar-button"
@@ -160,7 +162,7 @@ export function ProviderDirectory({ reviewQueue = false }: { reviewQueue?: boole
             <Inbox size={34} aria-hidden />
             <h3>{reviewQueue ? t.emptyQueue : t.empty}</h3>
             <p>{reviewQueue ? t.emptyQueueHint : t.emptyHint}</p>
-            {list.params.size > 0 ? (
+            {filterKeys.length > 0 ? (
               <button type="button" className="ar-button" onClick={clearFilters}>
                 {t.clear}
               </button>
@@ -174,6 +176,7 @@ export function ProviderDirectory({ reviewQueue = false }: { reviewQueue?: boole
                 provider={provider}
                 lang={lang}
                 reviewQueue={reviewQueue}
+                activity={activity}
                 returnTo={returnTo}
                 locationState={location.state}
                 checkedAt={query.dataUpdatedAt}

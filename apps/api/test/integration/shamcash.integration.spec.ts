@@ -12,6 +12,7 @@ import {
 import { ShamCashReceiptService } from '../../src/modules/annual-plans/shamcash-receipt.service';
 import { AnnualSandboxService } from '../../src/modules/annual-plans/annual-sandbox.service';
 import { ShamCashService } from '../../src/modules/annual-plans/shamcash.service';
+import { RealtimeEventsPublisher } from '../../src/modules/realtime/realtime-events.publisher';
 
 // Synthetic transfers in a separate migrated database. The scanner is the only
 // external evidence component simulated here. Private storage and ledger are real.
@@ -26,12 +27,16 @@ dbDescribe('Annual ShamCash submissions and ledger periods', () => {
   const reviewer = 'annual-reviewer';
   const recorder = 'annual-recorder';
   const profile = 'annual-provider';
+  const publishToRoom = jest.fn();
 
   beforeAll(async () => {
     h = await createIsolatedDatabase('annual_cash');
     root = await mkdtemp(join(tmpdir(), 'annual-cash-'));
     moduleRef = await Test.createTestingModule({
-      providers: annualPaymentProviders(h.prisma, root),
+      providers: [
+        ...annualPaymentProviders(h.prisma, root),
+        { provide: RealtimeEventsPublisher, useValue: { publishToRoom } },
+      ],
     }).compile();
     service = moduleRef.get(ShamCashService);
     receipts = moduleRef.get(ShamCashReceiptService);
@@ -129,6 +134,7 @@ dbDescribe('Annual ShamCash submissions and ledger periods', () => {
   }
 
   it('keeps proof private, rejects self-review and replay, and activates only once after independent settlement', async () => {
+    publishToRoom.mockClear();
     await expect(
       service.submit(
         owner,
@@ -145,6 +151,9 @@ dbDescribe('Annual ShamCash submissions and ledger periods', () => {
     const [submitted] = attempts.filter((r) => r.status === 'fulfilled');
     if (!submitted) throw (attempts[0] as PromiseRejectedResult).reason;
     expect(attempts.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+    expect(publishToRoom.mock.calls).toEqual([
+      ['admin', 'annual.payments.changed', { countChanged: true }],
+    ]);
     const { id, transfer, buffer } = submitted.value;
     await expectSimulationBlocked();
     expect((await service.history(owner)).current).toBeNull();
@@ -187,6 +196,15 @@ dbDescribe('Annual ShamCash submissions and ledger periods', () => {
     );
     if (decisions.every((r) => r.status === 'rejected')) throw decisions[0].reason;
     expect(decisions.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+    // Two accepted submissions, two settlements, one rejection and one approval.
+    // Failed and concurrent duplicate writes must never produce a hint.
+    expect(publishToRoom.mock.calls).toEqual(
+      [true, false, true, true, false, true].map((countChanged) => [
+        'admin',
+        'annual.payments.changed',
+        { countChanged },
+      ]),
+    );
     expect(await h.prisma.providerProfile.findUnique({ where: { id: profile } })).toMatchObject({
       annualEnrolled: true,
     });

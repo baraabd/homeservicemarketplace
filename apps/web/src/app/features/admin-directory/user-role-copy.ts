@@ -6,6 +6,10 @@ const ROLE_LABELS: Record<string, { en: string; ar: string }> = {
   provider: { en: 'Provider', ar: 'مهني' },
   customer: { en: 'Customer', ar: 'عميل' },
   seeker: { en: 'Customer', ar: 'عميل' },
+  dispute_reader: { en: 'Dispute reader', ar: 'قارئ النزاعات' },
+  dispute_reviewer: { en: 'Dispute reviewer', ar: 'مراجع النزاعات' },
+  dispute_appeals: { en: 'Appeal reviewer', ar: 'مراجع الاعتراضات' },
+  dispute_evidence: { en: 'Dispute evidence viewer', ar: 'مُطّلع على أدلة النزاعات' },
   technical: { en: 'Technical', ar: 'تقني' },
 };
 
@@ -30,6 +34,30 @@ export function changeImpact({ role, action }: AdminRoleChange, isAr: boolean) {
         : isAr
           ? 'سيفقد المستخدم الوصول إلى لوحة الإدارة.'
           : 'The user will lose access to the administrator dashboard.';
+    case 'dispute_reader':
+    case 'dispute_reviewer':
+    case 'dispute_appeals':
+    case 'dispute_evidence': {
+      if (!grant)
+        return isAr
+          ? 'سيُسحب نطاق الوصول المحدد من المسؤول.'
+          : 'The selected dispute scope will be removed.';
+      if (role === 'dispute_evidence')
+        return isAr
+          ? 'يتيح قراءة الأدلة المقيدة دون نشرها أو تمديد حفظها.'
+          : 'Allows reading restricted evidence without publishing or extending retention.';
+      if (role === 'dispute_reviewer')
+        return isAr
+          ? 'يتيح قراءة النزاعات وإسنادها وطلب معلومات واقتراح الحلول والبت والإغلاق.'
+          : 'Allows reading, assignment, information requests, proposals, decisions and closure.';
+      if (role === 'dispute_appeals')
+        return isAr
+          ? 'يتيح قراءة النزاعات والبت في الاعتراضات المسندة باستقلالية.'
+          : 'Allows reading disputes and deciding independently assigned appeals.';
+      return isAr
+        ? 'يتيح قراءة قضايا النزاع دون اتخاذ قرارات أو فتح الأدلة المقيدة.'
+        : 'Allows reading disputes without decisions or restricted evidence access.';
+    }
     case 'technical':
       return grant
         ? isAr

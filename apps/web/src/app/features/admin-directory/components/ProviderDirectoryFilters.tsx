@@ -19,7 +19,9 @@ export function ProviderDirectoryFilters({
   lang: ReviewLanguage;
 }) {
   const t = DIRECTORY_COPY[lang];
-  const hasFilters = [...params.keys()].some((key) => !['cursor', 'previousCursor'].includes(key));
+  const hasFilters = [...params.keys()].some(
+    (key) => !['cursor', 'previousCursor', 'view'].includes(key),
+  );
   return (
     <div className="ar-card ad-filter-card">
       <div className="ad-search-row">

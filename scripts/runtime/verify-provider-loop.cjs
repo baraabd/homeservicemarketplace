@@ -13,8 +13,8 @@
 // What this harness verifies:
 //   1. Seeker creates a request                       (POST /v1/me/requests)
 //   2. Seeker can read their own request              (GET /v1/me/requests/:id)
-//   3. Admin sees the provider profile in the queue   (GET /v1/admin/providers)
-//   4. Admin approves the provider                    (POST /v1/admin/providers/:id/approve)
+//   3. Admin reads the provider directory             (GET /v1/admin/providers)
+//   4. Admin checks an independently approved profile (GET /v1/admin/providers/:id)
 //   5. Provider sees the seeker's request             (GET /v1/provider/available-requests)
 //   6. Provider submits a bid                         (POST /v1/me/provider/bids)
 //   7. Seeker accepts the bid                         (POST /v1/me/requests/:rid/bids/:bid/accept)
@@ -48,7 +48,7 @@
 //     6. POST {API}/v1/auth/verify-otp  {challengeId, code}  →  accessToken
 //     7. For provider: POST {API}/v1/me/provider/upgrade  (needs the bearer)
 //     8. For admin: a seeded admin user must already exist in the DB.
-//     9. Use a provider with a current paid subscription for the test market.
+//     9. Use an independently approved provider with a current paid subscription.
 //        Chat verifies this entitlement even after a booking is accepted.
 //        This harness never changes the supplied account's subscription.
 //
@@ -278,28 +278,20 @@ async function main() {
   if (!adminList || !Array.isArray(adminList.items)) {
     fail('admin list providers', 'expected items array', { adminList });
   }
-  const profileInQueue = adminList.items.find((p) => p.id === captured.providerProfileId);
-  if (!profileInQueue) {
-    console.log(
-      `  i provider profile ${captured.providerProfileId} not visible in default page; ` +
-        "continuing because admin actions don't require listing first",
+  // Step 4. A conflict is never proof of approval. Read current access
+  // directly, independent of the status and pagination of the directory.
+  const profile = await call(
+    'admin checks current work access',
+    'GET',
+    `/v1/admin/providers/${encodeURIComponent(captured.providerProfileId)}`,
+    { token: ADMIN_TOKEN },
+  );
+  if (profile?.status !== 'ACTIVE' || profile?.workAccess?.canWork !== true) {
+    fail(
+      'admin checks current work access',
+      'Use a provider approved in the full review workspace.',
     );
   }
-
-  // ── Step 4: admin approves the provider (idempotent — 200 OR 409 OK) ───────
-  // Approving an already-ACTIVE profile is a CONFLICT in the current
-  // service; treat that as success for harness reruns.
-  await call(
-    'admin approve provider',
-    'POST',
-    `/v1/admin/providers/${captured.providerProfileId}/approve`,
-    {
-      token: ADMIN_TOKEN,
-      body: { note: `${RUN_ID} approve` },
-      expect: [200, 201, 204, 409],
-      note: 'idempotent on rerun',
-    },
-  );
 
   // ── Step 5: provider sees the seeker's request in the available feed ───────
   console.log('\nprovider:');

@@ -1,7 +1,17 @@
+import { Link } from 'react-router';
 import { useMemo, useState } from 'react';
 import { minorToDecimal } from '@homeservicemarketplace/contracts';
 import { formatAmount } from '../../../lib/money/format-amount';
-import { Activity, AlertTriangle, DollarSign, ShieldCheck, TrendingUp, Users } from 'lucide-react';
+import {
+  Activity,
+  Ban,
+  FileText,
+  AlertTriangle,
+  DollarSign,
+  ShieldCheck,
+  TrendingUp,
+  Users,
+} from 'lucide-react';
 import {
   Area,
   AreaChart,
@@ -18,24 +28,12 @@ import {
   useAdminAnalyticsRevenue,
 } from '../../hooks/admin/useAdminAnalytics';
 
-// Sprint 6.4 — extracted, real, API-driven dashboard overview.
-// Replaces the prior hardcoded KPIs + MONTHLY_DATA mock chart.
-//
-// Layout:
-//   • Range selector (7d / 30d / 90d default 30d)
-//   • 6 KPI cards bound to /admin/analytics/overview
-//   • Revenue area chart bound to /admin/analytics/revenue
-//
-// Cancelled bookings are shown alongside the completed count for
-// operator context but do not count toward revenue.
-
-/** Intl puts a no-break space between a currency code and its amount. */
 const NBSP = String.fromCharCode(0xa0);
 
 const RANGE_OPTIONS: ReadonlyArray<{ key: string; days: number; en: string; ar: string }> = [
   { key: '7d', days: 7, en: '7d', ar: '٧ أيام' },
-  { key: '30d', days: 30, en: '30d', ar: '٣٠ يوم' },
-  { key: '90d', days: 90, en: '90d', ar: '٩٠ يوم' },
+  { key: '30d', days: 30, en: '30d', ar: '٣٠ يومًا' },
+  { key: '90d', days: 90, en: '90d', ar: '٩٠ يومًا' },
 ];
 
 function rangeFor(days: number): AnalyticsDateRangeQuery {
@@ -72,9 +70,11 @@ export function DashboardOverview({ lang }: { lang: string }) {
       // R17-D: booked value of completed bookings — not payments, not revenue.
       revenue: isAr ? 'قيمة الحجوزات المنجزة (في النطاق)' : 'Completed booking value (in range)',
       lifetime: isAr ? 'قيمة الحجوزات المنجزة (الإجمالي)' : 'Completed booking value (lifetime)',
-      providers: isAr ? 'المزودون' : 'Providers',
+      providers: isAr ? 'إجمالي المهنيين' : 'Providers',
       users: isAr ? 'المستخدمون' : 'Users',
       completed: isAr ? 'حجوزات منجزة' : 'Bookings completed',
+      cancelled: isAr ? 'حجوزات ملغاة' : 'Bookings cancelled',
+      requests: isAr ? 'إجمالي طلبات الخدمة' : 'Total service requests',
       disputes: isAr ? 'نزاعات مفتوحة' : 'Open disputes',
     },
     revenueChart: isAr ? 'قيمة الحجوزات المنجزة يومياً' : 'Daily completed booking value',
@@ -151,7 +151,7 @@ export function DashboardOverview({ lang }: { lang: string }) {
         </h2>
         <div
           className="flex bg-slate-100 dark:bg-slate-700 rounded-full p-0.5"
-          role="tablist"
+          role="group"
           aria-label={L.range}
         >
           {RANGE_OPTIONS.map((r) => {
@@ -159,12 +159,13 @@ export function DashboardOverview({ lang }: { lang: string }) {
             return (
               <button
                 key={r.key}
-                role="tab"
                 type="button"
                 onClick={() => setRangeKey(r.key)}
-                aria-selected={active}
+                aria-pressed={active}
                 className={`min-h-11 px-3 py-1 rounded-full transition-colors ${
-                  active ? 'bg-white dark:bg-slate-900 text-blue-600 shadow-sm' : 'text-slate-500'
+                  active
+                    ? 'bg-white dark:bg-slate-900 text-blue-700 dark:text-blue-300 shadow-sm'
+                    : 'text-slate-600 dark:text-slate-200'
                 }`}
                 style={{ fontSize: '13px', fontWeight: 700 }}
               >
@@ -185,10 +186,16 @@ export function DashboardOverview({ lang }: { lang: string }) {
         </p>
       ) : null}
 
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+      <p className="ar-muted">
+        {isAr
+          ? 'تسري الفترة المحددة على الحجوزات المنجزة والملغاة وقيمة الإنجاز اليومية. تعكس أعداد الحسابات والطلبات والنزاعات الوضع الحالي.'
+          : 'The selected period applies to completed and cancelled bookings and daily booking value. Account, request and dispute counts reflect the current snapshot.'}
+      </p>
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <KpiCard
           icon={<DollarSign size={16} />}
           label={L.kpis.revenue}
+          to="/admin/financials"
           value={perCurrency('bookedValueWithinRange')}
           tone="green"
           testId="kpi-value-in-range"
@@ -196,6 +203,7 @@ export function DashboardOverview({ lang }: { lang: string }) {
         <KpiCard
           icon={<TrendingUp size={16} />}
           label={L.kpis.lifetime}
+          to="/admin/financials"
           value={perCurrency('bookedValueLifetime')}
           tone="indigo"
           testId="kpi-value-lifetime"
@@ -203,12 +211,14 @@ export function DashboardOverview({ lang }: { lang: string }) {
         <KpiCard
           icon={<ShieldCheck size={16} />}
           label={L.kpis.providers}
+          to="/admin/providers"
           value={count(overview?.counts.providers)}
           tone="blue"
         />
         <KpiCard
           icon={<Users size={16} />}
           label={L.kpis.users}
+          to="/admin/users"
           value={count(overview?.counts.users)}
           tone="slate"
         />
@@ -219,8 +229,21 @@ export function DashboardOverview({ lang }: { lang: string }) {
           tone="emerald"
         />
         <KpiCard
+          icon={<Ban size={16} />}
+          label={L.kpis.cancelled}
+          value={count(overview?.counts.bookingsCancelled)}
+          tone="slate"
+        />
+        <KpiCard
+          icon={<FileText size={16} />}
+          label={L.kpis.requests}
+          value={count(overview?.counts.requests)}
+          tone="blue"
+        />
+        <KpiCard
           icon={<AlertTriangle size={16} />}
           label={L.kpis.disputes}
+          to="/admin/disputes"
           value={count(overview?.counts.disputesOpen)}
           tone="amber"
         />
@@ -257,7 +280,7 @@ export function DashboardOverview({ lang }: { lang: string }) {
       ) : null}
 
       <div className="bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm p-4">
-        <div className="flex items-center justify-between gap-2 mb-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
           <p
             className="text-slate-900 dark:text-white"
             style={{ fontSize: '14px', fontWeight: 700 }}
@@ -303,7 +326,7 @@ export function DashboardOverview({ lang }: { lang: string }) {
             {L.noCompletions}
           </p>
         ) : (
-          <ResponsiveContainer width="100%" height={180}>
+          <ResponsiveContainer width="100%" height={238}>
             <AreaChart data={chartData} margin={{ top: 5, right: 5, bottom: 0, left: -10 }}>
               <defs>
                 <linearGradient id="adminRevenueGrad" x1="0" y1="0" x2="0" y2="1">
@@ -311,16 +334,20 @@ export function DashboardOverview({ lang }: { lang: string }) {
                   <stop offset="100%" stopColor="#3b82f6" stopOpacity={0.02} />
                 </linearGradient>
               </defs>
-              <CartesianGrid stroke="#f1f5f9" strokeDasharray="3 3" vertical={false} />
+              <CartesianGrid stroke="var(--ar-border)" strokeDasharray="3 3" vertical={false} />
               <XAxis
                 dataKey="date"
-                tick={{ fontSize: 10, fill: '#94a3b8' }}
+                tick={{ fontSize: 10, fill: 'var(--ar-muted)' }}
                 axisLine={false}
                 tickLine={false}
                 interval="preserveStartEnd"
                 minTickGap={24}
               />
-              <YAxis tick={{ fontSize: 10, fill: '#94a3b8' }} axisLine={false} tickLine={false} />
+              <YAxis
+                tick={{ fontSize: 10, fill: 'var(--ar-muted)' }}
+                axisLine={false}
+                tickLine={false}
+              />
               <Tooltip
                 contentStyle={{
                   borderRadius: '12px',
@@ -372,21 +399,18 @@ function KpiCard({
   label,
   value,
   tone,
-  footnote,
+  to,
   testId,
 }: {
   icon: React.ReactNode;
   label: string;
   value: React.ReactNode;
   tone: keyof typeof TONE_BG;
-  footnote?: string;
+  to?: string;
   testId?: string;
 }) {
-  return (
-    <div
-      className="bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm p-4 flex items-start gap-3"
-      data-testid={testId}
-    >
+  const contents = (
+    <>
       <div
         className={`w-10 h-10 rounded-2xl flex items-center justify-center flex-shrink-0 ${TONE_BG[tone]}`}
       >
@@ -410,12 +434,16 @@ function KpiCard({
         >
           {value}
         </div>
-        {footnote ? (
-          <p className="text-slate-600 dark:text-slate-300 mt-0.5" style={{ fontSize: '12px' }}>
-            {footnote}
-          </p>
-        ) : null}
       </div>
+    </>
+  );
+  return to ? (
+    <Link to={to} className="stats-value" data-testid={testId}>
+      {contents}
+    </Link>
+  ) : (
+    <div className="stats-value" data-testid={testId}>
+      {contents}
     </div>
   );
 }

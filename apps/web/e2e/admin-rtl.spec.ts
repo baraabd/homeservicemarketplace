@@ -385,7 +385,9 @@ test.describe('Staff activity from the account drawer', () => {
           lang === 'ar' ? 'طلب فتح وثيقة الهوية' : 'Identity document access requested',
         ),
       ).toBeVisible();
-      await expect(page.getByRole('searchbox')).toHaveValue('u-real-admin');
+      await expect(
+        page.getByRole('searchbox', { name: /Filter by actor user id|تصفية حسب معرّف المستخدم/ }),
+      ).toHaveValue('u-real-admin');
       await expectResponsiveAdminLayout(page, 'staff activity');
     });
   }

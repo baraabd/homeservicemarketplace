@@ -63,9 +63,12 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function mount(props: Parameters<typeof AdminWorkAreaChanges>[0] = {}) {
+function mount(
+  props: Parameters<typeof AdminWorkAreaChanges>[0] = {},
+  entry = '/admin/work-area-changes',
+) {
   return render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={[entry]}>
       <LanguageProvider>
         <QueryClientProvider client={client}>
           <AdminWorkAreaChanges {...props} />
@@ -76,8 +79,25 @@ function mount(props: Parameters<typeof AdminWorkAreaChanges>[0] = {}) {
 }
 
 describe('administrator work area decisions', () => {
+  it('restores a filtered queue and carries its exact cursor through the dossier link', async () => {
+    queue.items = [{ ...REQUEST, status: 'APPROVED', availableActions: [] }];
+    const entry = '/admin/work-area-changes?status=APPROVED&cursor=older';
+    mount({}, entry);
+    const link = await screen.findByRole('link', { name: 'Open provider profile' });
+    expect(mock.history.get[0].params).toEqual({ status: 'APPROVED', cursor: 'older', take: 20 });
+    const target = new URL(link.getAttribute('href')!, 'https://example.com');
+    expect(target.searchParams.get('returnTo')).toBe(entry);
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'REJECTED' } });
+    await waitFor(() =>
+      expect(mock.history.get.at(-1)?.params).toEqual({ status: 'REJECTED', take: 20 }),
+    );
+  });
+
   it('scopes a dossier to its provider on the server and opens global requests separately', async () => {
-    mount({ providerProfileId: 'provider-1' });
+    mount(
+      { providerProfileId: 'provider-1' },
+      '/admin/providers/provider-1?status=REJECTED&cursor=older',
+    );
     await screen.findByRole('article');
     expect(mock.history.get[0].params).toEqual({
       status: 'PENDING',

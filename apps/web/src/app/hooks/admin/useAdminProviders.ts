@@ -3,12 +3,10 @@ import type { ListAdminProvidersQuery } from '@homeservicemarketplace/contracts'
 
 import {
   adminProviderListParams,
-  approveAdminProvider,
   getAdminProvider,
-  getAdminProviderAudit,
+  getProviderCounts,
   listAdminProviders,
   reactivateAdminProvider,
-  rejectAdminProvider,
   suspendAdminProvider,
   updateAdminProviderReviewNotes,
 } from '../../../lib/admin/admin-providers-api';
@@ -21,7 +19,6 @@ export const adminProvidersQueryKeys = {
     ['admin', 'providers', 'list', adminProviderListParams(filters)] as const,
   detail: (providerProfileId: string) =>
     ['admin', 'providers', 'detail', providerProfileId] as const,
-  audit: (providerProfileId: string) => ['admin', 'providers', 'audit', providerProfileId] as const,
 };
 
 export function useAdminProviders(filters: ListAdminProvidersQuery = {}) {
@@ -43,17 +40,8 @@ export function useAdminProviderDetail(providerProfileId: string | null | undefi
   });
 }
 
-export function useAdminProviderAudit(providerProfileId: string | null | undefined) {
-  return useQuery({
-    queryKey: adminProvidersQueryKeys.audit(providerProfileId ?? ''),
-    queryFn: () => getAdminProviderAudit(providerProfileId!),
-    enabled: Boolean(providerProfileId),
-    staleTime: 5_000,
-  });
-}
-
 function invalidateProviders(qc: ReturnType<typeof useQueryClient>) {
-  // The prefix already covers detail and audit. Invalidating those again
+  // The prefix already covers detail and review history. Invalidating those again
   // would cancel and restart their reads after each write.
   void qc.invalidateQueries({ queryKey: adminProvidersQueryKeys.root });
 }
@@ -72,15 +60,11 @@ export function useAdminProviderDecision() {
   return useMutation({
     mutationFn: async (vars: {
       providerProfileId: string;
-      action: 'approve' | 'reject' | 'suspend' | 'reactivate';
+      action: 'suspend' | 'reactivate';
       reason?: string | null;
     }) => {
       const id = vars.providerProfileId;
       switch (vars.action) {
-        case 'approve':
-          return approveAdminProvider(id, vars.reason ?? null);
-        case 'reject':
-          return rejectAdminProvider(id, vars.reason ?? null);
         case 'suspend':
           return suspendAdminProvider(id, vars.reason ?? null);
         case 'reactivate':
@@ -88,5 +72,15 @@ export function useAdminProviderDecision() {
       }
     },
     onSuccess: () => invalidateProviders(qc),
+  });
+}
+
+export function useProviderCounts() {
+  return useQuery({
+    queryKey: [...adminProvidersQueryKeys.root, 'counts'],
+    queryFn: ({ signal }) => getProviderCounts(signal),
+    staleTime: 15_000,
+    refetchInterval: LIST_REFETCH_MS,
+    retry: false,
   });
 }

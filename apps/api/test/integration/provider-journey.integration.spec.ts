@@ -914,6 +914,23 @@ d('Provider journey, flags ON (real AppModule, real Postgres, real Redis)', () =
     expect(review.body.availableActions).toContain('approve');
     expect(review.body.submission.snapshot.schemaVersion).toBe(1);
 
+    // Both obsolete commands must fail even while the submission is eligible
+    // for a decision. A refusal must leave the review revision usable below.
+    const directory = await as(
+      reviewer,
+      request(http).get(`/v1/admin/providers/${providerProfileId}`),
+    ).expect(200);
+    for (const action of ['approve', 'reject']) {
+      expect(directory.body.availableActions).not.toContain(action);
+      const refused = await as(
+        reviewer,
+        request(http).post(`/v1/admin/providers/${providerProfileId}/${action}`),
+      )
+        .send({})
+        .expect(409);
+      expect(refused.body.error.details.reason).toBe('USE_REVIEW_WORKSPACE');
+    }
+
     await as(
       reviewer,
       request(http).post(`/v1/admin/providers/${providerProfileId}/review/approve`),

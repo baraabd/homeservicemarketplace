@@ -515,6 +515,31 @@ describe('grantAdminWithTx — admin axis only', () => {
 });
 
 describe('grantProviderWithTx — provider axis only', () => {
+  it.each([
+    ['production', 'dev'],
+    ['staging', 'test'],
+    ['development', 'prod'],
+    ['test', 'staging'],
+    ['development', 'production'],
+  ])('refuses forced activation before any writes in %s / %s', async (nodeEnv, appEnv) => {
+    const tx = withUser();
+    const env = jest.replaceProperty(process, 'env', {
+      ...process.env,
+      NODE_ENV: nodeEnv,
+      APP_ENV: appEnv,
+      ALLOW_PROD_GRANT: 'true',
+    });
+    try {
+      await expect(
+        grantProviderWithTx(tx as never, 'operator@example.com', false, true),
+      ).rejects.toThrow(/Forced provider activation/);
+      expect(tx._state.userRoles).toHaveLength(0);
+      expect(tx._state.providerProfiles).toHaveLength(0);
+    } finally {
+      env.restore();
+    }
+  });
+
   it('attaches customer + provider and NEVER attaches admin', async () => {
     const tx = withUser();
     const summary = await grantProviderWithTx(tx as never, 'operator@example.com', false, false);

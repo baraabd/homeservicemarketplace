@@ -25,7 +25,7 @@ import { PlanEditor } from './PlanEditor';
 import { CommissionBadge, PlanCard } from './PlanCard';
 import { ReceiptAvailability } from './ReceiptAvailability';
 import { PaymentReview } from './PaymentReview';
-import { usePendingPaymentsCount } from './usePendingPaymentsCount';
+import { usePaymentReviewInterval, usePendingPaymentsCount } from './usePendingPaymentsCount';
 import { PaymentMethods } from './PaymentMethods';
 import { isCountryMethod, methodName } from './payment-settings';
 import './annual-plans.css';
@@ -118,6 +118,8 @@ export function AdminPlanBuilderScreen({
     retry: false,
     staleTime: 0,
   });
+  const reviewing = enabled && panel === 'payments';
+  const interval = usePaymentReviewInterval(reviewing);
   const queue = useInfiniteQuery({
     queryKey: annualKeys.queue(id),
     initialPageParam: undefined as string | undefined,
@@ -125,9 +127,9 @@ export function AdminPlanBuilderScreen({
     // Recent decisions are only on the first page. Always advance from a pending order.
     getNextPageParam: (page) =>
       page.filter((entry) => entry.status === 'pending_review').at(-1)?.id,
-    enabled: enabled && panel === 'payments',
+    enabled: reviewing,
     retry: false,
-    refetchInterval: (query) => (query.state.error ? false : 30000),
+    ...interval,
     gcTime: 0,
   });
   const pendingTotal = usePendingPaymentsCount(enabled ? id : undefined, false);

@@ -1,7 +1,11 @@
 import { parseArgs } from 'node:util';
 import * as argon2 from 'argon2';
 
-import { grantAdminWithTx, grantProviderWithTx } from './admin-access-grant';
+import {
+  grantAdminWithTx,
+  grantProviderWithTx,
+  permitsSandboxFixtures,
+} from './admin-access-grant';
 import { Prisma, prisma } from './index';
 import { SERVICE_SPECIALTIES } from './service-catalog-data';
 import {
@@ -174,7 +178,7 @@ async function upsertProviderProfiles(tx: Prisma.TransactionClient): Promise<voi
   // providers. Production providers arrive through onboarding and review.
   if (isProductionSeedTarget()) {
     console.warn(
-      '[seed] SKIPPING the development provider pool: NODE_ENV=production. ' +
+      '[seed] SKIPPING the development provider pool outside a sandbox. ' +
         'Providers join through onboarding and admin review.',
     );
     return;
@@ -384,7 +388,7 @@ async function upsertDevUsers(tx: Prisma.TransactionClient): Promise<void> {
   // admins; see isProductionSeedTarget for why the coarse flag is not enough.
   if (isProductionSeedTarget()) {
     console.warn(
-      '[seed] SKIPPING dev users: NODE_ENV=production. These accounts have ' +
+      '[seed] SKIPPING dev users outside a sandbox. These accounts have ' +
         'published passwords and must never exist in a production database.',
     );
     return;
@@ -657,7 +661,7 @@ export function assertSeedProductionSafe(env: NodeJS.ProcessEnv = process.env): 
  *     comment says it is NOT LEGAL ADVICE AND NOT A COUNTRY REQUIREMENT.
  *     Providers verified against it would have been judged by a placeholder.
  *
- * Both now refuse on NODE_ENV alone, independently of the flag. An operator who
+ * Both consult the deployment labels independently of the flag. An operator who
  * wants reference data in production gets exactly that; there is no combination
  * of environment variables that puts a known-password admin account, or a
  * placeholder policy, into a production database.
@@ -667,7 +671,7 @@ export function assertSeedProductionSafe(env: NodeJS.ProcessEnv = process.env): 
  * by hand. Skipping loudly is the behaviour that leaves production correct.
  */
 export function isProductionSeedTarget(env: NodeJS.ProcessEnv = process.env): boolean {
-  return env.NODE_ENV === 'production';
+  return !permitsSandboxFixtures(env);
 }
 
 async function main(): Promise<void> {
@@ -686,12 +690,7 @@ async function main(): Promise<void> {
       isProductionSeedTarget()
         ? '  - catalog managed by catalog:init'
         : '  - service category catalog',
-      '  - static ProviderProfile pool (NODE_ENV != production)',
-      '  - dev users (NODE_ENV != production):',
-      '      test1@admin.com           / DevAdmin123!     (admin)',
-      '      test@admin.com            / 1qaz2wsx3edc!!   (admin)',
-      '      admin@admin.com           / DevAdmin123!     (admin + provider, ACTIVE profile)',
-      '      provider1@provider.com    / DevProvider123!  (provider, ACTIVE profile)',
+      ...(isProductionSeedTarget() ? [] : ['  - static provider pool and development accounts']),
     ].join('\n'),
   );
 }
@@ -747,7 +746,7 @@ async function upsertDevVerificationPolicy(tx: Prisma.TransactionClient): Promis
   // nothing; publishing a real one through the admin API is the supported path.
   if (isProductionSeedTarget()) {
     console.warn(
-      '[seed] SKIPPING the development verification policy: NODE_ENV=production. ' +
+      '[seed] SKIPPING the development verification policy outside a sandbox. ' +
         'Publish a real policy through the admin API instead.',
     );
     return;
@@ -814,7 +813,7 @@ async function upsertDevSupportedMarkets(tx: Prisma.TransactionClient): Promise<
 
   if (isProductionSeedTarget()) {
     console.warn(
-      `[seed] SKIPPING the development market registry: NODE_ENV=production. ` +
+      `[seed] SKIPPING the development market registry outside a sandbox. ` +
         `Enable markets through the audited admin settings surface instead.`,
     );
     return;

@@ -28,6 +28,7 @@ export const PERMISSIONS: PermissionSpec[] = [
     key: 'outbox:replay',
     description: 'Replay dead-lettered outbox events (audited, rate-limited)',
   },
+  { key: 'audit:read', description: 'Read administrative activity records' },
   { key: 'portfolio:read', description: 'Read provider portfolio submissions for review' },
   { key: 'portfolio:review', description: 'Approve or reject provider portfolio publication' },
   { key: 'reviews:read', description: 'Read customer reviews of bookings for moderation' },

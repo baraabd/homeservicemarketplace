@@ -3,8 +3,6 @@ import type {
   AdminProviderSummary,
   ListAdminProvidersQuery,
   ListAdminProvidersResponse,
-  ListProviderAuditEventsQuery,
-  ListProviderAuditEventsResponse,
 } from '@homeservicemarketplace/contracts';
 
 import { api } from '../api';
@@ -43,20 +41,8 @@ export async function listAdminProviders(
 }
 
 export async function getAdminProvider(providerProfileId: string): Promise<AdminProviderSummary> {
-  const { data } = await api.get<AdminProviderSummary>(`/v1/admin/providers/${providerProfileId}`);
-  return data;
-}
-
-export async function getAdminProviderAudit(
-  providerProfileId: string,
-  query: ListProviderAuditEventsQuery = {},
-): Promise<ListProviderAuditEventsResponse> {
-  const params: Record<string, string | number> = {};
-  if (query.limit !== undefined) params.limit = query.limit;
-  if (query.cursor) params.cursor = query.cursor;
-  const { data } = await api.get<ListProviderAuditEventsResponse>(
-    `/v1/admin/providers/${providerProfileId}/audit`,
-    { params },
+  const { data } = await api.get<AdminProviderSummary>(
+    `/v1/admin/providers/${encodeURIComponent(providerProfileId)}`,
   );
   return data;
 }
@@ -66,30 +52,8 @@ export async function updateAdminProviderReviewNotes(
   notes: string,
 ): Promise<AdminProviderMutationResponse> {
   const { data } = await api.patch<AdminProviderMutationResponse>(
-    `/v1/admin/providers/${providerProfileId}/review-notes`,
+    `/v1/admin/providers/${encodeURIComponent(providerProfileId)}/review-notes`,
     { notes },
-  );
-  return data;
-}
-
-export async function approveAdminProvider(
-  providerProfileId: string,
-  note?: string | null,
-): Promise<AdminProviderMutationResponse> {
-  const { data } = await api.post<AdminProviderMutationResponse>(
-    `/v1/admin/providers/${providerProfileId}/approve`,
-    note ? { note } : {},
-  );
-  return data;
-}
-
-export async function rejectAdminProvider(
-  providerProfileId: string,
-  reason?: string | null,
-): Promise<AdminProviderMutationResponse> {
-  const { data } = await api.post<AdminProviderMutationResponse>(
-    `/v1/admin/providers/${providerProfileId}/reject`,
-    reason ? { reason } : {},
   );
   return data;
 }
@@ -99,7 +63,7 @@ export async function suspendAdminProvider(
   reason?: string | null,
 ): Promise<AdminProviderMutationResponse> {
   const { data } = await api.post<AdminProviderMutationResponse>(
-    `/v1/admin/providers/${providerProfileId}/suspend`,
+    `/v1/admin/providers/${encodeURIComponent(providerProfileId)}/suspend`,
     reason ? { reason } : {},
   );
   return data;
@@ -109,8 +73,16 @@ export async function reactivateAdminProvider(
   providerProfileId: string,
 ): Promise<AdminProviderMutationResponse> {
   const { data } = await api.post<AdminProviderMutationResponse>(
-    `/v1/admin/providers/${providerProfileId}/reactivate`,
+    `/v1/admin/providers/${encodeURIComponent(providerProfileId)}/reactivate`,
     {},
+  );
+  return data;
+}
+
+export async function getProviderCounts(signal: AbortSignal) {
+  const { data } = await api.get<NonNullable<ListAdminProvidersResponse['counts']>>(
+    '/v1/admin/providers/stats/counts',
+    { signal },
   );
   return data;
 }

@@ -1,3 +1,4 @@
+import { disputeRoleChanges, isDisputeRole } from './dispute-roles';
 import type { AdminRoleChange, AdminUserSummary } from '@homeservicemarketplace/contracts';
 import { hasVerifiedAuthenticationContact } from '../../../shared/identity/verified-contact';
 
@@ -44,12 +45,14 @@ export function allowedRoleChanges(
   }
 
   if (admin) {
+    changes.push(...disputeRoleChanges(roles, permissions, canGrant));
     // A dual admin signs in with OTP. Removing admin first would strand them
     // in the dedicated password flow, which cannot authenticate mixed roles.
     if (technical) changes.push({ role: 'technical', action: 'revoke' });
     else {
       if (canGrant) changes.push({ role: 'technical', action: 'grant' });
       if (
+        !roles.some(isDisputeRole) &&
         permissions.has('admin:access:grant') &&
         marketplace.some((role) => roles.includes(role))
       ) {

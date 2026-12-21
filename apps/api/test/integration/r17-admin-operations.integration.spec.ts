@@ -323,8 +323,8 @@ const enabled = process.env.RUN_DB_INTEGRATION === '1';
 
   // K06 — "No administrator may approve their own provider application." The
   // review workspace refuses SELF_REVIEW, but the legacy provider actions did
-  // not check the actor at all, and their approve is live while verification
-  // and work-access enforcement are off (the env defaults). An administrator
+  // not check the actor at all. The ownership refusal must also precede
+  // the compatibility-mode refusal, even with its default off. An administrator
   // who is also a provider must not approve, reject, suspend or reactivate
   // their own profile; a stale admin claim must not reach these actions either.
   it('K06 an administrator cannot decide their own provider profile through the legacy actions', async () => {

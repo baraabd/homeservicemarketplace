@@ -292,4 +292,36 @@ suite('Admin role management through AppModule, OTP cookies, PostgreSQL and Redi
       adminAccessRequestStatus: 'APPROVED',
     });
   });
+  it('enables only the requested dispute scope for another administrator and revokes existing sessions', async () => {
+    const { users, db } = h.fixture;
+    const id = users.independent;
+    const role = 'dispute_reader';
+    const old = await db.role.findUnique({ where: { name: role } });
+    const target = await detail(id);
+    const access = '/v1/admin/dispute-workspaces/access';
+    const original = await httpSession(h).login(id);
+    expect((await original.request(access)).body).toEqual({ canRead: false });
+    try {
+      const granted = await change(id, { action: 'grant', role, expectedRoles: target.roles });
+      expect(granted.status).toBe(200);
+      expect((await original.request(access)).status).toBe(401);
+      const reader = await httpSession(h).login(id);
+      expect((await reader.request(access)).body).toEqual({ canRead: true });
+      const scopes = await db.rolePermission.findMany({
+        where: { role: { name: role } },
+        select: { permission: { select: { key: true } } },
+      });
+      expect(scopes.map(({ permission }) => permission.key)).toEqual(['dispute:read:any']);
+      const revoked = await change(id, {
+        action: 'revoke',
+        role,
+        expectedRoles: granted.body.user.roles,
+      });
+      expect(revoked.status).toBe(200);
+      expect((await reader.request(access)).status).toBe(401);
+      expect(revoked.body.user.roles.slice().sort()).toEqual(target.roles.slice().sort());
+    } finally {
+      if (!old) await db.role.deleteMany({ where: { name: role, userRoles: { none: {} } } });
+    }
+  });
 });

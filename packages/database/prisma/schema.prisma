@@ -266,6 +266,7 @@ model AuditEvent {
 
   @@index([userId, createdAt])
   @@index([type, createdAt])
+  @@index([requestId, createdAt])
 }
 
 model Address {
@@ -454,6 +455,11 @@ model SupportTicket {
   assignedTo  User?                     @relation("SupportTicketAssignee", fields: [assignedToUserId], references: [id], onDelete: SetNull)
   messages    SupportMessage[]
   resolutions SupportTicketResolution[]
+
+  /// An invitation only. A case is created by the authenticated owner after booking checks.
+  escalationRequestedAt DateTime?
+  escalatedDisputeId    String?   @unique
+  escalatedDispute      Dispute?  @relation(fields: [escalatedDisputeId], references: [id], onDelete: SetNull)
 
   @@unique([requesterUserId, creationKey])
   @@index([requesterUserId, createdAt, id])
@@ -1044,6 +1050,7 @@ model Dispute {
   resolvedBy   User?             @relation("DisputeResolvedBy", fields: [resolvedById], references: [id])
   events       DisputeEvent[]
   workspace    DisputeWorkspace?
+  supportTicket SupportTicket?
 
   @@index([bookingId])
   @@index([openedById])
@@ -1285,6 +1292,8 @@ enum AuditEventType {
   SUPPORT_TICKET_CREATED
   SUPPORT_MESSAGE_SENT
   ADMIN_SUPPORT_REPLIED
+  ADMIN_SUPPORT_ESCALATION_REQUESTED
+  SUPPORT_ESCALATED
   ADMIN_SUPPORT_CLOSED
   ADMIN_SUPPORT_REOPENED
   ADMIN_SUPPORT_ASSIGNED

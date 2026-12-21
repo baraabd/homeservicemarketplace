@@ -120,7 +120,14 @@ export async function sendSupportMessage(
     .data;
 }
 
-export type SupportTicketAction = 'claim' | 'release' | 'pending' | 'resume' | 'close' | 'reopen';
+export type SupportTicketAction =
+  | 'escalate'
+  | 'claim'
+  | 'release'
+  | 'pending'
+  | 'resume'
+  | 'close'
+  | 'reopen';
 
 export async function supportTicketAction(
   ticketId: string,

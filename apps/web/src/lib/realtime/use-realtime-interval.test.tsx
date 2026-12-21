@@ -11,6 +11,7 @@ import { useProviderMessages } from '../../app/hooks/provider/useProviderChat';
 import { useConversations, useMessages } from '../../app/hooks/seeker/useChat';
 import { useNotifications } from '../../app/hooks/seeker/useNotifications';
 import { useBookingDetail } from '../../app/hooks/seeker/useBookings';
+import { usePendingPaymentsCount } from '../../app/features/annual-plans/usePendingPaymentsCount';
 
 const transport = vi.hoisted(() => ({
   get: vi.fn(),
@@ -57,6 +58,24 @@ describe('socket-aware query intervals', () => {
     focusManager.setFocused(undefined);
     vi.useRealTimers();
     expect(transport.listeners.size).toBe(0);
+  });
+
+  it('uses one count timer for the shell and finance and pauses reads when hidden', async () => {
+    transport.get.mockResolvedValue({ data: { count: 3 } });
+    setReady(true);
+    renderHook(() => usePendingPaymentsCount('admin'), { wrapper });
+    await advance(70_000);
+    renderHook(() => usePendingPaymentsCount('admin', false), { wrapper });
+    await advance(229_999);
+    expect(transport.get).toHaveBeenCalledTimes(1);
+    await advance(2);
+    expect(transport.get).toHaveBeenCalledTimes(2);
+    setReady(false);
+    await advance(60_001);
+    expect(transport.get).toHaveBeenCalledTimes(3);
+    act(() => focusManager.setFocused(false));
+    await advance(300_000);
+    expect(transport.get).toHaveBeenCalledTimes(3);
   });
 
   it('stops both observers on ACK and progressively retries after a disconnect without duplicate reads', async () => {

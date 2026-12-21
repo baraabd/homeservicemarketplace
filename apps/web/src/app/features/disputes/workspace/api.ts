@@ -1,6 +1,7 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRef } from 'react';
 import type {
+  DisputeActivationStatus,
   DisputeAdminQueue,
   DisputeDraftView,
   DisputeWorkspaceCommand,
@@ -49,6 +50,19 @@ export function useWorkspaceHistory(id: string, admin: boolean, before: number |
         })
       ).data,
     getNextPageParam: (last) => last.beforeRevision ?? undefined,
+  });
+}
+export function useDisputeActivation() {
+  return useQuery({
+    ...privateQuery,
+    enabled: false,
+    queryKey: [...workspaceKeys.root, 'activation'],
+    queryFn: async ({ signal }) =>
+      (
+        await api.get<DisputeActivationStatus>('/v1/admin/dispute-workspaces/activation', {
+          signal,
+        })
+      ).data,
   });
 }
 export function useAdminDisputeQueueAccess() {

@@ -296,12 +296,29 @@ export async function grantProviderAccess(
   );
 }
 
+/** Either deployment label can rule out demo accounts and forced activation. */
+export function permitsSandboxFixtures(env: NodeJS.ProcessEnv = process.env): boolean {
+  return [env.NODE_ENV, env.APP_ENV].every(
+    (label) =>
+      label === undefined || ['dev', 'development', 'test'].includes(label.trim().toLowerCase()),
+  );
+}
+
+function assertSandboxActivation(env: NodeJS.ProcessEnv): void {
+  if (!permitsSandboxFixtures(env)) {
+    throw new Error(
+      'Forced provider activation is restricted to local development and tests. Use the full application review.',
+    );
+  }
+}
+
 export async function grantProviderWithTx(
   tx: Prisma.TransactionClient,
   emailNormalized: string,
   createIfMissing: boolean,
   activate: boolean,
 ): Promise<ProviderGrantSummary> {
+  if (activate) assertSandboxActivation(process.env);
   const summary: ProviderGrantSummary = {
     kind: 'provider',
     email: emailNormalized,
@@ -514,9 +531,9 @@ export function resolveCreateIfMissingFromArgv(argv: string[], env: NodeJS.Proce
 }
 
 export function resolveActivateFromArgv(argv: string[], env: NodeJS.ProcessEnv): boolean {
-  if (argv.includes('--activate')) return true;
-  if (env.GRANT_ACTIVATE_PROVIDER === 'true') return true;
-  return false;
+  const activate = argv.includes('--activate') || env.GRANT_ACTIVATE_PROVIDER === 'true';
+  if (activate) assertSandboxActivation(env);
+  return activate;
 }
 
 /** Never let an invalid phone selector fall through to the legacy email/default account. */

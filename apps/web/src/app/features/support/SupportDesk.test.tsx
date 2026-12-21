@@ -123,6 +123,41 @@ describe('Support desk workflow', () => {
     expect(mock.history.post).toHaveLength(0);
   });
 
+  it('invites a requester once without creating a case or submitting a booking on their behalf', async () => {
+    ticket = {
+      ...ticket,
+      status: 'IN_PROGRESS',
+      assignedTo: staff,
+      actions: { ...NO_ACTIONS, canInviteDispute: true },
+    };
+    mock.onPost('/v1/admin/support/tickets/ticket-1/escalate').reply(() => {
+      ticket = { ...ticket, revision: 4, escalation: { status: 'INVITED' }, actions: NO_ACTIONS };
+      return [200, ticket];
+    });
+    const desk = renderDesk(true, '?ticket=ticket-1');
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Invite requester to open a dispute' }),
+    );
+    await screen.findByText(/Invitation sent/);
+    expect(screen.queryByRole('button', { name: 'Invite requester to open a dispute' })).toBeNull();
+    expect(mock.history.post).toHaveLength(1);
+    expect(JSON.parse(mock.history.post[0]!.data as string)).toEqual({ expectedRevision: 3 });
+    desk.unmount();
+    renderDesk(false);
+    expect(
+      await screen.findByRole('link', { name: 'Choose a booking to escalate this ticket' }),
+    ).toHaveAttribute('href', '/disputes/new?ticket=ticket-1');
+    expect(mock.history.post).toHaveLength(1);
+  });
+
+  it('does not expose a case link when only support access is available', async () => {
+    ticket = { ...ticket, escalation: { status: 'LINKED' } };
+    renderDesk(true, '?ticket=ticket-1');
+    await screen.findByText('Ticket linked to a dispute.');
+    expect(screen.queryByRole('link', { name: 'Open linked dispute' })).toBeNull();
+    expect(mock.history.get.every(({ url }) => !url?.includes('dispute'))).toBe(true);
+  });
+
   it('ignores malformed dashboard ticket and filter values', async () => {
     renderDesk(true, '?ticket=../summary&status=ALLX');
     await screen.findByTestId('admin-support-ticket-ticket-1');

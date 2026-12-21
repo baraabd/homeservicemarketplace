@@ -7,6 +7,7 @@ import {
   sendSupportMessage,
   setSupportAvailability,
   supportTicketAction,
+  type SupportTicketAction,
   useSupportStats,
   useSupportTicket,
   useSupportTickets,
@@ -75,7 +76,7 @@ function OperatorTicket({
     }
   }
 
-  async function change(action: 'claim' | 'release' | 'pending' | 'resume' | 'close' | 'reopen') {
+  async function change(action: SupportTicketAction) {
     if (
       !ticket ||
       inFlight.current ||
@@ -101,9 +102,13 @@ function OperatorTicket({
       await invalidateSupportQueries(queryClient);
     } catch {
       setError(
-        ar
-          ? 'تعذر تنفيذ الإجراء. ربما استلم موظف آخر التذكرة أو تغيرت حالتها؛ راجع آخر حالة وأعد المحاولة.'
-          : 'The action could not be completed. Another agent may have taken the ticket or changed its state; review the latest status and try again.',
+        action === 'escalate'
+          ? ar
+            ? 'تعذّر إرسال الدعوة. تحقق من أهلية التذكرة وسياسة تفعيل النزاعات.'
+            : 'Invitation unavailable. Check ticket eligibility and dispute rollout.'
+          : ar
+            ? 'تعذر تنفيذ الإجراء. ربما استلم موظف آخر التذكرة أو تغيرت حالتها؛ راجع آخر حالة وأعد المحاولة.'
+            : 'The action could not be completed. Another agent may have taken the ticket or changed its state; review the latest status and try again.',
       );
       await invalidateSupportQueries(queryClient);
     } finally {
@@ -155,6 +160,11 @@ function OperatorTicket({
       allowed: ticket.actions.canResume,
       label: ar ? 'متابعة المعالجة' : 'Resume work',
     },
+    {
+      action: 'escalate',
+      allowed: ticket.actions.canInviteDispute,
+      label: ar ? 'دعوة صاحب التذكرة لفتح نزاع' : 'Invite requester to open a dispute',
+    },
     { action: 'reopen', allowed: ticket.actions.canReopen, label: ar ? 'إعادة فتح' : 'Reopen' },
   ] as const;
 
@@ -186,6 +196,28 @@ function OperatorTicket({
           </button>
         </div>
         <SupportTicketInfo ticket={ticket} lang={lang} />
+        {ticket.escalation && (
+          <p role="status" className="text-sm font-medium">
+            {ticket.escalation.status === 'INVITED' ? (
+              ar ? (
+                'أُرسلت الدعوة. يختار صاحب التذكرة الحجز ويؤكد التصعيد.'
+              ) : (
+                'Invitation sent. The requester chooses the booking and confirms.'
+              )
+            ) : ticket.escalation.disputeId ? (
+              <a
+                className="underline"
+                href={`/admin/disputes/${encodeURIComponent(ticket.escalation.disputeId)}`}
+              >
+                {ar ? 'فتح النزاع المرتبط' : 'Open linked dispute'}
+              </a>
+            ) : ar ? (
+              'تم ربط التذكرة بنزاع.'
+            ) : (
+              'Ticket linked to a dispute.'
+            )}
+          </p>
+        )}
         <div className="flex flex-wrap gap-2">
           {actionButtons
             .filter((entry) => entry.allowed)

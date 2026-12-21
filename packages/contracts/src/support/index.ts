@@ -42,6 +42,7 @@ export interface SupportTicketActions {
   canClose: boolean;
   canReopen: boolean;
   canRate: boolean;
+  canInviteDispute?: boolean;
 }
 
 export interface SupportTicketCounts {
@@ -98,6 +99,7 @@ export interface SupportTicketSummaryView {
 }
 
 export interface SupportTicketDetailView extends SupportTicketSummaryView {
+  escalation?: { status: 'INVITED' | 'LINKED'; disputeId?: string };
   messages: SupportMessageView[];
   resolutions: SupportResolutionView[];
   actions: SupportTicketActions;

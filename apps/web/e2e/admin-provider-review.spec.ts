@@ -824,6 +824,42 @@ test('a forbidden dossier exposes neither submitted fields nor controls', async 
   await expect(page.getByRole('tabpanel', { includeHidden: true })).toHaveCount(0);
 });
 
+test('activity keeps the filtered directory and opens only the selected provider', async ({
+  page,
+}) => {
+  const review = fixture();
+  review.permissions.activity = ['bookings'];
+  const path = '/admin/providers?query=Ahmad&cursor=page-two';
+  const reads: string[] = [];
+  page.on('request', (request) => {
+    const url = new URL(request.url());
+    if (url.pathname.startsWith(`${ROOT}/activity/`)) reads.push(url.pathname);
+  });
+  const state = await open(page, 'en', { review, path });
+  await page.getByTestId('section-nav-activity').click();
+  const row = page.getByTestId(`provider-row-${PROFILE}`);
+  const activity = row.getByRole('link', { name: /View activity/ });
+  await expect(activity).toBeVisible();
+  expect(reads).toEqual([]);
+  await activity.click();
+  await expect(page.getByRole('button', { name: 'Professional activity' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await expect(page.getByText('No records in this section.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Conversations' })).toHaveCount(0);
+  await expect(page.getByTestId('review-approve')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Decision history' }).click();
+  await expect(page.getByTestId('review-history')).toContainText('Application submitted');
+  await expectNoHorizontalPageOverflow(page);
+  expect(reads).toEqual([`${ROOT}/activity/bookings`]);
+  expect(state.evidenceReads).toEqual([]);
+  expect(state.decisions).toEqual([]);
+  await page.getByRole('button', { name: 'Back to providers', exact: true }).click();
+  await expect(page.getByTestId('section-nav-activity')).toHaveAttribute('aria-current', 'page');
+  expect(new URL(page.url()).search).toBe('?query=Ahmad&cursor=page-two&view=activity');
+});
+
 test('directory pagination, filters and the return route survive opening a provider', async ({
   page,
 }) => {

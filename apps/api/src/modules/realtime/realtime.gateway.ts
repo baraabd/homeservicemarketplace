@@ -651,6 +651,19 @@ export class RealtimeGateway
    * request, never an event recipient or a client-supplied room. */
   async mayReceiveEvent(userId: string, room: string, event: RealtimeEvent): Promise<boolean> {
     if (event.userId !== null && event.userId !== userId) return false;
+    if (event.type === 'annual.payments.changed') {
+      const hint = event.payload as { countChanged?: unknown } | null;
+      if (
+        room !== ADMIN_ROOM ||
+        event.userId !== null ||
+        event.actorUserId != null ||
+        typeof hint?.countChanged !== 'boolean' ||
+        Object.keys(hint).length !== 1
+      )
+        return false;
+      const identity = await this.identities.resolve(userId);
+      return hasAdminAccess(identity.roles, identity.permissions);
+    }
     if (event.type === 'resource.changed') {
       const payload = event.payload as { domain?: unknown } | null;
       return (

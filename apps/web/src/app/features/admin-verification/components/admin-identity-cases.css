@@ -53,3 +53,17 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+.ar-case-filters > .ar-case-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.ar-case-controls > button {
+  flex: 1 1 auto;
+  min-height: 44px;
+}
+@media (max-width: 767px) {
+  .ar-case-filters > .ar-case-controls {
+    grid-column: 1 / -1;
+  }
+}

@@ -144,6 +144,10 @@ d('R13 - durable help and support (real HTTP, real Postgres)', () => {
     const {
       AuditEventRepository,
     } = require('../../src/infrastructure/persistence/iam/audit-event.repository');
+    const { DisputeActivation } = require('../../src/modules/disputes/dispute-activation');
+    const {
+      WorkspaceCipher,
+    } = require('../../src/modules/disputes/workspace/workspace-cipher.service');
     const { SupportService } = require('../../src/modules/support/support.service');
     const { SupportRealtimeOutbox } = require('../../src/modules/support/support-realtime.outbox');
     const {
@@ -185,6 +189,8 @@ d('R13 - durable help and support (real HTTP, real Postgres)', () => {
     const moduleRef = await Test.createTestingModule({
       controllers: [SupportController, AdminSupportController],
       providers: [
+        WorkspaceCipher,
+        DisputeActivation,
         SupportService,
         SupportRealtimeOutbox,
         SupportRepository,
