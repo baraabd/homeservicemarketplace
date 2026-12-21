@@ -19,6 +19,7 @@ import type {
   AdminProviderReview,
   ApproveAdminProviderReviewRequest,
 } from '@homeservicemarketplace/contracts';
+import { IDENTITY_SCAN_MODE_KEY } from '../../src/modules/provider/verification/media/identity-scan-mode';
 import { acquireAdvisoryLocks, fixturePrefix, type HeldLock } from '../support/db-isolation';
 
 // Real HTTP, repositories, permissions, PostgreSQL transactions and capability
@@ -53,6 +54,7 @@ dbDescribe('Admin provider review workspace (real PostgreSQL and HTTP)', () => {
   const applicationId = `${prefix}application`;
   const assetId = `${prefix}asset`;
   const policy = `2026.09-${prefix}-v1`;
+  const documentId = `${prefix}document`;
   const evidenceKey = `verification/${caseId}/${assetId}.pdf`;
   const evidenceBytes = Buffer.from('%PDF-1.4\nSynthetic identity review fixture only.\n%%EOF\n');
   const keys = ['user:read:any', 'verification:decide', 'verification:evidence:view'];
@@ -62,6 +64,7 @@ dbDescribe('Admin provider review workspace (real PostgreSQL and HTTP)', () => {
   let locks: HeldLock | undefined;
   let outbox: import('../../src/infrastructure/outbox/outbox.repository').OutboxRepository;
   let capture: typeof import('../../src/modules/provider/onboarding/review/provider-review-snapshot').readProviderReviewSnapshot;
+  let joining: import('../../src/modules/provider/verification/case/joining-identity.service').JoiningIdentityService;
   let storageRoot: string;
   let evidenceStorage: import('../../src/infrastructure/storage/local-disk-restricted-storage.adapter').LocalDiskRestrictedStorageAdapter;
 
@@ -91,9 +94,29 @@ dbDescribe('Admin provider review workspace (real PostgreSQL and HTTP)', () => {
       prisma.outboxEvent.findMany({ where: { aggregateId: { startsWith: prefix } } }),
     ]);
 
+  function createUser(id: string) {
+    return prisma.user.create({
+      data: {
+        id,
+        email: `${id}@review.test`,
+        firstName: 'Review',
+        lastName: 'Fixture',
+        status: 'ACTIVE',
+        isActive: true,
+        emailVerifiedAt: new Date('2026-01-01T00:00:00Z'),
+      },
+    });
+  }
+
   async function cleanup() {
     if (!prisma) return;
     await prisma.notification.deleteMany({ where: { userId: { startsWith: prefix } } });
+    await prisma.platformSettingHistory.deleteMany({
+      where: { key: IDENTITY_SCAN_MODE_KEY, changedBy: reviewer },
+    });
+    await prisma.platformSetting.deleteMany({
+      where: { key: IDENTITY_SCAN_MODE_KEY, updatedBy: reviewer },
+    });
     await prisma.auditEvent.deleteMany({ where: { userId: { startsWith: prefix } } });
     await prisma.outboxEvent.deleteMany({ where: { aggregateId: { startsWith: prefix } } });
     await prisma.verificationDecision.deleteMany({ where: { caseId: { startsWith: prefix } } });
@@ -157,6 +180,34 @@ dbDescribe('Admin provider review workspace (real PostgreSQL and HTTP)', () => {
       AdminVerificationCaseService,
     } = require('../../src/modules/admin/verification/admin-verification-case.service');
     const {
+      IdentityScanSettingsController,
+    } = require('../../src/modules/admin/verification/identity-scan-settings.controller');
+    const {
+      IdentityScanSettingsService,
+    } = require('../../src/modules/admin/verification/identity-scan-settings.service');
+    const {
+      PlatformSettingHistoryRepository,
+    } = require('../../src/infrastructure/persistence/settings/platform-setting-history.repository');
+    const {
+      MALWARE_SCANNER_PORT,
+      UnconfiguredMalwareScanner,
+    } = require('../../src/modules/provider/verification/media/malware-scanner.port');
+    const {
+      ManualIdentityReviewController,
+    } = require('../../src/modules/admin/verification/manual-identity-review.controller');
+    const {
+      ManualIdentityReviewService,
+    } = require('../../src/modules/admin/verification/manual-identity-review.service');
+    const {
+      JoiningIdentityService,
+    } = require('../../src/modules/provider/verification/case/joining-identity.service');
+    const {
+      EvidenceReadController,
+    } = require('../../src/modules/provider/verification/media/evidence-read.controller');
+    const {
+      EvidenceReadService,
+    } = require('../../src/modules/provider/verification/media/evidence-read.service');
+    const {
       EvidenceAvailabilityService,
     } = require('../../src/modules/provider/verification/media/evidence-availability.service');
     const {
@@ -218,6 +269,9 @@ dbDescribe('Admin provider review workspace (real PostgreSQL and HTTP)', () => {
         AdminCategoryApplicationsController,
         ProviderVerificationCaseController,
         AdminVerificationCaseCommandsController,
+        IdentityScanSettingsController,
+        ManualIdentityReviewController,
+        EvidenceReadController,
       ],
       providers: [
         AdminProviderReviewService,
@@ -225,6 +279,12 @@ dbDescribe('Admin provider review workspace (real PostgreSQL and HTTP)', () => {
         AdminProviderReviewRepository,
         AdminVerificationCaseService,
         AdminVerificationQueueService,
+        IdentityScanSettingsService,
+        PlatformSettingHistoryRepository,
+        { provide: MALWARE_SCANNER_PORT, useClass: UnconfiguredMalwareScanner },
+        ManualIdentityReviewService,
+        JoiningIdentityService,
+        EvidenceReadService,
         EvidenceAvailabilityService,
         AdminCategoryApplicationsService,
         ProviderCategoryApplicationRepository,
@@ -274,6 +334,7 @@ dbDescribe('Admin provider review workspace (real PostgreSQL and HTTP)', () => {
     await app.init();
     http = app.getHttpServer();
     outbox = app.get(OutboxRepository);
+    joining = app.get(JoiningIdentityService);
     await cleanup();
     await prisma.verificationRequirementPolicy.deleteMany({ where: { version: policy } });
     await prisma.verificationRequirementPolicy.create({
@@ -300,18 +361,7 @@ dbDescribe('Admin provider review workspace (real PostgreSQL and HTTP)', () => {
       where: { version: policy },
       data: { retiredAt: new Date('2026-01-02T00:00:00Z') },
     });
-    for (const id of [owner, reviewer])
-      await prisma.user.create({
-        data: {
-          id,
-          email: `${id}@review.test`,
-          firstName: 'Review',
-          lastName: 'Fixture',
-          status: 'ACTIVE',
-          isActive: true,
-          emailVerifiedAt: new Date('2026-01-01T00:00:00Z'),
-        },
-      });
+    for (const id of [owner, reviewer]) await createUser(id);
     await prisma.role.create({ data: { id: roleId, name: roleId } });
     for (const key of keys) {
       const permission = await prisma.permission.upsert({
@@ -410,7 +460,7 @@ dbDescribe('Admin provider review workspace (real PostgreSQL and HTTP)', () => {
     });
     await prisma.verificationDocument.create({
       data: {
-        id: `${prefix}document`,
+        id: documentId,
         caseId,
         mediaAssetId: assetId,
         kind: 'INDIVIDUAL_IDENTITY',
@@ -503,6 +553,234 @@ dbDescribe('Admin provider review workspace (real PostgreSQL and HTTP)', () => {
     const current = await read();
     expect(current.availableActions).toContain('approve');
     await approve(command(current)).expect(200);
+  });
+
+  describe('manual identity review', () => {
+    const settings = '/v1/admin/verification/scan-settings';
+    const document = `/v1/admin/verification/documents/${documentId}`;
+    const preview = () => request(http).get(`${document}/manual-preview`);
+    const confirm = () => request(http).post(`${document}/manual-confirm`).send({});
+    const download = () => request(http).get(`/v1/verification/documents/${documentId}/content`);
+    const updateMode = (mode: string) => request(http).put(settings).send({ mode });
+    const grantAdmin = (id: string) =>
+      prisma.userRole.create({
+        data: { user: { connect: { id } }, role: { connect: { name: 'admin' } } },
+      });
+
+    beforeEach(async () => {
+      // The providerLifecycle lock isolates the mode change. Only exercise
+      // the unset default and clean up records belonging to our reviewer.
+      expect(
+        await prisma.platformSetting.findUnique({ where: { key: IDENTITY_SCAN_MODE_KEY } }),
+      ).toBeNull();
+      await grantAdmin(reviewer);
+    });
+
+    async function preparePendingImage() {
+      const { default: sharp } = await import('sharp');
+      const image = await sharp({
+        create: { width: 64, height: 40, channels: 3, background: '#735577' },
+      })
+        .withMetadata()
+        .png()
+        .toBuffer();
+      const storageKey = evidenceKey.replace('.pdf', '.png');
+      await writeFile(join(storageRoot, storageKey), image);
+      await prisma.mediaAsset.update({
+        where: { id: assetId },
+        data: {
+          storageKey,
+          originalFilename: 'identity.png',
+          declaredMimeType: 'image/png',
+          detectedMimeType: 'image/png',
+          sizeBytes: image.length,
+          sha256: createHash('sha256').update(image).digest('hex'),
+          scanState: 'PENDING',
+        },
+      });
+      await prisma.providerProfile.update({
+        where: { id: profileId },
+        data: { onboardingState: 'DOCUMENTS_REQUIRED' },
+      });
+      // Use the wizard's actual attachment command so the submit intent is
+      // bound to this owner, submission and image before any admin action.
+      await prisma.$transaction(async (tx) => {
+        await tx.verificationCase.update({
+          where: { id: caseId },
+          data: { state: 'DRAFT', submittedAt: null },
+        });
+        await tx.verificationRequirementPolicy.update({
+          where: { version: policy },
+          data: { retiredAt: null },
+        });
+        await joining.attach(tx, owner, profileId, submissionId, documentId);
+      });
+    }
+
+    async function openManualPreview() {
+      await preparePendingImage();
+      await updateMode('MANUAL').expect(200);
+      await preview().expect(200);
+    }
+
+    it('requires an explicit, authorized mode change and rejects an unavailable ClamAV', async () => {
+      await request(http)
+        .get(settings)
+        .expect(200, { mode: 'CLAMAV', configured: false, ready: null });
+      await request(http)
+        .post(`${settings}/test`)
+        .send({})
+        .expect(200, { mode: 'CLAMAV', configured: false, ready: false });
+      await updateMode('OFF').expect(400);
+      await updateMode('MANUAL').expect(200);
+      await updateMode('CLAMAV').expect(503);
+      await request(http)
+        .get(settings)
+        .expect(200, { mode: 'MANUAL', configured: false, ready: null });
+      expect(
+        await prisma.platformSettingHistory.findMany({
+          where: { key: IDENTITY_SCAN_MODE_KEY, changedBy: reviewer },
+          select: { previousValue: true, newValue: true },
+        }),
+      ).toEqual([{ previousValue: 'CLAMAV', newValue: 'MANUAL' }]);
+      await prisma.userRole.deleteMany({ where: { userId: reviewer, role: { name: 'admin' } } });
+      await request(http).get(settings).expect(403);
+      await updateMode('MANUAL').expect(403);
+    });
+
+    it('resumes the pending joining request after a sanitized preview and allows separate final approval without clearing the original', async () => {
+      await preparePendingImage();
+      await preview().expect(404);
+      await updateMode('MANUAL').expect(200);
+      actor = { id: owner, roles: ['provider'] };
+      await preview().expect(403);
+      await confirm().expect(403);
+      asAdmin();
+      const draft = await read();
+      expect(draft.availableActions).not.toContain('approve');
+      expect(draft.verification?.documents[0]).toMatchObject({
+        manualReview: 'AVAILABLE',
+        scanState: 'PENDING',
+        viewable: false,
+      });
+      await confirm().expect(409);
+      const response = await preview()
+        .expect(200)
+        .expect('Content-Type', /image\/jpeg/)
+        .expect('Cache-Control', /no-store/)
+        .expect('X-Content-Type-Options', 'nosniff');
+      const { default: sharp } = await import('sharp');
+      const metadata = await sharp(response.body).metadata();
+      expect(metadata).toMatchObject({ format: 'jpeg', width: 64, height: 40 });
+      expect(metadata.exif).toBeUndefined();
+      await download().expect(404);
+      await confirm().expect(200, { confirmed: true });
+      await confirm().expect(200, { confirmed: true });
+      expect(
+        await prisma.auditEvent.count({
+          where: { userId: reviewer, type: 'VERIFICATION_IMAGE_REVIEWED' },
+        }),
+      ).toBe(1);
+      const review = await read();
+      expect(review.verification).toMatchObject({
+        state: 'SUBMITTED',
+        documents: [{ manualReview: 'CONFIRMED', scanState: 'PENDING', viewable: false }],
+      });
+      expect(review.canWork).toBe(false);
+      expect(review.availableActions).toContain('approve');
+      const result = await approve(command(review)).expect(200);
+      expect(result.body.review.canWork).toBe(true);
+      const [profile, , kase, grants] = await persisted();
+      expect(profile).toMatchObject({
+        status: 'ACTIVE',
+        onboardingState: 'ACCEPTED',
+        verificationState: 'VERIFIED',
+      });
+      expect(kase.state).toBe('VERIFIED');
+      expect(grants).toMatchObject([{ caseId, status: 'ACTIVE' }]);
+      expect(
+        await prisma.verificationDocument.findUniqueOrThrow({
+          where: { id: documentId },
+          include: { mediaAsset: true },
+        }),
+      ).toMatchObject({
+        manualReviewerId: reviewer,
+        manualReviewAssetId: assetId,
+        manualReviewedAt: expect.any(Date),
+        mediaAsset: { scanState: 'PENDING', scannedAt: null },
+      });
+      await download().expect(404);
+    });
+
+    it('requires a recent preview by the same reviewer, even for another authorized administrator', async () => {
+      await openManualPreview();
+      const other = await createUser(`${prefix}second-reviewer`);
+      await grantAdmin(other.id);
+      actor = { id: other.id, roles: ['admin'] };
+      await confirm().expect(409);
+      asAdmin();
+      const log = await prisma.verificationAccessLog.findFirstOrThrow({
+        where: {
+          caseId,
+          actorUserId: reviewer,
+          mediaAssetId: assetId,
+          action: 'MANUAL_PREVIEW',
+          outcome: 'GRANTED_REVIEWER',
+        },
+      });
+      await prisma.verificationAccessLog.update({
+        where: { id: log.id },
+        data: { createdAt: new Date(Date.now() - 11 * 60_000) },
+      });
+      await confirm().expect(409);
+      expect((await read()).verification?.state).toBe('DRAFT');
+    });
+
+    it('never submits a withdrawn application on late confirmation', async () => {
+      await openManualPreview();
+      await prisma.providerProfile.update({
+        where: { id: profileId },
+        data: { onboardingState: 'DRAFT', status: 'DRAFT', submittedForReviewAt: null },
+      });
+      await confirm().expect(200);
+      const [, submission, kase, grants] = await persisted();
+      expect(kase).toMatchObject({ state: 'DRAFT', submittedAt: null });
+      expect(submission.decidedAt).toBeNull();
+      expect(grants).toHaveLength(0);
+    });
+
+    it('invalidates an outstanding manual approval when the policy falls back to ClamAV', async () => {
+      await openManualPreview();
+      await confirm().expect(200);
+      const ready = await read();
+      expect(ready.availableActions).toContain('approve');
+      await prisma.platformSetting.delete({
+        where: { key: IDENTITY_SCAN_MODE_KEY, updatedBy: reviewer },
+      });
+      await preview().expect(404);
+      await approve(command(ready)).expect(409);
+      const blocked = await read();
+      expect(blocked.availableActions).not.toContain('approve');
+      expect(blocked.verification?.documents[0].manualReview).toBeUndefined();
+      await approve(command(blocked)).expect(409);
+      const [, , kase, grants] = await persisted();
+      expect(kase.state).toBe('SUBMITTED');
+      expect(grants).toHaveLength(0);
+    });
+
+    it('refuses confirmation if the file enters quarantine after the preview', async () => {
+      await openManualPreview();
+      await prisma.mediaAsset.update({
+        where: { id: assetId },
+        data: { scanState: 'QUARANTINED' },
+      });
+      await confirm().expect(404);
+      await preview().expect(404);
+      await download().expect(404);
+      const [, , kase, grants] = await persisted();
+      expect(kase.state).toBe('DRAFT');
+      expect(grants).toHaveLength(0);
+    });
   });
 
   it('commits application, identity, grant, audit and notification together and replays exactly once', async () => {

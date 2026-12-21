@@ -26,6 +26,7 @@ import {
   type VerificationCaseAction,
 } from '../policy/case-transitions';
 import { assessSubmissionReadiness } from './submission-readiness';
+import { manualMediaSelect, resolveManualReviews } from '../media/manual-identity-policy';
 import { evidenceSatisfiesRequirement } from './evidence-readiness';
 import {
   EvidenceAvailabilityService,
@@ -97,6 +98,7 @@ interface LoadedCase {
     _count?: { serviceCategories?: number; categoryApplications?: number } | null;
   };
   documents: Array<{
+    manuallyReviewed?: boolean;
     id: string;
     kind: string;
     serviceCategoryId: string | null;
@@ -176,6 +178,7 @@ export class VerificationCaseWorkflowService {
       state: kase.state,
       requirements: this.requirementsOf(kase),
       documents: kase.documents.map((d) => ({
+        manuallyReviewed: d.manuallyReviewed,
         kind: d.kind as never,
         serviceCategoryId: d.serviceCategoryId,
         // No asset means the document row outlived its evidence. Treated as
@@ -1017,7 +1020,8 @@ export class VerificationCaseWorkflowService {
   }
 
   private async load(caseId: string, transaction?: PrismaTx): Promise<LoadedCase | null> {
-    return (await (transaction ?? this.prisma.client).verificationCase.findUnique({
+    const db = transaction ?? this.prisma.client;
+    const row = await db.verificationCase.findUnique({
       where: { id: caseId },
       include: {
         providerProfile: {
@@ -1052,20 +1056,27 @@ export class VerificationCaseWorkflowService {
               select: {
                 id: true,
                 storageKey: true,
-                sizeBytes: true,
-                sha256: true,
-                scanState: true,
-                visibility: true,
-                deletedAt: true,
-                erasureStartedAt: true,
-                retainUntil: true,
-                uploadCompletedAt: true,
+                ...manualMediaSelect,
               },
             },
           },
         },
       },
-    })) as LoadedCase | null;
+    });
+    if (!row) return null;
+    const { states } = await resolveManualReviews(
+      db,
+      row.id,
+      row.providerProfile.userId,
+      row.documents,
+    );
+    return {
+      ...row,
+      documents: row.documents.map((doc) => ({
+        ...doc,
+        manuallyReviewed: states.get(doc.mediaAssetId) === 'CONFIRMED',
+      })),
+    } as LoadedCase;
   }
 
   /** A submitted file may since have expired, been superseded or failed a later scan. */

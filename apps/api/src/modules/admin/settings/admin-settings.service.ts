@@ -30,8 +30,11 @@ import { lockPlatformSettings } from '../../../infrastructure/persistence/settin
 import { TransactionRunner } from '../../../infrastructure/prisma/transaction.runner';
 import { AppError } from '../../../shared/errors/app-error';
 import { hasCurrentAdminMembership } from '../../iam/authorization/current-admin';
+import { IDENTITY_SCAN_MODE_KEY } from '../../provider/verification/media/identity-scan-mode';
 import { AdminAuditService } from '../admin-audit.service';
 import { assertWritable, settingEntry, validateSettingValue } from './setting-registry';
+
+const dedicatedSettings = new Set<string>([REALTIME_POLICY_KEY, IDENTITY_SCAN_MODE_KEY]);
 
 // Sprint 6.5 — admin platform settings service.
 //
@@ -168,11 +171,11 @@ export class AdminSettingsService {
 
   async list(): Promise<ListSettingsResponse> {
     const rows = await this.settings.list();
-    return { items: rows.filter((row) => row.key !== REALTIME_POLICY_KEY).map(toSummary) };
+    return { items: rows.filter((row) => !dedicatedSettings.has(row.key)).map(toSummary) };
   }
 
   async detail(key: string): Promise<AdminSettingValue> {
-    if (key === REALTIME_POLICY_KEY) throw new AppError('NOT_FOUND', 'Setting not found.', 404);
+    if (dedicatedSettings.has(key)) throw new AppError('NOT_FOUND', 'Setting not found.', 404);
     const row = await this.settings.findByKey(key);
     if (!row) throw new AppError('NOT_FOUND', 'Setting not found.', 404);
     return toSummary(row);
@@ -193,7 +196,7 @@ export class AdminSettingsService {
     key: string,
     args: { limit: number; cursor?: string },
   ): Promise<AdminSettingHistoryResponse> {
-    if (key === REALTIME_POLICY_KEY) throw new AppError('NOT_FOUND', 'Setting not found.', 404);
+    if (dedicatedSettings.has(key)) throw new AppError('NOT_FOUND', 'Setting not found.', 404);
     // Over-fetch by one to decide whether another page exists, rather than
     // issuing a second COUNT over an append-only table that only grows.
     const rows = await this.history.listByKey({

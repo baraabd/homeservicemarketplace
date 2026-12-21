@@ -11,6 +11,7 @@ import { ProviderVerificationScreen } from './ProviderVerificationScreen';
 import {
   AXIS_COPY,
   DOCUMENT_KIND_LABELS,
+  DOCUMENT_STATUS_LABELS,
   STATE_COPY,
   UI_COPY,
 } from '../copy/provider-verification-copy';
@@ -1231,6 +1232,29 @@ describe('starting and submitting', () => {
     await screen.findByTestId('verification-PENDING_REVIEW');
     expect(mock.history.post).toHaveLength(0);
   });
+
+  it.each(['en', 'ar'] as const)(
+    'shows manual review and only offers submission after confirmation in %s',
+    async (lang) => {
+      const manual = (manualReview: string) =>
+        kase({ documents: [doc({ scanState: 'SCAN_FAILED', manualReview })] });
+      stub({ kase: manual('AVAILABLE') });
+      renderScreen(lang);
+      const section = await screen.findByTestId('verification-MANUAL_PENDING');
+      expect(section).toHaveTextContent(STATE_COPY[lang].MANUAL_PENDING.body);
+      expect(section).not.toHaveTextContent(UI_COPY[lang].scanRetryNote);
+      const submit = { name: STATE_COPY[lang].READY_TO_SUBMIT.cta as string };
+      expect(screen.queryByRole('button', submit)).toBeNull();
+      mock.onGet(CASE_URL).reply(200, manual('CONFIRMED'));
+      fireEvent.click(screen.getByRole('button', { name: UI_COPY[lang].refresh }));
+      expect(await screen.findByRole('button', submit)).toBeEnabled();
+      expect(screen.getByTestId('document-d1')).toHaveTextContent(
+        DOCUMENT_STATUS_LABELS[lang].MANUAL_CONFIRMED,
+      );
+      expect(screen.getByTestId('document-d1')).toHaveAttribute('data-scan', 'SCAN_FAILED');
+      expect(mock.history.post).toHaveLength(0);
+    },
+  );
 
   it('refreshes a pending required scan and exposes submission when it clears', async () => {
     vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');

@@ -1,0 +1,27 @@
+# Ephemeral Docker Desktop test profile. The fresh stable image ships its own
+# official signatures. No updater, Internet access or persistent uploads here.
+services:
+  updates:
+    profiles: [online]
+  clamav:
+    image: clamav/clamav:stable-debian
+    pull_policy: always
+    restart: 'no'
+    depends_on: !reset {}
+    # Use signatures from the newly pulled image, with no stale volume mount.
+    volumes: !override
+      - ./clamd.conf:/etc/clamav/clamd.conf:ro
+  gateway:
+    user: ${SCANNER_LOCAL_USER:?Missing local scanner owner}
+    restart: 'no'
+    ports: !override
+      - '127.0.0.1::8443/tcp'
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "require('node:net').connect(8443,'127.0.0.1',()=>process.exit(0)).on('error',()=>process.exit(1))"
+      interval: 2s
+      timeout: 3s
+      retries: 15

@@ -1,0 +1,38 @@
+name: Identity scanner
+
+on:
+  pull_request:
+    branches: [develop, main]
+    paths:
+      - '.github/workflows/identity-scanner.yml'
+      - 'infra/clamav-online/**'
+      - 'scripts/dev/clamav-local*.cjs'
+      - 'scripts/dev/review-runtime.cjs'
+      - 'apps/api/src/config/online-clamav.ts'
+      - 'apps/api/src/modules/provider/verification/media/clamav-scanner.adapter.ts'
+
+permissions:
+  contents: read
+
+jobs:
+  scanner:
+    name: ClamAV over mutual TLS
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      DATABASE_URL: postgresql://ci:ci@localhost:5432/ci_db
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24.21.0'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @homeservicemarketplace/database generate
+      - run: pnpm --filter @homeservicemarketplace/api build
+      - run: pnpm b2:test
+      - name: Verify the isolated gateway, clean verdict and EICAR detection
+        run: node scripts/dev/clamav-local.cjs --smoke

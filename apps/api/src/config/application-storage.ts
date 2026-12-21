@@ -18,7 +18,7 @@ function developmentScanner(raw: Record<string, unknown>) {
     timeout <= 2147483647
   ) {
     try {
-      onlineScannerOptions(host, directory);
+      onlineScannerOptions(host, directory, { NODE_ENV: raw.NODE_ENV, APP_ENV: raw.APP_ENV });
       return {
         EVIDENCE_SCANNER_DRIVER: 'clamav',
         EVIDENCE_SCAN_WORKER_ENABLED: 'true',

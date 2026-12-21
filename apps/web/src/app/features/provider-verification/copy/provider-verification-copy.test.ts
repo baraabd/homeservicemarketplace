@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   AXIS_COPY,
+  DOCUMENT_STATUS_LABELS,
   NEXT_STEP_COPY,
   REASON_COPY,
   STATE_COPY,
@@ -19,7 +20,14 @@ import { deriveVerificationView } from '../verification-view-state';
 // can send must resolve to a sentence a person can act on.
 
 const LANGS: Lang[] = ['en', 'ar'];
-const MAPS = { STATE_COPY, NEXT_STEP_COPY, REASON_COPY, AXIS_COPY, UI_COPY } as const;
+const MAPS = {
+  DOCUMENT_STATUS_LABELS,
+  STATE_COPY,
+  NEXT_STEP_COPY,
+  REASON_COPY,
+  AXIS_COPY,
+  UI_COPY,
+} as const;
 
 describe('both languages say the same things', () => {
   it.each(Object.entries(MAPS))('%s has identical key sets', (_name, map) => {
@@ -98,6 +106,7 @@ describe('a state cannot exist without copy', () => {
       'NOT_REQUIRED',
       'NOT_STARTED',
       'EVIDENCE_REQUIRED',
+      'MANUAL_PENDING',
       'SCANNING',
       'SCAN_RETRY_PENDING',
       'SUBMISSION_QUEUED',
@@ -124,6 +133,7 @@ describe('a state cannot exist without copy', () => {
     for (const lang of LANGS) {
       for (const state of [
         'UNAVAILABLE',
+        'MANUAL_PENDING',
         'SCANNING',
         'SCAN_RETRY_PENDING',
         'SUBMISSION_QUEUED',

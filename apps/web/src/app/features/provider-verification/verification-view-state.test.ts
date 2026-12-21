@@ -1,3 +1,4 @@
+import { verificationRefreshInterval } from './verification-query';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -591,6 +592,33 @@ describe('the five axes stay separate', () => {
   });
 });
 
+describe('manual image review', () => {
+  it.each(['PENDING', 'SCAN_FAILED'])(
+    'tracks %s at the reviewer cadence and stops scanning once confirmed',
+    (scanState) => {
+      const pending = doc({ scanState, manualReview: 'AVAILABLE' });
+      const confirmed = doc({ scanState, manualReview: 'CONFIRMED' });
+      const waiting = kase({ documents: [pending], submissionQueued: true });
+      const ready = kase({ documents: [confirmed] });
+      expect(stateOf({ verificationCase: waiting })).toBe('MANUAL_PENDING');
+      expect(verificationRefreshInterval(waiting)).toBe(30_000);
+      expect(stateOf({ verificationCase: ready })).toBe('READY_TO_SUBMIT');
+      expect(verificationRefreshInterval(ready)).toBe(false);
+    },
+  );
+  it.each(['REJECTED', 'QUARANTINED'])(
+    'ignores a stale manual confirmation when the verdict is %s',
+    (scanState) => {
+      const stale = doc({ scanState, manualReview: 'CONFIRMED' });
+      expect(stateOf({ verificationCase: kase({ documents: [stale] }) })).toBe('EVIDENCE_UNUSABLE');
+    },
+  );
+  it('does not count a replaced manual image as evidence', () => {
+    const stale = doc({ scanState: 'PENDING', manualReview: 'CONFIRMED', superseded: true });
+    expect(stateOf({ verificationCase: kase({ documents: [stale] }) })).toBe('EVIDENCE_REQUIRED');
+  });
+});
+
 describe('every declared state is reachable', () => {
   it('covers the whole union', () => {
     // Non-vacuity for the type: a state nobody can reach is a screen nobody
@@ -603,6 +631,11 @@ describe('every declared state is reachable', () => {
       stateOf({ verificationCase: null }),
       stateOf({ verificationCase: kase({ verificationRequired: false }) }),
       stateOf({ verificationCase: kase({ documents: [] }) }),
+      stateOf({
+        verificationCase: kase({
+          documents: [doc({ scanState: 'PENDING', manualReview: 'AVAILABLE' })],
+        }),
+      }),
       stateOf({
         verificationCase: kase({ documents: [doc({ scanState: 'PENDING' })] }),
       }),
@@ -624,7 +657,8 @@ describe('every declared state is reachable', () => {
       stateOf({ verificationCase: kase({ state: 'EXPIRED' }) }),
     ]);
 
-    expect(reached.size).toBe(17);
+    expect(reached.size).toBe(18);
+    expect(reached.has('MANUAL_PENDING')).toBe(true);
     expect(reached.has('UNAVAILABLE')).toBe(true);
     expect(reached.has('REVERIFICATION_REQUIRED')).toBe(true);
     expect(reached.has('VERIFIED_NO_ACCESS')).toBe(true);

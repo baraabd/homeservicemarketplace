@@ -20,6 +20,11 @@ import {
   type CandidatePolicy,
 } from '../policy/requirement-resolver';
 import { offerableCaseActions } from '../policy/case-transitions';
+import {
+  manualMediaSelect,
+  manualDocumentSelect,
+  resolveManualReviews,
+} from '../media/manual-identity-policy';
 import { joiningSubmissionQueued } from './joining-submission';
 import { ACTIVE_CASE_STATES, decideCaseCreation, type ExistingCase } from './case-creation-policy';
 
@@ -223,6 +228,24 @@ export class ProviderVerificationCaseService {
     row: Prisma.VerificationCaseGetPayload<{ select: typeof PROVIDER_CASE_SELECT }>,
   ): Promise<ProviderCaseView> {
     const view = toView(row);
+    if (
+      row.documents?.some(
+        (d) =>
+          d.mediaAsset?.detectedMimeType &&
+          ['PENDING', 'SCAN_FAILED'].includes(d.mediaAsset.scanState),
+      )
+    ) {
+      const { states } = await resolveManualReviews(
+        this.prisma.client,
+        row.id,
+        userId,
+        row.documents,
+        true,
+      );
+      view.documents.forEach((doc, index) => {
+        doc.manualReview = states.get(row.documents[index].mediaAssetId);
+      });
+    }
     if (await joiningSubmissionQueued(this.prisma.client, { id, userId }, row))
       view.submissionQueued = true;
     return view;
@@ -364,12 +387,9 @@ export const PROVIDER_CASE_SELECT = {
   documents: {
     select: {
       id: true,
-      kind: true,
-      serviceCategoryId: true,
+      ...manualDocumentSelect,
       uploadedAt: true,
-      supersededAt: true,
-      mediaAssetId: true,
-      mediaAsset: { select: { scanState: true } },
+      mediaAsset: { select: manualMediaSelect },
     },
     orderBy: [{ uploadedAt: 'asc' }],
   },

@@ -21,6 +21,11 @@ import { ProviderVerificationModule } from '../provider/verification/provider-ve
 import { AdminVerificationController } from './verification/admin-verification.controller';
 import { AdminVerificationCaseCommandsController } from './verification/admin-verification-case-commands.controller';
 import { AdminVerificationQueueService } from './verification/admin-verification-queue.service';
+import { IdentityScanSettingsController } from './verification/identity-scan-settings.controller';
+import { IdentityScanSettingsService } from './verification/identity-scan-settings.service';
+import { ManualIdentityReviewController } from './verification/manual-identity-review.controller';
+import { ManualIdentityReviewService } from './verification/manual-identity-review.service';
+import { StorageModule } from '../../infrastructure/storage/storage.module';
 import { AdminVerificationPolicyController } from './verification/admin-verification-policy.controller';
 import { AdminVerificationPolicyService } from './verification/admin-verification-policy.service';
 import { MarketRegistryService } from '../provider/onboarding/market/market-registry.service';
@@ -90,6 +95,7 @@ import { PortfolioMediaModule } from '../media/portfolio-media.module';
     // Exports VerificationCaseWorkflowService, the only class allowed to act on
     // the case transition table.
     ProviderVerificationModule,
+    StorageModule,
     ProviderCapabilityModule,
     PortfolioMediaModule,
   ],
@@ -109,6 +115,8 @@ import { PortfolioMediaModule } from '../media/portfolio-media.module';
     // Sprint 9B.2 — versioned requirement policies. Per-POLICY, so its own
     // controller rather than more routes under admin/providers/:id.
     AdminVerificationPolicyController,
+    IdentityScanSettingsController,
+    ManualIdentityReviewController,
     // Sprint 9B.20 — per-MARKET expansion ladders and per-provider overrides.
     // Same reasoning as the policy controller above: a global configuration
     // surface does not belong behind a route shaped like one provider.
@@ -141,6 +149,8 @@ import { PortfolioMediaModule } from '../media/portfolio-media.module';
     AdminVerificationCaseService,
     AdminVerificationSubmissionRequestService,
     AdminVerificationPolicyService,
+    IdentityScanSettingsService,
+    ManualIdentityReviewService,
     MarketRegistryService,
     AdminProviderReviewHistoryService,
     AdminServiceAreaPolicyService,

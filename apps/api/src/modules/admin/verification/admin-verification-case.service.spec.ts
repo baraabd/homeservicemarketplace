@@ -59,6 +59,7 @@ function harness(
   scanner = { EVIDENCE_SCAN_WORKER_ENABLED: true, EVIDENCE_SCANNER_DRIVER: 'clamav' },
 ) {
   const client = {
+    platformSetting: { findUnique: jest.fn().mockResolvedValue(null) },
     providerProfile: {
       findFirst: jest.fn().mockResolvedValue({ id: 'provider-1', userId: owner }),
     },

@@ -1,3 +1,4 @@
+import { IDENTITY_SCAN_MODE_KEY } from '../../provider/verification/media/identity-scan-mode';
 import { REALTIME_POLICY_KEY } from '../../../infrastructure/persistence/settings/platform-setting.repository';
 import type { AuthChannelService } from '../../../infrastructure/auth-channel/auth-channel.service';
 import type {
@@ -546,22 +547,26 @@ describe('OTP channel settings authority', () => {
   );
 });
 
-describe('technical connection policy isolation', () => {
-  it('omits the reserved key and rejects detail, history, mutation and deletion', async () => {
-    const key = REALTIME_POLICY_KEY;
-    const mocks = makeMocks([makeRow({ key })]);
-    const settings = makeService(mocks);
-    expect(await settings.list()).toEqual({ items: [] });
-    expect((await settings.getBulk()).values).not.toHaveProperty([key]);
-    await expect(settings.detail(key)).rejects.toMatchObject({ status: 404 });
-    await expect(settings.historyForKey(key, { limit: 5 })).rejects.toMatchObject({ status: 404 });
-    await expect(settings.upsert('admin', key, {})).rejects.toMatchObject({ status: 400 });
-    await expect(settings.remove('admin', key)).rejects.toMatchObject({ status: 400 });
-    await expect(settings.updateBulk('admin', { [key]: true })).rejects.toMatchObject({
-      status: 400,
+describe.each([REALTIME_POLICY_KEY, IDENTITY_SCAN_MODE_KEY])(
+  'dedicated setting isolation %s',
+  (key) => {
+    it('omits the reserved key and rejects detail, history, mutation and deletion', async () => {
+      const mocks = makeMocks([makeRow({ key })]);
+      const settings = makeService(mocks);
+      expect(await settings.list()).toEqual({ items: [] });
+      expect((await settings.getBulk()).values).not.toHaveProperty([key]);
+      await expect(settings.detail(key)).rejects.toMatchObject({ status: 404 });
+      await expect(settings.historyForKey(key, { limit: 5 })).rejects.toMatchObject({
+        status: 404,
+      });
+      await expect(settings.upsert('admin', key, {})).rejects.toMatchObject({ status: 400 });
+      await expect(settings.remove('admin', key)).rejects.toMatchObject({ status: 400 });
+      await expect(settings.updateBulk('admin', { [key]: true })).rejects.toMatchObject({
+        status: 400,
+      });
+      expect(mocks.settings.upsert).not.toHaveBeenCalled();
+      expect(mocks.settings.delete).not.toHaveBeenCalled();
+      expect(mocks.history.listByKey).not.toHaveBeenCalled();
     });
-    expect(mocks.settings.upsert).not.toHaveBeenCalled();
-    expect(mocks.settings.delete).not.toHaveBeenCalled();
-    expect(mocks.history.listByKey).not.toHaveBeenCalled();
-  });
-});
+  },
+);

@@ -308,6 +308,28 @@ describe('applicant preview', () => {
     });
   });
 
+  it('shows manual review for an eligible upload and attaches it only with explicit intent', async () => {
+    const { command } = renderScreen({
+      part: 'terms',
+      lang: 'ar',
+      verificationCase: {
+        ...cleanCase,
+        documents: [{ ...cleanCase.documents[0], scanState: 'PENDING', manualReview: 'AVAILABLE' }],
+      },
+    });
+    mock.onPost(/\/onboarding\/submit/).reply(200, {});
+    await waitFor(() => expect(command()?.disabled).toBe(false));
+    const status = screen.getByTestId('review-identity-status');
+    expect(status).toHaveTextContent('بانتظار المراجعة اليدوية');
+    expect(status).not.toHaveTextContent(AR.identityAfterScan);
+    expect(mock.history.post).toHaveLength(0);
+    act(() => command()!.run());
+    await waitFor(() => expect(mock.history.post).toHaveLength(1));
+    expect(JSON.parse(String(mock.history.post[0]!.data))).toMatchObject({
+      identityDocumentId: 'secret-id',
+    });
+  });
+
   it.each(['PENDING', 'SCAN_FAILED'])(
     'explains delayed review before attaching a %s identity',
     async (scanState) => {

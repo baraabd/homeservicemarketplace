@@ -11,7 +11,7 @@
     "dev:prepare": "node scripts/dev/prepare-workspace.cjs",
     "dev:doctor": "node scripts/dev/preflight.cjs --check-only",
     "dev:repair": "node scripts/dev/repair.cjs",
-    "b2:test": "node --test scripts/dev/b2-database.test.cjs scripts/dev/check-b2.test.cjs scripts/dev/review-runtime.test.cjs scripts/dev/start-api-local.test.cjs scripts/dev/run-api.test.cjs infra/clamav-online/gateway.test.mjs infra/clamav-online/api-transport.test.mjs",
+    "b2:test": "node --test scripts/dev/b2-database.test.cjs scripts/dev/clamav-local.test.cjs scripts/dev/check-b2.test.cjs scripts/dev/review-runtime.test.cjs scripts/dev/start-api-local.test.cjs scripts/dev/run-api.test.cjs infra/clamav-online/gateway.test.mjs infra/clamav-online/api-transport.test.mjs",
     "b2:prepare": "pnpm --filter @homeservicemarketplace/database generate && pnpm --filter @homeservicemarketplace/api build && node scripts/dev/check-b2.cjs --local",
     "b2:db": "node scripts/dev/check-b2.cjs --database",
     "b2:migrate": "node scripts/dev/check-b2.cjs --migrate",

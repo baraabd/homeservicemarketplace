@@ -1,6 +1,7 @@
 /** The facts needed to use a document in an identity decision. Historical
  * evidence may still be readable, but cannot satisfy a current requirement. */
 export interface VerificationEvidenceFacts {
+  manuallyReviewed?: boolean;
   kind: string;
   serviceCategoryId: string | null;
   supersededAt: Date | null;
@@ -13,6 +14,15 @@ export interface VerificationEvidenceFacts {
     retainUntil?: Date | null;
     uploadCompletedAt: Date | null;
   } | null;
+}
+
+/** Only a server-derived visual review may satisfy an undecided image.
+ * Quarantine, rejection and missing evidence always take precedence. */
+export function hasReviewClearance(scanState: string, manuallyReviewed?: boolean): boolean {
+  return (
+    scanState === 'CLEAN' ||
+    (manuallyReviewed === true && (scanState === 'PENDING' || scanState === 'SCAN_FAILED'))
+  );
 }
 
 /** Shared by the case command and the final application review. A CLEAN
@@ -29,7 +39,7 @@ export function evidenceSatisfiesRequirement(
     document.supersededAt === null &&
     (!document.expiresOn || document.expiresOn > now) &&
     asset !== null &&
-    asset.scanState === 'CLEAN' &&
+    hasReviewClearance(asset.scanState, document.manuallyReviewed) &&
     asset.visibility === 'RESTRICTED' &&
     asset.deletedAt === null &&
     !asset.erasureStartedAt &&

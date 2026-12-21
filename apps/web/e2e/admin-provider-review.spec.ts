@@ -659,6 +659,88 @@ test('a 409 keeps correction instructions and private notes until a refreshed de
   expect(state.decisions[1].idempotencyKey).not.toBe(state.decisions[0].idempotencyKey);
 });
 
+test('manual identity review displays only the protected JPEG before the separate decision', async ({
+  page,
+}) => {
+  const review = fixture();
+  const kase = review.verification!;
+  const image = kase.documents[0]!;
+  Object.assign(kase, {
+    state: 'DRAFT',
+    scanMode: 'MANUAL',
+    submittedAt: null,
+    blockedReason: 'NOT_SUBMITTED',
+  });
+  Object.assign(image, {
+    detectedMimeType: 'image/png',
+    displayFilename: 'identity.png',
+    scanState: 'PENDING',
+    manualReview: 'AVAILABLE',
+    viewable: false,
+  });
+  const state = await open(page, 'ar', { review });
+  // Exercise an actual browser decode, without storing real identity evidence.
+  const jpeg = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    const context = canvas.getContext('2d')!;
+    context.fillStyle = '#fff';
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.fillStyle = '#202020';
+    context.font = '22px sans-serif';
+    context.fillText('Test document', 40, 85);
+    return canvas.toDataURL('image/jpeg');
+  });
+  const requests: string[] = [];
+  await page.route('**/v1/admin/verification/documents/document-1/manual-preview', (route) => {
+    requests.push('preview');
+    return route.fulfill({
+      contentType: 'image/jpeg',
+      body: Buffer.from(jpeg.split(',')[1]!, 'base64'),
+    });
+  });
+  await page.route('**/v1/admin/verification/documents/document-1/manual-confirm', (route) => {
+    requests.push('confirm');
+    image.manualReview = 'CONFIRMED';
+    kase.state = 'SUBMITTED';
+    kase.submittedAt = STAMP;
+    kase.blockedReason = null;
+    kase.availableActions = ['approve'];
+    return route.fulfill({ json: { confirmed: true } });
+  });
+  await page.route('**/v1/admin/verification/cases/case-1/approve', (route) => {
+    requests.push('approve');
+    kase.state = 'VERIFIED';
+    kase.availableActions = [];
+    return route.fulfill({
+      json: { caseId: kase.id, state: kase.state, changed: true, availableActions: [] },
+    });
+  });
+  await openReviewTask(page, 'BASICS_IDENTITY');
+  await expect(page.getByTestId('review-evidence-download-document-1')).toHaveCount(0);
+  await page.getByTestId('review-evidence-document-1').click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByTestId('identity-evidence-image')).toBeVisible();
+  await expect(dialog.getByTestId('identity-manual-confirm')).toBeEnabled();
+  await expect(dialog.getByRole('button', { name: /تنزيل/ })).toHaveCount(0);
+  await expectNoHorizontalPageOverflow(page);
+  await dialog.getByTestId('identity-manual-confirm').click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByTestId('review-case-approve')).toBeEnabled();
+  expect(requests).toEqual(['preview', 'confirm']);
+  await page.getByTestId('review-case-approve').click();
+  await dialog.getByTestId('review-identity-inspection-confirm').check();
+  await dialog.getByRole('combobox').selectOption('DOCUMENTS_COMPLETE_AND_LEGIBLE');
+  await dialog.getByTestId('review-case-confirm').click();
+  await expect(page.getByTestId('review-identity-next-step')).toHaveAttribute(
+    'data-step',
+    'verified',
+  );
+  expect(requests).toEqual(['preview', 'confirm', 'approve']);
+  expect(state.evidenceReads).toEqual([]);
+  expect(state.decisions).toEqual([]);
+  await expectNoHorizontalPageOverflow(page);
+});
+
 test('restricted evidence and pending portfolio bytes are fetched only after an explicit action', async ({
   page,
 }) => {

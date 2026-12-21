@@ -1,3 +1,4 @@
+import type { RestrictedObjectStoragePort } from '../../../../infrastructure/storage/restricted-object-storage.port';
 import { createHash } from 'node:crypto';
 import type { Readable } from 'node:stream';
 
@@ -74,4 +75,22 @@ export async function withStorageDeadline<T>(
     if (timeout) clearTimeout(timeout);
     stream?.destroy();
   }
+}
+
+/** Use the same byte count, digest and storage deadline for both review modes. */
+export function readStoredEvidence(
+  objects: RestrictedObjectStoragePort,
+  asset: { storageKey: string; sizeBytes: number; sha256: string | null },
+): Promise<Buffer> {
+  return withStorageDeadline(async (ownStream) => {
+    const stream = ownStream(
+      await objects.openReadStream(asset.storageKey, { sizeBytes: asset.sizeBytes }),
+    );
+    const chunks: Buffer[] = [];
+    const matches = await matchesStoredEvidence(stream, asset, (chunk) => {
+      chunks.push(Buffer.from(chunk));
+    });
+    if (!matches) throw new Error('evidence-content-mismatch');
+    return Buffer.concat(chunks);
+  });
 }

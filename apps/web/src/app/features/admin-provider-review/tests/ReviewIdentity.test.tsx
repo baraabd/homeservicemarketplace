@@ -9,6 +9,7 @@ import type {
 import { api } from '../../../../lib/api';
 import { LanguageProvider } from '../../../i18n/LanguageContext';
 import { ReviewIdentity } from '../components/ReviewIdentity';
+import { identityScanRefreshInterval, IDENTITY_SCAN_REFRESH_MS } from '../identity-review-guidance';
 import { IDENTITY_PREVIEW_LIFETIME_MS } from '../evidence/useIdentityPreview';
 import { EVIDENCE_REVIEW_COPY } from '../evidence/evidence-review-copy';
 import { reviewFixture, STAMP } from './fixtures';
@@ -57,12 +58,16 @@ function fixture() {
 }
 let mock: MockAdapter;
 let qc: QueryClient;
-function setup(review: AdminProviderReview = fixture(), lang: 'en' | 'ar' = 'en') {
+function setup(
+  review: AdminProviderReview = fixture(),
+  lang: 'en' | 'ar' = 'en',
+  onChanged: () => Promise<unknown> = async () => undefined,
+) {
   qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const tree = (next: AdminProviderReview) => (
     <QueryClientProvider client={qc}>
       <LanguageProvider>
-        <ReviewIdentity review={next} lang={lang} onChanged={async () => undefined} />
+        <ReviewIdentity review={next} lang={lang} onChanged={onChanged} />
       </LanguageProvider>
     </QueryClientProvider>
   );
@@ -527,5 +532,203 @@ describe('server-authored retention availability', () => {
     setup(fixture());
     expect(screen.queryByTestId('evidence-retention-notice')).not.toBeInTheDocument();
     expect(screen.getByTestId('review-evidence-document-1')).toBeEnabled();
+  });
+});
+
+describe('manual identity image review', () => {
+  const previewPath = '/v1/admin/verification/documents/document-1/manual-preview';
+  const confirmPath = '/v1/admin/verification/documents/document-1/manual-confirm';
+
+  function manualFixture() {
+    const review = fixture();
+    const kase = review.verification!;
+    kase.scanMode = 'MANUAL';
+    kase.scanWorkerEnabled = false;
+    kase.state = 'DRAFT';
+    kase.submittedAt = null;
+    kase.blockedReason = 'NOT_SUBMITTED';
+    kase.documents = [
+      { ...evidence, scanState: 'PENDING', viewable: false, manualReview: 'AVAILABLE' },
+    ];
+    kase.requirements = [
+      {
+        kind: evidence.kind,
+        serviceCategoryId: null,
+        serviceCategoryLabelEn: null,
+        serviceCategoryLabelAr: null,
+        satisfied: true,
+      },
+    ];
+    return review;
+  }
+
+  beforeEach(() => {
+    mock.onGet(previewPath).reply(200, new Blob(['rendered'], { type: 'image/jpeg' }));
+  });
+
+  it.each(['en', 'ar'] as const)(
+    'uses only a decoded derivative and keeps the final case decision explicit in %s',
+    async (lang) => {
+      mock.onPost(confirmPath).reply(200, { confirmed: true });
+      const refresh = vi.fn(async () => undefined);
+      const review = manualFixture();
+      const result = setup(review, lang, refresh);
+      expect(screen.getByTestId('review-identity-next-step')).toHaveAttribute(
+        'data-step',
+        'manual',
+      );
+      expect(screen.queryByTestId('review-evidence-download-document-1')).toBeNull();
+      expect(mock.history.get).toHaveLength(0);
+      await open();
+      expect(mock.history.get).toHaveLength(1);
+      expect(mock.history.get[0]).toMatchObject({
+        url: previewPath,
+        responseType: 'blob',
+        withCredentials: true,
+      });
+      const confirm = screen.getByTestId('identity-manual-confirm');
+      expect(confirm).toHaveTextContent(lang === 'ar' ? 'وضوح الصورة' : 'legible');
+      expect(confirm).toBeDisabled();
+      expect(
+        within(screen.getByRole('dialog')).queryByRole('button', { name: /Download|تنزيل/ }),
+      ).toBeNull();
+      fireEvent.load(screen.getByTestId('identity-evidence-image'));
+      expect(confirm).toBeEnabled();
+      fireEvent.click(confirm);
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(mock.history.post).toHaveLength(1);
+      expect(mock.history.post[0].url).toBe(confirmPath);
+      expect(refresh).toHaveBeenCalledOnce();
+      expect(URL.revokeObjectURL).toHaveBeenCalledTimes(1);
+
+      // Without an active joining intent, a reviewed image still needs provider submission.
+      const inspected = structuredClone(review);
+      inspected.verification!.documents[0].manualReview = 'CONFIRMED';
+      inspected.verification!.submissionRequest = { canRequest: true, requestedAt: null };
+      result.update(inspected);
+      expect(screen.getByTestId('review-identity-next-step')).toHaveAttribute(
+        'data-step',
+        'submit',
+      );
+      expect(screen.getByTestId('review-identity-request-submission')).toBeEnabled();
+      expect(screen.queryByTestId('review-case-approve')).toBeNull();
+
+      const submitted = structuredClone(inspected);
+      Object.assign(submitted.verification!, {
+        state: 'SUBMITTED',
+        submittedAt: STAMP,
+        blockedReason: null,
+        availableActions: ['approve'],
+      });
+      result.update(submitted);
+      expect(screen.getByTestId('review-case-approve')).toBeEnabled();
+      fireEvent.click(screen.getByTestId('review-case-approve'));
+      expect(screen.getByTestId('review-case-confirm')).toBeDisabled();
+      fireEvent.click(screen.getByTestId('review-identity-inspection-confirm'));
+      expect(screen.getByTestId('review-case-confirm')).toBeEnabled();
+      expect(mock.history.get).toHaveLength(1);
+      expect(mock.history.post).toHaveLength(1);
+
+      const replaced = structuredClone(submitted);
+      replaced.verification!.documents[0].id = 'replacement';
+      result.update(replaced);
+      expect(screen.getByTestId('review-case-confirm')).toBeDisabled();
+    },
+  );
+
+  it.each(['application/pdf', 'image/svg+xml', 'image/png', 'text/html'])(
+    'refuses %s returned by the JPEG-only manual preview route',
+    async (type) => {
+      mock.onGet(previewPath).reply(200, new Blob(['unexpected'], { type }));
+      setup(manualFixture());
+      fireEvent.click(screen.getByTestId('review-evidence-document-1'));
+      expect(await screen.findByRole('alert')).toHaveTextContent('could not be displayed');
+      expect(screen.getByTestId('identity-manual-confirm')).toBeDisabled();
+      expect(URL.createObjectURL).not.toHaveBeenCalled();
+      expect(mock.history.post).toHaveLength(0);
+    },
+  );
+
+  it.each([
+    { scanState: 'QUARANTINED' },
+    { scanState: 'REJECTED' },
+    { retentionState: 'ERASING' },
+    { detectedMimeType: 'application/pdf' },
+    { viewable: true },
+    { manualReview: undefined },
+  ] as const)('does not trust inconsistent metadata %o', (patch) => {
+    const review = manualFixture();
+    Object.assign(review.verification!.documents[0], patch);
+    setup(review);
+    expect(screen.getByTestId('review-evidence-document-1')).toBeDisabled();
+    expect(mock.history.get).toHaveLength(0);
+  });
+
+  it.each([
+    ['BUSINESS_REGISTRATION', 'image/jpeg'],
+    ['INDIVIDUAL_IDENTITY', 'application/pdf'],
+  ] as const)(
+    'keeps refreshing %s %s alongside a manual review when ClamAV is enabled',
+    (kind, detectedMimeType) => {
+      const review = manualFixture();
+      const kase = review.verification!;
+      kase.scanWorkerEnabled = true;
+      kase.documents[0].manualReview = 'CONFIRMED';
+      kase.documents[0].kind = 'AUTHORIZED_REPRESENTATIVE_IDENTITY';
+      kase.requirements[0].kind = kase.documents[0].kind;
+      kase.documents.push({
+        ...evidence,
+        id: 'automatic',
+        scanState: 'PENDING',
+        viewable: false,
+        kind,
+        detectedMimeType,
+      });
+      kase.requirements.push({ ...kase.requirements[0], kind });
+      setup(review);
+      expect(screen.getByTestId('review-identity-next-step')).toHaveAttribute(
+        'data-step',
+        'scanning',
+      );
+      expect(screen.getByTestId('review-evidence-automatic')).toBeDisabled();
+      expect(identityScanRefreshInterval(kase)).toBe(IDENTITY_SCAN_REFRESH_MS);
+      expect(mock.history.get).toHaveLength(0);
+    },
+  );
+
+  it('discards the manual preview when permission is revoked, without fetching the original', async () => {
+    const review = manualFixture();
+    const result = setup(review);
+    await open();
+    fireEvent.load(screen.getByTestId('identity-evidence-image'));
+    const revoked = structuredClone(review);
+    revoked.permissions.canDecide = false;
+    result.update(revoked);
+    expect(screen.getByTestId('identity-manual-confirm')).toBeDisabled();
+    expect(screen.queryByTestId('identity-evidence-image')).toBeNull();
+    expect(URL.revokeObjectURL).toHaveBeenCalledOnce();
+    expect(mock.history.get).toHaveLength(1);
+    expect(mock.history.post).toHaveLength(0);
+    result.update(review);
+    await screen.findByTestId('identity-evidence-image');
+    expect(screen.getByTestId('identity-manual-confirm')).toBeDisabled();
+    expect(mock.history.get.map(({ url }) => url)).toEqual([previewPath, previewPath]);
+  });
+
+  it('requires a new inspection on reopening and cannot confirm after a failed manual review', async () => {
+    const review = manualFixture();
+    review.verification!.documents[0].scanState = 'SCAN_FAILED';
+    mock.onPost(confirmPath).reply(409, {});
+    setup(review);
+    await open();
+    fireEvent.load(screen.getByTestId('identity-evidence-image'));
+    close();
+    await open();
+    expect(screen.getByTestId('identity-manual-confirm')).toBeDisabled();
+    fireEvent.load(screen.getByTestId('identity-evidence-image'));
+    fireEvent.click(screen.getByTestId('identity-manual-confirm'));
+    expect(await screen.findByRole('alert')).toHaveTextContent('refresh the case');
+    expect(screen.getByTestId('identity-manual-confirm')).toBeDisabled();
+    expect(mock.history.post).toHaveLength(1);
   });
 });

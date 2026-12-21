@@ -74,3 +74,15 @@ export async function requestIdentitySubmission(
   );
   return response.data;
 }
+
+export function manualDocumentPath(documentId: string, action: 'preview' | 'confirm') {
+  return `/v1/admin/verification/documents/${encodeURIComponent(documentId)}/manual-${action}`;
+}
+
+export async function confirmManualDocument(documentId: string) {
+  const { data } = await api.post<{ confirmed: boolean }>(
+    manualDocumentPath(documentId, 'confirm'),
+    {},
+  );
+  if (data?.confirmed !== true) throw new Error('Review confirmation was not acknowledged.');
+}

@@ -40,7 +40,15 @@ export type MediaScanStateCode =
   | 'REJECTED';
 
 /** One piece of evidence, as a reviewer sees it before opening it. */
+export interface IdentityScanSettings {
+  mode: 'MANUAL' | 'CLAMAV';
+  configured: boolean;
+  ready: boolean | null;
+}
+
 export interface AdminVerificationDocument {
+  /** Authorizes re-rendered pixels only. Never grants access to the original. */
+  manualReview?: 'AVAILABLE' | 'CONFIRMED';
   id: string;
   kind: VerificationDocumentKindCode;
   /** Set for CATEGORY_LICENSE only: which trade this licence satisfies. */
@@ -114,6 +122,7 @@ export interface AdminWorkAccessStatus {
 
 /** The case as a reviewer sees it. */
 export interface AdminVerificationCase {
+  scanMode?: IdentityScanSettings['mode'];
   id: string;
   providerProfileId: string;
   state: VerificationCaseStateCode;

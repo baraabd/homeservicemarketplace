@@ -12,6 +12,7 @@ import {
 } from '../../../lib/provider/provider-verification-api';
 import { providerQueryKeys } from '../../../lib/provider/query-keys';
 import { currentDocument, identityRequirement } from './useVerificationCase';
+import { awaitingAutomaticScan, usableDocument } from './verification-document';
 import { VERIFICATION_CASE_QUERY_KEY } from './verification-query';
 
 export const EVIDENCE_PHOTOS = ['image/jpeg', 'image/png'];
@@ -55,8 +56,8 @@ function existingDocument(current: Case, target: Target) {
 function editableSlot(current: Case, target: Target) {
   if (current?.state !== 'DRAFT' && current?.state !== 'ACTION_REQUIRED') return null;
   const slot = target === 'identity' ? identityRequirement(current) : target;
-  const scan = currentDocument(current, slot)?.scanState;
-  return scan === 'PENDING' || scan === 'SCAN_FAILED' ? null : slot;
+  const document = currentDocument(current, slot);
+  return document && awaitingAutomaticScan(document) ? null : slot;
 }
 
 export function canPickIdentity(current: Case) {
@@ -108,7 +109,8 @@ export function useEvidenceUpload({ current, enabled, track }: UploadOptions) {
       if (target === 'identity' && needsNewCase(source)) {
         source = (await startVerificationCase()).case;
         // A concurrent visit may have already supplied the requested ID.
-        if (existingDocument(source, target)?.scanState === 'CLEAN') return;
+        const existing = existingDocument(source, target);
+        if (existing && (usableDocument(existing) || existing.manualReview)) return;
       }
       const slot = editableSlot(source, target);
       if (signal.aborted || !slot) return;

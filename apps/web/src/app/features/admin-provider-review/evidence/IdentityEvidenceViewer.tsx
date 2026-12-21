@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
-import { Download, Expand, RotateCw, ZoomIn, ZoomOut } from 'lucide-react';
+import { useMutation } from '@tanstack/react-query';
+import { Check, Download, Expand, RotateCw, ZoomIn, ZoomOut } from 'lucide-react';
 import type { AdminVerificationDocument } from '@homeservicemarketplace/contracts';
+import { confirmManualDocument } from '../api';
 import { REVIEW_COPY, type ReviewLanguage } from '../copy';
 import { ReviewDialog } from '../components/ReviewDialog';
 import { ReviewBanner } from '../components/ReviewPrimitives';
@@ -17,6 +19,9 @@ export function IdentityEvidenceViewer({
   onClose,
   openerRef,
   onRendered,
+  manualReview,
+  onManualConfirmed,
+  readOnly = false,
 }: {
   document: AdminVerificationDocument;
   allowed: boolean;
@@ -24,9 +29,26 @@ export function IdentityEvidenceViewer({
   onClose: () => void;
   openerRef: RefObject<HTMLButtonElement>;
   onRendered?: () => void;
+  manualReview?: AdminVerificationDocument['manualReview'];
+  onManualConfirmed?: () => Promise<unknown>;
+  readOnly?: boolean;
 }) {
   const t = IDENTITY_PREVIEW_COPY[lang];
   const common = REVIEW_COPY[lang];
+  const [renderedImage, setRenderedImage] = useState<{ status: 'image'; url: string } | null>(null);
+  const [refreshFailed, setRefreshFailed] = useState(false);
+  const confirmation = useMutation({
+    mutationFn: confirmManualDocument,
+    retry: false,
+    onSuccess: async () => {
+      try {
+        await onManualConfirmed?.();
+        onClose();
+      } catch {
+        setRefreshFailed(true);
+      }
+    },
+  });
   const [attempt, setAttempt] = useState(0);
   const [zoom, setZoom] = useState(1);
   const [rotation, setRotation] = useState(0);
@@ -37,7 +59,21 @@ export function IdentityEvidenceViewer({
     renderedRef.current = onRendered;
   }, [onRendered]);
   const markRendered = useCallback(() => renderedRef.current?.(), []);
-  const preview = useIdentityPreview(document.id, allowed && !renderFailed, attempt);
+  const preview = useIdentityPreview(
+    document.id,
+    allowed && !renderFailed,
+    attempt,
+    !!manualReview,
+  );
+  const canConfirm =
+    manualReview === 'AVAILABLE' &&
+    !!onManualConfirmed &&
+    allowed &&
+    !readOnly &&
+    !renderFailed &&
+    preview.status === 'image' &&
+    renderedImage === preview &&
+    confirmation.isIdle;
   const download = useEvidenceDownload();
   const viewportRef = useRef<HTMLDivElement>(null);
   const [viewport, setViewport] = useState({ width: 640, height: 420 });
@@ -64,21 +100,24 @@ export function IdentityEvidenceViewer({
   const scale =
     Math.min(viewport.width / bounding.width, viewport.height / bounding.height, 1) * zoom;
   const ready = preview.status === 'image' || preview.status === 'pdf';
-  const error = renderFailed
-    ? t.unsupported
-    : preview.status === 'expired'
-      ? t.expired
-      : preview.status === 'sessionExpired'
-        ? t.sessionExpired
-        : preview.status === 'unsupported'
-          ? t.unsupported
+  const error =
+    renderFailed || preview.status === 'unsupported'
+      ? manualReview
+        ? t.manualUnsupported
+        : t.unsupported
+      : preview.status === 'expired'
+        ? t.expired
+        : preview.status === 'sessionExpired'
+          ? t.sessionExpired
           : t.unavailable;
   return (
     <ReviewDialog
       open
-      onClose={onClose}
+      onClose={() => {
+        if (!confirmation.isPending) onClose();
+      }}
       title={document.displayFilename || t.image}
-      description={t.description}
+      description={manualReview ? t.manualDescription : t.description}
       openerRef={openerRef}
       className="ar-evidence-dialog"
     >
@@ -148,6 +187,7 @@ export function IdentityEvidenceViewer({
                     width: event.currentTarget.naturalWidth,
                     height: event.currentTarget.naturalHeight,
                   });
+                  setRenderedImage(preview);
                   markRendered();
                 }}
                 onError={fail}
@@ -194,16 +234,38 @@ export function IdentityEvidenceViewer({
                 {t.reopen}
               </button>
             )}
-          <button
-            type="button"
-            className="ar-button"
-            disabled={!allowed || preview.status === 'sessionExpired'}
-            onClick={() => download.open(document.id)}
-          >
-            <Download size={16} aria-hidden />
-            {common.download}
-          </button>
+          {manualReview === 'AVAILABLE' && (
+            <button
+              type="button"
+              className="ar-button ar-button-primary"
+              data-testid="identity-manual-confirm"
+              disabled={!canConfirm}
+              onClick={() => {
+                if (canConfirm) confirmation.mutate(document.id);
+              }}
+            >
+              <Check size={16} aria-hidden />
+              {confirmation.isPending ? common.saving : t.manualConfirm}
+            </button>
+          )}
+          {manualReview === 'CONFIRMED' && <span className="ar-muted">{t.manualConfirmed}</span>}
+          {!manualReview && (
+            <button
+              type="button"
+              className="ar-button"
+              disabled={!allowed || preview.status === 'sessionExpired'}
+              onClick={() => download.open(document.id)}
+            >
+              <Download size={16} aria-hidden />
+              {common.download}
+            </button>
+          )}
         </div>
+        {(confirmation.isError || refreshFailed) && (
+          <ReviewBanner tone="danger" role="alert">
+            {refreshFailed ? t.manualRefreshFailed : t.manualFailure}
+          </ReviewBanner>
+        )}
         {download.failed && (
           <ReviewBanner tone="danger" role="alert">
             {common.evidenceFailed}

@@ -12,7 +12,7 @@ import { CASE_STATE_LABELS } from '../../admin-verification/copy/verification-co
 import { ProviderCard, ProviderStatusBadge } from '../../provider-ui';
 import {
   DOCUMENT_KIND_LABELS,
-  SCAN_STATE_LABELS,
+  DOCUMENT_STATUS_LABELS,
   STATE_COPY,
   UI_COPY,
 } from '../../provider-verification/copy/provider-verification-copy';
@@ -21,6 +21,10 @@ import {
   identityRequirement,
   type useVerificationCase,
 } from '../../provider-verification/useVerificationCase';
+import {
+  awaitingAutomaticScan,
+  providerDocumentState,
+} from '../../provider-verification/verification-document';
 import { toWeek } from '../availability/weekly-schedule';
 import { AVAILABILITY_COPY } from '../copy/availability-copy';
 import { IDENTITY_COPY } from '../copy/basics-copy';
@@ -57,10 +61,8 @@ function IdentityStatus({ lang, identity }: Pick<PreviewProps, 'lang' | 'identit
     if (!document) return copy.identityMissing;
     if (view.state === 'SUBMISSION_QUEUED') return STATE_COPY[lang].SUBMISSION_QUEUED.title;
     if (view.state === 'READY_TO_SUBMIT') return copy.identityReady;
-    if (document.scanState === 'PENDING' || document.scanState === 'SCAN_FAILED') {
-      return `${SCAN_STATE_LABELS[lang][document.scanState]} · ${copy.identityAfterScan}`;
-    }
-    return SCAN_STATE_LABELS[lang][document.scanState];
+    const label = DOCUMENT_STATUS_LABELS[lang][providerDocumentState(document)];
+    return awaitingAutomaticScan(document) ? `${label} · ${copy.identityAfterScan}` : label;
   }
 
   return (

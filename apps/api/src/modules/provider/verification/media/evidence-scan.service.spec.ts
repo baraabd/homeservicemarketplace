@@ -103,6 +103,7 @@ function harness(options: {
   const logged: unknown[] = [];
 
   const client = {
+    platformSetting: { findUnique: jest.fn().mockResolvedValue(null) },
     mediaAsset: {
       findMany: jest.fn(async () => rows),
       updateMany: jest.fn(
@@ -165,6 +166,40 @@ function harness(options: {
 
 const stateWritten = (updates: Array<{ data: Record<string, unknown> }>) =>
   updates.map((u) => u.data.scanState);
+
+describe('identity review mode', () => {
+  it('only excludes current identity images in manual mode and resumes after switching back', async () => {
+    const h = harness({ rows: [] });
+    h.client.platformSetting.findUnique.mockResolvedValueOnce({ value: 'MANUAL' });
+    await h.service.scanPending();
+    expect(h.client.mediaAsset.findMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          NOT: {
+            AND: [
+              { detectedMimeType: { in: ['image/jpeg', 'image/png'] } },
+              {
+                verificationDocument: {
+                  is: {
+                    kind: { in: ['INDIVIDUAL_IDENTITY', 'AUTHORIZED_REPRESENTATIVE_IDENTITY'] },
+                    serviceCategoryId: null,
+                    supersededAt: null,
+                  },
+                },
+              },
+            ],
+          },
+        }),
+      }),
+    );
+    await h.service.scanPending();
+    expect(h.client.mediaAsset.findMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        where: expect.not.objectContaining({ NOT: expect.anything() }),
+      }),
+    );
+  });
+});
 
 describe('financial evidence isolation from identity scanning', () => {
   it('filters financial purposes at selection and refuses an injected candidate before reading bytes', async () => {

@@ -62,3 +62,35 @@ For daily use, `pnpm dev:review` warns and pauses scanning when settings are mis
 - Review the pinned engine digest and versioned Node image for updates independently of signature refreshes. Run `node --test gateway.test.mjs` with Node 24.21+, Bash and OpenSSL before deploying changes. The test generates ephemeral certificates and uses only loopback sockets.
 
 From a built checkout on Linux, `pnpm b2:test` also exercises the compiled API against this gateway with ephemeral certificates, including a rejected hostname. It does not need a B2 account.
+
+## خادم محلي مؤقت لاختبار مراجعة الهوية على Windows
+
+استخدم Docker Desktop بوضع حاويات Linux مع Compose 2.24.4 أو أحدث. أوقف خادم API وPrisma Studio قبل التحضير. من جذر المشروع بعد تثبيت الاعتماديات نفّذ الأوامر التالية.
+
+```powershell
+pnpm docker:up
+pnpm b2:prepare
+node scripts/dev/clamav-local.cjs
+```
+
+يبدأ الأمر الأخير خادم ClamAV الحقيقي وبوّابة TLS مؤقتة ثم يشغّل API المحلي بعد نجاح اختبار الاتصال وفحص عينة سليمة. يحتاج تشغيل التطبيق إلى قاعدة تطوير محلية محدّثة وإعدادات B2 خاصة بالتجربة. لا تعدّل ملفات البيئة ولا تضف مدخلًا إلى ملف hosts. في نافذة ثانية شغّل الواجهة.
+
+```powershell
+pnpm --filter @homeservicemarketplace/web dev
+```
+
+افتح إعدادات الأدمن واختبر اتصال ClamAV ثم اختر الفحص الآلي واحفظه. استخدم حسابات وملفات مصطنعة فقط، فالتشغيل الآلي قد يعالج أيضًا الملفات المعلّقة على قاعدة الاختبار. لا تشغّل خادم API آخر بالتوازي. أوقف نافذة الخادم باستخدام Ctrl+C عند الانتهاء. لإعادة الاختبار شغّل أمر الخادم المحلي مجددًا.
+
+### اختبار الخادم وحده
+
+بعد بناء API شغّل الأمر التالي على جهاز التطوير أو مشغّل CI دون مفاتيح B2 ودون قاعدة بيانات.
+
+```powershell
+node scripts/dev/clamav-local.cjs --smoke
+```
+
+يتحقق الاختبار من استجابة PING وسلامة عيّنة اصطناعية واكتشاف توقيع EICAR التجريبي في الذاكرة. تُزال حاويات الاختبار ومجلد الشهادات المؤقت عند انتهاء التشغيل العادي. يحتاج التشغيل الأول إلى تنزيل صور Docker وقد يستغرق عدة دقائق.
+
+تستخدم الحاويات نسخة ClamAV المستقرة المبنية على Debian بتواقيعها المضمّنة. عند إخفاق فحص الجاهزية راجع حالة Docker وموارد الذاكرة والاتصال بسجل الصور. تُرفض التواقيع القديمة. أعد تشغيل الأمر للحصول على الصورة المحدّثة. لا تستخدم هذا التشغيل المؤقت للنشر المستمر.
+
+تستمع البوابة محليًا على منفذ متغيّر في <bdi>127.0.0.1</bdi>. يتحقق التطبيق من اسم الشهادة <bdi>scan.hsm.test</bdi> ويتصل بالعنوان المحلي فقط عند ضبط بيئة التطوير صراحة. لا ينشر Docker منفذ clamd. ينشئ مُصدِر الشهادات المفاتيح بداخل حاوية معزولة ويترك مفتاح سلطة التصديق في الذاكرة المؤقتة فقط. يحصل API والبوّابة كل منهما على ملفات الطرف الخاص به. تبقى إعدادات الخدمة المستضافة مستقلة.

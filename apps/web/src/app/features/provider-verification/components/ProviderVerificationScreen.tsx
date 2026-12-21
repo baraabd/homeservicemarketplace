@@ -20,12 +20,17 @@ import {
 } from '../../../../lib/provider/provider-verification-api';
 import {
   DOCUMENT_KIND_LABELS,
-  SCAN_STATE_LABELS,
+  DOCUMENT_STATUS_LABELS,
   NEXT_STEP_COPY,
   STATE_COPY,
   UI_COPY,
   reasonText,
 } from '../copy/provider-verification-copy';
+import {
+  awaitingAutomaticScan,
+  providerDocumentState,
+  usableDocument,
+} from '../verification-document';
 import { verificationApplicationStep } from '../verification-view-state';
 import { useVerificationCase } from '../useVerificationCase';
 import { VERIFICATION_CASE_QUERY_KEY } from '../verification-query';
@@ -101,6 +106,7 @@ export function ProviderVerificationScreen({
     (view.state === 'EVIDENCE_REQUIRED' ||
       view.state === 'EVIDENCE_UNUSABLE' ||
       view.state === 'CHANGES_REQUESTED' ||
+      view.state === 'MANUAL_PENDING' ||
       view.state === 'READY_TO_SUBMIT');
   const upload = useEvidenceUpload({ current: verificationCase, enabled: canUpload });
   const [errorText, setErrorText] = useState<string | null>(null);
@@ -395,7 +401,7 @@ export function ProviderVerificationScreen({
                 <span>{DOCUMENT_KIND_LABELS[lang][d.kind]}</span>
                 <Badge
                   variant={
-                    d.scanState === 'CLEAN'
+                    usableDocument(d) || d.scanState === 'CLEAN'
                       ? 'default'
                       : d.scanState === 'PENDING' || d.scanState === 'SCAN_FAILED'
                         ? 'secondary'
@@ -404,30 +410,27 @@ export function ProviderVerificationScreen({
                   data-testid={`document-${d.id}`}
                   data-scan={d.scanState}
                 >
-                  {SCAN_STATE_LABELS[lang][d.scanState]}
+                  {DOCUMENT_STATUS_LABELS[lang][providerDocumentState(d)]}
                 </Badge>
                 {d.superseded && <span className="text-xs text-muted-foreground">↺</span>}
                 {!d.superseded &&
-                  d.scanState === 'SCAN_FAILED' &&
+                  providerDocumentState(d) === 'SCAN_FAILED' &&
                   view.state !== 'SCAN_RETRY_PENDING' && (
                     <span className="basis-full text-xs text-muted-foreground">
                       {t.scanRetryNote}
                     </span>
                   )}
-                {canUpload &&
-                  !d.superseded &&
-                  d.scanState !== 'PENDING' &&
-                  d.scanState !== 'SCAN_FAILED' && (
-                    <Button
-                      variant="secondary"
-                      tone="provider"
-                      state={busy || offline ? 'disabled' : 'default'}
-                      onClick={() => openPicker(d)}
-                    >
-                      {t.replace}
-                      <span className="sr-only">: {DOCUMENT_KIND_LABELS[lang][d.kind]}</span>
-                    </Button>
-                  )}
+                {canUpload && !d.superseded && !awaitingAutomaticScan(d) && (
+                  <Button
+                    variant="secondary"
+                    tone="provider"
+                    state={busy || offline ? 'disabled' : 'default'}
+                    onClick={() => openPicker(d)}
+                  >
+                    {t.replace}
+                    <span className="sr-only">: {DOCUMENT_KIND_LABELS[lang][d.kind]}</span>
+                  </Button>
+                )}
               </li>
             ))}
           </ul>
@@ -487,7 +490,8 @@ export function ProviderVerificationScreen({
           {t.resubmit}
         </Button>
       )}
-      {(view.state === 'SCANNING' ||
+      {(view.state === 'MANUAL_PENDING' ||
+        view.state === 'SCANNING' ||
         view.state === 'SCAN_RETRY_PENDING' ||
         view.state === 'SUBMISSION_QUEUED' ||
         view.state === 'PENDING_REVIEW' ||
@@ -511,7 +515,9 @@ export function ProviderVerificationScreen({
           >
             {t.refresh}
           </Button>
-          {(view.state === 'SCANNING' || view.state === 'SCAN_RETRY_PENDING') && (
+          {(view.state === 'MANUAL_PENDING' ||
+            view.state === 'SCANNING' ||
+            view.state === 'SCAN_RETRY_PENDING') && (
             <Button
               variant="secondary"
               tone="provider"

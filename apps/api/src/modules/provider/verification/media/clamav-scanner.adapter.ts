@@ -2,7 +2,7 @@ import { TelemetryService } from '../../../../infrastructure/telemetry/telemetry
 import { Injectable, Optional } from '@nestjs/common';
 import { connect, type Socket } from 'node:net';
 import { connect as connectTLS, type ConnectionOptions } from 'node:tls';
-import { onlineScannerOptions } from '../../../../config/online-clamav';
+import { LOCAL_SCANNER_IDENTITY, onlineScannerOptions } from '../../../../config/online-clamav';
 
 import { AppConfigService } from '../../../../config/app-config.service';
 import { MalwareScannerPort, type ScanVerdict } from './malware-scanner.port';
@@ -69,8 +69,15 @@ export class ClamAvMalwareScanner extends MalwareScannerPort {
     }
     this.host = host.trim();
     const directory = config.get('CLAMAV_TLS_DIR');
-    if (config.get('STORAGE_DRIVER') === 'b2' || directory) {
-      this.tls = onlineScannerOptions(this.host, directory);
+    if (
+      config.get('STORAGE_DRIVER') === 'b2' ||
+      directory ||
+      this.host.toLowerCase() === LOCAL_SCANNER_IDENTITY
+    ) {
+      this.tls = onlineScannerOptions(this.host, directory, {
+        NODE_ENV: config.get('NODE_ENV'),
+        APP_ENV: config.get('APP_ENV'),
+      });
     }
     this.port = Number(config.get('CLAMAV_PORT') ?? (this.tls ? 443 : DEFAULT_PORT));
     this.timeoutMs = Number(config.get('CLAMAV_TIMEOUT_MS') ?? DEFAULT_TIMEOUT_MS);

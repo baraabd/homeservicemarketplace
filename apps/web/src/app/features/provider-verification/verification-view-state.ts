@@ -5,6 +5,7 @@ import type {
   ProviderVerificationDocument,
   ProviderVerificationRequirement,
 } from '@homeservicemarketplace/contracts';
+import { providerDocumentState, usableDocument } from './verification-document';
 
 // Sprint 9B.11 — which screen the provider sees, decided once, in one place.
 //
@@ -49,6 +50,7 @@ export type VerificationViewState =
   | 'NOT_STARTED'
   | 'EVIDENCE_REQUIRED'
   | 'SCANNING'
+  | 'MANUAL_PENDING'
   | 'SCAN_RETRY_PENDING'
   | 'EVIDENCE_UNUSABLE'
   | 'SUBMISSION_QUEUED'
@@ -110,11 +112,6 @@ export interface VerificationInput {
   vip?: boolean;
 }
 
-/** A document that is finished and usable. */
-function isUsable(d: ProviderVerificationDocument): boolean {
-  return d.scanState === 'CLEAN' && !d.superseded;
-}
-
 /** A verdict about the file itself requires replacement. A technical scan
  * failure is separate: the worker retries that file without another upload. */
 function isUnusable(d: ProviderVerificationDocument): boolean {
@@ -127,7 +124,7 @@ function satisfies(
 ): boolean {
   return documents.some(
     (d) =>
-      isUsable(d) &&
+      usableDocument(d) &&
       d.kind === requirement.kind &&
       // A trade licence is per-category: one licence does not satisfy another
       // category's requirement, and treating them as interchangeable would let
@@ -158,8 +155,10 @@ export function deriveVerificationView(input: VerificationInput): VerificationVi
   const requirements = Array.isArray(kase?.requirements) ? kase.requirements : [];
   const outstanding = requirements.filter((r) => !satisfies(r, documents));
   const unusable = documents.filter(isUnusable);
-  const scanning = documents.filter((d) => !d.superseded && d.scanState === 'PENDING');
-  const scanFailures = documents.filter((d) => !d.superseded && d.scanState === 'SCAN_FAILED');
+  const current = documents.filter((document) => !document.superseded);
+  const scanning = current.filter((d) => providerDocumentState(d) === 'PENDING');
+  const scanFailures = current.filter((d) => providerDocumentState(d) === 'SCAN_FAILED');
+  const manual = current.filter((d) => providerDocumentState(d) === 'MANUAL_PENDING');
   // Readiness is about required slots, as on the server. Keep optional file
   // verdicts visible below, without turning them into an extra requirement.
   const blocksRequiredSlot = (document: ProviderVerificationDocument) =>
@@ -171,7 +170,7 @@ export function deriveVerificationView(input: VerificationInput): VerificationVi
   const requiredUnusable = unusable.filter(blocksRequiredSlot);
   const requiredScanning = scanning.filter(blocksRequiredSlot);
   const requiredScanFailures = scanFailures.filter(blocksRequiredSlot);
-  const awaitingScan = [...scanning, ...scanFailures];
+  const awaitingScan = [...scanning, ...scanFailures, ...manual];
   const missing = outstanding.filter(
     (requirement) =>
       !awaitingScan.some(
@@ -293,6 +292,7 @@ export function deriveVerificationView(input: VerificationInput): VerificationVi
   // different instruction from "act", and the difference matters to someone
   // refreshing the page.
   if (requiredScanning.length > 0) return { ...base, state: 'SCANNING' };
+  if (manual.some(blocksRequiredSlot)) return { ...base, state: 'MANUAL_PENDING' };
   // Keep the reviewer's instruction and replacement controls visible. Clean
   // scanning alone does not mean a legibility correction has been made; the
   // screen also offers the server-authorized resubmission action here.
