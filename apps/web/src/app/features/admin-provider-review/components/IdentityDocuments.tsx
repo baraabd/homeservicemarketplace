@@ -9,7 +9,12 @@ import { REVIEW_COPY, type ReviewLanguage } from '../copy';
 import { IDENTITY_PREVIEW_COPY } from '../evidence/identity-preview-copy';
 import { EVIDENCE_REVIEW_COPY, EVIDENCE_SCAN_LABELS } from '../evidence/evidence-review-copy';
 import { formatReviewDate } from '../format-review-date';
-import { canOpenIdentityDocument, IDENTITY_REVIEW_GUIDANCE } from '../identity-review-guidance';
+import {
+  canOpenIdentityDocument,
+  IDENTITY_REVIEW_GUIDANCE,
+  manualReviewStatus,
+  usesManualImageQueue,
+} from '../identity-review-guidance';
 import { ReviewBadge, ReviewBanner } from './ReviewPrimitives';
 
 /** Metadata only. Reading private content always requires a fresh, explicit request. */
@@ -18,6 +23,7 @@ export function IdentityDocuments({
   lang,
   currentDocuments,
   canView,
+  canInspect,
   readOnly,
   documentsNotRequired,
   inspected,
@@ -28,6 +34,7 @@ export function IdentityDocuments({
   lang: ReviewLanguage;
   currentDocuments: AdminVerificationDocument[];
   canView: boolean;
+  canInspect: boolean;
   readOnly: boolean;
   documentsNotRequired: boolean;
   inspected: (document: AdminVerificationDocument) => boolean;
@@ -36,6 +43,7 @@ export function IdentityDocuments({
 }) {
   const t = REVIEW_COPY[lang];
   const evidenceCopy = EVIDENCE_REVIEW_COPY[lang];
+  const previewCopy = IDENTITY_PREVIEW_COPY[lang];
   const guidance = IDENTITY_REVIEW_GUIDANCE[lang];
   const previousDocuments = kase.documents.filter((document) => !!document.supersededAt);
   const received = kase.requirements.filter((requirement) => requirement.satisfied).length;
@@ -43,6 +51,12 @@ export function IdentityDocuments({
     // The retention notice already explains the server's removal decision.
     if (document.retentionState && document.retentionState !== 'ACTIVE') return null;
     if (!canView) return t.evidenceDenied;
+    if (
+      kase.scanMode === 'MANUAL' &&
+      ['PENDING', 'SCAN_FAILED'].includes(document.scanState) &&
+      (usesManualImageQueue(kase, document) || kase.scanWorkerEnabled !== true)
+    )
+      return canInspect ? guidance.manualUnsupported : guidance.permission;
     if (
       kase.scanWorkerEnabled === false &&
       ['PENDING', 'SCAN_FAILED'].includes(document.scanState)
@@ -64,9 +78,12 @@ export function IdentityDocuments({
   }
 
   function documentRow(document: AdminVerificationDocument, previous = false) {
-    const available = canView && canOpenIdentityDocument(document);
-    const scanTone =
-      document.scanState === 'CLEAN'
+    const original = canView && canOpenIdentityDocument(document);
+    const manual = canInspect ? manualReviewStatus(kase, document) : undefined;
+    const available = original || !!manual;
+    const scanTone = manual
+      ? 'info'
+      : document.scanState === 'CLEAN'
         ? 'success'
         : document.scanState === 'PENDING'
           ? 'warning'
@@ -83,7 +100,11 @@ export function IdentityDocuments({
               <strong>{DOCUMENT_KIND_LABELS[lang][document.kind]}</strong>
               {!previous && (
                 <ReviewBadge tone={scanTone}>
-                  {EVIDENCE_SCAN_LABELS[lang][document.scanState]}
+                  {manual === 'CONFIRMED'
+                    ? previewCopy.manualConfirmed
+                    : manual === 'AVAILABLE'
+                      ? previewCopy.manualAvailable
+                      : EVIDENCE_SCAN_LABELS[lang][document.scanState]}
                 </ReviewBadge>
               )}
               {available && inspected(document) && (
@@ -133,19 +154,21 @@ export function IdentityDocuments({
               onClick={(event) => onPreview(document, event.currentTarget)}
             >
               <ScanSearch size={16} aria-hidden />
-              {IDENTITY_PREVIEW_COPY[lang].open}
+              {manual === 'AVAILABLE' ? previewCopy.manualOpen : previewCopy.open}
             </button>
-            <button
-              type="button"
-              data-testid={`review-evidence-download-${document.id}`}
-              className="ar-button"
-              disabled={readOnly || !available}
-              aria-describedby={description}
-              onClick={() => onDownload(document.id)}
-            >
-              <Download size={16} aria-hidden />
-              {t.download}
-            </button>
+            {!manual && (
+              <button
+                type="button"
+                data-testid={`review-evidence-download-${document.id}`}
+                className="ar-button"
+                disabled={readOnly || !original}
+                aria-describedby={description}
+                onClick={() => onDownload(document.id)}
+              >
+                <Download size={16} aria-hidden />
+                {t.download}
+              </button>
+            )}
           </div>
         )}
       </li>

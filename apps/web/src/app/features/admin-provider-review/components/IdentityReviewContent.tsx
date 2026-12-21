@@ -4,7 +4,6 @@ import { useEffect, useRef, useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import type {
   AdminProviderReview,
-  AdminVerificationDocument,
   VerificationCaseActionCode,
 } from '@homeservicemarketplace/contracts';
 import { useEvidenceDownload } from '../../admin-verification/evidence/useEvidenceDownload';
@@ -22,6 +21,10 @@ import { verificationReasonLabel } from '../evidence/verification-reason-labels'
 import {
   awaitingIdentityProcessing,
   canOpenIdentityDocument,
+  inspectionKey,
+  manualReviewStatus,
+  matchesIdentityRequirement,
+  requiredIdentityDocuments,
   IDENTITY_REVIEW_GUIDANCE,
   type IdentityReviewStep,
 } from '../identity-review-guidance';
@@ -31,21 +34,6 @@ import {
   evidenceConflictReason,
   type EvidenceConflictReason,
 } from '../evidence/evidence-review-copy';
-
-function inspectionKey(caseId: string, document: AdminVerificationDocument) {
-  return JSON.stringify([
-    caseId,
-    document.id,
-    document.uploadedAt,
-    document.scanState,
-    document.viewable,
-    document.detectedMimeType,
-    document.sizeBytes,
-    document.retentionState,
-    document.evidenceDeletedAt,
-    document.supersededAt,
-  ]);
-}
 
 export function IdentityReviewContent({
   nextStep,
@@ -77,8 +65,12 @@ export function IdentityReviewContent({
   const guidance = IDENTITY_REVIEW_GUIDANCE[lang];
   const evidence = useEvidenceDownload();
   const previewOpenerRef = useRef<HTMLButtonElement | null>(null);
-  const [previewId, setPreviewId] = useState<string | null>(null);
-  const previewDocument = kase?.documents.find((document) => document.id === previewId);
+  const [previewKey, setPreviewKey] = useState<string | null>(null);
+  const previewDocument = kase?.documents.find(
+    (document) => inspectionKey(kase.id, document) === previewKey,
+  );
+  const manualPreview =
+    kase && previewDocument ? manualReviewStatus(kase, previewDocument) : undefined;
   const openerRef = useRef<HTMLButtonElement | null>(null);
   const [chosen, setChosen] = useState<{
     caseId: string;
@@ -107,15 +99,7 @@ export function IdentityReviewContent({
     resetSubmissionRequest();
   }, [submissionCycle, resetSubmissionRequest]);
   const currentDocuments = kase?.documents.filter((document) => !document.supersededAt) ?? [];
-  const requiredDocuments = currentDocuments.filter(
-    (document) =>
-      !kase?.requirements.length ||
-      kase.requirements.some(
-        (requirement) =>
-          requirement.kind === document.kind &&
-          requirement.serviceCategoryId === document.serviceCategoryId,
-      ),
-  );
+  const requiredDocuments = kase ? requiredIdentityDocuments(kase) : [];
   const requiresDocumentInspection = requiredDocuments.length > 0;
   // Only the server can authorize an approval under a pinned policy with no
   // document requirements. Missing evidence for a required slot still fails
@@ -126,29 +110,30 @@ export function IdentityReviewContent({
     !currentDocuments.length &&
     kase.availableActions.includes('approve');
   const requiredReady =
-    requiredDocuments.every(canOpenIdentityDocument) &&
+    requiredDocuments.every(
+      (document) =>
+        canOpenIdentityDocument(document) ||
+        (kase && manualReviewStatus(kase, document) === 'CONFIRMED'),
+    ) &&
     (kase?.requirements.every((requirement) =>
-      requiredDocuments.some(
-        (document) =>
-          document.kind === requirement.kind &&
-          document.serviceCategoryId === requirement.serviceCategoryId,
-      ),
+      requiredDocuments.some((document) => matchesIdentityRequirement(document, requirement)),
     ) ??
       false);
   const evidenceKeys = kase
     ? requiredDocuments.map((document) => inspectionKey(kase.id, document)).sort()
     : [];
   const evidenceSignature = JSON.stringify(evidenceKeys);
+  const canInspect = review.permissions.canViewEvidence && review.permissions.canDecide;
   const inspectedAll =
-    review.permissions.canViewEvidence &&
+    canInspect &&
     requiredReady &&
     !!kase &&
     ['SUBMITTED', 'IN_REVIEW'].includes(kase.state) &&
     evidenceKeys.every((key) => inspected.has(key));
-  const [previousCanView, setPreviousCanView] = useState(review.permissions.canViewEvidence);
-  if (previousCanView !== review.permissions.canViewEvidence) {
-    setPreviousCanView(review.permissions.canViewEvidence);
-    if (!review.permissions.canViewEvidence) setInspected(new Set());
+  const [previousCanView, setPreviousCanView] = useState(canInspect);
+  if (previousCanView !== canInspect) {
+    setPreviousCanView(canInspect);
+    if (!canInspect) setInspected(new Set());
   }
   useEffect(() => {
     const clear = () => setInspected(new Set());
@@ -291,6 +276,11 @@ export function IdentityReviewContent({
               ? guidance.reviewWithoutDocuments
               : guidance[nextStep]}
           </p>
+          {['scannerOff', 'scanFailed', 'manualUnsupported'].includes(nextStep) && (
+            <a className="ar-button" href="/admin/settings#identity-scan">
+              {guidance.settings}
+            </a>
+          )}
           {processing && (
             <button
               type="button"
@@ -338,12 +328,13 @@ export function IdentityReviewContent({
             lang={lang}
             currentDocuments={currentDocuments}
             canView={review.permissions.canViewEvidence}
+            canInspect={canInspect}
             readOnly={readOnly}
             documentsNotRequired={documentsNotRequired}
             inspected={(document) => inspected.has(inspectionKey(kase.id, document))}
             onPreview={(document, opener) => {
               previewOpenerRef.current = opener;
-              setPreviewId(document.id);
+              setPreviewKey(inspectionKey(kase.id, document));
             }}
             onDownload={evidence.open}
           />
@@ -354,6 +345,7 @@ export function IdentityReviewContent({
           )}
           {kase.submissionRequest &&
             !processing &&
+            !['manual', 'manualUnsupported'].includes(nextStep) &&
             (kase.state === 'DRAFT' || kase.state === 'ACTION_REQUIRED') &&
             (kase.submissionRequest.canRequest ||
               kase.submissionRequest.requestedAt ||
@@ -445,16 +437,22 @@ export function IdentityReviewContent({
           </details>
         </>
       )}
-      {previewDocument && (
+      {kase && previewDocument && (
         <IdentityEvidenceViewer
-          key={inspectionKey(kase!.id, previewDocument)}
+          key={previewKey}
           document={previewDocument}
-          allowed={review.permissions.canViewEvidence && canOpenIdentityDocument(previewDocument)}
+          allowed={
+            review.permissions.canViewEvidence &&
+            (canOpenIdentityDocument(previewDocument) || (!!manualPreview && canInspect))
+          }
+          readOnly={readOnly}
+          manualReview={manualPreview}
+          onManualConfirmed={onChanged}
           lang={lang}
-          onClose={() => setPreviewId(null)}
+          onClose={() => setPreviewKey(null)}
           openerRef={previewOpenerRef}
           onRendered={() => {
-            const key = inspectionKey(kase!.id, previewDocument);
+            const key = inspectionKey(kase.id, previewDocument);
             setInspected((current) => (current.has(key) ? current : new Set([...current, key])));
           }}
         />

@@ -103,6 +103,7 @@ export interface ProviderVerificationCase {
  *   REJECTED     refused before scanning (format, size, truncation)
  */
 export interface ProviderVerificationDocument {
+  manualReview?: 'AVAILABLE' | 'CONFIRMED';
   id: string;
   kind: VerificationDocumentKindCode;
   serviceCategoryId: string | null;

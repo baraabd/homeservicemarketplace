@@ -1362,6 +1362,7 @@ enum AuditEventType {
   // two facts an auditor searches for by name, and a single event type would
   // bury the second inside the metadata of the first.
   VERIFICATION_EVIDENCE_SCAN_CLEARED
+  VERIFICATION_IMAGE_REVIEWED
   VERIFICATION_EVIDENCE_SCAN_QUARANTINED
   /// The scanner errored. Nobody judged the file.
   VERIFICATION_EVIDENCE_SCAN_FAILED
@@ -2797,6 +2798,10 @@ model VerificationDocument {
   /// satisfies.
   serviceCategoryId String?
   mediaAssetId      String                   @unique
+  /// A visual review of rendered pixels is independent of the malware verdict.
+  manualReviewedAt  DateTime?
+  manualReviewerId  String?
+  manualReviewAssetId String?
   /// What the document says about itself, if the reviewer records it. Never
   /// an identity NUMBER — those are not stored (ADR 0009).
   expiresOn         DateTime?

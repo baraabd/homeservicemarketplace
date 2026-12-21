@@ -5,6 +5,11 @@ import {
   type CandidatePolicy,
 } from '../../provider/verification/policy/requirement-resolver';
 
+import {
+  manualMediaSelect,
+  manualDocumentSelect,
+  resolveManualReviews,
+} from '../../provider/verification/media/manual-identity-policy';
 import { AppError } from '../../../shared/errors/app-error';
 import { readProviderReviewSnapshot } from '../../provider/onboarding/review/provider-review-snapshot';
 
@@ -75,23 +80,13 @@ export class AdminProviderReviewRepository {
               orderBy: { id: 'asc' },
               select: {
                 id: true,
-                kind: true,
-                serviceCategoryId: true,
-                supersededAt: true,
-                expiresOn: true,
+                ...manualDocumentSelect,
                 updatedAt: true,
                 mediaAsset: {
                   select: {
+                    ...manualMediaSelect,
                     id: true,
                     storageKey: true,
-                    sizeBytes: true,
-                    scanState: true,
-                    visibility: true,
-                    deletedAt: true,
-                    erasureStartedAt: true,
-                    retainUntil: true,
-                    uploadCompletedAt: true,
-                    sha256: true,
                     updatedAt: true,
                   },
                 },
@@ -104,7 +99,19 @@ export class AdminProviderReviewRepository {
     if (!profile) throw new AppError('NOT_FOUND', 'Provider profile not found.', 404);
     const current = await readProviderReviewSnapshot(db, providerProfileId);
     if (!current) throw new AppError('NOT_FOUND', 'Provider profile not found.', 404);
-    const verificationCase = profile.verificationCases.at(0) ?? null;
+    const latest = profile.verificationCases.at(0);
+    const manual = latest
+      ? await resolveManualReviews(db, latest.id, profile.userId, latest.documents)
+      : null;
+    const verificationCase = latest
+      ? {
+          ...latest,
+          documents: latest.documents.map((doc) => ({
+            ...doc,
+            manuallyReviewed: manual?.states.get(doc.mediaAssetId) === 'CONFIRMED',
+          })),
+        }
+      : null;
     // Old cases did not stamp their selected trade scope. Reconstruct ONLY at
     // the original instant, never against today's policies. The policy layer
     // accepts this proof only if every pinned version and requirement matches.

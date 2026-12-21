@@ -133,9 +133,14 @@ export class EvidenceAvailabilityService {
       input.documents.find((document) => evidenceSatisfiesRequirement(document, requirement, now)),
     );
     if (documents.some((document) => !document)) {
-      throw new AppError('CONFLICT', 'Current clean evidence is required before approval.', 409, {
-        reason: 'EVIDENCE_NOT_READY',
-      });
+      throw new AppError(
+        'CONFLICT',
+        'Current reviewed evidence is required before approval.',
+        409,
+        {
+          reason: 'EVIDENCE_NOT_READY',
+        },
+      );
     }
     return [...new Map(documents.map((document) => [document!.id, document!])).values()];
   }
@@ -156,6 +161,7 @@ export class EvidenceAvailabilityService {
             .map((document) => ({
               id: document.id,
               assetId: document.mediaAsset!.id,
+              manuallyReviewed: document.manuallyReviewed === true,
               storageKey: document.mediaAsset!.storageKey,
               sizeBytes: document.mediaAsset!.sizeBytes,
               sha256: document.mediaAsset!.sha256,

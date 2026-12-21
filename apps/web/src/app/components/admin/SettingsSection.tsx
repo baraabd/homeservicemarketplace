@@ -9,6 +9,8 @@ import type {
 import { useAdminSettings, useUpdateAdminSettings } from '../../hooks/admin/useAdminSettings';
 import { extractAuthError } from '../../../lib/auth-errors';
 import { AuthChannelSetting } from './AuthChannelSetting';
+import '../../features/admin-verification/components/admin-identity-cases.css';
+import { IdentityScanSettings } from '../../features/admin-verification/scanner/IdentityScanSettings';
 
 // Sprint 6.5 — extracted, real, API-driven Settings section.
 // Replaces the prior PricingSettingsSection that used setTimeout(500)
@@ -123,6 +125,7 @@ export function SettingsSection({ lang }: { lang: string }) {
 
   return (
     <div className="admin-review ar-stack">
+      <IdentityScanSettings lang={lang} />
       <Link to="/admin/settings/technical-team" className="ar-card ar-settings-link">
         <ShieldCheck size={24} aria-hidden />
         <div className="ar-stack">

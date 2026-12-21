@@ -81,7 +81,11 @@ export class JoiningIdentityService implements OutboxHandler {
   async handle(event: OutboxEvent, tx: PrismaTx) {
     const payload = event.payload as { caseId?: unknown; scanState?: unknown } | null;
     if (payload?.scanState !== 'CLEAN' || typeof payload.caseId !== 'string') return;
-    const caseId = payload.caseId;
+    await this.resumeSubmission(tx, payload.caseId);
+  }
+
+  /** Only the provider's existing, still-current joining intent can submit a draft. */
+  async resumeSubmission(tx: PrismaTx, caseId: string) {
     // Follow the wizard lock order so withdrawal cannot race a late scan.
     await tx.$queryRaw`SELECT p.id FROM "ProviderProfile" p JOIN "VerificationCase" c ON c."providerProfileId"=p.id WHERE c.id=${caseId} FOR UPDATE OF p`;
     await tx.$queryRaw`SELECT id FROM "VerificationCase" WHERE id = ${caseId} FOR UPDATE`;

@@ -7,6 +7,12 @@ import type {
 import { useLang } from '../../../i18n/LanguageContext';
 import { ACTION_LABEL, REASONS, needsCaseReason } from '../copy/case-actions';
 import { UI } from '../copy/verification-copy';
+import {
+  IDENTITY_REVIEW_GUIDANCE,
+  inspectionKey,
+  manualReviewStatus,
+  requiredIdentityDocuments,
+} from '../../admin-provider-review/identity-review-guidance';
 import { verificationReasonLabel } from '../../admin-provider-review/evidence/verification-reason-labels';
 
 // Sprint 9B.12 — the verification-CASE actions.
@@ -49,6 +55,8 @@ export interface CaseActionsPanelProps {
     expectedState: string;
   }) => Promise<unknown>;
   pending?: boolean;
+  /** Sanitized image previews actually rendered during this visit. */
+  inspected?: ReadonlySet<string>;
   /** Stale data can remain visible during recovery, but cannot authorize a decision. */
   readOnly?: boolean;
   /** Manual recovery starts a new review even if the lifecycle state stayed the same. */
@@ -62,6 +70,7 @@ export function CaseActionsPanel({
   verificationCase: kase,
   onRun,
   pending = false,
+  inspected,
   readOnly = false,
   reviewVersion = 0,
   errorStatus = null,
@@ -75,6 +84,7 @@ export function CaseActionsPanel({
     action: VerificationCaseActionCode;
     expectedState: string;
     reviewVersion: number;
+    manualSignature: string;
   } | null>(null);
   const [reasonCode, setReasonCode] = useState('');
   const [note, setNote] = useState('');
@@ -85,12 +95,31 @@ export function CaseActionsPanel({
   const [submitting, setSubmitting] = useState(false);
   const [reloading, setReloading] = useState(false);
   const actions = kase.availableActions ?? [];
+  const submissionRequired =
+    kase.scanMode !== 'MANUAL'
+      ? t.notSubmitted
+      : lang === 'ar'
+        ? 'يلزم إرسال ملف الهوية للمراجعة قبل الاعتماد النهائي.'
+        : 'The identity case must be submitted before final approval.';
+  const manualDocuments =
+    kase.scanMode === 'MANUAL'
+      ? requiredIdentityDocuments(kase).filter((doc) => doc.scanState !== 'CLEAN')
+      : [];
+  const manualSignature = JSON.stringify(
+    manualDocuments.map((doc) => inspectionKey(kase.id, doc)).sort(),
+  );
+  const inspectionMissing = manualDocuments.some(
+    (doc) =>
+      manualReviewStatus(kase, doc) !== 'CONFIRMED' || !inspected?.has(inspectionKey(kase.id, doc)),
+  );
   const selectionCurrent =
     !!chosen &&
     chosen.caseId === kase.id &&
     chosen.expectedState === kase.state &&
     chosen.reviewVersion === reviewVersion &&
-    actions.includes(chosen.action);
+    actions.includes(chosen.action) &&
+    (chosen.action !== 'approve' ||
+      (!inspectionMissing && chosen.manualSignature === manualSignature));
   const busy = pending || submitting || reloading;
   const decisionBlocked = readOnly || busy || errorStatus !== null;
 
@@ -208,6 +237,11 @@ export function CaseActionsPanel({
         </p>
       )}
 
+      {inspectionMissing && actions.includes('approve') && (
+        <p id="case-inspection-hint" className="ar-muted">
+          {IDENTITY_REVIEW_GUIDANCE[lang].inspectBeforeApproval}
+        </p>
+      )}
       {actions.length === 0 ? (
         <p data-testid="case-actions-none" className="text-sm text-slate-600 dark:text-slate-300">
           {/* The server said WHY, in a stable code. Rendering the reason beats
@@ -217,7 +251,7 @@ export function CaseActionsPanel({
             : kase.blockedReason === 'TERMINAL_STATE'
               ? t.terminalState
               : kase.blockedReason === 'NOT_SUBMITTED'
-                ? t.notSubmitted
+                ? submissionRequired
                 : t.noActions}
         </p>
       ) : (
@@ -227,11 +261,20 @@ export function CaseActionsPanel({
               key={action}
               type="button"
               data-testid={`case-action-${action}`}
-              disabled={decisionBlocked}
+              disabled={decisionBlocked || (action === 'approve' && inspectionMissing)}
+              aria-describedby={
+                action === 'approve' && inspectionMissing ? 'case-inspection-hint' : undefined
+              }
               onClick={(e) => {
-                if (decisionBlocked) return;
+                if (decisionBlocked || (action === 'approve' && inspectionMissing)) return;
                 openerRef.current = e.currentTarget;
-                setChosen({ caseId: kase.id, action, expectedState: kase.state, reviewVersion });
+                setChosen({
+                  caseId: kase.id,
+                  action,
+                  expectedState: kase.state,
+                  reviewVersion,
+                  manualSignature,
+                });
                 setReasonCode('');
                 setNote('');
                 setValidationError(null);

@@ -2,6 +2,7 @@ import type {
   AdminProviderReview,
   AdminVerificationCase,
   AdminVerificationDocument,
+  AdminVerificationRequirement,
 } from '@homeservicemarketplace/contracts';
 
 export const IDENTITY_SCAN_REFRESH_MS = 5_000;
@@ -24,10 +25,81 @@ function isCurrentEvidence(document: AdminVerificationDocument) {
   return !document.supersededAt && retained(document);
 }
 
+export function matchesIdentityRequirement(
+  document: AdminVerificationDocument,
+  requirement: AdminVerificationRequirement,
+) {
+  return (
+    document.kind === requirement.kind &&
+    document.serviceCategoryId === requirement.serviceCategoryId
+  );
+}
+
+export function requiredIdentityDocuments(kase: AdminVerificationCase) {
+  return kase.documents.filter(
+    (document) =>
+      !document.supersededAt &&
+      (!kase.requirements.length ||
+        kase.requirements.some((requirement) => matchesIdentityRequirement(document, requirement))),
+  );
+}
+
+// Preview confirmation does not replace the image. Keep the inspection only
+// for the same case, document, presentation type and lifecycle facts.
+export function inspectionKey(caseId: string, document: AdminVerificationDocument) {
+  return JSON.stringify([
+    caseId,
+    document.id,
+    document.uploadedAt,
+    document.scanState,
+    document.viewable,
+    Boolean(document.manualReview),
+    document.detectedMimeType,
+    document.sizeBytes,
+    document.retentionState,
+    document.evidenceDeletedAt,
+    document.supersededAt,
+  ]);
+}
+
+/** Manual mode excludes only current ID photos from the ClamAV worker.
+ * Other uploads on the same case (e.g. registration PDFs) still get scanned. */
+export function usesManualImageQueue(
+  kase: AdminVerificationCase,
+  document: AdminVerificationDocument,
+) {
+  return (
+    kase.scanMode === 'MANUAL' &&
+    isCurrentEvidence(document) &&
+    ['INDIVIDUAL_IDENTITY', 'AUTHORIZED_REPRESENTATIVE_IDENTITY'].includes(document.kind) &&
+    ['image/png', 'image/jpeg'].includes(document.detectedMimeType ?? '')
+  );
+}
+
+export function manualReviewStatus(
+  kase: AdminVerificationCase,
+  document: AdminVerificationDocument,
+): AdminVerificationDocument['manualReview'] {
+  if (
+    !usesManualImageQueue(kase, document) ||
+    kase.blockedReason === 'SELF_REVIEW' ||
+    !['DRAFT', 'ACTION_REQUIRED', 'SUBMITTED', 'IN_REVIEW', 'VERIFIED'].includes(kase.state) ||
+    (kase.state === 'VERIFIED' && document.manualReview !== 'CONFIRMED') ||
+    document.serviceCategoryId !== null ||
+    document.viewable ||
+    !['PENDING', 'SCAN_FAILED'].includes(document.scanState)
+  )
+    return undefined;
+  const status = document.manualReview;
+  return status === 'CONFIRMED' || status === 'AVAILABLE' ? status : undefined;
+}
+
 /** Refresh metadata only. Back off during service outages and automatic retries. */
 export function identityScanRefreshInterval(kase?: AdminVerificationCase | null): number | false {
   if (!kase) return false;
-  const current = kase.documents.filter(isCurrentEvidence);
+  const current = kase.documents.filter(
+    (doc) => isCurrentEvidence(doc) && !usesManualImageQueue(kase, doc),
+  );
   if (current.some((document) => document.scanState === 'PENDING')) {
     return kase.scanWorkerEnabled === false ? IDENTITY_RETRY_REFRESH_MS : IDENTITY_SCAN_REFRESH_MS;
   }
@@ -41,6 +113,8 @@ export type IdentityReviewStep =
   | 'start'
   | 'permission'
   | 'selfReview'
+  | 'manual'
+  | 'manualUnsupported'
   | 'scannerOff'
   | 'scanning'
   | 'scanFailed'
@@ -54,6 +128,49 @@ export type IdentityReviewStep =
   | 'restart'
   | 'renew';
 
+function requiredEvidenceStatus(kase: AdminVerificationCase) {
+  const current = kase.documents.filter(isCurrentEvidence);
+  // The admin checklist's `satisfied` means received, not scan-cleared.
+  // A manual inspection has its own status and never grants access to the original.
+  const outstanding = kase.requirements.filter(
+    (requirement) =>
+      !requirement.satisfied ||
+      !current.some(
+        (document) =>
+          matchesIdentityRequirement(document, requirement) &&
+          (document.scanState === 'CLEAN' || manualReviewStatus(kase, document) === 'CONFIRMED'),
+      ),
+  );
+  // An older draft can contain documents before a requirements snapshot is pinned.
+  const unpinned = kase.state === 'DRAFT' && !kase.requirements.length;
+  const blocking = current.filter((document) =>
+    unpinned
+      ? document.scanState !== 'CLEAN' && manualReviewStatus(kase, document) !== 'CONFIRMED'
+      : outstanding.some((requirement) => matchesIdentityRequirement(document, requirement)),
+  );
+  return { outstanding, blocking };
+}
+
+export function manualReviewStep(
+  kase: AdminVerificationCase,
+  { blocking } = requiredEvidenceStatus(kase),
+) {
+  if (kase.scanMode === 'MANUAL') {
+    if (blocking.some((doc) => manualReviewStatus(kase, doc) === 'AVAILABLE')) return 'manual';
+    if (
+      blocking.some(
+        (doc) =>
+          ['PENDING', 'SCAN_FAILED'].includes(doc.scanState) &&
+          (usesManualImageQueue(kase, doc) || kase.scanWorkerEnabled !== true) &&
+          manualReviewStatus(kase, doc) !== 'CONFIRMED',
+      )
+    ) {
+      return 'manualUnsupported';
+    }
+  }
+  return undefined;
+}
+
 /** Explain the next actor from server facts. This never grants an action. */
 export function identityReviewStep(review: AdminProviderReview): IdentityReviewStep {
   const kase = review.verification;
@@ -64,27 +181,10 @@ export function identityReviewStep(review: AdminProviderReview): IdentityReviewS
   if (kase.state === 'VERIFIED') return 'verified';
   if (kase.state === 'REJECTED') return 'restart';
   if (kase.state === 'EXPIRED') return 'renew';
-  const current = kase.documents.filter(isCurrentEvidence);
-  // The admin checklist's `satisfied` means received, not scan-cleared.
-  // Explain readiness only when each required slot also has current CLEAN
-  // evidence. This does not offer or authorize any server command.
-  const outstanding = kase.requirements.filter(
-    (requirement) =>
-      !requirement.satisfied ||
-      !current.some(
-        (document) =>
-          document.kind === requirement.kind &&
-          document.serviceCategoryId === requirement.serviceCategoryId &&
-          document.scanState === 'CLEAN',
-      ),
-  );
-  const blocking = current.filter((document) =>
-    outstanding.some(
-      (requirement) =>
-        requirement.kind === document.kind &&
-        requirement.serviceCategoryId === document.serviceCategoryId,
-    ),
-  );
+  const evidence = requiredEvidenceStatus(kase);
+  const { outstanding, blocking } = evidence;
+  const manual = manualReviewStep(kase, evidence);
+  if (manual) return manual;
   // An unrelated optional upload must not hide the submission step when
   // every required slot has cleared evidence.
   if (
@@ -116,6 +216,7 @@ type GuidanceCopy = Record<IdentityReviewStep, string> & {
   otherActions: string;
   reverifyWarning: string;
   refreshScan: string;
+  settings: string;
   inspected: string;
   decision: string;
   identityDecision: string;
@@ -135,15 +236,20 @@ type GuidanceCopy = Record<IdentityReviewStep, string> & {
 export const IDENTITY_REVIEW_GUIDANCE: Record<'en' | 'ar', GuidanceCopy> = {
   en: {
     title: 'Next step for identity review',
+    settings: 'Identity scan settings',
+    manual:
+      'Open each image and confirm it is legible and matches the provider. Identity approval is a separate step after submission.',
+    manualUnsupported:
+      'This file is unavailable for manual review. Only eligible JPEG and PNG identity photos can be previewed. Other documents require ClamAV.',
     queued:
-      'The file passed the safety check. The provider already requested submission. This page will update once the submission is processed.',
+      'The provider already requested submission. This page will update once the submission is processed.',
     otherActions: 'Other identity actions',
     reverifyWarning:
       'This ends the current case and requires a new submission. It does not retry the safety check.',
     refreshScan: 'Refresh scan status',
     inspected: 'Preview opened',
     scannerOff:
-      'Automatic safety checks are disabled on this server. Ask technical support to enable scanning. Keep the existing upload. Preview and download stay locked until it passes.',
+      'Automatic safety checks are disabled on this server. An authorized administrator can select manual image review in settings or configure ClamAV. No new upload is needed.',
     start:
       'The provider needs to open Identity verification and upload the required documents, then send them for review.',
     permission:
@@ -191,15 +297,19 @@ export const IDENTITY_REVIEW_GUIDANCE: Record<'en' | 'ar', GuidanceCopy> = {
   },
   ar: {
     title: 'الخطوة التالية لمراجعة الهوية',
-    queued:
-      'اجتاز الملف فحص الأمان. طلب المهني إرساله بالفعل وستتحدّث الصفحة تلقائيًا عند اكتمال الإرسال.',
+    settings: 'إعدادات فحص الهوية',
+    manual:
+      'افتح كل صورة وأكّد وضوحها ومطابقتها لبيانات المهني. يمكنك اعتماد الهوية في خطوة مستقلة بعد إرسال الطلب للمراجعة.',
+    manualUnsupported:
+      'لا تتوفر معاينة يدوية لهذا الملف. تقتصر المعاينة على صور الهوية المؤهلة بصيغة JPEG أو PNG. تتطلب بقية الوثائق فحص ClamAV.',
+    queued: 'طلب المهني إرسال الوثائق بالفعل وستتحدّث الصفحة تلقائيًا عند اكتمال الإرسال.',
     otherActions: 'إجراءات أخرى للهوية',
     reverifyWarning:
       'سيُنهي هذا الإجراء الملف الحالي ويتطلّب إرسال ملف جديد. لن يُعيد فحص الوثيقة.',
     refreshScan: 'تحديث حالة الفحص',
     inspected: 'تم فتح المعاينة',
     scannerOff:
-      'الفحص الآلي غير مفعّل على هذا الخادم. اطلب من الدعم التقني تفعيل خدمة الفحص. لا حاجة إلى رفع الملف مجددًا. يظل العرض والتنزيل مقفلين حتى يجتاز الملف الفحص.',
+      'الفحص الآلي غير مفعّل على هذا الخادم. يمكن للمسؤول المخوّل اختيار المراجعة اليدوية للصور من الإعدادات أو تجهيز خدمة ClamAV. لا حاجة إلى رفع الملف مجددًا.',
     start: 'على المهني فتح توثيق الهوية ورفع الوثائق المطلوبة ثم إرسالها للمراجعة.',
     permission:
       'لا يملك حسابك صلاحية إكمال مراجعة الهوية. يجب أن يفتح الوثائق مراجع مخوّل ويسجّل القرار.',

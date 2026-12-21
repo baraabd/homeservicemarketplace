@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import MockAdapter from 'axios-mock-adapter';
 import { MemoryRouter } from 'react-router';
@@ -76,6 +76,7 @@ afterEach(() => {
   cleanup();
   qc.clear();
   mock.restore();
+  vi.unstubAllGlobals();
   vi.useRealTimers();
 });
 
@@ -85,7 +86,7 @@ async function tick(ms: number) {
   });
 }
 
-async function setup() {
+async function setup(step = 'scanning') {
   render(
     <MemoryRouter>
       <QueryClientProvider client={qc}>
@@ -96,7 +97,7 @@ async function setup() {
     </MemoryRouter>,
   );
   await tick(10);
-  expect(screen.getByTestId('review-identity-next-step')).toHaveAttribute('data-step', 'scanning');
+  expect(screen.getByTestId('review-identity-next-step')).toHaveAttribute('data-step', step);
   fireEvent.change(screen.getByTestId('review-private-note'), {
     target: { value: 'Keep this private review note' },
   });
@@ -222,4 +223,69 @@ it('backs off after a failed scan and refreshes the status without resending the
   expect(screen.getByTestId('review-identity-next-step')).toHaveAttribute('data-step', 'submit');
   expect(mock.history.get.filter((request) => request.url === PATH)).toHaveLength(3);
   expect(mock.history.post).toHaveLength(0);
+});
+
+it('refreshes a manually reviewed joining draft and waits for an explicit identity decision', async () => {
+  const preview = '/v1/admin/verification/documents/document-1/manual-preview';
+  const confirm = '/v1/admin/verification/documents/document-1/manual-confirm';
+  const approve = '/v1/admin/verification/cases/case-1/approve';
+  vi.stubGlobal(
+    'URL',
+    class extends URL {
+      static createObjectURL = vi.fn(() => 'blob:manual-preview');
+      static revokeObjectURL = vi.fn();
+    },
+  );
+  const initial = review.verification!;
+  initial.scanMode = 'MANUAL';
+  initial.scanWorkerEnabled = false;
+  initial.documents[0].manualReview = 'AVAILABLE';
+  mock.onGet(preview).reply(200, new Blob(['preview'], { type: 'image/jpeg' }));
+  mock.onPost(confirm).reply(() => {
+    review = {
+      ...review,
+      verification: {
+        ...initial,
+        state: 'SUBMITTED',
+        submittedAt: STAMP,
+        blockedReason: null,
+        documents: [{ ...initial.documents[0], manualReview: 'CONFIRMED' }],
+        availableActions: ['approve'],
+      },
+    };
+    return [200, { confirmed: true }];
+  });
+  mock.onPost(approve).reply(() => {
+    review = {
+      ...review,
+      verification: { ...review.verification!, state: 'VERIFIED', availableActions: [] },
+    };
+    return [200, { caseId: initial.id, state: 'VERIFIED', changed: true, availableActions: [] }];
+  });
+
+  await setup('manual');
+  await tick(IDENTITY_SCAN_REFRESH_MS * 3);
+  expect(mock.history.get.filter((request) => request.url === PATH)).toHaveLength(1);
+  fireEvent.click(screen.getByTestId('review-evidence-document-1'));
+  await tick(10);
+  fireEvent.load(screen.getByTestId('identity-evidence-image'));
+  fireEvent.click(screen.getByTestId('identity-manual-confirm'));
+  await tick(20);
+  expect(mock.history.get.filter((request) => request.url === PATH)).toHaveLength(2);
+  expect(screen.getByTestId('review-identity-next-step')).toHaveAttribute('data-step', 'review');
+  expect(screen.getByTestId('review-private-note')).toHaveValue('Keep this private review note');
+  expect(mock.history.post.map((request) => request.url)).toEqual([confirm]);
+  expect(screen.getByTestId('review-case-approve')).toBeEnabled();
+
+  fireEvent.click(screen.getByTestId('review-case-approve'));
+  fireEvent.click(screen.getByTestId('review-identity-inspection-confirm'));
+  fireEvent.change(within(screen.getByRole('dialog')).getByRole('combobox'), {
+    target: { value: 'DOCUMENTS_COMPLETE_AND_LEGIBLE' },
+  });
+  fireEvent.click(screen.getByTestId('review-case-confirm'));
+  await tick(20);
+  expect(mock.history.post.map((request) => request.url)).toEqual([confirm, approve]);
+  expect(mock.history.get.filter((request) => request.url === preview)).toHaveLength(1);
+  expect(mock.history.get.some((request) => request.url?.endsWith('/content'))).toBe(false);
+  expect(screen.getByTestId('review-identity-next-step')).toHaveAttribute('data-step', 'verified');
 });

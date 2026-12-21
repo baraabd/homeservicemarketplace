@@ -199,9 +199,10 @@ export function ProviderStatusCentreScreen() {
         return { status: copy.valueScanning, tone: 'waiting', needsProviderAttention: false };
       case 'SCAN_RETRY_PENDING':
         return { status: copy.valueScanRetry, tone: 'waiting', needsProviderAttention: false };
+      case 'MANUAL_PENDING':
       case 'SUBMISSION_QUEUED':
         return {
-          status: STATE_COPY[lang].SUBMISSION_QUEUED.title,
+          status: STATE_COPY[lang][verificationView.state].title,
           tone: 'waiting',
           needsProviderAttention: false,
         };
@@ -273,7 +274,8 @@ export function ProviderStatusCentreScreen() {
     !unavailable && (verificationAxis.needsProviderAttention || applicationNeedsAction);
   const supportNeeded =
     !unavailable &&
-    (verificationView.state === 'SCANNING' ||
+    (verificationView.state === 'MANUAL_PENDING' ||
+      verificationView.state === 'SCANNING' ||
       verificationView.state === 'SCAN_RETRY_PENDING' ||
       noDocumentWorkAccess ||
       (verificationView.state === 'VERIFIED_NO_ACCESS' && !applicationNext) ||

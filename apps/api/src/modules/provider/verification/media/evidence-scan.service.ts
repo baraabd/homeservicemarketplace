@@ -13,7 +13,9 @@ import {
 } from '../../../../infrastructure/storage/restricted-object-storage.port';
 import { VerificationSettingsService } from '../verification-settings.service';
 import { MALWARE_SCANNER_PORT, MalwareScannerPort } from './malware-scanner.port';
-import { matchesStoredEvidence, withStorageDeadline } from './evidence-storage';
+import { readIdentityScanMode } from './identity-scan-mode';
+import { MANUAL_IDENTITY_KINDS, MANUAL_IMAGE_TYPES } from './manual-identity-policy';
+import { readStoredEvidence } from './evidence-storage';
 import { validateEvidenceBytes } from './evidence-validation';
 import { decideScanWrite, evidenceScanKey, type PersistedScanState } from './scan-decision';
 
@@ -113,9 +115,30 @@ export class EvidenceScanService {
     const limit = Math.min(Math.max(1, options.limit ?? DEFAULT_BATCH), MAX_BATCH);
     const retryBefore = new Date(now.getTime() - RETRY_AFTER_SECONDS * 1000);
 
+    const mode = await readIdentityScanMode(this.prisma.client);
     const candidates = (await this.prisma.client.mediaAsset.findMany({
       where: {
         visibility: 'RESTRICTED',
+        // Exclude only the current identity images selected for visual review.
+        // PDFs, trade licences and unrelated uploads keep their own scan pipeline.
+        ...(mode === 'MANUAL'
+          ? {
+              NOT: {
+                AND: [
+                  { detectedMimeType: { in: [...MANUAL_IMAGE_TYPES] } },
+                  {
+                    verificationDocument: {
+                      is: {
+                        kind: { in: [...MANUAL_IDENTITY_KINDS] },
+                        serviceCategoryId: null,
+                        supersededAt: null,
+                      },
+                    },
+                  },
+                ],
+              },
+            }
+          : {}),
         purpose: null,
         deletedAt: null,
         erasureStartedAt: null,
@@ -211,7 +234,7 @@ export class EvidenceScanService {
     }
     let bytes: Buffer;
     try {
-      bytes = await this.readObject(asset);
+      bytes = await readStoredEvidence(this.objects, asset);
     } catch {
       await this.write(asset, 'SCAN_FAILED', attemptTime(), result, {
         reason: 'STORAGE_UNREADABLE',
@@ -266,21 +289,6 @@ export class EvidenceScanService {
 
     await this.write(asset, decision.next, attemptTime(), result, {
       signature: verdict.state === 'INFECTED' ? verdict.signature : undefined,
-    });
-  }
-
-  /** A stalled store must not strand every later document in the batch. */
-  private readObject(asset: ScannableAsset): Promise<Buffer> {
-    return withStorageDeadline(async (ownStream) => {
-      const stream = ownStream(
-        await this.objects.openReadStream(asset.storageKey, { sizeBytes: asset.sizeBytes }),
-      );
-      const chunks: Buffer[] = [];
-      const matches = await matchesStoredEvidence(stream, asset, (chunk) => {
-        chunks.push(Buffer.from(chunk));
-      });
-      if (!matches) throw new Error('evidence-content-mismatch');
-      return Buffer.concat(chunks);
     });
   }
 

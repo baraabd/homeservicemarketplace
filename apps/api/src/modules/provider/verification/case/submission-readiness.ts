@@ -8,6 +8,7 @@ import {
   providerActionIssues,
   type OnboardingCandidate,
 } from '../../onboarding/provider-onboarding.policy';
+import { hasReviewClearance } from './evidence-readiness';
 import { isLegalCaseTransition } from '../policy/case-transitions';
 import type { ResolvedRequirements } from '../policy/requirement-resolver';
 
@@ -67,6 +68,7 @@ export interface SubmissionReadiness {
 }
 
 interface HeldDocument {
+  manuallyReviewed?: boolean;
   kind: VerificationDocumentKind;
   serviceCategoryId: string | null;
   /** The scan state of the evidence behind it. */
@@ -109,10 +111,10 @@ export function assessSubmissionReadiness(input: {
       continue;
     }
 
-    // ANY clean copy satisfies. A provider whose first upload was corrupt and
+    // Any eligible, reviewed copy satisfies. A provider whose first upload was corrupt and
     // who successfully re-sent it is satisfied by the good one rather than
     // blocked by the corpse of the first attempt.
-    if (matching.some((doc) => doc.scanState === 'CLEAN')) continue;
+    if (matching.some((doc) => hasReviewClearance(doc.scanState, doc.manuallyReviewed))) continue;
 
     // Report the most advanced attempt, so "still scanning" wins over an
     // earlier rejection the provider has already replaced.

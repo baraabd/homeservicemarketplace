@@ -267,6 +267,22 @@
         }
       }
     },
+    "identity-scanner.yml": {
+      "triggers": ["pull_request"],
+      "jobs": {
+        "scanner": {
+          "owner": "Identity evidence screening",
+          "location": "ubuntu-latest",
+          "executes": "GitHub-hosted: ubuntu-latest",
+          "requiredOnFinalSha": false,
+          "services": [],
+          "containers": [],
+          "composeFiles": [],
+          "gates": [],
+          "notes": "Path-filtered smoke test. scripts/dev/clamav-local.cjs starts a disposable certificate issuer, ClamAV and a loopback mTLS gateway with infra/clamav-online/compose.yaml and compose.local.yaml. No storage credentials or deployment."
+        }
+      }
+    },
     "observability.yml": {
       "triggers": ["pull_request", "workflow_dispatch"],
       "jobs": {

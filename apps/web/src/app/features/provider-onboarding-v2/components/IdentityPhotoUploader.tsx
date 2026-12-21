@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { IdCard, LockKeyhole, RefreshCw } from 'lucide-react';
 import { EvidenceUploadFeedback } from '../../provider-verification/components/EvidenceUploadFeedback';
+import { providerDocumentState } from '../../provider-verification/verification-document';
 import { canPickIdentity, useEvidenceUpload } from '../../provider-verification/useEvidenceUpload';
 import { ProviderButton, ProviderCard } from '../../provider-ui';
 import {
@@ -10,7 +11,7 @@ import {
 } from '../../provider-verification/useVerificationCase';
 import {
   DOCUMENT_KIND_LABELS,
-  SCAN_STATE_LABELS,
+  DOCUMENT_STATUS_LABELS,
   STATE_COPY,
   UI_COPY,
 } from '../../provider-verification/copy/provider-verification-copy';
@@ -34,7 +35,10 @@ export function IdentityPhotoUploader({ lang, disabled }: { lang: Lang; disabled
     track: (work) => trackExternalWork(work, 'onboarding-identity'),
   });
   const busy = upload.progress !== null;
-  const saved = document?.scanState === 'CLEAN' && verificationCase?.state === 'DRAFT';
+  const saved =
+    document &&
+    (document.scanState === 'CLEAN' || !!document.manualReview) &&
+    verificationCase?.state === 'DRAFT';
   const showPicker = allowed && (!saved || document.id === replacingId);
 
   function status() {
@@ -48,9 +52,10 @@ export function IdentityPhotoUploader({ lang, disabled }: { lang: Lang; disabled
     }
     if (!target) return copy.notRequired;
     if (!document) return null;
-    if (document.scanState === 'CLEAN') return copy.scanned;
-    if (document.scanState === 'SCAN_FAILED') return ui.scanRetryNote;
-    return SCAN_STATE_LABELS[lang][document.scanState];
+    const state = providerDocumentState(document);
+    if (state === 'CLEAN') return copy.scanned;
+    if (state === 'SCAN_FAILED') return ui.scanRetryNote;
+    return DOCUMENT_STATUS_LABELS[lang][state];
   }
 
   return (

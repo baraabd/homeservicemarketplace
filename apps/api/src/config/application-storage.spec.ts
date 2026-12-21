@@ -39,7 +39,10 @@ describe('Private storage for all native application entry points', () => {
       EVIDENCE_SCAN_WORKER_ENABLED: 'true',
       CLAMAV_PORT: '443',
     });
-    expect(validate).toHaveBeenCalledWith('scanner.example.test', '/private');
+    expect(validate).toHaveBeenCalledWith('scanner.example.test', '/private', {
+      NODE_ENV: undefined,
+      APP_ENV: undefined,
+    });
     validate.mockRestore();
   });
   it('still rejects a test scanner in B2 development', () => {
@@ -91,6 +94,22 @@ describe('Private storage for all native application entry points', () => {
     '127.1',
   ])('rejects local or malformed endpoints %s', (host) => {
     expect(() => clamav.onlineScannerOptions(host, process.cwd())).toThrow('remote DNS');
+  });
+  it('refuses the reserved development identity without mTLS and in deployed profiles', () => {
+    for (const env of [
+      { NODE_ENV: 'production', APP_ENV: 'prod' },
+      { NODE_ENV: 'development', APP_ENV: 'staging' },
+      { NODE_ENV: 'development', APP_ENV: 'dev' },
+    ]) {
+      const values: Record<string, unknown> = {
+        ...env,
+        STORAGE_DRIVER: 's3',
+        CLAMAV_HOST: 'SCAN.HSM.TEST',
+      };
+      expect(
+        () => new ClamAvMalwareScanner({ get: (key: string) => values[key] } as never),
+      ).toThrow(/restricted to development|CLAMAV_TLS_DIR/u);
+    }
   });
   it('never sends bytes over plaintext when client credentials are missing or unreadable', () => {
     for (const dir of [undefined, 'relative-path', process.cwd()]) {

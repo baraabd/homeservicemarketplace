@@ -22,6 +22,19 @@ import type { VerificationViewState } from '../verification-view-state';
 export type { Lang };
 export { DOCUMENT_KIND_LABELS, SCAN_STATE_LABELS };
 
+export const DOCUMENT_STATUS_LABELS = {
+  en: {
+    ...SCAN_STATE_LABELS.en,
+    MANUAL_PENDING: 'Awaiting manual review',
+    MANUAL_CONFIRMED: 'Image reviewed manually',
+  },
+  ar: {
+    ...SCAN_STATE_LABELS.ar,
+    MANUAL_PENDING: 'بانتظار المراجعة اليدوية',
+    MANUAL_CONFIRMED: 'تمت مراجعة الصورة يدويًا',
+  },
+};
+
 export interface StateCopy {
   title: string;
   body: string;
@@ -68,6 +81,11 @@ export const STATE_COPY: Record<Lang, Record<VerificationViewState, StateCopy>> 
       body: 'Add the documents listed below. Photos taken on your phone are fine, as long as the whole document is readable.',
       cta: 'Add a document',
     },
+    MANUAL_PENDING: {
+      title: DOCUMENT_STATUS_LABELS.en.MANUAL_PENDING,
+      body: 'Your image is saved. Our team will check it manually. You can continue your application. Check here for any remaining steps after the review.',
+      cta: null,
+    },
     SCANNING: {
       title: 'We received your documents',
       body: 'No need to upload them again. This page updates automatically after the security check. If you attached them to your application, we will send them for review once all requirements are met.',
@@ -85,7 +103,7 @@ export const STATE_COPY: Record<Lang, Record<VerificationViewState, StateCopy>> 
     },
     SUBMISSION_QUEUED: {
       title: 'Sending your identity documents',
-      body: 'The security check passed. We are sending the documents you attached to your application for review. This page updates automatically.',
+      body: 'We are sending the documents you attached to your application for review. This page updates automatically.',
       cta: null,
     },
     READY_TO_SUBMIT: {
@@ -160,6 +178,11 @@ export const STATE_COPY: Record<Lang, Record<VerificationViewState, StateCopy>> 
       body: 'أضف المستندات المذكورة أدناه. الصور المأخوذة بهاتفك مقبولة، ما دام المستند كاملاً وواضحًا.',
       cta: 'إضافة مستند',
     },
+    MANUAL_PENDING: {
+      title: DOCUMENT_STATUS_LABELS.ar.MANUAL_PENDING,
+      body: 'حُفظت صورتك وسيراجعها فريقنا يدويًا. يمكنك متابعة طلب الانضمام والعودة هنا بعد المراجعة لاستكمال أي خطوات متبقية.',
+      cta: null,
+    },
     SCANNING: {
       title: 'استلمنا مستنداتك',
       body: 'لا حاجة إلى رفعها مجدداً. تتحدّث الحالة تلقائياً بعد الفحص الأمني. إذا أرفقتها بطلب الانضمام فسنرسلها للمراجعة بعد استيفاء المتطلبات.',
@@ -177,7 +200,7 @@ export const STATE_COPY: Record<Lang, Record<VerificationViewState, StateCopy>> 
     },
     SUBMISSION_QUEUED: {
       title: 'جارٍ إرسال وثائق الهوية',
-      body: 'اجتازت الوثائق فحص الأمان. نرسل الآن الوثائق التي أرفقتها بطلب الانضمام إلى فريق المراجعة. ستتحدّث الحالة تلقائيًا.',
+      body: 'نرسل الآن الوثائق التي أرفقتها بطلب الانضمام إلى فريق المراجعة. ستتحدّث الحالة تلقائيًا.',
       cta: null,
     },
     READY_TO_SUBMIT: {

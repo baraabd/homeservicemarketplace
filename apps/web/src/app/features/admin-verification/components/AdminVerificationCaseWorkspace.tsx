@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { AdminVerificationQueueItem } from '@homeservicemarketplace/contracts';
 
@@ -11,13 +11,20 @@ import {
   type CaseCommandInput,
 } from '../queue/verification-queue-api';
 import { useEvidenceDownload } from '../evidence/useEvidenceDownload';
-import { CaseActionsPanel } from './CaseActionsPanel';
+import { CaseActionsPanel, type CaseActionsPanelProps } from './CaseActionsPanel';
 import { VerificationEvidencePanel } from './VerificationEvidencePanel';
 import { VerificationQueuePanel } from './VerificationQueuePanel';
 import { WorkAccessPanel } from './WorkAccessPanel';
 import { verificationReasonLabel } from '../../admin-provider-review/evidence/verification-reason-labels';
 import { statusLabel } from '../../admin-provider-review/copy';
-import { identityScanRefreshInterval } from '../../admin-provider-review/identity-review-guidance';
+import { IdentityEvidenceViewer } from '../../admin-provider-review/evidence/IdentityEvidenceViewer';
+import { reviewQueryKey } from '../../admin-provider-review/api';
+import {
+  canOpenIdentityDocument,
+  identityScanRefreshInterval,
+  inspectionKey,
+  manualReviewStatus,
+} from '../../admin-provider-review/identity-review-guidance';
 
 // Sprint 9B.12 — the reviewer's workspace: queue on one side, the open case on
 // the other.
@@ -55,7 +62,6 @@ export function AdminVerificationCaseWorkspace({
   const [commandError, setCommandError] = useState<{ caseId: string; status: number } | null>(null);
   const [reviewVersions, setReviewVersions] = useState<Record<string, number>>({});
   const errorStatus = commandError?.caseId === openCaseId ? commandError.status : null;
-  const evidence = useEvidenceDownload();
 
   const caseQuery = useQuery({
     queryKey: openCaseId ? caseKey(openCaseId) : ['admin', 'verification', 'case', 'none'],
@@ -193,30 +199,12 @@ export function AdminVerificationCaseWorkspace({
                   case state, and the one a revoke decision turns on. */}
               <WorkAccessPanel workAccess={kase.workAccess} />
 
-              {/* Requirements checklist and restricted evidence — reused
-                  verbatim from the existing panel. Opening a document is a
-                  separate audited call; `onView` is what makes the panel's
-                  view button do anything at all. */}
-              <VerificationEvidencePanel
-                verificationCase={kase}
-                lang={lang}
-                isLoading={caseQuery.isLoading}
-                isError={caseQuery.isError}
-                readOnly={readOnly}
-                onView={readOnly ? undefined : evidence.open}
-              />
-
-              {evidence.failed && (
-                <p role="alert" data-testid="evidence-open-error" className="text-sm text-red-600">
-                  {t.evidenceOpenFailed}
-                </p>
-              )}
-
-              <CaseActionsPanel
+              <CaseReview
                 key={kase.id}
                 verificationCase={kase}
                 pending={commandMut.isPending}
                 readOnly={readOnly}
+                isError={caseQuery.isError}
                 reviewVersion={reviewVersions[kase.id] ?? 0}
                 errorStatus={errorStatus}
                 onReload={refreshCase}
@@ -261,5 +249,80 @@ export function AdminVerificationCaseWorkspace({
         </section>
       )}
     </div>
+  );
+}
+
+// Keyed by case. Opening a different file or leaving the case must never transfer
+// a rendered preview, inspection credit, or private decision to another case.
+function CaseReview({ isError, ...actions }: CaseActionsPanelProps & { isError: boolean }) {
+  const { verificationCase: kase, readOnly, pending } = actions;
+  const { lang } = useLang();
+  const qc = useQueryClient();
+  const evidence = useEvidenceDownload();
+  const opener = useRef<HTMLButtonElement | null>(null);
+  const [previewKey, setPreviewKey] = useState<string | null>(null);
+  const [inspected, setInspected] = useState<ReadonlySet<string>>(new Set());
+
+  useEffect(() => {
+    const clear = () => {
+      setPreviewKey(null);
+      setInspected(new Set());
+    };
+    window.addEventListener('auth:session-expired', clear);
+    return () => window.removeEventListener('auth:session-expired', clear);
+  }, []);
+
+  const preview = previewKey
+    ? kase.documents.find((doc) => inspectionKey(kase.id, doc) === previewKey)
+    : undefined;
+  const manual = preview && manualReviewStatus(kase, preview);
+  // A grant restored by a later refresh still needs a new, explicit click.
+  if (previewKey && (!manual || isError)) setPreviewKey(null);
+  const disabled = readOnly || pending;
+  return (
+    <>
+      <VerificationEvidencePanel
+        verificationCase={kase}
+        lang={lang}
+        isError={isError}
+        readOnly={disabled}
+        onView={(doc, button) => {
+          if (disabled) return;
+          if (manualReviewStatus(kase, doc)) {
+            opener.current = button;
+            setPreviewKey(inspectionKey(kase.id, doc));
+          } else if (canOpenIdentityDocument(doc)) {
+            evidence.open(doc.id);
+          }
+        }}
+      />
+      {evidence.failed && (
+        <p role="alert" data-testid="evidence-open-error" className="text-sm text-red-600">
+          {UI[lang].evidenceOpenFailed}
+        </p>
+      )}
+      {previewKey && preview && manual && !isError && (
+        <IdentityEvidenceViewer
+          key={previewKey}
+          document={preview}
+          allowed
+          readOnly={disabled}
+          manualReview={manual}
+          openerRef={opener}
+          lang={lang}
+          onClose={() => setPreviewKey(null)}
+          onRendered={() => setInspected((keys) => new Set([...keys, previewKey]))}
+          onManualConfirmed={async () => {
+            await Promise.all([
+              actions.onReload?.(),
+              qc.invalidateQueries({ queryKey: auditKey(kase.id) }),
+              qc.invalidateQueries({ queryKey: ['admin', 'verification', 'queue'] }),
+              qc.invalidateQueries({ queryKey: reviewQueryKey(kase.providerProfileId) }),
+            ]);
+          }}
+        />
+      )}
+      <CaseActionsPanel {...actions} inspected={inspected} />
+    </>
   );
 }

@@ -16,6 +16,12 @@ import {
   matchesEvidenceUpload,
 } from '../../provider/verification/media/evidence-read.policy';
 import { joiningSubmissionQueued } from '../../provider/verification/case/joining-submission';
+import {
+  manualDocumentSelect,
+  manualMediaSelect,
+  canInspectManualImage,
+  resolveManualReviews,
+} from '../../provider/verification/media/manual-identity-policy';
 import { evidenceSatisfiesRequirement } from '../../provider/verification/case/evidence-readiness';
 import { PermissionResolverService } from '../../iam/authorization/services/permission-resolver.service';
 import { verificationSubmissionRequestKey } from './verification-submission-request-key';
@@ -123,32 +129,13 @@ export class AdminVerificationCaseService {
           orderBy: { uploadedAt: 'asc' },
           select: {
             id: true,
-            kind: true,
-            serviceCategoryId: true,
-            supersededAt: true,
-            expiresOn: true,
+            ...manualDocumentSelect,
             uploadedAt: true,
             category: { select: { labelEn: true, labelAr: true } },
             // Only the columns a reviewer needs to decide whether to OPEN the
             // document. storageKey is deliberately absent from this select —
             // absent, not filtered, so it cannot reach a serializer at all.
-            mediaAssetId: true,
-            mediaAsset: {
-              select: {
-                verificationCaseId: true,
-                ownerUserId: true,
-                purpose: true,
-                detectedMimeType: true,
-                sizeBytes: true,
-                originalFilename: true,
-                scanState: true,
-                visibility: true,
-                uploadCompletedAt: true,
-                deletedAt: true,
-                erasureStartedAt: true,
-                retainUntil: true,
-              },
-            },
+            mediaAsset: { select: { ...manualMediaSelect, originalFilename: true } },
           },
         },
         decisions: {
@@ -190,7 +177,22 @@ export class AdminVerificationCaseService {
 
     const granted = await this.permissions.resolveFreshForUser(reviewerUserId, transaction);
     const observedAt = new Date();
+    const { mode, states } = await resolveManualReviews(
+      transaction ?? this.prisma.client,
+      row.id,
+      profile.userId,
+      row.documents,
+      true,
+    );
+    const canInspect =
+      granted.has('verification:decide') &&
+      granted.has('verification:evidence:view') &&
+      reviewerUserId !== profile.userId;
     const documents: AdminVerificationDocument[] = row.documents.map((d) => ({
+      manualReview:
+        canInspect && canInspectManualImage(row.state, states.get(d.mediaAssetId))
+          ? states.get(d.mediaAssetId)
+          : undefined,
       id: d.id,
       kind: d.kind,
       serviceCategoryId: d.serviceCategoryId,
@@ -275,7 +277,11 @@ export class AdminVerificationCaseService {
           (doc) =>
             doc.mediaAsset &&
             matchesEvidenceUpload(doc.mediaAsset, row.id, profile.userId) &&
-            evidenceSatisfiesRequirement(doc, required, observedAt),
+            evidenceSatisfiesRequirement(
+              { ...doc, manuallyReviewed: states.get(doc.mediaAssetId) === 'CONFIRMED' },
+              required,
+              observedAt,
+            ),
         ),
       );
     const actions =
@@ -319,6 +325,7 @@ export class AdminVerificationCaseService {
       requirements,
       documents,
       submissionQueued,
+      scanMode: mode,
       scanWorkerEnabled:
         this.config.get('EVIDENCE_SCAN_WORKER_ENABLED') === true &&
         this.config.get('EVIDENCE_SCANNER_DRIVER') !== 'none',

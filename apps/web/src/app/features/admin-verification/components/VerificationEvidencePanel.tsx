@@ -1,8 +1,11 @@
 import {
   canOpenIdentityDocument,
   identityScanRefreshInterval,
+  manualReviewStep,
+  manualReviewStatus,
   IDENTITY_REVIEW_GUIDANCE,
 } from '../../admin-provider-review/identity-review-guidance';
+import { IDENTITY_PREVIEW_COPY } from '../../admin-provider-review/evidence/identity-preview-copy';
 import { EvidenceRetentionNotice } from '../../case-ui/EvidenceRetentionNotice';
 import { AlertTriangle, Check, FileText, Lock, ShieldAlert, ShieldCheck, X } from 'lucide-react';
 import type {
@@ -108,26 +111,32 @@ function RequirementRow({
   );
 }
 
+type OpenDocument = (doc: AdminVerificationDocument, opener: HTMLButtonElement) => void;
+
 function DocumentRow({
+  manual,
   doc,
   lang,
   onView,
   readOnly = false,
 }: {
   doc: AdminVerificationDocument;
+  manual?: AdminVerificationDocument['manualReview'];
   lang: Lang;
-  onView?: (documentId: string) => void;
+  onView?: OpenDocument;
   readOnly?: boolean;
 }) {
   const copy = UI[lang];
   const kind = DOCUMENT_KIND_LABELS[lang][doc.kind];
-  const available = canOpenIdentityDocument(doc);
+  const previewCopy = IDENTITY_PREVIEW_COPY[lang];
+  const available = !!manual || canOpenIdentityDocument(doc);
+  const label = manual ? previewCopy.manualOpen : available ? copy.view : copy.notViewable;
   const category = lang === 'ar' ? doc.serviceCategoryLabelAr : doc.serviceCategoryLabelEn;
 
   return (
-    <li className="flex items-start gap-3 py-2.5 border-b border-slate-50 dark:border-slate-700 last:border-0">
+    <li className="flex flex-wrap items-start gap-3 py-2.5 border-b border-slate-50 dark:border-slate-700 last:border-0">
       <FileText size={16} className="text-slate-400 mt-0.5 shrink-0" aria-hidden />
-      <div className="flex flex-col gap-1 min-w-0 flex-1">
+      <div className="flex flex-col gap-1 min-w-[min(100%,10rem)] flex-1">
         <p
           className="text-slate-900 dark:text-white truncate"
           style={{ fontSize: '12px', fontWeight: 600 }}
@@ -144,7 +153,13 @@ function DocumentRow({
           </p>
         ) : null}
         <div className="flex flex-wrap items-center gap-2">
-          <ScanBadge doc={doc} lang={lang} />
+          {manual ? (
+            <span className="ar-muted text-xs font-semibold">
+              {manual === 'CONFIRMED' ? previewCopy.manualConfirmed : previewCopy.manualAvailable}
+            </span>
+          ) : (
+            <ScanBadge doc={doc} lang={lang} />
+          )}
           {doc.evidenceDeletedAt && !doc.retentionState ? (
             <span className="text-slate-400" style={{ fontSize: '10px' }}>
               {copy.evidenceDeleted}
@@ -166,15 +181,15 @@ function DocumentRow({
       {/* Inconsistent metadata always disables access. Server permission is required. */}
       <button
         type="button"
-        disabled={readOnly || !available}
-        onClick={() => onView?.(doc.id)}
+        disabled={readOnly || !available || !onView}
+        onClick={(event) => onView?.(doc, event.currentTarget)}
         // 44x44 minimum touch target (WCAG 2.2 AA target size).
         className="shrink-0 inline-flex items-center justify-center gap-1 px-3 rounded-2xl bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200 disabled:opacity-40 disabled:cursor-not-allowed"
         style={{ fontSize: '11px', fontWeight: 700, minHeight: '44px', minWidth: '44px' }}
-        aria-label={available ? `${copy.view}: ${kind}` : `${copy.notViewable}: ${kind}`}
+        aria-label={`${label}: ${kind}`}
       >
         <Lock size={11} aria-hidden />
-        {doc.viewable ? copy.view : copy.notViewable}
+        {label}
       </button>
     </li>
   );
@@ -192,10 +207,22 @@ export function VerificationEvidencePanel({
   lang: Lang;
   isLoading?: boolean;
   isError?: boolean;
-  onView?: (documentId: string) => void;
+  onView?: OpenDocument;
   readOnly?: boolean;
 }) {
   const copy = UI[lang];
+  const guidance = IDENTITY_REVIEW_GUIDANCE[lang];
+  const manualStep =
+    verificationCase &&
+    verificationCase.blockedReason !== 'SELF_REVIEW' &&
+    verificationCase.blockedReason !== 'TERMINAL_STATE' &&
+    manualReviewStep(verificationCase);
+  const showScanSettings =
+    manualStep === 'manualUnsupported' ||
+    (verificationCase?.scanMode !== 'MANUAL' &&
+      verificationCase?.scanWorkerEnabled === false &&
+      !verificationCase.submissionQueued &&
+      !!identityScanRefreshInterval(verificationCase));
 
   return (
     <section className="flex flex-col gap-2" aria-labelledby="verification-evidence-heading">
@@ -246,13 +273,23 @@ export function VerificationEvidencePanel({
               </span>
             </div>
 
-            {verificationCase.submissionQueued ? (
-              <p className="ar-muted">{IDENTITY_REVIEW_GUIDANCE[lang].queued}</p>
-            ) : verificationCase.scanWorkerEnabled === false &&
-              identityScanRefreshInterval(verificationCase) ? (
-              <p className="ar-banner ar-banner-warning">
-                {IDENTITY_REVIEW_GUIDANCE[lang].scannerOff}
+            {showScanSettings ? (
+              <div className="ar-banner ar-banner-warning">
+                <p>
+                  {manualStep === 'manualUnsupported'
+                    ? guidance.manualUnsupported
+                    : guidance.scannerOff}
+                </p>
+                <a className="ar-button" href="/admin/settings#identity-scan">
+                  {guidance.settings}
+                </a>
+              </div>
+            ) : manualStep === 'manual' ? (
+              <p role="status" className="ar-muted">
+                {guidance.manual}
               </p>
+            ) : verificationCase.submissionQueued ? (
+              <p className="ar-muted">{guidance.queued}</p>
             ) : null}
             {verificationCase.requirements.length > 0 ? (
               <div>
@@ -276,6 +313,7 @@ export function VerificationEvidencePanel({
                 <DocumentRow
                   key={doc.id}
                   doc={doc}
+                  manual={manualReviewStatus(verificationCase, doc)}
                   lang={lang}
                   onView={onView}
                   readOnly={readOnly}
@@ -286,7 +324,12 @@ export function VerificationEvidencePanel({
             {/* Why an action a reviewer expects is absent. Stable codes, no
                 policy detail — the same discipline as capability denial
                 reasons. */}
-            {verificationCase.blockedReason && !verificationCase.submissionQueued ? (
+            {verificationCase.blockedReason &&
+            !(
+              verificationCase.scanMode === 'MANUAL' &&
+              verificationCase.blockedReason === 'NOT_SUBMITTED'
+            ) &&
+            !verificationCase.submissionQueued ? (
               <p className="text-amber-600 dark:text-amber-400" style={{ fontSize: '11px' }}>
                 {verificationCase.blockedReason === 'SELF_REVIEW'
                   ? copy.selfReview

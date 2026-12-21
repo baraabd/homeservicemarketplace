@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import MockAdapter from 'axios-mock-adapter';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
@@ -18,6 +18,7 @@ import { UI } from '../copy/verification-copy';
 // decision is followed by a refetch rather than a hopeful local patch.
 
 const QUEUE_URL = '/v1/admin/verification/cases';
+const MANUAL_URL = '/v1/admin/verification/documents/doc-1/manual';
 
 let mock: MockAdapter;
 
@@ -78,6 +79,14 @@ const kase = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
+const manualDocument = {
+  ...kase().documents[0],
+  scanState: 'PENDING',
+  detectedMimeType: 'image/png',
+  viewable: false,
+  manualReview: 'AVAILABLE',
+};
+
 function renderWorkspace() {
   const qc = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
@@ -97,14 +106,24 @@ async function openCase() {
   await screen.findByTestId('case-policy-version');
 }
 
+function confirmApproval() {
+  fireEvent.click(screen.getByTestId('case-action-approve'));
+  fireEvent.change(screen.getByTestId('case-action-reason'), {
+    target: { value: 'DOCUMENTS_COMPLETE_AND_LEGIBLE' },
+  });
+  fireEvent.click(screen.getByTestId('case-action-confirm'));
+}
+
 beforeEach(() => {
   mock = new MockAdapter(api);
   window.localStorage.clear();
-  vi.stubGlobal('URL', {
-    ...URL,
-    createObjectURL: vi.fn(() => 'blob:mock'),
-    revokeObjectURL: vi.fn(),
-  });
+  vi.stubGlobal(
+    'URL',
+    class extends URL {
+      static createObjectURL = vi.fn(() => 'blob:mock');
+      static revokeObjectURL = vi.fn();
+    },
+  );
   vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
 });
 
@@ -148,6 +167,7 @@ describe('opening a case from the queue', () => {
 
 describe('opening a restricted document', () => {
   beforeEach(() => {
+    mock.onGet(`${MANUAL_URL}-preview`).reply(200, new Blob(['preview'], { type: 'image/jpeg' }));
     mock.onGet(QUEUE_URL).reply(200, { items: [queueItem], nextCursor: null });
     mock.onGet(`${QUEUE_URL}/c1`).reply(200, kase());
     mock.onGet(`${QUEUE_URL}/c1/audit`).reply(200, { items: [], nextCursor: null });
@@ -180,6 +200,151 @@ describe('opening a restricted document', () => {
       UI.en.evidenceOpenFailed,
     );
   });
+
+  it('requires a rendered preview and a saved review before offering final approval', async () => {
+    let confirmed = false;
+    mock.onGet(`${QUEUE_URL}/c1`).reply(() => [
+      200,
+      kase({
+        scanMode: 'MANUAL',
+        scanWorkerEnabled: false,
+        documents: [{ ...manualDocument, manualReview: confirmed ? 'CONFIRMED' : 'AVAILABLE' }],
+        availableActions: confirmed ? ['approve'] : [],
+      }),
+    ]);
+    mock.onPost(`${MANUAL_URL}-confirm`).reply(() => {
+      confirmed = true;
+      return [200, { confirmed }];
+    });
+    renderWorkspace();
+    await openCase();
+    expect(screen.queryByTestId('case-action-approve')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Review image manually/ }));
+    const image = await screen.findByTestId('identity-evidence-image');
+    const confirm = screen.getByTestId('identity-manual-confirm');
+    expect(confirm).toBeDisabled();
+    fireEvent.load(image);
+    expect(confirm).toBeEnabled();
+    fireEvent.click(confirm);
+    await waitFor(() => expect(screen.getByTestId('case-action-approve')).toBeEnabled());
+    expect(screen.getByText('Reviewed manually')).toBeInTheDocument();
+    expect(mock.history.post.map((request) => request.url)).toEqual([`${MANUAL_URL}-confirm`]);
+    expect(mock.history.get.filter((request) => request.url?.includes('/documents/'))).toHaveLength(
+      1,
+    );
+    expect(HTMLAnchorElement.prototype.click).not.toHaveBeenCalled();
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:mock');
+
+    // Image confirmation alone must never approve the case.
+    mock.onPost(`${QUEUE_URL}/c1/approve`).reply(200, {
+      caseId: 'c1',
+      state: 'VERIFIED',
+      changed: true,
+      availableActions: [],
+    });
+    mock.onGet(`${QUEUE_URL}/c1`).reply(200, kase({ state: 'VERIFIED', availableActions: [] }));
+    confirmApproval();
+    await screen.findByTestId('case-actions-none');
+    expect(mock.history.post.map((request) => request.url)).toEqual([
+      `${MANUAL_URL}-confirm`,
+      `${QUEUE_URL}/c1/approve`,
+    ]);
+  });
+
+  it('rechecks a confirmed image on each visit and invalidates inspection when the image changes', async () => {
+    const document = { ...manualDocument, manualReview: 'CONFIRMED' };
+    mock.onGet(`${QUEUE_URL}/c1`).reply(200, kase({ scanMode: 'MANUAL', documents: [document] }));
+    renderWorkspace();
+    await openCase();
+    const approve = screen.getByTestId('case-action-approve');
+    expect(approve).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: /Review image manually/ }));
+    const image = await screen.findByTestId('identity-evidence-image');
+    expect(approve).toBeDisabled();
+    expect(screen.queryByTestId('identity-manual-confirm')).not.toBeInTheDocument();
+    fireEvent.load(image);
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Close' }));
+    expect(approve).toBeEnabled();
+    mock.onGet(`${QUEUE_URL}/c1`).reply(
+      200,
+      kase({
+        scanMode: 'MANUAL',
+        documents: [{ ...document, id: 'replacement' }],
+        policyVersion: 'new-version',
+      }),
+    );
+    fireEvent.click(screen.getByTestId('case-refresh'));
+    await waitFor(() =>
+      expect(screen.getByTestId('case-policy-version')).toHaveTextContent('new-version'),
+    );
+    expect(screen.getByTestId('case-action-approve')).toBeDisabled();
+    expect(mock.history.post).toHaveLength(0);
+  });
+
+  it.each([
+    { scanState: 'QUARANTINED' },
+    { detectedMimeType: 'application/pdf' },
+    { evidenceDeletedAt: '2026-06-15T00:00:00.000Z' },
+  ])('refuses inconsistent manual access metadata with %j', async (changes) => {
+    mock.onGet(`${QUEUE_URL}/c1`).reply(
+      200,
+      kase({
+        scanMode: 'MANUAL',
+        documents: [{ ...manualDocument, ...changes }],
+      }),
+    );
+    renderWorkspace();
+    await openCase();
+    expect(screen.queryByRole('button', { name: /Review image manually/ })).not.toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: `${UI.en.notViewable}: Identity document` }),
+    ).toBeDisabled();
+    expect(screen.getByTestId('case-action-approve')).toBeDisabled();
+    expect(mock.history.get.some((request) => request.url?.includes('/documents/'))).toBe(false);
+  });
+
+  it('discards the preview on access loss without fetching the original or reopening on recovery', async () => {
+    const manualCase = kase({ scanMode: 'MANUAL', documents: [manualDocument] });
+    mock.onGet(`${QUEUE_URL}/c1`).reply(200, manualCase);
+    renderWorkspace();
+    await openCase();
+    const refresh = screen.getByTestId('case-refresh');
+    fireEvent.click(screen.getByRole('button', { name: /Review image manually/ }));
+    await screen.findByTestId('identity-evidence-image');
+    mock
+      .onGet(`${QUEUE_URL}/c1`)
+      .reply(200, { ...manualCase, blockedReason: 'SELF_REVIEW', availableActions: [] });
+    fireEvent.click(refresh);
+    await waitFor(() =>
+      expect(screen.queryByTestId('identity-evidence-viewer')).not.toBeInTheDocument(),
+    );
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:mock');
+    mock.onGet(`${QUEUE_URL}/c1`).reply(200, manualCase);
+    fireEvent.click(refresh);
+    await screen.findByRole('button', { name: /Review image manually/ });
+    expect(screen.queryByTestId('identity-evidence-viewer')).not.toBeInTheDocument();
+    expect(mock.history.get.filter((request) => request.url?.includes('/documents/'))).toHaveLength(
+      1,
+    );
+  });
+
+  it('links the scanner warning to identity scan settings when automatic checks are disabled', async () => {
+    mock.onGet(`${QUEUE_URL}/c1`).reply(
+      200,
+      kase({
+        scanMode: 'CLAMAV',
+        scanWorkerEnabled: false,
+        documents: [manualDocument],
+      }),
+    );
+    renderWorkspace();
+    await openCase();
+    expect(screen.getByRole('link', { name: 'Identity scan settings' })).toHaveAttribute(
+      'href',
+      '/admin/settings#identity-scan',
+    );
+    expect(screen.queryByRole('button', { name: /Review image manually/ })).not.toBeInTheDocument();
+  });
 });
 
 describe('deciding a case', () => {
@@ -202,11 +367,7 @@ describe('deciding a case', () => {
     renderWorkspace();
     await openCase();
 
-    fireEvent.click(screen.getByTestId('case-action-approve'));
-    fireEvent.change(screen.getByTestId('case-action-reason'), {
-      target: { value: 'DOCUMENTS_COMPLETE_AND_LEGIBLE' },
-    });
-    fireEvent.click(screen.getByTestId('case-action-confirm'));
+    confirmApproval();
 
     await waitFor(() => expect(posted).not.toBeNull());
     expect(posted).toEqual({
@@ -228,11 +389,7 @@ describe('deciding a case', () => {
     renderWorkspace();
     await openCase();
 
-    fireEvent.click(screen.getByTestId('case-action-approve'));
-    fireEvent.change(screen.getByTestId('case-action-reason'), {
-      target: { value: 'DOCUMENTS_COMPLETE_AND_LEGIBLE' },
-    });
-    fireEvent.click(screen.getByTestId('case-action-confirm'));
+    confirmApproval();
 
     expect(await screen.findByTestId('case-actions-conflict')).toHaveTextContent(
       UI.en.conflictTitle,

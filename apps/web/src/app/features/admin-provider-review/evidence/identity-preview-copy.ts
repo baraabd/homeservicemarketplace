@@ -1,6 +1,18 @@
 export const IDENTITY_PREVIEW_COPY = {
   en: {
     open: 'View document for review',
+    manualOpen: 'Review image manually',
+    manualAvailable: 'Awaiting manual review',
+    manualConfirmed: 'Reviewed manually',
+    manualDescription:
+      'This preview is a re-encoded image. The original remains locked. Each view is recorded.',
+    manualConfirm: 'Confirm image is legible and matches',
+    manualFailure:
+      'Could not confirm this review. Close the preview and refresh the case before trying again.',
+    manualRefreshFailed:
+      'The review was recorded. Close this preview and refresh the case to see the next step.',
+    manualUnsupported:
+      'This image could not be displayed. Request a clearer JPEG or PNG if the file is unreadable.',
     description: 'Review the document here. Each opening checks your access and records the read.',
     zoomIn: 'Zoom in',
     zoomOut: 'Zoom out',
@@ -21,6 +33,15 @@ export const IDENTITY_PREVIEW_COPY = {
   },
   ar: {
     open: 'عرض الوثيقة للمراجعة',
+    manualOpen: 'مراجعة الصورة يدويًا',
+    manualAvailable: 'بانتظار المراجعة اليدوية',
+    manualConfirmed: 'تمت المراجعة اليدوية',
+    manualDescription:
+      'تُعرض نسخة معاد ترميزها من الصورة. يبقى الملف الأصلي مقفلًا ويُسجّل كل اطلاع.',
+    manualConfirm: 'أؤكد وضوح الصورة ومطابقتها للبيانات',
+    manualFailure: 'تعذّر تأكيد المراجعة. أغلق المعاينة وحدّث الملف قبل المحاولة مجددًا.',
+    manualRefreshFailed: 'سُجّلت المراجعة. أغلق المعاينة وحدّث الملف لعرض الخطوة التالية.',
+    manualUnsupported: 'تعذّر عرض الصورة. إذا تعذّرت قراءتها، اطلب صورة واضحة بصيغة JPEG أو PNG.',
     description: 'راجع الوثيقة هنا. يُتحقق من صلاحية وصولك ويُسجّل الاطلاع عند كل فتح.',
     zoomIn: 'تكبير',
     zoomOut: 'تصغير',

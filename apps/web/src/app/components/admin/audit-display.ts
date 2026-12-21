@@ -126,6 +126,10 @@ const labels: Record<string, [string, string]> = {
   VERIFICATION_EVIDENCE_SCAN_CLEARED: ['Document scan passed', 'اجتياز فحص الوثيقة'],
   VERIFICATION_EVIDENCE_SCAN_FAILED: ['Document scan failed', 'تعذّر فحص الوثيقة'],
   VERIFICATION_EVIDENCE_SCAN_QUARANTINED: ['Document quarantined', 'عزل الوثيقة بعد الفحص'],
+  VERIFICATION_IMAGE_REVIEWED: [
+    'Identity image reviewed manually',
+    'تأكيد المراجعة اليدوية لصورة الهوية',
+  ],
   VERIFICATION_POLICY_PUBLISHED: ['Verification policy published', 'نشر سياسة التحقق'],
   VERIFICATION_POLICY_RETIRED: ['Verification policy retired', 'إنهاء سياسة التحقق'],
 };

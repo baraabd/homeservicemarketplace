@@ -1,4 +1,5 @@
 import type { ProviderVerificationCase } from '@homeservicemarketplace/contracts';
+import { providerDocumentState } from './verification-document';
 
 export const VERIFICATION_CASE_QUERY_KEY = ['provider', 'verification', 'case'] as const;
 
@@ -7,15 +8,16 @@ export function verificationRefreshInterval(
   currentCase: ProviderVerificationCase | null | undefined,
 ): number | false {
   const documents = Array.isArray(currentCase?.documents) ? currentCase.documents : [];
+  const states = documents.filter((document) => !document.superseded).map(providerDocumentState);
+  const manualPending = states.includes('MANUAL_PENDING');
   if (
-    (currentCase?.state === 'DRAFT' && currentCase.submissionQueued === true) ||
-    documents.some((document) => !document.superseded && document.scanState === 'PENDING')
+    (currentCase?.state === 'DRAFT' && currentCase.submissionQueued === true && !manualPending) ||
+    states.includes('PENDING')
   ) {
     return 2_000;
   }
-  return documents.some(
-    (document) => !document.superseded && document.scanState === 'SCAN_FAILED',
-  ) ||
+  return manualPending ||
+    states.includes('SCAN_FAILED') ||
     currentCase?.state === 'SUBMITTED' ||
     currentCase?.state === 'IN_REVIEW' ||
     currentCase?.state === 'VERIFIED'
