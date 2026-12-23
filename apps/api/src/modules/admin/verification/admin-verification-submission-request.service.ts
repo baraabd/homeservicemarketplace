@@ -8,10 +8,18 @@ import type {
 
 import { TransactionRunner } from '../../../infrastructure/prisma/transaction.runner';
 import { AppError } from '../../../shared/errors/app-error';
+import { retry } from '../../../shared/retry/retry';
 import { AuditService } from '../../iam/audit/audit.service';
 import { PermissionResolverService } from '../../iam/authorization/services/permission-resolver.service';
 import { NotificationsService } from '../../notifications/notifications.service';
 import { verificationSubmissionRequestKey } from './verification-submission-request-key';
+
+function isReminderWriteConflict(error: unknown): boolean {
+  return (
+    error instanceof Prisma.PrismaClientKnownRequestError &&
+    (error.code === 'P2002' || error.code === 'P2034')
+  );
+}
 
 /** Ask the owner to finish an existing case without impersonating submission. */
 @Injectable()
@@ -28,33 +36,23 @@ export class AdminVerificationSubmissionRequestService {
     caseId: string,
     input: RequestVerificationSubmissionRequest,
   ): Promise<RequestVerificationSubmissionResponse> {
-    // A competing reviewer can create the same deduped reminder concurrently.
-    // Re-read once in a new transaction, keeping every authorization/staleness
-    // check, so a retry never resets a notification's read/deleted state.
-    for (let attempt = 0; attempt < 2; attempt += 1) {
-      try {
-        return await this.tx.run((db) => this.write(db, reviewerUserId, caseId, input), {
-          isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
-        });
-      } catch (error) {
-        if (
-          error instanceof Prisma.PrismaClientKnownRequestError &&
-          (error.code === 'P2002' || error.code === 'P2034')
-        ) {
-          if (attempt === 0) continue;
-          throw new AppError(
-            'CONFLICT',
-            'This case changed. Reload before sending a reminder.',
-            409,
-            {
-              reason: 'CONCURRENT_UPDATE',
-            },
-          );
-        }
-        throw error;
-      }
+    // A competing reminder can still be uncommitted on an immediate retry.
+    // Back off outside the transaction, then recheck authority, case state
+    // and the dedupe key together in a fresh serializable snapshot.
+    try {
+      return await retry(
+        () =>
+          this.tx.run((db) => this.write(db, reviewerUserId, caseId, input), {
+            isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+          }),
+        { attempts: 4, baseMs: 20, capMs: 80, shouldRetry: isReminderWriteConflict },
+      );
+    } catch (error) {
+      if (!isReminderWriteConflict(error)) throw error;
+      throw new AppError('CONFLICT', 'This case changed. Reload before sending a reminder.', 409, {
+        reason: 'CONCURRENT_UPDATE',
+      });
     }
-    throw new AppError('CONFLICT', 'Reload the verification case.', 409);
   }
 
   private async write(

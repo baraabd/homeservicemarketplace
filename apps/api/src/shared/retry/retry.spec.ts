@@ -29,6 +29,16 @@ describe('retry', () => {
     expect(fn).toHaveBeenCalledTimes(3);
   });
 
+  it('stops at the first non-retryable error and preserves it', async () => {
+    const transient = new Error('transient');
+    const permanent = new Error('permanent');
+    const fn = jest.fn().mockRejectedValueOnce(transient).mockRejectedValueOnce(permanent);
+    await expect(
+      retry(fn, { attempts: 4, baseMs: 1, capMs: 2, shouldRetry: (err) => err === transient }),
+    ).rejects.toBe(permanent);
+    expect(fn).toHaveBeenCalledTimes(2);
+  });
+
   it('calls onAttempt once per failure with the attempt index and the error', async () => {
     const onAttempt = jest.fn();
     const fn = jest.fn().mockRejectedValueOnce(new Error('x')).mockResolvedValueOnce('done');

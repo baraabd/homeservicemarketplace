@@ -4,7 +4,8 @@ import { APP_FILTER, Reflector } from '@nestjs/core';
 import { ExecutionContext, INestApplication, ValidationPipe, VersioningType } from '@nestjs/common';
 import request from 'supertest';
 import type { PrismaClient } from '@homeservicemarketplace/database';
-import { acquireAdvisoryLocks, fixturePrefix, type HeldLock } from '../support/db-isolation';
+import { fixturePrefix } from '../support/db-isolation';
+import { createIsolatedDatabase, type IsolatedDatabase } from '../support/isolated-database';
 
 const dbDescribe = process.env.RUN_DB_INTEGRATION === '1' ? describe : describe.skip;
 jest.setTimeout(120_000);
@@ -22,11 +23,9 @@ dbDescribe('Restricted verification policy settings (real HTTP and PostgreSQL)',
   const URL = '/v1/admin/verification/policies';
   let prisma: PrismaClient;
   let app: INestApplication;
-  let lock: HeldLock | undefined;
+  let isolated: IsolatedDatabase | undefined;
   let adminRoleId: string;
   let permissionId: string;
-  let originalAdminGrant = false;
-  let originalGrantRead = false;
   let actor = { id: userId, roles: ['admin'] };
 
   class PrincipalGuard {
@@ -36,17 +35,6 @@ dbDescribe('Restricted verification policy settings (real HTTP and PostgreSQL)',
       req.authTransport = 'cookie';
       return true;
     }
-  }
-
-  async function cleanup() {
-    if (!prisma) return;
-    await prisma.auditEvent.deleteMany({ where: { userId } });
-    await prisma.verificationRequirementPolicy.deleteMany({ where: { version } });
-    await prisma.serviceCategory.deleteMany({ where: { id: categoryId } });
-    await prisma.userRole.deleteMany({ where: { userId } });
-    await prisma.rolePermission.deleteMany({ where: { roleId: privateRoleId } });
-    await prisma.role.deleteMany({ where: { id: privateRoleId } });
-    await prisma.user.deleteMany({ where: { id: userId } });
   }
 
   const mutate = (path = URL) =>
@@ -69,25 +57,21 @@ dbDescribe('Restricted verification policy settings (real HTTP and PostgreSQL)',
   };
 
   beforeAll(async () => {
-    // Revocation exercises a seeded admin-role grant. Exclude seeders and
-    // other IAM fixture users, restore the exact original grant in finally.
-    lock = await acquireAdvisoryLocks([
-      { resource: 'seed', mode: 'exclusive' },
-      { resource: 'marketRegistry', mode: 'shared' },
-    ]);
-    prisma = (
-      require('@homeservicemarketplace/database') as typeof import('@homeservicemarketplace/database')
-    ).prisma;
-    await cleanup();
+    // Revoking the real admin grant must never affect another suite or wait
+    // behind login throttles while other fixtures hold the shared seed data.
+    isolated = await createIsolatedDatabase('policy_settings');
+    prisma = isolated.prisma;
+    const { initAccessReferences, initSaudiLaunchMarket } =
+      require('@homeservicemarketplace/database') as typeof import('@homeservicemarketplace/database');
+    await initAccessReferences(prisma, { apply: true });
+    await initSaudiLaunchMarket(prisma);
     adminRoleId = (await prisma.role.findUniqueOrThrow({ where: { name: 'admin' } })).id;
     permissionId = (
       await prisma.permission.findUniqueOrThrow({ where: { key: 'verification:policy:manage' } })
     ).id;
-    originalAdminGrant = !!(await prisma.rolePermission.findUnique({
+    await prisma.rolePermission.delete({
       where: { roleId_permissionId: { roleId: adminRoleId, permissionId } },
-    }));
-    originalGrantRead = true;
-    await prisma.rolePermission.deleteMany({ where: { roleId: adminRoleId, permissionId } });
+    });
     await prisma.user.create({
       data: {
         id: userId,
@@ -185,20 +169,8 @@ dbDescribe('Restricted verification policy settings (real HTTP and PostgreSQL)',
   afterAll(async () => {
     try {
       await app?.close();
-      if (prisma && originalGrantRead) {
-        if (originalAdminGrant)
-          await prisma.rolePermission.upsert({
-            where: { roleId_permissionId: { roleId: adminRoleId, permissionId } },
-            create: { roleId: adminRoleId, permissionId },
-            update: {},
-          });
-        else
-          await prisma.rolePermission.deleteMany({ where: { roleId: adminRoleId, permissionId } });
-      }
-      await cleanup();
     } finally {
-      await lock?.release();
-      await prisma?.$disconnect();
+      await isolated?.dispose();
     }
   });
 
