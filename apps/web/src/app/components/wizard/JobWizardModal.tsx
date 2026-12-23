@@ -42,7 +42,8 @@ import {
 import { RequestIntakePanel } from '../../features/request-intake/RequestIntakePanel';
 import { IntakeReviewCard } from '../../features/request-intake/IntakeReviewCard';
 import { useRequestDialogFocus } from '../../features/request-intake/useRequestDialogFocus';
-import { JobWizardHeader, type WizardStage } from './JobWizardHeader';
+import { JobWizardHeader } from './JobWizardHeader';
+import { useWizardStage } from './useWizardStage';
 import { JobMediaStep, type RequestAttachment } from './JobMediaStep';
 
 // The map is needed only after the customer reviews the detailed work scope.
@@ -141,7 +142,7 @@ export function JobWizardModal({
   const { t, dir, lang } = useIntakeLang();
   const langKey: 'en' | 'ar' = lang === 'ar' ? 'ar' : 'en';
 
-  const [step, setStep] = useState<WizardStage>('details');
+  const { step, setStep, stageClass } = useWizardStage();
   const [notes, setNotes] = useState('');
   const [chosenCategoryId, setChosenCategoryId] = useState('');
   const catalog = useServiceCategories();
@@ -815,7 +816,7 @@ export function JobWizardModal({
         )}
         {step === 'details' && (
           <>
-            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain scroll-pb-20 px-4 pt-2 motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-3 duration-300">
+            <div className={`${stageClass} scroll-pb-20 px-4 pt-2`}>
               {!categoryId && (
                 <JobServicePicker
                   categories={categories}
@@ -899,12 +900,13 @@ export function JobWizardModal({
             attachments={uploads}
             onChange={setUploads}
             onNext={() => setStep('location')}
+            stageClass={stageClass}
           />
         )}
 
         {step === 'location' && (
           <>
-            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pt-3 motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-4 duration-300">
+            <div className={`${stageClass} px-4 pt-3`}>
               <fieldset
                 disabled={isPosting}
                 aria-label={t('locationAndTime')}

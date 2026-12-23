@@ -43,10 +43,12 @@ export function JobMediaStep({
   attachments,
   onChange,
   onNext,
+  stageClass,
 }: {
   attachments: RequestAttachment[];
   onChange: (items: RequestAttachment[]) => void;
   onNext: () => void;
+  stageClass: string;
 }) {
   const { t, lang } = useIntakeLang();
   const camera = useRef<HTMLInputElement>(null);
@@ -65,10 +67,7 @@ export function JobMediaStep({
   };
   return (
     <>
-      <section
-        className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-5 pt-4 motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-4 duration-300"
-        aria-labelledby="job-media-heading"
-      >
+      <section className={`${stageClass} px-5 pb-5 pt-4`} aria-labelledby="job-media-heading">
         <div className="flex items-center justify-between gap-2">
           <h2 id="job-media-heading" className="text-xl font-bold text-slate-950">
             {t('wizardMediaTitle')}

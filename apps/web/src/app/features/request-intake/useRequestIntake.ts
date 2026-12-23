@@ -48,6 +48,9 @@ const intakeOperations = {
 const isSharedQuestion = (id: string) =>
   (INTAKE_SHARED_QUESTION_IDS as readonly string[]).includes(id);
 
+const sharedAnswers = (answers: IntakeAnswers) =>
+  Object.fromEntries(Object.entries(answers).filter(([id]) => isSharedQuestion(id)));
+
 function sessionItems(session: IntakeSessionView): IntakeWorkItemView[] {
   return session.workItems?.length
     ? session.workItems
@@ -201,7 +204,7 @@ export function useRequestIntake({
       setDescription(pending.description ?? next.description);
       setWorkType(pending.workType ?? active?.workType ?? next.workType);
       setAnswers({
-        ...Object.fromEntries(Object.entries(next.answers).filter(([id]) => isSharedQuestion(id))),
+        ...sharedAnswers(next.answers),
         ...(active?.answers ?? next.answers),
         ...pending.answers,
       });
@@ -404,7 +407,7 @@ export function useRequestIntake({
     setActiveWorkItemId(id);
     setWorkType(item.workType);
     setAnswers((current) => ({
-      ...Object.fromEntries(Object.entries(current).filter(([key]) => isSharedQuestion(key))),
+      ...sharedAnswers(current),
       ...item.answers,
     }));
     setAiResult(null);
@@ -503,6 +506,21 @@ export function useRequestIntake({
       await discardIntakeDraft(draft.id, draft.revision);
       await queryClient.invalidateQueries({ queryKey: seekerQueryKeys.intakes.drafts() });
     });
+  // The save can add or remove follow-ups. Read the acknowledged item here,
+  // before React necessarily renders it, and never navigate on a rejected save.
+  const flushForNavigation = async () => {
+    if (!(await flush()) || !activeRef.current || errorRef.current) return null;
+    const saved = sessionRef.current;
+    if (!saved || saved.evaluation.readiness === 'safety_hold') return null;
+    const item = sessionItems(saved).find((entry) => entry.id === activeWorkItemId);
+    if (!item || item.id !== activeWorkItemIdRef.current) return null;
+    return {
+      revision: saved.revision,
+      questions: item.questions,
+      answers: { ...item.answers, ...sharedAnswers(saved.answers) },
+      invalid: item.evaluation.invalidAnswerIds,
+    };
+  };
   const review = () =>
     run('review', async () => {
       const generation = generationRef.current;
@@ -538,6 +556,7 @@ export function useRequestIntake({
         activeRef.current &&
         generation === generationRef.current &&
         current.revision === sessionRef.current?.revision &&
+        !Object.keys(dispatchedRef.current).length &&
         !Object.keys(pendingRef.current).length &&
         targetId === activeWorkItemIdRef.current;
       try {
@@ -636,6 +655,7 @@ export function useRequestIntake({
     resume,
     discard,
     flush,
+    flushForNavigation,
     review,
     assist,
     retrySession,

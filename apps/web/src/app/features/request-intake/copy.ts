@@ -54,6 +54,10 @@ export const intakeCopy = {
     intakeItemAiHint:
       'Suggestions apply only to the selected work item. Describe the items separately so their details remain clear.',
     intakeMultiChoiceHint: 'Select all that apply.',
+    intakeMultiNextHint: 'Select all that apply, then continue when ready.',
+    intakeSingleHint: 'Choose one answer to continue automatically.',
+    intakeLegacyNote: 'Saved work area note',
+    intakeRemoveNote: 'Remove note',
     intakeCompleteNext: 'Go to the next required answer',
     intakeDescriptionHint:
       'Describe what you have already noticed. Choose “I don’t know” for details that need a professional to check.',
@@ -110,6 +114,7 @@ export const intakeCopy = {
     intakeCloseSaving: 'Saving before closing…',
     intakePrevious: 'Previous question',
     intakeNext: 'Next question',
+    intakeSkip: 'Skip question',
     intakeQuestionCount: 'Question',
     intakeOf: 'of',
     intakeShowAll: 'Show all questions',
@@ -171,6 +176,10 @@ export const intakeCopy = {
     intakeItemAiHint:
       'تخص الاقتراحات بند العمل المحدد فقط. صف كل عمل بشكل منفصل حتى تبقى تفاصيله واضحة.',
     intakeMultiChoiceHint: 'يمكنك اختيار أكثر من إجابة.',
+    intakeMultiNextHint: 'اختر كل ما ينطبق، ثم تابع عندما تنتهي.',
+    intakeSingleHint: 'اختر إجابة واحدة للانتقال تلقائيًا.',
+    intakeLegacyNote: 'ملاحظة محفوظة عن مكان العمل',
+    intakeRemoveNote: 'حذف الملاحظة',
     intakeCompleteNext: 'الانتقال إلى السؤال المطلوب التالي',
     intakeDescriptionHint:
       'اذكر ما لاحظته بالفعل. اختر «لا أعرف» للتفاصيل التي تحتاج إلى تأكيد المهني.',
@@ -227,6 +236,7 @@ export const intakeCopy = {
     intakeCloseSaving: 'جارٍ الحفظ قبل الإغلاق…',
     intakePrevious: 'السؤال السابق',
     intakeNext: 'السؤال التالي',
+    intakeSkip: 'تخطّي السؤال',
     intakeQuestionCount: 'السؤال',
     intakeOf: 'من',
     intakeShowAll: 'إظهار جميع الأسئلة',

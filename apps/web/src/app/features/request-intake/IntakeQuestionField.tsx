@@ -1,3 +1,5 @@
+import { useRef } from 'react';
+import { ArrowRight } from 'lucide-react';
 import type { IntakeAnswerValue, IntakeQuestion } from '@homeservicemarketplace/contracts';
 import { useIntakeLang } from './useIntakeLang';
 
@@ -9,14 +11,20 @@ export function IntakeQuestionField({
   value,
   disabled,
   invalid,
+  direction,
+  autoAdvance,
   onChange,
 }: {
   question: IntakeQuestion;
   value: IntakeAnswerValue | undefined;
   disabled: boolean;
   invalid: boolean;
-  onChange: (value: IntakeAnswerValue) => void;
+  direction?: 'back' | 'forward';
+  autoAdvance?: boolean;
+  onChange: (value: IntakeAnswerValue, commit?: boolean) => void;
 }) {
+  // Arrow keys explore a native radio group. Space, Enter or a tap commits.
+  const exploring = useRef(false);
   const { t, lang } = useIntakeLang();
   const helpId = `intake-${question.id}-help`;
   const errorId = `intake-${question.id}-error`;
@@ -31,7 +39,7 @@ export function IntakeQuestionField({
       ? [value]
       : [];
   const toggleOption = (option: (typeof options)[number]) => {
-    if (!multiple) return onChange(option.value);
+    if (!multiple) return onChange(option.value, !exploring.current);
     if (selected.includes(option.value)) {
       const remaining = selected.filter((item) => item !== option.value);
       return onChange(remaining.length ? remaining : null);
@@ -45,16 +53,23 @@ export function IntakeQuestionField({
   };
   const textValue = typeof value === 'string' && !unknown ? value : '';
   const describedBy =
-    [question.help ? helpId : null, multiple ? hintId : null, invalid ? errorId : null]
+    [
+      question.help ? helpId : null,
+      multiple || autoAdvance ? hintId : null,
+      invalid ? errorId : null,
+    ]
       .filter(Boolean)
       .join(' ') || undefined;
   return (
     <fieldset
       disabled={disabled}
-      className="min-w-0 space-y-2 motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-2 duration-200"
+      className={`min-w-0 space-y-2 ${direction ? 'motion-safe:animate-in motion-safe:fade-in motion-safe:duration-200' : ''} ${direction === 'back' ? 'motion-safe:slide-in-from-start-4' : direction === 'forward' ? 'motion-safe:slide-in-from-end-4' : ''}`}
       data-question-id={question.id}
     >
-      <legend className="mb-2 text-lg font-bold leading-relaxed text-slate-900 dark:text-slate-100">
+      <legend
+        id={`intake-${question.id}-label`}
+        className="mb-2 text-lg font-bold leading-relaxed text-slate-900 dark:text-slate-100"
+      >
         {question.label[lang]}
         <span className="ms-2 text-xs font-normal text-slate-600 dark:text-slate-300">
           {t(question.required ? 'intakeRequired' : 'wizardOptional')}
@@ -65,9 +80,22 @@ export function IntakeQuestionField({
           {question.help[lang]}
         </p>
       )}
+      {autoAdvance && (
+        <p
+          id={hintId}
+          className="flex items-center gap-1.5 text-sm text-slate-600 dark:text-slate-300"
+        >
+          <ArrowRight
+            size={16}
+            aria-hidden
+            className="shrink-0 text-amber-700 rtl:rotate-180 dark:text-amber-300"
+          />
+          {t('intakeSingleHint')}
+        </p>
+      )}
       {multiple && (
         <div className="flex items-center justify-between gap-2 text-sm text-slate-600 dark:text-slate-300">
-          <p id={hintId}>{t('intakeMultiChoiceHint')}</p>
+          <p id={hintId}>{t(direction ? 'intakeMultiNextHint' : 'intakeMultiChoiceHint')}</p>
           <span
             role="status"
             className="shrink-0 rounded-full bg-amber-100 px-2.5 py-1 text-xs font-semibold text-amber-950"
@@ -93,6 +121,23 @@ export function IntakeQuestionField({
                   aria-describedby={describedBy}
                   aria-invalid={invalid || undefined}
                   className="size-[18px] shrink-0 accent-amber-700"
+                  onKeyDown={(event) => {
+                    if (multiple) return;
+                    exploring.current = event.key.startsWith('Arrow');
+                    if (event.key === 'Enter') {
+                      event.preventDefault();
+                      onChange(option.value);
+                    }
+                  }}
+                  onKeyUp={() => {
+                    exploring.current = false;
+                  }}
+                  onPointerDown={() => {
+                    exploring.current = false;
+                  }}
+                  onClick={() => {
+                    if (!multiple && checked && !exploring.current) onChange(option.value);
+                  }}
                   onChange={() => toggleOption(option)}
                 />
                 <span className="min-w-0 break-words">{option.label[lang]}</span>
@@ -142,6 +187,7 @@ export function IntakeQuestionField({
           <button
             type="button"
             aria-pressed={unknown}
+            aria-describedby={describedBy}
             onClick={() => onChange('unknown')}
             className={`min-h-11 rounded-xl border px-3 py-2 text-base focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-700 ${unknown ? 'border-amber-700 bg-amber-50 text-amber-900 dark:bg-amber-950 dark:text-amber-100' : 'border-slate-300 text-slate-700 dark:border-slate-600 dark:text-slate-200'}`}
           >

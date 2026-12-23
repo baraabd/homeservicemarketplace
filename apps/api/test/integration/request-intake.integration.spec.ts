@@ -417,7 +417,7 @@ database('Adaptive request intake — real HTTP and PostgreSQL', () => {
       where: { id: draft.id },
       data: {
         templateVersion: '2026-12-12.1',
-        answers: { ...draft.answers, asset: 'sink' },
+        answers: { ...draft.answers, asset: 'sink', locationDetails: 'Second bathroom' },
         workItems: [],
         status: 'REVIEWED',
         reviewedAt: new Date(),
@@ -428,6 +428,10 @@ database('Adaptive request intake — real HTTP and PostgreSQL', () => {
     expect(resumed.status).toBe('DRAFT');
     expect(resumed.reviewedRevision).toBeNull();
     expect(resumed.answers.asset).toEqual(['sink']);
+    expect(resumed.questions).not.toContainEqual(
+      expect.objectContaining({ id: 'locationDetails' }),
+    );
+    expect(resumed.review.summary.en).toContain('Second bathroom');
     expect(reason(await call('post', '/v1/me/requests', payload(draft)))).toBe(
       'INTAKE_TEMPLATE_CHANGED',
     );
@@ -439,6 +443,7 @@ database('Adaptive request intake — real HTTP and PostgreSQL', () => {
     expect(upgraded.templateVersion).toBe(draft.templateVersion);
     expect(upgraded.reviewedRevision).toBe(draft.revision + 1);
     expect(upgraded.workItems[0].answers.asset).toEqual(['sink']);
+    expect(upgraded.workItems[0].answers.locationDetails).toBe('Second bathroom');
     await call('post', '/v1/me/requests', payload(draft)).expect(409);
     await call('post', '/v1/me/requests', payload(upgraded)).expect(201);
   });
