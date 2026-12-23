@@ -116,6 +116,7 @@ export const TECHNICAL_ROUTE_SEGMENTS = [
   'financials',
   'forgot-password',
   'forgot-password-otp',
+  'guest-funnel',
   'health',
   'hide',
   'history',
