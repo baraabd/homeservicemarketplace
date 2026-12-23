@@ -23,7 +23,6 @@ import { toE164Phone, isValidPhoneIdentity } from '../../../lib/phone-identity';
 import { AuthChannelNotice, type AuthConfigurationState } from './AuthChannelNotice';
 import {
   extractAuthError,
-  otpErrorMessage,
   otpRecoveryAction,
   type OtpRecoveryAction,
 } from '../../../lib/auth-errors';
@@ -35,6 +34,7 @@ import {
 } from '../../../lib/auth-experience';
 import { DeferredOtpPanel } from './DeferredOtpPanel';
 import type { LoginOtpChallenge } from './otp-types';
+import type { OtpFailure } from '../../../lib/otp-error-message';
 import { AuthTopBar, SwipeableScreen } from './AuthLayout';
 
 // Policy content loads only when its dialog is opened.
@@ -192,7 +192,7 @@ export function SignUpScreen({
   const [codeRevision, setCodeRevision] = useState(0);
   const [isVerifying, setIsVerifying] = useState(false);
   const [isResending, setIsResending] = useState(false);
-  const [otpError, setOtpError] = useState<Record<'en' | 'ar', string> | undefined>();
+  const [otpError, setOtpError] = useState<OtpFailure>();
   const [otpRecovery, setOtpRecovery] = useState<OtpRecoveryAction>(null);
   const [resendNotice, setResendNotice] = useState<string | undefined>();
   const requestFlight = useRef(false);
@@ -290,13 +290,11 @@ export function SignUpScreen({
       await onOtpVerify(challenge.challengeId, code);
       // Parent takes over (navigation to /home / returnTo).
     } catch (err: unknown) {
-      setOtpError({
-        en: otpErrorMessage(err, 'verify', 'en'),
-        ar: otpErrorMessage(err, 'verify', 'ar'),
-      });
+      const failure = extractAuthError(err);
+      setOtpError({ ...failure, kind: 'verify' });
       const recovery = otpRecoveryAction(err, 'verify');
       if (recovery) setOtpRecovery(recovery);
-      if (extractAuthError(err).code === 'AUTH_OTP_EXPIRED') setExpiresAt(Date.now());
+      if (failure.code === 'AUTH_OTP_EXPIRED') setExpiresAt(Date.now());
     } finally {
       requestFlight.current = false;
       setIsVerifying(false);
@@ -325,13 +323,11 @@ export function SignUpScreen({
           : 'Request received. Use the most recent code you receive.',
       );
     } catch (err: unknown) {
-      setOtpError({
-        en: otpErrorMessage(err, 'resend', 'en'),
-        ar: otpErrorMessage(err, 'resend', 'ar'),
-      });
+      const failure = extractAuthError(err);
+      setOtpError({ ...failure, kind: 'resend' });
       const recovery = otpRecoveryAction(err, 'resend');
       if (recovery) setOtpRecovery(recovery);
-      if (extractAuthError(err).code === 'AUTH_OTP_EXPIRED') setExpiresAt(Date.now());
+      if (failure.code === 'AUTH_OTP_EXPIRED') setExpiresAt(Date.now());
     } finally {
       requestFlight.current = false;
       setIsResending(false);
@@ -679,7 +675,7 @@ export function SignUpScreen({
               }
               isVerifying={isVerifying}
               isResending={isResending}
-              verifyError={otpError?.[lang]}
+              verifyError={otpError}
               recovery={otpRecovery}
               resendNotice={resendNotice}
               experience={experience}

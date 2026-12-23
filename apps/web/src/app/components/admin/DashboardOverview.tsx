@@ -1,3 +1,4 @@
+import { GuestFunnelPanel } from './GuestFunnelPanel';
 import { Link } from 'react-router';
 import { useMemo, useState } from 'react';
 import { minorToDecimal } from '@homeservicemarketplace/contracts';
@@ -381,6 +382,7 @@ export function DashboardOverview({ lang }: { lang: string }) {
           </ResponsiveContainer>
         )}
       </div>
+      <GuestFunnelPanel range={range} isAr={isAr} />
     </div>
   );
 }

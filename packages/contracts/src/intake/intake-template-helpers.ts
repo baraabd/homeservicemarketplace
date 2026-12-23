@@ -1,5 +1,5 @@
+import { SERVICE_SPECIALTIES } from '../service-catalog';
 import {
-  SERVICE_SPECIALTIES,
   type IntakeAnswerValue,
   type IntakeLocalizedText,
   type IntakeQuestion,
@@ -7,7 +7,7 @@ import {
   type IntakeSpecialty,
   type IntakeTemplateSummary,
   type IntakeWorkType,
-} from '@homeservicemarketplace/contracts';
+} from '../request-intake';
 
 export interface IntakeQuestionRule extends IntakeQuestion {
   workTypes?: readonly IntakeWorkType[];

@@ -28,7 +28,7 @@ import {
   getIntakeTemplate,
   IntakePolicyError,
   listIntakeTemplates,
-} from './intake-policy';
+} from '@homeservicemarketplace/contracts/intake';
 import { RequestIntakeAiService, type RequestIntakeAiInput } from './request-intake-ai.service';
 
 type Draft = Prisma.RequestIntakeDraftGetPayload<{ include: { snapshot: true } }>;

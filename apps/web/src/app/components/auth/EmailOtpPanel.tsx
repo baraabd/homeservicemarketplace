@@ -1,3 +1,4 @@
+import { formatOtpFailure } from '../../../lib/otp-error-message';
 import { useRef, useState } from 'react';
 import { Mail, MessageCircle, CheckCircle2 } from 'lucide-react';
 import { Button } from '../ds/Button';
@@ -186,7 +187,7 @@ export function EmailOtpPanel({
           className="text-red-700"
           style={{ fontSize: '13px' }}
         >
-          {verifyError}
+          {typeof verifyError === 'string' ? verifyError : formatOtpFailure(verifyError, lang)}
         </p>
       )}
 

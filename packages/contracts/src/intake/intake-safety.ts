@@ -1,8 +1,4 @@
-import type {
-  IntakeAnswers,
-  IntakeSpecialty,
-  IntakeWorkType,
-} from '@homeservicemarketplace/contracts';
+import type { IntakeAnswers, IntakeSpecialty, IntakeWorkType } from '../request-intake';
 
 import { choiceValues, type IntakeQuestionRule } from './intake-template-helpers';
 

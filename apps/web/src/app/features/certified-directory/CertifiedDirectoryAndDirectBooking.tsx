@@ -2,22 +2,63 @@ import { useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { ArrowLeft, BadgeCheck, Clock3, LockKeyhole, MapPin, Search, Star } from 'lucide-react';
-import type { CertifiedDirectoryPage, CertifiedProvider } from '@homeservicemarketplace/contracts';
+import type {
+  CertifiedDirectoryPage,
+  CertifiedDirectoryProfile,
+  CertifiedProvider,
+  PublicDirectoryListing,
+} from '@homeservicemarketplace/contracts';
 import { api } from '../../../lib/api';
 import { useAuth } from '../../../lib/auth-provider';
-import { resolveMediaUrl } from '../../../lib/media-url';
+import { publicMediaCrossOrigin, resolveMediaUrl } from '../../../lib/media-url';
 import { useLang, LangToggle } from '../../i18n/LanguageContext';
+import { PublishedReviews } from '../bid-provider/PublishedReviews';
+import { publicDirectoryPath } from './directory-paths';
 import { useRootContext } from '../../Root';
 
-const directory = '/home/directory';
-const endpoint = '/v1/me/directory';
+type Listing = PublicDirectoryListing | CertifiedProvider;
+
+function useDirectoryAccess() {
+  const { user } = useAuth();
+  const guest = !user;
+  return {
+    guest,
+    user,
+    directory: guest ? publicDirectoryPath : '/home/directory',
+    endpoint: guest ? '/v1/directory' : '/v1/me/directory',
+    scope: guest ? 'guest' : 'seeker',
+  };
+}
+
+function PublicImage({
+  url,
+  alt = '',
+  className,
+}: {
+  url: string;
+  alt?: string;
+  className: string;
+}) {
+  const src = resolveMediaUrl(url);
+  return (
+    <img
+      loading="lazy"
+      crossOrigin={publicMediaCrossOrigin(src)}
+      src={src}
+      referrerPolicy="no-referrer"
+      alt={alt}
+      className={className}
+    />
+  );
+}
+
 const button =
   'inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-3 py-2 text-sm font-bold focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-60';
 const primary = button + ' bg-amber-400 text-slate-950 hover:bg-amber-300';
 const card =
   'space-y-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-700 dark:bg-slate-800';
 
-function BusyStatus({ item }: { item: CertifiedProvider }) {
+function BusyStatus({ item }: { item: Listing }) {
   const ar = useLang().lang === 'ar';
   const label = {
     available: ar ? 'متاح لطلب جديد' : 'Available for new requests',
@@ -34,7 +75,7 @@ function BusyStatus({ item }: { item: CertifiedProvider }) {
   );
 }
 
-function Summary({ item }: { item: CertifiedProvider }) {
+function Summary({ item }: { item: Listing }) {
   const ar = useLang().lang === 'ar';
   const { profile } = item;
   return (
@@ -42,12 +83,7 @@ function Summary({ item }: { item: CertifiedProvider }) {
       <div className="flex items-start gap-3">
         <div className="grid size-12 shrink-0 place-items-center overflow-hidden rounded-2xl bg-slate-100 text-lg font-bold text-slate-700">
           {profile.avatarUrl ? (
-            <img
-              src={resolveMediaUrl(profile.avatarUrl)}
-              alt=""
-              referrerPolicy="no-referrer"
-              className="size-full object-cover"
-            />
+            <PublicImage url={profile.avatarUrl} className="size-full object-cover" />
           ) : (
             profile.initials
           )}
@@ -62,9 +98,11 @@ function Summary({ item }: { item: CertifiedProvider }) {
             />
           </h2>
           <p className="mt-1 flex flex-wrap items-center gap-2 text-xs">
-            <span className="rounded-md bg-amber-100 px-2 py-1 font-bold text-amber-950">
-              {item.planName}
-            </span>
+            {'planName' in item && (
+              <span className="rounded-md bg-amber-100 px-2 py-1 font-bold text-amber-950">
+                {item.planName}
+              </span>
+            )}
             {profile.area.city && (
               <span className="inline-flex items-center gap-1">
                 <MapPin aria-hidden="true" size={13} />
@@ -121,24 +159,26 @@ function Retry({ onClick }: { onClick: () => void }) {
 function DirectoryList() {
   const { lang } = useLang();
   const ar = lang === 'ar';
-  const { user } = useAuth();
+  const { user, guest, directory, endpoint, scope } = useDirectoryAccess();
   const [params, setParams] = useSearchParams();
   const group = params.get('group') === 'workshops' ? 'workshops' : 'craftsmen';
   const city = params.get('city')?.trim() || '';
   const [input, setInput] = useState(city);
   const pages = useInfiniteQuery({
-    queryKey: ['seeker', 'certified-directory', user?.id, group, city, lang],
+    queryKey: [scope, 'certified-directory', user?.id, group, city, lang],
     initialPageParam: undefined as string | undefined,
     queryFn: async ({ signal, pageParam }) =>
       (
-        await api.get<CertifiedDirectoryPage>(endpoint, {
+        await api.get<CertifiedDirectoryPage<Listing>>(endpoint, {
+          withCredentials: !guest,
           signal,
           params: { group, locale: lang, city: city || undefined, cursor: pageParam },
         })
       ).data,
     getNextPageParam: (last, _pages, _pageParam, seen) =>
       last.nextCursor && !seen.includes(last.nextCursor) ? last.nextCursor : undefined,
-    refetchInterval: 30000,
+    staleTime: 0,
+    refetchInterval: guest ? false : 30000,
     retry: 1,
   });
   const items = new Map(
@@ -206,7 +246,7 @@ function DirectoryList() {
             className={primary + ' w-full'}
             to={directory + '/' + item.handle + '?' + params.toString()}
           >
-            {item.directBookingEnabled
+            {item.directBookingEnabled && !guest
               ? ar
                 ? 'عرض الملف والحجز المباشر'
                 : 'View profile & request directly'
@@ -231,20 +271,26 @@ function DirectoryList() {
 
 function DirectoryProfile({ handle }: { handle: string }) {
   const { lang } = useLang();
-  const { user } = useAuth();
+  const { user, guest, endpoint, scope } = useDirectoryAccess();
   const { openWizard } = useRootContext();
   const ar = lang === 'ar';
   const [selected, setSelected] = useState('');
   const query = useQuery({
-    queryKey: ['seeker', 'certified-profile', user?.id, handle, lang],
+    queryKey: [scope, 'certified-profile', user?.id, handle, lang],
     queryFn: async ({ signal }) =>
       (
-        await api.get<CertifiedProvider>(endpoint + '/' + encodeURIComponent(handle), {
-          signal,
-          params: { locale: lang },
-        })
+        await api.get<CertifiedDirectoryProfile<Listing>>(
+          endpoint + '/' + encodeURIComponent(handle),
+          {
+            withCredentials: !guest,
+            signal,
+            params: { locale: lang },
+          },
+        )
       ).data,
-    refetchInterval: 20000,
+    staleTime: 0,
+    gcTime: guest ? 0 : undefined,
+    refetchInterval: guest ? false : 20000,
     retry: 1,
   });
   if (query.isPending) return <p role="status">{ar ? 'جارٍ تحميل الملف…' : 'Loading profile…'}</p>;
@@ -271,6 +317,13 @@ function DirectoryProfile({ handle }: { handle: string }) {
               ? 'يصل طلبك لهذا المهني وحده. تؤكد الحجز بعد مراجعة السعر، وتدفع له نقدًا دون عمولة.'
               : 'Only this provider receives your request. Review their price before confirming. Pay them in cash with no commission.'}
           </p>
+          {guest && item.availability !== 'full' && (
+            <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-950">
+              {ar
+                ? 'جهّز الطلب الآن. سنطلب تسجيل الدخول قبل إرساله.'
+                : 'Prepare a request now. Sign in before sending it.'}
+            </p>
+          )}
           <label className="block text-sm font-semibold">
             {ar ? 'الخدمة' : 'Service'}
             <select
@@ -297,13 +350,17 @@ function DirectoryProfile({ handle }: { handle: string }) {
               })
             }
           >
-            {item.availability === 'queue'
+            {guest
               ? ar
-                ? 'طلب الدور التالي'
-                : 'Request next slot'
-              : ar
-                ? 'طلب حجز مباشر'
-                : 'Request direct booking'}
+                ? 'إعداد طلب خاص'
+                : 'Prepare private request'
+              : item.availability === 'queue'
+                ? ar
+                  ? 'طلب الدور التالي'
+                  : 'Request next slot'
+                : ar
+                  ? 'طلب حجز مباشر'
+                  : 'Request direct booking'}
           </button>
         </section>
       )}
@@ -312,9 +369,8 @@ function DirectoryProfile({ handle }: { handle: string }) {
           <h2 className="font-bold">{ar ? 'معرض الأعمال' : 'Portfolio'}</h2>
           {profile.portfolio.map((image) => (
             <figure key={image.url}>
-              <img
-                loading="lazy"
-                src={resolveMediaUrl(image.url)}
+              <PublicImage
+                url={image.url}
                 className="w-full rounded-xl"
                 alt={image.title ?? (ar ? 'عمل سابق' : 'Previous project')}
               />
@@ -325,11 +381,19 @@ function DirectoryProfile({ handle }: { handle: string }) {
           ))}
         </section>
       )}
+      {!!item.reviews?.length && (
+        <section className={card}>
+          <h2 className="font-bold">{ar ? 'أحدث تقييمات العملاء' : 'Recent customer reviews'}</h2>
+          <PublishedReviews reviews={item.reviews} lang={lang} />
+        </section>
+      )}
     </>
   );
 }
 
 export default function CertifiedDirectoryAndDirectBooking() {
+  const { guest, directory } = useDirectoryAccess();
+  const { guestNotice } = useRootContext();
   const { handle } = useParams();
   const [params] = useSearchParams();
   const { lang, dir } = useLang();
@@ -342,7 +406,7 @@ export default function CertifiedDirectoryAndDirectBooking() {
     >
       <header className="flex items-center justify-between gap-2">
         <Link
-          to={handle ? directory + '?' + params.toString() : '/home'}
+          to={handle ? directory + '?' + params.toString() : guest ? '/explore' : '/home'}
           className={button + ' px-0'}
         >
           <ArrowLeft size={18} aria-hidden="true" className="rtl:rotate-180" />
@@ -359,6 +423,7 @@ export default function CertifiedDirectoryAndDirectBooking() {
             ? 'دليل المهنيين في سوريا'
             : 'Syria provider directory'}
       </h1>
+      {guest && guestNotice}
       {handle ? <DirectoryProfile key={handle} handle={handle} /> : <DirectoryList />}
     </main>
   );

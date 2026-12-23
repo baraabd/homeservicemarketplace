@@ -7,6 +7,7 @@ import {
   annualPaymentCountry,
   type AnnualCatalog,
   type AnnualPlan,
+  type PublicAnnualPlan,
   type ShamCashConfig,
   type AnnualPaymentMethod,
 } from '@homeservicemarketplace/contracts';
@@ -97,6 +98,26 @@ export class AnnualCatalogService {
       throw new Error('Missing private B2 payment image dependencies.');
     }
     this.qr = new AnnualQrStorage(config.get('STORAGE_DRIVER'), objects, scanner);
+  }
+
+  async publicPlans(): Promise<PublicAnnualPlan[]> {
+    const plans = await readAnnualPlans(this.db.client);
+    // Allowlist at runtime. Future admin-only fields must never leak to a visitor.
+    return plans
+      .filter((plan) => plan.isActive)
+      .map((plan) => ({
+        code: plan.code,
+        nameAr: plan.nameAr,
+        nameEn: plan.nameEn,
+        annualPriceUsd: plan.annualPriceUsd,
+        maxSpecialties: plan.maxSpecialties,
+        maxRadiusKm: plan.maxRadiusKm,
+        mapDelayMinutes: plan.mapDelayMinutes,
+        maxConcurrentActiveJobs: plan.maxConcurrentActiveJobs,
+        maxScheduledJobs: plan.maxScheduledJobs,
+        allowScheduledQueueWhenBusy: plan.allowScheduledQueueWhenBusy,
+        directBookingEnabled: plan.directBookingEnabled,
+      }));
   }
 
   async adminCatalog(): Promise<AnnualCatalog> {

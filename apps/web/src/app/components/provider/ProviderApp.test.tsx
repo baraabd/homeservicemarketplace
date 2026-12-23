@@ -535,6 +535,17 @@ describe('ProviderApp — Phase 5 profile actions', () => {
     expect(screen.queryByRole('heading', { name: 'Sign-in methods' })).toBeNull();
   });
 
+  it('shares the tile calculator through a profile shortcut and returns to the profile', async () => {
+    mock.onGet('/v1/auth/session').reply(200, MOCK_ME);
+    mock.onGet('/v1/me/provider/profile').reply(200, { profile: MOCK_PROFILE });
+    renderProvider('/provider/profile');
+    fireEvent.click(await screen.findByTestId('provider-menu-tile-calculator'));
+    expect(await screen.findByLabelText('Area (m²)')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Profile' }));
+    await waitFor(() => expect(screen.getByTestId('provider-menu-tile-calculator')).toBeVisible());
+    expect(screen.queryByLabelText('Area (m²)')).toBeNull();
+  });
+
   it('loads the persisted approved city at the work-area settings deep link', async () => {
     mock.onGet('/v1/auth/session').reply(200, MOCK_ME);
     mock.onGet('/v1/me/provider/profile').reply(200, { profile: MOCK_PROFILE });

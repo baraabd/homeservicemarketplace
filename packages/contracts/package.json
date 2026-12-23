@@ -10,7 +10,12 @@
       "require": "./dist/index.js",
       "default": "./dist/index.js"
     },
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./intake": {
+      "types": "./dist/intake/index.d.ts",
+      "require": "./dist/intake/index.js",
+      "default": "./dist/intake/index.js"
+    }
   },
   "files": [
     "dist"
@@ -23,5 +28,12 @@
   },
   "devDependencies": {
     "typescript": "^5.9.3"
+  },
+  "typesVersions": {
+    "*": {
+      "intake": [
+        "dist/intake/index.d.ts"
+      ]
+    }
   }
 }

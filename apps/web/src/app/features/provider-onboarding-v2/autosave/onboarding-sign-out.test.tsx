@@ -113,7 +113,7 @@ describe('provider sign-out', () => {
       const { client, router } = openProvider(path, lang);
       await screen.findByTestId(id);
       fireEvent.click(screen.getByRole('button', { name: EXIT_COPY[lang].signOutHome }));
-      const customer = await screen.findByTestId('app-card-seeker');
+      const customer = await screen.findByTestId('app-signin-seeker');
       await waitFor(() =>
         expect(mock.history.post.map((request) => request.url)).toEqual([logoutUrl]),
       );

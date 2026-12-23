@@ -56,6 +56,8 @@ function renderRouter(initialPath = '/select') {
             <Routes>
               <Route path="/admin" element={<AdminStub />} />
               <Route path="/select" element={<AppSelector />} />
+              <Route path="/explore" element={<div>Customer preview</div>} />
+              <Route path="/explore/pro" element={<div>Professional preview</div>} />
               <Route element={<GuestOnly />}>
                 <Route path="/login" element={<LoginPage />} />
                 <Route path="/signup" element={<SignUpPage />} />
@@ -165,6 +167,18 @@ describe('Public entry hierarchy — Seeker + Provider primary, Admin secondary'
 });
 
 describe('AppSelector — each launcher card opens its own app', () => {
+  it.each([
+    ['seeker', 'Customer preview'],
+    ['provider', 'Professional preview'],
+  ])('%s browsing does not require credentials', async (app, label) => {
+    mock.onGet('/v1/auth/session').reply(200, null);
+    renderRouter();
+    fireEvent.click(screen.getByTestId(`app-card-${app}`));
+    expect(await screen.findByText(label)).toBeInTheDocument();
+    expect(getIntendedApp()).toBe(app);
+    expect(mock.history.post).toHaveLength(0);
+  });
+
   it('Admin → /admin (no auth required)', async () => {
     mock.onGet('/v1/auth/session').reply(401, {});
     mock.onPost('/v1/auth/refresh').reply(401, {});
@@ -189,7 +203,7 @@ describe('AppSelector — each launcher card opens its own app', () => {
     );
 
     await act(async () => {
-      screen.getByTestId('app-card-provider').click();
+      screen.getByTestId('app-signin-provider').click();
     });
 
     await waitFor(() => expect(screen.getByTestId('provider-app')).toBeInTheDocument());
@@ -206,7 +220,7 @@ describe('AppSelector — each launcher card opens its own app', () => {
     );
 
     await act(async () => {
-      screen.getByTestId('app-card-seeker').click();
+      screen.getByTestId('app-signin-seeker').click();
     });
 
     await waitFor(() => expect(screen.getByTestId('seeker-app')).toBeInTheDocument());
@@ -252,7 +266,7 @@ describe('Provider intent survives the entire auth flow', () => {
 
       // 1. click Provider on /select
       await act(async () => {
-        screen.getByTestId('app-card-provider').click();
+        screen.getByTestId('app-signin-provider').click();
       });
       expect(getIntendedApp()).toBe('provider');
 
@@ -334,7 +348,7 @@ describe('Provider intent survives the entire auth flow', () => {
 
       // 1. Provider intent
       await act(async () => {
-        screen.getByTestId('app-card-provider').click();
+        screen.getByTestId('app-signin-provider').click();
       });
       expect(getIntendedApp()).toBe('provider');
 
@@ -438,7 +452,7 @@ describe('Provider intent survives the entire auth flow', () => {
     // Pick Provider first to set the intent.
     await waitFor(() => expect(screen.getByTestId('app-card-provider')).toBeInTheDocument());
     await act(async () => {
-      screen.getByTestId('app-card-provider').click();
+      screen.getByTestId('app-signin-provider').click();
     });
     await waitFor(() => expect(screen.getByTestId('provider-app')).toBeInTheDocument());
   });
@@ -459,7 +473,7 @@ describe('Auth theme follows the selected experience', () => {
 
     renderRouter();
     await act(async () => {
-      screen.getByTestId('app-card-seeker').click();
+      screen.getByTestId('app-signin-seeker').click();
     });
     await waitFor(() => expect(screen.getByTestId('auth-hero-seeker')).toBeInTheDocument());
     // Seeker hero owns the amber gradient.
@@ -480,7 +494,7 @@ describe('Auth theme follows the selected experience', () => {
 
     renderRouter();
     await act(async () => {
-      screen.getByTestId('app-card-provider').click();
+      screen.getByTestId('app-signin-provider').click();
     });
     await waitFor(() => expect(screen.getByTestId('auth-hero-provider')).toBeInTheDocument());
     const hero = screen.getByTestId('auth-hero-provider');
@@ -537,7 +551,7 @@ describe('Multi-role post-auth routing', () => {
     renderRouter();
     await waitFor(() => expect(screen.getByTestId('app-card-provider')).toBeInTheDocument());
     await act(async () => {
-      screen.getByTestId('app-card-provider').click();
+      screen.getByTestId('app-signin-provider').click();
     });
     await waitFor(() => expect(screen.getByTestId('provider-app')).toBeInTheDocument());
     expect(screen.queryByTestId('seeker-app')).toBeNull();
@@ -704,7 +718,7 @@ describe('Auth primary buttons follow the resolved experience', () => {
 
     renderRouter();
     await act(async () => {
-      screen.getByTestId('app-card-provider').click();
+      screen.getByTestId('app-signin-provider').click();
     });
     await waitFor(() => expect(screen.getByTestId('auth-hero-provider')).toBeInTheDocument());
 
@@ -722,7 +736,7 @@ describe('Auth primary buttons follow the resolved experience', () => {
 
     renderRouter();
     await act(async () => {
-      screen.getByTestId('app-card-seeker').click();
+      screen.getByTestId('app-signin-seeker').click();
     });
     await waitFor(() => expect(screen.getByTestId('auth-hero-seeker')).toBeInTheDocument());
 

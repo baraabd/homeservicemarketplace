@@ -1,5 +1,5 @@
 import { watchClientAction } from '../../../lib/technical/technical-handled';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   INTAKE_MAX_WORK_ITEMS,
@@ -10,6 +10,7 @@ import {
   type IntakeAnswerValue,
   type IntakeAnswers,
   type IntakeDraftUpdate,
+  type IntakeCatalogResponse,
   type IntakeSessionView,
   type IntakeWorkType,
 } from '@homeservicemarketplace/contracts';
@@ -25,6 +26,10 @@ import {
 } from '../../../lib/seeker/request-intake-api';
 import { seekerQueryKeys } from '../../../lib/seeker/query-keys';
 
+import type { GuestIntakeDraft, guestIntake } from './guest-intake';
+export type { GuestIntakeDraft } from './guest-intake';
+
+type IntakeCatalog = IntakeCatalogResponse & { local?: typeof guestIntake };
 type PendingPatch = Omit<IntakeDraftUpdate, 'expectedRevision' | 'categoryId'>;
 /** A single tab's unsaved edits; never serialize this into storage or diagnostics. */
 export interface RequestIntakeRecovery {
@@ -118,13 +123,15 @@ function errorKind(error: unknown): IntakeError {
   return 'save';
 }
 
-/** Transport and editing only: server projections own questions, safety and readiness. */
+/** Guests preview the same rules locally. Publication always uses a server revision. */
 export function useRequestIntake({
   categoryId,
   categorySlug,
   initialDescription,
   enabled,
   ownerId,
+  guest = false,
+  guestDraft: initialGuestDraft,
   recovery,
   onSessionExpired,
   onRecoveryConsumed,
@@ -134,23 +141,37 @@ export function useRequestIntake({
   initialDescription: string;
   enabled: boolean;
   ownerId?: string;
+  /** Stays true until this guest-started wizard closes, including the OTP handoff. */
+  guest?: boolean;
+  guestDraft?: GuestIntakeDraft | null;
   recovery?: RequestIntakeRecovery | null;
   onSessionExpired?: (recovery: RequestIntakeRecovery) => void;
   onRecoveryConsumed?: () => void;
 }) {
   const queryClient = useQueryClient();
-  const catalog = useQuery({
-    queryKey: seekerQueryKeys.intakes.templates(),
-    queryFn: ({ signal }) => getIntakeCatalog(signal),
+  const catalog = useQuery<IntakeCatalog>({
+    queryKey: guest ? ['guest-intake-policy'] : seekerQueryKeys.intakes.templates(),
+    queryFn: async ({ signal }) => {
+      if (!guest) return getIntakeCatalog(signal);
+      // The question bank is lazy and static. No guest description reaches an API.
+      const { guestIntake: local } = await import('./guest-intake');
+      return { ...local.catalog, local };
+    },
     enabled: enabled && Boolean(categoryId),
-    staleTime: 5 * 60_000,
+    networkMode: guest ? 'always' : 'online',
+    staleTime: guest ? Infinity : 5 * 60_000,
     retry: false,
   });
+  const local = guest ? catalog.data?.local : undefined;
+  const [seed] = useState(initialGuestDraft);
+  const [restoredCategory, setRestoredCategory] = useState<string | null>(null);
+  const guestReady = !guest || !categoryId || (Boolean(local) && categoryId === restoredCategory);
   const template = catalog.data?.templates.find((item) => item.specialty === categorySlug);
   const drafts = useQuery({
-    queryKey: seekerQueryKeys.intakes.drafts(),
-    queryFn: ({ signal }) => listIntakeDrafts(signal),
-    enabled: enabled && Boolean(template),
+    queryKey: guest ? ['guest-intake-empty'] : seekerQueryKeys.intakes.drafts(),
+    queryFn: ({ signal }) => (guest ? { items: [] } : listIntakeDrafts(signal)),
+    enabled: enabled && Boolean(template) && !guest,
+    initialData: guest ? { items: [] } : undefined,
     staleTime: 0,
     retry: false,
   });
@@ -208,9 +229,9 @@ export function useRequestIntake({
         ...(active?.answers ?? next.answers),
         ...pending.answers,
       });
-      queryClient.setQueryData(seekerQueryKeys.intakes.detail(next.id), next);
+      if (!guest) queryClient.setQueryData(seekerQueryKeys.intakes.detail(next.id), next);
     },
-    [queryClient],
+    [guest, queryClient],
   );
   const reset = useCallback(() => {
     generationRef.current += 1;
@@ -234,17 +255,38 @@ export function useRequestIntake({
     setAiResult(null);
   }, [setFailure]);
 
+  // Signing in does not change the local editor or turn it into a server draft.
+  const editorOwner = guest ? undefined : ownerId;
   useEffect(() => {
     activeRef.current = enabled;
     reset();
+    setRestoredCategory(null);
     return () => {
       activeRef.current = false;
       generationRef.current += 1;
     };
-  }, [categoryId, enabled, ownerId, reset]);
+  }, [categoryId, editorOwner, enabled, reset]);
+  useEffect(() => {
+    if (!enabled || !local || !categoryId || !categorySlug || guestReady) return;
+    if (template && seed?.categoryId === categoryId) {
+      const current = local.restore(seed, template.specialty);
+      if (current) {
+        activeWorkItemIdRef.current = seed.activeWorkItemId;
+        install(current);
+        setSaveState('saved');
+      } else {
+        if (typeof seed.description === 'string') setDescription(seed.description.slice(0, 2000));
+        if (seed.workType && template.allowedWorkTypes.includes(seed.workType)) {
+          setWorkType(seed.workType);
+        }
+      }
+    }
+    setRestoredCategory(categoryId);
+  }, [categoryId, categorySlug, enabled, guestReady, install, local, seed, template]);
   useEffect(() => {
     if (
       !enabled ||
+      guest ||
       !ownerId ||
       !recovery ||
       sessionRef.current === recovery.session ||
@@ -259,8 +301,9 @@ export function useRequestIntake({
     // first recheck ownership and the acknowledged revision on the server.
     setFailure('auth');
     onRecoveryConsumed?.();
-  }, [categoryId, enabled, install, onRecoveryConsumed, ownerId, recovery, setFailure]);
+  }, [categoryId, enabled, guest, install, onRecoveryConsumed, ownerId, recovery, setFailure]);
   useEffect(() => {
+    if (guest) return;
     const preserveExpiredDraft = () => {
       const current = sessionRef.current;
       if (!activeRef.current || !ownerId || !categoryId || !current || !onSessionExpired) return;
@@ -279,14 +322,14 @@ export function useRequestIntake({
     };
     window.addEventListener('auth:session-expired', preserveExpiredDraft);
     return () => window.removeEventListener('auth:session-expired', preserveExpiredDraft);
-  }, [categoryId, onSessionExpired, ownerId, setFailure]);
+  }, [categoryId, guest, onSessionExpired, ownerId, setFailure]);
   useEffect(() => {
     if (!sessionRef.current && initialDescription)
       setDescription((current) => current || initialDescription);
   }, [initialDescription]);
 
   const flush = useCallback(async (): Promise<boolean> => {
-    if (!activeRef.current) return false;
+    if (!activeRef.current || (guest && !local)) return false;
     if (flightRef.current) return flightRef.current;
     if (
       errorRef.current === 'conflict' ||
@@ -312,10 +355,12 @@ export function useRequestIntake({
         setSaveState('saving');
         const report = watchClientAction('request_intake_save');
         try {
-          const next = await updateIntakeDraft(current.id, {
-            expectedRevision: current.revision,
-            ...patch,
-          });
+          const next = local
+            ? local.update(current, patch)
+            : await updateIntakeDraft(current.id, {
+                expectedRevision: current.revision,
+                ...patch,
+              });
           if (generation !== generationRef.current) return false;
           if (pendingRef.current.workItems) {
             pendingRef.current.workItems = rebasePendingItems(
@@ -344,7 +389,7 @@ export function useRequestIntake({
     } finally {
       if (generation === generationRef.current) flightRef.current = null;
     }
-  }, [install, setFailure]);
+  }, [guest, install, local, setFailure]);
 
   useEffect(() => {
     if (!session || changeNumber === 0 || error) return;
@@ -474,19 +519,25 @@ export function useRequestIntake({
   };
   const start = () =>
     run('create', async () => {
-      if (!categoryId || !workType) return null;
+      if (!categoryId || !workType || (guest && (!local || !template))) return null;
       const generation = generationRef.current;
-      const next = await createIntakeDraft({ categoryId, workType, description, answers: {} });
+      const input = { categoryId, workType, description, answers: {} };
+      const next =
+        local && template
+          ? local.preview(input, template.specialty)
+          : await createIntakeDraft(input);
       if (generation !== generationRef.current) return null;
       pendingRef.current = {};
       install(next);
       setFailure(null);
       setSaveState('saved');
-      void queryClient.invalidateQueries({ queryKey: seekerQueryKeys.intakes.drafts() });
+      if (!guest)
+        void queryClient.invalidateQueries({ queryKey: seekerQueryKeys.intakes.drafts() });
       return next;
     });
   const resume = (id: string) =>
     run('resume', async () => {
+      if (guest) return null;
       const generation = generationRef.current;
       const next = await getIntakeDraft(id);
       if (generation !== generationRef.current) return null;
@@ -503,6 +554,7 @@ export function useRequestIntake({
     });
   const discard = (draft: IntakeSessionView) =>
     run('discard', async () => {
+      if (guest) return;
       await discardIntakeDraft(draft.id, draft.revision);
       await queryClient.invalidateQueries({ queryKey: seekerQueryKeys.intakes.drafts() });
     });
@@ -528,7 +580,9 @@ export function useRequestIntake({
         return null;
       const current = sessionRef.current;
       if (!current?.evaluation.canPublish) return null;
-      const next = await reviewIntakeDraft(current.id, current.revision);
+      const next = local
+        ? local.review(current)
+        : await reviewIntakeDraft(current.id, current.revision);
       if (generation !== generationRef.current) return null;
       install(next);
       setFailure(null);
@@ -536,7 +590,7 @@ export function useRequestIntake({
       return next;
     });
   const assist = (locale: 'en' | 'ar') => {
-    if (!activeRef.current) return Promise.resolve(null);
+    if (guest || !activeRef.current) return Promise.resolve(null);
     const key = `${sessionRef.current?.id}:${sessionRef.current?.revision}:${activeWorkItemIdRef.current}:${locale}`;
     if (assistanceFlightRef.current?.key === key && !Object.keys(pendingRef.current).length)
       return assistanceFlightRef.current.promise;
@@ -586,7 +640,7 @@ export function useRequestIntake({
   const retrySession = () =>
     run('resume', async () => {
       const current = sessionRef.current;
-      if (!current || errorRef.current !== 'auth') return null;
+      if (guest || !current || errorRef.current !== 'auth') return null;
       const generation = generationRef.current;
       // Recheck server ownership after sign-in before replaying local edits.
       // A new account never receives or writes the previous account's draft.
@@ -606,6 +660,57 @@ export function useRequestIntake({
       return saved;
     });
   const saved = saveState === 'saved' && !error;
+  const reviewed = Boolean(saved && session && session.reviewedRevision === session.revision);
+  const guestDraft = useMemo<GuestIntakeDraft | null>(() => {
+    if (!local || !guestReady || !template || !categoryId) return null;
+    // Include edits still within the debounce window. Resolve them against the
+    // old branch first so a dependent answer cannot survive a reload by mistake.
+    let input = null;
+    if (session?.id === 'guest' && session.categoryId === categoryId) {
+      input = local.snapshot(session, saved ? undefined : { description, workItems, answers });
+    }
+    return {
+      categoryId,
+      description,
+      workType,
+      activeWorkItemId,
+      input,
+      reviewed,
+      templateVersion: session?.templateVersion,
+    };
+  }, [
+    activeWorkItemId,
+    answers,
+    categoryId,
+    description,
+    guestReady,
+    local,
+    reviewed,
+    saved,
+    session,
+    template,
+    workItems,
+    workType,
+  ]);
+
+  const promote = useMemo(
+    () => (local && session && ownerId && reviewed ? local.promotion(session) : null),
+    [local, ownerId, reviewed, session],
+  );
+  const preparePublication = async () => {
+    if (!reviewed || !session) return null;
+    if (!guest) return session;
+    if (!promote || !ownerId) return null;
+    const generation = generationRef.current;
+    return promote(
+      () =>
+        activeRef.current &&
+        generation === generationRef.current &&
+        sessionRef.current === session &&
+        !Object.keys(pendingRef.current).length,
+    );
+  };
+
   const activeWorkItem = session
     ? sessionItems(session).find((item) => item.id === activeWorkItemId)
     : undefined;
@@ -623,6 +728,10 @@ export function useRequestIntake({
     return pendingIndex !== -1 && (index === -1 || index > pendingIndex);
   };
   return {
+    guest,
+    guestDraft,
+    guestReady,
+    preparePublication,
     catalog,
     drafts,
     template,
@@ -644,7 +753,7 @@ export function useRequestIntake({
     saved,
     ownDrafts: (drafts.data?.items ?? []).filter((item) => item.categoryId === categoryId),
     supported: Boolean(template),
-    resolved: catalog.isSuccess && Boolean(categorySlug),
+    resolved: guestReady && catalog.isSuccess && Boolean(categorySlug),
     changeDescription,
     changeWorkType,
     answer,
@@ -661,7 +770,7 @@ export function useRequestIntake({
     retrySession,
     reset,
     canReview: Boolean(saved && !busy && session?.evaluation.canPublish),
-    reviewed: Boolean(saved && session?.reviewedRevision === session?.revision),
+    reviewed,
   };
 }
 export type RequestIntakeController = ReturnType<typeof useRequestIntake>;

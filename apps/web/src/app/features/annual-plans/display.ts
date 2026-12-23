@@ -3,7 +3,7 @@ import { isAxiosError } from 'axios';
 
 export type Lang = 'ar' | 'en';
 
-export function planName(plan: AnnualPlan, lang: Lang) {
+export function planName(plan: Pick<AnnualPlan, 'nameAr' | 'nameEn'>, lang: Lang) {
   return lang === 'ar' ? plan.nameAr : plan.nameEn;
 }
 

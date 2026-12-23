@@ -1,7 +1,11 @@
-import { includesPreBidChat, type AnnualPlan } from '@homeservicemarketplace/contracts';
+import {
+  includesPreBidChat,
+  type AnnualPlan,
+  type PublicAnnualPlan,
+} from '@homeservicemarketplace/contracts';
 import type { Lang } from './display';
 
-export function planBenefits(plan: AnnualPlan, lang: Lang) {
+export function planBenefits(plan: PublicAnnualPlan, lang: Lang) {
   const ar = lang === 'ar';
   const availability = (included: boolean) =>
     included ? (ar ? 'متاح' : 'Included') : ar ? 'غير متاح' : 'Unavailable';

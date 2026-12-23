@@ -3,7 +3,11 @@ import {
   type IntakeAnswers,
   type IntakeWorkType,
 } from '@homeservicemarketplace/contracts';
-import { evaluateIntake, getIntakeTemplate, type IntakePolicyResult } from './intake-policy';
+import {
+  evaluateIntake,
+  getIntakeTemplate,
+  type IntakePolicyResult,
+} from '@homeservicemarketplace/contracts/intake';
 
 const plumbing = (workType: IntakeWorkType, answers: IntakeAnswers = {}) =>
   evaluateIntake({ specialty: 'plumbing', workType, answers });

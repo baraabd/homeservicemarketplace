@@ -1,6 +1,7 @@
 import type {
   AdminAnalyticsOverview,
   AdminAnalyticsRevenue,
+  AdminGuestFunnel,
   AnalyticsDateRangeQuery,
 } from '@homeservicemarketplace/contracts';
 
@@ -26,6 +27,17 @@ export async function getAdminAnalyticsRevenue(
   if (range.to) params.to = range.to;
   const { data } = await api.get<AdminAnalyticsRevenue>('/v1/admin/analytics/revenue', {
     params,
+  });
+  return data;
+}
+
+export async function getAdminGuestFunnel(
+  range: AnalyticsDateRangeQuery,
+  signal?: AbortSignal,
+): Promise<AdminGuestFunnel> {
+  const { data } = await api.get<AdminGuestFunnel>('/v1/admin/analytics/guest-funnel', {
+    params: range,
+    signal,
   });
   return data;
 }

@@ -3,7 +3,7 @@ import {
   type IntakeSpecialty,
   type IntakeWorkType,
 } from '@homeservicemarketplace/contracts';
-import { evaluateIntake } from './intake-policy';
+import { evaluateIntake } from '@homeservicemarketplace/contracts/intake';
 
 // Concrete customer scopes cover the agreed trades. These are deliberately named
 // observations, quantities and subservices, not an all-unknown completion shortcut.

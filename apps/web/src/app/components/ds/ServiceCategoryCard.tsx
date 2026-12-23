@@ -23,13 +23,12 @@ export function ServiceCategoryCard({
     <button
       onClick={onClick}
       className={[
-        'relative flex flex-col items-center justify-center gap-3',
-        'p-4 rounded-3xl border transition-all duration-150 active:scale-95',
+        'relative flex min-h-28 min-w-0 flex-col items-center gap-3 break-words',
+        'px-1.5 py-4 rounded-3xl border transition-all duration-150 active:scale-95',
         selected
           ? 'border-amber-500 bg-amber-50 shadow-md shadow-amber-100'
           : 'border-slate-100 bg-white shadow-sm hover:shadow-md hover:border-slate-200',
       ].join(' ')}
-      style={{ aspectRatio: '1 / 1' }}
     >
       {/* Badge */}
       {badge && (
@@ -71,7 +70,7 @@ export function ServiceCategoryCard({
 
       {/* Label */}
       <span
-        className={selected ? 'text-amber-700' : 'text-slate-700'}
+        className={`w-full ${selected ? 'text-amber-700' : 'text-slate-700'}`}
         style={{ fontSize: '12px', fontWeight: 600, lineHeight: '1.3', textAlign: 'center' }}
       >
         {label}

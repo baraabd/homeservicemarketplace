@@ -17,10 +17,11 @@ import { seekerQueryKeys } from '../../../lib/seeker/query-keys';
 // React Query hook for the authenticated user's saved addresses. The
 // catalog itself is small and user-scoped so we keep `staleTime` short
 // and rely on mutation-side invalidation to keep the list fresh.
-export function useAddresses() {
+export function useAddresses(enabled = true) {
   return useQuery<AddressSummary[]>({
     queryKey: seekerQueryKeys.addresses.list(),
     queryFn: listAddresses,
+    enabled,
     staleTime: 30 * 1000,
   });
 }

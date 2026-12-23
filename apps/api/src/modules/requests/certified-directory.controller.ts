@@ -1,6 +1,7 @@
 import {
   Controller,
   Get,
+  Header,
   HttpCode,
   Param,
   ParseUUIDPipe,
@@ -8,6 +9,13 @@ import {
   Query,
   UseGuards,
 } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
+import type {
+  CertifiedDirectoryPage,
+  CertifiedDirectoryProfile,
+  CertifiedProvider,
+  PublicDirectoryListing,
+} from '@homeservicemarketplace/contracts';
 import { IsIn, IsOptional, IsString, Length, Matches } from 'class-validator';
 import { CurrentUser } from '../iam/authentication/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../iam/authentication/guards/jwt-auth.guard';
@@ -64,5 +72,44 @@ export class CertifiedDirectoryController {
   @HttpCode(204)
   decline(@CurrentUser() user: AuthenticatedUser, @Param('requestId') requestId: string) {
     return this.directory.decline(user.id, requestId);
+  }
+}
+
+/** The service has already applied the marketplace allowlist. The guest
+ * response additionally omits subscription metadata and review anchors. */
+function publicListing(item: CertifiedProvider): PublicDirectoryListing {
+  return {
+    handle: item.handle,
+    profile: item.profile,
+    specialties: item.specialties,
+    availability: item.availability,
+    directBookingEnabled: item.directBookingEnabled,
+  };
+}
+
+@Controller({ path: 'directory', version: '1' })
+@Throttle({ default: { limit: 30, ttl: 60_000 } })
+export class PublicDirectoryController {
+  constructor(private readonly directory: CertifiedDirectoryService) {}
+
+  @Get()
+  @Header('Cache-Control', 'private, no-store')
+  @Header('X-Robots-Tag', 'noindex, nofollow')
+  async list(
+    @Query() query: DirectoryFilters,
+  ): Promise<CertifiedDirectoryPage<PublicDirectoryListing>> {
+    const { items, nextCursor } = await this.directory.list(null, query);
+    return { items: items.map(publicListing), nextCursor };
+  }
+
+  @Get(':handle')
+  @Header('Cache-Control', 'private, no-store')
+  @Header('X-Robots-Tag', 'noindex, nofollow')
+  async profile(
+    @Param('handle', new ParseUUIDPipe({ version: '4' })) handle: string,
+    @Query() query: DirectoryLocale,
+  ): Promise<CertifiedDirectoryProfile<PublicDirectoryListing>> {
+    const detail = await this.directory.profile(null, handle, query.locale ?? 'ar');
+    return { ...publicListing(detail), reviews: detail.reviews };
   }
 }

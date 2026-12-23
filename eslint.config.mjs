@@ -109,7 +109,8 @@ export default tseslint.config(
   },
 
   // Keep the incident observers on the path of future app requests.
-  // Startup reporting deliberately uses an isolated, non-recursive transport.
+  // Startup and guest event reporting omit cookies and page headers.
+  // Their isolated transports never trigger recursive incident reports.
   {
     files: ['apps/web/src/**/*.{ts,tsx}'],
     ignores: [
@@ -122,6 +123,7 @@ export default tseslint.config(
       'apps/web/src/lib/realtime/socket-client.ts',
       'apps/web/src/lib/voice/voice-media.ts',
       'apps/web/src/lib/technical/technical-startup.ts',
+      'apps/web/src/lib/seeker/guest-funnel.ts',
     ],
     rules: {
       'no-restricted-globals': [

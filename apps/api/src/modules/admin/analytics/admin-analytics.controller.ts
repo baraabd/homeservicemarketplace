@@ -3,12 +3,14 @@ import type {
   AdminAnalyticsOverview,
   AdminAnalyticsResponse,
   AdminAnalyticsRevenue,
+  AdminGuestFunnel,
 } from '@homeservicemarketplace/contracts';
 
 import { JwtAuthGuard } from '../../iam/authentication/guards/jwt-auth.guard';
 import { Roles } from '../../iam/authorization/decorators/roles.decorator';
 import { CurrentAdminGuard } from '../../iam/authorization/guards/current-admin.guard';
 import { RolesGuard } from '../../iam/authorization/guards/roles.guard';
+import { GuestFunnelService } from './guest-funnel.service';
 import { AdminAnalyticsService } from './admin-analytics.service';
 import { AnalyticsDateRangeQueryDto } from './dto/analytics-date-range.query';
 
@@ -16,7 +18,16 @@ import { AnalyticsDateRangeQueryDto } from './dto/analytics-date-range.query';
 @Roles('admin')
 @Controller({ path: 'admin/analytics', version: '1' })
 export class AdminAnalyticsController {
-  constructor(private readonly analytics: AdminAnalyticsService) {}
+  constructor(
+    private readonly analytics: AdminAnalyticsService,
+    private readonly guestFunnel: GuestFunnelService,
+  ) {}
+
+  @Get('guest-funnel')
+  @HttpCode(HttpStatus.OK)
+  guestActivity(@Query() query: AnalyticsDateRangeQueryDto): Promise<AdminGuestFunnel> {
+    return this.guestFunnel.report(query.from, query.to);
+  }
 
   @Get('summary')
   @HttpCode(HttpStatus.OK)

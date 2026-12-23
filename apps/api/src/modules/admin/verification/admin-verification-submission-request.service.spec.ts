@@ -4,6 +4,13 @@ import { AdminVerificationSubmissionRequestService } from './admin-verification-
 const createdAt = new Date('2026-12-06T09:00:00Z');
 const draftInput = { expectedState: 'DRAFT' as const, expectedSubmittedAt: null };
 
+function writeConflict() {
+  return new Prisma.PrismaClientKnownRequestError('Concurrent notification', {
+    code: 'P2034',
+    clientVersion: 'synthetic',
+  });
+}
+
 function harness() {
   const kase = {
     id: 'synthetic-case',
@@ -167,5 +174,49 @@ describe('admin verification submission reminder', () => {
       sent: true,
     });
     expect(h.run).toHaveBeenCalledTimes(2);
+  });
+
+  it('replays a competing reminder after successive serialization conflicts without auditing it again', async () => {
+    const h = harness();
+    h.db.notification.findUnique
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ createdAt });
+    h.createForUser.mockRejectedValueOnce(writeConflict()).mockRejectedValueOnce(writeConflict());
+
+    await expect(h.service.request('reviewer', h.kase.id, draftInput)).resolves.toMatchObject({
+      sent: false,
+      requestedAt: createdAt.toISOString(),
+    });
+    expect(h.run).toHaveBeenCalledTimes(3);
+    expect(h.resolveFreshForUser).toHaveBeenCalledTimes(3);
+    expect(h.db.verificationCase.findFirst).toHaveBeenCalledTimes(3);
+    expect(h.createForUser).toHaveBeenCalledTimes(2);
+    expect(h.record).not.toHaveBeenCalled();
+  });
+
+  it('stops retrying if the reviewer loses authority during a race', async () => {
+    const h = harness();
+    h.resolveFreshForUser
+      .mockResolvedValueOnce(new Set(['verification:decide']))
+      .mockResolvedValue(new Set());
+    h.createForUser.mockRejectedValueOnce(writeConflict());
+    await expect(h.service.request('reviewer', h.kase.id, draftInput)).rejects.toMatchObject({
+      status: 403,
+    });
+    expect(h.run).toHaveBeenCalledTimes(2);
+    expect(h.createForUser).toHaveBeenCalledTimes(1);
+    expect(h.record).not.toHaveBeenCalled();
+  });
+
+  it('returns a conflict if contention persists through the bounded retry budget', async () => {
+    const h = harness();
+    h.createForUser.mockRejectedValue(writeConflict());
+    await expect(h.service.request('reviewer', h.kase.id, draftInput)).rejects.toMatchObject({
+      status: 409,
+      details: { reason: 'CONCURRENT_UPDATE' },
+    });
+    expect(h.run).toHaveBeenCalledTimes(4);
+    expect(h.record).not.toHaveBeenCalled();
   });
 });
