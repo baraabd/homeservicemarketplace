@@ -300,7 +300,8 @@ export function RequestIntakePanel({
                   })}
                 </div>
               )}
-              <div id="intake-fields" className="space-y-6">
+              {/* Contain the slide without creating a scroll container. Leave room for focus rings. */}
+              <div id="intake-fields" className="space-y-6 overflow-x-clip px-1">
                 {(intake.activeProjectionCurrent
                   ? showAll
                     ? questions

@@ -464,8 +464,17 @@ test('guided repair waits for Next on checkboxes, advances on a radio choice and
   await expect(asset.getByRole('checkbox', { checked: true })).toHaveCount(2);
   await expect(fault).toHaveCount(0);
   await expectNoHorizontalPageOverflow(page);
+  // Sample the slide before it settles, regardless of the browser's frame rate.
+  const pause = await page.addStyleTag({
+    content: '#intake-fields fieldset { animation-play-state: paused; animation-delay: -50ms; }',
+  });
   await page.getByRole('button', { name: copy.intakeNext, exact: true }).click();
   await expect(fault).toBeInViewport();
+  const overflow = await page
+    .getByTestId('intake-questions')
+    .evaluate((node) => node.scrollWidth - node.clientWidth);
+  await pause.evaluate((style) => style.remove());
+  expect(overflow).toBeLessThanOrEqual(1);
   await fault.click();
   await expect(quantity.getByRole('spinbutton')).toBeInViewport();
   await expect(fault).toHaveCount(0);

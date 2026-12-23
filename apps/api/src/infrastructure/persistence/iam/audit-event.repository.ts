@@ -75,6 +75,8 @@ export class AuditEventRepository {
       )`);
     }
 
+    // Return the enum label as text to avoid a pg_type lookup on cold connections.
+    // Keep the filters above on the indexed AuditEventType column.
     return this.db(tx).$queryRaw<
       Array<AuditEvent & { actorName: string | null; actorRoles: string[] }>
     >(Prisma.sql`
@@ -86,7 +88,7 @@ export class AuditEventRepository {
                WHERE ur."userId" = u.id ORDER BY r.name
              ) AS "actorRoles"
       FROM (
-        SELECT a.id, a."userId", a."type", a.metadata, a."ipAddress", a."userAgent",
+        SELECT a.id, a."userId", a."type"::text AS "type", a.metadata, a."ipAddress", a."userAgent",
                a."requestId", a."createdAt"
         FROM "AuditEvent" a
         ${filters.length ? Prisma.sql`WHERE ${Prisma.join(filters, ' AND ')}` : Prisma.empty}
