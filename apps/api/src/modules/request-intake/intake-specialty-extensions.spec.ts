@@ -1,7 +1,10 @@
 import { SERVICE_SPECIALTIES } from '@homeservicemarketplace/contracts';
-import { normalizeIntakeAnswer } from './intake-policy';
-import { EXTENDED_INTAKE_TEMPLATES } from './intake-specialty-extensions';
-import { listIntakeTemplates, resolveIntakeQuestion } from './intake-templates';
+import {
+  normalizeIntakeAnswer,
+  EXTENDED_INTAKE_TEMPLATES,
+  listIntakeTemplates,
+  resolveIntakeQuestion,
+} from '@homeservicemarketplace/contracts/intake';
 
 describe('complete service inventory and detailed specialty questions', () => {
   it('exposes all 22 agreed specialties plus other services and a general request', () => {

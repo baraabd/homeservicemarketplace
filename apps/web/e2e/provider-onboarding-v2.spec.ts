@@ -297,7 +297,7 @@ test.describe('onboarding v2 — the full-screen shell', () => {
     await signOut.click();
     await logout;
     await expect(page).toHaveURL(/\/select$/);
-    await page.getByTestId('app-card-seeker').click();
+    await page.getByTestId('app-signin-seeker').click();
     await expect(page).toHaveURL(/\/login$/);
     await expect(page.getByTestId('auth-hero-seeker')).toBeVisible();
   });

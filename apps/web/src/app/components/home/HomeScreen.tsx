@@ -2,29 +2,16 @@ import { lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { LAUNCH_MARKET } from '@homeservicemarketplace/contracts';
 import { Link, useLocation, useMatch, useNavigate } from 'react-router';
 import { AnimatePresence, motion } from 'motion/react';
-import {
-  Bell,
-  WifiOff,
-  Sparkles,
-  ChevronRight,
-  Home,
-  Briefcase,
-  MessageCircle,
-  User,
-  Plus,
-  Wrench,
-  Zap,
-  Wind,
-  Hammer,
-  PaintBucket,
-} from 'lucide-react';
+import { Bell, WifiOff, ChevronRight, Briefcase, Plus } from 'lucide-react';
 import type {
   BookingListItem,
   BookingStatus,
   NotificationSummary as ContractNotificationSummary,
   NotificationType as ContractNotificationType,
 } from '@homeservicemarketplace/contracts';
-import { ServiceCategoryCard } from '../ds/ServiceCategoryCard';
+import { ServiceFinder } from './ServiceFinder';
+import { HomeTabs } from './HomeTabs';
+import { TAB_PATHS, tabFromPath } from './home-paths';
 import { LeadCard, LeadCardProps } from './LeadCard';
 import type { JobDetailSource } from './JobDetailView';
 import { AllLeadsView } from './AllLeadsView';
@@ -43,7 +30,6 @@ import { formatOffer } from '../provider/bookings/booking-copy';
 import { useEcosystem } from '../../context/EcosystemContext';
 import { useAuth } from '../../../lib/auth-provider';
 import { useAuthIdentity } from '../../../lib/use-auth-identity';
-import { useServiceCategories } from '../../../lib/use-service-categories';
 import { useRequests } from '../../hooks/seeker/useRequests';
 import { useBookings } from '../../hooks/seeker/useBookings';
 import { useConversations } from '../../hooks/seeker/useChat';
@@ -76,22 +62,6 @@ const BidsScreen = lazy(() => import('./BidsScreen').then((m) => ({ default: m.B
 const JobDetailView = lazy(() =>
   import('./JobDetailView').then((m) => ({ default: m.JobDetailView })),
 );
-
-// ─── Tab routing ──────────────────────────────────────────────────────────────
-const TAB_PATHS: Record<string, string> = {
-  home: '/home',
-  bookings: '/home/bookings',
-  messages: '/home/messages',
-  profile: '/home/profile',
-};
-
-function tabFromPath(pathname: string): string {
-  if (pathname === '/home/bookings') return 'bookings';
-  if (pathname === TAB_PATHS.messages || pathname.startsWith(`${TAB_PATHS.messages}/`))
-    return 'messages';
-  if (pathname === '/home/profile') return 'profile';
-  return 'home';
-}
 
 // ─── Booking render shape ─────────────────────────────────────────────────────
 // The Bookings tab renders against this local shape. Slice 2.3 wires the
@@ -634,55 +604,7 @@ export function HomeScreen({ isOffline, onServiceSelect }: HomeScreenProps) {
     setBidsLead(null);
   };
 
-  // ── Services ────────────────────────────────────────────────────────────────
-  // Visual identity (icon + colour pair) for each known service slug.
-  // The catalog itself comes from /v1/services (real backend, Sprint 1
-  // slice 1) — see useServiceCategories below — but the icon mapping is
-  // intentionally local because lucide icons aren't serializable as DB
-  // rows and changing the visual mapping would otherwise require a
-  // backend migration. Unknown slugs (e.g. an admin-added category that
-  // ships before the FE icon map is updated) fall back to the slate
-  // generic icon so the UI never breaks.
-  const SERVICE_ICON_MAP: Record<
-    string,
-    { icon: React.ReactNode; iconBg: string; iconColor: string }
-  > = {
-    plumbing: { icon: <Wrench size={22} />, iconBg: 'bg-blue-100', iconColor: 'text-blue-600' },
-    'ac-repair': { icon: <Wind size={22} />, iconBg: 'bg-cyan-100', iconColor: 'text-cyan-600' },
-    carpentry: {
-      icon: <Hammer size={22} />,
-      iconBg: 'bg-orange-100',
-      iconColor: 'text-orange-700',
-    },
-    cleaning: {
-      icon: <Sparkles size={22} />,
-      iconBg: 'bg-green-100',
-      iconColor: 'text-green-600',
-    },
-    electrical: { icon: <Zap size={22} />, iconBg: 'bg-amber-100', iconColor: 'text-amber-600' },
-    painting: {
-      icon: <PaintBucket size={22} />,
-      iconBg: 'bg-purple-100',
-      iconColor: 'text-purple-600',
-    },
-  };
-  const SERVICE_ICON_FALLBACK = {
-    icon: <Wrench size={22} />,
-    iconBg: 'bg-slate-100',
-    iconColor: 'text-slate-600',
-  };
-  const catalog = useServiceCategories();
-  const specialties = (catalog.data ?? []).filter((category) => category.isLeaf);
-
-  // ── Nav tabs ────────────────────────────────────────────────────────────────
   const unreadMessages = conversations.reduce((sum, c) => sum + (c.unreadCount ?? 0), 0);
-  const NAV_TABS = [
-    { id: 'home', labelKey: 'home', Icon: Home, badge: 0 },
-    { id: 'bookings', labelKey: 'bookings', Icon: Briefcase, badge: 0 },
-    // R12 — unread messages as the server counts them, not a constant.
-    { id: 'messages', labelKey: 'chat', Icon: MessageCircle, badge: unreadMessages },
-    { id: 'profile', labelKey: 'profile', Icon: User, badge: 0 },
-  ];
 
   // ─── Tab content renderer ───────────────────────────────────────────────────
   const renderTab = () => {
@@ -714,114 +636,12 @@ export function HomeScreen({ isOffline, onServiceSelect }: HomeScreenProps) {
                 </Link>
               </aside>
             )}
-            {/* AI Hero + Search */}
-            <div
-              hidden={!canPost}
-              className="relative overflow-hidden bg-gradient-to-br from-amber-500 via-amber-500 to-orange-600 mx-4 mt-4 rounded-3xl p-5"
-            >
-              <div className="absolute -top-8 -end-8 w-36 h-36 rounded-full bg-white/10" />
-              <div className="absolute -bottom-6 start-4 w-28 h-28 rounded-full bg-orange-600/30" />
-              <div className="relative">
-                <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/20 border border-white/30 mb-3">
-                  <Sparkles size={11} className="text-white" />
-                  <span className="text-white" style={{ fontSize: '11px', fontWeight: 600 }}>
-                    {t('aiPowered')}
-                  </span>
-                </div>
-                <h2
-                  className="text-white mb-1"
-                  style={{ fontSize: '20px', fontWeight: 800, lineHeight: 1.25 }}
-                >
-                  {t('whatDoYouNeed')}
-                </h2>
-                <p className="text-white/70 mb-4" style={{ fontSize: '12px' }}>
-                  {t('searchDesc')}
-                </p>
-                <div className="bg-white rounded-2xl px-4 py-3 flex items-center gap-3 shadow-lg transition-all">
-                  <Sparkles size={16} className="text-amber-500 flex-shrink-0" />
-                  <input
-                    value={search}
-                    onChange={(e) => setSearch(e.target.value)}
-                    placeholder={t('searchPlaceholder')}
-                    className="flex-1 bg-transparent text-slate-700 placeholder-slate-400 outline-none"
-                    style={{ fontSize: '13px' }}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' && search.trim()) onServiceSelect(search.trim());
-                    }}
-                  />
-                  {search && (
-                    <button
-                      onClick={() => setSearch('')}
-                      className="w-5 h-5 rounded-full bg-slate-100 flex items-center justify-center"
-                    >
-                      <span className="text-slate-400" style={{ fontSize: '10px' }}>
-                        ✕
-                      </span>
-                    </button>
-                  )}
-                </div>
-              </div>
-            </div>
-
-            {/* Services */}
-            <div hidden={!canPost} className="px-4 mt-5">
-              <div className="flex items-center justify-between mb-3.5">
-                <h3
-                  className="text-slate-900 dark:text-white"
-                  style={{ fontSize: '16px', fontWeight: 700 }}
-                >
-                  {t('services')}
-                </h3>
-                <Link
-                  to="/home/directory"
-                  className="inline-flex min-h-11 items-center gap-1 rounded-xl bg-amber-100 px-3 text-xs font-bold text-amber-950"
-                >
-                  {lang === 'ar' ? 'دليل المهنيين في سوريا' : 'Syria provider directory'}
-                  <ChevronRight className="rtl:rotate-180" size={16} aria-hidden="true" />
-                </Link>
-              </div>
-              {catalog.isPending && <p role="status">{t('servicesLoading')}</p>}
-              {catalog.isError && (
-                <div role="alert">
-                  {t('servicesUnavailable')}{' '}
-                  <button
-                    type="button"
-                    className="underline"
-                    onClick={() => void catalog.refetch()}
-                  >
-                    {t('retry')}
-                  </button>
-                </div>
-              )}
-              {catalog.isSuccess && specialties.length === 0 && (
-                <p role="status">{t('servicesEmpty')}</p>
-              )}
-              <div className="grid grid-cols-3 gap-3" data-testid="service-categories-grid">
-                {specialties.map((c) => {
-                  const visual = SERVICE_ICON_MAP[c.slug] ?? {
-                    ...SERVICE_ICON_FALLBACK,
-                    icon: c.icon ? (
-                      <span className="text-[22px]" aria-hidden>
-                        {c.icon}
-                      </span>
-                    ) : (
-                      SERVICE_ICON_FALLBACK.icon
-                    ),
-                  };
-                  const label = lang === 'ar' ? c.labelAr : c.labelEn;
-                  return (
-                    <ServiceCategoryCard
-                      key={c.id}
-                      icon={visual.icon}
-                      label={label}
-                      iconBg={visual.iconBg}
-                      iconColor={visual.iconColor}
-                      onClick={() => onServiceSelect(label, c.id)}
-                    />
-                  );
-                })}
-              </div>
-            </div>
+            <ServiceFinder
+              canPost={canPost}
+              onServiceSelect={onServiceSelect}
+              search={search}
+              setSearch={setSearch}
+            />
 
             {/* Active Leads */}
             <div className="mt-5">
@@ -1420,51 +1240,7 @@ export function HomeScreen({ isOffline, onServiceSelect }: HomeScreenProps) {
         />
       </div>
 
-      {/* ══ BOTTOM NAV (always visible — outside content area) ═════════════ */}
-      <div className="flex-shrink-0 bg-white dark:bg-slate-800 border-t border-slate-100 dark:border-slate-700 shadow-[0_-4px_20px_rgba(0,0,0,0.06)] z-20">
-        <div className="flex items-center justify-around px-2 pt-2 pb-3">
-          {NAV_TABS.map(({ id, labelKey, Icon, badge }) => {
-            const active = activeTab === id;
-            const foreground = active
-              ? 'text-amber-700 dark:text-amber-300'
-              : 'text-slate-600 dark:text-slate-300';
-            return (
-              <motion.button
-                key={id}
-                onClick={() => navigate(TAB_PATHS[id])}
-                whileTap={{ scale: 0.88 }}
-                className="relative flex flex-col items-center gap-1 px-4 py-1.5 rounded-2xl transition-all duration-150 min-w-[60px]"
-              >
-                {active && (
-                  <motion.div
-                    layoutId="nav-pill"
-                    className="absolute inset-0 bg-amber-50 dark:bg-amber-900/20 rounded-2xl"
-                    transition={{ type: 'spring', stiffness: 400, damping: 35 }}
-                  />
-                )}
-                {badge > 0 && !active && (
-                  <span
-                    className="absolute top-0 end-2 w-4 h-4 rounded-full bg-red-500 text-white flex items-center justify-center z-10"
-                    style={{ fontSize: '8px', fontWeight: 700 }}
-                  >
-                    {badge}
-                  </span>
-                )}
-                <Icon size={22} className={`relative transition-colors z-10 ${foreground}`} />
-                <span
-                  className={`relative z-10 transition-colors ${foreground}`}
-                  style={{
-                    fontSize: '10px',
-                    fontWeight: active ? 700 : 500,
-                  }}
-                >
-                  {t(labelKey)}
-                </span>
-              </motion.button>
-            );
-          })}
-        </div>
-      </div>
+      <HomeTabs activeTab={activeTab} unreadMessages={unreadMessages} />
 
       {/* Success snackbar — Sprint 7.5 adds the "View booking" action
           when an accept-bid has just landed and surfaced a bookingId.

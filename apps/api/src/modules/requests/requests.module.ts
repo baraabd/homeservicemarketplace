@@ -2,7 +2,10 @@ import { Module } from '@nestjs/common';
 
 import { AuthenticationModule } from '../iam/authentication/authentication.module';
 import { ProviderCapabilityModule } from '../provider/capability/provider-capability.module';
-import { CertifiedDirectoryController } from './certified-directory.controller';
+import {
+  CertifiedDirectoryController,
+  PublicDirectoryController,
+} from './certified-directory.controller';
 import { CertifiedDirectoryService } from './certified-directory.service';
 import { RequestOutboxModule } from './outbox/request-outbox.module';
 import { RequestsController } from './requests.controller';
@@ -28,7 +31,7 @@ import { RequestIntakeModule } from '../request-intake/request-intake.module';
     RequestOutboxModule,
     ProviderCapabilityModule,
   ],
-  controllers: [RequestsController, CertifiedDirectoryController],
+  controllers: [RequestsController, CertifiedDirectoryController, PublicDirectoryController],
   providers: [RequestsService, CertifiedDirectoryService],
   exports: [RequestsService],
 })

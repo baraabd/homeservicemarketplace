@@ -9,11 +9,12 @@ type SignUpFlowProps = Pick<
   ComponentProps<typeof SignUpScreen>,
   'channel' | 'configuration' | 'whatsappAvailable' | 'initialPhoneNumber'
 > & {
+  checkout?: { onBack: () => void; onVerify: (id: string, code: string) => Promise<void> };
   experience: AuthExperience;
   returnTo: string | null;
 };
 
-export default function SignUpFlow({ returnTo, experience, ...form }: SignUpFlowProps) {
+export default function SignUpFlow({ checkout, returnTo, experience, ...form }: SignUpFlowProps) {
   const navigate = useNavigate();
   const { register: doRegister, verifyOtp, resendOtp, user } = useAuth();
   return (
@@ -23,7 +24,9 @@ export default function SignUpFlow({ returnTo, experience, ...form }: SignUpFlow
       onRecoverVerification={(email) =>
         navigate('/check-email', { state: { app: experience.id, returnTo, email } })
       }
-      onBack={() => navigate('/login', { state: { app: experience.id, returnTo } })}
+      onBack={
+        checkout?.onBack ?? (() => navigate('/login', { state: { app: experience.id, returnTo } }))
+      }
       onCredentialsSubmit={async (data) => {
         const [firstName, ...rest] = data.name.trim().split(' ');
         const lastName = rest.join(' ') || firstName;
@@ -37,6 +40,7 @@ export default function SignUpFlow({ returnTo, experience, ...form }: SignUpFlow
         return challenge;
       }}
       onOtpVerify={async (challengeId: string, code: string) => {
+        if (checkout) return checkout.onVerify(challengeId, code);
         await verifyOtp(challengeId, code);
         // Registration OTP success issues the session and lands the
         // new user in the authed area. The destination resolver picks

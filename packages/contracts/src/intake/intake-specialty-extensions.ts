@@ -2,7 +2,7 @@ import {
   INTAKE_TEMPLATE_VERSION,
   type IntakeSpecialty,
   type IntakeWorkType,
-} from '@homeservicemarketplace/contracts';
+} from '../request-intake';
 import {
   type IntakeQuestionRule,
   type IntakeTemplate,

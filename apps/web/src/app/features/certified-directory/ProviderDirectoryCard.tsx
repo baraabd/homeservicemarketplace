@@ -4,6 +4,7 @@ import type { ProviderDirectoryCardResponse } from '@homeservicemarketplace/cont
 import { Link } from 'react-router';
 import { api } from '../../../lib/api';
 import { useAuth } from '../../../lib/auth-provider';
+import { publicDirectoryPath } from './directory-paths';
 import { useLang } from '../../i18n/LanguageContext';
 
 export function ProviderDirectoryCard() {
@@ -31,7 +32,7 @@ export function ProviderDirectoryCard() {
           : 'Your directory card requires verified identity, approved services and work access.'}
       </p>
     );
-  const path = '/home/directory/' + query.data.handle;
+  const path = publicDirectoryPath + '/' + query.data.handle;
   return (
     <section className="ap-card ap-row">
       <div>

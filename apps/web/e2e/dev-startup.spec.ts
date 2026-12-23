@@ -55,7 +55,7 @@ test('cold entry renders and all three application choices reach their login', a
 
   for (const app of ['seeker', 'provider', 'admin']) {
     await page.goto('/select');
-    await page.getByTestId(`app-card-${app}`).click();
+    await page.getByTestId(app === 'admin' ? 'app-card-admin' : `app-signin-${app}`).click();
     await expect(page).toHaveURL(/\/login/);
     await expect(page.getByTestId(`auth-hero-${app}`)).toBeVisible();
     await expect(page.locator('input[type="email"]')).toBeVisible();
@@ -95,7 +95,7 @@ test('the public selector renders when the API is unavailable', async ({ page })
   await page.goto('/');
   await expect(page.getByTestId('app-card-seeker')).toBeVisible();
   await expect(page.getByTestId('app-card-provider')).toBeVisible();
-  await page.getByTestId('app-card-seeker').click();
+  await page.getByTestId('app-signin-seeker').click();
   await expect(page.getByTestId('auth-hero-seeker')).toBeVisible();
   await expect(page.getByTestId('auth-channel-whatsapp')).toBeVisible();
   await expect(page.getByRole('alert')).toHaveText(

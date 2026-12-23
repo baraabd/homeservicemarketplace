@@ -9,7 +9,7 @@ import {
   legalPath,
 } from '../features/legal/copy/legal-navigation.copy';
 
-// K02 — the public entry page. One brand (translations `appName`), Arabic
+// K02 — the public entry page. One brand, Arabic
 // and English copy, a reachable language switch, and links to the public
 // legal pages. Internal viewport/developer labels ("430px mobile PWA",
 // "Desktop 1440px", an internal project name) are gone: they described how
@@ -61,7 +61,7 @@ const COPY: Record<
   }
 > = {
   en: {
-    tagline: 'Home services in Saudi Arabia',
+    tagline: 'Home services',
     heading: 'How do you want to use the app?',
     sub: 'Request a service, offer your services as a professional, or manage the platform.',
     open: 'Continue',
@@ -85,7 +85,7 @@ const COPY: Record<
     },
   },
   ar: {
-    tagline: 'الخدمات المنزلية في المملكة العربية السعودية',
+    tagline: 'الخدمات المنزلية',
     heading: 'كيف تريد استخدام التطبيق؟',
     sub: 'اطلب خدمة، أو قدّم خدماتك كمحترف، أو أدِر المنصة.',
     open: 'متابعة',
@@ -118,9 +118,15 @@ function renderAppCard(
 ) {
   const copy = COPY[lang];
   const card = copy.cards[app.id];
+  const browse = app.id === 'seeker' ? '/explore' : '/explore/pro';
+  const enter = (path: string) => {
+    setIntendedApp(app.id);
+    navigate(path);
+  };
   const Arrow = lang === 'ar' ? ArrowLeft : ArrowRight;
   return (
     <motion.div
+      className="relative"
       key={app.id}
       initial={{ opacity: 0, y: 30 }}
       animate={{ opacity: 1, y: 0 }}
@@ -131,15 +137,7 @@ function renderAppCard(
         whileHover={{ scale: 1.02, y: -4 }}
         whileTap={{ scale: 0.98 }}
         data-testid={`app-card-${app.id}`}
-        onClick={() => {
-          // Persist the user's choice so any subsequent auth detour
-          // (login, signup, OTP, forgot/reset, verify-email) can route
-          // the user back to the SAME experience they picked.
-          setIntendedApp(app.id);
-          // RequireAuth handles the redirect to /login (with returnTo
-          // preserved) when the route is protected.
-          navigate(app.path);
-        }}
+        onClick={() => enter(app.id === 'admin' ? app.path : browse)}
         className={`w-full group flex flex-col rounded-3xl border ${app.border} overflow-hidden cursor-pointer text-start relative focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-amber-400`}
         style={{ background: 'rgba(255,255,255,0.04)', backdropFilter: 'blur(10px)' }}
       >
@@ -169,23 +167,35 @@ function renderAppCard(
               </li>
             ))}
           </ul>
-          <div className="flex items-center justify-end mt-auto pt-2">
+          <div className="flex items-center justify-end mt-auto min-h-11">
             <span
               className="flex items-center gap-1.5 text-amber-300 group-hover:text-amber-200"
               style={{ fontSize: '15px', fontWeight: 700 }}
             >
-              {copy.open} <Arrow size={16} aria-hidden="true" />
+              {app.id === 'admin' ? copy.open : lang === 'ar' ? 'استكشاف' : 'Explore'}{' '}
+              <Arrow size={16} aria-hidden="true" />
             </span>
           </div>
         </div>
       </motion.button>
+      {app.id !== 'admin' && (
+        <button
+          type="button"
+          className="absolute bottom-5 start-5 min-h-11 rounded-xl border border-white/30 px-3 text-sm font-bold text-white hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-amber-400"
+          data-testid={`app-signin-${app.id}`}
+          aria-label={`${lang === 'ar' ? 'تسجيل الدخول' : 'Sign in'} · ${card.label}`}
+          onClick={() => enter(app.path)}
+        >
+          {lang === 'ar' ? 'تسجيل الدخول' : 'Sign in'}
+        </button>
+      )}
     </motion.div>
   );
 }
 
 export function AppSelector() {
   const navigate = useNavigate();
-  const { lang: rawLang, t } = useLang();
+  const { lang: rawLang } = useLang();
   const lang: Lang = rawLang === 'ar' ? 'ar' : 'en';
   const copy = COPY[lang];
   const primary = APPS.filter((a) => a.id === 'seeker' || a.id === 'provider');
@@ -195,8 +205,12 @@ export function AppSelector() {
     // Entrance motion is decorative: honour prefers-reduced-motion.
     <MotionConfig reducedMotion="user">
       <div
-        className="min-h-screen flex flex-col items-center px-6 py-6"
-        style={{ background: 'linear-gradient(135deg, #0f172a 0%, #1e293b 50%, #0f172a 100%)' }}
+        dir={lang === 'ar' ? 'rtl' : 'ltr'}
+        className="min-h-screen flex flex-col items-center px-4 py-6 sm:px-6"
+        style={{
+          fontFamily: lang === 'ar' ? 'Cairo, Inter, sans-serif' : 'Inter, sans-serif',
+          background: 'linear-gradient(135deg, #0f172a 0%, #1e293b 50%, #0f172a 100%)',
+        }}
       >
         <div className="fixed inset-0 overflow-hidden pointer-events-none" aria-hidden="true">
           <div
@@ -239,7 +253,7 @@ export function AppSelector() {
                   style={{ fontSize: '28px', fontWeight: 900, letterSpacing: '-0.02em' }}
                   data-testid="selector-brand"
                 >
-                  {t('appName')}
+                  {lang === 'ar' ? 'لبّينا' : 'Labbena'}
                 </p>
                 <p className="text-slate-300" style={{ fontSize: '14px' }}>
                   {copy.tagline}

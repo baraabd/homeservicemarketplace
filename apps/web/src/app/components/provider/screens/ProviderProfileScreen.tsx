@@ -28,6 +28,8 @@ import { annualPaymentCountry, type ProviderAvailability } from '@homeservicemar
 import { useMoneyAccess } from '../../../hooks/provider/useMoneyAccess';
 import {
   User,
+  ArrowLeft,
+  Calculator,
   ChevronRight,
   CheckCircle2,
   WifiOff,
@@ -38,6 +40,8 @@ import {
   Settings,
   MapPin,
 } from 'lucide-react';
+
+const TileCalculator = lazy(() => import('../../../features/provider-tools/TileCalculator'));
 
 const ProviderWorkAreaSettings = lazy(() =>
   import('../../../features/provider-work-area/ProviderWorkAreaSettings').then((module) => ({
@@ -127,7 +131,30 @@ export function ProviderProfileScreen() {
     }
   };
 
-  if (location.pathname.replace(/\/$/, '') === '/provider/profile/work-area') {
+  const profilePath = location.pathname.replace(/\/$/, '');
+  if (profilePath === '/provider/profile/tile-calculator') {
+    return (
+      <section className="absolute inset-0 overflow-y-auto bg-pv-bg p-4 text-pv-text">
+        <div className="mx-auto max-w-3xl space-y-4">
+          <button
+            type="button"
+            className="inline-flex min-h-11 items-center gap-2 rounded-xl text-pv-accent font-bold"
+            onClick={() => navigate('/provider/profile')}
+          >
+            <ArrowLeft size={18} aria-hidden className="rtl:rotate-180" />
+            {lang === 'ar' ? 'الملف الشخصي' : 'Profile'}
+          </button>
+          <h1 className="text-pv-display font-bold">
+            {lang === 'ar' ? 'حاسبة البلاط والسيراميك' : 'Tile calculator'}
+          </h1>
+          <AsyncBoundary>
+            <TileCalculator />
+          </AsyncBoundary>
+        </div>
+      </section>
+    );
+  }
+  if (profilePath === '/provider/profile/work-area') {
     return (
       <AsyncBoundary>
         <ProviderWorkAreaSettings
@@ -478,6 +505,12 @@ export function ProviderProfileScreen() {
               label: L.editProfile,
               onClick: () => setView('editProfile'),
               testId: 'provider-menu-edit-profile',
+            },
+            {
+              icon: <Calculator size={16} />,
+              label: lang === 'ar' ? 'حاسبة البلاط والسيراميك' : 'Tile calculator',
+              onClick: () => navigate('/provider/profile/tile-calculator'),
+              testId: 'provider-menu-tile-calculator',
             },
             ...(profile.status === 'ACTIVE' && annualPaymentCountry(profile)
               ? [

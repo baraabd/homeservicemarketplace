@@ -2,7 +2,7 @@ import { isAnnualMarket, type AnnualPlan } from '@homeservicemarketplace/contrac
 import type { AppConfigService } from '../../config/app-config.service';
 import type { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import { AnnualCatalogService } from './annual-catalog.service';
-import { annualPlanSchema, gatewaySchema } from './annual-plan-policy';
+import { annualPlanSchema, gatewaySchema, planCodes } from './annual-plan-policy';
 
 const plan: AnnualPlan = {
   code: 'pro',
@@ -43,6 +43,7 @@ function harness() {
   const tx = {
     userRole: { findFirst: jest.fn().mockResolvedValue({ roleId: 'admin' }) },
     annualPlan: {
+      findMany: jest.fn(),
       findUnique: jest
         .fn()
         .mockResolvedValue({ code: plan.code, version: plan.version, value: plan }),
@@ -55,7 +56,10 @@ function harness() {
     annualPlanAudit: { create: jest.fn().mockResolvedValue({}) },
   };
   const db = {
-    client: { $transaction: (fn: (client: typeof tx) => unknown) => fn(tx) },
+    client: {
+      annualPlan: tx.annualPlan,
+      $transaction: (fn: (client: typeof tx) => unknown) => fn(tx),
+    },
   } as unknown as PrismaService;
   return {
     tx,
@@ -64,6 +68,39 @@ function harness() {
 }
 
 describe('annual price and entitlement controls', () => {
+  it('limits public previews to active plan comparisons without payment or internal fields', async () => {
+    const { catalog, tx } = harness();
+    tx.annualPlan.findMany.mockResolvedValue(
+      planCodes.map((code) => ({
+        code,
+        version: plan.version,
+        value: {
+          ...plan,
+          code,
+          isActive: code !== 'business',
+          annualPriceUsd: code === 'basic' ? 0 : plan.annualPriceUsd,
+        },
+      })),
+    );
+    const visible = await catalog.publicPlans();
+    expect(visible.map((row) => row.code)).toEqual(['basic', 'pro', 'pro_plus']);
+    expect(visible[1]).toEqual({
+      code: 'pro',
+      nameAr: plan.nameAr,
+      nameEn: plan.nameEn,
+      annualPriceUsd: 80,
+      maxSpecialties: 3,
+      maxRadiusKm: 10,
+      mapDelayMinutes: 0,
+      maxConcurrentActiveJobs: 1,
+      maxScheduledJobs: 1,
+      allowScheduledQueueWhenBusy: true,
+      directBookingEnabled: false,
+    });
+    expect(tx.shamCashGatewayConfig.findUnique).not.toHaveBeenCalled();
+    expect(tx.userRole.findFirst).not.toHaveBeenCalled();
+  });
+
   it('respects explicit market codes over old labels', () => {
     expect(isAnnualMarket({ serviceAreaCountry: ' سوريا ' })).toBe(true);
     expect(isAnnualMarket({ serviceAreaCountry: 'Syria', serviceAreaCountryCode: 'SA' })).toBe(

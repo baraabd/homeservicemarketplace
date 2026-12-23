@@ -386,7 +386,7 @@ test('real Seeker, Provider and Admin startup: five cold/warm pairs on desktop a
         interactions: [
           {
             type: 'click',
-            selector: '[data-testid="app-card-seeker"]',
+            selector: '[data-testid="app-signin-seeker"]',
             acknowledge: { selector: 'input[type="email"]', state: 'visible' },
           },
         ],

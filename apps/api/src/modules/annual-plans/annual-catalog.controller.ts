@@ -1,4 +1,6 @@
 import { Body, Controller, Get, Header, Param, Put, UseGuards } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
+import { Public } from '../iam/authentication/decorators/public.decorator';
 import { CurrentUser } from '../iam/authentication/decorators/current-user.decorator';
 import { CsrfGuard } from '../iam/authentication/guards/csrf.guard';
 import { JwtAuthGuard } from '../iam/authentication/guards/jwt-auth.guard';
@@ -53,5 +55,19 @@ export class AnnualCatalogProviderController {
   @Header('Cache-Control', 'private, no-store')
   read(@CurrentUser() actor: AuthenticatedUser) {
     return this.catalog.providerCatalog(actor.id);
+  }
+}
+
+// A separate controller keeps the guards on the provider and admin APIs intact.
+@Controller({ path: 'services/annual-plans', version: '1' })
+export class PublicAnnualPlansController {
+  constructor(private readonly catalog: AnnualCatalogService) {}
+
+  @Get()
+  @Public()
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  @Header('Cache-Control', 'public, max-age=60')
+  read() {
+    return this.catalog.publicPlans();
   }
 }

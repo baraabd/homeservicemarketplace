@@ -83,6 +83,10 @@ export default defineConfig(async ({ mode, command, isPreview }) => {
         // Resolve the web app to the TypeScript source barrel instead so Vite
         // handles it as native ESM in BOTH dev and production builds.
         {
+          find: '@homeservicemarketplace/contracts/intake',
+          replacement: path.resolve(__dirname, '../../packages/contracts/src/intake/index.ts'),
+        },
+        {
           find: '@homeservicemarketplace/contracts',
           replacement: path.resolve(__dirname, '../../packages/contracts/src/index.ts'),
         },

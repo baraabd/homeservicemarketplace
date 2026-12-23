@@ -1,3 +1,8 @@
+import type { CreateServiceRequestRequest } from '@homeservicemarketplace/contracts';
+import type { GuestWizard } from '../../features/guest-request/draft';
+import { authRequestScope } from '../../../lib/auth-session-boundary';
+import { trackGuestStep } from '../../../lib/seeker/guest-funnel';
+import { AsyncBoundary } from '../../AsyncBoundary';
 import { isWriteCapacityError, writeCapacityCopy } from '../../../lib/write-capacity';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -47,6 +52,7 @@ import { JobMediaStep, type RequestAttachment } from './JobMediaStep';
 
 // The map is needed only after the customer reviews the detailed work scope.
 // Keep its renderer and Leaflet out of the initial question step.
+const GuestCheckout = lazy(() => import('../../features/guest-request/GuestCheckout'));
 const JobLocationMap = lazy(() => import('./JobLocationMap'));
 
 // ─── Service config ───────────────────────────────────────────────────────────
@@ -107,6 +113,7 @@ type GeoState =
 
 // ─── Props ────────────────────────────────────────────────────────────────────
 interface JobWizardModalProps {
+  guest?: GuestWizard;
   target?: DirectRequestTarget;
   onDirectComplete?: () => void;
   service: string;
@@ -126,6 +133,7 @@ interface JobWizardModalProps {
 
 // ─────────────────────────────────────────────────────────────────────────────
 export function JobWizardModal({
+  guest,
   target,
   onDirectComplete,
   service,
@@ -141,20 +149,37 @@ export function JobWizardModal({
   const { t, dir, lang } = useIntakeLang();
   const langKey: 'en' | 'ar' = lang === 'ar' ? 'ar' : 'en';
 
+  const initial = guest?.draft.form;
+  const [authOpen, setAuthOpen] = useState(false);
+  const [pending, setPending] = useState(guest?.draft.pending);
+  const [restoring, setRestoring] = useState(Boolean(initial));
   const [step, setStep] = useState<WizardStage>('details');
-  const [notes, setNotes] = useState('');
-  const [chosenCategoryId, setChosenCategoryId] = useState('');
+  const [notes, setNotes] = useState(initial?.notes ?? guest?.draft.initialNotes ?? '');
+  const [chosenCategoryId, setChosenCategoryId] = useState(initial?.chosenCategoryId ?? '');
   const catalog = useServiceCategories();
   const categories = (catalog.data ?? []).filter((category) => category.isLeaf);
   const chosenCategory = categories.find((category) => category.id === chosenCategoryId);
-  const effectiveCategoryId = categoryId ?? chosenCategory?.id ?? null;
-  const categoryReady = Boolean(categoryId || (catalog.isSuccess && chosenCategory));
-  const activeCategory = categories.find((category) => category.id === effectiveCategoryId);
+  // The guest may pick a category from a typed search. Keep its ID while
+  // sign-in clears the shared catalog cache, otherwise the editor resets.
+  const selectedId = chosenCategoryId || categoryId || null;
+  const activeCategory = categories.find((category) => category.id === selectedId);
+  const unavailable = Boolean(guest && selectedId && catalog.isSuccess && !activeCategory);
+  const effectiveCategoryId = guest
+    ? unavailable
+      ? null
+      : selectedId
+    : (categoryId ?? chosenCategory?.id ?? null);
+  const categoryReady = guest
+    ? Boolean(catalog.isSuccess && activeCategory)
+    : Boolean(categoryId || (catalog.isSuccess && chosenCategory));
+  const selectCategory = !categoryId || (unavailable && !target) || (guest && catalog.isError);
   const intake = useRequestIntake({
     categoryId: effectiveCategoryId,
     categorySlug: activeCategory?.slug,
     initialDescription: notes,
     enabled: isOpen,
+    guest: Boolean(guest),
+    guestDraft: initial?.intake,
     ownerId,
     recovery,
     onSessionExpired,
@@ -183,20 +208,22 @@ export function JobWizardModal({
   // submitted as line1 and what the geocoded-city retention check reads,
   // so it stays untouched for DB / provider matching. Only the DISPLAYED
   // value is compacted at rest (see `addressFocused` below) — Sprint 7.14.
-  const [address, setAddress] = useState('');
+  const [address, setAddress] = useState(initial?.address ?? '');
   const [addressFocused, setAddressFocused] = useState(false);
-  const [schedule, setSchedule] = useState<'asap' | 'later'>('asap');
+  const [schedule, setSchedule] = useState<'asap' | 'later'>(initial?.schedule ?? 'asap');
   // Slice 4.1 fix (defect: static "Mar 15, 2026" / "10:00 AM"): the
   // user now picks real date + time via HTML5 inputs. The two pieces
   // are stored separately so the inputs are controlled cleanly; we
   // combine them into an ISO string at submit time.
-  const [scheduleDate, setScheduleDate] = useState<string>(''); // YYYY-MM-DD
-  const [scheduleTime, setScheduleTime] = useState<string>(''); // HH:MM
+  const [scheduleDate, setScheduleDate] = useState<string>(initial?.scheduleDate ?? ''); // YYYY-MM-DD
+  const [scheduleTime, setScheduleTime] = useState<string>(initial?.scheduleTime ?? ''); // HH:MM
   // Slice 4.1 fix (defect: synthetic "GPS detected" with no real
   // navigator.geolocation call): real lat/lng is captured only when
   // the user clicks the "Use my current location" button.
   const [geo, setGeo] = useState<GeoState>({ status: 'idle' });
-  const [capturedCoords, setCapturedCoords] = useState<{ lat: number; lng: number } | null>(null);
+  const [capturedCoords, setCapturedCoords] = useState<{ lat: number; lng: number } | null>(
+    initial?.capturedCoords ?? null,
+  );
   const [locationCenterRequestId, setLocationCenterRequestId] = useState(0);
   // Sprint 7.x — clean city/country captured from the geocoder.
   //
@@ -216,10 +243,12 @@ export function JobWizardModal({
   // edits the text past recognition (see `handleAddressChange`) so a
   // fully-retyped "Damascus, Syria" doesn't silently keep routing to
   // the previously-resolved Aleppo.
-  const [geocoded, setGeocoded] = useState<{ city: string; country: string } | null>(null);
-  const [uploads, setUploads] = useState<RequestAttachment[]>([]);
+  const [geocoded, setGeocoded] = useState<{ city: string; country: string } | null>(
+    initial?.geocoded ?? null,
+  );
+  const [uploads, setUploads] = useState<RequestAttachment[]>(initial?.uploads ?? []);
   // R07 — one logical submit keeps one replay key across HTTP retries.
-  const createIdempotencyKeyRef = useRef<string | null>(null);
+  const createIdempotencyKeyRef = useRef<string | null>(guest?.draft.id ?? null);
   const publicationInFlightRef = useRef(false);
   const locationGenerationRef = useRef(0);
   const uploadErrorToastRef = useRef<string | number | null>(null);
@@ -254,7 +283,59 @@ export function JobWizardModal({
   const [isUploading, setIsUploading] = useState(false);
   const [expanded, setExpanded] = useState(false);
 
-  const addressesQuery = useAddresses();
+  const saveDraft = guest?.save;
+  useEffect(() => {
+    if (!restoring || !initial || (effectiveCategoryId && !intake.resolved)) return;
+    if (!unavailable && (!effectiveCategoryId || !intake.supported || intake.reviewed)) {
+      setStep(initial.step);
+    }
+    setIntakeReviewMode(Boolean(initial.intakeReviewMode && intake.canReview));
+    setRestoring(false);
+  }, [
+    restoring,
+    unavailable,
+    initial,
+    effectiveCategoryId,
+    intake.resolved,
+    intake.supported,
+    intake.reviewed,
+    intake.canReview,
+  ]);
+  useEffect(() => {
+    if (!saveDraft || restoring || step === 'success' || !intake.guestReady || pending) return;
+    saveDraft({
+      step,
+      notes,
+      chosenCategoryId,
+      intake: intake.guestDraft,
+      intakeReviewMode,
+      address,
+      capturedCoords,
+      geocoded,
+      uploads,
+      schedule,
+      scheduleDate,
+      scheduleTime,
+    });
+  }, [
+    saveDraft,
+    restoring,
+    step,
+    notes,
+    chosenCategoryId,
+    intake.guestReady,
+    intake.guestDraft,
+    intakeReviewMode,
+    address,
+    capturedCoords,
+    geocoded,
+    uploads,
+    schedule,
+    scheduleDate,
+    scheduleTime,
+    pending,
+  ]);
+  const addressesQuery = useAddresses(!guest);
   const createMut = useCreateServiceRequest();
   // Phase 7 — loading covers BOTH stages of the submit flow:
   //   stage 1: presign + parallel PUTs (isUploading)
@@ -267,9 +348,10 @@ export function JobWizardModal({
   // Default the address field to the user's saved default (or first
   // address) on open.
   const defaultAddress = useMemo(() => {
+    if (guest) return null;
     const list = addressesQuery.data ?? [];
     return list.find((a) => a.isDefault) ?? list[0] ?? null;
-  }, [addressesQuery.data]);
+  }, [addressesQuery.data, guest]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -508,11 +590,39 @@ export function JobWizardModal({
       scheduledAt = iso;
     }
 
+    if (guest && !ownerId) {
+      locationGenerationRef.current += 1;
+      setGeo((current) => (current.status === 'pending' ? { status: 'idle' } : current));
+      void guest.flush();
+      trackGuestStep('verification');
+      setAuthOpen(true);
+      return;
+    }
+    const scope = authRequestScope();
     // Freeze the confirmed revision and all mutable publication inputs through uploads and create.
     publicationInFlightRef.current = true;
     locationGenerationRef.current += 1;
     setGeo((current) => (current.status === 'pending' ? { status: 'idle' } : current));
     setIsPublishing(true);
+
+    let publication = intake.session;
+    if (guest && intake.supported) {
+      try {
+        publication = await intake.preparePublication();
+        if (!publication) {
+          releasePublication();
+          setIntakeReviewMode(false);
+          setStep('details');
+          toast.warning(t('intakeDescriptionReviewNeeded'));
+          return;
+        }
+      } catch {
+        releasePublication();
+        setPostError(t('requestPostFailedGeneric'));
+        return;
+      }
+    }
+    if (!canContinue(scope)) return;
 
     // Phase 7 (frontend wire) — upload binary media BEFORE creating
     // the request. Pipeline:
@@ -580,71 +690,95 @@ export function JobWizardModal({
           Math.random().toString(36).slice(2);
     }
 
-    createMut.mutate(
-      {
-        idempotencyKey: createIdempotencyKeyRef.current,
-        ...(target ? { targetProviderHandle: target.handle } : {}),
-        categoryId: effectiveCategoryId,
-        customServiceText: null,
-        description: intake.supported
-          ? intake.session?.description || null
-          : notes.trim().length > 0
-            ? notes.trim()
-            : null,
-        ...(intake.supported && intake.session
-          ? {
-              intakeId: intake.session.id,
-              intakeRevision: intake.session.revision,
-              intakeLocale: langKey,
-            }
-          : {}),
-        // Empty array when the seeker attached nothing — explicit so
-        // the backend's `?? []` fallback never matters.
-        mediaAssetIds,
-        scheduleType: schedule === 'asap' ? 'ASAP' : 'LATER',
-        scheduledAt,
-        addressId: useDefaultId ? defaultAddress!.id : null,
-        manualAddress: useDefaultId
-          ? null
-          : {
-              line1: split.line1,
-              city: cleanCity,
-              country: cleanCountry,
-              ...(lat !== null ? { lat } : {}),
-              ...(lng !== null ? { lng } : {}),
-            },
+    const payload: CreateServiceRequestRequest = {
+      idempotencyKey: createIdempotencyKeyRef.current,
+      ...(target ? { targetProviderHandle: target.handle } : {}),
+      categoryId: effectiveCategoryId,
+      customServiceText: null,
+      description: intake.supported
+        ? publication?.description || null
+        : notes.trim().length > 0
+          ? notes.trim()
+          : null,
+      ...(intake.supported && publication
+        ? {
+            intakeId: publication.id,
+            intakeRevision: publication.revision,
+            intakeLocale: langKey,
+          }
+        : {}),
+      // Empty array when the seeker attached nothing — explicit so
+      // the backend's `?? []` fallback never matters.
+      mediaAssetIds,
+      scheduleType: schedule === 'asap' ? 'ASAP' : 'LATER',
+      scheduledAt,
+      addressId: useDefaultId ? defaultAddress!.id : null,
+      manualAddress: useDefaultId
+        ? null
+        : {
+            line1: split.line1,
+            city: cleanCity,
+            country: cleanCountry,
+            ...(lat !== null ? { lat } : {}),
+            ...(lng !== null ? { lng } : {}),
+          },
+    };
+    if (guest) await guest.rememberAttempt(payload);
+    if (canContinue(scope)) submit(payload);
+  };
+
+  const releasePublication = () => {
+    publicationInFlightRef.current = false;
+    setIsPublishing(false);
+  };
+  const canContinue = (scope: string) => {
+    if (!guest || (uploadFeedbackActiveRef.current && scope === authRequestScope())) return true;
+    releasePublication();
+    setPostError(t('requestPostFailedAuth'));
+    return false;
+  };
+  const submit = (payload: CreateServiceRequestRequest) => {
+    createMut.mutate(payload, {
+      onSuccess: () => {
+        releasePublication();
+        dismissUploadErrorToast();
+        if (guest) {
+          setPending(undefined);
+          guest.discard();
+          trackGuestStep('published');
+        }
+        setStep('success');
       },
-      {
-        onSuccess: () => {
-          publicationInFlightRef.current = false;
-          setIsPublishing(false);
-          dismissUploadErrorToast();
-          setStep('success');
-        },
-        onError: (err) => {
-          publicationInFlightRef.current = false;
-          setIsPublishing(false);
-          const status =
-            (err as { response?: { status?: number } } | undefined)?.response?.status ?? null;
-          if (isWriteCapacityError(err)) return setPostError(writeCapacityCopy[langKey]);
-          if (target && (status === 409 || status === 404)) {
-            setPostError(
-              lang === 'ar'
-                ? 'لم يعد المهني متاحًا لهذا الطلب. حدّث ملفه في الدليل وحاول مجددًا.'
-                : 'This provider is no longer available for this request. Refresh their profile and try again.',
-            );
-          } else if (target && status === 400) {
-            setPostError(
-              lang === 'ar'
-                ? 'تحقّق من تفاصيل الطلب وأن العنوان ضمن منطقة عمل المهني.'
-                : 'Check your request and make sure the address is in this provider’s work area.',
-            );
-          } else if (status === 400) setPostError(t('requestPostFailedValidation'));
-          else if (status === 401) setPostError(t('requestPostFailedAuth'));
-          else setPostError(t('requestPostFailedGeneric'));
-        },
+      onError: (err) => {
+        releasePublication();
+        const status =
+          (err as { response?: { status?: number } } | undefined)?.response?.status ?? null;
+        if (guest) {
+          if (!status || status >= 500 || status === 408) {
+            setPending(payload);
+            return;
+          }
+          setPending(undefined);
+          void guest.rememberAttempt();
+        }
+        if (isWriteCapacityError(err)) return setPostError(writeCapacityCopy[langKey]);
+        if (target && (status === 409 || status === 404)) {
+          setPostError(
+            lang === 'ar'
+              ? 'لم يعد المهني متاحًا لهذا الطلب. حدّث ملفه في الدليل وحاول مجددًا.'
+              : 'This provider is no longer available for this request. Refresh their profile and try again.',
+          );
+        } else if (target && status === 400) {
+          setPostError(
+            lang === 'ar'
+              ? 'تحقّق من تفاصيل الطلب وأن العنوان ضمن منطقة عمل المهني.'
+              : 'Check your request and make sure the address is in this provider’s work area.',
+          );
+        } else if (status === 400) setPostError(t('requestPostFailedValidation'));
+        else if (status === 401) setPostError(t('requestPostFailedAuth'));
+        else setPostError(t('requestPostFailedGeneric'));
       },
-    );
+    });
   };
 
   const closeAndReset = () => {
@@ -673,12 +807,21 @@ export function JobWizardModal({
 
   const handleClose = async () => {
     if (publicationInFlightRef.current || isPosting || intake.busy) return;
+    if (guest) {
+      onClose();
+      return;
+    }
     if (intake.session && !(await intake.flush())) return;
     closeAndReset();
   };
 
   const handleCloseWithoutSaving = () => {
     if (publicationInFlightRef.current || isPosting || intake.busy) return;
+    if (guest) {
+      guest.discard();
+      onClose();
+      return;
+    }
     closeAndReset();
   };
 
@@ -694,6 +837,7 @@ export function JobWizardModal({
       return;
     }
     if (intake.supported && !intake.reviewed && !(await intake.review())) return;
+    if (guest) trackGuestStep('answered');
     setStep(target ? 'location' : 'media');
   };
 
@@ -704,7 +848,13 @@ export function JobWizardModal({
         ? 'detectingLocation'
         : 'useMyCurrentLocation',
   );
-  const dialogRef = useRequestDialogFocus(isOpen, handleClose, step);
+  const checkout = guest && authOpen && !ownerId;
+  const dismissAuth = () => setAuthOpen(false);
+  const dialogRef = useRequestDialogFocus(
+    isOpen,
+    checkout ? dismissAuth : handleClose,
+    checkout ? 'verification' : step,
+  );
 
   const goBack = () => {
     if (publicationInFlightRef.current || isPosting) return;
@@ -739,7 +889,7 @@ export function JobWizardModal({
     return `${dateStr} · ${timeStr}`;
   })();
 
-  return (
+  const dialog = (content: React.ReactNode) => (
     <div
       ref={dialogRef}
       tabIndex={-1}
@@ -752,6 +902,64 @@ export function JobWizardModal({
         isOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
       }`}
     >
+      {content}
+    </div>
+  );
+  if (checkout && guest)
+    return dialog(
+      <div className="flex h-full flex-col justify-end bg-slate-950/50">
+        <AsyncBoundary
+          error={
+            <button type="button" className="bg-white p-5" onClick={dismissAuth}>
+              {lang === 'ar'
+                ? 'تعذّر تحميل التحقق. عد لطلبك'
+                : 'Unable to load verification. Back to request'}
+            </button>
+          }
+        >
+          <GuestCheckout
+            back={dismissAuth}
+            verification={(checking, id) => {
+              if (id) {
+                trackGuestStep('verified');
+                setAuthOpen(false);
+              }
+              guest.verification(checking, id);
+            }}
+          />
+        </AsyncBoundary>
+      </div>,
+    );
+  if (pending && guest && ownerId)
+    return dialog(
+      <section className="rounded-t-3xl bg-white p-6 text-slate-900 shadow-xl">
+        <h2 className="font-bold">
+          {lang === 'ar' ? 'لم نتأكد من وصول الطلب' : 'Delivery is unconfirmed'}
+        </h2>
+        <p role="status" className="my-4 text-sm leading-6">
+          {lang === 'ar'
+            ? 'يمكنك إعادة إرسال الطلب نفسه بأمان، أو مراجعة طلباتك. لن نرفع الصور مرة أخرى.'
+            : 'Retry the same request or check your requests. Attachments will not be uploaded again.'}
+        </p>
+        <Button
+          fullWidth
+          state={isPosting ? 'loading' : 'default'}
+          onClick={() => {
+            if (publicationInFlightRef.current) return;
+            publicationInFlightRef.current = true;
+            setIsPublishing(true);
+            submit(pending);
+          }}
+        >
+          {lang === 'ar' ? 'إعادة المحاولة' : 'Try again'}
+        </Button>
+        <button type="button" className="min-h-11 w-full mt-2" onClick={handleClose}>
+          {lang === 'ar' ? 'إغلاق' : 'Close'}
+        </button>
+      </section>,
+    );
+  return dialog(
+    <>
       {/* Backdrop */}
       {step !== 'success' && (
         <div
@@ -813,10 +1021,31 @@ export function JobWizardModal({
             disabled={isPosting}
           />
         )}
+        {guest?.storageFailed && step !== 'success' && (
+          <p role="status" className="bg-amber-100 px-5 py-2 text-xs text-amber-950">
+            {lang === 'ar'
+              ? 'تعذّر الحفظ على الجهاز. أبقِ الصفحة مفتوحة لإكمال الطلب.'
+              : 'Device storage unavailable. Keep this page open to finish.'}
+          </p>
+        )}
         {step === 'details' && (
           <>
             <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain scroll-pb-20 px-4 pt-2 motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-3 duration-300">
-              {!categoryId && (
+              {guest && !guest.storageFailed && !ownerId && (
+                <p className="mb-3 rounded-xl bg-amber-50 p-3 text-xs leading-6 text-amber-950">
+                  {lang === 'ar'
+                    ? 'أكمل التفاصيل الآن وتحقّق من حسابك قبل الإرسال. تبقى المسودة والصور على هذا الجهاز لمدة ٢٤ ساعة من آخر تعديل.'
+                    : 'Fill in the details now and verify before sending. This device keeps the draft and photos for 24 hours after your last edit.'}
+                </p>
+              )}
+              {unavailable && (
+                <p role="alert" className="mb-3 text-sm text-red-700">
+                  {lang === 'ar'
+                    ? 'لم تعد هذه الخدمة متاحة. راجع دليل الخدمات.'
+                    : 'This service is no longer available. Check the service directory.'}
+                </p>
+              )}
+              {selectCategory && (
                 <JobServicePicker
                   categories={categories}
                   value={chosenCategoryId}
@@ -896,6 +1125,7 @@ export function JobWizardModal({
 
         {step === 'media' && !target && (
           <JobMediaStep
+            guest={Boolean(guest)}
             attachments={uploads}
             onChange={setUploads}
             onNext={() => setStep('location')}
@@ -1120,15 +1350,29 @@ export function JobWizardModal({
                 className="mb-3 rounded-xl bg-slate-50 p-3 text-start text-xs leading-relaxed text-slate-600"
                 data-testid="request-publication-account"
               >
-                <p>
-                  {lang === 'ar'
-                    ? 'تنشر هذا الطلب كعميل من حساب: '
-                    : 'Posting as a customer from: '}
-                  <bdi dir="auto" className="font-semibold text-slate-900">
-                    {requester.displayName ||
-                      (lang === 'ar' ? 'حسابك الحالي' : 'Your current account')}
-                  </bdi>
-                </p>
+                {guest && (
+                  <p className="mb-2 flex flex-wrap gap-2 font-semibold text-slate-900">
+                    <bdi>{serviceLabel}</bdi> · {successScheduleLabel} · {uploads.length}{' '}
+                    {lang === 'ar' ? 'مرفقات' : 'attachments'}
+                  </p>
+                )}
+                {guest && !ownerId ? (
+                  <p>
+                    {lang === 'ar'
+                      ? 'راجع الطلب ثم تحقّق من حسابك. لن نرسل الطلب أو نرفع الصور حتى تؤكد الإرسال.'
+                      : 'Verify your account next. Your request and attachments are sent only after your final confirmation.'}
+                  </p>
+                ) : (
+                  <p>
+                    {lang === 'ar'
+                      ? 'تنشر هذا الطلب كعميل من حساب: '
+                      : 'Posting as a customer from: '}
+                    <bdi dir="auto" className="font-semibold text-slate-900">
+                      {requester.displayName ||
+                        (lang === 'ar' ? 'حسابك الحالي' : 'Your current account')}
+                    </bdi>
+                  </p>
+                )}
                 {target && (
                   <p className="mt-1 font-bold">
                     {lang === 'ar'
@@ -1176,11 +1420,15 @@ export function JobWizardModal({
                 fullWidth
                 onClick={handlePost}
               >
-                {target
+                {guest && !ownerId
                   ? lang === 'ar'
-                    ? 'إرسال طلب خاص'
-                    : 'Send private request'
-                  : t('confirmJob')}
+                    ? 'المتابعة للتحقّق'
+                    : 'Continue to verification'
+                  : target
+                    ? lang === 'ar'
+                      ? 'إرسال طلب خاص'
+                      : 'Send private request'
+                    : t('confirmJob')}
               </Button>
             </div>
           </>
@@ -1300,6 +1548,6 @@ export function JobWizardModal({
           </div>
         )}
       </div>
-    </div>
+    </>,
   );
 }

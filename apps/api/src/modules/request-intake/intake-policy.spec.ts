@@ -13,7 +13,7 @@ import {
   listIntakeTemplates,
   normalizeIntakeAnswer,
   type IntakePolicyInput,
-} from './intake-policy';
+} from '@homeservicemarketplace/contracts/intake';
 
 const common: IntakeAnswers = {
   hazards: ['none'],

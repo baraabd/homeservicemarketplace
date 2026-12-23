@@ -17,6 +17,9 @@ const DisputesPage = lazyPage(
 const CertifiedDirectoryPage = lazyPage(
   () => import('./features/certified-directory/CertifiedDirectoryAndDirectBooking'),
 );
+const ExploreLayout = lazyPage(() => import('./features/guest-request/ExploreLayout'));
+const GuestHome = lazyPage(() => import('./features/explore/GuestHome'));
+const GuestProvider = lazyPage(() => import('./features/explore/GuestProvider'));
 const HomePage = lazyPage(() =>
   import('./pages/HomePage').then((module) => ({ default: module.HomePage })),
 );
@@ -160,6 +163,16 @@ export const router = createBrowserRouter([
 
       // ── Public ──────────────────────────────────────────────────────
       { path: 'select', Component: AppSelector },
+      {
+        path: 'explore',
+        Component: ExploreLayout,
+        children: [
+          { index: true, Component: GuestHome },
+          { path: 'pro', Component: GuestProvider },
+          { path: 'directory', Component: CertifiedDirectoryPage },
+          { path: 'directory/:handle', Component: CertifiedDirectoryPage },
+        ],
+      },
       // Email-link landing pages — must be reachable whether the user is
       // logged in or not (e.g. opening the link on a different device).
       { path: 'verify-email', Component: VerifyEmailPage },

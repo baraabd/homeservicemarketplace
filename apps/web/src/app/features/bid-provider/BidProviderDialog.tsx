@@ -1,11 +1,11 @@
 import * as Dialog from '@radix-ui/react-dialog';
-import { Images, LoaderCircle, Star, X } from 'lucide-react';
+import { Images, LoaderCircle, X } from 'lucide-react';
 import { useBidProvider } from '../../hooks/seeker/useBids';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/ui/tabs';
 import { RequestMediaGallery } from '../../components/ds/RequestMediaGallery';
 import { BidMessageButton, type BidMessageProps } from './BidMessageButton';
 import { ProviderOverview } from './ProviderOverview';
-import { workDate } from './work-date';
+import { PublishedReviews } from './PublishedReviews';
 
 interface Props extends BidMessageProps {
   bidId: string;
@@ -136,39 +136,7 @@ export function BidProviderDialog({
                         {ar ? 'لا توجد تقييمات بعد' : 'No reviews yet'}
                       </p>
                     )}
-                    <ul className="divide-y divide-slate-200 dark:divide-slate-700">
-                      {reviews.map((review, index) => (
-                        <li
-                          key={`${review.createdAt}-${index}`}
-                          className="space-y-2 py-3 first:pt-0"
-                        >
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <span className="inline-flex items-center gap-1 text-sm font-bold">
-                              <Star
-                                className="fill-amber-400 text-amber-600"
-                                size={16}
-                                aria-hidden
-                              />
-                              <bdi dir="ltr">{review.rating} / 5</bdi>
-                            </span>
-                            <time
-                              dateTime={review.createdAt}
-                              className="text-xs text-slate-600 dark:text-slate-300"
-                            >
-                              {workDate(review.createdAt, lang)}
-                            </time>
-                          </div>
-                          {review.comment && (
-                            <p
-                              dir="auto"
-                              className="whitespace-pre-wrap text-[15px] leading-relaxed"
-                            >
-                              {review.comment}
-                            </p>
-                          )}
-                        </li>
-                      ))}
-                    </ul>
+                    <PublishedReviews reviews={reviews} lang={lang} />
                     {query.isFetchNextPageError && (
                       <p role="alert">
                         {ar ? 'تعذّر تحميل المزيد من التقييمات.' : 'Could not load more reviews.'}

@@ -13,7 +13,7 @@ import {
   type IntakeReview,
   type IntakeSpecialty,
   type IntakeWorkType,
-} from '@homeservicemarketplace/contracts';
+} from '../request-intake';
 
 import {
   allIntakeQuestionIds,

@@ -40,10 +40,12 @@ function Preview({ file }: { file: File }) {
 }
 
 export function JobMediaStep({
+  guest = false,
   attachments,
   onChange,
   onNext,
 }: {
+  guest?: boolean;
   attachments: RequestAttachment[];
   onChange: (items: RequestAttachment[]) => void;
   onNext: () => void;
@@ -159,7 +161,7 @@ export function JobMediaStep({
         )}
         <p className="mt-5 flex items-start gap-2 rounded-xl bg-slate-50 p-3 text-sm leading-relaxed text-slate-600">
           <Info aria-hidden className="mt-1 shrink-0" size={16} />
-          {t('wizardMediaNotice')}
+          {guest ? t('wizardGuestMediaNotice') : t('wizardMediaNotice')}
         </p>
       </section>
       <div className="shrink-0 border-t border-slate-100 px-5 py-3">

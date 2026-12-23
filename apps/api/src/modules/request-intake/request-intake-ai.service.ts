@@ -11,7 +11,7 @@ import type {
 } from '@homeservicemarketplace/contracts';
 
 import { AppConfigService } from '../../config/app-config.service';
-import { normalizeIntakeAnswer } from './intake-policy';
+import { normalizeIntakeAnswer } from '@homeservicemarketplace/contracts/intake';
 
 export interface RequestIntakeAiInput {
   description: string;

@@ -12,6 +12,8 @@ export const intakeCopy = {
     wizardMediaLimit: 'Attachment limit reached. Remove a file to add another.',
     wizardMediaRejected:
       'Some files could not be added. Check their type, size and the remaining space.',
+    wizardGuestMediaNotice:
+      'Attachments stay on this device until you verify your account and confirm sending.',
     wizardMediaNotice:
       'Photos and videos are uploaded when you post. Attach them again if you reopen the draft.',
     wizardRemove: 'Remove',
@@ -60,6 +62,8 @@ export const intakeCopy = {
     intakeDescriptionInstallHint:
       'Describe the items to install, their location, and the result you want. The professional can check any preparation you are unsure about.',
     intakeStart: 'Start guided questions',
+    guestIntakeHint:
+      'Questions adapt to your answers on this device. Leave contact details out of your description.',
     intakeDrafts: 'You have saved drafts for this service',
     intakeResume: 'Resume draft',
     intakeDiscard: 'Discard draft',
@@ -131,6 +135,7 @@ export const intakeCopy = {
     wizardAttachments: 'المرفقات',
     wizardMediaLimit: 'وصلت إلى الحد الأقصى. احذف ملفًا لإضافة آخر.',
     wizardMediaRejected: 'تعذرت إضافة بعض الملفات. تحقّق من النوع والحجم وعدد المرفقات المتبقية.',
+    wizardGuestMediaNotice: 'تبقى المرفقات على هذا الجهاز حتى تتحقّق من حسابك وتؤكد إرسال الطلب.',
     wizardMediaNotice:
       'تُرفع الصور والفيديوهات عند نشر الطلب. إذا فتحت المسودة لاحقًا، أرفقها من جديد.',
     wizardRemove: 'حذف',
@@ -177,6 +182,8 @@ export const intakeCopy = {
     intakeDescriptionInstallHint:
       'اذكر القطع المراد تركيبها ومكانها والنتيجة المطلوبة. يمكن للمهني التأكد من التجهيزات التي لا تعرفها عند المعاينة.',
     intakeStart: 'ابدأ الأسئلة الموجهة',
+    guestIntakeHint:
+      'تتغيّر الأسئلة حسب إجاباتك على هذا الجهاز. تجنّب كتابة معلومات الاتصال في الوصف.',
     intakeDrafts: 'لديك مسودات محفوظة لهذه الخدمة',
     intakeResume: 'استكمال المسودة',
     intakeDiscard: 'حذف المسودة',

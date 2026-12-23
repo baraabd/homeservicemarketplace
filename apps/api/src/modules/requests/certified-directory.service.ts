@@ -1,10 +1,12 @@
 import { Injectable, Optional } from '@nestjs/common';
+import { publishedReviewPage } from '../provider/public-profile/published-review-page';
 import { ResourceChangeService } from '../resource-change.service';
 import {
   ProviderCapability,
   type AddressSnapshot,
   type AnnualPlan,
   type CertifiedDirectoryPage,
+  type CertifiedDirectoryProfile,
   type CertifiedProvider,
   type ProviderDirectoryCardResponse,
 } from '@homeservicemarketplace/contracts';
@@ -20,16 +22,11 @@ import {
   isAnnualMarket,
   readAnnualPlans,
   resolveAnnualPlan,
-  resolveAnnualPlans,
+  resolveAnnualMarketplace,
 } from '../annual-plans/annual-plan-resolver';
 import { annualSandboxEnabled } from '../annual-plans/annual-payment-mode';
 import { billingKeys } from '../annual-plans/annual-plan-policy';
-import {
-  assignJobSlot,
-  jobCapacity,
-  readJobCapacity,
-  readJobCounts,
-} from '../bookings/job-capacity';
+import { assignJobSlot, jobCapacity, readJobCapacity } from '../bookings/job-capacity';
 import { toServiceArea } from '../provider/available-requests/available-requests.service';
 import { ProviderCapabilityService } from '../provider/capability/provider-capability.service';
 import {
@@ -46,6 +43,7 @@ type DirectoryFilters = {
   city?: string;
   cursor?: string;
 };
+type DirectoryMatch = { entry: CertifiedProvider; portfolioLimit: number };
 type Tier = CertifiedProvider['tier'];
 const PAGE_SIZE = 20;
 const directoryFields = {
@@ -122,7 +120,7 @@ export class CertifiedDirectoryService {
     };
   }
 
-  async list(viewerId: string, filters: DirectoryFilters): Promise<CertifiedDirectoryPage> {
+  async list(viewerId: string | null, filters: DirectoryFilters): Promise<CertifiedDirectoryPage> {
     const db = this.prisma.client;
     const plans = await readAnnualPlans(db);
     const now = new Date();
@@ -142,7 +140,7 @@ export class CertifiedDirectoryService {
       const rows = await db.providerProfile.findMany({
         where: {
           AND: [this.scope(), candidates],
-          userId: { not: viewerId },
+          ...(viewerId === null ? {} : { userId: { not: viewerId } }),
           ...(city ? { serviceAreaCity: { contains: city, mode: 'insensitive' } } : {}),
           ...(i === Number(page) && after ? { directoryHandle: { gt: after } } : {}),
         },
@@ -151,7 +149,7 @@ export class CertifiedDirectoryService {
         select: directoryFields,
       });
       const chunk = rows.slice(0, PAGE_SIZE);
-      for (const entry of await this.project(chunk, filters.locale ?? 'ar', now)) {
+      for (const { entry } of await this.project(db, chunk, filters.locale ?? 'ar', now)) {
         if (entry.tier !== tier) continue;
         items.push(entry);
         if (
@@ -171,22 +169,22 @@ export class CertifiedDirectoryService {
   }
 
   private async project(
+    db: PrismaTx,
     rows: Candidate[],
     locale: Locale,
     now: Date,
-  ): Promise<CertifiedProvider[]> {
+  ): Promise<DirectoryMatch[]> {
     if (!rows.length) return [];
-    const db = this.prisma.client;
     const ids = rows.map((row) => row.id);
-    const [allowed, plans, counts] = await Promise.all([
+    const [allowed, { plans, counts }] = await Promise.all([
       this.capabilities.holdersAmong(
         rows.flatMap((row) => (row.userId ? [row.userId] : [])),
         ProviderCapability.SubmitBid,
+        db,
       ),
-      resolveAnnualPlans(db, ids, now),
-      readJobCounts(db, ids),
+      resolveAnnualMarketplace(db, ids, now),
     ]);
-    const result: CertifiedProvider[] = [];
+    const result: DirectoryMatch[] = [];
     for (const row of rows) {
       const plan = plans.get(row.id);
       if (
@@ -201,32 +199,48 @@ export class CertifiedDirectoryService {
       if (!approved.length) continue;
       const capacity = jobCapacity(counts.get(row.id)!, plan);
       result.push({
-        handle: row.directoryHandle,
-        tier: plan.directoryTier,
-        planName: locale === 'ar' ? plan.nameAr : plan.nameEn,
-        directBookingEnabled: plan.directBookingEnabled,
-        availability: capacity.canStart ? 'available' : capacity.canQueue ? 'queue' : 'full',
-        specialties: approved,
-        profile: marketplaceProfile(row, approved),
+        portfolioLimit: plan.maxPortfolioItems,
+        entry: {
+          handle: row.directoryHandle,
+          tier: plan.directoryTier,
+          planName: locale === 'ar' ? plan.nameAr : plan.nameEn,
+          directBookingEnabled: plan.directBookingEnabled,
+          availability: capacity.canStart ? 'available' : capacity.canQueue ? 'queue' : 'full',
+          specialties: approved,
+          profile: marketplaceProfile(row, approved),
+        },
       });
     }
     return result;
   }
 
-  async profile(viewerId: string, handle: string, locale: Locale): Promise<CertifiedProvider> {
-    const db = this.prisma.client;
-    const row = await db.providerProfile.findFirst({
-      where: { ...this.scope(), directoryHandle: handle },
-      select: directoryFields,
-    });
-    if (!row) throw unavailable();
-    const [entry] = await this.project([row], locale, new Date());
-    if (!entry) throw unavailable();
-    const plan = await resolveAnnualPlan(db, row.id);
-    if (plan.directoryTier !== entry.tier) throw unavailable();
-    entry.directBookingEnabled = entry.directBookingEnabled && row.userId !== viewerId;
-    entry.profile.portfolio = await approvedPortfolio(db, row, plan.maxPortfolioItems);
-    return entry;
+  profile(
+    viewerId: string | null,
+    handle: string,
+    locale: Locale,
+  ): Promise<CertifiedDirectoryProfile> {
+    // Read eligibility, publication decisions and reputation from one snapshot.
+    return this.transactions.run(
+      async (db) => {
+        const row = await db.providerProfile.findFirst({
+          where: { ...this.scope(), directoryHandle: handle },
+          select: directoryFields,
+        });
+        if (!row) throw unavailable();
+        const [match] = await this.project(db, [row], locale, new Date());
+        if (!match) throw unavailable();
+        const { entry, portfolioLimit } = match;
+        const portfolio = await approvedPortfolio(db, row, portfolioLimit);
+        const { reviews } = await publishedReviewPage(db, row.id);
+        return {
+          ...entry,
+          directBookingEnabled: entry.directBookingEnabled && row.userId !== viewerId,
+          profile: { ...entry.profile, portfolio },
+          reviews,
+        };
+      },
+      { isolationLevel: 'RepeatableRead' },
+    );
   }
 
   async card(userId: string): Promise<ProviderDirectoryCardResponse> {

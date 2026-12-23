@@ -41,6 +41,7 @@ import {
 // ─────────────────────────────────────────────────────────────────────────────
 
 interface LoginProps {
+  embedded?: boolean;
   configuration: AuthConfigurationState;
   whatsappAvailable?: boolean;
   channel?: OtpChannel;
@@ -63,6 +64,7 @@ interface LoginProps {
 }
 
 export function LoginScreen({
+  embedded = false,
   configuration,
   channel = DEFAULT_AUTH_OTP_CHANNEL,
   whatsappAvailable = false,
@@ -304,67 +306,70 @@ export function LoginScreen({
   };
 
   return (
-    <div className="flex flex-col bg-white" style={{ minHeight: '100svh' }}>
+    <div className="flex flex-col bg-white" style={{ minHeight: embedded ? undefined : '100svh' }}>
       {/* ── Gradient Hero — driven by the resolved experience theme ── */}
-      <div
-        data-testid={`auth-hero-${experience.id}`}
-        className={`relative overflow-hidden bg-gradient-to-br ${experience.gradient} px-6 pt-16 ${showTechnicalEntry ? 'pb-12' : 'pb-20'}`}
-      >
-        <div className="absolute -top-12 -end-12 w-48 h-48 rounded-full bg-white/10" />
-        <div className="absolute -bottom-8 start-8 w-32 h-32 rounded-full bg-white/10" />
-        <div className="absolute top-8 end-28 w-16 h-16 rounded-full bg-white/10" />
-
-        {/* Language toggle — top-right corner */}
-        <div className="absolute top-5 end-5">
-          <LangToggle />
-        </div>
-
-        {/* Back to app selector — top-left */}
-        <button
-          onClick={() => navigate('/select')}
-          className={`absolute top-5 start-5 flex min-h-11 items-center gap-1.5 bg-white hover:bg-slate-50 active:scale-95 transition-all rounded-xl px-3 py-2 border border-white/20 ${experience.classes.accentText}`}
-        >
-          <ArrowLeft size={14} className="rtl:rotate-180" />
-          <span style={{ fontSize: '12px', fontWeight: 600 }}>Apps</span>
-        </button>
-
+      {!embedded && (
         <div
-          className={`relative flex flex-col items-center text-center ${experience.id === 'seeker' ? 'text-slate-950' : 'text-white'}`}
+          data-testid={`auth-hero-${experience.id}`}
+          className={`relative overflow-hidden bg-gradient-to-br ${experience.gradient} px-6 pt-16 ${showTechnicalEntry ? 'pb-12' : 'pb-20'}`}
         >
-          <div
-            className={`w-16 h-16 rounded-2xl bg-white/20 border border-white/30 flex items-center justify-center mb-4 shadow-xl ${experience.heroShadow}`}
-          >
-            <svg
-              width="28"
-              height="28"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z" />
-            </svg>
-          </div>
-          <h1 style={{ fontSize: '28px', fontWeight: 800 }}>{experience.brand.title}</h1>
-          <p className="mt-1" style={{ fontSize: '13px' }}>
-            {experience.brand.subtitle}
-          </p>
-          {showTechnicalEntry && (
-            <Link
-              to="/technical/login"
-              className="mt-3 inline-flex min-h-11 items-center gap-2 rounded-xl border border-white/30 px-4 text-sm font-semibold hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
-            >
-              {teamSignInLabel}
-              <ArrowLeft size={16} aria-hidden="true" className="ltr:rotate-180" />
-            </Link>
-          )}
-        </div>
-      </div>
+          <div className="absolute -top-12 -end-12 w-48 h-48 rounded-full bg-white/10" />
+          <div className="absolute -bottom-8 start-8 w-32 h-32 rounded-full bg-white/10" />
+          <div className="absolute top-8 end-28 w-16 h-16 rounded-full bg-white/10" />
 
+          {/* Language toggle — top-right corner */}
+          <div className="absolute top-5 end-5">
+            <LangToggle />
+          </div>
+
+          {/* Back to app selector — top-left */}
+          <button
+            onClick={() => navigate('/select')}
+            className={`absolute top-5 start-5 flex min-h-11 items-center gap-1.5 bg-white hover:bg-slate-50 active:scale-95 transition-all rounded-xl px-3 py-2 border border-white/20 ${experience.classes.accentText}`}
+          >
+            <ArrowLeft size={14} className="rtl:rotate-180" />
+            <span style={{ fontSize: '12px', fontWeight: 600 }}>Apps</span>
+          </button>
+
+          <div
+            className={`relative flex flex-col items-center text-center ${experience.id === 'seeker' ? 'text-slate-950' : 'text-white'}`}
+          >
+            <div
+              className={`w-16 h-16 rounded-2xl bg-white/20 border border-white/30 flex items-center justify-center mb-4 shadow-xl ${experience.heroShadow}`}
+            >
+              <svg
+                width="28"
+                height="28"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z" />
+              </svg>
+            </div>
+            <h1 style={{ fontSize: '28px', fontWeight: 800 }}>{experience.brand.title}</h1>
+            <p className="mt-1" style={{ fontSize: '13px' }}>
+              {experience.brand.subtitle}
+            </p>
+            {showTechnicalEntry && (
+              <Link
+                to="/technical/login"
+                className="mt-3 inline-flex min-h-11 items-center gap-2 rounded-xl border border-white/30 px-4 text-sm font-semibold hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+              >
+                {teamSignInLabel}
+                <ArrowLeft size={16} aria-hidden="true" className="ltr:rotate-180" />
+              </Link>
+            )}
+          </div>
+        </div>
+      )}
       {/* ── Card ── */}
-      <div className="relative mx-auto w-full max-w-lg flex-1 bg-white rounded-t-3xl -mt-6 px-6 pt-8 pb-6">
+      <div
+        className={`relative mx-auto w-full max-w-lg flex-1 bg-white rounded-t-3xl px-6 pb-6 ${embedded ? 'pt-4' : '-mt-6 pt-8'}`}
+      >
         {!challenge &&
           selectedChannel === 'email' &&
           loginError?.code === 'AUTH_ACCOUNT_UNVERIFIED' &&
@@ -384,13 +389,17 @@ export function LoginScreen({
             </p>
           </div>
         )}
-        <h2 className="text-slate-900 mb-1" style={{ fontSize: '22px', fontWeight: 800 }}>
-          {t('welcomeBack')}
-        </h2>
-        <p className="text-slate-600 mb-6" style={{ fontSize: '14px' }}>
-          {t('signInContinue')}
-        </p>
-
+        {!embedded && (
+          <>
+            {' '}
+            <h2 className="text-slate-900 mb-1" style={{ fontSize: '22px', fontWeight: 800 }}>
+              {t('welcomeBack')}
+            </h2>
+            <p className="text-slate-600 mb-6" style={{ fontSize: '14px' }}>
+              {t('signInContinue')}
+            </p>
+          </>
+        )}{' '}
         {challenge ? (
           <>
             <AuthConnectionNotice configuration={configuration} tone={experience.id} />
@@ -563,22 +572,25 @@ export function LoginScreen({
               were removed here in the auth-ux-alignment pass — neither had
               a real backend. Reintroduce only when OAuth is actually wired. */}
 
-            <p className="text-center text-slate-500 pb-2" style={{ fontSize: '14px' }}>
-              {t('noAccount')}{' '}
-              <button
-                onClick={() =>
-                  onSignUp(
-                    selectedChannel === 'whatsapp' && isValidPhoneIdentity(countryCode, localNumber)
-                      ? identity
-                      : undefined,
-                  )
-                }
-                className={`${experience.classes.accentText} active:underline`}
-                style={{ fontWeight: 700 }}
-              >
-                {t('signUp')}
-              </button>
-            </p>
+            {!embedded && (
+              <p className="text-center text-slate-500 pb-2" style={{ fontSize: '14px' }}>
+                {t('noAccount')}{' '}
+                <button
+                  onClick={() =>
+                    onSignUp(
+                      selectedChannel === 'whatsapp' &&
+                        isValidPhoneIdentity(countryCode, localNumber)
+                        ? identity
+                        : undefined,
+                    )
+                  }
+                  className={`${experience.classes.accentText} active:underline`}
+                  style={{ fontWeight: 700 }}
+                >
+                  {t('signUp')}
+                </button>
+              </p>
+            )}
           </div>
         )}
       </div>

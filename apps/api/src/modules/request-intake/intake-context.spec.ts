@@ -5,7 +5,11 @@ import type {
   IntakeWorkType,
 } from '@homeservicemarketplace/contracts';
 
-import { descriptionReportsDanger, evaluateIntake, type IntakePolicyInput } from './intake-policy';
+import {
+  descriptionReportsDanger,
+  evaluateIntake,
+  type IntakePolicyInput,
+} from '@homeservicemarketplace/contracts/intake';
 
 const shared: IntakeAnswers = { propertyType: 'apartment', urgency: 'regular' };
 const ordinary: IntakeAnswers = {

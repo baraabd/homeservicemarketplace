@@ -112,7 +112,7 @@ function publicRoute() {
     interactions: [
       {
         type: 'click',
-        selector: '[data-testid="app-card-seeker"]',
+        selector: '[data-testid="app-signin-seeker"]',
         acknowledge: { selector: 'input[type="email"]', state: 'visible' },
       },
       { type: 'fill', selector: 'input[type="email"]', value: 'startup-measurement@example.test' },

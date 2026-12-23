@@ -8,7 +8,7 @@ import {
   getIntakeTemplate,
   IntakePolicyError,
   type IntakePolicyInput,
-} from './intake-policy';
+} from '@homeservicemarketplace/contracts/intake';
 
 const shared: IntakeAnswers = { hazards: ['none'], propertyType: 'apartment', urgency: 'regular' };
 const fan: IntakeWorkItemInput = {

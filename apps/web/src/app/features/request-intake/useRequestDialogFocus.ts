@@ -24,12 +24,20 @@ export function useRequestDialogFocus(
       ).filter((item) => item.tabIndex >= 0 && item.getClientRects().length > 0);
     (focusable()[0] ?? dialog).focus();
     const keydown = (event: KeyboardEvent) => {
+      // A lazy step can remove its focused button before the next control
+      // mounts. In that interval keyboard events target the document body.
+      if (
+        event.defaultPrevented ||
+        (event.target !== document.body && !dialog.contains(event.target as Node))
+      )
+        return;
       if (event.key === 'Escape') {
         event.preventDefault();
         void closeRef.current();
         return;
       }
       if (event.key !== 'Tab') return;
+      if (event.target === document.body) dialog.focus();
       const elements = focusable();
       const first = elements[0];
       const last = elements[elements.length - 1];
@@ -52,9 +60,9 @@ export function useRequestDialogFocus(
         first.focus();
       }
     };
-    dialog.addEventListener('keydown', keydown);
+    document.addEventListener('keydown', keydown);
     return () => {
-      dialog.removeEventListener('keydown', keydown);
+      document.removeEventListener('keydown', keydown);
       if (previous?.isConnected) previous.focus();
     };
   }, [open]);

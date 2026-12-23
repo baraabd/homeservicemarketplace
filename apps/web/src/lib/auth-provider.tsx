@@ -254,6 +254,9 @@ function AuthProviderInner({ children }: { children: ReactNode }) {
     setSessionExpired(false);
     const intent = ++authIntent.current;
     recordLocalLogout();
+    void import('../app/features/guest-request/draft')
+      .then(({ deleteDraft }) => deleteDraft())
+      .catch(() => undefined);
     clearIntendedApp();
     setLogoutState('pending');
     const operation = (async () => {

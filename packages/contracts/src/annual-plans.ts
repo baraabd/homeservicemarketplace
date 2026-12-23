@@ -24,8 +24,24 @@ export interface AnnualPlan {
   qrCardEnabled: boolean;
 }
 
+/** Read-only price comparison. No payment, moderation or entitlement configuration. */
+export type PublicAnnualPlan = Pick<
+  AnnualPlan,
+  | 'code'
+  | 'nameAr'
+  | 'nameEn'
+  | 'annualPriceUsd'
+  | 'maxSpecialties'
+  | 'maxRadiusKm'
+  | 'mapDelayMinutes'
+  | 'maxConcurrentActiveJobs'
+  | 'maxScheduledJobs'
+  | 'allowScheduledQueueWhenBusy'
+  | 'directBookingEnabled'
+>;
+
 /** Describes the catalog benefit. The server verifies the active term and job separately. */
-export function includesPreBidChat(plan: AnnualPlan): boolean {
+export function includesPreBidChat(plan: Pick<AnnualPlan, 'code' | 'annualPriceUsd'>): boolean {
   return plan.code !== 'basic' && plan.annualPriceUsd > 0;
 }
 

@@ -3,15 +3,16 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { fireEvent, render, screen } from '@testing-library/react';
 import MockAdapter from 'axios-mock-adapter';
-import type { CertifiedProvider } from '@homeservicemarketplace/contracts';
+import type { CertifiedProvider, PublicDirectoryListing } from '@homeservicemarketplace/contracts';
 import { api } from '../../../lib/api';
 import { LanguageProvider } from '../../i18n/LanguageContext';
 import CertifiedDirectoryAndDirectBooking from './CertifiedDirectoryAndDirectBooking';
 import { ProviderDirectoryCard } from './ProviderDirectoryCard';
 
+const auth = vi.hoisted(() => ({ user: { id: 'customer' } as { id: string } | null }));
 const openWizard = vi.hoisted(() => vi.fn());
 vi.mock('../../Root', () => ({ useRootContext: () => ({ openWizard }) }));
-vi.mock('../../../lib/auth-provider', () => ({ useAuth: () => ({ user: { id: 'customer' } }) }));
+vi.mock('../../../lib/auth-provider', () => ({ useAuth: () => auth }));
 
 const entry: CertifiedProvider = {
   handle: 'de092fa9-1408-4701-9ae3-411bd2baf974',
@@ -36,6 +37,7 @@ const entry: CertifiedProvider = {
 };
 let mock: MockAdapter;
 beforeEach(() => {
+  auth.user = { id: 'customer' };
   mock = new MockAdapter(api);
   openWizard.mockClear();
   localStorage.setItem('hsm.lang', 'ar');
@@ -56,6 +58,10 @@ function show(path = '/home/directory') {
               path="/home/directory/:handle?"
               element={<CertifiedDirectoryAndDirectBooking />}
             />
+            <Route
+              path="/explore/directory/:handle?"
+              element={<CertifiedDirectoryAndDirectBooking />}
+            />
             <Route path="/provider/annual-plans" element={<ProviderDirectoryCard />} />
           </Routes>
         </MemoryRouter>
@@ -65,6 +71,45 @@ function show(path = '/home/directory') {
 }
 
 describe('Certified directory and private booking', () => {
+  it('lets guests see public work and prepare a targeted request without an account or a write', async () => {
+    auth.user = null;
+    const listing: PublicDirectoryListing = {
+      handle: entry.handle,
+      profile: entry.profile,
+      specialties: entry.specialties,
+      directBookingEnabled: true,
+      availability: 'queue',
+    };
+    mock.onGet('/v1/directory').reply(200, { items: [listing], nextCursor: null });
+    mock.onGet('/v1/directory/' + entry.handle).reply(200, {
+      ...listing,
+      profile: {
+        ...entry.profile,
+        portfolio: [
+          { title: 'مطبخ', description: null, url: '/v1/media/files/portfolio/demo.png' },
+        ],
+      },
+      reviews: [{ rating: 5, comment: 'عمل متقن', createdAt: '2026-03-01T10:00:00Z' }],
+    });
+    show('/explore/directory');
+    expect(screen.getByRole('link', { name: 'الرئيسية' })).toHaveAttribute('href', '/explore');
+    fireEvent.click(await screen.findByRole('link', { name: 'عرض الملف' }));
+    expect(await screen.findByText('عمل متقن')).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'مطبخ' })).toHaveAttribute('crossorigin', 'anonymous');
+    expect(screen.queryByText(entry.planName)).not.toBeInTheDocument();
+    expect(screen.getByText(/سنطلب تسجيل الدخول قبل إرساله/)).toBeInTheDocument();
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'a' } });
+    fireEvent.click(screen.getByRole('button', { name: 'إعداد طلب خاص' }));
+    expect(openWizard).toHaveBeenCalledWith('تكييف', 'a', {
+      handle: entry.handle,
+      name: 'أحمد',
+      queued: true,
+    });
+    expect(mock.history.get).toHaveLength(2);
+    expect(mock.history.get.every((req) => req.withCredentials === false)).toBe(true);
+    expect(mock.history.post).toHaveLength(0);
+  });
+
   it('uses the RTL profile and preserves the selected specialty, handle and busy state', async () => {
     mock.onGet('/v1/me/directory').reply(200, { items: [entry], nextCursor: null });
     mock.onGet('/v1/me/directory/' + entry.handle).reply(200, entry);
@@ -99,7 +144,7 @@ describe('Certified directory and private booking', () => {
     show('/provider/annual-plans');
     expect(await screen.findByRole('link')).toHaveAttribute(
       'href',
-      '/home/directory/' + entry.handle,
+      '/explore/directory/' + entry.handle,
     );
     expect(screen.getByTitle('رمز ملفي في الدليل')).toBeInTheDocument();
   });

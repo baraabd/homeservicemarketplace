@@ -6,6 +6,7 @@ import { CurrentAdminGuard } from '../iam/authorization/guards/current-admin.gua
 import {
   AnnualCatalogAdminController,
   AnnualCatalogProviderController,
+  PublicAnnualPlansController,
 } from './annual-catalog.controller';
 import { AnnualCatalogService } from './annual-catalog.service';
 import { AnnualSandboxController } from './annual-sandbox.controller';
@@ -34,6 +35,7 @@ import { ShamCashReceiptService } from './shamcash-receipt.service';
     ProviderVerificationModule,
   ],
   controllers: [
+    PublicAnnualPlansController,
     AnnualCatalogAdminController,
     AnnualSandboxController,
     AnnualCatalogProviderController,

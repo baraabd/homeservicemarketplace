@@ -38,6 +38,8 @@ import { AdminVerificationService } from './verification/admin-verification.serv
 import { AdminVerificationCaseService } from './verification/admin-verification-case.service';
 import { AdminVerificationSubmissionRequestService } from './verification/admin-verification-submission-request.service';
 import { AdminVerificationSubmissionRequestController } from './verification/admin-verification-submission-request.controller';
+import { GuestFunnelController } from './analytics/guest-funnel.controller';
+import { GuestFunnelService } from './analytics/guest-funnel.service';
 import { AdminAnalyticsController } from './analytics/admin-analytics.controller';
 import { AdminAnalyticsService } from './analytics/admin-analytics.service';
 import { AdminAnalyticsQueries } from './analytics/admin-analytics.queries';
@@ -122,6 +124,7 @@ import { PortfolioMediaModule } from '../media/portfolio-media.module';
     // surface does not belong behind a route shaped like one provider.
     AdminServiceAreaPolicyController,
     AdminDisputesController,
+    GuestFunnelController,
     AdminAnalyticsController,
     AdminFinancialsController,
     AdminSettingsController,
@@ -159,6 +162,7 @@ import { PortfolioMediaModule } from '../media/portfolio-media.module';
     // provider module so admin does not import the provider domain.
     VerificationSettingsService,
     AdminDisputesService,
+    GuestFunnelService,
     AdminAnalyticsService,
     AdminAnalyticsQueries,
     AdminFinancialsService,

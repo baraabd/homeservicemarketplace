@@ -25,6 +25,7 @@ import { AllExceptionsFilter } from '../../src/infrastructure/http/all-exception
 import { PrismaService } from '../../src/infrastructure/prisma/prisma.service';
 import { AdminAnalyticsController } from '../../src/modules/admin/analytics/admin-analytics.controller';
 import { AdminAnalyticsService } from '../../src/modules/admin/analytics/admin-analytics.service';
+import { GuestFunnelService } from '../../src/modules/admin/analytics/guest-funnel.service';
 import { AdminFinancialsController } from '../../src/modules/admin/financials/admin-financials.controller';
 import { AdminFinancialsService } from '../../src/modules/admin/financials/admin-financials.service';
 import { JwtAuthGuard } from '../../src/modules/iam/authentication/guards/jwt-auth.guard';
@@ -45,6 +46,7 @@ const analyticsService = {
   overview: jest.fn(),
   revenue: jest.fn(),
 };
+const guestFunnelService = { report: jest.fn() };
 const financialsService = {
   summary: jest.fn(),
   listBookings: jest.fn(),
@@ -80,6 +82,7 @@ async function bootApp(): Promise<INestApplication> {
         },
       },
       { provide: AdminAnalyticsService, useValue: analyticsService },
+      { provide: GuestFunnelService, useValue: guestFunnelService },
       { provide: AdminFinancialsService, useValue: financialsService },
       { provide: AppConfigService, useValue: config },
       { provide: APP_FILTER, useFactory: () => new AllExceptionsFilter(config) },
@@ -166,6 +169,7 @@ describe('Admin Analytics + Financials (e2e) — Sprint 6.4', () => {
   describe('auth gating', () => {
     const routes = [
       '/v1/admin/analytics/overview',
+      '/v1/admin/analytics/guest-funnel',
       '/v1/admin/analytics/revenue',
       '/v1/admin/financials/summary',
       '/v1/admin/financials/bookings',
@@ -189,6 +193,11 @@ describe('Admin Analytics + Financials (e2e) — Sprint 6.4', () => {
       expect(res.status).toBe(403);
       expect(analyticsService.overview).not.toHaveBeenCalled();
     });
+    it('guest-funnel → 403 for non-admin', async () => {
+      const res = await request(app.getHttpServer()).get('/v1/admin/analytics/guest-funnel');
+      expect(res.status).toBe(403);
+      expect(guestFunnelService.report).not.toHaveBeenCalled();
+    });
     it('financials/summary → 403 for non-admin', async () => {
       const res = await request(app.getHttpServer()).get('/v1/admin/financials/summary');
       expect(res.status).toBe(403);
@@ -198,6 +207,7 @@ describe('Admin Analytics + Financials (e2e) — Sprint 6.4', () => {
 
   it.each([
     '/v1/admin/analytics/summary',
+    '/v1/admin/analytics/guest-funnel',
     '/v1/admin/analytics/overview',
     '/v1/admin/analytics/revenue',
     '/v1/admin/financials/summary',
@@ -209,8 +219,24 @@ describe('Admin Analytics + Financials (e2e) — Sprint 6.4', () => {
     const res = await request(app.getHttpServer()).get(path);
     expect(res.status).toBe(403);
     expect(res.body?.error?.code).toBe('FORBIDDEN');
+    expect(guestFunnelService.report).not.toHaveBeenCalled();
     for (const read of [...Object.values(analyticsService), ...Object.values(financialsService)])
       expect(read).not.toHaveBeenCalled();
+  });
+
+  it('returns guest activity for the date range requested by a current admin', async () => {
+    fakeAuthedUser = { id: 'admin-1', sessionId: 's', jti: 'j', roles: ['admin'] };
+    const report = {
+      range: { from: '2026-04-01', to: '2026-04-07' },
+      counts: { explore: 6, service: 5, answered: 4, verification: 3, verified: 2, published: 1 },
+    };
+    guestFunnelService.report.mockResolvedValue(report);
+    const res = await request(app.getHttpServer())
+      .get('/v1/admin/analytics/guest-funnel')
+      .query(report.range);
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual(report);
+    expect(guestFunnelService.report).toHaveBeenCalledWith(report.range.from, report.range.to);
   });
 
   describe('overview happy-path', () => {

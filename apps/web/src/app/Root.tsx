@@ -89,12 +89,18 @@ export interface DirectRequestTarget {
 }
 
 export interface RootContext {
+  guestNotice?: React.ReactNode;
   isOffline: boolean;
   // `categoryId` is the backend ServiceCategory.id when the wizard is
   // opened from a real catalog tile; null when opened from the
   // free-form CTAs (search bar, "Post a new job" etc.) so the
   // resulting request is created with customServiceText.
-  openWizard: (service: string, categoryId?: string | null, target?: DirectRequestTarget) => void;
+  openWizard: (
+    service: string,
+    categoryId?: string | null,
+    target?: DirectRequestTarget,
+    notes?: string,
+  ) => void;
 }
 
 export function useRootContext() {
@@ -143,7 +149,8 @@ function RootInner() {
   const isSelect = location.pathname === '/select';
   // K02 — public policy pages read on a full-width, readable column.
   const isLegal = location.pathname.startsWith('/legal/');
-  const isProvider = location.pathname.startsWith('/provider');
+  const isProvider =
+    location.pathname.startsWith('/provider') || location.pathname === '/explore/pro';
   const isLoading = navigation.state === 'loading';
 
   if (
@@ -324,7 +331,7 @@ function RootInner() {
           className="text-white"
           style={{ fontSize: '180px', fontWeight: 900, letterSpacing: '-0.05em' }}
         >
-          FN
+          {lang === 'ar' ? 'لبّينا' : 'Labbena'}
         </span>
       </div>
 

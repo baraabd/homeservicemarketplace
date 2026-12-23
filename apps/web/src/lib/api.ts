@@ -332,6 +332,7 @@ api.interceptors.response.use(
     if (
       error.response?.status !== 401 ||
       !config ||
+      config.withCredentials === false ||
       config._passiveIncident ||
       NO_RETRY_PATHS.has(url)
     ) {

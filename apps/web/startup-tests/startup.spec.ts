@@ -661,7 +661,9 @@ test('real pnpm dev derives the API origin and recovers fresh sign-in policy for
         for (const [index, scenario] of scenarios.entries()) {
           policy = undefined;
           const requestsBeforeEntry = policyRequests.length;
-          await page.getByTestId(`app-card-${scenario.app}`).click();
+          await page
+            .getByTestId(scenario.app === 'admin' ? 'app-card-admin' : `app-signin-${scenario.app}`)
+            .click();
           await expect(page).toHaveURL(/\/login(?:[?#]|$)/);
           await expect(page.getByTestId(`auth-hero-${scenario.app}`)).toBeVisible();
           await expect(page.getByTestId('auth-channel-whatsapp')).toBeVisible();
@@ -908,7 +910,7 @@ for (const mode of ['dev', 'production-preview'] as const) {
     try {
       await page.goto(server.baseURL);
       await expect(page.getByTestId('app-card-seeker')).toBeVisible();
-      await page.getByTestId('app-card-seeker').click();
+      await page.getByTestId('app-signin-seeker').click();
       // The default phone form is useful presentation, not authorization to
       // send. It remains mounted when the transport fails or language changes.
       await expect(page.getByTestId('auth-hero-seeker')).toBeVisible();

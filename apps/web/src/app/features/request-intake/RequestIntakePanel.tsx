@@ -268,7 +268,7 @@ export function RequestIntakePanel({
       </div>
     );
   if (!intake.template) return null;
-  const saveStatus = (
+  const saveStatus = intake.guest ? null : (
     <p
       role="status"
       aria-live="polite"
@@ -794,6 +794,10 @@ export function RequestIntakePanel({
             >
               {t('intakeStart')}
             </Button>
+          ) : intake.guest ? (
+            <p className="text-sm leading-relaxed text-slate-600 dark:text-slate-300">
+              {t('guestIntakeHint')}
+            </p>
           ) : (
             <>
               <div className="space-y-3 rounded-2xl border border-amber-200 bg-amber-50/50 p-4 dark:border-amber-900 dark:bg-amber-950/30">
