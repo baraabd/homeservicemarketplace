@@ -83,6 +83,32 @@ describe('independently scoped work items', () => {
     expect(result.review.summary.en).toContain('Spotlight'.toLowerCase());
   });
 
+  it('preserves a saved location note without asking for it again or counting it in progress', () => {
+    const resumed = evaluateIntake(scope(), scope());
+    const fresh = structuredClone(fan);
+    delete fresh.answers.locationDetails;
+    const current = evaluateIntake(scope([fresh, lights]));
+    expect(resumed.questions).toEqual(current.questions);
+    expect(resumed.evaluation).toEqual(current.evaluation);
+    for (const item of resumed.workItems) {
+      expect(item.questions.some(({ id }) => id === 'locationDetails')).toBe(false);
+      expect(item.questions.some(({ id }) => id === 'workArea')).toBe(true);
+    }
+    expect(resumed.review.summary.en).toContain('Main bedroom');
+    expect(resumed.review.summary.ar).not.toContain('حدد الغرفة أو الموضع');
+    expect(current.review.summary.en).not.toContain('Work area note');
+  });
+
+  it('drops empty legacy location answers and enforces the original limit on saved notes', () => {
+    const previous = structuredClone(fan);
+    previous.answers.locationDetails = 'unknown';
+    expect(evaluateIntake(scope([previous])).answers.locationDetails).toBeUndefined();
+    previous.answers.locationDetails = 'a'.repeat(201);
+    expect(evaluateIntake(scope([previous])).evaluation.invalidAnswerIds).toContain(
+      'locationDetails',
+    );
+  });
+
   it('uses the action wording and device-specific symptoms without unrelated light questions for a fan', () => {
     const result = evaluateIntake(scope());
     const repaired = result.workItems[0]!;

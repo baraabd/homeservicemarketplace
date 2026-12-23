@@ -225,6 +225,9 @@ it('sends a private request only to the chosen directory handle without offering
   await waitFor(() => expect(next).not.toBeDisabled());
   fireEvent.click(next);
   const post = await screen.findByRole('button', { name: 'Send private request' });
+  const current = screen.getByRole('listitem', { current: 'step' });
+  expect(current).toHaveFocus();
+  expect(current).toHaveTextContent('2 of 2 · Location & Time');
   await awaitDefaultAddressFilled();
   expect(screen.getByTestId('request-publication-account')).toHaveTextContent(target.name);
   expect(screen.queryByText(/eligible professionals in your area/i)).toBeNull();
@@ -1349,6 +1352,29 @@ describe('JobWizardModal — optional media step', () => {
     const blob = new Blob(['x'.repeat(size)], { type });
     return new File([blob], name, { type });
   }
+
+  it('keeps focus and progress on the active stage moving forward and back in Arabic', async () => {
+    window.localStorage.setItem('hsm.lang', 'ar');
+    renderWizard();
+    const next = await screen.findByRole('button', { name: 'الخطوة التالية · الصور' });
+    await waitFor(() => expect(next).toBeEnabled());
+    const expectStage = (number: number, title: string) => {
+      const current = screen.getByRole('listitem', { current: 'step' });
+      expect(current).toHaveFocus();
+      expect(current).toHaveTextContent(
+        `${number.toLocaleString('ar')} من ${(3).toLocaleString('ar')} · ${title}`,
+      );
+    };
+    fireEvent.click(next);
+    expectStage(2, 'الصور');
+    fireEvent.click(screen.getByTestId('job-wizard-next-location'));
+    expectStage(3, 'الموقع والوقت');
+    fireEvent.click(screen.getByRole('button', { name: 'رجوع' }));
+    expectStage(2, 'الصور');
+    fireEvent.click(screen.getByRole('button', { name: 'رجوع' }));
+    expectStage(1, 'التفاصيل');
+    expect(mock.history.post).toHaveLength(0);
+  });
 
   it('separates the camera and multi-select gallery from both details and location', async () => {
     renderWizard();

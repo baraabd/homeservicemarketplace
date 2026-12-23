@@ -349,6 +349,52 @@ describe('Automatic assistant and revision handling', () => {
   });
 
   it.each([200, 409])(
+    'ignores a stale assistant %s during the answer save, before the revision changes',
+    async (status) => {
+      let release!: (response: [number, unknown]) => void;
+      let acknowledge!: (response: [number, IntakeSessionView]) => void;
+      mock.onPost(ASSIST).reply(
+        () =>
+          new Promise((resolve) => {
+            release = resolve;
+          }),
+      );
+      mock.onPatch(DRAFT).reply(
+        () =>
+          new Promise((resolve) => {
+            acknowledge = resolve;
+          }),
+      );
+      const hook = await started();
+      let flight!: ReturnType<typeof hook.result.current.assist>;
+      let save!: ReturnType<typeof hook.result.current.flushForNavigation>;
+      act(() => {
+        flight = hook.result.current.assist('en');
+      });
+      await waitFor(() => expect(release).toBeDefined());
+      act(() => {
+        hook.result.current.answer('quantity', 'unknown');
+        save = hook.result.current.flushForNavigation();
+      });
+      await waitFor(() => expect(acknowledge).toBeDefined());
+      await act(async () => {
+        release([
+          status,
+          status === 200 ? { revision: 1, result: selected } : { error: { code: 'CONFLICT' } },
+        ]);
+        expect(await flight).toBeNull();
+      });
+      expect(hook.result.current.error).toBeNull();
+      expect(hook.result.current.aiResult).toBeNull();
+      await act(async () => {
+        acknowledge([200, view(2, { quantity: 'unknown' })]);
+        expect(await save).toMatchObject({ revision: 2, answers: { quantity: 'unknown' } });
+      });
+      expect(hook.result.current.saved).toBe(true);
+    },
+  );
+
+  it.each([200, 409])(
     'discards an old assistant %s after its own newer answer save without locking the form',
     async (status) => {
       let release!: (response: [number, unknown]) => void;

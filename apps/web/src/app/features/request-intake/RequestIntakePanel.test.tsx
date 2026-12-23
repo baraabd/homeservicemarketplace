@@ -117,6 +117,137 @@ afterEach(() => {
 });
 
 describe('RequestIntakePanel — server-owned scope and draft persistence', () => {
+  function guidedFixture() {
+    const base = intakeTestView();
+    base.ai.reason = 'disabled';
+    base.questions.push({
+      id: 'quantity',
+      group: 'scope',
+      kind: 'number',
+      required: true,
+      allowUnknown: true,
+      label: { en: 'How many items?', ar: 'كم قطعة؟' },
+    });
+    mock.onPost(ROOT).reply(201, base);
+    return base;
+  }
+
+  it('uses the newly saved branch and advances only once, without waiting for an assistant', async () => {
+    const base = guidedFixture();
+    let accept!: (response: [number, IntakeSessionView]) => void;
+    mock.onPatch(`${ROOT}/intake-owned`).replyOnce(
+      () =>
+        new Promise((resolve) => {
+          accept = resolve;
+        }),
+    );
+    renderIntake();
+    await start();
+    const sink = screen.getByRole('radio', { name: 'Under the sink' });
+    expect(sink).toHaveAccessibleDescription(/continue automatically/);
+    fireEvent.click(sink);
+    fireEvent.click(sink);
+    await waitFor(() => expect(mock.history.patch).toHaveLength(1));
+    expect(sink).toBeChecked();
+    expect(screen.queryByRole('spinbutton')).toBeNull();
+    await act(async () =>
+      accept([
+        200,
+        {
+          ...base,
+          revision: 2,
+          answers: { 'fixture.location': 'under_sink' },
+          questions: [
+            base.questions[0],
+            {
+              id: 'fixture.pipe',
+              group: 'scope',
+              kind: 'text',
+              required: true,
+              allowUnknown: true,
+              label: { en: 'Which pipe?', ar: 'أي أنبوب؟' },
+            },
+            base.questions[1],
+          ],
+        },
+      ]),
+    );
+    expect(await screen.findByLabelText('Which pipe?')).toBeVisible();
+    const position = screen.getByRole('region', { name: 'Question 2 of 3' });
+    expect(position).toHaveFocus();
+    expect(position).toHaveAccessibleDescription(/Which pipe/);
+    expect(screen.queryByRole('spinbutton')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Previous question' }));
+    const retained = screen.getByRole('radio', { name: 'Under the sink' });
+    expect(retained).toBeChecked();
+    fireEvent.click(retained);
+    expect(await screen.findByLabelText('Which pipe?')).toBeVisible();
+    expect(mock.history.patch).toHaveLength(1);
+    expect(mock.history.post.filter((call) => call.url?.endsWith('/assist'))).toHaveLength(0);
+  });
+
+  it('keeps the all-questions editor stable and advances on a deliberate single unknown', async () => {
+    const base = guidedFixture();
+    mock.onPatch(`${ROOT}/intake-owned`).reply((config) => {
+      const body = JSON.parse(config.data as string);
+      return [200, { ...base, revision: body.expectedRevision + 1, answers: body.answers }];
+    });
+    renderIntake();
+    await start();
+    fireEvent.click(screen.getByRole('button', { name: 'Show all questions' }));
+    fireEvent.click(screen.getByRole('radio', { name: 'On the wall' }));
+    await waitFor(() => expect(mock.history.patch).toHaveLength(1));
+    expect(screen.getByRole('radio', { name: 'On the wall' })).toBeChecked();
+    expect(screen.getByRole('spinbutton')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Show one question at a time' }));
+    expect(screen.queryByRole('spinbutton')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear answer' }));
+    expect(screen.queryByRole('spinbutton')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'I don’t know' }));
+    expect(await screen.findByRole('spinbutton')).toBeVisible();
+    expect(JSON.parse(mock.history.patch.at(-1)!.data as string)).toMatchObject({
+      answers: { 'fixture.location': 'unknown' },
+    });
+  });
+
+  it('cancels a pending advance if the customer switches to the full editor during save', async () => {
+    const base = guidedFixture();
+    let accept!: (response: [number, IntakeSessionView]) => void;
+    mock.onPatch(`${ROOT}/intake-owned`).replyOnce(
+      () =>
+        new Promise((resolve) => {
+          accept = resolve;
+        }),
+    );
+    renderIntake();
+    await start();
+    fireEvent.click(screen.getByRole('radio', { name: 'Under the sink' }));
+    await waitFor(() => expect(mock.history.patch).toHaveLength(1));
+    fireEvent.click(screen.getByRole('button', { name: 'Show all questions' }));
+    await act(async () =>
+      accept([200, { ...base, revision: 2, answers: { 'fixture.location': 'under_sink' } }]),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Show one question at a time' }));
+    expect(screen.getByRole('radio', { name: 'Under the sink' })).toBeChecked();
+    expect(screen.queryByRole('spinbutton')).toBeNull();
+  });
+
+  it('keeps a legacy note removable without rendering an extra question', async () => {
+    const base = guidedFixture();
+    mock.onPost(ROOT).reply(201, { ...base, answers: { locationDetails: 'Second bathroom' } });
+    mock.onPatch(`${ROOT}/intake-owned`).reply(200, { ...base, revision: 2 });
+    renderIntake();
+    await start();
+    expect(screen.getByText('Second bathroom')).toBeVisible();
+    expect(screen.getByText('Question 1 of 2')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove note' }));
+    await waitFor(() => expect(mock.history.patch).toHaveLength(1));
+    expect(JSON.parse(mock.history.patch[0].data as string).answers).toEqual({
+      locationDetails: null,
+    });
+    expect(screen.queryByText('Second bathroom')).toBeNull();
+  });
+
   it('does not request another question after the panel closes while its answer is saving', async () => {
     const base = intakeTestView();
     base.ai.reason = 'not_configured';
@@ -190,7 +321,10 @@ describe('RequestIntakePanel — server-owned scope and draft persistence', () =
     expect(screen.getByRole('button', { name: 'Next question' })).toBeDisabled();
     await act(async () => new Promise((resolve) => setTimeout(resolve, 600)));
     expect(mock.history.post.filter((call) => call.url?.endsWith('/assist'))).toHaveLength(0);
-    fireEvent.click(screen.getByRole('checkbox', { name: 'No signs noticed' }));
+    const safetyChoice = screen.getByRole('checkbox', { name: 'No signs noticed' });
+    safetyChoice.focus();
+    fireEvent.click(safetyChoice);
+    expect(safetyChoice).toHaveFocus();
     await waitFor(() => expect(mock.history.patch).toHaveLength(1));
     const next = screen.getByRole('button', { name: 'Next question' });
     await waitFor(() => expect(next).not.toBeDisabled());

@@ -585,6 +585,10 @@ test('all services are available and a mixed electrical request keeps its detail
   await setAnswer(firstId, 'assetType', 'ceiling');
   await setAnswer(firstId, 'quantity', 1);
   await setAnswer(firstId, 'workArea', ['bedroom']);
+  expect(current.workItems![0]!.questions.map((question) => question.id)).not.toContain(
+    'locationDetails',
+  );
+  await expect(page.locator('fieldset[data-question-id="locationDetails"]')).toHaveCount(0);
   await setAnswer(firstId, 'symptom', ['no_power', 'noise']);
   await expect(page.locator('fieldset[data-question-id="symptom"]')).not.toContainText('وميض');
   await setAnswer(firstId, 'symptomSince', 'days');
