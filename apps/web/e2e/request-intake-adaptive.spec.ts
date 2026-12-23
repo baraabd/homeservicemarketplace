@@ -473,7 +473,9 @@ test('guided repair waits for Next on checkboxes, advances on a radio choice and
   const overflow = await page
     .getByTestId('intake-questions')
     .evaluate((node) => node.scrollWidth - node.clientWidth);
-  await pause.evaluate((style) => style.remove());
+  await pause.evaluate((style) => {
+    style.parentNode?.removeChild(style);
+  });
   expect(overflow).toBeLessThanOrEqual(1);
   await fault.click();
   await expect(quantity.getByRole('spinbutton')).toBeInViewport();
