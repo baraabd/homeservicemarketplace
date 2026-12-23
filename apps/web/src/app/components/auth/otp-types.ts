@@ -1,3 +1,4 @@
+import type { OtpFailure } from '../../../lib/otp-error-message';
 import type { OtpChannel } from '../../../lib/auth-channel';
 import type { OtpRecoveryAction } from '../../../lib/auth-errors';
 import type { AuthExperience } from '../../../lib/auth-experience';
@@ -26,7 +27,7 @@ export interface EmailOtpPanelProps {
   isResending?: boolean;
   /** Local request budget for passwordless login; the server also enforces its limits. */
   resendLimitReached?: boolean;
-  verifyError?: string;
+  verifyError?: string | OtpFailure;
   resendNotice?: string;
   recovery?: OtpRecoveryAction;
   onRestart?: () => void;

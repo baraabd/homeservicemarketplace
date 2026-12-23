@@ -16,11 +16,11 @@ import {
 } from './AuthChannelNotice';
 import { DeferredOtpPanel } from './DeferredOtpPanel';
 import type { LoginOtpChallenge } from './otp-types';
+import type { OtpFailure } from '../../../lib/otp-error-message';
 export type { LoginOtpChallenge } from './otp-types';
 import {
   extractAuthError,
   loginErrorMessage,
-  otpErrorMessage,
   otpRecoveryAction,
   type OtpRecoveryAction,
 } from '../../../lib/auth-errors';
@@ -106,7 +106,7 @@ export function LoginScreen({
   const [codeRevision, setCodeRevision] = useState(0);
   const [isVerifying, setIsVerifying] = useState(false);
   const [isResending, setIsResending] = useState(false);
-  const [otpError, setOtpError] = useState<Record<'en' | 'ar', string> | undefined>();
+  const [otpError, setOtpError] = useState<OtpFailure | Record<'en' | 'ar', string>>();
   const [otpRecovery, setOtpRecovery] = useState<OtpRecoveryAction>(null);
   const [resendNotice, setResendNotice] = useState<Record<'en' | 'ar', string> | undefined>();
   const [resendCount, setResendCount] = useState(0);
@@ -213,13 +213,11 @@ export function LoginScreen({
       // Success is surfaced by the parent (which navigates to /home or
       // the saved returnTo path). No further UI change needed here.
     } catch (err: unknown) {
-      setOtpError({
-        en: otpErrorMessage(err, 'verify', 'en'),
-        ar: otpErrorMessage(err, 'verify', 'ar'),
-      });
+      const failure = extractAuthError(err);
+      setOtpError({ ...failure, kind: 'verify' });
       const recovery = otpRecoveryAction(err, 'verify');
       if (recovery) setOtpRecovery(recovery);
-      if (extractAuthError(err).code === 'AUTH_OTP_EXPIRED') setExpiresAt(Date.now());
+      if (failure.code === 'AUTH_OTP_EXPIRED') setExpiresAt(Date.now());
     } finally {
       requestFlight.current = false;
       setIsVerifying(false);
@@ -249,13 +247,11 @@ export function LoginScreen({
         en: 'Request received. Use the most recent code you receive.',
       });
     } catch (err: unknown) {
-      setOtpError({
-        en: otpErrorMessage(err, 'resend', 'en'),
-        ar: otpErrorMessage(err, 'resend', 'ar'),
-      });
+      const failure = extractAuthError(err);
+      setOtpError({ ...failure, kind: 'resend' });
       const recovery = otpRecoveryAction(err, 'resend');
       if (recovery) setOtpRecovery(recovery);
-      if (extractAuthError(err).code === 'AUTH_OTP_EXPIRED') setExpiresAt(Date.now());
+      if (failure.code === 'AUTH_OTP_EXPIRED') setExpiresAt(Date.now());
     } finally {
       requestFlight.current = false;
       setIsResending(false);
@@ -422,7 +418,7 @@ export function LoginScreen({
               isVerifying={isVerifying}
               isResending={isResending}
               resendLimitReached={challenge.channel === 'whatsapp' && resendCount >= 3}
-              verifyError={otpError?.[lang]}
+              verifyError={otpError && 'kind' in otpError ? otpError : otpError?.[lang]}
               recovery={otpRecovery}
               resendNotice={resendNotice?.[lang]}
               experience={experience}

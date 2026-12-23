@@ -1,4 +1,8 @@
-import { isAxiosError, type AxiosError } from 'axios';
+import { isAxiosError } from 'axios';
+import { extractAuthError } from './auth-error-code';
+
+export { extractAuthError, type ExtractedAuthError } from './auth-error-code';
+export { otpErrorMessage } from './otp-error-message';
 
 // Centralized mapping from backend auth error codes to user-facing copy.
 //
@@ -11,31 +15,6 @@ import { isAxiosError, type AxiosError } from 'axios';
 // wording and risks re-introducing leaks on the next code that forgets an
 // explicit message. The stable, contract-level surface is the error CODE;
 // UI copy lives here.
-
-interface AuthErrorResponseShape {
-  response?: {
-    status?: number;
-    data?: {
-      error?: {
-        code?: string;
-        message?: string;
-      };
-    };
-  };
-}
-
-export interface ExtractedAuthError {
-  code: string | null;
-  status: number | null;
-}
-
-export function extractAuthError(err: unknown): ExtractedAuthError {
-  const shaped = err as AxiosError | AuthErrorResponseShape | undefined;
-  const response = (shaped as AuthErrorResponseShape | undefined)?.response;
-  const status = typeof response?.status === 'number' ? response.status : null;
-  const code = typeof response?.data?.error?.code === 'string' ? response.data.error.code : null;
-  return { code, status };
-}
 
 // Login-screen copy. Narrow set — we only show the cases the login form can
 // meaningfully surface. Unknown codes collapse to a generic, non-alarming
@@ -144,61 +123,6 @@ export function otpRecoveryAction(err: unknown, kind: 'verify' | 'resend'): OtpR
     return 'restart';
   if (kind === 'resend' && code === 'AUTH_OTP_RESEND_EXCEEDED') return 'use-latest-code';
   return null;
-}
-
-const OTP_ERROR_COPY = {
-  en: {
-    rateLimited: 'Too many requests. Please wait a moment and try again.',
-    unavailable: 'The server could not confirm this request. Please try again.',
-    locked: 'Too many attempts. Use the recovery option below to start again.',
-    expired: 'This verification request has expired. Use the recovery option below to start again.',
-    invalidCode: 'Incorrect code. Please try again.',
-    invalidChallenge:
-      'This verification request is no longer available. Use the recovery option below to continue.',
-    resendLimit:
-      'Resend limit reached. Enter the most recent code or use the recovery option below.',
-    resendFailed: 'Could not resend the code. Please try again.',
-  },
-  ar: {
-    rateLimited: 'طلبات كثيرة. انتظر قليلًا ثم حاول مجددًا.',
-    unavailable: 'تعذّر تأكيد الطلب من الخادم. حاول مجددًا.',
-    locked: 'بلغت الحد الأقصى للمحاولات. استخدم خيار الاستعادة أدناه للبدء مجددًا.',
-    expired: 'انتهت صلاحية طلب التحقق. استخدم خيار الاستعادة أدناه للبدء مجددًا.',
-    invalidCode: 'الرمز غير صحيح. تحقق منه وحاول مجددًا.',
-    invalidChallenge: 'لم يعد طلب التحقق هذا متاحًا. استخدم خيار الاستعادة أدناه للمتابعة.',
-    resendLimit: 'تم بلوغ حد إعادة طلب الرمز. أدخل أحدث رمز وصلك، أو استخدم خيار الاستعادة أدناه.',
-    resendFailed: 'تعذّرت إعادة طلب الرمز. حاول مجددًا.',
-  },
-} as const;
-
-// Only stable error codes determine copy. A refusal does not reveal whether
-// an address exists; the existing recovery routes retain that same boundary.
-export function otpErrorMessage(
-  err: unknown,
-  kind: 'verify' | 'resend',
-  lang: 'en' | 'ar' = 'en',
-): string {
-  const { code, status } = extractAuthError(err);
-  const copy = OTP_ERROR_COPY[lang];
-  if (status === 429) return copy.rateLimited;
-  if ((status === null && code === null) || (status !== null && status >= 500))
-    return copy.unavailable;
-  if (code === 'AUTH_OTP_LOCKED') return copy.locked;
-  if (code === 'AUTH_OTP_EXPIRED') return copy.expired;
-  if (kind === 'verify') {
-    return code === 'RATE_LIMITED' ? copy.rateLimited : copy.invalidCode;
-  }
-  // kind === 'resend'
-  switch (code) {
-    case 'AUTH_OTP_INVALID':
-      return copy.invalidChallenge;
-    case 'AUTH_OTP_RESEND_EXCEEDED':
-      return copy.resendLimit;
-    case 'RATE_LIMITED':
-      return copy.rateLimited;
-    default:
-      return copy.resendFailed;
-  }
 }
 
 export function authNetworkErrorMessage(lang: 'en' | 'ar'): string {
