@@ -100,6 +100,7 @@ describe('server-authoritative request intake policy', () => {
     for (const specialty of SERVICE_SPECIALTIES) {
       const template = getIntakeTemplate(specialty.slug)!;
       expect(template.label).toEqual({ ar: specialty.labelAr, en: specialty.labelEn });
+      expect(template.questions.some(({ id }) => id === 'locationDetails')).toBe(false);
       expect(new Set(template.questions.map((question) => question.id)).size).toBe(
         template.questions.length,
       );

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { intakeCopy } from '../src/app/features/request-intake/copy';
 import { seedLanguage, stubApi } from './fixtures';
 
 const services = [
@@ -121,12 +122,29 @@ test('guest draft survives reload, returns from OTP, and replays a lost response
   });
 });
 
-test('Arabic guest can start guided questions without a private API request', async ({ page }) => {
+test('Arabic guest can navigate dependent questions without a private API request', async ({
+  page,
+}) => {
   const { restricted } = await prepare(page);
   await seedLanguage(page, 'ar');
   await page.goto('/explore');
   await page.getByText('سباكة', { exact: true }).click();
-  await expect(page.getByRole('dialog').locator('textarea').first()).toBeVisible();
+  const dialog = page.getByRole('dialog');
+  const copy = intakeCopy.ar;
+  await expect(dialog.locator('textarea').first()).toBeVisible();
+  await dialog.getByLabel(copy.intakeWorkType, { exact: true }).selectOption('repair');
+  await dialog.getByRole('button', { name: copy.intakeStart, exact: true }).click();
+  const faucet = dialog.getByRole('checkbox', { name: 'حنفية أو خلاط', exact: true });
+  const mixer = dialog.getByRole('radio', { name: 'خلاط مطبخ', exact: true });
+  const back = dialog.getByRole('button', { name: copy.intakePrevious, exact: true });
+  await faucet.check();
+  await dialog.getByRole('button', { name: copy.intakeNext, exact: true }).click();
+  await mixer.click();
+  await expect(dialog.locator('fieldset[data-question-id="quantity"]')).toBeVisible();
+  await back.click();
+  await expect(mixer).toBeChecked();
+  await back.click();
+  await expect(faucet).toBeChecked();
   expect(restricted).toEqual([]);
 });
 

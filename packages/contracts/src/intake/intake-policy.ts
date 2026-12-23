@@ -75,6 +75,18 @@ const unknownLabel: IntakeLocalizedText = {
   en: 'Unknown; the professional needs to confirm',
 };
 
+// Old drafts and clients can still carry a per-item note. Validate and screen it
+// for danger like other observations, without offering it as an intake question.
+const legacyLocationNote: IntakeQuestionRule = {
+  id: 'locationDetails',
+  group: 'property',
+  kind: 'text',
+  required: false,
+  allowUnknown: true,
+  label: { ar: 'ملاحظة عن مكان العمل', en: 'Work area note' },
+  maxLength: 200,
+};
+
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const prototype = Object.getPrototypeOf(value);
@@ -97,7 +109,8 @@ function parseAnswers(input: unknown): IntakeAnswers {
   const allowedIds = allIntakeQuestionIds();
   const answers: IntakeAnswers = {};
   for (const [id, value] of entries) {
-    if (!allowedIds.has(id)) {
+    if (id === legacyLocationNote.id && value === 'unknown') continue;
+    if (id !== legacyLocationNote.id && !allowedIds.has(id)) {
       throw new IntakePolicyError('INVALID_INTAKE_ANSWERS', 'Unsupported answer field.', {
         questionId: id,
       });
@@ -314,7 +327,10 @@ function evaluateSingleIntake(
   const answers: IntakeAnswers = {};
   const activeRules: IntakeQuestionRule[] = [];
   const invalidAnswerIds: string[] = [];
-  for (const definition of template.questions) {
+  const definitions = Object.hasOwn(rawAnswers, legacyLocationNote.id)
+    ? [...template.questions, legacyLocationNote]
+    : template.questions;
+  for (const definition of definitions) {
     // Safety is selected from validated, active observations after scope evaluation.
     if (definition.id === 'hazards') continue;
     const rule = resolveIntakeQuestion(definition, workType, answers, rawAnswers[definition.id]);
@@ -355,7 +371,9 @@ function evaluateSingleIntake(
   }
   const activeIds = new Set(activeRules.map((rule) => rule.id));
   for (const id of Object.keys(rawAnswers)) if (!activeIds.has(id)) invalidated.add(id);
-  const questions = activeRules.map(publicIntakeQuestion);
+  const questions = activeRules
+    .filter((rule) => rule.id !== legacyLocationNote.id)
+    .map(publicIntakeQuestion);
   const missingRequiredIds = questions
     .filter((question) => question.required && answers[question.id] === undefined)
     .map((question) => question.id);
@@ -434,7 +452,7 @@ function evaluateSingleIntake(
     totalRequired: questions.filter((question) => question.required).length,
     ...(safetyHold ? { safetyMessage: { ...INTAKE_SAFETY_MESSAGE } } : {}),
   };
-  const observations = questions
+  const observations = activeRules
     .filter((question) => answers[question.id] !== undefined)
     .map((question) => ({
       questionId: question.id,

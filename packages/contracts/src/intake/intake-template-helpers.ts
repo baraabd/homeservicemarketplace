@@ -144,22 +144,6 @@ export const commonStart: readonly IntakeQuestionRule[] = [
       ),
     },
   ),
-  {
-    id: 'locationDetails',
-    group: 'property',
-    kind: 'text',
-    required: false,
-    allowUnknown: true,
-    label: text(
-      'حدد الغرفة أو الموضع لتسهيل وصول المهني',
-      'Identify the room or position for the professional',
-    ),
-    help: text(
-      'مثل غرفة النوم الرئيسية، الحمام الثاني، أو إنارة المدخل.',
-      'For example: main bedroom, second bathroom, or entrance lights.',
-    ),
-    maxLength: 200,
-  },
 ];
 export const commonEnd: readonly IntakeQuestionRule[] = [
   choice(

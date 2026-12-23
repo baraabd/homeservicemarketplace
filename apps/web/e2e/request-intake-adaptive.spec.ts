@@ -32,6 +32,7 @@ async function intakeFixture(
   page: Page,
   locale: 'ar' | 'en',
   specialty: 'carpentry' | 'electrical' = 'carpentry',
+  preferredQuestion: 'quantity' | 'asset' = 'quantity',
 ) {
   const assets = await serveVendoredAssets(page);
   await seedLanguage(page, locale);
@@ -286,9 +287,8 @@ async function intakeFixture(
       const missing = current.questions.filter((question) =>
         current.evaluation.missingRequiredIds.includes(question.id),
       );
-      // The first AI selection deliberately starts at the last question. The
-      // next saved answer must not trap the UI there with earlier work missing.
-      const next = missing.find((question) => question.id === 'quantity') ?? missing[0];
+      // By default, start at the last question to exercise wraparound.
+      const next = missing.find((question) => question.id === preferredQuestion) ?? missing[0];
       const result: IntakeAiResult = {
         mode: 'ai',
         suggestions: [],
@@ -446,6 +446,50 @@ test('Arabic mobile: automatic questions, unknown, reviewed scope and retained u
   });
 });
 
+test('guided repair waits for Next on checkboxes, advances on a radio choice and preserves both on Back', async ({
+  page,
+}) => {
+  const record = await intakeFixture(page, 'ar', 'carpentry', 'asset');
+  const copy = intakeCopy.ar;
+  await page.getByLabel(copy.intakeWorkType, { exact: true }).selectOption('repair');
+  await page.getByRole('button', { name: copy.intakeStart, exact: true }).click();
+  const asset = page.locator('fieldset[data-question-id="asset"]');
+  const fault = page.getByRole('radio', { name: 'قطعة مرتخية', exact: true });
+  const quantity = page.locator('fieldset[data-question-id="quantity"]');
+  const back = page.getByRole('button', { name: copy.intakePrevious, exact: true });
+  await asset.getByRole('checkbox', { name: 'خزانة ملابس' }).check();
+  await asset.getByRole('checkbox', { name: 'رفوف' }).check();
+  await expect.poll(() => record.view?.answers.asset).toEqual(['wardrobe', 'shelves']);
+  await expect(page.getByTestId('intake-save-status')).toHaveText(copy.intakeSaved);
+  await expect(asset.getByRole('checkbox', { checked: true })).toHaveCount(2);
+  await expect(fault).toHaveCount(0);
+  await expectNoHorizontalPageOverflow(page);
+  // Sample the slide before it settles, regardless of the browser's frame rate.
+  const pause = await page.addStyleTag({
+    content: '#intake-fields fieldset { animation-play-state: paused; animation-delay: -50ms; }',
+  });
+  await page.getByRole('button', { name: copy.intakeNext, exact: true }).click();
+  await expect(fault).toBeInViewport();
+  const overflow = await page
+    .getByTestId('intake-questions')
+    .evaluate((node) => node.scrollWidth - node.clientWidth);
+  await pause.evaluate((style) => {
+    style.parentNode?.removeChild(style);
+  });
+  expect(overflow).toBeLessThanOrEqual(1);
+  await fault.click();
+  await expect(quantity.getByRole('spinbutton')).toBeInViewport();
+  await expect(fault).toHaveCount(0);
+  expect(record.view?.answers.symptom).toBe('loose');
+  expect(record.patches.filter((patch) => patch.answers?.symptom)).toHaveLength(1);
+  await back.click();
+  await expect(fault).toBeChecked();
+  await back.click();
+  await expect(asset.getByRole('checkbox', { checked: true })).toHaveCount(2);
+  await expectNoHorizontalPageOverflow(page);
+  expect(record.publications).toHaveLength(0);
+});
+
 test('Arabic repair keeps several selections and replaces them with an explicit unknown', async ({
   page,
 }) => {
@@ -533,6 +577,7 @@ test('English desktop: new relevant safety question takes priority over an earli
   await expect(page.getByTestId('intake-safety-alert')).toContainText(
     'Move away from the electrical danger.',
   );
+  await expect(hazard.getByLabel('Sparks or electric shock', { exact: true })).toBeChecked();
   await expect(page.getByRole('button', { name: copy.intakeReview, exact: true })).toBeDisabled();
   expect(record.publications).toHaveLength(0);
   await testInfo.attach('relevant-electrical-safety', {

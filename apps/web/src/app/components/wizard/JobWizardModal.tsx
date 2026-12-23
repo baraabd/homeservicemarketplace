@@ -47,7 +47,8 @@ import {
 import { RequestIntakePanel } from '../../features/request-intake/RequestIntakePanel';
 import { IntakeReviewCard } from '../../features/request-intake/IntakeReviewCard';
 import { useRequestDialogFocus } from '../../features/request-intake/useRequestDialogFocus';
-import { JobWizardHeader, type WizardStage } from './JobWizardHeader';
+import { JobWizardHeader } from './JobWizardHeader';
+import { useWizardStage } from './useWizardStage';
 import { JobMediaStep, type RequestAttachment } from './JobMediaStep';
 
 // The map is needed only after the customer reviews the detailed work scope.
@@ -153,7 +154,7 @@ export function JobWizardModal({
   const [authOpen, setAuthOpen] = useState(false);
   const [pending, setPending] = useState(guest?.draft.pending);
   const [restoring, setRestoring] = useState(Boolean(initial));
-  const [step, setStep] = useState<WizardStage>('details');
+  const { step, setStep, stageClass } = useWizardStage();
   const [notes, setNotes] = useState(initial?.notes ?? guest?.draft.initialNotes ?? '');
   const [chosenCategoryId, setChosenCategoryId] = useState(initial?.chosenCategoryId ?? '');
   const catalog = useServiceCategories();
@@ -293,6 +294,7 @@ export function JobWizardModal({
     setRestoring(false);
   }, [
     restoring,
+    setStep,
     unavailable,
     initial,
     effectiveCategoryId,
@@ -1030,7 +1032,7 @@ export function JobWizardModal({
         )}
         {step === 'details' && (
           <>
-            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain scroll-pb-20 px-4 pt-2 motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-3 duration-300">
+            <div className={`${stageClass} scroll-pb-20 px-4 pt-2`}>
               {guest && !guest.storageFailed && !ownerId && (
                 <p className="mb-3 rounded-xl bg-amber-50 p-3 text-xs leading-6 text-amber-950">
                   {lang === 'ar'
@@ -1129,12 +1131,13 @@ export function JobWizardModal({
             attachments={uploads}
             onChange={setUploads}
             onNext={() => setStep('location')}
+            stageClass={stageClass}
           />
         )}
 
         {step === 'location' && (
           <>
-            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pt-3 motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-4 duration-300">
+            <div className={`${stageClass} px-4 pt-3`}>
               <fieldset
                 disabled={isPosting}
                 aria-label={t('locationAndTime')}

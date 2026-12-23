@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 
 /** Preserve keyboard focus while the existing bottom sheet acts as a dialog. */
 export function useRequestDialogFocus(
@@ -66,8 +66,14 @@ export function useRequestDialogFocus(
       if (previous?.isConnected) previous.focus();
     };
   }, [open]);
-  useEffect(() => {
-    if (open && stepRef.current !== step) ref.current?.focus();
+  // Announce the new position before a child effect can focus a safety or
+  // recovery message. Steps without a progress header still focus the dialog.
+  useLayoutEffect(() => {
+    const dialog = ref.current;
+    if (open && dialog && stepRef.current !== step) {
+      const current = dialog.querySelector<HTMLElement>('[aria-current="step"]');
+      (current ?? dialog).focus({ preventScroll: true });
+    }
     stepRef.current = step;
   }, [open, step]);
   return ref;
