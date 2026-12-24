@@ -18,6 +18,8 @@ import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tan
 import { CanceledError, isCancel, type AxiosError } from 'axios';
 import type { MeResponse, OtpChallengeResponse } from '@homeservicemarketplace/contracts';
 import * as authApi from './auth-api';
+import { accessWindow } from './auth-access-window';
+import { getCsrfToken } from './api';
 import { clearIntendedApp } from './intended-app';
 import { clearAuthSession, clearPreviousAccountData } from './auth-session-reset';
 import {
@@ -253,6 +255,10 @@ function AuthProviderInner({ children }: { children: ReactNode }) {
     if (logoutFlight.current) return logoutFlight.current;
     setSessionExpired(false);
     const intent = ++authIntent.current;
+    // Snapshot before recordLocalLogout invalidates the access window and
+    // marks every sign-out as pending, including the first attempt.
+    const recovery =
+      hasUnconfirmedLogout() || Date.now() >= (accessWindow(getCsrfToken())?.expiresAt ?? Infinity);
     recordLocalLogout();
     void import('../app/features/guest-request/draft')
       .then(({ deleteDraft }) => deleteDraft())
@@ -263,7 +269,8 @@ function AuthProviderInner({ children }: { children: ReactNode }) {
       // Hide private state first, even if the server never responds.
       await clearAuthSession(qc);
       try {
-        await authApi.logout();
+        if (intent !== authIntent.current) return;
+        await authApi.logout(recovery ? 'recovery' : 'normal');
         if (intent === authIntent.current) {
           recordSessionEnded();
           setLogoutState('confirmed');

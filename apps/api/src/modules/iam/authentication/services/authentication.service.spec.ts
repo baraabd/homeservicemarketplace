@@ -138,6 +138,7 @@ function makeHarness(requireVerification = true) {
     revokeAllForUser: jest.fn().mockResolvedValue(0),
     rotate: jest.fn(),
     peekByRefreshRaw: jest.fn(),
+    findBrowserLogoutSession: jest.fn(),
   } as unknown as jest.Mocked<SessionService>;
 
   const attempts = {
@@ -1002,6 +1003,24 @@ describe('AuthenticationService', () => {
   });
 
   describe('logout / logoutAll', () => {
+    it('audits and disconnects once when a browser retries after a lost response', async () => {
+      const h = makeHarness();
+      const cookies = { access: null, refresh: 'opaque' };
+      h.sessions.findBrowserLogoutSession.mockResolvedValue({
+        id: 'sess-1',
+        userId: 'u-1',
+      });
+      h.sessions.revokeById.mockResolvedValueOnce(['sess-1']).mockResolvedValueOnce([]);
+      await h.svc.logoutBrowser(cookies, ctx);
+      await h.svc.logoutBrowser(cookies, ctx);
+      expect(h.sessions.findBrowserLogoutSession).toHaveBeenCalledWith(cookies);
+      expect(h.sessions.revokeById).toHaveBeenCalledWith('sess-1', h.fakeTx);
+      expect(h.audit.record).toHaveBeenCalledTimes(1);
+      expect(h.securityEvents.emitSessionRevoked).toHaveBeenCalledTimes(1);
+      expect(h.securityEvents.emitAllSessionsRevoked).not.toHaveBeenCalled();
+      expect(h.sessions.rotate).not.toHaveBeenCalled();
+    });
+
     it('logout revokes the current session and audits LOGOUT', async () => {
       const h = makeHarness();
       await h.svc.logout('u-1', 'sess-1', ctx);

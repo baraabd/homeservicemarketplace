@@ -253,18 +253,10 @@ export class AuthenticationController {
     // Explicit refresh and protected retries still require valid credentials.
     const restoring =
       intent === 'restore-session' &&
-      detectClientKind(req) === 'WEB' &&
-      req.header(MOBILE_REFRESH_HEADER) === undefined &&
-      req.header('authorization') === undefined &&
+      isBrowserCookieRequest(req) &&
       !Object.hasOwn(req.cookies ?? {}, names.access);
 
-    if (restoring || readRefreshCookie(req, names.refresh)) {
-      const csrfCookie = readCookie(req, names.csrf);
-      const csrfHeader = req.header('x-csrf-token');
-      if (!csrfCookie || !csrfHeader || csrfCookie !== csrfHeader) {
-        throw new BadRequestException({ code: 'AUTH_CSRF_FAILED' });
-      }
-    }
+    if (restoring || readRefreshCookie(req, names.refresh)) assertCookieCsrf(req, names.csrf);
 
     const ctx = buildContext(req);
     let result: Awaited<ReturnType<AuthenticationService['refresh']>>;
@@ -296,6 +288,32 @@ export class AuthenticationController {
   }
 
   // --- Logout -------------------------------------------------------------
+  // The browser sends the refresh cookie only beneath /v1/auth/refresh.
+  // This route can end the device session after the access cookie expires
+  // without rotating credentials or widening the refresh cookie's scope.
+  @Public()
+  @Throttle({ default: { limit: 30, ttl: 60 * 1000 } })
+  @Post('refresh/logout')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  async logoutBrowser(
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<void> {
+    if (!isBrowserCookieRequest(req)) {
+      throw new BadRequestException({ code: 'AUTH_AMBIGUOUS_TRANSPORT' });
+    }
+
+    const names = authCookieNames(this.config);
+    // A repeat with no auth cookies must never write cookies without CSRF proof.
+    if (!Object.values(names).some((name) => Object.hasOwn(req.cookies ?? {}, name))) return;
+    assertCookieCsrf(req, names.csrf);
+    await this.auth.logoutBrowser(
+      { access: readCookie(req, names.access), refresh: readCookie(req, names.refresh) },
+      buildContext(req),
+    );
+    clearAuthCookies(res, this.config);
+  }
+
   // CsrfGuard runs after JwtAuthGuard. JwtStrategy's extractor sets
   // req.authTransport; CsrfGuard only enforces the double-submit when the
   // transport was a cookie. Mobile / Bearer flows pass through.
@@ -576,6 +594,21 @@ function buildContext(req: Request): ClientContext {
 function detectClientKind(req: Request): ClientKind {
   const raw = req.header(CLIENT_KIND_HEADER)?.toLowerCase();
   return raw === 'mobile' ? 'MOBILE' : 'WEB';
+}
+
+function isBrowserCookieRequest(req: Request): boolean {
+  return (
+    detectClientKind(req) === 'WEB' &&
+    req.header(MOBILE_REFRESH_HEADER) === undefined &&
+    req.header('authorization') === undefined
+  );
+}
+
+function assertCookieCsrf(req: Request, name: string): void {
+  const token = readCookie(req, name);
+  if (!token || token !== req.header('x-csrf-token')) {
+    throw new BadRequestException({ code: 'AUTH_CSRF_FAILED' });
+  }
 }
 
 function extractRefreshToken(req: Request, cookieName: string): string | null {

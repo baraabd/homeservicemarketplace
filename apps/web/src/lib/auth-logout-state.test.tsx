@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import MockAdapter from 'axios-mock-adapter';
 import { api } from './api';
+import { recordAccessWindow } from './auth-access-window';
 import * as authApi from './auth-api';
 import { AuthProvider, createAuthQueryClient, useAuth } from './auth-provider';
 import {
@@ -28,6 +29,9 @@ const user = {
   mfaEnabled: false,
   roles: ['customer'],
 };
+const logoutPath = '/v1/auth/logout';
+const recoveryPath = '/v1/auth/refresh/logout';
+const invalidCredentials = { success: false, error: { code: 'AUTH_INVALID_CREDENTIALS' } };
 let mock: MockAdapter;
 beforeEach(() => {
   recordVerifiedLogin();
@@ -57,6 +61,17 @@ function Probe() {
       </button>
     </>
   );
+}
+
+async function signedInButton() {
+  mock.onGet('/v1/auth/session').reply(200, user);
+  render(
+    <AuthProvider>
+      <Probe />
+    </AuthProvider>,
+  );
+  await screen.findByText(user.id);
+  return screen.getByText('Sign out');
 }
 
 describe('R04 persistent logout notice state', () => {
@@ -126,7 +141,7 @@ describe('R04 persistent logout notice state', () => {
 
   it('server-acknowledged logout remains blocked without an unconfirmed notice after remount', async () => {
     mock.onGet('/v1/auth/session').reply(200, user);
-    mock.onPost('/v1/auth/logout').reply(204);
+    mock.onPost(logoutPath).reply(204);
     const client = createAuthQueryClient();
     const view = render(
       <AuthProvider client={client}>
@@ -135,7 +150,8 @@ describe('R04 persistent logout notice state', () => {
     );
     await screen.findByText(user.id);
     fireEvent.click(screen.getByText('Sign out'));
-    await waitFor(() => expect(screen.getByTestId('logout-state')).toHaveTextContent('confirmed'));
+    await screen.findByText('confirmed');
+    expect(mock.history.post.map((request) => request.url)).toEqual([logoutPath]);
     expect(hasUnconfirmedLogout()).toBe(false);
     expect(isLocallySignedOut()).toBe(true);
     const reads = mock.history.get.length;
@@ -149,6 +165,85 @@ describe('R04 persistent logout notice state', () => {
     expect(screen.getByTestId('logout-state')).toHaveTextContent('idle');
     expect(mock.history.get).toHaveLength(reads);
     client.clear();
+  });
+
+  it('coalesces repeated clicks and revokes once after an access refusal without renewing', async () => {
+    mock.onPost(logoutPath).reply(401, invalidCredentials);
+    mock.onPost(recoveryPath).reply(204);
+    const button = await signedInButton();
+    fireEvent.click(button);
+    fireEvent.click(button);
+    await screen.findByText('confirmed');
+    expect(mock.history.post.map((request) => request.url)).toEqual([logoutPath, recoveryPath]);
+    expect(mock.history.post[1]?.headers?.['X-CSRF-Token']).toBe('synthetic-csrf');
+    expect(mock.history.get).toHaveLength(1);
+    expect(isLocallySignedOut()).toBe(true);
+    expect(hasUnconfirmedLogout()).toBe(false);
+  });
+
+  it('skips the access request when the known access lifetime has already elapsed', async () => {
+    mock.onPost(recoveryPath).reply(204);
+    const button = await signedInButton();
+    recordAccessWindow('synthetic-csrf', 0, true);
+    fireEvent.click(button);
+    await screen.findByText('confirmed');
+    expect(mock.history.post.map((request) => request.url)).toEqual([recoveryPath]);
+  });
+
+  it('waits for a manual retry after reload and sends only the recovery request', async () => {
+    recordLocalLogout();
+    mock.onPost(recoveryPath).reply(204);
+    render(
+      <AuthProvider>
+        <Probe />
+      </AuthProvider>,
+    );
+    await screen.findByText('unconfirmed');
+    expect(mock.history.post).toHaveLength(0);
+    fireEvent.click(screen.getByText('Sign out'));
+    await screen.findByText('confirmed');
+    expect(mock.history.post.map((request) => request.url)).toEqual([recoveryPath]);
+    expect(mock.history.get).toHaveLength(0);
+    expect(hasUnconfirmedLogout()).toBe(false);
+    expect(isLocallySignedOut()).toBe(true);
+  });
+
+  it.each([200, 401, 403, 503])(
+    'keeps recovery HTTP %i unconfirmed without retrying',
+    async (status) => {
+      mock.onPost(logoutPath).reply(401, invalidCredentials);
+      mock.onPost(recoveryPath).reply(status);
+      fireEvent.click(await signedInButton());
+      await screen.findByText('unconfirmed');
+      expect(mock.history.post.map((request) => request.url)).toEqual([logoutPath, recoveryPath]);
+      expect(hasUnconfirmedLogout()).toBe(true);
+    },
+  );
+
+  it.each([
+    [401, 'UNAUTHORIZED'],
+    [403, 'AUTH_CSRF_FAILED'],
+    [503, 'DEPENDENCY_UNAVAILABLE'],
+  ] as const)('does not recover an unrelated HTTP %i refusal (%s)', async (status, code) => {
+    mock.onPost(logoutPath).reply(status, { error: { code } });
+    fireEvent.click(await signedInButton());
+    await screen.findByText('unconfirmed');
+    expect(mock.history.post.map((request) => request.url)).toEqual([logoutPath]);
+    expect(hasUnconfirmedLogout()).toBe(true);
+  });
+
+  it('does not send a delayed recovery with a new account’s cookies', async () => {
+    const button = await signedInButton();
+    mock.onGet('/v1/auth/session').reply(200, { ...user, id: 'peer' });
+    mock.onPost(logoutPath).reply(() => {
+      recordVerifiedLogin();
+      window.dispatchEvent(new StorageEvent('storage', { key: AUTH_BOUNDARY_KEY }));
+      return [401, invalidCredentials];
+    });
+    fireEvent.click(button);
+    await screen.findByText('peer');
+    expect(mock.history.post.map((request) => request.url)).toEqual([logoutPath]);
+    expect(isLocallySignedOut()).toBe(false);
   });
 
   it('peer confirmation clears private data without restoring an identity or inventing a warning', async () => {

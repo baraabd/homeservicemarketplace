@@ -1,4 +1,5 @@
-import { Injectable, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, Injectable, UnauthorizedException } from '@nestjs/common';
+import { JsonWebTokenError } from '@nestjs/jwt';
 import { randomBytes } from 'node:crypto';
 import { lockAuthAccount } from '../../../../infrastructure/persistence/iam/auth-account-lock';
 import { isActiveSession } from '../helpers/session-policy';
@@ -14,6 +15,11 @@ export interface IssuedSession {
   session: Session;
   access: IssuedAccessToken;
   refresh: IssuedRefreshToken;
+}
+
+export interface BrowserLogoutCookies {
+  access: string | null;
+  refresh: string | null;
 }
 
 // Verdict returned by the rotation transaction. Returning a value rather
@@ -202,6 +208,38 @@ export class SessionService {
     return this.sessions.findByTokenHash(this.tokens.hashRefreshToken(raw));
   }
 
+  // Resolve only the device to revoke. Never rotate credentials or grant
+  // access. A revoked parent can still have a live child after a rotation.
+  async findBrowserLogoutSession({
+    access,
+    refresh,
+  }: BrowserLogoutCookies): Promise<Pick<Session, 'id' | 'userId'> | null> {
+    const refreshed = refresh ? await this.peekByRefreshRaw(refresh) : null;
+    const signed = access ? await this.findSignedSession(access) : null;
+    if (refreshed && signed && refreshed.familyId !== signed.familyId) {
+      throw new BadRequestException({ code: 'AUTH_AMBIGUOUS_TRANSPORT' });
+    }
+    const session = refreshed ?? signed;
+    if (session && session.clientKind !== 'WEB') {
+      throw new UnauthorizedException({ code: 'AUTH_INVALID_CREDENTIALS' });
+    }
+    return session && { id: session.id, userId: session.userId };
+  }
+
+  private async findSignedSession(access: string): Promise<Session | null> {
+    let claims;
+    try {
+      claims = this.tokens.verifyAccessToken(access);
+    } catch (error) {
+      if (error instanceof JsonWebTokenError || error instanceof UnauthorizedException) return null;
+      throw error;
+    }
+    // Keep storage errors outside token validation. An outage must leave
+    // the browser able to retry instead of acknowledging a failed logout.
+    const row = await this.sessions.findById(claims.sid);
+    return row?.userId === claims.sub && row.currentJti === claims.jti ? row : null;
+  }
+
   // End this device's session lineage, including a refresh that won just
   // before logout acquired the account lock. Other devices/families remain
   // valid. Return affected IDs for post-commit socket teardown by the caller.
@@ -214,6 +252,7 @@ export class SessionService {
       if (!row) return [];
       await lockAuthAccount(trx, row.userId);
       const active = await this.sessions.listActiveFamilyIds(row.familyId, trx);
+      if (!active.length) return [];
       await this.sessions.revokeFamily(row.familyId, trx);
       return [...new Set([sessionId, ...active.map((session) => session.id)])];
     };

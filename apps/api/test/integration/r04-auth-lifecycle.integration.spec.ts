@@ -608,32 +608,41 @@ suite('R04 account lifecycle invariants (real Postgres)', () => {
     ).toBe(0);
   });
 
-  it('logout ends a rotated device lineage but leaves an independent device usable', async () => {
-    const f = await verified();
-    const challenge = await s.auth.login({ email: f.address, password }, ctx);
-    const second = await s.auth.verifyOtp(challenge.challengeId, mailCode(f.address), ctx);
-    const rotated = await s.auth.refresh({
-      refreshTokenRaw: f.login.issued.refresh.raw,
-      device: ctx.device,
-      requestId: ctx.requestId,
-    });
-    await s.auth.logout(f.user.id, f.login.issued.session.id, ctx);
-    expect(
-      (await prisma.session.findUniqueOrThrow({ where: { id: rotated.issued.session.id } }))
-        .revokedAt,
-    ).not.toBeNull();
-    expect(
-      (await prisma.session.findUniqueOrThrow({ where: { id: second.issued.session.id } }))
-        .revokedAt,
-    ).toBeNull();
-    await expect(
-      s.auth.refresh({
-        refreshTokenRaw: second.issued.refresh.raw,
+  it.each(['access', 'refresh'])(
+    'logout via %s ends only the rotated device lineage',
+    async (via) => {
+      const f = await verified();
+      const challenge = await s.auth.login({ email: f.address, password }, ctx);
+      const second = await s.auth.verifyOtp(challenge.challengeId, mailCode(f.address), ctx);
+      const rotated = await s.auth.refresh({
+        refreshTokenRaw: f.login.issued.refresh.raw,
         device: ctx.device,
         requestId: ctx.requestId,
-      }),
-    ).resolves.toHaveProperty('issued');
-  });
+      });
+      if (via === 'access') {
+        await s.auth.logout(f.user.id, f.login.issued.session.id, ctx);
+      } else {
+        const cookies = { access: null, refresh: f.login.issued.refresh.raw };
+        await s.auth.logoutBrowser(cookies, ctx);
+        await s.auth.logoutBrowser(cookies, ctx);
+      }
+      expect(
+        (await prisma.session.findUniqueOrThrow({ where: { id: rotated.issued.session.id } }))
+          .revokedAt,
+      ).not.toBeNull();
+      expect(
+        (await prisma.session.findUniqueOrThrow({ where: { id: second.issued.session.id } }))
+          .revokedAt,
+      ).toBeNull();
+      await expect(
+        s.auth.refresh({
+          refreshTokenRaw: second.issued.refresh.raw,
+          device: ctx.device,
+          requestId: ctx.requestId,
+        }),
+      ).resolves.toHaveProperty('issued');
+    },
+  );
 
   it('a link verification and an unfinished-registration login never create a session', async () => {
     const f = await register();

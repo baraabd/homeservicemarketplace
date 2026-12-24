@@ -218,7 +218,7 @@ beforeEach(() => {
   mock.onGet('/v1/auth/session').reply(() => [200, serverIdentity]);
   mock.onPost('/v1/auth/refresh').reply(401, {});
   mock.onPost('/v1/auth/verify-otp').reply(200, {});
-  mock.onPost('/v1/auth/logout').reply(200, {});
+  mock.onPost('/v1/auth/logout').reply(204);
   mock.onGet(`${INTAKES}/templates`).reply(200, INTAKE_TEST_CATALOG);
   mock.onGet(INTAKES).reply(200, { items: [] });
   mock.onPost(INTAKES).reply(201, intakeTestView());

@@ -5,7 +5,8 @@ import type {
   SessionStatusResponse,
   OtpChallengeResponse,
 } from '@homeservicemarketplace/contracts';
-import { api } from './api';
+import { api, BROWSER_LOGOUT_PATH } from './api';
+import { extractAuthError } from './auth-error-code';
 import { authRequestScope, recordSessionEnded, recordVerifiedLogin } from './auth-session-boundary';
 import { withAuthCookieLock } from './auth-cookie-lock';
 
@@ -114,10 +115,24 @@ export async function getSession(signal?: AbortSignal): Promise<SessionStatusRes
   return data;
 }
 
-export async function logout(): Promise<void> {
-  await withAuthCookieLock(authRequestScope(), () =>
-    api.post('/v1/auth/logout', undefined, { timeout: 10_000 }).then(() => undefined),
-  );
+export async function logout(mode: 'normal' | 'recovery' = 'normal'): Promise<void> {
+  const scope = authRequestScope();
+  await withAuthCookieLock(scope, async () => {
+    // Keep both requests under one cookie lock. A rejected access token says
+    // nothing about the refresh cookie, which is scoped to /v1/auth/refresh.
+    const options = { timeout: 10_000, validateStatus: (status: number) => status === 204 };
+    if (mode === 'normal') {
+      try {
+        await api.post('/v1/auth/logout', undefined, options);
+        return;
+      } catch (error) {
+        const { status, code } = extractAuthError(error);
+        if (scope !== authRequestScope() || status !== 401 || code !== 'AUTH_INVALID_CREDENTIALS')
+          throw error;
+      }
+    }
+    await api.post(BROWSER_LOGOUT_PATH, undefined, options);
+  });
 }
 
 export async function refresh(): Promise<void> {

@@ -592,7 +592,7 @@ describe('ProviderApp — Phase 5 profile actions', () => {
     let logoutHits = 0;
     mock.onPost('/v1/auth/logout').reply(() => {
       logoutHits += 1;
-      return [200, {}];
+      return [204];
     });
 
     renderProvider();
