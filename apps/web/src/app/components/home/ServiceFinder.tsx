@@ -1,50 +1,20 @@
 import { Link } from 'react-router';
 import type { RootContext } from '../../Root';
-import {
-  ArrowRight,
-  ChevronRight,
-  Hammer,
-  PaintBucket,
-  Sparkles,
-  Wind,
-  Wrench,
-  X,
-  Zap,
-} from 'lucide-react';
+import { ArrowRight, ChevronRight, Sparkles, X } from 'lucide-react';
+import { ServiceArtwork } from './ServiceArtwork';
 import { useServiceCategories } from '../../../lib/use-service-categories';
 import { useLang } from '../../i18n/LanguageContext';
 import { ServiceCategoryCard } from '../ds/ServiceCategoryCard';
 import { matchServices } from './service-matches';
 
-// Keep visual choices local and fall back to the catalog icon for new specialties.
-const SERVICE_ICON_MAP: Record<
-  string,
-  { icon: React.ReactNode; iconBg: string; iconColor: string }
-> = {
-  plumbing: { icon: <Wrench size={22} />, iconBg: 'bg-blue-100', iconColor: 'text-blue-600' },
-  'ac-repair': { icon: <Wind size={22} />, iconBg: 'bg-cyan-100', iconColor: 'text-cyan-600' },
-  carpentry: {
-    icon: <Hammer size={22} />,
-    iconBg: 'bg-orange-100',
-    iconColor: 'text-orange-700',
-  },
-  cleaning: {
-    icon: <Sparkles size={22} />,
-    iconBg: 'bg-green-100',
-    iconColor: 'text-green-600',
-  },
-  electrical: { icon: <Zap size={22} />, iconBg: 'bg-amber-100', iconColor: 'text-amber-600' },
-  painting: {
-    icon: <PaintBucket size={22} />,
-    iconBg: 'bg-purple-100',
-    iconColor: 'text-purple-600',
-  },
-};
-const SERVICE_ICON_FALLBACK = {
-  icon: <Wrench size={22} />,
-  iconBg: 'bg-slate-100',
-  iconColor: 'text-slate-600',
-};
+const iconBackgrounds = new Map([
+  ['plumbing', 'bg-blue-100'],
+  ['ac-repair', 'bg-cyan-100'],
+  ['carpentry', 'bg-orange-100'],
+  ['cleaning', 'bg-green-100'],
+  ['electrical', 'bg-amber-100'],
+  ['painting', 'bg-purple-100'],
+]);
 
 interface ServiceFinderProps {
   onServiceSelect: RootContext['openWizard'];
@@ -164,26 +134,15 @@ export function ServiceFinder({
                 : 'No matches. Browse all services or continue with your description.'}
           </p>
         )}
-        <div className="grid grid-cols-3 gap-3" data-testid="service-categories-grid">
+        <div className="grid grid-cols-2 gap-3" data-testid="service-categories-grid">
           {results.map((c) => {
-            const visual = SERVICE_ICON_MAP[c.slug] ?? {
-              ...SERVICE_ICON_FALLBACK,
-              icon: c.icon ? (
-                <span className="text-[22px]" aria-hidden>
-                  {c.icon}
-                </span>
-              ) : (
-                SERVICE_ICON_FALLBACK.icon
-              ),
-            };
             const label = lang === 'ar' ? c.labelAr : c.labelEn;
             return (
               <ServiceCategoryCard
                 key={c.id}
-                icon={visual.icon}
+                icon={<ServiceArtwork slug={c.slug} />}
                 label={label}
-                iconBg={visual.iconBg}
-                iconColor={visual.iconColor}
+                iconBg={iconBackgrounds.get(c.slug) ?? 'bg-slate-100'}
                 onClick={() => {
                   if (guest && search.trim())
                     onServiceSelect(label, c.id, undefined, search.trim());
