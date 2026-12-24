@@ -1,5 +1,6 @@
 import { Link, useSearchParams } from 'react-router';
-import { CatalogPages, catalogPage } from '../../components/CatalogPages';
+import { CatalogPages } from '../../components/CatalogPages';
+import { catalogPage } from '../../components/catalog-page';
 import { usePublicPage } from './use-public-page';
 import { useRef, useState } from 'react';
 import { ArrowRight, ArrowUpRight, Search, X } from 'lucide-react';

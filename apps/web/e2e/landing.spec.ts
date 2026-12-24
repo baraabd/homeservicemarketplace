@@ -168,9 +168,12 @@ test('public specialty exposes its canonical URL and starts a guest draft', asyn
     'href',
     /\/services\/plumbing$/,
   );
-  await expect(page.locator('script[type="application/ld+json"]')).toContainText(
-    '"@type":"Service"',
-  );
+  const structured = await page.locator('script[type="application/ld+json"]').textContent();
+  expect(JSON.parse(structured ?? '{}')).toMatchObject({
+    '@type': 'Service',
+    name: 'Plumbing',
+    url: page.url(),
+  });
   await expectNoHorizontalPageOverflow(page);
   await page.getByRole('button', { name: 'Request service' }).click();
   await expect(page).toHaveURL(/\/explore$/);

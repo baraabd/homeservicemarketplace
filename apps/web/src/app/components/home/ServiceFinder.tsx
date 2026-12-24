@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { CatalogPages, catalogPage } from '../CatalogPages';
+import { CatalogPages } from '../CatalogPages';
+import { catalogPage } from '../catalog-page';
 import { useRequestEntry } from '../../features/landing/request-entry';
 import { Link } from 'react-router';
 import type { RootContext } from '../../Root';

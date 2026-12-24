@@ -1,13 +1,6 @@
 import { Link } from 'react-router';
 import { useLang } from '../i18n/LanguageContext';
 
-const size = 10;
-export function catalogPage<T>(items: T[], requested: number) {
-  const pages = Math.ceil(items.length / size);
-  const page = Math.max(1, Math.min(pages, Number.isSafeInteger(requested) ? requested : 1));
-  return { page, pages, items: items.slice((page - 1) * size, page * size) };
-}
-
 type Props = { page: number; pages: number } & (
   | { href: (n: number) => string; select?: never }
   | { select: (n: number) => void; href?: never }

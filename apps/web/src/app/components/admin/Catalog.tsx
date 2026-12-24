@@ -7,7 +7,8 @@ import type {
 import { api } from '../../../lib/api';
 import { useLang } from '../../i18n/LanguageContext';
 import { ServiceArtwork } from '../home/ServiceArtwork';
-import { CatalogPages, catalogPage } from '../CatalogPages';
+import { CatalogPages } from '../CatalogPages';
+import { catalogPage } from '../catalog-page';
 
 const path = '/v1/admin/catalog/categories';
 const queryKey = ['admin', 'catalog', 'categories'];
