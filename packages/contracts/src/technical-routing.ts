@@ -61,6 +61,7 @@ export const TECHNICAL_ROUTE_SEGMENTS = [
   'cases',
   'cash-jobs',
   'catalog',
+  'archive',
   'categories',
   'category-applications',
   'challenge',
