@@ -365,7 +365,15 @@ test.describe('task 2 — the picker at catalogue scale', () => {
     );
     await page.goto('/home');
     const grid = page.getByTestId('service-categories-grid');
-    await expect(grid.getByRole('button')).toHaveCount(24);
+    const pages = page.getByRole('navigation', { name: 'صفحات الخدمات' });
+    const labels: string[] = [];
+    for (const [index, count] of [10, 10, 4].entries()) {
+      await pages.getByRole('button', { name: 'صفحة ' + (index + 1) }).click();
+      await expect(grid.getByRole('button')).toHaveCount(count);
+      labels.push(...(await grid.getByRole('button').allTextContents()));
+    }
+    expect(labels).toEqual(launchCatalog.filter((item) => item.isLeaf).map((item) => item.labelAr));
+    await pages.getByRole('button', { name: 'صفحة 1' }).click();
     await grid.getByRole('button', { name: 'البرادات والمكيفات', exact: true }).click();
     await page.getByLabel('ما العمل المطلوب؟', { exact: true }).selectOption('repair');
     await page.locator('#intake-description').fill(description);
