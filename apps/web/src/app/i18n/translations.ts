@@ -3,7 +3,7 @@ export type Lang = 'en' | 'ar';
 export const TRANSLATIONS: Record<Lang, Record<string, string>> = {
   en: {
     // ── App ─────────────────────────────────────────────────────────────────
-    appName: 'FixNow',
+    appName: 'BAmrak',
     appTagline: 'Home Services Marketplace',
     switchLang: 'ع',
     langCode: 'EN',
@@ -58,9 +58,9 @@ export const TRANSLATIONS: Record<Lang, Record<string, string>> = {
     offline: 'Offline',
 
     // ── Home – Search ────────────────────────────────────────────────────────
-    aiPowered: 'AI-Powered Search',
+    aiPowered: 'Find a service',
     whatDoYouNeed: 'What do you need?',
-    searchDesc: "Describe your problem and we'll match you instantly",
+    searchDesc: 'Describe your problem or choose a service to request offers',
     searchPlaceholder: 'e.g., My sink is leaking…',
 
     // ── Services ─────────────────────────────────────────────────────────────
@@ -87,13 +87,13 @@ export const TRANSLATIONS: Record<Lang, Record<string, string>> = {
     postNewJob: 'Post\nNew Job',
 
     // ── How it works ─────────────────────────────────────────────────────────
-    howItWorks: 'How FixNow Works',
+    howItWorks: 'How BAmrak Works',
     step1Title: 'Post a Job',
     step1Sub: 'Describe your problem',
     step2Title: 'Get Bids',
     step2Sub: 'Compare pro offers',
-    step3Title: 'Book & Pay',
-    step3Sub: 'Secure & easy checkout',
+    step3Title: 'Confirm a booking',
+    step3Sub: 'Choose an offer',
 
     // ── Nav ───────────────────────────────────────────────────────────────────
     home: 'Home',
@@ -235,7 +235,7 @@ export const TRANSLATIONS: Record<Lang, Record<string, string>> = {
 
   ar: {
     // ── App ─────────────────────────────────────────────────────────────────
-    appName: 'فيكس ناو',
+    appName: 'بأمرك',
     appTagline: 'سوق الخدمات المنزلية',
     switchLang: 'EN',
     langCode: 'AR',
@@ -287,9 +287,9 @@ export const TRANSLATIONS: Record<Lang, Record<string, string>> = {
     offline: 'غير متصل',
 
     // ── Home – Search ────────────────────────────────────────────────────────
-    aiPowered: 'بحث بالذكاء الاصطناعي',
+    aiPowered: 'ابحث عن خدمة',
     whatDoYouNeed: 'ماذا تحتاج؟',
-    searchDesc: 'صف مشكلتك وسنوصلك بالمحترف المناسب فوراً',
+    searchDesc: 'صِف مشكلتك أو اختر خدمة لتلقّي عروض المهنيين',
     searchPlaceholder: 'مثال: الحوض يسرب ماء…',
 
     // ── Services ─────────────────────────────────────────────────────────────
@@ -316,13 +316,13 @@ export const TRANSLATIONS: Record<Lang, Record<string, string>> = {
     postNewJob: 'نشر\nطلب جديد',
 
     // ── How it works ─────────────────────────────────────────────────────────
-    howItWorks: 'كيف يعمل فيكس ناو',
+    howItWorks: 'كيف يعمل بأمرك',
     step1Title: 'انشر طلبك',
     step1Sub: 'صف المشكلة',
     step2Title: 'استلم العروض',
     step2Sub: 'قارن بين المحترفين',
-    step3Title: 'احجز وادفع',
-    step3Sub: 'دفع آمن وسهل',
+    step3Title: 'أكّد الحجز',
+    step3Sub: 'اختر العرض المناسب',
 
     // ── Nav ───────────────────────────────────────────────────────────────────
     home: 'الرئيسية',

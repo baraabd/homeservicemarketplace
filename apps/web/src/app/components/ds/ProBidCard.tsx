@@ -20,8 +20,8 @@ export interface ProBidCardProps extends BidMessageProps {
   unit: string;
   verified: boolean;
   topPro: boolean;
-  responseTime?: string;
-  onBook?: () => void;
+  duration?: string;
+  onBook?: (opener: HTMLButtonElement) => void;
   onViewProfile?: (opener: HTMLButtonElement) => void;
   trailingSlot?: ReactNode;
   callAction?: ReactNode;
@@ -40,7 +40,7 @@ export function ProBidCard({
   unit,
   verified,
   topPro,
-  responseTime,
+  duration,
   trailingSlot,
   callAction,
   onBook,
@@ -102,7 +102,7 @@ export function ProBidCard({
         </div>
       </div>
       {trailingSlot}
-      {(showPrice || responseTime) && (
+      {(showPrice || duration) && (
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3 dark:border-slate-700">
           {showPrice && (
             <div className="min-w-0">
@@ -112,10 +112,10 @@ export function ProBidCard({
               <p className="text-xs text-slate-600 dark:text-slate-300">{unit}</p>
             </div>
           )}
-          {responseTime && (
+          {duration && (
             <span className="flex items-center gap-1.5 rounded-lg bg-emerald-50 px-2 py-1.5 text-xs font-medium text-emerald-900">
               <Clock3 size={14} aria-hidden />
-              {ar ? 'يرد عادةً' : 'Typically responds'} {responseTime}
+              {ar ? 'مدة التنفيذ المتوقّعة' : 'Estimated duration'} · {duration}
             </span>
           )}
         </div>
@@ -126,11 +126,12 @@ export function ProBidCard({
         {onBook && (
           <button
             type="button"
-            onClick={onBook}
+            aria-haspopup="dialog"
+            onClick={(event) => onBook(event.currentTarget)}
             className="flex min-h-12 min-w-28 flex-[1.4] items-center justify-center gap-2 rounded-2xl bg-amber-400 px-3 text-sm font-bold text-slate-950 hover:bg-amber-500 focus-visible:outline-2 focus-visible:outline-amber-800"
           >
             <CalendarDays size={18} aria-hidden />
-            {ar ? 'احجز الآن' : 'Book Now'}
+            {ar ? 'مراجعة العرض' : 'Review offer'}
           </button>
         )}
       </div>

@@ -116,11 +116,7 @@ afterEach(() => {
 });
 
 describe('Public entry hierarchy — Seeker + Provider primary, Admin secondary', () => {
-  // The visual identity (colors / gradients / typography / shadows / card
-  // markup) is unchanged: both groups call the same renderAppCard helper.
-  // What we assert here is the LAYOUT hierarchy — that Seeker + Provider
-  // sit in the primary container above the Admin card, and Admin sits in
-  // a narrower secondary container below.
+  // The primary roles precede the secondary staff links.
   it('renders Seeker and Provider in the primary container, Admin in the secondary container', () => {
     renderRouter();
 
@@ -197,14 +193,10 @@ describe('AppSelector — each launcher card opens its own app', () => {
     mock.onGet('/v1/auth/session').reply(200, MOCK_ME);
 
     renderRouter();
-    // Wait for /me to settle so RequireAuth lets the user through.
-    await waitFor(() =>
-      expect(mock.history.get.some((r) => r.url === '/v1/auth/session')).toBe(true),
-    );
-
-    await act(async () => {
-      screen.getByTestId('app-signin-provider').click();
-    });
+    const card = screen.getByTestId('app-card-provider');
+    await waitFor(() => expect(card).toHaveAttribute('href', '/provider'));
+    expect(screen.queryByTestId('app-signin-provider')).toBeNull();
+    fireEvent.click(card);
 
     await waitFor(() => expect(screen.getByTestId('provider-app')).toBeInTheDocument());
     expect(screen.queryByTestId('seeker-app')).toBeNull();
@@ -215,13 +207,10 @@ describe('AppSelector — each launcher card opens its own app', () => {
     mock.onGet('/v1/auth/session').reply(200, MOCK_ME);
 
     renderRouter();
-    await waitFor(() =>
-      expect(mock.history.get.some((r) => r.url === '/v1/auth/session')).toBe(true),
-    );
-
-    await act(async () => {
-      screen.getByTestId('app-signin-seeker').click();
-    });
+    const card = screen.getByTestId('app-card-seeker');
+    await waitFor(() => expect(card).toHaveAttribute('href', '/home'));
+    expect(screen.queryByTestId('app-signin-seeker')).toBeNull();
+    fireEvent.click(card);
 
     await waitFor(() => expect(screen.getByTestId('seeker-app')).toBeInTheDocument());
     expect(screen.queryByTestId('provider-app')).toBeNull();
@@ -484,7 +473,7 @@ describe('Auth theme follows the selected experience', () => {
     expect(screen.queryByTestId('auth-hero-provider')).toBeNull();
     expect(screen.queryByTestId('auth-hero-admin')).toBeNull();
     // Brand title matches Seeker.
-    expect(screen.getByText('FixNow')).toBeInTheDocument();
+    expect(screen.getByText('BAmrak')).toBeInTheDocument();
     expect(screen.getByText('Home Services Marketplace')).toBeInTheDocument();
   });
 
@@ -503,8 +492,8 @@ describe('Auth theme follows the selected experience', () => {
     // Seeker gradient.
     expect(hero.className).not.toMatch(/amber|orange/);
     expect(screen.queryByTestId('auth-hero-seeker')).toBeNull();
-    expect(screen.getByText('FixNow Pro')).toBeInTheDocument();
-    expect(screen.getByText('Professional Earnings Platform')).toBeInTheDocument();
+    expect(screen.getByText('BAmrak Pro')).toBeInTheDocument();
+    expect(screen.getByText('Professional workspace')).toBeInTheDocument();
   });
 
   it('Admin click → /login renders the Admin (slate) hero', async () => {
@@ -529,7 +518,7 @@ describe('Auth theme follows the selected experience', () => {
     expect(screen.getByTestId('auth-hero-admin').className).toMatch(/slate/);
     expect(screen.queryByTestId('auth-hero-seeker')).toBeNull();
     expect(screen.queryByTestId('auth-hero-provider')).toBeNull();
-    expect(screen.getByText('FixNow Admin')).toBeInTheDocument();
+    expect(screen.getByText('BAmrak Admin')).toBeInTheDocument();
   });
 });
 

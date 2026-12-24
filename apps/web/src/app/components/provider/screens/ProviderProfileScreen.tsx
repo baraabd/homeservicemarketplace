@@ -1,3 +1,4 @@
+import { AppLinks } from '../../AppLinks';
 // Extracted from ProviderApp.tsx (Mode B, workspace routing IA).
 //
 // The provider’s own profile, portfolio, verification and availability.
@@ -395,6 +396,7 @@ export function ProviderProfileScreen() {
           ))}
         </div>
       </header>
+      <AppLinks current="provider" />
 
       <div className="px-4 -mt-3 z-10 relative">
         {/* Availability toggle */}

@@ -816,7 +816,9 @@ test('real pnpm dev derives the API origin and recovers fresh sign-in policy for
             keyboardRetry: true,
             cssZoomPercent: 200,
           });
-          await page.getByRole('button', { name: 'Apps', exact: true }).click();
+          await page
+            .getByRole('button', { name: lang === 'ar' ? 'التطبيقات' : 'Apps', exact: true })
+            .click();
           await expect(page.getByTestId('app-card-seeker')).toBeVisible();
         }
         expect(errors).toEqual([]);

@@ -430,7 +430,28 @@ describe('ProviderBidsService.submit', () => {
         currency: 'SAR',
         pricingType: 'HOURLY',
       }),
-    ).rejects.toMatchObject({ status: 409, code: 'CONFLICT' });
+    ).rejects.toMatchObject({
+      status: 409,
+      code: 'CONFLICT',
+      details: { reason: 'ACTIVE_BID_EXISTS' },
+    });
+  });
+
+  it('distinguishes a work area review from an existing bid', async () => {
+    const mocks = makeMocks({ profile: makeProfile({ serviceAreaCity: 'Jeddah' }) });
+    await expect(
+      makeService(mocks).submit('user-provider-1', {
+        requestId: 'req-1',
+        amountDecimal: '100',
+        currency: 'SAR',
+        pricingType: 'FIXED',
+      }),
+    ).rejects.toMatchObject({
+      status: 409,
+      code: 'CONFLICT',
+      details: { reason: 'WORK_AREA_REVIEW_REQUIRED' },
+    });
+    expect(mocks.bids.createForProvider).not.toHaveBeenCalled();
   });
 
   it('returns 404 if the provider profile vanished between guard and service', async () => {

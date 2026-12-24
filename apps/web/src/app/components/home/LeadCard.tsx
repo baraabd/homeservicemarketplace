@@ -1,10 +1,12 @@
-import { Wrench, Zap, Wind, Sparkles, Hammer, Clock, ChevronRight } from 'lucide-react';
+import { ServiceArtwork } from './ServiceArtwork';
+import { Clock, ChevronRight } from 'lucide-react';
 import { useLang } from '../../i18n/LanguageContext';
 
 export type LeadStatus = 'pending' | 'active' | 'completed' | 'cancelled';
 
 export interface LeadCardProps {
   id: string;
+  categorySlug?: string | null;
   service: string;
   description?: string | null;
   status: LeadStatus;
@@ -42,15 +44,6 @@ export function pendingBidsLabel(bids: number | undefined, lang: 'en' | 'ar'): s
   }
   return lang === 'ar' ? `لديك ${n} عروض` : `${n} Bids received`;
 }
-
-const serviceIcons: Record<string, React.ReactNode> = {
-  Plumbing: <Wrench size={18} />,
-  Electrical: <Zap size={18} />,
-  'AC Repair': <Wind size={18} />,
-  Cleaning: <Sparkles size={18} />,
-  Carpentry: <Hammer size={18} />,
-  General: <Wrench size={18} />,
-};
 
 const serviceColors: Record<string, { bg: string; icon: string }> = {
   Plumbing: { bg: 'bg-blue-100', icon: 'text-blue-600' },
@@ -93,6 +86,7 @@ const statusConfig: Record<
 
 export function LeadCard({
   service,
+  categorySlug,
   status,
   proName,
   proInitials,
@@ -105,7 +99,7 @@ export function LeadCard({
   const { lang } = useLang();
   const langKey: 'en' | 'ar' = lang === 'ar' ? 'ar' : 'en';
   const svc = serviceColors[service] ?? serviceColors.General;
-  const ico = serviceIcons[service] ?? serviceIcons.General;
+  const ico = <ServiceArtwork slug={categorySlug} size={32} />;
   const cfg = statusConfig[status];
   // Sprint 7.12 — for pending leads, prefer the dynamic bids-count
   // label over the static "Pending Bids" string so users see "2 Bids

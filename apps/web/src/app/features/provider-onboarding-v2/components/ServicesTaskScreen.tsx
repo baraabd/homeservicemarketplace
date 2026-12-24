@@ -240,7 +240,13 @@ export function ServicesTaskScreen({
     const all = (catalogue.data ?? [])
       .filter((c) => c.isLeaf)
       .sort((a, b) => a.sortOrder - b.sortOrder)
-      .map((c) => ({ id: c.id, labelEn: c.labelEn, labelAr: c.labelAr, icon: c.icon }));
+      .map((c) => ({
+        id: c.id,
+        slug: c.slug,
+        labelEn: c.labelEn,
+        labelAr: c.labelAr,
+        icon: c.icon,
+      }));
 
     // A specialty the provider HOLDS but the catalogue no longer lists —
     // retired, or withdrawn while they were mid-application — is appended from
@@ -251,7 +257,13 @@ export function ServicesTaskScreen({
     const known = new Set(all.map((c) => c.id));
     const orphans = specialties
       .filter((sp) => !known.has(sp.categoryId))
-      .map((sp) => ({ id: sp.categoryId, labelEn: sp.labelEn, labelAr: sp.labelAr, icon: '' }));
+      .map((sp) => ({
+        id: sp.categoryId,
+        slug: undefined,
+        labelEn: sp.labelEn,
+        labelAr: sp.labelAr,
+        icon: '',
+      }));
 
     const q = query.trim().toLowerCase();
     const rows = [...all, ...orphans];
@@ -463,6 +475,7 @@ export function ServicesTaskScreen({
                 <ServiceSelectionButton
                   testId={`specialty-choice-${leaf.id}`}
                   selected={chosenIds.includes(leaf.id)}
+                  slug={leaf.slug}
                   icon={leaf.icon}
                   selectedLabel={copy.selected}
                   unselectedLabel={atLimit ? copy.locked : copy.unselected}

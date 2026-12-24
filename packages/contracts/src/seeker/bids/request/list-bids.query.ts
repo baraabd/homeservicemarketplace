@@ -1,8 +1,9 @@
 // GET /v1/me/requests/:requestId/bids
 //
 // Sort options match the BidsScreen sort tabs:
-//   recommended — server-side score (badge first, then rating - price)
-//   price       — amount ascending
+//   recommended — subscription placement, badge, rating, then submission time
+//   price       — amount ascending within each scale, currency and pricing
+//                 basis, followed by unranked legacy bids
 //   rating      — provider.ratingAvg descending
 //   submittedAt — newest first
 //

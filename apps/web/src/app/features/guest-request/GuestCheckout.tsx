@@ -83,7 +83,7 @@ export default function GuestCheckout({
                 onClick={() => setSignup({})}
                 className="mt-3 min-h-11 w-full rounded-xl border border-amber-200 bg-amber-50 text-sm font-bold text-amber-950"
               >
-                {ar ? 'أول مرة في لبّينا؟ أنشئ حسابًا' : 'New to Labbena? Create an account'}
+                {ar ? 'أول مرة في بأمرك؟ أنشئ حسابًا' : 'New to BAmrak? Create an account'}
               </button>
             </div>
             <LoginScreen

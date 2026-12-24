@@ -1,3 +1,4 @@
+import { ServiceArtwork } from './ServiceArtwork';
 import { useCallback, useId, useMemo, useRef, useState } from 'react';
 import { LAUNCH_MARKET } from '@homeservicemarketplace/contracts';
 import { useQueryClient } from '@tanstack/react-query';
@@ -11,13 +12,7 @@ import {
   Phone,
   PhoneOff,
   ListChecks,
-  MoreVertical,
   Wrench,
-  Zap,
-  Wind,
-  Sparkles,
-  Hammer,
-  PaintBucket,
   Shield,
   XCircle,
   Loader2,
@@ -44,12 +39,14 @@ import {
   useBookingTimeline,
   useCancelBooking,
 } from '../../hooks/seeker/useBookings';
+import { mapLeadStatus } from '../../../lib/seeker/request-status-map';
 import { formatServiceAddressForDisplay } from '../../../lib/address-display';
 import { RequestMediaGallery } from '../ds/RequestMediaGallery';
 import { RequestNotes } from '../ds/RequestNotes';
 import { BidNote } from '../ds/BidNote';
 import { formatPrivacyDisplayName } from '../../../lib/privacy-name';
 import { ProviderRating } from '../ds/ProviderRating';
+import { customerBookingBadge } from './booking-badge';
 import { CashConfirmation } from './CashConfirmation';
 import { BookingReviewEntry, BookingReviewSheet } from './BookingReview';
 import { useBookingReviewController } from '../../hooks/seeker/useBookingReviewController';
@@ -75,15 +72,6 @@ import { formatOffer } from '../provider/bookings/booking-copy';
 export type JobDetailSource = { kind: 'request'; id: string } | { kind: 'booking'; id: string };
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
-const SERVICE_ICON: Record<string, React.ReactNode> = {
-  Plumbing: <Wrench size={20} />,
-  Electrical: <Zap size={20} />,
-  'AC Repair': <Wind size={20} />,
-  Cleaning: <Sparkles size={20} />,
-  Carpentry: <Hammer size={20} />,
-  Painting: <PaintBucket size={20} />,
-  General: <Wrench size={20} />,
-};
 
 const SERVICE_COLOR: Record<string, { bg: string; icon: string }> = {
   Plumbing: { bg: 'bg-blue-100', icon: 'text-blue-600' },
@@ -129,20 +117,6 @@ function serviceKeyFromSlug(slug: string | null | undefined, fallbackLabel: stri
 
 // API status → existing 4-state UI status. The visual status pill / colour
 // palette is preserved exactly; only the source moves.
-function uiStatusFromRequest(s: ServiceRequestStatus): LeadStatus {
-  switch (s) {
-    case 'CANCELLED':
-      return 'cancelled';
-    case 'BID_ACCEPTED':
-      // OPEN_FOR_BIDS → pending; BID_ACCEPTED → active (the request has a
-      // booking attached but the booking flow is the active surface).
-      return 'active';
-    case 'OPEN_FOR_BIDS':
-    default:
-      return 'pending';
-  }
-}
-
 function uiStatusFromBooking(s: BookingStatus): LeadStatus {
   switch (s) {
     case 'IN_PROGRESS':
@@ -215,25 +189,23 @@ interface StepInfo {
 function stepsForRequest(
   status: ServiceRequestStatus,
   events: { type: string; createdAt: string }[],
+  bidsCount: number,
   lang: 'en' | 'ar',
 ): StepInfo[] {
   const find = (type: string) => events.find((e) => e.type === type);
   const created = find('REQUEST_CREATED');
   const updated = find('REQUEST_UPDATED');
-  const isPending = status === 'OPEN_FOR_BIDS';
   const isAccepted = status === 'BID_ACCEPTED';
   return [
     // Posted: emitted on every request the moment REQUEST_CREATED fires.
     { done: !!created, doneAt: formatTimeOfDay(created?.createdAt ?? null, lang) },
-    // Bids Received: this slice does not emit a dedicated BIDS_RECEIVED event;
-    // mark the step as not-done. A future Provider/bidding slice will fire a
-    // matching event and we wire it here.
-    { done: false, doneAt: null },
+    // The request summary carries the count but no first-offer timestamp.
+    { done: bidsCount > 0 || isAccepted, doneAt: null },
     // Pro Assigned: the REQUEST_UPDATED event with metadata.acceptedBidId is
     // emitted from inside accept-bid (slice 2.2). Done when the request is
     // already past OPEN_FOR_BIDS.
     {
-      done: isAccepted || (!!updated && !isPending),
+      done: isAccepted,
       doneAt: updated ? formatTimeOfDay(updated.createdAt, lang) : null,
     },
     // In Progress / Completed: only emitted from the booking-side timeline
@@ -488,6 +460,8 @@ interface JobDetailViewProps {
   source: JobDetailSource;
   isVisible: boolean;
   onBack: () => void;
+  onOpenBids?: (requestId: string) => void;
+  onOpenBooking?: (bookingId: string) => void;
   /** Called with the conversation the server resolved for this booking. */
   onOpenChat: (conversation: { conversationId: string; name: string; initials: string }) => void;
 }
@@ -498,6 +472,7 @@ interface JobDetailViewProps {
 // detail endpoint.
 interface RenderState {
   jobId: string;
+  categorySlug?: string | null;
   service: string; // SERVICE_ICON key (Plumbing / Electrical / …)
   serviceLabel: string;
   serviceLabelAr: string;
@@ -521,7 +496,14 @@ interface RenderState {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-export function JobDetailView({ source, isVisible, onBack, onOpenChat }: JobDetailViewProps) {
+export function JobDetailView({
+  source,
+  isVisible,
+  onBack,
+  onOpenChat,
+  onOpenBids,
+  onOpenBooking,
+}: JobDetailViewProps) {
   const { lang, dir } = useLang();
   const langKey: 'en' | 'ar' = lang === 'ar' ? 'ar' : 'en';
   const { showHourlyRate } = useEcosystem();
@@ -572,14 +554,16 @@ export function JobDetailView({ source, isVisible, onBack, onOpenChat }: JobDeta
           type: e.type,
           createdAt: e.createdAt,
         })),
+        r.bidsCount,
         langKey,
       );
       return {
         jobId: r.id,
+        categorySlug: r.category?.slug,
         service: serviceKeyFromSlug(r.category?.slug ?? null, labelEn),
         serviceLabel: labelEn,
         serviceLabelAr: labelAr,
-        status: uiStatusFromRequest(r.status),
+        status: mapLeadStatus(r.status, r.activeBookingStatus),
         postedAt: formatRelative(r.createdAt, langKey),
         scheduledAtIso: r.scheduledAt,
         // Compact, display-only address. The raw snapshot (line1, city,
@@ -615,6 +599,7 @@ export function JobDetailView({ source, isVisible, onBack, onOpenChat }: JobDeta
     );
     return {
       jobId: b.id,
+      categorySlug: b.service.categorySlug,
       service: serviceKeyFromSlug(b.service.categorySlug, labelEn),
       serviceLabel: labelEn,
       serviceLabelAr: labelAr,
@@ -643,7 +628,7 @@ export function JobDetailView({ source, isVisible, onBack, onOpenChat }: JobDeta
   ]);
 
   const svc = SERVICE_COLOR[render?.service ?? 'General'] ?? SERVICE_COLOR.General;
-  const ico = SERVICE_ICON[render?.service ?? 'General'] ?? SERVICE_ICON.General;
+  const ico = <ServiceArtwork slug={render?.categorySlug} size={32} />;
 
   const displayService = render
     ? langKey === 'ar'
@@ -663,37 +648,29 @@ export function JobDetailView({ source, isVisible, onBack, onOpenChat }: JobDeta
 
   const status: LeadStatus = render?.status ?? 'pending';
 
+  const bookingStatus = bookingDetail.data?.status ?? requestDetail.data?.activeBookingStatus;
+  const badge = bookingStatus
+    ? customerBookingBadge(langKey, bookingStatus, bookingDetail.data?.execution)
+    : null;
+  const isScheduledBooking = bookingDetail.data?.status === 'SCHEDULED';
+  const linkedBookingId = requestDetail.data?.activeBookingId;
+  const pendingRequestId =
+    requestDetail.data?.status === 'OPEN_FOR_BIDS' ? requestDetail.data.id : null;
   const statusColor =
-    status === 'active'
-      ? 'bg-blue-50 border-blue-200 text-blue-700'
-      : status === 'pending'
-        ? 'bg-amber-50 border-amber-200 text-amber-700'
-        : status === 'completed'
-          ? 'bg-green-50 border-green-200 text-green-700'
-          : 'bg-red-50 border-red-200 text-red-700';
-
-  // R12: a booking that has not started is scheduled, not in progress.
-  const isScheduledBooking =
-    source.kind === 'booking' && bookingDetail.data?.status === 'SCHEDULED';
-  const statusLabel = isScheduledBooking
-    ? langKey === 'ar'
-      ? 'مجدول'
-      : 'Scheduled'
-    : status === 'active'
-      ? langKey === 'ar'
-        ? 'جارٍ التنفيذ'
-        : 'In Progress'
-      : status === 'pending'
-        ? langKey === 'ar'
-          ? 'قيد الانتظار'
-          : 'Awaiting Bids'
-        : status === 'completed'
-          ? langKey === 'ar'
-            ? 'مكتمل'
-            : 'Completed'
-          : langKey === 'ar'
-            ? 'ملغى'
-            : 'Cancelled';
+    badge?.style ??
+    (status === 'pending'
+      ? 'bg-amber-50 border-amber-200 text-amber-700'
+      : status === 'cancelled'
+        ? 'bg-red-50 border-red-200 text-red-700'
+        : 'bg-blue-50 border-blue-200 text-blue-700');
+  const statusLabel =
+    badge?.label ??
+    {
+      active: langKey === 'ar' ? 'تم قبول العرض' : 'Offer accepted',
+      pending: langKey === 'ar' ? 'قيد الانتظار' : 'Awaiting Bids',
+      completed: langKey === 'ar' ? 'مكتمل' : 'Completed',
+      cancelled: langKey === 'ar' ? 'ملغى' : 'Cancelled',
+    }[status];
 
   // Cancel handlers — wired to real API. Errors map to safe friendly copy
   // keyed by HTTP status; raw backend payload is never rendered.
@@ -769,8 +746,10 @@ export function JobDetailView({ source, isVisible, onBack, onOpenChat }: JobDeta
         <div className="flex-shrink-0 bg-white border-b border-slate-100 shadow-sm">
           <div className="flex items-center gap-3 px-4 py-3.5">
             <button
+              type="button"
+              aria-label={langKey === 'ar' ? 'رجوع' : 'Back'}
               onClick={onBack}
-              className="w-9 h-9 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-center active:scale-90 transition-all flex-shrink-0"
+              className="w-11 h-11 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-center active:scale-90 transition-all flex-shrink-0"
             >
               {dir === 'rtl' ? (
                 <ChevronRight size={20} className="text-slate-700" />
@@ -796,15 +775,14 @@ export function JobDetailView({ source, isVisible, onBack, onOpenChat }: JobDeta
             </div>
 
             <div className="flex items-center gap-2">
-              <span
-                className={`px-2.5 py-1 rounded-full border ${statusColor}`}
-                style={{ fontSize: '10px', fontWeight: 700 }}
-              >
-                {statusLabel}
-              </span>
-              <button className="w-8 h-8 rounded-xl bg-slate-50 flex items-center justify-center active:scale-90">
-                <MoreVertical size={15} className="text-slate-400" />
-              </button>
+              {render && (
+                <span
+                  className={`px-2.5 py-1 rounded-full border ${statusColor}`}
+                  style={{ fontSize: '10px', fontWeight: 700 }}
+                >
+                  {statusLabel}
+                </span>
+              )}
             </div>
           </div>
         </div>
@@ -1224,11 +1202,25 @@ export function JobDetailView({ source, isVisible, onBack, onOpenChat }: JobDeta
                 triggerRef={reviewTriggerRef}
               />
 
-              {/* Cancel option — request branch shows it for OPEN_FOR_BIDS,
-                  booking branch shows it for SCHEDULED. Both wired to real
-                  backend mutations. The visual is the same red-border copy
-                  used in slice 2. */}
-              {source.kind === 'request' && status === 'pending' && (
+              {linkedBookingId && onOpenBooking && (
+                <button
+                  type="button"
+                  className="min-h-12 rounded-2xl bg-amber-400 font-semibold text-slate-900"
+                  onClick={() => onOpenBooking(linkedBookingId)}
+                >
+                  {langKey === 'ar' ? 'عرض الحجز' : 'View booking'}
+                </button>
+              )}
+              {pendingRequestId && onOpenBids && (
+                <button
+                  type="button"
+                  className="min-h-12 rounded-2xl bg-amber-400 font-semibold text-slate-900"
+                  onClick={() => onOpenBids(pendingRequestId)}
+                >
+                  {langKey === 'ar' ? 'استعراض العروض' : 'View offers'}
+                </button>
+              )}
+              {pendingRequestId && (
                 <button
                   type="button"
                   disabled={cancelRequestMut.isPending}
@@ -1248,7 +1240,7 @@ export function JobDetailView({ source, isVisible, onBack, onOpenChat }: JobDeta
                 </button>
               )}
 
-              {source.kind === 'booking' && status === 'active' && (
+              {isScheduledBooking && (
                 <button
                   type="button"
                   disabled={cancelBookingMut.isPending}

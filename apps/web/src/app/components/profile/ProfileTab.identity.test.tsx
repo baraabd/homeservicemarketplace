@@ -68,18 +68,25 @@ it('shows the authenticated phone number when the account has no email', async (
     roles: ['customer'],
   });
   render(
-    <AuthProvider client={client}>
-      <LanguageProvider>
-        <ProfileTab
-          notifications={[]}
-          onMarkAllRead={() => {}}
-          onMarkRead={() => {}}
-          unreadCount={0}
-        />
-      </LanguageProvider>
-    </AuthProvider>,
+    <MemoryRouter>
+      <AuthProvider client={client}>
+        <LanguageProvider>
+          <ProfileTab
+            notifications={[]}
+            onMarkAllRead={() => {}}
+            onMarkRead={() => {}}
+            unreadCount={0}
+          />
+        </LanguageProvider>
+      </AuthProvider>
+    </MemoryRouter>,
   );
   expect(await screen.findByText('+963944123456')).toHaveAttribute('dir', 'ltr');
+  expect(screen.getByRole('button', { name: 'Edit Profile' })).toBeVisible();
+  expect(screen.queryByRole('link', { name: 'Professional app' })).toBeNull();
   expect(screen.getByTestId('profile-hero-name')).toHaveTextContent('Layla Mansour');
-  expect(screen.getByTestId('profile-hero-avatar')).toHaveTextContent('LM');
+  expect(screen.getByTestId('profile-hero-avatar').querySelector('img')).toHaveAttribute(
+    'src',
+    '/bamrak/mark.svg',
+  );
 });

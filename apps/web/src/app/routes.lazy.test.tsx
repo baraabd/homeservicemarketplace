@@ -316,3 +316,19 @@ describe('actual route table with deferred pages', () => {
     expect(screen.queryByRole('textbox', { name: 'Queued onboarding edit' })).toBeNull();
   });
 });
+
+it.each([
+  '/home/requests',
+  '/home/requests/r1',
+  '/home/requests/r1/bids',
+  '/home/requests/r1/bids/b2',
+  '/home/bookings/b3',
+])('preserves the protected customer destination on sign-in at %s', async (path) => {
+  const router = renderRoute(path);
+  expect(await screen.findByRole('heading', { name: 'Login ' + path })).toBeVisible();
+  signIn('customer', ['customer']);
+  await act(async () => {
+    await router.navigate(path);
+  });
+  expect(await screen.findByRole('heading', { name: 'Seeker workspace ' + path })).toBeVisible();
+});

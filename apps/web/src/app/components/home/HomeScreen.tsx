@@ -1,3 +1,4 @@
+import { BrandMark } from '../BrandMark';
 import { lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { LAUNCH_MARKET } from '@homeservicemarketplace/contracts';
 import { Link, useLocation, useMatch, useNavigate } from 'react-router';
@@ -5,7 +6,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { Bell, WifiOff, ChevronRight, Briefcase, Plus } from 'lucide-react';
 import type {
   BookingListItem,
-  BookingStatus,
+  ServiceRequestSummary,
   NotificationSummary as ContractNotificationSummary,
   NotificationType as ContractNotificationType,
 } from '@homeservicemarketplace/contracts';
@@ -13,7 +14,9 @@ import { ServiceFinder } from './ServiceFinder';
 import { HomeTabs } from './HomeTabs';
 import { TAB_PATHS, tabFromPath } from './home-paths';
 import { LeadCard, LeadCardProps } from './LeadCard';
-import type { JobDetailSource } from './JobDetailView';
+import { customerBookingBadge } from './booking-badge';
+import { useHomeNavigation } from './useHomeNavigation';
+import type { RootContext } from '../../Root';
 import { AllLeadsView } from './AllLeadsView';
 import { JobListPagination } from './JobListPagination';
 import { NotificationDrawer, AppNotification } from '../notifications/NotificationDrawer';
@@ -30,7 +33,7 @@ import { formatOffer } from '../provider/bookings/booking-copy';
 import { useEcosystem } from '../../context/EcosystemContext';
 import { useAuth } from '../../../lib/auth-provider';
 import { useAuthIdentity } from '../../../lib/use-auth-identity';
-import { useRequests } from '../../hooks/seeker/useRequests';
+import { useRequestDetail, useRequests } from '../../hooks/seeker/useRequests';
 import { useBookings } from '../../hooks/seeker/useBookings';
 import { useConversations } from '../../hooks/seeker/useChat';
 import {
@@ -82,15 +85,7 @@ interface BookingItem {
   // (no scheduledAt on the request) render the localised "ASAP" label.
   dateEn: string;
   dateAr: string;
-  // Maps the API BookingStatus onto the existing 3-state UI badge:
-  //   SCHEDULED   → 'pending'   (amber "awaiting" pill)
-  //   IN_PROGRESS → 'active'    (blue "in progress" pill)
-  //   COMPLETED   → 'completed' (green "done" pill)
-  //   CANCELLED   → 'completed' (green pill — slice 2.3 reuses it
-  //                              rather than introducing a new design
-  //                              token; a future slice can add a
-  //                              dedicated cancelled-state visual)
-  statusKey: 'active' | 'pending' | 'completed';
+  badge: ReturnType<typeof customerBookingBadge>;
   // Provider display name. The API does not yet ship a localised
   // Arabic name, so both languages fall back to the API string —
   // future slice can add provider.displayNameAr.
@@ -106,12 +101,20 @@ interface BookingItem {
   addressAr?: string;
 }
 
-// API status → UI status. Centralised here so a future product change
-// (e.g. a dedicated cancelled-state pill) only touches one site.
-function statusKeyFor(s: BookingStatus): BookingItem['statusKey'] {
-  if (s === 'IN_PROGRESS') return 'active';
-  if (s === 'SCHEDULED') return 'pending';
-  return 'completed'; // COMPLETED + CANCELLED both render with the closed-state pill in slice 2.3.
+function toLead(row: ServiceRequestSummary, lang: 'ar' | 'en'): LeadCardProps {
+  return {
+    id: row.id,
+    categorySlug: row.category?.slug,
+    service:
+      (lang === 'ar' ? row.category?.labelAr : row.category?.labelEn) ??
+      row.customServiceText ??
+      mapServiceCategorySlug(row.category?.slug),
+    status: mapLeadStatus(row.status, row.activeBookingStatus),
+    postedAt: formatRelativeTime(row.createdAt, lang),
+    bids: row.bidsCount,
+    description: row.description,
+    activeBookingId: row.activeBookingId,
+  };
 }
 
 // Format the scheduledAt timestamp into the human strings the existing
@@ -145,7 +148,7 @@ function apiBookingToItem(row: BookingListItem, lang: 'en' | 'ar'): BookingItem 
     serviceAr: labelAr,
     dateEn: formatBookingDate(row.scheduledAt, 'en'),
     dateAr: formatBookingDate(row.scheduledAt, 'ar'),
-    statusKey: statusKeyFor(row.status),
+    badge: customerBookingBadge(lang, row.status, row.execution),
     // Sprint 7.13 — privacy-safe provider name (initial + family name).
     proEn: formatPrivacyDisplayName(
       { displayName: row.provider?.displayName ?? '' },
@@ -262,13 +265,14 @@ interface HomeScreenProps {
   // categoryId is forwarded from a real catalog tile so the wizard can
   // post a curated-category request; null when triggered from the
   // free-form CTAs.
-  onServiceSelect: (service: string, categoryId?: string | null) => void;
+  onServiceSelect: RootContext['openWizard'];
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
 export function HomeScreen({ isOffline, onServiceSelect }: HomeScreenProps) {
   const location = useLocation();
   const navigate = useNavigate();
+  const home = useHomeNavigation();
   const { t, lang } = useLang();
   const { showHourlyRate } = useEcosystem();
 
@@ -309,42 +313,14 @@ export function HomeScreen({ isOffline, onServiceSelect }: HomeScreenProps) {
   // / 401 / network error so the existing empty + error rendering
   // paths stay safe — we never throw raw errors at LeadCard.
   const requestsQuery = useRequests();
-  const leads: LeadCardProps[] = useMemo(() => {
-    const items = requestsQuery.data?.items ?? [];
-    return items.map((r) => ({
-      id: r.id,
-      service:
-        (lang === 'ar' ? r.category?.labelAr : r.category?.labelEn) ??
-        mapServiceCategorySlug(r.category?.slug ?? null),
-      // Sprint 7.x — booking-aware status. activeBookingStatus is
-      // null until the seeker accepts a bid; once a booking exists it
-      // overrides the parent request status for "completed" /
-      // "cancelled" so the card visibly converges with the booking
-      // lifecycle (the request itself stays at BID_ACCEPTED).
-      status: mapLeadStatus(r.status, r.activeBookingStatus),
-      postedAt: formatRelativeTime(r.createdAt, lang === 'ar' ? 'ar' : 'en'),
-      // Sprint 7.12 — bidsCount now populated by the API (Prisma
-      // _count on the seeker request finders). Drives the dynamic
-      // "Pending Bids" → "N Bids received" label in LeadCard and
-      // survives a hard refresh.
-      bids: r.bidsCount,
-      description: r.description,
-      price: undefined,
-      // Sprint 7.14 — carry the live booking id so a completed / in-
-      // progress lead opens the BOOKING detail (correct lifecycle) and
-      // not the request-only detail (which can't show Pro Assigned / In
-      // Progress / Completed).
-      activeBookingId: r.activeBookingId,
-    }));
-  }, [requestsQuery.data, lang]);
-
-  // Sprint 7.14 — Active Leads excludes completed jobs (they move to
-  // Profile → Completed Posts). This matches the existing badge-count
-  // filter so the carousel and the count agree. The status is
-  // booking-aware (mapLeadStatus reads activeBookingStatus) so a request
-  // whose booking has completed is excluded after a hard refresh, not
-  // just via a cache patch.
-  const activeLeads = useMemo(() => leads.filter((l) => l.status !== 'completed'), [leads]);
+  const leads = useMemo(
+    () => (requestsQuery.data?.items ?? []).map((row) => toLead(row, lang)),
+    [requestsQuery.data, lang],
+  );
+  const activeLeads = useMemo(
+    () => leads.filter((lead) => lead.status === 'pending' || lead.status === 'active'),
+    [leads],
+  );
 
   // Translate a vertical mouse wheel into horizontal scrolling so the
   // Active Leads carousel is browsable with a plain mouse (touch +
@@ -389,20 +365,19 @@ export function HomeScreen({ isOffline, onServiceSelect }: HomeScreenProps) {
 
   // ── Overlay state ──────────────────────────────────────────────────────────
   const [notifOpen, setNotifOpen] = useState(false);
-  const [bidsLead, setBidsLead] = useState<LeadCardProps | null>(null);
-  // Slice 2.4: jobDetail now carries a discriminator (request vs booking)
-  // + the corresponding id. The JobDetailView fetches detail + timeline via
-  // React Query against the matching API surface, so we no longer pre-bake
-  // a synthesized JobData blob here.
-  const [jobDetail, setJobDetail] = useState<JobDetailSource | null>(null);
-  const [showAllLeads, setShowAllLeads] = useState(false);
+  // The first page may not include a linked request. Load that request by
+  // its own ID without paging through the customer's entire history.
+  const offerRequestId = !home.invalid ? home.bids?.requestId : undefined;
+  const listed = offerRequestId ? leads.find((lead) => lead.id === offerRequestId) : undefined;
+  const linked = useRequestDetail(listed ? null : offerRequestId);
+  const bidsLead =
+    listed ?? (linked.data && linked.data.id === offerRequestId ? toLead(linked.data, lang) : null);
+  const detail = home.detail;
+  const closedOffers = bidsLead?.status === 'cancelled';
   // The URL remains authoritative even if the notification targets a room
   // outside the first page. The message response includes its participant.
   const conversationId = useMatch(`${TAB_PATHS.messages}/:conversationId`)?.params.conversationId;
   const openConversation = (id: string) => {
-    setShowAllLeads(false);
-    setBidsLead(null);
-    setJobDetail(null);
     navigate(`${TAB_PATHS.messages}/${encodeURIComponent(id)}`);
   };
   const conversationsQuery = useConversations({
@@ -462,53 +437,21 @@ export function HomeScreen({ isOffline, onServiceSelect }: HomeScreenProps) {
     return () => clearTimeout(timer);
   }, [readyTab, activeTab]);
 
-  // ── Notification tap ────────────────────────────────────────────────────────
-  // Sprint 7.12 — delegates to the shared `resolveNotificationTarget`
-  // so the seeker notification drawer tap, the toast "View" action,
-  // the Profile notifications tap, and the Completed Posts item tap
-  // all converge on the SAME routing logic. The shared resolver
-  // honours metadata.requestId for BID notifications (the
-  // resourceId is the bidId, never the requestId), prefers
-  // backend-supplied deepLinks, and falls back to derived routes
-  // for REQUEST / BOOKING / CONVERSATION.
-  //
-  // The resolver returns a typed `kind`; we map each kind onto the
-  // in-app overlay state setter so we never have to parse the
-  // deepLink string here. Unresolvable notifications (SYSTEM / null /
-  // unknown) deliberately do NOTHING — no fallback to home or All
-  // Leads (the original bug surfaced when the tap silently landed on
-  // a wrong page; now we prefer "nothing happened" over "wrong page
-  // opened").
-  //
-  // Mark-as-read is fired by NotificationDrawer's row click via
-  // `onMarkRead` — we don't re-mark here.
-  // Opens the in-app overlay for a resolved notification target. Shared
-  // by the drawer tap AND the toast "View" action (registered as the
-  // global notification-target handler below) so both surfaces produce
-  // the exact same navigation with zero duplicated routing. Returns
-  // `true` when handled in-app (the toast then skips URL navigation).
+  // Drawer and realtime notifications share the same URLs as normal taps.
   const handleNotificationTarget = (target: NotificationTarget): boolean => {
     switch (target.kind) {
       case 'dispute-detail':
         navigate(target.deepLink);
         return true;
-      case 'seeker-request-bids': {
-        // Open the BidsScreen overlay against the matching lead when
-        // we have it in cache — otherwise fall through to the
-        // request detail surface so the tap is never a no-op.
-        const lead = leads.find((l) => l.id === target.requestId);
-        if (lead) {
-          setBidsLead(lead);
-        } else {
-          setJobDetail({ kind: 'request', id: target.requestId });
-        }
+      case 'seeker-request-bids':
+        home.offers(target.requestId, target.bidId);
         return true;
-      }
       case 'seeker-request-detail':
-        setJobDetail({ kind: 'request', id: target.requestId });
+        if (target.deepLink === '/home/directory') navigate('/home/directory');
+        else home.request(target.requestId);
         return true;
       case 'seeker-booking-detail':
-        setJobDetail({ kind: 'booking', id: target.bookingId });
+        home.booking(target.bookingId);
         return true;
       case 'seeker-conversation':
         openConversation(target.conversationId);
@@ -526,7 +469,7 @@ export function HomeScreen({ isOffline, onServiceSelect }: HomeScreenProps) {
   };
 
   // Keep a fresh reference so the (mount-once) registered handler always
-  // sees the latest `leads` / navigation closures without
+  // sees the latest navigation closures without
   // re-registering on every data change. The ref is updated in an effect
   // (never during render) per the rules-of-refs lint.
   const targetHandlerRef = useRef(handleNotificationTarget);
@@ -534,11 +477,6 @@ export function HomeScreen({ isOffline, onServiceSelect }: HomeScreenProps) {
     targetHandlerRef.current = handleNotificationTarget;
   });
 
-  // Register the in-app overlay router so the toast "View" action opens
-  // notifications exactly like the drawer instead of navigating to a
-  // non-existent deepLink route (which redirected to /select). Cleared
-  // on unmount so a backgrounded seeker app can't capture provider
-  // toasts.
   useEffect(() => {
     setNotificationTargetHandler((target) => targetHandlerRef.current(target));
     return () => setNotificationTargetHandler(null);
@@ -562,28 +500,6 @@ export function HomeScreen({ isOffline, onServiceSelect }: HomeScreenProps) {
     }, 200);
   };
 
-  // ── Lead tap ────────────────────────────────────────────────────────────────
-  const handleLeadTap = (lead: LeadCardProps) => {
-    if (lead.status === 'pending') {
-      setBidsLead(lead);
-      return;
-    }
-    // Sprint 7.14 — once a booking exists (Pro Assigned → In Progress →
-    // Completed) open the BOOKING detail so Job Progress reflects the
-    // real lifecycle. Falls back to the request detail only when no
-    // booking has been created yet.
-    if (lead.activeBookingId) {
-      setJobDetail({ kind: 'booking', id: lead.activeBookingId });
-      return;
-    }
-    setJobDetail({ kind: 'request', id: lead.id });
-  };
-
-  // ── Booking tap ─────────────────────────────────────────────────────────────
-  // Slice 2.4: hands the booking id to JobDetailView so it can fetch the
-  // real BookingDetail (provider summary + price snapshot + timeline).
-  const handleBookingTap = (b: BookingItem) => setJobDetail({ kind: 'booking', id: b.id });
-
   // ── Book bid ────────────────────────────────────────────────────────────────
   // Fires after BidsScreen successfully accepts a bid through the real
   // /v1/me/requests/:id/bids/:bidId/accept endpoint (Sprint 7.5
@@ -594,14 +510,20 @@ export function HomeScreen({ isOffline, onServiceSelect }: HomeScreenProps) {
   // immediately; React Query cache invalidation has already fired
   // inside useAcceptBid so the Bookings tab is fresh by the time the
   // user taps through.
-  const handleBookBid = (bidderName: string, bookingId: string) => {
-    const fn = bidderName.split(' ')[0];
+  const handleBookBid = (bidderName: string, bookingId: string, queued = false) => {
+    const name = bidderName.split(' ')[0];
     setBookSnackMsg(
-      lang === 'ar' ? `تم الحجز مع ${fn}! 🎉` : `Booked ${fn}! 🎉 Job is now active.`,
+      queued
+        ? lang === 'ar'
+          ? 'تأكّد الحجز وأُضيف إلى قائمة الانتظار.'
+          : 'Booking confirmed and queued.'
+        : lang === 'ar'
+          ? `تم الحجز مع ${name}!`
+          : `Booked ${name}!`,
     );
     setBookedBookingId(bookingId);
     setBookSnack(true);
-    setBidsLead(null);
+    home.back();
   };
 
   const unreadMessages = conversations.reduce((sum, c) => sum + (c.unreadCount ?? 0), 0);
@@ -662,7 +584,7 @@ export function HomeScreen({ isOffline, onServiceSelect }: HomeScreenProps) {
                   </span>
                 </div>
                 <button
-                  onClick={() => setShowAllLeads(true)}
+                  onClick={home.list}
                   data-testid="view-all-requests"
                   className="flex items-center gap-1 text-amber-600 active:opacity-70"
                   style={{ fontSize: '13px', fontWeight: 600 }}
@@ -717,7 +639,7 @@ export function HomeScreen({ isOffline, onServiceSelect }: HomeScreenProps) {
                     key={lead.id}
                     {...lead}
                     showPrice={showHourlyRate}
-                    onClick={() => handleLeadTap(lead)}
+                    onClick={() => home.lead(lead)}
                   />
                 ))}
                 {canPost && (
@@ -863,7 +785,7 @@ export function HomeScreen({ isOffline, onServiceSelect }: HomeScreenProps) {
                 <motion.button
                   key={b.id}
                   whileTap={{ scale: 0.98 }}
-                  onClick={() => handleBookingTap(b)}
+                  onClick={() => home.booking(b.id)}
                   data-testid={`booking-card-${b.id}`}
                   className="w-full bg-white dark:bg-slate-800 rounded-3xl border border-slate-100 dark:border-slate-700 shadow-sm p-4 mb-3 text-start cursor-pointer"
                 >
@@ -880,22 +802,10 @@ export function HomeScreen({ isOffline, onServiceSelect }: HomeScreenProps) {
                       </p>
                     </div>
                     <span
-                      className={`px-2.5 py-1 rounded-full border flex-shrink-0 ${
-                        b.statusKey === 'active'
-                          ? 'bg-blue-50 border-blue-200 text-blue-700'
-                          : b.statusKey === 'pending'
-                            ? 'bg-amber-50 border-amber-200 text-amber-700'
-                            : 'bg-green-50 border-green-200 text-green-700'
-                      }`}
+                      className={`px-2.5 py-1 rounded-full border flex-shrink-0 ${b.badge.style}`}
                       style={{ fontSize: '10px', fontWeight: 700 }}
                     >
-                      {t(
-                        b.statusKey === 'active'
-                          ? 'inProgress'
-                          : b.statusKey === 'pending'
-                            ? 'awaiting'
-                            : 'done',
-                      )}
+                      {b.badge.label}
                     </span>
                   </div>
                   <div className="flex items-center justify-between">
@@ -1013,7 +923,7 @@ export function HomeScreen({ isOffline, onServiceSelect }: HomeScreenProps) {
                 // ProfileTab closes its CompletedPostsPage first then
                 // calls this back so the booking-detail overlay slides
                 // in over the Profile list (same flow as Bookings tab).
-                onOpenBooking={(bookingId) => setJobDetail({ kind: 'booking', id: bookingId })}
+                onOpenBooking={home.booking}
               />
             </AsyncBoundary>
           </motion.div>
@@ -1033,17 +943,7 @@ export function HomeScreen({ isOffline, onServiceSelect }: HomeScreenProps) {
       <div className="flex-shrink-0 bg-white/95 dark:bg-slate-800/95 backdrop-blur-md border-b border-slate-100 dark:border-slate-700 shadow-sm z-30 relative">
         <div className="flex items-center justify-between px-5 py-3.5">
           <div className="flex items-center gap-3">
-            <div className="relative">
-              <div
-                className="w-10 h-10 rounded-2xl bg-gradient-to-br from-amber-500 to-orange-600 flex items-center justify-center shadow-sm shadow-amber-200"
-                data-testid="home-header-avatar"
-              >
-                <span className="text-white" style={{ fontSize: '13px', fontWeight: 800 }}>
-                  {identity.initials ?? ''}
-                </span>
-              </div>
-              <div className="absolute -bottom-0.5 -end-0.5 w-3.5 h-3.5 rounded-full bg-green-400 border-2 border-white dark:border-slate-800" />
-            </div>
+            <BrandMark status testId="home-header-avatar" />
             <div>
               <p
                 className="text-slate-600 dark:text-slate-300"
@@ -1108,30 +1008,36 @@ export function HomeScreen({ isOffline, onServiceSelect }: HomeScreenProps) {
       {/* Clipped, not scrollable: the panels parked off screen in here must
           never be scrolled into view by a focus move (R11). */}
       <div className="flex-1 relative overflow-clip">
-        <AnimatePresence mode="wait">
-          {tabLoading ? (
-            <motion.div
-              key={`skeleton-${activeTab}`}
-              className="absolute inset-0 overflow-y-auto bg-slate-50 dark:bg-slate-900"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.12 }}
-              style={{ scrollbarWidth: 'none' }}
-            >
-              <TabSkeleton tab={activeTab} />
-            </motion.div>
-          ) : (
-            renderTab()
-          )}
-        </AnimatePresence>
+        <div
+          {...(home.allRequests || home.invalid || detail || offerRequestId
+            ? { inert: '', 'aria-hidden': true }
+            : {})}
+        >
+          <AnimatePresence mode="wait">
+            {tabLoading ? (
+              <motion.div
+                key={`skeleton-${activeTab}`}
+                className="absolute inset-0 overflow-y-auto bg-slate-50 dark:bg-slate-900"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.12 }}
+                style={{ scrollbarWidth: 'none' }}
+              >
+                <TabSkeleton tab={activeTab} />
+              </motion.div>
+            ) : (
+              renderTab()
+            )}
+          </AnimatePresence>
+        </div>
 
         {/* ══ OVERLAYS inside content area — BottomNav stays visible ══════ */}
 
         {/* All Leads */}
         <AllLeadsView
           leads={leads}
-          isVisible={showAllLeads}
+          isVisible={home.allRequests}
           loading={requestsQuery.isLoading && !requestsQuery.data}
           failed={requestsQuery.isError && !requestsQuery.data}
           onRetry={() => void requestsQuery.refetch()}
@@ -1147,61 +1053,73 @@ export function HomeScreen({ isOffline, onServiceSelect }: HomeScreenProps) {
                 ? requestsQuery.refetch()
                 : requestsQuery.fetchNextPage({ cancelRefetch: false })),
           }}
-          onBack={() => setShowAllLeads(false)}
-          onOpenBids={(lead) => {
-            setShowAllLeads(false);
-            setBidsLead(lead);
-          }}
-          onOpenDetail={(lead) => {
-            setShowAllLeads(false);
-            // Sprint 7.14 — booking-backed leads (assigned / in-progress
-            // / completed) open the booking detail so Job Progress shows
-            // the real lifecycle; pre-booking leads open the request.
-            if (lead.activeBookingId) {
-              setJobDetail({ kind: 'booking', id: lead.activeBookingId });
-            } else {
-              setJobDetail({ kind: 'request', id: lead.id });
-            }
-          }}
-          onPostNew={
-            canPost
-              ? () => {
-                  setShowAllLeads(false);
-                  onServiceSelect('General');
-                }
-              : undefined
-          }
+          onBack={home.back}
+          onOpenDetail={home.lead}
+          onPostNew={canPost ? () => onServiceSelect('General') : undefined}
         />
 
-        {/* Bids Screen */}
-        <div
-          className="absolute inset-0 z-20 bg-slate-50 transition-transform duration-300 ease-[cubic-bezier(0.4,0,0.2,1)]"
-          style={{ transform: bidsLead ? 'translateX(0)' : 'translateX(100%)' }}
-        >
-          {bidsLead && (
+        {(home.invalid || detail || offerRequestId) && (
+          <section className="absolute inset-0 z-20 bg-slate-50 text-slate-900">
             <AsyncBoundary>
-              <BidsScreen
-                lead={bidsLead}
-                onBack={() => setBidsLead(null)}
-                onBookBid={handleBookBid}
-                onOpenChat={({ conversationId }) => openConversation(conversationId)}
-              />
+              {home.invalid || (!detail && !bidsLead) ? (
+                <div className="flex h-full flex-col items-center justify-center gap-3 p-5 text-center">
+                  {!home.invalid && linked.isPending ? (
+                    <p role="status">{lang === 'ar' ? 'جارٍ تحميل الطلب…' : 'Loading request…'}</p>
+                  ) : (
+                    <>
+                      <p role="alert">
+                        {lang === 'ar' ? 'تعذّر فتح هذا الرابط.' : 'This link is unavailable.'}
+                      </p>
+                      {!home.invalid && (
+                        <button
+                          className="min-h-11 underline"
+                          onClick={() => void linked.refetch()}
+                        >
+                          {t('retry')}
+                        </button>
+                      )}
+                    </>
+                  )}
+                  <button className="min-h-11 px-4 font-bold" onClick={home.back}>
+                    {t('back')}
+                  </button>
+                </div>
+              ) : closedOffers ? (
+                <div className="flex h-full flex-col items-center justify-center gap-3 p-5 text-center">
+                  <p role="status">
+                    {lang === 'ar'
+                      ? 'أُلغي هذا الطلب ولم يعد يستقبل العروض.'
+                      : 'This request was cancelled and no longer accepts offers.'}
+                  </p>
+                  <button type="button" className="min-h-11 px-4 font-bold" onClick={home.back}>
+                    {t('back')}
+                  </button>
+                </div>
+              ) : detail ? (
+                <JobDetailView
+                  key={detail.kind + detail.id}
+                  source={detail}
+                  isVisible
+                  onBack={home.back}
+                  onOpenBids={home.offers}
+                  onOpenBooking={home.booking}
+                  onOpenChat={({ conversationId }) => openConversation(conversationId)}
+                />
+              ) : (
+                bidsLead && (
+                  <BidsScreen
+                    key={bidsLead.id}
+                    lead={bidsLead}
+                    focusedBidId={home.bids?.bidId}
+                    onManageRequest={() => home.request(bidsLead.id)}
+                    onBack={home.back}
+                    onBookBid={handleBookBid}
+                    onOpenChat={({ conversationId }) => openConversation(conversationId)}
+                  />
+                )
+              )}
             </AsyncBoundary>
-          )}
-        </div>
-
-        {/* Job Detail */}
-        {jobDetail && (
-          <div className="absolute inset-0 z-20 bg-slate-50">
-            <AsyncBoundary>
-              <JobDetailView
-                source={jobDetail}
-                isVisible={!!jobDetail}
-                onBack={() => setJobDetail(null)}
-                onOpenChat={({ conversationId }) => openConversation(conversationId)}
-              />
-            </AsyncBoundary>
-          </div>
+          </section>
         )}
 
         {/* Chat Screen */}
@@ -1267,7 +1185,7 @@ export function HomeScreen({ isOffline, onServiceSelect }: HomeScreenProps) {
                   const id = bookedBookingId;
                   setBookSnack(false);
                   setBookedBookingId(null);
-                  if (id) setJobDetail({ kind: 'booking', id });
+                  if (id) home.booking(id);
                 },
               }
             : undefined

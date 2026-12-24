@@ -1,8 +1,10 @@
+import { ServiceArtwork } from '../../home/ServiceArtwork';
 import { isWriteCapacityError, writeCapacityCopy } from '../../../../lib/write-capacity';
 import { Link } from 'react-router';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import type { AxiosError } from 'axios';
+import { isAxiosError } from 'axios';
+import { formatWorkDuration } from '../../../../lib/format-work-duration';
 import { toast } from 'sonner';
 import { useLang } from '../../../i18n/LanguageContext';
 import type { ServiceRequest } from '../../../context/EcosystemContext';
@@ -44,8 +46,7 @@ import { RequestDistance } from '../RequestDistance';
 interface BidFormSubmission {
   amountDecimal: string;
   pricingType: 'FIXED' | 'HOURLY';
-  timeLabel: string;
-  responseTimeMinutes: number;
+  workMinutes: number;
   note: string;
 }
 
@@ -54,17 +55,27 @@ const OSM_ATTRIBUTION =
   '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
 
 // ─── Bidding Modal ────────────────────────────────────────────────────────────
-// Time chip → response-time-in-minutes lookup. Used by the real
-// /v1/me/provider/bids submit path (Sprint 5.3) so the wire carries
-// `responseTimeMinutes` rather than the human-readable chip label.
-const TIME_CHIP_MINUTES: Record<string, number> = {
-  '30 min': 30,
-  '1 hour': 60,
-  '1–2 hours': 120,
-  '2–4 hours': 240,
-  'Half day': 240,
-  'Full day': 480,
-};
+const WORK_MINUTES = [30, 60, 120, 240, 360, 480] as const;
+
+type QuoteIssue = 'duplicate' | 'workArea' | 'capacity' | 'conflict' | 'failed';
+
+function quoteIssue(error: unknown): QuoteIssue {
+  if (isWriteCapacityError(error)) return 'capacity';
+  if (
+    !isAxiosError<{ error?: { details?: { reason?: string } } }>(error) ||
+    error.response?.status !== 409
+  ) {
+    return 'failed';
+  }
+  switch (error.response.data?.error?.details?.reason) {
+    case 'WORK_AREA_REVIEW_REQUIRED':
+      return 'workArea';
+    case 'ACTIVE_BID_EXISTS':
+      return 'duplicate';
+    default:
+      return 'conflict';
+  }
+}
 
 function BiddingModal({
   request,
@@ -84,21 +95,18 @@ function BiddingModal({
   // only a whole-job price is a booked value; an hourly rate is a rate.
   const [pricingType, setPricingType] = useState<'FIXED' | 'HOURLY'>('FIXED');
   const [priceTouched, setPriceTouched] = useState(false);
-  const [time, setTime] = useState('');
+  const [workMinutes, setWorkMinutes] = useState<number | null>(null);
   const [note, setNote] = useState('');
   const invalidNote = containsExternalContact(note);
   const [sending, setSending] = useState(false);
   const [done, setDone] = useState(false);
-  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [submitError, setSubmitError] = useState<QuoteIssue | null>(null);
 
   const quoteCurrency = request.currency;
   const pricingAvailable =
     isApprovedCurrency(quoteCurrency) &&
     request.amountScale === APPROVED_CURRENCY_SCALES[quoteCurrency];
   const currencyLabel = quoteCurrency ?? '—';
-
-  const TIME_CHIPS = ['30 min', '1 hour', '1–2 hours', '2–4 hours', 'Half day', 'Full day'];
-  const TIME_CHIPS_AR = ['30 دقيقة', 'ساعة', 'ساعة–ساعتين', '2–4 ساعات', 'نصف يوم', 'يوم كامل'];
 
   const L = {
     title: lang === 'ar' ? 'تقديم عرض' : 'Submit Offer',
@@ -127,7 +135,24 @@ function BiddingModal({
       lang === 'ar'
         ? 'عملة التسعير لهذا الطلب غير متاحة. حدّث الطلبات أو أعد تحميل الصفحة قبل تقديم عرض.'
         : 'Quote currency is unavailable for this request. Refresh the requests or reload the page before submitting an offer.',
-    timeLabel: lang === 'ar' ? 'وقت التنفيذ' : 'Execution Time',
+    timeLabel: lang === 'ar' ? 'مدة التنفيذ المتوقّعة' : 'Estimated work duration',
+    hourlyHint:
+      lang === 'ar'
+        ? 'سيظهر للعميل سعر الساعة ومدة العمل المتوقّعة. اتّفقا على عدد الساعات قبل البدء.'
+        : 'The customer sees your hourly rate and estimated duration. Agree on the hours before starting.',
+    capacity: writeCapacityCopy[lang],
+    workArea:
+      lang === 'ar'
+        ? 'يلزم التحقّق من منطقة عملك قبل تقديم عرض.'
+        : 'Your work area needs review before you can submit an offer.',
+    duplicate:
+      lang === 'ar'
+        ? 'لديك عرض قائم على هذا الطلب.'
+        : 'You already have an active offer for this request.',
+    conflict:
+      lang === 'ar'
+        ? 'تعذّر تأكيد العرض. راجع الطلب وعروضك قبل المحاولة مجددًا.'
+        : 'Could not confirm the offer. Check this request and your bids before trying again.',
     noteLabel: lang === 'ar' ? 'ملاحظة للعميل' : 'Note to Client',
     notePlh: lang === 'ar' ? 'أخبر العميل عن خبرتك…' : 'Tell the client about your experience…',
     submit: lang === 'ar' ? 'إرسال العرض' : 'Send Offer',
@@ -142,38 +167,39 @@ function BiddingModal({
   // Exact validation with the same rule the server applies — no float.
   const priceError = price.trim() === '' ? null : bidPriceError(price, quoteCurrency ?? '');
   const showPriceError = priceTouched && priceError !== null;
+  const cannotSubmit =
+    invalidNote ||
+    !pricingAvailable ||
+    !price.trim() ||
+    priceError !== null ||
+    !workMinutes ||
+    sending ||
+    submitError === 'duplicate' ||
+    submitError === 'workArea';
+
+  useEffect(() => {
+    if (!done) return;
+    const timeout = window.setTimeout(onClose, 1600);
+    return () => window.clearTimeout(timeout);
+  }, [done, onClose]);
 
   const handleSubmit = async () => {
     setPriceTouched(true);
-    if (
-      invalidNote ||
-      !pricingAvailable ||
-      !price ||
-      !time ||
-      sending ||
-      bidPriceError(price, quoteCurrency ?? '') !== null
-    )
-      return;
+    if (cannotSubmit || !workMinutes) return;
     setSending(true);
     setSubmitError(null);
     try {
       await onSubmit({
         amountDecimal: normalizeDigits(price.trim()),
         pricingType,
-        timeLabel: time,
-        responseTimeMinutes: TIME_CHIP_MINUTES[time] ?? 60,
+        workMinutes,
         note,
       });
-      setSending(false);
       setDone(true);
-      // Auto-dismiss after a beat so the success cue is readable.
-      setTimeout(() => {
-        onClose();
-        setDone(false);
-      }, 1600);
     } catch (error) {
+      setSubmitError(quoteIssue(error));
+    } finally {
       setSending(false);
-      setSubmitError(isWriteCapacityError(error) ? writeCapacityCopy[lang] : L.failed);
     }
   };
 
@@ -253,7 +279,7 @@ function BiddingModal({
               </p>
             )}
             {/* Price type and currency are explicit before an offer is sent. */}
-            <fieldset>
+            <fieldset disabled={sending}>
               <legend
                 className="text-slate-600 dark:text-slate-300 mb-2"
                 style={{ fontSize: '13px', fontWeight: 600 }}
@@ -295,7 +321,8 @@ function BiddingModal({
               >
                 <input
                   id="bid-price-input"
-                  disabled={!pricingAvailable}
+                  disabled={!pricingAvailable || sending}
+                  maxLength={32}
                   type="text"
                   inputMode="decimal"
                   autoComplete="off"
@@ -326,34 +353,31 @@ function BiddingModal({
               </p>
             </div>
 
-            {/* Time chips */}
-            <div>
-              <p
-                className="text-slate-600 dark:text-slate-300 mb-2"
-                style={{ fontSize: '13px', fontWeight: 600 }}
-              >
+            <fieldset disabled={sending}>
+              <legend className="text-sm font-semibold text-slate-700 dark:text-slate-200 mb-2">
                 {L.timeLabel}
-              </p>
-              <div className="flex flex-wrap gap-2">
-                {TIME_CHIPS.map((chip, i) => {
-                  const label = lang === 'ar' ? TIME_CHIPS_AR[i] : chip;
-                  return (
-                    <button
-                      key={chip}
-                      onClick={() => setTime(chip)}
-                      className={`px-3 py-2 rounded-xl border-2 transition-all active:scale-95 ${
-                        time === chip
-                          ? 'bg-blue-600 border-blue-600 text-white shadow-md shadow-blue-200'
-                          : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-600 text-slate-600 dark:text-slate-300'
-                      }`}
-                      style={{ fontSize: '12px', fontWeight: 600 }}
-                    >
-                      {label}
-                    </button>
-                  );
-                })}
+              </legend>
+              <div className="grid grid-cols-3 gap-2">
+                {WORK_MINUTES.map((minutes) => (
+                  <button
+                    key={minutes}
+                    type="button"
+                    aria-pressed={workMinutes === minutes}
+                    onClick={() => setWorkMinutes(minutes)}
+                    className={`min-h-11 px-2 py-2 text-sm font-semibold rounded-xl border-2 transition-colors active:scale-95 ${
+                      workMinutes === minutes
+                        ? 'bg-blue-600 border-blue-600 text-white'
+                        : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-600 text-slate-600 dark:text-slate-300'
+                    }`}
+                  >
+                    {formatWorkDuration(minutes, lang)}
+                  </button>
+                ))}
               </div>
-            </div>
+              {pricingType === 'HOURLY' && (
+                <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">{L.hourlyHint}</p>
+              )}
+            </fieldset>
 
             {/* Note */}
             <div>
@@ -364,6 +388,7 @@ function BiddingModal({
                 {L.noteLabel}
               </p>
               <textarea
+                disabled={sending}
                 value={note}
                 aria-label={L.noteLabel}
                 maxLength={1024}
@@ -389,9 +414,9 @@ function BiddingModal({
             {/* Submit */}
             <button
               onClick={handleSubmit}
-              disabled={invalidNote || !pricingAvailable || !price || !time || sending}
+              disabled={cannotSubmit}
               className={`w-full flex items-center justify-center gap-2 py-4 rounded-2xl transition-all active:scale-95 ${
-                invalidNote || !price || !time
+                cannotSubmit
                   ? 'bg-slate-200 dark:bg-slate-700 text-slate-400 cursor-not-allowed'
                   : 'bg-blue-600 text-white shadow-lg shadow-blue-300/40'
               }`}
@@ -416,7 +441,17 @@ function BiddingModal({
                 className="text-red-600 dark:text-red-400 text-center"
                 style={{ fontSize: '12px', fontWeight: 600 }}
               >
-                {submitError}
+                {L[submitError]}{' '}
+                {submitError === 'workArea' && (
+                  <Link className="underline" to="/provider/profile/work-area">
+                    {lang === 'ar' ? 'مراجعة منطقة العمل' : 'Review work area'}
+                  </Link>
+                )}
+                {submitError === 'duplicate' && (
+                  <Link className="underline" to="/provider/bids">
+                    {lang === 'ar' ? 'عروضي' : 'My bids'}
+                  </Link>
+                )}
               </p>
             )}
           </div>
@@ -483,7 +518,9 @@ function JobDetailOverlay({
               className="w-12 h-12 rounded-2xl flex items-center justify-center flex-shrink-0 border-2 border-white shadow-md"
               style={{ background: color }}
             >
-              <span style={{ fontSize: '22px', lineHeight: 1 }}>{req.serviceIcon}</span>
+              <span style={{ fontSize: '22px', lineHeight: 1 }}>
+                <ServiceArtwork slug={req.categorySlug} size={32} />
+              </span>
             </div>
             <div className="min-w-0">
               <p
@@ -916,15 +953,8 @@ export function LiveJobsScreen() {
     standardTag: lang === 'ar' ? 'عادي' : 'Standard',
   };
 
-  // Real submit. The mutation wraps the /v1/provider/bids POST;
-  // it throws on failure so the modal can surface the safe error
-  // copy. We deliberately do NOT close the modal on UNKNOWN failures
-  // — the user may correct the input and retry. On 409 (the
-  // backend's "you already have an active bid on this request"
-  // invariant from provider-bids.service.ts:78) we close the modal,
-  // toast a friendly message, and refresh the bids list so the
-  // caller's My Bids screen reflects the existing bid without
-  // forcing a manual refetch.
+  const mapControlsVisible = !sheetOpen && !detailReq && !biddingReq;
+  const closeQuote = useCallback(() => setBiddingReq(null), []);
   const handleBidSubmit = async (input: BidFormSubmission) => {
     if (
       !biddingReq ||
@@ -933,36 +963,17 @@ export function LiveJobsScreen() {
     ) {
       throw new Error('The request quote currency is unavailable');
     }
-    try {
-      // K02 — the decimal exactly as typed plus the currency the form showed;
-      // the server converts it once and owns the stored unit.
-      await submitBidMutation.mutateAsync({
-        requestId: biddingReq.id,
-        amountDecimal: input.amountDecimal,
-        currency: biddingReq.currency,
-        pricingType: input.pricingType,
-        note: input.note ? input.note : null,
-        responseTimeMinutes: input.responseTimeMinutes,
-      });
-      setBiddingReq(null);
-    } catch (err) {
-      const status = (err as AxiosError | undefined)?.response?.status;
-      if (status === 409) {
-        toast.error(
-          lang === 'ar'
-            ? 'لقد قدّمت عرضاً بالفعل على هذا الطلب.'
-            : 'You have already placed a bid on this request.',
-        );
-        setBiddingReq(null);
-      } else {
-        // Re-throw so the modal can render its existing inline error
-        // copy for genuine validation / network failures.
-        throw err;
-      }
-    }
+    await submitBidMutation.mutateAsync({
+      requestId: biddingReq.id,
+      amountDecimal: input.amountDecimal,
+      currency: biddingReq.currency,
+      pricingType: input.pricingType,
+      note: input.note.trim() || null,
+      // Preserve the established wire field for estimated work duration.
+      responseTimeMinutes: input.workMinutes,
+    });
   };
 
-  const mapControlsVisible = !sheetOpen && !detailReq && !biddingReq;
   return (
     // Clip emerging sheets without creating a scroll container. Focusing a
     // note while the sheet enters must never scroll the entire workspace.
@@ -1301,7 +1312,7 @@ export function LiveJobsScreen() {
                       >
                         <div className="flex items-start gap-3">
                           <div className="w-12 h-12 rounded-2xl bg-blue-100 dark:bg-blue-900/30 flex items-center justify-center flex-shrink-0 text-2xl">
-                            {req.serviceIcon}
+                            <ServiceArtwork slug={req.categorySlug} size={32} />
                           </div>
                           <div className="flex-1 min-w-0">
                             <div className="flex items-center gap-2 flex-wrap mb-0.5">
@@ -1447,8 +1458,9 @@ export function LiveJobsScreen() {
       <AnimatePresence>
         {biddingReq && !availableRequestsQuery.accessLost && (
           <BiddingModal
+            key={biddingReq.id}
             request={biddingReq}
-            onClose={() => setBiddingReq(null)}
+            onClose={closeQuote}
             onSubmit={handleBidSubmit}
           />
         )}

@@ -469,3 +469,24 @@ describe('the equipment catalogue', () => {
     );
   });
 });
+
+describe('archive specialty', () => {
+  it('preserves the row and audits removal', async () => {
+    const h = build([row({ id: 'repair', isLeaf: true })], { holders: { repair: 2 } });
+    await h.service.archiveCategory('admin', 'repair');
+    expect(h.rows.get('repair')).toMatchObject({ isActive: false, deletedAt: expect.any(Date) });
+    expect(h.audit.record).toHaveBeenCalledWith(
+      expect.objectContaining({
+        adminUserId: 'admin',
+        metadata: expect.objectContaining({ categoryId: 'repair' }),
+      }),
+      expect.anything(),
+    );
+  });
+  it('rejects groups and missing records', async () => {
+    const h = build([row({ id: 'group', isLeaf: false })]);
+    for (const id of ['group', 'missing'])
+      await expect(h.service.archiveCategory('admin', id)).rejects.toThrow();
+    expect(h.serviceCategory.update).not.toHaveBeenCalled();
+  });
+});

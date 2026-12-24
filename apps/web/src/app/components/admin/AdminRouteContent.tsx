@@ -15,6 +15,7 @@ import { directoryReturn, type AdminRoute } from './admin-routes';
 import { useAuth } from '../../../lib/auth-provider';
 
 // Load each operational area only when selected.
+const Catalog = lazy(() => import('./Catalog'));
 const SupportSection = lazy(() =>
   import('./SupportSection').then((module) => ({ default: module.SupportSection })),
 );
@@ -166,6 +167,8 @@ export function AdminRouteContent({ route, desk }: { route: AdminRoute; desk?: D
       ) : (
         <WorkDashboard desk={desk} />
       );
+    case 'catalog':
+      return <Catalog />;
     case 'users':
       return <UsersSection lang={lang} />;
     case 'providers':

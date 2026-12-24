@@ -534,9 +534,25 @@ test('all services are available and a mixed electrical request keeps its detail
   });
   const account = await customer(context, page, 'ar');
   const grid = page.getByTestId('service-categories-grid');
-  for (const specialty of SERVICE_SPECIALTIES) {
-    await expect(grid.getByRole('button', { name: specialty.labelAr, exact: true })).toBeVisible();
+  const pages = page.getByRole('navigation', { name: 'صفحات الخدمات' });
+  await expect(pages).toBeVisible();
+  const total = Number(await pages.getByRole('button').last().textContent());
+  const seen = new Set<string>();
+  let electricalPage = 1;
+  for (let n = 1; n <= total; n++) {
+    await pages.getByRole('button', { name: 'صفحة ' + n, exact: true }).click();
+    const tiles = grid.getByRole('button');
+    expect(await tiles.count()).toBeLessThanOrEqual(10);
+    for (const tile of await tiles.all()) {
+      await expect(tile).toBeVisible();
+      const label = (await tile.innerText()).trim();
+      seen.add(label);
+      if (label === 'الكهرباء') electricalPage = n;
+    }
   }
+  for (const specialty of SERVICE_SPECIALTIES)
+    expect(seen.has(specialty.labelAr), specialty.slug).toBe(true);
+  await pages.getByRole('button', { name: 'صفحة ' + electricalPage, exact: true }).click();
   await grid.getByRole('button', { name: 'الكهرباء', exact: true }).click();
   await page.getByLabel(copy.ar.workType, { exact: true }).selectOption('repair');
   await expect(

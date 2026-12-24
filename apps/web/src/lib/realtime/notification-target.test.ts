@@ -35,7 +35,8 @@ describe('resolveNotificationTarget — BID', () => {
     expect(target).toEqual({
       kind: 'seeker-request-bids',
       requestId: 'req-CORRECT',
-      deepLink: '/home/requests/req-CORRECT/bids',
+      bidId: 'bid-XXX',
+      deepLink: '/home/requests/req-CORRECT/bids/bid-XXX',
     });
   });
 

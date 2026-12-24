@@ -81,6 +81,7 @@ test('module failure shows recovery and Retry loads the application', async ({ p
 });
 
 test('the public selector renders when the API is unavailable', async ({ page }) => {
+  await page.addInitScript(() => window.localStorage.setItem('hsm.lang', 'en'));
   await page.route('**/v1/auth/**', (route) => route.abort());
   const errors: string[] = [];
   const credentialRequests: string[] = [];

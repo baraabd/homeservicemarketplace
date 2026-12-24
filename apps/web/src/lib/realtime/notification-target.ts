@@ -34,7 +34,7 @@ export type NotificationTarget =
   | { kind: 'dispute-detail'; disputeId: string; deepLink: string }
   // Seeker overlays. `id` is the resourceId; the overlay router maps
   // it to the appropriate React Query detail.
-  | { kind: 'seeker-request-bids'; requestId: string; deepLink: string }
+  | { kind: 'seeker-request-bids'; requestId: string; bidId?: string; deepLink: string }
   | { kind: 'seeker-request-detail'; requestId: string; deepLink: string }
   | { kind: 'seeker-booking-detail'; bookingId: string; deepLink: string }
   | { kind: 'seeker-conversation'; conversationId: string; deepLink: string }
@@ -127,11 +127,16 @@ export function resolveNotificationTarget(
       };
     }
     const requestId = metaString(meta, 'requestId');
-    if (requestId) {
+    if (requestId && /^[a-zA-Z0-9_-]{1,128}$/.test(requestId)) {
+      const bidId =
+        type === 'BID_RECEIVED' && resourceId && /^[a-zA-Z0-9_-]{1,128}$/.test(resourceId)
+          ? resourceId
+          : undefined;
       return {
         kind: 'seeker-request-bids',
         requestId,
-        deepLink: `/home/requests/${requestId}/bids`,
+        bidId,
+        deepLink: `/home/requests/${requestId}/bids${bidId ? '/' + bidId : ''}`,
       };
     }
     return null;

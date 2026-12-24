@@ -138,11 +138,17 @@ describe('seeker surfaces show only what the server holds', () => {
     const container = await screen.findByTestId('service-categories-grid');
     expect(container).toHaveClass('grid-cols-2');
     const grid = within(container);
-    await waitFor(() => expect(grid.getAllByRole('button')).toHaveLength(24));
+    await waitFor(() => expect(grid.getAllByRole('button')).toHaveLength(10));
     const artwork = new Set<string>();
     for (const item of launchCatalog) {
       const label = lang === 'ar' ? item.labelAr : item.labelEn;
       if (item.isLeaf) {
+        if (artwork.size === 10 || artwork.size === 20)
+          fireEvent.click(
+            screen.getByRole('button', {
+              name: (lang === 'ar' ? 'صفحة ' : 'Page ') + (artwork.size / 10 + 1),
+            }),
+          );
         const button = grid.getByRole('button', { name: label });
         expect(button.textContent).toBe(label);
         const icon = button.querySelector<HTMLElement>('[aria-hidden="true"]');
@@ -262,18 +268,36 @@ describe('settings, launcher and admin bell', () => {
     }
   });
 
-  it('launcher: advertises no tracking, payments or analytics', () => {
+  it('launcher advertises offers and bookings without invented prices, tracking or payments', async () => {
+    window.localStorage.setItem('hsm.lang', 'en');
+    mock.onGet('/v1/services').reply(200, { items: launchCatalog });
+    mock.onGet(/\/v1\/(me\/)?directory/).reply(200, { items: [], nextCursor: null });
     render(
-      <MemoryRouter>
-        <LanguageProvider>
-          <AppSelector />
-        </LanguageProvider>
-      </MemoryRouter>,
+      <AuthProvider client={qc}>
+        <MemoryRouter>
+          <LanguageProvider>
+            <AppSelector />
+          </LanguageProvider>
+        </MemoryRouter>
+      </AuthProvider>,
     );
+    expect(await screen.findByTestId('service-plumbing')).toBeInTheDocument();
+    const allTiles = new Map<string, string | null>();
+    for (const page of [1, 2, 3]) {
+      if (page !== 1) fireEvent.click(screen.getByRole('link', { name: 'Page ' + page }));
+      for (const tile of screen.getAllByTestId(/^service-/))
+        allTiles.set(tile.dataset.testid!, tile.textContent);
+    }
+    expect(allTiles.size).toBe(24);
+    for (const item of launchCatalog) {
+      const tile = allTiles.get('service-' + item.slug) ?? null;
+      if (item.isLeaf) expect(tile).toBe(item.labelEn);
+      else expect(tile).toBeNull();
+    }
     for (const literal of ['Track Pro', 'Payments', 'Analytics']) {
       expect(screen.queryByText(literal)).toBeNull();
     }
-    expect(screen.getAllByText('Bookings').length).toBeGreaterThan(0);
+    expect(screen.getByText(/Confirm the right offer and follow the booking/)).toBeInTheDocument();
     // R18 product-truth inventory: no claim of instant cross-app state.
     expect(screen.queryByText('Real-time Ecosystem Flow')).toBeNull();
     expect(screen.queryByText('Connected State')).toBeNull();

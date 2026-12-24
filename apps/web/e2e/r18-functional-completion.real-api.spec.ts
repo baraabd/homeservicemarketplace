@@ -394,12 +394,15 @@ test.describe.serial('R18 cross-role lifecycle — real browsers, API and Postgr
     await seekerPage.goto(`${BASE_URL}/home`);
     const card = seekerPage.getByTestId('lead-card').first();
     await card.click();
-    const book = seekerPage.getByRole('button', { name: 'Book Now' });
+    const book = seekerPage.getByRole('button', { name: 'Review offer' });
     await expect(book).toHaveCount(1);
     const accepted = seekerPage.waitForResponse(
       isCall('POST', `${REAL_API}/v1/me/requests/${requestId}/bids/${bidId}/accept`),
     );
     await book.click();
+    const review = seekerPage.getByRole('alertdialog', { name: 'Review offer' });
+    await expect(review.getByText('fixed price', { exact: false })).toBeVisible();
+    await review.getByRole('button', { name: 'Accept offer and confirm booking' }).click();
     const acceptHttp = await accepted;
     expect(acceptHttp.status(), await acceptHttp.text()).toBe(200);
     const accept = (await acceptHttp.json()) as {
@@ -629,10 +632,13 @@ test.describe.serial('R18 cross-role lifecycle — real browsers, API and Postgr
     expect(reputation.reviewCount).toBe(1);
     expect(Number(reputation.ratingAvg)).toBe(5);
 
-    // Reload closes the in-memory detail overlay. Reopen it from the persisted
-    // Completed Posts list and assert fresh HTTP data as well as the rendered
-    // review and rating, instead of requiring overlay state to survive reload.
+    // A completed booking now owns its URL. Verify both reload and profile re-entry.
+    await expect(seekerPage).toHaveURL(BASE_URL + '/home/bookings/' + bookingId);
     await seekerPage.reload();
+    await expect(seekerPage.getByTestId('booking-review-saved-comment')).toHaveText(
+      'R18: punctual and tidy',
+    );
+    await seekerPage.goto(BASE_URL + '/home/profile');
     await openReviewedBooking(seekerPage, bookingId, provider.profileId);
 
     // Fresh browser contexts, fresh real logins: everything is the server's.

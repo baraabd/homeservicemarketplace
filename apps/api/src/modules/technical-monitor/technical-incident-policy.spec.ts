@@ -33,6 +33,10 @@ describe('technical incident privacy and deferral policy', () => {
   });
   it.each([
     ['/v1/guest-funnel', '/v1/guest-funnel'],
+    [
+      '/v1/admin/catalog/categories/private-category/archive',
+      '/v1/admin/catalog/categories/:id/archive',
+    ],
     ['/v1/admin/analytics/guest-funnel', '/v1/admin/analytics/guest-funnel'],
     ['/v1/admin/verification/scan-settings', '/v1/admin/verification/scan-settings'],
     ['/v1/admin/verification/scan-settings/test', '/v1/admin/verification/scan-settings/test'],
