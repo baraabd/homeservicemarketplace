@@ -945,7 +945,7 @@ describe('dispatchRealtimeSideEffects', () => {
     // wants to land on when they see "new bid received"). The
     // critical regression (never use bidId as requestId) still holds
     // — the routed path uses metadata.requestId, not resourceId.
-    expect(navSpy).toHaveBeenCalledWith('/home/requests/req-correct/bids');
+    expect(navSpy).toHaveBeenCalledWith('/home/requests/req-correct/bids/bid-9');
   });
 
   // ─── Sprint 7.14 — toast View converges with the in-app overlay ───

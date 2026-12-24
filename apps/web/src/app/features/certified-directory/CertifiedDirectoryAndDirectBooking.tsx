@@ -2,32 +2,18 @@ import { useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { ArrowLeft, BadgeCheck, Clock3, LockKeyhole, MapPin, Search, Star } from 'lucide-react';
-import type {
-  CertifiedDirectoryPage,
-  CertifiedDirectoryProfile,
-  CertifiedProvider,
-  PublicDirectoryListing,
-} from '@homeservicemarketplace/contracts';
+import type { CertifiedDirectoryProfile } from '@homeservicemarketplace/contracts';
 import { api } from '../../../lib/api';
 import { useAuth } from '../../../lib/auth-provider';
 import { publicMediaCrossOrigin, resolveMediaUrl } from '../../../lib/media-url';
 import { useLang, LangToggle } from '../../i18n/LanguageContext';
 import { PublishedReviews } from '../bid-provider/PublishedReviews';
-import { publicDirectoryPath } from './directory-paths';
+import { directoryAccess, fetchDirectoryPage, type Listing } from './directory-data';
 import { useRootContext } from '../../Root';
-
-type Listing = PublicDirectoryListing | CertifiedProvider;
 
 function useDirectoryAccess() {
   const { user } = useAuth();
-  const guest = !user;
-  return {
-    guest,
-    user,
-    directory: guest ? publicDirectoryPath : '/home/directory',
-    endpoint: guest ? '/v1/directory' : '/v1/me/directory',
-    scope: guest ? 'guest' : 'seeker',
-  };
+  return { user, ...directoryAccess(Boolean(user)) };
 }
 
 function PublicImage({
@@ -159,7 +145,8 @@ function Retry({ onClick }: { onClick: () => void }) {
 function DirectoryList() {
   const { lang } = useLang();
   const ar = lang === 'ar';
-  const { user, guest, directory, endpoint, scope } = useDirectoryAccess();
+  const access = useDirectoryAccess();
+  const { user, guest, directory, scope } = access;
   const [params, setParams] = useSearchParams();
   const group = params.get('group') === 'workshops' ? 'workshops' : 'craftsmen';
   const city = params.get('city')?.trim() || '';
@@ -167,14 +154,8 @@ function DirectoryList() {
   const pages = useInfiniteQuery({
     queryKey: [scope, 'certified-directory', user?.id, group, city, lang],
     initialPageParam: undefined as string | undefined,
-    queryFn: async ({ signal, pageParam }) =>
-      (
-        await api.get<CertifiedDirectoryPage<Listing>>(endpoint, {
-          withCredentials: !guest,
-          signal,
-          params: { group, locale: lang, city: city || undefined, cursor: pageParam },
-        })
-      ).data,
+    queryFn: ({ signal, pageParam }) =>
+      fetchDirectoryPage(access, { group, locale: lang, city, cursor: pageParam }, signal),
     getNextPageParam: (last, _pages, _pageParam, seen) =>
       last.nextCursor && !seen.includes(last.nextCursor) ? last.nextCursor : undefined,
     staleTime: 0,
@@ -248,8 +229,8 @@ function DirectoryList() {
           >
             {item.directBookingEnabled && !guest
               ? ar
-                ? 'عرض الملف والحجز المباشر'
-                : 'View profile & request directly'
+                ? 'عرض الملف وطلب سعر خاص'
+                : 'View profile and request a private quote'
               : ar
                 ? 'عرض الملف'
                 : 'View profile'}
@@ -310,12 +291,12 @@ function DirectoryProfile({ handle }: { handle: string }) {
         <section className={card}>
           <h2 className="inline-flex items-center gap-2 font-bold">
             <LockKeyhole size={17} aria-hidden="true" />
-            {ar ? 'حجز مباشر' : 'Direct booking'}
+            {ar ? 'عرض سعر خاص' : 'Private quote'}
           </h2>
           <p className="text-sm leading-6">
             {ar
-              ? 'يصل طلبك لهذا المهني وحده. تؤكد الحجز بعد مراجعة السعر، وتدفع له نقدًا دون عمولة.'
-              : 'Only this provider receives your request. Review their price before confirming. Pay them in cash with no commission.'}
+              ? 'يصل طلبك لهذا المهني وحده. يتأكد الحجز عند قبولك عرضه.'
+              : 'Only this professional receives your request. Your booking is confirmed when you accept their quote.'}
           </p>
           {guest && item.availability !== 'full' && (
             <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-950">
@@ -352,15 +333,15 @@ function DirectoryProfile({ handle }: { handle: string }) {
           >
             {guest
               ? ar
-                ? 'إعداد طلب خاص'
-                : 'Prepare private request'
+                ? 'إعداد طلب عرض خاص'
+                : 'Prepare a private quote request'
               : item.availability === 'queue'
                 ? ar
-                  ? 'طلب الدور التالي'
-                  : 'Request next slot'
+                  ? 'طلب عرض للدور التالي'
+                  : 'Request a quote for the next slot'
                 : ar
-                  ? 'طلب حجز مباشر'
-                  : 'Request direct booking'}
+                  ? 'طلب عرض سعر خاص'
+                  : 'Request a private quote'}
           </button>
         </section>
       )}

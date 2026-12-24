@@ -1,6 +1,7 @@
 import { trackGuestStep } from '../../../lib/seeker/guest-funnel';
 import { lazy, useEffect, useRef, useState } from 'react';
-import { Navigate, Outlet, useLocation, useNavigate } from 'react-router';
+import { CUSTOMER_ROUTES } from '../../components/home/home-paths';
+import { generatePath, Navigate, Outlet, useLocation, useNavigate } from 'react-router';
 import { FilePenLine, Trash2 } from 'lucide-react';
 import { useAuth } from '../../../lib/auth-provider';
 import { isTechnicalOnlySession } from '../../../lib/technical-access';
@@ -241,6 +242,14 @@ export default function ExploreLayout() {
                     );
                   }
                 },
+              }}
+              onViewRequest={(requestId) => {
+                // Keep the verified editor mounted until the protected route takes over.
+                // Clearing it first would let the signed-in redirect win the navigation.
+                draft.pause();
+                navigate(generatePath(CUSTOMER_ROUTES.bids, { requestId, bidId: null }), {
+                  replace: true,
+                });
               }}
               onClose={() => {
                 draft.pause();

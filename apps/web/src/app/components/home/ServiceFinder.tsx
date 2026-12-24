@@ -1,3 +1,4 @@
+import { useRequestEntry } from '../../features/landing/request-entry';
 import { Link } from 'react-router';
 import type { RootContext } from '../../Root';
 import { ArrowRight, ChevronRight, Sparkles, X } from 'lucide-react';
@@ -33,9 +34,10 @@ export function ServiceFinder({
   guest = false,
 }: ServiceFinderProps) {
   const { lang, t } = useLang();
+  useRequestEntry(onServiceSelect, canPost);
   const catalog = useServiceCategories();
   const specialties = (catalog.data ?? []).filter((category) => category.isLeaf);
-  const matches = guest ? matchServices(specialties, search) : specialties;
+  const matches = matchServices(specialties, search);
   const results = matches.length > 0 ? matches : specialties;
   const ar = lang === 'ar';
   return (
@@ -125,7 +127,7 @@ export function ServiceFinder({
           </div>
         )}
         {catalog.isSuccess && specialties.length === 0 && <p role="status">{t('servicesEmpty')}</p>}
-        {guest && specialties.length > 0 && search.trim() && (
+        {specialties.length > 0 && search.trim() && (
           <p className="mb-3 text-sm text-slate-600 dark:text-slate-300" role="status">
             {matches.length
               ? (lang === 'ar' ? 'خدمات مطابقة' : 'Matching services') + ' (' + matches.length + ')'
@@ -134,7 +136,10 @@ export function ServiceFinder({
                 : 'No matches. Browse all services or continue with your description.'}
           </p>
         )}
-        <div className="grid grid-cols-2 gap-3" data-testid="service-categories-grid">
+        <div
+          className="grid grid-cols-2 md:grid-cols-3 gap-3"
+          data-testid="service-categories-grid"
+        >
           {results.map((c) => {
             const label = lang === 'ar' ? c.labelAr : c.labelEn;
             return (
@@ -144,8 +149,7 @@ export function ServiceFinder({
                 label={label}
                 iconBg={iconBackgrounds.get(c.slug) ?? 'bg-slate-100'}
                 onClick={() => {
-                  if (guest && search.trim())
-                    onServiceSelect(label, c.id, undefined, search.trim());
+                  if (search.trim()) onServiceSelect(label, c.id, undefined, search.trim());
                   else onServiceSelect(label, c.id);
                 }}
               />

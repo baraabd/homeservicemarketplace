@@ -1,5 +1,7 @@
 import { createBrowserRouter, redirect } from 'react-router';
+import { appEntry } from './features/landing/app-destinations';
 import { Root } from './Root';
+import { CUSTOMER_ROUTES } from './components/home/home-paths';
 import { RequireAuth, RequireAdmin, RequireTechnical, GuestOnly } from '../lib/route-guards';
 import { lazyPage } from './lazy-page';
 
@@ -135,6 +137,7 @@ const ManualPaymentPage = lazyPage(() =>
 // container the Root layout enforces. Unauthenticated visitors get
 // /login themed Admin + returnTo=/admin; authenticated non-admins see
 // the AdminAccessRequired surface; admins see the dashboard.
+const installedEntry = appEntry(import.meta.env.VITE_APP_SURFACE);
 export const router = createBrowserRouter([
   { path: 'technical/login', Component: TechnicalLoginPage },
   {
@@ -159,7 +162,9 @@ export const router = createBrowserRouter([
     path: '/',
     Component: Root,
     children: [
-      { index: true, loader: () => redirect('/select') },
+      installedEntry
+        ? { index: true, loader: () => redirect(installedEntry) }
+        : { index: true, Component: AppSelector },
 
       // ── Public ──────────────────────────────────────────────────────
       { path: 'select', Component: AppSelector },
@@ -209,6 +214,7 @@ export const router = createBrowserRouter([
             handle: { standalone: true },
           },
           { path: 'home', Component: HomePage },
+          ...Object.values(CUSTOMER_ROUTES).map((path) => ({ path, Component: HomePage })),
           { path: 'home/directory', Component: CertifiedDirectoryPage },
           { path: 'home/directory/:handle', Component: CertifiedDirectoryPage },
           { path: 'home/bookings', Component: HomePage },

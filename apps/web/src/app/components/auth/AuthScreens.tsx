@@ -100,6 +100,7 @@ export function LoginScreen({
       ? loginError.messages[lang]
       : null;
   const showTechnicalEntry = experience.id === 'admin' && !challenge && !teamSignIn;
+  const brand = lang === 'ar' && experience.brand.ar ? experience.brand.ar : experience.brand;
   const teamSignInLabel = lang === 'ar' ? 'دخول الفريق التقني' : 'Technical team sign-in';
   const [challengeIdentity, setChallengeIdentity] = useState('');
   const [expiresAt, setExpiresAt] = useState<number | undefined>();
@@ -324,7 +325,9 @@ export function LoginScreen({
             className={`absolute top-5 start-5 flex min-h-11 items-center gap-1.5 bg-white hover:bg-slate-50 active:scale-95 transition-all rounded-xl px-3 py-2 border border-white/20 ${experience.classes.accentText}`}
           >
             <ArrowLeft size={14} className="rtl:rotate-180" />
-            <span style={{ fontSize: '12px', fontWeight: 600 }}>Apps</span>
+            <span style={{ fontSize: '12px', fontWeight: 600 }}>
+              {lang === 'ar' ? 'التطبيقات' : 'Apps'}
+            </span>
           </button>
 
           <div
@@ -333,22 +336,17 @@ export function LoginScreen({
             <div
               className={`w-16 h-16 rounded-2xl bg-white/20 border border-white/30 flex items-center justify-center mb-4 shadow-xl ${experience.heroShadow}`}
             >
-              <svg
-                width="28"
-                height="28"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z" />
-              </svg>
+              <img
+                src="/bamrak/mark.svg"
+                className="rounded-xl bg-white p-1"
+                width="50"
+                height="50"
+                alt=""
+              />
             </div>
-            <h1 style={{ fontSize: '28px', fontWeight: 800 }}>{experience.brand.title}</h1>
+            <h1 style={{ fontSize: '28px', fontWeight: 800 }}>{brand.title}</h1>
             <p className="mt-1" style={{ fontSize: '13px' }}>
-              {experience.brand.subtitle}
+              {brand.subtitle}
             </p>
             {showTechnicalEntry && (
               <Link

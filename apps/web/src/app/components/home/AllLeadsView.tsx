@@ -3,7 +3,6 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
-  Filter,
   Plus,
   Wrench,
   Zap,
@@ -51,8 +50,8 @@ const STATUS_CONFIG: Record<
     text: 'text-amber-700',
   },
   active: {
-    en: 'In Progress',
-    ar: 'جارٍ التنفيذ',
+    en: 'Active',
+    ar: 'نشط',
     dot: 'bg-blue-500',
     badge: 'bg-blue-50 border-blue-200',
     text: 'text-blue-700',
@@ -78,7 +77,6 @@ interface AllLeadsViewProps {
   leads: LeadCardProps[];
   isVisible: boolean;
   onBack: () => void;
-  onOpenBids: (lead: LeadCardProps) => void;
   onOpenDetail: (lead: LeadCardProps) => void;
   onPostNew?: () => void;
   pagination?: Omit<JobListPaginationProps, 'kind' | 'lang' | 'itemCount' | 'itemSelector'>;
@@ -87,14 +85,13 @@ interface AllLeadsViewProps {
   onRetry?: () => void;
 }
 
-type FilterKey = 'all' | 'pending' | 'active' | 'completed';
+type FilterKey = 'all' | LeadStatus;
 
 // ─────────────────────────────────────────────────────────────────────────────
 export function AllLeadsView({
   leads,
   isVisible,
   onBack,
-  onOpenBids,
   onOpenDetail,
   onPostNew,
   pagination,
@@ -111,17 +108,10 @@ export function AllLeadsView({
     { key: 'active', en: 'Active', ar: 'نشط' },
     { key: 'pending', en: 'Pending', ar: 'قيد الانتظار' },
     { key: 'completed', en: 'Completed', ar: 'مكتملة' },
+    { key: 'cancelled', en: 'Cancelled', ar: 'ملغاة' },
   ];
 
   const filtered = filter === 'all' ? leads : leads.filter((l) => l.status === filter);
-
-  const handleTap = (lead: LeadCardProps) => {
-    if (lead.status === 'pending') {
-      onOpenBids(lead);
-    } else {
-      onOpenDetail(lead);
-    }
-  };
 
   return (
     <div
@@ -141,6 +131,8 @@ export function AllLeadsView({
       <div className="flex-shrink-0 bg-white border-b border-slate-100 shadow-sm">
         <div className="flex items-center gap-3 px-4 py-3.5">
           <button
+            type="button"
+            aria-label={lang === 'ar' ? 'رجوع' : 'Back'}
             onClick={onBack}
             className="w-9 h-9 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-center active:scale-90 transition-all flex-shrink-0"
           >
@@ -160,10 +152,6 @@ export function AllLeadsView({
               {pagination?.hasMore ? '+' : ''} {lang === 'ar' ? 'طلب' : 'requests'}
             </p>
           </div>
-
-          <button className="w-9 h-9 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-center active:scale-90 transition-all">
-            <Filter size={16} className="text-slate-600" />
-          </button>
         </div>
 
         {/* Filter chips */}
@@ -175,6 +163,7 @@ export function AllLeadsView({
             return (
               <button
                 key={f.key}
+                aria-pressed={active}
                 onClick={() => setFilter(f.key)}
                 className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl border flex-shrink-0 transition-all active:scale-95 ${
                   active
@@ -233,7 +222,7 @@ export function AllLeadsView({
                 <button
                   key={lead.id}
                   data-testid={`request-row-${lead.id}`}
-                  onClick={() => handleTap(lead)}
+                  onClick={() => onOpenDetail(lead)}
                   className="w-full bg-white rounded-3xl border border-slate-100 shadow-sm p-4 flex items-start gap-4 active:scale-[0.98] transition-all cursor-pointer text-start"
                 >
                   {/* Icon */}

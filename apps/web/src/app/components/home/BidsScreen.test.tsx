@@ -18,15 +18,16 @@ import type { LeadCardProps } from './LeadCard';
 
 function renderScreen(
   lead: LeadCardProps,
-  onBookBid: (name: string, bookingId: string) => void = () => {},
+  onBookBid: (name: string, bookingId: string, queued?: boolean) => void = () => {},
   onOpenChat?: (target: { conversationId: string }) => void,
   startCall = vi.fn(),
+  navigation: { focusedBidId?: string; onManageRequest?: () => void } = {},
 ) {
   // Fresh QueryClient per test so React Query state never leaks.
   const qc = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
-  return render(
+  const view = render(
     <QueryClientProvider client={qc}>
       <VoiceCallContext.Provider
         value={{ available: true, supported: true, busy: false, startCall }}
@@ -34,6 +35,7 @@ function renderScreen(
         <LanguageProvider>
           <EcosystemProvider>
             <BidsScreen
+              {...navigation}
               lead={lead}
               onBack={() => {}}
               onBookBid={onBookBid}
@@ -44,6 +46,7 @@ function renderScreen(
       </VoiceCallContext.Provider>
     </QueryClientProvider>,
   );
+  return { ...view, client: qc };
 }
 
 const LEAD: LeadCardProps = {
@@ -58,6 +61,7 @@ const BID_OMAR = {
   requestId: 'req-test-1',
   amount: 35,
   currency: 'USD',
+  amountScale: 2,
   pricingType: 'HOURLY' as const,
   note: null,
   status: 'PENDING' as const,
@@ -97,13 +101,135 @@ const BID_KHALID = {
 
 let mock: MockAdapter;
 beforeEach(() => {
+  window.localStorage.setItem('hsm.lang', 'en');
   mock = new MockAdapter(api);
 });
 afterEach(() => {
   mock.restore();
 });
 
+async function confirmBooking() {
+  fireEvent.click(await screen.findByRole('button', { name: 'Review offer' }));
+  expect(mock.history.post).toHaveLength(0);
+  const review = within(await screen.findByRole('alertdialog', { name: 'Review offer' }));
+  fireEvent.click(review.getByRole('button', { name: 'Accept offer and confirm booking' }));
+}
+
 describe('BidsScreen', () => {
+  it('disables confirmation if a refresh removed the offer being reviewed', async () => {
+    const path = '/v1/me/requests/req-test-1/bids';
+    mock.onGet(path).replyOnce(200, { items: [BID_OMAR] });
+    mock.onGet(path).reply(200, { items: [BID_KHALID] });
+    const { client } = renderScreen(LEAD);
+    fireEvent.click(await screen.findByRole('button', { name: 'Review offer' }));
+    const dialog = within(await screen.findByRole('alertdialog'));
+    await client.invalidateQueries();
+    expect(await dialog.findByRole('alert')).toHaveTextContent('no longer available');
+    expect(dialog.getByRole('button', { name: 'Accept offer and confirm booking' })).toBeDisabled();
+    expect(mock.history.post).toHaveLength(0);
+  });
+
+  it('reviews a provider’s fixed quote in Arabic with the estimated duration and queue notice', async () => {
+    window.localStorage.setItem('hsm.lang', 'ar');
+    mock.onGet('/v1/me/requests/req-test-1/bids').reply(200, {
+      items: [{ ...BID_OMAR, currency: 'SYP', pricingType: 'FIXED', responseTimeMinutes: 30 }],
+    });
+    renderScreen(LEAD);
+    fireEvent.click(await screen.findByRole('button', { name: 'مراجعة العرض' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'مراجعة العرض' });
+    expect(dialog).toHaveAttribute('dir', 'rtl');
+    expect(dialog).toHaveTextContent('مدة التنفيذ المتوقّعة · 30 دقيقة');
+    expect(dialog).toHaveTextContent('سعر ثابت');
+    expect(dialog).toHaveTextContent('قائمة الانتظار');
+    expect(dialog).not.toHaveTextContent('أجرة الساعة');
+    expect(within(dialog).getByRole('button', { name: 'قبول العرض وتأكيد الحجز' })).toBeEnabled();
+    expect(mock.history.post).toHaveLength(0);
+  });
+
+  it('lets the customer review and dismiss the quoted rate without committing or inferring a total', async () => {
+    mock.onGet('/v1/me/requests/req-test-1/bids').reply(200, {
+      items: [{ ...BID_OMAR, amount: 3500, responseTimeMinutes: 120, note: 'Materials excluded' }],
+    });
+    renderScreen(LEAD);
+    const trigger = await screen.findByRole('button', { name: 'Review offer' });
+    expect(screen.getByText('Estimated duration · 2 hours')).toBeVisible();
+    expect(screen.queryByText(/typically responds/i)).toBeNull();
+    fireEvent.click(trigger);
+    const review = within(await screen.findByRole('alertdialog', { name: 'Review offer' }));
+    expect(review.getByText(/USD\s*35.00/)).toBeVisible();
+    expect(review.getByText(/agree to the hourly rate/)).toBeVisible();
+    expect(review.queryByText(/70.00/)).toBeNull();
+    expect(review.getByText('Materials excluded')).toBeVisible();
+    fireEvent.click(review.getByRole('button', { name: 'Back' }));
+    await waitFor(() => expect(trigger).toHaveFocus());
+    expect(mock.history.post).toHaveLength(0);
+  });
+
+  it('compares only matching periods, currencies and verified units, with the basis in every row', async () => {
+    const fixed = { ...BID_KHALID, pricingType: 'FIXED' as const };
+    mock.onGet('/v1/me/requests/req-test-1/bids').reply(200, {
+      items: [
+        BID_OMAR,
+        fixed,
+        { ...fixed, id: 'b-fixed2' },
+        { ...BID_OMAR, id: 'b-hourly2' },
+        { ...fixed, id: 'b-currency', currency: 'SAR' },
+        { ...fixed, id: 'b-scale', amountScale: 0 },
+        { ...fixed, id: 'b-legacy', amountScale: null },
+        { ...fixed, id: 'b-legacy2', amountScale: null },
+      ],
+    });
+    renderScreen(LEAD);
+    expect(await screen.findByText(/matching rate types/)).toBeVisible();
+    expect(screen.getAllByText(/Avg:/)).toHaveLength(2);
+    expect(screen.queryByText(/Best Value/i)).toBeNull();
+    for (const summary of screen.getAllByText('Compare offers (2)')) fireEvent.click(summary);
+    for (const basis of ['fixed price', 'per hour']) {
+      const table = within(screen.getByRole('table', { name: basis + ' · USD' }));
+      expect(table.getAllByText(basis)).toHaveLength(2);
+      expect(table.getByText('Estimated duration')).toBeVisible();
+    }
+  });
+
+  it('reports the returned queue state and does not imply immediate execution', async () => {
+    const bid = { ...BID_OMAR, currency: 'SYP', pricingType: 'FIXED' };
+    mock.onGet('/v1/me/requests/req-test-1/bids').reply(200, { items: [bid] });
+    mock.onPost('/v1/me/requests/req-test-1/bids/b-omar/accept').reply(200, {
+      bid: { ...bid, status: 'ACCEPTED' },
+      booking: { id: 'bk-queued', status: 'SCHEDULED', execution: { state: 'queued' } },
+      requestStatus: 'BID_ACCEPTED',
+    });
+    const booked = vi.fn();
+    renderScreen(LEAD, booked);
+    await confirmBooking();
+    expect(await screen.findByText('Offer accepted. Your booking is in the queue.')).toBeVisible();
+    expect(screen.queryByText('Booking confirmed!')).toBeNull();
+    await waitFor(() => expect(booked).toHaveBeenCalledWith('O. Al-Khalid', 'bk-queued', true), {
+      timeout: 2000,
+    });
+  });
+
+  it('highlights only the linked offer without booking it', async () => {
+    mock.onGet('/v1/me/requests/req-test-1/bids').reply(200, { items: [BID_OMAR, BID_KHALID] });
+    renderScreen(LEAD, undefined, undefined, undefined, { focusedBidId: BID_KHALID.id });
+    await waitFor(() => expect(document.activeElement).toHaveAttribute('aria-current', 'true'));
+    expect(document.activeElement).toHaveTextContent('K. Hassan');
+    expect(mock.history.post).toHaveLength(0);
+  });
+
+  it('offers request management even when the linked quote has been withdrawn', async () => {
+    mock.onGet('/v1/me/requests/req-test-1/bids').reply(200, { items: [] });
+    const onManageRequest = vi.fn();
+    renderScreen(LEAD, undefined, undefined, undefined, {
+      focusedBidId: BID_KHALID.id,
+      onManageRequest,
+    });
+    expect(await screen.findByText('The linked offer is no longer available.')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Request details' }));
+    expect(onManageRequest).toHaveBeenCalledOnce();
+    expect(mock.history.post).toHaveLength(0);
+  });
+
   it('fetches a profile only on demand and keeps a failed read separate from chat and acceptance', async () => {
     const path = '/v1/me/requests/req-test-1/bids';
     mock.onGet(path).reply(200, {
@@ -289,7 +415,7 @@ describe('BidsScreen', () => {
     });
     renderScreen(LEAD);
     expect(await screen.findAllByText('Subscription placement')).toHaveLength(1);
-    fireEvent.click(screen.getByRole('button', { name: /best value/i }));
+    fireEvent.click(screen.getByRole('button', { name: /by price/i }));
     await waitFor(() => expect(screen.queryByText('Subscription placement')).toBeNull());
   });
 
@@ -302,9 +428,7 @@ describe('BidsScreen', () => {
     });
     renderScreen(LEAD);
     await waitFor(() => expect(screen.getAllByText('O. Al-Khalid').length).toBeGreaterThan(0));
-    // The Best Value tab posts sort=price — the second tab in the row.
-    // Disambiguate via role since "Best Value" also appears as a badge.
-    fireEvent.click(screen.getByRole('button', { name: /best value/i }));
+    fireEvent.click(screen.getByRole('button', { name: /by price/i }));
     await waitFor(() => expect(sortsSeen).toContain('price'));
   });
 
@@ -356,8 +480,7 @@ describe('BidsScreen', () => {
     renderScreen(LEAD, bookSpy);
     await waitFor(() => expect(screen.getAllByText('O. Al-Khalid').length).toBeGreaterThan(0));
 
-    // Click Book Now → POST is in flight, NO success overlay yet.
-    fireEvent.click(screen.getByRole('button', { name: /book now/i }));
+    await confirmBooking();
     await waitFor(() => expect(acceptUrl).toBe('/v1/me/requests/req-test-1/bids/b-omar/accept'));
     expect(screen.queryByText(/booking confirmed/i)).toBeNull();
 
@@ -368,7 +491,7 @@ describe('BidsScreen', () => {
     // bidder name AND the new bookingId from the backend response —
     // Sprint 7.5 wires the bookingId so the snackbar can offer a
     // "View booking" action.
-    await waitFor(() => expect(bookSpy).toHaveBeenCalledWith('O. Al-Khalid', 'bk-1'));
+    await waitFor(() => expect(bookSpy).toHaveBeenCalledWith('O. Al-Khalid', 'bk-1', false));
   });
 
   it('shows a friendly CONFLICT message on 409 (already-accepted) — no raw backend error rendered', async () => {
@@ -385,7 +508,7 @@ describe('BidsScreen', () => {
     renderScreen(LEAD);
     await waitFor(() => expect(screen.getAllByText('O. Al-Khalid').length).toBeGreaterThan(0));
 
-    fireEvent.click(screen.getByRole('button', { name: /book now/i }));
+    await confirmBooking();
     await waitFor(() => expect(screen.getByRole('alert')).toBeInTheDocument());
     expect(screen.getByText(/can no longer be accepted/i)).toBeInTheDocument();
     // The raw backend message must never reach the DOM.
@@ -416,7 +539,7 @@ describe('BidsScreen', () => {
     const listCalls = () => mock.history.get.filter((r) => r.url?.endsWith('/bids')).length;
     const before = listCalls();
 
-    fireEvent.click(screen.getByRole('button', { name: /book now/i }));
+    await confirmBooking();
     await waitFor(() => expect(screen.getByRole('alert')).toBeInTheDocument());
     expect(screen.getByText(copy)).toBeInTheDocument();
     // Not the generic "refresh and try again": retrying would not help.
@@ -437,7 +560,7 @@ describe('BidsScreen', () => {
     renderScreen(LEAD);
     await waitFor(() => expect(screen.getAllByText('O. Al-Khalid').length).toBeGreaterThan(0));
 
-    fireEvent.click(screen.getByRole('button', { name: /book now/i }));
+    await confirmBooking();
     await waitFor(() => expect(screen.getByRole('alert')).toBeInTheDocument());
     expect(screen.getByText(/couldn't confirm the booking/i)).toBeInTheDocument();
     expect(screen.queryByText(/PrismaClient/i)).toBeNull();

@@ -15,7 +15,7 @@ export function GuestHeader({ app }: { app: GuestApp }) {
           className="inline-flex min-h-11 items-center gap-1.5 rounded-lg text-base font-extrabold text-slate-900 dark:text-white"
         >
           <ArrowLeft className="rtl:rotate-180" size={18} aria-hidden />
-          {lang === 'ar' ? 'لبّينا' : 'Labbena'}
+          {lang === 'ar' ? 'بأمرك' : 'BAmrak'}
         </Link>
         <div className="flex items-center gap-2">
           <LangToggle />

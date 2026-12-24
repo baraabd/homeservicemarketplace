@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { SYRIAN_REQUEST } from './provider-market-fixtures';
 import { intakeCopy } from '../src/app/features/request-intake/copy';
 import { seedLanguage, stubApi } from './fixtures';
 
@@ -48,6 +49,18 @@ async function prepare(page: Page, channel: 'email' | 'whatsapp' = 'email') {
         roles: ['customer'],
         permissions: [],
         email: 'test@example.com',
+      });
+    if (path === '/v1/me/requests/job-1/bids') return json({ items: [] });
+    if (path === '/v1/me/requests/job-1')
+      return json({
+        ...SYRIAN_REQUEST,
+        id: 'job-1',
+        status: 'OPEN_FOR_BIDS',
+        scheduleType: 'ASAP',
+        addressSnapshot: { ...SYRIAN_REQUEST.location, label: 'Home', line1: 'Building 5' },
+        activeBookingId: null,
+        mediaUrls: [],
+        updatedAt: SYRIAN_REQUEST.createdAt,
       });
     if (path === '/v1/me/requests' && req.method() === 'POST') {
       posts.push(req.postData()!);
@@ -113,6 +126,9 @@ test('guest draft survives reload, returns from OTP, and replays a lost response
   await page.getByTestId('resume-guest-request').click();
   await dialog.getByRole('button', { name: 'Try again' }).click();
   await expect(dialog.getByRole('heading', { name: /job posted/i })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Track request' }).click();
+  await expect(page).toHaveURL(/\/home\/requests\/job-1\/bids$/);
+  await expect(page.getByText('No bids yet')).toBeVisible();
   expect(posts).toHaveLength(2);
   expect(posts[0]).toBe(posts[1]);
   expect(JSON.parse(posts[0])).toMatchObject({
@@ -194,7 +210,7 @@ async function startRegistration(page: Page) {
   await dialog.getByTestId('job-wizard-next-location').click();
   await dialog.getByRole('textbox').first().fill('Building 5, Aleppo, Syria');
   await dialog.getByRole('button', { name: 'Continue to verification' }).click();
-  await dialog.getByRole('button', { name: /New to Labbena/ }).click();
+  await dialog.getByRole('button', { name: /New to BAmrak/ }).click();
   return dialog;
 }
 

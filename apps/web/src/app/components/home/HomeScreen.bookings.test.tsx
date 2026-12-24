@@ -137,6 +137,36 @@ describe('HomeScreen — Bookings tab (slice 2.3)', () => {
     expect(screen.queryByText(/Plumbing Repair/)).toBeNull();
   });
 
+  it('distinguishes cancelled bookings from completed work', async () => {
+    mock.onGet('/v1/me/bookings').reply(200, {
+      items: [{ ...BOOKING_OMAR, status: 'CANCELLED' }],
+      nextCursor: null,
+    });
+    renderHomeOnBookings();
+    const card = await screen.findByTestId('booking-card-bk-omar');
+    expect(card).toHaveTextContent('Cancelled');
+    expect(card).not.toHaveTextContent('Completed');
+  });
+
+  it.each([
+    ['SCHEDULED', 'queued', 'In queue'],
+    ['IN_PROGRESS', 'awaiting_customer_confirmation', 'Awaiting your confirmation'],
+    ['COMPLETED', 'auto_closed', 'Automatically closed'],
+  ])('shows the specific cash state for %s / %s', async (status, state, label) => {
+    mock.onGet('/v1/me/bookings').reply(200, {
+      items: [
+        {
+          ...BOOKING_OMAR,
+          status,
+          execution: { state, paymentMethod: 'CASH', commissionAmountSyp: 0, autoCloseAt: null },
+        },
+      ],
+      nextCursor: null,
+    });
+    renderHomeOnBookings();
+    expect(await screen.findByTestId('booking-card-bk-omar')).toHaveTextContent(label);
+  });
+
   it('renders the empty state when the API returns zero bookings', async () => {
     mock.onGet('/v1/me/bookings').reply(200, { items: [], nextCursor: null });
     renderHomeOnBookings();

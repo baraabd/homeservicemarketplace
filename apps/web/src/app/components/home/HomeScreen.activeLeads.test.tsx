@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import MockAdapter from 'axios-mock-adapter';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter, useLocation } from 'react-router';
 import type { QueryClient } from '@tanstack/react-query';
 import { api } from '../../../lib/api';
 import { AuthProvider, createAuthQueryClient } from '../../../lib/auth-provider';
@@ -16,12 +16,18 @@ import { HomeScreen } from './HomeScreen';
 //   • Phase 6: a booking-backed lead opens the BOOKING detail source.
 // ─────────────────────────────────────────────────────────────────────────────
 
-function renderHome() {
+function CurrentRoute() {
+  const { pathname } = useLocation();
+  return <output data-testid="customer-path">{pathname}</output>;
+}
+
+function renderHome(path = '/home') {
   return render(
     <AuthProvider client={qc}>
       <LanguageProvider>
         <EcosystemProvider>
-          <MemoryRouter initialEntries={['/home']}>
+          <MemoryRouter initialEntries={[path]}>
+            <CurrentRoute />
             <HomeScreen isOffline={false} onServiceSelect={() => {}} />
           </MemoryRouter>
         </EcosystemProvider>
@@ -45,6 +51,8 @@ beforeEach(() => {
 
 afterEach(() => {
   mock.restore();
+  qc.clear();
+  localStorage.removeItem('hsm.lang');
   document.cookie.split(';').forEach((c) => {
     const name = c.split('=')[0]?.trim();
     if (name) document.cookie = `${name}=;expires=Thu, 01 Jan 1970 00:00:00 GMT;path=/`;
@@ -138,7 +146,7 @@ describe('HomeScreen — Active Leads (Sprint 7.14)', () => {
     },
   );
 
-  it('excludes completed jobs from the Active Leads carousel', async () => {
+  it('excludes completed and cancelled jobs from the Active Leads carousel', async () => {
     mock.onGet('/v1/me/requests').reply(200, {
       items: [
         makeRequest({
@@ -148,6 +156,14 @@ describe('HomeScreen — Active Leads (Sprint 7.14)', () => {
           activeBookingStatus: 'COMPLETED',
           activeBookingId: 'bk-done',
           bidsCount: 1,
+        }),
+        makeRequest({ id: 'req-cancelled', slug: 'cleaning', status: 'CANCELLED' }),
+        makeRequest({
+          id: 'req-cancelled-booking',
+          slug: 'cleaning',
+          status: 'BID_ACCEPTED',
+          activeBookingStatus: 'CANCELLED',
+          activeBookingId: 'bk-cancelled',
         }),
         makeRequest({ id: 'req-open', slug: 'electrical', status: 'OPEN_FOR_BIDS' }),
         makeRequest({
@@ -165,12 +181,13 @@ describe('HomeScreen — Active Leads (Sprint 7.14)', () => {
     renderHome();
 
     const carousel = await screen.findByTestId('active-leads-carousel');
-    // Two non-completed leads render; the completed one does not.
+    // Only the pending request and in-progress booking remain.
     await waitFor(() => expect(within(carousel).getAllByTestId('lead-card')).toHaveLength(2));
     const statuses = within(carousel)
       .getAllByTestId('lead-card')
       .map((el) => el.getAttribute('data-status'));
     expect(statuses).not.toContain('completed');
+    expect(statuses).not.toContain('cancelled');
     expect(statuses).toEqual(expect.arrayContaining(['pending', 'active']));
   });
 
@@ -341,3 +358,109 @@ it.each(['en', 'ar'])(
     localStorage.removeItem('hsm.lang');
   },
 );
+
+describe('Customer job links', () => {
+  const request = makeRequest({ id: 'req-701', slug: 'plumbing' });
+  const path = () => screen.getByTestId('customer-path').textContent;
+  beforeEach(() => {
+    localStorage.setItem('hsm.lang', 'en');
+    mock.onGet('/v1/me/requests').reply(200, {
+      items: [makeRequest({ id: 'unrelated', slug: 'cleaning' })],
+      nextCursor: null,
+    });
+    mock.onGet('/v1/me/requests/req-701/timeline').reply(200, { items: [] });
+    mock.onGet('/v1/me/requests/req-701/bids').reply(200, { items: [], nextCursor: null });
+    mock.onGet('/v1/services').reply(200, { items: [] });
+  });
+
+  it.each(['/home/requests/req-701/bids', '/home/requests/req-701/bids/bid-3'])(
+    'fetches a linked request outside the first page at %s and navigates to its details and back',
+    async (url) => {
+      mock.onGet('/v1/me/requests/req-701').reply(200, request);
+      renderHome(url);
+      const details = await screen.findByRole('button', { name: 'Request details' });
+      await waitFor(() =>
+        expect(mock.history.get.some((r) => r.url === '/v1/me/requests/req-701/bids')).toBe(true),
+      );
+      expect(mock.history.get.some((r) => r.url === '/v1/me/requests/unrelated/bids')).toBe(false);
+      if (url.endsWith('bid-3')) {
+        expect(await screen.findByText('The linked offer is no longer available.')).toBeVisible();
+      }
+      fireEvent.click(details);
+      expect(await screen.findByRole('button', { name: 'Cancel Request' })).toBeVisible();
+      expect(path()).toBe('/home/requests/req-701');
+      fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+      await waitFor(() => expect(path()).toBe(url));
+      await screen.findByRole('button', { name: 'Request details' });
+      fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+      await waitFor(() => expect(path()).toBe('/home'));
+    },
+  );
+
+  it('leaves closed requests browsable in history after cancellation from an empty offers page', async () => {
+    let current = request;
+    mock.onGet('/v1/me/requests').reply(() => [200, { items: [current], nextCursor: null }]);
+    mock.onGet('/v1/me/requests/req-701').reply(() => [200, current]);
+    mock.onPost('/v1/me/requests/req-701/cancel').reply(() => {
+      current = { ...current, status: 'CANCELLED' };
+      return [200, current];
+    });
+    renderHome();
+    fireEvent.click(await screen.findByTestId('lead-card'));
+    expect(await screen.findByText('No bids yet')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Request details' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel Request' }));
+    await waitFor(() => expect(screen.queryByTestId('lead-card')).toBeNull());
+    expect(
+      mock.history.post.filter((r) => r.url === '/v1/me/requests/req-701/cancel'),
+    ).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: 'Cancel Request' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    expect(await screen.findByText(/no longer accepts offers/)).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    await waitFor(() => expect(path()).toBe('/home'));
+    fireEvent.click(screen.getByTestId('view-all-requests'));
+    expect(await screen.findByTestId('request-row-req-701')).toHaveTextContent('Cancelled');
+  });
+
+  it('rejects malformed links before looking up an identifier', async () => {
+    renderHome('/home/requests/bad%2Fid/bids');
+    expect(await screen.findByText('This link is unavailable.')).toBeVisible();
+    expect(mock.history.get.some((r) => r.url?.startsWith('/v1/me/requests/'))).toBe(false);
+  });
+
+  it('does not request offers when the linked request is not owned by the session', async () => {
+    mock.onGet('/v1/me/requests/req-701').reply(404, { message: 'private error' });
+    renderHome('/home/requests/req-701/bids');
+    expect(await screen.findByText('This link is unavailable.')).toBeVisible();
+    expect(screen.queryByText('private error')).toBeNull();
+    expect(mock.history.get.some((r) => r.url?.endsWith('/bids'))).toBe(false);
+  });
+
+  it('allows cancellation only while the booking is still scheduled', async () => {
+    let current = { ...BOOKING_DETAIL, status: 'SCHEDULED' };
+    mock.onGet('/v1/me/bookings/bk-prog').reply(() => [200, current]);
+    mock.onGet('/v1/me/bookings/bk-prog/timeline').reply(200, { items: [] });
+    mock.onPost('/v1/me/bookings/bk-prog/cancel').reply(() => {
+      current = { ...current, status: 'CANCELLED' };
+      return [200, current];
+    });
+    renderHome('/home/bookings/bk-prog');
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel Booking' }));
+    expect(await screen.findByText('Cancelled', { selector: 'span' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Cancel Booking' })).toBeNull();
+    expect(
+      mock.history.post.filter((r) => r.url === '/v1/me/bookings/bk-prog/cancel'),
+    ).toHaveLength(1);
+  });
+
+  it('loads a booking by ID on a cold visit, with a safe back destination', async () => {
+    mock.onGet('/v1/me/bookings/bk-prog').reply(200, { ...BOOKING_DETAIL, status: 'IN_PROGRESS' });
+    mock.onGet('/v1/me/bookings/bk-prog/timeline').reply(200, { items: [] });
+    renderHome('/home/bookings/bk-prog');
+    expect(await screen.findByText('Leaky tap')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Cancel Booking' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    await waitFor(() => expect(path()).toBe('/home/bookings'));
+  });
+});

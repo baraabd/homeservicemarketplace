@@ -1,5 +1,5 @@
 import { isWriteCapacityError, writeCapacityCopy } from '../../../lib/write-capacity';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, TrendingDown, Star, CheckCircle2, Loader2 } from 'lucide-react';
 import type { BidBadge, BidSortKey, BidSummary } from '@homeservicemarketplace/contracts';
 import { BidProviderDialog } from '../../features/bid-provider/BidProviderDialog';
@@ -7,7 +7,12 @@ import { ProBidCard } from '../ds/ProBidCard';
 import { BidNote } from '../ds/BidNote';
 import { RequestNotes } from '../ds/RequestNotes';
 import { LeadCardProps } from './LeadCard';
-import { formatOffer } from '../provider/bookings/booking-copy';
+import {
+  AcceptBidDialog,
+  type ReviewSelection,
+} from '../../features/bid-comparison/AcceptBidDialog';
+import { BidComparison } from '../../features/bid-comparison/BidComparison';
+import { comparableGroups, describeQuote, stillOffered } from '../../features/bid-comparison/quote';
 import { useSwipe } from '../../hooks/useSwipe';
 import { useLang } from '../../i18n/LanguageContext';
 import { useEcosystem } from '../../context/EcosystemContext';
@@ -16,7 +21,6 @@ import { useConversationCall } from '../../hooks/shared/useConversationCall';
 import { CallIconButton } from '../chat/CallIconButton';
 import { openBidConversation } from '../../../lib/seeker/chat-api';
 import { useAcceptBid, useBids } from '../../hooks/seeker/useBids';
-import { formatPrivacyDisplayName } from '../../../lib/privacy-name';
 
 // ─── Badge config ─────────────────────────────────────────────────────────────
 // Keyed on the contract enum value so the API → UI mapping is direct.
@@ -50,111 +54,6 @@ function avatarFor(providerId: string): { bg: string; color: string } {
   return AVATAR_PALETTE[h % AVATAR_PALETTE.length];
 }
 
-// "within 5 min" / "within 20 min" — converts the API's optional
-// responseTimeMinutes into the existing UI string the ProBidCard
-// already renders. Returns undefined when no value is supplied so
-// the ProBidCard hides the strip cleanly.
-function responseTimeText(
-  minutes: number | null | undefined,
-  lang: 'en' | 'ar',
-): string | undefined {
-  if (typeof minutes !== 'number' || minutes <= 0) return undefined;
-  return lang === 'ar' ? `خلال ${minutes} د` : `within ${minutes} min`;
-}
-
-// ─── Price Range Chart ────────────────────────────────────────────────────────
-// Takes API bids; visual identical to the slice-1 mock.
-function PriceChart({ bids, selectedId }: { bids: BidSummary[]; selectedId: string | null }) {
-  const { t, lang } = useLang();
-  if (bids.length < 2) return null;
-  // Amounts in different currencies or on different bases (hourly vs fixed)
-  // cannot be averaged or ranked; the chart is shown only when they agree.
-  // K02 — and never across units: a legacy (null-scale) amount cannot be
-  // ranked against a verified one.
-  const { currency, pricingType, amountScale } = bids[0];
-  if (
-    bids.some(
-      (b) =>
-        b.currency !== currency || b.pricingType !== pricingType || b.amountScale !== amountScale,
-    )
-  )
-    return null;
-  const money = (n: number) =>
-    formatOffer(n, currency, amountScale, pricingType, lang === 'ar' ? 'ar' : 'en').value;
-  const basis = formatOffer(
-    0,
-    currency,
-    amountScale,
-    pricingType,
-    lang === 'ar' ? 'ar' : 'en',
-  ).basis;
-  const prices = bids.map((b) => b.amount);
-  const min = Math.min(...prices);
-  const max = Math.max(...prices);
-  const avg = Math.round(prices.reduce((s, p) => s + p, 0) / prices.length);
-  const range = max - min || 1;
-
-  return (
-    <div className="bg-slate-50 rounded-2xl p-4 border border-slate-100">
-      <div className="flex items-center justify-between mb-3">
-        <span className="text-slate-600" style={{ fontSize: '12px', fontWeight: 600 }}>
-          {t('priceComparison')}
-        </span>
-        <span className="text-slate-600" style={{ fontSize: '11px' }}>
-          {lang === 'ar' ? 'المتوسط ' : 'Avg: '}
-          <strong className="text-slate-700">
-            <bdi dir="ltr">{money(avg)}</bdi> {basis}
-          </strong>
-        </span>
-      </div>
-
-      {/* Bar */}
-      <div className="relative h-6 mb-1">
-        <div className="absolute inset-y-0 start-0 end-0 flex items-center">
-          <div className="w-full h-1.5 bg-slate-200 rounded-full" />
-        </div>
-        <div
-          className="absolute top-0 bottom-0 flex flex-col items-center pointer-events-none"
-          style={{ left: `${((avg - min) / range) * 100}%`, transform: 'translateX(-50%)' }}
-        >
-          <div className="w-px h-6 bg-amber-400 opacity-60" />
-        </div>
-        {bids.map((bid) => {
-          const pct = ((bid.amount - min) / range) * 100;
-          const isSelected = bid.id === selectedId;
-          return (
-            <div
-              key={bid.id}
-              className="absolute top-1/2 -translate-y-1/2"
-              style={{ left: `${pct}%`, transform: `translate(-50%, -50%)` }}
-            >
-              <div
-                className={`rounded-full border-2 transition-all duration-200 ${
-                  isSelected
-                    ? 'w-4 h-4 bg-amber-500 border-amber-500 shadow-md shadow-amber-200'
-                    : 'w-3 h-3 bg-white border-slate-400'
-                }`}
-              />
-            </div>
-          );
-        })}
-      </div>
-
-      <div className="flex justify-between mt-2">
-        <span className="text-green-600" style={{ fontSize: '11px', fontWeight: 700 }}>
-          <bdi dir="ltr">{money(min)}</bdi> {lang === 'ar' ? 'الأدنى' : 'low'}
-        </span>
-        <span className="text-slate-600" style={{ fontSize: '10px' }}>
-          {lang === 'ar' ? 'المتوسط' : 'avg'} <bdi dir="ltr">{money(avg)}</bdi>
-        </span>
-        <span className="text-red-400" style={{ fontSize: '11px', fontWeight: 700 }}>
-          <bdi dir="ltr">{money(max)}</bdi> {lang === 'ar' ? 'الأعلى' : 'high'}
-        </span>
-      </div>
-    </div>
-  );
-}
-
 // ─── Props ────────────────────────────────────────────────────────────────────
 interface BidsScreenProps {
   lead: LeadCardProps;
@@ -167,17 +66,35 @@ interface BidsScreenProps {
   // it on a successful accept; we type it as required so the parent
   // is forced to handle the navigation case.
   onOpenChat?: (target: { conversationId: string }) => void;
-  onBookBid: (bidderName: string, bookingId: string) => void;
+  onBookBid: (bidderName: string, bookingId: string, queued?: boolean) => void;
+  onManageRequest?: () => void;
+  focusedBidId?: string;
 }
 
 // ═════════════════════════════════════════════════════════════════════════════
-export function BidsScreen({ lead, onBack, onBookBid, onOpenChat }: BidsScreenProps) {
+export function BidsScreen({
+  lead,
+  onBack,
+  onBookBid,
+  onOpenChat,
+  onManageRequest,
+  focusedBidId,
+}: BidsScreenProps) {
   const { t, lang, dir } = useLang();
   const { showHourlyRate } = useEcosystem();
   const [profile, setProfile] = useState<{ bidId: string; opener: HTMLButtonElement } | null>(null);
   const [sortKey, setSortKey] = useState<BidSortKey>('recommended');
   const [hoveredId, setHoveredId] = useState<string | null>(null);
-  const [acceptedId, setAcceptedId] = useState<string | null>(null);
+  const [accepted, setAccepted] = useState<{ id: string; queued: boolean } | null>(null);
+  const [selection, setSelection] = useState<ReviewSelection | null>(null);
+  const focusedCard = useRef<HTMLDivElement>(null);
+  const successTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (successTimer.current !== null) clearTimeout(successTimer.current);
+    },
+    [lead.id],
+  );
   const [acceptError, setAcceptError] = useState<string | null>(null);
 
   // Real bids feed for THIS request. Empty array on first load / 401
@@ -186,10 +103,24 @@ export function BidsScreen({ lead, onBack, onBookBid, onOpenChat }: BidsScreenPr
   // safe by construction.
   const bidsQuery = useBids(lead.id, sortKey);
   const bids: BidSummary[] = useMemo(() => bidsQuery.data?.items ?? [], [bidsQuery.data]);
+  const quotes = useMemo(() => bids.map((bid) => describeQuote(bid, lang)), [bids, lang]);
+  const groups = useMemo(() => comparableGroups(quotes), [quotes]);
+  const mixed = quotes.length > 1 && groups[0]?.length !== quotes.length;
+  const hasFocusedBid = !!focusedBidId && bids.some((bid) => bid.id === focusedBidId);
+  useEffect(() => {
+    if (!hasFocusedBid) return;
+    focusedCard.current?.focus({ preventScroll: true });
+    focusedCard.current?.scrollIntoView?.({ block: 'center' });
+  }, [focusedBidId, hasFocusedBid]);
+  const available =
+    !!selection &&
+    lead.status === 'pending' &&
+    selection.quote.bid.requestId === lead.id &&
+    stillOffered(selection.quote.bid, bids);
   const acceptMut = useAcceptBid(lead.id);
   const voice = useConversationCall('seeker');
   const chat = useOpenConversation(
-    acceptedId ? null : lead.id,
+    accepted ? null : lead.id,
     (bidId) => openBidConversation(bidId, lead.id),
     (conversation) => {
       setProfile(null);
@@ -202,14 +133,6 @@ export function BidsScreen({ lead, onBack, onBookBid, onOpenChat }: BidsScreenPr
 
   const BADGE_CONFIG = lang === 'ar' ? BADGE_CONFIG_AR : BADGE_CONFIG_EN;
 
-  // Sprint 7.13 — privacy-safe provider name (initial + family name)
-  // for the seeker-facing bid surfaces.
-  const providerNamePrivacy = (displayName: string): string =>
-    formatPrivacyDisplayName(
-      { displayName },
-      { roleFallback: lang === 'ar' ? 'مزود الخدمة' : 'Provider' },
-    );
-
   // ── Swipe right (LTR) or left (RTL) → back ───────────────────────────────
   const { onTouchStart, onTouchMove, onTouchEnd, dragX } = useSwipe({
     onSwipeRight: dir === 'ltr' ? onBack : undefined,
@@ -219,33 +142,18 @@ export function BidsScreen({ lead, onBack, onBookBid, onOpenChat }: BidsScreenPr
     edgeWidth: 55,
   });
 
-  // The server returns bids already ordered for the requested sort
-  // (recommended / price / rating / submittedAt). We do not re-sort
-  // client-side — that would diverge from the documented contract
-  // and from the price chart's interpretation.
-
-  // Slice-2.2 wires Book → real backend accept. The green "Booking
-  // confirmed!" overlay is preserved exactly, but it now appears ONLY
-  // after the backend returns 200 — never via a fake setTimeout. The
-  // parent snackbar continues to fire for visual continuity. On
-  // failure we surface a safe friendly message; the raw backend
-  // payload is never rendered. 409 (already-accepted / cancelled
-  // request) gets a distinct, actionable copy so the user understands
-  // why the action was rejected.
-  const handleBook = (bid: BidSummary) => {
-    if (acceptMut.isPending) return;
+  const confirmOffer = () => {
+    if (!selection || !available || acceptMut.isPending || accepted) return;
+    const { bid, name } = selection.quote;
     setAcceptError(null);
     acceptMut.mutate(bid.id, {
-      onSuccess: (response) => {
-        setAcceptedId(bid.id);
-        // Brief overlay so the visual confirmation stays on-screen
-        // long enough to be perceived; the parent's snackbar then
-        // takes over and the BidsScreen typically closes. The new
-        // booking id is threaded back so the parent can offer a
-        // "View booking" action on the snackbar (Sprint 7.5).
-        setTimeout(() => {
-          setAcceptedId(null);
-          onBookBid(providerNamePrivacy(bid.provider?.displayName ?? ''), response.booking.id);
+      onSuccess: ({ booking }) => {
+        const queued = booking.execution?.state === 'queued';
+        setSelection(null);
+        setAccepted({ id: bid.id, queued });
+        successTimer.current = setTimeout(() => {
+          setAccepted(null);
+          onBookBid(name, booking.id, queued);
         }, 900);
       },
       onError: (err) => {
@@ -349,14 +257,31 @@ export function BidsScreen({ lead, onBack, onBookBid, onOpenChat }: BidsScreenPr
               {t('postedAt')} {lead.postedAt}
             </p>
           </div>
+          {onManageRequest && (
+            <button
+              type="button"
+              className="min-h-11 rounded-xl border border-slate-200 px-3 text-sm font-semibold text-slate-800 hover:bg-amber-50"
+              onClick={onManageRequest}
+            >
+              {lang === 'ar' ? 'تفاصيل الطلب' : 'Request details'}
+            </button>
+          )}
         </div>
 
         {/* Sort tabs */}
         <div className="flex flex-wrap px-4 gap-2 pb-3">
           {[
-            { id: 'recommended' as const, labelKey: 'bestMatch', icon: <Star size={11} /> },
-            { id: 'price' as const, labelKey: 'bestValue', icon: <TrendingDown size={11} /> },
-            { id: 'rating' as const, labelKey: 'rating', icon: <Star size={11} /> },
+            { id: 'recommended' as const, label: t('bestMatch'), icon: <Star size={11} /> },
+            {
+              id: 'price' as const,
+              label: lang === 'ar' ? 'حسب السعر' : 'By price',
+              icon: <TrendingDown size={11} />,
+            },
+            {
+              id: 'rating' as const,
+              label: lang === 'ar' ? 'الأعلى تقييمًا' : 'Top rated',
+              icon: <Star size={11} />,
+            },
           ].map((tab) => (
             <button
               key={tab.id}
@@ -370,11 +295,7 @@ export function BidsScreen({ lead, onBack, onBookBid, onOpenChat }: BidsScreenPr
               style={{ fontSize: '11px', fontWeight: 700 }}
             >
               {tab.icon}
-              {tab.id === 'rating'
-                ? lang === 'ar'
-                  ? 'الأعلى تقييمًا'
-                  : 'Top rated'
-                : t(tab.labelKey)}
+              {tab.label}
             </button>
           ))}
         </div>
@@ -387,6 +308,13 @@ export function BidsScreen({ lead, onBack, onBookBid, onOpenChat }: BidsScreenPr
           lang={lang === 'ar' ? 'ar' : 'en'}
           collapsible
         />
+        {focusedBidId && bidsQuery.isSuccess && !hasFocusedBid && (
+          <p role="status" className="mb-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-950">
+            {lang === 'ar'
+              ? 'العرض الذي فتحته لم يعد متاحاً.'
+              : 'The linked offer is no longer available.'}
+          </p>
+        )}
         {isInitialLoading ? (
           /* Loading state — neutral skeleton-style spinner; existing colour idiom. */
           <div
@@ -429,31 +357,31 @@ export function BidsScreen({ lead, onBack, onBookBid, onOpenChat }: BidsScreenPr
           </div>
         ) : (
           <>
-            {showHourlyRate && <PriceChart bids={bids} selectedId={hoveredId} />}
-
-            {acceptError && (
-              <div
-                className="mt-3 px-4 py-3 rounded-2xl bg-red-50 border border-red-100 text-red-700"
-                style={{ fontSize: '13px', fontWeight: 600 }}
-                role="alert"
-              >
-                {acceptError}
+            {showHourlyRate && (
+              <div className="space-y-3">
+                {mixed && (
+                  <p className="rounded-xl bg-sky-50 p-3 text-sm leading-6 text-sky-950">
+                    {lang === 'ar'
+                      ? 'نقارن العروض التي تتطابق في نوع السعر والعملة ووحدتها فقط. أجرة الساعة لا تشمل تكلفة العمل كاملاً.'
+                      : 'We compare only matching rate types, currencies and units. An hourly rate is not a job total.'}
+                  </p>
+                )}
+                {groups.map((group) => (
+                  <BidComparison key={group[0].bid.id} group={group} selectedId={hoveredId} />
+                ))}
               </div>
             )}
 
             {/* Bid cards */}
             <div className="flex flex-col gap-4 mt-3">
-              {bids.map((bid) => {
-                const badgeCfg = bid.badge ? BADGE_CONFIG[bid.badge] : null;
-                const isAccepted = acceptedId === bid.id;
-                const offer = formatOffer(
-                  bid.amount,
-                  bid.currency,
-                  bid.amountScale,
-                  bid.pricingType,
-                  lang,
-                );
-                const name = providerNamePrivacy(bid.provider?.displayName ?? '');
+              {quotes.map((quote) => {
+                const { bid, name, duration } = quote;
+                const badgeCfg =
+                  bid.badge && !(bid.badge === 'BEST_VALUE' && mixed)
+                    ? BADGE_CONFIG[bid.badge]
+                    : null;
+                const isAccepted = accepted?.id === bid.id;
+                const isFocused = bid.id === focusedBidId;
                 const chatState =
                   chat.state.kind !== 'idle' && chat.state.targetId === bid.id ? chat.state : null;
                 const message = {
@@ -484,15 +412,17 @@ export function BidsScreen({ lead, onBack, onBookBid, onOpenChat }: BidsScreenPr
                           ? 'تعذّر فتح المحادثة. حاول مرة أخرى.'
                           : 'Could not open chat. Try again.';
                 const av = avatarFor(bid.provider?.id ?? '');
-                const respText = responseTimeText(
-                  bid.responseTimeMinutes,
-                  lang === 'ar' ? 'ar' : 'en',
-                );
-
                 return (
                   <div
                     key={bid.id}
-                    className="relative"
+                    tabIndex={isFocused ? -1 : undefined}
+                    ref={isFocused ? focusedCard : undefined}
+                    aria-current={isFocused || undefined}
+                    className={
+                      isFocused
+                        ? 'relative rounded-3xl ring-2 ring-amber-500 ring-offset-2'
+                        : 'relative'
+                    }
                     onMouseEnter={() => setHoveredId(bid.id)}
                     onMouseLeave={() => setHoveredId(null)}
                   >
@@ -513,10 +443,19 @@ export function BidsScreen({ lead, onBack, onBookBid, onOpenChat }: BidsScreenPr
                     )}
 
                     {isAccepted && (
-                      <div className="absolute inset-0 z-20 rounded-3xl bg-green-500/90 flex items-center justify-center gap-3">
+                      <div
+                        role="status"
+                        className="absolute inset-0 z-20 rounded-3xl bg-emerald-800/95 flex items-center justify-center gap-3 p-4"
+                      >
                         <CheckCircle2 size={32} className="text-white" />
                         <p className="text-white" style={{ fontSize: '16px', fontWeight: 800 }}>
-                          {lang === 'ar' ? 'تم تأكيد الحجز!' : 'Booking confirmed!'}
+                          {accepted.queued
+                            ? lang === 'ar'
+                              ? 'قُبل العرض. حجزك في قائمة الانتظار.'
+                              : 'Offer accepted. Your booking is in the queue.'
+                            : lang === 'ar'
+                              ? 'تم تأكيد الحجز!'
+                              : 'Booking confirmed!'}
                         </p>
                       </div>
                     )}
@@ -529,7 +468,7 @@ export function BidsScreen({ lead, onBack, onBookBid, onOpenChat }: BidsScreenPr
                         callAction={
                           bid.status === 'PENDING' &&
                           bid.canMessage === true &&
-                          !acceptedId && (
+                          !accepted && (
                             <CallIconButton
                               testId={`bid-call-${bid.id}`}
                               label={lang === 'ar' ? `اتصال بـ ${name}` : `Call ${name}`}
@@ -549,8 +488,8 @@ export function BidsScreen({ lead, onBack, onBookBid, onOpenChat }: BidsScreenPr
                         rating={bid.provider?.ratingAvg ?? 0}
                         reviewCount={bid.provider?.reviewCount ?? 0}
                         jobCount={bid.provider?.completedJobs ?? 0}
-                        price={offer.value}
-                        unit={offer.basis}
+                        price={quote.value}
+                        unit={quote.basis}
                         onViewProfile={
                           bid.canViewProvider
                             ? (opener) => setProfile({ bidId: bid.id, opener })
@@ -558,7 +497,7 @@ export function BidsScreen({ lead, onBack, onBookBid, onOpenChat }: BidsScreenPr
                         }
                         verified={bid.provider?.verified ?? false}
                         topPro={bid.provider?.topPro ?? false}
-                        responseTime={respText}
+                        duration={duration}
                         trailingSlot={
                           <BidNote
                             note={bid.note}
@@ -567,7 +506,17 @@ export function BidsScreen({ lead, onBack, onBookBid, onOpenChat }: BidsScreenPr
                           />
                         }
                         showPrice={showHourlyRate}
-                        onBook={bid.status === 'PENDING' ? () => handleBook(bid) : undefined}
+                        onBook={
+                          bid.status === 'PENDING' &&
+                          lead.status === 'pending' &&
+                          !accepted &&
+                          showHourlyRate
+                            ? (opener) => {
+                                setAcceptError(null);
+                                setSelection({ quote, opener });
+                              }
+                            : undefined
+                        }
                       />
                       {profile?.bidId === bid.id ? (
                         <BidProviderDialog
@@ -590,103 +539,22 @@ export function BidsScreen({ lead, onBack, onBookBid, onOpenChat }: BidsScreenPr
                 );
               })}
             </div>
-
-            {/* Comparison table */}
-            {bids.length > 1 && (
-              <div className="mt-6 bg-white rounded-3xl border border-slate-100 shadow-sm p-4">
-                <p className="text-slate-700 mb-3" style={{ fontSize: '13px', fontWeight: 700 }}>
-                  {lang === 'ar' ? 'مقارنة سريعة' : 'Quick Comparison'}
-                </p>
-                <div className="overflow-x-auto" style={{ scrollbarWidth: 'none' }}>
-                  <table className="w-full" style={{ fontSize: '11px' }}>
-                    <thead>
-                      <tr className="text-slate-400">
-                        <th className="text-start py-2 pe-3 font-semibold">{t('pro')}</th>
-                        <th className="text-center py-2 px-2 font-semibold">
-                          {lang === 'ar' ? 'التقييم' : 'Rating'}
-                        </th>
-                        {showHourlyRate && (
-                          <th className="text-center py-2 px-2 font-semibold">
-                            {lang === 'ar' ? 'السعر' : 'Price'}
-                          </th>
-                        )}
-                        <th className="text-center py-2 px-2 font-semibold">
-                          {lang === 'ar' ? 'الردّ' : 'Response'}
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {bids.slice(0, 4).map((bid) => {
-                        const av = avatarFor(bid.provider?.id ?? '');
-                        const respText = responseTimeText(
-                          bid.responseTimeMinutes,
-                          lang === 'ar' ? 'ar' : 'en',
-                        );
-                        return (
-                          <tr key={bid.id} className="border-t border-slate-50">
-                            <td className="py-2 pe-3">
-                              <div className="flex items-center gap-2">
-                                <div
-                                  className={`w-6 h-6 rounded-lg flex items-center justify-center ${av.bg}`}
-                                >
-                                  <span
-                                    className={av.color}
-                                    style={{ fontSize: '8px', fontWeight: 800 }}
-                                  >
-                                    {bid.provider?.initials ?? ''}
-                                  </span>
-                                </div>
-                                <span
-                                  className="text-slate-700 font-semibold truncate"
-                                  style={{ maxWidth: '70px' }}
-                                >
-                                  {providerNamePrivacy(bid.provider?.displayName ?? '')}
-                                </span>
-                              </div>
-                            </td>
-                            <td className="text-center py-2 px-2">
-                              {/* No reviews is not a rating of zero. */}
-                              {(bid.provider?.reviewCount ?? 0) > 0 ? (
-                                <span className="text-amber-600 font-bold">
-                                  {(bid.provider?.ratingAvg ?? 0).toFixed(1)}
-                                </span>
-                              ) : (
-                                <span className="text-slate-400">—</span>
-                              )}
-                            </td>
-                            {showHourlyRate && (
-                              <td className="text-center py-2 px-2">
-                                <bdi dir="ltr" className="text-slate-900 font-bold">
-                                  {
-                                    formatOffer(
-                                      bid.amount,
-                                      bid.currency,
-                                      bid.amountScale,
-                                      bid.pricingType,
-                                      lang === 'ar' ? 'ar' : 'en',
-                                    ).value
-                                  }
-                                </bdi>
-                              </td>
-                            )}
-                            <td className="text-center py-2 px-2 text-slate-500">
-                              {respText
-                                ? respText.replace('within ', '').replace('خلال ', '')
-                                : '—'}
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            )}
           </>
         )}
 
         <div className="h-4" />
       </div>
+      {selection && (
+        <AcceptBidDialog
+          {...selection}
+          service={lead.service}
+          busy={acceptMut.isPending}
+          available={available}
+          error={acceptError}
+          onClose={() => setSelection(null)}
+          onConfirm={confirmOffer}
+        />
+      )}
     </div>
   );
 }

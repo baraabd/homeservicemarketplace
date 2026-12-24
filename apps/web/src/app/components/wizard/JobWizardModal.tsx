@@ -116,6 +116,8 @@ type GeoState =
 interface JobWizardModalProps {
   guest?: GuestWizard;
   target?: DirectRequestTarget;
+  initialNotes?: string;
+  onViewRequest?: (requestId: string) => void;
   onDirectComplete?: () => void;
   service: string;
   // Backend ServiceCategory.id for a category-prefilled entry. Generic and
@@ -136,6 +138,8 @@ interface JobWizardModalProps {
 export function JobWizardModal({
   guest,
   target,
+  initialNotes,
+  onViewRequest,
   onDirectComplete,
   service,
   categoryId,
@@ -155,7 +159,9 @@ export function JobWizardModal({
   const [pending, setPending] = useState(guest?.draft.pending);
   const [restoring, setRestoring] = useState(Boolean(initial));
   const { step, setStep, stageClass } = useWizardStage();
-  const [notes, setNotes] = useState(initial?.notes ?? guest?.draft.initialNotes ?? '');
+  const [notes, setNotes] = useState(
+    initial?.notes ?? guest?.draft.initialNotes ?? initialNotes ?? '',
+  );
   const [chosenCategoryId, setChosenCategoryId] = useState(initial?.chosenCategoryId ?? '');
   const catalog = useServiceCategories();
   const categories = (catalog.data ?? []).filter((category) => category.isLeaf);
@@ -200,10 +206,11 @@ export function JobWizardModal({
   // Search is a description, not authority to guess a matching category.
   // Keep it when the seeker explicitly selects the listed service below.
   useEffect(() => {
-    if (isOpen && !categoryId && service !== 'General') {
+    if (isOpen && initialNotes) setNotes((current) => current || initialNotes);
+    else if (isOpen && !categoryId && service !== 'General') {
       setNotes((current) => current || service);
     }
-  }, [isOpen, categoryId, service]);
+  }, [isOpen, categoryId, service, initialNotes]);
   // `address` is ALWAYS the full raw string (the geocoder's
   // formattedAddress or the user's typed text). It is what gets
   // submitted as line1 and what the geocoded-city retention check reads,
@@ -1508,7 +1515,11 @@ export function JobWizardModal({
                   { label: t('scheduleLabel'), val: successScheduleLabel },
                   {
                     label: t('statusLabel'),
-                    val: t('postedAndLive'),
+                    val: target
+                      ? lang === 'ar'
+                        ? 'طلب خاص'
+                        : 'Private request'
+                      : t('postedAndLive'),
                   },
                 ].map((row) => (
                   <div
@@ -1529,9 +1540,15 @@ export function JobWizardModal({
                 <Button variant="primary" fullWidth onClick={handleClose}>
                   {t('backToHome')}
                 </Button>
-                <Button variant="secondary" fullWidth onClick={handleClose}>
-                  {t('viewMyJobs')}
-                </Button>
+                {onViewRequest && createMut.data?.id && (
+                  <Button
+                    variant="secondary"
+                    fullWidth
+                    onClick={() => onViewRequest(createMut.data.id)}
+                  >
+                    {lang === 'ar' ? 'متابعة طلبي' : 'Track request'}
+                  </Button>
+                )}
               </div>
 
               <div
