@@ -135,17 +135,26 @@ describe('seeker surfaces show only what the server holds', () => {
     mock.onGet('/v1/services').reply(200, { items: launchCatalog });
     const select = vi.fn();
     renderHome('/home', select);
-    const grid = within(await screen.findByTestId('service-categories-grid'));
+    const container = await screen.findByTestId('service-categories-grid');
+    expect(container).toHaveClass('grid-cols-2');
+    const grid = within(container);
     await waitFor(() => expect(grid.getAllByRole('button')).toHaveLength(24));
+    const artwork = new Set<string>();
     for (const item of launchCatalog) {
       const label = lang === 'ar' ? item.labelAr : item.labelEn;
       if (item.isLeaf) {
-        fireEvent.click(grid.getByRole('button', { name: label }));
+        const button = grid.getByRole('button', { name: label });
+        expect(button.textContent).toBe(label);
+        const icon = button.querySelector<HTMLElement>('[aria-hidden="true"]');
+        expect(icon?.style.backgroundImage).toContain('url(');
+        artwork.add(icon?.style.cssText ?? '');
+        fireEvent.click(button);
         expect(select).toHaveBeenLastCalledWith(label, item.id);
       } else {
         expect(grid.queryByRole('button', { name: label })).toBeNull();
       }
     }
+    expect(artwork.size).toBe(24);
   });
 
   it('distinguishes a catalogue fetch error from a successful empty catalogue on retry', async () => {

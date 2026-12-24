@@ -58,10 +58,10 @@ export function ServiceCategoryCard({
         </span>
       )}
 
-      {/* Icon container — 48×48px (4px grid: 12 units) */}
+      {/* Icon container — 64×64px */}
       <div
         className={[
-          'w-12 h-12 rounded-2xl flex items-center justify-center transition-all duration-150',
+          'w-16 h-16 rounded-2xl flex items-center justify-center transition-all duration-150',
           selected ? 'bg-amber-500' : iconBg,
         ].join(' ')}
       >
@@ -71,7 +71,7 @@ export function ServiceCategoryCard({
       {/* Label */}
       <span
         className={`w-full ${selected ? 'text-amber-700' : 'text-slate-700'}`}
-        style={{ fontSize: '12px', fontWeight: 600, lineHeight: '1.3', textAlign: 'center' }}
+        style={{ fontSize: '13px', fontWeight: 600, lineHeight: '1.3', textAlign: 'center' }}
       >
         {label}
       </span>
