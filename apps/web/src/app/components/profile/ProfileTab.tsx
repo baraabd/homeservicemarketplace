@@ -1,3 +1,5 @@
+import { BrandMark } from '../BrandMark';
+import { AppLinks } from '../AppLinks';
 import { lazy, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
@@ -334,11 +336,10 @@ function ProfileList({
             whileTap={{ scale: 0.95 }}
             onClick={() => onNavigate('editProfile')}
             className="w-16 h-16 rounded-2xl bg-white/20 border border-white/30 flex items-center justify-center flex-shrink-0"
+            aria-label={t('editProfile')}
             data-testid="profile-hero-avatar"
           >
-            <span className="text-white" style={{ fontSize: '20px', fontWeight: 800 }}>
-              {identity.initials ?? ''}
-            </span>
+            <BrandMark status />
           </motion.button>
           <div className="min-w-0">
             <p
@@ -358,6 +359,7 @@ function ProfileList({
           </div>
         </div>
       </div>
+      <AppLinks current="seeker" />
 
       {/* Menu */}
       <div className="bg-white dark:bg-slate-800 rounded-3xl border border-slate-100 dark:border-slate-700 shadow-sm overflow-hidden mb-4">

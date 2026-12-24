@@ -175,7 +175,10 @@ test('R35 marketplace: admin approval joins request bid booking completion and r
     const booked = s.waitForResponse(
       isCall('POST', `/v1/me/requests/${requestId}/bids/${bidId}/accept`),
     );
-    await s.getByRole('button', { name: 'Book Now', exact: true }).click();
+    await s.getByRole('button', { name: 'Review offer', exact: true }).click();
+    const review = s.getByRole('alertdialog', { name: 'Review offer' });
+    await expect(review.getByText('fixed price', { exact: false })).toBeVisible();
+    await review.getByRole('button', { name: 'Accept offer and confirm booking' }).click();
     const bookingResponse = await booked;
     expect(bookingResponse.status()).toBe(200);
     const booking = (await bookingResponse.json()) as {
@@ -271,7 +274,10 @@ test('R35 marketplace: admin approval joins request bid booking completion and r
   await s.getByTestId('booking-review-submit').click();
   expect((await reviewed).status()).toBe(201);
   await expect(s.getByTestId('booking-review-saved')).toBeVisible();
+  await expect(s).toHaveURL('/home/bookings/' + bookingId);
   await s.reload();
+  await expect(s.getByTestId('booking-review-saved-comment')).toHaveText('R35: punctual and tidy');
+  await s.goto('/home/profile');
   await s.getByRole('button', { name: 'Completed Posts', exact: true }).click();
   const reopenedBooking = s.waitForResponse(isCall('GET', `/v1/me/bookings/${bookingId}`));
   await s.getByTestId('completed-post-' + bookingId).click();

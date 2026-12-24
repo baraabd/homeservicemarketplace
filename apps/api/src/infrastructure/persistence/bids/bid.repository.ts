@@ -80,18 +80,27 @@ export class BidRepository {
   // action. A caller may still narrow the active set to one explicit status.
   // Sort orderings are pinned here so the BidsScreen sort tabs and any backend
   // caller see identical ordering.
-  listForRequest(args: ListBidsArgs, tx?: PrismaTx): Promise<SeekerBid[]> {
+  async listForRequest(args: ListBidsArgs, tx?: PrismaTx): Promise<SeekerBid[]> {
     const where: Prisma.BidWhereInput = {
       requestId: args.requestId,
       deletedAt: null,
       status: args.status ?? { in: ['PENDING', 'ACCEPTED'] },
     };
     const orderBy = orderByForSort(args.sort);
-    return this.db(tx).bid.findMany({
+    const rows = await this.db(tx).bid.findMany({
       where,
       orderBy,
       include: seekerBidInclude(),
     });
+    // Unknown units are never comparable, even to another legacy quote.
+    // Price order places this legacy suffix last. Keep it in stable ID order.
+    if (args.sort === 'price' && rows.at(-1)?.amountScale === null) {
+      const start = rows.findIndex((bid) => bid.amountScale === null);
+      const legacy = rows.splice(start);
+      legacy.sort((a, b) => a.id.localeCompare(b.id));
+      return rows.concat(legacy);
+    }
+    return rows;
   }
 
   findSeekerBid(requestId: string, bidId: string): Promise<SeekerBid | null> {
@@ -410,15 +419,18 @@ export class BidRepository {
   }
 }
 
-// Sort → orderBy mapping. `recommended` puts badged bids first then
-// orders by ratingAvg desc + amount asc; `price` is amount asc;
-// `rating` is ratingAvg desc; `submittedAt` is newest first. Pinned
-// here so a unit test can lock the ordering against the contract
-// without spinning up Prisma.
+// Amount orders only quotes with the same verified unit, currency and
+// basis. It is not a tie-breaker for otherwise unrelated recommendations.
 export function orderByForSort(sort: BidSortKey | undefined): Prisma.BidOrderByWithRelationInput[] {
   switch (sort) {
     case 'price':
-      return [{ amount: 'asc' }, { id: 'asc' }];
+      return [
+        { amountScale: { sort: 'asc', nulls: 'last' } },
+        { currency: 'asc' },
+        { pricingType: 'desc' },
+        { amount: 'asc' },
+        { id: 'asc' },
+      ];
     case 'rating':
       return [{ provider: { ratingAvg: 'desc' } }, { id: 'asc' }];
     case 'submittedAt':
@@ -431,7 +443,7 @@ export function orderByForSort(sort: BidSortKey | undefined): Prisma.BidOrderByW
         { isPriorityRanked: 'desc' },
         { badge: 'asc' },
         { provider: { ratingAvg: 'desc' } },
-        { amount: 'asc' },
+        { submittedAt: 'asc' },
         { id: 'asc' },
       ];
   }

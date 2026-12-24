@@ -369,14 +369,8 @@
   align-self: start;
 }
 @container annual (min-width: 32rem) {
-  .ap-grid,
-  .ap-plans {
+  .ap-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-@container annual (min-width: 48rem) {
-  .ap-plans:not(:has(> :nth-child(4))) {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 @container annual (min-width: 54rem) {
@@ -388,10 +382,5 @@
   .ap-preview {
     position: sticky;
     top: 6rem;
-  }
-}
-@container annual (min-width: 66rem) {
-  .ap-plans:has(> :nth-child(4)) {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }

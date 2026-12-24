@@ -14,7 +14,8 @@ export function useServiceCategories() {
   return useQuery<ServiceCategorySummary[]>({
     queryKey: ['services', 'categories'],
     queryFn: listServiceCategories,
-    staleTime: 30 * 60 * 1000, // 30 min — catalog rarely changes
+    staleTime: 60_000,
+    refetchOnWindowFocus: true,
   });
 }
 

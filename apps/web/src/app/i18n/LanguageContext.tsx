@@ -35,23 +35,29 @@ function isLang(value: unknown): value is Lang {
 // Read the stored preference. Wrapped because localStorage THROWS (not
 // returns null) in Safari private mode and wherever site data is blocked —
 // an unguarded read would take the whole app down on first render.
-function readStoredLang(): Lang {
+function readStoredLang(fallback: Lang): Lang {
   try {
     const stored = window.localStorage.getItem(LANG_STORAGE_KEY);
     if (isLang(stored)) return stored;
   } catch {
     // Storage unavailable — fall through to the default.
   }
-  return 'en';
+  return fallback;
 }
 
 // ─── Provider ─────────────────────────────────────────────────────────────────
-export function LanguageProvider({ children }: { children: React.ReactNode }) {
+export function LanguageProvider({
+  children,
+  fallback = 'en',
+}: {
+  children: React.ReactNode;
+  fallback?: Lang;
+}) {
   // Lazy initialiser so the stored language is applied on the FIRST render.
   // Reading it in an effect instead would paint one frame of English before
   // flipping, which for an RTL reader is a visible layout jump.
   const [lang, setLangState] = useState<Lang>(() =>
-    typeof window === 'undefined' ? 'en' : readStoredLang(),
+    typeof window === 'undefined' ? fallback : readStoredLang(fallback),
   );
   const [darkMode, setDarkMode] = useState(false);
 

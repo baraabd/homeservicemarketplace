@@ -3,6 +3,7 @@ import { matchPath } from 'react-router';
 export const ADMIN_SECTIONS = [
   'dashboard',
   'users',
+  'catalog',
   'providers',
   'reviews',
   'identity-cases',

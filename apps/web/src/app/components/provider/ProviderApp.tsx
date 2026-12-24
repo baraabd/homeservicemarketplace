@@ -1,3 +1,4 @@
+import { BrandMark } from '../BrandMark';
 import { lazy, Suspense, useMemo, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { Map, Briefcase, Wallet, User, MessageCircle, CalendarCheck } from 'lucide-react';
@@ -208,11 +209,7 @@ function ProviderTopBar({
           bell fly to opposite ends of a 1440px display. */}
       <div className="mx-auto flex w-full max-w-6xl items-center justify-between px-5 py-3.5">
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-blue-600 to-indigo-700 flex items-center justify-center shadow-sm">
-            <span className="text-white" style={{ fontSize: '12px', fontWeight: 800 }}>
-              {identity.initials}
-            </span>
-          </div>
+          <BrandMark status />
           <div>
             <p className="text-[11px] text-pv-muted">
               {lang === 'ar' ? 'مرحباً 👋' : 'Welcome back 👋'}

@@ -100,12 +100,11 @@ export interface AuthExperience {
   brand: {
     title: string;
     subtitle: string;
+    ar?: { title: string; subtitle: string };
   };
 }
 
-// Visual mapping. Keep these in lockstep with the AppSelector card
-// gradients so a user clicking Provider on /select and bouncing
-// through /login sees the same blue-indigo-purple identity end to end.
+// Preserve the customer and professional colours throughout authentication.
 export const AUTH_EXPERIENCES: Readonly<Record<AuthExperienceId, AuthExperience>> = Object.freeze({
   seeker: {
     id: 'seeker',
@@ -126,7 +125,11 @@ export const AUTH_EXPERIENCES: Readonly<Record<AuthExperienceId, AuthExperience>
       iconChipBg: 'bg-amber-100',
       iconChipText: 'text-amber-600',
     },
-    brand: { title: 'FixNow', subtitle: 'Home Services Marketplace' },
+    brand: {
+      title: 'BAmrak',
+      subtitle: 'Home Services Marketplace',
+      ar: { title: 'بأمرك', subtitle: 'للخدمات والصيانة المنزلية' },
+    },
   },
   provider: {
     id: 'provider',
@@ -147,7 +150,11 @@ export const AUTH_EXPERIENCES: Readonly<Record<AuthExperienceId, AuthExperience>
       iconChipBg: 'bg-blue-100',
       iconChipText: 'text-blue-600',
     },
-    brand: { title: 'FixNow Pro', subtitle: 'Professional Earnings Platform' },
+    brand: {
+      title: 'BAmrak Pro',
+      subtitle: 'Professional workspace',
+      ar: { title: 'بأمرك للمهنيين', subtitle: 'إدارة الطلبات والعروض والحجوزات' },
+    },
   },
   admin: {
     id: 'admin',
@@ -168,7 +175,11 @@ export const AUTH_EXPERIENCES: Readonly<Record<AuthExperienceId, AuthExperience>
       iconChipBg: 'bg-slate-100',
       iconChipText: 'text-slate-700',
     },
-    brand: { title: 'FixNow Admin', subtitle: 'Platform Control' },
+    brand: {
+      title: 'BAmrak Admin',
+      subtitle: 'Platform Control',
+      ar: { title: 'بأمرك', subtitle: 'لوحة الإدارة' },
+    },
   },
 });
 

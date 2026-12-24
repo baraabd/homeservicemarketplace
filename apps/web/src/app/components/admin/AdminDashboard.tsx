@@ -1,3 +1,4 @@
+import { BrandMark } from '../BrandMark';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 import * as Dialog from '@radix-ui/react-dialog';
@@ -16,7 +17,7 @@ import {
   Sun,
   Users,
   X,
-  Zap,
+  LayoutGrid,
 } from 'lucide-react';
 import { useLang, LangToggle } from '../../i18n/LanguageContext';
 import { useAuthIdentity } from '../../../lib/use-auth-identity';
@@ -32,6 +33,7 @@ import { useAdminHeaderOffset } from './useAdminHeaderOffset';
 
 const NAV_ITEMS = [
   { id: 'dashboard', icon: LayoutDashboard, en: 'Dashboard', ar: 'لوحة التحكم' },
+  { id: 'catalog', icon: LayoutGrid, en: 'Services', ar: 'إدارة الخدمات' },
   { id: 'users', icon: Users, en: 'User Control', ar: 'إدارة المستخدمين' },
   { id: 'providers', icon: BriefcaseBusiness, en: 'Providers', ar: 'إدارة المهنيين' },
   { id: 'financials', icon: DollarSign, en: 'Financials', ar: 'الماليات' },
@@ -91,7 +93,7 @@ export function AdminDashboard() {
             ? 'الصفحة غير موجودة'
             : 'Page not found'
           : (active?.[lang] ?? (isAr ? 'مراجعة الطلبات' : 'Application review'));
-  const initials = identity.initials ?? '';
+
   const displayName = identity.displayName ?? '';
   const email = identity.email ?? '';
   const roleLabel = isAr ? 'مدير المنصة' : 'Platform Administrator';
@@ -191,11 +193,9 @@ export function AdminDashboard() {
 
   const brand = (
     <div className="flex items-center gap-3 border-b border-white/10 px-5 py-6">
-      <div className="flex size-10 items-center justify-center rounded-2xl bg-gradient-to-br from-amber-500 to-orange-600 shadow-lg">
-        <Zap size={18} className="text-white" aria-hidden="true" />
-      </div>
+      <BrandMark />
       <div>
-        <p className="font-extrabold text-white">FixNow</p>
+        <p className="font-extrabold text-white">{isAr ? 'بأمرك' : 'BAmrak'}</p>
         <p className="text-xs text-slate-400">{isAr ? 'لوحة الإدارة' : 'Admin Panel'}</p>
       </div>
     </div>
@@ -225,12 +225,7 @@ export function AdminDashboard() {
           {navigation()}
           <div className="border-t border-white/10 px-4 py-4">
             <div className="flex items-center gap-3">
-              <div
-                data-testid="admin-sidebar-avatar"
-                className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-amber-500 to-orange-600 text-sm font-extrabold text-white"
-              >
-                {initials}
-              </div>
+              <BrandMark status testId="admin-sidebar-avatar" />
               <div className="min-w-0 flex-1">
                 <p
                   data-testid="admin-sidebar-name"
@@ -345,13 +340,7 @@ export function AdminDashboard() {
               </button>
               <LangToggle />
               <AdminNotificationsBell lang={lang} />
-              <div
-                data-testid="admin-topbar-avatar"
-                title={displayName || roleLabel}
-                className="hidden size-10 items-center justify-center rounded-xl bg-gradient-to-br from-amber-500 to-orange-600 text-xs font-extrabold text-white sm:flex"
-              >
-                {initials}
-              </div>
+              <BrandMark status testId="admin-topbar-avatar" />
             </div>
           </header>
           <main

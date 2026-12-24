@@ -59,7 +59,14 @@ describe('annual marketplace visibility', () => {
   });
   it('prioritizes only recommended quotes, never an explicit customer sort', () => {
     expect(orderByForSort('recommended')[0]).toEqual({ isPriorityRanked: 'desc' });
-    expect(orderByForSort('price')[0]).toEqual({ amount: 'asc' });
+    expect(orderByForSort('recommended')).not.toContainEqual({ amount: 'asc' });
+    expect(orderByForSort('price')).toEqual([
+      { amountScale: { sort: 'asc', nulls: 'last' } },
+      { currency: 'asc' },
+      { pricingType: 'desc' },
+      { amount: 'asc' },
+      { id: 'asc' },
+    ]);
     expect(orderByForSort('rating')[0]).toEqual({ provider: { ratingAvg: 'desc' } });
     expect(orderByForSort('submittedAt')[0]).toEqual({ submittedAt: 'desc' });
   });

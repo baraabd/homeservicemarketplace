@@ -1,12 +1,12 @@
 import type { PublicAnnualPlan } from '@homeservicemarketplace/contracts';
 import { useQuery } from '@tanstack/react-query';
-import { BriefcaseBusiness, Calculator, ChevronDown, MapPin, Send } from 'lucide-react';
+import { BriefcaseBusiness, Calculator, MapPin, Send } from 'lucide-react';
 import { Link } from 'react-router';
 import { api } from '../../../lib/api';
 import { useLang } from '../../i18n/LanguageContext';
 import { planName, usd } from '../annual-plans/display';
 import { planBenefits } from '../annual-plans/plan-benefits';
-import TileCalculator from '../provider-tools/TileCalculator';
+
 import {
   ProviderButton,
   ProviderCard,
@@ -48,14 +48,16 @@ function PublicPlans() {
       )}
       {plans.data?.map((plan) => (
         <ProviderCard key={plan.code}>
-          <details className="group">
-            <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-2 rounded-xl px-4 py-3 text-pv-heading font-bold">
-              <bdi className="min-w-0 flex-1 break-words">{planName(plan, lang)}</bdi>
-              <bdi dir="ltr" className="text-pv-accent">
+          <article className="border-s-4 border-blue-600 rounded-xl py-3">
+            <h3 className="space-y-2 px-4 pb-4 font-bold">
+              <span className="block text-lg">
+                <bdi className="min-w-0 flex-1 break-words">{planName(plan, lang)}</bdi>
+              </span>
+              <bdi dir="ltr" className="text-3xl text-pv-accent">
                 {usd(plan.annualPriceUsd)}
               </bdi>
-              <ChevronDown size={18} className="shrink-0 group-open:rotate-180" aria-hidden />
-            </summary>
+              <small>{ar ? ' سنويًا' : ' per year'}</small>
+            </h3>
             <dl className="divide-y divide-pv-border border-t border-pv-border px-4 text-pv-body">
               {planBenefits(plan, lang).map(({ label, value }) => (
                 <div key={label} className="flex items-center justify-between gap-4 py-2">
@@ -64,7 +66,7 @@ function PublicPlans() {
                 </div>
               ))}
             </dl>
-          </details>
+          </article>
         </ProviderCard>
       ))}
       {plans.isSuccess && (
@@ -95,12 +97,40 @@ export default function GuestProvider() {
       <GuestHeader app="provider" />
       <main className="flex-1">
         <ProviderContainer className="space-y-5 py-5">
+          <section className="space-y-4 rounded-3xl bg-gradient-to-br from-blue-950 to-blue-700 p-6 text-white">
+            <span className="inline-flex items-center gap-2 font-bold">
+              <img
+                className="rounded-2xl bg-white"
+                src="/bamrak/mark.svg"
+                width="56"
+                height="56"
+                alt=""
+              />
+              {ar ? 'بأمرك للمهنيين' : 'BAmrak for professionals'}
+            </span>
+            <h1 className="text-3xl font-extrabold leading-snug">
+              {ar
+                ? 'اعرض شغلك، واختر الطلبات التي تناسبك'
+                : 'Show your work. Choose the jobs that fit.'}
+            </h1>
+            <p>
+              {ar
+                ? 'أضف صور أعمالك وحدّد تخصصاتك ومنطقة عملك. بعد مراجعة ملفك واعتماده، قدّم عرضك بالسعر والوقت المناسبين لك.'
+                : 'Build your portfolio and choose your specialties and service area. Once approved, send offers on your own terms.'}
+            </p>
+            <Link
+              {...authLink('provider', '/signup')}
+              className="inline-flex rounded-xl bg-amber-400 px-5 py-3 font-bold text-slate-950"
+            >
+              {ar ? 'ابدأ ملفك المهني' : 'Start your profile'}
+            </Link>
+          </section>
           <ProviderPageHeader
-            title={ar ? 'لبّينا للمهنيين' : 'Labbena for professionals'}
+            title={ar ? 'كيف تحصل على حجز؟' : 'How do bookings work?'}
             subtitle={
               ar
-                ? 'جرّب أدوات المهنة وقارن الباقات دون تسجيل. بعد إنشاء حسابك واعتماد ملفك المهني يمكنك البدء بالعمل.'
-                : 'Try the tools and compare plans without an account. Register and get your profile approved to start working.'
+                ? 'يقارن العميل العروض ويختار الأنسب له. وضّح ما يشمله سعرك والمدة المتوقعة لتساعده على الاختيار.'
+                : 'Customers compare offers and choose a professional. Explain what your quote covers and how long the work will take.'
             }
           />
           <ProviderCard className="p-4">
@@ -115,14 +145,13 @@ export default function GuestProvider() {
               ))}
             </ul>
           </ProviderCard>
-          <details className="group space-y-3">
-            <summary className="flex cursor-pointer list-none items-center gap-3 rounded-xl bg-pv-accent-subtle p-4 text-pv-heading font-bold text-pv-accent">
-              <Calculator size={22} aria-hidden />
-              <span className="flex-1">{ar ? 'حاسبة البلاط والسيراميك' : 'Tile calculator'}</span>
-              <ChevronDown size={18} className="shrink-0 group-open:rotate-180" aria-hidden />
-            </summary>
-            <TileCalculator />
-          </details>
+          <Link
+            className="flex items-center gap-3 rounded-xl bg-pv-accent-subtle p-4 font-bold text-pv-accent"
+            to="/tools"
+          >
+            <Calculator size={22} />
+            {ar ? 'أدوات مفيدة' : 'Useful tools'}
+          </Link>
           <PublicPlans />
         </ProviderContainer>
       </main>

@@ -1,3 +1,4 @@
+import { ServiceArtwork } from '../home/ServiceArtwork';
 import type { CreateServiceRequestRequest } from '@homeservicemarketplace/contracts';
 import type { GuestWizard } from '../../features/guest-request/draft';
 import { authRequestScope } from '../../../lib/auth-session-boundary';
@@ -10,23 +11,17 @@ import {
   Calendar,
   Clock,
   CheckCircle2,
-  Wrench,
-  Wind,
-  Hammer,
-  Sparkles,
   FileText,
   ArrowRight,
-  Zap,
   ChevronDown,
   Maximize2,
-  PaintBucket,
   Loader2,
   LocateFixed,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { combineLocalDateTimeToIso, todayLocalDateString } from '../../../lib/schedule-time';
 import { Button } from '../ds/Button';
-import { iconForCategorySlug } from '../../../lib/provider/available-jobs-adapter';
+
 import { SegmentedTimePicker } from '../ds/SegmentedTimePicker';
 import { TextField } from '../ds/TextField';
 import { useSwipe } from '../../hooks/useSwipe';
@@ -57,23 +52,6 @@ const GuestCheckout = lazy(() => import('../../features/guest-request/GuestCheck
 const JobLocationMap = lazy(() => import('./JobLocationMap'));
 
 // ─── Service config ───────────────────────────────────────────────────────────
-const SERVICE_CONFIG: Record<string, { icon: React.ReactNode; color: string; bg: string }> = {
-  // English keys
-  Plumbing: { icon: <Wrench size={20} />, color: 'text-blue-600', bg: 'bg-blue-100' },
-  'AC Repair': { icon: <Wind size={20} />, color: 'text-cyan-600', bg: 'bg-cyan-100' },
-  Carpentry: { icon: <Hammer size={20} />, color: 'text-orange-700', bg: 'bg-orange-100' },
-  Cleaning: { icon: <Sparkles size={20} />, color: 'text-green-600', bg: 'bg-green-100' },
-  Electrical: { icon: <Zap size={20} />, color: 'text-amber-600', bg: 'bg-amber-100' },
-  Painting: { icon: <PaintBucket size={20} />, color: 'text-purple-600', bg: 'bg-purple-100' },
-  General: { icon: <Wrench size={20} />, color: 'text-slate-600', bg: 'bg-slate-100' },
-  // Arabic keys
-  سباكة: { icon: <Wrench size={20} />, color: 'text-blue-600', bg: 'bg-blue-100' },
-  تكييف: { icon: <Wind size={20} />, color: 'text-cyan-600', bg: 'bg-cyan-100' },
-  نجارة: { icon: <Hammer size={20} />, color: 'text-orange-700', bg: 'bg-orange-100' },
-  تنظيف: { icon: <Sparkles size={20} />, color: 'text-green-600', bg: 'bg-green-100' },
-  كهرباء: { icon: <Zap size={20} />, color: 'text-amber-600', bg: 'bg-amber-100' },
-  دهانات: { icon: <PaintBucket size={20} />, color: 'text-purple-600', bg: 'bg-purple-100' },
-};
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 // Comma-split heuristic — same as SavedAddressesPage's. Used when the
@@ -116,6 +94,8 @@ type GeoState =
 interface JobWizardModalProps {
   guest?: GuestWizard;
   target?: DirectRequestTarget;
+  initialNotes?: string;
+  onViewRequest?: (requestId: string) => void;
   onDirectComplete?: () => void;
   service: string;
   // Backend ServiceCategory.id for a category-prefilled entry. Generic and
@@ -136,6 +116,8 @@ interface JobWizardModalProps {
 export function JobWizardModal({
   guest,
   target,
+  initialNotes,
+  onViewRequest,
   onDirectComplete,
   service,
   categoryId,
@@ -155,7 +137,9 @@ export function JobWizardModal({
   const [pending, setPending] = useState(guest?.draft.pending);
   const [restoring, setRestoring] = useState(Boolean(initial));
   const { step, setStep, stageClass } = useWizardStage();
-  const [notes, setNotes] = useState(initial?.notes ?? guest?.draft.initialNotes ?? '');
+  const [notes, setNotes] = useState(
+    initial?.notes ?? guest?.draft.initialNotes ?? initialNotes ?? '',
+  );
   const [chosenCategoryId, setChosenCategoryId] = useState(initial?.chosenCategoryId ?? '');
   const catalog = useServiceCategories();
   const categories = (catalog.data ?? []).filter((category) => category.isLeaf);
@@ -200,10 +184,11 @@ export function JobWizardModal({
   // Search is a description, not authority to guess a matching category.
   // Keep it when the seeker explicitly selects the listed service below.
   useEffect(() => {
-    if (isOpen && !categoryId && service !== 'General') {
+    if (isOpen && initialNotes) setNotes((current) => current || initialNotes);
+    else if (isOpen && !categoryId && service !== 'General') {
       setNotes((current) => current || service);
     }
-  }, [isOpen, categoryId, service]);
+  }, [isOpen, categoryId, service, initialNotes]);
   // `address` is ALWAYS the full raw string (the geocoder's
   // formattedAddress or the user's typed text). It is what gets
   // submitted as line1 and what the geocoded-city retention check reads,
@@ -377,25 +362,6 @@ export function JobWizardModal({
     onSwipeDown: () => setExpanded(false),
     threshold: 60,
   });
-
-  const serviceStyleKey = activeCategory
-    ? (
-        {
-          plumbing: 'Plumbing',
-          electrical: 'Electrical',
-          'ac-repair': 'AC Repair',
-          cleaning: 'Cleaning',
-          carpentry: 'Carpentry',
-          painting: 'Painting',
-        } as Record<string, string>
-      )[activeCategory.slug]
-    : serviceLabel;
-  const cfg = serviceStyleKey
-    ? (SERVICE_CONFIG[serviceStyleKey] ?? SERVICE_CONFIG.General)
-    : {
-        ...SERVICE_CONFIG.General,
-        icon: <span aria-hidden="true">{iconForCategorySlug(activeCategory?.slug ?? null)}</span>,
-      };
 
   // Slice 4.1: real browser geolocation. Triggered by user click on
   // "Use my current location" — never auto-fires because browsers
@@ -1013,9 +979,9 @@ export function JobWizardModal({
             icon={
               <span
                 aria-hidden
-                className={`grid size-11 shrink-0 place-items-center rounded-2xl ${cfg.bg} ${cfg.color}`}
+                className={`grid size-11 shrink-0 place-items-center rounded-2xl bg-white`}
               >
-                {cfg.icon}
+                <ServiceArtwork slug={activeCategory?.slug} size={36} />
               </span>
             }
             onBack={goBack}
@@ -1508,7 +1474,11 @@ export function JobWizardModal({
                   { label: t('scheduleLabel'), val: successScheduleLabel },
                   {
                     label: t('statusLabel'),
-                    val: t('postedAndLive'),
+                    val: target
+                      ? lang === 'ar'
+                        ? 'طلب خاص'
+                        : 'Private request'
+                      : t('postedAndLive'),
                   },
                 ].map((row) => (
                   <div
@@ -1529,9 +1499,15 @@ export function JobWizardModal({
                 <Button variant="primary" fullWidth onClick={handleClose}>
                   {t('backToHome')}
                 </Button>
-                <Button variant="secondary" fullWidth onClick={handleClose}>
-                  {t('viewMyJobs')}
-                </Button>
+                {onViewRequest && createMut.data?.id && (
+                  <Button
+                    variant="secondary"
+                    fullWidth
+                    onClick={() => onViewRequest(createMut.data.id)}
+                  >
+                    {lang === 'ar' ? 'متابعة طلبي' : 'Track request'}
+                  </Button>
+                )}
               </div>
 
               <div

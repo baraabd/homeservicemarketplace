@@ -431,7 +431,7 @@ d('Provider journey, flags ON (real AppModule, real Postgres, real Redis)', () =
   async function seedCatalogue(): Promise<void> {
     await prisma.serviceCategory.upsert({
       where: { id: LEAF_CATEGORY_ID },
-      update: { isActive: true, isLeaf: true },
+      update: { isActive: true, isLeaf: true, deletedAt: null },
       create: {
         id: LEAF_CATEGORY_ID,
         slug: LEAF_CATEGORY_ID,
@@ -484,6 +484,10 @@ d('Provider journey, flags ON (real AppModule, real Postgres, real Redis)', () =
   }
 
   afterAll(async () => {
+    await prisma?.serviceCategory.updateMany({
+      where: { id: LEAF_CATEGORY_ID, slug: LEAF_CATEGORY_ID },
+      data: { isActive: false, deletedAt: new Date() },
+    });
     await cleanupFixtures().catch(() => undefined);
     await prisma?.verificationRequirementPolicy.deleteMany({ where: { version: POLICY_VERSION } });
     await app?.close();

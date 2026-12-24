@@ -69,8 +69,14 @@ describe('AdminDashboard — identity binding', () => {
     );
     expect(screen.getByTestId('admin-sidebar-email').textContent).toBe('admin@admin.com');
     // Both avatars render the same derived initials.
-    expect(screen.getByTestId('admin-sidebar-avatar').textContent).toBe('AA');
-    expect(screen.getByTestId('admin-topbar-avatar').textContent).toBe('AA');
+    expect(screen.getByTestId('admin-sidebar-avatar').querySelector('img')).toHaveAttribute(
+      'src',
+      '/bamrak/mark.svg',
+    );
+    expect(screen.getByTestId('admin-topbar-avatar').querySelector('img')).toHaveAttribute(
+      'src',
+      '/bamrak/mark.svg',
+    );
   });
 
   it('never renders the legacy hardcoded identity strings', async () => {
@@ -100,7 +106,10 @@ describe('AdminDashboard — identity binding', () => {
     await waitFor(() => expect(screen.getByTestId('admin-sidebar-name').textContent).toBe('admin'));
     expect(screen.getByTestId('admin-sidebar-email').textContent).toBe('admin@admin.com');
     // Initials derive from the email local part: "ad".toUpperCase() → "AD".
-    expect(screen.getByTestId('admin-sidebar-avatar').textContent).toBe('AD');
+    expect(screen.getByTestId('admin-sidebar-avatar').querySelector('img')).toHaveAttribute(
+      'src',
+      '/bamrak/mark.svg',
+    );
   });
 
   it('renders a safe empty fallback while /auth/me is loading (no fake identity flash)', async () => {

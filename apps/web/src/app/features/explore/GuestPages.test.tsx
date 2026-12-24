@@ -1,3 +1,4 @@
+import Tools from '../landing/Tools';
 import type { PublicAnnualPlan } from '@homeservicemarketplace/contracts';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
@@ -59,9 +60,7 @@ describe('visitor service discovery', () => {
     expect(screen.getByText(/تأكيد حسابك قبل إرسال الطلب/)).toBeVisible();
     expect(screen.getByText('Resume saved request')).toBeVisible();
     const grid = within(screen.getByTestId('service-categories-grid'));
-    expect(grid.getAllByRole('button')).toHaveLength(
-      launchCatalog.filter((item) => item.isLeaf).length,
-    );
+    expect(grid.getAllByRole('button')).toHaveLength(10);
     expect(screen.getByRole('link', { name: /دليل المهنيين/ })).toHaveAttribute(
       'href',
       '/explore/directory',
@@ -126,7 +125,12 @@ describe('professional visitor', () => {
     fireEvent.click(await screen.findByText('Silver'));
     expect(screen.getByText('$80')).toBeVisible();
     expect(screen.getByText('10 km')).toBeVisible();
-    fireEvent.click(screen.getByText('Tile calculator'));
+    expect(screen.getByRole('link', { name: 'Useful tools' })).toHaveAttribute('href', '/tools');
+    const tools = render(
+      <LanguageProvider>
+        <Tools />
+      </LanguageProvider>,
+    );
     for (const [label, value] of [
       ['Area (m²)', '٢٠'],
       ['Tile length (cm)', '60'],
@@ -140,6 +144,7 @@ describe('professional visitor', () => {
     expect(screen.getByText('$288')).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Reset' }));
     expect(screen.queryByText('$288')).toBeNull();
+    tools.unmount();
     expect(mock.history.get.map((call) => call.url)).toEqual([publicCatalog]);
     expect(mock.history.post).toHaveLength(0);
     fireEvent.click(screen.getByRole('link', { name: 'Create a professional account' }));
@@ -151,7 +156,7 @@ describe('professional visitor', () => {
     mock.onGet(publicCatalog).replyOnce(503).onGet(publicCatalog).reply(200, [plan]);
     visit('/explore/pro', 'ar');
     await screen.findByRole('alert');
-    expect(screen.getByText('حاسبة البلاط والسيراميك')).toBeVisible();
+    expect(screen.getByText('أدوات مفيدة')).toBeVisible();
     fireEvent.click(within(screen.getByRole('alert')).getByRole('button'));
     await screen.findByText('الفضية');
     fireEvent.click(screen.getByRole('link', { name: 'دخول' }));

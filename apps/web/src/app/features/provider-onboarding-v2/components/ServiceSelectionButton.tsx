@@ -1,3 +1,4 @@
+import { ServiceArtwork } from '../../../components/home/ServiceArtwork';
 import { Check, LockKeyhole, Plus } from 'lucide-react';
 import { useId } from 'react';
 
@@ -5,6 +6,7 @@ import { ServiceSelectionIcon } from './ServiceSelectionIcon';
 
 interface ServiceSelectionButtonProps {
   label: string;
+  slug?: string;
   icon?: string;
   selected: boolean;
   disabled?: boolean;
@@ -18,6 +20,7 @@ interface ServiceSelectionButtonProps {
 /** A native toggle button: Enter, Space and touch all change the same boolean. */
 export function ServiceSelectionButton({
   label,
+  slug,
   icon,
   selected,
   disabled,
@@ -47,7 +50,7 @@ export function ServiceSelectionButton({
     >
       <span className="flex w-full items-center justify-between gap-2" aria-hidden="true">
         <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-pv-bg text-2xl text-pv-accent">
-          <ServiceSelectionIcon icon={icon} />
+          {slug ? <ServiceArtwork slug={slug} size={34} /> : <ServiceSelectionIcon icon={icon} />}
         </span>
         <span
           className={`grid h-6 w-6 shrink-0 place-items-center rounded-full ${

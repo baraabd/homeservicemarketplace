@@ -317,7 +317,7 @@ describe('ProviderApp — provider with profile', () => {
     await openProfileTab();
 
     await waitFor(() => expect(screen.getAllByText('Grace Hopper').length).toBeGreaterThan(0));
-    expect(screen.getAllByText('GH').length).toBeGreaterThan(0);
+    expect(screen.getAllByAltText('BAmrak')[0]).toHaveAttribute('src', '/bamrak/mark.svg');
     // Real stats from the backend.
     expect(await screen.findByText('540')).toBeInTheDocument();
     expect(screen.getByText('4.9★')).toBeInTheDocument();
@@ -1123,6 +1123,46 @@ describe('ProviderApp — Phase 6 Job Detail overlay', () => {
         amountDecimal: '150.50',
         currency,
         pricingType: 'FIXED',
+      });
+    },
+  );
+
+  it.each([
+    ['WORK_AREA_REVIEW_REQUIRED', 'Review work area', '/provider/profile/work-area'],
+    ['ACTIVE_BID_EXISTS', 'My bids', '/provider/bids'],
+  ])(
+    'handles %s with the right recovery route and retains the quote',
+    async (reason, action, href) => {
+      localStorage.setItem('hsm.lang', 'en');
+      mockBaseFlow();
+      mock
+        .onPost('/v1/provider/bids')
+        .reply(409, { error: { code: 'CONFLICT', details: { reason } } });
+      renderProvider();
+      fireEvent.click(await screen.findByTestId('pull-up-control'));
+      fireEvent.click(await screen.findByTestId('job-card-r1'));
+      fireEvent.click(await screen.findByTestId('job-detail-place-bid'));
+      fireEvent.click(await screen.findByRole('radio', { name: 'Hourly rate' }));
+      await waitFor(() => expect(screen.getByText('Estimated work duration')).toBeVisible());
+      const price = screen.getByRole('textbox', { name: 'Your hourly rate (SAR)' });
+      fireEvent.change(price, { target: { value: '0' } });
+      fireEvent.blur(price);
+      fireEvent.click(screen.getByRole('button', { name: '2 hours' }));
+      const submit = screen.getByRole('button', { name: 'Send Offer' });
+      expect(submit).toBeDisabled();
+      expect(screen.getByText(/Enter an amount/)).toBeVisible();
+      fireEvent.change(price, { target: { value: '١٢٫٥٠' } });
+      fireEvent.click(submit);
+      expect(await screen.findByRole('link', { name: action })).toHaveAttribute('href', href);
+      expect(submit).toBeDisabled();
+      expect(price).toHaveValue('١٢٫٥٠');
+      expect(screen.queryByText(/Offer sent/)).toBeNull();
+      const posts = mock.history.post.filter((req) => req.url === '/v1/provider/bids');
+      expect(posts).toHaveLength(1);
+      expect(JSON.parse(posts[0].data)).toMatchObject({
+        amountDecimal: '12.50',
+        pricingType: 'HOURLY',
+        responseTimeMinutes: 120,
       });
     },
   );

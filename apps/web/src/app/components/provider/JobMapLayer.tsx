@@ -1,3 +1,4 @@
+import { markerArtwork } from '../home/service-artwork';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { divIcon, DomEvent, latLngBounds, point, type LatLngBounds } from 'leaflet';
 import { Plus, Minus } from 'lucide-react';
@@ -39,7 +40,8 @@ function markerIcon(label: string, text: string, isGroup: boolean, tone = 'bg-bl
   button.type = 'button';
   button.setAttribute('aria-label', label);
   button.className = `grid h-full w-full cursor-pointer place-items-center border-2 border-white text-lg font-bold tabular-nums text-white shadow-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-900 ${isGroup ? 'rounded-full bg-blue-700 ring-4 ring-blue-500/25' : 'rounded-2xl ' + tone}`;
-  button.textContent = text;
+  if (isGroup) button.textContent = text;
+  else button.append(markerArtwork(text));
   const size = isGroup ? JOB_GROUP_SIZE : JOB_PIN_SIZE;
   if (isGroup && text.length > 3) button.style.fontSize = text.length > 4 ? '0.75rem' : '0.875rem';
   return divIcon({
@@ -69,8 +71,8 @@ function JobMarker({
   const count = job.bidsCount ?? job.bids.length;
   const tone = count ? 'bg-amber-600' : job.urgency === 'urgent' ? 'bg-red-600' : 'bg-blue-600';
   const icon = useMemo(
-    () => markerIcon(pinLabel, job.serviceIcon, false, tone),
-    [pinLabel, job.serviceIcon, tone],
+    () => markerIcon(pinLabel, job.categorySlug ?? '', false, tone),
+    [pinLabel, job.categorySlug, tone],
   );
   return (
     <Marker position={[job.lat, job.lng]} keyboard={false} icon={icon}>
