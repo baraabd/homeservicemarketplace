@@ -343,7 +343,79 @@ describe('SessionService', () => {
     });
   });
 
+  describe('findBrowserLogoutSession', () => {
+    it('can revoke by refresh cookie after access expiry without issuing credentials', async () => {
+      const h = makeHarness();
+      const row = makeSessionRow({ revokedAt: new Date() });
+      h.sessions.findByTokenHash.mockResolvedValue(row);
+      await expect(
+        h.svc.findBrowserLogoutSession({ access: 'stale', refresh: 'opaque' }),
+      ).resolves.toEqual({ id: row.id, userId: row.userId });
+      expect(h.sessions.findByTokenHash).toHaveBeenCalledWith(h.tokens.hashRefreshToken('opaque'));
+      expect(h.sessions.findById).not.toHaveBeenCalled();
+      expect(h.sessions.create).not.toHaveBeenCalled();
+    });
+
+    it('requires a verified owner and token ID when only the access cookie remains', async () => {
+      const h = makeHarness();
+      const { token, jti } = h.tokens.signAccessToken({
+        userId: 'user-1',
+        sessionId: 'sess-1',
+        roles: [],
+      });
+      const row = makeSessionRow({ currentJti: jti });
+      h.sessions.findById
+        .mockResolvedValueOnce(row)
+        .mockResolvedValueOnce({ ...row, userId: 'other' })
+        .mockResolvedValueOnce({ ...row, currentJti: 'other' });
+      const cookies = { access: token, refresh: null };
+      await expect(h.svc.findBrowserLogoutSession(cookies)).resolves.toEqual({
+        id: row.id,
+        userId: row.userId,
+      });
+      await expect(h.svc.findBrowserLogoutSession(cookies)).resolves.toBeNull();
+      await expect(h.svc.findBrowserLogoutSession(cookies)).resolves.toBeNull();
+      expect(h.sessions.findByTokenHash).not.toHaveBeenCalled();
+    });
+
+    it('refuses mixed device families and mobile credentials', async () => {
+      const h = makeHarness();
+      const { token, jti } = h.tokens.signAccessToken({
+        userId: 'user-1',
+        sessionId: 'sess-1',
+        roles: [],
+      });
+      h.sessions.findById.mockResolvedValue(makeSessionRow({ currentJti: jti }));
+      h.sessions.findByTokenHash
+        .mockResolvedValueOnce(makeSessionRow({ id: 'sess-2', familyId: 'fam-2' }))
+        .mockResolvedValueOnce(makeSessionRow({ clientKind: 'MOBILE' }));
+      await expect(
+        h.svc.findBrowserLogoutSession({ access: token, refresh: 'other-device' }),
+      ).rejects.toMatchObject({ response: { code: 'AUTH_AMBIGUOUS_TRANSPORT' } });
+      await expect(
+        h.svc.findBrowserLogoutSession({ access: null, refresh: 'mobile' }),
+      ).rejects.toThrow(UnauthorizedException);
+      expect(h.sessions.revokeFamily).not.toHaveBeenCalled();
+    });
+
+    it('distinguishes discarded credentials from a failed lookup', async () => {
+      const h = makeHarness();
+      const cookies = { access: null, refresh: 'opaque' };
+      h.sessions.findByTokenHash.mockResolvedValueOnce(null).mockRejectedValueOnce(new Error('DB'));
+      await expect(h.svc.findBrowserLogoutSession(cookies)).resolves.toBeNull();
+      await expect(h.svc.findBrowserLogoutSession(cookies)).rejects.toThrow('DB');
+    });
+  });
+
   describe('revokeById / revokeAllForUser / peekByRefreshRaw', () => {
+    it('does not repeat revocation after the last live session is gone', async () => {
+      const h = makeHarness();
+      h.sessions.findById.mockResolvedValue(makeSessionRow({ revokedAt: new Date() }));
+      h.sessions.listActiveFamilyIds.mockResolvedValue([]);
+      await expect(h.svc.revokeById('sess-1')).resolves.toEqual([]);
+      expect(h.sessions.revokeFamily).not.toHaveBeenCalled();
+    });
+
     it('logout revokes the current device lineage including a just-rotated session', async () => {
       const h = makeHarness();
       h.sessions.findById.mockResolvedValueOnce(makeSessionRow({ revokedAt: new Date() }));

@@ -47,7 +47,12 @@ import {
   type ConsumedOtp,
 } from './otp.service';
 import { PasswordService } from './password.service';
-import { SessionService, type DeviceMetadata, type IssuedSession } from './session.service';
+import {
+  SessionService,
+  type BrowserLogoutCookies,
+  type DeviceMetadata,
+  type IssuedSession,
+} from './session.service';
 import { VerificationService } from './verification.service';
 
 export interface RegistrationInput extends ContactIdentityInput {
@@ -779,12 +784,18 @@ export class AuthenticationService {
     return { issued, roles, userId: issued.session.userId };
   }
 
+  async logoutBrowser(cookies: BrowserLogoutCookies, ctx: ClientContext): Promise<void> {
+    const session = await this.sessions.findBrowserLogoutSession(cookies);
+    if (session) await this.logout(session.userId, session.id, ctx);
+  }
+
   // Logout ends only this device's refresh lineage, not other devices. The
   // lineage lock closes a concurrent refresh/logout race. Revocation + audit
   // commit together; every affected socket is notified only after commit.
   async logout(userId: string, sessionId: string, ctx: ClientContext): Promise<void> {
     const revokedIds = await this.tx.run(async (trx) => {
       const revoked = await this.sessions.revokeById(sessionId, trx);
+      if (!revoked.length) return revoked;
       await this.audit.record(
         {
           type: 'LOGOUT',
