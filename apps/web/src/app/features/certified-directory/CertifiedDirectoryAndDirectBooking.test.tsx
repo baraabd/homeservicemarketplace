@@ -99,7 +99,7 @@ describe('Certified directory and private booking', () => {
     expect(screen.queryByText(entry.planName)).not.toBeInTheDocument();
     expect(screen.getByText(/سنطلب تسجيل الدخول قبل إرساله/)).toBeInTheDocument();
     fireEvent.change(screen.getByRole('combobox'), { target: { value: 'a' } });
-    fireEvent.click(screen.getByRole('button', { name: 'إعداد طلب خاص' }));
+    fireEvent.click(screen.getByRole('button', { name: 'إعداد طلب عرض خاص' }));
     expect(openWizard).toHaveBeenCalledWith('تكييف', 'a', {
       handle: entry.handle,
       name: 'أحمد',
@@ -115,9 +115,9 @@ describe('Certified directory and private booking', () => {
     mock.onGet('/v1/me/directory/' + entry.handle).reply(200, entry);
     show();
     expect(screen.getByRole('main')).toHaveAttribute('dir', 'rtl');
-    fireEvent.click(await screen.findByRole('link', { name: 'عرض الملف والحجز المباشر' }));
+    fireEvent.click(await screen.findByRole('link', { name: 'عرض الملف وطلب سعر خاص' }));
     fireEvent.change(await screen.findByRole('combobox'), { target: { value: 'a' } });
-    fireEvent.click(screen.getByRole('button', { name: 'طلب الدور التالي' }));
+    fireEvent.click(screen.getByRole('button', { name: 'طلب عرض للدور التالي' }));
     expect(openWizard).toHaveBeenCalledWith('تكييف', 'a', {
       handle: entry.handle,
       name: 'أحمد',
@@ -127,7 +127,7 @@ describe('Certified directory and private booking', () => {
   it('keeps the action visible but unavailable when the queue is full', async () => {
     mock.onGet('/v1/me/directory/' + entry.handle).reply(200, { ...entry, availability: 'full' });
     show('/home/directory/' + entry.handle);
-    expect(await screen.findByRole('button', { name: 'طلب حجز مباشر' })).toBeDisabled();
+    expect(await screen.findByRole('button', { name: 'طلب عرض سعر خاص' })).toBeDisabled();
     expect(screen.getByText('مشغول وقائمة الانتظار ممتلئة')).toBeInTheDocument();
   });
   it('does not expose a booking action on listing-only profiles', async () => {

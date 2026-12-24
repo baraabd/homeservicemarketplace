@@ -96,7 +96,7 @@ export default function GuestProvider() {
       <main className="flex-1">
         <ProviderContainer className="space-y-5 py-5">
           <ProviderPageHeader
-            title={ar ? 'لبّينا للمهنيين' : 'Labbena for professionals'}
+            title={ar ? 'بأمرك للمهنيين' : 'BAmrak for professionals'}
             subtitle={
               ar
                 ? 'جرّب أدوات المهنة وقارن الباقات دون تسجيل. بعد إنشاء حسابك واعتماد ملفك المهني يمكنك البدء بالعمل.'

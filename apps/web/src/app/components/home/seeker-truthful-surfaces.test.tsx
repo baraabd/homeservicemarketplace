@@ -262,18 +262,30 @@ describe('settings, launcher and admin bell', () => {
     }
   });
 
-  it('launcher: advertises no tracking, payments or analytics', () => {
+  it('launcher advertises offers and bookings without invented prices, tracking or payments', async () => {
+    window.localStorage.setItem('hsm.lang', 'en');
+    mock.onGet('/v1/services').reply(200, { items: launchCatalog });
+    mock.onGet(/\/v1\/(me\/)?directory/).reply(200, { items: [], nextCursor: null });
     render(
-      <MemoryRouter>
-        <LanguageProvider>
-          <AppSelector />
-        </LanguageProvider>
-      </MemoryRouter>,
+      <AuthProvider client={qc}>
+        <MemoryRouter>
+          <LanguageProvider>
+            <AppSelector />
+          </LanguageProvider>
+        </MemoryRouter>
+      </AuthProvider>,
     );
+    expect(await screen.findByTestId('service-plumbing')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'All services' }));
+    for (const item of launchCatalog) {
+      const tile = screen.queryByTestId('service-' + item.slug);
+      if (item.isLeaf) expect(tile?.textContent).toBe(item.labelEn);
+      else expect(tile).toBeNull();
+    }
     for (const literal of ['Track Pro', 'Payments', 'Analytics']) {
       expect(screen.queryByText(literal)).toBeNull();
     }
-    expect(screen.getAllByText('Bookings').length).toBeGreaterThan(0);
+    expect(screen.getByText(/Confirm the right offer and follow the booking/)).toBeInTheDocument();
     // R18 product-truth inventory: no claim of instant cross-app state.
     expect(screen.queryByText('Real-time Ecosystem Flow')).toBeNull();
     expect(screen.queryByText('Connected State')).toBeNull();

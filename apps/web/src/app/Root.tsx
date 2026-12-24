@@ -1,6 +1,9 @@
+import { RequestEntryContext, createRequestEntryChannel } from './features/landing/request-entry';
+import { CUSTOMER_ROUTES } from './components/home/home-paths';
 import { lazy, useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
+  generatePath,
   Outlet,
   useLocation,
   useMatches,
@@ -125,6 +128,7 @@ function RootInner() {
   const [wizard, setWizard] = useIdentityState<{
     open: boolean;
     loaded: boolean;
+    initialNotes?: string;
     service: string;
     categoryId: string | null;
     recovery?: RequestIntakeRecovery | null;
@@ -146,7 +150,7 @@ function RootInner() {
       handle.standalone === true,
   );
   const showRequestUI = canPost && location.pathname.startsWith('/home');
-  const isSelect = location.pathname === '/select';
+  const isSelect = location.pathname === '/' || location.pathname === '/select';
   // K02 — public policy pages read on a full-width, readable column.
   const isLegal = location.pathname.startsWith('/legal/');
   const isProvider =
@@ -224,9 +228,10 @@ function RootInner() {
     service: string,
     categoryId: string | null = null,
     target?: DirectRequestTarget,
+    initialNotes?: string,
   ) => {
     if (!canPost) return;
-    setWizard({ service, categoryId, open: true, loaded: true, target });
+    setWizard({ service, categoryId, open: true, loaded: true, target, initialNotes });
   };
   const closeWizard = () => setWizard((value) => ({ ...value, open: false }));
   const resumeRecovery = () => {
@@ -261,20 +266,7 @@ function RootInner() {
 
   // ── Provider: full-screen, no phone shell ─────────────────────────────────
   //
-  // Mode B. The phone frame below caps EVERY non-/select route at 430px on a
-  // dark gradient, so at 1440 the provider application was a narrow strip with
-  // roughly 70% of the viewport spent on decoration — a provider comparing
-  // bids or reconciling earnings on a laptop did it through a phone-shaped
-  // slot. Admin already opts out by living outside this layout; Provider is
-  // the surface people work in all day and had no such exemption.
-  //
-  // Opting out here rather than widening the frame keeps the Seeker experience
-  // exactly as it is: the phone shell is deliberate there, and this changes
-  // nothing about it.
-  //
-  // The provider surfaces own their own width from here — see the shells,
-  // which centre content on a readable measure instead of stretching a phone
-  // column across a desktop.
+  // The provider workspace manages its own responsive layout.
   if (isProvider) {
     return (
       <div className="min-h-screen bg-slate-50 dark:bg-slate-900" style={{ fontFamily }} dir={dir}>
@@ -323,18 +315,8 @@ function RootInner() {
   return (
     <div
       className="min-h-screen flex items-start justify-center"
-      style={{ background: 'linear-gradient(135deg, #1e293b 0%, #334155 50%, #1e1b4b 100%)' }}
+      style={{ background: darkMode ? '#172036' : '#f0f5fb' }}
     >
-      {/* BG watermark */}
-      <div className="fixed inset-0 flex items-center justify-center pointer-events-none select-none opacity-5">
-        <span
-          className="text-white"
-          style={{ fontSize: '180px', fontWeight: 900, letterSpacing: '-0.05em' }}
-        >
-          {lang === 'ar' ? 'لبّينا' : 'Labbena'}
-        </span>
-      </div>
-
       {/* Phone container. Clipped, not scrollable: the closed wizard sheet
           sits below it, and a scrollable shell would follow keyboard focus
           and slide the whole app up with no way back (R11). */}
@@ -345,7 +327,8 @@ function RootInner() {
           dir={dir}
           className={`relative w-full flex flex-col overflow-clip shadow-2xl transition-colors duration-300 ${darkMode ? 'dark bg-slate-900' : 'bg-white'}`}
           style={{
-            maxWidth: '430px',
+            maxWidth:
+              location.pathname === '/explore' || location.pathname === '/home' ? '760px' : '430px',
             minHeight: '100svh',
             fontFamily,
             boxShadow: '0 0 0 1px rgba(255,255,255,0.08), 0 32px 80px rgba(0,0,0,0.6)',
@@ -379,6 +362,16 @@ function RootInner() {
             >
               <JobWizardModal
                 key={wizard.target?.handle ?? 'public'}
+                initialNotes={wizard.initialNotes}
+                onViewRequest={(requestId) => {
+                  setWizard((value) => ({
+                    ...value,
+                    open: false,
+                    loaded: false,
+                    initialNotes: undefined,
+                  }));
+                  navigate(generatePath(CUSTOMER_ROUTES.bids, { requestId, bidId: null }));
+                }}
                 target={wizard.target}
                 onDirectComplete={() => navigate('/home')}
                 service={wizard.service}
@@ -427,12 +420,6 @@ function RootInner() {
         className="hsm-toaster-shell"
         toastOptions={{ className: 'hsm-toast hsm-toast--seeker' }}
       />
-
-      {/* Desktop label — informational watermark visible only on
-          screens wider than the phone container. On mobile it would
-          overlay the bottom of the phone shell (auth signup's Next
-          button + "Already have an account? Log in" link, the wizard's
-          submit button, etc.) so we hide it below the md breakpoint. */}
     </div>
   );
 }
@@ -440,11 +427,15 @@ function RootInner() {
 // ─── Public Root ─────────────────────────────────────────────────────────────
 export function Root() {
   const { user } = useAuth();
+  const [entry] = useIdentityState(user?.id ?? 'guest', createRequestEntryChannel());
+  const { pathname } = useLocation();
   return (
-    <LanguageProvider>
+    <LanguageProvider fallback={pathname === '/' ? 'ar' : 'en'}>
       <EcosystemProvider identityKey={user?.id ?? 'signed-out'}>
         <VoiceCallProvider enabled={!!user}>
-          <RootInner />
+          <RequestEntryContext.Provider value={entry}>
+            <RootInner />
+          </RequestEntryContext.Provider>
         </VoiceCallProvider>
       </EcosystemProvider>
     </LanguageProvider>

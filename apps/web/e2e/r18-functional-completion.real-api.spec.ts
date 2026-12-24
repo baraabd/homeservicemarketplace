@@ -394,12 +394,15 @@ test.describe.serial('R18 cross-role lifecycle — real browsers, API and Postgr
     await seekerPage.goto(`${BASE_URL}/home`);
     const card = seekerPage.getByTestId('lead-card').first();
     await card.click();
-    const book = seekerPage.getByRole('button', { name: 'Book Now' });
+    const book = seekerPage.getByRole('button', { name: 'Review offer' });
     await expect(book).toHaveCount(1);
     const accepted = seekerPage.waitForResponse(
       isCall('POST', `${REAL_API}/v1/me/requests/${requestId}/bids/${bidId}/accept`),
     );
     await book.click();
+    const review = seekerPage.getByRole('alertdialog', { name: 'Review offer' });
+    await expect(review.getByText('fixed price', { exact: false })).toBeVisible();
+    await review.getByRole('button', { name: 'Accept offer and confirm booking' }).click();
     const acceptHttp = await accepted;
     expect(acceptHttp.status(), await acceptHttp.text()).toBe(200);
     const accept = (await acceptHttp.json()) as {

@@ -153,7 +153,9 @@ export class ProviderBidsService {
       // provider may resubmit a fresh PENDING bid after withdrawing.
       const existing = await this.bids.findActiveBidForRequest(profile.id, input.requestId, tx);
       if (existing) {
-        throw new AppError('CONFLICT', 'You already have an active bid on this request.', 409);
+        throw new AppError('CONFLICT', 'You already have an active bid on this request.', 409, {
+          reason: 'ACTIVE_BID_EXISTS',
+        });
       }
 
       const created = await this.bids.createForProvider(

@@ -121,7 +121,7 @@ test('V01 public selector, legal pages and consent dialog: 6 widths × EN/AR, no
 
       await page.goto('/select');
       await expect(page.getByTestId('selector-brand')).toHaveText(
-        lang === 'ar' ? 'لبّينا' : 'Labbena',
+        lang === 'ar' ? 'بأمرك' : 'BAmrak',
       );
       await expect(page.locator('html')).toHaveAttribute('lang', lang);
       await expect(page.locator('html')).toHaveAttribute('dir', lang === 'ar' ? 'rtl' : 'ltr');
